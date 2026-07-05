@@ -14,8 +14,13 @@
 #include <vector>
 
 #include "assets/lbm.h"
+#include "assets/pcx.h"
 #include "assets/smk_video.h"
 #include "assets/wav.h"
+#include "gamedata/campaign.h"
+#include "gamedata/map.h"
+#include "gamedata/roster.h"
+#include "gamedata/scenario.h"
 #include "platform/audio_output.h"
 #include "platform/framebuffer.h"
 #include "platform/sdl_raii.h"
@@ -41,6 +46,12 @@ std::vector<uint32_t> expandRgba(const uint8_t* pixels, size_t count,
     return out;
 }
 
+IndexedImage loadAnyImage(const fs::path& p) {
+    const std::string ext = lowerExt(p);
+    if (ext == ".ovw" || ext == ".pcx") return loadPcx(p);
+    return loadLbm(p);  // .lbm, .mrt (IFF PBM)
+}
+
 int displayScale(int srcW, int srcH) {
     SDL_DisplayMode dm{};
     SDL_GetCurrentDisplayMode(0, &dm);
@@ -54,14 +65,18 @@ double wavSeconds(const WavSound& s) {
 }
 
 int runView(const fs::path& file) {
-    // Gather sibling .LBMs so left/right browses the directory.
+    // Gather sibling images so left/right browses the directory.
     const fs::path dir = file.parent_path().empty() ? fs::path(".") : file.parent_path();
     std::vector<fs::path> files;
-    for (const auto& e : fs::directory_iterator(dir))
-        if (e.is_regular_file() && lowerExt(e.path()) == ".lbm") files.push_back(e.path());
+    for (const auto& entry : fs::directory_iterator(dir)) {
+        if (!entry.is_regular_file()) continue;
+        const std::string e = lowerExt(entry.path());
+        if (e == ".lbm" || e == ".mrt" || e == ".ovw" || e == ".pcx")
+            files.push_back(entry.path());
+    }
     std::sort(files.begin(), files.end());
     if (files.empty()) {
-        std::fprintf(stderr, "no .LBM files in %s\n", dir.string().c_str());
+        std::fprintf(stderr, "no image files in %s\n", dir.string().c_str());
         return 1;
     }
     size_t index = files.size();
@@ -75,7 +90,7 @@ int runView(const fs::path& file) {
     }
 
     sdl::Init init(SDL_INIT_VIDEO);
-    LbmImage img = loadLbm(files[index]);
+    IndexedImage img = loadAnyImage(files[index]);
     int scale = displayScale(img.width, img.height);
     sdl::WindowPtr window = sdl::createWindow(files[index].filename().string().c_str(),
                                               img.width * scale, img.height * scale);
@@ -105,7 +120,7 @@ int runView(const fs::path& file) {
                 } else if (k == SDLK_LEFT || k == SDLK_RIGHT) {
                     index = (k == SDLK_RIGHT) ? (index + 1) % files.size()
                                               : (index + files.size() - 1) % files.size();
-                    img = loadLbm(files[index]);
+                    img = loadAnyImage(files[index]);
                     scale = displayScale(img.width, img.height);
                     SDL_SetWindowSize(window.get(), img.width * scale, img.height * scale);
                     SDL_SetWindowTitle(window.get(), files[index].filename().string().c_str());
@@ -202,6 +217,29 @@ int runInfo(const fs::path& file) {
                         t->bitsPerSample);
         else
             std::printf(", no audio\n");
+    } else if (ext == ".ovw" || ext == ".pcx") {
+        const IndexedImage img = loadPcx(file);
+        std::printf("%s: PCX %dx%d, 8-bit indexed\n", file.filename().string().c_str(),
+                    img.width, img.height);
+    } else if (ext == ".mrt") {
+        const IndexedImage img = loadLbm(file);
+        std::printf("%s: IFF PBM %dx%d (campaign art)\n", file.filename().string().c_str(),
+                    img.width, img.height);
+    } else if (ext == ".nsc") {
+        const ScenarioManifest m = loadScenarioManifest(file);
+        const fs::path dir = file.parent_path();
+        const ScenarioInfo s = loadScenarioInfo(dir / m.scenario);
+        const MapInfo mi = loadMapInfo(dir / m.mapdesc);
+        const auto units = loadUnits(dir / m.unitdata);
+        const auto leaders = loadLeaders(dir / m.leader);
+        std::printf("%s: \"%s\" — map %dx%d, %zu units, %zu leaders, first player %s\n",
+                    file.filename().string().c_str(), s.fullName.c_str(), mi.xsize, mi.ysize,
+                    units.size(), leaders.size(), s.firstPlayer == 0 ? "confederate" : "union");
+    } else if (ext == ".cmp") {
+        const CampaignInfo c = loadCampaignInfo(file);
+        std::printf("%s: \"%s\" — %s vs %s, database %s\n", file.filename().string().c_str(),
+                    c.fullName.c_str(), c.rebLeaderName.c_str(), c.unionLeaderName.c_str(),
+                    c.database.c_str());
     } else {
         std::fprintf(stderr, "info: unsupported extension '%s'\n", ext.c_str());
         return 1;
@@ -218,7 +256,7 @@ int main(int argc, char** argv) {
                      "  view  <file.LBM>  show picture; left/right browses directory\n"
                      "  play  <file.WAV>  play sound to completion\n"
                      "  video <file.SMK>  play video with audio\n"
-                     "  info  <file>      print parsed format facts\n");
+                     "  info  <file>      print parsed format facts (.LBM/.WAV/.SMK/.OVW/.MRT/.NSC/.CMP)\n");
         return 2;
     }
     const std::string cmd = argv[1];
