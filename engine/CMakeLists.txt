@@ -30,7 +30,7 @@ target_include_directories(cwg2_assets PUBLIC src)
 target_compile_options(cwg2_assets PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2_assets PUBLIC cwg2_platform PRIVATE smacker)
 
-add_library(cwg2_gamedata src/gamedata/scenario.cpp src/gamedata/map.cpp src/gamedata/roster.cpp)
+add_library(cwg2_gamedata src/gamedata/scenario.cpp src/gamedata/map.cpp src/gamedata/roster.cpp src/gamedata/campaign.cpp src/gamedata/spread.cpp)
 target_include_directories(cwg2_gamedata PUBLIC src)
 target_compile_options(cwg2_gamedata PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2_gamedata PUBLIC cwg2_assets)

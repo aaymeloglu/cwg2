@@ -2,9 +2,11 @@
 #include <string>
 #include <vector>
 
+#include "gamedata/campaign.h"
 #include "gamedata/map.h"
 #include "gamedata/roster.h"
 #include "gamedata/scenario.h"
+#include "gamedata/spread.h"
 
 using namespace cwg2;
 
@@ -182,4 +184,61 @@ TEST_CASE("parses ORG rows: 25 canonical fields with one sub-list") {
     CHECK(orgs[0].id == 1000);
     CHECK(orgs[0].name == "Potomac Army");
     CHECK(orgs[0].raw.size() == 25);
+}
+
+TEST_CASE("parses CMP campaign metadata") {
+    std::string s =
+        "campaign=62_East.cmp\r\nr_leader_name=Robert E Lee\r\nu_leader_name=George "
+        "McClellan\r\nr_leader_gfx_id=38\r\nu_leader_gfx_id=37\t\r\nfullname=1862 "
+        "Eastern Campaign\r\ndatabase=62_EAST.MRT\r\nportrait=5\r\n"
+        "description=d1 \r\ndescription=d2\r\ntext=t\r\nEnd_battle_text=e\r\n";
+    std::vector<uint8_t> b(s.begin(), s.end());
+    CampaignInfo c = parseCampaignInfo(b.data(), b.size(), "t.cmp");
+    CHECK(c.fullName == "1862 Eastern Campaign");
+    CHECK(c.database == "62_EAST.MRT");
+    CHECK(c.rebLeaderName == "Robert E Lee");
+    CHECK(c.description == "d1 d2");
+}
+
+TEST_CASE("parses BTL branching table with validated header") {
+    std::string s =
+        "Current Battle\tConfed Major\tCM text\tConfed Minor\tCm text\tDraw\tDraw "
+        "text\tUnion Minor\tUm text\tUnion Major\tUM text\r\n"
+        "#Battle1\t\t\t\t\t\t\t\t\t\t\r\n"
+        "KernH\tMcDl1\t99999\tMcDl2\t99999\tMcDl3\t99999\tMcDl4H\t99999\tMcDl5\t99999\r\n";
+    std::vector<uint8_t> b(s.begin(), s.end());
+    BattleTable t = parseBattleTable(b.data(), b.size(), "t.btl");
+    REQUIRE(t.rows.size() == 1);  // comment rows (#...) skipped
+    CHECK(t.rows[0].current == "KernH");
+    CHECK(t.rows[0].outcome[0].next == "McDl1");   // Confed Major
+    CHECK(t.rows[0].outcome[2].next == "McDl3");   // Draw
+    CHECK(t.rows[0].outcome[4].next == "McDl5");   // Union Major
+}
+
+TEST_CASE("BTL with wrong header is rejected") {
+    std::string s = "Wrong\theader\r\n";
+    std::vector<uint8_t> b(s.begin(), s.end());
+    try {
+        parseBattleTable(b.data(), b.size(), "bad.btl");
+        FAIL("expected throw");
+    } catch (const std::exception& e) {
+        CHECK(std::string(e.what()).find("header") != std::string::npos);
+    }
+}
+
+TEST_CASE("parses a SPREAD table: header-keyed column access") {
+    std::string s =
+        "Branch ID\tName\tsuffix 1\r\n1001\tInfantry\tCorps\r\n1002\tCavalry\tCorps\r\n";
+    std::vector<uint8_t> b(s.begin(), s.end());
+    SpreadTable t = parseSpreadTable(b.data(), b.size(), "BRANCH.TXT");
+    CHECK(t.header == std::vector<std::string>{"Branch ID", "Name", "suffix 1"});
+    REQUIRE(t.rows.size() == 2);
+    CHECK(t.cell(0, "Name") == "Infantry");
+    CHECK(t.cellInt(1, "Branch ID") == 1002);
+    try {
+        t.cell(0, "Nope");
+        FAIL("expected throw");
+    } catch (const std::exception& e) {
+        CHECK(std::string(e.what()).find("Nope") != std::string::npos);
+    }
 }

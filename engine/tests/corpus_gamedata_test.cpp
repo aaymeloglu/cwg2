@@ -7,12 +7,17 @@
 #include <cstdlib>
 #include <filesystem>
 #include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
+#include "assets/ini.h"
+#include "assets/lbm.h"
+#include "gamedata/campaign.h"
 #include "gamedata/map.h"
 #include "gamedata/roster.h"
 #include "gamedata/scenario.h"
+#include "gamedata/spread.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
@@ -186,4 +191,129 @@ TEST_CASE("corpus: UDT/LDR/ORG parse; unit references resolve", "[corpus]") {
     }
     CHECK(unresolvedLeaders == 1477);
     CHECK(unresolvedOrgs == 7181);
+}
+
+TEST_CASE("corpus: campaigns — CMP, BTL, MRT-as-PBM, empty TXT", "[corpus]") {
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const auto cmps = collect(root, ".cmp");
+    CHECK(cmps.size() == 17);
+    for (const auto& f : cmps) {
+        INFO(f.string());
+        const CampaignInfo c = loadCampaignInfo(f);
+        CHECK(!c.fullName.empty());
+        // "database" (-> .BTL) and "portrait" (-> .MRT) both reference real
+        // sibling files (case-insensitive filesystem makes exists() sufficient).
+        CHECK(fs::exists(f.parent_path() / c.database));
+        CHECK(fs::exists(f.parent_path() / c.portrait));
+    }
+    const auto btls = collect(root, ".btl");
+    CHECK(btls.size() == 17);
+    // BTL targets are mixed-case ("KernH") while scenario stems are uppercase
+    // on disk — compare case-insensitively via lowercase normalization.
+    auto lower = [](std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(),
+                       [](unsigned char c) { return char(std::tolower(c)); });
+        return s;
+    };
+    std::set<std::string> scenarioStems;
+    for (const auto& s : collect(root, ".nsc"))
+        scenarioStems.insert(lower(s.stem().string()));
+    // BTL referential check, refined against corpus evidence (2026-07-05):
+    //  - 13 of 17 files end with a fixed, byte-identical 5-row block whose
+    //    "Current Battle" field is blank and whose outcome values are bare
+    //    small integers ("1".."5") — a vestigial reference/legend table, not
+    //    branching data (confirmed identical across e.g. 62_EAST.BTL and
+    //    WILDERN.BTL). Rows with an empty `current` are that block; skipped.
+    //  - "EC" ("End Campaign") is a sentinel outcome meaning no next battle,
+    //    same role as the "99999" sentinel in the value column; skipped.
+    //  - Some outcome fields name more than one scenario separated by
+    //    whitespace (e.g. "Cross1 HarpFic1", "3Vicks4 Chick3h "): split on
+    //    whitespace and resolve each token independently.
+    size_t checkedOutcomes = 0;
+    for (const auto& f : btls) {
+        INFO(f.string());
+        const BattleTable t = loadBattleTable(f);
+        CHECK(!t.rows.empty());
+        for (const auto& row : t.rows) {
+            if (row.current.empty()) continue;  // trailing reference-table rows
+            for (const auto& o : row.outcome) {
+                if (o.next.empty() || o.next == "99999") continue;
+                std::istringstream iss(o.next);
+                std::string tok;
+                while (iss >> tok) {
+                    if (lower(tok) == "ec") continue;  // End Campaign sentinel
+                    INFO(row.current + " -> " + tok + " (field: " + o.next + ")");
+                    CHECK(scenarioStems.count(lower(tok)) == 1);
+                    ++checkedOutcomes;
+                }
+            }
+        }
+    }
+    CHECK(checkedOutcomes == 14301);  // pinned so a parsing regression fails loudly
+    const auto mrts = collect(root, ".mrt");
+    CHECK(mrts.size() == 21);
+    for (const auto& f : mrts) {
+        INFO(f.string());
+        const LbmImage img = loadLbm(f);  // MRT files are IFF PBM images
+        CHECK(img.width > 0);
+    }
+}
+
+TEST_CASE("corpus: all 13 SPREAD tables parse with their measured shapes", "[corpus]") {
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const fs::path dir = root / "CWG2DATA" / "SPREAD";
+    if (!fs::exists(dir)) SKIP("no SPREAD dir at " + dir.string());
+    // Counts are post-parseTable widths (row[0].size() after the generic
+    // "strip one trailing empty field" convention — see table.h). Four files'
+    // first row ends with a genuine double trailing tab in the shipped bytes
+    // (MUSIC.TXT/SOUNDFX.TXT are commented rule listings, not header+data;
+    // TERRMOD.TXT has no header row at all, every row is plain data;
+    // VIDEO.TXT's row is a long quoted comment): only one trailing tab is
+    // absorbed as the row terminator, so their parsed width is one less than
+    // a naive raw-tab-count would suggest. Verified against the raw bytes
+    // 2026-07-05.
+    const std::vector<std::pair<std::string, size_t>> expected = {
+        {"BRANCH.TXT", 30},  {"CAMPAIGN.TXT", 11}, {"MUSIC.TXT", 2},   {"RANK.TXT", 2},
+        {"SOUNDFX.TXT", 2},  {"TERRFX.TXT", 29},   {"TERRMOD.TXT", 5}, {"TILEINFO.TXT", 16},
+        {"TRANSFX.TXT", 7},  {"TURNTIME.TXT", 2},  {"UNITTYPE.TXT", 15}, {"VIDEO.TXT", 11},
+        {"WEAPON.TXT", 38}};
+    for (const auto& [file, cols] : expected) {
+        INFO(file);
+        const SpreadTable t = loadSpreadTable(dir / file);
+        CHECK(t.header.size() == cols);
+        CHECK(!t.rows.empty());
+    }
+}
+
+TEST_CASE("corpus: saves and Data.dat parse", "[corpus]") {
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // SAV manifests: NSC keys + savegame/campsum.
+    for (const auto& f : collect(root, ".sav")) {
+        INFO(f.string());
+        const IniDoc doc = loadIni(f);
+        for (const char* key : {"savegame", "maphex", "leader", "unitdata", "org",
+                                "maplabel", "terrmod", "mapdesc"})
+            CHECK(!doc.value(key).empty());
+    }
+    // SAF: SCF-superset with campaign state — parse as ScenarioInfo plus
+    // spot-check a campaign-state key via raw INI.
+    for (const auto& f : collect(root, ".saf")) {
+        INFO(f.string());
+        const ScenarioInfo s = loadScenarioInfo(f);
+        CHECK(!s.fullName.empty());
+        const IniDoc doc = loadIni(f);
+        CHECK(!doc.value("currentturn").empty());
+    }
+    // Data.dat: 2 [Campaign] + 20 [Battle] sections (measured).
+    const fs::path dataDat = fs::path(CWG2_REPO_ROOT) / "gamefiles" / "WIN95" / "Data.dat";
+    if (fs::exists(dataDat)) {
+        const IniDoc doc = loadIni(dataDat);
+        CHECK(doc.sections("Campaign").size() == 2);
+        CHECK(doc.sections("Battle").size() == 20);
+    }
+    // Empty placeholders parse as empty.
+    for (const auto& f : collect(root, ".cps")) CHECK(fs::file_size(f) == 0);
 }

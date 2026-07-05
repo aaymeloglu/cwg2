@@ -101,6 +101,8 @@ std::vector<int> fieldIntList(const Table& t, size_t row, size_t col) {
 }
 
 void requireCols(const Table& t, size_t row, size_t want) {
+    if (row >= t.rows.size())
+        failAt(t.name, row, 0, "row out of range (" + std::to_string(t.rows.size()) + " rows)");
     if (t.rows[row].size() != want)
         throw std::runtime_error(t.name + " row " + std::to_string(row) + ": expected " +
                                  std::to_string(want) + " fields, got " +

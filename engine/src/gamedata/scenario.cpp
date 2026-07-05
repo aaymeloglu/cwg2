@@ -73,10 +73,14 @@ ScenarioInfo parseScenarioInfo(const uint8_t* data, size_t size, const std::stri
     s.vp = toIntList(doc.value("VP"), name + " VP");
     s.supply = toIntList(doc.value("supply"), name + " supply");
     s.morale = toIntList(doc.value("morale"), name + " morale");
-    s.rebLeaderName = doc.value("r_leader_name");
-    s.rebLeaderGfxId = toInt(doc.value("r_leader_gfx_id"), name + " r_leader_gfx_id");
-    s.unionLeaderName = doc.value("u_leader_name");
-    s.unionLeaderGfxId = toInt(doc.value("u_leader_gfx_id"), name + " u_leader_gfx_id");
+    // Leader keys are present in every shipped .SCF (measured across all 213
+    // scenarios), but the .SAF save format may omit them entirely — observed
+    // in both shipped .SAF saves (Tutorial), which track no named commander.
+    // Default to empty/0 rather than throw so loadScenarioInfo also serves SAF.
+    s.rebLeaderName = doc.optValue("r_leader_name", "");
+    s.rebLeaderGfxId = toInt(doc.optValue("r_leader_gfx_id", "0"), name + " r_leader_gfx_id");
+    s.unionLeaderName = doc.optValue("u_leader_name", "");
+    s.unionLeaderGfxId = toInt(doc.optValue("u_leader_gfx_id", "0"), name + " u_leader_gfx_id");
     return s;
 }
 

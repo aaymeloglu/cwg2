@@ -45,6 +45,9 @@ struct ScenarioInfo {
     std::vector<int> vp;      // per-side comma list
     std::vector<int> supply;  // per-side comma list
     std::vector<int> morale;  // per-side comma list
+    // Always present in .SCF (measured across all 213 scenarios); the .SAF
+    // save format may omit these four keys entirely (both shipped .SAF saves,
+    // Tutorial 1/2, do) — defaulted to empty/0 rather than thrown on absence.
     std::string rebLeaderName;
     int rebLeaderGfxId = 0;
     std::string unionLeaderName;
