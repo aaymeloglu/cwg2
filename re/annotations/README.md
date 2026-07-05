@@ -7,6 +7,7 @@ gitignored Ghidra project — is the durable Stage 3 artifact.
 ## Layout
 
 - `subsystems.txt` — the tag vocabulary. Lint rejects tags not listed here.
+- Every fragment starts with a header row naming its columns.
 - `functions.d/<lane>.tsv` — function annotations, one fragment per analysis
   lane. Columns: `address  name  subsystem  confidence  evidence`.
   - `address`: 8 lowercase hex digits, as in `re/functions.txt`.
@@ -20,9 +21,11 @@ gitignored Ghidra project — is the durable Stage 3 artifact.
 - `globals.d/<lane>.tsv` — labeled data. Columns:
   `address  name  type  confidence  evidence` (`type` is a C type or empty).
 - `comments.d/<lane>.tsv` — Ghidra comments. Columns: `address  kind  comment`
-  (`kind`: `plate` | `pre` | `eol`; `\n` in `comment` becomes a newline).
-- Addresses must be unique across all fragments of a directory; names must
-  be unique across `functions.d/` + `globals.d/`.
+  (`kind`: `plate` | `pre` | `eol`).
+  Fields must not contain raw tabs; in `comment`, `\n` becomes a newline
+  (`\\n` for a literal backslash-n).
+- Addresses must be unique across all fragments of a directory; non-empty
+  names must be unique across `functions.d/` + `globals.d/`.
 
 ## Commands
 
