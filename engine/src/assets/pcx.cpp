@@ -22,6 +22,7 @@ uint16_t u16le(const uint8_t* d, size_t off) {
 IndexedImage parsePcx(const uint8_t* data, size_t size, const std::string& name) {
     if (size < 128 + 769) fail(name, 0, "too small for a paletted PCX");
     if (data[0] != 0x0A) fail(name, 0, "not a PCX (manufacturer byte)");
+    if (data[1] != 5) fail(name, 1, "unsupported PCX version " + std::to_string(data[1]));
     if (data[2] != 1) fail(name, 2, "unsupported encoding " + std::to_string(data[2]));
     if (data[3] != 8) fail(name, 3, "unsupported bits/pixel " + std::to_string(data[3]));
     if (data[65] != 1) fail(name, 65, "unsupported plane count " + std::to_string(data[65]));

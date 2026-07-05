@@ -10,7 +10,7 @@ gitignored.
 | Path | Contents |
 |---|---|
 | `engine/` | The C++20/SDL2 engine (CMake) |
-| `tools/` | `cwg2tool` — view/play/inspect original assets (LBM/WAV/SMK) |
+| `tools/` | `cwg2tool` — view/play/inspect original assets and game data (LBM/PCX/WAV/SMK, scenarios, campaigns) |
 | `re/` | Ghidra scripts and exported analysis; the binary project itself is gitignored |
 | `docs/` | Design spec, implementation plans, file-format docs, oracle setup |
 | `gamefiles/` | Installed game extracted from the CD's InstallShield CABs (gitignored) |
@@ -33,7 +33,11 @@ gitignored.
     ./build/cwg2tool info  iso/CWG2DATA/SCENARIO/2FRED1.NSC   # scenario summary
 
 Corpus tests parse every shipped asset (173 LBM, 113 WAV, 141 SMK); they look
-for game data via `CWG2_DATA` (default: `iso/`) and skip if absent.
+for game data via `CWG2_DATA` (default: `iso/`) and skip if absent. Stage 2
+adds typed loaders and referential-integrity tests over the full game
+database — every scenario, campaign, save, and rule table on the CD (~2,900
+files) parses with documented, evidence-cited semantics (see
+`docs/formats/INDEX.md`).
 
 ## Reference oracle
 

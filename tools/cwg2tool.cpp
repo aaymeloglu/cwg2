@@ -253,10 +253,10 @@ int main(int argc, char** argv) {
     if (argc != 3) {
         std::fprintf(stderr,
                      "usage: cwg2tool <command> <file>\n"
-                     "  view  <file.LBM>  show picture; left/right browses directory\n"
+                     "  view  <file.LBM|.OVW|.PCX|.MRT>  show picture; left/right browses directory\n"
                      "  play  <file.WAV>  play sound to completion\n"
                      "  video <file.SMK>  play video with audio\n"
-                     "  info  <file>      print parsed format facts (.LBM/.WAV/.SMK/.OVW/.MRT/.NSC/.CMP)\n");
+                     "  info  <file>      print parsed format facts (.LBM/.WAV/.SMK/.OVW/.PCX/.MRT/.NSC/.CMP)\n");
         return 2;
     }
     const std::string cmd = argv[1];

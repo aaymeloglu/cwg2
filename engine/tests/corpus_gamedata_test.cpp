@@ -12,9 +12,11 @@
 #include <string>
 #include <vector>
 
+#include "assets/file_bytes.h"
 #include "assets/ini.h"
 #include "assets/lbm.h"
 #include "gamedata/campaign.h"
+#include "gamedata/gamedata_paths.h"
 #include "gamedata/map.h"
 #include "gamedata/roster.h"
 #include "gamedata/scenario.h"
@@ -122,10 +124,11 @@ TEST_CASE("corpus: every MHX parses and matches its MPF dimensions", "[corpus]")
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const auto files = collect(root, ".mhx");
     CHECK(files.size() == 215);  // 213 scenarios + 2 saves
+    const GameDataPaths paths{root / "CWG2DATA"};
     // tileId (field 1) ⊆ SPREAD/TILEINFO.TXT's id column — verified
     // corpus-wide (docs/formats/mhx.md).
     const std::set<int> tileIds =
-        idColumn(loadSpreadTable(root / "CWG2DATA" / "SPREAD" / "TILEINFO.TXT"));
+        idColumn(loadSpreadTable(paths.spreadDir() / "TILEINFO.TXT"));
     size_t hexesChecked = 0;
     for (const auto& f : files) {
         INFO(f.string());
@@ -204,7 +207,8 @@ TEST_CASE("corpus: UDT/LDR/ORG parse; unit references resolve", "[corpus]") {
     // BRANCH.TXT; LDR rankId -> RANK.TXT; ORG's own parentOrgId, when it isn't
     // a sibling .ORG id, falls in UNITTYPE.TXT's id set exactly (the
     // campaign-series echelon-id finding below).
-    const fs::path spread = root / "CWG2DATA" / "SPREAD";
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const fs::path spread = paths.spreadDir();
     const std::set<int> weaponIds = idColumn(loadSpreadTable(spread / "WEAPON.TXT"));
     const std::set<int> branchIds = idColumn(loadSpreadTable(spread / "BRANCH.TXT"));
     const std::set<int> rankIds = idColumn(loadSpreadTable(spread / "RANK.TXT"));
@@ -344,7 +348,8 @@ TEST_CASE("corpus: campaigns — CMP, BTL, MRT-as-PBM, empty TXT", "[corpus]") {
 TEST_CASE("corpus: all 13 SPREAD tables parse with their measured shapes", "[corpus]") {
     const fs::path root = dataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
-    const fs::path dir = root / "CWG2DATA" / "SPREAD";
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const fs::path dir = paths.spreadDir();
     if (!fs::exists(dir)) SKIP("no SPREAD dir at " + dir.string());
     // Counts are post-parseTable widths (row[0].size() after the generic
     // "strip one trailing empty field" convention — see table.h). Four files'
@@ -372,7 +377,9 @@ TEST_CASE("corpus: saves and Data.dat parse", "[corpus]") {
     const fs::path root = dataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     // SAV manifests: NSC keys + savegame/campsum.
-    for (const auto& f : collect(root, ".sav")) {
+    const auto savs = collect(root, ".sav");
+    CHECK(savs.size() == 2);
+    for (const auto& f : savs) {
         INFO(f.string());
         const IniDoc doc = loadIni(f);
         for (const char* key : {"savegame", "maphex", "leader", "unitdata", "org",
@@ -381,7 +388,9 @@ TEST_CASE("corpus: saves and Data.dat parse", "[corpus]") {
     }
     // SAF: SCF-superset with campaign state — parse as ScenarioInfo plus
     // spot-check a campaign-state key via raw INI.
-    for (const auto& f : collect(root, ".saf")) {
+    const auto safs = collect(root, ".saf");
+    CHECK(safs.size() == 2);
+    for (const auto& f : safs) {
         INFO(f.string());
         const ScenarioInfo s = loadScenarioInfo(f);
         CHECK(!s.fullName.empty());
@@ -394,7 +403,23 @@ TEST_CASE("corpus: saves and Data.dat parse", "[corpus]") {
         const IniDoc doc = loadIni(dataDat);
         CHECK(doc.sections("Campaign").size() == 2);
         CHECK(doc.sections("Battle").size() == 20);
+    } else {
+        WARN("Data.dat not present at " + dataDat.string());
     }
     // Empty placeholders parse as empty.
-    for (const auto& f : collect(root, ".cps")) CHECK(fs::file_size(f) == 0);
+    const auto cpss = collect(root, ".cps");
+    CHECK(cpss.size() == 2);
+    for (const auto& f : cpss) CHECK(fs::file_size(f) == 0);
+}
+
+TEST_CASE("corpus: every FTD is a readable blob", "[corpus]") {
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const auto ftds = collect(root, ".ftd");
+    CHECK(ftds.size() == 230);
+    for (const auto& f : ftds) {
+        INFO(f.string());
+        const std::vector<uint8_t> bytes = readFileBytes(f);
+        CHECK(!bytes.empty());
+    }
 }

@@ -86,6 +86,17 @@ TEST_CASE("rejects wrong magic / unsupported format loudly") {
     }
 }
 
+TEST_CASE("rejects unsupported PCX version") {
+    auto v = makePcx(2, 1, 2, {0x01, 0x02});
+    v[1] = 3;  // version: unsupported (all shipped OVWs are version 5)
+    try {
+        parsePcx(v.data(), v.size(), "oldver.pcx");
+        FAIL("expected throw");
+    } catch (const std::exception& e) {
+        CHECK(std::string(e.what()).find("version") != std::string::npos);
+    }
+}
+
 TEST_CASE("rejects missing palette trailer") {
     auto v = makePcx(2, 1, 2, {0x01, 0x02});
     v.resize(v.size() - 769);  // chop marker + palette
