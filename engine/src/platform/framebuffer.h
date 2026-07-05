@@ -34,8 +34,11 @@ private:
     std::array<uint8_t, kWidth * kHeight> pixels_{};
 };
 
-// Largest integer N such that 640N x 480N fits in (displayW, displayH).
+// Largest integer N such that srcW*N x srcH*N fits in (displayW, displayH).
 // Never less than 1 — on tiny displays the window simply overflows.
+int integerScaleFactor(int srcW, int srcH, int displayW, int displayH);
+
+// The 640x480 game screen against a display.
 int integerScaleFactor(int displayW, int displayH);
 
 }  // namespace cwg2

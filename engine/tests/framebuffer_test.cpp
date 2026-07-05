@@ -58,3 +58,9 @@ TEST_CASE("integerScaleFactor picks the largest integer fit, minimum 1") {
     REQUIRE(integerScaleFactor(3456, 2234) == 4);  // 16" MacBook Pro, pixels
     REQUIRE(integerScaleFactor(500, 400) == 1);    // too small: clamp to 1
 }
+
+TEST_CASE("integerScaleFactor scales arbitrary source sizes") {
+    REQUIRE(integerScaleFactor(320, 240, 1512, 982) == 4);
+    REQUIRE(integerScaleFactor(320, 240, 640, 480) == 2);
+    REQUIRE(integerScaleFactor(800, 600, 640, 480) == 1);  // too big: clamp to 1
+}

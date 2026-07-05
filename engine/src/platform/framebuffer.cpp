@@ -37,11 +37,16 @@ void IndexedFramebuffer::toRGBA(std::vector<uint32_t>& out) const {
     }
 }
 
-int integerScaleFactor(int displayW, int displayH) {
-    int sx = displayW / IndexedFramebuffer::kWidth;
-    int sy = displayH / IndexedFramebuffer::kHeight;
-    int s = sx < sy ? sx : sy;
+int integerScaleFactor(int srcW, int srcH, int displayW, int displayH) {
+    const int sx = displayW / srcW;
+    const int sy = displayH / srcH;
+    const int s = sx < sy ? sx : sy;
     return s < 1 ? 1 : s;
+}
+
+int integerScaleFactor(int displayW, int displayH) {
+    return integerScaleFactor(IndexedFramebuffer::kWidth, IndexedFramebuffer::kHeight,
+                              displayW, displayH);
 }
 
 }  // namespace cwg2
