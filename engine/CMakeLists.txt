@@ -30,9 +30,14 @@ target_include_directories(cwg2_assets PUBLIC src)
 target_compile_options(cwg2_assets PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2_assets PUBLIC cwg2_platform)
 
+add_library(cwg2_sdl src/platform/audio_output.cpp)
+target_include_directories(cwg2_sdl PUBLIC src)
+target_compile_options(cwg2_sdl PRIVATE -Wall -Wextra)
+target_link_libraries(cwg2_sdl PUBLIC SDL2::SDL2)
+
 add_executable(cwg2 src/main.cpp)
 target_compile_options(cwg2 PRIVATE -Wall -Wextra)
-target_link_libraries(cwg2 PRIVATE cwg2_platform SDL2::SDL2)
+target_link_libraries(cwg2 PRIVATE cwg2_platform cwg2_sdl)
 
 # --- Tests ---
 include(FetchContent)

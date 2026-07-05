@@ -1,8 +1,10 @@
 #include <SDL.h>
 
+#include <cstdio>
 #include <vector>
 
 #include "platform/framebuffer.h"
+#include "platform/sdl_raii.h"
 
 using cwg2::Color;
 using cwg2::IndexedFramebuffer;
@@ -28,59 +30,46 @@ void fillTestPattern(IndexedFramebuffer& fb) {
 }  // namespace
 
 int main(int, char**) {
-    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
-        SDL_Log("SDL_Init failed: %s", SDL_GetError());
-        return 1;
-    }
+    try {
+        cwg2::sdl::Init init(SDL_INIT_VIDEO);
 
-    SDL_DisplayMode dm{};
-    SDL_GetCurrentDisplayMode(0, &dm);
-    int scale = cwg2::integerScaleFactor(dm.w, dm.h);
-    // Leave headroom for the menu bar and dock.
-    if (scale > 1 && IndexedFramebuffer::kHeight * scale > dm.h * 9 / 10) {
-        --scale;
-    }
+        SDL_DisplayMode dm{};
+        SDL_GetCurrentDisplayMode(0, &dm);
+        int scale = cwg2::integerScaleFactor(dm.w, dm.h);
+        // Leave headroom for the menu bar and dock.
+        if (scale > 1 && IndexedFramebuffer::kHeight * scale > dm.h * 9 / 10) --scale;
 
-    SDL_Window* window = SDL_CreateWindow(
-        "Civil War General 2", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-        IndexedFramebuffer::kWidth * scale, IndexedFramebuffer::kHeight * scale,
-        SDL_WINDOW_ALLOW_HIGHDPI);
-    SDL_Renderer* renderer =
-        SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
-    SDL_Texture* texture = SDL_CreateTexture(
-        renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING,
-        IndexedFramebuffer::kWidth, IndexedFramebuffer::kHeight);
-    if (!window || !renderer || !texture) {
-        SDL_Log("SDL setup failed: %s", SDL_GetError());
-        return 1;
-    }
-    // Nearest-neighbor: keep game pixels crisp when the texture is scaled.
-    SDL_SetTextureScaleMode(texture, SDL_ScaleModeNearest);
+        auto window = cwg2::sdl::createWindow("Civil War General 2",
+                                              IndexedFramebuffer::kWidth * scale,
+                                              IndexedFramebuffer::kHeight * scale);
+        auto renderer = cwg2::sdl::createRenderer(window.get());
+        auto texture = cwg2::sdl::createStreamingTexture(renderer.get(),
+                                                         IndexedFramebuffer::kWidth,
+                                                         IndexedFramebuffer::kHeight);
 
-    IndexedFramebuffer fb;
-    fillTestPattern(fb);
-    std::vector<uint32_t> rgba;
+        IndexedFramebuffer fb;
+        fillTestPattern(fb);
+        std::vector<uint32_t> rgba;
 
-    bool running = true;
-    while (running) {
-        SDL_Event e;
-        while (SDL_PollEvent(&e)) {
-            if (e.type == SDL_QUIT ||
-                (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE)) {
-                running = false;
+        bool running = true;
+        while (running) {
+            SDL_Event e;
+            while (SDL_PollEvent(&e)) {
+                if (e.type == SDL_QUIT ||
+                    (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE)) {
+                    running = false;
+                }
             }
+            fb.toRGBA(rgba);
+            SDL_UpdateTexture(texture.get(), nullptr, rgba.data(),
+                              IndexedFramebuffer::kWidth * 4);
+            SDL_RenderClear(renderer.get());
+            SDL_RenderCopy(renderer.get(), texture.get(), nullptr, nullptr);
+            SDL_RenderPresent(renderer.get());
         }
-        fb.toRGBA(rgba);
-        SDL_UpdateTexture(texture, nullptr, rgba.data(),
-                          IndexedFramebuffer::kWidth * 4);
-        SDL_RenderClear(renderer);
-        SDL_RenderCopy(renderer, texture, nullptr, nullptr);
-        SDL_RenderPresent(renderer);
+        return 0;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "fatal: %s\n", e.what());
+        return 1;
     }
-
-    SDL_DestroyTexture(texture);
-    SDL_DestroyRenderer(renderer);
-    SDL_DestroyWindow(window);
-    SDL_Quit();
-    return 0;
 }
