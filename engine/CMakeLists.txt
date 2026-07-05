@@ -25,7 +25,7 @@ add_library(cwg2_platform src/platform/framebuffer.cpp)
 target_include_directories(cwg2_platform PUBLIC src)
 target_compile_options(cwg2_platform PRIVATE -Wall -Wextra)
 
-add_library(cwg2_assets src/assets/file_bytes.cpp src/assets/wav.cpp src/assets/lbm.cpp src/assets/smk_video.cpp)
+add_library(cwg2_assets src/assets/file_bytes.cpp src/assets/wav.cpp src/assets/lbm.cpp src/assets/smk_video.cpp src/assets/table.cpp)
 target_include_directories(cwg2_assets PUBLIC src)
 target_compile_options(cwg2_assets PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2_assets PUBLIC cwg2_platform PRIVATE smacker)
@@ -53,7 +53,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(Catch2)
 
 enable_testing()
-add_executable(cwg2_tests tests/sanity_test.cpp tests/framebuffer_test.cpp tests/wav_test.cpp tests/lbm_test.cpp tests/corpus_test.cpp)
+add_executable(cwg2_tests tests/sanity_test.cpp tests/framebuffer_test.cpp tests/wav_test.cpp tests/lbm_test.cpp tests/corpus_test.cpp tests/table_test.cpp)
 target_link_libraries(cwg2_tests PRIVATE cwg2_platform cwg2_assets Catch2::Catch2WithMain)
 target_compile_definitions(cwg2_tests PRIVATE CWG2_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/..")
 
