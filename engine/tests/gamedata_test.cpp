@@ -68,7 +68,8 @@ TEST_CASE("parses MPF map metadata; xsize/ysize/description") {
 }
 
 TEST_CASE("parses MHX hex rows: 21 canonical fields, comma sub-lists split") {
-    // One real-shaped row (2FRED1.MHX row 0), fields 4/9/11/19 are sub-lists.
+    // One real-shaped row (2FRED1.MHX row 0), fields at 0-based indices
+    // 3/8/10/18 are comma sub-lists.
     std::string row =
         "0\t46\t1\t99999,99999,99999,99999,\t1001110\t1\t6\t2\t0,0,\t99999\t0,0,"
         "\t0\t0\t0\t0\t0\t99999\t0\t0,0,\t0\t0\t\r\n";

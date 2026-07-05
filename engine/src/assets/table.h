@@ -29,4 +29,10 @@ std::vector<std::string> splitList(const std::string& field);
 int fieldInt(const Table& t, size_t row, size_t col);
 const std::string& fieldStr(const Table& t, size_t row, size_t col);
 
+// Comma sub-list field converted to ints, with the same loud context.
+std::vector<int> fieldIntList(const Table& t, size_t row, size_t col);
+
+// Asserts the row has exactly `want` fields; loud error otherwise.
+void requireCols(const Table& t, size_t row, size_t want);
+
 }  // namespace cwg2

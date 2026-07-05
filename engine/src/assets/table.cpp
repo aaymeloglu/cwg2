@@ -88,4 +88,23 @@ int fieldInt(const Table& t, size_t row, size_t col) {
     return value;
 }
 
+std::vector<int> fieldIntList(const Table& t, size_t row, size_t col) {
+    std::vector<int> out;
+    for (const std::string& part : splitList(fieldStr(t, row, col))) {
+        int value = 0;
+        const auto [ptr, ec] = std::from_chars(part.data(), part.data() + part.size(), value);
+        if (ec != std::errc() || ptr != part.data() + part.size())
+            failAt(t.name, row, col, "bad list entry '" + part + "'");
+        out.push_back(value);
+    }
+    return out;
+}
+
+void requireCols(const Table& t, size_t row, size_t want) {
+    if (t.rows[row].size() != want)
+        throw std::runtime_error(t.name + " row " + std::to_string(row) + ": expected " +
+                                 std::to_string(want) + " fields, got " +
+                                 std::to_string(t.rows[row].size()));
+}
+
 }  // namespace cwg2

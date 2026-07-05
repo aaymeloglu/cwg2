@@ -91,3 +91,32 @@ TEST_CASE("a row containing only a delimiter is dropped as blank") {
     REQUIRE(t.rows.size() == 1);
     CHECK(t.rows[0][0] == "1");
 }
+
+TEST_CASE("fieldIntList converts comma sub-lists with context") {
+    Table t;
+    t.name = "t.mhx";
+    t.rows = {{"99999,42,"}};
+    CHECK(fieldIntList(t, 0, 0) == std::vector<int>{99999, 42});
+    t.rows = {{"1,x,"}};
+    try {
+        fieldIntList(t, 0, 0);
+        FAIL("expected throw");
+    } catch (const std::exception& e) {
+        CHECK(std::string(e.what()).find("bad list entry") != std::string::npos);
+    }
+}
+
+TEST_CASE("requireCols rejects wrong field counts loudly") {
+    Table t;
+    t.name = "t.udt";
+    t.rows = {{"1", "2"}};
+    requireCols(t, 0, 2);  // no throw
+    try {
+        requireCols(t, 0, 35);
+        FAIL("expected throw");
+    } catch (const std::exception& e) {
+        std::string msg = e.what();
+        CHECK(msg.find("expected 35") != std::string::npos);
+        CHECK(msg.find("got 2") != std::string::npos);
+    }
+}
