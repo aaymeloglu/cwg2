@@ -84,3 +84,10 @@ TEST_CASE("fieldInt rejects out-of-range indices with context") {
         CHECK(std::string(e.what()).find("col 5") != std::string::npos);
     }
 }
+
+TEST_CASE("a row containing only a delimiter is dropped as blank") {
+    auto b = bytes("\t\r\n1\t2\r\n");
+    Table t = parseTable(b.data(), b.size(), "t.txt", '\t');
+    REQUIRE(t.rows.size() == 1);
+    CHECK(t.rows[0][0] == "1");
+}
