@@ -1,21 +1,14 @@
 #pragma once
 
-#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <string>
-#include <vector>
 
-#include "platform/framebuffer.h"  // Color
+#include "assets/indexed_image.h"
 
 namespace cwg2 {
 
-struct LbmImage {
-    int width = 0;
-    int height = 0;
-    std::vector<uint8_t> pixels;       // width*height palette indices, row-major
-    std::array<Color, 256> palette{};  // CMAP entries; entries beyond CMAP are black
-};
+using LbmImage = IndexedImage;
 
 // Parses an in-memory IFF "PBM " file — PC Deluxe Paint chunky 8-bit, the only
 // LBM variant in the game data. Rows are stored padded to even byte counts;

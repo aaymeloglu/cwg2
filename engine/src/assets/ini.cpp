@@ -89,6 +89,7 @@ IniDoc parseIni(const uint8_t* data, size_t size, const std::string& name) {
             child.name_ = name;
             child.sectionName_ = trim(t.substr(1, t.size() - 2));
             root.children_.push_back(std::move(child));
+            // push_back may reallocate; `current` is dead until this reassignment.
             current = &root.children_.back();
             continue;
         }
