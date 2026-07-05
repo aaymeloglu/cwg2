@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include "assets/lbm.h"
@@ -64,8 +65,15 @@ int runView(const fs::path& file) {
         std::fprintf(stderr, "no .LBM files in %s\n", dir.string().c_str());
         return 1;
     }
-    const auto it = std::find(files.begin(), files.end(), file);
-    size_t index = (it != files.end()) ? size_t(it - files.begin()) : 0;
+    size_t index = files.size();
+    for (size_t i = 0; i < files.size(); ++i) {
+        std::error_code ec;
+        if (fs::equivalent(files[i], file, ec)) { index = i; break; }
+    }
+    if (index == files.size()) {
+        std::fprintf(stderr, "%s not found in %s\n", file.string().c_str(), dir.string().c_str());
+        return 1;
+    }
 
     sdl::Init init(SDL_INIT_VIDEO);
     LbmImage img = loadLbm(files[index]);
@@ -76,8 +84,8 @@ int runView(const fs::path& file) {
     sdl::TexturePtr texture =
         sdl::createStreamingTexture(renderer.get(), img.width, img.height);
 
+    std::vector<uint32_t> rgba = expandRgba(img.pixels.data(), img.pixels.size(), img.palette);
     auto show = [&] {
-        const auto rgba = expandRgba(img.pixels.data(), img.pixels.size(), img.palette);
         SDL_UpdateTexture(texture.get(), nullptr, rgba.data(), img.width * 4);
         SDL_RenderClear(renderer.get());
         SDL_RenderCopy(renderer.get(), texture.get(), nullptr, nullptr);
@@ -104,6 +112,7 @@ int runView(const fs::path& file) {
                     SDL_SetWindowTitle(window.get(), files[index].filename().string().c_str());
                     texture =
                         sdl::createStreamingTexture(renderer.get(), img.width, img.height);
+                    rgba = expandRgba(img.pixels.data(), img.pixels.size(), img.palette);
                     show();
                 }
             }

@@ -91,7 +91,7 @@ std::array<Color, 256> SmkVideo::palette() const {
 }
 
 std::vector<uint8_t> SmkVideo::takeAudio() {
-    if (!impl_->track || impl_->audioTaken) return {};
+    if (!impl_->track || impl_->audioTaken || impl_->state == Impl::State::Unstarted) return {};
     impl_->audioTaken = true;
     const unsigned char* a = smk_get_audio(impl_->s, 0);
     const unsigned long n = smk_get_audio_size(impl_->s, 0);
