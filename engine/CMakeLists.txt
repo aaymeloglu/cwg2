@@ -44,8 +44,9 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(Catch2)
 
 enable_testing()
-add_executable(cwg2_tests tests/sanity_test.cpp tests/framebuffer_test.cpp tests/wav_test.cpp tests/lbm_test.cpp)
+add_executable(cwg2_tests tests/sanity_test.cpp tests/framebuffer_test.cpp tests/wav_test.cpp tests/lbm_test.cpp tests/corpus_test.cpp)
 target_link_libraries(cwg2_tests PRIVATE cwg2_platform cwg2_assets Catch2::Catch2WithMain)
+target_compile_definitions(cwg2_tests PRIVATE CWG2_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/..")
 
 list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
 include(CTest)

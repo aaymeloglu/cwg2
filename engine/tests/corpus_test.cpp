@@ -1,0 +1,66 @@
+// Exhaustive tests over the real game data (gitignored, so optional):
+// located via CWG2_DATA env var, defaulting to <repo>/iso. SKIPs when absent.
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "assets/lbm.h"
+#include "assets/wav.h"
+
+namespace fs = std::filesystem;
+using namespace cwg2;
+
+namespace {
+
+fs::path dataRoot() {
+    if (const char* env = std::getenv("CWG2_DATA")) return fs::path(env);
+    return fs::path(CWG2_REPO_ROOT) / "iso";
+}
+
+std::vector<fs::path> collect(const fs::path& root, const std::string& wantExt) {
+    std::vector<fs::path> out;
+    for (const auto& e : fs::recursive_directory_iterator(root)) {
+        if (!e.is_regular_file()) continue;
+        std::string ext = e.path().extension().string();
+        std::transform(ext.begin(), ext.end(), ext.begin(),
+                       [](unsigned char c) { return char(std::tolower(c)); });
+        if (ext == wantExt) out.push_back(e.path());
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("corpus: every shipped LBM decodes", "[corpus]") {
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const auto files = collect(root, ".lbm");
+    CHECK(files.size() == 173);
+    for (const auto& f : files) {
+        INFO(f.string());
+        const LbmImage img = loadLbm(f);
+        const bool knownDims = (img.width == 640 && img.height == 480) ||
+                               (img.width == 320 && img.height == 240);
+        CHECK(knownDims);
+        CHECK(img.pixels.size() == size_t(img.width) * img.height);
+    }
+}
+
+TEST_CASE("corpus: every shipped WAV parses", "[corpus]") {
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const auto files = collect(root, ".wav");
+    CHECK(files.size() == 113);
+    for (const auto& f : files) {
+        INFO(f.string());
+        const WavSound s = loadWav(f);
+        CHECK((s.sampleRate == 11025 || s.sampleRate == 22050));
+        CHECK(!s.samples.empty());
+    }
+}
