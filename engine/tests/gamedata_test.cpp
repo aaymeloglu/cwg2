@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "gamedata/map.h"
+#include "gamedata/roster.h"
 #include "gamedata/scenario.h"
 
 using namespace cwg2;
@@ -127,4 +128,58 @@ TEST_CASE("MLB row with empty text (bare id, single trailing tab) parses with em
     CHECK(labels[0].id == 1011);
     CHECK(labels[0].text == "");
     CHECK(labels[1].id == 1012);
+}
+
+TEST_CASE("parses UDT unit rows: 35 canonical fields") {
+    std::string row =
+        "1000\t10077\t13th GA Reg\t2nd/Early's/Gordon's Bde\t1001\t106\t10636\t86\t99"
+        "\t90\t63\t65\t923\t0\t8\t13\t000000\t0\t1\t0\t623\t623\t10076\t328504\t0\t1"
+        "\t0\t0\t0\t0\t0\t0\t0\t0\t99999\t\r\n";
+    std::vector<uint8_t> b(row.begin(), row.end());
+    std::vector<UnitRecord> units = parseUnits(b.data(), b.size(), "t.udt");
+    REQUIRE(units.size() == 1);
+    const UnitRecord& u = units[0];
+    CHECK(u.id == 1000);
+    CHECK(u.leaderId == 10077);
+    CHECK(u.name == "13th GA Reg");
+    CHECK(u.commandStructure == "2nd/Early's/Gordon's Bde");
+    CHECK(u.parentOrgId == 1001);
+    CHECK(u.men == 623);
+    CHECK(u.origMen == 623);
+    CHECK(u.raw.size() == 35);
+}
+
+TEST_CASE("UDT skips a leading blank line (present in some corpus files)") {
+    std::string rows =
+        "\r\n1000\t1\tA\tB\t1\t1\t1\t1\t1\t1\t1\t1\t1\t0\t1\t1\t0\t0\t1\t0\t10\t10\t1"
+        "\t1\t0\t1\t0\t0\t0\t0\t0\t0\t0\t0\t9\t\r\n";
+    std::vector<uint8_t> b(rows.begin(), rows.end());
+    CHECK(parseUnits(b.data(), b.size(), "t.udt").size() == 1);
+}
+
+TEST_CASE("parses LDR leader rows: 19 canonical fields") {
+    std::string row =
+        "1121\tB.D. Bearpaw\tBearpaw's Division\t0\t1001\t1013\t75\t75\t75\t99\t99"
+        "\t0\t10006\t0\t0\t0\t0\t0\t2\t\r\n";
+    std::vector<uint8_t> b(row.begin(), row.end());
+    std::vector<LeaderRecord> leaders = parseLeaders(b.data(), b.size(), "t.ldr");
+    REQUIRE(leaders.size() == 1);
+    const LeaderRecord& l = leaders[0];
+    CHECK(l.id == 1121);
+    CHECK(l.name == "B.D. Bearpaw");
+    CHECK(l.unitName == "Bearpaw's Division");
+    CHECK(l.raw.size() == 19);
+}
+
+TEST_CASE("parses ORG rows: 25 canonical fields with one sub-list") {
+    std::string row =
+        "1000\tPotomac Army\tbull1st Corps\t2001\t151\t1000\t80\t79\t90\t81\t64\t6"
+        "\t0\t43\t43\t1000\t99999\t99999\t1000\t99999,99999,99999,99999,\t0\t0\t0\t0"
+        "\t0\t\r\n";
+    std::vector<uint8_t> b(row.begin(), row.end());
+    std::vector<OrgRecord> orgs = parseOrgs(b.data(), b.size(), "t.org");
+    REQUIRE(orgs.size() == 1);
+    CHECK(orgs[0].id == 1000);
+    CHECK(orgs[0].name == "Potomac Army");
+    CHECK(orgs[0].raw.size() == 25);
 }
