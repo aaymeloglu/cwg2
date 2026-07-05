@@ -12,13 +12,16 @@ namespace cwg2::sdl {
 // helper reports its own SDL_GetError so a failure names the actual culprit.
 
 struct Init {
-    explicit Init(Uint32 flags) {
-        if (SDL_Init(flags) != 0)
-            throw std::runtime_error(std::string("SDL_Init failed: ") + SDL_GetError());
+    explicit Init(Uint32 flags) : flags_(flags) {
+        if (SDL_InitSubSystem(flags) != 0)
+            throw std::runtime_error(std::string("SDL_InitSubSystem failed: ") + SDL_GetError());
     }
-    ~Init() { SDL_Quit(); }
+    ~Init() { SDL_QuitSubSystem(flags_); }
     Init(const Init&) = delete;
     Init& operator=(const Init&) = delete;
+
+private:
+    Uint32 flags_;
 };
 
 struct WindowDeleter {

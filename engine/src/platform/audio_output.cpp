@@ -6,6 +6,9 @@
 namespace cwg2 {
 
 AudioOutput::AudioOutput(int sampleRate, int channels, int bitsPerSample) {
+    if (channels != 1 && channels != 2)
+        throw std::runtime_error("AudioOutput: unsupported channel count " +
+                                 std::to_string(channels));
     SDL_AudioSpec want{};
     want.freq = sampleRate;
     want.channels = static_cast<Uint8>(channels);
