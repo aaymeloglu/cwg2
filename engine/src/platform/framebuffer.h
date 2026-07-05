@@ -10,6 +10,14 @@ struct Color {
     uint8_t r = 0, g = 0, b = 0;
 };
 
+// Packs one palette color as an SDL_PIXELFORMAT_RGBA32 word (R in the low
+// byte, opaque alpha) — the single definition of the encoding used by
+// IndexedFramebuffer::toRGBA and every image viewer.
+inline uint32_t packRgba(Color c) {
+    return 0xFF000000u | (static_cast<uint32_t>(c.b) << 16) |
+           (static_cast<uint32_t>(c.g) << 8) | c.r;
+}
+
 // 640x480 8-bit indexed framebuffer with a 256-entry palette —
 // the same surface model the original game drives through WinG.
 // Coordinates are asserted in-bounds in debug builds; callers own clipping.

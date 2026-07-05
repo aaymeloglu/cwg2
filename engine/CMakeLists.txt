@@ -25,7 +25,7 @@ add_library(cwg2_platform src/platform/framebuffer.cpp)
 target_include_directories(cwg2_platform PUBLIC src)
 target_compile_options(cwg2_platform PRIVATE -Wall -Wextra)
 
-add_library(cwg2_assets src/assets/wav.cpp src/assets/lbm.cpp src/assets/smk_video.cpp)
+add_library(cwg2_assets src/assets/file_bytes.cpp src/assets/wav.cpp src/assets/lbm.cpp src/assets/smk_video.cpp)
 target_include_directories(cwg2_assets PUBLIC src)
 target_compile_options(cwg2_assets PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2_assets PUBLIC cwg2_platform PRIVATE smacker)

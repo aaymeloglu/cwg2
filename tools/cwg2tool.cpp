@@ -36,8 +36,7 @@ std::vector<uint32_t> expandRgba(const uint8_t* pixels, size_t count,
                                  const std::array<Color, 256>& palette) {
     std::vector<uint32_t> out(count);
     for (size_t i = 0; i < count; ++i) {
-        const Color& c = palette[pixels[i]];
-        out[i] = 0xFF000000u | (uint32_t(c.b) << 16) | (uint32_t(c.g) << 8) | c.r;
+        out[i] = packRgba(palette[pixels[i]]);
     }
     return out;
 }

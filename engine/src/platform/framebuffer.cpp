@@ -31,9 +31,7 @@ void IndexedFramebuffer::clear(uint8_t colorIndex) {
 void IndexedFramebuffer::toRGBA(std::vector<uint32_t>& out) const {
     out.resize(pixels_.size());
     for (size_t i = 0; i < pixels_.size(); ++i) {
-        const Color& c = palette_[pixels_[i]];
-        out[i] = 0xFF000000u | (static_cast<uint32_t>(c.b) << 16) |
-                 (static_cast<uint32_t>(c.g) << 8) | c.r;
+        out[i] = packRgba(palette_[pixels_[i]]);
     }
 }
 
