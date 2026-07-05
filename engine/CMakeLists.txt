@@ -39,6 +39,10 @@ add_executable(cwg2 src/main.cpp)
 target_compile_options(cwg2 PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2 PRIVATE cwg2_platform cwg2_sdl)
 
+add_executable(cwg2tool ${CMAKE_CURRENT_SOURCE_DIR}/../tools/cwg2tool.cpp)
+target_compile_options(cwg2tool PRIVATE -Wall -Wextra)
+target_link_libraries(cwg2tool PRIVATE cwg2_platform cwg2_assets cwg2_sdl)
+
 # --- Tests ---
 include(FetchContent)
 FetchContent_Declare(
