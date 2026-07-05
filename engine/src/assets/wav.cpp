@@ -44,6 +44,10 @@ WavSound parseWav(const uint8_t* d, size_t size, const std::string& name) {
         if (body + csize > size)
             fail(name, off, "chunk overruns file (declared size " + std::to_string(csize) + ")");
         if (isFmt) {
+            if (haveFmt) fail(name, off, "duplicate 'fmt ' chunk");
+            if (csize < 16)
+                fail(name, off + 4,
+                     "fmt chunk too small (size " + std::to_string(csize) + ", need 16)");
             const uint16_t fmt = u16le(d, size, body, name);
             if (fmt != 1) fail(name, body, "not PCM (wFormatTag=" + std::to_string(fmt) + ")");
             out.channels = u16le(d, size, body + 2, name);
@@ -55,6 +59,7 @@ WavSound parseWav(const uint8_t* d, size_t size, const std::string& name) {
                 fail(name, body + 14, "unexpected bits/sample " + std::to_string(out.bitsPerSample));
             haveFmt = true;
         } else if (isData) {
+            if (haveData) fail(name, off, "duplicate 'data' chunk");
             out.samples.assign(d + body, d + body + csize);
             haveData = true;
         }
@@ -70,6 +75,7 @@ WavSound loadWav(const std::filesystem::path& path) {
     if (!f) throw std::runtime_error(path.string() + ": cannot open");
     std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)),
                                std::istreambuf_iterator<char>());
+    if (f.bad()) throw std::runtime_error(path.string() + ": read error");
     return parseWav(bytes.data(), bytes.size(), path.filename().string());
 }
 

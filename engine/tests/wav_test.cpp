@@ -115,3 +115,85 @@ TEST_CASE("rejects data chunk overrunning the file") {
         CHECK(std::string(e.what()).find("overruns") != std::string::npos);
     }
 }
+
+TEST_CASE("rejects fmt chunk too small") {
+    // Hand-build: RIFF+WAVE, a fmt chunk declaring only 2 body bytes, then a
+    // valid data chunk. Fields must not be read past the declared fmt body.
+    std::vector<uint8_t> v;
+    pushTag(v, "RIFF");
+    push32(v, 0);
+    pushTag(v, "WAVE");
+    pushTag(v, "fmt ");
+    push32(v, 2);
+    push16(v, 1);  // 2-byte body: wFormatTag only
+    pushTag(v, "data");
+    push32(v, 2);
+    v.insert(v.end(), {9, 9});
+    try {
+        parseWav(v.data(), v.size(), "smallfmt.wav");
+        FAIL("expected throw");
+    } catch (const std::exception& e) {
+        CHECK(std::string(e.what()).find("too small") != std::string::npos);
+    }
+}
+
+TEST_CASE("rejects 3-channel audio") {
+    auto bytes = makeWav(22050, 3, 8, {1, 2});
+    try {
+        parseWav(bytes.data(), bytes.size(), "3ch.wav");
+        FAIL("expected throw");
+    } catch (const std::exception& e) {
+        CHECK(std::string(e.what()).find("channel") != std::string::npos);
+    }
+}
+
+TEST_CASE("rejects 24-bit samples") {
+    auto bytes = makeWav(22050, 1, 24, {1, 2, 3});
+    try {
+        parseWav(bytes.data(), bytes.size(), "24bit.wav");
+        FAIL("expected throw");
+    } catch (const std::exception& e) {
+        CHECK(std::string(e.what()).find("bits") != std::string::npos);
+    }
+}
+
+TEST_CASE("rejects missing fmt chunk") {
+    std::vector<uint8_t> v;
+    pushTag(v, "RIFF");
+    push32(v, 0);
+    pushTag(v, "WAVE");
+    pushTag(v, "data");
+    push32(v, 2);
+    v.insert(v.end(), {9, 9});
+    try {
+        parseWav(v.data(), v.size(), "nofmt.wav");
+        FAIL("expected throw");
+    } catch (const std::exception& e) {
+        CHECK(std::string(e.what()).find("fmt") != std::string::npos);
+    }
+}
+
+TEST_CASE("rejects missing data chunk") {
+    auto full = makeWav(22050, 1, 8, {9, 9});
+    // Keep RIFF+WAVE header (12) plus the fmt chunk (8 header + 16 body).
+    std::vector<uint8_t> v(full.begin(), full.begin() + 12 + 8 + 16);
+    try {
+        parseWav(v.data(), v.size(), "nodata.wav");
+        FAIL("expected throw");
+    } catch (const std::exception& e) {
+        CHECK(std::string(e.what()).find("data") != std::string::npos);
+    }
+}
+
+TEST_CASE("rejects duplicate data chunk") {
+    auto v = makeWav(22050, 1, 8, {9, 9});
+    pushTag(v, "data");
+    push32(v, 2);
+    v.insert(v.end(), {7, 7});
+    try {
+        parseWav(v.data(), v.size(), "dupdata.wav");
+        FAIL("expected throw");
+    } catch (const std::exception& e) {
+        CHECK(std::string(e.what()).find("duplicate") != std::string::npos);
+    }
+}
