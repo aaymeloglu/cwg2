@@ -1,0 +1,33 @@
+# .SAV / .SAF / .CPS — Save Games
+
+**Corpus:** 2 saves in `SAVEGAME/` (`TUTOR1`, `TUTOR2`), each with a `.SAV` manifest, a `.SAF` scenario-state file, and an empty `.CPS` placeholder, plus save-specific copies of `.MHX`/`.LDR`/`.UDT`/`.ORG`/`.OVW`.
+**Loaders:** `.SAV` and `.SAF` are read with the generic `cwg2::loadIni` (`engine/src/assets/ini.h`); `.SAF` is additionally parsed with `cwg2::loadScenarioInfo` (`engine/src/gamedata/scenario.h`) since it is a `.SCF` superset.
+
+## .SAV — manifest
+
+INI key=value, 9 keys — `.NSC`'s 8 keys (see nsc.md) plus 2 more:
+
+| Key | Meaning | Evidence |
+|---|---|---|
+| `savegame` | the `.SAF` filename (scenario + session state) | e.g. `savegame=tutor1.saf` |
+| `maphex`, `leader`, `unitdata`, `org` | this save's **own** copies of the hex grid / leader / unit / org-chart state | e.g. `maphex=tutor1.mhx` — these files live in `SAVEGAME/`, distinct per save, because unit/leader/org state changes during play |
+| `maplabel`, `terrmod`, `mapdesc` | the **original scenario's shared** map-label/terrain-modifier/map-metadata files | e.g. `maplabel=Tutorial.mlb` — these point back into `SCENARIO/` (`Tutorial.mlb`/`.tmd`/`.mpf`), not a per-save copy, because the map itself doesn't change between saves of the same scenario |
+| `campsum` | the (always-empty) `.CPS` campaign-summary placeholder | e.g. `campsum=tutor1.cps` |
+
+This split — some manifest targets are save-local, others point back at the shared scenario directory — is a genuine structural finding: a save is not a fully independent copy of a scenario, it's a delta (new unit/leader/org/hex state) layered on the original map assets.
+
+## .SAF — scenario + session state
+
+Parsed with the same `parseScenarioInfo`/`ScenarioInfo` used for `.SCF` (see scf.md) — same date encoding, same `description`/`text` wrapping — plus extensive session/campaign state keys not present in `.SCF`. Measured key set from the shipped `TUTOR1.SAF`/`TUTOR2.SAF` (both begin with a `filename=<stem>.scf` key, matching `.SCF`'s own convention):
+
+`filename`, `full_filename`, `description`\*, `first_player`, `level`, `f_historical`, `supply`, `morale`, `VP`, `fmonth`, `fday`, `fyear`, `ftime`, `lmonth`, `lday`, `lyear`, `ltime`, `currentturn`, `currenttime`, `currentplayer`, `currentpart`, `currentunit`, `humanside`, `gametype`, `campaigngame`, `battlenum`, `campaign_name`, `play_level`, `FOW`, `LOS`, `LOF`, `time_limit`, `orig_VP`, `camp_killed`, `camp_wounded`, `camp_VPs`, `men_killed`, `men_wounded`, `ldrs_killed`, `ldrs_wounded`, `men_deserted`, `men_surrendered`, `supply_captured`, `weapons_captured`, `victory_pts`, `pts_from_VPs`, `overview`.
+
+Notably **absent** from both shipped `.SAF` files: the four leader-name/gfx-id keys present in every `.SCF` (`r_leader_name`, `r_leader_gfx_id`, `u_leader_name`, `u_leader_gfx_id`) — both Tutorials track no named supreme commander. `ScenarioInfo` defaults these via `optValue` rather than throwing, so `loadScenarioInfo` serves both formats (`engine/src/gamedata/scenario.cpp`).
+
+The session-state keys are largely self-describing (`currentturn`/`currenttime`/`currentplayer` — whose turn/time/side it is; the `camp_*`/`men_*`/`ldrs_*` pairs are running per-side casualty/desertion/capture tallies; `orig_VP`/`victory_pts`/`pts_from_VPs` track victory-point accounting separately from the scenario's starting `VP`; `overview` names the save's `.OVW` thumbnail) but were not individually corpus-verified beyond presence/non-emptiness (`engine/tests/corpus_gamedata_test.cpp` spot-checks `currentturn`) — a fuller accounting is Stage 3+ scope, since only 2 shipped saves exist to characterize the format against.
+
+## .CPS — campaign summary
+
+Both shipped `.CPS` files (`TUTOR1.CPS`, `TUTOR2.CPS`) are 0 bytes — an empty placeholder, matching the pattern also seen in `CAMPAIGN/*.TXT` (see cmp.md's one exception, `63_TENN.TXT`; no such exception exists among `.CPS` — both are unconditionally empty). No structure to parse; the corpus test asserts `fs::file_size(f) == 0`.
+
+**Status:** parsed ✓, semantics: full for `.SAV`'s 9 keys and `.CPS`; `.SAF` is full for the `.SCF`-shared subset and structurally enumerated (all keys named) but not exhaustively corpus-verified for the campaign/session-state keys given only 2 sample files.

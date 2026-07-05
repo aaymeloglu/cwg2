@@ -26,7 +26,10 @@ struct CampaignInfo {
     int unionLeaderGfxId = 0;
     std::string description;    // joined
     std::string text;           // single value in shipped data (.FTD reference)
-    std::string endBattleText;  // End_battle_text (.TXT reference; always empty file)
+    // End_battle_text (.TXT reference). Empty in 16 of 17 shipped campaigns;
+    // CAMPAIGN/63_TENN.TXT is the one exception — two tab-separated
+    // "id\ttext" rows of end-of-campaign flavor text (docs/formats/cmp.md).
+    std::string endBattleText;
 };
 
 // .BTL: campaign battle-outcome branching. Header row is fixed (validated);

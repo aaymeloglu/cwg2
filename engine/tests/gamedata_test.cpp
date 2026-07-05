@@ -146,6 +146,7 @@ TEST_CASE("parses UDT unit rows: 35 canonical fields") {
     CHECK(u.name == "13th GA Reg");
     CHECK(u.commandStructure == "2nd/Early's/Gordon's Bde");
     CHECK(u.parentOrgId == 1001);
+    CHECK(u.weaponId == 106);
     CHECK(u.men == 623);
     CHECK(u.origMen == 623);
     CHECK(u.raw.size() == 35);
@@ -170,6 +171,9 @@ TEST_CASE("parses LDR leader rows: 19 canonical fields") {
     CHECK(l.id == 1121);
     CHECK(l.name == "B.D. Bearpaw");
     CHECK(l.unitName == "Bearpaw's Division");
+    CHECK(l.branchId == 1001);
+    CHECK(l.rankId == 1013);
+    CHECK(l.commandId == 10006);
     CHECK(l.raw.size() == 19);
 }
 
@@ -183,7 +187,26 @@ TEST_CASE("parses ORG rows: 25 canonical fields with one sub-list") {
     REQUIRE(orgs.size() == 1);
     CHECK(orgs[0].id == 1000);
     CHECK(orgs[0].name == "Potomac Army");
+    CHECK(orgs[0].parentOrgId == 2001);
+    CHECK(orgs[0].weaponId == 151);
+    CHECK(orgs[0].leaderId == 1000);
+    CHECK(orgs[0].leaderPool == std::vector<int>{99999, 99999, 99999, 99999});
     CHECK(orgs[0].raw.size() == 25);
+}
+
+TEST_CASE("ORG leader-pool sub-list may be wrapped in a literal quote pair") {
+    // Real row from 2VICKS1.ORG: field 19 is '"20008,99999,99999,99999,"' —
+    // the whole comma sub-list wrapped in a literal leading/trailing '"'.
+    // Measured across the corpus: 149,921 of 234,923 ORG rows (117 of 215
+    // files) show this, always both-or-neither (never a partial quote).
+    std::string row =
+        "20004\t11th LA Reg \tx/1st/Russell's Bde\t1001\t105\t20007\t85\t80\t90"
+        "\t74\t54\t8\t0\t243\t243\t20001\t20002\t20003\t20007"
+        "\t\"20008,99999,99999,99999,\"\t3\t0\t1866668334\t0\t0\r\n";
+    std::vector<uint8_t> b(row.begin(), row.end());
+    std::vector<OrgRecord> orgs = parseOrgs(b.data(), b.size(), "t.org");
+    REQUIRE(orgs.size() == 1);
+    CHECK(orgs[0].leaderPool == std::vector<int>{20008, 99999, 99999, 99999});
 }
 
 TEST_CASE("parses CMP campaign metadata") {

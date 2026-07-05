@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstdlib>
 #include <filesystem>
 #include <set>
@@ -39,6 +40,21 @@ std::vector<fs::path> collect(const fs::path& root, const std::string& wantExt) 
         if (ext == wantExt) out.push_back(e.path());
     }
     std::sort(out.begin(), out.end());
+    return out;
+}
+
+// Column 0 of a SPREAD rule table, as an id set. Several tables (WEAPON.TXT
+// notably) interleave non-numeric comment/section rows with real id rows;
+// those are silently skipped rather than treated as an error here — this
+// helper builds a *lookup set* for join-checking, not a strict parse.
+std::set<int> idColumn(const SpreadTable& t) {
+    std::set<int> out;
+    for (const auto& row : t.rows) {
+        if (row.empty()) continue;
+        int value = 0;
+        const auto [ptr, ec] = std::from_chars(row[0].data(), row[0].data() + row[0].size(), value);
+        if (ec == std::errc() && ptr == row[0].data() + row[0].size()) out.insert(value);
+    }
     return out;
 }
 
@@ -106,10 +122,16 @@ TEST_CASE("corpus: every MHX parses and matches its MPF dimensions", "[corpus]")
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const auto files = collect(root, ".mhx");
     CHECK(files.size() == 215);  // 213 scenarios + 2 saves
+    // tileId (field 1) ⊆ SPREAD/TILEINFO.TXT's id column — verified
+    // corpus-wide (docs/formats/mhx.md).
+    const std::set<int> tileIds =
+        idColumn(loadSpreadTable(root / "CWG2DATA" / "SPREAD" / "TILEINFO.TXT"));
+    size_t hexesChecked = 0;
     for (const auto& f : files) {
         INFO(f.string());
         const auto hexes = loadMapHexes(f);
         CHECK(!hexes.empty());
+        for (const auto& h : hexes) CHECK(tileIds.count(h.tileId) == 1);
         // Scenario MHX pairs with an MPF of the same stem; save MHX pairs via
         // its SAF, so only check when the sibling MPF exists.
         fs::path mpf = f;
@@ -117,8 +139,19 @@ TEST_CASE("corpus: every MHX parses and matches its MPF dimensions", "[corpus]")
         if (fs::exists(mpf)) {
             const MapInfo info = loadMapInfo(mpf);
             CHECK(hexes.size() == size_t(info.xsize) * info.ysize);
+            // hexId == column*100 + row, using this map's own dimensions and
+            // the file's column-major storage order (index i -> column =
+            // i/ysize, row = i%ysize) — verified corpus-wide, pins the grid
+            // orientation per Read_Map.wri (docs/formats/mhx.md).
+            for (size_t i = 0; i < hexes.size(); ++i) {
+                const int column = int(i / size_t(info.ysize));
+                const int row = int(i % size_t(info.ysize));
+                CHECK(hexes[i].hexId == column * 100 + row);
+            }
+            hexesChecked += hexes.size();
         }
     }
+    CHECK(hexesChecked == 615462);  // 213 scenario MHX files' total hex count
 }
 
 TEST_CASE("corpus: every TMD and MLB parses", "[corpus]") {
@@ -166,18 +199,37 @@ TEST_CASE("corpus: UDT/LDR/ORG parse; unit references resolve", "[corpus]") {
     static const std::set<int> kEchelonOrgIds = {1001, 1002, 1003, 1004, 1005,
                                                  1006, 1007, 1008, 1009, 1010,
                                                  1011, 1012, 2001, 2002, 2003};
+    // Rule-table id sets for the joins pinned this stage (docs/formats/udt.md,
+    // ldr.md, org.md): UDT/ORG weaponId -> WEAPON.TXT; LDR branchId ->
+    // BRANCH.TXT; LDR rankId -> RANK.TXT; ORG's own parentOrgId, when it isn't
+    // a sibling .ORG id, falls in UNITTYPE.TXT's id set exactly (the
+    // campaign-series echelon-id finding below).
+    const fs::path spread = root / "CWG2DATA" / "SPREAD";
+    const std::set<int> weaponIds = idColumn(loadSpreadTable(spread / "WEAPON.TXT"));
+    const std::set<int> branchIds = idColumn(loadSpreadTable(spread / "BRANCH.TXT"));
+    const std::set<int> rankIds = idColumn(loadSpreadTable(spread / "RANK.TXT"));
+    const std::set<int> unitTypeIds = idColumn(loadSpreadTable(spread / "UNITTYPE.TXT"));
     size_t unresolvedLeaders = 0, unresolvedOrgs = 0;
+    size_t unresolvedUdtWeapon = 0;
+    size_t unresolvedOrgWeapon = 0, unresolvedOrgLeader = 0, unresolvedOrgParent = 0,
+           unresolvedOrgPool = 0;
+    size_t unresolvedLdrBranch = 0, unresolvedLdrRank = 0, unresolvedLdrCommand = 0;
     for (const auto& u : udts) {
         INFO(u.string());
         const auto units = loadUnits(u);
         CHECK(!units.empty());
+        for (const auto& unit : units)
+            if (weaponIds.count(unit.weaponId) == 0) ++unresolvedUdtWeapon;
         fs::path ldr = u, org = u;
         ldr.replace_extension(".LDR");
         org.replace_extension(".ORG");
         if (!fs::exists(ldr) || !fs::exists(org)) continue;  // save-dir naming differs
-        std::set<int> leaderIds, orgIds;
-        for (const auto& l : loadLeaders(ldr)) leaderIds.insert(l.id);
-        for (const auto& o : loadOrgs(org)) orgIds.insert(o.id);
+        std::set<int> leaderIds, orgIds, unitIds;
+        const auto leaders = loadLeaders(ldr);
+        const auto orgRecords = loadOrgs(org);
+        for (const auto& l : leaders) leaderIds.insert(l.id);
+        for (const auto& o : orgRecords) orgIds.insert(o.id);
+        for (const auto& unit : units) unitIds.insert(unit.id);
         for (const auto& unit : units) {
             if (unit.leaderId != 99999 && leaderIds.count(unit.leaderId) == 0)
                 ++unresolvedLeaders;
@@ -188,9 +240,38 @@ TEST_CASE("corpus: UDT/LDR/ORG parse; unit references resolve", "[corpus]") {
                 ++unresolvedOrgs;
             }
         }
+        // LDR: branchId/rankId are unconditional rule-table joins; commandId
+        // resolves to a sibling unit/org id or the 99999 "none" sentinel.
+        for (const auto& l : leaders) {
+            if (branchIds.count(l.branchId) == 0) ++unresolvedLdrBranch;
+            if (rankIds.count(l.rankId) == 0) ++unresolvedLdrRank;
+            if (l.commandId != 99999 && unitIds.count(l.commandId) == 0 &&
+                orgIds.count(l.commandId) == 0)
+                ++unresolvedLdrCommand;
+        }
+        // ORG: weaponId is a rule-table join; leaderId is unconditional
+        // (never 99999); parentOrgId resolves to a sibling .ORG id or the
+        // UNITTYPE.TXT echelon-id set; leaderPool entries resolve to a
+        // sibling .LDR id or the 99999 "none" sentinel.
+        for (const auto& o : orgRecords) {
+            if (weaponIds.count(o.weaponId) == 0) ++unresolvedOrgWeapon;
+            if (leaderIds.count(o.leaderId) == 0) ++unresolvedOrgLeader;
+            if (orgIds.count(o.parentOrgId) == 0 && unitTypeIds.count(o.parentOrgId) == 0)
+                ++unresolvedOrgParent;
+            for (int poolId : o.leaderPool)
+                if (poolId != 99999 && leaderIds.count(poolId) == 0) ++unresolvedOrgPool;
+        }
     }
     CHECK(unresolvedLeaders == 1477);
     CHECK(unresolvedOrgs == 7181);
+    CHECK(unresolvedUdtWeapon == 0);
+    CHECK(unresolvedOrgWeapon == 9);    // all 9 are weapon id 152 in TUTOR1.ORG
+    CHECK(unresolvedOrgLeader == 0);
+    CHECK(unresolvedOrgParent == 0);
+    CHECK(unresolvedOrgPool == 0);
+    CHECK(unresolvedLdrBranch == 0);
+    CHECK(unresolvedLdrRank == 0);
+    CHECK(unresolvedLdrCommand == 1119);
 }
 
 TEST_CASE("corpus: campaigns — CMP, BTL, MRT-as-PBM, empty TXT", "[corpus]") {

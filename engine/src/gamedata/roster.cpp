@@ -1,9 +1,38 @@
 #include "gamedata/roster.h"
 
+#include <charconv>
+#include <stdexcept>
+
 #include "assets/file_bytes.h"
 #include "assets/table.h"
 
 namespace cwg2 {
+namespace {
+
+// .ORG field 19 (the leader-pool comma sub-list) is wrapped in a literal
+// leading/trailing '"' in 149,921 of 234,923 corpus rows (117 of 215 files,
+// e.g. 2VICKS1.ORG) and bare in the rest — always both-or-neither, never a
+// partial quote. Read_Arm.wri doesn't explain it; likely a re-export quirk
+// from a tool that quotes comma-containing fields. Stripped here rather than
+// in the generic Table/splitList reader, since no other tabular format in the
+// corpus shows this pattern (docs/formats/org.md).
+std::vector<int> parseLeaderPool(const Table& t, size_t row, size_t col) {
+    std::string field = fieldStr(t, row, col);
+    if (field.size() >= 2 && field.front() == '"' && field.back() == '"')
+        field = field.substr(1, field.size() - 2);
+    std::vector<int> out;
+    for (const std::string& part : splitList(field)) {
+        int value = 0;
+        const auto [ptr, ec] = std::from_chars(part.data(), part.data() + part.size(), value);
+        if (ec != std::errc() || ptr != part.data() + part.size())
+            throw std::runtime_error(t.name + " row " + std::to_string(row) + " col " +
+                                     std::to_string(col) + ": bad list entry '" + part + "'");
+        out.push_back(value);
+    }
+    return out;
+}
+
+}  // namespace
 
 std::vector<UnitRecord> parseUnits(const uint8_t* data, size_t size, const std::string& name) {
     const Table t = parseTable(data, size, name, '\t');
@@ -17,6 +46,7 @@ std::vector<UnitRecord> parseUnits(const uint8_t* data, size_t size, const std::
         u.name = fieldStr(t, r, 2);
         u.commandStructure = fieldStr(t, r, 3);
         u.parentOrgId = fieldInt(t, r, 4);
+        u.weaponId = fieldInt(t, r, 5);
         u.men = fieldInt(t, r, 20);
         u.origMen = fieldInt(t, r, 21);
         u.raw = t.rows[r];
@@ -41,6 +71,9 @@ std::vector<LeaderRecord> parseLeaders(const uint8_t* data, size_t size,
         l.id = fieldInt(t, r, 0);
         l.name = fieldStr(t, r, 1);
         l.unitName = fieldStr(t, r, 2);
+        l.branchId = fieldInt(t, r, 4);
+        l.rankId = fieldInt(t, r, 5);
+        l.commandId = fieldInt(t, r, 12);
         l.raw = t.rows[r];
         out.push_back(std::move(l));
     }
@@ -61,6 +94,10 @@ std::vector<OrgRecord> parseOrgs(const uint8_t* data, size_t size, const std::st
         OrgRecord o;
         o.id = fieldInt(t, r, 0);
         o.name = fieldStr(t, r, 1);
+        o.parentOrgId = fieldInt(t, r, 3);
+        o.weaponId = fieldInt(t, r, 4);
+        o.leaderId = fieldInt(t, r, 5);
+        o.leaderPool = parseLeaderPool(t, r, 19);
         o.raw = t.rows[r];
         out.push_back(std::move(o));
     }
