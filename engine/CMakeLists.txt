@@ -1,11 +1,23 @@
 cmake_minimum_required(VERSION 3.24)
-project(cwg2 CXX)
+project(cwg2 C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(SDL2 REQUIRED CONFIG)
+
+# --- Third-party: libsmacker (Smacker video decoder, LGPL-2.1) ---
+include(FetchContent)
+FetchContent_Declare(
+  libsmacker
+  GIT_REPOSITORY https://github.com/greg-kennedy/libsmacker.git
+  GIT_TAG        76094fb9c8e98bd5fac982c504e8d9aeff3ece01
+)
+FetchContent_MakeAvailable(libsmacker)
+add_library(smacker STATIC ${libsmacker_SOURCE_DIR}/smacker.c)
+# SYSTEM: third-party header, exempt from our warning flags.
+target_include_directories(smacker SYSTEM PUBLIC ${libsmacker_SOURCE_DIR})
 
 # Our own code builds warning-clean; the game logic parsing untrusted 1997
 # data files in later stages is exactly where -Wall -Wextra earns its keep.
