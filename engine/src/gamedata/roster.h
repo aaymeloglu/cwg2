@@ -64,8 +64,8 @@ struct OrgRecord {
     // org node has a leader — docs/formats/org.md).
     int leaderId = 0;
     // field 19 (comma sub-list): leader pool. Every non-99999 entry resolves
-    // to a sibling .LDR id (28,913 of 28,913 non-sentinel entries; 760,858
-    // sentinel entries) — docs/formats/org.md.
+    // to a sibling .LDR id (67,338 of 67,338 non-sentinel entries; 872,354
+    // sentinel entries of 939,692 total) — docs/formats/org.md.
     std::vector<int> leaderPool;
     std::vector<std::string> raw;  // all 25 fields
 };

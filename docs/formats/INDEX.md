@@ -37,7 +37,7 @@ Corpus-wide joins verified and promoted to typed struct fields, each with a corp
 | `OrgRecord::parentOrgId` (ORG field 3) | → sibling `.ORG` id, or `SPREAD/UNITTYPE.TXT` id | 234,923/234,923 (100%) |
 | `OrgRecord::weaponId` (ORG field 4) | → `SPREAD/WEAPON.TXT` id | 234,914/234,923 (99.996%; 9 exceptions all weapon 152 in `TUTOR1.ORG`, undefined in `WEAPON.TXT`) |
 | `OrgRecord::leaderId` (ORG field 5) | → sibling `.LDR` id, unconditional | 234,923/234,923 (100%) |
-| `OrgRecord::leaderPool` (ORG field 19) | → sibling `.LDR` id, or `99999` | 28,913/28,913 non-sentinel entries (100%) |
+| `OrgRecord::leaderPool` (ORG field 19) | → sibling `.LDR` id, or `99999` | 67,338/67,338 non-sentinel entries (100%) |
 | `MapHex::hexId` formula | `hexId == column×100 + row` per-map (using `.MPF` dims) | 615,462/615,462 (100%) |
 | `MapHex::tileId` | ⊆ `SPREAD/TILEINFO.TXT` id | 616,912/616,912 (100%) |
 
