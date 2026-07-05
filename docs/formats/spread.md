@@ -3,23 +3,25 @@
 **Corpus:** 13 files in `SPREAD/`. Tab-separated; 11 of 13 have a real header row (`SpreadTable::header`) with case-insensitive name-based cell access; `TERRMOD.TXT` is headerless (see below).
 **Loader:** `cwg2::loadSpreadTable` / `parseSpreadTable` (`engine/src/gamedata/spread.cpp`), returning `SpreadTable` (`engine/src/gamedata/spread.h`).
 
-## Shapes (post-`parseTable` column count — see the trailing-tab note below)
+## Shapes
+
+Counting method: **Cols** is the header row's field count and **Rows** the data-row count, both as parsed by `parseTable` + `SpreadTable` — blank lines dropped, one trailing tab absorbed per row (see the trailing-tab note below), first parsed row consumed as the header, all remaining rows counted as data. Re-measured directly against the shipped files with a byte-exact `parseTable` reimplementation, 2026-07-05 (correcting earlier row counts for TERRFX/TILEINFO/TRANSFX/TURNTIME/CAMPAIGN/WEAPON that had been transcribed from a different, unstated count).
 
 | File | Cols | Rows | Structural note |
 |---|---|---|---|
 | `BRANCH.TXT` | 30 | 4 | Branch id (1001-1004), name, 4 name suffixes (Corps/Div/Bde/Reg per branch), then 24 columns of per-echelon (Corps/Div/Brig/Reg) × per-side (Union/Confed) × (max/target/min) rank thresholds |
-| `CAMPAIGN.TXT` | 11 | 17 | Same 11-column shape as `.BTL` (btl.md) — `Current Battle` + 5 outcome (`next`,`text`) pairs; a shared rule-table analogue rather than a per-campaign file |
-| `MUSIC.TXT` | 2 | — | **Not real tabular data** — a semicolon-commented cue-sheet listing screen names to track numbers (`;\tCredits/Main Menu = 0\t...`), parsed as a table only incidentally |
+| `CAMPAIGN.TXT` | 11 | 16 | Same 11-column shape as `.BTL` (btl.md) — `Current Battle` + 5 outcome (`next`,`text`) pairs; a shared rule-table analogue rather than a per-campaign file. Of the 16 data rows, 3 are `#BattleN` comment rows and 13 are real branching rows |
+| `MUSIC.TXT` | 2 | 40 | **Not real tabular data** — a semicolon-commented cue-sheet listing screen names to track numbers (`;\tCredits/Main Menu = 0\t...`), parsed as a table only incidentally |
 | `RANK.TXT` | 2 | 13 | `Rank ID` (1001-1013), `Name` — joined by `.LDR`'s `rankId` (ldr.md) |
-| `SOUNDFX.TXT` | 2 | — | **Not real tabular data** — each row is a single `"Name = id"` text field (e.g. `Infantry = 1001`), not two separate tab-delimited cells |
-| `TERRFX.TXT` | 29 | 251 | Terrain-effect rules per `(terrain, formation)` pair: movement/formation-change/attack/flee/entrenchment costs, split by ordered (O-) vs. hidden (H-) variants |
-| `TERRMOD.TXT` | 5 | 72 | **Headerless** — see below |
-| `TILEINFO.TXT` | 16 | 1318 | Per-tile-graphic id (1-1989), terrain-effect id, description, atlas page/X/Y, and adjacency-pattern fields (`Road pat`, `Coast`, `Stream`, `Rail`, `Wall`, `Fort`, `Rocky Knoll`) — joined by `.MHX`'s `tileId` and `list3` (mhx.md) |
-| `TRANSFX.TXT` | 7 | 154 | Terrain-transition/overlay graphics: `TerrFX ID`, `Index`, `Graphic id`, `LOS Block?`, `Name`, (blank), `Comment` |
-| `TURNTIME.TXT` | 2 | 27 | Clock-time → turn-skip lookup (see scf.md's `ftime`/`ltime` discussion) — first row (`3:00`,`1`) is real data, not a header, but `SpreadTable` treats it positionally as the header since the format is a simple 2-column lookup with no name-based access needed |
+| `SOUNDFX.TXT` | 2 | 137 | **Not real tabular data** — each row is a single `"Name = id"` text field (e.g. `Infantry = 1001`), not two separate tab-delimited cells |
+| `TERRFX.TXT` | 29 | 503 | Terrain-effect rules per `(terrain, formation)` pair: movement/formation-change/attack/flee/entrenchment costs, split by ordered (O-) vs. hidden (H-) variants |
+| `TERRMOD.TXT` | 5 | 72 (all data — headerless, so `SpreadTable` misreports 71 + a fake header; see below) | **Headerless** — see below |
+| `TILEINFO.TXT` | 16 | 1317 | Per-tile-graphic id (1-1989), terrain-effect id, description, atlas page/X/Y, and adjacency-pattern fields (`Road pat`, `Coast`, `Stream`, `Rail`, `Wall`, `Fort`, `Rocky Knoll`) — joined by `.MHX`'s `tileId` and `list3` (mhx.md) |
+| `TRANSFX.TXT` | 7 | 309 | Terrain-transition/overlay graphics: `TerrFX ID`, `Index`, `Graphic id`, `LOS Block?`, `Name`, (blank), `Comment` |
+| `TURNTIME.TXT` | 2 | 28 (+1 data row consumed as the fake header — 29 real rows) | Clock-time → turn-skip lookup (see scf.md's `ftime`/`ltime` discussion) — first row (`3:00`,`1`) is real data, not a header, but `SpreadTable` treats it positionally as the header since the format is a simple 2-column lookup with no name-based access needed |
 | `UNITTYPE.TXT` | 15 | 16 | Unit-type id (1001-1012, 2001-2004), description, class, MP, stacking, graphic id, weapon-capable flag, side, branch, and combat-modifier flags — joined by `.UDT`'s movement-points lead (udt.md) and `.ORG`'s `parentOrgId` echelon-id finding (org.md) |
 | `VIDEO.TXT` | 11 | 328 | Each row is one long semicolon-prefixed quoted comment describing a cutscene-trigger rule (e.g. duel/casualty sequencing), not structured columns |
-| `WEAPON.TXT` | 38 | 170 (of 331 raw rows — the rest are comment/section rows) | Weapon id, side, unit-type (joins `UNITTYPE.TXT`), name/nickname, combat stats, full-supply rating, availability-by-year (1861-1865), range, and 16 columns of ranged-artillery accuracy-by-range-band — joined by `.UDT`/`.ORG`'s `weaponId` (udt.md, org.md) |
+| `WEAPON.TXT` | 38 | 330 (182 begin with a numeric weapon id — 170 distinct ids; the rest are `;`-prefixed comment rows and alternate/section rows) | Weapon id, side, unit-type (joins `UNITTYPE.TXT`), name/nickname, combat stats, full-supply rating, availability-by-year (1861-1865), range, and 16 columns of ranged-artillery accuracy-by-range-band — joined by `.UDT`/`.ORG`'s `weaponId` (udt.md, org.md) |
 
 ## The double-trailing-tab quirk (`MUSIC`, `SOUNDFX`, `TERRMOD`, `VIDEO`)
 
