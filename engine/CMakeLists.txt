@@ -7,10 +7,14 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(SDL2 REQUIRED CONFIG)
 
+# Our own code builds warning-clean; the game logic parsing untrusted 1997
+# data files in later stages is exactly where -Wall -Wextra earns its keep.
 add_library(cwg2_platform src/platform/framebuffer.cpp)
 target_include_directories(cwg2_platform PUBLIC src)
+target_compile_options(cwg2_platform PRIVATE -Wall -Wextra)
 
 add_executable(cwg2 src/main.cpp)
+target_compile_options(cwg2 PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2 PRIVATE cwg2_platform SDL2::SDL2)
 
 # --- Tests ---
