@@ -2,9 +2,9 @@
 
 #include <algorithm>
 #include <cstring>
-#include <fstream>
-#include <iterator>
 #include <stdexcept>
+
+#include "assets/file_bytes.h"
 
 namespace cwg2 {
 namespace {
@@ -63,7 +63,7 @@ LbmImage parseLbm(const uint8_t* d, size_t size, const std::string& name) {
     }
 
     LbmImage out{};
-    bool haveHeader = false, haveBody = false;
+    bool haveHeader = false, haveBody = false, haveCmap = false;
     int compression = -1;
     size_t off = 12;
     while (off + 8 <= size) {
@@ -90,9 +90,11 @@ LbmImage parseLbm(const uint8_t* d, size_t size, const std::string& name) {
                 fail(name, body + 10, "unknown compression " + std::to_string(compression));
             haveHeader = true;
         } else if (std::strcmp(id, "CMAP") == 0) {
+            if (haveCmap) fail(name, off, "duplicate CMAP chunk");
             const size_t n = std::min<size_t>(csize / 3, 256);
             for (size_t i = 0; i < n; ++i)
                 out.palette[i] = Color{d[body + i * 3], d[body + i * 3 + 1], d[body + i * 3 + 2]};
+            haveCmap = true;
         } else if (std::strcmp(id, "BODY") == 0) {
             if (!haveHeader) fail(name, off, "BODY before BMHD");
             if (haveBody) fail(name, off, "duplicate BODY chunk");
@@ -124,12 +126,8 @@ LbmImage parseLbm(const uint8_t* d, size_t size, const std::string& name) {
 }
 
 LbmImage loadLbm(const std::filesystem::path& path) {
-    std::ifstream f(path, std::ios::binary);
-    if (!f) throw std::runtime_error(path.string() + ": cannot open");
-    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)),
-                               std::istreambuf_iterator<char>());
-    if (f.bad()) throw std::runtime_error(path.string() + ": read error");
-    return parseLbm(bytes.data(), bytes.size(), path.filename().string());
+    const std::vector<uint8_t> bytes = readFileBytes(path);
+    return parseLbm(bytes.data(), bytes.size(), path.string());
 }
 
 }  // namespace cwg2

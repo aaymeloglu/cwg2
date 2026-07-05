@@ -10,7 +10,7 @@ gitignored.
 | Path | Contents |
 |---|---|
 | `engine/` | The C++20/SDL2 engine (CMake) |
-| `tools/` | `cwg2tool` — view/play/inspect original assets (LBM/WAV/SMK) |
+| `tools/` | `cwg2tool` — view/play/inspect original assets and game data (LBM/PCX/WAV/SMK, scenarios, campaigns) |
 | `re/` | Ghidra scripts and exported analysis; the binary project itself is gitignored |
 | `docs/` | Design spec, implementation plans, file-format docs, oracle setup |
 | `gamefiles/` | Installed game extracted from the CD's InstallShield CABs (gitignored) |
@@ -29,10 +29,15 @@ gitignored.
     ./build/cwg2tool view  iso/CWG2DATA/PICS/BACKDRP5.LBM   # left/right to browse
     ./build/cwg2tool play  iso/CWG2DATA/MUSIC/DIXIE.WAV
     ./build/cwg2tool video iso/CWG2DATA/VIDEO/CA_EG_1R.SMK
-    ./build/cwg2tool info  <any .LBM/.WAV/.SMK>
+    ./build/cwg2tool info  <any .LBM/.WAV/.SMK/.OVW/.MRT/.NSC/.CMP>
+    ./build/cwg2tool info  iso/CWG2DATA/SCENARIO/2FRED1.NSC   # scenario summary
 
 Corpus tests parse every shipped asset (173 LBM, 113 WAV, 141 SMK); they look
-for game data via `CWG2_DATA` (default: `iso/`) and skip if absent.
+for game data via `CWG2_DATA` (default: `iso/`) and skip if absent. Stage 2
+adds typed loaders and referential-integrity tests over the full game
+database — every scenario, campaign, save, and rule table on the CD (~2,900
+files) parses with documented, evidence-cited semantics (see
+`docs/formats/INDEX.md`).
 
 ## Reference oracle
 
@@ -45,3 +50,6 @@ oracle) is documented in `docs/oracle/setup.md`.
 - Stage 0 plan: `docs/superpowers/plans/2026-07-05-stage0-foundations.md`
 - Stage 1 spec: `docs/superpowers/specs/2026-07-05-stage1-asset-toolkit-design.md`
 - Stage 1 plan: `docs/superpowers/plans/2026-07-05-stage1-asset-toolkit.md`
+- Stage 2 spec: `docs/superpowers/specs/2026-07-05-stage2-file-formats-design.md`
+- Stage 2 plan: `docs/superpowers/plans/2026-07-05-stage2-file-formats.md`
+- Format docs: `docs/formats/INDEX.md`

@@ -1,9 +1,9 @@
 #include "assets/wav.h"
 
 #include <cstring>
-#include <fstream>
-#include <iterator>
 #include <stdexcept>
+
+#include "assets/file_bytes.h"
 
 namespace cwg2 {
 namespace {
@@ -73,12 +73,8 @@ WavSound parseWav(const uint8_t* d, size_t size, const std::string& name) {
 }
 
 WavSound loadWav(const std::filesystem::path& path) {
-    std::ifstream f(path, std::ios::binary);
-    if (!f) throw std::runtime_error(path.string() + ": cannot open");
-    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)),
-                               std::istreambuf_iterator<char>());
-    if (f.bad()) throw std::runtime_error(path.string() + ": read error");
-    return parseWav(bytes.data(), bytes.size(), path.filename().string());
+    const std::vector<uint8_t> bytes = readFileBytes(path);
+    return parseWav(bytes.data(), bytes.size(), path.string());
 }
 
 }  // namespace cwg2

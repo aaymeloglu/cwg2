@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "assets/lbm.h"
+#include "assets/pcx.h"
 #include "assets/smk_video.h"
 #include "assets/wav.h"
 
@@ -80,5 +81,19 @@ TEST_CASE("corpus: every shipped SMK opens and decodes 10 frames", "[corpus]") {
         for (int i = 0; i < 10 && v.nextFrame(); ++i) {
             CHECK(v.pixels() != nullptr);
         }
+    }
+}
+
+TEST_CASE("corpus: every shipped OVW decodes as PCX", "[corpus]") {
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const auto files = collect(root, ".ovw");
+    CHECK(files.size() == 215);
+    for (const auto& f : files) {
+        INFO(f.string());
+        const IndexedImage img = loadPcx(f);
+        CHECK(img.width > 0);
+        CHECK(img.height > 0);
+        CHECK(img.pixels.size() == size_t(img.width) * img.height);
     }
 }
