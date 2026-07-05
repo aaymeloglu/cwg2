@@ -1,0 +1,88 @@
+#include "assets/smk_video.h"
+
+#include <stdexcept>
+#include <string>
+
+#include "smacker.h"
+
+namespace cwg2 {
+
+struct SmkVideo::Impl {
+    smk s = nullptr;
+    unsigned long w = 0, h = 0, frames = 0;
+    double usf = 0;  // microseconds per frame
+    std::optional<AudioTrack> track;
+    enum class State { Unstarted, Playing, Done } state = State::Unstarted;
+    ~Impl() {
+        if (s) smk_close(s);
+    }
+};
+
+SmkVideo::SmkVideo(const std::filesystem::path& path) : impl_(std::make_unique<Impl>()) {
+    impl_->s = smk_open_file(path.string().c_str(), SMK_MODE_MEMORY);
+    if (!impl_->s)
+        throw std::runtime_error(path.string() + ": smk_open_file failed (not a Smacker file?)");
+
+    unsigned long frame = 0;
+    smk_info_all(impl_->s, &frame, &impl_->frames, &impl_->usf);
+    unsigned char yscale = 0;
+    smk_info_video(impl_->s, &impl_->w, &impl_->h, &yscale);
+    smk_enable_video(impl_->s, 1);
+
+    unsigned char mask = 0, channels[7] = {}, depth[7] = {};
+    unsigned long rate[7] = {};
+    smk_info_audio(impl_->s, &mask, channels, depth, rate);
+    if (mask & ~1u)
+        throw std::runtime_error(path.string() + ": audio tracks beyond track 0 (mask " +
+                                 std::to_string(mask) + ") — unsupported assumption, investigate");
+    if (mask & 1u) {
+        impl_->track = AudioTrack{int(rate[0]), int(channels[0]), int(depth[0])};
+        smk_enable_audio(impl_->s, 0, 1);
+    }
+}
+
+SmkVideo::~SmkVideo() = default;
+SmkVideo::SmkVideo(SmkVideo&&) noexcept = default;
+SmkVideo& SmkVideo::operator=(SmkVideo&&) noexcept = default;
+
+int SmkVideo::width() const { return int(impl_->w); }
+int SmkVideo::height() const { return int(impl_->h); }
+long SmkVideo::frameCount() const { return long(impl_->frames); }
+double SmkVideo::fps() const { return impl_->usf > 0 ? 1e6 / impl_->usf : 0.0; }
+std::optional<SmkVideo::AudioTrack> SmkVideo::audioTrack() const { return impl_->track; }
+
+bool SmkVideo::nextFrame() {
+    if (impl_->state == Impl::State::Done) return false;
+    char r;
+    if (impl_->state == Impl::State::Unstarted) {
+        r = smk_first(impl_->s);
+        impl_->state = Impl::State::Playing;
+    } else {
+        r = smk_next(impl_->s);
+    }
+    if (r == SMK_ERROR) throw std::runtime_error("smk decode error");
+    if (r == SMK_DONE) {
+        impl_->state = Impl::State::Done;
+        return false;
+    }
+    if (r == SMK_LAST) impl_->state = Impl::State::Done;  // this frame is valid; next call ends
+    return true;
+}
+
+const uint8_t* SmkVideo::pixels() const { return smk_get_video(impl_->s); }
+
+std::array<Color, 256> SmkVideo::palette() const {
+    const unsigned char* p = smk_get_palette(impl_->s);
+    std::array<Color, 256> out{};
+    for (int i = 0; i < 256; ++i) out[i] = Color{p[i * 3], p[i * 3 + 1], p[i * 3 + 2]};
+    return out;
+}
+
+std::vector<uint8_t> SmkVideo::takeAudio() {
+    if (!impl_->track) return {};
+    const unsigned char* a = smk_get_audio(impl_->s, 0);
+    const unsigned long n = smk_get_audio_size(impl_->s, 0);
+    return std::vector<uint8_t>(a, a + n);
+}
+
+}  // namespace cwg2

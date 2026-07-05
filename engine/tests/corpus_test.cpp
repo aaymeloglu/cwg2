@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "assets/lbm.h"
+#include "assets/smk_video.h"
 #include "assets/wav.h"
 
 namespace fs = std::filesystem;
@@ -62,5 +63,22 @@ TEST_CASE("corpus: every shipped WAV parses", "[corpus]") {
         const WavSound s = loadWav(f);
         CHECK((s.sampleRate == 11025 || s.sampleRate == 22050));
         CHECK(!s.samples.empty());
+    }
+}
+
+TEST_CASE("corpus: every shipped SMK opens and decodes 10 frames", "[corpus]") {
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const auto files = collect(root, ".smk");
+    CHECK(files.size() == 141);
+    for (const auto& f : files) {
+        INFO(f.string());
+        SmkVideo v(f);
+        CHECK(v.width() > 0);
+        CHECK(v.height() > 0);
+        CHECK(v.fps() > 0);
+        for (int i = 0; i < 10 && v.nextFrame(); ++i) {
+            CHECK(v.pixels() != nullptr);
+        }
     }
 }
