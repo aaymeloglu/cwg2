@@ -162,6 +162,25 @@ TEST_CASE("rejects duplicate BODY") {
     }
 }
 
+TEST_CASE("rejects duplicate CMAP") {
+    std::vector<uint8_t> inner;
+    pushTag(inner, "PBM ");
+    pushChunk(inner, "BMHD", makeBmhd(1, 1, 0));
+    pushChunk(inner, "CMAP", {0, 0, 0});
+    pushChunk(inner, "CMAP", {0, 0, 0});
+    pushChunk(inner, "BODY", {0, 0});
+    std::vector<uint8_t> v;
+    pushTag(v, "FORM");
+    pushBe32(v, uint32_t(inner.size()));
+    v.insert(v.end(), inner.begin(), inner.end());
+    try {
+        parseLbm(v.data(), v.size(), "dup.lbm");
+        FAIL("expected throw");
+    } catch (const std::exception& e) {
+        CHECK(std::string(e.what()).find("duplicate CMAP") != std::string::npos);
+    }
+}
+
 TEST_CASE("rejects missing BMHD") {
     std::vector<uint8_t> v;
     pushTag(v, "FORM");
