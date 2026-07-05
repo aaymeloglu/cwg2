@@ -9,7 +9,6 @@
 #include <string>
 #include <vector>
 
-#include "gamedata/gamedata_paths.h"
 #include "gamedata/scenario.h"
 
 namespace fs = std::filesystem;
@@ -67,6 +66,13 @@ TEST_CASE("corpus: every SCF parses", "[corpus]") {
         CHECK((s.firstPlayer == 0 || s.firstPlayer == 1));
         CHECK(s.firstTurn.year >= 1861);
         CHECK(s.firstTurn.year <= 1866);
+        CHECK(s.firstTurn.month >= 1);
+        CHECK(s.firstTurn.month <= 12);
+        CHECK(s.firstTurn.day >= 1);
+        CHECK(s.firstTurn.day <= 31);
+        CHECK(s.vp.size() == 2);
+        CHECK(s.supply.size() == 2);
+        CHECK(s.morale.size() == 2);
     }
 }
 

@@ -20,13 +20,14 @@ struct ScenarioManifest {
     std::string org;       // .org
 };
 
+// SCF files store dates 0-based: fyear/lyear as offsets from 1861, and
+// fmonth/fday (l*) as 0-based month/day. Evidence: GETTY1 stores fday=0
+// (impossible 1-based); Antietam (Sept 17 1862) stores 8/16/1; Bull Run
+// (July 21 1861) stores 6/20/0 — all exact under 0-based. This struct holds
+// NORMALIZED calendar values: month 1-12, day 1-31, real year. ftime/ltime
+// base is undetermined (stored raw in `hour`) — see docs/formats/scf.md.
 struct GameDate {
     int month = 0, day = 0, year = 0, hour = 0;
-    // year is the absolute calendar year (1861-1864). The SCF file itself
-    // stores fyear/lyear as a 0-based offset from 1861 (measured: every one
-    // of the 213 shipped scenarios has fyear/lyear in {0,1,2,3}; spot-checked
-    // against 2Fred1.scf, historically May 1863, which stores fyear=2) — the
-    // parser adds 1861 back in so this field holds a real year.
 };
 
 // The .SCF scenario metadata. Field names follow the file's own keys and the

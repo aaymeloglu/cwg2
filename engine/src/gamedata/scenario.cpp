@@ -62,10 +62,14 @@ ScenarioInfo parseScenarioInfo(const uint8_t* data, size_t size, const std::stri
     s.firstPlayer = toInt(doc.value("first_player"), name + " first_player");
     s.historical = toInt(doc.value("f_historical"), name + " f_historical");
     s.level = toInt(doc.value("level"), name + " level");
-    s.firstTurn = {toInt(doc.value("fmonth"), name), toInt(doc.value("fday"), name),
-                   toYear(doc.value("fyear"), name), toInt(doc.value("ftime"), name)};
-    s.lastTurn = {toInt(doc.value("lmonth"), name), toInt(doc.value("lday"), name),
-                  toYear(doc.value("lyear"), name), toInt(doc.value("ltime"), name)};
+    s.firstTurn = GameDate{.month = 1 + toInt(doc.value("fmonth"), name + " fmonth"),
+                           .day = 1 + toInt(doc.value("fday"), name + " fday"),
+                           .year = toYear(doc.value("fyear"), name + " fyear"),
+                           .hour = toInt(doc.value("ftime"), name + " ftime")};
+    s.lastTurn = GameDate{.month = 1 + toInt(doc.value("lmonth"), name + " lmonth"),
+                          .day = 1 + toInt(doc.value("lday"), name + " lday"),
+                          .year = toYear(doc.value("lyear"), name + " lyear"),
+                          .hour = toInt(doc.value("ltime"), name + " ltime")};
     s.vp = toIntList(doc.value("VP"), name + " VP");
     s.supply = toIntList(doc.value("supply"), name + " supply");
     s.morale = toIntList(doc.value("morale"), name + " morale");
