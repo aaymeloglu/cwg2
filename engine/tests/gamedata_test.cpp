@@ -2,6 +2,7 @@
 #include <string>
 #include <vector>
 
+#include "gamedata/map.h"
 #include "gamedata/scenario.h"
 
 using namespace cwg2;
@@ -64,4 +65,65 @@ TEST_CASE("parses MPF map metadata; xsize/ysize/description") {
     CHECK(m.xsize == 30);
     CHECK(m.ysize == 40);
     CHECK(m.description == "SECOND FREDERICKSBURG");
+}
+
+TEST_CASE("parses MHX hex rows: 21 canonical fields, comma sub-lists split") {
+    // One real-shaped row (2FRED1.MHX row 0), fields 4/9/11/19 are sub-lists.
+    std::string row =
+        "0\t46\t1\t99999,99999,99999,99999,\t1001110\t1\t6\t2\t0,0,\t99999\t0,0,"
+        "\t0\t0\t0\t0\t0\t99999\t0\t0,0,\t0\t0\t\r\n";
+    std::vector<uint8_t> b(row.begin(), row.end());
+    std::vector<MapHex> hexes = parseMapHexes(b.data(), b.size(), "t.mhx");
+    REQUIRE(hexes.size() == 1);
+    const MapHex& h = hexes[0];
+    CHECK(h.hexId == 0);
+    CHECK(h.tileId == 46);
+    CHECK(h.u2 == 1);
+    CHECK(h.list3 == std::vector<int>{99999, 99999, 99999, 99999});
+    CHECK(h.u4 == 1001110);
+    CHECK(h.raw.size() == 21);
+}
+
+TEST_CASE("MHX row with wrong field count throws naming the row") {
+    std::string row = "0\t46\t1\r\n";
+    std::vector<uint8_t> b(row.begin(), row.end());
+    try {
+        parseMapHexes(b.data(), b.size(), "short.mhx");
+        FAIL("expected throw");
+    } catch (const std::exception& e) {
+        std::string msg = e.what();
+        CHECK(msg.find("short.mhx") != std::string::npos);
+        CHECK(msg.find("21") != std::string::npos);
+    }
+}
+
+TEST_CASE("parses TMD terrain-modifier rows (5 canonical fields)") {
+    std::string row = "0\t1\t1\t1\t2\t\r\n";
+    std::vector<uint8_t> b(row.begin(), row.end());
+    std::vector<TerrainMod> mods = parseTerrainMods(b.data(), b.size(), "t.tmd");
+    REQUIRE(mods.size() == 1);
+    CHECK(mods[0].raw == std::vector<int>{0, 1, 1, 1, 2});
+}
+
+TEST_CASE("parses MLB labels") {
+    std::string rows = "1000\tStone House\t\r\n1001\tToll House\t\r\n";
+    std::vector<uint8_t> b(rows.begin(), rows.end());
+    std::vector<MapLabel> labels = parseMapLabels(b.data(), b.size(), "t.mlb");
+    REQUIRE(labels.size() == 2);
+    CHECK(labels[0].id == 1000);
+    CHECK(labels[0].text == "Stone House");
+}
+
+TEST_CASE("MLB row with empty text (bare id, single trailing tab) parses with empty text") {
+    // Corpus finding: when a label's text is empty, the row has only one tab
+    // ("id\t\r\n"); the generic trailing-empty-field strip in parseTable then
+    // collapses it to a single field. Seen in ~6.7k rows across 35 of 213
+    // corpus MLB files.
+    std::string rows = "1011\t\r\n1012\tCiticoCreek\t\r\n";
+    std::vector<uint8_t> b(rows.begin(), rows.end());
+    std::vector<MapLabel> labels = parseMapLabels(b.data(), b.size(), "t.mlb");
+    REQUIRE(labels.size() == 2);
+    CHECK(labels[0].id == 1011);
+    CHECK(labels[0].text == "");
+    CHECK(labels[1].id == 1012);
 }

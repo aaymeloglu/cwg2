@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "gamedata/map.h"
 #include "gamedata/scenario.h"
 
 namespace fs = std::filesystem;
@@ -90,5 +91,42 @@ TEST_CASE("corpus: every MPF parses with sane dimensions", "[corpus]") {
         CHECK(m.xsize <= 101);
         CHECK(m.ysize >= 19);
         CHECK(m.ysize <= 101);
+    }
+}
+
+TEST_CASE("corpus: every MHX parses and matches its MPF dimensions", "[corpus]") {
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const auto files = collect(root, ".mhx");
+    CHECK(files.size() == 215);  // 213 scenarios + 2 saves
+    for (const auto& f : files) {
+        INFO(f.string());
+        const auto hexes = loadMapHexes(f);
+        CHECK(!hexes.empty());
+        // Scenario MHX pairs with an MPF of the same stem; save MHX pairs via
+        // its SAF, so only check when the sibling MPF exists.
+        fs::path mpf = f;
+        mpf.replace_extension(".MPF");
+        if (fs::exists(mpf)) {
+            const MapInfo info = loadMapInfo(mpf);
+            CHECK(hexes.size() == size_t(info.xsize) * info.ysize);
+        }
+    }
+}
+
+TEST_CASE("corpus: every TMD and MLB parses", "[corpus]") {
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const auto tmds = collect(root, ".tmd");
+    CHECK(tmds.size() == 213);
+    for (const auto& f : tmds) {
+        INFO(f.string());
+        (void)loadTerrainMods(f);
+    }
+    const auto mlbs = collect(root, ".mlb");
+    CHECK(mlbs.size() == 213);
+    for (const auto& f : mlbs) {
+        INFO(f.string());
+        (void)loadMapLabels(f);
     }
 }
