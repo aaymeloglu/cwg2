@@ -1,0 +1,2 @@
+address	name	subsystem	confidence	evidence
+004e1270	crt_WinMainCRTStartup	crt	confirmed	PE entry point per Ghidra auto-analysis ('entry', re/functions.txt); MSVC CRT startup that calls WinMain

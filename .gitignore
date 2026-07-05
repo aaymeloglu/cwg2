@@ -8,3 +8,4 @@ re/CWG2.gpr
 re/CWG2/
 re/.venv/
 re/scripts/__pycache__/
+re/export/

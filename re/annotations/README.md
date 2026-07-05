@@ -1,0 +1,52 @@
+# Annotation DB
+
+Git-tracked reverse-engineering annotations for `Cwg2.exe`, applied to a
+fresh Ghidra project by `re/scripts/ApplyAnnotations.py`. This DB — not the
+gitignored Ghidra project — is the durable Stage 3 artifact.
+
+## Layout
+
+- `subsystems.txt` — the tag vocabulary. Lint rejects tags not listed here.
+- `functions.d/<lane>.tsv` — function annotations, one fragment per analysis
+  lane. Columns: `address  name  subsystem  confidence  evidence`.
+  - `address`: 8 lowercase hex digits, as in `re/functions.txt`.
+  - `name`: empty (tag-only row) or `<subsystem>_<CamelCase>`, e.g.
+    `loader_ReadUdtFile`, `combat_ResolveAttack`. `crt`/`thunk` functions
+    are never renamed.
+  - `confidence`: `confirmed` | `probable` | `tentative`.
+  - `evidence`: **required when `name` is non-empty.** The string xref,
+    import call, constant, or docs/formats field-offset match justifying
+    the name. Cite addresses where useful.
+- `globals.d/<lane>.tsv` — labeled data. Columns:
+  `address  name  type  confidence  evidence` (`type` is a C type or empty).
+- `comments.d/<lane>.tsv` — Ghidra comments. Columns: `address  kind  comment`
+  (`kind`: `plate` | `pre` | `eol`; `\n` in `comment` becomes a newline).
+- Addresses must be unique across all fragments of a directory; names must
+  be unique across `functions.d/` + `globals.d/`.
+
+## Commands
+
+```bash
+# validate (no Ghidra needed; runs on CI)
+python3 re/scripts/LintAnnotations.py re/annotations
+# coverage report (which functions.txt entries have no row yet)
+python3 re/scripts/CheckCoverage.py re/functions.txt re/annotations
+# apply to the Ghidra project, then re-export with current names
+re/scripts/ghidra_run.sh "$PWD/re/scripts/ApplyAnnotations.py" "$PWD/re/annotations"
+re/scripts/ghidra_run.sh "$PWD/re/scripts/ExportDecomp.py" "$PWD/re/export"
+```
+
+## Lane procedure (for analysis tasks)
+
+1. Ensure `re/export/` is fresh (run the apply + export commands above).
+2. Find anchor functions: grep `re/export/strings.txt` / `imports.txt` for
+   the lane's anchors; the third column lists referencing function addresses.
+3. Walk `re/export/callgraph.txt` (`grep '^<addr>'` = callees,
+   `grep ' <addr>$'` = callers) to delimit the lane's cluster.
+4. Read `re/export/decomp/<addr>_*.c` for candidates; name what the evidence
+   supports, tag the rest.
+5. Append rows to this lane's fragments; run the lint; run apply + export
+   and confirm the new names appear in `re/export/decomp/` filenames.
+6. Write/refresh `re/notes/<lane>.md`: what the cluster does, key addresses,
+   open questions. **Never paste decompiled C bodies into committed files.**
+7. Commit.
