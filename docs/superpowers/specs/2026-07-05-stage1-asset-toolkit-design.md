@@ -14,7 +14,7 @@ decoders every later stage renders and plays through.
 
 | Assets | Count | Format reality |
 |---|---|---|
-| `PICS/*.LBM` | 173 | All `FORM…PBM ` — PC Deluxe Paint *chunky* 8-bit (not planar ILBM), ByteRun1 RLE, `CMAP` palette, 640×480 |
+| `PICS/*.LBM` | 173 | All `FORM…PBM ` — PC Deluxe Paint *chunky* 8-bit (not planar ILBM), ByteRun1 RLE, `CMAP` palette; 116 at 640×480, 57 at 320×240 |
 | `MUSIC/*.WAV`, `SOUND/*.WAV`, `HISTORY/SOUNDS+TUNES` | 113 | All RIFF PCM; variants: 8-bit mono 11025 Hz (63), 8-bit mono 22050 Hz (35), 8-bit stereo 22050 Hz (14), 16-bit stereo 22050 Hz (1) |
 | `VIDEO/*.SMK` | 141 | All SMK2 |
 
@@ -75,7 +75,8 @@ The tool (`tools/cwg2tool.cpp`, linking cwg2_platform + cwg2_assets + SDL):
 - `cwg2tool view <file.LBM>` — decode into `IndexedFramebuffer`, display in an
   integer-scaled window (reusing `integerScaleFactor`); ←/→ steps through other
   `.LBM` files in the same directory (sorted); Esc/close quits.
-- `cwg2tool play <file.WAV>` — plays to completion via `AudioOutput`; Esc quits early.
+- `cwg2tool play <file.WAV>` — plays to completion via `AudioOutput` (headless —
+  no window, so Ctrl-C aborts early rather than Esc).
 - `cwg2tool video <file.SMK>` — frames to the scaled window at the file's fps,
   audio track through `AudioOutput`, palette updates per frame; Esc quits.
 - `cwg2tool info <file>` — dispatch on extension; prints parsed header facts
@@ -101,8 +102,8 @@ the parser's message on any failure.
   byte arrays in the tests — decoders develop red→green without touching the CD.
 - **Corpus tests (the parent spec's promise):** locate data via `CWG2_DATA` env
   var, default `<repo>/iso/CWG2DATA`; if absent, tests SKIP (Catch2 SKIP) so the
-  repo builds anywhere. Then: all 173 LBMs decode to 640×480 with valid palette
-  indices; all 113 WAVs parse to one of the four known variants and the decoded
+  repo builds anywhere. Then: all 173 LBMs decode with dimensions in {640×480, 320×240} and a
+  pixel buffer matching width×height; all 113 WAVs parse to one of the four known variants and the decoded
   sample buffer length equals the header-declared data-chunk size; all 141 SMKs open, report sane dimensions/fps, and decode their
   first 10 frames. Failures name the file.
 - **Manual milestone verification:** view a known PICS backdrop, play a music
