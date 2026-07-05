@@ -50,3 +50,11 @@ TEST_CASE("toRGBA expands indices through the palette, opaque alpha") {
     REQUIRE(out[2 * 640 + 3] == (0xFF000000u | (0x56u << 16) | (0x34u << 8) | 0x12u));
     REQUIRE(out[0] == 0xFF000000u);  // background: black, opaque
 }
+
+TEST_CASE("integerScaleFactor picks the largest integer fit, minimum 1") {
+    REQUIRE(integerScaleFactor(640, 480) == 1);
+    REQUIRE(integerScaleFactor(1280, 960) == 2);
+    REQUIRE(integerScaleFactor(1512, 982) == 2);   // 14" MacBook Pro, points
+    REQUIRE(integerScaleFactor(3456, 2234) == 4);  // 16" MacBook Pro, pixels
+    REQUIRE(integerScaleFactor(500, 400) == 1);    // too small: clamp to 1
+}
