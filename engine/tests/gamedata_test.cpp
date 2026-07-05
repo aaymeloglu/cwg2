@@ -36,8 +36,8 @@ TEST_CASE("parses SCF metadata: names, wrapped description, dates, sides") {
         "full_filename=Test Battle\r\ndescription=one \r\ndescription=two\r\n"
         "text=long one \r\ntext=long two\r\n"
         "first_player=0\r\nf_historical=1\r\nlevel=1\r\n"
-        "fmonth=5\r\nfday=3\r\nfyear=1863\r\nftime=10\r\n"
-        "lmonth=5\r\nlday=3\r\nlyear=1863\r\nltime=18\r\n"
+        "fmonth=5\r\nfday=3\r\nfyear=2\r\nftime=10\r\n"
+        "lmonth=5\r\nlday=3\r\nlyear=2\r\nltime=18\r\n"
         "VP=0,100,\r\nsupply=5000,4000,\r\nmorale=80,90,\r\n"
         "r_leader_name=Lee\r\nr_leader_gfx_id=38\r\n"
         "u_leader_name=Hooker\r\nu_leader_gfx_id=12\r\n");
@@ -49,6 +49,8 @@ TEST_CASE("parses SCF metadata: names, wrapped description, dates, sides") {
     CHECK(s.historical == 1);
     CHECK(s.firstTurn.month == 5);
     CHECK(s.lastTurn.hour == 18);
+    CHECK(s.firstTurn.year == 1863);
+    CHECK(s.lastTurn.year == 1863);
     CHECK(s.vp == std::vector<int>{0, 100});
     CHECK(s.rebLeaderName == "Lee");
     CHECK(s.unionLeaderGfxId == 12);
