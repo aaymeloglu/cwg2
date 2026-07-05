@@ -74,6 +74,7 @@ LbmImage parseLbm(const uint8_t* d, size_t size, const std::string& name) {
         if (body + csize > size)
             fail(name, off, std::string("chunk '") + id + "' overruns file");
         if (std::strcmp(id, "BMHD") == 0) {
+            if (haveHeader) fail(name, off, "duplicate BMHD chunk");
             if (csize < 11) fail(name, body, "BMHD too small");
             out.width = u16be(d, size, body, name);
             out.height = u16be(d, size, body + 2, name);
@@ -91,6 +92,7 @@ LbmImage parseLbm(const uint8_t* d, size_t size, const std::string& name) {
                 out.palette[i] = Color{d[body + i * 3], d[body + i * 3 + 1], d[body + i * 3 + 2]};
         } else if (std::strcmp(id, "BODY") == 0) {
             if (!haveHeader) fail(name, off, "BODY before BMHD");
+            if (haveBody) fail(name, off, "duplicate BODY chunk");
             // Deluxe Paint stores each row padded to an even byte count.
             const size_t paddedW = size_t(out.width) + (out.width & 1);
             const size_t expected = paddedW * out.height;
