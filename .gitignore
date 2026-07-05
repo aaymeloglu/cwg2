@@ -2,3 +2,4 @@ iso/
 gamefiles/
 CivilWarGeneral2.ISO
 .DS_Store
+build/

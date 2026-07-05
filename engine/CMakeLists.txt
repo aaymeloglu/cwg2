@@ -1,0 +1,29 @@
+cmake_minimum_required(VERSION 3.24)
+project(cwg2 CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+find_package(SDL2 REQUIRED CONFIG)
+
+add_executable(cwg2 src/main.cpp)
+target_link_libraries(cwg2 PRIVATE SDL2::SDL2)
+
+# --- Tests ---
+include(FetchContent)
+FetchContent_Declare(
+  Catch2
+  GIT_REPOSITORY https://github.com/catchorg/Catch2.git
+  GIT_TAG        v3.7.1
+)
+FetchContent_MakeAvailable(Catch2)
+
+enable_testing()
+add_executable(cwg2_tests tests/sanity_test.cpp)
+target_link_libraries(cwg2_tests PRIVATE Catch2::Catch2WithMain)
+
+list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
+include(CTest)
+include(Catch)
+catch_discover_tests(cwg2_tests)
