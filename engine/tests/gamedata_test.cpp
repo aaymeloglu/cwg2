@@ -190,12 +190,13 @@ TEST_CASE("parses CMP campaign metadata") {
     std::string s =
         "campaign=62_East.cmp\r\nr_leader_name=Robert E Lee\r\nu_leader_name=George "
         "McClellan\r\nr_leader_gfx_id=38\r\nu_leader_gfx_id=37\t\r\nfullname=1862 "
-        "Eastern Campaign\r\ndatabase=62_EAST.MRT\r\nportrait=5\r\n"
+        "Eastern Campaign\r\ndatabase=62_EAST.BTL\r\nportrait=62_EAST.MRT\r\n"
         "description=d1 \r\ndescription=d2\r\ntext=t\r\nEnd_battle_text=e\r\n";
     std::vector<uint8_t> b(s.begin(), s.end());
     CampaignInfo c = parseCampaignInfo(b.data(), b.size(), "t.cmp");
     CHECK(c.fullName == "1862 Eastern Campaign");
-    CHECK(c.database == "62_EAST.MRT");
+    CHECK(c.database == "62_EAST.BTL");
+    CHECK(c.portrait == "62_EAST.MRT");
     CHECK(c.rebLeaderName == "Robert E Lee");
     CHECK(c.description == "d1 d2");
 }

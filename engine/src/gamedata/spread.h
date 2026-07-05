@@ -9,6 +9,9 @@ namespace cwg2 {
 
 // A SPREAD/*.TXT rule table (or any header-rowed tab table): first row is the
 // header; cells are addressed by header name, case-insensitively.
+// Exception: TERRMOD.TXT is headerless — every row is data, so `header` holds
+// its first data row; read it via parseTable directly rather than name-based
+// cell access.
 struct SpreadTable {
     std::string name;
     std::vector<std::string> header;
