@@ -10,7 +10,7 @@ gitignored.
 | Path | Contents |
 |---|---|
 | `engine/` | The C++20/SDL2 engine (CMake) |
-| `tools/` | Asset viewers and format dumpers (from Stage 1) |
+| `tools/` | `cwg2tool` — view/play/inspect original assets (LBM/WAV/SMK) |
 | `re/` | Ghidra scripts and exported analysis; the binary project itself is gitignored |
 | `docs/` | Design spec, implementation plans, file-format docs, oracle setup |
 | `gamefiles/` | Installed game extracted from the CD's InstallShield CABs (gitignored) |
@@ -24,6 +24,16 @@ gitignored.
     ctest --test-dir build --output-on-failure
     ./build/cwg2
 
+## Asset toolkit
+
+    ./build/cwg2tool view  iso/CWG2DATA/PICS/BACKDRP5.LBM   # left/right to browse
+    ./build/cwg2tool play  iso/CWG2DATA/MUSIC/DIXIE.WAV
+    ./build/cwg2tool video iso/CWG2DATA/VIDEO/CA_EG_1R.SMK
+    ./build/cwg2tool info  <any .LBM/.WAV/.SMK>
+
+Corpus tests parse every shipped asset (173 LBM, 113 WAV, 141 SMK); they look
+for game data via `CWG2_DATA` (default: `iso/`) and skip if absent.
+
 ## Reference oracle
 
 Setup for running the original Windows build under Wine (as a behavior-comparison
@@ -33,3 +43,5 @@ oracle) is documented in `docs/oracle/setup.md`.
 
 - Design spec: `docs/superpowers/specs/2026-07-04-cwg2-mac-port-design.md`
 - Stage 0 plan: `docs/superpowers/plans/2026-07-05-stage0-foundations.md`
+- Stage 1 spec: `docs/superpowers/specs/2026-07-05-stage1-asset-toolkit-design.md`
+- Stage 1 plan: `docs/superpowers/plans/2026-07-05-stage1-asset-toolkit.md`
