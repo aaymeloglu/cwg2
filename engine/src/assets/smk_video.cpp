@@ -9,9 +9,12 @@ namespace cwg2 {
 
 struct SmkVideo::Impl {
     smk s = nullptr;
+    std::string name;
     unsigned long w = 0, h = 0, frames = 0;
+    unsigned long decoded = 0;
     double usf = 0;  // microseconds per frame
     std::optional<AudioTrack> track;
+    bool audioTaken = false;
     enum class State { Unstarted, Playing, Done } state = State::Unstarted;
     ~Impl() {
         if (s) smk_close(s);
@@ -22,9 +25,12 @@ SmkVideo::SmkVideo(const std::filesystem::path& path) : impl_(std::make_unique<I
     impl_->s = smk_open_file(path.string().c_str(), SMK_MODE_MEMORY);
     if (!impl_->s)
         throw std::runtime_error(path.string() + ": smk_open_file failed (not a Smacker file?)");
+    impl_->name = path.string();
 
     unsigned long frame = 0;
     smk_info_all(impl_->s, &frame, &impl_->frames, &impl_->usf);
+    if (impl_->frames == 0)
+        throw std::runtime_error(path.string() + ": zero-frame Smacker file");
     unsigned char yscale = 0;
     smk_info_video(impl_->s, &impl_->w, &impl_->h, &yscale);
     smk_enable_video(impl_->s, 1);
@@ -60,12 +66,18 @@ bool SmkVideo::nextFrame() {
     } else {
         r = smk_next(impl_->s);
     }
-    if (r == SMK_ERROR) throw std::runtime_error("smk decode error");
+    if (r == SMK_ERROR) {
+        impl_->state = Impl::State::Done;
+        throw std::runtime_error(impl_->name + ": smk decode error at frame " +
+                                 std::to_string(impl_->decoded));
+    }
     if (r == SMK_DONE) {
         impl_->state = Impl::State::Done;
         return false;
     }
     if (r == SMK_LAST) impl_->state = Impl::State::Done;  // this frame is valid; next call ends
+    ++impl_->decoded;
+    impl_->audioTaken = false;
     return true;
 }
 
@@ -79,7 +91,8 @@ std::array<Color, 256> SmkVideo::palette() const {
 }
 
 std::vector<uint8_t> SmkVideo::takeAudio() {
-    if (!impl_->track) return {};
+    if (!impl_->track || impl_->audioTaken) return {};
+    impl_->audioTaken = true;
     const unsigned char* a = smk_get_audio(impl_->s, 0);
     const unsigned long n = smk_get_audio_size(impl_->s, 0);
     return std::vector<uint8_t>(a, a + n);

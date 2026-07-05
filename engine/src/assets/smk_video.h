@@ -38,7 +38,8 @@ public:
     bool nextFrame();
     const uint8_t* pixels() const;           // width()*height() palette indices
     std::array<Color, 256> palette() const;  // palette as of the current frame
-    std::vector<uint8_t> takeAudio();        // track-0 PCM decoded with this frame
+    // track-0 PCM decoded with this frame; consumed — second call per frame returns empty
+    std::vector<uint8_t> takeAudio();
 
 private:
     struct Impl;
