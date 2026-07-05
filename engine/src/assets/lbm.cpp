@@ -78,6 +78,9 @@ LbmImage parseLbm(const uint8_t* d, size_t size, const std::string& name) {
             if (csize < 11) fail(name, body, "BMHD too small");
             out.width = u16be(d, size, body, name);
             out.height = u16be(d, size, body + 2, name);
+            if (out.width <= 0 || out.height <= 0)
+                fail(name, body, "degenerate dimensions " + std::to_string(out.width) + "x" +
+                                     std::to_string(out.height));
             const int nPlanes = d[body + 8];
             compression = d[body + 10];
             if (nPlanes != 8)

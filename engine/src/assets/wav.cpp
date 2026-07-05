@@ -57,6 +57,8 @@ WavSound parseWav(const uint8_t* d, size_t size, const std::string& name) {
                 fail(name, body + 2, "unexpected channel count " + std::to_string(out.channels));
             if (out.bitsPerSample != 8 && out.bitsPerSample != 16)
                 fail(name, body + 14, "unexpected bits/sample " + std::to_string(out.bitsPerSample));
+            if (out.sampleRate <= 0)
+                fail(name, body + 4, "degenerate sample rate " + std::to_string(out.sampleRate));
             haveFmt = true;
         } else if (isData) {
             if (haveData) fail(name, off, "duplicate 'data' chunk");

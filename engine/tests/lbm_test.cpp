@@ -177,3 +177,13 @@ TEST_CASE("rejects missing BMHD") {
         CHECK(std::string(e.what()).find("BMHD") != std::string::npos);
     }
 }
+
+TEST_CASE("rejects zero dimensions") {
+    auto bytes = makePbm(0, 0, 0, {}, {});
+    try {
+        parseLbm(bytes.data(), bytes.size(), "zero.lbm");
+        FAIL("expected throw");
+    } catch (const std::exception& e) {
+        CHECK(std::string(e.what()).find("degenerate dimensions") != std::string::npos);
+    }
+}

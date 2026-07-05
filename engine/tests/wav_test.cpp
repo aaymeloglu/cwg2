@@ -197,3 +197,13 @@ TEST_CASE("rejects duplicate data chunk") {
         CHECK(std::string(e.what()).find("duplicate") != std::string::npos);
     }
 }
+
+TEST_CASE("rejects zero sample rate") {
+    auto bytes = makeWav(0, 1, 8, {1, 2});
+    try {
+        parseWav(bytes.data(), bytes.size(), "zerorate.wav");
+        FAIL("expected throw");
+    } catch (const std::exception& e) {
+        CHECK(std::string(e.what()).find("degenerate sample rate") != std::string::npos);
+    }
+}
