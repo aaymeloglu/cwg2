@@ -7,8 +7,11 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(SDL2 REQUIRED CONFIG)
 
+add_library(cwg2_platform src/platform/framebuffer.cpp)
+target_include_directories(cwg2_platform PUBLIC src)
+
 add_executable(cwg2 src/main.cpp)
-target_link_libraries(cwg2 PRIVATE SDL2::SDL2)
+target_link_libraries(cwg2 PRIVATE cwg2_platform SDL2::SDL2)
 
 # --- Tests ---
 include(FetchContent)
@@ -20,8 +23,8 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(Catch2)
 
 enable_testing()
-add_executable(cwg2_tests tests/sanity_test.cpp)
-target_link_libraries(cwg2_tests PRIVATE Catch2::Catch2WithMain)
+add_executable(cwg2_tests tests/sanity_test.cpp tests/framebuffer_test.cpp)
+target_link_libraries(cwg2_tests PRIVATE cwg2_platform Catch2::Catch2WithMain)
 
 list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
 include(CTest)
