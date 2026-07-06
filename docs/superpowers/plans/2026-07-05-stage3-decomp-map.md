@@ -643,7 +643,7 @@ Append to `.github/workflows/ci.yml` (same indentation level as `build-test`):
 
 ```yaml
   annotations:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -652,7 +652,7 @@ Append to `.github/workflows/ci.yml` (same indentation level as `build-test`):
       - name: Annotation DB lint
         run: python3 re/scripts/LintAnnotations.py re/annotations
       - name: Annotation coverage report (informational)
-        run: python3 re/scripts/CheckCoverage.py re/functions.txt re/annotations | head -5
+        run: python3 re/scripts/CheckCoverage.py re/functions.txt re/annotations > coverage.txt; head -5 coverage.txt
 ```
 
 - [ ] **Step 2: Verify the commands locally (CI parity)**
@@ -1276,7 +1276,7 @@ git commit -m "docs(formats): resolve RE leads from decompilation — <which>"
 - [ ] **Step 1:** `python3 re/scripts/CheckCoverage.py re/functions.txt re/annotations` — list the stragglers.
 - [ ] **Step 2:** Triage each: one-hop callgraph neighbors of a classified cluster inherit its tag (`tentative`); genuinely unplaceable functions get `unknown`. Batch into `sweep.tsv`. No naming pressure — tags only.
 - [ ] **Step 3:** `python3 re/scripts/CheckCoverage.py re/functions.txt re/annotations --strict` → exits 0.
-- [ ] **Step 4:** Flip CI's coverage step to strict (edit the Task 4 yaml step to add `--strict` and drop the `| head -5`).
+- [ ] **Step 4:** Flip CI's coverage step to strict by replacing the run command with `python3 re/scripts/CheckCoverage.py re/functions.txt re/annotations --strict`.
 - [ ] **Step 5:** Apply + re-export once more (commands as in Task 8 Step 4); run `python3 -m unittest discover -s re/scripts` and the lint.
 - [ ] **Step 6:** Commit: `git add re/annotations .github/workflows/ci.yml && git commit -m "re: full subsystem-tag coverage; strict coverage gate in CI"`
 

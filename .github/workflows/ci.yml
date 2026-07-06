@@ -22,7 +22,7 @@ jobs:
         run: ctest --test-dir build --output-on-failure
 
   annotations:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
