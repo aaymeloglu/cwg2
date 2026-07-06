@@ -4,8 +4,9 @@ address	name	type	confidence	evidence
 004eb5c0	g_DPlayInterface		probable	DirectPlay COM interface pointer: vtbl send (+0x68) in net_DPlaySendRecord, receive (+0x64) with DPERR_BUFFERTOOSMALL 0x8877001e grow loop in net_DPlayReceiveRecord
 005862d0	g_DPlayPlayerIds	int[]	probable	player-id table indexed 0..g_NetPlayerCount: [0] = local id used as send source; receive paths scan it to map a sender id back to a player index (00402940/00402a40)
 004f2784	g_NetPlayerCount	int	probable	bound of the g_DPlayPlayerIds scan in net_DPlayReceiveRecord/net_CommReceiveRecord
-00518330	g_ModemPort		confirmed	leaked original name: assert "modem_port == NULL" (004f3550) Modem02.c 0x66/0x141; vtbl-style port object (+0x50 = SpaceUsed per 0047d860 log line, gates net_ModemDataAvailable; +0x54 used by net_TransmitPacket)
+00518330	g_ModemPort		confirmed	leaked original name: assert "modem_port != NULL" (004f3550) Modem02.c 0x66/0x141; vtbl-style port object (+0x50 = SpaceUsed per 0047d860 log line, gates net_ModemDataAvailable; +0x54 used by net_TransmitPacket)
 00518354	g_ModemMsgType		probable	received modem message type; the switch key of net_DispatchModemMessage ("Packet Type of %d received")
 0051835c	g_ModemRecvPayload		probable	receive payload bytes (with 00518360..0051836c) reassembled by dispatcher cases: 0x2b -> game-RNG seed via rng_SrandGame, 0x13/0x19/0x1a -> turn/battle ids into the 005037xx staging globals
 00518370	g_ModemSendPacket		probable	outgoing packet built by net_BuildModemMessage: header at 00518370 (sequence 004f7058 byte, length byte), payload from 00518374+3, XOR checksum byte, payload count _DAT_0051838c
 005f4d90	g_ModemLogMode	int	probable	debug-log selector: nonzero -> mouse.clk click log (net_AppendMouseClkLog), zero -> packet trace log (net_AppendModemDebugLog)
+004fdc2c	g_FixedRandomOnce	int	confirmed	leaked name g_fixed_random ("f_my_random g_fixed_random (2) rv=%d" 004fe1c4); ONE-SHOT override: combat_MyRandom(004c9200) clears it to 0 before returning the forced roll of 100; set from param_2 of combat_FirePowerAttackCalc(004c6240) and its drlform.c twin 00468ae0 -- a live gameplay parameter, not debug-only

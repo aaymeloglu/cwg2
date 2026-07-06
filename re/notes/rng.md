@@ -129,6 +129,10 @@ Task 18.5 — see [net.md](net.md)); unclaimed yet — `0045df00`, `0045e100`,
   an equivalent) to keep stream 1 in sync.
 - Neither seed word is "never written" — no fixed-seed determinism shortcut
   exists; both are time-derived at startup.
+- `combat_MyRandom` (`004c9200`, stream 1) honors a one-shot `g_fixed_random`
+  override (`004fdc2c`, self-clears, forces a roll of 100) set from a
+  parameter of both `fire_power_attack_calc` variants — the port must
+  replicate it or those fire-power paths diverge (see [net.md](net.md)).
 
 ## Open items
 

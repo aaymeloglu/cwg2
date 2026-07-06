@@ -313,7 +313,7 @@ chooser dialog; the byte serializer is here in save).
 
 ---
 
-## Unowned clusters (no Phase 2 lane — flagged to planning)
+## Unowned clusters (no Phase 2 lane — flagged to planning) (closed by Task 18.5)
 
 **Closed by Task 18.5 (user-approved 2026-07-06) — see [net.md](net.md):**
 both clusters below are now owned; every unclaimed function in their spans
@@ -323,7 +323,7 @@ SUPPORT.C got four helper names (`util_AssertFail` etc.). DirectPlay/modem
 protocol internals remain deliberately unmapped (Stage 3 closes coverage,
 not the protocol).
 
-### `net` — no Phase 2 lane / assignment pending
+### `net` — no Phase 2 lane / assignment pending (closed by Task 18.5)
 
 New `net` tag (see the DB README vocabulary note). ~121 functions, DPLAYX +
 serial-modem multiplayer. **No Phase 2 task in the plan owns it** — Tasks 10–18

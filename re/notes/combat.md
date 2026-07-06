@@ -119,7 +119,7 @@ Combat-lane callers of `00486aa0` (from `callgraph.txt`):
 | `00423af0` | `combat_LeaderDeathCheck` | leader-death chance (Combat.c) |
 | `00492e90` | `combat_DrlLeaderDeathCheck` | leader-death chance (combatrl.c) |
 | `00493a80` | `combat_DrlTakeEffectOfBeingShot` | casualty randomization (combatrl.c) |
-| `004c78a0`, `004c7b10`, `004c9200` | FORMULA.C (un-named interiors) | in-formula rolls; leave to detailed FORMULA pass |
+| `004c78a0`, `004c7b10`, `004c9200` | FORMULA.C (un-named interiors) | in-formula rolls; leave to detailed FORMULA pass (`004c9200` named `combat_MyRandom` in Task 18.5 — leaked name `f_my_random`; note the `g_fixed_random` `004fdc2c` override that forces a roll of 100 — see [net.md](net.md)) |
 
 Non-combat callers `00459080/00459100/00459590` are Campaign.c (Task 18).
 `004df000` (CRT `rand`) has separate callers — Task 17 confirms `00486aa0` is
@@ -213,8 +213,10 @@ per-combat counter; sets 2 and 3 are cumulative per-side.
   factor combination in the fire-power product are needed for a byte-exact Stage 6
   port — a focused FORMULA.C arithmetic pass (with the FPU ops) should extract
   them; only the *shape* is captured here.
-- FORMULA.C interiors `004c78a0/004c7b10/004c9200` (rand rolls) not individually
-  named — left to that detailed pass.
+- FORMULA.C interiors `004c78a0/004c7b10` (rand rolls) not individually
+  named — left to that detailed pass. (`004c9200` named `combat_MyRandom` in
+  Task 18.5 — leaked name `f_my_random`; note the `g_fixed_random` `004fdc2c`
+  override that forces a roll of 100 — see [net.md](net.md).)
 - `g_CombatType` (`004ee800`) value meanings (1..0xe) are inferred as
   fire/melee/charge/artillery families from the branch structure of
   `combat_DoTheCombat`; not individually pinned to labels.

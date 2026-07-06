@@ -53,7 +53,7 @@ not "playback": the writer asserts on the leaked original name `gEmailFile`.)
   `net_EmailSendRecord` (`004025b0`, caches 'G' subtypes 2/3, flushes on 6) →
   `net_EmailWriteRecord` (`004023d0`, 6-bit+0x3a ASCII armor, 2 lines per
   record); mode 3 → `net_DPlaySendRecord` (`004026a0`, vtbl +0x68); mode 5 →
-  `net_CommSendRecord` (`004026e0`, SIGS `SendTCPMessage`). Mode 4 sends
+  `net_CommSendRecord` (`004026e0`, SIGS `SendTCPPointMessage`). Mode 4 sends
   nothing (receive-only side of a DPlay pairing; not chased further —
   protocol boundary).
 - Receive: `input_PumpRemoteCommands` (`0044ba30`) → `net_ReceiveRecord`
@@ -75,7 +75,7 @@ strings `InitializeDLL`/`SendTCPMessage`/`RecvTCPMessage`/`PeekForTCPMessage`/
 assert and PLAYMODE.C, so Task 9's span estimate bucketed it into ui. The
 four functions the record transport calls directly were dispute-moved ui→net
 in the Task 18.5 review (`004b6700` session close, `004b6820`
-Peek/RecvTCPMessage read loop, `004b68b0` SendTCPMessage trampoline,
+Peek/RecvTCPMessage read loop, `004b68b0` SendTCPPointMessage trampoline,
 `004b68f0` CheckGameConnectStatus); the rest of the SIGS cluster
 (`004b64d0` binder + remaining `004fc9xx` trampolines, roughly
 `004b64d0`–`004b6970`) keeps its ui tag-only rows — see open questions.
@@ -117,8 +117,11 @@ protocol over `g_ModemPort` (leaked name `modem_port`, `00518330`).
   row (with reclassification note) lives in net.tsv.
 - `004c9200` `combat_MyRandom` (`combat` tag) — the unclaimed stream-1 caller
   flagged in rng.md's open items. Leaked name `f_my_random` in its trace
-  strings; a d10 table roll off `rng_RandGame`, with a `g_fixed_random`
-  (`004fdc2c`) override returning 100. Filed here because rng.md assigned it
+  strings; a d10 table roll off `rng_RandGame`, with a one-shot
+  `g_fixed_random` (`004fdc2c`) override returning 100 — the flag self-clears
+  before the forced roll and is set from a *parameter* of both
+  `fire_power_attack_calc` variants (`combat_FirePowerAttackCalc` `004c6240`
+  and drlform.c twin `00468ae0`), i.e. a live gameplay path, not debug-only. Filed here because rng.md assigned it
   to this lane; tagged combat (FORMULA.C region).
 - SUPPORT.C: four helpers named because they anchor everyone's evidence
   chains: `util_AssertFail` (`004842c0`, the sink of every leaked `__FILE__`
