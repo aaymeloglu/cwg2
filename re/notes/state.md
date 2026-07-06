@@ -230,9 +230,11 @@ evidence. The address-span buckets remain fine for the un-reclassified neighbors
   `0x3a0`/`0x3a1` is the phase they run inside. The turn-advance
   (`004c4050`/`004bf710`) is where a side hands off — combat resolution and AI
   moves happen between advances.
-- **net (unowned):** the `004580d0`/`004581f0`/`00456930` play-mode packet pump
+- **net:** the `004580d0`/`004581f0`/`00456930` play-mode packet pump
   and `g_ModemGameActive` gate belong to the net cluster; documented here, not
-  rowed.
+  rowed. (Owned in Task 18.5 — see [net.md](net.md): now
+  `net_PumpModemPackets`/`net_IdleNetPump`/`net_DispatchModemMessage`, all
+  rowed in net.tsv.)
 - **render / Task 20:** `FUN_00484800` (hex→screen mapping, flagged by the
   render lane) was not needed to reconstruct the machine and is left to Task 20;
   the turn-advance's map reload path (`render_LoadHexTiles` /

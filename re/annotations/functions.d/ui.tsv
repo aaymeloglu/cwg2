@@ -378,13 +378,9 @@ address	name	subsystem	confidence	evidence
 004b6220		ui	tentative	DIALOG.C module span; ui cluster tag, not individually characterized
 004b6300		ui	tentative	DIALOG.C module span; ui cluster tag, not individually characterized
 004b64d0		ui	tentative	DIALOG.C module span; ui cluster tag, not individually characterized
-004b6700		ui	tentative	DIALOG.C module span; ui cluster tag, not individually characterized
 004b67b0		ui	tentative	DIALOG.C module span; ui cluster tag, not individually characterized
 004b67d0		ui	tentative	DIALOG.C module span; ui cluster tag, not individually characterized
-004b6820		ui	tentative	DIALOG.C module span; ui cluster tag, not individually characterized
-004b68b0		ui	tentative	DIALOG.C module span; ui cluster tag, not individually characterized
 004b68d0		ui	tentative	DIALOG.C module span; ui cluster tag, not individually characterized
-004b68f0		ui	tentative	DIALOG.C module span; ui cluster tag, not individually characterized
 004b6940		ui	tentative	DIALOG.C module span; ui cluster tag, not individually characterized
 004b6950		ui	tentative	DIALOG.C module span; ui cluster tag, not individually characterized
 004b6960		ui	tentative	DIALOG.C module span; ui cluster tag, not individually characterized

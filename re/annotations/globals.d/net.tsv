@@ -1,6 +1,6 @@
 address	name	type	confidence	evidence
-005862c4	g_NetTransportMode	int	probable	command-record transport selector switched on by net_SendRecord(00402350)/net_ReceiveRecord(00402700): 2=play-by-email file, 3/4=DirectPlay, 5=comm layer (FUN_004b6820/FUN_004b68b0); cleared to 0 on comm disconnect in net_CommReceiveRecord
-004eb5e4	g_EmailFile	FILE*	confirmed	leaked original name: assert "gEmailFile == NULL" (004eb5f4) in net_EmailWriteRecord; the temp.pbm (004eb624) play-by-mail command-record stream, read back by net_EmailReadRecord
+005862c4	g_NetTransportMode	int	probable	command-record transport selector switched on by net_SendRecord(00402350)/net_ReceiveRecord(00402700): 2=play-by-email file, 3/4=DirectPlay, 5=SIGS TCP (Sierra Internet Gaming System DLL trampolines 004b6820/004b68b0); cleared to 0 on SIGS disconnect in net_CommReceiveRecord
+004eb5e4	g_EmailFile	FILE*	confirmed	leaked original name: assert "gEmailFile != NULL" (004eb5f4) in net_EmailWriteRecord; the temp.pbm (004eb624) play-by-mail command-record stream, read back by net_EmailReadRecord
 004eb5c0	g_DPlayInterface		probable	DirectPlay COM interface pointer: vtbl send (+0x68) in net_DPlaySendRecord, receive (+0x64) with DPERR_BUFFERTOOSMALL 0x8877001e grow loop in net_DPlayReceiveRecord
 005862d0	g_DPlayPlayerIds	int[]	probable	player-id table indexed 0..g_NetPlayerCount: [0] = local id used as send source; receive paths scan it to map a sender id back to a player index (00402940/00402a40)
 004f2784	g_NetPlayerCount	int	probable	bound of the g_DPlayPlayerIds scan in net_DPlayReceiveRecord/net_CommReceiveRecord

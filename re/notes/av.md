@@ -141,7 +141,8 @@ records (`input_SubmitCommand 0044bbd0` → `input_EnqueueCommand 0044b930`)
 into the 100-slot ring `g_CommandQueue` (`00583b50`, head `00583b44`, tail
 `005862c8`). `input_ProcessCommandQueue` (`0044bd20`) drains it per idle tick,
 first merging **remote** records from the modem/network layer
-(`input_PumpRemoteCommands 0044ba30` ← Network.c `FUN_00402700`), then
+(`input_PumpRemoteCommands 0044ba30` ← Network.c `00402700`, named
+`net_ReceiveRecord` in Task 18.5 — see [net.md](net.md)), then
 dispatching on the letter tag (switch on `'A'`…). Blocking waits use
 `input_WaitCommandQueueDrain` (`0044ba00`: music pump + edge scroll + queue).
 For the port this queue is where inputs serialize — replay/netplay hooks
@@ -166,7 +167,8 @@ rect-registry tables drive hit-testing, all assert-named: click areas
   anchor): `0047f590` (Modem02.c assert path) *appends a click/message log* to
   the file `mouse.clk` — `fwprintf("Time = %d [Hexnum %d] Msg = %s
   CurrentPlayer…", GetTickCount()-base, …)`. It is modem-lane debug logging;
-  left unclaimed for the net lane.
+  left unclaimed for the net lane. (Named in Task 18.5:
+  `net_AppendMouseClkLog` — see [net.md](net.md).)
 - `GetAsyncKeyState` callers `0047d650`/`0047e270` are Modem02.c (abort-key
   polling during modem waits) — net lane. `004bc930`/`004bde40` (also
   `SetCursorPos`) are PC_BBAR1 scroll-button repeaters, already ui-owned —

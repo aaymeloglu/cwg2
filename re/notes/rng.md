@@ -71,7 +71,8 @@ Task 15→17 handoff draws from THIS stream), `0043b420` ai_AssignGroupOrders, `
 audio_SpeechCommand (confirms av.md's stream-separation note); video —
 `00403650` video_QueueCombatClip; combat-adjacent — `00461ed0`, drlform.c
 `00466b80` (Bernoulli `rand()%100 < pct` loop over n men); ui — `004beec0`;
-state — `00419af0`; unclaimed yet — `004575f0`, `0045df00`, `0045e100`,
+state — `00419af0`; net — `004575f0` (now `net_BuildModemMessage`; named in
+Task 18.5 — see [net.md](net.md)); unclaimed yet — `0045df00`, `0045e100`,
 `004611b0`, `00462b80`, `00462f90`, `00466490`, `00466cf0`, `00490430`,
 `004aae70`, `004ab0f0`, `004ac990`, `004acc40`, `004ad320`.
 
@@ -134,9 +135,12 @@ state — `00419af0`; unclaimed yet — `004575f0`, `0045df00`, `0045e100`,
 - `00466b80`'s `rng_SrandCrt` argument is unrecovered by the decompiler
   (likely a stack slot the shard shows as an uninitialized local); resolve
   from disassembly if drlform fidelity ever matters.
-- `004c9200` (FORMULA.C-adjacent stream-1 caller) not yet claimed/named by any
-  lane; `004575f0`/`00456930` (modem message builder/dispatcher) likewise —
-  net-lane candidates, referenced here by address only.
+- ~~`004c9200` (FORMULA.C-adjacent stream-1 caller) not yet claimed/named by
+  any lane; `004575f0`/`00456930` (modem message builder/dispatcher) likewise —
+  net-lane candidates, referenced here by address only.~~ (Resolved in
+  Task 18.5 — see [net.md](net.md): `004c9200` = `combat_MyRandom` (leaked
+  name `f_my_random`), `004575f0`/`00456930` =
+  `net_BuildModemMessage`/`net_DispatchModemMessage`.)
 
 ## Sweep bookkeeping (functions.d/crt.tsv)
 

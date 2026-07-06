@@ -30,9 +30,11 @@ elsewhere" = rows already owned by earlier lanes (left in place).
 | patconn.c | `004a1a80`–`004a6e70` | 34 | 0 | 31 | 3 (campaign.tsv ×2, loader.tsv ×1) |
 | SUPPORT.C (`util`) | `00483c90`–`00486fb0` | 65 | 4 | 53 | 8 (crt.tsv ×3 incl. rng trio, campaign.tsv ×3, av.tsv ×2) |
 
-Plus two named rows outside these spans (below): `00402350` (reclaimed from
-ui.tsv) and `004c9200` (FORMULA.C region, combat tag). net.tsv total: 171 rows,
-27 named, 144 tag-only.
+Plus rows outside these spans (below): named `00402350` (reclaimed from
+ui.tsv) and `004c9200` (FORMULA.C region, combat tag), and — added in the
+Task 18.5 review — four tag-only SIGS rows `004b6700`/`004b6820`/`004b68b0`/
+`004b68f0` (reclaimed from ui.tsv, DIALOG.C span estimate). net.tsv total:
+175 rows, 27 named, 148 tag-only.
 
 ## The command-record transport (the replay seam's remote half)
 
@@ -43,16 +45,17 @@ per-command `rng_SrandCrt` seed (rng.md). This lane pins the remote half —
 Network.c is a thin record transport with one mode global:
 
 **`g_NetTransportMode` (`005862c4`): 2 = play-by-email file, 3/4 = DirectPlay,
-5 = comm layer.** (`temp.pbm` is *play-by-mail*, not "playback": the writer
-asserts on the leaked original name `gEmailFile`.)
+5 = SIGS TCP (Sierra Internet Gaming System).** (`temp.pbm` is *play-by-mail*,
+not "playback": the writer asserts on the leaked original name `gEmailFile`.)
 
 - Send: `input_EnqueueCommand` (`0044b930`) → `net_SendRecord` (`00402350`) —
   every locally queued record is mirrored out verbatim. Mode 2 →
   `net_EmailSendRecord` (`004025b0`, caches 'G' subtypes 2/3, flushes on 6) →
   `net_EmailWriteRecord` (`004023d0`, 6-bit+0x3a ASCII armor, 2 lines per
   record); mode 3 → `net_DPlaySendRecord` (`004026a0`, vtbl +0x68); mode 5 →
-  `net_CommSendRecord` (`004026e0`). Mode 4 sends nothing (receive-only side
-  of a DPlay pairing; not chased further — protocol boundary).
+  `net_CommSendRecord` (`004026e0`, SIGS `SendTCPMessage`). Mode 4 sends
+  nothing (receive-only side of a DPlay pairing; not chased further —
+  protocol boundary).
 - Receive: `input_PumpRemoteCommands` (`0044ba30`) → `net_ReceiveRecord`
   (`00402700`). Mode 2 → `net_EmailReadRecord` (`00402760`, reads/de-armors
   `temp.pbm`); 3/4 → `net_DPlayReceiveRecord` (`00402940`, vtbl +0x64,
@@ -64,9 +67,18 @@ records with identical +8 seeds — confirming rng.md's stream-2 resync story
 end-to-end. The email path shows the same records also serialize to disk,
 i.e. the record stream alone is replay-sufficient for the reseeded types.
 
-Mode 5's byte layer lives at `FUN_004b6700`/`004b6820`/`004b68b0`/`004b68f0`
-(between DIALOG.C and PLAYMODE.C, outside every assert-anchored span) — still
-unclaimed, flagged as an open question.
+Mode 5's byte layer is **SIGS — the Sierra Internet Gaming System DLL**,
+loaded at runtime and bound by `GetProcAddress` in `004b64d0` (proc-name
+strings `InitializeDLL`/`SendTCPMessage`/`RecvTCPMessage`/`PeekForTCPMessage`/
+`CheckGameConnectStatus`/`GetGatheringPlaceHwnd`…, debug strings
+`CSigsSession::Close`/`Unloading SIGS DLL`). It sits between DIALOG.C's last
+assert and PLAYMODE.C, so Task 9's span estimate bucketed it into ui. The
+four functions the record transport calls directly were dispute-moved ui→net
+in the Task 18.5 review (`004b6700` session close, `004b6820`
+Peek/RecvTCPMessage read loop, `004b68b0` SendTCPMessage trampoline,
+`004b68f0` CheckGameConnectStatus); the rest of the SIGS cluster
+(`004b64d0` binder + remaining `004fc9xx` trampolines, roughly
+`004b64d0`–`004b6970`) keeps its ui tag-only rows — see open questions.
 
 ## The modem game-message layer (seed sync + turn handshake)
 
@@ -129,9 +141,12 @@ protocol over `g_ModemPort` (leaked name `modem_port`, `00518330`).
 
 ## Open questions
 
-- The mode-5 comm byte layer (`004b6700`–`004b68f0` region) is unclaimed by
-  any module span — Phase 3 should claim it (likely a leftover
-  serial/DPlay-adjacent helper module) before the tail sweep.
+- The rest of the SIGS cluster (`004b64d0` GetProcAddress binder and the
+  remaining `004fc9xx` trampolines, ~`004b64d0`–`004b6970`) still carries ui
+  tag-only rows from the DIALOG.C span estimate; only the four functions the
+  record transport calls were dispute-moved here. Phase 3 should re-tag the
+  rest as a block once the cluster's exact extent is walked (SIGS lobby
+  internals are protocol-boundary material either way).
 - `net_SendRecord` mode 4 sends nothing while receive handles 3 and 4 alike —
   presumed host/guest asymmetry, unverified (protocol boundary).
 - Dispatcher case 8 edits a dialog item (0x41d) with received text (player
