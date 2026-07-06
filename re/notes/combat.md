@@ -4,8 +4,9 @@ Maps `Cwg2.exe`'s combat resolution from order to casualties. Two parallel
 engines share one math library:
 
 - **Combat.c** (`004205c0`+) — the local/hotseat resolution engine.
-- **combatrl.c** (`00492130`+) — the DRL/networked twin (`DRL_*` debug strings,
-  bounds-checks against `gNumUnits` instead of `NumOfUnitsOnBoard`).
+- **combatrl.c** (`00492130`+) — the DRL/networked twin (`DRL_*` debug strings).
+  Same CR_* control flow, but a **different data layout** — see the DRL
+  data-plumbing hazard below; do not assume it shares the on-board struct.
 - **FORMULA.C** (`004c5e40`+) — shared fire-power / HTHCF / retreat math.
 - **drlcmbt.c** (`0048a330`+) — combat-display glue; four `do_the_combat`
   wrapper entries.
@@ -48,8 +49,34 @@ melee/charge vs artillery-duel take different arms.
 (`00426e60`) are the helper pair that applies a rule to every defender in the
 hex and aborts the sequence when `g_CombatAborted` (`004ee838`) is set.
 
-The DRL/networked engine mirrors this chain one-for-one in combatrl.c
-(`combat_Drl*`), sharing the FORMULA.C math.
+The DRL/networked engine reproduces this CR_* sequence one-for-one in combatrl.c
+(`combat_Drl*`) and shares the FORMULA.C math — but it does **not** share the
+combat engine's data layout (see next section).
+
+## DRL data-plumbing hazard (Stage 6 must not merge the two engines' structs)
+
+The two engines operate on **different in-memory unit arrays with different
+struct layouts**, even though they run the identical resolution logic. Verified
+in the `00493a80` (`combat_DrlTakeEffectOfBeingShot`) shard:
+
+- The Combat.c engine reads/writes the **on-board** array `g_UnitBattleData`
+  (`005e067c`, 200-byte/0xc8 stride) — the offset table below.
+- The DRL/combatrl.c engine reads/writes the **loader roster**
+  `g_UnitDataTable` (`007d0fc0`, 0xf8 stride) *directly*, at **different
+  offsets for the same logical fields**, and with **different field widths**:
+
+| field | Combat.c (`g_UnitBattleData`, 0xc8) | DRL (`g_UnitDataTable`, 0xf8) |
+|---|---|---|
+| current strength (men) | +0x5e, `short` | +0xbc, `int` |
+| current hex | +0x50 | +0x8c |
+| side | +0x00, `byte` (0=Confed) | +0xb4, `int` |
+| flags / dug-in | +0x54 (bit 0x40) | +0xd0 (`!= 0` test) |
+
+So a Stage 6 port cannot use one `UnitRecord` shape for both paths: the local
+engine works on a compacted on-board copy, the network engine on the full
+roster record. The stat globals `g_CombatWeaponPwrTable`/`g_CombatLeaderTable`
+likewise belong to the on-board path; the DRL path resolves stats off the
+roster record. Reconcile both layouts before porting either engine.
 
 ## The two formulas Stage 6 must port exactly
 

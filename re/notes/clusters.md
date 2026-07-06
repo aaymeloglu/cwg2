@@ -207,7 +207,7 @@ The cleanest cluster: `D:\gbcw\Game\Combat.c` + siblings, all around the
 |---|---|---|---|
 | Combat.c | `004205c0` | attack/retreat resolution | `do_the_combat`, `can_we_attack_this_hex`, `get_retreat_hex`, `Unknow combat rule #%d` |
 | combatrl.c | `00492130` | combat-rule state machine | `CR_ATTACKER_CALC_HTHCF`, `CR_*_UPDATE_UNIT_MORALE` at `00422210`/`00492130` |
-| drlform.c | `00461ed0` | formations + history modifiers (93 funcs, biggest) | `HM_ENEMY_RETREAT`,`HM_LEADER_DEATH_ENEMY`,`Weapon Pwr = %d` |
+| drlform.c | `00461ed0` | DRL fire-power recompute module, parallel to FORMULA.C (93 funcs, biggest) — **not** "formations"; disproved in Task 14, see [combat.md](combat.md) | `DRL_f_fire_power_*`,`Weapon Pwr = %d` (the `HM_*` history-modifier strings live in a neighboring module) |
 | FORMULA.C | `004c5e40` | combat math (44 funcs) | `Weapon Pwr`, `HTHCF` |
 | drllos.c | `00433440` | line of sight | `D:\Gbcw\Game\drllos.c` |
 | drlcmbt.c | `0048a330` | combat display glue | `Attacking Unit Num` |
