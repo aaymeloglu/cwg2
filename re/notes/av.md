@@ -189,7 +189,7 @@ rect-registry tables drive hit-testing, all assert-named: click areas
 - `audio_PlayEventWav` calls `_rand()` for the scrl* army-variant pick when
   `DAT_005f3e04 == 2` — **resolved**: callgraph shows `004afb20` calls the CRT
   copy `004df000` (seed `004ffe3c`), NOT the game-linked copy `00486aa0` (seed
-  `004f9348`) that clusters.md attributes combat/AI rolls to. Identical LCGs,
+  `004f9348`) that clusters.md attributes combat/campaign rolls to. Identical LCGs,
   separate seed words — the audio path does **not** drain the gameplay RNG
   stream. What remains for Task 17: who `srand`s each seed word.
 
