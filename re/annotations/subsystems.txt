@@ -10,6 +10,7 @@ ai
 loader
 campaign
 save
+net
 audio
 video
 rng

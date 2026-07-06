@@ -29,6 +29,19 @@ gitignored Ghidra project — is the durable Stage 3 artifact.
   `globals.d/`; comments are unique per (`address`, `kind`). Non-empty
   names must be unique across `functions.d/` + `globals.d/`.
 
+## Subsystem vocabulary
+
+`subsystems.txt` is **frozen** as of the clustering pass (Task 9,
+`re/notes/clusters.md`); after that, tags change only with a documented reason.
+The set: `main state render sprite ui input combat ai loader campaign save net
+audio video rng util unknown crt thunk`.
+
+`net` was added in Task 9: the DPLAYX + serial-modem multiplayer subsystem
+(~121 functions across `Network.c`, `Modem01/02/03.c`, `patconn.c`) has no home
+in any other tag. Everything else matched an existing tag. See
+`re/notes/clusters.md` for the first-cut function→tag worklist each lane starts
+from.
+
 ## Commands
 
 ```bash
