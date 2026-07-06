@@ -36,6 +36,11 @@ gitignored Ghidra project — is the durable Stage 3 artifact.
 The set: `main state render sprite ui input combat ai loader campaign save net
 audio video rng util unknown crt thunk`.
 
+As of Task 21 (coverage closure) the DB contains zero `unknown` rows — a
+consequence of the monotonic module partition (every function falls inside
+some module bracket), not of individual characterization; the tag stays
+available for future boundary re-draws.
+
 `net` was added in Task 9: the DPLAYX + serial-modem multiplayer subsystem
 (~121 functions across `Network.c`, `Modem01/02/03.c`, `patconn.c`) has no home
 in any other tag. Everything else matched an existing tag. See
@@ -47,8 +52,8 @@ from.
 ```bash
 # validate (no Ghidra needed; runs on CI)
 python3 re/scripts/LintAnnotations.py re/annotations
-# coverage report (which functions.txt entries have no row yet)
-python3 re/scripts/CheckCoverage.py re/functions.txt re/annotations
+# coverage gate (CI runs with --strict; exits 1 on any uncovered function)
+python3 re/scripts/CheckCoverage.py re/functions.txt re/annotations --strict
 # apply to the Ghidra project, then re-export with current names
 re/scripts/ghidra_run.sh "$PWD/re/scripts/ApplyAnnotations.py" "$PWD/re/annotations"
 re/scripts/ghidra_run.sh "$PWD/re/scripts/ExportDecomp.py" "$PWD/re/export"

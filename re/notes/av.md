@@ -15,11 +15,11 @@ named), `globals.d/av.tsv` (27), plate comments in `comments.d/av.tsv`.
 
 | module | span claimed | funcs | notes |
 |---|---|---|---|
-| Sound.c (`audio`) | `004af080`–`004b0d80` | 40 | starts *earlier* than the clusters.md seed `004af1a0` — `004af080`/`004af110` use the Sound.c slot tables; span *ends* at `004b0d80`, the tail of the old span estimate (`004b0da0`–`004b1080`, 5 fns) is leader/corps logic (Dg_corp.c-ish), left unclaimed |
+| Sound.c (`audio`) | `004af080`–`004b0d80` | 40 | starts *earlier* than the clusters.md seed `004af1a0` — `004af080`/`004af110` use the Sound.c slot tables; span *ends* at `004b0d80`, the tail of the old span estimate (`004b0da0`–`004b1080`, 5 fns) is leader/corps logic (Dg_corp.c-ish), left unclaimed (resolved in Task 21 — tagged ui; see sweep.tsv) |
 | database.c tail (`audio`) | `004aec30`,`004aee00` | 2 | the music/sound descriptor-table loaders live in database.c but are audio-subsystem by function |
 | Dg_smack.c (`video`) | `00403650`–`00404670` | 12 | `004046d0` (end of the old span estimate) is an org-data save writer (caller PROCMAIN `004d03b0`), not video — left unclaimed (resolved in Task 21 — tagged save, scenario-set manifest writer; see sweep.tsv) |
 | endgame trigger (`video`) | `00458ec0` | 1 | out-of-span; plays winc/losec/winu/loseu.smk |
-| MOUSEMSG.C (`input`) | `0042a150`–`0042af60` | 8 | `0042af70`–`0042b230` (7 fns) are turn-advance sequencing (one calls `ai_SetupTurnOrders`) — phase/state territory, left unclaimed |
+| MOUSEMSG.C (`input`) | `0042a150`–`0042af60` | 8 | `0042af70`–`0042b230` (7 fns) are turn-advance sequencing (one calls `ai_SetupTurnOrders`) — phase/state territory, left unclaimed (resolved in Task 21 — tagged state; see sweep.tsv) |
 | mainclik.c (`input`) | `004161e0`–`00417d20` | 10 | full span |
 | unitsel.c (`input`) | `0044a790`–`0044e000` | 66 | full span; 12 named (command-queue core + selection), 54 span tags |
 | CSPMOUS1.C (`input`) | `0044e3d0`–`0044fa80` | 26 | span *ends* at `0044fa80`: `0044fb00`–`00451d30` (13 unclaimed fns + render's `0044fc60`) paint the overview window `005e0690` for `ui_OverviewWndProc` (`00419110`) — ui/render territory, left unclaimed |
