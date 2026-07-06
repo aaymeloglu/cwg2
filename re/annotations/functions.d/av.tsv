@@ -1,0 +1,167 @@
+address	name	subsystem	confidence	evidence
+00403650	video_QueueCombatClip	video	probable	Dg_smack.c path string 004eb8e0; picks a battle-clip class from unit type (g_UnitTypeTable+0x2c) and hex terrain flags (0x8000/0x10/0x20000), appends clip name for video_PlayQueuedClips; callers drlcmbt 0048aba0/0048c510/0048dee0/0048e740, combatrl 00497760/00498990/00498be0
+00403890	video_LoadClipTable	video	probable	parses a strtok CSV data file into the 16-field battle-clip table at 007d2520; called from loader_ReadSpreadTables(004a0de0)
+00403a80	video_ServiceSmackFrame	video	confirmed	_SmackWait(g_SmackHandle)==0 -> video_RenderSmackFrame
+00403aa0	video_EnterVideoMode	video	confirmed	hides/disables game windows (005e0690/005f3dd0/005f417c), saves palette entries 0x1e..0x2e2 to 00501888, grayscales frame, audio_PauseMusic
+00403d50	video_PlaySmkFile	video	confirmed	_SmackOpen(flags 0xfe100 iff audio_IsSoundEnabled)/_SmackBufferOpen/_SmackBufferNewPalette/_SmackColorRemap/_SmackToBuffer + PeekMessage pump calling video_ServiceSmackFrame; error boxes on open failure
+004040f0	video_ExitVideoMode	video	confirmed	DestroyWindow(smack HWND 005e0680), restores saved palette via render_SetPaletteRange, audio_ResumeMusic, re-shows/enables game windows
+00404260	video_PlayQueuedClips	video	confirmed	gated on video pref DAT_005f3e09; logs "Video Clip Name: %s" 004eb93c; loader_ResolveDataFile(type 7=smk dir) then video_PlaySmkFile per queued name at 007def80 (0x20 stride)
+00404380	video_StopPlayback	video	probable	clears the playing flag g_SmackPlaying(004eb894); no FUNC callers - reached from the LAB_00404510 SmackerWinClass wndproc
+00404390	video_RenderSmackFrame	video	confirmed	_SmackBufferFocused/_SmackBufferNewPalette/_SmackColorRemap/_SmackDoFrame/_SmackToBufferRect/_SmackBufferBlit/_SmackNextFrame; clears g_SmackPlaying on last frame
+004044a0	video_SmackOnPaint	video	confirmed	GetUpdateRect/BeginPaint + _SmackBufferBlit + EndPaint; WM_PAINT path, reached from LAB_00404510 wndproc
+00404600	video_GrayscaleFrameBuffer	video	probable	builds a 256-entry luminance remap from the palette and applies it to a 0x4b000-byte (640x480) buffer; called by video_EnterVideoMode
+00404670	video_PlaySmkByName	video	confirmed	video_EnterVideoMode + loader_ResolveDataFile(type 7) + video_PlaySmkFile + video_ExitVideoMode; callers main_RunIntro(004311d0, intro1/intro2.smk) and video_PlayEndgameSmk(00458ec0)
+004161e0	input_HandleMapClick	input	probable	mainclik.c line tracker 004edd70; main map click entry from main_MainWindowProc(0045eae0) WM_LBUTTON*; validates via input_ResolveClickTarget-family then enqueues game commands via input_SubmitCommand(0044bbd0)
+00416c10		input	tentative	mainclik.c module span (004161e0-00417d20); click-path helper, enqueues commands via input_SubmitCommand; not individually characterized
+00417010	input_ResolveClickTarget	input	probable	mainclik.c assert path 004edd70; phase-gated (0x3a0/0x3a1/0x3d3) resolve of clicked hex/unit incl AI-autoplay (ai_IsCurrentOrderUnitSelectable) branch; called from main_MainWindowProc(0045eae0)
+004175e0	input_SelectUnitAndSync	input	probable	input_SelectUnit(0044a790) then input_ResetSelectionUiState(0042af20); 20+ callers across newscen/unitsel/drlmove/drlcmbt
+00417610	input_CycleUnitSelection	input	tentative	uses input_NextUnitInHex to pick next stacked unit, sets g_CurrentPlayer/DAT_005e1730 selection globals
+004177c0	input_NextUnitInHex	input	probable	walks the per-hex unit list at 00636390 (0xa8/0x2a-dword stride) past the current selection DAT_005e1730, returns next unit num or current
+00417870	input_PickUnitAtPixel	input	tentative	input_HitTestUnitsAtPixel then filters by unit type (0xb/0xc special-case); returns unit num or -1
+00417a50	input_HitTestUnitsAtPixel	input	probable	screen->map coords via view offsets 005f414c/005f4178; FUN_004748d0 hex lookup then nearest-unit scan; returns hit unit + hex coords
+00417bc0	input_GetSelectedUnitMode	input	tentative	classifies selected unit by limber state (+0xac==2) and ammo/type fields; result feeds cursor command choice (0042aef0)
+00417d20	input_HandleUnitActionClick	input	tentative	mainclik span; limbered/ammo-gated unit action click from unit box (caller PC_UNIT1 0047b6f0); plays audio_PlayUnitSfx(unit,4) and issues FUN_00463b40
+0042a150	input_HandleMsgBarCommand	input	confirmed	assert "hwnd == hwndMessage" MOUSEMSG.C:0x3a; switch over hover/click command ids from input_RouteMsgBarHover; updates message-bar text per current phase
+0042acc0	input_DrawMsgBarText	input	probable	draws the phase-default msg-bar string then appends param text via FUN_004550c0; helper of 0042a150
+0042ad60	input_ResetMsgBarText	input	confirmed	assert "hwnd == hwndMessage" MOUSEMSG.C:0x166; restores the phase-default message-bar text
+0042ae30	input_IsHoverCmdBlocked	input	tentative	filters hover commands 0x3ea/0x3fc by current player/defending unit; called only from input_HandleMsgBarCommand
+0042aec0	input_IsHoverCmdAvailable	input	tentative	gates command ids 0xc1c/0xc1d on FUN_00449000/FUN_00449010; called only from input_HandleMsgBarCommand
+0042aef0	input_GetLimberCursorCmd	input	tentative	maps input_GetSelectedUnitMode(00417bc0) result 1/2 -> command 0xcb3/0xcb2; called only from input_HandleMsgBarCommand
+0042af20	input_ResetSelectionUiState	input	tentative	post-click resync: audio_MusicIdlePump + unit-box refreshers (0047b510/0047b590/0047b610) + phase caches; called from mainclik/moveordr/PC_MAINW selection paths
+0042af60	input_SetMsgBarText	input	tentative	thin wrapper onto text-draw FUN_00455050(param_2); called from dialogs and unitsel 0044d9b0
+0044a790	input_SelectUnit	input	probable	unitsel.c line tracker 004f2764 (lines 0xa8..); own unit -> selected DAT_005e1730, enemy -> g_DefendingUnitNum; redraws unit hex
+0044abe0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044acf0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044ad80		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044ade0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044ae70		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044aed0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044b220	input_BuildSelectedUnitInfo	input	tentative	unitsel.c line tracker (line 0x1e3); copies selected unit leader record (g_LeaderTable, 0xa0 stride) to 00502840 scratch
+0044b7a0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044b8b0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044b8f0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044b910	input_ResetCommandQueue	input	probable	zeroes g_CmdQueueHead(00583b44)/g_CmdQueueTail(005862c8)/log counter
+0044b930	input_EnqueueCommand	input	probable	copies a 100-byte command record into the g_CommandQueue(00583b50) ring at head, wraps at 100
+0044b9d0		input	tentative	unitsel.c module span; empty stub called by input_EnqueueCommand (likely compiled-out logging)
+0044b9e0	input_CommandQueueEmpty	input	probable	returns g_CmdQueueHead == g_CmdQueueTail
+0044ba00	input_WaitCommandQueueDrain	input	probable	pump loop while queue non-empty: audio_MusicIdlePump + input_EdgeScrollTick(004d2eb0) + hover notify 004480c0 + input_ProcessCommandQueue
+0044ba30	input_PumpRemoteCommands	input	probable	pulls remote (modem/network) command records via Network.c FUN_00402700 into the g_CommandQueue ring
+0044bac0	input_DequeueCommand	input	probable	pops a 100-byte record from g_CommandQueue at tail; returns zero-tag record when empty
+0044bb50		input	tentative	unitsel.c module span; returns 0 (player/log index stub)
+0044bb60	input_FlushCommandLog	input	tentative	deletes "log%d.txt" (004f2818) and resets the command queue
+0044bba0	input_GetCommandSize	input	probable	looks up command letter in the tag/size table at 004f27a0 (8-byte entries), returns payload size+0x10
+0044bbd0	input_SubmitCommand	input	tentative	buffers one pending command record (00586260) and flushes the previous one into the queue/send path; reentrant flush on flag 004f2788
+0044bd10		input	tentative	unitsel.c module span; empty stub invoked per-command by input_ProcessCommandQueue
+0044bd20	input_ProcessCommandQueue	input	probable	main_IdleTick branch (state.md): drains g_CommandQueue via input_PumpRemoteCommands/input_DequeueCommand, dispatches on the record letter tag (case 'A'... switch); reentrancy-gated on 004f2810
+0044c0f0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044c130		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044c1a0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044c200		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044c260		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044c2c0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044c330		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044c3a0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044c3d0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044c430		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044c490		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044c510		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044c580		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044c5f0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044c660		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044c6c0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044c720		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044c790		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044c7e0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044c850		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044ca90		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044cbf0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044cd50		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044cda0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044cee0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044cfa0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044d0e0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044d2b0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044d4e0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044d610		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044d710		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044d7d0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044d970		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044d990		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044d9b0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044dbb0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044dc80		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044dcd0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044dd80		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044dde0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044de40		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044e000		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
+0044e3d0	input_AddClickArea	input	confirmed	assert "NumOfMouseClickAreas < MAX_NUM..." CSPMOUS1.C:0x20; appends 0x14-byte rect+command record to g_MouseClickAreas(005f3158)
+0044e4d0	input_RefreshCursorHover	input	probable	re-runs input_OnMouseMove at the last hover window (004f2910); 25+ callers use it to refresh cursor after redraws
+0044e4f0	input_OnMouseMove	input	probable	SetCursor(NULL) (sprite cursor mode), input_CursorIdForUiMode -> input_ShapeCursor, input_DrawCursorSprite, then input_RouteMsgBarHover with cached mouse pos 005f3e14/18
+0044e570	input_ClearClickAreas	input	confirmed	assert "NumOfMouseClickAreas >= 0 ..." CSPMOUS1.C:0x4a; zeroes g_MouseClickAreas
+0044e5e0	input_ClearCursorAreas	input	confirmed	assert "NumOfMouseCursorAreas >= 0 ..." CSPMOUS1.C:0x59; zeroes g_MouseCursorAreas(005f4d94)
+0044e650	input_ClearMsgBarAreas	input	confirmed	assert "NumOfMouseMsgBarAreas >= 0 ..." CSPMOUS1.C:0x69; zeroes g_MsgBarAreas(005f28f8)
+0044e6c0	input_CursorIdForUiMode	input	tentative	switch over ui-mode global 005f4e48 (cases 1..99) -> cursor shape id
+0044e8b0	input_FindCursorDefIndex	input	tentative	linear search of cursor shape defs g_CursorShapeDefs(005f450c, 0x10 stride) by id field
+0044e8e0	input_HitTestMsgBarAreas	input	probable	point-in-rect scan of g_MsgBarAreas keyed by window id; returns area command id; feeds input_HandleMsgBarCommand
+0044e960	input_HitTestClickAreas	input	probable	point-in-rect scan of g_MouseClickAreas keyed by window id; returns area command id
+0044e9e0	input_HitTestMapHex	input	tentative	screen+view-offset (005f414c/005f4178) hex hit test against the 0x32-column hex grid at 005e1760; callers PC_MAINW 0045f350/0045fdf0
+0044eee0	input_FindClickAreaByWindow	input	probable	scans g_MouseClickAreas for a window id; error "window %d" + assert "i > 0" CSPMOUS1.C:0x26c
+0044ef60	input_DrawCursorSprite	input	probable	clips the current cursor shape (004f28d0/d4 dims) against screen bounds and blits it at the cached mouse pos; gated on sprite-cursor-active 004f28d8
+0044f160	input_CopyRectFromScreen	input	tentative	copies a w*h rect out of a 640(0x280)-stride surface; save-under-cursor helper
+0044f1d0	input_ShowSpriteCursor	input	probable	enters sprite-cursor mode: SetCursor(NULL), sets draw-pending 004f28aa + active 004f28d8; called from WM_NCHITTEST client-area path in input_HandleMouseMessage
+0044f200	input_HideSpriteCursor	input	probable	leaves sprite-cursor mode and restores the saved under-cursor background (FUN_004b3de0 + render_PresentFrameRect); called by dialog wndprocs and input_EdgeScrollTick
+0044f2a0	input_SetupMouseShape	input	confirmed	leaked name in error strings "%18/%19 error - (SetupMouseShape 1)" CSPMOUS1.C:0x338/0x33d; selects the cursor sprite sheet + shape index (004f28c8/cc)
+0044f350	input_ShapeCursor	input	confirmed	leaked name in error string "%20 error - (ShapeCursor 1) mou..." CSPMOUS1.C:0x34e; switches current cursor shape index within the loaded sheet
+0044f3c0		input	tentative	CSPMOUS1.C module span; empty stub
+0044f3d0	input_ResetCursorState	input	probable	resets sprite-cursor flags and parks the cursor pos at 0x140,0xdc (screen center 640x440)
+0044f3f0	input_LoadCursors	input	confirmed	loads mouse01.lbm/mouse02.lbm (004f2b54/004f2b48), builds the 0x2e-frame 32x32 cursor sprite sheet, registers shape defs via input_DefineCursorShape; guard string "Should not be calling load_mouse..." 004f2b60
+0044f7d0	input_DefineCursorShape	input	probable	appends (id,w,h,frame) to g_CursorShapeDefs; counter 005f4510
+0044f840	input_HandleMouseMessage	input	confirmed	WM_NCHITTEST(0x84) -> input_ShowSpriteCursor on HTCLIENT; WM_MOUSEMOVE(0x200) -> MapWindowPoints to frame window, caches pos in 004f28fc/004f2900 + 005f3e14/18, input_OnMouseMove; 20 callers incl main_MainWindowProc(0045eae0)
+0044f8f0	input_AddCursorArea	input	confirmed	assert "NumOfMouseCursorAreas >= 0 ..." CSPMOUS1.C:0x44a; appends rect+cursor-id record to g_MouseCursorAreas
+0044f9b0	input_AddMsgBarArea	input	confirmed	assert "NumOfMouseMsgBarAreas >= 0 ..." CSPMOUS1.C:0x459; appends rect+command record to g_MsgBarAreas
+0044fa80	input_RouteMsgBarHover	input	probable	input_HitTestMsgBarAreas at mouse pos; on hover-region change calls input_HandleMsgBarCommand(0042a150), remembers last id in 004f2930
+00458ec0	video_PlayEndgameSmk	video	confirmed	picks winc.smk/losec.smk/winu.smk/loseu.smk (004f39f4..004f3a18) by g_LocalPlayerSide vs outcome, plays via video_PlaySmkByName; outside the Dg_smack span (endgame sequence 00458d30 calls it)
+004aec30	audio_LoadMusicTable	audio	confirmed	allocates the 0x164-stride music descriptor table g_MusicDescTable(00516d3c); "Unable to allocate Music Descrip..." 004fbb4c; table consumed by audio_PlayMusicId(004aff50)
+004aee00	audio_LoadSoundTable	audio	confirmed	allocates the 0x1c-stride sound descriptor table g_SoundDescTable(00516c30); "Unable to allocate Sound Descrip..." 004fbb78; table consumed by audio_LoadWavIntoSlot/audio_PlayUnitSfx
+004aeff0	audio_PlayUnitSfx	audio	probable	looks up g_SoundDescTable row matching unit weapon/type fields (+0xb0/+0x5c of g_UnitDataTable rec) and event code, starts it via audio_StartSample(004af510); callers incl mainclik 00417d20, unitsel 0044cbf0/0044cda0/0044cee0, drlcmbt
+004af080	audio_StopUnitSfx	audio	probable	same g_SoundDescTable lookup as audio_PlayUnitSfx but ends the sample via audio_StopSampleById(004af5f0)
+004af110	audio_InitSoundState	audio	confirmed	resets Sound.c sample-slot/speech tables and flags then calls audio_InitDigitalAudio(004af220); called from INITEXIT.C 0041a250
+004af1a0	audio_Shutdown	audio	confirmed	_AIL_shutdown + AIL_mem_free_lock over cached wav buffers; assert "wav_info[i].snd != NULL" Sound.c:0x137
+004af220	audio_InitDigitalAudio	audio	confirmed	assert "midi init" Sound.c:0x155; sets g_SoundEnabled(004fbb10) when audio_MssStartup(004af260) succeeds
+004af260	audio_MssStartup	audio	confirmed	_AIL_startup/_AIL_set_preference; opens wave driver at 0xac44/0x5622/0x2b11 Hz via audio_OpenWaveDevice; _SmackSoundUseMSS(driver); allocates+inits 4 sample handles into g_SampleSlots(00516c40)
+004af410	audio_OpenWaveDevice	audio	confirmed	waveOutGetNumDevs/waveOutGetDevCapsA + _AIL_waveOutOpen; "No wave devices..."/"AIL_waveOutOpen:" MessageBox with _AIL_last_error
+004af510	audio_StartSample	audio	confirmed	_AIL_init_sample/set_sample_address/set_sample_volume(100)/set_sample_loop_count/set_sample_file/start_sample on a g_SampleSlots slot; loads wav via audio_LoadWavIntoSlot
+004af5f0	audio_StopSampleById	audio	confirmed	_AIL_end_sample on every g_SampleSlots slot whose wav id matches param
+004af630	audio_StopAllSamples	audio	confirmed	_AIL_end_sample over all 4 g_SampleSlots handles
+004af660	audio_LoadWavIntoSlot	audio	confirmed	assert "wav_filename != NULL" Sound.c:0x36e; loader_ResolveDataFile(type 6=wav dir) then audio_ReadFileViaAil into a free slot from audio_FindFreeSampleSlot
+004af700	audio_FindFreeSampleSlot	audio	confirmed	_AIL_sample_status != 4 (playing) picks slot; _AIL_end_sample + _AIL_mem_free_lock evicts slot 0 when all busy
+004af790	audio_PlaySfx	audio	confirmed	2-arg thin wrapper onto audio_StartSample(004af510); the game-wide sfx entry point (28 callers across combat/move/ui modules)
+004af7b0	audio_StopSfxAll	audio	confirmed	wrapper onto audio_StopAllSamples gated on g_SoundEnabled
+004af7c0	audio_StopLoopingSfx	audio	probable	walks the looped-sample table (00516cc0/00516d84), _AIL_set_sample_loop_count(1)+_AIL_end_sample; asserts Sound.c:0x434/0x458; called only by the unit-voice helpers 004b02c0..004b0850
+004af930	audio_ReadFileViaAil	audio	confirmed	_AIL_file_size + _AIL_mem_alloc_lock + _AIL_file_read; assert at Sound.c:0x472
+004af980	audio_StreamFillBuffer	audio	confirmed	_AIL_sample_buffer_ready -> read 16000-byte half-buffer from file -> _AIL_load_sample_buffer (double-buffered streaming)
+004af9e0	audio_AllocStreamBuffers	audio	confirmed	two _AIL_mem_alloc_lock(16000) into 00516d70/00516d74; called from INITEXIT.C 0041a250
+004afa10	audio_StreamService	audio	confirmed	pumps audio_StreamFillBuffer on the speech/music sample; _AIL_sample_status != 4 -> audio_StreamStop; body of the SetTimer(100ms) pump LAB_004afa90
+004afaa0	audio_StreamStop	audio	confirmed	KillTimer(g_SpeechTimer 004fbb3c) + _AIL_end_sample + _AIL_release_sample_handle + _close of the streamed file
+004afb20	audio_PlayEventWav	audio	confirmed	event id -> wav name table (intro/camp1/camp2/eog/casrpt/cmdtent/night1/night2/scrl1a..5h/objectiv.wav strings 004fbcf8..004fbdcc); streams via AIL sample + SetTimer(0,100ms,LAB_004afa90); scrl* picked army/harsh variant by DAT_005f3e04 (2=random via _rand)
+004afed0	audio_StopSequence	audio	confirmed	_AIL_stop_sequence(DAT_004fbae8) one-liner (MIDI sequence handle)
+004afee0	audio_ResumeSequence	audio	confirmed	_AIL_resume_sequence(DAT_004fbae8) one-liner
+004afef0	audio_MusicIdlePump	audio	probable	when no stream is active, replays the current music id via audio_PlayMusicId; called from ~40 wait/idle sites incl input_WaitCommandQueueDrain(0044ba00)
+004aff50	audio_PlayMusicId	audio	confirmed	asserts "id<MUS_SCROLL"/"num_tunes>1" Sound.c:0x647/0x64f; indexes g_MusicDescTable (0x164 stride), round-robins multi-tune entries, plays via audio_PlayMusicFile; id 0x13 remapped by side/player
+004b0060	audio_PlayMusicFile	audio	confirmed	loader_ResolveDataFile(type 5=music dir), RIFF scan via audio_SeekWavDataChunk, AIL sample setup (rate 0x5622) + SetTimer(100ms) stream pump; remembers filename in 00516d50 for resume
+004b0220	audio_SeekWavDataChunk	audio	confirmed	seeks file to 0xc then walks RIFF chunks comparing 4-byte tags until "data" chunk
+004b02c0	audio_ToggleLoopedSfx	audio	tentative	maps arg 0/2/3 -> sound ids 0x416/0x417/0x418; play via audio_PlaySfx or stop via audio_StopLoopingSfx; single caller 004c4050
+004b0320	audio_PlayUnitMoveVoice	audio	probable	sound ids 0x3fb..0x400 selected by unit class (FUN_00486870); asserts Sound.c:0x732; called after move-order validation from drlmove 0045dc00 and button-bar 004beec0
+004b0400	audio_PlayUnitVoice401	audio	tentative	sound ids 0x401..0x407 by unit class; asserts Sound.c:0x762; sole caller button-bar 004bf2a0 (command 0x80 path); exact order semantics unresolved
+004b04e0	audio_PlayUnitVoice408	audio	tentative	sound ids 0x408..0x40e by unit class; asserts Sound.c:0x792; caller PC_UNIT1 0047b6f0; exact order semantics unresolved
+004b05c0	audio_PlayUnitVoice40f	audio	tentative	sound ids 0x40f..0x415 by unit class; asserts Sound.c:0x7c2; caller PC_UNIT1 0047b6f0; exact order semantics unresolved
+004b06a0	audio_PlayCombatVoice	audio	tentative	sound ids 0x41c..0x41f by byte +8 of g_UnitBattleData rec; asserts Sound.c:0x7f2; caller Combat.c 00421200 (same site that plays queued combat video clips)
+004b0770	audio_PlayUnitVoice3f4	audio	tentative	sound ids 0x3f4..0x3fa by unit class; asserts Sound.c:0x819; caller button-bar 004bf2a0; exact order semantics unresolved
+004b0850	audio_PlayUnitSelectVoice	audio	probable	sound ids 0x3e9..0x3f3 by unit class; asserts Sound.c:0x863; called from unit-selection paths PC_MAINW 00460550, PLAYMODE 004b6cd0/004b6f00, drlmove 0045c1e0
+004b09b0	audio_IsSoundEnabled	audio	confirmed	returns g_SoundEnabled(004fbb10); video_PlaySmkFile(00403d50) uses it to pick SmackOpen sound flags
+004b09c0	audio_SpeechCommand	audio	probable	command codes: >0 play event wav via audio_PlayEventWav and remember id; -1 replay last; -2 stop; -4 mute+stop; -5 unmute
+004b0d20	audio_StopSpeech	audio	confirmed	wrapper onto audio_StreamStop(004afaa0)
+004b0d30	audio_PauseMusic	audio	confirmed	saves stream file position (00516d40) then audio_StreamStop; called by video_EnterVideoMode(00403aa0)
+004b0d80	audio_ResumeMusic	audio	confirmed	if paused, restarts saved music file (00516d50) via audio_PlayMusicFile; called by video_ExitVideoMode(004040f0)
+004d2eb0	input_EdgeScrollTick	input	confirmed	GetCursorPos + WindowFromPoint; screen-edge hits set deferred scroll dir 004ede80 (1..8) in phases 0x3a0/0x3a1/0x3d3; swaps Win32 arrow cursor (LoadCursorA 0x7f00) outside game windows; main_IdleTick branch per state.md
