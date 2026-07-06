@@ -1,0 +1,278 @@
+address	name	subsystem	confidence	evidence
+0040c920		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+0040ca10		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+0040cd90		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+0040d150		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+0040d390		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+0040d710		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+0040dad0		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+0040dd10		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+0040e230		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+0040e5d0		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+0040e860		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+0040eb80		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+0040efc0		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+0040f400		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+0040f8d0		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+0040fa80		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+0040fe20		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+0040ffe0		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+004100d0		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+004102b0		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+00410470		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+00410550		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+00410760		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+00410980		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+00410ab0		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+00410e50		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+00411140		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+004112a0		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+00411300		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+00411380		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+00411660		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+004118b0		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+00411a40		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+00411bd0		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+00411d60		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+00411fb0		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+004121e0		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+004122a0		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+00412560		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+00412610		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+00412650		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+004128b0		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+00435660		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00435700		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00435aa0		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00435bb0		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00435c80		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00435d70		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00435e60		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00436070		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00436230		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00436540		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00436610		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00436750		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00436910		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+004369e0		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00436ba0		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00436c90		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00436e90		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00436fc0		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00437020		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00437120		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00437190		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00437250		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+004373d0		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00437520		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+004375f0		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00437750		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00437a70		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00437bb0		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00437d20		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00437e60		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00437f10		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00438030		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00438210		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00438370		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+004384b0		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00438640		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00438780		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00438aa0		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00438d30		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00438f10		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00438fe0		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00439210		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00439400		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00439580		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00439660		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00439740		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00439780		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00439a90		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00439cd0		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043a000		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043a0e0		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043a320		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043a510		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043a580		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043a810		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043aac0		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043ab50		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043ac40		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043ac80		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043ad40		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043ae00		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043af20	ai_CalculateGlobalStrategy	ai	confirmed	newai.c; 'Start of Calculate Global Strategy'/'AI Strategy will be Attack|Defend'/'strategy chosen=%d'; computes vp_ratio/vp_hex_ratio/men_ratio and writes g_AiGlobalStrategy[side](005df2b8) 0=Defend/1=Attack, using g_AiGlobalAttackThreshold(005de3c4) and the g_AiGlobalChangeChance(005df2c4) random flip gate; assert 'gGlobalStrategy[side]!=NAI_GLOBAL_NONE' newai.c 0xb2c
+0043b250	ai_CalcMenRatio	ai	confirmed	newai.c; returns the own-vs-enemy manpower ratio logged as 'men_ratio=%g' by ai_CalculateGlobalStrategy
+0043b2f0	ai_CalcVpHexRatio	ai	confirmed	newai.c; returns the victory-point-hex ratio logged as 'vp_hex_ratio=%g' by ai_CalculateGlobalStrategy
+0043b3e0		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043b420	ai_AssignGroupOrders	ai	confirmed	newai.c; 'AssignGroupOrders for group %d'; 'AI group %d (%s) is attacking|defending'; 'Group order changed because of global|HQ to %d'; propagates g_AiGlobalStrategy to each group's order with the change-chance gates
+0043b840		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043b8b0		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043b910		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043ba70		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043bb30		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043bbb0	ai_AssignDefensiveGroupOrder	ai	probable	newai.c; 'AI group %d (%s) is now defending and falling back'/'... defending in place'
+0043be70		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043c0d0		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043c120		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043c430	ai_ReadPrefs	ai	confirmed	newai.c; opens aiprefs.txt(004f1e5c) and parses each key into its global: 'global attack threshold'->g_AiGlobalAttackThreshold(005de3c4), 'global change chance'->g_AiGlobalChangeChance(005df2c4), 'hq order from global change chance'->005e01ac, 'group order from hq change chance'->005de3c0, 'defensive VP weight'->004f1a88, 'defensive morale weight'->004f1a8c
+0043c620		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+0043c6d0		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00475740	ai_DrlProcessTurn	ai	probable	drlsupp/drlai boundary; DRL autoplay turn entry taken by ai_ProcessTurn's g_ScenarioLoaded branch; drives ai_DrlGetNextOrder(004757d0)/ai_DrlExecuteOrder(00475b00)/ai_DrlProcessOrderMessage(00476e60). Reclassified into ai from the drlsupp span
+004757d0	ai_DrlGetNextOrder	ai	probable	drlai.c; DRL twin of ai_GetNextOrder; asserts current_ai_order_num < num_of_ai_orders / >= 0
+004758a0		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
+00475930		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
+00475980		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
+00475a20		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
+00475b00	ai_DrlExecuteOrder	ai	probable	drlai.c; DRL twin of ai_ExecuteOrder; shares 'Skipping non selectable unit %d'/'dance 1 (num of = %d)'/'ok to enter hex %d'
+00476800		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
+00476d30		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
+00476e20		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
+00476e50		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
+00476e60	ai_DrlProcessOrderMessage	ai	probable	drlai.c; DRL twin of ai_CommitOrder; 'Got unknown ai order of (%d)'/'Should never get here with this message order_type=(%d)'
+00477630		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
+00477660		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
+00477880	ai_DrlDumpOrderStats	ai	tentative	drlai.c; DRL twin of ai_DumpOrderStats; 'gn=%d, go=%d, ngo=%d...'/'lucg='/'lung='/'luig='
+00477b60		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
+00477b90	ai_DrlBuildCombatLine	ai	probable	drlai.c; DRL twin of ai_BuildCombatLine; 'AI ERROR: Cannot build Combat Line based upon'; assert dest_hex != -1
+00477e50		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
+00477f70		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
+00478000		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
+004780d0		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
+004782e0		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
+00478310		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
+00478560		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
+004820f0		ai	tentative	AUTOMOVE.C module span; ai cluster tag, not individually characterized
+004821e0	ai_AutoMoveFindPath	ai	probable	AUTOMOVE.C; 'This unit can not move anywhere'; asserts min_cost>0; finds a unit's automatic move
+004825b0		ai	tentative	AUTOMOVE.C module span; ai cluster tag, not individually characterized
+00482650		ai	tentative	AUTOMOVE.C module span; ai cluster tag, not individually characterized
+00482a60		ai	tentative	AUTOMOVE.C module span; ai cluster tag, not individually characterized
+00482ae0	ai_AddMoveAreaHex	ai	probable	AUTOMOVE.C; asserts num_used_in_move_area < (MAX_X_SIZE*MAX_Y_SIZE) and slot/pos bounds; grows the reachable move-area list
+00482ca0		ai	tentative	AUTOMOVE.C module span; ai cluster tag, not individually characterized
+00482cd0		ai	tentative	AUTOMOVE.C module span; ai cluster tag, not individually characterized
+00482d30	ai_BuildMoveSteps	ai	probable	AUTOMOVE.C; asserts num_of_steps <= MAXMOVESTEPS and pos < num_used_in_move_area; builds the ordered move-step path
+00483050		ai	tentative	AUTOMOVE.C module span; ai cluster tag, not individually characterized
+004831f0		ai	tentative	AUTOMOVE.C module span; ai cluster tag, not individually characterized
+00483260		ai	tentative	AUTOMOVE.C module span; ai cluster tag, not individually characterized
+00483400		ai	tentative	AUTOMOVE.C module span; ai cluster tag, not individually characterized
+004835d0		ai	tentative	AUTOMOVE.C module span; ai cluster tag, not individually characterized
+00486fb0	ai_SetupTurnOrders	ai	confirmed	Aibrain.c; top-level per-turn order generator. 'Setting up AI for player=(%d), turn=(%d)'; resets g_AiNumOrders(005df2b0)/g_AiCurrentOrderNum(005e01a8), runs the planner sequence (00487720/00487300/00487770/00487070/ai_DumpOrderStats/ai_ExecuteGroupOrder), appends a terminating 0x49 order; assert 'num_of_ai_orders <= MAX_AI_ORDERS' 0x1450. Branches to DRL ai_DrlSetupTurnOrders(004a6e70) when g_ScenarioLoaded
+00487070		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00487180		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00487300		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00487360	ai_ReevaluateCombatGroups	ai	confirmed	Aibrain.c; 'reevaluate_combat_groups for group_num=%d, old_target_hex=%d, new_target...'
+004874b0		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+004875a0		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00487720		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00487770		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+004878e0		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00487950		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00487a50		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00487b90		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00487bf0		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00487e50		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00487ff0		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00488020		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00488280		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+004882d0	ai_MoveUnitBetweenGroups	ai	confirmed	Aibrain.c; 'move_unit_between_groups CurrentPlayer=(%d), unit_num=(%d)'; assert s_unit_data[unit_num].player==CurrentPlayer
+00488350		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+004883b0		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+004883f0	ai_GetAppropriateUnitForOrder	ai	confirmed	Aibrain.c; 'Undefined order of (%d) in get_appropriate_unit_for_order_and_group'; scores candidates by calling combat_FirePowerAttackCalc(004c6240)
+00488530		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00488660		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00488910		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00488ba0		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00488c00	ai_AllocateGroup	ai	probable	Aibrain.c; 'Ran out of groups for AI'
+00488c90		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00488df0	ai_UpdateSupportGroups	ai	tentative	Aibrain.c; reached from ai_ExecuteOrder order 0x49; appends AI orders; only leaked string 'artillery support group dissolved because no enemies near group_num=%d'. Interior heuristics opaque
+00489020		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00489120		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00489200		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+004892f0		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00489310		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00489340		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+004893f0		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00489460		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00489530		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+004895b0	ai_ExecuteGroupOrder	ai	probable	Aibrain.c; 'Unknown AI group order of (%d)'; assert s_unit_data[unit_list[j]].player==CurrentPlayer
+00489bb0		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00489cb0	ai_CheckAutoLoadAllowed	ai	tentative	Aibrain.c; 'Cannot do a load game with Computer playing Computer without the speci...'; guards computer-vs-computer load
+00489ec0	ai_CheckAutoSaveAllowed	ai	tentative	Aibrain.c; 'Cannot do a save game of Computer playing Computer'
+0048a020		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+0048a050		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+0048a110		ai	tentative	Aibrain.c module span; ai cluster tag, not individually characterized
+00499d50		ai	tentative	pattsupp.c module span; ai cluster tag, not individually characterized
+00499de0		ai	tentative	pattsupp.c module span; ai cluster tag, not individually characterized
+00499e80		ai	tentative	pattsupp.c module span; ai cluster tag, not individually characterized
+00499ed0		ai	tentative	pattsupp.c module span; ai cluster tag, not individually characterized
+0049a090		ai	tentative	pattsupp.c module span; ai cluster tag, not individually characterized
+0049a2a0		ai	tentative	pattsupp.c module span; ai cluster tag, not individually characterized
+0049a3d0		ai	tentative	pattsupp.c module span; ai cluster tag, not individually characterized
+004a6e70	ai_DrlSetupTurnOrders	ai	probable	drlaibrn.c; DRL twin of ai_SetupTurnOrders; 'Setting up AI for player=(%d), turn=(%d)'; assert 'num_of_ai_orders <= MAX_AI_ORDERS'
+004a6f20		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a7180		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a7200		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a7260		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a7300		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a73a0		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a7460		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a7610		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a7660		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a7770		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a77d0		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a7890		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a7b30		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a7bb0		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a8580		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a8660		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a8690		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a8f30		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a9010		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a9480		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a96b0		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a97e0		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a98e0		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a9a20		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a9ab0		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a9b10		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a9b50		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a9bd0		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004a9f90		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004aa150		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004aa330		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004aa490		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004aa610	ai_WriteBattleStats	ai	tentative	drlaibrn.c; writes a tab-separated stats file ('battle=\t','%s\t%d\n'); AI diagnostic/report output
+004aa710		ai	tentative	drlaibrn.c module span; ai cluster tag, not individually characterized
+004c0a10	ai_IsAutoPlayEnabled	ai	confirmed	Ai.c; returns g_AiAutoPlay(DAT_005f4e58)!=0; the AI-active gate read by ai_SetupTurnOrders(00486fb0). PC_BBAR1 span; reclassified from ui tentative
+004c0a20	ai_ProcessTurn	ai	confirmed	Ai.c; per-idle AI turn tick (main_IdleTick 004d2e70 -> here). Gated on g_AiAutoPlay(005f4e58) and reentrancy DAT_004f2798; when g_ScenarioLoaded uses DRL path ai_DrlProcessTurn(00475740), else guards g_AiProcessing(004fd4dc), fetches next order via ai_GetNextOrder(004c0ab0) and applies via ai_ExecuteOrder(004c0be0)/ai_ApplyOrder(004c1fe0)/ai_AdvanceOrderIndex(004c22c0). Sits just below Ai.c seed in the PC_BBAR1 span; reclassified from ui tentative
+004c0ab0	ai_GetNextOrder	ai	confirmed	Ai.c; asserts current_ai_order_num >=0 / < num_of_ai_orders (004fd4e4 Ai.c); returns &g_AiOrderQueue(005b0880)+g_AiCurrentOrderNum(005e01a8)*0x24 and tags it 0x49 via ai_TraceOrder(004c27c0)
+004c0b50		ai	tentative	Ai.c module span; ai cluster tag, not individually characterized
+004c0be0	ai_ExecuteOrder	ai	confirmed	Ai.c; order interpreter, switch on the order action code (2/3/4/5/6/7/0x47/0x48/0x49/0x4b/0x4c): moves units, resolves retreat and 'dance', scores candidate attacks by calling combat_FirePowerAttackCalc(004c6240). Debug 'Skipping non selectable unit %d'/'ok to enter hex %d'/'Just fought about to dance' 004f68xx
+004c19c0	ai_GetOrderGroup	ai	probable	Ai.c; asserts this_order->ptr_to_group >=0 / < MAX_AI_GROUPS; resolves an order's group pointer
+004c1ec0		ai	tentative	Ai.c module span; ai cluster tag, not individually characterized
+004c1fb0		ai	tentative	Ai.c module span; ai cluster tag, not individually characterized
+004c1fe0	ai_ApplyOrder	ai	probable	Ai.c; thin wrapper forwarding to ai_CommitOrder(004c1ff0)
+004c1ff0	ai_CommitOrder	ai	confirmed	Ai.c; sets g_AiCurrentOrder(00505270)=order, tags 0x47, then switch on the order action -> issues it: attack via FUN_0045f350 (the shared combat_DoTheCombat path humans use), dig-in via 004bf2a0. 'Got unknown ai order of (%d)'/'Should never get here with this message order_type=(%d)'
+004c2270		ai	tentative	Ai.c module span; ai cluster tag, not individually characterized
+004c22c0	ai_AdvanceOrderIndex	ai	confirmed	Ai.c; tags the current order 0x4a via ai_TraceOrder and increments g_AiCurrentOrderNum(005e01a8)
+004c22f0	ai_GetCurrentOrderUnit	ai	probable	Ai.c; assert 'global_current_ai_order != NULL' 004f6a08; returns *(g_AiCurrentOrder+0x14) (the order's unit_num)
+004c2320	ai_IsCurrentOrderUnitSelectable	ai	probable	Ai.c; asserts global_current_ai_order->unit_num >=0 / < NumOfUnitsOnBoard; 'is_this_unit_selectable(CurrentPlayer, global_current_ai_order->unit_num)'
+004c24c0	ai_DumpOrderStats	ai	tentative	Ai.c; debug counters dump 'gn=%d, go=%d, ngo=%d, th=%d, sh=%d, eh=%d...' plus 'lucg='/'lung='/'luig='; called from ai_SetupTurnOrders
+004c2790		ai	tentative	Ai.c module span; ai cluster tag, not individually characterized
+004c27c0	ai_TraceOrder	ai	probable	Ai.c; sets g_AiCurrentOrder(00505270) and writes an order trace (', ah=%d') via ai_DebugLog; called with phase codes 0x47/0x48/0x49/0x4a
+004c28f0	ai_DebugLog	ai	confirmed	Ai.c; the AI trace logger -> logs\ai.log; 'Log Type =(%d) Additional String (%s)','AI Trace:'/'AI Processing Order:'; also emits 'NEW GAME STARTED / GAME ENDED (Internal Rev %s)'; assert strlen(szBuf)<2048
+004c2ca0	ai_BuildCombatLine	ai	probable	Ai.c; asserts this_order->ptr_to_group and dest_hex != -1; 'AI ERROR: Cannot build Combat Line based upon (%d) (%d) (%d) (%d)'
+004c2f60		ai	tentative	Ai.c module span; ai cluster tag, not individually characterized
+004c30c0		ai	tentative	Ai.c module span; ai cluster tag, not individually characterized
+004c3140	ai_ClassifyHexOccupants	ai	probable	Ai.c; 'two combat units in hex %d'/'two artillery units in hex %d'/'Friend and Foe are sharing hexnum %d'/'%d num of units in hex'
+004c32a0		ai	tentative	Ai.c module span; ai cluster tag, not individually characterized
+004c3440	ai_ValidateApproachHex	ai	tentative	Ai.c; asserts hex_coming_from < 5050 / >= 0; validates a movement source hex
+004c3530	ai_GetUnitMovementLeft	ai	probable	Ai.c; 'Unit Num (%d), has movement left of %d'
+004c3570		ai	tentative	Ai.c module span; ai cluster tag, not individually characterized
+004c3790		ai	tentative	Ai.c module span; ai cluster tag, not individually characterized
+004c37e0		ai	tentative	Ai.c module span; ai cluster tag, not individually characterized
+004c3ca0		ai	tentative	Ai.c module span; ai cluster tag, not individually characterized
+004c4800		ai	tentative	Ai.c module span; ai cluster tag, not individually characterized
+004c4860	ai_FormatGameDate	ai	probable	Ai.c; formats the scenario calendar date/time ('July 4, 1863','January','%s %d, %d','%2.d:%2.2d')
+004c4bb0		ai	tentative	Ai.c module span; ai cluster tag, not individually characterized
