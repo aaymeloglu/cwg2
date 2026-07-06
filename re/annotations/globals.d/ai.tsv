@@ -13,4 +13,4 @@ address	name	type	confidence	evidence
 004f1a88	g_AiDefensiveVpWeight	int	confirmed	aiprefs.txt "defensive VP weight" (shipped value 10; static-initialized 10 in the binary); read by ai_ReadPrefs
 004f1a8c	g_AiDefensiveMoraleWeight	int	confirmed	aiprefs.txt "defensive morale weight" (shipped value 15; static-initialized 15 in the binary); read by ai_ReadPrefs
 004fd4dc	g_AiProcessing	int	probable	reentrancy guard set to 1 while ai_ProcessTurn runs the brain+apply, else 0
-004fd4d8	g_AiOrderResult	int	probable	order-execution result code; initialized -1 by ai_ExecuteOrder/ai_DrlExecuteOrder; tested against 0x71/0x72/0x75 to drive follow-up moves; code writers include FUN_00477660/FUN_00436230
+004fd4d8	g_AiOrderResult	int	probable	order-execution result code; initialized -1 by ai_ExecuteOrder/ai_DrlExecuteOrder/FUN_00436230; tested against 0x71/0x72/0x75 to drive follow-up moves; only observed non-(-1) writer is FUN_00477660 (drlai.c), which stores its parameter.

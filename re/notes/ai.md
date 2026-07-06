@@ -75,7 +75,7 @@ order records:
 | `005e01a8` | `g_AiCurrentOrderNum` | current_ai_order_num; reset by ai_SetupTurnOrders, bumped by ai_AdvanceOrderIndex |
 | `00505270` | `g_AiCurrentOrder` | global_current_ai_order pointer, set by ai_CommitOrder/ai_TraceOrder |
 | `004fd4dc` | `g_AiProcessing` | reentrancy guard around the brain+apply |
-| `004fd4d8` | `g_AiOrderResult` | execution result code; initialized -1 by ai_ExecuteOrder/ai_DrlExecuteOrder, **tested** against 0x71/0x72/0x75 to drive follow-up moves; the code values are written by FUN_00477660 (writes its parameter) / FUN_00436230 / ai_DrlExecuteOrder |
+| `004fd4d8` | `g_AiOrderResult` | execution result code; initialized -1 by ai_ExecuteOrder/ai_DrlExecuteOrder/FUN_00436230; tested against 0x71/0x72/0x75 to drive follow-up moves; only observed non-(-1) writer is FUN_00477660 (drlai.c), which stores its parameter. |
 
 `ai_GetNextOrder` (004c0ab0) returns `&g_AiOrderQueue + g_AiCurrentOrderNum*0x24`
 (asserts index in [0, num_of_ai_orders)). `ai_ExecuteOrder` (004c0be0) is the
