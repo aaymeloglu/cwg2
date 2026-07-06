@@ -122,15 +122,16 @@ boundaries. Template = the resource dialog ID (2nd arg).
 | 0x8d | `LAB_0046b2d0` | modeless | orgdlg/Pc_choice region | PROCMAIN 004d03b0 |
 | 0x94 | `LAB_00445cd0` | modeless | ui.c/drlgraph region (→ DAT_004f2380) | PROCMAIN 004d03b0 |
 | 0x9b | `LAB_0046fa50` | modeless | scendlg.c → scenario dialog | PROCMAIN 004d03b0 |
-| 0x9e | (next-line proc) | modeless | — | mainclik 00417010 |
+| 0x9e | `LAB_004d9a40` | modeless | pc_load_save region | mainclik 00417010 |
 | 0x82 | `LAB_0040c680` | modeless | newscen region → network game setup | Modem03 00457da0 |
 | 0x7f | `LAB_004b5770` | modeless | DIALOG.C | 004b56a0 |
-| 0x8d | `LAB_0041a4c0` | modeless | leadfind/WINDOWS region → the startup "hModeless" dialog `DAT_005e1750` | main_WinMain 00434740 |
+| 0x7e | `LAB_0041a4c0` | modeless | leadfind/WINDOWS region → the startup "hModeless" dialog `DAT_005e1750` | main_WinMain 00434740 |
 
 Note the `DAT_005e1750` "hModeless" handle (skeleton lane) is reused: created by
-main_WinMain at startup (proc `LAB_0041a4c0`) and re-created several times by
-PROCMAIN (`004d03b0`) with different templates/procs (0x8d, 0x9b, 0x9e). So the
-one modeless-dialog slot hosts different context panels across game phases.
+main_WinMain at startup (template 0x7e, proc `LAB_0041a4c0`) and re-created
+several times with different templates/procs — by PROCMAIN (`004d03b0`) as 0x8d
+and 0x9b, and by mainclik (`00417010`) as 0x9e. So the one modeless-dialog slot
+hosts different context panels across game phases.
 
 ## LAB_ window-class wndprocs (from Task 8 class table — notes only)
 

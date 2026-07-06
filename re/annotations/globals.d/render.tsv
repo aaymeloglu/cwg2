@@ -3,8 +3,8 @@ address	name	type	confidence	evidence
 005f4dd8	g_WinGCompositeDib	void *	probable	WinG DIB used as the blit SOURCE in render_PresentFrame/render_PresentRect; one of the five DIBs palette-set by render_SetPalette
 005e01b4	g_WinGScreenDib	void *	probable	WinG DIB used as the present DESTINATION (screen side) in render_PresentFrame; palette-set by render_SetPalette
 005f451c	g_WinGOverviewDib	void *	probable	WinG DIB blitted to the overview window (DAT_00516c2c) by render_PresentOverview; palette-set by render_SetPalette
-005f4d98	g_WinGDibA	void *	tentative	one of the five WinG DIBs receiving WinGSetDIBColorTable in render_SetPalette; specific role (map/unit layer) unconfirmed
-005f28dc	g_WinGDibB	void *	tentative	one of the five WinG DIBs receiving WinGSetDIBColorTable in render_SetPalette; specific role unconfirmed
+005f4d98	g_WinGDibA	void *	confirmed	one of the five WinG DIBs receiving WinGSetDIBColorTable in render_SetPalette; role confirmed by ui lane = DRL strategic-overview/minimap surface, created 640x480 by ui_DRLOverviewCreateDib (00431d20) and blitted at 3x by ui_DRLOverviewWndProc (004317e0)
+005f28dc	g_WinGDibB	void *	confirmed	one of the five WinG DIBs receiving WinGSetDIBColorTable in render_SetPalette; role confirmed by ui lane = multiplayer chat panel surface, created 640x480 by ui_ChatCreateDib (00461760) and blitted 430x87 (0x1ae x 0x57) by ui_ChatWndProc (004613d0)
 005f4e6c	g_Palette	HPALETTE	confirmed	logical palette created by render_SetPalette (CreatePalette), selected+realized by render_RealizePalette, color-cycled by render_CyclePalette
 005f494c	g_WinGStockBitmap	HGDIOBJ	probable	default GDI bitmap returned by SelectObject in render_CreateWinGBufferGlobal (kept to restore on teardown)
 00516c24	g_FrameStride	int	confirmed	active framebuffer scanline stride selected by render_RowByteOffset: 0x280 (640, screen) or 100 (overview)
