@@ -8,7 +8,7 @@ plus a one-level game-facing layer (event id → WAV, combat result → SMK clip
 click → command record).
 
 Addresses/paraphrase only; no decompiled bodies. Rows in
-`functions.d/av.tsv` (166 functions: 42 audio, 13 video, 111 input; 110
+`functions.d/av.tsv` (168 functions: 42 audio, 13 video, 113 input; 112
 named), `globals.d/av.tsv` (27), plate comments in `comments.d/av.tsv`.
 
 ## Module spans (worklist from clusters.md, corrected)
@@ -24,8 +24,9 @@ named), `globals.d/av.tsv` (27), plate comments in `comments.d/av.tsv`.
 | unitsel.c (`input`) | `0044a790`–`0044e000` | 66 | full span; 13 named (command-queue core + selection), 53 span tags |
 | CSPMOUS1.C (`input`) | `0044e3d0`–`0044fa80` | 26 | span *ends* at `0044fa80`: `0044fb00`–`00451d30` (13 unclaimed fns + render's `0044fc60`) paint the overview window `005e0690` for `ui_OverviewWndProc` (`00419110`) — ui/render territory, left unclaimed |
 | edge scroll (`input`) | `004d2eb0` | 1 | PROCMAIN region; `main_IdleTick` branch per state.md |
+| key scroll (`input`) | `00484660`,`00484350` | 2 | SUPPORT.C region; WM_KEYDOWN scancode→dir mapper + map-scroll executor (review fix) |
 
-Net vs. clusters.md expectations: input 111 (est. ~130 — the CSPMOUS1 tail and
+Net vs. clusters.md expectations: input 113 (est. ~130 — the CSPMOUS1 tail and
 MOUSEMSG turn-advance group were mis-estimated into this lane), audio 42
 (est. ~42), video 13 (est. ~13).
 
@@ -108,7 +109,11 @@ function, so no TSV row. Its handlers *are* functions and are claimed:
 
 ```
 main_MainWindowProc (0045eae0, skeleton)  map window
-  ├─ WM_KEYDOWN → FUN_00484660 scancodes (skeleton; arrows/page = scroll)
+  ├─ WM_KEYDOWN → input_ScrollKeyToDir (00484660)  arrow/home/end/pgup/pgdn
+  │     scancodes → dir 1..8 → input_ScrollMapView (00484350): moves the view
+  │     origin 005e0688/005e068c, phase-gated, clamps to map bounds, redraws.
+  │     Same sink for edge scroll: main_PostDeferredScrollKey re-posts
+  │     004ede80 as WM_KEYDOWN (SUPPORT.C addresses, claimed by this lane)
   ├─ WM_NCHITTEST/WM_MOUSEMOVE → input_HandleMouseMessage (0044f840)
   │     HTCLIENT → input_ShowSpriteCursor (0044f1d0)  [game draws own cursor]
   │     move → cache pos (005f3e14/18) → input_OnMouseMove (0044e4f0)
