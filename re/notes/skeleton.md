@@ -50,8 +50,16 @@ The loop is **inline in WinMain**, not a separate pump function. It is a
 
 `main_IdleTick` (`004d2e70`) is the per-frame update: fans out to
 `FUN_004581f0`, `FUN_004d2eb0`, `FUN_004480c0`, and conditionally
-`FUN_004c0a20` / `FUN_0044bd20` (gated on `DAT_005f44d4`). This is the hook to
-follow for the game-tick / turn-processing subsystem.
+`FUN_004c0a20` / `FUN_0044bd20` (gated on `DAT_005f44d4 == 0`, i.e. no modal
+message box active).
+
+[Superseded by `re/notes/state.md` (Task 13): this fan-out is **not** the local
+game-tick. `FUN_004581f0` is the modem/net packet pump (runs only in modem
+games); the other branches are edge-scroll/cursor (input), a mouse-position
+notify (render/ui), AI turn processing (ai), and unit-selection (input). Local
+single-player play advances via menu/click-driven phase changes, not this
+fan-out — see state.md §"Turn / phase dispatch" and the fan-out disposition
+table there.]
 
 `main_PostDeferredScrollKey` (`00434a80`) maps a queued direction code 1..8 to
 `SendMessageA(DAT_005f4ec4, WM_KEYDOWN 0x100, VK 0x21..0x28, 0)` — i.e. it

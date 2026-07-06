@@ -58,6 +58,16 @@ PHASECHG `switch` arms (`0043d060`) are the ground truth for what each builds.
 lane and left with that lane; state code reads it as "battle over" (e.g. the
 `DAT_005e069c!=0 && DAT_005f3de4==DAT_005f3164` guards in the turn-advance).
 
+clusters.md also listed five assert-derived config globals to place. Their
+disposition: **CurrentPlayer** is rowed here as `g_CurrentPlayer` (`005f3164`);
+**gNumUnits** is already rowed by the loader lane as `g_NumUnits` (`007d0bd8`,
+`globals.d/loader.tsv`) and **NumOfUnitsOnBoard** is the same on-board unit count
+(loader-owned, not re-rowed); **NumOfCampaigns** (referenced by
+`loader_ReadDataDat` building `campaign_battle_info`) and
+**current_battle_of_campaign** (campaign-progress counter, assert at `00480210`
+in the PLAY09 span) are campaign-progress state — left to the **campaign/save
+lane (Task 18)** and not rowed here.
+
 ### Skeleton candidate globals — triage (not game state)
 
 The skeleton lane handed this lane 14 candidate state globals. Only
@@ -103,12 +113,14 @@ copied from skeleton.md:
      state_AdvanceTurnCampaign (004bf710)   campaign/net:  side from DAT_004ec188, idx % g_NumTurns
 ```
 
-`g_CurrentPhase` is written at exactly these points: the two setters inside the
-phase hub (`0043cce0`, `0043ce90`), the two turn-advance functions
-(`004c4050`, `004bf710`), the reset (`00419af0` → -1), and a few module-local
-direct sets that push a specific screen (e.g. `00459a10` → `0x3d7`,
-`loader_ReadNscScenario`/`004057a0`/`0040bfa0` → `0x3a1` on scenario load).
-All the rest of the ~100 referencers only **read** it to branch.
+`g_CurrentPhase` is written at exactly nine sites (all `DAT_005f3dc0 = …`
+assignments in the export): the two setters inside the phase hub (`0043cce0`,
+`0043ce90`), the two turn-advance functions (`004c4050`, `004bf710`), the reset
+(`00419af0` → -1), and four module-local direct sets that push a specific
+screen — `00459a10` (→ `0x3d7`, then a computed value), `0040bfa0` (→
+`0x3a0`/`0x3a1`), `loader_ReadNscScenario` (`00405080` → `0x3a1` on scenario
+load), and `004057a0` (→ `0x3a1`). All the rest of the ~100 referencers only
+**read** it to branch.
 
 ## Turn / phase dispatch — how a state acts
 
@@ -136,6 +148,29 @@ not the single-player per-frame tick. Local single-player advances entirely
 through menu commands and mouse clicks, not through this loop. `FUN_00456930`
 and the `004580d0`/`004581f0` wrappers are left **un-rowed** here — they belong
 to the (currently unowned) `net` cluster; flagged for whoever takes `net`.
+
+This **supersedes skeleton.md's "hook to follow for the game-tick /
+turn-processing subsystem" framing** of the `main_IdleTick` fan-out (a
+supersession pointer was added at that spot in skeleton.md).
+
+### The rest of the main_IdleTick fan-out (disposition)
+
+`main_IdleTick` (`004d2e70`) calls five branches; none is the local state tick.
+Each was read enough to place it and its owning lane. Only `FUN_004581f0` is
+state-adjacent (the net pump above); the rest are input/render/ai and are left
+to those lanes (notes-only, not rowed here):
+
+| branch | what it does | owning lane |
+|---|---|---|
+| `FUN_004581f0` | net packet pump (runs `FUN_004580d0` when `g_ModemGameActive`) | net (unowned) |
+| `FUN_004d2eb0` | edge-scroll + cursor: `GetCursorPos`, screen-edge hit sets the deferred scroll dir `DAT_004ede80`, swaps cursor (`SetCursor`/`LoadCursorA`). ui.md's "the idle tick" reference is this function — reconciled: it is the input-lane edge-scroll/cursor updater, not a game-state tick | input (Task 16) |
+| `FUN_004480c0` | one-liner: posts app message `0x505` carrying the cached mouse pos `DAT_005f3e14`/`DAT_005f3e18` — a per-frame hover / repaint-under-cursor notify | render/ui |
+| `FUN_004c0a20` | AI turn processing: gated `DAT_005f44d4==0` (no modal box); when autoplay (`DAT_005f4e58`) runs the AI brain `FUN_004c0ab0` + apply (`FUN_004c0be0`/`004c1fe0`/`004c22c0`). clusters.md places it in Ai.c | ai (Task 15) |
+| `FUN_0044bd20` | unit-selection / mouse-interaction processing (unitsel.c region `0044a790`+); gated `DAT_005f44d4==0` alongside the AI branch | input (Task 16) |
+
+The `DAT_005f44d4==0` gate on the last pair means AI + unit-interaction run only
+while **no modal message box is up** (`DAT_005f44d4` is the MyMsgBox HWND, null
+when none) — the refinement recorded in the skeleton-globals triage above.
 
 ## The 19 head functions — after-action battle report writer
 
