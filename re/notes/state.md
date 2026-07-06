@@ -58,6 +58,30 @@ PHASECHG `switch` arms (`0043d060`) are the ground truth for what each builds.
 lane and left with that lane; state code reads it as "battle over" (e.g. the
 `DAT_005e069c!=0 && DAT_005f3de4==DAT_005f3164` guards in the turn-advance).
 
+### Skeleton candidate globals — triage (not game state)
+
+The skeleton lane handed this lane 14 candidate state globals. Only
+`DAT_005e069c` (above) is game-adjacent; the other 13 are Win32 main-loop /
+window plumbing, verified below and **not rowed** in `globals.d/state.tsv`
+(they stay with the skeleton lane). Each was re-checked in the decomp, not
+copied from skeleton.md:
+
+| addr | what it is | why it is plumbing, not game state |
+|---|---|---|
+| `004f2f54` | play-mode / packet reentrancy counter | inc/dec around FUN_004580d0/004581f0/00456930/0047d490 (values 0/1/2, `+ -1`); a call-depth guard, not a phase |
+| `004ede80` | pending deferred scroll direction (0=none, 1..8) | reset each main-loop iteration, consumed by `main_PostDeferredScrollKey`; input/scroll plumbing |
+| `005f417c` | top-level frame HWND | `CreateWindowExA("Civil War Generals II")` in main_CreateMainWindow |
+| `005f4ec4` | map / gameplay child HWND | scroll-key + mouse target (skeleton); a window handle |
+| `005e1750` | shared modeless-dialog HWND ("hModeless") | `CreateDialogParamA` (templates 0x7e/0x8d/0x9b/0x9e/0x82); ui/skeleton handle |
+| `005f4e9c` | hInstance | set from WinMain param, used in Create*/LoadAcceleratorsA |
+| `005f4158` | hInstance copy | set from init/registration param; same handle, second slot |
+| `005f4d6c` | HACCEL accelerator table | `LoadAcceleratorsA(hInst, 0x6b)` |
+| `005f44f0` | chat-active / accelerator-disable flag (0/1) | ui lane's chat routing; toggles accelerators, not phase |
+| `005f44d4` | MyMsgBox HWND used as the idle-tick gate | assigned a `CreateWindowExA(MyMsgBoxWindowClass)` handle; `main_IdleTick` gates optional work on it being non-null (a modal-active gate, not a state value) |
+| `005e05dc` | WM_PAINT suppression flag (0/1) | set while an offscreen composite is in progress; render plumbing |
+| `005f3e14` | last mouse X (map coords) | `lParam & 0xffff` / `point.x` from WM_MOUSE*; input cache |
+| `005f3e18` | last mouse Y (map coords) | `lParam >> 0x10` / `point.y` from WM_MOUSE*; input cache |
+
 ## Transition graph
 
 ```
