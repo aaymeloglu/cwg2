@@ -55,6 +55,14 @@ which is what pinned them. Per the combat lane's data-plumbing hazard, do NOT
 assume the twins share the local path's data layout — that reconciliation is
 Stage 6/7 work.
 
+**Which executor runs in ordinary single-player play is unresolved** — it
+hinges on the state lane's tentative reading of `g_ScenarioLoaded` ("set by
+New Scenario; gates most in-battle commands"); if that reading holds, the
+`Drl*` path is the **primary** one in normal scenario play and Stage 7 should
+budget it first, with the Ai.c/Aibrain.c path as the secondary twin.
+Supporting hint: `ai_CalcMenRatio` (0043b250) reads `g_UnitDataTable` at
++0xb4/+0xbc — combat.md's DRL data layout.
+
 ## The order queue
 
 The planner communicates with the executor through one array of fixed-size
@@ -67,19 +75,24 @@ order records:
 | `005e01a8` | `g_AiCurrentOrderNum` | current_ai_order_num; reset by ai_SetupTurnOrders, bumped by ai_AdvanceOrderIndex |
 | `00505270` | `g_AiCurrentOrder` | global_current_ai_order pointer, set by ai_CommitOrder/ai_TraceOrder |
 | `004fd4dc` | `g_AiProcessing` | reentrancy guard around the brain+apply |
-| `004fd4d8` | `g_AiOrderResult` | execution result code (-1/0x71/0x72/0x75) driving follow-up moves |
+| `004fd4d8` | `g_AiOrderResult` | execution result code; initialized -1 by ai_ExecuteOrder/ai_DrlExecuteOrder, **tested** against 0x71/0x72/0x75 to drive follow-up moves; the code values are written by FUN_00477660 (writes its parameter) / FUN_00436230 / ai_DrlExecuteOrder |
 
 `ai_GetNextOrder` (004c0ab0) returns `&g_AiOrderQueue + g_AiCurrentOrderNum*0x24`
 (asserts index in [0, num_of_ai_orders)). `ai_ExecuteOrder` (004c0be0) is the
 interpreter — a `switch` on the action code; **action codes observed: 2, 3, 4,
 5, 6, 7, 0x47, 0x48, 0x49, 0x4b, 0x4c** (0x49 doubles as the queue terminator
-appended by the planner). The meanings of individual codes are *not* pinned to
-labels — an executor-arm-by-arm read is Stage 7 work.
+appended by the planner). `ai_CommitOrder`'s switch additionally handles 1,
+0x46, and 0x4a, which were not observed in built queues. The meanings of
+individual codes are *not* pinned to labels — an executor-arm-by-arm read is
+Stage 7 work.
 
 Order lifecycle is traced to `logs\ai.log` by `ai_TraceOrder` (004c27c0) /
 `ai_DebugLog` (004c28f0) with phase codes 0x47 (committed) / 0x48 / 0x49
 (fetched) / 0x4a (advanced) — these leaked trace strings ('AI Trace:',
-'AI Processing Order:') drove most of the naming in this lane.
+'AI Processing Order:') drove most of the naming in this lane. **Caution:**
+the order *action* codes and the ai_TraceOrder *phase* codes are two different
+enums that happen to share values (0x47/0x48/0x49/0x4a appear in both) — do
+not conflate them.
 
 ## Strategy layer (newai.c)
 
@@ -99,7 +112,7 @@ defend-and-fall-back vs defend-in-place arm.
 `ai_ReadPrefs` (0043c430) opens `aiprefs.txt` and parses each key into a global
 — these are the AI's designer-exposed tuning knobs:
 
-| key (aiprefs.txt) | default | global |
+| key (aiprefs.txt) | shipped value | global |
 |---|---|---|
 | global attack threshold | 1.0 | `g_AiGlobalAttackThreshold` (005de3c4, float) |
 | global change chance | 50 | `g_AiGlobalChangeChance` (005df2c4) |
@@ -107,6 +120,14 @@ defend-and-fall-back vs defend-in-place arm.
 | group order from hq change chance | 50 | `g_AiGroupOrderFromHqChangeChance` (005de3c0) |
 | defensive VP weight | 10 | `g_AiDefensiveVpWeight` (004f1a88) |
 | defensive morale weight | 15 | `g_AiDefensiveMoraleWeight` (004f1a8c) |
+
+The values above are the **shipped** `gamefiles/WIN95/aiprefs.txt` contents,
+not binary defaults: only `g_AiDefensiveVpWeight`/`g_AiDefensiveMoraleWeight`
+(004f1a88/004f1a8c) are static-initialized (to 10/15); the other four are
+.bss zeros, and `ai_ReadPrefs` returns early on file-not-found **without
+setting defaults** — with `aiprefs.txt` missing, the attack threshold and all
+three change chances are 0. Stage 6/7 fidelity note: a byte-exact port must
+reproduce this missing-file behavior rather than baking the shipped values in.
 
 ## Module / cluster structure
 
@@ -179,6 +200,9 @@ work Stage 7 must budget for:
    the switch, not labeled; each executor arm needs an individual read.
 5. **drlaibrn.c (35 fns, 2 named).** The DRL planner twin is placed but
    essentially unread; assume it mirrors Aibrain.c only loosely until proven.
+   Note the primary-path question in the entry-points section: if
+   `g_ScenarioLoaded` is set in ordinary single-player play, this under-read
+   twin (plus drlai.c) is the code that actually runs — budget it first.
 6. **newai.c un-named middle (~70 fns).** Between the strategy functions sit
    group-geometry/evaluation helpers with few strings; tag-only.
 
