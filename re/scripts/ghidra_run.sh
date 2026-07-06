@@ -13,7 +13,7 @@ SCRIPT="$1"; shift
 # Project flags MUST precede the positional binary/script args: pyghidra's
 # argparse treats everything after the script path as script_args (REMAINDER),
 # so trailing options get swallowed and the project lands at the default
-# gamefiles/WIN95/Cwg2.exe_ghidra instead of re/CWG2.rep.
+# gamefiles/WIN95/Cwg2.exe_ghidra instead of re/CWG2/.
 exec "$REPO/re/.venv/bin/python" -m pyghidra \
   --project-name CWG2 --project-path "$REPO/re" \
   "$REPO/gamefiles/WIN95/Cwg2.exe" \

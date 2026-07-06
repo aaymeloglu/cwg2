@@ -3,8 +3,6 @@ gamefiles/
 CivilWarGeneral2.ISO
 .DS_Store
 build/
-re/CWG2.rep/
-re/CWG2.gpr
 re/CWG2/
 re/.venv/
 re/scripts/__pycache__/
