@@ -96,7 +96,7 @@ address	name	subsystem	confidence	evidence
 0044de40		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
 0044e000		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
 0044e3d0	input_AddClickArea	input	confirmed	assert "NumOfMouseClickAreas < MAX_NUM..." CSPMOUS1.C:0x20; appends 0x14-byte rect+command record to g_MouseClickAreas(005f3158)
-0044e4d0	input_RefreshCursorHover	input	probable	re-runs input_OnMouseMove at the last hover window (004f2910); 25+ callers use it to refresh cursor after redraws
+0044e4d0	input_RefreshCursorHover	input	probable	re-runs input_OnMouseMove at the last hover window (004f2910); 14 callers (23 sites) use it to refresh cursor after redraws
 0044e4f0	input_OnMouseMove	input	probable	SetCursor(NULL) (sprite cursor mode), input_CursorIdForUiMode -> input_ShapeCursor, input_DrawCursorSprite, then input_RouteMsgBarHover with cached mouse pos 005f3e14/18
 0044e570	input_ClearClickAreas	input	confirmed	assert "NumOfMouseClickAreas >= 0 ..." CSPMOUS1.C:0x4a; zeroes g_MouseClickAreas
 0044e5e0	input_ClearCursorAreas	input	confirmed	assert "NumOfMouseCursorAreas >= 0 ..." CSPMOUS1.C:0x59; zeroes g_MouseCursorAreas(005f4d94)

@@ -21,7 +21,7 @@ named), `globals.d/av.tsv` (27), plate comments in `comments.d/av.tsv`.
 | endgame trigger (`video`) | `00458ec0` | 1 | out-of-span; plays winc/losec/winu/loseu.smk |
 | MOUSEMSG.C (`input`) | `0042a150`–`0042af60` | 8 | `0042af70`–`0042b230` (7 fns) are turn-advance sequencing (one calls `ai_SetupTurnOrders`) — phase/state territory, left unclaimed |
 | mainclik.c (`input`) | `004161e0`–`00417d20` | 10 | full span |
-| unitsel.c (`input`) | `0044a790`–`0044e000` | 66 | full span; 13 named (command-queue core + selection), 53 span tags |
+| unitsel.c (`input`) | `0044a790`–`0044e000` | 66 | full span; 12 named (command-queue core + selection), 54 span tags |
 | CSPMOUS1.C (`input`) | `0044e3d0`–`0044fa80` | 26 | span *ends* at `0044fa80`: `0044fb00`–`00451d30` (13 unclaimed fns + render's `0044fc60`) paint the overview window `005e0690` for `ui_OverviewWndProc` (`00419110`) — ui/render territory, left unclaimed |
 | edge scroll (`input`) | `004d2eb0` | 1 | PROCMAIN region; `main_IdleTick` branch per state.md |
 | key scroll (`input`) | `00484660`,`00484350` | 2 | SUPPORT.C region; WM_KEYDOWN scancode→dir mapper + map-scroll executor (review fix) |
@@ -67,12 +67,14 @@ Shutdown: `audio_Shutdown` (`004af1a0`) ← SUPPORT.C `004854d0`.
 `AIL_*sequence*` users; callers `00458530`/`004587d0` (Modem03 region). No
 sequence-load call surfaced — open question whether MIDI music ever plays.
 
-Unit voice acknowledgments: six sibling helpers map unit class
+Unit voice acknowledgments: six class-keyed helpers map unit class
 (`FUN_00486870`) to sound-id bases — select `0x3e9` (`004b0850`, selection
 paths), move `0x3fb` (`004b0320`, drlmove/button-bar move orders), and
 unresolved bases `0x3f4`/`0x401` (button-bar `004bf2a0`), `0x408`/`0x40f`
-(unit box `0047b6f0`), combat `0x41c` (`004b06a0` ← Combat.c `00421200`).
-Exact order semantics (charge/retreat/dig-in/…) left tentative.
+(unit box `0047b6f0`) — plus a combat variant `0x41c` (`004b06a0` ← Combat.c
+`00421200`) keyed on the battle-record type byte (`g_UnitBattleData` +8; it
+calls but discards the class result). Exact order semantics
+(charge/retreat/dig-in/…) left tentative.
 
 ## Video (Dg_smack.c, Smackw32.dll `Smack*`)
 
@@ -185,8 +187,11 @@ rect-registry tables drive hit-testing, all assert-named: click areas
 - `GetTickCount` appears in the modem click-logger (`0047f590`) and modem
   timing, not in the audio path.
 - `audio_PlayEventWav` calls `_rand()` for the scrl* army-variant pick when
-  `DAT_005f3e04 == 2` — an RNG consumer inside the audio layer (Task 17
-  cross-reference: which `_rand` copy this links to matters for replay).
+  `DAT_005f3e04 == 2` — **resolved**: callgraph shows `004afb20` calls the CRT
+  copy `004df000` (seed `004ffe3c`), NOT the game-linked copy `00486aa0` (seed
+  `004f9348`) that clusters.md attributes combat/AI rolls to. Identical LCGs,
+  separate seed words — the audio path does **not** drain the gameplay RNG
+  stream. What remains for Task 17: who `srand`s each seed word.
 
 ## Open questions
 
@@ -195,8 +200,9 @@ rect-registry tables drive hit-testing, all assert-named: click areas
   runtime tracing.
 - Whether the `AIL_*sequence*` (MIDI) path is ever reached (no sequence-load
   call found; handle `004fbae8` origin unknown).
-- The command-letter vocabulary of `input_ProcessCommandQueue`'s dispatch
-  (only `'A'` read closely); full decode is Stage 6 work — it defines the
+- The command-letter vocabulary of `input_ProcessCommandQueue`'s dispatch:
+  the switch shows 13 visible cases — `A B C D E F G K M R T X Y` (only `'A'`
+  read closely); full decode is Stage 6 work — it defines the
   savable/replayable action set.
 - `00416c10` (mainclik) — a large click-path helper left as a span tag;
   heavy pointer indirection, not characterized.
