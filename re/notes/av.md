@@ -191,7 +191,8 @@ rect-registry tables drive hit-testing, all assert-named: click areas
   copy `004df000` (seed `004ffe3c`), NOT the game-linked copy `00486aa0` (seed
   `004f9348`) that clusters.md attributes combat/campaign rolls to. Identical LCGs,
   separate seed words — the audio path does **not** drain the gameplay RNG
-  stream. What remains for Task 17: who `srand`s each seed word.
+  stream. What remains for Task 17: who `srand`s each seed word (answered in
+  Task 17 — see [rng.md](rng.md) §Seeding).
 
 ## Open questions
 

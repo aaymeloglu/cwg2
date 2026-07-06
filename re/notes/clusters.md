@@ -280,9 +280,10 @@ logic calls:
 | `004df000` | CRT tail | statically-linked MSVC `rand` copy; check for callers vs. dead |
 
 Task 17 Step 1: diff the two decomps for the MSVC LCG constants
-(`0x343fd`, `0x269ec3`, `>>0x10 & 0x7fff`), confirm `00486aa0` is the live one
-(outcome: BOTH copies proved live, tagged `rng` — see `re/notes/rng.md`),
-find seeding (`_srand`/`GetTickCount`/`time` callers). Then the CRT sweep: the
+(`0x343fd`, `0x269ec3`, `>>0x10 & 0x7fff`), confirm `00486aa0` is the live one,
+find seeding (`_srand`/`GetTickCount`/`time` callers). (Corrected in Task 17 —
+see [rng.md](rng.md): BOTH copies proved live, tagged `rng`; seeding of both
+mapped.) Then the CRT sweep: the
 ~146 non-`FUN_` names ≥ `004dc000` (import thunks → `thunk`, statically-linked
 CRT like `_atoi`/`__fsopen`/`memcpy` → `crt`) get tag-only rows in `crt.tsv`.
 
@@ -335,8 +336,8 @@ net-adjacent but dialog-driven, kept in `ui`.
 
 `SUPPORT.C` (`00483c90`, ~65 funcs) is a general helper module (string/list/math
 utilities, `civilwar.ini` loader `00486b50`, the end-of-game hooks
-`FUN_004859c0`/`FUN_00427990`, and the live `_rand` at `00486aa0` (superseded
-in Task 17 — BOTH `_rand` copies are live; see `re/notes/rng.md`)). No Task
+`FUN_004859c0`/`FUN_00427990`, and the live `_rand` at `00486aa0`). (Corrected
+in Task 17 — see [rng.md](rng.md): BOTH `_rand` copies are live.) No Task
 10–18 lane is dedicated to it; these helpers get named opportunistically by
 whichever lane reaches them (Task 17 claims the `_rand`), or stay `util`-tagged.
 Not a blocker — flagged so it is not mistaken for an omission.

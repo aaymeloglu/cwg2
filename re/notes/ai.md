@@ -101,7 +101,8 @@ side** into `g_AiGlobalStrategy` (005df2b8, int[2]; 99999 = NAI_GLOBAL_NONE,
 asserted never left there). Inputs: `vp_ratio`, `vp_hex_ratio`
 (ai_CalcVpHexRatio 0043b2f0), `men_ratio` (ai_CalcMenRatio 0043b250) compared
 against `g_AiGlobalAttackThreshold`; a `_rand()%100 < g_AiGlobalChangeChance`
-gate randomly flips the standing strategy per turn (`g_AiStrategyThisTurn`
+gate (rng_RandCrt `004df000` — see [rng.md](rng.md)) randomly flips the
+standing strategy per turn (`g_AiStrategyThisTurn`
 005df2a8 holds the pre-gate recompute). `ai_AssignGroupOrders` (0043b420) then
 propagates the global strategy down to each group's order through the HQ/group
 change-chance gates; `ai_AssignDefensiveGroupOrder` (0043bbb0) is the

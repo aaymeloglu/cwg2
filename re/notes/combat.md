@@ -123,7 +123,9 @@ Combat-lane callers of `00486aa0` (from `callgraph.txt`):
 
 Non-combat callers `00459080/00459100/00459590` are Campaign.c (Task 18).
 `004df000` (CRT `rand`) has separate callers — Task 17 confirms `00486aa0` is
-the live game copy.
+the live game copy. (Task 17 outcome: BOTH copies are live; `00486aa0` is the
+game/combat stream, `004df000` the per-command-reseeded utility stream — see
+[rng.md](rng.md).)
 
 ## The on-board unit struct (`g_UnitBattleData`, s_unit_data)
 

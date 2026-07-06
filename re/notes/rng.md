@@ -18,7 +18,8 @@ MSVC VS98 CRT LCG (FID "Library: Visual Studio 1998 Release" on both):
     seed = seed * 0x343fd + 0x269ec3
     return (seed >> 0x10) & 0x7fff        // 0..32767
 
-Grep of all 2389 decomp shards for `0x343fd` / `0x269ec3` hits **only**
+Grep of all 2389 decomp shards (thunks/degenerate functions export no shard,
+hence fewer than the 2403 `functions.txt` entries) for `0x343fd` / `0x269ec3` hits **only**
 `00486aa0` and `004df000` — there is no third/custom PRNG in the binary.
 Stage 6 can replicate all randomness with one 15-line LCG and two `uint32`
 state words.
@@ -64,8 +65,8 @@ The statically-linked CRT `rand()` (tail region); seed word `DAT_004ffe3c`;
 `rng_SrandCrt` `004deff0` is the CRT `srand`.
 
 **Callers (26, callgraph.txt), subsystem view:** ai — `0043af20`
-ai_CalculateGlobalStrategy (the `rand()%100` strategy-flip gate flagged by
-Task 15 draws from THIS stream), `0043b420` ai_AssignGroupOrders, `004112a0`,
+ai_CalculateGlobalStrategy (the `rand()%100` strategy-flip gate flagged in the
+Task 15→17 handoff draws from THIS stream), `0043b420` ai_AssignGroupOrders, `004112a0`,
 `00477660`, `004a7bb0`; audio — `004afb20` audio_PlayEventWav, `004b09c0`
 audio_SpeechCommand (confirms av.md's stream-separation note); video —
 `00403650` video_QueueCombatClip; combat-adjacent — `00461ed0`, drlform.c
@@ -104,9 +105,11 @@ state — `00419af0`; unclaimed yet — `004575f0`, `0045df00`, `0045e100`,
   itself gameplay-relevant (AI strategy), protected instead by the
   per-command reseed (most record types).
 - Task 9 clusters.md:279 caller split — verified and completed (10 vs 26).
-- Task 15's open question — `ai_CalculateGlobalStrategy` calls `004df000`
-  (CRT stream). Its flip gate is therefore reproducible in replay only via
-  the command-record seeds, not the battle seed.
+- The AI-lane handoff question (which `_rand` the strategy flip gate draws
+  from — carried in the Task 17 spec, not in ai.md's open-questions list) —
+  `ai_CalculateGlobalStrategy` calls `004df000` (CRT stream). Its flip gate
+  is therefore reproducible in replay only via the command-record seeds, not
+  the battle seed.
 
 ## Stage 6 implications
 
@@ -117,7 +120,10 @@ state — `00419af0`; unclaimed yet — `004575f0`, `0045df00`, `0045e100`,
 - Full-session replication: additionally capture each command record verbatim
   (the +8 GetTickCount stamp doubles as the utility-stream seed). The
   command queue is the replay seam (av.md); the records already carry all
-  needed entropy.
+  needed entropy for the reseeded types (A B C D G M R Y); E F K T X handlers
+  execute on whatever stream state precedes them — the original's netplay
+  design implies their RNG consumption (if any) is outcome-irrelevant, but
+  Stage 6 should verify per handler before relying on record-only replay.
 - Modem/network play: port must emit/consume the msg-0x2b seed handshake (or
   an equivalent) to keep stream 1 in sync.
 - Neither seed word is "never written" — no fixed-seed determinism shortcut
