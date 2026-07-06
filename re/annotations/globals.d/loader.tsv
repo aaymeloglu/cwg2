@@ -12,8 +12,8 @@ address	name	type	confidence	evidence
 007d0cd8	g_BranchTable	void *	confirmed	SPREAD/BRANCH.TXT table; allocated (count*0x18c) by loader_ReadSpreadTables
 007d05c4	g_TileInfoTable	void *	confirmed	SPREAD/TILEINFO.TXT table; allocated (count*0x70) by loader_ReadTileInfo (004a10e0)
 006258b0	g_NumTileInfo	int	confirmed	tile-info row count set by loader_ReadTileInfo
-00518630	g_MapInfo		confirmed	.MPF map metadata (xsize @+0, ysize @+1, description string @+2); filled by loader_ReadMpfMapInfo (004a08f0)
+00518630	g_MapInfo	struct { int xsize; int ysize; char description[]; }	confirmed	.MPF map metadata (xsize @+0, ysize @+1, description string @+8); filled by loader_ReadMpfMapInfo (004a08f0)
 00604d30	g_MapLabels	void *	confirmed	.MLB label array (0xb-dword records: id + text); filled by loader_ReadMlbLabels (004136e0)
 0060f910	g_NumMapLabels	int	confirmed	map-label count set at the end of loader_ReadMlbLabels
-007d05d0	g_TerrainMods		confirmed	.TMD per-scenario terrain-modifier table (72 rows x 5 ints); filled by loader_ReadTmdTerrainMods (00413880)
-00636340	g_MapHexGrid		confirmed	.MHX hex array base (0x2a-dword stride per hex); written by loader_ReadMhxHexGrid at index col*100+row
+007d05d0	g_TerrainMods	int[72][5]	confirmed	.TMD per-scenario terrain-modifier table (fixed 72 rows x 5 ints); filled by loader_ReadTmdTerrainMods (00413880)
+00636340	g_MapHexGrid	int[10000][42]	confirmed	.MHX hex array: one 0x2a-dword (42-int, 168-byte) record per hex, addressed at index col*100+row; dimensioned for the 100x100 hex max (col,row in [0,99]). Written by loader_ReadMhxHexGrid; per-hex unit-occupancy list at record offset +0x60 (006363a0)

@@ -21,7 +21,7 @@ per-format parser. Everything funnels through two shared helpers:
 Two file families:
 - **Tab-separated roster/map tables** (`.UDT .LDR .ORG .MHX .MLB .TMD`,
   `SPREAD/*.TXT`): one record per line, `atoi` first token as id/filter, `strtok`
-  on tab, comma sub-lists split by `loader_GetCsvField` (`00475560`).
+  on tab, comma sub-lists split by `loader_GetSubField` (`00475560`).
 - **INI key=value** (`.NSC .SCF .MPF .CMP`, `data.dat`): per-line `key=value`
   match, first-N-char key compare, copy the value.
 
@@ -42,7 +42,7 @@ cross-references (unit→org/unittype/weapon/leader) into array indices.
 | `.LDR` | `loader_ReadLdrLeaders` `00407040` | confirmed | 19-col file, engine reads 18 (field 18 unused) (ldr.md) |
 | `.ORG` | `loader_ReadOrgChart` `00406580` | confirmed | 25 fields; leaderPool int[4] at field 19 (org.md) |
 | `.FTD` | — | not found | freeform text; ftd.md notes no structured loader — the game reads it as a raw text blob into a UI text box (scenario/campaign long description), no field parser exists |
-| `.OVW` | — (render/sprite lane) | deferred | PCX thumbnail; decoded by the shared image decoder (Task 11), not a loader-lane byte parser. `%s.ovw` name built by `loader_DeleteScenarioFiles`; load site is title/scenario-select UI |
+| `.OVW` | — (render/sprite lane) | deferred | PCX thumbnail; decoded by the shared image decoder (Task 11), not a loader-lane byte parser. Anchor for Task 11: the `.OVW` filename is carried by the `overview=` key (read at `004d3ff0`, also `.SAF`/`.CMP`); the only `%s.ovw` string ref is in `loader_DeleteScenarioFiles` (`004d53f0`, cleanup). No direct PCX load site found in the loader lane — Task 11 to locate via the `overview=` value / PCX signature |
 | `.CMP` | `loader_ReadCmpCampaign` `004a6980` | confirmed | campaign/fullname/database(→.BTL)/portrait(→.MRT) keys (cmp.md) |
 | `.BTL` | campaign lane `004a6590`/`004a6810` region | tentative | battle-outcome table; referenced by `deantest.btl` strings; leave naming to Task 18 (campaign & save) |
 | `.MRT` | — (render/sprite lane) | deferred | IFF `FORM…PBM ` 640×480 image; decoded by the shared `.LBM`/IFF decoder (Task 11). `loadsave.mrt`/`default.mrt` at `004d7ba0` |
@@ -86,10 +86,14 @@ Assert strings confirm `gUnitDataTable`, `gOrgTable`, `gUnitTypeTable`,
 
 ## Struct sketches (for Task 19 types.h consideration)
 
-- **UnitRecord** — 0xf8 bytes (62 dwords). id @0, org-col @0? / row @1 (hex
-  placement uses `id0*100 + id1`), name string mid-record (case 2), commandStruct
-  string (case 3), field-16 stored as 6 individual digit **bytes** (not an int),
-  resolved indices appended after raw ids by `loader_ResolveRosterRefs`.
+- **UnitRecord** — 0xf8 bytes (62 dwords). The .UDT `id` (field 0) is at record
+  dword offset **0**. The hex placement is a *separate* (col,row) pair at record
+  dword offset **0x90/0x94** (indices 0x24/0x25) — the parser computes the
+  occupancy hex as `rec[0x24]*100 + rec[0x25]`, gated by `rec[0x26]==0`. So
+  "offset 0" is only the id; do not conflate it with the placement pair. `name`
+  string (case 2), `commandStructure` string (case 3), field-16 stored as 6
+  individual digit **bytes** (not an int); resolved table indices are written
+  next to the raw ids by `loader_ResolveRosterRefs`.
 - **OrgRecord** — 0xe8 bytes (58 dwords). id @0, name/path strings (cases 1/2),
   leaderPool int[4] (case 19) at `+0xb0`.
 - **LeaderRecord** — 0xa0 bytes (40 dwords). id, name/unitName strings, four
@@ -112,6 +116,9 @@ Assert strings confirm `gUnitDataTable`, `gOrgTable`, `gUnitTypeTable`,
   (`DeleteFileA` on `%s.{pbm,sav,saf,mhx,udt,ldr,ovw,org,cps}`), not "the
   scenario file-set loader." The real loader is `loader_ReadNscScenario`
   (`00405080`). Kept `004d53f0` named `loader_DeleteScenarioFiles` with a note.
+  Note it also touches the **save** working-set (`%s.sav`/`.saf`/`.cps`) and
+  chdirs into the savegame/netsaves dir, so the save lane (Task 18) may want to
+  re-home or co-own it.
 - **`.LDR` field 18 unused:** the shipped engine reads only 18 of the 19 `.LDR`
   columns — corroborates ldr.md leaving field 18 unpinned.
 
