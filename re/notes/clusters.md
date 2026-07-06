@@ -91,12 +91,15 @@ file-API callers exist, all CRT-internal). Cross-reference `docs/formats/`:
 | Parse.c | `0047f660` | `data.dat` ([data-dat.md](../../docs/formats/data-dat.md)), campaign INI | `[campaign]`, `Data file must begin with [Campaign] section`, `NumOfCampaigns` |
 | FILES.C | `0049a460` | generic file helpers | `D:\gbcw\GAME\FILES.C` |
 
-Scenario file-set loader (builds `%s.org/.udt/.ldr/.mhx/.ovw/.saf/.sav/.cps`
-names) lives at **`004d53f0`** (pc_load_save.c range — tagged `ui`, but this is
-the loader entry that pulls the documented roster/map formats:
-[org.md](../../docs/formats/org.md) [udt.md](../../docs/formats/udt.md)
-[ldr.md](../../docs/formats/ldr.md) [mhx.md](../../docs/formats/mhx.md)
-[ovw.md](../../docs/formats/ovw.md)). `SCENARIO.C` (`0041e500`
+The scenario file-set manifest loader is **`00405080`** (newscen.c
+`loader_ReadNscScenario`): it reads the `.NSC` and dispatches per-format parsers
+for the documented roster/map formats — [org.md](../../docs/formats/org.md)
+[udt.md](../../docs/formats/udt.md) [ldr.md](../../docs/formats/ldr.md)
+[mhx.md](../../docs/formats/mhx.md). (Corrected in Task 10 — see
+[loader.md](loader.md). This paragraph originally named `004d53f0`, which
+builds the same `%s.org/.udt/.ldr/.mhx/.ovw/.saf/.sav/.cps` names only to
+`DeleteFileA` them — it is the working-file *cleanup*, now
+`loader_DeleteScenarioFiles`, not a loader.) `SCENARIO.C` (`0041e500`
 "Loading scenario") is the caller. `aiprefs.txt` parsed at `0043c430`,
 `civilwar.ini` at `00486b50`. **Loader/ui boundary:** the *dialog* that picks a
 file is ui; the function that *parses the bytes* is loader — split at the
@@ -349,7 +352,9 @@ Not a blocker — flagged so it is not mistaken for an omission.
   decoder is the seam — sprite names it, render calls it.
 - **loader vs ui.** File *chooser* dialogs (DG_FILE `00420050`, `GetOpenFileNameA`)
   are ui; byte *parsers* are loader. `pc_load_save.c` straddles both — split at
-  `fopen`/`004d53f0`.
+  `fopen`. (The `.NSC` byte parser is `00405080`; `004d53f0` in this range is the
+  working-file cleanup `loader_DeleteScenarioFiles`, not a loader — see
+  [loader.md](loader.md).)
 - **state vs combat.** `s_unit_data`/`gUnitDataTable` mutation during an attack
   is combat; the same struct read/written during move/supply/phase-change is
   state. drlform.c (formations) leans combat; drlmove.c (movement) leans state.
