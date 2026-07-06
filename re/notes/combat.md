@@ -20,8 +20,9 @@ Addresses/paraphrase only; no decompiled bodies. Rows in
 
 ## The pipeline (Combat.c engine), order -> casualties
 
-`combat_DoTheCombat` (`00421200`) is the entry. It never does arithmetic itself;
-it **sequences** the resolution by calling `combat_DoCombatRule` (`00422210`)
+`combat_DoTheCombat` (`00421200`) is the entry. It does **no formula arithmetic**
+(that lives in the CR_* steps and FORMULA.C) — it **sequences** the resolution
+and does the loss bookkeeping, by calling `combat_DoCombatRule` (`00422210`)
 with CR_* step codes. `combat_DoCombatRule` is a `switch(rule)` over the CR_*
 enum (1..0x23); each arm is one atomic step whose original name is embedded in
 its debug string. The chain:
@@ -168,12 +169,41 @@ observed (for Stage 6 / Task 19 types.h):
   `cover` operand in the casualty formula. This is the UNITTYPE "combat-modifier
   flags" columns (spread.md) in action.
 
+## Where losses go — three accumulator sets (they are not the same counter)
+
+A porter sees casualties written to three distinct groups of globals; they
+count different things and coexist:
+
+1. **Per-combat, keyed by combat role** — `g_AttackerCasualties` (`006026bc`)
+   and `g_DefenderCasualties` (`006026c0`), rowed. `combat_TakeEffectOfBeingShot`
+   adds this attack's men-lost to the *attacker* total when the attacker is the
+   one being shot (param_3==0) and to the *defender* total when the defender is
+   (param_3!=0); `combat_DoTheCombat` also adds an eliminated attacker's whole
+   remaining strength to `g_AttackerCasualties`. These are the running totals for
+   the current attack's bookkeeping (role-based, not side-based).
+2. **Per-side battle totals, two sub-totals each** — Confederate
+   `_DAT_005f413c`/`_DAT_005e1754`, Union `_DAT_005f4140`/`_DAT_005e1758`.
+   `combat_TakeEffectOfBeingShot` adds to these keyed by the unit's *side* byte
+   (not its combat role), as two `__ftol` sub-totals (killed vs wounded split,
+   assignment unpinned — see open questions). Cumulative across the battle; these
+   feed the after-action CONFEDERATE/UNION LOSSES report (state lane). Left
+   un-rowed pending the killed/wounded pinning.
+3. **Per-side elimination tally** — Confederate `_DAT_005f4184`, Union
+   `_DAT_005f4188`. `combat_DoTheCombat` adds here *only* on the unit-eliminated
+   path (attacker that cannot retreat, `combat_GetRetreatHex` == -1): the whole
+   remaining strength of the destroyed unit, keyed by side. So an eliminated
+   attacker's men land in set 1 (`g_AttackerCasualties`), set 2 (its side pair),
+   and set 3 (its side elimination tally) at once. Left un-rowed.
+
+So: set 1 = this-attack role totals (rowed), set 2 = per-side battle report
+totals, set 3 = per-side "units wiped out" subset of set 2. Only set 1 is a
+per-combat counter; sets 2 and 3 are cumulative per-side.
+
 ## Open questions / unresolved
 
-- Killed-vs-wounded split: `combat_TakeEffectOfBeingShot` produces two `__ftol`
-  sub-totals accumulated per side (Confederate `_DAT_005f413c`/`_DAT_005e1754`,
-  Union `_DAT_005f4140`/`_DAT_005e1758`). Which sub-total is "killed" vs
-  "wounded" is not pinned (needs the float constants). Left un-rowed.
+- Killed-vs-wounded split (accumulator set 2 above): the two `__ftol` sub-totals
+  per side (`005f413c`/`005e1754` Confederate, `005f4140`/`005e1758` Union) are a
+  killed-vs-wounded split, but which is which needs the float constants. Un-rowed.
 - The exact float constants (`_DAT_004ea080/088/6e8/700/708/710`) and the precise
   factor combination in the fire-power product are needed for a byte-exact Stage 6
   port — a focused FORMULA.C arithmetic pass (with the FPU ops) should extract

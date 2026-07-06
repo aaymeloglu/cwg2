@@ -30,7 +30,7 @@ address	name	subsystem	confidence	evidence
 004c7000	combat_UnitRetreatOrg	combat	confirmed	FORMULA.C; debug "f_unit_retreat_org" 004f5388
 004c7450	combat_OkToAttackMorale	combat	confirmed	FORMULA.C; debug "f_ok_to_attack_morale" 004f53f0; morale/range gate used by combat_CanWeAttackThisHex (asserts hex_being_attacked<=5050,>=0)
 00491260	combat_DrlCanWeAttack	combat	probable	combatrl.c; asserts "move_list[*num_steps-1]==hex_being_attacked" 004f9fb4 + attacking_unit bounds; DRL attack-legality gate
-00491b00	combat_DrlGetRetreatHex	combat	confirmed	combatrl.c; assert "get_retreat_hex (1)" 004eeb28 (DRL copy)
+00491b00	combat_DrlGetRetreatHex	combat	confirmed	combatrl.c; assert "get_retreat_hex (1)" 004eeb28 (shared string, referenced from combatrl.c range - DRL copy)
 00492130	combat_DrlDoCombatRule	combat	confirmed	combatrl.c; debug "do_combat_rule (1)" + "Unknow combat rule #%d", bounds vs gNumUnits 004fa008; DRL/networked twin of combat_DoCombatRule
 00492bc0	combat_DrlAttackHthcfCalc	combat	confirmed	combatrl.c; debug "DRL_combat_rule_attack_hthcf_calc" 004fa058
 00492c90	combat_DrlCalculateDefenseHthcf	combat	confirmed	combatrl.c; debug "DRL_combat_rule_calculate_defense_hthcf" 004fa098
@@ -38,9 +38,9 @@ address	name	subsystem	confidence	evidence
 004931f0	combat_DrlCheckAndReplaceLeader	combat	confirmed	combatrl.c; debug "DRL_check_for_and_replace_leader" 004fa2fc
 00493a80	combat_DrlTakeEffectOfBeingShot	combat	confirmed	combatrl.c; debug "DRL_combat_rule_take_effect_of_being_shot" 004fa484; DRL casualty applicator; calls _rand (00486aa0)
 00494880	combat_DrlCheckMoraleForRetreat	combat	confirmed	combatrl.c; debug "DRL_combat_rule_check_morale_for..." 004fa580
-00495ea0	combat_DrlSetupCombatVariables	combat	confirmed	combatrl.c; debug "combat_rule_setup_combat_variables" (DRL copy)
-00496490	combat_DrlMoveUnitUpToBattleHex	combat	confirmed	combatrl.c; debug "combat_rule_move_unit_up_to_battle_hex" (DRL copy)
-0048a330	combat_MoveUnitUpIntoBattleHex	combat	confirmed	drlcmbt.c; debug "move_unit_up_into_battle_hex (1)" 004ef360; combat-display glue walking a unit into the battle hex
+00495ea0	combat_DrlSetupCombatVariables	combat	confirmed	combatrl.c; debug "combat_rule_setup_combat_variables" (shared string, referenced from combatrl.c range - DRL copy)
+00496490	combat_DrlMoveUnitUpToBattleHex	combat	confirmed	combatrl.c; debug "combat_rule_move_unit_up_to_battle_hex" (shared string, referenced from combatrl.c range - DRL copy)
+0048a330	combat_MoveUnitUpIntoBattleHex	combat	confirmed	drlcmbt.c; debug "move_unit_up_into_battle_hex (1)" 004ef360; combat-display glue walking a unit into the battle hex. NOTE name near-collision: "Into" here vs "To" in combat_MoveUnitUpToBattleHex (00425030 / DRL 00496490) - distinct functions, distinct modules
 0046a8f0	combat_DrlFpCavDismounted	combat	confirmed	drlform.c; debug "DRL_f_fire_power_cav_dismounted" 004f5c3c; DRL fire-power recompute (reads Num Of Men/Unit Hlth/Weapon Pwr stat block)
 0048aba0		combat	tentative	drlcmbt.c; asserts "do_the_combat (1)"/"Attacking Unit Num = %d"; one of four do_the_combat display/DRL wrappers (0048aba0/0048c510/0048dee0/0048e740)
 0048c510		combat	tentative	drlcmbt.c do_the_combat display/DRL wrapper (asserts do_the_combat/Attacking Unit Num)
