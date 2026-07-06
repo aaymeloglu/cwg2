@@ -82,14 +82,16 @@ state — `00419af0`; unclaimed yet — `004575f0`, `0045df00`, `0045e100`,
   `time()` shape). `state_ResetGameState` `00419af0` repeats it on reset.
 - **Per-command reseed (the determinism mechanism):**
   `input_ProcessCommandQueue` `0044bd20` calls `rng_SrandCrt(record+8)` before
-  dispatching *every* g_CommandQueue record (each letter-tag case). The
+  dispatching most g_CommandQueue record types (letter-tag cases
+  A B C D G M R Y); the exceptions E F K T X dispatch without reseeding. The
   command-record builder family `0044c0f0`–`0044c7e0` (one per record type;
   e.g. `0044c490` builds the 'G' record) stamps `GetTickCount()` at record
   offset +8 at creation. Since remote commands arrive with the sender's
   record bytes intact (input_PumpRemoteCommands → ring → same dispatcher),
-  both machines execute each command with the same seed — any divergence in
-  utility-stream consumption between commands (sounds played, AI ticks) is
-  erased at the next command.
+  both machines execute a reseeded command with the same seed — any
+  divergence in utility-stream consumption between commands (sounds played,
+  AI ticks) is erased at the next reseeded command type, not necessarily at
+  the very next command.
 - drlform.c `00466b80` reseeds immediately before its Bernoulli loop; the
   decompiler does not recover the argument (uninitialized-local artifact in
   the shard) — seed value at that site unresolved, flagged open below.
@@ -100,7 +102,7 @@ state — `00419af0`; unclaimed yet — `004575f0`, `0045df00`, `0045e100`,
   audio does not drain the gameplay RNG" — **verified** (seed words
   `DAT_004ffe3c` vs `DAT_004f9348`), with the refinement that the CRT copy is
   itself gameplay-relevant (AI strategy), protected instead by the
-  per-command reseed.
+  per-command reseed (most record types).
 - Task 9 clusters.md:279 caller split — verified and completed (10 vs 26).
 - Task 15's open question — `ai_CalculateGlobalStrategy` calls `004df000`
   (CRT stream). Its flip gate is therefore reproducible in replay only via
@@ -135,10 +137,11 @@ state — `00419af0`; unclaimed yet — `004575f0`, `0045df00`, `0045e100`,
 - Coverage target was Task 9's tail count: **244** functions at/after the
   game/runtime boundary `004dde96` (clusters.md:35). The spec's "~150
   pre-named" sweep covers only 146 of those (the tail's FID/import-named
-  functions); the other 98 are `FUN_`-named CRT helpers in the same region —
-  included as tag-only `crt` rows at `probable` confidence (region argument
-  only) so the file aligns with the 244 pre-classification. Pre-named tail
-  rows are `confirmed` (FID match).
+  functions); the other 98 are `FUN_`-named CRT helpers in the same region,
+  included so the file aligns with the 244 pre-classification — 96 as
+  tag-only `crt` rows at `probable` confidence (region argument only), plus
+  the two named `confirmed` rows `rng_SrandCrt` `004deff0` and `crt_TimeNow`
+  `004df630`. Pre-named tail rows are `confirmed` (FID match).
 - Exclusion: `004e1270` (`entry` → `crt_WinMainCRTStartup`) already claimed by
   seed.tsv — 243 tail rows here.
 - Thunks (14): the import jump-thunk block `004dde96`–`004dded2` (11: comdlg/

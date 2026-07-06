@@ -39,7 +39,7 @@ address	name	subsystem	confidence	evidence
 004def10		crt	probable	
 004def40		crt	confirmed	
 004defb0		crt	probable	
-004deff0	rng_SrandCrt	rng	confirmed	writes seed word DAT_004ffe3c (rng_RandCrt LCG state), the CRT srand; seeded with crt_TimeNow(0) at init 00419bd0 / INITEXIT.C 0041a250 and reset 00419af0; reseeded per command record by input_ProcessCommandQueue 0044bd20 (record+8 = GetTickCount stamp written by builders 0044c0f0-0044c7e0); also drlform.c 00466b80
+004deff0	rng_SrandCrt	rng	confirmed	writes seed word DAT_004ffe3c (rng_RandCrt LCG state), the CRT srand; seeded with crt_TimeNow(0) at init 00419bd0 / INITEXIT.C 0041a250 and reset 00419af0; reseeded per command record (types A B C D G M R Y; not E F K T X) by input_ProcessCommandQueue 0044bd20 (record+8 = GetTickCount stamp written by builders 0044c0f0-0044c7e0); also drlform.c 00466b80
 004df000	rng_RandCrt	rng	confirmed	FID '_rand' (VS98) statically-linked CRT copy, NOT dead: 26 game callers (callgraph.txt) incl. ai_CalculateGlobalStrategy 0043af20 (rand()%100 strategy gate), audio_PlayEventWav 004afb20, audio_SpeechCommand 004b09c0, video_QueueCombatClip 00403650, ai_AssignGroupOrders 0043b420, drlform.c 00466b80; LCG DAT_004ffe3c*0x343fd+0x269ec3, returns (>>0x10)&0x7fff
 004df030		crt	confirmed	
 004df0e0		crt	confirmed	
