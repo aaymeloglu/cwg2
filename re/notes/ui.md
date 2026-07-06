@@ -1,0 +1,221 @@
+# UI lane — dialogs, screens, and in-engine panels
+
+Maps `Cwg2.exe`'s user-interface layer: the Win32 dialogs, the registered
+child-window classes ("in-engine panels"), and the window procedures that draw
+them. This is the Stage 4 port shopping list — the screens a re-implementation
+must reproduce. Addresses and paraphrase only; no decompiled bodies. Function
+rows land in `functions.d/ui.tsv` (tag `ui`); the ~576-function cluster is
+mostly tag-only (module placement), with the anchors below named on evidence.
+
+## Two UI technologies
+
+CWG2's UI is split across two rendering paths — a port must handle both:
+
+1. **Win32 dialogs** (standard GDI): resource-template dialogs opened with
+   `DialogBoxParamA` (modal) or `CreateDialogParamA` (modeless). Controls are
+   real USER32 controls (edit boxes, combos, list boxes, radios) driven with
+   `GetDlgItem`/`SendDlgItemMessageA`. Used for the editor tools and setup
+   screens (scenario editor, leader editor, organization editor, terrain-mod
+   editor, find dialogs, load/save). **Almost all dialog procs are `LAB_`
+   labels Ghidra never promoted to functions — they cannot be annotated; see
+   the registration table below.**
+2. **In-engine panels** (software framebuffer + sprite blitter): registered
+   *child window classes* whose window procedures do **not** paint through GDI
+   in WM_PAINT. Instead they composite into the 640×480×8bpp software buffer
+   `g_FrameBuffer` (005f4170) with `sprite_PutSprite` (004b4530) and push it via
+   the render-lane present path. These are the gameplay HUD: the button bars,
+   unit info panel, generals panel, command tent, turn display, weapons/unit
+   boxes, and the two strategic-overview minimaps. `sprite_PutSprite` has ~40 ui
+   callers confirming this. (Their WM_PAINT handlers push the software buffer,
+   not GDI primitives.)
+
+## Named window procedures (FUNC)
+
+The three wndprocs handed over from Task 8's class table, plus panel wndprocs
+found while mapping the cluster:
+
+| addr | name | class / role |
+|---|---|---|
+| `00419110` | `ui_OverviewWndProc` | OverviewWindowClass — strategic minimap; loads overview.lbm, forwards arrows to map, click-recenters |
+| `004317e0` | `ui_DRLOverviewWndProc` | DRLOverviewWindowClass — live minimap; blits `g_WinGDibA` at 3× into overview HWND `DAT_005e0690` |
+| `004613d0` | `ui_ChatWndProc` | ChatWindowClass — multiplayer chat panel; blits `g_WinGDibB`, edits chat input line |
+| `0042c8b0` | `ui_GeneralsWndProc` | Pc_gener.c — generals panel; WM_PAINT sprite_PutSprite general portraits into g_FrameBuffer |
+| `00459b30` | `ui_ChoiceWndProc` | Pc_choice.c — in-engine option/choice prompt panel |
+| `004bad20` | `ui_ButtonBar1WndProc` | PC_BBAR1.C — button-bar panel (registered class wndproc `LAB_004bac90` likely thunks here; unconfirmed) |
+| `004cb650` | `ui_WeaponsWndProc` | pc_weap.c — weapons display panel; dispatches weapon sub-handlers |
+
+## Screen / dialog inventory (Stage 4 targets)
+
+### Win32 dialogs — named control-owning functions
+
+Each is identified by its `<Ctrl>Hwnd!=NULL` control-handle asserts (the exact
+control set names the screen):
+
+| addr | name | screen | key controls (from asserts) |
+|---|---|---|---|
+| `0046f340` | `ui_ScenSelectDlg` | Scenario selection | EdtDescription, LstFullName |
+| `004706c0` | `ui_ScenEditDlg` | Scenario editor | Edt{MapName,Turns}, Edt{C,U}VP, Edt{C,U}Morale, Edt{C,U}Supply, EdtFileName, Cmb{L,F}{Time,Year,Day,Month} |
+| `0046dc10` | `ui_OrgDlg` | Army organization editor | Lst{Corps,Division,Brigade,Regiment}, Rad{Confed,Union} |
+| `0041d860` | `ui_LeaderEditDlg` | Leader editor ("Edit/Create Leader") | EdtLeader, Cmb{Rank,Branch}, Rad{Confed,Union}, EdtL{Loyalty,Health,Influence,Org}, ScrlPortrait, ButConfirm |
+| `0041de70` | `ui_LeaderPortraitLoad` | (leader editor support) | loads uleader.lbm/cleader.lbm portraits |
+| `00418280` | `ui_FindLeaderDlg` | Find leader | RadID, RadName, EdtFForm, CmbFLeader |
+| `00418ae0` | `ui_FindUnitDlg` | Find unit | RadID, RadName, EdtFForm, CmbFUnit |
+| `00432de0` | `ui_LeaderPoolDlg` | Leader-pool assignment | CmbPLeader, CmbPool |
+| `004b5070` | `ui_TerrainModDlg` | Terrain-modifier editor | EdtTMID, EdtTM{PCover,NCover,Attack,Move,Morale}, ScrlPicture |
+| `004dab80` | `ui_EditUnitDlg` | Unit editor | EdtID, EdtCommand |
+| `004d51d0` | `ui_LoadSaveCreate` | Load/Save game window | LoadSaveClass, hwndLoadSave (CreateWindowExA 640×440) |
+| `0047c010` | `ui_MsgBoxCreate` | Custom message box | MyMsgBoxWindowClass, hwndMyMsgBox |
+| `004b1760` | `ui_MsgBoxNewCreate` | Custom message box (v2) | MyMsgBoxWindowClassNew, hwndMyMsgBoxNew |
+| `00446a40` | `ui_ToolbarInit` | Toolbar | TurnCombo |
+
+### In-engine panels — module → panel map
+
+The gameplay HUD child windows (drawn via `g_FrameBuffer` + `sprite_PutSprite`).
+Most are tag-only in the DB; the port must reproduce each as a panel:
+
+| module (seed) | panel | notes |
+|---|---|---|
+| Pc_gener.c (`0042c8b0`) | Generals panel | named `ui_GeneralsWndProc` |
+| PC_BBAR1.C (`004bad20`) | Button bar 1 | named `ui_ButtonBar1WndProc`; PC_BBAR2.C folds in here |
+| PC_UNIT1.C (`00478950`) | Unit info panel | PC_UNIT2.C folds in here; seed is a `void(HWND,int,int)` draw fn, tag-only |
+| unitbox.c (`0049a820`) | Unit box (weapon portraits) | `ui_LoadWeaponPortraits` loads weap_sml/big.lbm |
+| pc_weap.c (`004cb650`) | Weapons panel | named `ui_WeaponsWndProc` (83 fns, biggest ui module) |
+| Pc_cmdtn.c (`004cb2e0`) | Command tent | CommandTentClass; tag-only |
+| PC_TURND.C (`004c4c80`) | Turn display | TurnDisplayClass; tag-only |
+| Pc_choice.c (`00459b30`) | Choice/prompt panel | named `ui_ChoiceWndProc` |
+| toolbar.c (`00446a40`) | Toolbar | `ui_ToolbarInit` |
+| CSPUI.c (`0043c740`) | In-engine panel factory | `ui_CreateUiWindow` (0043c8d0) builds windows from a descriptor table |
+| ui.c (`00448210`) | Shared ui helpers | tag-only |
+
+### UiWindow group manager
+
+`ui_RegisterUiWindows` (`00440270`) is a second class registrar (alongside
+`main_RegisterWindowClasses` 00419de0) that manages a `UiWindow[]` table
+(`NumOfUiWindows`/`MAX_NUM_UI_WINDOWS`). `UiWindow[group].hWnd` is looked up at
+`00460490` (PC_MAINW region, render bucket) and `0049de60` (unitbox). This table
+is how the in-engine panels are addressed by group id — a Stage 4 lead for how
+the HUD panels are enumerated.
+
+## Dialog-proc registration inventory (LAB_ procs — notes only)
+
+Every `DialogBoxParamA`/`CreateDialogParamA` call site. The dialog procs are all
+`LAB_` labels **absent from `re/functions.txt`** — they cannot be annotated as
+function rows (ApplyAnnotations hard-fails on non-function addresses). Documented
+here to satisfy "every registration named or tagged." `proc-module` is the
+Ghidra module the LAB_ address falls in (screen guess); imprecise near module
+boundaries. Template = the resource dialog ID (2nd arg).
+
+| template | proc (LAB_) | kind | proc-module → screen guess | opened from |
+|---|---|---|---|---|
+| 0x95 | `LAB_0045b3c0` | modal | Pc_choice.c → choice/prompt | 004159f0 |
+| 0x96 | `LAB_0045b820` | modal | Pc_choice.c → choice/prompt | 004159f0 |
+| 0x76 | `LAB_004b4c70` | modal | DIALOG.C/terrmod region | 004159f0 |
+| 0x7c | `LAB_0047bbe0` | modal | PC_UNIT1/Pc_box → parameterized prompt (lParam=&struct) | unitsel 0044e000, PC_UNIT1 00478560 |
+| 0xc3 | `LAB_0044d8d0` | modal | unitsel.c → unit-selection dialog | 0044d990 |
+| 0xc4 | `LAB_0044d810` | modal | unitsel.c → unit-selection dialog | 0044d970 |
+| 0x67 | `LAB_004cb410` | modal | Pc_cmdtn.c → command tent (menu id 0x67) | PROCMAIN 004d03b0 |
+| 0x83 | `LAB_004d01a0` | modal | pc_weap/pc_load_save region | PROCMAIN 004d03b0 |
+| 0xa1 | `LAB_0041cca0` | modal | leadfind.c → leader/unit find | PROCMAIN 004d03b0 |
+| 0xbe | `LAB_004d3150` | modal | pc_load_save region → save/load prompt | PROCMAIN 004d03b0, Pc_battl 004d6cb0 |
+| 0xb8 | `LAB_004b5900` | modal | DIALOG.C → terrain-mod editor proc (pairs with ui_TerrainModDlg) | Pc_games 004dcee0 |
+| 0x9c | `LAB_004a06c0` | modal | (LOADINFO/drlinit region) | 00412610 |
+| 0x8d | `LAB_0046b2d0` | modeless | orgdlg/Pc_choice region | PROCMAIN 004d03b0 |
+| 0x94 | `LAB_00445cd0` | modeless | ui.c/drlgraph region (→ DAT_004f2380) | PROCMAIN 004d03b0 |
+| 0x9b | `LAB_0046fa50` | modeless | scendlg.c → scenario dialog | PROCMAIN 004d03b0 |
+| 0x9e | (next-line proc) | modeless | — | mainclik 00417010 |
+| 0x82 | `LAB_0040c680` | modeless | newscen region → network game setup | Modem03 00457da0 |
+| 0x7f | `LAB_004b5770` | modeless | DIALOG.C | 004b56a0 |
+| 0x8d | `LAB_0041a4c0` | modeless | leadfind/WINDOWS region → the startup "hModeless" dialog `DAT_005e1750` | main_WinMain 00434740 |
+
+Note the `DAT_005e1750` "hModeless" handle (skeleton lane) is reused: created by
+main_WinMain at startup (proc `LAB_0041a4c0`) and re-created several times by
+PROCMAIN (`004d03b0`) with different templates/procs (0x8d, 0x9b, 0x9e). So the
+one modeless-dialog slot hosts different context panels across game phases.
+
+## LAB_ window-class wndprocs (from Task 8 class table — notes only)
+
+`main_RegisterWindowClasses` (00419de0) registers ~14 child classes whose
+wndprocs are `LAB_` labels not in the inventory (cannot be annotated). The
+window class → wndproc → panel mapping (screen guesses by module neighborhood):
+
+| class | wndproc (LAB_) | panel |
+|---|---|---|
+| frame "Civil War Generals II" | `LAB_004cfb20` | top-level frame (gap after FUN_004cf890) |
+| Unit1WindowClass | `LAB_00478500` | unit info panel (PC_UNIT1.C) |
+| Unit2WindowClass | `LAB_0044df70` | secondary unit panel |
+| MessageBarClass | `LAB_0042c5a0` | message/status bar |
+| ButtonBar1Class | `LAB_004bac90` | button bar 1 (→ ui_ButtonBar1WndProc 004bad20?) |
+| ButtonBar2Class | `LAB_0048a080` | button bar 2 |
+| TurnDisplayClass | `LAB_004c3c10` | turn display (PC_TURND.C) |
+| CommandTentClass | `LAB_004cabf0` | command tent (Pc_cmdtn.c) |
+| GenericWindowClass / WithCursor | `LAB_0042c660` | generic panels |
+| LoadSaveClass | `LAB_004d4580` | load/save window (paired with ui_LoadSaveCreate) |
+| MyMsgBoxWindowClass | `LAB_0047c2b0` | message box (paired with ui_MsgBoxCreate) |
+| MyMsgBoxWindowClassNew | `LAB_004b1910` | message box v2 (paired with ui_MsgBoxNewCreate) |
+| GameIntroClass | `LAB_00431240` | intro-movie window (video-adjacent) |
+
+A Stage 4 port can treat each class as a panel widget; a deeper RE pass would
+need to force-promote these `LAB_` addresses to functions in Ghidra first.
+
+## Render-lane DIB handoff — RESOLVED
+
+render.md asked for the roles of the two unconfirmed WinG DIBs. The ui call
+sites confirm both:
+
+- **`g_WinGDibA` (005f4d98)** = the **DRL strategic-overview / minimap layer**.
+  Created 640×480 by `ui_DRLOverviewCreateDib` (`00431d20`, via
+  render_CreateWinGBufferGlobal); `ui_DRLOverviewWndProc` (004317e0) WM_PAINT
+  blits it at 3× (`g_MapInfo*3` × `DAT_00518634*3`) into overview HWND
+  `DAT_005e0690`. FUN_00431da0 refreshes it on private messages 0x501/0x509.
+- **`g_WinGDibB` (005f28dc)** = the **multiplayer chat panel layer**. Created
+  640×480 by `ui_ChatCreateDib` (`00461760`, via render_CreateWinGBuffer);
+  `ui_ChatWndProc` (004613d0) WM_PAINT blits a 0x1ae×0x57 (430×87) region into
+  chat HWND `DAT_005f3dd0`.
+
+Neither is the "map/unit layer" that render.md tentatively guessed — they are
+the overview and chat surfaces. render.d/globals.tsv can upgrade these two from
+`tentative` to `confirmed` on this evidence (left to the render lane; not edited
+here).
+
+## Cursor handling
+
+Two layers, split across lanes:
+
+- **Win32 standard cursors** — ui panels call `SetCursor`/`LoadCursorA` to swap
+  arrow/wait cursors: PC_BBAR1 (`004bc7c0/004bc930/004bdce0/004bde40`),
+  pc_load_save (`004d3b60/004d51d0`), the idle tick (`004d2eb0`), plus the
+  registrars (00419de0, 004311d0). `GenericWindowWithCursor` is the class variant
+  registered with an arrow cursor.
+- **In-game sprite cursor** — the custom hardware-independent mouse cursor
+  (`mouse01.lbm`/`mouse02.lbm`, `ShapeCursor`, `load_mouse_cursors`,
+  `load_mouse_cursor_areas`, `mouse.clk` hit regions) lives in **CSPMOUS1.C /
+  input lane (Task 16)**, not ui. `NumOfMouseCursors`/`NumOfMouseCursorAreas`
+  asserts at 0044f3f0/0044e5e0/0044f8f0. The ui panels register hit regions;
+  input owns the cursor sprite. Cross-lane handoff — input lane to characterize.
+
+## Key globals (ui)
+
+- `DAT_005e1750` — "hModeless" shared modeless-dialog HWND (also skeleton lane).
+- `DAT_004f2380` — second modeless dialog HWND (template 0x94).
+- `DAT_005e0690` — strategic-overview window HWND (both overview wndprocs blit here).
+- `DAT_005f3dd0` — multiplayer chat window HWND.
+- `DAT_005f44f0` — chat-active flag; when set, `ui_DRLOverviewWndProc` routes
+  keys to `ui_ChatWndProc` and main-loop accelerators are disabled (skeleton
+  called this the "accelerator-disable flag" — same global, dual meaning).
+- `DAT_005f4950` — Load/Save window HWND (LoadSaveClass, CreateWindowExA).
+
+## Open questions
+
+- The `LAB_` dialog/window procs (~30 total across both tables) resist naming
+  until force-promoted to functions in Ghidra. The registration tables above map
+  each to a template ID and a screen guess; a future pass could disassemble the
+  `LAB_` addresses, re-export, and name them then.
+- Template-ID → screen names are inferred from the proc's module neighborhood
+  and opening context; a resource-table dump (the .rc / DIALOG resources in the
+  PE) would pin them exactly. None read at the byte level here.
+- PC_UNIT2.C / PC_BBAR2.C carry no asserts and fold into the PC_UNIT1 / PC_BBAR1
+  spans (confirmed: their module-path strings have empty referencer lists); the
+  secondary panels (Unit2WindowClass `LAB_0044df70`, ButtonBar2Class
+  `LAB_0048a080`) live in those spans.
+- `ui_ButtonBar1WndProc` (004bad20) vs the registered `LAB_004bac90`: whether the
+  label thunks into the named function is unconfirmed (they are 0x90 bytes apart).
