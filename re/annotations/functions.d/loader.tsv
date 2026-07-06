@@ -29,5 +29,4 @@ address	name	subsystem	confidence	evidence
 00474dc0	loader_CountDataRows	loader	confirmed	counts data rows in a table file: fgets each line, atoi first token, counts lines where 0 < id < 1000000 (used to size table allocations before the row parsers)
 00475560	loader_GetSubField	loader	probable	returns the idx-th delimiter-split subfield of a string (delimiter passed as arg, 0x2c=',' for the comma sub-lists in .MHX/.ORG)
 004083f0	loader_ValidateWeaponRefs	loader	probable	post-load validator: asserts s_Org___d__has_a_weapon and s_Unit___d__has_a_weapon (weapon not valid for the org/unit's unittype); called by loader_ReadNscScenario after load
-00407be0	loader_ValidateUdtOrgRefs	loader	probable	post-load validator: emits s_Bad__udt_entry_found (udt with no matching org record; record deleted)
 0049a460		loader	tentative	FILES.C helper (assert s_D__gbcw_GAME_FILES_C); thin wrapper over 004e3a00/00485380, exact role (checked open / bounds) not pinned
