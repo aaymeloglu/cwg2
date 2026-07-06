@@ -240,3 +240,16 @@ Two layers, split across lanes:
   cache — left `unknown` for Phase 3 util triage.) (scendlg.c proper,
   0046f340/004706c0, stays `ui`: it has the real scenario-select/edit dialog
   controls.)
+- **Task 19 reclassifications (format-lead sweep):** 11 formerly tag-only ui
+  rows changed hands or gained names while resolving scf.md/udt.md/tmd.md
+  leads. Six left ui.tsv for their owning lanes: `00430da0`
+  (campaign_ComputeBattleOutcome, Pc_gener.c span → `campaign`),
+  `00471a30`/`00471b30` (the `.FTD` raw-blob readers → `loader`),
+  `004c0320`/`004c0750`/`004c0970` (reinforcement arrival / battle-end check /
+  per-turn unit reset, PC_BBAR1.C span → `state`). Five scenario-editor
+  scendlg.c rows stayed `ui` but were named: `ui_ScenEditCountTurns`
+  (`004702d0`), `ui_ComputeTotalTurns` (`00470410`),
+  `ui_ScenEditInitNewScenario` (`00470e70`), `ui_ScenEditApplySettings`
+  (`00470f90`), `ui_FillTurnTimeCombo` (`004717a0`) — evidence for scf.md's
+  ftime/ltime and 0-based date encodings. terrmod.c's `004b4f40` (tagged via
+  the combat lane) was also named `ui_TerrainModDlgApply` (tmd.md/mhx.md).

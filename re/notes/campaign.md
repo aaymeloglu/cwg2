@@ -206,3 +206,6 @@ finding needs the install-tree verification below first).
   tentative; affects only the multi-token pick order.
 - Echelon 99999 sentinel (00408b70) untouched here — Phase 3/Task 19 as
   planned; the .BTL 99999 is unrelated (end-battle-text id sentinel).
+  (Since resolved in Task 19 — see udt.md/org.md: the field is a plain
+  UNITTYPE id, no sentinel fallthrough; the "echelon sentinel" reading was
+  refuted.)

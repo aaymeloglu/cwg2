@@ -41,7 +41,7 @@ cross-references (unit→org/unittype/weapon/leader) into array indices.
 | `.UDT` | `loader_ReadUdtUnits` `00405ff0` | confirmed | 35 fields; str 2/3; field 16 6-digit split (udt.md). Task 18 flip: `00407be0` is the write-side per-save .UDT emitter (`save_WriteUdtUnits`, see [campaign.md](campaign.md)), not a post-load validator; "Bad .udt entry found" is the write-time skip of units with unresolvable org ids |
 | `.LDR` | `loader_ReadLdrLeaders` `00407040` | confirmed | 19-col file, engine reads 18 (field 18 unused) (ldr.md) |
 | `.ORG` | `loader_ReadOrgChart` `00406580` | confirmed | 25 fields; leaderPool int[4] at field 19 (org.md) |
-| `.FTD` | — | not found | freeform text; ftd.md notes no structured loader — the game reads it as a raw text blob into a UI text box (scenario/campaign long description), no field parser exists |
+| `.FTD` | `loader_ReadFtdTextScenario` `00471b30` (+ campaign-dir sibling `loader_ReadFtdTextCampaign` `00471a30`) | confirmed | raw-blob readers, located and named in Task 19 (rows reclaimed from ui.tsv): whole file read into a NUL-terminated blob at scenario-info +0x82c — still no field parser, by design (ftd.md) |
 | `.OVW` | — (render/sprite lane) | deferred | PCX thumbnail; decoded by the shared image decoder (Task 11), not a loader-lane byte parser. Anchor for Task 11: the `.OVW` filename is carried by the `overview=` key (read at `004d3ff0`, also `.SAF`/`.CMP`); the only `%s.ovw` string ref is in `loader_DeleteScenarioFiles` (`004d53f0`, cleanup). No direct PCX load site found in the loader lane — Task 11 to locate via the `overview=` value / PCX signature |
 | `.CMP` | `loader_ReadCmpCampaign` `004a6980` | confirmed | campaign/fullname/database(→.BTL)/portrait(→.MRT) keys (cmp.md) |
 | `.BTL` | campaign lane `004a6590`/`004a6810` | confirmed | battle-outcome table; named in Task 18: `campaign_ReadBtlNextBattle`/`campaign_ReadBtlFirstBattle` (see [campaign.md](campaign.md)) |
@@ -53,7 +53,9 @@ cross-references (unit→org/unittype/weapon/leader) into array indices.
 **Acceptance:** every INDEX.md format has a row. 12 formats have a confirmed
 loader-lane byte parser; `.SAF` reuses the `.SCF` parser; `.BTL`/`.SAV` are
 located but left to the campaign/save lane (Task 18); `.OVW`/`.MRT` are image
-decodes owned by render/sprite (Task 11); `.FTD` has no field parser by design.
+decodes owned by render/sprite (Task 11); `.FTD`'s raw-blob readers were
+located and named in Task 19 (`00471b30`/`00471a30`) — it still has no field
+parser, by design.
 
 ### SPREAD/*.TXT per-table parsers (all called by `004a0de0`)
 
@@ -133,14 +135,28 @@ Assert strings confirm `gUnitDataTable`, `gOrgTable`, `gUnitTypeTable`,
   unresolved placeholders, matching the docs' "engine-side echelon constants"
   hypothesis. Next: find where a *later* consumer special-cases the 99999
   org index vs. a real one (top-level command nodes).
+  **Resolved in Task 19 — see udt.md/org.md; the mechanism described above is
+  refuted.** The field is not `parentOrgId` at all: `.ORG` field 3 / `.UDT`
+  field 4 are the node's/unit's **`UNITTYPE.TXT` id**, resolved by a plain
+  linear search against `g_UnitTypeTable` only (no org fallback, no constant
+  table, no 99999 fallthrough — every shipped value resolves). The real
+  command chain is `.ORG` fields 15-17 (corps/division/brigade org ids); the
+  Stage 2 "partial org resolution" was the org/leader id-space overlap.
 - **UDT movement-points (udt.md field 15 lead):** the resolver copies the
   unit's weaponId → weapon index; a follow-on pass (not in this lane) likely
   reads `WEAPON.UnitType → UNITTYPE.MP` to seed current MP — trace consumers of
   `g_WeaponTable`/`g_UnitTypeTable` indices stored on the unit.
+  **Resolved in Task 19 — see udt.md:** field 15 = `movePoints` (current MP);
+  the per-turn refresh reads `UNITTYPE.MP` via the unit's resolved unit-type
+  index (`004c0970`), and the movement path spends it (`00498220`).
 - **`.SCF` first_player / date base (scf.md):** `loader_ReadScfMetadata`
   stores `first_player`, `ftime`/`ltime` raw. The `TURNTIME.TXT` table
   (`loader_ReadTurnTimeTable` `00470580` → `007d0cec`) is the lookup that would
   pin `ftime`'s numeric base — trace who indexes `007d0d10` by a turn's time.
+  **Resolved in Task 19 — see scf.md:** `ftime`/`ltime` are decimal (`_atoi`),
+  0-based `TURNTIME.TXT` row indices; `first_player` code-confirmed
+  0 = Confederate (`00405080`/`004bf710` seed `g_CurrentPlayer`, header order
+  `00401c40`).
 - **`.BTL` value column / campaign branching (btl.md):** resolved in Task 18
   (campaign lane, `004a6590`/`004a6810`): the value column is an
   `End_battle_text` `.TXT` id and `99999` = none — see [campaign.md](campaign.md).

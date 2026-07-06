@@ -33,7 +33,7 @@
 
 ## Pinned this stage: `parentOrgId`, `weaponId`, `leaderId`, `leaderPool`
 
-All four are exact, corpus-wide, per-row referential-integrity checks in `engine/tests/corpus_gamedata_test.cpp` ("corpus: UDT/LDR/ORG parse; unit references resolve"). `weaponId` and `leaderId` mirror the same joins already pinned on `.UDT`/`.LDR`; `parentOrgId` and `leaderPool` are new findings this stage, detailed below.
+All four are exact, corpus-wide, per-row referential-integrity checks in `engine/tests/corpus_gamedata_test.cpp` ("corpus: UDT/LDR/ORG parse; unit references resolve"). `weaponId` and `leaderId` mirror the same joins already pinned on `.UDT`/`.LDR`; `parentOrgId` and `leaderPool` are new findings this stage, detailed below. (Stage 3 note: `parentOrgId` was since **re-identified as `unitTypeId`** — the Stage 2 join was correct as a value-domain fact but the field is not a parent reference; see the field-3 table row and "the echelon-id finding — resolved" below. The section header keeps the Stage 2 name as the historical record.)
 
 ### The echelon-id finding — resolved (Stage 3)
 

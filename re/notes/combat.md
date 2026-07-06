@@ -12,8 +12,11 @@ engines share one math library:
   wrapper entries.
 - **drlform.c** (`00461ed0`+) — **DRL fire-power recompute** (`DRL_f_fire_power_*`),
   *not* "formations" as clusters.md guessed. Placed, not fully mapped.
-- **drllos.c** (`00433440`) line-of-sight, **terrmod.c** (`004b4f40`) terrain
-  mods — placed as module-seed tags only.
+- **drllos.c** (`00433440`) line-of-sight — placed as a module-seed tag only.
+- **terrmod.c** (`004b4f40`) — was a module-seed tag; named in Task 19 as
+  `ui_TerrainModDlgApply` (the scenario editor's terrain-mod apply: writes
+  `g_TerrainMods[gCurTerrMod]` from 5 edit controls and stamps the hex's
+  terrmod-index slot — see tmd.md/mhx.md field 16).
 
 Addresses/paraphrase only; no decompiled bodies. Rows in
 `functions.d/combat.tsv`, `globals.d/combat.tsv`, `comments.d/combat.tsv`.
