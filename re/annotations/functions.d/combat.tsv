@@ -49,3 +49,4 @@ address	name	subsystem	confidence	evidence
 00461ed0		combat	tentative	drlform.c module seed; module holds DRL_f_fire_power_* recompute/display variants (parallel to FORMULA.C), not "formations" as clusters.md guessed
 00433440		combat	tentative	drllos.c module seed (line-of-sight); path assert D:\Gbcw\Game\drllos.c
 004b4f40		combat	tentative	terrmod.c module seed (terrain combat modifiers); anchor "terrmod="
+00498220	combat_WalkMovePathSpendMp	combat	probable	path walker between combatrl.c and pattsupp.c spans: iterates a hex path, per step charges the unit's movement points +0xa0 with the terrain move cost from 00414e30 (cost slot +0x10, fallback +0x18; abort check vs +0x14), then restores/settles +0xa0; callers are newai.c order executors (00438780/00438aa0/00439780..). Evidence for udt.md col 15 = movePoints spend path

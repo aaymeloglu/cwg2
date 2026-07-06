@@ -32,3 +32,5 @@ address	name	subsystem	confidence	evidence
 00475560	loader_GetSubField	loader	probable	returns the idx-th delimiter-split subfield of a string (delimiter passed as arg, 0x2c=',' for the comma sub-lists in .MHX/.ORG)
 004083f0	loader_ValidateWeaponRefs	loader	probable	post-load validator: asserts s_Org___d__has_a_weapon and s_Unit___d__has_a_weapon (weapon not valid for the org/unit's unittype); called by loader_ReadNscScenario after load
 0049a460		loader	tentative	FILES.C helper (assert s_D__gbcw_GAME_FILES_C); thin wrapper over 004e3a00/00485380, exact role (checked open / bounds) not pinned
+00475120	loader_UnpackUnitHexPos	loader	probable	decodes unit hexId (+0x8c, col*100+row) into the (col,row) pair at +0x90/+0x94 via the checked splitter 00484700; called per row by loader_ReadUdtUnits before the occupancy-list registration. Evidence for udt.md col 12 = hexId
+00475530	util_HexIdToColRow	util	probable	generic hex-id splitter: *col = id/100, *row = id%100 -- the .MHX field-0 encoding (mhx.md); callers across movement/ai/ui (00436ba0, 00438030, 004c0320, ...)
