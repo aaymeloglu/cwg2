@@ -18,3 +18,9 @@ address	name	type	confidence	evidence
 005f4168	g_FontSheetAlt	void *	confirmed	font5.lbm decode buffer (source for ~7 font atlases) allocated/filled by render_LoadFonts
 005e1770	g_HexFlagGrid	void *	probable	per-hex display flag/attribute grid (7-byte stride, 0x32 cols) walked by sprite_AnimateHexOverlays and render_DrawHexGridOverlay
 005f44b0	g_AnimSpriteSheets	void *	tentative	array of animation sprite-sheet pointers indexed idx/0x48 (72 frames per sheet) by sprite_AnimateHexOverlays
+0058f1c0	g_TileCellsFull	void *	confirmed	1296-entry (18 pages x 9x8 grid) tile-cell record array, 0x28 bytes/record, for the 70x60 full hex tiles; registered by render_LoadHexTiles, standalone pixel copy published at +0x24 by render_ExtractTileSprite, drawn by render_DrawMapHex via render_DrawTileCell
+0059bc40	g_TileCellsHalf	void *	confirmed	35x30 half-tile sibling of g_TileCellsFull (starts exactly 1296*0x28 bytes after it); registered by render_LoadHexTiles, drawn by render_DrawMapHexHalf
+005a8cf0	g_HexSheetPtrs	void *[18]	confirmed	18 pointers to decoded 640x480 (0x4b000-byte) hex%d.lbm/nhex%d.lbm terrain sheets (render_LoadHexTiles, render_ReloadTileSprite); freed after sprite extraction in game mode
+005a8ae0	g_HalfSheetPtrs	void *[18]	confirmed	18 pointers to decoded 320x240 (0x12c00-byte) half%d.lbm/nhalf%d.lbm sheets; same lifecycle as g_HexSheetPtrs
+004f2078	g_ZoomHalfFlag	int	tentative	when set, render_DrawMapHex dispatches to render_DrawMapHexHalf (35x30 half tiles) — zoomed-out map-view flag
+005155a0	g_TerrainModCells	void *	tentative	72-record (0x28-byte) sprite-cell array drawn per hex by render_DrawMapHex, indexed by the hex record's terrModIdx dword 0x25 (006363d4, range 0-71 — mhx.md field 16): terrain-modifier overlay graphics

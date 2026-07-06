@@ -109,6 +109,27 @@ sheet and whose `+0x60` flag is set, runs a per-tile post-process (`FUN_004422c0
 shadow/mask generation — tag-only for now). So TILEINFO's role is *tile
 selection / attributes*, and the geometry is the fixed 70×60 grid.
 
+> **Refined in Task 20** (docs/formats/tileinfo.md is now the authoritative
+> account; original paragraph above kept for the record): the geometry *is* the
+> fixed 9×8 grid of 70×60 cells (35×30 for `half%d.lbm`), but TILEINFO's
+> `Page/X/Y` columns (row `+4/+8/+0xc`) are each tile id's **cell-grid
+> address** — `cellIndex = (Page*9 + X)*8 + Y` into `g_TileCellsFull`
+> (0058f1c0) / `g_TileCellsHalf` (0059bc40) — so the table does pick which
+> rectangle a tile draws from. `+4` is the sheet **page** (file
+> `hex{Page+1}.lbm`), not a "terrain group". The `FUN_004422c0` post-process is
+> **sprite extraction**, not shadow/mask generation: `render_ExtractTileSprite`
+> copies the cell into a standalone buffer (70×60 → row `+0x6c`, 35×30 →
+> `+0x68`) published into the cell record's `+0x24` draw pointer, after which
+> game mode frees the decoded sheets — draws (`render_DrawMapHex` 00442890 →
+> `render_DrawTileCell` 00443730) only ever touch the extracted copies. The
+> `+0x60` flag is the map-usage selection set by pattern.c `004128b0`
+> (ai-lane span) from the 100×100 `g_MapHexGrid`. Newly named:
+> `render_ExtractTileSprite` 004422c0, `render_DrawMapHex` 00442890,
+> `render_DrawMapHexHalf` 00442ec0, `render_DrawTileCell` 00443730,
+> `render_CopyPixelRect` 00443940 (+ transparent twin 004437d0),
+> `render_FreeUnusedTileSprites` 00441c60, `render_ReloadTileSprite` 00441f70,
+> `render_ComposeAnimTileCell` 00442c70.
+
 Unit direction sprites: `sprite_LoadUnitSprites` builds a per-direction set from
 `north%d.lbm`/`N%d.lbm`/`south%d.lbm`/`S%d.lbm` (4 facings) into a 0x4b000
 scratch buffer.
@@ -120,18 +141,24 @@ glyph pixel-pointers into the sheet.
 
 ## Open questions / leads
 
-- **Task 20 (TILEINFO lead):** confirm the exact `g_TileInfoTable` row layout
-  and what `+0x60`/`FUN_004422c0` produces (likely shadow or transparency masks
-  keyed per tile). The 70×60 full-hex-tile geometry should be cross-checked
-  against the half tiles: the second loop in `render_LoadHexTiles` (00441cc0)
-  allocates 0x12c00-**byte** (76800 = 320×240) half-tile sheet buffers — note
-  this differs from the 0x12c00-**dword** (307200-byte = 640×480) frame copy in
-  render_LoadMainScreen, so the same constant means half-res here; the half-tile
-  per-cell dimensions still need to be read out separately.
+- **Task 20 (TILEINFO lead): resolved** — see the Task 20 refinement note above
+  and docs/formats/tileinfo.md for the full row layout (all 16 columns →
+  offsets), the `(Page*9+X)*8+Y` cell mapping, and pixel verification. The
+  half-tile question is closed: cells are 35×30 (0x23×0x1e, 9×8 grid over the
+  320×240 half sheets). Still open from that trace: row field `+0x64` (zeroed
+  at load, writer unfound) and the per-digit semantics of the 7-digit pattern
+  columns (pattern.c matcher `00411fb0` characterized at mechanism level only).
 - **Hex→screen mapping** `FUN_00484800` (used by `sprite_AnimateHexOverlays` to
   place per-hex sprites, alongside `FUN_00484700`) — the map-coordinate → pixel
   transform; a state-lane / Task 20 target for pinning scroll offset and hex
-  layout math.
+  layout math. *Task 20 partial read:* it does no hex math at all — with a
+  scenario loaded it returns **precomputed per-hex screen coordinates** stored
+  in the `g_MapHexGrid` record (x @ hex `+0x64` = 006363a4, y @ `+0x68` =
+  006363a8) minus a scroll offset (`DAT_005f414c`, x) and a y term
+  `DAT_005f39a0*DAT_005e068c*-2 + DAT_005e05e0`; pre-scenario it uses the
+  `g_HexFlagGrid`-adjacent 7-dword records at 005e1760/005e1764. Who fills the
+  per-hex coordinates (and the scroll globals' owners) remains a state-lane
+  target.
 - **g_FrameBuffer → g_WinGCompositeDib** copy/alias step is not yet located
   (present blits the DIB, but composition writes the software buffer).
 - Roles of the two unnamed WinG DIBs (005f4d98, 005f28dc) — likely the map and
@@ -140,5 +167,12 @@ glyph pixel-pointers into the sheet.
 - `render_DrawHexGridOverlay` (00451ea0) is tentative — DISPLAY.C is a 53-fn
   module and only its overlay entry is characterized here; the main map
   compositor within DISPLAY.C/drldisp.c (004b72f0) is tag-only.
-- The tag-only rows (`004b72f0` drldisp seed, `004422c0` tile post-process,
-  `004d5550` glyph helper) mark cluster membership pending a deeper read.
+- The tag-only rows (`004b72f0` drldisp seed, `004d5550` glyph helper) mark
+  cluster membership pending a deeper read (`004422c0` was named
+  `render_ExtractTileSprite` in Task 20).
+- *Task 20 side observations for other lanes:* `.MHX` field 3 (`list3`,
+  mhx.md "hidden/alternate tiles") is drawn by `render_DrawMapHex` as up to 4
+  stacked **overlay tiles** per hex (resolved row idxs at hex `+0x20..`); and
+  the hex terrain-mod index (mhx.md field 16) selects a sprite from a separate
+  72-cell array `g_TerrainModCells` (005155a0) drawn after the overlays — its
+  filler (likely a mapbits.lbm cut) is not yet located.

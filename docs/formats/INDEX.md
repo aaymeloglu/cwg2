@@ -22,6 +22,7 @@ Status legend: **parsed ✓** = the loader handles every corpus file without err
 | `.MRT` | 21 | [mrt.md](mrt.md) | parsed ✓, semantics: full (structural — campaign-overview image) |
 | `.SAV`/`.SAF`/`.CPS` | 2 saves | [sav.md](sav.md) | parsed ✓, semantics: full (`.SAV`, `.CPS`); partial (`.SAF` session-state keys enumerated, not exhaustively verified — only 2 samples) |
 | `SPREAD/*.TXT` | 13 | [spread.md](spread.md) | parsed ✓, semantics: full (8/13: BRANCH, RANK, UNITTYPE, WEAPON, TILEINFO, TRANSFX, TERRFX, CAMPAIGN); structural (5/13: MUSIC/SOUNDFX/VIDEO are not real tabular data; TERRMOD/TURNTIME headerless) |
+| `SPREAD/TILEINFO.TXT` | 1 | [tileinfo.md](tileinfo.md) | parsed ✓, semantics: full (16/16 cols; sprite-cell mapping `(Page*9+X)*8+Y` + load/extract/draw pipeline code-pinned Stage 3, pixel-verified) |
 | `Data.dat` | 1 | [data-dat.md](data-dat.md) | parsed ✓ (generic INI), semantics: full for the keys; `.scn` link resolved Stage 3 (binary container), on-disk `.scn` provenance still open |
 
 ## Fields/columns newly pinned this stage (Task 9)
