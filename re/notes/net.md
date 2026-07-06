@@ -149,7 +149,8 @@ protocol over `g_ModemPort` (leaked name `modem_port`, `00518330`).
   tag-only rows from the DIALOG.C span estimate; only the four functions the
   record transport calls were dispute-moved here. Phase 3 should re-tag the
   rest as a block once the cluster's exact extent is walked (SIGS lobby
-  internals are protocol-boundary material either way).
+  internals are protocol-boundary material either way). (Resolved in Task 21:
+  the remaining 8 rows `004b64d0`–`004b6970` dispute-moved ui→net as a block.)
 - `net_SendRecord` mode 4 sends nothing while receive handles 3 and 4 alike —
   presumed host/guest asymmetry, unverified (protocol boundary).
 - Dispatcher case 8 edits a dialog item (0x41d) with received text (player

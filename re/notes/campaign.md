@@ -170,7 +170,8 @@ state_ProcessMenuCommand) also feeds this family.
   0049e070–0049e190 — the "unitbox.c module span" label was wrong there, the
   Saveload.c assert (004fac68) shows unitbox.c ends before 0049e070. The 17
   remaining unknown-span rows got their stale "parked pending Task 18" note
-  replaced (they are shared misc utils, Phase 3 triage).
+  replaced (they are shared misc utils, Phase 3 triage; done in Task 21 —
+  re-tagged util).
 
 **Format docs deliberately not updated:** the btl.md (value column, #BattleN
 markers) and data-dat.md (`.scn`) resolutions are recorded here only; the

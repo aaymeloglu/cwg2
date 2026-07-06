@@ -237,7 +237,8 @@ Two layers, split across lanes:
   [campaign.md](campaign.md): the three campaign name-token helpers
   `00474470`/`004744b0`/`00474540` were reclaimed to `campaign`; the remaining
   17 rows are shared misc utils — dean.log writers, parity/rounding, dlg-item
-  cache — left `unknown` for Phase 3 util triage.) (scendlg.c proper,
+  cache — left `unknown` for Phase 3 util triage; triaged unknown→util in
+  Task 21.) (scendlg.c proper,
   0046f340/004706c0, stays `ui`: it has the real scenario-select/edit dialog
   controls.)
 - **Task 19 reclassifications (format-lead sweep):** 11 formerly tag-only ui

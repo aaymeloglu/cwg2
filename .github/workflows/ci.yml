@@ -30,5 +30,5 @@ jobs:
         run: python3 -m unittest discover -s re/scripts -v
       - name: Annotation DB lint
         run: python3 re/scripts/LintAnnotations.py re/annotations
-      - name: Annotation coverage report (informational)
-        run: python3 re/scripts/CheckCoverage.py re/functions.txt re/annotations > coverage.txt; head -5 coverage.txt
+      - name: Annotation coverage gate (strict)
+        run: python3 re/scripts/CheckCoverage.py re/functions.txt re/annotations --strict
