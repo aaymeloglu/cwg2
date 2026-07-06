@@ -39,22 +39,22 @@ class TestLint(LintFixture):
     def test_bad_address_rejected(self):
         self.write("functions.d/a.tsv", HEADER_F +
                    "0x401000\tloader_X\tloader\tconfirmed\tevidence\n")
-        self.assertTrue(any("address" in p for p in lint(self.ann)))
+        self.assertTrue(any("bad address" in p for p in lint(self.ann)))
 
     def test_unknown_subsystem_rejected(self):
         self.write("functions.d/a.tsv", HEADER_F +
                    "00401000\t\trender\ttentative\t\n")
-        self.assertTrue(any("subsystem" in p for p in lint(self.ann)))
+        self.assertTrue(any("unknown subsystem" in p for p in lint(self.ann)))
 
     def test_named_function_requires_evidence(self):
         self.write("functions.d/a.tsv", HEADER_F +
                    "00401000\tloader_X\tloader\tconfirmed\t \n")
-        self.assertTrue(any("evidence" in p for p in lint(self.ann)))
+        self.assertTrue(any("lacks evidence" in p for p in lint(self.ann)))
 
     def test_bad_confidence_rejected(self):
         self.write("functions.d/a.tsv", HEADER_F +
                    "00401000\t\tloader\tmaybe\t\n")
-        self.assertTrue(any("confidence" in p for p in lint(self.ann)))
+        self.assertTrue(any("bad confidence" in p for p in lint(self.ann)))
 
     def test_duplicate_address_across_fragments_rejected(self):
         self.write("functions.d/a.tsv", HEADER_F + "00401000\t\tloader\ttentative\t\n")
@@ -71,15 +71,62 @@ class TestLint(LintFixture):
     def test_bad_name_shape_rejected(self):
         self.write("functions.d/a.tsv", HEADER_F +
                    "00401000\tloader X\tloader\tconfirmed\tev\n")
-        self.assertTrue(any("name" in p for p in lint(self.ann)))
+        self.assertTrue(any("bad name" in p for p in lint(self.ann)))
 
     def test_bad_comment_kind_rejected(self):
         self.write("comments.d/a.tsv", HEADER_C + "00401000\tbanner\thi\n")
-        self.assertTrue(any("kind" in p for p in lint(self.ann)))
+        self.assertTrue(any("bad kind" in p for p in lint(self.ann)))
 
     def test_wrong_header_rejected(self):
         self.write("functions.d/a.tsv", "addr\tname\n00401000\tx\n")
         self.assertTrue(any("header" in p for p in lint(self.ann)))
+
+    def test_duplicate_comment_kind_at_address_rejected(self):
+        self.write("comments.d/a.tsv", HEADER_C + "00401000\tplate\tfirst\n")
+        self.write("comments.d/b.tsv", HEADER_C + "00401000\tplate\tsecond\n")
+        self.assertTrue(any("duplicate comment" in p for p in lint(self.ann)))
+
+    def test_different_comment_kinds_at_same_address_allowed(self):
+        self.write("comments.d/a.tsv", HEADER_C +
+                   "00401000\tplate\tone\n" +
+                   "00401000\teol\ttwo\n")
+        self.assertEqual(lint(self.ann), [])
+
+    def test_function_name_without_subsystem_prefix_rejected(self):
+        self.write("functions.d/a.tsv", HEADER_F +
+                   "00401000\tReadUdt\tloader\tconfirmed\tev\n")
+        self.assertTrue(any("prefix" in p for p in lint(self.ann)))
+
+    def test_function_name_prefix_mismatching_tag_rejected(self):
+        self.write("functions.d/a.tsv", HEADER_F +
+                   "00401000\tcombat_ReadUdt\tloader\tconfirmed\tev\n")
+        self.assertTrue(any("prefix" in p for p in lint(self.ann)))
+
+    def test_seed_style_crt_row_passes(self):
+        # Mirrors the real seed fragment: a named crt function whose name
+        # carries the crt_ prefix.
+        self.write("functions.d/a.tsv", HEADER_F +
+                   "004e1270\tcrt_WinMainCRTStartup\tcrt\tconfirmed\t"
+                   "PE entry point per Ghidra auto-analysis\n")
+        self.assertEqual(lint(self.ann), [])
+
+    def test_extra_tab_reports_column_count(self):
+        self.write("functions.d/a.tsv", HEADER_F +
+                   "00401000\tloader_X\tloader\tconfirmed\tev\textra\n")
+        self.assertTrue(any("columns" in p for p in lint(self.ann)))
+
+    def test_non_utf8_fragment_reported_not_crash(self):
+        with open(os.path.join(self.ann, "functions.d", "a.tsv"), "wb") as f:
+            f.write(HEADER_F.encode("utf-8") +
+                    b"00401000\t\tloader\ttentative\t\xff\n")
+        problems = lint(self.ann)
+        self.assertTrue(any("a.tsv" in p and "decode" in p for p in problems),
+                        problems)
+
+    def test_missing_fragment_directory_reported(self):
+        os.rmdir(os.path.join(self.ann, "globals.d"))
+        self.assertTrue(any("missing" in p and "globals.d" in p
+                            for p in lint(self.ann)))
 
     def test_unterminated_quote_in_evidence_does_not_swallow_next_row(self):
         # Fields are raw tab-separated text, not CSV-quoted. An unbalanced
@@ -92,7 +139,7 @@ class TestLint(LintFixture):
                    '00401000\tloader_ReadUdt\tloader\tconfirmed\t"unterminated quote in evidence\n' +
                    '0x401260\t\tcombat\ttentative\t\n')
         problems = lint(self.ann)
-        self.assertTrue(any("address" in p for p in problems), problems)
+        self.assertTrue(any("bad address" in p for p in problems), problems)
 
 
 if __name__ == "__main__":

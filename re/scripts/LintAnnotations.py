@@ -2,7 +2,8 @@
 """Validate the annotation DB (re/annotations/) without Ghidra or the exe.
 
 Checks TSV headers/shape, address format, cross-fragment address and name
-uniqueness, subsystem tags against subsystems.txt, confidence vocabulary,
+uniqueness, per-(address, kind) comment uniqueness, subsystem tags against
+subsystems.txt, subsystem-prefixed function names, confidence vocabulary,
 evidence-required-for-named-rows, and comment kinds.
 
 Usage: python3 re/scripts/LintAnnotations.py <annotations_dir>
@@ -26,27 +27,35 @@ COMMENT_HEADER = ["address", "kind", "comment"]
 
 def read_tsv(path, expected_header, problems):
     rows = []
-    with open(path, newline="") as f:
-        # QUOTE_NONE: fields are tab-separated raw text, not CSV-quoted;
-        # a literal '"' in evidence/comment text must not be treated as a
-        # quote-run delimiter.
-        reader = csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE)
-        header = next(reader, None)
-        if header != expected_header:
-            problems.append("%s: header %r, want %r" % (path, header, expected_header))
-            return rows
-        for lineno, row in enumerate(reader, start=2):
-            if len(row) != len(expected_header):
-                problems.append("%s:%d: %d columns, want %d"
-                                % (path, lineno, len(row), len(expected_header)))
-                continue
-            rows.append((path, lineno, dict(zip(expected_header, row))))
+    try:
+        with open(path, newline="", encoding="utf-8") as f:
+            # QUOTE_NONE: fields are tab-separated raw text, not CSV-quoted;
+            # a literal '"' in evidence/comment text must not be treated as a
+            # quote-run delimiter.
+            reader = csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE)
+            header = next(reader, None)
+            if header != expected_header:
+                problems.append("%s: header %r, want %r"
+                                % (path, header, expected_header))
+                return rows
+            for lineno, row in enumerate(reader, start=2):
+                if len(row) != len(expected_header):
+                    problems.append("%s:%d: %d columns, want %d"
+                                    % (path, lineno, len(row), len(expected_header)))
+                    continue
+                rows.append((path, lineno, dict(zip(expected_header, row))))
+    except UnicodeDecodeError as e:
+        problems.append("%s: cannot decode as UTF-8: %s" % (path, e))
     return rows
 
 
 def fragments(ann_dir, subdir, expected_header, problems):
     rows = []
-    for path in sorted(glob.glob(os.path.join(ann_dir, subdir, "*.tsv"))):
+    frag_dir = os.path.join(ann_dir, subdir)
+    if not os.path.isdir(frag_dir):
+        problems.append("%s: missing fragment directory" % frag_dir)
+        return rows
+    for path in sorted(glob.glob(os.path.join(frag_dir, "*.tsv"))):
         rows.extend(read_tsv(path, expected_header, problems))
     return rows
 
@@ -89,6 +98,10 @@ def lint(ann_dir):
         if row["subsystem"] not in subsystems:
             problems.append("%s:%d: unknown subsystem %r"
                             % (path, lineno, row["subsystem"]))
+        if row["name"] and not row["name"].startswith(row["subsystem"] + "_"):
+            problems.append("%s:%d: name %r lacks subsystem prefix %r"
+                            % (path, lineno, row["name"],
+                               row["subsystem"] + "_"))
 
     seen_names = {}
     for path, lineno, row in func_rows + glob_rows:
@@ -100,12 +113,20 @@ def lint(ann_dir):
         else:
             seen_names[row["name"]] = "%s:%d" % (path, lineno)
 
+    seen_comments = {}
     for path, lineno, row in comment_rows:
         where = "%s:%d" % (path, lineno)
         if not ADDR_RE.match(row["address"]):
             problems.append("%s: bad address %r" % (where, row["address"]))
         if row["kind"] not in KINDS:
             problems.append("%s: bad kind %r" % (where, row["kind"]))
+        key = (row["address"], row["kind"])
+        if key in seen_comments:
+            problems.append("%s: duplicate comment (%s %s, also %s)"
+                            % (where, row["kind"], row["address"],
+                               seen_comments[key]))
+        else:
+            seen_comments[key] = where
 
     return problems
 

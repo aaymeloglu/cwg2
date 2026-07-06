@@ -13,7 +13,8 @@ gitignored Ghidra project — is the durable Stage 3 artifact.
   - `address`: 8 lowercase hex digits, as in `re/functions.txt`.
   - `name`: empty (tag-only row) or `<subsystem>_<CamelCase>`, e.g.
     `loader_ReadUdtFile`, `combat_ResolveAttack`. `crt`/`thunk` functions
-    are never renamed.
+    are generally left with their Ghidra names; rename only high-value
+    anchors (e.g. the CRT entry point).
   - `confidence`: `confirmed` | `probable` | `tentative`.
   - `evidence`: **required when `name` is non-empty.** The string xref,
     import call, constant, or docs/formats field-offset match justifying
@@ -24,7 +25,8 @@ gitignored Ghidra project — is the durable Stage 3 artifact.
   (`kind`: `plate` | `pre` | `eol`).
   Fields must not contain raw tabs; in `comment`, `\n` becomes a newline
   (`\\n` for a literal backslash-n).
-- Addresses must be unique across all fragments of a directory; non-empty
+- Addresses must be unique across all fragments of `functions.d/` and of
+  `globals.d/`; comments are unique per (`address`, `kind`). Non-empty
   names must be unique across `functions.d/` + `globals.d/`.
 
 ## Commands
