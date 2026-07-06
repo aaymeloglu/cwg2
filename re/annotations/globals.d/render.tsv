@@ -1,0 +1,20 @@
+address	name	type	confidence	evidence
+005f4170	g_FrameBuffer	void *	confirmed	640x480x8bpp software composite framebuffer; mainscrn copied in by render_LoadMainScreen (0x12c00 dwords) and sprites drawn into it by sprite_AnimateHexOverlays via sprite_PutSprite
+005f4dd8	g_WinGCompositeDib	void *	probable	WinG DIB used as the blit SOURCE in render_PresentFrame/render_PresentRect; one of the five DIBs palette-set by render_SetPalette
+005e01b4	g_WinGScreenDib	void *	probable	WinG DIB used as the present DESTINATION (screen side) in render_PresentFrame; palette-set by render_SetPalette
+005f451c	g_WinGOverviewDib	void *	probable	WinG DIB blitted to the overview window (DAT_00516c2c) by render_PresentOverview; palette-set by render_SetPalette
+005f4d98	g_WinGDibA	void *	tentative	one of the five WinG DIBs receiving WinGSetDIBColorTable in render_SetPalette; specific role (map/unit layer) unconfirmed
+005f28dc	g_WinGDibB	void *	tentative	one of the five WinG DIBs receiving WinGSetDIBColorTable in render_SetPalette; specific role unconfirmed
+005f4e6c	g_Palette	HPALETTE	confirmed	logical palette created by render_SetPalette (CreatePalette), selected+realized by render_RealizePalette, color-cycled by render_CyclePalette
+005f494c	g_WinGStockBitmap	HGDIOBJ	probable	default GDI bitmap returned by SelectObject in render_CreateWinGBufferGlobal (kept to restore on teardown)
+00516c24	g_FrameStride	int	confirmed	active framebuffer scanline stride selected by render_RowByteOffset: 0x280 (640, screen) or 100 (overview)
+005f44e4	g_StretchMode	int	probable	when non-zero render_PresentFrame uses WinGStretchBlt to window size instead of a 1:1 WinGBitBlt
+005e05ec	g_PresentWidth	int	tentative	WinGStretchBlt target width in render_PresentFrame (window client width)
+005e060c	g_PresentHeight	int	tentative	WinGStretchBlt target height in render_PresentFrame (window client height)
+00516c2c	g_OverviewHwnd	HWND	probable	overview window handle; GetDC target in render_PresentOverview
+005f2908	g_OverviewImageBuf	void *	probable	overview.lbm/novrview.lbm decode target in render_LoadOverviewImage
+004ede84	g_OverviewCache	void *	tentative	10000-byte overview cache copied from g_OverviewImageBuf by render_LoadOverviewImage
+005f4e34	g_FontSheetMain	void *	confirmed	fonts.lbm decode buffer (source for ~15 font atlases) allocated/filled by render_LoadFonts
+005f4168	g_FontSheetAlt	void *	confirmed	font5.lbm decode buffer (source for ~7 font atlases) allocated/filled by render_LoadFonts
+005e1770	g_HexFlagGrid	void *	probable	per-hex display flag/attribute grid (7-byte stride, 0x32 cols) walked by sprite_AnimateHexOverlays and render_DrawHexGridOverlay
+005f44b0	g_AnimSpriteSheets	void *	tentative	array of animation sprite-sheet pointers indexed idx/0x48 (72 frames per sheet) by sprite_AnimateHexOverlays
