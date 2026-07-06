@@ -2,7 +2,10 @@
 
 The worklist every Phase 2 lane (Tasks 10–18) starts from. Each later lane
 grabs its section, greps the cited anchors, and names functions. Addresses and
-paraphrase only; no decompiled bodies.
+paraphrase only; no decompiled bodies. **Lane→task numbers below follow the
+Phase 2 task list in the plan exactly** (Task 10 loader; Task 11 render & sprite;
+Task 12 ui; Task 13 state; Task 14 combat; Task 15 ai; Task 16 audio/video/input;
+Task 17 PRNG + CRT; Task 18 campaign & save).
 
 ## How this was built
 
@@ -28,11 +31,16 @@ Three signals, strongest first:
 | region | addr range | count | disposition |
 |---|---|---|---|
 | head / report module | `00401000`–`0040204f` | 19 | game code, source path stripped (see [Unclassified](#unclassified--low-priority)) |
-| 86 named source modules | `00402050`–`0045dfff`… | 2155 | classified below |
-| import thunks + statically-linked CRT | `004de000`–`004e9540` | 229 | `crt` / `thunk`, low priority |
+| 86 named source modules | `00402050`–`004dde95` | 2140 | classified below; the last module Pc_games.c ends at its final function `004dde50` |
+| import thunks + statically-linked CRT | `004dde96`–`004e9540` | 244 | `crt` / `thunk`, low priority |
 
-So **~2155 of 2403 (90%) get a first-cut subsystem tag from the module map**;
-19 need a look; 229 are C-runtime/import-stub noise the game lanes can ignore.
+So **~2140 of 2403 (89%) get a first-cut subsystem tag from the module map**;
+19 need a look; 244 are C-runtime/import-stub noise the game lanes can ignore.
+The game/runtime split is a **real address, not a round number**: the first
+import thunk is `004dde96` (`GetOpenFileNameA`), immediately after Pc_games.c's
+last function `004dde50`. The thunk block runs `004dde96`–`004dded2`, then the
+statically-linked MSVC CRT begins interleaving at `__fsopen` `004ddf50` and
+dominates from there. Everything at/after `004dde96` is the low-priority tail.
 
 ## Cluster summary (owning lane ← Task)
 
@@ -41,35 +49,36 @@ inferred from assert addresses, not a real symbol table).
 
 | tag | est funcs | owning lane (Task) | primary modules (funcs) |
 |---|---|---|---|
-| `ui` | ~591 | ui (13) | pc_weap(83), scendlg(50), Pc_gener(38), PC_BBAR1(38), PC_UNIT1(37), orgdlg(34), Pc_choice(30), ui.c(29), unitbox(29), DIALOG(27), Dg_corp(26), editdlg(25), leadfind(11) + 14 smaller |
-| `combat` | ~295 | combat (16) | drlform(93), Combat.c(61), combatrl(55), FORMULA(44), drllos(20), drlcmbt(19), terrmod(3) |
-| `ai` | ~276 | ai (17) | newai(78), Aibrain(45), pattern(42), drlaibrn(35), Ai.c(31), drlai(23), AUTOMOVE(15), pattsupp(7) |
-| `state` | ~227 | state (15) | drlmove(33), Pc_battl(32), newterr(27), PROCMAIN(26), drlsupp(25), PLAY06(23), PLAY02(22), PLAY09(18) + 4 smaller |
-| `render` | ~182 | render (11) | DISPLAY(53), GRAPHICS(39), drlgraph(27), PC_MAINW(22), drldisp(20), PALETTE(9), TEXT(9), drlinit(3) |
-| `input` | ~130 | input (14) | unitsel(66), CSPMOUS1(39), MOUSEMSG(15), mainclik(10) |
-| `net` | ~121 | *(see vocab note; slots into campaign/save or its own lane)* | patconn(34), Modem03(29), Modem02(26), Network(22), Modem01(10) |
-| `loader` | ~96 | loader (10) | database(51), LOADINFO(22), Parse(14), FILES(9) |
-| `util` | ~65 | util | SUPPORT(65) |
-| `audio` | ~42 | audio | Sound(42) |
-| `campaign` | ~39 | campaign | newscen(27), Campaign(12) |
-| `main` | ~37 | main (done Task 8) | INITEXIT(23), GBCW(14) |
-| `save` | ~33 | save | SCENARIO(26), Saveload(7) |
-| `video` | ~13 | video | Dg_smack(13) |
-| `sprite` | ~8 | sprite (12) | unitdisp(5), ANIM(3) |
+| `ui` | ~576 | Task 12 (ui) | pc_weap(83), scendlg(50), Pc_gener(38), PC_BBAR1(38), PC_UNIT1(37), orgdlg(34), Pc_choice(30), ui.c(29), unitbox(29), DIALOG(27), Dg_corp(26), editdlg(25), leadfind(11) + 14 smaller |
+| `combat` | ~295 | Task 14 (combat) | drlform(93), Combat.c(61), combatrl(55), FORMULA(44), drllos(20), drlcmbt(19), terrmod(3) |
+| `ai` | ~276 | Task 15 (ai) | newai(78), Aibrain(45), pattern(42), drlaibrn(35), Ai.c(31), drlai(23), AUTOMOVE(15), pattsupp(7) |
+| `state` | ~227 | Task 13 (state) | drlmove(33), Pc_battl(32), newterr(27), PROCMAIN(26), drlsupp(25), PLAY06(23), PLAY02(22), PLAY09(18) + 4 smaller |
+| `render` | ~182 | Task 11 (render & sprite) | DISPLAY(53), GRAPHICS(39), drlgraph(27), PC_MAINW(22), drldisp(20), PALETTE(9), TEXT(9), drlinit(3) |
+| `input` | ~130 | Task 16 (audio/video/input) | unitsel(66), CSPMOUS1(39), MOUSEMSG(15), mainclik(10) |
+| `net` | ~121 | **none — assignment pending** (see [net](#net--no-phase-2-lane--assignment-pending)) | patconn(34), Modem03(29), Modem02(26), Network(22), Modem01(10) |
+| `loader` | ~96 | Task 10 (loader) | database(51), LOADINFO(22), Parse(14), FILES(9) |
+| `util` | ~65 | **no dedicated lane** — absorbed by callers (see [util](#util--no-dedicated-phase-2-lane)) | SUPPORT(65) |
+| `audio` | ~42 | Task 16 (audio/video/input) | Sound(42) |
+| `campaign` | ~39 | Task 18 (campaign & save) | newscen(27), Campaign(12) |
+| `main` | ~37 | Task 8 (done) | INITEXIT(23), GBCW(14) |
+| `save` | ~33 | Task 18 (campaign & save) | SCENARIO(26), Saveload(7) |
+| `video` | ~13 | Task 16 (audio/video/input) | Dg_smack(13) |
+| `sprite` | ~8 | Task 11 (render & sprite) | unitdisp(5), ANIM(3) |
 
-`sprite` looks tiny because per-sprite `.lbm` decode is done by a shared helper
-called from ~40 `ui`/`render` modules (every `*.lbm` string above). The sprite
-lane's real job is to find that shared decoder + the animation driver, not a
-big contiguous module — see the [render vs sprite boundary](#boundary-notes).
+Tags sum to 2140 (the module-region total). `sprite` looks tiny because
+per-sprite `.lbm` decode is done by a shared helper called from ~40 `ui`/`render`
+modules (every `*.lbm` string below). The sprite half of Task 11's job is to
+find that shared decoder + the animation driver, not a big contiguous module —
+see the [render vs sprite boundary](#boundary-notes-honest-ambiguity).
 
 ---
 
-## Per-subsystem worklists
+## Per-subsystem worklists (in Phase 2 task order)
 
 Seed address = module start (grep `re/export/decomp/<addr>_*.c`). "Anchors" =
 what to grep in `strings.txt`/`imports.txt` to expand the cluster.
 
-### loader — Task 10 (owns loader)
+### Task 10 — loader lane (`loader`)
 
 The real file I/O is statically-linked CRT (`__fsopen`/`_fread` at `004ddf50`+),
 so **cluster by data-file strings, not by `CreateFileA`** (only 5 Win32
@@ -93,7 +102,11 @@ the loader entry that pulls the documented roster/map formats:
 file is ui; the function that *parses the bytes* is loader — split at the
 `fopen`.
 
-### render — Task 11
+### Task 11 — render & sprite lane (`render`, `sprite`)
+
+One lane, one fragment (`render.tsv`), two tags.
+
+#### render (`render`)
 
 | module | seed | role | anchor |
 |---|---|---|---|
@@ -109,7 +122,7 @@ file is ui; the function that *parses the bytes* is loader — split at the
 WinG blit primitives (`WinGBitBlt`/`WinGStretchBlt`) at `004839f0`/`00483a20`/
 `00403aa0` — the low-level offscreen→screen path (SUPPORT/Dg_smack region).
 
-### sprite — Task 12
+#### sprite (`sprite`)
 
 | module | seed | role |
 |---|---|---|
@@ -120,9 +133,9 @@ WinG blit primitives (`WinGBitBlt`/`WinGStretchBlt`) at `004839f0`/`00483a20`/
 module that references a `*.lbm` string — grep `strings.txt` for `.lbm`, ~90
 hits across ui/render). It is likely one function in the render/support region;
 promote and name it, then the many `load_<x>.lbm` call sites collapse to it.
-See [boundary notes](#boundary-notes).
+See [boundary notes](#boundary-notes-honest-ambiguity).
 
-### ui — Task 13 (largest lane, ~591)
+### Task 12 — ui lane (`ui`, largest lane ~576)
 
 Dialog/window modules. All heavy `GetDlgItem`/`SendDlgItemMessageA` users.
 Seeds (start addr): pc_weap `004cb650`, scendlg `0046f340`, Pc_gener `0042c8b0`,
@@ -136,31 +149,23 @@ PC_TURND `004c4c80`, DG_FILE `00420050`.
 
 `leadfind.c` (`00418280`, ~11 funcs) is the **leader-find dialog** — its asserts
 name dialog-control handles `RadIDHwnd`/`RadNameHwnd`/`EdtFFormHwnd` (search a
-leader by ID or by name via a radio toggle + edit field), so it is `ui`, not
-`state`. Its inferred span (`00418280`–`0041980f`) also swallows the overview
-wndproc `00419110` (the ui handoff below), the `overview.lbm`/`novrview.lbm`
-loader at `004196f0`, and `main_CheckDisplayMode` `00419770` (already tagged
-`main` in skeleton.tsv) — all ui/main, so the whole-span → ui estimate holds.
+leader by ID or by name via a radio toggle + edit field), so it is `ui`. Its
+inferred span (`00418280`–`0041980f`) also swallows the overview wndproc
+`00419110` (the ui handoff below), the `overview.lbm`/`novrview.lbm` loader at
+`004196f0`, and `main_CheckDisplayMode` `00419770` (already tagged `main` in
+skeleton.tsv) — all ui/main, so the whole-span → ui estimate holds.
+
+Two module names in strings.txt carry no assert refs and are folded into the
+neighbor span the lane will already open: **PC_UNIT2.C** into the PC_UNIT1.C
+span (`00478950`+) and **PC_BBAR2.C** into the PC_BBAR1.C span (`004bad20`+);
+`mapdlg.c` likewise near editdlg. Verify their true start addrs when reached.
 
 **Inherits the three deferred wndprocs from Task 8** (name these first):
 `00419110` OverviewWindowClass, `004613d0` ChatWindowClass, `004317e0`
 DRLOverviewWindowClass. **Editor sub-cluster** (PLAYEDIT.C, editdlg.c, mapdlg.c)
 folded here rather than a separate tag — flag if it grows.
 
-### input — Task 14
-
-| module | seed | role |
-|---|---|---|
-| unitsel.c | `0044a790` | unit selection / click routing (66 funcs) |
-| CSPMOUS1.C | `0044e3d0` | mouse cursor + hit regions (`SetCapture`,`load_mouse_cursor_areas`) |
-| MOUSEMSG.C | `0042a150` | mouse-message dispatch |
-| mainclik.c | `004161e0` | main-window click handling |
-
-Anchors: `GetAsyncKeyState` callers `0047d650 0047e270 004bc930 004bde40`;
-`SetCursor`/`LoadCursorA` caller set; `mouse.clk` at `0047f590`,
-`mouse01/02.lbm` at `0044f3f0`.
-
-### state — Task 15
+### Task 13 — state lane (`state`)
 
 Turn/phase/unit-state logic reached from the main loop.
 **Pull thread from Task 8:** `main_IdleTick` (`004d2e70`) → `FUN_004581f0`,
@@ -187,7 +192,10 @@ HWND), `DAT_005f4ec4` (map HWND), `DAT_005e1750` (modeless dlg), `DAT_005f4e9c`
 globals from asserts: `CurrentPlayer`, `NumOfUnitsOnBoard`, `gNumUnits`,
 `NumOfCampaigns`, `current_battle_of_campaign`.
 
-### combat — Task 16
+The 19-function head report module (`00401000`+, see
+[Unclassified](#unclassified--low-priority)) is this lane's to claim/confirm.
+
+### Task 14 — combat lane (`combat`)
 
 The cleanest cluster: `D:\gbcw\Game\Combat.c` + siblings, all around the
 `CR_*` combat-rule enum and the `do_the_combat` dispatcher.
@@ -204,8 +212,10 @@ The cleanest cluster: `D:\gbcw\Game\Combat.c` + siblings, all around the
 
 Struct anchor: `s_unit_data[...]`, `g_attacking_unit_num`, `hex_being_attacked`
 (< 5050 = the 100×row+col hex id space, matches [mhx.md](../../docs/formats/mhx.md)).
+Combat rolls call the game `_rand` (`00486aa0`, see Task 17) — its callers
+include Combat.c `004231c0`/`00423af0` and combatrl.c `00492e90`/`00493a80`.
 
-### ai — Task 17
+### Task 15 — ai lane (`ai`)
 
 | module | seed | role | anchor |
 |---|---|---|---|
@@ -221,30 +231,92 @@ Struct anchor: `s_unit_data[...]`, `g_attacking_unit_num`, `hex_being_attacked`
 Config: `aiprefs.txt` at `0043c430`. Enemy-eval anchors: `EnemyUnit`,
 `s_unit_data[EnemyUnit].unit_type == UNIT_TYPE_ARTILLERY`.
 
-### campaign — Task 18 (campaign/save/audio/video/rng/util share this task)
+### Task 16 — audio, video & input lane (`audio`, `video`, `input`)
 
-| tag | module | seed | anchor |
-|---|---|---|---|
-| campaign | newscen.c | `00405080` | `campaign_name=`, `campaigngame=` |
-| campaign | Campaign.c | `00459100` | `D:\gbcw\Game\Campaign.c`, `Setting up for next campaign`, `camp%04d.sav` |
-| save | SCENARIO.C | `0041e200` | `Loading scenario (%s)`, `Saving saved game (%s)`, `Save Game` |
-| save | Saveload.c | `0049e1e0` | `D:\gbcw\Game\Saveload.c` — reads [sav.md](../../docs/formats/sav.md) (`.sav`/`.saf`/`.cps`) |
-| audio | Sound.c | `004af1a0` | `MSS32`/`_AIL_*` imports at `004af260`+; `intro.wav`,`scrl*.wav` |
-| video | Dg_smack.c | `00403650` | `SMACKW32`/`_Smack*` at `00403d50`,`00404390`; `intro1.smk` (played by `main_RunIntro`) |
-| util | SUPPORT.C | `00483c90` | broad helpers; `civilwar.ini` loader `00486b50`; end-of-game hooks `FUN_004859c0`/`FUN_00427990` |
-| rng | *(no module)* | `004df000` `_rand` | statically-linked CRT `rand`; game RNG wrapper TBD — grep callers of `004df000` to find the game's roll helper |
+One lane, one fragment (`av.tsv`), three tags — all thin API-wrapping layers.
 
-`rng` currently has **no dedicated module**; the CRT `_rand` at `004df000` is
-the only clear anchor. The rng "lane" is really: trace `_rand` callers and name
-the game's die-roll wrapper (likely one function in FORMULA.C/combatrl.c).
+#### audio (`audio`)
 
-### net — networking / modem multiplayer (vocabulary addition)
+| module | seed | anchor |
+|---|---|---|
+| Sound.c | `004af1a0` | `MSS32`/`_AIL_*` imports at `004af260`+; `intro.wav`,`scrl*.wav`,`camp*.wav` |
 
-New `net` tag (see [vocab note](#vocabulary-change)). ~121 functions, DPLAYX +
-serial-modem multiplayer. No Phase-2 lane is dedicated to it in the current
-plan; it should be assigned (candidate: fold into the campaign/save Task 18, or
-give it its own lane). Recorded here so it is not silently absorbed into `save`
-just because it writes `modm%04d.sav`.
+`_SmackSoundUseMSS` at `004af260` ties audio to the Smacker path.
+
+#### video (`video`)
+
+| module | seed | anchor |
+|---|---|---|
+| Dg_smack.c | `00403650` | `SMACKW32`/`_Smack*` at `00403d50`,`00404390`,`00403aa0`; `intro1.smk`/`intro2.smk` (played by `main_RunIntro` `004311d0`), `winu.smk`/`loseu.smk` |
+
+Also inherits the `LAB_00404510` SmackerWinClass wndproc (Task 8 gap — needs
+Ghidra force-promotion, see [Known gap](#known-gap-inherited-from-task-8-uivideo-lanes-must-resolve)).
+
+#### input (`input`)
+
+| module | seed | role |
+|---|---|---|
+| unitsel.c | `0044a790` | unit selection / click routing (66 funcs) |
+| CSPMOUS1.C | `0044e3d0` | mouse cursor + hit regions (`SetCapture`,`load_mouse_cursor_areas`) |
+| MOUSEMSG.C | `0042a150` | mouse-message dispatch |
+| mainclik.c | `004161e0` | main-window click handling |
+
+Anchors: `GetAsyncKeyState` callers `0047d650 0047e270 004bc930 004bde40`;
+`SetCursor`/`LoadCursorA` caller set; `mouse.clk` at `0047f590`,
+`mouse01/02.lbm` at `0044f3f0`. Keyboard routing also runs through
+`main_MainWindowProc` WM_KEYDOWN (`0045eae0`, Task 8).
+
+### Task 17 — PRNG + CRT triage lane (`rng`, `crt`, `thunk`)
+
+**Two `_rand` copies exist in `re/functions.txt`** — resolve which the game
+logic calls:
+
+| addr | where | assessment |
+|---|---|---|
+| `00486aa0` | inside the SUPPORT.C span (`00483c90`–`00486fb0`, tagged `util`) | **likely the game-linked copy** — `callgraph.txt` shows game callers Combat.c `004231c0`/`00423af0`, Campaign.c `00459100`/`00459590`, combatrl.c `00492e90`/`00493a80`, FORMULA.C `004c78a0`/`004c7b10`, and more |
+| `004df000` | CRT tail | statically-linked MSVC `rand` copy; check for callers vs. dead |
+
+Task 17 Step 1: diff the two decomps for the MSVC LCG constants
+(`0x343fd`, `0x269ec3`, `>>0x10 & 0x7fff`), confirm `00486aa0` is the live one,
+find seeding (`_srand`/`GetTickCount`/`time` callers). Then the CRT sweep: the
+~146 non-`FUN_` names ≥ `004dc000` (import thunks → `thunk`, statically-linked
+CRT like `_atoi`/`__fsopen`/`memcpy` → `crt`) get tag-only rows in `crt.tsv`.
+
+### Task 18 — campaign & save lane (`campaign`, `save`)
+
+#### campaign (`campaign`)
+
+| module | seed | anchor |
+|---|---|---|
+| newscen.c | `00405080` | `campaign_name=`, `campaigngame=` |
+| Campaign.c | `00459100` | `D:\gbcw\Game\Campaign.c`, `Setting up for next campaign`, `camp%04d.sav` |
+
+Loader handoffs: `.CMP`/`.BTL`/`.MRT` ([cmp.md](../../docs/formats/cmp.md)
+[btl.md](../../docs/formats/btl.md) [mrt.md](../../docs/formats/mrt.md));
+`deantest.btl` referenced at `004a6590`/`004a6810`; `loadsave.mrt`/`default.mrt`
+at `004d7ba0`.
+
+#### save (`save`)
+
+| module | seed | anchor |
+|---|---|---|
+| SCENARIO.C | `0041e200` | `Loading scenario (%s)`, `Saving saved game (%s)`, `Save Game` |
+| Saveload.c | `0049e1e0` | `D:\gbcw\Game\Saveload.c` — reads [sav.md](../../docs/formats/sav.md) (`.sav`/`.saf`/`.cps`) |
+
+`GetSaveFileNameA`/`GetOpenFileNameA` both at `00420050` (DG_FILE.C, ui — the
+chooser dialog; the byte serializer is here in save).
+
+---
+
+## Unowned clusters (no Phase 2 lane — flagged to planning)
+
+### `net` — no Phase 2 lane / assignment pending
+
+New `net` tag (see the DB README vocabulary note). ~121 functions, DPLAYX +
+serial-modem multiplayer. **No Phase 2 task in the plan owns it** — Tasks 10–18
+have no networking lane. It needs a planning decision (fold into the Task 18
+campaign/save lane, or add a dedicated lane). Recorded here so it is not
+silently absorbed into `save` just because it writes `modm%04d.sav`.
 
 | module | seed | anchor |
 |---|---|---|
@@ -255,13 +327,22 @@ just because it writes `modm%04d.sav`.
 Overlap: `chatWind.c` (`ui`, `00461830`) is the multiplayer chat window —
 net-adjacent but dialog-driven, kept in `ui`.
 
+### `util` — no dedicated Phase 2 lane
+
+`SUPPORT.C` (`00483c90`, ~65 funcs) is a general helper module (string/list/math
+utilities, `civilwar.ini` loader `00486b50`, the end-of-game hooks
+`FUN_004859c0`/`FUN_00427990`, and the live `_rand` at `00486aa0`). No Task
+10–18 lane is dedicated to it; these helpers get named opportunistically by
+whichever lane reaches them (Task 17 claims the `_rand`), or stay `util`-tagged.
+Not a blocker — flagged so it is not mistaken for an omission.
+
 ---
 
 ## Boundary notes (honest ambiguity)
 
-- **render vs sprite.** render = the compositor and full-screen `.lbm`
-  backgrounds (DISPLAY/GRAPHICS/PALETTE/drlgraph/drldisp/TEXT). sprite = the
-  reusable per-image decoder + animation (unitdisp/ANIM + the shared `.lbm`
+- **render vs sprite** (both in Task 11). render = the compositor and full-screen
+  `.lbm` backgrounds (DISPLAY/GRAPHICS/PALETTE/drlgraph/drldisp/TEXT). sprite =
+  the reusable per-image decoder + animation (unitdisp/ANIM + the shared `.lbm`
   loader). They share the WinG DIB target. **Rule for lanes:** if a function
   decodes/blits *one named asset*, it's sprite; if it owns the *frame*
   (offscreen buffer, palette, page flip), it's render. The shared `.lbm`
@@ -285,24 +366,24 @@ net-adjacent but dialog-driven, kept in `ui`.
   writer**: `Confederate/Union Victory Points`, `Killed`/`Wounded`,
   `CONFEDERATE LOSSES`, `Battles Fought`, `Victory Level`, writes `%s%d.txt`;
   also loads `hospital.lbm`. Tentatively `state` (casualty/VP reporting) or
-  `campaign`; **the state lane should claim and confirm it.** Seed `00401c40`
-  (the 891-byte report formatter).
-- **CRT/thunk tail `004de000`–`004e9540` (229 funcs).** Import jump-thunks
-  (`004dde96`+: `GetOpenFileNameA`, WinG/DPlay stubs → `thunk`) and
+  `campaign`; **the state lane (Task 13) should claim and confirm it.** Seed
+  `00401c40` (the 891-byte report formatter).
+- **CRT/thunk tail `004dde96`–`004e9540` (244 funcs).** Import jump-thunks
+  (`004dde96`–`004dded2`: `GetOpenFileNameA`, WinG/DPlay stubs → `thunk`) and
   statically-linked MSVC CRT (`_rand`,`_atoi`,`__fsopen`,`memcpy`,`entry` →
   `crt`). Ghidra already names most. **Not game logic; lanes ignore unless an
-  anchor points in** (e.g. rng traces `_rand` at `004df000`).
+  anchor points in** (Task 17 traces the CRT `_rand` at `004df000`).
 - **Modules with no assert refs** (folded into a neighbor's range, verify start
   addr when the lane opens them): PC_UNIT2.C, PC_BBAR2.C, mapdlg.c.
 
 ## `unknown` clusters — none
 
 **No large `FUN_` cluster resisted classification.** The source-file module map
-absorbed all 2155 mid-region functions (`00402050`–`004ddfff`): every one falls
+absorbed all 2140 mid-region functions (`00402050`–`004dde95`): every one falls
 inside a named `D:\gbcw\Game\<MODULE>.C` span, so each gets a first-cut tag from
 its module. The only two unlabeled groups are already accounted for above and are
 not "resistant clusters" but structurally identified regions: the 19-function
-head report module (strings identify it; state lane to confirm) and the 229
+head report module (strings identify it; state lane to confirm) and the 244
 CRT/thunk tail (Ghidra-named runtime, not game logic).
 
 Consequently **the `unknown` tag starts Phase 2 empty.** It is reserved, not
@@ -325,8 +406,9 @@ promoted them to functions, so they cannot be annotated as-is:
   `LAB_004c3c10` (TurnDisplay), `LAB_004cabf0` (CommandTent), `LAB_0042c660`
   (GenericWindow ×2), `LAB_004d4580` (LoadSave), `LAB_0047c2b0` /
   `LAB_004b1910` (MsgBox), `LAB_00431240` (GameIntro).
-- `LAB_00404510` (SmackerWinClass) → **video lane**.
+- `LAB_00404510` (SmackerWinClass) → **video lane (Task 16)**.
 
-**Action:** the ui/video lanes must either force-promote these to functions in
-Ghidra (disassemble-at-address, then re-run the export) or explicitly exclude
-them. Until then ~14 real wndprocs are outside the annotatable set.
+**Action:** the ui (Task 12) / video (Task 16) lanes must either force-promote
+these to functions in Ghidra (disassemble-at-address, then re-run the export) or
+explicitly exclude them. Until then ~14 real wndprocs are outside the
+annotatable set.
