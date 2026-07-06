@@ -1,0 +1,167 @@
+# Combat lane — the attack-resolution pipeline
+
+Maps `Cwg2.exe`'s combat resolution from order to casualties. Two parallel
+engines share one math library:
+
+- **Combat.c** (`004205c0`+) — the local/hotseat resolution engine.
+- **combatrl.c** (`00492130`+) — the DRL/networked twin (`DRL_*` debug strings,
+  bounds-checks against `gNumUnits` instead of `NumOfUnitsOnBoard`).
+- **FORMULA.C** (`004c5e40`+) — shared fire-power / HTHCF / retreat math.
+- **drlcmbt.c** (`0048a330`+) — combat-display glue; four `do_the_combat`
+  wrapper entries.
+- **drlform.c** (`00461ed0`+) — **DRL fire-power recompute** (`DRL_f_fire_power_*`),
+  *not* "formations" as clusters.md guessed. Placed, not fully mapped.
+- **drllos.c** (`00433440`) line-of-sight, **terrmod.c** (`004b4f40`) terrain
+  mods — placed as module-seed tags only.
+
+Addresses/paraphrase only; no decompiled bodies. Rows in
+`functions.d/combat.tsv`, `globals.d/combat.tsv`, `comments.d/combat.tsv`.
+
+## The pipeline (Combat.c engine), order -> casualties
+
+`combat_DoTheCombat` (`00421200`) is the entry. It never does arithmetic itself;
+it **sequences** the resolution by calling `combat_DoCombatRule` (`00422210`)
+with CR_* step codes. `combat_DoCombatRule` is a `switch(rule)` over the CR_*
+enum (1..0x23); each arm is one atomic step whose original name is embedded in
+its debug string. The chain:
+
+| # | step (evidence) | address | what it does |
+|---|---|---|---|
+| 1 | order/legality | `combat_CanWeAttackThisHex` `004205c0` | can we attack this hex? class/terrain/adjacency/range/supply gate; rv 0=ok |
+| 2 | CR 1 setup | `combat_SetupCombatVariables` `00424950` | CR_SETUP_VARAIBLES; loads attacker/defender into combat globals |
+| 3 | CR 2 move up | `combat_MoveUnitUpToBattleHex` `00425030` | CR_MOVE_UNIT_UP_TO_BATTLE_HEX |
+| 4 | CR 3/4 select | `combat_AnswerRearAttackQuestion` `00425340`, `combat_SelectUnitsToAttack` `00425390` | rear-attack question; pick defenders in target hex |
+| 5 | CR 6/0xb fire power | `combat_CalculateDefenseFirePower` `00425c30`, `combat_AttackFirePowerCalc` `00426c90` | set g_DefenderFirePower / g_AttackerFirePower (ranged) |
+| 5' | CR 0x1f/0x20 HTHCF | `combat_CalculateDefenseHthcf` `00425a30`, `combat_AttackHthcfCalc` `00426d90` | melee/charge variant (g_HthcfMode=1) |
+| 6 | CR 7/0xc **take effect** | `combat_TakeEffectOfBeingShot` `004231c0` | **the casualty formula + `_rand`** (see below) |
+| 7 | CR 8/9/0x1e morale | `combat_CheckMoraleForRetreatOrFlee` `00425f80` | retreat/flee/stand-fast morale checks |
+| 8 | CR 0xa/0x23 leave-field | `combat_DefenderSurrenderCheck` `00426b40`, `combat_DefenderDesertionCheck` `00426a10` | surrender / desertion |
+| 9 | CR 0x16/0x17 leader | `combat_LeaderDeathCheck` `00423af0` | leader-death roll (`_rand`) |
+| 10 | CR 0x1a-0x1d morale upd | (inline in `combat_DoCombatRule`) | update unit morale (+0x64) and per-side global morale |
+| 11 | retreat resolution | `combat_GetRetreatHex` `004207f0`, `combat_FindRetreatHexes` `00420c10` | move a broken unit to a retreat hex; rv -1/-3 no-retreat/destroyed |
+
+Which CR_* steps fire, and in what order, branches on **g_CombatType**
+(`DAT_004ee800`, values 1..0xe) inside `combat_DoTheCombat` — ranged fire vs
+melee/charge vs artillery-duel take different arms.
+
+`combat_LoopThroughDefendersWithRule` (`00426eb0`) + `combat_ShortCircuitCheck`
+(`00426e60`) are the helper pair that applies a rule to every defender in the
+hex and aborts the sequence when `g_CombatAborted` (`004ee838`) is set.
+
+The DRL/networked engine mirrors this chain one-for-one in combatrl.c
+(`combat_Drl*`), sharing the FORMULA.C math.
+
+## The two formulas Stage 6 must port exactly
+
+### Fire power (FORMULA.C `f_fire_power_*`)
+
+`combat_FirePowerAttackCalc` (`004c6240`) dispatches on unit class (byte +8) to:
+`combat_FpInfDefendAndCavalry` (`004c65a0`), `combat_FpInfAttackAndCavalry`
+(`004c6970`), `combat_FpCavDismountedAttack` (`004ca010`), or the artillery
+`combat_WeapHthcf` (`004ca250`). Gated by supply (unit +0x68 != 0, else
+firepower = 0, "Out of supply"). Shape:
+
+```
+firePower = f( leaderInfluence + experience + quality + morale,
+               weaponPower, terrainCover, organization, health, numMen )
+```
+
+built as a product of stat-derived factors scaled by float constants
+(`_DAT_004ea6e8/700/708/710`). See the `004c65a0` plate.
+
+### Casualties (`combat_TakeEffectOfBeingShot` `004231c0`)
+
+```
+pct_casualties = ( firePower - cover*8*firePower*k1 ) / ( defenderStrength * k2 )
+clamp to [0,1]
+menKilled = round( pct_casualties * origMen ), modulated by _rand(), capped at origMen
+unitStrength(+0x5e) -= menKilled ; killed/wounded split into per-side totals
+```
+
+`k1/k2` = `_DAT_004ea080` / `_DAT_004ea088`. Calls the game `_rand` at
+`00486aa0`. See the `004231c0` plate.
+
+## rand call-site inventory (game `_rand` = 00486aa0)
+
+Combat-lane callers of `00486aa0` (from `callgraph.txt`):
+
+| addr | function | role of the roll |
+|---|---|---|
+| `004231c0` | `combat_TakeEffectOfBeingShot` | casualty randomization (Combat.c) |
+| `00423af0` | `combat_LeaderDeathCheck` | leader-death chance (Combat.c) |
+| `00492e90` | `combat_DrlLeaderDeathCheck` | leader-death chance (combatrl.c) |
+| `00493a80` | `combat_DrlTakeEffectOfBeingShot` | casualty randomization (combatrl.c) |
+| `004c78a0`, `004c7b10`, `004c9200` | FORMULA.C (un-named interiors) | in-formula rolls; leave to detailed FORMULA pass |
+
+Non-combat callers `00459080/00459100/00459590` are Campaign.c (Task 18).
+`004df000` (CRT `rand`) has separate callers — Task 17 confirms `00486aa0` is
+the live game copy.
+
+## The on-board unit struct (`g_UnitBattleData`, s_unit_data)
+
+Combat reads/writes the **on-board** unit array at `DAT_005e067c`
+(`g_UnitBattleData`), **200-byte (0xc8) stride** — distinct from the loader's
+roster `g_UnitDataTable` (`007d0fc0`, 0xf8 stride). Battle-record offsets
+observed (for Stage 6 / Task 19 types.h):
+
+| off | field | off | field |
+|---|---|---|---|
+| +0x00 | side (0=Confederate) | +0x60 | experience |
+| +0x08 | unit class (0/1/2/3) | +0x61 | quality |
+| +0x40 | weaponIdx (word) | +0x62 | health |
+| +0x42 | leaderIdx (word) | +0x63 | organization |
+| +0x50 | current hex | +0x64 | morale |
+| +0x54 | flags (bit4=fired, 0x40=dug-in) | +0x68 | supply count |
+| +0x5e | current strength (men, word) | +0x6c/+0x6e | offenses/defenses count |
+| +0x91 | (mounted/dismounted-ish flag) | +0x80 | history-stat accumulator |
+
+## UDT / UNITTYPE / WEAPON column findings (cross-pollination)
+
+- **UDT cols 7-11 "stat cluster" (udt.md open question) resolved to FIVE stats.**
+  The fire-power formula reads five distinct per-unit stat bytes:
+  **experience, quality, health, organization, morale**. That is exactly the
+  five candidate columns 7-11 the doc flagged as "four named stats
+  (org/health/quality/exp), one slot unaccounted." The unaccounted fifth is
+  **morale**. (Combat reads them from the *battle* struct offsets above, but
+  they originate in the UDT stat cluster.)
+- **UDT col-15 (movement points) is NOT a combat input.** Combat firepower/
+  casualties never read a movement-points field; col-15 stays a movement/state
+  value (state lane), consistent with udt.md's "current MP" lead. Combat is not
+  the consumer that pins it.
+- **WEAPON "Weapon Pwr" and leader "Ldr Infl" confirmed as combat inputs.**
+  Unit weaponIdx(+0x40) indexes a weapon table (`g_CombatWeaponPwrTable`
+  `005f4514`, stride 0x68, power at +0x2e); leaderIdx(+0x42) indexes a leader
+  table (`g_CombatLeaderTable` `005f44c8`, influence at +0x2e). **Caveat:** the
+  0x68 stride does not match loader `g_WeaponTable` (`007d0fc8`, 0xdc/rec) — the
+  in-combat tables may be a derived/compacted view. Reconcile in Stage 6.
+- **UNITTYPE combat-modifier columns feed terrain cover.** Terrain type per hex
+  (grid `DAT_005e176a`/`DAT_005e176c`, stride 0x1c, indexed `row*0x32+col`)
+  selects into the unit-type record (`FUN_00486870` base, stride 0x66) at +0x27
+  (natural cover) or +0x2e (prepared/dug-in cover). That "cover" value is the
+  `cover` operand in the casualty formula. This is the UNITTYPE "combat-modifier
+  flags" columns (spread.md) in action.
+
+## Open questions / unresolved
+
+- Killed-vs-wounded split: `combat_TakeEffectOfBeingShot` produces two `__ftol`
+  sub-totals accumulated per side (Confederate `_DAT_005f413c`/`_DAT_005e1754`,
+  Union `_DAT_005f4140`/`_DAT_005e1758`). Which sub-total is "killed" vs
+  "wounded" is not pinned (needs the float constants). Left un-rowed.
+- The exact float constants (`_DAT_004ea080/088/6e8/700/708/710`) and the precise
+  factor combination in the fire-power product are needed for a byte-exact Stage 6
+  port — a focused FORMULA.C arithmetic pass (with the FPU ops) should extract
+  them; only the *shape* is captured here.
+- FORMULA.C interiors `004c78a0/004c7b10/004c9200` (rand rolls) not individually
+  named — left to that detailed pass.
+- `g_CombatType` (`004ee800`) value meanings (1..0xe) are inferred as
+  fire/melee/charge/artillery families from the branch structure of
+  `combat_DoTheCombat`; not individually pinned to labels.
+
+## For the ai lane (Task 15)
+
+The AI attacks through the **same** `combat_CanWeAttackThisHex` /
+`combat_DoTheCombat` path the human uses (ai decides target + issues the order;
+combat resolves it). `g_AttackingUnitNum`/`g_HexBeingAttacked` are the handoff
+globals. AI fire-power *estimation* likely calls the FORMULA.C `f_fire_power_*`
+functions directly to score candidate attacks — worth grepping ai modules for
+callers of `004c6240`/`004c65a0`.
