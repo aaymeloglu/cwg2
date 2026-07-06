@@ -38,13 +38,13 @@ cross-references (unit→org/unittype/weapon/leader) into array indices.
 | `.MHX` | `loader_ReadMhxHexGrid` `00413d10` | confirmed | 21 fields; comma-lists at 3/8/10/18; hex idx = col×100+row (mhx.md) |
 | `.TMD` | `loader_ReadTmdTerrainMods` `00413880` | confirmed | **exactly 72 rows × 5 ints** — see tmd.md correction below |
 | `.MLB` | `loader_ReadMlbLabels` `004136e0` | confirmed | id + text; embedded-CRLF empty labels tolerated (mlb.md) |
-| `.UDT` | `loader_ReadUdtUnits` `00405ff0` | confirmed | 35 fields; str 2/3; field 16 6-digit split (udt.md) |
+| `.UDT` | `loader_ReadUdtUnits` `00405ff0` | confirmed | 35 fields; str 2/3; field 16 6-digit split (udt.md). Task 18 flip: `00407be0` is the write-side per-save .UDT emitter (`save_WriteUdtUnits`, see [campaign.md](campaign.md)), not a post-load validator; "Bad .udt entry found" is the write-time skip of units with unresolvable org ids |
 | `.LDR` | `loader_ReadLdrLeaders` `00407040` | confirmed | 19-col file, engine reads 18 (field 18 unused) (ldr.md) |
 | `.ORG` | `loader_ReadOrgChart` `00406580` | confirmed | 25 fields; leaderPool int[4] at field 19 (org.md) |
 | `.FTD` | — | not found | freeform text; ftd.md notes no structured loader — the game reads it as a raw text blob into a UI text box (scenario/campaign long description), no field parser exists |
 | `.OVW` | — (render/sprite lane) | deferred | PCX thumbnail; decoded by the shared image decoder (Task 11), not a loader-lane byte parser. Anchor for Task 11: the `.OVW` filename is carried by the `overview=` key (read at `004d3ff0`, also `.SAF`/`.CMP`); the only `%s.ovw` string ref is in `loader_DeleteScenarioFiles` (`004d53f0`, cleanup). No direct PCX load site found in the loader lane — Task 11 to locate via the `overview=` value / PCX signature |
 | `.CMP` | `loader_ReadCmpCampaign` `004a6980` | confirmed | campaign/fullname/database(→.BTL)/portrait(→.MRT) keys (cmp.md) |
-| `.BTL` | campaign lane `004a6590`/`004a6810` region | tentative | battle-outcome table; referenced by `deantest.btl` strings; leave naming to Task 18 (campaign & save) |
+| `.BTL` | campaign lane `004a6590`/`004a6810` | confirmed | battle-outcome table; named in Task 18: `campaign_ReadBtlNextBattle`/`campaign_ReadBtlFirstBattle` (see [campaign.md](campaign.md)) |
 | `.MRT` | — (render/sprite lane) | deferred | IFF `FORM…PBM ` 640×480 image; decoded by the shared `.LBM`/IFF decoder (Task 11). `loadsave.mrt`/`default.mrt` at `004d7ba0` |
 | `.SAV`/`.SAF`/`.CPS` | save lane (Task 18); `.SAF` reuses `loader_ReadScfMetadata` `00471f80` | partial | `.SAF` is a `.SCF` superset (scf.md) — same parser handles it; `.SAV` manifest (nsc-superset keys) + `.CPS` (0 bytes) are save-lane |
 | `SPREAD/*.TXT` | `loader_ReadSpreadTables` `004a0de0` (+ `004a10e0` tileinfo) | confirmed | reads all 13 tables; per-table parsers named below (spread.md) |
@@ -141,6 +141,6 @@ Assert strings confirm `gUnitDataTable`, `gOrgTable`, `gUnitTypeTable`,
   stores `first_player`, `ftime`/`ltime` raw. The `TURNTIME.TXT` table
   (`loader_ReadTurnTimeTable` `00470580` → `007d0cec`) is the lookup that would
   pin `ftime`'s numeric base — trace who indexes `007d0d10` by a turn's time.
-- **`.BTL` value column / campaign branching (btl.md):** parsed in the
-  `004a6590`/`004a6810` region (campaign lane, Task 18); the `99999`
-  value-column sentinel handling should surface there.
+- **`.BTL` value column / campaign branching (btl.md):** resolved in Task 18
+  (campaign lane, `004a6590`/`004a6810`): the value column is an
+  `End_battle_text` `.TXT` id and `99999` = none — see [campaign.md](campaign.md).

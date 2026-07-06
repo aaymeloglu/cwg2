@@ -131,7 +131,10 @@ game/combat stream, `004df000` the per-command-reseeded utility stream — see
 
 Combat reads/writes the **on-board** unit array at `DAT_005e067c`
 (`g_UnitBattleData`), **200-byte (0xc8) stride** — distinct from the loader's
-roster `g_UnitDataTable` (`007d0fc0`, 0xf8 stride). Battle-record offsets
+roster `g_UnitDataTable` (`007d0fc0`, 0xf8 stride). (Task 18: a third layout
+exists — the campaign unit DB `g_UnitDbTable` `005f3e1c`, 0x66/rec, serialized
+in the binary `.scn`/`.sav` container — see [campaign.md](campaign.md).)
+Battle-record offsets
 observed (for Stage 6 / Task 19 types.h):
 
 | off | field | off | field |

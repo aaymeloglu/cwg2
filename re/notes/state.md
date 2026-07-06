@@ -31,7 +31,7 @@ mouse-click regions and blit rects.
 | `0x3b1`,`0x3b3`–`0x3b6` | in-battle view/overlay modes | scattered reads (`render_DrawHexGridOverlay` gates on `0x3b3`) |
 | `0x3d3` | in-battle (grouped with 0x3a0–0x3a3) | `FUN_004b70b0`/`004b7120`: `0x39f<phase && (phase<0x3a4 || phase==0x3d3)` |
 | `0x3d2`,`0x3d4`–`0x3e4` | setup / summary / network screens | the PHASECHG `switch` arms in `0043cce0`/`0043d060` build each screen's controls |
-| `0x3d6`/`0x3d7` | network game setup screens | `00456930` case 10 `if (phase!=0x3d7) state_ChangePhase(0x3d6)` |
+| `0x3d6`/`0x3d7` | 0x3d6 post-game exit / 0x3d7 campaign summary | Refined in Task 18 — see [campaign.md](campaign.md): `campaign_FinishBattle` (00458d30) enters 0x3d7 and `campaign_AutosaveCampaign` (00459a10) forces it during the checkpoint write; the victory screen (0042d020) exits non-campaign games via 0x3d6. `00456930` case 10 `if (phase!=0x3d7) state_ChangePhase(0x3d6)` is the net path through the same phases |
 
 The `0x3a0`↔`0x3a1` **side-color mapping (0 = Confederate, 1 = Union) is
 probable**, not confirmed: `g_CurrentPlayer` tracks the phase 0/1 and the report

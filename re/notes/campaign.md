@@ -30,6 +30,14 @@ next-battle interlude (0042d6a0 ui driver)
      then 0042c4a0 → save_ReadScnFile 0041e500 loads the battle → phase 0x3a0
 ```
 
+**Resuming a saved campaign/game:** binary family — the load path
+(Pc_games `004ddb60`, ui lane) calls save_LoadGameBinary `0049e070` →
+save_ReadScnFile (mode 1), whose session block (save_ReadSessionBlock
+`0049e2d0`) restores g_CurrentTurn/g_CurrentPlayer/g_CurrentPhase directly.
+INI family — the game-select confirm handler `004d6cb0` (also `004dcee0`/
+`004dd9f0`, Pc_games) calls save_ReadGameIniSet `0040bfa0` and then expects
+g_CurrentPhase back in 0x3a0/0x3a1 (state.md's in-battle turn phases).
+
 Two sequencing data sources coexist and are **both** live:
 - the campaign's `.BTL` names the *next battle stem* per outcome
   (campaign_ReadBtlNextBattle / campaign_ReadBtlFirstBattle);

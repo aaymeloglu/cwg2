@@ -233,6 +233,10 @@ Two layers, split across lanes:
   loader lane already owns `00473650` (loader_BuildDataPath) and `00473890`
   (loader_ResolveDataFile) inside it, and its only strings are data-file/save
   paths (netsaves, savegame, campaign, scenario, spread, dean.log). It is
-  loader/save plumbing, not ui — parked as `unknown` pending **Task 18 / loader**
-  reclassification. (scendlg.c proper, 0046f340/004706c0, stays `ui`: it has the
-  real scenario-select/edit dialog controls.)
+  loader/save plumbing, not ui. (Resolved in Task 18 — see
+  [campaign.md](campaign.md): the three campaign name-token helpers
+  `00474470`/`004744b0`/`00474540` were reclaimed to `campaign`; the remaining
+  17 rows are shared misc utils — dean.log writers, parity/rounding, dlg-item
+  cache — left `unknown` for Phase 3 util triage.) (scendlg.c proper,
+  0046f340/004706c0, stays `ui`: it has the real scenario-select/edit dialog
+  controls.)
