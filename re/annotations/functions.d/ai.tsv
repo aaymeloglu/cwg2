@@ -40,7 +40,7 @@ address	name	subsystem	confidence	evidence
 00412560		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
 00412610		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
 00412650		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
-004128b0		ai	tentative	pattern.c module span; ai cluster tag, not individually characterized
+004128b0		ai	tentative	pattern.c module span; ai cluster tag; characterized Task 20 (render lane): marks map-used TILEINFO rows (g_TileInfoTable +0x60) from the 100x100 g_MapHexGrid -- see comments.d/render.tsv plate / docs/formats/tileinfo.md; naming left to the ai lane
 00435660		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
 00435700		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
 00435aa0		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
