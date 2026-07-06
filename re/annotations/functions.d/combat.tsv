@@ -1,0 +1,52 @@
+address	name	subsystem	confidence	evidence
+004205c0	combat_CanWeAttackThisHex	combat	confirmed	Combat.c; assert "can_we_attack_this_hex (1)" 004eea8c and "(1) rv=%d" 004ee9e8; attack-legality gate on unit class(+8), terrain-attackable flag (unit-type record), adjacency FUN_004245f0, range/morale combat_OkToAttackMorale 004c7450, supply(+0x68); returns rejection code (0=ok,2/3/6/9)
+004207f0	combat_GetRetreatHex	combat	confirmed	Combat.c; assert "get_retreat_hex  (1)" 004eeb28 and "(2) UNIT_DOES_NOT_RETREAT" 004eeac4; chooses a retreat destination hex; rv -1/-3 = no-retreat/destroyed
+00420c10	combat_FindRetreatHexes	combat	confirmed	Combat.c; debug "find_retreat_hexes  (1)" 004eecdc; enumerates candidate retreat hexes (asserts hex_being_attacked<5050,>=0)
+00421200	combat_DoTheCombat	combat	confirmed	Combat.c; assert "do_the_combat (1)" 004eed9c + "Attacking Unit Num = %d" 004eed3c; top-level attack-resolution driver: bounds-checks attacker vs NumOfUnitsOnBoard, sets g_AttackingUnitNum/g_HexBeingAttacked, walks the CR_* rule sequence via combat_DoCombatRule, applies retreat + per-side casualty accumulation (unit strength +0x5e into _DAT_005f4184/88)
+00422210	combat_DoCombatRule	combat	confirmed	Combat.c; debug "do_combat_rule  (1)" 004ef280 + "Unknow combat rule #%d" 004eedb0; switch executor over the CR_* enum (1..0x23); each case is one resolution step named by its debug string (setup/move-up/fire-power/hthcf/take-effect/morale/leader-death/global-morale/history-stat)
+004231c0	combat_TakeEffectOfBeingShot	combat	confirmed	Combat.c; debug "combat_rule_take_effect_of_being_shot" 004ef6b8; casualty resolution: pct-casualties from firepower vs terrain cover & defender strength, calls _rand (00486aa0), converts to men killed, decrements strength (+0x5e), splits killed/wounded into per-side totals; called by CR cases 7/0xc
+00423190	combat_RecalculateUnitValues	combat	confirmed	Combat.c; debug "recalculate_unit_values  (1)" 004ef410; CR_UPDATE_ATTACKER/DEFENDER_UNIT_VALUES (cases 0x10/0x11)
+00423af0	combat_LeaderDeathCheck	combat	confirmed	Combat.c; debug "combat_rule_leader_death_check" 004ef8fc; CR_*_LEADER_DEATH_CHECK (cases 0x16/0x17); calls _rand (00486aa0)
+00424950	combat_SetupCombatVariables	combat	confirmed	Combat.c; debug "combat_rule_setup_combat_variables" 004efc34; CR_SETUP_VARAIBLES (case 1); asserts s_unit_data[g_attacking_unit_num].hexnum==g_hex_coming_from
+00425030	combat_MoveUnitUpToBattleHex	combat	confirmed	Combat.c; debug "combat_rule_move_unit_up_to_battle_hex" 004efd28; CR_MOVE_UNIT_UP_TO_BATTLE_HEX (case 2)
+00425340	combat_AnswerRearAttackQuestion	combat	probable	Combat.c; CR_ANSWER_REAR_ATTACK_QUESTION (case 3), sole callee of combat_DoCombatRule case 3
+00425390	combat_SelectUnitsToAttack	combat	probable	Combat.c; CR_SELECT_UNITS_TO_ATTACK (case 4), sole callee of combat_DoCombatRule case 4
+00425a30	combat_CalculateDefenseHthcf	combat	confirmed	Combat.c; assert "combat_rule_calculate_defense_hthcf  (1)" 004efe70; CR_DEFENDER_CALC_HTHCF (case 0x1f)
+00425c30	combat_CalculateDefenseFirePower	combat	confirmed	Combat.c; debug "combat_rule_calculate_defense_firepower  (1)" 004efe9c; CR_DEFENSE_CALC_FIRE_POWER (case 6); sets g_DefenderFirePower via combat_FirePowerAttackCalc
+00425f80	combat_CheckMoraleForRetreatOrFlee	combat	confirmed	Combat.c; debug "combat_rule_check_morale_for_retreat_flee  (1)" 004eff08; CR_MORALE_CHECK_*_POSSIBLE_RETREAT_OR_FLEE + CR_DEFENDER_STAND_FAST_CHECK (cases 8/9/0x1e)
+00426a10	combat_DefenderDesertionCheck	combat	confirmed	Combat.c; debug "combat_rule_defender_desertion_check" 004eff38; CR_DEFENDER_DESERTION_CHECK (case 0x23)
+00426b40	combat_DefenderSurrenderCheck	combat	confirmed	Combat.c; debug "combat_rule_defender_surrender_check" 004eff64; CR_DEFENDER_SURRENDER_CHECK (case 0xa)
+00426c90	combat_AttackFirePowerCalc	combat	confirmed	Combat.c; debug "combat_rule_attack_fire_power_calc" 004eff90; CR_ATTACK_CALC_FIRE_POWER (case 0xb); ranged mode (g_HthcfMode=0), sets g_AttackerFirePower via combat_FirePowerAttackCalc
+00426d90	combat_AttackHthcfCalc	combat	confirmed	Combat.c; assert "combat_rule_attack_hthcf_calc  (1)" 004effb8; hand-to-hand mode (g_HthcfMode=1), sets g_AttackerFirePower via combat_FirePowerAttackCalc
+00426e60	combat_ShortCircuitCheck	combat	probable	Combat.c; debug "short_circuit_check  (1)" 004f001c; returns g_CombatAborted (004ee838) so combat_DoTheCombat can stop the rule sequence early
+00426eb0	combat_LoopThroughDefendersWithRule	combat	probable	Combat.c; debug "loop_through_defenders_with_rule" 004f009c; applies one CR_* rule across all defenders in the target hex
+004c5e40	combat_HealthFormula	combat	confirmed	FORMULA.C module seed; debug "health_formula" 004f4fac
+004c6240	combat_FirePowerAttackCalc	combat	confirmed	FORMULA.C; debug "fire_power_attack_calc" 004f5058; dispatcher switching on unit class(+8) to inf/cav/artillery fire-power variant, gated by supply(+0x68); returns 0 "Out of supply"
+004c65a0	combat_FpInfDefendAndCavalry	combat	confirmed	FORMULA.C; debug "f_fire_power_inf_defend_and_cavalry" 004f51c4; core stat firepower = f(leaderInfluence+exp+quality+morale, weaponPower, terrain cover, organization, health, numMen)
+004c6970	combat_FpInfAttackAndCavalry	combat	confirmed	FORMULA.C; debug "f_fire_power_inf_attack_and_cavalry" 004f5268
+004ca010	combat_FpCavDismountedAttack	combat	confirmed	FORMULA.C; debug "f_fire_power_cav_dismounted_attack" 004fe384
+004ca250	combat_WeapHthcf	combat	probable	FORMULA.C; debug "Weap hthcf = %d" 004fe3cc; artillery/weapon hand-to-hand combat factor
+004c6f30	combat_UnitRetreatHealth	combat	confirmed	FORMULA.C; debug "f_unit_retreat_health" 004fdd20
+004c7000	combat_UnitRetreatOrg	combat	confirmed	FORMULA.C; debug "f_unit_retreat_org" 004f5388
+004c7450	combat_OkToAttackMorale	combat	confirmed	FORMULA.C; debug "f_ok_to_attack_morale" 004f53f0; morale/range gate used by combat_CanWeAttackThisHex (asserts hex_being_attacked<=5050,>=0)
+00491260	combat_DrlCanWeAttack	combat	probable	combatrl.c; asserts "move_list[*num_steps - 1] == hex_being_attacked" 004f9fb4 + attacking_unit bounds; DRL attack-legality gate
+00491b00	combat_DrlGetRetreatHex	combat	confirmed	combatrl.c; assert "get_retreat_hex  (1)" 004eeb28 (shared string, referenced from combatrl.c range - DRL copy)
+00492130	combat_DrlDoCombatRule	combat	confirmed	combatrl.c; debug "do_combat_rule  (1)" + "Unknow combat rule #%d", bounds vs gNumUnits 004fa008; DRL/networked twin of combat_DoCombatRule
+00492bc0	combat_DrlAttackHthcfCalc	combat	confirmed	combatrl.c; debug "DRL_combat_rule_attack_hthcf_calc" 004fa058
+00492c90	combat_DrlCalculateDefenseHthcf	combat	confirmed	combatrl.c; debug "DRL_combat_rule_calculate_defense_hthcf" 004fa098
+00492e90	combat_DrlLeaderDeathCheck	combat	confirmed	combatrl.c; debug "combat_rule_leader_death_check" (DRL); calls _rand (00486aa0)
+004931f0	combat_DrlCheckAndReplaceLeader	combat	confirmed	combatrl.c; debug "DRL_check_for_and_replace_leader" 004fa2fc
+00493a80	combat_DrlTakeEffectOfBeingShot	combat	confirmed	combatrl.c; debug "DRL_combat_rule_take_effect_of_being_shot" 004fa484; DRL casualty applicator; calls _rand (00486aa0)
+00494880	combat_DrlCheckMoraleForRetreat	combat	confirmed	combatrl.c; debug "DRL_combat_rule_check_morale_for_retreat_flee  (1)" 004fa580
+00495ea0	combat_DrlSetupCombatVariables	combat	confirmed	combatrl.c; debug "combat_rule_setup_combat_variables" (shared string, referenced from combatrl.c range - DRL copy)
+00496490	combat_DrlMoveUnitUpToBattleHex	combat	confirmed	combatrl.c; debug "combat_rule_move_unit_up_to_battle_hex" (shared string, referenced from combatrl.c range - DRL copy)
+0048a330	combat_MoveUnitUpIntoBattleHex	combat	confirmed	drlcmbt.c; debug "move_unit_up_into_battle_hex  (1)" 004ef360; combat-display glue walking a unit into the battle hex. NOTE name near-collision: "Into" here vs "To" in combat_MoveUnitUpToBattleHex (00425030 / DRL 00496490) - distinct functions, distinct modules
+0046a8f0	combat_DrlFpCavDismounted	combat	confirmed	drlform.c; debug "DRL_f_fire_power_cav_dismounted" 004f5c3c; DRL fire-power recompute (reads Num Of Men/Unit Hlth/Weapon Pwr stat block)
+0048aba0		combat	tentative	drlcmbt.c; asserts "do_the_combat (1)"/"Attacking Unit Num = %d"; one of four do_the_combat display/DRL wrappers (0048aba0/0048c510/0048dee0/0048e740)
+0048c510		combat	tentative	drlcmbt.c do_the_combat display/DRL wrapper (asserts do_the_combat/Attacking Unit Num)
+0048dee0		combat	tentative	drlcmbt.c do_the_combat display/DRL wrapper (asserts do_the_combat/Attacking Unit Num)
+0048e740		combat	tentative	drlcmbt.c do_the_combat display/DRL wrapper (asserts do_the_combat/Attacking Unit Num)
+00461ed0		combat	tentative	drlform.c module seed; module holds DRL_f_fire_power_* recompute/display variants (parallel to FORMULA.C), not "formations" as clusters.md guessed
+00433440		combat	tentative	drllos.c module seed (line-of-sight); path assert D:\Gbcw\Game\drllos.c
+004b4f40	ui_TerrainModDlgApply	ui	probable	terrmod.c (assert s_D__Gbcw_Game_terrmod_c 004fc64c, gCurTerrMod<NUM_TERR_MODS=0x48=72): scenario-editor terrain-mod apply -- reads 5 edit controls into g_TerrainMods[gCurTerrMod] and stamps the selected hex's terrmod-index slot (g_MapHexGrid dword 0x25, 006363d4) with the row index; dialog shell is ui_TerrainModDlg 004b5070. docs/formats/tmd.md, mhx.md field 16
+00498220	combat_WalkMovePathSpendMp	combat	probable	path walker between combatrl.c and pattsupp.c spans: iterates a hex path, per step charges the unit's movement points +0xa0 with the terrain move cost from 00414e30 (cost slot +0x10, fallback +0x18; abort check vs +0x14), then restores/settles +0xa0; callers are newai.c order executors (00438780/00438aa0/00439780..). Evidence for udt.md col 15 = movePoints spend path

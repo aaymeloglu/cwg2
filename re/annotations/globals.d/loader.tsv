@@ -1,0 +1,23 @@
+address	name	type	confidence	evidence
+007d0fc0	g_UnitDataTable	void *	confirmed	.UDT roster table; allocated (count*0xf8) and filled by loader_ReadUdtUnits (00405ff0); assert s_gUnitDataTable_unit_num__organiz confirms the name gUnitDataTable
+007d0bd8	g_NumUnits	int	confirmed	unit count set alongside g_UnitDataTable in loader_ReadUdtUnits / loader_ReloadRosterDatabase
+007d0fc4	g_OrgTable	void *	confirmed	.ORG command-structure table; allocated (count*0xe8) and filled by loader_ReadOrgChart (00406580); assert s_gOrgTable_brignum__org_level confirms the name gOrgTable
+007d0bd4	g_NumOrgs	int	confirmed	org count set alongside g_OrgTable in loader_ReadNscScenario; assert references gNumOrgs
+007d0d04	g_LeaderTable	void *	confirmed	.LDR roster table; allocated and filled by loader_ReadLdrLeaders (00407040)
+007d0ce8	g_NumLeaders	int	confirmed	leader count set alongside g_LeaderTable (bounded by DRL_MAX_LEADERS 6999)
+007d0d0c	g_UnitTypeTable	void *	confirmed	SPREAD/UNITTYPE.TXT table; allocated (count*0x64) by loader_ReadSpreadTables; assert s_gUnitTypeTable_gUnitDataTable_En confirms the name gUnitTypeTable
+007d0fc8	g_WeaponTable	void *	confirmed	SPREAD/WEAPON.TXT table; allocated (count*0xdc) by loader_ReadSpreadTables
+007d24ec	g_NumWeapons	int	confirmed	weapon count set alongside g_WeaponTable; corresponds to the num_of_weapons_in_db anchor
+007d0ce0	g_RankTable	void *	confirmed	SPREAD/RANK.TXT table; allocated (count*0x2c) by loader_ReadSpreadTables
+007d0cd8	g_BranchTable	void *	confirmed	SPREAD/BRANCH.TXT table; allocated (count*0x18c) by loader_ReadSpreadTables
+007d05c4	g_TileInfoTable	void *	confirmed	SPREAD/TILEINFO.TXT table; allocated (count*0x70) by loader_ReadTileInfo (004a10e0)
+006258b0	g_NumTileInfo	int	confirmed	tile-info row count set by loader_ReadTileInfo
+00518630	g_MapInfo	struct { int xsize; int ysize; char description[]; }	confirmed	.MPF map metadata (xsize @+0, ysize @+1, description string @+8); filled by loader_ReadMpfMapInfo (004a08f0)
+00604d30	g_MapLabels	void *	confirmed	.MLB label array (0xb-dword records: id + text); filled by loader_ReadMlbLabels (004136e0)
+0060f910	g_NumMapLabels	int	confirmed	map-label count set at the end of loader_ReadMlbLabels
+007d05d0	g_TerrainMods	int[72][5]	confirmed	.TMD per-scenario terrain-modifier table (fixed 72 rows x 5 ints); filled by loader_ReadTmdTerrainMods (00413880)
+00636340	g_MapHexGrid	int[10000][42]	confirmed	.MHX hex array: one 0x2a-dword (42-int, 168-byte) record per hex, addressed at index col*100+row; dimensioned for the 100x100 hex max (col,row in [0,99]). Written by loader_ReadMhxHexGrid; per-hex unit-occupancy list at record offset +0x60 (006363a0)
+007d0d10	g_TurnTimeTable	struct[29]	probable	SPREAD/TURNTIME.TXT rows loaded by loader_ReadTurnTimeTable (00470580): 0x14 bytes/row = time string[12] + own 0-based row index @+0xc + audio-cue code @+0x10 (1..3 -> turn-start sample, 004bf710); indexed by g_TurnScheduleIndex; .SCF ftime/ltime are 0-based indices into it (scf.md)
+004ec188	g_ScenFirstPlayer	int	probable	scenario-info struct (base g_CurrentSaveStem 004eb958) +0x830: .SCF first_player (0=Confederate, 1=Union); seeds g_CurrentPlayer at scenario load (00405080) and at each new turn (004bf710). docs/formats/scf.md
+004ec1c4	g_ScenFirstTurnTimeIdx	int	probable	scenario-info +0x86c: .SCF ftime = 0-based g_TurnTimeTable row index (index field of the copied TURNTIME row block 0x860..0x870); g_TurnScheduleIndex seeded ftime-1 at load (00405080/004057a0). docs/formats/scf.md
+004ec1e4	g_ScenLastTurnTimeIdx	int	probable	scenario-info +0x88c: .SCF ltime = 0-based g_TurnTimeTable row index (row block 0x880..0x890); consumed by the turn-count calc 00470410/004702d0. docs/formats/scf.md

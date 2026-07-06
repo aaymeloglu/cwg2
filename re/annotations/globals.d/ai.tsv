@@ -1,0 +1,16 @@
+address	name	type	confidence	evidence
+005f4e58	g_AiAutoPlay	int	confirmed	AI-active / autoplay flag; ai_IsAutoPlayEnabled(004c0a10) returns it, ai_ProcessTurn(004c0a20) gates on it
+005b0880	g_AiOrderQueue		confirmed	base of the AI order array, 0x24-byte (9-dword) records; ai_GetNextOrder returns &g_AiOrderQueue+g_AiCurrentOrderNum*0x24; per-record: action code at +0x04, unit_num at +0x14
+005e01a8	g_AiCurrentOrderNum	int	confirmed	current_ai_order_num; index into g_AiOrderQueue; asserts current_ai_order_num >=0 / < num_of_ai_orders (Ai.c); reset 0 by ai_SetupTurnOrders, bumped by ai_AdvanceOrderIndex
+005df2b0	g_AiNumOrders	int	confirmed	num_of_ai_orders; assert num_of_ai_orders <= MAX_AI_ORDERS (0x1450, Aibrain.c 0x8b); populated by ai_SetupTurnOrders
+00505270	g_AiCurrentOrder		confirmed	global_current_ai_order pointer; assert global_current_ai_order != NULL (Ai.c 0x548); set by ai_CommitOrder/ai_TraceOrder; unit_num at +0x14
+005df2b8	g_AiGlobalStrategy		confirmed	gGlobalStrategy[side] int[2]; per-side committed strategy 0=Defend / 1=Attack / 99999=NAI_GLOBAL_NONE; written by ai_CalculateGlobalStrategy; assert gGlobalStrategy[side]!=NAI_GLOBAL_NONE
+005df2a8	g_AiStrategyThisTurn		probable	per-side strategy recomputed this turn (int[2]) before the change-chance gate; init 99999 in ai_CalculateGlobalStrategy, copied into g_AiGlobalStrategy while g_CurrentTurn<2
+005de3c4	g_AiGlobalAttackThreshold	float	confirmed	aiprefs.txt "global attack threshold" (shipped value 1.0; .bss zero if file missing); read by ai_ReadPrefs; compared against men_ratio in ai_CalculateGlobalStrategy to choose Attack vs Defend
+005df2c4	g_AiGlobalChangeChance	int	confirmed	aiprefs.txt "global change chance" (shipped value 50; .bss zero if file missing); read by ai_ReadPrefs; percent gate on the random per-turn strategy flip (_rand()%100 < this) in ai_CalculateGlobalStrategy
+005e01ac	g_AiHqOrderFromGlobalChangeChance	int	confirmed	aiprefs.txt "hq order from global change chance" (shipped value 50; .bss zero if file missing); read by ai_ReadPrefs
+005de3c0	g_AiGroupOrderFromHqChangeChance	int	confirmed	aiprefs.txt "group order from hq change chance" (shipped value 50; .bss zero if file missing); read by ai_ReadPrefs
+004f1a88	g_AiDefensiveVpWeight	int	confirmed	aiprefs.txt "defensive VP weight" (shipped value 10; static-initialized 10 in the binary); read by ai_ReadPrefs
+004f1a8c	g_AiDefensiveMoraleWeight	int	confirmed	aiprefs.txt "defensive morale weight" (shipped value 15; static-initialized 15 in the binary); read by ai_ReadPrefs
+004fd4dc	g_AiProcessing	int	probable	reentrancy guard set to 1 while ai_ProcessTurn runs the brain+apply, else 0
+004fd4d8	g_AiOrderResult	int	probable	order-execution result code; initialized -1 by ai_ExecuteOrder/ai_DrlExecuteOrder/FUN_00436230; tested against 0x71/0x72/0x75 to drive follow-up moves; only observed non-(-1) writer is FUN_00477660 (drlai.c), which stores its parameter.

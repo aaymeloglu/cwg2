@@ -1,0 +1,28 @@
+address	name	type	confidence	evidence
+004eb890	g_SmackHandle		confirmed	_SmackOpen result; used by every Smack* call in Dg_smack.c
+004eb894	g_SmackPlaying	int	probable	set 1 by video_PlaySmkFile message pump, cleared on last frame in video_RenderSmackFrame and by video_StopPlayback(00404380)
+004eb8a0	g_QueuedClipCount	int	probable	number of queued combat clip names; set by video_QueueCombatClip, consumed/cleared by video_PlayQueuedClips
+004eb8a4	g_SmackBuffer		confirmed	_SmackBufferOpen result; blit/palette target in video_RenderSmackFrame/video_SmackOnPaint
+004f28d8	g_SpriteCursorActive	int	probable	sprite-cursor-on-screen flag; set by input_ShowSpriteCursor, cleared by input_HideSpriteCursor, gates input_DrawCursorSprite
+004f28fc	g_MouseXFrame	int	probable	mouse X mapped to frame-window coords by input_HandleMouseMessage WM_MOUSEMOVE; draw position for input_DrawCursorSprite
+004f2900	g_MouseYFrame	int	probable	mouse Y mapped to frame-window coords by input_HandleMouseMessage WM_MOUSEMOVE
+004fbaf0	g_MssDigDriver	int	confirmed	AIL digital driver handle from audio_OpenWaveDevice(004af410); passed to _SmackSoundUseMSS and _AIL_allocate_sample_handle in audio_MssStartup(004af260)
+004fbb10	g_SoundEnabled	int	confirmed	digital-audio-ok flag; set by audio_InitDigitalAudio(004af220) on MSS startup success; gates every Sound.c entry; returned by audio_IsSoundEnabled(004b09b0)
+004fbb1c	g_CurrentMusicId	int	confirmed	current music id; compared/set in audio_PlayMusicId(004aff50); set 99999 by audio_MusicIdlePump before replay
+004fbb30	g_StreamSample	int	confirmed	AIL sample handle for the streamed speech/music channel; set in audio_PlayEventWav/audio_PlayMusicFile, released in audio_StreamStop
+004fbb38	g_StreamActive	char	confirmed	streamed-channel active flag; set 1 after SetTimer in audio_PlayEventWav/audio_PlayMusicFile, cleared by audio_StreamStop
+004fbb3c	g_StreamTimer	int	confirmed	SetTimer(0,100ms,LAB_004afa90) id pumping audio_StreamService; killed in audio_StreamStop
+00516c30	g_SoundDescTable		confirmed	sound descriptor array (0x1c stride): weapon/type match fields +0/+4, event code +8, filename +0xc; allocated by audio_LoadSoundTable(004aee00), count at 00516cb0
+00516c40	g_SampleSlots		confirmed	4 sample slots, 7 dwords each (handle,+4 busy,+c wav id,+14 data ptr...); allocated/inited by audio_MssStartup; indexed *7 throughout Sound.c
+00516d3c	g_MusicDescTable		confirmed	music descriptor array (0x164 stride: num_tunes + up-to-N 0x10-byte tune names); allocated by audio_LoadMusicTable(004aec30); indexed by audio_PlayMusicId
+00583b44	g_CmdQueueHead	int	probable	g_CommandQueue write index; wraps at 100; equality with tail = empty (input_CommandQueueEmpty)
+00583b50	g_CommandQueue		probable	100-slot ring of 100-byte letter-tagged command records; written by input_EnqueueCommand/input_PumpRemoteCommands, read by input_DequeueCommand
+005862c8	g_CmdQueueTail	int	probable	g_CommandQueue read index; advanced by input_DequeueCommand
+005e05f4	g_NumMsgBarAreas	int	confirmed	count for g_MsgBarAreas; asserted 0..0x32 in CSPMOUS1.C
+005f28f8	g_MsgBarAreas		confirmed	0x14-stride rect+command records for message-bar hover; asserts "NumOfMouseMsgBarAreas >= 0" in input_AddMsgBarArea/input_ClearMsgBarAreas; count 005e05f4 (max 0x32)
+005f3158	g_MouseClickAreas		confirmed	0x14-stride rect+window+command records; assert "NumOfMouseClickAreas <= MAX_NUM_OF_MOUSE_CLICK_AREAS" in input_AddClickArea(0044e3d0); count 005f4d88 (max 0x96)
+005f44f8	g_NumCursorAreas	int	confirmed	count for g_MouseCursorAreas; asserted 0..0x30 in CSPMOUS1.C
+005f450c	g_CursorShapeDefs		probable	0x10-stride (id,w,h,frame) cursor shape defs filled by input_DefineCursorShape from input_LoadCursors; count 005f4510
+005f4d88	g_NumClickAreas	int	confirmed	count for g_MouseClickAreas; asserted 0..0x96 in CSPMOUS1.C
+005f4d94	g_MouseCursorAreas		confirmed	0x10-stride rect+cursor-id records; asserts "NumOfMouseCursorAreas >= 0" in input_AddCursorArea/input_ClearCursorAreas; count 005f44f8 (max 0x30)
+007def80	g_QueuedClipNames		probable	queued combat clip name array, 0x20 bytes per name; iterated by video_PlayQueuedClips(00404260)

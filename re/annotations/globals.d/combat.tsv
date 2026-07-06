@@ -1,0 +1,18 @@
+address	name	type	confidence	evidence
+006027a8	g_AttackingUnitNum	int	confirmed	Combat.c; assert "g_attacking_unit_num < NumOfUnitsOnBoard" 004eecf4 / ">= 0" 004eed20; index of the currently-attacking on-board unit
+00602694	g_HexBeingAttacked	int	confirmed	Combat.c; assert "hex_being_attacked < 5050" 004eec78 / ">= 0" 004eec94; target hex id (col*100+row, <5050 per mhx.md)
+004ee80c	g_AttackFromHex	int	probable	Combat.c "hex_coming_from"; set by combat_CanWeAttackThisHex to the hex the attacker fires from; passed to fire-power/retreat calcs
+004ee830	g_AttackerFirePower	int	probable	Combat.c; attacker firepower/HTHCF result set by combat_AttackFirePowerCalc/combat_AttackHthcfCalc; consumed by CR_DEFENDER_TAKE_EFFECT (case 0xc)
+004ee82c	g_DefenderFirePower	int	probable	Combat.c; defender firepower set by combat_CalculateDefenseFirePower; consumed by CR_ATTACKER_TAKE_EFFECT (case 7)
+004ee800	g_CombatType	int	probable	Combat.c; combat-type selector (values 1..0xe) branched on throughout combat_DoTheCombat to choose which CR_* steps run (ranged fire vs melee/charge vs artillery duel)
+004ee838	g_CombatAborted	int	probable	Combat.c; set when a rule short-circuits combat; returned by combat_ShortCircuitCheck; gates the remaining steps in combat_DoTheCombat
+004ee808	g_HthcfMode	int	probable	Combat.c; 0=ranged fire, 1=hand-to-hand; set by combat_AttackFirePowerCalc vs combat_AttackHthcfCalc before combat_FirePowerAttackCalc
+005f4d60	g_DefendingUnitNum	int	probable	Combat.c; target/defending unit index; used as the unit arg in CR_DEFENDER_TAKE_EFFECT/UPDATE steps
+005f4e60	g_NumUnitsOnBoard	int	confirmed	"NumOfUnitsOnBoard" upper bound in every combat unit-index assert (004eecf4 etc.); on-board unit count, distinct from loader g_NumUnits (007d0bd8)
+005e067c	g_UnitBattleData	void *	probable	pointer to the on-board unit array (s_unit_data), 200-byte (0xc8) stride; combat indexes base + unitNum*200. Fields: +0 side(0=Confed), +8 class, +0x40 weaponIdx, +0x42 leaderIdx, +0x50 hex, +0x54 flags, +0x5e strength, +0x60 exp, +0x61 quality, +0x62 health, +0x63 orgz, +0x64 morale, +0x68 supply, +0x6c/+0x6e offense/defense counts, +0x80 history. Distinct from loader roster g_UnitDataTable (007d0fc0, 0xf8 stride)
+005f4514	g_CombatWeaponPwrTable	void *	tentative	pointer to weapon-stat table indexed by unit weaponIdx(+0x40); record stride 0x68, "Weapon Pwr" at +0x2e; stride differs from loader g_WeaponTable (007d0fc8, 0xdc) - reconcile in Stage 6
+005f44c8	g_CombatLeaderTable	void *	tentative	pointer to leader-stat table indexed by unit leaderIdx(+0x42); record stride 0x68, "Ldr Infl" (leader influence) at +0x2e
+006026bc	g_AttackerCasualties	int	probable	running total of attacker-side men lost this combat; accumulated in combat_TakeEffectOfBeingShot / combat_DoTheCombat
+006026c0	g_DefenderCasualties	int	probable	running total of defender-side men lost this combat
+006026c4	g_AttackerGlobalMoraleChange	int	tentative	accumulated attacker global-morale delta (CR_ATTACKER_UPDATE_GLOBAL_MORALE, case 0x1a)
+006026c8	g_DefenderGlobalMoraleChange	int	tentative	accumulated defender global-morale delta (CR_DEFENDER_UPDATE_GLOBAL_MORALE, case 0x1b)

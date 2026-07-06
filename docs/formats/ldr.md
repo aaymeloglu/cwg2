@@ -17,7 +17,7 @@
 | 9 | `u9` | int | strong candidate: **"body"** (per Read_Arm.wri: "We suggest a body of 99 for healthy leaders") | 412,918 of 413,027 (99.97%) are exactly `99`; the remainder is `80` (83×), `70` (7×), `59` (19×) — a near-constant stat with rare wounded-leader deviations, exactly matching the doc's description |
 | 10 | `u10` | int | unknown, stat-cluster candidate | range 0-99, 28 distinct |
 | 11 | `u11` | int | unknown, candidate portrait/graphic id | range 0-46, 47 distinct — plausible graphic-id cardinality, not corroborated by a join (no portrait rule table in the corpus) |
-| 12 | `commandId` | int | **pinned this stage.** the unit or org node this leader commands, joins sibling `.UDT` or `.ORG` id, or `99999` = none | 71,492 sentinel (17.3%), 14,234 resolve to `.UDT` (3.4%), 326,182 resolve to `.ORG` (79.0%), 1,119 (0.27%) resolve to neither — same campaign-carryover phenomenon as `.UDT`'s `leaderId`/`parentOrgId` (see udt.md) |
+| 12 | `commandId` | int | **pinned this stage.** the unit or org node this leader commands, joins sibling `.UDT` or `.ORG` id, or `99999` = none | 71,492 sentinel (17.3%), 14,234 resolve to `.UDT` (3.4%), 326,182 resolve to `.ORG` (79.0%), 1,119 (0.27%) resolve to neither — read at Stage 2 as the same campaign-carryover phenomenon as `.UDT`'s reference gaps. (Stage 3 note: `.UDT`'s "gaps" turned out to be join-target artifacts — its fields resolve 100% against the code-implied tables, see udt.md's id-overlap trap; field 12's own 0.27% residue was not re-examined and stands) |
 | 13 | `u13` | int (always 0) | unknown, unused in shipped data | always `0` |
 | 14 | `u14` | int | unknown flag | {0,1} |
 | 15 | `u15` | int | unknown flag | {0,1} |
@@ -27,7 +27,7 @@
 
 ## Pinned this stage: `branchId`, `rankId`, `commandId`
 
-All three are exact, corpus-wide, per-row referential-integrity checks in `engine/tests/corpus_gamedata_test.cpp` ("corpus: UDT/LDR/ORG parse; unit references resolve"): `branchId` and `rankId` are unconditional rule-table joins with **zero exceptions across 413,027 rows**; `commandId` tolerates the `99999` sentinel and the same closed campaign-carryover gap documented for `.UDT` (1,119 exceptions pinned exactly).
+All three are exact, corpus-wide, per-row referential-integrity checks in `engine/tests/corpus_gamedata_test.cpp` ("corpus: UDT/LDR/ORG parse; unit references resolve"): `branchId` and `rankId` are unconditional rule-table joins with **zero exceptions across 413,027 rows**; `commandId` tolerates the `99999` sentinel plus a closed set of 1,119 unresolved rows pinned exactly (0.27%; Stage 2 read these as the same campaign-carryover gap as `.UDT`'s, but Stage 3 dissolved `.UDT`'s gap as a join-target artifact — see the field-12 row above and udt.md's id-overlap trap — so field 12's own residue, not re-examined this stage, is the only such gap still standing).
 
 ## The influence/organization/loyalty/"body" cluster (cols 6-10)
 

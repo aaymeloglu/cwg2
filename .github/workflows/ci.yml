@@ -20,3 +20,15 @@ jobs:
         run: cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure
+
+  annotations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Annotation script unit tests
+        run: python3 -m unittest discover -s re/scripts -v
+      - name: Annotation DB lint
+        run: python3 re/scripts/LintAnnotations.py re/annotations
+      - name: Annotation coverage gate (strict)
+        run: python3 re/scripts/CheckCoverage.py re/functions.txt re/annotations --strict

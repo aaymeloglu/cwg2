@@ -1,0 +1,20 @@
+# One subsystem tag per line. Comments start with '#'.
+main
+state
+render
+sprite
+ui
+input
+combat
+ai
+loader
+campaign
+save
+net
+audio
+video
+rng
+util
+unknown
+crt
+thunk

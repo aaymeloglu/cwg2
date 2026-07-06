@@ -1,0 +1,78 @@
+address	name	subsystem	confidence	evidence
+0043cce0	state_ChangePhase	state	confirmed	Central phase-change hub (39 callers, Task 22 callgraph recount of unique ' 0043cce0$' edges; was '38'): calls state_ExitPhase(0043cf70) to tear down the old g_CurrentPhase (005f3dc0), sets g_CurrentPhase (005f3dc0)=new phase, switch(phase 0x3a0-0x3e4) installs the phase's mouse-click-area set via audio_PlayMusicId (004aff50), then state_ActivatePhaseScreen(0043ce90); default arm formats 'Don't know how to setup for phase #(%d)' (s @004f1f08). (Was ui.tsv CSPUI.c span tag; reclassified on read.)
+0043ce90	state_ActivatePhaseScreen	state	confirmed	Inner phase activation: writes g_CurrentPhase (005f3dc0)=phase, ui_RegisterUiWindows(phase) into DAT_005f4d70, state_BuildPhaseControls(0043d060) into g_NumClickAreas (005f4d88), then FUN_0043ffe0/FUN_0043fec0 per-phase setup; called by state_ChangePhase. (Was ui.tsv CSPUI.c span tag; reclassified on read.)
+0043cf70	state_ExitPhase	state	confirmed	Phase teardown run before a change: resets DAT_005e0644/DAT_005e0648=-1; switch(old phase) frees per-phase resources (audio_StreamStop (004afaa0) for 0x3d2/0x3d3/0x3d5/0x3dc/0x3dd); switch(new phase) FUN_00455ee0 for non-battle targets; called by state_ChangePhase. (Was ui.tsv CSPUI.c span tag; reclassified on read.)
+0043d060	state_BuildPhaseControls	state	confirmed	PHASECHG.C (path assert 'D:\gbcw\GAME\PHASECHG.C' @004f1f7c): switch(phase 0x3a0-0x3e4) registers each phase's mouse-click regions (input_AddClickArea (0044e3d0)), msg-bar hover regions (input_AddMsgBarArea (0044f9b0)) and cursor regions (input_AddCursorArea (0044f8f0)); returns click-area count g_NumClickAreas (005f4d88) (asserts <= MAX 0x96)
+004c4050	state_AdvanceTurnLocal	state	confirmed	Turn advance (local/hotseat): toggles g_CurrentPhase (005f3dc0) 0x3a0<->0x3a1, sets g_CurrentPlayer (005f3164) (CurrentPlayer) to 1 then 0, and on 0x3a1->0x3a0 wrap increments g_CurrentTurn (005f291c) (CurrentTurn) and rotates g_TurnScheduleIndex (005e0624) % 0x1d; reloads the screen and calls state_ChangePhase; sibling of state_AdvanceTurnCampaign
+004bf710	state_AdvanceTurnCampaign	state	probable	Sibling turn-advance (g_ScenarioLoaded (004ec244)!=0 path from state_PlayModeSelectUnit): toggles g_CurrentPhase (005f3dc0) 0x3a0<->0x3a1, rotates g_TurnScheduleIndex (005e0624) % g_NumTurns (007d0cec) (num turn slots), sets g_CurrentPlayer (005f3164) from g_ScenFirstPlayer (004ec188), increments g_CurrentTurn (005f291c); reloads map (render_LoadHexTiles/render_LoadMainScreen) and calls state_ChangePhase(0043cce0). (Was ui.tsv PC_BBAR1 span tag; reclassified on read.)
+004d03b0	state_ProcessMenuCommand	state	confirmed	PROCMAIN.C (path assert 'D:\gbcw\GAME\PROCMAIN.C' @004fef10): frame-window WM_COMMAND handler, switch(command 0x9c41-0x9cf2) gated on the g_CurrentPhase (005f3dc0) phase range; routes menu items to save/load, end-turn, editor toggle 0x9cb9 (LoadMenuA 0x66<->0x67), and dialogs 0x67/0x83/0xa1/0x8d/0x9b/0xbe/0x94
+004b6cd0	state_PlayModeSelectUnit	state	probable	PLAYMODE.C (path assert 'D:\gbcw\GAME\PLAYMODE.C' @004fcd0c): picks the next unit to process into DAT_005e1730 (g_ScenarioLoaded (004ec244)==0 -> interactive FUN_0042b280; else move-order queue FUN_0044a3e0); when none remain (DAT_005e1730<0) invokes the turn-advance (state_AdvanceTurnLocal/Campaign)
+00419af0	state_ResetGameState	state	probable	Game/display reset: clears the window-handle globals (frame DAT_005f417c, map DAT_005f4ec4, overview DAT_005e0690, chat DAT_005f3dd0, ...) and sets g_CurrentPhase (005f3dc0) (CurrentPhase) = -1 (uninitialised); reseeds _rand. (Was ui.tsv leadfind.c span tag; reclassified on read.)
+00401c40	state_FormatBattleReport	state	confirmed	Builds after-action report text: 'Battles Fought'/'Victory Level' header (004eb530/004eb540), a per-battle losses loop, 'CONFEDERATE/UNION LOSSES', 'Killed'/'Wounded' totals from DAT_004ed170/178 (Confed killed/wounded) + DAT_004ed174/17c (Union killed/wounded), then the campaign VP pair g_CampaignVpBySide 004ed180/184 under 'Confederate/Union Victory Points' (004eb494/004eb4b0) -- the side-0-first print order that pins scf.md's 0=Confederate mapping
+004019b0	state_ShowBattleResultScreen	state	confirmed	Battle result screen: selects unonwin3.lbm vs unondef3.lbm (004eb454/004eb464 win/defeat art), decodes via sprite_DecodeImage, then calls state_FormatBattleReport(00401c40) and render_SetPaletteRange
+00401300	state_LoadHospitalScreen	state	probable	Loads hospital.lbm (004eb258 casualty screen) and calls the report file writer state_WriteReportFile(004013b0)
+004013b0	state_WriteReportFile	state	probable	Formats the report filename '%s%d.txt' (004eb26c) and writes the after-action report text to that file
+004015f0	state_ShowAfterActionReport	state	probable	Top-level after-action driver ('%s %s' name format @004eb440); calls state_ShowBattleResultScreen(004019b0) and 00401910; reached via a phase click-callback (no direct call edge in callgraph)
+00401000	state_BuildCasualtyReport	state	tentative	Head report-module top-level entry (no direct call edge; reached via a phase/menu callback); tabulates casualty/VP data consumed by the report writer
+00401260		state	tentative	after-action report module (head 00401000-00402010, state cluster); helper, not individually characterized
+004012d0		state	tentative	after-action report module (head); helper
+004012e0		state	tentative	after-action report module (head); helper
+00401360		state	tentative	after-action report module (head); helper
+00401510		state	tentative	after-action report module (head); helper
+00401560		state	tentative	after-action report module (head); helper
+004015a0		state	tentative	after-action report module (head); helper
+00401910		state	tentative	after-action report module (head); finalize helper called by state_FormatBattleReport / state_ShowAfterActionReport
+00401980		state	tentative	after-action report module (head); helper
+00401990		state	tentative	after-action report module (head); helper
+00401c10		state	tentative	after-action report module (head); helper called by state_ShowBattleResultScreen
+00401fc0		state	tentative	after-action report module (head); helper
+00402010		state	tentative	after-action report module (head); helper
+00412950		state	tentative	newterr.c module span (path assert @004edca4); terrain/map model, not individually characterized
+00414c40	state_BuildTerrainEffects	state	probable	newterr.c (path assert @004edca4): builds the terrain-effects parameter bundle for a unit on a hex -- looks up gTerrFX by tile/unit-class/formation (assert 004edcf0 shared with 00414e30) and packs .TMD columns 0..4 of the hex's terrain mod (g_TerrainMods, cols @007d05d0/d4/d8/dc/e0) into the block consumed by movement/combat (00415680 passability, 00414e30 move cost). docs/formats/tmd.md
+00414e30		state	tentative	newterr.c module span (path assert @004edca4)
+00415200		state	tentative	newterr.c module span (path assert @004edca4)
+00415520		state	tentative	newterr.c module span (path assert @004edca4)
+0042b280		state	tentative	PLAY02.C module span (path assert @004f0b10); CurrentUnit selection glue
+0042b360		state	tentative	PLAY02.C module span (path assert @004f0b10)
+0042b770		state	tentative	PLAY02.C module span (path assert @004f0b10)
+0042b9a0		state	tentative	PLAY02.C module span (path assert @004f0b10)
+0042ba10		state	tentative	PLAY02.C module span (path assert @004f0b10)
+0042ba60		state	tentative	PLAY02.C module span (path assert @004f0b10)
+0042c160		state	tentative	PLAY02.C module span (path assert @004f0b10)
+0043fec0		state	tentative	PHASECHG.C module span (path assert @004f1f7c); per-phase setup helper called by state_ActivatePhaseScreen
+0043ffe0		state	tentative	PHASECHG.C module span (path assert @004f1f7c); per-phase setup helper called by state_ActivatePhaseScreen
+00446f80		state	tentative	PLAY06.C module span (path assert @004f23f8)
+00447070		state	tentative	PLAY06.C module span (path assert @004f23f8)
+00447400		state	tentative	PLAY06.C module span (path assert @004f23f8)
+00447650		state	tentative	PLAY06.C module span (path assert @004f23f8); reads turn-time table &g_TurnTimeTable (007d0d10) by (g_TurnScheduleIndex (005e0624)+DAT_0058f084)%g_NumTurns (007d0cec)
+0044a3e0		state	tentative	moveordr.c module span (path assert @004f274c); move-order queue read by state_PlayModeSelectUnit
+0045bb90		state	tentative	vpoints.c module span (path assert @004f3fa8); victory-point tracking
+0045bd70		state	tentative	drlmove.c module span (path assert @004f40fc); unit movement execution
+0045c1e0		state	tentative	drlmove.c module span (path assert @004f40fc)
+0045cc50		state	tentative	drlmove.c module span (path assert @004f40fc)
+0045cdd0		state	tentative	drlmove.c module span (path assert @004f40fc)
+0045d430		state	tentative	drlmove.c module span (path assert @004f40fc)
+0045d650		state	tentative	drlmove.c module span (path assert @004f40fc)
+0045dc00		state	tentative	drlmove.c module span (path assert @004f40fc)
+0045e4d0		state	tentative	drlmove.c module span (path assert @004f40fc)
+0045e520		state	tentative	drlmove.c module span (path assert @004f40fc)
+004748d0		state	tentative	drlsupp.c module span (path assert @004f6750); supply state
+00474b60		state	tentative	drlsupp.c module span (path assert @004f6750)
+00475180		state	tentative	drlsupp.c module span (path assert @004f6750)
+004752d0		state	tentative	drlsupp.c module span (path assert @004f6750)
+00475450		state	tentative	drlsupp.c module span (path assert @004f6750)
+00480630		state	tentative	PLAY09.C module span (path assert @004f8a20)
+00480940		state	tentative	PLAY09.C module span (path assert @004f8a20)
+00480f90		state	tentative	PLAY09.C module span (path assert @004f8a20)
+00481070		state	tentative	PLAY09.C module span (path assert @004f8a20)
+00481c20		state	tentative	PLAY09.C module span (path assert @004f8a20)
+004b7120		state	tentative	PLAYMODE.C module span (path assert @004fcd0c)
+004d2700		state	tentative	PROCMAIN.C module span (path assert @004fef10)
+004d6810		state	tentative	Pc_battl.c module span (path assert @004ff8bc); battle-session state
+004d7a30		state	tentative	Pc_battl.c module span (path assert @004ff8bc)
+004d7ba0		state	tentative	Pc_battl.c module span (path assert @004ff8bc)
+004d7c50		state	tentative	Pc_battl.c module span (path assert @004ff8bc)
+004d7d20		state	tentative	Pc_battl.c module span (path assert @004ff8bc)
+004c0750	state_CheckBattleEnd	state	probable	PC_BBAR1.C span (row moved from ui.tsv, Task 19: turn-lifecycle logic, state lane's charter): returns nonzero when the battle should end -- checks per-side collapse via 004c08b0 (both players), else on the second half-turn (DAT_005f4958==1) compares g_CurrentTurn against ui_ComputeTotalTurns(fdate/ftime vs ldate/ltime blocks 004ec1ac/004ec1cc); gates the turn advance in state_AdvanceTurnCampaign (004bf710). docs/formats/scf.md
+004c0970	state_ResetUnitsForNewTurn	state	probable	PC_BBAR1.C span (row moved from ui.tsv, Task 19: turn-lifecycle logic): per-turn unit reset -- for every roster unit clears status-flag bits (+0xf0 &= 0xffffd75e), replenishes movement points +0xa0 = UNITTYPE[typeIdx].MP (g_UnitTypeTable +0x30), zeroes +0xcc and the six field-16 digit bytes +0xa4..+0xa9. Primary evidence for udt.md col 15 = movePoints
+004c0320	state_ArriveReinforcements	state	probable	PC_BBAR1.C span (row moved from ui.tsv, Task 19): turn-start reinforcement arrival -- for each unit of side param_1 with 0 < arrivalTurn(+0x98) <= turn param_2, places it at its stored hex (+0x90/+0x94, fallback probe 00474650/004dca30 if occupied), zeroes arrivalTurn, announces arrival. Primary evidence for udt.md col 13 = arrivalTurn

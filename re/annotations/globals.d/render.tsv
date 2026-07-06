@@ -1,0 +1,26 @@
+address	name	type	confidence	evidence
+005f4170	g_FrameBuffer	void *	confirmed	640x480x8bpp software composite framebuffer; mainscrn copied in by render_LoadMainScreen (0x12c00 dwords) and sprites drawn into it by sprite_AnimateHexOverlays via sprite_PutSprite
+005f4dd8	g_WinGCompositeDib	void *	probable	WinG DIB used as the blit SOURCE in render_PresentFrame/render_PresentRect; one of the five DIBs palette-set by render_SetPalette
+005e01b4	g_WinGScreenDib	void *	probable	WinG DIB used as the present DESTINATION (screen side) in render_PresentFrame; palette-set by render_SetPalette
+005f451c	g_WinGOverviewDib	void *	probable	WinG DIB blitted to the overview window (g_OverviewHwnd (00516c2c)) by render_PresentOverview; palette-set by render_SetPalette
+005f4d98	g_WinGDibA	void *	confirmed	one of the five WinG DIBs receiving WinGSetDIBColorTable in render_SetPalette; role confirmed by ui lane = DRL strategic-overview/minimap surface, created 640x480 by ui_DRLOverviewCreateDib (00431d20) and blitted at 3x by ui_DRLOverviewWndProc (004317e0)
+005f28dc	g_WinGDibB	void *	confirmed	one of the five WinG DIBs receiving WinGSetDIBColorTable in render_SetPalette; role confirmed by ui lane = multiplayer chat panel surface, created 640x480 by ui_ChatCreateDib (00461760) and blitted 430x87 (0x1ae x 0x57) by ui_ChatWndProc (004613d0)
+005f4e6c	g_Palette	HPALETTE	confirmed	logical palette created by render_SetPalette (CreatePalette), selected+realized by render_RealizePalette, color-cycled by render_CyclePalette
+005f494c	g_WinGStockBitmap	HGDIOBJ	probable	default GDI bitmap returned by SelectObject in render_CreateWinGBufferGlobal (kept to restore on teardown)
+00516c24	g_FrameStride	int	confirmed	active framebuffer scanline stride selected by render_RowByteOffset: 0x280 (640, screen) or 100 (overview)
+005f44e4	g_StretchMode	int	probable	when non-zero render_PresentFrame uses WinGStretchBlt to window size instead of a 1:1 WinGBitBlt
+005e05ec	g_PresentWidth	int	probable	WinGStretchBlt target width in render_PresentFrame/PresentRect/PresentFrameRect (interpreted as window client width)
+005e060c	g_PresentHeight	int	probable	WinGStretchBlt target height in render_PresentFrame/PresentRect/PresentFrameRect (interpreted as window client height)
+00516c2c	g_OverviewHwnd	HWND	probable	overview window handle; GetDC target in render_PresentOverview
+005f2908	g_OverviewImageBuf	void *	probable	overview.lbm/novrview.lbm decode target in render_LoadOverviewImage
+004ede84	g_OverviewCache	void *	tentative	10000-byte overview cache copied from g_OverviewImageBuf by render_LoadOverviewImage
+005f4e34	g_FontSheetMain	void *	confirmed	fonts.lbm decode buffer (source for ~15 font atlases) allocated/filled by render_LoadFonts
+005f4168	g_FontSheetAlt	void *	confirmed	font5.lbm decode buffer (source for ~7 font atlases) allocated/filled by render_LoadFonts
+005e1770	g_HexFlagGrid	void *	probable	per-hex display flag/attribute grid (7-byte stride, 0x32 cols) walked by sprite_AnimateHexOverlays and render_DrawHexGridOverlay
+005f44b0	g_AnimSpriteSheets	void *	tentative	array of animation sprite-sheet pointers indexed idx/0x48 (72 frames per sheet) by sprite_AnimateHexOverlays
+0058f1c0	g_TileCellsFull	void *	confirmed	1296-entry (18 pages x 9x8 grid) tile-cell record array, 0x28 bytes/record, for the 70x60 full hex tiles; registered by render_LoadHexTiles, standalone pixel copy published at +0x24 by render_ExtractTileSprite, drawn by render_DrawMapHex via render_DrawTileCell
+0059bc40	g_TileCellsHalf	void *	confirmed	35x30 half-tile sibling of g_TileCellsFull (starts exactly 1296*0x28 bytes after it); registered by render_LoadHexTiles, drawn by render_DrawMapHexHalf
+005a8cf0	g_HexSheetPtrs	void *[18]	confirmed	18 pointers to decoded 640x480 (0x4b000-byte) hex%d.lbm/nhex%d.lbm terrain sheets (render_LoadHexTiles, render_ReloadTileSprite); freed after sprite extraction in game mode
+005a8ae0	g_HalfSheetPtrs	void *[18]	confirmed	18 pointers to decoded 320x240 (0x12c00-byte) half%d.lbm/nhalf%d.lbm sheets; same lifecycle as g_HexSheetPtrs
+004f2078	g_ZoomHalfFlag	int	tentative	when set, render_DrawMapHex dispatches to render_DrawMapHexHalf (35x30 half tiles) — zoomed-out map-view flag
+005155a0	g_TerrainModCells	void *	tentative	72-record (0x28-byte) sprite-cell array drawn per hex by render_DrawMapHex, indexed by the hex record's terrModIdx dword 0x25 (006363d4, range 0-71 — mhx.md field 16): terrain-modifier overlay graphics
