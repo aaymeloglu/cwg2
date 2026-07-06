@@ -36,7 +36,6 @@ address	name	subsystem	confidence	evidence
 00418d20		ui	tentative	leadfind.c module span; ui cluster tag, not individually characterized
 00418f00		ui	tentative	leadfind.c module span; ui cluster tag, not individually characterized
 00419760		ui	tentative	leadfind.c module span; ui cluster tag, not individually characterized
-00419af0		ui	tentative	leadfind.c module span; ui cluster tag, not individually characterized
 00419bd0		ui	tentative	leadfind.c module span; ui cluster tag, not individually characterized
 00419d00		ui	tentative	leadfind.c module span; ui cluster tag, not individually characterized
 00419d10		ui	tentative	leadfind.c module span; ui cluster tag, not individually characterized
@@ -126,11 +125,8 @@ address	name	subsystem	confidence	evidence
 0043cbe0		ui	tentative	CSPUI.c module span; ui cluster tag, not individually characterized
 0043cc60		ui	tentative	CSPUI.c module span; ui cluster tag, not individually characterized
 0043cc90		ui	tentative	CSPUI.c module span; ui cluster tag, not individually characterized
-0043cce0		ui	tentative	CSPUI.c module span; ui cluster tag, not individually characterized
-0043ce90		ui	tentative	CSPUI.c module span; ui cluster tag, not individually characterized
 0043cee0		ui	tentative	CSPUI.c module span; ui cluster tag, not individually characterized
 0043cf20		ui	tentative	CSPUI.c module span; ui cluster tag, not individually characterized
-0043cf70		ui	tentative	CSPUI.c module span; ui cluster tag, not individually characterized
 00446ae0		ui	tentative	toolbar.c module span; ui cluster tag, not individually characterized
 00446f30		ui	tentative	toolbar.c module span; ui cluster tag, not individually characterized
 00448210		ui	tentative	ui.c module span; ui cluster tag, not individually characterized
@@ -433,7 +429,6 @@ address	name	subsystem	confidence	evidence
 004bee70		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
 004beec0		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
 004bf2a0		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
-004bf710		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
 004c0040		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
 004c0070		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
 004c00b0		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized

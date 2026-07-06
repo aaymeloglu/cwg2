@@ -1,0 +1,183 @@
+# State lane — the game-state machine
+
+Reconstructs `Cwg2.exe`'s game-state / turn machine: the master phase variable,
+the phase-transition functions, the per-command dispatcher, the turn-advance
+engine, and the after-action report module. Addresses and paraphrase only; no
+decompiled bodies. Function rows land in `functions.d/state.tsv`; state globals
+in `globals.d/state.tsv`.
+
+## The machine is one enum plus a handful of flags
+
+The state machine is **not distributed** — it centers on a single master
+variable, `g_CurrentPhase` (`DAT_005f3dc0`), read/written across ~100 functions.
+The original source calls it **CurrentPhase**: the modem debug string
+`packet_type=%d  CurrentPhase=%d` (`004f70f8`, used at `0047d490`) prints
+`DAT_005f3dc0`. A small set of companion flags (below) qualify it.
+
+### Phase values (`g_CurrentPhase`)
+
+Phase IDs are 3-digit hex constants in `0x3a0`–`0x3e4`, plus `8` and `-1`.
+`state_BuildPhaseControls` (`0043d060`, PHASECHG.C) and `state_ChangePhase`
+(`0043cce0`) both `switch` on this range; each phase installs its own on-screen
+mouse-click regions and blit rects.
+
+| value | meaning | evidence |
+|---|---|---|
+| `-1` (0xffffffff) | uninitialised / no phase | set by `state_ResetGameState` (`00419af0`) |
+| `8` | network game lobby/setup | `00456930` case 10 `if (phase==8) FUN_0040c660(1)`; mouse handler `0042a150` |
+| `0x3a0` | in-battle turn phase, side 0 | turn-advance sets phase 0x3a0 with `g_CurrentPlayer=0` |
+| `0x3a1` | in-battle turn phase, side 1 | turn-advance sets phase 0x3a1 with `g_CurrentPlayer=1` |
+| `0x3a2`–`0x3a3` | in-battle sub-modes | grouped in `004532d0`/`004b9420` |
+| `0x3b1`,`0x3b3`–`0x3b6` | in-battle view/overlay modes | scattered reads (`render_DrawHexGridOverlay` gates on `0x3b3`) |
+| `0x3d3` | in-battle (grouped with 0x3a0–0x3a3) | `FUN_004b70b0`/`004b7120`: `0x39f<phase && (phase<0x3a4 || phase==0x3d3)` |
+| `0x3d2`,`0x3d4`–`0x3e4` | setup / summary / network screens | the PHASECHG `switch` arms in `0043cce0`/`0043d060` build each screen's controls |
+| `0x3d6`/`0x3d7` | network game setup screens | `00456930` case 10 `if (phase!=0x3d7) state_ChangePhase(0x3d6)` |
+
+The `0x3a0`↔`0x3a1` **side-color mapping (0 = Confederate, 1 = Union) is
+probable**, not confirmed: `g_CurrentPlayer` tracks the phase 0/1 and the report
+module labels sides Confederate/Union, but no code string binds phase 0x3a0 to
+"Confederate" directly. The precise semantics of the individual `0x3b*`/`0x3d*`
+screens beyond "in-battle vs setup" are left for the ui/subsystem-map pass; the
+PHASECHG `switch` arms (`0043d060`) are the ground truth for what each builds.
+
+### Companion state globals
+
+| addr | name | conf | role |
+|---|---|---|---|
+| `005f3dc0` | `g_CurrentPhase` | confirmed | master phase enum (above) |
+| `005f3164` | `g_CurrentPlayer` | confirmed | active side 0/1; logger `0047f590` prints it as `CurrentPlayer=%d` |
+| `005f291c` | `g_CurrentTurn` | confirmed | turn counter; logger prints `CurrentTurn=%d` |
+| `005e0624` | `g_TurnScheduleIndex` | probable | turn-schedule slot; `(idx+1) % g_NumTurns`; indexes turn-time table `&DAT_007d0d10` |
+| `007d0cec` | `g_NumTurns` | probable | turn-time-table row count (loader-populated); rotation modulus |
+| `00518338` | `g_ModemGameActive` | probable | gates the play-mode packet pump (see below) |
+| `004ec244` | `g_ScenarioLoaded` | tentative | set on "New Scenario"; gates in-battle commands |
+| `004ec248` | `g_EditorMode` | tentative | scenario-editor mode (menu 0x66↔0x67 swap) |
+| `005f3de4` | `g_LocalPlayerSide` | tentative | local human's side; `== g_CurrentPlayer` is the "my turn" test |
+
+`DAT_005e069c` (main-loop quit / game-over flag) is documented by the skeleton
+lane and left with that lane; state code reads it as "battle over" (e.g. the
+`DAT_005e069c!=0 && DAT_005f3de4==DAT_005f3164` guards in the turn-advance).
+
+## Transition graph
+
+```
+  state_ResetGameState (00419af0)   g_CurrentPhase = -1  (new game / reset)
+        │
+        ▼
+  state_ChangePhase (0043cce0)  ◄──────────────── ~38 call sites
+        │   the phase-transition hub:
+        ├─ state_ExitPhase (0043cf70)          tear down old phase resources
+        ├─ g_CurrentPhase = new                (also written at 0043ce90)
+        ├─ FUN_004aff50(set)                   install phase's mouse-click areas
+        └─ state_ActivatePhaseScreen (0043ce90)
+                 ├─ ui_RegisterUiWindows (00440270, ui lane)
+                 ├─ state_BuildPhaseControls (0043d060)   per-phase click regions + rects
+                 └─ FUN_0043ffe0 / FUN_0043fec0            per-phase setup helpers
+
+  TURN ADVANCE (0x3a0 ⇄ 0x3a1, rotate side, bump turn, reload map, → state_ChangePhase)
+     state_AdvanceTurnLocal    (004c4050)   local/hotseat: side 0/1, idx % 0x1d
+     state_AdvanceTurnCampaign (004bf710)   campaign/net:  side from DAT_004ec188, idx % g_NumTurns
+```
+
+`g_CurrentPhase` is written at exactly these points: the two setters inside the
+phase hub (`0043cce0`, `0043ce90`), the two turn-advance functions
+(`004c4050`, `004bf710`), the reset (`00419af0` → -1), and a few module-local
+direct sets that push a specific screen (e.g. `00459a10` → `0x3d7`,
+`loader_ReadNscScenario`/`004057a0`/`0040bfa0` → `0x3a1` on scenario load).
+All the rest of the ~100 referencers only **read** it to branch.
+
+## Turn / phase dispatch — how a state acts
+
+Two dispatch surfaces drive the machine forward:
+
+1. **Menu commands** → `state_ProcessMenuCommand` (`004d03b0`, PROCMAIN.C). The
+   frame window's `WM_COMMAND` handler, `switch(0x9c41..0x9cf2)` gated on the
+   `g_CurrentPhase` range. Routes to save/load, end-turn, the editor toggle
+   (`0x9cb9` swaps menu `0x66`↔`0x67`), and opens the modal/modeless dialogs
+   (`0x67`/`0x83`/`0xa1`/`0x8d`/`0x9b`/`0xbe`/`0x94` — matches the ui lane's
+   dialog registration table, all "opened from PROCMAIN 004d03b0").
+2. **Unit processing** → `state_PlayModeSelectUnit` (`004b6cd0`, PLAYMODE.C).
+   Picks the next unit into `DAT_005e1730` (interactive `FUN_0042b280` when
+   `g_ScenarioLoaded==0`, else the move-order queue `FUN_0044a3e0`); when no
+   units remain it invokes the turn-advance.
+
+### The play-mode loop is the network pump, not the local tick
+
+`main_IdleTick` (`004d2e70`, skeleton) fans out to `FUN_004581f0`, which runs
+`FUN_004580d0` ("In play_mode loop", `004f349c`) **only when
+`g_ModemGameActive` (`DAT_00518338`) is set**. That loop drains modem packets
+via `FUN_0047d860`/`00456930` (the packet-type dispatcher, `Packet Type of %d
+received`). So the play-mode loop is the **modem turn-sync pump** (net-adjacent),
+not the single-player per-frame tick. Local single-player advances entirely
+through menu commands and mouse clicks, not through this loop. `FUN_00456930`
+and the `004580d0`/`004581f0` wrappers are left **un-rowed** here — they belong
+to the (currently unowned) `net` cluster; flagged for whoever takes `net`.
+
+## The 19 head functions — after-action battle report writer
+
+The head module `00401000`–`0040204f` (source path stripped, no `__FILE__`
+assert) is the **after-action / battle report writer**, confirmed by its string
+set. Named entries:
+
+| addr | name | role |
+|---|---|---|
+| `00401c40` | `state_FormatBattleReport` | builds the report text: Battles Fought / Victory Level, per-battle losses, CONFEDERATE/UNION LOSSES (Killed/Wounded), Confederate/Union Victory Points (from `DAT_004ed170`–`17c`, `180`/`184`) |
+| `004019b0` | `state_ShowBattleResultScreen` | win/defeat screen: `unonwin3.lbm`/`unondef3.lbm` via `sprite_DecodeImage`, then calls the formatter |
+| `00401300` | `state_LoadHospitalScreen` | loads `hospital.lbm` (casualty screen); calls the file writer |
+| `004013b0` | `state_WriteReportFile` | filename `%s%d.txt`; writes the report file |
+| `004015f0` | `state_ShowAfterActionReport` | top-level driver; calls the result screen + `00401910` |
+| `00401000` | `state_BuildCasualtyReport` | tentative top-level entry; tabulates casualty/VP data |
+
+The remaining 13 head functions are tag-only `state` (report helpers). The two
+top-level entries (`00401000`, `004015f0`) have **no direct call edge** in the
+callgraph — the report is reached through a phase click-area callback (function
+pointer), consistent with it being a phase/menu-triggered screen rather than a
+called subroutine.
+
+## State-cluster modules (tag-only placement)
+
+Positively placed by their `D:\gbcw\...\<MODULE>.C` source-path asserts and
+tagged `state` (interiors not individually characterized):
+
+| module | seed | asserted fns | role |
+|---|---|---|---|
+| PHASECHG.C | `0043d060` | `0043d060`,`0043fec0`,`0043ffe0` | phase transitions (hub named above) |
+| PROCMAIN.C | `004d03b0` | `004d03b0`,`004d2700` | per-frame processing / command dispatch |
+| PLAYMODE.C | `004b6cd0` | `004b6cd0`,`004b7120` | play-mode unit selection |
+| PLAY02.C | `0042b280` | 7 fns | gameplay glue (CurrentUnit selection) |
+| PLAY06.C | `00446f80` | 4 fns | gameplay glue (turn-time table reads) |
+| PLAY09.C | `00480630` | 5 fns | gameplay glue |
+| drlmove.c | `0045bd70` | 9 fns | unit movement execution |
+| moveordr.c | `0044a3e0` | 1 fn | move-order queue |
+| drlsupp.c | `004748d0` | 5 fns | supply state |
+| newterr.c | `00412950` | 5 fns | terrain / map model |
+| vpoints.c | `0045bb90` | 1 fn | victory points |
+| Pc_battl.c | `004d6810` | 5 fns | battle-session state |
+
+**Note — `00440270` is NOT state.** It sits in the PHASECHG address span but is
+`ui_RegisterUiWindows` (ui lane, cross-module); left untouched.
+
+**Reclassification.** Five functions were ui-lane module-span tags ("not
+individually characterized") that this read shows are state-machine functions:
+`0043cce0`/`0043ce90`/`0043cf70` (PHASECHG hub, ui had bucketed as CSPUI.c span),
+`004bf710` (turn-advance, ui had PC_BBAR1.C span), and `00419af0` (reset, ui had
+leadfind.c span). Their rows were moved from `ui.tsv` to `state.tsv` with
+evidence. The address-span buckets remain fine for the un-reclassified neighbors.
+
+## Cross-lane notes / open questions
+
+- **combat / ai:** `g_CurrentPlayer` (`005f3164`) is the "whose side" variable
+  those lanes' `.player == CurrentPlayer` asserts test; `g_CurrentPhase`
+  `0x3a0`/`0x3a1` is the phase they run inside. The turn-advance
+  (`004c4050`/`004bf710`) is where a side hands off — combat resolution and AI
+  moves happen between advances.
+- **net (unowned):** the `004580d0`/`004581f0`/`00456930` play-mode packet pump
+  and `g_ModemGameActive` gate belong to the net cluster; documented here, not
+  rowed.
+- **render / Task 20:** `FUN_00484800` (hex→screen mapping, flagged by the
+  render lane) was not needed to reconstruct the machine and is left to Task 20;
+  the turn-advance's map reload path (`render_LoadHexTiles` /
+  `render_LoadMainScreen`) is the state→render seam.
+- The exact meaning of individual `0x3b*`/`0x3d*` phase screens (which specific
+  summary/setup panel each is) needs the resource-table / ui cross-reference to
+  pin; only their in-battle-vs-setup grouping is established here.
