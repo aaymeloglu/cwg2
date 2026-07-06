@@ -621,7 +621,7 @@ Expected: all tests PASS
 - [ ] **Step 5: Run against the real DB**
 
 Run: `python3 re/scripts/CheckCoverage.py re/functions.txt re/annotations | head -3`
-Expected: `CheckCoverage: 1/2434 functions annotated, 2433 missing` then `missing ...` lines.
+Expected: `CheckCoverage: 1/2434 functions annotated, 2433 missing` (was 2434 pre-rebaseline; post-Task-7 this reads `1/2403 functions annotated, 2402 missing`) then `missing ...` lines.
 
 - [ ] **Step 6: Commit**
 
@@ -676,20 +676,24 @@ git commit -m "ci: lint annotation DB and run re/ script tests"
 
 - [ ] **Step 1: Regenerate the Ghidra project if absent**
 
-`re/CWG2.rep/` is gitignored and may not exist. Check and (re)create per `re/README.md`:
+[Superseded by re/README.md after Task 7: project lives at re/CWG2/, inventory
+is 2403 functions, and regeneration is address-stable but not byte-identical —
+judge drift by the address column.]
+
+`re/CWG2/` is gitignored and may not exist. Check and (re)create per `re/README.md`:
 
 ```bash
-ls re/CWG2.rep 2>/dev/null || re/scripts/ghidra_run.sh "$PWD/re/scripts/ExportFunctions.py" "$PWD/re/functions.check.txt"
+ls re/CWG2 2>/dev/null || re/scripts/ghidra_run.sh "$PWD/re/scripts/ExportFunctions.py" "$PWD/re/functions.check.txt"
 ```
 
-Expected (fresh run): a couple of minutes of auto-analysis ending in `Exported 2434 functions ...`.
+Expected (fresh run): a couple of minutes of auto-analysis ending in `Exported 2434 functions ...` (was 2434 pre-rebaseline; post-Task-7 this reads `Exported 2403 functions ...`).
 Then confirm the inventory is unchanged and drop the check file:
 
 ```bash
 diff re/functions.txt re/functions.check.txt && rm re/functions.check.txt
 ```
 
-Expected: no diff. If there IS a diff, STOP — Ghidra version drift; reconcile `re/functions.txt` + pin note before continuing (see Task 7).
+Expected: no diff. If there IS a diff, STOP — Ghidra version drift; reconcile `re/functions.txt` + pin note before continuing (see Task 7). Post-Task-7: compare the address column only (`diff <(cut -d' ' -f1 re/functions.txt) <(cut -d' ' -f1 re/functions.check.txt)`), since per-function analysis detail (body size, FunctionID matches) is known to wobble across runs without indicating drift.
 
 - [ ] **Step 2: Write `re/scripts/ExportDecomp.py`**
 

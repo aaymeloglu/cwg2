@@ -13,11 +13,11 @@ native rebuild.
   under their real names.
 
 The Ghidra project itself is gitignored — it's a large binary artifact and is
-fully regeneratable from the steps below. PyGhidra nests the project one
-level under the `--project-path` you give it, so `--project-path re
---project-name CWG2` lands the live project at `re/CWG2/` (containing
-`CWG2.rep/` and `CWG2.gpr`), not flat at `re/CWG2.rep`. So is the local
-`.venv/` used for the reproduction below.
+fully regeneratable from the steps below. So is the local `.venv/` used for
+the reproduction below. PyGhidra nests the project one level under the
+`--project-path` you give it, so `--project-path re --project-name CWG2`
+lands the live project at `re/CWG2/` (containing `CWG2.rep/` and
+`CWG2.gpr`), not flat at `re/CWG2.rep`.
 
 ## Stage 3 annotation toolchain
 
@@ -46,7 +46,7 @@ Auto-analysis on the pinned version is **address-stable but not
 bit-for-bit reproducible**: across 4 from-scratch trials the 2403-entry
 address inventory was identical every time, but per-function analysis
 detail wobbled twice — the body size of one function (`004613d0`) came
-back as 577 addresses in 3 runs and 559 in 1, and the FunctionID match on
+back as 577 bytes in 3 runs and 559 in 1, and the FunctionID match on
 another (`004dfa10`) came back as `FID_conflict:_memcpy` in 3 runs and
 unmatched `FUN_004dfa10` in 1. Judge regeneration drift by the **address
 column** (`diff <(cut -d' ' -f1 old.txt) <(cut -d' ' -f1 new.txt)`) and by
