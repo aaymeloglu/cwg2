@@ -105,7 +105,7 @@ grid of **0x46 × 0x3c = 70 × 60** cells stepping to 0x276 wide / 0x1e0 tall.
 `TILEINFO.TXT` does **not** supply cell rectangles at draw time; instead, after
 cutting, the loader walks `g_TileInfoTable` (loader lane, 0x70-byte rows,
 `g_NumTileInfo`) and, for rows whose `+4` (terrain group) matches the current
-sheet and whose `+0x60` flag is set, runs a per-tile post-process (`FUN_004422c0`,
+sheet and whose `+0x60` flag is set, runs a per-tile post-process (`render_ExtractTileSprite (004422c0)`,
 shadow/mask generation — tag-only for now). So TILEINFO's role is *tile
 selection / attributes*, and the geometry is the fixed 70×60 grid.
 
@@ -116,7 +116,7 @@ selection / attributes*, and the geometry is the fixed 70×60 grid.
 > address** — `cellIndex = (Page*9 + X)*8 + Y` into `g_TileCellsFull`
 > (0058f1c0) / `g_TileCellsHalf` (0059bc40) — so the table does pick which
 > rectangle a tile draws from. `+4` is the sheet **page** (file
-> `hex{Page+1}.lbm`), not a "terrain group". The `FUN_004422c0` post-process is
+> `hex{Page+1}.lbm`), not a "terrain group". The `render_ExtractTileSprite (004422c0)` post-process is
 > **sprite extraction**, not shadow/mask generation: `render_ExtractTileSprite`
 > copies the cell into a standalone buffer (70×60 → row `+0x6c`, 35×30 →
 > `+0x68`) published into the cell record's `+0x24` draw pointer, after which

@@ -46,7 +46,7 @@ its debug string. The chain:
 | 11 | retreat resolution | `combat_GetRetreatHex` `004207f0`, `combat_FindRetreatHexes` `00420c10` | move a broken unit to a retreat hex; rv -1/-3 no-retreat/destroyed |
 
 Which CR_* steps fire, and in what order, branches on **g_CombatType**
-(`DAT_004ee800`, values 1..0xe) inside `combat_DoTheCombat` — ranged fire vs
+(`g_CombatType (004ee800)`, values 1..0xe) inside `combat_DoTheCombat` — ranged fire vs
 melee/charge vs artillery-duel take different arms.
 
 `combat_LoopThroughDefendersWithRule` (`00426eb0`) + `combat_ShortCircuitCheck`
@@ -132,7 +132,7 @@ game/combat stream, `004df000` the per-command-reseeded utility stream — see
 
 ## The on-board unit struct (`g_UnitBattleData`, s_unit_data)
 
-Combat reads/writes the **on-board** unit array at `DAT_005e067c`
+Combat reads/writes the **on-board** unit array at `g_UnitBattleData (005e067c)`
 (`g_UnitBattleData`), **200-byte (0xc8) stride** — distinct from the loader's
 roster `g_UnitDataTable` (`007d0fc0`, 0xf8 stride). (Task 18: a third layout
 exists — the campaign unit DB `g_UnitDbTable` `005f3e1c`, 0x66/rec, serialized

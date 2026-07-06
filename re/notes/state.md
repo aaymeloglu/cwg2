@@ -9,17 +9,17 @@ in `globals.d/state.tsv`.
 ## The machine is one enum plus a handful of flags
 
 The state machine is **not distributed** — it centers on a single master
-variable, `g_CurrentPhase` (`DAT_005f3dc0`), read/written across ~100 functions.
+variable, `g_CurrentPhase` (`005f3dc0`), read/written across ~100 functions.
 The original source calls it **CurrentPhase**: the modem debug string
 `packet_type=%d  CurrentPhase=%d` (`004f70f8`, used at `0047d490`) prints
-`DAT_005f3dc0`. A small set of companion flags (below) qualify it.
+`g_CurrentPhase (005f3dc0)`. A small set of companion flags (below) qualify it.
 
 ### Phase values (`g_CurrentPhase`)
 
 Phase IDs are 3-digit hex constants in `0x3a0`–`0x3e4`, plus `8` and `-1`.
 `state_BuildPhaseControls` (`0043d060`, PHASECHG.C) and `state_ChangePhase`
 (`0043cce0`) both `switch` on this range; each phase installs its own on-screen
-mouse-click regions and blit rects.
+mouse-click regions, msg-bar hover regions and cursor regions.
 
 | value | meaning | evidence |
 |---|---|---|
@@ -47,7 +47,7 @@ PHASECHG `switch` arms (`0043d060`) are the ground truth for what each builds.
 | `005f3dc0` | `g_CurrentPhase` | confirmed | master phase enum (above) |
 | `005f3164` | `g_CurrentPlayer` | confirmed | active side 0/1; logger `0047f590` prints it as `CurrentPlayer=%d` |
 | `005f291c` | `g_CurrentTurn` | confirmed | turn counter; logger prints `CurrentTurn=%d` |
-| `005e0624` | `g_TurnScheduleIndex` | probable | turn-schedule slot; `(idx+1) % g_NumTurns`; indexes turn-time table `&DAT_007d0d10` |
+| `005e0624` | `g_TurnScheduleIndex` | probable | turn-schedule slot; `(idx+1) % g_NumTurns`; indexes turn-time table `&g_TurnTimeTable (007d0d10)` |
 | `007d0cec` | `g_NumTurns` | probable | turn-time-table row count (loader-populated); rotation modulus |
 | `00518338` | `g_ModemGameActive` | probable | gates the play-mode packet pump (see below) |
 | `004ec244` | `g_ScenarioLoaded` | tentative | set on "New Scenario"; gates in-battle commands |
@@ -56,7 +56,7 @@ PHASECHG `switch` arms (`0043d060`) are the ground truth for what each builds.
 
 `DAT_005e069c` (main-loop quit / game-over flag) is documented by the skeleton
 lane and left with that lane; state code reads it as "battle over" (e.g. the
-`DAT_005e069c!=0 && DAT_005f3de4==DAT_005f3164` guards in the turn-advance).
+`DAT_005e069c!=0 && g_LocalPlayerSide (005f3de4)==g_CurrentPlayer (005f3164)` guards in the turn-advance).
 
 clusters.md also listed five assert-derived config globals to place. Their
 disposition: **CurrentPlayer** is rowed here as `g_CurrentPlayer` (`005f3164`);
@@ -78,7 +78,7 @@ copied from skeleton.md:
 
 | addr | what it is | why it is plumbing, not game state |
 |---|---|---|
-| `004f2f54` | play-mode / packet reentrancy counter | inc/dec around FUN_004580d0/004581f0/00456930/0047d490 (values 0/1/2, `+ -1`); a call-depth guard, not a phase |
+| `004f2f54` | play-mode / packet reentrancy counter | inc/dec around net_PumpModemPackets (004580d0)/004581f0/00456930/0047d490 (values 0/1/2, `+ -1`); a call-depth guard, not a phase |
 | `004ede80` | pending deferred scroll direction (0=none, 1..8) | reset each main-loop iteration, consumed by `main_PostDeferredScrollKey`; input/scroll plumbing |
 | `005f417c` | top-level frame HWND | `CreateWindowExA("Civil War Generals II")` in main_CreateMainWindow |
 | `005f4ec4` | map / gameplay child HWND | scroll-key + mouse target (skeleton); a window handle |
@@ -102,7 +102,7 @@ copied from skeleton.md:
         │   the phase-transition hub:            callgraph recount; was "~38")
         ├─ state_ExitPhase (0043cf70)          tear down old phase resources
         ├─ g_CurrentPhase = new                (also written at 0043ce90)
-        ├─ FUN_004aff50(set)                   install phase's mouse-click areas
+        ├─ audio_PlayMusicId(set) (004aff50)        install phase's mouse-click areas
         └─ state_ActivatePhaseScreen (0043ce90)
                  ├─ ui_RegisterUiWindows (00440270, ui lane)
                  ├─ state_BuildPhaseControls (0043d060)   per-phase click regions + rects
@@ -110,10 +110,10 @@ copied from skeleton.md:
 
   TURN ADVANCE (0x3a0 ⇄ 0x3a1, rotate side, bump turn, reload map, → state_ChangePhase)
      state_AdvanceTurnLocal    (004c4050)   local/hotseat: side 0/1, idx % 0x1d
-     state_AdvanceTurnCampaign (004bf710)   campaign/net:  side from DAT_004ec188, idx % g_NumTurns
+     state_AdvanceTurnCampaign (004bf710)   campaign/net:  side from g_ScenFirstPlayer (004ec188), idx % g_NumTurns
 ```
 
-`g_CurrentPhase` is written at exactly nine sites (all `DAT_005f3dc0 = …`
+`g_CurrentPhase` is written at exactly nine sites (all `g_CurrentPhase (005f3dc0) = …`
 assignments in the export): the two setters inside the phase hub (`0043cce0`,
 `0043ce90`), the two turn-advance functions (`004c4050`, `004bf710`), the reset
 (`00419af0` → -1), and four module-local direct sets that push a specific
@@ -139,13 +139,13 @@ Two dispatch surfaces drive the machine forward:
 
 ### The play-mode loop is the network pump, not the local tick
 
-`main_IdleTick` (`004d2e70`, skeleton) fans out to `FUN_004581f0`, which runs
-`FUN_004580d0` ("In play_mode loop", `004f349c`) **only when
-`g_ModemGameActive` (`DAT_00518338`) is set**. That loop drains modem packets
-via `FUN_0047d860`/`00456930` (the packet-type dispatcher, `Packet Type of %d
+`main_IdleTick` (`004d2e70`, skeleton) fans out to `net_IdleNetPump (004581f0)`, which runs
+`net_PumpModemPackets (004580d0)` ("In play_mode loop", `004f349c`) **only when
+`g_ModemGameActive` (`00518338`) is set**. That loop drains modem packets
+via `net_ReceiveModemPacket (0047d860)`/`00456930` (the packet-type dispatcher, `Packet Type of %d
 received`). So the play-mode loop is the **modem turn-sync pump** (net-adjacent),
 not the single-player per-frame tick. Local single-player advances entirely
-through menu commands and mouse clicks, not through this loop. `FUN_00456930`
+through menu commands and mouse clicks, not through this loop. `net_DispatchModemMessage (00456930)`
 and the `004580d0`/`004581f0` wrappers are left **un-rowed** here — they belong
 to the (currently unowned) `net` cluster; flagged for whoever takes `net`.
 
@@ -156,17 +156,17 @@ supersession pointer was added at that spot in skeleton.md).
 ### The rest of the main_IdleTick fan-out (disposition)
 
 `main_IdleTick` (`004d2e70`) calls five branches; none is the local state tick.
-Each was read enough to place it and its owning lane. Only `FUN_004581f0` is
+Each was read enough to place it and its owning lane. Only `net_IdleNetPump (004581f0)` is
 state-adjacent (the net pump above); the rest are input/render/ai and are left
 to those lanes (notes-only, not rowed here):
 
 | branch | what it does | owning lane |
 |---|---|---|
-| `FUN_004581f0` | net packet pump (runs `FUN_004580d0` when `g_ModemGameActive`) | net (unowned) |
-| `FUN_004d2eb0` | edge-scroll + cursor: `GetCursorPos`, screen-edge hit sets the deferred scroll dir `DAT_004ede80`, swaps cursor (`SetCursor`/`LoadCursorA`). ui.md's "the idle tick" reference is this function — reconciled: it is the input-lane edge-scroll/cursor updater, not a game-state tick | input (Task 16) |
+| `net_IdleNetPump (004581f0)` | net packet pump (runs `net_PumpModemPackets (004580d0)` when `g_ModemGameActive`) | net (unowned) |
+| `input_EdgeScrollTick (004d2eb0)` | edge-scroll + cursor: `GetCursorPos`, screen-edge hit sets the deferred scroll dir `DAT_004ede80`, swaps cursor (`SetCursor`/`LoadCursorA`). ui.md's "the idle tick" reference is this function — reconciled: it is the input-lane edge-scroll/cursor updater, not a game-state tick | input (Task 16) |
 | `FUN_004480c0` | one-liner: posts app message `0x505` carrying the cached mouse pos `DAT_005f3e14`/`DAT_005f3e18` — a per-frame hover / repaint-under-cursor notify | render/ui |
-| `FUN_004c0a20` | AI turn processing: gated `DAT_005f44d4==0` (no modal box); when autoplay (`DAT_005f4e58`) runs the AI brain `FUN_004c0ab0` + apply (`FUN_004c0be0`/`004c1fe0`/`004c22c0`). clusters.md places it in Ai.c | ai (Task 15) |
-| `FUN_0044bd20` | unit-selection / mouse-interaction processing (unitsel.c region `0044a790`+); gated `DAT_005f44d4==0` alongside the AI branch | input (Task 16) |
+| `ai_ProcessTurn (004c0a20)` | AI turn processing: gated `DAT_005f44d4==0` (no modal box); when autoplay (`g_AiAutoPlay (005f4e58)`) runs the AI brain `ai_GetNextOrder (004c0ab0)` + apply (`ai_ExecuteOrder (004c0be0)`/`004c1fe0`/`004c22c0`). clusters.md places it in Ai.c | ai (Task 15) |
+| `input_ProcessCommandQueue (0044bd20)` | unit-selection / mouse-interaction processing (unitsel.c region `0044a790`+); gated `DAT_005f44d4==0` alongside the AI branch | input (Task 16) |
 
 The `DAT_005f44d4==0` gate on the last pair means AI + unit-interaction run only
 while **no modal message box is up** (`DAT_005f44d4` is the MyMsgBox HWND, null

@@ -22,7 +22,7 @@ address	name	subsystem	confidence	evidence
 004b1760	ui_MsgBoxNewCreate	ui	confirmed	Dg_corp.c; CreateWindowExA of the newer custom message box (MyMsgBoxWindowClassNew), asserts hwndMyMsgBoxNew != NULL / == NULL
 004d51d0	ui_LoadSaveCreate	ui	confirmed	pc_load_save.c; CreateWindowExA(s_LoadSaveClass, 0x280 x 0x1b8) into DAT_005f4950, assert hwndLoadSave != NULL; the load/save game window (LoadSaveClass)
 00446a40	ui_ToolbarInit	ui	probable	toolbar.c; GetDlgItem TurnComboHwnd (toolbar turn-selection combo); module assert D:\Gbcw\Game\toolbar.c
-0049a820	ui_LoadWeaponPortraits	ui	confirmed	unitbox.c; allocates two 0x4b000 buffers and sprite_DecodeImage of weap_sml.lbm/weap_big.lbm ("Unable to allocate weapon portrait/buffer"); the unit-box weapon portrait loader
+0049a820	ui_LoadWeaponPortraits	ui	confirmed	unitbox.c; allocates two 0x4b000 buffers and sprite_DecodeImage of weap_sml.lbm/weap_big.lbm ("Unable to allocate weapon portrait buffer"); the unit-box weapon portrait loader
 00440270	ui_RegisterUiWindows	ui	probable	UiWindow-group registrar: references class-name strings OverviewWindowClass/DRLOverviewWindowClass/ChatWindowClass/GenericWindowWithCursor and assert NumOfUiWindows >= 0 && NumOfUiWindows < MAX_NUM_UI_WINDOWS (sits in the PHASECHG.C address span but is ui by evidence)
 0043c8d0	ui_CreateUiWindow	ui	probable	CSPUI.C; CreateWindowExA reading class name @+0x38 and title @+0x3c from a window-descriptor struct (the generic in-engine panel window factory); module assert D:\gbcw\GAME\CSPUI.C
 00418520		ui	tentative	leadfind.c module span; ui cluster tag, not individually characterized

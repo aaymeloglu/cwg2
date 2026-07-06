@@ -5,7 +5,7 @@ address	name	subsystem	confidence	evidence
 00403aa0	video_EnterVideoMode	video	confirmed	hides/disables game windows (005e0690/005f3dd0/005f417c), saves palette entries 0x1e..0x2e2 to 00501888, grayscales frame, audio_PauseMusic
 00403d50	video_PlaySmkFile	video	confirmed	_SmackOpen(flags 0xfe100 iff audio_IsSoundEnabled)/_SmackBufferOpen/_SmackBufferNewPalette/_SmackColorRemap/_SmackToBuffer + PeekMessage pump calling video_ServiceSmackFrame; error boxes on open failure
 004040f0	video_ExitVideoMode	video	confirmed	DestroyWindow(smack HWND 005e0680), restores saved palette via render_SetPaletteRange, audio_ResumeMusic, re-shows/enables game windows
-00404260	video_PlayQueuedClips	video	confirmed	gated on video pref DAT_005f3e09; logs "Video Clip Name: %s" 004eb93c; loader_ResolveDataFile(type 7=smk dir) then video_PlaySmkFile per queued name at 007def80 (0x20 stride)
+00404260	video_PlayQueuedClips	video	confirmed	gated on video pref DAT_005f3e09; logs "Video Clip Name (%s)" 004eb93c; loader_ResolveDataFile(type 7=smk dir) then video_PlaySmkFile per queued name at 007def80 (0x20 stride)
 00404380	video_StopPlayback	video	probable	clears the playing flag g_SmackPlaying(004eb894); no FUNC callers - reached from the LAB_00404510 SmackerWinClass wndproc
 00404390	video_RenderSmackFrame	video	confirmed	_SmackBufferFocused/_SmackBufferNewPalette/_SmackColorRemap/_SmackDoFrame/_SmackToBufferRect/_SmackBufferBlit/_SmackNextFrame; clears g_SmackPlaying on last frame
 004044a0	video_SmackOnPaint	video	confirmed	GetUpdateRect/BeginPaint + _SmackBufferBlit + EndPaint; WM_PAINT path, reached from LAB_00404510 wndproc
@@ -45,7 +45,7 @@ address	name	subsystem	confidence	evidence
 0044b9d0		input	tentative	unitsel.c module span; empty stub called by input_EnqueueCommand (likely compiled-out logging)
 0044b9e0	input_CommandQueueEmpty	input	probable	returns g_CmdQueueHead == g_CmdQueueTail
 0044ba00	input_WaitCommandQueueDrain	input	probable	pump loop while queue non-empty: audio_MusicIdlePump + input_EdgeScrollTick(004d2eb0) + hover notify 004480c0 + input_ProcessCommandQueue
-0044ba30	input_PumpRemoteCommands	input	probable	pulls remote (modem/network) command records via Network.c FUN_00402700 into the g_CommandQueue ring
+0044ba30	input_PumpRemoteCommands	input	probable	pulls remote (modem/network) command records via Network.c net_ReceiveRecord (00402700) into the g_CommandQueue ring
 0044bac0	input_DequeueCommand	input	probable	pops a 100-byte record from g_CommandQueue at tail; returns zero-tag record when empty
 0044bb50		input	tentative	unitsel.c module span; returns 0 (player/log index stub)
 0044bb60	input_FlushCommandLog	input	tentative	deletes "log%d.txt" (004f2818) and resets the command queue
@@ -95,44 +95,44 @@ address	name	subsystem	confidence	evidence
 0044dde0		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
 0044de40		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
 0044e000		input	tentative	unitsel.c module span (0044a790-0044e000); unit-selection/command-queue cluster, not individually characterized
-0044e3d0	input_AddClickArea	input	confirmed	assert "NumOfMouseClickAreas < MAX_NUM..." CSPMOUS1.C:0x20; appends 0x14-byte rect+command record to g_MouseClickAreas(005f3158)
+0044e3d0	input_AddClickArea	input	confirmed	assert "NumOfMouseClickAreas <= MAX_NUM_OF_MOUSE_CLICK_AREAS" CSPMOUS1.C:0x20; appends 0x14-byte rect+command record to g_MouseClickAreas(005f3158)
 0044e4d0	input_RefreshCursorHover	input	probable	re-runs input_OnMouseMove at the last hover window (004f2910); 14 callers (23 sites) use it to refresh cursor after redraws
 0044e4f0	input_OnMouseMove	input	probable	SetCursor(NULL) (sprite cursor mode), input_CursorIdForUiMode -> input_ShapeCursor, input_DrawCursorSprite, then input_RouteMsgBarHover with cached mouse pos 005f3e14/18
-0044e570	input_ClearClickAreas	input	confirmed	assert "NumOfMouseClickAreas >= 0 ..." CSPMOUS1.C:0x4a; zeroes g_MouseClickAreas
-0044e5e0	input_ClearCursorAreas	input	confirmed	assert "NumOfMouseCursorAreas >= 0 ..." CSPMOUS1.C:0x59; zeroes g_MouseCursorAreas(005f4d94)
-0044e650	input_ClearMsgBarAreas	input	confirmed	assert "NumOfMouseMsgBarAreas >= 0 ..." CSPMOUS1.C:0x69; zeroes g_MsgBarAreas(005f28f8)
+0044e570	input_ClearClickAreas	input	confirmed	assert "NumOfMouseClickAreas >= 0 && NumOfMouseClickAreas < MAX_NUM_OF_MOUSE_CLICK_AREAS" CSPMOUS1.C:0x4a; zeroes g_MouseClickAreas
+0044e5e0	input_ClearCursorAreas	input	confirmed	assert "NumOfMouseCursorAreas >= 0 && NumOfMouseCursorAreas < MAX_NUM_OF_MOUSE_CURSOR_AREAS" CSPMOUS1.C:0x59; zeroes g_MouseCursorAreas(005f4d94)
+0044e650	input_ClearMsgBarAreas	input	confirmed	assert "NumOfMouseMsgBarAreas >= 0 && NumOfMouseMsgBarAreas < MAX_NUM_OF_MOUSE_MSG_BAR_AREAS" CSPMOUS1.C:0x69; zeroes g_MsgBarAreas(005f28f8)
 0044e6c0	input_CursorIdForUiMode	input	tentative	switch over ui-mode global 005f4e48 (cases 1..99) -> cursor shape id
 0044e8b0	input_FindCursorDefIndex	input	tentative	linear search of cursor shape defs g_CursorShapeDefs(005f450c, 0x10 stride) by id field
 0044e8e0	input_HitTestMsgBarAreas	input	probable	point-in-rect scan of g_MsgBarAreas keyed by window id; returns area command id; feeds input_HandleMsgBarCommand
 0044e960	input_HitTestClickAreas	input	probable	point-in-rect scan of g_MouseClickAreas keyed by window id; returns area command id
 0044e9e0	input_HitTestMapHex	input	tentative	screen+view-offset (005f414c/005f4178) hex hit test against the 0x32-column hex grid at 005e1760; callers PC_MAINW 0045f350/0045fdf0
-0044eee0	input_FindClickAreaByWindow	input	probable	scans g_MouseClickAreas for a window id; error "window %d" + assert "i > 0" CSPMOUS1.C:0x26c
+0044eee0	input_FindClickAreaByWindow	input	probable	scans g_MouseClickAreas for a window id; error "window=%d" + assert "i > 0" CSPMOUS1.C:0x26c
 0044ef60	input_DrawCursorSprite	input	probable	clips the current cursor shape (004f28d0/d4 dims) against screen bounds and blits it at the cached mouse pos; gated on sprite-cursor-active 004f28d8
 0044f160	input_CopyRectFromScreen	input	tentative	copies a w*h rect out of a 640(0x280)-stride surface; save-under-cursor helper
 0044f1d0	input_ShowSpriteCursor	input	probable	enters sprite-cursor mode: SetCursor(NULL), sets draw-pending 004f28aa + active 004f28d8; called from WM_NCHITTEST client-area path in input_HandleMouseMessage
 0044f200	input_HideSpriteCursor	input	probable	leaves sprite-cursor mode and restores the saved under-cursor background (FUN_004b3de0 + render_PresentFrameRect); called by dialog wndprocs and input_EdgeScrollTick
-0044f2a0	input_SetupMouseShape	input	confirmed	leaked name in error strings "%18/%19 error - (SetupMouseShape 1)" CSPMOUS1.C:0x338/0x33d; selects the cursor sprite sheet + shape index (004f28c8/cc)
-0044f350	input_ShapeCursor	input	confirmed	leaked name in error string "%20 error - (ShapeCursor 1) mou..." CSPMOUS1.C:0x34e; switches current cursor shape index within the loaded sheet
+0044f2a0	input_SetupMouseShape	input	confirmed	leaked name in error strings "#18 error -- SetupMouseShape(1), empty sprite pointer" (004f2a98; #19 sibling 004f2a60) CSPMOUS1.C:0x338/0x33d; selects the cursor sprite sheet + shape index (004f28c8/cc)
+0044f350	input_ShapeCursor	input	confirmed	leaked name in error string "#20 error -- ShapeCursor(1), mouse id > total" (004f2ad0) CSPMOUS1.C:0x34e; switches current cursor shape index within the loaded sheet
 0044f3c0		input	tentative	CSPMOUS1.C module span; empty stub
 0044f3d0	input_ResetCursorState	input	probable	resets sprite-cursor flags and parks the cursor pos at 0x140,0xdc (screen center 640x440)
-0044f3f0	input_LoadCursors	input	confirmed	loads mouse01.lbm/mouse02.lbm (004f2b54/004f2b48), builds the 0x2e-frame 32x32 cursor sprite sheet, registers shape defs via input_DefineCursorShape; guard string "Should not be calling load_mouse..." 004f2b60
+0044f3f0	input_LoadCursors	input	confirmed	loads mouse01.lbm/mouse02.lbm (004f2b54/004f2b48), builds the 0x2e-frame 32x32 cursor sprite sheet, registers shape defs via input_DefineCursorShape; guard string "Should not be calling load_mouse_cursors twice" 004f2b60
 0044f7d0	input_DefineCursorShape	input	probable	appends (id,w,h,frame) to g_CursorShapeDefs; counter 005f4510
 0044f840	input_HandleMouseMessage	input	confirmed	WM_NCHITTEST(0x84) -> input_ShowSpriteCursor on HTCLIENT; WM_MOUSEMOVE(0x200) -> MapWindowPoints to frame window, caches pos in 004f28fc/004f2900 + 005f3e14/18, input_OnMouseMove; 20 callers incl main_MainWindowProc(0045eae0)
-0044f8f0	input_AddCursorArea	input	confirmed	assert "NumOfMouseCursorAreas >= 0 ..." CSPMOUS1.C:0x44a; appends rect+cursor-id record to g_MouseCursorAreas
-0044f9b0	input_AddMsgBarArea	input	confirmed	assert "NumOfMouseMsgBarAreas >= 0 ..." CSPMOUS1.C:0x459; appends rect+command record to g_MsgBarAreas
+0044f8f0	input_AddCursorArea	input	confirmed	assert "NumOfMouseCursorAreas >= 0 && NumOfMouseCursorAreas <= MAX_NUM_OF_MOUSE_CURSOR_AREAS" CSPMOUS1.C:0x44a; appends rect+cursor-id record to g_MouseCursorAreas
+0044f9b0	input_AddMsgBarArea	input	confirmed	assert "NumOfMouseMsgBarAreas >= 0 && NumOfMouseMsgBarAreas <= MAX_NUM_OF_MOUSE_MSG_BAR_AREAS" CSPMOUS1.C:0x459; appends rect+command record to g_MsgBarAreas
 0044fa80	input_RouteMsgBarHover	input	probable	input_HitTestMsgBarAreas at mouse pos; on hover-region change calls input_HandleMsgBarCommand(0042a150), remembers last id in 004f2930
 00458ec0	video_PlayEndgameSmk	video	confirmed	picks winc.smk/losec.smk/winu.smk/loseu.smk (004f39f4..004f3a18) by g_LocalPlayerSide vs outcome, plays via video_PlaySmkByName; outside the Dg_smack span (endgame sequence 00458d30 calls it)
 00484350	input_ScrollMapView	input	confirmed	map-scroll executor: moves the view origin 005e0688/005e068c by direction code 1..8 (4-way + diagonals), phase-gated (skips phases 5/6/8/0x3b1/0x3b4), clamps to map bounds then redraws via FUN_004845f0; sole caller input_ScrollKeyToDir(00484660)
 00484660	input_ScrollKeyToDir	input	confirmed	WM_KEYDOWN branch of main_MainWindowProc(0045eae0): maps arrow/home/end/pgup/pgdn scancodes (0x47..0x51 <<8) to scroll direction 1..8, calls input_ScrollMapView; also consumes the deferred edge-scroll WM_KEYDOWN posts (main_PostDeferredScrollKey / 004ede80, see state.md)
-004aec30	audio_LoadMusicTable	audio	confirmed	allocates the 0x164-stride music descriptor table g_MusicDescTable(00516d3c); "Unable to allocate Music Descrip..." 004fbb4c; table consumed by audio_PlayMusicId(004aff50)
-004aee00	audio_LoadSoundTable	audio	confirmed	allocates the 0x1c-stride sound descriptor table g_SoundDescTable(00516c30); "Unable to allocate Sound Descrip..." 004fbb78; table consumed by audio_LoadWavIntoSlot/audio_PlayUnitSfx
+004aec30	audio_LoadMusicTable	audio	confirmed	allocates the 0x164-stride music descriptor table g_MusicDescTable(00516d3c); "Unable to allocate Music Description Table" 004fbb4c; table consumed by audio_PlayMusicId(004aff50)
+004aee00	audio_LoadSoundTable	audio	confirmed	allocates the 0x1c-stride sound descriptor table g_SoundDescTable(00516c30); "Unable to allocate Sound Description Table" 004fbb78; table consumed by audio_LoadWavIntoSlot/audio_PlayUnitSfx
 004aeff0	audio_PlayUnitSfx	audio	probable	looks up g_SoundDescTable row matching unit weapon/type fields (+0xb0/+0x5c of g_UnitDataTable rec) and event code, starts it via audio_StartSample(004af510); callers incl mainclik 00417d20, unitsel 0044cbf0/0044cda0/0044cee0, drlcmbt
 004af080	audio_StopUnitSfx	audio	probable	same g_SoundDescTable lookup as audio_PlayUnitSfx but ends the sample via audio_StopSampleById(004af5f0)
 004af110	audio_InitSoundState	audio	confirmed	resets Sound.c sample-slot/speech tables and flags then calls audio_InitDigitalAudio(004af220); called from INITEXIT.C 0041a250
 004af1a0	audio_Shutdown	audio	confirmed	_AIL_shutdown + AIL_mem_free_lock over cached wav buffers; assert "wav_info[i].snd != NULL" Sound.c:0x137
-004af220	audio_InitDigitalAudio	audio	confirmed	assert "midi init" Sound.c:0x155; sets g_SoundEnabled(004fbb10) when audio_MssStartup(004af260) succeeds
+004af220	audio_InitDigitalAudio	audio	confirmed	assert "midi_init" Sound.c:0x155; sets g_SoundEnabled(004fbb10) when audio_MssStartup(004af260) succeeds
 004af260	audio_MssStartup	audio	confirmed	_AIL_startup/_AIL_set_preference; opens wave driver at 0xac44/0x5622/0x2b11 Hz via audio_OpenWaveDevice; _SmackSoundUseMSS(driver); allocates+inits 4 sample handles into g_SampleSlots(00516c40)
-004af410	audio_OpenWaveDevice	audio	confirmed	waveOutGetNumDevs/waveOutGetDevCapsA + _AIL_waveOutOpen; "No wave devices..."/"AIL_waveOutOpen:" MessageBox with _AIL_last_error
+004af410	audio_OpenWaveDevice	audio	confirmed	waveOutGetNumDevs/waveOutGetDevCapsA + _AIL_waveOutOpen; "No wave devices!"/"AIL_waveOutOpen()" MessageBox with _AIL_last_error
 004af510	audio_StartSample	audio	confirmed	_AIL_init_sample/set_sample_address/set_sample_volume(100)/set_sample_loop_count/set_sample_file/start_sample on a g_SampleSlots slot; loads wav via audio_LoadWavIntoSlot
 004af5f0	audio_StopSampleById	audio	confirmed	_AIL_end_sample on every g_SampleSlots slot whose wav id matches param
 004af630	audio_StopAllSamples	audio	confirmed	_AIL_end_sample over all 4 g_SampleSlots handles

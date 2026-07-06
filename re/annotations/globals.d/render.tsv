@@ -2,7 +2,7 @@ address	name	type	confidence	evidence
 005f4170	g_FrameBuffer	void *	confirmed	640x480x8bpp software composite framebuffer; mainscrn copied in by render_LoadMainScreen (0x12c00 dwords) and sprites drawn into it by sprite_AnimateHexOverlays via sprite_PutSprite
 005f4dd8	g_WinGCompositeDib	void *	probable	WinG DIB used as the blit SOURCE in render_PresentFrame/render_PresentRect; one of the five DIBs palette-set by render_SetPalette
 005e01b4	g_WinGScreenDib	void *	probable	WinG DIB used as the present DESTINATION (screen side) in render_PresentFrame; palette-set by render_SetPalette
-005f451c	g_WinGOverviewDib	void *	probable	WinG DIB blitted to the overview window (DAT_00516c2c) by render_PresentOverview; palette-set by render_SetPalette
+005f451c	g_WinGOverviewDib	void *	probable	WinG DIB blitted to the overview window (g_OverviewHwnd (00516c2c)) by render_PresentOverview; palette-set by render_SetPalette
 005f4d98	g_WinGDibA	void *	confirmed	one of the five WinG DIBs receiving WinGSetDIBColorTable in render_SetPalette; role confirmed by ui lane = DRL strategic-overview/minimap surface, created 640x480 by ui_DRLOverviewCreateDib (00431d20) and blitted at 3x by ui_DRLOverviewWndProc (004317e0)
 005f28dc	g_WinGDibB	void *	confirmed	one of the five WinG DIBs receiving WinGSetDIBColorTable in render_SetPalette; role confirmed by ui lane = multiplayer chat panel surface, created 640x480 by ui_ChatCreateDib (00461760) and blitted 430x87 (0x1ae x 0x57) by ui_ChatWndProc (004613d0)
 005f4e6c	g_Palette	HPALETTE	confirmed	logical palette created by render_SetPalette (CreatePalette), selected+realized by render_RealizePalette, color-cycled by render_CyclePalette

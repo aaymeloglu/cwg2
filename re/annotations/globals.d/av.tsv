@@ -19,10 +19,10 @@ address	name	type	confidence	evidence
 00583b50	g_CommandQueue		probable	100-slot ring of 100-byte letter-tagged command records; written by input_EnqueueCommand/input_PumpRemoteCommands, read by input_DequeueCommand
 005862c8	g_CmdQueueTail	int	probable	g_CommandQueue read index; advanced by input_DequeueCommand
 005e05f4	g_NumMsgBarAreas	int	confirmed	count for g_MsgBarAreas; asserted 0..0x32 in CSPMOUS1.C
-005f28f8	g_MsgBarAreas		confirmed	0x14-stride rect+command records for message-bar hover; asserts "NumOfMouseMsgBarAreas..." in input_AddMsgBarArea/input_ClearMsgBarAreas; count 005e05f4 (max 0x32)
-005f3158	g_MouseClickAreas		confirmed	0x14-stride rect+window+command records; assert "NumOfMouseClickAreas < MAX_NUM..." in input_AddClickArea(0044e3d0); count 005f4d88 (max 0x96)
+005f28f8	g_MsgBarAreas		confirmed	0x14-stride rect+command records for message-bar hover; asserts "NumOfMouseMsgBarAreas >= 0" in input_AddMsgBarArea/input_ClearMsgBarAreas; count 005e05f4 (max 0x32)
+005f3158	g_MouseClickAreas		confirmed	0x14-stride rect+window+command records; assert "NumOfMouseClickAreas <= MAX_NUM_OF_MOUSE_CLICK_AREAS" in input_AddClickArea(0044e3d0); count 005f4d88 (max 0x96)
 005f44f8	g_NumCursorAreas	int	confirmed	count for g_MouseCursorAreas; asserted 0..0x30 in CSPMOUS1.C
 005f450c	g_CursorShapeDefs		probable	0x10-stride (id,w,h,frame) cursor shape defs filled by input_DefineCursorShape from input_LoadCursors; count 005f4510
 005f4d88	g_NumClickAreas	int	confirmed	count for g_MouseClickAreas; asserted 0..0x96 in CSPMOUS1.C
-005f4d94	g_MouseCursorAreas		confirmed	0x10-stride rect+cursor-id records; asserts "NumOfMouseCursorAreas..." in input_AddCursorArea/input_ClearCursorAreas; count 005f44f8 (max 0x30)
+005f4d94	g_MouseCursorAreas		confirmed	0x10-stride rect+cursor-id records; asserts "NumOfMouseCursorAreas >= 0" in input_AddCursorArea/input_ClearCursorAreas; count 005f44f8 (max 0x30)
 007def80	g_QueuedClipNames		probable	queued combat clip name array, 0x20 bytes per name; iterated by video_PlayQueuedClips(00404260)

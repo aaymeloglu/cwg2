@@ -46,8 +46,8 @@ outcomes that must match across machines.
   (case 0x2b) draws the same `(rng_RandCrt()*30000)>>15` expression, calls
   `rng_SrandGame` with it, and packs the value into the outgoing message
   bytes (`0051837a..`); the message *dispatcher* `00456930` (Modem03.c region,
-  switch on `DAT_00518354`, case 0x2b) reassembles it from the receive buffer
-  (`DAT_0051835c`/`DAT_00518360`) into `_DAT_005037d8` and calls
+  switch on `g_ModemMsgType (00518354)`, case 0x2b) reassembles it from the receive buffer
+  (`g_ModemRecvPayload (0051835c)`/`DAT_00518360`) into `_DAT_005037d8` and calls
   `rng_SrandGame`. Message 0x2b also carries the game-type/option bytes
   (`DAT_005f3df8..`) — it is the game-setup handshake, and after it both
   machines share one combat stream.

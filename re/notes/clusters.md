@@ -171,8 +171,8 @@ folded here rather than a separate tag — flag if it grows.
 ### Task 13 — state lane (`state`)
 
 Turn/phase/unit-state logic reached from the main loop.
-**Pull thread from Task 8:** `main_IdleTick` (`004d2e70`) → `FUN_004581f0`,
-`FUN_004d2eb0`, `FUN_004480c0`, `FUN_004c0a20`, `FUN_0044bd20`.
+**Pull thread from Task 8:** `main_IdleTick` (`004d2e70`) → `net_IdleNetPump (004581f0)`,
+`input_EdgeScrollTick (004d2eb0)`, `FUN_004480c0`, `ai_ProcessTurn (004c0a20)`, `input_ProcessCommandQueue (0044bd20)`.
 
 | module | seed | role |
 |---|---|---|
@@ -226,7 +226,7 @@ include Combat.c `004231c0`/`00423af0` and combatrl.c `00492e90`/`00493a80`.
 | Aibrain.c | `00486fb0` | tactical AI | `D:\gbcw\Game\Aibrain.c` |
 | pattern.c | `0040c920` | movement/attack patterns (42) | `D:\Gbcw\Game\pattern.c` |
 | drlaibrn.c | `004a6e70` | DRL AI brain | — |
-| Ai.c | `004c0ab0` | AI glue (contains `FUN_004c0a20` reached from IdleTick, and `FUN_004c28f0` end-of-game hook) | — |
+| Ai.c | `004c0ab0` | AI glue (contains `ai_ProcessTurn (004c0a20)` reached from IdleTick, and `ai_DebugLog (004c28f0)` end-of-game hook) | — |
 | drlai.c | `004757d0` | DRL AI | — |
 | AUTOMOVE.C | `004820f0` | auto-move execution | `D:\gbcw\GAME\AUTOMOVE.C` |
 | pattsupp.c | `00499d50` | pattern support | — |

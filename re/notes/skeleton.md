@@ -9,7 +9,7 @@ label (`LAB_`) that Ghidra never promoted to a function.
 
 - `004e1270` `crt_WinMainCRTStartup` (seed) — MSVC CRT startup. Parses the
   command line, then calls WinMain as
-  `FUN_00434740(GetModuleHandleA(0), 0, lpCmdLine, nCmdShow)`.
+  `main_WinMain(GetModuleHandleA(0), 0, lpCmdLine, nCmdShow)` (`00434740`).
 - `00434740` `main_WinMain` — the WinMain. Init + main loop (below).
 - `00419770` `main_CheckDisplayMode` — display color-depth gate
   (GetDeviceCaps RASTERCAPS/BITSPIXEL/PLANES); MessageBoxA + returns 0 if the
@@ -27,7 +27,7 @@ label (`LAB_`) that Ghidra never promoted to a function.
 WinMain also calls, at startup (not yet characterized, left for other lanes):
 `FUN_00486b50`, `FUN_0041a570`, `FUN_004a0c60`, `FUN_004848f0(lpCmdLine)`,
 `FUN_0041a370`, and `FUN_0041cb80` (a gate — its zero return means "proceed").
-It opens `data.dat` via `FUN_0047f660(s_data_dat)` (loader lane) and creates a
+It opens `data.dat` via `loader_ReadDataDat(s_data_dat)` (`0047f660`) (loader lane) and creates a
 modeless dialog `DAT_005e1750` via CreateDialogParamA (dlgproc `LAB_0041a4c0`).
 
 ## Main loop (inside `main_WinMain`, 00434740)
@@ -42,19 +42,19 @@ The loop is **inline in WinMain**, not a separate pump function. It is a
      call `main_PostDeferredScrollKey` (`00434a80`). `DAT_004ede80` is reset to
      0 at the top of each iteration.
    - **WM_QUIT (0x12)** -> run end-of-game hooks and `return msg.wParam`.
-   - **Other** -> `FUN_004afef0`, then
+   - **Other** -> `audio_MusicIdlePump (004afef0)`, then
      `IsDialogMessageA(DAT_005e1750, &msg)` (modeless dialog); if not consumed,
      `TranslateAcceleratorA(DAT_005f417c, DAT_005f4d6c, &msg)` (unless
      `DAT_005f44f0` disables accelerators); otherwise
      `TranslateMessage` + `DispatchMessageA`.
 
 `main_IdleTick` (`004d2e70`) is the per-frame update: fans out to
-`FUN_004581f0`, `FUN_004d2eb0`, `FUN_004480c0`, and conditionally
-`FUN_004c0a20` / `FUN_0044bd20` (gated on `DAT_005f44d4 == 0`, i.e. no modal
+`net_IdleNetPump (004581f0)`, `input_EdgeScrollTick (004d2eb0)`, `FUN_004480c0`, and conditionally
+`ai_ProcessTurn (004c0a20)` / `input_ProcessCommandQueue (0044bd20)` (gated on `DAT_005f44d4 == 0`, i.e. no modal
 message box active).
 
 [Superseded by `re/notes/state.md` (Task 13): this fan-out is **not** the local
-game-tick. `FUN_004581f0` is the modem/net packet pump (runs only in modem
+game-tick. `net_IdleNetPump (004581f0)` is the modem/net packet pump (runs only in modem
 games); the other branches are edge-scroll/cursor (input), a mouse-position
 notify (render/ui), AI turn processing (ai), and unit-selection (input). Local
 single-player play advances via menu/click-driven phase changes, not this
@@ -79,8 +79,8 @@ Two window handles matter at the skeleton level:
 |--------|----------------------|-------------------------------------------------|
 | 0x0f   | WM_PAINT             | BeginPaint -> `FUN_0045f080` redraw -> EndPaint (skipped if `DAT_005e05dc`) |
 | 0x14   | WM_ERASEBKGND        | returns 1 (no erase)                            |
-| 0x100  | WM_KEYDOWN           | arrow/page VKs 0x21-0x28 -> `FUN_00484660` scancodes |
-| 0x84   | WM_NCHITTEST         | -> `FUN_0044f840`                               |
+| 0x100  | WM_KEYDOWN           | arrow/page VKs 0x21-0x28 -> `input_ScrollKeyToDir (00484660)` scancodes |
+| 0x84   | WM_NCHITTEST         | -> `input_HandleMouseMessage (0044f840)`                               |
 | 0x200  | WM_MOUSEMOVE         | MapWindowPoints -> `DAT_005f3e14/18`, drag/hover|
 | 0x201  | WM_LBUTTONDOWN       | map hit-test via `FUN_004869b0`                 |
 | 0x203  | WM_LBUTTONDBLCLK     | map hit-test                                    |
@@ -120,7 +120,7 @@ functions — candidates for other lanes to promote/name).
 
 The top-level frame wndproc `LAB_004cfb20` (set by `main_CreateMainWindow`) is
 also a label, not a function — it lives in the gap after `FUN_004cf890`
-(+575 -> 004cfacf) and before `FUN_004d03b0`. Left undocumented in the DB; a
+(+575 -> 004cfacf) and before `state_ProcessMenuCommand (004d03b0)`. Left undocumented in the DB; a
 future pass could force-disassemble it to a function first.
 
 ## State-machine variables (feed Task 9 / `state` lane)
@@ -149,6 +149,6 @@ Globals the loop / wndproc branch on:
   uncharacterized — likely config/loader/state init; deferred to those lanes.
 - No explicit `main_ShutdownApp` was isolated: teardown is the end-of-game hook
   block executed on WM_QUIT inside WinMain (calls `FUN_004859c0` /
-  `FUN_00427990` / `FUN_004c28f0` with the "end of the game" marker string).
+  `FUN_00427990` / `ai_DebugLog (004c28f0)` with the "end of the game" marker string).
 - `LAB_004cfb20` (frame wndproc) and the many `LAB_` child wndprocs need to be
   promoted to functions in Ghidra before they can be named.
