@@ -41,10 +41,10 @@ inferred from assert addresses, not a real symbol table).
 
 | tag | est funcs | owning lane (Task) | primary modules (funcs) |
 |---|---|---|---|
-| `ui` | ~580 | ui (13) | pc_weap(83), scendlg(50), Pc_gener(38), PC_BBAR1(38), PC_UNIT1(37), orgdlg(34), Pc_choice(30), ui.c(29), unitbox(29), DIALOG(27), Dg_corp(26), editdlg(25) + 14 smaller |
+| `ui` | ~591 | ui (13) | pc_weap(83), scendlg(50), Pc_gener(38), PC_BBAR1(38), PC_UNIT1(37), orgdlg(34), Pc_choice(30), ui.c(29), unitbox(29), DIALOG(27), Dg_corp(26), editdlg(25), leadfind(11) + 14 smaller |
 | `combat` | ~295 | combat (16) | drlform(93), Combat.c(61), combatrl(55), FORMULA(44), drllos(20), drlcmbt(19), terrmod(3) |
 | `ai` | ~276 | ai (17) | newai(78), Aibrain(45), pattern(42), drlaibrn(35), Ai.c(31), drlai(23), AUTOMOVE(15), pattsupp(7) |
-| `state` | ~238 | state (15) | drlmove(33), Pc_battl(32), newterr(27), PROCMAIN(26), drlsupp(25), PLAY06(23), PLAY02(22), PLAY09(18) + 5 smaller |
+| `state` | ~227 | state (15) | drlmove(33), Pc_battl(32), newterr(27), PROCMAIN(26), drlsupp(25), PLAY06(23), PLAY02(22), PLAY09(18) + 4 smaller |
 | `render` | ~182 | render (11) | DISPLAY(53), GRAPHICS(39), drlgraph(27), PC_MAINW(22), drldisp(20), PALETTE(9), TEXT(9), drlinit(3) |
 | `input` | ~130 | input (14) | unitsel(66), CSPMOUS1(39), MOUSEMSG(15), mainclik(10) |
 | `net` | ~121 | *(see vocab note; slots into campaign/save or its own lane)* | patconn(34), Modem03(29), Modem02(26), Network(22), Modem01(10) |
@@ -122,7 +122,7 @@ hits across ui/render). It is likely one function in the render/support region;
 promote and name it, then the many `load_<x>.lbm` call sites collapse to it.
 See [boundary notes](#boundary-notes).
 
-### ui — Task 13 (largest lane, ~580)
+### ui — Task 13 (largest lane, ~591)
 
 Dialog/window modules. All heavy `GetDlgItem`/`SendDlgItemMessageA` users.
 Seeds (start addr): pc_weap `004cb650`, scendlg `0046f340`, Pc_gener `0042c8b0`,
@@ -131,8 +131,16 @@ PC_BBAR1 `004bad20`, PC_UNIT1 `00478950`, orgdlg `0046c560`, Pc_choice
 `004b1320`, editdlg `004da5d0`, Pc_games `004dcee0`, Pc_box `0047c010`, drlovr
 `00431570`, pc_load_save `004d4240`, CSPUI `0043c740`, pooldlg `00432de0`,
 chatWind `00461830`, PLAYEDIT `00402050`, WINDOWS `0041e050`, Pc_cmdtn
-`004cb2e0`, leaddlg `0041d860`, toolbar `00446a40`, PC_TURND `004c4c80`,
-DG_FILE `00420050`.
+`004cb2e0`, leaddlg `0041d860`, leadfind `00418280`, toolbar `00446a40`,
+PC_TURND `004c4c80`, DG_FILE `00420050`.
+
+`leadfind.c` (`00418280`, ~11 funcs) is the **leader-find dialog** — its asserts
+name dialog-control handles `RadIDHwnd`/`RadNameHwnd`/`EdtFFormHwnd` (search a
+leader by ID or by name via a radio toggle + edit field), so it is `ui`, not
+`state`. Its inferred span (`00418280`–`0041980f`) also swallows the overview
+wndproc `00419110` (the ui handoff below), the `overview.lbm`/`novrview.lbm`
+loader at `004196f0`, and `main_CheckDisplayMode` `00419770` (already tagged
+`main` in skeleton.tsv) — all ui/main, so the whole-span → ui estimate holds.
 
 **Inherits the three deferred wndprocs from Task 8** (name these first):
 `00419110` OverviewWindowClass, `004613d0` ChatWindowClass, `004317e0`
@@ -286,6 +294,23 @@ net-adjacent but dialog-driven, kept in `ui`.
   anchor points in** (e.g. rng traces `_rand` at `004df000`).
 - **Modules with no assert refs** (folded into a neighbor's range, verify start
   addr when the lane opens them): PC_UNIT2.C, PC_BBAR2.C, mapdlg.c.
+
+## `unknown` clusters — none
+
+**No large `FUN_` cluster resisted classification.** The source-file module map
+absorbed all 2155 mid-region functions (`00402050`–`004ddfff`): every one falls
+inside a named `D:\gbcw\Game\<MODULE>.C` span, so each gets a first-cut tag from
+its module. The only two unlabeled groups are already accounted for above and are
+not "resistant clusters" but structurally identified regions: the 19-function
+head report module (strings identify it; state lane to confirm) and the 229
+CRT/thunk tail (Ghidra-named runtime, not game logic).
+
+Consequently **the `unknown` tag starts Phase 2 empty.** It is reserved, not
+retired: a lane uses it when it opens a module's functions and finds one that
+does *not* belong to that module's subsystem (a mis-bucketed function near a
+boundary, an inlined helper, or a genuine cross-cutting utility), pending
+reassignment. If any lane's actual read contradicts a module→tag call here,
+`unknown` is the parking tag until the boundary is re-drawn.
 
 ## Known gap inherited from Task 8 (ui/video lanes must resolve)
 
