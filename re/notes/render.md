@@ -15,7 +15,7 @@ decoder + cell drawing + animation).
              WinGRecommendDIBFormat → WinGCreateDC → WinGCreateBitmap → SelectObject
              ⇒ five WinG DIB surfaces: 005f4dd8 (composite src), 005e01b4 (screen dst),
                005f451c (overview), 005f4d98, 005f28dc
-      └─ render_SetPalette (00483610, called via 00419bd0)
+      └─ render_SetPalette (00483610, called via 00419bd0 post-window-init)
              build 256-entry HPALETTE g_Palette (005f4e6c) ← render_BuildLogicalPalette (004834a0)
              WinGSetDIBColorTable × all five DIBs
              (later patched by render_SetPaletteRange 004838f0 / render_CyclePalette 004837b0)
@@ -29,9 +29,8 @@ decoder + cell drawing + animation).
   PRESENT
       render_PresentFrame (004547e0)  [19 callers]
           render_RealizePalette (0044fc60)  SelectPalette+RealizePalette
-          if g_StretchMode (005f44e4): render_WinGStretchBlt (00483a20) → window size
-          else:                        render_WinGBitBlt   (004839f0) at 640×480
-          GdiFlush
+          if g_StretchMode (005f44e4): render_WinGStretchBlt (00483a20) → window size, then GdiFlush
+          else:                        render_WinGBitBlt   (004839f0) at 640×480 (no flush)
       render_PresentRect (00454860) / render_PresentFrameRect (004548e0)  sub-rect variants
       render_PresentOverview (004b2630)  overview window (g_OverviewHwnd 00516c2c) ← 005f451c
 ```
@@ -123,8 +122,16 @@ glyph pixel-pointers into the sheet.
 
 - **Task 20 (TILEINFO lead):** confirm the exact `g_TileInfoTable` row layout
   and what `+0x60`/`FUN_004422c0` produces (likely shadow or transparency masks
-  keyed per tile). The 70×60 hardcode should be cross-checked against the half
-  tiles (`half%d.lbm`, second loop in 00441cc0) whose cells are 0x12c00-sized.
+  keyed per tile). The 70×60 full-hex-tile geometry should be cross-checked
+  against the half tiles: the second loop in `render_LoadHexTiles` (00441cc0)
+  allocates 0x12c00-**byte** (76800 = 320×240) half-tile sheet buffers — note
+  this differs from the 0x12c00-**dword** (307200-byte = 640×480) frame copy in
+  render_LoadMainScreen, so the same constant means half-res here; the half-tile
+  per-cell dimensions still need to be read out separately.
+- **Hex→screen mapping** `FUN_00484800` (used by `sprite_AnimateHexOverlays` to
+  place per-hex sprites, alongside `FUN_00484700`) — the map-coordinate → pixel
+  transform; a state-lane / Task 20 target for pinning scroll offset and hex
+  layout math.
 - **g_FrameBuffer → g_WinGCompositeDib** copy/alias step is not yet located
   (present blits the DIB, but composition writes the software buffer).
 - Roles of the two unnamed WinG DIBs (005f4d98, 005f28dc) — likely the map and

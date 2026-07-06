@@ -9,7 +9,7 @@ address	name	subsystem	confidence	evidence
 004839f0	render_WinGBitBlt	render	confirmed	thin wrapper: single WinGBitBlt(param_1..param_8) call, no other work
 00483a20	render_WinGStretchBlt	render	confirmed	thin wrapper: single WinGStretchBlt(param_1..param_10) call, no other work
 004547e0	render_PresentFrame	render	confirmed	render_RealizePalette(DAT_005e01b4) then, if stretch flag DAT_005f44e4 set, render_WinGStretchBlt(src DAT_005f4dd8 -> dst DAT_005e01b4) to DAT_005e05ec x DAT_005e060c + GdiFlush, else render_WinGBitBlt at 640x480 (0x280 x 0x1e0); 19 callers
-00454860	render_PresentRect	render	probable	parameterized present: render_RealizePalette(param_1) then the same stretch-or-blit branch as render_PresentFrame using param_1 as source and DAT_005f4dd8 as blit target
+00454860	render_PresentRect	render	probable	parameterized present: render_RealizePalette(param_1) then the same stretch-or-blit branch as render_PresentFrame, blitting DAT_005f4dd8 (source) into param_1 (destination DC); GdiFlush only on the stretch branch
 004548e0	render_PresentFrameRect	render	probable	presents a sub-rect (params = x/y/w/h/srcx/srcy) of DAT_005e01b4 <- DAT_005f4dd8 via the same stretch/blit branch as render_PresentFrame
 004b2630	render_PresentOverview	render	probable	GetDC(DAT_00516c2c overview HWND) + render_RealizePalette + render_WinGBitBlt(DAT_005f451c overview DIB) + ReleaseDC
 004b4b10	render_RowByteOffset	render	confirmed	returns param_1 * stride where stride = DAT_00516c24 (0x280 screen framebuffer / 100 overview); scanline byte offset used by the sprite blitters and font builder
