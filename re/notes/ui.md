@@ -4,8 +4,10 @@ Maps `Cwg2.exe`'s user-interface layer: the Win32 dialogs, the registered
 child-window classes ("in-engine panels"), and the window procedures that draw
 them. This is the Stage 4 port shopping list — the screens a re-implementation
 must reproduce. Addresses and paraphrase only; no decompiled bodies. Function
-rows land in `functions.d/ui.tsv` (tag `ui`); the ~576-function cluster is
-mostly tag-only (module placement), with the anchors below named on evidence.
+rows land in `functions.d/ui.tsv`: 587 functions placed — 26 named on evidence,
+541 tag-only `ui` (module placement), and 20 reclassified to `unknown` (the
+00473600–004748a0 span, loader/save-adjacent, not ui — see below). Mostly
+tag-only, with the anchors below named on evidence.
 
 ## Two UI technologies
 
@@ -57,7 +59,7 @@ control set names the screen):
 | `004706c0` | `ui_ScenEditDlg` | Scenario editor | Edt{MapName,Turns}, Edt{C,U}VP, Edt{C,U}Morale, Edt{C,U}Supply, EdtFileName, Cmb{L,F}{Time,Year,Day,Month} |
 | `0046dc10` | `ui_OrgDlg` | Army organization editor | Lst{Corps,Division,Brigade,Regiment}, Rad{Confed,Union} |
 | `0041d860` | `ui_LeaderEditDlg` | Leader editor ("Edit/Create Leader") | EdtLeader, Cmb{Rank,Branch}, Rad{Confed,Union}, EdtL{Loyalty,Health,Influence,Org}, ScrlPortrait, ButConfirm |
-| `0041de70` | `ui_LeaderPortraitLoad` | (leader editor support) | loads uleader.lbm/cleader.lbm portraits |
+| `0041de70` | `ui_LoadLeaderPortrait` | (leader editor support) | loads uleader.lbm/cleader.lbm portraits |
 | `00418280` | `ui_FindLeaderDlg` | Find leader | RadID, RadName, EdtFForm, CmbFLeader |
 | `00418ae0` | `ui_FindUnitDlg` | Find unit | RadID, RadName, EdtFForm, CmbFUnit |
 | `00432de0` | `ui_LeaderPoolDlg` | Leader-pool assignment | CmbPLeader, CmbPool |
@@ -104,6 +106,12 @@ function rows (ApplyAnnotations hard-fails on non-function addresses). Documente
 here to satisfy "every registration named or tagged." `proc-module` is the
 Ghidra module the LAB_ address falls in (screen guess); imprecise near module
 boundaries. Template = the resource dialog ID (2nd arg).
+
+**Naming reservation:** the `ui_<Screen>Dlg`-suffixed function rows in the DB
+name the *control-owning* functions (WM_INITDIALOG populate/read helpers), not
+the dialog procedures themselves. A future pass that force-promotes these `LAB_`
+procs to functions should name the promoted procs `ui_<Screen>DlgProc` — that
+suffix is deliberately reserved here and left unused so the two never collide.
 
 | template | proc (LAB_) | kind | proc-module → screen guess | opened from |
 |---|---|---|---|---|
@@ -174,9 +182,9 @@ sites confirm both:
   chat HWND `DAT_005f3dd0`.
 
 Neither is the "map/unit layer" that render.md tentatively guessed — they are
-the overview and chat surfaces. render.d/globals.tsv can upgrade these two from
-`tentative` to `confirmed` on this evidence (left to the render lane; not edited
-here).
+the overview and chat surfaces. Both `globals.d/render.tsv` rows were upgraded
+`tentative` → `confirmed` on this evidence in commit 3e0afdf (the ui findings
+appended to the render lane's original observations).
 
 ## Cursor handling
 
@@ -220,3 +228,11 @@ Two layers, split across lanes:
   `LAB_0048a080`) live in those spans.
 - `ui_ButtonBar1WndProc` (004bad20) vs the registered `LAB_004bac90`: whether the
   label thunks into the named function is unconfirmed (they are 0x90 bytes apart).
+- **Span 00473600–004748a0 reclassified `ui` → `unknown`.** The module map
+  bucketed it under scendlg.c, but it holds no dialog/window/control code: the
+  loader lane already owns `00473650` (loader_BuildDataPath) and `00473890`
+  (loader_ResolveDataFile) inside it, and its only strings are data-file/save
+  paths (netsaves, savegame, campaign, scenario, spread, dean.log). It is
+  loader/save plumbing, not ui — parked as `unknown` pending **Task 18 / loader**
+  reclassification. (scendlg.c proper, 0046f340/004706c0, stays `ui`: it has the
+  real scenario-select/edit dialog controls.)
