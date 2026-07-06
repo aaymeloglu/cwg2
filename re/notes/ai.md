@@ -143,7 +143,7 @@ asserts and leaked strings); ~277 functions total, 44 named:
 | AUTOMOVE.C | `004820f0`–`004835d0` | 14 | 3 | unit auto-move pathing (move area, move steps) |
 | Aibrain.c | `00486fb0`–`0048a110` | 45 | 9 | per-turn planner, groups, unit-for-order picking |
 | pattsupp.c | `00499d50`–`0049a3d0` | 7 | 0 | pattern.c support — opaque |
-| drlaibrn.c | `004a6e70`–`004aa710` | 35 | 2 | DRL twin of the Aibrain.c planner |
+| drlaibrn.c | `004a6e70`–`004aa610` | 32 | 2 | DRL twin of the Aibrain.c planner (3 rows reclaimed by Task 18 — see campaign.md) |
 | Ai.c | `004c0a10`–`004c4bb0` | 32 | 18 | order queue executor, tracing, combat-line build |
 
 AUTOMOVE.C's named trio — `ai_AutoMoveFindPath` (004821e0),
@@ -199,7 +199,7 @@ work Stage 7 must budget for:
    leaked string is the dissolution message. **Opaque from here — Stage 7.**
 4. **Order action-code semantics.** Codes 2–7/0x47–0x4c are enumerated from
    the switch, not labeled; each executor arm needs an individual read.
-5. **drlaibrn.c (35 fns, 2 named).** The DRL planner twin is placed but
+5. **drlaibrn.c (32 fns, 2 named; 3 rows reclaimed by Task 18 — see campaign.md).** The DRL planner twin is placed but
    essentially unread; assume it mirrors Aibrain.c only loosely until proven.
    Note the primary-path question in the entry-points section: if
    `g_ScenarioLoaded` is set in ordinary single-player play, this under-read

@@ -148,7 +148,11 @@ state_ProcessMenuCommand) also feeds this family.
 - **loader.tsv 00407be0** `loader_ValidateUdtOrgRefs` → **save_WriteUdtUnits**:
   it opens for write, emits the .UDT header + 35 fields per unit; the
   "Bad .udt entry found" message is the *write-side skip* of units whose org
-  id no longer resolves. Only caller: save_WriteGameIniSet.
+  id no longer resolves. Callers: save_WriteGameIniSet (0040b510) and the
+  unannotated text scenario-set writer 004046d0 (writes a `scenario=` manifest
+  with the same part writers; "Cannot Open File For Saving" 004ed230 — left
+  for a later pass). The flip's justification is the shard itself (opens for
+  write, emits header + rows), independent of the caller set.
 - **ai.tsv** 004aa150/004aa330/004aa710 (drlaibrn.c span tag-only rows) →
   campaign: their strings/callers are the .BTL advance, end-battle text and
   outcome setter, not DRL AI.
@@ -160,6 +164,12 @@ state_ProcessMenuCommand) also feeds this family.
   remaining unknown-span rows got their stale "parked pending Task 18" note
   replaced (they are shared misc utils, Phase 3 triage).
 
+**Format docs deliberately not updated:** the btl.md (value column, #BattleN
+markers) and data-dat.md (`.scn`) resolutions are recorded here only; the
+`docs/formats/` edits are deferred to Task 19's formalization pass (unlike
+Task 10's in-commit tmd.md fix, these touch multiple docs and the .scn
+finding needs the install-tree verification below first).
+
 ## Open questions / handoffs
 
 - **Where do `.scn` files come from?** None ship in the iso capture; the
@@ -168,6 +178,14 @@ state_ProcessMenuCommand) also feeds this family.
   ScenarioPath/CampaignPath/SaveGamePath/CDRootPath) holds them, or the
   in-game editor writes them ("Saving scenario" mode of 0041e200). Stage 8
   blocker-grade question: **verify against a real install tree.**
+- **00486250 triage (worklist `savegame\` referencer):** SUPPORT.C
+  type-indexed path resolver — maps a file-type code to its subdir
+  (data/savegame/speech/cdpics/cdsound/cdspeech/cdvideo/cdmusic...,
+  existence probe via 004a02e0; "Unknown file type of %d" assert) — path
+  plumbing, not campaign/save logic; its one caller is FUN_004864c0, the
+  file resolver campaign_SetupNextBattle uses to locate the next battle's
+  `.scn`. Deliberately left row-less (like 004a0c60 above) for a later
+  util/synthesis pass.
 - Unidentified .scn sections: 0041f030 (0x44/rec, 005f4e3c), 0041ed70
   (0xd/rec, 005f4e54), 0041f170 block, readers 0041ef10/0041efe0/0041f130/
   0041f1e0/0041f3c0/0041f6c0 — table identities for Task 19 types work.
