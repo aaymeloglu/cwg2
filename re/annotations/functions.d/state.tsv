@@ -73,3 +73,4 @@ address	name	subsystem	confidence	evidence
 004d7ba0		state	tentative	Pc_battl.c module span (path assert @004ff8bc)
 004d7c50		state	tentative	Pc_battl.c module span (path assert @004ff8bc)
 004d7d20		state	tentative	Pc_battl.c module span (path assert @004ff8bc)
+004c0750	state_CheckBattleEnd	state	probable	PC_BBAR1.C span (row moved from ui.tsv, Task 19: turn-lifecycle logic, state lane's charter): returns nonzero when the battle should end -- checks per-side collapse via 004c08b0 (both players), else on the second half-turn (DAT_005f4958==1) compares g_CurrentTurn against ui_ComputeTotalTurns(fdate/ftime vs ldate/ltime blocks 004ec1ac/004ec1cc); gates the turn advance in state_AdvanceTurnCampaign (004bf710). docs/formats/scf.md

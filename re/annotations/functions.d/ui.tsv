@@ -86,7 +86,6 @@ address	name	subsystem	confidence	evidence
 004306e0		ui	tentative	Pc_gener.c module span; ui cluster tag, not individually characterized
 00430c70		ui	tentative	Pc_gener.c module span; ui cluster tag, not individually characterized
 00430d00		ui	tentative	Pc_gener.c module span; ui cluster tag, not individually characterized
-00430da0		ui	tentative	Pc_gener.c module span; ui cluster tag, not individually characterized
 00430fc0		ui	tentative	Pc_gener.c module span; ui cluster tag, not individually characterized
 00431500		ui	tentative	Pc_gener.c module span; ui cluster tag, not individually characterized
 00431570		ui	tentative	drlovr.c module span; ui cluster tag, not individually characterized
@@ -228,21 +227,19 @@ address	name	subsystem	confidence	evidence
 0046f6e0		ui	tentative	scendlg.c module span; ui cluster tag, not individually characterized
 004701c0		ui	tentative	scendlg.c module span; ui cluster tag, not individually characterized
 00470240		ui	tentative	scendlg.c module span; ui cluster tag, not individually characterized
-004702d0		ui	tentative	scendlg.c module span; ui cluster tag, not individually characterized
-00470410		ui	tentative	scendlg.c module span; ui cluster tag, not individually characterized
+004702d0	ui_ScenEditCountTurns	ui	probable	scendlg.c; editor-side duplicate of the total-turn-count calc: reads the six date comboboxes + first/last turn-time comboboxes (CB_GETCURSEL), returns (ltimeIdx-ftimeIdx) + daySpan*g_NumTurns + 1 (month-length table 004ed108; quirk: 0x16c=364 days/year here vs 0x16d=365 in the runtime twin 00470410); <1 triggers 'The last turn is before the first' (004f64e4) in ui_ScenEditApplySettings (00470f90). docs/formats/scf.md ftime/ltime
+00470410	ui_ComputeTotalTurns	ui	probable	scendlg.c; total battle length in turns from the fmonth/fday/fyear+ftime and lmonth.. blocks: (ltime-ftime) + daySpan*g_NumTurns + 1 (month-length table 004ed108, 0x16d=365 days/year); runtime consumer state_CheckBattleEnd (004c0750) compares the result to g_CurrentTurn. docs/formats/scf.md ftime/ltime resolution
 004704a0		ui	tentative	scendlg.c module span; ui cluster tag, not individually characterized
 00470510		ui	tentative	scendlg.c module span; ui cluster tag, not individually characterized
 00470de0		ui	tentative	scendlg.c module span; ui cluster tag, not individually characterized
-00470e70		ui	tentative	scendlg.c module span; ui cluster tag, not individually characterized
+00470e70	ui_ScenEditInitNewScenario	ui	probable	scendlg.c; 'New Scenario' (s_New_Scenario_004f6468) editor init: zeroes the scenario-info date fields, copies TURNTIME row 4 (007d0d60) into both first/last turn-time row blocks, defaults first_player=0/f_historical=1/level=2, resets g_CurrentTurn=1 and seeds g_TurnScheduleIndex from ftime (004ec1c4, no -1 unlike the load path 00405080)
 00470f60		ui	tentative	scendlg.c module span; ui cluster tag, not individually characterized
-00470f90		ui	tentative	scendlg.c module span; ui cluster tag, not individually characterized
+00470f90	ui_ScenEditApplySettings	ui	probable	scendlg.c; scenario-settings dialog OK/apply: validates via ui_ScenEditCountTurns, stores the six date comboboxes' CB_GETCURSEL raw (0-based months/days, year offsets), copies the TURNTIME row at each turn-time combobox's CB_GETCURSEL into the ftime/ltime row blocks (0-based row index lands at 004ec1c4/004ec1e4), atoi's supply/morale/VP pairs, radio 0x43c -> first_player 0/1, radio 0x440 -> f_historical. Pins scf.md's 0-based encodings by construction
 00471310		ui	tentative	scendlg.c module span; ui cluster tag, not individually characterized
 004715f0		ui	tentative	scendlg.c module span; ui cluster tag, not individually characterized
 00471700		ui	tentative	scendlg.c module span; ui cluster tag, not individually characterized
 00471760		ui	tentative	scendlg.c module span; ui cluster tag, not individually characterized
-004717a0		ui	tentative	scendlg.c module span; ui cluster tag, not individually characterized
-00471a30		ui	tentative	scendlg.c module span; ui cluster tag, not individually characterized
-00471b30		ui	tentative	scendlg.c module span; ui cluster tag, not individually characterized
+004717a0	ui_FillTurnTimeCombo	ui	probable	scendlg.c; CB_RESETCONTENT then CB_ADDSTRING of each TURNTIME row's time string (007d0d10, stride 0x14) in file order, g_NumTurns rows, no extra items -- combobox position == 0-based TURNTIME row index (scf.md ftime/ltime evidence)
 00471c30		ui	tentative	scendlg.c module span; ui cluster tag, not individually characterized
 00472570		ui	tentative	scendlg.c module span; ui cluster tag, not individually characterized
 004725d0		ui	tentative	scendlg.c module span; ui cluster tag, not individually characterized
@@ -418,7 +415,6 @@ address	name	subsystem	confidence	evidence
 004c0320		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
 004c0650		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
 004c06a0		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
-004c0750		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
 004c0800		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
 004c08b0		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
 004c0910		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
