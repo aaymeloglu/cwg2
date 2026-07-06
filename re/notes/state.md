@@ -98,8 +98,8 @@ copied from skeleton.md:
   state_ResetGameState (00419af0)   g_CurrentPhase = -1  (new game / reset)
         │
         ▼
-  state_ChangePhase (0043cce0)  ◄──────────────── ~38 call sites
-        │   the phase-transition hub:
+  state_ChangePhase (0043cce0)  ◄──────────────── 39 call sites (Task 22
+        │   the phase-transition hub:            callgraph recount; was "~38")
         ├─ state_ExitPhase (0043cf70)          tear down old phase resources
         ├─ g_CurrentPhase = new                (also written at 0043ce90)
         ├─ FUN_004aff50(set)                   install phase's mouse-click areas

@@ -96,7 +96,7 @@ future force-promotion pass.
 Source: [state.md](../../re/notes/state.md).
 
 The machine is **one master enum plus companion flags**, not distributed
-state: `g_CurrentPhase` `005f3dc0`, read across ~105 functions but **written
+state: `g_CurrentPhase` `005f3dc0`, read across ~100 functions but **written
 at exactly nine sites**. The original name is `CurrentPhase` (leaked by the
 modem debug format string used at `0047d490`).
 
@@ -374,8 +374,9 @@ fixed-seed shortcut exists — both seed words are time-derived at startup.
 
 The 155 labeled globals (`re/annotations/globals.d/*.tsv`), grouped. Names
 and per-row confidence/evidence are in the TSVs; this is the orientation
-view. Confidence: 20 of these rows are `tentative` — chiefly the state
-flags called out in §3/§6 and the render/combat derived-table entries.
+view. Confidence: 73 `confirmed` / 69 `probable` / 13 `tentative`; the
+`tentative` rows are chiefly the state flags called out in §3/§6 and the
+render/combat derived-table entries.
 
 - **State machine (state.tsv, 9):** `g_CurrentPhase` `005f3dc0`,
   `g_CurrentPlayer` `005f3164`, `g_CurrentTurn` `005f291c`, turn schedule
