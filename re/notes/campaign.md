@@ -159,7 +159,8 @@ state_ProcessMenuCommand) also feeds this family.
   id no longer resolves. Callers: save_WriteGameIniSet (0040b510) and the
   unannotated text scenario-set writer 004046d0 (writes a `scenario=` manifest
   with the same part writers; "Cannot Open File For Saving" 004ed230 — left
-  for a later pass). The flip's justification is the shard itself (opens for
+  for a later pass; resolved in Task 21 — tagged save, scenario-set manifest
+  writer; see sweep.tsv). The flip's justification is the shard itself (opens for
   write, emits header + rows), independent of the caller set.
 - **ai.tsv** 004aa150/004aa330/004aa710 (drlaibrn.c span tag-only rows) →
   campaign: their strings/callers are the .BTL advance, end-battle text and
