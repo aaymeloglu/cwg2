@@ -14,6 +14,16 @@ A label with empty text is **not** stored as a normal 2-field row with an empty 
 
 `parseTable`'s generic conventions (skip blank lines; strip one trailing empty field) turn this into: a 1-field row (just `id`), followed by a row that is entirely one empty field, which the blank-line rule discards. `parseMapLabels` special-cases this: a row of exactly 1 field is accepted as a label with empty `text`, rather than throwing on the "expected 2 fields" check applied to every other row count. This is deliberately read as "a label whose text contains a literal embedded CRLF" (the orphan tab line is what the text field's trailing tab produces once the text itself is empty), not as a corrupt file — zero exceptions found to this pattern across the 35 affected files.
 
-**Open questions:** none on the structural side. The mechanism that produced the `id\t\r\n\t\r\n` byte pattern in the original data (rather than plain `id\t\r\n`) is presumably an editor quirk (e.g. the scenario editor always writes a text field's trailing tab and newline even when the field itself is conceptually "no text, just a blank line placeholder") — not investigated further.
+## Stage 3 (Task 19) — how the original engine handles the pattern: it doesn't (and doesn't need to)
 
-**Status:** parsed ✓, semantics: full (2 of 2 columns, plus the empty-text quirk documented).
+`loader_ReadMlbLabels` (`Cwg2.exe` `004136e0`) has **no special-casing for embedded CRLF, and the pattern carries no meaning** — three ordinary mechanics conspire to tolerate it:
+
+1. **Line reading** is a plain `fgets` (`004ddee0`, keeps the `\r\n`), and **every line whose first token doesn't `atoi` into [1,9999] is a non-record**: the *first* such line is captured into a shared header-line buffer (`006258c0` — the same capture convention the `.UDT` loader uses at `004ecc28`; moot for `.MLB`, whose shipped files start directly with data), and later ones are **silently skipped**. The orphan `\t\r\n` line `atoi`s to 0 → skipped.
+2. For a record line, the **text is simply the second tab token** (with any stray tabs stripped, `00475020`). On a normal row `id\ttext\t\r\n` the trailing-tab convention isolates the CRLF into a discarded third token, so `text` comes out clean.
+3. On an empty-label row `id\t\r\n` there is no trailing-tab separation, so the second token — and hence the stored label text — is the **literal `\r\n` pair**, which draws as nothing.
+
+So the engine reads the affected rows as labels whose text is a bare CRLF; the artifact is tolerated by the numeric-first-token filter, not interpreted. The port's 1-field special case (empty `text`) is behaviorally equivalent — empty vs. CRLF-only text renders identically — and closer to the authoring intent.
+
+**Open questions:** none on the structural or engine side (settled above). The mechanism that produced the `id\t\r\n\t\r\n` byte pattern in the original data (rather than plain `id\t\r\n`) is presumably an editor quirk (e.g. the scenario editor always writes a text field's trailing tab and newline even when the field itself is conceptually "no text, just a blank line placeholder") — an authoring-side note only; the engine, per above, neither notices nor cares.
+
+**Status:** parsed ✓, semantics: full (2 of 2 columns, plus the empty-text quirk documented and its engine handling code-confirmed at `004136e0`).
