@@ -28,7 +28,7 @@ address	name	subsystem	confidence	evidence
 00401fc0		state	tentative	after-action report module (head); helper
 00402010		state	tentative	after-action report module (head); helper
 00412950		state	tentative	newterr.c module span (path assert @004edca4); terrain/map model, not individually characterized
-00414c40		state	tentative	newterr.c module span (path assert @004edca4)
+00414c40	state_BuildTerrainEffects	state	probable	newterr.c (path assert @004edca4): builds the terrain-effects parameter bundle for a unit on a hex -- looks up gTerrFX by tile/unit-class/formation (assert 004edcf0 shared with 00414e30) and packs .TMD columns 0..4 of the hex's terrain mod (g_TerrainMods, cols @007d05d0/d4/d8/dc/e0) into the block consumed by movement/combat (00415680 passability, 00414e30 move cost). docs/formats/tmd.md
 00414e30		state	tentative	newterr.c module span (path assert @004edca4)
 00415200		state	tentative	newterr.c module span (path assert @004edca4)
 00415520		state	tentative	newterr.c module span (path assert @004edca4)

@@ -55,7 +55,7 @@ address	name	subsystem	confidence	evidence
 00436750		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
 00436910		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
 004369e0		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
-00436ba0		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
+00436ba0	ai_ScoreHexDefensiveValue	ai	probable	newai.c: scores a hex for defense -- base 10/(dist+1) from the unit's hex (+0x8c), + g_TerrainMods[hex.terrModIdx][0] * g_AiDefensiveMoraleWeight when the hex has a terrain mod (006363d4 != 99999), + per-side hex VP weight when uncontested, + 100*FUN_00438370. Evidence for tmd.md col 0
 00436c90		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
 00436e90		ai	tentative	newai.c module span; ai cluster tag, not individually characterized
 00436fc0		ai	tentative	newai.c module span; ai cluster tag, not individually characterized

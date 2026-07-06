@@ -23,7 +23,7 @@ Row count = `xsize × ysize` from the matching `.MPF` (verified corpus-wide for 
 | 13 | `u13` | int | unknown, bitfield-shaped | bimodal: `0` (543,658×) or exactly 7 digits (73,254×, max `5101000`) |
 | 14 | `u14` | int | unknown, bitfield-shaped | bimodal: `0` (605,937×) or exactly 7 digits (10,975×, max `3101000`) |
 | 15 | `u15` | int | unknown, bitfield-shaped | bimodal: `0` (615,286×) or exactly 7 digits (1,626×, max `1101000`) |
-| 16 | `u16` | int | unknown | 98.0% sentinel-like (99999); of the remaining 12,074 values, none resolve against sibling `.LDR`/`.UDT`/`.ORG` ids — genuinely unidentified |
+| 16 | `terrModIdx` | int | **resolved Stage 3 (was `u16`).** Row index (0-71) into the scenario's `.TMD` terrain-modifier table; `99999` = no terrain mod on this hex — the hex→`.TMD` reference tmd.md was missing | `Cwg2.exe` `00413d10` (case 0x10) stores it at hex-record dword 0x25 (`006363d4`); consumers index `g_TerrainMods[value]` (`00436ba0`, `00415680`); the scenario editor's terrain-mod apply stamps the same slot (`004b4f40`). Corpus re-check 2026-07-06: all 12,147 non-sentinel values ∈ [0,71] — an index space, which is why no *id* join could ever resolve it |
 | 17 | `u17` | int | unknown | range 0–2000000, 40 distinct; digit-length spans 1–7 (not cleanly bimodal) |
 | 18 | `list18` | `int[2]` | comma sub-list, always exactly 2 elements | values are **only ever `0` or `1`** (943 non-zero entries, all literally `1`) — this is a pair of boolean flags, not an index or id list. Hypothesis "TMD row index" technically "matched" for 99.4% of non-zero entries but that is a coincidence of small-integer overlap (any table with ≥2 rows makes index `1` valid); rejected once compared against the true value domain |
 | 19 | `u19` | int | unknown | range 0–100000, 2 distinct |
@@ -35,8 +35,8 @@ Several fields take either the literal value `0` or an up-to-7-digit number. Fie
 
 ## Open questions
 
-- Fields 2, 4, 5, 6, 7, 9, 12, 16, 17, 19, 20: unidentified: `u<N>` positional names, ranges recorded above.
+- Fields 2, 4, 5, 6, 7, 9, 12, 17, 19, 20: unidentified: `u<N>` positional names, ranges recorded above (field 16 resolved Stage 3 as `terrModIdx` — see its row).
 - List field 3's non-sentinel values are a confirmed `TILEINFO` subset, but the game mechanic they represent (hidden/alternate tiles?) is not corroborated by a second source.
 - List field 8's negative/round-percentage values strongly suggest a terrain modifier magnitude, but no corpus rule table pins the exact semantics.
 
-**Status:** parsed ✓, semantics: partial (4 of 21 fields pinned: `hexId`, `tileId`, `list3`⊆TILEINFO, `list10`≈unit-placement; `list18` is characterized as a boolean pair but not semantically named; the rest are ranged-but-unidentified or refuted hypotheses recorded for the record).
+**Status:** parsed ✓, semantics: partial (5 of 21 fields pinned: `hexId`, `tileId`, `list3`⊆TILEINFO, `list10`≈unit-placement, `terrModIdx` (field 16, code-pinned Stage 3); `list18` is characterized as a boolean pair but not semantically named; the rest are ranged-but-unidentified or refuted hypotheses recorded for the record).
