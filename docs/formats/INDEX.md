@@ -7,22 +7,22 @@ Status legend: **parsed ✓** = the loader handles every corpus file without err
 | Format | Corpus | Doc | Status |
 |---|---|---|---|
 | `.NSC` | 213 | [nsc.md](nsc.md) | parsed ✓, semantics: full (8/8 keys) |
-| `.SCF` | 213 | [scf.md](scf.md) | parsed ✓, semantics: partial (21/22 keys; `ftime`/`ltime`'s numeric base open) |
+| `.SCF` | 213 | [scf.md](scf.md) | parsed ✓, semantics: full (22/22 keys; `ftime`/`ltime` resolved Stage 3 as 0-based `TURNTIME.TXT` row indices, `first_player` code-confirmed) |
 | `.MPF` | 213 | [mpf.md](mpf.md) | parsed ✓, semantics: full (3/3 keys) |
-| `.MHX` | 215 | [mhx.md](mhx.md) | parsed ✓, semantics: partial (4/21 fields) |
-| `.TMD` | 213 | [tmd.md](tmd.md) | parsed ✓, semantics: structural (0/5 fields) |
+| `.MHX` | 215 | [mhx.md](mhx.md) | parsed ✓, semantics: partial (5/21 fields; field 16 = `.TMD` row index, code-pinned Stage 3) |
+| `.TMD` | 213 | [tmd.md](tmd.md) | parsed ✓, semantics: partial (cols 0-1 mechanism-pinned Stage 3; per-hex reference = `.MHX` field 16; cols 2-4 located but unidentified) |
 | `.MLB` | 213 | [mlb.md](mlb.md) | parsed ✓, semantics: full (2/2 fields) |
-| `.UDT` | 215 | [udt.md](udt.md) | parsed ✓, semantics: partial (8/35 fields) |
+| `.UDT` | 215 | [udt.md](udt.md) | parsed ✓, semantics: partial (14/35 fields, code-evidenced Stage 3) |
 | `.LDR` | 215 | [ldr.md](ldr.md) | parsed ✓, semantics: partial (6/19 fields) |
-| `.ORG` | 215 | [org.md](org.md) | parsed ✓, semantics: partial (6/25 fields) |
-| `.FTD` | 230 | [ftd.md](ftd.md) | parsed ✓ (raw text), semantics: structural |
+| `.ORG` | 215 | [org.md](org.md) | parsed ✓, semantics: partial (11/25 fields, code-evidenced Stage 3) |
+| `.FTD` | 230 | [ftd.md](ftd.md) | parsed ✓ (raw text), semantics: structural; engine consumption pinned Stage 3 (raw-blob readers, no field parser by design) |
 | `.OVW` | 215 | [ovw.md](ovw.md) | parsed ✓, semantics: full (structural — image format/dims fully characterized) |
 | `.CMP` | 17 | [cmp.md](cmp.md) | parsed ✓, semantics: full (11/11 keys) |
-| `.BTL` | 17 | [btl.md](btl.md) | parsed ✓, semantics: full for structure; `value` column's meaning open |
+| `.BTL` | 17 | [btl.md](btl.md) | parsed ✓, semantics: full (`value` column + `#BattleN` marker semantics code-confirmed Stage 3) |
 | `.MRT` | 21 | [mrt.md](mrt.md) | parsed ✓, semantics: full (structural — campaign-overview image) |
 | `.SAV`/`.SAF`/`.CPS` | 2 saves | [sav.md](sav.md) | parsed ✓, semantics: full (`.SAV`, `.CPS`); partial (`.SAF` session-state keys enumerated, not exhaustively verified — only 2 samples) |
 | `SPREAD/*.TXT` | 13 | [spread.md](spread.md) | parsed ✓, semantics: full (8/13: BRANCH, RANK, UNITTYPE, WEAPON, TILEINFO, TRANSFX, TERRFX, CAMPAIGN); structural (5/13: MUSIC/SOUNDFX/VIDEO are not real tabular data; TERRMOD/TURNTIME headerless) |
-| `Data.dat` | 1 | [data-dat.md](data-dat.md) | parsed ✓ (generic INI), semantics: partial (keys named; link to `SCENARIO/*.NSC` unresolved) |
+| `Data.dat` | 1 | [data-dat.md](data-dat.md) | parsed ✓ (generic INI), semantics: full for the keys; `.scn` link resolved Stage 3 (binary container), on-disk `.scn` provenance still open |
 
 ## Fields/columns newly pinned this stage (Task 9)
 
