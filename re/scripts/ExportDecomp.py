@@ -8,6 +8,7 @@
 # Usage: re/scripts/ghidra_run.sh re/scripts/ExportDecomp.py <out_dir>
 # @category CWG2
 import os
+import re
 import shutil
 
 from ghidra.app.decompiler import DecompInterface
@@ -30,6 +31,11 @@ def fn_addr(fn):
     return fn.getEntryPoint().toString()
 
 
+def tsv_escape(s):
+    return (str(s).replace("\\", "\\\\").replace("\t", "\\t")
+            .replace("\n", "\\n").replace("\r", "\\r"))
+
+
 def ref_fn_addrs(addr):
     found = set()
     for ref in refman.getReferencesTo(addr):
@@ -43,19 +49,29 @@ ifc = DecompInterface()
 ifc.openProgram(currentProgram)
 
 count, failures = 0, []
-for fn in fm.getFunctions(True):
-    if fn.isThunk():
-        continue
-    res = ifc.decompileFunction(fn, 60, monitor)
-    if res.decompileCompleted():
-        path = os.path.join(decomp_dir, "%s_%s.c" % (fn_addr(fn), fn.getName()))
-        with open(path, "w") as f:
-            f.write(res.getDecompiledFunction().getC())
-        count += 1
-    else:
-        msg = (res.getErrorMessage() or "unknown").replace("\n", " ").strip()
-        failures.append("%s %s %s" % (fn_addr(fn), fn.getName(), msg))
-ifc.dispose()
+try:
+    for fn in fm.getFunctions(True):
+        if fn.isThunk():
+            continue
+        try:
+            res = ifc.decompileFunction(fn, 60, monitor)
+            if res.decompileCompleted():
+                # Sanitize the name for use in a filename (renamed functions may
+                # contain /, :, etc.); the <addr> prefix keeps names unique and
+                # downstream tooling joins on address.
+                safe = re.sub(r'[^A-Za-z0-9_.@-]', '_', fn.getName())
+                path = os.path.join(decomp_dir, "%s_%s.c" % (fn_addr(fn), safe))
+                with open(path, "w") as f:
+                    f.write(res.getDecompiledFunction().getC())
+                count += 1
+            else:
+                msg = (res.getErrorMessage() or "unknown").replace("\n", " ").strip()
+                failures.append("%s %s %s" % (fn_addr(fn), fn.getName(), msg))
+        except Exception as e:
+            msg = str(e).replace("\n", " ").strip()
+            failures.append("%s %s %s" % (fn_addr(fn), fn.getName(), msg))
+finally:
+    ifc.dispose()
 
 with open(os.path.join(out_dir, "failures.txt"), "w") as f:
     for line in failures:
@@ -69,24 +85,24 @@ with open(os.path.join(out_dir, "callgraph.txt"), "w") as f:
 with open(os.path.join(out_dir, "strings.txt"), "w") as f:
     for d in listing.getDefinedData(True):
         if d.hasStringValue():
-            s = (str(d.getValue()).replace("\\", "\\\\").replace("\t", "\\t")
-                 .replace("\n", "\\n").replace("\r", "\\r"))
             f.write("%s\t%s\t%s\n"
-                    % (d.getAddress(), s, " ".join(ref_fn_addrs(d.getAddress()))))
+                    % (d.getAddress(), tsv_escape(d.getValue()),
+                       " ".join(ref_fn_addrs(d.getAddress()))))
 
 with open(os.path.join(out_dir, "imports.txt"), "w") as f:
     for sym in currentProgram.getSymbolTable().getExternalSymbols():
         callers = set()
         for ref in sym.getReferences():
             fn = fm.getFunctionContaining(ref.getFromAddress())
-            if fn is not None:
+            if fn is not None and not fn.isThunk():
                 callers.add(fn_addr(fn))
             thunk = fm.getFunctionAt(ref.getFromAddress())
             if thunk is not None:
                 for caller in thunk.getCallingFunctions(monitor):
                     callers.add(fn_addr(caller))
-        f.write("%s\t%s\t%s\n" % (sym.getParentNamespace().getName(),
-                                  sym.getName(), " ".join(sorted(callers))))
+        f.write("%s\t%s\t%s\n" % (tsv_escape(sym.getParentNamespace().getName()),
+                                  tsv_escape(sym.getName()),
+                                  " ".join(sorted(callers))))
 
 print("ExportDecomp: %d functions decompiled, %d failures -> %s"
       % (count, len(failures), out_dir))
