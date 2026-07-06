@@ -101,6 +101,7 @@ functions — candidates for other lanes to promote/name).
 | CommandTentClass        | `LAB_004cabf0` | no              |
 | GenericWindowClass      | `LAB_0042c660` | no              |
 | LoadSaveClass           | `LAB_004d4580` | no              |
+| GenericWindowWithCursor | `LAB_0042c660` | no (reuses GenericWindowClass wndproc, w/ arrow cursor) |
 | MyMsgBoxWindowClass     | `LAB_0047c2b0` | no              |
 | MyMsgBoxWindowClassNew  | `LAB_004b1910` | no              |
 | OverviewWindowClass     | `00419110`   | FUNC (ui lane)    |
