@@ -27,7 +27,7 @@ tail at/after `004dde96` is import thunks plus statically linked MSVC CRT
 
 **The durable artifact** is the git-tracked annotation DB, not the Ghidra
 project. As of Stage 3 close: **2403/2403 functions annotated (strict
-coverage), 437 named, 155 labeled globals, 70 Ghidra comments**; overall
+coverage), 437 named, 155 labeled globals, 70 Ghidra comments**; function
 confidence profile 372 `confirmed` / 438 `probable` / 1593 `tentative`
 (counts computed from `re/annotations/functions.d/*.tsv` and
 `globals.d/*.tsv` at commit time). Schema, lint/coverage commands, and the
@@ -36,7 +36,9 @@ To regenerate the annotated Ghidra project from scratch (pinned Ghidra
 12.1.2, PyGhidra, address-stability caveats): [re/README.md](../../re/README.md).
 
 **How to read this document.** Addresses are 8-hex-digit function or data
-addresses from `re/functions.txt` / the annotation DB. `LAB_xxxxxxxx`
+addresses from `re/functions.txt` / the annotation DB, or a data address
+documented in the owning lane note when deliberately un-rowed (§8 lists the
+categories left row-less and why). `LAB_xxxxxxxx`
 addresses are Ghidra labels never promoted to functions — they are real code
 (mostly window/dialog procedures) but are **absent from `re/functions.txt`**
 and cannot carry DB rows; every LAB_ citation below carries that caveat.
@@ -148,8 +150,10 @@ question in §6).
 The 19-function head module (base `00401000`, §1) is the **after-action /
 battle report writer** (state-tagged): formatter `state_FormatBattleReport`
 `00401c40`, result screen `004019b0`, report-file writer `004013b0`, driver
-`state_ShowAfterActionReport` `004015f0`. Its two top-level entries have no
-direct call edge — reached through phase click-area function pointers.
+`state_ShowAfterActionReport` `004015f0`. Its two top-level entries
+(`state_BuildCasualtyReport` `00401000` and `state_ShowAfterActionReport`
+`004015f0`) have no direct call edge — reached through phase click-area
+function pointers.
 
 ## 4. Subsystem inventory
 
@@ -173,7 +177,7 @@ and currently empty — see §9).
 | util | 77 | 6 | 2 / 4 / 71 | SUPPORT.C helpers absorbed by callers; `util_AssertFail` `004842c0` (sink of every leaked `__FILE__` assert) |
 | save | 62 | 40 | 14 / 23 / 25 | two save families ([campaign.md](../../re/notes/campaign.md)): INI save-set `save_WriteGameIniSet` `0040b510` / `save_ReadGameIniSet` `0040bfa0`; binary `.scn`/`.sav` container `save_WriteScnFile` `0041e200` / `save_ReadScnFile` `0041e500` |
 | audio | 42 | 42 | 29 / 7 / 6 | Miles Sound System wrappers ([av.md](../../re/notes/av.md)); `audio_PlaySfx` `004af790`, `audio_PlayEventWav` `004afb20`, init `audio_MssStartup` `004af260` |
-| campaign | 41 | 29 | 13 / 12 / 16 | campaign sequencing + army carryover (§ Stage 8, [campaign.md](../../re/notes/campaign.md)); `campaign_FinishBattle` `00458d30`, carryover `campaign_CarryoverBattleStats` `00458f60` |
+| campaign | 41 | 29 | 13 / 12 / 16 | campaign sequencing + army carryover (Stage 8 input; [campaign.md](../../re/notes/campaign.md)); `campaign_FinishBattle` `00458d30`, carryover `campaign_CarryoverBattleStats` `00458f60` |
 | thunk | 14 | 0 | 14 / 0 / 0 | import jump-thunks (`004dde96`–`004dded2` block + 3 stragglers) |
 | video | 13 | 13 | 9 / 4 / 0 | Smacker player ([av.md](../../re/notes/av.md)); `video_PlaySmkFile` `00403d50`, combat-clip queue `video_QueueCombatClip` `00403650` |
 | sprite | 12 | 8 | 5 / 6 / 1 | shared IFF image decoder + cell blitter; `sprite_DecodeImage` `004b2e40` (39 call sites), `sprite_PutSprite` `004b4530` |
@@ -299,8 +303,9 @@ globals `g_AttackingUnitNum` `006027a8` / `g_HexBeingAttacked` `00602694`.
    decision logic not.
 3. **Group-order heuristics** inside `ai_AssignGroupOrders` `0043b420` /
    `ai_UpdateSupportGroups` `00488df0`.
-4. **Order action-code semantics** (codes 2–7, 0x46–0x4c enumerated from the
-   switches, not labeled).
+4. **Order action-code semantics** (codes 1–7 and 0x46–0x4c across the two
+   switches — executor `004c0be0` and `ai_CommitOrder` `004c1ff0` —
+   enumerated, not labeled).
 5. **The DRL twin** (drlai.c `00475740`+, drlaibrn.c `004a6e70`+): placed
    but essentially unread.
 6. **newai.c's un-named middle** (~70 group-geometry/evaluation helpers).
@@ -458,6 +463,11 @@ Unresolved leads carried forward, by owner:
   (1..0xe); per-handler RNG audit of the non-reseeded command types
   `E F K T X` (§7); `00466b80`'s unrecovered `rng_SrandCrt` argument;
   reconciling the derived in-combat stat tables with the loader tables.
+- **Stage 6/7 seam:** `0045f350`, the shared attack-issue path between
+  UI/AI and `combat_DoTheCombat` `00421200` (human orders and
+  `ai_CommitOrder` `004c1ff0` both go through it), is un-owned — it sits
+  outside the AI spans and is left to whichever lane claims the
+  drlmove/order-issue seam ([ai.md](../../re/notes/ai.md)).
 - **Stage 7 / ai:** the six opaque boundaries listed in §6 — above all the
   DRL-twin primary-path question (`g_ScenarioLoaded` semantics) that decides
   which engine to read first, and pattern.c's 42 string-less functions.
