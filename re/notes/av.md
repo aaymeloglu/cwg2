@@ -162,6 +162,22 @@ rect-registry tables drive hit-testing, all assert-named: click areas
 `state_BuildPhaseControls` (`0043d060`) and cleared by `state_ExitPhase`
 (`0043cf70`) — the tables are rebuilt per phase.
 
+**Addendum 2026-07-07 (Task 14, from the decomp): exact sheet grid.** The
+0x2e frames are cut from **mouse02.lbm only**. `input_LoadCursors` decodes both
+files, but mouse01.lbm lands in a *separate* shared 640×480 scratch buffer
+(`DAT_005f3dc4`) reused by the overview / battle-result screens — it is not part
+of the cursor sheet. The builder `FUN_004b4460(0x2e, mouse02, 0x68, 0x20, 0x20,
+1, …)` packs 32×32 cells left-to-right across the 640-wide image, wrapping to a
+new 32px band when the next cell would overflow (640/32 = **20 cells per band**),
+starting at row **0x68 (104)**. So frame `f` is at `(32·(f%20), 104 + 32·(f/20))`
+— 3 bands (rows 104/136/168), the last holding frames 40–45; frames 42–45 are
+blank padding (the `input_DefineCursorShape` calls only map up to frame 0x29=41).
+Transparency is palette index 0 (`sprite_PutSprite` 004b4530 skips source 0 when
+the sheet's transparency flag is set). **No hotspot table**:
+`input_DrawCursorSprite` (0044ef60) blits with the cell top-left AT the mouse
+position; the per-shape record fields it reads (+8/+0xc) are cell width/height
+for edge clipping, not a hotspot offset — every shape anchors at (0,0).
+
 ### Corrections / handoffs to other lanes
 
 - **`mouse.clk` is NOT cursor data** (clusters.md listed it as an input
