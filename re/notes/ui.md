@@ -253,7 +253,9 @@ must reproduce the menu-command dispatch and the activate-app audio pause.
 
 **Intro/credits — `ui_GameIntroWndProc` (00431240), GameIntroClass.** WM_CREATE
 loads `credit0.lbm` (loader_ResolveDataFile + sprite_DecodeImage) and starts a
-1 s timer; WM_TIMER cycles credit frames; WM_PAINT composites into `g_FrameBuffer`
+1 s timer; WM_TIMER decrements a 6-tick countdown (`DAT_00502400`, init 6) and
+advances the credit frame only when it reaches 0 — i.e. every ~6 s, not every
+tick (a port must honor this or credits run 6× fast); WM_PAINT composites into `g_FrameBuffer`
 then blits `g_WinGCompositeDib` (StretchBlt when `g_StretchMode`); any click/key
 kills the timer and calls `state_ChangePhase(0x3d6)`. **Smacker movie surface** is
 the separate `video_SmackerWndProc` (00404510, SmackerWinClass): WM_PAINT
@@ -267,7 +269,7 @@ GenericWindowClass.** Not a single screen: it switches on `g_CurrentPhase`
 `state_BuildCasualtyReport`, 0x3db `state_ShowAfterActionReport`, 0x3d6 the
 session/summary handler (004dcee0). This is the in-engine equivalent of a screen
 manager and is the most likely host of the *runtime* post-intro screens (see the
-0x65 open question above).
+0x65 open question below).
 
 **Editor / MP procs (rows only, brief).** Editors: `ui_LeaderEditDlgProc`
 (0041cca0, 0xa1, via ui_LeaderEditDlg + leaddlg.c), `ui_OrgDlgProc` (0046b2d0,
@@ -335,8 +337,8 @@ Two layers, split across lanes:
 
 - ~~The `LAB_` dialog/window procs resist naming until force-promoted.~~
   **RESOLVED** (Tasks 5–6): all 33 promoted and named on evidence in
-  `functions.d/ui-dlgprocs.tsv`; see the two registration tables above and the
-  "Dialog proc behavior (Stage 4 read)" section below.
+  `functions.d/ui-dlgprocs.tsv`; see the two registration tables and the
+  "Dialog proc behavior (Stage 4 read)" section above.
 - **Top-level shell dialogs (0x65 main menu, 0x6c Battle Selection, 0xba
   Campaign) have no opener in the decomp.** A grep of `re/export/decomp` for
   `DialogBoxParamA`/`CreateDialogParamA` finds template ids 0x67–0xc4 but
@@ -357,10 +359,12 @@ Two layers, split across lanes:
   strings, accelerators) and the dialog-unit→pixel conversion.
 - PC_UNIT2.C / PC_BBAR2.C carry no asserts and fold into the PC_UNIT1 / PC_BBAR1
   spans (confirmed: their module-path strings have empty referencer lists); the
-  secondary panels (Unit2WindowClass `LAB_0044df70`, ButtonBar2Class
-  `LAB_0048a080`) live in those spans.
-- `ui_ButtonBar1WndProc` (004bad20) vs the registered `LAB_004bac90`: whether the
-  label thunks into the named function is unconfirmed (they are 0x90 bytes apart).
+  secondary panels (Unit2WindowClass `ui_Unit2WndProc` 0044df70, ButtonBar2Class
+  `ui_ButtonBar2WndProc` 0048a080) live in those spans.
+- ~~`ui_ButtonBar1WndProc` (004bad20) vs the registered `LAB_004bac90`: thunk
+  unconfirmed.~~ **RESOLVED** (Task 6): `ui_ButtonBar1ClassProc` (004bac90) is the
+  registered class wndproc and phase-gates then forwards to `ui_ButtonBar1WndProc`
+  (004bad20) — confirmed.
 - **Span 00473600–004748a0 reclassified `ui` → `unknown`.** The module map
   bucketed it under scendlg.c, but it holds no dialog/window/control code: the
   loader lane already owns `00473650` (loader_BuildDataPath) and `00473890`

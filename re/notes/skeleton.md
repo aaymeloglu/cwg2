@@ -123,6 +123,12 @@ also a label, not a function — it lives in the gap after `FUN_004cf890`
 (+575 -> 004cfacf) and before `state_ProcessMenuCommand (004d03b0)`. Left undocumented in the DB; a
 future pass could force-disassemble it to a function first.
 
+**RESOLVED in Stage 4 (Tasks 5–6):** all wndprocs in the table above — plus the
+frame `004cfb20` — were force-promoted to functions and named on evidence; see
+`re/notes/ui.md` (two registration tables) and `re/functions-promoted.txt`
+(guarded by a strict-coverage CI gate). They remain absent from the pristine
+`re/functions.txt`, so the "in functions.txt?" column stays `no`.
+
 ## State-machine variables (feed Task 9 / `state` lane)
 
 Globals the loop / wndproc branch on:

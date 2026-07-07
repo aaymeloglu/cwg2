@@ -428,3 +428,8 @@ promoted them to functions, so they cannot be annotated as-is:
 these to functions in Ghidra (disassemble-at-address, then re-run the export) or
 explicitly exclude them. Until then ~14 real wndprocs are outside the
 annotatable set.
+
+**RESOLVED in Stage 4 (Tasks 5–6):** all of these wndprocs were force-promoted
+to functions and named on evidence (`re/notes/ui.md` registration tables;
+`re/functions-promoted.txt`, guarded by a strict-coverage CI gate). They remain
+absent from the pristine `re/functions.txt` by design.

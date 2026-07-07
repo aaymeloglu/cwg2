@@ -100,10 +100,11 @@ from the table loaded by `video_LoadClipTable` (`00403890`, ←
 `loader_ReadSpreadTables 004a0de0`), names queued at `g_QueuedClipNames`
 (`007def80`), playback gated on video pref `DAT_005f3e09`.
 
-**LAB_00404510 (SmackerWinClass wndproc, Task 8 gap)**: still not a Ghidra
-function, so no TSV row. Its handlers *are* functions and are claimed:
-`video_SmackOnPaint` (`004044a0`, WM_PAINT blit) and `video_StopPlayback`
-(`00404380`) have no FUNC callers — they are reached only from that LAB.
+**SmackerWinClass wndproc (Task 8 gap → RESOLVED Task 6)**: `00404510` was
+force-promoted to a function and named `video_SmackerWndProc` (row in
+`re/annotations/functions.d/ui-dlgprocs.tsv`). Its handlers `video_SmackOnPaint`
+(`004044a0`, WM_PAINT blit) and `video_StopPlayback` (`00404380`) have no FUNC
+callers — they are reached only from that wndproc.
 
 ## Input
 
