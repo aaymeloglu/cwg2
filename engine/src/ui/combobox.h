@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "ui/listbox.h"   // for the shared row pitch (kRowHeight)
 #include "ui/widget.h"
 
 namespace cwg2 {
@@ -12,7 +13,8 @@ namespace cwg2 {
 // showing the current item plus a right-hand arrow-button zone; clicking either
 // opens a dropdown of up to dropRows rows below the field. Clicking a row
 // selects it and closes; Escape or a click outside closes without changing the
-// selection. While closed, Up/Down change the selection directly. (Clamps at the
+// selection, and while open Enter also closes keeping the current selection.
+// While closed, Up/Down change the selection directly. (Clamps at the
 // ends — no wrap. Whether the original combo wrapped is an original-behavior
 // check deferred to the Task 22 fidelity pass.) Long lists are truncated to the
 // first dropRows rows (menus use short lists — no dropdown scrollbar, per YAGNI).
@@ -43,7 +45,7 @@ namespace cwg2 {
 // — it would be stuck open. Close it first, then disable.
 class ComboBox : public Widget {
 public:
-    static constexpr int kRowHeight = 13;   // matches ListBox row pitch
+    static constexpr int kRowHeight = ListBox::kRowHeight;  // structurally coupled row pitch
     static constexpr int kArrowW = 16;      // right-hand arrow-button zone width
 
     ComboBox(Rect field, int dropRows);

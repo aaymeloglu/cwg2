@@ -77,7 +77,9 @@ bool ListBox::handleEvent(const UiEvent& e) {
             {
                 int contentTop = bounds.y + 2;
                 if (e.y < contentTop) return false;
-                int row = top_ + (e.y - contentTop) / kRowHeight;
+                int k = (e.y - contentTop) / kRowHeight;
+                if (k >= visibleRows()) return false;  // partial-row strip below last full row
+                int row = top_ + k;
                 if (row < 0 || row >= static_cast<int>(items_.size())) return false;
                 moveSelection(row, /*notify=*/true);
                 if (e.isDouble && onActivate) onActivate(selected_);
@@ -99,17 +101,22 @@ bool ListBox::handleEvent(const UiEvent& e) {
             }
             return false;
         case UiEvent::KeyDown: {
+            if (!enabled) return false;   // disabling a focused widget doesn't clear focus
             if (items_.empty()) return false;
-            int cur = selected_ < 0 ? 0 : selected_;
+            int n = static_cast<int>(items_.size());
             switch (e.keycode) {
-                case UiKey::Down: moveSelection(cur + 1, true); return true;
-                case UiKey::Up: moveSelection(cur - 1, true); return true;
+                // From the no-selection (-1) state the first move lands on 0
+                // (matching RadioGroup/ComboBox), not on 1.
+                case UiKey::Down: moveSelection(selected_ < 0 ? 0 : selected_ + 1, true); return true;
+                case UiKey::Up: moveSelection(selected_ < 0 ? 0 : selected_ - 1, true); return true;
                 case UiKey::Home: moveSelection(0, true); return true;
-                case UiKey::End:
-                    moveSelection(static_cast<int>(items_.size()) - 1, true);
+                case UiKey::End: moveSelection(n - 1, true); return true;
+                case UiKey::PageDown:
+                    moveSelection(selected_ < 0 ? 0 : selected_ + visibleRows(), true);
                     return true;
-                case UiKey::PageDown: moveSelection(cur + visibleRows(), true); return true;
-                case UiKey::PageUp: moveSelection(cur - visibleRows(), true); return true;
+                case UiKey::PageUp:
+                    moveSelection(selected_ < 0 ? 0 : selected_ - visibleRows(), true);
+                    return true;
                 case UiKey::Enter:
                     if (selected_ >= 0 && onActivate) onActivate(selected_);
                     return true;

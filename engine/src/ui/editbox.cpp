@@ -20,7 +20,16 @@ void EditBox::setText(std::string t) {
     caret_ = static_cast<int>(text_.size());
 }
 
+void EditBox::setMaxLength(int n) {
+    maxLength_ = std::max(0, n);
+    if (static_cast<int>(text_.size()) > maxLength_) text_.resize(maxLength_);
+    caret_ = std::min(caret_, static_cast<int>(text_.size()));
+}
+
 bool EditBox::handleEvent(const UiEvent& e) {
+    // WidgetGroup shields mouse via hitTest, but routes keys/text to focused_,
+    // and disabling a focused widget doesn't clear focus — so gate here too.
+    if (!enabled) return false;
     const int n = static_cast<int>(text_.size());
     switch (e.type) {
         case UiEvent::TextChar: {

@@ -31,6 +31,26 @@ TEST_CASE("maxLength stops input; setText clamps caret") {
     REQUIRE(eb.text() == "xyz");
 }
 
+TEST_CASE("setMaxLength truncates existing text and clamps caret") {
+    EditBox eb({0, 0, 100, 18});
+    eb.setText("abcdef");
+    eb.setMaxLength(3);
+    REQUIRE(eb.text() == "abc");
+    eb.focused = true;
+    eb.handleEvent(UiEvent::text('z'));   // already full: no change
+    REQUIRE(eb.text() == "abc");
+}
+
+TEST_CASE("disabled EditBox ignores typing and edits") {
+    EditBox eb({0, 0, 100, 18});
+    eb.setText("hi");
+    eb.focused = true;
+    eb.enabled = false;   // disabling a focused widget does not clear focus
+    eb.handleEvent(UiEvent::text('x'));
+    eb.handleEvent(UiEvent::key(UiKey::Backspace));
+    REQUIRE(eb.text() == "hi");
+}
+
 TEST_CASE("non-printable characters are filtered out") {
     EditBox eb({0, 0, 100, 18});
     eb.focused = true;

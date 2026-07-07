@@ -15,7 +15,8 @@ namespace cwg2 {
 // and hit-tests the WHOLE rect (so a click on the label selects too). Up/Down
 // move the selection, clamping at the ends — no wrap. (Real Win32 radio groups
 // wrap; matching that is an original-behavior check deferred to the Task 22
-// fidelity pass.) onChange fires only when the selection actually changes.
+// fidelity pass.) Selection acts on MouseDown (Win32 acts on MouseUp; also a
+// fidelity-pass check). onChange fires only when the selection actually changes.
 // bounds is the union of the option rects, so WidgetGroup::hitTest routes clicks
 // anywhere in the group here.
 class RadioGroup : public Widget {

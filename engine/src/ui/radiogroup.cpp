@@ -48,6 +48,7 @@ bool RadioGroup::handleEvent(const UiEvent& e) {
             }
             return false;
         case UiEvent::KeyDown:
+            if (!enabled) return false;   // disabling a focused widget doesn't clear focus
             if (e.keycode == UiKey::Down) { select(selected_ + 1, true); return true; }
             if (e.keycode == UiKey::Up) {
                 select(selected_ < 0 ? 0 : selected_ - 1, true);

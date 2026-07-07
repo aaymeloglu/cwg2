@@ -23,6 +23,10 @@ namespace cwg2 {
 // on a move/copy). A selection that scrolls the view pushes top_ back with the
 // silent setValue so there is no feedback echo. onSelect fires only on
 // user-driven selection changes (click / arrow keys); setSelected is silent.
+//
+// Focus visuals (all Task 13 composite widgets): focus rings are deliberately
+// absent on ListBox/ComboBox/RadioGroup/Checkbox pending the Task 22 fidelity
+// pass — only the Button face and the EditBox caret react to `focused`.
 class ListBox : public Widget {
 public:
     static constexpr int kRowHeight = 13;  // menu-font height 8 + padding; revisit at integration

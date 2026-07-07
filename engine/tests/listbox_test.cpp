@@ -60,17 +60,44 @@ TEST_CASE("double-click fires onActivate") {
     REQUIRE(act == 0);
 }
 
+TEST_CASE("Down from no selection lands on 0") {
+    auto lb = make(20, 8);
+    REQUIRE(lb.selected() == -1);
+    lb.handleEvent(UiEvent::key(UiKey::Down));
+    REQUIRE(lb.selected() == 0);      // not 1
+}
+
 TEST_CASE("clicking the embedded scrollbar scrolls without changing selection") {
     auto lb = make(20, 8);            // 20 items in 8 rows => scrollbar shown
     lb.setSelected(0);
     int sel = -1;
     lb.onSelect = [&](int i) { sel = i; };
-    // Down-arrow of the embedded bar lives in the well's bottom-right corner.
-    lb.handleEvent(UiEvent::mouseDown(200, 108));
-    lb.handleEvent(UiEvent::mouseUp(200, 108));
+    // Coords derived from the well geometry make() uses (x=10, w=200) and the
+    // gutter width, rather than hardcoded pixels: gutter center, a few px above
+    // the bottom edge => the bar's far (down) arrow.
+    const int bh = 8 * ListBox::kRowHeight + 4;
+    int gx = 10 + 200 - ListBox::kScrollW / 2;
+    int gy = 10 + bh - 3;
+    lb.handleEvent(UiEvent::mouseDown(gx, gy));
+    lb.handleEvent(UiEvent::mouseUp(gx, gy));
     REQUIRE(lb.topIndex() == 1);
     REQUIRE(lb.selected() == 0);      // selection untouched
     REQUIRE(sel == -1);               // onSelect not fired by a scroll
+}
+
+TEST_CASE("dragging the embedded scrollbar thumb scrolls via the move path") {
+    auto lb = make(20, 8);
+    lb.setSelected(0);
+    int sel = -1;
+    lb.onSelect = [&](int i) { sel = i; };
+    int gx = 10 + 200 - ListBox::kScrollW / 2;   // gutter center
+    lb.handleEvent(UiEvent::mouseDown(gx, 40));   // grab the thumb (in the track)
+    REQUIRE(lb.topIndex() == 0);                  // grabbing alone doesn't scroll
+    lb.handleEvent(UiEvent::mouseMove(gx, 90));   // drag down: exercises scrollDragging_
+    REQUIRE(lb.topIndex() > 0);
+    lb.handleEvent(UiEvent::mouseUp(gx, 90));
+    REQUIRE(lb.selected() == 0);                  // selection untouched by a drag
+    REQUIRE(sel == -1);
 }
 
 TEST_CASE("setItems resets selection and top") {

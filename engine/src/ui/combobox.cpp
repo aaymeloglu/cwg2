@@ -68,6 +68,7 @@ bool ComboBox::handleEvent(const UiEvent& e) {
             }
             return false;
         case UiEvent::KeyDown:
+            if (!enabled) return false;   // disabling a focused widget doesn't clear focus
             if (open_) {
                 if (e.keycode == UiKey::Escape || e.keycode == UiKey::Enter) {
                     open_ = false;   // Enter keeps current selection
