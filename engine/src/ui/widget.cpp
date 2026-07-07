@@ -12,13 +12,30 @@ Widget* WidgetGroup::hitTest(int x, int y) const {
 }
 
 bool WidgetGroup::handleEvent(const UiEvent& e) {
+    // Modal capture: while a widget has an overlay open (isModal()), it sees
+    // every event first and nothing else does. It closes itself on an outside
+    // click (which is swallowed, not passed to the widget beneath) — this is
+    // what deletes the per-screen close obligation ComboBox used to require.
+    if (modal_) {
+        bool consumed = modal_->handleEvent(e);
+        if (!modal_->isModal()) modal_ = nullptr;
+        return consumed;
+    }
     switch (e.type) {
         case UiEvent::MouseDown: {
             Widget* target = hitTest(e.x, e.y);
             if (!target) return false;
             captured_ = target;
             if (target->focusable()) setFocus(target);
-            return target->handleEvent(e);
+            bool consumed = target->handleEvent(e);
+            // If the click opened an overlay, take modal ownership. captured_ is
+            // dropped so the pending MouseUp routes through the modal path, not
+            // to a now-stale capture.
+            if (target->isModal()) {
+                modal_ = target;
+                captured_ = nullptr;
+            }
+            return consumed;
         }
         case UiEvent::MouseMove: {
             Widget* target = captured_ ? captured_ : hitTest(e.x, e.y);

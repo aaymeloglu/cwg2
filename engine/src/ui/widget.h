@@ -60,6 +60,13 @@ public:
     // enabled/visible, so a widget returning a plain `true` would let Tab focus
     // a disabled or hidden control.
     virtual bool focusable() const { return false; }
+    // While true, the widget has drawn a transient overlay (e.g. an open combo
+    // dropdown) and the owning WidgetGroup routes EVERY event to it first until
+    // it goes false again — a modal capture. The group polls this after each
+    // dispatch, so a widget opens its overlay in handleEvent and simply reports
+    // isModal()==true; no back-pointer to the group is needed. Default: never
+    // modal.
+    virtual bool isModal() const { return false; }
 };
 
 // Owns widgets; dispatches events (hit-test + capture + focus) and renders
@@ -94,6 +101,10 @@ private:
     std::vector<std::unique_ptr<Widget>> widgets_;
     Widget* focused_ = nullptr;
     Widget* captured_ = nullptr;
+    // Set when a dispatched widget reports isModal(); while non-null every event
+    // routes here first and normal hit-testing/capture is bypassed. Cleared the
+    // moment the widget stops being modal. See Widget::isModal.
+    Widget* modal_ = nullptr;
 };
 
 }  // namespace cwg2

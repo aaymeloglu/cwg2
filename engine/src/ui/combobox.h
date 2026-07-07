@@ -27,18 +27,17 @@ namespace cwg2 {
 // the field and the open dropdown while open (see updateBounds), and restored to
 // the field on close.
 //
-// Close obligation for the owning screen (Task 15/17): while open, this widget
-// must get a close-chance on EVERY mouse-down outside its expanded bounds — NOT
-// just clicks nothing else handled. A click on a sibling widget outside the
-// bounds is consumed by that sibling and never reaches the combo, which would
-// otherwise leave the dropdown stuck open beside the just-executed action. So the
-// screen must, while open() is true, route/peek every mouse-down to the combo
-// (or check open() before its normal dispatch and close first) rather than only
-// forwarding unhandled events. (A cleaner fix under consideration for Task 15 is
-// a WidgetGroup modal-widget hook that captures all input while a widget is open,
-// which would delete this obligation — an integrator should check whether that
-// landed before wiring the manual close path.) Direct handleEvent (as the tests
-// drive) already closes on an outside click.
+// Closing while open (resolved in Task 15 via the WidgetGroup modal hook): the
+// combo reports isModal()==true while open(), so once it opens WidgetGroup
+// routes EVERY event to it first until it closes — an outside mouse-down reaches
+// the combo, closes it, and is swallowed (never activates the sibling beneath).
+// This means an owning screen that dispatches through a WidgetGroup needs no
+// special handling; the old per-screen "close on every outside mouse-down"
+// obligation is gone. Direct handleEvent (as the tests drive) still closes on an
+// outside click on its own. NOTE: the bounds expansion below (updateBounds) is
+// now redundant for group dispatch — the modal hook routes dropdown clicks here
+// regardless of bounds — but it is retained so the widget behaves correctly for
+// callers that hit-test against bounds directly.
 //
 // Do NOT disable a combo while it is open: hitTest skips disabled widgets, so it
 // can never receive its own closing click, yet render keeps drawing the dropdown
@@ -59,6 +58,7 @@ public:
     std::function<void(int)> onSelect;
 
     bool focusable() const override { return enabled && visible; }
+    bool isModal() const override { return open_; }   // WidgetGroup modal hook
     bool handleEvent(const UiEvent&) override;
     void render(IndexedFramebuffer&, const WidgetStyle&,
                 const FontAtlas&) const override;

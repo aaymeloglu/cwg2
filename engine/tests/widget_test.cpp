@@ -21,6 +21,22 @@ struct RecorderWidget : Widget {
         return false;
     }
 };
+
+// A minimal modal widget: opens on a mouse-down inside it, and while open reports
+// isModal() so the group must route everything to it; the next mouse-down closes
+// it (mimicking ComboBox's open/close arc without the drawing).
+struct ModalWidget : Widget {
+    bool open = false;
+    int events = 0;
+    explicit ModalWidget(Rect r) { bounds = r; }
+    bool isModal() const override { return open; }
+    void render(IndexedFramebuffer&, const WidgetStyle&, const FontAtlas&) const override {}
+    bool handleEvent(const UiEvent& e) override {
+        ++events;
+        if (e.type == UiEvent::MouseDown) { open = !open; return true; }
+        return false;
+    }
+};
 }  // namespace
 
 TEST_CASE("a zero-size Rect contains nothing, not even its own origin") {
@@ -195,6 +211,38 @@ TEST_CASE("capture survives the captured widget being hidden mid-drag") {
     a->visible = false;                        // hidden while the button is held
     g.handleEvent(UiEvent::mouseUp(5, 5));     // still lands on a (Win32 SetCapture)
     REQUIRE(a->ups == 1);
+}
+
+TEST_CASE("an open modal widget captures every event until it closes") {
+    WidgetGroup g;
+    auto* m = g.add(std::make_unique<ModalWidget>(Rect{0, 0, 10, 10}));
+    auto* sib = g.add(std::make_unique<RecorderWidget>(Rect{100, 100, 10, 10}));
+    g.handleEvent(UiEvent::mouseDown(5, 5));          // opens the modal
+    REQUIRE(m->open);
+    // A click far outside the modal's bounds still routes to the modal (closing
+    // it) and never reaches the sibling underneath.
+    g.handleEvent(UiEvent::mouseDown(105, 105));
+    REQUIRE_FALSE(m->open);
+    REQUIRE(sib->downs == 0);
+}
+
+TEST_CASE("after a modal closes, events route normally again") {
+    WidgetGroup g;
+    auto* m = g.add(std::make_unique<ModalWidget>(Rect{0, 0, 10, 10}));
+    auto* sib = g.add(std::make_unique<RecorderWidget>(Rect{100, 100, 10, 10}));
+    g.handleEvent(UiEvent::mouseDown(5, 5));           // open
+    g.handleEvent(UiEvent::mouseDown(105, 105));       // close (swallowed)
+    g.handleEvent(UiEvent::mouseDown(105, 105));       // now reaches the sibling
+    REQUIRE(sib->downs == 1);
+}
+
+TEST_CASE("a modal widget receives events landing outside its own bounds") {
+    WidgetGroup g;
+    auto* m = g.add(std::make_unique<ModalWidget>(Rect{0, 0, 10, 10}));
+    g.handleEvent(UiEvent::mouseDown(5, 5));           // open
+    int before = m->events;
+    g.handleEvent(UiEvent::mouseMove(500, 500));       // way outside bounds
+    REQUIRE(m->events == before + 1);                  // still delivered to modal
 }
 
 TEST_CASE("setFocus(nullptr) clears focus and the widget's flag") {
