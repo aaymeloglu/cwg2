@@ -18,13 +18,25 @@ bool hasExtension(const std::filesystem::path& p, const char* wantLowerExt) {
     return ext == wantLowerExt;
 }
 
+// Enumerate `dir` for files with `wantLowerExt`, sorted for a deterministic
+// `problems` order. A missing/unreadable directory is itself a listing problem
+// (reported under `dirLabel`, e.g. "SCENARIO") rather than an exception that
+// escapes the lister — opening a menu against a bad data root must degrade to
+// an empty, problem-annotated list, never crash.
 std::vector<std::filesystem::path> filesWithExtension(const std::filesystem::path& dir,
-                                                      const char* wantLowerExt) {
+                                                      const char* wantLowerExt,
+                                                      const std::string& dirLabel,
+                                                      std::vector<std::string>& problems) {
     std::vector<std::filesystem::path> out;
-    for (const auto& e : std::filesystem::directory_iterator(dir))
-        if (e.is_regular_file() && hasExtension(e.path(), wantLowerExt))
-            out.push_back(e.path());
-    std::sort(out.begin(), out.end());  // deterministic order for `problems`
+    try {
+        for (const auto& e : std::filesystem::directory_iterator(dir))
+            if (e.is_regular_file() && hasExtension(e.path(), wantLowerExt))
+                out.push_back(e.path());
+    } catch (const std::exception& ex) {
+        problems.push_back(dirLabel + ": " + ex.what());
+        return {};
+    }
+    std::sort(out.begin(), out.end());
     return out;
 }
 
@@ -32,7 +44,8 @@ std::vector<std::filesystem::path> filesWithExtension(const std::filesystem::pat
 
 Listing<ScenarioListEntry> listScenarios(const GameDataPaths& paths) {
     Listing<ScenarioListEntry> out;
-    for (const auto& nsc : filesWithExtension(paths.scenarioDir(), ".nsc")) {
+    for (const auto& nsc :
+         filesWithExtension(paths.scenarioDir(), ".nsc", "SCENARIO", out.problems)) {
         try {
             const ScenarioManifest m = loadScenarioManifest(nsc);
             ScenarioInfo info = loadScenarioInfo(nsc.parent_path() / m.scenario);
@@ -41,9 +54,12 @@ Listing<ScenarioListEntry> listScenarios(const GameDataPaths& paths) {
             out.problems.push_back(nsc.filename().string() + ": " + ex.what());
         }
     }
+    // Sort by fullName; tie-break on manifestPath so duplicate names (user mods)
+    // get a stable, pinned order.
     std::sort(out.entries.begin(), out.entries.end(),
               [](const ScenarioListEntry& a, const ScenarioListEntry& b) {
-                  return a.info.fullName < b.info.fullName;
+                  if (a.info.fullName != b.info.fullName) return a.info.fullName < b.info.fullName;
+                  return a.manifestPath < b.manifestPath;
               });
     return out;
 }
@@ -73,7 +89,8 @@ ScenarioSet loadScenarioSet(const GameDataPaths&,
 
 Listing<CampaignListEntry> listCampaigns(const GameDataPaths& paths) {
     Listing<CampaignListEntry> out;
-    for (const auto& cmp : filesWithExtension(paths.campaignDir(), ".cmp")) {
+    for (const auto& cmp :
+         filesWithExtension(paths.campaignDir(), ".cmp", "CAMPAIGN", out.problems)) {
         try {
             CampaignInfo info = loadCampaignInfo(cmp);
             BattleTable battles = loadBattleTable(cmp.parent_path() / info.database);
@@ -82,9 +99,12 @@ Listing<CampaignListEntry> listCampaigns(const GameDataPaths& paths) {
             out.problems.push_back(cmp.filename().string() + ": " + ex.what());
         }
     }
+    // Sort by fullName; tie-break on cmpPath so duplicate names (user mods) get a
+    // stable, pinned order.
     std::sort(out.entries.begin(), out.entries.end(),
               [](const CampaignListEntry& a, const CampaignListEntry& b) {
-                  return a.info.fullName < b.info.fullName;
+                  if (a.info.fullName != b.info.fullName) return a.info.fullName < b.info.fullName;
+                  return a.cmpPath < b.cmpPath;
               });
     return out;
 }

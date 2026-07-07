@@ -4,7 +4,10 @@
 // run even without the shipped data present.
 #include <catch2/catch_test_macros.hpp>
 
+#include <unistd.h>
+
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -18,6 +21,35 @@ using namespace cwg2;
 using Catch::Matchers::ContainsSubstring;
 
 namespace {
+
+// RAII temp directory: created with a name unique to this process and call
+// (pid + a process-wide counter, so parallel `ctest -j` runs of the same binary
+// don't collide), and removed on destruction so a failed REQUIRE never leaks
+// it. Tasks 18–21 copy this file's tmp-tree pattern, so the hygiene is load-
+// bearing precedent.
+class TempDir {
+public:
+    explicit TempDir(const std::string& label) {
+        static std::atomic<int> counter{0};
+        path_ = fs::temp_directory_path() /
+                ("cwg2_" + label + "_" + std::to_string(::getpid()) + "_" +
+                 std::to_string(counter.fetch_add(1)));
+        fs::remove_all(path_);
+        fs::create_directories(path_);
+    }
+    ~TempDir() {
+        std::error_code ec;
+        fs::remove_all(path_, ec);  // best-effort; a destructor must not throw
+    }
+    TempDir(const TempDir&) = delete;
+    TempDir& operator=(const TempDir&) = delete;
+
+    const fs::path& path() const { return path_; }
+    fs::path operator/(const std::string& child) const { return path_ / child; }
+
+private:
+    fs::path path_;
+};
 
 // The gamedata root is .../CWG2DATA (GameDataPaths::root), one level below the
 // iso image root the corpus tests walk.
@@ -94,9 +126,7 @@ TEST_CASE("loadScenarioSet fails loudly on a manifest naming a missing file") {
     const ScenarioManifest real = loadScenarioManifest(realNsc);
     const fs::path srcDir = realNsc.parent_path();
 
-    const fs::path tmp = fs::temp_directory_path() / "cwg2_gameset_missing";
-    fs::remove_all(tmp);
-    fs::create_directories(tmp);
+    const TempDir tmp{"missing"};
     // Copy the siblings loadScenarioSet reads first (scenario .SCF, map .MPF) so
     // that the load only stumbles on the deliberately-absent .MHX.
     fs::copy_file(srcDir / real.scenario, tmp / real.scenario);
@@ -108,7 +138,6 @@ TEST_CASE("loadScenarioSet fails loudly on a manifest naming a missing file") {
 
     REQUIRE_THROWS_WITH(loadScenarioSet(paths, brokenNsc),
                         ContainsSubstring("MISSING.MHX"));
-    fs::remove_all(tmp);
 }
 
 TEST_CASE("loadScenarioSet's cross-check names both files and both hex counts") {
@@ -128,9 +157,7 @@ TEST_CASE("loadScenarioSet's cross-check names both files and both hex counts") 
     const size_t wrongProduct = size_t(xsize) * (ysize + 1);  // ysize+1 => count mismatch
     REQUIRE(wrongProduct != hexCount);
 
-    const fs::path tmp = fs::temp_directory_path() / "cwg2_gameset_crosscheck";
-    fs::remove_all(tmp);
-    fs::create_directories(tmp);
+    const TempDir tmp{"crosscheck"};
     // Real .SCF and .MHX (so hexCount stays intact); a doctored .MPF whose
     // dimensions no longer match the hex count.
     fs::copy_file(srcDir / real.scenario, tmp / real.scenario);
@@ -144,7 +171,6 @@ TEST_CASE("loadScenarioSet's cross-check names both files and both hex counts") 
                         ContainsSubstring(real.maphex) && ContainsSubstring(real.mapdesc) &&
                             ContainsSubstring(std::to_string(hexCount)) &&
                             ContainsSubstring(std::to_string(wrongProduct)));
-    fs::remove_all(tmp);
 }
 
 TEST_CASE("listScenarios reports unparseable entries without aborting the listing") {
@@ -156,8 +182,7 @@ TEST_CASE("listScenarios reports unparseable entries without aborting the listin
     const ScenarioManifest realManifest = loadScenarioManifest(realNsc);
     const fs::path srcDir = realNsc.parent_path();
 
-    const fs::path tmp = fs::temp_directory_path() / "cwg2_gameset_resilience";
-    fs::remove_all(tmp);
+    const TempDir tmp{"resilience"};
     const fs::path sceneDir = tmp / "SCENARIO";
     fs::create_directories(sceneDir);
     // One good scenario: copy its .NSC and the .SCF it names (listScenarios only
@@ -170,12 +195,22 @@ TEST_CASE("listScenarios reports unparseable entries without aborting the listin
     writeManifest(sceneDir / "BAD.NSC", bad);
     writeFile(sceneDir / "BAD.SCF", "this is not a valid scf\r\n");
 
-    const GameDataPaths paths{tmp};
+    const GameDataPaths paths{tmp.path()};
     const auto list = listScenarios(paths);
     REQUIRE(list.entries.size() == 1);
     REQUIRE(list.problems.size() == 1);
     REQUIRE_THAT(list.problems.front(), ContainsSubstring("BAD.SCF"));
-    fs::remove_all(tmp);
+}
+
+TEST_CASE("listScenarios on a nonexistent root reports the directory as a problem") {
+    // No corpus needed: a bad data root must degrade to an empty, annotated
+    // listing instead of throwing (Tasks 17/18 call this at menu open).
+    const TempDir tmp{"noroot"};
+    const GameDataPaths paths{tmp / "does-not-exist"};
+    const auto list = listScenarios(paths);
+    REQUIRE(list.entries.empty());
+    REQUIRE(list.problems.size() == 1);
+    REQUIRE_THAT(list.problems.front(), ContainsSubstring("SCENARIO"));
 }
 
 TEST_CASE("listCampaigns enumerates all .CMP files with battle tables") {
@@ -204,8 +239,7 @@ TEST_CASE("listCampaigns reports unparseable entries without aborting the listin
     const std::string btlName = real.entries.front().info.database;
     const fs::path srcDir = realCmp.parent_path();
 
-    const fs::path tmp = fs::temp_directory_path() / "cwg2_gameset_camp_resilience";
-    fs::remove_all(tmp);
+    const TempDir tmp{"camp_resilience"};
     const fs::path campDir = tmp / "CAMPAIGN";
     fs::create_directories(campDir);
     // One good campaign: copy its .CMP and the .BTL it names (listCampaigns
@@ -215,10 +249,9 @@ TEST_CASE("listCampaigns reports unparseable entries without aborting the listin
     // One broken campaign: a .CMP that is not parseable.
     writeFile(campDir / "BAD.CMP", "this is not a valid cmp\r\n");
 
-    const GameDataPaths paths{tmp};
+    const GameDataPaths paths{tmp.path()};
     const auto list = listCampaigns(paths);
     REQUIRE(list.entries.size() == 1);
     REQUIRE(list.problems.size() == 1);
     REQUIRE_THAT(list.problems.front(), ContainsSubstring("BAD.CMP"));
-    fs::remove_all(tmp);
 }
