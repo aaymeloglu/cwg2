@@ -1,0 +1,160 @@
+// Tests for the Stage 4 aggregate loaders (game_set.h). The corpus-backed
+// cases use the same CWG2_DATA/skip convention as corpus_gamedata_test.cpp;
+// the resilience/failure cases synthesize small trees under a temp dir so they
+// run even without the shipped data present.
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+#include "catch2/matchers/catch_matchers_string.hpp"
+#include "gamedata/game_set.h"
+
+namespace fs = std::filesystem;
+using namespace cwg2;
+using Catch::Matchers::ContainsSubstring;
+
+namespace {
+
+// The gamedata root is .../CWG2DATA (GameDataPaths::root), one level below the
+// iso image root the corpus tests walk.
+fs::path corpusRootOrSkip() {
+    fs::path root;
+    if (const char* env = std::getenv("CWG2_DATA"))
+        root = fs::path(env);
+    else
+        root = fs::path(CWG2_REPO_ROOT) / "iso";
+    root /= "CWG2DATA";
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    return root;
+}
+
+// Serialize a manifest back to .NSC text (all eight keys are required by the
+// parser). Used to synthesize a manifest that names a file we did not create.
+void writeManifest(const fs::path& path, const ScenarioManifest& m) {
+    std::ofstream f(path, std::ios::binary);
+    f << "scenario=" << m.scenario << "\r\n"
+      << "maplabel=" << m.maplabel << "\r\n"
+      << "terrmod=" << m.terrmod << "\r\n"
+      << "maphex=" << m.maphex << "\r\n"
+      << "mapdesc=" << m.mapdesc << "\r\n"
+      << "leader=" << m.leader << "\r\n"
+      << "unitdata=" << m.unitdata << "\r\n"
+      << "org=" << m.org << "\r\n";
+}
+
+void writeFile(const fs::path& path, const std::string& contents) {
+    std::ofstream f(path, std::ios::binary);
+    f << contents;
+}
+
+}  // namespace
+
+TEST_CASE("listScenarios enumerates every .NSC with its .SCF metadata") {
+    const fs::path root = corpusRootOrSkip();
+    const GameDataPaths paths{root};
+    const auto list = listScenarios(paths);
+    REQUIRE(list.entries.size() == 213);
+    REQUIRE(list.problems.empty());  // the shipped corpus is clean
+    for (const auto& e : list.entries) {
+        REQUIRE(!e.info.fullName.empty());
+        REQUIRE(!e.manifestPath.empty());
+    }
+    // Sorted by fullName (the UI list order).
+    REQUIRE(std::is_sorted(
+        list.entries.begin(), list.entries.end(),
+        [](const ScenarioListEntry& a, const ScenarioListEntry& b) {
+            return a.info.fullName < b.info.fullName;
+        }));
+}
+
+TEST_CASE("loadScenarioSet cross-validates MHX against MPF dimensions") {
+    const fs::path root = corpusRootOrSkip();
+    const GameDataPaths paths{root};
+    const auto list = listScenarios(paths);
+    REQUIRE(list.entries.size() >= 3);
+    for (size_t i = 0; i < 3; ++i) {
+        const auto set = loadScenarioSet(paths, list.entries[i].manifestPath);
+        REQUIRE(set.map.info.xsize > 0);
+        REQUIRE(set.map.info.ysize > 0);
+        REQUIRE(set.map.hexes.size() ==
+                size_t(set.map.info.xsize) * set.map.info.ysize);
+    }
+}
+
+TEST_CASE("loadScenarioSet fails loudly on a manifest naming a missing file") {
+    const fs::path root = corpusRootOrSkip();
+    const GameDataPaths paths{root};
+    const auto list = listScenarios(paths);
+    REQUIRE(!list.entries.empty());
+    const fs::path realNsc = list.entries.front().manifestPath;
+    const ScenarioManifest real = loadScenarioManifest(realNsc);
+    const fs::path srcDir = realNsc.parent_path();
+
+    const fs::path tmp = fs::temp_directory_path() / "cwg2_gameset_missing";
+    fs::remove_all(tmp);
+    fs::create_directories(tmp);
+    // Copy the siblings loadScenarioSet reads first (scenario .SCF, map .MPF) so
+    // that the load only stumbles on the deliberately-absent .MHX.
+    fs::copy_file(srcDir / real.scenario, tmp / real.scenario);
+    fs::copy_file(srcDir / real.mapdesc, tmp / real.mapdesc);
+    ScenarioManifest broken = real;
+    broken.maphex = "MISSING.MHX";
+    const fs::path brokenNsc = tmp / "BROKEN.NSC";
+    writeManifest(brokenNsc, broken);
+
+    REQUIRE_THROWS_WITH(loadScenarioSet(paths, brokenNsc),
+                        ContainsSubstring("MISSING.MHX"));
+    fs::remove_all(tmp);
+}
+
+TEST_CASE("listScenarios reports unparseable entries without aborting the listing") {
+    const fs::path root = corpusRootOrSkip();
+    const GameDataPaths srcPaths{root};
+    const auto real = listScenarios(srcPaths);
+    REQUIRE(!real.entries.empty());
+    const fs::path realNsc = real.entries.front().manifestPath;
+    const ScenarioManifest realManifest = loadScenarioManifest(realNsc);
+    const fs::path srcDir = realNsc.parent_path();
+
+    const fs::path tmp = fs::temp_directory_path() / "cwg2_gameset_resilience";
+    fs::remove_all(tmp);
+    const fs::path sceneDir = tmp / "SCENARIO";
+    fs::create_directories(sceneDir);
+    // One good scenario: copy its .NSC and the .SCF it names (listScenarios only
+    // reads those two of the eight siblings).
+    fs::copy_file(realNsc, sceneDir / "GOOD.NSC");
+    fs::copy_file(srcDir / realManifest.scenario, sceneDir / realManifest.scenario);
+    // One broken scenario: a manifest whose .SCF is not parseable.
+    ScenarioManifest bad = realManifest;
+    bad.scenario = "BAD.SCF";
+    writeManifest(sceneDir / "BAD.NSC", bad);
+    writeFile(sceneDir / "BAD.SCF", "this is not a valid scf\r\n");
+
+    const GameDataPaths paths{tmp};
+    const auto list = listScenarios(paths);
+    REQUIRE(list.entries.size() == 1);
+    REQUIRE(list.problems.size() == 1);
+    REQUIRE_THAT(list.problems.front(), ContainsSubstring("BAD.SCF"));
+    fs::remove_all(tmp);
+}
+
+TEST_CASE("listCampaigns enumerates all .CMP files with battle tables") {
+    const fs::path root = corpusRootOrSkip();
+    const GameDataPaths paths{root};
+    const auto list = listCampaigns(paths);
+    REQUIRE(list.entries.size() == 17);
+    REQUIRE(list.problems.empty());
+    for (const auto& c : list.entries) {
+        REQUIRE(!c.info.fullName.empty());
+        REQUIRE(!c.battles.rows.empty());
+    }
+    REQUIRE(std::is_sorted(
+        list.entries.begin(), list.entries.end(),
+        [](const CampaignListEntry& a, const CampaignListEntry& b) {
+            return a.info.fullName < b.info.fullName;
+        }));
+}
