@@ -1,71 +1,279 @@
 #include <SDL.h>
 
+#include <array>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
 #include <vector>
 
+#include "assets/lbm.h"
+#include "gamedata/gamedata_paths.h"
 #include "platform/framebuffer.h"
 #include "platform/sdl_raii.h"
+#include "shell/music_player.h"
+#include "shell/screen.h"
+#include "shell/screen_manager.h"
+#include "ui/cursor.h"
+#include "ui/font_atlas.h"
 
+using cwg2::AppContext;
 using cwg2::Color;
+using cwg2::FontAtlas;
+using cwg2::GameDataPaths;
+using cwg2::GamePhase;
 using cwg2::IndexedFramebuffer;
+using cwg2::MusicPlayer;
+using cwg2::Screen;
+using cwg2::ScreenManager;
+using cwg2::SpriteCursor;
+using cwg2::UiEvent;
+using cwg2::UiKey;
+
+namespace fs = std::filesystem;
 
 namespace {
 
-// 16x16 grid of 40x30-pixel cells, one per palette index, with an RGB ramp
-// palette. Exists only to prove the indexed->RGBA->texture path end to end.
-void fillTestPattern(IndexedFramebuffer& fb) {
-    for (int i = 0; i < 256; ++i) {
-        auto r = static_cast<uint8_t>((i % 16) * 17);
-        auto g = static_cast<uint8_t>((i / 16) * 17);
-        auto b = static_cast<uint8_t>(255 - (i % 16) * 17);
-        fb.setPalette(i, Color{r, g, b});
+// The data-path error text is fixed by the plan; both the no-arg and the
+// missing-subdir cases print it, plus a line naming what was missing.
+constexpr const char* kNoDataMsg =
+    "cwg2: no game data. Pass --data /path/to/CWG2DATA (the directory "
+    "containing SCENARIO/, CAMPAIGN/, PICS/...)";
+
+// --data <dir>, else CWG2_DATA env. Empty if neither given.
+std::string resolveDataArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--data") == 0 && i + 1 < argc) return argv[i + 1];
     }
-    for (int y = 0; y < IndexedFramebuffer::kHeight; ++y) {
-        for (int x = 0; x < IndexedFramebuffer::kWidth; ++x) {
-            fb.putPixel(x, y, static_cast<uint8_t>((y / 30) * 16 + (x / 40)));
-        }
+    if (const char* env = std::getenv("CWG2_DATA")) return env;
+    return {};
+}
+
+// Validates the root and its required subdirs. Returns exit code 2 (and prints)
+// on failure, 0 on success.
+int validateDataDir(const fs::path& root) {
+    std::string missing;
+    if (root.empty() || !fs::is_directory(root)) {
+        missing = "data directory " + root.string();
+    } else if (!fs::is_directory(root / "SCENARIO")) {
+        missing = (root / "SCENARIO").string();
+    } else if (!fs::is_directory(root / "PICS")) {
+        missing = (root / "PICS").string();
     }
+    if (!missing.empty()) {
+        std::fprintf(stderr, "%s\nmissing: %s\n", kNoDataMsg, missing.c_str());
+        return 2;
+    }
+    return 0;
+}
+
+// Placeholder screen for every phase until Tasks 16-21 land the real ones:
+// clears the framebuffer and quits on Escape. Proves the shell loop end to end.
+struct BlankScreen : Screen {
+    GamePhase phase_;
+    explicit BlankScreen(GamePhase p) : phase_(p) {}
+    GamePhase phase() const override { return phase_; }
+    void enter(AppContext&) override {}
+    void handleEvent(AppContext& ctx, const UiEvent& e) override {
+        if (e.type == UiEvent::KeyDown && e.keycode == UiKey::Escape)
+            ctx.quitRequested = true;
+    }
+    void render(AppContext&, IndexedFramebuffer& fb) override { fb.clear(40); }
+};
+
+// SDL keysym -> UiKey for the keys the shell widgets consume; UiKey::None for
+// everything else (those flow through SDL_TEXTINPUT as characters instead).
+UiKey mapKey(SDL_Keycode k) {
+    switch (k) {
+        case SDLK_TAB: return UiKey::Tab;
+        case SDLK_RETURN:
+        case SDLK_KP_ENTER: return UiKey::Enter;
+        case SDLK_ESCAPE: return UiKey::Escape;
+        case SDLK_SPACE: return UiKey::Space;
+        case SDLK_LEFT: return UiKey::Left;
+        case SDLK_RIGHT: return UiKey::Right;
+        case SDLK_UP: return UiKey::Up;
+        case SDLK_DOWN: return UiKey::Down;
+        case SDLK_HOME: return UiKey::Home;
+        case SDLK_END: return UiKey::End;
+        case SDLK_PAGEUP: return UiKey::PageUp;
+        case SDLK_PAGEDOWN: return UiKey::PageDown;
+        case SDLK_BACKSPACE: return UiKey::Backspace;
+        case SDLK_DELETE: return UiKey::Delete;
+        default: return UiKey::None;
+    }
+}
+
+void saveScreenshot(const std::vector<uint32_t>& rgba, int& counter) {
+    // rgba is filled during render; before the first frame it is empty. Skip
+    // rather than build a surface over a short buffer.
+    const size_t need = static_cast<size_t>(IndexedFramebuffer::kWidth) *
+                        IndexedFramebuffer::kHeight;
+    if (rgba.size() < need) return;
+    SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormatFrom(
+        const_cast<uint32_t*>(rgba.data()), IndexedFramebuffer::kWidth,
+        IndexedFramebuffer::kHeight, 32, IndexedFramebuffer::kWidth * 4,
+        SDL_PIXELFORMAT_RGBA32);
+    if (!surf) return;
+    char name[32];
+    std::snprintf(name, sizeof(name), "cwg2-shot-%03d.bmp", counter++);
+    SDL_SaveBMP(surf, name);
+    SDL_FreeSurface(surf);
+    std::fprintf(stderr, "wrote %s\n", name);
 }
 
 }  // namespace
 
-int main(int, char**) {
+int main(int argc, char** argv) {
+    const fs::path root = resolveDataArg(argc, argv);
+    if (int code = validateDataDir(root); code != 0) return code;
+
     try {
-        cwg2::sdl::Init init(SDL_INIT_VIDEO);
+        cwg2::sdl::Init videoInit(SDL_INIT_VIDEO);  // required
+        // Audio is optional: a machine with no device must still run the shell
+        // (music failure never kills it). MusicPlayer self-disables at play()
+        // if the subsystem is down.
+        std::optional<cwg2::sdl::Init> audioInit;
+        try {
+            audioInit.emplace(SDL_INIT_AUDIO);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "audio unavailable: %s — music disabled\n",
+                         e.what());
+        }
 
         SDL_DisplayMode dm{};
         SDL_GetCurrentDisplayMode(0, &dm);
         int scale = cwg2::integerScaleFactor(dm.w, dm.h);
-        // Leave headroom for the menu bar and dock.
+        // Leave headroom for the menu bar and dock (matches the demo tweak).
         if (scale > 1 && IndexedFramebuffer::kHeight * scale > dm.h * 9 / 10) --scale;
 
         auto window = cwg2::sdl::createWindow("Civil War General 2",
                                               IndexedFramebuffer::kWidth * scale,
                                               IndexedFramebuffer::kHeight * scale);
         auto renderer = cwg2::sdl::createRenderer(window.get());
-        auto texture = cwg2::sdl::createStreamingTexture(renderer.get(),
-                                                         IndexedFramebuffer::kWidth,
-                                                         IndexedFramebuffer::kHeight);
+        auto texture = cwg2::sdl::createStreamingTexture(
+            renderer.get(), IndexedFramebuffer::kWidth, IndexedFramebuffer::kHeight);
+        SDL_ShowCursor(SDL_DISABLE);  // the game draws its own sprite cursor
+
+        AppContext ctx;
+        ctx.paths = GameDataPaths{root};
+
+        // A neutral grayscale ramp so the shell has a visible palette before any
+        // screen installs its own (BlankScreen has no real art). Real screens
+        // overwrite this in enter().
+        std::array<Color, 256> gray{};
+        for (int i = 0; i < 256; ++i)
+            gray[i] = {uint8_t(i), uint8_t(i), uint8_t(i)};
+        ctx.palette.setMaster(gray);
+
+        // Preload the two menu fonts (both carved from FONTS.LBM) and the sprite
+        // cursor. These throw loudly if the shipped art is missing — a hard
+        // failure is correct: the shell cannot draw text or a cursor without them.
+        auto fontSheet = cwg2::loadLbm(ctx.paths.picsDir() / "FONTS.LBM");
+        ctx.menuFont = std::make_unique<FontAtlas>(
+            FontAtlas::carve(fontSheet, cwg2::kMenuFontSpec));
+        ctx.smallFont = std::make_unique<FontAtlas>(
+            FontAtlas::carve(fontSheet, cwg2::kSmallFontSpec));
+        ctx.cursor = SpriteCursor::load(ctx.paths.picsDir());
+
+        MusicPlayer music(ctx.paths.musicDir());
+        ctx.music = &music;
+
+        ScreenManager screens(
+            [](GamePhase p) { return std::make_unique<BlankScreen>(p); });
+        ctx.screens = &screens;
+        screens.requestPhase(GamePhase::Intro);
 
         IndexedFramebuffer fb;
-        fillTestPattern(fb);
         std::vector<uint32_t> rgba;
+        int shotCounter = 0;
+        uint64_t prevTicks = SDL_GetPerformanceCounter();
+        double cycleAccum = 0.0;
 
-        bool running = true;
-        while (running) {
+        while (!ctx.quitRequested) {
             SDL_Event e;
             while (SDL_PollEvent(&e)) {
-                if (e.type == SDL_QUIT ||
-                    (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE)) {
-                    running = false;
+                switch (e.type) {
+                    case SDL_QUIT:
+                        ctx.quitRequested = true;
+                        break;
+                    case SDL_MOUSEMOTION:
+                        screens.handleEvent(ctx, UiEvent::mouseMove(
+                                                     e.motion.x / scale,
+                                                     e.motion.y / scale));
+                        break;
+                    case SDL_MOUSEBUTTONDOWN: {
+                        UiEvent ev = UiEvent::mouseDown(e.button.x / scale,
+                                                        e.button.y / scale);
+                        ev.isDouble = e.button.clicks >= 2;
+                        screens.handleEvent(ctx, ev);
+                        break;
+                    }
+                    case SDL_MOUSEBUTTONUP:
+                        screens.handleEvent(ctx, UiEvent::mouseUp(
+                                                     e.button.x / scale,
+                                                     e.button.y / scale));
+                        break;
+                    case SDL_TEXTINPUT:
+                        for (const char* c = e.text.text; *c; ++c)
+                            screens.handleEvent(ctx, UiEvent::text(*c));
+                        break;
+                    case SDL_KEYDOWN:
+                        if (e.key.keysym.sym == SDLK_F12) {
+                            saveScreenshot(rgba, shotCounter);
+                            break;
+                        }
+                        if (UiKey k = mapKey(e.key.keysym.sym); k != UiKey::None) {
+                            bool shift = (e.key.keysym.mod & KMOD_SHIFT) != 0;
+                            screens.handleEvent(ctx, UiEvent::key(k, shift));
+                        }
+                        break;
+                    default:
+                        break;
                 }
             }
+
+            const uint64_t now = SDL_GetPerformanceCounter();
+            const double dt = static_cast<double>(now - prevTicks) /
+                              static_cast<double>(SDL_GetPerformanceFrequency());
+            prevTicks = now;
+
+            screens.update(ctx, dt);
+
+            // Palette cycle: step once per second while the active screen opts in
+            // (the original's frame WM_TIMER drives render_CyclePalette at 1s).
+            if (screens.current() && screens.current()->wantsPaletteCycle()) {
+                cycleAccum += dt;
+                while (cycleAccum >= 1.0) {
+                    ctx.palette.cycleStep();
+                    cycleAccum -= 1.0;
+                }
+            } else {
+                cycleAccum = 0.0;
+            }
+
+            screens.applyPending(ctx);
+            screens.render(ctx, fb);
+
+            // Cursor drawn LAST, at the (unscaled) SDL mouse position.
+            if (ctx.cursor) {
+                int mx = 0, my = 0;
+                SDL_GetMouseState(&mx, &my);
+                ctx.cursor->draw(fb, mx / scale, my / scale);
+            }
+
+            ctx.palette.applyTo(fb);
             fb.toRGBA(rgba);
             SDL_UpdateTexture(texture.get(), nullptr, rgba.data(),
                               IndexedFramebuffer::kWidth * 4);
             SDL_RenderClear(renderer.get());
             SDL_RenderCopy(renderer.get(), texture.get(), nullptr, nullptr);
             SDL_RenderPresent(renderer.get());
+
+            music.pump();
         }
         return 0;
     } catch (const std::exception& e) {

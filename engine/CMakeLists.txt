@@ -50,9 +50,17 @@ target_include_directories(cwg2_sdl PUBLIC src)
 target_compile_options(cwg2_sdl PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2_sdl PUBLIC SDL2::SDL2)
 
+add_library(cwg2_shell src/shell/screen_manager.cpp src/shell/music_player.cpp src/shell/notice.cpp)
+target_include_directories(cwg2_shell PUBLIC src)
+target_compile_options(cwg2_shell PRIVATE -Wall -Wextra)
+target_link_libraries(cwg2_shell PUBLIC cwg2_ui cwg2_gamedata cwg2_sdl)
+
 add_executable(cwg2 src/main.cpp)
 target_compile_options(cwg2 PRIVATE -Wall -Wextra)
-target_link_libraries(cwg2 PRIVATE cwg2_platform cwg2_sdl)
+# cwg2_shell PUBLIC-links cwg2_ui, cwg2_gamedata, and cwg2_sdl (and SDL2 through
+# the last), so naming it alone brings everything main.cpp needs without ld
+# duplicate-archive warnings.
+target_link_libraries(cwg2 PRIVATE cwg2_shell)
 
 add_executable(cwg2tool ${CMAKE_CURRENT_SOURCE_DIR}/../tools/cwg2tool.cpp)
 target_compile_options(cwg2tool PRIVATE -Wall -Wextra)
@@ -70,12 +78,13 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(Catch2)
 
 enable_testing()
-add_executable(cwg2_tests tests/sanity_test.cpp tests/framebuffer_test.cpp tests/wav_test.cpp tests/lbm_test.cpp tests/corpus_test.cpp tests/table_test.cpp tests/ini_test.cpp tests/pcx_test.cpp tests/gamedata_test.cpp tests/corpus_gamedata_test.cpp tests/game_set_test.cpp tests/blit_test.cpp tests/palette_test.cpp tests/font_atlas_test.cpp tests/dialog_units_test.cpp tests/widget_test.cpp tests/win95_style_test.cpp tests/button_test.cpp tests/scrollbar_test.cpp tests/listbox_test.cpp tests/editbox_test.cpp tests/combobox_test.cpp tests/radio_checkbox_test.cpp tests/cursor_test.cpp)
-# cwg2_gamedata and cwg2_ui are the two top-level libs the tests need; cwg2_ui
-# pulls cwg2_render transitively. Both branches PUBLIC-link cwg2_assets (and
-# cwg2_platform); naming each top-level lib once keeps ld from warning about
-# duplicate archives.
-target_link_libraries(cwg2_tests PRIVATE cwg2_gamedata cwg2_ui Catch2::Catch2WithMain)
+add_executable(cwg2_tests tests/sanity_test.cpp tests/framebuffer_test.cpp tests/wav_test.cpp tests/lbm_test.cpp tests/corpus_test.cpp tests/table_test.cpp tests/ini_test.cpp tests/pcx_test.cpp tests/gamedata_test.cpp tests/corpus_gamedata_test.cpp tests/game_set_test.cpp tests/blit_test.cpp tests/palette_test.cpp tests/font_atlas_test.cpp tests/dialog_units_test.cpp tests/widget_test.cpp tests/win95_style_test.cpp tests/button_test.cpp tests/scrollbar_test.cpp tests/listbox_test.cpp tests/editbox_test.cpp tests/combobox_test.cpp tests/radio_checkbox_test.cpp tests/cursor_test.cpp tests/screen_manager_test.cpp tests/music_player_test.cpp)
+# cwg2_shell is the top-level lib the shell tests need; it PUBLIC-links cwg2_ui
+# (which pulls cwg2_render) and cwg2_gamedata, both over cwg2_assets/cwg2_platform,
+# plus cwg2_sdl. Naming it alone (with Catch2) keeps ld from warning about
+# duplicate archives. music_player.h forward-declares AudioOutput so no test TU
+# pulls <SDL.h> — SDL2 is linked but its main() shim is never triggered.
+target_link_libraries(cwg2_tests PRIVATE cwg2_shell Catch2::Catch2WithMain)
 target_compile_definitions(cwg2_tests PRIVATE CWG2_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/..")
 
 list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
