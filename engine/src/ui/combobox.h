@@ -39,9 +39,12 @@ namespace cwg2 {
 // regardless of bounds — but it is retained so the widget behaves correctly for
 // callers that hit-test against bounds directly.
 //
-// Do NOT disable a combo while it is open: hitTest skips disabled widgets, so it
-// can never receive its own closing click, yet render keeps drawing the dropdown
-// — it would be stuck open. Close it first, then disable.
+// Do NOT disable a combo while it is open. A mouse-down still closes it (the
+// modal hook routes outside clicks here, bypassing hitTest's disabled skip), but
+// its KeyDown handler bails early on !enabled, so Escape/Enter become no-ops.
+// Since it stays modal (isModal() == open_, ignoring enabled), the WidgetGroup
+// routes every key to it and it swallows them all — the group is keyboard-frozen
+// until a mouse click closes it. Close it first, then disable.
 class ComboBox : public Widget {
 public:
     static constexpr int kRowHeight = ListBox::kRowHeight;  // structurally coupled row pitch

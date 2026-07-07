@@ -57,7 +57,8 @@ std::string resolveDataArg(int argc, char** argv) {
 int validateDataDir(const fs::path& root) {
     std::string missing;
     if (root.empty() || !fs::is_directory(root)) {
-        missing = "data directory " + root.string();
+        missing = root.empty() ? "data directory (no path given)"
+                               : "data directory " + root.string();
     } else if (!fs::is_directory(root / "SCENARIO")) {
         missing = (root / "SCENARIO").string();
     } else if (!fs::is_directory(root / "PICS")) {
