@@ -24,6 +24,7 @@
 #include "platform/audio_output.h"
 #include "platform/framebuffer.h"
 #include "platform/sdl_raii.h"
+#include "shell/smk_player.h"  // videoFrameDeadline (lifted here in Task 16)
 
 namespace fs = std::filesystem;
 using namespace cwg2;
@@ -149,21 +150,8 @@ int runPlay(const fs::path& file) {
     return 0;
 }
 
-// Wall-clock tick (ms) by which `framesShown` frames should be on screen. With
-// an audio track, video is slaved to the audio device's actual drain — playedMs
-// derives from (bytes queued so far − bytes still queued), so the two never
-// drift apart no matter how the OS schedules us; without audio (bytesPerSec ==
-// 0) it paces off `startTick` at the file's frame rate. Pure arithmetic, no SDL
-// or global state, so Task 16 can lift it into shell/smk_player.cpp unchanged.
-uint64_t videoFrameDeadline(long framesShown, double msPerFrame, uint64_t startTick,
-                            uint64_t nowTick, long playedBytes, int bytesPerSec) {
-    if (bytesPerSec <= 0)
-        return startTick + uint64_t(double(framesShown) * msPerFrame);
-    const double playedMs = double(playedBytes) * 1000.0 / double(bytesPerSec);
-    const double wantMs = double(framesShown) * msPerFrame;
-    if (playedMs >= wantMs) return nowTick;  // audio already past this frame — show now
-    return nowTick + uint64_t(wantMs - playedMs);
-}
+// videoFrameDeadline moved to shell/smk_player.h in Task 16 (SmkPlayer reuses
+// it); runVideo below now calls the lifted copy.
 
 int runVideo(const fs::path& file) {
     SmkVideo video(file);

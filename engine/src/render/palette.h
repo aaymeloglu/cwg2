@@ -51,6 +51,10 @@ public:
     void applyTo(IndexedFramebuffer& fb) const;
     // Unchecked: index must be in [0, 256) — out of range is std::array UB.
     Color color(int index) const;
+    // The live 256-entry master, for callers that resolve against the whole
+    // palette at once (Win95Style::resolve wants the array, not per-index
+    // color()). Reflects setMaster/setRange/cycleStep as they happen.
+    const std::array<Color, 256>& master() const { return master_; }
 
     static constexpr int kCycleFirst = 0x48;
     static constexpr int kCycleLast = 0x4b;

@@ -50,7 +50,7 @@ target_include_directories(cwg2_sdl PUBLIC src)
 target_compile_options(cwg2_sdl PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2_sdl PUBLIC SDL2::SDL2)
 
-add_library(cwg2_shell src/shell/screen_manager.cpp src/shell/music_player.cpp src/shell/notice.cpp)
+add_library(cwg2_shell src/shell/screen_manager.cpp src/shell/music_player.cpp src/shell/notice.cpp src/shell/smk_player.cpp src/shell/screens/intro_screen.cpp src/shell/screens/title_screen.cpp)
 target_include_directories(cwg2_shell PUBLIC src)
 target_compile_options(cwg2_shell PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2_shell PUBLIC cwg2_ui cwg2_gamedata cwg2_sdl)
@@ -64,9 +64,11 @@ target_link_libraries(cwg2 PRIVATE cwg2_shell)
 
 add_executable(cwg2tool ${CMAKE_CURRENT_SOURCE_DIR}/../tools/cwg2tool.cpp)
 target_compile_options(cwg2tool PRIVATE -Wall -Wextra)
-# cwg2_gamedata PUBLIC-links cwg2_assets which PUBLIC-links cwg2_platform, so
-# both arrive transitively; naming them again makes ld warn about duplicates.
-target_link_libraries(cwg2tool PRIVATE cwg2_gamedata cwg2_sdl)
+# cwg2_shell owns the lifted videoFrameDeadline (shell/smk_player) that
+# cwg2tool's runVideo now calls; it PUBLIC-links cwg2_gamedata and cwg2_sdl
+# (and cwg2_ui), so naming it alone brings everything the tool needs without
+# ld duplicate-archive warnings.
+target_link_libraries(cwg2tool PRIVATE cwg2_shell)
 
 # --- Tests ---
 include(FetchContent)
@@ -78,7 +80,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(Catch2)
 
 enable_testing()
-add_executable(cwg2_tests tests/sanity_test.cpp tests/framebuffer_test.cpp tests/wav_test.cpp tests/lbm_test.cpp tests/corpus_test.cpp tests/table_test.cpp tests/ini_test.cpp tests/pcx_test.cpp tests/gamedata_test.cpp tests/corpus_gamedata_test.cpp tests/game_set_test.cpp tests/blit_test.cpp tests/palette_test.cpp tests/font_atlas_test.cpp tests/dialog_units_test.cpp tests/widget_test.cpp tests/win95_style_test.cpp tests/button_test.cpp tests/scrollbar_test.cpp tests/listbox_test.cpp tests/editbox_test.cpp tests/combobox_test.cpp tests/radio_checkbox_test.cpp tests/cursor_test.cpp tests/screen_manager_test.cpp tests/music_player_test.cpp)
+add_executable(cwg2_tests tests/sanity_test.cpp tests/framebuffer_test.cpp tests/wav_test.cpp tests/lbm_test.cpp tests/corpus_test.cpp tests/table_test.cpp tests/ini_test.cpp tests/pcx_test.cpp tests/gamedata_test.cpp tests/corpus_gamedata_test.cpp tests/game_set_test.cpp tests/blit_test.cpp tests/palette_test.cpp tests/font_atlas_test.cpp tests/dialog_units_test.cpp tests/widget_test.cpp tests/win95_style_test.cpp tests/button_test.cpp tests/scrollbar_test.cpp tests/listbox_test.cpp tests/editbox_test.cpp tests/combobox_test.cpp tests/radio_checkbox_test.cpp tests/cursor_test.cpp tests/screen_manager_test.cpp tests/music_player_test.cpp tests/smk_player_test.cpp)
 # cwg2_shell is the top-level lib the shell tests need; it PUBLIC-links cwg2_ui
 # (which pulls cwg2_render) and cwg2_gamedata, both over cwg2_assets/cwg2_platform,
 # plus cwg2_sdl. Naming it alone (with Catch2) keeps ld from warning about

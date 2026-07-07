@@ -17,6 +17,8 @@
 #include "shell/music_player.h"
 #include "shell/screen.h"
 #include "shell/screen_manager.h"
+#include "shell/screens/intro_screen.h"
+#include "shell/screens/title_screen.h"
 #include "ui/cursor.h"
 #include "ui/font_atlas.h"
 
@@ -168,6 +170,7 @@ int main(int argc, char** argv) {
 
         AppContext ctx;
         ctx.paths = GameDataPaths{root};
+        ctx.renderer = renderer.get();  // IntroScreen plays movies straight to it
 
         // A neutral grayscale ramp so the shell has a visible palette before any
         // screen installs its own (BlankScreen has no real art). Real screens
@@ -190,8 +193,18 @@ int main(int argc, char** argv) {
         MusicPlayer music(ctx.paths.musicDir());
         ctx.music = &music;
 
-        ScreenManager screens(
-            [](GamePhase p) { return std::make_unique<BlankScreen>(p); });
+        // Intro and Title are real now (Task 16); every other phase is still a
+        // BlankScreen until Tasks 17-21 land it.
+        ScreenManager screens([](GamePhase p) -> std::unique_ptr<Screen> {
+            switch (p) {
+                case GamePhase::Intro:
+                    return std::make_unique<cwg2::IntroScreen>();
+                case GamePhase::Title:
+                    return std::make_unique<cwg2::TitleScreen>();
+                default:
+                    return std::make_unique<BlankScreen>(p);
+            }
+        });
         ctx.screens = &screens;
         screens.requestPhase(GamePhase::Intro);
 

@@ -13,6 +13,10 @@
 #include "ui/widget.h"
 #include "ui/win95_style.h"
 
+// Opaque so this header stays SDL-free (screens/tests include it without pulling
+// <SDL.h>). Only screens that play video — IntroScreen via SmkPlayer — deref it.
+struct SDL_Renderer;
+
 namespace cwg2 {
 
 class ScreenManager;
@@ -35,6 +39,11 @@ struct AppContext {
     ScreenManager* screens = nullptr;
     MusicPlayer* music = nullptr;
     Prefs* prefs = nullptr;  // Task 20; nullptr until then
+    // Borrowed SDL renderer, filled by main() after SDL init. Only the intro
+    // needs it (SmkPlayer draws movies straight to the window, bypassing the
+    // framebuffer); tests leave it null and IntroScreen's decode-only path
+    // handles that.
+    SDL_Renderer* renderer = nullptr;
     bool quitRequested = false;
 };
 
