@@ -30,9 +30,11 @@ TEST_CASE("pressed button inverts the bevel") {
     Win95Style s;
     s.resolve(vgaPalette());
     IndexedFramebuffer fb;
-    fb.clear(0);
+    fb.clear(5);  // sentinel: the face fill must overwrite it, so the corner
+                  // assertions below are about the bevel, not leftover canvas.
     s.drawButtonFace(fb, {10, 10, 40, 20}, true, false, true);
-    REQUIRE(fb.pixel(10, 10) != 15);
+    REQUIRE(fb.pixel(10, 10) == 0);   // top-left OUTER inverts to darkShadow
+    REQUIRE(fb.pixel(49, 29) == 15);  // bottom-right OUTER inverts to highlight
 }
 
 TEST_CASE("sunken field has dark top-left, light bottom-right") {

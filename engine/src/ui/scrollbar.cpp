@@ -27,7 +27,7 @@ void ScrollBar::setValueInternal(int v, bool fireChange) {
     }
 }
 
-void ScrollBar::applyDelta(int d) { setValueInternal(value_ + d, /*fire=*/true); }
+void ScrollBar::applyDelta(int d) { setValueInternal(value_ + d, /*fireChange=*/true); }
 
 int ScrollBar::trackStart() const {
     return (vertical_ ? bounds.y : bounds.x) + kArrow;
@@ -41,7 +41,9 @@ int ScrollBar::thumbLen() const {
     int span = max_ - min_;
     if (span <= 0) return trackLen();
     int len = trackLen() * page_ / (span + page_);
-    return std::clamp(len, 12, trackLen());
+    // On a very short embedded bar the track can be under kMinThumb; clamp the
+    // low bound down to trackLen() so lo <= hi (std::clamp is UB otherwise).
+    return std::clamp(len, std::min(kMinThumb, trackLen()), trackLen());
 }
 
 int ScrollBar::thumbStart() const {
@@ -56,6 +58,10 @@ int ScrollBar::coordOf(const UiEvent& e) const { return vertical_ ? e.y : e.x; }
 bool ScrollBar::handleEvent(const UiEvent& e) {
     switch (e.type) {
         case UiEvent::MouseDown: {
+            // Task 13's embed pattern forwards events straight here, bypassing
+            // WidgetGroup's hit-test, so gate the press ourselves (as Button
+            // does). MouseMove/Up stay ungated: capture already scoped them.
+            if (!enabled || !bounds.contains(e.x, e.y)) return false;
             int c = coordOf(e);
             int lo = vertical_ ? bounds.y : bounds.x;
             int hi = lo + (vertical_ ? bounds.h : bounds.w);
@@ -79,8 +85,10 @@ bool ScrollBar::handleEvent(const UiEvent& e) {
             int travel = trackLen() - thumbLen();
             if (span > 0 && travel > 0) {
                 int newStart = coordOf(e) - dragOffset_ - trackStart();
+                // + travel/2 rounds the division to nearest so a drag lands on
+                // the value whose thumb position is closest to the cursor.
                 int v = min_ + (newStart * span + travel / 2) / travel;
-                setValueInternal(v, /*fire=*/true);
+                setValueInternal(v, /*fireChange=*/true);
             }
             return true;
         }

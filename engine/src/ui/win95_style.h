@@ -20,7 +20,10 @@ namespace cwg2 {
 //   text         0,  0,  0  (COLOR_BTNTEXT)
 //   disText    128,128,128  (COLOR_GRAYTEXT)
 // resolve() must be called once before any draw; the framebuffer holds indices,
-// not RGB, so the whole style is index-based after resolution.
+// not RGB, so the whole style is index-based after resolution. Until resolve()
+// runs, every color field is 0, so an unresolved style draws all chrome in
+// index 0 — a black-on-black blank screen. Screens must resolve() at enter,
+// after the palette is installed.
 class Win95Style : public WidgetStyle {
 public:
     void resolve(const std::array<Color, 256>& palette);

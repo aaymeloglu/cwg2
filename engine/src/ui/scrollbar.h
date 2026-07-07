@@ -6,12 +6,19 @@
 
 namespace cwg2 {
 
-// Vertical scrollbar: 16px arrow buttons at each end, a proportional draggable
-// thumb between them. Arrows step +/-1, track clicks page +/-page, dragging the
-// thumb maps position to value proportionally. onChange fires on every value
-// change from user input only (programmatic setValue is silent, mirroring
-// Win32 SetScrollPos). Horizontal is not needed yet; if it ever is, the axis
-// math here is the only thing to generalize (kept vertical-only for now).
+// Scrollbar: 16px arrow buttons at each end, a proportional draggable thumb
+// between them. Arrows step +/-1, track clicks page +/-page, dragging the thumb
+// maps position to value proportionally. onChange fires on every value change
+// from user input only (programmatic setValue is silent, mirroring Win32
+// SetScrollPos). The `vertical` ctor flag selects the axis: both orientations
+// are implemented (coordOf + the vertical_ branches carry the whole axis
+// difference), but only the vertical path is exercised by tests so far.
+//
+// Embed recipe (Task 13 pattern): a container widget owns a ScrollBar and
+// forwards mouse events to it directly (bypassing WidgetGroup), so handleEvent
+// gates its own MouseDown on enabled + bounds.contains. The container drives
+// the viewport by reading value() in onChange, and pushes the position back
+// with setValue() — which is deliberately silent, so there is no feedback echo.
 class ScrollBar : public Widget {
 public:
     ScrollBar(Rect r, bool vertical);
@@ -29,7 +36,9 @@ public:
     std::function<void(int)> onChange;
 
 private:
-    static constexpr int kArrow = 16;
+    static constexpr int kArrow = 16;       // arrow-button length at each end
+    static constexpr int kMinThumb = 12;     // floor on thumb length so a huge
+                                             // range still leaves a grabbable tab
     int trackStart() const;     // first pixel of the track (past the near arrow)
     int trackLen() const;       // track length between the two arrows
     int thumbLen() const;       // proportional thumb length, >= 12
