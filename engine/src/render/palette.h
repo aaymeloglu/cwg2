@@ -25,11 +25,21 @@ inline Color from6Bit(uint8_t r, uint8_t g, uint8_t b) {
 // Cycle direction (from the 004837b0 decomp): the four entries shift toward
 // lower addresses — entry[i] := entry[i+1] — with the first entry wrapping
 // around to the last. That is a rotate-left of 0x48..0x4b: color(0x48) takes
-// color(0x49), and old color(0x48) reappears at 0x4b. (The decompiled temp
-// aliases entry[3]'s slot, which makes the raw output look lossy; the intent
-// is a clean 4-cycle, which is what we reproduce. The Task 22 oracle pass
-// verifies the visible direction against the original.) A step is driven by
-// main_FrameWndProc's WM_TIMER at a 1-second period (Task 6 notes).
+// color(0x49), and old color(0x48) reappears at 0x4b.
+//
+// We deliberately override the decomp's LITERAL semantics here. Taken at face
+// value the decompiled body is genuinely lossy, not just "look[ing] lossy": its
+// temp aliases entry[3]'s own bytes, so a step maps [A,B,C,D] -> [B,C,A,A] —
+// old entry[3]'s color is dropped and old entry[0]'s is duplicated, a period-3
+// orbit rather than a permutation. That is the signature of a temp=first;
+// shift; last=temp idiom whose three writes the decompiler scheduled out of
+// order (the temp store landed on entry[3] before the shift read it). We
+// reproduce the intended clean 4-cycle instead. If the Task 22 oracle shows the
+// original actually renders the degenerate duplicate-and-drop, then BOTH
+// cycleStep AND palette_test.cpp's period-4 assertions must change to match —
+// so verify against the oracle both the visible direction AND clean-4-cycle
+// vs. degenerate, not direction alone. A step is driven by main_FrameWndProc's
+// WM_TIMER at a 1-second period (Task 6 notes).
 class PaletteManager {
 public:
     void setMaster(const std::array<Color, 256>& pal);
@@ -45,7 +55,9 @@ private:
     std::array<Color, 256> master_{};
 };
 
-// Index of the palette entry nearest to `c` (Euclidean RGB). Used by
+// Index of the palette entry nearest to `c` (Euclidean RGB). Ties are broken
+// deterministically toward the lowest index — the scan keeps the first entry
+// seen at the minimum distance (strict `<` over an ascending scan). Used by
 // Win95Style (Task 12) to resolve chrome colors against the active palette.
 uint8_t nearestIndex(const std::array<Color, 256>& pal, Color c);
 
