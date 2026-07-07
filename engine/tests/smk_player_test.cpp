@@ -1,8 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
 
-#include <array>
-
-#include "render/palette.h"
 #include "shell/smk_player.h"
 
 using namespace cwg2;
@@ -29,18 +26,4 @@ TEST_CASE("videoFrameDeadline slaves to the audio drain when a track exists") {
     REQUIRE(videoFrameDeadline(1, 100.0, 0, 5000, 8820, bps) == 5000 + 50);
     // Audio already past the frame (20000 bytes ~ 113 ms) -> show it now.
     REQUIRE(videoFrameDeadline(1, 100.0, 0, 5000, 20000, bps) == 5000);
-}
-
-TEST_CASE("palette master() reflects setMaster and cycleStep") {
-    // The accessor Win95Style::resolve needs (a whole-array view of the live
-    // master), added for Task 16's screen palette bracket.
-    PaletteManager pm;
-    std::array<Color, 256> pal{};
-    for (int i = 0; i < 256; ++i) pal[i] = {uint8_t(i), 0, 0};
-    pm.setMaster(pal);
-    REQUIRE(pm.master()[0].r == 0);
-    REQUIRE(pm.master()[0x48].r == 0x48);
-    pm.cycleStep();  // rotate-left of 0x48..0x4b
-    REQUIRE(pm.master()[0x48].r == 0x49);
-    REQUIRE(pm.master()[0x4b].r == 0x48);
 }

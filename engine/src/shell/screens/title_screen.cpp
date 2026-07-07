@@ -17,10 +17,17 @@ constexpr const char* kVersionTag = "CWG2 port — stage 4";
 
 void TitleScreen::enter(AppContext& ctx) {
     artLoaded_ = false;
+    // Every screen's enter() MUST resolve the style before anything chrome-drawn
+    // can appear: Win95Style is all-index-0 until resolve() runs, so an
+    // unresolved style paints index-0-on-index-0 — an invisible NoticeBox that
+    // still swallows input. Resolve against the live master (the startup gray
+    // ramp) up front so the failure path below has a drawable notice; the
+    // success path re-resolves against the art palette.
+    ctx.style.resolve(ctx.palette.master());
     try {
         art_ = loadLbm(ctx.paths.picsDir() / "TITLE.LBM");
         artLoaded_ = true;
-        // Install the art's own palette, then resolve the Win95 chrome colors
+        // Install the art's own palette, then re-resolve the Win95 chrome colors
         // against it so any overlaid text/notice picks matching indices.
         ctx.palette.setMaster(art_.palette);
         ctx.style.resolve(ctx.palette.master());

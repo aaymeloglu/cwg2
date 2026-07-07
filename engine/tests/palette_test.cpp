@@ -66,3 +66,17 @@ TEST_CASE("nearestIndex breaks ties toward the lowest index") {
     p[9] = {100, 100, 100};  // exactly as close as p[3]
     REQUIRE(nearestIndex(p, {100, 100, 100}) == 3);
 }
+
+TEST_CASE("master() exposes the live array and tracks setMaster/cycleStep") {
+    // The whole-array accessor Win95Style::resolve consumes (added for Task 16's
+    // screen palette bracket).
+    PaletteManager pm;
+    std::array<Color, 256> pal{};
+    for (int i = 0; i < 256; ++i) pal[i] = {uint8_t(i), 0, 0};
+    pm.setMaster(pal);
+    REQUIRE(pm.master()[0].r == 0);
+    REQUIRE(pm.master()[0x48].r == 0x48);
+    pm.cycleStep();  // rotate-left of 0x48..0x4b
+    REQUIRE(pm.master()[0x48].r == 0x49);
+    REQUIRE(pm.master()[0x4b].r == 0x48);
+}

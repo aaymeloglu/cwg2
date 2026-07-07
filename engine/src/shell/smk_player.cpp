@@ -60,6 +60,10 @@ SmkPlayResult playSmk(const std::filesystem::path& file, SDL_Renderer* renderer,
     if (renderer) {
         texture = sdl::createStreamingTexture(renderer, vw, vh);
         dst = letterbox(renderer, vw, vh);
+        // Letterbox bars come from RenderClear, so pin the clear color to opaque
+        // black rather than inheriting whatever the ambient draw color was
+        // (INTRO2 is 400x148 — it always shows ~120px bars top and bottom).
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     }
 
     // Audio is optional: if the device won't open, fall back to wall-clock
@@ -124,10 +128,21 @@ SmkPlayResult playSmk(const std::filesystem::path& file, SDL_Renderer* renderer,
     }
 
     // Let the last queued audio drain so a played-to-completion movie ends on
-    // sound, not silence. A skip cuts immediately (the device stops with the
-    // AudioOutput dtor).
+    // sound, not silence. The drain stays skippable: pollSkip runs each pass so
+    // (a) the tail isn't unskippable, (b) a keypress here is consumed rather than
+    // left queued for the next movie's first pollSkip to eat, and (c) a stalled
+    // device can still be escaped. A skip cuts immediately (the device stops
+    // with the AudioOutput dtor). Because every playback path drains events
+    // through pollSkip, no stale event survives into a chained movie — so no
+    // separate entry-time flush is needed.
     if (!result.skipped && audio) {
-        while (audio->queuedBytes() > 0) SDL_Delay(20);
+        while (audio->queuedBytes() > 0) {
+            if (pollSkip && pollSkip()) {
+                result.skipped = true;
+                break;
+            }
+            SDL_Delay(20);
+        }
     }
     return result;
 }
