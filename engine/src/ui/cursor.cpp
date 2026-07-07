@@ -15,7 +15,6 @@ namespace {
 constexpr int kFrameCount = 0x2e;  // 46
 constexpr int kCell = 0x20;        // 32x32
 constexpr int kFirstRow = 0x68;    // sheet band starts at y=104 in mouse02.lbm
-constexpr int kCols = IndexedFramebuffer::kWidth / kCell;  // 640/32 = 20 per band
 
 }  // namespace
 
@@ -23,22 +22,24 @@ SpriteCursor SpriteCursor::load(const std::filesystem::path& picsDir) {
     const std::filesystem::path path = picsDir / "MOUSE02.LBM";
     LbmImage sheet = loadLbm(path);
 
-    // The original asserts mouse02.lbm is 640x480; the last band ends at row 200.
-    const int neededH = kFirstRow + kCell * ((kFrameCount + kCols - 1) / kCols);
-    if (sheet.width < kCols * kCell || sheet.height < neededH) {
+    // The builder packs cells across the image width and wraps to the next band
+    // (mouse02.lbm is asserted 640 wide, giving 640/32 = 20 cells per band).
+    const int cols = sheet.width / kCell;
+    const int neededH = kFirstRow + kCell * ((kFrameCount + std::max(cols, 1) - 1) /
+                                             std::max(cols, 1));
+    if (cols < 1 || sheet.height < neededH) {
         throw std::runtime_error(path.string() + ": cursor sheet too small (" +
                                  std::to_string(sheet.width) + "x" +
                                  std::to_string(sheet.height) + "), need at least " +
-                                 std::to_string(kCols * kCell) + "x" +
-                                 std::to_string(neededH));
+                                 std::to_string(kCell) + " wide and " +
+                                 std::to_string(neededH) + " tall");
     }
 
     SpriteCursor cur;
     cur.frames_.reserve(kFrameCount);
-    cur.hotspots_.assign(kFrameCount, {0, 0});
     for (int f = 0; f < kFrameCount; ++f) {
-        const int sx = kCell * (f % kCols);
-        const int sy = kFirstRow + kCell * (f / kCols);
+        const int sx = kCell * (f % cols);
+        const int sy = kFirstRow + kCell * (f / cols);
 
         IndexedImage frame;
         frame.width = kCell;
@@ -59,8 +60,7 @@ void SpriteCursor::setShape(int index) {
 }
 
 void SpriteCursor::draw(IndexedFramebuffer& fb, int x, int y) const {
-    const auto& [hx, hy] = hotspots_[shape_];
-    blitImage(fb, frames_[shape_], x - hx, y - hy, /*colorKey0=*/true);
+    blitImage(fb, frames_[shape_], x, y, /*colorKey0=*/true);
 }
 
 }  // namespace cwg2

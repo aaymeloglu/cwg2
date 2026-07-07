@@ -8,6 +8,7 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <stdexcept>
 
 #include "ui/cursor.h"
 
@@ -106,12 +107,24 @@ TEST_CASE("setShape clamps out-of-range indices") {
     REQUIRE(cur.shape() == 3);
 }
 
-TEST_CASE("draw clips at screen edges") {
+TEST_CASE("draw clips at screen edges without wrapping") {
     auto cur = SpriteCursor::load(corpusPicsDirOrSkip());
     IndexedFramebuffer fb;
-    fb.clear(0);
+    fb.clear(9);
     cur.setShape(0);
     cur.draw(fb, 630, 470);  // bottom-right, most of the cell off-screen
     cur.draw(fb, -10, -10);  // top-left, origin off-screen
-    SUCCEED();
+    // Far-side pixels must stay canvas — a bad clip would wrap the crop around
+    // to the opposite edge. (The -10,-10 draw legitimately covers the top-left
+    // corner, so we probe the corners away from both draws.)
+    REQUIRE(fb.pixel(0, 470) == 9);
+    REQUIRE(fb.pixel(629, 0) == 9);
+}
+
+TEST_CASE("load throws when the cursor art is missing") {
+    // Point at a real but art-free directory (corpus-free, always runs).
+    fs::path empty = fs::temp_directory_path() / "cwg2_cursor_test_no_art";
+    fs::create_directories(empty);
+    fs::remove(empty / "MOUSE02.LBM");  // ensure absent
+    REQUIRE_THROWS_AS(SpriteCursor::load(empty), std::runtime_error);
 }

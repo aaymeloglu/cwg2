@@ -1,7 +1,6 @@
 #pragma once
 
 #include <filesystem>
-#include <utility>
 #include <vector>
 
 #include "assets/indexed_image.h"
@@ -34,8 +33,9 @@ namespace cwg2 {
 //   top-left AT the mouse position (sprite_PutSprite x=g_MouseXFrame,
 //   y=g_MouseYFrame); the per-shape fields it reads (record+8/+0xc) are the
 //   cell width/height used for edge clipping, not a hotspot offset. No hotspot
-//   table exists in the decomp, so every frame anchors at (0,0). Kept as a
-//   per-frame table here so a later fidelity pass can populate it if one turns up.
+//   table exists in the decomp, so every frame anchors at (0,0) — draw() takes
+//   the frame's top-left. (If a fidelity pass ever recovers per-shape hotspots,
+//   re-adding a parallel offset table and subtracting it in draw() is trivial.)
 //
 //   A separate semantic layer (input_DefineCursorShape 0044f7d0 into
 //   g_CursorShapeDefs, and input_ShapeCursor 0044f350) maps UI-mode "shape ids"
@@ -51,14 +51,17 @@ public:
     void setShape(int index);  // clamps to [0, frameCount())
     int shape() const { return shape_; }
 
-    // Composites the current shape into fb with index-0 transparency. x,y is the
-    // hotspot position (top-left of the frame, minus any recorded hotspot).
-    // Clips at every screen edge.
+    // Composites the current shape into fb with index-0 transparency, its
+    // top-left at (x,y) — matching input_DrawCursorSprite (0044ef60). Clips at
+    // every screen edge.
     void draw(IndexedFramebuffer& fb, int x, int y) const;
 
 private:
-    std::vector<IndexedImage> frames_;                 // 32x32 each
-    std::vector<std::pair<int, int>> hotspots_;        // parallel to frames_; (0,0) each
+    // Only load() constructs a usable instance; a default-constructed cursor has
+    // no frames, which setShape()/draw() would index out of bounds.
+    SpriteCursor() = default;
+
+    std::vector<IndexedImage> frames_;  // 32x32 each
     int shape_ = 0;
 };
 
