@@ -9,8 +9,8 @@
 #   re/scripts/ghidra_run.sh re/scripts/ApplyTypes.py re/types.h
 #
 # The header-parsing half (parse_header / verify_structs) is pure Python with
-# no Ghidra imports, so it can be exercised standalone:
-#   python3 -c "import ApplyTypes; ApplyTypes.selftest('re/types.h')"
+# no Ghidra imports, so it can be exercised standalone (from re/scripts/):
+#   python3 -c "import ApplyTypes; ApplyTypes.selftest('../types.h')"
 #
 # Per-global apply choice (struct -> global, pointer vs in-place array). The
 # form follows each global's documented type in re/annotations/globals.d/:
@@ -45,6 +45,9 @@ _FIELD_RE = re.compile(
     r"^\s*(?P<ctype>\w+)\s+(?P<name>\w+)(?:\[(?P<arr>\w+)\])?\s*;"
     r".*?/\*\s*@0x(?P<off>[0-9a-fA-F]+)\b")
 _STRUCT_OPEN_RE = re.compile(r"typedef\s+struct\s*\{")
+# A closing "} Name;" line. The bare form finds every struct terminator; the
+# full form additionally requires the "/* sizeof == 0xNN */" contract comment.
+_STRUCT_CLOSE_BARE_RE = re.compile(r"^\}\s*(?P<name>\w+)\s*;")
 _STRUCT_CLOSE_RE = re.compile(
     r"^\}\s*(?P<name>\w+)\s*;\s*/\*\s*sizeof\s*==\s*0x(?P<size>[0-9a-fA-F]+)")
 
@@ -63,8 +66,15 @@ def parse_header(path):
                 if _STRUCT_OPEN_RE.search(line):
                     cur = []
                 continue
-            close = _STRUCT_CLOSE_RE.match(line)
-            if close:
+            bare = _STRUCT_CLOSE_BARE_RE.match(line)
+            if bare:
+                close = _STRUCT_CLOSE_RE.match(line)
+                if close is None:
+                    # A "} Name;" without the sizeof comment would otherwise be
+                    # skipped, silently merging this struct into the next.
+                    raise ValueError(
+                        "struct %s close line missing '/* sizeof == 0xNN */' "
+                        "comment: %s" % (bare.group("name"), line.strip()))
                 structs.append({
                     "name": close.group("name"),
                     "size": int(close.group("size"), 16),
@@ -93,26 +103,24 @@ def parse_header(path):
 
 
 def verify_structs(structs):
-    """Offsets must be strictly increasing, tile without overlap, and every
-    field must end within the declared sizeof. Returns list of errors."""
+    """Every struct must tile exactly: each field starts where the previous one
+    ended (no gap, no overlap), and the fields fill the declared sizeof with
+    nothing left over. This is what makes the Ghidra insert-at-cursor build safe
+    and catches a field line whose @0xOFF comment was dropped (it would leave a
+    gap here rather than failing only in the live run). Returns list of errors."""
     errors = []
     for s in structs:
         prev_end = 0
-        last_off = -1
         for fld in s["fields"]:
             off = fld["off"]
-            if off <= last_off:
-                errors.append("%s.%s: offset 0x%x not > previous 0x%x"
-                              % (s["name"], fld["name"], off, last_off))
-            if off < prev_end:
-                errors.append("%s.%s: offset 0x%x overlaps prior field end 0x%x"
-                              % (s["name"], fld["name"], off, prev_end))
-            end = off + fld["nbytes"]
-            if end > s["size"]:
-                errors.append("%s.%s: end 0x%x exceeds sizeof 0x%x"
-                              % (s["name"], fld["name"], end, s["size"]))
-            last_off = off
-            prev_end = end
+            if off != prev_end:
+                errors.append(
+                    "%s.%s: offset 0x%x does not abut prior field end 0x%x "
+                    "(gap or overlap)" % (s["name"], fld["name"], off, prev_end))
+            prev_end = off + fld["nbytes"]
+        if prev_end != s["size"]:
+            errors.append("%s: fields tile to 0x%x but sizeof is 0x%x"
+                          % (s["name"], prev_end, s["size"]))
     return errors
 
 
@@ -127,7 +135,8 @@ def selftest(path):
         for e in errors:
             print("ERROR: " + e)
         raise SystemExit("verify_structs found %d problem(s)" % len(errors))
-    print("OK: %d structs, offsets monotonic and within sizeof" % len(structs))
+    print("OK: %d structs, all fields tile exactly to declared sizeof"
+          % len(structs))
     return structs
 
 
@@ -152,7 +161,7 @@ APPLY = {
 def _ghidra_dt(field, mod):
     """Map a parsed field to a Ghidra DataType (ptr32 fields -> uint32)."""
     base = {
-        "uint8_t": mod.ByteDataType(), "int8_t": mod.ByteDataType(),
+        "uint8_t": mod.ByteDataType(), "int8_t": mod.SignedByteDataType(),
         "char": mod.CharDataType(),
         "uint16_t": mod.UnsignedShortDataType(), "int16_t": mod.ShortDataType(),
         "uint32_t": mod.UnsignedIntegerDataType(), "int32_t": mod.IntegerDataType(),
@@ -163,6 +172,20 @@ def _ghidra_dt(field, mod):
 
 
 def main():
+    # PyGhidra's script runner swallows uncaught exceptions, logs them, and
+    # exits 0 with the project still saved (ApplyAnnotations.py documents this).
+    # So route EVERYTHING -- a parse_header ValueError, a Ghidra API exception in
+    # the category rebuild -- through _die's loud os._exit(1); otherwise Task 5
+    # would report success with zero types applied.
+    try:
+        _run()
+    except BaseException as ex:  # noqa: BLE001
+        import traceback
+        _die(["uncaught %s in main: %s" % (type(ex).__name__, ex),
+              traceback.format_exc()])
+
+
+def _run():
     import ghidra.program.model.data as dtypes
     from ghidra.program.model.data import (
         StructureDataType, ArrayDataType, PointerDataType, CategoryPath,
@@ -194,16 +217,21 @@ def main():
 
     # Build every struct (explicit insertAtOffset over a growing structure; the
     # gap fields in types.h tile the record so each field appends contiguously).
+    # We track the expected offset with our own cursor rather than st.getLength()
+    # -- an empty/not-yet-defined StructureDataType reports length 1, not 0, so
+    # probing it would misfire on the very first field of every struct.
     built = {}
     for s in structs:
         st = StructureDataType(cat_path, s["name"], 0)
+        cursor = 0
         for fld in s["fields"]:
             dt = _ghidra_dt(fld, dtypes)
-            if st.getLength() != fld["off"]:
-                errors.append("%s: field %s at 0x%x but struct length is 0x%x"
-                              % (s["name"], fld["name"], fld["off"], st.getLength()))
+            if cursor != fld["off"]:
+                errors.append("%s: field %s expected at 0x%x but cursor is 0x%x"
+                              % (s["name"], fld["name"], fld["off"], cursor))
                 break
             st.insertAtOffset(fld["off"], dt, dt.getLength(), fld["name"], None)
+            cursor += dt.getLength()
         if st.getLength() != s["size"]:
             errors.append("%s: built length 0x%x != declared sizeof 0x%x"
                           % (s["name"], st.getLength(), s["size"]))
