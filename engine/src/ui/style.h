@@ -22,6 +22,9 @@ public:
     virtual void drawButtonFace(IndexedFramebuffer&, Rect, bool pressed,
                                 bool focused, bool enabled) const = 0;
     virtual void drawSunkenField(IndexedFramebuffer&, Rect) const = 0;    // edit/list wells
+    // For drawRadio/drawCheckbox the Rect is the GLYPH BOX only — just the
+    // ~12x12 indicator square/circle. The owning widget lays out and draws its
+    // own label text beside the box; the style never reserves label space.
     virtual void drawRadio(IndexedFramebuffer&, Rect, bool selected) const = 0;
     virtual void drawCheckbox(IndexedFramebuffer&, Rect, bool checked) const = 0;
     virtual void drawScrollTrack(IndexedFramebuffer&, Rect) const = 0;
