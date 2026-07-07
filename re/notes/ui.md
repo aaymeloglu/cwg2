@@ -113,27 +113,32 @@ the dialog procedures themselves. A future pass that force-promotes these `LAB_`
 procs to functions should name the promoted procs `ui_<Screen>DlgProc` — that
 suffix is deliberately reserved here and left unused so the two never collide.
 
-| template | proc (LAB_) | kind | proc-module → screen guess | opened from |
+**Screen names now PINNED** by the PE resource dump — the "screen guess" column
+below is replaced with the real resource title (see
+[resources.md](resources.md), which reconciles every guess). 5 guesses
+confirmed, 14 corrected.
+
+| template | proc (LAB_) | kind | pinned screen (resources.md) | opened from |
 |---|---|---|---|---|
-| 0x95 | `LAB_0045b3c0` | modal | Pc_choice.c → choice/prompt | 004159f0 |
-| 0x96 | `LAB_0045b820` | modal | Pc_choice.c → choice/prompt | 004159f0 |
-| 0x76 | `LAB_004b4c70` | modal | DIALOG.C/terrmod region | 004159f0 |
-| 0x7c | `LAB_0047bbe0` | modal | PC_UNIT1/Pc_box → parameterized prompt (lParam=&struct) | unitsel 0044e000, PC_UNIT1 00478560 |
-| 0xc3 | `LAB_0044d8d0` | modal | unitsel.c → unit-selection dialog | 0044d990 |
-| 0xc4 | `LAB_0044d810` | modal | unitsel.c → unit-selection dialog | 0044d970 |
-| 0x67 | `LAB_004cb410` | modal | Pc_cmdtn.c → command tent (menu id 0x67) | PROCMAIN 004d03b0 |
-| 0x83 | `LAB_004d01a0` | modal | pc_weap/pc_load_save region | PROCMAIN 004d03b0 |
-| 0xa1 | `LAB_0041cca0` | modal | leadfind.c → leader/unit find | PROCMAIN 004d03b0 |
-| 0xbe | `LAB_004d3150` | modal | pc_load_save region → save/load prompt | PROCMAIN 004d03b0, Pc_battl 004d6cb0 |
-| 0xb8 | `LAB_004b5900` | modal | DIALOG.C → terrain-mod editor proc (pairs with ui_TerrainModDlg) | Pc_games 004dcee0 |
-| 0x9c | `LAB_004a06c0` | modal | (LOADINFO/drlinit region) | 00412610 |
-| 0x8d | `LAB_0046b2d0` | modeless | orgdlg/Pc_choice region | PROCMAIN 004d03b0 |
-| 0x94 | `LAB_00445cd0` | modeless | ui.c/drlgraph region (→ DAT_004f2380) | PROCMAIN 004d03b0 |
-| 0x9b | `LAB_0046fa50` | modeless | scendlg.c → scenario dialog | PROCMAIN 004d03b0 |
-| 0x9e | `LAB_004d9a40` | modeless | pc_load_save region | mainclik 00417010 |
-| 0x82 | `LAB_0040c680` | modeless | newscen region → network game setup | Modem03 00457da0 |
-| 0x7f | `LAB_004b5770` | modeless | DIALOG.C | 004b56a0 |
-| 0x7e | `LAB_0041a4c0` | modeless | leadfind/WINDOWS region → the startup "hModeless" dialog `DAT_005e1750` | main_WinMain 00434740 |
+| 0x95 | `LAB_0045b3c0` | modal | **Victory Points** (was: choice/prompt) | 004159f0 |
+| 0x96 | `LAB_0045b820` | modal | **Map Label** (was: choice/prompt) | 004159f0 |
+| 0x76 | `LAB_004b4c70` | modal | **Edit Terrain Modifiers** ✓ (terrmod) | 004159f0 |
+| 0x7c | `LAB_0047bbe0` | modal | **Name Change** ✓ (rename prompt) | unitsel 0044e000, PC_UNIT1 00478560 |
+| 0xc3 | `LAB_0044d8d0` | modal | **(MP "Waiting for player to join…")** (was: unit-selection) | 0044d990 |
+| 0xc4 | `LAB_0044d810` | modal | **Name Game** (was: unit-selection) | 0044d970 |
+| 0x67 | `LAB_004cb410` | modal | **About Civil War Generals II** (was: command tent) | PROCMAIN 004d03b0 |
+| 0x83 | `LAB_004d01a0` | modal | **Game Speed Control** (was: pc_weap/load_save) | PROCMAIN 004d03b0 |
+| 0xa1 | `LAB_0041cca0` | modal | **Create/Edit Leader** (was: leader/unit find — find is 0x9d/0xa4) | PROCMAIN 004d03b0 |
+| 0xbe | `LAB_004d3150` | modal | **Options** (was: save/load prompt) | PROCMAIN 004d03b0, Pc_battl 004d6cb0 |
+| 0xb8 | `LAB_004b5900` | modal | **Select a Session** (MP host/join; was: terrain-mod editor) | Pc_games 004dcee0 |
+| 0x9c | `LAB_004a06c0` | modal | **Map Size** (was: LOADINFO/drlinit) | 00412610 |
+| 0x8d | `LAB_0046b2d0` | modeless | **Unit Organization** ✓ (org editor) | PROCMAIN 004d03b0 |
+| 0x94 | `LAB_00445cd0` | modeless | **Terrain** (26-button palette; was: ui.c/drlgraph; → DAT_004f2380) | PROCMAIN 004d03b0 |
+| 0x9b | `LAB_0046fa50` | modeless | **Scenario Setup** ✓ (scendlg.c) | PROCMAIN 004d03b0 |
+| 0x9e | `LAB_004d9a40` | modeless | **Add/Edit Brigade** (unit editor; was: pc_load_save) | mainclik 00417010 |
+| 0x82 | `LAB_0040c680` | modeless | **Chat Mode** (MP; was: network game setup) | Modem03 00457da0 |
+| 0x7f | `LAB_004b5770` | modeless | **(untitled info panel, 7 statics)** | 004b56a0 |
+| 0x7e | `LAB_0041a4c0` | modeless | **title/splash** ✓ ("CIVIL WAR GENERALS II … Copyright 1997"); the startup "hModeless" `DAT_005e1750` | main_WinMain 00434740 |
 
 Note the `DAT_005e1750` "hModeless" handle (skeleton lane) is reused: created by
 main_WinMain at startup (template 0x7e, proc `LAB_0041a4c0`) and re-created
@@ -219,9 +224,11 @@ Two layers, split across lanes:
   until force-promoted to functions in Ghidra. The registration tables above map
   each to a template ID and a screen guess; a future pass could disassemble the
   `LAB_` addresses, re-export, and name them then.
-- Template-ID → screen names are inferred from the proc's module neighborhood
-  and opening context; a resource-table dump (the .rc / DIALOG resources in the
-  PE) would pin them exactly. None read at the byte level here.
+- ~~Template-ID → screen names are inferred from the proc's module neighborhood~~
+  **RESOLVED** by the PE resource dump — every DIALOG/MENU template is now read
+  at the byte level and the registration table above carries pinned titles. See
+  [resources.md](resources.md) for the full inventory (52 dialogs, 4 menu bars,
+  strings, accelerators) and the dialog-unit→pixel conversion.
 - PC_UNIT2.C / PC_BBAR2.C carry no asserts and fold into the PC_UNIT1 / PC_BBAR1
   spans (confirmed: their module-path strings have empty referencer lists); the
   secondary panels (Unit2WindowClass `LAB_0044df70`, ButtonBar2Class

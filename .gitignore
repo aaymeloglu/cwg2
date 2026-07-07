@@ -7,4 +7,5 @@ re/CWG2/
 re/.venv/
 re/scripts/__pycache__/
 re/export/
+re/export-resources/
 coverage.txt
