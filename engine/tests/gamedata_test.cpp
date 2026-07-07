@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 #include <string>
 #include <vector>
 
@@ -9,6 +10,7 @@
 #include "gamedata/spread.h"
 
 using namespace cwg2;
+using Catch::Matchers::ContainsSubstring;
 
 namespace {
 std::vector<uint8_t> bytes(const std::string& s) { return {s.begin(), s.end()}; }
@@ -27,12 +29,8 @@ TEST_CASE("parses an NSC manifest") {
 
 TEST_CASE("manifest with a missing entry throws naming the key") {
     auto b = bytes("scenario=x.scf\r\n");
-    try {
-        parseScenarioManifest(b.data(), b.size(), "t.nsc");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("maplabel") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parseScenarioManifest(b.data(), b.size(), "t.nsc"),
+                        ContainsSubstring("maplabel"));
 }
 
 TEST_CASE("parses SCF metadata: names, wrapped description, dates, sides") {
@@ -91,14 +89,8 @@ TEST_CASE("parses MHX hex rows: 21 canonical fields, comma sub-lists split") {
 TEST_CASE("MHX row with wrong field count throws naming the row") {
     std::string row = "0\t46\t1\r\n";
     std::vector<uint8_t> b(row.begin(), row.end());
-    try {
-        parseMapHexes(b.data(), b.size(), "short.mhx");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        std::string msg = e.what();
-        CHECK(msg.find("short.mhx") != std::string::npos);
-        CHECK(msg.find("21") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parseMapHexes(b.data(), b.size(), "short.mhx"),
+                        ContainsSubstring("short.mhx") && ContainsSubstring("21"));
 }
 
 TEST_CASE("parses TMD terrain-modifier rows (5 canonical fields)") {
@@ -242,12 +234,8 @@ TEST_CASE("parses BTL branching table with validated header") {
 TEST_CASE("BTL with wrong header is rejected") {
     std::string s = "Wrong\theader\r\n";
     std::vector<uint8_t> b(s.begin(), s.end());
-    try {
-        parseBattleTable(b.data(), b.size(), "bad.btl");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("header") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parseBattleTable(b.data(), b.size(), "bad.btl"),
+                        ContainsSubstring("header"));
 }
 
 TEST_CASE("parses a SPREAD table: header-keyed column access") {
@@ -259,10 +247,5 @@ TEST_CASE("parses a SPREAD table: header-keyed column access") {
     REQUIRE(t.rows.size() == 2);
     CHECK(t.cell(0, "Name") == "Infantry");
     CHECK(t.cellInt(1, "Branch ID") == 1002);
-    try {
-        t.cell(0, "Nope");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("Nope") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(t.cell(0, "Nope"), ContainsSubstring("Nope"));
 }

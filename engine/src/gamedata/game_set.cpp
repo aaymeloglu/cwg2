@@ -1,10 +1,11 @@
 #include "gamedata/game_set.h"
 
 #include <algorithm>
-#include <cctype>
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#include "assets/parse_util.h"
 
 namespace cwg2 {
 namespace {
@@ -12,10 +13,7 @@ namespace {
 // Case-insensitive extension match. Shipped filenames are uppercase on disk;
 // mirror the corpus tests' tolerance rather than assume a case.
 bool hasExtension(const std::filesystem::path& p, const char* wantLowerExt) {
-    std::string ext = p.extension().string();
-    std::transform(ext.begin(), ext.end(), ext.begin(),
-                   [](unsigned char c) { return char(std::tolower(c)); });
-    return ext == wantLowerExt;
+    return equalsIgnoreCase(p.extension().string(), wantLowerExt);
 }
 
 // Enumerate `dir` for files with `wantLowerExt`, sorted for a deterministic

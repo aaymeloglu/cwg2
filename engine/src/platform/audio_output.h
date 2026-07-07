@@ -5,7 +5,9 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace cwg2 {
+// SDL-backed platform code lives in cwg2::sdl alongside the window/renderer
+// RAII (platform/sdl_raii.h); AudioOutput is the audio half of that surface.
+namespace cwg2::sdl {
 
 // Single-stream PCM output on SDL's queue API. No mixing — Stage 1 plays one
 // sound at a time; a mixer arrives when gameplay needs simultaneous streams.
@@ -27,4 +29,4 @@ private:
     SDL_AudioDeviceID dev_ = 0;
 };
 
-}  // namespace cwg2
+}  // namespace cwg2::sdl

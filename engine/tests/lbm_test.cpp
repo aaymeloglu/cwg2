@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -6,6 +7,7 @@
 #include "assets/lbm.h"
 
 using namespace cwg2;
+using Catch::Matchers::ContainsSubstring;
 
 namespace {
 
@@ -103,27 +105,15 @@ TEST_CASE("rejects planar ILBM with a clear message") {
     std::vector<uint8_t> body = {0};
     auto bytes = makePbm(1, 1, 0, body, {});
     bytes[8] = 'I'; bytes[9] = 'L'; bytes[10] = 'B'; bytes[11] = 'M';
-    try {
-        parseLbm(bytes.data(), bytes.size(), "planar.lbm");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        std::string msg = e.what();
-        CHECK(msg.find("ILBM") != std::string::npos);
-        CHECK(msg.find("PBM") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parseLbm(bytes.data(), bytes.size(), "planar.lbm"),
+                        ContainsSubstring("ILBM") && ContainsSubstring("PBM"));
 }
 
 TEST_CASE("rejects RLE stream that ends early, naming the offset") {
     std::vector<uint8_t> body = {0x03, 1, 2};  // promises 4 literals, gives 2
     auto bytes = makePbm(4, 2, 1, body, {});
-    try {
-        parseLbm(bytes.data(), bytes.size(), "trunc.lbm");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        std::string msg = e.what();
-        CHECK(msg.find("trunc.lbm") != std::string::npos);
-        CHECK(msg.find("@") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parseLbm(bytes.data(), bytes.size(), "trunc.lbm"),
+                        ContainsSubstring("trunc.lbm") && ContainsSubstring("@"));
 }
 
 TEST_CASE("rejects duplicate BMHD") {
@@ -136,12 +126,8 @@ TEST_CASE("rejects duplicate BMHD") {
     pushTag(v, "FORM");
     pushBe32(v, uint32_t(inner.size()));
     v.insert(v.end(), inner.begin(), inner.end());
-    try {
-        parseLbm(v.data(), v.size(), "dup.lbm");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("duplicate BMHD") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parseLbm(v.data(), v.size(), "dup.lbm"),
+                        ContainsSubstring("duplicate BMHD"));
 }
 
 TEST_CASE("rejects duplicate BODY") {
@@ -154,12 +140,8 @@ TEST_CASE("rejects duplicate BODY") {
     pushTag(v, "FORM");
     pushBe32(v, uint32_t(inner.size()));
     v.insert(v.end(), inner.begin(), inner.end());
-    try {
-        parseLbm(v.data(), v.size(), "dup.lbm");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("duplicate BODY") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parseLbm(v.data(), v.size(), "dup.lbm"),
+                        ContainsSubstring("duplicate BODY"));
 }
 
 TEST_CASE("rejects duplicate CMAP") {
@@ -173,12 +155,8 @@ TEST_CASE("rejects duplicate CMAP") {
     pushTag(v, "FORM");
     pushBe32(v, uint32_t(inner.size()));
     v.insert(v.end(), inner.begin(), inner.end());
-    try {
-        parseLbm(v.data(), v.size(), "dup.lbm");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("duplicate CMAP") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parseLbm(v.data(), v.size(), "dup.lbm"),
+                        ContainsSubstring("duplicate CMAP"));
 }
 
 TEST_CASE("rejects missing BMHD") {
@@ -189,20 +167,11 @@ TEST_CASE("rejects missing BMHD") {
     pushChunk(inner, "BODY", {0});
     pushBe32(v, uint32_t(inner.size()));
     v.insert(v.end(), inner.begin(), inner.end());
-    try {
-        parseLbm(v.data(), v.size(), "nohdr.lbm");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("BMHD") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parseLbm(v.data(), v.size(), "nohdr.lbm"), ContainsSubstring("BMHD"));
 }
 
 TEST_CASE("rejects zero dimensions") {
     auto bytes = makePbm(0, 0, 0, {}, {});
-    try {
-        parseLbm(bytes.data(), bytes.size(), "zero.lbm");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("degenerate dimensions") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parseLbm(bytes.data(), bytes.size(), "zero.lbm"),
+                        ContainsSubstring("degenerate dimensions"));
 }

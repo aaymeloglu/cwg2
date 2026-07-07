@@ -1,22 +1,14 @@
 #include "gamedata/campaign.h"
 
-#include <charconv>
 #include <stdexcept>
 
 #include "assets/file_bytes.h"
 #include "assets/ini.h"
+#include "assets/parse_util.h"
 #include "assets/table.h"
 
 namespace cwg2 {
 namespace {
-
-int toInt(const std::string& s, const std::string& context) {
-    int value = 0;
-    const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), value);
-    if (ec != std::errc() || ptr != s.data() + s.size())
-        throw std::runtime_error(context + ": not an integer: '" + s + "'");
-    return value;
-}
 
 const std::vector<std::string> kBtlHeader = {
     "Current Battle", "Confed Major", "CM text", "Confed Minor", "Cm text", "Draw",
@@ -32,9 +24,9 @@ CampaignInfo parseCampaignInfo(const uint8_t* data, size_t size, const std::stri
     c.database = doc.value("database");
     c.portrait = doc.value("portrait");
     c.rebLeaderName = doc.value("r_leader_name");
-    c.rebLeaderGfxId = toInt(doc.value("r_leader_gfx_id"), name + " r_leader_gfx_id");
+    c.rebLeaderGfxId = parseInt(doc.value("r_leader_gfx_id"), name + " r_leader_gfx_id");
     c.unionLeaderName = doc.value("u_leader_name");
-    c.unionLeaderGfxId = toInt(doc.value("u_leader_gfx_id"), name + " u_leader_gfx_id");
+    c.unionLeaderGfxId = parseInt(doc.value("u_leader_gfx_id"), name + " u_leader_gfx_id");
     c.description = doc.joined("description");
     c.text = doc.joined("text");
     c.endBattleText = doc.joined("End_battle_text");

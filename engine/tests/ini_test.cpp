@@ -1,10 +1,12 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 #include <string>
 #include <vector>
 
 #include "assets/ini.h"
 
 using namespace cwg2;
+using Catch::Matchers::ContainsSubstring;
 
 namespace {
 std::vector<uint8_t> bytes(const std::string& s) { return {s.begin(), s.end()}; }
@@ -55,24 +57,12 @@ TEST_CASE("missing key: value() throws with file+key, optValue() returns fallbac
     auto b = bytes("a=1\r\n");
     IniDoc doc = parseIni(b.data(), b.size(), "t.mpf");
     CHECK(doc.optValue("nope", "42") == "42");
-    try {
-        doc.value("nope");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        std::string msg = e.what();
-        CHECK(msg.find("t.mpf") != std::string::npos);
-        CHECK(msg.find("nope") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(doc.value("nope"),
+                        ContainsSubstring("t.mpf") && ContainsSubstring("nope"));
 }
 
 TEST_CASE("lines without '=' outside sections are rejected loudly") {
     auto b = bytes("key=1\r\nnot a kv line\r\n");
-    try {
-        parseIni(b.data(), b.size(), "bad.mpf");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        std::string msg = e.what();
-        CHECK(msg.find("bad.mpf") != std::string::npos);
-        CHECK(msg.find("line 2") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parseIni(b.data(), b.size(), "bad.mpf"),
+                        ContainsSubstring("bad.mpf") && ContainsSubstring("line 2"));
 }

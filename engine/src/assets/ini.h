@@ -33,10 +33,10 @@ public:
     const IniDoc& section(const std::string& name) const;
     std::vector<const IniDoc*> sections(const std::string& name) const;
 
-    std::string name_;                 // error label (file path)
-    std::string sectionName_;
-    std::vector<Entry> entries_;
-    std::vector<IniDoc> children_;
+    std::string name;         // error label (file path)
+    std::string sectionName;  // "" for the unnamed (pre-header) section
+    std::vector<Entry> entries;
+    std::vector<IniDoc> children;
 };
 
 IniDoc parseIni(const uint8_t* data, size_t size, const std::string& name);

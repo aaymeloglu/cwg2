@@ -3,7 +3,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace cwg2 {
+namespace cwg2::sdl {
 
 AudioOutput::AudioOutput(int sampleRate, int channels, int bitsPerSample) {
     if (channels != 1 && channels != 2)
@@ -38,4 +38,4 @@ size_t AudioOutput::queuedBytes() const { return SDL_GetQueuedAudioSize(dev_); }
 
 void AudioOutput::pause(bool paused) { SDL_PauseAudioDevice(dev_, paused ? 1 : 0); }
 
-}  // namespace cwg2
+}  // namespace cwg2::sdl
