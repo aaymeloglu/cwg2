@@ -18,7 +18,7 @@
 - Asset decoders (all throwing, loud-fail): `parseLbm/loadLbm` (`assets/lbm.h`, returns `IndexedImage`), `parseWav/loadWav` (`assets/wav.h`), `SmkVideo` (`assets/smk_video.h`), `IniDoc` (`assets/ini.h`), typed gamedata loaders (`gamedata/scenario.h`, `gamedata/campaign.h`). `GameDataPaths` (`gamedata/gamedata_paths.h`) locates the data dirs.
 - Tests: Catch2, `engine/tests/*.cpp`, registered in `engine/CMakeLists.txt` (`cwg2_tests` target, `CWG2_REPO_ROOT` define). Corpus tests skip when `gamefiles/`/`iso/` are absent (CI). Build: `cmake -B engine/build -S engine && cmake --build engine/build -j` ; run: `ctest --test-dir engine/build --output-on-failure`.
 - RE ground rules: `re/export/` and `re/CWG2/` are **gitignored**; `re/functions.txt` is the **pristine** 2403-line auto-analysis inventory and must never change; every named annotation carries evidence; **never paste decompiled C bodies into committed files** — addresses, identifiers, constants, paraphrase only.
-- Annotation DB: `re/annotations/{functions.d,globals.d,comments.d}/*.tsv` + `subsystems.txt`; schema in `re/annotations/README.md`. Gates (all must stay green at every commit): `python3 re/scripts/LintAnnotations.py re/annotations`, `python3 re/scripts/CheckCoverage.py re/functions.txt re/annotations --strict`, `python3 -m pytest re/scripts/ -q` (26 tests), plus the engine build + ctest (87 tests).
+- Annotation DB: `re/annotations/{functions.d,globals.d,comments.d}/*.tsv` + `subsystems.txt`; schema in `re/annotations/README.md`. Gates (all must stay green at every commit): `python3 re/scripts/LintAnnotations.py re/annotations`, `python3 re/scripts/CheckCoverage.py re/functions.txt re/annotations --strict`, `python3 -m unittest discover -s re/scripts -p 'test_*.py'` (26 tests; CI runs the same — there is no pytest here), plus the engine build + ctest (87 tests).
 - Ghidra cycle: `re/scripts/ghidra_run.sh "$PWD/re/scripts/ApplyAnnotations.py" "$PWD/re/annotations"` then `re/scripts/ghidra_run.sh "$PWD/re/scripts/ExportDecomp.py" "$PWD/re/export"`. Regeneration story: `re/README.md`.
 - Key RE references for this stage: `re/notes/ui.md` (screen inventory, dialog templates, LAB_ tables), `re/notes/render.md` (palette, fonts), `re/notes/av.md` (sprite cursor, SMK brackets), `re/notes/state.md` (phase machine), `docs/re/subsystem-map.md` (overview).
 
@@ -271,7 +271,7 @@ Mirror the same two stale-name cases for `DAT_`/globals.d (`DAT_00500000` refere
 - [ ] **Step 2: Run tests, verify the new ones fail**
 
 ```bash
-python3 -m pytest re/scripts/test_lint_annotations.py -q
+python3 -m unittest discover -s re/scripts -p 'test_*.py' -v
 ```
 
 Expected: existing tests pass, new tests FAIL (lint lacks the checks / the `strings_txt` parameter).
@@ -287,7 +287,7 @@ In `LintAnnotations.py`:
 - [ ] **Step 4: Run tests, verify all pass**
 
 ```bash
-python3 -m pytest re/scripts/ -q
+python3 -m unittest discover -s re/scripts -p 'test_*.py'
 ```
 
 Expected: all pass (26 existing + new).
@@ -298,14 +298,16 @@ Expected: all pass (26 existing + new).
 python3 re/scripts/LintAnnotations.py re/annotations
 ```
 
-Expected: the ~4 stale `FUN_`/`DAT_` comment refs from the Stage 3 PR body are reported (plus anything else). Fix each flagged comment row in `re/annotations/comments.d/*.tsv` by replacing the stale `FUN_xxxxxxxx`/`DAT_xxxxxxxx` with the current name (look it up in the reporting message). If a quote-verbatim failure appears, fix the evidence text to the strings.txt escaped form. Re-run until clean. **Do not touch `re/functions.txt`.** (The fixed plates reach Ghidra in Task 5's apply cycle.)
+Expected: the ~4 stale `FUN_`/`DAT_` comment refs from the Stage 3 PR body are reported (plus anything else). Fix each flagged comment row in `re/annotations/comments.d/*.tsv` by replacing the stale `FUN_xxxxxxxx`/`DAT_xxxxxxxx` with the current name (look it up in the reporting message). Re-run until clean. **Do not touch `re/functions.txt`.** (The fixed plates reach Ghidra in Task 5's apply cycle.)
+
+**Quote-marker convention (decided mid-execution, 2026-07-07):** a dry run showed the real DB uses double quotes for both verbatim string-constant citations AND non-verbatim references (prose fragments, `<...>`-placeholder reconstructions, IFF FourCCs like `CMAP`/`BODY` that never appear in strings.txt) — 12 rows total. The convention is now: **double quotes are reserved for verbatim strings.txt citations (lint-enforced); backticks mark non-verbatim references.** Convert those 12 flagged quotes to backticks (content unchanged, marker only), and document the convention in `re/annotations/README.md`'s evidence rules. No allowlists; the check stays strict.
 
 - [ ] **Step 6: Run all gates, commit**
 
 ```bash
 python3 re/scripts/LintAnnotations.py re/annotations
 python3 re/scripts/CheckCoverage.py re/functions.txt re/annotations --strict
-python3 -m pytest re/scripts/ -q
+python3 -m unittest discover -s re/scripts -p 'test_*.py'
 git add re/scripts/LintAnnotations.py re/scripts/test_lint_annotations.py re/annotations/comments.d/
 git commit -m "re: lint gains quote-verbatim + stale-name checks; fix stale plate refs they caught"
 ```
@@ -455,7 +457,7 @@ Replace the two LAB_ tables' "cannot be annotated" caveats: procs are now functi
 python3 re/scripts/LintAnnotations.py re/annotations
 python3 re/scripts/CheckCoverage.py re/functions.txt re/annotations --strict
 python3 re/scripts/CheckCoverage.py re/functions-promoted.txt re/annotations --strict
-python3 -m pytest re/scripts/ -q
+python3 -m unittest discover -s re/scripts -p 'test_*.py'
 ```
 
 All green — the promoted gate goes green exactly now.
@@ -2339,7 +2341,7 @@ cmake --build engine/build -j && ctest --test-dir engine/build --output-on-failu
 python3 re/scripts/LintAnnotations.py re/annotations
 python3 re/scripts/CheckCoverage.py re/functions.txt re/annotations --strict
 python3 re/scripts/CheckCoverage.py re/functions-promoted.txt re/annotations --strict
-python3 -m pytest re/scripts/ -q
+python3 -m unittest discover -s re/scripts -p 'test_*.py'
 git status --short   # clean, everything committed
 ```
 
@@ -2358,7 +2360,7 @@ gh pr create --base main --title "Stage 4: engine shell — title & menus naviga
 ## Plan-wide reminders
 
 - Fresh implementer subagent per task; two-stage review after each (spec-compliance reviewer, then superpowers:code-reviewer); fix loops until both pass; commit per task.
-- Every commit leaves ALL gates green (engine ctest + the three annotation gates + pytest).
+- Every commit leaves ALL gates green (engine ctest + the three annotation gates + the re/scripts unittest suite).
 - `re/functions.txt` byte-identical at every commit. `re/export*/`, `re/CWG2/`, `re/oracle/`, `gamefiles/`, `iso/` never committed.
 - No decompiled C bodies in committed files — addresses, identifiers, constants, paraphrase.
 - Tasks 1–2 are ground truth for Tasks 16–21: when a screen task's static layout table disagrees with resources.md/shellflow.md, the notes win and the discrepancy gets recorded in the task's commit message.
