@@ -381,10 +381,12 @@ PyGhidra script (mirror `ApplyAnnotations.py` harness conventions). Input: a lis
 
 ```bash
 re/scripts/ghidra_run.sh "$PWD/re/scripts/PromoteLabProcs.py" "$PWD/re/functions-promoted.txt"
-re/scripts/ghidra_run.sh "$PWD/re/scripts/ApplyTypes.py" "$PWD/re/types.h"
 re/scripts/ghidra_run.sh "$PWD/re/scripts/ApplyAnnotations.py" "$PWD/re/annotations"
+re/scripts/ghidra_run.sh "$PWD/re/scripts/ApplyTypes.py" "$PWD/re/types.h"
 re/scripts/ghidra_run.sh "$PWD/re/scripts/ExportDecomp.py" "$PWD/re/export"
 ```
+
+(Order amended per Task 4: **ApplyTypes runs AFTER ApplyAnnotations** — it depends on the global labels being present in the program.)
 
 Expected: promotion summary ≈ 33 created (some may already exist or fail — log and count; investigate any failure: a LAB_ that won't promote gets a note, not a silent skip). ApplyAnnotations must succeed with the Task 3-fixed plates.
 
