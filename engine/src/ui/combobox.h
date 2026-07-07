@@ -12,9 +12,10 @@ namespace cwg2 {
 // showing the current item plus a right-hand arrow-button zone; clicking either
 // opens a dropdown of up to dropRows rows below the field. Clicking a row
 // selects it and closes; Escape or a click outside closes without changing the
-// selection. While closed, Up/Down change the selection directly (Win32 combo
-// behavior). Long lists are truncated to the first dropRows rows (menus use
-// short lists — no dropdown scrollbar, per YAGNI).
+// selection. While closed, Up/Down change the selection directly. (Clamps at the
+// ends — no wrap. Whether the original combo wrapped is an original-behavior
+// check deferred to the Task 22 fidelity pass.) Long lists are truncated to the
+// first dropRows rows (menus use short lists — no dropdown scrollbar, per YAGNI).
 //
 // Capture reliance (verified against widget.cpp): WidgetGroup releases its
 // captured_ widget on EVERY MouseUp, so capture only routes a single
@@ -22,10 +23,24 @@ namespace cwg2 {
 // The dropdown lies BELOW the field's rect, so for WidgetGroup::hitTest to route
 // a dropdown MouseDown here, this widget's `bounds` is expanded to the union of
 // the field and the open dropdown while open (see updateBounds), and restored to
-// the field on close. Consequence for the owning screen (Task 15/17): a click
-// truly outside the expanded bounds never reaches this widget, so the shell must
-// forward unhandled clicks to close an open combo (or none will). Direct
-// handleEvent (as the tests drive) already closes on an outside click.
+// the field on close.
+//
+// Close obligation for the owning screen (Task 15/17): while open, this widget
+// must get a close-chance on EVERY mouse-down outside its expanded bounds — NOT
+// just clicks nothing else handled. A click on a sibling widget outside the
+// bounds is consumed by that sibling and never reaches the combo, which would
+// otherwise leave the dropdown stuck open beside the just-executed action. So the
+// screen must, while open() is true, route/peek every mouse-down to the combo
+// (or check open() before its normal dispatch and close first) rather than only
+// forwarding unhandled events. (A cleaner fix under consideration for Task 15 is
+// a WidgetGroup modal-widget hook that captures all input while a widget is open,
+// which would delete this obligation — an integrator should check whether that
+// landed before wiring the manual close path.) Direct handleEvent (as the tests
+// drive) already closes on an outside click.
+//
+// Do NOT disable a combo while it is open: hitTest skips disabled widgets, so it
+// can never receive its own closing click, yet render keeps drawing the dropdown
+// — it would be stuck open. Close it first, then disable.
 class ComboBox : public Widget {
 public:
     static constexpr int kRowHeight = 13;   // matches ListBox row pitch

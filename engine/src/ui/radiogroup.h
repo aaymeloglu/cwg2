@@ -13,9 +13,11 @@ namespace cwg2 {
 // option carries a rect and a label; per style.h, drawRadio gets only the small
 // glyph box, and this widget lays out the glyph + label inside the option rect
 // and hit-tests the WHOLE rect (so a click on the label selects too). Up/Down
-// move the selection (Win32 radio behavior). onChange fires only when the
-// selection actually changes. bounds is the union of the option rects, so
-// WidgetGroup::hitTest routes clicks anywhere in the group here.
+// move the selection, clamping at the ends — no wrap. (Real Win32 radio groups
+// wrap; matching that is an original-behavior check deferred to the Task 22
+// fidelity pass.) onChange fires only when the selection actually changes.
+// bounds is the union of the option rects, so WidgetGroup::hitTest routes clicks
+// anywhere in the group here.
 class RadioGroup : public Widget {
 public:
     RadioGroup() = default;
