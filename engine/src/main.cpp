@@ -43,6 +43,10 @@ constexpr const char* kNoDataMsg =
     "cwg2: no game data. Pass --data /path/to/CWG2DATA (the directory "
     "containing SCENARIO/, CAMPAIGN/, PICS/...)";
 
+// Palette-cycle period: one step per second, matching the original's 1s frame
+// WM_TIMER driving render_CyclePalette (rate to be reconfirmed in Task 22).
+constexpr double kPaletteCycleSeconds = 1.0;
+
 // --data <dir>, else CWG2_DATA env. Empty if neither given.
 std::string resolveDataArg(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
@@ -121,9 +125,12 @@ void saveScreenshot(const std::vector<uint32_t>& rgba, int& counter) {
     if (!surf) return;
     char name[32];
     std::snprintf(name, sizeof(name), "cwg2-shot-%03d.bmp", counter++);
-    SDL_SaveBMP(surf, name);
+    const int rc = SDL_SaveBMP(surf, name);
     SDL_FreeSurface(surf);
-    std::fprintf(stderr, "wrote %s\n", name);
+    if (rc != 0)
+        std::fprintf(stderr, "screenshot %s failed: %s\n", name, SDL_GetError());
+    else
+        std::fprintf(stderr, "wrote %s\n", name);
 }
 
 }  // namespace
@@ -219,8 +226,12 @@ int main(int argc, char** argv) {
                                                      e.button.y / scale));
                         break;
                     case SDL_TEXTINPUT:
+                        // SDL_TEXTINPUT is UTF-8; the widgets are ASCII-only, so
+                        // drop the continuation/lead bytes of any multi-byte
+                        // codepoint rather than inject garbage into edit boxes.
                         for (const char* c = e.text.text; *c; ++c)
-                            screens.handleEvent(ctx, UiEvent::text(*c));
+                            if ((*c & 0x80) == 0)
+                                screens.handleEvent(ctx, UiEvent::text(*c));
                         break;
                     case SDL_KEYDOWN:
                         if (e.key.keysym.sym == SDLK_F12) {
@@ -244,13 +255,13 @@ int main(int argc, char** argv) {
 
             screens.update(ctx, dt);
 
-            // Palette cycle: step once per second while the active screen opts in
+            // Palette cycle: step once per period while the active screen opts in
             // (the original's frame WM_TIMER drives render_CyclePalette at 1s).
             if (screens.current() && screens.current()->wantsPaletteCycle()) {
                 cycleAccum += dt;
-                while (cycleAccum >= 1.0) {
+                while (cycleAccum >= kPaletteCycleSeconds) {
                     ctx.palette.cycleStep();
-                    cycleAccum -= 1.0;
+                    cycleAccum -= kPaletteCycleSeconds;
                 }
             } else {
                 cycleAccum = 0.0;

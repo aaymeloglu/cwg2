@@ -56,7 +56,17 @@ bool WidgetGroup::handleEvent(const UiEvent& e) {
             }
             [[fallthrough]];
         case UiEvent::TextChar:
-            if (focused_) return focused_->handleEvent(e);
+            if (focused_) {
+                bool consumed = focused_->handleEvent(e);
+                // A key press can open an overlay too (e.g. a keyboard-driven
+                // dropdown): take modal ownership so the next event routes here,
+                // mirroring the MouseDown branch.
+                if (focused_->isModal()) {
+                    modal_ = focused_;
+                    captured_ = nullptr;
+                }
+                return consumed;
+            }
             return false;
     }
     return false;

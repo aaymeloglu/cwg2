@@ -37,6 +37,20 @@ struct ModalWidget : Widget {
         return false;
     }
 };
+
+// Becomes modal after handling a key press (a keyboard-opened overlay), to prove
+// the group polls isModal() on the focused-widget branch, not only on MouseDown.
+struct KeyModalWidget : Widget {
+    bool open = false;
+    explicit KeyModalWidget(Rect r) { bounds = r; }
+    bool focusable() const override { return enabled && visible; }
+    bool isModal() const override { return open; }
+    void render(IndexedFramebuffer&, const WidgetStyle&, const FontAtlas&) const override {}
+    bool handleEvent(const UiEvent& e) override {
+        if (e.type == UiEvent::KeyDown) { open = true; return true; }
+        return false;
+    }
+};
 }  // namespace
 
 TEST_CASE("a zero-size Rect contains nothing, not even its own origin") {
@@ -243,6 +257,19 @@ TEST_CASE("a modal widget receives events landing outside its own bounds") {
     int before = m->events;
     g.handleEvent(UiEvent::mouseMove(500, 500));       // way outside bounds
     REQUIRE(m->events == before + 1);                  // still delivered to modal
+}
+
+TEST_CASE("a widget that becomes modal on a key press gains modal routing") {
+    WidgetGroup g;
+    auto* m = g.add(std::make_unique<KeyModalWidget>(Rect{0, 0, 10, 10}));
+    auto* sib = g.add(std::make_unique<RecorderWidget>(Rect{100, 100, 10, 10}));
+    g.setFocus(m);
+    g.handleEvent(UiEvent::key(UiKey::Space));  // key press opens the overlay
+    REQUIRE(m->open);
+    // The group polled isModal() after the focused dispatch, so the next event
+    // routes to the modal widget instead of the sibling it lands on.
+    g.handleEvent(UiEvent::mouseDown(105, 105));
+    REQUIRE(sib->downs == 0);
 }
 
 TEST_CASE("setFocus(nullptr) clears focus and the widget's flag") {

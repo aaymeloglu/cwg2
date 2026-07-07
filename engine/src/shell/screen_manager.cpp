@@ -14,8 +14,8 @@ namespace {
 //
 // TODO(shellflow.md row 12): fill these in once the Task 1 oracle capture pins
 // which WAV plays on the title/menus and whether it changes per screen. All
-// nullptr for now (keep playing) — the switch mechanism below is what Task 15
-// puts under test, not the specific filenames.
+// nullptr for now (keep playing). No shell test drives this switch yet — it
+// starts mattering once a screen actually names a track.
 const char* phaseMusic(GamePhase p) {
     switch (p) {
         case GamePhase::Intro:

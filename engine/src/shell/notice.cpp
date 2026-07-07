@@ -7,6 +7,12 @@
 
 namespace cwg2 {
 
+namespace {
+constexpr int kPad = 16;  // panel interior margin, shared by layout() and render()
+// Vertical advance between message lines — one definition for both passes.
+int linePitch(const FontAtlas& font) { return font.height() + 2; }
+}  // namespace
+
 NoticeBox::NoticeBox(std::string message) : message_(std::move(message)) {}
 
 void NoticeBox::handleEvent(AppContext& ctx, const UiEvent& e) {
@@ -30,7 +36,6 @@ void NoticeBox::layout(AppContext& ctx) {
 
     // Word-wrap the message into a fixed-width panel interior.
     constexpr int kPanelW = 360;
-    constexpr int kPad = 16;
     const int textW = kPanelW - 2 * kPad;
     lines_.clear();
     std::string line;
@@ -61,7 +66,7 @@ void NoticeBox::layout(AppContext& ctx) {
     if (!line.empty() || lines_.empty()) lines_.push_back(line);
 
     // Size and center the panel: message lines + a gap + the OK button.
-    const int lineH = font.height() + 2;
+    const int lineH = linePitch(font);
     constexpr int kBtnW = 72, kBtnH = 22, kGap = 12;
     const int bodyH = static_cast<int>(lines_.size()) * lineH;
     const int panelH = kPad + bodyH + kGap + kBtnH + kPad;
@@ -81,11 +86,11 @@ void NoticeBox::render(AppContext& ctx, IndexedFramebuffer& fb) {
 
     ctx.style.drawPanel(fb, panel_);
     const FontAtlas& font = *ctx.menuFont;
-    const int lineH = font.height() + 2;
+    const int lineH = linePitch(font);
     const uint8_t ink = ctx.style.textColor(true);
-    int ty = panel_.y + 16;
+    int ty = panel_.y + kPad;
     for (const auto& l : lines_) {
-        font.drawText(fb, panel_.x + 16, ty, l, ink);
+        font.drawText(fb, panel_.x + kPad, ty, l, ink);
         ty += lineH;
     }
     widgets_.render(fb, ctx.style, font);
