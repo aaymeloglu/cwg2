@@ -37,14 +37,16 @@ gitignored Ghidra project — is the durable Stage 3 artifact.
   `globals.d/`; comments are unique per (`address`, `kind`). Non-empty
   names must be unique across `functions.d/` + `globals.d/`.
 
-**Coming in Task 6 — `functions.d/ui-dlgprocs.tsv`:** the 33 dialog/window
-procedures force-promoted from `LAB_` labels to functions (see
-`re/README.md` "Promoted functions" and `re/notes/ui.md`). These addresses are
-absent from `re/functions.txt` (the pristine auto-analysis inventory) and appear
-only in `re/functions-promoted.txt`, so they get their own fragment and their
-own strict-coverage gate against that inventory. Reserved proc naming:
-`ui_<Screen>DlgProc` (deliberately distinct from the existing
-`ui_<Screen>Dlg` control-owning functions — see `re/notes/ui.md`).
+**`functions.d/ui-dlgprocs.tsv` (Task 6):** the 33 dialog/window procedures
+force-promoted from `LAB_` labels to functions (see `re/README.md` "Promoted
+functions" and `re/notes/ui.md`). These addresses are absent from
+`re/functions.txt` (the pristine auto-analysis inventory) and appear only in
+`re/functions-promoted.txt`, so they get their own fragment and their own
+strict-coverage gate against that inventory (LIVE — see Commands below).
+Dialog procs use `ui_<Screen>DlgProc` (deliberately distinct from the existing
+`ui_<Screen>Dlg` control-owning functions); class wndprocs use
+`ui_<Panel>WndProc` (plus `main_FrameWndProc` and `video_SmackerWndProc` for the
+frame and Smacker surface). All 33 are named on evidence — no tag-only rows.
 
 ## Subsystem vocabulary
 
@@ -71,10 +73,10 @@ from.
 python3 re/scripts/LintAnnotations.py re/annotations
 # coverage gate (CI runs with --strict; exits 1 on any uncovered function)
 python3 re/scripts/CheckCoverage.py re/functions.txt re/annotations --strict
-# second coverage gate: the force-promoted LAB_ dialog/window procs
-# (re/functions-promoted.txt; see re/README.md "Promoted functions").
-# GOES LIVE WITH TASK 6 — until functions.d/ui-dlgprocs.tsv exists this
-# legitimately reports the 33 promoted procs as uncovered.
+# second coverage gate (LIVE as of Task 6): the force-promoted LAB_
+# dialog/window procs (re/functions-promoted.txt; see re/README.md "Promoted
+# functions"). Their rows live in functions.d/ui-dlgprocs.tsv; this gate runs
+# strict in CI (.github/workflows/ci.yml) alongside the functions.txt gate.
 python3 re/scripts/CheckCoverage.py re/functions-promoted.txt re/annotations --strict
 # apply to the Ghidra project, then re-export with current names
 re/scripts/ghidra_run.sh "$PWD/re/scripts/ApplyAnnotations.py" "$PWD/re/annotations"

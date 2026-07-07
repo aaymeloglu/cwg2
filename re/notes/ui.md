@@ -18,9 +18,11 @@ CWG2's UI is split across two rendering paths — a port must handle both:
    real USER32 controls (edit boxes, combos, list boxes, radios) driven with
    `GetDlgItem`/`SendDlgItemMessageA`. Used for the editor tools and setup
    screens (scenario editor, leader editor, organization editor, terrain-mod
-   editor, find dialogs, load/save). **Almost all dialog procs are `LAB_`
-   labels Ghidra never promoted to functions — they cannot be annotated; see
-   the registration table below.**
+   editor, find dialogs, load/save). **The dialog procs were `LAB_` labels
+   Ghidra never auto-promoted; Task 5 force-promoted 33 of them (dialog procs +
+   class wndprocs) to functions and Task 6 named each on evidence — see the two
+   registration tables and the "Dialog proc behavior (Stage 4 read)" section
+   below.**
 2. **In-engine panels** (software framebuffer + sprite blitter): registered
    *child window classes* whose window procedures do **not** paint through GDI
    in WM_PAINT. Instead they composite into the 640×480×8bpp software buffer
@@ -43,7 +45,7 @@ found while mapping the cluster:
 | `004613d0` | `ui_ChatWndProc` | ChatWindowClass — multiplayer chat panel; blits `g_WinGDibB`, edits chat input line |
 | `0042c8b0` | `ui_GeneralsWndProc` | Pc_gener.c — generals panel; WM_PAINT sprite_PutSprite general portraits into g_FrameBuffer |
 | `00459b30` | `ui_ChoiceWndProc` | Pc_choice.c — in-engine option/choice prompt panel |
-| `004bad20` | `ui_ButtonBar1WndProc` | PC_BBAR1.C — button-bar panel (registered class wndproc `LAB_004bac90` likely thunks here; unconfirmed) |
+| `004bad20` | `ui_ButtonBar1WndProc` | PC_BBAR1.C — button-bar panel (registered class wndproc `ui_ButtonBar1ClassProc` 004bac90 **confirmed** to thunk here — Task 6) |
 | `004cb650` | `ui_WeaponsWndProc` | pc_weap.c — weapons display panel; dispatches weapon sub-handlers |
 
 ## Screen / dialog inventory (Stage 4 targets)
@@ -98,47 +100,47 @@ Most are tag-only in the DB; the port must reproduce each as a panel:
 is how the in-engine panels are addressed by group id — a Stage 4 lead for how
 the HUD panels are enumerated.
 
-## Dialog-proc registration inventory (LAB_ procs — notes only)
+## Dialog-proc registration inventory (promoted procs — Task 6 named)
 
-Every `DialogBoxParamA`/`CreateDialogParamA` call site. The dialog procs are all
-`LAB_` labels **absent from `re/functions.txt`** — they cannot be annotated as
-function rows (ApplyAnnotations hard-fails on non-function addresses). Documented
-here to satisfy "every registration named or tagged." `proc-module` is the
-Ghidra module the LAB_ address falls in (screen guess); imprecise near module
-boundaries. Template = the resource dialog ID (2nd arg).
+Every `DialogBoxParamA`/`CreateDialogParamA` call site. **Task 5 force-promoted
+these procs from `LAB_` labels to functions, and Task 6 named each with an
+evidence row in `functions.d/ui-dlgprocs.tsv`.** They remain absent from
+`re/functions.txt` (they live only in `re/functions-promoted.txt`, guarded by
+the second strict-coverage gate). `proc` is the now-named function; template =
+the resource dialog ID (2nd arg).
 
-**Naming reservation:** the `ui_<Screen>Dlg`-suffixed function rows in the DB
-name the *control-owning* functions (WM_INITDIALOG populate/read helpers), not
-the dialog procedures themselves. A future pass that force-promotes these `LAB_`
-procs to functions should name the promoted procs `ui_<Screen>DlgProc` — that
-suffix is deliberately reserved here and left unused so the two never collide.
+**Naming reservation (now realized):** the `ui_<Screen>Dlg`-suffixed function
+rows in the DB name the *control-owning* functions (WM_INITDIALOG populate/read
+helpers); the promoted dialog procedures carry the reserved `ui_<Screen>DlgProc`
+suffix so the two never collide (e.g. `ui_ScenEditDlg` 004706c0 the control
+owner vs `ui_ScenEditDlgProc` 0046fa50 the window procedure).
 
 **Screen names now PINNED** by the PE resource dump — the "screen guess" column
 below is replaced with the real resource title (see
 [resources.md](resources.md), which reconciles every guess). 5 guesses
 confirmed, 13 corrected, 1 newly pinned (0x7f, which had only a module tag).
 
-| template | proc (LAB_) | kind | pinned screen (resources.md) | opened from |
-|---|---|---|---|---|
-| 0x95 | `LAB_0045b3c0` | modal | **Victory Points** (was: choice/prompt) | 004159f0 |
-| 0x96 | `LAB_0045b820` | modal | **Map Label** (was: choice/prompt) | 004159f0 |
-| 0x76 | `LAB_004b4c70` | modal | **Edit Terrain Modifiers** ✓ (terrmod) | 004159f0 |
-| 0x7c | `LAB_0047bbe0` | modal | **Name Change** ✓ (rename prompt) | unitsel 0044e000, PC_UNIT1 00478560 |
-| 0xc3 | `LAB_0044d8d0` | modal | **(MP "Waiting for player to join…")** (was: unit-selection) | 0044d990 |
-| 0xc4 | `LAB_0044d810` | modal | **Name Game** (was: unit-selection) | 0044d970 |
-| 0x67 | `LAB_004cb410` | modal | **About Civil War Generals II** (was: command tent) | PROCMAIN 004d03b0 |
-| 0x83 | `LAB_004d01a0` | modal | **Game Speed Control** (was: pc_weap/load_save) | PROCMAIN 004d03b0 |
-| 0xa1 | `LAB_0041cca0` | modal | **Create/Edit Leader** (was: leader/unit find — find is 0x9d/0xa4) | PROCMAIN 004d03b0 |
-| 0xbe | `LAB_004d3150` | modal | **Options** (was: save/load prompt) | PROCMAIN 004d03b0, Pc_battl 004d6cb0 |
-| 0xb8 | `LAB_004b5900` | modal | **Select a Session** (MP host/join; was: terrain-mod editor) | Pc_games 004dcee0 |
-| 0x9c | `LAB_004a06c0` | modal | **Map Size** (was: LOADINFO/drlinit) | 00412610 |
-| 0x8d | `LAB_0046b2d0` | modeless | **Unit Organization** ✓ (org editor) | PROCMAIN 004d03b0 |
-| 0x94 | `LAB_00445cd0` | modeless | **Terrain** (26-button palette; was: ui.c/drlgraph; → DAT_004f2380) | PROCMAIN 004d03b0 |
-| 0x9b | `LAB_0046fa50` | modeless | **Scenario Setup** ✓ (scendlg.c) | PROCMAIN 004d03b0 |
-| 0x9e | `LAB_004d9a40` | modeless | **Add/Edit Brigade** (unit editor; was: pc_load_save) | mainclik 00417010 |
-| 0x82 | `LAB_0040c680` | modeless | **Chat Mode** (MP; was: network game setup) | Modem03 00457da0 |
-| 0x7f | `LAB_004b5770` | modeless | **(untitled info panel, 7 statics)** | 004b56a0 |
-| 0x7e | `LAB_0041a4c0` | modeless | **title/splash** ✓ ("CIVIL WAR GENERALS II … Copyright 1997"); the startup "hModeless" `DAT_005e1750` | main_WinMain 00434740 |
+| template | proc (Task 6 name) | addr | kind | pinned screen (resources.md) | opened from |
+|---|---|---|---|---|---|
+| 0x95 | `ui_VictoryPointsDlgProc` | 0045b3c0 | modal | **Victory Points** (was: choice/prompt) | 004159f0 |
+| 0x96 | `ui_MapLabelDlgProc` | 0045b820 | modal | **Map Label** (was: choice/prompt) | 004159f0 |
+| 0x76 | `ui_TerrainModDlgProc` | 004b4c70 | modal | **Edit Terrain Modifiers** ✓ (terrmod) | 004159f0 |
+| 0x7c | `ui_NameChangeDlgProc` | 0047bbe0 | modal | **Name Change** ✓ (rename prompt) | unitsel 0044e000, PC_UNIT1 00478560 |
+| 0xc3 | `ui_MpWaitDlgProc` | 0044d8d0 | modal | **(MP "Waiting for player to join…")** (was: unit-selection) | 0044d990 |
+| 0xc4 | `ui_NameGameDlgProc` | 0044d810 | modal | **Name Game** (was: unit-selection) | 0044d970 |
+| 0x67 | `ui_AboutDlgProc` | 004cb410 | modal | **About Civil War Generals II** (was: command tent) | PROCMAIN 004d03b0 |
+| 0x83 | `ui_GameSpeedDlgProc` | 004d01a0 | modal | **Game Speed Control** (was: pc_weap/load_save) | PROCMAIN 004d03b0 |
+| 0xa1 | `ui_LeaderEditDlgProc` | 0041cca0 | modal | **Create/Edit Leader** (was: leader/unit find — find is 0x9d/0xa4) | PROCMAIN 004d03b0 |
+| 0xbe | `ui_OptionsDlgProc` | 004d3150 | modal | **Options** (was: save/load prompt) | PROCMAIN 004d03b0, Pc_battl 004d6cb0 |
+| 0xb8 | `ui_SelectSessionDlgProc` | 004b5900 | modal | **Select a Session** (MP host/join; was: terrain-mod editor) | Pc_games 004dcee0 |
+| 0x9c | `ui_MapSizeDlgProc` | 004a06c0 | modal | **Map Size** (was: LOADINFO/drlinit) | 00412610 |
+| 0x8d | `ui_OrgDlgProc` | 0046b2d0 | modeless | **Unit Organization** ✓ (org editor) | PROCMAIN 004d03b0 |
+| 0x94 | `ui_TerrainPaletteDlgProc` | 00445cd0 | modeless | **Terrain** (26-button palette; was: ui.c/drlgraph; → DAT_004f2380) | PROCMAIN 004d03b0 |
+| 0x9b | `ui_ScenEditDlgProc` | 0046fa50 | modeless | **Scenario Setup** ✓ (scendlg.c) | PROCMAIN 004d03b0 |
+| 0x9e | `ui_EditUnitDlgProc` | 004d9a40 | modeless | **Add/Edit Brigade** (unit editor; was: pc_load_save) | mainclik 00417010 |
+| 0x82 | `ui_ChatModeDlgProc` | 0040c680 | modeless | **Chat Mode** (MP; was: network game setup) | Modem03 00457da0 |
+| 0x7f | `ui_InfoPanelDlgProc` | 004b5770 | modeless | **(untitled info panel, 7 statics)** | 004b56a0 |
+| 0x7e | `ui_TitleSplashDlgProc` | 0041a4c0 | modeless | **title/splash** ✓ ("CIVIL WAR GENERALS II … Copyright 1997"); the startup "hModeless" `DAT_005e1750` | main_WinMain 00434740 |
 
 Note the `DAT_005e1750` "hModeless" handle (skeleton lane) is reused: created by
 main_WinMain at startup (template 0x7e, proc `LAB_0041a4c0`) and re-created
@@ -146,30 +148,141 @@ several times with different templates/procs — by PROCMAIN (`004d03b0`) as 0x8
 and 0x9b, and by mainclik (`00417010`) as 0x9e. So the one modeless-dialog slot
 hosts different context panels across game phases.
 
-## LAB_ window-class wndprocs (from Task 8 class table — notes only)
+## Window-class wndprocs (from Task 8 class table — Task 6 named)
 
-`main_RegisterWindowClasses` (00419de0) registers ~14 child classes whose
-wndprocs are `LAB_` labels not in the inventory (cannot be annotated). The
-window class → wndproc → panel mapping (screen guesses by module neighborhood):
+`main_RegisterWindowClasses` (00419de0) registers ~14 child classes. **Task 5
+promoted their wndprocs to functions and Task 6 named each** (rows in
+`functions.d/ui-dlgprocs.tsv`, except SmackerWinClass which is `video`-tagged).
+The window class → wndproc → panel mapping:
 
-| class | wndproc (LAB_) | panel |
-|---|---|---|
-| frame "Civil War Generals II" | `LAB_004cfb20` | top-level frame (gap after FUN_004cf890) |
-| Unit1WindowClass | `LAB_00478500` | unit info panel (PC_UNIT1.C) |
-| Unit2WindowClass | `LAB_0044df70` | secondary unit panel |
-| MessageBarClass | `LAB_0042c5a0` | message/status bar |
-| ButtonBar1Class | `LAB_004bac90` | button bar 1 (→ ui_ButtonBar1WndProc 004bad20?) |
-| ButtonBar2Class | `LAB_0048a080` | button bar 2 |
-| TurnDisplayClass | `LAB_004c3c10` | turn display (PC_TURND.C) |
-| CommandTentClass | `LAB_004cabf0` | command tent (Pc_cmdtn.c) |
-| GenericWindowClass / WithCursor | `LAB_0042c660` | generic panels |
-| LoadSaveClass | `LAB_004d4580` | load/save window (paired with ui_LoadSaveCreate) |
-| MyMsgBoxWindowClass | `LAB_0047c2b0` | message box (paired with ui_MsgBoxCreate) |
-| MyMsgBoxWindowClassNew | `LAB_004b1910` | message box v2 (paired with ui_MsgBoxNewCreate) |
-| GameIntroClass | `LAB_00431240` | intro-movie window (video-adjacent) |
+| class | wndproc (Task 6 name) | addr | panel |
+|---|---|---|---|
+| frame "Civil War Generals II" | `main_FrameWndProc` | 004cfb20 | top-level frame (`main` tag; §2 main loop) |
+| Unit1WindowClass | `ui_Unit1WndProc` | 00478500 | unit info panel (PC_UNIT1.C) |
+| Unit2WindowClass | `ui_Unit2WndProc` | 0044df70 | secondary unit panel (PC_UNIT2.C) |
+| MessageBarClass | `ui_MessageBarWndProc` | 0042c5a0 | message/status bar |
+| ButtonBar1Class | `ui_ButtonBar1ClassProc` | 004bac90 | button bar 1 — **confirmed** thunks into `ui_ButtonBar1WndProc` (004bad20) |
+| ButtonBar2Class | `ui_ButtonBar2WndProc` | 0048a080 | button bar 2 (PC_BBAR2.C) |
+| TurnDisplayClass | `ui_TurnDisplayWndProc` | 004c3c10 | turn display (PC_TURND.C) |
+| CommandTentClass | `ui_CommandTentWndProc` | 004cabf0 | command tent (phase 0x3d5) |
+| GenericWindowClass / WithCursor | `ui_GenericPanelWndProc` | 0042c660 | phase→screen router (see behavior notes) |
+| LoadSaveClass | `ui_LoadSaveWndProc` | 004d4580 | load/save window (paired with ui_LoadSaveCreate) |
+| MyMsgBoxWindowClass | `ui_MsgBoxWndProc` | 0047c2b0 | message box (paired with ui_MsgBoxCreate) |
+| MyMsgBoxWindowClassNew | `ui_MsgBoxNewWndProc` | 004b1910 | in-battle decision box (paired with ui_MsgBoxNewCreate) |
+| GameIntroClass | `ui_GameIntroWndProc` | 00431240 | credits/intro window (credit0.lbm; video-adjacent) |
+| SmackerWinClass | `video_SmackerWndProc` | 00404510 | Smacker movie surface (`video` tag) |
 
-A Stage 4 port can treat each class as a panel widget; a deeper RE pass would
-need to force-promote these `LAB_` addresses to functions in Ghidra first.
+A Stage 4 port can treat each class as a panel widget; the named procs above map
+message handling to concrete behavior.
+
+## Dialog proc behavior (Stage 4 read)
+
+Per-screen message-handling facts pulled from the promoted decompilations
+(paraphrase; addresses only). Focused on the Stage-4 in-scope screens; editor
+and MP procs get one line each. Common idiom: `FUN_004856f0(hDlg, hParent)` is
+the shared dialog-position/palette helper every WM_INITDIALOG calls; the shell's
+one modeless slot is `DAT_005e1750` (created/destroyed by the modeless procs).
+
+**Title / splash — `ui_TitleSplashDlgProc` (0041a4c0), template 0x7e.** The
+startup screen. Created by `main_WinMain` (00434740) as the modeless
+`DAT_005e1750`. WM_INITDIALOG (0x110) `sprintf`s the version/build string,
+writes it into static **ctrl 3000** via SetWindowTextA, and caches the composed
+string at `DAT_00604b70` (the About box later reuses that same buffer).
+WM_CLOSE (0x10) destroys `DAT_005e1750`. No OK/Cancel — dismissed by the
+startup sequence advancing.
+
+**Options — `ui_OptionsDlgProc` (004d3150), template 0xbe.** Modal. WM_INITDIALOG
+populates from the option globals via 004d3700. WM_COMMAND radios/checks write
+directly to per-option globals: **difficulty** radios 0x4e7/0x4e8/0x4e9 →
+`DAT_005f3df8` (0/1/2 = Beginner/Intermediate/Advanced); **time-limit** radios
+0x4e1–0x4e6 → `DAT_005f3de0` (0/5/10/15/20/30 minutes); **music** radios
+0x4ee–0x4f2 → `DAT_005f3e02` and call `audio_PlayMusicId`; the **sound** toggle
+0x4dd → `DAT_005f3e03` and calls `audio_StopSfxAll` when disabled;
+visibility/LOS/LOF checkboxes (0x4cf/0x4d9/0x4da/0x4db/0x4dc/0x4df/0x4e0) toggle
+their flags, and 0x4d9 enables/disables ctrl 0x4da. **Confirm** = ctrl 0x46e
+(applies, then EndDialog); there is no separate Cancel — closing commits the
+live globals. Two speed **scrollbars** ctrls 0x435/0x436 (WM_HSCROLL, clamped
+0..0x96=150) → `DAT_005f3df2`/`DAT_005f3df3`.
+
+**Game Speed Control — `ui_GameSpeedDlgProc` (004d01a0), template 0x83.** Modal;
+a two-slider subset of Options. Ctrls 0x435/0x436 (SetScrollRange 0..0xff) edit
+a working copy of the **same** speed globals `DAT_005f3df2`/`DAT_005f3df3`; OK
+ctrl 1 commits the working copy + calls 00485550, Cancel ctrl 2 discards. Stage
+4 can share one speed-slider widget between this and Options.
+
+**Load/Save window — `ui_LoadSaveWndProc` (004d4580), LoadSaveClass** (paired
+with `ui_LoadSaveCreate` 004d51d0, a 640×440 `CreateWindowExA`, not a
+DLGTEMPLATE). In-engine, not GDI: WM_PAINT composites `g_WinGCompositeDib` via
+`render_WinGBitBlt` into the file-list rect (100,120)–(537,359). The file list is
+driven by private message **0x508** (case 0 = delete-with-confirm via
+`loader_DeleteScenarioFiles`; cases 1/2/0xc = select/load, building the path with
+`loader_BuildDataPath`, "File not Found" on miss). Keyboard (WM_KEYDOWN/WM_CHAR)
+edits the description field; menu-command `0x9c45` (Save Game) vs load gates
+which path runs. The related **generic file dialogs** are separate DLGTEMPLATEs
+opened by the scenario/campaign flows: File List **0x99**, Description **0x98**,
+Select Item **0x9a** (see resources.md; procs LAB_0046ee40 / LAB_00471930 /
+LAB_0046f890 are *unpromoted* — Task 21 inputs, not in this batch).
+
+**About box — `ui_AboutDlgProc` (004cb410), template 0x67.** Modal. WM_INITDIALOG
+sets version static **ctrl 3000** from `DAT_00604b70` (the buffer the splash
+built) and ctrl 0x432 from `DAT_00604cf0`; OK ctrl 1 → EndDialog(1).
+
+**Choice/prompt procs.** `ui_VictoryPointsDlgProc` (0045b3c0, 0x95): OK ctrl 1
+applies+EndDialog(1), Cancel ctrl 2, control-ownership radios 0x43b/0x43c/0x43d
+→ `DAT_005811a4`. `ui_MapLabelDlgProc` (0045b820, 0x96): bare OK/Cancel text
+prompt. Both are editor tools, but their OK/Cancel skeleton is the model for the
+shell's generic prompts.
+
+**Message boxes.** `ui_MsgBoxWndProc` (0047c2b0, MyMsgBoxWindowClass): the modal
+custom message box — disables the frame HWND `DAT_005f417c` on create, hit-tests
+its buttons by keyboard/mouse, and on WM_DESTROY re-enables the frame and clears
+the **modal-box gate `DAT_005f44d4`** (the same gate that pauses AI/command-queue
+in the idle tick — §2 of the subsystem map). `ui_MsgBoxNewWndProc` (004b1910,
+MyMsgBoxWindowClassNew): a heavier in-battle decision box — sets phase 0x3d3,
+its buttons emit `net_SendModemMessage` (0x20/0x21/0x22) for MP sync and drive
+combat resolution; less relevant to the shell.
+
+**Frame — `main_FrameWndProc` (004cfb20).** The top-level window. Routes
+WM_COMMAND (menu) to `state_ProcessMenuCommand`; WM_TIMER 1 drives
+`input_ProcessCommandQueue` + `render_CyclePalette` in battle phases; WM_CLOSE
+and the WM_SYSCOMMAND 0xf060 close (with a confirm box) quit via 00419d10;
+keydown forwards to `ui_ChatWndProc` when chat is active (`DAT_005f44f0`) else to
+the map HWND `DAT_005f4ec4`; WM_ACTIVATEAPP pauses/resumes audio; WM_GETMINMAXINFO
+pins the client size from `g_PresentWidth` (640/800/1024). The shell app loop
+must reproduce the menu-command dispatch and the activate-app audio pause.
+
+**Intro/credits — `ui_GameIntroWndProc` (00431240), GameIntroClass.** WM_CREATE
+loads `credit0.lbm` (loader_ResolveDataFile + sprite_DecodeImage) and starts a
+1 s timer; WM_TIMER cycles credit frames; WM_PAINT composites into `g_FrameBuffer`
+then blits `g_WinGCompositeDib` (StretchBlt when `g_StretchMode`); any click/key
+kills the timer and calls `state_ChangePhase(0x3d6)`. **Smacker movie surface** is
+the separate `video_SmackerWndProc` (00404510, SmackerWinClass): WM_PAINT
+`video_SmackOnPaint`, input dismisses via `video_StopPlayback`, WM_PALETTE*
+forwards to SmackBufferSetPalette.
+
+**Phase→screen router — `ui_GenericPanelWndProc` (0042c660),
+GenericWindowClass.** Not a single screen: it switches on `g_CurrentPhase`
+(0x3d6–0x3e4) and forwards each phase to its handler — 0x3da `ui_WeaponsWndProc`,
+0x3dd `ui_GeneralsWndProc`, 0x3e1/0x3e3 `ui_ChoiceWndProc`, 0x3d8
+`state_BuildCasualtyReport`, 0x3db `state_ShowAfterActionReport`, 0x3d6 the
+session/summary handler (004dcee0). This is the in-engine equivalent of a screen
+manager and is the most likely host of the *runtime* post-intro screens (see the
+0x65 open question above).
+
+**Editor / MP procs (rows only, brief).** Editors: `ui_LeaderEditDlgProc`
+(0041cca0, 0xa1, via ui_LeaderEditDlg + leaddlg.c), `ui_OrgDlgProc` (0046b2d0,
+0x8d, via ui_OrgDlg), `ui_ScenEditDlgProc` (0046fa50, 0x9b, via ui_ScenEditDlg /
+ui_ScenEditApplySettings / ui_ScenEditCountTurns), `ui_EditUnitDlgProc`
+(004d9a40, 0x9e, via ui_EditUnitDlg), `ui_TerrainModDlgProc` (004b4c70, 0x76, via
+ui_TerrainModDlg/Apply), `ui_TerrainPaletteDlgProc` (00445cd0, 0x94, 26 owner-draw
+buttons), `ui_MapSizeDlgProc` (004a06c0, 0x9c, mapdlg.c EdtXSize/EdtYSize),
+`ui_VictoryPointsDlgProc`, `ui_MapLabelDlgProc`, `ui_NameChangeDlgProc` (0047bbe0,
+0x7c). MP: `ui_ChatModeDlgProc` (0040c680, 0x82), `ui_SelectSessionDlgProc`
+(004b5900, 0xb8, sets `g_NetTransportMode`), `ui_NameGameDlgProc` (0044d810,
+0xc4), `ui_MpWaitDlgProc` (0044d8d0, 0xc3, polls `input_PumpRemoteCommands`).
+Panels: `ui_Unit1WndProc`/`ui_Unit2WndProc`, `ui_MessageBarWndProc`,
+`ui_ButtonBar1ClassProc`/`ui_ButtonBar2WndProc`, `ui_TurnDisplayWndProc`,
+`ui_CommandTentWndProc`, `ui_InfoPanelDlgProc` (004b5770, 0x7f, 7 statics).
 
 ## Render-lane DIB handoff — RESOLVED
 
@@ -220,10 +333,21 @@ Two layers, split across lanes:
 
 ## Open questions
 
-- The `LAB_` dialog/window procs (~30 total across both tables) resist naming
-  until force-promoted to functions in Ghidra. The registration tables above map
-  each to a template ID and a screen guess; a future pass could disassemble the
-  `LAB_` addresses, re-export, and name them then.
+- ~~The `LAB_` dialog/window procs resist naming until force-promoted.~~
+  **RESOLVED** (Tasks 5–6): all 33 promoted and named on evidence in
+  `functions.d/ui-dlgprocs.tsv`; see the two registration tables above and the
+  "Dialog proc behavior (Stage 4 read)" section below.
+- **Top-level shell dialogs (0x65 main menu, 0x6c Battle Selection, 0xba
+  Campaign) have no opener in the decomp.** A grep of `re/export/decomp` for
+  `DialogBoxParamA`/`CreateDialogParamA` finds template ids 0x67–0xc4 but
+  **never 0x65/0x6c/0xba**; `CreateDialogParamA` is called exactly once, by
+  `main_WinMain` for the 0x7e splash. So the "Game Start Dialog" (0x65) proc
+  cannot be identified from a call site — these DLGTEMPLATEs appear to be
+  **unused/vestigial resources**, and the live shell flow runs through the 0x7e
+  splash + the phase-driven in-engine screens routed by `ui_GenericPanelWndProc`
+  (0042c660), not these templates. **Task 17 input:** do not assume 0x65 is the
+  runtime main menu — confirm against the oracle capture (Task 1) which screen
+  actually appears after the intro.
 - ~~Template-ID → screen names are inferred from the proc's module neighborhood~~
   **RESOLVED** by the PE resource dump — every DIALOG/MENU template is now read
   at the byte level and the registration table above carries pinned titles. See
