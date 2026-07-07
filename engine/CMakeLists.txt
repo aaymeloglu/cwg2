@@ -35,6 +35,11 @@ target_include_directories(cwg2_gamedata PUBLIC src)
 target_compile_options(cwg2_gamedata PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2_gamedata PUBLIC cwg2_assets)
 
+add_library(cwg2_render src/render/blit.cpp src/render/palette.cpp)
+target_include_directories(cwg2_render PUBLIC src)
+target_compile_options(cwg2_render PRIVATE -Wall -Wextra)
+target_link_libraries(cwg2_render PUBLIC cwg2_platform cwg2_assets)
+
 add_library(cwg2_sdl src/platform/audio_output.cpp)
 target_include_directories(cwg2_sdl PUBLIC src)
 target_compile_options(cwg2_sdl PRIVATE -Wall -Wextra)
@@ -60,8 +65,11 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(Catch2)
 
 enable_testing()
-add_executable(cwg2_tests tests/sanity_test.cpp tests/framebuffer_test.cpp tests/wav_test.cpp tests/lbm_test.cpp tests/corpus_test.cpp tests/table_test.cpp tests/ini_test.cpp tests/pcx_test.cpp tests/gamedata_test.cpp tests/corpus_gamedata_test.cpp tests/game_set_test.cpp)
-target_link_libraries(cwg2_tests PRIVATE cwg2_gamedata Catch2::Catch2WithMain)
+add_executable(cwg2_tests tests/sanity_test.cpp tests/framebuffer_test.cpp tests/wav_test.cpp tests/lbm_test.cpp tests/corpus_test.cpp tests/table_test.cpp tests/ini_test.cpp tests/pcx_test.cpp tests/gamedata_test.cpp tests/corpus_gamedata_test.cpp tests/game_set_test.cpp tests/blit_test.cpp tests/palette_test.cpp)
+# cwg2_render and cwg2_gamedata are siblings that both PUBLIC-link cwg2_assets
+# (and transitively cwg2_platform); naming each sibling once keeps ld from
+# warning about duplicate archives.
+target_link_libraries(cwg2_tests PRIVATE cwg2_gamedata cwg2_render Catch2::Catch2WithMain)
 target_compile_definitions(cwg2_tests PRIVATE CWG2_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/..")
 
 list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
