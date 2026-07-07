@@ -304,42 +304,42 @@ def parse_menu(data):
     # Standard (version 0) menu: header is 4 bytes then the item tree.
     r.pos = 4 + header_size
 
-    depth = 0
-    guard = 0
-    while not r.eof() and guard < 100000:
-        guard += 1
-        flags = r.word()
-        indent = "  " * (depth + 1)
-        if flags & MF_POPUP:
-            text = r.utf16z()
-            out.append(
-                "%s+ POPUP %r  [%s]"
-                % (indent, text, _decode_flags(flags, MF_SEPARATOR_FLAGS))
-            )
-            depth += 1
-        else:
-            item_id = r.word()
-            text = r.utf16z()
-            label = text if text else "(separator)"
-            out.append(
-                "%s- id=0x%04x (%d)  %r  [%s]"
-                % (
-                    indent,
-                    item_id,
-                    item_id,
-                    label,
-                    _decode_flags(flags, MF_SEPARATOR_FLAGS),
-                )
-            )
-        # MF_END closes the current popup level (and possibly several).
-        if flags & MF_END:
-            depth -= 1
-            while depth < 0 and not r.eof():
-                depth = 0
-                break
-            if depth < 0:
-                break
+    def parse_items(level):
+        """Read one sibling list, recursing into popups.
 
+        A POPUP item owns the items that follow it (its children) — even when
+        the popup itself carries MF_END. MF_END marks "last sibling at this
+        level"; it governs when THIS list ends, not when a popup's subtree does.
+        So we always descend into a popup's children before honoring its END.
+        """
+        indent = "  " * (level + 1)
+        while not r.eof():
+            flags = r.word()
+            if flags & MF_POPUP:
+                text = r.utf16z()
+                out.append(
+                    "%s+ POPUP %r  [%s]"
+                    % (indent, text, _decode_flags(flags, MF_SEPARATOR_FLAGS))
+                )
+                parse_items(level + 1)  # consume this popup's subtree first
+            else:
+                item_id = r.word()
+                text = r.utf16z()
+                label = text if text else "(separator)"
+                out.append(
+                    "%s- id=0x%04x (%d)  %r  [%s]"
+                    % (
+                        indent,
+                        item_id,
+                        item_id,
+                        label,
+                        _decode_flags(flags, MF_SEPARATOR_FLAGS),
+                    )
+                )
+            if flags & MF_END:  # last sibling at this level — return to parent
+                return
+
+    parse_items(0)
     return "\n".join(out)
 
 
