@@ -58,7 +58,41 @@ TEST_CASE("fillRect and drawFrame draw and clip") {
     REQUIRE(fb.pixel(14, 10) == 0);
     drawFrame(fb, 20, 20, 5, 5, 6);
     REQUIRE(fb.pixel(20, 20) == 6);
+    REQUIRE(fb.pixel(24, 20) == 6);  // right edge
+    REQUIRE(fb.pixel(20, 24) == 6);  // bottom edge
+    REQUIRE(fb.pixel(24, 24) == 6);  // corner
     REQUIRE(fb.pixel(22, 22) == 0);  // hollow
     fillRect(fb, 630, 470, 100, 100, 9);
     REQUIRE(fb.pixel(639, 479) == 9);
+}
+
+TEST_CASE("hLine and vLine draw and clip against the edges") {
+    IndexedFramebuffer fb;
+    fb.clear(0);
+    hLine(fb, 5, 5, 3, 4);
+    REQUIRE(fb.pixel(5, 5) == 4);
+    REQUIRE(fb.pixel(7, 5) == 4);
+    REQUIRE(fb.pixel(8, 5) == 0);
+    vLine(fb, 5, 5, 3, 6);  // overwrites (5,5), extends down
+    REQUIRE(fb.pixel(5, 7) == 6);
+    REQUIRE(fb.pixel(5, 8) == 0);
+    hLine(fb, -2, 10, 5, 3);  // starts off the left edge
+    REQUIRE(fb.pixel(0, 10) == 3);
+    REQUIRE(fb.pixel(2, 10) == 3);
+    vLine(fb, 100, 478, 10, 3);  // runs off the bottom edge
+    REQUIRE(fb.pixel(100, 479) == 3);
+}
+
+TEST_CASE("degenerate spans are no-ops") {
+    IndexedFramebuffer fb;
+    fb.clear(7);
+    fillRect(fb, 10, 10, 0, 5, 1);
+    fillRect(fb, 10, 10, 5, -3, 1);
+    drawFrame(fb, 10, 10, 0, 0, 1);
+    drawFrame(fb, 10, 10, -4, 5, 1);
+    blitImageRect(fb, patch3x2(1), 0, 0, 0, 2, 20, 20);   // zero width
+    blitImageRect(fb, patch3x2(1), 0, 0, 3, -1, 20, 20);  // negative height
+    blitImageRect(fb, patch3x2(1), 5, 0, 2, 2, 20, 20);   // src rect fully outside image
+    REQUIRE(fb.pixel(10, 10) == 7);
+    REQUIRE(fb.pixel(20, 20) == 7);
 }

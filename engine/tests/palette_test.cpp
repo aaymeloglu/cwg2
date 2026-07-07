@@ -59,3 +59,10 @@ TEST_CASE("nearestIndex finds the closest palette entry") {
     p[7] = {192, 192, 192};
     REQUIRE(nearestIndex(p, {191, 192, 193}) == 7);
 }
+
+TEST_CASE("nearestIndex breaks ties toward the lowest index") {
+    auto p = ramp();
+    p[3] = {100, 100, 100};
+    p[9] = {100, 100, 100};  // exactly as close as p[3]
+    REQUIRE(nearestIndex(p, {100, 100, 100}) == 3);
+}

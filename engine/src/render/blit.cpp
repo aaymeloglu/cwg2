@@ -56,6 +56,8 @@ void vLine(IndexedFramebuffer& fb, int x, int y, int h, uint8_t color) {
 
 void drawFrame(IndexedFramebuffer& fb, int x, int y, int w, int h, uint8_t color) {
     if (w <= 0 || h <= 0) return;
+    // Corners are intentionally drawn twice — harmless under opaque writes;
+    // revisit if XOR or colorKey composition of frames ever lands.
     hLine(fb, x, y, w, color);
     hLine(fb, x, y + h - 1, w, color);
     vLine(fb, x, y, h, color);

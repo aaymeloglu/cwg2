@@ -43,9 +43,13 @@ inline Color from6Bit(uint8_t r, uint8_t g, uint8_t b) {
 class PaletteManager {
 public:
     void setMaster(const std::array<Color, 256>& pal);
+    // Patches the master's [start, start+count) entries from the SAME positions
+    // in `pal`. start/count are silently clamped to [0, 256); out-of-range or
+    // negative spans just copy less (or nothing).
     void setRange(const std::array<Color, 256>& pal, int start, int count);
     void cycleStep();
     void applyTo(IndexedFramebuffer& fb) const;
+    // Unchecked: index must be in [0, 256) — out of range is std::array UB.
     Color color(int index) const;
 
     static constexpr int kCycleFirst = 0x48;
