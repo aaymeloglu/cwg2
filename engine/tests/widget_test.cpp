@@ -23,6 +23,11 @@ struct RecorderWidget : Widget {
 };
 }  // namespace
 
+TEST_CASE("a zero-size Rect contains nothing, not even its own origin") {
+    Rect r{10, 20, 0, 0};
+    REQUIRE_FALSE(r.contains(10, 20));
+}
+
 TEST_CASE("Rect::contains is inclusive on left/top, exclusive on right/bottom") {
     Rect r{10, 20, 30, 40};      // covers x in [10,40), y in [20,60)
     REQUIRE(r.contains(10, 20));
@@ -120,6 +125,23 @@ TEST_CASE("mouse down on a non-focusable widget leaves focus unchanged") {
     REQUIRE(g.focused() == a);
     REQUIRE(a->focused);
     REQUIRE_FALSE(b->focused);
+}
+
+TEST_CASE("mouse down on empty space keeps the existing focus") {
+    WidgetGroup g;
+    auto* a = g.add(std::make_unique<RecorderWidget>(Rect{0, 0, 10, 10}));
+    g.handleEvent(UiEvent::mouseDown(5, 5));
+    REQUIRE(g.focused() == a);
+    g.handleEvent(UiEvent::mouseDown(300, 300));   // hits nothing
+    REQUIRE(g.focused() == a);
+}
+
+TEST_CASE("Tab with no focusable widgets returns without hanging") {
+    WidgetGroup g;
+    g.add(std::make_unique<RecorderWidget>(Rect{0, 0, 10, 10}, /*focusable=*/false));
+    g.add(std::make_unique<RecorderWidget>(Rect{20, 0, 10, 10}, /*focusable=*/false));
+    g.handleEvent(UiEvent::key(UiKey::Tab));
+    REQUIRE(g.focused() == nullptr);
 }
 
 TEST_CASE("Tab cycles focus, Shift-Tab reverses, disabled/invisible skipped") {
