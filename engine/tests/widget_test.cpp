@@ -179,6 +179,24 @@ TEST_CASE("find by id") {
     REQUIRE(g.find(99) == nullptr);
 }
 
+TEST_CASE("setFocus bypasses focusable() — the programmatic default-focus path") {
+    WidgetGroup g;
+    auto* a = g.add(std::make_unique<RecorderWidget>(Rect{0, 0, 10, 10}, /*focusable=*/false));
+    REQUIRE_FALSE(a->focusable());
+    g.setFocus(a);
+    REQUIRE(g.focused() == a);
+    REQUIRE(a->focused);
+}
+
+TEST_CASE("capture survives the captured widget being hidden mid-drag") {
+    WidgetGroup g;
+    auto* a = g.add(std::make_unique<RecorderWidget>(Rect{0, 0, 10, 10}));
+    g.handleEvent(UiEvent::mouseDown(5, 5));   // a captures
+    a->visible = false;                        // hidden while the button is held
+    g.handleEvent(UiEvent::mouseUp(5, 5));     // still lands on a (Win32 SetCapture)
+    REQUIRE(a->ups == 1);
+}
+
 TEST_CASE("setFocus(nullptr) clears focus and the widget's flag") {
     WidgetGroup g;
     auto* a = g.add(std::make_unique<RecorderWidget>(Rect{0, 0, 10, 10}));

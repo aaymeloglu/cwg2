@@ -7,10 +7,14 @@
 
 namespace cwg2 {
 
-class FontAtlas;
-
 // How chrome is drawn. Win95Style (Task 12) is the Stage 4 implementation; a
 // themed skin can swap in later (GitHub issue #3) without touching widgets.
+//
+// Text ownership: a style draws chrome only (panels, borders, glyphless button
+// faces, wells, selection bars). Widgets draw their own text via FontAtlas,
+// asking the style for the ink through textColor()/selectedTextColor() — the
+// style never touches a FontAtlas itself. That split keeps a themed skin from
+// having to know each widget's label layout.
 class WidgetStyle {
 public:
     virtual ~WidgetStyle() = default;

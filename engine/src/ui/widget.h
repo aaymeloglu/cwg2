@@ -54,11 +54,20 @@ public:
     virtual void render(IndexedFramebuffer&, const WidgetStyle&,
                         const FontAtlas&) const = 0;
     virtual bool handleEvent(const UiEvent&) { return false; }
+    // Whether Tab traversal and mouse-down may land focus here. Overrides MUST
+    // gate on `enabled && visible` (as the base case implicitly does by
+    // returning false): moveFocus trusts focusable() alone and never re-checks
+    // enabled/visible, so a widget returning a plain `true` would let Tab focus
+    // a disabled or hidden control.
     virtual bool focusable() const { return false; }
 };
 
 // Owns widgets; dispatches events (hit-test + capture + focus) and renders
-// in add-order (later = on top).
+// in add-order (later = on top). Mouse capture follows Win32 SetCapture
+// semantics: once a widget captures on MouseDown, later MouseMove/MouseUp route
+// to it via captured_ without re-checking visible/enabled, so capture survives
+// the captured widget being hidden or disabled mid-drag (it is cleared on
+// MouseUp).
 class WidgetGroup {
 public:
     template <typename W>
@@ -71,6 +80,10 @@ public:
     void render(IndexedFramebuffer&, const WidgetStyle&, const FontAtlas&) const;
     Widget* find(int id);
     Widget* focused();
+    // Sets focus directly, deliberately bypassing focusable() — this is the
+    // programmatic default-focus path (a screen focusing its initial control),
+    // so the caller owns eligibility. Tab traversal, which does honor
+    // focusable(), goes through moveFocus instead. Pass nullptr to clear focus.
     void setFocus(Widget* w);
 
 private:
