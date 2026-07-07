@@ -280,5 +280,11 @@ def _die(errors):
     os._exit(1)  # loud like ApplyAnnotations; skips PyGhidra's project save
 
 
-if "getScriptArgs" in globals():
+# PyGhidra resolves the injected API (getScriptArgs/currentProgram/toAddr/...) at
+# call time via builtins, NOT by inserting them into this module's globals(), so
+# `"getScriptArgs" in globals()` is False under the real harness and would never
+# fire -- ApplyTypes would silently apply zero types. `__name__ == "__main__"` is
+# the working guard: True when run as a Ghidra script, False on `import ApplyTypes`
+# for selftest()/unittest.
+if __name__ == "__main__":
     main()
