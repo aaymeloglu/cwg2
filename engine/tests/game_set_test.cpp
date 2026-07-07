@@ -111,6 +111,42 @@ TEST_CASE("loadScenarioSet fails loudly on a manifest naming a missing file") {
     fs::remove_all(tmp);
 }
 
+TEST_CASE("loadScenarioSet's cross-check names both files and both hex counts") {
+    const fs::path root = corpusRootOrSkip();
+    const GameDataPaths paths{root};
+    const auto list = listScenarios(paths);
+    REQUIRE(!list.entries.empty());
+    const fs::path realNsc = list.entries.front().manifestPath;
+    const ScenarioManifest real = loadScenarioManifest(realNsc);
+    const fs::path srcDir = realNsc.parent_path();
+    // The real, consistent map: its hex count is what the doctored MPF will
+    // disagree with.
+    const ScenarioSet good = loadScenarioSet(paths, realNsc);
+    const size_t hexCount = good.map.hexes.size();
+    const int xsize = good.map.info.xsize;
+    const int ysize = good.map.info.ysize;
+    const size_t wrongProduct = size_t(xsize) * (ysize + 1);  // ysize+1 => count mismatch
+    REQUIRE(wrongProduct != hexCount);
+
+    const fs::path tmp = fs::temp_directory_path() / "cwg2_gameset_crosscheck";
+    fs::remove_all(tmp);
+    fs::create_directories(tmp);
+    // Real .SCF and .MHX (so hexCount stays intact); a doctored .MPF whose
+    // dimensions no longer match the hex count.
+    fs::copy_file(srcDir / real.scenario, tmp / real.scenario);
+    fs::copy_file(srcDir / real.maphex, tmp / real.maphex);
+    writeFile(tmp / real.mapdesc, "xsize=" + std::to_string(xsize) + "\r\nysize=" +
+                                      std::to_string(ysize + 1) + "\r\ndescription=BROKEN\r\n");
+    const fs::path brokenNsc = tmp / "BROKEN.NSC";
+    writeManifest(brokenNsc, real);
+
+    REQUIRE_THROWS_WITH(loadScenarioSet(paths, brokenNsc),
+                        ContainsSubstring(real.maphex) && ContainsSubstring(real.mapdesc) &&
+                            ContainsSubstring(std::to_string(hexCount)) &&
+                            ContainsSubstring(std::to_string(wrongProduct)));
+    fs::remove_all(tmp);
+}
+
 TEST_CASE("listScenarios reports unparseable entries without aborting the listing") {
     const fs::path root = corpusRootOrSkip();
     const GameDataPaths srcPaths{root};
@@ -157,4 +193,32 @@ TEST_CASE("listCampaigns enumerates all .CMP files with battle tables") {
         [](const CampaignListEntry& a, const CampaignListEntry& b) {
             return a.info.fullName < b.info.fullName;
         }));
+}
+
+TEST_CASE("listCampaigns reports unparseable entries without aborting the listing") {
+    const fs::path root = corpusRootOrSkip();
+    const GameDataPaths srcPaths{root};
+    const auto real = listCampaigns(srcPaths);
+    REQUIRE(!real.entries.empty());
+    const fs::path realCmp = real.entries.front().cmpPath;
+    const std::string btlName = real.entries.front().info.database;
+    const fs::path srcDir = realCmp.parent_path();
+
+    const fs::path tmp = fs::temp_directory_path() / "cwg2_gameset_camp_resilience";
+    fs::remove_all(tmp);
+    const fs::path campDir = tmp / "CAMPAIGN";
+    fs::create_directories(campDir);
+    // One good campaign: copy its .CMP and the .BTL it names (listCampaigns
+    // reads exactly those two).
+    fs::copy_file(realCmp, campDir / "GOOD.CMP");
+    fs::copy_file(srcDir / btlName, campDir / btlName);
+    // One broken campaign: a .CMP that is not parseable.
+    writeFile(campDir / "BAD.CMP", "this is not a valid cmp\r\n");
+
+    const GameDataPaths paths{tmp};
+    const auto list = listCampaigns(paths);
+    REQUIRE(list.entries.size() == 1);
+    REQUIRE(list.problems.size() == 1);
+    REQUIRE_THAT(list.problems.front(), ContainsSubstring("BAD.CMP"));
+    fs::remove_all(tmp);
 }

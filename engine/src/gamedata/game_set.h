@@ -59,8 +59,9 @@ Listing<ScenarioListEntry> listScenarios(const GameDataPaths& paths);
 // siblings relative to the manifest's own directory. Throws loudly (naming both
 // files and both hex counts) if the .MHX row count disagrees with the .MPF
 // dimensions — a single explicit load, so a hard failure is correct here. The
-// GameDataPaths handle is unused today; kept for symmetry with the listers and
-// the roster load Stage 5 will fold in.
+// GameDataPaths handle is unused today (the scenario's own siblings resolve
+// relative to manifestPath); it is kept for the shared/cross-scenario tables a
+// fuller load will join against, e.g. tileId → SPREAD/TILEINFO.TXT.
 ScenarioSet loadScenarioSet(const GameDataPaths&,
                             const std::filesystem::path& manifestPath);
 
