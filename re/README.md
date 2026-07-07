@@ -85,6 +85,12 @@ Two inventories, two roles:
   gate turns on in Task 6, once `annotations/functions.d/ui-dlgprocs.tsv` rows
   exist for these addresses.
 
+The same "judge drift by the **address column**" rule above applies to
+`functions-promoted.txt`: it is row-order-stable (sorted by address) but its
+name/size columns are not fixed — Task 6 renames the procs (`FUN_*` →
+`ui_*DlgProc`) and analysis detail can wobble, so a re-run legitimately rewrites
+those two columns. Compare the address column, not byte-identity.
+
 The regeneration cycle runs as four separate script invocations against the
 saved project, in order (promotion first because the later passes need the new
 functions to exist, ApplyTypes after ApplyAnnotations because it needs the

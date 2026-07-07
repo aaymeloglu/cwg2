@@ -11,10 +11,12 @@
 # Ghidra cycle (before ApplyAnnotations / ApplyTypes / ExportDecomp):
 #   re/scripts/ghidra_run.sh re/scripts/PromoteLabProcs.py re/functions-promoted.txt
 #
-# Mirrors ApplyAnnotations.py / ApplyTypes.py harness conventions: loud ERROR
-# lines + os._exit(1) on any failure (PyGhidra's runner swallows uncaught
-# exceptions and exits 0 with the project saved, so everything routes through
-# _die). The size column is derived exactly as ExportFunctions.py does
+# Mirrors ApplyAnnotations.py / ApplyTypes.py harness conventions: usage errors
+# and uncaught exceptions route through _die (loud ERROR lines + os._exit(1),
+# needed because PyGhidra's runner otherwise swallows exceptions and exits 0 with
+# the project saved). A per-address promotion failure deliberately does NOT _die
+# -- it is reported and the rest still persist (see the NOTE in _run). The size
+# column is derived exactly as ExportFunctions.py does
 # (fn.getBody().getNumAddresses()).
 #
 # @category CWG2
@@ -120,8 +122,12 @@ def _run():
     #   "<addr> <name> <size>" where size is getBody().getNumAddresses(),
     # derived identically to ExportFunctions.py. Includes every address that IS
     # a function after this pass (freshly created + already-existing), sorted by
-    # address so the file is stable across re-runs. Failures are excluded --
-    # they have no function to size -- and reported loudly above/below.
+    # address so the ROW ORDER is stable across re-runs. Only ordering is stable:
+    # the name column tracks whatever the project holds, so once Task 6 renames
+    # these procs (FUN_* -> ui_*DlgProc) a re-run rewrites name/size -- judge
+    # drift by the address column, like re/functions.txt (see re/README.md).
+    # Failures are excluded -- they have no function to size -- and reported
+    # loudly above/below.
     rows = []
     for addr_s, _source in LAB_PROCS:
         fn = fm.getFunctionAt(toAddr(addr_s))  # noqa: F821
