@@ -1,0 +1,86 @@
+#pragma once
+
+#include <memory>
+#include <vector>
+
+#include "platform/framebuffer.h"
+
+namespace cwg2 {
+
+class WidgetStyle;
+class FontAtlas;
+
+struct Rect {
+    int x = 0, y = 0, w = 0, h = 0;
+    bool contains(int px, int py) const {
+        return px >= x && px < x + w && py >= y && py < y + h;
+    }
+};
+
+// Keyboard keys the shell cares about — decoupled from SDL keycodes; the app
+// loop translates. Extend only when a widget needs a key.
+enum class UiKey {
+    None, Tab, Enter, Escape, Space, Left, Right, Up, Down,
+    Home, End, PageUp, PageDown, Backspace, Delete, Char,
+};
+
+struct UiEvent {
+    enum Type { MouseMove, MouseDown, MouseUp, KeyDown, TextChar } type;
+    int x = 0, y = 0;          // mouse events: framebuffer coordinates
+    // KeyDown key. Named `keycode` (not `key`) because the `key()` factory
+    // below shares the struct — a member and member function can't share a
+    // name in C++.
+    UiKey keycode = UiKey::None;
+    bool shift = false;
+    bool isDouble = false;     // MouseDown: double-click (SDL clicks>=2)
+    char ch = 0;               // TextChar: printable ASCII
+
+    static UiEvent mouseMove(int x, int y) { return {MouseMove, x, y}; }
+    static UiEvent mouseDown(int x, int y) { return {MouseDown, x, y}; }
+    static UiEvent mouseUp(int x, int y) { return {MouseUp, x, y}; }
+    static UiEvent key(UiKey k, bool shift = false) {
+        UiEvent e{KeyDown}; e.keycode = k; e.shift = shift; return e;
+    }
+    static UiEvent text(char c) { UiEvent e{TextChar}; e.ch = c; return e; }
+};
+
+class Widget {
+public:
+    virtual ~Widget() = default;
+    Rect bounds;
+    int id = 0;                // control id from the dialog template, or 0
+    bool enabled = true, visible = true, focused = false;
+
+    virtual void render(IndexedFramebuffer&, const WidgetStyle&,
+                        const FontAtlas&) const = 0;
+    virtual bool handleEvent(const UiEvent&) { return false; }
+    virtual bool focusable() const { return false; }
+};
+
+// Owns widgets; dispatches events (hit-test + capture + focus) and renders
+// in add-order (later = on top).
+class WidgetGroup {
+public:
+    template <typename W>
+    W* add(std::unique_ptr<W> w) {
+        W* raw = w.get();
+        widgets_.push_back(std::move(w));
+        return raw;
+    }
+    bool handleEvent(const UiEvent& e);
+    void render(IndexedFramebuffer&, const WidgetStyle&, const FontAtlas&) const;
+    Widget* find(int id);
+    Widget* focused();
+    void setFocus(Widget* w);
+
+private:
+    // Topmost visible+enabled widget containing the point, or null. Searches
+    // in reverse add-order so the last-added (on top) widget wins overlaps.
+    Widget* hitTest(int x, int y) const;
+    void moveFocus(int direction);
+    std::vector<std::unique_ptr<Widget>> widgets_;
+    Widget* focused_ = nullptr;
+    Widget* captured_ = nullptr;
+};
+
+}  // namespace cwg2

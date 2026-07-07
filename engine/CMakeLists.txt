@@ -40,7 +40,7 @@ target_include_directories(cwg2_render PUBLIC src)
 target_compile_options(cwg2_render PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2_render PUBLIC cwg2_platform cwg2_assets)
 
-add_library(cwg2_ui src/ui/font_atlas.cpp)
+add_library(cwg2_ui src/ui/font_atlas.cpp src/ui/widget.cpp src/ui/dialog_units.cpp)
 target_include_directories(cwg2_ui PUBLIC src)
 target_compile_options(cwg2_ui PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2_ui PUBLIC cwg2_render)
@@ -70,7 +70,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(Catch2)
 
 enable_testing()
-add_executable(cwg2_tests tests/sanity_test.cpp tests/framebuffer_test.cpp tests/wav_test.cpp tests/lbm_test.cpp tests/corpus_test.cpp tests/table_test.cpp tests/ini_test.cpp tests/pcx_test.cpp tests/gamedata_test.cpp tests/corpus_gamedata_test.cpp tests/game_set_test.cpp tests/blit_test.cpp tests/palette_test.cpp tests/font_atlas_test.cpp)
+add_executable(cwg2_tests tests/sanity_test.cpp tests/framebuffer_test.cpp tests/wav_test.cpp tests/lbm_test.cpp tests/corpus_test.cpp tests/table_test.cpp tests/ini_test.cpp tests/pcx_test.cpp tests/gamedata_test.cpp tests/corpus_gamedata_test.cpp tests/game_set_test.cpp tests/blit_test.cpp tests/palette_test.cpp tests/font_atlas_test.cpp tests/dialog_units_test.cpp tests/widget_test.cpp)
 # cwg2_gamedata and cwg2_ui are the two top-level libs the tests need; cwg2_ui
 # pulls cwg2_render transitively. Both branches PUBLIC-link cwg2_assets (and
 # cwg2_platform); naming each top-level lib once keeps ld from warning about
