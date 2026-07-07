@@ -142,5 +142,97 @@ class TestLint(LintFixture):
         self.assertTrue(any("bad address" in p for p in problems), problems)
 
 
+class TestQuoteVerbatim(LintFixture):
+    def write_strings(self, content):
+        path = os.path.join(self.ann, "strings.txt")
+        with open(path, "w") as f:
+            f.write(content)
+        return path
+
+    def test_quote_verbatim_check_flags_unmatched_quote(self):
+        # evidence quotes "Foo Bar" but strings.txt only has "Foo Baz"
+        self.write("functions.d/x.tsv", HEADER_F +
+                   '00401000\tloader_Thing\tloader\tconfirmed\tstring "Foo Bar" at 00401000\n')
+        strings = self.write_strings('00500000 1 "Foo Baz" 00401000\n')
+        problems = lint(self.ann, strings_txt=strings)
+        self.assertTrue(any("Foo Bar" in p and "strings.txt" in p for p in problems),
+                        problems)
+
+    def test_quote_verbatim_check_passes_matching_quote(self):
+        self.write("functions.d/x.tsv", HEADER_F +
+                   '00401000\tloader_Thing\tloader\tconfirmed\tstring "Foo Baz" at 00401000\n')
+        strings = self.write_strings('00500000 1 "Foo Baz" 00401000\n')
+        problems = lint(self.ann, strings_txt=strings)
+        self.assertEqual([p for p in problems if "Foo Baz" in p], [])
+
+    def test_quote_verbatim_check_covers_globals_evidence(self):
+        self.write("globals.d/x.tsv", HEADER_G +
+                   '004f0000\tg_Thing\tint\tconfirmed\tstring "Bar Qux" nearby\n')
+        strings = self.write_strings('00500000 1 "only this" 004f0000\n')
+        problems = lint(self.ann, strings_txt=strings)
+        self.assertTrue(any("Bar Qux" in p and "strings.txt" in p for p in problems),
+                        problems)
+
+    def test_quote_check_skipped_without_strings_file(self):
+        # CI has no re/export; lint must not require it
+        self.write("functions.d/x.tsv", HEADER_F +
+                   '00401000\tloader_Thing\tloader\tconfirmed\tstring "anything" here\n')
+        problems = lint(self.ann, strings_txt=None)
+        self.assertEqual([p for p in problems if "strings.txt" in p], [])
+
+
+class TestStaleName(LintFixture):
+    def test_stale_name_check_flags_named_addr_referenced_as_fun(self):
+        # comments refer to FUN_00401000 but functions.d names that address
+        self.write("functions.d/x.tsv", HEADER_F +
+                   '00401000\tloader_Thing\tloader\tconfirmed\tevidence here\n')
+        self.write("comments.d/x.tsv", HEADER_C +
+                   "00402000\tplate\tcalls FUN_00401000 for things\n")
+        problems = lint(self.ann)
+        self.assertTrue(any("FUN_00401000" in p and "loader_Thing" in p
+                            for p in problems), problems)
+
+    def test_stale_name_check_allows_unnamed_fun_refs(self):
+        self.write("functions.d/x.tsv", HEADER_F +
+                   "00401000\t\tloader\ttentative\t\n")
+        self.write("comments.d/x.tsv", HEADER_C +
+                   "00402000\tplate\tcalls FUN_00401000 for things\n")
+        problems = lint(self.ann)
+        self.assertEqual([p for p in problems if "FUN_00401000" in p], [])
+
+    def test_stale_name_check_flags_named_global_referenced_as_dat(self):
+        self.write("globals.d/x.tsv", HEADER_G +
+                   "00500000\tg_Thing\tint\tconfirmed\tevidence here\n")
+        self.write("comments.d/x.tsv", HEADER_C +
+                   "00402000\tplate\treads DAT_00500000 each tick\n")
+        problems = lint(self.ann)
+        self.assertTrue(any("DAT_00500000" in p and "g_Thing" in p
+                            for p in problems), problems)
+
+    def test_stale_name_check_allows_unnamed_dat_refs(self):
+        self.write("globals.d/x.tsv", HEADER_G +
+                   "00500000\t\tint\ttentative\t\n")
+        self.write("comments.d/x.tsv", HEADER_C +
+                   "00402000\tplate\treads DAT_00500000 each tick\n")
+        problems = lint(self.ann)
+        self.assertEqual([p for p in problems if "DAT_00500000" in p], [])
+
+    def test_stale_name_check_scans_evidence_fields_too(self):
+        # a stale ref living in an evidence field, not just a comment
+        self.write("functions.d/x.tsv", HEADER_F +
+                   "00401000\tloader_Thing\tloader\tconfirmed\tev\n" +
+                   "00403000\tloader_Other\tloader\tconfirmed\tcalls FUN_00401000\n")
+        problems = lint(self.ann)
+        self.assertTrue(any("FUN_00401000" in p and "loader_Thing" in p
+                            for p in problems), problems)
+
+    def test_stale_name_check_leaves_unnamed_lab_refs_legal(self):
+        # LAB_ addresses that the DB never names must stay legal
+        self.write("comments.d/x.tsv", HEADER_C +
+                   "00402000\tplate\tfalls through to LAB_004afa90\n")
+        problems = lint(self.ann)
+        self.assertEqual([p for p in problems if "LAB_004afa90" in p], [])
+
+
 if __name__ == "__main__":
     unittest.main()

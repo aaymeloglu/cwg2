@@ -40,13 +40,13 @@ address	name	subsystem	confidence	evidence
 00494880	combat_DrlCheckMoraleForRetreat	combat	confirmed	combatrl.c; debug "DRL_combat_rule_check_morale_for_retreat_flee  (1)" 004fa580
 00495ea0	combat_DrlSetupCombatVariables	combat	confirmed	combatrl.c; debug "combat_rule_setup_combat_variables" (shared string, referenced from combatrl.c range - DRL copy)
 00496490	combat_DrlMoveUnitUpToBattleHex	combat	confirmed	combatrl.c; debug "combat_rule_move_unit_up_to_battle_hex" (shared string, referenced from combatrl.c range - DRL copy)
-0048a330	combat_MoveUnitUpIntoBattleHex	combat	confirmed	drlcmbt.c; debug "move_unit_up_into_battle_hex  (1)" 004ef360; combat-display glue walking a unit into the battle hex. NOTE name near-collision: "Into" here vs "To" in combat_MoveUnitUpToBattleHex (00425030 / DRL 00496490) - distinct functions, distinct modules
+0048a330	combat_MoveUnitUpIntoBattleHex	combat	confirmed	drlcmbt.c; debug "move_unit_up_into_battle_hex  (1)" 004ef360; combat-display glue walking a unit into the battle hex. NOTE name near-collision: `Into` here vs `To` in combat_MoveUnitUpToBattleHex (00425030 / DRL 00496490) - distinct functions, distinct modules
 0046a8f0	combat_DrlFpCavDismounted	combat	confirmed	drlform.c; debug "DRL_f_fire_power_cav_dismounted" 004f5c3c; DRL fire-power recompute (reads Num Of Men/Unit Hlth/Weapon Pwr stat block)
 0048aba0		combat	tentative	drlcmbt.c; asserts "do_the_combat (1)"/"Attacking Unit Num = %d"; one of four do_the_combat display/DRL wrappers (0048aba0/0048c510/0048dee0/0048e740)
 0048c510		combat	tentative	drlcmbt.c do_the_combat display/DRL wrapper (asserts do_the_combat/Attacking Unit Num)
 0048dee0		combat	tentative	drlcmbt.c do_the_combat display/DRL wrapper (asserts do_the_combat/Attacking Unit Num)
 0048e740		combat	tentative	drlcmbt.c do_the_combat display/DRL wrapper (asserts do_the_combat/Attacking Unit Num)
-00461ed0		combat	tentative	drlform.c module seed; module holds DRL_f_fire_power_* recompute/display variants (parallel to FORMULA.C), not "formations" as clusters.md guessed
+00461ed0		combat	tentative	drlform.c module seed; module holds DRL_f_fire_power_* recompute/display variants (parallel to FORMULA.C), not `formations` as clusters.md guessed
 00433440		combat	tentative	drllos.c module seed (line-of-sight); path assert D:\Gbcw\Game\drllos.c
 004b4f40	ui_TerrainModDlgApply	ui	probable	terrmod.c (assert s_D__Gbcw_Game_terrmod_c 004fc64c, gCurTerrMod<NUM_TERR_MODS=0x48=72): scenario-editor terrain-mod apply -- reads 5 edit controls into g_TerrainMods[gCurTerrMod] and stamps the selected hex's terrmod-index slot (g_MapHexGrid dword 0x25, 006363d4) with the row index; dialog shell is ui_TerrainModDlg 004b5070. docs/formats/tmd.md, mhx.md field 16
 00498220	combat_WalkMovePathSpendMp	combat	probable	path walker between combatrl.c and pattsupp.c spans: iterates a hex path, per step charges the unit's movement points +0xa0 with the terrain move cost from 00414e30 (cost slot +0x10, fallback +0x18; abort check vs +0x14), then restores/settles +0xa0; callers are newai.c order executors (00438780/00438aa0/00439780..). Evidence for udt.md col 15 = movePoints spend path

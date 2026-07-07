@@ -19,9 +19,14 @@ gitignored Ghidra project — is the durable Stage 3 artifact.
   - `evidence`: **required when `name` is non-empty.** The string xref,
     import call, constant, or docs/formats field-offset match justifying
     the name. Cite addresses where useful.
-  - Quoted strings must `grep -F` against `re/export/strings.txt`
-    verbatim, using its escaped form (`\\` for a literal backslash in
-    paths, `\n` for a newline); put truncation markers outside the quotes.
+  - **Double quotes are reserved for verbatim string-constant citations.**
+    A `"..."` substring in evidence must `grep -F` against
+    `re/export/strings.txt` verbatim, using its escaped form (`\\` for a
+    literal backslash in paths, `\n` for a newline); put truncation markers
+    outside the quotes. Lint enforces this whenever `strings.txt` is present.
+  - Use **backticks** (`` `...` ``) for non-verbatim references — prose
+    fragments, `<...>`-placeholder reconstructions, IFF FourCCs, or a
+    string that does not appear in `strings.txt`. Backticks are not checked.
 - `globals.d/<lane>.tsv` — labeled data. Columns:
   `address  name  type  confidence  evidence` (`type` is a C type or empty).
 - `comments.d/<lane>.tsv` — Ghidra comments. Columns: `address  kind  comment`
