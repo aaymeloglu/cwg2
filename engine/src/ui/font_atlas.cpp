@@ -1,8 +1,18 @@
 #include "ui/font_atlas.h"
 
+#include <cassert>
+
 namespace cwg2 {
 
 namespace {
+
+// The preserve-ink path's italic kerning (FUN_004d5760), single-sourced so the
+// draw and the measure can't disagree: before drawing 'f'/'j'/'y' the pen moves
+// 1px left; after drawing 'f' it moves 1px left again. drawTextPreserve applies
+// these at the pen (guarded on x > 2 as the original does); textWidthPreserve
+// sums them (assuming that guard holds — text not in the leftmost 2px).
+int kernBefore(unsigned char c) { return (c == 'f' || c == 'j' || c == 'y') ? 1 : 0; }
+int kernAfter(unsigned char c) { return c == 'f' ? 1 : 0; }
 
 // Reads one pixel from a sheet copy; out-of-bounds reads count as background
 // (index 0), so a spec whose block runs off the sheet degrades instead of
@@ -33,6 +43,12 @@ int scanGlyphWidth(const std::vector<uint8_t>& px, int stride, int rows, int x,
 }  // namespace
 
 FontAtlas FontAtlas::carve(const IndexedImage& sheet, const CarveSpec& spec) {
+    // The carve arithmetic (and the game's render_RowByteOffset) assumes a
+    // 640-byte row stride; both font sheets are 640x480. A different width would
+    // shear the glyph grid and sheetAt would silently mask the overrun to
+    // background, so fail loudly instead.
+    assert(sheet.width == 640 && "font sheet must be 640px wide (see fonts.md)");
+
     FontAtlas f;
     f.stride_ = sheet.width;
     f.cellWidth_ = spec.cellWidth;
@@ -71,20 +87,6 @@ FontAtlas FontAtlas::carve(const IndexedImage& sheet, const CarveSpec& spec) {
     return f;
 }
 
-namespace {
-
-// Per-char kerning the preserve-ink path applies (FUN_004d5760): 'f' loses 2px
-// of advance (a 1px nudge before the blit and 1px after), 'j' and 'y' lose 1px
-// (nudge before only). The original guards each nudge on pen x > 2; a measure
-// function has no pen, so it assumes that guard holds (text not in the left 2px).
-int preserveKern(unsigned char c) {
-    if (c == 'f') return 2;
-    if (c == 'j' || c == 'y') return 1;
-    return 0;
-}
-
-}  // namespace
-
 int FontAtlas::textWidth(std::string_view s) const {
     int w = 0;
     for (unsigned char c : s) w += glyphs_[c].width;
@@ -95,7 +97,7 @@ int FontAtlas::textWidthPreserve(std::string_view s) const {
     int w = 0;
     for (unsigned char c : s) {
         if (glyphs_[c].width == 0) continue;  // absent glyph: no advance, no kern
-        w += glyphs_[c].width - preserveKern(c);
+        w += glyphs_[c].width - kernBefore(c) - kernAfter(c);
     }
     return w;
 }
@@ -129,8 +131,8 @@ void FontAtlas::drawTextPreserve(IndexedFramebuffer& fb, int x, int y,
     for (unsigned char c : s) {
         const Glyph& g = glyphs_[c];
         if (g.width == 0) continue;  // absent glyph: nothing drawn, no advance
-        // Before-blit kerning: f/j/y shift the pen 1px left (guarded on x > 2).
-        if ((c == 'f' || c == 'j' || c == 'y') && penX > 2) --penX;
+        // Before-blit kerning (guarded on pen x > 2, as the original).
+        if (penX > 2) penX -= kernBefore(c);
         // Blit the full cell (cellWidth wide), keeping each ink pixel's index.
         for (int row = 0; row < cellHeight_; ++row) {
             const int dy = y + row;
@@ -144,8 +146,8 @@ void FontAtlas::drawTextPreserve(IndexedFramebuffer& fb, int x, int y,
             }
         }
         penX += g.width;
-        // After-blit kerning: 'f' shifts 1px left again (guarded on x > 2).
-        if (c == 'f' && penX > 2) --penX;
+        // After-blit kerning (guarded on pen x > 2, as the original).
+        if (penX > 2) penX -= kernAfter(c);
     }
 }
 

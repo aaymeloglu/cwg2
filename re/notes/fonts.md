@@ -62,8 +62,10 @@ pointer (→ draws nothing, advances 0). Two blocks are then filled:
   destination char codes come from the byte list `DAT_004fc078` (a NUL-
   terminated table of high-range codes) rather than being sequential — i.e. it
   scatters accented glyphs to their Latin-1 code points. The shell renders only
-  ASCII, so Task 10 does not need this block, but it is implemented for fidelity
-  where the list is known (see open questions — exact bytes not yet recovered).
+  ASCII, so this block is **not carved in the port** (`FontAtlas::carve` fills
+  only the primary ASCII block); the original behavior is recorded above for when
+  a later stage needs accented text (see open questions — exact bytes not yet
+  recovered).
 
 ### render_BuildFontFixed (004d6480) — fixed-cell digit strips
 
@@ -157,33 +159,42 @@ shell pick is dramatically "smaller" than the other — the names are the plan's
 placeholders; `kMenuFontSpec` is the h8 body font and `kSmallFontSpec` the h9
 row font.
 
-## Exact values that anchor the tests (sheet-independent)
+## Exact values that anchor the tests
+
+### From the decomp (independent of any sheet)
 
 - `kMenuFontSpec` height = **8**, `kSmallFontSpec` height = **9** (the `cellH`
   args above, 0049fa20:20–21).
 - Space advance for both = `(10 >> 2) + 1` = **3** (`FUN_004d5550` space case).
 - Blank non-space cell advance = **2**; printable advances measured, clamped to
-  `cellW` = 10.
+  `cellW` = 10 (`FUN_004d5550`).
 - Primary glyph range = `0x20`…`0x7e`; chars outside it (and outside the
   accented list) have width 0 and draw nothing.
-- **Measured advances, `kMenuFontSpec`** (from the shipped `FONTS.LBM`; these pin
-  the carve *origin* — an off-by-one row/col shift would change them):
-  `'A'`=**8**, `'i'`=**5**, `'W'`=**10**, `'f'`=**5**, `'j'`=**6**, `'y'`=**8**,
-  `'.'`=**4**, `' '`=**3**.
+- Preserve-path kerning is `'f'` −2, `'j'` −1, `'y'` −1 (`FUN_004d5760`), so
+  `textWidthPreserve` < `textWidth` for any string containing f/j/y.
+
+### Measured from the shipped `FONTS.LBM` (sheet-derived)
+
+These read specific pixels of the shipped art, so they double as **carve-origin
+pins** — an off-by-one row/column shift would change them.
+
+- **Measured advances, `kMenuFontSpec`**: `'A'`=**8**, `'i'`=**5**, `'W'`=**10**,
+  `'f'`=**5**, `'j'`=**6**, `'y'`=**8**, `'.'`=**4**, `' '`=**3**. Combined with
+  the kerning above: `textWidthPreserve("f")` = 5−2 = **3**, `"j"` = **5**,
+  `"y"` = **7**.
 - **Baked ink index of `'A'`** (kMenuFontSpec) = **121**. Rendering `'A'` at the
   origin, the topmost row of ink is at glyph-relative `(2,0)` (columns 0–1 are
   blank); `drawTextPreserve` writes index 121 there, `drawText` writes the passed
-  color. Glyph-relative `(0,0)` is background (0). These pin both the carve origin
+  color. Glyph-relative `(0,0)` is background (0). This pins both the carve origin
   and the two draw paths' pixel semantics.
-- **Kerning advances (preserve path)**: `textWidthPreserve("f")` = 5−2 = **3**,
-  `"j"` = 6−1 = **5**, `"y"` = 8−1 = **7**; `textWidthPreserve` < `textWidth` for
-  any string containing f/j/y.
 
 ## Open questions
 
 - **Exact bytes of `DAT_004fc078`** (the accented-char code list) are not in the
-  string export — it's a binary table. Until recovered, the extended block is
-  carved best-effort and the shell (ASCII-only) is unaffected.
+  string export — it's a binary table. The extended block is **not carved in the
+  port**; the original behavior is recorded above. The shell (ASCII-only) is
+  unaffected; recovering the bytes is a prerequisite for any later accented-text
+  need.
 - **`lineAdv` (`desc[2]`) consumer.** Stored by BuildFont, ignored by both
   single-line draw paths. Likely a multi-line/paragraph helper reads it; not yet
   located. Captured in the spec for fidelity but not used by drawText.

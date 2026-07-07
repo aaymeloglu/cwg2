@@ -15,6 +15,11 @@ namespace cwg2 {
 // blit from. Carving rules recovered from render_BuildFont (004d55c0) and the
 // width scanner FUN_004d5550 — see re/notes/fonts.md.
 //
+// Each FontAtlas owns a full copy of its source sheet so its glyph pointers
+// outlive the caller's IndexedImage — simple and lifetime-independent, at the
+// cost of ~300 KB per font. If many fonts ever materialize at once, the escape
+// hatch is a single shared immutable sheet the atlases index into.
+//
 // The game has two text draw paths and this class mirrors both:
 //   drawText / textWidth      → color-override path FUN_004d59c0 / FUN_004d5b70:
 //        every ink pixel (source index != 0) becomes one passed color; copies
@@ -29,12 +34,15 @@ class FontAtlas {
 public:
     // A CarveSpec names one render_BuildFont invocation on a font sheet. Fields
     // mirror that function's args (see re/notes/fonts.md); every shipped call
-    // passes primaryCol == 0.
+    // passes primaryCol == 0. NOTE: carve() currently ignores extCol/extRow/
+    // kNoExtended — the accented-Latin-1 block is not carved in the port (the
+    // shell is ASCII-only; see re/notes/fonts.md). They are kept so a later
+    // stage that needs accented text can wire them up without a spec change.
     struct CarveSpec {
         int primaryCol;    // start column (x) of the printable-ASCII block
         int primaryRow;    // start row (y) of the printable-ASCII block
-        int extCol;        // start column of the accented block, or kNoExtended
-        int extRow;        // start row of the accented block
+        int extCol;        // accented block start column, or kNoExtended (unused)
+        int extRow;        // accented block start row (unused; see note above)
         int cellWidth;     // fixed cell width / max glyph advance
         int cellHeight;    // glyph height and vertical stride
         int lineAdvance;   // stored line-leading hint; unused by drawText
