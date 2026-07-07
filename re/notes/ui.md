@@ -143,7 +143,7 @@ confirmed, 13 corrected, 1 newly pinned (0x7f, which had only a module tag).
 | 0x7e | `ui_TitleSplashDlgProc` | 0041a4c0 | modeless | **title/splash** ✓ ("CIVIL WAR GENERALS II … Copyright 1997"); the startup "hModeless" `DAT_005e1750` | main_WinMain 00434740 |
 
 Note the `DAT_005e1750` "hModeless" handle (skeleton lane) is reused: created by
-main_WinMain at startup (template 0x7e, proc `LAB_0041a4c0`) and re-created
+main_WinMain at startup (template 0x7e, proc `ui_TitleSplashDlgProc` 0041a4c0) and re-created
 several times with different templates/procs — by PROCMAIN (`004d03b0`) as 0x8d
 and 0x9b, and by mainclik (`00417010`) as 0x9e. So the one modeless-dialog slot
 hosts different context panels across game phases.
@@ -340,8 +340,10 @@ Two layers, split across lanes:
 - **Top-level shell dialogs (0x65 main menu, 0x6c Battle Selection, 0xba
   Campaign) have no opener in the decomp.** A grep of `re/export/decomp` for
   `DialogBoxParamA`/`CreateDialogParamA` finds template ids 0x67–0xc4 but
-  **never 0x65/0x6c/0xba**; `CreateDialogParamA` is called exactly once, by
-  `main_WinMain` for the 0x7e splash. So the "Game Start Dialog" (0x65) proc
+  **never 0x65/0x6c/0xba**; `main_WinMain`'s only `CreateDialogParamA` opener is
+  the 0x7e splash; the other six `CreateDialogParamA` sites open
+  0x7f/0x82/0x8d/0x94/0x9b/0x9e — none of them 0x65/0x6c/0xba. So the "Game Start
+  Dialog" (0x65) proc
   cannot be identified from a call site — these DLGTEMPLATEs appear to be
   **unused/vestigial resources**, and the live shell flow runs through the 0x7e
   splash + the phase-driven in-engine screens routed by `ui_GenericPanelWndProc`
