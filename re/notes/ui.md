@@ -116,7 +116,7 @@ suffix is deliberately reserved here and left unused so the two never collide.
 **Screen names now PINNED** by the PE resource dump — the "screen guess" column
 below is replaced with the real resource title (see
 [resources.md](resources.md), which reconciles every guess). 5 guesses
-confirmed, 14 corrected.
+confirmed, 13 corrected, 1 newly pinned (0x7f, which had only a module tag).
 
 | template | proc (LAB_) | kind | pinned screen (resources.md) | opened from |
 |---|---|---|---|---|

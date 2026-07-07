@@ -54,7 +54,8 @@ title contradicts the guess. Template id is the 2nd argument to
 | 0xc3 (195) | unit-selection dialog | **(untitled)** — "Waiting for player to join..." + Cancel | CORRECTED — MP wait dialog. MP = out of scope. |
 | 0xc4 (196) | unit-selection dialog | **Name Game** | CORRECTED — name-the-game prompt (Edit + OK/Cancel) |
 
-**Score:** 5 confirmed (0x76, 0x7c, 0x7e, 0x8d, 0x9b), 14 corrected. The
+**Score:** 5 confirmed (0x76, 0x7c, 0x7e, 0x8d, 0x9b), 13 corrected, 1 newly
+pinned (0x7f had only a module tag, `DIALOG.C`, not a real screen guess). The
 corrections mostly reflect that `ui.md`'s guesses came from the *opening proc's*
 module, which is often a generic dispatcher (`state_ProcessMenuCommand`
 004d03b0) that opens many unrelated dialogs — so module neighborhood was a weak

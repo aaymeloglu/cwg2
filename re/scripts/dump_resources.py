@@ -64,25 +64,6 @@ CONTROL_CLASS_ORDINALS = {
     0x0085: "ComboBox",
 }
 
-# Common window/dialog style bits, decoded for readability.
-STYLE_BITS = [
-    (0x80000000, "WS_POPUP"),
-    (0x40000000, "WS_CHILD"),
-    (0x10000000, "WS_VISIBLE"),
-    (0x08000000, "WS_DISABLED"),
-    (0x00800000, "WS_VSCROLL"),
-    (0x00400000, "WS_HSCROLL"),
-    (0x00C00000, "WS_CAPTION"),
-    (0x00080000, "WS_SYSMENU"),
-    (0x00040000, "WS_THICKFRAME"),
-    (0x00020000, "WS_MINIMIZEBOX"),
-    (0x00010000, "WS_GROUP"),
-    (0x00010000, "WS_MAXIMIZEBOX"),
-    (0x01000000, "WS_CLIPCHILDREN"),
-    (0x02000000, "WS_CLIPSIBLINGS"),
-    (0x00010000, "WS_TABSTOP"),
-]
-
 # Dialog-specific style bits (DS_*), overlap the low WORD.
 DS_SETFONT = 0x40
 DS_STYLES = [
@@ -95,13 +76,9 @@ DS_STYLES = [
     (0x0800, "DS_CENTER"),
 ]
 
-# Menu flags (MF_*).
-MF_GRAYED = 0x0001
-MF_DISABLED = 0x0002
-MF_CHECKED = 0x0008
+# Menu flags (MF_*). Only these two steer the tree walk; the rest are decoded
+# for display via MF_SEPARATOR_FLAGS below.
 MF_POPUP = 0x0010
-MF_MENUBARBREAK = 0x0020
-MF_MENUBREAK = 0x0040
 MF_END = 0x0080
 MF_SEPARATOR_FLAGS = [
     (0x0001, "GRAYED"),
@@ -229,9 +206,9 @@ def parse_dialog(data):
     out.append("windowClass: %s" % (cls or "(none)"))
     out.append("title: %r" % title)
 
-    has_font = bool(style & DS_SETFONT) or (
-        is_ex and (style & 0x40 or style & 0x2000)
-    )
+    # DS_SETFONT (0x40) is the font indicator for both DLGTEMPLATE and
+    # DLGTEMPLATEEX (DS_SHELLFONT sets the same bit).
+    has_font = bool(style & DS_SETFONT)
     if has_font:
         pt = r.word()
         if is_ex:
@@ -418,8 +395,12 @@ def main(exe_path, out_dir):
     counts = {}
 
     for type_entry in pe.DIRECTORY_ENTRY_RESOURCE.entries:
-        type_id = type_entry.id
-        type_name = RT_NAMES.get(type_id) or ("TYPE_%s" % type_id)
+        # A resource type is a numeric RT_* id or (rarely) a named custom type.
+        type_id, type_label = _entry_id(type_entry)
+        if type_id is not None:
+            type_name = RT_NAMES.get(type_id) or ("TYPE_%s" % type_id)
+        else:
+            type_name = type_label  # named custom type — use its name verbatim
 
         for name_entry in type_entry.directory.entries:
             res_id, res_label = _entry_id(name_entry)
@@ -452,13 +433,15 @@ def main(exe_path, out_dir):
                     body = "%s id=%s  size=%d bytes" % (
                         type_name, res_label, size)
                     fname = "%s_%s.txt" % (type_name.lower(), res_label)
+
+                header = "# %s  id=%s  (%d bytes)\n\n" % (
+                    type_name, res_label, size)
+                with open(os.path.join(out_dir, fname), "w",
+                          encoding="utf-8") as fh:
+                    fh.write(header + body + "\n")
             except Exception as exc:  # noqa: BLE001 - loud per-resource failure
                 print("FAIL %s id=%s: %r" % (type_name, res_label, exc))
                 continue
-
-            header = "# %s  id=%s  (%d bytes)\n\n" % (type_name, res_label, size)
-            with open(os.path.join(out_dir, fname), "w") as fh:
-                fh.write(header + body + "\n")
 
     print("dumped resources by type:")
     for name in sorted(counts):
