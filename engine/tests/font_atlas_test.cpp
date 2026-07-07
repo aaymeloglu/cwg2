@@ -41,11 +41,28 @@ TEST_CASE("carve produces glyphs with sane metrics") {
     REQUIRE(f.glyphWidth(' ') == 3);
     REQUIRE(f.spacing() == 0);  // advance gap is baked into glyph widths
 
-    REQUIRE(f.glyphWidth('A') > 0);
+    // Exact measured advances (fonts.md "Measured advances"): these pin the
+    // carve ORIGIN — an off-by-one row/column shift would change them.
+    REQUIRE(f.glyphWidth('A') == 8);
+    REQUIRE(f.glyphWidth('i') == 5);
+    REQUIRE(f.glyphWidth('W') == 10);
+    REQUIRE(f.glyphWidth('i') < f.glyphWidth('W'));  // proportional, not fixed
     REQUIRE(f.glyphWidth('A') <= kMenuFontSpec.cellWidth);  // clamped to cell
     // No separate spacing: textWidth is the plain sum of glyph advances.
     REQUIRE(f.textWidth("AB") ==
             f.glyphWidth('A') + f.glyphWidth('B') + f.spacing());
+}
+
+TEST_CASE("carve origin is pinned by a known ink pixel") {
+    auto sheet = loadLbm(corpusFontsLbmOrSkip());
+    FontAtlas f = FontAtlas::carve(sheet, kMenuFontSpec);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+    f.drawText(fb, 0, 0, "A", 200);
+    // 'A' has its top-row ink at glyph-relative (2,0); columns 0-1 are blank
+    // (fonts.md). A shifted origin would move or blank this pixel.
+    REQUIRE(fb.pixel(2, 0) == 200);
+    REQUIRE(fb.pixel(0, 0) == 0);
 }
 
 TEST_CASE("small font has its own recovered height") {
@@ -84,6 +101,40 @@ TEST_CASE("drawText paints only the passed color and leaves background clear") {
             uint8_t p = fb.pixel(x, y);
             REQUIRE((p == 7 || p == 200));
         }
+}
+
+TEST_CASE("drawTextPreserve keeps the baked sheet index and differs from override") {
+    auto sheet = loadLbm(corpusFontsLbmOrSkip());
+    FontAtlas f = FontAtlas::carve(sheet, kMenuFontSpec);
+
+    IndexedFramebuffer pres;
+    pres.clear(0);
+    f.drawTextPreserve(pres, 0, 0, "A");
+    // Exact: 'A' ink is baked as palette index 121 (fonts.md). Preserve writes
+    // that source index verbatim, not a recolor.
+    REQUIRE(pres.pixel(2, 0) == 121);
+    REQUIRE(pres.pixel(0, 0) == 0);  // background stays transparent
+
+    IndexedFramebuffer ovr;
+    ovr.clear(0);
+    f.drawText(ovr, 0, 0, "A", 200);
+    // Same glyph, same pixel: the two paths disagree (baked 121 vs override 200).
+    REQUIRE(ovr.pixel(2, 0) == 200);
+    REQUIRE(pres.pixel(2, 0) != ovr.pixel(2, 0));
+}
+
+TEST_CASE("preserve-ink kerning shortens the advance for f/j/y") {
+    auto sheet = loadLbm(corpusFontsLbmOrSkip());
+    FontAtlas f = FontAtlas::carve(sheet, kMenuFontSpec);
+
+    // Exact kerning (fonts.md): 'f' -2, 'j' -1, 'y' -1; other chars unchanged.
+    REQUIRE(f.textWidthPreserve("f") == f.glyphWidth('f') - 2);
+    REQUIRE(f.textWidthPreserve("j") == f.glyphWidth('j') - 1);
+    REQUIRE(f.textWidthPreserve("y") == f.glyphWidth('y') - 1);
+    REQUIRE(f.textWidthPreserve("A") == f.glyphWidth('A'));  // no kern
+    // The color path does not kern, so it is wider on a kerned string.
+    REQUIRE(f.textWidthPreserve("fjy") < f.textWidth("fjy"));
+    REQUIRE(f.textWidth("fjy") == f.textWidthPreserve("fjy") + 4);  // 2+1+1
 }
 
 TEST_CASE("textWidth of empty string is zero; unknown glyphs fall back") {

@@ -71,9 +71,32 @@ FontAtlas FontAtlas::carve(const IndexedImage& sheet, const CarveSpec& spec) {
     return f;
 }
 
+namespace {
+
+// Per-char kerning the preserve-ink path applies (FUN_004d5760): 'f' loses 2px
+// of advance (a 1px nudge before the blit and 1px after), 'j' and 'y' lose 1px
+// (nudge before only). The original guards each nudge on pen x > 2; a measure
+// function has no pen, so it assumes that guard holds (text not in the left 2px).
+int preserveKern(unsigned char c) {
+    if (c == 'f') return 2;
+    if (c == 'j' || c == 'y') return 1;
+    return 0;
+}
+
+}  // namespace
+
 int FontAtlas::textWidth(std::string_view s) const {
     int w = 0;
     for (unsigned char c : s) w += glyphs_[c].width;
+    return w;
+}
+
+int FontAtlas::textWidthPreserve(std::string_view s) const {
+    int w = 0;
+    for (unsigned char c : s) {
+        if (glyphs_[c].width == 0) continue;  // absent glyph: no advance, no kern
+        w += glyphs_[c].width - preserveKern(c);
+    }
     return w;
 }
 
@@ -96,6 +119,33 @@ void FontAtlas::drawText(IndexedFramebuffer& fb, int x, int y,
             }
         }
         penX += g.width;
+    }
+}
+
+void FontAtlas::drawTextPreserve(IndexedFramebuffer& fb, int x, int y,
+                                 std::string_view s) const {
+    const int rows = static_cast<int>(sheet_.size() / (stride_ ? stride_ : 1));
+    int penX = x;
+    for (unsigned char c : s) {
+        const Glyph& g = glyphs_[c];
+        if (g.width == 0) continue;  // absent glyph: nothing drawn, no advance
+        // Before-blit kerning: f/j/y shift the pen 1px left (guarded on x > 2).
+        if ((c == 'f' || c == 'j' || c == 'y') && penX > 2) --penX;
+        // Blit the full cell (cellWidth wide), keeping each ink pixel's index.
+        for (int row = 0; row < cellHeight_; ++row) {
+            const int dy = y + row;
+            if (dy < 0 || dy >= IndexedFramebuffer::kHeight) continue;
+            for (int col = 0; col < cellWidth_; ++col) {
+                const int dx = penX + col;
+                if (dx < 0 || dx >= IndexedFramebuffer::kWidth) continue;
+                const uint8_t src =
+                    sheetAt(sheet_, stride_, rows, g.srcX + col, g.srcY + row);
+                if (src != 0) fb.putPixel(dx, dy, src);
+            }
+        }
+        penX += g.width;
+        // After-blit kerning: 'f' shifts 1px left again (guarded on x > 2).
+        if (c == 'f' && penX > 2) --penX;
     }
 }
 

@@ -12,15 +12,19 @@ namespace cwg2 {
 
 // One carved bitmap font: per-glyph rects and drawn widths sliced from a font
 // sheet (fonts.lbm / font5.lbm), plus a private copy of the sheet pixels to
-// blit from. Carving rules recovered from render_BuildFont (004d55c0), the
-// width scanner FUN_004d5550, and the color-override draw path FUN_004d59c0 /
-// FUN_004d5b70 — see re/notes/fonts.md.
+// blit from. Carving rules recovered from render_BuildFont (004d55c0) and the
+// width scanner FUN_004d5550 — see re/notes/fonts.md.
 //
-// drawText paints every ink pixel (source index != 0) as one palette color and
-// leaves index-0 pixels transparent, matching the game's color-override text
-// path. Inter-glyph spacing is baked into each glyph's advance by the scanner
-// (a +1px trailing gap), so textWidth is the plain sum of glyph widths and
-// spacing() is 0.
+// The game has two text draw paths and this class mirrors both:
+//   drawText / textWidth      → color-override path FUN_004d59c0 / FUN_004d5b70:
+//        every ink pixel (source index != 0) becomes one passed color; copies
+//        the measured glyphWidth; no kerning; advance = sum of glyph widths.
+//   drawTextPreserve /        → preserve-ink path FUN_004d5760 / FUN_004d5970:
+//     textWidthPreserve          ink pixels keep their baked sheet index; copies
+//        the full cell width; applies f/j/y italic kerning. This is the game's
+//        DEFAULT in-frame text path (message bar, reports, weapons panel).
+// Both leave index-0 pixels transparent. Inter-glyph spacing is baked into each
+// glyph's advance by the scanner (a +1px trailing gap), so spacing() is 0.
 class FontAtlas {
 public:
     // A CarveSpec names one render_BuildFont invocation on a font sheet. Fields
@@ -49,13 +53,28 @@ public:
     int height() const { return cellHeight_; }
     int spacing() const { return 0; }  // advance gap is baked into glyph widths
     int glyphWidth(unsigned char ch) const { return glyphs_[ch].width; }
-    int textWidth(std::string_view s) const;
 
-    // Draws s with its top-left at (x, y). Every ink pixel becomes `color`;
-    // background (index 0) stays transparent. Pixels outside the framebuffer
-    // are clipped. Unknown glyphs (width 0) draw nothing and advance nothing.
+    // Advance of s under each draw path. textWidth is the plain sum of glyph
+    // widths (color-override path). textWidthPreserve subtracts the f/j/y
+    // kerning (preserve-ink path): 'f' -2, 'j' -1, 'y' -1 per occurrence,
+    // assuming the pen is past x=2 (true for any normal layout).
+    int textWidth(std::string_view s) const;
+    int textWidthPreserve(std::string_view s) const;
+
+    // Color-override draw (FUN_004d59c0): every ink pixel becomes `color`,
+    // background (index 0) stays transparent, copying the measured glyph width;
+    // no kerning. Pixels outside the framebuffer are clipped; unknown glyphs
+    // (width 0) draw nothing and advance nothing.
     void drawText(IndexedFramebuffer& fb, int x, int y, std::string_view s,
                   uint8_t color) const;
+
+    // Preserve-ink draw (FUN_004d5760), the game's default in-frame text path:
+    // ink pixels keep their baked sheet index (no recolor), copying the full
+    // cell; f/j/y are kerned 1px left before drawing (and 'f' 1px after) when
+    // the pen is past x=2. Background stays transparent; clipping and unknown-
+    // glyph handling as drawText.
+    void drawTextPreserve(IndexedFramebuffer& fb, int x, int y,
+                          std::string_view s) const;
 
 private:
     struct Glyph {

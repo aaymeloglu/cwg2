@@ -98,41 +98,64 @@ then dispatches on the color argument. `color < 0` (`0xffffffff`) →
 and `desc[c+3]` (advance), blit one glyph, and advance the pen by the glyph
 width. Row/height come from `desc[1]`; line wrap advances y by `desc[1]`.
 
-- **Preserve-ink** (`FUN_004d5970`): copies the whole `cellW × cellH` cell;
-  where source `!= 0`, dest = **source index** (keeps the art's baked color).
-  Adds italic kerning: chars `'f'`(0x66), `'j'`(0x6a), `'y'`(0x79) nudge the pen
-  1px left before drawing (and `'f'` 1px after). The message bar
-  (`input_DrawMsgBarText` 0042acc0) and the battle-report screen
-  (0048fb20) use this path.
-- **Color-override** (`FUN_004d5b70`): copies `glyphWidth × cellH`; where source
-  `!= 0`, dest = **the passed color**. **No** f/j/y kerning. This is the
-  semantics Task 10's `FontAtlas::drawText(fb, x, y, s, color)` implements.
+- **Preserve-ink** (`FUN_004d5760` → per-glyph `FUN_004d5970`): copies the whole
+  `cellW × cellH` cell; where source `!= 0`, dest = **source index** (keeps the
+  art's baked color). Applies italic kerning, exact rule re-read from the decomp:
+  for each char, **before** the blit, if the char is `'f'`(0x66), `'j'`(0x6a), or
+  `'y'`(0x79) **and the pen x > 2**, nudge the pen 1px left; then blit and advance
+  by the glyph width; then **after** the advance, if the char is `'f'` **and pen
+  x > 2**, nudge 1px left again. Net advance: `'f'` −2, `'j'` −1, `'y'` −1, all
+  else 0 — so the preserve walk's total advance is **shorter** than `Σ width`
+  when the string contains f/j/y. This is the path the message bar
+  (`input_DrawMsgBarText` 0042acc0), the battle-report screen (0048fb20), and the
+  weapons panel (004ceb10 — 14 preserve-ink draws, zero override) use; it is the
+  **default in-frame text path**. → `FontAtlas::drawTextPreserve` /
+  `textWidthPreserve` (the `> 2` guard is assumed true, i.e. text not placed in
+  the leftmost 2px — true for any normal layout).
+- **Color-override** (`FUN_004d59c0` → per-glyph `FUN_004d5b70`): copies
+  `glyphWidth × cellH`; where source `!= 0`, dest = **the passed color**. **No**
+  f/j/y kerning, so advance = `Σ width`. → `FontAtlas::drawText(fb, x, y, s,
+  color)` / `textWidth`.
 
-So drawText's `color` argument means: paint every ink pixel of the glyph as that
-one palette index; leave index-0 pixels untouched (transparent).
+So the two draw methods differ in three ways: preserve keeps the sheet's baked
+index vs. override paints one color; preserve copies the full `cellW` cell vs.
+override copies only the measured `glyphWidth`; preserve kerns f/j/y vs. override
+does not. Both leave index-0 pixels transparent.
 
 ## Fonts the shell uses
 
-`render_LoadFonts` builds 22 descriptors (14 from the main sheet, 7 from the alt
-sheet, plus the 6 fixed digit strips). Frequency of use across the decomp
-(callers of the draw entry, excluding `render_LoadFonts` itself) picks out the
-two general-purpose text fonts, both from the main sheet:
+`render_LoadFonts` (0049fa20:20–41) builds **22 descriptors**: **9 proportional
+`render_BuildFont` on the main sheet** (lines 20, 21, 28–34), **6
+`render_BuildFontFixed` digit strips on the main sheet** (lines 22–27), and **7
+proportional `render_BuildFont` on the alt sheet** (lines 35–41). (Recounted from
+the decomp — an earlier draft mis-tallied this.)
+
+**Font-selection confidence — a heuristic, to reconfirm.** The two picks below
+come from a *global* call-frequency scan of the draw-entry callers, which is
+dominated by **battle-phase** surfaces, not the shell. Specifically: the message
+bar (`input_DrawMsgBarText` 0042acc0) and battle-report paint (0048fb20) are
+in-battle; the 004ccbf0 / 004ccc50 / 004cccc0 / 004ceb10 cluster is the
+**pc_weap.c weapons panel** (phase 0x3da), **not** the 0x3d6–0x3e4 shell router.
+So these are the game's general-purpose UI text fonts, and are a reasonable
+default for the shell, but the specific shell-screen tie is **unconfirmed** —
+**reconfirm when Tasks 17–19 build the menu/scenario/campaign screens** by
+reading which descriptor those states' paint paths pass.
 
 - **`DAT_005f28d4`** — the dominant UI/body font, 29 call sites. Built by
   `render_BuildFont(g_FontSheetMain, 0, 0, 300, 8, cellW=10, cellH=8, lineAdv=10)`
-  (0049fa20:20). Used by the message bar and the battle-report labels. →
-  **`kMenuFontSpec`**.
-- **`DAT_005e0660`** — the list/widget-row font, 16 call sites (the widget text
-  cluster 004ccbf0 / 004ccc50 / 004cccc0 / 004ceb10). Built by
+  (0049fa20:20). → **`kMenuFontSpec`**.
+- **`DAT_005e0660`** — the list/panel-row font, 16 call sites. Built by
   `render_BuildFont(g_FontSheetMain, 0, 0x23, 300, 0x2c, cellW=10, cellH=9,
   lineAdv=9)` (0049fa20:21). → **`kSmallFontSpec`**.
 
 The remaining main-sheet `BuildFont` descriptors are same-size color variants of
-these (the sheet bakes the color and the preserve-ink path copies it); the alt
-sheet holds the big heading fonts (cellH 15–17). Task 12/17+ can add specs for
-those as heading needs arise. Note neither shell font is dramatically "smaller"
-than the other — the names are the plan's placeholders; `kMenuFontSpec` is the
-h8 body font and `kSmallFontSpec` is the h9 list font.
+these (the sheet bakes the color and the preserve-ink path copies it). **Big
+fonts live on both sheets**, not just the alt: the main sheet builds cellH 14
+(line 28), 15 (lines 32, 33); the alt sheet builds cellH 15–17 (lines 35–41).
+Task 12/17+ can add specs for those heading fonts as needs arise. Note neither
+shell pick is dramatically "smaller" than the other — the names are the plan's
+placeholders; `kMenuFontSpec` is the h8 body font and `kSmallFontSpec` the h9
+row font.
 
 ## Exact values that anchor the tests (sheet-independent)
 
@@ -143,6 +166,18 @@ h8 body font and `kSmallFontSpec` is the h9 list font.
   `cellW` = 10.
 - Primary glyph range = `0x20`…`0x7e`; chars outside it (and outside the
   accented list) have width 0 and draw nothing.
+- **Measured advances, `kMenuFontSpec`** (from the shipped `FONTS.LBM`; these pin
+  the carve *origin* — an off-by-one row/col shift would change them):
+  `'A'`=**8**, `'i'`=**5**, `'W'`=**10**, `'f'`=**5**, `'j'`=**6**, `'y'`=**8**,
+  `'.'`=**4**, `' '`=**3**.
+- **Baked ink index of `'A'`** (kMenuFontSpec) = **121**. Rendering `'A'` at the
+  origin, the topmost row of ink is at glyph-relative `(2,0)` (columns 0–1 are
+  blank); `drawTextPreserve` writes index 121 there, `drawText` writes the passed
+  color. Glyph-relative `(0,0)` is background (0). These pin both the carve origin
+  and the two draw paths' pixel semantics.
+- **Kerning advances (preserve path)**: `textWidthPreserve("f")` = 5−2 = **3**,
+  `"j"` = 6−1 = **5**, `"y"` = 8−1 = **7**; `textWidthPreserve` < `textWidth` for
+  any string containing f/j/y.
 
 ## Open questions
 
