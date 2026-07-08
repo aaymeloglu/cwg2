@@ -95,3 +95,29 @@ TEST_CASE("skinned ListBox: wheel scrolls, thumbRect empty only when the list fi
     CHECK(t.w == WellListSkin::kThumbW);
     CHECK(t.h >= WellListSkin::kThumbMinH);
 }
+
+// Regression pin (Task 22 FIX: scrollbar-thumb): the parchment thumb must sit in
+// the baked STARTJ channel, NOT on the well's right frame border, and must travel
+// only between the baked arrow boxes. These are concrete geometry asserts so the
+// thumb can't silently drift back onto the frame or over an arrow box.
+TEST_CASE("ParchmentListSkin thumb sits in the baked channel, clear of the arrow boxes") {
+    auto skin = makeSkin();
+    // Channel x: the thumb's right edge is kChannelRightInset (13) px in from the
+    // well's right edge, kThumbW (10) wide, so thumbX == right - 23 (== x216 for
+    // the historical well). This is the assert that catches a drift back to the
+    // frame border, where the pre-fix thumb (x223, on the border) landed.
+    const Rect top = skin.thumbRect(kWell, /*items=*/30, /*top=*/0, /*visible=*/9);
+    CHECK(top.x == kWell.x + kWell.w - 23);
+    CHECK(top.x + top.w == kWell.x + kWell.w -
+                               ParchmentListSkin::kChannelRightInset);
+    // At topIndex 0 the thumb sits at the track top, below the up-arrow box.
+    CHECK(top.y == kWell.y + ParchmentListSkin::kTrackTopInset);
+
+    // At the max topIndex the thumb bottoms out exactly at the track bottom —
+    // b.y + (b.h - kTrackBotInset) == y227, one px above the down-arrow box (y228),
+    // never over it.
+    const int maxTop = 30 - 9;
+    const Rect bot = skin.thumbRect(kWell, /*items=*/30, maxTop, /*visible=*/9);
+    CHECK(bot.y + bot.h == kWell.y + kWell.h - ParchmentListSkin::kTrackBotInset);
+    CHECK(bot.y + bot.h == 227);
+}

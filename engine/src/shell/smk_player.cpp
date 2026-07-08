@@ -28,9 +28,20 @@ namespace {
 
 // Aspect-preserving destination rect that fits vw×vh centered in the renderer's
 // output — letterboxes (bars) rather than stretching the movie.
+//
+// The dst must be sized in the coordinate space RenderCopy will interpret it in.
+// The shell sets a 640x480 logical size on this shared renderer (so its 640x480
+// framebuffer fills the HIGHDPI drawable and no green strip shows); while that is
+// set, RenderCopy scales the dst from LOGICAL coords up to the drawable. Sizing
+// off the physical output (SDL_GetRendererOutputSize) would then be rescaled a
+// second time and the movie would render at scale× and clip to the top-left. So
+// letterbox within the logical size when one is set, and fall back to the
+// physical output only when it isn't (RenderGetLogicalSize yields 0,0 — e.g. a
+// bare renderer with no logical size, as in tests).
 SDL_Rect letterbox(SDL_Renderer* renderer, int vw, int vh) {
     int ow = 0, oh = 0;
-    SDL_GetRendererOutputSize(renderer, &ow, &oh);
+    SDL_RenderGetLogicalSize(renderer, &ow, &oh);
+    if (ow == 0 || oh == 0) SDL_GetRendererOutputSize(renderer, &ow, &oh);
     const double s = std::min(double(ow) / vw, double(oh) / vh);
     const int dw = int(vw * s), dh = int(vh * s);
     return SDL_Rect{(ow - dw) / 2, (oh - dh) / 2, dw, dh};
