@@ -118,7 +118,10 @@ bool ListBox::handleEvent(const UiEvent& e) {
                     moveSelection(selected_ < 0 ? 0 : selected_ - visibleRows(), true);
                     return true;
                 case UiKey::Enter:
-                    if (selected_ >= 0 && onActivate) onActivate(selected_);
+                    // Activation is discrete: a held Enter must not re-fire it,
+                    // matching Button/Checkbox. Latent today (no live onActivate
+                    // consumer) but keeps the widget correct for a future one.
+                    if (!e.isRepeat && selected_ >= 0 && onActivate) onActivate(selected_);
                     return true;
                 default: return false;
             }

@@ -135,14 +135,21 @@ void LoadSaveShellScreen::resolveColors(AppContext& ctx) {
 
 void LoadSaveShellScreen::listSaves(AppContext& ctx) {
     // Scan saveDir() for *.SAV files; the list shows their stems (the DOS-8.3
-    // save name). A missing directory is not an error here — you simply have no
-    // saved games — so directory_iterator's error_code path leaves saves_ empty
-    // rather than raising a notice (unlike the scenario corpus, whose absence is
-    // a real misconfiguration). Actual load/delete is Stage 8.
-    std::error_code ec;
-    for (const auto& entry :
-         std::filesystem::directory_iterator(ctx.paths.saveDir(), ec)) {
-        if (isSaveFile(entry)) saves_.push_back(entry.path().stem().string());
+    // save name). The WHOLE scan is wrapped, not just the constructor: a missing
+    // dir AND a mid-scan filesystem error (directory_iterator's operator++ is the
+    // throwing overload) must degrade to an empty list, never escape enter()
+    // during a phase transition — the never-crash invariant (mirrors the
+    // whole-loop try/catch in game_set.cpp's lister). An empty/absent save dir is
+    // not an error here — you simply have no saved games — so no notice, unlike a
+    // missing scenario corpus, which is a real misconfiguration. Load/delete is
+    // Stage 8.
+    try {
+        for (const auto& entry :
+             std::filesystem::directory_iterator(ctx.paths.saveDir())) {
+            if (isSaveFile(entry)) saves_.push_back(entry.path().stem().string());
+        }
+    } catch (const std::exception&) {
+        saves_.clear();  // degrade a partial or failed scan to an empty list
     }
     std::sort(saves_.begin(), saves_.end());
     saves_.erase(std::unique(saves_.begin(), saves_.end()), saves_.end());
@@ -202,7 +209,10 @@ void LoadSaveShellScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
                 ctx.screens->requestPhase(ctx.screens->previousPhase());
                 return;
             case UiKey::Enter:  // = LOAD (Stage 8 boundary)
-                if (loadEnabled()) boundaryNotice(ctx);
+                // Discrete activation: ignore a held Enter's auto-repeat. (The
+                // modal notice also swallows repeats once open, but guard here
+                // too, matching the Button/Checkbox/notice idiom.)
+                if (!e.isRepeat && loadEnabled()) boundaryNotice(ctx);
                 return;
             // Vertical keys drive the list. With nothing selected the first move
             // lands on the top row (standard list behaviour); the low bound is

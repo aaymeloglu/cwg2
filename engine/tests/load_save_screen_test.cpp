@@ -192,6 +192,21 @@ TEST_CASE("Delete with a selection notifies and deletes no file") {
     CHECK(s.saveCount() == 2);
 }
 
+TEST_CASE("a held Enter's auto-repeat does not re-raise the Stage 8 notice") {
+    Harness h;
+    TempDir dir("loadsave_enter_repeat");
+    seedSaves(h, dir);
+    LoadSaveShellScreen s;
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, rowClick(0));  // a selection makes Load live
+
+    h.rec.noticeShown = false;
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter, /*shift=*/false, /*isRepeat=*/true));
+    CHECK_FALSE(h.rec.noticeShown);  // repeat is inert
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter, /*shift=*/false, /*isRepeat=*/false));
+    CHECK(h.rec.noticeShown);        // genuine press raises the boundary notice
+}
+
 TEST_CASE("Load/Delete with no selection do nothing") {
     Harness h;
     TempDir dir("loadsave_noselect");

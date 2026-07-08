@@ -48,6 +48,17 @@ TEST_CASE("PageDown/PageUp move by a page; Enter activates selection") {
     REQUIRE(act == 3);
 }
 
+TEST_CASE("a held Enter's auto-repeat does not re-activate the selection") {
+    auto lb = make(20, 8);
+    lb.setSelected(3);
+    int calls = 0;
+    lb.onActivate = [&](int) { ++calls; };
+    lb.handleEvent(UiEvent::key(UiKey::Enter, /*shift=*/false, /*isRepeat=*/false));
+    lb.handleEvent(UiEvent::key(UiKey::Enter, /*shift=*/false, /*isRepeat=*/true));
+    lb.handleEvent(UiEvent::key(UiKey::Enter, /*shift=*/false, /*isRepeat=*/true));
+    CHECK(calls == 1);  // genuine press only; repeats are consumed but inert
+}
+
 TEST_CASE("double-click fires onActivate") {
     auto lb = make(5, 8);
     int act = -1;
