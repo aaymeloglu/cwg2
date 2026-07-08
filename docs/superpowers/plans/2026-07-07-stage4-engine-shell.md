@@ -2124,6 +2124,35 @@ git commit -m "feat: intro movie sequence (skippable) + title screen with palett
 
 ---
 
+## CAPTURE RESCOPE (2026-07-08) — read before Tasks 17–21
+
+The Task 1 oracle capture (re/notes/shellflow.md — AUTHORITATIVE, wins over
+everything below) rewrote the screen tasks' ground truth:
+
+- **There is no separate title screen.** TITLE.LBM + six overlay buttons
+  (LOAD SAVED GAME · CAMPAIGNS · BATTLES / MULTI PLAYER · EDITOR · QUIT) IS
+  the main menu. A multi-page CREDITS screen sits between the intro movies
+  and the menu (Task 16b builds it; TitleScreen is replaced).
+- **Task 17** builds MainMenuScreen from TITLE.LBM + buttons per shellflow
+  row 3 — NOT from template 0x7e/0x65 (both were dialog red herrings).
+  Cursor: hand default, SWORD on button hover. MULTI PLAYER/EDITOR disabled.
+- **Tasks 18/19 are parchment IN-ENGINE screens, not Win95 dialogs**
+  (shellflow rows 5–6): full-screen parchment art with gold list wells,
+  army-flag pickers, instruction panel, OPTIONS/BACK/START, bottom status
+  bar. Hunt PICS for the background LBMs; draw list text/flags/status over
+  them. Win95Style does NOT apply; reuse widget logic with screen-specific
+  drawing (or a ParchmentStyle). The plan's template-0x9b-derived layout
+  below is superseded.
+- **Task 20 (Options) stays a Win95Style dialog** (the one genuine Win32
+  dialog, template 0xbe) but is opened from the battle/campaign screens'
+  OPTIONS button, NOT the main menu. Control set + captured defaults:
+  shellflow row 7 (note the pre-battle greyed groups).
+- **Task 21 (load/save)** is the wood "Load a Game" panel over the menu art
+  (shellflow row 8): name field + gold list, Delete/Back/Load.
+- Music: one looping track across credits/menu/select screens (identify the
+  file from the music table at Task 17; ear-check at fidelity). Transitions:
+  hard cuts. No palette cycling in the shell.
+
 ### Task 17: Main menu screen
 
 **Files:**
