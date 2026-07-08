@@ -30,6 +30,23 @@ struct Harness {
     }
 };
 
+// Click the center of a control given its template dialog-unit rect, recomputing
+// the centered client origin exactly as OptionsScreen does (DialogUnits 6/13 +
+// an 18px caption strip). Center-clicking selects a radio option, toggles a
+// checkbox, or — on a speed slider sitting at 0 — pages it up by one page.
+void clickDu(OptionsScreen& s, AppContext& ctx, int x, int y, int w, int h) {
+    DialogUnits u;
+    const int clientW = u.toPixelsX(280);
+    const int clientH = u.toPixelsY(263);
+    const int caption = 18;
+    const int ox = (IndexedFramebuffer::kWidth - clientW) / 2;
+    const int oy = (IndexedFramebuffer::kHeight - (clientH + caption)) / 2 + caption;
+    const int px = ox + u.toPixelsX(x) + u.toPixelsX(w) / 2;
+    const int py = oy + u.toPixelsY(y) + u.toPixelsY(h) / 2;
+    s.handleEvent(ctx, UiEvent::mouseDown(px, py));
+    s.handleEvent(ctx, UiEvent::mouseUp(px, py));
+}
+
 }  // namespace
 
 TEST_CASE("enter builds the full row-7 control set at captured defaults") {
@@ -75,19 +92,15 @@ TEST_CASE("Confirm commits the local copy to ctx.prefs and returns to caller") {
     OptionsScreen s;
     s.enter(h.ctx);
 
-    // Toggle a live control: click the "Advanced" difficulty radio (3rd option).
-    // Its rect isn't exposed, so drive the widget indirectly — flip via the
-    // known screen geometry is overkill; instead assert the commit path writes
-    // the working copy. Change working state by clicking through handleEvent on
-    // the Confirm button after we mutate nothing: the default (Beginner) must
-    // persist, proving commit + save + route all fire.
+    // Confirm with nothing changed: the whole commit path (write ctx.prefs,
+    // save, route back to the caller) fires and the captured defaults persist.
+    // The per-field toggle coverage — that each control's value is actually read
+    // into ctx.prefs — is the "every field toggled" case below.
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Enter = default Confirm
 
-    // Committed to the shared Prefs and routed back to the caller.
     CHECK(h.rec.lastRequested == GamePhase::CampaignSelect);
     CHECK(std::filesystem::exists(h.ctx.prefsPath));  // saved to the temp path
 
-    // Reloading the saved file yields the captured defaults (nothing changed).
     const Prefs reloaded = Prefs::load(h.ctx.prefsPath);
     CHECK(reloaded.difficulty == Difficulty::Beginner);
     CHECK(reloaded.music == MusicMode::Historical);
@@ -102,25 +115,71 @@ TEST_CASE("a toggled control persists through Confirm") {
     OptionsScreen s;
     s.enter(h.ctx);
 
-    // Click the Sound Effects checkbox at its template position, recomputing the
-    // centered client origin with the same DialogUnits (bases 6/13) the screen
-    // uses. The Sound Effects control is at du(119,148,61,10).
-    DialogUnits u;
-    const int clientW = u.toPixelsX(280);
-    const int clientH = u.toPixelsY(263);
-    const int caption = 18;
-    const int ox = (IndexedFramebuffer::kWidth - clientW) / 2;
-    const int oy = (IndexedFramebuffer::kHeight - (clientH + caption)) / 2 + caption;
-    const int cx = ox + u.toPixelsX(119) + 4;   // inside the Sound Effects glyph
-    const int cy = oy + u.toPixelsY(148) + u.toPixelsY(10) / 2;
-    s.handleEvent(h.ctx, UiEvent::mouseDown(cx, cy));
-    s.handleEvent(h.ctx, UiEvent::mouseUp(cx, cy));
+    // Sound Effects checkbox is at du(119,148,61,10); toggle it off.
+    clickDu(s, h.ctx, 119, 148, 61, 10);
 
     // The working copy only updates on commit; Enter confirms, then both the
     // shared Prefs and the saved file must show Sound Effects off.
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     CHECK_FALSE(h.prefs.soundFx);                       // committed off
     CHECK_FALSE(Prefs::load(h.ctx.prefsPath).soundFx);  // and persisted
+}
+
+TEST_CASE("every field toggled through the dialog lands in ctx.prefs on Confirm") {
+    // The commit() field list is duplicated across the Prefs struct, load, save,
+    // build, and commit. This case is the guard for the commit() side: it drives
+    // every control to a non-default and asserts each value reaches ctx.prefs, so
+    // a field added to build/load/save but forgotten in commit() fails loudly.
+    TempDir tmp{"options_allfields"};
+    Harness h;
+    h.ctx.prefsPath = tmp / "prefs.ini";
+    // The three greyed groups can't be clicked, so seed them non-default in the
+    // input prefs and assert commit preserves them (never clobbers to default).
+    h.prefs.lineOfSight = true;
+    h.prefs.timeLimit = TimeLimit::Min15;
+    h.prefs.turnSeparators = true;
+
+    OptionsScreen s;
+    s.enter(h.ctx);
+
+    // Radios -> a non-default option. Checkboxes -> flipped. Sliders -> paged up.
+    clickDu(s, h.ctx, 22, 70, 49, 10);    // Difficulty -> Advanced (idx 2)
+    clickDu(s, h.ctx, 183, 55, 77, 10);   // Music -> Random Selections (idx 3)
+    clickDu(s, h.ctx, 169, 113, 81, 10);  // Combat report -> Only When I Defend (idx 3)
+    clickDu(s, h.ctx, 23, 96, 53, 10);    // Full Visibility  on -> off
+    clickDu(s, h.ctx, 23, 123, 51, 10);   // Line of Fire     on -> off
+    clickDu(s, h.ctx, 119, 148, 61, 10);  // Sound Effects    on -> off
+    clickDu(s, h.ctx, 184, 148, 51, 10);  // Video Clips      on -> off
+    clickDu(s, h.ctx, 184, 161, 84, 10);  // Auto-Select      off -> on
+    clickDu(s, h.ctx, 119, 174, 99, 10);  // Auto-Resolution  on -> off
+    clickDu(s, h.ctx, 19, 222, 81, 12);   // Scrolling Speed  0 -> +page
+    clickDu(s, h.ctx, 117, 222, 81, 12);  // Movement Speed   0 -> +page
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Confirm
+
+    // Every enabled field's new value made it through commit into ctx.prefs.
+    const Prefs& p = h.prefs;
+    CHECK(p.difficulty == Difficulty::Advanced);
+    CHECK(p.music == MusicMode::Random);
+    CHECK(p.combatReport == CombatReport::OnlyDefend);
+    CHECK_FALSE(p.fullVisibility);
+    CHECK_FALSE(p.lineOfFire);
+    CHECK_FALSE(p.soundFx);
+    CHECK_FALSE(p.videoClips);
+    CHECK(p.autoSelectNextUnit);
+    CHECK_FALSE(p.autoResolutionSwitching);
+    CHECK(p.scrollSpeed > 0);
+    CHECK(p.moveSpeed > 0);
+    // Greyed groups carried through untouched.
+    CHECK(p.lineOfSight);
+    CHECK(p.timeLimit == TimeLimit::Min15);
+    CHECK(p.turnSeparators);
+
+    // And the same reaches disk, so nothing is lost between commit and save.
+    const Prefs disk = Prefs::load(h.ctx.prefsPath);
+    CHECK(disk.difficulty == Difficulty::Advanced);
+    CHECK(disk.scrollSpeed == p.scrollSpeed);
+    CHECK(disk.moveSpeed == p.moveSpeed);
 }
 
 TEST_CASE("Escape discards without writing prefs and returns to caller") {

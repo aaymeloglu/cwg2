@@ -172,6 +172,12 @@ void OptionsScreen::build(AppContext&) {
     widgets_.setFocus(confirm_);  // BS_DEFPUSHBUTTON: Enter/Space confirms
 }
 
+// The field list is spelled out five times — the Prefs struct, load(), save(),
+// build() above, and commit() here. That duplication is intentional (full
+// single-sourcing would be more machinery than 14 fields warrant); the guard is
+// tests: prefs_test's round-trip covers load/save symmetry, and options_screen_
+// test's "every field toggled" case covers this widget->Prefs direction, so a
+// field forgotten in any one site fails a test rather than silently dropping.
 void OptionsScreen::commit(AppContext& ctx) {
     work_.difficulty = static_cast<Difficulty>(std::max(0, difficulty_->selectedIndex()));
     work_.timeLimit = static_cast<TimeLimit>(std::max(0, timeLimit_->selectedIndex()));
