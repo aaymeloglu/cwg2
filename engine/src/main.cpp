@@ -21,6 +21,7 @@
 #include "shell/screens/campaign_select_screen.h"
 #include "shell/screens/credits_screen.h"
 #include "shell/screens/intro_screen.h"
+#include "shell/screens/load_save_screen.h"
 #include "shell/screens/main_menu_screen.h"
 #include "shell/screens/options_screen.h"
 #include "shell/screens/scenario_select_screen.h"
@@ -220,6 +221,8 @@ int main(int argc, char** argv) {
                     return std::make_unique<cwg2::CampaignSelectScreen>();
                 case GamePhase::Options:
                     return std::make_unique<cwg2::OptionsScreen>();
+                case GamePhase::LoadSaveShell:
+                    return std::make_unique<cwg2::LoadSaveShellScreen>();
                 default:
                     return std::make_unique<BlankScreen>(p);
             }
