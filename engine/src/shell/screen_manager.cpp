@@ -60,7 +60,10 @@ void ScreenManager::applyPending(AppContext& ctx) {
 
     // Quit is not a Screen: it raises the app-loop's exit flag and leaves the
     // current screen untouched (the loop tears everything down on the next
-    // iteration). The factory is never asked for a Quit screen.
+    // iteration). The factory is never asked for a Quit screen. By design,
+    // screens set ctx.quitRequested directly (MainMenuScreen's QUIT/Escape;
+    // Task 21 copies this) rather than routing through requestPhase(Quit) — so
+    // this path handles a Quit request only if one is ever made explicitly.
     if (p == GamePhase::Quit) {
         ctx.quitRequested = true;
         return;

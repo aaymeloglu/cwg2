@@ -58,6 +58,12 @@ public:
     // enter() loads backgrounds, patches the palette, resolves style colors,
     // builds widgets. exit() runs before the next screen's enter()
     // (state_ChangePhase 0043cce0 ordering: ExitPhase then Activate).
+    //
+    // Cursor ownership: each screen sets its own sprite-cursor default in enter()
+    // (ctx.cursor->setShape) and MUST NOT rely on the shape the previous screen
+    // left behind — a screen ends on whatever shape its last hover armed. A
+    // screen that changes the shape mid-session (e.g. hover) should reset it in
+    // exit() as a courtesy to screens that don't set their own default yet.
     virtual void enter(AppContext&) = 0;
     virtual void exit(AppContext&) {}
     virtual void handleEvent(AppContext&, const UiEvent&) = 0;

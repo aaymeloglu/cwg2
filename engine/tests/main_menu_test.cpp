@@ -209,4 +209,11 @@ TEST_CASE("corpus: main menu loads TITLE.LBM and hover swaps hand and sword",
     // The full paint path (background blit + plates + labels) must not crash.
     IndexedFramebuffer fb;
     REQUIRE_NOTHROW(screen.render(ctx, fb));
+
+    // exit() resets the cursor to the hand so the sword doesn't leak into the
+    // next screen: arm the sword by hovering, then leave.
+    screen.handleEvent(ctx, UiEvent::mouseMove(b.x + b.w / 2, b.y + b.h / 2));
+    REQUIRE(ctx.cursor->shape() == kCursorSword);
+    screen.exit(ctx);
+    CHECK(ctx.cursor->shape() == kCursorHand);
 }

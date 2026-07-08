@@ -46,6 +46,13 @@ class MainMenuScreen : public Screen {
 public:
     GamePhase phase() const override { return GamePhase::MainMenu; }
     void enter(AppContext&) override;
+    // Resets the sprite cursor to the hand on the way out: a routing click always
+    // fires while the sword is armed (the pointer is over the button), so without
+    // this the sword would leak into the next screen. The select screens default
+    // to the hand (shellflow.md row 9). This is a courtesy for screens that don't
+    // yet set their own cursor; the owning contract is Screen::enter() (screen.h)
+    // — each screen sets its own cursor default and must not rely on the previous.
+    void exit(AppContext&) override;
     void handleEvent(AppContext&, const UiEvent&) override;
     void render(AppContext&, IndexedFramebuffer&) override;
 
@@ -55,7 +62,7 @@ public:
     static Rect buttonRect(int id);
 
 private:
-    void buildButtons(AppContext&);
+    void buildButtons();
     void updateCursor(AppContext&, int x, int y);
 
     AppContext* ctx_ = nullptr;   // set at enter(); button callbacks route through it

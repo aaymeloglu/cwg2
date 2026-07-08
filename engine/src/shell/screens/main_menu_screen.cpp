@@ -2,6 +2,7 @@
 
 #include <exception>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
@@ -33,6 +34,9 @@ const char* kLabels[6] = {
     "LOAD SAVED GAME", "CAMPAIGNS", "BATTLES",
     "MULTI PLAYER",    "EDITOR",    "QUIT",
 };
+// Pin the label array to the id enum: adding a MenuButtonId without a label (or
+// vice versa) is a compile error, not a silent out-of-bounds at buildButtons().
+static_assert(std::size(kLabels) == kBtnQuit, "one label per MenuButtonId");
 
 }  // namespace
 
@@ -60,14 +64,20 @@ void MainMenuScreen::enter(AppContext& ctx) {
         // fallback (render() clears to 0 when the art failed to load).
         ctx.screens->showNotice(ctx, e.what());
     }
-    buildButtons(ctx);
+    buildButtons();
     // The menu's resting cursor is the hand; hover swaps to the sword.
     if (ctx.cursor) ctx.cursor->setShape(kCursorHand);
 }
 
-void MainMenuScreen::buildButtons(AppContext& ctx) {
-    (void)ctx;
-    hitButtons_.clear();
+void MainMenuScreen::exit(AppContext& ctx) {
+    // A routing click fires with the sword armed (pointer over the button); reset
+    // to the hand so it doesn't leak into the next screen. See the header note.
+    if (ctx.cursor) ctx.cursor->setShape(kCursorHand);
+}
+
+void MainMenuScreen::buildButtons() {
+    // enter() runs once per instance (ScreenManager builds a fresh screen per
+    // transition), so buttons_ starts empty — no reset needed.
     auto add = [&](int id, GamePhase route, bool quit, bool enabled) {
         std::function<void()> onClick;
         if (quit)
@@ -106,7 +116,8 @@ void MainMenuScreen::updateCursor(AppContext& ctx, int x, int y) {
     if (!ctx.cursor) return;
     bool overEnabled = false;
     for (Widget* w : hitButtons_)
-        if (w->enabled && w->bounds.contains(x, y)) overEnabled = true;
+        if (w->enabled && w->visible && w->bounds.contains(x, y))
+            overEnabled = true;  // mirrors WidgetGroup::hitTest (enabled+visible)
     ctx.cursor->setShape(overEnabled ? kCursorSword : kCursorHand);
 }
 
