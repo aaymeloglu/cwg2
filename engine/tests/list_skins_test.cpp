@@ -1,0 +1,97 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <string>
+#include <vector>
+
+#include "shell/screens/list_skins.h"
+#include "ui/font_atlas.h"
+#include "ui/listbox.h"
+
+using namespace cwg2;
+
+namespace {
+// An empty font suffices for geometry/hit-test tests: none of contentRect,
+// gutterRect, thumbRect, or MouseDown/Wheel routing touch glyphs.
+FontAtlas emptyFont;
+ParchmentListSkin makeSkin() {
+    return ParchmentListSkin(emptyFont, /*rowInk=*/34, /*selInk=*/224,
+                             /*selBar=*/0, /*tf=*/1, /*tl=*/2, /*td=*/3);
+}
+
+// The battle-select historical well, the geometry the skin must reproduce.
+constexpr Rect kWell{10, 101, 229, 152};
+
+ListBox makeList(const ListSkin& skin, int items) {
+    ListBox lb(kWell);
+    lb.setSkin(&skin);
+    std::vector<std::string> v;
+    for (int i = 0; i < items; ++i) v.push_back("row " + std::to_string(i));
+    lb.setItems(v);
+    return lb;
+}
+}  // namespace
+
+TEST_CASE("WellListSkin reproduces the parchment well interior geometry") {
+    auto skin = makeSkin();
+    Rect in = skin.contentRect(kWell);
+    // Old parchment::wellInterior: {x+12, y+12, w-12-20, h-24}.
+    CHECK(in.x == 22);
+    CHECK(in.y == 113);
+    CHECK(in.w == 229 - 12 - 20);
+    CHECK(in.h == 152 - 24);
+    // 9 rows fit (128 / 13).
+    Rect g = skin.gutterRect(kWell);
+    CHECK(g.x == in.x + in.w);           // gutter right of the content
+    CHECK(g.x + g.w == kWell.x + kWell.w);
+    CHECK(g.y == kWell.y);               // full well height (x-only trigger)
+    CHECK(g.h == kWell.h);
+}
+
+TEST_CASE("skinned ListBox: a click selects the row under it") {
+    auto skin = makeSkin();
+    auto lb = makeList(skin, 20);
+    // First visible row centre (frame 12 + a few px).
+    lb.handleEvent(UiEvent::mouseDown(kWell.x + 30, kWell.y + 18));
+    CHECK(lb.selected() == 0);
+    // Second row.
+    lb.handleEvent(UiEvent::mouseDown(kWell.x + 30, kWell.y + 12 + 13 + 2));
+    CHECK(lb.selected() == 1);
+}
+
+TEST_CASE("skinned ListBox: frame and dead-zone clicks select nothing") {
+    auto skin = makeSkin();
+    auto lb = makeList(skin, 20);
+    // Left gold frame (x inside frame, left of content).
+    lb.handleEvent(UiEvent::mouseDown(kWell.x + 4, kWell.y + 15));
+    CHECK(lb.selected() == -1);
+    // Below the last visible row but inside the frame.
+    const int deadY = kWell.y + 12 + 9 * 13 + 1;
+    REQUIRE(deadY < kWell.y + kWell.h);
+    lb.handleEvent(UiEvent::mouseDown(kWell.x + 30, deadY));
+    CHECK(lb.selected() == -1);
+}
+
+TEST_CASE("skinned ListBox: gutter click jumps the view proportionally") {
+    auto skin = makeSkin();
+    auto lb = makeList(skin, 30);        // 30 items, 9 visible => overflows
+    const Rect in = skin.contentRect(kWell);
+    const int gx = kWell.x + kWell.w - WellListSkin::kGutter / 2;
+    const int maxTop = 30 - 9;
+    lb.handleEvent(UiEvent::mouseDown(gx, in.y + in.h));   // bottom → last page
+    CHECK(lb.topIndex() == maxTop);
+    lb.handleEvent(UiEvent::mouseDown(gx, in.y));          // top → row 0
+    CHECK(lb.topIndex() == 0);
+    CHECK(lb.selected() == -1);          // a gutter click only scrolls
+}
+
+TEST_CASE("skinned ListBox: wheel scrolls, thumbRect empty only when the list fits") {
+    auto skin = makeSkin();
+    auto lb = makeList(skin, 30);
+    lb.handleEvent(UiEvent::mouseWheel(kWell.x + 30, kWell.y + 30, -1));
+    CHECK(lb.topIndex() == ListBox::kWheelRows);
+    // A list that fits yields no thumb; an overflowing one yields a real rect.
+    CHECK(skin.thumbRect(kWell, /*items=*/5, /*top=*/0, /*visible=*/9).w == 0);
+    Rect t = skin.thumbRect(kWell, /*items=*/30, /*top=*/0, /*visible=*/9);
+    CHECK(t.w == WellListSkin::kThumbW);
+    CHECK(t.h >= WellListSkin::kThumbMinH);
+}
