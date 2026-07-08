@@ -38,6 +38,18 @@ void WellListSkin::drawSelectionBar(IndexedFramebuffer& fb, Rect row) const {
     fillRect(fb, row.x - 2, row.y - 1, row.w + 4, kRowHeight, selBar_);
 }
 
+Rect ParchmentListSkin::thumbRect(Rect b, int itemCount, int topIndex,
+                                  int visibleRows) const {
+    if (itemCount <= visibleRows) return {0, 0, 0, 0};  // fits: no thumb
+    const int trackY = b.y + kTrackTopInset;
+    const int trackH = b.h - kTrackTopInset - kTrackBotInset;
+    const int thumbH = std::max(kThumbMinH, trackH * visibleRows / itemCount);
+    const int maxTop = itemCount - visibleRows;
+    const int thumbY = trackY + (trackH - thumbH) * topIndex / std::max(1, maxTop);
+    const int thumbX = b.x + b.w - kChannelRightInset - kThumbW;
+    return {thumbX, thumbY, kThumbW, thumbH};
+}
+
 void ParchmentListSkin::drawScrollThumb(IndexedFramebuffer& fb, Rect t) const {
     fillRect(fb, t.x, t.y, t.w, t.h, thumbFace_);
     hLine(fb, t.x, t.y, t.w, thumbLite_);            // top highlight

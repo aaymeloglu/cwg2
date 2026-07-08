@@ -170,6 +170,22 @@ int main(int argc, char** argv) {
                                               IndexedFramebuffer::kWidth * scale,
                                               IndexedFramebuffer::kHeight * scale);
         auto renderer = cwg2::sdl::createRenderer(window.get());
+        // Own the 640x480 -> drawable scaling ourselves. On a macOS Retina
+        // (HIGHDPI) window the renderer's drawable is 2x the window in PIXELS;
+        // without a logical size, RenderClear/RenderCopy(NULL) operate in a
+        // coordinate space that leaves a thin uncovered strip at the bottom of
+        // the drawable, which showed the Metal backend's raw clear colour (a
+        // bright green in practice). Setting the logical size makes SDL clear and
+        // fill the FULL drawable, killing the strip. The window is created at
+        // kWidth*scale x kHeight*scale — a 4:3 box, the same aspect as 640x480 —
+        // so the logical size maps with NO letterbox bars. That is also why the
+        // mouse mapping below stays a plain /scale: SDL mouse events arrive in
+        // window POINTS over [0, kWidth*scale], and dividing by the integer scale
+        // yields framebuffer coords over [0, kWidth] exactly, with no letterbox
+        // offset to subtract (the drawable's pixel size never enters the mouse
+        // math, and the window is not resizable so the box can't drift off 4:3).
+        SDL_RenderSetLogicalSize(renderer.get(), IndexedFramebuffer::kWidth,
+                                 IndexedFramebuffer::kHeight);
         auto texture = cwg2::sdl::createStreamingTexture(
             renderer.get(), IndexedFramebuffer::kWidth, IndexedFramebuffer::kHeight);
         SDL_ShowCursor(SDL_DISABLE);  // the game draws its own sprite cursor
@@ -343,12 +359,13 @@ int main(int argc, char** argv) {
             fb.toRGBA(rgba);
             SDL_UpdateTexture(texture.get(), nullptr, rgba.data(),
                               IndexedFramebuffer::kWidth * 4);
-            // Clear to black FIRST: on a high-DPI drawable the render target can
-            // be a hair larger than the integer-scaled texture, leaving an
-            // uncovered strip. Without a set draw color that strip shows whatever
-            // color the renderer last used (a bright green in practice); black
-            // makes it invisible against the game's black margins. The SMK path
-            // already does this (Task 16).
+            // Clear to black FIRST. With the logical size set above, RenderClear
+            // fills the entire drawable (it ignores the viewport), so this and the
+            // logical size together guarantee no uncovered strip survives to show
+            // the renderer's raw clear colour (a bright green in practice). The
+            // explicit black is kept as the belt-and-suspenders it always was —
+            // it also matches the game's black margins. The SMK path does the same
+            // (Task 16).
             SDL_SetRenderDrawColor(renderer.get(), 0, 0, 0, 255);
             SDL_RenderClear(renderer.get());
             SDL_RenderCopy(renderer.get(), texture.get(), nullptr, nullptr);

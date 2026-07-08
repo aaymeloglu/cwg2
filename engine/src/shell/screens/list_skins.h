@@ -41,12 +41,13 @@ public:
     // drawScrollThumb stays pure — each screen's thumb look differs.
 
     // Shared well metrics (framebuffer px). kThumbW widened from the old faint
-    // 8px bar to a substantial gold tab (Task 22 FIX: scrollbar-thumb).
+    // 8px bar to a substantial gold tab (Task 22 FIX: scrollbar-thumb), then
+    // sized to the baked channel (10px, see ParchmentListSkin).
     static constexpr int kFrameInset = 12;
     static constexpr int kGutter = 20;
     static constexpr int kRowHeight = 13;
-    static constexpr int kThumbW = 12;
-    static constexpr int kThumbInset = 4;   // x offset into the gutter
+    static constexpr int kThumbW = 10;
+    static constexpr int kThumbInset = 4;   // wood-well x offset into the gutter
     static constexpr int kThumbMinH = 10;   // shortest thumb; bumped 8->10 alongside
                                             // the kThumbW widening for a chunkier tab
 
@@ -65,7 +66,24 @@ public:
                       uint8_t thumbDark)
         : WellListSkin(font, rowInk, selInk, selBar),
           thumbFace_(thumbFace), thumbLite_(thumbLite), thumbDark_(thumbDark) {}
+    // The parchment wells (STARTJ/BACKDRP5) bake a recessed scroll channel with
+    // up/down arrow boxes into the art. The base thumbRect (a tab dropped into the
+    // rightmost kGutter px, top-to-bottom of the frame) lands the thumb on the
+    // channel's right frame border and over the arrow boxes; override it with the
+    // measured channel so the thumb sits centered in the recess and travels only
+    // between the boxes (Task 22 FIX: scrollbar-thumb).
+    Rect thumbRect(Rect bounds, int itemCount, int topIndex,
+                   int visibleRows) const override;
     void drawScrollThumb(IndexedFramebuffer&, Rect thumbRect) const override;
+
+    // Measured off the clean STARTJ atlas at the historical well {10,101,229,152}
+    // (well right edge = x+w = 239): the recessed channel floor is x216..225 and
+    // the thumb travels y141..227, between the baked up-arrow box (y127..140) and
+    // down-arrow box (y228..241). Expressed as insets from the well's edges so
+    // they hold for the right well and campaign well (same art, shifted x).
+    static constexpr int kChannelRightInset = 13;  // thumb right edge from well's right edge
+    static constexpr int kTrackTopInset = 40;      // track top, below the up-arrow box
+    static constexpr int kTrackBotInset = 26;      // track bottom (from well bottom), above the down-arrow box
 
 private:
     uint8_t thumbFace_, thumbLite_, thumbDark_;
