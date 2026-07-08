@@ -21,8 +21,20 @@ enum class GamePhase {
                       // menu button art, re/export/strings.txt). The never-
                       // observed 0x7e splash (ui_TitleSplashDlgProc) is NOT this
                       // screen (shellflow.md row 3 / T3).
-    ScenarioSelect,   // scendlg.c screens (ui_ScenSelectDlg 0046f340)
-    CampaignSelect,
+    ScenarioSelect,   // g_CurrentPhase 0x3e0/0x3e2: the parchment battle-select
+                      // screen. WndProc FUN_004d6cb0 (a LoadSaveClass-family
+                      // window); its WM_CREATE calls FUN_004d76a0, which loads
+                      // BACKDRP5.LBM (full-screen parchment, blitted straight to
+                      // the framebuffer in WM_PAINT) + STARTJ.LBM (the gold
+                      // wells / flags / instruction panel / OPTIONS-BACK-START
+                      // plate atlas). state_BuildPhaseControls case 0x3e0/0x3e2.
+                      // WM_COMMAND 0x508 routes OPTIONS→0xbe dialog and START.
+                      // (The old ui_ScenSelectDlg 0046f340 in scendlg.c is a
+                      // separate Win32 list+description dialog — an editor/older
+                      // picker, NOT this in-engine parchment screen; shellflow.md
+                      // row 5 is ground truth. Task 18.)
+    CampaignSelect,   // sibling parchment screen, g_CurrentPhase 0x3e1/0x3e3
+                      // (same window/atlas; single list + campaign painting)
     Options,
     LoadSaveShell,    // LoadSaveClass window (ui_LoadSaveCreate 004d51d0)
     Quit,

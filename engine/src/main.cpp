@@ -21,6 +21,7 @@
 #include "shell/screens/credits_screen.h"
 #include "shell/screens/intro_screen.h"
 #include "shell/screens/main_menu_screen.h"
+#include "shell/screens/scenario_select_screen.h"
 #include "ui/cursor.h"
 #include "ui/font_atlas.h"
 
@@ -205,6 +206,8 @@ int main(int argc, char** argv) {
                     return std::make_unique<cwg2::CreditsScreen>();
                 case GamePhase::MainMenu:
                     return std::make_unique<cwg2::MainMenuScreen>();
+                case GamePhase::ScenarioSelect:
+                    return std::make_unique<cwg2::ScenarioSelectScreen>();
                 default:
                     return std::make_unique<BlankScreen>(p);
             }
