@@ -261,30 +261,53 @@ void ScenarioSelectScreen::onClick(AppContext& ctx, int x, int y) {
 
 void ScenarioSelectScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     if (e.type == UiEvent::KeyDown) {
+        // With nothing selected, the first movement key lands on the top row
+        // (standard list behaviour) rather than stepping off an implied cursor.
+        // Once there is a selection, the LOW bound must be clamped to 0 HERE,
+        // not left to select(): select() reads a negative row as "clear the
+        // selection" (its empty-list case), so an unclamped Up at row 0 or
+        // PageUp near the top would wipe the selection instead of holding. The
+        // high bound is safe — select() clamps it to the last row.
+        const bool none = selectedRow_ < 0;
+        const int last =
+            static_cast<int>((selectedHistorical_ ? historical_ : alternate_)
+                                 .size()) -
+            1;
         switch (e.keycode) {
             case UiKey::Escape:
                 ctx.screens->requestPhase(GamePhase::MainMenu);  // = BACK
                 return;
             case UiKey::Up:
                 select(selectedHistorical_,
-                       selectedRow_ < 0 ? 0 : selectedRow_ - 1);
+                       none ? 0 : std::max(0, selectedRow_ - 1));
                 return;
             case UiKey::Down:
-                select(selectedHistorical_,
-                       selectedRow_ < 0 ? 0 : selectedRow_ + 1);
+                select(selectedHistorical_, none ? 0 : selectedRow_ + 1);
                 return;
             case UiKey::PageUp:
                 select(selectedHistorical_,
-                       (selectedRow_ < 0 ? 0 : selectedRow_) - visibleRows());
+                       none ? 0 : std::max(0, selectedRow_ - visibleRows()));
                 return;
             case UiKey::PageDown:
                 select(selectedHistorical_,
-                       (selectedRow_ < 0 ? 0 : selectedRow_) + visibleRows());
+                       none ? 0 : selectedRow_ + visibleRows());
+                return;
+            case UiKey::Home:
+                select(selectedHistorical_, 0);
+                return;
+            case UiKey::End:
+                select(selectedHistorical_, last);
                 return;
             default:
                 return;
         }
     }
+    // Buttons/rows/flags act on press (MouseDown), not release. This diverges
+    // from the toolkit Button (which fires on MouseUp) and from the original,
+    // whose OPTIONS/BACK/START plates visibly depress before acting. Deliberate
+    // for Stage 4: list-row selection wants press semantics anyway, and the
+    // screen draws no pressed-plate state yet. TODO(fidelity, Task 22): give the
+    // three plates a pressed frame and fire them on release.
     if (e.type == UiEvent::MouseDown) onClick(ctx, e.x, e.y);
 }
 
@@ -298,7 +321,13 @@ void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
                       kWellRight.h, kWellRight.x, kWellRight.y, true);
         blitImageRect(fb, atlas_, kInstrPanel.x, kInstrPanel.y, kInstrPanel.w,
                       kInstrPanel.h, kInstrPanel.x, kInstrPanel.y, true);
-        // Flags: faded unless that side is chosen.
+        // Flags: faded until that side is chosen, full-colour once it is.
+        // TODO(fidelity, Task 22): the polarity is unverified. The at-rest
+        // oracle (04-battle-select.png) shows BOTH flags fairly saturated, and
+        // the selected state was never captured (the oracle crashed on the flag
+        // click). The original may instead render both saturated at rest and
+        // FADE the unchosen side after a pick. Re-check when the oracle data
+        // issue is fixed and flip the faded/full mapping if so.
         const Rect conf =
             side_ == ArmySide::Confederate ? kFlagConfFull : kFlagConf;
         blitImageRect(fb, atlas_, conf.x, conf.y, conf.w, conf.h, kFlagConf.x,

@@ -166,6 +166,48 @@ TEST_CASE("corpus: selecting in one list clears the other", "[corpus]") {
     CHECK_FALSE(s.selectionIsHistorical());  // selection moved to the other list
 }
 
+TEST_CASE("corpus: keyboard navigation clamps at both ends", "[corpus]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{corpusRoot()};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    ScenarioSelectScreen s;
+    s.enter(ctx);
+    REQUIRE(s.historicalCount() > 2);  // nav needs a few rows to move through
+
+    // From no selection, Down lands on the top row of the (default) historical
+    // list.
+    s.handleEvent(ctx, UiEvent::key(UiKey::Down));
+    CHECK(s.selectionIsHistorical());
+    CHECK(s.selectedRow() == 0);
+
+    // Regression: Up at row 0 HOLDS at 0. It used to pass -1 into select() and
+    // clear the selection (the low bound wasn't clamped).
+    s.handleEvent(ctx, UiEvent::key(UiKey::Up));
+    CHECK(s.selectedRow() == 0);
+    s.handleEvent(ctx, UiEvent::key(UiKey::PageUp));  // also clamps, not clears
+    CHECK(s.selectedRow() == 0);
+
+    // Down advances by one.
+    s.handleEvent(ctx, UiEvent::key(UiKey::Down));
+    CHECK(s.selectedRow() == 1);
+
+    // End jumps to the last row; Down / PageDown past it hold there.
+    const int last = s.historicalCount() - 1;
+    s.handleEvent(ctx, UiEvent::key(UiKey::End));
+    CHECK(s.selectedRow() == last);
+    s.handleEvent(ctx, UiEvent::key(UiKey::Down));
+    CHECK(s.selectedRow() == last);
+    s.handleEvent(ctx, UiEvent::key(UiKey::PageDown));
+    CHECK(s.selectedRow() == last);
+
+    // Home returns to the top.
+    s.handleEvent(ctx, UiEvent::key(UiKey::Home));
+    CHECK(s.selectedRow() == 0);
+}
+
 TEST_CASE("corpus: flags pick a side and START then hits the Stage 5 boundary",
           "[corpus]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
