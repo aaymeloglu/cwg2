@@ -88,10 +88,6 @@ Rect ScenarioSelectScreen::buttonRect(int id) {
     }
 }
 
-int ScenarioSelectScreen::visibleRows() {
-    return parchment::visibleRows(kWellLeft);
-}
-
 void ScenarioSelectScreen::enter(AppContext& ctx) {
     artLoaded_ = false;
     // The ScreenManager builds a fresh screen per transition, so these start
@@ -99,9 +95,9 @@ void ScenarioSelectScreen::enter(AppContext& ctx) {
     // can't accumulate if the instance is ever reused.
     historical_.clear();
     alternate_.clear();
-    selectedRow_ = -1;
+    histList_ = ListBox(kWellLeft);
+    altList_ = ListBox(kWellRight);
     selectedHistorical_ = true;
-    topHist_ = topAlt_ = 0;
     side_ = ArmySide::None;
 
     // Resolve style against the live master BEFORE the art try (screens
@@ -149,33 +145,43 @@ void ScenarioSelectScreen::enter(AppContext& ctx) {
         if (!ctx.screens->noticeOpen()) ctx.screens->showNotice(ctx, e.what());
     }
 
+    // Build the two skinned wells over a shared parchment skin (both wells have
+    // the same geometry/colours). Rows use the readable menu font (FIX: list-
+    // font), the dark selection bar with cream ink, and a raised gold thumb (FIX:
+    // scrollbar). onSelect enforces the cross-list single selection: selecting in
+    // one well clears the other and records which side the selection lives in.
+    const parchment::ThumbColors tc =
+        parchment::resolveThumbColors(ctx.palette.master());
+    listSkin_.emplace(ctx.menuFont.get(), kInkDark, kInkLight, kSelFill,
+                      tc.face, tc.lite, tc.dark);
+    histList_.setSkin(&*listSkin_);
+    altList_.setSkin(&*listSkin_);
+    histList_.onSelect = [this](int) {
+        altList_.clearSelection();
+        selectedHistorical_ = true;
+        updateStatus();
+    };
+    altList_.onSelect = [this](int) {
+        histList_.clearSelection();
+        selectedHistorical_ = false;
+        updateStatus();
+    };
+    histList_.setItems(historical_);
+    altList_.setItems(alternate_);
+
     updateStatus();
     // Hand cursor everywhere on the select screens, buttons included (row 9).
     if (ctx.cursor) ctx.cursor->setShape(0);
 }
 
 void ScenarioSelectScreen::updateStatus() {
-    if (selectedRow_ < 0) {
+    if (activeList().selected() < 0) {
         status_ = "Select A Historical Battle";
     } else if (side_ == ArmySide::None) {
         status_ = "Choose Which Army You Will Command";
     } else {
         status_ = "Press Start To Begin";
     }
-}
-
-void ScenarioSelectScreen::select(bool historical, int row) {
-    const std::vector<std::string>& list = historical ? historical_ : alternate_;
-    if (row < 0 || list.empty()) {
-        selectedRow_ = -1;
-    } else {
-        selectedHistorical_ = historical;
-        selectedRow_ = std::min(row, static_cast<int>(list.size()) - 1);
-        // Scroll the chosen row into the visible window.
-        int& top = historical ? topHist_ : topAlt_;
-        top = parchment::scrollToShow(wellRect(historical), top, selectedRow_);
-    }
-    updateStatus();
 }
 
 void ScenarioSelectScreen::onClick(AppContext& ctx, int x, int y) {
@@ -189,7 +195,7 @@ void ScenarioSelectScreen::onClick(AppContext& ctx, int x, int y) {
         return;
     }
     if (kBtnStartRect.contains(x, y)) {
-        if (selectedRow_ >= 0 && side_ != ArmySide::None) {
+        if (activeList().selected() >= 0 && side_ != ArmySide::None) {
             ctx.screens->showNotice(
                 ctx, "This is the Stage 4 shell — battle loading arrives in "
                      "Stage 5.");
@@ -214,68 +220,31 @@ void ScenarioSelectScreen::onClick(AppContext& ctx, int x, int y) {
         return;
     }
 
-    // List wells: pick the row under the click, or page via the gutter.
-    for (bool hist : {true, false}) {
-        const Rect well = wellRect(hist);
-        if (!well.contains(x, y)) continue;
-        const std::vector<std::string>& list = hist ? historical_ : alternate_;
-        int& top = hist ? topHist_ : topAlt_;
-        if (parchment::inGutter(well, x)) {
-            // Gutter click: jump the view proportionally to the click position.
-            if (static_cast<int>(list.size()) > visibleRows())
-                top = parchment::gutterTop(well, static_cast<int>(list.size()), y);
-            return;
-        }
-        // rowAt() rejects the left gold frame and the dead zone below the last
-        // visible row; the list-length clamp is ours (it knows the list size).
-        int row = parchment::rowAt(well, top, x, y);
-        if (row >= 0 && row < static_cast<int>(list.size())) select(hist, row);
-        return;
-    }
+    // List wells: hand the click to the well it lands in. The skinned ListBox
+    // rejects the gold frame + the dead zone, selects the row (its onSelect
+    // clears the other well and refreshes the status), and does a proportional
+    // jump for a gutter click.
+    if (histList_.bounds.contains(x, y)) histList_.handleEvent(UiEvent::mouseDown(x, y));
+    else if (altList_.bounds.contains(x, y)) altList_.handleEvent(UiEvent::mouseDown(x, y));
 }
 
 void ScenarioSelectScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     if (e.type == UiEvent::KeyDown) {
-        // With nothing selected, the first movement key lands on the top row
-        // (standard list behaviour) rather than stepping off an implied cursor.
-        // Once there is a selection, the LOW bound must be clamped to 0 HERE,
-        // not left to select(): select() reads a negative row as "clear the
-        // selection" (its empty-list case), so an unclamped Up at row 0 or
-        // PageUp near the top would wipe the selection instead of holding. The
-        // high bound is safe — select() clamps it to the last row.
-        const bool none = selectedRow_ < 0;
-        const int last =
-            static_cast<int>((selectedHistorical_ ? historical_ : alternate_)
-                                 .size()) -
-            1;
-        switch (e.keycode) {
-            case UiKey::Escape:
-                ctx.screens->requestPhase(GamePhase::MainMenu);  // = BACK
-                return;
-            case UiKey::Up:
-                select(selectedHistorical_,
-                       none ? 0 : std::max(0, selectedRow_ - 1));
-                return;
-            case UiKey::Down:
-                select(selectedHistorical_, none ? 0 : selectedRow_ + 1);
-                return;
-            case UiKey::PageUp:
-                select(selectedHistorical_,
-                       none ? 0 : std::max(0, selectedRow_ - visibleRows()));
-                return;
-            case UiKey::PageDown:
-                select(selectedHistorical_,
-                       none ? 0 : selectedRow_ + visibleRows());
-                return;
-            case UiKey::Home:
-                select(selectedHistorical_, 0);
-                return;
-            case UiKey::End:
-                select(selectedHistorical_, last);
-                return;
-            default:
-                return;
+        if (e.keycode == UiKey::Escape) {
+            ctx.screens->requestPhase(GamePhase::MainMenu);  // = BACK
+            return;
         }
+        // The vertical/Home/End keys drive the active well. The ListBox owns the
+        // "from no selection the first move lands on row 0" and both-ends clamp
+        // semantics this screen used to hand-roll; its onSelect keeps the cross-
+        // list selection and status in sync.
+        activeList().handleEvent(e);
+        return;
+    }
+    if (e.type == UiEvent::MouseWheel) {
+        if (histList_.bounds.contains(e.x, e.y)) histList_.handleEvent(e);
+        else if (altList_.bounds.contains(e.x, e.y)) altList_.handleEvent(e);
+        return;
     }
     // Buttons/rows/flags act on press (MouseDown), not release. This diverges
     // from the toolkit Button (which fires on MouseUp) and from the original,
@@ -354,37 +323,12 @@ void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         }
     }
 
-    const FontAtlas* listFont = ctx.smallFont ? ctx.smallFont.get() : ctx.menuFont.get();
-    if (listFont) {
-        // The two lists.
-        for (bool hist : {true, false}) {
-            const Rect well = wellRect(hist);
-            const Rect in = parchment::wellInterior(well);
-            const std::vector<std::string>& list =
-                hist ? historical_ : alternate_;
-            const int top = hist ? topHist_ : topAlt_;
-            const int rows = parchment::visibleRows(well);
-            for (int k = 0; k < rows; ++k) {
-                int idx = top + k;
-                if (idx >= static_cast<int>(list.size())) break;
-                int ry = in.y + k * parchment::kRowH;
-                bool sel =
-                    (selectedRow_ == idx && selectedHistorical_ == hist);
-                uint8_t ink = kInkDark;
-                if (sel) {
-                    fillRect(fb, in.x - 2, ry - 1, in.w + 4, parchment::kRowH,
-                             kSelFill);
-                    ink = kInkLight;
-                }
-                listFont->drawText(fb, in.x, ry + 2,
-                                   parchment::fitWidth(*listFont, list[idx], in.w),
-                                   ink);
-            }
-            // Scrollbar thumb: a raised gold bar in the baked gold gutter.
-            if (auto t = parchment::thumb(well, static_cast<int>(list.size()), top))
-                parchment::drawThumb(fb, *t,
-                                     parchment::resolveThumbColors(ctx.palette.master()));
-        }
+    // The two skinned wells draw their own rows (menu font), selection bar, and
+    // raised gold thumbs over the baked gutters. Guarded on the menu font (the
+    // skin's row font); the style arg is unused in skinned mode.
+    if (ctx.menuFont) {
+        histList_.render(fb, ctx.style, *ctx.menuFont);
+        altList_.render(fb, ctx.style, *ctx.menuFont);
     }
 }
 

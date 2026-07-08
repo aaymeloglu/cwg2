@@ -19,8 +19,11 @@ class FontAtlas;
 class WellListSkin : public ListSkin {
 public:
     // rowInk/selInk are the row text colours (normal / selected); selBar is the
-    // selection-bar fill. font is borrowed and must outlive the skin.
-    WellListSkin(const FontAtlas& font, uint8_t rowInk, uint8_t selInk,
+    // selection-bar fill. font is borrowed (must outlive the skin) and may be
+    // null: geometry and hit-testing never touch it, so a headless screen with
+    // no fonts loaded still builds a skin for its well metrics; rowFont() is only
+    // read during render, which the screen guards on the font being present.
+    WellListSkin(const FontAtlas* font, uint8_t rowInk, uint8_t selInk,
                  uint8_t selBar)
         : font_(font), rowInk_(rowInk), selInk_(selInk), selBar_(selBar) {}
 
@@ -31,7 +34,7 @@ public:
                    int visibleRows) const override;
 
     void drawWell(IndexedFramebuffer&, Rect) const override {}  // baked art
-    const FontAtlas& rowFont() const override { return font_; }
+    const FontAtlas& rowFont() const override { return *font_; }
     uint8_t rowInk(bool) const override { return rowInk_; }
     uint8_t selectedInk() const override { return selInk_; }
     void drawSelectionBar(IndexedFramebuffer&, Rect rowRect) const override;
@@ -47,7 +50,7 @@ public:
     static constexpr int kThumbMinH = 10;   // shortest grabbable/visible thumb
 
 protected:
-    const FontAtlas& font_;
+    const FontAtlas* font_;
     uint8_t rowInk_, selInk_, selBar_;
 };
 
@@ -56,7 +59,7 @@ protected:
 // flat block, matching 04/05 (Task 22 FIX: scrollbar-thumb).
 class ParchmentListSkin : public WellListSkin {
 public:
-    ParchmentListSkin(const FontAtlas& font, uint8_t rowInk, uint8_t selInk,
+    ParchmentListSkin(const FontAtlas* font, uint8_t rowInk, uint8_t selInk,
                       uint8_t selBar, uint8_t thumbFace, uint8_t thumbLite,
                       uint8_t thumbDark)
         : WellListSkin(font, rowInk, selInk, selBar),
@@ -72,7 +75,7 @@ private:
 // hand-rolled version drew, just wider).
 class WoodListSkin : public WellListSkin {
 public:
-    WoodListSkin(const FontAtlas& font, uint8_t rowInk, uint8_t selInk,
+    WoodListSkin(const FontAtlas* font, uint8_t rowInk, uint8_t selInk,
                  uint8_t selBar, uint8_t thumbFill)
         : WellListSkin(font, rowInk, selInk, selBar), thumbFill_(thumbFill) {}
     void drawScrollThumb(IndexedFramebuffer&, Rect thumbRect) const override;

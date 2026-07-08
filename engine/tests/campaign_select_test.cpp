@@ -6,6 +6,7 @@
 #include "gamedata/gamedata_paths.h"
 #include "platform/framebuffer.h"
 #include "shell/screens/campaign_select_screen.h"
+#include "shell/screens/list_skins.h"
 #include "shell/screens/select_common.h"
 #include "shell_test_util.h"
 #include "ui/widget.h"
@@ -37,13 +38,13 @@ void clickFirstRow(CampaignSelectScreen& s, AppContext& ctx) {
     s.handleEvent(ctx, UiEvent::mouseDown(w.x + 30, w.y + 18));
 }
 
-// The well interior geometry the screen hit-tests against, taken from the shared
-// parchment unit (not copied) so these track the source. visibleRows() is a
-// function of the well height, so it's derived from the screen's own well rect.
-constexpr int kInset = parchment::kFrameInset;
-constexpr int kRowH = parchment::kRowH;
-constexpr int kGutter = parchment::kGutter;
-const int kVisible = parchment::visibleRows(CampaignSelectScreen::wellRect());
+// The well geometry the migrated ListBox hit-tests against, taken from the skin
+// metrics (not copied) so these track the source. Visible rows follow from the
+// well height minus the gold frame, divided by the row pitch.
+constexpr int kInset = WellListSkin::kFrameInset;
+constexpr int kRowH = WellListSkin::kRowHeight;
+constexpr int kGutter = WellListSkin::kGutter;
+const int kVisible = (CampaignSelectScreen::wellRect().h - 2 * kInset) / kRowH;
 
 }  // namespace
 

@@ -1,11 +1,14 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "assets/indexed_image.h"
 #include "shell/screen.h"
+#include "shell/screens/list_skins.h"  // ParchmentListSkin
 #include "shell/screens/select_common.h"  // ArmySide, PlateButtonId, parchment::*
+#include "ui/listbox.h"
 #include "ui/widget.h"  // Rect
 
 namespace cwg2 {
@@ -55,23 +58,27 @@ public:
     // --- Test seams ---
     int historicalCount() const { return static_cast<int>(historical_.size()); }
     int alternateCount() const { return static_cast<int>(alternate_.size()); }
-    int selectedRow() const { return selectedRow_; }  // -1 = nothing selected
+    int selectedRow() const { return activeList().selected(); }  // -1 = nothing selected
     bool selectionIsHistorical() const { return selectedHistorical_; }
     ArmySide side() const { return side_; }
     const std::string& statusText() const { return status_; }
     // First visible row of a well (its scroll offset); lets tests assert that a
     // selection scrolled into view without reaching into rendering.
-    int topRow(bool historical) const { return historical ? topHist_ : topAlt_; }
+    int topRow(bool historical) const {
+        return (historical ? histList_ : altList_).topIndex();
+    }
 
 private:
-    // Rows that fit in a well's interior (well height minus the gold frame).
-    static int visibleRows();
-    // Move the single selection to (historical?, row), clamp, scroll it into
-    // view, refresh the status line. row<0 clears the selection.
-    void select(bool historical, int row);
     void updateStatus();
-    // Route a click at (x,y): a well row, a flag, or a button. Returns handled.
+    // Route a click at (x,y): a well row, a flag, or a button.
     void onClick(AppContext&, int x, int y);
+    // The list the selection currently lives in (selectedHistorical_ picks it;
+    // it defaults to the historical list, so keyboard nav from no selection
+    // lands there — the shipped behaviour).
+    ListBox& activeList() { return selectedHistorical_ ? histList_ : altList_; }
+    const ListBox& activeList() const {
+        return selectedHistorical_ ? histList_ : altList_;
+    }
 
     IndexedImage backdrop_;       // BACKDRP5.LBM
     IndexedImage atlas_;          // STARTJ.LBM
@@ -79,10 +86,13 @@ private:
 
     std::vector<std::string> historical_;
     std::vector<std::string> alternate_;
+    // Two skinned wells sharing one parchment skin (same geometry/colours). The
+    // cross-list single selection — picking in one clears the other — is screen
+    // logic wired through each list's onSelect (not the ListBox's job).
+    ListBox histList_{Rect{}};
+    ListBox altList_{Rect{}};
+    std::optional<ParchmentListSkin> listSkin_;
     bool selectedHistorical_ = true;  // which list the selection lives in
-    int selectedRow_ = -1;            // index within that list, or -1
-    int topHist_ = 0;                 // first visible row of each list
-    int topAlt_ = 0;
     ArmySide side_ = ArmySide::None;
     std::string status_;
 };

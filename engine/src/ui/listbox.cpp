@@ -85,6 +85,11 @@ void ListBox::moveSelection(int to, bool notify) {
 
 void ListBox::setSelected(int i) { moveSelection(i, /*notify=*/false); }
 
+// moveSelection clamps into range, so it can never reach the no-selection state
+// on a non-empty list; this is the explicit path back to none (used by the
+// battle-select cross-list single-selection). Silent, and top_ is left alone.
+void ListBox::clearSelection() { selected_ = -1; }
+
 bool ListBox::handleEvent(const UiEvent& e) {
     switch (e.type) {
         case UiEvent::MouseWheel: {

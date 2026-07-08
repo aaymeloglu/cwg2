@@ -2,7 +2,6 @@
 
 #include <array>
 #include <cstdint>
-#include <optional>
 #include <string>
 
 #include "platform/framebuffer.h"
@@ -27,47 +26,17 @@ enum PlateButtonId {
     kBtnStart,
 };
 
-// Geometry + drawing helpers for the gold "well" list boxes shared by the
-// parchment select screens. The well ART (BACKDRP5 + STARTJ) is identical on
-// both screens, so the frame inset, scrollbar gutter, and row pitch are shared;
-// only the per-screen well RECTS differ (battle select has two wells, campaign
-// select one) and those stay in each screen. Lifted verbatim from the battle
-// select screen when the campaign screen landed (Task 19).
+// Text + palette helpers shared by the parchment select screens and the wood
+// load/save screen. The gold-well LIST geometry that used to live here (frame
+// inset, gutter, row pitch, hit-testing, scroll math, thumb rect) moved into the
+// skinned ListBox and its WellListSkin (Task 22): those screens now host a
+// ListBox instead of hand-rolling a list model, so only the non-list helpers —
+// the fit-to-width text clip, centred draw, instruction-panel layout, and the
+// gold thumb colours — remain shared here.
 namespace parchment {
 
-inline constexpr int kFrameInset = 12;  // gold border thickness before interior
-inline constexpr int kGutter = 20;      // baked scrollbar track on the right
-inline constexpr int kRowH = 13;        // list row height (small font h9 + padding)
-
-// The drawable interior of a well: inside the gold frame, left of the gutter.
-Rect wellInterior(const Rect& well);
-
-// Rows that fit in a well's interior (its height minus the gold frame).
-int visibleRows(const Rect& well);
-
-// Clamp the first-visible row `top` so `row` shows in `well`; returns the new
-// top. (Scroll-into-view for a keyboard move or a programmatic selection.)
-int scrollToShow(const Rect& well, int top, int row);
-
-// The list row a click at (x,y) lands on: `top` plus how far below the interior
-// top it falls. Returns -1 for the gold frame, the scrollbar gutter, or the
-// dead zone below the last visible row. Does NOT clamp to the list length — the
-// caller rejects rows past the end (only it knows the list size).
-int rowAt(const Rect& well, int top, int x, int y);
-
-// Whether x falls in the well's baked scrollbar gutter (right of the interior).
-bool inGutter(const Rect& well, int x);
-
-// First-visible row for a proportional gutter click at y, clamped to
-// [0, listSize - visibleRows]. The caller guards listSize > visibleRows.
-int gutterTop(const Rect& well, int listSize, int y);
-
-// The scrollbar thumb rect inside the baked gutter, or nullopt when the list
-// fits without scrolling. The caller fills it with its own thumb colour.
-std::optional<Rect> thumb(const Rect& well, int listSize, int top);
-
-// Longest prefix of `s` whose drawn width fits `maxW`, so a long row can't spill
-// past the well frame into the gutter.
+// Longest prefix of `s` whose drawn width fits `maxW`, so a long string can't
+// spill past its panel (used by the load/save name field).
 std::string fitWidth(const FontAtlas& font, const std::string& s, int maxW);
 
 // Draw `s` centred horizontally about cx at row y.
@@ -87,19 +56,14 @@ struct InstructionLayout {
 InstructionLayout instructionLayout(int panelH, int fontHeight, int lineCount);
 
 // The three gold tones for a raised scrollbar thumb, resolved against the live
-// palette (same targets as load_save's gold chrome). Kept together so both
-// select screens draw an identical raised thumb.
+// palette (same targets as load_save's gold chrome). The parchment ListBox skin
+// draws the raised thumb from these (ParchmentListSkin::drawScrollThumb).
 struct ThumbColors {
     uint8_t face;
     uint8_t lite;
     uint8_t dark;
 };
 ThumbColors resolveThumbColors(const std::array<Color, 256>& pal);
-
-// Draw a raised gold thumb in the gutter: a face fill under a 1px top/left
-// highlight and 1px bottom/right shadow, so it reads as a raised gold bar rather
-// than a flat dark block (Task 22).
-void drawThumb(IndexedFramebuffer& fb, const Rect& thumb, const ThumbColors& c);
 
 }  // namespace parchment
 }  // namespace cwg2

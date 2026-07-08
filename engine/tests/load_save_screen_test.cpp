@@ -11,8 +11,8 @@
 #include <string>
 
 #include "platform/framebuffer.h"
+#include "shell/screens/list_skins.h"  // WellListSkin geometry for row clicks
 #include "shell/screens/load_save_screen.h"
-#include "shell/screens/select_common.h"  // parchment:: geometry for row clicks
 #include "shell_test_util.h"
 #include "ui/widget.h"
 
@@ -41,10 +41,13 @@ struct Harness {
     }
 };
 
-// Framebuffer point at the center of the k-th visible list row.
+// Framebuffer point at the center of the k-th visible list row. The well
+// interior is inside the gold frame (kFrameInset) and each row is kRowHeight.
 UiEvent rowClick(int k) {
-    const Rect in = parchment::wellInterior(LoadSaveShellScreen::wellRect());
-    return UiEvent::mouseDown(in.x + 4, in.y + k * parchment::kRowH + 4);
+    const Rect w = LoadSaveShellScreen::wellRect();
+    const int inX = w.x + WellListSkin::kFrameInset;
+    const int inY = w.y + WellListSkin::kFrameInset;
+    return UiEvent::mouseDown(inX + 4, inY + k * WellListSkin::kRowHeight + 4);
 }
 // Center of a button.
 UiEvent btnClick(int id) {

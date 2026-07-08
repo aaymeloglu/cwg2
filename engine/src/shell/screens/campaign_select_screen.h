@@ -1,12 +1,15 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "assets/indexed_image.h"
 #include "shell/screen.h"
+#include "shell/screens/list_skins.h"  // ParchmentListSkin
 #include "shell/screens/select_common.h"  // ArmySide, PlateButtonId, parchment::*
+#include "ui/listbox.h"
 #include "ui/widget.h"  // Rect
 
 namespace cwg2 {
@@ -54,21 +57,22 @@ public:
 
     // --- Test seams ---
     int campaignCount() const { return static_cast<int>(campaigns_.size()); }
-    int selectedRow() const { return selectedRow_; }  // -1 = nothing selected
+    int selectedRow() const { return list_.selected(); }  // -1 = nothing selected
     ArmySide side() const { return side_; }
     const std::string& statusText() const { return status_; }
-    int topRow() const { return top_; }  // first visible row (scroll offset)
+    int topRow() const { return list_.topIndex(); }  // first visible row (scroll offset)
     // Dimensions of the painting currently shown (0x0 until an .MRT loads); lets
     // tests assert a selection actually decoded its overview art.
     int paintingWidth() const { return painting_.width; }
     int paintingHeight() const { return painting_.height; }
 
 private:
-    static int visibleRows();
-    // Move the selection to `row` (clamped), scroll it into view, load its .MRT,
-    // and refresh the status line. row<0 clears back to the default painting.
-    void select(AppContext&, int row);
     void updateStatus();
+    // React to a selection change made through the ListBox (mouse or keyboard):
+    // load the selected campaign's .MRT (or the default painting when cleared)
+    // and refresh the status line. Polls list_.selected() against lastSel_ so it
+    // fires once per change without a ctx-capturing ListBox callback.
+    void syncSelection(AppContext&);
     // Load `mrtPath` into painting_ and rebase the palette to show it; on a load
     // failure keeps the previous painting and raises a notice.
     void showPainting(AppContext&, const std::filesystem::path& mrtPath);
@@ -86,8 +90,9 @@ private:
     std::vector<std::string> campaigns_;               // fullName, sorted
     std::vector<std::filesystem::path> mrtPaths_;      // sibling .MRT per campaign
     std::filesystem::path defaultMrt_;                 // DEFAULT.MRT (no selection)
-    int selectedRow_ = -1;
-    int top_ = 0;  // first visible row of the well
+    ListBox list_{Rect{}};                             // the CAMPAIGNS well (skinned)
+    std::optional<ParchmentListSkin> listSkin_;        // built in enter() (needs palette)
+    int lastSel_ = -1;                                 // last synced selection (poll seam)
     ArmySide side_ = ArmySide::None;
     std::string status_;
 };

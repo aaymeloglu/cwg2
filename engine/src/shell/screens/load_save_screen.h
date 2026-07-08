@@ -1,12 +1,15 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "assets/indexed_image.h"
 #include "shell/screen.h"
+#include "shell/screens/list_skins.h"  // WoodListSkin
 #include "ui/editbox.h"
+#include "ui/listbox.h"
 #include "ui/widget.h"  // Rect
 
 namespace cwg2 {
@@ -58,18 +61,16 @@ public:
     // --- Test seams -------------------------------------------------------
     int saveCount() const { return static_cast<int>(saves_.size()); }
     const std::vector<std::string>& saves() const { return saves_; }
-    int selectedRow() const { return selectedRow_; }  // -1 = nothing selected
+    int selectedRow() const { return list_.selected(); }  // -1 = nothing selected
     const std::string& nameText() const { return nameField_.text(); }
-    int topRow() const { return top_; }  // first visible row (scroll offset)
+    int topRow() const { return list_.topIndex(); }  // first visible row (scroll offset)
     // Delete/Load are live only with a selection (an empty list has none).
-    bool loadEnabled() const { return selectedRow_ >= 0; }
-    bool deleteEnabled() const { return selectedRow_ >= 0; }
+    bool loadEnabled() const { return list_.selected() >= 0; }
+    bool deleteEnabled() const { return list_.selected() >= 0; }
 
 private:
-    static int visibleRows();
     void listSaves(AppContext&);        // scan saveDir() for *.SAV stems
     void resolveColors(AppContext&);    // nearest-index the wood/gold/ink set
-    void select(int row);               // clamp, scroll into view, fill name
     void onClick(AppContext&, int x, int y);
     void boundaryNotice(AppContext&);   // the shared Stage 8 notice
 
@@ -77,8 +78,8 @@ private:
     bool artLoaded_ = false;
 
     std::vector<std::string> saves_;  // save-file stems, sorted, de-duplicated
-    int selectedRow_ = -1;
-    int top_ = 0;                     // first visible list row
+    ListBox list_{Rect{}};            // the save-list well (wood-skinned)
+    std::optional<WoodListSkin> listSkin_;  // built in enter() (needs palette)
     EditBox nameField_{Rect{}};       // name field model + input; owns the caret
 
     // Chrome colours, resolved once in enter() against the live master palette.

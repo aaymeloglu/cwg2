@@ -87,15 +87,12 @@ Rect LoadSaveShellScreen::buttonRect(int id) {
     }
 }
 
-int LoadSaveShellScreen::visibleRows() { return parchment::visibleRows(kWell); }
-
 void LoadSaveShellScreen::enter(AppContext& ctx) {
     // A fresh screen per transition (ScreenManager rebuilds), but reset anyway so
     // enter() is a total reset and can't accumulate if the instance is reused.
     artLoaded_ = false;
     saves_.clear();
-    selectedRow_ = -1;
-    top_ = 0;
+    list_ = ListBox(kWell);
     nameField_ = EditBox{kNameField};
     nameField_.setMaxLength(kMaxNameLen);
     nameField_.focused = true;  // the field owns the caret; it is always focused
@@ -116,6 +113,17 @@ void LoadSaveShellScreen::enter(AppContext& ctx) {
 
     resolveColors(ctx);  // after the palette is installed
     listSaves(ctx);      // an empty/absent save dir is valid: no saves, no notice
+
+    // Build the wood-skinned list well. The frame is drawn procedurally (render),
+    // so the ListBox draws no chrome; rows use the readable menu font (FIX: list-
+    // font), the wood selection bar with cream ink, and a flat gold-dark thumb.
+    // onSelect fills the name field with the chosen save (the Win32 load-dialog
+    // convention; the oracle shows only a caret, so a live-selection fill was
+    // never captured — adopted here and noted for the fidelity check).
+    listSkin_.emplace(ctx.menuFont.get(), cInk_, cCream_, cSel_, cGoldDark_);
+    list_.setSkin(&*listSkin_);
+    list_.onSelect = [this](int row) { nameField_.setText(saves_[row]); };
+    list_.setItems(saves_);
 
     if (ctx.cursor) ctx.cursor->setShape(0);  // HAND, per shellflow row 9
 }
@@ -155,20 +163,6 @@ void LoadSaveShellScreen::listSaves(AppContext& ctx) {
     saves_.erase(std::unique(saves_.begin(), saves_.end()), saves_.end());
 }
 
-void LoadSaveShellScreen::select(int row) {
-    if (row < 0 || saves_.empty()) {
-        selectedRow_ = -1;
-        return;
-    }
-    selectedRow_ = std::min(row, static_cast<int>(saves_.size()) - 1);
-    top_ = parchment::scrollToShow(kWell, top_, selectedRow_);
-    // Selecting a row fills the name field with that save's name — the Win32
-    // load-dialog convention (the oracle capture shows an empty field with only
-    // a caret, so a live-selection fill was never captured; adopted here as the
-    // standard behaviour and noted for the Task 22 fidelity check).
-    nameField_.setText(saves_[selectedRow_]);
-}
-
 void LoadSaveShellScreen::boundaryNotice(AppContext& ctx) {
     ctx.screens->showNotice(ctx, kStage8Notice);
 }
@@ -188,22 +182,14 @@ void LoadSaveShellScreen::onClick(AppContext& ctx, int x, int y) {
         return;
     }
 
-    // The list well: pick the row under the click, or page via the gutter.
-    if (kWell.contains(x, y)) {
-        if (parchment::inGutter(kWell, x)) {
-            if (static_cast<int>(saves_.size()) > visibleRows())
-                top_ = parchment::gutterTop(kWell, static_cast<int>(saves_.size()), y);
-            return;
-        }
-        int row = parchment::rowAt(kWell, top_, x, y);
-        if (row >= 0 && row < static_cast<int>(saves_.size())) select(row);
-        return;
-    }
+    // The list well: hand the click to the skinned ListBox. It rejects the gold
+    // frame + dead zone, selects the row (its onSelect fills the name field), and
+    // does a proportional jump for a gutter click.
+    if (kWell.contains(x, y)) list_.handleEvent(UiEvent::mouseDown(x, y));
 }
 
 void LoadSaveShellScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     if (e.type == UiEvent::KeyDown) {
-        const bool none = selectedRow_ < 0;
         switch (e.keycode) {
             case UiKey::Escape:  // = BACK
                 ctx.screens->requestPhase(ctx.screens->previousPhase());
@@ -214,34 +200,29 @@ void LoadSaveShellScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
                 // too, matching the Button/Checkbox/notice idiom.)
                 if (!e.isRepeat && loadEnabled()) boundaryNotice(ctx);
                 return;
-            // Vertical keys drive the list. With nothing selected the first move
-            // lands on the top row (standard list behaviour); the low bound is
-            // clamped to 0 here so an Up at row 0 holds rather than clearing (a
-            // negative row is select()'s "clear" case).
+            // Vertical keys drive the list — the ListBox owns the land-on-0 and
+            // both-ends clamp; its onSelect fills the name field. Home/End are
+            // NOT forwarded: they stay ceded to the name field's caret (the wells
+            // are short enough that Up/Down/PageUp/PageDown cover list nav).
             case UiKey::Up:
-                if (!saves_.empty()) select(none ? 0 : std::max(0, selectedRow_ - 1));
-                return;
             case UiKey::Down:
-                if (!saves_.empty()) select(none ? 0 : selectedRow_ + 1);
-                return;
             case UiKey::PageUp:
-                if (!saves_.empty())
-                    select(none ? 0 : std::max(0, selectedRow_ - visibleRows()));
-                return;
             case UiKey::PageDown:
-                if (!saves_.empty()) select(none ? 0 : selectedRow_ + visibleRows());
+                list_.handleEvent(e);
                 return;
             default:
                 // Backspace/Delete/Left/Right/Home/End go to the name field, so a
-                // held Backspace repeats (Task 21 repeat-gate). List Home/End are
-                // deliberately ceded to the field's caret; the wells are short
-                // enough that Up/Down/PageUp/PageDown cover list nav.
+                // held Backspace repeats (Task 21 repeat-gate).
                 nameField_.handleEvent(e);
                 return;
         }
     }
     if (e.type == UiEvent::TextChar) {
         nameField_.handleEvent(e);
+        return;
+    }
+    if (e.type == UiEvent::MouseWheel) {
+        if (kWell.contains(e.x, e.y)) list_.handleEvent(e);  // scroll only
         return;
     }
     // Press-fire (MouseDown), matching the select screens: list selection wants
@@ -303,27 +284,12 @@ void LoadSaveShellScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         int cx = nin.x + listFont->textWidth(shown.substr(
                              0, std::min<size_t>(nameField_.caret(), shown.size())));
         vLine(fb, cx, nin.y, listFont->height(), cInk_);
-
-        // List rows.
-        const Rect in = parchment::wellInterior(kWell);
-        const int rows = parchment::visibleRows(kWell);
-        for (int k = 0; k < rows; ++k) {
-            int idx = top_ + k;
-            if (idx >= static_cast<int>(saves_.size())) break;
-            int ry = in.y + k * parchment::kRowH;
-            uint8_t ink = cInk_;
-            if (idx == selectedRow_) {
-                fillRect(fb, in.x - 2, ry - 1, in.w + 4, parchment::kRowH, cSel_);
-                ink = cCream_;
-            }
-            listFont->drawText(fb, in.x, ry + 2,
-                               parchment::fitWidth(*listFont, saves_[idx], in.w),
-                               ink);
-        }
-        // Scrollbar thumb in the gold gutter.
-        if (auto t = parchment::thumb(kWell, static_cast<int>(saves_.size()), top_))
-            fillRect(fb, t->x, t->y, t->w, t->h, cGoldDark_);
     }
+
+    // The save list: the wood-skinned ListBox draws its rows (menu font), the
+    // wood selection bar with cream ink, and the flat gold thumb over the gold
+    // gutter. Guarded on the menu font (the skin's row font).
+    if (ctx.menuFont) list_.render(fb, ctx.style, *ctx.menuFont);
 }
 
 }  // namespace cwg2

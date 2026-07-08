@@ -14,7 +14,7 @@ namespace {
 // gutterRect, thumbRect, or MouseDown/Wheel routing touch glyphs.
 FontAtlas emptyFont;
 ParchmentListSkin makeSkin() {
-    return ParchmentListSkin(emptyFont, /*rowInk=*/34, /*selInk=*/224,
+    return ParchmentListSkin(&emptyFont, /*rowInk=*/34, /*selInk=*/224,
                              /*selBar=*/0, /*tf=*/1, /*tl=*/2, /*td=*/3);
 }
 

@@ -96,16 +96,14 @@ Rect CampaignSelectScreen::buttonRect(int id) {
     }
 }
 
-int CampaignSelectScreen::visibleRows() { return parchment::visibleRows(kWell); }
-
 void CampaignSelectScreen::enter(AppContext& ctx) {
     artLoaded_ = false;
     campaigns_.clear();
     mrtPaths_.clear();
     defaultMrt_.clear();
     painting_ = IndexedImage{};
-    selectedRow_ = -1;
-    top_ = 0;
+    list_ = ListBox(kWell);
+    lastSel_ = -1;
     side_ = ArmySide::None;
     std::fill(std::begin(chromeIndex_), std::end(chromeIndex_), false);
 
@@ -161,6 +159,20 @@ void CampaignSelectScreen::enter(AppContext& ctx) {
         if (!ctx.screens->noticeOpen()) ctx.screens->showNotice(ctx, e.what());
     }
 
+    // Build the skinned list well. The gold frame + gutter are baked into STARTJ,
+    // so the ListBox draws no chrome of its own; rows use the readable menu font
+    // (FIX: list-font), the dark selection bar with cream ink, and a raised gold
+    // thumb (FIX: scrollbar). kSelFill is the protected dark bar index — using a
+    // raw-resolved black instead would let showPainting's .MRT overlay recolour
+    // it (it is not in chromeIndex_); the oracle shows no selected row to match,
+    // so the existing protected dark fill stands. Thumb golds resolve here.
+    const parchment::ThumbColors tc =
+        parchment::resolveThumbColors(ctx.palette.master());
+    listSkin_.emplace(ctx.menuFont.get(), kInkDark, kInkLight, kSelFill,
+                      tc.face, tc.lite, tc.dark);
+    list_.setSkin(&*listSkin_);
+    list_.setItems(campaigns_);
+
     // At rest (no selection) the screen shows DEFAULT.MRT, the no-selection
     // overview art (capture 05). Its absence is non-fatal — the frame just stays
     // empty until a campaign is picked — so this is guarded separately from the
@@ -201,7 +213,7 @@ void CampaignSelectScreen::showPainting(AppContext& ctx,
 }
 
 void CampaignSelectScreen::updateStatus() {
-    if (selectedRow_ < 0) {
+    if (list_.selected() < 0) {
         status_ = "Select A Campaign";
     } else if (side_ == ArmySide::None) {
         status_ = "Choose Which Army You Will Command";
@@ -210,16 +222,14 @@ void CampaignSelectScreen::updateStatus() {
     }
 }
 
-void CampaignSelectScreen::select(AppContext& ctx, int row) {
-    const int n = static_cast<int>(campaigns_.size());
-    const int newRow = (row < 0 || n == 0) ? -1 : std::min(row, n - 1);
-    if (newRow == selectedRow_) return;  // no change (e.g. Up at row 0)
-    selectedRow_ = newRow;
-    if (newRow >= 0) {
-        top_ = parchment::scrollToShow(kWell, top_, newRow);
-        showPainting(ctx, mrtPaths_[newRow]);
-    } else if (!defaultMrt_.empty()) {
-        showPainting(ctx, defaultMrt_);  // back to the no-selection default
+void CampaignSelectScreen::syncSelection(AppContext& ctx) {
+    const int sel = list_.selected();
+    if (sel != lastSel_) {
+        lastSel_ = sel;
+        if (sel >= 0)
+            showPainting(ctx, mrtPaths_[sel]);      // the selection's overview art
+        else if (!defaultMrt_.empty())
+            showPainting(ctx, defaultMrt_);         // back to the no-selection default
     }
     updateStatus();
 }
@@ -235,7 +245,7 @@ void CampaignSelectScreen::onClick(AppContext& ctx, int x, int y) {
         return;
     }
     if (kBtnStartRect.contains(x, y)) {
-        if (selectedRow_ >= 0 && side_ != ArmySide::None) {
+        if (list_.selected() >= 0 && side_ != ArmySide::None) {
             ctx.screens->showNotice(
                 ctx, "This is the Stage 4 shell — campaign play arrives in "
                      "Stage 8.");
@@ -259,61 +269,38 @@ void CampaignSelectScreen::onClick(AppContext& ctx, int x, int y) {
         return;
     }
 
-    // The list well: pick the row under the click, or page via the gutter.
-    if (!kWell.contains(x, y)) return;
-    if (parchment::inGutter(kWell, x)) {
-        if (static_cast<int>(campaigns_.size()) > visibleRows())
-            top_ = parchment::gutterTop(kWell, static_cast<int>(campaigns_.size()), y);
-        return;
-    }
-    // rowAt() rejects the left gold frame and the dead zone below the last
-    // visible row; the list-length clamp is ours (only we know the list size).
-    int row = parchment::rowAt(kWell, top_, x, y);
-    if (row >= 0 && row < static_cast<int>(campaigns_.size())) select(ctx, row);
+    // The list well: hand the click to the skinned ListBox. It rejects the gold
+    // frame + the dead zone below the last row, selects the row (firing our
+    // selection sync below), and does a proportional jump for a gutter click.
+    if (kWell.contains(x, y)) list_.handleEvent(UiEvent::mouseDown(x, y));
 }
 
 void CampaignSelectScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     if (e.type == UiEvent::KeyDown) {
-        // With nothing selected, the first movement key lands on the top row
-        // rather than stepping off an implied cursor. The low bound is clamped
-        // to 0 HERE, not left to select(): select() reads a negative row as
-        // "clear the selection", so an unclamped Up at row 0 / PageUp near the
-        // top would drop back to the default painting instead of holding. The
-        // high bound is safe — select() clamps it to the last row.
-        const bool none = selectedRow_ < 0;
-        const int last = static_cast<int>(campaigns_.size()) - 1;
-        switch (e.keycode) {
-            case UiKey::Escape:
-                ctx.screens->requestPhase(GamePhase::MainMenu);  // = BACK
-                return;
-            case UiKey::Up:
-                select(ctx, none ? 0 : std::max(0, selectedRow_ - 1));
-                return;
-            case UiKey::Down:
-                select(ctx, none ? 0 : selectedRow_ + 1);
-                return;
-            case UiKey::PageUp:
-                select(ctx, none ? 0 : std::max(0, selectedRow_ - visibleRows()));
-                return;
-            case UiKey::PageDown:
-                select(ctx, none ? 0 : selectedRow_ + visibleRows());
-                return;
-            case UiKey::Home:
-                select(ctx, 0);
-                return;
-            case UiKey::End:
-                select(ctx, last);
-                return;
-            default:
-                return;
+        if (e.keycode == UiKey::Escape) {
+            ctx.screens->requestPhase(GamePhase::MainMenu);  // = BACK
+            return;
         }
+        // The vertical/Home/End keys drive the list; the ListBox owns the
+        // "from no selection the first move lands on row 0" and the both-ends
+        // clamp semantics this screen used to hand-roll. Then sync the painting.
+        list_.handleEvent(e);
+        syncSelection(ctx);
+        return;
+    }
+    if (e.type == UiEvent::MouseWheel) {
+        if (kWell.contains(e.x, e.y)) list_.handleEvent(e);  // scroll only, no select
+        return;
     }
     // Buttons/rows/flags act on press (MouseDown), not release — the same
     // deliberate divergence from the toolkit Button (which fires on MouseUp) and
     // from the original's depress-then-act plates as battle select. List-row
     // selection wants press semantics, and the screen draws no pressed-plate
     // state yet. TODO(fidelity, Task 22): pressed frame + fire on release.
-    if (e.type == UiEvent::MouseDown) onClick(ctx, e.x, e.y);
+    if (e.type == UiEvent::MouseDown) {
+        onClick(ctx, e.x, e.y);
+        syncSelection(ctx);
+    }
 }
 
 void CampaignSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
@@ -384,31 +371,11 @@ void CampaignSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         }
     }
 
-    const FontAtlas* listFont =
-        ctx.smallFont ? ctx.smallFont.get() : ctx.menuFont.get();
-    if (listFont) {
-        // The single list.
-        const Rect in = parchment::wellInterior(kWell);
-        const int rows = parchment::visibleRows(kWell);
-        for (int k = 0; k < rows; ++k) {
-            int idx = top_ + k;
-            if (idx >= static_cast<int>(campaigns_.size())) break;
-            int ry = in.y + k * parchment::kRowH;
-            uint8_t ink = kInkDark;
-            if (selectedRow_ == idx) {
-                fillRect(fb, in.x - 2, ry - 1, in.w + 4, parchment::kRowH,
-                         kSelFill);
-                ink = kInkLight;
-            }
-            listFont->drawText(fb, in.x, ry + 2,
-                               parchment::fitWidth(*listFont, campaigns_[idx], in.w),
-                               ink);
-        }
-        // Scrollbar thumb: a raised gold bar in the baked gold gutter.
-        if (auto t = parchment::thumb(kWell, static_cast<int>(campaigns_.size()), top_))
-            parchment::drawThumb(fb, *t,
-                                 parchment::resolveThumbColors(ctx.palette.master()));
-    }
+    // The single list: the skinned ListBox draws its rows (menu font), the
+    // black selection bar with cream ink, and the raised gold thumb over the
+    // baked gutter. Guarded on the menu font (the skin's row font); the style
+    // arg is unused in skinned mode.
+    if (ctx.menuFont) list_.render(fb, ctx.style, *ctx.menuFont);
 }
 
 }  // namespace cwg2

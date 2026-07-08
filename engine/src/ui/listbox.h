@@ -41,6 +41,7 @@ public:
 
     int selected() const { return selected_; }  // -1 = none
     void setSelected(int i);                     // clamps; scrolls into view; silent
+    void clearSelection();                       // back to none; silent; keeps top_
     int topIndex() const { return top_; }
 
     // Install a skin (borrowed; must outlive the ListBox). A skinned ListBox
