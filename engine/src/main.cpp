@@ -16,12 +16,14 @@
 #include "platform/sdl_raii.h"
 #include "shell/input_util.h"
 #include "shell/music_player.h"
+#include "shell/prefs.h"
 #include "shell/screen.h"
 #include "shell/screen_manager.h"
 #include "shell/screens/campaign_select_screen.h"
 #include "shell/screens/credits_screen.h"
 #include "shell/screens/intro_screen.h"
 #include "shell/screens/main_menu_screen.h"
+#include "shell/screens/options_screen.h"
 #include "shell/screens/scenario_select_screen.h"
 #include "ui/cursor.h"
 #include "ui/font_atlas.h"
@@ -197,6 +199,12 @@ int main(int argc, char** argv) {
         MusicPlayer music(ctx.paths.musicDir());
         ctx.music = &music;
 
+        // Load persisted options (missing/malformed -> captured defaults); the
+        // Options screen edits a copy and writes back here on Confirm.
+        cwg2::Prefs prefs = cwg2::Prefs::load(cwg2::Prefs::defaultPath());
+        ctx.prefs = &prefs;
+        ctx.prefsPath = cwg2::Prefs::defaultPath();
+
         // Intro, Credits, and MainMenu are real now (Task 16/16b/17); every
         // other phase is still a BlankScreen until Tasks 18-21 land it.
         ScreenManager screens([](GamePhase p) -> std::unique_ptr<Screen> {
@@ -211,6 +219,8 @@ int main(int argc, char** argv) {
                     return std::make_unique<cwg2::ScenarioSelectScreen>();
                 case GamePhase::CampaignSelect:
                     return std::make_unique<cwg2::CampaignSelectScreen>();
+                case GamePhase::Options:
+                    return std::make_unique<cwg2::OptionsScreen>();
                 default:
                     return std::make_unique<BlankScreen>(p);
             }

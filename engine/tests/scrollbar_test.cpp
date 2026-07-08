@@ -48,3 +48,35 @@ TEST_CASE("thumb drag maps position to value; clamped end fires no onChange") {
     REQUIRE(changed == atClamp);                     // no spurious onChange
     sb.handleEvent(UiEvent::mouseUp(628, 460));
 }
+
+// Horizontal path (the Options speed sliders, du rects 0x435/0x436). Before
+// Task 20 only the vertical axis was exercised; the arrow/track/drag geometry
+// all runs through coordOf's x branch here.
+TEST_CASE("horizontal scrollbar: arrows step, track pages along the x axis") {
+    int changed = 0;
+    ScrollBar sb({100, 300, 200, 16}, /*vertical=*/false);
+    sb.setRange(0, 100, 10);
+    sb.onChange = [&](int) { ++changed; };
+    sb.handleEvent(UiEvent::mouseDown(292, 308));  // right arrow (x 284..300)
+    sb.handleEvent(UiEvent::mouseUp(292, 308));
+    REQUIRE(sb.value() == 1);
+    sb.handleEvent(UiEvent::mouseDown(105, 308));   // left arrow (x 100..116)
+    sb.handleEvent(UiEvent::mouseUp(105, 308));
+    REQUIRE(sb.value() == 0);
+    sb.handleEvent(UiEvent::mouseDown(260, 308));   // track right of thumb
+    sb.handleEvent(UiEvent::mouseUp(260, 308));
+    REQUIRE(sb.value() == 10);                       // paged +10
+    REQUIRE(changed == 3);
+}
+
+TEST_CASE("horizontal scrollbar: thumb drag maps x to value and clamps") {
+    ScrollBar sb({100, 300, 200, 16}, /*vertical=*/false);
+    sb.setRange(0, 100, 10);
+    sb.handleEvent(UiEvent::mouseDown(120, 308));    // grab thumb near left edge
+    sb.handleEvent(UiEvent::mouseMove(200, 308));    // drag right
+    REQUIRE(sb.value() > 0);
+    REQUIRE(sb.value() < 100);
+    sb.handleEvent(UiEvent::mouseMove(400, 308));    // past the right end → clamp
+    REQUIRE(sb.value() == 100);
+    sb.handleEvent(UiEvent::mouseUp(400, 308));
+}

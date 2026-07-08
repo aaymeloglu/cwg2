@@ -28,6 +28,14 @@ public:
     void applyPending(AppContext&);          // exit old -> enter new (+ music)
     Screen* current();
 
+    // The phase the current screen was reached FROM — the phase() of the screen
+    // that applyPending() last swapped out. Options (and any future modal-ish
+    // screen) returns here on Confirm/Escape so it lands back on whichever
+    // select screen opened it, rather than a fixed phase. Virtual so a test
+    // stub can report a canned caller. Defaults to MainMenu before the first
+    // transition.
+    virtual GamePhase previousPhase() const { return previous_; }
+
     // Modal notice: while open it swallows all events; OK (click), Enter, Space,
     // or Escape closes it. Screens wrap risky asset loads in try/catch and call
     // showNotice(ctx, e.what()) instead of crashing (spec Error handling).
@@ -42,6 +50,7 @@ private:
     Factory factory_;
     std::unique_ptr<Screen> current_;
     GamePhase pending_ = GamePhase::Intro;
+    GamePhase previous_ = GamePhase::MainMenu;
     bool hasPending_ = false;
     std::unique_ptr<NoticeBox> notice_;
 };

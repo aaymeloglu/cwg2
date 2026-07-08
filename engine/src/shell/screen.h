@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <memory>
 #include <optional>
 
@@ -39,6 +40,10 @@ struct AppContext {
     ScreenManager* screens = nullptr;
     MusicPlayer* music = nullptr;
     Prefs* prefs = nullptr;  // Task 20; nullptr until then
+    // Where OptionsScreen::confirm writes prefs. main() sets it to
+    // Prefs::defaultPath(); tests point it at a temp file so a Confirm never
+    // touches the real ~/Library. Empty (default-constructed ctx) = save skipped.
+    std::filesystem::path prefsPath;
     // Borrowed SDL renderer, filled by main() after SDL init. Only the intro
     // needs it (SmkPlayer draws movies straight to the window, bypassing the
     // framebuffer); tests leave it null and IntroScreen's decode-only path

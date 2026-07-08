@@ -40,6 +40,15 @@ public:
     uint8_t textColor(bool enabled) const override;
     uint8_t selectedTextColor() const override;
 
+    // Etched group-box frame (BS_GROUPBOX / DrawEdge EDGE_ETCHED): the engraved
+    // double line the Options dialog groups its radios in. `labelGap` pixels of
+    // the top border, starting `kGroupLabelInset` in from the left, are left
+    // open so the caller can draw the group's caption straddling the line (the
+    // style never draws text — style.h). Concrete, not on the WidgetStyle base:
+    // only the Options screen (which holds the concrete Win95Style) needs it.
+    static constexpr int kGroupLabelInset = 7;
+    void drawGroupBox(IndexedFramebuffer&, Rect, int labelGap) const;
+
 private:
     // Raised (button/panel/thumb) or sunken bevel around `r`. `inset` adds the
     // inner shadow line the raised button needs; drawPanel passes false.

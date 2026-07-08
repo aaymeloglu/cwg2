@@ -1,0 +1,300 @@
+#include "shell/screens/options_screen.h"
+
+#include <algorithm>
+
+#include "assets/lbm.h"
+#include "platform/framebuffer.h"
+#include "render/blit.h"
+#include "shell/screen_manager.h"
+#include "ui/font_atlas.h"
+
+namespace cwg2 {
+
+namespace {
+
+// Caption strip height in pixels (the Win32 window frame the template's client
+// units sit below). Not from the template — the DLGTEMPLATE describes only the
+// client area; the caption is drawn by the frame.
+constexpr int kCaptionH = 18;
+
+// Every interactive control's template rect, in dialog units (client-relative).
+// Straight from re/export-resources/dialog_190.txt; the radio/checkbox groups
+// are listed in the order the Prefs enums expect (so index == enum value).
+struct DuRect { int x, y, w, h; };
+
+// Difficulty radios (ids 0x4e7..0x4e9): Beginner / Intermediate / Advanced.
+constexpr DuRect kDifficulty[] = {
+    {22, 44, 44, 10}, {22, 57, 55, 10}, {22, 70, 49, 10}};
+// Time-limit radios (ids 0x4e1..0x4e6): none/5/10/15/20/30, two columns.
+constexpr DuRect kTimeLimit[] = {{21, 148, 33, 10}, {21, 161, 35, 10},
+                                 {21, 174, 39, 10}, {60, 148, 39, 10},
+                                 {60, 161, 39, 10}, {60, 174, 39, 10}};
+// Music radios (ids 0x4ee..0x4f2): No Music / Historical / Alternate / Random.
+constexpr DuRect kMusic[] = {
+    {123, 42, 46, 10}, {123, 55, 57, 10}, {183, 42, 79, 10}, {183, 55, 77, 10}};
+// Combat-report radios: Always / Never / Only Attack / Only Defend.
+constexpr DuRect kCombat[] = {
+    {124, 98, 38, 10}, {124, 113, 35, 10}, {169, 98, 78, 10}, {169, 113, 81, 10}};
+
+constexpr DuRect kFullVis{23, 96, 53, 10};
+constexpr DuRect kLineOfSight{23, 110, 55, 10};
+constexpr DuRect kLineOfFire{23, 123, 51, 10};
+constexpr DuRect kSoundFx{119, 148, 61, 10};
+constexpr DuRect kTurnSep{119, 161, 65, 10};
+constexpr DuRect kAutoRes{119, 174, 99, 10};
+constexpr DuRect kVideoClips{184, 148, 51, 10};
+constexpr DuRect kAutoSelect{184, 161, 84, 10};
+constexpr DuRect kScrollBar{19, 222, 81, 12};
+constexpr DuRect kMoveBar{117, 222, 81, 12};
+constexpr DuRect kConfirm{224, 221, 37, 15};
+
+// Group-box frames + their caption text.
+struct GroupBox { DuRect r; const char* label; };
+constexpr GroupBox kGroups[] = {
+    {{16, 33, 85, 50}, "Difficulty"},
+    {{16, 86, 85, 50}, "Visibility Options"},
+    {{16, 139, 85, 50}, "Time Limit"},
+    {{117, 32, 146, 50}, "Music"},
+    {{117, 87, 146, 50}, "Show After Combat Report?"},
+};
+
+// Free static labels (column headers + speed captions).
+struct StaticText { DuRect r; const char* text; };
+constexpr StaticText kStatics[] = {
+    {{21, 12, 75, 8}, "These Options Must Be"},
+    {{21, 22, 56, 8}, "Set Prior To Play:"},
+    {{123, 12, 72, 8}, "These Options Can Be"},
+    {{123, 22, 70, 8}, "Changed During Play:"},
+    {{34, 208, 50, 8}, "Scrolling Speed"},
+    {{129, 208, 57, 8}, "Movement Speed"},
+    {{19, 239, 24, 8}, "Fastest"},
+    {{74, 239, 26, 8}, "Slowest"},
+    {{117, 239, 24, 8}, "Fastest"},
+    {{172, 239, 26, 8}, "Slowest"},
+};
+
+// The two divider lines (a vertical rule between the columns, a horizontal rule
+// above the speed bar). Drawn etched.
+constexpr DuRect kVertDivider{109, 7, 1, 190};
+constexpr DuRect kHorizDivider{7, 197, 266, 1};
+
+}  // namespace
+
+Rect OptionsScreen::du(int x, int y, int w, int h) const {
+    return Rect{originX_ + units_.toPixelsX(x), originY_ + units_.toPixelsY(y),
+                units_.toPixelsX(w), units_.toPixelsY(h)};
+}
+
+void OptionsScreen::enter(AppContext& ctx) {
+    ctx_ = &ctx;
+    confirmRequested_ = false;
+
+    // Center the client area (template cx=280 cy=263) plus a caption strip.
+    const int clientW = units_.toPixelsX(280);
+    const int clientH = units_.toPixelsY(263);
+    const int total = clientH + kCaptionH;
+    originX_ = (IndexedFramebuffer::kWidth - clientW) / 2;
+    originY_ = (IndexedFramebuffer::kHeight - total) / 2 + kCaptionH;
+
+    // Resolve chrome against the palette the caller left installed (the select
+    // screen's parchment). The backdrop reload below keeps the same palette.
+    ctx.style.resolve(ctx.palette.master());
+    backdropLoaded_ = false;
+    try {
+        backdrop_ = loadLbm(ctx.paths.picsDir() / "BACKDRP5.LBM");
+        backdropLoaded_ = true;
+        ctx.palette.setMaster(backdrop_.palette);
+        ctx.style.resolve(ctx.palette.master());
+    } catch (const std::exception&) {
+        // The parchment is decoration; the dialog stands on its own gray fill.
+        // No notice — a missing backdrop must not block the options screen.
+    }
+
+    // Edit a LOCAL copy: Confirm commits it, Escape drops it with the screen.
+    work_ = ctx.prefs ? *ctx.prefs : Prefs{};
+    build(ctx);
+
+    if (ctx.cursor) ctx.cursor->setShape(0);  // HAND, per shellflow row 9
+}
+
+void OptionsScreen::build(AppContext&) {
+    auto addRadio = [&](const DuRect* opts, int n, int selected, bool enabled) {
+        auto* g = widgets_.add(std::make_unique<RadioGroup>());
+        for (int i = 0; i < n; ++i)
+            g->addOption(du(opts[i].x, opts[i].y, opts[i].w, opts[i].h), "");
+        g->setSelected(selected);
+        g->enabled = enabled;
+        return g;
+    };
+    auto addCheck = [&](const DuRect& r, const char* label, bool checked,
+                        bool enabled) {
+        auto* c = widgets_.add(std::make_unique<Checkbox>(
+            du(r.x, r.y, r.w, r.h), label));
+        c->setChecked(checked);
+        c->enabled = enabled;
+        return c;
+    };
+
+    difficulty_ = addRadio(kDifficulty, 3, static_cast<int>(work_.difficulty), true);
+    // Time Limit is greyed pre-battle (shellflow row 7).
+    timeLimit_ = addRadio(kTimeLimit, 6, static_cast<int>(work_.timeLimit), false);
+    music_ = addRadio(kMusic, 4, static_cast<int>(work_.music), true);
+    combat_ = addRadio(kCombat, 4, static_cast<int>(work_.combatReport), true);
+
+    fullVis_ = addCheck(kFullVis, "Full Visibility", work_.fullVisibility, true);
+    // Line of Sight greyed pre-battle (the original enables it via Full
+    // Visibility at runtime; here it stays disabled — this screen is pre-battle).
+    lineOfSight_ = addCheck(kLineOfSight, "Line of Sight", work_.lineOfSight, false);
+    lineOfFire_ = addCheck(kLineOfFire, "Line of Fire", work_.lineOfFire, true);
+    soundFx_ = addCheck(kSoundFx, "Sound Effects", work_.soundFx, true);
+    // Turn Separators carries WS_DISABLED in the template (style 0x58...).
+    turnSeparators_ =
+        addCheck(kTurnSep, "Turn Separators", work_.turnSeparators, false);
+    autoResolution_ = addCheck(kAutoRes, "Auto-Resolution Switching",
+                               work_.autoResolutionSwitching, true);
+    videoClips_ = addCheck(kVideoClips, "Video Clips", work_.videoClips, true);
+    autoSelect_ =
+        addCheck(kAutoSelect, "Auto-Select Next Unit", work_.autoSelectNextUnit, true);
+
+    scrollSpeed_ = widgets_.add(std::make_unique<ScrollBar>(
+        du(kScrollBar.x, kScrollBar.y, kScrollBar.w, kScrollBar.h),
+        /*vertical=*/false));
+    scrollSpeed_->setRange(0, Prefs::kMaxSpeed, 10);
+    scrollSpeed_->setValue(work_.scrollSpeed);
+    moveSpeed_ = widgets_.add(std::make_unique<ScrollBar>(
+        du(kMoveBar.x, kMoveBar.y, kMoveBar.w, kMoveBar.h), /*vertical=*/false));
+    moveSpeed_->setRange(0, Prefs::kMaxSpeed, 10);
+    moveSpeed_->setValue(work_.moveSpeed);
+
+    confirm_ = widgets_.add(std::make_unique<Button>(
+        du(kConfirm.x, kConfirm.y, kConfirm.w, kConfirm.h), "Confirm",
+        [this] { confirmRequested_ = true; }));
+    widgets_.setFocus(confirm_);  // BS_DEFPUSHBUTTON: Enter/Space confirms
+}
+
+void OptionsScreen::commit(AppContext& ctx) {
+    work_.difficulty = static_cast<Difficulty>(std::max(0, difficulty_->selectedIndex()));
+    work_.timeLimit = static_cast<TimeLimit>(std::max(0, timeLimit_->selectedIndex()));
+    work_.music = static_cast<MusicMode>(std::max(0, music_->selectedIndex()));
+    work_.combatReport = static_cast<CombatReport>(std::max(0, combat_->selectedIndex()));
+    work_.fullVisibility = fullVis_->checked();
+    work_.lineOfSight = lineOfSight_->checked();
+    work_.lineOfFire = lineOfFire_->checked();
+    work_.soundFx = soundFx_->checked();
+    work_.videoClips = videoClips_->checked();
+    work_.turnSeparators = turnSeparators_->checked();
+    work_.autoSelectNextUnit = autoSelect_->checked();
+    work_.autoResolutionSwitching = autoResolution_->checked();
+    work_.scrollSpeed = scrollSpeed_->value();
+    work_.moveSpeed = moveSpeed_->value();
+
+    if (ctx.prefs) {
+        *ctx.prefs = work_;
+        ctx.prefs->save(ctx.prefsPath);  // best-effort; a save failure is silent
+    }
+    // Music-safe: we do NOT restart the menu track here (Options keeps whatever
+    // is playing — phaseMusic returns nullptr for Options). Applying the music
+    // *choice* live is a Task 21+ concern; committing it to Prefs is enough now.
+    if (ctx.screens) ctx.screens->requestPhase(ctx.screens->previousPhase());
+}
+
+void OptionsScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
+    // Escape discards (returns without committing the local copy).
+    if (e.type == UiEvent::KeyDown && e.keycode == UiKey::Escape) {
+        if (ctx.screens) ctx.screens->requestPhase(ctx.screens->previousPhase());
+        return;
+    }
+    // Enter = the default Confirm button, even if focus has moved elsewhere.
+    if (e.type == UiEvent::KeyDown && e.keycode == UiKey::Enter) {
+        commit(ctx);
+        return;
+    }
+    widgets_.handleEvent(e);
+    if (confirmRequested_) {
+        confirmRequested_ = false;
+        commit(ctx);
+    }
+}
+
+void OptionsScreen::drawChrome(AppContext& ctx, IndexedFramebuffer& fb) const {
+    const FontAtlas* f = ctx.smallFont ? ctx.smallFont.get() : ctx.menuFont.get();
+
+    // Group-box frames: gap the top border for the caption (only if we can
+    // measure it; without a font, draw a solid frame).
+    for (const GroupBox& g : kGroups) {
+        Rect r = du(g.r.x, g.r.y, g.r.w, g.r.h);
+        int gap = f ? f->textWidth(g.label) + 4 : 0;
+        ctx.style.drawGroupBox(fb, r, gap);
+    }
+
+    // Etched divider lines (shadow over highlight, one pixel down-right).
+    Rect v = du(kVertDivider.x, kVertDivider.y, kVertDivider.w, kVertDivider.h);
+    vLine(fb, v.x, v.y, v.h, ctx.style.textColor(false));
+    vLine(fb, v.x + 1, v.y, v.h, ctx.style.selectedTextColor());
+    Rect hd = du(kHorizDivider.x, kHorizDivider.y, kHorizDivider.w, kHorizDivider.h);
+    hLine(fb, hd.x, hd.y, hd.w, ctx.style.textColor(false));
+    hLine(fb, hd.x, hd.y + 1, hd.w, ctx.style.selectedTextColor());
+
+    if (!f) return;  // text below needs a font; chrome above does not
+
+    const uint8_t ink = ctx.style.textColor(true);
+    for (const GroupBox& g : kGroups) {
+        Rect r = du(g.r.x, g.r.y, g.r.w, g.r.h);
+        f->drawText(fb, r.x + Win95Style::kGroupLabelInset,
+                    r.y - f->height() / 2, g.label, ink);
+    }
+    for (const StaticText& s : kStatics) {
+        Rect r = du(s.r.x, s.r.y, s.r.w, s.r.h);
+        f->drawText(fb, r.x, r.y, s.text, ink);
+    }
+}
+
+void OptionsScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
+    // Backdrop: the caller's parchment if we have it, else a plain gray fill so
+    // the dialog still reads as a centered Win95 modal.
+    if (backdropLoaded_) {
+        blitImage(fb, backdrop_, 0, 0);
+    } else {
+        ctx.style.drawPanel(fb, {0, 0, IndexedFramebuffer::kWidth,
+                                 IndexedFramebuffer::kHeight});
+    }
+
+    const int clientW = units_.toPixelsX(280);
+    const int clientH = units_.toPixelsY(263);
+    // Whole window (caption + client) as one raised panel, then a caption strip.
+    ctx.style.drawPanel(
+        fb, {originX_, originY_ - kCaptionH, clientW, kCaptionH + clientH});
+    ctx.style.drawSelectionBar(
+        fb, {originX_ + 3, originY_ - kCaptionH + 2, clientW - 6, kCaptionH - 3});
+
+    drawChrome(ctx, fb);
+
+    const FontAtlas* f = ctx.smallFont ? ctx.smallFont.get() : ctx.menuFont.get();
+    if (f) {
+        f->drawText(fb, originX_ + 6, originY_ - kCaptionH + 4, "Options",
+                    ctx.style.selectedTextColor());
+        widgets_.render(fb, ctx.style, *f);
+    }
+}
+
+int OptionsScreen::controlCount() const {
+    return (difficulty_ != nullptr) + (timeLimit_ != nullptr) +
+           (music_ != nullptr) + (combat_ != nullptr) + (fullVis_ != nullptr) +
+           (lineOfSight_ != nullptr) + (lineOfFire_ != nullptr) +
+           (soundFx_ != nullptr) + (videoClips_ != nullptr) +
+           (turnSeparators_ != nullptr) + (autoSelect_ != nullptr) +
+           (autoResolution_ != nullptr) + (scrollSpeed_ != nullptr) +
+           (moveSpeed_ != nullptr) + (confirm_ != nullptr);
+}
+
+bool OptionsScreen::lineOfSightEnabled() const {
+    return lineOfSight_ && lineOfSight_->enabled;
+}
+bool OptionsScreen::timeLimitEnabled() const {
+    return timeLimit_ && timeLimit_->enabled;
+}
+bool OptionsScreen::turnSeparatorsEnabled() const {
+    return turnSeparators_ && turnSeparators_->enabled;
+}
+
+}  // namespace cwg2

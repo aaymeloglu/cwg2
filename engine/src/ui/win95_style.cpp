@@ -153,4 +153,29 @@ uint8_t Win95Style::textColor(bool enabled) const {
 
 uint8_t Win95Style::selectedTextColor() const { return selectedText_; }
 
+// Engraved rectangle: a shadow outline with a highlight outline one pixel
+// down-and-right (the classic EDGE_ETCHED look). The top border is drawn in two
+// segments so `labelGap` pixels stay open for the caller's caption; a gap that
+// covers the whole width just omits the top line.
+void Win95Style::drawGroupBox(IndexedFramebuffer& fb, Rect r, int labelGap) const {
+    const int gapStart = r.x + kGroupLabelInset;
+    const int gapEnd = gapStart + std::max(labelGap, 0);
+    // Top border, broken around the caption. Both the shadow line (at r.y) and
+    // the highlight line one pixel below skip the gap.
+    for (int line = 0; line < 2; ++line) {
+        int y = r.y + line;
+        uint8_t c = line == 0 ? shadow_ : highlight_;
+        int leftEnd = std::min(gapStart, r.x + r.w);
+        hLine(fb, r.x, y, leftEnd - r.x, c);
+        if (gapEnd < r.x + r.w) hLine(fb, gapEnd, y, r.x + r.w - gapEnd, c);
+    }
+    // Left, right, bottom: full etched double-line.
+    vLine(fb, r.x, r.y, r.h, shadow_);
+    vLine(fb, r.x + 1, r.y, r.h, highlight_);
+    vLine(fb, r.x + r.w - 1, r.y, r.h, shadow_);
+    vLine(fb, r.x + r.w, r.y, r.h, highlight_);
+    hLine(fb, r.x, r.y + r.h - 1, r.w, shadow_);
+    hLine(fb, r.x, r.y + r.h, r.w + 1, highlight_);
+}
+
 }  // namespace cwg2

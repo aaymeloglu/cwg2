@@ -71,7 +71,10 @@ void ScreenManager::applyPending(AppContext& ctx) {
 
     // Exit-before-enter, matching state_ChangePhase (0043cce0): the outgoing
     // screen's exit() runs fully before the incoming screen's enter().
-    if (current_) current_->exit(ctx);
+    if (current_) {
+        previous_ = current_->phase();  // the caller Options returns to
+        current_->exit(ctx);
+    }
     current_ = factory_(p);
     if (current_) current_->enter(ctx);
 

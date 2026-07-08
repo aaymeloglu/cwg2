@@ -77,6 +77,28 @@ TEST_CASE("requestPhase(Quit) raises quitRequested without building a screen") {
     REQUIRE(calls == std::vector<std::string>{"enter"});
 }
 
+TEST_CASE("previousPhase tracks the phase transitioned away from") {
+    calls.clear();
+    AppContext ctx{};
+    ScreenManager sm = makeStubManager();
+    REQUIRE(sm.previousPhase() == GamePhase::MainMenu);  // default before any swap
+
+    sm.requestPhase(GamePhase::ScenarioSelect);
+    sm.applyPending(ctx);
+    // First transition builds the initial screen (no outgoing screen), so the
+    // default caller still stands.
+    REQUIRE(sm.previousPhase() == GamePhase::MainMenu);
+
+    sm.requestPhase(GamePhase::Options);
+    sm.applyPending(ctx);
+    // Options was reached FROM ScenarioSelect — that is where Confirm returns.
+    REQUIRE(sm.previousPhase() == GamePhase::ScenarioSelect);
+
+    sm.requestPhase(GamePhase::CampaignSelect);
+    sm.applyPending(ctx);
+    REQUIRE(sm.previousPhase() == GamePhase::Options);
+}
+
 TEST_CASE("open notice swallows events until dismissed") {
     calls.clear();
     AppContext ctx{};
