@@ -18,6 +18,7 @@
 #include "shell/music_player.h"
 #include "shell/screen.h"
 #include "shell/screen_manager.h"
+#include "shell/screens/campaign_select_screen.h"
 #include "shell/screens/credits_screen.h"
 #include "shell/screens/intro_screen.h"
 #include "shell/screens/main_menu_screen.h"
@@ -208,6 +209,8 @@ int main(int argc, char** argv) {
                     return std::make_unique<cwg2::MainMenuScreen>();
                 case GamePhase::ScenarioSelect:
                     return std::make_unique<cwg2::ScenarioSelectScreen>();
+                case GamePhase::CampaignSelect:
+                    return std::make_unique<cwg2::CampaignSelectScreen>();
                 default:
                     return std::make_unique<BlankScreen>(p);
             }
