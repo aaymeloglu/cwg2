@@ -327,6 +327,13 @@ int main(int argc, char** argv) {
             fb.toRGBA(rgba);
             SDL_UpdateTexture(texture.get(), nullptr, rgba.data(),
                               IndexedFramebuffer::kWidth * 4);
+            // Clear to black FIRST: on a high-DPI drawable the render target can
+            // be a hair larger than the integer-scaled texture, leaving an
+            // uncovered strip. Without a set draw color that strip shows whatever
+            // color the renderer last used (a bright green in practice); black
+            // makes it invisible against the game's black margins. The SMK path
+            // already does this (Task 16).
+            SDL_SetRenderDrawColor(renderer.get(), 0, 0, 0, 255);
             SDL_RenderClear(renderer.get());
             SDL_RenderCopy(renderer.get(), texture.get(), nullptr, nullptr);
             SDL_RenderPresent(renderer.get());

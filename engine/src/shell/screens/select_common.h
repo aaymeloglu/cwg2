@@ -1,9 +1,12 @@
 #pragma once
 
+#include <array>
+#include <cstdint>
 #include <optional>
 #include <string>
 
 #include "platform/framebuffer.h"
+#include "render/palette.h"  // Color
 #include "ui/widget.h"  // Rect
 
 namespace cwg2 {
@@ -70,6 +73,33 @@ std::string fitWidth(const FontAtlas& font, const std::string& s, int maxW);
 // Draw `s` centred horizontally about cx at row y.
 void drawCentered(IndexedFramebuffer& fb, const FontAtlas& font, int cx, int y,
                   const std::string& s, uint8_t color);
+
+// Layout for the static instruction paragraph inside the gold panel: a top inset
+// and a per-line pitch chosen so `lineCount` lines of `fontHeight`px each fit
+// inside a `panelH`px-tall panel. The block is vertically centred; a comfortable
+// pitch is used when it fits and tightened only if it would overflow. Guarantees
+//   topInset + (lineCount-1)*pitch + fontHeight <= panelH
+// so the last line never spills past the panel onto the parchment (Task 22).
+struct InstructionLayout {
+    int topInset;
+    int pitch;
+};
+InstructionLayout instructionLayout(int panelH, int fontHeight, int lineCount);
+
+// The three gold tones for a raised scrollbar thumb, resolved against the live
+// palette (same targets as load_save's gold chrome). Kept together so both
+// select screens draw an identical raised thumb.
+struct ThumbColors {
+    uint8_t face;
+    uint8_t lite;
+    uint8_t dark;
+};
+ThumbColors resolveThumbColors(const std::array<Color, 256>& pal);
+
+// Draw a raised gold thumb in the gutter: a face fill under a 1px top/left
+// highlight and 1px bottom/right shadow, so it reads as a raised gold bar rather
+// than a flat dark block (Task 22).
+void drawThumb(IndexedFramebuffer& fb, const Rect& thumb, const ThumbColors& c);
 
 }  // namespace parchment
 }  // namespace cwg2

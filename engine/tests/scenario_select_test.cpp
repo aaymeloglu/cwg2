@@ -7,7 +7,9 @@
 #include "gamedata/gamedata_paths.h"
 #include "platform/framebuffer.h"
 #include "shell/screens/scenario_select_screen.h"
+#include "shell/screens/select_common.h"
 #include "shell_test_util.h"
+#include "ui/font_atlas.h"  // kMenuFontSpec (instruction-panel fit test)
 #include "ui/widget.h"
 
 namespace fs = std::filesystem;
@@ -40,6 +42,39 @@ void clickFirstRow(ScenarioSelectScreen& s, AppContext& ctx, bool historical) {
 }  // namespace
 
 // --- Geometry ---------------------------------------------------------------
+
+// --- Instruction-panel fit (Task 22) ---------------------------------------
+// The 7-line welcome paragraph must fit inside the 79px gold panel so the last
+// line never spills onto the parchment (the bug this layout helper fixes). The
+// panel height and line count are the same on both select screens; the font is
+// the menu/body font.
+TEST_CASE("instruction paragraph fits within the 79px gold panel") {
+    const int kPanelH = 79;  // STARTJ's instruction panel graphic (both screens)
+    const int kLines = 7;    // kInstructions[] on both select screens
+    const int fontH = kMenuFontSpec.cellHeight;
+    const parchment::InstructionLayout lay =
+        parchment::instructionLayout(kPanelH, fontH, kLines);
+    CHECK(lay.topInset >= 0);
+    CHECK(lay.pitch >= fontH);  // lines don't overlap
+    // The load-bearing invariant: the whole block stays inside the panel.
+    CHECK(lay.topInset + (kLines - 1) * lay.pitch + fontH <= kPanelH);
+}
+
+// The helper must keep its fit guarantee even for a pathologically tall font /
+// many lines, where it has to tighten the pitch below the comfortable default.
+TEST_CASE("instruction layout tightens to fit and never overlaps unfittably") {
+    for (int panelH : {40, 79, 120}) {
+        for (int fontH : {6, 8, 9, 12}) {
+            for (int lines : {2, 5, 7, 10}) {
+                const auto lay = parchment::instructionLayout(panelH, fontH, lines);
+                CHECK(lay.topInset >= 0);
+                // Fits whenever the raw stack of single-height lines could fit.
+                if (fontH * lines <= panelH)
+                    CHECK(lay.topInset + (lines - 1) * lay.pitch + fontH <= panelH);
+            }
+        }
+    }
+}
 
 TEST_CASE("button and flag geometry is stable and bounded") {
     CHECK(ScenarioSelectScreen::buttonRect(kBtnOptions).w == 86);

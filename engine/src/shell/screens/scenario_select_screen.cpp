@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <exception>
+#include <iterator>
 #include <string>
 
 #include "assets/lbm.h"
@@ -55,7 +56,8 @@ constexpr uint8_t kInkDark = 34;    // near-black: headings, list rows, labels
 constexpr uint8_t kInkLight = 224;  // cream: selected row + status text
 constexpr uint8_t kSelFill = 96;    // dark brown bar behind the selected row
 constexpr uint8_t kStatusFill = 128;  // dark red status strip
-constexpr uint8_t kThumb = 96;      // scrollbar thumb
+// The scrollbar thumb is a raised gold bevel resolved from the live palette
+// (parchment::resolveThumbColors), not a fixed index.
 
 // The static instruction paragraph (shellflow.md row 5 wording). UI chrome text,
 // not game data — safe to author here (the shell is English/ASCII only).
@@ -320,8 +322,10 @@ void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
              kStatusFill);
 
     // All text is guarded on the fonts (present in the real app, absent in some
-    // headless tests). Headings/labels/status use the menu font; list rows and
-    // the instruction paragraph use the denser small font.
+    // headless tests). Headings, labels, status, and the instruction paragraph
+    // use the menu/body font (the game's dominant UI font — cleaner than the list
+    // font on these text panels, Task 22); only the list rows use the denser
+    // small font.
     if (ctx.menuFont) {
         const FontAtlas& f = *ctx.menuFont;
         parchment::drawCentered(fb, f, kScreenW / 2, 24, "WHICH ARMY", kInkDark);
@@ -339,16 +343,19 @@ void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
                                 kBtnStartRect.y + 10, "START", kInkDark);
         parchment::drawCentered(fb, f, kScreenW / 2, kStatusBar.y + 6, status_,
                                 kInkLight);
+        // Instruction paragraph — laid out to fit within the 79px gold panel.
+        const int lines = static_cast<int>(std::size(kInstructions));
+        const parchment::InstructionLayout lay =
+            parchment::instructionLayout(kInstrPanel.h, f.height(), lines);
+        int iy = kInstrPanel.y + lay.topInset;
+        for (const char* line : kInstructions) {
+            f.drawText(fb, kInstrPanel.x + 12, iy, line, kInkDark);
+            iy += lay.pitch;
+        }
     }
 
     const FontAtlas* listFont = ctx.smallFont ? ctx.smallFont.get() : ctx.menuFont.get();
     if (listFont) {
-        // Instruction paragraph.
-        int iy = kInstrPanel.y + 8;
-        for (const char* line : kInstructions) {
-            listFont->drawText(fb, kInstrPanel.x + 12, iy, line, kInkDark);
-            iy += listFont->height() + 2;
-        }
         // The two lists.
         for (bool hist : {true, false}) {
             const Rect well = wellRect(hist);
@@ -373,9 +380,10 @@ void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
                                    parchment::fitWidth(*listFont, list[idx], in.w),
                                    ink);
             }
-            // Scrollbar thumb in the baked gold gutter.
+            // Scrollbar thumb: a raised gold bar in the baked gold gutter.
             if (auto t = parchment::thumb(well, static_cast<int>(list.size()), top))
-                fillRect(fb, t->x, t->y, t->w, t->h, kThumb);
+                parchment::drawThumb(fb, *t,
+                                     parchment::resolveThumbColors(ctx.palette.master()));
         }
     }
 }

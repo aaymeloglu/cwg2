@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "render/blit.h"      // fillRect, hLine, vLine
+#include "render/palette.h"   // nearestIndex
 #include "ui/font_atlas.h"
 
 namespace cwg2::parchment {
@@ -80,6 +82,33 @@ std::string fitWidth(const FontAtlas& font, const std::string& s, int maxW) {
 void drawCentered(IndexedFramebuffer& fb, const FontAtlas& font, int cx, int y,
                   const std::string& s, uint8_t color) {
     font.drawText(fb, cx - font.textWidth(s) / 2, y, s, color);
+}
+
+InstructionLayout instructionLayout(int panelH, int fontHeight, int lineCount) {
+    if (lineCount <= 1)
+        return {std::max(0, (panelH - fontHeight) / 2), fontHeight};
+    int pitch = fontHeight + 2;  // comfortable spacing when it fits
+    int block = (lineCount - 1) * pitch + fontHeight;
+    if (block > panelH) {
+        // Tighten just enough to fit: floor division keeps the block <= panelH.
+        pitch = (panelH - fontHeight) / (lineCount - 1);
+        block = (lineCount - 1) * pitch + fontHeight;
+    }
+    return {std::max(0, (panelH - block) / 2), pitch};
+}
+
+ThumbColors resolveThumbColors(const std::array<Color, 256>& pal) {
+    return {nearestIndex(pal, Color{196, 158, 86}),   // gold face
+            nearestIndex(pal, Color{228, 206, 150}),  // gold highlight
+            nearestIndex(pal, Color{120, 92, 40})};   // gold shadow
+}
+
+void drawThumb(IndexedFramebuffer& fb, const Rect& t, const ThumbColors& c) {
+    fillRect(fb, t.x, t.y, t.w, t.h, c.face);
+    hLine(fb, t.x, t.y, t.w, c.lite);            // top highlight
+    vLine(fb, t.x, t.y, t.h, c.lite);            // left highlight
+    hLine(fb, t.x, t.y + t.h - 1, t.w, c.dark);  // bottom shadow
+    vLine(fb, t.x + t.w - 1, t.y, t.h, c.dark);  // right shadow
 }
 
 }  // namespace cwg2::parchment

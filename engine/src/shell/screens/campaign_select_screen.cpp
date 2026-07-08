@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <exception>
+#include <iterator>
 #include <string>
 
 #include "assets/lbm.h"
@@ -64,7 +65,8 @@ constexpr uint8_t kInkDark = 34;      // near-black: headings, list rows, labels
 constexpr uint8_t kInkLight = 224;    // cream: selected row + status text
 constexpr uint8_t kSelFill = 96;      // dark brown bar behind the selected row
 constexpr uint8_t kStatusFill = 128;  // dark red status strip
-constexpr uint8_t kThumb = 96;        // scrollbar thumb
+// The scrollbar thumb is a raised gold bevel resolved from the live palette
+// (parchment::resolveThumbColors), not a fixed index.
 
 // The static instruction paragraph (shellflow.md row 6 / capture 05 wording).
 // UI chrome text, not game data — safe to author here (English/ASCII shell).
@@ -121,7 +123,7 @@ void CampaignSelectScreen::enter(AppContext& ctx) {
         // .MRT is shown (see showPainting).
         for (uint8_t px : backdrop_.pixels) chromeIndex_[px] = true;
         for (uint8_t px : atlas_.pixels) chromeIndex_[px] = true;
-        for (uint8_t i : {kInkDark, kInkLight, kSelFill, kStatusFill, kThumb})
+        for (uint8_t i : {kInkDark, kInkLight, kSelFill, kStatusFill})
             chromeIndex_[i] = true;
     } catch (const std::exception& e) {
         ctx.screens->showNotice(ctx, e.what());
@@ -352,8 +354,10 @@ void CampaignSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
              kStatusFill);
 
     // Text is guarded on the fonts (present in the app, absent in some headless
-    // tests). Headings/labels/status use the menu font; the list rows and the
-    // instruction paragraph use the denser small font.
+    // tests). Headings, labels, status, and the instruction paragraph use the
+    // menu/body font (the game's dominant UI font — cleaner than the list font
+    // on these text panels, Task 22); only the list rows use the denser small
+    // font.
     if (ctx.menuFont) {
         const FontAtlas& f = *ctx.menuFont;
         parchment::drawCentered(fb, f, kScreenW / 2, 24, "WHICH ARMY", kInkDark);
@@ -369,17 +373,20 @@ void CampaignSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
                                 kBtnStartRect.y + 10, "START", kInkDark);
         parchment::drawCentered(fb, f, kScreenW / 2, kStatusBar.y + 6, status_,
                                 kInkLight);
+        // Instruction paragraph — laid out to fit within the 79px gold panel.
+        const int lines = static_cast<int>(std::size(kInstructions));
+        const parchment::InstructionLayout lay =
+            parchment::instructionLayout(kInstrPanel.h, f.height(), lines);
+        int iy = kInstrPanel.y + lay.topInset;
+        for (const char* line : kInstructions) {
+            f.drawText(fb, kInstrPanel.x + 12, iy, line, kInkDark);
+            iy += lay.pitch;
+        }
     }
 
     const FontAtlas* listFont =
         ctx.smallFont ? ctx.smallFont.get() : ctx.menuFont.get();
     if (listFont) {
-        // Instruction paragraph.
-        int iy = kInstrPanel.y + 8;
-        for (const char* line : kInstructions) {
-            listFont->drawText(fb, kInstrPanel.x + 12, iy, line, kInkDark);
-            iy += listFont->height() + 2;
-        }
         // The single list.
         const Rect in = parchment::wellInterior(kWell);
         const int rows = parchment::visibleRows(kWell);
@@ -397,9 +404,10 @@ void CampaignSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
                                parchment::fitWidth(*listFont, campaigns_[idx], in.w),
                                ink);
         }
-        // Scrollbar thumb in the baked gold gutter.
+        // Scrollbar thumb: a raised gold bar in the baked gold gutter.
         if (auto t = parchment::thumb(kWell, static_cast<int>(campaigns_.size()), top_))
-            fillRect(fb, t->x, t->y, t->w, t->h, kThumb);
+            parchment::drawThumb(fb, *t,
+                                 parchment::resolveThumbColors(ctx.palette.master()));
     }
 }
 
