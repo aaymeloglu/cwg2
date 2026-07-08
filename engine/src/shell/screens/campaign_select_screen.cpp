@@ -99,6 +99,7 @@ Rect CampaignSelectScreen::buttonRect(int id) {
 void CampaignSelectScreen::enter(AppContext& ctx) {
     artLoaded_ = false;
     campaigns_.clear();
+    descriptions_.clear();
     mrtPaths_.clear();
     defaultMrt_.clear();
     painting_ = IndexedImage{};
@@ -134,6 +135,7 @@ void CampaignSelectScreen::enter(AppContext& ctx) {
         Listing<CampaignListEntry> listing = listCampaigns(ctx.paths);
         for (const CampaignListEntry& e : listing.entries) {
             campaigns_.push_back(e.info.fullName);
+            descriptions_.push_back(e.info.description);  // shown on selection
             // The overview .MRT is the campaign's "portrait" sibling (same dir).
             mrtPaths_.push_back(e.cmpPath.parent_path() / e.info.portrait);
         }
@@ -360,14 +362,21 @@ void CampaignSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
                                 kBtnStartRect.y + 10, "START", kInkDark);
         parchment::drawCentered(fb, f, kScreenW / 2, kStatusBar.y + 6, status_,
                                 kInkLight);
-        // Instruction paragraph — laid out to fit within the 79px gold panel.
-        const int lines = static_cast<int>(std::size(kInstructions));
-        const parchment::InstructionLayout lay =
-            parchment::instructionLayout(kInstrPanel.h, f.height(), lines);
-        int iy = kInstrPanel.y + lay.topInset;
-        for (const char* line : kInstructions) {
-            f.drawText(fb, kInstrPanel.x + 12, iy, line, kInkDark);
-            iy += lay.pitch;
+        // Gold panel: the selected campaign's description once one is chosen
+        // (FIX: description-update — the original pairs an EdtDescription with the
+        // campaign list; ui.md ui_ScenSelectDlg), else the static welcome text.
+        const int sel = list_.selected();
+        if (sel >= 0 && !descriptions_[sel].empty()) {
+            parchment::drawParagraph(fb, f, kInstrPanel, descriptions_[sel], kInkDark);
+        } else {
+            const int lines = static_cast<int>(std::size(kInstructions));
+            const parchment::InstructionLayout lay =
+                parchment::instructionLayout(kInstrPanel.h, f.height(), lines);
+            int iy = kInstrPanel.y + lay.topInset;
+            for (const char* line : kInstructions) {
+                f.drawText(fb, kInstrPanel.x + 12, iy, line, kInkDark);
+                iy += lay.pitch;
+            }
         }
     }
 

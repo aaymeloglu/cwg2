@@ -67,6 +67,13 @@ public:
     int topRow(bool historical) const {
         return (historical ? histList_ : altList_).topIndex();
     }
+    // The blurb the gold panel shows for the current selection (empty when
+    // nothing is selected — the panel then shows the static welcome text).
+    std::string selectedDescription() const {
+        const int s = activeList().selected();
+        const std::vector<std::string>& d = selectedHistorical_ ? histDesc_ : altDesc_;
+        return (s >= 0 && s < static_cast<int>(d.size())) ? d[s] : std::string{};
+    }
 
 private:
     void updateStatus();
@@ -86,6 +93,10 @@ private:
 
     std::vector<std::string> historical_;
     std::vector<std::string> alternate_;
+    // Per-battle description blurbs, parallel to the lists above; shown in the
+    // gold panel while that list's row is selected (FIX: description-update).
+    std::vector<std::string> histDesc_;
+    std::vector<std::string> altDesc_;
     // Two skinned wells sharing one parchment skin (same geometry/colours). The
     // cross-list single selection — picking in one clears the other — is screen
     // logic wired through each list's onSelect (not the ListBox's job).

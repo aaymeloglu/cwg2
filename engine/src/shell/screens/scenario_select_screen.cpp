@@ -95,6 +95,8 @@ void ScenarioSelectScreen::enter(AppContext& ctx) {
     // can't accumulate if the instance is ever reused.
     historical_.clear();
     alternate_.clear();
+    histDesc_.clear();
+    altDesc_.clear();
     histList_ = ListBox(kWellLeft);
     altList_ = ListBox(kWellRight);
     selectedHistorical_ = true;
@@ -120,8 +122,9 @@ void ScenarioSelectScreen::enter(AppContext& ctx) {
     try {
         Listing<ScenarioListEntry> listing = listScenarios(ctx.paths);
         for (const ScenarioListEntry& e : listing.entries) {
-            (e.info.historical != 0 ? historical_ : alternate_)
-                .push_back(e.info.fullName);
+            const bool hist = e.info.historical != 0;
+            (hist ? historical_ : alternate_).push_back(e.info.fullName);
+            (hist ? histDesc_ : altDesc_).push_back(e.info.shortDescription);
         }
         if (!listing.problems.empty()) {
             std::string msg = "Some scenarios could not be read:\n";
@@ -312,14 +315,23 @@ void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
                                 kBtnStartRect.y + 10, "START", kInkDark);
         parchment::drawCentered(fb, f, kScreenW / 2, kStatusBar.y + 6, status_,
                                 kInkLight);
-        // Instruction paragraph — laid out to fit within the 79px gold panel.
-        const int lines = static_cast<int>(std::size(kInstructions));
-        const parchment::InstructionLayout lay =
-            parchment::instructionLayout(kInstrPanel.h, f.height(), lines);
-        int iy = kInstrPanel.y + lay.topInset;
-        for (const char* line : kInstructions) {
-            f.drawText(fb, kInstrPanel.x + 12, iy, line, kInkDark);
-            iy += lay.pitch;
+        // Gold panel: the selected battle's description once one is chosen (FIX:
+        // description-update — the original pairs an EdtDescription with the
+        // LstFullName list; ui.md ui_ScenSelectDlg), else the static welcome text.
+        const int sel = activeList().selected();
+        const std::vector<std::string>& descs =
+            selectedHistorical_ ? histDesc_ : altDesc_;
+        if (sel >= 0 && sel < static_cast<int>(descs.size()) && !descs[sel].empty()) {
+            parchment::drawParagraph(fb, f, kInstrPanel, descs[sel], kInkDark);
+        } else {
+            const int lines = static_cast<int>(std::size(kInstructions));
+            const parchment::InstructionLayout lay =
+                parchment::instructionLayout(kInstrPanel.h, f.height(), lines);
+            int iy = kInstrPanel.y + lay.topInset;
+            for (const char* line : kInstructions) {
+                f.drawText(fb, kInstrPanel.x + 12, iy, line, kInkDark);
+                iy += lay.pitch;
+            }
         }
     }
 

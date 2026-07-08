@@ -169,6 +169,26 @@ TEST_CASE("campaign: selecting a row loads that campaign's overview .MRT",
     CHECK_FALSE(rec.noticeShown);   // a shipped campaign's .MRT loads cleanly
 }
 
+TEST_CASE("campaign: the gold panel shows the selected campaign's description",
+          "[corpus]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{corpusRoot()};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    CampaignSelectScreen s;
+    s.enter(ctx);
+
+    // No selection → the static welcome text (an empty description seam).
+    CHECK(s.selectedDescription().empty());
+    // Selecting a campaign surfaces its blurb (the shipped campaigns all carry a
+    // description=), which the render swaps into the instruction panel.
+    clickFirstRow(s, ctx);
+    REQUIRE(s.selectedRow() == 0);
+    CHECK_FALSE(s.selectedDescription().empty());
+}
+
 TEST_CASE("campaign: keyboard navigation clamps at both ends", "[corpus]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
 

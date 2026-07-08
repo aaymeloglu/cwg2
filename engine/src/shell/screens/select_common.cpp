@@ -1,6 +1,8 @@
 #include "shell/screens/select_common.h"
 
 #include <algorithm>
+#include <sstream>
+#include <vector>
 
 #include "render/palette.h"   // nearestIndex
 #include "ui/font_atlas.h"
@@ -40,6 +42,45 @@ InstructionLayout instructionLayout(int panelH, int fontHeight, int lineCount) {
         block = (lineCount - 1) * pitch + fontHeight;
     }
     return {std::max(0, (panelH - block) / 2), pitch};
+}
+
+void drawParagraph(IndexedFramebuffer& fb, const FontAtlas& font,
+                   const Rect& panel, const std::string& text, uint8_t ink,
+                   int hInset) {
+    const int maxW = panel.w - 2 * hInset;
+    // Greedy word wrap. Splitting on any whitespace also folds the source's own
+    // line breaks (descriptions arrive as joined key= lines) into a clean reflow.
+    std::vector<std::string> lines;
+    std::istringstream iss(text);
+    std::string word, cur;
+    while (iss >> word) {
+        std::string cand = cur.empty() ? word : cur + " " + word;
+        if (cur.empty() || font.textWidth(cand) <= maxW) {
+            cur = std::move(cand);
+        } else {
+            lines.push_back(cur);
+            cur = word;
+        }
+    }
+    if (!cur.empty()) lines.push_back(cur);
+    if (lines.empty()) return;
+
+    // Drop lines past what the panel can hold; mark the truncation with an
+    // ellipsis on the last visible line (re-fit so it still fits the width).
+    const int fontH = font.height();
+    const int maxLines = std::max(1, panel.h / std::max(1, fontH));
+    if (static_cast<int>(lines.size()) > maxLines) {
+        lines.resize(maxLines);
+        lines.back() = fitWidth(font, lines.back() + " ...", maxW);
+    }
+
+    const InstructionLayout lay =
+        instructionLayout(panel.h, fontH, static_cast<int>(lines.size()));
+    int y = panel.y + lay.topInset;
+    for (const std::string& line : lines) {
+        font.drawText(fb, panel.x + hInset, y, line, ink);
+        y += lay.pitch;
+    }
 }
 
 ThumbColors resolveThumbColors(const std::array<Color, 256>& pal) {

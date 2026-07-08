@@ -205,6 +205,25 @@ TEST_CASE("corpus: selecting in one list clears the other", "[corpus]") {
     CHECK_FALSE(s.selectionIsHistorical());  // selection moved to the other list
 }
 
+TEST_CASE("corpus: the gold panel shows the selected battle's description",
+          "[corpus]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{corpusRoot()};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    ScenarioSelectScreen s;
+    s.enter(ctx);
+
+    // No selection → the static welcome text (an empty description seam).
+    CHECK(s.selectedDescription().empty());
+    // Selecting a battle surfaces its blurb, which render swaps into the panel.
+    clickFirstRow(s, ctx, /*historical=*/true);
+    REQUIRE(s.selectedRow() == 0);
+    CHECK_FALSE(s.selectedDescription().empty());
+}
+
 TEST_CASE("corpus: keyboard navigation clamps at both ends", "[corpus]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
 

@@ -61,6 +61,13 @@ public:
     ArmySide side() const { return side_; }
     const std::string& statusText() const { return status_; }
     int topRow() const { return list_.topIndex(); }  // first visible row (scroll offset)
+    // The blurb the gold panel shows for the current selection (empty when
+    // nothing is selected — the panel then shows the static welcome text).
+    std::string selectedDescription() const {
+        const int s = list_.selected();
+        return (s >= 0 && s < static_cast<int>(descriptions_.size()))
+                   ? descriptions_[s] : std::string{};
+    }
     // Dimensions of the painting currently shown (0x0 until an .MRT loads); lets
     // tests assert a selection actually decoded its overview art.
     int paintingWidth() const { return painting_.width; }
@@ -88,6 +95,7 @@ private:
     bool chromeIndex_[256] = {};
 
     std::vector<std::string> campaigns_;               // fullName, sorted
+    std::vector<std::string> descriptions_;            // per-campaign blurb (parallel)
     std::vector<std::filesystem::path> mrtPaths_;      // sibling .MRT per campaign
     std::filesystem::path defaultMrt_;                 // DEFAULT.MRT (no selection)
     ListBox list_{Rect{}};                             // the CAMPAIGNS well (skinned)

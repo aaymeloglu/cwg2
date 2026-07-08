@@ -55,6 +55,16 @@ struct InstructionLayout {
 };
 InstructionLayout instructionLayout(int panelH, int fontHeight, int lineCount);
 
+// Word-wrap `text` to the panel width (minus hInset px of horizontal padding on
+// each side) and draw it in `panel`, vertically centred via instructionLayout.
+// Lines past what the panel height can hold are dropped and the last shown line
+// gets a trailing ellipsis. Used to show a selected battle/campaign's
+// description in the gold instruction panel in place of the static welcome text
+// (Task 22 FIX: description-update).
+void drawParagraph(IndexedFramebuffer& fb, const FontAtlas& font,
+                   const Rect& panel, const std::string& text, uint8_t ink,
+                   int hInset = 12);
+
 // The three gold tones for a raised scrollbar thumb, resolved against the live
 // palette (same targets as load_save's gold chrome). The parchment ListBox skin
 // draws the raised thumb from these (ParchmentListSkin::drawScrollThumb).
