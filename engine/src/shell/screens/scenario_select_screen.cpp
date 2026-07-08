@@ -131,7 +131,7 @@ void ScenarioSelectScreen::enter(AppContext& ctx) {
             int shown = 0;
             for (const std::string& p : listing.problems) {
                 if (shown++ == kMaxShown) {
-                    msg += "…and " +
+                    msg += "...and " +
                            std::to_string(static_cast<int>(listing.problems.size()) -
                                           kMaxShown) +
                            " more.";

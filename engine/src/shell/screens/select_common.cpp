@@ -2,7 +2,6 @@
 
 #include <algorithm>
 
-#include "render/blit.h"
 #include "ui/font_atlas.h"
 
 namespace cwg2::parchment {
@@ -48,15 +47,21 @@ int gutterTop(const Rect& well, int listSize, int y) {
     return std::clamp(static_cast<int>(frac * maxTop), 0, maxTop);
 }
 
+// Thumb metrics inside the baked gutter: a fixed-width bar, inset from the
+// gutter's left edge, never shorter than a grabbable minimum.
+constexpr int kThumbW = 8;         // thumb width
+constexpr int kThumbInset = 4;     // x offset into the gutter (past its border)
+constexpr int kThumbMinH = 8;      // shortest drawable/grabbable thumb
+
 std::optional<Rect> thumb(const Rect& well, int listSize, int top) {
     const int rows = visibleRows(well);
     if (listSize <= rows) return std::nullopt;
     const int trackY = well.y + kFrameInset;
     const int trackH = well.h - 2 * kFrameInset;
-    const int thumbH = std::max(8, trackH * rows / listSize);
+    const int thumbH = std::max(kThumbMinH, trackH * rows / listSize);
     const int maxTop = listSize - rows;
     const int thumbY = trackY + (trackH - thumbH) * top / std::max(1, maxTop);
-    return Rect{well.x + well.w - kGutter + 4, thumbY, 8, thumbH};
+    return Rect{well.x + well.w - kGutter + kThumbInset, thumbY, kThumbW, thumbH};
 }
 
 std::string fitWidth(const FontAtlas& font, const std::string& s, int maxW) {

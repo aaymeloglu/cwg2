@@ -6,6 +6,7 @@
 #include "gamedata/gamedata_paths.h"
 #include "platform/framebuffer.h"
 #include "shell/screens/campaign_select_screen.h"
+#include "shell/screens/select_common.h"
 #include "shell_test_util.h"
 #include "ui/widget.h"
 
@@ -36,9 +37,13 @@ void clickFirstRow(CampaignSelectScreen& s, AppContext& ctx) {
     s.handleEvent(ctx, UiEvent::mouseDown(w.x + 30, w.y + 18));
 }
 
-// The interior geometry the impl uses (kept in sync by comment; only topRow is a
-// public seam). Frame inset 12, row height 13, 9 visible rows, gutter 20.
-constexpr int kInset = 12, kRowH = 13, kVisible = 9, kGutter = 20;
+// The well interior geometry the screen hit-tests against, taken from the shared
+// parchment unit (not copied) so these track the source. visibleRows() is a
+// function of the well height, so it's derived from the screen's own well rect.
+constexpr int kInset = parchment::kFrameInset;
+constexpr int kRowH = parchment::kRowH;
+constexpr int kGutter = parchment::kGutter;
+const int kVisible = parchment::visibleRows(CampaignSelectScreen::wellRect());
 
 }  // namespace
 
