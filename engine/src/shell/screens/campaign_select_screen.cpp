@@ -366,7 +366,8 @@ void CampaignSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         // (FIX: description-update — the original pairs an EdtDescription with the
         // campaign list; ui.md ui_ScenSelectDlg), else the static welcome text.
         const int sel = list_.selected();
-        if (sel >= 0 && !descriptions_[sel].empty()) {
+        if (sel >= 0 && sel < static_cast<int>(descriptions_.size()) &&
+            !descriptions_[sel].empty()) {
             parchment::drawParagraph(fb, f, kInstrPanel, descriptions_[sel], kInkDark);
         } else {
             const int lines = static_cast<int>(std::size(kInstructions));

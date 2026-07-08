@@ -262,8 +262,8 @@ void LoadSaveShellScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     }
 
     // All text is guarded on the fonts (present in the real app, absent in some
-    // headless tests). Title/labels use the menu font; list rows + name field
-    // use the denser small font.
+    // headless tests). Title/labels and the list rows use the menu font (the
+    // rows via the skin, below); only the name field uses the denser small font.
     const FontAtlas* listFont = ctx.smallFont ? ctx.smallFont.get() : ctx.menuFont.get();
 
     if (ctx.menuFont) {

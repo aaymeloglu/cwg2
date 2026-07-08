@@ -47,7 +47,8 @@ public:
     static constexpr int kRowHeight = 13;
     static constexpr int kThumbW = 12;
     static constexpr int kThumbInset = 4;   // x offset into the gutter
-    static constexpr int kThumbMinH = 10;   // shortest grabbable/visible thumb
+    static constexpr int kThumbMinH = 10;   // shortest thumb; bumped 8->10 alongside
+                                            // the kThumbW widening for a chunkier tab
 
 protected:
     const FontAtlas* font_;

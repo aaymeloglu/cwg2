@@ -264,12 +264,16 @@ int main(int argc, char** argv) {
                         // SDL wheel events carry no position of their own, so
                         // read the live cursor (scale-divided to framebuffer
                         // coords, as the button/motion paths do) — a list scrolls
-                        // only when the wheel is over it. e.wheel.y is +up / -down.
+                        // only when the wheel is over it. e.wheel.y is +up / -down,
+                        // but macOS "natural scrolling" (the default) reports
+                        // direction==FLIPPED with an already-inverted y, so undo it
+                        // to keep the list tracking the gesture.
+                        int wy = e.wheel.y;
+                        if (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) wy = -wy;
                         int mx = 0, my = 0;
                         SDL_GetMouseState(&mx, &my);
                         screens.handleEvent(ctx, UiEvent::mouseWheel(
-                                                     mx / scale, my / scale,
-                                                     e.wheel.y));
+                                                     mx / scale, my / scale, wy));
                         break;
                     }
                     case SDL_TEXTINPUT:
