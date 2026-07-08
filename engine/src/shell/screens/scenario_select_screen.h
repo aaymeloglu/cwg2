@@ -70,6 +70,9 @@ public:
     bool selectionIsHistorical() const { return selectedHistorical_; }
     ArmySide side() const { return side_; }
     const std::string& statusText() const { return status_; }
+    // First visible row of a well (its scroll offset); lets tests assert that a
+    // selection scrolled into view without reaching into rendering.
+    int topRow(bool historical) const { return historical ? topHist_ : topAlt_; }
 
 private:
     // Rows that fit in a well's interior (well height minus the gold frame).
@@ -81,7 +84,6 @@ private:
     // Route a click at (x,y): a well row, a flag, or a button. Returns handled.
     void onClick(AppContext&, int x, int y);
 
-    AppContext* ctx_ = nullptr;   // set at enter(); button routes go through it
     IndexedImage backdrop_;       // BACKDRP5.LBM
     IndexedImage atlas_;          // STARTJ.LBM
     bool artLoaded_ = false;

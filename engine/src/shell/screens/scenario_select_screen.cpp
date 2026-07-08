@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <exception>
 #include <string>
-#include <utility>
 
 #include "assets/lbm.h"
 #include "gamedata/game_set.h"
@@ -118,8 +117,12 @@ int ScenarioSelectScreen::visibleRows() {
 }
 
 void ScenarioSelectScreen::enter(AppContext& ctx) {
-    ctx_ = &ctx;
     artLoaded_ = false;
+    // The ScreenManager builds a fresh screen per transition, so these start
+    // empty/default — but clear them anyway so enter() is a total reset and
+    // can't accumulate if the instance is ever reused.
+    historical_.clear();
+    alternate_.clear();
     selectedRow_ = -1;
     selectedHistorical_ = true;
     topHist_ = topAlt_ = 0;
@@ -217,7 +220,10 @@ void ScenarioSelectScreen::onClick(AppContext& ctx, int x, int y) {
                 ctx, "This is the Stage 4 shell — battle loading arrives in "
                      "Stage 5.");
         } else {
-            updateStatus();  // nudge via the status bar; no phase change
+            // Not ready: no phase change. The status line already names the
+            // missing step (pick a battle, or choose an army), so just refresh
+            // it. A louder cue (flash/beep) would be a Task 22 fidelity call.
+            updateStatus();
         }
         return;
     }
@@ -251,9 +257,16 @@ void ScenarioSelectScreen::onClick(AppContext& ctx, int x, int y) {
             }
             return;
         }
-        if (y >= in.y) {
-            int row = top + (y - in.y) / kRowH;
-            if (row >= 0 && row < static_cast<int>(list.size())) select(hist, row);
+        // Row hit-test, but only within the interior proper: reject the left
+        // gold frame (x < in.x) and the bottom dead zone below the last VISIBLE
+        // row. Without the visibleRows() guard, a click in that dead zone would
+        // map to top+visibleRows()+ — an off-screen/scrolled row — and select
+        // something the user can't see.
+        if (x >= in.x && y >= in.y) {
+            int vis = (y - in.y) / kRowH;
+            int row = top + vis;
+            if (vis < visibleRows() && row < static_cast<int>(list.size()))
+                select(hist, row);
         }
         return;
     }

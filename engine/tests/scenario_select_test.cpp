@@ -208,6 +208,109 @@ TEST_CASE("corpus: keyboard navigation clamps at both ends", "[corpus]") {
     CHECK(s.selectedRow() == 0);
 }
 
+TEST_CASE("corpus: START with a battle but no side stays put and asks for army",
+          "[corpus]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{corpusRoot()};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    ScenarioSelectScreen s;
+    s.enter(ctx);
+
+    s.handleEvent(ctx, UiEvent::key(UiKey::Down));  // select row 0, no side
+    REQUIRE(s.selectedRow() >= 0);
+    REQUIRE(s.side() == ArmySide::None);
+
+    clickAt(s, ctx, ScenarioSelectScreen::buttonRect(kBtnStart));
+    CHECK_FALSE(rec.lastRequested.has_value());  // no phase change
+    CHECK_FALSE(rec.noticeShown);                // not the Stage 5 boundary
+    CHECK(s.statusText() == "Choose Which Army You Will Command");
+}
+
+// The interior geometry the impl uses (kept in sync by comment; only topRow is a
+// public seam). Frame inset 12, row height 13, 9 visible rows, gutter 20.
+namespace {
+constexpr int kInset = 12, kRowH = 13, kVisible = 9, kGutter = 20;
+}  // namespace
+
+TEST_CASE("corpus: a click in the well's bottom dead zone selects nothing",
+          "[corpus]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{corpusRoot()};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    ScenarioSelectScreen s;
+    s.enter(ctx);
+
+    const Rect w = ScenarioSelectScreen::wellRect(true);
+    // Below the last visible row (row 9 starts at inset + 9*13) but still inside
+    // the well frame — this used to select an invisible row.
+    const int deadY = w.y + kInset + kVisible * kRowH + 1;
+    REQUIRE(deadY < w.y + w.h);  // genuinely inside the well
+    s.handleEvent(ctx, UiEvent::mouseDown(w.x + 40, deadY));
+    CHECK(s.selectedRow() == -1);
+
+    // A click in the left gold frame (x < interior) is likewise a no-op.
+    s.handleEvent(ctx, UiEvent::mouseDown(w.x + 4, w.y + kInset + 3));
+    CHECK(s.selectedRow() == -1);
+
+    // Sanity: a click on the first real row DOES select (guards aren't too wide).
+    s.handleEvent(ctx, UiEvent::mouseDown(w.x + 40, w.y + kInset + 3));
+    CHECK(s.selectedRow() == 0);
+}
+
+TEST_CASE("corpus: gutter clicks jump the scroll view proportionally",
+          "[corpus]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{corpusRoot()};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    ScenarioSelectScreen s;
+    s.enter(ctx);
+
+    // The alternate list is long enough to scroll.
+    REQUIRE(s.alternateCount() > kVisible);
+    const Rect w = ScenarioSelectScreen::wellRect(false);
+    const int gutterX = w.x + w.w - kGutter / 2;   // inside the gutter
+    const int inY = w.y + kInset;
+    const int inH = w.h - 2 * kInset;
+    const int maxTop = s.alternateCount() - kVisible;
+
+    // Click at the bottom of the gutter → last page; at the top → row 0.
+    s.handleEvent(ctx, UiEvent::mouseDown(gutterX, inY + inH));
+    CHECK(s.topRow(false) == maxTop);
+    s.handleEvent(ctx, UiEvent::mouseDown(gutterX, inY));
+    CHECK(s.topRow(false) == 0);
+    // A gutter click selects nothing — it only scrolls.
+    CHECK(s.selectedRow() == -1);
+}
+
+TEST_CASE("corpus: selecting an off-screen row scrolls it into view",
+          "[corpus]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{corpusRoot()};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    ScenarioSelectScreen s;
+    s.enter(ctx);
+    REQUIRE(s.historicalCount() > kVisible);
+
+    CHECK(s.topRow(true) == 0);
+    s.handleEvent(ctx, UiEvent::key(UiKey::End));  // jump to the last row
+    const int last = s.historicalCount() - 1;
+    CHECK(s.selectedRow() == last);
+    // The window scrolled so the last row is the bottom visible one.
+    CHECK(s.topRow(true) == last - kVisible + 1);
+}
+
 TEST_CASE("corpus: flags pick a side and START then hits the Stage 5 boundary",
           "[corpus]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
