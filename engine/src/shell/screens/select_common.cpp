@@ -91,7 +91,11 @@ InstructionLayout instructionLayout(int panelH, int fontHeight, int lineCount) {
     int block = (lineCount - 1) * pitch + fontHeight;
     if (block > panelH) {
         // Tighten just enough to fit: floor division keeps the block <= panelH.
-        pitch = (panelH - fontHeight) / (lineCount - 1);
+        // Guard the degenerate panelH < fontHeight (unreachable with real inputs,
+        // 79 vs 8): the division would go <= 0 and lines would overlap or invert,
+        // so hold pitch at fontHeight and let the block simply overflow a panel
+        // too short to hold even one line.
+        pitch = std::max(fontHeight, (panelH - fontHeight) / (lineCount - 1));
         block = (lineCount - 1) * pitch + fontHeight;
     }
     return {std::max(0, (panelH - block) / 2), pitch};

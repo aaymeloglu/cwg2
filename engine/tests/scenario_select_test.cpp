@@ -68,9 +68,13 @@ TEST_CASE("instruction layout tightens to fit and never overlaps unfittably") {
             for (int lines : {2, 5, 7, 10}) {
                 const auto lay = parchment::instructionLayout(panelH, fontH, lines);
                 CHECK(lay.topInset >= 0);
-                // Fits whenever the raw stack of single-height lines could fit.
-                if (fontH * lines <= panelH)
+                // Fits AND never overlaps whenever the raw stack of single-height
+                // lines could fit — the tighten path must still keep pitch >=
+                // fontH in that regime.
+                if (fontH * lines <= panelH) {
+                    CHECK(lay.pitch >= fontH);
                     CHECK(lay.topInset + (lines - 1) * lay.pitch + fontH <= panelH);
+                }
             }
         }
     }
