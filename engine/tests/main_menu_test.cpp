@@ -153,13 +153,49 @@ TEST_CASE("corpus: main menu loads TITLE.LBM and hover swaps hand and sword",
 
     MainMenuScreen screen;
     screen.enter(ctx);
-    CHECK_FALSE(rec.noticeShown);                 // TITLE.LBM loaded cleanly
-    CHECK(ctx.cursor->shape() == kCursorHand);    // menu resting cursor
+    CHECK_FALSE(rec.noticeShown);  // TITLE.LBM loaded cleanly
 
-    // Hover an enabled button → sword.
+    // Pin the cursor by its DRAWN CONTENT, not just its shape index — an index
+    // check alone passed even when the indices named the wrong frames (a wagon
+    // and a paint palette). Draw the current shape at (100,100) over a sentinel
+    // fill (254 — no cursor frame uses it) and probe the sheet-measured pixels
+    // that separate the gauntleted hand (frame 0, 437 ink px) from the sabre
+    // (frame 1, 97 ink px). Values from MOUSE02.LBM (scratch scan, 2026-07-08).
+    const int kSentinel = 254;
+    auto inkCount = [&](const IndexedFramebuffer& fb, int ox, int oy) {
+        int n = 0;
+        for (int y = 0; y < 32; ++y)
+            for (int x = 0; x < 32; ++x)
+                if (fb.pixel(ox + x, oy + y) != kSentinel) ++n;
+        return n;
+    };
+
+    // Menu resting cursor: the gauntleted pointing hand (frame 0).
+    CHECK(ctx.cursor->shape() == kCursorHand);
+    {
+        IndexedFramebuffer fb;
+        fb.clear(kSentinel);
+        ctx.cursor->draw(fb, 100, 100);
+        CHECK(inkCount(fb, 100, 100) == 437);  // dense hand silhouette
+        CHECK(fb.pixel(100, 100) == 111);      // gauntlet tip at cell (0,0)
+        CHECK(fb.pixel(119, 114) == 49);       // hand ink where the sabre is blank
+        CHECK(fb.pixel(102, 108) == kSentinel);  // sabre-only cell: clear for the hand
+    }
+
+    // Hover an enabled button → the cavalry sabre (frame 1): a sparse, clearly
+    // different silhouette.
     const Rect b = MainMenuScreen::buttonRect(kBtnBattles);
     screen.handleEvent(ctx, UiEvent::mouseMove(b.x + b.w / 2, b.y + b.h / 2));
     CHECK(ctx.cursor->shape() == kCursorSword);
+    {
+        IndexedFramebuffer fb;
+        fb.clear(kSentinel);
+        ctx.cursor->draw(fb, 100, 100);
+        CHECK(inkCount(fb, 100, 100) == 97);   // thin blade, far fewer ink px
+        CHECK(fb.pixel(100, 100) == 56);       // blade tip at cell (0,0)
+        CHECK(fb.pixel(102, 108) == 35);       // sabre ink where the hand is blank
+        CHECK(fb.pixel(119, 114) == kSentinel);  // hand-only cell: clear for the sabre
+    }
 
     // Move off any button → back to hand.
     screen.handleEvent(ctx, UiEvent::mouseMove(5, 5));

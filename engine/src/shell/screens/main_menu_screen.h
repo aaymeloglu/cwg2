@@ -21,15 +21,18 @@ enum MenuButtonId {
 };
 
 // Cursor frame indices into the 46-frame MOUSE02.LBM sheet (see ui/cursor.h).
-// Identified by ASCII-rendering every frame to scratch (2026-07-08): frame 40
-// is the pointing HAND (a thin index-finger stem that widens into a fist, with
-// gaps between the fingers); frame 12 is the cavalry SABRE (a broad blade with
-// the diagnostic curved guard swooping below). Frame 0 — which cursor_test
-// pins as the default up-left arrow — and its colour variants are the big
-// chunky pointer, NOT a sword. shellflow.md row 9: HAND is the menu default,
+// Identified by decoding each frame to a colour PNG through the sheet palette
+// (2026-07-08): frame 0 is the gauntleted pointing HAND (the armoured hand
+// cursor_test also pins as the default, its tip index 111 at cell (0,0)); frame
+// 1 is the cavalry SABRE (a thin diagonal blade with a gold hilt). The sheet
+// pairs the two by parity — even = hand tint, odd = sword tint — so 0/1 are the
+// resting/hover pair under any reading; the id→frame authority if a specific
+// tint is ever needed is g_CursorShapeDefs (input_DefineCursorShape 0044f7d0).
+// (Frames 12/13 are a wagon and 40/41 a paint palette + brush — editor/other
+// icons, NOT shell cursors.) shellflow.md row 9: HAND is the menu default,
 // SWORD appears while hovering a menu button.
-constexpr int kCursorHand = 40;
-constexpr int kCursorSword = 12;
+constexpr int kCursorHand = 0;
+constexpr int kCursorSword = 1;
 
 // The shell hub: the TITLE.LBM burning-city painting overlaid with six buttons
 // in two rows of three across the lower third (shellflow.md row 3 / the
