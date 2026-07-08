@@ -49,6 +49,13 @@ bool WidgetGroup::handleEvent(const UiEvent& e) {
             captured_ = nullptr;  // release only after delivery
             return consumed;
         }
+        case UiEvent::MouseWheel: {
+            // The wheel is not focus-bound: it goes to the widget under the
+            // cursor (like a hover), independent of capture or keyboard focus.
+            Widget* target = hitTest(e.x, e.y);
+            if (!target) return false;
+            return target->handleEvent(e);
+        }
         case UiEvent::KeyDown:
             if (e.keycode == UiKey::Tab) {
                 moveFocus(e.shift ? -1 : +1);

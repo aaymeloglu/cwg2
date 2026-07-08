@@ -111,6 +111,34 @@ TEST_CASE("dragging the embedded scrollbar thumb scrolls via the move path") {
     REQUIRE(sel == -1);
 }
 
+TEST_CASE("mouse wheel scrolls the view without moving the selection") {
+    auto lb = make(20, 8);              // 20 items, 8 rows => overflows
+    lb.setSelected(0);
+    int sel = -1;
+    lb.onSelect = [&](int i) { sel = i; };
+    // Wheel down (negative) scrolls toward the bottom by kWheelRows per notch.
+    lb.handleEvent(UiEvent::mouseWheel(20, 20, -1));
+    REQUIRE(lb.topIndex() == ListBox::kWheelRows);
+    REQUIRE(lb.selected() == 0);        // selection untouched
+    REQUIRE(sel == -1);                 // onSelect not fired by a scroll
+    // Wheel up (positive) scrolls back toward the top.
+    lb.handleEvent(UiEvent::mouseWheel(20, 20, 1));
+    REQUIRE(lb.topIndex() == 0);
+}
+
+TEST_CASE("mouse wheel clamps at both ends and is a no-op when the list fits") {
+    auto overflow = make(20, 8);
+    overflow.handleEvent(UiEvent::mouseWheel(20, 20, 1));   // already at top
+    REQUIRE(overflow.topIndex() == 0);                      // clamps, no wrap
+    // Far past the bottom, then clamp at maxTop = 20 - 8 = 12.
+    for (int i = 0; i < 10; ++i) overflow.handleEvent(UiEvent::mouseWheel(20, 20, -1));
+    REQUIRE(overflow.topIndex() == 12);
+
+    auto fits = make(3, 8);             // 3 items in 8 rows => no scroll
+    REQUIRE_FALSE(fits.handleEvent(UiEvent::mouseWheel(20, 20, -1)));
+    REQUIRE(fits.topIndex() == 0);
+}
+
 TEST_CASE("setItems resets selection and top") {
     auto lb = make(20, 8);
     lb.setSelected(15);

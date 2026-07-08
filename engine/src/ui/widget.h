@@ -25,7 +25,7 @@ enum class UiKey {
 };
 
 struct UiEvent {
-    enum Type { MouseMove, MouseDown, MouseUp, KeyDown, TextChar } type;
+    enum Type { MouseMove, MouseDown, MouseUp, MouseWheel, KeyDown, TextChar } type;
     int x = 0, y = 0;          // mouse events: framebuffer coordinates
     // KeyDown key. Named `keycode` (not `key`) because the `key()` factory
     // below shares the struct — a member and member function can't share a
@@ -35,10 +35,20 @@ struct UiEvent {
     bool isDouble = false;     // MouseDown: double-click (SDL clicks>=2)
     bool isRepeat = false;     // KeyDown: SDL key auto-repeat (held key)
     char ch = 0;               // TextChar: printable ASCII
+    // MouseWheel notches along the vertical axis: SDL's wheel.y, +up / -down.
+    // Carried on (x,y) = the cursor position at the time (SDL wheel events have
+    // no position of their own; the app loop fills it from the mouse state) so a
+    // WidgetGroup can route the wheel to the widget under the cursor.
+    int wheel = 0;
 
     static UiEvent mouseMove(int x, int y) { return {MouseMove, x, y}; }
     static UiEvent mouseDown(int x, int y) { return {MouseDown, x, y}; }
     static UiEvent mouseUp(int x, int y) { return {MouseUp, x, y}; }
+    static UiEvent mouseWheel(int x, int y, int wheel) {
+        UiEvent e{MouseWheel, x, y};
+        e.wheel = wheel;
+        return e;
+    }
     static UiEvent key(UiKey k, bool shift = false, bool isRepeat = false) {
         UiEvent e{KeyDown};
         e.keycode = k;

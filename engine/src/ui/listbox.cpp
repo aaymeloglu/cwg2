@@ -17,8 +17,23 @@ ListBox::ListBox(Rect r) : scrollbar_({0, 0, 0, 0}, /*vertical=*/true) {
     syncScrollbar();
 }
 
+void ListBox::setSkin(const ListSkin* skin) { skin_ = skin; }
+
+int ListBox::rowH() const { return skin_ ? skin_->rowHeight() : kRowHeight; }
+
+Rect ListBox::contentRect() const {
+    if (skin_) return skin_->contentRect(bounds);
+    // Win95 default: a 2px sunken border, and the 16px scrollbar strip carved off
+    // the right only while the list overflows.
+    int rw = bounds.w - 4 - (scrollbarShown() ? kScrollW : 0);
+    return {bounds.x + 2, bounds.y + 2, rw, bounds.h - 4};
+}
+
 int ListBox::visibleRows() const {
-    return std::max(1, (bounds.h - 4) / kRowHeight);
+    // Row count is a function of content HEIGHT, which is independent of whether
+    // the scrollbar is shown, so this never recurses through scrollbarShown().
+    int h = skin_ ? skin_->contentRect(bounds).h : bounds.h - 4;
+    return std::max(1, h / rowH());
 }
 
 bool ListBox::scrollbarShown() const {
@@ -50,6 +65,12 @@ void ListBox::scrollIntoView() {
     scrollbar_.setValue(top_);  // silent
 }
 
+void ListBox::scrollBy(int rows) {
+    int maxTop = std::max(0, static_cast<int>(items_.size()) - visibleRows());
+    top_ = std::clamp(top_ + rows, 0, maxTop);
+    scrollbar_.setValue(top_);  // silent; keeps the embedded bar in sync too
+}
+
 void ListBox::moveSelection(int to, bool notify) {
     if (items_.empty()) {
         selected_ = -1;
@@ -66,8 +87,31 @@ void ListBox::setSelected(int i) { moveSelection(i, /*notify=*/false); }
 
 bool ListBox::handleEvent(const UiEvent& e) {
     switch (e.type) {
+        case UiEvent::MouseWheel: {
+            // Scroll the view (not the selection), clamped at both ends. A
+            // positive wheel (up / away) moves the window toward the top.
+            if (items_.empty()) return false;
+            int before = top_;
+            scrollBy(-e.wheel * kWheelRows);
+            return top_ != before;
+        }
         case UiEvent::MouseDown:
-            if (scrollbarShown() && scrollbar_.bounds.contains(e.x, e.y)) {
+            if (skin_) {
+                // Skinned gutter: a click jumps the first-visible row to the
+                // click's vertical fraction (no arrows, no drag — the arrow
+                // ScrollBar's chrome would draw over the baked gutter art).
+                Rect g = skin_->gutterRect(bounds);
+                if (g.w > 0 && g.h > 0 && g.contains(e.x, e.y)) {
+                    if (scrollbarShown()) {
+                        Rect content = contentRect();
+                        int maxTop = static_cast<int>(items_.size()) - visibleRows();
+                        double frac = static_cast<double>(e.y - content.y) /
+                                      std::max(1, content.h);
+                        top_ = std::clamp(static_cast<int>(frac * maxTop), 0, maxTop);
+                    }
+                    return true;
+                }
+            } else if (scrollbarShown() && scrollbar_.bounds.contains(e.x, e.y)) {
                 scrollDragging_ = true;
                 bool r = scrollbar_.handleEvent(e);
                 top_ = scrollbar_.value();
@@ -75,9 +119,14 @@ bool ListBox::handleEvent(const UiEvent& e) {
             }
             if (items_.empty()) return false;
             {
-                int contentTop = bounds.y + 2;
-                if (e.y < contentTop) return false;
-                int k = (e.y - contentTop) / kRowHeight;
+                Rect content = contentRect();
+                // A skin's content rect excludes the frame and gutter, so reject
+                // clicks outside it on the x axis too (the default path is hit-
+                // tested by WidgetGroup and only guarded the partial-row strip).
+                if (skin_ && (e.x < content.x || e.x >= content.x + content.w))
+                    return false;
+                if (e.y < content.y) return false;
+                int k = (e.y - content.y) / rowH();
                 if (k >= visibleRows()) return false;  // partial-row strip below last full row
                 int row = top_ + k;
                 if (row < 0 || row >= static_cast<int>(items_.size())) return false;
@@ -131,29 +180,64 @@ bool ListBox::handleEvent(const UiEvent& e) {
     }
 }
 
+namespace {
+// Longest prefix of `s` whose drawn width fits `maxW`, so a long row can't spill
+// past the content into the gutter/frame (only skinned rows are clipped this way;
+// the Win95 default relies on the framebuffer clip as before).
+std::string fitWidth(const FontAtlas& font, const std::string& s, int maxW) {
+    if (font.textWidth(s) <= maxW) return s;
+    std::string out;
+    int w = 0;
+    for (char c : s) {
+        int gw = font.glyphWidth(static_cast<unsigned char>(c));
+        if (w + gw > maxW) break;
+        out.push_back(c);
+        w += gw;
+    }
+    return out;
+}
+}  // namespace
+
 void ListBox::render(IndexedFramebuffer& fb, const WidgetStyle& style,
                      const FontAtlas& font) const {
     if (!visible) return;
-    style.drawSunkenField(fb, bounds);
 
-    int rowW = bounds.w - 4 - (scrollbarShown() ? kScrollW : 0);
-    int rows = visibleRows();
-    int textPad = (kRowHeight - font.height()) / 2;
+    const FontAtlas& f = skin_ ? skin_->rowFont() : font;
+    const Rect content = contentRect();
+    const int rh = rowH();
+
+    if (skin_)
+        skin_->drawWell(fb, bounds);
+    else
+        style.drawSunkenField(fb, bounds);
+
+    const int rows = visibleRows();
+    const int textPad = (rh - f.height()) / 2;
     for (int k = 0; k < rows; ++k) {
         int idx = top_ + k;
         if (idx >= static_cast<int>(items_.size())) break;
-        Rect row{bounds.x + 2, bounds.y + 2 + k * kRowHeight, rowW, kRowHeight};
+        Rect row{content.x, content.y + k * rh, content.w, rh};
         uint8_t ink;
         if (idx == selected_) {
-            style.drawSelectionBar(fb, row);
-            ink = style.selectedTextColor();
+            if (skin_) skin_->drawSelectionBar(fb, row);
+            else style.drawSelectionBar(fb, row);
+            ink = skin_ ? skin_->selectedInk() : style.selectedTextColor();
         } else {
-            ink = style.textColor(enabled);
+            ink = skin_ ? skin_->rowInk(enabled) : style.textColor(enabled);
         }
-        font.drawText(fb, row.x + 2, row.y + textPad, items_[idx], ink);
+        // Default path keeps its historical +2px text inset; skinned rows sit at
+        // the content edge (the frame is baked art) and are width-clipped.
+        int tx = skin_ ? content.x : content.x + 2;
+        const std::string txt = skin_ ? fitWidth(f, items_[idx], content.w) : items_[idx];
+        f.drawText(fb, tx, row.y + textPad, txt, ink);
     }
 
-    if (scrollbarShown()) scrollbar_.render(fb, style, font);
+    if (skin_) {
+        Rect t = skin_->thumbRect(bounds, static_cast<int>(items_.size()), top_, rows);
+        if (t.w > 0 && t.h > 0) skin_->drawScrollThumb(fb, t);
+    } else if (scrollbarShown()) {
+        scrollbar_.render(fb, style, font);
+    }
 }
 
 }  // namespace cwg2

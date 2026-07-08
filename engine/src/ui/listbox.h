@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "ui/list_skin.h"
 #include "ui/scrollbar.h"
 #include "ui/widget.h"
 
@@ -31,6 +32,7 @@ class ListBox : public Widget {
 public:
     static constexpr int kRowHeight = 13;  // menu-font height 8 + padding; revisit at integration
     static constexpr int kScrollW = 16;    // embedded scrollbar gutter width
+    static constexpr int kWheelRows = 3;   // rows scrolled per wheel notch (Win95 default)
 
     explicit ListBox(Rect r);
 
@@ -41,6 +43,12 @@ public:
     void setSelected(int i);                     // clamps; scrolls into view; silent
     int topIndex() const { return top_; }
 
+    // Install a skin (borrowed; must outlive the ListBox). A skinned ListBox
+    // draws its chrome, font, geometry, and thumb through the skin instead of
+    // the Win95 sunken field, and scrolls its gutter by proportional jump rather
+    // than the embedded arrow ScrollBar. Passing nullptr restores the default.
+    void setSkin(const ListSkin* skin);
+
     std::function<void(int)> onSelect;
     std::function<void(int)> onActivate;  // double-click / Enter
 
@@ -50,12 +58,18 @@ public:
                 const FontAtlas&) const override;
 
 private:
+    // Geometry, resolved through the skin when one is set and from the built-in
+    // Win95 constants otherwise (so the default path is byte-for-byte unchanged).
+    int rowH() const;
+    Rect contentRect() const;      // where rows draw (inside frame, left of gutter)
     int visibleRows() const;
     bool scrollbarShown() const;
     void syncScrollbar();          // range + value from items_/visibleRows/top_
     void scrollIntoView();         // pull top_ so selected_ is visible
     void moveSelection(int to, bool notify);  // clamp, scroll, optional onSelect
+    void scrollBy(int rows);       // wheel/programmatic view scroll, clamped
 
+    const ListSkin* skin_ = nullptr;
     std::vector<std::string> items_;
     int selected_ = -1;
     int top_ = 0;

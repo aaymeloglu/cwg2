@@ -8,7 +8,7 @@ using namespace cwg2;
 
 namespace {
 struct RecorderWidget : Widget {
-    int downs = 0, ups = 0, moves = 0, keys = 0;
+    int downs = 0, ups = 0, moves = 0, keys = 0, wheels = 0;
     bool wantFocus;
     explicit RecorderWidget(Rect r, bool focusable = true) : wantFocus(focusable) { bounds = r; }
     bool focusable() const override { return wantFocus && enabled && visible; }
@@ -17,6 +17,7 @@ struct RecorderWidget : Widget {
         if (e.type == UiEvent::MouseDown) { ++downs; return true; }
         if (e.type == UiEvent::MouseUp)   { ++ups; return true; }
         if (e.type == UiEvent::MouseMove) { ++moves; return true; }
+        if (e.type == UiEvent::MouseWheel){ ++wheels; return true; }
         if (e.type == UiEvent::KeyDown)   { ++keys; return true; }
         return false;
     }
@@ -133,6 +134,20 @@ TEST_CASE("capture releases after the up so later moves hit-test again") {
     g.handleEvent(UiEvent::mouseMove(25, 5));      // now free to hit-test b
     REQUIRE(b->moves == 1);
     REQUIRE(a->moves == 0);
+}
+
+TEST_CASE("mouse wheel routes to the widget under the cursor, not the captured one") {
+    WidgetGroup g;
+    auto* a = g.add(std::make_unique<RecorderWidget>(Rect{0, 0, 10, 10}));
+    auto* b = g.add(std::make_unique<RecorderWidget>(Rect{20, 0, 10, 10}));
+    // A press captures `a`, but the wheel is position-routed, so a wheel over `b`
+    // still goes to `b` (it is not bound to the captured or focused widget).
+    g.handleEvent(UiEvent::mouseDown(5, 5));
+    REQUIRE(g.handleEvent(UiEvent::mouseWheel(25, 5, -1)));
+    REQUIRE(b->wheels == 1);
+    REQUIRE(a->wheels == 0);
+    // A wheel over empty space is an unconsumed no-op.
+    REQUIRE_FALSE(g.handleEvent(UiEvent::mouseWheel(200, 200, -1)));
 }
 
 TEST_CASE("mouse down sets focus on focusable widgets") {

@@ -260,6 +260,18 @@ int main(int argc, char** argv) {
                                                      e.button.x / scale,
                                                      e.button.y / scale));
                         break;
+                    case SDL_MOUSEWHEEL: {
+                        // SDL wheel events carry no position of their own, so
+                        // read the live cursor (scale-divided to framebuffer
+                        // coords, as the button/motion paths do) — a list scrolls
+                        // only when the wheel is over it. e.wheel.y is +up / -down.
+                        int mx = 0, my = 0;
+                        SDL_GetMouseState(&mx, &my);
+                        screens.handleEvent(ctx, UiEvent::mouseWheel(
+                                                     mx / scale, my / scale,
+                                                     e.wheel.y));
+                        break;
+                    }
                     case SDL_TEXTINPUT:
                         // SDL_TEXTINPUT is UTF-8; the widgets are ASCII-only, so
                         // drop the continuation/lead bytes of any multi-byte
