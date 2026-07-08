@@ -68,6 +68,10 @@ void CreditsScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
 }
 
 void CreditsScreen::update(AppContext& ctx, double dtSeconds) {
+    // A corrupt page raised an error notice (loadPage → showNotice); freeze the
+    // credits under the modal rather than auto-advancing beneath it — otherwise
+    // the timer could reach the last page and carry the notice into MainMenu.
+    if (ctx.screens->noticeOpen()) return;
     pager_.update(dtSeconds);
     if (pager_.finished()) {
         ctx.screens->requestPhase(GamePhase::MainMenu);

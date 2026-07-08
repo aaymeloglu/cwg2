@@ -26,7 +26,8 @@ class CreditsPager {
 public:
     CreditsPager(int pageCount, double secondsPerPage);
     void update(double dtSeconds);
-    int page() const { return page_; }        // current page index, [0, pageCount)
+    int page() const { return page_; }        // current page index, [0, pageCount);
+                                               // 0 for the degenerate pageCount==0 case
     bool finished() const { return finished_; }  // ran past the last page's dwell
 
 private:

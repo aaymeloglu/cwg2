@@ -257,6 +257,13 @@ int main(int argc, char** argv) {
                         // (input_util), so a ⌘⇧4 screenshot chord never advances
                         // a screen. (mapKey already ignores modifiers; this also
                         // stops a held key from auto-firing advances.)
+                        // TODO(Task 21): the auto-repeat drop is a temporary
+                        // compromise for the current advance-only screens. Held
+                        // Backspace/arrows won't repeat here while SDL_TEXTINPUT
+                        // still does — a confusing asymmetry once editbox/list
+                        // screens go live. Move the repeat gate out of this
+                        // global translation and into the advance-semantics
+                        // callers (credits/intro) then.
                         if (!cwg2::isAdvanceKey(e.key.keysym.sym, e.key.repeat))
                             break;
                         if (UiKey k = mapKey(e.key.keysym.sym); k != UiKey::None) {

@@ -54,11 +54,11 @@ TEST_CASE("the last requestPhase before applyPending wins") {
     AppContext ctx{};
     ScreenManager sm = makeStubManager();
     sm.requestPhase(GamePhase::Credits);
-    sm.requestPhase(GamePhase::Options);  // supersedes Title
+    sm.requestPhase(GamePhase::Options);  // supersedes Credits
     sm.applyPending(ctx);
     REQUIRE(sm.current() != nullptr);
     REQUIRE(sm.current()->phase() == GamePhase::Options);
-    REQUIRE(calls == std::vector<std::string>{"enter"});  // Title never entered
+    REQUIRE(calls == std::vector<std::string>{"enter"});  // Credits never entered
 }
 
 TEST_CASE("requestPhase(Quit) raises quitRequested without building a screen") {
