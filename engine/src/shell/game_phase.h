@@ -13,7 +13,8 @@ namespace cwg2 {
 // each screen.
 enum class GamePhase {
     Intro,            // main_RunIntro 004311d0 (pre-phase; no g_CurrentPhase value)
-    Title,            // post-intro main screen
+    Credits,          // multi-page credit screen, GameIntroClass / ui_GameIntroWndProc
+                      // 00431240; click/key → state_ChangePhase(0x3d6) = MainMenu
     MainMenu,         // startup modeless dialog, template 0x7e (ui.md)
     ScenarioSelect,   // scendlg.c screens (ui_ScenSelectDlg 0046f340)
     CampaignSelect,

@@ -53,16 +53,20 @@ SmkPlayResult playSmk(const std::filesystem::path& file, SDL_Renderer* renderer,
     }
 
     const int vw = video->width();
-    const int vh = video->height();
+    const int vh = video->height();        // stored height — the texture/pixel size
+    const int dh = video->displayHeight(); // presentation height (Y-scale honored)
 
     sdl::TexturePtr texture;
     SDL_Rect dst{};
     if (renderer) {
         texture = sdl::createStreamingTexture(renderer, vw, vh);
-        dst = letterbox(renderer, vw, vh);
+        // Fit the DISPLAY size, not the stored size: SDL stretches the vh-tall
+        // texture into a dh-tall rect, applying the Smacker Y-doubling that the
+        // original honors (INTRO2 stored 400x148, shown 400x296 — without this
+        // it renders vertically squished, shellflow.md port bug 1).
+        dst = letterbox(renderer, vw, dh);
         // Letterbox bars come from RenderClear, so pin the clear color to opaque
-        // black rather than inheriting whatever the ambient draw color was
-        // (INTRO2 is 400x148 — it always shows ~120px bars top and bottom).
+        // black rather than inheriting whatever the ambient draw color was.
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     }
 

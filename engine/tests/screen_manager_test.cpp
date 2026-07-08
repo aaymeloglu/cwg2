@@ -31,7 +31,7 @@ TEST_CASE("transition runs exit before enter, deferred to applyPending") {
     calls.clear();
     AppContext ctx{};  // default-constructible: paths empty, no fonts, no SDL
     ScreenManager sm = makeStubManager();
-    sm.requestPhase(GamePhase::Title);
+    sm.requestPhase(GamePhase::Credits);
     sm.applyPending(ctx);
     REQUIRE(calls == std::vector<std::string>{"enter"});
     sm.requestPhase(GamePhase::MainMenu);
@@ -53,7 +53,7 @@ TEST_CASE("the last requestPhase before applyPending wins") {
     calls.clear();
     AppContext ctx{};
     ScreenManager sm = makeStubManager();
-    sm.requestPhase(GamePhase::Title);
+    sm.requestPhase(GamePhase::Credits);
     sm.requestPhase(GamePhase::Options);  // supersedes Title
     sm.applyPending(ctx);
     REQUIRE(sm.current() != nullptr);
@@ -65,15 +65,15 @@ TEST_CASE("requestPhase(Quit) raises quitRequested without building a screen") {
     calls.clear();
     AppContext ctx{};
     ScreenManager sm = makeStubManager();
-    sm.requestPhase(GamePhase::Title);
+    sm.requestPhase(GamePhase::Credits);
     sm.applyPending(ctx);
-    REQUIRE(sm.current()->phase() == GamePhase::Title);
+    REQUIRE(sm.current()->phase() == GamePhase::Credits);
     sm.requestPhase(GamePhase::Quit);
     sm.applyPending(ctx);
     REQUIRE(ctx.quitRequested);
     // Quit is not a Screen: the current screen is left intact (no exit call),
     // the loop tears down on the next iteration.
-    REQUIRE(sm.current()->phase() == GamePhase::Title);
+    REQUIRE(sm.current()->phase() == GamePhase::Credits);
     REQUIRE(calls == std::vector<std::string>{"enter"});
 }
 
@@ -81,7 +81,7 @@ TEST_CASE("open notice swallows events until dismissed") {
     calls.clear();
     AppContext ctx{};
     ScreenManager sm = makeStubManager();
-    sm.requestPhase(GamePhase::Title);
+    sm.requestPhase(GamePhase::Credits);
     sm.applyPending(ctx);
     // Notice needs style/fonts to render but not to handle events; showNotice
     // with no font is legal (it only lays out on first render).
@@ -98,7 +98,7 @@ TEST_CASE("open notice swallows events until dismissed") {
 TEST_CASE("notice dismisses on Enter as well as Escape") {
     AppContext ctx{};
     ScreenManager sm = makeStubManager();
-    sm.requestPhase(GamePhase::Title);
+    sm.requestPhase(GamePhase::Credits);
     sm.applyPending(ctx);
 
     sm.showNotice(ctx, "boom");

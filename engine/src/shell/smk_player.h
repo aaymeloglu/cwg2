@@ -24,9 +24,11 @@ struct SmkPlayResult {
 uint64_t videoFrameDeadline(long framesShown, double msPerFrame, uint64_t startTick,
                             uint64_t nowTick, long playedBytes, int bytesPerSec);
 
-// Plays one SMK to `renderer` — own streaming texture at the video's
-// dimensions, centered and letterboxed at the renderer's output size, pacing
-// off the audio clock when the file has a track (videoFrameDeadline) else the
+// Plays one SMK to `renderer` — own streaming texture at the video's stored
+// frame size, presented at its Y-scale display height (SmkVideo::displayHeight
+// doubles the Smacker Y-scaled modes; INTRO2 is stored 400×148, shown 400×296)
+// centered and letterboxed at the renderer's output size, pacing off the audio
+// clock when the file has a track (videoFrameDeadline) else the
 // file's fps() wall-clock. pollSkip is called between and within frames;
 // returning true stops playback (the caller decides what counts as a skip —
 // typically any key or mouse click). Blocking is intentional: it mirrors the

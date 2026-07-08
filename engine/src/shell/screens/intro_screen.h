@@ -6,7 +6,7 @@ namespace cwg2 {
 
 // The two intro movies (INTRO1.SMK then INTRO2.SMK from paths.videoDir(), per
 // main_RunIntro 004311d0 / av.md), played back-to-back on first update(), then
-// hands off to Title. SmkPlayer blocks, so the whole sequence runs inside one
+// hands off to Credits. SmkPlayer blocks, so the whole sequence runs inside one
 // update() call — the app loop is paused meanwhile, matching the original's
 // private pump. Any key or mouse click skips the *current* movie (per-movie
 // skip). TODO(shellflow): per-movie vs whole-sequence skip is unconfirmed —

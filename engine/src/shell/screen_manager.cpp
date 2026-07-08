@@ -19,7 +19,7 @@ namespace {
 const char* phaseMusic(GamePhase p) {
     switch (p) {
         case GamePhase::Intro:
-        case GamePhase::Title:
+        case GamePhase::Credits:
         case GamePhase::MainMenu:
         case GamePhase::ScenarioSelect:
         case GamePhase::CampaignSelect:

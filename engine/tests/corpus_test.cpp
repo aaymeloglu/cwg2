@@ -84,6 +84,38 @@ TEST_CASE("corpus: every shipped SMK opens and decodes 10 frames", "[corpus]") {
     }
 }
 
+TEST_CASE("corpus: the intro movies report the right Y-scale display height",
+          "[corpus]") {
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // INTRO2.SMK is stored 400×148 with the Smacker Y-DOUBLE flag, so it must
+    // present at twice the stored height (400×296) — ignoring the flag renders
+    // it vertically squished (shellflow.md port bug 1). INTRO1.SMK carries no
+    // Y-scale, so its display height equals its stored 300.
+    const auto files = collect(root, ".smk");
+    bool sawIntro1 = false, sawIntro2 = false;
+    for (const auto& f : files) {
+        std::string name = f.filename().string();
+        std::transform(name.begin(), name.end(), name.begin(),
+                       [](unsigned char c) { return char(std::toupper(c)); });
+        if (name == "INTRO2.SMK") {
+            sawIntro2 = true;
+            SmkVideo v(f);
+            CHECK(v.height() == 148);
+            CHECK(v.yScaleMode() == YScaleMode::Double);
+            CHECK(v.displayHeight() == 296);
+        } else if (name == "INTRO1.SMK") {
+            sawIntro1 = true;
+            SmkVideo v(f);
+            CHECK(v.yScaleMode() == YScaleMode::None);
+            CHECK(v.displayHeight() == v.height());
+            CHECK(v.displayHeight() == 300);
+        }
+    }
+    CHECK(sawIntro1);
+    CHECK(sawIntro2);
+}
+
 TEST_CASE("corpus: every shipped OVW decodes as PCX", "[corpus]") {
     const fs::path root = dataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());

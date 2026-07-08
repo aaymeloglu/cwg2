@@ -2,6 +2,7 @@
 
 #include <SDL.h>
 
+#include "shell/input_util.h"
 #include "shell/screen_manager.h"
 #include "shell/smk_player.h"
 
@@ -24,6 +25,10 @@ void IntroScreen::update(AppContext& ctx, double /*dtSeconds*/) {
                     skip = true;
                     break;
                 case SDL_KEYDOWN:
+                    // A bare modifier or auto-repeat is not a real skip — a
+                    // ⌘⇧4 screenshot chord must not cut the movie (input_util).
+                    if (isAdvanceKey(e.key.keysym.sym, e.key.repeat)) skip = true;
+                    break;
                 case SDL_MOUSEBUTTONDOWN:
                     skip = true;
                     break;
@@ -45,7 +50,7 @@ void IntroScreen::update(AppContext& ctx, double /*dtSeconds*/) {
         playSmk(ctx.paths.videoDir() / name, ctx.renderer, pollSkip);
     }
 
-    ctx.screens->requestPhase(GamePhase::Title);
+    ctx.screens->requestPhase(GamePhase::Credits);
 }
 
 }  // namespace cwg2

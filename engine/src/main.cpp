@@ -14,11 +14,12 @@
 #include "gamedata/gamedata_paths.h"
 #include "platform/framebuffer.h"
 #include "platform/sdl_raii.h"
+#include "shell/input_util.h"
 #include "shell/music_player.h"
 #include "shell/screen.h"
 #include "shell/screen_manager.h"
+#include "shell/screens/credits_screen.h"
 #include "shell/screens/intro_screen.h"
-#include "shell/screens/title_screen.h"
 #include "ui/cursor.h"
 #include "ui/font_atlas.h"
 
@@ -193,14 +194,14 @@ int main(int argc, char** argv) {
         MusicPlayer music(ctx.paths.musicDir());
         ctx.music = &music;
 
-        // Intro and Title are real now (Task 16); every other phase is still a
-        // BlankScreen until Tasks 17-21 land it.
+        // Intro and Credits are real now (Task 16/16b); every other phase is
+        // still a BlankScreen until Tasks 17-21 land it.
         ScreenManager screens([](GamePhase p) -> std::unique_ptr<Screen> {
             switch (p) {
                 case GamePhase::Intro:
                     return std::make_unique<cwg2::IntroScreen>();
-                case GamePhase::Title:
-                    return std::make_unique<cwg2::TitleScreen>();
+                case GamePhase::Credits:
+                    return std::make_unique<cwg2::CreditsScreen>();
                 default:
                     return std::make_unique<BlankScreen>(p);
             }
@@ -251,6 +252,13 @@ int main(int argc, char** argv) {
                             saveScreenshot(rgba, shotCounter);
                             break;
                         }
+                        // Drop bare-modifier and auto-repeat keydowns before
+                        // translating: the same rule the intro's skip-poll uses
+                        // (input_util), so a ⌘⇧4 screenshot chord never advances
+                        // a screen. (mapKey already ignores modifiers; this also
+                        // stops a held key from auto-firing advances.)
+                        if (!cwg2::isAdvanceKey(e.key.keysym.sym, e.key.repeat))
+                            break;
                         if (UiKey k = mapKey(e.key.keysym.sym); k != UiKey::None) {
                             bool shift = (e.key.keysym.mod & KMOD_SHIFT) != 0;
                             screens.handleEvent(ctx, UiEvent::key(k, shift));
