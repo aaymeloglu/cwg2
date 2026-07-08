@@ -20,6 +20,7 @@
 #include "shell/screen_manager.h"
 #include "shell/screens/credits_screen.h"
 #include "shell/screens/intro_screen.h"
+#include "shell/screens/main_menu_screen.h"
 #include "ui/cursor.h"
 #include "ui/font_atlas.h"
 
@@ -194,14 +195,16 @@ int main(int argc, char** argv) {
         MusicPlayer music(ctx.paths.musicDir());
         ctx.music = &music;
 
-        // Intro and Credits are real now (Task 16/16b); every other phase is
-        // still a BlankScreen until Tasks 17-21 land it.
+        // Intro, Credits, and MainMenu are real now (Task 16/16b/17); every
+        // other phase is still a BlankScreen until Tasks 18-21 land it.
         ScreenManager screens([](GamePhase p) -> std::unique_ptr<Screen> {
             switch (p) {
                 case GamePhase::Intro:
                     return std::make_unique<cwg2::IntroScreen>();
                 case GamePhase::Credits:
                     return std::make_unique<cwg2::CreditsScreen>();
+                case GamePhase::MainMenu:
+                    return std::make_unique<cwg2::MainMenuScreen>();
                 default:
                     return std::make_unique<BlankScreen>(p);
             }

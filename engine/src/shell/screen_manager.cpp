@@ -12,19 +12,30 @@ namespace {
 // phase overrides it; state_ChangePhase (0043cce0) fires the track switch after
 // Activate.
 //
-// TODO(shellflow.md row 12): fill these in once the Task 1 oracle capture pins
-// which WAV plays on the title/menus and whether it changes per screen. All
-// nullptr for now (keep playing). No shell test drives this switch yet — it
-// starts mattering once a screen actually names a track.
+// Tracks come from SPREAD/MUSIC.TXT (g_MusicDescTable), the game's own cue
+// sheet. Screen 0 = "Credits/Main Menu" → BATLCRY.WAV, annotated in the file
+// itself: "This tune will start after the intro smack and play through the
+// credits and the main menu." The Load panel opens over the menu art, so it
+// keeps the menu track. Screen 1 = "Battle/Campaign Selection" → JOHNY.WAV.
+//
+// shellflow.md row 12 (oracle) heard ONE continuous track across credits →
+// menu → battle/campaign select. MUSIC.TXT is the authoritative source and
+// splits menu (0) from select (1), so we follow it; the two martial tunes may
+// simply have sounded alike. TODO(fidelity: ear-check at Task 22 to reconcile).
+// MusicPlayer::play() no-ops when the named track is already playing, and
+// applyPending() only calls play() when playing() != track, so the credits →
+// menu transition (both BATLCRY.WAV) never restarts the track.
 const char* phaseMusic(GamePhase p) {
     switch (p) {
-        case GamePhase::Intro:
         case GamePhase::Credits:
         case GamePhase::MainMenu:
+        case GamePhase::LoadSaveShell:
+            return "BATLCRY.WAV";
         case GamePhase::ScenarioSelect:
         case GamePhase::CampaignSelect:
-        case GamePhase::Options:
-        case GamePhase::LoadSaveShell:
+            return "JOHNY.WAV";
+        case GamePhase::Intro:    // intro movies carry their own soundtrack
+        case GamePhase::Options:  // modal over a select screen — keep playing
         case GamePhase::Quit:
             return nullptr;
     }

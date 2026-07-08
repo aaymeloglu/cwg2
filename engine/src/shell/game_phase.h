@@ -15,7 +15,12 @@ enum class GamePhase {
     Intro,            // main_RunIntro 004311d0 (pre-phase; no g_CurrentPhase value)
     Credits,          // multi-page credit screen, GameIntroClass / ui_GameIntroWndProc
                       // 00431240; click/key → state_ChangePhase(0x3d6) = MainMenu
-    MainMenu,         // startup modeless dialog, template 0x7e (ui.md)
+    MainMenu,         // g_CurrentPhase 0x3d6: TITLE.LBM + six buttons. Credits
+                      // click → state_ChangePhase(0x3d6) (ui.md); the 0x3d6
+                      // handler 004dcee0 loads titlebut.lbm/titlesel.lbm (the
+                      // menu button art, re/export/strings.txt). The never-
+                      // observed 0x7e splash (ui_TitleSplashDlgProc) is NOT this
+                      // screen (shellflow.md row 3 / T3).
     ScenarioSelect,   // scendlg.c screens (ui_ScenSelectDlg 0046f340)
     CampaignSelect,
     Options,

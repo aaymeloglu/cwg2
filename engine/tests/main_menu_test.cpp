@@ -1,0 +1,176 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstdlib>
+#include <filesystem>
+#include <memory>
+
+#include "assets/lbm.h"
+#include "gamedata/gamedata_paths.h"
+#include "platform/framebuffer.h"
+#include "shell/screens/main_menu_screen.h"
+#include "shell_test_util.h"
+#include "ui/cursor.h"
+#include "ui/font_atlas.h"
+
+namespace fs = std::filesystem;
+using namespace cwg2;
+using cwg2::test::RecordingScreenManager;
+
+namespace {
+
+// Fires a completed click (down then up) at the centre of a button's plate by
+// id — the same seam the plan calls for, driven through the screen's own event
+// path so it exercises the real WidgetGroup dispatch.
+void clickButton(MainMenuScreen& s, AppContext& ctx, int id) {
+    const Rect r = MainMenuScreen::buttonRect(id);
+    const int cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    s.handleEvent(ctx, UiEvent::mouseDown(cx, cy));
+    s.handleEvent(ctx, UiEvent::mouseUp(cx, cy));
+}
+
+// The CWG2DATA root for corpus-gated cases (same convention as the other corpus
+// tests): CWG2_DATA if set, else the repo's iso/CWG2DATA.
+fs::path corpusRoot() {
+    if (const char* env = std::getenv("CWG2_DATA")) return fs::path(env);
+    return fs::path(CWG2_REPO_ROOT) / "iso" / "CWG2DATA";
+}
+
+}  // namespace
+
+// --- buttonRect: the layout is the single source of truth for build + tests ---
+
+TEST_CASE("buttonRect places the six plates on the captured grid") {
+    // Dev-note positions baked into TITLEBUT.LBM: 121/258/395 × 342/387, 128×29.
+    CHECK(MainMenuScreen::buttonRect(kBtnLoadSavedGame).x == 121);
+    CHECK(MainMenuScreen::buttonRect(kBtnLoadSavedGame).y == 342);
+    CHECK(MainMenuScreen::buttonRect(kBtnBattles).x == 395);
+    CHECK(MainMenuScreen::buttonRect(kBtnBattles).y == 342);
+    CHECK(MainMenuScreen::buttonRect(kBtnMultiPlayer).x == 121);
+    CHECK(MainMenuScreen::buttonRect(kBtnMultiPlayer).y == 387);
+    CHECK(MainMenuScreen::buttonRect(kBtnQuit).x == 395);
+    CHECK(MainMenuScreen::buttonRect(kBtnQuit).y == 387);
+    for (int id = kBtnLoadSavedGame; id <= kBtnQuit; ++id) {
+        CHECK(MainMenuScreen::buttonRect(id).w == 128);
+        CHECK(MainMenuScreen::buttonRect(id).h == 29);
+    }
+    // Ids outside 1..6 are empty (defensive).
+    CHECK(MainMenuScreen::buttonRect(0).w == 0);
+    CHECK(MainMenuScreen::buttonRect(99).w == 0);
+}
+
+// --- Routing / disabled / quit: all run corpus-free. enter() with empty paths
+//     raises a notice for the missing TITLE.LBM but still builds the buttons. ---
+
+TEST_CASE("enter without a corpus shows a notice and still builds the buttons") {
+    AppContext ctx{};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    MainMenuScreen screen;
+
+    REQUIRE_NOTHROW(screen.enter(ctx));  // never crashes on a missing background
+    CHECK(rec.noticeShown);              // the parser error surfaced as a notice
+
+    // Buttons exist despite the art failure: an enabled one still routes.
+    clickButton(screen, ctx, kBtnBattles);
+    CHECK(rec.lastRequested == GamePhase::ScenarioSelect);
+}
+
+TEST_CASE("each enabled button routes to its phase") {
+    struct Case {
+        int id;
+        GamePhase phase;
+    };
+    for (Case c : {Case{kBtnLoadSavedGame, GamePhase::LoadSaveShell},
+                   Case{kBtnCampaigns, GamePhase::CampaignSelect},
+                   Case{kBtnBattles, GamePhase::ScenarioSelect}}) {
+        AppContext ctx{};
+        RecordingScreenManager rec;
+        ctx.screens = &rec;
+        MainMenuScreen screen;
+        screen.enter(ctx);
+
+        clickButton(screen, ctx, c.id);
+        CHECK(rec.lastRequested == c.phase);
+        CHECK_FALSE(ctx.quitRequested);
+    }
+}
+
+TEST_CASE("QUIT raises quitRequested rather than routing to a phase") {
+    AppContext ctx{};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    MainMenuScreen screen;
+    screen.enter(ctx);
+
+    clickButton(screen, ctx, kBtnQuit);
+    CHECK(ctx.quitRequested);
+    CHECK_FALSE(rec.lastRequested.has_value());  // quit is not a phase request
+}
+
+TEST_CASE("Escape quits the menu") {
+    AppContext ctx{};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    MainMenuScreen screen;
+    screen.enter(ctx);
+
+    screen.handleEvent(ctx, UiEvent::key(UiKey::Escape));
+    CHECK(ctx.quitRequested);
+}
+
+TEST_CASE("disabled MULTI PLAYER and EDITOR do nothing when clicked") {
+    for (int id : {kBtnMultiPlayer, kBtnEditor}) {
+        AppContext ctx{};
+        RecordingScreenManager rec;
+        ctx.screens = &rec;
+        MainMenuScreen screen;
+        screen.enter(ctx);
+
+        clickButton(screen, ctx, id);
+        CHECK_FALSE(rec.lastRequested.has_value());
+        CHECK_FALSE(ctx.quitRequested);
+    }
+}
+
+// --- Corpus-gated: real TITLE.LBM loads, and the sprite cursor swaps hand ↔
+//     sword on hover. ---
+
+TEST_CASE("corpus: main menu loads TITLE.LBM and hover swaps hand and sword",
+          "[corpus]") {
+    const fs::path root = corpusRoot();
+    const fs::path pics = root / "PICS";
+    if (!fs::exists(pics / "TITLE.LBM"))
+        SKIP("game data not present at " + (pics / "TITLE.LBM").string());
+
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{root};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    ctx.cursor = SpriteCursor::load(pics);
+    const IndexedImage fontSheet = loadLbm(pics / "FONTS.LBM");
+    ctx.menuFont = std::make_unique<FontAtlas>(
+        FontAtlas::carve(fontSheet, kMenuFontSpec));
+
+    MainMenuScreen screen;
+    screen.enter(ctx);
+    CHECK_FALSE(rec.noticeShown);                 // TITLE.LBM loaded cleanly
+    CHECK(ctx.cursor->shape() == kCursorHand);    // menu resting cursor
+
+    // Hover an enabled button → sword.
+    const Rect b = MainMenuScreen::buttonRect(kBtnBattles);
+    screen.handleEvent(ctx, UiEvent::mouseMove(b.x + b.w / 2, b.y + b.h / 2));
+    CHECK(ctx.cursor->shape() == kCursorSword);
+
+    // Move off any button → back to hand.
+    screen.handleEvent(ctx, UiEvent::mouseMove(5, 5));
+    CHECK(ctx.cursor->shape() == kCursorHand);
+
+    // Hover a disabled button → stays hand (only enabled plates arm the sword).
+    const Rect d = MainMenuScreen::buttonRect(kBtnEditor);
+    screen.handleEvent(ctx, UiEvent::mouseMove(d.x + d.w / 2, d.y + d.h / 2));
+    CHECK(ctx.cursor->shape() == kCursorHand);
+
+    // The full paint path (background blit + plates + labels) must not crash.
+    IndexedFramebuffer fb;
+    REQUIRE_NOTHROW(screen.render(ctx, fb));
+}
