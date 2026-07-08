@@ -24,6 +24,7 @@ public:
     explicit EditBox(Rect r);
 
     const std::string& text() const { return text_; }
+    int caret() const { return caret_; }    // index in [0, text().size()]
     void setText(std::string t);            // clamps to maxLength; caret to end
     void setMaxLength(int n);               // caps + truncates existing text; silent
     void setReadOnly(bool ro) { readOnly_ = ro; }

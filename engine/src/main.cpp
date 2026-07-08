@@ -14,7 +14,6 @@
 #include "gamedata/gamedata_paths.h"
 #include "platform/framebuffer.h"
 #include "platform/sdl_raii.h"
-#include "shell/input_util.h"
 #include "shell/music_player.h"
 #include "shell/prefs.h"
 #include "shell/screen.h"
@@ -271,23 +270,20 @@ int main(int argc, char** argv) {
                             saveScreenshot(rgba, shotCounter);
                             break;
                         }
-                        // Drop bare-modifier and auto-repeat keydowns before
-                        // translating: the same rule the intro's skip-poll uses
-                        // (input_util), so a ⌘⇧4 screenshot chord never advances
-                        // a screen. (mapKey already ignores modifiers; this also
-                        // stops a held key from auto-firing advances.)
-                        // TODO(Task 21): the auto-repeat drop is a temporary
-                        // compromise for the current advance-only screens. Held
-                        // Backspace/arrows won't repeat here while SDL_TEXTINPUT
-                        // still does — a confusing asymmetry once editbox/list
-                        // screens go live. Move the repeat gate out of this
-                        // global translation and into the advance-semantics
-                        // callers (credits/intro) then.
-                        if (!cwg2::isAdvanceKey(e.key.keysym.sym, e.key.repeat))
-                            break;
+                        // Translate to a UiKey and forward, carrying the
+                        // auto-repeat flag. Bare-modifier keydowns (a ⌘⇧4
+                        // screenshot chord) map to UiKey::None and the guard
+                        // below drops them, so they never advance a screen.
+                        // Auto-repeat is FORWARDED so held Backspace/arrows
+                        // repeat in edit boxes and lists (matching SDL_TEXTINPUT,
+                        // which already repeats printable keys); the advance-only
+                        // screens that must ignore a held key filter on
+                        // e.isRepeat themselves (credits), and the intro's
+                        // skip-poll filters via isAdvanceKey on its own SDL drain.
                         if (UiKey k = mapKey(e.key.keysym.sym); k != UiKey::None) {
                             bool shift = (e.key.keysym.mod & KMOD_SHIFT) != 0;
-                            screens.handleEvent(ctx, UiEvent::key(k, shift));
+                            screens.handleEvent(
+                                ctx, UiEvent::key(k, shift, e.key.repeat != 0));
                         }
                         break;
                     default:

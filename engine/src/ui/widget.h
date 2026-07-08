@@ -33,13 +33,18 @@ struct UiEvent {
     UiKey keycode = UiKey::None;
     bool shift = false;
     bool isDouble = false;     // MouseDown: double-click (SDL clicks>=2)
+    bool isRepeat = false;     // KeyDown: SDL key auto-repeat (held key)
     char ch = 0;               // TextChar: printable ASCII
 
     static UiEvent mouseMove(int x, int y) { return {MouseMove, x, y}; }
     static UiEvent mouseDown(int x, int y) { return {MouseDown, x, y}; }
     static UiEvent mouseUp(int x, int y) { return {MouseUp, x, y}; }
-    static UiEvent key(UiKey k, bool shift = false) {
-        UiEvent e{KeyDown}; e.keycode = k; e.shift = shift; return e;
+    static UiEvent key(UiKey k, bool shift = false, bool isRepeat = false) {
+        UiEvent e{KeyDown};
+        e.keycode = k;
+        e.shift = shift;
+        e.isRepeat = isRepeat;
+        return e;
     }
     static UiEvent text(char c) { UiEvent e{TextChar}; e.ch = c; return e; }
 };

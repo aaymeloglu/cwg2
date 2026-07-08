@@ -9,9 +9,12 @@
 
 #include "assets/lbm.h"
 #include "shell/screens/credits_screen.h"
+#include "shell_test_util.h"
+#include "ui/widget.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
+using cwg2::test::RecordingScreenManager;
 
 // --- CreditsPager: pure timed page cursor (no art, no SDL) ---
 
@@ -54,6 +57,26 @@ TEST_CASE("CreditsPager with no pages finishes immediately") {
     p.update(6.0);
     CHECK(p.finished());
     CHECK(p.page() == 0);
+}
+
+// --- Repeat-gate (Task 21): a genuine keypress ends the credits, but a held
+// key's auto-repeat must not. main() now forwards key auto-repeat, so the
+// advance/skip screens filter it themselves (see credits_screen handleEvent). ---
+
+TEST_CASE("a real keypress ends the credits early, but auto-repeat does not") {
+    RecordingScreenManager rec;
+    AppContext ctx{};
+    ctx.screens = &rec;
+    CreditsScreen s;
+
+    // A held key repeating must NOT skip the credits.
+    s.handleEvent(ctx, UiEvent::key(UiKey::Space, /*shift=*/false, /*isRepeat=*/true));
+    CHECK_FALSE(rec.lastRequested.has_value());
+
+    // The genuine (non-repeat) press does.
+    s.handleEvent(ctx, UiEvent::key(UiKey::Space, /*shift=*/false, /*isRepeat=*/false));
+    REQUIRE(rec.lastRequested.has_value());
+    CHECK(*rec.lastRequested == GamePhase::MainMenu);
 }
 
 // --- Corpus-gated: the CREDIT art family loads and matches the page count ---

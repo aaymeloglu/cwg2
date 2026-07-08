@@ -60,10 +60,13 @@ void CreditsScreen::loadPage(AppContext& ctx, int page) {
 
 void CreditsScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     // Any real key or click ends the credits early → main menu (the original
-    // kills the timer and calls state_ChangePhase(0x3d6), ui.md). main() has
-    // already dropped bare-modifier and auto-repeat keydowns (input_util)
-    // before they reach here, so a screenshot chord won't end the credits.
-    if (e.type == UiEvent::KeyDown || e.type == UiEvent::MouseDown)
+    // kills the timer and calls state_ChangePhase(0x3d6), ui.md). main() maps a
+    // bare-modifier keydown (a ⌘⇧4 screenshot chord) to UiKey::None so it never
+    // arrives, but it now DOES forward key auto-repeat (Task 21 repeat-gate) —
+    // so filter a held key here, where the semantics are "advance/skip", to keep
+    // the screenshot chord and a leaned-on key from ending the credits.
+    const bool keyAdvance = e.type == UiEvent::KeyDown && !e.isRepeat;
+    if (keyAdvance || e.type == UiEvent::MouseDown)
         ctx.screens->requestPhase(GamePhase::MainMenu);
 }
 
