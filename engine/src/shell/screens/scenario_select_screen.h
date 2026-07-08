@@ -5,21 +5,10 @@
 
 #include "assets/indexed_image.h"
 #include "shell/screen.h"
+#include "shell/screens/select_common.h"  // ArmySide, PlateButtonId, parchment::*
 #include "ui/widget.h"  // Rect
 
 namespace cwg2 {
-
-// The army the player commands, chosen by clicking one of the two flag pickers.
-// None until the first flag click — START stays gated until a side is chosen.
-enum class ArmySide { None, Confederate, Union };
-
-// Control ids for the three embossed plates along the bottom. Used both as the
-// buildButtons()/buttonRect() key and by the tests to synthesize clicks.
-enum ScenSelectButtonId {
-    kBtnOptions = 1,
-    kBtnBack,
-    kBtnStart,
-};
 
 // GamePhase::ScenarioSelect — the parchment battle-select screen (shellflow.md
 // row 5, the first in-engine parchment panel). Two art files, both loaded by the
@@ -60,7 +49,7 @@ public:
     // Screen rect of a flag picker (hit rect == blit slot).
     static Rect flagRectConfederate();
     static Rect flagRectUnion();
-    // Bottom plate rect for a ScenSelectButtonId; empty for ids outside 1..3.
+    // Bottom plate rect for a PlateButtonId; empty for ids outside 1..3.
     static Rect buttonRect(int id);
 
     // --- Test seams ---

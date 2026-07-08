@@ -8,6 +8,7 @@
 #include "gamedata/game_set.h"
 #include "render/blit.h"
 #include "shell/screen_manager.h"
+#include "shell/screens/select_common.h"
 #include "ui/font_atlas.h"
 
 namespace cwg2 {
@@ -22,12 +23,10 @@ namespace {
 
 constexpr int kScreenW = 640;
 
-// The two gold list wells.
+// The two gold list wells. The frame inset, gutter, and row pitch live in
+// parchment:: (shared with campaign select); only these per-screen rects differ.
 constexpr Rect kWellLeft{10, 101, 229, 152};    // HISTORICAL
 constexpr Rect kWellRight{401, 101, 229, 152};  // ALTERNATE
-constexpr int kFrameInset = 12;   // gold border thickness before the interior
-constexpr int kGutter = 20;       // baked scrollbar track on the well's right
-constexpr int kRowH = 13;         // list row height (small font h9 + padding)
 
 // Flag pickers: a fixed on-screen slot per side; the ATLAS SOURCE selects the
 // variant (faded when the side isn't chosen, full-colour when it is). The three
@@ -70,31 +69,6 @@ const char* kInstructions[] = {
     "When your selections are complete, press Start to begin.",
 };
 
-Rect wellInterior(const Rect& well) {
-    return Rect{well.x + kFrameInset, well.y + kFrameInset,
-               well.w - kFrameInset - kGutter, well.h - 2 * kFrameInset};
-}
-
-// Cut `s` to the longest prefix whose drawn width fits `maxW`, so a long
-// scenario name can't spill past the well frame into the gutter.
-std::string fitWidth(const FontAtlas& font, const std::string& s, int maxW) {
-    if (font.textWidth(s) <= maxW) return s;
-    std::string out;
-    int w = 0;
-    for (char c : s) {
-        int gw = font.glyphWidth(static_cast<unsigned char>(c));
-        if (w + gw > maxW) break;
-        out.push_back(c);
-        w += gw;
-    }
-    return out;
-}
-
-void drawCentered(IndexedFramebuffer& fb, const FontAtlas& font, int cx, int y,
-                  const std::string& s, uint8_t color) {
-    font.drawText(fb, cx - font.textWidth(s) / 2, y, s, color);
-}
-
 }  // namespace
 
 Rect ScenarioSelectScreen::wellRect(bool historical) {
@@ -113,7 +87,7 @@ Rect ScenarioSelectScreen::buttonRect(int id) {
 }
 
 int ScenarioSelectScreen::visibleRows() {
-    return wellInterior(kWellLeft).h / kRowH;
+    return parchment::visibleRows(kWellLeft);
 }
 
 void ScenarioSelectScreen::enter(AppContext& ctx) {
@@ -197,9 +171,7 @@ void ScenarioSelectScreen::select(bool historical, int row) {
         selectedRow_ = std::min(row, static_cast<int>(list.size()) - 1);
         // Scroll the chosen row into the visible window.
         int& top = historical ? topHist_ : topAlt_;
-        if (selectedRow_ < top) top = selectedRow_;
-        else if (selectedRow_ >= top + visibleRows())
-            top = selectedRow_ - visibleRows() + 1;
+        top = parchment::scrollToShow(wellRect(historical), top, selectedRow_);
     }
     updateStatus();
 }
@@ -244,30 +216,18 @@ void ScenarioSelectScreen::onClick(AppContext& ctx, int x, int y) {
     for (bool hist : {true, false}) {
         const Rect well = wellRect(hist);
         if (!well.contains(x, y)) continue;
-        const Rect in = wellInterior(well);
         const std::vector<std::string>& list = hist ? historical_ : alternate_;
         int& top = hist ? topHist_ : topAlt_;
-        if (x >= in.x + in.w) {
+        if (parchment::inGutter(well, x)) {
             // Gutter click: jump the view proportionally to the click position.
-            if (static_cast<int>(list.size()) > visibleRows()) {
-                double frac =
-                    static_cast<double>(y - in.y) / std::max(1, in.h);
-                int maxTop = static_cast<int>(list.size()) - visibleRows();
-                top = std::clamp(static_cast<int>(frac * maxTop), 0, maxTop);
-            }
+            if (static_cast<int>(list.size()) > visibleRows())
+                top = parchment::gutterTop(well, static_cast<int>(list.size()), y);
             return;
         }
-        // Row hit-test, but only within the interior proper: reject the left
-        // gold frame (x < in.x) and the bottom dead zone below the last VISIBLE
-        // row. Without the visibleRows() guard, a click in that dead zone would
-        // map to top+visibleRows()+ — an off-screen/scrolled row — and select
-        // something the user can't see.
-        if (x >= in.x && y >= in.y) {
-            int vis = (y - in.y) / kRowH;
-            int row = top + vis;
-            if (vis < visibleRows() && row < static_cast<int>(list.size()))
-                select(hist, row);
-        }
+        // rowAt() rejects the left gold frame and the dead zone below the last
+        // visible row; the list-length clamp is ours (it knows the list size).
+        int row = parchment::rowAt(well, top, x, y);
+        if (row >= 0 && row < static_cast<int>(list.size())) select(hist, row);
         return;
     }
 }
@@ -364,20 +324,21 @@ void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     // the instruction paragraph use the denser small font.
     if (ctx.menuFont) {
         const FontAtlas& f = *ctx.menuFont;
-        drawCentered(fb, f, kScreenW / 2, 24, "WHICH ARMY", kInkDark);
-        drawCentered(fb, f, kScreenW / 2, 40, "WILL YOU", kInkDark);
-        drawCentered(fb, f, kScreenW / 2, 56, "COMMAND?", kInkDark);
-        drawCentered(fb, f, kWellLeft.x + kWellLeft.w / 2, kWellLeft.y - 14,
-                     "HISTORICAL BATTLES", kInkDark);
-        drawCentered(fb, f, kWellRight.x + kWellRight.w / 2, kWellRight.y - 14,
-                     "ALTERNATE BATTLES", kInkDark);
-        drawCentered(fb, f, kBtnOptionsRect.x + kBtnOptionsRect.w / 2,
-                     kBtnOptionsRect.y + 10, "OPTIONS", kInkDark);
-        drawCentered(fb, f, kBtnBackRect.x + kBtnBackRect.w / 2,
-                     kBtnBackRect.y + 10, "BACK", kInkDark);
-        drawCentered(fb, f, kBtnStartRect.x + kBtnStartRect.w / 2,
-                     kBtnStartRect.y + 10, "START", kInkDark);
-        drawCentered(fb, f, kScreenW / 2, kStatusBar.y + 6, status_, kInkLight);
+        parchment::drawCentered(fb, f, kScreenW / 2, 24, "WHICH ARMY", kInkDark);
+        parchment::drawCentered(fb, f, kScreenW / 2, 40, "WILL YOU", kInkDark);
+        parchment::drawCentered(fb, f, kScreenW / 2, 56, "COMMAND?", kInkDark);
+        parchment::drawCentered(fb, f, kWellLeft.x + kWellLeft.w / 2,
+                                kWellLeft.y - 14, "HISTORICAL BATTLES", kInkDark);
+        parchment::drawCentered(fb, f, kWellRight.x + kWellRight.w / 2,
+                                kWellRight.y - 14, "ALTERNATE BATTLES", kInkDark);
+        parchment::drawCentered(fb, f, kBtnOptionsRect.x + kBtnOptionsRect.w / 2,
+                                kBtnOptionsRect.y + 10, "OPTIONS", kInkDark);
+        parchment::drawCentered(fb, f, kBtnBackRect.x + kBtnBackRect.w / 2,
+                                kBtnBackRect.y + 10, "BACK", kInkDark);
+        parchment::drawCentered(fb, f, kBtnStartRect.x + kBtnStartRect.w / 2,
+                                kBtnStartRect.y + 10, "START", kInkDark);
+        parchment::drawCentered(fb, f, kScreenW / 2, kStatusBar.y + 6, status_,
+                                kInkLight);
     }
 
     const FontAtlas* listFont = ctx.smallFont ? ctx.smallFont.get() : ctx.menuFont.get();
@@ -391,37 +352,30 @@ void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         // The two lists.
         for (bool hist : {true, false}) {
             const Rect well = wellRect(hist);
-            const Rect in = wellInterior(well);
+            const Rect in = parchment::wellInterior(well);
             const std::vector<std::string>& list =
                 hist ? historical_ : alternate_;
             const int top = hist ? topHist_ : topAlt_;
-            const int rows = visibleRows();
+            const int rows = parchment::visibleRows(well);
             for (int k = 0; k < rows; ++k) {
                 int idx = top + k;
                 if (idx >= static_cast<int>(list.size())) break;
-                int ry = in.y + k * kRowH;
+                int ry = in.y + k * parchment::kRowH;
                 bool sel =
                     (selectedRow_ == idx && selectedHistorical_ == hist);
                 uint8_t ink = kInkDark;
                 if (sel) {
-                    fillRect(fb, in.x - 2, ry - 1, in.w + 4, kRowH, kSelFill);
+                    fillRect(fb, in.x - 2, ry - 1, in.w + 4, parchment::kRowH,
+                             kSelFill);
                     ink = kInkLight;
                 }
                 listFont->drawText(fb, in.x, ry + 2,
-                                   fitWidth(*listFont, list[idx], in.w), ink);
+                                   parchment::fitWidth(*listFont, list[idx], in.w),
+                                   ink);
             }
             // Scrollbar thumb in the baked gold gutter.
-            int n = static_cast<int>(list.size());
-            if (n > rows) {
-                int trackY = well.y + kFrameInset;
-                int trackH = well.h - 2 * kFrameInset;
-                int thumbH = std::max(8, trackH * rows / n);
-                int maxTop = n - rows;
-                int thumbY =
-                    trackY + (trackH - thumbH) * top / std::max(1, maxTop);
-                fillRect(fb, well.x + well.w - kGutter + 4, thumbY, 8, thumbH,
-                         kThumb);
-            }
+            if (auto t = parchment::thumb(well, static_cast<int>(list.size()), top))
+                fillRect(fb, t->x, t->y, t->w, t->h, kThumb);
         }
     }
 }

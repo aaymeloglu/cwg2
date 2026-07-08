@@ -50,7 +50,7 @@ target_include_directories(cwg2_sdl PUBLIC src)
 target_compile_options(cwg2_sdl PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2_sdl PUBLIC SDL2::SDL2)
 
-add_library(cwg2_shell src/shell/screen_manager.cpp src/shell/music_player.cpp src/shell/notice.cpp src/shell/smk_player.cpp src/shell/input_util.cpp src/shell/screens/intro_screen.cpp src/shell/screens/credits_screen.cpp src/shell/screens/main_menu_screen.cpp src/shell/screens/scenario_select_screen.cpp)
+add_library(cwg2_shell src/shell/screen_manager.cpp src/shell/music_player.cpp src/shell/notice.cpp src/shell/smk_player.cpp src/shell/input_util.cpp src/shell/screens/intro_screen.cpp src/shell/screens/credits_screen.cpp src/shell/screens/main_menu_screen.cpp src/shell/screens/select_common.cpp src/shell/screens/scenario_select_screen.cpp)
 target_include_directories(cwg2_shell PUBLIC src)
 target_compile_options(cwg2_shell PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2_shell PUBLIC cwg2_ui cwg2_gamedata cwg2_sdl)
