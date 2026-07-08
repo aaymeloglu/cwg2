@@ -59,6 +59,19 @@ TEST_CASE("Space/Enter fire when focused; disabled button never fires") {
     REQUIRE(fired == 2);
 }
 
+TEST_CASE("a held key's auto-repeat does not re-fire the button") {
+    int fired = 0;
+    Button b({0, 0, 10, 10}, "Go", [&] { ++fired; });
+    // The genuine press fires; the repeats that follow a held key do not.
+    b.handleEvent(UiEvent::key(UiKey::Enter, /*shift=*/false, /*isRepeat=*/false));
+    b.handleEvent(UiEvent::key(UiKey::Enter, /*shift=*/false, /*isRepeat=*/true));
+    b.handleEvent(UiEvent::key(UiKey::Enter, /*shift=*/false, /*isRepeat=*/true));
+    CHECK(fired == 1);
+    // The repeat is still consumed (a focused button owns Enter/Space).
+    CHECK(b.handleEvent(UiEvent::key(UiKey::Space, false, /*isRepeat=*/true)));
+    CHECK(fired == 1);
+}
+
 TEST_CASE("focusable() is false when disabled or invisible") {
     Button b({0, 0, 10, 10}, "X", [] {});
     REQUIRE(b.focusable());

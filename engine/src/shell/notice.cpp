@@ -19,8 +19,11 @@ void NoticeBox::handleEvent(AppContext& ctx, const UiEvent& e) {
     // Dismiss keys work with or without layout — event logic never touches the
     // font. Escape/Enter/Space close the box.
     if (e.type == UiEvent::KeyDown) {
-        if (e.keycode == UiKey::Escape || e.keycode == UiKey::Enter ||
-            e.keycode == UiKey::Space) {
+        // Dismiss is a discrete action: a held Enter/Space/Escape must not
+        // dismiss-then-reopen (the key that opened the box could otherwise
+        // auto-repeat straight through it). Ignore the auto-repeat.
+        if (!e.isRepeat && (e.keycode == UiKey::Escape ||
+                            e.keycode == UiKey::Enter || e.keycode == UiKey::Space)) {
             dismissed_ = true;
         }
         return;  // swallow all keys

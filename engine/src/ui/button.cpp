@@ -30,7 +30,9 @@ bool Button::handleEvent(const UiEvent& e) {
         }
         case UiEvent::KeyDown:
             if (enabled && (e.keycode == UiKey::Space || e.keycode == UiKey::Enter)) {
-                if (onClick_) onClick_();
+                // Click is a discrete action: a held key must not re-fire it.
+                // Consume the auto-repeat, act only on the genuine press.
+                if (!e.isRepeat && onClick_) onClick_();
                 return true;
             }
             return false;

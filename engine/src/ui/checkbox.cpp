@@ -35,7 +35,9 @@ bool Checkbox::handleEvent(const UiEvent& e) {
         }
         case UiEvent::KeyDown:
             if (enabled && e.keycode == UiKey::Space) {
-                toggle();
+                // Toggle is a discrete action: a held Space must not flicker the
+                // box. Consume the auto-repeat, act only on the genuine press.
+                if (!e.isRepeat) toggle();
                 return true;
             }
             return false;

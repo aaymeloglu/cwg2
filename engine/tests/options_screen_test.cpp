@@ -106,6 +106,26 @@ TEST_CASE("Confirm commits the local copy to ctx.prefs and returns to caller") {
     CHECK(reloaded.music == MusicMode::Historical);
 }
 
+TEST_CASE("a held Enter's auto-repeat does not re-commit (no repeated disk write)") {
+    TempDir tmp{"options_repeat"};
+    Harness h;
+    h.rec.cannedPrevious = GamePhase::CampaignSelect;
+    h.ctx.prefsPath = tmp / "prefs.ini";
+
+    OptionsScreen s;
+    s.enter(h.ctx);
+
+    // A held Enter must not commit: no route back to the caller, no prefs file.
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter, /*shift=*/false, /*isRepeat=*/true));
+    CHECK_FALSE(h.rec.lastRequested.has_value());
+    CHECK_FALSE(std::filesystem::exists(h.ctx.prefsPath));
+
+    // The genuine press commits (routes back, writes the file).
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter, /*shift=*/false, /*isRepeat=*/false));
+    CHECK(h.rec.lastRequested == GamePhase::CampaignSelect);
+    CHECK(std::filesystem::exists(h.ctx.prefsPath));
+}
+
 TEST_CASE("a toggled control persists through Confirm") {
     TempDir tmp{"options_toggle"};
     Harness h;

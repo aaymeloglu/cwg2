@@ -211,8 +211,10 @@ void OptionsScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         return;
     }
     // Enter = the default Confirm button, even if focus has moved elsewhere.
+    // Commit is discrete (it writes prefs to disk); a held Enter must not
+    // re-commit every repeat, so consume the auto-repeat without acting.
     if (e.type == UiEvent::KeyDown && e.keycode == UiKey::Enter) {
-        commit(ctx);
+        if (!e.isRepeat) commit(ctx);
         return;
     }
     widgets_.handleEvent(e);

@@ -40,6 +40,17 @@ TEST_CASE("checkbox toggles on click and space") {
     REQUIRE(!cb.checked());
 }
 
+TEST_CASE("a held Space does not flicker the checkbox (auto-repeat ignored)") {
+    Checkbox cb({0, 0, 90, 14}, "Music");
+    REQUIRE(!cb.checked());
+    // Genuine press toggles once; the auto-repeats that follow do not.
+    cb.handleEvent(UiEvent::key(UiKey::Space, /*shift=*/false, /*isRepeat=*/false));
+    CHECK(cb.checked());
+    cb.handleEvent(UiEvent::key(UiKey::Space, /*shift=*/false, /*isRepeat=*/true));
+    cb.handleEvent(UiEvent::key(UiKey::Space, /*shift=*/false, /*isRepeat=*/true));
+    CHECK(cb.checked());  // still checked — the held key held its state
+}
+
 TEST_CASE("checkbox onChange fires; label area is hittable") {
     Checkbox cb({0, 0, 90, 14}, "Music");
     int changes = 0;
