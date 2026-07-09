@@ -413,9 +413,15 @@ TEST_CASE("corpus: flags pick a side and START then hits the Stage 5 boundary",
     clickAt(s, ctx, ScenarioSelectScreen::flagRectUnion());
     CHECK(s.side() == ArmySide::Union);
 
-    // Battle + side chosen → START shows the boundary notice, no phase change.
+    // Battle + side chosen → START loads the scenario and routes to the
+    // battle phase (Stage 5 Task 10; corpus_battle_test.cpp's "every
+    // scenario full-loads" proves this can't hit the loader's error path for
+    // any of the 213 shipped scenarios).
     clickFirstRow(s, ctx, /*historical=*/true);
     clickAt(s, ctx, ScenarioSelectScreen::buttonRect(kBtnStart));
-    CHECK(rec.noticeShown);
-    CHECK_FALSE(rec.lastRequested.has_value());
+    CHECK_FALSE(rec.noticeShown);
+    REQUIRE(rec.lastRequested.has_value());
+    CHECK(*rec.lastRequested == GamePhase::Battle);
+    REQUIRE(ctx.pendingBattle != nullptr);
+    CHECK(ctx.pendingBattle->playerSide == 1);  // Union, the last flag clicked
 }

@@ -3,12 +3,15 @@
 #include <algorithm>
 #include <exception>
 #include <iterator>
+#include <memory>
 #include <string>
 
 #include "assets/lbm.h"
+#include "battle/battle_model.h"
 #include "gamedata/game_set.h"
 #include "render/blit.h"
 #include "shell/screen_manager.h"
+#include "shell/screens/battle_screen.h"
 #include "shell/screens/select_common.h"
 #include "ui/font_atlas.h"
 
@@ -97,6 +100,8 @@ void ScenarioSelectScreen::enter(AppContext& ctx) {
     alternate_.clear();
     histDesc_.clear();
     altDesc_.clear();
+    histPath_.clear();
+    altPath_.clear();
     histList_ = ListBox(kWellLeft);
     altList_ = ListBox(kWellRight);
     selectedHistorical_ = true;
@@ -125,6 +130,7 @@ void ScenarioSelectScreen::enter(AppContext& ctx) {
             const bool hist = e.info.historical != 0;
             (hist ? historical_ : alternate_).push_back(e.info.fullName);
             (hist ? histDesc_ : altDesc_).push_back(e.info.shortDescription);
+            (hist ? histPath_ : altPath_).push_back(e.manifestPath);
         }
         if (!listing.problems.empty()) {
             std::string msg = "Some scenarios could not be read:\n";
@@ -199,9 +205,25 @@ void ScenarioSelectScreen::onClick(AppContext& ctx, int x, int y) {
     }
     if (kBtnStartRect.contains(x, y)) {
         if (activeList().selected() >= 0 && side_ != ArmySide::None) {
-            ctx.screens->showNotice(
-                ctx, "This is the Stage 4 shell — battle loading arrives in "
-                     "Stage 5.");
+            const int sel = activeList().selected();
+            const std::filesystem::path& manifestPath =
+                (selectedHistorical_ ? histPath_ : altPath_)[static_cast<size_t>(sel)];
+            try {
+                ScenarioSet set = loadScenarioSet(ctx.paths, manifestPath);
+                // scf.md "first_player side assignment": 0 = Confederate,
+                // 1 = Union — the same mapping ArmySide's two non-None values
+                // follow (select_common.h).
+                const int playerSide = side_ == ArmySide::Confederate ? 0 : 1;
+                const bool night = turnScheduleIsNight(ctx.paths, set.info.firstTurn.hour);
+                auto model = std::make_unique<BattleModel>();
+                model->set = std::move(set);
+                model->playerSide = playerSide;
+                model->night = night;
+                ctx.pendingBattle = std::move(model);
+                ctx.screens->requestPhase(GamePhase::Battle);
+            } catch (const std::exception& e) {
+                ctx.screens->showNotice(ctx, e.what());
+            }
         } else {
             // Not ready: no phase change. The status line already names the
             // missing step (pick a battle, or choose an army), so just refresh

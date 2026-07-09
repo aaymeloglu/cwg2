@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 
+#include "battle/battle_model.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
 #include "platform/framebuffer.h"
@@ -50,6 +51,17 @@ struct AppContext {
     // handles that.
     SDL_Renderer* renderer = nullptr;
     bool quitRequested = false;
+
+    // Stage 5 Task 10: a fully-loaded battle set, staged here by whichever
+    // screen loads it (ScenarioSelectScreen's START, main's --scenario)
+    // BEFORE calling ctx.screens->requestPhase(GamePhase::Battle) — loading
+    // happens up front so a bad scenario shows a notice and never reaches
+    // this handoff. The GamePhase::Battle factory case (main.cpp) moves it
+    // out to construct BattleScreen, whose ctor takes a ready BattleModel by
+    // value (ScreenManager's Factory is keyed on GamePhase alone, with no
+    // other channel to pass per-instance construction data to it). nullptr
+    // outside that handoff window.
+    std::unique_ptr<BattleModel> pendingBattle;
 };
 
 // One shell screen (title, main menu, scenario select, ...). Screens set the

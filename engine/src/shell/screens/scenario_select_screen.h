@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
@@ -97,6 +98,13 @@ private:
     // gold panel while that list's row is selected (FIX: description-update).
     std::vector<std::string> histDesc_;
     std::vector<std::string> altDesc_;
+    // Per-battle .NSC manifest path, parallel to the lists above — Stage 5
+    // Task 10: START needs the selected entry's manifest to loadScenarioSet;
+    // listScenarios() already has it (ScenarioListEntry::manifestPath), this
+    // just retains it instead of discarding it after building the display
+    // strings.
+    std::vector<std::filesystem::path> histPath_;
+    std::vector<std::filesystem::path> altPath_;
     // Two skinned wells sharing one parchment skin (same geometry/colours). The
     // cross-list single selection — picking in one clears the other — is screen
     // logic wired through each list's onSelect (not the ListBox's job).

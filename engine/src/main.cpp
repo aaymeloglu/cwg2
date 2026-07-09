@@ -12,6 +12,9 @@
 #include <vector>
 
 #include "assets/lbm.h"
+#include "assets/parse_util.h"
+#include "battle/battle_model.h"
+#include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
 #include "platform/framebuffer.h"
 #include "platform/sdl_raii.h"
@@ -19,6 +22,7 @@
 #include "shell/prefs.h"
 #include "shell/screen.h"
 #include "shell/screen_manager.h"
+#include "shell/screens/battle_screen.h"
 #include "shell/screens/campaign_select_screen.h"
 #include "shell/screens/credits_screen.h"
 #include "shell/screens/intro_screen.h"
@@ -30,12 +34,15 @@
 #include "ui/font_atlas.h"
 
 using cwg2::AppContext;
+using cwg2::BattleModel;
+using cwg2::BattleScreen;
 using cwg2::Color;
 using cwg2::FontAtlas;
 using cwg2::GameDataPaths;
 using cwg2::GamePhase;
 using cwg2::IndexedFramebuffer;
 using cwg2::MusicPlayer;
+using cwg2::ScenarioSet;
 using cwg2::Screen;
 using cwg2::ScreenManager;
 using cwg2::SpriteCursor;
@@ -82,6 +89,35 @@ int validateDataDir(const fs::path& root) {
         return 2;
     }
     return 0;
+}
+
+// --scenario <stem>. Empty (not given) means "boot the normal shell".
+std::string resolveScenarioArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--scenario") == 0 && i + 1 < argc) return argv[i + 1];
+    return {};
+}
+
+// --side 0|1, default 0 (Confederate — scf.md "first_player side assignment").
+int resolveSideArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--side") == 0 && i + 1 < argc) return std::atoi(argv[i + 1]);
+    return 0;
+}
+
+// Case-insensitive .NSC lookup by stem in scenarioDir() — the shipped files
+// are uppercase, but the flag value shouldn't have to match case exactly
+// (game_set.cpp's resolveSibling does the same tolerance for manifest
+// siblings). Empty path if no match.
+fs::path findScenarioManifest(const GameDataPaths& paths, const std::string& stem) {
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(paths.scenarioDir(), ec)) {
+        if (!e.is_regular_file()) continue;
+        const fs::path& p = e.path();
+        if (!cwg2::equalsIgnoreCase(p.extension().string(), ".nsc")) continue;
+        if (cwg2::equalsIgnoreCase(p.stem().string(), stem)) return p;
+    }
+    return {};
 }
 
 // Placeholder screen for every phase until Tasks 16-21 land the real ones:
@@ -148,6 +184,35 @@ int main(int argc, char** argv) {
     const fs::path root = resolveDataArg(argc, argv);
     if (int code = validateDataDir(root); code != 0) return code;
 
+    // --scenario <stem> [--side 0|1]: skip intro/credits/menu and boot
+    // straight into the battlefield (Stage 5 Task 10 dev flag). Resolved and
+    // loaded BEFORE SDL init so a bad stem exits(2) with no window ever
+    // opened, matching validateDataDir's own failure path.
+    const std::string scenarioArg = resolveScenarioArg(argc, argv);
+    std::optional<BattleModel> pendingBattle;
+    if (!scenarioArg.empty()) {
+        const GameDataPaths paths{root};
+        const fs::path manifest = findScenarioManifest(paths, scenarioArg);
+        if (manifest.empty()) {
+            std::fprintf(stderr, "cwg2: no scenario named '%s' in %s\n", scenarioArg.c_str(),
+                        paths.scenarioDir().string().c_str());
+            return 2;
+        }
+        try {
+            ScenarioSet set = cwg2::loadScenarioSet(paths, manifest);
+            const int side = resolveSideArg(argc, argv);
+            const bool night = cwg2::turnScheduleIsNight(paths, set.info.firstTurn.hour);
+            BattleModel model;
+            model.set = std::move(set);
+            model.playerSide = side;
+            model.night = night;
+            pendingBattle = std::move(model);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "cwg2: %s\n", e.what());
+            return 2;
+        }
+    }
+
     try {
         cwg2::sdl::Init videoInit(SDL_INIT_VIDEO);  // required
         // Audio is optional: a machine with no device must still run the shell
@@ -182,6 +247,7 @@ int main(int argc, char** argv) {
         AppContext ctx;
         ctx.paths = GameDataPaths{root};
         ctx.renderer = renderer.get();  // IntroScreen plays movies straight to it
+        if (pendingBattle) ctx.pendingBattle = std::make_unique<BattleModel>(std::move(*pendingBattle));
 
         // A neutral grayscale ramp so the shell has a visible palette before any
         // screen installs its own (BlankScreen has no real art). Real screens
@@ -210,9 +276,10 @@ int main(int argc, char** argv) {
         ctx.prefs = &prefs;
         ctx.prefsPath = cwg2::Prefs::defaultPath();
 
-        // Intro, Credits, and MainMenu are real now (Task 16/16b/17); every
-        // other phase is still a BlankScreen until Tasks 18-21 land it.
-        ScreenManager screens([](GamePhase p) -> std::unique_ptr<Screen> {
+        // Intro, Credits, MainMenu, and Battle are real now (Task 16/16b/17/
+        // Stage 5 Task 10); every other phase is still a BlankScreen until
+        // Tasks 18-21 land it.
+        ScreenManager screens([&ctx](GamePhase p) -> std::unique_ptr<Screen> {
             switch (p) {
                 case GamePhase::Intro:
                     return std::make_unique<cwg2::IntroScreen>();
@@ -228,12 +295,24 @@ int main(int argc, char** argv) {
                     return std::make_unique<cwg2::OptionsScreen>();
                 case GamePhase::LoadSaveShell:
                     return std::make_unique<cwg2::LoadSaveShellScreen>();
+                case GamePhase::Battle:
+                    // ctx.pendingBattle is staged by whichever screen (or, for
+                    // --scenario, main() itself below) requested this phase;
+                    // the factory is keyed on GamePhase alone, so this slot is
+                    // the only channel available to hand BattleScreen its ctor
+                    // argument (screen.h's AppContext::pendingBattle comment).
+                    if (ctx.pendingBattle) {
+                        BattleModel model = std::move(*ctx.pendingBattle);
+                        ctx.pendingBattle.reset();
+                        return std::make_unique<BattleScreen>(std::move(model));
+                    }
+                    return std::make_unique<BlankScreen>(p);  // defensive: should not happen
                 default:
                     return std::make_unique<BlankScreen>(p);
             }
         });
         ctx.screens = &screens;
-        screens.requestPhase(GamePhase::Intro);
+        screens.requestPhase(ctx.pendingBattle ? GamePhase::Battle : GamePhase::Intro);
 
         IndexedFramebuffer fb;
         std::vector<uint32_t> rgba;

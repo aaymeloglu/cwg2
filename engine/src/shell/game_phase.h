@@ -37,6 +37,17 @@ enum class GamePhase {
                       // (same window/atlas; single list + campaign painting)
     Options,
     LoadSaveShell,    // LoadSaveClass window (ui_LoadSaveCreate 004d51d0)
+    Battle,           // g_CurrentPhase 0x3a1: loader_ReadNscScenario 00405080
+                      // (and the reload path 004057a0) both set phase 0x3a1
+                      // unconditionally on scenario load, regardless of
+                      // ScenarioInfo::firstPlayer — 0x3a0/0x3a1 are the
+                      // side-0/side-1 turn-half phases (subsystem-map.md §3,
+                      // state.md); g_CurrentPlayer (seeded from firstPlayer)
+                      // tracks whose turn it actually is, separately from
+                      // this phase bucket (docs/formats/scf.md
+                      // "first_player side assignment"). Stage 5 Task 10:
+                      // BattleScreen — scrollable battlefield, turn-open
+                      // modal, no gameplay yet.
     Quit,
 };
 
