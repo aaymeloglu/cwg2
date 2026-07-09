@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <stdexcept>
 
 #include "assets/lbm.h"
@@ -11,6 +12,16 @@
 #include "ui/font_atlas.h"
 
 namespace cwg2 {
+
+int displayedStrength(const UnitRecord& u) {
+    // f(x) = (x + (100-x)*0.25)*0.01 -- f(100) == 1.0, so u7==u8==100 (a
+    // "full quality" unit) reduces the whole expression to plain `men`,
+    // exactly the port's old (pre-Task-13) behavior; every other test
+    // fixture in this file relies on that identity rather than restating
+    // the formula per call site.
+    const auto f = [](int x) { return (x + (100.0 - x) * 0.25) * 0.01; };
+    return static_cast<int>(std::lround(f(u.u7) * f(u.u8) * u.men));
+}
 
 namespace {
 
@@ -354,13 +365,14 @@ void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleMode
             const Rect statRect = offsetBy(layout.stat, panel.x, panel.y);
             font->drawTextPreserve(fb, statRect.x + 2, statRect.y + 2, std::to_string(unit.movePoints));
 
-            // Boxed strength number (men), where the last figurine slot sits
+            // Boxed strength number -- displayedStrength(), NOT raw men (see
+            // its own citation) -- where the last figurine slot sits
             // (figurine art itself deferred -- see class doc).
             const Rect strengthBox{statRect.x + statRect.w - 30, statRect.y, 28, statRect.h};
             drawFrame(fb, strengthBox.x, strengthBox.y, strengthBox.w, strengthBox.h, kInkGold);
             parchment::drawCentered(fb, *font, strengthBox.x + strengthBox.w / 2,
                                     strengthBox.y + strengthBox.h / 2 - font->height() / 2,
-                                    std::to_string(unit.men), kInkGold);
+                                    std::to_string(displayedStrength(unit)), kInkGold);
 
             // Portrait/terrain-thumbnail/mode-icon plates: frame only (art
             // deferred -- see PanelLayout's and modeIcon's own citations).

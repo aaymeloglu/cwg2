@@ -56,26 +56,10 @@ void blit(IndexedFramebuffer& fb, const CellRef& cell, int x, int y) {
     blitImageRect(fb, *cell.sheet, cell.srcX, cell.srcY, cell.w, cell.h, x, y, /*colorKey0=*/true);
 }
 
-// Non-throwing case-insensitive header lookup — SpreadTable::columnIndex
-// throws on a missing column (fine for the one-shot load-time reads it was
-// designed for), but renderUnits resolves these once per MapRenderer
-// construction and must degrade a genuinely missing column into "can't
-// resolve this decoration" rather than aborting construction. -1 = not found.
-int findColumn(const SpreadTable& t, const char* headerName) {
-    for (size_t i = 0; i < t.header.size(); ++i)
-        if (equalsIgnoreCase(t.header[i], headerName)) return static_cast<int>(i);
-    return -1;
-}
-
-// Safe cell read at a pre-resolved column index: an unresolved column
-// (col<0) or a short/degenerate data row degrades to `fallback` rather than
-// throwing — SpreadTable::cell/cellInt throw on either, which renderUnits'
-// per-occupant, per-frame hot path can't afford (quality review).
-int cellIntAt(const SpreadTable& t, int row, int col, int fallback) {
-    if (col < 0 || row < 0 || size_t(row) >= t.rows.size() || size_t(col) >= t.rows[size_t(row)].size())
-        return fallback;
-    return parseIntLenient(t.rows[size_t(row)][size_t(col)]);
-}
+// findColumn/cellIntAt: promoted to gamedata/spread.h (Task 13) — a tolerant,
+// non-throwing header lookup + cell read, originally local to this file
+// (renderUnits' per-occupant hot path can't afford SpreadTable::cellInt's
+// throw-on-miss), now shared with BattleScreen's org-priority unit scan.
 
 // sprite_UnitStrengthTier (004d9880): gated on UNITTYPE.TXT's "3Sizes?"
 // column (record +0x5c, spread.md) — 0 means the type has no tier art at

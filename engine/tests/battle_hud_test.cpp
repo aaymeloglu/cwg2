@@ -7,6 +7,8 @@
 // (Stage 4's origin-pin pattern) rather than pixel-exact glyph shapes.
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <cstdlib>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -14,6 +16,7 @@
 #include "battle/battle_model.h"
 #include "battle/camera.h"
 #include "gamedata/game_set.h"
+#include "gamedata/roster.h"
 #include "platform/framebuffer.h"
 #include "shell/screens/battle_hud.h"
 #include "shell_test_util.h"
@@ -456,4 +459,51 @@ TEST_CASE("minimap: drag by the title bar moves the window; click inside recente
     // A click on the main map (outside the whole minimap window) drops focus.
     hud.handleEvent(UiEvent::mouseDown(10, 10), cam);
     CHECK_FALSE(hud.minimapFocused());
+}
+
+// --- Task 13: strength-display formula ------------------------------------
+
+TEST_CASE("displayedStrength: synthetic round-trip and the round-vs-truncate distinction",
+         "[battle_hud]") {
+    UnitRecord u;
+    // u7==u8==100 is the "full quality" identity case every other test in
+    // this file relies on via makeUnit()'s defaults: f(100)==1.0, so
+    // displayed == men exactly.
+    u.u7 = 100;
+    u.u8 = 100;
+    u.men = 781;
+    CHECK(displayedStrength(u) == 781);
+
+    // A case that only reconciles under ROUND-to-nearest, not truncation:
+    // Potomac Army's own real numbers (u7=80,u8=79,men=43) give an unrounded
+    // product of 30.7934 -- truncating would show 30, the real oracle (and
+    // this formula, round-to-nearest) shows 31.
+    u.u7 = 80;
+    u.u8 = 79;
+    u.men = 43;
+    CHECK(displayedStrength(u) == 31);
+}
+
+TEST_CASE("corpus: strength-display formula matches all 5 BULL1 oracle pairs "
+         "(battlefield.md STRENGTH NUMBER)",
+         "[corpus]") {
+    const fs::path root = std::getenv("CWG2_DATA") ? fs::path(std::getenv("CWG2_DATA"))
+                                                    : fs::path(CWG2_REPO_ROOT) / "iso" / "CWG2DATA";
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+
+    const std::vector<UnitRecord> units = loadUnits(root / "SCENARIO" / "BULL1.UDT");
+    auto find = [&](int id) -> const UnitRecord& {
+        const auto it = std::find_if(units.begin(), units.end(),
+                                     [id](const UnitRecord& u) { return u.id == id; });
+        REQUIRE(it != units.end());
+        return *it;
+    };
+
+    // re/notes/battlefield.md "STRENGTH NUMBER -- ANSWERED": all 5 corpus
+    // pairs verified exact against the oracle screenshots.
+    CHECK(displayedStrength(find(1003)) == 31);    // Potomac Army: 43 men
+    CHECK(displayedStrength(find(1001)) == 147);   // Case's Engineers: 200 men
+    CHECK(displayedStrength(find(1006)) == 781);   // Evans' Brigade: 1100 men
+    CHECK(displayedStrength(find(1021)) == 111);   // Pendleton's Bn: 152 men
+    CHECK(displayedStrength(find(2009)) == 2625);  // Porter's Brigade: 3700 men
 }

@@ -5,6 +5,7 @@
 
 #include "assets/lbm.h"
 #include "gamedata/roster.h"
+#include "gamedata/spread.h"
 #include "gamedata/tileinfo.h"
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
@@ -14,6 +15,22 @@
 namespace cwg2 {
 
 namespace {
+
+// state_AdvanceTurnCampaign (004bf710) -> FUN_00449cb0(g_CurrentPlayer):
+// walks g_OrgTable outer-to-inner; for the first org matching the acting
+// side (and an echelon filter -- see findFirstPlayerUnit's own citation),
+// scans that org's descendant units in this FIXED, hardcoded UNITTYPE.TXT
+// class-priority order (00449cb0.c lines 25-243) -- class 4 ("Infantry HQ")
+// first, then 11, 12, the combined set {7,8,9,10} (one shared scan pass,
+// first hit in roster/file order within the group wins, same as every other
+// group), then 2, 3, 6, 5, 1. re/notes/battlefield.md "SELECTION LOGIC --
+// ANSWERED".
+const std::vector<std::vector<int>>& classPriorityGroups() {
+    static const std::vector<std::vector<int>> kGroups = {
+        {4}, {11}, {12}, {7, 8, 9, 10}, {2}, {3}, {6}, {5}, {1},
+    };
+    return kGroups;
+}
 
 // UNPINNED: SpriteCursor (ui/cursor.h) exposes 46 raw mouse02.lbm frames with
 // no semantic shape table yet (that indirection is a Task 15+ concern per the
@@ -53,12 +70,60 @@ std::string sideName(int side) {
 BattleScreen::BattleScreen(BattleModel model) : model_(std::move(model)) {}
 
 std::optional<int> BattleScreen::findFirstPlayerUnit() const {
-    const std::vector<UnitRecord>& units = model_.set.roster.units;
-    static constexpr int kOffBoard = 99999;
-    for (size_t i = 0; i < units.size(); ++i) {
-        const UnitRecord& u = units[i];
-        if (u.side == model_.playerSide && u.hexId != kOffBoard && u.arrivalTurn == 0)
-            return static_cast<int>(i);
+    const Roster& roster = model_.set.roster;
+    const std::vector<UnitRecord>& units = roster.units;
+    const int classCol = findColumn(unitTypes_, "class");
+
+    // FUN_00449cb0's outer org-table walk additionally filters on echelon
+    // level (Corps=0 vs Division=1), chosen at the real address by
+    // DAT_004ec18c -- but that global is a SCENARIO-EDITOR-only UI setting
+    // (ui_ScenEditDlgProc's "down to regiment level" checkbox pair,
+    // FUN_00471310/ui_ScenEditApplySettings) that no code on the actual
+    // battle-load path ever writes; it is not a scenario property, and its
+    // raw on-disk static value (0) would algebraically select Division level
+    // instead. A direct corpus check settles it: BULL1's pinned selection
+    // (unit 1003 "Potomac Army") is attached directly to ORG id 1000, a
+    // Corps-level node (BULL1.ORG row 168: orgLevel==0, corpsOrgId==1000,
+    // self-inclusive) -- it FAILS the Division-level ancestry test (its own
+    // org's divisionOrgId is 99999, "none") and only matches at Corps level.
+    // This port therefore fixes the search to Corps level (orgLevel==0)
+    // unconditionally -- the one value consistent with the pinned oracle
+    // outcome, not the literal (and, on the evidence above, seemingly
+    // unreachable-during-real-play) disassembly default. Deviation from the
+    // literal DAT_004ec18c read, not from the pinned RESULT; flagged for the
+    // live session if a scenario turns out to have no Corps-level org for a
+    // side at all (this port then falls through to std::nullopt, same as
+    // "no at-start units for this side" today).
+    for (const OrgRecord& org : roster.orgs) {
+        if (org.side != model_.playerSide || org.orgLevel != 0) continue;
+
+        for (const std::vector<int>& classGroup : classPriorityGroups()) {
+            for (size_t i = 0; i < units.size(); ++i) {
+                const UnitRecord& u = units[i];
+                // 00449cb0.c's per-class-block condition, disassembly-exact
+                // (arrivalTurn +0x98 < 1, movePoints +0xa0 > 0, side +0xb4 ==
+                // acting side): NOT the same gate as Placement's own
+                // hexId!=99999 && arrivalTurn==0 -- the original never checks
+                // hexId here at all.
+                if (u.arrivalTurn >= 1) continue;
+                if (u.movePoints <= 0) continue;
+                if (u.side != model_.playerSide) continue;
+
+                const int typeIdx = roster.unitTypeIndex(u);
+                const int unitClass = cellIntAt(unitTypes_, typeIdx, classCol, -1);
+                if (std::find(classGroup.begin(), classGroup.end(), unitClass) == classGroup.end())
+                    continue;
+
+                // FUN_0044a350's org-membership test, Corps-level branch:
+                // does this unit's OWN org record's corpsOrgId ancestor equal
+                // the candidate corps org's id (self-inclusive, so directly-
+                // attached HQ units match their own corps too).
+                const int orgIdx = roster.orgIndex(u);
+                if (orgIdx < 0 || roster.orgs[size_t(orgIdx)].corpsOrgId != org.id) continue;
+
+                return static_cast<int>(i);
+            }
+        }
     }
     return std::nullopt;
 }
@@ -68,13 +133,24 @@ void BattleScreen::centerCameraOnFirstPlayerUnit() {
     const std::optional<int> idx = findFirstPlayerUnit();
     if (!idx) return;
     const UnitRecord& u = model_.set.roster.units[*idx];
-    // "Center" via the Camera API, not hand-rolled pixel math: Camera's own
-    // kCenterX/kCenterY screen-centring constants are still placeholders
-    // (zero -- camera.cpp, hex_geometry.h; battlefield.md "Open items" defers
-    // pinning them to Task 13's oracle captures), so this is the closest the
-    // port can get today -- scrollTo the unit's own hex, clamped like any
-    // other scroll.
-    camera_->scrollTo(HexGeometry::colOf(u.hexId), HexGeometry::rowOf(u.hexId));
+    // FUN_004b7660 (battlefield.md "CAMERA CENTRING -- PARTIAL", Task 13
+    // pin): scrollTo(col - halfSpanX/2, row - halfSpanY/2). halfSpanX/Y are
+    // render_ClampViewport's (0049fde0) own DYNAMIC per-viewport-state
+    // formula (ceil((borderPx+extentX)/kXPitch), ceil((borderPx+extentY)/
+    // (kYHalf*2))); the notes' own arithmetic evaluates that formula at the
+    // battle-open window state's fixed inputs and gets a CONSTANT 13/7 --
+    // this port has no other viewport state that would change it (Stage 5
+    // never re-derives half-spans for a resized/zoomed window), so the
+    // constant is safe to port directly rather than re-implementing the
+    // dynamic formula for a single call site. NOTE (left intentionally,
+    // per the live-session flag): applying this exact formula to BULL1's
+    // unit 1003 (61,34) scrolls to (55,31), which does NOT reproduce
+    // 13-battle-hud-selected-unit.png's "Lookout Hill" (68,46) framing --
+    // that capture-vs-formula mismatch is UNRESOLVED and queued for the
+    // live session (battlefield.md), not something this fix guesses around.
+    constexpr int kHalfSpanX = 13, kHalfSpanY = 7;
+    camera_->scrollTo(HexGeometry::colOf(u.hexId) - (kHalfSpanX / 2),
+                      HexGeometry::rowOf(u.hexId) - (kHalfSpanY / 2));
 }
 
 void BattleScreen::selectFirstPlayerUnit() {

@@ -140,6 +140,8 @@ TEST_CASE("parses UDT unit rows: 35 canonical fields") {
     CHECK(u.unitTypeId == 1001);
     CHECK(u.weaponId == 106);
     CHECK(u.leaderId == 10636);
+    CHECK(u.u7 == 86);   // field 7 -- Task 13's strength-formula multiplicand
+    CHECK(u.u8 == 99);   // field 8 -- ditto
     CHECK(u.hexId == 923);
     CHECK(u.arrivalTurn == 0);
     CHECK(u.movePoints == 13);
@@ -187,6 +189,12 @@ TEST_CASE("parses ORG rows: 25 canonical fields with one sub-list") {
     CHECK(orgs[0].parentOrgId == 2001);
     CHECK(orgs[0].weaponId == 151);
     CHECK(orgs[0].leaderId == 1000);
+    // Real BULL1.ORG row (org id 1000, "Potomac Army"): Task 13 pin --
+    // field 12 (side) == 0 (Confederate), field 15 (corpsOrgId) == 1000
+    // (self-inclusive, this IS the corps), field 20 (orgLevel) == 0 (Corps).
+    CHECK(orgs[0].side == 0);
+    CHECK(orgs[0].corpsOrgId == 1000);
+    CHECK(orgs[0].orgLevel == 0);
     CHECK(orgs[0].leaderPool == std::vector<int>{99999, 99999, 99999, 99999});
     CHECK(orgs[0].raw.size() == 25);
 }

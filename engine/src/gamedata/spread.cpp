@@ -44,4 +44,16 @@ SpreadTable loadSpreadTable(const std::filesystem::path& path) {
     return parseSpreadTable(bytes.data(), bytes.size(), path.string());
 }
 
+int findColumn(const SpreadTable& t, const char* headerName) {
+    for (size_t i = 0; i < t.header.size(); ++i)
+        if (equalsIgnoreCase(t.header[i], headerName)) return static_cast<int>(i);
+    return -1;
+}
+
+int cellIntAt(const SpreadTable& t, int row, int col, int fallback) {
+    if (col < 0 || row < 0 || size_t(row) >= t.rows.size() || size_t(col) >= t.rows[size_t(row)].size())
+        return fallback;
+    return parseIntLenient(t.rows[size_t(row)][size_t(col)]);
+}
+
 }  // namespace cwg2

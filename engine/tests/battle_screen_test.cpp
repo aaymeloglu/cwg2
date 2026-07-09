@@ -35,10 +35,27 @@ const std::string kTileInfoText =
     "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
     "1\t1\tTest\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
 
-// UNITTYPE.TXT: header only (map_renderer_test.cpp's blankUnitTypesTable) —
-// MapRenderer's ctor only resolves column INDICES from the header; zero data
-// rows is fine since this fixture doesn't exercise unit figure rendering.
-const std::string kUnitTypeText = "ID\tGfx id#\tclass\tStack\t3Sizes?\r\n";
+// UNITTYPE.TXT: one data row, id 9001 -> class 4 ("Infantry HQ", the Task 13
+// org-priority scan's top-priority group, findFirstPlayerUnit's own
+// classPriorityGroups()) -- both sides' test units below use it, so the
+// auto-select scan's class-resolution step (roster.unitTypeIndex + this
+// table's "class" column, same lookup MapRenderer's drawOccupant already
+// makes) has something real to match. This SAME text is loaded twice: once
+// on disk (Harness writes it to SPREAD/, BattleScreen::enter() reads it into
+// unitTypes_) and once in-process (makeSet() below parses it directly for
+// resolveRoster) -- they must stay byte-identical, since MapRenderer and
+// findFirstPlayerUnit both index into unitTypes_ using row positions the
+// roster's OWN unitTypeIndex() resolved against this exact table.
+// id 9002 -> class 1 (the LOWEST scan-priority group) is a second row used
+// only by the class-priority-ordering test below.
+const std::string kUnitTypeText =
+    "ID\tGfx id#\tclass\tStack\t3Sizes?\r\n"
+    "9001\t1\t4\t0\t0\r\n"
+    "9002\t1\t1\t0\t0\r\n";
+
+// WEAPON.TXT: header-only -- resolveRoster's buildSpreadIdIndex only needs
+// the "ID" column to exist; no test here resolves a unit's weapon.
+const std::string kWeaponText = "ID\r\n";
 
 // TURNTIME.TXT (headerless, docs/formats/scf.md): 3 rows, index 0 = day
 // (col1=0), index 2 = night (col1=1). ftime=0/ltime=1, same calendar day ->
@@ -66,9 +83,10 @@ struct Harness {
 
 // A 30x30 map (plenty of scroll room — a 3x3 map's whole extent already fits
 // the 640x480 viewport, so Camera's own clamp would pin scrollCol/Row at 0
-// regardless of what the screen asks for), one unit per side, tileId 1
-// everywhere (resolves to HEX1.LBM's sole cell via kTileInfoText above).
-ScenarioSet makeSet() {
+// regardless of what the screen asks for), tileId 1 everywhere (resolves to
+// HEX1.LBM's sole cell via kTileInfoText above). No roster yet -- callers
+// resolve their own via resolveTestRoster() below.
+ScenarioSet makeBareMap() {
     ScenarioSet set;
     set.info.fullName = "Test Battle";
     set.info.firstTurn = GameDate{/*month=*/1, /*day=*/1, /*year=*/2000, /*hour=*/0};
@@ -81,20 +99,64 @@ ScenarioSet makeSet() {
         h.u16 = 99999;      // no terrain mod
         h.labelId = 99999;  // no label
     }
+    set.labels = buildMapLabels({});
+    return set;
+}
+
+// resolveRoster against kUnitTypeText/kWeaponText -- the SAME text the
+// Harness writes to disk, so a unitTypeId of 9001/9002 resolves to the same
+// row BattleScreen::enter()'s own unitTypes_ resolves it to (see
+// kUnitTypeText's own citation for why the two copies must stay in sync).
+Roster resolveTestRoster(std::vector<UnitRecord> units, std::vector<OrgRecord> orgs) {
+    const SpreadTable unitTypes = parseSpreadTable(
+        reinterpret_cast<const uint8_t*>(kUnitTypeText.data()), kUnitTypeText.size(), "UNITTYPE.TXT");
+    const SpreadTable weapons = parseSpreadTable(
+        reinterpret_cast<const uint8_t*>(kWeaponText.data()), kWeaponText.size(), "WEAPON.TXT");
+    return resolveRoster(std::move(units), {}, std::move(orgs), unitTypes, weapons);
+}
+
+// One unit per side. Task 13: findFirstPlayerUnit() now scans by ORG-table-
+// order + UNITTYPE class priority (battle_screen.cpp), not roster order --
+// each side needs its own Corps-level (orgLevel==0) org, and each unit needs
+// a class-4 unitTypeId, nonzero movePoints, and an orgNodeId resolving to
+// that side's org (corpsOrgId self-inclusive, matching BULL1.ORG's real
+// "Potomac Army" id-1000-corpsOrgId-1000 shape) to be a selectable candidate
+// at all.
+ScenarioSet makeSet() {
+    ScenarioSet set = makeBareMap();
+
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.name = "Test Confederate Corps";
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.name = "Test Union Corps";
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
 
     UnitRecord confed;
     confed.id = 1;
     confed.side = 0;
     confed.hexId = 505;  // col 5, row 5
     confed.arrivalTurn = 0;
+    confed.movePoints = 5;
+    confed.unitTypeId = 9001;
+    confed.orgNodeId = confedOrg.id;
     UnitRecord unionUnit;
     unionUnit.id = 2;
     unionUnit.side = 1;
     unionUnit.hexId = 1010;  // col 10, row 10
     unionUnit.arrivalTurn = 0;
-    set.roster.units = {confed, unionUnit};
+    unionUnit.movePoints = 5;
+    unionUnit.unitTypeId = 9001;
+    unionUnit.orgNodeId = unionOrg.id;
+
+    set.roster = resolveTestRoster({confed, unionUnit}, {confedOrg, unionOrg});
     set.placement = buildPlacement(set.roster.units);
-    set.labels = buildMapLabels({});
     return set;
 }
 
@@ -320,6 +382,131 @@ TEST_CASE("Union side sees the Union modal and selects the Union unit") {
     CHECK(*s.model().selectedUnit == 1);  // the Union unit, index 1
 }
 
+// --- Task 13: auto-select by org/class priority, and camera centring -----
+
+TEST_CASE("Task 13: auto-select honors class priority over roster order", "[battle_screen]") {
+    Harness h;
+    ScenarioSet set = makeBareMap();
+
+    OrgRecord org;
+    org.id = 100;
+    org.side = 0;
+    org.orgLevel = 0;
+    org.corpsOrgId = 100;
+
+    // Roster index 0: class 1 (LOWEST priority group). Roster index 1: class
+    // 4 (HIGHEST). Both otherwise equally eligible (same side/org, on board,
+    // move points remaining) -- the disassembly-pinned rule scans by class
+    // priority FIRST, roster order only breaks ties WITHIN a class, so index
+    // 1 must win despite coming second in the roster.
+    UnitRecord loPriority;
+    loPriority.id = 1;
+    loPriority.side = 0;
+    loPriority.hexId = 300;  // col 3, row 0
+    loPriority.arrivalTurn = 0;
+    loPriority.movePoints = 3;
+    loPriority.unitTypeId = 9002;  // class 1
+    loPriority.orgNodeId = org.id;
+    UnitRecord hiPriority;
+    hiPriority.id = 2;
+    hiPriority.side = 0;
+    hiPriority.hexId = 600;  // col 6, row 0
+    hiPriority.arrivalTurn = 0;
+    hiPriority.movePoints = 3;
+    hiPriority.unitTypeId = 9001;  // class 4
+    hiPriority.orgNodeId = org.id;
+
+    set.roster = resolveTestRoster({loPriority, hiPriority}, {org});
+    set.placement = buildPlacement(set.roster.units);
+
+    BattleModel m;
+    m.set = std::move(set);
+    m.playerSide = 0;
+
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.model().selectedUnit.has_value());
+    CHECK(*s.model().selectedUnit == 1);  // hiPriority: class 4 outranks roster order
+}
+
+TEST_CASE("Task 13: auto-select skips reinforcements, spent units, and units outside the org",
+         "[battle_screen]") {
+    Harness h;
+    ScenarioSet set = makeBareMap();
+
+    OrgRecord org;
+    org.id = 100;
+    org.side = 0;
+    org.orgLevel = 0;
+    org.corpsOrgId = 100;
+
+    // All four candidates are class 4 (top priority group) and side 0; only
+    // one (index 3) clears every other 00449cb0.c gate.
+    UnitRecord reinforcement;  // arrivalTurn >= 1 -> not on the map yet
+    reinforcement.id = 1;
+    reinforcement.side = 0;
+    reinforcement.hexId = 100;
+    reinforcement.arrivalTurn = 3;
+    reinforcement.movePoints = 3;
+    reinforcement.unitTypeId = 9001;
+    reinforcement.orgNodeId = org.id;
+
+    UnitRecord spent;  // movePoints <= 0 -> excluded
+    spent.id = 2;
+    spent.side = 0;
+    spent.hexId = 200;
+    spent.arrivalTurn = 0;
+    spent.movePoints = 0;
+    spent.unitTypeId = 9001;
+    spent.orgNodeId = org.id;
+
+    UnitRecord outsideOrg;  // orgNodeId doesn't resolve to any org record
+    outsideOrg.id = 3;
+    outsideOrg.side = 0;
+    outsideOrg.hexId = 300;
+    outsideOrg.arrivalTurn = 0;
+    outsideOrg.movePoints = 3;
+    outsideOrg.unitTypeId = 9001;
+    outsideOrg.orgNodeId = 99999;  // no matching OrgRecord
+
+    UnitRecord eligible;
+    eligible.id = 4;
+    eligible.side = 0;
+    eligible.hexId = 400;
+    eligible.arrivalTurn = 0;
+    eligible.movePoints = 3;
+    eligible.unitTypeId = 9001;
+    eligible.orgNodeId = org.id;
+
+    set.roster = resolveTestRoster({reinforcement, spent, outsideOrg, eligible}, {org});
+    set.placement = buildPlacement(set.roster.units);
+
+    BattleModel m;
+    m.set = std::move(set);
+    m.playerSide = 0;
+
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.model().selectedUnit.has_value());
+    CHECK(*s.model().selectedUnit == 3);  // eligible, the only one clearing every gate
+}
+
+TEST_CASE("Task 13: enter() centres the camera on the auto-selected unit per FUN_004b7660",
+         "[battle_screen]") {
+    Harness h;
+    BattleScreen s(makeTestModel(/*side=*/0));
+    s.enter(h.ctx);
+    REQUIRE(s.camera() != nullptr);
+    // scrollTo(col - 13/2, row - 7/2) = scrollTo(col-6, row-3): the
+    // Confederate unit sits at hex 505 (col 5, row 5) -> (-1, 2), clamped to
+    // (0, 2) by Camera's own [0,maxScrollCol] clamp (30x30 map, plenty of
+    // room on the row axis).
+    CHECK(s.camera()->scrollCol() == 0);
+    CHECK(s.camera()->scrollRow() == 2);
+}
+
 TEST_CASE("arrow keys scroll one hex step; camera clamps") {
     Harness h;
     BattleScreen s(makeTestModel());
@@ -444,6 +631,41 @@ TEST_CASE("corpus: BULL1's real ftime/ltime/dates produce battlefield.md's captu
     // BULL1's ftime=8 row ("10:00") is daytime — matches battlefield.md's
     // "This session was daytime" (unitgfx.md Q2).
     CHECK_FALSE(turnScheduleIsNight(paths, info.firstTurn.hour));
+}
+
+TEST_CASE("corpus: BULL1/Confederate auto-selects unit 1003 (Potomac Army) and centres per "
+         "FUN_004b7660 (battlefield.md SELECTION LOGIC / CAMERA CENTRING)",
+         "[corpus]") {
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+
+    AppContext ctx;
+    const GameDataPaths paths{root};
+    ctx.paths = paths;
+    BattleModel m;
+    m.set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    m.playerSide = 0;  // Confederate (scf.md "first_player" convention)
+
+    BattleScreen s(std::move(m));
+    s.enter(ctx);
+    s.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
+
+    REQUIRE(s.model().selectedUnit.has_value());
+    const UnitRecord& selected = s.model().set.roster.units[size_t(*s.model().selectedUnit)];
+    CHECK(selected.id == 1003);          // "Potomac Army", Beauregard
+    CHECK(selected.name == "Potomac Army");
+
+    REQUIRE(s.camera() != nullptr);
+    // Unit 1003's hexId 6134 -> (col 61, row 34); scrollTo(61-6, 34-3) =
+    // (55, 31) -- re/notes/battlefield.md's own "Applying this exact formula
+    // to unit 1003 at (61,34) scrolls to (55,31)" arithmetic. NOTE: this is
+    // the disassembly-pinned formula's result, which battlefield.md records
+    // does NOT reproduce 13-battle-hud-selected-unit.png's "Lookout Hill"
+    // framing -- that mismatch is a separate, still-open live-session
+    // question (see centerCameraOnFirstPlayerUnit's own citation), not
+    // something this test papers over.
+    CHECK(s.camera()->scrollCol() == 55);
+    CHECK(s.camera()->scrollRow() == 31);
 }
 
 TEST_CASE("corpus: cursor is the sword over the map, the hand over the bottom "
