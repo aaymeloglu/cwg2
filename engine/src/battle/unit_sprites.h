@@ -38,6 +38,15 @@ namespace cwg2 {
 // exercised in normal play. Accepted fidelity gap (not a crash risk): the
 // port will show whatever the formula's rect happens to contain on that
 // sheet rather than a blank cell for those combos. Deferred to Task 13.
+//
+// Unlike TileSet's lazy per-page cache (a map typically touches only a
+// handful of terrain pages), all 8 sheets here are loaded eagerly at
+// construction: every unit draw needs a sheet as soon as any unit is drawn,
+// so eager loading avoids a per-call has-loaded branch for no memory
+// savings.
+//
+// cell()'s returned CellRef::sheet is borrowed (aliases pixels owned by this
+// set) — the UnitSpriteSet must outlive any CellRef taken from it.
 class UnitSpriteSet {
 public:
     static UnitSpriteSet load(const GameDataPaths& paths);

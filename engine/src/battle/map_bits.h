@@ -15,6 +15,9 @@ namespace cwg2 {
 // (HexGeometry::kCellW/kCellH) grid; the (cellX,cellY) formulas are read
 // directly off render_LoadMapBits's (00443dd0) register-call literals, which
 // is the only place the packing exists (there's no table).
+//
+// Every accessor's returned CellRef::sheet is borrowed (aliases pixels owned
+// by this set) — the MapBitsSet must outlive any CellRef taken from it.
 class MapBitsSet {
 public:
     static MapBitsSet load(const GameDataPaths& paths, bool night);
