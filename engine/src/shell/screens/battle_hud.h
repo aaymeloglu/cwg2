@@ -14,13 +14,18 @@
 namespace cwg2 {
 
 // FUN_0049d120 -> FUN_00475180/00475250 (battlefield.md "STRENGTH NUMBER --
-// ANSWERED", Task 13 pin): the panel's boxed strength number is NOT raw
-// `.UDT` men -- displayed = round(f(u7)*f(u8)*men), f(x) = (x + (100-x)*
-// 0.25)*0.01, ROUND-TO-NEAREST (x87 FISTP default, not truncate -- the naive
-// truncate reading matches only 2 of the 5 corpus pairs), floored to 1 when
-// men > 0 but the rounded product lands at/below 0 (FUN_00475180:21-23) --
-// a living unit never displays 0, only a genuinely destroyed one (men == 0)
-// does. Exposed standalone (not just via BattleHud::render()) so it's
+// ANSWERED", Task 13 pin, instruction-level disassembly re-check): the
+// panel's boxed strength number is NOT raw `.UDT` men -- displayed =
+// round(f(u7)*f(u8)*origMen), f(x) = (x + (100-x)*0.25)*0.01, ROUND-TO-
+// NEAREST (x87 FISTP default, not truncate -- the naive truncate reading
+// matches only 2 of the 5 corpus pairs), floored to 1 when origMen > 0 but
+// the rounded product lands at/below 0 (FUN_00475180:21-23). The
+// multiplicand is `origMen` (.UDT field 21, STARTING strength), NOT `men`
+// (field 20, current/casualty-adjusted strength) -- confirmed by literal
+// instruction displacement (+0xbc, both the multiplicand load and the
+// floor guard), not just a decompile read -- so this badge is fixed to the
+// unit's authorized/TOE strength and does NOT reflect Stage 6 battle
+// losses. Exposed standalone (not just via BattleHud::render()) so it's
 // directly unit/corpus-testable; render() calls this for the same boxed-
 // number draw it always has.
 int displayedStrength(const UnitRecord& u);

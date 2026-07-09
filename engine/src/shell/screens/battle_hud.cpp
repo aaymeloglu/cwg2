@@ -15,19 +15,34 @@ namespace cwg2 {
 
 int displayedStrength(const UnitRecord& u) {
     // f(x) = (x + (100-x)*0.25)*0.01 -- f(100) == 1.0, so u7==u8==100 (a
-    // "full quality" unit) reduces the whole expression to plain `men`,
-    // exactly the port's old (pre-Task-13) behavior; every other test
-    // fixture in this file relies on that identity rather than restating
-    // the formula per call site.
+    // "full quality" unit) reduces the whole expression to plain `origMen`.
+    //
+    // Multiplicand is origMen (.UDT field 21, STARTING strength), NOT men
+    // (field 20, current/casualty-adjusted strength) -- battlefield.md's
+    // "STRENGTH NUMBER" OPEN QUESTION, answered by a direct instruction-
+    // level disassembly re-check of FUN_00475180 (not a decompile read,
+    // which just reflects whatever type/label re/types.h currently has
+    // applied): both the multiplicand load (004751fe `MOV ECX,[ECX+0xbc]`)
+    // and the min-1 floor guard (00475232) use the literal displacement
+    // +0xbc, which loader_ReadUdtUnits (00405ff0.c) maps to field 21
+    // "origMen", not field 20 "men" (+0xb8). The boxed panel number is a
+    // TOE-scaled organization-size badge fixed to the unit's starting
+    // strength -- it does NOT move as the unit takes losses in battle
+    // (Stage 6). This is a real, intentional divergence from an earlier,
+    // reasonable-but-wrong guess (this function used to read `u.men`); at
+    // turn 1/pre-combat the two fields are equal for every BULL1 corpus
+    // pair, so this fix is invisible in the current test suite until
+    // Stage 6 combat lets them diverge.
     const auto f = [](int x) { return (x + (100.0 - x) * 0.25) * 0.01; };
-    const int result = static_cast<int>(std::lround(f(u.u7) * f(u.u8) * u.men));
-    // FUN_00475180:21-23: `if (0 < strength && result < 1) result = 1` -- a
-    // real unit (men > 0) never displays 0 even when the rounded product
-    // lands there (very low u7/u8 on a tiny unit); a genuinely destroyed
-    // unit (men == 0) is NOT floored and still shows 0. No BULL1 corpus pair
-    // triggers this (all five round well clear of 1), but it's part of the
-    // disassembly-confirmed formula, not a guess.
-    return (u.men > 0 && result < 1) ? 1 : result;
+    const int result = static_cast<int>(std::lround(f(u.u7) * f(u.u8) * u.origMen));
+    // FUN_00475180:21-23: `if (0 < origMen && result < 1) result = 1` -- a
+    // unit with any authorized strength never displays 0 even when the
+    // rounded product lands there (very low u7/u8 on a tiny unit); origMen
+    // == 0 (no unit was ever authorized, not merely destroyed) is NOT
+    // floored and still shows 0. No BULL1 corpus pair triggers this (all
+    // five round well clear of 1), but it's part of the disassembly-
+    // confirmed formula, not a guess.
+    return (u.origMen > 0 && result < 1) ? 1 : result;
 }
 
 namespace {

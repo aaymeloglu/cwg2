@@ -153,6 +153,11 @@ BattleModel makeModel(int side, const std::vector<UnitRecord>& units,
     return m;
 }
 
+// `men` also seeds `origMen` (a fresh/full-strength synthetic unit, men ==
+// origMen -- the same shape every BULL1 corpus pair has at turn 1): Task 13
+// found displayedStrength() reads `origMen`, not `men` (battlefield.md
+// "STRENGTH NUMBER" OPEN QUESTION -- ANSWERED), so a caller that wants the
+// boxed number to reflect its `men` argument needs both fields populated.
 UnitRecord makeUnit(int id, int side, int leaderId, int orgNodeId, int hexId, int movePoints, int men) {
     UnitRecord u;
     u.id = id;
@@ -163,6 +168,7 @@ UnitRecord makeUnit(int id, int side, int leaderId, int orgNodeId, int hexId, in
     u.arrivalTurn = 0;
     u.movePoints = movePoints;
     u.men = men;
+    u.origMen = men;
     return u;
 }
 
@@ -257,7 +263,10 @@ TEST_CASE("left panel shows leader name and org name as two independent text dra
     CHECK_FALSE(rectHasIndex(fb, 446, 428, 20, 8, kFontInk));
 }
 
-TEST_CASE("boot number is movePoints; strength number is men, boxed", "[battle_hud]") {
+// Ink-presence only (not exact digits) -- see the dedicated displayedStrength
+// tests below for the men-vs-origMen distinction and exact-value coverage.
+TEST_CASE("boot number is movePoints; strength number is boxed (displayedStrength)",
+         "[battle_hud]") {
     Harness h;
     BattleHud hud;
     hud.load(h.ctx.paths);
@@ -468,42 +477,60 @@ TEST_CASE("displayedStrength: synthetic round-trip and the round-vs-truncate dis
     UnitRecord u;
     // u7==u8==100 is the "full quality" identity case every other test in
     // this file relies on via makeUnit()'s defaults: f(100)==1.0, so
-    // displayed == men exactly.
+    // displayed == origMen exactly.
     u.u7 = 100;
     u.u8 = 100;
-    u.men = 781;
+    u.origMen = 781;
     CHECK(displayedStrength(u) == 781);
 
     // A case that only reconciles under ROUND-to-nearest, not truncation:
-    // Potomac Army's own real numbers (u7=80,u8=79,men=43) give an unrounded
-    // product of 30.7934 -- truncating would show 30, the real oracle (and
-    // this formula, round-to-nearest) shows 31.
+    // Potomac Army's own real numbers (u7=80,u8=79,origMen=43) give an
+    // unrounded product of 30.7934 -- truncating would show 30, the real
+    // oracle (and this formula, round-to-nearest) shows 31.
     u.u7 = 80;
     u.u8 = 79;
-    u.men = 43;
+    u.origMen = 43;
     CHECK(displayedStrength(u) == 31);
 }
 
-TEST_CASE("displayedStrength: floors a living unit's rounded-to-0 product at 1, but leaves a "
-         "destroyed (men==0) unit at 0",
+TEST_CASE("displayedStrength: reads origMen (starting strength), not men (current strength)",
          "[battle_hud]") {
-    // FUN_00475180:21-23: `if (0 < strength && result < 1) result = 1`.
-    // f(0) = 0.25, its minimum -- f(0)*f(0)*men = 0.0625*men, which rounds
-    // to 0 for any men < 8. men=1 with u7==u8==0 is the smallest non-empty
-    // unit that can hit this floor.
+    // battlefield.md "STRENGTH NUMBER" OPEN QUESTION -- ANSWERED by
+    // instruction-level disassembly (both the multiplicand load and the
+    // min-1 floor guard in FUN_00475180 use literal displacement +0xbc,
+    // which loader_ReadUdtUnits maps to .UDT field 21 "origMen", not field
+    // 20 "men"). This is the one synthetic case that can actually tell the
+    // two fields apart -- every BULL1 corpus pair has men == origMen at
+    // turn 1, so the corpus test alone can't distinguish them.
+    UnitRecord halfLosses;
+    halfLosses.u7 = 100;
+    halfLosses.u8 = 100;  // f(100) == 1.0, so displayed == origMen exactly
+    halfLosses.origMen = 1000;
+    halfLosses.men = 400;  // this unit has taken heavy casualties
+    CHECK(displayedStrength(halfLosses) == 1000);  // NOT 400
+}
+
+TEST_CASE("displayedStrength: floors a unit with authorized strength at 1, but leaves an "
+         "unauthorized (origMen==0) one at 0",
+         "[battle_hud]") {
+    // FUN_00475180:21-23: `if (0 < origMen && result < 1) result = 1`.
+    // f(0) = 0.25, its minimum -- f(0)*f(0)*origMen = 0.0625*origMen, which
+    // rounds to 0 for any origMen < 8. origMen=1 with u7==u8==0 is the
+    // smallest such unit.
     UnitRecord tiny;
     tiny.u7 = 0;
     tiny.u8 = 0;
-    tiny.men = 1;
+    tiny.origMen = 1;
     CHECK(displayedStrength(tiny) == 1);  // NOT 0 -- the floor clamp fires
 
-    // A genuinely destroyed unit (men == 0) is NOT covered by the `0 <
-    // strength` guard -- it stays 0 regardless of u7/u8.
-    UnitRecord destroyed;
-    destroyed.u7 = 100;
-    destroyed.u8 = 100;
-    destroyed.men = 0;
-    CHECK(displayedStrength(destroyed) == 0);
+    // origMen == 0 (no unit was ever authorized here) is NOT covered by the
+    // `0 < origMen` guard -- it stays 0 regardless of u7/u8/men.
+    UnitRecord none;
+    none.u7 = 100;
+    none.u8 = 100;
+    none.origMen = 0;
+    none.men = 50;  // even if `men` alone would suggest a live unit
+    CHECK(displayedStrength(none) == 0);
 }
 
 TEST_CASE("corpus: strength-display formula matches all 5 BULL1 oracle pairs "
@@ -522,10 +549,14 @@ TEST_CASE("corpus: strength-display formula matches all 5 BULL1 oracle pairs "
     };
 
     // re/notes/battlefield.md "STRENGTH NUMBER -- ANSWERED": all 5 corpus
-    // pairs verified exact against the oracle screenshots.
-    CHECK(displayedStrength(find(1003)) == 31);    // Potomac Army: 43 men
-    CHECK(displayedStrength(find(1001)) == 147);   // Case's Engineers: 200 men
-    CHECK(displayedStrength(find(1006)) == 781);   // Evans' Brigade: 1100 men
-    CHECK(displayedStrength(find(1021)) == 111);   // Pendleton's Bn: 152 men
-    CHECK(displayedStrength(find(2009)) == 2625);  // Porter's Brigade: 3700 men
+    // pairs verified exact against the oracle screenshots. displayedStrength()
+    // reads origMen (starting strength), not men (current strength) -- BULL1
+    // is turn 1/pre-combat, where every pair below has men == origMen, so
+    // this test alone can't tell the two fields apart (the synthetic
+    // "reads origMen, not men" test above covers that distinction directly).
+    CHECK(displayedStrength(find(1003)) == 31);    // Potomac Army: 43 origMen
+    CHECK(displayedStrength(find(1001)) == 147);   // Case's Engineers: 200 origMen
+    CHECK(displayedStrength(find(1006)) == 781);   // Evans' Brigade: 1100 origMen
+    CHECK(displayedStrength(find(1021)) == 111);   // Pendleton's Bn: 152 origMen
+    CHECK(displayedStrength(find(2009)) == 2625);  // Porter's Brigade: 3700 origMen
 }
