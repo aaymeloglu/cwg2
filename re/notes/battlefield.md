@@ -1,0 +1,230 @@
+# Battlefield — oracle capture (Stage 5 ground truth)
+
+Battle-screen flow and layout of the original observed live under the Wine
+oracle (WineHQ wine-11.0, prefix `~/.wine-cwg2-whq`), 2026-07-08, Andy
+driving, coordinator recording. **The GamePath fix worked**: `GamePath=c:\cwg\`
+set in both ini copies (backups `*.bak-stage5`); battle/campaign lists
+populate (counts as expected: ≈47/≈166/17); the Stage 4 Confederate-flag
+crash is gone (it was downstream of the empty list, as diagnosed —
+docs/oracle/empty-lists-fix.md). Screenshots in `re/oracle/` (gitignored,
+original art): `10-*.png` through `22-*.png`, index below. Text/layout facts
+only; no image data. Scenario used: **Bull Run (historical, BULL1), playing
+Confederate**; 100×100-class map facts from the same session.
+
+**AUTHORITATIVE for Stage 5 Tasks 5, 7, 9, 10, 10.5, 11, 12** (plan
+2026-07-08-stage5-battle-rendering.md, as amended). Facts that contradict
+prior RE readings are flagged **[CONTRADICTS …]** and win.
+
+## Flow: select → briefing → battle
+
+```
+battle select ──START──▶ BRIEFING SCREEN (new discovery) ──start──▶ battle
+```
+
+There is a **pre-battle briefing screen** between select and battle
+(11-briefing-screen.png) the Stage 4 capture never reached:
+
+- Left: large wood panel, scrollable long briefing text, title line
+  "Historical Battle of Bull Run" — this is the sibling **`.FTD` blob**
+  (loader reads it whole; scf.md's `text=` key) displayed with the game font;
+  a gold down-arrow scroll button bottom-left.
+- Right: smaller wood panel — gold nameplate ("Bull Run"), the TWO commander
+  portraits stacked with names beneath ("P.G.T. Beauregard", "Irvin
+  McDowell") = `.SCF` `r_leader_name`/`u_leader_name` + `*_gfx_id` portrait
+  art; below them the **`.OVW` overview thumbnail**; small gold "start"
+  button bottom-right.
+- Clicking start enters the battle. (BACK path not probed; capture if it
+  matters later.)
+
+## Battle-select screen updates (Stage 4 carryover verifies)
+
+| # | observation | result |
+|---|---|---|
+| S1 | Flag polarity | Clicking a flag fills it with **full color** (unselected = faded). No name-fill or other side effect observed — "name-fill-on-select" does not exist; drop that backlog item. |
+| S2 | Selection side effects | Selecting a battle shows its description text in the gold instruction panel AND its **`.OVW` overview thumbnail in the center column between the two wells** (10-battle-select-populated.png). The sepia bridge etching (bottom strip) is the constant backdrop; the center overview area shows only with a selection. |
+| S3 | Confederate flag crash | GONE after the GamePath fix. |
+
+## The battle screen (12/13-*.png)
+
+**Opening state:** a modal wood panel over the map: "**Confederate Commander:
+Prepare to issue orders.**" / "**Turn 1 out of 48**" with a gold OK button
+(12-battle-open-turn-modal.png). OK dismisses; one of the player's units is
+then selected/highlighted. (Union-side start would run the Confederate AI
+turn first — Stage 6; at-start rendering = this modal.) Turn total 48 =
+the `(ltime−ftime) + daySpan×g_NumTurns + 1` formula (scf.md).
+
+**Layout:** map fills the screen; ONE bottom wood bar (~⅕ screen height)
+holds the unit panels + button strip; a **floating minimap window** sits
+mid-right by default. No top bar, no separate message bar — the message/hint
+strip is INSIDE the bottom bar, centered between the button groups.
+
+### Bottom bar (13/16/17/18/21-*.png)
+
+Two **side-by-side unit panels** (left = Confederate-selected unit, right =
+Union-selected unit; each persists independently — selecting an enemy unit
+fills the right panel and leaves the left alone). Panel contents, left to
+right:
+
+- Leader **portrait** with crossed-sabers emblem beside it.
+- A narrow stat column: **boot icon + number** (movement points; observed 18,
+  13, 12, 9 matching unit types) and **rifle/cartridge icon + number**
+  (observed 0, 6, 4, 40, 1).
+- **Four figurine slots** (unit-type figures in side colors); the LAST slot
+  carries a boxed **strength number** (observed 31, 781, 111, 2625, 147 —
+  matches `.UDT` men).
+- Below the panel: **name + org text** ("P.G.T. Beauregard" + "Potomac
+  Army", "Nathan Evans / Evans' Brigade", "G.H. Pendleton / Pendleton's Bn",
+  "A. Porter / Porter's Brigade", "T. Case / Case's Engineers") — leader
+  name and unit/org name concatenated with no separator glyph observed.
+- Right of each panel: a **terrain thumbnail** (the selected unit's hex
+  terrain view; landscape art changes with the unit's terrain).
+
+**Button strip** (bottom edge; left group then message strip then right
+group). Hover shows the button's hint in the message strip. Left to right:
+
+| button | hint text (verbatim) |
+|---|---|
+| 1 | "Dig-in and Resupply this unit" |
+| 2 | "Rest and Resupply this unit" |
+| 3 | "Change Formations" |
+| 4 | "Go to the Command Tent" |
+| 5 | "Toggle the Menu Bar" |
+| (center) | message/hint strip — contextual, see below |
+| flag | Confederate flag plate, **no hint** (side/turn indicator) |
+| 6 | "Undo" (labeled `undo`) |
+| 7 | "Zoom" |
+| 8 | "End This Turn" (labeled `turn`) |
+
+**Message strip contents observed:** "LC - Move selected unit to this
+location" (friendly unit selected, hovering open ground); "LC Attack unit,
+RC Select unit" (hovering an enemy unit); "LC for Data, RC Select stacked
+unit" (hovering own stacked hex). Stage 5 renders the strip + hints;
+left-click actions are Stage 6.
+
+### Selection model
+
+- **RIGHT-click selects** (friendly OR enemy). Left-click is the order
+  gesture (move/attack) — **not** selection. **[CONTRADICTS the plan's
+  left-click assumption — Tasks 10/12 amended.]**
+- Repeat right-click on a stacked hex cycles the stack. Clicking an empty
+  hex does NOT clear the selection.
+- **Hex outlines:** friendly units carry a **blue hex outline at rest**;
+  the selected friendly unit's outline turns **white**; a selected enemy
+  unit gets a **red** outline; unselected enemy units have no outline.
+- Selecting a unit fills its side's bottom panel (see above).
+
+### Unit rendering on the map
+
+- Units draw as **figure groups** (multiple soldiers/cannon/horse figures
+  filling the hex) — the 70×60 cells of north/south sheets.
+- **Stacked hex (2 units): BOTH units' figures draw, one above the other**,
+  regardless of which is the active selection (18-battle-stacked-hex.png).
+  **[CONTRADICTS unitgfx.md's counter-fallback reading of `sprite_DrawUnit`
+  004d9180 ("hex.unitOccupancy==2 → box counter") — either that branch has
+  different trigger conditions or it's another mode; Task 2 re-reads the
+  shard; the oracle behavior wins for Task 9.]** No box/counter was observed
+  anywhere this session.
+- **Dug-in marker:** a **shovel icon** drawn beside the unit's figures
+  (16-battle-enemy-selected-dugin.png, Union defender) — present at battle
+  start for pre-entrenched units.
+- **VP/objective flag markers:** a flag-on-pole sprite (US flag observed by
+  Stone Bridge, 17-battle-two-panels-vpflag.png) marks what is presumably a
+  victory-point hex, in the owning side's colors. Source field + art
+  unpinned — **new RE item (Task 2 gap 5)**.
+- **Map labels render** in gold drop-shadowed text near their anchor
+  ("van Pelt farm", "Stone Bridge", "Lookout Hill", "Centreville Rd.",
+  "(1 mile to Manassas)", "Lewis Ford") — `.MLB` text confirmed on the map;
+  placement mechanism = Task 2 gap 4 (now mandatory, labels are prominent).
+
+### Minimap window (13/14/20-*.png)
+
+- Floating **titled child window**, on by default, mid-right; title = the
+  `.MPF` description upper-cased ("BULL RUN (MANASSAS JUNCTION), VA.").
+- Title bar **gray when unfocused, BLUE while active/dragging** (Win95
+  active-caption behavior); reverts on clicking the main map.
+- **Draggable** by title bar; **click inside recenters** the main view;
+  no close control.
+- Content: whole-map terrain thumbnail with **blue/red unit dots** and a
+  **white viewport rectangle**.
+- **Known original bug we deliberately do NOT replicate:** at map edges the
+  viewport rect drifts outside the minimap (shows below the bottom edge,
+  14-battle-edge-scroll-minimap.png). The port clamps the rect inside the
+  minimap. (Andy's explicit call.)
+
+### Scrolling & cursor
+
+- Arrow keys scroll **hex by hex** (discrete steps, not smooth). Map stops
+  at edges.
+- Cursor: **sword over the hex grid, hand over the bottom bar** (and
+  presumably other chrome).
+
+### Animation / palette
+
+- **Nothing animates at rest: no water shimmer, no palette cycling
+  observed anywhere on the battle screen** (~10 s watch on the Bull Run
+  river). **[Resolves the palette.h open question for battle: do NOT enable
+  the 0x48–0x4b cycle on the battle screen; render water tiles static.]**
+  The anim-tile machinery (TerrFx 0x100) presumably fires on events or in
+  other terrain — revisit only if a fidelity diff shows motion we lack.
+
+## Consequences for the port (spec/plan amendments)
+
+1. **NEW BriefingScreen** between select-START and battle (Task 10.5):
+   `.FTD` text + commander portraits (gfx-id → portrait art, likely
+   CLEADER/ULEADER sheets — RE-verify) + `.OVW` thumbnail + start button.
+2. **BattleScreen opens with the turn modal** (existing NoticeBox pattern,
+   wood-styled): "<Side> Commander: Prepare to issue orders." + "Turn 1 out
+   of N"; OK dismisses and auto-selects the first player unit (matching the
+   oracle's post-OK highlight).
+3. **Minimap in scope** (Task 11): titled draggable window, unit dots,
+   viewport rect (clamped — intentional divergence), click-recenter,
+   focused/unfocused title colors.
+4. **Selection = right-click** (Task 12); left-click inert in Stage 5;
+   message strip shows the captured hint strings by hover context.
+5. **Hex outlines** (blue/white/red) are part of unit rendering (Task 9);
+   art source = RE item (outline sprite vs drawn hexagon — Task 2).
+6. **Stacked hexes draw both figures** (Task 9), offset vertically.
+7. **Two unit panels** (Confederate left, Union right) + button strip with
+   the exact hint strings above (Task 11). Buttons draw, hints render on
+   hover, actions inert (except Zoom/others = Stage 6; End Turn inert).
+8. **Map labels + VP flags** land in the map render (Tasks 7/9 + RE gaps).
+9. **No battle palette cycling / water animation** — `wantsPaletteCycle()`
+   = false for BattleScreen; water static (Task 7/10 simplification).
+10. Battle-select screen: center `.OVW` preview on selection + full-color
+    selected flag (small Stage 5 fidelity fixes to the Stage 4 screen —
+    fold into Task 10 wiring or the fidelity pass).
+
+## Screenshot index
+
+| file (re/oracle/) | content |
+|---|---|
+| 10-battle-select-populated.png | select screen: populated wells, .OVW center preview, description |
+| 11-briefing-screen.png | briefing: .FTD text, commander portraits, .OVW, start |
+| 12-battle-open-turn-modal.png | battle open: turn modal, labels, blue outlines, US flag marker |
+| 13-battle-hud-selected-unit.png | post-OK: white outline, bottom bar left panel, minimap |
+| 14-battle-edge-scroll-minimap.png | corner scroll clamp + minimap viewport-rect bug |
+| 15-battle-friendly-selected.png | blue outline + panel, message strip "LC - Move..." |
+| 16-battle-enemy-selected-dugin.png | red outline enemy select, dug-in shovel, two panels |
+| 17-battle-two-panels-vpflag.png | both panels filled, VP flag, "LC - Move..." strip |
+| 18-battle-stacked-hex.png | stacked hex: both figures drawn; "LC for Data, RC Select stacked unit" |
+| 19-battle-extra.png | supplementary battle view |
+| 20-minimap-dragged-focused.png | minimap dragged, BLUE focused title bar |
+| 21-buttonbar-hint-formations.png | "Change Formations" hint in message strip |
+| 22-desktop-fullframe.png | full-frame desktop shot (window chrome context) |
+
+## Open items for the fidelity pass
+
+- Exact panel/button rects: read off the screenshots at implementation time
+  (the shots are 1× pixel-exact captures of the 640-wide content? — VERIFY
+  scale: the window renders ~1260 px wide in these shots, i.e. 2× Retina
+  capture of the 640×480 content — divide by 2 for game pixels).
+- Centring constants for Camera (`kCenterX/kCenterY`): derive from
+  13-*.png (selected unit hex vs screen position) during Task 5.
+- Terrain stipple/dither patterns visible over open ground in several shots
+  (e.g. 16/18): confirm whether that is map art (overlay tiles) or a wine
+  rendering artifact — compare against our own TileSet render at Task 7.
+- Button icon meanings pinned by hints; the flag plate's exact role
+  (turn/side indicator?) unconfirmed.
+- Briefing-screen BACK behavior; minimap toggle (can it be hidden?);
+  "Toggle the Menu Bar" effect (a Windows menu bar exists in battle?!) —
+  probe in the Task 13 live session.

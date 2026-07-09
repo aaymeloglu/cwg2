@@ -207,3 +207,21 @@ intro/menu.
 - `$HOME/.wine-cwg2/` — the Wine prefix (not committed to the repo; lives in
   the user's home directory as instructed).
 - `docs/oracle/setup.md` — this file.
+
+## Addendum (Stage 5, 2026-07-08): GamePath fix applied — lists populate
+
+The Stage 4 empty-battle/campaign-list issue is FIXED. Root cause and
+diagnosis: docs/oracle/empty-lists-fix.md (`GamePath=c:\game\` fed the list
+enumerators, which have no CDRootPath fallback). Applied the recommended
+one-line fix — `GamePath=c:\cwg\` in BOTH
+`~/.wine-cwg2-whq/drive_c/windows/civilwar.ini` (the copy the game reads) and
+`~/.wine-cwg2-whq/drive_c/game/Civilwar.ini` (pre-edit backups saved beside
+each as `*.bak-stage5`). Verified live: battle wells populate (~47
+historical / ~166 alternate), campaigns show 17, and the Confederate-flag
+crash is gone (confirmed downstream of the empty list). Battle-screen ground
+truth from the same session: re/notes/battlefield.md. Current launch recipe:
+
+```bash
+cd ~/.wine-cwg2-whq/drive_c/game && WINEPREFIX=~/.wine-cwg2-whq \
+  "$HOME/oracle-wine/Wine Stable.app/Contents/Resources/wine/bin/wine" Cwg2.exe
+```
