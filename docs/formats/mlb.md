@@ -42,7 +42,13 @@ text from `g_MapLabels+4` (`DAT_00604d34`, the text field starting after the
 4-byte `id`) at the cached `+0x1c` index, then blits it with
 `render_CopyPixelRectTransparent` **at the hex's own screen position** (from
 `render_HexToScreen` 00484800) plus a fixed vertical offset (`+0xd` px full
-zoom / `+3` px half zoom). So: field 9's non-sentinel value **is** the `.MLB`
+zoom / `+3` px half zoom) applied to the y coordinate first, and THEN a
+further `(+3, +3)` applied to both coordinates at the actual measure
+(`FUN_004b7440`) and blit calls — i.e. the full-zoom draw origin is
+`(hexX+3, hexY+0xd+3)` = `(hexX+3, hexY+16)`, not just the `+0xd` y-only
+offset this note previously stated (004b72f0's final two call sites both
+pass `param_4 + 3, param_5 + 3`, corrected here Stage 5 Task 7). So: field
+9's non-sentinel value **is** the `.MLB`
 label id for that hex (this is the code-confirmed reading, mhx.md field 9
 documents a corpus-join test against `.LDR`/`.UDT` ids that only covered
 73.7% of the non-sentinel values — that join is very likely coincidental

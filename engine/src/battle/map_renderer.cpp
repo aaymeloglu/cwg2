@@ -11,9 +11,14 @@ constexpr int kNoOverlay = 99999;   // .MHX list3 sentinel (mhx.md field 3)
 constexpr int kNoLabel = 99999;     // .MHX field 9 sentinel (mhx.md, mlb.md)
 constexpr int kModCellCount = 72;   // .MHX field 16 valid range [0, 72); 99999 = none
 
-// render_DrawMapLabel (004b72f0): full-zoom vertical offset from the hex's
-// own screen origin (the half-zoom +3 twin is out of scope this stage).
-constexpr int kLabelYOffset = 13;
+// render_DrawMapLabel (004b72f0): the hex's own screen position gets a fixed
+// full-zoom +0xd (13px) vertical offset first, then BOTH the measure call
+// (FUN_004b7440) and the actual blit (render_CopyPixelRectTransparent) draw
+// at (x+3, y+3) on top of that — i.e. the final full-zoom origin is
+// (hexX+3, hexY+13+3) = (hexX+3, hexY+16). The half-zoom variant (+3 instead
+// of +13, same trailing +3,+3) is out of scope this stage.
+constexpr int kLabelXOffset = 3;
+constexpr int kLabelYOffset = 13 + 3;
 
 }  // namespace
 
@@ -114,12 +119,12 @@ void MapRenderer::renderTerrain(IndexedFramebuffer& fb, const Camera& cam, const
             if (!text || text->empty()) continue;
             const ScreenXY pos = hexToScreen(cam, col, row);
             // render_DrawMapLabel (004b72f0): draws at the hex's own screen
-            // position plus the fixed full-zoom +0xd (13px) vertical offset.
+            // position plus the (+3, +16) full-zoom offset above.
             // battlefield.md observed gold text with a drop shadow; the
             // shard's ink table (DAT_005f2930) isn't pixel-verified yet, so
             // this draws a single preserve-ink pass — Task 13 adds the shadow
             // pass once the two ink indices are pinned against the oracle.
-            labelFont->drawTextPreserve(fb, pos.x, pos.y + kLabelYOffset, *text);
+            labelFont->drawTextPreserve(fb, pos.x + kLabelXOffset, pos.y + kLabelYOffset, *text);
         }
     }
 }

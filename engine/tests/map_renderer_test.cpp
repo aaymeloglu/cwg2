@@ -185,13 +185,15 @@ TEST_CASE("terrain compose: map label text draws for a hex with a resolved label
     MapRenderer renderer(tiles, mods);
     renderer.renderTerrain(fb, cam, model, &font);
 
-    // render_DrawMapLabel's full-zoom +0xd (13px) vertical offset from the
-    // hex's own screen position.
+    // render_DrawMapLabel's full-zoom offset from the hex's own screen
+    // position: +0xd (13px) applied to the y coordinate, then both the
+    // measure and blit calls draw at a further (+3, +3) — final origin
+    // (hexX+3, hexY+16).
     const ScreenXY pos = hexToScreen(cam, 1, 0);
     bool anyInk = false;
     for (int y = 0; y < font.height(); ++y)
         for (int x = 0; x < font.glyphWidth('H'); ++x)
-            if (fb.pixel(pos.x + x, pos.y + 13 + y) == 9) anyInk = true;
+            if (fb.pixel(pos.x + 3 + x, pos.y + 16 + y) == 9) anyInk = true;
     REQUIRE(anyInk);
 }
 
