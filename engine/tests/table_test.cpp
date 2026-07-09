@@ -1,10 +1,12 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 #include <string>
 #include <vector>
 
 #include "assets/table.h"
 
 using namespace cwg2;
+using Catch::Matchers::ContainsSubstring;
 
 namespace {
 std::vector<uint8_t> bytes(const std::string& s) { return {s.begin(), s.end()}; }
@@ -61,28 +63,16 @@ TEST_CASE("fieldInt converts with context in the error") {
     t.name = "t.udt";
     t.rows = {{"12", "oops"}};
     CHECK(fieldInt(t, 0, 0) == 12);
-    try {
-        fieldInt(t, 0, 1);
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        std::string msg = e.what();
-        CHECK(msg.find("t.udt") != std::string::npos);
-        CHECK(msg.find("row 0") != std::string::npos);
-        CHECK(msg.find("col 1") != std::string::npos);
-        CHECK(msg.find("oops") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(fieldInt(t, 0, 1),
+                        ContainsSubstring("t.udt") && ContainsSubstring("row 0") &&
+                            ContainsSubstring("col 1") && ContainsSubstring("oops"));
 }
 
 TEST_CASE("fieldInt rejects out-of-range indices with context") {
     Table t;
     t.name = "t.udt";
     t.rows = {{"1"}};
-    try {
-        fieldInt(t, 0, 5);
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("col 5") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(fieldInt(t, 0, 5), ContainsSubstring("col 5"));
 }
 
 TEST_CASE("a row containing only a delimiter is dropped as blank") {
@@ -98,12 +88,7 @@ TEST_CASE("fieldIntList converts comma sub-lists with context") {
     t.rows = {{"99999,42,"}};
     CHECK(fieldIntList(t, 0, 0) == std::vector<int>{99999, 42});
     t.rows = {{"1,x,"}};
-    try {
-        fieldIntList(t, 0, 0);
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("bad list entry") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(fieldIntList(t, 0, 0), ContainsSubstring("bad list entry"));
 }
 
 TEST_CASE("requireCols rejects wrong field counts loudly") {
@@ -111,12 +96,6 @@ TEST_CASE("requireCols rejects wrong field counts loudly") {
     t.name = "t.udt";
     t.rows = {{"1", "2"}};
     requireCols(t, 0, 2);  // no throw
-    try {
-        requireCols(t, 0, 35);
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        std::string msg = e.what();
-        CHECK(msg.find("expected 35") != std::string::npos);
-        CHECK(msg.find("got 2") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(requireCols(t, 0, 35),
+                        ContainsSubstring("expected 35") && ContainsSubstring("got 2"));
 }

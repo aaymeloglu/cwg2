@@ -32,3 +32,5 @@ jobs:
         run: python3 re/scripts/LintAnnotations.py re/annotations
       - name: Annotation coverage gate (strict)
         run: python3 re/scripts/CheckCoverage.py re/functions.txt re/annotations --strict
+      - name: Annotation coverage (promoted functions)
+        run: python3 re/scripts/CheckCoverage.py re/functions-promoted.txt re/annotations --strict

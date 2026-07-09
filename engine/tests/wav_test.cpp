@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -6,6 +7,7 @@
 #include "assets/wav.h"
 
 using namespace cwg2;
+using Catch::Matchers::ContainsSubstring;
 
 namespace {
 
@@ -83,37 +85,23 @@ TEST_CASE("skips unknown chunks, including odd-size padding") {
 
 TEST_CASE("rejects non-RIFF data with offset in message") {
     std::vector<uint8_t> junk = {'N', 'O', 'P', 'E', 0, 0, 0, 0};
-    try {
-        parseWav(junk.data(), junk.size(), "bad.wav");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        std::string msg = e.what();
-        CHECK(msg.find("bad.wav") != std::string::npos);
-        CHECK(msg.find("@0") != std::string::npos);
-        CHECK(msg.find("RIFF") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parseWav(junk.data(), junk.size(), "bad.wav"),
+                        ContainsSubstring("bad.wav") && ContainsSubstring("@0") &&
+                            ContainsSubstring("RIFF"));
 }
 
 TEST_CASE("rejects non-PCM format tag") {
     auto bytes = makeWav(22050, 1, 8, {1});
     bytes[20] = 2;  // wFormatTag: 2 = ADPCM
-    try {
-        parseWav(bytes.data(), bytes.size(), "adpcm.wav");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("PCM") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parseWav(bytes.data(), bytes.size(), "adpcm.wav"),
+                        ContainsSubstring("PCM"));
 }
 
 TEST_CASE("rejects data chunk overrunning the file") {
     auto bytes = makeWav(22050, 1, 8, {1, 2, 3, 4});
     bytes.resize(bytes.size() - 2);  // truncate inside data
-    try {
-        parseWav(bytes.data(), bytes.size(), "trunc.wav");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("overruns") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parseWav(bytes.data(), bytes.size(), "trunc.wav"),
+                        ContainsSubstring("overruns"));
 }
 
 TEST_CASE("rejects fmt chunk too small") {
@@ -129,32 +117,20 @@ TEST_CASE("rejects fmt chunk too small") {
     pushTag(v, "data");
     push32(v, 2);
     v.insert(v.end(), {9, 9});
-    try {
-        parseWav(v.data(), v.size(), "smallfmt.wav");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("too small") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parseWav(v.data(), v.size(), "smallfmt.wav"),
+                        ContainsSubstring("too small"));
 }
 
 TEST_CASE("rejects 3-channel audio") {
     auto bytes = makeWav(22050, 3, 8, {1, 2});
-    try {
-        parseWav(bytes.data(), bytes.size(), "3ch.wav");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("channel") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parseWav(bytes.data(), bytes.size(), "3ch.wav"),
+                        ContainsSubstring("channel"));
 }
 
 TEST_CASE("rejects 24-bit samples") {
     auto bytes = makeWav(22050, 1, 24, {1, 2, 3});
-    try {
-        parseWav(bytes.data(), bytes.size(), "24bit.wav");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("bits") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parseWav(bytes.data(), bytes.size(), "24bit.wav"),
+                        ContainsSubstring("bits"));
 }
 
 TEST_CASE("rejects missing fmt chunk") {
@@ -165,24 +141,14 @@ TEST_CASE("rejects missing fmt chunk") {
     pushTag(v, "data");
     push32(v, 2);
     v.insert(v.end(), {9, 9});
-    try {
-        parseWav(v.data(), v.size(), "nofmt.wav");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("fmt") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parseWav(v.data(), v.size(), "nofmt.wav"), ContainsSubstring("fmt"));
 }
 
 TEST_CASE("rejects missing data chunk") {
     auto full = makeWav(22050, 1, 8, {9, 9});
     // Keep RIFF+WAVE header (12) plus the fmt chunk (8 header + 16 body).
     std::vector<uint8_t> v(full.begin(), full.begin() + 12 + 8 + 16);
-    try {
-        parseWav(v.data(), v.size(), "nodata.wav");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("data") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parseWav(v.data(), v.size(), "nodata.wav"), ContainsSubstring("data"));
 }
 
 TEST_CASE("rejects duplicate data chunk") {
@@ -190,20 +156,12 @@ TEST_CASE("rejects duplicate data chunk") {
     pushTag(v, "data");
     push32(v, 2);
     v.insert(v.end(), {7, 7});
-    try {
-        parseWav(v.data(), v.size(), "dupdata.wav");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("duplicate") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parseWav(v.data(), v.size(), "dupdata.wav"),
+                        ContainsSubstring("duplicate"));
 }
 
 TEST_CASE("rejects zero sample rate") {
     auto bytes = makeWav(0, 1, 8, {1, 2});
-    try {
-        parseWav(bytes.data(), bytes.size(), "zerorate.wav");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("degenerate sample rate") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parseWav(bytes.data(), bytes.size(), "zerorate.wav"),
+                        ContainsSubstring("degenerate sample rate"));
 }

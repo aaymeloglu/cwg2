@@ -16,6 +16,7 @@
 #include "assets/ini.h"
 #include "assets/lbm.h"
 #include "gamedata/campaign.h"
+#include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/map.h"
 #include "gamedata/roster.h"
@@ -119,42 +120,57 @@ TEST_CASE("corpus: every MPF parses with sane dimensions", "[corpus]") {
     }
 }
 
-TEST_CASE("corpus: every MHX parses and matches its MPF dimensions", "[corpus]") {
+TEST_CASE("corpus: every MHX parses; scenario maps cross-validate via loadScenarioSet",
+          "[corpus]") {
     const fs::path root = dataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
-    const auto files = collect(root, ".mhx");
-    CHECK(files.size() == 215);  // 213 scenarios + 2 saves
+    CHECK(collect(root, ".mhx").size() == 215);  // 213 scenarios + 2 saves
     const GameDataPaths paths{root / "CWG2DATA"};
     // tileId (field 1) ⊆ SPREAD/TILEINFO.TXT's id column — verified
     // corpus-wide (docs/formats/mhx.md).
     const std::set<int> tileIds =
         idColumn(loadSpreadTable(paths.spreadDir() / "TILEINFO.TXT"));
+
+    // Scenario maps go through the library aggregate, which performs the
+    // MHX↔MPF hex-count cross-check internally (a mismatch throws, naming both
+    // files and both counts). We then verify the two invariants the aggregate
+    // deliberately does NOT: tileId ⊆ TILEINFO, and the grid orientation.
+    const auto manifests = collect(root, ".nsc");
+    CHECK(manifests.size() == 213);
     size_t hexesChecked = 0;
-    for (const auto& f : files) {
+    for (const auto& nsc : manifests) {
+        INFO(nsc.string());
+        const ScenarioSet set = loadScenarioSet(paths, nsc);
+        CHECK(!set.map.hexes.empty());
+        for (const auto& h : set.map.hexes) CHECK(tileIds.count(h.tileId) == 1);
+        // hexId == column*100 + row, using this map's own dimensions and the
+        // file's column-major storage order (index i -> column = i/ysize,
+        // row = i%ysize) — verified corpus-wide, pins the grid orientation per
+        // Read_Map.wri (docs/formats/mhx.md).
+        for (size_t i = 0; i < set.map.hexes.size(); ++i) {
+            const int column = int(i / size_t(set.map.info.ysize));
+            const int row = int(i % size_t(set.map.info.ysize));
+            CHECK(set.map.hexes[i].hexId == column * 100 + row);
+        }
+        hexesChecked += set.map.hexes.size();
+    }
+    CHECK(hexesChecked == 615462);  // 213 scenario MHX files' total hex count
+
+    // Save-game MHX have no .NSC/.MPF pairing (they load via their .SAF), so the
+    // aggregate never reaches them; parse them directly for the same
+    // tile-id/non-empty coverage the scenario pass gives.
+    size_t saveMhx = 0;
+    for (const auto& f : collect(root, ".mhx")) {
+        fs::path mpf = f;
+        mpf.replace_extension(".MPF");
+        if (fs::exists(mpf)) continue;  // scenario MHX, covered above
         INFO(f.string());
         const auto hexes = loadMapHexes(f);
         CHECK(!hexes.empty());
         for (const auto& h : hexes) CHECK(tileIds.count(h.tileId) == 1);
-        // Scenario MHX pairs with an MPF of the same stem; save MHX pairs via
-        // its SAF, so only check when the sibling MPF exists.
-        fs::path mpf = f;
-        mpf.replace_extension(".MPF");
-        if (fs::exists(mpf)) {
-            const MapInfo info = loadMapInfo(mpf);
-            CHECK(hexes.size() == size_t(info.xsize) * info.ysize);
-            // hexId == column*100 + row, using this map's own dimensions and
-            // the file's column-major storage order (index i -> column =
-            // i/ysize, row = i%ysize) — verified corpus-wide, pins the grid
-            // orientation per Read_Map.wri (docs/formats/mhx.md).
-            for (size_t i = 0; i < hexes.size(); ++i) {
-                const int column = int(i / size_t(info.ysize));
-                const int row = int(i % size_t(info.ysize));
-                CHECK(hexes[i].hexId == column * 100 + row);
-            }
-            hexesChecked += hexes.size();
-        }
+        ++saveMhx;
     }
-    CHECK(hexesChecked == 615462);  // 213 scenario MHX files' total hex count
+    CHECK(saveMhx == 2);  // 215 total MHX − 213 scenario MHX
 }
 
 TEST_CASE("corpus: every TMD and MLB parses", "[corpus]") {

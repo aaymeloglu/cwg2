@@ -31,8 +31,14 @@ copyrighted exe.
   below and runs a PyGhidra script against the CWG2 project.
 - `scripts/ExportDecomp.py` — decomp shards + callgraph + strings + imports
   → `re/export/`.
+- `scripts/PromoteLabProcs.py` — force-promotes the dialog/window procedures
+  Ghidra left as bare `LAB_` labels to functions (see "Promoted functions"
+  below); writes `functions-promoted.txt`.
 - `scripts/ApplyAnnotations.py` — DB → project; fails loudly on any
   unresolved address (version-drift detector).
+- `scripts/ApplyTypes.py` — builds the `re/types.h` record layouts as Ghidra
+  structs in a `cwg2` category and types the documented globals; run after
+  ApplyAnnotations (needs the global labels).
 - `scripts/LintAnnotations.py`, `scripts/CheckCoverage.py` — stdlib-only
   validation/coverage; run on CI (no exe needed).
 
@@ -51,6 +57,51 @@ another (`004dfa10`) came back as `FID_conflict:_memcpy` in 3 runs and
 unmatched `FUN_004dfa10` in 1. Judge regeneration drift by the **address
 column** (`diff <(cut -d' ' -f1 old.txt) <(cut -d' ' -f1 new.txt)`) and by
 ApplyAnnotations' loud failures, not by byte-identity of `functions.txt`.
+
+## Promoted functions
+
+Ghidra's auto-analysis never turned ~33 of CWG2's dialog and window procedures
+into functions: they are reached only through the Win32 `DialogBoxParamA` /
+`RegisterClass` function-pointer tables, never a direct `CALL`, so they stayed
+bare `LAB_` labels. A `LAB_` address cannot carry an annotation row
+(ApplyAnnotations hard-fails on any address that is not a function), so those
+procs were invisible to the coverage gate. `scripts/PromoteLabProcs.py`
+force-promotes them.
+
+The union of the two `LAB_` tables in `notes/ui.md` (19 dialog procs + 13 class
+wndprocs) plus `notes/av.md`'s SmackerWinClass wndproc is 33 addresses; the
+one-time run promoted all 33 with zero failures (each `createFunction` succeeded
+— no data-conflict / undefined-byte cases). If a future re-run on a re-analyzed
+project can't promote one, the script reports it loudly (`FAILED` line +
+summary) and still persists the rest — an honest partial inventory, since
+promotion is idempotent (an address already a function is skipped).
+
+Two inventories, two roles:
+
+- `functions.txt` stays the **pristine auto-analysis inventory** (2403
+  functions) — the version-drift baseline; it is *not* rewritten by promotion.
+- `functions-promoted.txt` is the **promoted inventory** (the 33 promoted
+  procs, same `addr name size` format) with its own strict-coverage gate. The
+  gate turns on in Task 6, once `annotations/functions.d/ui-dlgprocs.tsv` rows
+  exist for these addresses.
+
+The same "judge drift by the **address column**" rule above applies to
+`functions-promoted.txt`: it is row-order-stable (sorted by address) but its
+name/size columns are not fixed — Task 6 renames the procs (`FUN_*` →
+`ui_*DlgProc`) and analysis detail can wobble, so a re-run legitimately rewrites
+those two columns. Compare the address column, not byte-identity.
+
+The regeneration cycle runs as four separate script invocations against the
+saved project, in order (promotion first because the later passes need the new
+functions to exist, ApplyTypes after ApplyAnnotations because it needs the
+global labels):
+
+```bash
+re/scripts/ghidra_run.sh "$PWD/re/scripts/PromoteLabProcs.py" "$PWD/re/functions-promoted.txt"
+re/scripts/ghidra_run.sh "$PWD/re/scripts/ApplyAnnotations.py" "$PWD/re/annotations"
+re/scripts/ghidra_run.sh "$PWD/re/scripts/ApplyTypes.py"       "$PWD/re/types.h"
+re/scripts/ghidra_run.sh "$PWD/re/scripts/ExportDecomp.py"     "$PWD/re/export"
+```
 
 ## Reproduce on current Homebrew Ghidra (12.x)
 

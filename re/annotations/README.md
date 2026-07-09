@@ -19,9 +19,14 @@ gitignored Ghidra project — is the durable Stage 3 artifact.
   - `evidence`: **required when `name` is non-empty.** The string xref,
     import call, constant, or docs/formats field-offset match justifying
     the name. Cite addresses where useful.
-  - Quoted strings must `grep -F` against `re/export/strings.txt`
-    verbatim, using its escaped form (`\\` for a literal backslash in
-    paths, `\n` for a newline); put truncation markers outside the quotes.
+  - **Double quotes are reserved for verbatim string-constant citations.**
+    A `"..."` substring in evidence must `grep -F` against
+    `re/export/strings.txt` verbatim, using its escaped form (`\\` for a
+    literal backslash in paths, `\n` for a newline); put truncation markers
+    outside the quotes. Lint enforces this whenever `strings.txt` is present.
+  - Use **backticks** (`` `...` ``) for non-verbatim references — prose
+    fragments, `<...>`-placeholder reconstructions, IFF FourCCs, or a
+    string that does not appear in `strings.txt`. Backticks are not checked.
 - `globals.d/<lane>.tsv` — labeled data. Columns:
   `address  name  type  confidence  evidence` (`type` is a C type or empty).
 - `comments.d/<lane>.tsv` — Ghidra comments. Columns: `address  kind  comment`
@@ -31,6 +36,17 @@ gitignored Ghidra project — is the durable Stage 3 artifact.
 - Addresses must be unique across all fragments of `functions.d/` and of
   `globals.d/`; comments are unique per (`address`, `kind`). Non-empty
   names must be unique across `functions.d/` + `globals.d/`.
+
+**`functions.d/ui-dlgprocs.tsv` (Task 6):** the 33 dialog/window procedures
+force-promoted from `LAB_` labels to functions (see `re/README.md` "Promoted
+functions" and `re/notes/ui.md`). These addresses are absent from
+`re/functions.txt` (the pristine auto-analysis inventory) and appear only in
+`re/functions-promoted.txt`, so they get their own fragment and their own
+strict-coverage gate against that inventory (LIVE — see Commands below).
+Dialog procs use `ui_<Screen>DlgProc` (deliberately distinct from the existing
+`ui_<Screen>Dlg` control-owning functions); class wndprocs use
+`ui_<Panel>WndProc` (plus `main_FrameWndProc` and `video_SmackerWndProc` for the
+frame and Smacker surface). All 33 are named on evidence — no tag-only rows.
 
 ## Subsystem vocabulary
 
@@ -57,6 +73,11 @@ from.
 python3 re/scripts/LintAnnotations.py re/annotations
 # coverage gate (CI runs with --strict; exits 1 on any uncovered function)
 python3 re/scripts/CheckCoverage.py re/functions.txt re/annotations --strict
+# second coverage gate (LIVE as of Task 6): the force-promoted LAB_
+# dialog/window procs (re/functions-promoted.txt; see re/README.md "Promoted
+# functions"). Their rows live in functions.d/ui-dlgprocs.tsv; this gate runs
+# strict in CI (.github/workflows/ci.yml) alongside the functions.txt gate.
+python3 re/scripts/CheckCoverage.py re/functions-promoted.txt re/annotations --strict
 # apply to the Ghidra project, then re-export with current names
 re/scripts/ghidra_run.sh "$PWD/re/scripts/ApplyAnnotations.py" "$PWD/re/annotations"
 re/scripts/ghidra_run.sh "$PWD/re/scripts/ExportDecomp.py" "$PWD/re/export"

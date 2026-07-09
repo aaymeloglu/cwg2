@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "assets/file_bytes.h"
+#include "assets/parse_util.h"
 
 namespace cwg2 {
 namespace {
@@ -80,12 +81,8 @@ const std::string& fieldStr(const Table& t, size_t row, size_t col) {
 }
 
 int fieldInt(const Table& t, size_t row, size_t col) {
-    const std::string& s = fieldStr(t, row, col);
-    int value = 0;
-    const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), value);
-    if (ec != std::errc() || ptr != s.data() + s.size())
-        failAt(t.name, row, col, "not an integer: '" + s + "'");
-    return value;
+    return parseInt(fieldStr(t, row, col),
+                    t.name + " row " + std::to_string(row) + " col " + std::to_string(col));
 }
 
 std::vector<int> fieldIntList(const Table& t, size_t row, size_t col) {

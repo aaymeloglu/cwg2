@@ -6,9 +6,9 @@ address	name	subsystem	confidence	evidence
 00403d50	video_PlaySmkFile	video	confirmed	_SmackOpen(flags 0xfe100 iff audio_IsSoundEnabled)/_SmackBufferOpen/_SmackBufferNewPalette/_SmackColorRemap/_SmackToBuffer + PeekMessage pump calling video_ServiceSmackFrame; error boxes on open failure
 004040f0	video_ExitVideoMode	video	confirmed	DestroyWindow(smack HWND 005e0680), restores saved palette via render_SetPaletteRange, audio_ResumeMusic, re-shows/enables game windows
 00404260	video_PlayQueuedClips	video	confirmed	gated on video pref DAT_005f3e09; logs "Video Clip Name (%s)" 004eb93c; loader_ResolveDataFile(type 7=smk dir) then video_PlaySmkFile per queued name at 007def80 (0x20 stride)
-00404380	video_StopPlayback	video	probable	clears the playing flag g_SmackPlaying(004eb894); no FUNC callers - reached from the LAB_00404510 SmackerWinClass wndproc
+00404380	video_StopPlayback	video	probable	clears the playing flag g_SmackPlaying(004eb894); no FUNC callers - reached from the video_SmackerWndProc SmackerWinClass wndproc (00404510)
 00404390	video_RenderSmackFrame	video	confirmed	_SmackBufferFocused/_SmackBufferNewPalette/_SmackColorRemap/_SmackDoFrame/_SmackToBufferRect/_SmackBufferBlit/_SmackNextFrame; clears g_SmackPlaying on last frame
-004044a0	video_SmackOnPaint	video	confirmed	GetUpdateRect/BeginPaint + _SmackBufferBlit + EndPaint; WM_PAINT path, reached from LAB_00404510 wndproc
+004044a0	video_SmackOnPaint	video	confirmed	GetUpdateRect/BeginPaint + _SmackBufferBlit + EndPaint; WM_PAINT path, reached from video_SmackerWndProc (00404510)
 00404600	video_GrayscaleFrameBuffer	video	probable	builds a 256-entry luminance remap from the palette and applies it to a 0x4b000-byte (640x480) buffer; called by video_EnterVideoMode
 00404670	video_PlaySmkByName	video	confirmed	video_EnterVideoMode + loader_ResolveDataFile(type 7) + video_PlaySmkFile + video_ExitVideoMode; callers main_RunIntro(004311d0, intro1/intro2.smk) and video_PlayEndgameSmk(00458ec0)
 004161e0	input_HandleMapClick	input	probable	mainclik.c line tracker 004edd70; main map click entry from main_MainWindowProc(0045eae0) WM_LBUTTON*; validates via input_ResolveClickTarget-family then enqueues game commands via input_SubmitCommand(0044bbd0)

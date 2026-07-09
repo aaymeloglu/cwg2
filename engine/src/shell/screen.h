@@ -1,0 +1,83 @@
+#pragma once
+
+#include <filesystem>
+#include <memory>
+#include <optional>
+
+#include "gamedata/game_set.h"
+#include "gamedata/gamedata_paths.h"
+#include "platform/framebuffer.h"
+#include "render/palette.h"
+#include "shell/game_phase.h"
+#include "ui/cursor.h"
+#include "ui/font_atlas.h"
+#include "ui/widget.h"
+#include "ui/win95_style.h"
+
+// Opaque so this header stays SDL-free (screens/tests include it without pulling
+// <SDL.h>). Only screens that play video — IntroScreen via SmkPlayer — deref it.
+struct SDL_Renderer;
+
+namespace cwg2 {
+
+class ScreenManager;
+class MusicPlayer;
+struct Prefs;  // Task 20
+
+// Everything a screen may touch. Owned by main(); screens borrow (raw pointers/
+// references, never owning). Default-constructible so tests can build an
+// `AppContext ctx{}` with no SDL, no corpus, and no fonts.
+struct AppContext {
+    GameDataPaths paths;
+    PaletteManager palette;
+    Win95Style style;
+    // SpriteCursor's default ctor is private (only load() yields a usable one),
+    // so the cursor is optional: main() fills it via SpriteCursor::load after
+    // SDL init; tests leave it empty. Draw guarded on has_value().
+    std::optional<SpriteCursor> cursor;
+    std::unique_ptr<FontAtlas> menuFont;
+    std::unique_ptr<FontAtlas> smallFont;
+    ScreenManager* screens = nullptr;
+    MusicPlayer* music = nullptr;
+    Prefs* prefs = nullptr;  // Task 20; nullptr until then
+    // Where OptionsScreen::confirm writes prefs. main() sets it to
+    // Prefs::defaultPath(); tests point it at a temp file so a Confirm never
+    // touches the real ~/Library. Empty (default-constructed ctx) = save skipped.
+    std::filesystem::path prefsPath;
+    // Borrowed SDL renderer, filled by main() after SDL init. Only the intro
+    // needs it (SmkPlayer draws movies straight to the window, bypassing the
+    // framebuffer); tests leave it null and IntroScreen's decode-only path
+    // handles that.
+    SDL_Renderer* renderer = nullptr;
+    bool quitRequested = false;
+};
+
+// One shell screen (title, main menu, scenario select, ...). Screens set the
+// cursor shape by raw frame index for now (ctx.cursor->setShape); the id->frame
+// semantic layer (g_CursorShapeDefs) becomes a Task 17+ need only if a screen
+// wants mode-based cursors.
+class Screen {
+public:
+    virtual ~Screen() = default;
+    virtual GamePhase phase() const = 0;
+    // enter() loads backgrounds, patches the palette, resolves style colors,
+    // builds widgets. exit() runs before the next screen's enter()
+    // (state_ChangePhase 0043cce0 ordering: ExitPhase then Activate).
+    //
+    // Cursor ownership: each screen sets its own sprite-cursor default in enter()
+    // (ctx.cursor->setShape) and MUST NOT rely on the shape the previous screen
+    // left behind — a screen ends on whatever shape its last hover armed. A
+    // screen that changes the shape mid-session (e.g. hover) should reset it in
+    // exit() as a courtesy to screens that don't set their own default yet.
+    virtual void enter(AppContext&) = 0;
+    virtual void exit(AppContext&) {}
+    virtual void handleEvent(AppContext&, const UiEvent&) = 0;
+    virtual void update(AppContext&, double dtSeconds) { (void)dtSeconds; }
+    virtual void render(AppContext&, IndexedFramebuffer&) = 0;
+    // The app loop steps PaletteManager::cycleStep() on a timer only while the
+    // active screen returns true (render_CyclePalette is background-driven in
+    // the original; shell screens opt in per shellflow.md row 11).
+    virtual bool wantsPaletteCycle() const { return false; }
+};
+
+}  // namespace cwg2

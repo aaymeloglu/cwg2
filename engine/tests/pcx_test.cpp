@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -6,6 +7,7 @@
 #include "assets/pcx.h"
 
 using namespace cwg2;
+using Catch::Matchers::ContainsSubstring;
 
 namespace {
 
@@ -70,51 +72,29 @@ TEST_CASE("strips padding when bytesPerLine exceeds width") {
 
 TEST_CASE("rejects wrong magic / unsupported format loudly") {
     std::vector<uint8_t> junk(200, 0);
-    try {
-        parsePcx(junk.data(), junk.size(), "bad.pcx");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("bad.pcx") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parsePcx(junk.data(), junk.size(), "bad.pcx"),
+                        ContainsSubstring("bad.pcx"));
     auto v = makePcx(2, 1, 2, {0x01, 0x02});
     v[3] = 4;  // bits per pixel: unsupported
-    try {
-        parsePcx(v.data(), v.size(), "bpp.pcx");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("bits") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parsePcx(v.data(), v.size(), "bpp.pcx"), ContainsSubstring("bits"));
 }
 
 TEST_CASE("rejects unsupported PCX version") {
     auto v = makePcx(2, 1, 2, {0x01, 0x02});
     v[1] = 3;  // version: unsupported (all shipped OVWs are version 5)
-    try {
-        parsePcx(v.data(), v.size(), "oldver.pcx");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("version") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parsePcx(v.data(), v.size(), "oldver.pcx"),
+                        ContainsSubstring("version"));
 }
 
 TEST_CASE("rejects missing palette trailer") {
     auto v = makePcx(2, 1, 2, {0x01, 0x02});
     v.resize(v.size() - 769);  // chop marker + palette
-    try {
-        parsePcx(v.data(), v.size(), "nopal.pcx");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("palette") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parsePcx(v.data(), v.size(), "nopal.pcx"),
+                        ContainsSubstring("palette"));
 }
 
 TEST_CASE("rejects RLE overrun of the pixel area") {
     // Run of 4 but bytesPerLine*height is 2.
     auto v = makePcx(2, 1, 2, {0xC4, 0x07});
-    try {
-        parsePcx(v.data(), v.size(), "over.pcx");
-        FAIL("expected throw");
-    } catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find("over.pcx") != std::string::npos);
-    }
+    REQUIRE_THROWS_WITH(parsePcx(v.data(), v.size(), "over.pcx"), ContainsSubstring("over.pcx"));
 }

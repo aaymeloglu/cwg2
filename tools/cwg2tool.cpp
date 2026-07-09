@@ -24,6 +24,7 @@
 #include "platform/audio_output.h"
 #include "platform/framebuffer.h"
 #include "platform/sdl_raii.h"
+#include "shell/smk_player.h"  // videoFrameDeadline (lifted here in Task 16)
 
 namespace fs = std::filesystem;
 using namespace cwg2;
@@ -141,13 +142,16 @@ int runPlay(const fs::path& file) {
     std::printf("%s: PCM %d Hz, %d ch, %d-bit, %.1fs\n", file.filename().string().c_str(),
                 snd.sampleRate, snd.channels, snd.bitsPerSample, wavSeconds(snd));
     sdl::Init init(SDL_INIT_AUDIO);
-    AudioOutput out(snd.sampleRate, snd.channels, snd.bitsPerSample);
+    sdl::AudioOutput out(snd.sampleRate, snd.channels, snd.bitsPerSample);
     out.queue(snd.samples.data(), snd.samples.size());
     out.pause(false);
     while (out.queuedBytes() > 0) SDL_Delay(50);
     SDL_Delay(100);  // let the final device buffer drain audibly
     return 0;
 }
+
+// videoFrameDeadline moved to shell/smk_player.h in Task 16 (SmkPlayer reuses
+// it); runVideo below now calls the lifted copy.
 
 int runVideo(const fs::path& file) {
     SmkVideo video(file);
@@ -159,18 +163,25 @@ int runVideo(const fs::path& file) {
     sdl::TexturePtr texture =
         sdl::createStreamingTexture(renderer.get(), video.width(), video.height());
 
-    std::unique_ptr<AudioOutput> audio;
-    if (const auto t = video.audioTrack())
-        audio = std::make_unique<AudioOutput>(t->sampleRate, t->channels, t->bitsPerSample);
+    std::unique_ptr<sdl::AudioOutput> audio;
+    int audioBytesPerSec = 0;  // 0 => no audio track; pace off the wall clock
+    if (const auto t = video.audioTrack()) {
+        audio = std::make_unique<sdl::AudioOutput>(t->sampleRate, t->channels, t->bitsPerSample);
+        audioBytesPerSec = t->sampleRate * t->channels * (t->bitsPerSample / 8);
+    }
 
     const double msPerFrame = 1000.0 / video.fps();
     const Uint64 start = SDL_GetTicks64();
+    long audioQueued = 0;  // total bytes handed to the device, for the drain clock
     long frame = 0;
     bool running = true;
     while (running && video.nextFrame()) {
         if (audio) {
             const auto pcm = video.takeAudio();
-            if (!pcm.empty()) audio->queue(pcm.data(), pcm.size());
+            if (!pcm.empty()) {
+                audio->queue(pcm.data(), pcm.size());
+                audioQueued += long(pcm.size());
+            }
             if (frame == 0) audio->pause(false);
         }
         const auto pal = video.palette();
@@ -181,8 +192,10 @@ int runVideo(const fs::path& file) {
         SDL_RenderCopy(renderer.get(), texture.get(), nullptr, nullptr);
         SDL_RenderPresent(renderer.get());
         ++frame;
-        const Uint64 target = start + Uint64(double(frame) * msPerFrame);
-        while (running) {  // pace to the file's frame rate, staying responsive
+        const long playedBytes = audio ? audioQueued - long(audio->queuedBytes()) : 0;
+        const Uint64 target = videoFrameDeadline(frame, msPerFrame, start, SDL_GetTicks64(),
+                                                 playedBytes, audioBytesPerSec);
+        while (running) {  // pace to the frame deadline, staying responsive
             SDL_Event e;
             while (SDL_PollEvent(&e))
                 if (e.type == SDL_QUIT ||

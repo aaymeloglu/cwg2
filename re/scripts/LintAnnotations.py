@@ -4,7 +4,9 @@
 Checks TSV headers/shape, address format, cross-fragment address and name
 uniqueness, per-(address, kind) comment uniqueness, subsystem tags against
 subsystems.txt, subsystem-prefixed function names, confidence vocabulary,
-evidence-required-for-named-rows, and comment kinds.
+evidence-required-for-named-rows, comment kinds, and stale Ghidra-name refs
+(FUN_/DAT_/LAB_ tokens in evidence/comments pointing at an address the DB has
+since named).
 
 Usage: python3 re/scripts/LintAnnotations.py <annotations_dir>
 Exit: 0 clean; 1 with one problem per line on stderr.
@@ -17,6 +19,9 @@ import sys
 
 ADDR_RE = re.compile(r"^[0-9a-f]{8}$")
 NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# Ghidra auto-names for an unlabeled address. A ref to one in evidence/comment
+# text is stale once the DB gives that address a real name.
+NAMEREF_RE = re.compile(r"\b(?:FUN|DAT|LAB)_([0-9a-f]{8})\b")
 CONFIDENCE = {"confirmed", "probable", "tentative"}
 KINDS = {"plate", "pre", "eol"}
 
@@ -60,7 +65,7 @@ def fragments(ann_dir, subdir, expected_header, problems):
     return rows
 
 
-def lint(ann_dir):
+def lint(ann_dir, strings_txt=None):
     problems = []
     subs_path = os.path.join(ann_dir, "subsystems.txt")
     try:
@@ -128,13 +133,50 @@ def lint(ann_dir):
         else:
             seen_comments[key] = where
 
+    # Quote-verbatim: a double-quoted substring in an evidence field must
+    # occur verbatim in strings.txt (grep -F semantics: plain substring, in
+    # the export's escaped form). Backticks mark non-verbatim references and
+    # are not checked. Silently skipped when strings.txt is absent (CI has no
+    # re/export/), which keeps the check advisory-only there.
+    if strings_txt and os.path.isfile(strings_txt):
+        with open(strings_txt, encoding="utf-8", errors="replace") as f:
+            strings_text = f.read()
+        for path, lineno, row in func_rows + glob_rows:
+            for quote in re.findall(r'"([^"]*)"', row["evidence"]):
+                if quote not in strings_text:
+                    problems.append('%s:%d: evidence quote %r not found verbatim '
+                                    'in strings.txt' % (path, lineno, quote))
+
+    # Stale Ghidra-name refs: once the DB names an address, a FUN_/DAT_/LAB_
+    # token pointing at it in any evidence/comment text is out of date. Refs to
+    # addresses the DB never names (e.g. LAB_ fall-through labels) stay legal.
+    named = {}
+    for path, lineno, row in func_rows + glob_rows:
+        if row["name"]:
+            named[row["address"]] = row["name"]
+    scan = [(path, lineno, row["address"], row["evidence"])
+            for path, lineno, row in func_rows + glob_rows]
+    scan += [(path, lineno, row["address"], row["comment"])
+             for path, lineno, row in comment_rows]
+    for path, lineno, addr, text in scan:
+        for m in NAMEREF_RE.finditer(text):
+            if m.group(1) in named:
+                problems.append("%s:%d: stale ref %s — that address is named %s"
+                                % (path, lineno, m.group(0), named[m.group(1)]))
+
     return problems
 
 
 def main():
     if len(sys.argv) != 2:
         sys.exit("usage: LintAnnotations.py <annotations_dir>")
-    problems = lint(sys.argv[1])
+    ann_dir = sys.argv[1]
+    # Quote-verbatim needs the exported strings; CI has no re/export/, so the
+    # check runs only when the file is actually present.
+    strings_txt = os.path.join(ann_dir, os.pardir, "export", "strings.txt")
+    if not os.path.isfile(strings_txt):
+        strings_txt = None
+    problems = lint(ann_dir, strings_txt=strings_txt)
     for p in problems:
         print(p, file=sys.stderr)
     if problems:

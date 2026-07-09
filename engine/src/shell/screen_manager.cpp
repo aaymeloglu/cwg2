@@ -1,0 +1,118 @@
+#include "shell/screen_manager.h"
+
+#include "shell/music_player.h"
+#include "shell/notice.h"
+
+namespace cwg2 {
+
+namespace {
+
+// Music track (WAV filename in musicDir) for a phase, or nullptr to keep
+// whatever is already playing. The original runs continuous menu music unless a
+// phase overrides it; state_ChangePhase (0043cce0) fires the track switch after
+// Activate.
+//
+// Tracks come from SPREAD/MUSIC.TXT (g_MusicDescTable), the game's own cue
+// sheet. Screen 0 = "Credits/Main Menu" → BATLCRY.WAV, annotated in the file
+// itself: "This tune will start after the intro smack and play through the
+// credits and the main menu." The Load panel opens over the menu art, so it
+// keeps the menu track. Screen 1 = "Battle/Campaign Selection" → JOHNY.WAV.
+//
+// shellflow.md row 12 (oracle) heard ONE continuous track across credits →
+// menu → battle/campaign select. MUSIC.TXT is the authoritative source and
+// splits menu (0) from select (1), so we follow it; the two martial tunes may
+// simply have sounded alike. TODO(fidelity: ear-check at Task 22 to reconcile).
+// MusicPlayer::play() no-ops when the named track is already playing, and
+// applyPending() only calls play() when playing() != track, so the credits →
+// menu transition (both BATLCRY.WAV) never restarts the track.
+const char* phaseMusic(GamePhase p) {
+    switch (p) {
+        case GamePhase::Credits:
+        case GamePhase::MainMenu:
+        case GamePhase::LoadSaveShell:
+            return "BATLCRY.WAV";
+        case GamePhase::ScenarioSelect:
+        case GamePhase::CampaignSelect:
+            return "JOHNY.WAV";
+        case GamePhase::Intro:    // intro movies carry their own soundtrack
+        case GamePhase::Options:  // modal over a select screen — keep playing
+        case GamePhase::Quit:
+            return nullptr;
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+ScreenManager::ScreenManager(Factory f) : factory_(std::move(f)) {}
+
+ScreenManager::~ScreenManager() = default;
+
+void ScreenManager::requestPhase(GamePhase p) {
+    pending_ = p;
+    hasPending_ = true;  // last request before applyPending() wins
+}
+
+void ScreenManager::applyPending(AppContext& ctx) {
+    if (!hasPending_) return;
+    const GamePhase p = pending_;
+    hasPending_ = false;
+
+    // Quit is not a Screen: it raises the app-loop's exit flag and leaves the
+    // current screen untouched (the loop tears everything down on the next
+    // iteration). The factory is never asked for a Quit screen. By design,
+    // screens set ctx.quitRequested directly (MainMenuScreen's QUIT/Escape;
+    // Task 21 copies this) rather than routing through requestPhase(Quit) — so
+    // this path handles a Quit request only if one is ever made explicitly.
+    if (p == GamePhase::Quit) {
+        ctx.quitRequested = true;
+        return;
+    }
+
+    // Exit-before-enter, matching state_ChangePhase (0043cce0): the outgoing
+    // screen's exit() runs fully before the incoming screen's enter().
+    if (current_) {
+        previous_ = current_->phase();  // the caller Options returns to
+        current_->exit(ctx);
+    }
+    current_ = factory_(p);
+    if (current_) current_->enter(ctx);
+
+    // Music trigger fires after enter(): switch only if the phase names a track
+    // different from what is already playing (nullptr = keep playing).
+    if (ctx.music) {
+        if (const char* track = phaseMusic(p)) {
+            if (ctx.music->playing() != track) ctx.music->play(track);
+        }
+    }
+}
+
+Screen* ScreenManager::current() { return current_.get(); }
+
+void ScreenManager::showNotice(AppContext&, const std::string& message) {
+    notice_ = std::make_unique<NoticeBox>(message);
+}
+
+bool ScreenManager::noticeOpen() const { return notice_ != nullptr; }
+
+void ScreenManager::handleEvent(AppContext& ctx, const UiEvent& e) {
+    // A modal notice swallows everything until dismissed; the screen never sees
+    // the event.
+    if (notice_) {
+        notice_->handleEvent(ctx, e);
+        if (notice_->dismissed()) notice_.reset();
+        return;
+    }
+    if (current_) current_->handleEvent(ctx, e);
+}
+
+void ScreenManager::update(AppContext& ctx, double dt) {
+    if (current_) current_->update(ctx, dt);
+}
+
+void ScreenManager::render(AppContext& ctx, IndexedFramebuffer& fb) {
+    if (current_) current_->render(ctx, fb);
+    if (notice_) notice_->render(ctx, fb);  // modal overlay on top
+}
+
+}  // namespace cwg2

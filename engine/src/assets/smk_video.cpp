@@ -7,10 +7,15 @@
 
 namespace cwg2 {
 
+int smkDisplayHeight(int storedHeight, YScaleMode mode) {
+    return mode == YScaleMode::None ? storedHeight : storedHeight * 2;
+}
+
 struct SmkVideo::Impl {
     smk s = nullptr;
     std::string name;
     unsigned long w = 0, h = 0, frames = 0;
+    YScaleMode yscale = YScaleMode::None;
     unsigned long decoded = 0;
     double usf = 0;  // microseconds per frame
     std::optional<AudioTrack> track;
@@ -31,8 +36,19 @@ SmkVideo::SmkVideo(const std::filesystem::path& path) : impl_(std::make_unique<I
     smk_info_all(impl_->s, &frame, &impl_->frames, &impl_->usf);
     if (impl_->frames == 0)
         throw std::runtime_error(path.string() + ": zero-frame Smacker file");
+    // usf (microseconds per frame) divides fps(); a zero/negative value from a
+    // corrupt header would make fps() blow up or hand callers a nonsense pace.
+    // Reject at open so downstream pacing can trust fps() > 0.
+    if (impl_->usf <= 0)
+        throw std::runtime_error(path.string() + ": invalid frame rate");
     unsigned char yscale = 0;
     smk_info_video(impl_->s, &impl_->w, &impl_->h, &yscale);
+    // SMK_FLAG_Y_INTERLACE (0x01) / SMK_FLAG_Y_DOUBLE (0x02): the frame is
+    // stored half-height and must present doubled. INTRO2.SMK carries DOUBLE;
+    // ignoring it renders the movie vertically squished (shellflow.md port bug 1).
+    impl_->yscale = yscale == SMK_FLAG_Y_INTERLACE  ? YScaleMode::Interlace
+                    : yscale == SMK_FLAG_Y_DOUBLE   ? YScaleMode::Double
+                                                    : YScaleMode::None;
     smk_enable_video(impl_->s, 1);
 
     unsigned char mask = 0, channels[7] = {}, depth[7] = {};
@@ -53,8 +69,10 @@ SmkVideo& SmkVideo::operator=(SmkVideo&&) noexcept = default;
 
 int SmkVideo::width() const { return int(impl_->w); }
 int SmkVideo::height() const { return int(impl_->h); }
+YScaleMode SmkVideo::yScaleMode() const { return impl_->yscale; }
+int SmkVideo::displayHeight() const { return smkDisplayHeight(int(impl_->h), impl_->yscale); }
 long SmkVideo::frameCount() const { return long(impl_->frames); }
-double SmkVideo::fps() const { return impl_->usf > 0 ? 1e6 / impl_->usf : 0.0; }
+double SmkVideo::fps() const { return 1e6 / impl_->usf; }  // usf > 0 guaranteed at open
 std::optional<SmkVideo::AudioTrack> SmkVideo::audioTrack() const { return impl_->track; }
 
 bool SmkVideo::nextFrame() {
@@ -66,7 +84,10 @@ bool SmkVideo::nextFrame() {
     } else {
         r = smk_next(impl_->s);
     }
-    if (r == SMK_ERROR) {
+    // smk_first/smk_next return the library's `char`; SMK_ERROR is the int -1.
+    // Where `char` is unsigned (arm64/Apple Silicon) a bare `r == SMK_ERROR`
+    // promotes r to 255 and never matches, so fold the sentinel to char first.
+    if (r == static_cast<char>(SMK_ERROR)) {
         impl_->state = Impl::State::Done;
         throw std::runtime_error(impl_->name + ": smk decode error at frame " +
                                  std::to_string(impl_->decoded));

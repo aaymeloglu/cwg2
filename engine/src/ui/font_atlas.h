@@ -1,0 +1,107 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <string_view>
+#include <vector>
+
+#include "assets/indexed_image.h"
+#include "platform/framebuffer.h"
+
+namespace cwg2 {
+
+// One carved bitmap font: per-glyph rects and drawn widths sliced from a font
+// sheet (fonts.lbm / font5.lbm), plus a private copy of the sheet pixels to
+// blit from. Carving rules recovered from render_BuildFont (004d55c0) and the
+// width scanner FUN_004d5550 — see re/notes/fonts.md.
+//
+// Each FontAtlas owns a full copy of its source sheet so its glyph pointers
+// outlive the caller's IndexedImage — simple and lifetime-independent, at the
+// cost of ~300 KB per font. If many fonts ever materialize at once, the escape
+// hatch is a single shared immutable sheet the atlases index into.
+//
+// The game has two text draw paths and this class mirrors both:
+//   drawText / textWidth      → color-override path FUN_004d59c0 / FUN_004d5b70:
+//        every ink pixel (source index != 0) becomes one passed color; copies
+//        the measured glyphWidth; no kerning; advance = sum of glyph widths.
+//   drawTextPreserve /        → preserve-ink path FUN_004d5760 / FUN_004d5970:
+//     textWidthPreserve          ink pixels keep their baked sheet index; copies
+//        the full cell width; applies f/j/y italic kerning. This is the game's
+//        DEFAULT in-frame text path (message bar, reports, weapons panel).
+// Both leave index-0 pixels transparent. Inter-glyph spacing is baked into each
+// glyph's advance by the scanner (a +1px trailing gap), so spacing() is 0.
+class FontAtlas {
+public:
+    // A CarveSpec names one render_BuildFont invocation on a font sheet. Fields
+    // mirror that function's args (see re/notes/fonts.md); every shipped call
+    // passes primaryCol == 0. NOTE: carve() currently ignores extCol/extRow/
+    // kNoExtended — the accented-Latin-1 block is not carved in the port (the
+    // shell is ASCII-only; see re/notes/fonts.md). They are kept so a later
+    // stage that needs accented text can wire them up without a spec change.
+    struct CarveSpec {
+        int primaryCol;    // start column (x) of the printable-ASCII block
+        int primaryRow;    // start row (y) of the printable-ASCII block
+        int extCol;        // accented block start column, or kNoExtended (unused)
+        int extRow;        // accented block start row (unused; see note above)
+        int cellWidth;     // fixed cell width / max glyph advance
+        int cellHeight;    // glyph height and vertical stride
+        int lineAdvance;   // stored line-leading hint; unused by drawText
+        const char* name;  // documentation only
+    };
+
+    // extCol sentinel: no accented block (render_BuildFont's param_4 == -1).
+    static constexpr int kNoExtended = -1;
+
+    // First and last char codes of the printable-ASCII block (space..'~').
+    static constexpr unsigned char kFirstGlyph = 0x20;
+    static constexpr unsigned char kLastGlyph = 0x7e;
+
+    static FontAtlas carve(const IndexedImage& sheet, const CarveSpec& spec);
+
+    int height() const { return cellHeight_; }
+    int spacing() const { return 0; }  // advance gap is baked into glyph widths
+    int glyphWidth(unsigned char ch) const { return glyphs_[ch].width; }
+
+    // Advance of s under each draw path. textWidth is the plain sum of glyph
+    // widths (color-override path). textWidthPreserve subtracts the f/j/y
+    // kerning (preserve-ink path): 'f' -2, 'j' -1, 'y' -1 per occurrence,
+    // assuming the pen is past x=2 (true for any normal layout).
+    int textWidth(std::string_view s) const;
+    int textWidthPreserve(std::string_view s) const;
+
+    // Color-override draw (FUN_004d59c0): every ink pixel becomes `color`,
+    // background (index 0) stays transparent, copying the measured glyph width;
+    // no kerning. Pixels outside the framebuffer are clipped; unknown glyphs
+    // (width 0) draw nothing and advance nothing.
+    void drawText(IndexedFramebuffer& fb, int x, int y, std::string_view s,
+                  uint8_t color) const;
+
+    // Preserve-ink draw (FUN_004d5760), the game's default in-frame text path:
+    // ink pixels keep their baked sheet index (no recolor), copying the full
+    // cell; f/j/y are kerned 1px left before drawing (and 'f' 1px after) when
+    // the pen is past x=2. Background stays transparent; clipping and unknown-
+    // glyph handling as drawText.
+    void drawTextPreserve(IndexedFramebuffer& fb, int x, int y,
+                          std::string_view s) const;
+
+private:
+    struct Glyph {
+        int srcX = 0;    // top-left column in the sheet copy
+        int srcY = 0;    // top-left row in the sheet copy
+        int width = 0;   // measured advance; 0 = absent
+    };
+
+    int stride_ = 0;       // sheet row stride (== sheet width)
+    int cellWidth_ = 0;
+    int cellHeight_ = 0;
+    int lineAdvance_ = 0;
+    std::vector<uint8_t> sheet_;          // private copy of the source pixels
+    std::array<Glyph, 256> glyphs_{};     // indexed by char code
+};
+
+// The two general-purpose text fonts the menu shell uses, from FONTS.LBM
+// (g_FontSheetMain). Values + citations in re/notes/fonts.md.
+extern const FontAtlas::CarveSpec kMenuFontSpec;   // DAT_005f28d4, body/UI, h8
+extern const FontAtlas::CarveSpec kSmallFontSpec;  // DAT_005e0660, list, h9
+
+}  // namespace cwg2

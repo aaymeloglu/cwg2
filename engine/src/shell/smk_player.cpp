@@ -1,0 +1,165 @@
+#include "shell/smk_player.h"
+
+#include <SDL.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <memory>
+#include <vector>
+
+#include "assets/smk_video.h"
+#include "platform/audio_output.h"
+#include "platform/framebuffer.h"  // Color, packRgba
+#include "platform/sdl_raii.h"
+
+namespace cwg2 {
+
+uint64_t videoFrameDeadline(long framesShown, double msPerFrame, uint64_t startTick,
+                            uint64_t nowTick, long playedBytes, int bytesPerSec) {
+    if (bytesPerSec <= 0)
+        return startTick + uint64_t(double(framesShown) * msPerFrame);
+    const double playedMs = double(playedBytes) * 1000.0 / double(bytesPerSec);
+    const double wantMs = double(framesShown) * msPerFrame;
+    if (playedMs >= wantMs) return nowTick;  // audio already past this frame — show now
+    return nowTick + uint64_t(wantMs - playedMs);
+}
+
+namespace {
+
+// Aspect-preserving destination rect that fits vw×vh centered in the renderer's
+// output — letterboxes (bars) rather than stretching the movie.
+//
+// The dst must be sized in the coordinate space RenderCopy will interpret it in.
+// The shell sets a 640x480 logical size on this shared renderer (so its 640x480
+// framebuffer fills the HIGHDPI drawable and no green strip shows); while that is
+// set, RenderCopy scales the dst from LOGICAL coords up to the drawable. Sizing
+// off the physical output (SDL_GetRendererOutputSize) would then be rescaled a
+// second time and the movie would render at scale× and clip to the top-left. So
+// letterbox within the logical size when one is set, and fall back to the
+// physical output only when it isn't (RenderGetLogicalSize yields 0,0 — e.g. a
+// bare renderer with no logical size, as in tests).
+SDL_Rect letterbox(SDL_Renderer* renderer, int vw, int vh) {
+    int ow = 0, oh = 0;
+    SDL_RenderGetLogicalSize(renderer, &ow, &oh);
+    if (ow == 0 || oh == 0) SDL_GetRendererOutputSize(renderer, &ow, &oh);
+    const double s = std::min(double(ow) / vw, double(oh) / vh);
+    const int dw = int(vw * s), dh = int(vh * s);
+    return SDL_Rect{(ow - dw) / 2, (oh - dh) / 2, dw, dh};
+}
+
+}  // namespace
+
+SmkPlayResult playSmk(const std::filesystem::path& file, SDL_Renderer* renderer,
+                      std::function<bool()> pollSkip) {
+    SmkPlayResult result;
+
+    std::unique_ptr<SmkVideo> video;
+    try {
+        video = std::make_unique<SmkVideo>(file);
+    } catch (const std::exception& e) {
+        // Missing or corrupt: the intro tolerates it (av.md). Report, don't throw.
+        std::fprintf(stderr, "smk: %s — skipping\n", e.what());
+        result.fileMissing = true;
+        return result;
+    }
+
+    const int vw = video->width();
+    const int vh = video->height();        // stored height — the texture/pixel size
+    const int dh = video->displayHeight(); // presentation height (Y-scale honored)
+
+    sdl::TexturePtr texture;
+    SDL_Rect dst{};
+    if (renderer) {
+        texture = sdl::createStreamingTexture(renderer, vw, vh);
+        // Fit the DISPLAY size, not the stored size: SDL stretches the vh-tall
+        // texture into a dh-tall rect, applying the Smacker Y-doubling that the
+        // original honors (INTRO2 stored 400x148, shown 400x296 — without this
+        // it renders vertically squished, shellflow.md port bug 1).
+        dst = letterbox(renderer, vw, dh);
+        // Letterbox bars come from RenderClear, so pin the clear color to opaque
+        // black rather than inheriting whatever the ambient draw color was.
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    }
+
+    // Audio is optional: if the device won't open, fall back to wall-clock
+    // pacing (bytesPerSec stays 0) rather than aborting the movie.
+    std::unique_ptr<sdl::AudioOutput> audio;
+    int audioBytesPerSec = 0;
+    if (const auto t = video->audioTrack()) {
+        try {
+            audio = std::make_unique<sdl::AudioOutput>(t->sampleRate, t->channels,
+                                                       t->bitsPerSample);
+            audioBytesPerSec = t->sampleRate * t->channels * (t->bitsPerSample / 8);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "smk: audio unavailable (%s) — playing muted\n", e.what());
+        }
+    }
+
+    const double msPerFrame = 1000.0 / video->fps();
+    const uint64_t start = SDL_GetTicks64();
+    long audioQueued = 0;  // total bytes handed to the device, for the drain clock
+    long frame = 0;
+    std::vector<uint32_t> rgba;
+
+    while (video->nextFrame()) {
+        if (pollSkip && pollSkip()) {
+            result.skipped = true;
+            break;
+        }
+        if (audio) {
+            const auto pcm = video->takeAudio();
+            if (!pcm.empty()) {
+                audio->queue(pcm.data(), pcm.size());
+                audioQueued += long(pcm.size());
+            }
+            if (frame == 0) audio->pause(false);
+        }
+        if (renderer && texture) {
+            const auto pal = video->palette();
+            const uint8_t* px = video->pixels();
+            const size_t count = size_t(vw) * vh;
+            rgba.resize(count);
+            for (size_t i = 0; i < count; ++i) rgba[i] = packRgba(pal[px[i]]);
+            SDL_UpdateTexture(texture.get(), nullptr, rgba.data(), vw * 4);
+            SDL_RenderClear(renderer);
+            SDL_RenderCopy(renderer, texture.get(), nullptr, &dst);
+            SDL_RenderPresent(renderer);
+        }
+        ++frame;
+
+        const long playedBytes = audio ? audioQueued - long(audio->queuedBytes()) : 0;
+        const uint64_t target = videoFrameDeadline(frame, msPerFrame, start, SDL_GetTicks64(),
+                                                   playedBytes, audioBytesPerSec);
+        while (true) {  // pace to the deadline, checking for a skip as we wait
+            if (pollSkip && pollSkip()) {
+                result.skipped = true;
+                break;
+            }
+            const uint64_t now = SDL_GetTicks64();
+            if (now >= target) break;
+            SDL_Delay(Uint32(std::min<uint64_t>(target - now, 5)));
+        }
+        if (result.skipped) break;
+    }
+
+    // Let the last queued audio drain so a played-to-completion movie ends on
+    // sound, not silence. The drain stays skippable: pollSkip runs each pass so
+    // (a) the tail isn't unskippable, (b) a keypress here is consumed rather than
+    // left queued for the next movie's first pollSkip to eat, and (c) a stalled
+    // device can still be escaped. A skip cuts immediately (the device stops
+    // with the AudioOutput dtor). Because every playback path drains events
+    // through pollSkip, no stale event survives into a chained movie — so no
+    // separate entry-time flush is needed.
+    if (!result.skipped && audio) {
+        while (audio->queuedBytes() > 0) {
+            if (pollSkip && pollSkip()) {
+                result.skipped = true;
+                break;
+            }
+            SDL_Delay(20);
+        }
+    }
+    return result;
+}
+
+}  // namespace cwg2

@@ -1,0 +1,125 @@
+#pragma once
+
+#include <memory>
+#include <vector>
+
+#include "platform/framebuffer.h"
+
+namespace cwg2 {
+
+class WidgetStyle;
+class FontAtlas;
+
+struct Rect {
+    int x = 0, y = 0, w = 0, h = 0;
+    bool contains(int px, int py) const {
+        return px >= x && px < x + w && py >= y && py < y + h;
+    }
+};
+
+// Keyboard keys the shell cares about — decoupled from SDL keycodes; the app
+// loop translates. Extend only when a widget needs a key.
+enum class UiKey {
+    None, Tab, Enter, Escape, Space, Left, Right, Up, Down,
+    Home, End, PageUp, PageDown, Backspace, Delete, Char,
+};
+
+struct UiEvent {
+    enum Type { MouseMove, MouseDown, MouseUp, MouseWheel, KeyDown, TextChar } type;
+    int x = 0, y = 0;          // mouse events: framebuffer coordinates
+    // KeyDown key. Named `keycode` (not `key`) because the `key()` factory
+    // below shares the struct — a member and member function can't share a
+    // name in C++.
+    UiKey keycode = UiKey::None;
+    bool shift = false;
+    bool isDouble = false;     // MouseDown: double-click (SDL clicks>=2)
+    bool isRepeat = false;     // KeyDown: SDL key auto-repeat (held key)
+    char ch = 0;               // TextChar: printable ASCII
+    // MouseWheel notches along the vertical axis: SDL's wheel.y, +up / -down.
+    // Carried on (x,y) = the cursor position at the time (SDL wheel events have
+    // no position of their own; the app loop fills it from the mouse state) so a
+    // WidgetGroup can route the wheel to the widget under the cursor.
+    int wheel = 0;
+
+    static UiEvent mouseMove(int x, int y) { return {MouseMove, x, y}; }
+    static UiEvent mouseDown(int x, int y) { return {MouseDown, x, y}; }
+    static UiEvent mouseUp(int x, int y) { return {MouseUp, x, y}; }
+    static UiEvent mouseWheel(int x, int y, int wheel) {
+        UiEvent e{MouseWheel, x, y};
+        e.wheel = wheel;
+        return e;
+    }
+    static UiEvent key(UiKey k, bool shift = false, bool isRepeat = false) {
+        UiEvent e{KeyDown};
+        e.keycode = k;
+        e.shift = shift;
+        e.isRepeat = isRepeat;
+        return e;
+    }
+    static UiEvent text(char c) { UiEvent e{TextChar}; e.ch = c; return e; }
+};
+
+class Widget {
+public:
+    virtual ~Widget() = default;
+    Rect bounds;
+    int id = 0;                // control id from the dialog template, or 0
+    bool enabled = true, visible = true, focused = false;
+
+    virtual void render(IndexedFramebuffer&, const WidgetStyle&,
+                        const FontAtlas&) const = 0;
+    virtual bool handleEvent(const UiEvent&) { return false; }
+    // Whether Tab traversal and mouse-down may land focus here. Overrides MUST
+    // gate on `enabled && visible` (as the base case implicitly does by
+    // returning false): moveFocus trusts focusable() alone and never re-checks
+    // enabled/visible, so a widget returning a plain `true` would let Tab focus
+    // a disabled or hidden control.
+    virtual bool focusable() const { return false; }
+    // While true, the widget has drawn a transient overlay (e.g. an open combo
+    // dropdown) and the owning WidgetGroup routes EVERY event to it first until
+    // it goes false again — a modal capture. The group polls this after each
+    // dispatch, so a widget opens its overlay in handleEvent and simply reports
+    // isModal()==true; no back-pointer to the group is needed. Default: never
+    // modal.
+    virtual bool isModal() const { return false; }
+};
+
+// Owns widgets; dispatches events (hit-test + capture + focus) and renders
+// in add-order (later = on top). Mouse capture follows Win32 SetCapture
+// semantics: once a widget captures on MouseDown, later MouseMove/MouseUp route
+// to it via captured_ without re-checking visible/enabled, so capture survives
+// the captured widget being hidden or disabled mid-drag (it is cleared on
+// MouseUp).
+class WidgetGroup {
+public:
+    template <typename W>
+    W* add(std::unique_ptr<W> w) {
+        W* raw = w.get();
+        widgets_.push_back(std::move(w));
+        return raw;
+    }
+    bool handleEvent(const UiEvent& e);
+    void render(IndexedFramebuffer&, const WidgetStyle&, const FontAtlas&) const;
+    Widget* find(int id);
+    Widget* focused();
+    // Sets focus directly, deliberately bypassing focusable() — this is the
+    // programmatic default-focus path (a screen focusing its initial control),
+    // so the caller owns eligibility. Tab traversal, which does honor
+    // focusable(), goes through moveFocus instead. Pass nullptr to clear focus.
+    void setFocus(Widget* w);
+
+private:
+    // Topmost visible+enabled widget containing the point, or null. Searches
+    // in reverse add-order so the last-added (on top) widget wins overlaps.
+    Widget* hitTest(int x, int y) const;
+    void moveFocus(int direction);
+    std::vector<std::unique_ptr<Widget>> widgets_;
+    Widget* focused_ = nullptr;
+    Widget* captured_ = nullptr;
+    // Set when a dispatched widget reports isModal(); while non-null every event
+    // routes here first and normal hit-testing/capture is bypassed. Cleared the
+    // moment the widget stops being modal. See Widget::isModal.
+    Widget* modal_ = nullptr;
+};
+
+}  // namespace cwg2
