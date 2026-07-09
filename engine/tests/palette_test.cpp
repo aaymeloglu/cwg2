@@ -22,6 +22,21 @@ TEST_CASE("setMaster + applyTo installs all 256 entries") {
     REQUIRE(fb.palette(10).g == 245);
 }
 
+TEST_CASE("setMaster forces index 0 (the transparency color-key) to black") {
+    PaletteManager pm;
+    std::array<Color, 256> pal = ramp();
+    pal[0] = Color{0, 255, 0};  // pure-green WinG key as shipped in the art CMAPs
+    pm.setMaster(pal);
+    REQUIRE(pm.color(0).r == 0);
+    REQUIRE(pm.color(0).g == 0);
+    REQUIRE(pm.color(0).b == 0);
+    // A setRange patch that touches index 0 keeps it black.
+    std::array<Color, 256> other = pal;
+    other[0] = Color{0, 255, 0};
+    pm.setRange(other, 0, 4);
+    REQUIRE(pm.color(0).g == 0);
+}
+
 TEST_CASE("setRange patches only the start..start+count slice") {
     PaletteManager pm;
     pm.setMaster(ramp());

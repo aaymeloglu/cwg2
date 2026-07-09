@@ -4,12 +4,23 @@
 
 namespace cwg2 {
 
-void PaletteManager::setMaster(const std::array<Color, 256>& pal) { master_ = pal; }
+void PaletteManager::setMaster(const std::array<Color, 256>& pal) {
+    master_ = pal;
+    // Palette index 0 is the WinG transparency color-key (pure green 0,255,0 in
+    // the shipped art CMAPs). The original never displays it — sprites blit it
+    // as transparent, and full-screen backgrounds whose bottom rows are index-0
+    // padding (e.g. BACKDRP5) are covered by a status bar. Our port blits those
+    // backgrounds opaquely, so an uncovered index-0 region would show as literal
+    // green. Force it to black on install so it reads as the game's black
+    // margin, matching the original's on-screen result.
+    master_[0] = Color{0, 0, 0};
+}
 
 void PaletteManager::setRange(const std::array<Color, 256>& pal, int start, int count) {
     start = std::clamp(start, 0, 256);
     count = std::clamp(count, 0, 256 - start);
     for (int i = 0; i < count; ++i) master_[start + i] = pal[start + i];
+    if (start == 0 && count > 0) master_[0] = Color{0, 0, 0};  // keep the key black
 }
 
 void PaletteManager::cycleStep() {
