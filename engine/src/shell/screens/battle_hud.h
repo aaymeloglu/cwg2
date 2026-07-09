@@ -27,18 +27,33 @@ namespace cwg2 {
 // corrects BattleScreen's Task 10 placeholder, which blitted PANEL.LBM as a
 // best-effort guess.
 //
+// Leader name and org name are two INDEPENDENT text draws, not one
+// concatenated field -- FUN_0049aa30 (called once per repaint from
+// FUN_00478950, a separate pass from FUN_0049afd0's sub-element loop), see
+// battle_hud.cpp's kLeaderNameX/kOrgNameX citation. The 4th sub-element rect
+// FUN_0049afd0 dispatches (id 0x35b/0x35c) is a MODE/ORDERS icon
+// (FUN_0049af00, sprite_PutSprite over an unpinned frame table), not text --
+// an earlier reading of this task mistook it for the name/org rect; corrected
+// after spec review.
+//
 // Deferred to a Task 13 fidelity pass (documented, not silently dropped):
-// per-unit leader portraits (no corpus-pinned per-leader graphic id -- udt.md/
-// ldr.md's u11 candidate is unconfirmed), the figurine-strip sprites, the
-// unit's own terrain-thumbnail art, and the rifle/ammo number (no UDT field
-// pinned) -- FUN_0049afd0's own sub-draws for these bottom out several more
-// call layers deep (FUN_0049ba10/0049c080/0049d120/0049b890, each branching on
-// unit type) than this task's budget chased. The minimap's terrain layer is a
-// flat placeholder fill, not per-hex art, for the same reason (TileSet exposes
-// no per-tile average-color accessor yet) -- but WHICH approach the original
-// uses (procedural per-hex, not an .OVW blit) is resolved: DRLOverviewWindow-
-// Class's own CreateWindow record sizes itself from the map's hex count
-// (mapCols*3+2 x mapRows*3+12), which only makes sense for a per-hex render.
+// the mode/orders icon above, per-unit leader portraits (no corpus-pinned
+// per-leader graphic id -- udt.md/ldr.md's u11 candidate is unconfirmed), the
+// figurine-strip sprites, the unit's own terrain-thumbnail art, and the
+// rifle/ammo number (no UDT field pinned) -- FUN_0049afd0's own sub-draws for
+// these bottom out several more call layers deep (FUN_0049ba10/0049c080/
+// 0049d120/0049b890, each branching on unit type) than this task's budget
+// chased. Also deferred: the g_CurrentPlayer==1 (Union turn) button-strip
+// REORDER that ui_RegisterUiWindows' own record table specifies (TurnDisplay
+// swaps to the left, ButtonBar1/2 to the right) -- this port renders the
+// Confederate-turn layout unconditionally for both sides; see battle_hud.cpp
+// for why the reorder isn't a contained change with the art currently
+// identified. The minimap's terrain layer is a flat placeholder fill, not
+// per-hex art, for the same reason (TileSet exposes no per-tile average-color
+// accessor yet) -- but WHICH approach the original uses (procedural per-hex,
+// not an .OVW blit) is resolved: DRLOverviewWindowClass's own CreateWindow
+// record sizes itself from the map's hex count (mapCols*3+2 x mapRows*3+12),
+// which only makes sense for a per-hex render.
 class BattleHud {
 public:
     BattleHud() = default;

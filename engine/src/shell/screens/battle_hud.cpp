@@ -17,13 +17,16 @@ namespace {
 // --- Bottom-bar geometry -----------------------------------------------
 // CODE-EXACT, ui_RegisterUiWindows (00440270) case 0x3a0/0x3a1's CreateWindow
 // record table (dword-indexed at DAT_005f44ec[slot*0x12 + field]; field 2/3/
-// 4/5 = x/y/w/h). DAT_005f4de8 (added to every one of these y's) is a bottom-
-// bar vertical-origin global whose own initializer wasn't chased this task;
-// treated as 0 (fullscreen battle, no separate window chrome) -- the
-// resulting bar occupies y=365..480 = 115px = ~24% of 480, matching
-// battlefield.md's "~1/5 screen height" exactly, which is the cross-check
-// that this assumption is right.
-constexpr int kBarY = 365;               // DAT_005f4de8 + 0x16d
+// 4/5 = x/y/w/h). DAT_005f4de8 (added to every one of these y's) is NOT an
+// unchased mystery: FUN_004d2d10 (ButtonBar2's own "Toggle the Menu Bar"
+// handler) sets it to -GetSystemMetrics(SM_CYMENU) when the menu bar is
+// hidden, 0 when shown; FUN_0049f370 (battle-start init) zeros it
+// unconditionally. Menu-bar toggling isn't wired up in this port (button 4 is
+// inert, Stage 5), so 0 -- menu shown, the FUN_0049f370 start state -- is
+// correct here, not just a placeholder. Cross-check: the resulting bar
+// occupies y=365..480 = 115px = ~24% of 480, matching battlefield.md's
+// "~1/5 screen height".
+constexpr int kBarY = 365;               // DAT_005f4de8(=0) + 0x16d
 constexpr int kPanelH = 74;              // Unit1/Unit2 h
 constexpr int kBarH = 480 - kBarY;       // panels + button row + wood margin
 
@@ -63,6 +66,22 @@ constexpr Rect kTurnGroup[4] = {{451, kButtonStripY, 48, kButtonStripH},
                                 {547, kButtonStripY, 48, kButtonStripH},
                                 {595, kButtonStripY, 50, kButtonStripH}};
 
+// KNOWN, NOT IMPLEMENTED DIVERGENCE: the above is g_CurrentPlayer==0's
+// (Confederate turn's) x-order only. ui_RegisterUiWindows' g_CurrentPlayer==1
+// branch (the `else` half of the same switch case) REORDERS the whole strip
+// -- a structural mirror, not a recolor: TurnDisplay moves to x=3,w=0xbf=191;
+// MessageBar stays at x=194 (only its width nudges 257->256, noise);
+// ButtonBar1 moves to x=450,w=111 (same width, same 3 buttons); ButtonBar2
+// moves to x=561,w=80. Reproducing this needs the button-strip's icon-bearing
+// art relocated along with the rects -- SCRNPART.LBM's own two candidate
+// source rows are NOT a ready-made side-mirror for it (see kStripSrcY's
+// citation below), and decomposing the row into per-group sub-blits with
+// confidence wasn't done this task. Union is reachable today (the select
+// screen's flag), so this is a real, live gap, not a hypothetical one --
+// Task 13 should either chase the sub-blit split or confirm a different art
+// source. This port renders the g_CurrentPlayer==0 layout unconditionally,
+// for both sides.
+
 // battlefield.md's verbatim hint table; index 5 (the flag) has none.
 constexpr const char* kHints[BattleHud::kButtonCount] = {
     "Dig-in and Resupply this unit",
@@ -84,24 +103,57 @@ constexpr const char* kHints[BattleHud::kButtonCount] = {
 // dispatch. Right-panel offsets are NOT a mirror of the left (portrait: x=6
 // vs x=19, stat: x=77 vs x=90, etc. -- a consistent +13px shift whose cause
 // wasn't chased; recorded as-is, both sides code-exact independently.
+//
+// CORRECTED (spec review): the 4th rect (id 0x35b/0x35c) is NOT the name/org
+// text -- FUN_0049afd0's own dispatch for that id calls FUN_0049af00, which
+// draws a MODE/ORDERS icon (sprite_PutSprite over one of six candidate frames
+// selected by input_GetSelectedUnitMode() -- DAT_004f2dd8/dd0/dd4/de0/de4/
+// de8), not text. That icon sheet isn't pinned (Task 13 flag, same tolerance
+// as the portrait/figurine/terrain-thumbnail art below) so this rect gets a
+// frame only, like the other deferred-art slots.
 struct PanelLayout {
-    Rect portrait, stat, terrainThumb, nameOrg;
+    Rect portrait, stat, terrainThumb, modeIcon;
 };
 constexpr PanelLayout kLeftLayout{{6, 4, 69, 58}, {77, 3, 145, 60}, {226, 4, 75, 34}, {228, 38, 74, 25}};
 constexpr PanelLayout kRightLayout{{19, 4, 69, 58}, {90, 3, 145, 60}, {239, 4, 75, 34}, {241, 38, 74, 25}};
+
+// Leader name / org name text ORIGINS (not rects -- FUN_004d5760, the
+// preserve-ink text draw, takes no width). CODE-EXACT, FUN_0049aa30 (called
+// once per repaint from FUN_00478950, separately from FUN_0049afd0's
+// sub-element loop above -- a distinct draw pass, which is why id 0x35b/
+// 0x35c above is a red herring for this). Two FUN_004d5760 calls per side:
+// the first at (local_d4,0x3f)=(7,63)/(20,63), drawing `iVar3+4` where iVar3
+// is FUN_0044b7a0(unitIdx)'s own leader-lookup result (a rank-table row
+// instead, offset +4, if a display-mode toggle DAT_005286c8==2 -- that
+// toggle isn't modeled here, this port always takes the leader-name branch);
+// the second at (local_cc,0x3f)=(113,63)/(126,63), drawing
+// `g_UnitDataTable[unitIdx].unk_0x4 + 8` (or +0x30 if another toggle
+// DAT_005286d4==2, also not modeled) -- the unit's own org name. Two
+// INDEPENDENT strings at two INDEPENDENT origins, not one concatenated
+// field: the earlier "P.G.T. BeauregardPotomac Army" reading (zero
+// separator) was an artifact of that specific pair's leader name being long
+// enough to visually reach the org text's own x origin -- 17-battle-two-
+// panels-vpflag.png shows "Nathan Evans" / "Evans' Brigade" with a real gap.
+constexpr int kLeaderNameX[2] = {7, 20};
+constexpr int kOrgNameX[2] = {113, 126};
+constexpr int kNameY = 63;
 
 Rect offsetBy(const Rect& r, int dx, int dy) { return {r.x + dx, r.y + dy, r.w, r.h}; }
 
 // --- SCRNPART.LBM source regions ----------------------------------------
 // Pixel-dumped (loadLbm + a hand connected-component/row-run scan, this
 // task's own version of the FULL_A.LBM method briefing_screen.cpp cites):
-// two near-identical pre-composed 640-wide button-strip rows live at source
-// y=418-439 and y=450-471. Row 1 bakes a RED/white (Confederate) flag icon
-// into its TurnDisplay group; row 2 the presumed Union counterpart -- picked
-// by model.playerSide (Stage 5 has no AI turn to make g_CurrentPlayer diverge
-// from it). NOT verified against a live Union-side capture (the oracle
-// session only played Confederate) -- Task 13 flag.
-constexpr int kStripSrcY[2] = {418, 450};
+// two pre-composed 640-wide button-strip rows live at source y=418-439 and
+// y=450-471. CORRECTED (spec review): these are NOT a Confederate/Union
+// side-mirror -- a pixel diff of the two rows is byte-identical from x≈110
+// on, differing only in ButtonBar1's icon zone (x≈3-108). A genuine side
+// mirror would move the flag/TurnDisplay group too (see the Union-reorder
+// note above), which this diff rules out; the real explanation (a UI toggle
+// state -- menu-bar shown/hidden is the leading candidate, given
+// DAT_005f4de8's own role above, but not confirmed) wasn't chased. This port
+// uses row 1 (y=418) unconditionally, for both sides -- Task 13 should
+// confirm what row 2 actually represents before using it for anything.
+constexpr int kStripSrcY = 418;
 
 // Colors sampled directly from SCRNPART.LBM's own pixel data (a scratch dump,
 // this task) so every literal below is guaranteed to be a real, in-palette
@@ -248,13 +300,12 @@ void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleMode
     fillRect(fb, panelRect(0).x, panelRect(0).y, panelRect(0).w, panelRect(0).h, kWoodFillIndex);
     fillRect(fb, panelRect(1).x, panelRect(1).y, panelRect(1).w, panelRect(1).h, kWoodFillIndex);
 
-    // Button strip: the real pre-composed SCRNPART.LBM row for whichever side
-    // is acting (see kStripSrcY's citation); a flat wood fallback if the
-    // sheet didn't load, matching every other optional-art screen's
-    // tolerance.
-    const int stripSrcY = kStripSrcY[model.playerSide == 1 ? 1 : 0];
+    // Button strip: the real pre-composed SCRNPART.LBM row, g_CurrentPlayer==0
+    // layout only for both sides (see the Union-reorder note and kStripSrcY's
+    // citation above); a flat wood fallback if the sheet didn't load,
+    // matching every other optional-art screen's tolerance.
     if (sheetLoaded_) {
-        blitImageRect(fb, sheet_, 0, stripSrcY, 640, kButtonStripH, 0, kButtonStripY);
+        blitImageRect(fb, sheet_, 0, kStripSrcY, 640, kButtonStripH, 0, kButtonStripY);
     } else {
         fillRect(fb, 0, kButtonStripY, 640, kButtonStripH, kWoodFillIndex);
     }
@@ -275,17 +326,17 @@ void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleMode
             const PanelLayout& layout = side == 0 ? kLeftLayout : kRightLayout;
             const Rect panel = panelRect(side);
 
-            // Leader name + org text, directly concatenated with NO
-            // separator glyph -- battlefield.md, confirmed against the oracle
-            // pixel-for-pixel ("P.G.T. BeauregardPotomac Army", "Nathan
-            // EvansEvans' Brigade": no space, no punctuation between the two).
-            std::string nameOrg;
+            // Leader name and org name: two INDEPENDENT text draws at their
+            // own pinned origins (FUN_0049aa30 -- see kLeaderNameX/kOrgNameX's
+            // citation above), not one concatenated field.
             const int leaderIdx = roster.leaderIndex(unit);
-            if (leaderIdx >= 0) nameOrg += roster.leaders[size_t(leaderIdx)].name;
+            if (leaderIdx >= 0)
+                font->drawTextPreserve(fb, panel.x + kLeaderNameX[side], panel.y + kNameY,
+                                       roster.leaders[size_t(leaderIdx)].name);
             const int orgIdx = roster.orgIndex(unit);
-            if (orgIdx >= 0) nameOrg += roster.orgs[size_t(orgIdx)].name;
-            const Rect nameOrgRect = offsetBy(layout.nameOrg, panel.x, panel.y);
-            font->drawTextPreserve(fb, nameOrgRect.x, nameOrgRect.y, nameOrg);
+            if (orgIdx >= 0)
+                font->drawTextPreserve(fb, panel.x + kOrgNameX[side], panel.y + kNameY,
+                                       roster.orgs[size_t(orgIdx)].name);
 
             // Boot (movement) number -- rifle/ammo number deferred (no
             // corpus-pinned UDT field; see class doc).
@@ -300,11 +351,14 @@ void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleMode
                                     strengthBox.y + strengthBox.h / 2 - font->height() / 2,
                                     std::to_string(unit.men), kInkGold);
 
-            // Portrait/terrain-thumbnail plates: frame only (art deferred).
+            // Portrait/terrain-thumbnail/mode-icon plates: frame only (art
+            // deferred -- see PanelLayout's and modeIcon's own citations).
             const Rect portraitRect = offsetBy(layout.portrait, panel.x, panel.y);
             drawFrame(fb, portraitRect.x, portraitRect.y, portraitRect.w, portraitRect.h, kInkGold);
             const Rect thumbRect = offsetBy(layout.terrainThumb, panel.x, panel.y);
             drawFrame(fb, thumbRect.x, thumbRect.y, thumbRect.w, thumbRect.h, kInkGold);
+            const Rect modeIconRect = offsetBy(layout.modeIcon, panel.x, panel.y);
+            drawFrame(fb, modeIconRect.x, modeIconRect.y, modeIconRect.w, modeIconRect.h, kInkGold);
         }
     }
 
@@ -317,12 +371,12 @@ void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleMode
         ctx.style.drawButtonFace(fb, titleBar, /*pressed=*/false, /*focused=*/false, /*enabled=*/true);
     }
     if (font && ctx.menuFont) {
-        // Title = the .MPF description upper-cased (battlefield.md); the
-        // model doesn't currently carry the raw .MPF description text (only
-        // the parsed MapInfo fields -- Task 13 flag if a title is wanted
-        // pixel-exact), so this draws the scenario's own name as a
-        // placeholder title, upper-cased the same way.
-        std::string title = model.set.info.fullName;
+        // Title = the .MPF description upper-cased (battlefield.md;
+        // docs/formats/mpf.md's own field table: "overview-map title, shown
+        // over the Overview Map in-game" -- this IS the minimap title
+        // verbatim, not a stand-in). MapInfo::description carries it
+        // (gamedata/scenario.h) -- model.set.map.info.description.
+        std::string title = model.set.map.info.description;
         for (char& c : title) c = char(std::toupper(uint8_t(c)));
         ctx.menuFont->drawText(fb, titleBar.x + 4, titleBar.y + 2, title, ctx.style.selectedTextColor());
     }

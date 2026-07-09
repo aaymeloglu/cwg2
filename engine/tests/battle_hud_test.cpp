@@ -193,7 +193,12 @@ TEST_CASE("buttonHint returns battlefield.md's verbatim table; the flag (index 5
     CHECK(std::string(BattleHud::buttonHint(8)) == "End This Turn");
 }
 
-TEST_CASE("render blits the real SCRNPART button-strip row for the acting side", "[battle_hud]") {
+TEST_CASE("render blits the real SCRNPART button-strip row -- fixed layout for both sides",
+         "[battle_hud]") {
+    // KNOWN, NOT IMPLEMENTED DIVERGENCE (spec review): the original reorders
+    // the whole strip for g_CurrentPlayer==1 (battle_hud.cpp's citation on
+    // kTurnGroup); this port renders the g_CurrentPlayer==0 layout for both
+    // sides, so both models below must produce the SAME strip content.
     Harness h;
     BattleHud hud;
     hud.load(h.ctx.paths);
@@ -210,10 +215,10 @@ TEST_CASE("render blits the real SCRNPART button-strip row for the acting side",
     BattleModel unionM = makeModel(/*side=*/1, {});
     IndexedFramebuffer fb2;
     hud.render(h.ctx, fb2, unionM, cam);
-    CHECK(fb2.pixel(50, 440) == kSide1StripFill);
+    CHECK(fb2.pixel(50, 440) == kSide0StripFill);
 }
 
-TEST_CASE("left panel shows leader name + org text at the pinned origin", "[battle_hud]") {
+TEST_CASE("left panel shows leader name and org name as two independent text draws", "[battle_hud]") {
     Harness h;
     BattleHud hud;
     hud.load(h.ctx.paths);
@@ -227,19 +232,26 @@ TEST_CASE("left panel shows leader name + org text at the pinned origin", "[batt
     ldr.name = "Beauregard";
     OrgRecord org;
     org.id = 1;
-    org.name = "PotomacArmy";
+    org.name = "Potomac Army";
     BattleModel m = makeModel(0, {u}, {ldr}, {org});
     hud.noteSelection(0, 0);
 
     IndexedFramebuffer fb;
     hud.render(h.ctx, fb, m, cam);
 
-    // Left panel's nameOrg rect: panelRect(0) origin {0,365} + the left
-    // sub-layout's {228,38,74,25} (both CODE-EXACT, battle_hud.cpp).
-    CHECK(rectHasIndex(fb, 228, 403, 74, 25, kFontInk));
-    // Right panel has no selection yet -- its nameOrg rect ({241,38,74,25}
-    // offset by panelRect(1)'s {320,365}) must stay untouched.
-    CHECK_FALSE(rectHasIndex(fb, 561, 403, 74, 25, kFontInk));
+    // Leader name / org name origins, CODE-EXACT (FUN_0049aa30, see
+    // battle_hud.cpp's kLeaderNameX/kOrgNameX citation): left panel's
+    // (7,63)/(113,63) offset by panelRect(0)'s {0,365} -> (7,428)/(113,428).
+    CHECK(rectHasIndex(fb, 7, 428, 20, 8, kFontInk));
+    CHECK(rectHasIndex(fb, 113, 428, 20, 8, kFontInk));
+    // The OLD (wrong) reading treated {228,38,74,25} as one concatenated
+    // nameOrg rect -- that id (0x35b) is actually the mode/orders icon slot,
+    // which this port leaves frame-only (kInkGold border, no text ink).
+    CHECK_FALSE(rectHasIndex(fb, 228, 403, 74, 25, kFontInk));
+    // Right panel has no selection yet -- its name/org origins ((20,63)/
+    // (126,63) offset by panelRect(1)'s {320,365}) must stay untouched.
+    CHECK_FALSE(rectHasIndex(fb, 340, 428, 20, 8, kFontInk));
+    CHECK_FALSE(rectHasIndex(fb, 446, 428, 20, 8, kFontInk));
 }
 
 TEST_CASE("boot number is movePoints; strength number is men, boxed", "[battle_hud]") {
@@ -300,8 +312,11 @@ TEST_CASE("right panel fills independently when a Union unit is selected; left p
 
     IndexedFramebuffer fb;
     hud.render(h.ctx, fb, m, cam);
-    CHECK(rectHasIndex(fb, 228, 403, 74, 25, kFontInk));    // left, still filled
-    CHECK(rectHasIndex(fb, 561, 403, 74, 25, kFontInk));    // right, now filled too
+    // Leader-name origins: left (7,428) offset by panelRect(0); right
+    // (320+20,428) offset by panelRect(1) -- both CODE-EXACT, see the
+    // previous test's citation.
+    CHECK(rectHasIndex(fb, 7, 428, 20, 8, kFontInk));    // left, still filled
+    CHECK(rectHasIndex(fb, 340, 428, 20, 8, kFontInk));  // right, now filled too
 }
 
 TEST_CASE("message strip renders the hovered button's hint", "[battle_hud]") {
