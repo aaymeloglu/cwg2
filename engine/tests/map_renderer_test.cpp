@@ -516,6 +516,39 @@ TEST_CASE("renderUnits: hex outlines — blue at-rest friendly, white selected f
     REQUIRE(fb2.pixel(p21.x + 2, p21.y + 2) == 0);
 }
 
+TEST_CASE("renderUnits: a selected unit with an attached org draws the selected-org-marker variant, not the plain one") {
+    // 004d9180:88-107 — when the attached-org unit is also the selected one,
+    // the selected-variant single cell (g_UnitOrgMarkerSelected) is drawn
+    // instead of the side/pos-indexed orgMarker table (Task 9's
+    // MapBitsSet::orgMarkerSelected(), added for exactly this branch).
+    IndexedImage mapBitsSheet = blankSheet(640, 480);
+    mapBitsSheet.pixels[420 * 640 + 280] = 1;  // orgMarkerSelected() rect(280,420,70,60), local(0,0)
+    mapBitsSheet.pixels[0 * 640 + 0] = 2;      // orgMarker(0,0) rect(0,0,70,60), local(0,0)
+    MapBitsSet mapBits = MapBitsSet::forTest(std::move(mapBitsSheet));
+    UnitSpriteSet sprites = blankUnitSprites();
+    UnitChromeSet chrome = blankChrome();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    ScenarioSet set = makeRosterSet(
+        {makeUnit(1, /*side=*/0, 1, 0, /*unitTypeId=*/1, 50, 50, /*attachedOrgId=*/555)});
+    BattleModel model{std::move(set)};
+    model.night = false;
+    model.selectedUnit = 0;  // the roster's only unit
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY pos = hexToScreen(cam, 1, 0);
+    REQUIRE(fb.pixel(pos.x, pos.y) == 1);  // the selected variant drew, not the plain one
+}
+
 TEST_CASE("renderUnits: dug-in unit draws the entrenchment (shovel) marker") {
     IndexedImage mapBitsSheet = blankSheet(640, 480);
     // dugInMarker(side=0, occ=0) -> cellX=2, cellY=0 -> rect(140,0,70,60).

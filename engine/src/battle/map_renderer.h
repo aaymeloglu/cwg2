@@ -7,6 +7,7 @@
 #include "battle/battle_model.h"
 #include "battle/camera.h"
 #include "battle/cell_ref.h"
+#include "battle/hex_geometry.h"
 #include "battle/map_bits.h"
 #include "battle/modifier_cells.h"
 #include "battle/tile_set.h"
@@ -84,12 +85,31 @@ public:
     void renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model) const;
 
 private:
+    // One occupant's full marker stack (figure/counter -> org marker ->
+    // stack pips -> dug-in marker -> hex-outline chrome), matching
+    // sprite_DrawUnit's (004d9180) per-unit sub-draw order — see
+    // map_renderer.cpp for the citations behind each step. `occCount`/
+    // `state` are the hex-level values renderUnits already computed (every
+    // occupant of the same hex shares them); `pos` is the hex's own screen
+    // origin every layer draws at unmodified.
+    void drawOccupant(IndexedFramebuffer& fb, const BattleModel& model, int unitIdx, int occCount,
+                      int state, ScreenXY pos) const;
+
     const TileSet* tiles_;
     const ModifierCells* mods_;
     const UnitSpriteSet* sprites_;
     const MapBitsSet* mapBits_;
     const UnitChromeSet* chrome_;
     const SpreadTable* unitTypes_;
+
+    // The 4 UNITTYPE.TXT column indices renderUnits reads per occupant per
+    // frame, resolved once against unitTypes at construction (quality
+    // review: SpreadTable::columnIndex linearly scans the header with
+    // case-insensitive compares on every cellInt call — too hot a path for
+    // that per unit per frame). -1 means the column wasn't found; renderUnits
+    // degrades that to "can't resolve this decoration" rather than crashing,
+    // the same tolerance a bad tileId gets in renderTerrain.
+    int gfxIdCol_ = -1, unitClassCol_ = -1, stackCol_ = -1, sizesGateCol_ = -1;
 };
 
 }  // namespace cwg2
