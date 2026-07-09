@@ -500,10 +500,16 @@ river+bridge terrain art directly underneath the label text (screenshotted
 during this session, not committed). No stagger/parity/label-offset bug
 found. Verdict: **MATCH**, no code change.
 
-**CAMERA CENTRING (`kCenterX`/`kCenterY`) — PARTIAL (Task 13 Step 1.5,
-Ghidra decomp session, 2026-07-09).** The centring formula and constants
-are now code-exact; they do NOT reconcile the "Lookout Hill" puzzle below,
-which still needs the live session.
+**CAMERA CENTRING — IMPLEMENTED (Task 13 Step 1.5 pin; ported commit 88347a1).**
+The centring formula and constants are code-exact and now landed in
+`BattleScreen::centerCameraOnFirstPlayerUnit()` (`battle_screen.cpp`):
+`scrollTo(col - 6, row - 3)`, the `kHalfSpanX=13`/`kHalfSpanY=7` constants
+this section derives below. They do NOT reconcile the "Lookout Hill" puzzle
+further down — that mismatch is UNCHANGED and still needs the live session;
+the port implements the disassembly-verified formula regardless (see that
+paragraph's own note, kept intact). `camera.cpp`'s separate `kCenterX`/
+`kCenterY` constants (a different, still-zero screen-origin bias, not this
+formula) were NOT touched — see this task's report for why.
 
 *Selection + camera call chain, disassembly-verified.* The auto-select/
 auto-centre code the oracle exercises is `state_AdvanceTurnCampaign`
@@ -561,8 +567,8 @@ Confederate, the first org matching `side==0` has a class-4 unit — id 1003
 `.ORG`-table-order org matching the player's side, then its
 highest-priority-class member (class 4 preferred, falling through
 11/12/{7,8,9,10}/2/3/6/5/1)" — not "first roster-order unit of the matching
-side," which is what it does today. Not implemented this task (notes-only
-scope) — flagged for the Task 13 PR.
+side," which is what it did before this fix. **IMPLEMENTED, commit 88347a1**
+(the Task 13 PR itself) — see the IMPLEMENTED pin above.
 
 *Centring formula — RESOLVED (code-exact), but insufficient to explain the
 Lookout Hill capture.* `FUN_004b7660(hexId, unitIdx)` (`004b7660.c`):
@@ -685,12 +691,24 @@ Evidence chain:
     there. Recorded for completeness only; do not treat as a second
     confirmed instance of the camera-centring mystery.
 
-**SELECTION LOGIC — ANSWERED (Task 13 Step 1.5).** Full rule, disassembly
-evidence, and the exact port fix needed are recorded in the CAMERA CENTRING
-entry above (same `state_AdvanceTurnCampaign`/`FUN_00449cb0` call chain
-covers both questions) — short version: "the first `.ORG`-table-order org
-matching the acting side, then its highest-`UNITTYPE.TXT`-class-4-priority
-member," not roster/file order. Original Step 1 writeup kept below for the
+**SELECTION LOGIC — IMPLEMENTED (Task 13 Step 1.5 pin; ported commit
+88347a1).** Full rule, disassembly evidence, and the exact port fix are
+recorded in the CAMERA CENTRING entry above (same
+`state_AdvanceTurnCampaign`/`FUN_00449cb0` call chain covers both
+questions) — short version: "the first `.ORG`-table-order org matching the
+acting side, then its highest-`UNITTYPE.TXT`-class-priority member," not
+roster/file order. `BattleScreen::findFirstPlayerUnit()` now implements
+this (`battle_screen.cpp`), with ONE pinned deviation from the literal
+disassembly: the outer echelon filter (Corps vs. Division, driven at the
+real address by `DAT_004ec18c`) is fixed to Corps level unconditionally
+rather than reading that global, because `DAT_004ec18c` turns out to be a
+SCENARIO-EDITOR-only UI setting (`ui_ScenEditDlgProc`'s "down to regiment
+level" checkbox, `FUN_00471310`) that no code on the real battle-load path
+ever writes — its raw static value (0) would algebraically select Division
+level, which a direct BULL1.ORG/BULL1.UDT check rules out for the pinned
+oracle outcome (unit 1003 "Potomac Army" fails the Division-level ancestry
+test and only matches at Corps level). See `findFirstPlayerUnit()`'s own
+citation for the full argument. Original Step 1 writeup kept below for the
 evidence chain.
 
 **SELECTION LOGIC — confirmed bug, fix deferred [Step 1 original writeup].**
@@ -709,9 +727,12 @@ via Ghidra this task (out of Step 1's pixel-diff budget) — **not fixed**;
 flagging `findFirstPlayerUnit()` as needing a Task 10/11-style RE pass
 before the PR, or explicit confirmation from the live session.
 
-**STRENGTH NUMBER — ANSWERED (Task 13 Step 1.5, Ghidra decomp session,
-2026-07-09).** The panel's boxed strength number is a real per-unit
-formula, verified exact against all five corpus pairs below.
+**STRENGTH NUMBER — IMPLEMENTED (Task 13 Step 1.5 pin; ported commit
+88347a1).** The panel's boxed strength number is a real per-unit formula,
+verified exact against all five corpus pairs below, and now landed as
+`displayedStrength()` (`battle_hud.h`/`.cpp`), called from `render()` in
+place of the old `std::to_string(unit.men)`. `UnitRecord::u7`/`u8` (.UDT
+fields 7/8) are promoted to typed columns (`roster.h`/`.cpp`) to feed it.
 
 *Painter located*: `FUN_0049d120` (`unitbox.c`, dispatches on the panel
 sub-element message id `0x34b`/`0x34e`, inside Task 11's already-pinned
@@ -771,8 +792,8 @@ disassembly, not curve-fit to the data).
 **Port fix**: `battle_hud.cpp:363`'s `std::to_string(unit.men)` needs
 replacing with `round(((u7*0.75+25)*0.01) * ((u8*0.75+25)*0.01) * unit.men)`.
 Needs `UnitRecord`'s columns 7/8 (currently unpromoted `u7`/`u8` per
-`udt.md`) plumbed through to the port's roster type — not done this task
-(notes-only scope); flagged for the Task 13 PR.
+`udt.md`) plumbed through to the port's roster type. **IMPLEMENTED, commit
+88347a1** (the Task 13 PR itself) — see the IMPLEMENTED pin above.
 
 **STRENGTH NUMBER — corrects this doc's own earlier claim [Step 1 original
 writeup, ratio table kept below — the "not a simple multiplier" framing was
@@ -878,16 +899,20 @@ capture is wanted before the PR.
   `FUN_004497e0`/`FUN_00449950`-adjacent code loads that wasn't chased this
   task. The port draws a procedural arrow + plain "start" label instead of
   the real sprites.
-- **Centring constants for Camera (`kCenterX`/`kCenterY`): STILL UNRESOLVED
-  after Task 13 Step 1 — see "CAMERA CENTRING" finding above.** Not a
-  simple constant; the original's initial-camera algorithm itself is in
-  question. Live-session probe needed (Step 2) before any fix.
-- **`BattleScreen::findFirstPlayerUnit()` selects the wrong unit — see
-  "SELECTION LOGIC" finding above.** Confirmed via the oracle; exact
-  original rule (HQ-class unit? something else?) not yet chased.
-- **Bottom-panel boxed strength number is NOT raw `.UDT` men — see
-  "STRENGTH NUMBER" finding above**, corrects this doc's own Task 11 claim.
-  Formula unknown; `battle_hud.cpp` still draws raw `men`.
+- **Camera centring: IMPLEMENTED, commit 88347a1 — see "CAMERA CENTRING"
+  finding above.** `scrollTo(col-6, row-3)`, code-exact from
+  `FUN_004b7660`/`render_ClampViewport`. The "Lookout Hill" capture-vs-
+  formula mismatch this section also documents is STILL UNRESOLVED — the
+  live-session probe (Step 2) is still needed for THAT, independent of the
+  formula fix landing.
+- **`BattleScreen::findFirstPlayerUnit()`: IMPLEMENTED, commit 88347a1 —
+  see "SELECTION LOGIC" finding above.** Org/class-priority scan per
+  `FUN_00449cb0`, with the `DAT_004ec18c` echelon-filter deviation
+  documented in the port fix's own citation (that global is a scenario-
+  editor-only setting, fixed to Corps level in the port).
+- **Bottom-panel boxed strength number: IMPLEMENTED, commit 88347a1 — see
+  "STRENGTH NUMBER" finding above.** `displayedStrength()` now draws
+  `round(f(u7)*f(u8)*men)`, not raw `men`.
 - Terrain stipple/dither patterns visible over open ground in several shots
   (e.g. 16/18): confirm whether that is map art (overlay tiles) or a wine
   rendering artifact — compare against our own TileSet render at Task 7.
