@@ -45,11 +45,20 @@ cases — **wrong**. `0x3dd` routes (`ui_GenericPanelWndProc` `0042c660`) to
 `ui_GeneralsWndProc` (`0042c8b0`), which loads `reinfrpt.lbm` and draws its
 two portraits **side by side** at `(0x1e6,0x96)`/`(0x21a,0x96)` — a mid-battle
 **Reinforcements Report** (the "Go to the Command Tent" button), unrelated to
-the briefing. Chasing the real flow instead: ScenarioSelect's START (`FUN_
-00449030`, phase `0x3e0`/`0x3e2`'s own `WM_COMMAND` id 3 handler) calls `FUN_
-004ddca0` on the FIRST click (stages the next battle, no phase change), and
-`FUN_0042c4a0` (→ `save_ReadScnFile` + `state_ChangePhase(0x3a0)`=Battle) only
-on a SECOND. The briefing is `FUN_00449030`'s own overlay window (a
+the briefing. Chasing the real flow instead, it's two DIFFERENT call sites,
+not one function gated twice: the scenario list's own START (traced up
+through `FUN_004589c0` → `FUN_004dde50` → `FUN_004ddc30`) stages the next
+battle (`campaign_SetupNextBattle`) then calls `state_ChangePhase(0x3e0)`
+(`004ddc30:13-14`) — re-entering the SAME phase, which is what triggers the
+overlay window's WM_CREATE (`FUN_00449030`'s unconditional `FUN_004493b0`
+call) and shows the briefing. The briefing's OWN start button is a second,
+separate click inside that overlay (`FUN_00449030`'s `WM_COMMAND` id-3
+handler, gated on `DAT_004fe46c`/`DAT_004fe460`): it calls `FUN_004ddca0`,
+which synchronously cascades — `campaign_SetupNextBattle` again, then
+`FUN_0042c4a0` (→ `save_ReadScnFile` + `state_ChangePhase(0x3a0)`=Battle) —
+all in the ONE call (`004ddca0:9-16`), not a further phase-gated step. Net
+result unchanged: two clicks, no distinct `g_CurrentPhase` for the briefing
+itself. The briefing is `FUN_00449030`'s own overlay window (a
 `GenericWindowClass` child of the ScenarioSelect window, WM_CREATE loads it
 unconditionally) drawn by six helpers gated on that same click state —
 `FUN_004496e0` (.FTD text), `FUN_00449750` (nameplate — struct+0x14, prints

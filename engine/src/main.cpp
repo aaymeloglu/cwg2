@@ -187,10 +187,13 @@ int main(int argc, char** argv) {
     const fs::path root = resolveDataArg(argc, argv);
     if (int code = validateDataDir(root); code != 0) return code;
 
-    // --scenario <stem> [--side 0|1]: skip intro/credits/menu and boot
-    // straight into the battlefield (Stage 5 Task 10 dev flag). Resolved and
-    // loaded BEFORE SDL init so a bad stem exits(2) with no window ever
-    // opened, matching validateDataDir's own failure path.
+    // --scenario <stem> [--side 0|1]: skip intro/credits/menu/briefing and
+    // boot straight into the battlefield (Stage 5 Task 10 dev flag; Task
+    // 10.5 added BriefingScreen between select and Battle, but this flag
+    // deliberately still goes straight to Battle — its whole purpose is
+    // bypassing everything before the map). Resolved and loaded BEFORE SDL
+    // init so a bad stem exits(2) with no window ever opened, matching
+    // validateDataDir's own failure path.
     const std::string scenarioArg = resolveScenarioArg(argc, argv);
     std::optional<BattleModel> pendingBattle;
     if (!scenarioArg.empty()) {

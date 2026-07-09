@@ -36,13 +36,19 @@ enum class GamePhase {
     CampaignSelect,   // sibling parchment screen, g_CurrentPhase 0x3e1/0x3e3
                       // (same window/atlas; single list + campaign painting)
     // Stage 5 Task 10.5: the pre-battle briefing (battlefield.md "Flow").
-    // NOT a distinct g_CurrentPhase in the original: ScenarioSelect's START
-    // (FUN_00449030, the ScenarioSelect window's OWN "GenericWindowClass"
-    // overlay -- confirmed via ui_GenericPanelWndProc 0042c660's
-    // `case 0x3e0: case 0x3e2: FUN_00449030(...)`) shows the briefing INSIDE
-    // g_CurrentPhase 0x3e0/0x3e2 itself; the briefing's own start button
-    // (FUN_00449030's WM_COMMAND wParam==3 handler) is what finally calls
-    // FUN_0042c4a0 -> save_ReadScnFile + state_ChangePhase(0x3a0)=Battle.
+    // NOT a distinct g_CurrentPhase in the original: two DIFFERENT click
+    // sites, not one function gated twice. The scenario list's own START
+    // (FUN_004589c0 -> FUN_004dde50 -> FUN_004ddc30) calls
+    // state_ChangePhase(0x3e0) -- re-entering the SAME phase, which triggers
+    // the overlay window's WM_CREATE (FUN_00449030, the ScenarioSelect
+    // window's OWN "GenericWindowClass" child -- confirmed via
+    // ui_GenericPanelWndProc 0042c660's `case 0x3e0: case 0x3e2:
+    // FUN_00449030(...)`) and shows the briefing INSIDE g_CurrentPhase
+    // 0x3e0/0x3e2. The briefing's OWN start button is a second, separate
+    // click inside that overlay (FUN_00449030's WM_COMMAND wParam==3
+    // handler): it calls FUN_004ddca0, which synchronously cascades into
+    // FUN_0042c4a0 -> save_ReadScnFile + state_ChangePhase(0x3a0)=Battle,
+    // all in one call -- not a further phase-gated step.
     // (An earlier guess pinned g_CurrentPhase 0x3dd here -- WRONG: that phase
     // is ui_GeneralsWndProc 0042c8b0, a mid-battle "Reinforcements Report"
     // panel with side-by-side portraits at (0x1e6,0x96)/(0x21a,0x96) and its
