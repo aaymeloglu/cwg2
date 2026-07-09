@@ -1,5 +1,6 @@
 #include "battle/tile_set.h"
 
+#include <stdexcept>
 #include <string>
 
 #include "assets/lbm.h"
@@ -26,17 +27,17 @@ TileSet TileSet::forTest(TileInfoTable table, std::vector<IndexedImage> pages) {
     return ts;
 }
 
-const IndexedImage* TileSet::pageSheet(int page) {
+const IndexedImage* TileSet::pageSheet(int page) const {
     if (page < 0 || static_cast<size_t>(page) >= pages_.size()) return nullptr;
     if (!pages_[page]) {
-        if (!lazy_) return nullptr;  // forTest supplies pages up front; a null slot here is a gap, not pending
+        if (!lazy_) return nullptr;  // defensive: forTest currently never leaves a slot null
         const std::string filename = (night_ ? "NHEX" : "HEX") + std::to_string(page + 1) + ".LBM";
         pages_[page] = std::make_unique<IndexedImage>(loadLbm(paths_.picsDir() / filename));
     }
     return pages_[page].get();
 }
 
-std::optional<CellRef> TileSet::cellForTileId(int tileId) {
+std::optional<CellRef> TileSet::cellForTileId(int tileId) const {
     const int row = table_.rowForId(tileId);
     if (row < 0) return std::nullopt;
     const TileInfoRow& r = table_.rows[row];
@@ -46,10 +47,10 @@ std::optional<CellRef> TileSet::cellForTileId(int tileId) {
                    HexGeometry::kCellH};
 }
 
-const std::array<Color, 256>& TileSet::sheetPalette() {
-    static const std::array<Color, 256> kEmpty{};
+const std::array<Color, 256>& TileSet::sheetPalette() const {
     const IndexedImage* sheet = pageSheet(0);
-    return sheet ? sheet->palette : kEmpty;
+    if (!sheet) throw std::runtime_error("TileSet::sheetPalette: page 0 unavailable");
+    return sheet->palette;
 }
 
 }  // namespace cwg2

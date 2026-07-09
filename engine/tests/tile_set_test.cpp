@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <stdexcept>
 #include <string>
 
 #include "battle/tile_set.h"
@@ -62,6 +63,30 @@ TEST_CASE("two tile ids on the same page share the same decoded sheet") {
     REQUIRE(b.has_value());
     REQUIRE(a->sheet == b->sheet);  // shared decode, no per-tile copy
     REQUIRE(a->srcY != b->srcY);    // distinct cells within that shared sheet
+}
+
+TEST_CASE("sheetPalette returns page 0's decoded CMAP") {
+    TileInfoTable t = miniTable();
+    IndexedImage sheet;
+    sheet.width = 640;
+    sheet.height = 480;
+    sheet.pixels.assign(640 * 480, 0);
+    sheet.palette[7] = Color{10, 20, 30};
+
+    std::vector<IndexedImage> pages;
+    pages.push_back(std::move(sheet));
+    TileSet ts = TileSet::forTest(t, std::move(pages));
+
+    const auto& pal = ts.sheetPalette();
+    REQUIRE(pal[7].r == 10);
+    REQUIRE(pal[7].g == 20);
+    REQUIRE(pal[7].b == 30);
+}
+
+TEST_CASE("sheetPalette throws loudly when page 0 is unavailable") {
+    TileInfoTable t = miniTable();
+    TileSet ts = TileSet::forTest(t, {});  // no pages supplied at all
+    REQUIRE_THROWS_AS(ts.sheetPalette(), std::runtime_error);
 }
 
 TEST_CASE("a tile id whose row references an unloaded/out-of-range page yields nullopt") {

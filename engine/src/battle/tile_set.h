@@ -24,23 +24,31 @@ public:
     static TileSet load(const GameDataPaths& paths, const TileInfoTable& table, bool night);
     static TileSet forTest(TileInfoTable table, std::vector<IndexedImage> pages);
 
-    std::optional<CellRef> cellForTileId(int tileId);
+    // Resolving a cell is a read of (possibly cached) sheet data; the lazy
+    // decode is a cache-fill implementation detail, so these are const —
+    // callers (Task 7's MapRenderer) hold a `const TileSet&`.
+    std::optional<CellRef> cellForTileId(int tileId) const;
     // Page 0's CMAP, for palette verification only (the battle master palette
-    // source is pinned in Task 10).
-    const std::array<Color, 256>& sheetPalette();
+    // source is pinned in Task 10). Throws std::runtime_error if page 0 isn't
+    // loaded/loadable — unreachable in production (loadLbm throws first);
+    // only reachable via test misuse (forTest with no page 0), which should
+    // fail loudly rather than hand back a silent all-black palette.
+    const std::array<Color, 256>& sheetPalette() const;
 
 private:
     // Ships 18 pages (1..18); forTest may supply fewer — every lookup bounds-
     // checks against pages_.size(), not this constant.
     static constexpr int kShippedPageCount = 18;
 
-    const IndexedImage* pageSheet(int page);
+    const IndexedImage* pageSheet(int page) const;
 
     TileInfoTable table_;
     GameDataPaths paths_;
     bool night_ = false;
     bool lazy_ = false;  // load(): pages_ entries decode on first pageSheet() call
-    std::vector<std::unique_ptr<IndexedImage>> pages_;  // index = page, null until loaded
+    // Mutable: pageSheet() fills a slot on first use even through a const
+    // TileSet — the decoded pointer's identity never changes once cached.
+    mutable std::vector<std::unique_ptr<IndexedImage>> pages_;  // index = page, null until loaded
 };
 
 }  // namespace cwg2
