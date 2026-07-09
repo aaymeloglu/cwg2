@@ -754,6 +754,7 @@ disassembly-confirmed at `00475180`-`0047524a` since the decompiled C's two
 ```
 displayed = round( f(rec[+0x74]) * f(rec[+0x78]) * rec[+0xbc] )
 f(x) = (x + (100.0 - x) * 0.25) * 0.01
+if (0 < rec[+0xbc]) and (displayed < 1): displayed = 1   -- FUN_00475180:21-23
 ```
 Data constants `DAT_004ea3d0=100.0`, `DAT_004ea3d8=0.25`, `DAT_004ea3e0=0.01`
 — **note**: Ghidra's own `getBytes()` read of that `.rdata` span returned
@@ -772,7 +773,37 @@ are, only that they're columns 7/8 positionally). `FUN_00475250`, the
 helper both `FILD`-product terms funnel through, decompiles as an oddly
 duplicated `__ftol()` in both branches — **it rounds to nearest (x87 FISTP
 default), it does not truncate toward zero**; the naive truncate reading
-(which this task tried first) reproduces only 2 of 5 pairs.
+(which this task tried first) reproduces only 2 of 5 pairs. A final guard
+(`FUN_00475180:21-23`, not in this section's first writeup — added on
+spec-review follow-up) floors the result to 1 whenever the record's own
+strength/men field is positive but the rounded product is below 1 — a
+living unit never displays 0, only a genuinely destroyed one
+(`rec[+0xbc] == 0`) does. Implemented (see this section's own IMPLEMENTED
+pin above for commit refs).
+
+**OPEN QUESTION surfaced by a later cross-check (Task 13 follow-up,
+`re/types.h` review), not yet resolved — do not silently pick a side:**
+`types.h`'s `Cwg2UnitRosterRec` previously mislabeled `strength` at `+0xbc`
+with an unnamed 4-byte gap at `+0xb8`; `loader_ReadUdtUnits` (`00405ff0.c`
+header comment) is unambiguous that the loader writes `.UDT` field 20
+("men", current strength) to `+0xb8` and field 21 ("origMen", starting
+strength) to `+0xbc` — the reverse of what `types.h` said. `types.h` is
+fixed to match the loader. But `FUN_00475180`'s own `rec[+0xbc]` citation
+just above was written against the OLD (now-known-wrong) type mapping — if
+that citation is a literal raw-offset read (not just Ghidra's then-current
+"strength" label), the strength formula's third multiplicand is actually
+**origMen**, not current `men`, which the port (`battle_hud.cpp`'s
+`displayedStrength()`) uses today. This is UNTESTABLE against the existing
+5-pair corpus evidence: BULL1 is turn 1/pre-combat, where `men == origMen`
+for every verified pair (checked directly against `BULL1.UDT` — all five
+are equal), so neither field can be distinguished from this data. Needs a
+live disassembly re-check of the actual compiled offset at `00475180`
+(not a decompile re-read, which will just reflect whatever `types.h`
+mapping is currently applied) before Stage 6 combat makes `men` diverge
+from `origMen` and this becomes empirically decidable in-game. The port's
+current choice (`men`) is the more product-sensible reading (a strength
+display should reflect current casualties) and is NOT contradicted by any
+evidence — just not independently confirmed either.
 
 *Verified exact against all 5 corpus pairs* (`BULL1.UDT`, direct file
 parse — `u7`/`u8` are 0-indexed field 7/8 per `udt.md`'s field table):

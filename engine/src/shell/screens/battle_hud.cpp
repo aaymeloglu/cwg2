@@ -20,7 +20,14 @@ int displayedStrength(const UnitRecord& u) {
     // fixture in this file relies on that identity rather than restating
     // the formula per call site.
     const auto f = [](int x) { return (x + (100.0 - x) * 0.25) * 0.01; };
-    return static_cast<int>(std::lround(f(u.u7) * f(u.u8) * u.men));
+    const int result = static_cast<int>(std::lround(f(u.u7) * f(u.u8) * u.men));
+    // FUN_00475180:21-23: `if (0 < strength && result < 1) result = 1` -- a
+    // real unit (men > 0) never displays 0 even when the rounded product
+    // lands there (very low u7/u8 on a tiny unit); a genuinely destroyed
+    // unit (men == 0) is NOT floored and still shows 0. No BULL1 corpus pair
+    // triggers this (all five round well clear of 1), but it's part of the
+    // disassembly-confirmed formula, not a guess.
+    return (u.men > 0 && result < 1) ? 1 : result;
 }
 
 namespace {

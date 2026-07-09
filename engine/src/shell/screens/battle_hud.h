@@ -17,9 +17,12 @@ namespace cwg2 {
 // ANSWERED", Task 13 pin): the panel's boxed strength number is NOT raw
 // `.UDT` men -- displayed = round(f(u7)*f(u8)*men), f(x) = (x + (100-x)*
 // 0.25)*0.01, ROUND-TO-NEAREST (x87 FISTP default, not truncate -- the naive
-// truncate reading matches only 2 of the 5 corpus pairs). Exposed standalone
-// (not just via BattleHud::render()) so it's directly unit/corpus-testable;
-// render() calls this for the same boxed-number draw it always has.
+// truncate reading matches only 2 of the 5 corpus pairs), floored to 1 when
+// men > 0 but the rounded product lands at/below 0 (FUN_00475180:21-23) --
+// a living unit never displays 0, only a genuinely destroyed one (men == 0)
+// does. Exposed standalone (not just via BattleHud::render()) so it's
+// directly unit/corpus-testable; render() calls this for the same boxed-
+// number draw it always has.
 int displayedStrength(const UnitRecord& u);
 
 // Stage 5 Task 11: the at-start battle HUD -- battlefield.md "Bottom bar" (two

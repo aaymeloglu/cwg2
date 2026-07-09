@@ -73,9 +73,18 @@ typedef char cwg2_assert_UnitBattleRec[sizeof(Cwg2UnitBattleRec) == 0xc8 ? 1 : -
  * DRL/combatrl.c engine reads directly. sizeof 0xf8 (248-byte stride).
  * Evidence: loader.md §"Struct sketches" (id@0, placement pair @dword 0x24/0x25);
  * combat.md §"DRL data-plumbing hazard" offset table (hex/side/strength/dug-in);
- * globals.d/loader.tsv row 007d0fc0. MED (8 pinned fields). Placement (col,row)
+ * globals.d/loader.tsv row 007d0fc0. MED (9 pinned fields). Placement (col,row)
  * pair is distinct from the DRL current-hex field; occupancy is gated by
  * rec[0x26]==0 (loader.md).
+ * CORRECTED (Task 13, re/notes/battlefield.md "STRENGTH NUMBER"): `strength`/
+ * `origMen` were previously swapped here (this file had `strength` @0xbc with
+ * a 4-byte unk gap @0xb8). loader_ReadUdtUnits (00405ff0.c:8) is unambiguous:
+ * ".UDT field 20 (men) -> +0xb8, field 21 (origMen) -> +0xbc" -- the CURRENT
+ * strength the panel/combat code reads is @0xb8, not @0xbc. The port itself
+ * never used this struct (it reads .UDT column 20 directly via
+ * gamedata/roster.h's own UnitRecord::men), so this was a decompilation-note
+ * error only, not a port bug -- fixed here so it doesn't mislead Stage 6's
+ * combat work, which DOES need this struct's real in-memory layout.
  */
 typedef struct {
     int32_t  id;               /* @0x0  .UDT field 0 (unit id) */
@@ -86,8 +95,8 @@ typedef struct {
     int32_t  placementGate;    /* @0x98 rec[0x26]; ==0 => hex is occupied */
     uint8_t  unk_0x9c[0x18];   /* @0x9c */
     int32_t  side;             /* @0xb4 DRL side (0 = Confederate) */
-    uint8_t  unk_0xb8[4];      /* @0xb8 */
-    int32_t  strength;         /* @0xbc DRL current men (int) */
+    int32_t  strength;         /* @0xb8 DRL current men (int); .UDT field 20 "men" */
+    int32_t  origMen;          /* @0xbc .UDT field 21 "origMen" (starting strength) */
     uint8_t  unk_0xc0[0x10];   /* @0xc0 */
     int32_t  dugInFlags;       /* @0xd0 DRL dug-in (!= 0 test) */
     uint8_t  unk_0xd4[0x24];   /* @0xd4 */

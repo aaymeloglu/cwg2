@@ -484,6 +484,28 @@ TEST_CASE("displayedStrength: synthetic round-trip and the round-vs-truncate dis
     CHECK(displayedStrength(u) == 31);
 }
 
+TEST_CASE("displayedStrength: floors a living unit's rounded-to-0 product at 1, but leaves a "
+         "destroyed (men==0) unit at 0",
+         "[battle_hud]") {
+    // FUN_00475180:21-23: `if (0 < strength && result < 1) result = 1`.
+    // f(0) = 0.25, its minimum -- f(0)*f(0)*men = 0.0625*men, which rounds
+    // to 0 for any men < 8. men=1 with u7==u8==0 is the smallest non-empty
+    // unit that can hit this floor.
+    UnitRecord tiny;
+    tiny.u7 = 0;
+    tiny.u8 = 0;
+    tiny.men = 1;
+    CHECK(displayedStrength(tiny) == 1);  // NOT 0 -- the floor clamp fires
+
+    // A genuinely destroyed unit (men == 0) is NOT covered by the `0 <
+    // strength` guard -- it stays 0 regardless of u7/u8.
+    UnitRecord destroyed;
+    destroyed.u7 = 100;
+    destroyed.u8 = 100;
+    destroyed.men = 0;
+    CHECK(displayedStrength(destroyed) == 0);
+}
+
 TEST_CASE("corpus: strength-display formula matches all 5 BULL1 oracle pairs "
          "(battlefield.md STRENGTH NUMBER)",
          "[corpus]") {
