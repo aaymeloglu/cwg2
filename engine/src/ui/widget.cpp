@@ -47,6 +47,14 @@ bool WidgetGroup::handleEvent(const UiEvent& e) {
             return target->handleEvent(e);
         }
         case UiEvent::MouseUp: {
+            // No rightButton guard needed here (unlike MouseDown, above):
+            // every widget that reacts to MouseUp at all gates it on its own
+            // pressed_/dragging_-shaped state, which only a left MouseDown
+            // (captured_ above) can ever set — a bare right MouseUp reaches a
+            // widget via hitTest() same as today, but finds nothing armed to
+            // react to it. If a future widget ever starts a drag/press state
+            // from something OTHER than a left MouseDown, this invariant
+            // breaks and MouseUp will need its own guard too.
             Widget* target = captured_ ? captured_ : hitTest(e.x, e.y);
             if (!target) { captured_ = nullptr; return false; }
             bool consumed = target->handleEvent(e);

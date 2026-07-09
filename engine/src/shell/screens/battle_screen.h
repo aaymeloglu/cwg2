@@ -74,9 +74,12 @@ private:
     // battlefield.md's verbatim table -- "" for contexts the oracle never
     // captured a string for (e.g. hovering your own single, unstacked unit).
     std::string mapHint(int x, int y) const;
-    // Sword over the map, hand over HUD chrome (bottom bar + the live
-    // minimap rect) -- battlefield.md "Scrolling & cursor".
-    void updateCursor(AppContext&, int x, int y) const;
+    // Sword over the map, hand over HUD chrome -- battlefield.md "Scrolling &
+    // cursor". Takes the caller's already-computed hudConsumed (hud_.
+    // handleEvent's own bottomBarRect()/minimap-rect containment check,
+    // handleEvent's MouseMove branch) rather than re-testing the same rects
+    // here -- one source of truth for "is (x,y) HUD chrome", not two.
+    void updateCursor(AppContext&, bool overChrome) const;
 
     BattleModel model_;
 

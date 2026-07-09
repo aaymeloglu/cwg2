@@ -136,9 +136,8 @@ std::string BattleScreen::mapHint(int x, int y) const {
     return "";  // own single, unstacked unit: no verbatim hint was captured
 }
 
-void BattleScreen::updateCursor(AppContext& ctx, int x, int y) const {
+void BattleScreen::updateCursor(AppContext& ctx, bool overChrome) const {
     if (!ctx.cursor) return;
-    const bool overChrome = BattleHud::bottomBarRect().contains(x, y) || hud_.minimapRect().contains(x, y);
     ctx.cursor->setShape(overChrome ? kPlaceholderHandCursorFrame : kPlaceholderSwordCursorFrame);
 }
 
@@ -277,7 +276,7 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         // there, not by skipping the call here; but a stale map hint must
         // not linger once the pointer leaves the map, hence "" on chrome.
         if (camera_) hud_.setMapHint(hudConsumed ? "" : mapHint(e.x, e.y));
-        updateCursor(ctx, e.x, e.y);
+        updateCursor(ctx, hudConsumed);
         return;
     }
 
