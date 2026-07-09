@@ -3,13 +3,19 @@
 Stage 5 up-front investigation (2026-07-08) into the parent spec's
 "sprite/animation format" risk; input to
 docs/superpowers/specs/2026-07-08-cwg2-stage5-battle-rendering-design.md.
-**Annotated (Stage 5 Task 2, 2026-07-08):** every named `FUN_`/`DAT_` address
-below is now in the annotation DB (re/annotations/functions.d/{render,sprite,
-state,input}.tsv, re/annotations/globals.d) under its resolved name; this note
-has been corrected in two places where the annotation re-read the decomp
-differently than this note's original characterization (Q2's draw-chain
-fallback direction, and 004b9990's role — see "Task 2 gap resolutions" below).
-Addresses + paraphrase only.
+**Annotated (Stage 5 Task 2, 2026-07-08):** this note's candidate functions and
+their load-bearing globals (the unit-cell/sprite-sheet, camera/scroll, and
+mapbits-bank addresses named throughout Q1/Q2/Q5) are now in the annotation DB
+under resolved names — re/annotations/functions.d/{render,sprite,state,
+input}.tsv and re/annotations/globals.d/{render,sprite}.tsv. A handful of
+`DAT_`/`FUN_` addresses cited here purely for context (e.g. `DAT_005e1730`
+the selected-unit global, `DAT_007d0d20` the turn-schedule table, the
+editor-only `DAT_005e0600`/`DAT_005e0608` sprite banks) belong to other lanes
+or tasks and remain unnamed; this note still uses their raw address form for
+those. This note has been corrected in two places where the annotation
+re-read the decomp differently than this note's original characterization
+(Q2's draw-chain fallback direction, and 004b9990's role — see "Task 2 gap
+resolutions" below). Addresses + paraphrase only.
 Confidence tags: **confirmed** (decomp fully read + cross-checked / verified against
 shipped art), **probable** (decomp read, one inference), **tentative** (partial read).
 

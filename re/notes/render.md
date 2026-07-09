@@ -188,5 +188,10 @@ glyph pixel-pointers into the sheet.
   mhx.md "hidden/alternate tiles") is drawn by `render_DrawMapHex` as up to 4
   stacked **overlay tiles** per hex (resolved row idxs at hex `+0x20..`); and
   the hex terrain-mod index (mhx.md field 16) selects a sprite from a separate
-  72-cell array `g_TerrainModCells` (005155a0) drawn after the overlays — its
-  filler (likely a mapbits.lbm cut) is not yet located.
+  72-cell array `g_TerrainModCells` (005155a0) drawn after the overlays. **Its
+  filler was resolved in Stage 5 Task 2:** `FUN_004b5370` (terrmod.c) loads
+  `modifier.lbm`/`nmodifir.lbm` (full, night-gated) and
+  `halfmod.lbm`/`nhalfmod.lbm` (half) via `sprite_DecodeImage`, then cuts the
+  9-row x 8-col grid of 72 cells via `render_RegisterTileCell`/
+  `render_CopyPixelRect` — see re/notes/unitgfx.md "Task 2 gap resolutions" #3
+  and the `g_TerrainModCells` globals.d row.
