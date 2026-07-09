@@ -9,9 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstdlib>
-#include <fstream>
 #include <string>
-#include <vector>
 
 #include "battle/battle_model.h"
 #include "gamedata/game_set.h"
@@ -24,81 +22,10 @@ namespace fs = std::filesystem;
 using namespace cwg2;
 using cwg2::test::RecordingScreenManager;
 using cwg2::test::TempDir;
+using cwg2::test::writeMinimalLbm;
+using cwg2::test::writeTextFile;
 
 namespace {
-
-// --- Minimal IFF PBM writer (lbm_test.cpp's in-memory pattern, written to
-// disk here since BattleScreen's loaders read real files) ------------------
-
-void pushBe16(std::vector<uint8_t>& v, uint16_t x) {
-    v.push_back(uint8_t(x >> 8));
-    v.push_back(uint8_t(x & 0xFF));
-}
-void pushBe32(std::vector<uint8_t>& v, uint32_t x) {
-    pushBe16(v, uint16_t(x >> 16));
-    pushBe16(v, uint16_t(x & 0xFFFF));
-}
-void pushTag(std::vector<uint8_t>& v, const char* tag) { v.insert(v.end(), tag, tag + 4); }
-void pushChunk(std::vector<uint8_t>& v, const char* id, const std::vector<uint8_t>& body) {
-    pushTag(v, id);
-    pushBe32(v, uint32_t(body.size()));
-    v.insert(v.end(), body.begin(), body.end());
-    if (body.size() & 1) v.push_back(0);
-}
-
-// A w x h PBM (compression 0): the top half is `fillIndex`, the bottom half
-// `fillIndex + 1` — both non-zero (a colorKey0 blit leaves a visible mark
-// distinct from the framebuffer's fb.clear(0) background) AND distinct from
-// each other, so the sheet is non-uniform even where a fully-populated hex
-// grid tiles the whole viewport with no background gaps left showing (a
-// solid-fill single-index cell would otherwise make "not all one index"
-// trivially false regardless of whether terrain actually drew).
-void writeMinimalLbm(const fs::path& path, int w, int h, uint8_t fillIndex) {
-    std::vector<uint8_t> bmhd;
-    pushBe16(bmhd, uint16_t(w));
-    pushBe16(bmhd, uint16_t(h));
-    pushBe16(bmhd, 0);
-    pushBe16(bmhd, 0);
-    bmhd.push_back(8);
-    bmhd.push_back(0);
-    bmhd.push_back(0);  // uncompressed
-    bmhd.push_back(0);
-    pushBe16(bmhd, 0);
-    bmhd.push_back(10);
-    bmhd.push_back(11);
-    pushBe16(bmhd, uint16_t(w));
-    pushBe16(bmhd, uint16_t(h));
-
-    std::vector<uint8_t> cmap(256 * 3, 0);
-    for (int i = 0; i < 256; ++i) {
-        cmap[size_t(i) * 3 + 0] = uint8_t(i);
-        cmap[size_t(i) * 3 + 1] = uint8_t(i);
-        cmap[size_t(i) * 3 + 2] = uint8_t(i);
-    }
-
-    std::vector<uint8_t> body(size_t(w) * h);
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x)
-            body[size_t(y) * w + x] = uint8_t(y < h / 2 ? fillIndex : fillIndex + 1);
-
-    std::vector<uint8_t> inner;
-    pushTag(inner, "PBM ");
-    pushChunk(inner, "BMHD", bmhd);
-    pushChunk(inner, "CMAP", cmap);
-    pushChunk(inner, "BODY", body);
-    std::vector<uint8_t> bytes;
-    pushTag(bytes, "FORM");
-    pushBe32(bytes, uint32_t(inner.size()));
-    bytes.insert(bytes.end(), inner.begin(), inner.end());
-
-    std::ofstream f(path, std::ios::binary);
-    f.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
-}
-
-void writeTextFile(const fs::path& path, const std::string& content) {
-    std::ofstream f(path, std::ios::binary);
-    f.write(content.data(), std::streamsize(content.size()));
-}
 
 // TILEINFO.TXT: one row, id 1 -> page 0, cellX 0, cellY 0 — matching
 // HEX1.LBM's single 70x60 cell (tile_set_test.cpp's kMini row shape).

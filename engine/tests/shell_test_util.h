@@ -3,11 +3,14 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <string>
 #include <system_error>
+#include <vector>
 
 #include "shell/screen_manager.h"
 
@@ -71,5 +74,84 @@ public:
     bool noticeShown = false;
     std::string noticeText;
 };
+
+// --- Synthetic asset writers (battle_screen_test.cpp's original pattern,
+// shared once briefing_screen_test.cpp needed the same PICS/text fixtures)
+// ------------------------------------------------------------------------
+// Header-only (`inline`) since this file has no .cpp of its own and is
+// included by multiple test translation units in the same binary.
+
+namespace detail {
+inline void pushBe16(std::vector<uint8_t>& v, uint16_t x) {
+    v.push_back(uint8_t(x >> 8));
+    v.push_back(uint8_t(x & 0xFF));
+}
+inline void pushBe32(std::vector<uint8_t>& v, uint32_t x) {
+    pushBe16(v, uint16_t(x >> 16));
+    pushBe16(v, uint16_t(x & 0xFFFF));
+}
+inline void pushTag(std::vector<uint8_t>& v, const char* tag) { v.insert(v.end(), tag, tag + 4); }
+inline void pushChunk(std::vector<uint8_t>& v, const char* id, const std::vector<uint8_t>& body) {
+    pushTag(v, id);
+    pushBe32(v, uint32_t(body.size()));
+    v.insert(v.end(), body.begin(), body.end());
+    if (body.size() & 1) v.push_back(0);
+}
+}  // namespace detail
+
+// Writes a minimal uncompressed IFF PBM (the game's only LBM variant) to
+// `path`: a w x h, 8-bit indexed, grayscale-palette image whose top half is
+// `fillIndex` and bottom half `fillIndex + 1` -- both non-zero (so a
+// colorKey0 blit leaves a visible mark distinct from a framebuffer's
+// fb.clear(0) background) and distinct from each other (so the sheet is
+// non-uniform even where a fully-populated grid tiles the whole viewport
+// with no background gaps showing).
+inline void writeMinimalLbm(const std::filesystem::path& path, int w, int h,
+                            uint8_t fillIndex) {
+    std::vector<uint8_t> bmhd;
+    detail::pushBe16(bmhd, uint16_t(w));
+    detail::pushBe16(bmhd, uint16_t(h));
+    detail::pushBe16(bmhd, 0);
+    detail::pushBe16(bmhd, 0);
+    bmhd.push_back(8);
+    bmhd.push_back(0);
+    bmhd.push_back(0);  // uncompressed
+    bmhd.push_back(0);
+    detail::pushBe16(bmhd, 0);
+    bmhd.push_back(10);
+    bmhd.push_back(11);
+    detail::pushBe16(bmhd, uint16_t(w));
+    detail::pushBe16(bmhd, uint16_t(h));
+
+    std::vector<uint8_t> cmap(256 * 3, 0);
+    for (int i = 0; i < 256; ++i) {
+        cmap[size_t(i) * 3 + 0] = uint8_t(i);
+        cmap[size_t(i) * 3 + 1] = uint8_t(i);
+        cmap[size_t(i) * 3 + 2] = uint8_t(i);
+    }
+
+    std::vector<uint8_t> body(size_t(w) * h);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            body[size_t(y) * w + x] = uint8_t(y < h / 2 ? fillIndex : fillIndex + 1);
+
+    std::vector<uint8_t> inner;
+    detail::pushTag(inner, "PBM ");
+    detail::pushChunk(inner, "BMHD", bmhd);
+    detail::pushChunk(inner, "CMAP", cmap);
+    detail::pushChunk(inner, "BODY", body);
+    std::vector<uint8_t> bytes;
+    detail::pushTag(bytes, "FORM");
+    detail::pushBe32(bytes, uint32_t(inner.size()));
+    bytes.insert(bytes.end(), inner.begin(), inner.end());
+
+    std::ofstream f(path, std::ios::binary);
+    f.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+}
+
+inline void writeTextFile(const std::filesystem::path& path, const std::string& content) {
+    std::ofstream f(path, std::ios::binary);
+    f.write(content.data(), std::streamsize(content.size()));
+}
 
 }  // namespace cwg2::test

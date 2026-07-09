@@ -5,13 +5,12 @@
 #include <iterator>
 #include <memory>
 #include <string>
-#include <system_error>
 
 #include "assets/lbm.h"
-#include "assets/parse_util.h"
 #include "assets/pcx.h"
 #include "battle/battle_model.h"
 #include "gamedata/game_set.h"
+#include "gamedata/resolve_sibling.h"
 #include "gamedata/turn_schedule.h"
 #include "render/blit.h"
 #include "shell/screen_manager.h"
@@ -197,22 +196,9 @@ void ScenarioSelectScreen::updateOvwPreview() {
     if (sel < 0 || sel >= static_cast<int>(paths.size())) return;
 
     try {
-        const std::filesystem::path& manifestPath = paths[static_cast<size_t>(sel)];
-        std::filesystem::path ovwName = manifestPath.stem();
+        std::filesystem::path ovwName = paths[static_cast<size_t>(sel)].stem();
         ovwName += ".OVW";
-        std::filesystem::path resolved = scenarioDir_ / ovwName;
-        if (!std::filesystem::exists(resolved)) {
-            std::error_code ec;
-            for (const auto& e : std::filesystem::directory_iterator(scenarioDir_, ec)) {
-                if (e.is_regular_file() &&
-                    equalsIgnoreCase(e.path().stem().string(), manifestPath.stem().string()) &&
-                    equalsIgnoreCase(e.path().extension().string(), ".OVW")) {
-                    resolved = e.path();
-                    break;
-                }
-            }
-        }
-        ovwPreview_ = loadPcx(resolved);
+        ovwPreview_ = loadPcx(resolveSiblingCaseInsensitive(scenarioDir_, ovwName.string()));
         ovwPreviewLoaded_ = true;
     } catch (const std::exception&) {
         ovwPreviewLoaded_ = false;

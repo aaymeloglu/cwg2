@@ -22,68 +22,16 @@ namespace fs = std::filesystem;
 using namespace cwg2;
 using cwg2::test::RecordingScreenManager;
 using cwg2::test::TempDir;
+using cwg2::test::writeMinimalLbm;
+using cwg2::test::writeTextFile;
 
 namespace {
 
-// --- Minimal IFF PBM writer (battle_screen_test.cpp's pattern) ------------
-
-void pushBe16(std::vector<uint8_t>& v, uint16_t x) {
-    v.push_back(uint8_t(x >> 8));
-    v.push_back(uint8_t(x & 0xFF));
-}
-void pushBe32(std::vector<uint8_t>& v, uint32_t x) {
-    pushBe16(v, uint16_t(x >> 16));
-    pushBe16(v, uint16_t(x & 0xFFFF));
-}
-void pushTag(std::vector<uint8_t>& v, const char* tag) { v.insert(v.end(), tag, tag + 4); }
-void pushChunk(std::vector<uint8_t>& v, const char* id, const std::vector<uint8_t>& body) {
-    pushTag(v, id);
-    pushBe32(v, uint32_t(body.size()));
-    v.insert(v.end(), body.begin(), body.end());
-    if (body.size() & 1) v.push_back(0);
-}
-
-void writeMinimalLbm(const fs::path& path, int w, int h, uint8_t fillIndex) {
-    std::vector<uint8_t> bmhd;
-    pushBe16(bmhd, uint16_t(w));
-    pushBe16(bmhd, uint16_t(h));
-    pushBe16(bmhd, 0);
-    pushBe16(bmhd, 0);
-    bmhd.push_back(8);
-    bmhd.push_back(0);
-    bmhd.push_back(0);  // uncompressed
-    bmhd.push_back(0);
-    pushBe16(bmhd, 0);
-    bmhd.push_back(10);
-    bmhd.push_back(11);
-    pushBe16(bmhd, uint16_t(w));
-    pushBe16(bmhd, uint16_t(h));
-
-    std::vector<uint8_t> cmap(256 * 3, 0);
-    for (int i = 0; i < 256; ++i) {
-        cmap[size_t(i) * 3 + 0] = uint8_t(i);
-        cmap[size_t(i) * 3 + 1] = uint8_t(i);
-        cmap[size_t(i) * 3 + 2] = uint8_t(i);
-    }
-
-    std::vector<uint8_t> body(size_t(w) * h, fillIndex);
-
-    std::vector<uint8_t> inner;
-    pushTag(inner, "PBM ");
-    pushChunk(inner, "BMHD", bmhd);
-    pushChunk(inner, "CMAP", cmap);
-    pushChunk(inner, "BODY", body);
-    std::vector<uint8_t> bytes;
-    pushTag(bytes, "FORM");
-    pushBe32(bytes, uint32_t(inner.size()));
-    bytes.insert(bytes.end(), inner.begin(), inner.end());
-
-    std::ofstream f(path, std::ios::binary);
-    f.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
-}
-
 // Minimal 8-bit single-plane PCX (pcx_test.cpp's makePcx pattern), 4x2,
-// uncompressed rows via literal (< 0xC0) bytes only.
+// uncompressed rows via literal (< 0xC0) bytes only. Not shared with
+// shell_test_util.h -- BriefingScreen is the only screen that decodes a PCX
+// (.OVW), unlike the IFF/PBM LBM writer both battle_screen_test.cpp and this
+// file need.
 void writeMinimalOvw(const fs::path& path) {
     std::vector<uint8_t> v(128, 0);
     v[0] = 0x0A;  // manufacturer
@@ -104,11 +52,6 @@ void writeMinimalOvw(const fs::path& path) {
     }
     std::ofstream f(path, std::ios::binary);
     f.write(reinterpret_cast<const char*>(v.data()), std::streamsize(v.size()));
-}
-
-void writeTextFile(const fs::path& path, const std::string& content) {
-    std::ofstream f(path, std::ios::binary);
-    f.write(content.data(), std::streamsize(content.size()));
 }
 
 // BULL2H.FTD's own line-ending pattern (ftd.md): title, two blank-line-

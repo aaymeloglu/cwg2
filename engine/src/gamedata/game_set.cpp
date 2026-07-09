@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "assets/parse_util.h"
+#include "gamedata/resolve_sibling.h"
 
 namespace cwg2 {
 namespace {
@@ -37,25 +38,6 @@ std::vector<std::filesystem::path> filesWithExtension(const std::filesystem::pat
     }
     std::sort(out.begin(), out.end());
     return out;
-}
-
-// Resolve a manifest-named sibling case-insensitively: the exact-case path if
-// it exists, else a case-insensitive scan of `dir` for a matching filename.
-// Shipped scenarios are uppercase throughout, but user mods and some
-// campaign-series siblings have been seen in mixed case. Throws loudly,
-// naming both the exact-case attempt and the directory scanned, if neither
-// finds the file.
-std::filesystem::path resolveSibling(const std::filesystem::path& dir, const std::string& name) {
-    const std::filesystem::path exact = dir / name;
-    if (std::filesystem::exists(exact)) return exact;
-    std::error_code ec;
-    for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
-        if (e.is_regular_file() && equalsIgnoreCase(e.path().filename().string(), name))
-            return e.path();
-    }
-    throw std::runtime_error("sibling '" + name + "' not found: no exact match at " +
-                             exact.string() + ", and no case-insensitive match in " +
-                             dir.string());
 }
 
 // Build the id->index map `loader_ResolveRosterRefs` (00408b70) implies: a
@@ -174,9 +156,9 @@ ScenarioSet loadScenarioSet(const GameDataPaths& paths,
     const std::filesystem::path dir = manifestPath.parent_path();
     ScenarioSet set;
     set.manifest = loadScenarioManifest(manifestPath);
-    const std::filesystem::path scenarioPath = resolveSibling(dir, set.manifest.scenario);
-    const std::filesystem::path mapdescPath = resolveSibling(dir, set.manifest.mapdesc);
-    const std::filesystem::path maphexPath = resolveSibling(dir, set.manifest.maphex);
+    const std::filesystem::path scenarioPath = resolveSiblingCaseInsensitive(dir, set.manifest.scenario);
+    const std::filesystem::path mapdescPath = resolveSiblingCaseInsensitive(dir, set.manifest.mapdesc);
+    const std::filesystem::path maphexPath = resolveSiblingCaseInsensitive(dir, set.manifest.maphex);
     set.info = loadScenarioInfo(scenarioPath);
     set.map.info = loadMapInfo(mapdescPath);
     set.map.hexes = loadMapHexes(maphexPath);
@@ -192,15 +174,15 @@ ScenarioSet loadScenarioSet(const GameDataPaths& paths,
             std::to_string(set.map.info.xsize) + "x" +
             std::to_string(set.map.info.ysize) + " = " + std::to_string(expected));
 
-    std::vector<UnitRecord> units = loadUnits(resolveSibling(dir, set.manifest.unitdata));
-    std::vector<LeaderRecord> leaders = loadLeaders(resolveSibling(dir, set.manifest.leader));
-    std::vector<OrgRecord> orgs = loadOrgs(resolveSibling(dir, set.manifest.org));
+    std::vector<UnitRecord> units = loadUnits(resolveSiblingCaseInsensitive(dir, set.manifest.unitdata));
+    std::vector<LeaderRecord> leaders = loadLeaders(resolveSiblingCaseInsensitive(dir, set.manifest.leader));
+    std::vector<OrgRecord> orgs = loadOrgs(resolveSiblingCaseInsensitive(dir, set.manifest.org));
     const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
     const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
     set.roster = resolveRoster(std::move(units), std::move(leaders), std::move(orgs), unitTypes,
                                weapons);
     set.placement = buildPlacement(set.roster.units);
-    set.labels = buildMapLabels(loadMapLabels(resolveSibling(dir, set.manifest.maplabel)));
+    set.labels = buildMapLabels(loadMapLabels(resolveSiblingCaseInsensitive(dir, set.manifest.maplabel)));
     return set;
 }
 

@@ -4,12 +4,11 @@
 #include <exception>
 #include <filesystem>
 #include <sstream>
-#include <system_error>
 
 #include "assets/lbm.h"
-#include "assets/parse_util.h"
 #include "assets/pcx.h"
 #include "gamedata/ftd.h"
+#include "gamedata/resolve_sibling.h"
 #include "platform/framebuffer.h"
 #include "render/blit.h"
 #include "shell/screen_manager.h"
@@ -198,25 +197,12 @@ void BriefingScreen::enter(AppContext& ctx) {
     }
     // The .OVW shares the scenario's stem (BULL2H.SCF <-> BULL2H.OVW,
     // ovw.md), unlike the .FTD (named explicitly by the .SCF's own `text=`
-    // key) -- resolve it the same case-insensitive way loadFtd resolves the
-    // .FTD, off the manifest's own .scf stem.
+    // key) -- resolve it case-insensitively off the manifest's own .scf stem
+    // (resolveSiblingCaseInsensitive, the same helper loadFtd uses).
     try {
-        const std::filesystem::path scfPath = model_.set.manifest.scenario;
-        std::filesystem::path ovwName = scfPath.stem();
+        std::filesystem::path ovwName = std::filesystem::path(model_.set.manifest.scenario).stem();
         ovwName += ".OVW";
-        std::filesystem::path resolved = ctx.paths.scenarioDir() / ovwName;
-        if (!std::filesystem::exists(resolved)) {
-            std::error_code ec;
-            for (const auto& e : std::filesystem::directory_iterator(ctx.paths.scenarioDir(), ec)) {
-                if (e.is_regular_file() &&
-                    equalsIgnoreCase(e.path().stem().string(), scfPath.stem().string()) &&
-                    equalsIgnoreCase(e.path().extension().string(), ".OVW")) {
-                    resolved = e.path();
-                    break;
-                }
-            }
-        }
-        ovw_ = loadPcx(resolved);
+        ovw_ = loadPcx(resolveSiblingCaseInsensitive(ctx.paths.scenarioDir(), ovwName.string()));
         ovwLoaded_ = true;
     } catch (const std::exception&) {
         ovwLoaded_ = false;
