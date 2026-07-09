@@ -1,11 +1,11 @@
 #include "shell/screens/battle_screen.h"
 
-#include <chrono>
 #include <stdexcept>
 
 #include "assets/lbm.h"
-#include "assets/table.h"
 #include "gamedata/roster.h"
+#include "gamedata/tileinfo.h"
+#include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
 #include "render/blit.h"
 #include "shell/music_player.h"
@@ -46,36 +46,7 @@ std::string sideName(int side) {
     return side == 0 ? "Confederate" : "Union";
 }
 
-Table loadTurnTimeTable(const GameDataPaths& paths) {
-    // TURNTIME.TXT is headerless like TERRMOD.TXT (spread.h) -- every row is
-    // data -- so this reads it with the raw table loader, not SpreadTable's
-    // name-based column access.
-    return loadTable(paths.spreadDir() / "TURNTIME.TXT", '\t');
-}
-
 }  // namespace
-
-bool turnScheduleIsNight(const GameDataPaths& paths, int scheduleIndex) {
-    const Table t = loadTurnTimeTable(paths);
-    if (scheduleIndex < 0 || static_cast<size_t>(scheduleIndex) >= t.rows.size()) return false;
-    return fieldInt(t, static_cast<size_t>(scheduleIndex), 1) == 1;
-}
-
-int battleTurnCount(const GameDataPaths& paths, const ScenarioInfo& info) {
-    const Table t = loadTurnTimeTable(paths);
-    const int numTurns = static_cast<int>(t.rows.size());
-
-    using namespace std::chrono;
-    const sys_days first = year{info.firstTurn.year} /
-                           month{static_cast<unsigned>(info.firstTurn.month)} /
-                           day{static_cast<unsigned>(info.firstTurn.day)};
-    const sys_days last = year{info.lastTurn.year} /
-                          month{static_cast<unsigned>(info.lastTurn.month)} /
-                          day{static_cast<unsigned>(info.lastTurn.day)};
-    const int daySpan = static_cast<int>((last - first).count());
-
-    return (info.lastTurn.hour - info.firstTurn.hour) + daySpan * numTurns + 1;
-}
 
 BattleScreen::BattleScreen(BattleModel model) : model_(std::move(model)) {}
 
@@ -134,8 +105,11 @@ void BattleScreen::enter(AppContext& ctx) {
         ctx.palette.setMaster(bg.palette);
         ctx.style.resolve(ctx.palette.master());
 
-        tileInfo_ = loadTileInfo(ctx.paths.spreadDir() / "TILEINFO.TXT");
-        tiles_ = TileSet::load(ctx.paths, tileInfo_, model_.night);
+        // Local, not a member: TileSet::load() copies this into its own
+        // table_ (tile_set.h) rather than borrowing it, so it only needs to
+        // survive the load() call itself.
+        const TileInfoTable tileInfo = loadTileInfo(ctx.paths.spreadDir() / "TILEINFO.TXT");
+        tiles_ = TileSet::load(ctx.paths, tileInfo, model_.night);
         mods_ = ModifierCells::load(ctx.paths, model_.night);
         sprites_ = UnitSpriteSet::load(ctx.paths);
         mapBits_ = MapBitsSet::load(ctx.paths, model_.night);

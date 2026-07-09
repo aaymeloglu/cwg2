@@ -13,33 +13,11 @@
 #include "battle/tile_set.h"
 #include "battle/unit_sprites.h"
 #include "gamedata/gamedata_paths.h"
-#include "gamedata/scenario.h"
 #include "gamedata/spread.h"
-#include "gamedata/tileinfo.h"
 #include "shell/notice.h"
 #include "shell/screen.h"
 
 namespace cwg2 {
-
-// TURNTIME.TXT-derived facts shared by every call site that needs them before
-// (or independent of) a BattleScreen instance: ScenarioSelectScreen's START
-// and main's --scenario flag both need the night flag to build BattleModel;
-// BattleScreen::enter() itself needs the turn count for its opening modal.
-// docs/formats/scf.md "ftime/ltime — resolved": both are 0-based row indices
-// into the 29-row SPREAD/TURNTIME.TXT daily schedule; the night flag is the
-// indexed row's second column == 1 (docs/formats/tileinfo.md "Sheet variant
-// selection... current turn-schedule entry... field == 1"; re/notes/
-// unitgfx.md Q3 "DAT_007d0d20[idx].(+0) != 1) — that flag is *night*").
-bool turnScheduleIsNight(const GameDataPaths& paths, int scheduleIndex);
-
-// Total turns in the battle: (ltime - ftime) + daySpan * g_NumTurns + 1
-// (docs/formats/scf.md, loader constant 00470410), where g_NumTurns is
-// TURNTIME.TXT's row count and daySpan is the calendar-day span between
-// firstTurn and lastTurn. Verified against battlefield.md's captured
-// "Turn 1 out of 48" for BULL1 (ftime=8, ltime=26, daySpan=1 day (July 21 ->
-// July 22, 1861), g_NumTurns=29: (26-8) + 1*29 + 1 = 48) — see the corpus
-// test in battle_screen_test.cpp.
-int battleTurnCount(const GameDataPaths& paths, const ScenarioInfo& info);
 
 // GamePhase::Battle (Stage 5 Task 10): the scrollable, keyboard-navigable
 // battlefield. enter() builds the terrain/unit rendering stack (TileSet,
@@ -89,7 +67,9 @@ private:
     // Built in enter(); all borrowed by renderer_, which must not outlive
     // them (map_renderer.h's lifetime contract) — hence plain members here,
     // not locals, all owned by this screen for exactly as long as it lives.
-    TileInfoTable tileInfo_;
+    // (TileInfoTable is NOT among them: TileSet::load() copies it into its
+    // own table_ rather than borrowing it, so it lives only as an enter()
+    // local — see battle_screen.cpp.)
     TileSet tiles_;
     ModifierCells mods_;
     UnitSpriteSet sprites_;

@@ -15,6 +15,7 @@
 
 #include "battle/battle_model.h"
 #include "gamedata/game_set.h"
+#include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
 #include "shell/screens/battle_screen.h"
 #include "shell_test_util.h"

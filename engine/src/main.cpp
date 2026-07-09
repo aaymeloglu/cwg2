@@ -16,6 +16,7 @@
 #include "battle/battle_model.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
+#include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
 #include "platform/sdl_raii.h"
 #include "shell/music_player.h"

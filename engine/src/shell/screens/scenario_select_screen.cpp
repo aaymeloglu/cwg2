@@ -9,9 +9,9 @@
 #include "assets/lbm.h"
 #include "battle/battle_model.h"
 #include "gamedata/game_set.h"
+#include "gamedata/turn_schedule.h"
 #include "render/blit.h"
 #include "shell/screen_manager.h"
-#include "shell/screens/battle_screen.h"
 #include "shell/screens/select_common.h"
 #include "ui/font_atlas.h"
 
