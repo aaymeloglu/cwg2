@@ -500,7 +500,131 @@ river+bridge terrain art directly underneath the label text (screenshotted
 during this session, not committed). No stagger/parity/label-offset bug
 found. Verdict: **MATCH**, no code change.
 
-**CAMERA CENTRING (`kCenterX`/`kCenterY`) — BLOCKED, do not guess.** This
+**CAMERA CENTRING (`kCenterX`/`kCenterY`) — PARTIAL (Task 13 Step 1.5,
+Ghidra decomp session, 2026-07-09).** The centring formula and constants
+are now code-exact; they do NOT reconcile the "Lookout Hill" puzzle below,
+which still needs the live session.
+
+*Selection + camera call chain, disassembly-verified.* The auto-select/
+auto-centre code the oracle exercises is `state_AdvanceTurnCampaign`
+(`004bf710`), reached from `loader_ReadNscScenario` (`00405080`) at
+scenario load — also the code path active right after the turn-instruction
+modal's OK, since the modal display (`FUN_00483e50`) is called earlier in
+the SAME function body, before the selection/camera block (confirmed by
+reading the whole function). Two calls in that block render with empty
+parens in the Ghidra decompilation (`FUN_00449cb0();` / `FUN_004b7660();`)
+despite both functions taking explicit params at every other call site in
+the binary — a real decompiler artifact at this call site, resolved by
+disassembling `004bf710` directly (`ghidra_run.sh` + a scratch
+`DumpDisasm.py`, session-scratchpad only, same precedent as Step 1's
+`compose_frame`):
+
+```
+004bfeff  MOV EAX,[0x005f3164]      ; g_CurrentPlayer (state.tsv: DAT_005f3164)
+004bff04  PUSH EAX
+004bff05  CALL 0x00449cb0           ; FUN_00449cb0(g_CurrentPlayer)
+004bff0d  MOV EAX,[0x005863e0]
+004bff12  MOV [0x005e1730],EAX      ; DAT_005e1730 = DAT_005863e0  (selection commit)
+...
+004bff20  MOV EAX,[0x005e1730]
+004bff25  PUSH EAX
+004bff26  CALL 0x004b79b0           ; FUN_004b79b0(DAT_005e1730) -> DAT_005f4e98
+...
+004bff33  MOV EAX,[0x005e1730]
+004bff3a  PUSH EAX                  ; param_2 = DAT_005e1730 (unit index)
+004bff3d  SHL ECX,0x5 / SUB ECX,EDX ; unit*31
+004bff47  MOV EDX,[EAX+ECX*8+0x8c]  ; unit.currentHex (stride 0xf8, field @+0x8c)
+004bff4e  PUSH EDX                  ; param_1 = unit.currentHex
+004bff4f  CALL 0x004b7660           ; FUN_004b7660(unit.currentHex, DAT_005e1730)
+```
+
+`DAT_005e1730` is the already-annotated selected-unit global (`av.tsv`:
+`input_SelectUnit`/`input_CycleUnitSelection`/`state_PlayModeSelectUnit` all
+read/write it the same way).
+
+*Selection rule — RESOLVED: "first-matching-org's highest-priority class",
+not roster order, not literally "the HQ unit."* `FUN_00449cb0(side)`
+(`00449cb0.c`) walks `g_OrgTable` (stride `0xe8`) outer-to-inner: for the
+FIRST org where `org.side(+0x84) == side` AND `org.flag(+0xd4) ==
+(DAT_004ec18c != 2)`, it scans that org's member units (membership tested
+via `FUN_0044a350`, an org-chain lookup) in a FIXED, hardcoded
+class-priority order — `UNITTYPE.TXT` class **4** ("Infantry HQ") first
+(`00449cb0.c:25-49`), then 11 (`:52-74`), 12 (`:75-98`), the combined set
+{7,8,9,10} (`:99-123`), then 2, 3, 6, 5, 1 in that order (`:124-243`) — and
+records the array index of the FIRST successful match anywhere in that scan
+into `DAT_005863e0` (a stride-3 array; index 0 = first hit, never
+overwritten after the first write). `state_AdvanceTurnCampaign` then
+commits `DAT_005e1730 = DAT_005863e0` unconditionally. For BULL1/
+Confederate, the first org matching `side==0` has a class-4 unit — id 1003
+"Potomac Army"/Beauregard — matching the oracle exactly. **Port fix**:
+`findFirstPlayerUnit()` (`battle_screen.cpp:55`) needs to become "the first
+`.ORG`-table-order org matching the player's side, then its
+highest-priority-class member (class 4 preferred, falling through
+11/12/{7,8,9,10}/2/3/6/5/1)" — not "first roster-order unit of the matching
+side," which is what it does today. Not implemented this task (notes-only
+scope) — flagged for the Task 13 PR.
+
+*Centring formula — RESOLVED (code-exact), but insufficient to explain the
+Lookout Hill capture.* `FUN_004b7660(hexId, unitIdx)` (`004b7660.c`):
+resolves `unitIdx`'s `currentHex` (since `unitIdx != -1` here, `param_1` is
+overwritten anyway — the two pushed args carry the same hex redundantly),
+splits to (col,row), then:
+```
+sVar1 = g_ViewportHalfSpanX;  sVar2 = g_ViewportHalfSpanY;              // full zoom
+if (g_ZoomHalfFlag != 0) { sVar1 = DAT_005acad8; sVar2 = DAT_005acada; } // half zoom: 24,12 fixed
+local_4 = col - (sVar1 >> 1);
+local_8 = row - (sVar2 >> 1);
+FUN_00432290(&local_4, &local_8);   // clamp to map bounds
+state_SetMapScroll(local_4, local_8);
+```
+`g_ZoomHalfFlag` defaults to 0 (full zoom) at battle open — its only two
+writers (`004c3ca0`, `state_ProcessMenuCommand` `004d03b0`) are both the
+player-facing Zoom button/menu command, never touched by battle-start init
+— so the full-zoom branch is what's live here. `render_ClampViewport`
+(`0049fde0`) recomputes `g_ViewportHalfSpanX/Y` dynamically:
+```
+g_ViewportHalfSpanX = ceil((DAT_005f39a4 + DAT_005f2940) / g_HexStaggerX)
+g_ViewportHalfSpanY = ceil((DAT_005f39a8 + DAT_005f452c) / (g_HexStaggerY * 2))
+```
+with the battle-open values `DAT_005f39a4=0x11=17`, `DAT_005f2940=0x27a=634`
+(`0043cf20.c`), `g_HexStaggerX=53`; `DAT_005f39a8=0x1e=30`,
+`DAT_005f452c=DAT_005f4de8+0x16a`, and `DAT_005f4de8=0` at battle start
+(this doc's own Task 11 pin) so `DAT_005f452c=0x16a=362`,
+`g_HexStaggerY=30`. This gives **`g_ViewportHalfSpanX=13`,
+`g_ViewportHalfSpanY=7`** at battle open — NOT the `4/4` unitgfx.md's Q5 pin
+recorded (that reading was taken in a different, smaller-viewport context;
+`render_ClampViewport`'s own formula is what's live during a real battle).
+So the real algorithm is **`scrollTo(selectedUnit.col - 6, selectedUnit.row
+- 3)`** (13>>1=6, 7>>1=3) — a genuine, non-trivial correction over the
+port's current `camera_->scrollTo(u.col, u.row)`
+(`battle_screen.cpp:77`/`centerCameraOnFirstPlayerUnit()`, no offset at
+all, placing the selected unit at the viewport's top-left corner instead of
+roughly centred). **This is a real fix, worth landing regardless of the
+paragraph below** — `Camera`'s `kCenterX`/`kCenterY` placeholders
+(`camera.cpp`, `hex_geometry.h`) should become "half of
+`render_ClampViewport`'s own span formula," not fixed literals.
+
+Applying this exact formula to unit 1003 at (61,34) scrolls to (55,31) —
+and this does **not** resolve the puzzle below: the vertical pixel gap
+between hex (61,34) and hex (68,46) ("Lookout Hill", 12 rows apart, ~720px
+at the confirmed 60px/row full-zoom pitch) is invariant under any pure
+scroll translation — centring only redistributes ~9px of headroom around
+the selected hex, nowhere near enough to pull a hex 720px away into a
+480px-tall viewport. Traced to the actual, disassembly-confirmed original
+algorithm, the code **cannot** produce `13-battle-hud-selected-unit.png` as
+captured. Two explanations remain, and only the live session can pick
+between them: (a) the capture wasn't the pristine "immediately after OK,
+before any other input" frame Step 1 assumed (most likely — some scroll
+input may have happened in between and wasn't recorded), or (b) something
+about the selection/hex resolution differs from what's traced here in a way
+this static pass didn't catch. **Queued for Step 2**: with Andy driving,
+watch `g_CameraScrollCol`/`g_CameraScrollRow` and `DAT_005e1730` (debugger
+watch, or the game's own coordinate readout if any) in the single frame
+right after the OK click, before any key/mouse input.
+
+**CAMERA CENTRING (`kCenterX`/`kCenterY`) — BLOCKED, do not guess [Step 1
+original writeup below; superseded by the PARTIAL verdict above but kept
+for the evidence chain].** This
 was the task's headline goal (battlefield.md's own "Open items" pointed at
 13-*.png for exactly this derivation) and it did NOT resolve cleanly.
 Evidence chain:
@@ -561,7 +685,16 @@ Evidence chain:
     there. Recorded for completeness only; do not treat as a second
     confirmed instance of the camera-centring mystery.
 
-**SELECTION LOGIC — confirmed bug, fix deferred.** The oracle's initial
+**SELECTION LOGIC — ANSWERED (Task 13 Step 1.5).** Full rule, disassembly
+evidence, and the exact port fix needed are recorded in the CAMERA CENTRING
+entry above (same `state_AdvanceTurnCampaign`/`FUN_00449cb0` call chain
+covers both questions) — short version: "the first `.ORG`-table-order org
+matching the acting side, then its highest-`UNITTYPE.TXT`-class-4-priority
+member," not roster/file order. Original Step 1 writeup kept below for the
+evidence chain.
+
+**SELECTION LOGIC — confirmed bug, fix deferred [Step 1 original writeup].**
+The oracle's initial
 auto-selected unit (id 1003, "Potomac Army"/Beauregard, movement 18 — see
 above) is the ARMY-HQ-class unit (`UNITTYPE.TXT` class 4, "Infantry HQ"),
 which sits at roster/file position 22 — NOT roster position 19
@@ -576,7 +709,74 @@ via Ghidra this task (out of Step 1's pixel-diff budget) — **not fixed**;
 flagging `findFirstPlayerUnit()` as needing a Task 10/11-style RE pass
 before the PR, or explicit confirmation from the live session.
 
-**STRENGTH NUMBER — corrects this doc's own earlier claim.** The Task 11
+**STRENGTH NUMBER — ANSWERED (Task 13 Step 1.5, Ghidra decomp session,
+2026-07-09).** The panel's boxed strength number is a real per-unit
+formula, verified exact against all five corpus pairs below.
+
+*Painter located*: `FUN_0049d120` (`unitbox.c`, dispatches on the panel
+sub-element message id `0x34b`/`0x34e`, inside Task 11's already-pinned
+`0x34a..0x35c` id range) draws the four figurine icons, then the boxed
+number at the LAST (4th) figurine slot:
+```
+uVar3 = FUN_00475180(iVar6);                              // iVar6 = unit index
+_sprintf((char *)&DAT_005f2950,&DAT_004ed338,uVar3);
+FUN_004d6520(&DAT_005f2950, ..., param_4 + 0x73, param_5 + 0x30, 3, 0, 0);
+```
+(`0049d120.c:121-125`) — `param_4+0x73` is the SAME x-offset the 4th
+figurine icon (`local_10[iVar4]`) is drawn at two lines earlier
+(`0049d120.c:117-120`), confirming this is the "last figurine slot carries
+a boxed strength number" battlefield.md's own Bottom-bar section describes.
+
+*Formula* — `FUN_00475180(unitNum)` (`drlsupp.c:0x33a`, `00475180.c`,
+disassembly-confirmed at `00475180`-`0047524a` since the decompiled C's two
+`FILD`-based terms are easy to mis-transcribe by hand):
+```
+displayed = round( f(rec[+0x74]) * f(rec[+0x78]) * rec[+0xbc] )
+f(x) = (x + (100.0 - x) * 0.25) * 0.01
+```
+Data constants `DAT_004ea3d0=100.0`, `DAT_004ea3d8=0.25`, `DAT_004ea3e0=0.01`
+— **note**: Ghidra's own `getBytes()` read of that `.rdata` span returned
+all-zero (a project/analysis artifact, not the real content); the actual
+values were recovered by parsing `gamefiles/WIN95/Cwg2.exe`'s PE section
+table directly (RVA→file-offset, then reading the raw bytes), which is
+unambiguous and matches the FPU disassembly's arithmetic exactly.
+`rec[+0xbc]` is the roster record's already-typed `strength` field
+(`types.h`), which at turn 1/pre-combat equals the raw `.UDT` `men` column.
+`rec[+0x74]`/`rec[+0x78]` are integer fields loaded via `FILD` (not yet
+named in `types.h` — they sit inside `Cwg2UnitRosterRec`'s `unk_0x4[0x88]`
+gap); corpus cross-check below identifies them as **`.UDT` columns 7 and
+8** (two of `udt.md`'s five "org/health/quality/exp stat cluster"
+candidates — this doesn't yet say which two of the four named stats they
+are, only that they're columns 7/8 positionally). `FUN_00475250`, the
+helper both `FILD`-product terms funnel through, decompiles as an oddly
+duplicated `__ftol()` in both branches — **it rounds to nearest (x87 FISTP
+default), it does not truncate toward zero**; the naive truncate reading
+(which this task tried first) reproduces only 2 of 5 pairs.
+
+*Verified exact against all 5 corpus pairs* (`BULL1.UDT`, direct file
+parse — `u7`/`u8` are 0-indexed field 7/8 per `udt.md`'s field table):
+
+| unit | u7 | u8 | men | formula (unrounded) | round | oracle |
+|---|---|---|---|---|---|---|
+| Potomac Army | 80 | 79 | 43 | 30.7934 | 31 | 31 |
+| Case's Engineers | 80 | 82 | 200 | 147.05 | 147 | 147 |
+| Evans' Brigade | 80 | 78 | 1100 | 780.725 | 781 | 781 |
+| Pendleton's Bn | 78 | 83 | 152 | 110.7377 | 111 | 111 |
+| Porter's Brigade | 77 | 81 | 3700 | 2625.4506 | 2625 | 2625 |
+
+5/5 exact — not a coincidental fit (the pre-rounding values land within
+±0.5 of the target in all five cases, and the formula is derived from the
+disassembly, not curve-fit to the data).
+
+**Port fix**: `battle_hud.cpp:363`'s `std::to_string(unit.men)` needs
+replacing with `round(((u7*0.75+25)*0.01) * ((u8*0.75+25)*0.01) * unit.men)`.
+Needs `UnitRecord`'s columns 7/8 (currently unpromoted `u7`/`u8` per
+`udt.md`) plumbed through to the port's roster type — not done this task
+(notes-only scope); flagged for the Task 13 PR.
+
+**STRENGTH NUMBER — corrects this doc's own earlier claim [Step 1 original
+writeup, ratio table kept below — the "not a simple multiplier" framing was
+right, the formula above is what it's a multiplier OF].** The Task 11
 pin above ("battlefield.md 'Bottom bar'") asserted the bottom panel's boxed
 strength number "matches `.UDT` men" — **this is wrong**, checked against
 five independent oracle/`.UDT` pairs this task:
