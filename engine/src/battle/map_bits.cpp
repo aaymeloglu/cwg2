@@ -38,4 +38,9 @@ std::optional<CellRef> MapBitsSet::dugInMarker(int side, int occ) const {
     return gridCell(sheet_.get(), 2 + side, occ, HexGeometry::kCellW, HexGeometry::kCellH);
 }
 
+std::optional<CellRef> MapBitsSet::orgMarkerSelected() const {
+    if (!sheet_) return std::nullopt;
+    return gridCell(sheet_.get(), 4, 7, HexGeometry::kCellW, HexGeometry::kCellH);
+}
+
 }  // namespace cwg2

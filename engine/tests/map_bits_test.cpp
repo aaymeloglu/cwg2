@@ -133,10 +133,29 @@ TEST_CASE("MapBitsSet::dugInMarker — g_UnitDugInMarkerFull (005a89c0)") {
     REQUIRE_FALSE(mb.dugInMarker(0, -1).has_value());
 }
 
+TEST_CASE("MapBitsSet::orgMarkerSelected — g_UnitOrgMarkerSelected") {
+    // 00443dd0 line 62: render_RegisterTileCell(&g_UnitOrgMarkerSelected, ...,
+    // 0x118,0x1a4,0x46,0x3c,...) = rect (280,420,70,60) -> cellX 4, cellY 7.
+    // Single fixed cell: sprite_DrawUnit (004d9180) uses
+    // `puVar3 = &g_UnitOrgMarkerSelected` directly, no side/pos offset.
+    IndexedImage sheet = blankSheet();
+    sheet.pixels[420 * 640 + 281] = 9;  // inside the cell
+    MapBitsSet mb = MapBitsSet::forTest(std::move(sheet));
+
+    auto c = mb.orgMarkerSelected();
+    REQUIRE(c.has_value());
+    REQUIRE(c->srcX == 280);
+    REQUIRE(c->srcY == 420);
+    REQUIRE(c->w == 70);
+    REQUIRE(c->h == 60);
+    REQUIRE(c->sheet->pixels[420 * 640 + 281] == 9);
+}
+
 TEST_CASE("MapBitsSet accessors yield nullopt with no sheet loaded") {
     MapBitsSet mb;  // default-constructed: sheet_ is null
     REQUIRE_FALSE(mb.counter(0).has_value());
     REQUIRE_FALSE(mb.orgMarker(0, 0).has_value());
     REQUIRE_FALSE(mb.stackPip(0, 0, 1).has_value());
     REQUIRE_FALSE(mb.dugInMarker(0, 0).has_value());
+    REQUIRE_FALSE(mb.orgMarkerSelected().has_value());
 }

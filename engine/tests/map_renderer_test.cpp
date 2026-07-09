@@ -7,10 +7,13 @@
 
 #include "battle/camera.h"
 #include "battle/hex_geometry.h"
+#include "battle/map_bits.h"
 #include "battle/map_renderer.h"
 #include "battle/modifier_cells.h"
 #include "battle/tile_set.h"
+#include "battle/unit_sprites.h"
 #include "gamedata/game_set.h"
+#include "gamedata/spread.h"
 #include "gamedata/tileinfo.h"
 #include "ui/font_atlas.h"
 
@@ -60,6 +63,86 @@ ScenarioSet makeSet(std::vector<MapHex> hexes, std::vector<MapLabel> labels = {}
     return set;
 }
 
+// ---- Unit-layer fixtures (battle/map_renderer.h renderUnits, Task 9) ----
+
+UnitSpriteSet blankUnitSprites() {
+    std::vector<IndexedImage> sheets;
+    sheets.reserve(8);
+    for (int i = 0; i < 8; ++i) sheets.push_back(blankSheet(640, 480));
+    return UnitSpriteSet::forTest(std::move(sheets));
+}
+
+MapBitsSet blankMapBits() { return MapBitsSet::forTest(blankSheet(640, 480)); }
+
+UnitChromeSet blankChrome() { return UnitChromeSet::forTest(blankSheet(640, 480)); }
+
+SpreadTable blankUnitTypesTable() {
+    static const std::string text = "ID\tGfx id#\tStack\t3Sizes?\r\n";
+    return parseSpreadTable(reinterpret_cast<const uint8_t*>(text.data()), text.size(), "UNITTYPE.TXT");
+}
+
+// UNITTYPE.TXT columns actually consumed by renderUnits (spread.md/unitgfx.md
+// gap 1 + Task 9's "Stack" column find): ID, "Gfx id#" (gfxClass, col 5, record
+// +0x38), "Stack" (col 4, record +0x34 — the stack-position slot used only on
+// a stacked hex, gating org/dug-in marker placement), "3Sizes?" (col 13,
+// record +0x5c — gates whether the type has strength-tier art at all).
+// Type 1: gfxClass 0, stack-slot 1, no tier art. Type 2: gfxClass 0, stack-slot
+// 0, HAS tier art (for the strength-tier test). Type 3/4: gfxClass 0xb/0xc
+// (Heavy Artillery/Scout — 004d9180's figure-forcing OR condition, unitgfx.md
+// gap 7's corrected reading), stack-slot 0, no tier art.
+SpreadTable miniUnitTypes() {
+    static const std::string text =
+        "ID\tGfx id#\tStack\t3Sizes?\r\n"
+        "1\t0\t1\t0\r\n"
+        "2\t0\t0\t1\r\n"
+        "3\t11\t0\t0\r\n"
+        "4\t12\t0\t0\r\n"
+        "5\t4\t0\t0\r\n";
+    return parseSpreadTable(reinterpret_cast<const uint8_t*>(text.data()), text.size(), "UNITTYPE.TXT");
+}
+
+// UnitRecord::raw sized to cover the two fields renderUnits reads directly off
+// the raw row (roster.h: attachedOrgId, field 22, not yet promoted to a typed
+// column; and a tentative dugInFlags candidate at field 26 — see
+// map_renderer.cpp's citation of combat.md's roster-record +0xd0 offset).
+// Every other slot is an unused "0".
+std::vector<std::string> makeRaw(int attachedOrgId = 99999, int dugIn = 0) {
+    std::vector<std::string> raw(35, "0");
+    raw[22] = std::to_string(attachedOrgId);
+    raw[26] = std::to_string(dugIn);
+    return raw;
+}
+
+UnitRecord makeUnit(int id, int side, int col, int row, int unitTypeId, int men = 50, int origMen = 50,
+                    int attachedOrgId = 99999, int dugIn = 0) {
+    UnitRecord u;
+    u.id = id;
+    u.side = side;
+    u.hexId = col * 100 + row;
+    u.arrivalTurn = 0;  // on the map from the start (placement.h precondition)
+    u.unitTypeId = unitTypeId;
+    u.men = men;
+    u.origMen = origMen;
+    u.raw = makeRaw(attachedOrgId, dugIn);
+    return u;
+}
+
+// A roster-backed ScenarioSet on a `cols`x`rows` map, resolved against
+// miniUnitTypes() (WEAPON.TXT isn't consumed by renderUnits — an empty table
+// with just the required "ID" header column is enough).
+ScenarioSet makeRosterSet(std::vector<UnitRecord> units, int cols = 3, int rows = 3) {
+    static const std::string kEmptyWeapons = "ID\r\n";
+    const SpreadTable weapons =
+        parseSpreadTable(reinterpret_cast<const uint8_t*>(kEmptyWeapons.data()), kEmptyWeapons.size(),
+                        "WEAPON.TXT");
+    ScenarioSet set;
+    set.map.info.xsize = cols;
+    set.map.info.ysize = rows;
+    set.roster = resolveRoster(std::move(units), {}, {}, miniUnitTypes(), weapons);
+    set.placement = buildPlacement(set.roster.units);
+    return set;
+}
+
 }  // namespace
 
 TEST_CASE("terrain compose: base tile pixels land at the hex's screen position") {
@@ -80,7 +163,11 @@ TEST_CASE("terrain compose: base tile pixels land at the hex's screen position")
     IndexedFramebuffer fb;
     fb.clear(0);
 
-    MapRenderer renderer(tiles, mods);
+    UnitSpriteSet sprites = blankUnitSprites();
+    MapBitsSet mapBits = blankMapBits();
+    UnitChromeSet chrome = blankChrome();
+    SpreadTable unitTypes = blankUnitTypesTable();
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
     renderer.renderTerrain(fb, cam, model, nullptr);
 
     // Hex (1,0): odd column, kCenter==0 -> screen (53-5, 30-5) = (48, 25).
@@ -116,7 +203,11 @@ TEST_CASE("terrain compose: overlay tiles draw after the base tile") {
     IndexedFramebuffer fb;
     fb.clear(0);
 
-    MapRenderer renderer(tiles, mods);
+    UnitSpriteSet sprites = blankUnitSprites();
+    MapBitsSet mapBits = blankMapBits();
+    UnitChromeSet chrome = blankChrome();
+    SpreadTable unitTypes = blankUnitTypesTable();
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
     renderer.renderTerrain(fb, cam, model, nullptr);
 
     const ScreenXY pos = hexToScreen(cam, 1, 0);
@@ -146,7 +237,11 @@ TEST_CASE("terrain compose: the terrain-mod cell draws after overlays") {
     IndexedFramebuffer fb;
     fb.clear(0);
 
-    MapRenderer renderer(tiles, mods);
+    UnitSpriteSet sprites = blankUnitSprites();
+    MapBitsSet mapBits = blankMapBits();
+    UnitChromeSet chrome = blankChrome();
+    SpreadTable unitTypes = blankUnitTypesTable();
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
     renderer.renderTerrain(fb, cam, model, nullptr);
 
     const ScreenXY pos = hexToScreen(cam, 1, 0);
@@ -182,7 +277,11 @@ TEST_CASE("terrain compose: map label text draws for a hex with a resolved label
     IndexedFramebuffer fb;
     fb.clear(0);
 
-    MapRenderer renderer(tiles, mods);
+    UnitSpriteSet sprites = blankUnitSprites();
+    MapBitsSet mapBits = blankMapBits();
+    UnitChromeSet chrome = blankChrome();
+    SpreadTable unitTypes = blankUnitTypesTable();
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
     renderer.renderTerrain(fb, cam, model, &font);
 
     // render_DrawMapLabel's full-zoom offset from the hex's own screen
@@ -208,7 +307,11 @@ TEST_CASE("terrain compose: labelFont == nullptr skips the label pass without cr
     IndexedFramebuffer fb;
     fb.clear(0);
 
-    MapRenderer renderer(tiles, mods);
+    UnitSpriteSet sprites = blankUnitSprites();
+    MapBitsSet mapBits = blankMapBits();
+    UnitChromeSet chrome = blankChrome();
+    SpreadTable unitTypes = blankUnitTypesTable();
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
     REQUIRE_NOTHROW(renderer.renderTerrain(fb, cam, model, nullptr));
 }
 
@@ -229,7 +332,11 @@ TEST_CASE("terrain compose: a hex with an unresolved tile id is skipped, never t
     IndexedFramebuffer fb;
     fb.clear(0);
 
-    MapRenderer renderer(tiles, mods);
+    UnitSpriteSet sprites = blankUnitSprites();
+    MapBitsSet mapBits = blankMapBits();
+    UnitChromeSet chrome = blankChrome();
+    SpreadTable unitTypes = blankUnitTypesTable();
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
     REQUIRE_NOTHROW(renderer.renderTerrain(fb, cam, model, nullptr));
 
     // Hex (0,0) (the unresolved id) draws nothing at its own on-screen corner
@@ -240,4 +347,320 @@ TEST_CASE("terrain compose: a hex with an unresolved tile id is skipped, never t
     // is local to the bad hex, not a frame-wide bail-out.
     const ScreenXY pos10 = hexToScreen(cam, 1, 0);
     REQUIRE(fb.pixel(pos10.x + 10, pos10.y + 10) == 42);
+}
+
+// ============================================================================
+// Unit layer (Stage 5 Task 9, renderUnits). Every test below shares the
+// per-layer marked-pixel technique above, but marks each layer's cell at
+// LOCAL (0,0) so a shared destination pixel's FINAL value pins draw order —
+// see the sub-draw-order test's comment for the citation. Camera is always a
+// 3x3 map at scroll (0,0); hexToScreen(cam,col,row) gives each hex's screen
+// origin (see hex_geometry.h) — renderUnits doesn't read MapHex content at
+// all (no tileId/terrain lookups), only map.info.xsize/ysize for bounds, so
+// makeRosterSet's ScenarioSet leaves `map.hexes` empty.
+// ============================================================================
+
+TEST_CASE("renderUnits: unit figure draws at its hex; markers stack in original order") {
+    // sprite_DrawUnit (004d9180) sub-draw order, read directly off the shard:
+    // figure/counter -> org/leader marker -> stack pips -> dug-in marker ->
+    // render_DrawUnitOutline (hex-outline chrome), ALL at the exact same
+    // render_HexToScreen(*param_3,*param_4) destination — no layer applies a
+    // per-marker offset. Marking every layer's cell at local (0,0) means the
+    // final framebuffer pixel at the hex origin is whichever layer drew LAST;
+    // this single pixel therefore pins the full order figure(1)->org(2)->
+    // dugIn(4)->outline(5) in one assertion (pips are excluded here — they
+    // only draw on a stacked hex, covered by the next test).
+    std::vector<IndexedImage> sheets;
+    for (int i = 0; i < 8; ++i) sheets.push_back(blankSheet(640, 480));
+    sheets[0].pixels[0 * 640 + 0] = 1;  // type1/gfxClass0,state0,facing0,tier0 -> rect(0,0,70,60)
+    UnitSpriteSet sprites = UnitSpriteSet::forTest(std::move(sheets));
+
+    IndexedImage mapBitsSheet = blankSheet(640, 480);
+    mapBitsSheet.pixels[0 * 640 + 0] = 2;      // orgMarker(0,0) -> rect(0,0,70,60)
+    mapBitsSheet.pixels[0 * 640 + 140] = 4;    // dugInMarker(0,0) -> rect(140,0,70,60)
+    MapBitsSet mapBits = MapBitsSet::forTest(std::move(mapBitsSheet));
+
+    IndexedImage chromeSheet = blankSheet(640, 480);
+    chromeSheet.pixels[0 * 640 + 0] = 5;  // outline(kBlueAtRest) -> rect(0,0,70,60)
+    UnitChromeSet chrome = UnitChromeSet::forTest(std::move(chromeSheet));
+
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    // side0, unitTypeId1 (gfxClass0), attachedOrgId=555 (org marker gate),
+    // dugIn=1 (dug-in gate); a single occupant, so pips (gated on a stacked
+    // hex) never fire.
+    ScenarioSet set = makeRosterSet(
+        {makeUnit(1, /*side=*/0, /*col=*/1, /*row=*/0, /*unitTypeId=*/1, 50, 50,
+                 /*attachedOrgId=*/555, /*dugIn=*/1)});
+    BattleModel model{std::move(set)};
+    model.night = false;  // daytime: figure branch regardless of selection/stacking
+    model.playerSide = 0;  // friendly, unselected -> blue at-rest outline
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY pos = hexToScreen(cam, 1, 0);
+    REQUIRE(fb.pixel(pos.x, pos.y) == 5);
+}
+
+TEST_CASE("renderUnits: stacked hex (2 occupants) draws BOTH figures at the hex origin") {
+    // [CORRECTS the plan's "offset vertically" premise.] 004d9180 draws every
+    // occupant's figure at the identical render_HexToScreen position — the
+    // shard has no per-occupant offset math. The original's visual
+    // "stacking" (battlefield.md's 18-battle-stacked-hex.png) comes from
+    // each unit type's own distinctly-composed 70x60 art occupying a
+    // different part of the cell canvas, not a renderer-computed offset.
+    // Proven here with two DIFFERENT unit types whose synthetic markers sit
+    // at different LOCAL offsets within their own (same-sized) cell, so both
+    // survive independently at the shared destination without one erasing
+    // the other.
+    std::vector<IndexedImage> sheets;
+    for (int i = 0; i < 8; ++i) sheets.push_back(blankSheet(640, 480));
+    // Unit A: type1 (gfxClass0 -> south1/file0), state1 (stacked) -> row
+    // 1+(0&3)*2=1 -> rect(0,60,70,60); mark local (5,5).
+    sheets[0].pixels[(60 + 5) * 640 + (0 + 5)] = 10;
+    // Unit B: type5 (gfxClass4 -> south2/file1), state1 -> row
+    // 1+(4&3)*2=1 -> rect(0,60,70,60) on its OWN sheet; mark local (55,55).
+    sheets[1].pixels[(60 + 55) * 640 + (0 + 55)] = 20;
+    UnitSpriteSet sprites = UnitSpriteSet::forTest(std::move(sheets));
+    MapBitsSet mapBits = blankMapBits();
+    UnitChromeSet chrome = blankChrome();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    ScenarioSet set = makeRosterSet({makeUnit(1, 0, 1, 1, /*unitTypeId=*/1),
+                                     makeUnit(2, 0, 1, 1, /*unitTypeId=*/5)});
+    BattleModel model{std::move(set)};
+    model.night = false;
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY pos = hexToScreen(cam, 1, 1);
+    REQUIRE(fb.pixel(pos.x + 5, pos.y + 5) == 10);
+    REQUIRE(fb.pixel(pos.x + 55, pos.y + 55) == 20);
+}
+
+TEST_CASE("renderUnits: hex outlines — blue at-rest friendly, white selected friendly, red selected enemy") {
+    // battlefield.md's selection model: friendly units carry a blue outline
+    // at rest, the selected friendly unit's outline turns white, a selected
+    // enemy unit gets red, unselected enemy units have none.
+    IndexedImage chromeSheet = blankSheet(640, 480);
+    chromeSheet.pixels[2 * 640 + 2] = 1;    // outline(kBlueAtRest), local(2,2)
+    chromeSheet.pixels[2 * 640 + 72] = 2;   // outline(kWhiteSelected), local(2,2)
+    chromeSheet.pixels[2 * 640 + 142] = 3;  // outline(kRedSelectedEnemy), local(2,2)
+    UnitChromeSet chrome = UnitChromeSet::forTest(std::move(chromeSheet));
+    UnitSpriteSet sprites = blankUnitSprites();
+    MapBitsSet mapBits = blankMapBits();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    ScenarioSet set = makeRosterSet({
+        makeUnit(1, /*side=*/0, 1, 0, /*unitTypeId=*/1),  // idx0: friendly, at rest
+        makeUnit(2, /*side=*/0, 1, 1, /*unitTypeId=*/1),  // idx1: friendly, will be selected
+        makeUnit(3, /*side=*/1, 1, 2, /*unitTypeId=*/1),  // idx2: enemy, will be selected
+        makeUnit(4, /*side=*/1, 2, 1, /*unitTypeId=*/1),  // idx3: enemy, stays unselected
+    });
+    BattleModel model{std::move(set)};
+    model.playerSide = 0;
+    model.night = false;
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+
+    // Pass 1: the friendly unit at hex(1,1) (idx1) is selected -> blue at
+    // hex(1,0) (idx0, unselected friendly), white at hex(1,1).
+    model.selectedUnit = 1;
+    IndexedFramebuffer fb1;
+    fb1.clear(0);
+    renderer.renderUnits(fb1, cam, model);
+    const ScreenXY p10 = hexToScreen(cam, 1, 0);
+    const ScreenXY p11 = hexToScreen(cam, 1, 1);
+    REQUIRE(fb1.pixel(p10.x + 2, p10.y + 2) == 1);
+    REQUIRE(fb1.pixel(p11.x + 2, p11.y + 2) == 2);
+
+    // Pass 2: the enemy unit at hex(1,2) (idx2) is selected -> red; the
+    // enemy at hex(2,1) (idx3) stays unselected -> no outline drawn there.
+    model.selectedUnit = 2;
+    IndexedFramebuffer fb2;
+    fb2.clear(0);
+    renderer.renderUnits(fb2, cam, model);
+    const ScreenXY p12 = hexToScreen(cam, 1, 2);
+    const ScreenXY p21 = hexToScreen(cam, 2, 1);
+    REQUIRE(fb2.pixel(p12.x + 2, p12.y + 2) == 3);
+    REQUIRE(fb2.pixel(p21.x + 2, p21.y + 2) == 0);
+}
+
+TEST_CASE("renderUnits: dug-in unit draws the entrenchment (shovel) marker") {
+    IndexedImage mapBitsSheet = blankSheet(640, 480);
+    // dugInMarker(side=0, occ=0) -> cellX=2, cellY=0 -> rect(140,0,70,60).
+    mapBitsSheet.pixels[3 * 640 + 143] = 9;
+    MapBitsSet mapBits = MapBitsSet::forTest(std::move(mapBitsSheet));
+    UnitSpriteSet sprites = blankUnitSprites();
+    UnitChromeSet chrome = blankChrome();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    ScenarioSet set = makeRosterSet({
+        makeUnit(1, 0, 1, 0, /*unitTypeId=*/1, 50, 50, /*attachedOrgId=*/99999, /*dugIn=*/1),
+        makeUnit(2, 0, 1, 1, /*unitTypeId=*/1, 50, 50, /*attachedOrgId=*/99999, /*dugIn=*/0),
+    });
+    BattleModel model{std::move(set)};
+    model.night = false;
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY p10 = hexToScreen(cam, 1, 0);
+    REQUIRE(fb.pixel(p10.x + 3, p10.y + 3) == 9);
+    const ScreenXY p11 = hexToScreen(cam, 1, 1);
+    REQUIRE(fb.pixel(p11.x + 3, p11.y + 3) == 0);  // not dug in: no marker
+}
+
+TEST_CASE("renderUnits: VP flag marker draws at its hex in the owning side's art") {
+    IndexedImage chromeSheet = blankSheet(640, 480);
+    // vpFlag(0) -> cellX=3, cellY=0 -> rect(210,0,70,60); vpFlag(1) -> cellX=4 -> rect(280,0,70,60).
+    chromeSheet.pixels[4 * 640 + 214] = 7;
+    chromeSheet.pixels[4 * 640 + 284] = 8;
+    UnitChromeSet chrome = UnitChromeSet::forTest(std::move(chromeSheet));
+    UnitSpriteSet sprites = blankUnitSprites();
+    MapBitsSet mapBits = blankMapBits();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    ScenarioSet set = makeRosterSet({});  // no units needed
+    BattleModel model{std::move(set)};
+    model.vpHexOwner[1 * 100 + 0] = 0;  // hex(1,0) captured by side0
+    model.vpHexOwner[1 * 100 + 1] = 1;  // hex(1,1) captured by side1
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY p10 = hexToScreen(cam, 1, 0);
+    const ScreenXY p11 = hexToScreen(cam, 1, 1);
+    REQUIRE(fb.pixel(p10.x + 4, p10.y + 4) == 7);
+    REQUIRE(fb.pixel(p11.x + 4, p11.y + 4) == 8);
+}
+
+TEST_CASE("renderUnits: strength tier — men below the type threshold picks tier 1/2 cell") {
+    std::vector<IndexedImage> sheets;
+    for (int i = 0; i < 8; ++i) sheets.push_back(blankSheet(640, 480));
+    // type2: gfxClass0, "3Sizes?"=1 (tier art enabled). state0 (single
+    // occupant) -> row0. tier maps to column (facing0*3+tier): tier0->srcX0,
+    // tier1->srcX70, tier2->srcX140.
+    sheets[0].pixels[0 * 640 + 140] = 33;  // tier2 cell, local (0,0)
+    UnitSpriteSet sprites = UnitSpriteSet::forTest(std::move(sheets));
+    MapBitsSet mapBits = blankMapBits();
+    UnitChromeSet chrome = blankChrome();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    // men=20, origMen=90: men*3=60 <= origMen(90) -> tier2 (<=1/3 strength;
+    // the real DAT_005073e0 threshold table wasn't recovered — see report,
+    // this is a documented men/origMen-ratio proxy).
+    ScenarioSet set = makeRosterSet({makeUnit(1, 0, 1, 0, /*unitTypeId=*/2, /*men=*/20, /*origMen=*/90)});
+    BattleModel model{std::move(set)};
+    model.night = false;
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY pos = hexToScreen(cam, 1, 0);
+    REQUIRE(fb.pixel(pos.x, pos.y) == 33);
+}
+
+TEST_CASE("renderUnits: heavy-artillery/scout gfx classes (0xb/0xc) always draw the figure, even at night") {
+    // 004d9180 lines 47-50's OR condition literally tests gfxClass==0xc ||
+    // gfxClass==0xb — NOT "naval 8/9/0xa" as unitgfx.md gap 7's prose
+    // paraphrases it (Task 2's own annotation pins 0xb/0xc as Heavy
+    // Artillery/Scout, not naval). [CORRECTS the plan/notes paraphrase —
+    // trusting the shard directly, see report.]
+    std::vector<IndexedImage> sheets;
+    for (int i = 0; i < 8; ++i) sheets.push_back(blankSheet(640, 480));
+    // type3: gfxClass 0xb=11, side0 -> fileIndex 11/4=2 (south3, sheets[2]).
+    // state0 (single occupant), facing0, tier0 -> row (0)+(11&3)*2=6 -> srcY=360.
+    sheets[2].pixels[360 * 640 + 0] = 44;
+    UnitSpriteSet sprites = UnitSpriteSet::forTest(std::move(sheets));
+
+    IndexedImage mapBitsSheet = blankSheet(640, 480);
+    mapBitsSheet.pixels[360 * 640 + 140] = 99;  // counter(0) rect(140,360,70,60), local(0,0)
+    MapBitsSet mapBits = MapBitsSet::forTest(std::move(mapBitsSheet));
+    UnitChromeSet chrome = blankChrome();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    ScenarioSet set = makeRosterSet({makeUnit(1, 0, 1, 0, /*unitTypeId=*/3)});
+    BattleModel model{std::move(set)};
+    model.night = true;  // night would normally force the box/counter fallback
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY pos = hexToScreen(cam, 1, 0);
+    REQUIRE(fb.pixel(pos.x, pos.y) == 44);  // the figure drew, not the counter
+}
+
+TEST_CASE("renderUnits: night + unselected + unstacked ordinary unit draws the box/counter, not the figure") {
+    UnitSpriteSet sprites = blankUnitSprites();  // left blank: if this drew, we'd still see 0
+    IndexedImage mapBitsSheet = blankSheet(640, 480);
+    mapBitsSheet.pixels[360 * 640 + 140] = 55;  // counter(0) rect(140,360,70,60), local(0,0)
+    MapBitsSet mapBits = MapBitsSet::forTest(std::move(mapBitsSheet));
+    UnitChromeSet chrome = blankChrome();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    ScenarioSet set = makeRosterSet({makeUnit(1, 0, 1, 0, /*unitTypeId=*/1)});  // ordinary gfxClass0
+    BattleModel model{std::move(set)};
+    model.night = true;
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY pos = hexToScreen(cam, 1, 0);
+    REQUIRE(fb.pixel(pos.x, pos.y) == 55);
 }

@@ -50,6 +50,16 @@ public:
     // side in [0,2), occ in [0,3).
     std::optional<CellRef> dugInMarker(int side, int occ) const;
 
+    // Selected-unit org/leader marker variant: a single fixed cell (no
+    // side/pos indexing) — sprite_DrawUnit (004d9180) takes
+    // `puVar3 = &g_UnitOrgMarkerSelected` directly, with none of the
+    // orgMarker's offset arithmetic, when the attached-org unit is also the
+    // currently-selected one (gated in the original on DAT_004ffa08, an
+    // unmodeled "org info panel" toggle Stage 5 Task 9 always treats as on —
+    // see map_renderer.cpp). 00443dd0 line 62: rect (0x118,0x1a4,0x46,0x3c) =
+    // (280,420,70,60) -> cellX 4, cellY 7.
+    std::optional<CellRef> orgMarkerSelected() const;
+
 private:
     std::unique_ptr<IndexedImage> sheet_;
 };
