@@ -42,11 +42,16 @@ std::vector<UnitRecord> parseUnits(const uint8_t* data, size_t size, const std::
         requireCols(t, r, 35);
         UnitRecord u;
         u.id = fieldInt(t, r, 0);
-        u.leaderId = fieldInt(t, r, 1);
+        u.orgNodeId = fieldInt(t, r, 1);
         u.name = fieldStr(t, r, 2);
         u.commandStructure = fieldStr(t, r, 3);
-        u.parentOrgId = fieldInt(t, r, 4);
+        u.unitTypeId = fieldInt(t, r, 4);
         u.weaponId = fieldInt(t, r, 5);
+        u.leaderId = fieldInt(t, r, 6);
+        u.hexId = fieldInt(t, r, 12);
+        u.arrivalTurn = fieldInt(t, r, 13);
+        u.movePoints = fieldInt(t, r, 15);
+        u.side = fieldInt(t, r, 19);
         u.men = fieldInt(t, r, 20);
         u.origMen = fieldInt(t, r, 21);
         u.raw = t.rows[r];

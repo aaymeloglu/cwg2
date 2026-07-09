@@ -8,17 +8,32 @@
 namespace cwg2 {
 
 // One .UDT row = one unit. 35 canonical tab fields. Pinned columns are named
-// per evidence (see docs/formats/udt.md); the rest await Stage 3. The full raw
-// row is retained so semantics can be added without reparsing.
+// per evidence (see docs/formats/udt.md, Stage 3 code-correct rename). The
+// full raw row is retained so semantics can be added without reparsing.
 struct UnitRecord {
     int id = 0;                    // field 0: unique unit id
-    int leaderId = 0;              // field 1: joins .LDR field 0
+    // field 1: the unit's own .ORG command-chart node (joins sibling .ORG id;
+    // NOT a leader reference — see udt.md's "id-overlap trap").
+    int orgNodeId = 0;
     std::string name;              // field 2
     std::string commandStructure;  // field 3: "corps/division/brigade" path
-    int parentOrgId = 0;           // field 4: joins .ORG field 0
+    // field 4: joins SPREAD/UNITTYPE.TXT's id column (type/echelon; NOT an
+    // org reference — see udt.md).
+    int unitTypeId = 0;
     // field 5: joins SPREAD/WEAPON.TXT's id column (verified corpus-wide,
     // 15,982 of 15,982 rows, zero exceptions — docs/formats/udt.md).
     int weaponId = 0;
+    // field 6: the unit's commanding leader, joins sibling .LDR id; 99999 =
+    // none (verified corpus-wide, zero exceptions — docs/formats/udt.md).
+    int leaderId = 0;
+    // field 12: the unit's map position, column*100+row (same encoding as
+    // .MHX field 0); 99999 = off-board (docs/formats/udt.md).
+    int hexId = 0;
+    // field 13: reinforcement arrival turn; 0 = on the map from the start
+    // (docs/formats/udt.md).
+    int arrivalTurn = 0;
+    int movePoints = 0;            // field 15: current movement-point pool
+    int side = 0;                  // field 19: 0 = Confederate, 1 = Union
     int men = 0;                   // field 20 ("Men" per Read_Arm.wri)
     int origMen = 0;               // field 21 ("Orig Men")
     std::vector<std::string> raw;  // all 35 fields, verbatim

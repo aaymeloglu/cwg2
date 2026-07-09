@@ -2,12 +2,15 @@
 
 #include <filesystem>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "gamedata/campaign.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/map.h"
+#include "gamedata/roster.h"
 #include "gamedata/scenario.h"
+#include "gamedata/spread.h"
 
 namespace cwg2 {
 
@@ -15,7 +18,7 @@ namespace cwg2 {
 // menu screens: the scenario-select list needs every scenario's .SCF metadata,
 // the campaign-select list every campaign's .CMP + branch table, and opening a
 // scenario needs its map with the MHX↔MPF cross-check that used to live only in
-// the corpus test. No roster (UDT/LDR/ORG) here — Stage 5 adds it.
+// the corpus test. Stage 5 adds the roster (UDT/LDR/ORG) and hex placement.
 
 struct ScenarioListEntry {
     std::filesystem::path manifestPath;  // the .NSC
@@ -45,24 +48,88 @@ struct ScenarioMap {
     std::vector<MapHex> hexes;
 };
 
+// A scenario's roster (units/leaders/orgs) plus the resolved cross-references
+// a unit needs for rendering: its type (sprite set/size), its weapon, its
+// commanding leader, and its own org node. Resolution follows
+// `loader_ResolveRosterRefs` (Cwg2.exe 00408b70): a plain per-table linear id
+// search, id spaces never overlapping across tables once joined against the
+// code-correct target (docs/formats/udt.md, "the id-overlap trap"). Indices
+// are into the SPREAD/UNITTYPE.TXT and SPREAD/WEAPON.TXT rows the caller
+// loaded to build this roster (`resolveRoster`'s `unitTypes`/`weapons`
+// arguments) — not stored here, so a renderer that needs the full row
+// re-loads the same file and gets the same row order. -1 means the id didn't
+// resolve: loud in tests (Stage 3 found zero corpus exceptions for any of
+// these joins), but rendering must treat it as "skip decoration," never a
+// crash — user mods and hand-edited scenarios are not corpus-guaranteed.
+struct Roster {
+    std::vector<UnitRecord> units;
+    std::vector<LeaderRecord> leaders;
+    std::vector<OrgRecord> orgs;
+
+    int unitTypeIndex(const UnitRecord&) const;  // vs the loaded SPREAD/UNITTYPE.TXT rows
+    int weaponIndex(const UnitRecord&) const;    // vs the loaded SPREAD/WEAPON.TXT rows
+    int leaderIndex(const UnitRecord&) const;    // vs this->leaders
+    int orgIndex(const UnitRecord&) const;       // vs this->orgs
+
+private:
+    friend Roster resolveRoster(std::vector<UnitRecord>, std::vector<LeaderRecord>,
+                                std::vector<OrgRecord>, const SpreadTable&, const SpreadTable&);
+    std::unordered_map<int, int> unitTypeIdToIndex_;
+    std::unordered_map<int, int> weaponIdToIndex_;
+    std::unordered_map<int, int> leaderIdToIndex_;
+    std::unordered_map<int, int> orgIdToIndex_;
+};
+
+// Build a Roster from already-parsed units/leaders/orgs and the two rule
+// tables their type/weapon fields join against. Exposed directly (not just
+// via loadScenarioSet) since the resolution step is a clean unit of RE
+// behavior worth testing and reusing on its own.
+Roster resolveRoster(std::vector<UnitRecord> units, std::vector<LeaderRecord> leaders,
+                     std::vector<OrgRecord> orgs, const SpreadTable& unitTypes,
+                     const SpreadTable& weapons);
+
+// At-start hex occupancy: which roster units sit on which hex before turn 1.
+// A unit is placed iff `hexId != 99999` (on-board) and `arrivalTurn == 0`
+// (not a later reinforcement) — docs/formats/udt.md fields 12/13; the
+// placement gate matches `sprite_DrawUnit`'s `placementGate` field
+// (+0x98 = arrivalTurn, Task 2 RE). Reinforcements and off-board units are
+// simply absent from every hex until Stage 6 gameplay moves them.
+struct Placement {
+    const std::vector<int>& unitsAt(int col, int row) const;  // empty ref if none
+
+private:
+    friend Placement buildPlacement(const std::vector<UnitRecord>&);
+    // Keyed by the unit's own hexId encoding (col*100+row) rather than a
+    // (col,row) pair, so building and looking up use the identical encoding
+    // the roster data already carries.
+    std::unordered_map<int, std::vector<int>> unitsByHex_;
+};
+
+Placement buildPlacement(const std::vector<UnitRecord>& units);
+
 struct ScenarioSet {
     ScenarioManifest manifest;
     ScenarioInfo info;  // .SCF (scenario)
     ScenarioMap map;
+    Roster roster;
+    Placement placement;
 };
 
 // Enumerate scenarioDir() for .NSC manifests, loading each one's sibling .SCF.
 // Per-entry failures become `problems`; survivors are sorted by fullName.
 Listing<ScenarioListEntry> listScenarios(const GameDataPaths& paths);
 
-// Load one scenario's manifest + .SCF + map (.MPF and .MHX), resolving the
-// siblings relative to the manifest's own directory. Throws loudly (naming both
-// files and both hex counts) if the .MHX row count disagrees with the .MPF
-// dimensions — a single explicit load, so a hard failure is correct here. The
-// GameDataPaths handle is unused today (the scenario's own siblings resolve
-// relative to manifestPath); it is kept for the shared/cross-scenario tables a
-// fuller load will join against, e.g. tileId → SPREAD/TILEINFO.TXT.
-ScenarioSet loadScenarioSet(const GameDataPaths&,
+// Load one scenario's manifest + .SCF + map (.MPF and .MHX) + roster (.UDT,
+// .LDR, .ORG) + at-start placement, resolving the manifest's siblings
+// case-insensitively relative to its own directory (shipped files are
+// uppercase, but user mods and campaign-series siblings have been seen in
+// mixed case). Throws loudly (naming both files and both hex counts) if the
+// .MHX row count disagrees with the .MPF dimensions, or if any hex's tileId
+// or non-sentinel list3 overlay id fails to resolve in SPREAD/TILEINFO.TXT —
+// a single explicit load, so a hard failure is correct here. `paths` also
+// supplies the shared, cross-scenario SPREAD/UNITTYPE.TXT and SPREAD/WEAPON.TXT
+// rule tables the roster's unit-type/weapon references join against.
+ScenarioSet loadScenarioSet(const GameDataPaths& paths,
                             const std::filesystem::path& manifestPath);
 
 // Enumerate campaignDir() for .CMP files, loading each one's .BTL branch table

@@ -134,11 +134,16 @@ TEST_CASE("parses UDT unit rows: 35 canonical fields") {
     REQUIRE(units.size() == 1);
     const UnitRecord& u = units[0];
     CHECK(u.id == 1000);
-    CHECK(u.leaderId == 10077);
+    CHECK(u.orgNodeId == 10077);
     CHECK(u.name == "13th GA Reg");
     CHECK(u.commandStructure == "2nd/Early's/Gordon's Bde");
-    CHECK(u.parentOrgId == 1001);
+    CHECK(u.unitTypeId == 1001);
     CHECK(u.weaponId == 106);
+    CHECK(u.leaderId == 10636);
+    CHECK(u.hexId == 923);
+    CHECK(u.arrivalTurn == 0);
+    CHECK(u.movePoints == 13);
+    CHECK(u.side == 0);
     CHECK(u.men == 623);
     CHECK(u.origMen == 623);
     CHECK(u.raw.size() == 35);
