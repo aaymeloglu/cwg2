@@ -18,7 +18,7 @@ address	name	subsystem	confidence	evidence
 00417610	input_CycleUnitSelection	input	tentative	uses input_NextUnitInHex to pick next stacked unit, sets g_CurrentPlayer/DAT_005e1730 selection globals
 004177c0	input_NextUnitInHex	input	probable	walks the per-hex unit list at 00636390 (0xa8/0x2a-dword stride) past the current selection DAT_005e1730, returns next unit num or current
 00417870	input_PickUnitAtPixel	input	tentative	input_HitTestUnitsAtPixel then filters by unit type (0xb/0xc special-case); returns unit num or -1
-00417a50	input_HitTestUnitsAtPixel	input	probable	screen->map coords via view offsets 005f414c/005f4178; FUN_004748d0 hex lookup then nearest-unit scan; returns hit unit + hex coords
+00417a50	input_HitTestUnitsAtPixel	input	probable	screen->map coords via view offsets 005f414c/005f4178; input_PixelToHex (004748d0) hex lookup then nearest-unit scan; returns hit unit + hex coords
 00417bc0	input_GetSelectedUnitMode	input	tentative	classifies selected unit by limber state (+0xac==2) and ammo/type fields; result feeds cursor command choice (0042aef0)
 00417d20	input_HandleUnitActionClick	input	tentative	mainclik span; limbered/ammo-gated unit action click from unit box (caller PC_UNIT1 0047b6f0); plays audio_PlayUnitSfx(unit,4) and issues FUN_00463b40
 0042a150	input_HandleMsgBarCommand	input	confirmed	assert "hwnd == hwndMessage" MOUSEMSG.C:0x3a; switch over hover/click command ids from input_RouteMsgBarHover; updates message-bar text per current phase
@@ -122,7 +122,7 @@ address	name	subsystem	confidence	evidence
 0044f9b0	input_AddMsgBarArea	input	confirmed	assert "NumOfMouseMsgBarAreas >= 0 && NumOfMouseMsgBarAreas <= MAX_NUM_OF_MOUSE_MSG_BAR_AREAS" CSPMOUS1.C:0x459; appends rect+command record to g_MsgBarAreas
 0044fa80	input_RouteMsgBarHover	input	probable	input_HitTestMsgBarAreas at mouse pos; on hover-region change calls input_HandleMsgBarCommand(0042a150), remembers last id in 004f2930
 00458ec0	video_PlayEndgameSmk	video	confirmed	picks winc.smk/losec.smk/winu.smk/loseu.smk (004f39f4..004f3a18) by g_LocalPlayerSide vs outcome, plays via video_PlaySmkByName; outside the Dg_smack span (endgame sequence 00458d30 calls it)
-00484350	input_ScrollMapView	input	confirmed	map-scroll executor: moves the view origin 005e0688/005e068c by direction code 1..8 (4-way + diagonals), phase-gated (skips phases 5/6/8/0x3b1/0x3b4), clamps to map bounds then redraws via FUN_004845f0; sole caller input_ScrollKeyToDir(00484660)
+00484350	input_ScrollMapView	input	confirmed	map-scroll executor: moves the view origin 005e0688/005e068c by direction code 1..8 (4-way + diagonals), phase-gated (skips phases 5/6/8/0x3b1/0x3b4), clamps to map bounds then redraws via state_SetMapScroll (004845f0); sole caller input_ScrollKeyToDir(00484660)
 00484660	input_ScrollKeyToDir	input	confirmed	WM_KEYDOWN branch of main_MainWindowProc(0045eae0): maps arrow/home/end/pgup/pgdn scancodes (0x47..0x51 <<8) to scroll direction 1..8, calls input_ScrollMapView; also consumes the deferred edge-scroll WM_KEYDOWN posts (main_PostDeferredScrollKey / 004ede80, see state.md)
 004aec30	audio_LoadMusicTable	audio	confirmed	allocates the 0x164-stride music descriptor table g_MusicDescTable(00516d3c); "Unable to allocate Music Description Table" 004fbb4c; table consumed by audio_PlayMusicId(004aff50)
 004aee00	audio_LoadSoundTable	audio	confirmed	allocates the 0x1c-stride sound descriptor table g_SoundDescTable(00516c30); "Unable to allocate Sound Description Table" 004fbb78; table consumed by audio_LoadWavIntoSlot/audio_PlayUnitSfx

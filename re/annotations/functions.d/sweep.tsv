@@ -125,7 +125,6 @@ address	name	subsystem	confidence	evidence
 0043ffd0		state	tentative	phasechg.c module span (between phasechg.c assert pins 0043fec0/0043ffe0); state cluster tag, not individually characterized
 00441c20		state	tentative	boundary zone between PHASECHG.C assert pin 00440270 and render_FreeUnusedTileSprites (00441c60); one-hop callee/caller of state_ProcessMenuCommand (004d03b0); inherited state tentative
 004420f0		render	probable	drlgraph.c module assert (__FILE__ string ref in decomp); render cluster tag, not individually characterized
-00442490		render	probable	drlgraph.c module assert (__FILE__ string ref in decomp); render cluster tag, not individually characterized
 00442db0		render	tentative	drlgraph.c module span (between drlgraph.c assert pins 00442c70/00442ec0); render cluster tag, not individually characterized
 00443290		render	tentative	drlgraph.c module span (between drlgraph.c assert pins 00442ec0/004436c0); render cluster tag, not individually characterized
 00443610		render	tentative	drlgraph.c module span (between drlgraph.c assert pins 00442ec0/004436c0); render cluster tag, not individually characterized
@@ -136,7 +135,6 @@ address	name	subsystem	confidence	evidence
 00443b60		render	tentative	between render-tagged anchors render_CopyPixelRect (00443940) and DRLGRAPH.C assert pin 00443dd0; render cluster tag, not individually characterized
 00443c20		render	tentative	between render-tagged anchors render_CopyPixelRect (00443940) and DRLGRAPH.C assert pin 00443dd0; render cluster tag, not individually characterized
 00443cf0		render	tentative	between render-tagged anchors render_CopyPixelRect (00443940) and DRLGRAPH.C assert pin 00443dd0; render cluster tag, not individually characterized
-00443dd0		render	probable	drlgraph.c module assert (__FILE__ string ref in decomp); render cluster tag, not individually characterized
 00445b40		render	tentative	boundary zone between DRLGRAPH.C assert pin 00443dd0 and TOOLBAR.C assert pin 00446a40; no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; render tentative
 00445c90		render	tentative	boundary zone between DRLGRAPH.C assert pin 00443dd0 and TOOLBAR.C assert pin 00446a40; no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; render tentative
 00446120		render	tentative	boundary zone between DRLGRAPH.C assert pin 00443dd0 and TOOLBAR.C assert pin 00446a40; no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; render tentative
@@ -231,7 +229,6 @@ address	name	subsystem	confidence	evidence
 0045cd40		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045cc50/0045cdd0); state cluster tag, not individually characterized
 0045d060		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045cdd0/0045d430); state cluster tag, not individually characterized
 0045d0c0		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045cdd0/0045d430); state cluster tag, not individually characterized
-0045d100		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045cdd0/0045d430); state cluster tag, not individually characterized
 0045d4f0		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045d430/0045d650); state cluster tag, not individually characterized
 0045d540		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045d430/0045d650); state cluster tag, not individually characterized
 0045d5d0		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045d430/0045d650); state cluster tag, not individually characterized
@@ -465,7 +462,6 @@ address	name	subsystem	confidence	evidence
 0049a740		loader	probable	files.c module assert (__FILE__ string ref in decomp); loader cluster tag, not individually characterized
 0049f370		save	tentative	boundary zone between SAVELOAD.C assert pin 0049f240 and LOADINFO.C assert pin 0049f660; no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; save tentative
 0049f8e0		loader	tentative	boundary zone between LOADINFO.C assert pin 0049f660 and render_LoadFonts (0049fa20); no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; loader tentative
-0049fde0		loader	probable	loadinfo.c module assert (__FILE__ string ref in decomp); loader cluster tag, not individually characterized
 0049ff40		loader	tentative	loadinfo.c module span (between loadinfo.c assert pins 0049fde0/004a0050); loader cluster tag, not individually characterized
 004a0050		loader	probable	loadinfo.c module assert (__FILE__ string ref in decomp); loader cluster tag, not individually characterized
 004a0160		loader	probable	loadinfo.c module assert (__FILE__ string ref in decomp); loader cluster tag, not individually characterized
@@ -582,7 +578,6 @@ address	name	subsystem	confidence	evidence
 004b8f20		render	probable	drldisp.c module assert (__FILE__ string ref in decomp); render cluster tag, not individually characterized
 004b9420		render	tentative	drldisp.c module span (between drldisp.c assert pins 004b8f20/004b9990); render cluster tag, not individually characterized
 004b9730		render	tentative	drldisp.c module span (between drldisp.c assert pins 004b8f20/004b9990); render cluster tag, not individually characterized
-004b9990		render	probable	drldisp.c module assert (__FILE__ string ref in decomp); render cluster tag, not individually characterized
 004b9bc0		render	tentative	boundary zone between DRLDISP.C assert pin 004b9990 and ui_ButtonBar1WndProc (004bad20); one-hop callee/caller of render_PresentFrameRect (004548e0); inherited render tentative
 004baac0		render	tentative	boundary zone between DRLDISP.C assert pin 004b9990 and ui_ButtonBar1WndProc (004bad20); one-hop callee/caller of render_LoadMainScreen (004a1320); inherited render tentative
 004bab60		render	tentative	boundary zone between DRLDISP.C assert pin 004b9990 and ui_ButtonBar1WndProc (004bad20); no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; render tentative
@@ -678,7 +673,4 @@ address	name	subsystem	confidence	evidence
 004d8aa0		state	tentative	boundary zone between PC_BATTL.C assert pin 004d7d20 and UNITDISP.C assert pin 004d8c30; no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; state tentative
 004d8b10		state	tentative	boundary zone between PC_BATTL.C assert pin 004d7d20 and UNITDISP.C assert pin 004d8c30; no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; state tentative
 004d8b90		state	tentative	boundary zone between PC_BATTL.C assert pin 004d7d20 and UNITDISP.C assert pin 004d8c30; one-hop callee/caller of 00401360; inherited state tentative
-004d9180		sprite	probable	unitdisp.c module assert (__FILE__ string ref in decomp); sprite cluster tag, not individually characterized
-004d9740		ui	tentative	boundary zone between UNITDISP.C assert pin 004d9180 and EDITDLG.C assert pin 004da5d0; one-hop callee/caller of 004dce10; inherited ui tentative
-004d9880		sprite	tentative	boundary zone between UNITDISP.C assert pin 004d9180 and EDITDLG.C assert pin 004da5d0; no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; sprite tentative
 004d9920		ui	tentative	boundary zone between UNITDISP.C assert pin 004d9180 and EDITDLG.C assert pin 004da5d0; one-hop callee/caller of 004db850; inherited ui tentative

@@ -31,6 +31,24 @@ Four files' first row ends with a **genuine double trailing tab** in the shipped
 
 Unlike the other 12 files, `TERRMOD.TXT`'s first row is ordinary numeric data (`0\t0\t0\t0\t0`), not column names — every row is a plain 5-integer data row. `SpreadTable::header` therefore holds that first data row rather than real header names; consumers of `TERRMOD.TXT` should use `parseTable` directly and index positionally, not `SpreadTable::cell(row, name)` (documented in `engine/src/gamedata/spread.h`). This table's relationship to the per-scenario `.TMD` terrain-modifier files (same 5-column shape) was investigated (tmd.md) but no join was established this stage.
 
+## `UNITTYPE.TXT` in-memory record offsets (Stage 5 Task 2)
+
+`loader_ReadUnitTypeTable` (`Cwg2.exe` `00406df0`) parses each row into a fixed
+100-byte (`0x64`) `g_UnitTypeTable` record (id at `+0`, description string from
+`+4`, then one dword per remaining column starting at `+0x2c`). Two columns
+are load-bearing for the Stage 5 unit-sprite lane (re/notes/unitgfx.md Q1/Q2,
+gap 1): column 5 (`graphic id`) lands at record `+0x38` — this is
+`sprite_SelectUnitCell`'s (`004d9740`) unit gfx-class selector — and column 2
+(`class`) lands at record `+0x2c` — this indexes the strength-tier threshold
+table (`DAT_005073e0`) consumed by `sprite_UnitStrengthTier` (`004d9880`).
+Column 13 (one of the `combat-modifier flags`, record `+0x5c`) gates whether a
+unit type has strength-tier art variants at all (0 = no tiers). Full column
+offset map (dword index × 4 relative to record start, `+0` = id): col2 `+0x2c`,
+col3 `+0x30`, col4 `+0x34`, col5 (`graphic id`) `+0x38`, col6
+(`weapon-capable flag`) `+0x3c`, col7 (`side`) `+0x40`, col8 (`branch`) `+0x44`,
+col9 `+0x4c` (col skips `+0x48`, unused/reserved), col10 `+0x50`, col11
+`+0x54`, col12 `+0x58`, col13 `+0x5c`, col14 `+0x60`.
+
 ## `CAMPAIGN/*.TXT` and `SAVEGAME/*.CPS` are (almost always) empty
 
 Not `SPREAD/` files, but adjacent placeholder-format facts recorded here for completeness: the 17 `CAMPAIGN/*.TXT` `End_battle_text` targets are empty in 16 of 17 cases (the one exception, `63_TENN.TXT`, is documented in cmp.md), and both shipped `SAVEGAME/*.CPS` campaign-summary files are unconditionally empty (sav.md).

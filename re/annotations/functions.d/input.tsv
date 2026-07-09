@@ -1,0 +1,2 @@
+address	name	subsystem	confidence	evidence
+004748d0	input_PixelToHex	input	confirmed	drlsupp.c pixel->hex inverse hit-test, `"num_qual<3"`/`"num_qual<=3"` asserts (D:\\Gbcw\\Game\\drlsupp.c): scans the visible hex window (g_MapHexGrid[].screenX/screenY + current scroll, cell-rect test against the 70x60 DAT_005f3994/DAT_005f3996 bounds +-0xf/+10 slack) and returns up to 3 candidate (col,row) hexes; half-zoom delegates to FUN_00474b60. Used by input_HitTestUnitsAtPixel (00417a50) — the mouse hit-test, per re/notes/unitgfx.md Q5

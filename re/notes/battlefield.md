@@ -119,22 +119,30 @@ left-click actions are Stage 6.
   filling the hex) — the 70×60 cells of north/south sheets.
 - **Stacked hex (2 units): BOTH units' figures draw, one above the other**,
   regardless of which is the active selection (18-battle-stacked-hex.png).
-  **[CONTRADICTS unitgfx.md's counter-fallback reading of `sprite_DrawUnit`
-  004d9180 ("hex.unitOccupancy==2 → box counter") — either that branch has
-  different trigger conditions or it's another mode; Task 2 re-reads the
-  shard; the oracle behavior wins for Task 9.]** No box/counter was observed
-  anywhere this session.
+  **[RESOLVED, Task 2]** unitgfx.md's original reading had `sprite_DrawUnit`
+  (004d9180)'s branch direction backwards: `hex.unitOccupancy==2` (stacked)
+  is one of several conditions that select the **figure** branch, not the
+  box/counter one — the box/counter is the fallback for an ordinary,
+  unselected, unstacked unit during a *night* turn-schedule slot only. This
+  session was daytime, so the box/counter path was never exercised and both
+  units always drew as figures, exactly as observed. No contradiction
+  remains; see re/notes/unitgfx.md Q2 / "Task 2 gap resolutions" #7.
 - **Dug-in marker:** a **shovel icon** drawn beside the unit's figures
   (16-battle-enemy-selected-dugin.png, Union defender) — present at battle
   start for pre-entrenched units.
 - **VP/objective flag markers:** a flag-on-pole sprite (US flag observed by
   Stone Bridge, 17-battle-two-panels-vpflag.png) marks what is presumably a
-  victory-point hex, in the owning side's colors. Source field + art
-  unpinned — **new RE item (Task 2 gap 5)**.
+  victory-point hex, in the owning side's colors. **[RESOLVED, Task 2]**
+  source field = `g_HexFlagGrid[hex]` low-byte bits `0x10`/`0x20`/`0x30`
+  (side-capture flags, same per-hex flag dword driving terrain-fx elsewhere);
+  drawn by `render_DrawHexGridOverlay` (00451ea0) via `sprite_PutSprite`; see
+  re/notes/unitgfx.md "Task 2 gap resolutions" #5.
 - **Map labels render** in gold drop-shadowed text near their anchor
   ("van Pelt farm", "Stone Bridge", "Lookout Hill", "Centreville Rd.",
   "(1 mile to Manassas)", "Lewis Ford") — `.MLB` text confirmed on the map;
-  placement mechanism = Task 2 gap 4 (now mandatory, labels are prominent).
+  placement mechanism **resolved, Task 2**: hex's own `.MHX` field 9 is the
+  label id, drawn by `render_DrawMapLabel` (004b72f0) at the hex's own screen
+  position — see docs/formats/mlb.md and re/notes/unitgfx.md gap 4.
 
 ### Minimap window (13/14/20-*.png)
 
@@ -182,7 +190,9 @@ left-click actions are Stage 6.
 4. **Selection = right-click** (Task 12); left-click inert in Stage 5;
    message strip shows the captured hint strings by hover context.
 5. **Hex outlines** (blue/white/red) are part of unit rendering (Task 9);
-   art source = RE item (outline sprite vs drawn hexagon — Task 2).
+   art source **resolved, Task 2**: sprites, not drawn hexagons —
+   `render_DrawUnitOutline` (004b9990, friendly blue/white) and the analogous
+   red-enemy-outline call in `FUN_004b9420`; see re/notes/unitgfx.md gap 6.
 6. **Stacked hexes draw both figures** (Task 9), offset vertically.
 7. **Two unit panels** (Confederate left, Union right) + button strip with
    the exact hint strings above (Task 11). Buttons draw, hints render on
