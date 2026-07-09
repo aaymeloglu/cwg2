@@ -766,9 +766,13 @@ all-zero (a project/analysis artifact, not the real content); the actual
 values were recovered by parsing `gamefiles/WIN95/Cwg2.exe`'s PE section
 table directly (RVA→file-offset, then reading the raw bytes), which is
 unambiguous and matches the FPU disassembly's arithmetic exactly.
-`rec[+0xbc]` is the roster record's already-typed `strength` field
-(`types.h`), which at turn 1/pre-combat equals the raw `.UDT` `men` column.
-`rec[+0x74]`/`rec[+0x78]` are integer fields loaded via `FILD` (not yet
+`rec[+0xbc]` is **`origMen`** (starting strength), not `men` (current
+strength) — this section's own OPEN QUESTION note below was open when this
+paragraph was first written; it's now ANSWERED by direct disassembly, see
+below. At turn 1/pre-combat `men == origMen` for every BULL1 pair this
+section verifies, so the corpus table further down reads the same either
+way — the field identity only matters once Stage 6 combat lets the two
+diverge. `rec[+0x74]`/`rec[+0x78]` are integer fields loaded via `FILD` (not yet
 named in `types.h` — they sit inside `Cwg2UnitRosterRec`'s `unk_0x4[0x88]`
 gap); corpus cross-check below identifies them as **`.UDT` columns 7 and
 8** (two of `udt.md`'s five "org/health/quality/exp stat cluster"
@@ -785,29 +789,46 @@ living unit never displays 0, only a genuinely destroyed one
 (`rec[+0xbc] == 0`) does. Implemented (see this section's own IMPLEMENTED
 pin above for commit refs).
 
-**OPEN QUESTION surfaced by a later cross-check (Task 13 follow-up,
-`re/types.h` review), not yet resolved — do not silently pick a side:**
-`types.h`'s `Cwg2UnitRosterRec` previously mislabeled `strength` at `+0xbc`
-with an unnamed 4-byte gap at `+0xb8`; `loader_ReadUdtUnits` (`00405ff0.c`
-header comment) is unambiguous that the loader writes `.UDT` field 20
-("men", current strength) to `+0xb8` and field 21 ("origMen", starting
-strength) to `+0xbc` — the reverse of what `types.h` said. `types.h` is
-fixed to match the loader. But `FUN_00475180`'s own `rec[+0xbc]` citation
-just above was written against the OLD (now-known-wrong) type mapping — if
-that citation is a literal raw-offset read (not just Ghidra's then-current
-"strength" label), the strength formula's third multiplicand is actually
-**origMen**, not current `men`, which the port (`battle_hud.cpp`'s
-`displayedStrength()`) uses today. This is UNTESTABLE against the existing
-5-pair corpus evidence: BULL1 is turn 1/pre-combat, where `men == origMen`
-for every verified pair (checked directly against `BULL1.UDT` — all five
-are equal), so neither field can be distinguished from this data. Needs a
-live disassembly re-check of the actual compiled offset at `00475180`
-(not a decompile re-read, which will just reflect whatever `types.h`
-mapping is currently applied) before Stage 6 combat makes `men` diverge
-from `origMen` and this becomes empirically decidable in-game. The port's
-current choice (`men`) is the more product-sensible reading (a strength
-display should reflect current casualties) and is NOT contradicted by any
-evidence — just not independently confirmed either.
+**OPEN QUESTION — ANSWERED (Task 13 follow-up, direct disassembly
+re-check, 2026-07-09): the formula reads `origMen`, not `men`.** Re-ran
+`ghidra_run.sh` against the same scratch `DumpDisasm.py` used for the
+selection/camera chain, listing `00475180` fresh (disassembly reads raw
+instruction bytes off the binary — it is NOT affected by whatever label/
+type `re/types.h` currently has applied, unlike a decompile, which was the
+whole reason this needed a live re-check rather than another decompile
+read):
+```
+004751f5  FILD dword ptr [ECX + 0x74]     ; u7 (unchanged from the original pin)
+004751f8  FLD  double ptr [0x004ea3d0]
+004751fe  MOV  ECX,dword ptr [ECX + 0xbc] ; <-- the third multiplicand's load
+00475204  FSUB ST0,ST1
+00475206  MOV  dword ptr [ESP + 0x4],ECX
+...
+0047521b  FIMUL dword ptr [ESP + 0xc]     ; integer-multiplies by the value just loaded from +0xbc
+...
+0047522c  MOV  ECX,dword ptr [0x007d0fc0]
+00475232  CMP  dword ptr [ECX + ESI*0x1 + 0xbc],0x0   ; the min-1 floor guard reads the SAME +0xbc field
+```
+The literal displacement is **`+0xbc`** in both the multiplicand load and
+the min-1 floor guard (`FUN_00475180:21-23`) — consistent, not a one-off.
+Per `loader_ReadUdtUnits`'s code-confirmed mapping (`00405ff0.c`, cited in
+`types.h`'s current, corrected `Cwg2UnitRosterRec`: `.UDT` field 20 "men" →
+`+0xb8`, field 21 "origMen" → `+0xbc`), **`+0xbc` is `origMen` — the
+unit's starting/authorized strength, not its current casualty-adjusted
+strength.** The boxed panel number is a TOE-scaled organization-size badge
+computed off `origMen`, and does not move as the unit takes losses in
+battle. This is a real behavioral divergence from the port's current
+`displayedStrength()` (`battle_hud.cpp`), which uses `unit.men` (current
+strength, `+0xb8`) — that was the reasonable-but-wrong guess flagged in
+this section's own earlier writeup. **Not fixed here** (notes-only scope,
+per this task's brief — routing the code change through the implementer).
+
+Also re-verified the other two `g_UnitDataTable` reads in the same
+function while in the raw bytes, so the whole formula is now
+instruction-verified end to end, not just decompile-read: `u7` at
+`FILD dword ptr [ECX + 0x74]` (`004751f5`) and `u8` at
+`FILD dword ptr [ECX + 0x78]` (`004751dc`) — both match this section's
+original pin exactly, no change there.
 
 *Verified exact against all 5 corpus pairs* (`BULL1.UDT`, direct file
 parse — `u7`/`u8` are 0-indexed field 7/8 per `udt.md`'s field table):
