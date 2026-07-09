@@ -49,7 +49,10 @@ engine/src/battle/unit_sprites.{h,cpp}  NEW  north/south sheets → unit cell re
 engine/src/battle/map_bits.{h,cpp}      NEW  mapbits marker/counter cells (+ modifier cells)
 engine/src/battle/map_renderer.{h,cpp}  NEW  the compositor (terrain + units + labels)
 engine/src/battle/battle_model.h        NEW  BattleModel: loaded scenario + placement + selection
-engine/src/shell/screens/battle_screen.{h,cpp}  NEW  screen: input, HUD, camera, palette, music
+engine/src/shell/screens/battle_screen.{h,cpp}  NEW  screen: input, camera, palette, music, turn modal
+engine/src/shell/screens/battle_hud.{h,cpp}     NEW  dual unit panels, button strip, minimap window
+engine/src/shell/screens/briefing_screen.{h,cpp} NEW post-capture: .FTD text, commanders, .OVW
+engine/src/ui/widget.h                          MOD  UiEvent rightButton (Task 12)
 engine/src/shell/game_phase.h           MOD  GamePhase::Battle (0x3a1 entry)
 engine/src/shell/screens/scenario_select_screen.cpp  MOD  START → BattleScreen
 engine/src/main.cpp                     MOD  --scenario <stem> [--side N] dev flag
@@ -145,7 +148,10 @@ The candidate set (all currently `FUN_`-named, tag-only, or unnamed; evidence = 
 1. **UNITTYPE gfx-class column:** read `00406df0` (loader_ReadUnitTypeTable) — which UNITTYPE.TXT column lands at record +0x38 (and which at +0x2c, the strength-tier threshold input). Deliverable: column indices/names, noted in unitgfx.md and spread.md's UNITTYPE section.
 2. **Facing/state sources in the roster record:** read `00405ff0` (loader_ReadUdtUnits) enough to map roster offsets `+0x9c…` (facing block) and the `004dce70`/`004dce10` inputs to `.UDT` field indices. Deliverable: field indices in unitgfx.md (they drive Task 4's typed columns and Task 9's draw).
 3. **g_TerrainModCells filler:** find who fills `005155a0` (72-cell terrain-mod sprite bank). Candidate art: `MODIFIER.LBM`/`NMODIFIR.LBM` (grep `re/export/strings.txt` for `modifier`). Deliverable: loader address + sheet + cell grid in render.md. If genuinely unlocatable, record that and Task 7 ships without the mod-sprite layer (documented, capture-diff will show the gap).
-4. **Map-label drawing:** confirm `004b72f0`/`004b9990` draw `.MLB` labels (the `DAT_00604d34` ≈ g_MapLabels+4 lead) and find the label→hex placement source (which `.MHX` field or table anchors a label's position — candidate: the `u9` field, 98.8% sentinel). Deliverable: mechanism note in mlb.md + render.md. If unpinned, labels are out of Task 7 scope (documented).
+4. **Map-label drawing:** confirm `004b72f0`/`004b9990` draw `.MLB` labels (the `DAT_00604d34` ≈ g_MapLabels+4 lead) and find the label→hex placement source (which `.MHX` field or table anchors a label's position — candidate: the `u9` field, 98.8% sentinel). Deliverable: mechanism note in mlb.md + render.md. **Post-capture: labels are REQUIRED** (prominent on every battle shot — battlefield.md); if the placement genuinely resists pinning, escalate to the coordinator rather than dropping them.
+5. **VP/objective flag markers** (battlefield.md: flag-on-pole sprite at e.g. Stone Bridge, side-colored): find the hex data source (candidate: an `.MHX` field — `u9`? the `g_HexFlagGrid` bits?) and the flag art/cells. Deliverable: source + art note in battlefield.md/render.md; Task 9 draws them.
+6. **Hex outline chrome** (blue at-rest friendly / white selected friendly / red selected enemy — battlefield.md): find whether outlines are sprites (mapbits/mask cells?) or line-drawn, and the draw site. Deliverable: note + art source for Task 9.
+7. **Stacking re-read:** the capture shows a 2-stack drawing BOTH figure sets (battlefield.md **[CONTRADICTS]** flag) — re-read `sprite_DrawUnit` 004d9180's counter-fallback conditions and correct unitgfx.md (what actually triggers the box/counter, if anything at battle start).
 
 - [ ] **Step 3: Lint + coverage locally**
 
@@ -645,7 +651,7 @@ TEST_CASE("terrain compose: base tile pixels land at the hex's screen position")
 
 Use two distinct marked pixels (base cell vs overlay cell) so the assertion pins layering, not just presence. Also: a hex whose `terrModIdx != 99999` draws the mod cell last (skip this assertion if Task 2 gap 3 came back unlocatable).
 
-- [ ] **Step 4: Implement `renderTerrain`** — iterate the visible hex window (from Camera + HexGeometry, padded one cell each side) in the original's order; per hex: `cellForTileId(hex.tileId)` blit at `hexToScreen(...) + kOriginBias` (colorKey0=true); then each non-sentinel `list3` overlay id in file order; then the terrain-mod cell for `terrModIdx != 99999` (source per Task 2 gap 3; 72-cell bank in `MapBitsSet` or its own small set — put it where the pinned loader says it lives). Water: rows whose `terrFx & 0x100` route through the anim compose — for Stage 5 implement as: `animFrame` parameter selects among the anim variant cells the `00442c70` shard describes (read it here); if the anim mechanism resists a quick read, draw frame 0 and file the gap in battlefield.md for the fidelity pass. **Map labels:** if Task 2 gap 4 pinned the `.MLB` label→hex placement, draw label text here after the terrain layers (font/ink per the `004b72f0` shard + capture); if unpinned, labels stay out and the omission is listed in the PR backlog. `renderTerrain` never throws — missing tile ids skip (corpus proves there are none, but a hand-edited scenario must not crash the frame).
+- [ ] **Step 4: Implement `renderTerrain`** — iterate the visible hex window (from Camera + HexGeometry, padded one cell each side) in the original's order; per hex: `cellForTileId(hex.tileId)` blit at `hexToScreen(...) + kOriginBias` (colorKey0=true); then each non-sentinel `list3` overlay id in file order; then the terrain-mod cell for `terrModIdx != 99999` (source per Task 2 gap 3; 72-cell bank in `MapBitsSet` or its own small set — put it where the pinned loader says it lives). Water: **static** (post-capture amendment — the oracle battle frame shows no water animation and no palette cycling, battlefield.md; drop the `animFrame` parameter, compose page-8/TerrFx-0x100 tiles exactly once like any other tile via whatever static path the `00442c70` shard implies). **Map labels:** draw label text after the terrain layers per Task 2 gap 4's pinned placement (font/ink per the `004b72f0` shard + battlefield.md's gold drop-shadow observation — labels are REQUIRED post-capture). `renderTerrain` never throws — missing tile ids skip (corpus proves there are none, but a hand-edited scenario must not crash the frame).
 
 - [ ] **Step 5: Run tests; commit** — `git commit -m "feat(battle): MapRenderer terrain layer (base/overlay/mod, original draw order)"`
 
@@ -724,15 +730,16 @@ Bank cell rects come from the cutter's pinned grid (Step 1) — hardcode with th
 
 ```cpp
 TEST_CASE("unit figure draws at its hex; markers stack in original order") { ... }
-TEST_CASE("counter fallback: selected unit draws the counter, not the figure") { ... }
-TEST_CASE("stacked hex (2 occupants) draws counters + pips") { ... }
-TEST_CASE("dug-in unit draws the entrenchment marker") { ... }
+TEST_CASE("stacked hex (2 occupants) draws BOTH figures, offset vertically") { ... }
+TEST_CASE("hex outlines: blue at-rest friendly, white selected, red selected enemy") { ... }
+TEST_CASE("dug-in unit draws the entrenchment (shovel) marker") { ... }
+TEST_CASE("VP flag marker draws at its hex in the owning side's art") { ... }
 TEST_CASE("strength tier: men below the type threshold picks tier 1/2 cell") { ... }
 ```
 
 Each test = build a tiny BattleModel with the relevant unit fields, render, assert the layer's marked pixel. Write them for real (the synthetic-sheet helpers from Tasks 6/8 make each ~15 lines).
 
-- [ ] **Step 3: Implement `renderUnits`** in the per-hex loop after terrain (matching `0045d100`): per occupant — selector (gfxClass from `roster.unitTypeIndex` → UNITTYPE gfx column (Task 2 gap 1); side; state bit (Task 2 gap 2, default 0 if unpinned — note it); facing from the pinned roster field; tier from men vs threshold) → figure `CellRef`, OR the counter fallback when: unit is selected / hex occupancy == 2 / naval class / turn-schedule flag (read the exact conditions off the shard; cite). Then markers per Step 1 order and offsets, then the name/strength label per the `004b9990` shard (font choice + ink verified against Task 1 captures — expect `ctx.smallFont` / drawTextPreserve; the renderer takes a `const FontAtlas&` parameter, no AppContext dependency).
+- [ ] **Step 3: Implement `renderUnits`** in the per-hex loop after terrain (matching `0045d100`): per occupant — selector (gfxClass from `roster.unitTypeIndex` → UNITTYPE gfx column (Task 2 gap 1); side; state bit (Task 2 gap 2, default 0 if unpinned — note it); facing from the pinned roster field; tier from men vs threshold) → figure `CellRef`. **Stacked hexes draw every occupant's figures, vertically offset (battlefield.md; the oracle shows no counter/box at battle start — apply whatever narrower fallback Task 2 gap 7's re-read established, or none).** Then: hex outline chrome per unit state (art/site per Task 2 gap 6; colors blue/white/red per battlefield.md), dug-in shovel marker, org/leader marker, stack pips if the re-read confirms them, VP flag markers (Task 2 gap 5), then the name/strength label per the `004b9990` shard (font choice + ink verified against Task 1 captures — expect `ctx.smallFont` / drawTextPreserve; the renderer takes a `const FontAtlas&` parameter, no AppContext dependency).
 
 - [ ] **Step 4: Run tests; commit** — `git commit -m "feat(battle): unit layer — figures, counter rule, markers, labels"`
 
@@ -756,6 +763,11 @@ TEST_CASE("enter() installs the battle palette and composes a frame") {
     s.render(ctx, fb);
     // background not all one index; palette entry 0 forced black (Stage 4 rule)
 }
+TEST_CASE("opens with the turn modal; OK dismisses and selects the first player unit") {
+    // modal text: "<Side> Commander: Prepare to issue orders." + "Turn 1 out of N"
+    // (battlefield.md); N from the scf.md turn-count formula. After OK:
+    // model.selectedUnit == first at-start unit of playerSide.
+}
 TEST_CASE("arrow keys scroll one hex step; camera clamps") { ... }
 TEST_CASE("Escape returns to previousPhase") { ... }
 TEST_CASE("phase() is GamePhase::Battle") { ... }
@@ -765,15 +777,32 @@ TEST_CASE("phase() is GamePhase::Battle") { ... }
 
 - [ ] **Step 3: Implement BattleScreen.**
   - ctor takes a ready `BattleModel` (loading happens BEFORE the screen swap so failures stay on the select screen).
-  - `enter()`: master palette = `MAINSCRN.LBM` (or the variant battlefield.md pinned) CMAP via `ctx.palette.setMaster` (+ index-0-black rule is already in setMaster); `ctx.style.resolve` not needed unless a notice shows — resolve anyway (cheap, invariant-safe); build TileSet/UnitSpriteSet/MapBitsSet (throw → caller shows notice, screen never half-enters); center camera on the first at-start unit of `playerSide` (verify vs capture — battlefield.md row 2; if the original centres elsewhere, follow it); cursor default = hand; music per MUSIC.TXT battle row (read the cue sheet like MainMenu does; ear-check deferred to fidelity).
+  - `enter()`: master palette = `MAINSCRN.LBM` (or the variant battlefield.md pinned) CMAP via `ctx.palette.setMaster` (+ index-0-black rule is already in setMaster); `ctx.style.resolve` not needed unless a notice shows — resolve anyway (cheap, invariant-safe); build TileSet/UnitSpriteSet/MapBitsSet (throw → caller shows notice, screen never half-enters); center camera on the first at-start unit of `playerSide` (matches the post-OK auto-select behavior, battlefield.md); **show the turn modal** ("<Side> Commander: Prepare to issue orders." / "Turn 1 out of N", wood-styled NoticeBox variant; OK dismisses and selects the first player unit); cursor = **sword over the map, hand over the bottom bar** (battlefield.md); music per MUSIC.TXT battle row (read the cue sheet like MainMenu does; ear-check deferred to fidelity).
   - `handleEvent()`: Up/Down/Left/Right/PageUp/PageDown → `cam.scrollBy` per the original's key→direction mapping (`input_ScrollKeyToDir` 00484660 semantics — arrows scroll, read the shard for diagonal/page behavior); Escape → `ctx.screens` back to ScenarioSelect (previousPhase pattern from OptionsScreen); mouse handled in Task 12.
-  - `update(dt)`: edge-scroll — mouse within 2 px of a framebuffer edge scrolls that direction at the original's cadence (`input_EdgeScrollTick` 004d2eb0; read the shard for the margin/repeat; capture-verify); water `animFrame` advance on its pinned period.
+  - `update(dt)`: edge-scroll — mouse within 2 px of a framebuffer edge scrolls that direction at the original's cadence (`input_EdgeScrollTick` 004d2eb0; read the shard for the margin/repeat; capture-verify). (No water animation — battlefield.md.)
   - `render()`: terrain + units via MapRenderer, then HUD chrome (Task 11 fills panels; until then blit the raw background so the screen is viewable).
-  - `wantsPaletteCycle()`: true (battle is where 0x48–0x4b cycling lives; fidelity pass verdicts direction).
-- [ ] **Step 4: Wire START** (scenario_select_screen.cpp): on START with a selected battle + side — `loadScenarioSet` in a try/catch; catch → `NoticeBox` with the thrown message, stay; success → build `BattleModel{set, side, night}` (night from `info.firstTurn.hour` indexing the TURNTIME schedule's night flag — load TURNTIME via spread; the exact column per tileinfo.md's "turn-schedule entry field == 1" note and the `007d0d20 +0x0` read in unitgfx.md) → push BattleScreen.
+  - `wantsPaletteCycle()`: **false** (post-capture: no palette cycling is visible on the battle screen — battlefield.md "Animation / palette").
+- [ ] **Step 4: Wire START** (scenario_select_screen.cpp): on START with a selected battle + side — `loadScenarioSet` in a try/catch; catch → `NoticeBox` with the thrown message, stay; success → build `BattleModel{set, side, night}` (night from `info.firstTurn.hour` indexing the TURNTIME schedule's night flag — load TURNTIME via spread; the exact column per tileinfo.md's "turn-schedule entry field == 1" note and the `007d0d20 +0x0` read in unitgfx.md) → push BattleScreen. (Task 10.5 reroutes this through the BriefingScreen; wiring direct-to-battle first keeps this task independently verifiable.)
 - [ ] **Step 5: `--scenario <stem> [--side 0|1]`** in main.cpp: after data-path resolve, if present — find the `.NSC` case-insensitively in scenarioDir(), full-load, on success skip intro/credits/menu and start on BattleScreen; on failure print the loader's message to stderr and exit 2.
 - [ ] **Step 6: Run all tests; manual boot check** — `./engine/build/cwg2 --data iso/CWG2DATA --scenario BULL1` shows a scrollable battlefield (visual pass is Task 13's job; this step just proves it runs).
 - [ ] **Step 7: Commit** — `git commit -m "feat(shell): BattleScreen — palette, scroll input, START + --scenario entry"`
+
+---
+
+### Task 10.5: BriefingScreen (post-capture addition)
+
+**Files:**
+- Create: `engine/src/shell/screens/briefing_screen.h`, `briefing_screen.cpp`
+- Modify: `engine/src/shell/screens/scenario_select_screen.cpp` (START → briefing; plus the two select-screen fidelity fixes), `engine/src/shell/screens/campaign_select_screen.cpp` only if its START path shares the wiring, `engine/CMakeLists.txt`
+- Test: `engine/tests/briefing_screen_test.cpp`
+
+Ground truth: battlefield.md "Flow" section + 11-briefing-screen.png. The screen between select-START and the battle: left wood panel with the scrollable `.FTD` briefing text (title line + paragraphs, gold down-arrow scroll button), right wood panel with the gold battle nameplate, the two `.SCF` commanders (portraits from their `gfx_id` — RE-verify the portrait sheet: candidates CLEADER.LBM/ULEADER.LBM; grep strings.txt and eyeball with cwg2tool), the `.OVW` thumbnail, and a small gold `start` button.
+
+- [ ] **Step 1: Pin the art + phase.** Find the briefing screen's backdrop art (wood panels — likely a PICS LBM; compare 11-briefing-screen.png against cwg2tool dumps) and its `g_CurrentPhase` constant (a 0x3d2–0x3e4 setup phase; check `state_BuildPhaseControls` 0043d060's switch for a case that builds start-button click regions). Record both in battlefield.md.
+- [ ] **Step 2: Failing tests** — enter() with a test ScenarioSet renders the `.FTD` first line at the text origin; commander names render under the portrait slots; `start` (click or Enter) pushes BattleScreen; BACK/Escape returns to the select screen.
+- [ ] **Step 3: Implement.** `BriefingScreen(BattleModel ready)` — it receives the already-loaded model (the select screen loads on START as in Task 10 step 4) and hands it to BattleScreen on start, so a briefing BACK costs nothing. `.FTD` text: load via the manifest's scenario stem + `.ftd` (the scf.md `text=` key names it), render with menuFont line-wrapped into the left panel, scroll button + PageUp/Down/wheel scrolls. Portraits: blit from the pinned sheet by gfx id. `.OVW`: decode via `loadPcx`, blit at the pinned rect.
+- [ ] **Step 4: Select-screen fidelity fixes (same commit):** on selection, decode the entry's `.OVW` and blit it in the center column (replacing the at-rest bridge etching area per 10-battle-select-populated.png); selected flag draws the full-color plate (polarity pinned — battlefield.md S1; drop any faded-flag TODO left from Stage 4).
+- [ ] **Step 5: Run tests; commit** — `git commit -m "feat(shell): BriefingScreen (.FTD text, commanders, .OVW) + select-screen OVW preview and flag polarity"`
 
 ---
 
@@ -783,12 +812,15 @@ TEST_CASE("phase() is GamePhase::Battle") { ... }
 - Modify: `engine/src/shell/screens/battle_screen.{h,cpp}` (panel rendering; a small `BattleHud` helper class in the same files is fine — split to `battle_hud.{h,cpp}` if battle_screen.cpp passes ~500 lines)
 - Test: extend `engine/tests/battle_screen_test.cpp`
 
-**Blocked on Task 1** (battlefield.md pins the panel inventory + rects).
+Ground truth: battlefield.md "Bottom bar" + "Minimap window" sections (the
+at-start HUD is ONE bottom wood bar + a floating minimap window — no top bar,
+no separate message bar).
 
-- [ ] **Step 1: Transcribe battlefield.md's HUD facts** into named constants (`kUnitPanelRect`, `kMessageBarRect`, …) with battlefield.md row citations. Background chrome: blit the pinned background art; panels that are baked into the background need only their DYNAMIC text/portrait fields drawn.
-- [ ] **Step 2: Failing tests** — with a selected unit in the model, `render()` puts the unit's name text at the unit-panel text origin (assert via FontAtlas ink pixels at the pinned origin, the Stage 4 origin-pin pattern); message bar shows the pinned idle string; turn display shows "Turn 1" + the formatted date (reuse the GameDate normalization; format per capture).
-- [ ] **Step 3: Implement** each panel's draw: unit info panel (name, men, and every field battlefield.md row 5 names — bind each to its roster/spread source; leader name via `leaderIndex`, weapon name via `weaponIndex` into WEAPON.TXT, portraits only if the capture shows them at-start and the art source is obvious (WEAP_SML/BIG per ui.md unitbox note) — otherwise note as fidelity-pass follow-up); button bars (blit their baked art regions; no click handling); message bar (static prompt string per capture; selection changes it in Task 12); turn display (turn 1, date/time string from TURNTIME row `ftime`).
-- [ ] **Step 4: Run tests; commit** — `git commit -m "feat(shell): battle HUD — at-start panels bound to roster data"`
+- [ ] **Step 1: Transcribe battlefield.md's HUD facts** into named constants (`kBottomBarRect`, `kLeftPanelRect`, `kRightPanelRect`, `kMessageStripRect`, button plate rects, minimap default rect) — measure off the 2× Retina screenshots (divide by 2; battlefield.md "Open items" scale note) and the panel wndprocs' blit rects in the decomp (`ui_Unit1WndProc` 00478500 / `ui_Unit2WndProc` 0044df70 / `ui_ButtonBar*` — CreateWindow rects in `ui_RegisterUiWindows`/`ui_CreateUiWindow` callers pin them exactly; prefer the decomp numbers, verify against shots). Chrome art: identify the bottom-bar wood + plates source (PANEL.LBM / SCRNPART.LBM — eyeball with cwg2tool against the shots).
+- [ ] **Step 2: Failing tests** — with a Confederate unit selected: left panel shows leader name + org text at the pinned origin (FontAtlas ink-pixel assert, Stage 4 origin-pin pattern), boot number = unit movePoints, strength number = unit men; with a Union unit also selected: right panel populated independently; message strip renders the hover hint fed to it; minimap: unit dots at map-proportional positions, viewport rect CLAMPED inside the minimap rect at an edge camera (the deliberate divergence — battlefield.md).
+- [ ] **Step 3: Implement the bottom bar** — `BattleHud` class (own files `battle_hud.{h,cpp}`): two `UnitPanel`s (Confederate left / Union right, independently persistent per battlefield.md): leader portrait (sheet per Task 10.5's portrait-source pin or the unit-panel's own portrait bank — RE-verify; if the source resists, draw every other field and file the portrait as a fidelity follow-up), boot/movement + rifle/ammo numbers (movePoints + the ammo field Task 2's UDT offset map identifies — if unpinned, render movePoints only and note it), figurine strip (unit-type figures from the sheet the decomp pins — likely WEAPPART/SCRNPART cells), boxed strength number (men), name+org text line, terrain thumbnail (the unit's hex terrain view — art source per decomp; defer to fidelity if unpinned). Button strip: blit the plate art, hover sets the message strip to the pinned hint strings (battlefield.md's verbatim table); all buttons inert. Message strip: center text, idle = selection-context hint per capture.
+- [ ] **Step 4: Implement the minimap window** — floating, draggable by title bar (title = `.MPF` description upper-cased; blue focused / gray unfocused per battlefield.md), whole-map terrain thumbnail (scale the map: render terrain cells at minimap scale OR blit the `.OVW` — compare 13-*.png against the scenario's `.OVW` with cwg2tool to decide which the original uses; record the answer in battlefield.md), blue/red unit dots, white viewport rect clamped inside the window, click-inside recenters the camera. No close control.
+- [ ] **Step 5: Run tests; commit** — `git commit -m "feat(shell): battle HUD — dual unit panels, button strip + hints, minimap window"`
 
 ---
 
@@ -798,10 +830,13 @@ TEST_CASE("phase() is GamePhase::Battle") { ... }
 - Modify: `engine/src/battle/hex_geometry.cpp` (hit-test slack per shard), `engine/src/shell/screens/battle_screen.{h,cpp}`
 - Test: extend `engine/tests/battle_screen_test.cpp` + `hex_geometry_test.cpp`
 
-- [ ] **Step 1: Pin the hit-test details** — the (renamed) `input_PixelToHex` 004748d0 shard: candidate scan order, the ±0xf/+10 slack rects, multi-candidate resolution. Update `pixelToHex` + its tests to match.
-- [ ] **Step 2: Failing tests** — click on a unit's hex selects it (model.selectedUnit set, panels rebind); repeat click on a 2-stack cycles occupants; click on empty hex deselects (or whatever battlefield.md row 5 observed — follow the capture); selected unit renders as counter (already unit-tested in Task 9 — here assert the screen wires selection through).
-- [ ] **Step 3: Implement** — MouseDown → `pixelToHex` → occupant selection per capture semantics; message-bar text updates per capture; cursor shape on map hover per capture (hand vs any battle cursor battlefield.md row 4 notes).
-- [ ] **Step 4: Run tests; commit** — `git commit -m "feat(shell): battle unit selection — hit-test, stack cycling, panel binding"`
+**Selection is RIGHT-click** (battlefield.md — left-click is the Stage 6 order gesture and stays inert). `UiEvent` has no button distinction today: extend it first.
+
+- [ ] **Step 1: Extend UiEvent + app loop** — add `bool rightButton` to `UiEvent` (default false; `mouseDown(x, y, /*right=*/bool)` factory overload keeps every existing call site compiling) and translate `SDL_BUTTON_RIGHT` in main.cpp's event loop. Existing widgets ignore right-button downs (add the guard in `WidgetGroup::handleEvent`'s hit-test path: right-clicks route to the screen, not to widget focus/capture — one test in widget tests).
+- [ ] **Step 2: Pin the hit-test details** — the (renamed) `input_PixelToHex` 004748d0 shard: candidate scan order, the ±0xf/+10 slack rects, multi-candidate resolution. Update `pixelToHex` + its tests to match.
+- [ ] **Step 3: Failing tests** — right-click on a unit's hex selects it (model.selectedUnit set; the matching side's panel rebinds — enemy selection fills the Union panel); repeat right-click on a 2-stack cycles occupants; right-click on empty hex does NOT clear (battlefield.md); left-click on the map does nothing; selected unit's hex outline turns white (friendly) / red (enemy) — outline chrome unit-tested in Task 9, here assert the screen wires selection state through; message strip shows the context hints ("LC - Move selected unit to this location" with a friendly selection over open ground; "LC Attack unit, RC Select unit" hovering an enemy; "LC for Data, RC Select stacked unit" hovering an own stack — verbatim strings from battlefield.md).
+- [ ] **Step 4: Implement** — right MouseDown → `pixelToHex` → occupant selection per capture semantics (cycle on repeat; both side panels persistent); hover → message-strip hint selection; cursor stays sword over map / hand over bar (Task 10 set the split; keep it correct over the minimap + modal).
+- [ ] **Step 5: Run tests; commit** — `git commit -m "feat(shell): battle selection — right-click hit-test, stack cycling, panel + hint binding"`
 
 ---
 
@@ -811,7 +846,7 @@ TEST_CASE("phase() is GamePhase::Battle") { ... }
 - Modify: whatever the diffs demand; `re/notes/battlefield.md` (verdict rows)
 
 - [ ] **Step 1: Pixel diff harness runs** (scratch tool, not committed — the Stage 4 Task 19/22 precedent): compose frames at battlefield.md's captured camera positions for BULL1 + the large scenario; diff tile layer, then units, then HUD against the captures. Fix divergences (stagger parity, centring constants, draw order, marker offsets are the likely suspects). Record per-layer verdicts in battlefield.md.
-- [ ] **Step 2: Live session with Andy** (side-by-side vs oracle): scroll feel + clamps, selection behavior, panel contents, water animation + palette-cycle verdict (the palette.h clean-4-cycle vs degenerate question gets its answer here — update palette.h/tests if the oracle shows degenerate), night scenario if captured, music ear-check.
+- [ ] **Step 2: Live session with Andy** (side-by-side vs oracle): scroll feel + clamps, selection behavior + hint strings, panel contents field-by-field, briefing screen, minimap drag/recenter/focus colors, turn modal, music ear-check, plus battlefield.md's "Open items" (menu-bar toggle probe, terrain stipple artifact-or-art, briefing BACK). Water/palette animation already verdicted: none (battlefield.md).
 - [ ] **Step 3: Full gate sweep**
 
 ```bash
@@ -829,4 +864,4 @@ git status --porcelain   # no strays (screenshots/bmp/scratch tools)
 
 ## Self-review checklist (run before handing the plan over)
 
-Covered spec sections → tasks: oracle fix/capture → T1; RE prep → T2; typed TileInfo → T3; roster/placement/case-insensitive → T4; HexGeometry/Camera → T5; TileSet → T6; terrain+water+mod compose + map labels (if pinned) → T7; UnitSpriteSet/MapBitsSet → T8; unit layer/counter rule/markers/labels → T9; BattleScreen/palette/scroll/entry/--scenario/music/night/notices → T10; HUD → T11; selection → T12; fidelity+PR → T13. Error handling: T4 (loud siblings), T7 (frame never throws), T10 (notice on load failure, exit 2 on bad stem). Every gate named in the primer is exercised in T2 and T13.
+Covered spec sections → tasks (as amended post-capture): oracle fix/capture → T1; RE prep (+VP flags, outlines, stacking re-read) → T2; typed TileInfo → T3; roster/placement/case-insensitive → T4; HexGeometry/Camera → T5; TileSet → T6; terrain+static water+mod compose+map labels → T7; UnitSpriteSet/MapBitsSet → T8; unit layer/stacking/outlines/markers/VP flags/labels → T9; BattleScreen/turn modal/palette/scroll/entry/--scenario/music/night/notices → T10; BriefingScreen + select-screen fixes → T10.5; HUD (dual panels, button strip, minimap) → T11; right-click selection → T12; fidelity+PR → T13. Error handling: T4 (loud siblings), T7 (frame never throws), T10 (notice on load failure, exit 2 on bad stem). Every gate named in the primer is exercised in T2 and T13.

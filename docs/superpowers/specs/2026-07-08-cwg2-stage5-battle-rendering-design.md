@@ -221,6 +221,49 @@ the editor render path; multiplayer chat surface; STARTJ palette remap,
 pressed-plate button art, and other Stage 4 backlog items battle rendering
 does not touch.
 
+## Amendments (2026-07-08, post-capture — re/notes/battlefield.md is authoritative)
+
+The Task 1 capture landed same-day and moved the following (each delta is
+Andy-observed ground truth superseding the RE expectation above):
+
+1. **NEW: pre-battle briefing screen** between select-START and the battle
+   (never reached by the Stage 4 oracle): `.FTD` briefing text, the two
+   `.SCF` commanders with portrait art, the `.OVW` thumbnail, a start
+   button. In scope (rendering-only).
+2. **Battle opens with a turn modal** ("<Side> Commander: Prepare to issue
+   orders." / "Turn 1 out of N"); OK dismisses and auto-selects the first
+   player unit.
+3. **The minimap IS at-start HUD** (floating titled window, on by default):
+   draggable, click-recenters, blue/gray focused/unfocused title bar, unit
+   dots + viewport rect. In scope — with the viewport rect **clamped**
+   (the original lets it drift off the minimap at map edges; deliberate
+   non-replication, Andy's call).
+4. **Selection is right-click**, on friendly and enemy units alike; repeat
+   click cycles stacks; empty-hex click does not clear. Left-click is the
+   Stage 6 order gesture — inert here; the message strip renders the
+   captured contextual hints.
+5. **Hex outlines are unit-state chrome**: blue = friendly at rest, white =
+   selected friendly, red = selected enemy.
+6. **Stacked hexes draw both units' figures** (no counter/box was observed
+   anywhere — unitgfx.md's counter-fallback reading needs a re-read; oracle
+   wins).
+7. **HUD = one bottom wood bar**: two side-by-side unit panels (Confederate
+   left / Union right, independently persistent) with portrait, movement +
+   ammo numbers, figurine strip with strength, name+org text, terrain
+   thumbnail; a button strip with pinned hover-hint strings; the message
+   strip centered in the bar. No top bar; no separate message bar.
+8. **Map labels and VP flag markers render** on the map — both promoted
+   from "if pinned" to required (labels are prominent; flags need a new RE
+   gap for their source field + art).
+9. **No water animation and no palette cycling** on the battle screen —
+   the at-rest battle frame is fully static. Water composes as static
+   tiles; `wantsPaletteCycle()` stays false. (Resolves palette.h's battle
+   question: the cycle simply doesn't show here.)
+10. Battle-select gains two small fidelity fixes while being touched for
+    wiring: the center `.OVW` preview on selection, and full-color selected
+    flags (polarity now pinned; the "name-fill-on-select" backlog item is
+    dropped — no such behavior exists).
+
 ## Risks & open questions
 
 - **Facing/state-bit semantics** are `probable`, not confirmed (which of 0–3
