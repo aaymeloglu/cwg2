@@ -45,6 +45,29 @@ TEST_CASE("camera scrollBy composes with scrollTo's clamping") {
     REQUIRE(cam.scrollRow() == 0);
 }
 
+TEST_CASE("visibleHexRange bounds are pixel-derived and pinned for a known camera") {
+    // Values below are computed independently from the same screenX/screenY
+    // formulas camera.cpp uses (kXPitch=53/kYHalf=30/kCellW=70/kCellH=60,
+    // kOriginBias=-5, kCenterX=kCenterY=0), not copied from the
+    // implementation — this is the regression pin for the coverage fix (a
+    // symmetric halfSpan guess previously gave {0,8,0,5} here, well short of
+    // the map's actual on-screen reach).
+    Camera cam(30, 30);
+    cam.scrollTo(0, 0);
+    auto r0 = cam.visibleHexRange(0);
+    REQUIRE(r0.colLo == 0);
+    REQUIRE(r0.colHi == 12);
+    REQUIRE(r0.rowLo == 0);
+    REQUIRE(r0.rowHi == 9);
+
+    cam.scrollTo(10, 10);
+    auto r1 = cam.visibleHexRange(0);
+    REQUIRE(r1.colLo == 9);
+    REQUIRE(r1.colHi == 22);
+    REQUIRE(r1.rowLo == 9);
+    REQUIRE(r1.rowHi == 19);
+}
+
 TEST_CASE("a tiny map still yields non-negative, well-ordered scroll bounds") {
     Camera cam(1, 1);
     REQUIRE(cam.maxScrollCol() >= 0);

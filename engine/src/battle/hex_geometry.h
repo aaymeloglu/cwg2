@@ -29,10 +29,13 @@ struct HexGeometry {
     static constexpr int kXPitch = 53, kYHalf = 30;
     static constexpr int kOriginBias = -5;
 
-    static int absX(int col) { return kXPitch * col; }
-    static int absY(int col, int row) { return kYHalf * (row * 2 + (col & 1)); }
-    static int colOf(int hexId) { return hexId / 100; }
-    static int rowOf(int hexId) { return hexId % 100; }
+    static constexpr int absX(int col) { return kXPitch * col; }
+    static constexpr int absY(int col, int row) { return kYHalf * (row * 2 + (col & 1)); }
+    // Precondition: hexId >= 0 (the game's hex ids are always col*100+row
+    // with col,row >= 0; render_HexIdSplit 00484700 does the same plain
+    // div/mod with no sign handling).
+    static constexpr int colOf(int hexId) { return hexId / 100; }
+    static constexpr int rowOf(int hexId) { return hexId % 100; }
 };
 
 struct HexRef {

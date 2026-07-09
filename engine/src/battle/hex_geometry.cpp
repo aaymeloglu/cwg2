@@ -1,7 +1,5 @@
 #include "battle/hex_geometry.h"
 
-#include <algorithm>
-
 #include "battle/camera.h"
 
 namespace cwg2 {
@@ -12,18 +10,15 @@ ScreenXY hexToScreen(const Camera& cam, int col, int row) {
 }
 
 std::optional<HexRef> pixelToHex(const Camera& cam, int px, int py) {
-    const int colHalf = cam.viewportHalfSpanCols();
-    const int rowHalf = cam.viewportHalfSpanRows();
-    // +1 margin: the 70x60 cell body overhangs its 53/30 pitch, so a pixel
-    // just past the last fully-visible column/row can still land in a
-    // neighbour's body.
-    const int colLo = std::max(0, cam.scrollCol() - colHalf - 1);
-    const int colHi = std::min(cam.mapCols() - 1, cam.scrollCol() + colHalf + 1);
-    const int rowLo = std::max(0, cam.scrollRow() - rowHalf - 1);
-    const int rowHi = std::min(cam.mapRows() - 1, cam.scrollRow() + rowHalf + 1);
+    // pad=1: the 70x60 cell body overhangs its 53/30 pitch, so a pixel just
+    // past the last fully-visible column/row can still land in a
+    // neighbour's body. visibleHexRange is pixel-derived (Camera::
+    // visibleHexRange, camera.cpp) rather than a half-span guess, so this
+    // scan can't leave a blind strip at the viewport's far edges.
+    const VisibleHexRange range = cam.visibleHexRange(1);
 
-    for (int col = colLo; col <= colHi; ++col) {
-        for (int row = rowLo; row <= rowHi; ++row) {
+    for (int col = range.colLo; col <= range.colHi; ++col) {
+        for (int row = range.rowLo; row <= range.rowHi; ++row) {
             const ScreenXY s = hexToScreen(cam, col, row);
             if (px >= s.x && px < s.x + HexGeometry::kCellW && py >= s.y &&
                 py < s.y + HexGeometry::kCellH) {

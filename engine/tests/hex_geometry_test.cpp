@@ -65,3 +65,34 @@ TEST_CASE("pixelToHex misses return nullopt outside the map") {
     REQUIRE_FALSE(pixelToHex(cam, -10000, -10000).has_value());
     REQUIRE_FALSE(pixelToHex(cam, 10000, 10000).has_value());
 }
+
+TEST_CASE("pixelToHex covers every viewport pixel, including the corners") {
+    // Regression test for the blind strip a symmetric halfSpan-based scan
+    // window left uncovered along the viewport's right/bottom edges (a real
+    // defect caught in review): scrolled well into the map's interior, every
+    // point in the 640x480 viewport must resolve to some hex.
+    //
+    // Deliberately NOT scrolled to (0,0): the map's true top edge is
+    // genuinely jagged under strict 70x60 rectangle containment — half the
+    // columns (the ones offset +30, PARITY VERIFY above) don't have a cell
+    // body until y=25, so a handful of pixels right at the map's physical
+    // top-left corner have no covering rectangle at all. That's not a scan-
+    // window bug (it reproduces with a naive full-map scan too); it's the
+    // real geometry of a staggered hex board's edge, and it's exactly what
+    // the original's ±0xf/+10 hit-test slack (input_PixelToHex, deferred to
+    // Task 12) exists to soften. Scrolling into the interior isolates the
+    // defect this test is guarding against from that separate, expected
+    // edge behavior.
+    Camera cam(40, 40);
+    cam.scrollTo(5, 5);
+    REQUIRE(pixelToHex(cam, 0, 0).has_value());
+    REQUIRE(pixelToHex(cam, 639, 0).has_value());
+    REQUIRE(pixelToHex(cam, 0, 479).has_value());
+    REQUIRE(pixelToHex(cam, 639, 479).has_value());
+    for (int y = 0; y < 480; y += 20) {
+        for (int x = 0; x < 640; x += 20) {
+            INFO("x=" << x << " y=" << y);
+            REQUIRE(pixelToHex(cam, x, y).has_value());
+        }
+    }
+}
