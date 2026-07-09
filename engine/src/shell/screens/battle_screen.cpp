@@ -7,7 +7,6 @@
 #include "gamedata/tileinfo.h"
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
-#include "render/blit.h"
 #include "shell/music_player.h"
 #include "shell/screen_manager.h"
 
@@ -75,7 +74,15 @@ void BattleScreen::centerCameraOnFirstPlayerUnit() {
     camera_->scrollTo(HexGeometry::colOf(u.hexId), HexGeometry::rowOf(u.hexId));
 }
 
-void BattleScreen::selectFirstPlayerUnit() { model_.selectedUnit = findFirstPlayerUnit(); }
+void BattleScreen::selectFirstPlayerUnit() {
+    model_.selectedUnit = findFirstPlayerUnit();
+    // battlefield.md "Bottom bar": each side panel persists independently of
+    // the CURRENT selection -- Task 12's right-click select is the other
+    // future caller of noteSelection.
+    if (model_.selectedUnit)
+        hud_.noteSelection(model_.set.roster.units[size_t(*model_.selectedUnit)].side,
+                           *model_.selectedUnit);
+}
 
 void BattleScreen::enter(AppContext& ctx) {
     turnModal_.reset();
@@ -83,7 +90,6 @@ void BattleScreen::enter(AppContext& ctx) {
     camera_.reset();
     renderer_.reset();
     assetsLoaded_ = false;
-    hudBackgroundLoaded_ = false;
     mouseX_ = mouseY_ = -1;
     edgeScrollAccum_ = 0.0;
 
@@ -119,14 +125,10 @@ void BattleScreen::enter(AppContext& ctx) {
         camera_.emplace(model_.set.map.info.xsize, model_.set.map.info.ysize);
         centerCameraOnFirstPlayerUnit();
 
-        try {
-            hudBackground_ = loadLbm(ctx.paths.picsDir() / "PANEL.LBM");
-            hudBackgroundLoaded_ = true;
-        } catch (const std::exception&) {
-            // Decoration only (Task 11 builds the real HUD panels); a missing
-            // PANEL.LBM must not block the battle screen from rendering.
-            hudBackgroundLoaded_ = false;
-        }
+        // Task 11: BattleHud's own SCRNPART.LBM load is best-effort (a flat-
+        // fill fallback, never a blocked screen -- see battle_hud.h).
+        hud_.load(ctx.paths);
+        hud_.resetMinimap(model_.set.map.info.xsize, model_.set.map.info.ysize);
 
         // Music: SPREAD/MUSIC.TXT's cue sheet (screen_manager.cpp's
         // phaseMusic reads the same file the same way -- a compile-time-read,
@@ -179,10 +181,11 @@ void BattleScreen::enter(AppContext& ctx) {
     }
 
     // Cursor split (battlefield.md "Scrolling & cursor"): sword over the map,
-    // hand over the bottom bar. The hover-based split needs Task 11's real
-    // bottom-bar rect to hit-test against; for now this just sets the
-    // screen's default shape (see kPlaceholderSwordCursorFrame above for why
-    // the literal frame index is a placeholder).
+    // hand over the bottom bar. BattleHud::bottomBarRect() now has the real
+    // hit-test rect (Task 11), but wiring the hover-based split itself is
+    // still not done here -- this just sets the screen's default shape (see
+    // kPlaceholderSwordCursorFrame above for why the literal frame index is a
+    // placeholder). Left for a follow-up polish pass.
     if (ctx.cursor) ctx.cursor->setShape(kPlaceholderSwordCursorFrame);
 }
 
@@ -194,6 +197,15 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             selectFirstPlayerUnit();
         }
         return;  // the modal swallows every event while open (notice.h)
+    }
+
+    // Task 11: minimap drag/click-recenter and button hover all need a live
+    // camera (viewport-rect math, click-to-recenter) -- forwarded before the
+    // MouseMove early-return below so hud_ sees every mouse event this
+    // screen does.
+    if (camera_ && (e.type == UiEvent::MouseMove || e.type == UiEvent::MouseDown ||
+                    e.type == UiEvent::MouseUp)) {
+        hud_.handleEvent(e, *camera_);
     }
 
     if (e.type == UiEvent::MouseMove) {
@@ -300,10 +312,10 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         renderer_->renderUnits(fb, *camera_, model_);
     }
 
-    // Raw HUD background so the screen reads as more than a bare map (Task
-    // 11 fills the real panels); colorKey0 lets the already-rendered map
-    // show through wherever PANEL.LBM registers its transparent key.
-    if (hudBackgroundLoaded_) blitImage(fb, hudBackground_, 0, 0, /*colorKey0=*/true);
+    // Task 11: the real HUD -- needs a live camera for the minimap's
+    // viewport-rect math, so it draws only once camera_ is set (matching
+    // renderer_'s own guard above; "never half-enters").
+    if (camera_) hud_.render(ctx, fb, model_, *camera_);
 
     if (turnModal_) turnModal_->render(ctx, fb);
 }

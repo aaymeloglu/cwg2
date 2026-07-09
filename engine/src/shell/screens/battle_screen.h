@@ -4,7 +4,6 @@
 #include <optional>
 #include <string>
 
-#include "assets/indexed_image.h"
 #include "battle/battle_model.h"
 #include "battle/camera.h"
 #include "battle/map_bits.h"
@@ -16,6 +15,7 @@
 #include "gamedata/spread.h"
 #include "shell/notice.h"
 #include "shell/screen.h"
+#include "shell/screens/battle_hud.h"
 
 namespace cwg2 {
 
@@ -24,8 +24,10 @@ namespace cwg2 {
 // UnitSpriteSet, MapBitsSet, ModifierCells, MapRenderer) from the model's
 // ScenarioSet and opens on a turn-announcement modal (battlefield.md "The
 // battle screen") that auto-selects the player's first at-start unit on
-// dismiss. Task 11 fills the real HUD panels (this screen blits only the raw
-// PANEL.LBM chrome, best-effort); Task 12 adds right-click selection.
+// dismiss. Task 11 fills the real HUD (BattleHud: dual unit panels, button
+// strip + hints, minimap window); Task 12 adds right-click selection, which
+// will drive BattleHud::noteSelection the same way the post-modal auto-select
+// already does.
 class BattleScreen : public Screen {
 public:
     // model must already be fully loaded (ScenarioSet parsed, playerSide and
@@ -51,6 +53,7 @@ public:
     const std::string& turnModalMessage() const { return turnModalMessage_; }
     bool turnModalOpen() const { return turnModal_ != nullptr; }
     const Camera* camera() const { return camera_ ? &*camera_ : nullptr; }
+    const BattleHud& hud() const { return hud_; }
 
 private:
     // Index into model_.set.roster.units of the first roster-order unit that
@@ -85,12 +88,10 @@ private:
     std::optional<MapRenderer> renderer_;
     bool assetsLoaded_ = false;
 
-    // Raw HUD background (PANEL.LBM, unitgfx.md Q6 "Info/command panel
-    // chrome") blitted colorKey0 over the rendered map so the screen reads
-    // as more than a bare map ahead of Task 11's real panels. Best-effort:
-    // a missing/failed load just means no chrome, never a blocked screen.
-    IndexedImage hudBackground_;
-    bool hudBackgroundLoaded_ = false;
+    // Task 11: the real HUD (dual unit panels, button strip + hints, minimap
+    // window) -- see battle_hud.h for the geometry citations. Needs a live
+    // Camera (viewport-rect math) so it only renders once camera_ is set.
+    BattleHud hud_;
 
     std::unique_ptr<NoticeBox> turnModal_;
     std::string turnModalMessage_;

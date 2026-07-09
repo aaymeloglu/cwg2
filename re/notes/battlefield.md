@@ -128,6 +128,92 @@ WM_COMMAND handler confirms LINE-granularity scrolling: wParam 1/2
 increment/decrement `DAT_00502600` by exactly 1 per invocation — the port's
 scroll button moves exactly 1 line per click to match.
 
+### Task 11 pin — bottom-bar/minimap geometry, chrome art, button-strip resolution (Ghidra + pixel dump, 2026-07-09)
+
+**Geometry: CODE-EXACT**, `ui_RegisterUiWindows` (`00440270`) case `0x3a0`/`0x3a1`'s
+`CreateWindow` record table, cross-confirmed by `FUN_0049afd0` ("unitbox.c")'s
+identical per-element id dispatch (`0x34a`..`0x35c`). `DAT_005f4de8` (added to
+every one of these `y`'s) is a bottom-bar vertical-origin global whose own
+initializer wasn't chased; treated as 0 — the resulting bar spans
+`y=365..480` = 115px = ~24% of 480, matching this doc's own "~1/5 screen
+height" above, which is the cross-check that the assumption is right.
+
+- **Bottom bar**: `{0,365,640,115}`. **Unit1 (left/Confederate) panel**:
+  `{0,365,320,74}`. **Unit2 (right/Union) panel**: `{320,365,320,74}`
+  (`Unit1WindowClass`/`Unit2WindowClass` records: `x=0`/`0x140`,
+  `y=DAT_005f4de8+0x16d`, `w=0x140`, `h=0x4a`).
+- **Sub-elements per panel** (relative to the panel's own origin; `style==
+  1000` "not a real window" records parented to the panel by their own field
+  `0x11`): portrait `{6,4,69,58}` (left) / `{19,4,69,58}` (right); stat+
+  figurine column `{77,3,145,60}` / `{90,3,145,60}`; terrain thumbnail
+  `{226,4,75,34}` / `{239,4,75,34}`; name+org text `{228,38,74,25}` /
+  `{241,38,74,25}`. The right panel is NOT a mirror of the left (a
+  consistent +13px shift on every field) — recorded as-is; cause not chased.
+- **Button strip row**: `y=DAT_005f4de8+0x1b5=437` (the LATER of two
+  assignments to the same field for every one of ButtonBar1/ButtonBar2/
+  MessageBar/TurnDisplay — `0x1ba` is dead, overwritten by `0x1b5`), height
+  taken from the real SCRNPART.LBM pixel data (22px, see below).
+- **Button-strip x-spans, CODE-EXACT** for `g_CurrentPlayer==0` (Stage 5 has
+  no AI turn yet, so "current player" == `model.playerSide`'s own turn):
+  ButtonBar1 `x=3,w=111`; ButtonBar2 `x=114,w=80`; MessageBar `x=194,w=257`;
+  TurnDisplay `x=451,w=194`.
+- **RESOLVED — the flag plate's exact role** (this doc's old "Open items"
+  question): TurnDisplayClass's own 194px width is too wide for "just a
+  flag." `ui_ButtonBar1WndProc`'s (`004bad20`) WM_USER `0x503` repaint
+  handler draws its icons at `+3`/`+0x28`/`+0x4d` = `+3/+40/+77` (spacing
+  37px) — confirms ButtonBar1 holds exactly **3** buttons (dig-in/rest/
+  formations, not 5), matching its 111px width. Cross-checked against
+  SCRNPART.LBM's own pixel data (see below): TurnDisplay draws the flag AND
+  the undo/zoom/end-turn trio as ONE contiguous 4-slot group. Final
+  left-to-right button order: **0** dig-in, **1** rest, **2** formations
+  (ButtonBar1) — **3** command tent, **4** menu toggle (ButtonBar2) —
+  message strip — **5** flag (no hint), **6** undo, **7** zoom, **8** end
+  turn (TurnDisplay). Matches this doc's own hint table order exactly.
+- **Chrome art: SCRNPART.LBM, not PANEL.LBM.** Both are 640x480 `PBM`s
+  (`cwg2tool info`); a scratch PPM dump of each (this task's own version of
+  the FULL_A.LBM method above) shows PANEL.LBM is a plain wood-bordered
+  document/dialog panel (used elsewhere — Command Tent report, most likely),
+  while SCRNPART.LBM is unambiguously the HUD sheet: portrait-frame cutouts,
+  boot/figure icons, flag icons, terrain-thumbnail sample art, and — the
+  useful part — **two pre-composed 640-wide button-strip rows already baked
+  with icons + "menu"/"undo"/"turn" text**, at source `y=418-439` and
+  `y=450-471` (a row-run scan of non-colorkey pixels). Row 1 bakes a RED/
+  white (Confederate) flag icon into its TurnDisplay group; row 2 the
+  presumed Union counterpart, picked by `model.playerSide` — **not verified
+  against a live Union-side capture** (the oracle session only played
+  Confederate; Task 13 flag). This corrects BattleScreen's Task 10
+  placeholder, which blitted PANEL.LBM as a best-effort guess.
+- **Name+org text: NO separator, not even a space.** Re-examined
+  13/17-*.png at native resolution: "P.G.T. BeauregardPotomac Army", "Nathan
+  EvansEvans' Brigade", "A. PorterPorter's Brigade" are all directly
+  concatenated with zero glyphs between leader name and org name — tighter
+  than this doc's earlier "no separator glyph observed" phrasing implied
+  (which left room for a space).
+- **Minimap: RESOLVED — procedural per-hex render, not an `.OVW` blit.**
+  `DRLOverviewWindowClass`'s own `CreateWindow` record (the
+  `g_ScenarioLoaded!=0` branch, i.e. every battle): `x=0x12c=300,y=0x28=40`
+  fixed; `w=g_MapInfo*3+2` (map xsize), `h=DAT_00518634*3+0xc` (map ysize).
+  Sizing itself from the map's own hex count (not a fixed bitmap dimension)
+  only makes sense for a per-hex procedural render — this settles the
+  plan's "render terrain cells at minimap scale OR blit the `.OVW`"
+  question in favor of the former. Per-hex scale = **3px/hex**; the height
+  formula's `+12` (vs. width's `+2`) budgets a title-bar row within the
+  window's own height. The port's own terrain layer is a flat placeholder
+  fill (Task 13 flag — `TileSet` exposes no per-tile average-color accessor
+  yet to do real per-hex art cheaply); the scale/position formula and the
+  unit-dot math are real.
+- **Deferred to Task 13** (RE resisted within this task's budget — each
+  sub-element's real paint call bottoms out 2-3 more hops than chased:
+  `FUN_0049ba10`/`0049c080`/`0049d120`/`0049b890`/`0049b420` etc., every one
+  branching on unit type): portrait art (no corpus-pinned per-leader
+  graphic id — `udt.md`/`ldr.md`'s `u11` candidate is unconfirmed, so even
+  the CLEADER/ULEADER.LBM grid from Task 10.5 has nothing reliable to index
+  with per-unit), the figurine-strip sprites, the unit's own terrain-
+  thumbnail art, and the rifle/ammo number (no `.UDT` field pinned — see
+  `udt.md`). The port draws real data (leader/org name text, boot number,
+  boxed strength number) but frame-only placeholders for the art-only
+  elements.
+
 ## Battle-select screen updates (Stage 4 carryover verifies)
 
 | # | observation | result |
@@ -276,9 +362,11 @@ left-click actions are Stage 6.
    wood-styled): "<Side> Commander: Prepare to issue orders." + "Turn 1 out
    of N"; OK dismisses and auto-selects the first player unit (matching the
    oracle's post-OK highlight).
-3. **Minimap in scope** (Task 11): titled draggable window, unit dots,
+3. **DONE (Task 11): Minimap**: titled draggable window, unit dots,
    viewport rect (clamped — intentional divergence), click-recenter,
-   focused/unfocused title colors.
+   focused/unfocused title colors. Terrain layer is a flat placeholder fill
+   (see "Task 11 pin" above); the position/scale formula and dot/viewport
+   math are real.
 4. **Selection = right-click** (Task 12); left-click inert in Stage 5;
    message strip shows the captured hint strings by hover context.
 5. **Hex outlines** (blue/white/red) are part of unit rendering (Task 9);
@@ -286,9 +374,13 @@ left-click actions are Stage 6.
    `render_DrawUnitOutline` (004b9990, friendly blue/white) and the analogous
    red-enemy-outline call in `render_RedrawHexUnits (004b9420)`; see re/notes/unitgfx.md gap 6.
 6. **Stacked hexes draw both figures** (Task 9), offset vertically.
-7. **Two unit panels** (Confederate left, Union right) + button strip with
-   the exact hint strings above (Task 11). Buttons draw, hints render on
-   hover, actions inert (except Zoom/others = Stage 6; End Turn inert).
+7. **DONE (Task 11): Two unit panels** (Confederate left, Union right,
+   independently persistent) + button strip with the exact hint strings
+   above. Real data: leader/org name text, boot (movement) number, boxed
+   strength number. Buttons draw (the real SCRNPART.LBM plate art), hints
+   render on hover, all actions inert (Stage 6). Portrait/figurine/terrain-
+   thumbnail art and the rifle/ammo number are frame-only placeholders — see
+   "Task 11 pin" above for why (RE budget, not indifference).
 8. **Map labels + VP flags** land in the map render (Tasks 7/9 + RE gaps).
 9. **No battle palette cycling / water animation** — `wantsPaletteCycle()`
    = false for BattleScreen; water static (Task 7/10 simplification).
@@ -346,7 +438,9 @@ left-click actions are Stage 6.
   (e.g. 16/18): confirm whether that is map art (overlay tiles) or a wine
   rendering artifact — compare against our own TileSet render at Task 7.
 - Button icon meanings pinned by hints; the flag plate's exact role
-  (turn/side indicator?) unconfirmed.
+  **RESOLVED, Task 11**: it's the leftmost slot of a 4-slot TurnDisplay
+  group (flag + undo + zoom + end-turn), not a standalone element — see
+  "Task 11 pin" above.
 - Briefing-screen BACK behavior; minimap toggle (can it be hidden?);
   "Toggle the Menu Bar" effect (a Windows menu bar exists in battle?!) —
   probe in the Task 13 live session.

@@ -160,6 +160,32 @@ TEST_CASE("opens with the turn modal; OK dismisses and selects the first player 
     CHECK(*s.model().selectedUnit == 0);  // the Confederate unit, index 0
 }
 
+TEST_CASE("Task 11: dismissing the modal feeds the auto-selected unit to BattleHud") {
+    Harness h;
+    BattleScreen s(makeTestModel(/*side=*/0));
+    s.enter(h.ctx);
+    REQUIRE_FALSE(s.hud().lastSelected(0).has_value());
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.model().selectedUnit.has_value());
+    CHECK(s.hud().lastSelected(0) == s.model().selectedUnit);
+    CHECK_FALSE(s.hud().lastSelected(1).has_value());  // Union panel untouched
+}
+
+TEST_CASE("Task 11: render() draws the HUD bottom bar over the map") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal
+
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+    // BattleHud::panelRect(0) top-left corner: the terrain layer never draws
+    // this low (kBottomBarRect starts at y=365, battle_hud.cpp), so any
+    // non-background pixel here must be the HUD's own panel fill.
+    CHECK(fb.pixel(0, 365) != 0);
+}
+
 TEST_CASE("Union side sees the Union modal and selects the Union unit") {
     Harness h;
     BattleScreen s(makeTestModel(/*side=*/1));

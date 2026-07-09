@@ -1,0 +1,125 @@
+#pragma once
+
+#include <array>
+#include <optional>
+#include <string>
+
+#include "assets/indexed_image.h"
+#include "battle/battle_model.h"
+#include "battle/camera.h"
+#include "gamedata/gamedata_paths.h"
+#include "shell/screen.h"
+#include "ui/widget.h"
+
+namespace cwg2 {
+
+// Stage 5 Task 11: the at-start battle HUD -- battlefield.md "Bottom bar" (two
+// independently-persistent unit panels + button strip + message bar) and
+// "Minimap window" (floating, draggable, click-to-recenter). Geometry below is
+// CODE-EXACT from ui_RegisterUiWindows (00440270)'s CreateWindow records for
+// GamePhase::Battle (0x3a0/0x3a1) and FUN_0049afd0 ("unitbox.c")'s identical
+// per-element id table -- see battle_hud.cpp for the full citation on each
+// rect. Chrome art is SCRNPART.LBM: pixel-dumped and compared against both
+// PANEL.LBM and the oracle captures (re/oracle/13/17-*.png) for this task --
+// SCRNPART.LBM is unambiguously the HUD sheet (portrait/figure/flag cutouts on
+// a green colorkey, plus two pre-composed 640-wide button-strip rows), NOT
+// PANEL.LBM (a plain wood-bordered document panel used elsewhere). This
+// corrects BattleScreen's Task 10 placeholder, which blitted PANEL.LBM as a
+// best-effort guess.
+//
+// Deferred to a Task 13 fidelity pass (documented, not silently dropped):
+// per-unit leader portraits (no corpus-pinned per-leader graphic id -- udt.md/
+// ldr.md's u11 candidate is unconfirmed), the figurine-strip sprites, the
+// unit's own terrain-thumbnail art, and the rifle/ammo number (no UDT field
+// pinned) -- FUN_0049afd0's own sub-draws for these bottom out several more
+// call layers deep (FUN_0049ba10/0049c080/0049d120/0049b890, each branching on
+// unit type) than this task's budget chased. The minimap's terrain layer is a
+// flat placeholder fill, not per-hex art, for the same reason (TileSet exposes
+// no per-tile average-color accessor yet) -- but WHICH approach the original
+// uses (procedural per-hex, not an .OVW blit) is resolved: DRLOverviewWindow-
+// Class's own CreateWindow record sizes itself from the map's hex count
+// (mapCols*3+2 x mapRows*3+12), which only makes sense for a per-hex render.
+class BattleHud {
+public:
+    BattleHud() = default;
+
+    // Loads SCRNPART.LBM. Best-effort like every other optional HUD asset
+    // (BattleScreen::hudBackground_ precedent) -- a missing sheet means a
+    // flat-fill fallback, never a blocked screen.
+    void load(const GameDataPaths& paths);
+
+    // Positions the floating minimap window for a mapCols x mapRows map
+    // (DRLOverviewWindowClass's own record: x=300,y=40 fixed;
+    // w=mapCols*kMinimapHexPx+2, h=mapRows*kMinimapHexPx+kMinimapTitleH --
+    // CODE-EXACT). Call once per scenario load (BattleScreen::enter(), once
+    // the map size is known) -- resets any prior drag/focus.
+    void resetMinimap(int mapCols, int mapRows);
+
+    // battlefield.md: "each [panel] persists independently -- selecting an
+    // enemy unit fills the right panel and leaves the left alone." BattleScreen
+    // calls this for `unit.side` whenever model.selectedUnit changes to a unit
+    // on that side; Task 12's right-click selection is the only other future
+    // caller.
+    void noteSelection(int side, int unitIndex);
+    std::optional<int> lastSelected(int side) const { return lastSelected_.at(size_t(side)); }
+
+    // Minimap drag, click-to-recenter, and button/minimap hover (feeds the
+    // message strip's hint text). Buttons are inert this task (Stage 6 wires
+    // real actions) -- only messageText() reacts to hover.
+    void handleEvent(const UiEvent&, Camera& cam);
+
+    void render(AppContext&, IndexedFramebuffer&, const BattleModel&, const Camera& cam) const;
+
+    // --- Bottom-bar geometry, CODE-EXACT (see battle_hud.cpp) ---
+    static Rect bottomBarRect();
+    static Rect panelRect(int side);  // 0 = left/Confederate, 1 = right/Union
+    static Rect messageRect();
+    // Left-to-right on screen: 0-2 = ButtonBar1 (dig-in/rest/formations),
+    // 3-4 = ButtonBar2 (command tent/menu), 5 = the flag plate (no hint,
+    // side/turn indicator), 6-8 = TurnDisplay's own button trio (undo/zoom/
+    // end turn) -- battlefield.md's table, id-cross-checked against
+    // ui_ButtonBar1WndProc's (004bad20) own icon-draw offsets (+3/+40/+77,
+    // spacing 37, matching BB1's 3-button/111px-wide record exactly).
+    static constexpr int kButtonCount = 9;
+    static Rect buttonRect(int index);
+    static const char* buttonHint(int index);  // nullptr for index 5 (the flag)
+
+    // DRLOverviewWindowClass's own per-hex scale (ui_RegisterUiWindows) and
+    // the title-bar height its own h-formula's "+12" budgets for.
+    static constexpr int kMinimapHexPx = 3;
+    static constexpr int kMinimapTitleH = 12;
+    Rect minimapRect() const { return minimapRect_; }
+    Rect minimapContentRect() const;
+    // The camera's visible-hex window, converted to minimap pixels and CLAMPED
+    // fully inside minimapContentRect() -- battlefield.md's documented,
+    // deliberate divergence from the original's own edge-scroll minimap bug
+    // (14-battle-edge-scroll-minimap.png; Andy's explicit call not to
+    // replicate it).
+    Rect minimapViewportRect(const Camera& cam) const;
+    bool minimapFocused() const { return minimapFocused_; }
+
+    // The hovered button's hint string (battlefield.md's verbatim table), or
+    // "" if the mouse isn't over a button. Map-hex-hover context hints
+    // (LC-move/LC-attack/...) are Task 12's job, once selection exists to
+    // give them meaning; this only covers the button strip.
+    std::string messageText() const;
+
+private:
+    int hoverButtonIndex() const;
+    Rect clampedMinimapRect(int x, int y) const;
+
+    bool sheetLoaded_ = false;
+    IndexedImage sheet_;  // SCRNPART.LBM
+
+    std::array<std::optional<int>, 2> lastSelected_{};
+
+    int mapCols_ = 0, mapRows_ = 0;
+    Rect minimapRect_{300, 40, 0, 0};
+    bool minimapFocused_ = false;
+    bool minimapDragging_ = false;
+    int dragOffsetX_ = 0, dragOffsetY_ = 0;
+
+    int hoverX_ = -1, hoverY_ = -1;
+};
+
+}  // namespace cwg2
