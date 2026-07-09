@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <set>
 
+#include "battle/tile_set.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/tileinfo.h"
@@ -46,6 +47,37 @@ TEST_CASE("corpus: TILEINFO loads with the documented shape", "[corpus]") {
     int r479 = t.rowForId(479);
     REQUIRE(r479 >= 0);
     REQUIRE(t.rows[r479].page == 0);
+}
+
+TEST_CASE("corpus: TileSet resolves the pixel-verified tileinfo.md rows to real sprites", "[corpus]") {
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
+    TileSet tiles = TileSet::load(paths, tileInfo, /*night=*/false);
+
+    // docs/formats/tileinfo.md "Pixel verification": these four rows were
+    // eyeballed as complete, coherent sprites at exactly this rect.
+    for (int id : {440, 472, 880, 1160}) {
+        INFO("tile id " + std::to_string(id));
+        auto cell = tiles.cellForTileId(id);
+        REQUIRE(cell.has_value());
+        REQUIRE(cell->w == 70);
+        REQUIRE(cell->h == 60);
+        REQUIRE(cell->sheet != nullptr);
+
+        const auto first = cell->sheet->pixels[cell->srcY * cell->sheet->width + cell->srcX];
+        bool allSame = true;
+        for (int y = 0; y < cell->h && allSame; ++y) {
+            for (int x = 0; x < cell->w; ++x) {
+                if (cell->sheet->pixels[(cell->srcY + y) * cell->sheet->width + (cell->srcX + x)] != first) {
+                    allSame = false;
+                    break;
+                }
+            }
+        }
+        REQUIRE_FALSE(allSame);  // a real sprite, not a blank/degenerate cell
+    }
 }
 
 TEST_CASE("corpus: every scenario full-loads with roster, placement, and tiles", "[corpus]") {
