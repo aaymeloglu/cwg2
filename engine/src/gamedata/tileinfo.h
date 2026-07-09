@@ -1,0 +1,38 @@
+#pragma once
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace cwg2 {
+
+// Typed view of SPREAD/TILEINFO.TXT, mirroring the original engine's record
+// (loader_ReadTileInfoRows 004131e0; docs/formats/tileinfo.md). Only the
+// columns battle rendering consumes are typed; the pattern-matcher columns
+// stay untyped until the auto-tiler matters (it never does for rendering —
+// .MHX rows carry resolved tile ids already).
+struct TileInfoRow {
+    int id = 0;             // col 0, joined by .MHX tileId/list3
+    uint32_t terrFx = 0;    // col 1, single-bit terrain-class mask (0x100 = animated water)
+    int page = 0;           // col 3, 0-based sheet page -> hex{page+1}.lbm
+    int cellX = 0;          // col 4, 0..8
+    int cellY = 0;          // col 5, 0..7
+    int overlayClass = 0;   // col 8, 0 = base tile
+};
+
+struct TileInfoTable {
+    std::vector<TileInfoRow> rows;
+    // Row index for a tile id, -1 if absent — the once-per-load resolution the
+    // original caches per hex (00412950).
+    int rowForId(int id) const;
+
+private:
+    friend TileInfoTable parseTileInfo(const uint8_t*, size_t, const std::string&);
+    std::unordered_map<int, int> idToRow_;
+};
+
+TileInfoTable parseTileInfo(const uint8_t* data, size_t size, const std::string& name);
+TileInfoTable loadTileInfo(const std::filesystem::path& path);
+
+}  // namespace cwg2

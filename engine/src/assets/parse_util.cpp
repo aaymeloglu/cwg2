@@ -14,6 +14,14 @@ int parseInt(std::string_view s, const std::string& context) {
     return value;
 }
 
+int parseIntLenient(std::string_view s) {
+    int value = 0;
+    // from_chars leaves `value` unmodified when no valid pattern is found, so
+    // the zero-init above is the atoi()-style fallback for non-numeric input.
+    std::from_chars(s.data(), s.data() + s.size(), value);
+    return value;
+}
+
 bool equalsIgnoreCase(std::string_view a, std::string_view b) {
     if (a.size() != b.size()) return false;
     for (size_t i = 0; i < a.size(); ++i)
