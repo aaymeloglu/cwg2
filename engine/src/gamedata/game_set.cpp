@@ -7,7 +7,6 @@
 #include <vector>
 
 #include "assets/parse_util.h"
-#include "gamedata/tileinfo.h"
 
 namespace cwg2 {
 namespace {
@@ -91,27 +90,6 @@ std::unordered_map<int, int> buildRecordIdIndex(const std::vector<Record>& recor
 int lookup(const std::unordered_map<int, int>& map, int id) {
     const auto it = map.find(id);
     return it == map.end() ? -1 : it->second;
-}
-
-// Every .MHX tileId and non-sentinel list3 overlay id must resolve in
-// SPREAD/TILEINFO.TXT (docs/formats/mhx.md: verified 100% corpus-wide, zero
-// exceptions). Promotes what was previously only a corpus-test check into the
-// loader itself, mirroring the MHX/MPF dimension cross-check above.
-void validateHexTiles(const std::vector<MapHex>& hexes, const TileInfoTable& tileInfo,
-                      const std::filesystem::path& maphexPath) {
-    static constexpr int kNoOverlay = 99999;
-    for (const MapHex& h : hexes) {
-        if (tileInfo.rowForId(h.tileId) < 0)
-            throw std::runtime_error(maphexPath.string() + " hex " + std::to_string(h.hexId) +
-                                     ": tileId " + std::to_string(h.tileId) +
-                                     " not found in SPREAD/TILEINFO.TXT");
-        for (int overlayId : h.list3) {
-            if (overlayId != kNoOverlay && tileInfo.rowForId(overlayId) < 0)
-                throw std::runtime_error(maphexPath.string() + " hex " + std::to_string(h.hexId) +
-                                         ": overlay tile " + std::to_string(overlayId) +
-                                         " not found in SPREAD/TILEINFO.TXT");
-        }
-    }
 }
 
 }  // namespace
@@ -198,7 +176,6 @@ ScenarioSet loadScenarioSet(const GameDataPaths& paths,
             " hexes but " + mapdescPath.string() + " gives " +
             std::to_string(set.map.info.xsize) + "x" +
             std::to_string(set.map.info.ysize) + " = " + std::to_string(expected));
-    validateHexTiles(set.map.hexes, loadTileInfo(paths.spreadDir() / "TILEINFO.TXT"), maphexPath);
 
     std::vector<UnitRecord> units = loadUnits(resolveSibling(dir, set.manifest.unitdata));
     std::vector<LeaderRecord> leaders = loadLeaders(resolveSibling(dir, set.manifest.leader));

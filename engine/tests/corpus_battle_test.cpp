@@ -56,12 +56,17 @@ TEST_CASE("corpus: every scenario full-loads with roster, placement, and tiles",
     REQUIRE(list.entries.size() == 213);
     REQUIRE(list.problems.empty());
 
-    // loadScenarioSet itself throws loudly if any hex's tileId/list3 fails to
-    // resolve in SPREAD/TILEINFO.TXT (validateHexTiles, game_set.cpp) — so a
-    // clean load already proves that join for every hex in every scenario;
-    // loadFailures below catches it if it ever doesn't.
+    // Tile-id resolution is a corpus fact, not a load-time guarantee: loadScenarioSet
+    // deliberately does NOT throw on an unresolved tileId/list3 (that's a render-time
+    // skip, Task 7), so this test proves the fact directly against every hex in every
+    // scenario, loaded once here (shared across all scenarios — SPREAD/TILEINFO.TXT is
+    // not per-scenario data).
+    const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
+    static constexpr int kNoOverlay = 99999;
+
     size_t loadFailures = 0;
     size_t hexOutOfBounds = 0;
+    size_t unresolvedTileId = 0, unresolvedOverlayId = 0;
     for (const auto& e : list.entries) {
         INFO(e.manifestPath.string());
         try {
@@ -75,6 +80,12 @@ TEST_CASE("corpus: every scenario full-loads with roster, placement, and tiles",
                     ++hexOutOfBounds;
                 }
             }
+            for (const auto& h : set.map.hexes) {
+                if (tileInfo.rowForId(h.tileId) < 0) ++unresolvedTileId;
+                for (int overlayId : h.list3)
+                    if (overlayId != kNoOverlay && tileInfo.rowForId(overlayId) < 0)
+                        ++unresolvedOverlayId;
+            }
         } catch (const std::exception& ex) {
             INFO(ex.what());
             ++loadFailures;
@@ -82,4 +93,6 @@ TEST_CASE("corpus: every scenario full-loads with roster, placement, and tiles",
     }
     CHECK(loadFailures == 0);
     CHECK(hexOutOfBounds == 0);
+    CHECK(unresolvedTileId == 0);
+    CHECK(unresolvedOverlayId == 0);
 }

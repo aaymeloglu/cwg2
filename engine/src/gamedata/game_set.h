@@ -124,11 +124,14 @@ Listing<ScenarioListEntry> listScenarios(const GameDataPaths& paths);
 // case-insensitively relative to its own directory (shipped files are
 // uppercase, but user mods and campaign-series siblings have been seen in
 // mixed case). Throws loudly (naming both files and both hex counts) if the
-// .MHX row count disagrees with the .MPF dimensions, or if any hex's tileId
-// or non-sentinel list3 overlay id fails to resolve in SPREAD/TILEINFO.TXT —
-// a single explicit load, so a hard failure is correct here. `paths` also
-// supplies the shared, cross-scenario SPREAD/UNITTYPE.TXT and SPREAD/WEAPON.TXT
-// rule tables the roster's unit-type/weapon references join against.
+// .MHX row count disagrees with the .MPF dimensions — a single explicit load,
+// so a hard failure is correct here. `paths` supplies the shared,
+// cross-scenario SPREAD/UNITTYPE.TXT and SPREAD/WEAPON.TXT rule tables the
+// roster's unit-type/weapon references join against. Tile-id resolution
+// (tileId/list3 vs SPREAD/TILEINFO.TXT) is deliberately NOT checked here: a
+// bad tile id is a render-time concern (Task 7's renderTerrain skips it
+// rather than crashing the frame), not a load-time one — see the corpus test
+// for the coverage proving it never actually happens in the shipped data.
 ScenarioSet loadScenarioSet(const GameDataPaths& paths,
                             const std::filesystem::path& manifestPath);
 
