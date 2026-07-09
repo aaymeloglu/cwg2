@@ -728,15 +728,21 @@ flagging `findFirstPlayerUnit()` as needing a Task 10/11-style RE pass
 before the PR, or explicit confirmation from the live session.
 
 **STRENGTH NUMBER — IMPLEMENTED (Task 13 Step 1.5 pin; ported commits
-88347a1, d68c658).** The panel's boxed strength number is a real per-unit
-formula, verified exact against all five corpus pairs below, and now landed
-as `displayedStrength()` (`battle_hud.h`/`.cpp`), called from `render()` in
-place of the old `std::to_string(unit.men)`. `UnitRecord::u7`/`u8` (.UDT
-fields 7/8) are promoted to typed columns (`roster.h`/`.cpp`) to feed it.
-`d68c658` adds the min-1 floor clamp (`FUN_00475180:21-23`) spec review
-caught was still missing, and corrects `re/types.h`'s reversed `strength`/
-`origMen` offsets — see this section's own OPEN QUESTION note for a
-men-vs-origMen ambiguity that fix surfaced.
+88347a1, d68c658, 3046aaa).** The panel's boxed strength number is a real
+per-unit formula, verified exact against all five corpus pairs below, and
+now landed as `displayedStrength()` (`battle_hud.h`/`.cpp`), called from
+`render()` in place of the old `std::to_string(unit.men)`.
+`UnitRecord::u7`/`u8` (.UDT fields 7/8) are promoted to typed columns
+(`roster.h`/`.cpp`) to feed it. `d68c658` adds the min-1 floor clamp
+(`FUN_00475180:21-23`) spec review caught was still missing, and corrects
+`re/types.h`'s reversed `strength`/`origMen` offsets — surfacing the
+men-vs-origMen ambiguity this section's own OPEN QUESTION note (below)
+records, resolved by direct disassembly (commit `a919869`) to `origMen`,
+not `men`. `3046aaa` lands that: `displayedStrength()` reads `u.origMen`
+(the min-1 guard keyed the same way), so the boxed number is a TOE-scaled
+badge fixed at the unit's authorized strength, not a live casualty count —
+invisible today (every BULL1 corpus pair has `men == origMen` at turn 1)
+until Stage 6 combat lets the two diverge.
 
 *Painter located*: `FUN_0049d120` (`unitbox.c`, dispatches on the panel
 sub-element message id `0x34b`/`0x34e`, inside Task 11's already-pinned
@@ -820,8 +826,9 @@ computed off `origMen`, and does not move as the unit takes losses in
 battle. This is a real behavioral divergence from the port's current
 `displayedStrength()` (`battle_hud.cpp`), which uses `unit.men` (current
 strength, `+0xb8`) — that was the reasonable-but-wrong guess flagged in
-this section's own earlier writeup. **Not fixed here** (notes-only scope,
-per this task's brief — routing the code change through the implementer).
+this section's own earlier writeup. **IMPLEMENTED, commit `3046aaa`**:
+`displayedStrength()` now reads `u.origMen` (and its min-1 floor guard
+keys on `origMen` too), matching this disassembly exactly.
 
 Also re-verified the other two `g_UnitDataTable` reads in the same
 function while in the raw bytes, so the whole formula is now
@@ -966,9 +973,11 @@ capture is wanted before the PR.
   `FUN_00449cb0`, with the `DAT_004ec18c` echelon-filter deviation
   documented in the port fix's own citation (that global is a scenario-
   editor-only setting, fixed to Corps level in the port).
-- **Bottom-panel boxed strength number: IMPLEMENTED, commit 88347a1 — see
-  "STRENGTH NUMBER" finding above.** `displayedStrength()` now draws
-  `round(f(u7)*f(u8)*men)`, not raw `men`.
+- **Bottom-panel boxed strength number: IMPLEMENTED, commits 88347a1,
+  d68c658, 3046aaa — see "STRENGTH NUMBER" finding above.**
+  `displayedStrength()` now draws `round(f(u7)*f(u8)*origMen)` (floored to
+  1 when `origMen > 0`), not raw `men` — `origMen`, not `men`, confirmed by
+  instruction-level disassembly (`3046aaa`).
 - Terrain stipple/dither patterns visible over open ground in several shots
   (e.g. 16/18): confirm whether that is map art (overlay tiles) or a wine
   rendering artifact — compare against our own TileSet render at Task 7.
