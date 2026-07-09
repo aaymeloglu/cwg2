@@ -31,15 +31,17 @@ ListBox makeList(const ListSkin& skin, int items) {
 }
 }  // namespace
 
-TEST_CASE("WellListSkin reproduces the parchment well interior geometry") {
+TEST_CASE("ParchmentListSkin reproduces the recessed parchment well geometry") {
     auto skin = makeSkin();
     Rect in = skin.contentRect(kWell);
-    // Old parchment::wellInterior: {x+12, y+12, w-12-20, h-24}.
+    // Recessed parchment area (Task 22 FIX): {x+kContentLeft, y+kContentTop,
+    // w-kContentLeft-kContentRightInset, h-kContentTop-kContentBot} — below the
+    // baked header/inner-frame top, left of the scroll channel.
     CHECK(in.x == 22);
-    CHECK(in.y == 113);
-    CHECK(in.w == 229 - 12 - 20);
-    CHECK(in.h == 152 - 24);
-    // 9 rows fit (128 / 13).
+    CHECK(in.y == 129);
+    CHECK(in.w == 229 - 12 - 27);
+    CHECK(in.h == 152 - 28 - 15);
+    // 8 rows fit (109 / 13).
     Rect g = skin.gutterRect(kWell);
     CHECK(g.x == in.x + in.w);           // gutter right of the content
     CHECK(g.x + g.w == kWell.x + kWell.w);
@@ -50,22 +52,22 @@ TEST_CASE("WellListSkin reproduces the parchment well interior geometry") {
 TEST_CASE("skinned ListBox: a click selects the row under it") {
     auto skin = makeSkin();
     auto lb = makeList(skin, 20);
-    // First visible row centre (frame 12 + a few px).
-    lb.handleEvent(UiEvent::mouseDown(kWell.x + 30, kWell.y + 18));
+    // First visible row centre (recessed content top + a few px).
+    lb.handleEvent(UiEvent::mouseDown(kWell.x + 30, kWell.y + 28 + 3));
     CHECK(lb.selected() == 0);
     // Second row.
-    lb.handleEvent(UiEvent::mouseDown(kWell.x + 30, kWell.y + 12 + 13 + 2));
+    lb.handleEvent(UiEvent::mouseDown(kWell.x + 30, kWell.y + 28 + 13 + 2));
     CHECK(lb.selected() == 1);
 }
 
 TEST_CASE("skinned ListBox: frame and dead-zone clicks select nothing") {
     auto skin = makeSkin();
     auto lb = makeList(skin, 20);
-    // Left gold frame (x inside frame, left of content).
-    lb.handleEvent(UiEvent::mouseDown(kWell.x + 4, kWell.y + 15));
+    // Left gold frame (x inside frame, left of the recessed content) at a row y.
+    lb.handleEvent(UiEvent::mouseDown(kWell.x + 4, kWell.y + 30));
     CHECK(lb.selected() == -1);
-    // Below the last visible row but inside the frame.
-    const int deadY = kWell.y + 12 + 9 * 13 + 1;
+    // Below the last visible row (8 rows from the content top) but inside the well.
+    const int deadY = kWell.y + 28 + 8 * 13 + 1;
     REQUIRE(deadY < kWell.y + kWell.h);
     lb.handleEvent(UiEvent::mouseDown(kWell.x + 30, deadY));
     CHECK(lb.selected() == -1);
@@ -73,10 +75,10 @@ TEST_CASE("skinned ListBox: frame and dead-zone clicks select nothing") {
 
 TEST_CASE("skinned ListBox: gutter click jumps the view proportionally") {
     auto skin = makeSkin();
-    auto lb = makeList(skin, 30);        // 30 items, 9 visible => overflows
+    auto lb = makeList(skin, 30);        // 30 items, 8 visible => overflows
     const Rect in = skin.contentRect(kWell);
     const int gx = kWell.x + kWell.w - WellListSkin::kGutter / 2;
-    const int maxTop = 30 - 9;
+    const int maxTop = 30 - 8;
     lb.handleEvent(UiEvent::mouseDown(gx, in.y + in.h));   // bottom → last page
     CHECK(lb.topIndex() == maxTop);
     lb.handleEvent(UiEvent::mouseDown(gx, in.y));          // top → row 0

@@ -6,6 +6,7 @@
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
 #include "platform/framebuffer.h"
+#include "shell/screens/list_skins.h"
 #include "shell/screens/scenario_select_screen.h"
 #include "shell/screens/select_common.h"
 #include "shell_test_util.h"
@@ -33,10 +34,22 @@ void clickAt(ScenarioSelectScreen& s, AppContext& ctx, const Rect& r) {
     s.handleEvent(ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2));
 }
 
-// The centre of the first visible row of a well (12px gold frame + a bit).
+// Parchment content metrics the migrated ListBox hit-tests against, taken from
+// the skin (Task 22 FIX: rows sit below the baked inner-frame top and left of
+// the scroll channel, so these derive from the recessed area, not the gold frame
+// inset). Both wells share the same geometry, so one set covers both.
+constexpr int kRowH = WellListSkin::kRowHeight;
+constexpr int kGutter = WellListSkin::kGutter;
+constexpr int kCTop = ParchmentListSkin::kContentTop;
+constexpr int kCBot = ParchmentListSkin::kContentBot;
+const int kVisible =
+    (ScenarioSelectScreen::wellRect(true).h - kCTop - kCBot) / kRowH;
+
+// The centre of the first visible row of a well (just below the recessed frame
+// top, level with the up-arrow box).
 void clickFirstRow(ScenarioSelectScreen& s, AppContext& ctx, bool historical) {
     const Rect w = ScenarioSelectScreen::wellRect(historical);
-    s.handleEvent(ctx, UiEvent::mouseDown(w.x + 30, w.y + 18));
+    s.handleEvent(ctx, UiEvent::mouseDown(w.x + 30, w.y + kCTop + 3));
 }
 
 }  // namespace
@@ -287,12 +300,6 @@ TEST_CASE("corpus: START with a battle but no side stays put and asks for army",
     CHECK(s.statusText() == "Choose Which Army You Will Command");
 }
 
-// The interior geometry the impl uses (kept in sync by comment; only topRow is a
-// public seam). Frame inset 12, row height 13, 9 visible rows, gutter 20.
-namespace {
-constexpr int kInset = 12, kRowH = 13, kVisible = 9, kGutter = 20;
-}  // namespace
-
 TEST_CASE("corpus: a click in the well's bottom dead zone selects nothing",
           "[corpus]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
@@ -305,20 +312,41 @@ TEST_CASE("corpus: a click in the well's bottom dead zone selects nothing",
     s.enter(ctx);
 
     const Rect w = ScenarioSelectScreen::wellRect(true);
-    // Below the last visible row (row 9 starts at inset + 9*13) but still inside
-    // the well frame — this used to select an invisible row.
-    const int deadY = w.y + kInset + kVisible * kRowH + 1;
+    // Below the last visible row but still inside the well frame — this used to
+    // select an invisible row.
+    const int deadY = w.y + kCTop + kVisible * kRowH + 1;
     REQUIRE(deadY < w.y + w.h);  // genuinely inside the well
     s.handleEvent(ctx, UiEvent::mouseDown(w.x + 40, deadY));
     CHECK(s.selectedRow() == -1);
 
     // A click in the left gold frame (x < interior) is likewise a no-op.
-    s.handleEvent(ctx, UiEvent::mouseDown(w.x + 4, w.y + kInset + 3));
+    s.handleEvent(ctx, UiEvent::mouseDown(w.x + 4, w.y + kCTop + 3));
     CHECK(s.selectedRow() == -1);
 
     // Sanity: a click on the first real row DOES select (guards aren't too wide).
-    s.handleEvent(ctx, UiEvent::mouseDown(w.x + 40, w.y + kInset + 3));
+    s.handleEvent(ctx, UiEvent::mouseDown(w.x + 40, w.y + kCTop + 3));
     CHECK(s.selectedRow() == 0);
+}
+
+TEST_CASE("corpus: a click in the scroll gutter selects no row", "[corpus]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{corpusRoot()};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    ScenarioSelectScreen s;
+    s.enter(ctx);
+
+    // Regression pin (Task 22 FIX): a click at row 0's height but in the baked
+    // gutter column (right of the content, over the channel) must NOT select that
+    // row — the row hit region stops at the channel's left edge. On a fresh screen
+    // (nothing selected) the gutter click only scrolls, leaving the selection
+    // empty; before the fix the full-well-width content rect selected row 0 here.
+    const Rect w = ScenarioSelectScreen::wellRect(true);
+    const int gutterX = w.x + w.w - kGutter / 2;  // in the channel/gutter column
+    s.handleEvent(ctx, UiEvent::mouseDown(gutterX, w.y + kCTop + 3));
+    CHECK(s.selectedRow() == -1);
 }
 
 TEST_CASE("corpus: gutter clicks jump the scroll view proportionally",
@@ -336,8 +364,8 @@ TEST_CASE("corpus: gutter clicks jump the scroll view proportionally",
     REQUIRE(s.alternateCount() > kVisible);
     const Rect w = ScenarioSelectScreen::wellRect(false);
     const int gutterX = w.x + w.w - kGutter / 2;   // inside the gutter
-    const int inY = w.y + kInset;
-    const int inH = w.h - 2 * kInset;
+    const int inY = w.y + kCTop;
+    const int inH = w.h - kCTop - kCBot;
     const int maxTop = s.alternateCount() - kVisible;
 
     // Click at the bottom of the gutter → last page; at the top → row 0.

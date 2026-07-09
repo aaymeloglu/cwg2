@@ -38,6 +38,16 @@ void WellListSkin::drawSelectionBar(IndexedFramebuffer& fb, Rect row) const {
     fillRect(fb, row.x - 2, row.y - 1, row.w + 4, kRowHeight, selBar_);
 }
 
+Rect ParchmentListSkin::contentRect(Rect b) const {
+    // The recessed parchment area: below the baked header band + inner-frame top,
+    // left of the baked scroll channel. gutterRect()/thumbRect() key off this, so
+    // narrowing the right edge here also keeps the row hit region out of the
+    // channel while the gutter still owns those clicks.
+    return {b.x + kContentLeft, b.y + kContentTop,
+            b.w - kContentLeft - kContentRightInset,
+            b.h - kContentTop - kContentBot};
+}
+
 Rect ParchmentListSkin::thumbRect(Rect b, int itemCount, int topIndex,
                                   int visibleRows) const {
     if (itemCount <= visibleRows) return {0, 0, 0, 0};  // fits: no thumb

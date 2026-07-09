@@ -66,15 +66,35 @@ public:
                       uint8_t thumbDark)
         : WellListSkin(font, rowInk, selInk, selBar),
           thumbFace_(thumbFace), thumbLite_(thumbLite), thumbDark_(thumbDark) {}
-    // The parchment wells (STARTJ/BACKDRP5) bake a recessed scroll channel with
-    // up/down arrow boxes into the art. The base thumbRect (a tab dropped into the
-    // rightmost kGutter px, top-to-bottom of the frame) lands the thumb on the
-    // channel's right frame border and over the arrow boxes; override it with the
-    // measured channel so the thumb sits centered in the recess and travels only
-    // between the boxes (Task 22 FIX: scrollbar-thumb).
+    // The parchment wells (STARTJ/BACKDRP5) bake a header band + an inner
+    // recessed frame into the art: rows belong in the recessed parchment area
+    // BELOW the inner-frame top (level with the up-arrow box) and LEFT of the
+    // scroll channel, not in the outer gold band or over the gutter. The base
+    // contentRect (a plain kFrameInset margin, gutter = rightmost kGutter px) puts
+    // row 0 in the header band (~one row too high) and lets the row hit region
+    // spill into the channel; override it with the measured recessed rectangle
+    // (Task 22 FIX: row top-inset + gutter-excluded hit region).
+    Rect contentRect(Rect bounds) const override;
+
+    // The parchment wells also bake up/down arrow boxes into the scroll channel.
+    // The base thumbRect (a tab dropped into the rightmost kGutter px, top-to-
+    // bottom of the frame) lands the thumb on the channel's right frame border and
+    // over the arrow boxes; override it with the measured channel so the thumb
+    // sits centered in the recess and travels only between the boxes (Task 22 FIX:
+    // scrollbar-thumb).
     Rect thumbRect(Rect bounds, int itemCount, int topIndex,
                    int visibleRows) const override;
     void drawScrollThumb(IndexedFramebuffer&, Rect thumbRect) const override;
+
+    // Recessed content rectangle, measured off the clean STARTJ atlas at the
+    // historical well {10,101,229,152} (well right edge x239): rows fill x22..212,
+    // y129..238 — below the inner-frame top (y127, level with the up-arrow box),
+    // left of the scroll channel (which starts at x213). Insets from the well's
+    // edges so they hold for the right well and campaign well (same art).
+    static constexpr int kContentLeft = 12;        // inside the left inner frame (x22)
+    static constexpr int kContentTop = 28;         // below the inner-frame top / up-arrow box (y129)
+    static constexpr int kContentBot = 15;         // above the bottom inner frame (y238)
+    static constexpr int kContentRightInset = 27;  // stop before the scroll channel (x212)
 
     // Measured off the clean STARTJ atlas at the historical well {10,101,229,152}
     // (well right edge = x+w = 239): the recessed channel floor is x216..225 and

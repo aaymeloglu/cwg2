@@ -32,19 +32,24 @@ void clickAt(CampaignSelectScreen& s, AppContext& ctx, const Rect& r) {
     s.handleEvent(ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2));
 }
 
-// The centre of the first visible row of the well (12px gold frame + a bit).
-void clickFirstRow(CampaignSelectScreen& s, AppContext& ctx) {
-    const Rect w = CampaignSelectScreen::wellRect();
-    s.handleEvent(ctx, UiEvent::mouseDown(w.x + 30, w.y + 18));
-}
-
 // The well geometry the migrated ListBox hit-tests against, taken from the skin
-// metrics (not copied) so these track the source. Visible rows follow from the
-// well height minus the gold frame, divided by the row pitch.
-constexpr int kInset = WellListSkin::kFrameInset;
+// metrics (not copied) so these track the source. Rows sit in the baked recessed
+// area (kContentTop below the well top, kContentBot above the bottom), so visible
+// rows follow from that height over the row pitch — not from the gold frame
+// inset (Task 22 FIX: row top-inset + gutter-excluded hit region).
 constexpr int kRowH = WellListSkin::kRowHeight;
 constexpr int kGutter = WellListSkin::kGutter;
-const int kVisible = (CampaignSelectScreen::wellRect().h - 2 * kInset) / kRowH;
+constexpr int kCTop = ParchmentListSkin::kContentTop;
+constexpr int kCBot = ParchmentListSkin::kContentBot;
+const int kVisible =
+    (CampaignSelectScreen::wellRect().h - kCTop - kCBot) / kRowH;
+
+// The centre of the first visible row of the well (just below the recessed
+// frame top, level with the up-arrow box).
+void clickFirstRow(CampaignSelectScreen& s, AppContext& ctx) {
+    const Rect w = CampaignSelectScreen::wellRect();
+    s.handleEvent(ctx, UiEvent::mouseDown(w.x + 30, w.y + kCTop + 3));
+}
 
 }  // namespace
 
@@ -285,18 +290,39 @@ TEST_CASE("campaign: a click in the well's bottom dead zone selects nothing",
 
     const Rect w = CampaignSelectScreen::wellRect();
     // Below the last visible row but still inside the well frame.
-    const int deadY = w.y + kInset + kVisible * kRowH + 1;
+    const int deadY = w.y + kCTop + kVisible * kRowH + 1;
     REQUIRE(deadY < w.y + w.h);
     s.handleEvent(ctx, UiEvent::mouseDown(w.x + 40, deadY));
     CHECK(s.selectedRow() == -1);
 
     // A click in the left gold frame (x < interior) is likewise a no-op.
-    s.handleEvent(ctx, UiEvent::mouseDown(w.x + 4, w.y + kInset + 3));
+    s.handleEvent(ctx, UiEvent::mouseDown(w.x + 4, w.y + kCTop + 3));
     CHECK(s.selectedRow() == -1);
 
     // Sanity: a click on the first real row DOES select.
-    s.handleEvent(ctx, UiEvent::mouseDown(w.x + 40, w.y + kInset + 3));
+    s.handleEvent(ctx, UiEvent::mouseDown(w.x + 40, w.y + kCTop + 3));
     CHECK(s.selectedRow() == 0);
+}
+
+TEST_CASE("campaign: a click in the scroll gutter selects no row", "[corpus]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{corpusRoot()};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    CampaignSelectScreen s;
+    s.enter(ctx);
+
+    // Regression pin (Task 22 FIX): a click at row 0's height but in the baked
+    // gutter column (right of the content, over the channel) must NOT select that
+    // row — the row hit region stops at the channel's left edge. On a fresh screen
+    // (nothing selected) the gutter click only scrolls, leaving the selection
+    // empty; before the fix the full-well-width content rect selected row 0 here.
+    const Rect w = CampaignSelectScreen::wellRect();
+    const int gutterX = w.x + w.w - kGutter / 2;  // in the channel/gutter column
+    s.handleEvent(ctx, UiEvent::mouseDown(gutterX, w.y + kCTop + 3));
+    CHECK(s.selectedRow() == -1);
 }
 
 TEST_CASE("campaign: gutter clicks jump the scroll view proportionally",
@@ -313,8 +339,8 @@ TEST_CASE("campaign: gutter clicks jump the scroll view proportionally",
     REQUIRE(s.campaignCount() > kVisible);  // 17 campaigns > 9 visible rows
     const Rect w = CampaignSelectScreen::wellRect();
     const int gutterX = w.x + w.w - kGutter / 2;
-    const int inY = w.y + kInset;
-    const int inH = w.h - 2 * kInset;
+    const int inY = w.y + kCTop;
+    const int inH = w.h - kCTop - kCBot;
     const int maxTop = s.campaignCount() - kVisible;
 
     s.handleEvent(ctx, UiEvent::mouseDown(gutterX, inY + inH));  // bottom → last
