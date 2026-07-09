@@ -77,27 +77,37 @@ MapBitsSet blankMapBits() { return MapBitsSet::forTest(blankSheet(640, 480)); }
 UnitChromeSet blankChrome() { return UnitChromeSet::forTest(blankSheet(640, 480)); }
 
 SpreadTable blankUnitTypesTable() {
-    static const std::string text = "ID\tGfx id#\tStack\t3Sizes?\r\n";
+    static const std::string text = "ID\tGfx id#\tclass\tStack\t3Sizes?\r\n";
     return parseSpreadTable(reinterpret_cast<const uint8_t*>(text.data()), text.size(), "UNITTYPE.TXT");
 }
 
 // UNITTYPE.TXT columns actually consumed by renderUnits (spread.md/unitgfx.md
-// gap 1 + Task 9's "Stack" column find): ID, "Gfx id#" (gfxClass, col 5, record
-// +0x38), "Stack" (col 4, record +0x34 — the stack-position slot used only on
-// a stacked hex, gating org/dug-in marker placement), "3Sizes?" (col 13,
-// record +0x5c — gates whether the type has strength-tier art at all).
-// Type 1: gfxClass 0, stack-slot 1, no tier art. Type 2: gfxClass 0, stack-slot
-// 0, HAS tier art (for the strength-tier test). Type 3/4: gfxClass 0xb/0xc
-// (Heavy Artillery/Scout — 004d9180's figure-forcing OR condition, unitgfx.md
-// gap 7's corrected reading), stack-slot 0, no tier art.
+// gap 1 + Task 9's "Stack" column find): ID, "Gfx id#" (col 5, record +0x38
+// — selects the sprite sheet cell), "class" (col 2, record +0x2c — the
+// figure-forcing condition's naval-ship test; a DIFFERENT column from "Gfx
+// id#", conflating the two was spec review round 1's bug), "Stack" (col 4,
+// record +0x34 — the stack-position slot used only on a stacked hex, gating
+// org/dug-in marker placement), "3Sizes?" (col 13, record +0x5c — gates
+// whether the type has strength-tier art at all).
+// Type 1: ordinary (class 1), Gfx id# 0, stack-slot 1, no tier art.
+// Type 2: ordinary (class 2), Gfx id# 0, stack-slot 0, HAS tier art (for the
+// strength-tier test).
+// Type 3: class 0xb (Frigate/naval — the figure-forcing condition's actual
+// input) with an ORDINARY Gfx id# (5), to prove the condition reads class,
+// not Gfx id#.
+// Type 4: the inverse pair — an ORDINARY class (1) with Gfx id# 0xb (looks
+// naval by sheet-selection id, but must NOT force-figure).
+// Type 5: ordinary (class 3), Gfx id# 4 (for the stacked-hex test's second
+// unit — any distinct Gfx id# works there since night==false already forces
+// the figure branch regardless of class).
 SpreadTable miniUnitTypes() {
     static const std::string text =
-        "ID\tGfx id#\tStack\t3Sizes?\r\n"
-        "1\t0\t1\t0\r\n"
-        "2\t0\t0\t1\r\n"
-        "3\t11\t0\t0\r\n"
-        "4\t12\t0\t0\r\n"
-        "5\t4\t0\t0\r\n";
+        "ID\tGfx id#\tclass\tStack\t3Sizes?\r\n"
+        "1\t0\t1\t1\t0\r\n"
+        "2\t0\t2\t0\t1\r\n"
+        "3\t5\t11\t0\t0\r\n"
+        "4\t11\t1\t0\t0\r\n"
+        "5\t4\t3\t0\t0\r\n";
     return parseSpreadTable(reinterpret_cast<const uint8_t*>(text.data()), text.size(), "UNITTYPE.TXT");
 }
 
@@ -602,17 +612,18 @@ TEST_CASE("renderUnits: strength tier — men below the type threshold picks tie
     REQUIRE(fb.pixel(pos.x, pos.y) == 33);
 }
 
-TEST_CASE("renderUnits: heavy-artillery/scout gfx classes (0xb/0xc) always draw the figure, even at night") {
-    // 004d9180 lines 47-50's OR condition literally tests gfxClass==0xc ||
-    // gfxClass==0xb — NOT "naval 8/9/0xa" as unitgfx.md gap 7's prose
-    // paraphrases it (Task 2's own annotation pins 0xb/0xc as Heavy
-    // Artillery/Scout, not naval). [CORRECTS the plan/notes paraphrase —
-    // trusting the shard directly, see report.]
+TEST_CASE("renderUnits: class 0xb/0xc (naval) forces the figure even at night, regardless of Gfx id#") {
+    // 004d9180 line 49's OR condition reads UNITTYPE.TXT's "class" column
+    // (record +0x2c) — Frigate=0xb, Gunboat/Mortar Gunboat=0xc — NOT the
+    // "Gfx id#" column (+0x38) used for sprite-cell selection (a DIFFERENT
+    // column; conflating the two was spec review round 1's bug). Type 3 has
+    // class=0xb but an ORDINARY Gfx id# (5), proving the condition reads
+    // class.
     std::vector<IndexedImage> sheets;
     for (int i = 0; i < 8; ++i) sheets.push_back(blankSheet(640, 480));
-    // type3: gfxClass 0xb=11, side0 -> fileIndex 11/4=2 (south3, sheets[2]).
-    // state0 (single occupant), facing0, tier0 -> row (0)+(11&3)*2=6 -> srcY=360.
-    sheets[2].pixels[360 * 640 + 0] = 44;
+    // type3: Gfx id#=5, side0 -> fileIndex 5/4=1 (south2, sheets[1]).
+    // state0 (single occupant), facing0, tier0 -> row (0)+(5&3)*2=2 -> srcY=120.
+    sheets[1].pixels[120 * 640 + 0] = 44;
     UnitSpriteSet sprites = UnitSpriteSet::forTest(std::move(sheets));
 
     IndexedImage mapBitsSheet = blankSheet(640, 480);
@@ -639,8 +650,19 @@ TEST_CASE("renderUnits: heavy-artillery/scout gfx classes (0xb/0xc) always draw 
     REQUIRE(fb.pixel(pos.x, pos.y) == 44);  // the figure drew, not the counter
 }
 
-TEST_CASE("renderUnits: night + unselected + unstacked ordinary unit draws the box/counter, not the figure") {
-    UnitSpriteSet sprites = blankUnitSprites();  // left blank: if this drew, we'd still see 0
+TEST_CASE("renderUnits: a Gfx id# of 0xb/0xc alone does NOT force the figure — ordinary class still counters at night") {
+    // The inverse of the previous test: type 4 has Gfx id#=0xb (11, looks
+    // naval by sprite-sheet-selection id) but an ORDINARY class (1) — the
+    // figure-forcing condition must ignore Gfx id# entirely and fall back
+    // to the box/counter at night, unselected, unstacked.
+    std::vector<IndexedImage> sheets;
+    for (int i = 0; i < 8; ++i) sheets.push_back(blankSheet(640, 480));
+    // type4: Gfx id#=11, side0 -> fileIndex 11/4=2 (south3, sheets[2]).
+    // state0, facing0, tier0 -> row (0)+(11&3)*2=6 -> srcY=360. Marked so a
+    // wrongly-fired figure branch would be visible at the same destination.
+    sheets[2].pixels[360 * 640 + 0] = 77;
+    UnitSpriteSet sprites = UnitSpriteSet::forTest(std::move(sheets));
+
     IndexedImage mapBitsSheet = blankSheet(640, 480);
     mapBitsSheet.pixels[360 * 640 + 140] = 55;  // counter(0) rect(140,360,70,60), local(0,0)
     MapBitsSet mapBits = MapBitsSet::forTest(std::move(mapBitsSheet));
@@ -649,7 +671,7 @@ TEST_CASE("renderUnits: night + unselected + unstacked ordinary unit draws the b
     TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
     ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
 
-    ScenarioSet set = makeRosterSet({makeUnit(1, 0, 1, 0, /*unitTypeId=*/1)});  // ordinary gfxClass0
+    ScenarioSet set = makeRosterSet({makeUnit(1, 0, 1, 0, /*unitTypeId=*/4)});
     BattleModel model{std::move(set)};
     model.night = true;
 
@@ -662,5 +684,5 @@ TEST_CASE("renderUnits: night + unselected + unstacked ordinary unit draws the b
     renderer.renderUnits(fb, cam, model);
 
     const ScreenXY pos = hexToScreen(cam, 1, 0);
-    REQUIRE(fb.pixel(pos.x, pos.y) == 55);
+    REQUIRE(fb.pixel(pos.x, pos.y) == 55);  // the counter drew, not the figure
 }

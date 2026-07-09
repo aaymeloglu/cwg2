@@ -153,11 +153,24 @@ render_RedrawDispatch (004c4d00, top redraw; g_ScenarioLoaded!=0)
    above was inverted.** The actual condition draws the **figure** when the
    unit is the selected one, OR the turn-schedule slot is daytime
    (`DAT_007d0d20[idx].(+0) != 1` — that flag is *night*, tileinfo.md/Q3), OR
-   `hex.unitOccupancy==2` (stacked), OR the type is naval class 8/9/0xa
-   (UNITTYPE.TXT col 5, Gfx id#: Gunboat=8, Mortar Gunboat=9, Frigate=0xa;
-   0xb/0xc are Heavy Artillery/Scout, not naval); the **box/counter** is the
-   `else` — i.e. it only appears for an ordinary, unselected, unstacked,
-   non-naval unit during a *night* turn-schedule slot.
+   `hex.unitOccupancy==2` (stacked), OR the type is naval, class 0xb/0xc; the
+   **box/counter** is the `else` — i.e. it only appears for an ordinary,
+   unselected, unstacked, non-naval unit during a *night* turn-schedule slot.
+   **Column correction (Stage 5 Task 9 spec review, 2026-07-09):** the naval
+   test at 004d9180:49 reads `*(int*)(unittype_addr*100 + 0x2c + g_UnitTypeTable)`
+   — that is **UNITTYPE.TXT column 2, "class"** (+0x2c, the SAME column
+   `sprite_UnitStrengthTier` indexes for the tier threshold, row 120 above),
+   testing values `0xb`/`0xc`. This is a genuinely different column from
+   **column 5, "Gfx id#"** (+0x38, row 115 above) that `sprite_SelectUnitCell`
+   reads for sprite-sheet selection. The two columns' `0xb`/`0xc` values name
+   *different* units: by class, `0xb`=Frigate and `0xc`=Gunboat/Mortar
+   Gunboat (the actual naval ships — this note's original "naval 8/9/0xa"
+   framing, sourced from the Gfx-id# column, described the WRONG axis for
+   this specific condition and was ported into a real bug in Task 9's first
+   pass before this review caught it); by Gfx id#, `0xb`/`0xc` are Heavy
+   Artillery/Scout, which is irrelevant to this branch. Port code (Task 9)
+   must read the "class" column here and keep "Gfx id#" only for cell
+   selection — do not conflate the two again.
    In normal daytime play (the schedule flag is false for almost every turn)
    this branch always resolves to the figure, which is exactly what
    battlefield.md's oracle capture shows (both units of a 2-stack drawn as
@@ -402,11 +415,12 @@ All PBM 8-bit indexed, 256-color:
    chain correction above: the branch direction in the original read was
    inverted. `sprite_DrawUnit` draws the **figure** (not the box/counter)
    when the unit is selected, OR the turn slot is daytime, OR the hex is
-   stacked (`unitOccupancy==2`), OR the type is naval class 8/9/0xa
-   (UNITTYPE.TXT col 5; 0xb/0xc are Heavy Artillery/Scout, not naval); the
-   box/counter is the fallback for an ordinary unit on a *night* slot only.
-   battlefield.md's daytime 2-stack capture (both figures drawn) is fully
-   explained without any remaining contradiction.
+   stacked (`unitOccupancy==2`), OR the type is naval, class 0xb/0xc
+   (UNITTYPE.TXT col 2 "class", +0x2c — see Q2's column-correction note
+   above; col 5 "Gfx id#"/+0x38 is a different column used only for sprite-
+   sheet selection); the box/counter is the fallback for an ordinary unit on
+   a *night* slot only. battlefield.md's daytime 2-stack capture (both
+   figures drawn) is fully explained without any remaining contradiction.
 
 ## Confidence summary & remaining gaps
 

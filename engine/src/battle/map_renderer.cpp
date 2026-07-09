@@ -230,6 +230,21 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             // called before the unit loop in render_ComposeMapWindow's
             // draw pass) — see battle_model.h's vpHexOwner doc for why this
             // isn't sourced from real scenario data yet.
+            //
+            // POLARITY CAVEAT (spec review round 1, confirmed by re-reading
+            // render_DrawHexGridOverlay 00451ea0): the shard's own condition
+            // fires when the hex's capture bits are CLEAR (`& 0x30 == 0`,
+            // i.e. NEUTRAL/uncaptured), the opposite of "draw the owning
+            // side's flag once captured". That reading conflicts with
+            // battlefield.md's oracle observation (a side-colored flag seen
+            // at a hex, read as "captured, in that side's colors"). This
+            // renderer implements the side-owned-flag reading below (drawn
+            // when vpHexOwner names an owner) because that's what the
+            // oracle capture shows and what Task 9 was briefed to trust, but
+            // the two readings are NOT reconciled — Task 13's live capture
+            // must settle which is correct (possibly both: a neutral-
+            // objective reticle AND a separate captured-flag mechanism this
+            // task didn't chase down).
             if (const auto it = model.vpHexOwner.find(hexId); it != model.vpHexOwner.end()) {
                 if (const auto flag = chrome_->vpFlag(it->second)) blit(fb, *flag, pos.x, pos.y);
             }
@@ -251,19 +266,32 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
                 // crash — the same tolerance renderTerrain's tile lookups use.
                 if (typeIdx < 0) continue;
 
-                const int gfxClass = unitTypes_->cellInt(typeIdx, "Gfx id#");
+                // "Gfx id#" (col 5, record +0x38) selects the sprite sheet
+                // cell (sprite_SelectUnitCell 004d9740:18); "class" (col 2,
+                // record +0x2c) is a DIFFERENT column the figure-forcing
+                // condition below reads (004d9180:49) — conflating the two
+                // was Task 9's original bug (spec review round 1): a unit's
+                // Gfx id# and class are independent UNITTYPE columns (e.g.
+                // Heavy Arty is Gfx id#=0xb/class=9; Scout is Gfx id#=0xc/
+                // class=6), so testing the wrong one force-figures/doesn't
+                // force-figure the wrong units entirely. Distinct variable
+                // names here so the two reads can't be conflated again.
+                const int gfxId = unitTypes_->cellInt(typeIdx, "Gfx id#");
+                const int unitClass = unitTypes_->cellInt(typeIdx, "class");
                 const bool selected = model.selectedUnit && *model.selectedUnit == unitIdx;
 
                 // sprite_DrawUnit (004d9180) lines 47-50: figure branch when
                 // selected, OR daytime (turn-schedule slot isn't night), OR
-                // the hex is stacked, OR gfxClass is 0xb/0xc (Heavy
-                // Artillery/Scout — unitgfx.md gap 7's "naval 8/9/0xa"
-                // paraphrase does not match the shard's literal condition;
-                // trusting the shard directly here, see Task 9's report).
-                // Otherwise (an ordinary, unselected, unstacked unit on a
-                // night slot) falls back to the box/counter.
+                // the hex is stacked, OR class is 0xb/0xc — the naval ships
+                // (Frigate=0xb, Gunboat/Mortar Gunboat=0xc per the "class"
+                // column; their Gfx id#s are 0xa/8/9 respectively, a
+                // different column entirely). unitgfx.md's original "naval =
+                // Gfx id# 8/9/0xa" statement is correct for CELL SELECTION
+                // (sprites_->cell below) but was wrongly applied to this
+                // condition in Task 9's first pass — corrected per spec
+                // review.
                 const bool figureBranch =
-                    selected || !model.night || occCount == 2 || gfxClass == 0xb || gfxClass == 0xc;
+                    selected || !model.night || occCount == 2 || unitClass == 0xb || unitClass == 0xc;
 
                 std::optional<CellRef> mainCell;
                 if (figureBranch) {
@@ -273,7 +301,7 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
                     // 13's capture cross-check pins the real field.
                     const int facing = 0;
                     const int tier = strengthTier(*unitTypes_, u, typeIdx);
-                    mainCell = sprites_->cell(gfxClass, u.side, state, facing, tier);
+                    mainCell = sprites_->cell(gfxId, u.side, state, facing, tier);
                 } else {
                     mainCell = mapBits_->counter(u.side);
                 }
@@ -289,6 +317,20 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
 
                 const int attachedOrgId = rawIntAt(u.raw, kAttachedOrgIdField, kNoOrg);
                 if (attachedOrgId != kNoOrg) {
+                    // 004d9180:74-77 gates the actual org-marker DRAW (not
+                    // just the >=99999 attachment check above) on
+                    // `unit.side == g_CampaignSideFlag || <this unit's
+                    // attached org's leader is assigned>` — i.e. only show
+                    // the marker for the player's own campaign side, or for
+                    // an enemy unit whose attached-org leader is otherwise
+                    // known to be assigned. BattleModel has no
+                    // g_CampaignSideFlag/leader-assignment equivalent yet
+                    // (playerSide is close but not the same concept, and
+                    // roster.h's LeaderRecord doesn't track a runtime
+                    // "assigned" bit) — DROPPED for Stage 5: every
+                    // attached-org unit gets its marker regardless of side.
+                    // Flagged for Task 13.
+                    //
                     // Selected-unit variant (DAT_004ffa08 gate, an unmodeled
                     // "org info panel" toggle) always preferred when this
                     // unit is selected — the simplest testable reading; see
@@ -296,18 +338,31 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
                     const auto orgCell =
                         selected ? mapBits_->orgMarkerSelected() : mapBits_->orgMarker(u.side, stackPos);
                     if (orgCell) blit(fb, *orgCell, pos.x, pos.y);
+                }
 
+                // Stack-size pips (004d9180:111-128): a TOP-LEVEL check,
+                // sibling to — NOT nested inside — the attachedOrgId!=99999
+                // block above (confirmed re-reading the shard for spec
+                // review: `local_18->unk_0xc0+0xc` is read and tested
+                // unconditionally at line 112-113, after the org-marker
+                // `if` already closed at line 110). The original also gates
+                // on `DAT_004f2e24 != 0`, a "show stack pips" display
+                // toggle with no BattleModel equivalent yet — DROPPED,
+                // matching renderTerrain's fog-of-war deferral precedent
+                // (Stage 5 has no per-frame display-option state); pips
+                // always draw here when the hex is stacked. The pip COUNT
+                // itself still uses this task's documented occupant-count
+                // proxy (see below), independent of org attachment, exactly
+                // like the original's independent top-level check.
+                if (occCount > 1) {
                     // Stack-size pips: the original reads an unresolved
                     // roster-record int (unit.unk_0xc0+0xc decompiles to an
                     // address-aliased offset with no confirmed .UDT column —
                     // see Task 9's report). Simplified, documented proxy:
                     // this hex's own occupant count, capped at 3 — literally
                     // what the pips visually communicate.
-                    if (occCount > 1) {
-                        if (const auto pip =
-                                mapBits_->stackPip(u.side, stackPos, std::min(occCount, 3)))
-                            blit(fb, *pip, pos.x, pos.y);
-                    }
+                    if (const auto pip = mapBits_->stackPip(u.side, stackPos, std::min(occCount, 3)))
+                        blit(fb, *pip, pos.x, pos.y);
                 }
 
                 const int dugIn = rawIntAt(u.raw, kDugInFlagsField, 0);
