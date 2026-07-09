@@ -1,5 +1,6 @@
 #include <SDL.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -170,25 +171,44 @@ int main(int argc, char** argv) {
                                               IndexedFramebuffer::kWidth * scale,
                                               IndexedFramebuffer::kHeight * scale);
         auto renderer = cwg2::sdl::createRenderer(window.get());
-        // Own the 640x480 -> drawable scaling ourselves. On a macOS Retina
-        // (HIGHDPI) window the renderer's drawable is 2x the window in PIXELS;
-        // without a logical size, RenderClear/RenderCopy(NULL) operate in a
-        // coordinate space that leaves a thin uncovered strip at the bottom of
-        // the drawable, which showed the Metal backend's raw clear colour (a
-        // bright green in practice). Setting the logical size makes SDL clear and
-        // fill the FULL drawable, killing the strip. The window is created at
-        // kWidth*scale x kHeight*scale — a 4:3 box, the same aspect as 640x480 —
-        // so the logical size maps with NO letterbox bars. That is also why the
-        // mouse mapping below stays a plain /scale: SDL mouse events arrive in
-        // window POINTS over [0, kWidth*scale], and dividing by the integer scale
-        // yields framebuffer coords over [0, kWidth] exactly, with no letterbox
-        // offset to subtract (the drawable's pixel size never enters the mouse
-        // math, and the window is not resizable so the box can't drift off 4:3).
-        SDL_RenderSetLogicalSize(renderer.get(), IndexedFramebuffer::kWidth,
-                                 IndexedFramebuffer::kHeight);
+        // NOTE: no SDL_RenderSetLogicalSize here. A logical size makes SDL remap
+        // MOUSE-event coordinates into 640x480 space, which double-scales the
+        // `e.*.x / scale` mapping below and squashes every click to the top-left,
+        // so the mouse math depends on the renderer having NO logical size. The
+        // green-strip (macOS/Retina) fix must therefore live in the present path
+        // (an explicit dst rect off the true drawable), not in a logical size —
+        // see the one-shot diagnostics below.
         auto texture = cwg2::sdl::createStreamingTexture(
             renderer.get(), IndexedFramebuffer::kWidth, IndexedFramebuffer::kHeight);
         SDL_ShowCursor(SDL_DISABLE);  // the game draws its own sprite cursor
+
+        // One-shot diagnostics for the macOS/Retina green-strip investigation
+        // (Task 22). The strip survived a black-clear and a logical-size attempt;
+        // dump the real window/drawable/renderer numbers (and the plan-B present
+        // rect sized off the true drawable) so the fix can be computed from
+        // measured values instead of guessed. Window is not resizable, so these
+        // are constant for the run — printing once is sufficient.
+        {
+            int winW = 0, winH = 0, drwW = 0, drwH = 0;
+            SDL_GetWindowSize(window.get(), &winW, &winH);            // points
+            SDL_GetRendererOutputSize(renderer.get(), &drwW, &drwH);  // pixels
+            SDL_RendererInfo ri{};
+            SDL_GetRendererInfo(renderer.get(), &ri);
+            const double s = std::min(double(drwW) / IndexedFramebuffer::kWidth,
+                                      double(drwH) / IndexedFramebuffer::kHeight);
+            const int bw = int(IndexedFramebuffer::kWidth * s);
+            const int bh = int(IndexedFramebuffer::kHeight * s);
+            std::fprintf(stderr,
+                         "cwg2-diag: window=%dx%d pts, drawable=%dx%d px, "
+                         "scale=%d, display=%dx%d, renderer=%s\n",
+                         winW, winH, drwW, drwH, scale, dm.w, dm.h,
+                         ri.name ? ri.name : "?");
+            std::fprintf(stderr,
+                         "cwg2-diag: planB present dst = {%d,%d,%d,%d} in drawable px "
+                         "(gap: right=%d, bottom=%d)\n",
+                         (drwW - bw) / 2, (drwH - bh) / 2, bw, bh, drwW - bw,
+                         drwH - bh);
+        }
 
         AppContext ctx;
         ctx.paths = GameDataPaths{root};
@@ -359,13 +379,14 @@ int main(int argc, char** argv) {
             fb.toRGBA(rgba);
             SDL_UpdateTexture(texture.get(), nullptr, rgba.data(),
                               IndexedFramebuffer::kWidth * 4);
-            // Clear to black FIRST. With the logical size set above, RenderClear
-            // fills the entire drawable (it ignores the viewport), so this and the
-            // logical size together guarantee no uncovered strip survives to show
-            // the renderer's raw clear colour (a bright green in practice). The
-            // explicit black is kept as the belt-and-suspenders it always was —
-            // it also matches the game's black margins. The SMK path does the same
-            // (Task 16).
+            // Clear to black FIRST: on a high-DPI drawable the render target can
+            // be a hair larger than the integer-scaled texture, leaving an
+            // uncovered strip. Without a set draw color that strip shows whatever
+            // color the renderer last used (a bright green in practice); black
+            // makes it invisible against the game's black margins. The SMK path
+            // already does this (Task 16). NOTE: this alone did NOT kill the strip
+            // on Andy's Retina display — the real fix (an explicit present dst off
+            // the true drawable) is pending his cwg2-diag numbers.
             SDL_SetRenderDrawColor(renderer.get(), 0, 0, 0, 255);
             SDL_RenderClear(renderer.get());
             SDL_RenderCopy(renderer.get(), texture.get(), nullptr, nullptr);
