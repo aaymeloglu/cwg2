@@ -75,11 +75,18 @@ public:
         const std::vector<std::string>& d = selectedHistorical_ ? histDesc_ : altDesc_;
         return (s >= 0 && s < static_cast<int>(d.size())) ? d[s] : std::string{};
     }
+    // Whether the selected battle's .OVW thumbnail (S2) decoded successfully.
+    bool ovwPreviewLoaded() const { return ovwPreviewLoaded_; }
 
 private:
     void updateStatus();
     // Route a click at (x,y): a well row, a flag, or a button.
     void onClick(AppContext&, int x, int y);
+    // Best-effort load of the selected entry's .OVW map thumbnail (S2: shown
+    // in the center column between the two wells only while something is
+    // selected). Failure just leaves ovwPreviewLoaded_ false — a missing
+    // .OVW must not block selection.
+    void updateOvwPreview();
     // The list the selection currently lives in (selectedHistorical_ picks it;
     // it defaults to the historical list, so keyboard nav from no selection
     // lands there — the shipped behaviour).
@@ -105,6 +112,9 @@ private:
     // strings.
     std::vector<std::filesystem::path> histPath_;
     std::vector<std::filesystem::path> altPath_;
+    std::filesystem::path scenarioDir_;  // set in enter(); the .OVW lives next to the .NSC
+    IndexedImage ovwPreview_;
+    bool ovwPreviewLoaded_ = false;
     // Two skinned wells sharing one parchment skin (same geometry/colours). The
     // cross-list single selection — picking in one clears the other — is screen
     // logic wired through each list's onSelect (not the ListBox's job).

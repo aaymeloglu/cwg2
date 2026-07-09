@@ -24,6 +24,7 @@
 #include "shell/screen.h"
 #include "shell/screen_manager.h"
 #include "shell/screens/battle_screen.h"
+#include "shell/screens/briefing_screen.h"
 #include "shell/screens/campaign_select_screen.h"
 #include "shell/screens/credits_screen.h"
 #include "shell/screens/intro_screen.h"
@@ -37,6 +38,7 @@
 using cwg2::AppContext;
 using cwg2::BattleModel;
 using cwg2::BattleScreen;
+using cwg2::BriefingScreen;
 using cwg2::Color;
 using cwg2::FontAtlas;
 using cwg2::GameDataPaths;
@@ -292,6 +294,17 @@ int main(int argc, char** argv) {
                     return std::make_unique<cwg2::ScenarioSelectScreen>();
                 case GamePhase::CampaignSelect:
                     return std::make_unique<cwg2::CampaignSelectScreen>();
+                case GamePhase::Briefing:
+                    // Same pendingBattle handoff as GamePhase::Battle below
+                    // (screen.h's AppContext::pendingBattle comment):
+                    // ScenarioSelectScreen's START stages the loaded model
+                    // here before requesting this phase.
+                    if (ctx.pendingBattle) {
+                        BattleModel model = std::move(*ctx.pendingBattle);
+                        ctx.pendingBattle.reset();
+                        return std::make_unique<BriefingScreen>(std::move(model));
+                    }
+                    return std::make_unique<BlankScreen>(p);  // defensive: should not happen
                 case GamePhase::Options:
                     return std::make_unique<cwg2::OptionsScreen>();
                 case GamePhase::LoadSaveShell:

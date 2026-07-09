@@ -414,14 +414,30 @@ TEST_CASE("corpus: flags pick a side and START then hits the Stage 5 boundary",
     CHECK(s.side() == ArmySide::Union);
 
     // Battle + side chosen → START loads the scenario and routes to the
-    // battle phase (Stage 5 Task 10; corpus_battle_test.cpp's "every
-    // scenario full-loads" proves this can't hit the loader's error path for
-    // any of the 213 shipped scenarios).
+    // pre-battle briefing, not the battlefield directly (Stage 5 Task 10.5;
+    // corpus_battle_test.cpp's "every scenario full-loads" proves this can't
+    // hit the loader's error path for any of the 213 shipped scenarios).
     clickFirstRow(s, ctx, /*historical=*/true);
     clickAt(s, ctx, ScenarioSelectScreen::buttonRect(kBtnStart));
     CHECK_FALSE(rec.noticeShown);
     REQUIRE(rec.lastRequested.has_value());
-    CHECK(*rec.lastRequested == GamePhase::Battle);
+    CHECK(*rec.lastRequested == GamePhase::Briefing);
     REQUIRE(ctx.pendingBattle != nullptr);
     CHECK(ctx.pendingBattle->playerSide == 1);  // Union, the last flag clicked
+}
+
+TEST_CASE("corpus: selecting a battle loads its .OVW preview", "[corpus]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{corpusRoot()};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    ScenarioSelectScreen s;
+    s.enter(ctx);
+
+    clickFirstRow(s, ctx, /*historical=*/true);
+    CHECK(s.ovwPreviewLoaded());
+    IndexedFramebuffer fb;
+    REQUIRE_NOTHROW(s.render(ctx, fb));  // .OVW decode + blit doesn't throw
 }

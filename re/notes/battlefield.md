@@ -36,6 +36,89 @@ There is a **pre-battle briefing screen** between select and battle
 - Clicking start enters the battle. (BACK path not probed; capture if it
   matters later.)
 
+### Task 10.5 pin — backdrop art, phase, portrait sheet (Ghidra + pixel measurement, 2026-07-09)
+
+**Phase: NOT a distinct `g_CurrentPhase`.** An early guess pinned `0x3dd`
+here from `state_BuildPhaseControls` (`0043d060`)'s recurring bottom-right
+"next" click rect `(0x24e,0x1b7)-(0x271,0x1c9)` shared by several `0x3d*`
+cases — **wrong**. `0x3dd` routes (`ui_GenericPanelWndProc` `0042c660`) to
+`ui_GeneralsWndProc` (`0042c8b0`), which loads `reinfrpt.lbm` and draws its
+two portraits **side by side** at `(0x1e6,0x96)`/`(0x21a,0x96)` — a mid-battle
+**Reinforcements Report** (the "Go to the Command Tent" button), unrelated to
+the briefing. Chasing the real flow instead: ScenarioSelect's START (`FUN_
+00449030`, phase `0x3e0`/`0x3e2`'s own `WM_COMMAND` id 3 handler) calls `FUN_
+004ddca0` on the FIRST click (stages the next battle, no phase change), and
+`FUN_0042c4a0` (→ `save_ReadScnFile` + `state_ChangePhase(0x3a0)`=Battle) only
+on a SECOND. The briefing is `FUN_00449030`'s own overlay window (a
+`GenericWindowClass` child of the ScenarioSelect window, WM_CREATE loads it
+unconditionally) drawn by six helpers gated on that same click state —
+`FUN_004496e0` (.FTD text), `FUN_00449750` (nameplate — struct+0x14, prints
+`ScenarioInfo::fullName`, confirmed = "Bull Run" for BULL2H), `FUN_004497e0`
+(.OVW), `FUN_004498b0` (portraits), `FUN_00449950` (leader names) — all
+inside `g_CurrentPhase` `0x3e0`/`0x3e2`, never its own phase. The port models
+it as its own `GamePhase::Briefing`/`Screen` anyway (matches every other
+screen's shape); `game_phase.h`'s `Briefing` comment has the short version.
+
+**Backdrop: `FULL_A.LBM`** (`FUN_004493b0`, `loader_ResolveDataFile(s_full_a_lbm_004f2738, 4)` — the string
+`full_a.lbm` @`004f2738` in strings.txt, single caller). Decoded and viewed
+directly (`cwg2tool info` confirms 640x480; a scratch PPM dump matches the
+oracle's two wood panels + gold nameplate + two stacked portrait-outline
+boxes exactly, no further doubt). Panel/nameplate/portrait-slot rects
+measured off the decoded asset (connected-component scan): left panel outer
+frame `{19,11,388,414}`, right panel `{429,11,192,414}`, nameplate
+`{442,27,155,20}`, portrait outline slots `{500,57,45,58}` (top) /
+`{500,140,45,58}` (bottom).
+
+**Portrait draw origins and leader-name rects: code-exact.**
+`FUN_004498b0` calls `render_DrawTileCell` at literal `(0x1f7,0x3f)`=`(503,63)`
+for the struct's rebLeaderGfxId slot (CLEADER.LBM, top) and
+`(0x1f7,0x90)`=`(503,144)` for unionLeaderGfxId (ULEADER.LBM, bottom) —
+Confederate always on top, Union always on bottom (matches Beauregard over
+McDowell). `FUN_00449950` draws the two names at literal rects
+`(450,126)-(600,140)` and `(450,206)-(600,220)`.
+
+**Portrait sheet: `CLEADER.LBM` (Confederate) / `ULEADER.LBM` (Union).**
+Confirmed via `ui_LoadLeaderPortrait` (`0041de70`, strings.txt `cleader.lbm`/
+`uleader.lbm` @`004ee2f8`/`004ee2ec`): `render_RegisterTileCell` builds a grid
+of `0x2b x 0x36` = 43x54 cells, 14 columns (`iVar6 % 0xe`), so
+`col = gfxId % 14, row = gfxId / 14`. Visually verified: `BULL1.SCF`/
+`BULL2H.SCF`'s `r_leader_gfx_id=21` crops to a portrait matching Beauregard
+(mustache, CSA collar) and `u_leader_gfx_id=39` crops to McDowell (beard,
+Union blue) — exact match to 11-briefing-screen.png's two faces.
+
+**`.FTD` rendering: the WHOLE raw blob, word-wrapped — no special "title"
+styling.** `FUN_00449550`/`loader_ReadFtdTextScenario` (`00471b30`) reads it
+as one NUL-terminated blob (ftd.md); `FUN_004496e0` word-wraps and draws it
+starting at the text origin with no separate title pass. The oracle's
+apparent "title line" is simply the .FTD's own first line, naturally set off
+by a blank line. Confirmed byte-for-byte against `BULL2H.FTD`: stripping
+every `\r` and treating only `\n` as a hard break reproduces
+11-briefing-screen.png exactly — `...Bull Run\r\r\r\n\r\r\r\n     Union...`
+(2 `\n`s after strip) renders as title/BLANK/body; a same-paragraph wrap
+point (`...ford.\r\r\r\n     The Rebels...`, 1 `\n`) renders with NO blank
+line. `\r` itself carries no layout meaning (ftd.md already suspected this;
+now directly verified). **Note:** `ScenarioInfo::fullDescription`
+(`scenario.cpp`) currently holds the **`.FTD` filename string** (`text=` is
+single-valued per scf.md's 2026-07-06 correction, so `doc.joined("text")`
+just returns that one value) — awkward field name for what it holds, but
+functionally correct and left as-is (out of this task's scope to rename).
+
+**`.OVW`: position visually estimated, not code-pinned.** `FUN_004497e0`
+resolves and decodes the scenario's `.OVW` and calls `FUN_004329c0(uVar2,
+DAT_004f2728, DAT_004f272c, &DAT_005024e0, 0)` — the two position globals
+weren't resolved from the decompile. Measured off the oracle instead
+(`{452,244,148,160}`, ~centered in the right panel below the portraits).
+`BULL2H.OVW` alone is 240x165 — wider than this measured rect — so the
+original likely scales the thumbnail down; the port does not (Task 13 flag).
+
+**Scroll/start buttons: no baked art found.** `FULL_A.LBM` itself has no
+arrow/button sprites (checked the full decode). Both rects are oracle-
+measured only (`{35,402,28,29}` down-arrow, `{561,420,46,18}` start); the
+port draws a procedural triangle for the arrow. `FUN_00449030`'s own
+WM_COMMAND handler confirms LINE-granularity scrolling: wParam 1/2
+increment/decrement `DAT_00502600` by exactly 1 per invocation — the port's
+scroll button moves exactly 1 line per click to match.
+
 ## Battle-select screen updates (Stage 4 carryover verifies)
 
 | # | observation | result |
@@ -177,9 +260,9 @@ left-click actions are Stage 6.
 
 ## Consequences for the port (spec/plan amendments)
 
-1. **NEW BriefingScreen** between select-START and battle (Task 10.5):
-   `.FTD` text + commander portraits (gfx-id → portrait art, likely
-   CLEADER/ULEADER sheets — RE-verify) + `.OVW` thumbnail + start button.
+1. **DONE (Task 10.5): BriefingScreen** between select-START and battle:
+   `.FTD` text + commander portraits (CLEADER.LBM/ULEADER.LBM, confirmed —
+   see "Task 10.5 pin" above) + `.OVW` thumbnail + start button.
 2. **BattleScreen opens with the turn modal** (existing NoticeBox pattern,
    wood-styled): "<Side> Commander: Prepare to issue orders." + "Turn 1 out
    of N"; OK dismisses and auto-selects the first player unit (matching the
@@ -200,9 +283,9 @@ left-click actions are Stage 6.
 8. **Map labels + VP flags** land in the map render (Tasks 7/9 + RE gaps).
 9. **No battle palette cycling / water animation** — `wantsPaletteCycle()`
    = false for BattleScreen; water static (Task 7/10 simplification).
-10. Battle-select screen: center `.OVW` preview on selection + full-color
-    selected flag (small Stage 5 fidelity fixes to the Stage 4 screen —
-    fold into Task 10 wiring or the fidelity pass).
+10. **DONE (Task 10.5): battle-select screen fidelity fixes** — center
+    `.OVW` preview on selection; full-color selected flag confirmed already
+    correct (S1) and the stale "polarity unverified" TODO removed.
 
 ## Screenshot index
 
@@ -228,6 +311,26 @@ left-click actions are Stage 6.
   (the shots are 1× pixel-exact captures of the 640-wide content? — VERIFY
   scale: the window renders ~1260 px wide in these shots, i.e. 2× Retina
   capture of the 640×480 content — divide by 2 for game pixels).
+  **CORRECTION (Task 10.5):** 11-briefing-screen.png (1272x862) is NOT a
+  uniform 2× capture — measured against FULL_A.LBM's own decoded pixels, the
+  wood panel's outer frame is `x:19-407 -> oracle 18-806` (scale_x ≈ 2.031)
+  but `y:11-459 -> oracle 22-852` (scale_y ≈ 1.853). Any rect pulled from
+  this particular oracle image by eye needs BOTH axis scales computed
+  separately (or better, cross-checked against the decoded asset directly
+  via cwg2tool/a scratch PPM dump, not the oracle screenshot alone) — a
+  single "divide by 2" will misplace y-coordinates by a few percent. Other
+  oracle PNGs in this set haven't been checked for the same non-uniformity.
+- `.OVW` thumbnail scaling: `BULL2H.OVW` decodes to 240x165, but the
+  briefing's own map-thumbnail area measures ~148x160 in the oracle — the
+  original likely scales the image down to fit; the port does not (blits at
+  native size, clipped). Needs the real `FUN_004329c0` blit call chased (its
+  two position globals `DAT_004f2728`/`DAT_004f272c` and whatever scale
+  factor it applies, if any) to confirm and fix if wrong.
+- Briefing scroll (down-arrow) and start-button art: not found anywhere in
+  `FULL_A.LBM` (checked the full decode) — likely a small atlas the
+  `FUN_004497e0`/`FUN_00449950`-adjacent code loads that wasn't chased this
+  task. The port draws a procedural arrow + plain "start" label instead of
+  the real sprites.
 - Centring constants for Camera (`kCenterX/kCenterY`): derive from
   13-*.png (selected unit hex vs screen position) during Task 5.
 - Terrain stipple/dither patterns visible over open ground in several shots
