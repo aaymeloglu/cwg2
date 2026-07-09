@@ -236,6 +236,12 @@ Rect BattleHud::minimapViewportRect(const Camera& cam) const {
 }
 
 Rect BattleHud::clampedMinimapRect(int x, int y) const {
+    // Clamped to the SCREEN, deliberately not additionally clamped to stay
+    // above bottomBarRect(): a floating child window overlapping other
+    // chrome when dragged onto it is normal Win95 z-order behavior (the
+    // window class this is modeled on -- battlefield.md's "Minimap window"
+    // section), not a bug to guard against. It draws last (see render()),
+    // so it's always the one on top when overlap happens.
     constexpr int kScreenW = 640, kScreenH = 480;
     Rect r = minimapRect_;
     r.x = std::clamp(x, 0, std::max(0, kScreenW - r.w));

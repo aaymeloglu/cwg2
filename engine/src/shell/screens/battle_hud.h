@@ -76,7 +76,13 @@ public:
     // on that side; Task 12's right-click selection is the only other future
     // caller.
     void noteSelection(int side, int unitIndex);
-    std::optional<int> lastSelected(int side) const { return lastSelected_.at(size_t(side)); }
+    // Manual-guard, not .at() -- matches noteSelection's own bounds check and
+    // every other range check in this file (hoverButtonIndex, buttonRect):
+    // an out-of-range side degrades to "no selection" rather than throwing.
+    std::optional<int> lastSelected(int side) const {
+        if (side < 0 || side > 1) return std::nullopt;
+        return lastSelected_[size_t(side)];
+    }
 
     // Minimap drag, click-to-recenter, and button/minimap hover (feeds the
     // message strip's hint text). Buttons are inert this task (Stage 6 wires
