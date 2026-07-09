@@ -15,9 +15,14 @@ int parseInt(std::string_view s, const std::string& context) {
 }
 
 int parseIntLenient(std::string_view s) {
+    // atoi() accepts a leading '+' but from_chars does not, so strip it before
+    // parsing; a leading '-' is already accepted by from_chars.
+    if (!s.empty() && s.front() == '+') s.remove_prefix(1);
     int value = 0;
-    // from_chars leaves `value` unmodified when no valid pattern is found, so
-    // the zero-init above is the atoi()-style fallback for non-numeric input.
+    // from_chars leaves `value` unmodified both when no valid pattern is found
+    // at all (e.g. non-numeric text) and when a pattern is found but its
+    // value is out of int range — the zero-init above is the atoi()-style
+    // fallback (0) returned in both cases.
     std::from_chars(s.data(), s.data() + s.size(), value);
     return value;
 }
