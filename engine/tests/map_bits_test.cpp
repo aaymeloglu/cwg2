@@ -44,10 +44,11 @@ TEST_CASE("MapBitsSet::counter — g_UnitBoxCounterFull (005acbf0)") {
 }
 
 TEST_CASE("MapBitsSet::orgMarker — g_UnitOrgMarkerTable (005acdf0)") {
-    // 00443dd0 lines 72-125 pack the 6 (side,pos) slots 2-cols x 3-rows in
-    // file order: index=side*3+pos -> cellX=index%2, cellY=index/2.
-    // index0 (0,0)=(0,0,70,60); index1 (0x46,0)=(70,0); index2 (0,0x3c)=(0,60);
-    // index3 (0x46,0x3c)=(70,60); index4 (0,0x78)=(0,120); index5 (0x46,0x78)=(70,120).
+    // 00443dd0 lines 72-125 pack the 6 (side,pos) slots SIDE-MAJOR: 3
+    // consecutive records per side stepping y by 60, then the other side's
+    // 3 at x+70. Record index = (pixel-ptr-field - 0x24 - base)/0x28:
+    // index0 (0,0); index1 (0,0x3c)=(0,60); index2 (0,0x78)=(0,120);
+    // index3 (0x46,0)=(70,0); index4 (0x46,0x3c)=(70,60); index5 (0x46,0x78)=(70,120).
     MapBitsSet mb = MapBitsSet::forTest(blankSheet());
 
     auto p00 = mb.orgMarker(0, 0);  // index 0
@@ -57,18 +58,18 @@ TEST_CASE("MapBitsSet::orgMarker — g_UnitOrgMarkerTable (005acdf0)") {
 
     auto p01 = mb.orgMarker(0, 1);  // index 1
     REQUIRE(p01.has_value());
-    REQUIRE(p01->srcX == 70);
-    REQUIRE(p01->srcY == 0);
+    REQUIRE(p01->srcX == 0);
+    REQUIRE(p01->srcY == 60);
 
     auto p02 = mb.orgMarker(0, 2);  // index 2
     REQUIRE(p02.has_value());
     REQUIRE(p02->srcX == 0);
-    REQUIRE(p02->srcY == 60);
+    REQUIRE(p02->srcY == 120);
 
     auto p10 = mb.orgMarker(1, 0);  // index 3
     REQUIRE(p10.has_value());
     REQUIRE(p10->srcX == 70);
-    REQUIRE(p10->srcY == 60);
+    REQUIRE(p10->srcY == 0);
 
     auto p12 = mb.orgMarker(1, 2);  // index 5
     REQUIRE(p12.has_value());
@@ -108,9 +109,9 @@ TEST_CASE("MapBitsSet::stackPip — g_UnitStackPipsFull (005a86f0)") {
 }
 
 TEST_CASE("MapBitsSet::dugInMarker — g_UnitDugInMarkerFull (005a89c0)") {
-    // 00443dd0 lines 132-185: same 2x3 pack as orgMarker, shifted 2 columns
-    // right. index=side*3+occ -> cellX=2+(index%2), cellY=index/2.
-    // index0 (0x8c,0)=(140,0); index3 (0xd2,0x3c)=(210,60); index5 (0xd2,0x78)=(210,120).
+    // 00443dd0 lines 132-185: same side-major pack as orgMarker, shifted 2
+    // columns right. index=side*3+occ -> cellX=2+side, cellY=occ.
+    // index0 (0x8c,0)=(140,0); index3 (0xd2,0)=(210,0); index5 (0xd2,0x78)=(210,120).
     MapBitsSet mb = MapBitsSet::forTest(blankSheet());
 
     auto d00 = mb.dugInMarker(0, 0);  // index 0
@@ -121,7 +122,7 @@ TEST_CASE("MapBitsSet::dugInMarker — g_UnitDugInMarkerFull (005a89c0)") {
     auto d10 = mb.dugInMarker(1, 0);  // index 3
     REQUIRE(d10.has_value());
     REQUIRE(d10->srcX == 210);
-    REQUIRE(d10->srcY == 60);
+    REQUIRE(d10->srcY == 0);
 
     auto d12 = mb.dugInMarker(1, 2);  // index 5
     REQUIRE(d12.has_value());

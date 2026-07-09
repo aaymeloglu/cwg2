@@ -25,8 +25,7 @@ std::optional<CellRef> MapBitsSet::counter(int side) const {
 
 std::optional<CellRef> MapBitsSet::orgMarker(int side, int pos) const {
     if (!sheet_ || side < 0 || side >= 2 || pos < 0 || pos >= 3) return std::nullopt;
-    const int index = side * 3 + pos;
-    return gridCell(sheet_.get(), index % 2, index / 2, HexGeometry::kCellW, HexGeometry::kCellH);
+    return gridCell(sheet_.get(), side, pos, HexGeometry::kCellW, HexGeometry::kCellH);
 }
 
 std::optional<CellRef> MapBitsSet::stackPip(int side, int occ, int n) const {
@@ -36,8 +35,7 @@ std::optional<CellRef> MapBitsSet::stackPip(int side, int occ, int n) const {
 
 std::optional<CellRef> MapBitsSet::dugInMarker(int side, int occ) const {
     if (!sheet_ || side < 0 || side >= 2 || occ < 0 || occ >= 3) return std::nullopt;
-    const int index = side * 3 + occ;
-    return gridCell(sheet_.get(), 2 + (index % 2), index / 2, HexGeometry::kCellW, HexGeometry::kCellH);
+    return gridCell(sheet_.get(), 2 + side, occ, HexGeometry::kCellW, HexGeometry::kCellH);
 }
 
 }  // namespace cwg2

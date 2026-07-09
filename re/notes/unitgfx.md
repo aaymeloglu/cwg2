@@ -153,9 +153,11 @@ render_RedrawDispatch (004c4d00, top redraw; g_ScenarioLoaded!=0)
    above was inverted.** The actual condition draws the **figure** when the
    unit is the selected one, OR the turn-schedule slot is daytime
    (`DAT_007d0d20[idx].(+0) != 1` — that flag is *night*, tileinfo.md/Q3), OR
-   `hex.unitOccupancy==2` (stacked), OR the type is class 0xb/0xc; the
-   **box/counter** is the `else` — i.e. it only appears for an ordinary,
-   unselected, unstacked, non-0xb/0xc unit during a *night* turn-schedule slot.
+   `hex.unitOccupancy==2` (stacked), OR the type is naval class 8/9/0xa
+   (UNITTYPE.TXT col 5, Gfx id#: Gunboat=8, Mortar Gunboat=9, Frigate=0xa;
+   0xb/0xc are Heavy Artillery/Scout, not naval); the **box/counter** is the
+   `else` — i.e. it only appears for an ordinary, unselected, unstacked,
+   non-naval unit during a *night* turn-schedule slot.
    In normal daytime play (the schedule flag is false for almost every turn)
    this branch always resolves to the figure, which is exactly what
    battlefield.md's oracle capture shows (both units of a 2-stack drawn as
@@ -400,7 +402,8 @@ All PBM 8-bit indexed, 256-color:
    chain correction above: the branch direction in the original read was
    inverted. `sprite_DrawUnit` draws the **figure** (not the box/counter)
    when the unit is selected, OR the turn slot is daytime, OR the hex is
-   stacked (`unitOccupancy==2`), OR the type is class 0xb/0xc; the
+   stacked (`unitOccupancy==2`), OR the type is naval class 8/9/0xa
+   (UNITTYPE.TXT col 5; 0xb/0xc are Heavy Artillery/Scout, not naval); the
    box/counter is the fallback for an ordinary unit on a *night* slot only.
    battlefield.md's daytime 2-stack capture (both figures drawn) is fully
    explained without any remaining contradiction.

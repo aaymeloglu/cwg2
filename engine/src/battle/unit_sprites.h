@@ -30,12 +30,14 @@ namespace cwg2 {
 // buffer (the cell record + DAT_00513730 pointer stay zeroed, i.e. produce no
 // draw at all in the original). This port does NOT replicate that guard:
 // cell() always returns the geometrically-implied rect for any in-range
-// input. This is a deliberate scope call, not an oversight — the roster path
-// (UNITTYPE's gfx-class column, Task 2 gap 1) is the only source of gfxClass/
-// facing/tier values reaching this API, and no corpus unit type has been
-// found to exercise an excluded combo; if one ever is, the port will show
-// whatever the formula's rect happens to contain on that sheet rather than a
-// blank cell, which is a fidelity risk (not a crash) flagged for Task 13.
+// input. This is a deliberate scope call, not an oversight — but it is NOT
+// hypothetical: UNITTYPE.TXT col 5 (Gfx id#) confirms gfxClass 8 (Gunboat), 9
+// (Mortar Gunboat), and 10 (Frigate) all ship, and state/tier are reachable
+// at runtime (state via day/night, tier via combat-loss strength reduction),
+// so the excluded (state!=0 || tier!=0) combos for these naval classes ARE
+// exercised in normal play. Accepted fidelity gap (not a crash risk): the
+// port will show whatever the formula's rect happens to contain on that
+// sheet rather than a blank cell for those combos. Deferred to Task 13.
 class UnitSpriteSet {
 public:
     static UnitSpriteSet load(const GameDataPaths& paths);
