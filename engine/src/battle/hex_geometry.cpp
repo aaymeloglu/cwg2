@@ -53,18 +53,24 @@ std::optional<HexRef> pixelToHex(const Camera& cam, int px, int py) {
     }
 
     // Edge fallback (input_PixelToHex's own second half), only when the
-    // primary scan came up short: virtual row=-1 (north) then col=-1 (west)
-    // strips — see hex_geometry.h for why these close the top-left notch.
-    if (count < 3) {
-        for (int col = range.colLo; col <= range.colHi && count < 3; ++col) {
-            const ScreenXY s = hexToScreen(cam, col, -1);
-            if (withinSlackRect(s, px, py)) hits[size_t(count++)] = {{col, -1}, s};
-        }
-    }
+    // primary scan came up short: virtual col=-1 (west) THEN row=-1 (north)
+    // strips, in that order — 004748d0:52-85's own two-table loop processes
+    // &DAT_00625b24 (which assigns col=-1, i.e. WEST) before the second
+    // table (which assigns row=-1, i.e. NORTH); an earlier version of this
+    // port had the order backwards. See hex_geometry.h for why these close
+    // the top-left notch, and for the note that this ORDER is currently
+    // behaviorally inert under this port's own pinned slack/stagger
+    // constants (ported for source fidelity regardless).
     if (count < 3) {
         for (int row = range.rowLo; row <= range.rowHi && count < 3; ++row) {
             const ScreenXY s = hexToScreen(cam, -1, row);
             if (withinSlackRect(s, px, py)) hits[size_t(count++)] = {{-1, row}, s};
+        }
+    }
+    if (count < 3) {
+        for (int col = range.colLo; col <= range.colHi && count < 3; ++col) {
+            const ScreenXY s = hexToScreen(cam, col, -1);
+            if (withinSlackRect(s, px, py)) hits[size_t(count++)] = {{col, -1}, s};
         }
     }
 

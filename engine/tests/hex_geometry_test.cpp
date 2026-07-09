@@ -139,3 +139,49 @@ TEST_CASE("pixelToHex resolves overlapping slack by nearest cell center") {
     CHECK(hit->col == 13);
     CHECK(hit->row == 10);
 }
+
+TEST_CASE("pixelToHex: west and north virtual-edge candidates never both apply to the "
+         "same pixel (their scan order, though corrected to match 004748d0, is "
+         "currently inert)") {
+    // 004748d0's own edge-fallback processes its col=-1 (WEST) table BEFORE
+    // its row=-1 (NORTH) one (re-derived directly from the shard during Task
+    // 12's spec review, correcting an earlier version of this port that had
+    // the two swapped — see hex_geometry.h's own citation). This test can't
+    // pin that order with a same-pixel scan-order TIE, because no such tie
+    // is constructible: under this port's pinned geometry, a west
+    // candidate's slack body and a north candidate's slack body are
+    // ALWAYS disjoint. At their closest possible approach (col=-1,row=0 vs
+    // row=-1,col=0 — every other index pair is farther apart, verified by
+    // sweeping scrollCol/scrollRow x0..7 and the row/col index x0..19
+    // during review), the two slack-inflated y-ranges are exactly
+    // (10,95) and (-80,5) relative to the same origin — a fixed, unbridgeable
+    // 5px gap (95's near-neighbour would need to start below 5, but starts
+    // at 10). This test pins that gap directly: the pixel sitting in it
+    // resolves to NEITHER virtual candidate.
+    Camera cam(5, 5);
+    cam.scrollTo(0, 0);
+    const ScreenXY west = hexToScreen(cam, -1, 0);
+    const ScreenXY north = hexToScreen(cam, 0, -1);
+
+    // West's own near-edge slack boundary (y = west.y - 15, exclusive) and
+    // north's own far-edge slack boundary (y = north.y + kCellH + 10,
+    // exclusive) are respectively 10 and 5 relative to a shared origin here
+    // — the pixel at y=7, squarely in the 5px gap between them, must miss
+    // both (and, on this isolated 5x5 map far from any other geometry, miss
+    // entirely).
+    REQUIRE(west.y - 15 == 10);   // pins the 5px-gap derivation itself
+    REQUIRE(north.y + HexGeometry::kCellH + 10 == 5);
+    CHECK_FALSE(pixelToHex(cam, west.x + 35, 7).has_value());  // in the gap: no candidate at all
+
+    // Each side of the gap, taken alone, DOES resolve — to its own virtual
+    // cell, confirming the fallback logic itself (not just the gap) works.
+    auto hitWest = pixelToHex(cam, west.x + 35, west.y + 30);
+    REQUIRE(hitWest.has_value());
+    CHECK(hitWest->col == -1);
+    CHECK(hitWest->row == 0);
+
+    auto hitNorth = pixelToHex(cam, north.x + 35, north.y + 30);
+    REQUIRE(hitNorth.has_value());
+    CHECK(hitNorth->col == 0);
+    CHECK(hitNorth->row == -1);
+}

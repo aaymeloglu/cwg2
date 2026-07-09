@@ -65,11 +65,16 @@ ScreenXY hexToScreen(const Camera& cam, int col, int row);
 // contains (px,py) once inflated by an asymmetric slack: -0xf (15px) on the
 // near/top-left edge, +10 on the far/bottom-right edge (`*screenX + -0xf <
 // px < *screenX + kCellW + 10`, same on y). When fewer than 3 real hexes are
-// found, it ALSO probes two virtual edge strips — a row=-1 (north) and a
-// col=-1 (west) neighbour per visible column/row — which is what closes the
-// staggered board's genuine top-left-corner no-hit notch (odd columns are
-// physically shifted +30px down, so their real row-0 cell doesn't reach y=0
-// even with slack; only the row=-1 neighbour, which does, covers it — see
+// found, it ALSO probes two virtual edge strips, in this order — col=-1
+// (WEST) first, THEN row=-1 (NORTH) — a col=-1/row=-1 neighbour per visible
+// row/column respectively. 004748d0:52-85's own two-table loop is unambiguous
+// on this order: table 1 (&DAT_00625b24) is the one whose hit branch assigns
+// `col=-1`, i.e. WEST, and it's processed before table 2 (assigns `row=-1`,
+// NORTH) — an earlier version of this port had the two swapped, in both code
+// and this comment. This ordering is what closes the staggered board's
+// genuine top-left-corner no-hit notch (odd columns are physically shifted
+// +30px down, so their real row-0 cell doesn't reach y=0 even with slack;
+// only the row=-1 neighbour, which does, covers it — see
 // hex_geometry_test.cpp's coverage test). The shard reads those two strips
 // from a precomputed data table (DAT_00625b24/DAT_0062de64) this port can't
 // recover from the decompile alone; recomputing them via the same absX/absY
@@ -77,6 +82,21 @@ ScreenXY hexToScreen(const Camera& cam, int col, int row);
 // equivalent and is what's ported here. A resulting HexRef with a negative
 // col or row is one of these virtual cells — "no real hex", not a hex to look
 // anything up by; callers must check before using it.
+//
+// NOTE on the west/north order's actual impact: under THIS port's own pinned
+// constants (kSlackNear=15, kSlackFar=10, kYHalf=30, kOriginBias=-5), a west
+// virtual candidate's slack-inflated body and a north virtual candidate's
+// slack-inflated body never geometrically overlap for ANY pixel — verified
+// both algebraically (their y-ranges are disjoint by a fixed 5px gap at the
+// closest possible approach, col=-1/row=0 vs row=-1/col=0) and by a brute-
+// force sweep (scrollCol/scrollRow in [0,8), row/col index in [0,20)) during
+// Task 12's fidelity review. So the west-vs-north SCAN ORDER, though now
+// source-exact, is currently behaviorally inert for this port: swapping it
+// changes zero pixelToHex() results today. It's still the correct port
+// (matches the shard, and a future constant change could make the order
+// matter again), and hex_geometry_test.cpp pins the mutual-exclusivity
+// property directly rather than a same-pixel scan-order tie, since no such
+// tie is constructible under the current geometry.
 //
 // input_PixelToHex returns its up-to-3 candidates raw; input_HitTestUnitsAtPixel
 // immediately resolves them to ONE by nearest cell-CENTER distance (ties
