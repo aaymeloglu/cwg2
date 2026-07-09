@@ -727,12 +727,16 @@ via Ghidra this task (out of Step 1's pixel-diff budget) — **not fixed**;
 flagging `findFirstPlayerUnit()` as needing a Task 10/11-style RE pass
 before the PR, or explicit confirmation from the live session.
 
-**STRENGTH NUMBER — IMPLEMENTED (Task 13 Step 1.5 pin; ported commit
-88347a1).** The panel's boxed strength number is a real per-unit formula,
-verified exact against all five corpus pairs below, and now landed as
-`displayedStrength()` (`battle_hud.h`/`.cpp`), called from `render()` in
+**STRENGTH NUMBER — IMPLEMENTED (Task 13 Step 1.5 pin; ported commits
+88347a1, d68c658).** The panel's boxed strength number is a real per-unit
+formula, verified exact against all five corpus pairs below, and now landed
+as `displayedStrength()` (`battle_hud.h`/`.cpp`), called from `render()` in
 place of the old `std::to_string(unit.men)`. `UnitRecord::u7`/`u8` (.UDT
 fields 7/8) are promoted to typed columns (`roster.h`/`.cpp`) to feed it.
+`d68c658` adds the min-1 floor clamp (`FUN_00475180:21-23`) spec review
+caught was still missing, and corrects `re/types.h`'s reversed `strength`/
+`origMen` offsets — see this section's own OPEN QUESTION note for a
+men-vs-origMen ambiguity that fix surfaced.
 
 *Painter located*: `FUN_0049d120` (`unitbox.c`, dispatches on the panel
 sub-element message id `0x34b`/`0x34e`, inside Task 11's already-pinned
