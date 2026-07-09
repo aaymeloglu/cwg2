@@ -65,6 +65,19 @@ private:
     void centerCameraOnFirstPlayerUnit();
     void selectFirstPlayerUnit();
 
+    // Task 12 (battlefield.md "Selection model"): right MouseDown -> hex hit-
+    // test -> occupant selection, cycling the stack on a repeat right-click.
+    // No-op on an empty hex (does NOT clear the current selection) and on a
+    // pixelToHex() virtual/off-map result (col or row < 0 -- hex_geometry.h).
+    void handleMapRightClick(int x, int y);
+    // The message-strip hint for hovering (x,y) on the map, per
+    // battlefield.md's verbatim table -- "" for contexts the oracle never
+    // captured a string for (e.g. hovering your own single, unstacked unit).
+    std::string mapHint(int x, int y) const;
+    // Sword over the map, hand over HUD chrome (bottom bar + the live
+    // minimap rect) -- battlefield.md "Scrolling & cursor".
+    void updateCursor(AppContext&, int x, int y) const;
+
     BattleModel model_;
 
     // Built in enter(); all borrowed by renderer_, which must not outlive

@@ -257,17 +257,19 @@ int BattleHud::hoverButtonIndex() const {
 
 std::string BattleHud::messageText() const {
     const int idx = hoverButtonIndex();
-    if (idx < 0) return "";
-    const char* hint = buttonHint(idx);
-    return hint ? hint : "";
+    if (idx >= 0) {
+        const char* hint = buttonHint(idx);
+        if (hint) return hint;
+    }
+    return mapHint_;
 }
 
-void BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
+bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
     if (e.type == UiEvent::MouseMove) {
         hoverX_ = e.x;
         hoverY_ = e.y;
         if (minimapDragging_) minimapRect_ = clampedMinimapRect(e.x - dragOffsetX_, e.y - dragOffsetY_);
-        return;
+        return coversPoint(e.x, e.y);
     }
 
     if (e.type == UiEvent::MouseDown) {
@@ -277,7 +279,7 @@ void BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
             minimapDragging_ = true;
             dragOffsetX_ = e.x - minimapRect_.x;
             dragOffsetY_ = e.y - minimapRect_.y;
-            return;
+            return true;
         }
         const Rect content = minimapContentRect();
         if (content.contains(e.x, e.y)) {
@@ -285,18 +287,21 @@ void BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
             const int col = std::clamp((e.x - content.x) / kMinimapHexPx, 0, std::max(0, mapCols_ - 1));
             const int row = std::clamp((e.y - content.y) / kMinimapHexPx, 0, std::max(0, mapRows_ - 1));
             cam.scrollTo(col, row);
-            return;
+            return true;
         }
         // battlefield.md: "reverts on clicking the main map" -- any click
         // outside the whole minimap window (title bar or content) drops focus.
         if (!minimapRect_.contains(e.x, e.y)) minimapFocused_ = false;
-        return;
+        return bottomBarRect().contains(e.x, e.y);
     }
 
     if (e.type == UiEvent::MouseUp) {
+        const bool wasDragging = minimapDragging_;
         minimapDragging_ = false;
-        return;
+        return wasDragging || coversPoint(e.x, e.y);
     }
+
+    return false;
 }
 
 void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,

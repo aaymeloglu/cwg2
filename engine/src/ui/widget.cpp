@@ -23,6 +23,10 @@ bool WidgetGroup::handleEvent(const UiEvent& e) {
     }
     switch (e.type) {
         case UiEvent::MouseDown: {
+            // Right-clicks route to the screen, not to widget focus/capture
+            // (see the class comment) -- battlefield.md's selection gesture,
+            // Stage 5 Task 12.
+            if (e.rightButton) return false;
             Widget* target = hitTest(e.x, e.y);
             if (!target) return false;
             captured_ = target;

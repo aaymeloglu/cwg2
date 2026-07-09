@@ -69,22 +69,16 @@ TEST_CASE("pixelToHex misses return nullopt outside the map") {
 TEST_CASE("pixelToHex covers every viewport pixel, including the corners") {
     // Regression test for the blind strip a symmetric halfSpan-based scan
     // window left uncovered along the viewport's right/bottom edges (a real
-    // defect caught in review): scrolled well into the map's interior, every
-    // point in the 640x480 viewport must resolve to some hex.
+    // defect caught in review): every point in the 640x480 viewport must
+    // resolve to some hex.
     //
-    // Deliberately NOT scrolled to (0,0): the map's true top edge is
-    // genuinely jagged under strict 70x60 rectangle containment — half the
-    // columns (the ones offset +30, PARITY CONFIRMED above) don't have a cell
-    // body until y=25, so a handful of pixels right at the map's physical
-    // top-left corner have no covering rectangle at all. That's not a scan-
-    // window bug (it reproduces with a naive full-map scan too); it's the
-    // real geometry of a staggered hex board's edge, and it's exactly what
-    // the original's ±0xf/+10 hit-test slack (input_PixelToHex, deferred to
-    // Task 12) exists to soften. Scrolling into the interior isolates the
-    // defect this test is guarding against from that separate, expected
-    // edge behavior.
+    // Scrolled to the map's true top-left corner (0,0) — Task 12's ±0xf/+10
+    // slack plus the row=-1/col=-1 edge fallback (hex_geometry.h) now close
+    // the staggered-board top-left notch this test used to have to scroll
+    // away from (half the columns, the ones offset +30, don't have a cell
+    // body reaching y=0 under strict 70x60 containment alone).
     Camera cam(40, 40);
-    cam.scrollTo(5, 5);
+    cam.scrollTo(0, 0);
     REQUIRE(pixelToHex(cam, 0, 0).has_value());
     REQUIRE(pixelToHex(cam, 639, 0).has_value());
     REQUIRE(pixelToHex(cam, 0, 479).has_value());
@@ -95,4 +89,53 @@ TEST_CASE("pixelToHex covers every viewport pixel, including the corners") {
             REQUIRE(pixelToHex(cam, x, y).has_value());
         }
     }
+}
+
+TEST_CASE("pixelToHex slack: a pixel just outside strict containment still hits, "
+         "asymmetrically") {
+    // input_PixelToHex's own -0xf(near)/+10(far) slack (hex_geometry.h):
+    // wider on the top-left edge than the bottom-right one.
+    Camera cam(30, 30);
+    cam.scrollTo(10, 10);
+    const ScreenXY s = hexToScreen(cam, 12, 10);  // col 12 even, no stagger
+
+    // Strict containment would miss all four of these; the slack recovers
+    // them.
+    CHECK(pixelToHex(cam, s.x - 14, s.y + 30).has_value());               // 14px left of the body
+    CHECK(pixelToHex(cam, s.x + HexGeometry::kCellW + 9, s.y + 30).has_value());  // 9px right
+    CHECK(pixelToHex(cam, s.x + 35, s.y - 14).has_value());               // 14px above
+    CHECK(pixelToHex(cam, s.x + 35, s.y + HexGeometry::kCellH + 9).has_value());  // 9px below
+
+    // Beyond the far (bottom-right) edge's own +10 slack, a pixel misses
+    // outright on an isolated single-hex map: unlike the near (top-left)
+    // edge, there is no south/east virtual-cell fallback (input_PixelToHex
+    // only ever softens north/west — hex_geometry.h), so nothing recovers it.
+    Camera isolated(1, 1);
+    isolated.scrollTo(0, 0);
+    const ScreenXY origin = hexToScreen(isolated, 0, 0);
+    CHECK_FALSE(
+        pixelToHex(isolated, origin.x + HexGeometry::kCellW + 10, origin.y + 30).has_value());
+    CHECK_FALSE(
+        pixelToHex(isolated, origin.x + 35, origin.y + HexGeometry::kCellH + 10).has_value());
+}
+
+TEST_CASE("pixelToHex resolves overlapping slack by nearest cell center") {
+    // Two adjacent even columns' slack-inflated bodies overlap in the gap
+    // between them; a pixel dropped exactly on the boundary between two
+    // candidates must resolve to whichever cell's CENTER it's actually
+    // closer to (input_HitTestUnitsAtPixel's own resolution — hex_geometry.h),
+    // not "first in scan order".
+    Camera cam(30, 30);
+    cam.scrollTo(10, 10);
+    const ScreenXY s12 = hexToScreen(cam, 12, 10);
+    const ScreenXY s13 = hexToScreen(cam, 13, 10);
+
+    // A pixel 2px past col 13's own left edge (well inside col 13's body,
+    // but also inside col 12's slack overhang) must resolve to col 13 — its
+    // own true home — not col 12, even though col 12 is scanned first
+    // (col-major inner loop, ascending).
+    auto hit = pixelToHex(cam, s13.x + 2, s13.y + 30);
+    REQUIRE(hit.has_value());
+    CHECK(hit->col == 13);
+    CHECK(hit->row == 10);
 }

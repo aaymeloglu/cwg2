@@ -17,6 +17,7 @@
 #include "platform/framebuffer.h"
 #include "shell/screens/battle_screen.h"
 #include "shell_test_util.h"
+#include "ui/cursor.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
@@ -105,6 +106,36 @@ BattleModel makeTestModel(int side = 0, bool night = false) {
     return m;
 }
 
+// makeSet() plus a second Confederate unit sharing the first one's hex (505)
+// -- a 2-stack for Task 12's cycling test. Roster order is [confed0, union,
+// confed2], so Placement::unitsAt(5,5) == {0, 2} (buildPlacement walks the
+// roster in index order).
+BattleModel makeStackedTestModel(int side = 0) {
+    BattleModel m;
+    m.set = makeSet();
+    UnitRecord confed2;
+    confed2.id = 3;
+    confed2.side = 0;
+    confed2.hexId = 505;
+    confed2.arrivalTurn = 0;
+    m.set.roster.units.push_back(confed2);
+    m.set.placement = buildPlacement(m.set.roster.units);
+    m.playerSide = side;
+    return m;
+}
+
+// Right-click / hover a hex's center pixel, given a live camera -- Task 12's
+// pixelToHex is exercised through BattleScreen::handleEvent exactly as the
+// app loop would call it, not invoked directly.
+UiEvent rightClickHex(const Camera& cam, int col, int row) {
+    const ScreenXY s = hexToScreen(cam, col, row);
+    return UiEvent::mouseDown(s.x + 35, s.y + 30, /*right=*/true);
+}
+UiEvent hoverHex(const Camera& cam, int col, int row) {
+    const ScreenXY s = hexToScreen(cam, col, row);
+    return UiEvent::mouseMove(s.x + 35, s.y + 30);
+}
+
 }  // namespace
 
 TEST_CASE("phase() is GamePhase::Battle") {
@@ -184,6 +215,98 @@ TEST_CASE("Task 11: render() draws the HUD bottom bar over the map") {
     // this low (kBottomBarRect starts at y=365, battle_hud.cpp), so any
     // non-background pixel here must be the HUD's own panel fill.
     CHECK(fb.pixel(0, 365) != 0);
+}
+
+// --- Task 12: right-click selection --------------------------------------
+
+TEST_CASE("Task 12: right-click on an enemy hex selects it and fills the "
+         "Union panel, leaving Confederate's alone") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal; auto-selects unit 0
+    REQUIRE(s.camera() != nullptr);
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 10, 10));  // the Union unit's hex
+    REQUIRE(s.model().selectedUnit.has_value());
+    CHECK(*s.model().selectedUnit == 1);
+    CHECK(s.hud().lastSelected(1) == 1);   // Union panel now shows it
+    CHECK(s.hud().lastSelected(0) == 0);   // Confederate panel untouched
+}
+
+TEST_CASE("Task 12: repeat right-click on a stacked hex cycles occupants") {
+    Harness h;
+    BattleScreen s(makeStackedTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);  // auto-select picks the first roster unit
+
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 5, 5));  // the stacked hex
+    CHECK(*s.model().selectedUnit == 2);   // cycles to the second occupant
+
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 5, 5));
+    CHECK(*s.model().selectedUnit == 0);   // and wraps back to the first
+}
+
+TEST_CASE("Task 12: right-click on an empty hex does not clear the selection") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 6, 5));  // empty ground
+    CHECK(*s.model().selectedUnit == 0);   // unchanged, not cleared
+}
+
+TEST_CASE("Task 12: left-click on the map does nothing") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    const ScreenXY sxy = hexToScreen(*s.camera(), 10, 10);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));  // left click, the enemy hex
+    CHECK(*s.model().selectedUnit == 0);   // unchanged -- left-click is Stage 6's order gesture
+}
+
+TEST_CASE("Task 12: message strip shows battlefield.md's verbatim map-hover hints") {
+    Harness h;
+    BattleScreen s(makeStackedTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // auto-selects unit 0 (Confederate)
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    // Friendly unit selected, hovering open ground.
+    s.handleEvent(h.ctx, hoverHex(*s.camera(), 6, 5));
+    CHECK(s.hud().messageText() == "LC - Move selected unit to this location");
+
+    // Hovering an enemy unit.
+    s.handleEvent(h.ctx, hoverHex(*s.camera(), 10, 10));
+    CHECK(s.hud().messageText() == "LC Attack unit, RC Select unit");
+
+    // Hovering the friendly stacked hex.
+    s.handleEvent(h.ctx, hoverHex(*s.camera(), 5, 5));
+    CHECK(s.hud().messageText() == "LC for Data, RC Select stacked unit");
+}
+
+TEST_CASE("Task 12: right-click over HUD chrome does not hit-test the map underneath it") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    // Inside BattleHud::bottomBarRect() — whatever hex geometrically sits
+    // "under" this pixel must be ignored; the HUD owns this point.
+    s.handleEvent(h.ctx, UiEvent::mouseDown(10, 400, /*right=*/true));
+    CHECK(*s.model().selectedUnit == 0);
+
+    // Inside the floating minimap rect (also drawn over the map).
+    s.handleEvent(h.ctx, UiEvent::mouseDown(320, 60, /*right=*/true));
+    CHECK(*s.model().selectedUnit == 0);
 }
 
 TEST_CASE("Union side sees the Union modal and selects the Union unit") {
@@ -321,4 +444,32 @@ TEST_CASE("corpus: BULL1's real ftime/ltime/dates produce battlefield.md's captu
     // BULL1's ftime=8 row ("10:00") is daytime — matches battlefield.md's
     // "This session was daytime" (unitgfx.md Q2).
     CHECK_FALSE(turnScheduleIsNight(paths, info.firstTurn.hour));
+}
+
+TEST_CASE("corpus: cursor is the sword over the map, the hand over the bottom "
+         "bar and the minimap", "[corpus]") {
+    // The real cursor sheet (MOUSE02.LBM) only exists in the shipped corpus —
+    // Harness's synthetic PICS tree doesn't carry it, so ctx.cursor is loaded
+    // straight from the corpus path here, independent of the Harness's own
+    // (synthetic) ctx.paths that BattleScreen::enter() reads everything else
+    // from.
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+
+    Harness h;
+    h.ctx.cursor = SpriteCursor::load(GameDataPaths{root}.picsDir());
+
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal
+    REQUIRE(s.camera() != nullptr);
+
+    s.handleEvent(h.ctx, UiEvent::mouseMove(50, 200));  // open map, away from any chrome
+    CHECK(h.ctx.cursor->shape() == 1);  // kPlaceholderSwordCursorFrame
+
+    s.handleEvent(h.ctx, UiEvent::mouseMove(10, 400));  // inside BattleHud::bottomBarRect()
+    CHECK(h.ctx.cursor->shape() == 0);  // kPlaceholderHandCursorFrame
+
+    s.handleEvent(h.ctx, UiEvent::mouseMove(320, 60));  // inside the floating minimap rect
+    CHECK(h.ctx.cursor->shape() == 0);
 }

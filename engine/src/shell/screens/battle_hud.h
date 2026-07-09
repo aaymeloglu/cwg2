@@ -87,7 +87,19 @@ public:
     // Minimap drag, click-to-recenter, and button/minimap hover (feeds the
     // message strip's hint text). Buttons are inert this task (Stage 6 wires
     // real actions) -- only messageText() reacts to hover.
-    void handleEvent(const UiEvent&, Camera& cam);
+    //
+    // Returns true when the event's point falls on HUD chrome (the bottom
+    // bar OR the live minimap rect, dragging included) -- Task 12's own
+    // design call, endorsed over gating BattleScreen's map right-click/hover
+    // on the raw rects itself: BattleScreen must not fire its map-hex hit-
+    // test when the click/hover is over HUD chrome (the minimap floats over
+    // the map and may overlap the bottom bar too -- both period-accurate,
+    // both need this same one check). MouseMove always returns a real
+    // consumed/not-consumed answer (never swallows the move itself -- the
+    // caller still needs hoverX_/hoverY_-independent state like edge-scroll
+    // tracking); MouseDown/MouseUp answer the same "was this point HUD
+    // chrome" question.
+    bool handleEvent(const UiEvent&, Camera& cam);
 
     void render(AppContext&, IndexedFramebuffer&, const BattleModel&, const Camera& cam) const;
 
@@ -119,20 +131,38 @@ public:
     Rect minimapViewportRect(const Camera& cam) const;
     bool minimapFocused() const { return minimapFocused_; }
 
-    // The hovered button's hint string (battlefield.md's verbatim table), or
-    // "" if the mouse isn't over a button. Map-hex-hover context hints
-    // (LC-move/LC-attack/...) are Task 12's job, once selection exists to
-    // give them meaning; this only covers the button strip.
+    // The hovered button's hint string (battlefield.md's verbatim table) if
+    // the mouse is over a button with one; otherwise the last map-hover hint
+    // BattleScreen supplied via setMapHint() (empty string if neither
+    // applies). HUD chrome wins where the two would overlap -- a hovered
+    // button's own hint always takes priority, matching Task 12's design
+    // brief ("HUD chrome wins").
     std::string messageText() const;
+
+    // Task 12: BattleScreen calls this once per MouseMove that lands on the
+    // map (not on HUD chrome -- see handleEvent's own consumed-bool note)
+    // with the context hint battlefield.md's message strip shows for the
+    // hovered hex ("LC - Move...", "LC Attack unit, RC Select unit", "LC for
+    // Data, RC Select stacked unit"), or "" for no hint. Button hover in
+    // messageText() overrides this; BattleScreen also clears it to "" itself
+    // whenever the move lands on HUD chrome, so a stale map hint never lingers
+    // once the pointer leaves the map.
+    void setMapHint(std::string hint) { mapHint_ = std::move(hint); }
 
 private:
     int hoverButtonIndex() const;
     Rect clampedMinimapRect(int x, int y) const;
+    // The "is this point HUD chrome" predicate handleEvent's return value is
+    // built from.
+    bool coversPoint(int x, int y) const {
+        return bottomBarRect().contains(x, y) || minimapRect_.contains(x, y);
+    }
 
     bool sheetLoaded_ = false;
     IndexedImage sheet_;  // SCRNPART.LBM
 
     std::array<std::optional<int>, 2> lastSelected_{};
+    std::string mapHint_;
 
     int mapCols_ = 0, mapRows_ = 0;
     Rect minimapRect_{300, 40, 0, 0};

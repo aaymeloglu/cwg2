@@ -414,8 +414,20 @@ left-click actions are Stage 6.
    focused/unfocused title colors. Terrain layer is a flat placeholder fill
    (see "Task 11 pin" above); the position/scale formula and dot/viewport
    math are real.
-4. **Selection = right-click** (Task 12); left-click inert in Stage 5;
-   message strip shows the captured hint strings by hover context.
+4. **DONE (Task 12): Selection = right-click**; left-click inert in Stage 5;
+   message strip shows the captured hint strings by hover context. Hit-
+   testing itself is `input_PixelToHex` (004748d0) + its only caller
+   `input_HitTestUnitsAtPixel` (00417a50) code-exact: row-major/col-major
+   scan order, the asymmetric -0xf(near)/+10(far) slack, and nearest-cell-
+   CENTER multi-candidate resolution (ties favor the last scan-order
+   candidate) — see `battle/hex_geometry.h`'s own citation for the full
+   derivation, including the north/west virtual-edge fallback that closes
+   the staggered board's true top-left-corner no-hit notch (the shard reads
+   that fallback from a data table this port can't recover; recomputing it
+   via the same stagger formula at a negative index is algebraically
+   equivalent). Repeat right-click on a stack cycles occupants in roster
+   order; right-click on an empty hex does not clear the selection, matching
+   this doc's "Selection model" above.
 5. **Hex outlines** (blue/white/red) are part of unit rendering (Task 9);
    art source **resolved, Task 2**: sprites, not drawn hexagons —
    `render_DrawUnitOutline` (004b9990, friendly blue/white) and the analogous

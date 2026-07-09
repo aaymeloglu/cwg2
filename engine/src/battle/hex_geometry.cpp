@@ -1,8 +1,29 @@
 #include "battle/hex_geometry.h"
 
+#include <array>
+
 #include "battle/camera.h"
 
 namespace cwg2 {
+
+namespace {
+
+// input_PixelToHex's (004748d0) own hit-test slack: -0xf near/top-left,
+// +10 far/bottom-right — asymmetric, not a uniform margin.
+constexpr int kSlackNear = 15;
+constexpr int kSlackFar = 10;
+
+bool withinSlackRect(const ScreenXY& s, int px, int py) {
+    return px > s.x - kSlackNear && px < s.x + HexGeometry::kCellW + kSlackFar &&
+           py > s.y - kSlackNear && py < s.y + HexGeometry::kCellH + kSlackFar;
+}
+
+struct Candidate {
+    HexRef ref;
+    ScreenXY s;
+};
+
+}  // namespace
 
 ScreenXY hexToScreen(const Camera& cam, int col, int row) {
     return {HexGeometry::absX(col) - cam.pixelOffsetX() + HexGeometry::kOriginBias,
@@ -12,21 +33,59 @@ ScreenXY hexToScreen(const Camera& cam, int col, int row) {
 std::optional<HexRef> pixelToHex(const Camera& cam, int px, int py) {
     // pad=1: the 70x60 cell body overhangs its 53/30 pitch, so a pixel just
     // past the last fully-visible column/row can still land in a
-    // neighbour's body. visibleHexRange is pixel-derived (Camera::
-    // visibleHexRange, camera.cpp) rather than a half-span guess, so this
-    // scan can't leave a blind strip at the viewport's far edges.
+    // neighbour's body (before even considering the slack below).
+    // visibleHexRange is pixel-derived (Camera::visibleHexRange, camera.cpp)
+    // rather than a half-span guess, so this scan can't leave a blind strip
+    // at the viewport's far edges. Already clamped to [0,mapCols-1] x
+    // [0,mapRows-1], matching the shard's own `-1 < col`/`-1 < row` guards.
     const VisibleHexRange range = cam.visibleHexRange(1);
 
-    for (int col = range.colLo; col <= range.colHi; ++col) {
-        for (int row = range.rowLo; row <= range.rowHi; ++row) {
+    std::array<Candidate, 3> hits{};
+    int count = 0;
+
+    // Primary scan: ROW-major, then COL-major (input_PixelToHex's own nested
+    // loop order — see hex_geometry.h).
+    for (int row = range.rowLo; row <= range.rowHi && count < 3; ++row) {
+        for (int col = range.colLo; col <= range.colHi && count < 3; ++col) {
             const ScreenXY s = hexToScreen(cam, col, row);
-            if (px >= s.x && px < s.x + HexGeometry::kCellW && py >= s.y &&
-                py < s.y + HexGeometry::kCellH) {
-                return HexRef{col, row};
-            }
+            if (withinSlackRect(s, px, py)) hits[size_t(count++)] = {{col, row}, s};
         }
     }
-    return std::nullopt;
+
+    // Edge fallback (input_PixelToHex's own second half), only when the
+    // primary scan came up short: virtual row=-1 (north) then col=-1 (west)
+    // strips — see hex_geometry.h for why these close the top-left notch.
+    if (count < 3) {
+        for (int col = range.colLo; col <= range.colHi && count < 3; ++col) {
+            const ScreenXY s = hexToScreen(cam, col, -1);
+            if (withinSlackRect(s, px, py)) hits[size_t(count++)] = {{col, -1}, s};
+        }
+    }
+    if (count < 3) {
+        for (int row = range.rowLo; row <= range.rowHi && count < 3; ++row) {
+            const ScreenXY s = hexToScreen(cam, -1, row);
+            if (withinSlackRect(s, px, py)) hits[size_t(count++)] = {{-1, row}, s};
+        }
+    }
+
+    if (count == 0) return std::nullopt;
+
+    // Multi-candidate resolution: nearest cell-CENTER wins, ties favor the
+    // LAST candidate in scan order — input_HitTestUnitsAtPixel's (00417a50)
+    // own `<=` walk over input_PixelToHex's return (see hex_geometry.h).
+    int best = 0;
+    long long bestDist = -1;
+    for (int i = 0; i < count; ++i) {
+        const int cx = hits[size_t(i)].s.x + HexGeometry::kCellW / 2;
+        const int cy = hits[size_t(i)].s.y + HexGeometry::kCellH / 2;
+        const long long dx = px - cx, dy = py - cy;
+        const long long dist = dx * dx + dy * dy;
+        if (bestDist < 0 || dist <= bestDist) {
+            best = i;
+            bestDist = dist;
+        }
+    }
+    return hits[size_t(best)].ref;
 }
 
 }  // namespace cwg2

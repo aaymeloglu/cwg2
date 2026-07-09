@@ -346,6 +346,45 @@ TEST_CASE("hovering the flag plate (index 5) shows no hint", "[battle_hud]") {
     CHECK(hud.messageText().empty());
 }
 
+TEST_CASE("Task 12: setMapHint feeds messageText only when no button is hovered", "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    Camera cam(10, 10);
+
+    hud.setMapHint("LC - Move selected unit to this location");
+    CHECK(hud.messageText() == "LC - Move selected unit to this location");
+
+    // A hovered button's own hint wins over the map hint (Task 12's brief:
+    // "HUD chrome wins where they'd overlap").
+    hud.handleEvent(UiEvent::mouseMove(10, 440), cam);  // inside buttonRect(0)
+    CHECK(hud.messageText() == "Dig-in and Resupply this unit");
+
+    // Moving off the button strip falls back to the map hint again.
+    hud.handleEvent(UiEvent::mouseMove(10, 10), cam);
+    CHECK(hud.messageText() == "LC - Move selected unit to this location");
+}
+
+TEST_CASE("Task 12: handleEvent reports whether the point is HUD chrome", "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(20, 20);  // minimapRect starts {300,40,62,72}
+    Camera cam(20, 20);
+
+    CHECK(hud.handleEvent(UiEvent::mouseMove(10, 440), cam));    // bottom bar
+    CHECK(hud.handleEvent(UiEvent::mouseMove(310, 60), cam));    // minimap content
+    CHECK_FALSE(hud.handleEvent(UiEvent::mouseMove(10, 10), cam));  // open map
+
+    CHECK(hud.handleEvent(UiEvent::mouseDown(10, 440), cam));    // blank bottom-bar chrome
+    CHECK_FALSE(hud.handleEvent(UiEvent::mouseDown(10, 10), cam));  // open map, drops focus
+
+    const Rect start = hud.minimapRect();
+    CHECK(hud.handleEvent(UiEvent::mouseDown(start.x + 5, start.y + 2), cam));  // title bar: starts a drag
+    CHECK(hud.handleEvent(UiEvent::mouseMove(start.x + 15, start.y + 7), cam));  // still dragging
+    CHECK(hud.handleEvent(UiEvent::mouseUp(start.x + 15, start.y + 7), cam));  // the drag's own release
+}
+
 TEST_CASE("minimap unit dots draw at map-proportional positions", "[battle_hud]") {
     Harness h;
     BattleHud hud;

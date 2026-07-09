@@ -350,8 +350,8 @@ int main(int argc, char** argv) {
                                                      e.motion.y / scale));
                         break;
                     case SDL_MOUSEBUTTONDOWN: {
-                        UiEvent ev = UiEvent::mouseDown(e.button.x / scale,
-                                                        e.button.y / scale);
+                        UiEvent ev = UiEvent::mouseDown(e.button.x / scale, e.button.y / scale,
+                                                        e.button.button == SDL_BUTTON_RIGHT);
                         ev.isDouble = e.button.clicks >= 2;
                         screens.handleEvent(ctx, ev);
                         break;

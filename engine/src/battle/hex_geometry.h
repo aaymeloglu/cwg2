@@ -57,12 +57,32 @@ struct ScreenXY {
 // original's writer for those is unlocated but recomputable, see above).
 ScreenXY hexToScreen(const Camera& cam, int col, int row);
 
-// Port of input_PixelToHex's (004748d0) mechanism: scan the camera's visible
-// window for the cell whose body contains (px,py). This is the basic
-// containment scan only — the original's exact per-axis ±0xf/+10 slack and
-// its up-to-3-candidate return (ties broken by scan order) are pinned and
-// applied in Task 12; until then this returns the first (col-major,
-// row-minor) exact-body hit or nullopt.
+// Port of input_PixelToHex (004748d0) + its only caller, input_HitTestUnitsAtPixel
+// (00417a50) — Stage 5 Task 12, re/notes/battlefield.md "Selection model".
+// input_PixelToHex itself scans the camera's visible window, ROW-major then
+// COL-major (its outer do-while walks row, inner walks col — the opposite
+// axis order from this port's pre-Task-12 scan), for up to 3 hexes whose body
+// contains (px,py) once inflated by an asymmetric slack: -0xf (15px) on the
+// near/top-left edge, +10 on the far/bottom-right edge (`*screenX + -0xf <
+// px < *screenX + kCellW + 10`, same on y). When fewer than 3 real hexes are
+// found, it ALSO probes two virtual edge strips — a row=-1 (north) and a
+// col=-1 (west) neighbour per visible column/row — which is what closes the
+// staggered board's genuine top-left-corner no-hit notch (odd columns are
+// physically shifted +30px down, so their real row-0 cell doesn't reach y=0
+// even with slack; only the row=-1 neighbour, which does, covers it — see
+// hex_geometry_test.cpp's coverage test). The shard reads those two strips
+// from a precomputed data table (DAT_00625b24/DAT_0062de64) this port can't
+// recover from the decompile alone; recomputing them via the same absX/absY
+// stagger formula evaluated at the negative index is algebraically
+// equivalent and is what's ported here. A resulting HexRef with a negative
+// col or row is one of these virtual cells — "no real hex", not a hex to look
+// anything up by; callers must check before using it.
+//
+// input_PixelToHex returns its up-to-3 candidates raw; input_HitTestUnitsAtPixel
+// immediately resolves them to ONE by nearest cell-CENTER distance (ties
+// favor the LAST candidate in scan order — a `<=` comparison walking the
+// array). This port folds both steps into one function since every caller
+// only ever wants the single resolved hex.
 std::optional<HexRef> pixelToHex(const Camera& cam, int px, int py);
 
 }  // namespace cwg2

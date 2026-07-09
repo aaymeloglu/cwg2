@@ -1,5 +1,6 @@
 #include "shell/screens/battle_screen.h"
 
+#include <algorithm>
 #include <stdexcept>
 
 #include "assets/lbm.h"
@@ -17,12 +18,14 @@ namespace {
 // UNPINNED: SpriteCursor (ui/cursor.h) exposes 46 raw mouse02.lbm frames with
 // no semantic shape table yet (that indirection is a Task 15+ concern per the
 // header's own note) — no capture or RE work has identified which raw frame
-// is the "sword over the map" cursor battlefield.md describes. Frame 1 is a
-// placeholder so the screen sets SOME non-default shape on entry rather than
-// silently leaving the caller's last cursor; Task 11 (which pins the bottom-
-// bar rect the hand-cursor split needs) or Task 13's fidelity pass should
-// correct the literal index and add the hover-based split.
+// is the "sword over the map" cursor battlefield.md describes. Frames 1/0 are
+// placeholders, not arbitrary: every other screen's own hand/sword split
+// (main_menu_screen.h's kCursorHand=0/kCursorSword=1) already uses these same
+// two indices, so reusing them here is consistent with the rest of the port
+// rather than a fresh guess; Task 13's fidelity pass should correct both if
+// the real battle-screen cursor sheet turns out to differ.
 constexpr int kPlaceholderSwordCursorFrame = 1;
+constexpr int kPlaceholderHandCursorFrame = 0;
 
 // Edge-scroll trigger geometry, ported from input_EdgeScrollTick (004d2eb0):
 // an edge hit is the EXACT outermost pixel (x==0, x==kWidth-1, y==0, or
@@ -82,6 +85,61 @@ void BattleScreen::selectFirstPlayerUnit() {
     if (model_.selectedUnit)
         hud_.noteSelection(model_.set.roster.units[size_t(*model_.selectedUnit)].side,
                            *model_.selectedUnit);
+}
+
+void BattleScreen::handleMapRightClick(int x, int y) {
+    if (!camera_) return;
+    const std::optional<HexRef> hex = pixelToHex(*camera_, x, y);
+    // A negative col/row is one of pixelToHex's virtual edge-softening cells
+    // (hex_geometry.h) -- "no real hex", never selectable.
+    if (!hex || hex->col < 0 || hex->row < 0) return;
+
+    const std::vector<int>& occupants = model_.set.placement.unitsAt(hex->col, hex->row);
+    if (occupants.empty()) return;  // battlefield.md: empty hex does NOT clear selection
+
+    // Repeat right-click on a stack cycles to the occupant AFTER the current
+    // selection (wrapping); any other click (nothing selected yet, or the
+    // current selection isn't one of this hex's occupants) selects the
+    // hex's first occupant.
+    size_t nextIdx = 0;
+    if (model_.selectedUnit) {
+        const auto it = std::find(occupants.begin(), occupants.end(), *model_.selectedUnit);
+        if (it != occupants.end())
+            nextIdx = (static_cast<size_t>(it - occupants.begin()) + 1) % occupants.size();
+    }
+    model_.selectedUnit = occupants[nextIdx];
+    hud_.noteSelection(model_.set.roster.units[size_t(*model_.selectedUnit)].side, *model_.selectedUnit);
+}
+
+std::string BattleScreen::mapHint(int x, int y) const {
+    if (!camera_) return "";
+    const std::optional<HexRef> hex = pixelToHex(*camera_, x, y);
+    if (!hex || hex->col < 0 || hex->row < 0) return "";
+
+    const std::vector<int>& occupants = model_.set.placement.unitsAt(hex->col, hex->row);
+    if (occupants.empty()) {
+        // battlefield.md only captured "LC - Move..." with a FRIENDLY unit
+        // currently selected; open ground with nothing (or an enemy)
+        // selected has no captured string, so it stays blank.
+        if (model_.selectedUnit) {
+            const UnitRecord& sel = model_.set.roster.units[size_t(*model_.selectedUnit)];
+            if (sel.side == model_.playerSide) return "LC - Move selected unit to this location";
+        }
+        return "";
+    }
+
+    // A hex's occupants are always the same side (opposing units can't share
+    // a hex in this game) -- the first occupant's side speaks for the stack.
+    if (model_.set.roster.units[size_t(occupants[0])].side != model_.playerSide)
+        return "LC Attack unit, RC Select unit";
+    if (occupants.size() > 1) return "LC for Data, RC Select stacked unit";
+    return "";  // own single, unstacked unit: no verbatim hint was captured
+}
+
+void BattleScreen::updateCursor(AppContext& ctx, int x, int y) const {
+    if (!ctx.cursor) return;
+    const bool overChrome = BattleHud::bottomBarRect().contains(x, y) || hud_.minimapRect().contains(x, y);
+    ctx.cursor->setShape(overChrome ? kPlaceholderHandCursorFrame : kPlaceholderSwordCursorFrame);
 }
 
 void BattleScreen::enter(AppContext& ctx) {
@@ -202,15 +260,31 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     // Task 11: minimap drag/click-recenter and button hover all need a live
     // camera (viewport-rect math, click-to-recenter) -- forwarded before the
     // MouseMove early-return below so hud_ sees every mouse event this
-    // screen does.
+    // screen does. Its bool return says whether (x,y) fell on HUD chrome
+    // (bottom bar or the live minimap rect) -- Task 12's own map right-click/
+    // hover-hint logic below must not fire there (see battle_hud.h).
+    bool hudConsumed = false;
     if (camera_ && (e.type == UiEvent::MouseMove || e.type == UiEvent::MouseDown ||
                     e.type == UiEvent::MouseUp)) {
-        hud_.handleEvent(e, *camera_);
+        hudConsumed = hud_.handleEvent(e, *camera_);
     }
 
     if (e.type == UiEvent::MouseMove) {
         mouseX_ = e.x;
         mouseY_ = e.y;
+        // hud_'s own button-hover hint (messageText()) already takes
+        // priority over whatever this sets -- "HUD chrome wins" is enforced
+        // there, not by skipping the call here; but a stale map hint must
+        // not linger once the pointer leaves the map, hence "" on chrome.
+        if (camera_) hud_.setMapHint(hudConsumed ? "" : mapHint(e.x, e.y));
+        updateCursor(ctx, e.x, e.y);
+        return;
+    }
+
+    // battlefield.md "Selection model": RIGHT-click selects (friendly or
+    // enemy); left-click is the Stage 6 order gesture and stays inert here.
+    if (e.type == UiEvent::MouseDown) {
+        if (camera_ && e.rightButton && !hudConsumed) handleMapRightClick(e.x, e.y);
         return;
     }
 
