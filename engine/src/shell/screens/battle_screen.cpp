@@ -121,24 +121,6 @@ void BattleScreen::enter(AppContext& ctx) {
     // still has a drawable style (ScenarioSelectScreen::enter() precedent).
     ctx.style.resolve(ctx.palette.master());
 
-    // Music: SPREAD/MUSIC.TXT's cue sheet (screen_manager.cpp's phaseMusic
-    // reads the same file the same way -- a compile-time-read, hardcoded
-    // table with a citation, not a runtime parse). The battle screen has no
-    // single "screen" row of its own; it has per-side/per-night SCROLL TUNE
-    // rows the original cycles randomly (14 = night, overrides both sides;
-    // 15 = Union; 16 = Rebel) -- this port plays each row's FIRST listed tune
-    // deterministically (Night.wav / Batlhymm.wav / Dixie.wav), matching the
-    // same "pick one, ear-check later" simplification screen_manager.cpp
-    // already applies to the menu/select tracks. GamePhase::Battle has no
-    // case in phaseMusic (screen_manager.cpp) precisely because this choice
-    // needs side/night, not just the phase.
-    if (ctx.music) {
-        const char* track = model_.night          ? "NIGHT.WAV"
-                            : model_.playerSide == 1 ? "BATLHYMN.WAV"
-                                                     : "DIXIE.WAV";
-        if (ctx.music->playing() != track) ctx.music->play(track);
-    }
-
     try {
         // Master palette source: MAINSCRN.LBM / NMAINSCR.LBM
         // (render_LoadMainScreen 004a1320, re/notes/render.md). battlefield.md
@@ -170,6 +152,29 @@ void BattleScreen::enter(AppContext& ctx) {
             // Decoration only (Task 11 builds the real HUD panels); a missing
             // PANEL.LBM must not block the battle screen from rendering.
             hudBackgroundLoaded_ = false;
+        }
+
+        // Music: SPREAD/MUSIC.TXT's cue sheet (screen_manager.cpp's
+        // phaseMusic reads the same file the same way -- a compile-time-read,
+        // hardcoded table with a citation, not a runtime parse). The battle
+        // screen has no single "screen" row of its own; it has per-side/
+        // per-night SCROLL TUNE rows the original cycles randomly (14 =
+        // night, overrides both sides; 15 = Union; 16 = Rebel) -- this port
+        // plays each row's FIRST listed tune deterministically (Night.wav /
+        // Batlhymm.wav / Dixie.wav), matching the same "pick one, ear-check
+        // later" simplification screen_manager.cpp already applies to the
+        // menu/select tracks. GamePhase::Battle has no case in phaseMusic
+        // (screen_manager.cpp) precisely because this choice needs
+        // side/night, not just the phase. Placed here (only reached once
+        // every risky load above has succeeded) rather than at the top of
+        // enter(): starting the track before the try block would leave
+        // battle music playing over a screen that failed to load and shows
+        // only a notice -- "never half-enters" applies to audio too.
+        if (ctx.music) {
+            const char* track = model_.night          ? "NIGHT.WAV"
+                                : model_.playerSide == 1 ? "BATLHYMN.WAV"
+                                                         : "DIXIE.WAV";
+            if (ctx.music->playing() != track) ctx.music->play(track);
         }
 
         assetsLoaded_ = true;

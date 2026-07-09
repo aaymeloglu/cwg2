@@ -304,6 +304,14 @@ TEST_CASE("a missing PICS/SPREAD tree shows a notice instead of crashing") {
     RecordingScreenManager rec;
     ctx.screens = &rec;
     ctx.paths = GameDataPaths{dir.path()};  // empty: no PICS/, no SPREAD/
+    // ctx.music is left null, so this doesn't cover "a failed enter() never
+    // starts a track" (battle_screen.cpp only calls ctx.music->play() once
+    // every risky load above has succeeded). MusicPlayer is concrete and
+    // SDL-audio-backed, not an interface with a recording double the way
+    // ScreenManager has RecordingScreenManager — even a real instance can't
+    // distinguish "play() never called" from "play() called but failed for
+    // lack of SDL_INIT_AUDIO" via playing() alone (both leave it empty), so
+    // asserting on it here would be a placebo, not real coverage.
 
     BattleScreen s(makeTestModel());
     REQUIRE_NOTHROW(s.enter(ctx));
