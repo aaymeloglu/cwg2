@@ -14,4 +14,12 @@ struct CellRef {
     int srcX = 0, srcY = 0, w = 0, h = 0;
 };
 
+// The fixed grid-cut formula every sheet-cell resolver shares (TileSet,
+// ModifierCells, and Task 8's UnitSpriteSet/MapBitsSet): a cell at grid
+// address (cellX, cellY) is the (cellW, cellH) rectangle whose pixel origin
+// is (cellW*cellX, cellH*cellY) in sheet.
+inline CellRef gridCell(const IndexedImage* sheet, int cellX, int cellY, int cellW, int cellH) {
+    return CellRef{sheet, cellW * cellX, cellH * cellY, cellW, cellH};
+}
+
 }  // namespace cwg2

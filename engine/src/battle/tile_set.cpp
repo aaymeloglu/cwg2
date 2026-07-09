@@ -43,8 +43,7 @@ std::optional<CellRef> TileSet::cellForTileId(int tileId) const {
     const TileInfoRow& r = table_.rows[row];
     const IndexedImage* sheet = pageSheet(r.page);
     if (!sheet) return std::nullopt;
-    return CellRef{sheet, HexGeometry::kCellW * r.cellX, HexGeometry::kCellH * r.cellY, HexGeometry::kCellW,
-                   HexGeometry::kCellH};
+    return gridCell(sheet, r.cellX, r.cellY, HexGeometry::kCellW, HexGeometry::kCellH);
 }
 
 const std::array<Color, 256>& TileSet::sheetPalette() const {

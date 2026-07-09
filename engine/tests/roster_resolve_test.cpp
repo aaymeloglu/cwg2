@@ -195,6 +195,15 @@ TEST_CASE("resolveRoster links unit -> unittype/weapon/leader/org indices") {
     CHECK(set.roster.weaponIndex(u) == 0);
     CHECK(set.roster.leaderIndex(u) == 0);
     CHECK(set.roster.orgIndex(u) == 0);
+
+    // .MLB loading (buildFixture writes TEST.MLB with a single id-1 label):
+    // the manifest's maplabel sibling resolves through the same loader path
+    // as every other sibling, and MapLabels::textForId behaves like every
+    // other id->index resolution in this file (nullptr on a miss).
+    const std::string* label = set.labels.textForId(1);
+    REQUIRE(label != nullptr);
+    CHECK(*label == "Test Label");
+    CHECK(set.labels.textForId(999) == nullptr);
 }
 
 TEST_CASE("resolveRoster resolution is -1 for an id that doesn't join") {

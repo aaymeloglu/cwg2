@@ -22,8 +22,7 @@ std::optional<CellRef> ModifierCells::cellForIndex(int idx) const {
     if (!sheet_ || idx < 0 || idx >= kCellCount) return std::nullopt;
     const int x = idx / 8;
     const int y = idx % 8;
-    return CellRef{sheet_.get(), HexGeometry::kCellW * x, HexGeometry::kCellH * y, HexGeometry::kCellW,
-                   HexGeometry::kCellH};
+    return gridCell(sheet_.get(), x, y, HexGeometry::kCellW, HexGeometry::kCellH);
 }
 
 }  // namespace cwg2

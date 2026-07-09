@@ -16,6 +16,9 @@ namespace cwg2 {
 // for the citation behind each ordering decision). The unit layer is Task 9.
 class MapRenderer {
 public:
+    // tiles/mods are borrowed (must outlive the MapRenderer) — the screen that
+    // owns them (BattleScreen, Task 10) must keep them alive for exactly as
+    // long as it keeps this renderer.
     MapRenderer(const TileSet& tiles, const ModifierCells& mods);
 
     // Draws the terrain + label layers over the camera's visible hex window
