@@ -469,6 +469,184 @@ left-click actions are Stage 6.
 | 21-buttonbar-hint-formations.png | "Change Formations" hint in message strip |
 | 22-desktop-fullframe.png | full-frame desktop shot (window chrome context) |
 
+### Task 13 Step 1 pin — pixel-diff harness findings (2026-07-09)
+
+**Harness built and working**: a scratch tool (`compose_frame`, not
+committed — session scratchpad only, per the Stage 4 Task 19/22 precedent)
+drives the real, production `BattleScreen` headlessly against the real
+BULL1 corpus (`loadScenarioSet` → `BattleScreen::enter()` →
+`handleEvent(Enter)` to dismiss the modal → synthetic arrow-key events to
+scroll → synthetic right-click `MouseDown` events to select a specific hex
+→ `render()` → `ctx.palette.applyTo(fb)` → dump PPM). This is byte-for-byte
+what `cwg2 --scenario BULL1` shows; a companion Python script downscales
+each oracle PNG to 640×480 and does patch-level SSD/cross-correlation
+against the render for automated camera-position search. **Gotcha
+worth recording**: a synthetic right-click computed at the FINAL desired
+scroll can land under the floating minimap window (default `{300,40,...}`)
+and get silently eaten as a minimap recenter-click instead of a unit
+select — the harness scrolls the TARGET hex to near the screen origin
+before clicking it, then scrolls to the final composition afterward.
+
+**TILE LAYER — MATCH.** Terrain/stagger parity (Task 7's own "PARITY
+CONFIRMED" pin) holds up under fresh, independent scrutiny this task:
+rendering wide swaths of BULL1's real corpus map produces coherent roads,
+streams, and forests, and — most conclusively — **every map label checked
+renders in a geographically sane position relative to its neighbours**:
+"van Pelt farm" (id 1036, hex 38,26) sits 4 columns due west of "Stone
+Bridge" (id 1037, hex 42,26, same row) exactly as the two appear side by
+side in `12-battle-open-turn-modal.png`'s pristine (pre-any-interaction,
+modal still open) shot; "Stone Bridge"'s own hex renders our engine's own
+river+bridge terrain art directly underneath the label text (screenshotted
+during this session, not committed). No stagger/parity/label-offset bug
+found. Verdict: **MATCH**, no code change.
+
+**CAMERA CENTRING (`kCenterX`/`kCenterY`) — BLOCKED, do not guess.** This
+was the task's headline goal (battlefield.md's own "Open items" pointed at
+13-*.png for exactly this derivation) and it did NOT resolve cleanly.
+Evidence chain:
+  - `13-battle-hud-selected-unit.png`'s selected unit is unambiguous: WHITE
+    hex outline (`(255,255,255)` sampled directly — battlefield.md's own
+    "selected friendly unit's outline turns white" rule), boot number 18,
+    ammo 0, boxed strength 31, panel text "P.G.T. Beauregard" / "Potomac
+    Army". Cross-referenced against BULL1.UDT: **exactly one** unit whose
+    leader resolves to "P.G.T. Beauregard" (LDR id 1000) — id 1003,
+    `name="Potomac Army"`, `unitTypeId=2001` (UNITTYPE.TXT: "Infantry HQ",
+    the mounted-officer class — matches the art), `movePoints(field 15)=18`
+    (exact match to the oracle's boot number), `hexId(field 12)=6134` →
+    (col 61, row 34). This is a rock-solid unit identification, not a
+    guess.
+  - The label text visible immediately beside that same white-outlined hex
+    in the same screenshot is "Lookout Hill" (confirmed via a zoomed crop —
+    unambiguous, not a misread). BULL1.MLB id 1021 = "Lookout Hill";
+    scanning every hex for `labelId==1021` finds exactly one match: (col
+    68, row 46). The label-scan mechanism itself is trustworthy (see the
+    van Pelt farm/Stone Bridge cross-check above, and this session directly
+    rendered our own engine near (65,42) and saw "Lookout Hill" appear in
+    the expected place, screenshotted, not committed).
+  - **The two hexes (61,34) and (68,46) cannot both appear in one 640×480
+    viewport.** `dRow=12`; with the CONFIRMED-correct stagger constants
+    (`kYHalf=30`, i.e. 60px/row), scrolling the camera to (61,34) directly
+    (`Camera::scrollTo(61,34)`, exactly `centerCameraOnFirstPlayerUnit()`'s
+    current code) places hex (68,46) at screen y=745 — 265px below the
+    480px viewport, off-frame. Empirically confirmed: rendering BULL1 at
+    scroll (61,34) shows "Cub Run" (a real, nearby label, hex 63,35) with
+    no "Lookout Hill" anywhere in frame.
+  - **Conclusion**: this rules out `centerCameraOnFirstPlayerUnit()`'s
+    current assumption — `scrollTo(selectedUnit.col, selectedUnit.row)` —
+    as the original's actual algorithm; no additive `kCenterX`/`kCenterY`
+    constant on top of that formula can reconcile the two hexes (the gap is
+    geometric, not a translation). The original's true initial-camera rule
+    is unknown: candidates include a scenario-authored default viewpoint
+    independent of the selected unit (plausible — Lookout Hill is a
+    genuinely significant, literally-named high-ground map feature, a
+    sensible place for a scenario designer to default the view to) or some
+    other reference entirely. **Do not implement a `kCenterX`/`kCenterY`
+    guess from this data** — a wrong guess would look plausible and silently
+    corrupt every other camera position. Queued for the Step 2 live
+    session: with Andy driving, immediately after clicking OK on the turn
+    modal (before ANY other input), note (a) the exact hex the game
+    scrolled to/centred on and (b) whether it matches the selected unit's
+    own hex at all.
+  - Secondary, WEAKER anecdotal data point (not relied upon): the two
+    blue-outlined (i.e. merely at-rest, NOT selected — confirmed by
+    sampling `(0,0,245)`, not white) Confederate units next to "Stone
+    Bridge" in `12-battle-open-turn-modal.png` were initially assumed to be
+    "Evans' Brigade" (historically posted at Stone Bridge) by association
+    only; BULL1.UDT's Evans' Brigade (id 1006) is `hexId=6837` → (68,37),
+    nowhere near Stone Bridge's (42,26), and no unit at all has an `hexId`
+    within a generous 6-hex radius of (42,26). Since the modal is still
+    open in this shot, NO unit is selected yet, so this pair's identity was
+    never actually confirmed (unlike the white-outline case above) — could
+    easily be some other, unnamed Confederate unit legitimately stationed
+    there. Recorded for completeness only; do not treat as a second
+    confirmed instance of the camera-centring mystery.
+
+**SELECTION LOGIC — confirmed bug, fix deferred.** The oracle's initial
+auto-selected unit (id 1003, "Potomac Army"/Beauregard, movement 18 — see
+above) is the ARMY-HQ-class unit (`UNITTYPE.TXT` class 4, "Infantry HQ"),
+which sits at roster/file position 22 — NOT roster position 19
+(id 1000, "Bonham's Bde", the numerically-first Confederate `.UDT` row).
+`BattleScreen::findFirstPlayerUnit()` (battle_screen.cpp) currently returns
+the first roster-order unit matching `side`/`hexId`/`arrivalTurn` — which
+picks id 1000, the wrong unit, confirmed by running the harness with no
+selection override (auto-select lands on "Bonham's Bde", not "Potomac
+Army"). The likely correct rule is "the HQ/Army-class unit" (or similar),
+not "first in file order", but the exact original algorithm wasn't chased
+via Ghidra this task (out of Step 1's pixel-diff budget) — **not fixed**;
+flagging `findFirstPlayerUnit()` as needing a Task 10/11-style RE pass
+before the PR, or explicit confirmation from the live session.
+
+**STRENGTH NUMBER — corrects this doc's own earlier claim.** The Task 11
+pin above ("battlefield.md 'Bottom bar'") asserted the bottom panel's boxed
+strength number "matches `.UDT` men" — **this is wrong**, checked against
+five independent oracle/`.UDT` pairs this task:
+
+| unit | oracle box | raw `.UDT` men (field 20) | ratio |
+|---|---|---|---|
+| Potomac Army (Beauregard) | 31 | 43 | 0.721 |
+| Case's Engineers | 147 | 200 | 0.735 |
+| Evans' Brigade | 781 | 1100 | 0.710 |
+| Pendleton's Bn | 111 | 152 | 0.730 |
+| Porter's Brigade | 2625 | 3700 | 0.709 |
+
+Every oracle value is LOWER than raw `men` by a roughly-consistent
+(0.709–0.735) but not exactly constant ratio — not a simple multiplier, not
+a different raw `.UDT` field (checked every field of all five raw rows for
+an exact match; none exists). `battle_hud.cpp:363` currently draws raw
+`unit.men` directly, which is measurably wrong on every data point above.
+The real formula (probably a class/type-dependent "men → displayed
+strength" conversion in `UNITTYPE.TXT` or a related table) needs Ghidra
+chasing — **not fixed this task**; flagged for follow-up RE, this doc's own
+Task 11 claim corrected here so it stops being cited as verified.
+
+**HUD LAYER — code-exact, oracle-pixel cross-check inconclusive.** The
+bottom-bar/panel/button rects (Task 11 pin above) are Ghidra-code-exact,
+not pixel-derived, so they carry their own evidence independent of any
+oracle screenshot. Attempted a pixel cross-check anyway and hit a blocker
+worth recording: **`13-battle-hud-selected-unit.png`'s four corners are
+pure black** (`(0,0,0)`), meaning this capture set includes OS window
+chrome (rounded corners at minimum) around the actual game content, not a
+clean crop of the 640×480 canvas — so `imageWidth/640, imageHeight/480` is
+NOT a safe per-shot scale (compounding Task 10.5's own non-uniform-scale
+warning). A minimap-window-based calibration attempt (the minimap's
+game-pixel rect is code-exact: `{300,40,242,177}` for BULL1's 80×55 map)
+found the minimap's right edge apparently flush with the oracle image's
+own right edge, which is geometrically inconsistent with a full 640-wide
+capture (there should be a further 98px of visible terrain to its right) —
+this calibration wasn't resolved this task. **Do not pixel-diff these
+oracle PNGs' HUD chrome against absolute coordinates without first solving
+each shot's true content bounding box** (a rounded-corner-aware crop
+detection, or another code-exact reference rect for calibration). Verdict:
+**MATCH (code-exact provenance, not newly pixel-verified)** — no evidence
+of a bug, but also no new pixel confirmation; the calibration blocker is
+itself the finding.
+
+**UNIT LAYER — untested this pass (blocked by the same camera-centring
+gap).** Composing a scene with a specific selected unit visible alongside
+oracle content requires knowing the true camera position, which Step 1
+could not pin down (see above). Task 9's draw-order/marker-offset logic is
+unchanged from its own Ghidra citations and dedicated unit tests
+(map_renderer_test.cpp) — no new evidence for or against it this task.
+Known, already-documented divergences (outline/VP-flag chrome absent,
+figurine/portrait/terrain-thumbnail art deferred) still apply and were not
+re-litigated.
+
+**No code changes made this task.** Every concrete lead (camera centring,
+selection logic, strength formula) needs either new Ghidra RE or a
+live-session observation before a safe fix — see `docs/superpowers/plans/
+2026-07-08-stage5-battle-rendering.md` Task 13 Step 2. Full test suite
+re-run clean (405/405) with a clean `git status` at the end of this
+session — nothing here changed engine or test code.
+
+**Large-scenario check (GETTY2H)**: no oracle capture exists for a
+large-map scenario despite the plan's Step 3-row-7 recommending one — the
+screenshot index (10–22 above) is BULL1-only; battlefield.md's "100×100-
+class map facts from the same session" line is a leftover pointer with no
+corresponding image. Rendered GETTY2H headlessly through the harness as a
+structural-only check (loads, scrolls, clamps without crashing) — no
+pixel oracle to diff against. Flag for the live session if a large-map
+capture is wanted before the PR.
+
 ## Open items for the fidelity pass
 
 - Exact panel/button rects: read off the screenshots at implementation time
@@ -482,8 +660,13 @@ left-click actions are Stage 6.
   this particular oracle image by eye needs BOTH axis scales computed
   separately (or better, cross-checked against the decoded asset directly
   via cwg2tool/a scratch PPM dump, not the oracle screenshot alone) — a
-  single "divide by 2" will misplace y-coordinates by a few percent. Other
-  oracle PNGs in this set haven't been checked for the same non-uniformity.
+  single "divide by 2" will misplace y-coordinates by a few percent.
+  **CORRECTION (Task 13 Step 1):** confirmed the same non-uniform-capture
+  problem hits the BATTLE screenshots too, worse than expected — see the
+  "HUD LAYER" finding above (black corners = window chrome in the capture,
+  not just non-uniform scale). Every oracle PNG in this set needs its true
+  content bounding box solved before pixel-level rect comparison, not just
+  its x/y scale.
 - `.OVW` thumbnail scaling: `BULL2H.OVW` decodes to 240x165, but the
   briefing's own map-thumbnail area measures ~148x160 in the oracle — the
   original likely scales the image down to fit; the port does not (blits at
@@ -495,8 +678,16 @@ left-click actions are Stage 6.
   `FUN_004497e0`/`FUN_00449950`-adjacent code loads that wasn't chased this
   task. The port draws a procedural arrow + plain "start" label instead of
   the real sprites.
-- Centring constants for Camera (`kCenterX/kCenterY`): derive from
-  13-*.png (selected unit hex vs screen position) during Task 5.
+- **Centring constants for Camera (`kCenterX`/`kCenterY`): STILL UNRESOLVED
+  after Task 13 Step 1 — see "CAMERA CENTRING" finding above.** Not a
+  simple constant; the original's initial-camera algorithm itself is in
+  question. Live-session probe needed (Step 2) before any fix.
+- **`BattleScreen::findFirstPlayerUnit()` selects the wrong unit — see
+  "SELECTION LOGIC" finding above.** Confirmed via the oracle; exact
+  original rule (HQ-class unit? something else?) not yet chased.
+- **Bottom-panel boxed strength number is NOT raw `.UDT` men — see
+  "STRENGTH NUMBER" finding above**, corrects this doc's own Task 11 claim.
+  Formula unknown; `battle_hud.cpp` still draws raw `men`.
 - Terrain stipple/dither patterns visible over open ground in several shots
   (e.g. 16/18): confirm whether that is map art (overlay tiles) or a wine
   rendering artifact — compare against our own TileSet render at Task 7.
@@ -505,5 +696,6 @@ left-click actions are Stage 6.
   group (flag + undo + zoom + end-turn), not a standalone element — see
   "Task 11 pin" above.
 - Briefing-screen BACK behavior; minimap toggle (can it be hidden?);
-  "Toggle the Menu Bar" effect (a Windows menu bar exists in battle?!) —
-  probe in the Task 13 live session.
+  "Toggle the Menu Bar" effect (a Windows menu bar exists in battle?!);
+  **no large-map (GETTY2H) oracle capture exists — probe/capture in the
+  Task 13 live session** if wanted before the PR.
