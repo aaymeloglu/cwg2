@@ -107,12 +107,32 @@ private:
 
 Placement buildPlacement(const std::vector<UnitRecord>& units);
 
+// A scenario's .MLB rows plus id -> text resolution, mirroring FUN_00412950's
+// per-hex label-id cache (docs/formats/mlb.md "Label placement on the map"):
+// a hex's own MapHex::labelId is looked up here at render time (Task 7),
+// rather than resolved once per hex at load like the original does — same
+// result, since the id space never changes after load.
+struct MapLabels {
+    std::vector<MapLabel> entries;
+    // nullptr if id doesn't resolve (the 99999 "no label" sentinel, or an id
+    // absent from this scenario's .MLB — never a crash, per every other
+    // resolution in this file).
+    const std::string* textForId(int id) const;
+
+private:
+    friend MapLabels buildMapLabels(std::vector<MapLabel>);
+    std::unordered_map<int, int> idToIndex_;
+};
+
+MapLabels buildMapLabels(std::vector<MapLabel> labels);
+
 struct ScenarioSet {
     ScenarioManifest manifest;
     ScenarioInfo info;  // .SCF (scenario)
     ScenarioMap map;
     Roster roster;
     Placement placement;
+    MapLabels labels;  // .MLB (manifest.maplabel)
 };
 
 // Enumerate scenarioDir() for .NSC manifests, loading each one's sibling .SCF.

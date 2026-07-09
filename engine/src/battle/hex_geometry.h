@@ -12,18 +12,23 @@ class Camera;
 // from state_SetMapScroll (004845f0); coordinate reader render_HexToScreen
 // (00484800).
 //
-// PARITY VERIFY: which column parity gets the +30 y-offset is NOT nailed down
-// by the decomp we have. render_HexToScreen only *reads* a precomputed
-// per-hex screenX/screenY (g_MapHexGrid +0x64/+0x68); the writer that lays
-// those out from (col,row) is unlocated (unitgfx.md Q5 "the per-hex
-// coordinate WRITER remains unlocated" / render.md same lead, both closed as
-// non-blocking since the layout is recomputable from these constants either
-// way). unitgfx.md's own prose is non-committal ("odd/even columns offset 30px
-// in y"). Per the Stage 5 plan's instruction to keep the plan's assumption
-// under ambiguity rather than guess the opposite: this implementation treats
-// ODD columns (col & 1 == 1) as the ones offset +30px lower. Task 13's
-// pixel-diff fidelity pass against the oracle captures is the source of
-// truth that will confirm or flip this.
+// PARITY CONFIRMED (Stage 5 Task 7 Step 6, empirical settlement): the decomp
+// alone doesn't pin which column parity gets the +30 y-offset (render_HexToScreen
+// only *reads* a precomputed per-hex screenX/screenY, g_MapHexGrid +0x64/+0x68;
+// the writer that lays those out from (col,row) is unlocated — unitgfx.md Q5 /
+// render.md, both closed as non-blocking since the layout is recomputable from
+// these constants either way — and unitgfx.md's own prose is non-committal,
+// "odd/even columns offset 30px in y"). Settled empirically instead: rendered
+// BULL1's real corpus terrain (MapRenderer, throwaway harness, not committed)
+// with this ODD-column formula and, separately, with a locally flipped
+// EVEN-column formula, at identical camera positions. The odd-column render
+// shows roads and field-patch boundaries flowing as continuous, coherent
+// shapes across column boundaries (matching how the hex art is authored to
+// tile); the flipped even-column render shows a visible sharp kink/discontinuity
+// in an otherwise-smooth road curve at a column boundary, and shifted field-
+// patch edges — the classic wrong-parity sawtooth artifact. ODD columns
+// (col & 1 == 1) getting +30px lower is therefore CONFIRMED, not just kept
+// under ambiguity; no code change from the prior assumption.
 struct HexGeometry {
     static constexpr int kCellW = 70, kCellH = 60;
     static constexpr int kXPitch = 53, kYHalf = 30;

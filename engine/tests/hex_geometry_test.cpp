@@ -9,8 +9,8 @@ TEST_CASE("hex absolute coordinates follow the 53/30 stagger") {
     REQUIRE(HexGeometry::absX(0) == 0);
     REQUIRE(HexGeometry::absX(1) == 53);
     REQUIRE(HexGeometry::absX(10) == 530);
-    // row pitch 60; odd columns offset by 30 (PARITY VERIFY in hex_geometry.h
-    // — keep in sync if Task 13's fidelity pass flips the parity read).
+    // row pitch 60; odd columns offset by 30 (PARITY CONFIRMED empirically,
+    // Stage 5 Task 7 Step 6 — see hex_geometry.h).
     REQUIRE(HexGeometry::absY(0, 0) == 0);
     REQUIRE(HexGeometry::absY(0, 1) == 60);
     REQUIRE(HexGeometry::absY(1, 0) == 30);
@@ -74,7 +74,7 @@ TEST_CASE("pixelToHex covers every viewport pixel, including the corners") {
     //
     // Deliberately NOT scrolled to (0,0): the map's true top edge is
     // genuinely jagged under strict 70x60 rectangle containment — half the
-    // columns (the ones offset +30, PARITY VERIFY above) don't have a cell
+    // columns (the ones offset +30, PARITY CONFIRMED above) don't have a cell
     // body until y=25, so a handful of pixels right at the map's physical
     // top-left corner have no covering rectangle at all. That's not a scan-
     // window bug (it reproduces with a naive full-map scan too); it's the

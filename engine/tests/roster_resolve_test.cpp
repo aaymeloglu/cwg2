@@ -152,6 +152,7 @@ fs::path buildFixture(const fs::path& root, const std::vector<TestUnit>& units,
     writeFile(root / "TEST.UDT", udt);
     writeFile(root / "TEST.LDR", ldrRow(7));
     writeFile(root / "TEST.ORG", orgRow(900));
+    writeFile(root / "TEST.MLB", "1\tTest Label\t\r\n");
 
     const fs::path manifestPath = root / "TEST.NSC";
     std::ofstream f(manifestPath, std::ios::binary);

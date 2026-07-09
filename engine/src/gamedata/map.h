@@ -21,7 +21,12 @@ struct MapHex {
     int u4 = 0;                // field 4 (7-digit bitfield-like values)
     int u5 = 0, u6 = 0, u7 = 0;             // fields 5-7
     std::vector<int> list8;                 // field 8
-    int u9 = 0;                             // field 9
+    // field 9: this hex's own .MLB label id (99999 = none). Resolved Stage 5
+    // Task 2: loader_ReadMhxHexGrid (00413d10) stores this raw value per hex;
+    // FUN_00412950 resolves it against g_MapLabels at load, and
+    // render_DrawMapLabel (004b72f0) draws the match at this hex's own screen
+    // position — see docs/formats/mlb.md "Label placement on the map".
+    int labelId = 0;
     std::vector<int> list10;                // field 10
     int u11 = 0, u12 = 0, u13 = 0, u14 = 0, u15 = 0, u16 = 0, u17 = 0;  // 11-17
     std::vector<int> list18;                // field 18

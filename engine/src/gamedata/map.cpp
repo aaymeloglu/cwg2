@@ -23,7 +23,7 @@ std::vector<MapHex> parseMapHexes(const uint8_t* data, size_t size, const std::s
         h.u6 = fieldInt(t, r, 6);
         h.u7 = fieldInt(t, r, 7);
         h.list8 = fieldIntList(t, r, 8);
-        h.u9 = fieldInt(t, r, 9);
+        h.labelId = fieldInt(t, r, 9);
         h.list10 = fieldIntList(t, r, 10);
         h.u11 = fieldInt(t, r, 11);
         h.u12 = fieldInt(t, r, 12);

@@ -121,6 +121,21 @@ const std::vector<int>& Placement::unitsAt(int col, int row) const {
     return it == unitsByHex_.end() ? kEmpty : it->second;
 }
 
+const std::string* MapLabels::textForId(int id) const {
+    const auto it = idToIndex_.find(id);
+    return it == idToIndex_.end() ? nullptr : &entries[it->second].text;
+}
+
+MapLabels buildMapLabels(std::vector<MapLabel> labels) {
+    MapLabels m;
+    m.entries = std::move(labels);
+    // First id wins on duplicates, the same tie-break every other id->index
+    // resolution in this file uses.
+    for (size_t i = 0; i < m.entries.size(); ++i)
+        m.idToIndex_.emplace(m.entries[i].id, static_cast<int>(i));
+    return m;
+}
+
 Placement buildPlacement(const std::vector<UnitRecord>& units) {
     static constexpr int kOffBoard = 99999;
     Placement p;
@@ -185,6 +200,7 @@ ScenarioSet loadScenarioSet(const GameDataPaths& paths,
     set.roster = resolveRoster(std::move(units), std::move(leaders), std::move(orgs), unitTypes,
                                weapons);
     set.placement = buildPlacement(set.roster.units);
+    set.labels = buildMapLabels(loadMapLabels(resolveSibling(dir, set.manifest.maplabel)));
     return set;
 }
 
