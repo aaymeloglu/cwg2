@@ -192,7 +192,7 @@ left-click actions are Stage 6.
 5. **Hex outlines** (blue/white/red) are part of unit rendering (Task 9);
    art source **resolved, Task 2**: sprites, not drawn hexagons —
    `render_DrawUnitOutline` (004b9990, friendly blue/white) and the analogous
-   red-enemy-outline call in `FUN_004b9420`; see re/notes/unitgfx.md gap 6.
+   red-enemy-outline call in `render_RedrawHexUnits (004b9420)`; see re/notes/unitgfx.md gap 6.
 6. **Stacked hexes draw both figures** (Task 9), offset vertically.
 7. **Two unit panels** (Confederate left, Union right) + button strip with
    the exact hint strings above (Task 11). Buttons draw, hints render on

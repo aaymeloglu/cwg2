@@ -576,7 +576,6 @@ address	name	subsystem	confidence	evidence
 004b84d0		render	probable	drldisp.c module assert (__FILE__ string ref in decomp); render cluster tag, not individually characterized
 004b8a20		render	probable	drldisp.c module assert (__FILE__ string ref in decomp); render cluster tag, not individually characterized
 004b8f20		render	probable	drldisp.c module assert (__FILE__ string ref in decomp); render cluster tag, not individually characterized
-004b9420		render	tentative	drldisp.c module span (between drldisp.c assert pins 004b8f20/004b9990); render cluster tag, not individually characterized
 004b9730		render	tentative	drldisp.c module span (between drldisp.c assert pins 004b8f20/004b9990); render cluster tag, not individually characterized
 004b9bc0		render	tentative	boundary zone between DRLDISP.C assert pin 004b9990 and ui_ButtonBar1WndProc (004bad20); one-hop callee/caller of render_PresentFrameRect (004548e0); inherited render tentative
 004baac0		render	tentative	boundary zone between DRLDISP.C assert pin 004b9990 and ui_ButtonBar1WndProc (004bad20); one-hop callee/caller of render_LoadMainScreen (004a1320); inherited render tentative

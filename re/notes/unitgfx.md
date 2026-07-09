@@ -185,7 +185,7 @@ render_RedrawDispatch (004c4d00, top redraw; g_ScenarioLoaded!=0)
    name/strength label call site was found in this draw chain.
 
 `sprite_DrawUnitSingle` (0045cc50, drlmove.c) is the single-unit variant used by
-the move-animation loop in `render_RedrawDispatch` (004c4d00); `FUN_004b9420`
+the move-animation loop in `render_RedrawDispatch` (004c4d00); `render_RedrawHexUnits (004b9420)`
 (drldisp.c) is a single-hex-plus-units redraw (callers
 0044a790/0044d4e0/0044d710/004c0320 — selection/hover refresh) and is also the
 site of the sibling **red selected-enemy** outline (frame 0xfb, gated on
@@ -255,11 +255,11 @@ coordinate WRITER remains unlocated** (as render.md already flagged).
 **Geometry constants** — `FUN_004a0250(1)` (full-zoom setup):
 | global | value | meaning |
 |---|---|---|
-| DAT_005f3994 | 0x46=70 | hex cell width |
-| DAT_005f3996 | 0x3c=60 | hex cell height |
-| DAT_005f399c | 0x35=53 | **x stagger** (pixel pitch per hex column) |
-| DAT_005f39a0 | 0x1e=30 | **y stagger** (half of 60; column-parity vertical offset & row half-pitch) |
-| DAT_005f3998 / 399a | 4 / 4 | viewport hex half-span (recomputed by 0049fde0) |
+| g_HexCellWidth (005f3994) | 0x46=70 | hex cell width |
+| g_HexCellHeight (005f3996) | 0x3c=60 | hex cell height |
+| g_HexStaggerX (005f399c) | 0x35=53 | **x stagger** (pixel pitch per hex column) |
+| g_HexStaggerY (005f39a0) | 0x1e=30 | **y stagger** (half of 60; column-parity vertical offset & row half-pitch) |
+| g_ViewportHalfSpanX/Y (005f3998/399a) | 4 / 4 | viewport hex half-span (recomputed by render_ClampViewport 0049fde0) |
 | g_ScnHeaderBlock / DAT_005f4ed4 | 0x32=50 | editor grid extent (50×50) |
 
 `render_ClampViewport` (0049fde0, LOADINFO.C) asserts `tile_info.x_stagger > 0`
@@ -270,30 +270,33 @@ row pitch 60px.
 
 **Scroll setter — `state_SetMapScroll(scrollCol, scrollRow)`** (004845f0):
 ```
-DAT_005e0688 = scrollCol ; DAT_005e068c = scrollRow          (camera hex pos)
-DAT_005f414c = 0x35*scrollCol - DAT_005f4520                 (x pixel scroll; 0x35→DAT_005acadc when half)
-DAT_005f4178 = 0x1e*scrollRow*2 - DAT_005e05e0               (y pixel scroll)
+g_CameraScrollCol = scrollCol ; g_CameraScrollRow = scrollRow      (camera hex pos)
+g_ScrollPixelX = 0x35*scrollCol - g_ScrollCenterX                  (x pixel scroll; 0x35→DAT_005acadc when half)
+g_ScrollPixelY = 0x1e*scrollRow*2 - g_ScrollCenterY                (y pixel scroll)
 ```
-`DAT_005f4520` / `DAT_005e05e0` are the x / y centring offsets.
+`g_ScrollCenterX` (005f4520) / `g_ScrollCenterY` (005e05e0) are the x / y
+centring offsets.
 
 **Coordinate reader — `render_HexToScreen(col,row,&sx,&sy)`** (00484800, used
 by every draw):
 ```
 if g_ScenarioLoaded:                                  // live 100×100 map
-  sx = g_MapHexGrid[col*100+row].screenX - DAT_005f414c - 5
-  sy = g_MapHexGrid[col*100+row].screenY - (0x1e*DAT_005e068c*2 - DAT_005e05e0) - 5
+  sx = g_MapHexGrid[col*100+row].screenX - g_ScrollPixelX - 5
+  sy = g_MapHexGrid[col*100+row].screenY - (0x1e*g_CameraScrollRow*2 - g_ScrollCenterY) - 5
 else:                                                 // editor 50×50 grid
-  sx = DAT_005e1760[(col*50+row)*7]   - DAT_005f414c
+  sx = DAT_005e1760[(col*50+row)*7]   - g_ScrollPixelX
   sy = DAT_005e1764[(col*50+row)*7]   - (same y term)
 ```
 i.e. per-hex **absolute** pixel coords are precomputed and stored at hex `+0x64`
 (screenX) / `+0x68` (screenY) in `g_MapHexGrid` (006363a4/a8); the reader just
-subtracts the current pixel scroll (`DAT_005f414c` x, `DAT_005f4178`-equivalent y)
-and a fixed **-5** sprite-origin bias that centres the 70-wide cell over the 53-px
-column. `render_HexIdSplit` (00484700) is the trivial hexId→(col,row) =
-(id/100, id%100) — a second, render-lane-only compiled instance of the same
-math as the already-named `util_HexIdToColRow` (00475530). `FUN_004848c0`
-(called from 004c4d00 / 00452c60) is the editor-grid coord twin.
+subtracts the current pixel scroll (`g_ScrollPixelX` (005f414c) x;
+`g_ScrollPixelY` (005f4178)-equivalent y, recomputed rather than read directly
+— see the g_ScrollPixelY globals.d row) and a fixed **-5** sprite-origin bias
+that centres the 70-wide cell over the 53-px column. `render_HexIdSplit`
+(00484700) is the trivial hexId→(col,row) = (id/100, id%100) — a second,
+render-lane-only compiled instance of the same math as the already-named
+`util_HexIdToColRow` (00475530). `FUN_004848c0` (called from 004c4d00 /
+00452c60) is the editor-grid coord twin.
 
 **Inverse (pixel→hex) — `input_PixelToHex`** (004748d0, drlsupp.c): given a
 pixel, scans the visible hex window (`screenX`/`screenY` +scroll, cell-rect
@@ -386,7 +389,7 @@ All PBM 8-bit indexed, 256-color:
    friendly at-rest (blue, frame `-4`) / selected (white, frame `-1`) outline
    from sheet `DAT_005f4e90`/half `DAT_005acde0` (pixel table
    `DAT_005812f0`) via `sprite_PutSpriteClipped`. The red selected-enemy
-   outline (frame `0xfb`) is the analogous call in `FUN_004b9420` (live
+   outline (frame `0xfb`) is the analogous call in `render_RedrawHexUnits (004b9420)` (live
    single-hex-plus-units refresh), gated on `g_CurrentPhase` in
    {0x3a2,0x3a3} and hex == `DAT_005f2910` (the selected/target hex). Art
    source: an unnamed small UI-overlay sheet (loaded by `FUN_00454970` into
