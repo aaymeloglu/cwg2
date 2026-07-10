@@ -108,6 +108,88 @@ int resolveSideArg(int argc, char** argv) {
     return 0;
 }
 
+// --screenshot <path.ppm>: the standard self-verification tool for battle-
+// rendering fidelity work (composes with --scenario/--side). Empty if not
+// given.
+std::string resolveScreenshotArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) return argv[i + 1];
+    return {};
+}
+
+// Dumps fb through the master palette as a binary PPM (P6) -- no SDL surface
+// needed, so --screenshot mode never has to touch SDL at all (see its own
+// call site: the whole point is running in environments with no real display,
+// and even the dummy video driver is one dependency fewer to worry about).
+// Caller must have already applied the live palette (ctx.palette.applyTo(fb))
+// so fb.palette() reflects the current screen's colors.
+void writePpm(const IndexedFramebuffer& fb, const std::string& path) {
+    std::FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) throw std::runtime_error("cwg2: could not open " + path + " for writing");
+    std::fprintf(f, "P6\n%d %d\n255\n", IndexedFramebuffer::kWidth, IndexedFramebuffer::kHeight);
+    for (int y = 0; y < IndexedFramebuffer::kHeight; ++y) {
+        for (int x = 0; x < IndexedFramebuffer::kWidth; ++x) {
+            const Color c = fb.palette(fb.pixel(x, y));
+            const uint8_t rgb[3] = {c.r, c.g, c.b};
+            std::fwrite(rgb, 1, 3, f);
+        }
+    }
+    std::fclose(f);
+}
+
+// Headless dev flag: boot straight into the battle screen with no SDL
+// subsystem at all (BattleScreen and everything it touches is SDL-free —
+// only the interactive main loop below needs a window/renderer/audio
+// device), dismiss the turn-open modal the same way a real Enter keypress
+// would, render a few frames so enter()'s camera/HUD state settles, and dump
+// the framebuffer. Exits 0 on success so it's script-friendly (a CI
+// self-check, or an agent's own fidelity-review loop) without ever opening a
+// window.
+int runScreenshotMode(const fs::path& root, BattleModel model, const std::string& outPath) {
+    AppContext ctx;
+    ctx.paths = GameDataPaths{root};
+
+    auto fontSheet = cwg2::loadLbm(ctx.paths.picsDir() / "FONTS.LBM");
+    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, cwg2::kMenuFontSpec));
+    ctx.smallFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, cwg2::kSmallFontSpec));
+    // No cursor, no renderer, no music, no prefs — none of BattleScreen's own
+    // render/update path dereferences these unconditionally (they're all
+    // guarded the same way the real main loop's absence-tolerant paths are).
+
+    ctx.pendingBattle = std::make_unique<BattleModel>(std::move(model));
+
+    ScreenManager screens([&ctx](GamePhase p) -> std::unique_ptr<Screen> {
+        if (p == GamePhase::Battle && ctx.pendingBattle) {
+            BattleModel m = std::move(*ctx.pendingBattle);
+            ctx.pendingBattle.reset();
+            return std::make_unique<BattleScreen>(std::move(m));
+        }
+        return nullptr;
+    });
+    ctx.screens = &screens;
+    screens.requestPhase(GamePhase::Battle);
+    screens.applyPending(ctx);  // BattleScreen::enter() -- opens the turn modal
+
+    // Dismiss the turn-open modal exactly like a real Enter keypress
+    // (notice.h: "Escape/Enter/Space close the box") -- this is what selects
+    // the player's first at-start unit and fills the HUD panel/minimap dots.
+    screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+
+    IndexedFramebuffer fb;
+    // A few settle frames (enter()'s own camera-centering already happened,
+    // but this matches the real loop's steady-state render path exactly
+    // rather than special-casing a single render() call).
+    for (int i = 0; i < 3; ++i) {
+        screens.update(ctx, 1.0 / 30.0);
+        screens.applyPending(ctx);
+        screens.render(ctx, fb);
+    }
+    ctx.palette.applyTo(fb);
+    writePpm(fb, outPath);
+    std::fprintf(stderr, "wrote %s\n", outPath.c_str());
+    return 0;
+}
+
 // Case-insensitive .NSC lookup by stem in scenarioDir() — the shipped files
 // are uppercase, but the flag value shouldn't have to match case exactly
 // (game_set.cpp's resolveSibling does the same tolerance for manifest
@@ -216,6 +298,20 @@ int main(int argc, char** argv) {
         } catch (const std::exception& e) {
             std::fprintf(stderr, "cwg2: %s\n", e.what());
             return 2;
+        }
+    }
+
+    const std::string screenshotPath = resolveScreenshotArg(argc, argv);
+    if (!screenshotPath.empty()) {
+        if (!pendingBattle) {
+            std::fprintf(stderr, "cwg2: --screenshot requires --scenario <stem>\n");
+            return 2;
+        }
+        try {
+            return runScreenshotMode(root, std::move(*pendingBattle), screenshotPath);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "fatal: %s\n", e.what());
+            return 1;
         }
     }
 
