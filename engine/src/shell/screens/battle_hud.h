@@ -7,6 +7,7 @@
 #include "assets/indexed_image.h"
 #include "battle/battle_model.h"
 #include "battle/camera.h"
+#include "battle/tile_set.h"
 #include "gamedata/gamedata_paths.h"
 #include "shell/screen.h"
 #include "ui/widget.h"
@@ -60,17 +61,21 @@ int displayedStrength(const UnitRecord& u);
 // rifle/ammo number (no UDT field pinned) -- FUN_0049afd0's own sub-draws for
 // these bottom out several more call layers deep (FUN_0049ba10/0049c080/
 // 0049d120/0049b890, each branching on unit type) than this task's budget
-// chased. Also deferred: the g_CurrentPlayer==1 (Union turn) button-strip
-// REORDER that ui_RegisterUiWindows' own record table specifies (TurnDisplay
-// swaps to the left, ButtonBar1/2 to the right) -- this port renders the
-// Confederate-turn layout unconditionally for both sides; see battle_hud.cpp
-// for why the reorder isn't a contained change with the art currently
-// identified. The minimap's terrain layer is a flat placeholder fill, not
-// per-hex art, for the same reason (TileSet exposes no per-tile average-color
-// accessor yet) -- but WHICH approach the original uses (procedural per-hex,
-// not an .OVW blit) is resolved: DRLOverviewWindowClass's own CreateWindow
-// record sizes itself from the map's hex count (mapCols*3+2 x mapRows*3+12),
-// which only makes sense for a per-hex render.
+// chased.
+//
+// RESOLVED (Task 13 live-session round 2): the g_CurrentPlayer==1 (Union
+// turn) button-strip REORDER ui_RegisterUiWindows' own record table
+// specifies (TurnDisplay swaps to the left, ButtonBar1/2 to the right) is now
+// implemented -- setCurrentSide() drives both the visual sub-blit
+// composition and the hit-test rects (buttonRect(index, side)); see
+// battle_hud.cpp's "Button strip: side-mirrored composition" citation for how
+// the two content blocks (SCRNPART.LBM has no ready-made mirrored row) get
+// relocated per side. The minimap's terrain layer is likewise now a real
+// per-hex render (attachTileSet()), not a flat placeholder fill -- see
+// tile_set.h's own "minimap's own THIRD... cell size" citation for the
+// extraction mechanism DRLOverviewWindowClass's own CreateWindow record
+// (sizing itself from the map's hex count, mapCols*3+2 x mapRows*3+12)
+// already pointed at.
 class BattleHud {
 public:
     BattleHud() = default;
@@ -79,6 +84,27 @@ public:
     // (BattleScreen::hudBackground_ precedent) -- a missing sheet means a
     // flat-fill fallback, never a blocked screen.
     void load(const GameDataPaths& paths);
+
+    // Borrowed, not owned -- same lifetime contract as MapRenderer's own
+    // tile-set reference (map_renderer.h): the caller (BattleScreen) must
+    // keep the TileSet alive at least as long as this BattleHud. Optional:
+    // nullptr (the default) means the minimap terrain draws its own flat-fill
+    // fallback, matching every other "best-effort art" degrade in this file.
+    // Enables the minimap's real per-hex terrain render (tile_set.h's
+    // minimapCellForTileId).
+    void attachTileSet(const TileSet* tiles) { tiles_ = tiles; }
+
+    // Which side is currently taking its turn (model.playerSide -- Stage 5
+    // has no AI turns yet, so "current player" == the human's own side the
+    // whole session). Drives BOTH the button strip's visual composition and
+    // its hit-test rects (buttonRect(index, side)) -- see battle_hud.cpp's
+    // "Button strip: side-mirrored composition" citation. Call once, from
+    // BattleScreen::enter() (the side never changes mid-screen today);
+    // defaults to 0 (Confederate) so a caller that never calls this gets the
+    // same layout the port always rendered before this existed.
+    void setCurrentSide(int side) {
+        if (side == 0 || side == 1) currentSide_ = side;
+    }
 
     // Positions the floating minimap window for a mapCols x mapRows map
     // (DRLOverviewWindowClass's own record: x=300,y=40 fixed;
@@ -131,7 +157,15 @@ public:
     // ui_ButtonBar1WndProc's (004bad20) own icon-draw offsets (+3/+40/+77,
     // spacing 37, matching BB1's 3-button/111px-wide record exactly).
     static constexpr int kButtonCount = 9;
-    static Rect buttonRect(int index);
+    // `side` selects which of the two mirrored layouts (0 = Confederate:
+    // ButtonBar groups left, TurnDisplay group right; 1 = Union: reversed --
+    // see battle_hud.cpp's own citation) the semantic button at `index`
+    // currently occupies on screen; `index`'s own meaning (which physical
+    // button it is) does NOT change with side. Defaults to 0 so every
+    // pre-existing call site (including static-only test call sites with no
+    // BattleHud instance to read currentSide_ from) keeps compiling as the
+    // Confederate layout, unchanged.
+    static Rect buttonRect(int index, int side = 0);
     static const char* buttonHint(int index);  // nullptr for index 5 (the flag)
 
     // DRLOverviewWindowClass's own per-hex scale (ui_RegisterUiWindows) and
@@ -177,6 +211,8 @@ private:
 
     bool sheetLoaded_ = false;
     IndexedImage sheet_;  // SCRNPART.LBM
+    const TileSet* tiles_ = nullptr;  // borrowed; see attachTileSet()
+    int currentSide_ = 0;             // see setCurrentSide()
 
     std::array<std::optional<int>, 2> lastSelected_{};
     std::string mapHint_;

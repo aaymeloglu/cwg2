@@ -68,52 +68,65 @@ constexpr int kBarH = 480 - kBarY;       // panels + button row + wood margin
 // 0x4a=74), y identical to Unit1's.
 constexpr int kPanelW = 320;
 
-// Button-strip row: y = DAT_005f4de8 + 0x1b5 = 437 (the LATER of two
-// assignments to the same field in ui_RegisterUiWindows -- 0x1ba is
-// overwritten by 0x1b5 for every one of ButtonBar1/ButtonBar2/MessageBar/
-// TurnDisplay, so 0x1b5 is the one that sticks). Height taken from the real
-// SCRNPART.LBM pixel data (see kStripSrcY below), not a further decomp hop.
-constexpr int kButtonStripY = 437;
+// Button-strip row Y: RE-DERIVED against the oracle captures (Task 13 live-
+// session round 2, 23/24/27/28-*.png) -- the strip's bottom edge touches
+// y=479 (flush with the screen bottom; wood fills the panel-to-strip gap
+// above it, NOT below the strip), not y=437+22=459 the prior
+// `DAT_005f4de8+0x1b5=437` decompiled read produced. That literal disassembly
+// value is presumably keyed off a different reference point (e.g. the parent
+// bar window's own coordinate space before a further child-window offset this
+// port never chased) than the sub-blit destination used here; kept as a
+// citation, not re-derived from scratch, since the capture evidence is
+// authoritative for this port's actual pixel output. Height (22px) is
+// unaffected -- still the real SCRNPART.LBM pixel data (kStripSrcY below).
 constexpr int kButtonStripH = 22;
+constexpr int kScreenH = 480;
+constexpr int kButtonStripY = kScreenH - kButtonStripH;  // 458
 
-// Button x-spans, CODE-EXACT for g_CurrentPlayer==0 (Stage 5 has no AI turns
-// yet, so "current player" == model.playerSide's own turn): ButtonBar1
-// x=3,w=0x6f=111 (3 buttons; ui_ButtonBar1WndProc's 0x503 repaint handler
-// draws its icons at +3/+0x28/+0x4d = +3/+40/+77, spacing 37 -- confirms 3
-// buttons, not 5, in this window); ButtonBar2 x=114,w=0x50=80 (2 buttons,
-// ~40px each); MessageBar x=194,w=0x101=257; TurnDisplay x=451,w=0xc2=194.
-// TurnDisplay's own 194px was initially a puzzle (too wide for "just a
-// flag") until cross-checked against SCRNPART.LBM's own pre-composed
-// button-strip row (rows 418-439 of the sheet): it packs flag+undo+icon+
-// "turn" as ONE contiguous group -- resolving battlefield.md's open "flag
-// plate's exact role" question: TurnDisplayClass draws the flag AND the
-// undo/zoom/end-turn trio as one 4-slot group, not the flag alone.
-constexpr Rect kBB1[3] = {{3, kButtonStripY, 37, kButtonStripH},
-                          {40, kButtonStripY, 37, kButtonStripH},
-                          {77, kButtonStripY, 37, kButtonStripH}};
-constexpr Rect kBB2[2] = {{114, kButtonStripY, 40, kButtonStripH},
-                          {154, kButtonStripY, 40, kButtonStripH}};
+// Button x-spans, CODE-EXACT for g_CurrentPlayer==0 (Confederate; Stage 5 has
+// no AI turns yet, so "current player" == model.playerSide's own turn):
+// ButtonBar1 x=3,w=0x6f=111 (3 buttons; ui_ButtonBar1WndProc's 0x503 repaint
+// handler draws its icons at +3/+0x28/+0x4d = +3/+40/+77, spacing 37 --
+// confirms 3 buttons, not 5, in this window); ButtonBar2 x=114,w=0x50=80 (2
+// buttons, ~40px each); MessageBar x=194,w=0x101=257; TurnDisplay
+// x=451,w=0xc2=194. TurnDisplay's own 194px was initially a puzzle (too wide
+// for "just a flag") until cross-checked against SCRNPART.LBM's own
+// pre-composed button-strip row (rows 418-439 of the sheet): it packs
+// flag+undo+icon+"turn" as ONE contiguous group -- resolving battlefield.md's
+// open "flag plate's exact role" question: TurnDisplayClass draws the flag
+// AND the undo/zoom/end-turn trio as one 4-slot group, not the flag alone.
+constexpr Rect kBB1Confed[3] = {{3, kButtonStripY, 37, kButtonStripH},
+                                {40, kButtonStripY, 37, kButtonStripH},
+                                {77, kButtonStripY, 37, kButtonStripH}};
+constexpr Rect kBB2Confed[2] = {{114, kButtonStripY, 40, kButtonStripH},
+                                {154, kButtonStripY, 40, kButtonStripH}};
 constexpr Rect kMessage{194, kButtonStripY, 257, kButtonStripH};
-constexpr Rect kTurnGroup[4] = {{451, kButtonStripY, 48, kButtonStripH},
-                                {499, kButtonStripY, 48, kButtonStripH},
-                                {547, kButtonStripY, 48, kButtonStripH},
-                                {595, kButtonStripY, 50, kButtonStripH}};
+constexpr Rect kTurnConfed[4] = {{451, kButtonStripY, 48, kButtonStripH},
+                                 {499, kButtonStripY, 48, kButtonStripH},
+                                 {547, kButtonStripY, 48, kButtonStripH},
+                                 {595, kButtonStripY, 50, kButtonStripH}};
 
-// KNOWN, NOT IMPLEMENTED DIVERGENCE: the above is g_CurrentPlayer==0's
-// (Confederate turn's) x-order only. ui_RegisterUiWindows' g_CurrentPlayer==1
-// branch (the `else` half of the same switch case) REORDERS the whole strip
-// -- a structural mirror, not a recolor: TurnDisplay moves to x=3,w=0xbf=191;
-// MessageBar stays at x=194 (only its width nudges 257->256, noise);
-// ButtonBar1 moves to x=450,w=111 (same width, same 3 buttons); ButtonBar2
-// moves to x=561,w=80. Reproducing this needs the button-strip's icon-bearing
-// art relocated along with the rects -- SCRNPART.LBM's own two candidate
-// source rows are NOT a ready-made side-mirror for it (see kStripSrcY's
-// citation below), and decomposing the row into per-group sub-blits with
-// confidence wasn't done this task. Union is reachable today (the select
-// screen's flag), so this is a real, live gap, not a hypothetical one --
-// Task 13 should either chase the sub-blit split or confirm a different art
-// source. This port renders the g_CurrentPlayer==0 layout unconditionally,
-// for both sides.
+// RESOLVED (Task 13 live-session round 2, capture-proven both sides:
+// 23/27-*.png Confederate, 24-*.png Union). ui_RegisterUiWindows'
+// g_CurrentPlayer==1 branch (the `else` half of the same switch case)
+// REORDERS the whole strip -- a structural mirror, not a recolor:
+// TurnDisplay moves to x=3,w=0xbf=191; MessageBar stays at x=194 (only its
+// width nudges 257->256, noise -- kept at 257 both sides); ButtonBar1 moves
+// to x=450,w=111 (same width, same 3 buttons); ButtonBar2 moves to x=561,
+// w=80. This port's own sub-button spacing within the relocated TurnDisplay
+// group (below) is NOT shard-derived -- only its total x/w is -- so it
+// reuses the Confederate group's own per-button widths (48/48/48/50) shifted
+// to the new start x; a few px of hover-hint imprecision at the group's own
+// tail end is inert (no visible art there to mis-highlight).
+constexpr Rect kBB1Union[3] = {{450, kButtonStripY, 37, kButtonStripH},
+                               {487, kButtonStripY, 37, kButtonStripH},
+                               {524, kButtonStripY, 37, kButtonStripH}};
+constexpr Rect kBB2Union[2] = {{561, kButtonStripY, 40, kButtonStripH},
+                               {601, kButtonStripY, 40, kButtonStripH}};
+constexpr Rect kTurnUnion[4] = {{3, kButtonStripY, 48, kButtonStripH},
+                                {51, kButtonStripY, 48, kButtonStripH},
+                                {99, kButtonStripY, 48, kButtonStripH},
+                                {147, kButtonStripY, 50, kButtonStripH}};
 
 // battlefield.md's verbatim hint table; index 5 (the flag) has none.
 constexpr const char* kHints[BattleHud::kButtonCount] = {
@@ -183,10 +196,39 @@ Rect offsetBy(const Rect& r, int dx, int dy) { return {r.x + dx, r.y + dy, r.w, 
 // mirror would move the flag/TurnDisplay group too (see the Union-reorder
 // note above), which this diff rules out; the real explanation (a UI toggle
 // state -- menu-bar shown/hidden is the leading candidate, given
-// DAT_005f4de8's own role above, but not confirmed) wasn't chased. This port
-// uses row 1 (y=418) unconditionally, for both sides -- Task 13 should
-// confirm what row 2 actually represents before using it for anything.
+// DAT_005f4de8's own role above, but not confirmed) wasn't chased. Row 2
+// (y=450) is unused, still unconfirmed.
+//
+// Row 1 (y=418) turns out, once actually SCREENSHOT-compared against both
+// oracle sides (Task 13 live-session round 2), to be pre-composed for the
+// g_CurrentPlayer==1 (UNION) arrangement, not g_CurrentPlayer==0 as this
+// port previously assumed: a column scan (any pixel with b>3 or g>55 --
+// SCRNPART's wood texture is a pure R/G ramp with b==0 throughout) finds
+// exactly two non-wood blocks in the row, x=3..190 (flag+undo+zoom+turn) and
+// x=452..633 (BB1+BB2's 5 icons) -- i.e. TurnDisplay already sits on the
+// LEFT and ButtonBar on the RIGHT in the shipped art, matching the Union
+// layout's own x/w numbers above, not the Confederate ones. So blitting this
+// row unconditionally (the pre-round-2 code) was rendering the UNION strip
+// for BOTH sides -- correct by accident for Union, backwards for Confederate
+// (the live-session's own "renders the OPPOSITE for Confederate" finding).
+// SCRNPART.LBM has no ready-made mirror for the Confederate arrangement (see
+// the byte-diff note above), so this port composes it itself: two sub-blits
+// of the SAME two source blocks, swapped into whichever destination slot
+// (left at x=3, right at x=450 -- picked to exactly span 640px combined:
+// 3+190=193, 450+190=640) the current side's layout wants. For Union this
+// reduces to "blit both blocks back to their own source x" -- i.e. behaves
+// exactly like the old unconditional full-row blit, so nothing visually
+// changes on that side.
 constexpr int kStripSrcY = 418;
+constexpr int kStripBlockW = 190;
+// Padded 1-2px past the measured content on each side (content only, not
+// hit-testing -- see kBB1Union/kTurnUnion above for the real button rects):
+// harmless, since the padding is more of the same wood texture in both the
+// source and every destination slot.
+constexpr Rect kTurnGroupSrc{2, kStripSrcY, kStripBlockW, kButtonStripH};
+constexpr Rect kBbGroupSrc{450, kStripSrcY, kStripBlockW, kButtonStripH};
+constexpr int kLeftSlotX = 3;
+constexpr int kRightSlotX = 450;
 
 // Panel body background art (fidelity fix, live-session finding #2: "unit
 // panel body is a solid maroon fill instead of real art"). Pixel-dumped
@@ -208,7 +250,11 @@ constexpr int kPanelBgSrcY = 0;
 // makes every other screen in this codebase either blit real art or reuse
 // Win95Style's already-resolved indices.
 constexpr uint8_t kWoodFillIndex = 200;    // panel background FALLBACK only (sheet failed to load) -- a background wood pixel, same family kPanelBgSrcY's real art itself samples to
-constexpr uint8_t kTerrainFillIndex = 80;  // minimap flat terrain placeholder (a grass-thumbnail pixel)
+// Minimap terrain FALLBACK only (no TileSet attached, or a given hex's tile
+// id doesn't resolve) -- real per-hex terrain now draws via
+// TileSet::minimapCellForTileId when attachTileSet() has been called (a
+// grass-thumbnail pixel, same role kWoodFillIndex plays for the bar above).
+constexpr uint8_t kTerrainFillIndex = 80;
 constexpr uint8_t kRedDotIndex = 135;      // pure red (a Confederate flag-icon pixel)
 constexpr uint8_t kBlueDotIndex = 149;     // a Union-blue flag-icon pixel
 constexpr uint8_t kViewportInk = 255;      // white
@@ -268,11 +314,12 @@ Rect BattleHud::panelRect(int side) { return {side == 0 ? 0 : kPanelW, kBarY, kP
 
 Rect BattleHud::messageRect() { return kMessage; }
 
-Rect BattleHud::buttonRect(int index) {
-    if (index >= 0 && index < 3) return kBB1[index];
-    if (index >= 3 && index < 5) return kBB2[index - 3];
-    if (index == 5) return kTurnGroup[0];
-    if (index >= 6 && index < 9) return kTurnGroup[index - 5];
+Rect BattleHud::buttonRect(int index, int side) {
+    const bool union_ = side == 1;
+    if (index >= 0 && index < 3) return union_ ? kBB1Union[index] : kBB1Confed[index];
+    if (index >= 3 && index < 5) return union_ ? kBB2Union[index - 3] : kBB2Confed[index - 3];
+    if (index == 5) return union_ ? kTurnUnion[0] : kTurnConfed[0];
+    if (index >= 6 && index < 9) return union_ ? kTurnUnion[index - 5] : kTurnConfed[index - 5];
     return {};
 }
 
@@ -311,7 +358,7 @@ Rect BattleHud::clampedMinimapRect(int x, int y) const {
 
 int BattleHud::hoverButtonIndex() const {
     for (int i = 0; i < kButtonCount; ++i)
-        if (buttonRect(i).contains(hoverX_, hoverY_)) return i;
+        if (buttonRect(i, currentSide_).contains(hoverX_, hoverY_)) return i;
     return -1;
 }
 
@@ -395,12 +442,18 @@ void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleMode
         fillRect(fb, bar.x, bar.y, bar.w, bar.h, kWoodFillIndex);
     }
 
-    // Button strip: the real pre-composed SCRNPART.LBM row, g_CurrentPlayer==0
-    // layout only for both sides (see the Union-reorder note and kStripSrcY's
-    // citation above); the bar background fill just above already covers the
+    // Button strip: side-mirrored composition (see the kTurnGroupSrc/
+    // kBbGroupSrc citation above) -- two sub-blits of the same two source
+    // blocks, swapped into the left/right destination slot per
+    // currentSide_. The bar background fill just above already covers the
     // sheet-didn't-load case for this row too.
     if (sheetLoaded_) {
-        blitImageRect(fb, sheet_, 0, kStripSrcY, 640, kButtonStripH, 0, kButtonStripY);
+        const int turnDestX = currentSide_ == 1 ? kLeftSlotX : kRightSlotX;
+        const int bbDestX = currentSide_ == 1 ? kRightSlotX : kLeftSlotX;
+        blitImageRect(fb, sheet_, kTurnGroupSrc.x, kTurnGroupSrc.y, kTurnGroupSrc.w, kTurnGroupSrc.h,
+                     turnDestX, kButtonStripY);
+        blitImageRect(fb, sheet_, kBbGroupSrc.x, kBbGroupSrc.y, kBbGroupSrc.w, kBbGroupSrc.h, bbDestX,
+                     kButtonStripY);
     }
 
     const FontAtlas* font = ctx.smallFont.get();       // black-ink digits (FONTS.LBM kSmallFontSpec)
@@ -505,7 +558,41 @@ void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleMode
     }
 
     const Rect content = minimapContentRect();
+    // Flat fallback FIRST (kTerrainFillIndex's own citation) -- real per-hex
+    // terrain, where attachTileSet() gave us a TileSet and a given hex's tile
+    // resolves, draws on top of it below, the same "background fill, real
+    // content layers over it" pattern the bar background uses above.
     fillRect(fb, content.x, content.y, content.w, content.h, kTerrainFillIndex);
+
+    // Real minimap terrain: tile_set.h's own citation on minimapCellForTileId
+    // -- battlefield.md's pinned FUN_00431da0 walks every hex and draws the
+    // BASE tile, then its up-to-4 overlay tiles (list3, 99999 sentinel
+    // skipped), all at the minimap's 3px/hex pitch; terrain-MOD cells are NOT
+    // part of that walk, so ModifierCells gets no minimap tier here, matching
+    // the pin. Storage is column-major (`col*mapRows_ + row` -- same indexing
+    // MapRenderer's renderTerrain uses, corpus_gamedata_test.cpp's own
+    // orientation check). Whole map, not just the camera's visible window --
+    // this is a thumbnail of everything, unlike the main map's viewport-
+    // limited sweep.
+    if (tiles_) {
+        static constexpr int kNoOverlayId = 99999;  // .MHX list3 sentinel (mhx.md field 3)
+        for (int col = 0; col < mapCols_; ++col) {
+            for (int row = 0; row < mapRows_; ++row) {
+                const MapHex& hex = model.set.map.hexes[size_t(col) * size_t(mapRows_) + size_t(row)];
+                const int dx = content.x + col * kMinimapHexPx;
+                const int dy = content.y + row * kMinimapHexPx;
+                if (const auto base = tiles_->minimapCellForTileId(hex.tileId))
+                    blitImageRect(fb, *base->sheet, base->srcX, base->srcY, base->w, base->h, dx, dy,
+                                 /*colorKey0=*/true);
+                for (const int overlayId : hex.list3) {
+                    if (overlayId == kNoOverlayId) continue;
+                    if (const auto overlay = tiles_->minimapCellForTileId(overlayId))
+                        blitImageRect(fb, *overlay->sheet, overlay->srcX, overlay->srcY, overlay->w,
+                                     overlay->h, dx, dy, /*colorKey0=*/true);
+                }
+            }
+        }
+    }
 
     for (const UnitRecord& u : model.set.roster.units) {
         static constexpr int kOffBoard = 99999;

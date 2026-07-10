@@ -265,6 +265,13 @@ void BattleScreen::enter(AppContext& ctx) {
         // fill fallback, never a blocked screen -- see battle_hud.h).
         hud_.load(ctx.paths);
         hud_.resetMinimap(model_.set.map.info.xsize, model_.set.map.info.ysize);
+        // Task 13 live-session round 2: side-mirrored button strip
+        // (battle_hud.h's setCurrentSide citation) and the minimap's real
+        // per-hex terrain (attachTileSet -- tiles_ is already loaded above
+        // and, per this class's own lifetime-contract comment, outlives this
+        // screen's hud_ member).
+        hud_.setCurrentSide(model_.playerSide);
+        hud_.attachTileSet(&tiles_);
 
         // Music: SPREAD/MUSIC.TXT's cue sheet (screen_manager.cpp's
         // phaseMusic reads the same file the same way -- a compile-time-read,
@@ -463,7 +470,17 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     fb.clear(0);
 
     if (camera_ && renderer_) {
-        renderer_->renderTerrain(fb, *camera_, model_, ctx.smallFont.get());
+        // Task 13 live-session round 2 fidelity fix: map labels ("Lookout
+        // Hill", "Chambersburg Pike", ...) are SOLID GOLD in the oracle
+        // captures (23/27/28-*.png), not black-with-gold-highlight -- i.e.
+        // the menu font's ink (battle_hud.cpp's own two-ink-region citation:
+        // kMenuFontSpec is baked solid gold, kSmallFontSpec black+gold),
+        // matching menuFont's use for the HUD's own leader/org names and
+        // message strip, not smallFont's use for panel digits. render_Draw-
+        // MapLabel (004b72f0) doesn't name which font/ink it selects in the
+        // shard chased so far, so this is matched to the capture rather than
+        // a further decompile hop.
+        renderer_->renderTerrain(fb, *camera_, model_, ctx.menuFont.get());
         renderer_->renderUnits(fb, *camera_, model_);
     }
 

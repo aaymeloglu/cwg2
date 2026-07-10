@@ -15,8 +15,10 @@
 
 #include "battle/battle_model.h"
 #include "battle/camera.h"
+#include "battle/tile_set.h"
 #include "gamedata/game_set.h"
 #include "gamedata/roster.h"
+#include "gamedata/tileinfo.h"
 #include "platform/framebuffer.h"
 #include "shell/screens/battle_hud.h"
 #include "shell_test_util.h"
@@ -28,16 +30,21 @@ using cwg2::test::TempDir;
 
 namespace {
 
-// SCRNPART.LBM, synthetic: a 640x480 uncompressed PBM whose button-strip
-// source rows are each filled with a distinct, easy-to-assert index --
-// battle_hud.cpp's kStripSrcY = {418, 450} (pixel-dumped off the real sheet,
-// see that file's citation) is what BattleHud::render blits from, so this
-// fixture marks exactly those two 640x22 bands. Everything else is a filler
-// index distinct from both strip markers, the font's ink index, and every
-// literal color battle_hud.cpp itself uses (200/80/135/149/255/126), so a
-// test can tell "real content drew here" from "background show-through".
-constexpr int kSide0StripFill = 210;
-constexpr int kSide1StripFill = 211;
+// SCRNPART.LBM, synthetic: a 640x480 uncompressed PBM marking the exact
+// source regions battle_hud.cpp's button-strip composition reads --
+// kStripSrcY=418's two content blocks (kTurnGroupSrc x=2..192, kBbGroupSrc
+// x=450..640) get their OWN distinct fills so a test can tell WHICH block
+// landed in a given destination slot (a single uniform strip fill, the old
+// fixture's approach, can't distinguish "swapped" from "not swapped" once
+// both groups source from the same row). Row 450 stays a single marker,
+// unused by BattleHud::render (see that file's own kStripSrcY citation) --
+// kept as a regression tripwire, not read by any assertion below. Every fill
+// is distinct from the others, the font's ink index, and every literal color
+// battle_hud.cpp itself uses (200/80/135/149/255/126), so a test can tell
+// "real content drew here" from "background show-through".
+constexpr int kTurnSrcFill = 210;  // row 418, x<200 -- flag/undo/zoom/turn group's own source block
+constexpr int kBbSrcFill = 212;    // row 418, x>=440 -- BB1+BB2 group's own source block
+constexpr int kRow2Fill = 211;     // row 450, whole row -- unused-by-render marker
 constexpr int kBackgroundFill = 50;
 
 void writeScrnpart(const fs::path& path) {
@@ -66,10 +73,12 @@ void writeScrnpart(const fs::path& path) {
     }
 
     std::vector<uint8_t> body(size_t(w) * h, uint8_t(kBackgroundFill));
-    for (int y = 418; y < 440; ++y)
-        for (int x = 0; x < w; ++x) body[size_t(y) * w + x] = uint8_t(kSide0StripFill);
+    for (int y = 418; y < 440; ++y) {
+        for (int x = 0; x < 200; ++x) body[size_t(y) * w + x] = uint8_t(kTurnSrcFill);
+        for (int x = 440; x < w; ++x) body[size_t(y) * w + x] = uint8_t(kBbSrcFill);
+    }
     for (int y = 450; y < 472; ++y)
-        for (int x = 0; x < w; ++x) body[size_t(y) * w + x] = uint8_t(kSide1StripFill);
+        for (int x = 0; x < w; ++x) body[size_t(y) * w + x] = uint8_t(kRow2Fill);
 
     std::vector<uint8_t> inner;
     d::pushTag(inner, "PBM ");
@@ -202,63 +211,133 @@ TEST_CASE("buttonHint returns battlefield.md's verbatim table; the flag (index 5
     CHECK(std::string(BattleHud::buttonHint(8)) == "End This Turn");
 }
 
-TEST_CASE("render blits the real SCRNPART button-strip row -- fixed layout for both sides",
+TEST_CASE("buttonRect hit-test rects mirror per side, matching the visual composition",
          "[battle_hud]") {
-    // KNOWN, NOT IMPLEMENTED DIVERGENCE (spec review): the original reorders
-    // the whole strip for g_CurrentPlayer==1 (battle_hud.cpp's citation on
-    // kTurnGroup); this port renders the g_CurrentPlayer==0 layout for both
-    // sides, so both models below must produce the SAME strip content.
+    // battlefield.md's Union-reorder pin: TurnDisplay -> x=3,w=191; ButtonBar1
+    // -> x=450,w=111; ButtonBar2 -> x=561,w=80 (shard-exact totals; this
+    // port's own per-button sub-split is a documented judgment call, see
+    // battle_hud.cpp's kBB1Union/kTurnUnion citation). `index`'s own meaning
+    // (which physical button) must NOT change with side -- only where it is.
+    for (int i = 0; i < BattleHud::kButtonCount; ++i) {
+        CAPTURE(i);
+        const Rect confed = BattleHud::buttonRect(i, 0);
+        const Rect unionR = BattleHud::buttonRect(i, 1);
+        CHECK(confed.x != unionR.x);   // every button actually moves
+        CHECK(confed.y == unionR.y);   // same row, both sides (flush-bottom strip)
+        CHECK(confed.w == unionR.w);   // same physical button, same width
+    }
+    // Confederate: BB1/BB2 on the LEFT (x<194), TurnDisplay on the RIGHT.
+    for (int i = 0; i < 5; ++i) CHECK(BattleHud::buttonRect(i, 0).x < 194);
+    for (int i = 5; i < 9; ++i) CHECK(BattleHud::buttonRect(i, 0).x >= 450);
+    // Union: the whole arrangement mirrors -- TurnDisplay on the LEFT,
+    // BB1/BB2 on the RIGHT.
+    for (int i = 5; i < 9; ++i) CHECK(BattleHud::buttonRect(i, 1).x < 194);
+    for (int i = 0; i < 5; ++i) CHECK(BattleHud::buttonRect(i, 1).x >= 450);
+
+    // Shard-exact totals (the group's own start x and OWN width, not the
+    // per-button sub-split): TurnDisplay x=3,w=191 for Union; ButtonBar1
+    // x=450,w=111 for Union.
+    CHECK(BattleHud::buttonRect(5, 1).x == 3);
+    CHECK(BattleHud::buttonRect(0, 1).x == 450);
+}
+
+TEST_CASE("hover hit-testing moves with the button strip's own side", "[battle_hud]") {
+    // Task 13 live-session round 2: hover hints must follow the SAME
+    // relocation the visual strip does -- a stale hit-test rect (e.g. left
+    // over from Confederate's layout while rendering Union's) would show the
+    // wrong button's hint or none at all.
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    Camera cam(10, 10);
+
+    hud.setCurrentSide(1);  // Union
+    const Rect bb0Union = BattleHud::buttonRect(0, 1);  // now on the RIGHT
+    hud.handleEvent(UiEvent::mouseMove(bb0Union.x + 2, bb0Union.y + 2), cam);
+    CHECK(hud.messageText() == "Dig-in and Resupply this unit");
+
+    // The SAME screen point that hosted button 0 under Confederate's layout
+    // (x<194) hosts the "turn" button (index 8) under Union's -- hovering it
+    // must report button 8's hint, not button 0's (which is why hover
+    // hit-testing has to be side-aware, not just the visual blit).
+    const Rect turnUnion = BattleHud::buttonRect(8, 1);
+    hud.handleEvent(UiEvent::mouseMove(turnUnion.x + 2, turnUnion.y + 2), cam);
+    CHECK(hud.messageText() == "End This Turn");
+}
+
+TEST_CASE("render composes the button strip MIRRORED per side: BB left/Turn right for Confederate, "
+         "Turn left/BB right for Union",
+         "[battle_hud]") {
+    // Task 13 live-session round 2 (capture-proven both sides: 23/27-*.png
+    // Confederate, 24-*.png Union; battle_hud.cpp's own citation on
+    // kTurnGroupSrc/kBbGroupSrc). This fixture marks the two SOURCE content
+    // blocks with distinct fills specifically so a test can tell which one
+    // landed in which destination slot after the side-dependent swap (a
+    // single uniform strip fill can't distinguish "swapped" from "not").
     Harness h;
     BattleHud hud;
     hud.load(h.ctx.paths);
     hud.resetMinimap(10, 10);
     Camera cam(10, 10);
 
+    // Confederate (side 0): BB content -> LEFT slot (buttonRect(0,0), a BB1
+    // button); Turn content -> RIGHT slot (buttonRect(5,0), the flag).
+    hud.setCurrentSide(0);
     BattleModel confed = makeModel(/*side=*/0, {});
     IndexedFramebuffer fb;
     hud.render(h.ctx, fb, confed, cam);
-    // Source row 418-439 -> dest y=437, full width; sampled well clear of the
-    // message-rect text overlay (x=194..451).
-    CHECK(fb.pixel(50, 440) == kSide0StripFill);
+    const Rect bbSlotConfed = BattleHud::buttonRect(0, 0);
+    const Rect turnSlotConfed = BattleHud::buttonRect(5, 0);
+    CHECK(fb.pixel(bbSlotConfed.x + 2, bbSlotConfed.y + 2) == kBbSrcFill);
+    CHECK(fb.pixel(turnSlotConfed.x + 2, turnSlotConfed.y + 2) == kTurnSrcFill);
 
+    // Union (side 1): the whole arrangement mirrors -- Turn content -> LEFT
+    // slot, BB content -> RIGHT slot. This is the case a pre-round-2 build
+    // (unconditional single-row blit) got backwards for Confederate above.
+    hud.setCurrentSide(1);
     BattleModel unionM = makeModel(/*side=*/1, {});
     IndexedFramebuffer fb2;
     hud.render(h.ctx, fb2, unionM, cam);
-    CHECK(fb2.pixel(50, 440) == kSide0StripFill);
+    const Rect turnSlotUnion = BattleHud::buttonRect(5, 1);
+    const Rect bbSlotUnion = BattleHud::buttonRect(0, 1);
+    CHECK(fb2.pixel(turnSlotUnion.x + 2, turnSlotUnion.y + 2) == kTurnSrcFill);
+    CHECK(fb2.pixel(bbSlotUnion.x + 2, bbSlotUnion.y + 2) == kBbSrcFill);
 }
 
-TEST_CASE("render fills the WHOLE bar height with real art -- no map show-through below the strip",
+TEST_CASE("render fills the WHOLE bar height with real art -- strip flush with the screen bottom",
          "[battle_hud]") {
-    // Live-session finding #1 ("bottom bar not flush with screen bottom --
-    // map visible below the strip") + #2 ("panel body is a solid maroon fill
-    // instead of real art"): the panel windows (74px) + button strip (22px)
-    // don't union to the bar's own 115px height, and the old code only ever
-    // filled the 74px panel rects with a flat color -- see battle_hud.cpp's
-    // kPanelBgSrcY citation for why this is now ONE tiled blit of the sheet's
-    // real (source y=0..74, confirmed clean) wood band covering all 115px.
+    // Live-session finding #1 (round 1) + #2 (round 2 re-derivation, capture-
+    // proven: the strip's bottom edge touches y=479, not y=459) + the panel-
+    // body wood-art fix: the panel windows (74px), the gap between them and
+    // the (now screen-flush) strip, and the strip itself must ALL be real
+    // art, never the sentinel below.
     Harness h;
     BattleHud hud;
     hud.load(h.ctx.paths);
     hud.resetMinimap(10, 10);
     Camera cam(10, 10);
+    hud.setCurrentSide(0);
     BattleModel m = makeModel(0, {});
 
     IndexedFramebuffer fb;
     fb.clear(/*sentinel=*/99);  // distinct from every fill this test checks for
     hud.render(h.ctx, fb, m, cam);
 
-    // Below the button strip (bar y=365..480, strip ends at 459): the old
-    // code left this untouched (still the sentinel / map show-through); it
-    // must now show the real background art, not the sentinel.
-    CHECK(fb.pixel(50, 470) == kBackgroundFill);
-    // The panel area itself (y=365..439, where the old flat-fill used to be)
-    // is now the same real art, not a flat color.
+    // Panel area (y=365..439): real background art, not a flat color.
     CHECK(fb.pixel(50, 370) == kBackgroundFill);
-    // Full-bar coverage: every row of bottomBarRect() has SOME known fill
-    // (background, or one of the two strip rows), never the sentinel.
+    // The gap between the panels and the strip (y=439..458, re-derived this
+    // round): still background art, not the sentinel and not strip content.
+    CHECK(fb.pixel(50, 445) == kBackgroundFill);
+    // The strip itself, flush with the screen bottom (y=458..480) -- x=50
+    // lands in Confederate's LEFT slot, which carries the BB content block.
+    CHECK(fb.pixel(50, 470) == kBbSrcFill);
+    CHECK(fb.pixel(50, 479) == kBbSrcFill);  // the strip's own bottom row
+
+    // Full-bar coverage: every row of bottomBarRect() has SOME known fill,
+    // never the sentinel.
     for (int y = 365; y < 480; y += 5) {
         const uint8_t px = fb.pixel(50, y);
-        CHECK((px == kBackgroundFill || px == kSide0StripFill));
+        CHECK((px == kBackgroundFill || px == kBbSrcFill || px == kTurnSrcFill));
     }
 }
 
@@ -376,7 +455,8 @@ TEST_CASE("message strip renders the hovered button's hint", "[battle_hud]") {
     BattleModel m = makeModel(0, {});
 
     CHECK(hud.messageText().empty());  // no hover yet
-    hud.handleEvent(UiEvent::mouseMove(10, 440), cam);  // inside buttonRect(0), {3,437,37,22}
+    const Rect bb0 = BattleHud::buttonRect(0);  // default side 0 (Confederate)
+    hud.handleEvent(UiEvent::mouseMove(bb0.x + 2, bb0.y + 2), cam);
     CHECK(hud.messageText() == "Dig-in and Resupply this unit");
 
     IndexedFramebuffer fb;
@@ -387,7 +467,8 @@ TEST_CASE("message strip renders the hovered button's hint", "[battle_hud]") {
     // not an explicit kInkGold color-override draw; the harness carves
     // menuFont/smallFont from the same solid-ink sheet, so kFontInk is what
     // shows up either way.
-    CHECK(rectHasIndex(fb, 194, 437, 257, 22, kFontInk));
+    const Rect msg = BattleHud::messageRect();
+    CHECK(rectHasIndex(fb, msg.x, msg.y, msg.w, msg.h, kFontInk));
 }
 
 TEST_CASE("hovering the flag plate (index 5) shows no hint", "[battle_hud]") {
@@ -411,7 +492,8 @@ TEST_CASE("Task 12: setMapHint feeds messageText only when no button is hovered"
 
     // A hovered button's own hint wins over the map hint (Task 12's brief:
     // "HUD chrome wins where they'd overlap").
-    hud.handleEvent(UiEvent::mouseMove(10, 440), cam);  // inside buttonRect(0)
+    const Rect bb0 = BattleHud::buttonRect(0);  // default side 0 (Confederate)
+    hud.handleEvent(UiEvent::mouseMove(bb0.x + 2, bb0.y + 2), cam);
     CHECK(hud.messageText() == "Dig-in and Resupply this unit");
 
     // Moving off the button strip falls back to the map hint again.
@@ -460,6 +542,115 @@ TEST_CASE("minimap unit dots draw at map-proportional positions", "[battle_hud]"
     // content.x + col*3, content.y + row*3 (BattleHud::kMinimapHexPx = 3).
     CHECK(fb.pixel(301 + 2 * 3, 52 + 2 * 3) == kRedDot);   // Confederate, col2 row2
     CHECK(fb.pixel(301 + 7 * 3, 52 + 7 * 3) == kBlueDot);  // Union, col7 row7
+}
+
+TEST_CASE("minimap unit dots: an OFF-DIAGONAL unit lands at (col,row), not (row,col)",
+         "[battle_hud]") {
+    // The test above only exercises col==row hexes (202 -> col2,row2; 707 ->
+    // col7,row7), where a col/row transpose bug would land the dot at the
+    // exact SAME pixel and go undetected. This uses col!=row for both units
+    // so a swap is a real, distinguishable failure -- a live-session capture
+    // (26-minimap-comparison-oracle-vs-port.png) suspected exactly this bug;
+    // this port's own dot math (content.x + col*3, content.y + row*3,
+    // battle_hud.cpp) was re-verified against real BULL1 corpus unit
+    // positions pixel-for-pixel (Task 13 live-session round 2) and found
+    // col/row-correct, but had no regression coverage that could actually
+    // catch a transpose -- this closes that gap.
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(10, 10);  // minimapRect = {300,40,32,42}; content = {301,52,30,30}
+    Camera cam(10, 10);
+
+    UnitRecord confed = makeUnit(1, /*side=*/0, 99999, 99999, /*hexId=*/208, 0, 0);  // col2,row8
+    UnitRecord unionU = makeUnit(2, /*side=*/1, 99999, 99999, /*hexId=*/803, 0, 0);  // col8,row3
+    BattleModel m = makeModel(0, {confed, unionU});
+
+    IndexedFramebuffer fb;
+    hud.render(h.ctx, fb, m, cam);
+
+    // Correct (col,row): a mutant that swapped col/row would instead paint
+    // these at (301+8*3,52+2*3)=(325,58) and (301+3*3,52+8*3)=(310,76) --
+    // neither of which is red/blue under the correct formula, so this FAILS
+    // under that mutation.
+    CHECK(fb.pixel(301 + 2 * 3, 52 + 8 * 3) == kRedDot);   // Confederate, col2 row8
+    CHECK(fb.pixel(301 + 8 * 3, 52 + 3 * 3) == kBlueDot);  // Union, col8 row3
+    // The transposed positions must NOT show the dot color (confirms this
+    // map is small enough, and the two hexes distinct enough, that a
+    // transpose bug can't accidentally paint the right pixel anyway).
+    CHECK(fb.pixel(301 + 8 * 3, 52 + 2 * 3) != kRedDot);
+    CHECK(fb.pixel(301 + 3 * 3, 52 + 8 * 3) != kBlueDot);
+}
+
+// --- Task 13 live-session round 2: minimap terrain (promoted from deferred) ---
+
+TileInfoTable oneTileTable() {
+    static const std::string kTileInfo =
+        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+        "5\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+    return parseTileInfo(reinterpret_cast<const uint8_t*>(kTileInfo.data()), kTileInfo.size(),
+                         "TILEINFO.TXT");
+}
+
+TEST_CASE("minimap terrain: attachTileSet draws real per-hex art instead of the flat placeholder",
+         "[battle_hud]") {
+    // Promoted from battlefield.md's deferred "flat placeholder fill" note --
+    // tile_set.h's minimapCellForTileId citation. hex (col5,row5) -- kept off
+    // the map's own edge, same reasoning as the unit-dot tests above (a
+    // full-map camera's viewport-rect OUTLINE sits right at the content
+    // rect's own border and would otherwise coincide with an edge hex) --
+    // gets tileId 5, whose TILEINFO row resolves to page 0's cell (0,0),
+    // filled uniformly here so any nearest-sample formula still lands on it.
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(10, 10);
+    Camera cam(10, 10);
+
+    IndexedImage page;
+    page.width = 640;
+    page.height = 480;
+    page.pixels.assign(640 * 480, 0);
+    for (int y = 0; y < 60; ++y)
+        for (int x = 0; x < 70; ++x) page.pixels[size_t(y) * 640 + size_t(x)] = 88;
+
+    std::vector<IndexedImage> pages;
+    pages.push_back(std::move(page));
+    TileSet tiles = TileSet::forTest(oneTileTable(), std::move(pages));
+    hud.attachTileSet(&tiles);
+
+    BattleModel m = makeModel(0, {});  // default 10x10 map
+    m.set.map.hexes[size_t(5) * 10 + 5].tileId = 5;  // col5,row5 -> col*mapRows+row
+
+    IndexedFramebuffer fb;
+    hud.render(h.ctx, fb, m, cam);
+
+    const Rect content = hud.minimapContentRect();
+    const int px = content.x + 5 * 3 + 1, py = content.y + 5 * 3 + 1;  // +1: inside the cell, off its border
+    CHECK(fb.pixel(px, py) == 88);  // real terrain, not the flat fill
+    CHECK(fb.pixel(px, py) != 80);  // kTerrainFillIndex, for a human reading the diff
+}
+
+TEST_CASE("minimap terrain: no attachTileSet -> the flat placeholder fill still degrades gracefully",
+         "[battle_hud]") {
+    // "Never a blocked screen" (battle_hud.h's own class-doc contract) --
+    // tiles_ defaults to nullptr, so a BattleHud that never calls
+    // attachTileSet() (or a test harness, like every other test in this
+    // file) must keep drawing the flat fallback, unchanged.
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(10, 10);
+    Camera cam(10, 10);
+    BattleModel m = makeModel(0, {});
+
+    IndexedFramebuffer fb;
+    hud.render(h.ctx, fb, m, cam);
+
+    const Rect content = hud.minimapContentRect();
+    const int px = content.x + 5 * 3 + 1, py = content.y + 5 * 3 + 1;
+    CHECK(fb.pixel(px, py) == 80);  // kTerrainFillIndex
 }
 
 TEST_CASE("minimap viewport rect stays fully inside the content rect at an edge camera",
