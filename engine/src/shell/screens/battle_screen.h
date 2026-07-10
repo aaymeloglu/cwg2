@@ -16,6 +16,7 @@
 #include "shell/notice.h"
 #include "shell/screen.h"
 #include "shell/screens/battle_hud.h"
+#include "ui/wood_style.h"
 
 namespace cwg2 {
 
@@ -116,6 +117,13 @@ private:
 
     std::unique_ptr<NoticeBox> turnModal_;
     std::string turnModalMessage_;
+    // Stage 5 Task 13 fidelity fix: the turn-open modal is wood-styled in the
+    // original (wood_style.h's own citation), not Win95 plain gray -- resolved
+    // alongside ctx.style in enter() and handed to turnModal_ via setStyle().
+    // A screen member (not a local): NoticeBox::setStyle borrows the pointer,
+    // so it must outlive turnModal_, and turnModal_ itself is a screen member
+    // that survives past enter() returning.
+    WoodStyle turnModalStyle_;
 
     // Edge-scroll (update(dt)): last known mouse position from MouseMove
     // (-1,-1 = none yet, so a screen that never sees a MouseMove never edge-

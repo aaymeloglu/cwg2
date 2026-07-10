@@ -243,6 +243,9 @@ void BattleScreen::enter(AppContext& ctx) {
         const IndexedImage bg = loadLbm(ctx.paths.picsDir() / bgName);
         ctx.palette.setMaster(bg.palette);
         ctx.style.resolve(ctx.palette.master());
+        // Task 13 fidelity fix: resolved alongside ctx.style, against the
+        // same live palette -- see turnModalStyle_'s own citation.
+        turnModalStyle_.resolve(ctx.palette.master());
 
         // Local, not a member: TileSet::load() copies this into its own
         // table_ (tile_set.h) rather than borrowing it, so it only needs to
@@ -311,6 +314,9 @@ void BattleScreen::enter(AppContext& ctx) {
                             " Commander: Prepare to issue orders.\nTurn 1 out of " +
                             std::to_string(battleTurnCount(ctx.paths, model_.set.info));
         turnModal_ = std::make_unique<NoticeBox>(turnModalMessage_);
+        // Task 13 fidelity fix (live-session finding #3): the real modal is
+        // wood-styled, not Win95 plain gray -- see wood_style.h's citation.
+        turnModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
     }
 
     // Cursor split (battlefield.md "Scrolling & cursor"): sword over the map,
