@@ -244,6 +244,49 @@ doc's own "~1/5 screen height" above.
   fill (Task 13 flag — `TileSet` exposes no per-tile average-color accessor
   yet to do real per-hex art cheaply); the scale/position formula and the
   unit-dot math are real.
+- **Minimap per-hex color source: RESOLVED Stage 5 (road-connectivity
+  investigation) — it is NOT a per-terrain-type color table, a sampled
+  tile pixel, or a fixed palette constant. It is a genuine second render of
+  the SAME base+overlay tile art used on the main map, at a third,
+  much-smaller pre-extracted cell size.** `FUN_00431da0` (the minimap's
+  repaint builder, called from `ui_DRLOverviewWndProc` on messages
+  `0x501`/`0x509`) walks every hex column-major (`g_MapHexGrid` stride
+  `0x2a` ints, matching the hex-record layout elsewhere in this doc) and for
+  each hex: `render_DrawTileCell(0, &DAT_005f5730 + cellIndex*0x28,
+  g_OverviewImageBuf, x3, y3, 0x280, &DAT_005e0630)` where `cellIndex =
+  (page*9+cellX)*8+cellY` — the **exact same formula** `tileinfo.md`'s
+  sprite-cell mapping documents for the main map's `g_TileCellsFull`
+  (main.map cell = 70×60px) — then loops the hex's up to 4 overlay ids
+  (`piVar10[-4] != 99999` gate, same list3 sentinel) and draws each
+  resolved overlay's cell the same way, all before the base tile's next
+  hex. So `DAT_005f5730` is a **third scale of the same page/cellX/cellY
+  addressed cell table** (alongside `g_TileCellsFull` 70×60 and
+  `g_TileCellsHalf` 35×30 — tileinfo.md), sized to 3×3px (the minimap's own
+  per-hex pitch), built by the same kind of load-time extraction as
+  `render_ExtractTileSprite` just at a third pixel size — meaning the
+  minimap shows real base terrain AND real overlays (roads, rail, rivers,
+  fences, buildings) at 3px/hex, not a flat fill or a single averaged
+  color. Unit dots are drawn afterward by a **separate** pass
+  (`FUN_00432390`, called right after the terrain sweep in the same
+  `FUN_00431da0`): iterates `g_NumUnits`, resolves each unit's hex via
+  `FUN_004321d0`, and stamps a 3×3 `render_DrawTileCell` box in one of
+  three fixed palette-index colors (`DAT_004f1128`/`112c`/`1130` — friendly/
+  enemy/selected-ish; the exact side↔color assignment wasn't chased further
+  this task) at the unit's `(col*3, row*3)` position — confirming the blue/
+  red dots this port already implements are a plain color stamp, not tile
+  art, and are layered ON TOP of the terrain sweep, matching this port's
+  existing draw order. A third call, `FUN_00432570` (unchased this task),
+  runs right after and is a plausible fog-of-war/reveal mask candidate for
+  Stage 6.
+  **Not implemented this task** (would need a real fix, not just notes):
+  building this third micro-cell table requires either (a) a true 3×3
+  nearest/box-downsample extraction pass added to `TileSet`/`ModifierCells`
+  at load time (mirroring `render_ExtractTileSprite`'s two-tier full/half
+  extraction with a third tier), or (b) accepting a cheaper approximation
+  (e.g. sampling each cell's center pixel or averaging a small window) if
+  exact fidelity isn't worth the extra load-time cost — a judgment call for
+  whoever picks up Task 13's HUD/minimap art pass (out of this task's
+  scope, which owns terrain rendering, not HUD/panel/minimap code).
 - **Deferred to Task 13** (RE resisted within this task's budget — each
   sub-element's real paint call bottoms out 2-3 more hops than chased:
   `FUN_0049ba10`/`0049c080`/`0049d120`/`0049b890`/`0049b420` etc., every one
@@ -930,6 +973,114 @@ corresponding image. Rendered GETTY2H headlessly through the harness as a
 structural-only check (loads, scrolls, clamps without crashing) — no
 pixel oracle to diff against. Flag for the live session if a large-map
 capture is wanted before the PR.
+
+## Road/river/rail connectivity investigation (Stage 5, 2026-07-09/10)
+
+Andy reported roads not connecting between hexes on a live BULL1 run (stubs/
+curves with wrong orientations where the original shows continuous roads).
+Investigated end-to-end; **did not find a safe, evidence-backed code fix** —
+recorded here so the live session doesn't re-walk the same ground.
+
+**Pinned: how the original selects a road/river/rail's art cell — it is
+NOT computed at battle-render time.** TILEINFO.TXT rows (`docs/formats/
+tileinfo.md`) carry per-row 7-digit connectivity-pattern columns (`Pattern`,
+`Road pat`, `Coast`, `Stream`, `Rail`, `Wall`, `Fort`, `Rocky Knoll`) matched
+by the pattern.c auto-tiler (`FUN_00411fb0`, digit-compare helper
+`FUN_00499010`, wildcard digit `9`) — but this matcher is invoked ONLY from
+scenario-editor mutation paths (`FUN_00411bd0`/`FUN_00411d60`, pattern.c,
+both `util_AssertFail`-guarded to editor-only param values and both writing
+the resolved id back into the LIVE in-memory hex record before any save).
+The **battle-render path never calls it**: `render_DrawMapHex` (`00442890`)
+reads the hex's already-cached `baseTileRowIdx`/`overlayTileRowIdx` (set
+once at scenario load by `FUN_00412950`'s plain `row.id == hex.tileId`
+linear search — the same mechanism `TileInfoTable::rowForId` ports) and
+blits that exact cell — no neighbor lookup, no pattern re-match. **In other
+words: road/river/rail connectivity is baked into the shipped `.MHX`
+`tileId`/`list3` overlay ids at map-authoring time**, and a faithful port
+only needs the direct id→cell lookup this port already has
+(`TileSet::cellForTileId`, `MapRenderer::renderTerrain`'s overlay loop) —
+confirmed no runtime auto-tiling is missing from Task 7.
+
+**Empirical check (real BULL1 corpus, current MapRenderer, scratch harness
+— not committed, matches the same technique camera.h's Task 7 Step 6 note
+already used and pins as a precedent):** rendered several regions of real
+BULL1 terrain, including the exact van Pelt farm / Stone Bridge area
+12/13/19/22-*.png cover. Roads, rivers, road/river bridges (the white
+curved-bridge icon), and a farm's zigzag rail fence all render **fully
+connected**, matching the oracle captures closely. This rules out a
+general connectivity regression in the current `MapRenderer`/`TileSet`/
+`Camera` code — the id-resolution, cell-grid arithmetic (`gridCell`,
+shared by `TileSet`/`ModifierCells` since `2e48828`), and column-major
+overlap draw order (`HexGeometry`'s odd-column +30px stagger) all check out
+against real data.
+
+**Found a genuinely broken-looking case: a railroad line (TILEINFO
+`Description`="Rail", page 11, ids ~800-857) running roughly hex(0,40) to
+hex(28,54) in BULL1 renders as disconnected, oddly-angled segments** —
+visibly different from every road/river case checked (scratch crop, not
+committed). Traced as deep as this task's budget allowed without finding a
+port-specific cause:
+- The raw `.MHX` `list3` values for these hexes match this port's parsed
+  values exactly (checked against the raw file directly) — not a parser
+  bug.
+- `TileInfoTable::rowForId`'s first-id-wins resolution is a non-issue here:
+  TILEINFO.TXT has **zero duplicate numeric ids** corpus-wide (checked).
+- The individual rail cells, extracted and viewed in isolation (scratch
+  `dump_cell` tool, not committed), are short curve pieces that often do
+  NOT reach their 70×60 bounding rect's edges — plausibly by design (a
+  hex's art doesn't need to fill its rectangular bounding box, only the
+  hexagon inscribed in it), which could explain the segmented look as
+  shipped-art geometry rather than a port defect — but this isn't provable
+  without a live A/B against the original engine.
+- Chased the one real, already-documented divergence from the original in
+  this area — `MapRenderer::renderTerrain`'s page-8 (`TerrFx&0x100`, water)
+  overlay compositing is simplified (skips `render_ComposeAnimTileCell`'s
+  soft-edge blend against two unrecovered lookup tables,
+  `DAT_005aafb4`/`DAT_005abaf4`) whenever a hex's `.MHX` field 4 is nonzero
+  — confirmed BULL1 hex(17,47), a rail-over-stream crossing, has field
+  4=11100 (nonzero), so the original *would* take the composite path there
+  and this port doesn't. But re-reading `render_ComposeAnimTileCell`
+  (`00442c70`) shows the blend only reshapes the WATER overlay's own edges
+  against the surrounding base terrain — it runs BEFORE the rail overlay
+  draws on top in the same slot loop, and doesn't touch the rail overlay's
+  own (already-opaque) pixels. Mechanically this does not explain a broken
+  rail line, though it's a real, separate fidelity gap worth closing later
+  (needs the two lookup tables recovered from the binary).
+- Checked whether the missing `render_DrawMapHex` calls this port doesn't
+  implement (`FUN_004b7e20`, `FUN_0045ae60`, `FUN_004b8a20`, `FUN_004b7f80`
+  — mostly debug/HUD text overlays gated on unset `DAT_004f2e*` toggles,
+  drawing at fixed origins with no camera/HexGeometry offset) could be
+  drawing missing "connector" art at hex edges: `FUN_0045ae60` is the one
+  candidate with map-relevant drawing (gated on `.MHX` fields 7/8/18 at
+  hex-record `+0x30`/`+0x98`), but every BULL1 hex checked along the rail
+  line has `field8=[0,0]` (both of `FUN_0045ae60`'s gating flags zero), so
+  it would draw nothing at these hexes even if implemented — ruled out as
+  this bug's cause with real data, not by assumption.
+- No oracle screenshot covers this part of the map (12-22-*.png are all
+  the Stone Bridge/Lookout Hill/van Pelt farm area), so there's no ground
+  truth to diff against without running the original.
+
+**Recommendation for the live session:** run the real `Cwg2.exe` (Win95)
+side by side with `--scenario BULL1` at this rail line
+(`hex(7,41)`-`hex(13,45)` is a good short stretch) and screenshot it. If
+the original ALSO shows this segmented look, it's shipped-art geometry and
+this port already matches it — close as not-a-bug. If the original shows a
+continuous line, the fix is almost certainly recovering
+`render_ComposeAnimTileCell`'s two blend tables (`DAT_005aafb4`/
+`DAT_005abaf4`) from the binary and wiring the page-8 compose path into
+`MapRenderer::renderTerrain` for real, since that's the one confirmed,
+already-documented divergence in this exact area — even though the
+mechanical trace above doesn't yet show how it reaches the rail overlay's
+own pixels; a live A/B might reveal a fold-in this task's static analysis
+missed (e.g. the compose pass could be re-coloring/darkening the whole
+70×60 cell including subsequent overlay draws' destination alpha/ink
+state, not just the water overlay's own source pixels — `FUN_00443870`'s
+full parameter list wasn't traced this task).
+
+**Not changed this task:** no rendering code touched for this
+investigation (the only code change in this task's commit is the
+`MapHex::u16`→`terrModIdx` rename, unrelated to connectivity, and the
+minimap notes above).
 
 ## Open items for the fidelity pass
 

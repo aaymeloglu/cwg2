@@ -47,7 +47,7 @@ MapHex makeHex(int tileId, std::vector<int> list3 = {}, int terrModIdx = 99999, 
     MapHex h;
     h.tileId = tileId;
     h.list3 = std::move(list3);
-    h.u16 = terrModIdx;
+    h.terrModIdx = terrModIdx;
     h.labelId = labelId;
     return h;
 }

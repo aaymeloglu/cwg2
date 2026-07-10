@@ -30,7 +30,7 @@ std::vector<MapHex> parseMapHexes(const uint8_t* data, size_t size, const std::s
         h.u13 = fieldInt(t, r, 13);
         h.u14 = fieldInt(t, r, 14);
         h.u15 = fieldInt(t, r, 15);
-        h.u16 = fieldInt(t, r, 16);
+        h.terrModIdx = fieldInt(t, r, 16);
         h.u17 = fieldInt(t, r, 17);
         h.list18 = fieldIntList(t, r, 18);
         h.u19 = fieldInt(t, r, 19);

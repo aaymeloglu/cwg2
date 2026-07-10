@@ -181,10 +181,9 @@ void MapRenderer::renderTerrain(IndexedFramebuffer& fb, const Camera& cam, const
             // Terrain-mod cell, drawn last in render_DrawMapHex's per-hex
             // sequence (after the overlay loop, before the hex-decoration
             // calls it also makes — unit/outline/flag layers are Task 9).
-            // mhx.md field 16 (MapHex::u16 here; the code-correct rename to
-            // terrModIdx is out of this task's assigned file list).
-            if (hex.u16 >= 0 && hex.u16 < kModCellCount) {
-                if (const auto mod = mods_->cellForIndex(hex.u16))
+            // mhx.md field 16 (MapHex::terrModIdx).
+            if (hex.terrModIdx >= 0 && hex.terrModIdx < kModCellCount) {
+                if (const auto mod = mods_->cellForIndex(hex.terrModIdx))
                     blitImageRect(fb, *mod->sheet, mod->srcX, mod->srcY, mod->w, mod->h, pos.x, pos.y,
                                  /*colorKey0=*/true);
             }

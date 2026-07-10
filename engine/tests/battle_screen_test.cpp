@@ -96,7 +96,7 @@ ScenarioSet makeBareMap() {
     set.map.hexes.assign(30 * 30, MapHex{});
     for (MapHex& h : set.map.hexes) {
         h.tileId = 1;
-        h.u16 = 99999;      // no terrain mod
+        h.terrModIdx = 99999;  // no terrain mod
         h.labelId = 99999;  // no label
     }
     set.labels = buildMapLabels({});

@@ -28,7 +28,14 @@ struct MapHex {
     // position — see docs/formats/mlb.md "Label placement on the map".
     int labelId = 0;
     std::vector<int> list10;                // field 10
-    int u11 = 0, u12 = 0, u13 = 0, u14 = 0, u15 = 0, u16 = 0, u17 = 0;  // 11-17
+    int u11 = 0, u12 = 0, u13 = 0, u14 = 0, u15 = 0;  // fields 11-15
+    // field 16: resolved Stage 3 (mhx.md) — row index [0,72) into the
+    // scenario's .TMD terrain-modifier table; 99999 = none. Cwg2.exe
+    // 00413d10 case 0x10 stores it at hex-record dword 0x25; consumers index
+    // g_TerrainMods[terrModIdx] (00436ba0, 00415680) and g_TerrainModCells
+    // (00442890, the same index selects the mod's overlay sprite).
+    int terrModIdx = 0;
+    int u17 = 0;  // field 17
     std::vector<int> list18;                // field 18
     int u19 = 0, u20 = 0;                   // fields 19-20
     std::vector<std::string> raw;           // all 21 fields, verbatim
