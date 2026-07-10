@@ -55,9 +55,15 @@ public:
     // `puVar3 = &g_UnitOrgMarkerSelected` directly, with none of the
     // orgMarker's offset arithmetic, when the attached-org unit is also the
     // currently-selected one (gated in the original on DAT_004ffa08, an
-    // unmodeled "org info panel" toggle Stage 5 Task 9 always treats as on —
-    // see map_renderer.cpp). 00443dd0 line 62: rect (0x118,0x1a4,0x46,0x3c) =
-    // (280,420,70,60) -> cellX 4, cellY 7.
+    // unmodeled "org info panel" toggle). 00443dd0 line 62: rect
+    // (0x118,0x1a4,0x46,0x3c) = (280,420,70,60) -> cellX 4, cellY 7 — this
+    // cell metadata is shard-exact and stays exposed/tested. Its DISPLAY
+    // TRIGGER is UNPINNED, though: live-oracle evidence (re/oracle/29-oracle-
+    // union-own-star-selected.png; battlefield.md) shows selecting an
+    // org-attached unit does NOT swap to this variant — the small orgMarker()
+    // cell stays put — so map_renderer.cpp's drawOccupant() never calls this
+    // accessor today. Kept for whoever eventually chases DAT_004ffa08's real
+    // condition (an "org info panel" toggle this port has no UI for yet).
     std::optional<CellRef> orgMarkerSelected() const;
 
 private:

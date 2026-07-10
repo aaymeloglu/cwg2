@@ -331,24 +331,35 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     const int stackPos = (occCount == 2) ? cellIntAt(*unitTypes_, typeIdx, stackCol_, 0) : 0;
 
     const int attachedOrgId = rawIntAt(u.raw, kAttachedOrgIdField, kNoOrg);
-    if (attachedOrgId != kNoOrg) {
-        // 004d9180:74-77 gates the actual org-marker DRAW (not just the
-        // >=99999 attachment check above) on `unit.side == g_CampaignSideFlag
-        // || <this unit's attached org's leader is assigned>` — i.e. only
-        // show the marker for the player's own campaign side, or for an
-        // enemy unit whose attached-org leader is otherwise known to be
-        // assigned. BattleModel has no g_CampaignSideFlag/leader-assignment
-        // equivalent yet (playerSide is close but not the same concept, and
-        // roster.h's LeaderRecord doesn't track a runtime "assigned" bit) —
-        // DROPPED for Stage 5: every attached-org unit gets its marker
-        // regardless of side. Flagged for Task 13.
-        //
-        // Selected-unit variant (DAT_004ffa08 gate, an unmodeled "org info
-        // panel" toggle) always preferred when this unit is selected — the
-        // simplest testable reading; see Task 9's report.
-        const auto orgCell =
-            selected ? mapBits_->orgMarkerSelected() : mapBits_->orgMarker(u.side, stackPos);
-        if (orgCell) blit(fb, *orgCell, pos.x, pos.y);
+    // 004d9180:74-77 gates the actual org-marker DRAW (not just the >=99999
+    // attachment check above) on `unit.side == g_CampaignSideFlag || <this
+    // unit's attached org's leader is assigned>`. Stage 5 Task 9 had no
+    // BattleModel equivalent for either half and dropped the gate entirely
+    // (every attached-org unit got a marker regardless of side). EMPIRICALLY
+    // PINNED this session (live Wine oracle, playing Union: org corner-stars
+    // drew ONLY on Union's own officer'd units; enemy-side units never showed
+    // one; re/oracle/29-oracle-union-own-star-selected.png) — the simple half
+    // of the gate, `unit.side == g_CampaignSideFlag`, IS what's live here,
+    // and `model.playerSide` (the acting side — Stage 5 has no AI turn yet,
+    // so "current player" and "player side" coincide, matching Task 11's own
+    // `DAT_005f4de8`/"current player" note) is that concept after all. The
+    // leader-assigned fallback half stays unmodeled (still no roster.h
+    // "assigned" bit) — an enemy unit whose org leader is otherwise known
+    // assigned would, per the shard, ALSO show a marker; never observed this
+    // session (every enemy unit selected/hovered stayed marker-free), so
+    // dropping that half is a validated simplification, not a guess.
+    if (attachedOrgId != kNoOrg && u.side == model.playerSide) {
+        // Selected-unit variant (g_UnitOrgMarkerSelected, DAT_004ffa08 gate,
+        // an unmodeled "org info panel" toggle) is NOT what the oracle shows:
+        // oracle 29 selects an org-attached own unit and the SAME small
+        // corner star draws, unchanged in size — selecting never swaps to
+        // the big variant (also confirmed live: no star ever grows on
+        // select, and none appear after a move/attack order either). Always
+        // the plain per-side/stack-position cell now; MapBitsSet::
+        // orgMarkerSelected() and its own test stay (the accessor's cell
+        // metadata is still shard-true), but its actual display trigger is
+        // unpinned — never seen fire in any battle-view capture this stage.
+        if (const auto orgCell = mapBits_->orgMarker(u.side, stackPos)) blit(fb, *orgCell, pos.x, pos.y);
     }
 
     // Stack-size pips (004d9180:111-128): a TOP-LEVEL check, sibling to —

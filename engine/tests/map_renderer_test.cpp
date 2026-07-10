@@ -516,17 +516,18 @@ TEST_CASE("renderUnits: hex outlines — blue at-rest friendly, white selected f
     REQUIRE(fb2.pixel(p21.x + 2, p21.y + 2) == 0);
 }
 
-TEST_CASE("renderUnits: a selected unit with an attached org draws the selected-org-marker variant, not the plain one") {
-    // 004d9180:88-107 — when the attached-org unit is also the selected one,
-    // the selected-variant single cell (g_UnitOrgMarkerSelected) is drawn
-    // instead of the side/pos-indexed orgMarker table (Task 9's
-    // MapBitsSet::orgMarkerSelected(), added for exactly this branch).
+TEST_CASE("renderUnits: a selected unit with an attached org draws the SAME plain org marker, not a giant selected variant") {
+    // EMPIRICALLY PINNED (live Wine oracle, this session — see
+    // map_renderer.cpp's drawOccupant() citation and battlefield.md):
+    // selecting an org-attached unit does NOT swap to
+    // MapBitsSet::orgMarkerSelected()'s big cell — the small, side/pos-
+    // indexed orgMarker() cell stays exactly as it was unselected. This
+    // supersedes the prior (wrong) "selected -> big variant" reading.
     IndexedImage mapBitsSheet = blankSheet(640, 480);
     // Fill the WHOLE orgMarkerSelected() 70x60 source cell (280,420)-(349,479)
-    // with a distinct index, not just its top-left pixel -- a "wrong/huge
-    // source rect" bug (Round-4 Item 1 investigation, re/notes/battlefield.md)
-    // would only be caught by checking the drawn extent's actual boundary,
-    // not a single interior sample.
+    // with a distinct sentinel -- if drawOccupant regresses back to the old
+    // swap, this proves it by showing up at the hex instead of the plain
+    // marker below.
     for (int y = 420; y < 480; ++y)
         for (int x = 280; x < 350; ++x) mapBitsSheet.pixels[size_t(y) * 640 + x] = 1;
     mapBitsSheet.pixels[0 * 640 + 0] = 2;  // orgMarker(0,0) rect(0,0,70,60), local(0,0)
@@ -541,6 +542,7 @@ TEST_CASE("renderUnits: a selected unit with an attached org draws the selected-
         {makeUnit(1, /*side=*/0, 1, 0, /*unitTypeId=*/1, 50, 50, /*attachedOrgId=*/555)});
     BattleModel model{std::move(set)};
     model.night = false;
+    model.playerSide = 0;  // unit's own side -- the gate below requires a match
     model.selectedUnit = 0;  // the roster's only unit
 
     Camera cam(3, 3);
@@ -552,14 +554,50 @@ TEST_CASE("renderUnits: a selected unit with an attached org draws the selected-
     renderer.renderUnits(fb, cam, model);
 
     const ScreenXY pos = hexToScreen(cam, 1, 0);
-    REQUIRE(fb.pixel(pos.x, pos.y) == 1);  // the selected variant drew, not the plain one
-    // Drawn extent is EXACTLY 70x60 at the hex, matching every other
-    // MapBitsSet marker's cell size (HexGeometry::kCellW/kCellH) -- round-4
-    // Item 1's "giant star" report: pins that this blit can't spill past its
-    // own 70x60 box into neighbouring framebuffer pixels.
-    REQUIRE(fb.pixel(pos.x + 69, pos.y + 59) == 1);  // last in-bounds pixel
-    REQUIRE(fb.pixel(pos.x + 70, pos.y + 30) == 0);  // one past the right edge
-    REQUIRE(fb.pixel(pos.x + 35, pos.y + 60) == 0);  // one past the bottom edge
+    REQUIRE(fb.pixel(pos.x, pos.y) == 2);  // the plain marker drew, not the selected variant
+}
+
+TEST_CASE("renderUnits: org marker is gated on the unit's side matching model.playerSide") {
+    // EMPIRICALLY PINNED (live Wine oracle, this session): playing Union,
+    // Union's own officer'd units showed the corner star; enemy (Confederate)
+    // units never did, selected or not. map_renderer.cpp's drawOccupant()
+    // gates the whole org-marker draw on `u.side == model.playerSide`.
+    IndexedImage mapBitsSheet = blankSheet(640, 480);
+    // Mutation check: fill BOTH the plain orgMarker(1,0) cell (side1) AND the
+    // orgMarkerSelected() cell with sentinels -- a gate that's accidentally
+    // inverted, or a lingering selected-variant fallback, would still leak a
+    // non-zero pixel at the hex; only a correctly-gated "draw nothing at all"
+    // passes.
+    for (int y = 0; y < 60; ++y)
+        for (int x = 70; x < 140; ++x) mapBitsSheet.pixels[size_t(y) * 640 + x] = 3;  // orgMarker(1,0)
+    for (int y = 420; y < 480; ++y)
+        for (int x = 280; x < 350; ++x) mapBitsSheet.pixels[size_t(y) * 640 + x] = 4;  // orgMarkerSelected()
+    MapBitsSet mapBits = MapBitsSet::forTest(std::move(mapBitsSheet));
+    UnitSpriteSet sprites = blankUnitSprites();
+    UnitChromeSet chrome = blankChrome();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    // Enemy unit (side1), org-attached, SELECTED -- the case oracle 16/live
+    // session directly observed showing no star at all.
+    ScenarioSet set = makeRosterSet(
+        {makeUnit(1, /*side=*/1, 1, 0, /*unitTypeId=*/1, 50, 50, /*attachedOrgId=*/555)});
+    BattleModel model{std::move(set)};
+    model.night = false;
+    model.playerSide = 0;  // playing Confederate; the unit above is the enemy
+    model.selectedUnit = 0;
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY pos = hexToScreen(cam, 1, 0);
+    REQUIRE(fb.pixel(pos.x, pos.y) == 0);  // no marker at all -- gated out
 }
 
 TEST_CASE("renderUnits: dug-in unit draws the entrenchment (shovel) marker") {
