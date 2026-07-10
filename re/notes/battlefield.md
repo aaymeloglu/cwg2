@@ -1467,3 +1467,127 @@ modal styling (`ui/wood_style.h/.cpp`, `shell/notice.h/.cpp`,
 SHAs. Full `ctest` green (420/420: 413 baseline + 7 new — one `battle_hud`
 full-bar-height test, five `WoodStyle` tests, one `NoticeBox::setStyle`
 test) after every commit.
+
+## Round-2 live-session findings, HUD/minimap/labels (Stage 5 Task 13, 2026-07-10)
+
+New oracle evidence this round: `23-oracle-post-ok-confederate.png` (BULL1
+Confederate, immediately post-OK), `24-oracle-union-bar-and-rail.png` (Union,
+bar mirrored), `26-minimap-comparison-oracle-vs-port.png` (oracle minimap vs.
+this port's, side by side), `27/28-oracle-gettysburg-*.png`. A new dev flag,
+`--screenshot <path.ppm>`, dumps the live framebuffer headlessly (no SDL
+subsystem at all — BattleScreen and everything it touches turns out to need
+none of it) and is now the standard self-verification tool for this kind of
+work.
+
+**Button-strip mirror — IMPLEMENTED, and the earlier "row 1 unconditional"
+reading corrected.** A column scan of SCRNPART.LBM's row 1 (`y=418`, `b>3 ||
+g>55` flags any non-wood-texture pixel, since the wood band is a pure R/G
+ramp with `b==0` throughout) finds exactly two non-wood blocks: `x=3..190`
+(flag+undo+zoom+turn) and `x=452..633` (BB1+BB2's 5 icons) — i.e. row 1 is
+baked for the **Union** (`g_CurrentPlayer==1`) arrangement, not Confederate
+as this port previously assumed (the earlier "port renders
+`g_CurrentPlayer==0` unconditionally" note was therefore backwards: it was
+actually rendering Union's layout for both sides, correct by accident for
+Union, mirrored for Confederate — exactly the live-session's own "renders
+the OPPOSITE for Confederate" symptom). Row 2 (`y=450`) turns out to be the
+same content with the flag/undo/zoom icons blanked (colorkey/wood) — most
+likely the menu-bar-hidden state `DAT_005f4de8`'s own role already
+suggested, still not chased further; still unused.
+
+Fix: `battle_hud.cpp` no longer blits row 1 whole. It sub-blits the SAME two
+source content blocks (`kTurnGroupSrc`, `x=2,w=190`; `kBbGroupSrc`, `x=450,
+w=190`) into whichever destination slot (`x=3` left / `x=450` right) the
+current side's layout wants — Confederate gets BB-content-left/
+Turn-content-right (matching `23/27-*.png`), Union gets the swap (matching
+`24-*.png`, and behaviorally identical to the old unconditional blit, so
+nothing changes visually on that side). `BattleHud::buttonRect(index, side)`
+gained a `side` parameter (default 0, so every pre-existing call site still
+compiles) driving both hit-test rects and hover hints the same way; the
+Union sub-button spacing within the relocated TurnDisplay group is this
+port's own judgment call (only the group's own total `x=3,w=191` is
+shard-derived, not a per-button breakdown) — cited in `battle_hud.cpp`, not
+hidden.
+
+**Button-strip Y — RE-DERIVED against the captures, superseding the
+decompiled `DAT_005f4de8+0x1b5=437`.** The strip's bottom edge touches
+`y=479` in `23/24/27/28-*.png` — flush with the screen bottom, wood filling
+the gap between the panels (ending `y=439`) and the strip, not below it (the
+prior code's own bug: wood *below* the strip, map show-through gone but the
+strip itself sitting ~20px too high). New value: `kButtonStripY = 480 - 22 =
+458`. The literal disassembly value is kept as a citation (not deleted) with
+a note that it's presumably keyed to a different reference point than this
+port's own sub-blit destination — capture evidence wins for actual pixel
+output.
+
+**Minimap unit dots / viewport rect — RE-VERIFIED, no transpose found; the
+suspected bug doesn't reproduce under BULL1 turn 1.** `26-*.png`'s "our
+port" side (dots starting mid-right, oracle's starting top-mid) reads, at
+first glance, like a col/row axis swap. A pixel-for-pixel cross-check
+against real BULL1 corpus unit positions (`--screenshot`, side 0, turn 1 —
+every one of 13 at-start Confederate units and all 8 Union units) found the
+dot math (`content.x + col*3, content.y + row*3`, `battle_hud.cpp`) an EXACT
+match for every unit, and the oracle's own described diagonal direction
+("top-mid downward-left" = increasing row correlates with DEcreasing col)
+matches this port's own `(col,row)` data for BULL1 exactly — not a
+transpose. The viewport rect's top-left (col≈54,row≈29) likewise lands where
+`centerCameraOnFirstPlayerUnit`'s own pinned scroll target (55,31) predicts.
+Most likely explanation for `26-*.png`: its two halves are independently
+captured sessions (different turns/scroll state, units having moved), not a
+same-instant comparison — comparing dot SHAPE across two different game
+states isn't meaningful. Real, separate bug found instead: the existing test
+coverage (`hexId=202`→col2,row2, `hexId=707`→col7,row7) only exercised
+col==row hexes, where a transpose is UNDETECTABLE (swapping equal values is
+a no-op) — closed with a new off-diagonal test
+(`battle_hud_test.cpp`, col2/row8 and col8/row3) that DOES fail under a
+col/row-swap mutation.
+
+**Map-label ink — FIXED: solid gold (menu font), not black+gold (small
+font).** `23/27/28-*.png`'s landmark labels ("Lookout Hill", "Chambersburg
+Pike", "wheelwright shop") are solid gold letterforms, matching this port's
+already-pinned FONTS.LBM two-ink-region finding (`kMenuFontSpec` baked solid
+gold, `kSmallFontSpec` black+gold) — but `BattleScreen::render()` was still
+passing `ctx.smallFont` to `MapRenderer::renderTerrain`'s label pass. One-line
+fix: `ctx.menuFont`. `render_DrawMapLabel` (`004b72f0`) doesn't name which
+font/ink it selects in the shard chased so far, so this is matched to the
+capture, not a further decompile hop.
+
+**Minimap terrain — IMPLEMENTED: the real third TileSet tier, promoted from
+the flat placeholder.** Per this file's own earlier "Minimap per-hex color
+source" pin (`FUN_00431da0`, `(page*9+cellX)*8+cellY`, `DAT_005f5730`):
+`TileSet` gained `minimapCellForTileId` (`tile_set.h/.cpp`), a per-page
+lazily-built 3px/hex sheet — a nearest-CENTER-pixel downsample of the
+already-decoded full (70×60) sheet, since a palette-indexed image can't
+average indices meaningfully (this port's own judgment call, per the pin's
+"cheaper approximation" allowance). `BattleHud::attachTileSet()` wires it in;
+`render()` walks the WHOLE map (not just the camera's visible window — a
+thumbnail, matching `FUN_00431da0`'s own whole-map sweep) drawing base tile
+then up to 4 overlay tiles per hex, same order/gate as `MapRenderer`'s own
+terrain pass. Terrain-MOD cells are deliberately NOT given a minimap tier:
+the pin's own `FUN_00431da0` walk draws base+overlay only, nothing else.
+Self-verified: `--screenshot`'s minimap now shows a recognizable
+speckled-forest/road texture matching `26-*.png`'s oracle minimap, not a
+flat green fill.
+
+**New finding, NOT fixed this round: the flag-plate icon is still the
+Confederate flag on the Union side (art, not position).** Position is now
+correct (`24-*.png`'s American flag sits where this port's Union layout puts
+its flag slot), but the pixels themselves are whatever SCRNPART.LBM's row 1
+bakes into that block — which is the Confederate battle flag regardless of
+side, since the port relocates the SAME source pixels rather than swapping
+art. A likely fix source was found but not confirmed/wired this round: a
+small 4-icon flag row at source `y≈213..228` (~16px tall, ~50px cells) —
+Confederate-day, Confederate-night, American-day, American-night, on
+sky/night backgrounds — sitting right where `kRedDotIndex`/`kBlueDotIndex`'s
+own existing citations ("a Confederate/Union flag-icon pixel") were sampled
+from, which is suggestive but not confirmed as the SAME asset the button
+strip's flag slot should use (it's a different pixel height than the
+strip's own 22px-tall baked flag, so it may be a different UI element
+entirely — e.g. a per-unit or minimap-adjacent flag marker). Flagged for a
+follow-up RE pass rather than wired on a guess.
+
+Commits: `--screenshot` dev flag (`main.cpp`); button-strip mirror + flush-
+bottom Y (`battle_hud.h/.cpp`, `battle_hud_test.cpp`); off-diagonal minimap
+dot regression test; map-label font fix (`battle_screen.cpp`); minimap
+terrain third tier (`tile_set.h/.cpp`, `tile_set_test.cpp`,
+`battle_hud.h/.cpp`, `battle_hud_test.cpp`). Full plain `ctest` green (429/429
+— 421 baseline + 8 new) after every commit.
