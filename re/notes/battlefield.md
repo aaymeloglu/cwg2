@@ -2564,3 +2564,87 @@ half-formed approximation of real, unlocated baked art.
 not something this item's pixel samples justify fixing with a guess. Left
 as-is, matching the "don't guess" precedent. No test changes (no behavior
 changed); `ctest` unaffected.
+
+### Item 3 — hex-outline chrome sheet (`UnitChromeSet::load()`): bounded attempt, NOT confidently pinned, dead end documented per "do not guess"
+
+**(a) Loader side: confirmed the same zero-writer signature — but with a
+clearer mechanistic picture than round-3 had.** `DAT_005f4e90` (the
+full-zoom hex-outline sheet reference, `map_renderer.h`'s own citation) and
+its half-zoom sibling `DAT_005acde0` are written by `FUN_00454970`
+(disassembled fresh, `re/scripts/ghidra_run.sh` + scratch `DumpFunc.py`,
+session-scratchpad only). This function makes SIX calls into a shared
+allocator, `FUN_00455ce0(table, &counter, x, y, w, h, flag, recSize=0x14)`
+— disassembled `FUN_00455ce0` itself too, confirming exactly what it does:
+bump-allocate the next slot (stride `0x24=36`, matching round-3's own
+`sprite_PutSprite`-record citation) in `table` and write only FIVE dwords
+into it — record fields `+0=x, +4=y, +8=w, +0xc=h, +0x10=flag` — leaving
+`count@+0x1c` and, critically, `pixels@+0x20` untouched. So the loader
+DOES statically register real (x,y,w,h) rect metadata (extracted below) —
+round-3's "zero writer" finding was specifically about the `pixels`
+field, and this confirms it precisely: the metadata half of the record is
+100% static and now-decoded; only the actual pixel-data population is the
+genuinely dynamic, statically-unlocatable half round-3 already proved
+needs a debugger watchpoint to close. Same underlying dead end, sharper
+picture.
+
+The two outline-relevant records `FUN_00454970` registers:
+`DAT_005f4e90` (full zoom) ← `(x=0x122=290, y=0x89=137, w=71, h=61)` —
+w/h are `g_HexCellWidth/Height + 1` (`0x005f3994`/`96`, the same 70/60
+constants `hex_geometry.h` cites); `DAT_005acde0` (half zoom) ←
+`(x=0x172=370, y=0xa4=164, w=31, h=36)` — w/h similarly derived from the
+half-zoom cell globals set earlier in the same function
+(`0x005acad4/6=0x23/0x1e=35/30`, `+1` each). Neither call references a
+filename anywhere in the function body (nor does `FUN_00455ce0` — it never
+touches a pixel/sheet pointer at all, purely a metadata bump-allocator),
+so these coordinates alone don't identify a source `.lbm` — recorded here
+so the next pass doesn't have to re-derive them.
+
+**(b) Art side: checked every plausible candidate, none confidently
+matches.** `re/export/strings.txt`'s full `.lbm` inventory (79 distinct
+names) has no obviously-named candidate beyond what's already
+wired — every name is accounted for by an existing loader (portraits,
+terrain, HUD chrome, unit sprites, reports, cursors, etc.) except the
+`MASK0-4.LBM`/`HMASK*`/`NMASK*`/`NHMASK*` family, the one genuinely
+unexplained group and the team's own suggested lead. Decoded and eyeballed
+all five `MASK0-4.LBM` (`dump_lbm` scratch tool): `MASK0` is road-segment
+art (junction/curve/cross tile pieces, matching the road-connectivity
+investigation elsewhere in this doc — unrelated); `MASK2`/`3`/`4` are a
+tessellated hex fire/damage-effect texture (dark red/orange/maroon,
+covering the whole sheet — plausibly a TerrFx-family overlay, also
+unrelated). No hollow ring shape in any of the five.
+
+Re-examined `MAPBITS.LBM`'s full decode (already produced for Item 1) at
+`DAT_005f4e90`'s own registered coordinate: `(290,137)` sits almost exactly
+on a genuine, non-colorkey (`palette index 1`, confirmed via a raw-index
+dump, not just a visually-similar green) **hex-shaped region starting at
+roughly `(280,140)`** — a striking 3px proximity given the coordinate came
+from an independent disassembly, not a guess. This region matches
+unitgfx.md's own citation that `DAT_005f4e90` is "shared with the
+hex-zone-grid overlay (frame 0x76)" — i.e. the SAME sheet backs both, so
+finding zone-overlay content near this exact coordinate is consistent, not
+coincidental. **But the shapes there are SOLID hex fills, not hollow
+rings** — a full palette histogram of `MAPBITS.LBM` (every distinct index
+and its pixel count) found no candidate blue/white/red region anywhere in
+the sheet with enough pixels (150+) to plausibly form a 70x60 hex-outline
+stroke; the only sizeable red/blue content is the already-cataloged
+flag/dot icons near the star (Item 1). Re-examined `SCRNPART.LBM`'s full
+decode too (the coordinate space `FUN_00454970`'s OTHER four records —
+`(455,136)`, `(530,136)`, `(181,169)`, `(0,222)` — might plausibly index,
+though nothing ties them to that sheet specifically either): matches
+round-3's own complete inventory exactly (portrait frames, boot/figure
+icons, flag row, terrain-thumbnail samples, two button-strip rows) — no
+room left for an uncatalogued ring shape.
+
+**Verdict: NOT confidently pinned — STOPPING per the "do not guess"
+instruction.** No `UnitChromeSet::load()` implemented; the gap (no hex
+outline renders on selection) stays as-is, honestly absent rather than a
+guessed placeholder. What's new for whoever picks this up next: the exact
+static metadata (coordinates above) is now decoded, narrowing "find the
+loader" to "find what fills `pixels@+0x20` for slot `DAT_005f4e90`" — a
+debugger watchpoint on that one dword (same recommendation round-3 already
+made for the sibling figurine-sheet dead end) is the concrete next step,
+not another static pass; the coordinate proximity to `MAPBITS.LBM`'s
+zone-overlay region is a real lead worth checking first under a live
+debugger (confirm or rule out whether the SAME decoded `MAPBITS.LBM` bytes
+already resident in memory are what gets pointed to, vs. a separate
+resource).
