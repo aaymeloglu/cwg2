@@ -219,6 +219,17 @@ public:
     void setMapHint(std::string hint) { mapHint_ = std::move(hint); }
 
 private:
+    // render()'s three layers, extract-method split (behavior-neutral --
+    // quality review flagged render() as a single long function; each
+    // helper below is exactly the body render() used to inline, with its
+    // own citation comments moved along unchanged). Called in this fixed
+    // order from render(): bar background/button-strip/message text, then
+    // both unit panels, then the floating minimap window.
+    void drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb) const;
+    void drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model, int side) const;
+    void drawMinimap(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,
+                     const Camera& cam) const;
+
     int hoverButtonIndex() const;
     Rect clampedMinimapRect(int x, int y) const;
     // The "is this point HUD chrome" predicate handleEvent's return value is

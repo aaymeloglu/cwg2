@@ -582,6 +582,12 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
 
 void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,
                        const Camera& cam) const {
+    drawBottomBar(ctx, fb);
+    for (int side = 0; side < 2; ++side) drawUnitPanel(ctx, fb, model, side);
+    drawMinimap(ctx, fb, model, cam);
+}
+
+void BattleHud::drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb) const {
     // Bar background first -- everything else this function draws layers on
     // top. Fidelity fix, live-session findings #1 ("bottom bar not flush --
     // map visible below the strip") and #2 ("panel body is a solid maroon
@@ -632,7 +638,6 @@ void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleMode
                      kButtonStripY);
     }
 
-    const FontAtlas* font = ctx.smallFont.get();       // black-ink digits (FONTS.LBM kSmallFontSpec)
     const FontAtlas* nameFont = ctx.menuFont.get();    // gold-ink names/message (FONTS.LBM kMenuFontSpec)
     // Fidelity fix, live-session finding #4: re-sampled re/oracle/13/17-*.png
     // pixel-for-pixel (a scratch compose_frame + palette-nearest-index pass,
@@ -658,112 +663,112 @@ void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleMode
             nameFont->drawTextPreserve(fb, kMessage.x + kMessage.w / 2 - w / 2, kMessage.y + 2, msg);
         }
     }
-    if (font) {
-        for (int side = 0; side < 2; ++side) {
-            if (!lastSelected_[size_t(side)]) continue;
-            const int idx = *lastSelected_[size_t(side)];
-            if (idx < 0 || size_t(idx) >= model.set.roster.units.size()) continue;
-            const UnitRecord& unit = model.set.roster.units[size_t(idx)];
-            const Roster& roster = model.set.roster;
+}
 
-            const PanelLayout& layout = side == 0 ? kLeftLayout : kRightLayout;
-            const Rect panel = panelRect(side);
+void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,
+                              int side) const {
+    const FontAtlas* font = ctx.smallFont.get();       // black-ink digits (FONTS.LBM kSmallFontSpec)
+    const FontAtlas* nameFont = ctx.menuFont.get();    // gold-ink names/message (FONTS.LBM kMenuFontSpec)
+    if (!font) return;
+    if (!lastSelected_[size_t(side)]) return;
+    const int idx = *lastSelected_[size_t(side)];
+    if (idx < 0 || size_t(idx) >= model.set.roster.units.size()) return;
+    const UnitRecord& unit = model.set.roster.units[size_t(idx)];
+    const Roster& roster = model.set.roster;
 
-            // Leader name and org name: two INDEPENDENT text draws at their
-            // own pinned origins (FUN_0049aa30 -- see kLeaderNameX/kOrgNameX's
-            // citation above), not one concatenated field. Gold ink (nameFont
-            // -- see this function's own font citation above), not black.
-            if (nameFont) {
-                const int leaderIdx = roster.leaderIndex(unit);
-                if (leaderIdx >= 0)
-                    nameFont->drawTextPreserve(fb, panel.x + kLeaderNameX[side], panel.y + kNameY,
-                                               roster.leaders[size_t(leaderIdx)].name);
-                const int orgIdx = roster.orgIndex(unit);
-                if (orgIdx >= 0)
-                    nameFont->drawTextPreserve(fb, panel.x + kOrgNameX[side], panel.y + kNameY,
-                                               roster.orgs[size_t(orgIdx)].name);
-            }
+    const PanelLayout& layout = side == 0 ? kLeftLayout : kRightLayout;
+    const Rect panel = panelRect(side);
 
-            // Boot (movement) number -- rifle/ammo number deferred (no
-            // corpus-pinned UDT field; see class doc).
-            const Rect statRect = offsetBy(layout.stat, panel.x, panel.y);
-            font->drawTextPreserve(fb, statRect.x + 2, statRect.y + 2, std::to_string(unit.movePoints));
-
-            // Boxed strength number -- displayedStrength(), NOT raw men (see
-            // its own citation) -- where the last figurine slot sits
-            // (figurine art itself deferred -- see class doc). Black digit
-            // ink (font/kSmallFontSpec, preserve -- see this function's own
-            // font citation above), matching the boot number's own ink
-            // exactly; only the surrounding frame (a deferred-art placeholder
-            // marker, not real box art) stays gold.
-            const Rect strengthBox{statRect.x + statRect.w - 30, statRect.y, 28, statRect.h};
-            drawFrame(fb, strengthBox.x, strengthBox.y, strengthBox.w, strengthBox.h, kInkGold);
-            const std::string strengthText = std::to_string(displayedStrength(unit));
-            const int strengthW = font->textWidthPreserve(strengthText);
-            font->drawTextPreserve(fb, strengthBox.x + strengthBox.w / 2 - strengthW / 2,
-                                   strengthBox.y + strengthBox.h / 2 - font->height() / 2, strengthText);
-
-            // Leader portrait (Round-3 Item 1): real blit when the unit's
-            // leader resolves (roster.leaderIndex) AND that side's sheet
-            // loaded; the pinned frame stays as the missing/unresolved-
-            // leader fallback (HQ-less units, a failed load) -- never a
-            // silent blank. CLEADER.LBM for Confederate leaders, ULEADER.LBM
-            // for Union, keyed off the UNIT's own side (unit.side), same
-            // convention the briefing screen's rebLeaderGfxId/
-            // unionLeaderGfxId split uses.
-            const Rect portraitRect = offsetBy(layout.portrait, panel.x, panel.y);
-            const int leaderIdx = roster.leaderIndex(unit);
-            const bool portraitSheetLoaded =
-                unit.side == 0 ? confedPortraitLoaded_ : unionPortraitLoaded_;
-            if (leaderIdx >= 0 && portraitSheetLoaded) {
-                const IndexedImage& portraitSheet =
-                    unit.side == 0 ? confedPortraits_ : unionPortraits_;
-                blitLeaderPortrait(fb, portraitSheet, roster.leaders[size_t(leaderIdx)].portraitGfxId,
-                                  portraitRect.x, portraitRect.y);
-            } else {
-                drawFrame(fb, portraitRect.x, portraitRect.y, portraitRect.w, portraitRect.h, kInkGold);
-            }
-
-            // Terrain thumbnail (Round-3 Item 2): real blit when a TileSet is
-            // attached AND the unit's own hex resolves a TerrFx (see this
-            // file's own terrainThumbCellIndex/hexEffectiveTerrFx citation
-            // for the selection proxy); frame fallback otherwise. Centered in
-            // the pinned 75x34 rect (71x30 cell -> 2px inset each side; the
-            // rect's own slack isn't shard-derived, so centering is this
-            // port's own judgment call, like the Union TurnDisplay spacing
-            // above).
-            const Rect thumbRect = offsetBy(layout.terrainThumb, panel.x, panel.y);
-            bool thumbDrawn = false;
-            if (tiles_ && terrainSheetLoaded_) {
-                const int col = HexGeometry::colOf(unit.hexId);
-                const int row = HexGeometry::rowOf(unit.hexId);
-                const int mapCols = model.set.map.info.xsize;
-                const int mapRows = model.set.map.info.ysize;
-                if (col >= 0 && col < mapCols && row >= 0 && row < mapRows) {
-                    const MapHex& hex = model.set.map.hexes[size_t(col) * size_t(mapRows) + size_t(row)];
-                    if (const auto terrFx = hexEffectiveTerrFx(hex, tiles_->infoTable())) {
-                        if (const auto cellIdx = terrainThumbCellIndex(*terrFx)) {
-                            const int cx = *cellIdx % kTerrainThumbCols;
-                            const int cy = *cellIdx / kTerrainThumbCols;
-                            const int dx = thumbRect.x + (thumbRect.w - kTerrainThumbCellW) / 2;
-                            const int dy = thumbRect.y + (thumbRect.h - kTerrainThumbCellH) / 2;
-                            blitImageRect(fb, terrainSheet_, cx * kTerrainThumbCellW, cy * kTerrainThumbCellH,
-                                         kTerrainThumbCellW, kTerrainThumbCellH, dx, dy);
-                            thumbDrawn = true;
-                        }
-                    }
-                }
-            }
-            if (!thumbDrawn) drawFrame(fb, thumbRect.x, thumbRect.y, thumbRect.w, thumbRect.h, kInkGold);
-
-            // Mode/orders icon plate: frame only (art still deferred -- see
-            // modeIcon's own citation, unrelated to Round-3).
-            const Rect modeIconRect = offsetBy(layout.modeIcon, panel.x, panel.y);
-            drawFrame(fb, modeIconRect.x, modeIconRect.y, modeIconRect.w, modeIconRect.h, kInkGold);
-        }
+    // Leader name and org name: two INDEPENDENT text draws at their own
+    // pinned origins (FUN_0049aa30 -- see kLeaderNameX/kOrgNameX's citation
+    // above), not one concatenated field. Gold ink (nameFont -- see
+    // drawBottomBar's own font citation above), not black.
+    if (nameFont) {
+        const int leaderIdx = roster.leaderIndex(unit);
+        if (leaderIdx >= 0)
+            nameFont->drawTextPreserve(fb, panel.x + kLeaderNameX[side], panel.y + kNameY,
+                                       roster.leaders[size_t(leaderIdx)].name);
+        const int orgIdx = roster.orgIndex(unit);
+        if (orgIdx >= 0)
+            nameFont->drawTextPreserve(fb, panel.x + kOrgNameX[side], panel.y + kNameY,
+                                       roster.orgs[size_t(orgIdx)].name);
     }
 
-    // --- Minimap window ---
+    // Boot (movement) number -- rifle/ammo number deferred (no corpus-pinned
+    // UDT field; see class doc).
+    const Rect statRect = offsetBy(layout.stat, panel.x, panel.y);
+    font->drawTextPreserve(fb, statRect.x + 2, statRect.y + 2, std::to_string(unit.movePoints));
+
+    // Boxed strength number -- displayedStrength(), NOT raw men (see its own
+    // citation) -- where the last figurine slot sits (figurine art itself
+    // deferred -- see class doc). Black digit ink (font/kSmallFontSpec,
+    // preserve -- see drawBottomBar's own font citation above), matching the
+    // boot number's own ink exactly; only the surrounding frame (a
+    // deferred-art placeholder marker, not real box art) stays gold.
+    const Rect strengthBox{statRect.x + statRect.w - 30, statRect.y, 28, statRect.h};
+    drawFrame(fb, strengthBox.x, strengthBox.y, strengthBox.w, strengthBox.h, kInkGold);
+    const std::string strengthText = std::to_string(displayedStrength(unit));
+    const int strengthW = font->textWidthPreserve(strengthText);
+    font->drawTextPreserve(fb, strengthBox.x + strengthBox.w / 2 - strengthW / 2,
+                           strengthBox.y + strengthBox.h / 2 - font->height() / 2, strengthText);
+
+    // Leader portrait (Round-3 Item 1): real blit when the unit's leader
+    // resolves (roster.leaderIndex) AND that side's sheet loaded; the pinned
+    // frame stays as the missing/unresolved-leader fallback (HQ-less units,
+    // a failed load) -- never a silent blank. CLEADER.LBM for Confederate
+    // leaders, ULEADER.LBM for Union, keyed off the UNIT's own side
+    // (unit.side), same convention the briefing screen's rebLeaderGfxId/
+    // unionLeaderGfxId split uses.
+    const Rect portraitRect = offsetBy(layout.portrait, panel.x, panel.y);
+    const int leaderIdx = roster.leaderIndex(unit);
+    const bool portraitSheetLoaded = unit.side == 0 ? confedPortraitLoaded_ : unionPortraitLoaded_;
+    if (leaderIdx >= 0 && portraitSheetLoaded) {
+        const IndexedImage& portraitSheet = unit.side == 0 ? confedPortraits_ : unionPortraits_;
+        blitLeaderPortrait(fb, portraitSheet, roster.leaders[size_t(leaderIdx)].portraitGfxId,
+                          portraitRect.x, portraitRect.y);
+    } else {
+        drawFrame(fb, portraitRect.x, portraitRect.y, portraitRect.w, portraitRect.h, kInkGold);
+    }
+
+    // Terrain thumbnail (Round-3 Item 2): real blit when a TileSet is
+    // attached AND the unit's own hex resolves a TerrFx (see this file's own
+    // terrainThumbCellIndex/hexEffectiveTerrFx citation for the selection
+    // proxy); frame fallback otherwise. Centered in the pinned 75x34 rect
+    // (71x30 cell -> 2px inset each side; the rect's own slack isn't
+    // shard-derived, so centering is this port's own judgment call, like the
+    // Union TurnDisplay spacing above).
+    const Rect thumbRect = offsetBy(layout.terrainThumb, panel.x, panel.y);
+    bool thumbDrawn = false;
+    if (tiles_ && terrainSheetLoaded_) {
+        const int col = HexGeometry::colOf(unit.hexId);
+        const int row = HexGeometry::rowOf(unit.hexId);
+        const int mapCols = model.set.map.info.xsize;
+        const int mapRows = model.set.map.info.ysize;
+        if (col >= 0 && col < mapCols && row >= 0 && row < mapRows) {
+            const MapHex& hex = model.set.map.hexes[size_t(col) * size_t(mapRows) + size_t(row)];
+            if (const auto terrFx = hexEffectiveTerrFx(hex, tiles_->infoTable())) {
+                if (const auto cellIdx = terrainThumbCellIndex(*terrFx)) {
+                    const int cx = *cellIdx % kTerrainThumbCols;
+                    const int cy = *cellIdx / kTerrainThumbCols;
+                    const int dx = thumbRect.x + (thumbRect.w - kTerrainThumbCellW) / 2;
+                    const int dy = thumbRect.y + (thumbRect.h - kTerrainThumbCellH) / 2;
+                    blitImageRect(fb, terrainSheet_, cx * kTerrainThumbCellW, cy * kTerrainThumbCellH,
+                                 kTerrainThumbCellW, kTerrainThumbCellH, dx, dy);
+                    thumbDrawn = true;
+                }
+            }
+        }
+    }
+    if (!thumbDrawn) drawFrame(fb, thumbRect.x, thumbRect.y, thumbRect.w, thumbRect.h, kInkGold);
+
+    // Mode/orders icon plate: frame only (art still deferred -- see modeIcon's
+    // own citation, unrelated to Round-3).
+    const Rect modeIconRect = offsetBy(layout.modeIcon, panel.x, panel.y);
+    drawFrame(fb, modeIconRect.x, modeIconRect.y, modeIconRect.w, modeIconRect.h, kInkGold);
+}
+
+void BattleHud::drawMinimap(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,
+                            const Camera& cam) const {
     const Rect mm = minimapRect_;
     const Rect titleBar{mm.x, mm.y, mm.w, kMinimapTitleH};
     if (minimapFocused_) {
@@ -771,7 +776,7 @@ void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleMode
     } else {
         ctx.style.drawButtonFace(fb, titleBar, /*pressed=*/false, /*focused=*/false, /*enabled=*/true);
     }
-    if (font && ctx.menuFont) {
+    if (ctx.smallFont && ctx.menuFont) {
         // Title = the .MPF description upper-cased (battlefield.md;
         // docs/formats/mpf.md's own field table: "overview-map title, shown
         // over the Overview Map in-game" -- this IS the minimap title
