@@ -1498,6 +1498,302 @@ Commit: this note only (`re(battle): battlefield.md — figurine-sheet dead
 end re-characterized, camera mystery reframed as HQ-placement, not a
 formula bug`).
 
+## Round-4 axis/orientation re-audit (Stage 5, 2026-07-10): global transpose hypothesis REFUTED; minimap unit-spread reframes "HQ-deploy" as general, not HQ-specific
+
+Andy's hypothesis, from fresh screenshots (`port-r4-roads-misaligned.png`,
+`port-r4-minimap-terrain-dots.png`): our port's roads fail to join across
+hexes while streams join fine, AND our port's minimap unit dots sit
+mid-right while the real game's form a line from top-mid running down-left
+— suspected to share one root cause, a col/row transpose somewhere in the
+grid mapping. Chased this end to end, from the file formats through the
+shard code through fresh pixel measurement of the oracle's own captures.
+**Verdict: no transpose exists anywhere, in either codebase.** The two
+symptoms are real but unrelated, and chasing them turned up a genuinely new,
+previously uncharacterized finding about unit placement at battle start.
+
+### 1. The complete col/row→screen chain, shard-cited end to end — no divergence found
+
+Traced every link the live-session brief asked for, reading the actual
+decompiled C (not summaries of it):
+
+- **`render_HexIdSplit`** (`00484700.c`): `*col = hexId/100; *row = hexId%100`
+  — trivial, unambiguous. `col` is the hexId's coarse (×100) component.
+- **`render_HexToScreen`** (`00484800.c`): reads a precomputed per-hex
+  `screenX`/`screenY` pair (`g_MapHexGrid[col*100+row].screenX/screenY`) and
+  subtracts scroll; the writer of those two fields is still unlocated
+  (unitgfx.md's own long-standing open gap), but `state_SetMapScroll`
+  (`004845f0`, unitgfx.md Q5 citation) fixes the sign/axis unambiguously:
+  `g_ScrollPixelX = 0x35*scrollCol - centerX`, `g_ScrollPixelY =
+  0x1e*scrollRow*2 - centerY` — `scrollCol` feeds the X pixel term, `scrollRow`
+  the Y term, not swapped.
+- **`FUN_00431da0`** (minimap terrain sweep, called from
+  `ui_DRLOverviewWndProc`): the OUTER loop runs `DAT_00518634` (=`.MPF`
+  `ysize`, already pinned as the minimap window's own *height* divisor —
+  "Task 11 pin" above) times, advancing the `g_MapHexGrid` cursor by stride
+  `0x2a` (one hex record) per iteration and the minimap draw Y-coordinate
+  (`local_58`) by 3 per iteration. The INNER loop runs `g_MapInfo` (=`.MPF`
+  `xsize`, the window's *width* divisor) times, advancing the grid cursor by
+  stride `0x1068` (=`100×0x2a`, i.e. the "column" stride implied by
+  `hexId=col×100+row`) and the draw X-coordinate (`iVar7`) by 3 per
+  iteration. So: **ysize-count loop → Y pixel, xsize-count loop → X pixel,
+  inner-loop's grid stride matches `col`'s coefficient in the hexId
+  formula.** No transpose — `col` drives X, `row` drives Y, exactly as the
+  file-format docs already state.
+- **`FUN_00432390`** (minimap unit-dot pass, called immediately after the
+  terrain sweep from the same `FUN_00431da0`): stamps a 3×3 box at
+  `FUN_004321d0`'s resolved `(x,y)` — the same pixel space the terrain sweep
+  just built, so it inherits that function's col→X/row→Y mapping by
+  construction.
+- **`FUN_004b7660`** (camera-centring, already pinned "CAMERA CENTRING —
+  RESOLVED" above) and **`render_ClampViewport`** (`0049fde0`): `local_4`
+  (=`col`, from `render_HexIdSplit`'s first output) is offset by
+  `g_ViewportHalfSpanX >> 1`; `local_8` (=`row`) by
+  `g_ViewportHalfSpanY >> 1`. `g_ViewportHalfSpanX` is itself computed from
+  `g_HexStaggerX` (53, the horizontal/column pitch) against the viewport's
+  pixel *width* terms (`DAT_005f39a4+DAT_005f2940`); `g_ViewportHalfSpanY`
+  from `g_HexStaggerY*2` (60, the vertical/row pitch) against the *height*
+  terms. Column pitch ↔ width, row pitch ↔ height — consistent, no swap.
+- **`input_ScrollMapView`** (`00484350.c`): arrow-key case 1/2 (up/down)
+  move `g_CameraScrollRow` by ∓1; case 3/4 (right/left) move
+  `g_CameraScrollCol` by ±1. Vertical keys move row, horizontal keys move
+  col — matches intuition, not swapped.
+- **`input_PixelToHex`** (`004748d0.c`, already ported source-exact per this
+  doc's "Consequences" §4): outer loop runs over `local_10` seeded from
+  `g_CameraScrollRow` (a ROW range) with inner loop over `iVar6` seeded from
+  `g_CameraScrollCol` (a COL range); the grid pointer `piVar4` advances by
+  `0x1068` (100 records = one column) as the COL loop steps — the identical
+  stride signature `FUN_00431da0` already established for "col = the
+  100-record stride axis."
+
+Every one of these seven functions agrees, independently: **`col` is the
+hexId's `/100` component and drives the screen/minimap X axis and the
+viewport's width-derived half-span; `row` is the `%100` component and drives
+the screen/minimap Y axis and the height-derived half-span.** There is no
+function anywhere in this chain that reads `col` where the rest read `row`,
+or vice versa.
+
+### 2. The port's own code matches this chain exactly (read fresh, not assumed)
+
+Read the actual engine source (not just the notes citing it) end to end:
+
+- `HexGeometry::colOf(hexId) = hexId/100`, `rowOf(hexId) = hexId%100`,
+  `absX(col) = kXPitch*col`, `absY(col,row) = kYHalf*(row*2+(col&1))`
+  (`engine/src/battle/hex_geometry.h:37-43`) — `col`→X, `row`→Y, literally
+  the same formula as `render_HexToScreen`'s citation above.
+- `Camera(mapCols, mapRows)` is constructed as
+  `Camera(model_.set.map.info.xsize, model_.set.map.info.ysize)`
+  (`engine/src/shell/screens/battle_screen.cpp:257`) and
+  `hud_.resetMinimap(xsize, ysize)` the same order
+  (`battle_screen.cpp:266`) — `.MPF`'s `xsize` (mpf.md: "map width in hex
+  columns") feeds `mapCols`, not `mapRows`.
+- The minimap terrain/dot draw and `MapRenderer`'s own terrain draw both
+  index the flat `.MHX`-order hex vector as
+  `hexes[col*mapRows + row]` (`battle_hud.cpp:743,806`;
+  `map_renderer.cpp:147,206,233`) — matching mhx.md's own corpus-verified
+  file storage order ("column = i/ysize, row = i%ysize" ⇒ `i =
+  col*ysize+row`, and `ysize == mapRows` here) exactly, not reversed.
+- The minimap dot/terrain draw itself: `dx = content.x + col*kMinimapHexPx`,
+  `dy = content.y + row*kMinimapHexPx` (`battle_hud.cpp:807-809,828-830`) —
+  same axis assignment as `FUN_00431da0`/`FUN_00432390` above.
+
+No transpose in the port either. Given both chains — seven independent
+original-code call sites and four independent port call sites — agree with
+each other and with the file-format docs, **the transpose hypothesis is
+refuted at the code level**, not merely "not found this pass."
+
+### 3. Pixel cross-check against the oracle's own captures — confirms the code reading, and catches a real calibration win
+
+The live-session brief specifically flagged that the existing "Minimap unit
+dots / viewport rect — RE-VERIFIED, no transpose found" pin (a few sections
+above) rested on comparing our OWN rendered dots against our OWN `(col,row)`
+data (internally consistent, not oracle-verified) plus a verbal description
+of the oracle's diagonal direction — a fair critique. Redid this with actual
+pixel measurement of the real oracle captures.
+
+**Method**: `13-battle-hud-selected-unit.png` and
+`26-minimap-comparison-oracle-vs-port.png` both contain a minimap sub-image
+with unit dots in two exact, saturated colors — `(0,0,245)` (blue, matching
+this doc's own earlier "sampling (0,0,245)" blue-outline citation) and
+`(234,51,35)` (red) — stamped as compact ~6×6px blocks (3×3 native pixels at
+this capture's ~2× scale, matching `FUN_004b4b50(...,3,3,...)`'s literal 3×3
+stamp size exactly). Extracted every such block via a scratch
+connected-component script (session-scratchpad, same precedent as prior
+`compose_frame`/`decode_lbm.py` tools), clustered them into per-unit dot
+centres, and converted to `(col,row)` using each image's own minimap content
+origin/pitch (found by locating the gray title-bar band and the window
+border directly in the pixel data — not eyeballed).
+
+**Calibration self-check (this is the load-bearing new evidence): the WHITE
+VIEWPORT RECTANGLE, measured the same way, lands at col≈63.5–76.3 /
+row≈44.7–51.6 in `13-battle-hud-selected-unit.png`** — matching the
+"Camera-after-OK mystery — SETTLED" section's already-published, completely
+independently derived range ("hex columns ~63-76, rows ~44-51", reverse-solved
+via `scrollTo(refHex.col-6,refHex.row-3)` from `23-oracle-post-ok-
+confederate.png`, a DIFFERENT image) to within this measurement's own
+rounding. Two unrelated measurement methods on two different screenshots
+agree on the same `(col,row)` range for the same real-world camera position.
+**Had `col`/`row` been transposed anywhere in this measurement's own
+assumptions, this cross-check would not have lined up** — it is strong,
+direct, oracle-grounded confirmation that `col→X, row→Y` is correct, not
+just internally self-consistent.
+
+**Dot-direction check**: the blue dot cluster runs from `(col≈38,row≈2)` at
+its top down to `(col≈26,row≈15)` at its bottom — row increasing as col
+decreases, i.e. **exactly the "top-mid running down-left" diagonal** Andy
+described from watching the real game. This is the real oracle pixel data,
+not a verbal description or our own render, so the earlier pin's weak-evidence
+gap is now closed. Also discovered along the way: `13-battle-hud-selected-
+unit.png` and `26-minimap-comparison-oracle-vs-port.png`'s oracle halves show
+**the same dot pattern** (same cluster shapes, same approximate positions) —
+superseding the prior "two independently captured sessions, not a same-instant
+comparison" guess with a better explanation: `26-*.png`'s Union-side panel
+(McDowell) most likely comes from a **right-click on an enemy unit** during
+the SAME Confederate turn-1 session as `13-*.png` (this doc's own "Selection
+model" section: right-click selects friendly OR enemy without ending the
+turn) — not a separate Union play session.
+
+### 4. New finding: the oracle's dots don't match `.UDT`'s raw hexId data at all — a real, general "deployment" gap, not an HQ-only one
+
+Converting the oracle's measured dot `(col,row)` values and comparing
+against `BULL1.UDT`'s own `hexId` field (col=hexId/100, row=hexId%100, all
+43 rows, both sides, regardless of `arrivalTurn`) turned up something the
+transpose investigation didn't expect: **they don't match, at all, for
+any unit.** `BULL1.UDT`'s 43 units (side 0: ids 1000-1023; side 1: ids
+2000-2018) sit in a tight box, col 59-79 / row 16-43 — Confederate lower
+(row 31-43), Union upper (row 16-30), both hugging the map's right edge.
+The oracle's measured dots span col 25-79 / row 2-55 — nearly the map's
+FULL extent. Ruled out the obvious alternatives before concluding this is
+real:
+
+- **Not a scenario mixup**: all five `BULL1`/`BULL2H`/`BULL3`/`BULL4`/`BULL5`
+  `.MPF`s share the identical 80×55 map and description string, and all
+  five `.UDT`s have exactly 43 rows — so a wrong-file mixup wouldn't even
+  change the picture qualitatively. And `13-*.png`'s selected unit already
+  has a rock-solid, multi-field identification as `BULL1.UDT` id 1003
+  (boot/strength/leader-name all exact matches, established earlier in this
+  doc) — the roster really is `BULL1`'s own.
+- **Not an `.ORG`-vs-`.UDT` mixup**: `FUN_00432390`'s per-unit stride
+  (`iVar4 = iVar4 + 0xf8`) is the already-established 0xf8-byte `.UDT`
+  roster record size (unitgfx.md Q2), not an `.ORG` record's — the loop
+  really is walking placed units, not command-tree nodes (which in any case
+  carry no independent hex field — checked `docs/formats/org.md`, no such
+  column).
+- **Not a stale/later-turn capture**: `13-*.png` is the pinned, single-input
+  "immediately after the turn-1 modal's OK, before any other input" frame
+  (same call chain as the disassembly-verified selection/camera block cited
+  above in this doc) — this mismatch exists at the very first rendered
+  frame, turn 1, before the player has moved anything.
+
+**Port-side confirmation, not just oracle-side**: rendered our OWN engine
+(`--screenshot`, BULL1, turn 1, unmodified `af65bae`) and measured its own
+minimap dots the same way — they land EXACTLY on the raw `.UDT` positions
+(tightly clustered col 59-79/row 16-43, visibly nothing like the oracle's
+much wider spread). This matches Round-2's own already-verified "dot math is
+an exact match for `.UDT` data" finding (that finding was correct, as far as
+it went) but now shows what it actually proves: **the port faithfully draws
+whatever position `.UDT` gives it, with no deployment/relocation step at
+all** — and the oracle evidence above shows the original does NOT simply
+draw units where `.UDT` says.
+
+**This generalizes the Round-3 "camera mystery reframed" finding** (a few
+sections above), not contradicts it. That section found ONE unit (id 1003,
+Potomac Army/Beauregard) whose live `+0x8c` `currentHex` (68,46, "Lookout
+Hill") diverges from its `.UDT`-authored `hexId` (61,34), and guessed "most
+plausibly a one-time HQ initial deployment pass specific to class-4/HQ
+units" — reasonable from single-unit evidence. The minimap-wide-spread
+finding here shows this can't be HQ-specific: dozens of ordinary units on
+both sides are affected (the whole 43-unit roster reads as spread across
+nearly the full map in the oracle, not just the one HQ). **Broaden the
+conclusion: this is a general scenario-start deployment/placement pass,
+not an HQ-only rule.** Still unlocated in the decompiled corpus (same class
+of gap as the figurine-sheet dead end — `loader_ReadNscScenario`/
+`state_AdvanceTurnCampaign`'s own call tree was already checked for a direct
+`+0x8c` writer and came up empty; the next step is the same kind of dynamic
+watchpoint trace already recommended, just swept across several units'
+`+0x8c` fields instead of only unit 1003's).
+
+**Also directly refutes the live-session brief's alternative hypothesis**
+("a parsimonious explanation: our axis assignment is wrong somewhere, the
+original never relocates anything, and the camera really does center on
+(61,34)-as-the-original-numbers-it"): the measured viewport rectangle
+(col≈63.5-76.3/row≈44.7-51.6, §3 above) does NOT match what a
+(61,34)-centred camera would produce (`scrollTo(61-6,34-3)=(55,31)` predicts
+a viewport around col 55-68/row 31-38 — a completely different box, off by
+~8-13 hexes on both axes from the measured one). The original's camera
+really does land on (68,46)/Lookout Hill, not (61,34) — confirmed twice now,
+independently, by two different pixel measurements on two different
+screenshots. There is no axis-assignment error to blame this on.
+
+**Port implication (flagged, not fixed — this needs the same dynamic RE
+this doc already recommends for the single-unit case, now scoped wider,
+before a safe fix is possible)**: `engine/src/gamedata/roster.cpp:53`
+(`u.hexId = fieldInt(t, r, 12)`) loads the raw, never-relocated `.UDT`
+position for every unit; `BattleScreen::centerCameraOnFirstPlayerUnit()`
+(`battle_screen.cpp:148-149`) and the minimap dot draw
+(`battle_hud.cpp:807-809`) both consume it as-is. The camera formula itself
+needs no change (it already reads `u.hexId` live, so a future deployment fix
+upstream of it "just works," per this doc's own existing note) — but
+`Unit`/`UnitRecord`'s notion of "starting position" is currently wrong for
+what looks like a large fraction of the roster, and the minimap (and,
+presumably, the main-map unit layer, Task 9) will keep looking wrong until
+whatever deployment algorithm the original runs at scenario load is found
+and ported. **Do not guess a deployment algorithm from this data alone** —
+same standard this doc already applies to the single-HQ-unit case.
+
+### 5. Road misalignment (`port-r4-roads-misaligned.png`) — transpose ruled out; root cause NOT pinned
+
+Since §§1-2 rule out a transpose anywhere in the codebase, whatever causes
+this image's "roads fail to join, streams join fine" look has to be
+something else. Examined the image directly rather than assuming the
+team-lead brief's framing:
+
+- The image actually shows **two visually distinct linear features**, easily
+  conflated at a glance: (a) a clearly continuous, solid tan road crossing
+  the stream via a plank/stone bridge icon — reads as correctly joined on
+  both banks; (b) a separate diagonal run of short, evenly-spaced tan
+  dash-marks in the upper-left, structurally different from (a) — individual
+  disconnected strokes, not a continuous stripe. Feature (b)'s look is a much
+  closer visual match to a `TILEINFO.TXT` zigzag rail **fence** (`Wall`
+  column) than to a `Road`/`Road pat` overlay — this doc's own "Road/river
+  connectivity investigation" section already confirmed a farm's zigzag rail
+  fence renders correctly as a naturally-segmented pattern in this exact
+  engine, which could easily be mistaken for a "broken road" by an eye
+  expecting a solid line. Not confirmed (no landmark in the crop pins the
+  exact hex — see below), but a plausible, evidence-consistent alternative
+  to "connectivity bug."
+- Tried to locate this exact scene in the `BULL1` corpus for a same-hex A/B.
+  `TILEINFO.TXT`'s `Road/Bridge` family (ids 808-815, 827) appears at
+  exactly **one** hex in the whole map: `hexId 6426` (col 64, row 26).
+  Rendered the surrounding area with the current build
+  (`--scroll 60,23 --screenshot`, af65bae) — the road/river/bridge crossing
+  there is fully connected, no dashing, under current code. This specific
+  bridge does not reproduce the reported symptom, so either the reported
+  scene is somewhere else on the map, or (less likely, given the extensive
+  prior connectivity investigation) it's specific to a hex/overlay
+  combination not covered by this spot-check.
+- The image's own aspect ratio (1314×830) matches the OTHER hand-cropped
+  `port-r4-*.png` captures (`giant-star-bug.png` 416×370,
+  `panel-numbers.png` 2000×256), not the `--screenshot` dev flag's native
+  640×480 — confirming it's a manual crop from a live SDL run, not
+  reproducible from the image alone via `--scroll`/`--screenshot`.
+
+**Verdict: transpose is not the cause (none exists, full stop, per §§1-2).
+Root cause NOT pinned this pass** — best-supported alternative is a fence
+misread as a broken road; a residual possibility is genuine forest-overlay
+occlusion of a short road segment, for which the already-flagged, still
+-unrecovered page-8 `render_ComposeAnimTileCell` blend-table gap (this doc's
+earlier "Road/river/rail connectivity investigation" section) remains the
+standing candidate. **Recommend Andy re-capture this exact scene noting the
+on-screen scroll position** (or via `--scroll`/`--screenshot` directly) so a
+precise hex can be diffed — this investigation could not localize it from
+the image alone.
+
+**Commits**: this note only (`re(battle): battlefield.md — axis/orientation
+re-audit, transpose hypothesis refuted; minimap unit-spread reframes
+HQ-deploy as general, not HQ-specific; road-misalignment root cause not
+pinned`). No engine/build code touched (notes-only investigation, per this
+task's own scope).
+
 ## Open items for the fidelity pass
 
 - Exact panel/button rects: read off the screenshots at implementation time
@@ -1556,6 +1852,13 @@ formula bug`).
   "Toggle the Menu Bar" effect (a Windows menu bar exists in battle?!);
   **no large-map (GETTY2H) oracle capture exists — probe/capture in the
   Task 13 live session** if wanted before the PR.
+- **NEW (Round-4 axis/orientation re-audit, further down this doc): units'
+  live positions at battle start don't match their `.UDT`-authored `hexId`
+  for what looks like a large fraction of the roster** (not just the
+  already-documented single HQ unit) — the port (`roster.cpp:53`) has no
+  scenario-start deployment/relocation pass at all. Needs a dynamic Ghidra
+  trace (debugger watchpoint sweep across several units' `+0x8c` field
+  during scenario load) before a safe fix is possible; flagged, not fixed.
 
 ## Live-session fidelity fixes (2026-07-10)
 
@@ -1731,6 +2034,29 @@ col==row hexes, where a transpose is UNDETECTABLE (swapping equal values is
 a no-op) — closed with a new off-diagonal test
 (`battle_hud_test.cpp`, col2/row8 and col8/row3) that DOES fail under a
 col/row-swap mutation.
+
+**REFINED, Round-4 (2026-07-10, "axis/orientation re-audit" section
+further down this doc) — same bottom-line verdict (no transpose), on much
+stronger evidence, plus a real new finding this paragraph's own method
+couldn't have caught.** This paragraph's cross-check compared our port's
+render against our OWN `(col,row)` data (tautological) and a verbal
+description of the oracle's diagonal (not a pixel measurement) — a fair
+gap to flag, and the live-session brief flagged it. Round-4 redid it with
+actual pixel-cluster extraction from the real oracle captures
+(`13-*.png`/`26-*.png`) and cross-validated the calibration against the
+independently-derived Lookout Hill viewport range — same verdict (no
+transpose, confirmed harder this time), but ALSO found that the oracle's
+dot positions don't match `BULL1.UDT`'s raw `hexId` data at all (not just a
+"different session" artifact, as this paragraph guessed) — see Round-4 for
+the full evidence chain and the "general deployment pass, not HQ-specific"
+finding that falls out of it. This paragraph's own two closing claims are
+superseded: the "independently captured sessions" explanation for `26-*.png`
+is replaced by "same session, right-click-to-inspect" (Round-4 §3), and the
+viewport math cross-check ("(55,31) predicts...") is now shown to describe
+the WRONG camera target — the real one is Lookout Hill (68,46-ish), not a
+(61,34)-or-similar raw-hexId-centred one (Round-4 §4). The off-diagonal
+regression test added here is still good and still passes; nothing about it
+needs to change.
 
 **Map-label ink — FIXED: solid gold (menu font), not black+gold (small
 font).** `23/27/28-*.png`'s landmark labels ("Lookout Hill", "Chambersburg
