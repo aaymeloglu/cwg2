@@ -3,10 +3,15 @@
 #include <algorithm>
 #include <exception>
 #include <iterator>
+#include <memory>
 #include <string>
 
 #include "assets/lbm.h"
+#include "assets/pcx.h"
+#include "battle/battle_model.h"
 #include "gamedata/game_set.h"
+#include "gamedata/resolve_sibling.h"
+#include "gamedata/turn_schedule.h"
 #include "render/blit.h"
 #include "shell/screen_manager.h"
 #include "shell/screens/select_common.h"
@@ -97,6 +102,10 @@ void ScenarioSelectScreen::enter(AppContext& ctx) {
     alternate_.clear();
     histDesc_.clear();
     altDesc_.clear();
+    histPath_.clear();
+    altPath_.clear();
+    scenarioDir_ = ctx.paths.scenarioDir();
+    ovwPreviewLoaded_ = false;
     histList_ = ListBox(kWellLeft);
     altList_ = ListBox(kWellRight);
     selectedHistorical_ = true;
@@ -125,6 +134,7 @@ void ScenarioSelectScreen::enter(AppContext& ctx) {
             const bool hist = e.info.historical != 0;
             (hist ? historical_ : alternate_).push_back(e.info.fullName);
             (hist ? histDesc_ : altDesc_).push_back(e.info.shortDescription);
+            (hist ? histPath_ : altPath_).push_back(e.manifestPath);
         }
         if (!listing.problems.empty()) {
             std::string msg = "Some scenarios could not be read:\n";
@@ -163,11 +173,13 @@ void ScenarioSelectScreen::enter(AppContext& ctx) {
         altList_.clearSelection();
         selectedHistorical_ = true;
         updateStatus();
+        updateOvwPreview();
     };
     altList_.onSelect = [this](int) {
         histList_.clearSelection();
         selectedHistorical_ = false;
         updateStatus();
+        updateOvwPreview();
     };
     histList_.setItems(historical_);
     altList_.setItems(alternate_);
@@ -175,6 +187,22 @@ void ScenarioSelectScreen::enter(AppContext& ctx) {
     updateStatus();
     // Hand cursor everywhere on the select screens, buttons included (row 9).
     if (ctx.cursor) ctx.cursor->setShape(0);
+}
+
+void ScenarioSelectScreen::updateOvwPreview() {
+    ovwPreviewLoaded_ = false;
+    const int sel = activeList().selected();
+    const std::vector<std::filesystem::path>& paths = selectedHistorical_ ? histPath_ : altPath_;
+    if (sel < 0 || sel >= static_cast<int>(paths.size())) return;
+
+    try {
+        std::filesystem::path ovwName = paths[static_cast<size_t>(sel)].stem();
+        ovwName += ".OVW";
+        ovwPreview_ = loadPcx(resolveSiblingCaseInsensitive(scenarioDir_, ovwName.string()));
+        ovwPreviewLoaded_ = true;
+    } catch (const std::exception&) {
+        ovwPreviewLoaded_ = false;
+    }
 }
 
 void ScenarioSelectScreen::updateStatus() {
@@ -199,9 +227,30 @@ void ScenarioSelectScreen::onClick(AppContext& ctx, int x, int y) {
     }
     if (kBtnStartRect.contains(x, y)) {
         if (activeList().selected() >= 0 && side_ != ArmySide::None) {
-            ctx.screens->showNotice(
-                ctx, "This is the Stage 4 shell — battle loading arrives in "
-                     "Stage 5.");
+            const int sel = activeList().selected();
+            const std::filesystem::path& manifestPath =
+                (selectedHistorical_ ? histPath_ : altPath_)[static_cast<size_t>(sel)];
+            try {
+                ScenarioSet set = loadScenarioSet(ctx.paths, manifestPath);
+                // scf.md "first_player side assignment": 0 = Confederate,
+                // 1 = Union — the same mapping ArmySide's two non-None values
+                // follow (select_common.h).
+                const int playerSide = side_ == ArmySide::Confederate ? 0 : 1;
+                const bool night = turnScheduleIsNight(ctx.paths, set.info.firstTurn.hour);
+                auto model = std::make_unique<BattleModel>();
+                model->set = std::move(set);
+                model->playerSide = playerSide;
+                model->night = night;
+                ctx.pendingBattle = std::move(model);
+                // Task 10.5: START opens the pre-battle briefing, not the
+                // battlefield directly (battlefield.md "Flow" -- discovered
+                // after Task 10 wired this straight to Battle). BriefingScreen
+                // hands pendingBattle on to GamePhase::Battle itself once its
+                // own start is clicked/Entered.
+                ctx.screens->requestPhase(GamePhase::Briefing);
+            } catch (const std::exception& e) {
+                ctx.screens->showNotice(ctx, e.what());
+            }
         } else {
             // Not ready: no phase change. The status line already names the
             // missing step (pick a battle, or choose an army), so just refresh
@@ -269,12 +318,10 @@ void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         blitImageRect(fb, atlas_, kInstrPanel.x, kInstrPanel.y, kInstrPanel.w,
                       kInstrPanel.h, kInstrPanel.x, kInstrPanel.y, true);
         // Flags: faded until that side is chosen, full-colour once it is.
-        // TODO(fidelity, Task 22): the polarity is unverified. The at-rest
-        // oracle (04-battle-select.png) shows BOTH flags fairly saturated, and
-        // the selected state was never captured (the oracle crashed on the flag
-        // click). The original may instead render both saturated at rest and
-        // FADE the unchosen side after a pick. Re-check when the oracle data
-        // issue is fixed and flip the faded/full mapping if so.
+        // Polarity confirmed (battlefield.md S1, Task 10.5): clicking a flag
+        // fills it with full colour; the unselected side stays faded. No
+        // name-fill or other side effect exists ("name-fill-on-select" was a
+        // Stage 4 guess, dropped).
         const Rect conf =
             side_ == ArmySide::Confederate ? kFlagConfFull : kFlagConf;
         blitImageRect(fb, atlas_, conf.x, conf.y, conf.w, conf.h, kFlagConf.x,
@@ -287,6 +334,18 @@ void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
             blitImageRect(fb, atlas_, b.x, b.y, b.w, b.h, b.x, b.y, true);
     } else {
         fb.clear(0);
+    }
+
+    // S2: the selected battle's .OVW thumbnail, centered in the gap between
+    // the two wells (the sepia bridge etching below is BACKDRP5's own
+    // constant backdrop, unrelated — this only shows while something is
+    // selected).
+    if (ovwPreviewLoaded_) {
+        const Rect gap{kWellLeft.x + kWellLeft.w, kWellLeft.y,
+                      kWellRight.x - (kWellLeft.x + kWellLeft.w), kWellLeft.h};
+        const int dx = gap.x + std::max(0, (gap.w - ovwPreview_.width) / 2);
+        const int dy = gap.y + std::max(0, (gap.h - ovwPreview_.height) / 2);
+        blitImage(fb, ovwPreview_, dx, dy);
     }
 
     // Status strip (also covers BACKDRP5's green key band at the bottom).

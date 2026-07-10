@@ -29,8 +29,27 @@ public:
     void render(AppContext&, IndexedFramebuffer&);
     bool dismissed() const { return dismissed_; }
 
+    // Opts THIS instance into a non-default look (Stage 5 Task 13 fidelity
+    // fix: the battle turn-open modal is a wood-styled dialog in the
+    // original, not Win95's plain gray -- see wood_style.h's own citation).
+    // Per-instance, not global: every other NoticeBox call site (the shell's
+    // generic error/boundary dialogs) leaves this unset and keeps drawing
+    // through ctx.style as before. `bodyInk` is separate from `style`'s own
+    // textColor() because the real dialog uses two DIFFERENT inks for its
+    // two text roles (message body vs. button label) and WidgetStyle only
+    // exposes one textColor(), which the button widget itself reads -- see
+    // WoodStyle::bodyTextInk()'s own citation. `style` is borrowed, not
+    // owned: the caller (BattleScreen) must keep it alive at least as long as
+    // this NoticeBox, the same lifetime contract AppContext::style itself
+    // already has with every other screen.
+    void setStyle(const WidgetStyle* style, uint8_t bodyInk) {
+        styleOverride_ = style;
+        bodyInk_ = bodyInk;
+    }
+
 private:
     void layout(AppContext&);  // lazy, on first render
+    const WidgetStyle& activeStyle(AppContext& ctx) const;
 
     std::string message_;
     std::vector<std::string> lines_;
@@ -38,6 +57,8 @@ private:
     Rect panel_{};
     bool laidOut_ = false;
     bool dismissed_ = false;
+    const WidgetStyle* styleOverride_ = nullptr;
+    uint8_t bodyInk_ = 0;
 };
 
 }  // namespace cwg2

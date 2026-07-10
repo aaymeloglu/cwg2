@@ -78,6 +78,21 @@ TEST_CASE("mouse events route to the widget under the cursor") {
     REQUIRE(b->downs == 1);
 }
 
+TEST_CASE("right-click MouseDown is not dispatched to widgets") {
+    // Stage 5 Task 12: right-clicks route to the screen (battlefield.md's
+    // selection gesture), never to widget focus/capture.
+    WidgetGroup g;
+    auto* a = g.add(std::make_unique<RecorderWidget>(Rect{0, 0, 10, 10}));
+    bool consumed = g.handleEvent(UiEvent::mouseDown(5, 5, /*right=*/true));
+    REQUIRE(a->downs == 0);
+    REQUIRE_FALSE(consumed);
+    REQUIRE(g.focused() == nullptr);
+
+    // A plain left-click at the same point still reaches the widget.
+    g.handleEvent(UiEvent::mouseDown(5, 5));
+    REQUIRE(a->downs == 1);
+}
+
 TEST_CASE("topmost widget wins when two overlap") {
     WidgetGroup g;
     auto* a = g.add(std::make_unique<RecorderWidget>(Rect{0, 0, 20, 20}));

@@ -1,0 +1,1037 @@
+// Tests for BattleHud (shell/screens/battle_hud.h, Stage 5 Task 11): the
+// at-start battle HUD -- dual unit panels (independent per-side persistence),
+// button strip + hover hints, message strip, and the floating minimap window
+// (drag, click-recenter, map-proportional unit dots, clamped viewport rect).
+// Font/harness pattern follows briefing_screen_test.cpp: a solid-ink
+// synthetic sheet carved with the real kMenuFontSpec, and a rectHasInk probe
+// (Stage 4's origin-pin pattern) rather than pixel-exact glyph shapes.
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <cstdlib>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include "assets/lbm.h"
+#include "battle/battle_model.h"
+#include "battle/camera.h"
+#include "battle/tile_set.h"
+#include "gamedata/game_set.h"
+#include "gamedata/roster.h"
+#include "gamedata/tileinfo.h"
+#include "platform/framebuffer.h"
+#include "shell/screens/battle_hud.h"
+#include "shell_test_util.h"
+#include "ui/font_atlas.h"
+
+namespace fs = std::filesystem;
+using namespace cwg2;
+using cwg2::test::TempDir;
+
+namespace {
+
+// SCRNPART.LBM, synthetic: a 640x480 uncompressed PBM marking the exact
+// source regions battle_hud.cpp's button-strip composition reads --
+// kStripSrcY=418's two content blocks (kTurnGroupSrc x=2..192, kBbGroupSrc
+// x=450..640) get their OWN distinct fills so a test can tell WHICH block
+// landed in a given destination slot (a single uniform strip fill, the old
+// fixture's approach, can't distinguish "swapped" from "not swapped" once
+// both groups source from the same row). Row 450 stays a single marker,
+// unused by BattleHud::render (see that file's own kStripSrcY citation) --
+// kept as a regression tripwire, not read by any assertion below. Every fill
+// is distinct from the others, the font's ink index, and every literal color
+// battle_hud.cpp itself uses (200/80/135/149/255/126), so a test can tell
+// "real content drew here" from "background show-through".
+constexpr int kTurnSrcFill = 210;  // row 418, x<200 -- flag/undo/zoom/turn group's own source block
+constexpr int kBbSrcFill = 212;    // row 418, x>=440 -- BB1+BB2 group's own source block
+constexpr int kRow2Fill = 211;     // row 450, whole row -- unused-by-render marker
+constexpr int kBackgroundFill = 50;
+
+void writeScrnpart(const fs::path& path) {
+    namespace d = cwg2::test::detail;
+    constexpr int w = 640, h = 480;
+    std::vector<uint8_t> bmhd;
+    d::pushBe16(bmhd, uint16_t(w));
+    d::pushBe16(bmhd, uint16_t(h));
+    d::pushBe16(bmhd, 0);
+    d::pushBe16(bmhd, 0);
+    bmhd.push_back(8);
+    bmhd.push_back(0);
+    bmhd.push_back(0);
+    bmhd.push_back(0);
+    d::pushBe16(bmhd, 0);
+    bmhd.push_back(10);
+    bmhd.push_back(11);
+    d::pushBe16(bmhd, uint16_t(w));
+    d::pushBe16(bmhd, uint16_t(h));
+
+    std::vector<uint8_t> cmap(256 * 3, 0);
+    for (int i = 0; i < 256; ++i) {
+        cmap[size_t(i) * 3 + 0] = uint8_t(i);
+        cmap[size_t(i) * 3 + 1] = uint8_t(i);
+        cmap[size_t(i) * 3 + 2] = uint8_t(i);
+    }
+
+    std::vector<uint8_t> body(size_t(w) * h, uint8_t(kBackgroundFill));
+    for (int y = 418; y < 440; ++y) {
+        for (int x = 0; x < 200; ++x) body[size_t(y) * w + x] = uint8_t(kTurnSrcFill);
+        for (int x = 440; x < w; ++x) body[size_t(y) * w + x] = uint8_t(kBbSrcFill);
+    }
+    for (int y = 450; y < 472; ++y)
+        for (int x = 0; x < w; ++x) body[size_t(y) * w + x] = uint8_t(kRow2Fill);
+
+    std::vector<uint8_t> inner;
+    d::pushTag(inner, "PBM ");
+    d::pushChunk(inner, "BMHD", bmhd);
+    d::pushChunk(inner, "CMAP", cmap);
+    d::pushChunk(inner, "BODY", body);
+    std::vector<uint8_t> bytes;
+    d::pushTag(bytes, "FORM");
+    d::pushBe32(bytes, uint32_t(inner.size()));
+    bytes.insert(bytes.end(), inner.begin(), inner.end());
+
+    std::ofstream f(path, std::ios::binary);
+    f.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+}
+
+struct Harness {
+    TempDir dir{"battle_hud"};
+    AppContext ctx{};
+
+    Harness() {
+        fs::create_directories(dir / "PICS");
+        writeScrnpart(dir / "PICS" / "SCRNPART.LBM");
+        ctx.paths = GameDataPaths{dir.path()};
+        // briefing_screen_test.cpp's fontSheet(): a 640px-wide solid-ink
+        // sheet (font_atlas.cpp's row-stride assumption), carved with the
+        // real kMenuFontSpec (row 0, 10x8 cells) -- reused for BOTH
+        // ctx.menuFont (minimap title) and ctx.smallFont (panel/message
+        // text, what battle_hud.cpp actually draws with) so every glyph
+        // paints the same deterministic ink index (1).
+        ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet(), kMenuFontSpec));
+        ctx.smallFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet(), kMenuFontSpec));
+    }
+
+    static IndexedImage fontSheet() {
+        IndexedImage img;
+        img.width = 640;
+        img.height = 32;
+        img.pixels.assign(size_t(img.width) * img.height, 1);  // solid ink, index 1
+        for (auto& c : img.palette) c = Color{200, 200, 200};
+        return img;
+    }
+};
+
+constexpr uint8_t kFontInk = 1;
+constexpr uint8_t kInkGold = 126;  // battle_hud.cpp's own literal (Task 13 re-pin)
+constexpr uint8_t kRedDot = 135;
+constexpr uint8_t kBlueDot = 149;
+
+bool rectHasIndex(const IndexedFramebuffer& fb, int x0, int y0, int w, int h, uint8_t index) {
+    for (int y = y0; y < y0 + h; ++y)
+        for (int x = x0; x < x0 + w; ++x)
+            if (fb.pixel(x, y) == index) return true;
+    return false;
+}
+
+SpreadTable idOnlyTable() {
+    SpreadTable t;
+    t.header = {"ID"};
+    return t;
+}
+
+ScenarioSet makeSet(const std::vector<UnitRecord>& units, const std::vector<LeaderRecord>& leaders,
+                    const std::vector<OrgRecord>& orgs, int mapCols = 10, int mapRows = 10) {
+    ScenarioSet set;
+    set.info.fullName = "Test Battle";
+    set.map.info.xsize = mapCols;
+    set.map.info.ysize = mapRows;
+    set.map.hexes.assign(size_t(mapCols) * size_t(mapRows), MapHex{});
+    set.roster = resolveRoster(units, leaders, orgs, idOnlyTable(), idOnlyTable());
+    set.placement = buildPlacement(set.roster.units);
+    set.labels = buildMapLabels({});
+    return set;
+}
+
+BattleModel makeModel(int side, const std::vector<UnitRecord>& units,
+                      const std::vector<LeaderRecord>& leaders = {},
+                      const std::vector<OrgRecord>& orgs = {}, int mapCols = 10, int mapRows = 10) {
+    BattleModel m;
+    m.set = makeSet(units, leaders, orgs, mapCols, mapRows);
+    m.playerSide = side;
+    return m;
+}
+
+// `men` also seeds `origMen` (a fresh/full-strength synthetic unit, men ==
+// origMen -- the same shape every BULL1 corpus pair has at turn 1): Task 13
+// found displayedStrength() reads `origMen`, not `men` (battlefield.md
+// "STRENGTH NUMBER" OPEN QUESTION -- ANSWERED), so a caller that wants the
+// boxed number to reflect its `men` argument needs both fields populated.
+UnitRecord makeUnit(int id, int side, int leaderId, int orgNodeId, int hexId, int movePoints, int men) {
+    UnitRecord u;
+    u.id = id;
+    u.side = side;
+    u.leaderId = leaderId;
+    u.orgNodeId = orgNodeId;
+    u.hexId = hexId;
+    u.arrivalTurn = 0;
+    u.movePoints = movePoints;
+    u.men = men;
+    u.origMen = men;
+    return u;
+}
+
+}  // namespace
+
+TEST_CASE("bottomBarRect/panelRect are the code-exact ui_RegisterUiWindows rects", "[battle_hud]") {
+    // Unit1WindowClass: x=0,y=DAT_005f4de8+0x16d,w=0x140,h=0x4a (DAT_005f4de8
+    // treated as 0 -- see battle_hud.cpp's citation).
+    CHECK(BattleHud::panelRect(0).x == 0);
+    CHECK(BattleHud::panelRect(0).y == 365);
+    CHECK(BattleHud::panelRect(0).w == 320);
+    CHECK(BattleHud::panelRect(0).h == 74);
+    // Unit2WindowClass: x=0x140=320, same y/w/h.
+    CHECK(BattleHud::panelRect(1).x == 320);
+    CHECK(BattleHud::panelRect(1).y == 365);
+    CHECK(BattleHud::bottomBarRect().x == 0);
+    CHECK(BattleHud::bottomBarRect().y == 365);
+    CHECK(BattleHud::bottomBarRect().w == 640);
+}
+
+TEST_CASE("buttonHint returns battlefield.md's verbatim table; the flag (index 5) has none",
+         "[battle_hud]") {
+    CHECK(std::string(BattleHud::buttonHint(0)) == "Dig-in and Resupply this unit");
+    CHECK(std::string(BattleHud::buttonHint(1)) == "Rest and Resupply this unit");
+    CHECK(std::string(BattleHud::buttonHint(2)) == "Change Formations");
+    CHECK(std::string(BattleHud::buttonHint(3)) == "Go to the Command Tent");
+    CHECK(std::string(BattleHud::buttonHint(4)) == "Toggle the Menu Bar");
+    CHECK(BattleHud::buttonHint(5) == nullptr);
+    CHECK(std::string(BattleHud::buttonHint(6)) == "Undo");
+    CHECK(std::string(BattleHud::buttonHint(7)) == "Zoom");
+    CHECK(std::string(BattleHud::buttonHint(8)) == "End This Turn");
+}
+
+TEST_CASE("buttonRect hit-test rects mirror per side, matching the visual composition",
+         "[battle_hud]") {
+    // battlefield.md's Union-reorder pin: TurnDisplay -> x=3,w=191; ButtonBar1
+    // -> x=450,w=111; ButtonBar2 -> x=561,w=80 (shard-exact totals; this
+    // port's own per-button sub-split is a documented judgment call, see
+    // battle_hud.cpp's kBB1Union/kTurnUnion citation). `index`'s own meaning
+    // (which physical button) must NOT change with side -- only where it is.
+    for (int i = 0; i < BattleHud::kButtonCount; ++i) {
+        CAPTURE(i);
+        const Rect confed = BattleHud::buttonRect(i, 0);
+        const Rect unionR = BattleHud::buttonRect(i, 1);
+        CHECK(confed.x != unionR.x);   // every button actually moves
+        CHECK(confed.y == unionR.y);   // same row, both sides (flush-bottom strip)
+        CHECK(confed.w == unionR.w);   // same physical button, same width
+    }
+    // Confederate: BB1/BB2 on the LEFT (x<194), TurnDisplay on the RIGHT.
+    for (int i = 0; i < 5; ++i) CHECK(BattleHud::buttonRect(i, 0).x < 194);
+    for (int i = 5; i < 9; ++i) CHECK(BattleHud::buttonRect(i, 0).x >= 450);
+    // Union: the whole arrangement mirrors -- TurnDisplay on the LEFT,
+    // BB1/BB2 on the RIGHT.
+    for (int i = 5; i < 9; ++i) CHECK(BattleHud::buttonRect(i, 1).x < 194);
+    for (int i = 0; i < 5; ++i) CHECK(BattleHud::buttonRect(i, 1).x >= 450);
+
+    // Shard-exact totals (the group's own start x and OWN width, not the
+    // per-button sub-split): TurnDisplay x=3,w=191 for Union; ButtonBar1
+    // x=450,w=111 for Union.
+    CHECK(BattleHud::buttonRect(5, 1).x == 3);
+    CHECK(BattleHud::buttonRect(0, 1).x == 450);
+}
+
+TEST_CASE("hover hit-testing moves with the button strip's own side", "[battle_hud]") {
+    // Task 13 live-session round 2: hover hints must follow the SAME
+    // relocation the visual strip does -- a stale hit-test rect (e.g. left
+    // over from Confederate's layout while rendering Union's) would show the
+    // wrong button's hint or none at all.
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    Camera cam(10, 10);
+
+    hud.setCurrentSide(1);  // Union
+    const Rect bb0Union = BattleHud::buttonRect(0, 1);  // now on the RIGHT
+    hud.handleEvent(UiEvent::mouseMove(bb0Union.x + 2, bb0Union.y + 2), cam);
+    CHECK(hud.messageText() == "Dig-in and Resupply this unit");
+
+    // The SAME screen point that hosted button 0 under Confederate's layout
+    // (x<194) hosts the "turn" button (index 8) under Union's -- hovering it
+    // must report button 8's hint, not button 0's (which is why hover
+    // hit-testing has to be side-aware, not just the visual blit).
+    const Rect turnUnion = BattleHud::buttonRect(8, 1);
+    hud.handleEvent(UiEvent::mouseMove(turnUnion.x + 2, turnUnion.y + 2), cam);
+    CHECK(hud.messageText() == "End This Turn");
+}
+
+TEST_CASE("render composes the button strip MIRRORED per side: BB left/Turn right for Confederate, "
+         "Turn left/BB right for Union",
+         "[battle_hud]") {
+    // Task 13 live-session round 2 (capture-proven both sides: 23/27-*.png
+    // Confederate, 24-*.png Union; battle_hud.cpp's own citation on
+    // kTurnGroupSrc/kBbGroupSrc). This fixture marks the two SOURCE content
+    // blocks with distinct fills specifically so a test can tell which one
+    // landed in which destination slot after the side-dependent swap (a
+    // single uniform strip fill can't distinguish "swapped" from "not").
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(10, 10);
+    Camera cam(10, 10);
+
+    // Confederate (side 0): BB content -> LEFT slot (buttonRect(0,0), a BB1
+    // button); Turn content -> RIGHT slot (buttonRect(5,0), the flag).
+    hud.setCurrentSide(0);
+    BattleModel confed = makeModel(/*side=*/0, {});
+    IndexedFramebuffer fb;
+    hud.render(h.ctx, fb, confed, cam);
+    const Rect bbSlotConfed = BattleHud::buttonRect(0, 0);
+    const Rect turnSlotConfed = BattleHud::buttonRect(5, 0);
+    CHECK(fb.pixel(bbSlotConfed.x + 2, bbSlotConfed.y + 2) == kBbSrcFill);
+    CHECK(fb.pixel(turnSlotConfed.x + 2, turnSlotConfed.y + 2) == kTurnSrcFill);
+
+    // Union (side 1): the whole arrangement mirrors -- Turn content -> LEFT
+    // slot, BB content -> RIGHT slot. This is the case a pre-round-2 build
+    // (unconditional single-row blit) got backwards for Confederate above.
+    hud.setCurrentSide(1);
+    BattleModel unionM = makeModel(/*side=*/1, {});
+    IndexedFramebuffer fb2;
+    hud.render(h.ctx, fb2, unionM, cam);
+    const Rect turnSlotUnion = BattleHud::buttonRect(5, 1);
+    const Rect bbSlotUnion = BattleHud::buttonRect(0, 1);
+    CHECK(fb2.pixel(turnSlotUnion.x + 2, turnSlotUnion.y + 2) == kTurnSrcFill);
+    CHECK(fb2.pixel(bbSlotUnion.x + 2, bbSlotUnion.y + 2) == kBbSrcFill);
+}
+
+TEST_CASE("render fills the WHOLE bar height with real art -- strip flush with the screen bottom",
+         "[battle_hud]") {
+    // Live-session finding #1 (round 1) + #2 (round 2 re-derivation, capture-
+    // proven: the strip's bottom edge touches y=479, not y=459) + the panel-
+    // body wood-art fix: the panel windows (74px), the gap between them and
+    // the (now screen-flush) strip, and the strip itself must ALL be real
+    // art, never the sentinel below.
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(10, 10);
+    Camera cam(10, 10);
+    hud.setCurrentSide(0);
+    BattleModel m = makeModel(0, {});
+
+    IndexedFramebuffer fb;
+    fb.clear(/*sentinel=*/99);  // distinct from every fill this test checks for
+    hud.render(h.ctx, fb, m, cam);
+
+    // Panel area (y=365..439): real background art, not a flat color.
+    CHECK(fb.pixel(50, 370) == kBackgroundFill);
+    // The gap between the panels and the strip (y=439..458, re-derived this
+    // round): still background art, not the sentinel and not strip content.
+    CHECK(fb.pixel(50, 445) == kBackgroundFill);
+    // The strip itself, flush with the screen bottom (y=458..480) -- x=50
+    // lands in Confederate's LEFT slot, which carries the BB content block.
+    CHECK(fb.pixel(50, 470) == kBbSrcFill);
+    CHECK(fb.pixel(50, 479) == kBbSrcFill);  // the strip's own bottom row
+
+    // Full-bar coverage: every row of bottomBarRect() has SOME known fill,
+    // never the sentinel.
+    for (int y = 365; y < 480; y += 5) {
+        const uint8_t px = fb.pixel(50, y);
+        CHECK((px == kBackgroundFill || px == kBbSrcFill || px == kTurnSrcFill));
+    }
+}
+
+TEST_CASE("left panel shows leader name and org name as two independent text draws", "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(10, 10);
+    Camera cam(10, 10);
+
+    UnitRecord u = makeUnit(/*id=*/1, /*side=*/0, /*leaderId=*/1, /*orgNodeId=*/1, /*hexId=*/0,
+                            /*movePoints=*/18, /*men=*/31);
+    LeaderRecord ldr;
+    ldr.id = 1;
+    ldr.name = "Beauregard";
+    OrgRecord org;
+    org.id = 1;
+    org.name = "Potomac Army";
+    BattleModel m = makeModel(0, {u}, {ldr}, {org});
+    hud.noteSelection(0, 0);
+
+    IndexedFramebuffer fb;
+    hud.render(h.ctx, fb, m, cam);
+
+    // Leader name / org name origins, CODE-EXACT (FUN_0049aa30, see
+    // battle_hud.cpp's kLeaderNameX/kOrgNameX citation): left panel's
+    // (7,63)/(113,63) offset by panelRect(0)'s {0,365} -> (7,428)/(113,428).
+    CHECK(rectHasIndex(fb, 7, 428, 20, 8, kFontInk));
+    CHECK(rectHasIndex(fb, 113, 428, 20, 8, kFontInk));
+    // The OLD (wrong) reading treated {228,38,74,25} as one concatenated
+    // nameOrg rect -- that id (0x35b) is actually the mode/orders icon slot,
+    // which this port leaves frame-only (kInkGold border, no text ink).
+    CHECK_FALSE(rectHasIndex(fb, 228, 403, 74, 25, kFontInk));
+    // Right panel has no selection yet -- its name/org origins ((20,63)/
+    // (126,63) offset by panelRect(1)'s {320,365}) must stay untouched.
+    CHECK_FALSE(rectHasIndex(fb, 340, 428, 20, 8, kFontInk));
+    CHECK_FALSE(rectHasIndex(fb, 446, 428, 20, 8, kFontInk));
+}
+
+// Ink-presence only (not exact digits) -- see the dedicated displayedStrength
+// tests below for the men-vs-origMen distinction and exact-value coverage.
+TEST_CASE("boot number is movePoints; strength number is boxed (displayedStrength)",
+         "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(10, 10);
+    Camera cam(10, 10);
+
+    UnitRecord u = makeUnit(1, 0, /*leaderId=*/99999, /*orgNodeId=*/99999, 0, /*movePoints=*/18,
+                            /*men=*/31);
+    BattleModel m = makeModel(0, {u});
+    hud.noteSelection(0, 0);
+
+    IndexedFramebuffer fb;
+    hud.render(h.ctx, fb, m, cam);
+
+    // Boot number origin: panelRect(0) {0,365} + left stat rect {77,3,145,60}
+    // -> abs {77,368,145,60}; drawn at (statRect.x+2, statRect.y+2) = (79,370).
+    CHECK(rectHasIndex(fb, 79, 370, 20, 10, kFontInk));
+    // Strength box: {statAbs.x + 145 - 30, statAbs.y, 28, 60} = {192,368,28,60}.
+    // Task 13 re-pin (live-session finding #4): the oracle's boxed number is
+    // BLACK-on-tan (font/kSmallFontSpec's own baked preserve ink -- same
+    // mechanism and ink as the boot number above), not solid kInkGold -- only
+    // the surrounding frame (a deferred-art placeholder marker, not real box
+    // art) is still drawn in kInkGold.
+    CHECK(fb.pixel(192, 368) == kInkGold);            // frame's own top-left corner
+    CHECK(rectHasIndex(fb, 192, 368, 28, 60, kFontInk));  // the digits themselves
+}
+
+TEST_CASE("right panel fills independently when a Union unit is selected; left panel persists",
+         "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(10, 10);
+    Camera cam(10, 10);
+
+    UnitRecord confed = makeUnit(1, 0, 1, 1, 0, 18, 31);
+    UnitRecord unionU = makeUnit(2, 1, 2, 2, 505, 13, 781);
+    LeaderRecord l1;
+    l1.id = 1;
+    l1.name = "Beauregard";
+    LeaderRecord l2;
+    l2.id = 2;
+    l2.name = "Evans";
+    OrgRecord o1;
+    o1.id = 1;
+    o1.name = "PotomacArmy";
+    OrgRecord o2;
+    o2.id = 2;
+    o2.name = "EvansBrigade";
+    BattleModel m = makeModel(0, {confed, unionU}, {l1, l2}, {o1, o2});
+
+    hud.noteSelection(0, 0);
+    hud.noteSelection(1, 1);
+    CHECK(hud.lastSelected(0) == 0);
+    CHECK(hud.lastSelected(1) == 1);
+
+    IndexedFramebuffer fb;
+    hud.render(h.ctx, fb, m, cam);
+    // Leader-name origins: left (7,428) offset by panelRect(0); right
+    // (320+20,428) offset by panelRect(1) -- both CODE-EXACT, see the
+    // previous test's citation.
+    CHECK(rectHasIndex(fb, 7, 428, 20, 8, kFontInk));    // left, still filled
+    CHECK(rectHasIndex(fb, 340, 428, 20, 8, kFontInk));  // right, now filled too
+}
+
+TEST_CASE("message strip renders the hovered button's hint", "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(10, 10);
+    Camera cam(10, 10);
+    BattleModel m = makeModel(0, {});
+
+    CHECK(hud.messageText().empty());  // no hover yet
+    const Rect bb0 = BattleHud::buttonRect(0);  // default side 0 (Confederate)
+    hud.handleEvent(UiEvent::mouseMove(bb0.x + 2, bb0.y + 2), cam);
+    CHECK(hud.messageText() == "Dig-in and Resupply this unit");
+
+    IndexedFramebuffer fb;
+    hud.render(h.ctx, fb, m, cam);
+    // Task 13 re-pin (live-session finding #4): the message strip is drawn
+    // with ctx.menuFont's own baked preserve ink (solid gold in the real
+    // FONTS.LBM -- see battle_hud.cpp's font-routing citation on render()),
+    // not an explicit kInkGold color-override draw; the harness carves
+    // menuFont/smallFont from the same solid-ink sheet, so kFontInk is what
+    // shows up either way.
+    const Rect msg = BattleHud::messageRect();
+    CHECK(rectHasIndex(fb, msg.x, msg.y, msg.w, msg.h, kFontInk));
+}
+
+TEST_CASE("hovering the flag plate (index 5) shows no hint", "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    Camera cam(10, 10);
+    hud.handleEvent(UiEvent::mouseMove(BattleHud::buttonRect(5).x + 1, BattleHud::buttonRect(5).y + 1),
+                    cam);
+    CHECK(hud.messageText().empty());
+}
+
+TEST_CASE("Task 12: setMapHint feeds messageText only when no button is hovered", "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    Camera cam(10, 10);
+
+    hud.setMapHint("LC - Move selected unit to this location");
+    CHECK(hud.messageText() == "LC - Move selected unit to this location");
+
+    // A hovered button's own hint wins over the map hint (Task 12's brief:
+    // "HUD chrome wins where they'd overlap").
+    const Rect bb0 = BattleHud::buttonRect(0);  // default side 0 (Confederate)
+    hud.handleEvent(UiEvent::mouseMove(bb0.x + 2, bb0.y + 2), cam);
+    CHECK(hud.messageText() == "Dig-in and Resupply this unit");
+
+    // Moving off the button strip falls back to the map hint again.
+    hud.handleEvent(UiEvent::mouseMove(10, 10), cam);
+    CHECK(hud.messageText() == "LC - Move selected unit to this location");
+}
+
+TEST_CASE("Task 12: handleEvent reports whether the point is HUD chrome", "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(20, 20);  // minimapRect starts {300,40,62,72}
+    Camera cam(20, 20);
+
+    CHECK(hud.handleEvent(UiEvent::mouseMove(10, 440), cam));    // bottom bar
+    CHECK(hud.handleEvent(UiEvent::mouseMove(310, 60), cam));    // minimap content
+    CHECK_FALSE(hud.handleEvent(UiEvent::mouseMove(10, 10), cam));  // open map
+
+    CHECK(hud.handleEvent(UiEvent::mouseDown(10, 440), cam));    // blank bottom-bar chrome
+    CHECK_FALSE(hud.handleEvent(UiEvent::mouseDown(10, 10), cam));  // open map, drops focus
+
+    const Rect start = hud.minimapRect();
+    CHECK(hud.handleEvent(UiEvent::mouseDown(start.x + 5, start.y + 2), cam));  // title bar: starts a drag
+    CHECK(hud.handleEvent(UiEvent::mouseMove(start.x + 15, start.y + 7), cam));  // still dragging
+    CHECK(hud.handleEvent(UiEvent::mouseUp(start.x + 15, start.y + 7), cam));  // the drag's own release
+}
+
+TEST_CASE("minimap unit dots draw at map-proportional positions", "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(10, 10);  // minimapRect = {300,40,32,42}; content = {301,52,30,30}
+    Camera cam(10, 10);
+
+    // col2,row2 and col7,row7 -- kept off the map's own edge because a 10x10
+    // map is small enough that the camera's visible-hex window covers the
+    // WHOLE map, so the viewport-rect outline (drawn on top, at the content
+    // rect's own border) would otherwise coincide with an edge dot.
+    UnitRecord confed = makeUnit(1, /*side=*/0, 99999, 99999, /*hexId=*/202, 0, 0);
+    UnitRecord unionU = makeUnit(2, /*side=*/1, 99999, 99999, /*hexId=*/707, 0, 0);
+    BattleModel m = makeModel(0, {confed, unionU});
+
+    IndexedFramebuffer fb;
+    hud.render(h.ctx, fb, m, cam);
+
+    // content.x + col*3, content.y + row*3 (BattleHud::kMinimapHexPx = 3).
+    CHECK(fb.pixel(301 + 2 * 3, 52 + 2 * 3) == kRedDot);   // Confederate, col2 row2
+    CHECK(fb.pixel(301 + 7 * 3, 52 + 7 * 3) == kBlueDot);  // Union, col7 row7
+}
+
+TEST_CASE("minimap unit dots: an OFF-DIAGONAL unit lands at (col,row), not (row,col)",
+         "[battle_hud]") {
+    // The test above only exercises col==row hexes (202 -> col2,row2; 707 ->
+    // col7,row7), where a col/row transpose bug would land the dot at the
+    // exact SAME pixel and go undetected. This uses col!=row for both units
+    // so a swap is a real, distinguishable failure -- a live-session capture
+    // (26-minimap-comparison-oracle-vs-port.png) suspected exactly this bug;
+    // this port's own dot math (content.x + col*3, content.y + row*3,
+    // battle_hud.cpp) was re-verified against real BULL1 corpus unit
+    // positions pixel-for-pixel (Task 13 live-session round 2) and found
+    // col/row-correct, but had no regression coverage that could actually
+    // catch a transpose -- this closes that gap.
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(10, 10);  // minimapRect = {300,40,32,42}; content = {301,52,30,30}
+    Camera cam(10, 10);
+
+    UnitRecord confed = makeUnit(1, /*side=*/0, 99999, 99999, /*hexId=*/208, 0, 0);  // col2,row8
+    UnitRecord unionU = makeUnit(2, /*side=*/1, 99999, 99999, /*hexId=*/803, 0, 0);  // col8,row3
+    BattleModel m = makeModel(0, {confed, unionU});
+
+    IndexedFramebuffer fb;
+    hud.render(h.ctx, fb, m, cam);
+
+    // Correct (col,row): a mutant that swapped col/row would instead paint
+    // these at (301+8*3,52+2*3)=(325,58) and (301+3*3,52+8*3)=(310,76) --
+    // neither of which is red/blue under the correct formula, so this FAILS
+    // under that mutation.
+    CHECK(fb.pixel(301 + 2 * 3, 52 + 8 * 3) == kRedDot);   // Confederate, col2 row8
+    CHECK(fb.pixel(301 + 8 * 3, 52 + 3 * 3) == kBlueDot);  // Union, col8 row3
+    // The transposed positions must NOT show the dot color (confirms this
+    // map is small enough, and the two hexes distinct enough, that a
+    // transpose bug can't accidentally paint the right pixel anyway).
+    CHECK(fb.pixel(301 + 8 * 3, 52 + 2 * 3) != kRedDot);
+    CHECK(fb.pixel(301 + 3 * 3, 52 + 8 * 3) != kBlueDot);
+}
+
+// --- Task 13 live-session round 2: minimap terrain (promoted from deferred) ---
+
+TileInfoTable oneTileTable() {
+    static const std::string kTileInfo =
+        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+        "5\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+    return parseTileInfo(reinterpret_cast<const uint8_t*>(kTileInfo.data()), kTileInfo.size(),
+                         "TILEINFO.TXT");
+}
+
+TEST_CASE("minimap terrain: attachTileSet draws real per-hex art instead of the flat placeholder",
+         "[battle_hud]") {
+    // Promoted from battlefield.md's deferred "flat placeholder fill" note --
+    // tile_set.h's minimapCellForTileId citation. hex (col5,row5) -- kept off
+    // the map's own edge, same reasoning as the unit-dot tests above (a
+    // full-map camera's viewport-rect OUTLINE sits right at the content
+    // rect's own border and would otherwise coincide with an edge hex) --
+    // gets tileId 5, whose TILEINFO row resolves to page 0's cell (0,0),
+    // filled uniformly here so any nearest-sample formula still lands on it.
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(10, 10);
+    Camera cam(10, 10);
+
+    IndexedImage page;
+    page.width = 640;
+    page.height = 480;
+    page.pixels.assign(640 * 480, 0);
+    for (int y = 0; y < 60; ++y)
+        for (int x = 0; x < 70; ++x) page.pixels[size_t(y) * 640 + size_t(x)] = 88;
+
+    std::vector<IndexedImage> pages;
+    pages.push_back(std::move(page));
+    TileSet tiles = TileSet::forTest(oneTileTable(), std::move(pages));
+    hud.attachTileSet(&tiles);
+
+    BattleModel m = makeModel(0, {});  // default 10x10 map
+    m.set.map.hexes[size_t(5) * 10 + 5].tileId = 5;  // col5,row5 -> col*mapRows+row
+
+    IndexedFramebuffer fb;
+    hud.render(h.ctx, fb, m, cam);
+
+    const Rect content = hud.minimapContentRect();
+    const int px = content.x + 5 * 3 + 1, py = content.y + 5 * 3 + 1;  // +1: inside the cell, off its border
+    CHECK(fb.pixel(px, py) == 88);  // real terrain, not the flat fill
+    CHECK(fb.pixel(px, py) != 80);  // kTerrainFillIndex, for a human reading the diff
+}
+
+TEST_CASE("minimap terrain: no attachTileSet -> the flat placeholder fill still degrades gracefully",
+         "[battle_hud]") {
+    // "Never a blocked screen" (battle_hud.h's own class-doc contract) --
+    // tiles_ defaults to nullptr, so a BattleHud that never calls
+    // attachTileSet() (or a test harness, like every other test in this
+    // file) must keep drawing the flat fallback, unchanged.
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(10, 10);
+    Camera cam(10, 10);
+    BattleModel m = makeModel(0, {});
+
+    IndexedFramebuffer fb;
+    hud.render(h.ctx, fb, m, cam);
+
+    const Rect content = hud.minimapContentRect();
+    const int px = content.x + 5 * 3 + 1, py = content.y + 5 * 3 + 1;
+    CHECK(fb.pixel(px, py) == 80);  // kTerrainFillIndex
+}
+
+TEST_CASE("minimap viewport rect stays fully inside the content rect at an edge camera",
+         "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    // A map bigger than the minimap's own hex scale would suggest, so a
+    // wrong (unclamped) viewport rect would visibly spill past the window --
+    // battlefield.md's documented divergence from the original's own
+    // edge-scroll minimap bug (14-battle-edge-scroll-minimap.png).
+    hud.resetMinimap(100, 100);
+    Camera cam(100, 100);  // starts at the (0,0) edge -- no scroll yet
+
+    const Rect content = hud.minimapContentRect();
+    const Rect vp = hud.minimapViewportRect(cam);
+    CHECK(vp.x >= content.x);
+    CHECK(vp.y >= content.y);
+    CHECK(vp.x + vp.w <= content.x + content.w);
+    CHECK(vp.y + vp.h <= content.y + content.h);
+}
+
+TEST_CASE("minimap: drag by the title bar moves the window; click inside recenters the camera",
+         "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(20, 20);
+    Camera cam(20, 20);
+
+    const Rect start = hud.minimapRect();
+    CHECK_FALSE(hud.minimapFocused());
+
+    // Drag the title bar 10px right, 5px down.
+    hud.handleEvent(UiEvent::mouseDown(start.x + 5, start.y + 2), cam);
+    CHECK(hud.minimapFocused());
+    hud.handleEvent(UiEvent::mouseMove(start.x + 15, start.y + 7), cam);
+    CHECK(hud.minimapRect().x == start.x + 10);
+    CHECK(hud.minimapRect().y == start.y + 5);
+    hud.handleEvent(UiEvent::mouseUp(start.x + 15, start.y + 7), cam);
+
+    // Click inside the content area recenters the camera.
+    const Rect content = hud.minimapContentRect();
+    hud.handleEvent(UiEvent::mouseDown(content.x + 6, content.y + 9), cam);  // -> col2,row3
+    CHECK(cam.scrollCol() == 2);
+    CHECK(cam.scrollRow() == 3);
+
+    // A click on the main map (outside the whole minimap window) drops focus.
+    hud.handleEvent(UiEvent::mouseDown(10, 10), cam);
+    CHECK_FALSE(hud.minimapFocused());
+}
+
+// --- Round-3: leader portrait + terrain thumbnail --------------------------
+
+// terrain.lbm/nterrain.lbm fixture: the real 9-col/71x30 grid, each of the
+// 22 cells filled with a DISTINCT index (`10 + cellIndex`, all non-zero,
+// none colliding with any literal battle_hud.cpp itself uses) so a test can
+// tell WHICH cell a given hex's TerrFx mask selected -- writeMinimalLbm's
+// generic top/bottom-half split (shell_test_util.h) can't discriminate
+// between cells that all live in the sheet's top half.
+void writeTerrainLbm(const fs::path& path) {
+    namespace d = cwg2::test::detail;
+    constexpr int w = 640, h = 480, cw = 71, ch = 30, cols = 9, cellCount = 22;
+    std::vector<uint8_t> bmhd;
+    d::pushBe16(bmhd, uint16_t(w));
+    d::pushBe16(bmhd, uint16_t(h));
+    d::pushBe16(bmhd, 0);
+    d::pushBe16(bmhd, 0);
+    bmhd.push_back(8);
+    bmhd.push_back(0);
+    bmhd.push_back(0);
+    bmhd.push_back(0);
+    d::pushBe16(bmhd, 0);
+    bmhd.push_back(10);
+    bmhd.push_back(11);
+    d::pushBe16(bmhd, uint16_t(w));
+    d::pushBe16(bmhd, uint16_t(h));
+
+    std::vector<uint8_t> cmap(256 * 3, 0);
+    for (int i = 0; i < 256; ++i) {
+        cmap[size_t(i) * 3 + 0] = uint8_t(i);
+        cmap[size_t(i) * 3 + 1] = uint8_t(i);
+        cmap[size_t(i) * 3 + 2] = uint8_t(i);
+    }
+
+    std::vector<uint8_t> body(size_t(w) * h, uint8_t(1));  // background, distinct from every cell fill
+    for (int idx = 0; idx < cellCount; ++idx) {
+        const int cx = (idx % cols) * cw, cy = (idx / cols) * ch;
+        for (int y = cy; y < cy + ch; ++y)
+            for (int x = cx; x < cx + cw; ++x) body[size_t(y) * w + x] = uint8_t(10 + idx);
+    }
+
+    std::vector<uint8_t> inner;
+    d::pushTag(inner, "PBM ");
+    d::pushChunk(inner, "BMHD", bmhd);
+    d::pushChunk(inner, "CMAP", cmap);
+    d::pushChunk(inner, "BODY", body);
+    std::vector<uint8_t> bytes;
+    d::pushTag(bytes, "FORM");
+    d::pushBe32(bytes, uint32_t(inner.size()));
+    bytes.insert(bytes.end(), inner.begin(), inner.end());
+
+    std::ofstream f(path, std::ios::binary);
+    f.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+}
+
+// TILEINFO.TXT fixture: 3 rows matching the ORACLE-VERIFIED BULL1 case this
+// file's own kTerrFxPriority citation documents -- base tile 100 (TerrFx=1,
+// Grass), overlay 101 (TerrFx=256, Road), overlay 102 (TerrFx=32768, Trees).
+// Page/X/Y are irrelevant here (these tests never call resetMinimap, so
+// BattleHud::render's minimap-terrain walk never runs and never touches
+// TileSet's page pixels) -- 0 for all three, like oneTileTable()'s own
+// don't-care columns.
+TileInfoTable terrFxPriorityTable() {
+    static const std::string kTileInfo =
+        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+        "100\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
+        "101\t256\tRoad\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
+        "102\t32768\tTree Overlay\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+    return parseTileInfo(reinterpret_cast<const uint8_t*>(kTileInfo.data()), kTileInfo.size(),
+                         "TILEINFO.TXT");
+}
+
+TEST_CASE("leader portrait: resolved leader + loaded sheet replaces the frame with a real blit",
+         "[battle_hud]") {
+    Harness h;
+    cwg2::test::writeMinimalLbm(h.dir / "PICS" / "CLEADER.LBM", 640, 480, /*fillIndex=*/90);
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+
+    UnitRecord u = makeUnit(1, /*side=*/0, /*leaderId=*/1, 99999, 0, 18, 31);
+    LeaderRecord ldr;
+    ldr.id = 1;
+    ldr.portraitGfxId = 21;  // Beauregard's real gfx id (ldr.md field 11)
+    BattleModel m = makeModel(0, {u}, {ldr});
+    hud.noteSelection(0, 0);
+
+    IndexedFramebuffer fb;
+    Camera cam(10, 10);
+    hud.render(h.ctx, fb, m, cam);
+
+    // Left panel's portrait rect abs origin: panelRect(0) {0,365} +
+    // kLeftLayout.portrait {6,4,69,58} -> (6,369). The real blit starts
+    // exactly there (blitLeaderPortrait's own dstX/dstY), so this corner
+    // pixel is real sheet content, not the kInkGold frame border.
+    CHECK(fb.pixel(6, 369) == 90);
+    CHECK(fb.pixel(6, 369) != kInkGold);
+}
+
+TEST_CASE("leader portrait: unresolved leader (99999) keeps the frame-only fallback",
+         "[battle_hud]") {
+    Harness h;
+    cwg2::test::writeMinimalLbm(h.dir / "PICS" / "CLEADER.LBM", 640, 480, /*fillIndex=*/90);
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+
+    UnitRecord u = makeUnit(1, 0, /*leaderId=*/99999, 99999, 0, 18, 31);
+    BattleModel m = makeModel(0, {u});
+    hud.noteSelection(0, 0);
+
+    IndexedFramebuffer fb;
+    Camera cam(10, 10);
+    hud.render(h.ctx, fb, m, cam);
+
+    CHECK(fb.pixel(6, 369) == kInkGold);  // frame's own top-left corner
+    CHECK_FALSE(rectHasIndex(fb, 6, 369, 69, 58, 90));  // no sheet content anywhere in the rect
+}
+
+TEST_CASE("leader portrait: a resolved leader but a sheet that failed to load also keeps the frame",
+         "[battle_hud]") {
+    Harness h;  // no CLEADER.LBM written -- confedPortraitLoaded_ stays false
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+
+    UnitRecord u = makeUnit(1, 0, /*leaderId=*/1, 99999, 0, 18, 31);
+    LeaderRecord ldr;
+    ldr.id = 1;
+    ldr.portraitGfxId = 21;
+    BattleModel m = makeModel(0, {u}, {ldr});
+    hud.noteSelection(0, 0);
+
+    IndexedFramebuffer fb;
+    Camera cam(10, 10);
+    hud.render(h.ctx, fb, m, cam);
+
+    CHECK(fb.pixel(6, 369) == kInkGold);
+}
+
+TEST_CASE("terrain thumbnail: priority tie-break picks Road over Grass and Trees, "
+         "matching the oracle-verified BULL1 case",
+         "[battle_hud]") {
+    Harness h;
+    writeTerrainLbm(h.dir / "PICS" / "TERRAIN.LBM");
+    BattleHud hud;
+    hud.load(h.ctx.paths, /*night=*/false);
+
+    TileSet tiles = TileSet::forTest(terrFxPriorityTable(), {});
+    hud.attachTileSet(&tiles);
+
+    UnitRecord u = makeUnit(1, 0, 99999, 99999, /*hexId=*/303, 18, 31);  // col3,row3
+    BattleModel m = makeModel(0, {u}, {}, {}, /*mapCols=*/10, /*mapRows=*/10);
+    // Base tile 100 (Grass) + overlays 101 (Road) and 102 (Trees) -- the
+    // SAME three-bit combination (mask 0x8101) this file's own citation
+    // dumped off BULL1's real corpus data.
+    m.set.map.hexes[size_t(3) * 10 + 3].tileId = 100;
+    m.set.map.hexes[size_t(3) * 10 + 3].list3 = {101, 102};
+    hud.noteSelection(0, 0);
+
+    IndexedFramebuffer fb;
+    Camera cam(10, 10);
+    hud.render(h.ctx, fb, m, cam);
+
+    // Left panel's terrain-thumb rect abs origin: panelRect(0) {0,365} +
+    // kLeftLayout.terrainThumb {226,4,75,34} -> (226,369); the 71x30 cell
+    // blits CENTERED in that rect (2px inset, battle_hud.cpp's own dx/dy).
+    // Cell 2 (Road, this file's own kTerrFxCellTable citation) fills as
+    // 10+2=12 -- NOT cell 0 (Grass, would be 10) or cell 1 (Trees, 11),
+    // which a lowest-bit or highest-bit-only reading would have picked.
+    CHECK(fb.pixel(226 + 2 + 1, 369 + 2 + 1) == 12);
+    CHECK_FALSE(rectHasIndex(fb, 226, 369, 75, 34, 10));  // Grass cell, must NOT appear
+    CHECK_FALSE(rectHasIndex(fb, 226, 369, 75, 34, 11));  // Trees cell, must NOT appear
+    CHECK_FALSE(rectHasIndex(fb, 226, 369, 75, 34, kInkGold));  // frame fully replaced
+}
+
+TEST_CASE("terrain thumbnail: no TileSet attached keeps the frame-only fallback", "[battle_hud]") {
+    Harness h;
+    writeTerrainLbm(h.dir / "PICS" / "TERRAIN.LBM");
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    // attachTileSet() deliberately not called.
+
+    UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
+    BattleModel m = makeModel(0, {u});
+    hud.noteSelection(0, 0);
+
+    IndexedFramebuffer fb;
+    Camera cam(10, 10);
+    hud.render(h.ctx, fb, m, cam);
+
+    CHECK(fb.pixel(226, 369) == kInkGold);
+}
+
+// --- Task 13: strength-display formula ------------------------------------
+
+TEST_CASE("displayedStrength: synthetic round-trip and the round-vs-truncate distinction",
+         "[battle_hud]") {
+    UnitRecord u;
+    // u7==u8==100 is the "full quality" identity case every other test in
+    // this file relies on via makeUnit()'s defaults: f(100)==1.0, so
+    // displayed == origMen exactly.
+    u.u7 = 100;
+    u.u8 = 100;
+    u.origMen = 781;
+    CHECK(displayedStrength(u) == 781);
+
+    // A case that only reconciles under ROUND-to-nearest, not truncation:
+    // Potomac Army's own real numbers (u7=80,u8=79,origMen=43) give an
+    // unrounded product of 30.7934 -- truncating would show 30, the real
+    // oracle (and this formula, round-to-nearest) shows 31.
+    u.u7 = 80;
+    u.u8 = 79;
+    u.origMen = 43;
+    CHECK(displayedStrength(u) == 31);
+}
+
+TEST_CASE("displayedStrength: reads origMen (starting strength), not men (current strength)",
+         "[battle_hud]") {
+    // battlefield.md "STRENGTH NUMBER" OPEN QUESTION -- ANSWERED by
+    // instruction-level disassembly (both the multiplicand load and the
+    // min-1 floor guard in FUN_00475180 use literal displacement +0xbc,
+    // which loader_ReadUdtUnits maps to .UDT field 21 "origMen", not field
+    // 20 "men"). This is the one synthetic case that can actually tell the
+    // two fields apart -- every BULL1 corpus pair has men == origMen at
+    // turn 1, so the corpus test alone can't distinguish them.
+    UnitRecord halfLosses;
+    halfLosses.u7 = 100;
+    halfLosses.u8 = 100;  // f(100) == 1.0, so displayed == origMen exactly
+    halfLosses.origMen = 1000;
+    halfLosses.men = 400;  // this unit has taken heavy casualties
+    CHECK(displayedStrength(halfLosses) == 1000);  // NOT 400
+}
+
+TEST_CASE("displayedStrength: floors a unit with authorized strength at 1, but leaves an "
+         "unauthorized (origMen==0) one at 0",
+         "[battle_hud]") {
+    // FUN_00475180:21-23: `if (0 < origMen && result < 1) result = 1`.
+    // f(0) = 0.25, its minimum -- f(0)*f(0)*origMen = 0.0625*origMen, which
+    // rounds to 0 for any origMen < 8. origMen=1 with u7==u8==0 is the
+    // smallest such unit.
+    UnitRecord tiny;
+    tiny.u7 = 0;
+    tiny.u8 = 0;
+    tiny.origMen = 1;
+    CHECK(displayedStrength(tiny) == 1);  // NOT 0 -- the floor clamp fires
+
+    // origMen == 0 (no unit was ever authorized here) is NOT covered by the
+    // `0 < origMen` guard -- it stays 0 regardless of u7/u8/men.
+    UnitRecord none;
+    none.u7 = 100;
+    none.u8 = 100;
+    none.origMen = 0;
+    none.men = 50;  // even if `men` alone would suggest a live unit
+    CHECK(displayedStrength(none) == 0);
+}
+
+TEST_CASE("corpus: strength-display formula matches all 5 BULL1 oracle pairs "
+         "(battlefield.md STRENGTH NUMBER)",
+         "[corpus]") {
+    const fs::path root = std::getenv("CWG2_DATA") ? fs::path(std::getenv("CWG2_DATA"))
+                                                    : fs::path(CWG2_REPO_ROOT) / "iso" / "CWG2DATA";
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+
+    const std::vector<UnitRecord> units = loadUnits(root / "SCENARIO" / "BULL1.UDT");
+    auto find = [&](int id) -> const UnitRecord& {
+        const auto it = std::find_if(units.begin(), units.end(),
+                                     [id](const UnitRecord& u) { return u.id == id; });
+        REQUIRE(it != units.end());
+        return *it;
+    };
+
+    // re/notes/battlefield.md "STRENGTH NUMBER -- ANSWERED": all 5 corpus
+    // pairs verified exact against the oracle screenshots. displayedStrength()
+    // reads origMen (starting strength), not men (current strength) -- BULL1
+    // is turn 1/pre-combat, where every pair below has men == origMen, so
+    // this test alone can't tell the two fields apart (the synthetic
+    // "reads origMen, not men" test above covers that distinction directly).
+    CHECK(displayedStrength(find(1003)) == 31);    // Potomac Army: 43 origMen
+    CHECK(displayedStrength(find(1001)) == 147);   // Case's Engineers: 200 origMen
+    CHECK(displayedStrength(find(1006)) == 781);   // Evans' Brigade: 1100 origMen
+    CHECK(displayedStrength(find(1021)) == 111);   // Pendleton's Bn: 152 origMen
+    CHECK(displayedStrength(find(2009)) == 2625);  // Porter's Brigade: 3700 origMen
+}
+
+TEST_CASE("corpus: selected Beauregard (BULL1 unit 1003) draws CLEADER.LBM's real gfx-21 cell "
+         "at the pinned portrait rect (Round-3 Item 1)",
+         "[corpus]") {
+    const fs::path root = std::getenv("CWG2_DATA") ? fs::path(std::getenv("CWG2_DATA"))
+                                                    : fs::path(CWG2_REPO_ROOT) / "iso" / "CWG2DATA";
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root};
+
+    BattleModel m;
+    m.set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    m.playerSide = 0;
+
+    const auto& units = m.set.roster.units;
+    const auto it = std::find_if(units.begin(), units.end(), [](const UnitRecord& u) { return u.id == 1003; });
+    REQUIRE(it != units.end());
+    const size_t unitIdx = size_t(it - units.begin());
+    const int leaderIdx = m.set.roster.leaderIndex(*it);
+    REQUIRE(leaderIdx >= 0);
+    REQUIRE(m.set.roster.leaders[size_t(leaderIdx)].portraitGfxId == 21);  // ldr.md field 11, Beauregard
+
+    BattleHud hud;
+    hud.load(paths);  // real CLEADER.LBM/ULEADER.LBM/SCRNPART.LBM
+    hud.noteSelection(0, int(unitIdx));
+
+    AppContext ctx;
+    ctx.paths = paths;
+    // render()'s whole per-side panel loop (portrait included) is gated on
+    // ctx.smallFont being non-null (`if (font) { ... }`, this file's own
+    // font citation) -- load the real FONTS.LBM (main.cpp's runScreenshotMode
+    // precedent) rather than a synthetic sheet, since this is a corpus test.
+    const IndexedImage fontSheet = loadLbm(paths.picsDir() / "FONTS.LBM");
+    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kMenuFontSpec));
+    ctx.smallFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kSmallFontSpec));
+    IndexedFramebuffer fb;
+    Camera cam(m.set.map.info.xsize, m.set.map.info.ysize);
+    hud.render(ctx, fb, m, cam);
+
+    // Independently decode the real sheet and sample the SAME relative
+    // offset the render pulled from -- gfx 21 -> col=21%14=7, row=21/14=1 ->
+    // source origin (7*43, 1*54) = (301, 54) -- rather than hardcoding an
+    // opaque expected color literal, so this test tracks the real asset.
+    const IndexedImage sheet = loadLbm(paths.picsDir() / "CLEADER.LBM");
+    const int srcX = 7 * 43, srcY = 1 * 54;
+    const uint8_t expected = sheet.pixels[size_t(srcY + 5) * size_t(sheet.width) + size_t(srcX + 5)];
+
+    // Left panel's portrait rect abs origin (6,369) -- see the synthetic
+    // "resolved leader + loaded sheet" test above for the same rect derivation.
+    CHECK(fb.pixel(6 + 5, 369 + 5) == expected);
+}

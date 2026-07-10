@@ -199,37 +199,31 @@ TEST_CASE("corpus: UDT/LDR/ORG parse; unit references resolve", "[corpus]") {
     CHECK(udts.size() == 215);
     CHECK(ldrs.size() == 215);
     CHECK(orgs.size() == 215);
-    // Per-scenario referential integrity: unit.parentOrgId exists in the
-    // sibling ORG; unit.leaderId exists in the sibling LDR (99999 = none).
+    // Per-scenario referential integrity, code-correct joins (Stage 3
+    // `loader_ResolveRosterRefs` 00408b70 — see docs/formats/udt.md's
+    // "id-overlap trap"): unit.orgNodeId (field 1) exists in the sibling ORG;
+    // unit.unitTypeId (field 4) is one of SPREAD/UNITTYPE.TXT's 16 ids;
+    // unit.leaderId (field 6) exists in the sibling LDR (99999 = none). All
+    // three resolve 100% corpus-wide, zero exceptions — the Stage 2 reading
+    // (leaderId->LDR field 1, parentOrgId->ORG field 4, with a closed-set
+    // "echelon id" carve-out and a 1,477-row LDR gap) was a join-target
+    // artifact of heavy per-scenario .ORG/.LDR id-space overlap, dissolved
+    // once the fields are joined against the tables the engine actually uses.
     //
-    // Referential joins characterized against the shipped corpus (measured
-    // 2026-07-05). The column identification is verified correct — e.g.
-    // 2FRED1.UDT unit 1000's leaderId 10077 and parentOrgId 1001 resolve
-    // exactly to 2FRED1.LDR id 10077 and 2FRED1.ORG id 1001 — and standalone
-    // scenarios resolve fully. Campaign-series scenarios (Vicksburg, NHOPE,
-    // CHICK, ...) reference (a) a closed set of 15 org ids never
-    // materialized in their sibling ORG files (checked: none appear in ANY
-    // of NHOPE1-5's five .ORG files) — suspected fixed corps/army echelon
-    // codes; cross-reference against RANK/BRANCH rule tables is a Task 9/10
-    // question — and (b) senior leaders defined in earlier battles of the
-    // series (96 distinct ids, mostly >=10000; campaign databases carry over
-    // per Read_Arm.wri). Totals pinned so any regression in either direction
-    // fails loudly; revisit once the echelon-code hypothesis is resolved.
-    static const std::set<int> kEchelonOrgIds = {1001, 1002, 1003, 1004, 1005,
-                                                 1006, 1007, 1008, 1009, 1010,
-                                                 1011, 1012, 2001, 2002, 2003};
     // Rule-table id sets for the joins pinned this stage (docs/formats/udt.md,
-    // ldr.md, org.md): UDT/ORG weaponId -> WEAPON.TXT; LDR branchId ->
-    // BRANCH.TXT; LDR rankId -> RANK.TXT; ORG's own parentOrgId, when it isn't
-    // a sibling .ORG id, falls in UNITTYPE.TXT's id set exactly (the
-    // campaign-series echelon-id finding below).
+    // ldr.md, org.md): UDT weaponId -> WEAPON.TXT; UDT unitTypeId ->
+    // UNITTYPE.TXT; LDR branchId -> BRANCH.TXT; LDR rankId -> RANK.TXT; ORG's
+    // own parentOrgId, when it isn't a sibling .ORG id, falls in
+    // UNITTYPE.TXT's id set exactly (the campaign-series echelon-id finding
+    // below — this is OrgRecord's own field 3, a separate, not-yet-renamed
+    // reference).
     const GameDataPaths paths{root / "CWG2DATA"};
     const fs::path spread = paths.spreadDir();
     const std::set<int> weaponIds = idColumn(loadSpreadTable(spread / "WEAPON.TXT"));
     const std::set<int> branchIds = idColumn(loadSpreadTable(spread / "BRANCH.TXT"));
     const std::set<int> rankIds = idColumn(loadSpreadTable(spread / "RANK.TXT"));
     const std::set<int> unitTypeIds = idColumn(loadSpreadTable(spread / "UNITTYPE.TXT"));
-    size_t unresolvedLeaders = 0, unresolvedOrgs = 0;
+    size_t unresolvedUdtOrgNode = 0, unresolvedUdtUnitType = 0, unresolvedUdtLeader = 0;
     size_t unresolvedUdtWeapon = 0;
     size_t unresolvedOrgWeapon = 0, unresolvedOrgLeader = 0, unresolvedOrgParent = 0,
            unresolvedOrgPool = 0;
@@ -251,14 +245,10 @@ TEST_CASE("corpus: UDT/LDR/ORG parse; unit references resolve", "[corpus]") {
         for (const auto& o : orgRecords) orgIds.insert(o.id);
         for (const auto& unit : units) unitIds.insert(unit.id);
         for (const auto& unit : units) {
+            if (orgIds.count(unit.orgNodeId) == 0) ++unresolvedUdtOrgNode;
+            if (unitTypeIds.count(unit.unitTypeId) == 0) ++unresolvedUdtUnitType;
             if (unit.leaderId != 99999 && leaderIds.count(unit.leaderId) == 0)
-                ++unresolvedLeaders;
-            if (unit.parentOrgId != 99999 && orgIds.count(unit.parentOrgId) == 0) {
-                INFO(u.string() + ": unit " + std::to_string(unit.id) +
-                     " parentOrgId " + std::to_string(unit.parentOrgId));
-                CHECK(kEchelonOrgIds.count(unit.parentOrgId) == 1);  // misses stay in the closed set
-                ++unresolvedOrgs;
-            }
+                ++unresolvedUdtLeader;
         }
         // LDR: branchId/rankId are unconditional rule-table joins; commandId
         // resolves to a sibling unit/org id or the 99999 "none" sentinel.
@@ -282,8 +272,9 @@ TEST_CASE("corpus: UDT/LDR/ORG parse; unit references resolve", "[corpus]") {
                 if (poolId != 99999 && leaderIds.count(poolId) == 0) ++unresolvedOrgPool;
         }
     }
-    CHECK(unresolvedLeaders == 1477);
-    CHECK(unresolvedOrgs == 7181);
+    CHECK(unresolvedUdtOrgNode == 0);
+    CHECK(unresolvedUdtUnitType == 0);
+    CHECK(unresolvedUdtLeader == 0);
     CHECK(unresolvedUdtWeapon == 0);
     CHECK(unresolvedOrgWeapon == 9);    // all 9 are weapon id 152 in TUTOR1.ORG
     CHECK(unresolvedOrgLeader == 0);
@@ -292,6 +283,46 @@ TEST_CASE("corpus: UDT/LDR/ORG parse; unit references resolve", "[corpus]") {
     CHECK(unresolvedLdrBranch == 0);
     CHECK(unresolvedLdrRank == 0);
     CHECK(unresolvedLdrCommand == 1119);
+}
+
+TEST_CASE("corpus: LDR field 11 -> portraitGfxId, range + SCF cross-check (battlefield.md "
+         "\"Leader portrait graphic id\")",
+         "[corpus]") {
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+
+    // Corpus-wide range check: docs/formats/ldr.md's own pin (0-46, 47
+    // distinct across 413,027 rows).
+    size_t total = 0;
+    int minId = 999, maxId = -999;
+    for (const auto& ldr : collect(root, ".ldr")) {
+        for (const auto& l : loadLeaders(ldr)) {
+            ++total;
+            minId = std::min(minId, l.portraitGfxId);
+            maxId = std::max(maxId, l.portraitGfxId);
+        }
+    }
+    CHECK(total > 0);
+    CHECK(minId >= 0);
+    CHECK(maxId <= 46);
+
+    // Exact 2/2 cross-check against BULL1.SCF's independently-sourced
+    // supreme-commander gfx ids (ldr.md's own evidence table): field 11 for
+    // Beauregard (.LDR id 1000) and McDowell (.LDR id 15504) must match
+    // BULL1.SCF's rebLeaderGfxId/unionLeaderGfxId exactly.
+    const auto bull1Leaders = loadLeaders(paths.scenarioDir() / "BULL1.LDR");
+    const auto findLeader = [&](int id) -> const LeaderRecord& {
+        const auto it = std::find_if(bull1Leaders.begin(), bull1Leaders.end(),
+                                     [id](const LeaderRecord& l) { return l.id == id; });
+        REQUIRE(it != bull1Leaders.end());
+        return *it;
+    };
+    const ScenarioInfo scf = loadScenarioInfo(paths.scenarioDir() / "BULL1.SCF");
+    CHECK(findLeader(1000).portraitGfxId == scf.rebLeaderGfxId);      // Beauregard, 21
+    CHECK(findLeader(15504).portraitGfxId == scf.unionLeaderGfxId);   // McDowell, 39
+    CHECK(findLeader(1000).portraitGfxId == 21);
+    CHECK(findLeader(15504).portraitGfxId == 39);
 }
 
 TEST_CASE("corpus: campaigns — CMP, BTL, MRT-as-PBM, empty TXT", "[corpus]") {

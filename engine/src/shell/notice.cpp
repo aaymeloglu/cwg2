@@ -83,20 +83,27 @@ void NoticeBox::layout(AppContext& ctx) {
     widgets_.setFocus(button);
 }
 
+const WidgetStyle& NoticeBox::activeStyle(AppContext& ctx) const {
+    return styleOverride_ ? *styleOverride_ : static_cast<const WidgetStyle&>(ctx.style);
+}
+
 void NoticeBox::render(AppContext& ctx, IndexedFramebuffer& fb) {
     if (!ctx.menuFont) return;  // cannot draw without a font (never true in-app)
     if (!laidOut_) layout(ctx);
 
-    ctx.style.drawPanel(fb, panel_);
+    const WidgetStyle& style = activeStyle(ctx);
+    style.drawPanel(fb, panel_);
     const FontAtlas& font = *ctx.menuFont;
     const int lineH = linePitch(font);
-    const uint8_t ink = ctx.style.textColor(true);
+    // setStyle's own citation: the message body's ink is independent of
+    // style.textColor() (that one belongs to the OK button's label).
+    const uint8_t ink = styleOverride_ ? bodyInk_ : style.textColor(true);
     int ty = panel_.y + kPad;
     for (const auto& l : lines_) {
         font.drawText(fb, panel_.x + kPad, ty, l, ink);
         ty += lineH;
     }
-    widgets_.render(fb, ctx.style, font);
+    widgets_.render(fb, style, font);
 }
 
 }  // namespace cwg2

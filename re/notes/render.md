@@ -132,7 +132,12 @@ selection / attributes*, and the geometry is the fixed 70×60 grid.
 
 Unit direction sprites: `sprite_LoadUnitSprites` builds a per-direction set from
 `north%d.lbm`/`N%d.lbm`/`south%d.lbm`/`S%d.lbm` (4 facings) into a 0x4b000
-scratch buffer.
+scratch buffer. **Full unit-sprite-sheet cut geometry, cell-index formula, the
+live per-unit draw chain, and the unit-status-overlay mapbits banks
+(`render_LoadMapBits` 00443dd0) are in re/notes/unitgfx.md** (Stage 5 Task 2) —
+that note is the authoritative account of the sprite lane; this file stays
+focused on the terrain/WinG/font lanes plus the shared hex-geometry/camera
+primitives below.
 
 Fonts: `render_LoadFonts` (0049fa20) loads `fonts.lbm`+`font5.lbm` and carves
 ~22 named font atlases via `render_BuildFont` (004d55c0, proportional) /
@@ -148,31 +153,45 @@ glyph pixel-pointers into the sheet.
   320×240 half sheets). Still open from that trace: row field `+0x64` (zeroed
   at load, writer unfound) and the per-digit semantics of the 7-digit pattern
   columns (pattern.c matcher `00411fb0` characterized at mechanism level only).
-- **Hex→screen mapping** `FUN_00484800` (used by `sprite_AnimateHexOverlays` to
-  place per-hex sprites, alongside `FUN_00484700`) — the map-coordinate → pixel
-  transform; a state-lane / Task 20 target for pinning scroll offset and hex
-  layout math. *Task 20 partial read:* it does no hex math at all — with a
+- **Hex→screen mapping: resolved and named (Stage 5 Task 2).** `render_HexToScreen`
+  (00484800, used by `sprite_AnimateHexOverlays` to place per-hex sprites,
+  alongside `render_HexIdSplit` 00484700) does no hex math at all — with a
   scenario loaded it returns **precomputed per-hex screen coordinates** stored
   in the `g_MapHexGrid` record (x @ hex `+0x64` = 006363a4, y @ `+0x68` =
   006363a8) minus a scroll offset (`DAT_005f414c`, x) and a y term
   `DAT_005f39a0*DAT_005e068c*-2 + DAT_005e05e0`; pre-scenario it uses the
-  `g_HexFlagGrid`-adjacent 7-dword records at 005e1760/005e1764. Who fills the
-  per-hex coordinates (and the scroll globals' owners) remains a state-lane
-  target.
+  `g_HexFlagGrid`-adjacent 7-dword records at 005e1760/005e1764. The scroll
+  globals' owner is `state_SetMapScroll` (004845f0), called by
+  `render_ClampViewport` (0049fde0, the viewport-span/scroll-clamp function).
+  **Who fills the per-hex coordinates (hex `+0x64`/`+0x68`) at map load remains
+  unlocated** even after Task 2's pass — grep still finds only readers. This is
+  now a **closed, non-blocking** lead: the coordinates are fully recomputable
+  from (col,row) via the 53/30 x/y-stagger geometry constants and the same
+  centring offsets (re/notes/unitgfx.md Q5 has the full formula), so the port
+  does not need to locate the original writer to reproduce the layout.
 - **g_FrameBuffer → g_WinGCompositeDib** copy/alias step is not yet located
   (present blits the DIB, but composition writes the software buffer).
 - Roles of the two unnamed WinG DIBs (005f4d98, 005f28dc) — likely the map and
   unit-panel layers; confirm from their blit call sites (ui lane will touch
   these via drlovr 00431d20 / chatWind 00461760).
 - `render_DrawHexGridOverlay` (00451ea0) is tentative — DISPLAY.C is a 53-fn
-  module and only its overlay entry is characterized here; the main map
-  compositor within DISPLAY.C/drldisp.c (004b72f0) is tag-only.
-- The tag-only rows (`004b72f0` drldisp seed, `004d5550` glyph helper) mark
-  cluster membership pending a deeper read (`004422c0` was named
-  `render_ExtractTileSprite` in Task 20).
+  module and only its overlay entry (plus the VP-flag icon draw it also
+  contains, unitgfx.md gap 5) is characterized here. The live map compositor
+  is `render_ComposeMapWindow` (0045d100, drlmove.c — named in Stage 5 Task 2,
+  see re/notes/unitgfx.md); `004b72f0` (drldisp.c) is **not** a compositor —
+  Task 2 read and named it `render_DrawMapLabel`, the per-hex `.MLB` text
+  label draw (docs/formats/mlb.md).
+- The tag-only row `004d5550` (glyph helper) marks cluster membership pending
+  a deeper read (`004422c0` was named `render_ExtractTileSprite` in Task 20;
+  `004b72f0` was named `render_DrawMapLabel` in Stage 5 Task 2).
 - *Task 20 side observations for other lanes:* `.MHX` field 3 (`list3`,
   mhx.md "hidden/alternate tiles") is drawn by `render_DrawMapHex` as up to 4
   stacked **overlay tiles** per hex (resolved row idxs at hex `+0x20..`); and
   the hex terrain-mod index (mhx.md field 16) selects a sprite from a separate
-  72-cell array `g_TerrainModCells` (005155a0) drawn after the overlays — its
-  filler (likely a mapbits.lbm cut) is not yet located.
+  72-cell array `g_TerrainModCells` (005155a0) drawn after the overlays. **Its
+  filler was resolved in Stage 5 Task 2:** `FUN_004b5370` (terrmod.c) loads
+  `modifier.lbm`/`nmodifir.lbm` (full, night-gated) and
+  `halfmod.lbm`/`nhalfmod.lbm` (half) via `sprite_DecodeImage`, then cuts the
+  9-row x 8-col grid of 72 cells via `render_RegisterTileCell`/
+  `render_CopyPixelRect` — see re/notes/unitgfx.md "Task 2 gap resolutions" #3
+  and the `g_TerrainModCells` globals.d row.

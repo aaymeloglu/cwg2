@@ -411,7 +411,6 @@ address	name	subsystem	confidence	evidence
 004c0910		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
 004c09f0		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
 004c4c80		ui	tentative	PC_TURND.C module span; ui cluster tag, not individually characterized
-004c4d00		ui	tentative	PC_TURND.C module span; ui cluster tag, not individually characterized
 004c5220		ui	tentative	PC_TURND.C module span; ui cluster tag, not individually characterized
 004cb2e0		ui	tentative	Pc_cmdtn.c module span; ui cluster tag, not individually characterized
 004cb4c0		ui	tentative	Pc_cmdtn.c module span; ui cluster tag, not individually characterized
@@ -536,8 +535,6 @@ address	name	subsystem	confidence	evidence
 004dca30		ui	tentative	editdlg.c module span; ui cluster tag, not individually characterized
 004dcba0		ui	tentative	editdlg.c module span; ui cluster tag, not individually characterized
 004dcdb0		ui	tentative	editdlg.c module span; ui cluster tag, not individually characterized
-004dce10		ui	tentative	editdlg.c module span; ui cluster tag, not individually characterized
-004dce70		ui	tentative	editdlg.c module span; ui cluster tag, not individually characterized
 004dcee0		ui	tentative	Pc_games.c module span; ui cluster tag, not individually characterized
 004dd950		ui	tentative	Pc_games.c module span; ui cluster tag, not individually characterized
 004dd9f0		ui	tentative	Pc_games.c module span; ui cluster tag, not individually characterized

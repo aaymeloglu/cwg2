@@ -49,14 +49,12 @@ address	name	subsystem	confidence	evidence
 0045bb90		state	tentative	vpoints.c module span (path assert @004f3fa8); victory-point tracking
 0045bd70		state	tentative	drlmove.c module span (path assert @004f40fc); unit movement execution
 0045c1e0		state	tentative	drlmove.c module span (path assert @004f40fc)
-0045cc50		state	tentative	drlmove.c module span (path assert @004f40fc)
 0045cdd0		state	tentative	drlmove.c module span (path assert @004f40fc)
 0045d430		state	tentative	drlmove.c module span (path assert @004f40fc)
 0045d650		state	tentative	drlmove.c module span (path assert @004f40fc)
 0045dc00		state	tentative	drlmove.c module span (path assert @004f40fc)
 0045e4d0		state	tentative	drlmove.c module span (path assert @004f40fc)
 0045e520		state	tentative	drlmove.c module span (path assert @004f40fc)
-004748d0		state	tentative	drlsupp.c module span (path assert @004f6750); supply state
 00474b60		state	tentative	drlsupp.c module span (path assert @004f6750)
 00475180		state	tentative	drlsupp.c module span (path assert @004f6750)
 004752d0		state	tentative	drlsupp.c module span (path assert @004f6750)
@@ -76,3 +74,6 @@ address	name	subsystem	confidence	evidence
 004c0750	state_CheckBattleEnd	state	probable	PC_BBAR1.C span (row moved from ui.tsv, Task 19: turn-lifecycle logic, state lane's charter): returns nonzero when the battle should end -- checks per-side collapse via 004c08b0 (both players), else on the second half-turn (DAT_005f4958==1) compares g_CurrentTurn against ui_ComputeTotalTurns(fdate/ftime vs ldate/ltime blocks 004ec1ac/004ec1cc); gates the turn advance in state_AdvanceTurnCampaign (004bf710). docs/formats/scf.md
 004c0970	state_ResetUnitsForNewTurn	state	probable	PC_BBAR1.C span (row moved from ui.tsv, Task 19: turn-lifecycle logic): per-turn unit reset -- for every roster unit clears status-flag bits (+0xf0 &= 0xffffd75e), replenishes movement points +0xa0 = UNITTYPE[typeIdx].MP (g_UnitTypeTable +0x30), zeroes +0xcc and the six field-16 digit bytes +0xa4..+0xa9. Primary evidence for udt.md col 15 = movePoints
 004c0320	state_ArriveReinforcements	state	probable	PC_BBAR1.C span (row moved from ui.tsv, Task 19): turn-start reinforcement arrival -- for each unit of side param_1 with 0 < arrivalTurn(+0x98) <= turn param_2, places it at its stored hex (+0x90/+0x94, fallback probe 00474650/004dca30 if occupied), zeroes arrivalTurn, announces arrival. Primary evidence for udt.md col 13 = arrivalTurn
+004845f0	state_SetMapScroll	state	confirmed	sets camera hex position g_CameraScrollCol (005e0688)/g_CameraScrollRow (005e068c) and derives pixel scroll g_ScrollPixelX (005f414c) (= x_stagger*col - g_ScrollCenterX (005f4520), x_stagger = g_HexStaggerX (005f399c) full/DAT_005acadc half) and g_ScrollPixelY (005f4178) (= y_stagger*row*2 - g_ScrollCenterY (005e05e0), y_stagger = g_HexStaggerY (005f39a0) full/DAT_005acae0 half); called by render_ClampViewport (0049fde0) when scroll is out of range
+004dce70	state_CountHexUnitMatches	state	probable	walks the given hex's occupant list (g_MapHexGrid[].unk_0x30+0x20+i*4, bounded by unitOccupancy) and, per occupant, copies up to 62 dwords starting at the unit's `id` field into the caller buffer (successor-read mechanism not fully resolved, plausibly the same base-pointer-aliasing decompiler pattern seen on `unit.unk_0x4+0x5c`, sprite.tsv); returns the occupant count. Called by sprite_SelectUnitCell (004d9740) as the generic-placement fallback when placementGate<1 or DAT_007d0cdc<1
+004dce10	state_CountPlacementGateMatches	state	confirmed	linear scan of g_UnitDataTable (0xf8-byte roster stride) for units whose (hexCol@+0x90, hexRow@+0x94, arrivalTurn@+0x98) triple matches (param_1,param_2,param_4); copies each match's full 0xf8-byte roster record into the caller buffer, returns match count. Called by sprite_SelectUnitCell (004d9740) with param_4=unit.placementGate when placementGate>=1 and DAT_007d0cdc>=1 -- i.e. the `placementGate` field used elsewhere (004d9180) is the same field loader_ReadUdtUnits' header documents as `arrivalTurn` (+0x98) -- resolves Task 2 gap 2 (partial: placementGate identity; the `unk_0x9c`-relative facing sub-offset was not cleanly pinned, see re/notes/unitgfx.md)

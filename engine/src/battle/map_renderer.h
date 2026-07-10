@@ -1,0 +1,136 @@
+#pragma once
+
+#include <array>
+#include <memory>
+#include <optional>
+
+#include "assets/indexed_image.h"
+#include "battle/battle_model.h"
+#include "battle/camera.h"
+#include "battle/cell_ref.h"
+#include "battle/hex_geometry.h"
+#include "battle/map_bits.h"
+#include "battle/modifier_cells.h"
+#include "battle/tile_set.h"
+#include "battle/unit_sprites.h"
+#include "gamedata/spread.h"
+#include "platform/framebuffer.h"
+#include "ui/font_atlas.h"
+
+namespace cwg2 {
+
+// Hex-outline selection chrome (blue at-rest / white selected friendly / red
+// selected enemy — unitgfx.md gap 6) and the VP/objective flag marker (gap
+// 5), both drawn in the original from an UNNAMED UI-overlay sheet
+// (DAT_005f4e90, loaded by FUN_00454970) via sprite_PutSpriteClipped's
+// variable-size sprite-record mechanism — not render_DrawTileCell's fixed
+// grid every other CellRef source in this codebase uses. That sheet's source
+// .lbm filename was never pinned (round-4 Item 3, re/notes/battlefield.md —
+// checked every plausible candidate), but its PIXELS were: a live memory
+// dump (round-5b, same doc) recovered the outline ring itself, a complete,
+// clean 71x61 hollow gold/tan hexagon (`DAT_005f4e90`'s own registered rect,
+// w/h = HexGeometry::kCellW/kCellH + 1 — one px larger than the ordinary
+// unit-art cell, presumably to hug the hex's own edge). The port can't ship
+// that gitignored dump as a runtime asset, so outline() now serves a
+// PROCEDURALLY GENERATED ring instead (generate(), map_renderer.cpp) —
+// traced from HexGeometry's own flat-top hex proportions (kXPitch/kCellW/
+// kCellH are already a flat-top-hex-consistent set: kXPitch ≈ 3/4*kCellW,
+// kCellH ≈ kCellW*sqrt(3)/2, the standard relations) and validated row-by-row
+// against the recovered dump — see generate()'s own citation for the exact
+// match rate. VP-flag art is UNCHANGED (still no sheet, still nullopt) —
+// unrelated to this fix, its own .lbm gap is untouched.
+class UnitChromeSet {
+public:
+    enum class Outline { kBlueAtRest, kWhiteSelected, kRedSelectedEnemy };
+
+    // vpFlag()-only test seam (unchanged from before this task).
+    static UnitChromeSet forTest(IndexedImage sheet);
+    // outline()-only test seam: a caller-supplied ring sheet, laid out at
+    // generate()'s own kOutlineCellW/H pitch (map_renderer.cpp) — used where
+    // a test wants to control the exact ring pixels (e.g. proving draw
+    // order) rather than exercising generate()'s real geometry.
+    static UnitChromeSet forTestOutline(IndexedImage sheet);
+    // The real, production ring art (Item 2): draws all three Outline states
+    // into a small generated sheet, coloured via nearestIndex against
+    // battlefield.md's directly-sampled oracle RGB triples (blue (0,0,245),
+    // white (255,255,255), red (234,51,35) — see map_renderer.cpp's own
+    // citation).
+    static UnitChromeSet generate(const std::array<Color, 256>& palette);
+
+    // Friendly at-rest (blue) / friendly selected (white) / enemy selected
+    // (red) hex outline.
+    std::optional<CellRef> outline(Outline kind) const;
+    // VP/objective flag in the owning side's art. side in [0,2). Placeholder
+    // layout: cellX = 3+side, cellY = 0. Still no source .lbm (unrelated gap,
+    // untouched by Item 2) — always nullopt outside of forTest().
+    std::optional<CellRef> vpFlag(int side) const;
+
+private:
+    std::unique_ptr<IndexedImage> sheet_;         // vpFlag only
+    std::unique_ptr<IndexedImage> outlineSheet_;  // outline only (generate()/forTestOutline())
+};
+
+// The terrain compositor (Stage 5 Task 7): base tile -> up to 4 overlay tiles
+// -> terrain-mod cell, then a separate map-label pass — matching the live
+// draw chain's order (render_ComposeMapWindow 0045d100 -> render_DrawMapHex
+// 00442890 -> FUN_004b71f0/render_DrawMapLabel 004b72f0; see map_renderer.cpp
+// for the citation behind each ordering decision). The unit layer (Task 9,
+// renderUnits) is the per-hex sequel: figure/counter -> org/leader marker ->
+// stack pips -> dug-in marker -> hex-outline chrome, matching sprite_DrawUnit
+// (004d9180)'s own sub-draw order — see map_renderer.cpp for the citation.
+class MapRenderer {
+public:
+    // Every dependency is borrowed (must outlive the MapRenderer) — the
+    // screen that owns them (BattleScreen, Task 10) must keep them alive for
+    // exactly as long as it keeps this renderer, matching tiles/mods'
+    // existing lifetime contract.
+    MapRenderer(const TileSet& tiles, const ModifierCells& mods, const UnitSpriteSet& sprites,
+               const MapBitsSet& mapBits, const UnitChromeSet& chrome, const SpreadTable& unitTypes);
+
+    // Draws the terrain + label layers over the camera's visible hex window
+    // (padded one cell each side, matching every other consumer of
+    // Camera::visibleHexRange) into fb. labelFont may be null — labels are
+    // then skipped rather than crashing (a screen that hasn't attached a font
+    // yet still gets a valid terrain frame). Never throws: a hex whose
+    // tileId/overlay id doesn't resolve in the TileSet is skipped, not fatal
+    // — hand-edited scenarios are not corpus-guaranteed, and the corpus
+    // itself proves this branch is dead weight for shipped data (see
+    // corpus_battle_test.cpp).
+    void renderTerrain(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model,
+                       const FontAtlas* labelFont) const;
+
+    // Draws the unit layer over the same visible hex window as renderTerrain
+    // (call renderTerrain first — this does not draw terrain). Never throws:
+    // a unit whose type doesn't resolve in the roster is skipped, the same
+    // graceful-degradation contract as renderTerrain's tile lookups.
+    void renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model) const;
+
+private:
+    // One occupant's full marker stack (figure/counter -> org marker ->
+    // stack pips -> dug-in marker -> hex-outline chrome), matching
+    // sprite_DrawUnit's (004d9180) per-unit sub-draw order — see
+    // map_renderer.cpp for the citations behind each step. `occCount`/
+    // `state` are the hex-level values renderUnits already computed (every
+    // occupant of the same hex shares them); `pos` is the hex's own screen
+    // origin every layer draws at unmodified.
+    void drawOccupant(IndexedFramebuffer& fb, const BattleModel& model, int unitIdx, int occCount,
+                      int state, ScreenXY pos) const;
+
+    const TileSet* tiles_;
+    const ModifierCells* mods_;
+    const UnitSpriteSet* sprites_;
+    const MapBitsSet* mapBits_;
+    const UnitChromeSet* chrome_;
+    const SpreadTable* unitTypes_;
+
+    // The 4 UNITTYPE.TXT column indices renderUnits reads per occupant per
+    // frame, resolved once against unitTypes at construction (quality
+    // review: SpreadTable::columnIndex linearly scans the header with
+    // case-insensitive compares on every cellInt call — too hot a path for
+    // that per unit per frame). -1 means the column wasn't found; renderUnits
+    // degrades that to "can't resolve this decoration" rather than crashing,
+    // the same tolerance a bad tileId gets in renderTerrain.
+    int gfxIdCol_ = -1, unitClassCol_ = -1, stackCol_ = -1, sizesGateCol_ = -1;
+};
+
+}  // namespace cwg2

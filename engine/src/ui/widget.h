@@ -40,9 +40,23 @@ struct UiEvent {
     // no position of their own; the app loop fills it from the mouse state) so a
     // WidgetGroup can route the wheel to the widget under the cursor.
     int wheel = 0;
+    // MouseDown/MouseUp: true for the right button. Stage 5 Task 12 (battle
+    // selection is RIGHT-click, battlefield.md "Selection model") is the
+    // first caller that needs button distinction; every other event stays
+    // left-button-shaped (default false) so existing call sites compile
+    // unchanged. WidgetGroup::handleEvent routes a right MouseDown to the
+    // screen instead of widget focus/capture (see its own comment).
+    bool rightButton = false;
 
     static UiEvent mouseMove(int x, int y) { return {MouseMove, x, y}; }
     static UiEvent mouseDown(int x, int y) { return {MouseDown, x, y}; }
+    // Right-button overload (kept separate from a default argument so every
+    // existing 2-arg call site stays an unambiguous left-click).
+    static UiEvent mouseDown(int x, int y, bool right) {
+        UiEvent e{MouseDown, x, y};
+        e.rightButton = right;
+        return e;
+    }
     static UiEvent mouseUp(int x, int y) { return {MouseUp, x, y}; }
     static UiEvent mouseWheel(int x, int y, int wheel) {
         UiEvent e{MouseWheel, x, y};
@@ -90,6 +104,14 @@ public:
 // to it via captured_ without re-checking visible/enabled, so capture survives
 // the captured widget being hidden or disabled mid-drag (it is cleared on
 // MouseUp).
+//
+// Right-button MouseDown is NOT dispatched to widgets at all (Stage 5 Task
+// 12): every widget built so far is a left-click control, and the battle
+// screen's own right-click selection (battlefield.md) needs the event
+// untouched by focus/capture side effects -- see handleEvent's MouseDown
+// case. A modal widget's own capture (isModal()) is unaffected: it still
+// sees a right-click like any other event once open, matching "the modal
+// swallows every event while open".
 class WidgetGroup {
 public:
     template <typename W>

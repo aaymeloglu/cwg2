@@ -27,3 +27,33 @@ So the engine reads the affected rows as labels whose text is a bare CRLF; the a
 **Open questions:** none on the structural or engine side (settled above). The mechanism that produced the `id\t\r\n\t\r\n` byte pattern in the original data (rather than plain `id\t\r\n`) is presumably an editor quirk (e.g. the scenario editor always writes a text field's trailing tab and newline even when the field itself is conceptually "no text, just a blank line placeholder") — an authoring-side note only; the engine, per above, neither notices nor cares.
 
 **Status:** parsed ✓, semantics: full (2 of 2 columns, plus the empty-text quirk documented and its engine handling code-confirmed at `004136e0`).
+
+## Label placement on the map (Stage 5 Task 2, gap 4)
+
+Labels are anchored **per-hex**, not by a separate x/y coordinate table. The
+`.MHX` loader (`loader_ReadMhxHexGrid` 00413d10, mhx.md field 9/`u9`) stores
+that field's raw value at each hex record's `+0x30+0x18` (99999 = no label on
+this hex). A one-time post-load resolver, `FUN_00412950`, walks `g_MapLabels`
+(00604d30, `g_NumMapLabels` entries) looking for a label whose `id` equals
+that raw value, and caches the matching label's array index at hex record
+`+0x30+0x1c`. The renderer, `render_DrawMapLabel` (004b72f0, called from
+`FUN_004b71f0`), checks the `+0x18` sentinel and, if set, `sprintf`s the label
+text from `g_MapLabels+4` (`DAT_00604d34`, the text field starting after the
+4-byte `id`) at the cached `+0x1c` index, then blits it with
+`render_CopyPixelRectTransparent` **at the hex's own screen position** (from
+`render_HexToScreen` 00484800) plus a fixed vertical offset (`+0xd` px full
+zoom / `+3` px half zoom) applied to the y coordinate first, and THEN a
+further `(+3, +3)` applied to both coordinates at the actual measure
+(`FUN_004b7440`) and blit calls — i.e. the full-zoom draw origin is
+`(hexX+3, hexY+0xd+3)` = `(hexX+3, hexY+16)`, not just the `+0xd` y-only
+offset this note previously stated (004b72f0's final two call sites both
+pass `param_4 + 3, param_5 + 3`, corrected here Stage 5 Task 7). So: field
+9's non-sentinel value **is** the `.MLB`
+label id for that hex (this is the code-confirmed reading, mhx.md field 9
+documents a corpus-join test against `.LDR`/`.UDT` ids that only covered
+73.7% of the non-sentinel values — that join is very likely coincidental
+small-integer overlap, the same phenomenon flagged for `.MHX` field 18 in
+mhx.md, since the render path unconditionally treats the field as a
+`g_MapLabels` id lookup key with no other interpretation branch). This
+resolves the "no separate anchor table" question: a label simply draws at the
+hex that names it in field 9, there is no independent placement field.

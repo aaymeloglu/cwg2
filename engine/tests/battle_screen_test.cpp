@@ -1,0 +1,757 @@
+// Tests for BattleScreen (shell/screens/battle_screen.h, Stage 5 Task 10):
+// palette install, the opening turn modal + auto-select, keyboard scroll,
+// Escape/previousPhase, and the shared turnScheduleIsNight/battleTurnCount
+// helpers. Screens are testable without SDL (Stage 4 precedent) — the
+// Harness below builds a full synthetic PICS/SPREAD tree in a TempDir so
+// BattleScreen::enter() exercises its real loaders end to end, and a
+// synthetic ScenarioSet/roster built directly as C++ structs (map_renderer_
+// test.cpp's pattern) so no .SCF/.MHX/.UDT parsing is needed for the model.
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstdlib>
+#include <string>
+
+#include "assets/indexed_image.h"
+#include "battle/battle_model.h"
+#include "gamedata/game_set.h"
+#include "gamedata/turn_schedule.h"
+#include "platform/framebuffer.h"
+#include "shell/screens/battle_screen.h"
+#include "shell_test_util.h"
+#include "ui/cursor.h"
+#include "ui/font_atlas.h"
+
+namespace fs = std::filesystem;
+using namespace cwg2;
+using cwg2::test::RecordingScreenManager;
+using cwg2::test::TempDir;
+using cwg2::test::writeMinimalLbm;
+using cwg2::test::writeTextFile;
+
+namespace {
+
+// TILEINFO.TXT: one row, id 1 -> page 0, cellX 0, cellY 0 — matching
+// HEX1.LBM's single 70x60 cell (tile_set_test.cpp's kMini row shape).
+const std::string kTileInfoText =
+    "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+    "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+    "1\t1\tTest\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+
+// UNITTYPE.TXT: one data row, id 9001 -> class 4 ("Infantry HQ", the Task 13
+// org-priority scan's top-priority group, findFirstPlayerUnit's own
+// classPriorityGroups()) -- both sides' test units below use it, so the
+// auto-select scan's class-resolution step (roster.unitTypeIndex + this
+// table's "class" column, same lookup MapRenderer's drawOccupant already
+// makes) has something real to match. This SAME text is loaded twice: once
+// on disk (Harness writes it to SPREAD/, BattleScreen::enter() reads it into
+// unitTypes_) and once in-process (makeSet() below parses it directly for
+// resolveRoster) -- they must stay byte-identical, since MapRenderer and
+// findFirstPlayerUnit both index into unitTypes_ using row positions the
+// roster's OWN unitTypeIndex() resolved against this exact table.
+// id 9002 -> class 1 (the LOWEST scan-priority group) is a second row used
+// only by the class-priority-ordering test below.
+const std::string kUnitTypeText =
+    "ID\tGfx id#\tclass\tStack\t3Sizes?\r\n"
+    "9001\t1\t4\t0\t0\r\n"
+    "9002\t1\t1\t0\t0\r\n";
+
+// WEAPON.TXT: header-only -- resolveRoster's buildSpreadIdIndex only needs
+// the "ID" column to exist; no test here resolves a unit's weapon.
+const std::string kWeaponText = "ID\r\n";
+
+// TURNTIME.TXT (headerless, docs/formats/scf.md): 3 rows, index 0 = day
+// (col1=0), index 2 = night (col1=1). ftime=0/ltime=1, same calendar day ->
+// daySpan=0 -> turn count (1-0) + 0*3 + 1 = 2.
+const std::string kTurnTimeText = "7:00\t0\r\n10:00\t0\r\n20:00\t1\r\n";
+
+struct Harness {
+    TempDir dir{"battle_screen"};
+    AppContext ctx{};
+
+    Harness() {
+        fs::create_directories(dir / "PICS");
+        fs::create_directories(dir / "SPREAD");
+        for (const char* name : {"MAINSCRN.LBM", "NMAINSCR.LBM", "HEX1.LBM", "NHEX1.LBM",
+                                  "SOUTH1.LBM", "SOUTH2.LBM", "SOUTH3.LBM", "SOUTH4.LBM",
+                                  "NORTH1.LBM", "NORTH2.LBM", "NORTH3.LBM", "NORTH4.LBM",
+                                  "MAPBITS.LBM", "NMAPBITS.LBM", "MODIFIER.LBM", "NMODIFIR.LBM"})
+            writeMinimalLbm(dir / "PICS" / name, 70, 60, /*fillIndex=*/5);
+        writeTextFile(dir / "SPREAD" / "TILEINFO.TXT", kTileInfoText);
+        writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", kUnitTypeText);
+        writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);
+        ctx.paths = GameDataPaths{dir.path()};
+    }
+};
+
+// A 30x30 map (plenty of scroll room — a 3x3 map's whole extent already fits
+// the 640x480 viewport, so Camera's own clamp would pin scrollCol/Row at 0
+// regardless of what the screen asks for), tileId 1 everywhere (resolves to
+// HEX1.LBM's sole cell via kTileInfoText above). No roster yet -- callers
+// resolve their own via resolveTestRoster() below.
+ScenarioSet makeBareMap() {
+    ScenarioSet set;
+    set.info.fullName = "Test Battle";
+    set.info.firstTurn = GameDate{/*month=*/1, /*day=*/1, /*year=*/2000, /*hour=*/0};
+    set.info.lastTurn = GameDate{/*month=*/1, /*day=*/1, /*year=*/2000, /*hour=*/1};
+    set.map.info.xsize = 30;
+    set.map.info.ysize = 30;
+    set.map.hexes.assign(30 * 30, MapHex{});
+    for (MapHex& h : set.map.hexes) {
+        h.tileId = 1;
+        h.terrModIdx = 99999;  // no terrain mod
+        h.labelId = 99999;  // no label
+    }
+    set.labels = buildMapLabels({});
+    return set;
+}
+
+// resolveRoster against kUnitTypeText/kWeaponText -- the SAME text the
+// Harness writes to disk, so a unitTypeId of 9001/9002 resolves to the same
+// row BattleScreen::enter()'s own unitTypes_ resolves it to (see
+// kUnitTypeText's own citation for why the two copies must stay in sync).
+Roster resolveTestRoster(std::vector<UnitRecord> units, std::vector<OrgRecord> orgs) {
+    const SpreadTable unitTypes = parseSpreadTable(
+        reinterpret_cast<const uint8_t*>(kUnitTypeText.data()), kUnitTypeText.size(), "UNITTYPE.TXT");
+    const SpreadTable weapons = parseSpreadTable(
+        reinterpret_cast<const uint8_t*>(kWeaponText.data()), kWeaponText.size(), "WEAPON.TXT");
+    return resolveRoster(std::move(units), {}, std::move(orgs), unitTypes, weapons);
+}
+
+// One unit per side. Task 13: findFirstPlayerUnit() now scans by ORG-table-
+// order + UNITTYPE class priority (battle_screen.cpp), not roster order --
+// each side needs its own Corps-level (orgLevel==0) org, and each unit needs
+// a class-4 unitTypeId, nonzero movePoints, and an orgNodeId resolving to
+// that side's org (corpsOrgId self-inclusive, matching BULL1.ORG's real
+// "Potomac Army" id-1000-corpsOrgId-1000 shape) to be a selectable candidate
+// at all.
+ScenarioSet makeSet() {
+    ScenarioSet set = makeBareMap();
+
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.name = "Test Confederate Corps";
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.name = "Test Union Corps";
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord confed;
+    confed.id = 1;
+    confed.side = 0;
+    confed.hexId = 505;  // col 5, row 5
+    confed.arrivalTurn = 0;
+    confed.movePoints = 5;
+    confed.unitTypeId = 9001;
+    confed.orgNodeId = confedOrg.id;
+    UnitRecord unionUnit;
+    unionUnit.id = 2;
+    unionUnit.side = 1;
+    unionUnit.hexId = 1010;  // col 10, row 10
+    unionUnit.arrivalTurn = 0;
+    unionUnit.movePoints = 5;
+    unionUnit.unitTypeId = 9001;
+    unionUnit.orgNodeId = unionOrg.id;
+
+    set.roster = resolveTestRoster({confed, unionUnit}, {confedOrg, unionOrg});
+    set.placement = buildPlacement(set.roster.units);
+    return set;
+}
+
+BattleModel makeTestModel(int side = 0, bool night = false) {
+    BattleModel m;
+    m.set = makeSet();
+    m.playerSide = side;
+    m.night = night;
+    return m;
+}
+
+// makeSet() plus a second Confederate unit sharing the first one's hex (505)
+// -- a 2-stack for Task 12's cycling test. Roster order is [confed0, union,
+// confed2], so Placement::unitsAt(5,5) == {0, 2} (buildPlacement walks the
+// roster in index order).
+BattleModel makeStackedTestModel(int side = 0) {
+    BattleModel m;
+    m.set = makeSet();
+    UnitRecord confed2;
+    confed2.id = 3;
+    confed2.side = 0;
+    confed2.hexId = 505;
+    confed2.arrivalTurn = 0;
+    m.set.roster.units.push_back(confed2);
+    m.set.placement = buildPlacement(m.set.roster.units);
+    m.playerSide = side;
+    return m;
+}
+
+// Right-click / hover a hex's center pixel, given a live camera -- Task 12's
+// pixelToHex is exercised through BattleScreen::handleEvent exactly as the
+// app loop would call it, not invoked directly.
+UiEvent rightClickHex(const Camera& cam, int col, int row) {
+    const ScreenXY s = hexToScreen(cam, col, row);
+    return UiEvent::mouseDown(s.x + 35, s.y + 30, /*right=*/true);
+}
+UiEvent hoverHex(const Camera& cam, int col, int row) {
+    const ScreenXY s = hexToScreen(cam, col, row);
+    return UiEvent::mouseMove(s.x + 35, s.y + 30);
+}
+
+}  // namespace
+
+TEST_CASE("phase() is GamePhase::Battle") {
+    BattleScreen s(makeTestModel());
+    CHECK(s.phase() == GamePhase::Battle);
+}
+
+TEST_CASE("wantsPaletteCycle is false") {
+    BattleScreen s(makeTestModel());
+    CHECK_FALSE(s.wantsPaletteCycle());
+}
+
+TEST_CASE("enter() installs the battle palette and composes a frame") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    REQUIRE_NOTHROW(s.enter(h.ctx));
+
+    // Stage 4 rule: palette entry 0 forced black on install (PaletteManager::
+    // setMaster).
+    const Color black = h.ctx.palette.master()[0];
+    CHECK(black.r == 0);
+    CHECK(black.g == 0);
+    CHECK(black.b == 0);
+
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+    bool sawDifference = false;
+    const uint8_t corner = fb.pixel(0, 0);
+    for (int y = 0; y < IndexedFramebuffer::kHeight && !sawDifference; ++y) {
+        for (int x = 0; x < IndexedFramebuffer::kWidth; ++x) {
+            if (fb.pixel(x, y) != corner) {
+                sawDifference = true;
+                break;
+            }
+        }
+    }
+    CHECK(sawDifference);  // terrain drew something, not a uniform frame
+}
+
+TEST_CASE("opens with the turn modal; OK dismisses and selects the first player unit") {
+    Harness h;
+    BattleScreen s(makeTestModel(/*side=*/0));
+    s.enter(h.ctx);
+
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.turnModalMessage() ==
+         "Confederate Commander: Prepare to issue orders.\nTurn 1 out of 2");
+    CHECK_FALSE(s.model().selectedUnit.has_value());
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK_FALSE(s.turnModalOpen());
+    REQUIRE(s.model().selectedUnit.has_value());
+    CHECK(*s.model().selectedUnit == 0);  // the Confederate unit, index 0
+}
+
+TEST_CASE("Task 13: the open turn modal renders through WoodStyle, not Win95 plain gray") {
+    // notice_test.cpp and wood_style_test.cpp both prove the mechanism in
+    // isolation (setStyle reaches drawPanel; WoodStyle resolves the right
+    // indices) -- this proves BattleScreen::enter() actually WIRES it: a
+    // regression that forgot turnModal_->setStyle(), or resolved
+    // turnModalStyle_ against the wrong palette, would pass every other test
+    // in this file silently (they only check turnModalOpen()/Message()).
+    Harness h;
+    // NoticeBox::render early-returns with no ctx.menuFont -- a synthetic
+    // solid-ink sheet, same precedent as battle_hud_test.cpp's fontSheet().
+    IndexedImage sheet;
+    sheet.width = 640;
+    sheet.height = 32;
+    sheet.pixels.assign(size_t(sheet.width) * sheet.height, 1);
+    for (auto& c : sheet.palette) c = Color{200, 200, 200};
+    h.ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(sheet, kMenuFontSpec));
+
+    BattleScreen s(makeTestModel(/*side=*/0));
+    s.enter(h.ctx);
+    REQUIRE(s.turnModalOpen());
+
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+
+    auto countIndex = [](const IndexedFramebuffer& f, uint8_t idx) {
+        int n = 0;
+        for (int y = 0; y < IndexedFramebuffer::kHeight; ++y)
+            for (int x = 0; x < IndexedFramebuffer::kWidth; ++x)
+                if (f.pixel(x, y) == idx) ++n;
+        return n;
+    };
+
+    // WoodStyle::resolve() runs against this Harness's MAINSCRN.LBM, whose
+    // palette is writeMinimalLbm's grayscale ramp (palette[i] = (i,i,i)) --
+    // nearestIndex's squared-RGB-distance minimum for frame_'s oracle target
+    // (123,51,15) against that ramp is index 63 (computed directly, not
+    // eyeballed: for a gray palette the minimizing index is round(mean(r,g,b))
+    // = round(189/3)). Nothing else in this test's synthetic corpus draws 63
+    // (terrain fillIndex=5; the HUD's own no-SCRNPART-sheet fallback fill is
+    // kWoodFillIndex=200; minimap fill 80; unit dots 135/149; viewport ink
+    // 255; text ink 126) -- a real run of it in the frame can only be
+    // WoodStyle's drawPanel (wood_style_test.cpp's own "resolve maps every
+    // oracle-sampled target" test proves frame_ is what drawPanel's outer
+    // fill uses). Win95Style's own drawPanel would instead show face_
+    // (192,192,192) -> index 192 on this same ramp -- a materially different
+    // value, so this one index also tells the two styles apart.
+    CHECK(countIndex(fb, 63) > 100);  // the panel border alone is hundreds of px
+
+    // Dismissing and re-rendering makes the wood frame index disappear --
+    // ties the assertion to "drawn only while the modal is open", ruling out
+    // a coincidental terrain/HUD pixel landing on 63 by chance.
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE_FALSE(s.turnModalOpen());
+    IndexedFramebuffer fb2;
+    s.render(h.ctx, fb2);
+    CHECK(countIndex(fb2, 63) == 0);
+}
+
+TEST_CASE("Task 11: dismissing the modal feeds the auto-selected unit to BattleHud") {
+    Harness h;
+    BattleScreen s(makeTestModel(/*side=*/0));
+    s.enter(h.ctx);
+    REQUIRE_FALSE(s.hud().lastSelected(0).has_value());
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.model().selectedUnit.has_value());
+    CHECK(s.hud().lastSelected(0) == s.model().selectedUnit);
+    CHECK_FALSE(s.hud().lastSelected(1).has_value());  // Union panel untouched
+}
+
+TEST_CASE("Task 11: render() draws the HUD bottom bar over the map") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal
+
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+    // BattleHud::panelRect(0) top-left corner: the terrain layer never draws
+    // this low (kBottomBarRect starts at y=365, battle_hud.cpp), so any
+    // non-background pixel here must be the HUD's own panel fill.
+    CHECK(fb.pixel(0, 365) != 0);
+}
+
+// --- Task 12: right-click selection --------------------------------------
+
+TEST_CASE("Task 12: right-click on an enemy hex selects it and fills the "
+         "Union panel, leaving Confederate's alone") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal; auto-selects unit 0
+    REQUIRE(s.camera() != nullptr);
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 10, 10));  // the Union unit's hex
+    REQUIRE(s.model().selectedUnit.has_value());
+    CHECK(*s.model().selectedUnit == 1);
+    CHECK(s.hud().lastSelected(1) == 1);   // Union panel now shows it
+    CHECK(s.hud().lastSelected(0) == 0);   // Confederate panel untouched
+}
+
+TEST_CASE("Task 12: repeat right-click on a stacked hex cycles occupants") {
+    Harness h;
+    BattleScreen s(makeStackedTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);  // auto-select picks the first roster unit
+
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 5, 5));  // the stacked hex
+    CHECK(*s.model().selectedUnit == 2);   // cycles to the second occupant
+
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 5, 5));
+    CHECK(*s.model().selectedUnit == 0);   // and wraps back to the first
+}
+
+TEST_CASE("Task 12: right-click on an empty hex does not clear the selection") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 6, 5));  // empty ground
+    CHECK(*s.model().selectedUnit == 0);   // unchanged, not cleared
+}
+
+TEST_CASE("Task 12: left-click on the map does nothing") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    const ScreenXY sxy = hexToScreen(*s.camera(), 10, 10);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));  // left click, the enemy hex
+    CHECK(*s.model().selectedUnit == 0);   // unchanged -- left-click is Stage 6's order gesture
+}
+
+TEST_CASE("Task 12: message strip shows battlefield.md's verbatim map-hover hints") {
+    Harness h;
+    BattleScreen s(makeStackedTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // auto-selects unit 0 (Confederate)
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    // Friendly unit selected, hovering open ground.
+    s.handleEvent(h.ctx, hoverHex(*s.camera(), 6, 5));
+    CHECK(s.hud().messageText() == "LC - Move selected unit to this location");
+
+    // Hovering an enemy unit.
+    s.handleEvent(h.ctx, hoverHex(*s.camera(), 10, 10));
+    CHECK(s.hud().messageText() == "LC Attack unit, RC Select unit");
+
+    // Hovering the friendly stacked hex.
+    s.handleEvent(h.ctx, hoverHex(*s.camera(), 5, 5));
+    CHECK(s.hud().messageText() == "LC for Data, RC Select stacked unit");
+}
+
+TEST_CASE("Task 12: right-click over HUD chrome does not hit-test the map underneath it") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    // Inside BattleHud::bottomBarRect() — whatever hex geometrically sits
+    // "under" this pixel must be ignored; the HUD owns this point.
+    s.handleEvent(h.ctx, UiEvent::mouseDown(10, 400, /*right=*/true));
+    CHECK(*s.model().selectedUnit == 0);
+
+    // Inside the floating minimap rect (also drawn over the map).
+    s.handleEvent(h.ctx, UiEvent::mouseDown(320, 60, /*right=*/true));
+    CHECK(*s.model().selectedUnit == 0);
+}
+
+TEST_CASE("Union side sees the Union modal and selects the Union unit") {
+    Harness h;
+    BattleScreen s(makeTestModel(/*side=*/1));
+    s.enter(h.ctx);
+
+    CHECK(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 1 out of 2");
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.model().selectedUnit.has_value());
+    CHECK(*s.model().selectedUnit == 1);  // the Union unit, index 1
+}
+
+// --- Task 13: auto-select by org/class priority, and camera centring -----
+
+TEST_CASE("Task 13: auto-select honors class priority over roster order", "[battle_screen]") {
+    Harness h;
+    ScenarioSet set = makeBareMap();
+
+    OrgRecord org;
+    org.id = 100;
+    org.side = 0;
+    org.orgLevel = 0;
+    org.corpsOrgId = 100;
+
+    // Roster index 0: class 1 (LOWEST priority group). Roster index 1: class
+    // 4 (HIGHEST). Both otherwise equally eligible (same side/org, on board,
+    // move points remaining) -- the disassembly-pinned rule scans by class
+    // priority FIRST, roster order only breaks ties WITHIN a class, so index
+    // 1 must win despite coming second in the roster.
+    UnitRecord loPriority;
+    loPriority.id = 1;
+    loPriority.side = 0;
+    loPriority.hexId = 300;  // col 3, row 0
+    loPriority.arrivalTurn = 0;
+    loPriority.movePoints = 3;
+    loPriority.unitTypeId = 9002;  // class 1
+    loPriority.orgNodeId = org.id;
+    UnitRecord hiPriority;
+    hiPriority.id = 2;
+    hiPriority.side = 0;
+    hiPriority.hexId = 600;  // col 6, row 0
+    hiPriority.arrivalTurn = 0;
+    hiPriority.movePoints = 3;
+    hiPriority.unitTypeId = 9001;  // class 4
+    hiPriority.orgNodeId = org.id;
+
+    set.roster = resolveTestRoster({loPriority, hiPriority}, {org});
+    set.placement = buildPlacement(set.roster.units);
+
+    BattleModel m;
+    m.set = std::move(set);
+    m.playerSide = 0;
+
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.model().selectedUnit.has_value());
+    CHECK(*s.model().selectedUnit == 1);  // hiPriority: class 4 outranks roster order
+}
+
+TEST_CASE("Task 13: auto-select skips reinforcements, spent units, and units outside the org",
+         "[battle_screen]") {
+    Harness h;
+    ScenarioSet set = makeBareMap();
+
+    OrgRecord org;
+    org.id = 100;
+    org.side = 0;
+    org.orgLevel = 0;
+    org.corpsOrgId = 100;
+
+    // All four candidates are class 4 (top priority group) and side 0; only
+    // one (index 3) clears every other 00449cb0.c gate.
+    UnitRecord reinforcement;  // arrivalTurn >= 1 -> not on the map yet
+    reinforcement.id = 1;
+    reinforcement.side = 0;
+    reinforcement.hexId = 100;
+    reinforcement.arrivalTurn = 3;
+    reinforcement.movePoints = 3;
+    reinforcement.unitTypeId = 9001;
+    reinforcement.orgNodeId = org.id;
+
+    UnitRecord spent;  // movePoints <= 0 -> excluded
+    spent.id = 2;
+    spent.side = 0;
+    spent.hexId = 200;
+    spent.arrivalTurn = 0;
+    spent.movePoints = 0;
+    spent.unitTypeId = 9001;
+    spent.orgNodeId = org.id;
+
+    UnitRecord outsideOrg;  // orgNodeId doesn't resolve to any org record
+    outsideOrg.id = 3;
+    outsideOrg.side = 0;
+    outsideOrg.hexId = 300;
+    outsideOrg.arrivalTurn = 0;
+    outsideOrg.movePoints = 3;
+    outsideOrg.unitTypeId = 9001;
+    outsideOrg.orgNodeId = 99999;  // no matching OrgRecord
+
+    UnitRecord eligible;
+    eligible.id = 4;
+    eligible.side = 0;
+    eligible.hexId = 400;
+    eligible.arrivalTurn = 0;
+    eligible.movePoints = 3;
+    eligible.unitTypeId = 9001;
+    eligible.orgNodeId = org.id;
+
+    set.roster = resolveTestRoster({reinforcement, spent, outsideOrg, eligible}, {org});
+    set.placement = buildPlacement(set.roster.units);
+
+    BattleModel m;
+    m.set = std::move(set);
+    m.playerSide = 0;
+
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.model().selectedUnit.has_value());
+    CHECK(*s.model().selectedUnit == 3);  // eligible, the only one clearing every gate
+}
+
+TEST_CASE("Task 13: enter() centres the camera on the auto-selected unit per FUN_004b7660",
+         "[battle_screen]") {
+    Harness h;
+    BattleScreen s(makeTestModel(/*side=*/0));
+    s.enter(h.ctx);
+    REQUIRE(s.camera() != nullptr);
+    // scrollTo(col - 13/2, row - 7/2) = scrollTo(col-6, row-3): the
+    // Confederate unit sits at hex 505 (col 5, row 5) -> (-1, 2), clamped to
+    // (0, 2) by Camera's own [0,maxScrollCol] clamp (30x30 map, plenty of
+    // room on the row axis).
+    CHECK(s.camera()->scrollCol() == 0);
+    CHECK(s.camera()->scrollRow() == 2);
+}
+
+TEST_CASE("arrow keys scroll one hex step; camera clamps") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the modal first
+    REQUIRE_FALSE(s.turnModalOpen());
+    REQUIRE(s.camera() != nullptr);
+
+    const int col0 = s.camera()->scrollCol();
+    const int row0 = s.camera()->scrollRow();
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Right));  // col+1 (input_ScrollMapView case 3)
+    CHECK(s.camera()->scrollCol() == col0 + 1);
+    CHECK(s.camera()->scrollRow() == row0);
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Left));  // col-1 (case 4) — back to start
+    CHECK(s.camera()->scrollCol() == col0);
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Down));  // row+1 (case 2)
+    CHECK(s.camera()->scrollRow() == row0 + 1);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Up));  // row-1 (case 1) — back to start
+    CHECK(s.camera()->scrollRow() == row0);
+
+    // Clamp: Home (NW: col-1,row-1) driven far past the map edge holds at 0.
+    for (int i = 0; i < 40; ++i) s.handleEvent(h.ctx, UiEvent::key(UiKey::Home));
+    CHECK(s.camera()->scrollCol() == 0);
+    CHECK(s.camera()->scrollRow() == 0);
+}
+
+TEST_CASE("Escape returns to previousPhase") {
+    Harness h;
+    RecordingScreenManager rec;
+    rec.cannedPrevious = GamePhase::ScenarioSelect;
+    h.ctx.screens = &rec;
+
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal (it swallows Escape too)
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+    CHECK(rec.lastRequested == GamePhase::ScenarioSelect);
+}
+
+TEST_CASE("Escape while the turn modal is open dismisses the modal, not the screen") {
+    Harness h;
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    REQUIRE(s.turnModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+    CHECK_FALSE(s.turnModalOpen());          // modal consumed the Escape
+    CHECK_FALSE(rec.lastRequested.has_value());  // no phase change yet
+}
+
+TEST_CASE("a missing PICS/SPREAD tree shows a notice instead of crashing") {
+    TempDir dir{"battle_screen_missing"};
+    AppContext ctx{};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    ctx.paths = GameDataPaths{dir.path()};  // empty: no PICS/, no SPREAD/
+    // ctx.music is left null, so this doesn't cover "a failed enter() never
+    // starts a track" (battle_screen.cpp only calls ctx.music->play() once
+    // every risky load above has succeeded). MusicPlayer is concrete and
+    // SDL-audio-backed, not an interface with a recording double the way
+    // ScreenManager has RecordingScreenManager — even a real instance can't
+    // distinguish "play() never called" from "play() called but failed for
+    // lack of SDL_INIT_AUDIO" via playing() alone (both leave it empty), so
+    // asserting on it here would be a placebo, not real coverage.
+
+    BattleScreen s(makeTestModel());
+    REQUIRE_NOTHROW(s.enter(ctx));
+    CHECK(rec.noticeShown);
+    CHECK_FALSE(s.turnModalOpen());  // never built — assetsLoaded_ stayed false
+
+    IndexedFramebuffer fb;
+    REQUIRE_NOTHROW(s.render(ctx, fb));  // camera_/renderer_ unset; must not crash
+}
+
+// --- turnScheduleIsNight / battleTurnCount --------------------------------
+
+TEST_CASE("turnScheduleIsNight reads the TURNTIME.TXT second column") {
+    Harness h;
+    CHECK_FALSE(turnScheduleIsNight(h.ctx.paths, 0));  // "7:00\t0"
+    CHECK_FALSE(turnScheduleIsNight(h.ctx.paths, 1));  // "10:00\t0"
+    CHECK(turnScheduleIsNight(h.ctx.paths, 2));        // "20:00\t1"
+    CHECK_FALSE(turnScheduleIsNight(h.ctx.paths, -1));  // out of range -> false, no throw
+    CHECK_FALSE(turnScheduleIsNight(h.ctx.paths, 99));
+}
+
+TEST_CASE("battleTurnCount applies the scf.md formula") {
+    Harness h;
+    ScenarioInfo info;
+    info.firstTurn = GameDate{6, 1, 1862, 4};
+    info.lastTurn = GameDate{6, 3, 1862, 10};  // 2 calendar days later
+    // (10-4) + 2*3 + 1 = 13 (kTurnTimeText has 3 rows -> g_NumTurns = 3).
+    CHECK(battleTurnCount(h.ctx.paths, info) == 13);
+}
+
+// --- Corpus: real BULL1 ground truth (battlefield.md "Turn 1 out of 48") --
+
+namespace {
+fs::path corpusDataRoot() {
+    if (const char* env = std::getenv("CWG2_DATA")) return fs::path(env);
+    return fs::path(CWG2_REPO_ROOT) / "iso" / "CWG2DATA";
+}
+}  // namespace
+
+TEST_CASE("corpus: BULL1's real ftime/ltime/dates produce battlefield.md's captured turn count",
+         "[corpus]") {
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+
+    const GameDataPaths paths{root};
+    const ScenarioInfo info = loadScenarioInfo(paths.scenarioDir() / "BULL1.SCF");
+    // Hand-computed from the shipped BULL1.SCF (ftime=8, ltime=26, fday=20,
+    // lday=21, same month/year -> daySpan=1) and the shipped 29-row
+    // TURNTIME.TXT: (26-8) + 1*29 + 1 = 48 — battlefield.md's captured
+    // "Turn 1 out of 48". Hardcoded, not re-derived through battleTurnCount's
+    // own machinery.
+    CHECK(battleTurnCount(paths, info) == 48);
+    // BULL1's ftime=8 row ("10:00") is daytime — matches battlefield.md's
+    // "This session was daytime" (unitgfx.md Q2).
+    CHECK_FALSE(turnScheduleIsNight(paths, info.firstTurn.hour));
+}
+
+TEST_CASE("corpus: BULL1/Confederate auto-selects unit 1003 (Potomac Army) and centres per "
+         "FUN_004b7660 (battlefield.md SELECTION LOGIC / CAMERA CENTRING)",
+         "[corpus]") {
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+
+    AppContext ctx;
+    const GameDataPaths paths{root};
+    ctx.paths = paths;
+    BattleModel m;
+    m.set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    m.playerSide = 0;  // Confederate (scf.md "first_player" convention)
+
+    BattleScreen s(std::move(m));
+    s.enter(ctx);
+    s.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
+
+    REQUIRE(s.model().selectedUnit.has_value());
+    const UnitRecord& selected = s.model().set.roster.units[size_t(*s.model().selectedUnit)];
+    CHECK(selected.id == 1003);          // "Potomac Army", Beauregard
+    CHECK(selected.name == "Potomac Army");
+
+    REQUIRE(s.camera() != nullptr);
+    // Unit 1003's hexId 6134 -> (col 61, row 34); scrollTo(61-6, 34-3) =
+    // (55, 31) -- re/notes/battlefield.md's own "Applying this exact formula
+    // to unit 1003 at (61,34) scrolls to (55,31)" arithmetic. NOTE: this is
+    // the disassembly-pinned formula's result, which battlefield.md records
+    // does NOT reproduce 13-battle-hud-selected-unit.png's "Lookout Hill"
+    // framing -- that mismatch is a separate, still-open live-session
+    // question (see centerCameraOnFirstPlayerUnit's own citation), not
+    // something this test papers over.
+    CHECK(s.camera()->scrollCol() == 55);
+    CHECK(s.camera()->scrollRow() == 31);
+}
+
+TEST_CASE("corpus: cursor is the sword over the map, the hand over the bottom "
+         "bar and the minimap", "[corpus]") {
+    // The real cursor sheet (MOUSE02.LBM) only exists in the shipped corpus —
+    // Harness's synthetic PICS tree doesn't carry it, so ctx.cursor is loaded
+    // straight from the corpus path here, independent of the Harness's own
+    // (synthetic) ctx.paths that BattleScreen::enter() reads everything else
+    // from.
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+
+    Harness h;
+    h.ctx.cursor = SpriteCursor::load(GameDataPaths{root}.picsDir());
+
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal
+    REQUIRE(s.camera() != nullptr);
+
+    s.handleEvent(h.ctx, UiEvent::mouseMove(50, 200));  // open map, away from any chrome
+    CHECK(h.ctx.cursor->shape() == 1);  // kPlaceholderSwordCursorFrame
+
+    s.handleEvent(h.ctx, UiEvent::mouseMove(10, 400));  // inside BattleHud::bottomBarRect()
+    CHECK(h.ctx.cursor->shape() == 0);  // kPlaceholderHandCursorFrame
+
+    s.handleEvent(h.ctx, UiEvent::mouseMove(320, 60));  // inside the floating minimap rect
+    CHECK(h.ctx.cursor->shape() == 0);
+}

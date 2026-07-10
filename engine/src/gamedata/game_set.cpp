@@ -1,11 +1,13 @@
 #include "gamedata/game_set.h"
 
 #include <algorithm>
+#include <charconv>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "assets/parse_util.h"
+#include "gamedata/resolve_sibling.h"
 
 namespace cwg2 {
 namespace {
@@ -38,7 +40,94 @@ std::vector<std::filesystem::path> filesWithExtension(const std::filesystem::pat
     return out;
 }
 
+// Build the id->index map `loader_ResolveRosterRefs` (00408b70) implies: a
+// plain per-table linear id search over the "ID" column, first match wins on
+// duplicate ids (mirrors TileInfoTable::parseTileInfo's tie-break). WEAPON.TXT
+// (unlike UNITTYPE.TXT) mixes non-numeric section-header and ";"-separator
+// rows into its data (148 of 330 rows corpus-wide, e.g. "Confederate
+// Infantry", repeated "ID" sub-headers) — a spreadsheet-export artifact, not
+// engine data; skip rows whose ID cell isn't a positive integer rather than
+// throwing, the same tolerance the corpus tests' own `idColumn` helper uses.
+std::unordered_map<int, int> buildSpreadIdIndex(const SpreadTable& t) {
+    const size_t idCol = t.columnIndex("ID");
+    std::unordered_map<int, int> out;
+    for (size_t r = 0; r < t.rows.size(); ++r) {
+        if (idCol >= t.rows[r].size()) continue;
+        const std::string& field = t.rows[r][idCol];
+        int value = 0;
+        const auto [ptr, ec] = std::from_chars(field.data(), field.data() + field.size(), value);
+        if (ec != std::errc() || ptr != field.data() + field.size() || value <= 0) continue;
+        out.emplace(value, static_cast<int>(r));
+    }
+    return out;
+}
+
+template <typename Record>
+std::unordered_map<int, int> buildRecordIdIndex(const std::vector<Record>& records) {
+    std::unordered_map<int, int> out;
+    for (size_t i = 0; i < records.size(); ++i) out.emplace(records[i].id, static_cast<int>(i));
+    return out;
+}
+
+int lookup(const std::unordered_map<int, int>& map, int id) {
+    const auto it = map.find(id);
+    return it == map.end() ? -1 : it->second;
+}
+
 }  // namespace
+
+int Roster::unitTypeIndex(const UnitRecord& u) const {
+    return lookup(unitTypeIdToIndex_, u.unitTypeId);
+}
+int Roster::weaponIndex(const UnitRecord& u) const { return lookup(weaponIdToIndex_, u.weaponId); }
+int Roster::leaderIndex(const UnitRecord& u) const { return lookup(leaderIdToIndex_, u.leaderId); }
+int Roster::orgIndex(const UnitRecord& u) const { return lookup(orgIdToIndex_, u.orgNodeId); }
+
+Roster resolveRoster(std::vector<UnitRecord> units, std::vector<LeaderRecord> leaders,
+                     std::vector<OrgRecord> orgs, const SpreadTable& unitTypes,
+                     const SpreadTable& weapons) {
+    Roster r;
+    r.units = std::move(units);
+    r.leaders = std::move(leaders);
+    r.orgs = std::move(orgs);
+    r.unitTypeIdToIndex_ = buildSpreadIdIndex(unitTypes);
+    r.weaponIdToIndex_ = buildSpreadIdIndex(weapons);
+    r.leaderIdToIndex_ = buildRecordIdIndex(r.leaders);
+    r.orgIdToIndex_ = buildRecordIdIndex(r.orgs);
+    return r;
+}
+
+const std::vector<int>& Placement::unitsAt(int col, int row) const {
+    static const std::vector<int> kEmpty;
+    const auto it = unitsByHex_.find(col * 100 + row);
+    return it == unitsByHex_.end() ? kEmpty : it->second;
+}
+
+const std::string* MapLabels::textForId(int id) const {
+    const auto it = idToIndex_.find(id);
+    return it == idToIndex_.end() ? nullptr : &entries[it->second].text;
+}
+
+MapLabels buildMapLabels(std::vector<MapLabel> labels) {
+    MapLabels m;
+    m.entries = std::move(labels);
+    // First id wins on duplicates, the same tie-break every other id->index
+    // resolution in this file uses.
+    for (size_t i = 0; i < m.entries.size(); ++i)
+        m.idToIndex_.emplace(m.entries[i].id, static_cast<int>(i));
+    return m;
+}
+
+Placement buildPlacement(const std::vector<UnitRecord>& units) {
+    static constexpr int kOffBoard = 99999;
+    Placement p;
+    for (size_t i = 0; i < units.size(); ++i) {
+        const UnitRecord& u = units[i];
+        if (u.hexId == kOffBoard || u.arrivalTurn != 0) continue;
+        p.unitsByHex_[u.hexId].push_back(static_cast<int>(i));
+    }
+    return p;
+}
 
 Listing<ScenarioListEntry> listScenarios(const GameDataPaths& paths) {
     Listing<ScenarioListEntry> out;
@@ -62,14 +151,17 @@ Listing<ScenarioListEntry> listScenarios(const GameDataPaths& paths) {
     return out;
 }
 
-ScenarioSet loadScenarioSet(const GameDataPaths&,
+ScenarioSet loadScenarioSet(const GameDataPaths& paths,
                             const std::filesystem::path& manifestPath) {
     const std::filesystem::path dir = manifestPath.parent_path();
     ScenarioSet set;
     set.manifest = loadScenarioManifest(manifestPath);
-    set.info = loadScenarioInfo(dir / set.manifest.scenario);
-    set.map.info = loadMapInfo(dir / set.manifest.mapdesc);
-    set.map.hexes = loadMapHexes(dir / set.manifest.maphex);
+    const std::filesystem::path scenarioPath = resolveSiblingCaseInsensitive(dir, set.manifest.scenario);
+    const std::filesystem::path mapdescPath = resolveSiblingCaseInsensitive(dir, set.manifest.mapdesc);
+    const std::filesystem::path maphexPath = resolveSiblingCaseInsensitive(dir, set.manifest.maphex);
+    set.info = loadScenarioInfo(scenarioPath);
+    set.map.info = loadMapInfo(mapdescPath);
+    set.map.hexes = loadMapHexes(maphexPath);
     // Cross-validate the two map files against each other: the .MHX must hold
     // exactly one row per grid cell. This is the referential check that used to
     // live only in the corpus test; a single explicit load throws loudly rather
@@ -77,11 +169,20 @@ ScenarioSet loadScenarioSet(const GameDataPaths&,
     const size_t expected = size_t(set.map.info.xsize) * set.map.info.ysize;
     if (set.map.hexes.size() != expected)
         throw std::runtime_error(
-            (dir / set.manifest.maphex).string() + " has " +
-            std::to_string(set.map.hexes.size()) + " hexes but " +
-            (dir / set.manifest.mapdesc).string() + " gives " +
+            maphexPath.string() + " has " + std::to_string(set.map.hexes.size()) +
+            " hexes but " + mapdescPath.string() + " gives " +
             std::to_string(set.map.info.xsize) + "x" +
             std::to_string(set.map.info.ysize) + " = " + std::to_string(expected));
+
+    std::vector<UnitRecord> units = loadUnits(resolveSiblingCaseInsensitive(dir, set.manifest.unitdata));
+    std::vector<LeaderRecord> leaders = loadLeaders(resolveSiblingCaseInsensitive(dir, set.manifest.leader));
+    std::vector<OrgRecord> orgs = loadOrgs(resolveSiblingCaseInsensitive(dir, set.manifest.org));
+    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
+    const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
+    set.roster = resolveRoster(std::move(units), std::move(leaders), std::move(orgs), unitTypes,
+                               weapons);
+    set.placement = buildPlacement(set.roster.units);
+    set.labels = buildMapLabels(loadMapLabels(resolveSiblingCaseInsensitive(dir, set.manifest.maplabel)));
     return set;
 }
 

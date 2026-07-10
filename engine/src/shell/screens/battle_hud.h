@@ -1,0 +1,266 @@
+#pragma once
+
+#include <array>
+#include <optional>
+#include <string>
+
+#include "assets/indexed_image.h"
+#include "battle/battle_model.h"
+#include "battle/camera.h"
+#include "battle/tile_set.h"
+#include "gamedata/gamedata_paths.h"
+#include "shell/screen.h"
+#include "ui/widget.h"
+
+namespace cwg2 {
+
+// FUN_0049d120 -> FUN_00475180/00475250 (battlefield.md "STRENGTH NUMBER --
+// ANSWERED", Task 13 pin, instruction-level disassembly re-check): the
+// panel's boxed strength number is NOT raw `.UDT` men -- displayed =
+// round(f(u7)*f(u8)*origMen), f(x) = (x + (100-x)*0.25)*0.01, ROUND-TO-
+// NEAREST (x87 FISTP default, not truncate -- the naive truncate reading
+// matches only 2 of the 5 corpus pairs), floored to 1 when origMen > 0 but
+// the rounded product lands at/below 0 (FUN_00475180:21-23). The
+// multiplicand is `origMen` (.UDT field 21, STARTING strength), NOT `men`
+// (field 20, current/casualty-adjusted strength) -- confirmed by literal
+// instruction displacement (+0xbc, both the multiplicand load and the
+// floor guard), not just a decompile read -- so this badge is fixed to the
+// unit's authorized/TOE strength and does NOT reflect Stage 6 battle
+// losses. Exposed standalone (not just via BattleHud::render()) so it's
+// directly unit/corpus-testable; render() calls this for the same boxed-
+// number draw it always has.
+int displayedStrength(const UnitRecord& u);
+
+// Stage 5 Task 11: the at-start battle HUD -- battlefield.md "Bottom bar" (two
+// independently-persistent unit panels + button strip + message bar) and
+// "Minimap window" (floating, draggable, click-to-recenter). Geometry below is
+// CODE-EXACT from ui_RegisterUiWindows (00440270)'s CreateWindow records for
+// GamePhase::Battle (0x3a0/0x3a1) and FUN_0049afd0 ("unitbox.c")'s identical
+// per-element id table -- see battle_hud.cpp for the full citation on each
+// rect. Chrome art is SCRNPART.LBM: pixel-dumped and compared against both
+// PANEL.LBM and the oracle captures (re/oracle/13/17-*.png) for this task --
+// SCRNPART.LBM is unambiguously the HUD sheet (portrait/figure/flag cutouts on
+// a green colorkey, plus two pre-composed 640-wide button-strip rows), NOT
+// PANEL.LBM (a plain wood-bordered document panel used elsewhere). This
+// corrects BattleScreen's Task 10 placeholder, which blitted PANEL.LBM as a
+// best-effort guess.
+//
+// Leader name and org name are two INDEPENDENT text draws, not one
+// concatenated field -- FUN_0049aa30 (called once per repaint from
+// FUN_00478950, a separate pass from FUN_0049afd0's sub-element loop), see
+// battle_hud.cpp's kLeaderNameX/kOrgNameX citation. The 4th sub-element rect
+// FUN_0049afd0 dispatches (id 0x35b/0x35c) is a MODE/ORDERS icon
+// (FUN_0049af00, sprite_PutSprite over an unpinned frame table), not text --
+// an earlier reading of this task mistook it for the name/org rect; corrected
+// after spec review.
+//
+// Deferred to a Task 13 fidelity pass (documented, not silently dropped):
+// the mode/orders icon above, the figurine-strip sprites (still blocked --
+// battlefield.md Round-3: the sheet DAT_00582120 is proven runtime-populated
+// by code outside the decompiled corpus, needs a dynamic trace), and the
+// rifle/ammo number (REFRAMED, not a stored field -- battlefield.md "the
+// 'ammo' HUD number", a Stage 6 combat dependency) -- FUN_0049afd0's own
+// sub-draws for these bottom out several more call layers deep
+// (FUN_0049ba10/0049c080/0049d120/0049b890, each branching on unit type)
+// than this task's budget chased.
+//
+// RESOLVED (Round-3): per-unit leader portraits -- .LDR field 11 ->
+// LeaderRecord::portraitGfxId, indexing CLEADER.LBM/ULEADER.LBM the same way
+// the briefing screen does (ui/leader_portrait.h, shared). Terrain
+// thumbnail -- terrain.lbm/nterrain.lbm's 9-column grid, cell SELECTED by a
+// documented proxy (battle_hud.cpp's own citation: the real selector isn't
+// in the decompiled corpus, confirmed by a targeted xref chase).
+//
+// RESOLVED (Task 13 live-session round 2): the g_CurrentPlayer==1 (Union
+// turn) button-strip REORDER ui_RegisterUiWindows' own record table
+// specifies (TurnDisplay swaps to the left, ButtonBar1/2 to the right) is now
+// implemented -- setCurrentSide() drives both the visual sub-blit
+// composition and the hit-test rects (buttonRect(index, side)); see
+// battle_hud.cpp's "Button strip: side-mirrored composition" citation for how
+// the two content blocks (SCRNPART.LBM has no ready-made mirrored row) get
+// relocated per side. The minimap's terrain layer is likewise now a real
+// per-hex render (attachTileSet()), not a flat placeholder fill -- see
+// tile_set.h's own "minimap's own THIRD... cell size" citation for the
+// extraction mechanism DRLOverviewWindowClass's own CreateWindow record
+// (sizing itself from the map's hex count, mapCols*3+2 x mapRows*3+12)
+// already pointed at.
+class BattleHud {
+public:
+    BattleHud() = default;
+
+    // Loads SCRNPART.LBM, plus the panel's deferred-art sheets promoted in
+    // Round-3: CLEADER.LBM/ULEADER.LBM (leader portraits, keyed per-unit off
+    // .LDR field 11 -- see kLeaderPortraitCellW's citation in
+    // ui/leader_portrait.h) and terrain.lbm/nterrain.lbm (the terrain
+    // thumbnail -- see battle_hud.cpp's own citation on the cell-selection
+    // proxy). `night` picks the N-prefixed sheet the same way TileSet::load
+    // does (g_TurnScheduleIndex); CLEADER/ULEADER have NO night siblings
+    // (checked the corpus -- no NCLEADER.LBM/NULEADER.LBM ship), so those two
+    // always load their one variant regardless of `night`. Every sheet here
+    // is best-effort like every other optional HUD asset (BattleScreen::
+    // hudBackground_ precedent) -- a missing one means a flat-fill/frame-only
+    // fallback, never a blocked screen. Defaults to night=false so every
+    // pre-existing call site (all of battle_hud_test.cpp) keeps compiling.
+    void load(const GameDataPaths& paths, bool night = false);
+
+    // Borrowed, not owned -- same lifetime contract as MapRenderer's own
+    // tile-set reference (map_renderer.h): the caller (BattleScreen) must
+    // keep the TileSet alive at least as long as this BattleHud. Optional:
+    // nullptr (the default) means the minimap terrain draws its own flat-fill
+    // fallback, matching every other "best-effort art" degrade in this file.
+    // Enables the minimap's real per-hex terrain render (tile_set.h's
+    // minimapCellForTileId).
+    void attachTileSet(const TileSet* tiles) { tiles_ = tiles; }
+
+    // Which side is currently taking its turn (model.playerSide -- Stage 5
+    // has no AI turns yet, so "current player" == the human's own side the
+    // whole session). Drives BOTH the button strip's visual composition and
+    // its hit-test rects (buttonRect(index, side)) -- see battle_hud.cpp's
+    // "Button strip: side-mirrored composition" citation. Call once, from
+    // BattleScreen::enter() (the side never changes mid-screen today);
+    // defaults to 0 (Confederate) so a caller that never calls this gets the
+    // same layout the port always rendered before this existed.
+    void setCurrentSide(int side) {
+        if (side == 0 || side == 1) currentSide_ = side;
+    }
+
+    // Positions the floating minimap window for a mapCols x mapRows map
+    // (DRLOverviewWindowClass's own record: x=300,y=40 fixed;
+    // w=mapCols*kMinimapHexPx+2, h=mapRows*kMinimapHexPx+kMinimapTitleH --
+    // CODE-EXACT). Call once per scenario load (BattleScreen::enter(), once
+    // the map size is known) -- resets any prior drag/focus.
+    void resetMinimap(int mapCols, int mapRows);
+
+    // battlefield.md: "each [panel] persists independently -- selecting an
+    // enemy unit fills the right panel and leaves the left alone." BattleScreen
+    // calls this for `unit.side` whenever model.selectedUnit changes to a unit
+    // on that side; Task 12's right-click selection is the only other future
+    // caller.
+    void noteSelection(int side, int unitIndex);
+    // Manual-guard, not .at() -- matches noteSelection's own bounds check and
+    // every other range check in this file (hoverButtonIndex, buttonRect):
+    // an out-of-range side degrades to "no selection" rather than throwing.
+    std::optional<int> lastSelected(int side) const {
+        if (side < 0 || side > 1) return std::nullopt;
+        return lastSelected_[size_t(side)];
+    }
+
+    // Minimap drag, click-to-recenter, and button/minimap hover (feeds the
+    // message strip's hint text). Buttons are inert this task (Stage 6 wires
+    // real actions) -- only messageText() reacts to hover.
+    //
+    // Returns true when the event's point falls on HUD chrome (the bottom
+    // bar OR the live minimap rect, dragging included) -- Task 12's own
+    // design call, endorsed over gating BattleScreen's map right-click/hover
+    // on the raw rects itself: BattleScreen must not fire its map-hex hit-
+    // test when the click/hover is over HUD chrome (the minimap floats over
+    // the map and may overlap the bottom bar too -- both period-accurate,
+    // both need this same one check). MouseMove always returns a real
+    // consumed/not-consumed answer (never swallows the move itself -- the
+    // caller still needs hoverX_/hoverY_-independent state like edge-scroll
+    // tracking); MouseDown/MouseUp answer the same "was this point HUD
+    // chrome" question.
+    bool handleEvent(const UiEvent&, Camera& cam);
+
+    void render(AppContext&, IndexedFramebuffer&, const BattleModel&, const Camera& cam) const;
+
+    // --- Bottom-bar geometry, CODE-EXACT (see battle_hud.cpp) ---
+    static Rect bottomBarRect();
+    static Rect panelRect(int side);  // 0 = left/Confederate, 1 = right/Union
+    static Rect messageRect();
+    // Left-to-right on screen: 0-2 = ButtonBar1 (dig-in/rest/formations),
+    // 3-4 = ButtonBar2 (command tent/menu), 5 = the flag plate (no hint,
+    // side/turn indicator), 6-8 = TurnDisplay's own button trio (undo/zoom/
+    // end turn) -- battlefield.md's table, id-cross-checked against
+    // ui_ButtonBar1WndProc's (004bad20) own icon-draw offsets (+3/+40/+77,
+    // spacing 37, matching BB1's 3-button/111px-wide record exactly).
+    static constexpr int kButtonCount = 9;
+    // `side` selects which of the two mirrored layouts (0 = Confederate:
+    // ButtonBar groups left, TurnDisplay group right; 1 = Union: reversed --
+    // see battle_hud.cpp's own citation) the semantic button at `index`
+    // currently occupies on screen; `index`'s own meaning (which physical
+    // button it is) does NOT change with side. Defaults to 0 so every
+    // pre-existing call site (including static-only test call sites with no
+    // BattleHud instance to read currentSide_ from) keeps compiling as the
+    // Confederate layout, unchanged.
+    static Rect buttonRect(int index, int side = 0);
+    static const char* buttonHint(int index);  // nullptr for index 5 (the flag)
+
+    // DRLOverviewWindowClass's own per-hex scale (ui_RegisterUiWindows) and
+    // the title-bar height its own h-formula's "+12" budgets for.
+    static constexpr int kMinimapHexPx = 3;
+    static constexpr int kMinimapTitleH = 12;
+    Rect minimapRect() const { return minimapRect_; }
+    Rect minimapContentRect() const;
+    // The camera's visible-hex window, converted to minimap pixels and CLAMPED
+    // fully inside minimapContentRect() -- battlefield.md's documented,
+    // deliberate divergence from the original's own edge-scroll minimap bug
+    // (14-battle-edge-scroll-minimap.png; Andy's explicit call not to
+    // replicate it).
+    Rect minimapViewportRect(const Camera& cam) const;
+    bool minimapFocused() const { return minimapFocused_; }
+
+    // The hovered button's hint string (battlefield.md's verbatim table) if
+    // the mouse is over a button with one; otherwise the last map-hover hint
+    // BattleScreen supplied via setMapHint() (empty string if neither
+    // applies). HUD chrome wins where the two would overlap -- a hovered
+    // button's own hint always takes priority, matching Task 12's design
+    // brief ("HUD chrome wins").
+    std::string messageText() const;
+
+    // Task 12: BattleScreen calls this once per MouseMove that lands on the
+    // map (not on HUD chrome -- see handleEvent's own consumed-bool note)
+    // with the context hint battlefield.md's message strip shows for the
+    // hovered hex ("LC - Move...", "LC Attack unit, RC Select unit", "LC for
+    // Data, RC Select stacked unit"), or "" for no hint. Button hover in
+    // messageText() overrides this; BattleScreen also clears it to "" itself
+    // whenever the move lands on HUD chrome, so a stale map hint never lingers
+    // once the pointer leaves the map.
+    void setMapHint(std::string hint) { mapHint_ = std::move(hint); }
+
+private:
+    // render()'s three layers, extract-method split (behavior-neutral --
+    // quality review flagged render() as a single long function; each
+    // helper below is exactly the body render() used to inline, with its
+    // own citation comments moved along unchanged). Called in this fixed
+    // order from render(): bar background/button-strip/message text, then
+    // both unit panels, then the floating minimap window.
+    void drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb) const;
+    void drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model, int side) const;
+    void drawMinimap(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,
+                     const Camera& cam) const;
+
+    int hoverButtonIndex() const;
+    Rect clampedMinimapRect(int x, int y) const;
+    // The "is this point HUD chrome" predicate handleEvent's return value is
+    // built from.
+    bool coversPoint(int x, int y) const {
+        return bottomBarRect().contains(x, y) || minimapRect_.contains(x, y);
+    }
+
+    bool sheetLoaded_ = false;
+    IndexedImage sheet_;  // SCRNPART.LBM
+    const TileSet* tiles_ = nullptr;  // borrowed; see attachTileSet()
+    int currentSide_ = 0;             // see setCurrentSide()
+
+    // Round-3 deferred-art promotions -- see load()'s own citation.
+    bool confedPortraitLoaded_ = false;
+    IndexedImage confedPortraits_;  // CLEADER.LBM
+    bool unionPortraitLoaded_ = false;
+    IndexedImage unionPortraits_;   // ULEADER.LBM
+    bool terrainSheetLoaded_ = false;
+    IndexedImage terrainSheet_;     // terrain.lbm / nterrain.lbm
+
+    std::array<std::optional<int>, 2> lastSelected_{};
+    std::string mapHint_;
+
+    int mapCols_ = 0, mapRows_ = 0;
+    Rect minimapRect_{300, 40, 0, 0};
+    bool minimapFocused_ = false;
+    bool minimapDragging_ = false;
+    int dragOffsetX_ = 0, dragOffsetY_ = 0;
+
+    int hoverX_ = -1, hoverY_ = -1;
+};
+
+}  // namespace cwg2

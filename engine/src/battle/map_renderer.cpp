@@ -1,0 +1,501 @@
+#include "battle/map_renderer.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "assets/parse_util.h"
+#include "battle/hex_geometry.h"
+#include "render/blit.h"
+#include "render/palette.h"
+
+namespace cwg2 {
+
+namespace {
+
+constexpr int kNoOverlay = 99999;   // .MHX list3 sentinel (mhx.md field 3)
+constexpr int kNoLabel = 99999;     // .MHX field 9 sentinel (mhx.md, mlb.md)
+constexpr int kModCellCount = 72;   // .MHX field 16 valid range [0, 72); 99999 = none
+constexpr int kNoOrg = 99999;       // .UDT field 22 (attachedOrgId) sentinel (udt.md)
+
+// UnitRecord::raw indices renderUnits reads directly (neither is a typed
+// UnitRecord column yet):
+//  - 22 = attachedOrgId (udt.md field 22, fully pinned — just not promoted to
+//    a typed roster.h column yet).
+//  - 26 = a TENTATIVE dugInFlags candidate. combat.md pins a roster-record
+//    `dugInFlags` field (`!= 0` test) at the g_UnitDataTable record's
+//    absolute offset +0xd0 (distinct from the on-board Combat.c struct's own
+//    +0x54 bit-0x40 flag — different struct, see combat.md's "DRL data-
+//    plumbing hazard"). Byte-offset arithmetic from the last confirmed
+//    4-byte-int field (attachedOrgId, +0xc0, field 22) lands column 26 at
+//    +0xd0 IF the record packs uniform 4-byte ints from field 22 onward —
+//    but that packing assumption does NOT hold everywhere in this record
+//    (fields 16-18 are already known to break it, udt.md), so this is a
+//    plausible, evidence-grounded guess, not a pinned column. Flagged for
+//    Task 13's corpus/oracle cross-check.
+constexpr size_t kAttachedOrgIdField = 22;
+constexpr size_t kDugInFlagsField = 26;
+
+// render_DrawMapLabel (004b72f0): the hex's own screen position gets a fixed
+// full-zoom +0xd (13px) vertical offset first, then BOTH the measure call
+// (FUN_004b7440) and the actual blit (render_CopyPixelRectTransparent) draw
+// at (x+3, y+3) on top of that — i.e. the final full-zoom origin is
+// (hexX+3, hexY+13+3) = (hexX+3, hexY+16). The half-zoom variant (+3 instead
+// of +13, same trailing +3,+3) is out of scope this stage.
+constexpr int kLabelXOffset = 3;
+constexpr int kLabelYOffset = 13 + 3;
+
+// Best-effort read of a raw .UDT field a test/caller may not have populated
+// (UnitRecord::raw is corpus-sized at 35 in real data, but a synthetic
+// fixture is free to supply fewer) — out-of-range degrades to `fallback`
+// rather than throwing, the same tolerance parseIntLenient already applies
+// to junk within a field.
+int rawIntAt(const std::vector<std::string>& raw, size_t index, int fallback) {
+    if (index >= raw.size()) return fallback;
+    return parseIntLenient(raw[index]);
+}
+
+void blit(IndexedFramebuffer& fb, const CellRef& cell, int x, int y) {
+    blitImageRect(fb, *cell.sheet, cell.srcX, cell.srcY, cell.w, cell.h, x, y, /*colorKey0=*/true);
+}
+
+// findColumn/cellIntAt: promoted to gamedata/spread.h (Task 13) — a tolerant,
+// non-throwing header lookup + cell read, originally local to this file
+// (renderUnits' per-occupant hot path can't afford SpreadTable::cellInt's
+// throw-on-miss), now shared with BattleScreen's org-priority unit scan.
+
+// sprite_UnitStrengthTier (004d9880): gated on UNITTYPE.TXT's "3Sizes?"
+// column (record +0x5c, spread.md) — 0 means the type has no tier art at
+// all, always tier 0. When gated in, the original scales a per-type
+// threshold (its "class" column, +0x2c, indexed into an unrecovered runtime
+// table DAT_005073e0) against a value from FUN_00475180 that was not chased
+// down this task. Simplified, documented proxy using fields this renderer
+// does have (men vs origMen): tier 2 at <=1/3 strength, tier 1 at <=2/3,
+// else tier 0 (full) — the same three-bucket shape as the original, sourced
+// differently. Flagged for Task 13's fidelity pass to replace with the real
+// threshold table once recovered. `sizesGate` is the already-resolved
+// "3Sizes?" cell value (see cellIntAt/findColumn above) rather than a table
+// + column-name pair, so this needs no SpreadTable dependency at all.
+int strengthTier(int sizesGate, const UnitRecord& u) {
+    if (sizesGate == 0) return 0;
+    if (u.origMen <= 0) return 0;
+    if (u.men * 3 <= u.origMen) return 2;
+    if (u.men * 3 <= u.origMen * 2) return 1;
+    return 0;
+}
+
+// Hex-outline ring cell size — the round-5b memory dump's own registered
+// rect for DAT_005f4e90 (map_renderer.h's own citation): w/h = kCellW/kCellH
+// + 1, one px larger than the ordinary 70x60 unit-art cell.
+constexpr int kOutlineCellW = HexGeometry::kCellW + 1;   // 71
+constexpr int kOutlineCellH = HexGeometry::kCellH + 1;   // 61
+
+// Procedural hex-ring generator (Item 2). HexGeometry's own constants are
+// already a flat-top-hex-consistent set — kXPitch=53 ≈ 3/4*kCellW=52.5,
+// kCellH=60 ≈ kCellW*sqrt(3)/2=60.6 — so the ring this draws is the SAME
+// hexagon every other cell in this renderer is implicitly cut to, just
+// stroked instead of filled. Traced as: two straight diagonal edges (one
+// pixel per row, `left`/`right`) converging on the left/right points at
+// `kRingSplitY`, plus a filled horizontal run on the flat top (`y=0`) and
+// bottom (`y=kOutlineCellH-1`) edges — matches the recovered dump's own row
+// structure exactly (a continuous top/bottom run, a lone pixel pair every
+// other row). `kRingHalfWidth`/`kRingSplitY` are tuned to the ONE existing
+// ground truth (the round-5b dump's 71x61 full-zoom ring,
+// re/extracted/battle-sprites/hex_outline_fullzoom.png — gitignored, not
+// runtime-loadable, but usable for THIS development-time comparison): a
+// row-by-row diff against that dump with the geometrically "clean" values
+// (half-width=71/4=17.75, split at the true center row (h-1)/2=30, each row
+// interpolated linearly between the two and rounded half-up) gave 37/61
+// rows exactly matching; these two integer-rounded values instead give
+// 52/61 rows pixel-exact and the remaining 9 off by exactly 1px on both
+// edges (never more) — visually indistinguishable at render scale, and the
+// best fit found without curve-fitting further constants. Verified with a
+// throwaway comparison script this session (not committed, same precedent
+// as `compose_frame`/`dump_lbm`); battlefield.md records the match rate.
+constexpr int kRingHalfWidth = 17;
+constexpr int kRingSplitY = 31;
+
+void drawHexRingCell(IndexedImage& img, int originX, uint8_t colorIndex) {
+    for (int y = 0; y < kOutlineCellH; ++y) {
+        double x;
+        if (y <= kRingSplitY) {
+            x = kRingHalfWidth * (1.0 - double(y) / kRingSplitY);
+        } else {
+            x = kRingHalfWidth * (double(y - kRingSplitY) / (kOutlineCellH - 1 - kRingSplitY));
+        }
+        const int left = static_cast<int>(std::floor(x + 0.5));
+        const int right = (kOutlineCellW - 1) - left;
+        if (y == 0 || y == kOutlineCellH - 1) {
+            for (int px = left; px <= right; ++px) img.pixels[size_t(y) * img.width + (originX + px)] = colorIndex;
+        } else {
+            img.pixels[size_t(y) * img.width + (originX + left)] = colorIndex;
+            img.pixels[size_t(y) * img.width + (originX + right)] = colorIndex;
+        }
+    }
+}
+
+}  // namespace
+
+UnitChromeSet UnitChromeSet::forTest(IndexedImage sheet) {
+    UnitChromeSet c;
+    c.sheet_ = std::make_unique<IndexedImage>(std::move(sheet));
+    return c;
+}
+
+UnitChromeSet UnitChromeSet::forTestOutline(IndexedImage sheet) {
+    UnitChromeSet c;
+    c.outlineSheet_ = std::make_unique<IndexedImage>(std::move(sheet));
+    return c;
+}
+
+UnitChromeSet UnitChromeSet::generate(const std::array<Color, 256>& palette) {
+    // Oracle-sampled RGB triples, battlefield.md: blue (0,0,245) — the
+    // friendly at-rest outline, directly sampled off
+    // 12-battle-open-turn-modal.png's Confederate units; white (255,255,255)
+    // — the selected-friendly outline, sampled off
+    // 13-battle-hud-selected-unit.png; red (234,51,35) — the "Camera
+    // centring/pixel cross-check" section's minimap-dot measurement, the
+    // only directly-measured saturated red anywhere in this doc, used here
+    // on the (well-founded, not yet independently reproduced against a
+    // selected-enemy-outline crop specifically) assumption that the game's
+    // palette has one canonical "red" accent shared by both UI elements —
+    // exactly how "blue" is already independently confirmed shared between
+    // the minimap dot and the hex outline in that same section.
+    static constexpr Color kBlue{0, 0, 245};
+    static constexpr Color kWhite{255, 255, 255};
+    static constexpr Color kRed{234, 51, 35};
+
+    UnitChromeSet c;
+    IndexedImage img;
+    img.width = kOutlineCellW * 3;
+    img.height = kOutlineCellH;
+    img.pixels.assign(size_t(img.width) * size_t(img.height), 0);
+    img.palette = palette;
+
+    drawHexRingCell(img, 0 * kOutlineCellW, nearestIndex(palette, kBlue));
+    drawHexRingCell(img, 1 * kOutlineCellW, nearestIndex(palette, kWhite));
+    drawHexRingCell(img, 2 * kOutlineCellW, nearestIndex(palette, kRed));
+
+    c.outlineSheet_ = std::make_unique<IndexedImage>(std::move(img));
+    return c;
+}
+
+std::optional<CellRef> UnitChromeSet::outline(Outline kind) const {
+    if (!outlineSheet_) return std::nullopt;
+    const int cellX = kind == Outline::kBlueAtRest      ? 0
+                     : kind == Outline::kWhiteSelected   ? 1
+                                                          : 2;
+    return CellRef{outlineSheet_.get(), cellX * kOutlineCellW, 0, kOutlineCellW, kOutlineCellH};
+}
+
+std::optional<CellRef> UnitChromeSet::vpFlag(int side) const {
+    if (!sheet_ || side < 0 || side >= 2) return std::nullopt;
+    return gridCell(sheet_.get(), 3 + side, 0, HexGeometry::kCellW, HexGeometry::kCellH);
+}
+
+MapRenderer::MapRenderer(const TileSet& tiles, const ModifierCells& mods, const UnitSpriteSet& sprites,
+                         const MapBitsSet& mapBits, const UnitChromeSet& chrome,
+                         const SpreadTable& unitTypes)
+    : tiles_(&tiles),
+      mods_(&mods),
+      sprites_(&sprites),
+      mapBits_(&mapBits),
+      chrome_(&chrome),
+      unitTypes_(&unitTypes),
+      gfxIdCol_(findColumn(unitTypes, "Gfx id#")),
+      unitClassCol_(findColumn(unitTypes, "class")),
+      stackCol_(findColumn(unitTypes, "Stack")),
+      sizesGateCol_(findColumn(unitTypes, "3Sizes?")) {}
+
+void MapRenderer::renderTerrain(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model,
+                                const FontAtlas* labelFont) const {
+    const ScenarioMap& map = model.set.map;
+    const int mapCols = map.info.xsize;
+    const int mapRows = map.info.ysize;
+    const VisibleHexRange range = cam.visibleHexRange(1);
+
+    // render_ComposeMapWindow (0045d100) walks its hex rect COLUMN-MAJOR: the
+    // outer loop steps the column (local_20), the inner loop the row
+    // (local_c) — see both its bounding-box pass and its draw pass. Cells are
+    // 70px wide on only a 53px column pitch, so neighbouring columns overlap
+    // and draw order is visible; matching the original's column-major sweep
+    // keeps that overlap resolving the same way (a later column's cells paint
+    // over an earlier column's, never the reverse).
+    //
+    // Storage is also column-major (mhx.md field 0: index i -> column =
+    // i/ysize, row = i%ysize, verified corpus-wide), so `col*mapRows + row`
+    // below is the same indexing corpus_gamedata_test.cpp's orientation check
+    // uses.
+    //
+    // NOT reproduced here: render_ComposeMapWindow's FUN_00451b50 per-hex
+    // visibility gate (fog-of-war/reveal state) — Stage 5 has no gameplay
+    // state yet (Stage 6), so every hex in the visible window renders
+    // unconditionally, matching the "any scenario loads and renders" goal.
+    for (int col = range.colLo; col <= range.colHi; ++col) {
+        if (col < 0 || col >= mapCols) continue;
+        for (int row = range.rowLo; row <= range.rowHi; ++row) {
+            if (row < 0 || row >= mapRows) continue;
+            const MapHex& hex = map.hexes[size_t(col) * size_t(mapRows) + size_t(row)];
+            const ScreenXY pos = hexToScreen(cam, col, row);
+
+            // Base tile (render_DrawMapHex 00442890, first render_DrawTileCell
+            // call).
+            if (const auto base = tiles_->cellForTileId(hex.tileId))
+                blitImageRect(fb, *base->sheet, base->srcX, base->srcY, base->w, base->h, pos.x, pos.y,
+                             /*colorKey0=*/true);
+
+            // Up to 4 overlay tiles, file order, 99999 sentinel skipped
+            // (list3; mhx.md field 3, code-pinned Stage 3 Task 20 as
+            // unconditional stacked overlays). render_DrawMapHex special-
+            // cases page-8 TerrFx-0x100 (water) overlay rows through
+            // render_ComposeAnimTileCell (00442c70), blending two additional
+            // lookup-table layers (DAT_005aafb4/DAT_005abaf4, indexed by an
+            // unpinned per-row table) on top of the plain cell. That blend's
+            // inputs are all load-time constants (page/cellX/cellY of the two
+            // tiles involved) — no frame counter or other time-varying state
+            // feeds it — so "animated" was always a misnomer for this path;
+            // it is a static per-hex composite, and battlefield.md's ~10s
+            // oracle watch confirms zero visible motion or palette cycling on
+            // the battle screen. Reproducing the exact blend needs the two
+            // unpinned lookup tables (a Task 13 fidelity-pass follow-up); this
+            // draws the overlay as an ordinary cell in the meantime — the
+            // documented simplification the plan's Task 7 step explicitly
+            // allows ("if the static result is just 'draw the cell like any
+            // other', say so in a comment and move on").
+            for (const int overlayId : hex.list3) {
+                if (overlayId == kNoOverlay) continue;
+                if (const auto overlay = tiles_->cellForTileId(overlayId))
+                    blitImageRect(fb, *overlay->sheet, overlay->srcX, overlay->srcY, overlay->w,
+                                 overlay->h, pos.x, pos.y, /*colorKey0=*/true);
+            }
+
+            // Terrain-mod cell, drawn last in render_DrawMapHex's per-hex
+            // sequence (after the overlay loop, before the hex-decoration
+            // calls it also makes — unit/outline/flag layers are Task 9).
+            // mhx.md field 16 (MapHex::terrModIdx).
+            if (hex.terrModIdx >= 0 && hex.terrModIdx < kModCellCount) {
+                if (const auto mod = mods_->cellForIndex(hex.terrModIdx))
+                    blitImageRect(fb, *mod->sheet, mod->srcX, mod->srcY, mod->w, mod->h, pos.x, pos.y,
+                                 /*colorKey0=*/true);
+            }
+        }
+    }
+
+    // Map labels: a SEPARATE pass over the same window, not interleaved into
+    // the per-hex terrain loop above. In the original, render_DrawMapHex
+    // never calls render_DrawMapLabel at all — labels are drawn by
+    // FUN_004b71f0, called once per frame from the post-scroll-blit step
+    // (FUN_004505e0/FUN_004502d0) strictly AFTER the terrain sweep completes,
+    // immediately before the frame presents. labelFont == nullptr (a screen
+    // that hasn't attached a font yet) skips this pass entirely rather than
+    // crashing.
+    if (!labelFont) return;
+    for (int col = range.colLo; col <= range.colHi; ++col) {
+        if (col < 0 || col >= mapCols) continue;
+        for (int row = range.rowLo; row <= range.rowHi; ++row) {
+            if (row < 0 || row >= mapRows) continue;
+            const MapHex& hex = map.hexes[size_t(col) * size_t(mapRows) + size_t(row)];
+            if (hex.labelId == kNoLabel) continue;
+            const std::string* text = model.set.labels.textForId(hex.labelId);
+            if (!text || text->empty()) continue;
+            const ScreenXY pos = hexToScreen(cam, col, row);
+            // render_DrawMapLabel (004b72f0): draws at the hex's own screen
+            // position plus the (+3, +16) full-zoom offset above.
+            // battlefield.md observed gold text with a drop shadow; the
+            // shard's ink table (DAT_005f2930) isn't pixel-verified yet, so
+            // this draws a single preserve-ink pass — Task 13 adds the shadow
+            // pass once the two ink indices are pinned against the oracle.
+            labelFont->drawTextPreserve(fb, pos.x + kLabelXOffset, pos.y + kLabelYOffset, *text);
+        }
+    }
+}
+
+void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model) const {
+    const ScenarioMap& map = model.set.map;
+    const int mapCols = map.info.xsize;
+    const int mapRows = map.info.ysize;
+    const VisibleHexRange range = cam.visibleHexRange(1);
+
+    // Same column-major sweep as renderTerrain (render_ComposeMapWindow's
+    // second, unit-drawing pass walks the identical col-outer/row-inner
+    // loop as its first, terrain pass — 0045d100 lines 85-123).
+    for (int col = range.colLo; col <= range.colHi; ++col) {
+        if (col < 0 || col >= mapCols) continue;
+        for (int row = range.rowLo; row <= range.rowHi; ++row) {
+            if (row < 0 || row >= mapRows) continue;
+            const ScreenXY pos = hexToScreen(cam, col, row);
+            const int hexId = col * 100 + row;
+
+            // VP/objective flag (FUN_004b7a40's "pre-unit hex decoration",
+            // called before the unit loop in render_ComposeMapWindow's
+            // draw pass) — see battle_model.h's vpHexOwner doc for why this
+            // isn't sourced from real scenario data yet.
+            //
+            // POLARITY CAVEAT (spec review round 1, confirmed by re-reading
+            // render_DrawHexGridOverlay 00451ea0): the shard's own condition
+            // fires when the hex's capture bits are CLEAR (`& 0x30 == 0`,
+            // i.e. NEUTRAL/uncaptured), the opposite of "draw the owning
+            // side's flag once captured". That reading conflicts with
+            // battlefield.md's oracle observation (a side-colored flag seen
+            // at a hex, read as "captured, in that side's colors"). This
+            // renderer implements the side-owned-flag reading below (drawn
+            // when vpHexOwner names an owner) because that's what the
+            // oracle capture shows and what Task 9 was briefed to trust, but
+            // the two readings are NOT reconciled — Task 13's live capture
+            // must settle which is correct (possibly both: a neutral-
+            // objective reticle AND a separate captured-flag mechanism this
+            // task didn't chase down).
+            if (const auto it = model.vpHexOwner.find(hexId); it != model.vpHexOwner.end()) {
+                if (const auto flag = chrome_->vpFlag(it->second)) blit(fb, *flag, pos.x, pos.y);
+            }
+
+            const std::vector<int>& occupants = model.set.placement.unitsAt(col, row);
+            const int occCount = static_cast<int>(occupants.size());
+            // state_CountHexUnitMatches (004dce70) just counts this hex's
+            // occupants — for every unit this renderer draws (arrivalTurn==0,
+            // i.e. `placementGate < 1`, per Placement's own doc), sprite_
+            // DrawUnit always takes this branch over state_
+            // CountPlacementGateMatches's reinforcement-preview path — so the
+            // cell selector's "state" bit is exactly "is this hex stacked".
+            const int state = (occCount == 2) ? 1 : 0;
+
+            for (const int unitIdx : occupants) drawOccupant(fb, model, unitIdx, occCount, state, pos);
+        }
+    }
+}
+
+void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model, int unitIdx,
+                               int occCount, int state, ScreenXY pos) const {
+    const UnitRecord& u = model.set.roster.units[unitIdx];
+    const int typeIdx = model.set.roster.unitTypeIndex(u);
+    // -1 = unresolved type (bad mod data): skip decoration, never crash —
+    // the same tolerance renderTerrain's tile lookups use.
+    if (typeIdx < 0) return;
+
+    // "Gfx id#" (col 5, record +0x38) selects the sprite sheet cell
+    // (sprite_SelectUnitCell 004d9740:18); "class" (col 2, record +0x2c) is
+    // a DIFFERENT column the figure-forcing condition below reads
+    // (004d9180:49) — conflating the two was Task 9's original bug (spec
+    // review round 1): a unit's Gfx id# and class are independent UNITTYPE
+    // columns (e.g. Heavy Arty is Gfx id#=0xb/class=9; Scout is Gfx id#=0xc/
+    // class=6), so testing the wrong one force-figures/doesn't force-figure
+    // the wrong units entirely. Distinct variable names here so the two
+    // reads can't be conflated again. -1 fallback for both (not 0): a
+    // genuinely unresolved column must not spuriously coincide with a real
+    // gfxClass 0 or class 0 — UnitSpriteSet::cell() already rejects a
+    // negative gfxClass, and -1 can't equal 0xb/0xc below either.
+    const int gfxId = cellIntAt(*unitTypes_, typeIdx, gfxIdCol_, -1);
+    const int unitClass = cellIntAt(*unitTypes_, typeIdx, unitClassCol_, -1);
+    const bool selected = model.selectedUnit && *model.selectedUnit == unitIdx;
+
+    // sprite_DrawUnit (004d9180) lines 47-50: figure branch when selected,
+    // OR daytime (turn-schedule slot isn't night), OR the hex is stacked,
+    // OR class is 0xb/0xc — the naval ships (Frigate=0xb, Gunboat/Mortar
+    // Gunboat=0xc per the "class" column; their Gfx id#s are 0xa/8/9
+    // respectively, a different column entirely). unitgfx.md's original
+    // "naval = Gfx id# 8/9/0xa" statement is correct for CELL SELECTION
+    // (sprites_->cell below) but was wrongly applied to this condition in
+    // Task 9's first pass — corrected per spec review.
+    const bool figureBranch =
+        selected || !model.night || occCount == 2 || unitClass == 0xb || unitClass == 0xc;
+
+    std::optional<CellRef> mainCell;
+    if (figureBranch) {
+        // facing: unitgfx.md gap 2, the `.UDT` field for
+        // unit.unk_0x9c+0x10/+0x14 could not be cleanly pinned this stage —
+        // defaults to 0 (working agreement); Task 13's capture cross-check
+        // pins the real field.
+        const int facing = 0;
+        const int sizesGate = cellIntAt(*unitTypes_, typeIdx, sizesGateCol_, 0);
+        const int tier = strengthTier(sizesGate, u);
+        mainCell = sprites_->cell(gfxId, u.side, state, facing, tier);
+    } else {
+        mainCell = mapBits_->counter(u.side);
+    }
+    if (mainCell) blit(fb, *mainCell, pos.x, pos.y);
+
+    // Stack-position slot (UNITTYPE.TXT "Stack" column, record +0x34 —
+    // spread.md's header-name find this task pins as col 4, between the
+    // already-pinned "class"/+0x2c and "Gfx id#"/+0x38 columns) used by the
+    // org/dug-in markers only on a stacked hex; 0 otherwise (matches
+    // 004d9180's `local_1c` gating on `hex.unitOccupancy==2`).
+    const int stackPos = (occCount == 2) ? cellIntAt(*unitTypes_, typeIdx, stackCol_, 0) : 0;
+
+    const int attachedOrgId = rawIntAt(u.raw, kAttachedOrgIdField, kNoOrg);
+    // 004d9180:74-77 gates the actual org-marker DRAW (not just the >=99999
+    // attachment check above) on `unit.side == g_CampaignSideFlag || <this
+    // unit's attached org's leader is assigned>`. Stage 5 Task 9 had no
+    // BattleModel equivalent for either half and dropped the gate entirely
+    // (every attached-org unit got a marker regardless of side). EMPIRICALLY
+    // PINNED this session (live Wine oracle, playing Union: org corner-stars
+    // drew ONLY on Union's own officer'd units; enemy-side units never showed
+    // one; re/oracle/29-oracle-union-own-star-selected.png) — the simple half
+    // of the gate, `unit.side == g_CampaignSideFlag`, IS what's live here,
+    // and `model.playerSide` (the acting side — Stage 5 has no AI turn yet,
+    // so "current player" and "player side" coincide, matching Task 11's own
+    // `DAT_005f4de8`/"current player" note) is that concept after all. The
+    // leader-assigned fallback half stays unmodeled (still no roster.h
+    // "assigned" bit) — an enemy unit whose org leader is otherwise known
+    // assigned would, per the shard, ALSO show a marker; never observed this
+    // session (every enemy unit selected/hovered stayed marker-free), so
+    // dropping that half is a validated simplification, not a guess.
+    if (attachedOrgId != kNoOrg && u.side == model.playerSide) {
+        // Selected-unit variant (g_UnitOrgMarkerSelected, DAT_004ffa08 gate,
+        // an unmodeled "org info panel" toggle) is NOT what the oracle shows:
+        // oracle 29 selects an org-attached own unit and the SAME small
+        // corner star draws, unchanged in size — selecting never swaps to
+        // the big variant (also confirmed live: no star ever grows on
+        // select, and none appear after a move/attack order either). Always
+        // the plain per-side/stack-position cell now; MapBitsSet::
+        // orgMarkerSelected() and its own test stay (the accessor's cell
+        // metadata is still shard-true), but its actual display trigger is
+        // unpinned — never seen fire in any battle-view capture this stage.
+        if (const auto orgCell = mapBits_->orgMarker(u.side, stackPos)) blit(fb, *orgCell, pos.x, pos.y);
+    }
+
+    // Stack-size pips (004d9180:111-128): a TOP-LEVEL check, sibling to —
+    // NOT nested inside — the attachedOrgId!=99999 block above (confirmed
+    // re-reading the shard for spec review: `local_18->unk_0xc0+0xc` is
+    // read and tested unconditionally at line 112-113, after the org-marker
+    // `if` already closed at line 110). The original also gates on
+    // `DAT_004f2e24 != 0`, a "show stack pips" display toggle with no
+    // BattleModel equivalent yet — DROPPED, matching renderTerrain's
+    // fog-of-war deferral precedent (Stage 5 has no per-frame display-option
+    // state); pips always draw here when the hex is stacked. The pip COUNT
+    // itself still uses this task's documented occupant-count proxy (see
+    // below), independent of org attachment, exactly like the original's
+    // independent top-level check.
+    if (occCount > 1) {
+        // Stack-size pips: the original reads an unresolved roster-record
+        // int (unit.unk_0xc0+0xc decompiles to an address-aliased offset
+        // with no confirmed .UDT column — see Task 9's report). Simplified,
+        // documented proxy: this hex's own occupant count, capped at 3 —
+        // literally what the pips visually communicate.
+        if (const auto pip = mapBits_->stackPip(u.side, stackPos, std::min(occCount, 3)))
+            blit(fb, *pip, pos.x, pos.y);
+    }
+
+    const int dugIn = rawIntAt(u.raw, kDugInFlagsField, 0);
+    if (dugIn != 0) {
+        if (const auto dug = mapBits_->dugInMarker(u.side, stackPos)) blit(fb, *dug, pos.x, pos.y);
+    }
+
+    // Hex-outline chrome, drawn last (render_DrawUnitOutline is
+    // sprite_DrawUnit's final call). The original splits blue/white
+    // (render_DrawUnitOutline, friendly only) from red (a separate
+    // render_RedrawHexUnits call site) across two functions with different
+    // gating (order-phase state Stage 5 doesn't model yet); consolidated
+    // here into battlefield.md's observed rule directly: friendly
+    // unselected -> blue, friendly selected -> white, enemy selected ->
+    // red, enemy unselected -> none.
+    std::optional<UnitChromeSet::Outline> outlineKind;
+    if (u.side == model.playerSide)
+        outlineKind =
+            selected ? UnitChromeSet::Outline::kWhiteSelected : UnitChromeSet::Outline::kBlueAtRest;
+    else if (selected)
+        outlineKind = UnitChromeSet::Outline::kRedSelectedEnemy;
+    if (outlineKind) {
+        if (const auto o = chrome_->outline(*outlineKind)) blit(fb, *o, pos.x, pos.y);
+    }
+}
+
+}  // namespace cwg2

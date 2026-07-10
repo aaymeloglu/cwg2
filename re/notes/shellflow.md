@@ -10,11 +10,12 @@ needs*: flow order, per-screen contents, cursor shapes, palette/transition
 behavior. Text and layout facts only; no image data.
 
 Capture session: 2026-07-08, Andy driving, coordinator filling rows live.
-Oracle data caveat: the battle/campaign lists populated EMPTY in this run and
-clicking the Confederate flag crashed the game — an oracle-side data/setup
-issue (paths or wine-11 quirk), not a layout fact. Layout, chrome, cursor,
-music, and flow observations below are unaffected. Re-verify list contents
-whenever the oracle data issue is fixed.
+Oracle data caveat — **RESOLVED (Stage 5, 2026-07-08)**: the empty
+battle/campaign lists were a `GamePath` ini misconfiguration
+(docs/oracle/empty-lists-fix.md); with the fix applied the lists populate
+and the Confederate-flag crash is gone. List-content and battle-screen
+ground truth now lives in re/notes/battlefield.md; layout/chrome/cursor/
+music/flow observations below were unaffected throughout.
 
 ## The observed boot flow
 

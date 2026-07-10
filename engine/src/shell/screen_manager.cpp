@@ -36,6 +36,15 @@ const char* phaseMusic(GamePhase p) {
             return "JOHNY.WAV";
         case GamePhase::Intro:    // intro movies carry their own soundtrack
         case GamePhase::Options:  // modal over a select screen — keep playing
+        case GamePhase::Briefing:  // game_phase.h: the original never calls
+                                  // state_ChangePhase for this transition —
+                                  // it's ScenarioSelect's own overlay window,
+                                  // so JOHNY.WAV just keeps playing through it
+        case GamePhase::Battle:   // BattleScreen::enter() picks its own track
+                                  // directly — the choice depends on side/
+                                  // night (MUSIC.TXT's scroll-tune rows),
+                                  // not just the phase, so it can't live in
+                                  // this phase-only table.
         case GamePhase::Quit:
             return nullptr;
     }

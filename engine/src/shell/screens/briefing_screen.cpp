@@ -1,0 +1,336 @@
+#include "shell/screens/briefing_screen.h"
+
+#include <algorithm>
+#include <exception>
+#include <filesystem>
+#include <sstream>
+
+#include "assets/lbm.h"
+#include "assets/pcx.h"
+#include "gamedata/ftd.h"
+#include "gamedata/resolve_sibling.h"
+#include "platform/framebuffer.h"
+#include "render/blit.h"
+#include "shell/screen_manager.h"
+#include "shell/screens/select_common.h"
+#include "ui/font_atlas.h"
+#include "ui/leader_portrait.h"
+
+namespace cwg2 {
+
+namespace {
+
+// --- Screen geometry, in 640x480 content pixels ---------------------------
+// FULL_A.LBM is the briefing backdrop (game_phase.h's Briefing comment has
+// the RE trail for how it was found: FUN_004493b0 loads
+// s_full_a_lbm_004f2738 "full_a.lbm" whenever ScenarioSelect's overlay
+// window is created). Panel/nameplate/portrait-slot rects below are measured
+// directly off the decoded asset (connected-component scan by hand, the
+// same method scenario_select_screen.cpp used for STARTJ.LBM); the two
+// portrait draw ORIGINS and both leader-name rects are copied verbatim from
+// FUN_004498b0/FUN_00449950's own literal constants (code-exact, not
+// measured). The scroll and start button rects are measured off
+// re/oracle/11-briefing-screen.png (FULL_A.LBM itself has no arrow/button
+// art baked in -- those sprites come from an unpinned atlas, Task 13 flag).
+
+// Left wood panel: the scrollable .FTD text. Outer frame measured off
+// FULL_A.LBM {19,11,388,414}; kTextRect insets for the panel's own painted
+// double border and leaves the bottom-left corner (where the scroll button
+// sits, per the oracle) clear.
+constexpr Rect kTextRect{39, 27, 348, 375};
+
+// Right wood panel: gold nameplate, two commander portraits + names, the
+// .OVW thumbnail, start button. Panel outer frame {429,11,192,414}.
+constexpr Rect kNameplateRect{442, 27, 155, 20};
+
+// Portrait draw origins -- CODE-EXACT, FUN_004498b0's own literal args to
+// render_DrawTileCell: (0x1f7,0x3f)=(503,63) for the struct's +0x8e4 slot
+// (rebLeaderGfxId, drawn from CLEADER.LBM) and (0x1f7,0x90)=(503,144) for
+// +0x8e8 (unionLeaderGfxId, ULEADER.LBM) -- Confederate on top, Union on the
+// bottom, matching 11-briefing-screen.png (Beauregard over McDowell).
+constexpr int kPortraitX = 503;
+constexpr int kConfedPortraitY = 63;
+constexpr int kUnionPortraitY = 144;
+
+// Portrait-sheet grid geometry (kLeaderPortraitCellW/H/Cols) now lives in
+// ui/leader_portrait.h, shared with battle_hud.cpp's Round-3 per-unit
+// portrait -- verified visually against BULL2H.SCF's r_leader_gfx_id=21
+// (Beauregard) / u_leader_gfx_id=39 (McDowell).
+
+// Leader-name rects -- CODE-EXACT, FUN_00449950's own literal local_20/
+// local_10 groups: {0x1c2,0x7e,600,0x8c} = (450,126)-(600,140) for the top
+// (Confederate) name, {0x1c2,0xce,600,0xdc} = (450,206)-(600,220) for the
+// bottom (Union) name.
+constexpr Rect kNameTopRect{450, 126, 150, 14};
+constexpr Rect kNameBottomRect{450, 206, 150, 14};
+
+// .OVW map thumbnail. Measured off re/oracle/11-briefing-screen.png (the
+// exact blit-position globals FUN_004497e0 passes to FUN_004329c0 weren't
+// resolved in the decompile) -- the image is centered inside this rect
+// rather than blitted at native size, since BULL2H.OVW alone is 240x165,
+// wider than this rect (~148px): the original likely scales the thumbnail to
+// fit, which this port does not yet do (Task 13 flag; blitImage's own
+// clipping keeps an oversized source from spilling onto neighboring chrome
+// in the meantime).
+constexpr Rect kOvwRect{452, 244, 148, 160};
+
+// Scroll (down-arrow) and start buttons. Measured off the oracle screenshot;
+// FULL_A.LBM has no button/arrow art of its own (Task 13 flag -- the port
+// draws a plain procedural triangle for the arrow rather than an unpinned
+// sprite).
+constexpr Rect kScrollRect{35, 402, 28, 29};
+constexpr Rect kStartRect{561, 420, 46, 18};
+
+constexpr uint8_t kInkGold = 224;   // cream/gold body text (parchment::kInkLight kin)
+constexpr uint8_t kInkDark = 34;    // nameplate ink (parchment::kInkDark kin)
+constexpr uint8_t kArrowInk = 200;  // procedural scroll-arrow fill
+
+// Word-wraps the raw .FTD blob (ftd.md) into display lines. The engine's own
+// multi-'\r'-then-'\r\n' runs carry no layout meaning (ftd.md "Engine
+// consumption") -- verified directly against BULL2H.FTD vs.
+// 11-briefing-screen.png: stripping every '\r' and treating only '\n' as a
+// hard break reproduces the oracle exactly (title -\n\n- body = one blank
+// line; a same-paragraph wrap point has a single '\n' = no blank line).
+// Each '\n'-delimited segment is then greedily word-wrapped to `maxW`
+// (parchment::drawParagraph's algorithm, generalized to emit every line
+// rather than truncating); an empty segment (back-to-back '\n's) emits one
+// blank output line, and leading paragraph-indent spaces are dropped by the
+// same whitespace-collapsing tokenizer that reproduces the oracle's flush-
+// left paragraphs.
+std::vector<std::string> wrapFtd(const FontAtlas& font, const std::string& raw, int maxW) {
+    std::string text;
+    text.reserve(raw.size());
+    for (char c : raw)
+        if (c != '\r') text.push_back(c);
+
+    std::vector<std::string> out;
+    size_t pos = 0;
+    while (pos <= text.size()) {
+        const size_t nl = text.find('\n', pos);
+        const std::string segment =
+            text.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
+
+        std::istringstream iss(segment);
+        std::string word, cur;
+        bool any = false;
+        while (iss >> word) {
+            any = true;
+            std::string cand = cur.empty() ? word : cur + " " + word;
+            if (cur.empty() || font.textWidth(cand) <= maxW) {
+                cur = std::move(cand);
+            } else {
+                out.push_back(cur);
+                cur = word;
+            }
+        }
+        if (!cur.empty()) out.push_back(cur);
+        if (!any) out.push_back("");  // paragraph break -> one blank line
+
+        if (nl == std::string::npos) break;
+        pos = nl + 1;
+    }
+    return out;
+}
+
+}  // namespace
+
+Rect BriefingScreen::scrollButtonRect() { return kScrollRect; }
+Rect BriefingScreen::startButtonRect() { return kStartRect; }
+
+BriefingScreen::BriefingScreen(BattleModel model) : model_(std::move(model)) {}
+
+void BriefingScreen::enter(AppContext& ctx) {
+    started_ = false;
+    artLoaded_ = false;
+    confedPortraitLoaded_ = false;
+    unionPortraitLoaded_ = false;
+    ovwLoaded_ = false;
+    ftdLoaded_ = false;
+    lines_.clear();
+    scrollLine_ = 0;
+
+    // Screens invariant: resolve against whatever palette the caller left
+    // installed BEFORE the risky loads below (ScenarioSelectScreen precedent).
+    ctx.style.resolve(ctx.palette.master());
+
+    try {
+        backdrop_ = loadLbm(ctx.paths.picsDir() / "FULL_A.LBM");
+        artLoaded_ = true;
+        ctx.palette.setMaster(backdrop_.palette);
+        ctx.style.resolve(ctx.palette.master());
+    } catch (const std::exception& e) {
+        if (ctx.screens) ctx.screens->showNotice(ctx, e.what());
+    }
+
+    // Portraits, .FTD, and .OVW are each best-effort: a missing one just
+    // means that element is skipped at render time, never a blocked screen
+    // (BattleScreen::hudBackground_ precedent) -- a hand-edited scenario
+    // missing its .FTD/.OVW shouldn't strand the player behind a notice with
+    // no way past it.
+    try {
+        confedPortraits_ = loadLbm(ctx.paths.picsDir() / "CLEADER.LBM");
+        confedPortraitLoaded_ = true;
+    } catch (const std::exception&) {
+        confedPortraitLoaded_ = false;
+    }
+    try {
+        unionPortraits_ = loadLbm(ctx.paths.picsDir() / "ULEADER.LBM");
+        unionPortraitLoaded_ = true;
+    } catch (const std::exception&) {
+        unionPortraitLoaded_ = false;
+    }
+    // The .OVW shares the scenario's stem (BULL2H.SCF <-> BULL2H.OVW,
+    // ovw.md), unlike the .FTD (named explicitly by the .SCF's own `text=`
+    // key) -- resolve it case-insensitively off the manifest's own .scf stem
+    // (resolveSiblingCaseInsensitive, the same helper loadFtd uses).
+    try {
+        std::filesystem::path ovwName = std::filesystem::path(model_.set.manifest.scenario).stem();
+        ovwName += ".OVW";
+        ovw_ = loadPcx(resolveSiblingCaseInsensitive(ctx.paths.scenarioDir(), ovwName.string()));
+        ovwLoaded_ = true;
+    } catch (const std::exception&) {
+        ovwLoaded_ = false;
+    }
+
+    try {
+        const std::string raw = loadFtd(ctx.paths.scenarioDir(), model_.set.info.fullDescription);
+        ftdLoaded_ = true;
+        if (ctx.menuFont) lines_ = wrapFtd(*ctx.menuFont, raw, kTextRect.w);
+    } catch (const std::exception&) {
+        ftdLoaded_ = false;
+    }
+
+    if (ctx.cursor) ctx.cursor->setShape(0);  // hand cursor, select-screen convention
+}
+
+int BriefingScreen::visibleLineCount(const AppContext& ctx) const {
+    if (!ctx.menuFont) return 0;
+    const int pitch = ctx.menuFont->height() + 2;
+    return std::max(1, kTextRect.h / pitch);
+}
+
+int BriefingScreen::maxScrollLine(const AppContext& ctx) const {
+    return std::max(0, static_cast<int>(lines_.size()) - visibleLineCount(ctx));
+}
+
+void BriefingScreen::clampScroll(const AppContext& ctx) {
+    scrollLine_ = std::clamp(scrollLine_, 0, maxScrollLine(ctx));
+}
+
+void BriefingScreen::start(AppContext& ctx) {
+    if (started_) return;
+    started_ = true;
+    ctx.pendingBattle = std::make_unique<BattleModel>(std::move(model_));
+    if (ctx.screens) ctx.screens->requestPhase(GamePhase::Battle);
+}
+
+void BriefingScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
+    if (e.type == UiEvent::KeyDown) {
+        if (e.keycode == UiKey::Escape) {
+            if (ctx.screens) ctx.screens->requestPhase(ctx.screens->previousPhase());  // = BACK
+            return;
+        }
+        if (e.keycode == UiKey::Enter) {
+            start(ctx);
+            return;
+        }
+        if (e.keycode == UiKey::PageUp) {
+            scrollLine_ -= visibleLineCount(ctx);
+            clampScroll(ctx);
+            return;
+        }
+        if (e.keycode == UiKey::PageDown) {
+            scrollLine_ += visibleLineCount(ctx);
+            clampScroll(ctx);
+            return;
+        }
+        return;
+    }
+
+    if (e.type == UiEvent::MouseWheel) {
+        // listbox.h's kWheelRows convention: positive wheel (up/away) moves
+        // toward the top of the text.
+        constexpr int kWheelLines = 3;
+        scrollLine_ -= e.wheel * kWheelLines;
+        clampScroll(ctx);
+        return;
+    }
+
+    if (e.type != UiEvent::MouseDown) return;
+
+    if (kScrollRect.contains(e.x, e.y)) {
+        // One line per click -- FUN_00449030's own WM_COMMAND wParam==2
+        // handler increments DAT_00502600 by exactly 1 (code-exact).
+        ++scrollLine_;
+        clampScroll(ctx);
+        return;
+    }
+    if (kStartRect.contains(e.x, e.y)) {
+        start(ctx);
+        return;
+    }
+}
+
+void BriefingScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
+    if (artLoaded_) {
+        blitImage(fb, backdrop_, 0, 0);
+    } else {
+        fb.clear(0);
+    }
+
+    if (confedPortraitLoaded_)
+        blitLeaderPortrait(fb, confedPortraits_, model_.set.info.rebLeaderGfxId, kPortraitX,
+                          kConfedPortraitY);
+    if (unionPortraitLoaded_)
+        blitLeaderPortrait(fb, unionPortraits_, model_.set.info.unionLeaderGfxId, kPortraitX,
+                          kUnionPortraitY);
+
+    if (ovwLoaded_) {
+        const int dx = kOvwRect.x + std::max(0, (kOvwRect.w - ovw_.width) / 2);
+        const int dy = kOvwRect.y + std::max(0, (kOvwRect.h - ovw_.height) / 2);
+        blitImage(fb, ovw_, dx, dy);
+    }
+
+    // Procedural down-arrow (Task 13 flag: the original's own sprite is
+    // unpinned -- see kScrollRect's citation above): a shaft, then a
+    // narrowing triangle for the arrowhead.
+    {
+        const int cx = kScrollRect.x + kScrollRect.w / 2;
+        const int shaftTop = kScrollRect.y + 4;
+        const int shaftBottom = kScrollRect.y + kScrollRect.h - 6;
+        vLine(fb, cx - 1, shaftTop, shaftBottom - shaftTop, kArrowInk);
+        hLine(fb, cx, shaftTop, 1, kArrowInk);
+        hLine(fb, cx - 5, shaftBottom, 11, kArrowInk);
+        hLine(fb, cx - 3, shaftBottom + 1, 7, kArrowInk);
+        hLine(fb, cx - 1, shaftBottom + 2, 3, kArrowInk);
+    }
+
+    if (!ctx.menuFont) return;
+    const FontAtlas& f = *ctx.menuFont;
+
+    // .FTD text, scrolled.
+    const int pitch = f.height() + 2;
+    int ty = kTextRect.y;
+    const int visible = visibleLineCount(ctx);
+    for (int i = 0; i < visible && scrollLine_ + i < static_cast<int>(lines_.size()); ++i) {
+        f.drawText(fb, kTextRect.x, ty, lines_[static_cast<size_t>(scrollLine_ + i)], kInkGold);
+        ty += pitch;
+    }
+
+    // Nameplate (right panel).
+    parchment::drawCentered(fb, f, kNameplateRect.x + kNameplateRect.w / 2,
+                            kNameplateRect.y + kNameplateRect.h / 2 - f.height() / 2,
+                            model_.set.info.fullName, kInkDark);
+
+    // Leader names, below their portrait slots.
+    parchment::drawCentered(fb, f, kNameTopRect.x + kNameTopRect.w / 2, kNameTopRect.y,
+                            model_.set.info.rebLeaderName, kInkGold);
+    parchment::drawCentered(fb, f, kNameBottomRect.x + kNameBottomRect.w / 2, kNameBottomRect.y,
+                            model_.set.info.unionLeaderName, kInkGold);
+
+    // Start button label.
+    parchment::drawCentered(fb, f, kStartRect.x + kStartRect.w / 2, kStartRect.y + 2, "start",
+                            kInkDark);
+}
+
+}  // namespace cwg2

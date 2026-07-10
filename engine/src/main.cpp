@@ -9,16 +9,23 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "assets/lbm.h"
+#include "assets/parse_util.h"
+#include "battle/battle_model.h"
+#include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
+#include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
 #include "platform/sdl_raii.h"
 #include "shell/music_player.h"
 #include "shell/prefs.h"
 #include "shell/screen.h"
 #include "shell/screen_manager.h"
+#include "shell/screens/battle_screen.h"
+#include "shell/screens/briefing_screen.h"
 #include "shell/screens/campaign_select_screen.h"
 #include "shell/screens/credits_screen.h"
 #include "shell/screens/intro_screen.h"
@@ -30,12 +37,17 @@
 #include "ui/font_atlas.h"
 
 using cwg2::AppContext;
+using cwg2::BattleModel;
+using cwg2::BattleScreen;
+using cwg2::BriefingScreen;
+using cwg2::Camera;
 using cwg2::Color;
 using cwg2::FontAtlas;
 using cwg2::GameDataPaths;
 using cwg2::GamePhase;
 using cwg2::IndexedFramebuffer;
 using cwg2::MusicPlayer;
+using cwg2::ScenarioSet;
 using cwg2::Screen;
 using cwg2::ScreenManager;
 using cwg2::SpriteCursor;
@@ -82,6 +94,144 @@ int validateDataDir(const fs::path& root) {
         return 2;
     }
     return 0;
+}
+
+// --scenario <stem>. Empty (not given) means "boot the normal shell".
+std::string resolveScenarioArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--scenario") == 0 && i + 1 < argc) return argv[i + 1];
+    return {};
+}
+
+// --side 0|1, default 0 (Confederate — scf.md "first_player side assignment").
+int resolveSideArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--side") == 0 && i + 1 < argc) return std::atoi(argv[i + 1]);
+    return 0;
+}
+
+// --screenshot <path.ppm>: the standard self-verification tool for battle-
+// rendering fidelity work (composes with --scenario/--side). Empty if not
+// given.
+std::string resolveScreenshotArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) return argv[i + 1];
+    return {};
+}
+
+// --scroll col,row: dev-only override for --screenshot mode (Round-3 Item 3,
+// rail render-debug) -- moves the camera to an arbitrary hex before the dump,
+// since the normal auto-select camera-centering only ever lands on the
+// selected unit's own hex and most of the map is otherwise unreachable from
+// this headless flag alone. nullopt if not given or malformed.
+std::optional<std::pair<int, int>> resolveScrollArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--scroll") != 0 || i + 1 >= argc) continue;
+        const std::string arg = argv[i + 1];
+        const size_t comma = arg.find(',');
+        if (comma == std::string::npos) return std::nullopt;
+        return std::make_pair(std::atoi(arg.substr(0, comma).c_str()),
+                              std::atoi(arg.substr(comma + 1).c_str()));
+    }
+    return std::nullopt;
+}
+
+// Dumps fb through the master palette as a binary PPM (P6) -- no SDL surface
+// needed, so --screenshot mode never has to touch SDL at all (see its own
+// call site: the whole point is running in environments with no real display,
+// and even the dummy video driver is one dependency fewer to worry about).
+// Caller must have already applied the live palette (ctx.palette.applyTo(fb))
+// so fb.palette() reflects the current screen's colors.
+void writePpm(const IndexedFramebuffer& fb, const std::string& path) {
+    std::FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) throw std::runtime_error("cwg2: could not open " + path + " for writing");
+    std::fprintf(f, "P6\n%d %d\n255\n", IndexedFramebuffer::kWidth, IndexedFramebuffer::kHeight);
+    for (int y = 0; y < IndexedFramebuffer::kHeight; ++y) {
+        for (int x = 0; x < IndexedFramebuffer::kWidth; ++x) {
+            const Color c = fb.palette(fb.pixel(x, y));
+            const uint8_t rgb[3] = {c.r, c.g, c.b};
+            std::fwrite(rgb, 1, 3, f);
+        }
+    }
+    std::fclose(f);
+}
+
+// Headless dev flag: boot straight into the battle screen with no SDL
+// subsystem at all (BattleScreen and everything it touches is SDL-free —
+// only the interactive main loop below needs a window/renderer/audio
+// device), dismiss the turn-open modal the same way a real Enter keypress
+// would, render a few frames so enter()'s camera/HUD state settles, and dump
+// the framebuffer. Exits 0 on success so it's script-friendly (a CI
+// self-check, or an agent's own fidelity-review loop) without ever opening a
+// window.
+int runScreenshotMode(const fs::path& root, BattleModel model, const std::string& outPath,
+                      std::optional<std::pair<int, int>> scroll = std::nullopt) {
+    AppContext ctx;
+    ctx.paths = GameDataPaths{root};
+
+    auto fontSheet = cwg2::loadLbm(ctx.paths.picsDir() / "FONTS.LBM");
+    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, cwg2::kMenuFontSpec));
+    ctx.smallFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, cwg2::kSmallFontSpec));
+    // No cursor, no renderer, no music, no prefs — none of BattleScreen's own
+    // render/update path dereferences these unconditionally (they're all
+    // guarded the same way the real main loop's absence-tolerant paths are).
+
+    ctx.pendingBattle = std::make_unique<BattleModel>(std::move(model));
+
+    ScreenManager screens([&ctx](GamePhase p) -> std::unique_ptr<Screen> {
+        if (p == GamePhase::Battle && ctx.pendingBattle) {
+            BattleModel m = std::move(*ctx.pendingBattle);
+            ctx.pendingBattle.reset();
+            return std::make_unique<BattleScreen>(std::move(m));
+        }
+        return nullptr;
+    });
+    ctx.screens = &screens;
+    screens.requestPhase(GamePhase::Battle);
+    screens.applyPending(ctx);  // BattleScreen::enter() -- opens the turn modal
+
+    // Dismiss the turn-open modal exactly like a real Enter keypress
+    // (notice.h: "Escape/Enter/Space close the box") -- this is what selects
+    // the player's first at-start unit and fills the HUD panel/minimap dots.
+    screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+
+    // --scroll dev override (Round-3 Item 3): applied AFTER the auto-select's
+    // own camera-centering above, so it sticks for the settle-frame renders
+    // below rather than being immediately overwritten.
+    if (scroll) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current())) {
+            if (Camera* cam = battle->devCamera()) cam->scrollTo(scroll->first, scroll->second);
+        }
+    }
+
+    IndexedFramebuffer fb;
+    // A few settle frames (enter()'s own camera-centering already happened,
+    // but this matches the real loop's steady-state render path exactly
+    // rather than special-casing a single render() call).
+    for (int i = 0; i < 3; ++i) {
+        screens.update(ctx, 1.0 / 30.0);
+        screens.applyPending(ctx);
+        screens.render(ctx, fb);
+    }
+    ctx.palette.applyTo(fb);
+    writePpm(fb, outPath);
+    std::fprintf(stderr, "wrote %s\n", outPath.c_str());
+    return 0;
+}
+
+// Case-insensitive .NSC lookup by stem in scenarioDir() — the shipped files
+// are uppercase, but the flag value shouldn't have to match case exactly
+// (game_set.cpp's resolveSibling does the same tolerance for manifest
+// siblings). Empty path if no match.
+fs::path findScenarioManifest(const GameDataPaths& paths, const std::string& stem) {
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(paths.scenarioDir(), ec)) {
+        if (!e.is_regular_file()) continue;
+        const fs::path& p = e.path();
+        if (!cwg2::equalsIgnoreCase(p.extension().string(), ".nsc")) continue;
+        if (cwg2::equalsIgnoreCase(p.stem().string(), stem)) return p;
+    }
+    return {};
 }
 
 // Placeholder screen for every phase until Tasks 16-21 land the real ones:
@@ -148,6 +298,53 @@ int main(int argc, char** argv) {
     const fs::path root = resolveDataArg(argc, argv);
     if (int code = validateDataDir(root); code != 0) return code;
 
+    // --scenario <stem> [--side 0|1]: skip intro/credits/menu/briefing and
+    // boot straight into the battlefield (Stage 5 Task 10 dev flag; Task
+    // 10.5 added BriefingScreen between select and Battle, but this flag
+    // deliberately still goes straight to Battle — its whole purpose is
+    // bypassing everything before the map). Resolved and loaded BEFORE SDL
+    // init so a bad stem exits(2) with no window ever opened, matching
+    // validateDataDir's own failure path.
+    const std::string scenarioArg = resolveScenarioArg(argc, argv);
+    std::optional<BattleModel> pendingBattle;
+    if (!scenarioArg.empty()) {
+        const GameDataPaths paths{root};
+        const fs::path manifest = findScenarioManifest(paths, scenarioArg);
+        if (manifest.empty()) {
+            std::fprintf(stderr, "cwg2: no scenario named '%s' in %s\n", scenarioArg.c_str(),
+                        paths.scenarioDir().string().c_str());
+            return 2;
+        }
+        try {
+            ScenarioSet set = cwg2::loadScenarioSet(paths, manifest);
+            const int side = resolveSideArg(argc, argv);
+            const bool night = cwg2::turnScheduleIsNight(paths, set.info.firstTurn.hour);
+            BattleModel model;
+            model.set = std::move(set);
+            model.playerSide = side;
+            model.night = night;
+            pendingBattle = std::move(model);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "cwg2: %s\n", e.what());
+            return 2;
+        }
+    }
+
+    const std::string screenshotPath = resolveScreenshotArg(argc, argv);
+    if (!screenshotPath.empty()) {
+        if (!pendingBattle) {
+            std::fprintf(stderr, "cwg2: --screenshot requires --scenario <stem>\n");
+            return 2;
+        }
+        try {
+            return runScreenshotMode(root, std::move(*pendingBattle), screenshotPath,
+                                     resolveScrollArg(argc, argv));
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "fatal: %s\n", e.what());
+            return 1;
+        }
+    }
+
     try {
         cwg2::sdl::Init videoInit(SDL_INIT_VIDEO);  // required
         // Audio is optional: a machine with no device must still run the shell
@@ -182,6 +379,7 @@ int main(int argc, char** argv) {
         AppContext ctx;
         ctx.paths = GameDataPaths{root};
         ctx.renderer = renderer.get();  // IntroScreen plays movies straight to it
+        if (pendingBattle) ctx.pendingBattle = std::make_unique<BattleModel>(std::move(*pendingBattle));
 
         // A neutral grayscale ramp so the shell has a visible palette before any
         // screen installs its own (BlankScreen has no real art). Real screens
@@ -210,9 +408,10 @@ int main(int argc, char** argv) {
         ctx.prefs = &prefs;
         ctx.prefsPath = cwg2::Prefs::defaultPath();
 
-        // Intro, Credits, and MainMenu are real now (Task 16/16b/17); every
-        // other phase is still a BlankScreen until Tasks 18-21 land it.
-        ScreenManager screens([](GamePhase p) -> std::unique_ptr<Screen> {
+        // Intro, Credits, MainMenu, and Battle are real now (Task 16/16b/17/
+        // Stage 5 Task 10); every other phase is still a BlankScreen until
+        // Tasks 18-21 land it.
+        ScreenManager screens([&ctx](GamePhase p) -> std::unique_ptr<Screen> {
             switch (p) {
                 case GamePhase::Intro:
                     return std::make_unique<cwg2::IntroScreen>();
@@ -224,16 +423,39 @@ int main(int argc, char** argv) {
                     return std::make_unique<cwg2::ScenarioSelectScreen>();
                 case GamePhase::CampaignSelect:
                     return std::make_unique<cwg2::CampaignSelectScreen>();
+                case GamePhase::Briefing:
+                    // Same pendingBattle handoff as GamePhase::Battle below
+                    // (screen.h's AppContext::pendingBattle comment):
+                    // ScenarioSelectScreen's START stages the loaded model
+                    // here before requesting this phase.
+                    if (ctx.pendingBattle) {
+                        BattleModel model = std::move(*ctx.pendingBattle);
+                        ctx.pendingBattle.reset();
+                        return std::make_unique<BriefingScreen>(std::move(model));
+                    }
+                    return std::make_unique<BlankScreen>(p);  // defensive: should not happen
                 case GamePhase::Options:
                     return std::make_unique<cwg2::OptionsScreen>();
                 case GamePhase::LoadSaveShell:
                     return std::make_unique<cwg2::LoadSaveShellScreen>();
+                case GamePhase::Battle:
+                    // ctx.pendingBattle is staged by whichever screen (or, for
+                    // --scenario, main() itself below) requested this phase;
+                    // the factory is keyed on GamePhase alone, so this slot is
+                    // the only channel available to hand BattleScreen its ctor
+                    // argument (screen.h's AppContext::pendingBattle comment).
+                    if (ctx.pendingBattle) {
+                        BattleModel model = std::move(*ctx.pendingBattle);
+                        ctx.pendingBattle.reset();
+                        return std::make_unique<BattleScreen>(std::move(model));
+                    }
+                    return std::make_unique<BlankScreen>(p);  // defensive: should not happen
                 default:
                     return std::make_unique<BlankScreen>(p);
             }
         });
         ctx.screens = &screens;
-        screens.requestPhase(GamePhase::Intro);
+        screens.requestPhase(ctx.pendingBattle ? GamePhase::Battle : GamePhase::Intro);
 
         IndexedFramebuffer fb;
         std::vector<uint32_t> rgba;
@@ -254,8 +476,8 @@ int main(int argc, char** argv) {
                                                      e.motion.y / scale));
                         break;
                     case SDL_MOUSEBUTTONDOWN: {
-                        UiEvent ev = UiEvent::mouseDown(e.button.x / scale,
-                                                        e.button.y / scale);
+                        UiEvent ev = UiEvent::mouseDown(e.button.x / scale, e.button.y / scale,
+                                                        e.button.button == SDL_BUTTON_RIGHT);
                         ev.isDouble = e.button.clicks >= 2;
                         screens.handleEvent(ctx, ev);
                         break;

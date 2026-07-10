@@ -8,17 +8,40 @@
 namespace cwg2 {
 
 // One .UDT row = one unit. 35 canonical tab fields. Pinned columns are named
-// per evidence (see docs/formats/udt.md); the rest await Stage 3. The full raw
-// row is retained so semantics can be added without reparsing.
+// per evidence (see docs/formats/udt.md, Stage 3 code-correct rename). The
+// full raw row is retained so semantics can be added without reparsing.
 struct UnitRecord {
     int id = 0;                    // field 0: unique unit id
-    int leaderId = 0;              // field 1: joins .LDR field 0
+    // field 1: the unit's own .ORG command-chart node (joins sibling .ORG id;
+    // NOT a leader reference — see udt.md's "id-overlap trap").
+    int orgNodeId = 0;
     std::string name;              // field 2
     std::string commandStructure;  // field 3: "corps/division/brigade" path
-    int parentOrgId = 0;           // field 4: joins .ORG field 0
+    // field 4: joins SPREAD/UNITTYPE.TXT's id column (type/echelon; NOT an
+    // org reference — see udt.md).
+    int unitTypeId = 0;
     // field 5: joins SPREAD/WEAPON.TXT's id column (verified corpus-wide,
     // 15,982 of 15,982 rows, zero exceptions — docs/formats/udt.md).
     int weaponId = 0;
+    // field 6: the unit's commanding leader, joins sibling .LDR id; 99999 =
+    // none (verified corpus-wide, zero exceptions — docs/formats/udt.md).
+    int leaderId = 0;
+    // field 12: the unit's map position, column*100+row (same encoding as
+    // .MHX field 0); 99999 = off-board (docs/formats/udt.md).
+    int hexId = 0;
+    // field 13: reinforcement arrival turn; 0 = on the map from the start
+    // (docs/formats/udt.md).
+    int arrivalTurn = 0;
+    int movePoints = 0;            // field 15: current movement-point pool
+    // fields 7/8: unpromoted "org/health/quality/exp stat cluster" candidates
+    // (udt.md, Read_Arm.wri) -- kept at udt.md's own placeholder names since
+    // neither is individually pinned, but BOTH are corpus-verified inputs to
+    // the panel strength-display formula (FUN_00475180/00475250,
+    // re/notes/battlefield.md "STRENGTH NUMBER -- ANSWERED", Task 13 pin):
+    // battle_hud.cpp's displayedStrength() multiplies f(u7)*f(u8)*men.
+    int u7 = 0;                    // field 7
+    int u8 = 0;                    // field 8
+    int side = 0;                  // field 19: 0 = Confederate, 1 = Union
     int men = 0;                   // field 20 ("Men" per Read_Arm.wri)
     int origMen = 0;               // field 21 ("Orig Men")
     std::vector<std::string> raw;  // all 35 fields, verbatim
@@ -41,6 +64,13 @@ struct LeaderRecord {
     // same campaign-carryover phenomenon documented for UDT::parentOrgId —
     // docs/formats/ldr.md.
     int commandId = 0;
+    // field 11: the leader's own portrait/graphic id, indexing
+    // CLEADER.LBM (Confederate) / ULEADER.LBM (Union)'s 43x54 14-column grid
+    // (col=gfx%14, row=gfx/14) -- the same grid ui_LoadLeaderPortrait
+    // (0041de70) uses for the briefing screen. Verified 2/2 exact against
+    // .SCF's independently-sourced supreme-commander gfx ids (docs/formats/
+    // ldr.md, battlefield.md "Leader portrait graphic id -- ANSWERED").
+    int portraitGfxId = 0;
     std::vector<std::string> raw;  // all 19 fields
 };
 
@@ -63,6 +93,23 @@ struct OrgRecord {
     // 234,923 rows, zero exceptions, zero use of the 99999 sentinel — every
     // org node has a leader — docs/formats/org.md).
     int leaderId = 0;
+    // field 12: this node's side, 0 = Confederate, 1 = Union (same
+    // convention as UnitRecord::side) -- **pinned Task 13** (battlefield.md
+    // "SELECTION LOGIC"), not previously in org.md: FUN_00449cb0's org-side
+    // filter reads org record +0x84, which loader_ReadOrgChart (00406580)
+    // writes from this field (case 12, piVar8[-0x17]); org.md's own field-12
+    // row ("u12", range {0,1}) already recorded the right value domain, just
+    // not the semantics. Corroborated corpus-side: BULL1.ORG's Confederate
+    // top org (id 1000, "Potomac Army") has field12==0; its Union
+    // counterpart (id 2000, "Army of NE VA") has field12==1.
+    int side = 0;
+    // field 15: this node's corps-level ancestor org id, self-inclusive at
+    // the node's own echelon if it IS the corps (org.md's corpsOrgId, raw
+    // @+0x90) -- e.g. BULL1.ORG id 1000 "Potomac Army" has corpsOrgId==1000.
+    int corpsOrgId = 0;
+    // field 20: echelon level, 0=Corps/1=Division/2=Brigade/3=Regiment
+    // (org.md's orgLevel, raw @+0xd4, BRIGADE==2 proven by assert).
+    int orgLevel = 0;
     // field 19 (comma sub-list): leader pool. Every non-99999 entry resolves
     // to a sibling .LDR id (67,338 of 67,338 non-sentinel entries; 872,354
     // sentinel entries of 939,692 total) — docs/formats/org.md.

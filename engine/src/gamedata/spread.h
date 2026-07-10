@@ -25,4 +25,19 @@ struct SpreadTable {
 SpreadTable parseSpreadTable(const uint8_t* data, size_t size, const std::string& name);
 SpreadTable loadSpreadTable(const std::filesystem::path& path);
 
+// Non-throwing case-insensitive header lookup — SpreadTable::columnIndex
+// throws on a missing column (fine for one-shot load-time reads), but a
+// per-frame or per-selection consumer that resolves a column once and reads
+// it many times must degrade a genuinely missing column into "can't resolve
+// this" rather than aborting construction/selection. -1 = not found.
+// Promoted from MapRenderer's own (formerly file-local) helper, Task 13 —
+// BattleScreen's org-priority unit scan needs the identical tolerant lookup.
+int findColumn(const SpreadTable& t, const char* headerName);
+
+// Safe cell read at a pre-resolved column index: an unresolved column
+// (col<0) or a short/degenerate data row degrades to `fallback` rather than
+// throwing — SpreadTable::cell/cellInt throw on either, which a hot-path or
+// best-effort read can't afford.
+int cellIntAt(const SpreadTable& t, int row, int col, int fallback);
+
 }  // namespace cwg2

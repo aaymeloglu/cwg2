@@ -1,0 +1,31 @@
+#pragma once
+
+#include "gamedata/gamedata_paths.h"
+#include "gamedata/scenario.h"
+
+namespace cwg2 {
+
+// TURNTIME.TXT-derived facts (docs/formats/scf.md "ftime/ltime — resolved"),
+// shared by every call site that needs them: ScenarioSelectScreen's START and
+// main's --scenario flag both need the night flag to build BattleModel;
+// BattleScreen::enter() needs the turn count for its opening modal. Both are
+// 0-based row indices into the 29-row SPREAD/TURNTIME.TXT daily schedule; the
+// night flag is the indexed row's second column == 1 (docs/formats/
+// tileinfo.md "Sheet variant selection... current turn-schedule entry...
+// field == 1"; re/notes/unitgfx.md Q3 "DAT_007d0d20[idx].(+0) != 1) — that
+// flag is *night*"). A small, gamedata-layer home (TURNTIME/SCF-shaped, no
+// rendering dependency) so callers that only need these two facts don't pull
+// in the whole battle-rendering stack (TileSet/MapRenderer/UnitSpriteSet/...)
+// the way including battle_screen.h for them would.
+bool turnScheduleIsNight(const GameDataPaths& paths, int scheduleIndex);
+
+// Total turns in the battle: (ltime - ftime) + daySpan * g_NumTurns + 1
+// (docs/formats/scf.md, loader constant 00470410), where g_NumTurns is
+// TURNTIME.TXT's row count and daySpan is the calendar-day span between
+// firstTurn and lastTurn. Verified against battlefield.md's captured
+// "Turn 1 out of 48" for BULL1 (ftime=8, ltime=26, daySpan=1 day (July 21 ->
+// July 22, 1861), g_NumTurns=29: (26-8) + 1*29 + 1 = 48) — see the corpus
+// test in battle_screen_test.cpp.
+int battleTurnCount(const GameDataPaths& paths, const ScenarioInfo& info);
+
+}  // namespace cwg2
