@@ -14,9 +14,8 @@ namespace cwg2 {
 // (night-gated, full zoom; halfmod/nhalfmod are the half-zoom twins, out of
 // scope) and cuts a 9-col x 8-row grid of 70x60 cells into g_TerrainModCells
 // (005155a0) — the same grid geometry as TileSet's paged hex sheets, but a
-// single unpaged sheet. A hex's .MHX field 16 (terrModIdx; still named
-// MapHex::u16 in the port — a rename outside this task's assigned scope,
-// mhx.md documents the resolved semantics) selects a cell directly:
+// single unpaged sheet. A hex's .MHX field 16 (terrModIdx, mhx.md documents
+// the resolved semantics) selects a cell directly:
 // render_DrawMapHex (00442890) addresses `&g_TerrainModCells + idx*0x28`,
 // i.e. cellIndex == idx with no page multiplier, decoded here as
 // X = idx/8, Y = idx%8 (mirrors FUN_004b5370's own nested-loop fill order).

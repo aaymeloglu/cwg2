@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <string>
 
+#include "assets/indexed_image.h"
 #include "battle/battle_model.h"
 #include "gamedata/game_set.h"
 #include "gamedata/turn_schedule.h"
@@ -18,6 +19,7 @@
 #include "shell/screens/battle_screen.h"
 #include "shell_test_util.h"
 #include "ui/cursor.h"
+#include "ui/font_atlas.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
@@ -251,6 +253,64 @@ TEST_CASE("opens with the turn modal; OK dismisses and selects the first player 
     CHECK_FALSE(s.turnModalOpen());
     REQUIRE(s.model().selectedUnit.has_value());
     CHECK(*s.model().selectedUnit == 0);  // the Confederate unit, index 0
+}
+
+TEST_CASE("Task 13: the open turn modal renders through WoodStyle, not Win95 plain gray") {
+    // notice_test.cpp and wood_style_test.cpp both prove the mechanism in
+    // isolation (setStyle reaches drawPanel; WoodStyle resolves the right
+    // indices) -- this proves BattleScreen::enter() actually WIRES it: a
+    // regression that forgot turnModal_->setStyle(), or resolved
+    // turnModalStyle_ against the wrong palette, would pass every other test
+    // in this file silently (they only check turnModalOpen()/Message()).
+    Harness h;
+    // NoticeBox::render early-returns with no ctx.menuFont -- a synthetic
+    // solid-ink sheet, same precedent as battle_hud_test.cpp's fontSheet().
+    IndexedImage sheet;
+    sheet.width = 640;
+    sheet.height = 32;
+    sheet.pixels.assign(size_t(sheet.width) * sheet.height, 1);
+    for (auto& c : sheet.palette) c = Color{200, 200, 200};
+    h.ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(sheet, kMenuFontSpec));
+
+    BattleScreen s(makeTestModel(/*side=*/0));
+    s.enter(h.ctx);
+    REQUIRE(s.turnModalOpen());
+
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+
+    auto countIndex = [](const IndexedFramebuffer& f, uint8_t idx) {
+        int n = 0;
+        for (int y = 0; y < IndexedFramebuffer::kHeight; ++y)
+            for (int x = 0; x < IndexedFramebuffer::kWidth; ++x)
+                if (f.pixel(x, y) == idx) ++n;
+        return n;
+    };
+
+    // WoodStyle::resolve() runs against this Harness's MAINSCRN.LBM, whose
+    // palette is writeMinimalLbm's grayscale ramp (palette[i] = (i,i,i)) --
+    // nearestIndex's squared-RGB-distance minimum for frame_'s oracle target
+    // (123,51,15) against that ramp is index 63 (computed directly, not
+    // eyeballed: for a gray palette the minimizing index is round(mean(r,g,b))
+    // = round(189/3)). Nothing else in this test's synthetic corpus draws 63
+    // (terrain fillIndex=5; the HUD's own no-SCRNPART-sheet fallback fill is
+    // kWoodFillIndex=200; minimap fill 80; unit dots 135/149; viewport ink
+    // 255; text ink 126) -- a real run of it in the frame can only be
+    // WoodStyle's drawPanel (wood_style_test.cpp's own "resolve maps every
+    // oracle-sampled target" test proves frame_ is what drawPanel's outer
+    // fill uses). Win95Style's own drawPanel would instead show face_
+    // (192,192,192) -> index 192 on this same ramp -- a materially different
+    // value, so this one index also tells the two styles apart.
+    CHECK(countIndex(fb, 63) > 100);  // the panel border alone is hundreds of px
+
+    // Dismissing and re-rendering makes the wood frame index disappear --
+    // ties the assertion to "drawn only while the modal is open", ruling out
+    // a coincidental terrain/HUD pixel landing on 63 by chance.
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE_FALSE(s.turnModalOpen());
+    IndexedFramebuffer fb2;
+    s.render(h.ctx, fb2);
+    CHECK(countIndex(fb2, 63) == 0);
 }
 
 TEST_CASE("Task 11: dismissing the modal feeds the auto-selected unit to BattleHud") {
