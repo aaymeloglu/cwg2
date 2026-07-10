@@ -2819,3 +2819,76 @@ zone-overlay region is a real lead worth checking first under a live
 debugger (confirm or rule out whether the SAME decoded `MAPBITS.LBM` bytes
 already resident in memory are what gets pointed to, vs. a separate
 resource).
+
+## Round-5b: outline ring + figurine cards fully recovered (Stage 5, 2026-07-10, same session as Round-5 above)
+
+Follow-up to Round-5's addressing-mechanism discovery. That pass's first
+fetch was undersized (`w*h` bytes instead of a real row-strided read) and
+only recovered ~7 of 61 rows of the outline ring, and (after correction)
+zero usable figurine rows. Did one more bounded, read-only, watchpoint-free
+attach: re-derived fresh record metadata (addresses are per-process, not
+fixed — same formula, new session, `sheet_base` happened to land on the
+identical addresses as Round-5's session, `0x016b4078`/`0x01669070`, likely
+just Wine allocator determinism given an identical startup sequence, not
+something to rely on) and did **two full-coverage bulk reads**
+(`sheet_base + y0*640`, `(y1-y0)*640` bytes — 67200 bytes for the outline
+family's whole used region, 147840 for the figurine family's) instead of
+tiny per-record fetches. Detached immediately after, zero live access since.
+
+**Outline family — fully recovered, unambiguous.** Record index 4
+(`g_UnitOutlineSheetBase`/`DAT_005f4e90`'s own full-zoom base, source rect
+`(290,137,71×61)`) is a **complete, clean, hollow gold/tan hexagon ring**,
+pixel-exact to the registered 71×61 bounding box. Index 5 (half-zoom sibling,
+`DAT_005acde0`, `(370,164,36×31)`) is the same ring shape at half scale.
+This settles round-4 Item 3's "NOT confidently pinned" verdict with real
+pixels — the metadata really was hex-outline-ring art, not a red herring.
+Indices 0/1 (the two 70×60 records at the `-4`/`-1` frame offsets round-4
+attributed to "blue at-rest"/"white selected") recovered as **fully empty**
+this session — most likely because those color states are produced by a
+runtime palette remap of the SAME base ring (a normal old-engine technique:
+draw once, blit through a color-shift LUT) rather than distinct stored
+rasters, though this isn't confirmed and is flagged for whoever wires
+`UnitChromeSet::load()`. Indices 2/3 are small (24×13/27×19) unidentified
+icon fragments, not obviously outline-related.
+
+**Figurine family — fully recovered, rich and unambiguous.** All 100
+populated `DAT_00582120` records (20×52 each) decoded into genuine,
+detailed, immediately-recognizable art: Confederate (gray) and Union (blue)
+standing infantry in day/dusk variants, cavalry, mounted officers on
+horseback, and artillery pieces with crews, **each pre-composited onto its
+own gold-framed card with a terrain backdrop** — visually an exact match for
+the gold-bordered figurine cards in the oracle's unit info panel
+(`re/oracle/13-*.png`/`23-*.png` etc., already cited elsewhere in this doc).
+Two cells (source x=200, rows y=313/366 — same grid column, different rows)
+are solid placeholder fills (`RGB 159,67,95`), not real art — read as a
+genuinely-unused design slot, not a capture defect. Because each card
+composites a portrait + mount + backdrop + frame in one cell, this may be a
+runtime-COMPOSED buffer rather than a crop of one single static source
+sheet — checking single-file `.lbm` provenance may not even be a coherent
+question for this family.
+
+**Source `.lbm` filename: still not identified for either family.** Checked
+`MAPBITS.LBM`/`SCRNPART.LBM`/`MASK0-4.LBM` (round-4) and the full
+`HEX1-18.LBM`/`NHEX1-18.LBM` family (Round-5 above) against the outline
+ring's coordinates — no match on shape. Not chasing further per this doc's
+"do not guess" precedent; the recovered pixels are extracted and usable
+regardless of provenance.
+
+**Deliverable**: extracted PNGs (both families, full montages, a written
+README covering the addressing formula and known gaps) committed to
+`re/extracted/battle-sprites/` (gitignored, same rationale as `re/oracle/`
+— derived from Andy's own owned game data, not checked into git history).
+Whoever wires `UnitChromeSet::load()`/the figurine panel next should start
+there rather than re-deriving any of this.
+
+**Session stability, final note**: this whole recovery (metadata dump,
+bulk dump) used only short, bounded, read-only `memory read --outfile
+--binary` calls with immediate `detach` — no watchpoints, no `continue`.
+Zero process instability across both attach cycles this round, consistent
+with Round-5's diagnosis that the earlier "crashes" were caused by
+watchpoint sessions left blocked on `continue`, not by attaching per se.
+
+Commit: this note + `re/extracted/battle-sprites/` (gitignored) +
+`.gitignore` entry.
+Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NsQwD21HomARNd4nqV7WUA
