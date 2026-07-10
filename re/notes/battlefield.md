@@ -1140,3 +1140,105 @@ minimap notes above).
   "Toggle the Menu Bar" effect (a Windows menu bar exists in battle?!);
   **no large-map (GETTY2H) oracle capture exists — probe/capture in the
   Task 13 live session** if wanted before the PR.
+
+## Live-session fidelity fixes (2026-07-10)
+
+Andy ran the port and flagged four fidelity gaps against his memory of the
+original, cross-checked here against `re/oracle/12/13/17-*.png` and a scratch
+`compose_frame` harness (same precedent as Task 13 Step 1's, uncommitted)
+that renders the real `BattleScreen` headlessly against the real BULL1
+corpus for before/after comparison. A second scratch tool (`dump_lbm`,
+uncommitted, `assets/lbm.h`'s `loadLbm()` + a raw PPM dump) decoded
+SCRNPART.LBM/PANEL.LBM/FONTS.LBM directly so every pinned index below is
+read off real pixel data, not guessed.
+
+**#1/#2 — bottom bar bleed-through + panel maroon fill, ONE root cause,
+IMPLEMENTED.** SCRNPART.LBM's source rows y=0..74 (full 640px width) are a
+clean, undecorated wood-grain texture — a column scan (every 20px, this
+task) found zero colorkey/cutout pixels across the whole width, confirming
+this is the real two-panel background art (portrait/figurine cutouts live
+lower in the sheet, y>=80, as a separate small-sprite atlas, confirmed by
+viewing that region directly). The bar's bleed-through was the SAME root
+cause as the maroon fill: panel windows (74px, `kPanelH`) + button strip
+(22px) don't union to the parent bar's own code-exact 115px height
+(`kBarH`), and SCRNPART.LBM has nothing past source y=471 (a band scan found
+the sheet fully colorkey from there to y=480) to explain the remaining
+~21px — so the bar's own backdrop is most plausibly just more of the same
+wood texture. `BattleHud::render()` now tiles the confirmed-clean 640x74
+band down across the bar's full 115px height (one full copy + a 41-row
+partial, still inside the clean region) BEFORE the button strip and panel
+foreground draw on top — see `battle_hud.cpp`'s `kPanelBgSrcY` citation.
+
+**#3 — turn modal plain gray instead of styled wood dialog, IMPLEMENTED.**
+Pixel-sampled `12-battle-open-turn-modal.png` directly (crop + zoom, this
+task): a dark-wood interior (target RGB (87,15,0), resolves to the SAME
+master-palette index as `battle_hud.cpp`'s own `kWoodFillIndex`=200 — one
+wood tone for the whole HUD) framed by a UNIFORM lighter wood-trim border on
+all four sides (target (123,51,15), index 100 — not an asymmetric Win95
+bevel), with a raised gold bevel OK button (highlight (255,231,103)=127,
+face (187,143,79)=11, inset keyline (95,43,7)=99, outer dark edge
+(11,7,0)=96, dark-brown label ink (39,23,0)=97) and solid-gold message text
+((239,207,87)=126). This is NOT `PANEL.LBM`'s parchment-document look (ruled
+out by direct visual comparison — `PANEL.LBM` decodes to a gold parchment
+center in a wood frame; the oracle modal has no parchment, just flat dark
+wood). New `WoodStyle` (`ui/wood_style.h/.cpp`) implements `WidgetStyle`
+with these resolved indices (`nearestIndex` against the live palette, same
+mechanism `Win95Style::resolve` uses — not hardcoded literals); `NoticeBox`
+gained an opt-in `setStyle(style, bodyInk)` (per-instance, every other
+`NoticeBox` call site is untouched) because the real dialog uses two
+DIFFERENT inks for its two text roles (gold body vs. dark-brown button
+label) and `WidgetStyle` only exposes one `textColor()`. `BattleScreen`
+wires its `turnModal_` to a `WoodStyle` member resolved alongside `ctx.style`
+in `enter()`. Rendered via `compose_frame` before the Enter-dismiss step and
+compared side-by-side against the oracle crop: background tone, border,
+button bevel, and both inks all match; the one un-pinned residual is the
+panel's exact SIZE (NoticeBox's own word-wrap/centering math, unchanged —
+this task's scope was background/border/button/ink, not layout) and the
+oracle's own blank-line paragraph break (a pre-existing `turnModalMessage_`
+string-construction choice, also out of scope).
+
+**#4 — panel text ink colors, IMPLEMENTED.** Root cause: `FONTS.LBM` bakes
+TWO genuinely different text styles at its two carved regions —
+`kSmallFontSpec` (source y=35, "list-row" font) is black with a small gold
+highlight accent baked into every glyph (a scratch dump found the region is
+1420px black / 483px gold(index 127), consistently, across every character
+including digits); `kMenuFontSpec` (source y=0, "menu-body" font) is baked
+solid gold, no black at all (dominant index 126=(239,207,87), a soft
+internal shade ramp, no mixed color). Oracle-sampled digits (boot/ammo/
+strength numbers, `13-battle-hud-selected-unit.png`/`17-*.png`) are black —
+matching `kSmallFontSpec` exactly; oracle-sampled names and the message
+strip are solid gold — matching `kMenuFontSpec` exactly. `battle_hud.cpp`
+used to route EVERYTHING (names, message, boot number) through
+`ctx.smallFont`, plus an explicit flat-gold override
+(`parchment::drawCentered(..., kInkGold)`, `kInkGold`=224 -- an
+oracle-unverified guess, see below) for the message strip and the boxed
+strength number — both wrong: names/message would come out mostly black
+(smallFont's own baked color) or the wrong flat gold (224), and the
+strength number was drawn solid-gold when the oracle shows it black like
+the boot number beside it. Fix: leader/org names and the message strip now
+draw via `ctx.menuFont` + `drawTextPreserve` (matching the real
+`FUN_004d5760` preserve-ink mechanism this file otherwise cites, and the
+oracle's solid gold); the boxed strength number now draws via `ctx.smallFont`
++ `drawTextPreserve` too, matching the boot number's own mechanism/ink
+exactly (only its surrounding frame — a deferred-art placeholder marker for
+the not-yet-implemented figurine-slot art, not real box art — stays gold).
+Boot number itself needed no change: it already used `ctx.smallFont` +
+`drawTextPreserve`, which the font-asset dump confirms was always correct.
+Separately, `kInkGold` itself was re-pinned: a scratch pixel-forensics pass
+against `12-battle-open-turn-modal.png` and `17-*.png` found the real gold
+text ink lands tightest on master-palette index 126 (239,207,87), not 224
+(219,175,139, a muted pink-tan) — 224 was visually close enough to go
+unnoticed but is measurably wrong; `briefing_screen.cpp`'s matching
+`kInkGold=224` comment turns out to be the same unverified guess, but fixing
+that file is out of this task's scope (flagged here, not fixed). The
+minimap title ink (`ctx.style.selectedTextColor()`, Win95 white-on-gray) was
+also checked against the oracle and found already correct — no change.
+
+Commits: bottom bar/panel art + text ink (`battle_hud.cpp`,
+`battle_hud_test.cpp`) and the `WoodStyle`/`NoticeBox`/`BattleScreen` turn
+modal styling (`ui/wood_style.h/.cpp`, `shell/notice.h/.cpp`,
+`shell/screens/battle_screen.h/.cpp`, plus `wood_style_test.cpp`/
+`notice_test.cpp` coverage) — see this task's own PR/commit history for
+SHAs. Full `ctest` green (420/420: 413 baseline + 7 new — one `battle_hud`
+full-bar-height test, five `WoodStyle` tests, one `NoticeBox::setStyle`
+test) after every commit.
