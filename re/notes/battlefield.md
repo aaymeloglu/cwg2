@@ -1307,6 +1307,197 @@ call site (`state_AdvanceTurnCampaign` / whatever calls
 `FUN_004b7660` right after the modal closes) for a literal hex source
 next.
 
+## Round-3 Ghidra chase (Stage 5, 2026-07-10): figurine sheet load site (dead end, now precisely characterized) + camera mystery reframed
+
+Two targeted follow-up chases, both using fresh raw-disassembly/xref work
+(`re/scripts/ghidra_run.sh` + scratch `XrefChase.py`/`ByteScan.py`/
+`ReadRecords.py`/`RangeScan.py`, session-scratchpad only, same precedent as
+the strength-formula/camera-formula sessions above) rather than trusting the
+decompiled-shard corpus, since both prior dead ends were flagged as possibly
+hitting the corpus's coverage gaps.
+
+### Figurine sprite sheet (`DAT_00582120`) — DEAD END, but now proven structural, not a corpus-coverage gap
+
+**Verdict: cannot be found by static analysis at all; this isn't a "search
+harder" gap, it's provably outside what Ghidra's static analysis can
+resolve.** Three independent, increasingly strict searches all agree:
+
+1. `getReferencesTo(0x00582120)` — the same technique that already found the
+   real loader for the sibling `g_UnitCells` case (`sprite_LoadUnitSprites`
+   004d8c30 shows up cleanly as `ADD EAX,0x507430`, a computed-offset write
+   inside a loop, confirming this xref technique **does** catch loader
+   writers when they exist) — returns **only the 33 known consumer
+   `sprite_PutSprite` reads**, in the same 6 functions round-2 already found
+   (`FUN_0042fa10`, `FUN_0047ad20`, `FUN_00455140`, `FUN_0049d120`,
+   `FUN_004cc540`, plus its sibling sheet `DAT_005815d0` pulls in a 7th,
+   `FUN_004cc100`/`ui_ButtonBar1WndProc`/etc.). Zero writers.
+2. A **raw 4-byte pattern scan of the entire program image** (`ByteScan.py`
+   — searches every memory block, not just instruction operands, so it also
+   catches an address sitting as plain data in an untyped lookup table that
+   Ghidra never recognized as a pointer) for the literal bytes `20 21 58 00`
+   finds the exact same 33 hits and nothing else, anywhere in `.text` or
+   `.data`. Repeated for the sibling `DAT_005815d0` (107 hits, same
+   pattern — all in the already-known consumer functions, e.g.
+   `ui_ButtonBar1WndProc`, `FUN_004554b0`, `FUN_004cca60`, etc.) with the
+   same result: **no writer exists as a literal address anywhere in the
+   binary.**
+3. **Sanity check against a known-working sibling in the exact same address
+   region**: `g_UiOverlaySpriteRecords` (`005812f0`, render.tsv-confirmed —
+   feeds `render_DrawUnitOutline`, `render_DrawHexGridOverlay`,
+   `render_RedrawHexUnits`, i.e. the friendly/enemy unit hex-outline and
+   grid-overlay art, indisputably live every frame in normal play) shows the
+   **identical signature**: dozens of consumer `PUSH 0x5812f0` reads, zero
+   writers of any kind. This proves the "no writer found" result isn't
+   specific to the figurine sheet or a fluke of an under-covered corpus
+   region — it's a general property of this whole family of
+   `sprite_PutSprite`-format record-array globals (`base+idx*0x24`:
+   width@+8, height@+0xc, transparency@+0x10, count@+0x1c, pixels@+0x20 —
+   render.tsv's own `sprite_PutSprite` 004b4530 citation) clustered in
+   `0x580000`-`0x584000`.
+
+**Ruled out "compiled-in static array" directly.** Read the raw PE section
+headers of `gamefiles/WIN95/Cwg2.exe` by hand (independent of Ghidra):
+`.data` is `VA=0xeb000 VSize=0x2f5420` but `RawSize=0x16400` — i.e. only the
+first ~91 KB of this merged 3 MB `.data` block is backed by real file bytes;
+the rest (including `0x582120`, which lands at raw-section offset `0x97120`,
+far past the `0x16400` boundary) is the PE loader's zero-filled tail, exactly
+like BSS. `ReadRecords.py` confirms Ghidra's own loaded image agrees: every
+field of the first 12 frame records at both `0x582120` and `0x5815d0` reads
+as literal zero (width/height/transparency/count/pixelPtr all `0`). So the
+sheet is **not** pixel data baked into the executable — it is genuinely
+runtime-populated memory, for a feature the oracle *proves* renders
+correctly (see below), by code this static pass cannot locate.
+
+**Why static analysis can't find it, and what would**: since x86 can't
+reference a 32-bit address without embedding it as a literal *somewhere*
+(even `LEA reg,[base+idx*scale]`-style computed addressing embeds `base` as
+an immediate), and no such immediate exists anywhere in the program for
+`0x582120`/`0x5815d0`/`0x5812f0`, the destination must be a value that's
+never a compile-time constant in the compiled code at all — most plausibly
+either (a) a data-driven `{filename, dest}` table read and dispatched by a
+fully generic loop where `dest` for this row is *data*, not an instruction
+operand (ruled out as **data**, since the byte scan covers `.data`/`.rdata`
+too — unless the table itself is populated by yet another indirection), or
+(b) the address is simply this build's *deterministic, but not
+compile-time-constant*, return value of the game's own allocator
+(`FUN_004de010`) for one specific call in a fixed startup sequence — which a
+literal-search can never resolve because it's a runtime fact, not a static
+one. **This dead end needs dynamic tracing to close** (a debugger hardware
+watchpoint on write access to `0x00582120` while running the real game,
+e.g. under Wine + gdb, or a DOSBox/86Box debug build) — not another Ghidra
+pass. Flagging for whoever picks this up: don't re-run the same static
+techniques, they're now proven exhaustive for this address family.
+
+**The feature is real and does render** (worth confirming, since a "dead
+loader" reading could otherwise be mistaken for "cut/vestigial content"):
+`re/oracle/13-battle-hud-selected-unit.png` and
+`23-oracle-post-ok-confederate.png` both clearly show three near-identical
+gray-uniformed standing-soldier figurine icons plus a fourth
+red-mounted-officer card in the bottom panel, exactly matching round-2's
+already-pinned selection rule. So `sprite_PutSprite`'s `Error PutSprite(21)`
+assert on a null pixel pointer (which the record's current all-zero state
+would trigger) evidently never fires in real play — reinforcing that a real,
+successful write happens before first draw; this pass simply couldn't locate
+it statically.
+
+### Camera "Lookout Hill" mystery — REFRAMED: the centring formula is fully vindicated; the real question is narrower and different
+
+**Re-verified the pinned disassembly from scratch** (fresh `DumpDisasm.py`
+run over `state_AdvanceTurnCampaign`, not trusting the earlier transcript) —
+byte-for-byte identical to the citation already in this document:
+
+```
+004bfeff  MOV EAX,[0x005f3164]      ; g_CurrentPlayer
+004bff05  CALL 0x00449cb0           ; FUN_00449cb0(g_CurrentPlayer)
+004bff12  MOV [0x005e1730],EAX      ; DAT_005e1730 = DAT_005863e0 (selection commit)
+004bff17  CMP dword ptr [0x005e1730],-0x1
+004bff1e  JLE 0x004bff61            ; skip camera entirely if selection == -1
+...
+004bff33  MOV EAX,[0x005e1730]
+004bff3a  PUSH EAX                  ; param_2 = DAT_005e1730 (unit index)
+004bff40  MOV EAX,[0x007d0fc0]      ; EAX = g_UnitDataTable
+004bff47  MOV EDX,dword ptr [EAX + ECX*0x8 + 0x8c]  ; unit.hexId (record+0x8c)
+004bff4e  PUSH EDX                  ; param_1 = unit.hexId
+004bff4f  CALL 0x004b7660           ; FUN_004b7660(unit.hexId, DAT_005e1730)
+```
+
+No register-provenance surprises, no circular-label trap this time — the
+call really is `FUN_004b7660(unit.hexId, unitIdx)`, and `unitIdx` is
+provably not `-1` here (the `JLE` guard at `004bff1e` would have skipped the
+whole block). Inside `FUN_004b7660` (`004b7660.c:18-20`), since
+`param_2 (unitIdx) != -1`, `param_1` is **unconditionally overwritten** by
+`g_UnitDataTable[unitIdx].currentHex` (the exact same record-relative `+0x8c`
+field, re-read fresh) before the centring math runs — so the two pushed
+args really do carry the same value redundantly, exactly as round-2 already
+established. **There is no second, hidden call site and no alternate
+"default viewpoint" argument anywhere** — checked every caller of
+`FUN_004b7660` (22 total) and of `state_SetMapScroll`/`render_ClampViewport`
+across the whole binary via xref search; none of them fire between
+`loader_ReadNscScenario`'s scenario-load call to `state_AdvanceTurnCampaign(0)`
+and the oracle's captured frame.
+
+**The actual new finding: images 13 and 23 are the same situation, and it's
+not a camera bug at all.** Both oracle captures show the selected unit's
+**white hex-selection outline drawn directly on the Lookout Hill hex**, not
+merely "the camera loosely centred nearby" — the mounted-officer figurine,
+the boot/strength numbers (18/31), and the panel text
+("P.G.T. Beauregard"/"Potomac Army") all match unit 1003 exactly, and that
+white outline sits right on the hex under the "Lookout Hill" label. Since
+`FUN_004b7660` centres on `g_UnitDataTable[unitIdx].currentHex` — the *same*
+field the sprite renderer itself uses to place the unit's own icon — a
+camera/sprite mismatch is structurally impossible here: **wherever the
+camera centres, the selected unit's own sprite is drawn there too, by
+construction.** The formula was never the bug.
+
+**So the real, narrower mystery: unit 1003's live `+0x8c` hexId at the
+moment of this call is `(68,46)`, but its *scenario-authored* position is
+provably `(61,34)`** — cross-checked two independent ways, not a
+mis-decode:
+
+- `BULL1.UDT` row for id `1003` ("Potomac Army"): field 12 (`hexId`,
+  code-confirmed at record `+0x8c`, udt.md) = `6134` → col 61, row 34.
+- `BULL1.MHX` hex `6134`'s own field 10 (`list10`, the independently-pinned
+  "units placed on this hex" field, mhx.md) = `1003,0,` — the **map data
+  agrees** with the roster file: unit 1003 starts at (61,34). Hex `6846`
+  ("Lookout Hill", `.MLB` id 1021 anchor, confirmed by its own field 9) has
+  an **empty** occupant list (`0,0,`) — no unit is scenario-authored to
+  start there.
+- Ruled out "wrong unit" as an explanation too: no other `BULL1.UDT` row has
+  `leaderId=1000` (Beauregard) or `hexId=6846`, and unit 1003's own
+  `unitTypeId` (2001, `UNITTYPE.TXT`) is class **4** ("Infantry HQ") — the
+  exact class `FUN_00449cb0`'s selection scan checks first, consistent with
+  everything else already pinned.
+
+So **something moves the unit (or directly overwrites its live `+0x8c`
+hexId) between scenario load and this camera call** — 12 columns/12 rows in
+one step, which is far beyond a normal single-turn move (`movePoints=18`
+boot number aside, that's a per-turn budget, not a same-turn-zero jump of
+this distance) — most plausibly a one-time "HQ initial deployment" pass
+specific to class-4/HQ units that isn't yet in the decompiled corpus, rather
+than a bug. Checked every function called between the `.UDT` roster load and
+the camera block on the `DAT_004ed160==1` (scenario-load) path for a direct
+write to record offset `+0x8c` — `loader_ResolveRosterRefs` (00408b70),
+`FUN_004ae240`, `FUN_004a6da0`, `FUN_004d9920`, `FUN_0044abe0`,
+`FUN_004c08b0`, `FUN_004c0800`, `FUN_004317c0`, `FUN_00412bd0`,
+`FUN_004c0070` — none of them reference offset `0x8c` at all. **Do not
+implement a per-scenario hardcoded guess or a "scenario-authored default
+view field"** (there isn't one — `.SCF`/`.MPF`/`.NSC` were already checked
+by round-2 and this pass found no alternate call site that would even read
+one). The next productive step is dynamic: a debugger watchpoint on
+`g_UnitDataTable[1003]`'s `+0x8c` field (or equivalently, the memory at
+`g_UnitDataTable_base + 1003*0xf8 + 0x8c`) during scenario load would show
+exactly which function relocates it and why — almost certainly a
+class-4/HQ-specific placement rule the port should replicate rather than a
+generic bug. Until then, the port's already-IMPLEMENTED formula
+(`scrollTo(unit.col-6, unit.row-3)` reading the unit's *live* position, not
+a scenario constant) is architecturally correct and needs no further
+change — it will automatically track wherever a future HQ-placement fix
+puts the unit.
+
+Commit: this note only (`re(battle): battlefield.md — figurine-sheet dead
+end re-characterized, camera mystery reframed as HQ-placement, not a
+formula bug`).
+
 ## Open items for the fidelity pass
 
 - Exact panel/button rects: read off the screenshots at implementation time
