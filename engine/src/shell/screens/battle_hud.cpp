@@ -74,14 +74,15 @@ constexpr int kPanelW = 320;
 // Button-strip row Y: RE-DERIVED against the oracle captures (Task 13 live-
 // session round 2, 23/24/27/28-*.png) -- the strip's bottom edge touches
 // y=479 (flush with the screen bottom; wood fills the panel-to-strip gap
-// above it, NOT below the strip), not y=437+22=459 the prior
-// `DAT_005f4de8+0x1b5=437` decompiled read produced. That literal disassembly
-// value is presumably keyed off a different reference point (e.g. the parent
-// bar window's own coordinate space before a further child-window offset this
-// port never chased) than the sub-blit destination used here; kept as a
-// citation, not re-derived from scratch, since the capture evidence is
-// authoritative for this port's actual pixel output. Height (22px) is
-// unaffected -- still the real SCRNPART.LBM pixel data (kStripSrcY below).
+// above it, NOT below the strip). This plainly REVERSES the earlier
+// CODE-EXACT-labeled `DAT_005f4de8+0x1b5=437` decompiled value (437+22=459,
+// ~20px too high) -- capture evidence supersedes the decomp reading for this
+// port's actual pixel output, but the discrepancy itself is UNEXPLAINED (not
+// chased further this task): the literal disassembly value is kept below as
+// a citation, not deleted, in case a future pass finds the real cause (e.g.
+// a coordinate-space offset between the parent bar window and this port's
+// own sub-blit destination that wasn't traced). Height (22px) is unaffected
+// -- still the real SCRNPART.LBM pixel data (kStripSrcY below).
 constexpr int kButtonStripH = 22;
 constexpr int kScreenH = 480;
 constexpr int kButtonStripY = kScreenH - kButtonStripH;  // 458
@@ -615,6 +616,13 @@ void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleMode
     // blocks, swapped into the left/right destination slot per
     // currentSide_. The bar background fill just above already covers the
     // sheet-didn't-load case for this row too.
+    //
+    // KNOWN GAP (battlefield.md "Round-2 live-session findings... flag-plate
+    // icon"): this relocates the SAME source pixels for both sides, so the
+    // flag slot inside kTurnGroupSrc still shows the Confederate battle flag
+    // on the Union side too -- SCRNPART.LBM bakes only one flag into the
+    // strip row, not a per-side pair. Left open pending Item 4's own
+    // investigation (not resolved this task).
     if (sheetLoaded_) {
         const int turnDestX = currentSide_ == 1 ? kLeftSlotX : kRightSlotX;
         const int bbDestX = currentSide_ == 1 ? kRightSlotX : kLeftSlotX;
