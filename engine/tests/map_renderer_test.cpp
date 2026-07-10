@@ -522,8 +522,14 @@ TEST_CASE("renderUnits: a selected unit with an attached org draws the selected-
     // instead of the side/pos-indexed orgMarker table (Task 9's
     // MapBitsSet::orgMarkerSelected(), added for exactly this branch).
     IndexedImage mapBitsSheet = blankSheet(640, 480);
-    mapBitsSheet.pixels[420 * 640 + 280] = 1;  // orgMarkerSelected() rect(280,420,70,60), local(0,0)
-    mapBitsSheet.pixels[0 * 640 + 0] = 2;      // orgMarker(0,0) rect(0,0,70,60), local(0,0)
+    // Fill the WHOLE orgMarkerSelected() 70x60 source cell (280,420)-(349,479)
+    // with a distinct index, not just its top-left pixel -- a "wrong/huge
+    // source rect" bug (Round-4 Item 1 investigation, re/notes/battlefield.md)
+    // would only be caught by checking the drawn extent's actual boundary,
+    // not a single interior sample.
+    for (int y = 420; y < 480; ++y)
+        for (int x = 280; x < 350; ++x) mapBitsSheet.pixels[size_t(y) * 640 + x] = 1;
+    mapBitsSheet.pixels[0 * 640 + 0] = 2;  // orgMarker(0,0) rect(0,0,70,60), local(0,0)
     MapBitsSet mapBits = MapBitsSet::forTest(std::move(mapBitsSheet));
     UnitSpriteSet sprites = blankUnitSprites();
     UnitChromeSet chrome = blankChrome();
@@ -547,6 +553,13 @@ TEST_CASE("renderUnits: a selected unit with an attached org draws the selected-
 
     const ScreenXY pos = hexToScreen(cam, 1, 0);
     REQUIRE(fb.pixel(pos.x, pos.y) == 1);  // the selected variant drew, not the plain one
+    // Drawn extent is EXACTLY 70x60 at the hex, matching every other
+    // MapBitsSet marker's cell size (HexGeometry::kCellW/kCellH) -- round-4
+    // Item 1's "giant star" report: pins that this blit can't spill past its
+    // own 70x60 box into neighbouring framebuffer pixels.
+    REQUIRE(fb.pixel(pos.x + 69, pos.y + 59) == 1);  // last in-bounds pixel
+    REQUIRE(fb.pixel(pos.x + 70, pos.y + 30) == 0);  // one past the right edge
+    REQUIRE(fb.pixel(pos.x + 35, pos.y + 60) == 0);  // one past the bottom edge
 }
 
 TEST_CASE("renderUnits: dug-in unit draws the entrenchment (shovel) marker") {

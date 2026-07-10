@@ -2438,3 +2438,83 @@ the current honestly-flagged gap (this file's own "Item 5" comment in
 fresh Ghidra xref/string search anchored on the row's own pixel content
 (not literals, since none were found) or a dynamic trace of the button-
 strip repaint handler as the next step, not another static pixel pass.
+
+## Round-4 unit-chrome/HUD fidelity items (Stage 5, 2026-07-10)
+
+### Item 1 — "giant star" bug: NOT a code bug; blit is pixel-exact, verdict is a design/perception + capture-artifact explanation
+
+`re/oracle/port-r4-giant-star-bug.png` (a repo-owner port screenshot, not a
+Wine oracle capture) shows a large gold 3D star that reads as dramatically
+oversized next to the officer figure beside it. Reproduced headlessly: a
+scratch harness (`compose_frame_star.cpp`, session-scratchpad only, same
+precedent as `compose_frame.cpp`) drives the real `BattleScreen` against
+BULL1, right-clicks enemy unit id 2002 ("W.T. Sherman"/"Iron Brigade",
+hexId 7420, `.UDT` field 22 `attachedOrgId=2001 != 99999` — an enemy unit
+with an officer/leader attached, matching the repro instructions exactly),
+and screenshots. The composed frame reproduces the same scene (same
+"Warrenton Turnpike" map label crossing the star at the same relative
+position confirms it's the identical map location) with a visually bold
+gold star next to the selected unit.
+
+**Root-cause investigation, not guesswork — the actual blit call was
+instrumented directly** (a temporary `stderr` print in `map_renderer.cpp`'s
+`blit()` helper, reverted before commit): for this frame, the
+selected-org-marker draw logs exactly `src=(280,420,70,60) dst=(366,235)`
+— i.e. `MapBitsSet::orgMarkerSelected()`'s own pinned cell (cellX=4,
+cellY=7 → 280,420,70,60, `map_bits.h`'s own citation of `00443dd0` line 62's
+register-call literal, `0x46=70,0x3c=60`) blitted at the unit's own
+`hexToScreen` position — **the same size and mechanism as every other
+`MapBitsSet` marker** (org, dug-in, stack-pip, counter). No wrong/huge
+source rect, no unclipped destination, no sheet-dimension misuse:
+`blitImageRect`'s own clamping (`render/blit.cpp`) was re-derived by hand
+against this exact call and is correct. Cropping the destination rect
+(366,235)-(436,295) out of the rendered frame shows the star fits fully
+inside its own 70x60 box, with the officer figure's remaining visible
+slivers at the edges — confirming the two sprites share one 70x60 cell
+exactly as `004d9180` draws them (marker drawn AFTER the figure, at the
+SAME `pos`, `colorKey0` letting the figure show through where the star
+doesn't cover).
+
+**The source art itself is genuinely large-for-its-cell — decoded
+`MAPBITS.LBM` directly** (`dump_lbm`/`crop_ppm` scratch tools) and
+flood-filled the star's own opaque extent within the sheet: bbox
+(285,420)-(343,478), 59x59 px, nearly filling the whole 70x60 cell — a
+sharp contrast with the SIX plain `orgMarker(side,pos)` cells (dumped the
+same way, `mapbits_grid.png`), each of which holds a small ~16x16 star
+tucked in one corner of its own 70x60 cell, mostly colorkey. This is
+deliberate source-game asset design (the shard's own `g_UnitOrgMarkerSelected`
+register call is a DIFFERENT, dedicated cell from the `g_UnitOrgMarkerTable`
+array `sprite_DrawUnit` indexes for the six plain variants, `map_bits.h`'s
+own citation) — a bold, "you selected this leader's unit" visual flag, not
+a bug in either the original or the port.
+
+**Residual, unresolved measurement gap — flagged, not silently dismissed.**
+Calibrating the oracle screenshot's own pixel scale against a fixed,
+code-known quantity (the map-label font's cap-height, measured off the
+SAME "Turnpike" text visible in both the oracle capture and this session's
+own clean 640x480 repro render) gives roughly a 1.4-1.5x LARGER
+star-width-to-text-height ratio in the oracle capture than in the repro
+(oracle ≈250-280px star / ≈22-23px cap-height ≈ 11-12x; repro's KNOWN-exact
+70px star / ≈8px cap-height ≈ 8.75x). This is NOT enough to explain "covers
+many hexes" (would need ~4-6x), and a confirmed, independent artifact
+exists in the SAME oracle screenshot batch that fully explains scale
+distortion of this general size: `port-r4-panel-numbers.png` (also a
+repo-owner port screenshot) is 2000x256px for what its own content shows is
+the 640x115px bottom bar — a 3.125x horizontal vs. 2.23x vertical scale,
+i.e. a NON-uniform aspect distortion that could only come from a resize/
+export artifact, not a 1:1 screen capture. Given a confirmed distortion
+mechanism already exists in this batch, the ~1.4-1.5x residual gap is most
+plausibly more of the same rather than a real, uncaught rendering
+difference — but this wasn't independently reproduced at exactly that
+ratio, so it's recorded as a residual open question rather than closed
+with full certainty.
+
+**Verdict: NOT a code bug.** No fix applied. Regression-strengthened
+instead: `map_renderer_test.cpp`'s existing "selected unit with an attached
+org draws the selected-org-marker variant" test only sampled one interior
+pixel, which would NOT have caught a wrong/huge source-rect regression;
+it now fills the WHOLE synthetic 70x60 source cell and asserts the drawn
+extent is exactly 70x60 at the hex (last in-bounds pixel present, one past
+the right/bottom edge absent) — directly pins the invariant this
+investigation confirmed. Full plain `ctest` green (438/438, no new test
+cases — an existing one strengthened) after the change.
