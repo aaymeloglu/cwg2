@@ -1950,3 +1950,141 @@ the current honestly-flagged gap (this file's own "Item 5" comment in
 fresh Ghidra xref/string search anchored on the row's own pixel content
 (not literals, since none were found) or a dynamic trace of the button-
 strip repaint handler as the next step, not another static pixel pass.
+
+### Item 3 — Rail render-debug: ROOT CAUSE FOUND AND FIXED (camera scroll clamp,
+### not a cell/art bug)
+
+**Verdict up front: the rail art, cell extraction, and hex-placement math are
+all CORRECT — the "disconnected, oddly-angled" look was never a rendering
+bug in `MapRenderer`. It was `Camera::maxScrollRow_`/`maxScrollCol_` clamping
+against the FULL 480px screen instead of the ~365px map-visible area above
+the battle HUD's own bottom bar**, letting the camera scroll bottom-edge map
+content (exactly where BULL1's Manassas Gap RR rail line runs, hex(21,49)-
+(28,54)) down UNDER the bar or, for odd-parity columns at the map's last row,
+entirely off the 480px framebuffer where nothing could ever draw it — no
+scroll position could show it. Scrolling along the line toward the map's
+bottom-right corner, segments simply stopped appearing rather than the line
+staying visibly continuous, which is exactly the "disconnected" symptom
+reported.
+
+**New tooling used to find this**: `--scroll col,row` (new dev flag, composes
+with `--screenshot`/`--scenario`/`--side`, `main.cpp`) moves the camera to an
+arbitrary hex before the headless dump — `BattleScreen::devCamera()` is the
+seam it uses (`battle_screen.h`, dev/debug only, no gameplay path calls it).
+
+**Investigation, in order**:
+
+1. **First identified the label the original round-2 writeup anchored oracle
+   24/25 to ("Warrenton Turnpike", hex(74,20)) does NOT carry rail data** —
+   direct BULL1.MHX lookup shows hex(74,20)'s own tile/overlays don't resolve
+   to any `TILEINFO.TXT` row with a "Rail" `Description`. **Corrected finding:
+   oracle 25's filename ("...rail-connected-getty-area.png") is misleading —
+   its own minimap viewport box and its "BULL RUN (MANASSAS JUNCTION), VA."
+   title bar place it over the SAME broken segment already flagged
+   (hex(0,40)-(28,54)), not a different line.** The earlier "different rail
+   line" reading was mistaken; this is new, corrected ground truth, not a
+   re-check of stale data.
+2. **Rebuilt the full rail-hex chain properly** (a proper `TILEINFO.TXT`
+   `Description`-contains-"rail" id set, not the earlier ad hoc `[800,857]`
+   numeric guess): 33 consecutive hexes, `list3` (overlay) only, ids
+   {850,851,854,857,858,859}, an unbroken run hex(0,40) through hex(28,54) —
+   confirms Round-2's own "coherent, hand-authored chain" finding.
+3. **Decoded all 6 rail cell art pieces directly from `HEX12.LBM`** (page 11,
+   scratch `decode_lbm.py` + PPM crops): all 6 are legitimate, well-formed
+   track art (2 straight diagonal variants, 4 curve/elbow variants), none
+   corrupted or blank — rules out a bad-art-asset explanation.
+4. **Built a hand-computed screenX/Y model from `HexGeometry`'s own pinned
+   formulas** (`absX`/`absY`/`kOriginBias`, `Camera::pixelOffsetX/Y`) and
+   cross-checked it against a real label anchor (`BULL1.MLB` id 1026
+   "Manassas Gap RR" → hex(23,51), confirmed by direct `.MHX` field-9 lookup)
+   appearing at the exact predicted screen position in a `--scroll`
+   screenshot — validates the hand model is trustworthy before using it to
+   debug further.
+5. **Empirically found a real, reproducible gap** at BULL1 hex(25,52)/
+   (26,52) — track visibly absent at their predicted screen position, across
+   THREE different `--scroll` positions (ruling out a viewport-boundary
+   scan-window artifact, which would vary by position). A tight, minimap-
+   and-bar-avoiding crop confirmed it visually: a real gap of plain grass
+   between a visible track segment and the forest treeline, not a sampling
+   error.
+6. **Instrumented `MapRenderer::renderTerrain` directly** (temporary
+   `fprintf` in the overlay loop, this task, removed before commit) to print
+   the REAL screen position `hexToScreen` computes for these hexes during an
+   actual `--scroll` run — found hex(25,52)'s overlay DOES resolve
+   (`cellForTileId(858)` succeeds) and DOES get blitted, at `pos=(101,385)`.
+   **`y=385` is inside the HUD bottom bar's own band (365-480,
+   `battle_hud.cpp`'s `kBarY=365`)** — the cell draws successfully, then the
+   bar paints over it later in the same frame. Not a cell-placement bug; a
+   visibility bug.
+7. **Traced why `--scroll 23,48` produced `y=385` instead of the hand-model's
+   predicted `y=265`**: the requested `scrollRow=48` was silently CLAMPED to
+   46 by `Camera::scrollTo`'s own bounds check
+   (`Camera::maxScrollRow()==46` for BULL1's 55-row map, computed by the
+   pre-existing pixel-search loop in `Camera`'s constructor, calibrated
+   against the FULL 480px screen). At `scrollRow=46`, odd-column hex(27,54)
+   (the rail's own last hex) sits at `y=505` — entirely off the 480px
+   framebuffer, not merely under the bar.
+8. **Fresh Ghidra disassembly chase (this task) recovered the ORIGINAL's own
+   `render_ClampViewport` (`0049fde0`) formula exactly**: `maxScrollCol =
+   mapCols - halfSpanX`, `maxScrollRow = mapRows - halfSpanY`, where
+   `halfSpanX/Y = ceil((DAT_005f39a4+DAT_005f2940)/kXPitch,
+   (DAT_005f39a8+DAT_005f452c)/(kYHalf*2))`. Disassembled the two writer
+   functions directly (not assumed): `FUN_004a0250` sets `DAT_005f39a4=17`,
+   `DAT_005f39a8=30`; `FUN_0043cf20` sets `DAT_005f2940=0x27a=634` and
+   `DAT_005f452c=DAT_005f4de8+0x16a`, which resolves to `362` at the battle-
+   open "menu shown" state (`DAT_005f4de8=0`, already pinned — `battle_hud.
+   cpp`'s own `kBarY` citation). `ceil(651/53)=13`, `ceil(392/60)=7` —
+   **exactly the `kHalfSpanX=13, kHalfSpanY=7` constants this port ALREADY
+   used for camera CENTRING** (`BattleScreen::centerCameraOnFirstPlayerUnit`,
+   Task 13) but never wired into the max-scroll CLAMP. The Y-axis sum (392)
+   is well short of the full 480px screen — direct proof the original's own
+   scrollable map height excludes the HUD bar, matching this port's own
+   `kBarY=365` almost exactly (392 vs. 365 — close enough, given `kBarY` was
+   itself a captured/measured value and this is a load-time formula result,
+   not the same quantity measured two different ways).
+9. **Ruled out reintroducing the bug an EARLIER version of this exact file
+   already fixed** (git history, commit b290634, "pixel-derived visible hex
+   range — kills the viewport blind strip"): that fix replaced a DIFFERENT,
+   wrong half-span (`ceilDiv(kViewportW/2, kXPitch)=7`,
+   `ceilDiv(kViewportH/2, kCellH)=4` — naively halving the raw screen
+   dimensions, not the real border+extent formula) with the current pixel-
+   search loop, because the wrong 7/4 under-covered the map's true edges.
+   `kHalfSpanX/Y=13/7` are the CODE-EXACT values (disassembly-confirmed,
+   step 8), not a reversion to the same wrong numbers — verified by keeping
+   `visibleHexRange()` (the actual target of that earlier fix, an unrelated
+   concern: which hexes to scan for drawing/hit-testing, not which scroll
+   positions are legal) completely untouched, and by the new regression
+   tests below passing alongside the pre-existing "blind strip" coverage
+   test.
+
+**Fix**: `Camera::maxScrollCol_`/`maxScrollRow_` now compute directly as
+`mapCols_ - Camera::kHalfSpanX` / `mapRows_ - Camera::kHalfSpanY` (camera.cpp),
+replacing the pixel-search loop. `kHalfSpanX/Y` promoted to public `Camera`
+constants (camera.h) with the full disassembly citation, and
+`BattleScreen::centerCameraOnFirstPlayerUnit` now reads them from `Camera`
+instead of keeping its own duplicate local copy.
+
+**Verified**: at the new `maxScrollRow=48` (was 46), BULL1 hex(25,52) now
+renders at `y=265` (matching the original hand-model prediction exactly) and
+hex(26,52) at `y=235` — both comfortably above the bar. `--screenshot`
+confirms the previously-missing segment now renders, and the WHOLE line
+(re-screenshotted end to end, col0-28) reads as one continuous diagonal
+stroke with regular crosstie ticks, matching oracle 25's own "BULL RUN
+(MANASSAS JUNCTION)" capture. Roads/rivers/bridges re-screenshotted at the
+default at-start view (unchanged code path) still render fully connected —
+no regression. New tests (`camera_test.cpp`): `maxScrollCol/Row are
+CODE-EXACT mapDimension-minus-halfSpan` (pins the formula directly against
+BULL1's own 80x55 dimensions) and `bottom-edge map content scrolls fully
+above the HUD bar at max scroll` (the literal regression pin for the bug:
+hex(25,52) must land with its cell bottom `<= 365` at max scroll — this
+test FAILS against the pre-fix code, confirmed before committing the fix).
+Full plain `ctest` green (438/438 — 436 baseline + 2 new) after this commit.
+
+**Residual, not fixed this task, flagged**: the single ODD-column hex at the
+map's absolute last row (BULL1 hex(27,54), the rail line's own final hex)
+still lands a little inside the bar band (`y=385`) even at the corrected max
+scroll — the `+30` odd-column stagger eats into the `ceil()`'s rounding
+margin for that one specific worst-case cell. This is a much smaller residual
+(one hex, partially clipped, vs. the prior multi-hex full gap) and may
+match the original's own behavior at the literal map edge rather than being
+a further port bug — not chased further this task.

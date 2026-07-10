@@ -135,22 +135,18 @@ void BattleScreen::centerCameraOnFirstPlayerUnit() {
     const UnitRecord& u = model_.set.roster.units[*idx];
     // FUN_004b7660 (battlefield.md "CAMERA CENTRING -- PARTIAL", Task 13
     // pin): scrollTo(col - halfSpanX/2, row - halfSpanY/2). halfSpanX/Y are
-    // render_ClampViewport's (0049fde0) own DYNAMIC per-viewport-state
-    // formula (ceil((borderPx+extentX)/kXPitch), ceil((borderPx+extentY)/
-    // (kYHalf*2))); the notes' own arithmetic evaluates that formula at the
-    // battle-open window state's fixed inputs and gets a CONSTANT 13/7 --
-    // this port has no other viewport state that would change it (Stage 5
-    // never re-derives half-spans for a resized/zoomed window), so the
-    // constant is safe to port directly rather than re-implementing the
-    // dynamic formula for a single call site. NOTE (left intentionally,
+    // Camera::kHalfSpanX/Y (camera.h's own citation: render_ClampViewport's
+    // 0049fde0 dynamic per-viewport-state formula, evaluated at the battle-
+    // open window state's fixed inputs, disassembly-confirmed Round-3 Item 3)
+    // -- shared with Camera's own max-scroll clamp, not a second, locally
+    // duplicated copy of the same two constants. NOTE (left intentionally,
     // per the live-session flag): applying this exact formula to BULL1's
     // unit 1003 (61,34) scrolls to (55,31), which does NOT reproduce
     // 13-battle-hud-selected-unit.png's "Lookout Hill" (68,46) framing --
     // that capture-vs-formula mismatch is UNRESOLVED and queued for the
     // live session (battlefield.md), not something this fix guesses around.
-    constexpr int kHalfSpanX = 13, kHalfSpanY = 7;
-    camera_->scrollTo(HexGeometry::colOf(u.hexId) - (kHalfSpanX / 2),
-                      HexGeometry::rowOf(u.hexId) - (kHalfSpanY / 2));
+    camera_->scrollTo(HexGeometry::colOf(u.hexId) - (Camera::kHalfSpanX / 2),
+                      HexGeometry::rowOf(u.hexId) - (Camera::kHalfSpanY / 2));
 }
 
 void BattleScreen::selectFirstPlayerUnit() {

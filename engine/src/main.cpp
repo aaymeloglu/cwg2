@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "assets/lbm.h"
@@ -39,6 +40,7 @@ using cwg2::AppContext;
 using cwg2::BattleModel;
 using cwg2::BattleScreen;
 using cwg2::BriefingScreen;
+using cwg2::Camera;
 using cwg2::Color;
 using cwg2::FontAtlas;
 using cwg2::GameDataPaths;
@@ -117,6 +119,23 @@ std::string resolveScreenshotArg(int argc, char** argv) {
     return {};
 }
 
+// --scroll col,row: dev-only override for --screenshot mode (Round-3 Item 3,
+// rail render-debug) -- moves the camera to an arbitrary hex before the dump,
+// since the normal auto-select camera-centering only ever lands on the
+// selected unit's own hex and most of the map is otherwise unreachable from
+// this headless flag alone. nullopt if not given or malformed.
+std::optional<std::pair<int, int>> resolveScrollArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--scroll") != 0 || i + 1 >= argc) continue;
+        const std::string arg = argv[i + 1];
+        const size_t comma = arg.find(',');
+        if (comma == std::string::npos) return std::nullopt;
+        return std::make_pair(std::atoi(arg.substr(0, comma).c_str()),
+                              std::atoi(arg.substr(comma + 1).c_str()));
+    }
+    return std::nullopt;
+}
+
 // Dumps fb through the master palette as a binary PPM (P6) -- no SDL surface
 // needed, so --screenshot mode never has to touch SDL at all (see its own
 // call site: the whole point is running in environments with no real display,
@@ -145,7 +164,8 @@ void writePpm(const IndexedFramebuffer& fb, const std::string& path) {
 // the framebuffer. Exits 0 on success so it's script-friendly (a CI
 // self-check, or an agent's own fidelity-review loop) without ever opening a
 // window.
-int runScreenshotMode(const fs::path& root, BattleModel model, const std::string& outPath) {
+int runScreenshotMode(const fs::path& root, BattleModel model, const std::string& outPath,
+                      std::optional<std::pair<int, int>> scroll = std::nullopt) {
     AppContext ctx;
     ctx.paths = GameDataPaths{root};
 
@@ -174,6 +194,15 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
     // (notice.h: "Escape/Enter/Space close the box") -- this is what selects
     // the player's first at-start unit and fills the HUD panel/minimap dots.
     screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+
+    // --scroll dev override (Round-3 Item 3): applied AFTER the auto-select's
+    // own camera-centering above, so it sticks for the settle-frame renders
+    // below rather than being immediately overwritten.
+    if (scroll) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current())) {
+            if (Camera* cam = battle->devCamera()) cam->scrollTo(scroll->first, scroll->second);
+        }
+    }
 
     IndexedFramebuffer fb;
     // A few settle frames (enter()'s own camera-centering already happened,
@@ -308,7 +337,8 @@ int main(int argc, char** argv) {
             return 2;
         }
         try {
-            return runScreenshotMode(root, std::move(*pendingBattle), screenshotPath);
+            return runScreenshotMode(root, std::move(*pendingBattle), screenshotPath,
+                                     resolveScrollArg(argc, argv));
         } catch (const std::exception& e) {
             std::fprintf(stderr, "fatal: %s\n", e.what());
             return 1;

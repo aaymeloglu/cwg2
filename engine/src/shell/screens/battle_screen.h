@@ -55,6 +55,11 @@ public:
     bool turnModalOpen() const { return turnModal_ != nullptr; }
     const Camera* camera() const { return camera_ ? &*camera_ : nullptr; }
     const BattleHud& hud() const { return hud_; }
+    // Dev/debug seam (Round-3 Item 3, rail render-debug): lets main.cpp's
+    // --scroll flag move the camera to an arbitrary hex before a --screenshot
+    // dump, since the normal camera-centering logic only ever lands on the
+    // selected unit's own hex. No gameplay path calls this.
+    Camera* devCamera() { return camera_ ? &*camera_ : nullptr; }
 
 private:
     // Index into model_.set.roster.units of the unit FUN_00449cb0
