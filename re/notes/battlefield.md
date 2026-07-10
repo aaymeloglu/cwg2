@@ -1788,6 +1788,177 @@ on-screen scroll position** (or via `--scroll`/`--screenshot` directly) so a
 precise hex can be diffed — this investigation could not localize it from
 the image alone.
 
+## Round-5 dynamic trace (Stage 5, 2026-07-10): lldb watchpoint/memory-dump session against the real Wine oracle
+
+Live dynamic trace using `lldb` attached to the actual `Cwg2.exe` process
+running under `~/.wine-cwg2-whq` (native x86_64 WineHQ "Wine Stable" build
+under Rosetta 2 — **not** the GPTK/`wine64` prefix a stale brief pointed at;
+`~/.wine-cwg2` was never GamePath-fixed and hasn't been touched since
+2026-07-05, `~/.wine-cwg2-whq` is the one every prior successful oracle
+capture in this doc actually used). Andy at the keyboard for scenario
+navigation; all memory access read-only or watchpoint-based, no engine/build
+files touched.
+
+### Target 1 — "deployment pass" hypothesis: REFUTED, with full-roster proof
+
+Round-3/4's "HQ auto-deploy"/"general scenario-start deployment pass"
+theory (this doc, above) is **wrong**. There is no relocation writer to find
+because nothing gets relocated.
+
+**Method**: computed `g_UnitDataTable` (`007d0fc0`, confirmed `void*` — a
+real pointer needing dereference, NULL until scenario load) record index for
+unit 1003 correctly this time: **array index 22, not 3** — the naive
+`id-1000` guess is wrong because `BULL1.UDT`'s file order lists the 19 Union
+units (ids 2000-2018) first, *then* the 24 Confederate units (ids
+1000-1023); verified directly against the tab-delimited `.UDT` file, not
+guessed. Record-22 cross-check against the file (hexId=6134, men=43,
+origMen=43, side=0, leaderId=1000) matched exactly, confirming the base
+pointer and stride (`0xf8`) once the roster populated (still NULL at the
+briefing screen — the actual `.UDT` load happens at the START-click
+transition, not the briefing overlay, correcting an implicit assumption in
+the original brief).
+
+At the pristine post-turn-1-modal-OK moment (same "P.G.T.
+Beauregard/Potomac Army" boot-18/31 selection oracle captures 13/23
+documented), **dumped the entire live 43-record roster table and diffed
+every unit's live `+0x8c` hexId against `BULL1.UDT`'s raw field-12 value.
+Zero mismatches, all 43 units.** The camera/minimap at this moment sits over
+~(61,34)/"Bull Run (Manassas Junction), VA." — Beauregard's historically
+correct HQ position — not "Lookout Hill." Re-ran the same click-through on
+the historical `BULL2H`-family Bull Run scenario afterward; same result
+pattern (roster loads raw, no relocation).
+
+**This means Round-3/4's "Lookout Hill (68,46)" conclusion was a
+measurement error, not real engine behavior.** Best explanation: the
+`13-*.png`/`23-*.png`/`26-*.png` oracle captures that grounded that
+conclusion were probably not actually pristine turn-1 frames — most likely
+captured after Andy had already played some turns/moved units during that
+manual session, which fully explains both the single-unit "relocation" *and*
+Round-4's wide minimap-dot-spread finding (accumulated turn-by-turn moves
+over a real play session, not a load-time algorithm). No file/session
+timestamp exists to confirm this retroactively; it is the only hypothesis
+consistent with a 43/43 zero-mismatch fresh-boot diff.
+
+**Port implication: NO CHANGE NEEDED.** `roster.cpp:53`'s raw `.UDT` hexId
+load (no relocation) is already correct. This closes the "HQ
+auto-deploy"/"general deployment" backlog item as a non-issue, not a missing
+feature. `BattleScreen::centerCameraOnFirstPlayerUnit()` and the minimap dot
+draw both already consume `u.hexId` as-is, which is exactly right.
+
+### Targets 2/3 — figurine sheet (`DAT_00582120`) / outline chrome
+(`DAT_005f4e90`, `g_UiOverlaySpriteRecords` `005812f0`): addressing
+mechanism PINNED, source `.lbm` still unidentified, art partially recovered
+
+**The "zero static writer" dead end is now mechanistically explained, not
+just re-confirmed.** Both families use the same `sprite_PutSprite` record
+layout (`base+idx*0x24`), but the **`pixels@+0x20` field is not a pointer to
+an isolated per-sprite buffer** — dumping the live records showed
+consecutive same-row entries only tens of bytes apart in address, which is
+impossible for independent `w*h`-sized allocations. Solving for it: for
+*every* populated record in both families,
+
+```
+pixels = sheet_base + y*640 + x
+```
+
+fits exactly (`y`/`x` = the record's own registered source-rect fields,
+confirmed via two independent same-row and cross-row deltas per family, zero
+error). Each family has its **own** `sheet_base` (different heap addresses —
+`0x016b4078` for the outline family, `0x01669070` for the figurine family in
+this run), consistent with the family-specific "count" fields already
+static-pinned (`FUN_00454970`/`FUN_00455ce0`, 6 outline records, in-line
+with round-4's Item 3 finding). **This is why no literal address was ever
+findable by static analysis**: the writer doesn't embed a constant `pixels`
+value anywhere — it computes `sheet_base + y*640 + x` against a
+runtime-allocated `sheet_base` (same class of fact as `g_UnitDataTable`'s own
+pointer), exactly matching round-3's own prediction ("(b) the address is
+this build's deterministic, but not compile-time-constant, return value of
+the game's own allocator"). 640 is a real, meaningful stride here, not a
+coincidence — it's the same width as every full-screen `.lbm` asset in this
+game's library (all ~170 of them are 640×480), consistent with these being
+crops out of a full-canvas source sheet decoded once into a 640-wide
+runtime buffer, not a purpose-built icon atlas.
+
+**First read attempt was wrong and produced garbage images** — fetched only
+`w*h` contiguous bytes per record (treating the per-record width as the true
+row stride), which for a 640-wide sheet slices diagonally across unrelated
+rows. The resulting PNGs looked like diagonal-shifting horizontal bands, not
+recognizable art (visible in the outline family's render — obviously wrong
+once viewed at full zoom). **Retracting an earlier in-session claim**: the
+first-pass figurine-family render *appeared* to show recognizable
+blue-uniformed Union soldier figures, but the same stride math applies there
+too (verified: `dy=53` row jump in the figurine records' `pixels` deltas
+fits `640*53` exactly, not `20*53`) — that render used the same undersized,
+wrongly-strided fetch and its apparent coherence was very likely
+coincidental/confirmation bias, not a real decode. **No figurine art has
+been correctly recovered yet.**
+
+**Partial correct recovery, outline family only**: the already-captured
+bytes for the outline records are genuine correctly-addressed sheet memory,
+just organized wrong — re-mapped each already-downloaded byte to its true
+`(sheet_base + y*640 + x)` position (no further live access needed) and
+recovered whatever partial rows fit inside the original undersized fetch.
+Record index 4 — `DAT_005f4e90`'s own "full-zoom hex-outline base"
+(registered source rect `(290,137,71×61)`, round-4 Item 3's own citation) —
+**shows a real, hollow, gold/tan-colored hex-ring TOP VERTEX** in the
+recovered rows (7 of 61 rows recovered; palette indices cluster tightly at
+~198-207, a warm gold tone, not colorkey/index-0). This is the first
+positive visual confirmation that this record family is genuinely hex-ring
+art and not a red herring — round-4's Item 3 had stopped at "NOT confidently
+pinned" without ever seeing actual pixels. Indices 0/1 (the two ~70×60
+records presumed to be "blue at-rest"/"white selected" per the
+`-4`/`-1`-from-base frame-offset citation) show nothing in their own
+recovered top rows — consistent with their ring's visible stroke simply
+starting lower in a taller/differently-cropped frame, not evidence against
+them.
+
+**Source `.lbm` search, offline (no live access needed for this part)**:
+wrote a from-scratch IFF/ILBM `BODY` PackBits decompressor (existing
+`dump_to_png.py`/scratch tooling only had `CMAP` parsing) and checked the
+registered `(290,137,71×61)` rect against every candidate this doc hadn't
+already ruled out. Round-4's Item 3 already eliminated `MAPBITS.LBM` (solid
+hex fill at index 1, not a ring), `SCRNPART.LBM`, and `MASK0-4.LBM`. This
+pass additionally checked the full **`HEX1-18.LBM`/`NHEX1-18.LBM` family
+(36 files, never mentioned as checked in round-4)** — the name looked like
+the obvious missed lead. **None match**: several (`HEX9/10/13/15/16` and
+`NHEX` siblings) do have thin gold-toned content at this exact crop, but
+it's decorative insignia/wreath/chevron shapes, not a hex-ring outline —
+ruled out on shape, not just absence. **Source file still not identified.**
+Per this doc's own standing "do not guess" discipline, not chasing further
+candidates blind — the reliable path from here is a live re-dump with
+correctly-sized fetches (below), not more static file-by-file guessing.
+
+**Session stability note, for whoever runs this next**: two "crashes" Andy
+saw were not real crashes — an `lldb` session left blocked on `continue`
+after arming hardware watchpoints (none of which ever fired) leaves the
+target process genuinely stopped/frozen under `ptrace`, which looks exactly
+like a hang/crash from the game-window side; force-killing the debugger
+process brings the tracee down with it. Switching to short, bounded
+read-only attach/detach cycles (single batch of `memory read --outfile
+... --binary`, no `continue`, no watchpoints) was completely stable across
+several cycles. One further process exit happened while this session was
+doing pure local (no live access) analysis — not caused by this trace: most
+likely Andy's own concurrent play-session actions (he had a left-click-order
+experiment queued).
+
+**Concrete next step**: a single short, low-risk, read-only attach that
+fetches properly-sized buffers — `(h-1)*640 + w` bytes per record (or
+simpler, one bulk contiguous dump per family spanning the full registered
+y-range, ~65 rows × 640 for outline, ~240 rows × 640 for figurine) — using
+the now-confirmed `sheet_base + y*640 + x` formula, would fully recover both
+families' real art in one pass. **Even without ever identifying the source
+`.lbm` filename, the extracted pixel buffers are directly usable as
+shippable port assets** (per the standing fallback: unpinned source +
+recovered pixels is still a pinnable, usable result, not a dead end).
+`sheet_base` is per-run/per-allocation and must be re-derived each session
+(same same-row/cross-row delta method above) — it is not a fixed address to
+hardcode.
+
+Commit: this note only (no engine/build changes — outside this trace's
+scope per the coordinating brief).
+Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NsQwD21HomARNd4nqV7WUA
+
 **Commits**: this note only (`re(battle): battlefield.md — axis/orientation
 re-audit, transpose hypothesis refuted; minimap unit-spread reframes
 HQ-deploy as general, not HQ-specific; road-misalignment root cause not
