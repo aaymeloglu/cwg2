@@ -1,0 +1,246 @@
+# CWG2 Stage 6 — Core Gameplay: Design
+
+**Date:** 2026-07-10
+**Status:** Approved pending user review
+**Parent:** [2026-07-04-cwg2-mac-port-design.md](2026-07-04-cwg2-mac-port-design.md) — stage 6 of 9
+**Branch:** `stage6-core-gameplay` (off main @ 20c96b3, Stage 5 = PR #5 merged)
+
+## Goal
+
+Parent-spec deliverable: *"Complete playable battle: turns, orders, movement,
+combat, morale — math ported from decompilation."* Point the engine at any
+scenario and play it start to finish: issue orders, resolve combat with the
+original's formulas, advance turns through both side halves, reach a battle
+end, and read the after-action losses report. Hotseat (human plays both
+sides); AI is Stage 7. This completes the game loop: title → select →
+briefing → battle → report → select.
+
+## Decisions made in brainstorming
+
+1. **Play mode = hotseat both sides.** The full two-half turn machinery
+   (phases 0x3a0/0x3a1) runs for real, with the human in both seats. Stage 7's
+   AI replaces one seat behind the same interface; nothing else moves.
+2. **Battle end is in scope, in full.** Turn-limit and whatever early-out
+   conditions the original has, VP-hex capture as live state, victory
+   evaluation, and the after-action CONFEDERATE/UNION LOSSES report
+   (state.md's 19-head-function writer), then return to scenario select.
+3. **Order inventory = everything the original's battle UI offers.** Whatever
+   the RE-prep pass finds behind the left-click gesture lane and the button
+   strip (expected family: move, attack/bombard, dig-in, mount/dismount,
+   undo, end turn). No "core subset" cut.
+4. **Math fidelity = exact formulas, own RNG.** Every FORMULA.C float
+   constant is extracted instruction-verified and ported exactly; the PRNG
+   itself is our own generator behind a seam. This is a deliberate deviation
+   from the parent spec's "original PRNG ported in Stage 6" line — Andy's
+   call: roll-for-roll oracle comparison isn't practically achievable anyway,
+   and a clean injected RNG keeps deterministic tests. Roll *sites and
+   semantics* stay faithful (we roll where the original rolls; the
+   `g_fixed_random` (`004fdc2c`) force-100 override is ported as the
+   deterministic-test hook). Documented as the one math deviation.
+5. **Stage 5 backlog riding along:** the "ammo" panel number (it IS a live
+   firepower estimate — a combat-lane feature by construction), the org
+   big-star display trigger (prime suspect: the order lane; resolve in
+   RE-prep, wire or close), and the battle menu bar (mechanism already
+   pinned; make it real). **Parked:** the deferred-art pass (figurine cards,
+   strength-badge gold plate, mode-icon art, Union flag, VP flag sheet — no
+   gameplay dependency; Stage 9 polish) and the dynamic-trace leftovers
+   (figurine-sheet `.lbm` provenance, default-viewpoint storage field).
+6. **Architecture = approach A: battle-state struct mirroring the on-board
+   layout.** At battle start, build a mutable `BattleUnit` per placed unit
+   from the immutable roster — exactly what the original's setup pass does
+   (`g_UnitBattleData`, 0xc8 stride, distinct from the 0xf8 loader roster).
+   Combat/movement/turn code operate on it; gamedata stays a pure parsing
+   layer. Rejected: mutating `UnitRecord` in place (pollutes the parser
+   layer, breaks shard-offset citation mapping, and Stage 8 save/campaign
+   needs the pristine roster) and an accessor facade over the roster (same
+   layering problem plus indirection that makes citation review worse).
+7. **Porting principle (Andy's rule):** where the original's code is already
+   clean, decomposed, and testable, port it literally; where a cleaner,
+   more structured implementation produces the same combat outcome, prefer
+   that. The CR_* pipeline is the literal case (it is already atomic named
+   steps); global-soup plumbing (e.g. `g_CombatAborted`) gets restructured
+   into explicit parameters/flags.
+8. **Only the Combat.c engine is ported.** combatrl.c (the DRL/networked
+   twin) is out of scope with multiplayer, and per combat.md's data-plumbing
+   hazard the two engines' layouts are never merged.
+
+## Ground truth this design rests on
+
+- **Combat pipeline fully mapped** (re/notes/combat.md):
+  `combat_DoTheCombat` (`00421200`) sequences atomic CR_* steps via
+  `combat_DoCombatRule` (`00422210`), branching on `g_CombatType`
+  (`004ee800`, 1..0xe): legality gate (`004205c0`) → setup → move-up →
+  defender selection → firepower (`00425c30`/`00426c90`) or HTHCF melee
+  variant (`00425a30`/`00426d90`) → take-effect casualties (`004231c0`) →
+  morale retreat/flee (`00425f80`) → surrender/desertion
+  (`00426b40`/`00426a10`) → leader death (`00423af0`) → morale updates →
+  retreat resolution (`004207f0`/`00420c10`).
+- **Both formulas pinned in shape** (combat.md): firepower = class-dispatched
+  (`004c6240` → `004c65a0`/`004c6970`/`004ca010`/`004ca250`), supply-gated,
+  a product of stat factors (leaderInfl + exp + quality + morale,
+  weaponPower, terrainCover, organization, health, numMen); casualties =
+  `pct = (fp − cover·8·fp·k1)/(defStrength·k2)`, clamped, rand-modulated,
+  capped at origMen. Exact float constants
+  (`_DAT_004ea080/088/6e8/700/708/710` + FORMULA.C interiors
+  `004c78a0`/`004c7b10`) are NOT yet extracted — RE-prep owns them.
+- **On-board unit struct offsets tabled** (combat.md): side +0x00, class
+  +0x08, weaponIdx +0x40, leaderIdx +0x42, hex +0x50, flags +0x54 (bit4
+  fired, 0x40 dug-in), men +0x5e, exp/quality/health/org/morale +0x60..64,
+  supply +0x68, mounted-ish +0x91. The five-stat cluster originates in
+  `.UDT` columns 7-11.
+- **Terrain cover source pinned**: hex terrain grid → UNITTYPE record +0x27
+  (natural) / +0x2e (dug-in) — the `cover` operand.
+- **Loss accumulators mapped, three distinct sets** (combat.md): per-attack
+  role totals (`g_AttackerCasualties`/`g_DefenderCasualties`), per-side
+  battle totals with a killed/wounded split (assignment unpinned — RE-prep),
+  per-side elimination tallies. These feed the after-action report.
+- **"Ammo" number reframed** (battlefield.md round 2): a live firepower
+  estimate (`FUN_00465df0`/`00465b50`) = strength-badge base
+  (`FUN_00475180`, already ported) × weapon range (+0x5c) × terrain/distance
+  factor (`FUN_004664c0`, sub-formula not yet decoded — RE-prep) × mounted
+  mod, clamped [0,99], gated on runtime flag +0x9c. Leaders/HQ show 0.
+- **RNG streams identified** (rng.md): `00486aa0` = game/combat stream,
+  `004df000` = per-command-reseeded utility stream; call-site inventory for
+  the combat lane is in combat.md.
+- **Menu bar mechanism complete** (battlefield.md rounds 4-5):
+  `DAT_005f4de8` = menu-bar y-offset (`FUN_004d2d10`, −SM_CYMENU when
+  hidden); real menu tree File / Game Controls / Display / Officer's
+  Reports / Reports / Help visible in oracle 30. `0x3dd` =
+  mid-battle Reinforcements Report (REINFRPT.LBM, `ui_GeneralsWndProc`).
+- **Turn/phase lane located but not annotated** (state.md): phases
+  0x3a0/0x3a1 side halves, transition graph, `main_IdleTick` fan-out —
+  the RE-prep task annotates this lane to Task-2-of-Stage-5 depth.
+- **Stage 5 leftovers this stage inherits**: turn modal always shows
+  `playerSide` (must become current side); org-star gate uses
+  `model.playerSide` as the "current player" proxy (correct only because
+  Stage 5 had no turns); `MapBitsSet::orgMarkerSelected()` cell pinned but
+  display trigger unknown; VP polarity conflict (`00451ea0` fires on CLEAR
+  capture bits vs battlefield.md's side-owned reading); occupancy hard-cap
+  2 at load (`00405ff0`) unported; cursor sword/hand shape table unpinned.
+
+## Architecture
+
+New library **`engine/src/rules/`** (`cwg2_rules`): pure game logic — no
+SDL, no rendering, no UI includes. Depends only on `gamedata/`. Consumed by
+`battle/` (rendering) and `shell/`. Headless-testable throughout, like
+Stage 5's SDL-free `BattleScreen`.
+
+| Component | Contents | Original counterpart |
+|---|---|---|
+| `battle_state.{h,cpp}` | `BattleUnit` (side, class, weaponIdx, leaderIdx, hex, facing, men, exp/quality/health/org/morale, supply, MP, flags fired/dug-in/mounted) + `BattleState` (units, current side, turn index, VP ownership, loss accumulators). Built once by `buildBattleState(const ScenarioSet&)`. Fields carry shard-offset citations. | `g_UnitBattleData` + setup pass |
+| `rng.h` | Injected RNG seam: own generator + fixed-roll override | `00486aa0`, `g_fixed_random` |
+| `formula.{h,cpp}` | FORMULA.C math with exact extracted constants: firepower dispatch, HTHCF, casualty %, retreat math | `004c5e40`+ |
+| `combat.{h,cpp}` | `CombatResolver`: one method per CR_* step, sequencing table per `g_CombatType` family, explicit defender loop + abort flag | `combat_DoTheCombat`/`DoCombatRule` |
+| `movement.{h,cpp}` | MP costs per terrain/class, legal destinations, move execution (details from RE-prep) | movement lane |
+| `turn.{h,cpp}` | Side halves, turn advance, per-turn resets (fired/MP), day/night, reinforcement arrivals (`arrivalTurn > 0` activates; entry placement + stacking cap per RE-prep), end-condition + victory evaluation | turn dispatch lane |
+| `fire_estimate.{h,cpp}` | The panel "ammo" number, reusing `formula.h` terms | `FUN_00465df0`/`00465b50` |
+
+**Data flow:** `ScenarioSet` immutable → `buildBattleState` copies once →
+`BattleState` is the single mutable authority for the battle → renderer/HUD
+read `BattleUnit`s (an early refactor task re-points Stage 5's
+roster-reading `BattleModel`) → UI gestures become order requests →
+`rules/` validates and mutates or returns a rejection reason for the
+message strip → turn controller advances → end condition → report screen →
+shell.
+
+## Turn machinery & orders
+
+- A turn = two side halves (0x3a0/0x3a1 mirror). Each half: turn-start
+  modal for the **current** side's commander (fixing the Stage 5
+  playerSide-only flag), auto-select of that side's first unit (pinned
+  `00449cb0` scan), order issuing, end-turn hands over. After the second
+  half: turn++, schedule day/night flip, fired/MP resets, reinforcements
+  placed. `BattleState::currentSide` replaces every Stage 5 `playerSide`
+  proxy (button-strip layout, org-star gate, panels).
+- **Left-click = orders** (lane reserved in Stage 5); right-click selection
+  unchanged. The exact gesture grammar, order dispatch, and mode-icon
+  behavior are pinned by RE-prep before implementation.
+- **Order legality lives in `rules/`; the UI is dumb.** Rejections come
+  back as reason strings for the message strip (matching the original's
+  hints where captured).
+- **Button strip goes live**: end-turn and undo are in scope; zoom
+  (half-zoom) stays deferred with its Stage 5 art gap; flag slot per
+  RE-prep findings. Undo semantics per the original (pinned, not assumed).
+- Cursor/mode feedback per hover/legality; RE-prep gets a bounded attempt
+  at the cursor shape-id table (Stage 5 residual); placeholders stay if
+  unpinned.
+- Big-star trigger resolved in RE-prep (order lane is the prime suspect);
+  wire if real, close with citation if not.
+
+## Combat resolution & math
+
+- `CombatResolver` ports the CR_* sequence literally (it is already clean
+  atomic steps); global plumbing becomes explicit parameters. Each step
+  unit-testable with fixed RNG.
+- `formula.{h,cpp}` ports both formulas with **instruction-verified
+  constants** (RE-prep FPU pass; spec reviewer re-derives every constant
+  independently — the Stage 5 discipline that caught the strength-badge
+  origMen swap).
+- Supply gate, terrain cover (natural vs dug-in), mounted/dismounted
+  modifier, leader influence, and the five-stat cluster all flow from
+  already-pinned sources (tables above).
+- Morale consequences: retreat/flee/stand-fast, retreat-hex resolution
+  (−1/−3 destroyed paths), surrender/desertion, leader-death roll +
+  pinned effect, per-unit and per-side morale updates.
+- All three loss-accumulator sets kept distinct; killed-vs-wounded split
+  pinned in RE-prep.
+- `fire_estimate` replaces the Stage 5 placeholder; `FUN_004664c0`'s
+  terrain/distance sub-formula decoded to full rigor in RE-prep.
+
+## Battle end, reports, menu bar
+
+- End conditions: turn limit (`battleTurnCount`, already ported) + the
+  original's early-outs (RE-prep pins the end-check lane). VP-hex capture
+  becomes live state and settles the VP polarity conflict with mechanics.
+- Victory evaluation per the original's grading (inputs: VP ownership +
+  per-side accumulators; RE-prep pins the formula).
+- After-action losses report per state.md's 19-head-function writer:
+  field list, backdrop `.LBM`, and layout pinned RE-first (the Task 10.5
+  briefing pattern). Flow: end → report → scenario select.
+- Menu bar: in-engine drawn menu bar with the pinned tree; toggle shifts
+  content by menu height per the pinned `DAT_005f4de8` mechanism. Entries
+  whose features exist by end of Stage 6 get wired (quit, end turn,
+  display toggles like show-VP `DAT_005f4e4c`, Reinforcements Report
+  `0x3dd` if cheap, report views reusing after-action data); the rest
+  render greyed-inert with citation comments. Exact tree + original's
+  greying pinned in RE-prep.
+
+## Error handling
+
+- `rules/` never throws during play: illegal orders are rejected with
+  reasons; formula inputs are clamped where the original clamps.
+- Loaders unchanged: fail loudly with file/offset/expected-vs-found.
+- Engine-level asset errors surface as in-engine dialogs per parent spec.
+
+## Testing
+
+- **Unit:** per-CR-step tests with fixed RNG; formula tests with
+  hand-computed vectors from the extracted constants; movement-cost,
+  turn-advance, reinforcement, VP-capture, and end-condition tests.
+- **Corpus:** integration battle on BULL1 — scripted order sequence with
+  seeded RNG produces a deterministic, asserted outcome; all-scenario
+  load-to-battle-state smoke.
+- **UI:** `--screenshot` self-verification for every visual change
+  (eyeball before claiming it works); new dev flags as needed.
+- **Oracle:** qualitative spot-checks (same fixed setup, outcome ranges and
+  rule behavior — legality, retreat targets, report fields), not
+  roll-for-roll equality (own RNG). Live sessions with Andy at the
+  keyboard; lldb read-only after load, never watchpoints.
+- **Gates before PR:** build + plain ctest (440 baseline grows),
+  LintAnnotations, CheckCoverage --strict ×2, re/scripts unittests,
+  clean tree.
+
+## Workflow (proven Stages 3-5)
+
+Plan via superpowers:writing-plans, executed subagent-driven: **Task 1 =
+RE-prep** annotating the turn/order/combat/movement lanes and closing the
+named gaps (FORMULA.C constants, `g_CombatType` meanings, killed/wounded
+split, gesture grammar, undo semantics, end-check + victory lane, report
+writer fields, menu tree, big-star trigger, `FUN_004664c0`, cursor table
+bounded attempt) before any implementation. Fresh implementer per task;
+two-stage review (spec reviewer independently re-verifies every shard/data
+claim; then quality reviewer enforcing Andy's standing directive — DRY,
+simple, reused, convolution treated as a bug-fixing tax); polish until
+APPROVE; commit per task; PR at the end for Andy's
+merge. Live progress memory file updated after every task closure. Main
+thread on Fable, coordination only; subagents on sonnet.
