@@ -103,3 +103,88 @@ TEST_CASE("a tile id whose row references an unloaded/out-of-range page yields n
 
     REQUIRE_FALSE(ts.cellForTileId(9).has_value());
 }
+
+// --- minimapCellForTileId: the minimap's own third (3px/hex) extraction ---
+
+TEST_CASE("minimapCellForTileId: 3x3 cell rect, addressed like cellForTileId but at kMinimapCellPx") {
+    TileInfoTable t = miniTable();
+    IndexedImage sheet;
+    sheet.width = 640;
+    sheet.height = 480;
+    sheet.pixels.assign(640 * 480, 0);
+    // Fill cell (4,0)'s whole 70x60 body with one distinct index so every
+    // possible center sample lands on it, regardless of the exact formula.
+    for (int y = 0; y < 60; ++y)
+        for (int x = 280; x < 350; ++x) sheet.pixels[size_t(y) * 640 + size_t(x)] = 77;
+
+    std::vector<IndexedImage> pages;
+    pages.push_back(std::move(sheet));
+    TileSet ts = TileSet::forTest(t, std::move(pages));
+
+    auto c = ts.minimapCellForTileId(5);  // id 5 -> page 0, cellX 4, cellY 0
+    REQUIRE(c.has_value());
+    CHECK(c->w == TileSet::kMinimapCellPx);
+    CHECK(c->h == TileSet::kMinimapCellPx);
+    CHECK(c->srcX == 4 * TileSet::kMinimapCellPx);
+    CHECK(c->srcY == 0 * TileSet::kMinimapCellPx);
+    for (int y = c->srcY; y < c->srcY + c->h; ++y)
+        for (int x = c->srcX; x < c->srcX + c->w; ++x)
+            CHECK(c->sheet->pixels[size_t(y) * size_t(c->sheet->width) + size_t(x)] == 77);
+    REQUIRE_FALSE(ts.minimapCellForTileId(999).has_value());
+}
+
+TEST_CASE("minimapCellForTileId: nearest-center-pixel sample, not an average across the source cell") {
+    // Split cell (0,1)'s 70x60 body into a left/right half with two DIFFERENT
+    // indices. If the downsample averaged (impossible for palette indices
+    // anyway) or sampled the wrong point, this would show a blended or
+    // uniform result; nearest-center-pixel instead shows each output column
+    // picking up whichever half its own sample point falls in.
+    TileInfoTable t = miniTable();
+    IndexedImage sheet;
+    sheet.width = 640;
+    sheet.height = 480;
+    sheet.pixels.assign(640 * 480, 0);
+    for (int y = 60; y < 120; ++y) {   // cell (0,1): x=0..69, y=60..119
+        for (int x = 0; x < 35; ++x) sheet.pixels[size_t(y) * 640 + size_t(x)] = 10;   // left half
+        for (int x = 35; x < 70; ++x) sheet.pixels[size_t(y) * 640 + size_t(x)] = 20;  // right half
+    }
+
+    std::vector<IndexedImage> pages;
+    pages.push_back(std::move(sheet));
+    TileSet ts = TileSet::forTest(t, std::move(pages));
+
+    auto c = ts.minimapCellForTileId(6);  // id 6 -> page 0, cellX 0, cellY 1
+    REQUIRE(c.has_value());
+    const IndexedImage& mini = *c->sheet;
+    const int w = mini.width;
+    // centerSample(i,3,70) = floor((i+0.5)*70/3) = 11, 35, 58 for i=0,1,2 --
+    // column 0 lands in the left half, columns 1-2 in the right half.
+    CHECK(mini.pixels[size_t(c->srcY) * size_t(w) + size_t(c->srcX) + 0] == 10);
+    CHECK(mini.pixels[size_t(c->srcY) * size_t(w) + size_t(c->srcX) + 1] == 20);
+    CHECK(mini.pixels[size_t(c->srcY) * size_t(w) + size_t(c->srcX) + 2] == 20);
+}
+
+TEST_CASE("minimapCellForTileId shares one decoded minimap sheet across ids on the same page") {
+    TileInfoTable t = miniTable();
+    IndexedImage sheet;
+    sheet.width = 640;
+    sheet.height = 480;
+    sheet.pixels.assign(640 * 480, 0);
+
+    std::vector<IndexedImage> pages;
+    pages.push_back(std::move(sheet));
+    TileSet ts = TileSet::forTest(t, std::move(pages));
+
+    auto a = ts.minimapCellForTileId(5);
+    auto b = ts.minimapCellForTileId(6);
+    REQUIRE(a.has_value());
+    REQUIRE(b.has_value());
+    CHECK(a->sheet == b->sheet);   // shared decode, no per-tile copy
+    CHECK((a->srcX != b->srcX || a->srcY != b->srcY));  // distinct cells
+
+    // minimapCellForTileId's own sheet is NOT the same object as
+    // cellForTileId's full-size sheet -- two independently cached tiers.
+    auto full = ts.cellForTileId(5);
+    REQUIRE(full.has_value());
+    CHECK(full->sheet != a->sheet);
+}
