@@ -2518,3 +2518,49 @@ extent is exactly 70x60 at the hex (last in-bounds pixel present, one past
 the right/bottom edge absent) — directly pins the invariant this
 investigation confirmed. Full plain `ctest` green (438/438, no new test
 cases — an existing one strengthened) after the change.
+
+### Item 2 — strength-badge ink: confirmed ALREADY CORRECT; the real gap is missing box art, not ink
+
+Re-investigated `battle_hud.cpp`'s "black+gold" strength-number ink against
+a fresh, direct pixel sample of `re/oracle/27-oracle-gettysburg-1.png`'s
+"951" and `re/oracle/23-oracle-post-ok-confederate.png`'s "31" (both
+oracle captures, not port screenshots) — **the digit ink is black, not
+pale/cream, in both.** A per-pixel histogram of a tight box around each
+badge finds pure `(0,0,0)` black as one of the two or three most common
+colors in every case (951: 240px; 31: 160px; boot "13": 132px), alongside
+a warm gold/cream highlight accent `(≈245,229,116)` baked into the glyph
+edges — the SAME two-tone ink family the code's own existing comment
+(`battle_hud.cpp`'s "Fidelity fix, live-session finding #4") already cites
+as sampled and confirmed against `12/13/17-*.png` for "18"/"31"/"781" in an
+earlier round. This round's fresh, independent sample (different oracle
+images, RGB-level not palette-index-level) reaches the same conclusion via
+a different method: **no ink change needed or made.**
+
+**What actually differs, and why the port screenshot reads as "wrong":**
+`port-r4-panel-numbers.png`'s "162"/"100" badges sit directly on the bare
+wood bar background with a flat gold OUTLINE (`battle_hud.cpp:700`'s
+`drawFrame(..., kInkGold)`), because that's genuinely all the code draws
+there today — the comment right above it already says so explicitly ("the
+surrounding frame ... stays gold" as "a deferred-art placeholder marker,
+not real box art"). The oracle's own badge is NOT a flat-filled box either:
+scanning a clean vertical strip through "31"'s frame
+(`re/oracle/23-oracle-post-ok-confederate.png`, x=424) shows a genuine
+BEVELED plate — a bright top highlight `(227,206,100)`, a two-tone gold
+body `(213,182,91)`/`(200,163,79)`, and a dark shadow edge fading through
+`(170,120,57)→(91,31,8)→(34,3,1)` before the wood resumes — real baked
+sprite art (light-top/dark-bottom emboss), not a solid fill and not a
+flat-color border either. Reproducing this convincingly would mean finding
+the actual source rect (almost certainly the same still-unlocated
+figurine-strip sprite sheet `battlefield.md`'s Task 11 pin already flags as
+deferred — "portrait/figurine/terrain-thumbnail art... frame-only
+placeholders"), not swapping one flat guess (gold outline) for another
+(gold fill + black outline). Guessing a fill color here risks the exact
+mistake Round-3 Item 4 (Union flag art) deliberately avoided: shipping a
+half-formed approximation of real, unlocated baked art.
+
+**Verdict: NOT an ink bug — no code change.** The badge's remaining
+"wrongness" is the pre-existing, already-documented missing box-art gap
+(Task 11 pin, `battle_hud.cpp`'s own "deferred-art placeholder" comment),
+not something this item's pixel samples justify fixing with a guess. Left
+as-is, matching the "don't guess" precedent. No test changes (no behavior
+changed); `ctest` unaffected.
