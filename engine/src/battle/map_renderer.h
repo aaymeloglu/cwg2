@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <memory>
 #include <optional>
 
@@ -23,30 +24,50 @@ namespace cwg2 {
 // 5), both drawn in the original from an UNNAMED UI-overlay sheet
 // (DAT_005f4e90, loaded by FUN_00454970) via sprite_PutSpriteClipped's
 // variable-size sprite-record mechanism — not render_DrawTileCell's fixed
-// grid every other CellRef source in this codebase uses. Neither that
-// sheet's source .lbm filename nor its real sprite-record geometry was
-// pinned this task (flagged in Task 2 as a Task 13 fidelity-pass follow-up).
-// This class is a deliberate placeholder: it exposes the same fixed
-// HexGeometry::kCellW x kCellH grid shape as everything else purely so
-// MapRenderer has something concrete to draw and test against today. Task 13
-// replaces both the geometry and the load path once the real sheet is
-// identified — the cell positions here are NOT pinned, only test-injectable
-// (forTest); there is deliberately no load() yet.
+// grid every other CellRef source in this codebase uses. That sheet's source
+// .lbm filename was never pinned (round-4 Item 3, re/notes/battlefield.md —
+// checked every plausible candidate), but its PIXELS were: a live memory
+// dump (round-5b, same doc) recovered the outline ring itself, a complete,
+// clean 71x61 hollow gold/tan hexagon (`DAT_005f4e90`'s own registered rect,
+// w/h = HexGeometry::kCellW/kCellH + 1 — one px larger than the ordinary
+// unit-art cell, presumably to hug the hex's own edge). The port can't ship
+// that gitignored dump as a runtime asset, so outline() now serves a
+// PROCEDURALLY GENERATED ring instead (generate(), map_renderer.cpp) —
+// traced from HexGeometry's own flat-top hex proportions (kXPitch/kCellW/
+// kCellH are already a flat-top-hex-consistent set: kXPitch ≈ 3/4*kCellW,
+// kCellH ≈ kCellW*sqrt(3)/2, the standard relations) and validated row-by-row
+// against the recovered dump — see generate()'s own citation for the exact
+// match rate. VP-flag art is UNCHANGED (still no sheet, still nullopt) —
+// unrelated to this fix, its own .lbm gap is untouched.
 class UnitChromeSet {
 public:
     enum class Outline { kBlueAtRest, kWhiteSelected, kRedSelectedEnemy };
 
+    // vpFlag()-only test seam (unchanged from before this task).
     static UnitChromeSet forTest(IndexedImage sheet);
+    // outline()-only test seam: a caller-supplied ring sheet, laid out at
+    // generate()'s own kOutlineCellW/H pitch (map_renderer.cpp) — used where
+    // a test wants to control the exact ring pixels (e.g. proving draw
+    // order) rather than exercising generate()'s real geometry.
+    static UnitChromeSet forTestOutline(IndexedImage sheet);
+    // The real, production ring art (Item 2): draws all three Outline states
+    // into a small generated sheet, coloured via nearestIndex against
+    // battlefield.md's directly-sampled oracle RGB triples (blue (0,0,245),
+    // white (255,255,255), red (234,51,35) — see map_renderer.cpp's own
+    // citation).
+    static UnitChromeSet generate(const std::array<Color, 256>& palette);
 
     // Friendly at-rest (blue) / friendly selected (white) / enemy selected
-    // (red) hex outline. Placeholder layout: cellX = 0/1/2, cellY = 0.
+    // (red) hex outline.
     std::optional<CellRef> outline(Outline kind) const;
     // VP/objective flag in the owning side's art. side in [0,2). Placeholder
-    // layout: cellX = 3+side, cellY = 0.
+    // layout: cellX = 3+side, cellY = 0. Still no source .lbm (unrelated gap,
+    // untouched by Item 2) — always nullopt outside of forTest().
     std::optional<CellRef> vpFlag(int side) const;
 
 private:
-    std::unique_ptr<IndexedImage> sheet_;
+    std::unique_ptr<IndexedImage> sheet_;         // vpFlag only
+    std::unique_ptr<IndexedImage> outlineSheet_;  // outline only (generate()/forTestOutline())
 };
 
 // The terrain compositor (Stage 5 Task 7): base tile -> up to 4 overlay tiles

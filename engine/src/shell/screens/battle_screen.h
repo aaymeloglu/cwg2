@@ -104,11 +104,11 @@ private:
     ModifierCells mods_;
     UnitSpriteSet sprites_;
     MapBitsSet mapBits_;
-    // No load() yet (the outline/VP-flag sheet .lbm is unpinned, DAT_005f4e90,
-    // Task 13) — default-constructed placeholder; UnitChromeSet::outline()/
-    // vpFlag() return nullopt with no sheet, so outlines/VP flags are simply
-    // absent until Task 13. Expected, documented in unit_chrome's own header
-    // (battle/map_renderer.h).
+    // Default-constructed here; enter() replaces this with
+    // UnitChromeSet::generate(ctx.palette.master()) once the live palette is
+    // known (Item 2 — see map_renderer.h's own citation). Outline art is
+    // real as of that fix; vpFlag() is a SEPARATE, still-unpinned gap
+    // (source .lbm never identified) and stays nullopt regardless.
     UnitChromeSet chrome_;
     SpreadTable unitTypes_;
     std::optional<Camera> camera_;

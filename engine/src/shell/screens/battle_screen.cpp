@@ -251,6 +251,12 @@ void BattleScreen::enter(AppContext& ctx) {
         mods_ = ModifierCells::load(ctx.paths, model_.night);
         sprites_ = UnitSpriteSet::load(ctx.paths);
         mapBits_ = MapBitsSet::load(ctx.paths, model_.night);
+        // Item 2 (hex-outline chrome): procedurally generated, not loaded --
+        // see map_renderer.h's UnitChromeSet citation. Palette-dependent
+        // (nearestIndex against the oracle-sampled ring colors), so this must
+        // come after ctx.palette.setMaster() above, same ordering constraint
+        // every nearestIndex-based style resolve() in this codebase follows.
+        chrome_ = UnitChromeSet::generate(ctx.palette.master());
         unitTypes_ = loadSpreadTable(ctx.paths.spreadDir() / "UNITTYPE.TXT");
         renderer_.emplace(tiles_, mods_, sprites_, mapBits_, chrome_, unitTypes_);
 

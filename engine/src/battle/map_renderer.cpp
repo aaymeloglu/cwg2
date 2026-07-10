@@ -1,10 +1,12 @@
 #include "battle/map_renderer.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "assets/parse_util.h"
 #include "battle/hex_geometry.h"
 #include "render/blit.h"
+#include "render/palette.h"
 
 namespace cwg2 {
 
@@ -81,6 +83,55 @@ int strengthTier(int sizesGate, const UnitRecord& u) {
     return 0;
 }
 
+// Hex-outline ring cell size — the round-5b memory dump's own registered
+// rect for DAT_005f4e90 (map_renderer.h's own citation): w/h = kCellW/kCellH
+// + 1, one px larger than the ordinary 70x60 unit-art cell.
+constexpr int kOutlineCellW = HexGeometry::kCellW + 1;   // 71
+constexpr int kOutlineCellH = HexGeometry::kCellH + 1;   // 61
+
+// Procedural hex-ring generator (Item 2). HexGeometry's own constants are
+// already a flat-top-hex-consistent set — kXPitch=53 ≈ 3/4*kCellW=52.5,
+// kCellH=60 ≈ kCellW*sqrt(3)/2=60.6 — so the ring this draws is the SAME
+// hexagon every other cell in this renderer is implicitly cut to, just
+// stroked instead of filled. Traced as: two straight diagonal edges (one
+// pixel per row, `left`/`right`) converging on the left/right points at
+// `kRingSplitY`, plus a filled horizontal run on the flat top (`y=0`) and
+// bottom (`y=kOutlineCellH-1`) edges — matches the recovered dump's own row
+// structure exactly (a continuous top/bottom run, a lone pixel pair every
+// other row). `kRingHalfWidth`/`kRingSplitY` are tuned to the ONE existing
+// ground truth (the round-5b dump's 71x61 full-zoom ring,
+// re/extracted/battle-sprites/hex_outline_fullzoom.png — gitignored, not
+// runtime-loadable, but usable for THIS development-time comparison): a
+// row-by-row diff against that dump with the geometrically "clean" values
+// (half-width=71/4=17.75, split at the true center row 30) gave 24/61 rows
+// exactly matching; these two integer-rounded values instead give 52/61
+// rows pixel-exact and the remaining 9 off by exactly 1px on both edges
+// (never more) — visually indistinguishable at render scale, and the best
+// fit found without curve-fitting further constants. Verified with a
+// throwaway comparison script this session (not committed, same precedent
+// as `compose_frame`/`dump_lbm`); battlefield.md records the match rate.
+constexpr int kRingHalfWidth = 17;
+constexpr int kRingSplitY = 31;
+
+void drawHexRingCell(IndexedImage& img, int originX, uint8_t colorIndex) {
+    for (int y = 0; y < kOutlineCellH; ++y) {
+        double x;
+        if (y <= kRingSplitY) {
+            x = kRingHalfWidth * (1.0 - double(y) / kRingSplitY);
+        } else {
+            x = kRingHalfWidth * (double(y - kRingSplitY) / (kOutlineCellH - 1 - kRingSplitY));
+        }
+        const int left = static_cast<int>(std::floor(x + 0.5));
+        const int right = (kOutlineCellW - 1) - left;
+        if (y == 0 || y == kOutlineCellH - 1) {
+            for (int px = left; px <= right; ++px) img.pixels[size_t(y) * img.width + (originX + px)] = colorIndex;
+        } else {
+            img.pixels[size_t(y) * img.width + (originX + left)] = colorIndex;
+            img.pixels[size_t(y) * img.width + (originX + right)] = colorIndex;
+        }
+    }
+}
+
 }  // namespace
 
 UnitChromeSet UnitChromeSet::forTest(IndexedImage sheet) {
@@ -89,12 +140,50 @@ UnitChromeSet UnitChromeSet::forTest(IndexedImage sheet) {
     return c;
 }
 
+UnitChromeSet UnitChromeSet::forTestOutline(IndexedImage sheet) {
+    UnitChromeSet c;
+    c.outlineSheet_ = std::make_unique<IndexedImage>(std::move(sheet));
+    return c;
+}
+
+UnitChromeSet UnitChromeSet::generate(const std::array<Color, 256>& palette) {
+    // Oracle-sampled RGB triples, battlefield.md: blue (0,0,245) — the
+    // friendly at-rest outline, directly sampled off
+    // 12-battle-open-turn-modal.png's Confederate units; white (255,255,255)
+    // — the selected-friendly outline, sampled off
+    // 13-battle-hud-selected-unit.png; red (234,51,35) — the "Camera
+    // centring/pixel cross-check" section's minimap-dot measurement, the
+    // only directly-measured saturated red anywhere in this doc, used here
+    // on the (well-founded, not yet independently reproduced against a
+    // selected-enemy-outline crop specifically) assumption that the game's
+    // palette has one canonical "red" accent shared by both UI elements —
+    // exactly how "blue" is already independently confirmed shared between
+    // the minimap dot and the hex outline in that same section.
+    static constexpr Color kBlue{0, 0, 245};
+    static constexpr Color kWhite{255, 255, 255};
+    static constexpr Color kRed{234, 51, 35};
+
+    UnitChromeSet c;
+    IndexedImage img;
+    img.width = kOutlineCellW * 3;
+    img.height = kOutlineCellH;
+    img.pixels.assign(size_t(img.width) * size_t(img.height), 0);
+    img.palette = palette;
+
+    drawHexRingCell(img, 0 * kOutlineCellW, nearestIndex(palette, kBlue));
+    drawHexRingCell(img, 1 * kOutlineCellW, nearestIndex(palette, kWhite));
+    drawHexRingCell(img, 2 * kOutlineCellW, nearestIndex(palette, kRed));
+
+    c.outlineSheet_ = std::make_unique<IndexedImage>(std::move(img));
+    return c;
+}
+
 std::optional<CellRef> UnitChromeSet::outline(Outline kind) const {
-    if (!sheet_) return std::nullopt;
+    if (!outlineSheet_) return std::nullopt;
     const int cellX = kind == Outline::kBlueAtRest      ? 0
                      : kind == Outline::kWhiteSelected   ? 1
                                                           : 2;
-    return gridCell(sheet_.get(), cellX, 0, HexGeometry::kCellW, HexGeometry::kCellH);
+    return CellRef{outlineSheet_.get(), cellX * kOutlineCellW, 0, kOutlineCellW, kOutlineCellH};
 }
 
 std::optional<CellRef> UnitChromeSet::vpFlag(int side) const {

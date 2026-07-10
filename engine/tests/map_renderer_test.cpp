@@ -15,6 +15,7 @@
 #include "gamedata/game_set.h"
 #include "gamedata/spread.h"
 #include "gamedata/tileinfo.h"
+#include "render/palette.h"
 #include "ui/font_atlas.h"
 
 using namespace cwg2;
@@ -391,8 +392,8 @@ TEST_CASE("renderUnits: unit figure draws at its hex; markers stack in original 
     MapBitsSet mapBits = MapBitsSet::forTest(std::move(mapBitsSheet));
 
     IndexedImage chromeSheet = blankSheet(640, 480);
-    chromeSheet.pixels[0 * 640 + 0] = 5;  // outline(kBlueAtRest) -> rect(0,0,70,60)
-    UnitChromeSet chrome = UnitChromeSet::forTest(std::move(chromeSheet));
+    chromeSheet.pixels[0 * 640 + 0] = 5;  // outline(kBlueAtRest) -> rect(0,0,71,61)
+    UnitChromeSet chrome = UnitChromeSet::forTestOutline(std::move(chromeSheet));
 
     SpreadTable unitTypes = miniUnitTypes();
     TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
@@ -469,10 +470,10 @@ TEST_CASE("renderUnits: hex outlines — blue at-rest friendly, white selected f
     // at rest, the selected friendly unit's outline turns white, a selected
     // enemy unit gets red, unselected enemy units have none.
     IndexedImage chromeSheet = blankSheet(640, 480);
-    chromeSheet.pixels[2 * 640 + 2] = 1;    // outline(kBlueAtRest), local(2,2)
-    chromeSheet.pixels[2 * 640 + 72] = 2;   // outline(kWhiteSelected), local(2,2)
-    chromeSheet.pixels[2 * 640 + 142] = 3;  // outline(kRedSelectedEnemy), local(2,2)
-    UnitChromeSet chrome = UnitChromeSet::forTest(std::move(chromeSheet));
+    chromeSheet.pixels[2 * 640 + 2] = 1;    // outline(kBlueAtRest), local(2,2) -- cell 0, pitch 71
+    chromeSheet.pixels[2 * 640 + 73] = 2;   // outline(kWhiteSelected), local(2,2) -- cell 1: 71+2
+    chromeSheet.pixels[2 * 640 + 144] = 3;  // outline(kRedSelectedEnemy), local(2,2) -- cell 2: 142+2
+    UnitChromeSet chrome = UnitChromeSet::forTestOutline(std::move(chromeSheet));
     UnitSpriteSet sprites = blankUnitSprites();
     MapBitsSet mapBits = blankMapBits();
     SpreadTable unitTypes = miniUnitTypes();
@@ -769,4 +770,66 @@ TEST_CASE("renderUnits: a Gfx id# of 0xb/0xc alone does NOT force the figure —
 
     const ScreenXY pos = hexToScreen(cam, 1, 0);
     REQUIRE(fb.pixel(pos.x, pos.y) == 55);  // the counter drew, not the figure
+}
+
+// ============================================================================
+// UnitChromeSet::generate() (Item 2, hex-outline ring). A synthetic 4-entry
+// palette with the three oracle-sampled ring colors at known, easily
+// distinguished indices (everything else black) — the same nearestIndex
+// mechanism win95_style_test.cpp/wood_style_test.cpp already exercise for
+// their own generated chrome, applied here.
+// ============================================================================
+
+TEST_CASE("UnitChromeSet::generate produces a distinctly-colored, hollow hex ring per Outline state") {
+    std::array<Color, 256> pal{};
+    pal[10] = Color{0, 0, 245};      // blue -> kBlueAtRest
+    pal[20] = Color{255, 255, 255};  // white -> kWhiteSelected
+    pal[30] = Color{234, 51, 35};    // red -> kRedSelectedEnemy
+
+    UnitChromeSet chrome = UnitChromeSet::generate(pal);
+
+    const auto blue = chrome.outline(UnitChromeSet::Outline::kBlueAtRest);
+    const auto white = chrome.outline(UnitChromeSet::Outline::kWhiteSelected);
+    const auto red = chrome.outline(UnitChromeSet::Outline::kRedSelectedEnemy);
+    REQUIRE(blue.has_value());
+    REQUIRE(white.has_value());
+    REQUIRE(red.has_value());
+
+    // Cell size is the round-5b-pinned 71x61 (kCellW/kCellH + 1), not the
+    // ordinary 70x60 unit-art cell.
+    REQUIRE(blue->w == 71);
+    REQUIRE(blue->h == 61);
+    // Three non-overlapping cells, laid out left to right.
+    REQUIRE(blue->srcX == 0);
+    REQUIRE(white->srcX == 71);
+    REQUIRE(red->srcX == 142);
+
+    auto sample = [](const CellRef& c, int localX, int localY) {
+        return c.sheet->pixels[size_t(c.srcY + localY) * size_t(c.sheet->width) + size_t(c.srcX + localX)];
+    };
+
+    // Flat top edge (y=0): a continuous run of the cell's own color, wide
+    // enough to be unmistakably the flat hex edge, not a stray pixel.
+    int topRunBlue = 0;
+    for (int x = 0; x < 71; ++x)
+        if (sample(*blue, x, 0) == nearestIndex(pal, Color{0, 0, 245})) ++topRunBlue;
+    REQUIRE(topRunBlue > 20);
+
+    // Hollow: the cell's own center pixel is background (transparent index
+    // 0), not filled -- this is a RING, not a solid hex.
+    REQUIRE(sample(*blue, 35, 30) == 0);
+    REQUIRE(sample(*white, 35, 30) == 0);
+    REQUIRE(sample(*red, 35, 30) == 0);
+
+    // Left/right points (x=0 and x=70) both present at the ring's own split
+    // row (y=31 -- map_renderer.cpp's own tuned kRingSplitY) -- the two ends
+    // of the same ring, not just one edge drawn.
+    REQUIRE(sample(*white, 0, 31) != 0);
+    REQUIRE(sample(*white, 70, 31) != 0);
+
+    // Each state's ring is colored with ITS OWN nearest-index color, not a
+    // shared/copy-pasted one.
+    REQUIRE(sample(*blue, 0, 31) == nearestIndex(pal, Color{0, 0, 245}));
+    REQUIRE(sample(*white, 0, 31) == nearestIndex(pal, Color{255, 255, 255}));
+    REQUIRE(sample(*red, 0, 31) == nearestIndex(pal, Color{234, 51, 35}));
 }

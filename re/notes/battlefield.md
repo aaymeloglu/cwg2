@@ -511,6 +511,8 @@ left-click actions are Stage 6.
 | 20-minimap-dragged-focused.png | minimap dragged, BLUE focused title bar |
 | 21-buttonbar-hint-formations.png | "Change Formations" hint in message strip |
 | 22-desktop-fullframe.png | full-frame desktop shot (window chrome context) |
+| 29-oracle-union-own-star-selected.png | playing Union: own officer'd unit selected, white outline, small (not giant) corner star |
+| 30-oracle-menubar-open.png | playing Union: stacked figures, blue at-rest outline, menu bar visible |
 
 ### Task 13 Step 1 pin — pixel-diff harness findings (2026-07-09)
 
@@ -2892,3 +2894,127 @@ Commit: this note + `re/extracted/battle-sprites/` (gitignored) +
 `.gitignore` entry.
 Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01NsQwD21HomARNd4nqV7WUA
+
+## Round-6: Stage 5 final fix batch (2026-07-10, same day)
+
+Follow-up live session, playing UNION (the opposite side from every prior
+capture in this doc) specifically to probe the org-marker/selection open
+questions below. Two new captures:
+`29-oracle-union-own-star-selected.png` (a Union officer'd unit selected —
+white outline, small corner star unchanged, no giant variant) and
+`30-oracle-menubar-open.png` (a stacked Union figure group, blue at-rest
+outline, menu bar visible). Both gitignored like every other oracle capture.
+
+### Item 1 — org-marker star gate: IMPLEMENTED
+
+Live evidence, playing Union: the small gold corner star (org/leader
+attachment marker) drew ONLY on Union's own officer'd units — enemy
+(Confederate) units with an attached org never showed one, selected or not.
+Oracle 29 additionally settles the "does selecting swap art" question the
+prior Task 9 pass had guessed wrong on: the SAME small star is present
+before and after selecting the org-attached unit — no swap to
+`MapBitsSet::orgMarkerSelected()`'s big cell, and no star ever grows on
+select or after issuing a move/attack order. **This corrects the
+004d9180:74-77 gate Task 9 had dropped** (no `g_CampaignSideFlag` equivalent
+existed) — `model.playerSide` turns out to be exactly that concept for
+Stage 5 (no AI turn yet, so "current player" and "player side" coincide,
+matching this doc's own Task 11 pin on `DAT_005f4de8`). Implemented in
+`MapRenderer::drawOccupant` (`engine/src/battle/map_renderer.cpp`): gate
+`u.side == model.playerSide`, always the plain `orgMarker(side, stackPos)`
+cell, no selected-variant branch. `MapBitsSet::orgMarkerSelected()` and its
+own unit test are UNCHANGED (the cell's metadata is still shard-exact); its
+header comment now flags the display trigger as unpinned since nothing in
+any capture this stage ever showed it firing. Regression + mutation tests:
+`map_renderer_test.cpp` ("...draws the SAME plain org marker, not a giant
+selected variant" and "...gated on the unit's side matching
+model.playerSide", the latter filling BOTH candidate cells with sentinels
+and asserting zero draw for a selected enemy). Self-verified: both
+`--screenshot` captures below show a small gold star on the current
+player's own HQ unit and none on enemy units.
+
+### Item 2 — hex-outline chrome: IMPLEMENTED (procedurally generated, not loaded)
+
+Round-5b's memory dump recovered the real ring art (a clean 71x61 hollow
+gold/tan hexagon, `re/extracted/battle-sprites/hex_outline_fullzoom.png`),
+but it's gitignored and the port can't depend on it at runtime, and its
+source `.lbm` was never identified (round-4 Item 3). Chose the generate
+path: `UnitChromeSet::generate()` (`map_renderer.h`/`.cpp`) draws the ring
+procedurally from `HexGeometry`'s own proportions — `kXPitch=53` is already
+`≈3/4·kCellW`, `kCellH=60` is already `≈kCellW·√3/2`, the standard flat-top
+hex relations, so the ring this draws is the same hexagon shape every other
+cell in the renderer implicitly uses, just stroked (1px per row) instead of
+filled. Validated with a throwaway row-by-row diff against the round-5b
+dump (script not committed, same precedent as `compose_frame`/`dump_lbm`):
+the geometrically "clean" values (half-width=71/4, split at the exact
+center row) only matched 24/61 rows; the two integer-tuned values actually
+shipped (`kRingHalfWidth=17`, `kRingSplitY=31`) match 52/61 rows exactly,
+remaining 9 off by precisely 1px on both edges (never more) — visually
+indistinguishable at render scale. **Verdict: MATCH** (close, not
+byte-exact; the real rasterizer's precise rounding rule wasn't reverse
+engineered, just approximated well).
+
+Colors: `nearestIndex` against three oracle-sampled RGB triples already
+recorded elsewhere in this doc — blue `(0,0,245)` (this doc's own
+"sampling (0,0,245)" outline citation, independently corroborated by the
+"Camera centring/pixel cross-check" section's minimap-dot measurement using
+the SAME exact triple), white `(255,255,255)` (the "CAMERA CENTRING"
+section's direct sample off 13-battle-hud-selected-unit.png), red
+`(234,51,35)` (the same minimap-dot measurement's red stamp — assumed to be
+the same canonical UI red the enemy-selected outline uses, by analogy with
+blue's already-confirmed dual use; not independently re-sampled off a
+selected-enemy-outline crop specifically, so flagged as a well-founded
+assumption, not a second direct measurement).
+
+Wired in `BattleScreen::enter()` right after `ctx.palette.setMaster()` (must
+follow it — `generate()` needs the live palette). `UnitChromeSet::outline()`
+now returns real 71x61 cells; `vpFlag()` is untouched (separate, still
+unpinned `.lbm` gap, always `nullopt` outside tests). Test seam split in
+two: `forTest()` (vpFlag only, unchanged) and a new `forTestOutline()`
+(outline only, at the real 71x61 pitch) — kept as two independent sheets
+specifically so generating real ring art can never accidentically make
+`vpFlag()` start returning stale/out-of-bounds cells. New test:
+"`UnitChromeSet::generate` produces a distinctly-colored, hollow hex ring
+per Outline state" (`map_renderer_test.cpp`) — checks cell size/spacing, the
+flat top-edge run, a transparent (hollow) center, and each state's own
+distinct nearest-index color. The two existing outline tests that used to
+share `forTest()`'s 70x60 pitch now use `forTestOutline()` at 71px pitch
+(offsets 0/71/142).
+
+Self-verified (`--screenshot`, both sides, BULL1): Confederate capture shows
+a crisp white flat-top hex ring around the selected HQ officer and a blue
+ring on the neighbouring at-rest stack; Union capture shows the same white/
+blue pair PLUS the Item-1 org star on the Union HQ unit and none on the
+visible Confederate units. Visually matches oracle 29/30's ring shape and
+color scheme (blue at-rest / white selected) directly. Half-zoom
+(`DAT_005acde0`) is explicitly OUT of Stage 5 scope, unimplemented — noted,
+not silently dropped.
+
+### Item 3 — `battle_hud.cpp` render() split: IMPLEMENTED
+
+Mechanical extract-method, no behavior change: `render()` now dispatches to
+`drawBottomBar()` / `drawUnitPanel(side)` / `drawMinimap()`, each the exact
+prior inline body with its citation comments moved along. Quality-review
+seam from the Task 11 PR, finally paid down. Tests unchanged (behavior-
+neutral) — full `ctest` green before and after.
+
+### Item 4 — figurine cards: NOT implemented, verdict confirmed by direct inspection
+
+Looked at the actual extracted card montage
+(`re/extracted/battle-sprites/figurines_montage.png`) before deciding, per
+the "don't force it" instruction. The rows are NOT one uniform composition:
+infantry rows (`fig_0`-ish) are bare standing figures against a plain sky/
+grass gradient with NO gold frame at all, while the cavalry/artillery rows
+have a distinct gold-bordered nameplate strip along the bottom edge only —
+inconsistent enough across the 100 cards that there is no one shared
+"backdrop = a known shipped tile + a procedural gold frame" decomposition
+to point at. The backdrops themselves (soft sky/grass gradients) don't
+resemble `TERRAIN.LBM`'s real overhead hex-terrain art (this port already
+has that loaded elsewhere, for the terrain thumbnail) closely enough to
+claim they're the same asset cropped differently. **Verdict: leave as the
+documented frame-only placeholder** (`battle_hud.h`'s own "Deferred to a
+Task 13 fidelity pass" comment) — this genuinely looks like bespoke,
+runtime-composited art with no honest self-contained reconstruction, not a
+case of under-trying. The strength-badge gold plate (round-4 Item 2's own
+verdict: "NOT an ink bug... the badge's remaining wrongness is the
+pre-existing missing box-art gap") is unchanged for the same reason — it's
+part of the same card art family.
