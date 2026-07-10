@@ -1909,3 +1909,44 @@ portrait + terrain-thumbnail blits and their selection helpers;
 `battle_hud_test.cpp` (7 new tests: 3 portrait, 2 terrain-thumbnail, 1
 corpus). Full plain `ctest` green (436/436 — 429 baseline + 1 LDR corpus
 pin + 6 battle_hud) after this commit.
+
+### Item 4 — Union flag art: investigated, NOT wired (inconclusive, per "do not guess")
+
+Confirmed the candidate 4-icon flag row (`SCRNPART.LBM` source y=213-228,
+16px tall, no green colorkey gaps between icons — flush content from x=285
+to x=513 inclusive, then colorkey) DOES contain genuine American-flag
+artwork: a navy canton with white stars (top-left), red/white horizontal
+stripes, on a light sky-blue background — directly decoded (scratch
+`decode_lbm.py` + PPM crops, this task) and visually compared against
+`24-oracle-union-bar-and-rail.png`'s own strip flag slot (cropped from the
+oracle PNG with a from-scratch zlib-based PNG reader, no `PIL`/ImageMagick
+available in this environment — `re/scripts`-adjacent scratch `png_read.py`).
+The style (waving flag on a pole, sky background, same red/navy/white
+palette family) is a strong match.
+
+**NOT wired — the row's internal structure ruled out a simple "4 equal
+~50px day/night cells" reading, and no draw-call evidence was found to
+resolve it another way.** A full-row crop at 8x zoom shows a repeating
+[small pole][FULL flag][small pole][small pole] pattern per flag/lighting
+condition, not four clean uniform blocks — consistent with this being a
+multi-frame WAVING-flag animation strip (several pole/unfurl phases per
+flag), not a static 4-icon day/night grid the earlier "~50px cells" guess
+assumed. A boundary scan for background-color transitions (sky vs. night)
+found irregular-width regions, not four equal spans, corroborating the
+animation-strip reading. Searched the decompiled corpus for any function
+referencing this specific sheet region (grep for the row's own y-coordinate
+literals near `SCRNPART.LBM`/`scrnpart` references) — no hit; the actual
+draw call (which frame it picks, and whether it's even used for the button
+strip at all rather than some other UI element) is not in the covered
+shard set, the same class of gap as the figurine-sheet/terrain-thumbnail-
+selector dead ends above.
+
+**Verdict: CONFIRMED the right art family exists in the sheet, NOT
+CONFIRMED which exact sub-rect/frame the original draws for the strip's
+flag slot.** Wiring an approximately-guessed crop risks shipping a
+half-formed frame (e.g. a bare pole instead of the full flag) — worse than
+the current honestly-flagged gap (this file's own "Item 5" comment in
+`battle_hud.cpp`, still accurate: pending a confirmed fix). Recommend a
+fresh Ghidra xref/string search anchored on the row's own pixel content
+(not literals, since none were found) or a dynamic trace of the button-
+strip repaint handler as the next step, not another static pixel pass.
