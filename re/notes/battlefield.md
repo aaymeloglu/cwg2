@@ -1082,6 +1082,231 @@ investigation (the only code change in this task's commit is the
 `MapHex::u16`→`terrModIdx` rename, unrelated to connectivity, and the
 minimap notes above).
 
+## Round-2 rail connectivity — mechanism confirmed as baked tile art, not a vector overlay (Stage 5, 2026-07-10)
+
+New oracle captures (`24-oracle-union-bar-and-rail.png`, `25-oracle-rail-
+connected-getty-area.png` — BULL1, near the "Warrenton Turnpike" label) show
+a DIFFERENT rail line than the one flagged broken above, rendering **fully
+connected** in the original: a continuous stroked line with regular
+crosstie ticks, crossing terrain (fields, a road, tree clusters) at an
+arbitrary diagonal angle. Hunted for a runtime vector/polyline line-drawer
+as the live-session brief hypothesized — **found none**: searched every
+decompiled function name and the extracted strings corpus for line-drawing
+primitives (Bresenham/DDA/PutPixel-style loops), and re-traced
+`render_ComposeMapWindow`'s (`0045d100`) full frame-composition call chain
+(the only candidate insertion point between terrain and unit draws,
+`FUN_004b7a40`) — that function is the move-range hex-tint overlay, unrelated
+to rail.
+
+**Pinned instead: `TILEINFO.TXT`'s `Rail` column (col 12, record `+0x44`,
+4 comma sub-fields, 7-digit neighbor-connectivity code) is the exact same
+kind of per-tile connectivity pattern as `Road pat`/`Coast`/`Stream`**
+already established for roads/rivers above — confirmed by directly reading
+the column (e.g. tile 858 = `1001001`, tile 854 = `1000101`). The two new
+oracle captures anchor to `BULL1.MLB` id 1011/1031 ("Warrenton Turnpike"),
+resolving via the label-anchor mechanism (mhx.md field 9) to hex(74,20) —
+a **different location** from the previously-flagged broken segment
+(hex(0,40)-(28,54)), so this is new ground truth, not a re-check of the same
+data.
+
+**Confirmed the auto-tiler cluster is editor-exclusive, closing the loop
+the earlier writeup left open.** Traced `FUN_0045ae60`'s sibling gating
+fields precisely this time: the loader's per-field switch
+(`loader_ReadMhxHexGrid` `00413d10`) shows fields 7/8/18 (checked by the
+earlier writeup) land at hex-record `+0x3c`/`+0x40`/`+0x98` — **not** the
+bimodal "7-digit code, else 0" fields (11/13/14/15, at `+0x74`/`+0x7c`/
+`+0x80`/`+0x84`) mhx.md already flags as the likely per-side connectivity
+encoding. Chased every consumer of that second group instead: a 20-function
+cluster at `0x4a19f0-0x4a6a00` whose own embedded debug strings name the
+source file **`patconn.c`** ("pattern connectivity" — `004a2d80.c:63`,
+`004a3140.c:65`, etc.), reached *only* through `FUN_004159f0`'s scenario-
+editor tool-mode dispatcher (`switch(DAT_004f237c)`, cases 7/8/9/10/11/13/15
+= river/road/rail/wall/fort-family painting tools, each pre-gated by
+`FUN_004a19f0`). This is the same kind of editor-only mutation path already
+established for `FUN_00411bd0`/`FUN_00411d60` (pattern.c) — the battle-render
+lane never reaches `patconn.c` either. **There is no rail-specific vector
+renderer anywhere in the binary**; rail connectivity is baked tile art,
+selected once at map-authoring time by the same mechanism as roads/rivers,
+exactly as the general rule already states.
+
+**Re-examined the flagged BULL1 segment's raw data with this confirmed.**
+Dumped all 33 hexes along hex(0,40)-(28,54) carrying a rail id (`list3`
+overlay slot in every case) and their `Rail` patterns directly from
+`BULL1.MHX`/`TILEINFO.TXT`: the sequence is a rhythmic, clearly hand-
+authored chain — id 858 (`1001001`) repeated for the diagonal run,
+interleaved every ~3 hexes with an 854/859 (`1000101`/`1101000`) pair at
+the row-step "elbows" — not scrambled or mismatched ids. This is evidence
+*against* a corrupted-data explanation for the disconnected look in the
+port, though it doesn't by itself prove geometric connectivity (that would
+need decoding the pattern digit→hex-direction convention from the
+neighbor-scan side of `patconn.c`, not done this pass).
+
+**Verdict: Q1 mechanism ANSWERED (baked tile art, not a vector overlay) —
+the specific disconnected-look bug at hex(0,40)-(28,54) is UNRESOLVED but
+narrowed.** Since the data looks legitimate and the selection mechanism is
+proven correct elsewhere (roads/rivers, and now confirmed rail exists as
+the same kind of tile), the remaining bug is most likely this port's own
+cell-blit/placement code at that specific hex range, or the already-
+documented page-8 `render_ComposeAnimTileCell` gap (rail-over-stream
+crossing at hex(17,47), still unrecovered — needs `DAT_005aafb4`/
+`DAT_005abaf4`). No oracle capture exists yet for hex(0,40)-(28,54)
+specifically; recommend a direct render/compare of that exact segment with
+the current `MapRenderer` as the next, decisive step (the mechanism
+question no longer blocks it).
+
+## Round-2 live-session findings (Stage 5, 2026-07-10): portrait id, "ammo" number, figurine sheet, camera mystery
+
+### Leader portrait graphic id — ANSWERED: `.LDR` field 11
+
+`ldr.md`'s field-11 candidate ("range 0-46, 47 distinct... not corroborated
+by a join") is now **corpus-verified, 2 for 2, exact**: it's the leader's
+own portrait/graphic id into the same `CLEADER.LBM`/`ULEADER.LBM` 43×54
+14-column grid (`col=gfx%14, row=gfx/14`) `ui_LoadLeaderPortrait`
+(`0041de70`) already uses for the briefing screen (Task 10.5).
+
+| leader | `.LDR` id | field 11 | `.SCF` supreme-commander gfx id | match |
+|---|---|---|---|---|
+| P.G.T. Beauregard | 1000 (`BULL1.LDR`) | 21 | `BULL1.SCF` `r_leader_gfx_id=21` | exact |
+| Irvin McDowell | 15504 (`BULL1.LDR`) | 39 | `BULL1.SCF` `u_leader_gfx_id=39` | exact |
+| J.J. Archer | 10091 (`GETTY2H.LDR`) | 20 | *(no SCF entry — per-unit leader, not supreme commander)* | predicts grid cell (col 6, row 1) |
+
+Two independent, exact corpus matches against a value pinned a different
+way (`.SCF`'s own supreme-commander fields) is not coincidental — field 11
+is unambiguously the portrait id, for both supreme commanders AND ordinary
+per-unit leaders (confirmed the mechanism generalizes via Archer, whose
+portrait is visible in `27/28-oracle-gettysburg-*.png` but has no `.SCF`
+cross-check since only the two supreme commanders get one). **Port fix**:
+promote `LeaderRecord::u11` → `portraitGfxId` (`roster.h`/`.cpp`, `ldr.md`),
+and index the already-loaded `CLEADER.LBM`/`ULEADER.LBM` grid per-unit the
+same way the briefing screen does, keyed off the selected unit's
+`leaderId` → `.LDR` join (already pinned, udt.md field 6).
+
+### The "ammo" HUD number — REFRAMED: it isn't a stored field, it's a live combat-firepower estimate
+
+There is **no `.UDT`/`WEAPON.TXT` field** that reproduces the panel's
+second stat-column number (rifle/cartridge icon). Checked every one of 35
+`.UDT` fields on 5 corpus rows against the observed values (Archer 18,
+Porter 40, Evans 6, Pendleton 4, Beauregard/Potomac Army 0, McDowell 0)
+plus every `WEAPON.TXT` column (Full Supply, Range, Supply/Weapon Cost,
+per-year availability) for the units' own weapons — no exact or scaled
+match anywhere.
+
+*Painter located* (`FUN_0049d120`, same function that draws the boot
+number and boxed strength badge, `unitbox.c`): after the boot number
+(record `+0xa0`, at `y+7`), a second number is drawn at `y+0x2f`/`x+10`
+from `bVar1 ? FUN_00465b50() : FUN_00465df0(unitIdx)` — **not** a table
+read. Both functions:
+
+- gate on a per-unit runtime flag (record `+0x9c`; returns 0 immediately
+  if unset — matches the leader/HQ-unit-always-shows-0 pattern),
+- reuse `FUN_00475180` — **the same formula already pinned for the boxed
+  strength badge** — as their base term,
+- multiply it by weapon-table lookups (`g_WeaponTable`, range field at
+  `+0x5c`), a terrain/distance factor (`FUN_004664c0` against the
+  "current"/`g_DefendingUnitNum` unit's hex), and a mounted/dismounted
+  modifier (`unittype class==5 && +0xb0==1`),
+- clamp the final result to `[0,99]`.
+
+This is architecturally the same family as `combat.md`'s already-pinned
+FirePower system (FORMULA.C's `f_fire_power_*`, gated on unit `+0x68`
+supply != 0) — a **live, per-frame combat-effectiveness preview against
+the nearest/selected enemy**, not stored ammunition. It explains the data
+directly: Beauregard/McDowell (HQ leader units, `WEAPON.TXT` "Palmetto
+Pistol & Sword", `Range=0`) always show 0; front-line infantry with actual
+muskets show nonzero, unit-and-context-dependent values. **Not
+implementable as a simple field plumb-through** — the exact terrain/
+distance sub-formula wasn't decoded to `combat.md`'s level of rigor this
+pass (out of budget); this is a Stage 6 (combat) dependency, not a Stage 5
+data gap. Recommend leaving the port's placeholder as-is until Stage 6
+ports `FUN_00465df0`/`FUN_00465b50` (or the equivalent) for real, rather
+than faking a number from `.UDT` data that was never the source.
+
+### Figurine strip — selection rule ANSWERED, sheet source still a dead end
+
+`FUN_0049d120` draws 4 figurine slots via `FUN_0049dc70` (leftmost,
+`x+0x20`), `FUN_0049dbb0` (`x+0x3c`), `FUN_0049daf0` (`x+0x58`), and
+`FUN_0049da50` (rightmost, `x+0x73` — the "mounted officer" card that also
+carries the boxed strength number, per the already-pinned strength-badge
+citation above it). All four read `g_UnitDataTable[i].unk_0x4 + N` — this
+resolves to **record-absolute offset `N+4`** (`unk_0x4` is itself a field
+at row offset `+0x4`, not a separate pointer; confirmed by cross-checking
+`FUN_0049da50`'s `unk_0x4+0x5c` against udt.md's independently-pinned
+"unitTypeId resolved index @ record `+0x60`" — `0x5c+4==0x60`, exact):
+
+| slot (x-offset) | selector | source (record-absolute) | field | bucketing |
+|---|---|---|---|---|
+| 1 (`+0x20`) | `FUN_0049dc70` | `+0x74` | `.UDT` field 7 (`u7`) — same input as the strength badge | 4 tiers by value (~0-40/41-60/61-86/87-99), +4 if turn-schedule "night" flag |
+| 2 (`+0x3c`) | `FUN_0049dbb0` | `+0x78` | `.UDT` field 8 (`u8`) — same input as the strength badge | same 4-tier+night scheme |
+| 3 (`+0x58`) | `FUN_0049daf0` | `+0x7c` | `.UDT` field 9 (`u9`) — one past `u8`; constant `90` in every BULL1 row sampled, so the bucketing wasn't corpus-distinguishable this pass | same 4-tier+night scheme |
+| 4 (`+0x73`) | `FUN_0049da50` | `UNITTYPE.TXT` row `+0x60` (col 14, "4th dude") | per-unit-**type**, not per-unit | clamp `[0,13]`, +13 if night |
+
+So the first three figurine icons are literally the same "org/health/
+quality" stat cluster (`udt.md` fields 7-9) already known to drive the
+boxed strength number, re-used as a 4-tier visual condition indicator per
+slot (8 frames each with the day/night doubling); the 4th is a fixed
+per-unit-type "class card" art index. This is implementable now for the
+*selection logic*, modulo the actual art.
+
+**Sheet source: unresolved, dead end this pass.** The frame-byte tables
+(`local_10`/`c`/`8`/`4`, populated per-side from `DAT_004f2d08`..
+`DAT_004f2d58`) feed `sprite_PutSprite(frame, &DAT_00582120, ...)`.
+`DAT_00582120` is reused identically by an unrelated screen
+(`FUN_0042fa10`, same 4-slot/x-offset convention) and by `FUN_00455140`
+(a roster/quality-icon strip), confirming it's a shared "unit-class icon
+sheet" — but its actual load site (a `loader_ResolveDataFile("*.lbm", ...)`
+call that registers `&DAT_00582120`) wasn't found anywhere in the
+currently-decompiled shard set. Searched every `.lbm` string referenced by
+a function in unitbox.c's address range (`0x499000-0x49e000`): only
+`weap_sml.lbm`/`weap_big.lbm` (`ui_LoadWeaponPortraits`, `0049a820` — a
+different, combat-report weapon-icon sheet) and `terrain.lbm`/
+`nterrain.lbm` turned up. Recommend a fresh Ghidra xref search on the raw
+address `0x582120` rather than the decompiled-shard corpus, which
+evidently doesn't cover the loader function.
+
+**Bonus, unblocks a separate deferred item**: `terrain.lbm`/`nterrain.lbm`
+(day/night pair, same `g_TurnScheduleIndex`-flag selection as the tile
+sheets) is confirmed as the unit panel's **terrain-thumbnail** art source
+— `FUN_0049b760` ("Unable to allocate terrain portrait buffer",
+`unitbox.c:0x1f2`) decodes it and cuts a 9-column grid of 71×30px
+(`0x47×0x1e`) cells. Per-unit cell selection (which of the grid's cells a
+given hex's terrain maps to) wasn't traced this pass.
+
+### Camera-after-OK mystery — SETTLED with `23-oracle-post-ok-confederate.png`
+
+Measured the true camera viewport directly from this capture's own minimap
+sub-image, self-calibrated against the minimap's own panel bounds (oracle
+px `(788,412)`-`(1267,737)` = the full 80×55 BULL1 map — this sidesteps
+the black-corner/window-chrome scale ambiguity the earlier "HUD LAYER"
+pixel cross-check got stuck on, since it only uses ratios *within* the
+minimap sub-image, never the oracle image's absolute scale). The white
+selection rectangle spans hex columns **~63-76, rows ~44-51** (a ~13×7-hex
+box — matching `g_ViewportHalfSpanX/Y=13/7`, the already-pinned full-zoom
+span, almost exactly).
+
+Reverse-solving that viewport's top-left corner (~hex(63,44)) through the
+already-pinned centring formula (`scrollTo(refHex.col-6, refHex.row-3)`)
+gives a reference hex of ~(69,47) — matching **"Lookout Hill"**
+(`BULL1.MLB` id 1021, anchored at hex(68,46) by the earlier investigation)
+within 1 hex, inside this measurement's own pixel-rounding precision.
+Beauregard/Potomac Army's own hex (61,34, confirmed via the panel's exact
+stat match) is nowhere near this viewport.
+
+**Verdict: confirms explanation (a)** from the earlier investigation's
+"BLOCKED, do not guess" writeup — the post-OK camera in this capture uses
+a **scenario-authored default viewpoint independent of the selected
+unit's position**, run through the same half-span centring formula
+already pinned, not a bug in that formula and not an artifact of a stale
+capture. This settles the mystery with a pixel measurement instead of a
+guess. **Still open**: where the default-view hex is stored. Checked
+`.SCF` (12 known keys) and `.MPF` (3 known keys) for a candidate field —
+neither has an obvious "default view" key, and hex(68,46)'s own `.MHX` row
+shows nothing distinguishing it from its neighbors besides the label
+anchor itself. **Do not implement a per-scenario hardcoded guess** (e.g.
+special-casing Lookout Hill's hex) — recommend tracing the actual post-OK
+call site (`state_AdvanceTurnCampaign` / whatever calls
+`FUN_004b7660` right after the modal closes) for a literal hex source
+next.
+
 ## Open items for the fidelity pass
 
 - Exact panel/button rects: read off the screenshots at implementation time
