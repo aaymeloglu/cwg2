@@ -639,23 +639,19 @@ void BattleHud::drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb) const {
     }
 
     const FontAtlas* nameFont = ctx.menuFont.get();    // gold-ink names/message (FONTS.LBM kMenuFontSpec)
-    // Fidelity fix, live-session finding #4: re-sampled re/oracle/13/17-*.png
-    // pixel-for-pixel (a scratch compose_frame + palette-nearest-index pass,
-    // this task) against a scratch dump of FONTS.LBM's own two carved
-    // regions. The two fonts are baked with GENUINELY DIFFERENT ink, not
-    // just different glyph shapes: kSmallFontSpec's cells (used below for the
-    // boot number) are black with a small gold highlight accent baked into
-    // every glyph -- matching the oracle's black "18"/"31"/"781" digits
-    // exactly, so drawTextPreserve (which keeps the sheet's own baked pixel
-    // colors) is already correct there and needed no change. kMenuFontSpec's
-    // cells, by contrast, are baked solid gold (a soft internal shade ramp,
-    // no black at all) -- matching the oracle's solid-gold leader/org names
-    // and message-strip text, which this file used to draw with
-    // kSmallFontSpec (wrong: would come out mostly black) or an explicit
-    // flat-color override (wrong ink value, see kInkGold's own citation).
-    // Both now use kSmallFontSpec/kSmallFontSpec... i.e. nameFont/font
-    // respectively, via drawTextPreserve, matching the real FUN_004d5760
-    // preserve-ink mechanism this whole file otherwise cites.
+    // Fidelity fix, live-session finding #4 (gold-ink half -- see
+    // drawUnitPanel's own font citation for the black-ink/kSmallFontSpec
+    // half of the same finding): re-sampled re/oracle/13/17-*.png
+    // pixel-for-pixel (a scratch compose_frame + palette-nearest-index pass)
+    // against a scratch dump of FONTS.LBM's own two carved regions.
+    // kMenuFontSpec's cells are baked solid gold (a soft internal shade
+    // ramp, no black at all) -- matching the oracle's solid-gold message-
+    // strip text, which this file used to draw with kSmallFontSpec (wrong:
+    // would come out mostly black) or an explicit flat-color override
+    // (wrong ink value, see kInkGold's own citation) before this fix.
+    // drawTextPreserve (which keeps the sheet's own baked pixel colors) is
+    // correct here, matching the real FUN_004d5760 preserve-ink mechanism
+    // this whole file otherwise cites.
     if (nameFont) {
         const std::string msg = messageText();
         if (!msg.empty()) {
@@ -682,7 +678,7 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     // Leader name and org name: two INDEPENDENT text draws at their own
     // pinned origins (FUN_0049aa30 -- see kLeaderNameX/kOrgNameX's citation
     // above), not one concatenated field. Gold ink (nameFont -- see
-    // drawBottomBar's own font citation above), not black.
+    // drawBottomBar's own nameFont citation above), not black.
     if (nameFont) {
         const int leaderIdx = roster.leaderIndex(unit);
         if (leaderIdx >= 0)
@@ -695,14 +691,20 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     }
 
     // Boot (movement) number -- rifle/ammo number deferred (no corpus-pinned
-    // UDT field; see class doc).
+    // UDT field; see class doc). Fidelity fix, live-session finding #4
+    // (black-ink half -- see drawBottomBar's own nameFont citation for the
+    // gold-ink/kMenuFontSpec half of the same finding): kSmallFontSpec's
+    // cells are baked black with a small gold highlight accent baked into
+    // every glyph -- matching the oracle's black "18"/"31"/"781" digits
+    // exactly, so drawTextPreserve (which keeps the sheet's own baked pixel
+    // colors) is already correct here and needed no change.
     const Rect statRect = offsetBy(layout.stat, panel.x, panel.y);
     font->drawTextPreserve(fb, statRect.x + 2, statRect.y + 2, std::to_string(unit.movePoints));
 
     // Boxed strength number -- displayedStrength(), NOT raw men (see its own
     // citation) -- where the last figurine slot sits (figurine art itself
     // deferred -- see class doc). Black digit ink (font/kSmallFontSpec,
-    // preserve -- see drawBottomBar's own font citation above), matching the
+    // preserve -- see this method's own font citation above), matching the
     // boot number's own ink exactly; only the surrounding frame (a
     // deferred-art placeholder marker, not real box art) stays gold.
     const Rect strengthBox{statRect.x + statRect.w - 30, statRect.y, 28, statRect.h};
