@@ -114,7 +114,7 @@ struct Harness {
 };
 
 constexpr uint8_t kFontInk = 1;
-constexpr uint8_t kInkGold = 224;  // battle_hud.cpp's own literal
+constexpr uint8_t kInkGold = 126;  // battle_hud.cpp's own literal (Task 13 re-pin)
 constexpr uint8_t kRedDot = 135;
 constexpr uint8_t kBlueDot = 149;
 
@@ -227,6 +227,41 @@ TEST_CASE("render blits the real SCRNPART button-strip row -- fixed layout for b
     CHECK(fb2.pixel(50, 440) == kSide0StripFill);
 }
 
+TEST_CASE("render fills the WHOLE bar height with real art -- no map show-through below the strip",
+         "[battle_hud]") {
+    // Live-session finding #1 ("bottom bar not flush with screen bottom --
+    // map visible below the strip") + #2 ("panel body is a solid maroon fill
+    // instead of real art"): the panel windows (74px) + button strip (22px)
+    // don't union to the bar's own 115px height, and the old code only ever
+    // filled the 74px panel rects with a flat color -- see battle_hud.cpp's
+    // kPanelBgSrcY citation for why this is now ONE tiled blit of the sheet's
+    // real (source y=0..74, confirmed clean) wood band covering all 115px.
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(10, 10);
+    Camera cam(10, 10);
+    BattleModel m = makeModel(0, {});
+
+    IndexedFramebuffer fb;
+    fb.clear(/*sentinel=*/99);  // distinct from every fill this test checks for
+    hud.render(h.ctx, fb, m, cam);
+
+    // Below the button strip (bar y=365..480, strip ends at 459): the old
+    // code left this untouched (still the sentinel / map show-through); it
+    // must now show the real background art, not the sentinel.
+    CHECK(fb.pixel(50, 470) == kBackgroundFill);
+    // The panel area itself (y=365..439, where the old flat-fill used to be)
+    // is now the same real art, not a flat color.
+    CHECK(fb.pixel(50, 370) == kBackgroundFill);
+    // Full-bar coverage: every row of bottomBarRect() has SOME known fill
+    // (background, or one of the two strip rows), never the sentinel.
+    for (int y = 365; y < 480; y += 5) {
+        const uint8_t px = fb.pixel(50, y);
+        CHECK((px == kBackgroundFill || px == kSide0StripFill));
+    }
+}
+
 TEST_CASE("left panel shows leader name and org name as two independent text draws", "[battle_hud]") {
     Harness h;
     BattleHud hud;
@@ -285,12 +320,13 @@ TEST_CASE("boot number is movePoints; strength number is boxed (displayedStrengt
     // -> abs {77,368,145,60}; drawn at (statRect.x+2, statRect.y+2) = (79,370).
     CHECK(rectHasIndex(fb, 79, 370, 20, 10, kFontInk));
     // Strength box: {statAbs.x + 145 - 30, statAbs.y, 28, 60} = {192,368,28,60}.
-    // Both the frame AND the number are drawn in kInkGold (drawCentered's
-    // color-override path, not drawTextPreserve) -- the frame's own top-left
-    // corner pixel proves the box; the wider rect scan proves the number
-    // text drew somewhere inside it too.
-    CHECK(fb.pixel(192, 368) == kInkGold);
-    CHECK(rectHasIndex(fb, 192, 368, 28, 60, kInkGold));
+    // Task 13 re-pin (live-session finding #4): the oracle's boxed number is
+    // BLACK-on-tan (font/kSmallFontSpec's own baked preserve ink -- same
+    // mechanism and ink as the boot number above), not solid kInkGold -- only
+    // the surrounding frame (a deferred-art placeholder marker, not real box
+    // art) is still drawn in kInkGold.
+    CHECK(fb.pixel(192, 368) == kInkGold);            // frame's own top-left corner
+    CHECK(rectHasIndex(fb, 192, 368, 28, 60, kFontInk));  // the digits themselves
 }
 
 TEST_CASE("right panel fills independently when a Union unit is selected; left panel persists",
@@ -345,7 +381,13 @@ TEST_CASE("message strip renders the hovered button's hint", "[battle_hud]") {
 
     IndexedFramebuffer fb;
     hud.render(h.ctx, fb, m, cam);
-    CHECK(rectHasIndex(fb, 194, 437, 257, 22, kInkGold));
+    // Task 13 re-pin (live-session finding #4): the message strip is drawn
+    // with ctx.menuFont's own baked preserve ink (solid gold in the real
+    // FONTS.LBM -- see battle_hud.cpp's font-routing citation on render()),
+    // not an explicit kInkGold color-override draw; the harness carves
+    // menuFont/smallFont from the same solid-ink sheet, so kFontInk is what
+    // shows up either way.
+    CHECK(rectHasIndex(fb, 194, 437, 257, 22, kFontInk));
 }
 
 TEST_CASE("hovering the flag plate (index 5) shows no hint", "[battle_hud]") {

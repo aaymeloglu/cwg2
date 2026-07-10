@@ -188,17 +188,44 @@ Rect offsetBy(const Rect& r, int dx, int dy) { return {r.x + dx, r.y + dy, r.w, 
 // confirm what row 2 actually represents before using it for anything.
 constexpr int kStripSrcY = 418;
 
+// Panel body background art (fidelity fix, live-session finding #2: "unit
+// panel body is a solid maroon fill instead of real art"). Pixel-dumped
+// SCRNPART.LBM (scratch `dump_lbm`, this task) and scanned every column of
+// source rows y=0..74 for a colorkey (green) or cutout (black) pixel: NONE
+// found across the full 640px width -- the sheet's very first 74 rows are a
+// clean, undecorated wood-grain texture with no baked-in portrait/figurine
+// cutouts (those live lower in the sheet, y>=80, as a separate small-sprite
+// atlas -- confirmed by cropping and viewing that region directly). At
+// 640x74 this is EXACTLY two panels' worth of background pre-composed
+// side-by-side, matching the button-strip rows' own "pre-composed 640-wide
+// row" convention (kStripSrcY above) -- so both panels draw from ONE blit of
+// this rect, not a per-side crop.
+constexpr int kPanelBgSrcY = 0;
+
 // Colors sampled directly from SCRNPART.LBM's own pixel data (a scratch dump,
 // this task) so every literal below is guaranteed to be a real, in-palette
 // index rather than an invented RGB guess -- the same safety concern that
 // makes every other screen in this codebase either blit real art or reuse
 // Win95Style's already-resolved indices.
-constexpr uint8_t kWoodFillIndex = 200;    // panel background (a background wood pixel)
+constexpr uint8_t kWoodFillIndex = 200;    // panel background FALLBACK only (sheet failed to load) -- a background wood pixel, same family kPanelBgSrcY's real art itself samples to
 constexpr uint8_t kTerrainFillIndex = 80;  // minimap flat terrain placeholder (a grass-thumbnail pixel)
 constexpr uint8_t kRedDotIndex = 135;      // pure red (a Confederate flag-icon pixel)
 constexpr uint8_t kBlueDotIndex = 149;     // a Union-blue flag-icon pixel
 constexpr uint8_t kViewportInk = 255;      // white
-constexpr uint8_t kInkGold = 224;          // briefing_screen.cpp's own ink, shared master-palette convention
+// Fidelity fix, live-session finding #4 ("bad font colors -- gold/yellow
+// numbers"): re-sampled directly against re/oracle/12/13/17-*.png (a scratch
+// pixel-forensics pass, this task) and cross-checked against the master
+// palette (MAINSCRN.LBM's CMAP -- confirmed byte-identical to SCRNPART.LBM's
+// own, so one nearest-index table serves both). The message strip's and the
+// turn modal's gold text both land tightest on index 126 (239,207,87) --
+// NOT 224 (219,175,139), a muted pink-tan that was never oracle-verified
+// (briefing_screen.cpp's matching comment turns out to be the same
+// unverified guess, out of THIS task's scope to fix). 224 was close enough
+// visually to go unnoticed but is measurably the wrong index; every previous
+// caller of this constant (message strip, and the portrait/terrain-thumb/
+// mode-icon deferred-art frame borders, which have no oracle art to compare
+// a frame outline against) moves to the corrected value with it.
+constexpr uint8_t kInkGold = 126;
 
 Rect clampInside(const Rect& outer, Rect r) {
     r.w = std::min(r.w, outer.w);
@@ -339,27 +366,70 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
 
 void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,
                        const Camera& cam) const {
-    // Panel backgrounds first -- everything else this function draws layers
-    // on top.
-    fillRect(fb, panelRect(0).x, panelRect(0).y, panelRect(0).w, panelRect(0).h, kWoodFillIndex);
-    fillRect(fb, panelRect(1).x, panelRect(1).y, panelRect(1).w, panelRect(1).h, kWoodFillIndex);
+    // Bar background first -- everything else this function draws layers on
+    // top. Fidelity fix, live-session findings #1 ("bottom bar not flush --
+    // map visible below the strip") and #2 ("panel body is a solid maroon
+    // fill"): both traced to the same root cause and fixed together. The
+    // panel windows (74px) and the button-strip row (22px) don't union to
+    // the parent bar's own CODE-EXACT 115px height (kBarH -- see this file's
+    // "Bottom-bar geometry" citation), and SCRNPART.LBM has no further
+    // content below its two button-strip rows (a scratch scan found the
+    // sheet goes fully transparent/colorkey past source y=471) to explain
+    // the remaining ~21px -- so the original's parent-window backdrop is
+    // most plausibly just more of the SAME wood texture, not a distinct
+    // asset. This tiles the confirmed-clean 640x74 wood band (kPanelBgSrcY's
+    // citation above) down across the bar's full height: one full copy plus
+    // a partial second (74+41=115) is enough, and the second copy is still
+    // inside the sheet's own clean region (column-scanned the same way), so
+    // no cutout/colorkey pixel from the sprite atlas below it can leak in.
+    // The button strip and every panel foreground element still draw AFTER
+    // this, unchanged, so they land on top of the real art instead of a flat
+    // fill.
+    const Rect bar = bottomBarRect();
+    if (sheetLoaded_) {
+        for (int y = bar.y; y < bar.y + bar.h; y += kPanelH) {
+            const int h = std::min(kPanelH, bar.y + bar.h - y);
+            blitImageRect(fb, sheet_, 0, kPanelBgSrcY, 640, h, 0, y);
+        }
+    } else {
+        fillRect(fb, bar.x, bar.y, bar.w, bar.h, kWoodFillIndex);
+    }
 
     // Button strip: the real pre-composed SCRNPART.LBM row, g_CurrentPlayer==0
     // layout only for both sides (see the Union-reorder note and kStripSrcY's
-    // citation above); a flat wood fallback if the sheet didn't load,
-    // matching every other optional-art screen's tolerance.
+    // citation above); the bar background fill just above already covers the
+    // sheet-didn't-load case for this row too.
     if (sheetLoaded_) {
         blitImageRect(fb, sheet_, 0, kStripSrcY, 640, kButtonStripH, 0, kButtonStripY);
-    } else {
-        fillRect(fb, 0, kButtonStripY, 640, kButtonStripH, kWoodFillIndex);
     }
 
-    const FontAtlas* font = ctx.smallFont.get();
-    if (font) {
+    const FontAtlas* font = ctx.smallFont.get();       // black-ink digits (FONTS.LBM kSmallFontSpec)
+    const FontAtlas* nameFont = ctx.menuFont.get();    // gold-ink names/message (FONTS.LBM kMenuFontSpec)
+    // Fidelity fix, live-session finding #4: re-sampled re/oracle/13/17-*.png
+    // pixel-for-pixel (a scratch compose_frame + palette-nearest-index pass,
+    // this task) against a scratch dump of FONTS.LBM's own two carved
+    // regions. The two fonts are baked with GENUINELY DIFFERENT ink, not
+    // just different glyph shapes: kSmallFontSpec's cells (used below for the
+    // boot number) are black with a small gold highlight accent baked into
+    // every glyph -- matching the oracle's black "18"/"31"/"781" digits
+    // exactly, so drawTextPreserve (which keeps the sheet's own baked pixel
+    // colors) is already correct there and needed no change. kMenuFontSpec's
+    // cells, by contrast, are baked solid gold (a soft internal shade ramp,
+    // no black at all) -- matching the oracle's solid-gold leader/org names
+    // and message-strip text, which this file used to draw with
+    // kSmallFontSpec (wrong: would come out mostly black) or an explicit
+    // flat-color override (wrong ink value, see kInkGold's own citation).
+    // Both now use kSmallFontSpec/kSmallFontSpec... i.e. nameFont/font
+    // respectively, via drawTextPreserve, matching the real FUN_004d5760
+    // preserve-ink mechanism this whole file otherwise cites.
+    if (nameFont) {
         const std::string msg = messageText();
-        if (!msg.empty())
-            parchment::drawCentered(fb, *font, kMessage.x + kMessage.w / 2, kMessage.y + 2, msg, kInkGold);
-
+        if (!msg.empty()) {
+            const int w = nameFont->textWidthPreserve(msg);
+            nameFont->drawTextPreserve(fb, kMessage.x + kMessage.w / 2 - w / 2, kMessage.y + 2, msg);
+        }
+    }
+    if (font) {
         for (int side = 0; side < 2; ++side) {
             if (!lastSelected_[size_t(side)]) continue;
             const int idx = *lastSelected_[size_t(side)];
@@ -372,15 +442,18 @@ void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleMode
 
             // Leader name and org name: two INDEPENDENT text draws at their
             // own pinned origins (FUN_0049aa30 -- see kLeaderNameX/kOrgNameX's
-            // citation above), not one concatenated field.
-            const int leaderIdx = roster.leaderIndex(unit);
-            if (leaderIdx >= 0)
-                font->drawTextPreserve(fb, panel.x + kLeaderNameX[side], panel.y + kNameY,
-                                       roster.leaders[size_t(leaderIdx)].name);
-            const int orgIdx = roster.orgIndex(unit);
-            if (orgIdx >= 0)
-                font->drawTextPreserve(fb, panel.x + kOrgNameX[side], panel.y + kNameY,
-                                       roster.orgs[size_t(orgIdx)].name);
+            // citation above), not one concatenated field. Gold ink (nameFont
+            // -- see this function's own font citation above), not black.
+            if (nameFont) {
+                const int leaderIdx = roster.leaderIndex(unit);
+                if (leaderIdx >= 0)
+                    nameFont->drawTextPreserve(fb, panel.x + kLeaderNameX[side], panel.y + kNameY,
+                                               roster.leaders[size_t(leaderIdx)].name);
+                const int orgIdx = roster.orgIndex(unit);
+                if (orgIdx >= 0)
+                    nameFont->drawTextPreserve(fb, panel.x + kOrgNameX[side], panel.y + kNameY,
+                                               roster.orgs[size_t(orgIdx)].name);
+            }
 
             // Boot (movement) number -- rifle/ammo number deferred (no
             // corpus-pinned UDT field; see class doc).
@@ -389,12 +462,17 @@ void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleMode
 
             // Boxed strength number -- displayedStrength(), NOT raw men (see
             // its own citation) -- where the last figurine slot sits
-            // (figurine art itself deferred -- see class doc).
+            // (figurine art itself deferred -- see class doc). Black digit
+            // ink (font/kSmallFontSpec, preserve -- see this function's own
+            // font citation above), matching the boot number's own ink
+            // exactly; only the surrounding frame (a deferred-art placeholder
+            // marker, not real box art) stays gold.
             const Rect strengthBox{statRect.x + statRect.w - 30, statRect.y, 28, statRect.h};
             drawFrame(fb, strengthBox.x, strengthBox.y, strengthBox.w, strengthBox.h, kInkGold);
-            parchment::drawCentered(fb, *font, strengthBox.x + strengthBox.w / 2,
-                                    strengthBox.y + strengthBox.h / 2 - font->height() / 2,
-                                    std::to_string(displayedStrength(unit)), kInkGold);
+            const std::string strengthText = std::to_string(displayedStrength(unit));
+            const int strengthW = font->textWidthPreserve(strengthText);
+            font->drawTextPreserve(fb, strengthBox.x + strengthBox.w / 2 - strengthW / 2,
+                                   strengthBox.y + strengthBox.h / 2 - font->height() / 2, strengthText);
 
             // Portrait/terrain-thumbnail/mode-icon plates: frame only (art
             // deferred -- see PanelLayout's and modeIcon's own citations).
