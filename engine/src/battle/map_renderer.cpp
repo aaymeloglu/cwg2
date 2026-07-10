@@ -103,11 +103,12 @@ constexpr int kOutlineCellH = HexGeometry::kCellH + 1;   // 61
 // re/extracted/battle-sprites/hex_outline_fullzoom.png — gitignored, not
 // runtime-loadable, but usable for THIS development-time comparison): a
 // row-by-row diff against that dump with the geometrically "clean" values
-// (half-width=71/4=17.75, split at the true center row 30) gave 24/61 rows
-// exactly matching; these two integer-rounded values instead give 52/61
-// rows pixel-exact and the remaining 9 off by exactly 1px on both edges
-// (never more) — visually indistinguishable at render scale, and the best
-// fit found without curve-fitting further constants. Verified with a
+// (half-width=71/4=17.75, split at the true center row (h-1)/2=30, each row
+// interpolated linearly between the two and rounded half-up) gave 37/61
+// rows exactly matching; these two integer-rounded values instead give
+// 52/61 rows pixel-exact and the remaining 9 off by exactly 1px on both
+// edges (never more) — visually indistinguishable at render scale, and the
+// best fit found without curve-fitting further constants. Verified with a
 // throwaway comparison script this session (not committed, same precedent
 // as `compose_frame`/`dump_lbm`); battlefield.md records the match rate.
 constexpr int kRingHalfWidth = 17;

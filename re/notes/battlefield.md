@@ -2945,9 +2945,10 @@ hex relations, so the ring this draws is the same hexagon shape every other
 cell in the renderer implicitly uses, just stroked (1px per row) instead of
 filled. Validated with a throwaway row-by-row diff against the round-5b
 dump (script not committed, same precedent as `compose_frame`/`dump_lbm`):
-the geometrically "clean" values (half-width=71/4, split at the exact
-center row) only matched 24/61 rows; the two integer-tuned values actually
-shipped (`kRingHalfWidth=17`, `kRingSplitY=31`) match 52/61 rows exactly,
+the geometrically "clean" values (half-width=71/4=17.75, split at the exact
+center row (h-1)/2=30, each row interpolated linearly and rounded half-up)
+only matched 37/61 rows; the two integer-tuned values actually shipped
+(`kRingHalfWidth=17`, `kRingSplitY=31`) match 52/61 rows exactly,
 remaining 9 off by precisely 1px on both edges (never more) — visually
 indistinguishable at render scale. **Verdict: MATCH** (close, not
 byte-exact; the real rasterizer's precise rounding rule wasn't reverse
