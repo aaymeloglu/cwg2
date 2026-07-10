@@ -34,7 +34,7 @@ namespace {
 // see that file's citation) is what BattleHud::render blits from, so this
 // fixture marks exactly those two 640x22 bands. Everything else is a filler
 // index distinct from both strip markers, the font's ink index, and every
-// literal color battle_hud.cpp itself uses (200/80/135/149/255/224), so a
+// literal color battle_hud.cpp itself uses (200/80/135/149/255/126), so a
 // test can tell "real content drew here" from "background show-through".
 constexpr int kSide0StripFill = 210;
 constexpr int kSide1StripFill = 211;

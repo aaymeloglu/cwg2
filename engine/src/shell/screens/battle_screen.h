@@ -115,15 +115,15 @@ private:
     // Camera (viewport-rect math) so it only renders once camera_ is set.
     BattleHud hud_;
 
-    std::unique_ptr<NoticeBox> turnModal_;
-    std::string turnModalMessage_;
     // Stage 5 Task 13 fidelity fix: the turn-open modal is wood-styled in the
     // original (wood_style.h's own citation), not Win95 plain gray -- resolved
     // alongside ctx.style in enter() and handed to turnModal_ via setStyle().
     // A screen member (not a local): NoticeBox::setStyle borrows the pointer,
-    // so it must outlive turnModal_, and turnModal_ itself is a screen member
-    // that survives past enter() returning.
+    // so it must outlive turnModal_ -- declared BEFORE turnModal_ so member
+    // destruction order (reverse of declaration) tears turnModal_ down first.
     WoodStyle turnModalStyle_;
+    std::unique_ptr<NoticeBox> turnModal_;
+    std::string turnModalMessage_;
 
     // Edge-scroll (update(dt)): last known mouse position from MouseMove
     // (-1,-1 = none yet, so a screen that never sees a MouseMove never edge-
