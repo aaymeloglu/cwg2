@@ -14,6 +14,7 @@
 #include "shell/screen_manager.h"
 #include "shell/screens/select_common.h"
 #include "ui/font_atlas.h"
+#include "ui/leader_portrait.h"
 
 namespace cwg2 {
 
@@ -51,14 +52,10 @@ constexpr int kPortraitX = 503;
 constexpr int kConfedPortraitY = 63;
 constexpr int kUnionPortraitY = 144;
 
-// CLEADER.LBM/ULEADER.LBM portrait-sheet grid -- CODE-EXACT, from
-// ui_LoadLeaderPortrait (0041de70)'s render_RegisterTileCell loop: cell
-// 0x2b x 0x36 = 43x54, 14 columns (`iVar6 % 0xe`). col/row give the sheet
-// source rect for a gfx id; verified visually against BULL2H.SCF's
-// r_leader_gfx_id=21 (Beauregard) / u_leader_gfx_id=39 (McDowell).
-constexpr int kPortraitCellW = 43;
-constexpr int kPortraitCellH = 54;
-constexpr int kPortraitCols = 14;
+// Portrait-sheet grid geometry (kLeaderPortraitCellW/H/Cols) now lives in
+// ui/leader_portrait.h, shared with battle_hud.cpp's Round-3 per-unit
+// portrait -- verified visually against BULL2H.SCF's r_leader_gfx_id=21
+// (Beauregard) / u_leader_gfx_id=39 (McDowell).
 
 // Leader-name rects -- CODE-EXACT, FUN_00449950's own literal local_20/
 // local_10 groups: {0x1c2,0x7e,600,0x8c} = (450,126)-(600,140) for the top
@@ -133,19 +130,6 @@ std::vector<std::string> wrapFtd(const FontAtlas& font, const std::string& raw, 
         pos = nl + 1;
     }
     return out;
-}
-
-// Blits a 43x54 portrait cell from a CLEADER.LBM/ULEADER.LBM sheet by gfx id
-// at a fixed screen origin. Out-of-range ids (never seen in the 213-scenario
-// corpus, but a hand-edited scenario could supply one) simply blit whatever
-// blitImageRect's own bounds-clipping leaves -- "skip decoration, never
-// crash", the same tolerance every other roster cross-reference in this
-// codebase gives an unresolved id.
-void blitPortrait(IndexedFramebuffer& fb, const IndexedImage& sheet, int gfxId, int dstY) {
-    const int col = gfxId % kPortraitCols;
-    const int row = gfxId / kPortraitCols;
-    blitImageRect(fb, sheet, col * kPortraitCellW, row * kPortraitCellH, kPortraitCellW,
-                 kPortraitCellH, kPortraitX, dstY);
 }
 
 }  // namespace
@@ -295,9 +279,11 @@ void BriefingScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     }
 
     if (confedPortraitLoaded_)
-        blitPortrait(fb, confedPortraits_, model_.set.info.rebLeaderGfxId, kConfedPortraitY);
+        blitLeaderPortrait(fb, confedPortraits_, model_.set.info.rebLeaderGfxId, kPortraitX,
+                          kConfedPortraitY);
     if (unionPortraitLoaded_)
-        blitPortrait(fb, unionPortraits_, model_.set.info.unionLeaderGfxId, kUnionPortraitY);
+        blitLeaderPortrait(fb, unionPortraits_, model_.set.info.unionLeaderGfxId, kPortraitX,
+                          kUnionPortraitY);
 
     if (ovwLoaded_) {
         const int dx = kOvwRect.x + std::max(0, (kOvwRect.w - ovw_.width) / 2);

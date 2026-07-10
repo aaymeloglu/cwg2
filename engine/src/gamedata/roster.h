@@ -64,6 +64,13 @@ struct LeaderRecord {
     // same campaign-carryover phenomenon documented for UDT::parentOrgId —
     // docs/formats/ldr.md.
     int commandId = 0;
+    // field 11: the leader's own portrait/graphic id, indexing
+    // CLEADER.LBM (Confederate) / ULEADER.LBM (Union)'s 43x54 14-column grid
+    // (col=gfx%14, row=gfx/14) -- the same grid ui_LoadLeaderPortrait
+    // (0041de70) uses for the briefing screen. Verified 2/2 exact against
+    // .SCF's independently-sourced supreme-commander gfx ids (docs/formats/
+    // ldr.md, battlefield.md "Leader portrait graphic id -- ANSWERED").
+    int portraitGfxId = 0;
     std::vector<std::string> raw;  // all 19 fields
 };
 

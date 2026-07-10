@@ -1782,3 +1782,130 @@ dot regression test; map-label font fix (`battle_screen.cpp`); minimap
 terrain third tier (`tile_set.h/.cpp`, `tile_set_test.cpp`,
 `battle_hud.h/.cpp`, `battle_hud_test.cpp`). Full plain `ctest` green (429/429
 — 421 baseline + 8 new) after every commit.
+
+## Round-3 fidelity items (Stage 5, 2026-07-10): leader portraits, terrain
+## thumbnail, rail render-debug, Union flag art
+
+### Item 1 — Leader portraits: LANDED
+
+`.LDR` field 11 → `LeaderRecord::portraitGfxId` (already corpus-verified by
+Round-2's own pin; this round just promotes it into the typed struct — see
+`ldr.md`'s own "Port-side follow-up: LANDED"). The battle unit panel's
+portrait plate (`battle_hud.cpp`'s `kLeftLayout.portrait`/`kRightLayout.
+portrait`) now blits the real `CLEADER.LBM`/`ULEADER.LBM` cell for the
+selected unit's leader — `roster.leaderIndex(unit)` → `leaders[idx].
+portraitGfxId` → the same 43×54/14-column grid the briefing screen already
+decodes, now shared via a new `ui/leader_portrait.h` (`kLeaderPortraitCellW/
+H/Cols`, `blitLeaderPortrait`) both screens include — no duplicated grid math
+or loading code. `BattleHud::load()` gained a `night` parameter (default
+`false`, every pre-existing call site keeps compiling) and now also loads
+`CLEADER.LBM`/`ULEADER.LBM` (best-effort, same tolerance as every other HUD
+asset); `BattleScreen::enter()` passes `model_.night`. The pinned portrait
+frame (`kInkGold` border) stays as the fallback for an unresolved leader or a
+failed sheet load — never silently blank.
+
+**NIGHT variants: confirmed absent.** Checked the corpus directly
+(`iso/CWG2DATA/PICS`) for `NCLEADER.LBM`/`NULEADER.LBM` — neither ships (every
+other night-paired sheet in the corpus follows the `N`-prefix convention,
+e.g. `NTERRAIN.LBM`, `NMAINSCR.LBM`, `NHEX8.LBM`; leader portraits have no
+such sibling). So `night` is accepted for API consistency with `TileSet::
+load`/the new terrain-thumbnail load below but has no effect on which
+portrait sheet loads — cited in `battle_hud.cpp`'s own `load()` comment, not
+silently dropped.
+
+Self-verified against `23-oracle-post-ok-confederate.png` (Beauregard, gfx
+21), `24-oracle-union-bar-and-rail.png` (McDowell, gfx 39, Union/ULEADER.LBM
+side), and `27-oracle-gettysburg-1.png` (J.J. Archer, gfx 20, GETTY2H — a
+per-unit leader, not a supreme commander, confirming the mechanism
+generalizes) via `--screenshot`: all three portraits match the oracle
+pixel-for-pixel by eye. Corpus test (`battle_hud_test.cpp`): selects BULL1
+unit 1003 (Beauregard) through the real `loadScenarioSet`/`resolveRoster`
+pipeline, renders, and asserts the framebuffer pixel at the portrait rect's
+origin+offset equals the SAME offset sampled directly from a fresh
+`loadLbm(CLEADER.LBM)` decode (not a hardcoded color literal, so the test
+tracks the real asset). Three synthetic tests cover the fallback paths
+(unresolved leader, failed sheet load) and the resolved-leader real-blit
+case with a distinct fixture fill.
+
+### Item 2 — Terrain thumbnail: LANDED, with a documented cell-selection proxy
+
+`terrain.lbm`/`nterrain.lbm`'s grid is CODE-EXACT from `FUN_0049b760`
+(`unitbox.c` "Unable to allocate terrain portrait buffer"): 71×30 cells, 9
+columns, **22 total** (9+9+4, the last row partial) — the count comes from
+the loop's own bound (`puVar4 < &DAT_00518a24`, stride 0x28: `(0x518a24 -
+0x5186b4)/40 == 22` exactly), not a guess, and a direct decode of the sheet
+(scratch `decode_lbm.py` + per-cell PPM crops, this task) confirms 22
+distinct pastoral vignettes (farmland, forest, road+fence, tree-lined major
+road, river, stone bridge, town, stone wall, rocks, railroad, plank/pontoon
+bridge, cypress swamp, sunken road, a stream ford, harbor, marsh, fort+
+cannon, crossroads, artillery/abatis scene, log palisade).
+
+**Cell SELECTOR: not in the decompiled corpus — confirmed by a targeted xref
+chase, not assumed.** `FUN_0049b760` only cuts/allocates the grid into
+`DAT_005186b4`; `getReferencesTo(0x5186b4)` (fresh Ghidra pass, this task,
+same technique the Round-3 figurine-sheet chase used) found that address
+written ONLY inside `FUN_0049b760` itself and read NOWHERE else in the
+covered binary — the mirror image of the figurine-sheet dead end (there the
+WRITER was missing; here the READER is).
+
+**Port fix: a hand-built `TerrFx`-bit → grid-cell table plus a priority
+tie-break, TWO ENTRIES ORACLE-VERIFIED against real corpus hexes** (see
+`battle_hud.cpp`'s own `kTerrFxCellTable`/`kTerrFxPriority` citations for the
+full table and every judgment call):
+
+- bit 8 (`Road`, 256) → cell 2 (dirt road + wooden fence). BULL1 unit 1003's
+  own hex (col 61/row 34; base tile 37=Grass, overlay 638=Road, overlay
+  432="Tree Overlay"=Trees bit 15 — dumped directly off `BULL1.MHX`/
+  `TILEINFO.TXT`, mask `0x8101`) matches `23/27-*.png`'s own thumbnail
+  exactly. This also PROVED "highest set bit wins" wrong as a tie-break (an
+  earlier attempt picked bit 15/Trees, numerically higher — cell 1, forest —
+  which does NOT match the oracle) — `TerrFx`'s bit assignment is
+  registration order, not a priority order.
+- bit 9 (`Maj Rd/Bridg`, 512) → cell 13 (wide tree-lined major road), NOT
+  cell 5 (the obvious-looking stone-arch-bridge vignette this port's first
+  guess picked). GETTY2H unit 1000 "Archer's Bde" (col 3/row 12; base tile
+  50=Grass, overlay 1146="Major Road", mask `0x201`) matches
+  `27-oracle-gettysburg-1.png`'s own thumbnail exactly and disproves the
+  first guess.
+
+**Known, documented limitation** (not papered over): TILEINFO.TXT's own
+`Description` column shows a single `TerrFx` bit can span visually different
+tile families — bit 8 alone covers `Road`, `Road/Bridge`, `Road/Ford`, and
+`Special Road` rows (checked corpus-wide) — so this bit-level proxy cannot
+always pick the exact right vignette (a hex whose real tile is the
+`Road/Bridge` sub-variant of bit 8 still shows cell 2's plain road here, not
+a bridge). Resolving that needs either storing `Description` on the shared
+`TileInfoRow` (a bigger change outside this task's scope — `tileinfo.md`:
+"authoring label only... never stored") or the dynamic trace already flagged
+for the cell-selector dead end above. Cell 5 (bridge) is left UNASSIGNED
+(no bit maps to it) rather than kept on a guess now known wrong for at least
+one confirmed case. The remaining 18 table entries are this port's own
+best-effort visual match (TerrFx Description ↔ decoded cell content),
+individually unverified.
+
+Implementation: `hexEffectiveTerrFx` (OR of base + overlay `TILEINFO` rows —
+reuses `tileinfo.md`'s already-pinned "per-hex effective mask" formula
+exactly, not re-derived) feeds `terrainThumbCellIndex` (the priority-ordered
+table lookup above). `TileSet` gained a public `infoTable()` accessor so
+`BattleHud` can read per-hex `TerrFx` without re-loading `TILEINFO.TXT`.
+Frame-only fallback (same `kInkGold` border) stays for "no `TileSet`
+attached" or "hex's tile id doesn't resolve" — never a blocked draw.
+
+Self-verified against `23-oracle-post-ok-confederate.png` (BULL1) and
+`27-oracle-gettysburg-1.png` (GETTY2H) via `--screenshot`: both thumbnails
+match the oracle pixel-for-pixel by eye after the two corrections above.
+Tests (`battle_hud_test.cpp`): a synthetic priority-tie-break case
+reproducing the exact BULL1 three-bit mask (asserts the Road cell wins, NOT
+the Grass or Trees cells a naive reading would pick) and a no-`TileSet`
+fallback case.
+
+Commits (Items 1+2, landed together — both promote deferred panel art
+through the SAME `BattleHud::load()`/`render()` functions, so splitting them
+into separate commits would fragment working code across an artificial
+boundary): `LeaderRecord::portraitGfxId` (`roster.h/.cpp`, `ldr.md`,
+`corpus_gamedata_test.cpp`); `ui/leader_portrait.h` (new, shared with
+`briefing_screen.cpp`); `TileSet::infoTable()` accessor; `battle_hud.h/.cpp`
+portrait + terrain-thumbnail blits and their selection helpers;
+`battle_hud_test.cpp` (7 new tests: 3 portrait, 2 terrain-thumbnail, 1
+corpus). Full plain `ctest` green (436/436 — 429 baseline + 1 LDR corpus
+pin + 6 battle_hud) after this commit.

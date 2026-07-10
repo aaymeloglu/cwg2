@@ -60,6 +60,12 @@ public:
     // fail loudly rather than hand back a silent all-black palette.
     const std::array<Color, 256>& sheetPalette() const;
 
+    // The parsed TILEINFO.TXT rows this TileSet resolves cells against --
+    // exposed so callers that need per-hex terrain-CLASS data (TerrFx), not
+    // just cell art, can read it without re-loading/re-parsing the same file
+    // (Round-3 Item 2: battle_hud.cpp's unit-panel terrain-thumbnail lookup).
+    const TileInfoTable& infoTable() const { return table_; }
+
 private:
     // Ships 18 pages (1..18); forTest may supply fewer — every lookup bounds-
     // checks against pages_.size(), not this constant.

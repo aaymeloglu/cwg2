@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "assets/lbm.h"
 #include "battle/battle_model.h"
 #include "battle/camera.h"
 #include "battle/tile_set.h"
@@ -703,6 +704,197 @@ TEST_CASE("minimap: drag by the title bar moves the window; click inside recente
     CHECK_FALSE(hud.minimapFocused());
 }
 
+// --- Round-3: leader portrait + terrain thumbnail --------------------------
+
+// terrain.lbm/nterrain.lbm fixture: the real 9-col/71x30 grid, each of the
+// 22 cells filled with a DISTINCT index (`10 + cellIndex`, all non-zero,
+// none colliding with any literal battle_hud.cpp itself uses) so a test can
+// tell WHICH cell a given hex's TerrFx mask selected -- writeMinimalLbm's
+// generic top/bottom-half split (shell_test_util.h) can't discriminate
+// between cells that all live in the sheet's top half.
+void writeTerrainLbm(const fs::path& path) {
+    namespace d = cwg2::test::detail;
+    constexpr int w = 640, h = 480, cw = 71, ch = 30, cols = 9, cellCount = 22;
+    std::vector<uint8_t> bmhd;
+    d::pushBe16(bmhd, uint16_t(w));
+    d::pushBe16(bmhd, uint16_t(h));
+    d::pushBe16(bmhd, 0);
+    d::pushBe16(bmhd, 0);
+    bmhd.push_back(8);
+    bmhd.push_back(0);
+    bmhd.push_back(0);
+    bmhd.push_back(0);
+    d::pushBe16(bmhd, 0);
+    bmhd.push_back(10);
+    bmhd.push_back(11);
+    d::pushBe16(bmhd, uint16_t(w));
+    d::pushBe16(bmhd, uint16_t(h));
+
+    std::vector<uint8_t> cmap(256 * 3, 0);
+    for (int i = 0; i < 256; ++i) {
+        cmap[size_t(i) * 3 + 0] = uint8_t(i);
+        cmap[size_t(i) * 3 + 1] = uint8_t(i);
+        cmap[size_t(i) * 3 + 2] = uint8_t(i);
+    }
+
+    std::vector<uint8_t> body(size_t(w) * h, uint8_t(1));  // background, distinct from every cell fill
+    for (int idx = 0; idx < cellCount; ++idx) {
+        const int cx = (idx % cols) * cw, cy = (idx / cols) * ch;
+        for (int y = cy; y < cy + ch; ++y)
+            for (int x = cx; x < cx + cw; ++x) body[size_t(y) * w + x] = uint8_t(10 + idx);
+    }
+
+    std::vector<uint8_t> inner;
+    d::pushTag(inner, "PBM ");
+    d::pushChunk(inner, "BMHD", bmhd);
+    d::pushChunk(inner, "CMAP", cmap);
+    d::pushChunk(inner, "BODY", body);
+    std::vector<uint8_t> bytes;
+    d::pushTag(bytes, "FORM");
+    d::pushBe32(bytes, uint32_t(inner.size()));
+    bytes.insert(bytes.end(), inner.begin(), inner.end());
+
+    std::ofstream f(path, std::ios::binary);
+    f.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+}
+
+// TILEINFO.TXT fixture: 3 rows matching the ORACLE-VERIFIED BULL1 case this
+// file's own kTerrFxPriority citation documents -- base tile 100 (TerrFx=1,
+// Grass), overlay 101 (TerrFx=256, Road), overlay 102 (TerrFx=32768, Trees).
+// Page/X/Y are irrelevant here (these tests never call resetMinimap, so
+// BattleHud::render's minimap-terrain walk never runs and never touches
+// TileSet's page pixels) -- 0 for all three, like oneTileTable()'s own
+// don't-care columns.
+TileInfoTable terrFxPriorityTable() {
+    static const std::string kTileInfo =
+        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+        "100\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
+        "101\t256\tRoad\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
+        "102\t32768\tTree Overlay\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+    return parseTileInfo(reinterpret_cast<const uint8_t*>(kTileInfo.data()), kTileInfo.size(),
+                         "TILEINFO.TXT");
+}
+
+TEST_CASE("leader portrait: resolved leader + loaded sheet replaces the frame with a real blit",
+         "[battle_hud]") {
+    Harness h;
+    cwg2::test::writeMinimalLbm(h.dir / "PICS" / "CLEADER.LBM", 640, 480, /*fillIndex=*/90);
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+
+    UnitRecord u = makeUnit(1, /*side=*/0, /*leaderId=*/1, 99999, 0, 18, 31);
+    LeaderRecord ldr;
+    ldr.id = 1;
+    ldr.portraitGfxId = 21;  // Beauregard's real gfx id (ldr.md field 11)
+    BattleModel m = makeModel(0, {u}, {ldr});
+    hud.noteSelection(0, 0);
+
+    IndexedFramebuffer fb;
+    Camera cam(10, 10);
+    hud.render(h.ctx, fb, m, cam);
+
+    // Left panel's portrait rect abs origin: panelRect(0) {0,365} +
+    // kLeftLayout.portrait {6,4,69,58} -> (6,369). The real blit starts
+    // exactly there (blitLeaderPortrait's own dstX/dstY), so this corner
+    // pixel is real sheet content, not the kInkGold frame border.
+    CHECK(fb.pixel(6, 369) == 90);
+    CHECK(fb.pixel(6, 369) != kInkGold);
+}
+
+TEST_CASE("leader portrait: unresolved leader (99999) keeps the frame-only fallback",
+         "[battle_hud]") {
+    Harness h;
+    cwg2::test::writeMinimalLbm(h.dir / "PICS" / "CLEADER.LBM", 640, 480, /*fillIndex=*/90);
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+
+    UnitRecord u = makeUnit(1, 0, /*leaderId=*/99999, 99999, 0, 18, 31);
+    BattleModel m = makeModel(0, {u});
+    hud.noteSelection(0, 0);
+
+    IndexedFramebuffer fb;
+    Camera cam(10, 10);
+    hud.render(h.ctx, fb, m, cam);
+
+    CHECK(fb.pixel(6, 369) == kInkGold);  // frame's own top-left corner
+    CHECK_FALSE(rectHasIndex(fb, 6, 369, 69, 58, 90));  // no sheet content anywhere in the rect
+}
+
+TEST_CASE("leader portrait: a resolved leader but a sheet that failed to load also keeps the frame",
+         "[battle_hud]") {
+    Harness h;  // no CLEADER.LBM written -- confedPortraitLoaded_ stays false
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+
+    UnitRecord u = makeUnit(1, 0, /*leaderId=*/1, 99999, 0, 18, 31);
+    LeaderRecord ldr;
+    ldr.id = 1;
+    ldr.portraitGfxId = 21;
+    BattleModel m = makeModel(0, {u}, {ldr});
+    hud.noteSelection(0, 0);
+
+    IndexedFramebuffer fb;
+    Camera cam(10, 10);
+    hud.render(h.ctx, fb, m, cam);
+
+    CHECK(fb.pixel(6, 369) == kInkGold);
+}
+
+TEST_CASE("terrain thumbnail: priority tie-break picks Road over Grass and Trees, "
+         "matching the oracle-verified BULL1 case",
+         "[battle_hud]") {
+    Harness h;
+    writeTerrainLbm(h.dir / "PICS" / "TERRAIN.LBM");
+    BattleHud hud;
+    hud.load(h.ctx.paths, /*night=*/false);
+
+    TileSet tiles = TileSet::forTest(terrFxPriorityTable(), {});
+    hud.attachTileSet(&tiles);
+
+    UnitRecord u = makeUnit(1, 0, 99999, 99999, /*hexId=*/303, 18, 31);  // col3,row3
+    BattleModel m = makeModel(0, {u}, {}, {}, /*mapCols=*/10, /*mapRows=*/10);
+    // Base tile 100 (Grass) + overlays 101 (Road) and 102 (Trees) -- the
+    // SAME three-bit combination (mask 0x8101) this file's own citation
+    // dumped off BULL1's real corpus data.
+    m.set.map.hexes[size_t(3) * 10 + 3].tileId = 100;
+    m.set.map.hexes[size_t(3) * 10 + 3].list3 = {101, 102};
+    hud.noteSelection(0, 0);
+
+    IndexedFramebuffer fb;
+    Camera cam(10, 10);
+    hud.render(h.ctx, fb, m, cam);
+
+    // Left panel's terrain-thumb rect abs origin: panelRect(0) {0,365} +
+    // kLeftLayout.terrainThumb {226,4,75,34} -> (226,369); the 71x30 cell
+    // blits CENTERED in that rect (2px inset, battle_hud.cpp's own dx/dy).
+    // Cell 2 (Road, this file's own kTerrFxCellTable citation) fills as
+    // 10+2=12 -- NOT cell 0 (Grass, would be 10) or cell 1 (Trees, 11),
+    // which a lowest-bit or highest-bit-only reading would have picked.
+    CHECK(fb.pixel(226 + 2 + 1, 369 + 2 + 1) == 12);
+    CHECK_FALSE(rectHasIndex(fb, 226, 369, 75, 34, 10));  // Grass cell, must NOT appear
+    CHECK_FALSE(rectHasIndex(fb, 226, 369, 75, 34, 11));  // Trees cell, must NOT appear
+    CHECK_FALSE(rectHasIndex(fb, 226, 369, 75, 34, kInkGold));  // frame fully replaced
+}
+
+TEST_CASE("terrain thumbnail: no TileSet attached keeps the frame-only fallback", "[battle_hud]") {
+    Harness h;
+    writeTerrainLbm(h.dir / "PICS" / "TERRAIN.LBM");
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    // attachTileSet() deliberately not called.
+
+    UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
+    BattleModel m = makeModel(0, {u});
+    hud.noteSelection(0, 0);
+
+    IndexedFramebuffer fb;
+    Camera cam(10, 10);
+    hud.render(h.ctx, fb, m, cam);
+
+    CHECK(fb.pixel(226, 369) == kInkGold);
+}
+
 // --- Task 13: strength-display formula ------------------------------------
 
 TEST_CASE("displayedStrength: synthetic round-trip and the round-vs-truncate distinction",
@@ -792,4 +984,54 @@ TEST_CASE("corpus: strength-display formula matches all 5 BULL1 oracle pairs "
     CHECK(displayedStrength(find(1006)) == 781);   // Evans' Brigade: 1100 origMen
     CHECK(displayedStrength(find(1021)) == 111);   // Pendleton's Bn: 152 origMen
     CHECK(displayedStrength(find(2009)) == 2625);  // Porter's Brigade: 3700 origMen
+}
+
+TEST_CASE("corpus: selected Beauregard (BULL1 unit 1003) draws CLEADER.LBM's real gfx-21 cell "
+         "at the pinned portrait rect (Round-3 Item 1)",
+         "[corpus]") {
+    const fs::path root = std::getenv("CWG2_DATA") ? fs::path(std::getenv("CWG2_DATA"))
+                                                    : fs::path(CWG2_REPO_ROOT) / "iso" / "CWG2DATA";
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root};
+
+    BattleModel m;
+    m.set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    m.playerSide = 0;
+
+    const auto& units = m.set.roster.units;
+    const auto it = std::find_if(units.begin(), units.end(), [](const UnitRecord& u) { return u.id == 1003; });
+    REQUIRE(it != units.end());
+    const size_t unitIdx = size_t(it - units.begin());
+    const int leaderIdx = m.set.roster.leaderIndex(*it);
+    REQUIRE(leaderIdx >= 0);
+    REQUIRE(m.set.roster.leaders[size_t(leaderIdx)].portraitGfxId == 21);  // ldr.md field 11, Beauregard
+
+    BattleHud hud;
+    hud.load(paths);  // real CLEADER.LBM/ULEADER.LBM/SCRNPART.LBM
+    hud.noteSelection(0, int(unitIdx));
+
+    AppContext ctx;
+    ctx.paths = paths;
+    // render()'s whole per-side panel loop (portrait included) is gated on
+    // ctx.smallFont being non-null (`if (font) { ... }`, this file's own
+    // font citation) -- load the real FONTS.LBM (main.cpp's runScreenshotMode
+    // precedent) rather than a synthetic sheet, since this is a corpus test.
+    const IndexedImage fontSheet = loadLbm(paths.picsDir() / "FONTS.LBM");
+    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kMenuFontSpec));
+    ctx.smallFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, kSmallFontSpec));
+    IndexedFramebuffer fb;
+    Camera cam(m.set.map.info.xsize, m.set.map.info.ysize);
+    hud.render(ctx, fb, m, cam);
+
+    // Independently decode the real sheet and sample the SAME relative
+    // offset the render pulled from -- gfx 21 -> col=21%14=7, row=21/14=1 ->
+    // source origin (7*43, 1*54) = (301, 54) -- rather than hardcoding an
+    // opaque expected color literal, so this test tracks the real asset.
+    const IndexedImage sheet = loadLbm(paths.picsDir() / "CLEADER.LBM");
+    const int srcX = 7 * 43, srcY = 1 * 54;
+    const uint8_t expected = sheet.pixels[size_t(srcY + 5) * size_t(sheet.width) + size_t(srcX + 5)];
+
+    // Left panel's portrait rect abs origin (6,369) -- see the synthetic
+    // "resolved leader + loaded sheet" test above for the same rect derivation.
+    CHECK(fb.pixel(6 + 5, 369 + 5) == expected);
 }

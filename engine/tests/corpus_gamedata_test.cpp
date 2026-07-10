@@ -285,6 +285,46 @@ TEST_CASE("corpus: UDT/LDR/ORG parse; unit references resolve", "[corpus]") {
     CHECK(unresolvedLdrCommand == 1119);
 }
 
+TEST_CASE("corpus: LDR field 11 -> portraitGfxId, range + SCF cross-check (battlefield.md "
+         "\"Leader portrait graphic id\")",
+         "[corpus]") {
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+
+    // Corpus-wide range check: docs/formats/ldr.md's own pin (0-46, 47
+    // distinct across 413,027 rows).
+    size_t total = 0;
+    int minId = 999, maxId = -999;
+    for (const auto& ldr : collect(root, ".ldr")) {
+        for (const auto& l : loadLeaders(ldr)) {
+            ++total;
+            minId = std::min(minId, l.portraitGfxId);
+            maxId = std::max(maxId, l.portraitGfxId);
+        }
+    }
+    CHECK(total > 0);
+    CHECK(minId >= 0);
+    CHECK(maxId <= 46);
+
+    // Exact 2/2 cross-check against BULL1.SCF's independently-sourced
+    // supreme-commander gfx ids (ldr.md's own evidence table): field 11 for
+    // Beauregard (.LDR id 1000) and McDowell (.LDR id 15504) must match
+    // BULL1.SCF's rebLeaderGfxId/unionLeaderGfxId exactly.
+    const auto bull1Leaders = loadLeaders(paths.scenarioDir() / "BULL1.LDR");
+    const auto findLeader = [&](int id) -> const LeaderRecord& {
+        const auto it = std::find_if(bull1Leaders.begin(), bull1Leaders.end(),
+                                     [id](const LeaderRecord& l) { return l.id == id; });
+        REQUIRE(it != bull1Leaders.end());
+        return *it;
+    };
+    const ScenarioInfo scf = loadScenarioInfo(paths.scenarioDir() / "BULL1.SCF");
+    CHECK(findLeader(1000).portraitGfxId == scf.rebLeaderGfxId);      // Beauregard, 21
+    CHECK(findLeader(15504).portraitGfxId == scf.unionLeaderGfxId);   // McDowell, 39
+    CHECK(findLeader(1000).portraitGfxId == 21);
+    CHECK(findLeader(15504).portraitGfxId == 39);
+}
+
 TEST_CASE("corpus: campaigns — CMP, BTL, MRT-as-PBM, empty TXT", "[corpus]") {
     const fs::path root = dataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());

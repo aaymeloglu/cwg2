@@ -1,15 +1,18 @@
 #include "shell/screens/battle_hud.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cctype>
 #include <cmath>
 #include <stdexcept>
 
 #include "assets/lbm.h"
 #include "battle/hex_geometry.h"
+#include "gamedata/tileinfo.h"
 #include "render/blit.h"
 #include "shell/screens/select_common.h"
 #include "ui/font_atlas.h"
+#include "ui/leader_portrait.h"
 
 namespace cwg2 {
 
@@ -273,6 +276,144 @@ constexpr uint8_t kViewportInk = 255;      // white
 // a frame outline against) moves to the corrected value with it.
 constexpr uint8_t kInkGold = 126;
 
+// --- Terrain thumbnail (Round-3 Item 2) ---------------------------------
+// terrain.lbm/nterrain.lbm's grid, CODE-EXACT (FUN_0049b760, unitbox.c
+// "Unable to allocate terrain portrait buffer"): 71x30 cells (0x47x0x1e), 9
+// columns, 22 total (9+9+4 -- the last row partial). The 22 comes from the
+// loop's own bound (`puVar4 < &DAT_00518a24`, stride 0x28=40 bytes:
+// (0x00518a24-0x005186b4)/40 == 22 iterations exactly), not a guess -- and a
+// direct decode of terrain.lbm's grid (scratch decode_lbm.py + PPM crop,
+// this task) confirms 22 distinct terrain-family vignettes (farmland,
+// forest, road+fence, tree-lined road, river, stone bridge, town, stone
+// wall, rocks, railroad, plank bridge, swamp, dirt road, clearing, harbor,
+// marsh, fort/cannon, crossroads+stream, road+field, artillery scene,
+// palisade), matching battlefield.md's "pastoral road scene thumbnails" pin.
+constexpr int kTerrainThumbCellW = 71;
+constexpr int kTerrainThumbCellH = 30;
+constexpr int kTerrainThumbCols = 9;
+constexpr int kTerrainThumbCellCount = 22;
+
+// Round-3 Item 2: the terrain-thumbnail CELL SELECTOR (which of the 22
+// cells a given hex maps to) is NOT present anywhere in the decompiled
+// corpus. FUN_0049b760 only CUTS/allocates the grid into DAT_005186b4; a
+// targeted xref chase this task (getReferencesTo(0x5186b4), same technique
+// battlefield.md's Round-3 figurine-sheet chase used) found that address
+// written ONLY inside FUN_0049b760 itself and read NOWHERE else in the
+// covered binary -- the mirror image of the figurine-sheet dead end (there
+// the WRITER was missing; here the READER is).
+//
+// PROXY (documented judgment call, partially ORACLE-VERIFIED, not fully
+// code-derived -- flagged for a future dynamic-trace pass, same class of gap
+// as the figurine-sheet consumer): a hand-built TerrFx-bit -> grid-cell table,
+// resolved by VISUALLY matching each of TILEINFO.TXT's 20 pinned TerrFx
+// Descriptions against a direct decode of every one of terrain.lbm's 22 cells
+// (scratch decode_lbm.py + per-cell PPM crops, this task) -- NOT "grid index
+// == bit index", which a first attempt tried and disproved (cell 1 is dense
+// forest, not "City", TerrFx bit 1's own Description).
+//
+// TWO entries are ORACLE-VERIFIED against real corpus hexes (dumped directly
+// off .MHX/TILEINFO.TXT, not assumed):
+//  - bit 8 (Road, 256) -> cell 2 (dirt road + wooden fence): BULL1 unit
+//    1003's own hex (col 61/row 34, base tile 37=Grass + overlay 638=Road)
+//    matches 23/27-*.png's own thumbnail exactly.
+//  - bit 9 (Maj Rd/Bridg, 512) -> cell 13 (wide tree-lined road): GETTY2H
+//    unit 1000's own hex ("Archer's Bde", col 3/row 12, base tile 50=Grass +
+//    overlay 1146="Major Road") matches 27-oracle-gettysburg-1.png's own
+//    thumbnail exactly -- and rules out this port's FIRST guess for bit 9
+//    (cell 5, the stone-arch-bridge vignette), which looked like the
+//    obvious pick for a bit literally named "Maj Rd/Bridg" but is wrong.
+//
+// Known limitation, not silently papered over: TILEINFO.TXT's own
+// Descriptions show a single TerrFx bit can span visually DIFFERENT tile
+// families -- bit 8 alone covers "Road", "Road/Bridge", "Road/Ford", and
+// "Special Road" rows (checked corpus-wide, this task) -- so a coarse
+// bit-level proxy cannot always pick the exact right vignette (e.g. a
+// hex whose actual tile is the "Road/Bridge" sub-variant of bit 8 will
+// still show cell 2's plain road, not a bridge). Resolving that would need
+// either the Description text itself (tileinfo.md: "authoring label only,
+// never stored" -- a bigger, riskier change to the shared TileInfoRow this
+// task's scope doesn't cover) or the dynamic trace already flagged above.
+// Cell 5 (the stone-arch-bridge vignette) is therefore left UNASSIGNED
+// (no bit maps to it) rather than kept on an unverified guess now known
+// to be wrong for at least one confirmed case.
+constexpr int kTerrFxCellTable[20] = {
+    /* bit 0  Grass        (1)      */ 0,
+    /* bit 1  City          (2)      */ 6,
+    /* bit 2  Water         (4)      */ 16,
+    /* bit 3  Swamp         (8)      */ 12,  // shared with Tree/Swamp below
+    /* bit 4  Fort          (16)     */ 17,
+    /* bit 5  Stream        (32)     */ 18,
+    /* bit 6  River         (64)     */ 4,
+    /* bit 7  Coast         (128)    */ 15,
+    /* bit 8  Road          (256)    */ 2,   // ORACLE-VERIFIED, see above
+    /* bit 9  Maj Rd/Bridg  (512)    */ 13,  // ORACLE-VERIFIED, see above
+    /* bit 10 City/Rail     (1024)   */ 9,
+    /* bit 11 UN-rail Gap   (2048)   */ 19,
+    /* bit 12 Wall          (4096)   */ 7,
+    /* bit 13 Pontoon       (8192)   */ 11,
+    /* bit 14 Sunken Road   (16384)  */ 10,
+    /* bit 15 Trees         (32768)  */ 1,
+    /* bit 16 Rocky Knoll   (65536)  */ 8,
+    /* bit 17 Ruined Fort   (131072) */ 21,
+    /* bit 18 Tree/Swamp    (262144) */ 12,
+    /* bit 19 Abatis        (524288) */ 20,
+};
+
+// Tie-break: a hex's effective mask is an OR of base + overlay TILEINFO rows
+// (hexEffectiveTerrFx below), so a hex with a road cut through grass under a
+// tree-line decoration has THREE bits set at once. Ground truth (dumped
+// directly off BULL1.MHX/TILEINFO.TXT, not assumed): unit 1003's own hex has
+// base tile 37 (Grass, bit 0) with overlays 638 (Road, bit 8) and 432 ("Tree
+// Overlay", TerrFx 32768, bit 15) -- mask 0x8101 -- and the oracle's
+// thumbnail shows the ROAD vignette. This RULES OUT "numerically highest bit
+// wins" (an earlier attempt: bit 15 > bit 8, so it picked cell 1, forest --
+// wrong) -- TerrFx's bit assignment is evidently registration order, not a
+// priority order. The explicit list below is this port's own judgment call
+// for resolving ties among the remaining categories (constructed/tactical
+// overlays outrank water features outrank vegetation outranks bare Grass),
+// chosen to be CONSISTENT with the one confirmed data point (Road beats both
+// Grass and Trees) rather than derived from it alone -- only the Road-beats-
+// Grass-and-Trees relationship is oracle-verified; the rest of the ordering
+// is unverified.
+constexpr int kTerrFxPriority[20] = {
+    8 /*Road*/,        9 /*MajRd/Bridg*/, 14 /*SunkenRoad*/, 11 /*UN-railGap*/,
+    10 /*City/Rail*/,  13 /*Pontoon*/,    1 /*City*/,        4 /*Fort*/,
+    17 /*RuinedFort*/, 12 /*Wall*/,       19 /*Abatis*/,     7 /*Coast*/,
+    6 /*River*/,       5 /*Stream*/,      2 /*Water*/,       18 /*Tree/Swamp*/,
+    3 /*Swamp*/,       16 /*RockyKnoll*/, 15 /*Trees*/,      0 /*Grass*/,
+};
+
+std::optional<int> terrainThumbCellIndex(uint32_t effectiveTerrFx) {
+    for (const int bit : kTerrFxPriority) {
+        if (effectiveTerrFx & (1u << bit)) {
+            const int cell = kTerrFxCellTable[bit];
+            assert(cell >= 0 && cell < kTerrainThumbCellCount);
+            return cell;
+        }
+    }
+    return std::nullopt;
+}
+
+// tileinfo.md's own already-pinned "per-hex effective mask = OR of base +
+// overlay rows" (00412950, via bit-or helper 004740f0) -- reused here
+// exactly, not re-derived, so the terrain-thumbnail selector at least
+// starts from a code-exact quantity even though the cell it picks from that
+// quantity is this port's own proxy (above). nullopt if the base tile id
+// itself doesn't resolve (skip decoration, never a crash/guess -- the same
+// tolerance every other unresolved id gets in this codebase).
+std::optional<uint32_t> hexEffectiveTerrFx(const MapHex& hex, const TileInfoTable& info) {
+    const int baseRow = info.rowForId(hex.tileId);
+    if (baseRow < 0) return std::nullopt;
+    uint32_t mask = info.rows[size_t(baseRow)].terrFx;
+    static constexpr int kNoOverlayId = 99999;  // .MHX list3 sentinel (mhx.md field 3)
+    for (const int overlayId : hex.list3) {
+        if (overlayId == kNoOverlayId) continue;
+        const int row = info.rowForId(overlayId);
+        if (row >= 0) mask |= info.rows[size_t(row)].terrFx;
+    }
+    return mask;
+}
+
 Rect clampInside(const Rect& outer, Rect r) {
     r.w = std::min(r.w, outer.w);
     r.h = std::min(r.h, outer.h);
@@ -283,12 +424,39 @@ Rect clampInside(const Rect& outer, Rect r) {
 
 }  // namespace
 
-void BattleHud::load(const GameDataPaths& paths) {
+void BattleHud::load(const GameDataPaths& paths, bool night) {
     try {
         sheet_ = loadLbm(paths.picsDir() / "SCRNPART.LBM");
         sheetLoaded_ = true;
     } catch (const std::exception&) {
         sheetLoaded_ = false;
+    }
+
+    // CLEADER.LBM/ULEADER.LBM: no N-prefixed night siblings ship in the
+    // corpus (checked -- iso/CWG2DATA/PICS has NHALF*/NHEX*/NMAINSCR* etc.
+    // but no NCLEADER.LBM/NULEADER.LBM), so these load their one variant
+    // regardless of `night`, unlike terrainSheet_ below.
+    try {
+        confedPortraits_ = loadLbm(paths.picsDir() / "CLEADER.LBM");
+        confedPortraitLoaded_ = true;
+    } catch (const std::exception&) {
+        confedPortraitLoaded_ = false;
+    }
+    try {
+        unionPortraits_ = loadLbm(paths.picsDir() / "ULEADER.LBM");
+        unionPortraitLoaded_ = true;
+    } catch (const std::exception&) {
+        unionPortraitLoaded_ = false;
+    }
+
+    // terrain.lbm/nterrain.lbm: same g_TurnScheduleIndex day/night sheet
+    // selection FUN_0049b760 itself uses (see this file's own terrain-
+    // thumbnail citation) -- mirrors TileSet::load's own night parameter.
+    try {
+        terrainSheet_ = loadLbm(paths.picsDir() / (night ? "NTERRAIN.LBM" : "TERRAIN.LBM"));
+        terrainSheetLoaded_ = true;
+    } catch (const std::exception&) {
+        terrainSheetLoaded_ = false;
     }
 }
 
@@ -527,12 +695,61 @@ void BattleHud::render(AppContext& ctx, IndexedFramebuffer& fb, const BattleMode
             font->drawTextPreserve(fb, strengthBox.x + strengthBox.w / 2 - strengthW / 2,
                                    strengthBox.y + strengthBox.h / 2 - font->height() / 2, strengthText);
 
-            // Portrait/terrain-thumbnail/mode-icon plates: frame only (art
-            // deferred -- see PanelLayout's and modeIcon's own citations).
+            // Leader portrait (Round-3 Item 1): real blit when the unit's
+            // leader resolves (roster.leaderIndex) AND that side's sheet
+            // loaded; the pinned frame stays as the missing/unresolved-
+            // leader fallback (HQ-less units, a failed load) -- never a
+            // silent blank. CLEADER.LBM for Confederate leaders, ULEADER.LBM
+            // for Union, keyed off the UNIT's own side (unit.side), same
+            // convention the briefing screen's rebLeaderGfxId/
+            // unionLeaderGfxId split uses.
             const Rect portraitRect = offsetBy(layout.portrait, panel.x, panel.y);
-            drawFrame(fb, portraitRect.x, portraitRect.y, portraitRect.w, portraitRect.h, kInkGold);
+            const int leaderIdx = roster.leaderIndex(unit);
+            const bool portraitSheetLoaded =
+                unit.side == 0 ? confedPortraitLoaded_ : unionPortraitLoaded_;
+            if (leaderIdx >= 0 && portraitSheetLoaded) {
+                const IndexedImage& portraitSheet =
+                    unit.side == 0 ? confedPortraits_ : unionPortraits_;
+                blitLeaderPortrait(fb, portraitSheet, roster.leaders[size_t(leaderIdx)].portraitGfxId,
+                                  portraitRect.x, portraitRect.y);
+            } else {
+                drawFrame(fb, portraitRect.x, portraitRect.y, portraitRect.w, portraitRect.h, kInkGold);
+            }
+
+            // Terrain thumbnail (Round-3 Item 2): real blit when a TileSet is
+            // attached AND the unit's own hex resolves a TerrFx (see this
+            // file's own terrainThumbCellIndex/hexEffectiveTerrFx citation
+            // for the selection proxy); frame fallback otherwise. Centered in
+            // the pinned 75x34 rect (71x30 cell -> 2px inset each side; the
+            // rect's own slack isn't shard-derived, so centering is this
+            // port's own judgment call, like the Union TurnDisplay spacing
+            // above).
             const Rect thumbRect = offsetBy(layout.terrainThumb, panel.x, panel.y);
-            drawFrame(fb, thumbRect.x, thumbRect.y, thumbRect.w, thumbRect.h, kInkGold);
+            bool thumbDrawn = false;
+            if (tiles_ && terrainSheetLoaded_) {
+                const int col = HexGeometry::colOf(unit.hexId);
+                const int row = HexGeometry::rowOf(unit.hexId);
+                const int mapCols = model.set.map.info.xsize;
+                const int mapRows = model.set.map.info.ysize;
+                if (col >= 0 && col < mapCols && row >= 0 && row < mapRows) {
+                    const MapHex& hex = model.set.map.hexes[size_t(col) * size_t(mapRows) + size_t(row)];
+                    if (const auto terrFx = hexEffectiveTerrFx(hex, tiles_->infoTable())) {
+                        if (const auto cellIdx = terrainThumbCellIndex(*terrFx)) {
+                            const int cx = *cellIdx % kTerrainThumbCols;
+                            const int cy = *cellIdx / kTerrainThumbCols;
+                            const int dx = thumbRect.x + (thumbRect.w - kTerrainThumbCellW) / 2;
+                            const int dy = thumbRect.y + (thumbRect.h - kTerrainThumbCellH) / 2;
+                            blitImageRect(fb, terrainSheet_, cx * kTerrainThumbCellW, cy * kTerrainThumbCellH,
+                                         kTerrainThumbCellW, kTerrainThumbCellH, dx, dy);
+                            thumbDrawn = true;
+                        }
+                    }
+                }
+            }
+            if (!thumbDrawn) drawFrame(fb, thumbRect.x, thumbRect.y, thumbRect.w, thumbRect.h, kInkGold);
+
+            // Mode/orders icon plate: frame only (art still deferred -- see
+            // modeIcon's own citation, unrelated to Round-3).
             const Rect modeIconRect = offsetBy(layout.modeIcon, panel.x, panel.y);
             drawFrame(fb, modeIconRect.x, modeIconRect.y, modeIconRect.w, modeIconRect.h, kInkGold);
         }

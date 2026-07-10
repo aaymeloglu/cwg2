@@ -80,6 +80,7 @@ std::vector<LeaderRecord> parseLeaders(const uint8_t* data, size_t size,
         l.unitName = fieldStr(t, r, 2);
         l.branchId = fieldInt(t, r, 4);
         l.rankId = fieldInt(t, r, 5);
+        l.portraitGfxId = fieldInt(t, r, 11);
         l.commandId = fieldInt(t, r, 12);
         l.raw = t.rows[r];
         out.push_back(std::move(l));

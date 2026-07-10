@@ -55,13 +55,21 @@ int displayedStrength(const UnitRecord& u);
 // after spec review.
 //
 // Deferred to a Task 13 fidelity pass (documented, not silently dropped):
-// the mode/orders icon above, per-unit leader portraits (no corpus-pinned
-// per-leader graphic id -- udt.md/ldr.md's u11 candidate is unconfirmed), the
-// figurine-strip sprites, the unit's own terrain-thumbnail art, and the
-// rifle/ammo number (no UDT field pinned) -- FUN_0049afd0's own sub-draws for
-// these bottom out several more call layers deep (FUN_0049ba10/0049c080/
-// 0049d120/0049b890, each branching on unit type) than this task's budget
-// chased.
+// the mode/orders icon above, the figurine-strip sprites (still blocked --
+// battlefield.md Round-3: the sheet DAT_00582120 is proven runtime-populated
+// by code outside the decompiled corpus, needs a dynamic trace), and the
+// rifle/ammo number (REFRAMED, not a stored field -- battlefield.md "the
+// 'ammo' HUD number", a Stage 6 combat dependency) -- FUN_0049afd0's own
+// sub-draws for these bottom out several more call layers deep
+// (FUN_0049ba10/0049c080/0049d120/0049b890, each branching on unit type)
+// than this task's budget chased.
+//
+// RESOLVED (Round-3): per-unit leader portraits -- .LDR field 11 ->
+// LeaderRecord::portraitGfxId, indexing CLEADER.LBM/ULEADER.LBM the same way
+// the briefing screen does (ui/leader_portrait.h, shared). Terrain
+// thumbnail -- terrain.lbm/nterrain.lbm's 9-column grid, cell SELECTED by a
+// documented proxy (battle_hud.cpp's own citation: the real selector isn't
+// in the decompiled corpus, confirmed by a targeted xref chase).
 //
 // RESOLVED (Task 13 live-session round 2): the g_CurrentPlayer==1 (Union
 // turn) button-strip REORDER ui_RegisterUiWindows' own record table
@@ -80,10 +88,20 @@ class BattleHud {
 public:
     BattleHud() = default;
 
-    // Loads SCRNPART.LBM. Best-effort like every other optional HUD asset
-    // (BattleScreen::hudBackground_ precedent) -- a missing sheet means a
-    // flat-fill fallback, never a blocked screen.
-    void load(const GameDataPaths& paths);
+    // Loads SCRNPART.LBM, plus the panel's deferred-art sheets promoted in
+    // Round-3: CLEADER.LBM/ULEADER.LBM (leader portraits, keyed per-unit off
+    // .LDR field 11 -- see kLeaderPortraitCellW's citation in
+    // ui/leader_portrait.h) and terrain.lbm/nterrain.lbm (the terrain
+    // thumbnail -- see battle_hud.cpp's own citation on the cell-selection
+    // proxy). `night` picks the N-prefixed sheet the same way TileSet::load
+    // does (g_TurnScheduleIndex); CLEADER/ULEADER have NO night siblings
+    // (checked the corpus -- no NCLEADER.LBM/NULEADER.LBM ship), so those two
+    // always load their one variant regardless of `night`. Every sheet here
+    // is best-effort like every other optional HUD asset (BattleScreen::
+    // hudBackground_ precedent) -- a missing one means a flat-fill/frame-only
+    // fallback, never a blocked screen. Defaults to night=false so every
+    // pre-existing call site (all of battle_hud_test.cpp) keeps compiling.
+    void load(const GameDataPaths& paths, bool night = false);
 
     // Borrowed, not owned -- same lifetime contract as MapRenderer's own
     // tile-set reference (map_renderer.h): the caller (BattleScreen) must
@@ -213,6 +231,14 @@ private:
     IndexedImage sheet_;  // SCRNPART.LBM
     const TileSet* tiles_ = nullptr;  // borrowed; see attachTileSet()
     int currentSide_ = 0;             // see setCurrentSide()
+
+    // Round-3 deferred-art promotions -- see load()'s own citation.
+    bool confedPortraitLoaded_ = false;
+    IndexedImage confedPortraits_;  // CLEADER.LBM
+    bool unionPortraitLoaded_ = false;
+    IndexedImage unionPortraits_;   // ULEADER.LBM
+    bool terrainSheetLoaded_ = false;
+    IndexedImage terrainSheet_;     // terrain.lbm / nterrain.lbm
 
     std::array<std::optional<int>, 2> lastSelected_{};
     std::string mapHint_;
