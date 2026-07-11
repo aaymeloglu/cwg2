@@ -509,8 +509,9 @@ sub-rect loop battlefield.md's Task 11 pin already geometry-pinned: portrait
 figurine-card alt view (`0049c5e0`) per a per-panel display-mode toggle.
 
 `ui_DrawUnitStatBlock` draws, in order: MP (`unit.unk_0x9c+4`, text sprite),
-the **fire-estimate result** (`FUN_00465b50` for the panel's own unit,
-`FUN_00465df0` for an enemy — the exact two addresses combat.md/
+the **fire-estimate result** (`combat_FireEstimateForOwnUnit` `00465b50`
+for the panel's own unit, `combat_FireEstimateForEnemyUnit` `00465df0` for
+an enemy — named Stage 6 Task 3; the exact two addresses combat.md/
 battlefield.md already flag as the fire-estimate ("ammo") decode targets for
 RE-prep B/Task 11 — confirms this stat-block slot IS the FP readout gameplay.md
 calls out), and **strength** (`#Men`, via `FUN_00475180` — explicitly the

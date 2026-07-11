@@ -227,8 +227,8 @@ convention, Task 9).
 | body-term scale (defend/cavalry) | `_DAT_004ea710` | `33 33 33 33 33 33 f3 3f` | **1.2** | `combat_FpInfDefendAndCavalry` |
 | body-term scale (attack/dismounted/charge) | `_DAT_004ea718` | `9a 99 99 99 99 99 f1 3f` | **1.1** | `combat_FpInfAttackAndCavalry`, `combat_FpCavDismountedAttack`, `combat_FpInfCharge` (ex-`combat_WeapHthcf`, see rename below) |
 | men-count scale (dismounted/charge) | `_DAT_004ea790` | `9a 99 99 99 99 99 e9 3f` | **0.8** | `combat_FpCavDismountedAttack`, `combat_FpInfCharge` |
-| fire-estimate elevation-factor scale | `_DAT_004ea1c8` | `9a 99 99 99 99 99 b9 3f` | **0.1** | `FUN_004664c0` (fire-estimate lane, not combat resolution — see below) |
-| fire-estimate elevation-factor bias | `_DAT_004ea208` | `00 00 00 00 00 00 f0 3f` | **1.0** | `FUN_004664c0` |
+| fire-estimate elevation-factor scale | `_DAT_004ea1c8` | `9a 99 99 99 99 99 b9 3f` | **0.1** | `combat_FireEstimateElevationFactor` (`004664c0`, fire-estimate lane, not combat resolution — see below) |
+| fire-estimate elevation-factor bias | `_DAT_004ea208` | `00 00 00 00 00 00 f0 3f` | **1.0** | `combat_FireEstimateElevationFactor` (`004664c0`) |
 
 **The "double `k1`" finding (a real arithmetic fact, not a decompiler
 artifact).** `combat_TakeEffectOfBeingShot`'s decompiled C shows `_DAT_004ea080`
@@ -725,14 +725,16 @@ step).
 
 ## Fire estimate — the panel "ammo"/FP number, decoded (Stage 6 Task 3)
 
-Per orders.md §6's own citation, `FUN_00465b50` is the SELF (own unit)
-estimate and `FUN_00465df0` the ENEMY estimate — this note adopts that
-existing pin rather than re-deriving roles from parameter shape (the two
-functions are near-mirror images, differing in which unit index is the
-"queried" one and which is the fixed reference — `g_DefendingUnitNum`
-`005f4d60` for the self variant, `DAT_005e1730` the globally-selected unit
-for the enemy variant — a sensible "compare me against the current
-target"/"compare this target against my selection" symmetry).
+Per orders.md §6's own citation, `combat_FireEstimateForOwnUnit`
+(`00465b50`) is the SELF (own unit) estimate and
+`combat_FireEstimateForEnemyUnit` (`00465df0`) the ENEMY estimate — this
+note adopts that existing pin rather than re-deriving roles from parameter
+shape (the two functions are near-mirror images, differing in which unit
+index is the "queried" one and which is the fixed reference —
+`g_DefendingUnitNum` `005f4d60` for the self variant, `DAT_005e1730` the
+globally-selected unit for the enemy variant — a sensible "compare me
+against the current target"/"compare this target against my selection"
+symmetry).
 
 **The `+0x9c` gate — ANSWERED.** Both functions' FIRST action is `if
 (unit_record + 0x9c == 0) return 0`. This is the SAME base offset orders.md
@@ -762,16 +764,16 @@ matching leaders/HQ units' correctly-observed `0` in gameplay.md §8).
    sentinel) depending on the branch.
 5. **Unconditionally IF the "isolated" flag from step 3 was set** (self
    variant) or **always when the weapon-range branch didn't already cover
-   it** (enemy variant): calls `FUN_004664c0` — the elevation-factor term,
-   see below.
+   it** (enemy variant): calls `combat_FireEstimateElevationFactor`
+   (`004664c0`) — the elevation-factor term, see below.
 6. Multiplies the base/support/range/elevation terms together, scales by a
    mount-state-dependent multiplier (`_DAT_004ea340`/`348`, gated on
    `unittype[+0x2c]==5 && +0xb0==1` — cavalry mounted, matching the
    formation system), applies a supply-tier gate (`DAT_004ec18c==3`), and
    clamps the result to `[0, 99]`.
 
-**`FUN_004664c0` — the elevation/"terrain-distance" factor, exact
-arithmetic:**
+**`combat_FireEstimateElevationFactor` (`004664c0`) — the elevation/
+"terrain-distance" factor, exact arithmetic:**
 ```
 heightDelta = elevGrid[hexB] - elevGrid[hexA]      // 00636378 grid, a DIFFERENT array than the
                                                      // firepower formula's 005e176b height-byte grid
@@ -785,8 +787,9 @@ factor = term * 0.1 + 1.0                             // _DAT_004ea1c8 / _DAT_00
 **Reconciliation with gameplay.md §8's "enemy distance is irrelevant"
 observation — VERDICT: the factor is real but was likely never EVALUATED
 against a changing distance in that session, not fictional.** Two
-mutually-consistent, instruction-verified reasons: (a) `FUN_004664c0`
-computes an ELEVATION delta between two hexes, not a hex-distance/range —
+mutually-consistent, instruction-verified reasons: (a)
+`combat_FireEstimateElevationFactor` computes an ELEVATION delta between
+two hexes, not a hex-distance/range —
 if the observed unit and its reference hex stayed on comparable elevation
 terrain as it moved closer to the enemy (plausible on Bull Run's relatively
 flat approach ground), the factor would legitimately stay at `1.0`
@@ -819,13 +822,13 @@ building four sequential delta rows, or trace forward from the
 **The SEMANTIC mapping is nonetheless well-evidenced from the CR_* pipeline
 already fully traced above**, without needing the exact builder address:
 
-| row | source |
-|---|---|
-| "Firepower" | Not confirmed to the instruction; best-evidenced hypothesis is a before/after diff of the unit's own fire-estimate number (`FUN_00465b50`/`00465df0`, below) across the attack — consistent with the small deltas observed live (−1/0, 0/−7) vs. the much larger raw firepower values used internally. NOT instruction-confirmed — flag as hypothesis in Task 10's implementation comment. |
-| "Casualties" | `g_AttackerCasualties`/`g_DefenderCasualties` (set 1) — directly the killed+wounded+1 this attack added, high confidence (CR 7/0xc are fully traced above). |
-| "Morale/VPs" | **CR 0x1a/0x1b** (`CR_*_UPDATE_GLOBAL_MORALE`) — CONFIRMS combat.md's "victory-math lead": the SAME per-attack morale delta (`FUN_004c9d40`'s return) feeds BOTH a pure morale accumulator (`DAT_005f4f30`/`34`) AND a VP-scaled accumulator (`_DAT_005f4e74`/`78`, scaled by a per-scenario percentage `DAT_004ee83c`/`840`) in the same two lines of code — this is the literal "one coupled quantity" the row label implies. |
-| "Supply" | **CR 0xd** (`CR_UPDATE_SUPPLY_REDUCTION`) — `unit.supply -= 1`, the flat per-attack ammo consumption. |
-| "Leaders Killed" | The `combat_CheckForAndReplaceLeader` dead/badly-wounded-band outcome (above) — nonzero exactly when that band's forced-replacement path fired this attack. |
+| row | confidence | source |
+|---|---|---|
+| "Firepower" | **HYPOTHESIS — NOT instruction-confirmed** | Best-evidenced guess is a before/after diff of the unit's own fire-estimate number (`combat_FireEstimateForOwnUnit`/`ForEnemyUnit`, below) across the attack — consistent with the small deltas observed live (−1/0, 0/−7) vs. the much larger raw firepower values used internally. Flag as an explicit hypothesis in Task 10's implementation comment, not a settled data source. |
+| "Casualties" | CONFIRMED | `g_AttackerCasualties`/`g_DefenderCasualties` (set 1) — directly the killed+wounded+1 this attack added (CR 7/0xc are fully traced above). |
+| "Morale/VPs" | CONFIRMED | **CR 0x1a/0x1b** (`CR_*_UPDATE_GLOBAL_MORALE`) — CONFIRMS combat.md's "victory-math lead": the SAME per-attack morale delta (`FUN_004c9d40`'s return) feeds BOTH a pure morale accumulator (`DAT_005f4f30`/`34`) AND a VP-scaled accumulator (`_DAT_005f4e74`/`78`, scaled by a per-scenario percentage `DAT_004ee83c`/`840`) in the same two lines of code — this is the literal "one coupled quantity" the row label implies. |
+| "Supply" | CONFIRMED | **CR 0xd** (`CR_UPDATE_SUPPLY_REDUCTION`) — `unit.supply -= 1`, the flat per-attack ammo consumption. |
+| "Leaders Killed" | CONFIRMED | The `combat_CheckForAndReplaceLeader` dead/badly-wounded-band outcome (above) — nonzero exactly when that band's forced-replacement path fired this attack. |
 
 ## Rear-attack question (Stage 6 Task 3, trigger ANSWERED in the fix round)
 
@@ -858,28 +861,20 @@ future session lands one).
 
 **Not a dead end** — both halves of gameplay.md §2's presentation sequence
 were already fully pinned by prior stages; this pass's job is to confirm
-and cross-link, not re-derive:
+and cross-link, not re-derive. [av.md](av.md) owns the addresses and
+mechanism detail; the two facts that matter for Task 10:
 
 - **Animation source = pre-rendered Smacker (`.SMK`) video clips**, not
   sprite-sheet composited art (closes the plan's "sprite sheets? .SMK?
-  runtime-composed?" question decisively in favor of `.SMK`). Per
-  `av.md`'s existing Video section: `video_QueueCombatClip` (`00403650`)
-  picks a clip name per unit-type × hex-terrain from a table
-  (`video_LoadClipTable` `00403890`, itself loaded from a `SPREAD`-family
-  table by `loader_ReadSpreadTables`) and is called from all seven
-  combat-display wrapper sites (drlcmbt.c `0048aba0`/`0048c510`/`0048dee0`/
-  `0048e740`, combatrl.c `00497760`/`00498990`/`00498be0`); queued clips
-  play via `video_PlayQueuedClips` (`00404260`, called from
-  `combat_DoTheCombat` itself) → `video_EnterVideoMode` → `video_PlaySmkFile`
-  → `video_ExitVideoMode`. `VIDEO.TXT` (spread.md, 328 rows of semicolon-
-  commented cutscene-trigger rules) is the human-readable source the clip
-  table is built from.
-- **Attack sound selection**: `audio_PlayCombatVoice` (`004b06a0`,
-  `av.tsv`) — sound ids `0x41c..0x41f` keyed on the unit's battle-record
-  class byte (`+0x8`, via `FUN_00486870`), called from
-  `combat_DoTheCombat` itself (`00421200`) right before the animation/CR
-  sequence — matches gameplay.md's "a SOUND plays first, unit-type-
-  flavored".
+  runtime-composed?" question decisively in favor of `.SMK`). Queued per
+  unit-type × hex-terrain by `video_QueueCombatClip` from the four
+  `do_the_combat` display wrappers, played via `video_PlayQueuedClips` —
+  see av.md's Video section for the full call chain and clip-table source
+  (`video_LoadClipTable`, backed by `VIDEO.TXT`, spread.md).
+- **Attack sound selection**: `audio_PlayCombatVoice`, unit-class-keyed,
+  called from `combat_DoTheCombat` right before the animation/CR sequence —
+  matches gameplay.md's "a SOUND plays first, unit-type-flavored" (av.md's
+  Audio section, `Unit voice acknowledgments` paragraph).
 
 Given both the art source and the sound-selection mechanism are pinned,
 **Stage 6 Task 10 does NOT need to fall back to instant-resolution-only**
