@@ -585,6 +585,43 @@ half-transition runs a SILENT reinforcement pass for the ending side first,
 then the flip, then a VISIBLE (modal) pass + resets for the new side. Ported
 in `engine/src/rules/turn.cpp`'s `TurnController::endHalf` (Stage 6 Task 7).
 
+**REFUTED (Stage 6 Task 7 round-3 spec review) — the mode=0/mode=1 silent-
+vs-visible story above is WRONG; the `0`/`1` trailing arguments are NOT a
+mode flag.** A full read of `state_ArriveReinforcements`'s (`004c0320`)
+decompiled body settles it: its recovered signature is TWO parameters
+(side, turn) — the third argument both wrappers pass is never referenced
+anywhere in the function body (a vestigial call-site literal, not consumed).
+Worse for the mode theory: **both of the function's outcome branches
+(placed vs. not-placed) call the identical `FUN_00483e50(0x66, 0, 0, ...)`
+with hardcoded arguments** — there is no branch inside
+`state_ArriveReinforcements` that varies its own modal-showing behavior on
+anything the caller passed. Whatever gates the arrival modal's real
+on-screen visibility (session-2-observed AI-half arrivals plausibly showing
+no modal, per gameplay.md's own "no per-side prepare-modal in AI mode" note)
+lives INSIDE `FUN_00483e50` itself — untraced this pass; candidates spotted
+in a bounded look: `DAT_005e069c`, a `g_LocalPlayerSide != g_CurrentPlayer`-
+shaped comparison, and `g_AiAutoPlay` (turn/network/AI-driven-side gating,
+not a reinforcement-specific concept at all). `FUN_00483e50`'s own `param_2`
+is a literal `0` from BOTH call sites here regardless of which wrapper
+called it, consistent with "not the mode source."
+**Corrected net picture**: `004c0070` and `004c02d0` are two call sites of
+the SAME `state_ArriveReinforcements` body, one before the side flip (for
+the ending side, at the turn value still in effect) and one after (for the
+new side, followed by resets) — this half of the "two passes, different
+timing" picture stands, verified independently by the callgraph re-walk.
+What does NOT stand is any claim about one being silent and the other
+visible by DESIGN; the dual identical downstream `FUN_00483e50` calls are
+if anything evidence the ORIGINAL shows a modal for both passes' placements
+(gated by the untraced AI/turn logic above, not wrapper identity).
+**Hotseat visibility is therefore OPEN, leaning toward "both passes are
+modal-visible in a hotseat session"** (no AI/network turn is active to
+suppress either) — Task 7's port now surfaces BOTH passes' placements as
+arrival-modal-worthy for exactly this reason (see `EndHalfResult`'s own
+citation in `engine/src/rules/turn.h`). A future live-session cross-check
+(Task 15) should confirm whether a same-half retry (a unit blocked at its
+own side's half-start, freed later in that same half) genuinely produces a
+second, distinct arrival modal in hotseat play.
+
 **Both functions are genuinely reachable on an ordinary turn transition —
 this is NOT the same "one dead, one live" shape combat resolution turned
 out to have.** `state_AdvanceTurnLocal` (`004c4050`) — the confirmed

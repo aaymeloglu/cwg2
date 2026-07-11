@@ -50,11 +50,18 @@ void resetUnitsForNewTurn(BattleState& state, const SpreadTable& unitTypes) {
 // Parameterized by `side`/`turn` (not read off `state.currentSide`/
 // `state.turn` directly) because the ORIGINAL calls this same function
 // TWICE per half-transition, at two different points relative to the flip
-// (see endHalf's own citation): 004c0070 (ui.tsv:404) calls it SILENT
-// (mode=0) for the ENDING side before the flip, at the turn value still in
-// effect; 004c02d0 (ui.tsv:406) calls it VISIBLE (mode=1) for the NEW side
-// after the flip. Moves every pendingReinforcements entry matching
-// `side`/`turn` into `state.units` at its own authored hexId. udt.md field
+// (see endHalf's own citation): 004c0070 (ui.tsv:404) calls it for the
+// ENDING side before the flip, at the turn value still in effect;
+// 004c02d0 (ui.tsv:406) calls it for the NEW side after the flip. (A
+// round-2 pass read the trailing 0/1 call-site arguments as a silent/
+// visible mode flag -- REFUTED by round-3: state_ArriveReinforcements'
+// own recovered signature is 2-param, the 3rd argument is never read by
+// the callee, and both outcome branches call the identical
+// FUN_00483e50(0x66,0,0,...) regardless of caller. See orders.md §5c's
+// own REFUTED note and endHalf's citation for the corrected picture --
+// both passes' placements are now surfaced to the caller.) Moves every
+// pendingReinforcements entry matching `side`/`turn` into `state.units` at
+// its own authored hexId. udt.md field
 // 12's own citation -- "the turn-start arrival scan places every unit... at
 // its stored hex and zeroes the field (004c0320)" -- settles that the entry
 // hex IS the unit's own roster hexId, not a separate area-table search
@@ -115,15 +122,16 @@ EndHalfResult TurnController::endHalf(BattleState& state, const SpreadTable& uni
     //    chased past its on-board (vestigial) reinforcement pass by RE-prep
     //    A -- nothing ported from IT. But state_AdvanceTurnCampaign's own
     //    004c0070 wrapper (ui.tsv:404, Stage 6 Task 7 spec review's
-    //    callgraph re-walk; orders.md §5c's own CORRECTED/EXPANDED note)
-    //    runs a SILENT reinforcement-arrival pass (mode=0, no arrival modal)
-    //    for the ending side, at the turn value still in effect -- ported
-    //    here, before the flip. Its placements are real (mutates
-    //    state.units/unitsByHex_) but intentionally discarded from
-    //    `result`: EndHalfResult.arrivals only ever reports the NEW side's
-    //    own visible start-half arrivals (step 4).
+    //    callgraph re-walk) runs a reinforcement-arrival pass for the ending
+    //    side, at the turn value still in effect -- ported here, before the
+    //    flip. Its placements are real (mutates state.units/unitsByHex_) AND
+    //    surfaced (round-3 spec review: the earlier "silent by design"
+    //    reading is REFUTED -- state_ArriveReinforcements never branches on
+    //    a mode, so there is no code-level basis for suppressing this pass's
+    //    modal while showing the other's; see orders.md §5c's own REFUTED
+    //    note).
     const int endingSide = state.currentSide;
-    arriveReinforcements(state, endingSide, state.turn);
+    result.endingSideArrivals = arriveReinforcements(state, endingSide, state.turn);
 
     // 2. flip.
     state.currentSide = 1 - state.currentSide;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <deque>
 #include <memory>
 #include <optional>
 #include <string>
@@ -93,18 +94,39 @@ private:
     void selectFirstPlayerUnit();
 
     // Stage 6 Task 7: end-turn (button click or the Cmd/Ctrl-T accelerator)
-    // -> TurnController::endHalf() -> the new current side's turn-start
-    // modal -> (if any reinforcements arrived) the combined arrival modal
-    // -> auto-select + camera-center once every modal in the sequence has
-    // been dismissed (handleEvent's turnModal_ branch drains the queue).
+    // -> TurnController::endHalf() -> a modal sequence of up to three
+    // messages (beginHalfModalSequence, below) -> auto-select + camera-
+    // center once every modal in the sequence has been dismissed
+    // (handleEvent's turnModal_ branch drains modalQueue_ via
+    // openNextModal()).
     void endTurn(AppContext& ctx);
-    // Builds turnModalMessage_ for model_.state's CURRENT side/turn and
-    // opens turnModal_; stages `result`'s arrivals (if any) into
-    // pendingArrivalMessage_ for handleEvent to show right after this modal
-    // dismisses. Shared by enter() (turn 1's opening modal, an
+    // Builds the modal sequence for one endHalf() transition, in the order
+    // the player sees them: (1) `result.endingSideArrivals`' combined
+    // arrival modal, if any -- round-3 spec review: the ending side's own
+    // same-half retry pass is genuinely modal-worthy, not silent (see
+    // rules/turn.h's own citation); (2) the handover modal for
+    // model_.state's now-current side/turn (also sets turnModalMessage_,
+    // the existing test seam); (3) `result.arrivals`' combined arrival
+    // modal, if any. Queues them into modalQueue_ and opens the first via
+    // openNextModal(). Shared by enter() (turn 1's opening modal, an
     // EndHalfResult{} default -- no arrivals possible before any half has
-    // run) and endTurn() (every subsequent half).
-    void openTurnStartModal(AppContext& ctx, const EndHalfResult& result);
+    // run, so the queue is just the one handover message) and endTurn()
+    // (every subsequent half).
+    void beginHalfModalSequence(AppContext& ctx, const EndHalfResult& result);
+    // gameplay.md §6b: "<name> (<org>), <type> has arrived." per formation,
+    // joined one-per-line into ONE combined modal (orders.md §5c's own
+    // note: Ghidra-ambiguous whether the original shows one modal per
+    // formation or one combined; the plan's amendment picks combined,
+    // cited at this method's call sites). "" if `arrivals` is empty (no
+    // modal needed). Shared by both arrival-list slots in
+    // beginHalfModalSequence -- one string-building pass, not two copies.
+    std::string buildArrivalMessage(const std::vector<ArrivalInfo>& arrivals) const;
+    // Pops modalQueue_'s front message into a freshly wood-styled
+    // turnModal_, or -- once the queue is empty -- runs the "every modal in
+    // this half's sequence is done" tail (auto-select + camera-center).
+    // Tracks arrivalModalMessage_ (the test seam) whenever the popped
+    // message is an arrival one rather than the cached handover text.
+    void openNextModal();
 
     // Task 12 (battlefield.md "Selection model"): right MouseDown -> hex hit-
     // test -> occupant selection, cycling the stack on a repeat right-click.
@@ -159,20 +181,23 @@ private:
     WoodStyle turnModalStyle_;
     std::unique_ptr<NoticeBox> turnModal_;
     std::string turnModalMessage_;
-    // Staged by openTurnStartModal() when TurnController::endHalf() placed
-    // reinforcements this half; consumed (and cleared) by handleEvent's
-    // turnModal_ dismiss branch, which opens it as turnModal_'s NEXT
-    // message before falling through to auto-select. Empty = no arrival
-    // modal queued. gameplay.md §6b's "one modal PER arriving formation" is
-    // read here as ONE combined modal listing every arrival this half
-    // (orders.md §5c's own note: Ghidra-ambiguous which reading is real;
-    // the plan's amendment picks the combined one, cited at the build
-    // site).
-    std::string pendingArrivalMessage_;
-    // Set from pendingArrivalMessage_ at the moment handleEvent actually
-    // opens the arrival modal (arrivalModalMessage() test seam, above) --
-    // pendingArrivalMessage_ itself is cleared right after, so this is the
-    // only place the text survives for a test to read post-dismiss too.
+    // Messages still to show, built by beginHalfModalSequence() and drained
+    // one at a time by openNextModal() (handleEvent's turnModal_ dismiss
+    // branch calls it on every dismiss). Up to 3 entries per half
+    // transition: the ending side's arrival modal, the handover modal, the
+    // new side's arrival modal (any of the two arrival slots may be
+    // absent). Empty queue = nothing left to show -> openNextModal() runs
+    // the auto-select/camera-center tail instead of opening a modal.
+    std::deque<std::string> modalQueue_;
+    // Set by openNextModal() whenever the message it just opened ISN'T the
+    // cached handover text (turnModalMessage_ already tracks that one) --
+    // i.e. this is "the last ARRIVAL modal shown" (arrivalModalMessage()
+    // test seam, above), readable before AND after that modal dismisses.
+    // Empty until the first one ever shows; overwritten by a second arrival
+    // modal in the same half-transition (the ending-side and new-side
+    // arrival texts are never both needed simultaneously by a test -- each
+    // is checked right when it becomes current, matching the existing
+    // per-modal-step assertion pattern this file's tests already use).
     std::string arrivalModalMessage_;
 
     // Edge-scroll (update(dt)): last known mouse position from MouseMove

@@ -169,10 +169,9 @@ TEST_CASE("endHalf places a due reinforcement for the starting side at its own s
 
 TEST_CASE("endHalf leaves a not-yet-due reinforcement pending, for either side") {
     // NOTE: a (side=0, arrivalTurn=1) unit is NOT a "wrong side" case for the
-    // FIRST endHalf() call any more -- the silent end-half pass (below)
-    // checks exactly that (side, turn) pair for the ENDING side. Both units
-    // here use arrivalTurn=2 so neither the silent (ending-side) nor the
-    // visible (starting-side) pass matches this call.
+    // FIRST endHalf() call any more -- the ending-side pass (below) checks
+    // exactly that (side, turn) pair. Both units here use arrivalTurn=2 so
+    // neither the ending-side nor the new-side pass matches this call.
     const SpreadTable unitTypes = makeUnitTypes();
     ScenarioSet set = makeSet(
         {
@@ -183,21 +182,27 @@ TEST_CASE("endHalf leaves a not-yet-due reinforcement pending, for either side")
     BattleState st = buildBattleState(set);
     REQUIRE(st.pendingReinforcements.size() == 2);
 
-    // Confederate's half ends (silent pass, side 0 @ turn 1 -- neither due)
-    // -> Union's half starts (visible pass, side 1 @ turn 1 -- neither due).
+    // Confederate's half ends (ending-side pass, side 0 @ turn 1 -- neither
+    // due) -> Union's half starts (new-side pass, side 1 @ turn 1 --
+    // neither due).
     const EndHalfResult r = TurnController::endHalf(st, unitTypes);
     CHECK(st.pendingReinforcements.size() == 2);  // neither is due yet
+    CHECK(r.endingSideArrivals.empty());
     CHECK(r.arrivals.empty());
     CHECK(st.units.empty());
 }
 
-TEST_CASE("endHalf's silent end-half pass places a due reinforcement for the ENDING side, "
-         "with no arrival-modal contribution") {
+TEST_CASE("endHalf's ending-side pass places a due reinforcement for the ENDING side, "
+         "and surfaces it in endingSideArrivals (separate from arrivals)") {
     // ui.tsv:404 (004c0070): state_ArriveReinforcements(g_CurrentPlayer,
-    // g_CurrentTurn, mode=0) runs for the ENDING side BEFORE the flip,
-    // silently -- a second, quiet chance for a reinforcement blocked at
-    // this side's own half-start (same turn) to arrive before control
-    // passes to the other side.
+    // g_CurrentTurn, <unread 3rd arg>) runs for the ENDING side BEFORE the
+    // flip -- a second chance for a reinforcement blocked at this side's own
+    // half-start (same turn) to arrive before control passes to the other
+    // side. Round-3 spec review: genuinely modal-worthy (the earlier
+    // "silent by design" reading is REFUTED -- rules/turn.h's own
+    // citation), so it's surfaced in its OWN result field, kept separate
+    // from `arrivals` (the new side's own start-half placements) so
+    // BattleScreen can show the two as distinct modals in the right order.
     const SpreadTable unitTypes = makeUnitTypes();
     ScenarioSet set = makeSet(
         {makeUnit(/*id=*/1001, /*side=*/0, /*hexId=*/505, /*arrivalTurn=*/1, /*unitTypeId=*/9001)},
@@ -209,20 +214,29 @@ TEST_CASE("endHalf's silent end-half pass places a due reinforcement for the END
     REQUIRE(st.turn == 1);
 
     const EndHalfResult r = TurnController::endHalf(st, unitTypes);  // Confederate's half ends
-    // Placed by the SILENT pass for the ENDING side (Confederate) -- turn
-    // was still 1 (pre-flip, pre-increment) when it ran, matching the
-    // unit's own arrivalTurn.
+    // Placed by the ENDING-side pass (Confederate) -- turn was still 1
+    // (pre-flip, pre-increment) when it ran, matching the unit's own
+    // arrivalTurn.
     REQUIRE(st.pendingReinforcements.empty());
     REQUIRE(st.units.size() == 1);
     CHECK(st.units[0].side == 0);
     CHECK(st.units[0].hexId == 505);
     CHECK(st.units[0].arrivalTurn == 0);  // zeroed on arrival, same as any other placement
-    // No modal: EndHalfResult.arrivals only ever reports the NEW side's own
-    // VISIBLE start-half arrivals -- this unit belongs to the side that
-    // just finished, not the side now starting (Union), so it's absent
-    // here even though it's genuinely on the board.
+    REQUIRE(r.endingSideArrivals.size() == 1);
+    CHECK(r.endingSideArrivals[0].stateIndex == 0);
+    // `arrivals` stays empty: this unit belongs to the side that just
+    // finished, not the new side (Union) starting this half.
     CHECK(r.arrivals.empty());
 }
+
+// A "same-half retry" (a reinforcement blocked at its own side's
+// half-START, whose stored hex frees up DURING that same half, then gets
+// placed by the ending-side pass at half-END) needs a unit to actually
+// MOVE off the blocking hex mid-half -- that's Task 8's movement lane, not
+// buildable with this file's own BattleState-only fixtures. The due-at-
+// end-half case above exercises the same code path (arriveReinforcements
+// scoped to the ending side) without needing movement; Task 8's own tests
+// should add the full retry scenario once moveUnit exists.
 
 TEST_CASE("endHalf defers a due reinforcement whose stored hex is already full") {
     const SpreadTable unitTypes = makeUnitTypes();

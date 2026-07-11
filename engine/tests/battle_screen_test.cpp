@@ -584,6 +584,92 @@ TEST_CASE("Task 7: a due reinforcement arrives with a combined modal chained aft
     CHECK(*s.model().selectedUnit == 1);  // auto-selects the newly-arrived Union unit
 }
 
+TEST_CASE("Task 7 round 3: a reinforcement due at the ENDING side's own half-end shows its "
+         "arrival modal BEFORE the handover modal") {
+    // orders.md §5c's round-3 REFUTED note: the ending side's own same-half
+    // retry pass (004c0070/ui.tsv:404) is genuinely modal-worthy, not
+    // silent. A Confederate reinforcement due turn 1 becomes eligible
+    // during CONFEDERATE'S OWN ending-side pass -- the very first 'T'
+    // press -- so its arrival modal must appear before Union's handover
+    // modal, not after.
+    Harness h;
+    ScenarioSet set = makeBareMap();
+
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.name = "Test Confederate Corps";
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord confed;
+    confed.id = 1;
+    confed.side = 0;
+    confed.hexId = 505;  // col 5, row 5
+    confed.arrivalTurn = 0;
+    confed.movePoints = 5;
+    confed.unitTypeId = 9001;  // "Infantry"
+    confed.orgNodeId = confedOrg.id;
+
+    UnitRecord unionUnit;
+    unionUnit.id = 2;
+    unionUnit.side = 1;
+    unionUnit.hexId = 1010;  // col 10, row 10
+    unionUnit.arrivalTurn = 0;
+    unionUnit.movePoints = 5;
+    unionUnit.unitTypeId = 9001;
+    unionUnit.orgNodeId = unionOrg.id;
+
+    UnitRecord reinforcement;
+    reinforcement.id = 3;
+    reinforcement.name = "Bee's Brigade";
+    reinforcement.side = 0;  // Confederate -- the ENDING side on the first 'T' press
+    reinforcement.hexId = 606;  // col 6, row 0 -- empty, distinct from the at-start units
+    reinforcement.arrivalTurn = 1;
+    reinforcement.movePoints = 5;
+    reinforcement.unitTypeId = 9002;  // "Cavalry"
+    reinforcement.orgNodeId = confedOrg.id;
+
+    set.roster = resolveTestRoster({confed, unionUnit, reinforcement}, {confedOrg, unionOrg});
+    set.placement = buildPlacement(set.roster.units);
+
+    BattleModel m(std::move(set));
+    m.playerSide = 0;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    REQUIRE(s.model().state.pendingReinforcements.size() == 1);
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss turn-1's Confederate modal
+    REQUIRE_FALSE(s.turnModalOpen());
+    REQUIRE(*s.model().selectedUnit == 0);  // the at-start Confederate unit
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // Confederate's half ends
+    // The ARRIVAL modal opens FIRST -- before the "Union Commander..."
+    // handover modal -- since it belongs to the side that just finished.
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == "Bee's Brigade (Test Confederate Corps), Cavalry has arrived.");
+    // The handover text is already cached even though it isn't the
+    // CURRENTLY showing modal yet (turnModalMessage()'s own "before AND
+    // after dismiss" contract).
+    CHECK(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 1 out of 2");
+    REQUIRE(s.model().state.pendingReinforcements.empty());  // placed already, engine-side
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the arrival modal
+    REQUIRE(s.turnModalOpen());                        // now the handover modal itself
+    CHECK(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 1 out of 2");
+    CHECK(*s.model().selectedUnit == 0);  // unchanged -- auto-select still hasn't run
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the handover modal
+    REQUIRE_FALSE(s.turnModalOpen());                  // no Union-side arrivals this half
+    REQUIRE(s.model().selectedUnit.has_value());
+    CHECK(*s.model().selectedUnit == 1);  // auto-selects the Union unit
+}
+
 // --- Task 13: auto-select by org/class priority, and camera centring -----
 
 TEST_CASE("Task 13: auto-select honors class priority over roster order", "[battle_screen]") {

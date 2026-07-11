@@ -205,43 +205,76 @@ void BattleScreen::endTurn(AppContext& ctx) {
     // it directly and leave this TODO for the plan to track).
     const EndHalfResult result = TurnController::endHalf(model_.state, unitTypes_);
     hud_.setCurrentSide(model_.state.currentSide);
-    openTurnStartModal(ctx, result);
+    beginHalfModalSequence(ctx, result);
 }
 
-void BattleScreen::openTurnStartModal(AppContext& ctx, const EndHalfResult& result) {
-    turnModalMessage_ = sideName(model_.state.currentSide) +
-                        " Commander: Prepare to issue orders.\nTurn " +
-                        std::to_string(model_.state.turn) + " out of " +
-                        std::to_string(battleTurnCount(ctx.paths, model_.set.info));
-    turnModal_ = std::make_unique<NoticeBox>(turnModalMessage_);
-    // Task 13 fidelity fix (live-session finding #3): the real modal is
-    // wood-styled, not Win95 plain gray -- see wood_style.h's citation.
-    turnModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
-
+std::string BattleScreen::buildArrivalMessage(const std::vector<ArrivalInfo>& arrivals) const {
     // gameplay.md §6b: "<name> (<org>), <type> has arrived." per formation.
     // orders.md §5c flags the original as Ghidra-ambiguous between one
     // modal PER formation and one COMBINED modal for the whole half -- the
     // plan's 2026-07-11 amendment picks the combined reading (the data
     // needed is identical either way; fewer required clicks on a
     // multi-arrival half), cited here rather than silently assumed.
-    // handleEvent's turnModal_ dismiss branch shows this as the NEXT modal.
-    pendingArrivalMessage_.clear();
-    if (!result.arrivals.empty()) {
-        const int descCol = findColumn(unitTypes_, "Description");
-        std::string msg;
-        for (const ArrivalInfo& a : result.arrivals) {
-            if (a.stateIndex < 0 || size_t(a.stateIndex) >= model_.state.units.size()) continue;
-            const BattleUnit& bu = model_.state.units[size_t(a.stateIndex)];
-            if (bu.rosterIndex < 0 || size_t(bu.rosterIndex) >= model_.set.roster.units.size()) continue;
-            const UnitRecord& u = model_.set.roster.units[size_t(bu.rosterIndex)];
-            const int orgIdx = model_.set.roster.orgIndex(u);
-            const std::string orgName = orgIdx >= 0 ? model_.set.roster.orgs[size_t(orgIdx)].name : "";
-            const std::string typeDesc = cellStringAt(unitTypes_, bu.unitTypeIdx, descCol, "");
-            if (!msg.empty()) msg += "\n";
-            msg += u.name + " (" + orgName + "), " + typeDesc + " has arrived.";
-        }
-        pendingArrivalMessage_ = msg;
+    if (arrivals.empty()) return "";
+    const int descCol = findColumn(unitTypes_, "Description");
+    std::string msg;
+    for (const ArrivalInfo& a : arrivals) {
+        if (a.stateIndex < 0 || size_t(a.stateIndex) >= model_.state.units.size()) continue;
+        const BattleUnit& bu = model_.state.units[size_t(a.stateIndex)];
+        if (bu.rosterIndex < 0 || size_t(bu.rosterIndex) >= model_.set.roster.units.size()) continue;
+        const UnitRecord& u = model_.set.roster.units[size_t(bu.rosterIndex)];
+        const int orgIdx = model_.set.roster.orgIndex(u);
+        const std::string orgName = orgIdx >= 0 ? model_.set.roster.orgs[size_t(orgIdx)].name : "";
+        const std::string typeDesc = cellStringAt(unitTypes_, bu.unitTypeIdx, descCol, "");
+        if (!msg.empty()) msg += "\n";
+        msg += u.name + " (" + orgName + "), " + typeDesc + " has arrived.";
     }
+    return msg;
+}
+
+void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& result) {
+    modalQueue_.clear();
+
+    // (1) the ENDING side's own same-half retry pass -- round-3 spec
+    // review: genuinely modal-worthy (rules/turn.h's own citation refutes
+    // the earlier "silent by design" reading), shown FIRST since these
+    // units belong to the side about to lose control.
+    if (const std::string msg = buildArrivalMessage(result.endingSideArrivals); !msg.empty())
+        modalQueue_.push_back(msg);
+
+    // (2) the handover modal for the NOW-current side/turn.
+    turnModalMessage_ = sideName(model_.state.currentSide) +
+                        " Commander: Prepare to issue orders.\nTurn " +
+                        std::to_string(model_.state.turn) + " out of " +
+                        std::to_string(battleTurnCount(ctx.paths, model_.set.info));
+    modalQueue_.push_back(turnModalMessage_);
+
+    // (3) the NEW side's own start-half arrivals.
+    if (const std::string msg = buildArrivalMessage(result.arrivals); !msg.empty())
+        modalQueue_.push_back(msg);
+
+    openNextModal();
+}
+
+void BattleScreen::openNextModal() {
+    if (modalQueue_.empty()) {
+        // Every modal in this half's sequence has been shown and dismissed
+        // -- resume normal play for the (possibly new) current side.
+        selectFirstPlayerUnit();
+        centerCameraOnFirstPlayerUnit();
+        return;
+    }
+    const std::string msg = modalQueue_.front();
+    modalQueue_.pop_front();
+    // turnModalMessage_ already tracks the handover text on its own (set at
+    // beginHalfModalSequence's build time, independent of queue position,
+    // per its own documented "before AND after dismiss" contract) -- this
+    // only needs to catch the arrival-modal case.
+    if (msg != turnModalMessage_) arrivalModalMessage_ = msg;
+    turnModal_ = std::make_unique<NoticeBox>(msg);
+    // Task 13 fidelity fix (live-session finding #3): the real modal is
+    // wood-styled, not Win95 plain gray -- see wood_style.h's citation.
+    turnModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
 }
 
 void BattleScreen::handleMapRightClick(int x, int y) {
@@ -305,6 +338,7 @@ void BattleScreen::updateCursor(AppContext& ctx, bool overChrome) const {
 void BattleScreen::enter(AppContext& ctx) {
     turnModal_.reset();
     turnModalMessage_.clear();
+    modalQueue_.clear();
     camera_.reset();
     renderer_.reset();
     assetsLoaded_ = false;
@@ -418,7 +452,7 @@ void BattleScreen::enter(AppContext& ctx) {
     // at-start unit on the board, so turn 1's opening half can't have any
     // reinforcement arrivals to announce -- only endTurn()'s own
     // TurnController::endHalf() calls ever produce a nonempty one.
-    if (assetsLoaded_) openTurnStartModal(ctx, EndHalfResult{});
+    if (assetsLoaded_) beginHalfModalSequence(ctx, EndHalfResult{});
 
     // Cursor split (battlefield.md "Scrolling & cursor"): sword over the map,
     // hand over the bottom bar. BattleHud::bottomBarRect() now has the real
@@ -432,25 +466,16 @@ void BattleScreen::enter(AppContext& ctx) {
 void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     if (turnModal_) {
         turnModal_->handleEvent(ctx, e);
+        // openNextModal() opens modalQueue_'s next message (the ending-side
+        // arrival modal, the handover modal, or the new-side arrival modal
+        // -- whichever is left) or, once the queue is drained, runs the
+        // auto-select/camera-center tail. Re-centering on the tail is a
+        // no-op change of scrollTo target on turn 1 (findFirstPlayerUnit
+        // hasn't moved between enter()'s own centering call and this
+        // dismiss) and a real handover re-center on every half after.
         if (turnModal_->dismissed()) {
             turnModal_.reset();
-            // gameplay.md §6b: the arrival modal shows AFTER the turn-start
-            // one, BEFORE normal play resumes -- chained here as
-            // turnModal_'s next message (same field, same NoticeBox
-            // machinery, same wood styling) rather than a second queue.
-            if (!pendingArrivalMessage_.empty()) {
-                arrivalModalMessage_ = pendingArrivalMessage_;
-                turnModal_ = std::make_unique<NoticeBox>(pendingArrivalMessage_);
-                turnModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
-                pendingArrivalMessage_.clear();
-                return;
-            }
-            selectFirstPlayerUnit();
-            // Re-centers for the side whose half is now live -- a no-op
-            // change of scrollTo target on turn 1 (findFirstPlayerUnit
-            // hasn't moved between enter()'s own centering call and this
-            // dismiss), a real handover re-center on every half after.
-            centerCameraOnFirstPlayerUnit();
+            openNextModal();
         }
         return;  // the modal swallows every event while open (notice.h)
     }
