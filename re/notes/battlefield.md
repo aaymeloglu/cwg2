@@ -903,6 +903,32 @@ Needs `UnitRecord`'s columns 7/8 (currently unpromoted `u7`/`u8` per
 `udt.md`) plumbed through to the port's roster type. **IMPLEMENTED, commit
 88347a1** (the Task 13 PR itself) — see the IMPLEMENTED pin above.
 
+**CORRECTION (Stage 6 Task 4.6 dyntrace, 2026-07-11) — the `+0xb8`/`+0xbc`
+swap this section's own "OPEN QUESTION — ANSWERED" paragraph settled
+(commit `3046aaa`, badge reads `origMen`, a fixed TOE-size display) is now
+itself corrected the other way, on stronger evidence.** A live memory dump
+across a real turn-2 attack (Radford's CavBde vs Boone's Sharpshooters,
+`re/extracted/dyntrace-2026-07-11/`) shows `+0xbc` — the exact offset
+`FUN_00475180`'s disassembly reads as its third multiplicand and its own
+min-1 "never show 0 unless destroyed" floor guard — is the field that
+DROPS with real combat losses (Radford 676→646, Boone 117→112), while
+`+0xb8` stays static across the same attack on both units. The disassembly
+this section cites was not wrong about the literal offset (`+0xbc` really
+is what `FUN_00475180` reads, re-confirmed byte-for-byte); it was wrong
+about which `.UDT` field that offset holds — see `re/types.h`'s corrected
+`Cwg2UnitRosterRec` and combat.md's "Dyntrace 2026-07-11" section for the
+full reasoning (the min-1 guard only makes semantic sense testing a
+mutable current-strength field: a destroyed unit's CURRENT men hits 0, its
+static `origMen` never does). **Consequence: the boxed strength badge is
+most likely a LIVE casualty-count display, not a fixed TOE badge** — every
+BULL1 corpus pair in this section's own table has `men == origMen` at
+turn 1 (explicitly noted above), so nothing here actually distinguishes
+the two readings; only a multi-turn, post-combat corpus can. **Flagged,
+NOT fixed here** (out of scope for a notes-only RE pass): a later engine
+task should re-verify `displayedStrength()` (`battle_hud.cpp`, commit
+`3046aaa`) against a live post-combat capture and very likely revert it
+from `u.origMen` back to `u.men` (`UnitRecord::men`, `.UDT` column 20).
+
 **STRENGTH NUMBER — corrects this doc's own earlier claim [Step 1 original
 writeup, ratio table kept below — the "not a simple multiplier" framing was
 right, the formula above is what it's a multiplier OF].** The Task 11
@@ -1182,6 +1208,17 @@ promote `LeaderRecord::u11` → `portraitGfxId` (`roster.h`/`.cpp`, `ldr.md`),
 and index the already-loaded `CLEADER.LBM`/`ULEADER.LBM` grid per-unit the
 same way the briefing screen does, keyed off the selected unit's
 `leaderId` → `.LDR` join (already pinned, udt.md field 6).
+
+**Boot number = MP, dynamically confirmed (Stage 6 Task 4.6 dyntrace,
+2026-07-11).** The panel's boot number source (record `+0xa0`, cited above)
+was already pinned as movement points from static `.UDT` col-15
+cross-checks (udt.md). A live dump directly observes the value change with
+real play: Radford's CavBde read `18` at turn 2 open, then `8` after a
+7-hex cavalry move — a 10-point drop over 7 hexes (~1.4 MP/hex average),
+consistent with `state_ComputeHexMoveCost`'s per-hex terrain-weighted cost
+(orders.md §3) rather than a flat 1-MP-per-hex model. The point confirmed
+here is simply that `+0xa0` is the field that moves, live, with movement —
+not a new pin, an independent dynamic confirmation of the existing one.
 
 ### The "ammo" HUD number — REFRAMED: it isn't a stored field, it's a live combat-firepower estimate
 

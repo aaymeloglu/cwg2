@@ -130,7 +130,7 @@ address	name	subsystem	confidence	evidence
 00476d30		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
 00476e20		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
 00476e50		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
-00476e60	ai_DrlProcessOrderMessage	ai	probable	drlai.c; DRL twin of ai_CommitOrder; 'Got unknown ai order of (%d)'/'Should never get here with this message order_type=(%d)'
+00476e60	ai_DrlProcessOrderMessage	ai	confirmed	drlai.c; DRL twin of ai_CommitOrder; 'Got unknown ai order of (%d)'/'Should never get here with this message order_type=(%d)'. CONFIRMED (Stage 6 Task 4.6 dyntrace, was probable): for the attack action calls input_HandleAttackClick(00416c10) -- the SAME entry point human map clicks use, closing the loop that AI attacks share the live DRL combat path (combat.md's Dyntrace 2026-07-11 section)
 00477630		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
 00477660		ai	tentative	drlai.c module span; ai cluster tag, not individually characterized
 00477880	ai_DrlDumpOrderStats	ai	probable	drlai.c; DRL twin of ai_DumpOrderStats; 'gn=%d, go=%d, ngo=%d...'/'lucg='/'lung='/'luig='
@@ -250,7 +250,7 @@ address	name	subsystem	confidence	evidence
 004c1ec0		ai	tentative	Ai.c module span; ai cluster tag, not individually characterized
 004c1fb0		ai	tentative	Ai.c module span; ai cluster tag, not individually characterized
 004c1fe0	ai_ApplyOrder	ai	probable	Ai.c; thin wrapper forwarding to ai_CommitOrder(004c1ff0)
-004c1ff0	ai_CommitOrder	ai	confirmed	Ai.c; sets g_AiCurrentOrder(00505270)=order, tags 0x47, then switch on the order action -> issues it: attack via FUN_0045f350 (the shared combat_DoTheCombat path humans use), dig-in via 004bf2a0. 'Got unknown ai order of (%d)'/'Should never get here with this message order_type=(%d)'
+004c1ff0	ai_CommitOrder	ai	confirmed	Ai.c; sets g_AiCurrentOrder(00505270)=order, tags 0x47, then switch on the order action -> issues it: attack via FUN_0045f350, dig-in via 004bf2a0. 'Got unknown ai order of (%d)'/'Should never get here with this message order_type=(%d)'. CORRECTED (Stage 6 Task 4.6 dyntrace, 2026-07-11): FUN_0045f350 is NOT `the shared combat_DoTheCombat path humans use` as previously described here -- this whole non-Drl Ai.c order family (ai_GetNextOrder/ai_ExecuteOrder/ai_ApplyOrder/ai_CommitOrder) is itself only reached when g_ScenarioLoaded==0 (ai_ProcessTurn 004c0a20's own gate), i.e. NOT during a real battle; live battles use the ai_Drl* family instead (ai_DrlProcessTurn 00475740 -> ... -> ai_DrlProcessOrderMessage 00476e60 -> input_HandleAttackClick 00416c10, the SAME entry human clicks use). See combat.md's Dyntrace 2026-07-11 section
 004c2270		ai	tentative	Ai.c module span; ai cluster tag, not individually characterized
 004c22c0	ai_AdvanceOrderIndex	ai	confirmed	Ai.c; tags the current order 0x4a via ai_TraceOrder and increments g_AiCurrentOrderNum(005e01a8)
 004c22f0	ai_GetCurrentOrderUnit	ai	probable	Ai.c; assert 'global_current_ai_order != NULL' 004f6a08; returns *(g_AiCurrentOrder+0x14) (the order's unit_num)

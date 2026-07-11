@@ -197,7 +197,263 @@ So a Stage 6 port cannot use one `UnitRecord` shape for both paths: the local
 engine works on a compacted on-board copy, the network engine on the full
 roster record. The stat globals `g_CombatWeaponPwrTable`/`g_CombatLeaderTable`
 likewise belong to the on-board path; the DRL path resolves stats off the
-roster record. Reconcile both layouts before porting either engine.
+roster record. **Superseded by the Dyntrace 2026-07-11 section immediately
+below**: "reconcile both layouts before porting" is no longer the right
+instruction — one of the two layouts belongs to a dead engine. Port the DRL/
+roster layout only.
+
+## Dyntrace 2026-07-11 — engine-dispatch verdict, roster live-field map (Stage 6 Task 4.6)
+
+A live read-only lldb session against the Wine oracle (`~/.wine-cwg2-whq`,
+BULL1, Confederate) dumped the roster (`g_UnitDataTable`, 43×0xf8), the
+on-board array (`g_UnitBattleData`, 43×0xc8), and the weapon/leader stat
+tables, twice: pristine turn 1 (no orders issued) and again after a real
+turn-2 attack — Radford's CavBde (id 1013) moved one hex and attacked
+Boone's Sharpshooters (id 2006) at hex 7030, result modal Attacker
+FP−1/Cas 15/MoraleVPs−7/Supply 0, Defender 0/5/+12/0 — plus the Union AI's
+own unobserved turn-1 attacks and Andy's end-of-turn "Full Supply" bulk
+resupply choice. Screenshot: `re/oracle/62-dyntrace-combat-result-radford-boone.png`.
+Raw dumps + the analysis script live in `re/extracted/dyntrace-2026-07-11/`
+(gitignored per convention — the corpus is local, this section carries the
+conclusions).
+
+### THE VERDICT: the DRL/combatrl.c engine is the ONLY combat engine reachable during real battle play
+
+This was Task 3's standing open question ("which engine actually runs in
+single-player") and the "DRL data-plumbing hazard" section above left it as
+"reconcile both before porting." It doesn't need reconciling — traced from
+the actual dispatch chain (`re/export/decomp/`, a fresh full-binary
+decompilation export), not inferred from the empirical dumps alone (though
+the dumps corroborate it byte-for-byte, below):
+
+- **Human attacks.** `main_MainWindowProc` (`0045eae0`) WM_LBUTTONDOWN →
+  `input_HandleMapClick` (`004161e0`, orders.md §2) → its attack branch calls
+  `FUN_00416c10` (mainclik.c; orders.md flagged this as "still only
+  address-tagged" — resolved this pass, renamed **`input_HandleAttackClick`**):
+  validates via `combat_DrlCanWeAttack` (`00491260`), then builds and submits
+  a tag-`'A'` command via `FUN_0044c0f0` (renamed **`input_BuildAttackCommand`**
+  — stamps byte `0x41`='A', undo-bit byte+3=2/non-undoable, matching orders.md
+  §1/§4's existing "attacks cannot be undone" pin exactly) → `input_SubmitCommand`.
+- **AI attacks.** `ai_ProcessTurn` (`004c0a20`)'s own pre-existing annotation
+  already documented the gate this pass closes the loop on: "when
+  `g_ScenarioLoaded` uses DRL path `ai_DrlProcessTurn`" (`00475740`) →
+  `ai_DrlGetNextOrder`/`ai_DrlExecuteOrder` (`004757d0`/`00475b00`) →
+  `ai_DrlProcessOrderMessage` (`00476e60`) → **the exact same**
+  `FUN_00416c10` human clicks use.
+- **Both paths converge on the identical queue entry.** `input_ProcessCommandQueue`'s
+  (`0044bd20`) `'A'` case is `input_ApplyAttackCommand` (`0044d2b0`, already
+  `confirmed` in av.tsv) — read in full this pass: it dispatches on a
+  sub-type param to exactly the three `do_the_combat` DRL wrappers combat.tsv
+  already flagged (`FUN_0048aba0`/`0048dee0`/`0048e740`, drlcmbt.c, own debug
+  string `"D:\Gbcw\Game\drlcmbt.c"`), each of which calls
+  `combat_DrlDoCombatRule` (`00492130`) repeatedly and reads/writes
+  `g_UnitDataTable` fields throughout (`.currentHex`, `.side`, `.dugInFlags`,
+  `.unk_0x9c`/`.unk_0xd4` sub-records) — **never once** `g_UnitBattleData` or
+  `combat_DoTheCombat`. Confidence on these three wrappers upgraded
+  `tentative` → `confirmed`.
+- **`combat_DoTheCombat`/`combat_DoCombatRule` (`00421200`/`00422210`,
+  Combat.c) have exactly two callers in the whole binary**: `FUN_0045f350`
+  and `FUN_00460550` (both PC_MAINW.C, both read/write `g_UnitBattleData`,
+  the on-board struct — a fully separate, self-contained movement+combat
+  subsystem parallel to the DRL one). Both are gated OFF during real battle
+  play:
+  - `main_MainWindowProc`'s WM_LBUTTONDOWN (0x201) case calls `FUN_0045f350`
+    **only when `g_ScenarioLoaded == 0`** (`0045eae0.c:111-114`) — i.e. NOT
+    during an active battle (`g_ScenarioLoaded` is set by the "New Scenario"
+    command and battlefield.md's own Task-11 pin already established
+    `g_ScenarioLoaded != 0` as "every battle"). Once a scenario is loaded,
+    the SAME message instead calls `input_HandleMapClick` — the DRL path
+    above.
+  - `FUN_0045f350`'s only other caller is `ai_CommitOrder` (`004c1ff0`) —
+    the legacy, non-Drl "Ai.c" order committer (`ai_GetNextOrder`/
+    `ai_ExecuteOrder`/`ai_ApplyOrder`/`ai_CommitOrder`). `ai_ProcessTurn`'s
+    own dispatcher only reaches THAT family when `g_ScenarioLoaded == 0`
+    (the `else` branch of the exact same gate quoted above) — the identical
+    condition, so this second caller is dead in a live battle too, for the
+    same reason.
+  - `FUN_00460550` is reached from inside `FUN_0045f350` itself (so it
+    inherits the same gate) and from `FUN_0042bd10` (a Combat.c-internal
+    morale/retreat helper, `00425f80`/`0042bb90` callers — itself only
+    reachable through the Combat.c call tree, so it adds no new live path).
+  - **`combat_DoTheCombat` is therefore dead code for the shipped tactical-
+    battle experience Stage 6 ports** — most plausibly an earlier-generation
+    single-player implementation, superseded end-to-end by the DRL engine
+    once `g_ScenarioLoaded` flips true at scenario open, left in the binary
+    but structurally unreachable from that point on. This is a real,
+    non-obvious fact about the shipped game, not a guess: it required
+    reading `main_MainWindowProc`'s and `ai_ProcessTurn`'s own dispatch
+    bodies, not just the combat functions themselves.
+- **CORRECTS `ai.tsv`'s existing `004c1ff0` (`ai_CommitOrder`) row and
+  `comments.d/ai.tsv`'s `004c0be0` (`ai_ExecuteOrder`) plate comment**, both
+  of which described `FUN_0045f350` as "the shared combat_DoTheCombat path
+  humans use" — per the above, it is neither shared with the live human
+  path (that's `input_HandleAttackClick`/DRL) nor live at all during a real
+  battle. Corrected in the tsv rows (old reading preserved in the diff, not
+  deleted, per this project's correction convention).
+
+**Consequence for Tasks 5/9/10**: the rules-skeleton port must model
+`Cwg2UnitRosterRec` (0xf8, the DRL/roster layout) as the ONE live unit
+record shape. The on-board `Cwg2UnitBattleRec` (0xc8) stays documented (RE
+completeness, and FORMULA.C's math — shared by both engines per the
+existing pin — is easiest to cross-check against its offsets since that's
+how Task 3 originally read the firepower formulas) but is not itself a port
+target: nothing in real play ever populates or consumes it. This also
+answers Task 4.6 item 7 (whether Combat.c builds a temporary per-combat
+on-board array at some OTHER address than `005e067c`): moot — Combat.c
+never runs, so there is no temporary array to find. And it resolves the
+long-standing "hidden fresh-battle roster-to-board builder" search
+(udt.md's "Stage 6 Task 3 update", combat.md's old "Stat-plumbing writer"
+section immediately below): the search for a function copying roster stats
+into `g_UnitBattleData` was a **correctly negative result for the wrong
+reason** — the earlier framing assumed the copy must exist somewhere
+unfound; it does not exist because nothing downstream ever reads the
+on-board array in a live game. `loader_ReadUdtUnits` populating
+`g_UnitDataTable` directly (already pinned) is the WHOLE population story
+for a fresh battle; no second mechanism was ever missing.
+
+### Empirical corroboration (byte-level)
+
+- **`g_UnitBattleData` (on-board, `005e067c`) is untouched by the same
+  attack that visibly mutates the roster.** Pre/post board dumps (43×0xc8 =
+  8600 bytes) differ in exactly 6 bytes, all inside already-documented
+  `unk_` gap ranges (record 0's `unk_0x1[7]`/`unk_0x9[0x37]` span, record
+  21's `unk_0x9[0x37]` span) — zero bytes changed inside any PINNED field
+  (side/class/weaponIdx/leaderIdx/currentHex/flags/strength/stat
+  cluster/supply/offenses/defenses/historyStat/mountedFlag). This is
+  exactly what "dead code" predicts and is inconsistent with any live
+  consumer touching this struct, pinned or not — corroborates the dispatch
+  trace above independently.
+- **`g_UnitDataTable` (roster, `007d0fc0`) mutates at precisely the fields
+  the DRL wrappers/CR_* pipeline touch**, detailed field-by-field below.
+
+### Roster live-field map (`Cwg2UnitRosterRec`, 0xf8 stride) — cols 7-11 CONFIRMED, several new pins
+
+All 43 roster records cross-checked against `BULL1.UDT` (not a 2-unit
+sample):
+
+| roster offset | field | evidence this pass |
+|---|---|---|
+| `+0x74` | `.UDT` col 7 (stat cluster) | **43/43 exact** |
+| `+0x78` | `.UDT` col 8 | **43/43 exact** |
+| `+0x7c` | `.UDT` col 9 | **42/43 exact** — the one exception (id 1003 "Potomac Army", pre-dump 77 vs UDT 90) is explained below, not a mapping miss |
+| `+0x80` | (unrelated) | 0 on every sampled record both dumps; still unidentified, confirmed NOT part of the stat cluster |
+| `+0x84` | `.UDT` col 10 | **43/43 exact** |
+| `+0x88` | `.UDT` col 11 | **43/43 exact** |
+| `+0x8c` | `.UDT` col 12 hexId | 43/43 (already pinned, udt.md) |
+| `+0x90`/`+0x94` | (col,row) decode of `+0x8c` | 43/43 (already pinned) |
+| `+0x9c` | **supply count (SP)** — NEW pin, upgrades orders.md's "+0x9c gate" | see below |
+| `+0xa0` | current MP | 43/43 vs `.UDT` col 15 (already pinned, udt.md); dynamically confirmed 18→8 after Radford's 7-hex move |
+| `+0xb0` | formation (2-way bool) | already pinned, orders.md §3b; dynamically confirmed — see below |
+| `+0xb4` | side | already pinned |
+| `+0xb8` | **origMen** (static) | **CORRECTED this pass** — see types.h |
+| `+0xbc` | **strength** (current, mutable) | **CORRECTED this pass** — see types.h |
+| `+0xd0` | dugInFlags | already pinned; dynamically confirmed (Boone 1→0, see below) |
+| `+0xd4`, `+0xd8`, `+0xa8` | combat-state shards | OPEN, see below |
+
+Column-mapping exception explained: id 1003 is the same unit battlefield.md's
+Task 13 pin identifies as the auto-selected Confederate HQ unit
+("Potomac Army"/Beauregard) — its `+0x7c` had already drifted from the
+UDT-authored baseline (77 vs 90) by the time of the FIRST (pristine turn-1)
+dump, i.e. before any order was issued this session, consistent with
+per-turn decay (next paragraph) already having ticked once for this
+specific unit during whatever the engine does between scenario load and the
+first dump point. The mapping itself reads 100% exact on every OTHER field
+of every OTHER unit; this is a baseline-drift artifact, not a mismatch.
+
+**`+0x9c` = supply, not a boolean gate — upgrades orders.md's own "the
+`+0x9c` gate — ANSWERED" section.** That section (fire-estimate lane) reads
+`unit+0x9c == 0` as an "is this unit on-board/order-tracked" validity check
+and left the dword's own semantics untraced. The dump shows `+0x9c` is a
+genuine small-integer supply count (values 6/8/10/12/14 across the corpus —
+the same range as WEAPON.TXT's "Full Supply" column udt.md's own col-12
+refutation cites) that DECREASES by exactly 1 on Radford (attacker, 10→9)
+matching combat.md's own CR 0xd (`CR_UPDATE_SUPPLY_REDUCTION: unit.supply -=
+1`) to the letter, and separately receives the end-turn bulk-resupply
+bump (below). So `unit+0x9c == 0` is exactly the same "Out of supply" test
+combat.md's FORMULA.C section already documents for the ON-BOARD struct's
+`+0x68` (`combat_FirePowerAttackCalc`'s supply gate) — this is its roster
+equivalent, now fully named rather than a bare validity dword. Boone
+(defender) also drops 8→6 (−2, not the flat −1 the attacker's CR 0xd alone
+would predict) — plausibly a defender-side supply cost from the same
+attack or an interaction with the dug-in-loss event below; not
+individually decomposed this pass, noted as a minor open residual on an
+otherwise-solid pin.
+
+**`+0xb0` formation — dynamically confirmed, not new.** Several Union
+(side 1) records flip `0→1` between the two dumps — exactly matching
+orders.md §3b's existing "2-way formation boolean" pin, not a new "fired"
+or side-specific flag as first suspected mid-analysis: the Union AI made
+unobserved turn-1 attacks/moves in this same session (per the coordinator's
+own capture notes), and formation-toggle is a normal side effect of
+mounted/dismounted cavalry combat (orders.md §3b's "class flavoring" note).
+No correction needed; recorded as an independent dynamic confirmation of
+an existing pin.
+
+**`+0xd0` dugInFlags — dynamically confirmed.** Boone's Sharpshooters
+(the defender, pre-entrenched per battlefield.md's own
+"16-battle-enemy-selected-dugin.png") shows `+0xd0: 1→0` across the attack
+— the defending unit's dug-in status is cleared by being successfully
+attacked, consistent with the existing `!= 0` test semantics (types.h);
+not previously observed changing live.
+
+**`+0xd4`/`+0xd8`/`+0xa8` — OPEN, combat-state shards, not chased to a
+confident name this pass.** On the two combatants only: Boone (defender)
+`+0xa8: 0→1`, `+0xd0: 1→0` (above), `+0xd4: 0→4`; Radford (attacker)
+`+0xd4: 0→3`, `+0xd8` (a signed int32) `0→-2`. Separately, the SAME `+0xd8`
+field reads `0→8` on numerous OTHER (uninvolved, unmoved) units after the
+end-turn bulk resupply (next section) — so `+0xd8` is evidently a small
+per-turn state/outcome code whose value space includes at least
+`{-2, 0, 8}`, shared between a "just fought" outcome and a "just
+resupplied" outcome, not a flag exclusive to either. Plausible candidates
+(untested): a per-unit "last CR_* outcome" or "history-stat discriminant"
+mirror (combat.md's CR 0x18/0x19 history-stat step takes a discriminant
+argument in the same small-int range) or a formation/state-transition code
+tied to `state_ExecuteMoveOrder`'s own `local_14` result codes (orders.md
+§3, values 0/1/2 — not an exact match to 8/−2 but the same shape of "small
+outcome code" idiom this codebase reuses often). Left open rather than
+guessed; a future pass with a wider corpus (more distinct combat outcomes:
+a retreat, a surrender, an artillery duel) would disambiguate quickly.
+
+### Per-turn `+0x7c` decay — a fatigue/readiness mechanic, OPEN mechanism
+
+Every unit whose `+0x7c` (`.UDT` col 9, one of the five combat stat-cluster
+bytes) started at the corpus baseline of 90 dropped by 5-22 over the two
+turns spanned by this dump pair (30 of 43 records changed; the other 13
+already sat below 90 at the first dump and were not independently
+re-checked against a THIRD dump, so whether they decay identically isn't
+confirmed). No corresponding mechanism was chased in Ghidra this pass —
+recorded as an empirical fact (a real per-turn or per-side-half stat drift
+exists on this field) for whoever next touches FORMULA.C's org/health
+recovery lane (`combat_MoveAffectOnOrg`/`OnHealth`, combat.md's own
+"FORMULA.C interiors" section) to check whether this is the SAME
+mechanism read backwards (recovery framed as decay, or vice versa) or a
+genuinely separate readiness stat. Flagged, not resolved.
+
+### End-turn bulk resupply — CONFIRMED (upgrades orders.md §3c from inference)
+
+orders.md §3c's "End-turn bulk pass" was previously a **bounded dead end**:
+"the ladder-driving code that iterates 'all units that did not move this
+turn' wasn't isolated ... this is inference, not a confirmed read." This
+dump pair directly observes the effect Andy's "Full Supply" choice at his
+end-of-turn modal produced: 27 of 43 records changed at least one of
+`+0x74`/`+0x78`/`+0x9c`/`+0xd8` between the dumps, and the pattern matches
+orders.md's own prediction exactly — **units that moved or attacked this
+turn were excluded**: Radford (id 1013, moved+attacked) shows `+0x74`/`+0x78`
+DROPPING (−15/−20, the per-turn decay above, uncompensated) and `+0xd8`
+going to the combat-outcome value (−2, above) rather than the resupply
+value (+8); the other Confederate (side 0) records that DIDN'T move this
+turn universally show `+0x74`/`+0x78` up 5-8, `+0x9c` (supply) up exactly
++2, and `+0xd8` set to 8 — a clean, consistent three-field resupply
+signature applied uniformly to every eligible unit. This is now an
+empirically CONFIRMED mechanism (still without the exact Ghidra loop
+isolated — that remains open — but no longer "inference"): end-turn bulk
+resupply targets exactly the units with no move/attack this turn, and
+grants a fixed `(+74:+Δ, +78:+Δ, +9c:+2, +d8:=8)` bundle keyed off the
+chosen supply tier. Union (side 1, not the side ending its turn) records
+show smaller, less consistent `+0x74`/`+0x78` deltas and no `+0x9c`/`+0xd8`
+change at all — consistent with the resupply pass being scoped to the
+side whose turn is ending, matching orders.md's own framing of this as a
+per-side end-turn action.
 
 ## FORMULA.C constants — instruction-verified (Stage 6 Task 3, ANSWERED)
 
@@ -480,6 +736,23 @@ Three mechanisms, not two, are now distinguished:
    only by tracing forward from the battle-open call site or by a
    live read-only memory dump at battle-start (a dyntrace item the
    coordinator is scheduling).
+
+   **RESOLVED, Stage 6 Task 4.6 (2026-07-11 dyntrace) — the search was
+   correctly negative because the premise was wrong, not because the
+   builder was hidden.** The "Dyntrace 2026-07-11" section above traces the
+   actual attack-order dispatch chain end to end (`input_HandleAttackClick`/
+   `ai_DrlProcessOrderMessage` → `input_ApplyAttackCommand` →
+   `combat_DrlDoCombatRule`) and finds `combat_DoTheCombat`/Combat.c —
+   the ONLY consumer of `g_UnitBattleData` — is dead code once
+   `g_ScenarioLoaded` goes true, which happens before the player ever
+   reaches the turn-order UI. A live board dump taken pre/post a real
+   attack confirms this at the byte level: zero pinned on-board fields
+   changed. **There is no fresh-battle roster-to-board population path to
+   find, hidden or otherwise — the on-board array is simply never read by
+   anything reachable in a real game.** `loader_ReadUdtUnits` populating
+   `g_UnitDataTable` (already pinned, no further mechanism needed) is the
+   entire population story for a fresh battle. This item is closed, not
+   just bounded.
 3. **Level-editor `.scn` authoring** (`save_WriteScnFile`'s "Saving
    scenario" mode) is a plausible SOURCE of `.scn` files in principle, but
    is now moot for Stage 6's fresh-battle path given (2) — not chased
@@ -498,12 +771,34 @@ the time Task 5 starts. `TUTOR1.SAV`/`TUTOR2.SAV` are noted as the only
 shipped binary-container corpus (2 files) — useful for Stage 8's campaign
 work, not a substitute for the missing fresh-battle builder here.
 
-**Supply (+0x68) initial source, mounted (+0x91) initial value** — same
-open item, same corrected framing: not independently re-derived this pass
-(needs the same not-yet-found fresh-battle roster->board builder, not a
-`.scn` extraction). No evidence found that contradicts udt.md's existing
-reading of col 12 as unrelated (hexId, already resolved) or of a separate
-supply-source column; left open.
+**RESOLVED, Stage 6 Task 4.6 (2026-07-11 dyntrace) — the live memory-dump
+confirmation landed; Task 5 Step 1's STOP gate can be lifted.** See the
+"Dyntrace 2026-07-11" section above for the full corpus-wide (43/43,
+42/43) verification: the sequential-columns hypothesis is CONFIRMED
+exactly — `.UDT` cols 7/8/9/10/11 → roster `+0x74`/`+0x78`/`+0x7c`/`+0x84`/
+`+0x88` (`+0x80` sits unused between cols 9 and 10, still unidentified but
+confirmed not part of the cluster). **This is the ROSTER offset mapping,
+not the on-board `g_UnitBattleData+0x60..64` one the plan's Step 4
+originally asked for** — per the engine-dispatch verdict above, the roster
+IS the live struct, so this is the mapping Task 5's `buildBattleState`
+actually needs; the on-board offsets stay documented for completeness
+only. Positionally-to-named-stat identity (which of experience/quality/
+health/organization/morale is column 7 vs 8 vs …) is still open — this
+pass pins WHERE each column lands in memory, not WHICH named stat each
+position is, since no roster-side consumer that reads them by individual
+name (vs. as a block) was traced this pass either.
+
+**Supply (+0x68 on-board / `+0x9c` roster) initial source, mounted
+(`+0x91` on-board) initial value** — the on-board half of this question is
+now moot (dead struct); the roster half is answered for the LIVE value
+(`+0x9c` = supply count, confirmed above) but its INITIAL/load-time source
+still wasn't independently re-derived this pass — plausibly just
+`loader_ReadUdtUnits` writing a fixed or weapon-derived default at load,
+not chased. No evidence found that contradicts udt.md's existing reading
+of col 12 as unrelated (hexId, already resolved) or of a separate
+supply-source column; left open. Mounted/dismounted initial value is
+roster `+0xb0` (formation, confirmed above, not on-board `+0x91`); its
+load-time default source is likewise not re-derived this pass.
 
 ## UDT / UNITTYPE / WEAPON column findings (cross-pollination)
 
@@ -736,16 +1031,24 @@ globally-selected unit for the enemy variant — a sensible "compare me
 against the current target"/"compare this target against my selection"
 symmetry).
 
-**The `+0x9c` gate — ANSWERED.** Both functions' FIRST action is `if
+**The `+0x9c` gate — ANSWERED, then FULLY PINNED (Stage 6 Task 4.6
+dyntrace, 2026-07-11).** Both functions' FIRST action is `if
 (unit_record + 0x9c == 0) return 0`. This is the SAME base offset orders.md
 already pins as the start of an embedded sub-record whose further fields
 are MP (`+0x9c+4` = `+0xa0`, udt.md col 15) and formation
-(`+0x9c+0x14` = `+0xb0`). The dword AT `+0x9c` itself (relative offset 0 of
-that sub-record) gates the whole estimate — reads as an "is this unit
-actually on-board/order-tracked" validity check rather than a scalar game
-value; exact bit-level semantics of that specific dword weren't traced
-further (bounded — low priority, a zero value simply means "no estimate,"
-matching leaders/HQ units' correctly-observed `0` in gameplay.md §8).
+(`+0x9c+0x14` = `+0xb0`). The dword AT `+0x9c` itself was read as an "is
+this unit actually on-board/order-tracked" validity check with untraced
+bit-level semantics — **this pass names it exactly**: a live dump shows
+`+0x9c` is a genuine small-integer **supply count** (values in the 6-14
+range across the BULL1 corpus, the same range as WEAPON.TXT's "Full
+Supply" column), that decreases by 1 on an attacking unit (matching CR
+0xd, `CR_UPDATE_SUPPLY_REDUCTION`, exactly) and increases via the
+end-turn bulk resupply pass (below). So the gate is not a generic
+validity check — it's the SAME "Out of supply" test combat.md's
+FORMULA.C section documents for the on-board struct's `+0x68`
+(`combat_FirePowerAttackCalc`'s supply gate), just named on its roster
+counterpart. See combat.md's "Dyntrace 2026-07-11" section for the full
+roster field map and the corpus-wide verification.
 
 **Structure** (both functions share this shape):
 1. `+0x9c` gate (above).

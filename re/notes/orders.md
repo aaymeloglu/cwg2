@@ -25,7 +25,7 @@ switch **is** the order-type inventory:
 
 | tag | builder | handler | order |
 |---|---|---|---|
-| `'A'` 0x41 | (inline in the map-click path) | `input_ApplyAttackCommand` `0044d2b0` | attack — dispatches to the four `do_the_combat` wrappers (combat.md) |
+| `'A'` 0x41 | `input_BuildAttackCommand` `0044c0f0` (called from `input_HandleAttackClick` `00416c10`, §2) | `input_ApplyAttackCommand` `0044d2b0` | attack — dispatches to the three live `do_the_combat` DRL wrappers (combat.md; the ONLY combat engine reachable in a real battle, Task 4.6 dyntrace) |
 | `'B'` 0x42 | (inline) | `FUN_0044ca90` | unpinned — VP/morale-penalty command, not dig-in/rest (bounded dead end, see below) |
 | `'C'` 0x43 | `input_BuildLeaderAssignCommand` `0044c720` | `input_ApplyLeaderAssignCommand` `0044d610` | assign/drag a leader onto a unit — sets the big-star mode flag (§7) |
 | `'D'` 0x44 | (inline) | `input_ApplyDigInCommand` `0044cda0` | dig-in-and-resupply (§3c) |
@@ -69,9 +69,13 @@ hex via `input_HitTestUnitsAtPixel`, classifies it with `FUN_004752d0`
 `FUN_004b79b0` (an alive/selectable predicate reused throughout this lane),
 and on the move branch (`iVar7==1`) calls `state_ValidateMoveOrder`
 (`0045bd70`, §3 below) with sound feedback; on success it builds and submits
-the `'M'` move command. The attack branch calls `FUN_00416c10` (mainclik.c,
-still only address-tagged — Stage 3/RE-prep B owns the attack-dispatch
-interior). `input_PickUnitAtPixel` (`00417870`) is the **message-strip hint
+the `'M'` move command. The attack branch calls `FUN_00416c10` (mainclik.c
+— **resolved, Stage 6 Task 4.6 dyntrace, renamed `input_HandleAttackClick`**:
+validates via `combat_DrlCanWeAttack` then builds/submits the tag-`'A'`
+attack command via `input_BuildAttackCommand` (`0044c0f0`) — the SAME entry
+point `ai_DrlProcessOrderMessage` (`00476e60`) uses for AI-issued attacks;
+see combat.md's "Dyntrace 2026-07-11" section for the full dispatch trace
+and its engine-verdict consequence). `input_PickUnitAtPixel` (`00417870`) is the **message-strip hint
 classifier**, not a gesture handler: it returns one of eight small integer
 codes (0x206-0x20d) that key the hint-string table Stage 5 already pinned
 ("LC - Move...", "LC for Data, RC Select stacked unit", etc.) — confirmed by
@@ -302,6 +306,29 @@ calling the same `ui_ConsumeSupplyPool`/stat-effect pair per unmoved unit,
 by analogy with the two per-unit surfaces, but this is inference, not a
 confirmed read. **Bounded dead end** — flagged for Task 7/8.5's
 implementation pass to re-derive if the exact loop matters for fidelity.
+
+**UPGRADED to CONFIRMED (Stage 6 Task 4.6 dyntrace, 2026-07-11) — the
+MECHANISM (not the exact Ghidra loop, which remains open) is now
+empirically verified, not inferred.** A live roster dump taken across
+Andy's own "Full Supply" end-turn choice (a real BULL1 turn 1→2
+transition) shows 27 of 43 roster records changing at least one of
+`+0x74`/`+0x78`/`+0x9c`(supply)/`+0xd8` between the two dumps, in exactly
+the pattern this section predicted: **every Confederate (the side ending
+its turn) unit that did NOT move or attack this turn** shows a uniform
+three-field bundle — `+0x74`/`+0x78` (the `.UDT` cols 7/8 stat pair, see
+combat.md's field map) up 5-8, `+0x9c` (supply) up exactly `+2`, `+0xd8`
+set to `8` — while the ONE Confederate unit that DID move+attack this
+turn (Radford's CavBde) shows none of that bundle (its `+0x74`/`+0x78`
+instead reflect the separate per-turn decay combat.md's Dyntrace section
+documents, uncompensated). Union (the side NOT ending its turn) records
+show smaller, inconsistent deltas and no `+0x9c`/`+0xd8` change at all —
+confirming this is a per-SIDE end-turn action, not a blanket per-unit one.
+The exact iterating loop over `g_MoveOrderQueue` is still not isolated in
+Ghidra — that part of this note stays a bounded dead end — but "resupply
+targets exactly the units that didn't move/attack this turn, granting a
+fixed stat+supply bundle" is no longer inference. See combat.md's
+"Dyntrace 2026-07-11" section (`End-turn bulk resupply` subsection) for
+the full per-record table.
 
 ## 4. Undo
 
