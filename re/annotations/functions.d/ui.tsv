@@ -120,8 +120,6 @@ address	name	subsystem	confidence	evidence
 0043cc90		ui	tentative	CSPUI.c module span; ui cluster tag, not individually characterized
 0043cee0		ui	tentative	CSPUI.c module span; ui cluster tag, not individually characterized
 0043cf20		ui	tentative	CSPUI.c module span; ui cluster tag, not individually characterized
-00446ae0		ui	tentative	toolbar.c module span; ui cluster tag, not individually characterized
-00446f30		ui	tentative	toolbar.c module span; ui cluster tag, not individually characterized
 00448210		ui	tentative	ui.c module span; ui cluster tag, not individually characterized
 00448380		ui	tentative	ui.c module span; ui cluster tag, not individually characterized
 004484b0		ui	tentative	ui.c module span; ui cluster tag, not individually characterized

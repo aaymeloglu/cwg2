@@ -110,7 +110,14 @@ per-unit-type ZOC-allowance threshold, `unitType+0x30`), and on ANY failure
 `audio_StartSample(4,1)` — **this is the "No, sir" rejection voice**
 (gameplay.md §1's "audio is the active rejection"; visual feedback is purely
 the shading overlay itself, §2a, matching the capture's "no visual change on
-reject").
+reject"). **Exception**: on the no-path-found branch specifically, if the
+unit's equipped weapon's range column (`g_WeaponTable` row `+0x8c`) is `>1`
+AND the unit is in formation state 1 (`unit.unk_0x9c+0x14==1`, §2b), the
+function shows a MODAL (`FUN_00483e50`) instead of playing the rejection
+sound — a ranged unit in that formation state gets a dialog, not a voice
+line, for this specific rejection path. The modal's exact wording wasn't
+resolved this pass (string IDs only, not decoded text) — bounded, left for
+whoever chases the full rejection-modal text inventory.
 
 ### MP cost — `state_ComputeHexMoveCost` (`00414e30`, newterr.c)
 
@@ -139,8 +146,15 @@ unit.side`) — the VP-hex-ownership writer, unconditional, immediate, no
 message (matches gameplay.md §9's "flag art flips IMMEDIATELY... No sound,
 no message"; full VP-accrual/report semantics are RE-prep C's Task 4), and
 re-centers the camera (`FUN_004b7660`, Stage 5's "CAMERA CENTRING —
-RESOLVED") when MP reaches 0 mid-path — the "recenter-on-edge" behavior
-gameplay.md §1 observed. On stepping into a hex carrying an ENEMY org
+RESOLVED") after EVERY hex step whenever `render_IsHexInViewport` (`00451d30`,
+a viewport-membership test) says the destination hex just fell outside the
+visible viewport (`FUN_004b79b0` alive-check also gates it). **Correction**:
+this gate is IDENTICAL in both the MP-exhausted branch and the MP-remaining
+continuation branch — it is a per-step "did the unit just leave the
+viewport" check, not an MP-exhaustion-specific event; it reproduces
+gameplay.md §1's combined "recenter-on-edge + recenter-at-end" behavior as
+one uniform rule (the final step recenters too, simply because it's also a
+step). On stepping into a hex carrying an ENEMY org
 marker it issues `input_BuildOrgCaptureCommand` (`'E'`, §1/§3). MP feedback
 updates only at path end (per-hex panel updates were not observed live and
 the code confirms: the panel repaint call sits after the loop, not inside
@@ -199,7 +213,10 @@ shifts the `gTerrFX` lookup, §2b) — this is the code source of gameplay.md
 
 Order writer: `state_ApplyFormationChange` (`0045dc00`, drlmove.c), assert
 `"Change Formation (%d)"` (`004f42a4`), reached via `input_ApplyFormationCommand`
-(`'F'`, `0044cee0`) which plays `audio_PlaySfx` id 1 first.
+(`'F'`, `0044cee0`) which plays `audio_PlayUnitSfx(unit,1,1)` first (note:
+this is the unit-flavored sample player, distinct from the plain
+`audio_PlaySfx(0x41b,1)` rejection sound `state_ApplyFormationChange` itself
+plays on any of its three rejection branches below).
 
 - **Capability gate**: unit-type column `+0x4c` ("can change formation")
   must be nonzero, else a rejection modal (no MP spent).
@@ -218,9 +235,8 @@ Order writer: `state_ApplyFormationChange` (`0045dc00`, drlmove.c), assert
   count) is a COMPLETELY INDEPENDENT dimension of the same cellIndex. Both
   readings are correct; they were never in real conflict, just two different
   axes of one 6-dimensional index (`gfxClass×side×zoom×state×facing×
-  subframe`). See `unitgfx.md`'s CORRECTED note and the `004d9180`
-  comments.d... no — see the `state_ApplyFormationChange` row's own
-  evidence and `unitgfx.md`'s update below.
+  subframe`). See `unitgfx.md`'s CORRECTED note (§facing row) and the
+  `state_ApplyFormationChange` annotation row's own evidence.
 - **Class flavoring**: folded entirely into the same 0/1 storage — cavalry
   mounted/dismounted is "Change Formation" too (gameplay.md §4's "Mount/
   dismount = Change Formations for cavalry, CONFIRMED"); the on-board combat
@@ -363,8 +379,10 @@ port's design input, done above.
 
 State machine and phase graph are `state.md`'s domain (0x3a0/0x3a1
 `g_CurrentPhase`, `state_ChangePhase`, `state_AdvanceTurnLocal`/
-`state_AdvanceTurnCampaign`) — unchanged by this task except for the
-following order-lane addition:
+`state_AdvanceTurnCampaign`); this section adds the order-dispatch entry
+point plus the previously-untraced half-start/half-end internals (resets,
+reinforcement placement, turn-counter increment, day→night) `state.md`'s
+existing transition graph didn't cover at working depth.
 
 **End-turn command**: `input_ApplyEndTurnCommand` (`0044d0e0`, tag `'T'`),
 reached from the TurnDisplay strip's end-turn button (hit-area `0x367`,
@@ -377,16 +395,105 @@ every other order, not as a special direct call. In email/net transport
 mode the same handler additionally packages the save file and manages the
 turn-handover UI (not relevant to hotseat).
 
-**Auto-select / reinforcement placement / day-night flip**: not
-individually re-traced this pass beyond what state.md already has
-(`state_PlayModeSelectUnit` `004b6cd0`'s move-order-queue read via
-`state_NextQueuedUnit`, §1). This is a **bounded dead end** — the turn-half
-"what resets, where reinforcements enter, the arrival modal" detail
-state.md's existing transition graph doesn't cover at working depth is left
-for Task 7's implementation pass to chase in Ghidra if the existing
-citations prove insufficient; the ORDER-DISPATCH side (how end-turn is
-issued, §1's command-queue architecture) was this task's scope and is fully
-pinned.
+### 4a. `state_AdvanceTurnLocal` (`004c4050`) — the transition itself
+
+Already well-pinned by `state.md`; this task adds the exact site of two
+items the plan flagged as open:
+
+- **Turn counter increment — CONFIRMED, matches the plan's empirical pin.**
+  `g_CurrentTurn` is incremented in the SAME branch that flips
+  `g_CurrentPhase` `0x3a1 → 0x3a0` and `g_CurrentPlayer` `1 → 0` — i.e.
+  exactly when the FIRST player's (side 0/Confederate in BULL1) half BEGINS,
+  not when it ends. The `0x3a0 → 0x3a1` branch (Confederate half ending,
+  Union half beginning) does NOT touch `g_CurrentTurn`.
+- **Day→night flip — the schedule-index rotation is the SAME event.**
+  `g_TurnScheduleIndex = (g_TurnScheduleIndex + 1) % 0x1d` executes in that
+  identical branch, one statement after the turn-counter bump. There is no
+  separate "flip to night now" trigger or explicit sheet-reload call inside
+  `state_AdvanceTurnLocal` itself — the flip is entirely PASSIVE: every
+  night-aware consumer already reads `g_TurnScheduleIndex`-indexed data live
+  (e.g. `render_LoadMapBits`'s `&DAT_007d0d20[idx]==1` night-sheet check,
+  already documented in `unitgfx.md`/`tileinfo.md`), so the next redraw or
+  asset (re)load after this rotation naturally picks up the new day/night
+  state with no dedicated code path to find or port.
+
+`state_StartSideHalf` (`0042af70`) is called AFTER `state_ChangePhase`, for
+the NEW `g_CurrentPlayer` (the side whose half is beginning);
+`state_EndSideHalf` (`0042b570`) is called at the very TOP of
+`state_AdvanceTurnLocal`, BEFORE the phase/side flip, for the CURRENT
+(about-to-end) `g_CurrentPlayer`.
+
+### 4b. Half-start resets — `state_ResetUnitsForNewTurn` (`004c0970`, already annotated)
+
+Called from `state_StartSideHalf`. Per roster unit: clears status-flag bits
+(`+0xf0 &= 0xffffd75e` — includes the FIRED flag among the cleared bits),
+replenishes movement points (`+0xa0 = UNITTYPE[typeIdx].MP`, `g_UnitTypeTable
++0x30` — the primary evidence udt.md already cites for column 15 =
+movePoints), and zeroes a small cluster of other per-turn fields
+(`+0xcc`, `+0xa4..+0xa9`). This is the fired/MP reset the plan asked for;
+no further RE needed, the existing row already carries full evidence.
+
+### 4c. Reinforcement placement
+
+**Driver**: `state_PlaceDueReinforcements` (`00446ae0`), called from BOTH
+half functions — `state_StartSideHalf` (mode=1: arrival modals shown, for
+the incoming side) and `state_EndSideHalf` (mode=0: silent, for the outgoing
+side). Scans on-board units (`g_UnitBattleData`) for the given side with an
+active reinforcement-area assignment (`unk_0x98 != -1`) whose arrival turn
+(`unk_0x94`) matches the turn being processed.
+
+- **Entry-hex source**: a per-side table of "reinforcement areas"
+  (`DAT_005f4e3c`, 0x44-byte stride, side 0 = areas 0-4, side 1 = areas 5-9),
+  each holding a list of candidate entry hexIds. `state_FindNearestReinforcementArea`
+  (`00447400`) picks the nearest area (Euclidean distance from the unit's
+  predefined home position) that has at least one legal candidate hex;
+  `state_FindReinforcementEntryHex` (`00446f80`) then walks that area's
+  candidate list, testing each with `state_IsReinforcementHexLegal`
+  (`00447070`, terrain/ownership/occupancy checks) until one passes.
+- **Stacking-overflow / entry-blocked rule**: if NO candidate hex in the
+  chosen area passes, `state_FindReinforcementEntryHex` returns failure and
+  the unit is simply not placed this call — `state_PlaceDueReinforcements`
+  increments the unit's per-turn delay counter (`unk_0x92+2`) and (on the
+  local player's own turn) shows a rejection modal keyed by the specific
+  failure code. This is the code-level source of the entrance-road-blocked /
+  try-again-later deferral family — the unit is retried on a later call
+  (next half-start/half-end pass), not force-stacked or dropped.
+- **Placement write + arrival modal**: on success, the unit's position is
+  written and the hex redrawn, then an arrival-modal string is built
+  (concatenating from `DAT_005f2950`/`DAT_004ed214`) and shown via
+  `FUN_00483e50`. **The exact `"%s (%s), %s has arrived."` format string
+  gameplay.md §6b captured is real (confirmed present in `strings.txt`,
+  address `0081ef14`), but its `strings.txt`-reported referencing function
+  (`0041a570`) is a FALSE ATTRIBUTION** — see the CAUTION below. The
+  REAL builder/shower is `state_PlaceDueReinforcements` itself, confirmed by
+  reading its actual body, not by a string xref.
+- **Whether the modal is genuinely per-formation** (gameplay.md's "one modal
+  PER arriving formation") or shows one combined string for the whole
+  half's arrivals wasn't disambiguated with full confidence from the
+  decompiled string-concatenation code alone — flagged as a minor residual
+  open item, not expected to affect Task 7's implementation (either way the
+  DATA needed — which units arrived, with what name/org/type — is available
+  from the same loop).
+
+**CAUTION — `strings.txt` string-reference noise (a genuine RE finding, not
+a guess).** All five `"has arrived"` strings, `"Reinforcement Report"`, the
+`"entrance road is blocked"` string, and the `"no more troops"` string are
+attributed by `strings.txt`/`ExportDecomp.py`'s reference scan SOLELY to
+`0041a570` — a large (500+ call) sequential remap-table function
+(`FUN_0041cb10(a,b)` pairs, likely a legacy string/resource-ID migration
+table) that provably never touches those addresses as operands (independently
+verified via a raw Ghidra disassembly dump at every cited instruction site —
+each is a plain `CALL 0041cb10` with small integer immediates, nothing else).
+This is a stale/low-confidence auto-analysis reference artifact, not a real
+code path. Documented in `comments.d/state.tsv`'s `0041a570` `pre` row so a
+future pass doesn't re-chase it; the real callers (`state_PlaceDueReinforcements`,
+`state_ShowReinforcementsReport`) were found by reading PLAY06.C's actual
+functions instead.
+
+**Reinforcements Report dialog** (state.md's Officer's Reports menu item,
+gameplay.md §10): `state_ShowReinforcementsReport` (`00447650`) — a
+separate, on-demand list/browser of units due to arrive for the current
+player, distinct from the automatic per-half placement above.
 
 ## 5. Stat-block writer (unit panel numeric layout)
 

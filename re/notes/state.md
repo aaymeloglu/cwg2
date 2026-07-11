@@ -124,6 +124,22 @@ reached directly only from the editor/no-scenario fallback. This doesn't
 change the turn-advance machinery documented above, only where the
 player-triggered entry point sits in the order-dispatch lane.
 
+**ADDED (Stage 6 Task 2) — half-start/half-end internals traced.** Full
+detail (previously untraced: fired/MP resets, reinforcement entry-hex
+selection + stacking-overflow deferral, the arrival modal, the exact
+turn-counter-increment/day-night-flip site) now lives in
+`re/notes/orders.md` §4a-4c. Summary for cross-reference: the turn-counter
+bump and the `g_TurnScheduleIndex` (day/night) rotation are the SAME
+statement pair inside `state_AdvanceTurnLocal`'s `0x3a1→0x3a0` branch —
+confirming the plan's empirical "increments when the FIRST player's half
+begins" pin at the code level, and showing the day→night flip is passive
+(no dedicated reload trigger; consumers just read the rotated index next
+time they run). `state_StartSideHalf` (`0042af70`)/`state_EndSideHalf`
+(`0042b570`) are the two half-boundary hooks `state_AdvanceTurnLocal` calls;
+both place due reinforcements (`state_PlaceDueReinforcements`, `00446ae0`,
+PLAY06.C) via a per-side "reinforcement area" table, one modal-enabled pass
+for the incoming side and one silent pass for the outgoing side.
+
 `g_CurrentPhase` is written at exactly nine sites (all `g_CurrentPhase (005f3dc0) = …`
 assignments in the export): the two setters inside the phase hub (`0043cce0`,
 `0043ce90`), the two turn-advance functions (`004c4050`, `004bf710`), the reset
