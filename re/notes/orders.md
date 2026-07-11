@@ -462,12 +462,18 @@ no further RE needed, the existing row already carries full evidence.
 
 ### 5c. Reinforcement placement
 
-**Driver**: `state_PlaceDueReinforcements` (`00446ae0`), called from BOTH
-half functions — `state_StartSideHalf` (mode=1: arrival modals shown, for
-the incoming side) and `state_EndSideHalf` (mode=0: silent, for the outgoing
-side). Scans on-board units (`g_UnitBattleData`) for the given side with an
+**Driver (on-board half of a two-mechanism picture — see the CORRECTED/SCOPED
+note below before implementing)**: `state_PlaceDueReinforcements` (`00446ae0`),
+called from BOTH half functions — `state_StartSideHalf` (mode=1: arrival modals
+shown, for the incoming side) and `state_EndSideHalf` (mode=0: silent, for the
+outgoing side). Scans on-board units (`g_UnitBattleData`) for the given side with an
 active reinforcement-area assignment (`unk_0x98 != -1`) whose arrival turn
-(`unk_0x94`) matches the turn being processed.
+(`unk_0x94`) matches the turn being processed. See the correction below for
+`state_ArriveReinforcements` (`004c0320`) — a SEPARATE roster-side function
+with its OWN, independent entry-hex-search calls (`FUN_004dca30`/
+`FUN_00474650`, not the `state_FindReinforcementEntryHex`-family helpers
+below), and the stronger candidate for the mechanism actually visible to
+the player.
 
 - **Entry-hex source**: a per-side table of "reinforcement areas"
   (`DAT_005f4e3c`, 0x44-byte stride, side 0 = areas 0-4, side 1 = areas 5-9),
@@ -516,6 +522,73 @@ code path. Documented in `comments.d/state.tsv`'s `0041a570` `pre` row so a
 future pass doesn't re-chase it; the real callers (`state_PlaceDueReinforcements`,
 `state_ShowReinforcementsReport`) were found by reading PLAY06.C's actual
 functions instead.
+
+**CORRECTED/SCOPED (Stage 6 Task 4.6 final round, 2026-07-11 fix) — a
+SECOND, parallel reinforcement mechanism exists on the roster, and it is
+the one demonstrably wired to the live renderer.** The "Driver" framing
+above is incomplete: `state_PlaceDueReinforcements` writes ONLY
+`g_UnitBattleData` (re-confirmed reading its body fresh this pass — every
+write site, `unk_0x92`/`unk_0x55`/`unk_0x44`/`unk_0x84` offsets, sits inside
+the on-board `Cwg2UnitBattleRec`; it never touches `g_UnitDataTable`) and
+its own "hex redrawn" step (`FUN_0045f1a0`, an on-board hex-occupancy-list
+writer at `DAT_005e1774`-family arrays; `FUN_00486050`, an on-board
+sprite-cell picker; `FUN_004532d0`, an on-board-only redraw) is part of the
+SAME self-contained on-board rendering subsystem `combat.md`'s Dyntrace
+section documents as parallel to the live one — the same PC_MAINW.C-cluster
+machinery `FUN_0045f350`/`FUN_00460550` use for combat.
+
+A SEPARATE function, **`state_ArriveReinforcements`** (`004c0320`,
+already annotated `state.tsv`, upgraded this pass), does the roster-side
+equivalent: reads/writes `g_UnitDataTable`'s own placement fields
+(`+0x98`/`+0x9c`/`+0xb0`-range scratch use during the placement-legality
+probe), and on success calls **`render_RedrawHexUnits`** (`004b9420`,
+already `confirmed` in render.tsv as the live single-hex redraw used by
+selection/move/hover) — the CONFIRMED-live roster-based renderer — then
+re-centers the camera (`FUN_004b7660`, battlefield.md's own "CAMERA
+CENTRING" pin) and shows its own arrival modal. `state_ArriveReinforcements`
+is called (via a thin wrapper, `FUN_004c02d0`) from `state_AdvanceTurnCampaign`
+(`004bf710`) **directly beside `state_ResetUnitsForNewTurn`** (`004c0970`,
+§5b above, already confirmed roster-based) — i.e. it sits in the same
+turn-start sequence as the other confirmed-live per-turn roster resets, not
+off in a separate, unreached corner.
+
+**Both functions are genuinely reachable on an ordinary turn transition —
+this is NOT the same "one dead, one live" shape combat resolution turned
+out to have.** `state_AdvanceTurnLocal` (`004c4050`) — the confirmed
+turn-flip driver, §5a — calls `state_AdvanceTurnCampaign` (`004bf710`)
+directly (callgraph edge `004c4050 -> 004bf710`), so `state_ArriveReinforcements`'s
+call tree is reachable from the same turn-advance event as
+`state_StartSideHalf`/`state_EndSideHalf`'s call to `state_PlaceDueReinforcements`.
+No `g_ScenarioLoaded`-style gate was found proving `state_PlaceDueReinforcements`
+unreachable the way it proved `combat_DoTheCombat` unreachable — it appears
+to genuinely execute, every turn-half, in a real battle.
+
+**Verdict, appropriately hedged**: `state_ArriveReinforcements` is the
+far stronger candidate for "what the player actually sees arrive" — it is
+the only one of the two directly wired to the confirmed-live renderer and
+camera. `state_PlaceDueReinforcements`'s on-board writes are STRUCTURALLY
+consistent with being vestigial (same on-board-world shape as the dead
+combat engine, same PC_MAINW.C-cluster helpers), but that is an inference
+from the structural parallel, NOT independently proven the way the combat
+verdict was — no evidence was found (or looked for, in the time available)
+that anything downstream reads `g_UnitBattleData`'s reinforcement-updated
+position/occupancy fields, but the negative wasn't exhaustively chased
+either. **Left OPEN for whoever implements Task 7's reinforcement
+machinery**: port against `state_ArriveReinforcements`'s roster mechanics as
+the primary model (it drives the confirmed-live renderer), but its own
+entry-hex-search interior (`FUN_004dca30`/`FUN_00474650`) was NOT read this
+pass — only `state_PlaceDueReinforcements`'s parallel on-board search
+(`state_FindNearestReinforcementArea`/`state_FindReinforcementEntryHex`/
+`state_IsReinforcementHexLegal`, the bullets above) has its area-table/
+nearest-area/per-hex-legality mechanics documented in this file. Whoever
+implements Task 7 needs a fresh read of `state_ArriveReinforcements`'s own
+two functions to confirm whether the roster path's placement RULES
+(area table, distance metric, legality tests) match this section's
+on-board-side description or differ — assumed similar by structural
+analogy only, not verified. If Task 7's fidelity pass ever finds a
+reinforcement visually double-placed, mis-selected, or a second modal,
+`state_PlaceDueReinforcements`'s parallel on-board pass is the first place
+to look.
 
 **Reinforcements Report dialog** (state.md's Officer's Reports menu item,
 gameplay.md §10): `state_ShowReinforcementsReport` (`00447650`) — a

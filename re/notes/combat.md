@@ -188,7 +188,7 @@ in the `00493a80` (`combat_DrlTakeEffectOfBeingShot`) shard:
 
 | field | Combat.c (`g_UnitBattleData`, 0xc8) | DRL (`g_UnitDataTable`, 0xf8) |
 |---|---|---|
-| current strength (men) | +0x5e, `short` | +0xbc, `int` |
+| current strength (men) | +0x5e, `short` | +0xbc, `int` (this table had it right from the start — see the "Dyntrace 2026-07-11" section's roster live-field map below for the full men/origMen history: a later pass swapped it, this pass's dynamic evidence swapped it back; if this row and `re/types.h` ever disagree again, the Dyntrace section is the tiebreaker, not this table) |
 | current hex | +0x50 | +0x8c |
 | side | +0x00, `byte` (0=Confed) | +0xb4, `int` |
 | flags / dug-in | +0x54 (bit 0x40) | +0xd0 (`!= 0` test) |
@@ -217,7 +217,37 @@ Raw dumps + the analysis script live in `re/extracted/dyntrace-2026-07-11/`
 (gitignored per convention — the corpus is local, this section carries the
 conclusions).
 
-### THE VERDICT: the DRL/combatrl.c engine is the ONLY combat engine reachable during real battle play
+**SCOPE (Stage 6 Task 4.6 final round, 2026-07-11 fix) — read this before
+any "dead code" claim below.** Everything this section tested is a
+**standalone BULL1 battle's combat-RESOLUTION path** (attack orders). Two
+scope boundaries this section's first draft did not state clearly enough:
+
+1. **Reinforcement placement is a DIFFERENT on-board consumer, and it is
+   NOT proven dead.** `state_PlaceDueReinforcements` (`00446ae0`) genuinely
+   writes `g_UnitBattleData` every turn-half in a real battle — it is
+   reachable, unlike `combat_DoTheCombat`, which has no `g_ScenarioLoaded`-
+   style gate proving it unreachable. A separate, roster-side function
+   (`state_ArriveReinforcements`, `004c0320`) is the stronger candidate for
+   what the player actually sees, but this was NOT independently proven the
+   way the combat-resolution verdict below was. See orders.md §5c's
+   CORRECTED/SCOPED note for the full picture — **do not read anything below
+   as covering reinforcement placement.**
+2. **Campaign battles are UNTESTED.** This dyntrace's one live session was a
+   standalone BULL1 scenario. `campaign.md`'s own "Army carryover" section
+   treats `g_UnitBattleData` as live infrastructure for campaign play
+   ("In-battle tables `g_UnitBattleData`... hold the campaign army during
+   play") — that claim is NOT contradicted or verified by anything here.
+   Stage 8 must retest this dyntrace's combat-resolution verdict against a
+   real campaign battle before assuming it carries over; see campaign.md's
+   own cross-link to this section.
+
+What IS proven, and stated with full confidence below: `combat_DoTheCombat`/
+`combat_DoCombatRule` (Combat.c's attack-RESOLUTION engine specifically) has
+no reachable caller during a standalone battle once `g_ScenarioLoaded` is
+set, and the empirical board dump shows zero pinned combat-relevant fields
+changed across a real attack. That verdict stands, scoped to exactly that.
+
+### THE VERDICT: the DRL/combatrl.c engine is the ONLY combat-RESOLUTION engine reachable during a standalone battle
 
 This was Task 3's standing open question ("which engine actually runs in
 single-player") and the "DRL data-plumbing hazard" section above left it as
@@ -299,23 +329,34 @@ the dumps corroborate it byte-for-byte, below):
 
 **Consequence for Tasks 5/9/10**: the rules-skeleton port must model
 `Cwg2UnitRosterRec` (0xf8, the DRL/roster layout) as the ONE live unit
-record shape. The on-board `Cwg2UnitBattleRec` (0xc8) stays documented (RE
-completeness, and FORMULA.C's math — shared by both engines per the
-existing pin — is easiest to cross-check against its offsets since that's
-how Task 3 originally read the firepower formulas) but is not itself a port
-target: nothing in real play ever populates or consumes it. This also
-answers Task 4.6 item 7 (whether Combat.c builds a temporary per-combat
-on-board array at some OTHER address than `005e067c`): moot — Combat.c
-never runs, so there is no temporary array to find. And it resolves the
+record shape for COMBAT RESOLUTION. The on-board `Cwg2UnitBattleRec` (0xc8)
+stays documented (RE completeness, and FORMULA.C's math — shared by both
+engines per the existing pin — is easiest to cross-check against its
+offsets since that's how Task 3 originally read the firepower formulas) but
+is not itself a port target for ATTACK resolution specifically: nothing in
+real play ever populates or consumes it FOR THAT PURPOSE (scoped —
+`state_PlaceDueReinforcements` genuinely does write it for reinforcement
+placement, a different subsystem entirely; see the SCOPE note above and
+orders.md §5c; not re-litigated here). This also answers Task 4.6 item 7
+(whether Combat.c builds a temporary per-combat on-board array at some
+OTHER address than `005e067c`): moot for attack resolution — the
+combat-resolution engine never runs, so there is no temporary combat array
+to find (this does not bear on the reinforcement-placement question,
+which uses the SAME `005e067c` array, not a temporary one). And it resolves the
 long-standing "hidden fresh-battle roster-to-board builder" search
 (udt.md's "Stage 6 Task 3 update", combat.md's old "Stat-plumbing writer"
 section immediately below): the search for a function copying roster stats
 into `g_UnitBattleData` was a **correctly negative result for the wrong
 reason** — the earlier framing assumed the copy must exist somewhere
-unfound; it does not exist because nothing downstream ever reads the
-on-board array in a live game. `loader_ReadUdtUnits` populating
-`g_UnitDataTable` directly (already pinned) is the WHOLE population story
-for a fresh battle; no second mechanism was ever missing.
+unfound; it does not exist because the combat-resolution engine that would
+have consumed it never runs in a live battle (scoped claim — this is about
+the STAT CLUSTER specifically, `+0x60..0x64`, the thing Combat.c's firepower
+formulas read; it is NOT a claim that nothing ever writes ANY field of
+`g_UnitBattleData`, which `state_PlaceDueReinforcements` demonstrably does
+for reinforcement placement — see the SCOPE note above). `loader_ReadUdtUnits`
+populating `g_UnitDataTable` directly (already pinned) is the WHOLE
+population story for a fresh battle's COMBAT stats; no second mechanism was
+ever missing for that purpose.
 
 ### Empirical corroboration (byte-level)
 
@@ -328,9 +369,13 @@ for a fresh battle; no second mechanism was ever missing.
   mislocated it inside `unk_0x9[0x37]`) — zero bytes changed inside any
   PINNED field (side/class/weaponIdx/leaderIdx/currentHex/flags/strength/stat
   cluster/supply/offenses/defenses/historyStat/mountedFlag). This is
-  exactly what "dead code" predicts and is inconsistent with any live
-  consumer touching this struct, pinned or not — corroborates the dispatch
-  trace above independently.
+  exactly what the combat-RESOLUTION dead-code verdict predicts and is
+  inconsistent with any live COMBAT consumer touching this struct, pinned or
+  not — corroborates the dispatch trace above independently. **Scoped**: no
+  reinforcement was due either turn this dump pair spans, so this dump
+  cannot and does not speak to `state_PlaceDueReinforcements`'s own writes
+  (`currentHex`/occupancy fields) — see the SCOPE note above; a future dump
+  timed around a real arrival would be needed to observe those.
 - **`g_UnitDataTable` (roster, `007d0fc0`) mutates at precisely the fields
   the DRL wrappers/CR_* pipeline touch**, detailed field-by-field below.
 
@@ -501,11 +546,22 @@ between the two engines, Task 9 does NOT need to re-derive them from the
 DRL side's own instruction stream — reuse these constants directly, just
 apply them against the roster (`Cwg2UnitRosterRec`) field offsets from the
 live-field map above rather than the on-board (`Cwg2UnitBattleRec`) offsets
-these sections cite. Not exhaustively cross-checked for every one of the
-FORMULA.C functions below (only the two DRL functions with the clearest
-DRL/Combat.c naming symmetry were spot-checked) — if a future pass finds a
-DRL-side constant that numerically diverges from its Combat.c twin, that
-would override this note for that one constant specifically.
+these sections cite.
+
+**⚠ CAVEAT Task 9 MUST NOT skip: this cross-check is a 2-function spot-check,
+not an exhaustive audit.** Only `combat_DrlTakeEffectOfBeingShot` and
+`combat_DrlFpCavDismounted` — the two DRL functions with the clearest
+DRL/Combat.c naming symmetry — were actually opened and diffed this pass.
+The other three firepower variants (`combat_FpInfDefendAndCavalry`,
+`combat_FpInfAttackAndCavalry`, `combat_FpInfCharge`) and their own DRL
+twins were NOT individually checked; "the values are numerically identical
+between the two engines" is asserted only for the two pairs above and
+extrapolated to the rest by naming-symmetry pattern, not verified
+instruction-by-instruction. **Before Task 9 ships a constant it hasn't
+personally re-derived from the DRL side, spot-check it against its DRL twin
+the same way this pass did** — if a future pass finds a DRL-side constant
+that numerically diverges from its Combat.c twin, that overrides this note
+for that one constant specifically.
 
 ## FORMULA.C constants — instruction-verified (Stage 6 Task 3, ANSWERED)
 
@@ -789,22 +845,29 @@ Three mechanisms, not two, are now distinguished:
    live read-only memory dump at battle-start (a dyntrace item the
    coordinator is scheduling).
 
-   **RESOLVED, Stage 6 Task 4.6 (2026-07-11 dyntrace) — the search was
-   correctly negative because the premise was wrong, not because the
-   builder was hidden.** The "Dyntrace 2026-07-11" section above traces the
-   actual attack-order dispatch chain end to end (`input_HandleAttackClick`/
-   `ai_DrlProcessOrderMessage` → `input_ApplyAttackCommand` →
-   `combat_DrlDoCombatRule`) and finds `combat_DoTheCombat`/Combat.c —
-   the ONLY consumer of `g_UnitBattleData` — is dead code once
-   `g_ScenarioLoaded` goes true, which happens before the player ever
-   reaches the turn-order UI. A live board dump taken pre/post a real
-   attack confirms this at the byte level: zero pinned on-board fields
-   changed. **There is no fresh-battle roster-to-board population path to
-   find, hidden or otherwise — the on-board array is simply never read by
-   anything reachable in a real game.** `loader_ReadUdtUnits` populating
-   `g_UnitDataTable` (already pinned, no further mechanism needed) is the
-   entire population story for a fresh battle. This item is closed, not
-   just bounded.
+   **RESOLVED (for the STAT CLUSTER / combat-resolution consumer
+   specifically), Stage 6 Task 4.6 (2026-07-11 dyntrace, SCOPED in the fix
+   round) — the search was correctly negative because the premise was
+   wrong, not because the builder was hidden.** The "Dyntrace 2026-07-11"
+   section above traces the actual attack-order dispatch chain end to end
+   (`input_HandleAttackClick`/`ai_DrlProcessOrderMessage` →
+   `input_ApplyAttackCommand` → `combat_DrlDoCombatRule`) and finds
+   `combat_DoTheCombat`/Combat.c — the consumer this item's Step 4 asked
+   about, the one that would read a roster→board stat-cluster copy — is
+   dead code once `g_ScenarioLoaded` goes true, which happens before the
+   player ever reaches the turn-order UI. A live board dump taken pre/post
+   a real attack confirms this at the byte level: zero pinned combat-side
+   on-board fields changed. **There is no fresh-battle roster-to-board
+   STAT population path to find, hidden or otherwise, for the combat engine
+   — this item's original question is closed, not just bounded.**
+   `loader_ReadUdtUnits` populating `g_UnitDataTable` (already pinned, no
+   further mechanism needed) is the entire population story for a fresh
+   battle's combat stats. **This is NOT a claim that `g_UnitBattleData` is
+   universally unread/unwritten** — `state_PlaceDueReinforcements`
+   (`00446ae0`) demonstrably writes it every turn-half for reinforcement
+   placement, a genuinely separate consumer this item never asked about;
+   see the top-of-section SCOPE note and orders.md §5c. Not claiming
+   anything about whether that write is itself consumed downstream — open.
 3. **Level-editor `.scn` authoring** (`save_WriteScnFile`'s "Saving
    scenario" mode) is a plausible SOURCE of `.scn` files in principle, but
    is now moot for Stage 6's fresh-battle path given (2) — not chased

@@ -289,9 +289,16 @@ reproduce the missing-file behavior, not bake in shipped values.
 
 The AI does no combat math: it scores candidate attacks through the shared
 `combat_FirePowerAttackCalc` `004c6240` (exactly two AI callers:
-`004883f0`, `004c0be0`) and issues through the same path into
-`combat_DoTheCombat` `00421200` that human orders take, via the handoff
+`004883f0`, `004c0be0`), via the handoff
 globals `g_AttackingUnitNum` `006027a8` / `g_HexBeingAttacked` `00602694`.
+**CORRECTED (Stage 6 Task 4.6 dyntrace, 2026-07-11)**: the AI does NOT
+issue through the same path into `combat_DoTheCombat` that human orders
+take — that framing was wrong. The live AI order path
+(`ai_DrlProcessTurn`/`ai_DrlProcessOrderMessage`) funnels attacks through
+`input_HandleAttackClick` (`00416c10`) into the DRL/roster combat engine,
+the same entry human clicks use; `combat_DoTheCombat`/Combat.c is dead code
+during a real standalone battle. See
+[combat.md](../../re/notes/combat.md)'s "Dyntrace 2026-07-11" section.
 
 **What is explicitly opaque (Stage 7 must budget for):**
 
@@ -463,14 +470,22 @@ Unresolved leads carried forward, by owner:
   (1..0xe); per-handler RNG audit of the non-reseeded command types
   `E F K T X` (§7); `00466b80`'s unrecovered `rng_SrandCrt` argument;
   reconciling the derived in-combat stat tables with the loader tables.
-- **Stage 6/7 seam:** `0045f350`, the shared attack-issue path between
-  UI/AI and `combat_DoTheCombat` `00421200` (human orders and
-  `ai_CommitOrder` `004c1ff0` both go through it), is un-owned — it sits
-  outside the AI spans and is left to whichever lane claims the
-  drlmove/order-issue seam ([ai.md](../../re/notes/ai.md)).
+- **Stage 6/7 seam — ANSWERED (Stage 6 Task 4.6 dyntrace, 2026-07-11), was:**
+  "`0045f350`, the shared attack-issue path between UI/AI and
+  `combat_DoTheCombat` `00421200` (human orders and `ai_CommitOrder`
+  `004c1ff0` both go through it), is un-owned." It is not shared, and it is
+  not live: `0045f350` and `ai_CommitOrder`'s whole order family are only
+  reachable when `g_ScenarioLoaded == 0` (not during a real battle); the
+  live attack-issue path for both UI and AI is
+  `input_HandleAttackClick`/`ai_DrlProcessOrderMessage` into the DRL/roster
+  combat engine. See [combat.md](../../re/notes/combat.md)'s "Dyntrace
+  2026-07-11" section; [ai.md](../../re/notes/ai.md) updated to match.
 - **Stage 7 / ai:** the six opaque boundaries listed in §6 — above all the
-  DRL-twin primary-path question (`g_ScenarioLoaded` semantics) that decides
-  which engine to read first, and pattern.c's 42 string-less functions.
+  DRL planner's own decision heuristics (drlaibrn.c, mostly unread; the
+  DRL-twin PRIMARY-PATH question that used to gate this is itself now
+  ANSWERED — see the seam item above and combat.md's Dyntrace section — so
+  Stage 7 can read drlaibrn.c/drlai.c directly, no `g_ScenarioLoaded`
+  branch to resolve first), and pattern.c's 42 string-less functions.
 - **Stage 8 / campaign:** **where do `.scn` files come from?** None ship in
   the ISO capture, yet the campaign flow loads battles only through the
   binary container (`save_ReadScnFile` `0041e500`) — verify against a real

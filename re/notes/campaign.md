@@ -73,6 +73,21 @@ load/save screen backdrops, state lane). The real carryover mechanism:
 
 1. **In-battle tables** g_UnitBattleData (0xc8/rec, combat.md) and
    g_CombatLeaderTable (0x68/rec) hold the campaign army during play.
+   **UNTESTED against Stage 6 Task 4.6's dyntrace finding (2026-07-11,
+   cross-link)**: that pass found Combat.c's attack-RESOLUTION engine (the
+   one thing that would read g_UnitBattleData's own combat-stat fields) is
+   dead code for a real STANDALONE battle — see combat.md's "Dyntrace
+   2026-07-11" section, SCOPE note. That dyntrace session never exercised a
+   campaign battle, so this line's "hold the campaign army during play"
+   claim is NEITHER contradicted NOR independently re-confirmed — it may
+   still be exactly right for campaign mode specifically (a real, distinct
+   code path from the standalone-scenario one that dyntrace pass tested),
+   or campaign battles may turn out to route through the same live
+   DRL/roster engine standalone battles do, with THIS line's "in-battle
+   tables" framing being the one that's stale. **Stage 8 must retest this
+   assumption against a real campaign battle before relying on it** — do
+   not assume either the old campaign.md reading or the new combat.md
+   dead-code verdict carries over without checking.
 2. **Carryover copies** g_CarryUnitTable/g_CarryLeaderTable/g_CarryWeaponTable
    (004f39d4/d8/dc + counts 004f39c8/cc/d0) shadow them; battle events that
    must persist write both (e.g. leader replacement 0042dba0 mirrors every
@@ -100,7 +115,13 @@ A **third unit record layout** surfaced here: the campaign unit DB
 g_UnitDbTable 005f3e1c (0x66-byte records, count g_NumUnitsInDb 005f4148,
 "in db" assert family) — distinct from the loader roster (0xf8, 007d0fc0) and
 the on-board table (0xc8, 005e067c). combat.md's DRL twin hazard extends to a
-triple for Stage 8.
+triple for Stage 8. **Cross-link (Stage 6 Task 4.6, 2026-07-11)**: combat.md's
+"Dyntrace 2026-07-11" section found the on-board table (0xc8) dead for a
+standalone battle's attack resolution specifically — see that section's SCOPE
+note and this file's own §1 note above. Whether that carries into campaign
+play, where this section's own text treats the on-board table as live army
+storage, is exactly the retest Stage 8 needs to do first, before extending
+either verdict to the third (campaign DB) layout.
 
 ## Save/load — TWO families
 

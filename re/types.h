@@ -95,11 +95,19 @@ typedef char cwg2_assert_UnitBattleRec[sizeof(Cwg2UnitBattleRec) == 0xc8 ? 1 : -
  * (current, casualty-mutable) @0xbc (matches `.UDT` field 20 "men"). See
  * combat.md's "Dyntrace 2026-07-11" section for the full byte diff (all 43
  * roster records, only the two combatants' +0xbc moved) and its ENGINE-
- * DISPATCH verdict this pass also pins: the DRL/combatrl.c engine (this
- * struct) is the ONLY combat engine reachable during real battle play --
- * Combat.c's on-board `Cwg2UnitBattleRec` below is dead code for actual
- * battles (its own dyntrace board dump is byte-identical modulo unk_ gap
- * noise across the same attack). **Flagged, not yet fixed, for a later
+ * DISPATCH verdict this pass also pins, SCOPED (2026-07-11 fix round): the
+ * DRL/combatrl.c engine (this struct) is the ONLY combat-RESOLUTION engine
+ * reachable during a real standalone battle -- Combat.c's on-board
+ * `Cwg2UnitBattleRec` below is dead code for ATTACK resolution specifically
+ * (its own dyntrace board dump is byte-identical modulo unk_ gap noise
+ * across the same attack). This is NOT a claim that `Cwg2UnitBattleRec` is
+ * unused overall: `state_PlaceDueReinforcements` (00446ae0) genuinely
+ * writes it every turn-half for reinforcement placement (a separate,
+ * NOT-proven-dead consumer -- see combat.md's Dyntrace section SCOPE note
+ * and orders.md Sec.5c), and campaign battles were never tested this pass
+ * (campaign.md's own carryover section treats this struct as live campaign
+ * infrastructure -- Stage 8 must retest, not assume). **Flagged, not yet
+ * fixed, for a later
  * ENGINE task**: `battle_hud.cpp`'s `displayedStrength()` (commit `3046aaa`)
  * reads `u.origMen` on the theory the badge is a fixed TOE-size display --
  * this dyntrace evidence says the badge's true data source (whichever `.UDT`
