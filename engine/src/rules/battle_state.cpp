@@ -55,6 +55,7 @@ BattleUnit makeBattleUnit(const UnitRecord& u, const Roster& roster, int rosterI
     bu.weaponIdx = roster.weaponIndex(u);
     bu.leaderIdx = roster.leaderIndex(u);
     bu.unitTypeIdx = roster.unitTypeIndex(u);
+    bu.arrivalTurn = u.arrivalTurn;
     return bu;
 }
 
@@ -70,6 +71,13 @@ std::optional<int> BattleState::stateIndexForRoster(int rosterIndex) const {
     for (size_t i = 0; i < units.size(); ++i)
         if (units[i].rosterIndex == rosterIndex) return int(i);
     return std::nullopt;
+}
+
+int BattleState::addUnit(BattleUnit unit) {
+    const int idx = static_cast<int>(units.size());
+    unitsByHex_[unit.hexId].push_back(idx);
+    units.push_back(std::move(unit));
+    return idx;
 }
 
 BattleState buildBattleState(const ScenarioSet& set) {

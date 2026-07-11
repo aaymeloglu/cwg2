@@ -114,6 +114,17 @@ struct BattleUnit {
     int weaponIdx = -1;
     int leaderIdx = -1;
     int unitTypeIdx = -1;
+
+    // .UDT field 13 (roster.h's UnitRecord::arrivalTurn, udt.md): 0 = on the
+    // map from battle start; >0 = the turn state_ArriveReinforcements
+    // (004c0320, orders.md §5c) activates this unit. Mirrored onto EVERY
+    // BattleUnit (not just pendingReinforcements' entries, which all carry a
+    // nonzero value by construction — see buildBattleState) so
+    // TurnController's due-check reads it straight off the BattleUnit
+    // without a roster join: rules/ links PUBLIC cwg2_gamedata ONLY (the
+    // plan's "Library layering" rule) and has no ScenarioSet to join
+    // against.
+    int arrivalTurn = 0;
 };
 
 // Per-side (0=Confederate, 1=Union) cumulative battle-loss accumulators.
@@ -233,19 +244,34 @@ struct BattleState {
     // extra bookkeeping.
     std::optional<int> stateIndexForRoster(int rosterIndex) const;
 
+    // Appends `unit` to `units` and records its new index in
+    // `unitsByHex_[unit.hexId]`, keeping the two in lockstep the same way
+    // buildBattleState's own construction loop does — the mutation seam
+    // this file's own signpost comment (below) used to reserve for "Task 8
+    // adds it"; Task 7 needed it first, for reinforcement arrival
+    // (TurnController::endHalf moving a pendingReinforcements entry onto
+    // the board at its own authored hexId, orders.md §5c). Task 8 extends
+    // this file with `moveUnit` for the hex-to-hex case the same way, using
+    // this same private-map-via-member-function pattern rather than a
+    // second escape hatch. Does NOT enforce the stacking cap
+    // buildBattleState's load-time check applies — runtime stacking
+    // legality is the CALLER's job (orders.md: normal movement enforces it
+    // via reachability, not a hard error at the mutation site;
+    // TurnController checks `unitsAt(unit.hexId).size() < 2` itself before
+    // calling this for a reinforcement). Returns the new unit's index into
+    // `units`.
+    int addUnit(BattleUnit unit);
+
 private:
     friend BattleState buildBattleState(const ScenarioSet& set);
 
-    // Built once by buildBattleState alongside `units` and never touched
-    // again by anything in this file — there is NO update path yet, BY
-    // DESIGN, even though BattleState (unlike game_set.h's build-once,
-    // read-only Placement) is the mutable authority for a battle in
-    // progress. Task 8 (movement) owns adding the mutation seam: a
-    // moveUnit/addUnit-shaped member that updates `units` and
-    // `unitsByHex_` together, so the two never drift apart. Do NOT make
-    // this map public or friend a new function to unblock mutation from
-    // outside battle_state.cpp before then — the seam is what keeps the
-    // hex-index invariant in exactly one place.
+    // Built once by buildBattleState alongside `units`, then kept in
+    // lockstep ONLY by BattleState's own member functions: `addUnit` above
+    // (Task 7) and Task 8's forthcoming `moveUnit`. No other code touches
+    // this map directly — member functions are the sole writers, keeping
+    // the hex-index invariant in exactly one place, the same guarantee this
+    // comment used to describe as "no update path yet, by design" before
+    // Task 7 added the first one.
     std::unordered_map<int, std::vector<int>> unitsByHex_;
 };
 
