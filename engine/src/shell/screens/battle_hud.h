@@ -116,17 +116,23 @@ public:
     // minimapCellForTileId).
     void attachTileSet(const TileSet* tiles) { tiles_ = tiles; }
 
-    // Which side is currently taking its turn (model.playerSide -- Stage 5
-    // has no AI turns yet, so "current player" == the human's own side the
-    // whole session). Drives BOTH the button strip's visual composition and
-    // its hit-test rects (buttonRect(index, side)) -- see battle_hud.cpp's
-    // "Button strip: side-mirrored composition" citation. Call once, from
-    // BattleScreen::enter() (the side never changes mid-screen today);
-    // defaults to 0 (Confederate) so a caller that never calls this gets the
-    // same layout the port always rendered before this existed.
+    // Which side is currently taking its turn. Stage 6 Task 7: BattleScreen
+    // now calls this with model.state.currentSide -- BOTH at enter() (the
+    // opening half) and again every time TurnController::endHalf() flips
+    // it, matching the plan's "BattleState::currentSide replaces every
+    // Stage 5 playerSide proxy" directive. Drives BOTH the button strip's
+    // visual composition and its hit-test rects (buttonRect(index, side))
+    // -- see battle_hud.cpp's "Button strip: side-mirrored composition"
+    // citation. Defaults to 0 (Confederate) so a caller that never calls
+    // this gets the same layout the port always rendered before this
+    // existed (and matches BattleState::currentSide's own default).
     void setCurrentSide(int side) {
         if (side == 0 || side == 1) currentSide_ = side;
     }
+    // Test seam (Stage 6 Task 7): lets battle_screen_test.cpp assert the
+    // strip actually re-mirrors after an end-turn, without re-deriving
+    // buttonRect's own side-mirror geometry at the call site.
+    int currentSide() const { return currentSide_; }
 
     // Positions the floating minimap window for a mapCols x mapRows map
     // (DRLOverviewWindowClass's own record: x=300,y=40 fixed;
@@ -190,6 +196,21 @@ public:
     // Confederate layout, unchanged.
     static Rect buttonRect(int index, int side = 0);
     static const char* buttonHint(int index);  // nullptr for index 5 (the flag)
+    // TurnDisplay's own trio (index 6-8: undo/zoom/end turn -- kButtonCount's
+    // own citation). Stage 6 Task 7 wires only this one; the rest of the
+    // strip stays inert until its own task.
+    static constexpr int kEndTurnButtonIndex = 8;
+
+    // True iff this MouseDown lands on button `index` in the CURRENT side's
+    // mirrored layout -- i.e. buttonRect(index, currentSide_).contains(e.x,
+    // e.y), without the caller re-deriving the side-mirror math itself.
+    // BattleScreen uses this to dispatch a specific button's action; every
+    // index this task doesn't wire (Task 8/8.5/13/14's own buttons) simply
+    // has no caller yet.
+    bool buttonClicked(const UiEvent& e, int index) const {
+        return e.type == UiEvent::MouseDown && !e.rightButton &&
+              buttonRect(index, currentSide_).contains(e.x, e.y);
+    }
 
     // DRLOverviewWindowClass's own per-hex scale (ui_RegisterUiWindows) and
     // the title-bar height its own h-formula's "+12" budgets for.

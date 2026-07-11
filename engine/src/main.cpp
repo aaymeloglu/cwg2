@@ -119,6 +119,18 @@ std::string resolveScreenshotArg(int argc, char** argv) {
     return {};
 }
 
+// --end-turn N: dev-only override for --screenshot mode (Stage 6 Task 7's
+// own self-verification need, same class of flag as --scroll) -- drives
+// TurnController::endHalf() N times via the SAME Cmd/Ctrl-T accelerator path
+// a real keypress uses, before the dump, so a fidelity pass can diff a
+// half-1 screenshot against a half-2/turn-2 one without a live window. 0 if
+// not given.
+int resolveEndTurnArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--end-turn") == 0 && i + 1 < argc) return std::atoi(argv[i + 1]);
+    return 0;
+}
+
 // --scroll col,row: dev-only override for --screenshot mode (Round-3 Item 3,
 // rail render-debug) -- moves the camera to an arbitrary hex before the dump,
 // since the normal auto-select camera-centering only ever lands on the
@@ -165,7 +177,7 @@ void writePpm(const IndexedFramebuffer& fb, const std::string& path) {
 // self-check, or an agent's own fidelity-review loop) without ever opening a
 // window.
 int runScreenshotMode(const fs::path& root, BattleModel model, const std::string& outPath,
-                      std::optional<std::pair<int, int>> scroll = std::nullopt) {
+                      std::optional<std::pair<int, int>> scroll = std::nullopt, int endTurns = 0) {
     AppContext ctx;
     ctx.paths = GameDataPaths{root};
 
@@ -194,6 +206,21 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
     // (notice.h: "Escape/Enter/Space close the box") -- this is what selects
     // the player's first at-start unit and fills the HUD panel/minimap dots.
     screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+
+    // --end-turn dev override (Stage 6 Task 7): the SAME Cmd/Ctrl-T
+    // accelerator path a real keypress drives, then drain any modal chain
+    // (the turn-start modal, and a possible combined reinforcement-arrival
+    // modal after it -- battle_screen.cpp's own citation) exactly like a
+    // player pressing Enter repeatedly would, before moving to the next
+    // requested half.
+    for (int i = 0; i < endTurns; ++i) {
+        screens.handleEvent(ctx, UiEvent::key(UiKey::T));
+        for (int guard = 0; guard < 4; ++guard) {
+            auto* battle = dynamic_cast<BattleScreen*>(screens.current());
+            if (!battle || !battle->turnModalOpen()) break;
+            screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+        }
+    }
 
     // --scroll dev override (Round-3 Item 3): applied AFTER the auto-select's
     // own camera-centering above, so it sticks for the settle-frame renders
@@ -250,7 +277,12 @@ struct BlankScreen : Screen {
 
 // SDL keysym -> UiKey for the keys the shell widgets consume; UiKey::None for
 // everything else (those flow through SDL_TEXTINPUT as characters instead).
-UiKey mapKey(SDL_Keycode k) {
+// `mod` is the live SDL modifier mask (e.key.keysym.mod) — needed for
+// exactly one case: 'T' only becomes UiKey::T (Stage 6 Task 7's Cmd/Ctrl-T
+// end-turn accelerator) when Ctrl or Cmd (SDL's "GUI" key) is held; a bare
+// 't' keypress stays UiKey::None so it still reaches edit boxes via
+// SDL_TEXTINPUT like every other printable key, unaffected by this table.
+UiKey mapKey(SDL_Keycode k, Uint16 mod) {
     switch (k) {
         case SDLK_TAB: return UiKey::Tab;
         case SDLK_RETURN:
@@ -267,6 +299,7 @@ UiKey mapKey(SDL_Keycode k) {
         case SDLK_PAGEDOWN: return UiKey::PageDown;
         case SDLK_BACKSPACE: return UiKey::Backspace;
         case SDLK_DELETE: return UiKey::Delete;
+        case SDLK_t: return (mod & (KMOD_CTRL | KMOD_GUI)) ? UiKey::T : UiKey::None;
         default: return UiKey::None;
     }
 }
@@ -337,7 +370,7 @@ int main(int argc, char** argv) {
         }
         try {
             return runScreenshotMode(root, std::move(*pendingBattle), screenshotPath,
-                                     resolveScrollArg(argc, argv));
+                                     resolveScrollArg(argc, argv), resolveEndTurnArg(argc, argv));
         } catch (const std::exception& e) {
             std::fprintf(stderr, "fatal: %s\n", e.what());
             return 1;
@@ -525,7 +558,7 @@ int main(int argc, char** argv) {
                         // screens that must ignore a held key filter on
                         // e.isRepeat themselves (credits), and the intro's
                         // skip-poll filters via isAdvanceKey on its own SDL drain.
-                        if (UiKey k = mapKey(e.key.keysym.sym); k != UiKey::None) {
+                        if (UiKey k = mapKey(e.key.keysym.sym, e.key.keysym.mod); k != UiKey::None) {
                             bool shift = (e.key.keysym.mod & KMOD_SHIFT) != 0;
                             screens.handleEvent(
                                 ctx, UiEvent::key(k, shift, e.key.repeat != 0));

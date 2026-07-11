@@ -82,7 +82,12 @@ TEST_CASE("each enabled button routes to its phase") {
     };
     for (Case c : {Case{kBtnLoadSavedGame, GamePhase::LoadSaveShell},
                    Case{kBtnCampaigns, GamePhase::CampaignSelect},
-                   Case{kBtnBattles, GamePhase::ScenarioSelect}}) {
+                   Case{kBtnBattles, GamePhase::ScenarioSelect},
+                   // Stage 6 Task 7 (gameplay.md §14, Andy's hotseat-only
+                   // ruling): MULTI PLAYER routes to the SAME battle-select
+                   // flow as BATTLES -- no session-type picker, no separate
+                   // screen (main_menu_screen.cpp's own citation).
+                   Case{kBtnMultiPlayer, GamePhase::ScenarioSelect}}) {
         AppContext ctx{};
         RecordingScreenManager rec;
         ctx.screens = &rec;
@@ -118,18 +123,19 @@ TEST_CASE("Escape quits the menu") {
     CHECK(ctx.quitRequested);
 }
 
-TEST_CASE("disabled MULTI PLAYER and EDITOR do nothing when clicked") {
-    for (int id : {kBtnMultiPlayer, kBtnEditor}) {
-        AppContext ctx{};
-        RecordingScreenManager rec;
-        ctx.screens = &rec;
-        MainMenuScreen screen;
-        screen.enter(ctx);
+TEST_CASE("disabled EDITOR does nothing when clicked") {
+    // MULTI PLAYER used to be in this disabled group too (Stage 5) -- Stage
+    // 6 Task 7 enables it (see the routing test above); EDITOR remains the
+    // plan's one genuinely out-of-scope button.
+    AppContext ctx{};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    MainMenuScreen screen;
+    screen.enter(ctx);
 
-        clickButton(screen, ctx, id);
-        CHECK_FALSE(rec.lastRequested.has_value());
-        CHECK_FALSE(ctx.quitRequested);
-    }
+    clickButton(screen, ctx, kBtnEditor);
+    CHECK_FALSE(rec.lastRequested.has_value());
+    CHECK_FALSE(ctx.quitRequested);
 }
 
 // --- Corpus-gated: real TITLE.LBM loads, and the sprite cursor swaps hand ↔

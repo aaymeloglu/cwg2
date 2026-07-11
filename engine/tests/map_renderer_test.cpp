@@ -407,7 +407,10 @@ TEST_CASE("renderUnits: unit figure draws at its hex; markers stack in original 
                  /*attachedOrgId=*/555, /*dugIn=*/1)});
     BattleModel model{std::move(set)};
     model.night = false;  // daytime: figure branch regardless of selection/stacking
-    model.playerSide = 0;  // friendly, unselected -> blue at-rest outline
+    // model.state.currentSide defaults to 0 (buildBattleState -- Confederate
+    // opens) and this fixture's unit is side 0 too, so it reads as friendly,
+    // unselected -> blue at-rest outline (Stage 6 Task 7: the gate reads
+    // currentSide, not playerSide -- see map_renderer.cpp's own citation).
 
     Camera cam(3, 3);
     cam.scrollTo(0, 0);
@@ -487,8 +490,10 @@ TEST_CASE("renderUnits: hex outlines — blue at-rest friendly, white selected f
         makeUnit(4, /*side=*/1, 2, 1, /*unitTypeId=*/1),  // idx3: enemy, stays unselected
     });
     BattleModel model{std::move(set)};
-    model.playerSide = 0;
     model.night = false;
+    // state.currentSide defaults to 0, matching this fixture's "friendly"
+    // side-0 units (Stage 6 Task 7: the outline gate reads currentSide, not
+    // playerSide -- see map_renderer.cpp's own citation).
 
     Camera cam(3, 3);
     cam.scrollTo(0, 0);
@@ -543,7 +548,9 @@ TEST_CASE("renderUnits: a selected unit with an attached org draws the SAME plai
         {makeUnit(1, /*side=*/0, 1, 0, /*unitTypeId=*/1, 50, 50, /*attachedOrgId=*/555)});
     BattleModel model{std::move(set)};
     model.night = false;
-    model.playerSide = 0;  // unit's own side -- the gate below requires a match
+    // state.currentSide defaults to 0, matching this fixture's unit's own
+    // side -- the gate below requires a match (Stage 6 Task 7: reads
+    // currentSide, not playerSide -- see map_renderer.cpp's own citation).
     model.selectedUnit = 0;  // the roster's only unit
 
     Camera cam(3, 3);
@@ -558,11 +565,14 @@ TEST_CASE("renderUnits: a selected unit with an attached org draws the SAME plai
     REQUIRE(fb.pixel(pos.x, pos.y) == 2);  // the plain marker drew, not the selected variant
 }
 
-TEST_CASE("renderUnits: org marker is gated on the unit's side matching model.playerSide") {
+TEST_CASE("renderUnits: org marker is gated on the unit's side matching model.state.currentSide") {
     // EMPIRICALLY PINNED (live Wine oracle, this session): playing Union,
     // Union's own officer'd units showed the corner star; enemy (Confederate)
     // units never did, selected or not. map_renderer.cpp's drawOccupant()
-    // gates the whole org-marker draw on `u.side == model.playerSide`.
+    // gates the whole org-marker draw on `u.side == model.state.currentSide`
+    // (Stage 6 Task 7: was model.playerSide -- see its own citation; a
+    // hotseat half's "own officer'd units" tracks whoever's turn it is, not
+    // the human's originally-picked army).
     IndexedImage mapBitsSheet = blankSheet(640, 480);
     // Mutation check: fill BOTH the plain orgMarker(1,0) cell (side1) AND the
     // orgMarkerSelected() cell with sentinels -- a gate that's accidentally
@@ -586,7 +596,8 @@ TEST_CASE("renderUnits: org marker is gated on the unit's side matching model.pl
         {makeUnit(1, /*side=*/1, 1, 0, /*unitTypeId=*/1, 50, 50, /*attachedOrgId=*/555)});
     BattleModel model{std::move(set)};
     model.night = false;
-    model.playerSide = 0;  // playing Confederate; the unit above is the enemy
+    // state.currentSide defaults to 0 (Confederate's own half); the unit
+    // above (side 1) is the enemy relative to it.
     model.selectedUnit = 0;
 
     Camera cam(3, 3);
@@ -599,6 +610,47 @@ TEST_CASE("renderUnits: org marker is gated on the unit's side matching model.pl
 
     const ScreenXY pos = hexToScreen(cam, 1, 0);
     REQUIRE(fb.pixel(pos.x, pos.y) == 0);  // no marker at all -- gated out
+}
+
+TEST_CASE("renderUnits: outline and org-star gates follow state.currentSide, "
+         "independent of model.playerSide (Stage 6 Task 7)") {
+    // Regression guard for the currentSide-vs-playerSide proxy fix
+    // (map_renderer.cpp's own citation on both gates): set them to
+    // DIFFERENT values and confirm the render follows currentSide, the side
+    // whose half is actually live, not the human's originally-picked army.
+    IndexedImage chromeSheet = blankSheet(640, 480);
+    chromeSheet.pixels[2 * 640 + 2] = 1;  // outline(kBlueAtRest), local(2,2) -- cell 0, pitch 71
+    UnitChromeSet chrome = UnitChromeSet::forTestOutline(std::move(chromeSheet));
+    IndexedImage mapBitsSheet = blankSheet(640, 480);
+    mapBitsSheet.pixels[0 * 640 + 70] = 9;  // orgMarker(side=1, pos=0) -> rect(70,0,70,60)
+    MapBitsSet mapBits = MapBitsSet::forTest(std::move(mapBitsSheet));
+    UnitSpriteSet sprites = blankUnitSprites();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    // A single side-1 (Union) unit, org-attached, left UNselected so the
+    // outline check exercises kBlueAtRest (friendly-at-rest) specifically.
+    ScenarioSet set = makeRosterSet(
+        {makeUnit(1, /*side=*/1, 1, 0, /*unitTypeId=*/1, 50, 50, /*attachedOrgId=*/555)});
+    BattleModel model{std::move(set)};
+    model.night = false;
+    model.playerSide = 0;         // human picked Confederate...
+    model.state.currentSide = 1;  // ...but it's Union's half right now
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY pos = hexToScreen(cam, 1, 0);
+    // The side-1 unit reads as FRIENDLY (currentSide==1, not playerSide==0):
+    // blue at-rest outline, and the org marker draws (side matches).
+    REQUIRE(fb.pixel(pos.x + 2, pos.y + 2) == 1);
+    REQUIRE(fb.pixel(pos.x, pos.y) == 9);
 }
 
 TEST_CASE("renderUnits: dug-in unit draws the entrenchment (shovel) marker") {

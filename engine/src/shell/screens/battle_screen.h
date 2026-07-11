@@ -13,6 +13,7 @@
 #include "battle/unit_sprites.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/spread.h"
+#include "rules/turn.h"
 #include "shell/notice.h"
 #include "shell/screen.h"
 #include "shell/screens/battle_hud.h"
@@ -53,6 +54,10 @@ public:
     // assert on it before AND after dismiss.
     const std::string& turnModalMessage() const { return turnModalMessage_; }
     bool turnModalOpen() const { return turnModal_ != nullptr; }
+    // The most recently shown reinforcement-arrival modal's text (gameplay.md
+    // §6b), cached the same way turnModalMessage_ is -- readable before AND
+    // after that modal dismisses. Empty until the first one ever shows.
+    const std::string& arrivalModalMessage() const { return arrivalModalMessage_; }
     const Camera* camera() const { return camera_ ? &*camera_ : nullptr; }
     const BattleHud& hud() const { return hud_; }
     // Dev/debug seam (Round-3 Item 3, rail render-debug): lets main.cpp's
@@ -67,18 +72,39 @@ private:
     // which BattleUnit doesn't mirror, so it stays a roster-level lookup;
     // callers convert via model_.state.stateIndexForRoster before writing
     // to selectedUnit) of the unit FUN_00449cb0 (battlefield.md "SELECTION
-    // LOGIC -- ANSWERED", Task 13) selects: the first ORG-table-order org
-    // matching model_.playerSide's side (Corps echelon), then that org's
-    // highest-UNITTYPE.TXT-class-priority member (class 4 preferred,
-    // falling through 11/12/{7,8,9,10}/2/3/6/5/1) among units on the map at
-    // battle start (arrivalTurn < 1) with move points remaining -- NOT
-    // roster/file order, NOT simply "first unit of the matching side."
-    // nullopt if that side has no at-start units reachable this way. Shared
-    // by enter()'s immediate camera-centering and the post-modal
-    // auto-select (battlefield.md: both act on the SAME unit).
-    std::optional<int> findFirstPlayerUnit() const;
+    // LOGIC -- ANSWERED", Task 13) selects for `side`: the first ORG-table-
+    // order org matching `side` (Corps echelon), then that org's highest-
+    // UNITTYPE.TXT-class-priority member (class 4 preferred, falling
+    // through 11/12/{7,8,9,10}/2/3/6/5/1) among units CURRENTLY on the map
+    // (live BattleUnit::arrivalTurn < 1 -- Stage 6 Task 7: reads the
+    // on-board state, not the static roster snapshot, so a reinforcement
+    // that has since arrived is eligible too, matching the original's own
+    // live-struct read) with move points remaining -- NOT roster/file
+    // order, NOT simply "first unit of the matching side." nullopt if that
+    // side has no on-board units reachable this way. Stage 6 Task 7:
+    // parameterized by `side` (was hardcoded to model_.playerSide) so the
+    // SAME scan drives auto-select at every half's start, not just the
+    // battle's opening one -- centerCameraOnFirstPlayerUnit/
+    // selectFirstPlayerUnit both call it with model_.state.currentSide,
+    // the authority for "whose half is this" (plan: "BattleState::
+    // currentSide replaces every Stage 5 playerSide proxy").
+    std::optional<int> findFirstPlayerUnit(int side) const;
     void centerCameraOnFirstPlayerUnit();
     void selectFirstPlayerUnit();
+
+    // Stage 6 Task 7: end-turn (button click or the Cmd/Ctrl-T accelerator)
+    // -> TurnController::endHalf() -> the new current side's turn-start
+    // modal -> (if any reinforcements arrived) the combined arrival modal
+    // -> auto-select + camera-center once every modal in the sequence has
+    // been dismissed (handleEvent's turnModal_ branch drains the queue).
+    void endTurn(AppContext& ctx);
+    // Builds turnModalMessage_ for model_.state's CURRENT side/turn and
+    // opens turnModal_; stages `result`'s arrivals (if any) into
+    // pendingArrivalMessage_ for handleEvent to show right after this modal
+    // dismisses. Shared by enter() (turn 1's opening modal, an
+    // EndHalfResult{} default -- no arrivals possible before any half has
+    // run) and endTurn() (every subsequent half).
+    void openTurnStartModal(AppContext& ctx, const EndHalfResult& result);
 
     // Task 12 (battlefield.md "Selection model"): right MouseDown -> hex hit-
     // test -> occupant selection, cycling the stack on a repeat right-click.
@@ -133,6 +159,21 @@ private:
     WoodStyle turnModalStyle_;
     std::unique_ptr<NoticeBox> turnModal_;
     std::string turnModalMessage_;
+    // Staged by openTurnStartModal() when TurnController::endHalf() placed
+    // reinforcements this half; consumed (and cleared) by handleEvent's
+    // turnModal_ dismiss branch, which opens it as turnModal_'s NEXT
+    // message before falling through to auto-select. Empty = no arrival
+    // modal queued. gameplay.md §6b's "one modal PER arriving formation" is
+    // read here as ONE combined modal listing every arrival this half
+    // (orders.md §5c's own note: Ghidra-ambiguous which reading is real;
+    // the plan's amendment picks the combined one, cited at the build
+    // site).
+    std::string pendingArrivalMessage_;
+    // Set from pendingArrivalMessage_ at the moment handleEvent actually
+    // opens the arrival modal (arrivalModalMessage() test seam, above) --
+    // pendingArrivalMessage_ itself is cleared right after, so this is the
+    // only place the text survives for a test to read post-dismiss too.
+    std::string arrivalModalMessage_;
 
     // Edge-scroll (update(dt)): last known mouse position from MouseMove
     // (-1,-1 = none yet, so a screen that never sees a MouseMove never edge-

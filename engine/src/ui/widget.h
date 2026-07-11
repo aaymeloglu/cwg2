@@ -19,9 +19,15 @@ struct Rect {
 
 // Keyboard keys the shell cares about — decoupled from SDL keycodes; the app
 // loop translates. Extend only when a widget needs a key.
+// `T`: Stage 6 Task 7's Cmd/Ctrl-T end-turn accelerator (gameplay.md §11,
+// "Cmd-T observed as an end-turn accelerator"). This value is ONLY ever
+// produced with Ctrl or Cmd held — main.cpp's mapKey gates it on the
+// modifier itself, since every other 'T' keypress flows through
+// SDL_TEXTINPUT/UiEvent::TextChar like any other printable key, not through
+// this KeyDown path.
 enum class UiKey {
     None, Tab, Enter, Escape, Space, Left, Right, Up, Down,
-    Home, End, PageUp, PageDown, Backspace, Delete, Char,
+    Home, End, PageUp, PageDown, Backspace, Delete, Char, T,
 };
 
 struct UiEvent {

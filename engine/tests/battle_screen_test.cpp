@@ -50,11 +50,14 @@ const std::string kTileInfoText =
 // findFirstPlayerUnit both index into unitTypes_ using row positions the
 // roster's OWN unitTypeIndex() resolved against this exact table.
 // id 9002 -> class 1 (the LOWEST scan-priority group) is a second row used
-// only by the class-priority-ordering test below.
+// only by the class-priority-ordering test below. "Description" (Stage 6
+// Task 7's reinforcement-arrival modal text, "<name> (<org>), <type> has
+// arrived.") is a trailing, name-addressed column -- appending it doesn't
+// disturb any existing findColumn("class"/"Stack"/"3Sizes?") lookup.
 const std::string kUnitTypeText =
-    "ID\tGfx id#\tclass\tStack\t3Sizes?\r\n"
-    "9001\t1\t4\t0\t0\r\n"
-    "9002\t1\t1\t0\t0\r\n";
+    "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\r\n"
+    "9001\t1\t4\t0\t0\tInfantry\r\n"
+    "9002\t1\t1\t0\t0\tCavalry\r\n";
 
 // WEAPON.TXT: header-only -- resolveRoster's buildSpreadIdIndex only needs
 // the "ID" column to exist; no test here resolves a unit's weapon.
@@ -439,15 +442,146 @@ TEST_CASE("Task 12: right-click over HUD chrome does not hit-test the map undern
     CHECK(*s.model().selectedUnit == 0);
 }
 
-TEST_CASE("Union side sees the Union modal and selects the Union unit") {
+TEST_CASE("Stage 6 Task 7: picking Union at select no longer changes which side opens -- "
+         "Confederate always goes first, per orders.md's currentSide==0 pin") {
+    // Pre-Task-7, this test asserted the OPPOSITE (a real bug the plan's own
+    // "Stage 5 leftovers" list flagged: "turn modal always shows playerSide
+    // (must become current side)"): the opening modal/auto-select used to
+    // read model.playerSide directly, so picking Union would wrongly show
+    // "Union Commander..." and select the Union unit on turn 1, even though
+    // Confederate is always the first side to act
+    // (buildBattleState's own currentSide==0 default; orders.md §5a).
     Harness h;
-    BattleScreen s(makeTestModel(/*side=*/1));
+    BattleScreen s(makeTestModel(/*side=*/1));  // human picked Union
     s.enter(h.ctx);
 
-    CHECK(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 1 out of 2");
+    CHECK(s.turnModalMessage() == "Confederate Commander: Prepare to issue orders.\nTurn 1 out of 2");
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(s.model().selectedUnit.has_value());
-    CHECK(*s.model().selectedUnit == 1);  // the Union unit, index 1
+    CHECK(*s.model().selectedUnit == 0);  // the Confederate unit, index 0 -- not playerSide's pick
+}
+
+// --- Stage 6 Task 7: turn machinery wiring --------------------------------
+
+TEST_CASE("Task 7: Cmd/Ctrl-T ends the half -- modal, auto-select, and HUD strip all follow currentSide") {
+    Harness h;
+    BattleScreen s(makeTestModel(/*side=*/0));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss turn-1's Confederate modal
+    REQUIRE(*s.model().selectedUnit == 0);
+    CHECK(s.hud().currentSide() == 0);
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // the accelerator itself
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 1 out of 2");
+    CHECK(s.hud().currentSide() == 1);  // strip re-mirrors immediately, before dismiss
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the Union modal
+    REQUIRE_FALSE(s.turnModalOpen());
+    REQUIRE(s.model().selectedUnit.has_value());
+    CHECK(*s.model().selectedUnit == 1);  // auto-selects the Union unit
+}
+
+TEST_CASE("Task 7: the End This Turn button click ends the half the same way the accelerator does") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+
+    const Rect btn = BattleHud::buttonRect(BattleHud::kEndTurnButtonIndex, /*side=*/0);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 1 out of 2");
+}
+
+TEST_CASE("Task 7: a right-click on the end-turn button does nothing (only left-click fires it)") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+
+    const Rect btn = BattleHud::buttonRect(BattleHud::kEndTurnButtonIndex, /*side=*/0);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2, /*right=*/true));
+    CHECK_FALSE(s.turnModalOpen());
+}
+
+TEST_CASE("Task 7: the turn counter advances once per FULL turn (both halves), not per half") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK(s.turnModalMessage() == "Confederate Commander: Prepare to issue orders.\nTurn 1 out of 2");
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // Confederate ends -> Union begins
+    CHECK(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 1 out of 2");
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // Union ends -> Confederate begins, turn++
+    CHECK(s.turnModalMessage() == "Confederate Commander: Prepare to issue orders.\nTurn 2 out of 2");
+}
+
+TEST_CASE("Task 7: a due reinforcement arrives with a combined modal chained after the turn-start one") {
+    Harness h;
+    ScenarioSet set = makeBareMap();
+
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.name = "Union Reserve Corps";
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord confed;
+    confed.id = 1;
+    confed.side = 0;
+    confed.hexId = 505;  // col 5, row 5
+    confed.arrivalTurn = 0;
+    confed.movePoints = 5;
+    confed.unitTypeId = 9001;  // "Infantry"
+    confed.orgNodeId = confedOrg.id;
+
+    UnitRecord reinforcement;
+    reinforcement.id = 2;
+    reinforcement.name = "Bee's Brigade";
+    reinforcement.side = 1;
+    reinforcement.hexId = 1010;  // col 10, row 10
+    reinforcement.arrivalTurn = 1;
+    reinforcement.movePoints = 5;
+    reinforcement.unitTypeId = 9002;  // "Cavalry"
+    reinforcement.orgNodeId = unionOrg.id;
+
+    set.roster = resolveTestRoster({confed, reinforcement}, {confedOrg, unionOrg});
+    set.placement = buildPlacement(set.roster.units);
+
+    BattleModel m(std::move(set));
+    m.playerSide = 0;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    REQUIRE(s.model().state.pendingReinforcements.size() == 1);
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss turn-1's Confederate modal
+    REQUIRE_FALSE(s.turnModalOpen());  // no arrivals due on Confederate's own opening half
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // Confederate ends -> Union begins, turn stays 1
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 1 out of 2");
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn-start modal
+    REQUIRE(s.turnModalOpen());                        // the combined arrival modal chains in
+    CHECK(s.arrivalModalMessage() == "Bee's Brigade (Union Reserve Corps), Cavalry has arrived.");
+    CHECK(*s.model().selectedUnit == 0);  // unchanged (still turn-1's Confederate pick) -- auto-select
+                                          // for the NEW (Union) side hasn't run yet, still mid-sequence
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the arrival modal too
+    REQUIRE_FALSE(s.turnModalOpen());
+    REQUIRE(s.model().state.pendingReinforcements.empty());
+    REQUIRE(s.model().selectedUnit.has_value());
+    CHECK(*s.model().selectedUnit == 1);  // auto-selects the newly-arrived Union unit
 }
 
 // --- Task 13: auto-select by org/class priority, and camera centring -----

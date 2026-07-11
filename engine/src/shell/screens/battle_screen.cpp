@@ -70,7 +70,7 @@ std::string sideName(int side) {
 
 BattleScreen::BattleScreen(BattleModel model) : model_(std::move(model)) {}
 
-std::optional<int> BattleScreen::findFirstPlayerUnit() const {
+std::optional<int> BattleScreen::findFirstPlayerUnit(int side) const {
     const Roster& roster = model_.set.roster;
     const std::vector<UnitRecord>& units = roster.units;
     const int classCol = findColumn(unitTypes_, "class");
@@ -96,19 +96,33 @@ std::optional<int> BattleScreen::findFirstPlayerUnit() const {
     // side at all (this port then falls through to std::nullopt, same as
     // "no at-start units for this side" today).
     for (const OrgRecord& org : roster.orgs) {
-        if (org.side != model_.playerSide || org.orgLevel != 0) continue;
+        if (org.side != side || org.orgLevel != 0) continue;
 
         for (const std::vector<int>& classGroup : classPriorityGroups()) {
             for (size_t i = 0; i < units.size(); ++i) {
                 const UnitRecord& u = units[i];
+                // Stage 6 Task 7: reads the LIVE on-board unit (BattleUnit),
+                // not the static roster UnitRecord -- a reinforcement that
+                // has since arrived must pass this gate exactly like an
+                // at-start unit does, and the roster's own arrivalTurn/
+                // movePoints fields never change (rules/ never writes back
+                // to ScenarioSet). nullopt from stateIndexForRoster means
+                // "never on the map, or still a pending reinforcement" --
+                // skip either way, matching the original's own on-board-
+                // struct-only read (00449cb0.c never touches an off-board
+                // unit's fields at all).
+                const std::optional<int> stateIdx = model_.state.stateIndexForRoster(int(i));
+                if (!stateIdx) continue;
+                const BattleUnit& bu = model_.state.units[size_t(*stateIdx)];
                 // 00449cb0.c's per-class-block condition, disassembly-exact
                 // (arrivalTurn +0x98 < 1, movePoints +0xa0 > 0, side +0xb4 ==
-                // acting side): NOT the same gate as Placement's own
-                // hexId!=99999 && arrivalTurn==0 -- the original never checks
-                // hexId here at all.
-                if (u.arrivalTurn >= 1) continue;
-                if (u.movePoints <= 0) continue;
-                if (u.side != model_.playerSide) continue;
+                // acting side): arrivalTurn is the LIVE field, zeroed on
+                // arrival (orders.md §5c; rules/turn.cpp's
+                // arriveReinforcements does the same zeroing this port's own
+                // BattleUnit::arrivalTurn mirror).
+                if (bu.arrivalTurn >= 1) continue;
+                if (bu.mp <= 0) continue;
+                if (bu.side != side) continue;
 
                 const int typeIdx = roster.unitTypeIndex(u);
                 const int unitClass = cellIntAt(unitTypes_, typeIdx, classCol, -1);
@@ -131,7 +145,15 @@ std::optional<int> BattleScreen::findFirstPlayerUnit() const {
 
 void BattleScreen::centerCameraOnFirstPlayerUnit() {
     if (!camera_) return;
-    const std::optional<int> rosterIdx = findFirstPlayerUnit();
+    // model_.state.currentSide, NOT model_.playerSide (Stage 6 Task 7 fix):
+    // Confederate always opens (orders.md §5a), so a human who picked Union
+    // used to see this center on THEIR side's units at battle open, ahead
+    // of a turn modal that (pre-fix) also wrongly announced "Union
+    // Commander" — both wrong; the true opening half is Confederate's
+    // regardless of which side the human chose to command. currentSide
+    // tracks every subsequent half too (endTurn()), so this same call
+    // re-centers correctly at every handover, not just turn 1.
+    const std::optional<int> rosterIdx = findFirstPlayerUnit(model_.state.currentSide);
     if (!rosterIdx) return;
     // findFirstPlayerUnit's own gate never checks hexId (see its doc), so a
     // candidate could in principle be off-board and have no state.units
@@ -161,14 +183,65 @@ void BattleScreen::selectFirstPlayerUnit() {
     // findFirstPlayerUnit returns a ROSTER index (see its own doc); selection
     // lives in state.units' own index space (Task 6), so convert -- nullopt
     // if the roster-level pick somehow isn't on the board (see
-    // centerCameraOnFirstPlayerUnit's identical guard).
-    const std::optional<int> rosterIdx = findFirstPlayerUnit();
+    // centerCameraOnFirstPlayerUnit's identical guard). currentSide, not
+    // playerSide -- see centerCameraOnFirstPlayerUnit's own citation.
+    const std::optional<int> rosterIdx = findFirstPlayerUnit(model_.state.currentSide);
     model_.selectedUnit = rosterIdx ? model_.state.stateIndexForRoster(*rosterIdx) : std::nullopt;
     // battlefield.md "Bottom bar": each side panel persists independently of
     // the CURRENT selection -- Task 12's right-click select is the other
     // future caller of noteSelection.
     if (model_.selectedUnit)
         hud_.noteSelection(model_.state.units[size_t(*model_.selectedUnit)].side, *model_.selectedUnit);
+}
+
+void BattleScreen::endTurn(AppContext& ctx) {
+    if (!camera_) return;  // enter() failed to load -- nothing to advance
+    // TODO(Task 8.5): the original shows a BULK-RESUPPLY modal here first --
+    // "Enter amount to resupply all units that did not move this turn"
+    // (gameplay.md §6 / orders.md §3c's Over/Full/Half/Qrtr/No ladder) --
+    // before the handover. That modal needs Task 8.5's supply-pool
+    // arithmetic, which hasn't landed yet, so end-turn goes straight to
+    // TurnController::endHalf() until then (per this task's own brief: wire
+    // it directly and leave this TODO for the plan to track).
+    const EndHalfResult result = TurnController::endHalf(model_.state, unitTypes_);
+    hud_.setCurrentSide(model_.state.currentSide);
+    openTurnStartModal(ctx, result);
+}
+
+void BattleScreen::openTurnStartModal(AppContext& ctx, const EndHalfResult& result) {
+    turnModalMessage_ = sideName(model_.state.currentSide) +
+                        " Commander: Prepare to issue orders.\nTurn " +
+                        std::to_string(model_.state.turn) + " out of " +
+                        std::to_string(battleTurnCount(ctx.paths, model_.set.info));
+    turnModal_ = std::make_unique<NoticeBox>(turnModalMessage_);
+    // Task 13 fidelity fix (live-session finding #3): the real modal is
+    // wood-styled, not Win95 plain gray -- see wood_style.h's citation.
+    turnModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
+
+    // gameplay.md §6b: "<name> (<org>), <type> has arrived." per formation.
+    // orders.md §5c flags the original as Ghidra-ambiguous between one
+    // modal PER formation and one COMBINED modal for the whole half -- the
+    // plan's 2026-07-11 amendment picks the combined reading (the data
+    // needed is identical either way; fewer required clicks on a
+    // multi-arrival half), cited here rather than silently assumed.
+    // handleEvent's turnModal_ dismiss branch shows this as the NEXT modal.
+    pendingArrivalMessage_.clear();
+    if (!result.arrivals.empty()) {
+        const int descCol = findColumn(unitTypes_, "Description");
+        std::string msg;
+        for (const ArrivalInfo& a : result.arrivals) {
+            if (a.stateIndex < 0 || size_t(a.stateIndex) >= model_.state.units.size()) continue;
+            const BattleUnit& bu = model_.state.units[size_t(a.stateIndex)];
+            if (bu.rosterIndex < 0 || size_t(bu.rosterIndex) >= model_.set.roster.units.size()) continue;
+            const UnitRecord& u = model_.set.roster.units[size_t(bu.rosterIndex)];
+            const int orgIdx = model_.set.roster.orgIndex(u);
+            const std::string orgName = orgIdx >= 0 ? model_.set.roster.orgs[size_t(orgIdx)].name : "";
+            const std::string typeDesc = cellStringAt(unitTypes_, bu.unitTypeIdx, descCol, "");
+            if (!msg.empty()) msg += "\n";
+            msg += u.name + " (" + orgName + "), " + typeDesc + " has arrived.";
+        }
+        pendingArrivalMessage_ = msg;
+    }
 }
 
 void BattleScreen::handleMapRightClick(int x, int y) {
@@ -204,17 +277,21 @@ std::string BattleScreen::mapHint(int x, int y) const {
     if (occupants.empty()) {
         // battlefield.md only captured "LC - Move..." with a FRIENDLY unit
         // currently selected; open ground with nothing (or an enemy)
-        // selected has no captured string, so it stays blank.
+        // selected has no captured string, so it stays blank. "Friendly"
+        // means model_.state.currentSide (Stage 6 Task 7: orders can only
+        // be issued for the side whose half is live, not the human's
+        // originally-picked army -- same currentSide fix as
+        // centerCameraOnFirstPlayerUnit's own citation).
         if (model_.selectedUnit) {
             const BattleUnit& sel = model_.state.units[size_t(*model_.selectedUnit)];
-            if (sel.side == model_.playerSide) return "LC - Move selected unit to this location";
+            if (sel.side == model_.state.currentSide) return "LC - Move selected unit to this location";
         }
         return "";
     }
 
     // A hex's occupants are always the same side (opposing units can't share
     // a hex in this game) -- the first occupant's side speaks for the stack.
-    if (model_.state.units[size_t(occupants[0])].side != model_.playerSide)
+    if (model_.state.units[size_t(occupants[0])].side != model_.state.currentSide)
         return "LC Attack unit, RC Select unit";
     if (occupants.size() > 1) return "LC for Data, RC Select stacked unit";
     return "";  // own single, unstacked unit: no verbatim hint was captured
@@ -286,8 +363,12 @@ void BattleScreen::enter(AppContext& ctx) {
         // (battle_hud.h's setCurrentSide citation) and the minimap's real
         // per-hex terrain (attachTileSet -- tiles_ is already loaded above
         // and, per this class's own lifetime-contract comment, outlives this
-        // screen's hud_ member).
-        hud_.setCurrentSide(model_.playerSide);
+        // screen's hud_ member). Stage 6 Task 7: currentSide, not
+        // playerSide (see centerCameraOnFirstPlayerUnit's own citation) --
+        // always 0 (Confederate) here since no half has run yet, but
+        // endTurn() calls this again every time TurnController::endHalf()
+        // flips it.
+        hud_.setCurrentSide(model_.state.currentSide);
         hud_.attachTileSet(&tiles_);
 
         // Music: SPREAD/MUSIC.TXT's cue sheet (screen_manager.cpp's
@@ -332,16 +413,12 @@ void BattleScreen::enter(AppContext& ctx) {
     // The turn-open modal needs only ScenarioInfo + TURNTIME.TXT, independent
     // of whether the heavier rendering assets above loaded -- but skip it if
     // they didn't (nothing to look at behind it, and TURNTIME.TXT living next
-    // to a broken SPREAD/PICS tree is itself suspect).
-    if (assetsLoaded_) {
-        turnModalMessage_ = sideName(model_.playerSide) +
-                            " Commander: Prepare to issue orders.\nTurn 1 out of " +
-                            std::to_string(battleTurnCount(ctx.paths, model_.set.info));
-        turnModal_ = std::make_unique<NoticeBox>(turnModalMessage_);
-        // Task 13 fidelity fix (live-session finding #3): the real modal is
-        // wood-styled, not Win95 plain gray -- see wood_style.h's citation.
-        turnModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
-    }
+    // to a broken SPREAD/PICS tree is itself suspect). EndHalfResult{} (no
+    // arrivals): buildBattleState's own placement gate already put every
+    // at-start unit on the board, so turn 1's opening half can't have any
+    // reinforcement arrivals to announce -- only endTurn()'s own
+    // TurnController::endHalf() calls ever produce a nonempty one.
+    if (assetsLoaded_) openTurnStartModal(ctx, EndHalfResult{});
 
     // Cursor split (battlefield.md "Scrolling & cursor"): sword over the map,
     // hand over the bottom bar. BattleHud::bottomBarRect() now has the real
@@ -357,9 +434,34 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         turnModal_->handleEvent(ctx, e);
         if (turnModal_->dismissed()) {
             turnModal_.reset();
+            // gameplay.md §6b: the arrival modal shows AFTER the turn-start
+            // one, BEFORE normal play resumes -- chained here as
+            // turnModal_'s next message (same field, same NoticeBox
+            // machinery, same wood styling) rather than a second queue.
+            if (!pendingArrivalMessage_.empty()) {
+                arrivalModalMessage_ = pendingArrivalMessage_;
+                turnModal_ = std::make_unique<NoticeBox>(pendingArrivalMessage_);
+                turnModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
+                pendingArrivalMessage_.clear();
+                return;
+            }
             selectFirstPlayerUnit();
+            // Re-centers for the side whose half is now live -- a no-op
+            // change of scrollTo target on turn 1 (findFirstPlayerUnit
+            // hasn't moved between enter()'s own centering call and this
+            // dismiss), a real handover re-center on every half after.
+            centerCameraOnFirstPlayerUnit();
         }
         return;  // the modal swallows every event while open (notice.h)
+    }
+
+    // Stage 6 Task 7: Cmd/Ctrl-T end-turn accelerator (gameplay.md §11).
+    // UiKey::T only ever arrives with Ctrl/Cmd held -- main.cpp's mapKey
+    // gates it on the modifier itself, so no modifier re-check is needed
+    // here.
+    if (e.type == UiEvent::KeyDown && e.keycode == UiKey::T) {
+        endTurn(ctx);
+        return;
     }
 
     // Task 11: minimap drag/click-recenter and button hover all need a live
@@ -387,8 +489,16 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     }
 
     // battlefield.md "Selection model": RIGHT-click selects (friendly or
-    // enemy); left-click is the Stage 6 order gesture and stays inert here.
+    // enemy); left-click is the Stage 6 order gesture and stays inert here
+    // except for the button strip itself. Stage 6 Task 7 wires only the
+    // "End This Turn" button (index kEndTurnButtonIndex); the rest of the
+    // strip (dig-in/rest/formation/tent/menu/undo/zoom) stays inert until
+    // its own task.
     if (e.type == UiEvent::MouseDown) {
+        if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kEndTurnButtonIndex)) {
+            endTurn(ctx);
+            return;
+        }
         if (camera_ && e.rightButton && !hudConsumed) handleMapRightClick(e.x, e.y);
         return;
     }

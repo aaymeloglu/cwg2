@@ -427,16 +427,20 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     // PINNED this session (live Wine oracle, playing Union: org corner-stars
     // drew ONLY on Union's own officer'd units; enemy-side units never showed
     // one; re/oracle/29-oracle-union-own-star-selected.png) — the simple half
-    // of the gate, `unit.side == g_CampaignSideFlag`, IS what's live here,
-    // and `model.playerSide` (the acting side — Stage 5 has no AI turn yet,
-    // so "current player" and "player side" coincide, matching Task 11's own
-    // `DAT_005f4de8`/"current player" note) is that concept after all. The
+    // of the gate, `unit.side == g_CampaignSideFlag`, IS what's live here.
+    // Stage 6 Task 7: `g_CampaignSideFlag`'s real analog is
+    // `model.state.currentSide` (the side ACTING right now), not
+    // `model.playerSide` (the human's originally-picked army) — in hotseat,
+    // "your own officer'd units" means whoever's half is live, and both
+    // halves are human, so this gate must follow turn handover the same way
+    // the strip/panels do (the plan's "Stage 5 leftovers... org-star gate
+    // uses model.playerSide as the 'current player' proxy" item). The
     // leader-assigned fallback half stays unmodeled (still no roster.h
     // "assigned" bit) — an enemy unit whose org leader is otherwise known
     // assigned would, per the shard, ALSO show a marker; never observed this
     // session (every enemy unit selected/hovered stayed marker-free), so
     // dropping that half is a validated simplification, not a guess.
-    if (attachedOrgId != kNoOrg && bu.side == model.playerSide) {
+    if (attachedOrgId != kNoOrg && bu.side == model.state.currentSide) {
         // Selected-unit variant (g_UnitOrgMarkerSelected, DAT_004ffa08 gate,
         // an unmodeled "org info panel" toggle) is NOT what the oracle shows:
         // oracle 29 selects an org-attached own unit and the SAME small
@@ -483,9 +487,14 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     // gating (order-phase state Stage 5 doesn't model yet); consolidated
     // here into battlefield.md's observed rule directly: friendly
     // unselected -> blue, friendly selected -> white, enemy selected ->
-    // red, enemy unselected -> none.
+    // red, enemy unselected -> none. "Friendly" is model.state.currentSide
+    // (Stage 6 Task 7, same currentSide-vs-playerSide fix as the org-star
+    // gate just above): the side that can currently issue orders, not the
+    // human's originally-picked army -- during Union's half a Confederate
+    // unit reads as the enemy for outline purposes even if the human picked
+    // Confederate at select.
     std::optional<UnitChromeSet::Outline> outlineKind;
-    if (bu.side == model.playerSide)
+    if (bu.side == model.state.currentSide)
         outlineKind =
             selected ? UnitChromeSet::Outline::kWhiteSelected : UnitChromeSet::Outline::kBlueAtRest;
     else if (selected)
