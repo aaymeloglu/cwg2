@@ -421,6 +421,14 @@ void BattleScreen::enter(AppContext& ctx) {
         // enter(): starting the track before the try block would leave
         // battle music playing over a screen that failed to load and shows
         // only a notice -- "never half-enters" applies to audio too.
+        // Deliberately playerSide, NOT currentSide (the proxy-sweep judgment
+        // call this file's other currentSide fixes all flag -- see
+        // centerCameraOnFirstPlayerUnit's own citation): this runs ONCE, in
+        // enter(), where currentSide is always 0 (Confederate opens)
+        // regardless of which army the human picked -- switching this to
+        // currentSide would silently break Union-picking players' music,
+        // always playing the Confederate cue. The tune keys on the HUMAN's
+        // chosen army, an enter()-time-only concept playerSide still owns.
         if (ctx.music) {
             const char* track = model_.night          ? "NIGHT.WAV"
                                 : model_.playerSide == 1 ? "BATLHYMN.WAV"
