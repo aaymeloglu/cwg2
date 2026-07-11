@@ -262,6 +262,22 @@ struct BattleState {
     // `units`.
     int addUnit(BattleUnit unit);
 
+    // Task 8's own extension of the mutation seam above: relocates
+    // `units[unitIdx]` from its current hex to `toHexId`, keeping
+    // `unitsByHex_` in lockstep (erase from the old hex's occupant list,
+    // append to the new one) the same way addUnit keeps a freshly-appended
+    // unit in lockstep. This is the ONLY writer of BattleUnit::hexId for an
+    // already-on-board unit — rules/movement.cpp's executeMove calls this
+    // once per completed move (not once per stepped hex: the original's own
+    // per-hex board write, orders.md's "MOVE EXECUTOR" section, is an
+    // animation/camera-recenter concern the UI layer owns via the path
+    // executeMove also returns, not a BattleState invariant this pure-logic
+    // layer needs to model incrementally). Does NOT enforce the stacking
+    // cap or terrain legality — same "caller's job" contract as addUnit;
+    // movement.cpp's legalMoves/executeMove are the ones that check before
+    // calling this.
+    void moveUnit(int unitIdx, int toHexId);
+
 private:
     friend BattleState buildBattleState(const ScenarioSet& set);
 

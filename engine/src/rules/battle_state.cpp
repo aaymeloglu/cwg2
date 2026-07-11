@@ -1,5 +1,6 @@
 #include "rules/battle_state.h"
 
+#include <algorithm>
 #include <stdexcept>
 
 #include "assets/parse_util.h"
@@ -78,6 +79,15 @@ int BattleState::addUnit(BattleUnit unit) {
     unitsByHex_[unit.hexId].push_back(idx);
     units.push_back(std::move(unit));
     return idx;
+}
+
+void BattleState::moveUnit(int unitIdx, int toHexId) {
+    BattleUnit& unit = units[size_t(unitIdx)];
+    if (unit.hexId == toHexId) return;
+    std::vector<int>& fromList = unitsByHex_[unit.hexId];
+    fromList.erase(std::remove(fromList.begin(), fromList.end(), unitIdx), fromList.end());
+    unit.hexId = toHexId;
+    unitsByHex_[toHexId].push_back(unitIdx);
 }
 
 BattleState buildBattleState(const ScenarioSet& set) {

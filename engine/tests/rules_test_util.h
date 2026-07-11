@@ -1,0 +1,139 @@
+#pragma once
+
+#include <unistd.h>
+
+#include <atomic>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include "gamedata/game_set.h"
+#include "gamedata/roster.h"
+#include "gamedata/scenario.h"
+#include "gamedata/spread.h"
+
+namespace cwg2::rules_test {
+
+// Shared scaffolding for the rules-layer tests (battle_state_test.cpp,
+// turn_test.cpp, movement_test.cpp) -- Stage 6 Task 8's own quality-review
+// duty: these carried near-duplicate TempDir/writeTextFile/idOnlyTable/
+// makeSet-via-resolveRoster copies, plus two DIVERGED `makeUnit` builders
+// (battle_state_test.cpp's stat-cluster-focused one, turn_test.cpp's
+// unitType/MP-focused one). Both builders survive here under distinct
+// names rather than forcing one signature to cover both jobs -- see
+// makeUnitWithStats/makeUnit below. Deliberately NOT `shell_test_util.h`
+// (that header drags in shell/screen_manager.h, a layering violation for
+// these pure rules-layer tests -- matches turn_test.cpp's own original
+// citation for why it didn't reuse that header either), and deliberately
+// NOT a `.cpp` (every symbol here is `inline`/a class defined in-header,
+// same shell_test_util.h convention, so this needs no CMakeLists source
+// entry).
+class TempDir {
+public:
+    explicit TempDir(const std::string& label) {
+        static std::atomic<int> counter{0};
+        path_ = std::filesystem::temp_directory_path() /
+                ("cwg2_" + label + "_" + std::to_string(::getpid()) + "_" +
+                 std::to_string(counter.fetch_add(1)));
+        std::filesystem::remove_all(path_);
+        std::filesystem::create_directories(path_);
+    }
+    ~TempDir() {
+        std::error_code ec;
+        std::filesystem::remove_all(path_, ec);
+    }
+    TempDir(const TempDir&) = delete;
+    TempDir& operator=(const TempDir&) = delete;
+    const std::filesystem::path& path() const { return path_; }
+    std::filesystem::path operator/(const std::string& child) const { return path_ / child; }
+
+private:
+    std::filesystem::path path_;
+};
+
+inline void writeTextFile(const std::filesystem::path& p, const std::string& text) {
+    std::ofstream f(p, std::ios::binary);
+    f << text;
+}
+
+// A "SPREAD" table with only an ID column -- the rules-layer tests' stand-in
+// for the weapon/org tables resolveRoster needs but never actually joins
+// against.
+inline SpreadTable idOnlyTable() {
+    SpreadTable t;
+    t.header = {"ID"};
+    return t;
+}
+
+// unitTypes defaults to idOnlyTable() (battle_state_test.cpp's original
+// makeSet never needed a real UNITTYPE.TXT); callers that DO need resolvable
+// unit-type rows (turn_test.cpp, movement_test.cpp) pass their own.
+inline ScenarioSet makeSet(const std::vector<UnitRecord>& units,
+                           const SpreadTable& unitTypes = idOnlyTable()) {
+    ScenarioSet set;
+    set.roster = resolveRoster(units, {}, {}, unitTypes, idOnlyTable());
+    return set;
+}
+
+// A raw .UDT row wide enough (35 cols) to carry the stat9/10/11/supply/dugIn
+// fields buildBattleState reads directly from UnitRecord::raw (roster.h only
+// promotes cols 0-8/12/13/15/19-21 to typed columns). Columns not passed in
+// stay "0" -- rawIntAt degrades a short/blank/missing field to 0, the same
+// tolerance battle/map_renderer.cpp's identical helper applies for synthetic
+// fixtures narrower than the real 35-wide corpus.
+inline std::vector<std::string> makeRawStats(int stat9, int stat10, int stat11, int supply,
+                                             bool dugIn) {
+    std::vector<std::string> raw(35, "0");
+    raw[9] = std::to_string(stat9);
+    raw[10] = std::to_string(stat10);
+    raw[11] = std::to_string(stat11);
+    raw[14] = std::to_string(supply);
+    raw[26] = dugIn ? "1" : "0";
+    return raw;
+}
+
+// Full-stat-cluster unit builder (battle_state_test.cpp's original
+// `makeUnit`, renamed here): every field buildBattleState maps is
+// independently parameterized so a test can tell which roster column landed
+// in which BattleUnit field. No unitTypeId (battle_state_test.cpp's own
+// fixtures never resolved one against a real UNITTYPE.TXT).
+inline UnitRecord makeUnitWithStats(int id, int side, int hexId, int arrivalTurn, int men,
+                                    int origMen, int stat7 = 10, int stat8 = 20, int stat9 = 30,
+                                    int stat10 = 60, int stat11 = 65, int supply = 8,
+                                    bool dugIn = false, int movePoints = 18) {
+    UnitRecord u;
+    u.id = id;
+    u.side = side;
+    u.hexId = hexId;
+    u.arrivalTurn = arrivalTurn;
+    u.movePoints = movePoints;
+    u.men = men;
+    u.origMen = origMen;
+    u.u7 = stat7;
+    u.u8 = stat8;
+    u.raw = makeRawStats(stat9, stat10, stat11, supply, dugIn);
+    return u;
+}
+
+// unitType/MP-focused unit builder (turn_test.cpp's original `makeUnit`):
+// parameterized by unitTypeId (turn/movement tests need a resolvable
+// UNITTYPE.TXT row to read MP/class columns off), men/origMen fixed at 50
+// unless overridden -- most turn/movement fixtures don't care about exact
+// strength, just that the unit exists and is alive. No stat-cluster fields
+// (these fixtures never read them).
+inline UnitRecord makeUnit(int id, int side, int hexId, int arrivalTurn, int unitTypeId,
+                           int movePoints = 3, int men = 50, int origMen = 50) {
+    UnitRecord u;
+    u.id = id;
+    u.side = side;
+    u.hexId = hexId;
+    u.arrivalTurn = arrivalTurn;
+    u.unitTypeId = unitTypeId;
+    u.movePoints = movePoints;
+    u.men = men;
+    u.origMen = origMen;
+    return u;
+}
+
+}  // namespace cwg2::rules_test

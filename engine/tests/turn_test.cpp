@@ -5,13 +5,7 @@
 // reuse. Field-mapping/citation discipline mirrors battle_state_test.cpp.
 #include <catch2/catch_test_macros.hpp>
 
-#include <unistd.h>
-
-#include <atomic>
-#include <cstdlib>
 #include <filesystem>
-#include <fstream>
-#include <string>
 #include <vector>
 
 #include "gamedata/game_set.h"
@@ -19,42 +13,16 @@
 #include "gamedata/scenario.h"
 #include "rules/battle_state.h"
 #include "rules/turn.h"
+#include "rules_test_util.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
+using cwg2::rules_test::makeSet;
+using cwg2::rules_test::makeUnit;
+using cwg2::rules_test::TempDir;
+using cwg2::rules_test::writeTextFile;
 
 namespace {
-
-// Local temp-dir/file helpers (game_set_test.cpp's own pattern, copied
-// rather than pulled from shell_test_util.h -- that header drags in
-// shell/screen_manager.h, a layering violation for this rules-layer test).
-class TempDir {
-public:
-    explicit TempDir(const std::string& label) {
-        static std::atomic<int> counter{0};
-        path_ = fs::temp_directory_path() /
-                ("cwg2_" + label + "_" + std::to_string(::getpid()) + "_" +
-                 std::to_string(counter.fetch_add(1)));
-        fs::remove_all(path_);
-        fs::create_directories(path_);
-    }
-    ~TempDir() {
-        std::error_code ec;
-        fs::remove_all(path_, ec);
-    }
-    TempDir(const TempDir&) = delete;
-    TempDir& operator=(const TempDir&) = delete;
-    const fs::path& path() const { return path_; }
-    fs::path operator/(const std::string& child) const { return path_ / child; }
-
-private:
-    fs::path path_;
-};
-
-void writeTextFile(const fs::path& p, const std::string& text) {
-    std::ofstream f(p, std::ios::binary);
-    f << text;
-}
 
 // UNITTYPE.TXT with a real "MP" column (spread.md/udt.md col 3): id 9001 ->
 // MP 12 (this file's Confederate test units), id 9002 -> MP 7 (Union's).
@@ -65,31 +33,6 @@ SpreadTable makeUnitTypes() {
     t.header = {"ID", "MP"};
     t.rows = {{"9001", "12"}, {"9002", "7"}};
     return t;
-}
-
-SpreadTable idOnlyTable() {
-    SpreadTable t;
-    t.header = {"ID"};
-    return t;
-}
-
-UnitRecord makeUnit(int id, int side, int hexId, int arrivalTurn, int unitTypeId, int movePoints = 3) {
-    UnitRecord u;
-    u.id = id;
-    u.side = side;
-    u.hexId = hexId;
-    u.arrivalTurn = arrivalTurn;
-    u.unitTypeId = unitTypeId;
-    u.movePoints = movePoints;
-    u.men = 50;
-    u.origMen = 50;
-    return u;
-}
-
-ScenarioSet makeSet(const std::vector<UnitRecord>& units, const SpreadTable& unitTypes) {
-    ScenarioSet set;
-    set.roster = resolveRoster(units, {}, {}, unitTypes, idOnlyTable());
-    return set;
 }
 
 }  // namespace
@@ -229,14 +172,69 @@ TEST_CASE("endHalf's ending-side pass places a due reinforcement for the ENDING 
     CHECK(r.arrivals.empty());
 }
 
-// A "same-half retry" (a reinforcement blocked at its own side's
-// half-START, whose stored hex frees up DURING that same half, then gets
-// placed by the ending-side pass at half-END) needs a unit to actually
-// MOVE off the blocking hex mid-half -- that's Task 8's movement lane, not
-// buildable with this file's own BattleState-only fixtures. The due-at-
-// end-half case above exercises the same code path (arriveReinforcements
-// scoped to the ending side) without needing movement; Task 8's own tests
-// should add the full retry scenario once moveUnit exists.
+TEST_CASE("endHalf's ending-side pass retries a reinforcement blocked at this side's own "
+         "half-start, once the blocking hex frees up mid-half (Task 8's moveUnit seam)") {
+    // Turn 1's OPENING half never runs an arrival pass at all (bypassed by
+    // battle_screen.cpp's own enter(), which calls beginHalfModalSequence
+    // directly with an EndHalfResult{} rather than TurnController::endHalf)
+    // -- so side 0's earliest REAL half-start pass through endHalf() is
+    // turn 2's, reached via TWO endHalf() calls. This fixture therefore uses
+    // arrivalTurn=2 (not 1) to land the "blocked at half-start" moment on a
+    // half-start pass endHalf() genuinely runs, matching the pointer
+    // comment this test replaces (cross-referenced from movement_test.cpp's
+    // own executeMove/undo tests, which exercise the SAME BattleState::
+    // moveUnit seam this fixture uses as its "a unit moved off the hex"
+    // stand-in -- pulling in movement.cpp's full TileInfo/TerrFx/ScenarioMap
+    // machinery here just to relocate one unit would be scope creep for a
+    // TurnController-focused test file).
+    const SpreadTable unitTypes = makeUnitTypes();
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(1000, /*side=*/0, /*hexId=*/707, /*arrivalTurn=*/0, 9001),  // at-start occupant #1
+            makeUnit(1001, /*side=*/0, /*hexId=*/707, /*arrivalTurn=*/0, 9001),  // at-start occupant #2, hex full
+            makeUnit(1002, /*side=*/0, /*hexId=*/707, /*arrivalTurn=*/2, 9001),  // due turn 2, same (full) hex
+        },
+        unitTypes);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.units.size() == 2);
+    REQUIRE(st.pendingReinforcements.size() == 1);
+
+    // Half 1: Confederate (turn 1) ends -> Union begins, turn stays 1.
+    // Neither pass touches this side-0/turn-2 unit (wrong side, wrong turn).
+    TurnController::endHalf(st, unitTypes);
+    REQUIRE(st.pendingReinforcements.size() == 1);
+
+    // Half 2: Union ends -> Confederate begins, turn advances to 2. The
+    // NEW-side (Confederate) start-half pass now matches this unit's
+    // (side=0, arrivalTurn=2) -- but hex 707 is STILL full (both at-start
+    // occupants haven't moved yet), so it's deferred again, matching
+    // gameplay.md's "try again later" framing.
+    const EndHalfResult r2 = TurnController::endHalf(st, unitTypes);
+    REQUIRE(st.turn == 2);
+    CHECK(r2.arrivals.empty());
+    REQUIRE(st.pendingReinforcements.size() == 1);
+    REQUIRE(st.units.size() == 2);
+
+    // Mid-half: one of hex 707's occupants moves off (Task 8's
+    // BattleState::moveUnit -- the mutation seam movement.cpp's executeMove
+    // itself calls; using it directly here keeps this fixture scoped to
+    // TurnController, not the full movement/terrain machinery).
+    st.moveUnit(0, /*toHexId=*/808);
+    REQUIRE(st.unitsAt(707).size() == 1);
+
+    // Half 3: Confederate (turn 2) ends -> Union begins, turn stays 2. The
+    // ENDING-side (Confederate) pass retries at the SAME turn value (2) the
+    // unit is due -- hex 707 now has room, so this time it's placed. This
+    // is the exact "blocked at half-start, frees mid-half, placed by the
+    // ending-side retry pass" scenario Task 7's turn.h citation and Task 8's
+    // own brief both point at.
+    const EndHalfResult r3 = TurnController::endHalf(st, unitTypes);
+    CHECK(st.pendingReinforcements.empty());
+    REQUIRE(r3.endingSideArrivals.size() == 1);
+    CHECK(st.units[size_t(r3.endingSideArrivals[0].stateIndex)].hexId == 707);
+    CHECK(st.units[size_t(r3.endingSideArrivals[0].stateIndex)].side == 0);
+    CHECK(st.unitsAt(707).size() == 2);  // the retried arrival plus occupant #2
+}
 
 TEST_CASE("endHalf defers a due reinforcement whose stored hex is already full") {
     const SpreadTable unitTypes = makeUnitTypes();
