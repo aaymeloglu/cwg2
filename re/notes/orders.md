@@ -483,6 +483,20 @@ the player.
   `state_FindReinforcementEntryHex` (`00446f80`) then walks that area's
   candidate list, testing each with `state_IsReinforcementHexLegal`
   (`00447070`, terrain/ownership/occupancy checks) until one passes.
+  **CORRECTED (Stage 6 Task 7 spec review)**: the paragraph above reads
+  `00447400` as a pipeline step of `state_PlaceDueReinforcements` (`00446ae0`)
+  — that specific call edge was never individually confirmed. `state.tsv`'s
+  own row for `00447400` records it as "Also called from combat's
+  morale/retreat lane (`00425f80`) and two other sites — a shared
+  nearest-area utility, **not reinforcement-specific at the call-site
+  level**." `state_FindReinforcementEntryHex` (`00446f80`) and
+  `state_IsReinforcementHexLegal` (`00447070`) ARE reinforcement-specific
+  (PLAY06.C module span, own path asserts) and this pipeline description of
+  THEM stands; only `00447400`'s membership in this specific chain is
+  unconfirmed. This does not change the port's own posture (rules/turn.cpp
+  ports the pinned OUTER shape and defers the un-RE'd nearest-area fallback
+  regardless of which function turns out to supply it) — it corrects the
+  narrative's attribution, not the implementation.
 - **Stacking-overflow / entry-blocked rule**: if NO candidate hex in the
   chosen area passes, `state_FindReinforcementEntryHex` returns failure and
   the unit is simply not placed this call — `state_PlaceDueReinforcements`
@@ -551,6 +565,25 @@ is called (via a thin wrapper, `FUN_004c02d0`) from `state_AdvanceTurnCampaign`
 §5b above, already confirmed roster-based) — i.e. it sits in the same
 turn-start sequence as the other confirmed-live per-turn roster resets, not
 off in a separate, unreached corner.
+
+**CORRECTED/EXPANDED (Stage 6 Task 7 spec review) — TWO wrappers, not one.**
+`004c02d0` (`ui.tsv:406`) is confirmed: "gated on `DAT_004ed160==0`, calls
+`state_ArriveReinforcements(param_1,g_CurrentTurn,1)` **then**
+`state_ResetUnitsForNewTurn(param_1)`/`FUN_0044abe0`, then
+`state_CheckSideHasLivingUnits`/`ai_SetupTurnOrders`" — i.e. this IS the
+mode=1 (arrival-modal-shown) start-half pass, for `param_1` (the side whose
+half is beginning), and it PINS the arrivals-then-resets ordering directly
+(not inferred). A SECOND, sibling wrapper, `004c0070` (`ui.tsv:404`), also
+called from `state_AdvanceTurnCampaign`, is characterized separately: "calls
+`state_ArriveReinforcements(g_CurrentPlayer,g_CurrentTurn,0)` then
+`FUN_004c00b0`/`input_WaitCommandQueueDrain`/`FUN_004c0040`" — mode=0
+(SILENT, no arrival modal), reading the live `g_CurrentPlayer` rather than
+taking an explicit side parameter, consistent with running BEFORE
+`state_AdvanceTurnLocal`'s own side flip (i.e. for the side whose half is
+ABOUT TO END, at the turn value still in effect). Net picture: every
+half-transition runs a SILENT reinforcement pass for the ending side first,
+then the flip, then a VISIBLE (modal) pass + resets for the new side. Ported
+in `engine/src/rules/turn.cpp`'s `TurnController::endHalf` (Stage 6 Task 7).
 
 **Both functions are genuinely reachable on an ordinary turn transition —
 this is NOT the same "one dead, one live" shape combat resolution turned

@@ -29,24 +29,32 @@ struct EndHalfResult {
 };
 
 // Advances BattleState by one side-half, porting state_AdvanceTurnLocal's
-// pinned ordering (re/notes/orders.md §5a-§5c):
-//   1. end-half work for the ENDING side (state_EndSideHalf, TOP of the
-//      original function, BEFORE the phase/side flip). orders.md's own
-//      pass didn't chase this function's body past its on-board (vestigial)
-//      reinforcement pass -- nothing is ported here.
+// pinned ordering (re/notes/orders.md §5a-§5c, EXPANDED by Task 7 spec
+// review's callgraph re-walk):
+//   1. end-half work for the ENDING side: state_EndSideHalf itself (TOP of
+//      the original function, BEFORE the phase/side flip) was never chased
+//      past its on-board (vestigial) reinforcement pass -- nothing ported
+//      from IT -- but state_AdvanceTurnCampaign's own 004c0070 wrapper
+//      (ui.tsv:404) runs alongside it: a SILENT reinforcement-arrival pass
+//      (state_ArriveReinforcements(g_CurrentPlayer,g_CurrentTurn, mode=0))
+//      for the ending side, at the turn value still in effect -- a second,
+//      quiet chance for a reinforcement blocked at this side's own
+//      half-START (same turn) to arrive if its stored hex has since
+//      cleared, before control passes to the other side. Real placements
+//      (state.units/unitsByHex_ mutate), never surfaced as an arrival
+//      modal.
 //   2. flip currentSide.
 //   3. turn++ AND the day/night schedule-index advance, as ONE event, ONLY
 //      on the 0x3a1->0x3a0 transition (i.e. only when side 0's/the first
 //      player's half is about to begin) -- orders.md §5a's empirical +
 //      disassembly pin, "matches the plan's empirical pin".
-//   4. start-half work for the NEW current side (state_StartSideHalf, AFTER
-//      the flip): due reinforcement arrivals (state_ArriveReinforcements,
-//      §5c's CORRECTED/SCOPED pin) THEN fired-clear + MP refresh
-//      (state_ResetUnitsForNewTurn, §5b), both for that side's own units
-//      only -- arrivals go first so a unit arriving this half-start gets
-//      the same fresh-half treatment as every other unit of its side (see
-//      turn.cpp's own citation on this ordering; orders.md doesn't pin a
-//      relative order between the two original functions).
+//   4. start-half work for the NEW current side: 004c02d0 (ui.tsv:406,
+//      mode=1) -- "calls state_ArriveReinforcements... THEN
+//      state_ResetUnitsForNewTurn" -- the ARRIVALS-THEN-RESETS ordering is
+//      CONFIRMED by this row directly, not inferred (see turn.cpp's own
+//      citation). Both due reinforcement arrivals (visible, modal-worthy)
+//      and fired-clear/MP refresh are scoped to the NEW side's own units
+//      only.
 // `unitTypes` is the SAME SPREAD/UNITTYPE.TXT table the caller resolved the
 // roster against when it built BattleState (BattleUnit::unitTypeIdx indexes
 // its rows) -- passed explicitly rather than stashed on BattleState, per the

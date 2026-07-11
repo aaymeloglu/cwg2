@@ -47,32 +47,44 @@ void resetUnitsForNewTurn(BattleState& state, const SpreadTable& unitTypes) {
 // state_ArriveReinforcements (004c0320, orders.md §5c's CORRECTED/SCOPED
 // pin -- the roster-side mechanism wired to the live renderer/camera,
 // ported in preference to the on-board state_PlaceDueReinforcements twin).
-// Moves every pendingReinforcements entry of state.currentSide whose
-// arrivalTurn is due (== state.turn, evaluated AFTER endHalf's own turn++,
-// matching state_StartSideHalf's post-flip call site) into `state.units` at
-// its own authored hexId. udt.md field 12's own citation -- "the turn-start
-// arrival scan places every unit... at its stored hex and zeroes the field
-// (004c0320)" -- settles that the entry hex IS the unit's own roster hexId,
-// not a separate area-table search result; buildBattleState's identical
-// per-unit conversion already carried it onto the pending BattleUnit.
+// Parameterized by `side`/`turn` (not read off `state.currentSide`/
+// `state.turn` directly) because the ORIGINAL calls this same function
+// TWICE per half-transition, at two different points relative to the flip
+// (see endHalf's own citation): 004c0070 (ui.tsv:404) calls it SILENT
+// (mode=0) for the ENDING side before the flip, at the turn value still in
+// effect; 004c02d0 (ui.tsv:406) calls it VISIBLE (mode=1) for the NEW side
+// after the flip. Moves every pendingReinforcements entry matching
+// `side`/`turn` into `state.units` at its own authored hexId. udt.md field
+// 12's own citation -- "the turn-start arrival scan places every unit... at
+// its stored hex and zeroes the field (004c0320)" -- settles that the entry
+// hex IS the unit's own roster hexId, not a separate area-table search
+// result; buildBattleState's identical per-unit conversion already carried
+// it onto the pending BattleUnit.
 //
 // Legality: the DAT_005f4e3c nearest-reinforcement-area fallback search
 // orders.md §5c describes (state_FindNearestReinforcementArea/
-// state_FindReinforcementEntryHex/state_IsReinforcementHexLegal) fires when
-// the stored hex is blocked; its own internals for THIS (roster-side)
-// function -- FUN_004dca30/FUN_00474650 -- were explicitly left UNTRACED by
-// RE-prep A ("left OPEN for whoever implements Task 7", orders.md §5c).
-// This ports the pinned OUTER shape only: due AND the stored hex has room
-// (< 2 occupants, the same stacking cap buildBattleState/movement enforce)
-// -> place; due but blocked -> defer to this side's next half-start
-// (gameplay.md's "try again later" observation), without inventing the
-// un-RE'd nearest-area substitute for the blocked case.
-std::vector<ArrivalInfo> arriveReinforcements(BattleState& state) {
+// state_FindReinforcementEntryHex/state_IsReinforcementHexLegal) is the
+// candidate mechanism for a blocked stored hex, but `state_
+// FindNearestReinforcementArea` (00447400) is NOT demonstrated to belong to
+// either reinforcement path at the call-site level -- state.tsv's own row
+// notes it is "Also called from combat's morale/retreat lane (00425f80) and
+// two other sites -- a shared nearest-area utility" (orders.md §5c's own
+// CORRECTED note, Stage 6 Task 7 spec review). `state_FindReinforcementEntryHex`/
+// `state_IsReinforcementHexLegal` ARE reinforcement-specific, but their
+// relationship to THIS (roster-side) function's own internals --
+// FUN_004dca30/FUN_00474650 -- were explicitly left UNTRACED by RE-prep A
+// ("left OPEN for whoever implements Task 7", orders.md §5c). This ports the
+// pinned OUTER shape only: due AND the stored hex has room (< 2 occupants,
+// the same stacking cap buildBattleState/movement enforce) -> place; due but
+// blocked -> defer to this side's next half-start (gameplay.md's "try again
+// later" observation), without inventing the un-RE'd nearest-area
+// substitute for the blocked case.
+std::vector<ArrivalInfo> arriveReinforcements(BattleState& state, int side, int turn) {
     std::vector<ArrivalInfo> arrivals;
     std::vector<BattleUnit> stillPending;
     stillPending.reserve(state.pendingReinforcements.size());
     for (BattleUnit& bu : state.pendingReinforcements) {
-        const bool due = bu.side == state.currentSide && bu.arrivalTurn == state.turn;
+        const bool due = bu.side == side && bu.arrivalTurn == turn;
         if (due && state.unitsAt(bu.hexId).size() < 2) {
             // udt.md field 12's own citation: "the turn-start arrival scan
             // places every unit... at its stored hex and ZEROES THE FIELD
@@ -98,11 +110,20 @@ std::vector<ArrivalInfo> arriveReinforcements(BattleState& state) {
 EndHalfResult TurnController::endHalf(BattleState& state, const SpreadTable& unitTypes) {
     EndHalfResult result;
 
-    // 1. end-half work for the ENDING side -- state_EndSideHalf, TOP of the
-    //    original function, BEFORE the flip (orders.md §5a). Not chased
-    //    past its on-board (vestigial) reinforcement pass by RE-prep A;
-    //    nothing ported here.
+    // 1. end-half work for the ENDING side. state_EndSideHalf itself (TOP of
+    //    the original function, BEFORE the flip, orders.md §5a) was never
+    //    chased past its on-board (vestigial) reinforcement pass by RE-prep
+    //    A -- nothing ported from IT. But state_AdvanceTurnCampaign's own
+    //    004c0070 wrapper (ui.tsv:404, Stage 6 Task 7 spec review's
+    //    callgraph re-walk; orders.md §5c's own CORRECTED/EXPANDED note)
+    //    runs a SILENT reinforcement-arrival pass (mode=0, no arrival modal)
+    //    for the ending side, at the turn value still in effect -- ported
+    //    here, before the flip. Its placements are real (mutates
+    //    state.units/unitsByHex_) but intentionally discarded from
+    //    `result`: EndHalfResult.arrivals only ever reports the NEW side's
+    //    own visible start-half arrivals (step 4).
     const int endingSide = state.currentSide;
+    arriveReinforcements(state, endingSide, state.turn);
 
     // 2. flip.
     state.currentSide = 1 - state.currentSide;
@@ -116,16 +137,15 @@ EndHalfResult TurnController::endHalf(BattleState& state, const SpreadTable& uni
         result.turnAdvanced = true;
     }
 
-    // 4. start-half work for the NEW current side. Arrivals FIRST, reset
-    //    SECOND: orders.md §5c doesn't pin an order between the two
-    //    (state_ResetUnitsForNewTurn/state_ArriveReinforcements sit "beside"
-    //    each other in state_AdvanceTurnCampaign, no relative order chased),
-    //    but this order means a unit arriving THIS half-start gets the SAME
-    //    fired-clear/MP-refresh pass every other unit of its side gets --
-    //    reset-then-arrive would instead leave a fresh arrival on whatever
-    //    MP value buildBattleState's roster-snapshot seeded it with,
-    //    inconsistent with every other unit's freshly-typed-table MP.
-    result.arrivals = arriveReinforcements(state);
+    // 4. start-half work for the NEW current side -- 004c02d0 (ui.tsv:406,
+    //    mode=1, Stage 6 Task 7 spec review): "calls
+    //    state_ArriveReinforcements... THEN state_ResetUnitsForNewTurn" --
+    //    the arrivals-then-resets ORDER is CONFIRMED by this row directly,
+    //    not a judgment call. It also means a unit arriving THIS half-start
+    //    gets the SAME fired-clear/MP-refresh pass every other unit of its
+    //    side gets, rather than being left on whatever MP value
+    //    buildBattleState's roster-snapshot seeded it with.
+    result.arrivals = arriveReinforcements(state, state.currentSide, state.turn);
     resetUnitsForNewTurn(state, unitTypes);
 
     return result;
