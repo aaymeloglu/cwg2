@@ -269,5 +269,4 @@ address	name	subsystem	confidence	evidence
 004c3570		ai	tentative	Ai.c module span; ai cluster tag, not individually characterized
 004c3790		ai	tentative	Ai.c module span; ai cluster tag, not individually characterized
 004c37e0		ai	tentative	Ai.c module span; ai cluster tag, not individually characterized
-004c4800		ai	tentative	Ai.c module span; ai cluster tag, not individually characterized
 004c4860	ai_FormatGameDate	ai	probable	Ai.c; formats the scenario calendar date/time ('July 4, 1863','January','%s %d, %d','%2.d:%2.2d')

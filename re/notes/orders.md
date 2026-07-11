@@ -29,7 +29,7 @@ switch **is** the order-type inventory:
 | `'B'` 0x42 | (inline) | `FUN_0044ca90` | unpinned — VP/morale-penalty command, not dig-in/rest (bounded dead end, see below) |
 | `'C'` 0x43 | `input_BuildLeaderAssignCommand` `0044c720` | `input_ApplyLeaderAssignCommand` `0044d610` | assign/drag a leader onto a unit — sets the big-star mode flag (§7) |
 | `'D'` 0x44 | (inline) | `input_ApplyDigInCommand` `0044cda0` | dig-in-and-resupply (§3c) |
-| `'E'` 0x45 | `input_BuildOrgCaptureCommand` `0044c260` | `input_ApplyOrgCaptureCommand` `0044cfa0` | org/HQ-hex VP transfer on entry — probable, not fully disambiguated (§3) |
+| `'E'` 0x45 | `input_BuildOrgCaptureCommand` `0044c260` | `input_ApplyOrgCaptureCommand` `0044cfa0` | org/HQ-hex VP transfer on entry — **ANSWERED (Stage 6 Task 4)**: confirmed as the VP-hex-capture-value award, its per-side value pair sourced from `.MHX` field 8 (`docs/formats/mhx.md`); see `state.md`'s "Battle end, victory grading, VP accrual" section and this row's own `comments.d/av.tsv` plate |
 | `'F'` 0x46 | (inline) | `input_ApplyFormationCommand` `0044cee0` | change formation (§3b) |
 | `'G'` 0x47 | — | `FUN_0044d9b0` | unpinned, not traced this pass |
 | `'K'` 0x4b | — | `FUN_00461bd0` | chat/message (net lane, out of scope) |

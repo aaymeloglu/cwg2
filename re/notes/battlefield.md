@@ -2022,7 +2022,10 @@ task's own scope).
   group (flag + undo + zoom + end-turn), not a standalone element — see
   "Task 11 pin" above.
 - Briefing-screen BACK behavior; minimap toggle (can it be hidden?);
-  "Toggle the Menu Bar" effect (a Windows menu bar exists in battle?!);
+  "Toggle the Menu Bar" effect (a Windows menu bar exists in battle?!)
+  **RESOLVED, Stage 6 Task 4**: yes — a real Win32 menu bar, full tree +
+  handler map extracted from the PE MENU resources, see
+  [`menu.md`](menu.md); cross-linked from `state.md`.
   **no large-map (GETTY2H) oracle capture exists — probe/capture in the
   Task 13 live session** if wanted before the PR.
 - **NEW (Round-4 axis/orientation re-audit, further down this doc): units'

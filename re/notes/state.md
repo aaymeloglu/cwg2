@@ -220,6 +220,273 @@ callgraph — the report is reached through a phase click-area callback (functio
 pointer), consistent with it being a phase/menu-triggered screen rather than a
 called subroutine.
 
+**CORRECTED (Stage 6 Task 4): `state_FormatBattleReport`/`state_WriteReportFile`
+are the CAMPAIGN summary, not the per-battle casualty/endgame report.** Reading
+both bodies directly (not just their names) shows `state_FormatBattleReport`
+(`00401c40`) sprintfs a running "Battles Fought" list plus CAMPAIGN-cumulative
+CONFEDERATE/UNION LOSSES and Victory Points (`g_CampaignKilledBySide`/
+`g_CampaignWoundedBySide` `004ed170`/`178`, `g_CampaignVpBySide` `004ed180`) —
+this is the multi-battle wrap-up screen, reached from `state_ShowBattleResultScreen`
+(`004019b0`). `state_WriteReportFile` (`004013b0`) does not compute or write
+casualty numbers at all despite its name: it builds the filename `"%s%d.txt"`
+(campaign battle-name stem + `g_CampaignSideFlag`) and **READS** that
+pre-existing text file line-by-line into a display buffer, then word-wraps it
+for the casualty-report window's scrollable text panel — the SAME mechanism
+`state_FormatBattleReport`'s own campaign text uses downstream (both funnel
+through the shared word-wrap engine `FUN_004d63b0`). The single-battle
+casualty/endgame report gameplay.md captured (`45-casualty-report.png`,
+`59/60-endgame-report.png` — "Men Killed"/"Men Wounded"/.../"Turn %d of %d")
+is a **third, separate text artifact** — see "Report writer" below.
+
+## Battle end, victory grading, VP accrual, and the report writer (Stage 6 Task 4)
+
+Ghidra/notes-only pass; ground truth cross-checked against gameplay.md §9/§11
+(VP accrual, battle end) throughout. No engine code touched.
+
+### End-check lane
+
+Two independent army-collapse/turn-limit checkers exist, one per turn-advance
+path (state.md's existing transition graph):
+
+- **`state_CheckBattleEnd` (`004c0750`, already named/rowed pre-Stage-6, Task
+  19) gates `state_AdvanceTurnCampaign` (`004bf710`)** — the path the
+  player-facing END TURN command actually reaches (orders.md §5:
+  `input_ApplyEndTurnCommand` → `state_AdvanceTurnCampaign(-1)`, NOT
+  `state_AdvanceTurnLocal` — that function is reached directly only from the
+  editor/no-scenario fallback). This is **the** end-check for Stage 6's
+  hotseat scope. Tests, in order:
+  1. `state_CheckSideHasLivingUnits(g_CurrentPlayer, 1)` (`004c08b0`) — does
+     the **current player's own side** still have a living roster unit
+     (status field ≠ 3, the removed/eliminated sentinel)? If not: battle over.
+  2. `state_CheckSideHasLivingUnits(g_CurrentPlayer, 0)` — does the
+     **opposing side** still have a living unit? If not: battle over.
+  3. Only if BOTH sides still have units: on the SECOND half of a full turn
+     (`g_IsSecondHalfOfTurn` `005f4958` == 1) AND `g_CurrentPhase != 0x3b1`,
+     compare `g_CurrentTurn` against `ui_ComputeTotalTurns()` (`00470410`,
+     already pinned by `docs/formats/scf.md`: `(ltime−ftime) + daySpan ×
+     g_NumTurns + 1`, the scenario's own `.SCF` first/last-turn-time span —
+     this is the `battleTurnCount` quantity the plan asked "who consumes").
+     Turn limit not yet reached → NOT over.
+  4. Any of the above firing → `state_EndBattleAndAdvancePhase` (`004c0800`):
+     resets `g_CurrentPlayer`/AI-autoplay, rebuilds chrome, and (for
+     standalone/non-campaign battles, `g_IsCampaignGame==0`) calls
+     `state_ChangePhase(0x3d7)` unconditionally — the SAME landing phase
+     `campaign_FinishBattle` (`00458d30`) uses for campaign battles. Campaign
+     battles get an extra save-before-continuing confirm first (`FUN_00483e50`)
+     that can short-circuit the phase change to post a Save-As command instead.
+  - **What does NOT exist**: no VP-threshold/VP-sudden-death early-out
+    anywhere in this chain — the only conditions that end a battle are
+    all-units-eliminated (either side) and the turn limit. Explicitly
+    confirmed absent, not merely unfound.
+- **`state_AdvanceTurnLocal` (`004c4050`) has its OWN, simpler, parallel
+  check** — `state_CheckOnBoardSideEliminated` (`004c4800`), the same
+  (side, mode) elimination test but over the ON-BOARD combat table
+  (`g_UnitBattleData`/`g_NumUnitsOnBoard`) instead of the full roster, called
+  unconditionally after every half-turn phase flip; nonzero fires
+  `campaign_FinishBattle` directly. It has **NO turn-limit check of its own**
+  — relevant only to the editor/no-scenario fallback, not normal hotseat play.
+  A safety-net re-check, `state_SafetyNetBattleEndRecheck` (`0042b030`),
+  guards against re-entering `state_AdvanceTurnLocal`'s loop after the battle
+  should already have ended.
+
+**"New" (File menu) abort path — confirmed no report on abort.** Traced
+`state_ProcessMenuCommand`'s (`004d03b0`) case `0x9c47` (File → New) directly:
+shows a confirm dialog (`FUN_00483e50` — exact string not resolved this pass,
+same bounded-dead-end class as the codebase's other `FUN_00483e50` call sites;
+best candidates from strings.txt are `"Do you wish to abort the current
+game?"`/`"Do you wish to abort the game in progress?"`, ids 213/214, but the
+exact wiring wasn't pinned to the instruction level); on Yes, resets several
+globals (`g_CurrentPlayer=0`, network-message cleanup, editor-mode toggle if
+active) and sets `g_GameType=6` before calling `state_ChangePhase()` — this
+path never touches `state_CheckBattleEnd`/`state_EndBattleAndAdvancePhase`,
+confirming gameplay.md's observed "no ending screen, no after-action report
+on abort" at the code level, not just empirically.
+
+### Victory evaluation + VP accrual
+
+**Grading label family (from strings.txt, resource-string mechanism — see the
+"String-cache correction" note below):** two DISTINCT label sets exist, in two
+separate STRINGTABLE bundles:
+- Bundle ids 233–~240 (near `"Victory Points"` id 230): `"A Draw"`, `"Draw"`,
+  `"Tactical Victory"`, `"Minor Victory"`, `"Strategic Victory"`, `"Major
+  Victory"`, template `"A %s for the Confederate player"`/`"A %s for the
+  Union player"`.
+- Bundle ids 677/678/686/687: `"Minor Defeat"`, `"Major Defeat"`, template
+  `"The Confederacy has suffered a %s"`/`"The Union has suffered a %s"` — the
+  EXACT family gameplay.md's live capture pinned ("The Confederacy has
+  suffered a Major Defeat", §11).
+  The two sentence templates plausibly key off which HALF of a shared
+  win↔lose tier scale the result lands in (positive outcome → "A %s for the
+  ... player" + a Victory-tier label; negative outcome → "The ... has
+  suffered a %s" + a Defeat-tier label; a neutral "Draw" in between) — not
+  instruction-confirmed as one unified selector this pass (bounded).
+
+**The grading FORMULA, code-exact, two implementations found:**
+- **`campaign_ComputeBattleOutcome`** (`00430da0`, already named/rowed
+  pre-Stage-6, Task 19): `ratio = g_BattleVpBySide / g_BattleVpTotal` (both
+  clamped to a floor of 1) → 1..5 tier via four thresholds
+  (`_DAT_004ea0e0`/`e8`/`f0`/`f8`), THEN a ±1 early-finish adjustment (finish
+  with turns to spare → bump tier up or down by one depending on an
+  unread condition, clamped [1,5]) — this is the per-single-battle grading
+  formula, run regardless of `g_IsCampaignGame` (only the campaign-total
+  ACCUMULATION step at the end is campaign-gated). Its own row already had
+  most of this; Stage 6 Task 4 adds the connection to `g_BattleVpBySide`'s
+  WRITER (below) and to the report rows.
+- **`state_ShowBattleResultScreen`** (`004019b0`) independently implements
+  the SAME 5-tier shape over a DIFFERENT input pair (`DAT_007d235c[]` summed
+  / `DAT_007d0fd0`, campaign-cumulative) against a DIFFERENT threshold-constant
+  set (`_DAT_004ea000`/`008`/`010`/`018`) — selects the win/defeat backdrop
+  (`unonwin3.lbm`/`unondef3.lbm` for campaign; a non-campaign-specific
+  filename pair for standalone battles) and writes `g_BattleOutcome`
+  (`004ed164`, already confirmed). Two grading passes exist; they were not
+  found to be unified into one shared formula this pass.
+
+**Per-turn VP accrual + the TWO distinct report quantities — resolved via the
+org/HQ-hex-capture writer, `input_ApplyOrgCaptureCommand` (`0044cfa0`, the
+`'E'` command tag orders.md §1 already named but left "not fully
+disambiguated").** Reading its body: on entering an org/HQ-marker hex, it
+reads a per-side VP-value pair straight out of the hex's `.MHX` data —
+`g_MapHexGrid[hex].unk_0x30 + side*4 + 0x10` — which is exactly the runtime
+slot the loader (`loader_ReadMhxHexGrid` `00413d10` case 8) fills from
+**`.MHX` field 8** (`list8`, `docs/formats/mhx.md`) at scenario load. This
+value is added to BOTH `g_VpHexValueBySide[side]` (`004ec1a4`) and
+`g_BattleVpBySide[side]` (`007d0fb0`) in the same two lines. **This resolves
+`mhx.md`'s field-8 "signed percentage-style terrain modifier" hypothesis as
+WRONG** — the values are per-side VP POINT AWARDS for capturing that specific
+hex (99.6% zero because only org/HQ-marker hexes carry a nonzero pair), not a
+terrain percentage. Working hypothesis for the plan's "two distinct
+quantities" ask (not consumer-confirmed against the report-row PAINTER this
+pass, since that painter wasn't located — see "Report writer" below):
+`g_VpHexValueBySide` = **"Value of Controlled Victory Hexes"** (mid-battle,
+current holding — the accumulator most directly named "controlled") and
+`g_BattleVpBySide` = **"Victory Points"** / **"Victory Points from Victory
+Hexes"** (accrued total — the SAME accumulator `campaign_ComputeBattleOutcome`
+grades on). **No separate PER-TURN passive accrual mechanism was located**
+(a recurring award for hexes already held, independent of a fresh capture
+event) — the leading hypothesis is that gameplay.md's "Victory Points changes
+turn to turn on its own" observation is fully explained by NEW org/HQ-hex
+captures landing on different turns as the battle progresses, without a
+second mechanism; not proven, flagged for Task 12's implementation to
+re-derive if exactness matters. Combat.md's own "Morale/VPs" coupled
+accumulator (CR 0x1a/0x1b, `_DAT_005f4e74`/`78` scaled by `DAT_004ee83c`/`840`
+percent) is a THIRD, independent VP-adjacent accumulator (combat-morale-linked,
+not hex-capture-linked) — three VP-touching mechanisms coexist, not one.
+
+**VP hex ownership writer (closes Stage 5's polarity conflict):** already
+pinned by orders.md §3 — `state_ExecuteMoveOrder` (`0045c1e0`) writes
+`g_MapHexGrid[hex].unk_0x30+0xc = unit.side` unconditionally on every hex a
+unit steps into, immediately, no message (matches gameplay.md §9's live
+observation exactly). Stage 6 Task 4 adds the LOADER-SIDE half: this is the
+SAME slot **`.MHX` field 7** seeds at scenario load (0–2, 3 distinct values —
+a plausible neutral/side-A/side-B tri-state authoring value collapsing to the
+runtime 0/1 domain once occupied). See `docs/formats/mhx.md`'s field 6/7/8
+corrections for the full struct-slot picture (field 6 = elevation, a
+by-product finding while tracing this struct's neighbors).
+
+### Report writer + screens
+
+**Structural finding: the mid-battle casualty report and the endgame report
+are NOT one shared field-by-field builder — they share a lower-level TEXT
+PANEL mechanism, but the actual 10-row content comes from a pre-written text
+file whose writer was not located this pass.**
+
+- **Mid-battle casualty report**: `state_LoadHospitalScreen` (`00401300`)
+  loads `"hospital.lbm"` (verbatim strings.txt, sole real caller — the
+  literal art behind gameplay.md's "sepia photo-montage backdrop"), then
+  calls `state_WriteReportFile` (`004013b0`) which — despite its name —
+  READS a pre-existing `"%s%d.txt"` file (campaign battle-name stem +
+  `g_CampaignSideFlag`) into a display buffer and word-wraps it
+  (`FUN_004d63b0`) for a scrollable text panel drawn every `WM_PAINT`
+  (`FUN_00401560`). Its own WndProc, `state_BuildCasualtyReport` (`00401000`),
+  handles scroll-button clicks (`FUN_004012d0`/`004012e0`, up/down) and a
+  two-branch OK/done command (`param_3==3`): one branch checks a flag
+  (`DAT_004fe538`) and either transitions `state_ChangePhase(0x3da)` or calls
+  a generic close helper (`FUN_004ddd40`) — the mechanism behind the
+  two-stage dismissal pattern this stage's live captures observed elsewhere.
+- **Endgame report**: `state_ShowBattleResultScreen` (`004019b0`) decodes the
+  win/defeat/draw backdrop per the grading tier (above), then calls a
+  DIFFERENT inner builder (`FUN_00401c10`) → `state_FormatBattleReport`
+  (`00401c40`) — but per the correction above, THIS is the CAMPAIGN
+  multi-battle summary text, not the per-battle 10-row report gameplay.md
+  captured. The genuinely single-battle endgame report's own field-by-field
+  text (the "Men Killed"/"Turn %d of %d" content) was not traced to a
+  specific writer function this pass — **BOUNDED DEAD END**, see below.
+- **Confirmed SHARED layer**: both screens call the SAME generic UI-widget
+  constructor, `state_BuildReportWidgetGroup` (`004d8b90`, widget-kind 5) —
+  the casualty screen ALSO calls its sibling `state_BuildCasualtyPanelWidgetGroup`
+  (`004d8830`, widget-kind 0) for a second control group. Each builds exactly
+  TWO generic controls from a 10-dword-stride table, NOT the report's ten
+  text rows (those are plain word-wrapped prose inside the text panel, not
+  individually laid-out label/value widgets with their own rects/fonts —
+  this **closes the plan's "layout rects/fonts per row" ask negatively**:
+  there is no per-row rect table to pin, because the original doesn't lay
+  the report out that way. The backdrop art + one shared text-panel rect +
+  font is the entire "layout").
+
+**Data-source table (row → accumulator), best evidence available without the
+missing writer:**
+
+| row | side accumulator (hypothesis unless noted) |
+|---|---|
+| Men Killed / Men Wounded | combat.md's per-side battle totals, set 2 (`_DAT_005f413c`/`5e1754` Confed, `_DAT_005f4140`/`5e1758` Union — CONFIRMED split) |
+| Leaders Killed / Leaders Wounded | combat.md's `combat_CheckForAndReplaceLeader` per-side leader-casualty tally (`_DAT_005f416c`/`4174` — CONFIRMED) |
+| Men Deserted | combat.md set 4, `_DAT_005e066c`/`0670` (CONFIRMED, `combat_DefenderDesertionCheck`) |
+| Men Surrendered | combat.md set 3, `_DAT_005f4184`/`4188` (CONFIRMED — also catches eliminated-attacker strength) |
+| Supply Captured / Weapon Cost Captured | NOT located this pass — no writer found for either accumulator name; bounded, flagged for whoever implements Task 13 |
+| Value of Controlled Victory Hexes (mid-battle) | `g_VpHexValueBySide` (hypothesis, above) |
+| Victory Points / Victory Points from Victory Hexes (endgame) | `g_BattleVpBySide` (hypothesis, above) |
+| Turn X of Y | `g_CurrentTurn` / `ui_ComputeTotalTurns()` (CONFIRMED — the same pair `state_CheckBattleEnd` grades on) |
+| Ending Time | not traced — presumably the `g_TurnScheduleIndex`-indexed `TURNTIME.TXT` row string (scf.md), not independently confirmed this pass |
+
+**Music cues**: not re-verified this pass beyond gameplay.md's own live
+observations (funeral music on casualty-report entry, sad music on the
+endgame report) and `state_ShowBattleResultScreen`'s own tier-keyed
+`audio_PlayMusicId` calls (id 8/9/10/0xb by tier, already read above).
+
+**BOUNDED DEAD END — the single-battle report-content WRITER.** Extensive
+search this pass (instruction-level scalar scan across all ~278k
+instructions for the ten row-label string addresses; a data-xref scan for a
+pointer-to-string table; tracing every function that touches the accumulator
+globals above) did not surface the function that formats "Men Killed: 24"
+etc. into the `"%s%d.txt"` file `state_WriteReportFile` reads back. **Key
+finding that explains the dead end and should save the next pass real time:
+these ten row-label strings (and the grading labels above) are Win32
+STRINGTABLE resources loaded by numeric id, not raw string addresses embedded
+in code** — see the "String-cache correction" note immediately below.
+Whoever picks this up next should search by resource ID (`re/export-resources/string_*.txt`
+already has the id→text map: "Men Killed"=223 in bundle 14,
+"Supply Captured"=228/"Weapon Cost Captured"=229/"Turn %d of %d"=231/"Ending
+Time : %s on %s"=232 in bundle 15, "Value of Controlled Victory Hexes"=650 in
+bundle 41, "Victory Points from Victory Hexes"=666 in bundle 42) — trace the
+string-id CACHE TABLE's consumers by id, not by address.
+
+**String-cache correction (a genuine finding, not a guess): `0041a570` is not
+simply noise.** Prior stages' CAUTION note (orders.md, combat.md) correctly
+observed that string-address xrefs pointing at `0041a570` are unreliable
+evidence for a specific caller, but the explanation offered (a "stale
+auto-analysis artifact") undersells it. Verified this pass: `0041a570`'s sole
+real callee, `FUN_0041cb10`, is the ONE non-CRT wrapper around the real Win32
+`LoadStringA` anywhere in the binary (confirmed by finding `LoadStringA`'s
+only two call sites in the whole program). `0041a570` is therefore a genuine,
+single, ~500+-case STARTUP STRING-CACHE LOADER — it calls `LoadStringA` once
+per resource-string id, almost certainly with `cchBufferMax=0` (the
+lesser-known Win32 "return a pointer into the resource, don't copy" mode),
+caching a raw pointer into the mapped `.rsrc` image into a global
+string-pointer table (table itself not located this pass). This is exactly
+why Ghidra's own auto-string-detection finds "string data" living at the
+RESOURCE's own mapped address (e.g. `0081c4ba` "Men Killed") with no real
+code operand ever referencing that address directly — every real consumer
+reads the CACHED POINTER TABLE by id, which static address-based xref search
+cannot trace. The original CAUTION still stands as practical guidance; this
+is its mechanism.
+
+### Menu bar tree + Command Tent
+
+Moved to a new file, cross-linked here: [`menu.md`](menu.md) — the full PE
+MENU-resource tree (labels/accelerators verbatim), the `state_ProcessMenuCommand`
+handler map (grey conditions, targets), and the Command Tent (backdrop,
+window class, phase gating, hotspot search trail).
+
 ## State-cluster modules (tag-only placement)
 
 Positively placed by their `D:\gbcw\...\<MODULE>.C` source-path asserts and
