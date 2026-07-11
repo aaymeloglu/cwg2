@@ -365,6 +365,21 @@ OrderResult BattleScreen::issueMoveOrder(int toHexId) {
         // rejection voice on ANY failure. No SFX plumbing exists in this
         // port yet (movement.cpp's own executeMove citation covers the
         // research) -- silent, message-strip text only.
+        //
+        // DEFERRED, not silently dropped: orders.md's own "Exception" (§3
+        // Legality) -- on the no-path-found branch specifically, a ranged
+        // unit (equipped weapon range column >1) in formation state 1 gets
+        // a MODAL (FUN_00483e50) instead of the plain rejection voice. This
+        // port doesn't distinguish it: movement.cpp's rules layer has no
+        // WEAPON.TXT plumbing (out of Task 8's own scope -- weapon range is
+        // a combat-lane concept, Task 9/10's), and both this port's
+        // rejection paths currently degrade to the SAME "silent + message
+        // hint" outcome anyway (no SFX infra either way), so the visible
+        // difference this exception is really about doesn't exist here
+        // yet. Left for whoever wires WEAPON.TXT range into rules/ (Task 9
+        // or a fidelity pass) to add the modal branch; the exact modal
+        // wording is itself unresolved in the RE notes (orders.md: "not
+        // decoded text").
         hud_.setMapHint(result.reason.empty() ? "No, sir" : result.reason);
         return result;
     }
