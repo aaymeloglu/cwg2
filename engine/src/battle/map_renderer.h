@@ -3,6 +3,7 @@
 #include <array>
 #include <memory>
 #include <optional>
+#include <unordered_map>
 
 #include "assets/indexed_image.h"
 #include "battle/battle_model.h"
@@ -103,7 +104,21 @@ public:
     // (call renderTerrain first — this does not draw terrain). Never throws:
     // a unit whose type doesn't resolve in the roster is skipped, the same
     // graceful-degradation contract as renderTerrain's tile lookups.
-    void renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model) const;
+    //
+    // `reachableHexes` (Stage 6 Task 8, gameplay.md §1's movement-range
+    // shading): when non-null, every visible hex whose id is NOT a key of
+    // this map gets MapBitsSet::moveRangeUnreachable()'s dither overlay
+    // drawn UNDER the unit layer (matching FUN_004b7a40's "pre-unit hex
+    // decoration" role, same as the VP flag below) -- the caller
+    // (BattleScreen) owns computing/caching this set via rules::legalMoves
+    // for whichever unit is selected (recomputed on selection change and
+    // after each move, per the plan's own caching directive); nullptr means
+    // "no unit selected on the current side" -- no shading drawn at all,
+    // matching gameplay.md's "shading follows the selected unit of the
+    // CURRENT side" scoping (hotseat: never shades for the side that isn't
+    // acting).
+    void renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model,
+                     const std::unordered_map<int, int>* reachableHexes = nullptr) const;
 
 private:
     // One occupant's full marker stack (figure/counter -> org marker ->

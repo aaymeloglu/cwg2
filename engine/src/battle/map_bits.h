@@ -66,6 +66,24 @@ public:
     // condition (an "org info panel" toggle this port has no UI for yet).
     std::optional<CellRef> orgMarkerSelected() const;
 
+    // Movement-range shading overlay: the dither/stipple tile drawn over
+    // every hex a selected unit CANNOT reach this move (gameplay.md §1,
+    // orders.md §3a: "the render-side reader is
+    // g_MoveRangeUnreachableTile/...Half (MAPBITS.LBM, not MASK*.LBM --
+    // registered by render_LoadMapBits 00443dd0, the SAME loader/sheet as
+    // the org markers, dug-in shovel, stack pips, and the big-star cell)").
+    // g_MoveRangeUnreachableTile (005a8c34-adjacent, re/export/decomp's
+    // 00443dd0_render_LoadMapBits.c line 222): 00443dd0 registers the
+    // FULL-zoom cell at pixel rect (0,0x1a4,0x46,0x3c) = (0,420,70,60) ->
+    // cellX 0, cellY 7 -- CODE-EXACT, not a candidate/guess (this task's own
+    // research: the RE notes' own "the exact cell needs identifying" framing
+    // undersold how directly this resolves once the loader's OWN
+    // registration call is read). g_MoveRangeUnreachableTileHalf's sibling
+    // registration (line 227) is the HALFBITS.LBM/NHALFBIT.LBM half-zoom
+    // twin -- out of scope, matching this class's own half-zoom exclusion
+    // (Stage 5's deferred half-zoom art gap, gameplay.md's own scope ruling).
+    std::optional<CellRef> moveRangeUnreachable() const;
+
 private:
     std::unique_ptr<IndexedImage> sheet_;
 };

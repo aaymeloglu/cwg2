@@ -63,6 +63,23 @@ const std::string kUnitTypeText =
 // the "ID" column to exist; no test here resolves a unit's weapon.
 const std::string kWeaponText = "ID\r\n";
 
+// TERRFX.TXT (Stage 6 Task 8): BattleScreen::enter() now loads this
+// unconditionally (rules::moveCost/legalMoves' own data source, gamedata/
+// terrfx.h's citation) -- a missing file would throw inside enter()'s try
+// block and leave assetsLoaded_ false, breaking every pre-Task-8 test in
+// this file, so the Harness must ship one. kTileInfoText's sole tile row
+// has "TerrFx ID"=1 (the Grass bit), which terrFxIdForBit resolves to
+// TERRFX.TXT id 1 (Grass) -- rows here cover BOTH kUnitTypeText classes (4
+// and 1) x both formations, move cost 1 (a uniform, easy-to-assert cost).
+const std::string kTerrFxText =
+    " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
+    "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
+    "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n"
+    "1\tGrass\t4\t0\tTest\t0\t1\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t4\t1\tTest\t0\t1\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t1\t0\tTest\t0\t1\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t1\t1\tTest\t0\t1\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
+
 // TURNTIME.TXT (headerless, docs/formats/scf.md): 3 rows, index 0 = day
 // (col1=0), index 2 = night (col1=1). ftime=0/ltime=1, same calendar day ->
 // daySpan=0 -> turn count (1-0) + 0*3 + 1 = 2.
@@ -82,6 +99,7 @@ struct Harness {
             writeMinimalLbm(dir / "PICS" / name, 70, 60, /*fillIndex=*/5);
         writeTextFile(dir / "SPREAD" / "TILEINFO.TXT", kTileInfoText);
         writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", kUnitTypeText);
+        writeTextFile(dir / "SPREAD" / "TERRFX.TXT", kTerrFxText);
         writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);
         ctx.paths = GameDataPaths{dir.path()};
     }
@@ -393,7 +411,13 @@ TEST_CASE("Task 12: right-click on an empty hex does not clear the selection") {
     CHECK(*s.model().selectedUnit == 0);   // unchanged, not cleared
 }
 
-TEST_CASE("Task 12: left-click on the map does nothing") {
+TEST_CASE("Task 12/Stage 6 Task 8: left-click on an ENEMY hex is inert -- attack, not move") {
+    // Superseded framing: Task 12 originally found left-click fully inert
+    // (movement hadn't landed). Task 8 wires movement, but an enemy-
+    // occupied hex is specifically an ATTACK target (Task 10's own gesture,
+    // orders.md/movement.h's "enemy-occupied hexes NOT enterable as moves"),
+    // so THIS particular click stays a no-op -- see the new move-order
+    // tests below for the case that now DOES do something.
     Harness h;
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
@@ -402,7 +426,73 @@ TEST_CASE("Task 12: left-click on the map does nothing") {
 
     const ScreenXY sxy = hexToScreen(*s.camera(), 10, 10);
     s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));  // left click, the enemy hex
-    CHECK(*s.model().selectedUnit == 0);   // unchanged -- left-click is Stage 6's order gesture
+    CHECK(*s.model().selectedUnit == 0);       // selection unchanged
+    CHECK(s.model().state.units[0].hexId == 505);  // and the unit never moved
+}
+
+TEST_CASE("Stage 6 Task 8: left-click on a reachable empty hex moves the selected unit, "
+         "spends MP, enables undo, and shrinks the shading",
+         "[battle_screen]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.model().state.units[0].hexId == 505);  // col5,row5
+    REQUIRE(s.model().state.units[0].mp == 5);
+    REQUIRE(s.undoEmpty());
+
+    // (5,5) -> (5,6): one hex south, uniform move cost 1 (kTerrFxText).
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+
+    CHECK(s.model().state.units[0].hexId == 506);
+    CHECK(s.model().state.units[0].mp == 4);
+    CHECK_FALSE(s.undoEmpty());
+    CHECK(s.moveAnimating());  // the camera-pan animation started
+}
+
+TEST_CASE("Stage 6 Task 8: the undo button reverts the most recent move and greys itself out",
+         "[battle_screen]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+    REQUIRE(s.model().state.units[0].hexId == 506);
+    REQUIRE_FALSE(s.undoEmpty());
+    REQUIRE(s.hud().messageText() == "");  // sanity: no stale hint before the click below
+
+    const Rect undoRect = BattleHud::buttonRect(BattleHud::kUndoButtonIndex, s.hud().currentSide());
+    s.handleEvent(h.ctx, UiEvent::mouseDown(undoRect.x + 2, undoRect.y + 2));
+
+    CHECK(s.model().state.units[0].hexId == 505);
+    CHECK(s.model().state.units[0].mp == 5);
+    CHECK(s.undoEmpty());
+}
+
+TEST_CASE("Stage 6 Task 8: left-click on an unreachable hex sets a message-strip rejection, "
+         "does not move the unit",
+         "[battle_screen]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    // (5,5) with mp=5, uniform cost 1/hex: (5,11) is 6 hex-steps south --
+    // out of MP budget on this uniform map (each south step is (col,row+1)
+    // regardless of column parity).
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 11);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+
+    CHECK(s.model().state.units[0].hexId == 505);  // never moved
+    CHECK(s.model().state.units[0].mp == 5);        // MP unspent
+    CHECK(s.undoEmpty());
+    CHECK_FALSE(s.hud().messageText().empty());  // a rejection hint was set
 }
 
 TEST_CASE("Task 12: message strip shows battlefield.md's verbatim map-hover hints") {

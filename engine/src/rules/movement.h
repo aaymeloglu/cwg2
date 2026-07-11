@@ -38,8 +38,13 @@ inline constexpr int kBlockedMoveCost = 99999;
 // "class" column (spread.md's UNITTYPE +0x2c offset). Returns
 // kBlockedMoveCost -- never throws, never invents a number -- when: the hex
 // doesn't resolve to any tile, the tile's terrain-fx bit doesn't resolve to
-// a TERRFX.TXT id, the unit's type/class doesn't resolve, or the table has
-// no row for this exact (id,class,formation) triple.
+// a TERRFX.TXT id, the unit's type/class doesn't resolve, the table has no
+// row for this exact (id,class,formation) triple, OR the table's own
+// "Move" value is NEGATIVE (real shipped data: TERRFX.TXT id 13/River
+// carries Move=-50 for most classes -- movement.cpp's own citation covers
+// the finding and why negative is treated as impassable, not a literal
+// cost; this also fixes a real Dijkstra-hang bug this port hit running
+// against actual BULL1 data).
 //
 // ZOC (state_IsZocHex, orders.md: "exact boolean shape not traced past its
 // call sites this pass") is NOT modeled -- a genuinely unpinned rule this

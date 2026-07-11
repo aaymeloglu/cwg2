@@ -321,6 +321,53 @@ TEST_CASE("render composes the button strip MIRRORED per side: BB left/Turn righ
     CHECK(fb2.pixel(bbSlotUnion.x + 2, bbSlotUnion.y + 2) == kBbSrcFill);
 }
 
+TEST_CASE("undo button greys out when disabled, follows the button strip's side mirror, "
+         "and stays clean when enabled",
+         "[battle_hud]") {
+    // Stage 6 Task 8: setUndoEnabled/kUndoButtonIndex. Defaults to false
+    // (see setUndoEnabled's own citation), so this also exercises the
+    // "never called setUndoEnabled" default without an explicit false call.
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(10, 10);
+    Camera cam(10, 10);
+    BattleModel m = makeModel(0, {});
+
+    hud.setCurrentSide(0);
+    const Rect undoConfed = BattleHud::buttonRect(BattleHud::kUndoButtonIndex, 0);
+    IndexedFramebuffer fbDisabled;
+    hud.render(h.ctx, fbDisabled, m, cam);
+    // The stipple punches every-other-pixel to index 0 -- the source fill
+    // (kTurnSrcFill, since the undo button lives in the Turn content block)
+    // must NOT survive untouched at every sampled point inside the rect.
+    bool sawBackground = false;
+    for (int dy = 0; dy < undoConfed.h; ++dy)
+        for (int dx = 0; dx < undoConfed.w; ++dx)
+            if (fbDisabled.pixel(undoConfed.x + dx, undoConfed.y + dy) == 0) sawBackground = true;
+    CHECK(sawBackground);
+
+    hud.setUndoEnabled(true);
+    IndexedFramebuffer fbEnabled;
+    hud.render(h.ctx, fbEnabled, m, cam);
+    CHECK(fbEnabled.pixel(undoConfed.x + 2, undoConfed.y + 2) == kTurnSrcFill);  // untouched real art
+
+    // Side-mirror: the grey overlay must follow the button strip's own
+    // relocation, not stay pinned to Confederate's screen slot.
+    hud.setUndoEnabled(false);
+    hud.setCurrentSide(1);
+    BattleModel unionM = makeModel(1, {});
+    const Rect undoUnion = BattleHud::buttonRect(BattleHud::kUndoButtonIndex, 1);
+    REQUIRE(undoUnion.x != undoConfed.x);
+    IndexedFramebuffer fbUnion;
+    hud.render(h.ctx, fbUnion, unionM, cam);
+    bool sawBackgroundUnion = false;
+    for (int dy = 0; dy < undoUnion.h; ++dy)
+        for (int dx = 0; dx < undoUnion.w; ++dx)
+            if (fbUnion.pixel(undoUnion.x + dx, undoUnion.y + dy) == 0) sawBackgroundUnion = true;
+    CHECK(sawBackgroundUnion);
+}
+
 TEST_CASE("render fills the WHOLE bar height with real art -- strip flush with the screen bottom",
          "[battle_hud]") {
     // Live-session finding #1 (round 1) + #2 (round 2 re-derivation, capture-

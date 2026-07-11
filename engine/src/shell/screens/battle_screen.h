@@ -4,6 +4,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 #include "battle/battle_model.h"
 #include "battle/camera.h"
@@ -14,6 +16,9 @@
 #include "battle/unit_sprites.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/spread.h"
+#include "gamedata/terrfx.h"
+#include "gamedata/tileinfo.h"
+#include "rules/movement.h"
 #include "rules/turn.h"
 #include "shell/notice.h"
 #include "shell/screen.h"
@@ -66,6 +71,15 @@ public:
     // dump, since the normal camera-centering logic only ever lands on the
     // selected unit's own hex. No gameplay path calls this.
     Camera* devCamera() { return camera_ ? &*camera_ : nullptr; }
+    // Stage 6 Task 8 dev/debug seam, same class of flag as --scroll/
+    // --end-turn: drives the SAME order path handleMapLeftClick uses
+    // (issueMoveOrder), by hex (col,row) rather than a pixel click, so
+    // main.cpp's --move col,row can self-verify a move's before/after state
+    // headlessly. Returns the OrderResult so the caller (or a test) can
+    // assert on rejection too.
+    OrderResult devIssueMove(int toCol, int toRow) { return issueMoveOrder(toCol * 100 + toRow); }
+    bool moveAnimating() const { return moveAnim_.has_value(); }
+    bool undoEmpty() const { return undo_.empty(); }
 
 private:
     // Index into model_.set.roster.units (a ROSTER index, NOT a
@@ -133,6 +147,26 @@ private:
     // No-op on an empty hex (does NOT clear the current selection) and on a
     // pixelToHex() virtual/off-map result (col or row < 0 -- hex_geometry.h).
     void handleMapRightClick(int x, int y);
+    // Stage 6 Task 8: left MouseDown on the map -- the order gesture.
+    // Resolves the pixel to a hex and delegates to issueMoveOrder (shared
+    // with the devIssueMove test/dev seam, above).
+    void handleMapLeftClick(int x, int y);
+    // The move order itself, hex-id addressed (handleMapLeftClick's own
+    // pixel->hex resolution, and devIssueMove, both call this). No-op
+    // unless a unit of the CURRENT side is selected (orders can only be
+    // issued for the acting side, matching handleMapRightClick's own
+    // model.state.currentSide framing) -- returns a synthetic rejection in
+    // that case. A click on an occupied-by-the-ENEMY hex is left inert
+    // (attack gesture, Task 10's own left-click path -- not wired here)
+    // rather than attempted as a move. Otherwise calls
+    // rules::computeMovePath (for the animation) + rules::executeMove (the
+    // actual order, NO preview/confirm -- gameplay.md §1's "commits
+    // immediately"); on success starts moveAnim_, recomputes moveRange_ and
+    // the undo button's enabled state; on rejection sets the message-strip
+    // hint from OrderResult::reason (silent -- no "No, sir" voice asset:
+    // this port has no one-shot SFX player anywhere yet, movement.cpp's own
+    // executeMove citation covers the research).
+    OrderResult issueMoveOrder(int toHexId);
     // The message-strip hint for hovering (x,y) on the map, per
     // battlefield.md's verbatim table -- "" for contexts the oracle never
     // captured a string for (e.g. hovering your own single, unstacked unit).
@@ -144,14 +178,35 @@ private:
     // here -- one source of truth for "is (x,y) HUD chrome", not two.
     void updateCursor(AppContext&, bool overChrome) const;
 
+    // Stage 6 Task 8: recomputes moveRange_ from rules::legalMoves for
+    // model_.selectedUnit, or clears it to nullopt when nothing's selected
+    // OR the selection belongs to the side that ISN'T currently acting
+    // (gameplay.md §1/§12: "shading follows the selected unit of the
+    // CURRENT side" -- hotseat never shades for the other side). Called
+    // after every selection change (right-click, auto-select at half
+    // start) and after every successful move/undo -- the plan's own
+    // "recompute on selection change and after each move" caching
+    // directive; render() just reads the cached result, never recomputes
+    // it itself.
+    void recomputeMoveRange();
+    // Recenters the camera on `hexId` (the same FUN_004b7660-equivalent
+    // formula centerCameraOnFirstPlayerUnit already uses) iff `hexId` falls
+    // outside the camera's current visible window -- orders.md's own
+    // per-step "did the unit just leave the viewport" gate,
+    // state_ExecuteMoveOrder's citation: identical on every step including
+    // the last, not a separate MP-exhaustion-specific or final-step-
+    // specific event.
+    void recenterCameraIfHexOutsideViewport(int hexId);
+
     BattleModel model_;
 
     // Built in enter(); all borrowed by renderer_, which must not outlive
     // them (map_renderer.h's lifetime contract) — hence plain members here,
     // not locals, all owned by this screen for exactly as long as it lives.
-    // (TileInfoTable is NOT among them: TileSet::load() copies it into its
-    // own table_ rather than borrowing it, so it lives only as an enter()
-    // local — see battle_screen.cpp.)
+    // (A SEPARATE TileInfoTable copy IS a member now too, Task 8 --
+    // TileSet::load() still copies its own internal one rather than
+    // borrowing, but rules::moveCost/legalMoves need their own resolvable
+    // table independent of TileSet's private one; see enter()'s own load.)
     TileSet tiles_;
     ModifierCells mods_;
     UnitSpriteSet sprites_;
@@ -163,9 +218,35 @@ private:
     // (source .lbm never identified) and stays nullopt regardless.
     UnitChromeSet chrome_;
     SpreadTable unitTypes_;
+    // Stage 6 Task 8: the movement lane's own gamedata (TILEINFO.TXT again,
+    // TERRFX.TXT new) -- see gamedata/terrfx.h's own citation on the
+    // terrain-cost data source and its honest evidence-grounded-but-
+    // unverified derivation.
+    TileInfoTable tileInfo_;
+    TerrFxTable terrFx_;
     std::optional<Camera> camera_;
     std::optional<MapRenderer> renderer_;
     bool assetsLoaded_ = false;
+
+    // Stage 6 Task 8: this task's own mutation/order-tracking state.
+    // UndoStack -- Andy-approved multi-level deviation (movement.h's own
+    // citation); owned here (the UI layer), not BattleState, per Task 8's
+    // brief. moveRange_ -- the cached rules::legalMoves() result for
+    // whichever unit is selected on the CURRENT side, nullopt when no such
+    // selection exists (recomputeMoveRange's own citation); render() reads
+    // this directly, never recomputes. moveAnim_ -- the camera-panning
+    // "hex-by-hex move animation" state (update(dt) drives it, see that
+    // method's own citation on why the UNIT sprite itself doesn't visually
+    // slide -- a documented simplification, not a fidelity gap this port
+    // silently dropped).
+    UndoStack undo_;
+    std::optional<std::unordered_map<int, int>> moveRange_;
+    struct MoveAnimation {
+        std::vector<int> path;  // computeMovePath's own result, hex-by-hex
+        size_t step = 0;
+        double elapsed = 0.0;
+    };
+    std::optional<MoveAnimation> moveAnim_;
 
     // Task 11: the real HUD (dual unit panels, button strip + hints, minimap
     // window) -- see battle_hud.h for the geometry citations. Needs a live

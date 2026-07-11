@@ -105,6 +105,37 @@ TEST_CASE("moveCost is blocked when the destination hex's tile id doesn't resolv
     CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, /*toHexId=*/0) == kBlockedMoveCost);
 }
 
+TEST_CASE("moveCost treats a NEGATIVE TerrFxTable Move value as impassable, not a literal cost") {
+    // Real shipped data (not synthetic): TERRFX.TXT id 13 (River) carries
+    // Move=-50 for most classes -- movement.cpp's own citation. A literal
+    // negative cost would both be nonsensical and hang legalMoves' Dijkstra
+    // (this exact bug was caught running this port against real BULL1
+    // data).
+    const SpreadTable unitTypes = makeUnitTypes();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/-50);
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/0, 0, 9001, /*movePoints=*/10)}, unitTypes);
+    BattleState st = buildBattleState(set);
+    CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, /*toHexId=*/1) == kBlockedMoveCost);
+}
+
+TEST_CASE("legalMoves terminates and excludes hexes reachable only through a negative-cost "
+         "(impassable) terrain row -- the Dijkstra-hang regression") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const ScenarioMap map = makeUniformMap(5, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/-50);  // every hex "impassable"
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/202, 0, 9001, /*movePoints=*/5)}, unitTypes);
+    BattleState st = buildBattleState(set);
+
+    const auto reached = legalMoves(st, 0, unitTypes, map, tileInfo, terrFx);
+    CHECK(reached.size() == 1);       // origin only -- nothing else is enterable
+    CHECK(reached.count(202) == 1);
+}
+
 TEST_CASE("moveCost is blocked when TerrFxTable has no row for the unit's class") {
     const SpreadTable unitTypes = makeUnitTypes();
     const ScenarioMap map = makeUniformMap(3, 3);

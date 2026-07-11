@@ -197,9 +197,20 @@ public:
     static Rect buttonRect(int index, int side = 0);
     static const char* buttonHint(int index);  // nullptr for index 5 (the flag)
     // TurnDisplay's own trio (index 6-8: undo/zoom/end turn -- kButtonCount's
-    // own citation). Stage 6 Task 7 wires only this one; the rest of the
-    // strip stays inert until its own task.
+    // own citation). Stage 6 Task 7 wires end-turn; Task 8 wires undo.
     static constexpr int kEndTurnButtonIndex = 8;
+    static constexpr int kUndoButtonIndex = 6;
+
+    // Stage 6 Task 8: BattleScreen calls this whenever its UndoStack's
+    // empty() state might have changed (after a move, an undo, or a
+    // barrier-order clear() in a later task) -- orders.md §4's own
+    // "ui_DrawTurnDisplayButtons... reads g_UndoSnapshotPending directly, so
+    // the port can drive its own undo-button enable state off one boolean"
+    // citation, ported here as this one setter. Defaults to false (grey):
+    // a screen that never calls this (or hasn't yet, before its first
+    // order) shows the same "nothing to undo" state the original's own
+    // fresh-battle button does.
+    void setUndoEnabled(bool enabled) { undoEnabled_ = enabled; }
 
     // True iff this MouseDown lands on button `index` in the CURRENT side's
     // mirrored layout -- i.e. buttonRect(index, currentSide_).contains(e.x,
@@ -268,6 +279,7 @@ private:
     IndexedImage sheet_;  // SCRNPART.LBM
     const TileSet* tiles_ = nullptr;  // borrowed; see attachTileSet()
     int currentSide_ = 0;             // see setCurrentSide()
+    bool undoEnabled_ = false;        // see setUndoEnabled()
 
     // Round-3 deferred-art promotions -- see load()'s own citation.
     bool confedPortraitLoaded_ = false;

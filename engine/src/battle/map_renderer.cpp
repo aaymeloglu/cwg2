@@ -297,7 +297,8 @@ void MapRenderer::renderTerrain(IndexedFramebuffer& fb, const Camera& cam, const
     }
 }
 
-void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model) const {
+void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model,
+                              const std::unordered_map<int, int>* reachableHexes) const {
     const ScenarioMap& map = model.set.map;
     const int mapCols = map.info.xsize;
     const int mapRows = map.info.ysize;
@@ -312,6 +313,18 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             if (row < 0 || row >= mapRows) continue;
             const ScreenXY pos = hexToScreen(cam, col, row);
             const int hexId = col * 100 + row;
+
+            // Movement-range shading (Stage 6 Task 8, gameplay.md §1):
+            // drawn BEFORE the VP flag/unit layers below (matching
+            // FUN_004b7a40's own "pre-unit hex decoration" ordering) so
+            // units and the flag marker still show through/over it, the
+            // same way the original layers unit art over the terrain
+            // sweep. Every visible hex NOT a key of `reachableHexes` gets
+            // the dither overlay -- see map_renderer.h's own citation for
+            // why the set itself is the CALLER's job, not recomputed here.
+            if (reachableHexes && reachableHexes->find(hexId) == reachableHexes->end()) {
+                if (const auto shade = mapBits_->moveRangeUnreachable()) blit(fb, *shade, pos.x, pos.y);
+            }
 
             // VP/objective flag (FUN_004b7a40's "pre-unit hex decoration",
             // called before the unit loop in render_ComposeMapWindow's

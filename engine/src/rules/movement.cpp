@@ -129,6 +129,20 @@ int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const Scenari
 
     const TerrFxRow* row = terrFx.find(*terrainId, unitClass, unit.formation);
     if (!row) return kBlockedMoveCost;
+    // NEGATIVE "Move" values are real, shipped data (found running this
+    // port against the actual corpus, not RE-pinned in advance): TERRFX.TXT
+    // id 13 (River) carries Move=-50 for most infantry-shaped classes
+    // (class 2/Engineer and several artillery classes instead get 0 or a
+    // small positive value -- a sensible "can't ford a river on foot but
+    // engineers/certain classes can" split). A LITERAL negative cost would
+    // both be nonsensical as MP spend and break Dijkstra's non-negative-
+    // edge assumption (this port's own flood-fill hung indefinitely against
+    // real BULL1 data before this fix, re-improving the same hexes'
+    // distances forever through a river-hex cycle). Treated as impassable
+    // -- the only reading consistent with both the shipped data's own shape
+    // (a small set of large-magnitude negative outliers, not a smooth
+    // negative range) and ordinary tactical sense.
+    if (row->move < 0) return kBlockedMoveCost;
     return row->move;
 }
 

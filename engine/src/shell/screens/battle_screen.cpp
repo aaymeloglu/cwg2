@@ -6,6 +6,7 @@
 #include "assets/lbm.h"
 #include "gamedata/roster.h"
 #include "gamedata/spread.h"
+#include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
@@ -58,6 +59,16 @@ constexpr int kCornerBand = 20;
 // wire up yet. This fixed period is a placeholder; Task 13's fidelity pass
 // should replace it with the real Prefs-driven value.
 constexpr double kEdgeScrollPeriod = 0.15;
+
+// Stage 6 Task 8: the per-hex "slide" cadence for the move-order camera
+// animation (see BattleScreen::update's own citation on why the unit
+// sprite itself doesn't visually interpolate, only the camera pans through
+// the path). orders.md never pinned the original's own per-step timing
+// (state_ExecuteMoveOrder's per-step recenter has no associated delay/frame
+// count in the traced disassembly) -- this reuses kEdgeScrollPeriod's own
+// value as the "a modest placeholder constant" the plan's own brief allows
+// for this exact gap, rather than inventing an unrelated number.
+constexpr double kMoveStepSeconds = kEdgeScrollPeriod;
 
 std::string sideName(int side) {
     // docs/formats/scf.md "first_player side assignment": 0 = Confederate,
@@ -192,6 +203,7 @@ void BattleScreen::selectFirstPlayerUnit() {
     // future caller of noteSelection.
     if (model_.selectedUnit)
         hud_.noteSelection(model_.state.units[size_t(*model_.selectedUnit)].side, *model_.selectedUnit);
+    recomputeMoveRange();  // Stage 6 Task 8: new selection -> new shading
 }
 
 void BattleScreen::endTurn(AppContext& ctx) {
@@ -299,6 +311,75 @@ void BattleScreen::handleMapRightClick(int x, int y) {
     }
     model_.selectedUnit = occupants[nextIdx];
     hud_.noteSelection(model_.state.units[size_t(*model_.selectedUnit)].side, *model_.selectedUnit);
+    recomputeMoveRange();  // Stage 6 Task 8: new selection -> new shading
+}
+
+void BattleScreen::recomputeMoveRange() {
+    if (model_.selectedUnit &&
+        model_.state.units[size_t(*model_.selectedUnit)].side == model_.state.currentSide) {
+        moveRange_ = legalMoves(model_.state, *model_.selectedUnit, unitTypes_, model_.set.map, tileInfo_,
+                                terrFx_);
+    } else {
+        moveRange_.reset();
+    }
+}
+
+void BattleScreen::recenterCameraIfHexOutsideViewport(int hexId) {
+    if (!camera_) return;
+    const int col = HexGeometry::colOf(hexId);
+    const int row = HexGeometry::rowOf(hexId);
+    const VisibleHexRange vis = camera_->visibleHexRange();
+    if (col < vis.colLo || col > vis.colHi || row < vis.rowLo || row > vis.rowHi)
+        camera_->scrollTo(col - (Camera::kHalfSpanX / 2), row - (Camera::kHalfSpanY / 2));
+}
+
+OrderResult BattleScreen::issueMoveOrder(int toHexId) {
+    if (!model_.selectedUnit) return {false, ""};
+    const int unitIdx = *model_.selectedUnit;
+    const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
+    // Orders can only be issued for the side whose half is live (same
+    // currentSide framing as handleMapRightClick/mapHint's own citations).
+    if (sel.side != model_.state.currentSide) return {false, ""};
+
+    // A hex occupied by the enemy is an ATTACK target, not a move
+    // destination (Task 10's own left-click path, orders.md/this task's own
+    // brief: "enemy-occupied hexes NOT enterable as moves") -- left
+    // completely inert here rather than attempted and rejected.
+    const std::vector<int>& occupants = model_.state.unitsAt(toHexId);
+    if (!occupants.empty() && model_.state.units[size_t(occupants[0])].side != model_.state.currentSide)
+        return {false, ""};
+
+    // Captured BEFORE executeMove (which itself calls computeMovePath
+    // again internally) so the animation has the exact path actually
+    // walked even though executeMove's own state mutation is immediate --
+    // gameplay.md §1's "NO preview... commits immediately", the animation
+    // is a purely cosmetic replay of an already-committed order, not a
+    // deferred/queued one.
+    const std::vector<int> path =
+        computeMovePath(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_, toHexId);
+
+    const OrderResult result =
+        executeMove(model_.state, unitIdx, toHexId, unitTypes_, model_.set.map, tileInfo_, terrFx_, &undo_);
+    if (!result.ok) {
+        // orders.md "Legality": state_ValidateMoveOrder plays the "No, sir"
+        // rejection voice on ANY failure. No SFX plumbing exists in this
+        // port yet (movement.cpp's own executeMove citation covers the
+        // research) -- silent, message-strip text only.
+        hud_.setMapHint(result.reason.empty() ? "No, sir" : result.reason);
+        return result;
+    }
+
+    hud_.setUndoEnabled(!undo_.empty());
+    recomputeMoveRange();  // Stage 6 Task 8: MP just spent -> shading shrinks
+    if (!path.empty()) moveAnim_ = MoveAnimation{path, 0, 0.0};
+    return result;
+}
+
+void BattleScreen::handleMapLeftClick(int x, int y) {
+    if (!camera_) return;
+    const std::optional<HexRef> hex = pixelToHex(*camera_, x, y);
+    if (!hex || hex->col < 0 || hex->row < 0) return;
+    issueMoveOrder(hex->col * 100 + hex->row);
 }
 
 std::string BattleScreen::mapHint(int x, int y) const {
@@ -344,6 +425,11 @@ void BattleScreen::enter(AppContext& ctx) {
     assetsLoaded_ = false;
     mouseX_ = mouseY_ = -1;
     edgeScrollAccum_ = 0.0;
+    // Stage 6 Task 8: a fresh battle has no orders issued yet.
+    undo_.clear();
+    moveRange_.reset();
+    moveAnim_.reset();
+    hud_.setUndoEnabled(false);
 
     // Screens invariant: resolve against whatever palette the caller left
     // installed BEFORE the risky loads below, so a failure's showNotice()
@@ -366,11 +452,13 @@ void BattleScreen::enter(AppContext& ctx) {
         // same live palette -- see turnModalStyle_'s own citation.
         turnModalStyle_.resolve(ctx.palette.master());
 
-        // Local, not a member: TileSet::load() copies this into its own
-        // table_ (tile_set.h) rather than borrowing it, so it only needs to
-        // survive the load() call itself.
-        const TileInfoTable tileInfo = loadTileInfo(ctx.paths.spreadDir() / "TILEINFO.TXT");
-        tiles_ = TileSet::load(ctx.paths, tileInfo, model_.night);
+        // tileInfo_ is now a member too (Stage 6 Task 8: rules::moveCost/
+        // legalMoves need their own resolvable copy independent of
+        // TileSet's private internal one, which still just copies this same
+        // parse rather than borrowing it -- tile_set.h's own contract).
+        tileInfo_ = loadTileInfo(ctx.paths.spreadDir() / "TILEINFO.TXT");
+        terrFx_ = loadTerrFx(ctx.paths.spreadDir() / "TERRFX.TXT");
+        tiles_ = TileSet::load(ctx.paths, tileInfo_, model_.night);
         mods_ = ModifierCells::load(ctx.paths, model_.night);
         sprites_ = UnitSpriteSet::load(ctx.paths);
         mapBits_ = MapBitsSet::load(ctx.paths, model_.night);
@@ -522,17 +610,27 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     }
 
     // battlefield.md "Selection model": RIGHT-click selects (friendly or
-    // enemy); left-click is the Stage 6 order gesture and stays inert here
-    // except for the button strip itself. Stage 6 Task 7 wires only the
-    // "End This Turn" button (index kEndTurnButtonIndex); the rest of the
-    // strip (dig-in/rest/formation/tent/menu/undo/zoom) stays inert until
-    // its own task.
+    // enemy); left-click on the map is Stage 6's order gesture (Task 8
+    // wires movement; the button strip's own dig-in/rest/formation/tent/
+    // menu/zoom stay inert until their own tasks).
     if (e.type == UiEvent::MouseDown) {
         if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kEndTurnButtonIndex)) {
             endTurn(ctx);
             return;
         }
-        if (camera_ && e.rightButton && !hudConsumed) handleMapRightClick(e.x, e.y);
+        if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kUndoButtonIndex)) {
+            if (undo_.undoLast(model_.state)) {
+                moveAnim_.reset();  // a stale in-flight animation would reference a reverted state
+                hud_.setUndoEnabled(!undo_.empty());
+                recomputeMoveRange();
+            }
+            return;
+        }
+        if (camera_ && e.rightButton && !hudConsumed) {
+            handleMapRightClick(e.x, e.y);
+            return;
+        }
+        if (camera_ && !e.rightButton && !hudConsumed) handleMapLeftClick(e.x, e.y);
         return;
     }
 
@@ -582,6 +680,29 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
 
 void BattleScreen::update(AppContext&, double dtSeconds) {
     if (turnModal_ || !camera_) return;
+
+    // Stage 6 Task 8: the move-order camera animation, while one is in
+    // flight, takes over from edge-scroll for this frame (a player's mouse
+    // sitting at a screen edge shouldn't fight the order's own camera pans
+    // mid-move). The order's STATE mutation already happened synchronously
+    // at click time (gameplay.md §1: "commits immediately") -- this only
+    // plays the camera through the path the unit actually walked, exactly
+    // orders.md's own per-step "did the unit just leave the viewport" gate.
+    // NOTE: the unit SPRITE itself does not visually slide hex-by-hex here
+    // (MapRenderer draws from BattleState's already-final position) -- a
+    // documented simplification given this engine has no per-unit sprite-
+    // interpolation state yet; the camera-follow is the externally-visible
+    // cue this reproduces, per issueMoveOrder's own citation.
+    if (moveAnim_) {
+        moveAnim_->elapsed += dtSeconds;
+        while (moveAnim_->elapsed >= kMoveStepSeconds && moveAnim_->step < moveAnim_->path.size()) {
+            moveAnim_->elapsed -= kMoveStepSeconds;
+            recenterCameraIfHexOutsideViewport(moveAnim_->path[moveAnim_->step]);
+            ++moveAnim_->step;
+        }
+        if (moveAnim_->step >= moveAnim_->path.size()) moveAnim_.reset();
+        return;
+    }
 
     // input_EdgeScrollTick (004d2eb0): the SAME direction space as
     // input_ScrollMapView (see handleEvent's citation above), derived here
@@ -641,7 +762,11 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         // shard chased so far, so this is matched to the capture rather than
         // a further decompile hop.
         renderer_->renderTerrain(fb, *camera_, model_, ctx.menuFont.get());
-        renderer_->renderUnits(fb, *camera_, model_);
+        // Stage 6 Task 8: moveRange_ (nullopt when no own-side unit is
+        // selected -- recomputeMoveRange's own citation) drives the
+        // movement-range shading overlay; render() only reads the cache,
+        // never recomputes it.
+        renderer_->renderUnits(fb, *camera_, model_, moveRange_ ? &*moveRange_ : nullptr);
     }
 
     // Task 11: the real HUD -- needs a live camera for the minimap's

@@ -716,6 +716,44 @@ TEST_CASE("renderUnits: VP flag marker draws at its hex in the owning side's art
     REQUIRE(fb.pixel(p11.x + 4, p11.y + 4) == 8);
 }
 
+TEST_CASE("renderUnits: movement-range shading draws over hexes absent from reachableHexes, "
+         "and is skipped entirely when reachableHexes is nullptr") {
+    IndexedImage mapBitsSheet = blankSheet(640, 480);
+    // MapBitsSet::moveRangeUnreachable() -> cellX=0,cellY=7 -> rect(0,420,70,60).
+    mapBitsSheet.pixels[424 * 640 + 4] = 9;
+    MapBitsSet mapBits = MapBitsSet::forTest(std::move(mapBitsSheet));
+    UnitChromeSet chrome = blankChrome();
+    UnitSpriteSet sprites = blankUnitSprites();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    ScenarioSet set = makeRosterSet({});
+    BattleModel model{std::move(set)};
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+
+    // Hexes (1,0)/(1,1) -- the same pair the VP-flag test above uses,
+    // proven to land on-screen (avoiding hex(0,0)'s off-screen kOriginBias
+    // clip at this camera/scroll setup).
+    const std::unordered_map<int, int> reachable = {{1 * 100 + 0, 0}};  // only hex(1,0) reachable
+    IndexedFramebuffer fbShaded;
+    fbShaded.clear(0);
+    renderer.renderUnits(fbShaded, cam, model, &reachable);
+
+    const ScreenXY p10 = hexToScreen(cam, 1, 0);  // reachable -- no shade
+    const ScreenXY p11 = hexToScreen(cam, 1, 1);  // not reachable -- shaded
+    CHECK(fbShaded.pixel(p10.x + 4, p10.y + 4) == 0);
+    CHECK(fbShaded.pixel(p11.x + 4, p11.y + 4) == 9);
+
+    IndexedFramebuffer fbNoSelection;
+    fbNoSelection.clear(0);
+    renderer.renderUnits(fbNoSelection, cam, model, nullptr);
+    CHECK(fbNoSelection.pixel(p11.x + 4, p11.y + 4) == 0);  // nullptr -- no shading at all
+}
+
 TEST_CASE("renderUnits: strength tier — men below the type threshold picks tier 1/2 cell") {
     std::vector<IndexedImage> sheets;
     for (int i = 0; i < 8; ++i) sheets.push_back(blankSheet(640, 480));

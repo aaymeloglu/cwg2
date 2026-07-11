@@ -47,6 +47,7 @@ using cwg2::GameDataPaths;
 using cwg2::GamePhase;
 using cwg2::IndexedFramebuffer;
 using cwg2::MusicPlayer;
+using cwg2::OrderResult;
 using cwg2::ScenarioSet;
 using cwg2::Screen;
 using cwg2::ScreenManager;
@@ -148,6 +149,24 @@ std::optional<std::pair<int, int>> resolveScrollArg(int argc, char** argv) {
     return std::nullopt;
 }
 
+// --move col,row: dev-only override for --screenshot mode (Stage 6 Task 8's
+// own self-verification need, same class/parsing shape as --scroll) --
+// drives the selected unit's move order through BattleScreen::devIssueMove
+// (the SAME rules::executeMove path a real left-click uses) before the dump,
+// so a fidelity pass can diff a before/after screenshot pair headlessly.
+// nullopt if not given or malformed.
+std::optional<std::pair<int, int>> resolveMoveArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--move") != 0 || i + 1 >= argc) continue;
+        const std::string arg = argv[i + 1];
+        const size_t comma = arg.find(',');
+        if (comma == std::string::npos) return std::nullopt;
+        return std::make_pair(std::atoi(arg.substr(0, comma).c_str()),
+                              std::atoi(arg.substr(comma + 1).c_str()));
+    }
+    return std::nullopt;
+}
+
 // Dumps fb through the master palette as a binary PPM (P6) -- no SDL surface
 // needed, so --screenshot mode never has to touch SDL at all (see its own
 // call site: the whole point is running in environments with no real display,
@@ -177,7 +196,8 @@ void writePpm(const IndexedFramebuffer& fb, const std::string& path) {
 // self-check, or an agent's own fidelity-review loop) without ever opening a
 // window.
 int runScreenshotMode(const fs::path& root, BattleModel model, const std::string& outPath,
-                      std::optional<std::pair<int, int>> scroll = std::nullopt, int endTurns = 0) {
+                      std::optional<std::pair<int, int>> scroll = std::nullopt, int endTurns = 0,
+                      std::optional<std::pair<int, int>> move = std::nullopt) {
     AppContext ctx;
     ctx.paths = GameDataPaths{root};
 
@@ -219,6 +239,17 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
             auto* battle = dynamic_cast<BattleScreen*>(screens.current());
             if (!battle || !battle->turnModalOpen()) break;
             screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+        }
+    }
+
+    // --move dev override (Stage 6 Task 8): drives one move order through
+    // the SAME path a real left-click uses, before --scroll (below) so
+    // --scroll can still win as the final camera override for debugging.
+    if (move) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current())) {
+            const OrderResult r = battle->devIssueMove(move->first, move->second);
+            std::fprintf(stderr, "--move %d,%d: %s%s%s\n", move->first, move->second,
+                        r.ok ? "ok" : "rejected", r.reason.empty() ? "" : " -- ", r.reason.c_str());
         }
     }
 
@@ -370,7 +401,8 @@ int main(int argc, char** argv) {
         }
         try {
             return runScreenshotMode(root, std::move(*pendingBattle), screenshotPath,
-                                     resolveScrollArg(argc, argv), resolveEndTurnArg(argc, argv));
+                                     resolveScrollArg(argc, argv), resolveEndTurnArg(argc, argv),
+                                     resolveMoveArg(argc, argv));
         } catch (const std::exception& e) {
             std::fprintf(stderr, "fatal: %s\n", e.what());
             return 1;

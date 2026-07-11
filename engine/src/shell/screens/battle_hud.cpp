@@ -430,6 +430,26 @@ Rect clampInside(const Rect& outer, Rect r) {
     return r;
 }
 
+// Stage 6 Task 8: a "greyed" overlay for the undo button when
+// UndoStack::empty(). No baked disabled-state art exists for SCRNPART.LBM's
+// pre-composed button-strip row (unlike the widget-style dialogs' own
+// ctx.style.drawButtonFace(enabled=false) path -- this HUD strip is a
+// straight sub-blit of the sheet, with no per-button state overlay
+// mechanism to hook), and orders.md's own citation only pins the ORIGINAL's
+// behavior at the boolean level ("the button greys"), not the exact pixel
+// treatment. This punches every other pixel of the button's rect to
+// framebuffer index 0 (background) -- a modest, honestly-labeled
+// placeholder dim effect, not a pinned recreation of the original's own
+// greyed art; Task 15's fidelity pass should replace it if the oracle
+// capture pins the real look.
+void drawDisabledStipple(IndexedFramebuffer& fb, const Rect& r) {
+    const int y0 = std::max(0, r.y), y1 = std::min(IndexedFramebuffer::kHeight, r.y + r.h);
+    const int x0 = std::max(0, r.x), x1 = std::min(IndexedFramebuffer::kWidth, r.x + r.w);
+    for (int y = y0; y < y1; ++y) {
+        for (int x = x0 + ((x0 + y) & 1); x < x1; x += 2) fb.putPixel(x, y, 0);
+    }
+}
+
 }  // namespace
 
 void BattleHud::load(const GameDataPaths& paths, bool night) {
@@ -644,6 +664,11 @@ void BattleHud::drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb) const {
         blitImageRect(fb, sheet_, kBbGroupSrc.x, kBbGroupSrc.y, kBbGroupSrc.w, kBbGroupSrc.h, bbDestX,
                      kButtonStripY);
     }
+
+    // Stage 6 Task 8: undo button greys out when UndoStack::empty() --
+    // see setUndoEnabled's own citation and drawDisabledStipple's honest
+    // placeholder-visual caveat.
+    if (!undoEnabled_) drawDisabledStipple(fb, buttonRect(kUndoButtonIndex, currentSide_));
 
     const FontAtlas* nameFont = ctx.menuFont.get();    // gold-ink names/message (FONTS.LBM kMenuFontSpec)
     // Fidelity fix, live-session finding #4 (gold-ink half -- see

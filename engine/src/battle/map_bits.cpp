@@ -43,4 +43,9 @@ std::optional<CellRef> MapBitsSet::orgMarkerSelected() const {
     return gridCell(sheet_.get(), 4, 7, HexGeometry::kCellW, HexGeometry::kCellH);
 }
 
+std::optional<CellRef> MapBitsSet::moveRangeUnreachable() const {
+    if (!sheet_) return std::nullopt;
+    return gridCell(sheet_.get(), 0, 7, HexGeometry::kCellW, HexGeometry::kCellH);
+}
+
 }  // namespace cwg2
