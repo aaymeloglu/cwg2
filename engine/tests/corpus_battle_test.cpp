@@ -11,6 +11,7 @@
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/tileinfo.h"
+#include "rules/battle_state.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
@@ -127,4 +128,58 @@ TEST_CASE("corpus: every scenario full-loads with roster, placement, and tiles",
     CHECK(hexOutOfBounds == 0);
     CHECK(unresolvedTileId == 0);
     CHECK(unresolvedOverlayId == 0);
+}
+
+TEST_CASE("corpus: buildBattleState over every scenario -- no throw, counts, stat ranges (Stage 6 Task 5)",
+         "[corpus]") {
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const auto list = listScenarios(paths);
+    REQUIRE(list.entries.size() == 213);
+    REQUIRE(list.problems.empty());
+
+    static constexpr int kOffBoard = 99999;
+    // udt.md's corpus-wide col 7-11 ranges are individually tighter (e.g.
+    // col 9 is 4-99, col 10 is 50-88), but those figures come from a Stage 3
+    // statistical pass, not a guaranteed per-scenario bound; this test uses
+    // the plan's own "[0,100]-ish" blanket bound (Read_Arm.wri: these are
+    // percentage-shaped stats) rather than assert a tighter figure udt.md
+    // itself doesn't claim is exhaustive.
+    static constexpr int kStatLo = 0, kStatHi = 100;
+
+    size_t buildFailures = 0, countMismatches = 0, statOutOfRange = 0;
+    for (const auto& e : list.entries) {
+        INFO(e.manifestPath.string());
+        try {
+            const ScenarioSet set = loadScenarioSet(paths, e.manifestPath);
+            const BattleState st = buildBattleState(set);
+
+            size_t expectedPlaced = 0;
+            for (const auto& u : set.roster.units)
+                if (u.hexId != kOffBoard && u.arrivalTurn == 0) ++expectedPlaced;
+            if (st.units.size() != expectedPlaced) ++countMismatches;
+
+            for (const auto& u : st.units) {
+                if (u.stat7 < kStatLo || u.stat7 > kStatHi || u.stat8 < kStatLo || u.stat8 > kStatHi ||
+                    u.stat9 < kStatLo || u.stat9 > kStatHi || u.stat10 < kStatLo || u.stat10 > kStatHi ||
+                    u.stat11 < kStatLo || u.stat11 > kStatHi) {
+                    INFO("unit rosterIndex " + std::to_string(u.rosterIndex));
+                    ++statOutOfRange;
+                }
+            }
+            // supplyPool: orders.md §3c pins the draw-down mechanism but not
+            // an initial-value source column -- buildBattleState leaves it
+            // zero-initialized (battle_state.h's own citation), so the only
+            // corpus-provable fact is that this build-time placeholder never
+            // silently changes.
+            CHECK(st.supplyPool == std::array<int, 2>{0, 0});
+        } catch (const std::exception& ex) {
+            INFO(ex.what());
+            ++buildFailures;
+        }
+    }
+    CHECK(buildFailures == 0);
+    CHECK(countMismatches == 0);
+    CHECK(statOutOfRange == 0);
 }

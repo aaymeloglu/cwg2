@@ -35,6 +35,13 @@ target_include_directories(cwg2_gamedata PUBLIC src)
 target_compile_options(cwg2_gamedata PRIVATE -Wall -Wextra)
 target_link_libraries(cwg2_gamedata PUBLIC cwg2_assets)
 
+add_library(cwg2_rules src/rules/battle_state.cpp)
+target_include_directories(cwg2_rules PUBLIC src)
+target_compile_options(cwg2_rules PRIVATE -Wall -Wextra)
+# Pure game logic, no render/SDL/ui dependency (spec §Architecture) -- gamedata
+# is the only thing it copies from.
+target_link_libraries(cwg2_rules PUBLIC cwg2_gamedata)
+
 add_library(cwg2_render src/render/blit.cpp src/render/palette.cpp)
 target_include_directories(cwg2_render PUBLIC src)
 target_compile_options(cwg2_render PRIVATE -Wall -Wextra)
@@ -48,7 +55,7 @@ target_link_libraries(cwg2_ui PUBLIC cwg2_render)
 add_library(cwg2_battle src/battle/hex_geometry.cpp src/battle/camera.cpp src/battle/tile_set.cpp src/battle/modifier_cells.cpp src/battle/map_renderer.cpp src/battle/unit_sprites.cpp src/battle/map_bits.cpp)
 target_include_directories(cwg2_battle PUBLIC src)
 target_compile_options(cwg2_battle PRIVATE -Wall -Wextra)
-target_link_libraries(cwg2_battle PUBLIC cwg2_render cwg2_gamedata cwg2_ui)
+target_link_libraries(cwg2_battle PUBLIC cwg2_render cwg2_gamedata cwg2_ui cwg2_rules)
 
 add_library(cwg2_sdl src/platform/audio_output.cpp)
 target_include_directories(cwg2_sdl PUBLIC src)
@@ -58,7 +65,7 @@ target_link_libraries(cwg2_sdl PUBLIC SDL2::SDL2)
 add_library(cwg2_shell src/shell/screen_manager.cpp src/shell/music_player.cpp src/shell/notice.cpp src/shell/prefs.cpp src/shell/smk_player.cpp src/shell/input_util.cpp src/shell/screens/intro_screen.cpp src/shell/screens/credits_screen.cpp src/shell/screens/main_menu_screen.cpp src/shell/screens/select_common.cpp src/shell/screens/list_skins.cpp src/shell/screens/scenario_select_screen.cpp src/shell/screens/campaign_select_screen.cpp src/shell/screens/options_screen.cpp src/shell/screens/load_save_screen.cpp src/shell/screens/battle_screen.cpp src/shell/screens/battle_hud.cpp src/shell/screens/briefing_screen.cpp)
 target_include_directories(cwg2_shell PUBLIC src)
 target_compile_options(cwg2_shell PRIVATE -Wall -Wextra)
-target_link_libraries(cwg2_shell PUBLIC cwg2_ui cwg2_gamedata cwg2_sdl cwg2_battle)
+target_link_libraries(cwg2_shell PUBLIC cwg2_ui cwg2_gamedata cwg2_sdl cwg2_battle cwg2_rules)
 
 add_executable(cwg2 src/main.cpp)
 target_compile_options(cwg2 PRIVATE -Wall -Wextra)
@@ -85,7 +92,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(Catch2)
 
 enable_testing()
-add_executable(cwg2_tests tests/sanity_test.cpp tests/framebuffer_test.cpp tests/wav_test.cpp tests/lbm_test.cpp tests/corpus_test.cpp tests/table_test.cpp tests/ini_test.cpp tests/pcx_test.cpp tests/gamedata_test.cpp tests/corpus_gamedata_test.cpp tests/game_set_test.cpp tests/roster_resolve_test.cpp tests/blit_test.cpp tests/palette_test.cpp tests/font_atlas_test.cpp tests/dialog_units_test.cpp tests/widget_test.cpp tests/win95_style_test.cpp tests/wood_style_test.cpp tests/button_test.cpp tests/scrollbar_test.cpp tests/listbox_test.cpp tests/list_skins_test.cpp tests/editbox_test.cpp tests/combobox_test.cpp tests/radio_checkbox_test.cpp tests/cursor_test.cpp tests/screen_manager_test.cpp tests/music_player_test.cpp tests/smk_player_test.cpp tests/smk_video_test.cpp tests/input_util_test.cpp tests/credits_test.cpp tests/main_menu_test.cpp tests/scenario_select_test.cpp tests/campaign_select_test.cpp tests/prefs_test.cpp tests/options_screen_test.cpp tests/load_save_screen_test.cpp tests/notice_test.cpp tests/tileinfo_test.cpp tests/corpus_battle_test.cpp tests/parse_util_test.cpp tests/hex_geometry_test.cpp tests/camera_test.cpp tests/tile_set_test.cpp tests/map_renderer_test.cpp tests/unit_sprites_test.cpp tests/map_bits_test.cpp tests/battle_screen_test.cpp tests/battle_hud_test.cpp tests/briefing_screen_test.cpp)
+add_executable(cwg2_tests tests/sanity_test.cpp tests/framebuffer_test.cpp tests/wav_test.cpp tests/lbm_test.cpp tests/corpus_test.cpp tests/table_test.cpp tests/ini_test.cpp tests/pcx_test.cpp tests/gamedata_test.cpp tests/corpus_gamedata_test.cpp tests/game_set_test.cpp tests/roster_resolve_test.cpp tests/blit_test.cpp tests/palette_test.cpp tests/font_atlas_test.cpp tests/dialog_units_test.cpp tests/widget_test.cpp tests/win95_style_test.cpp tests/wood_style_test.cpp tests/button_test.cpp tests/scrollbar_test.cpp tests/listbox_test.cpp tests/list_skins_test.cpp tests/editbox_test.cpp tests/combobox_test.cpp tests/radio_checkbox_test.cpp tests/cursor_test.cpp tests/screen_manager_test.cpp tests/music_player_test.cpp tests/smk_player_test.cpp tests/smk_video_test.cpp tests/input_util_test.cpp tests/credits_test.cpp tests/main_menu_test.cpp tests/scenario_select_test.cpp tests/campaign_select_test.cpp tests/prefs_test.cpp tests/options_screen_test.cpp tests/load_save_screen_test.cpp tests/notice_test.cpp tests/tileinfo_test.cpp tests/corpus_battle_test.cpp tests/parse_util_test.cpp tests/hex_geometry_test.cpp tests/camera_test.cpp tests/tile_set_test.cpp tests/map_renderer_test.cpp tests/unit_sprites_test.cpp tests/map_bits_test.cpp tests/battle_screen_test.cpp tests/battle_hud_test.cpp tests/briefing_screen_test.cpp tests/battle_state_test.cpp)
 # cwg2_shell is the top-level lib the shell tests need; it PUBLIC-links cwg2_ui
 # (which pulls cwg2_render) and cwg2_gamedata, both over cwg2_assets/cwg2_platform,
 # plus cwg2_sdl. Naming it alone (with Catch2) keeps ld from warning about

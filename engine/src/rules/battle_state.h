@@ -1,0 +1,231 @@
+#pragma once
+
+#include <array>
+#include <unordered_map>
+#include <vector>
+
+#include "gamedata/game_set.h"
+
+namespace cwg2 {
+
+// One placed/battle-live unit, mirroring the ROSTER record's live fields —
+// NOT the on-board Cwg2UnitBattleRec (0xc8) the original plan's pre-dyntrace
+// framing assumed. combat.md's "Dyntrace 2026-07-11" section proved the
+// on-board struct is dead for combat resolution in a real battle: the DRL/
+// combatrl.c engine reads/writes Cwg2UnitRosterRec (g_UnitDataTable, 0xf8)
+// directly, at the offsets cited per field below. gamedata/roster.h's
+// UnitRecord stays the immutable parse layer; this is rules/'s own mutable
+// copy, built once by buildBattleState.
+struct BattleUnit {
+    // Back-reference into the ScenarioSet::roster.units this unit was built
+    // from — display-only strings (name, org path) and the unit's own .UDT
+    // id stay on the roster; rules/ never re-derives them (Task 6 reads both
+    // BattleUnit and roster[rosterIndex] side by side).
+    int rosterIndex = -1;
+
+    // +0xb4 (udt.md field 19, already a typed UnitRecord::side column).
+    // 0 = Confederate, 1 = Union.
+    int side = 0;
+
+    // The five-stat cluster, .UDT cols 7-11 -> roster +0x74/+0x78/+0x7c/
+    // [+0x80 gap, confirmed NOT part of the cluster]/+0x84/+0x88 (combat.md
+    // "Dyntrace 2026-07-11" roster live-field map, 43/43 or 42/43
+    // dump-verified per column). WHICH of experience/quality/health/
+    // organization/morale each column positionally is stays OPEN (udt.md) —
+    // named stat7..stat11, not guessed semantic names, per the standing
+    // "do not invent" rule until a future pass pins the order.
+    int stat7 = 0;   // +0x74, .UDT col 7
+    int stat8 = 0;   // +0x78, .UDT col 8
+    int stat9 = 0;   // +0x7c, .UDT col 9
+    int stat10 = 0;  // +0x84, .UDT col 10
+    int stat11 = 0;  // +0x88, .UDT col 11
+
+    // +0x8c (udt.md field 12, already a typed UnitRecord::hexId column):
+    // column*100+row, 99999 = off-board. +0x90/+0x94 are just a cached
+    // decode of this same value (col=hexId/100, row=hexId%100) — the port
+    // decodes on demand rather than mirroring the redundant cache fields.
+    int hexId = 0;
+
+    // +0x9c: supply count (SP). combat.md's Dyntrace section upgrades this
+    // from the previously-bare "+0x9c gate" (unit+0x9c==0 -> "Out of
+    // supply") to a genuine small-integer count, initial value sourced from
+    // .UDT col 14 (udt.md field 14/`u14`, "record +0x9c" — never promoted to
+    // a typed UnitRecord column since no consumer was known before this
+    // stage's dyntrace).
+    int supply = 0;
+
+    // +0xa0 (udt.md "movement points — resolved", already a typed
+    // UnitRecord::movePoints column). Current MP pool, replenished from
+    // UNITTYPE.TXT at every half-start (orders.md §5b).
+    int mp = 0;
+
+    // +0xb0 (orders.md §3b: unk_0x9c+0x14 == +0xb0), a 2-way boolean:
+    // infantry line/march or cavalry mounted/dismounted. No .UDT source
+    // column is pinned for the INITIAL value (orders.md traces the ORDER
+    // WRITER, not a load-time source); the one dyntrace dump pair that
+    // observed this field only ever recorded 0->1 transitions during play,
+    // never a nonzero baseline, so buildBattleState defaults every unit to
+    // 0 (line/dismounted) at battle start. Flagged, not guessed — a future
+    // corpus/oracle pass should confirm no scenario ships a
+    // pre-toggled unit.
+    int formation = 0;
+
+    // +0xb8/+0xbc (udt.md's "Runtime offset note", combat.md's Dyntrace
+    // section): the third-flip-settled pair. origMen is the static starting
+    // strength (+0xb8, UnitRecord::origMen); men is the current, mutable
+    // strength (+0xbc, UnitRecord::men) — men is what casualties decrement.
+    int origMen = 0;
+    int men = 0;
+
+    // +0xd0 (combat.md "DRL data-plumbing hazard" + Dyntrace section,
+    // dynamically confirmed: Boone's Sharpshooters 1->0 across a successful
+    // attack). Sourced the same way Stage 5's map_renderer.cpp already
+    // reads it for the shovel marker (kDugInFlagsField, raw field 26) — a
+    // TENTATIVE column identification (evidence-grounded, not corpus-join
+    // confirmed), reused here rather than re-guessed, per the project's DRY
+    // directive.
+    bool dugIn = false;
+
+    // Persistent multi-turn "broke and is running for the map edge" state
+    // (gameplay.md §13). combat.md's Task 3 pass searched for the storage
+    // bit and came up BOUNDED DEAD END ("FLEE mode... persistent multi-turn
+    // state not located") — no roster offset is pinned. Always false at
+    // build time (a fresh battle has no fleeing units); Task 7/10 own
+    // setting and consuming it once the original's storage bit is found or
+    // the port settles on its own tracking scheme.
+    bool fleeing = false;
+
+    // "Has fired this half" (combat.md CR 0xf sets the ON-BOARD struct's
+    // flags|=4; the roster side lives somewhere inside the +0xf0 status-flag
+    // bitfield orders.md §5b's half-start reset clears in bulk
+    // (`+0xf0 &= 0xffffd75e`) without isolating fired's own bit). Always
+    // false at build time — every unit starts a fresh battle before any
+    // half-start reset, which is exactly the reset's own postcondition for
+    // this flag. Task 10 sets it on attack, Task 7's TurnController clears
+    // it at half-start.
+    bool fired = false;
+
+    // Resolved cross-reference indices (Roster::weaponIndex/leaderIndex/
+    // unitTypeIndex — the exact resolution game_set.h already exposes for
+    // UnitRecord; -1 = unresolved, same convention). Stored once here so
+    // combat/movement/fire-estimate math doesn't re-search the roster's
+    // join tables on every read.
+    int weaponIdx = -1;
+    int leaderIdx = -1;
+    int unitTypeIdx = -1;
+};
+
+// Per-side (0=Confederate, 1=Union) cumulative battle-loss accumulators.
+// combat.md "Where losses go" documents four distinct global sets; set 1
+// (g_AttackerCasualties/g_DefenderCasualties) is per-attack ROLE scratch,
+// not a per-side battle total, and belongs to Task 10's CombatContext, not
+// here. Sets 2-4 below are the per-side, battle-cumulative totals the
+// after-action report reads (state.md's report data-source table).
+struct LossTotals {
+    // Set 2: killed/wounded sub-totals, exact 6-way split formula pinned in
+    // combat.md "Killed-vs-wounded split". Confederate globals
+    // _DAT_005e1754(killed)/_DAT_005f413c(wounded); Union
+    // _DAT_005e1758(killed)/_DAT_005f4140(wounded).
+    std::array<int, 2> killed{};
+    std::array<int, 2> wounded{};
+
+    // Set 3: per-side "units wiped out" tally, ALSO catches a defender's
+    // surrendered strength (combat.md: "surrender is bookkept as a form of
+    // elimination, not a fourth counter"). _DAT_005f4184 Confederate,
+    // _DAT_005f4188 Union.
+    std::array<int, 2> eliminated{};
+
+    // Set 4: desertion tally, distinct from set 3's surrender bucket even
+    // though both share one trigger function (combat.md "Surrender &
+    // desertion"). _DAT_005e066c Confederate, _DAT_005e0670 Union.
+    std::array<int, 2> deserted{};
+
+    // combat_CheckForAndReplaceLeader's per-side leader-casualty tally
+    // (_DAT_005f416c Confederate, _DAT_005f4174 Union) — ONE accumulator
+    // per side covering BOTH the dead (<=0) and badly-wounded (1-40) health
+    // bands combined (combat.md "Leader replacement"). state.md's report
+    // data-source table lists separate "Leaders Killed"/"Leaders Wounded"
+    // rows as CONFIRMED against this same pair, but combat.md's own
+    // description only supports one combined tally — flagged as a
+    // between-notes contradiction for the spec reviewer/Task 13, not
+    // resolved by inventing a killed/wounded split here.
+    std::array<int, 2> leadersLost{};
+
+    // "Supply Captured" / "Weapon Cost Captured" report rows — state.md's
+    // Task 4 pass explicitly could NOT locate either accumulator's writer
+    // ("Supply Captured / Weapon Cost Captured | NOT LOCATED"). Zero-
+    // initialized placeholders so the report screen (Task 13) has a slot to
+    // read once a future RE pass finds the source; not wired by any Stage 6
+    // task before then.
+    std::array<int, 2> supplyCaptured{};
+    std::array<int, 2> weaponCostCaptured{};
+};
+
+// The single mutable authority for a battle in progress. Built once by
+// buildBattleState from an immutable ScenarioSet; combat/movement/turn code
+// (Tasks 7-12) operate on it directly. gamedata/ stays a pure parsing layer
+// (spec §Decisions 6) — nothing here is written back to ScenarioSet/UnitRecord.
+struct BattleState {
+    // On-board units at battle start, roster file order preserved (the
+    // dyntrace lesson: roster index != id-1000, so order is the only stable
+    // handle). Placement gate: hexId != 99999 && arrivalTurn == 0, the same
+    // gate game_set.h's Placement already uses for Stage 5 rendering.
+    std::vector<BattleUnit> units;
+
+    // Units with arrivalTurn > 0: pre-built BattleUnits (all stat/side/men
+    // fields populated via the same conversion buildBattleState uses for
+    // units[]) that Task 7's TurnController moves into `units` once their
+    // arrivalTurn is reached, per state_ArriveReinforcements's roster-side
+    // mechanism (orders.md §5c's CORRECTED/SCOPED note — NOT the on-board
+    // state_PlaceDueReinforcements twin).
+    std::vector<BattleUnit> pendingReinforcements;
+
+    // 0 = Confederate, 1 = Union. Confederate opens (orders.md §5a:
+    // g_CurrentTurn/g_CurrentPlayer both flip in the SAME branch that
+    // starts side 0's half).
+    int currentSide = 0;
+    int turn = 1;
+
+    // VP/objective-hex ownership, hexId -> capturing side. Mirrors
+    // battle/battle_model.h's existing app-level `vpHexOwner` placeholder
+    // (Stage 5); Task 12 replaces that placeholder with this field wholesale
+    // once VP capture is live state.
+    std::unordered_map<int, int> vpOwner;
+
+    // g_SupplyPoolConfederate/g_SupplyPoolUnion (orders.md §3c), indexed by
+    // side. Initial pool value is scenario-sourced; orders.md's own pass
+    // left the exact source column OPEN (only the draw-down mechanism is
+    // pinned) — Task 7/8.5 initializes this from whatever pin lands before
+    // wiring the resupply orders; zero here is a build-time placeholder,
+    // not a claim about the original's starting pool.
+    std::array<int, 2> supplyPool{};
+
+    LossTotals losses;
+
+    // Roster-order-stable index into `units` for every unit occupying
+    // `hexId`, mirroring game_set.h's Placement::unitsAt contract (Stage 5's
+    // stack-cycling consumers, Task 6, read this the same way). Empty
+    // (never null) when no unit occupies the hex.
+    const std::vector<int>& unitsAt(int hexId) const;
+
+private:
+    friend BattleState buildBattleState(const ScenarioSet& set);
+    std::unordered_map<int, std::vector<int>> unitsByHex_;
+};
+
+// Builds a BattleState from an immutable ScenarioSet: copies placed units
+// (hexId != 99999 && arrivalTurn == 0) into `units` in roster file order,
+// reinforcements (arrivalTurn > 0) into `pendingReinforcements`, and units
+// that are neither (permanently off-board, arrivalTurn == 0) into neither —
+// the same three-way split game_set.h's Placement doc comment already
+// documents for Stage 5 rendering. Enforces the LOAD-time stacking cap
+// (00405ff0's "Too many units per hex" — orders.md: a load-time
+// scenario-authoring check, distinct from the runtime reachability gate):
+// a third at-start unit sharing a hex with two already-placed units throws
+// std::runtime_error naming the hex and the offending unit ids. Never
+// triggered by the shipped corpus (corpus_battle_test.cpp), matching
+// orders.md's framing that this guards malformed/hand-edited scenarios, not
+// anything the shipped 213 ever author.
+BattleState buildBattleState(const ScenarioSet& set);
+
+}  // namespace cwg2
