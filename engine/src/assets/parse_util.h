@@ -2,6 +2,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace cwg2 {
 
@@ -23,5 +24,15 @@ int parseIntLenient(std::string_view s);
 // ASCII case-insensitive equality — replaces ini keyEquals / spread
 // headerEquals / game_set extension folding.
 bool equalsIgnoreCase(std::string_view a, std::string_view b);
+
+// Best-effort read of one column from a raw tabular row (e.g.
+// UnitRecord::raw): `raw` is corpus-sized in real data (35 columns for
+// .UDT), but a synthetic test fixture is free to supply fewer — an
+// out-of-range `index` degrades to `fallback` rather than throwing, on top
+// of parseIntLenient's own junk tolerance. Hoisted from battle/
+// map_renderer.cpp and rules/battle_state.cpp, which both carried a
+// byte-identical copy for reading raw .UDT columns that aren't (yet)
+// promoted to typed struct fields.
+int rawIntAt(const std::vector<std::string>& raw, size_t index, int fallback);
 
 }  // namespace cwg2

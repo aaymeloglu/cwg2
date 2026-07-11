@@ -212,6 +212,17 @@ struct BattleState {
 
 private:
     friend BattleState buildBattleState(const ScenarioSet& set);
+
+    // Built once by buildBattleState alongside `units` and never touched
+    // again by anything in this file — there is NO update path yet, BY
+    // DESIGN, even though BattleState (unlike game_set.h's build-once,
+    // read-only Placement) is the mutable authority for a battle in
+    // progress. Task 8 (movement) owns adding the mutation seam: a
+    // moveUnit/addUnit-shaped member that updates `units` and
+    // `unitsByHex_` together, so the two never drift apart. Do NOT make
+    // this map public or friend a new function to unblock mutation from
+    // outside battle_state.cpp before then — the seam is what keeps the
+    // hex-index invariant in exactly one place.
     std::unordered_map<int, std::vector<int>> unitsByHex_;
 };
 

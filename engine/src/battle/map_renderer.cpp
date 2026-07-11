@@ -44,16 +44,6 @@ constexpr size_t kDugInFlagsField = 26;
 constexpr int kLabelXOffset = 3;
 constexpr int kLabelYOffset = 13 + 3;
 
-// Best-effort read of a raw .UDT field a test/caller may not have populated
-// (UnitRecord::raw is corpus-sized at 35 in real data, but a synthetic
-// fixture is free to supply fewer) — out-of-range degrades to `fallback`
-// rather than throwing, the same tolerance parseIntLenient already applies
-// to junk within a field.
-int rawIntAt(const std::vector<std::string>& raw, size_t index, int fallback) {
-    if (index >= raw.size()) return fallback;
-    return parseIntLenient(raw[index]);
-}
-
 void blit(IndexedFramebuffer& fb, const CellRef& cell, int x, int y) {
     blitImageRect(fb, *cell.sheet, cell.srcX, cell.srcY, cell.w, cell.h, x, y, /*colorKey0=*/true);
 }

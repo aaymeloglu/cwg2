@@ -10,19 +10,8 @@ namespace {
 
 constexpr int kOffBoard = 99999;  // .UDT field 12 sentinel (udt.md), same as Placement's
 
-// Best-effort read of a raw .UDT field: UnitRecord::raw is corpus-sized at 35
-// in real data, but a synthetic test fixture is free to supply fewer columns
-// -- out-of-range degrades to `fallback` rather than throwing. Mirrors
-// battle/map_renderer.cpp's identical rawIntAt (can't reuse it directly:
-// rules/ must not depend on battle/, cwg2_rules links PUBLIC cwg2_gamedata
-// only -- see this file's "no render/SDL/ui" layering rule).
-int rawIntAt(const std::vector<std::string>& raw, size_t index, int fallback) {
-    if (index >= raw.size()) return fallback;
-    return parseIntLenient(raw[index]);
-}
-
-// UnitRecord::raw indices buildBattleState reads directly (none is yet a
-// typed roster.h column):
+// UnitRecord::raw indices buildBattleState reads directly via
+// assets/parse_util.h's rawIntAt (none is yet a typed roster.h column):
 //  - 9/10/11 complete the five-stat cluster (cols 7/8 are already typed as
 //    UnitRecord::u7/u8) -- roster +0x7c/+0x84/+0x88, combat.md "Dyntrace
 //    2026-07-11".
