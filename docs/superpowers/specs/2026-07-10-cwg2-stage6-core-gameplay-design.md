@@ -279,6 +279,41 @@ Decision 3 ("everything the original's battle UI offers"):
   arrow — NO attack-affordance cursor); File→New aborts to main menu
   with no report; menu tree extractable from PE MENU resources.
 
+## Post-dyntrace addendum (2026-07-11, after the RE spine + live memory dumps)
+
+A read-only lldb dyntrace against the live oracle (pristine + post-combat
+BULL1 dumps; combat.md "Dyntrace 2026-07-11", commits a89b036/8d4419c/
+7f55018) overturned two architecture assumptions. These supersede
+Decisions 6 and 8's mechanics while keeping their intent:
+
+- **The live combat engine is the DRL/combatrl.c one** — for BOTH human
+  and AI orders, standalone play. Combat.c (`combat_DoTheCombat`) is dead
+  code once a scenario is loaded (both external entry points gated on
+  `g_ScenarioLoaded == 0`). Decision 8's "port Combat.c only" becomes
+  **"port the DRL engine's behavior"**: the CR_* step sequence (pinned at
+  family level from the Combat.c switch, which combatrl reproduces
+  one-for-one) is verified against `combat_DrlDoCombatRule`'s own branch
+  structure during Task 10; Task 3's FORMULA.C constants STAND (the DRL
+  twins carry numerically identical constants in separately-compiled
+  pools — instruction-verified for the casualty formula + one firepower
+  variant; Task 9 spot-verifies the rest on the DRL side as it ports).
+- **BattleUnit mirrors the ROSTER record's live fields, not the 0xc8
+  on-board struct.** The live data plane is `g_UnitDataTable` (0xf8):
+  stats `.UDT` c7-c11 → +0x74/+0x78/+0x7c/[+0x80 gap]/+0x84/+0x88
+  (43/43 dump-verified), hexId +0x8c (+0x90/+0x94 col/row mirrors),
+  supply +0x9c, current MP +0xa0, formation +0xb0, origMen +0xb8,
+  **current men +0xbc** (Stage 5's types.h labels were swapped —
+  third-flip settled dynamically), dugIn +0xd0. `g_UnitBattleData` is
+  documented but NOT a port target (dead for combat resolution;
+  its reinforcement-write twin is vestigial-but-OPEN; campaign scope
+  untested — Stage 8 revisits).
+- **Reinforcements port from `state_ArriveReinforcements` (004c0320,
+  roster-side, wired to the live renderer/camera)** — not the
+  board-writing `state_PlaceDueReinforcements` twin.
+- Deferred engine follow-up: `displayedStrength()` likely reverts
+  origMen→men (badge = live casualty display per +0xbc evidence);
+  needs a live multi-turn recheck before the code change (Task 6/11).
+
 ## Workflow (proven Stages 3-5)
 
 Plan via superpowers:writing-plans, executed subagent-driven: **Task 1 =
