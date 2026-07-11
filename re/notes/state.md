@@ -341,6 +341,12 @@ separate STRINGTABLE bundles:
   (`004ed164`, already confirmed). Two grading passes exist; they were not
   found to be unified into one shared formula this pass.
 
+  **Porting ruling for Task 12**: port `campaign_ComputeBattleOutcome`'s
+  ratio+tier+adjust arithmetic as THE outcome grading. `state_ShowBattleResultScreen`'s
+  parallel 5-tier implementation only selects win/defeat backdrop art from
+  campaign-cumulative inputs — a consumer, not a second grading formula to
+  replicate.
+
 **Per-turn VP accrual + the TWO distinct report quantities — resolved via the
 org/HQ-hex-capture writer, `input_ApplyOrgCaptureCommand` (`0044cfa0`, the
 `'E'` command tag orders.md §1 already named but left "not fully
@@ -430,17 +436,17 @@ file whose writer was not located this pass.**
 **Data-source table (row → accumulator), best evidence available without the
 missing writer:**
 
-| row | side accumulator (hypothesis unless noted) |
-|---|---|
-| Men Killed / Men Wounded | combat.md's per-side battle totals, set 2 (`_DAT_005f413c`/`5e1754` Confed, `_DAT_005f4140`/`5e1758` Union — CONFIRMED split) |
-| Leaders Killed / Leaders Wounded | combat.md's `combat_CheckForAndReplaceLeader` per-side leader-casualty tally (`_DAT_005f416c`/`4174` — CONFIRMED) |
-| Men Deserted | combat.md set 4, `_DAT_005e066c`/`0670` (CONFIRMED, `combat_DefenderDesertionCheck`) |
-| Men Surrendered | combat.md set 3, `_DAT_005f4184`/`4188` (CONFIRMED — also catches eliminated-attacker strength) |
-| Supply Captured / Weapon Cost Captured | NOT located this pass — no writer found for either accumulator name; bounded, flagged for whoever implements Task 13 |
-| Value of Controlled Victory Hexes (mid-battle) | `g_VpHexValueBySide` (hypothesis, above) |
-| Victory Points / Victory Points from Victory Hexes (endgame) | `g_BattleVpBySide` (hypothesis, above) |
-| Turn X of Y | `g_CurrentTurn` / `ui_ComputeTotalTurns()` (CONFIRMED — the same pair `state_CheckBattleEnd` grades on) |
-| Ending Time | not traced — presumably the `g_TurnScheduleIndex`-indexed `TURNTIME.TXT` row string (scf.md), not independently confirmed this pass |
+| row | confidence | source |
+|---|---|---|
+| Men Killed / Men Wounded | CONFIRMED | combat.md's per-side battle totals, set 2 (`_DAT_005f413c`/`5e1754` Confed, `_DAT_005f4140`/`5e1758` Union) |
+| Leaders Killed / Leaders Wounded | CONFIRMED | combat.md's `combat_CheckForAndReplaceLeader` per-side leader-casualty tally (`_DAT_005f416c`/`4174`) |
+| Men Deserted | CONFIRMED | combat.md set 4, `_DAT_005e066c`/`0670` (`combat_DefenderDesertionCheck`) |
+| Men Surrendered | CONFIRMED | combat.md set 3, `_DAT_005f4184`/`4188` (also catches eliminated-attacker strength) |
+| Supply Captured / Weapon Cost Captured | NOT LOCATED | no writer found for either accumulator name this pass; bounded, flagged for whoever implements Task 13 |
+| Value of Controlled Victory Hexes (mid-battle) | HYPOTHESIS | `g_VpHexValueBySide` — not consumer-confirmed against the report-row painter (missing writer), see the VP-accrual section above |
+| Victory Points / Victory Points from Victory Hexes (endgame) | HYPOTHESIS | `g_BattleVpBySide` — same caveat as above; also `campaign_ComputeBattleOutcome`'s own grading input |
+| Turn X of Y | CONFIRMED | `g_CurrentTurn` / `ui_ComputeTotalTurns()` — the same pair `state_CheckBattleEnd` grades on |
+| Ending Time | NOT TRACED | presumably the `g_TurnScheduleIndex`-indexed `TURNTIME.TXT` row string (scf.md), not independently confirmed this pass |
 
 **Music cues**: not re-verified this pass beyond gameplay.md's own live
 observations (funeral music on casualty-report entry, sad music on the
