@@ -31,7 +31,6 @@ address	name	subsystem	confidence	evidence
 00420940		combat	tentative	combat.c module span (between combat.c assert pins 004207f0/00420c10); combat cluster tag, not individually characterized
 004209f0		combat	tentative	combat.c module span (between combat.c assert pins 004207f0/00420c10); combat cluster tag, not individually characterized
 00421170		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-00422d00		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00422f90		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00423090		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00423120		combat	tentative	between combat-tagged anchors COMBAT.C assert pin 00423090 and combat_RecalculateUnitValues (00423190); combat cluster tag, not individually characterized

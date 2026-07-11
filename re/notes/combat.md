@@ -221,7 +221,7 @@ convention, Task 9).
 | `k1` (casualty cover-discount / global scale) | `_DAT_004ea080` | `7b 14 ae 47 e1 7a 84 3f` | **0.01** | `combat_TakeEffectOfBeingShot` — **twice** (see below) |
 | `k2` (casualty denominator scale) | `_DAT_004ea088` | `9a 99 99 99 99 99 d9 3f` | **0.4** | `combat_TakeEffectOfBeingShot` |
 | menKilled amplifier | `_DAT_004ea0a0` | `00 00 00 00 00 00 04 40` | **2.5** | `combat_TakeEffectOfBeingShot` — **NEW, not in any prior pass's shape notes** |
-| stat-sum percent scale | `_DAT_004ea700` | `7b 14 ae 47 e1 7a 84 3f` | **0.01** | all four firepower variants (leader/exp/quality/morale sum, weapon power, org, health — reused ~4-5× per variant, always the same constant) |
+| stat-sum percent scale | `_DAT_004ea700` | `7b 14 ae 47 e1 7a 84 3f` | **0.01** | all four firepower variants (leader/exp/quality/morale sum, weapon power, org, health — reused ~4-5× per variant, always the same constant); ALSO the final scale in `combat_FpInfAttackAndCavalry`'s chained integer heightFactor (`(10-abs(Δ)*Δ)*10`, then `*0.01` with this constant — not a dedicated `0.1` literal, see the variant below) |
 | cover scale | `_DAT_004ea708` | `7b 14 ae 47 e1 7a 94 3f` | **0.02** | `combat_FpInfDefendAndCavalry` only |
 | cover bias | `_DAT_004ea6e8` | `00 00 00 00 00 00 f0 3f` | **1.0** | `combat_FpInfDefendAndCavalry` only |
 | body-term scale (defend/cavalry) | `_DAT_004ea710` | `33 33 33 33 33 33 f3 3f` | **1.2** | `combat_FpInfDefendAndCavalry` |
@@ -356,7 +356,10 @@ firePower = trunc( bodyTerm * weaponTerm * coverTerm * statTerm )     // this ex
 attacking (no cover term; adds a terrain-HEIGHT delta term instead):
 ```
 heightChg = terrHeight(hexTo) - terrHeight(hexFrom)      // DAT_005e176b byte grid, 0 if hexFrom<0
-heightFactor = (10 - abs(heightChg)*heightChg) * 0.1      // signed-quadratic penalty/bonus; 1.0 when flat
+heightIntTerm = (10 - abs(heightChg)*heightChg) * 10      // INTEGER arithmetic throughout (signed-quadratic penalty/bonus)
+heightFactor = (double)heightIntTerm * 0.01                // g_FormulaStatPct AGAIN -- NOT a dedicated 0.1 literal; the FILD/FMUL
+                                                             // is chained onto the *10 int result, so port the int step literally
+                                                             // (fold-to-0.1 is float-identical here but is not what the game does)
 statTerm  = (leaderInfl + experience + quality + morale) * 0.01
 weaponTerm = weaponPower * 0.01
 bodyTerm  = ((organization * 0.01) * 1.1 * (health * 0.01)) * men
@@ -438,40 +441,69 @@ observed (for Stage 6 / Task 19 types.h):
 | +0x91 | mounted/dismounted flag (orders.md §3b: one system with the roster's formation bit) | +0x80 | history-stat accumulator |
 | +0x55[0] bit 4 (0x4) | "retreating"-ish context flag (read by `combat_MoveAffectOnOrg`/`OnHealth`) | +0x55[0] bit 0x100 | "leader-death-processed" flag (set by `combat_CheckForAndReplaceLeader`) |
 
-**Stat-plumbing writer (the roster-to-board copy) — BOUNDED DEAD END this
-pass.** The plan's Step 4 asked for "the loader that fills
-`g_UnitBattleData` +0x60..64 from the roster" so the UDT cols 7-11
-positional identity could be pinned exactly. Searched: grepped every
-decompiled shard that touches BOTH `g_UnitDataTable` (`007d0fc0`, the
-roster) and `g_UnitBattleData` (`005e067c`) in the same function body — no
-hits. Checked `FUN_004a0490` (only zeroes the pointer, a global-state
-reset, not a copy). Found instead `save_ReadUnitsOnBoardSection`
-(`00402050`, PLAYEDIT.C) and `save_WriteUnitsOnBoardSection` (`004021d0`):
-these read/write the **whole on-board array as its own serialized `.scn`/
-`.sav` binary section** (checked I/O `00485480`/`00485380`), independent of
-the `.UDT` text roster. This raises a real possibility that, for the
-shipped scenario corpus, the on-board stat bytes are baked into the binary
-`.scn` container at scenario-authoring time (by the level editor) rather
-than transformed live from `.UDT` text at battle-start — in which case
-there may be **no live "cols 7-11 -> +0x60..64" transform function to find
-in `Cwg2.exe` at all** for fresh-scenario starts; the editor's own write
-path (out of scope, and possibly not even present in this binary) would be
-the real source. The circumstantial case for "cols 7-11 positionally map to
-experience/quality/health/organization/morale in that order" stays
-strong (five consecutive UDT columns, five consecutive battle-struct
-bytes, matching cardinality already established via the firepower
-formula's consumer side) but is **not code-confirmed** this pass. Flagged
-for whoever needs the exact positional mapping (Task 5's `buildBattleState`
-— per its own Step 1, STOP-and-flag if this mapping is still open when
-implementation starts; the port can reasonably choose the sequential
-mapping as the working assumption and correct it against corpus data if
-Task 5's tests disagree).
+**Stat-plumbing writer (the roster-to-board copy) — REFRAMED (spec review,
+Stage 6 Task 3 fix round).** The plan's Step 4 asked for "the loader that
+fills `g_UnitBattleData` +0x60..64 from the roster" so the UDT cols 7-11
+positional identity could be pinned exactly. The search and its negative
+result stand (grepped every decompiled shard touching BOTH
+`g_UnitDataTable` and `g_UnitBattleData` in the same function body — no
+hits; the reviewer independently re-verified this is a genuine negative,
+not a missed literal xref) — **but the interpretation needs correcting.**
+
+Three mechanisms, not two, are now distinguished:
+
+1. **SAVE/CAMPAIGN loads — confirmed mechanism.** `save_ReadUnitsOnBoardSection`
+   (`00402050`)/`save_WriteUnitsOnBoardSection` (`004021d0`), driven by
+   `save_ReadScnFile`/`save_WriteScnFile` (`0041e500`/`0041e200`) and
+   `campaign_RestoreBattleTables` (`004598d0`), read/write the on-board
+   array as its own section of the binary `.scn`/`.sav` container
+   (campaign.md §2). This is real and load-bearing for campaign play and
+   for resuming a saved game.
+2. **Fresh standalone-battle population — OPEN, and now known to be a
+   genuinely hidden path, not a missing-search problem.** The coordinator
+   confirmed empirically (2026-07, both the shipped iso corpus AND a live
+   Wine install tree — `~/.wine-cwg2-whq/drive_c/cwg/SCENARIO/` — checked
+   directly): **zero `.scn` files exist anywhere**, only the text-family
+   `.UDT`/`.ORG`/`.LDR`/etc. per scenario (matching campaign.md's own
+   long-standing "Where do `.scn` files come from?" open item — now
+   answered in the negative: nowhere, for fresh battles).
+   `SAVEGAME/` holds exactly `TUTOR1.SAV`, `TUTOR2.SAV`, and a `recent.sav`
+   — no per-scenario container. **Yet the original demonstrably loads and
+   plays a fresh BULL1 battle from the text corpus alone** (gameplay.md's
+   entire capture session). So a roster-to-board population path
+   necessarily exists in `Cwg2.exe` for the fresh-battle case — this
+   pass's negative grep just didn't find it, most likely because (by
+   analogy with the sprite-sheet pixel writers this project has hit
+   before) the builder takes the on-board array's base as a **parameter**
+   passed down a call chain, rather than referencing `g_UnitBattleData`
+   by its literal address — invisible to a literal-symbol grep, findable
+   only by tracing forward from the battle-open call site or by a
+   live read-only memory dump at battle-start (a dyntrace item the
+   coordinator is scheduling).
+3. **Level-editor `.scn` authoring** (`save_WriteScnFile`'s "Saving
+   scenario" mode) is a plausible SOURCE of `.scn` files in principle, but
+   is now moot for Stage 6's fresh-battle path given (2) — not chased
+   further.
+
+**Corrected guidance for Task 5/9 (this pass's original advice to "extract
+from the corpus .scn/.sav files" was WRONG and is withdrawn — no such
+files exist to extract from):** Task 5's `buildBattleState`-from-roster
+design stands as originally planned in the Stage 6 spec. The exact
+cols-7-11 → stat mapping stays the sequential-columns hypothesis (five
+consecutive UDT columns onto five consecutive battle-struct bytes,
+matching cardinality via the firepower formula's consumer side) **pending
+the live memory-dump confirmation** referenced above — Task 5 Step 1's own
+STOP-and-flag instruction is the right gate if that dump hasn't landed by
+the time Task 5 starts. `TUTOR1.SAV`/`TUTOR2.SAV` are noted as the only
+shipped binary-container corpus (2 files) — useful for Stage 8's campaign
+work, not a substitute for the missing fresh-battle builder here.
 
 **Supply (+0x68) initial source, mounted (+0x91) initial value** — same
-dead end: not independently re-derived this pass (would need the same
-missing roster->board writer). No evidence found that contradicts udt.md's
-existing reading of col 12 as unrelated (hexId, already resolved) or of a
-separate supply-source column; left open.
+open item, same corrected framing: not independently re-derived this pass
+(needs the same not-yet-found fresh-battle roster->board builder, not a
+`.scn` extraction). No evidence found that contradicts udt.md's existing
+reading of col 12 as unrelated (hexId, already resolved) or of a separate
+supply-source column; left open.
 
 ## UDT / UNITTYPE / WEAPON column findings (cross-pollination)
 
@@ -490,26 +522,29 @@ separate supply-source column; left open.
   Unit weaponIdx(+0x40) indexes a weapon table (`g_CombatWeaponPwrTable`
   `005f4514`, stride 0x68, power at +0x2e); leaderIdx(+0x42) indexes a leader
   table (`g_CombatLeaderTable` `005f44c8`, influence at +0x2e). **ANSWERED
-  (Stage 6 Task 3):** these are **NEITHER** a runtime derived/compacted view
-  of the loader's `g_WeaponTable`/`g_LeaderTable`, **NOR** the same records —
-  they are **their own independently-serialized binary tables**, loaded/
-  reallocated directly from the `.scn`/`.sav` container's own sections by
-  `campaign_RestoreBattleTables` (`004598d0`: mode 1 reallocs
-  `g_CombatLeaderTable` sized `count*0x68` from a carryover source
-  `004f39d8`, mode 2 reallocs `g_CombatWeaponPwrTable` sized `count*0x68`
-  from `004f39dc`) and re-linked post-load by `save_RelinkUnitWeaponPtrs`
-  (`0041ffc0`). The original ships **two parallel copies** of weapon/leader
-  stats: the human-text `SPREAD/WEAPON.TXT`/`.LDR` source (0xdc/rec,
-  editor- and UI-facing) and this 0x68/rec binary snapshot baked into each
-  scenario's `.scn` at authoring time (combat-facing). Since it's a
-  snapshot, not a live transform, **the `+0x2e`/`+0x36` combat values
-  cannot be traced back to a specific `WEAPON.TXT` column via code** — they
-  are whatever the editor wrote into the `.scn` at the time, which may or
-  may not still match the shipped `WEAPON.TXT` row for that weapon id. A
-  Stage 6 port that wants exact fidelity per scenario should extract these
-  bytes from the corpus `.scn`/`.sav` files directly (gamedata layer, not
-  a formula constant) rather than re-deriving them from `WEAPON.TXT` at
-  load time — flagged for whoever adds `.scn` on-board-section parsing.
+  for CAMPAIGN/SAVE loads, REFRAMED for fresh battles (Stage 6 Task 3, fix
+  round).** These are **NEITHER** a runtime derived/compacted view of the
+  loader's `g_WeaponTable`/`g_LeaderTable`, **NOR** the same records — for
+  the campaign-carryover/save-resume path, they are **their own
+  independently-serialized binary tables**, reallocated directly from the
+  `.scn`/`.sav` container's own sections by `campaign_RestoreBattleTables`
+  (`004598d0`: mode 1 reallocs `g_CombatLeaderTable` sized `count*0x68`
+  from a carryover source `004f39d8`, mode 2 reallocs
+  `g_CombatWeaponPwrTable` sized `count*0x68` from `004f39dc`) and
+  re-linked post-load by `save_RelinkUnitWeaponPtrs` (`0041ffc0`) —
+  confirmed mechanism, reviewer-reproduced. **But this is the SAME open
+  question as the on-board stat block above**: no `.scn` files exist for
+  fresh standalone battles (confirmed empirically against both the iso
+  corpus and a live install tree — see "Stat-plumbing writer" above), so
+  for a fresh BULL1-style battle these tables must ALSO be populated by
+  the same not-yet-found fresh-battle builder — there is nothing to
+  "extract from `.scn`" because no `.scn` exists to extract from (this
+  pass's original advice here is withdrawn). Whether that hidden builder
+  derives `+0x2e`/`+0x36` from `WEAPON.TXT`/`.LDR` directly (making the
+  0x68-stride table a fresh-load-time compaction after all, contradicting
+  the "independently serialized" reading above for THIS path specifically)
+  or from some other embedded default is exactly what the pending live
+  memory-dump confirmation should resolve alongside the cols-7-11 mapping.
 - **UNITTYPE combat-modifier columns feed terrain cover.** Terrain type per hex
   (grid `DAT_005e176a`/`DAT_005e176c`, stride 0x1c, indexed `row*0x32+col`)
   selects into the unit-type record (`FUN_00486870` base, stride 0x66) at +0x27
@@ -792,16 +827,32 @@ already fully traced above**, without needing the exact builder address:
 | "Supply" | **CR 0xd** (`CR_UPDATE_SUPPLY_REDUCTION`) — `unit.supply -= 1`, the flat per-attack ammo consumption. |
 | "Leaders Killed" | The `combat_CheckForAndReplaceLeader` dead/badly-wounded-band outcome (above) — nonzero exactly when that band's forced-replacement path fired this attack. |
 
-## Rear-attack question (Stage 6 Task 3)
+## Rear-attack question (Stage 6 Task 3, trigger ANSWERED in the fix round)
 
-`combat_AnswerRearAttackQuestion` (CR 3, `00425340`) calls `FUN_00422d00`
-(interior not traced) and stores the result in `DAT_004ee810` — consumed by
-`combat_TakeEffectOfBeingShot` (`FUN_00427900`, "a_rear_attack") as a
-boolean gate. **Trigger condition and modal wording not observed live**
-(gameplay.md: "not yet observed this session") and **not decoded from the
-interior this pass** — bounded, left for whoever needs the exact rejection/
-question text (RE-prep C's strings.txt pass, or a fresh read of
-`FUN_00422d00`).
+`combat_AnswerRearAttackQuestion` (CR 3, `00425340`) calls
+`combat_AreWeAttackingFromTheRear` (`00422d00`, RENAMED — own enter/exit-trace
+debug string "are_we_attacking_from_the_rear (1) rv=%d" `004ef294`,
+correctly self-attributed, not the `0041a570` noise pattern) and stores the
+result in `DAT_004ee810` — consumed by `combat_TakeEffectOfBeingShot`
+(`FUN_00427900`, "a_rear_attack") as a boolean gate.
+
+**Trigger — a pincer/flanking mechanic, not a single-attack geometric
+test.** Every on-board unit carries a 6-slot "attacked-from directions" log
+(`g_UnitBattleData+0x70`, one byte per hex-direction 1-6, already used
+elsewhere for the offense/defense-this-turn counters). Each attack computes
+its hex direction (1..6) and that direction's OPPOSITE (`(dir+3)%6`,
+wrapped to 6 for a 0 result); for every defender in the target hex, if the
+OPPOSITE direction is already logged (this unit was attacked from the far
+side at some earlier point in the battle), the CURRENT attack answers
+"yes, this is a rear attack." Otherwise the current direction is recorded
+into the log's first empty slot (skipped when the attacker is artillery,
+`unitClass==2` — artillery attacks don't count toward a unit's facing
+history) and the answer is "no." **In short: land two attacks on opposite
+sides of the same stack within one battle, and the second one triggers the
+rear-attack bonus/question.** Modal wording still not observed live and not
+chased from strings.txt this pass — bounded, left for whoever needs the
+exact question/rejection text (RE-prep C, or gameplay.md's own capture if a
+future session lands one).
 
 ## Combat animations & attack sound — PINNED, cross-referenced (Stage 6 Task 3)
 
