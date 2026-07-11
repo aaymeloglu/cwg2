@@ -2918,7 +2918,26 @@ select or after issuing a move/attack order. **This corrects the
 004d9180:74-77 gate Task 9 had dropped** (no `g_CampaignSideFlag` equivalent
 existed) — `model.playerSide` turns out to be exactly that concept for
 Stage 5 (no AI turn yet, so "current player" and "player side" coincide,
-matching this doc's own Task 11 pin on `DAT_005f4de8`). Implemented in
+matching this doc's own Task 11 pin on `DAT_005f4de8`).
+
+**CORRECTED (Stage 6 Task 2) — the "big star" verdict is TRIGGER FOUND, not
+closed-no-trigger.** This item's own negative live probe was accurate as far
+as it went (ordinary select/move/attack play never fires it), but Stage 6's
+RE-prep A read `sprite_DrawUnit`'s (004d9180) actual branch condition fresh
+and found a real, reachable trigger this section's live sessions never
+entered: the SELECTED (big) `g_UnitOrgMarkerSelected` cell draws instead of
+the plain marker iff a leader-reassignment UI mode flag (`DAT_004ffa08`) is
+active AND the unit being drawn is the current selection. That flag is set
+by the `'C'`-tag order command (`input_ApplyLeaderAssignCommand`, 0044d610)
+while dragging a leader onto a unit — a narrow interaction distinct from
+ordinary unit selection. See `re/notes/orders.md` §6 and the
+`comments.d/render.tsv` 004d9180 plate for the full citation. `map_bits.h`'s
+header comment and the item-1 regression tests below are UNCHANGED by this
+correction (Stage 5's plain-marker behavior for ordinary selection is still
+exactly right); this is additive — a second, narrower trigger exists
+alongside it, not a replacement of Stage 5's finding.
+
+Implemented in
 `MapRenderer::drawOccupant` (`engine/src/battle/map_renderer.cpp`): gate
 `u.side == model.playerSide`, always the plain `orgMarker(side, stackPos)`
 cell, no selected-variant branch. `MapBitsSet::orgMarkerSelected()` and its

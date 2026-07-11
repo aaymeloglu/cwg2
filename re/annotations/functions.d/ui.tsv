@@ -260,7 +260,7 @@ address	name	subsystem	confidence	evidence
 00474730		util	tentative	shared misc-util span 00473600-004748a0 (between scendlg.c last dialog ref 004706c0 and drlsupp.c 004748d0): dlg-item cache 00473600, free-ptr 00473cd0, dean.log writers 00473cf0/00473dc0, parity/rounding 004740d0/004740f0/00474140, org/branch/map lookups; callers span many lanes, no dialog/window/control code; dispute move unknown->util (Task 21, the Phase 3 util triage queued in ui.md/campaign.md; span was earlier ui->unknown in Task 12, campaign helpers 00474470/004744b0/00474540 reclaimed by Task 18); not individually characterized
 004747e0		util	tentative	shared misc-util span 00473600-004748a0 (between scendlg.c last dialog ref 004706c0 and drlsupp.c 004748d0): dlg-item cache 00473600, free-ptr 00473cd0, dean.log writers 00473cf0/00473dc0, parity/rounding 004740d0/004740f0/00474140, org/branch/map lookups; callers span many lanes, no dialog/window/control code; dispute move unknown->util (Task 21, the Phase 3 util triage queued in ui.md/campaign.md; span was earlier ui->unknown in Task 12, campaign helpers 00474470/004744b0/00474540 reclaimed by Task 18); not individually characterized
 004748a0		util	tentative	shared misc-util span 00473600-004748a0 (between scendlg.c last dialog ref 004706c0 and drlsupp.c 004748d0): dlg-item cache 00473600, free-ptr 00473cd0, dean.log writers 00473cf0/00473dc0, parity/rounding 004740d0/004740f0/00474140, org/branch/map lookups; callers span many lanes, no dialog/window/control code; dispute move unknown->util (Task 21, the Phase 3 util triage queued in ui.md/campaign.md; span was earlier ui->unknown in Task 12, campaign helpers 00474470/004744b0/00474540 reclaimed by Task 18); not individually characterized
-00478950		ui	tentative	PC_UNIT1.C module span; ui cluster tag, not individually characterized
+00478950	ui_RepaintUnitPanel	ui	confirmed	PC_UNIT1.C; top-level per-side unit-panel repaint driver (Stage 6 STAT-BLOCK lane, orders.md); on the -1/-2/-3 special param_2 values draws the leader/org name text (FUN_0049aa30) then, when g_ScenarioLoaded!=0 (live play), calls ui_DrawUnitPanelElements (0049afd0) for the four sub-element rects (portrait/stat-block/terrain-thumbnail/mode-icon) battlefield.md's Task 11 pin already geometry-pinned
 00478b00		ui	tentative	PC_UNIT1.C module span; ui cluster tag, not individually characterized
 00478b80		ui	tentative	PC_UNIT1.C module span; ui cluster tag, not individually characterized
 00478f70		ui	tentative	PC_UNIT1.C module span; ui cluster tag, not individually characterized
@@ -280,7 +280,7 @@ address	name	subsystem	confidence	evidence
 0047a100		ui	tentative	PC_UNIT1.C module span; ui cluster tag, not individually characterized
 0047a220		ui	tentative	PC_UNIT1.C module span; ui cluster tag, not individually characterized
 0047a340		ui	tentative	PC_UNIT1.C module span; ui cluster tag, not individually characterized
-0047a5c0		ui	tentative	PC_UNIT1.C module span; ui cluster tag, not individually characterized
+0047a5c0	ui_DrawStatBlockElement	ui	confirmed	PC_UNIT1.C; element-1/5 dispatcher of ui_DrawUnitPanelElements' 4-slot loop (the `stat+figurine column` rect battlefield.md's Task 11 pin geometry-pinned) -- live play (g_ScenarioLoaded!=0) forwards to ui_DrawUnitStatBlock (0049d120) or the figurine-card alt view (0049c5e0) per a per-panel display-mode toggle (DAT_005286c8==2); Stage 6 STAT-BLOCK lane (orders.md)
 0047a660		ui	tentative	PC_UNIT1.C module span; ui cluster tag, not individually characterized
 0047ad20		ui	tentative	PC_UNIT1.C module span; ui cluster tag, not individually characterized
 0047b230		ui	tentative	PC_UNIT1.C module span; ui cluster tag, not individually characterized
@@ -318,8 +318,8 @@ address	name	subsystem	confidence	evidence
 0047d040		ui	tentative	Pc_box.c module span; ui cluster tag, not individually characterized
 0047d0b0		ui	tentative	Pc_box.c module span; ui cluster tag, not individually characterized
 0049aa30		ui	tentative	unitbox.c module span; ui cluster tag, not individually characterized
-0049af00		ui	tentative	unitbox.c module span; ui cluster tag, not individually characterized
-0049afd0		ui	tentative	unitbox.c module span; ui cluster tag, not individually characterized
+0049af00	ui_DrawUnitModeIcon	ui	probable	unitbox.c; element-3/7 target of ui_DrawUnitPanelElements -- a sprite_PutSprite over one of six candidate frames keyed by input_GetSelectedUnitMode(), the `mode/orders icon` battlefield.md's Task 11 pin already geometry-pinned ({228,38,74,25}/{241,38,74,25}, resource id 0x35b/0x35c)
+0049afd0	ui_DrawUnitPanelElements	ui	confirmed	unitbox.c; assert path D:\Gbcw\Game\unitbox.c 004fab3c; the 4-element sub-rect dispatch loop (portrait 0/4 -> FUN_004798a0, stat-block 1/5 -> ui_DrawStatBlockElement, terrain-thumbnail 2/6 -> FUN_004793b0, mode-icon 3/7 -> ui_DrawUnitModeIcon) called from ui_RepaintUnitPanel; resource template ids 0x34a-0x34f/0x35b/0x35c per element, matching battlefield.md's Task 11 pin geometry; Stage 6 STAT-BLOCK lane (orders.md)
 0049b420		ui	tentative	unitbox.c module span; ui cluster tag, not individually characterized
 0049b720		ui	tentative	unitbox.c module span; ui cluster tag, not individually characterized
 0049b760		ui	tentative	unitbox.c module span; ui cluster tag, not individually characterized
@@ -330,7 +330,7 @@ address	name	subsystem	confidence	evidence
 0049c310		ui	tentative	unitbox.c module span; ui cluster tag, not individually characterized
 0049c3f0		ui	tentative	unitbox.c module span; ui cluster tag, not individually characterized
 0049c5e0		ui	tentative	unitbox.c module span; ui cluster tag, not individually characterized
-0049d120		ui	tentative	unitbox.c module span; ui cluster tag, not individually characterized
+0049d120	ui_DrawUnitStatBlock	ui	confirmed	unitbox.c; the STAT-BLOCK numeric painter (Stage 6 STAT-BLOCK lane, orders.md; gameplay.md's `Org 99 Qual 81 Exp 64 / Hlth 99 #Men 43 -> 43 / Mor 91 MP18 SP 8 FP 0` layout). Text-sprite draws (FUN_004d6520): MP (unit.unk_0x9c+4), then the fire-estimate result (FUN_00465b50 own-side / FUN_00465df0 enemy-side -- combat.md/battlefield.md's `ammo` reframe targets), then strength (#Men, FUN_00475180 -- the SAME function battle_hud's badge reuses, per Task 11's own note). Five-stat cluster (Org/Qual/Exp/Hlth/Mor) rendered as small numeral-glyph sprites (not text), frame-indexed via FUN_0049da50/0049daf0/0049dc70/0049dbb0 from a shared sheet (the same figurine-card sheet Round-5b's dump recovered); remaining stat rows via FUN_0049dd30/0049c3f0/0049c310 (not further characterized this pass). Leader mini-panel (Infl/Org/Loyl/Hlth, gameplay.md's `Infl 86 / Org 81 / Loyl 83 / Hlth 99`) NOT traced this pass -- bounded, open item
 0049d720		ui	tentative	unitbox.c module span; ui cluster tag, not individually characterized
 0049d760		ui	tentative	unitbox.c module span; ui cluster tag, not individually characterized
 0049d7e0		ui	tentative	unitbox.c module span; ui cluster tag, not individually characterized
@@ -381,18 +381,20 @@ address	name	subsystem	confidence	evidence
 004b6bc0		ui	tentative	DIALOG.C module span; ui cluster tag, not individually characterized
 004bb500		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
 004bb690		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
-004bb760		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
+004bb760	ui_ApplyRestEffects	ui	confirmed	PC_BBAR1.C; assert "move_cost==1" 004fd364; the REST-AND-RESUPPLY stat-effect writer (Stage 6 SUPPLY lane, orders.md) -- gates on state_BuildTerrainEffects's +0x24 field, calls ui_ConsumeSupplyPool(unit, amount) (the ladder-chosen resupply amount) then two more stat-effect appliers (FUN_00466a80/004669a0 with a 0/1 discriminant shared with ui_ApplyDigInEffects), ends the unit's MP
 004bb8b0		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
 004bb9d0		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
 004bbbc0		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
 004bbf30		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
 004bc390		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
-004bc690		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
+004bc690	ui_ApplyDigInEffects	ui	confirmed	PC_BBAR1.C; assert "move_cost==1" 004fd364; the DIG-IN-AND-RESUPPLY stat-effect writer (Stage 6 SUPPLY lane, orders.md) -- asserts the terrain-effects `move cost` field (+0x20) ==1, calls ui_ConsumeSupplyPool(unit, amount) then two stat-effect appliers (FUN_00466a80/004669a0 with discriminant 1, vs ui_ApplyRestEffects's 0), sets unit.dugInFlags=1, ends the unit's MP
 004bc7c0		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
 004bc930		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
 004bd870		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
 004bda70		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
-004bdc60		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
+004c3ca0	ui_TurnDisplayButtonClick	ui	confirmed	PC_TURND.C; RECLASSIFIED (Stage 6 Task 2, was ai.tsv's address-span module-tag row -- a close read shows this is TurnDisplay's own button-click handler, not AI code; same class of correction as state.md's PHASECHG/turn-advance reclassifications). Forwarded from ui_TurnDisplayWndProc (004c3c10) on WM_LBUTTONDOWN; resolves the click via input_HitTestClickAreas and dispatches on hit-area id: 0x367=end-turn (state_AdvanceTurnLocal when g_ScenarioLoaded==0, else builds+submits the 'T' command via FUN_0044c1a0/input_SubmitCommand), 0x37f=zoom (toggles g_ZoomHalfFlag), 0x380=undo (posts WM_COMMAND 0x9cc3 to the frame window, gated on g_UndoSnapshotPending or an own-turn check in net play) -- Stage 6 TURN-HALF and UNDO lanes (orders.md)
+004c4bb0	ui_DrawTurnDisplayButtons	ui	confirmed	PC_TURND.C; RECLASSIFIED (Stage 6 Task 2, was ai.tsv's address-span tag, see ui_TurnDisplayButtonClick's note) -- the TurnDisplay button-strip repaint: day/night flag frame (phase 0x3a1), zoom-state frame, and the UNDO button's enabled/greyed frame keyed directly on g_UndoSnapshotPending -- confirms the flag drives the button's own visual state, Stage 6 UNDO lane orders.md, end-turn frame
+004bdc60	ui_ConsumeSupplyPool	ui	confirmed	PC_BBAR1.C; the PER-SIDE SUPPLY-POINT POOL decrement (Stage 6 SUPPLY lane, orders.md) -- dispatches a ladder-tier-encoded amount (0x410/0x414 magic tiers) to FUN_004bd870/004bda70 (the per-unit stat-buff appliers), then subtracts the returned cost from g_SupplyPoolUnion or g_SupplyPoolConfederate keyed by unit.side; shared by ui_ApplyDigInEffects and ui_ApplyRestEffects (the three resupply surfaces gameplay.md observed)
 004bdce0		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
 004bde40		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
 004beb50		ui	tentative	PC_BBAR1.C module span; ui cluster tag, not individually characterized
