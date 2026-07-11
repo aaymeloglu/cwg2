@@ -432,6 +432,19 @@ attack or an interaction with the dug-in-loss event below; not
 individually decomposed this pass, noted as a minor open residual on an
 otherwise-solid pin.
 
+**RESOLVED (Stage 6 Task 5 spec review, 2026-07-11): the initial-value
+source is `.UDT` field 14.** udt.md's field-14 row (`u14`, "record +0x9c")
+previously read "no engine consumer identified" — that consumer is this
+same supply count, and the load-time source column is field 14 itself
+(the loader writes column 14 straight into +0x9c, same as every other
+sequentially-loaded field; udt.md's own range note for field 14, "range
+0-14, 12 distinct," is the pre-play spread of initial supply values,
+consistent with the 6/8/10/12/14 corpus range this section already
+documents). Corpus-diff-verified 43/43 exact against
+`re/extracted/dyntrace-2026-07-11/roster.bin`: every one of BULL1's 43
+units' pristine-dump `+0x9c` byte equals its own `.UDT` field-14 value.
+udt.md's field-14 row and "col 14 still open" note are updated to match.
+
 **`+0xb0` formation — dynamically confirmed, not new, NOT side-exclusive
 (corrected, Stage 6 Task 4.6 fix round).** Several records flip `0→1`
 between the two dumps — exactly matching orders.md §3b's existing "2-way

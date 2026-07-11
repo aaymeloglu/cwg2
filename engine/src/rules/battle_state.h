@@ -49,9 +49,9 @@ struct BattleUnit {
     // +0x9c: supply count (SP). combat.md's Dyntrace section upgrades this
     // from the previously-bare "+0x9c gate" (unit+0x9c==0 -> "Out of
     // supply") to a genuine small-integer count, initial value sourced from
-    // .UDT col 14 (udt.md field 14/`u14`, "record +0x9c" — never promoted to
-    // a typed UnitRecord column since no consumer was known before this
-    // stage's dyntrace).
+    // .UDT col 14 (udt.md field 14/`u14`, "record +0x9c" — pinned Stage 6
+    // Task 5 spec review, corpus-diff-verified 43/43 exact against the
+    // dyntrace's pristine roster dump).
     int supply = 0;
 
     // +0xa0 (udt.md "movement points — resolved", already a typed
@@ -143,12 +143,14 @@ struct LossTotals {
     // combat_CheckForAndReplaceLeader's per-side leader-casualty tally
     // (_DAT_005f416c Confederate, _DAT_005f4174 Union) — ONE accumulator
     // per side covering BOTH the dead (<=0) and badly-wounded (1-40) health
-    // bands combined (combat.md "Leader replacement"). state.md's report
-    // data-source table lists separate "Leaders Killed"/"Leaders Wounded"
-    // rows as CONFIRMED against this same pair, but combat.md's own
-    // description only supports one combined tally — flagged as a
-    // between-notes contradiction for the spec reviewer/Task 13, not
-    // resolved by inventing a killed/wounded split here.
+    // bands combined; the mortally-wounded (41-60) band does NOT increment
+    // it (combat.md "Leader replacement"; confirmed by direct read of
+    // 00423ee0 at Stage 6 Task 5 spec review). state.md's report
+    // data-source table previously listed separate "Leaders Killed"/
+    // "Leaders Wounded" rows as both CONFIRMED against this same pair —
+    // corrected there: one combined tally is confirmed, which report row
+    // (if either) it feeds is its own open question, not resolved by
+    // inventing a killed/wounded split here.
     std::array<int, 2> leadersLost{};
 
     // "Supply Captured" / "Weapon Cost Captured" report rows — state.md's

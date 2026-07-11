@@ -26,8 +26,12 @@ int rawIntAt(const std::vector<std::string>& raw, size_t index, int fallback) {
 //  - 9/10/11 complete the five-stat cluster (cols 7/8 are already typed as
 //    UnitRecord::u7/u8) -- roster +0x7c/+0x84/+0x88, combat.md "Dyntrace
 //    2026-07-11".
-//  - 14 is the initial supply count (udt.md field 14/`u14`, "record +0x9c"
-//    -- no consumer was known before this stage's dyntrace named it SP).
+//  - 14 is the initial supply count (udt.md field 14/`u14`, "record +0x9c").
+//    No consumer was known before this stage's dyntrace named +0x9c as SP;
+//    the field-14-is-the-source connection was inferred here at
+//    implementation time (same offset, matching value range) and
+//    corpus-diff-verified 43/43 exact at spec review (combat.md's Dyntrace
+//    2026-07-11 section, "RESOLVED, Stage 6 Task 5 spec review").
 //  - 26 is the SAME tentative dugInFlags candidate battle/map_renderer.cpp
 //    already reads for Stage 5's shovel marker (that file's own citation:
 //    "a plausible, evidence-grounded guess, not a pinned column"); reused

@@ -439,7 +439,7 @@ missing writer:**
 | row | confidence | source |
 |---|---|---|
 | Men Killed / Men Wounded | CONFIRMED | combat.md's per-side battle totals, set 2 (`_DAT_005f413c`/`5e1754` Confed, `_DAT_005f4140`/`5e1758` Union) |
-| Leaders Killed / Leaders Wounded | CONFIRMED | combat.md's `combat_CheckForAndReplaceLeader` per-side leader-casualty tally (`_DAT_005f416c`/`4174`) |
+| Leaders Killed / Leaders Wounded | CORRECTED, Stage 6 Task 5 spec review — see note below | one combined tally CONFIRMED (`_DAT_005f416c`/`4174`); which report row (if either) it feeds is OPEN |
 | Men Deserted | CONFIRMED | combat.md set 4, `_DAT_005e066c`/`0670` (`combat_DefenderDesertionCheck`) |
 | Men Surrendered | CONFIRMED | combat.md set 3, `_DAT_005f4184`/`4188` (also catches eliminated-attacker strength) |
 | Supply Captured / Weapon Cost Captured | NOT LOCATED | no writer found for either accumulator name this pass; bounded, flagged for whoever implements Task 13 |
@@ -447,6 +447,28 @@ missing writer:**
 | Victory Points / Victory Points from Victory Hexes (endgame) | HYPOTHESIS | `g_BattleVpBySide` — same caveat as above; also `campaign_ComputeBattleOutcome`'s own grading input |
 | Turn X of Y | CONFIRMED | `g_CurrentTurn` / `ui_ComputeTotalTurns()` — the same pair `state_CheckBattleEnd` grades on |
 | Ending Time | NOT TRACED | presumably the `g_TurnScheduleIndex`-indexed `TURNTIME.TXT` row string (scf.md), not independently confirmed this pass |
+
+**Leaders Killed/Wounded row — CORRECTED (Stage 6 Task 5 spec review,
+2026-07-11).** The original entry above read both "Leaders Killed" and
+"Leaders Wounded" as CONFIRMED against the same `_DAT_005f416c`/`4174`
+pair; that overstated the evidence. A direct read of
+`combat_CheckForAndReplaceLeader` (`00423ee0`) at this review shows
+`_DAT_005f416c`/`4174` is **ONE combined per-side tally**, incremented
+from BOTH the `<=0` (dead) and `1-40` (badly-wounded) health bands
+(combat.md "Leader replacement") — the `41-60` (mortally-wounded, the
+"replaced by his second-in-command" confirm-modal band) does NOT
+increment it, and no second accumulator exists anywhere in that function.
+So the tally itself is CONFIRMED, but WHICH report row it feeds — "Leaders
+Killed" alone, "Leaders Wounded" alone, or a single row this port's report
+screen should just label to match the data (rather than split into two
+rows the original data can't actually support) — is OPEN, unchanged from
+before this correction. `rules/battle_state.h`'s `LossTotals::leadersLost`
+models the single combined tally directly; Task 13's report screen must
+not invent a killed/wounded leader split when wiring this field. (The Men
+Killed/Wounded split, `combat.md`'s "Killed-vs-wounded split" section, is
+a separate, fully-confirmed, unrelated 6-way roll and is NOT affected by
+this correction — Task 13's own test brief citing "the killed/wounded
+split pin" refers to that formula, not the leader tally.)
 
 **Music cues**: not re-verified this pass beyond gameplay.md's own live
 observations (funeral music on casualty-report entry, sad music on the
