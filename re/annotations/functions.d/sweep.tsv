@@ -36,8 +36,6 @@ address	name	subsystem	confidence	evidence
 00423090		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00423120		combat	tentative	between combat-tagged anchors COMBAT.C assert pin 00423090 and combat_RecalculateUnitValues (00423190); combat cluster tag, not individually characterized
 00423e50		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-00423ee0		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-00424370		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004245f0		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00424940		combat	tentative	combat.c module span (between combat.c assert pins 004245f0/00424950); combat cluster tag, not individually characterized
 00424dd0		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
@@ -62,7 +60,6 @@ address	name	subsystem	confidence	evidence
 004289a0		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00428a40		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00429310		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-00429690		combat	tentative	combat.c module span (between combat.c assert pins 00429310/00429a10); combat cluster tag, not individually characterized
 004297c0		combat	tentative	combat.c module span (between combat.c assert pins 00429310/00429a10); combat cluster tag, not individually characterized
 00429a10		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 0042a010		combat	tentative	boundary zone between COMBAT.C assert pin 00429a10 and MOUSEMSG.C assert pin 0042a150; one-hop callee/caller of combat_DoTheCombat (00421200); inherited combat tentative
@@ -304,13 +301,10 @@ address	name	subsystem	confidence	evidence
 004654d0		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 00465830		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 00465a20		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
-00465b50		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
-00465df0		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00466190		combat	tentative	drlform.c module span (between drlform.c assert pins 00465df0/00466730); combat cluster tag, not individually characterized
 00466220		combat	tentative	drlform.c module span (between drlform.c assert pins 00465df0/00466730); combat cluster tag, not individually characterized
 00466350		combat	tentative	drlform.c module span (between drlform.c assert pins 00465df0/00466730); combat cluster tag, not individually characterized
 00466490		combat	tentative	drlform.c module span (between drlform.c assert pins 00465df0/00466730); combat cluster tag, not individually characterized
-004664c0		combat	tentative	drlform.c module span (between drlform.c assert pins 00465df0/00466730); combat cluster tag, not individually characterized
 00466590		combat	tentative	drlform.c module span (between drlform.c assert pins 00465df0/00466730); combat cluster tag, not individually characterized
 00466610		combat	tentative	drlform.c module span (between drlform.c assert pins 00465df0/00466730); combat cluster tag, not individually characterized
 00466640		combat	tentative	drlform.c module span (between drlform.c assert pins 00465df0/00466730); combat cluster tag, not individually characterized
@@ -591,8 +585,6 @@ address	name	subsystem	confidence	evidence
 004c7290		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004c7600		combat	tentative	formula.c module span (between formula.c assert pins 004c7450/004c78a0); combat cluster tag, not individually characterized
 004c7780		combat	tentative	formula.c module span (between formula.c assert pins 004c7450/004c78a0); combat cluster tag, not individually characterized
-004c78a0		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-004c7b10		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004c7d40		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004c7e40		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004c8010		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
@@ -609,7 +601,6 @@ address	name	subsystem	confidence	evidence
 004c96f0		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004c9850		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004c9910		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-004c9b70		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004c9d40		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004ca510		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004caab0		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
