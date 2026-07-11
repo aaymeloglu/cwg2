@@ -65,14 +65,16 @@ TerrFxTable loadTerrFx(const std::filesystem::path& path);
 // 00414c40_state_BuildTerrainEffects.c, Stage 6 Task 8 research): an OR of
 // the hex's BASE tile row's TileInfoRow::terrFx bit plus every resolving
 // overlay row's bit (mhx.md field 3's list3, 99999-sentinel-skipped) --
-// the SAME "per-hex effective mask" formula tileinfo.md and
-// battle_hud.cpp's own (shell-layer, duplicated here since rules/ cannot
-// depend on shell/ or battle/ per the plan's library-layering rule)
-// hexEffectiveTerrFx already establish; promoted to gamedata/ so both
-// layers can share the underlying MapHex/TileInfoTable inputs even though
-// the two call sites stay textually separate. nullopt if the hex's own
-// base tile id doesn't resolve in `tileInfo` (never a crash -- the same
-// tolerance every other unresolved-id read in this codebase gets).
+// the SAME "per-hex effective mask" formula tileinfo.md already establishes.
+// Lives in gamedata/ (not rules/ or battle/) as the SINGLE OWNER: rules/
+// (moveCost/legalMoves, this file's own terrFxIdsForMask) and shell/
+// (battle_hud.cpp's terrain-thumbnail selector) both call this one
+// function -- battle_hud.cpp's own former local copy (Stage 5 era,
+// predates this file) was collapsed into this call post-Task-8 quality
+// review, so there is no duplicate anywhere in the codebase now. nullopt
+// if the hex's own base tile id doesn't resolve in `tileInfo` (never a
+// crash -- the same tolerance every other unresolved-id read in this
+// codebase gets).
 std::optional<uint32_t> effectiveTerrFxMask(const MapHex& hex, const TileInfoTable& tileInfo);
 
 // Typed view of SPREAD/TRANSFX.TXT (docs/formats/spread.md: "Terrain-

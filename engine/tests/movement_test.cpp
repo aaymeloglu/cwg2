@@ -25,6 +25,19 @@ using cwg2::rules_test::makeUnit;
 
 namespace {
 
+// TERRFX.TXT's real, verbatim header (including the genuine leading space
+// on " ID" -- terrfx.cpp's own citation) -- hoisted here since 3 fixtures
+// in this file each build their own synthetic TERRFX table (quality-review
+// polish: was a repeated inline literal).
+const std::string kTerrFxHeader =
+    " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
+    "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
+    "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n";
+
+// TRANSFX.TXT's real, verbatim header -- same hoisting reason as
+// kTerrFxHeader above.
+const std::string kTransFxHeader = "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n";
+
 // UNITTYPE.TXT stand-in: id 9001/9002 both class 1, MP col unused here
 // (movePoints comes straight off the UnitRecord's own field, per
 // buildBattleState -- "class" is the only column moveCost reads).
@@ -66,15 +79,11 @@ TileInfoTable makeUniformTileInfo() {
 // a uniform move cost of `cost` (default 1, so a test's mp budget maps
 // directly onto a step count).
 TerrFxTable makeUniformTerrFx(int cost = 1) {
-    const std::string kHeader =
-        " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
-        "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
-        "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n";
     const std::string kRow0 = "1\tGrass\t1\t0\tGrass\t0\t" + std::to_string(cost) +
                               "\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
     const std::string kRow1 = "1\tGrass\t1\t1\tGrass\t0\t" + std::to_string(cost) +
                               "\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
-    const std::string tsv = kHeader + kRow0 + kRow1;
+    const std::string tsv = kTerrFxHeader + kRow0 + kRow1;
     return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
 }
 
@@ -84,8 +93,7 @@ TerrFxTable makeUniformTerrFx(int cost = 1) {
 // heuristic, is the real join -- gamedata/terrfx.h's own citation).
 TransFxTable makeUniformTransFx() {
     const std::string tsv =
-        "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n"
-        "1\t1\t0\t0\tGrass\t\t\"(Base terrain, can accept overlays)\"\r\n";
+        kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\"(Base terrain, can accept overlays)\"\r\n";
     return parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
 }
 
@@ -130,9 +138,7 @@ TEST_CASE("moveCost sums the Move cost across EVERY decomposed bit of a multi-bi
     TerrFxTable terrFx;
     {
         const std::string header =
-            " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
-            "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
-            "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n"
+            kTerrFxHeader +
             "1\tGrass\t1\t0\tGrass\t0\t3\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n"
             "6\tRoad\t1\t0\tRoad\t0\t1\t3\t0\t3\t0\t1\t0\t-1\t1\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tRoad\tRoad\r\n";
         terrFx = parseTerrFx(reinterpret_cast<const uint8_t*>(header.data()), header.size(), "TERRFX.TXT");
@@ -140,10 +146,9 @@ TEST_CASE("moveCost sums the Move cost across EVERY decomposed bit of a multi-bi
 
     TransFxTable transFx;
     {
-        const std::string tsv =
-            "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n"
-            "1\t1\t0\t0\tGrass\t\t\r\n"
-            "256\t6\t2\t0\tRoad\t\t\r\n";
+        const std::string tsv = kTransFxHeader +
+                                "1\t1\t0\t0\tGrass\t\t\r\n"
+                                "256\t6\t2\t0\tRoad\t\t\r\n";
         transFx = parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
     }
 
@@ -182,9 +187,7 @@ TEST_CASE("moveCost resolves a REAL multi-bit bridge combo DIRECTLY, staying pas
     TerrFxTable terrFx;
     {
         const std::string header =
-            " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
-            "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
-            "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n"
+            kTerrFxHeader +
             // id 13 (River): Move=-50 for class1/formation0 -- would block
             // if this hex ever decomposed instead of resolving directly.
             "13\tRiver\t1\t0\tRiver\t0\t-50\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tRiver\tRiver\r\n"
@@ -196,10 +199,10 @@ TEST_CASE("moveCost resolves a REAL multi-bit bridge combo DIRECTLY, staying pas
 
     TransFxTable transFx;
     {
-        const std::string tsv =
-            "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n"
-            "64\t13\t0\t0\tRiver\t\t\r\n"
-            "577\t22\t0\t0\tGrass/River/Major Road\t\t\r\n";  // the direct combo row -- no row for 1 or 512 alone
+        const std::string tsv = kTransFxHeader +
+                                "64\t13\t0\t0\tRiver\t\t\r\n"
+                                "577\t22\t0\t0\tGrass/River/Major Road\t\t\r\n";  // direct combo row --
+                                                                                 // no row for 1 or 512 alone
         transFx = parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
     }
 

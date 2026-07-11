@@ -8,6 +8,7 @@
 
 #include "assets/lbm.h"
 #include "battle/hex_geometry.h"
+#include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 #include "render/blit.h"
 #include "shell/screens/select_common.h"
@@ -368,15 +369,16 @@ constexpr int kTerrFxCellTable[20] = {
 };
 
 // Tie-break: a hex's effective mask is an OR of base + overlay TILEINFO rows
-// (hexEffectiveTerrFx below), so a hex with a road cut through grass under a
-// tree-line decoration has THREE bits set at once. Ground truth (dumped
-// directly off BULL1.MHX/TILEINFO.TXT, not assumed): unit 1003's own hex has
-// base tile 37 (Grass, bit 0) with overlays 638 (Road, bit 8) and 432 ("Tree
-// Overlay", TerrFx 32768, bit 15) -- mask 0x8101 -- and the oracle's
-// thumbnail shows the ROAD vignette. This RULES OUT "numerically highest bit
-// wins" (an earlier attempt: bit 15 > bit 8, so it picked cell 1, forest --
-// wrong) -- TerrFx's bit assignment is evidently registration order, not a
-// priority order. The explicit list below is this port's own judgment call
+// (gamedata::effectiveTerrFxMask, called below), so a hex with a road cut
+// through grass under a tree-line decoration has THREE bits set at once.
+// Ground truth (dumped directly off BULL1.MHX/TILEINFO.TXT, not assumed):
+// unit 1003's own hex has base tile 37 (Grass, bit 0) with overlays 638
+// (Road, bit 8) and 432 ("Tree Overlay", TerrFx 32768, bit 15) -- mask
+// 0x8101 -- and the oracle's thumbnail shows the ROAD vignette. This RULES
+// OUT "numerically highest bit wins" (an earlier attempt: bit 15 > bit 8, so
+// it picked cell 1, forest -- wrong) -- TerrFx's bit assignment is
+// evidently registration order, not a priority order. The explicit list
+// below is this port's own judgment call
 // for resolving ties among the remaining categories (constructed/tactical
 // overlays outrank water features outrank vegetation outranks bare Grass),
 // chosen to be CONSISTENT with the one confirmed data point (Road beats both
@@ -400,26 +402,6 @@ std::optional<int> terrainThumbCellIndex(uint32_t effectiveTerrFx) {
         }
     }
     return std::nullopt;
-}
-
-// tileinfo.md's own already-pinned "per-hex effective mask = OR of base +
-// overlay rows" (00412950, via bit-or helper 004740f0) -- reused here
-// exactly, not re-derived, so the terrain-thumbnail selector at least
-// starts from a code-exact quantity even though the cell it picks from that
-// quantity is this port's own proxy (above). nullopt if the base tile id
-// itself doesn't resolve (skip decoration, never a crash/guess -- the same
-// tolerance every other unresolved id gets in this codebase).
-std::optional<uint32_t> hexEffectiveTerrFx(const MapHex& hex, const TileInfoTable& info) {
-    const int baseRow = info.rowForId(hex.tileId);
-    if (baseRow < 0) return std::nullopt;
-    uint32_t mask = info.rows[size_t(baseRow)].terrFx;
-    static constexpr int kNoOverlayId = 99999;  // .MHX list3 sentinel (mhx.md field 3)
-    for (const int overlayId : hex.list3) {
-        if (overlayId == kNoOverlayId) continue;
-        const int row = info.rowForId(overlayId);
-        if (row >= 0) mask |= info.rows[size_t(row)].terrFx;
-    }
-    return mask;
 }
 
 Rect clampInside(const Rect& outer, Rect r) {
@@ -779,8 +761,9 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
 
     // Terrain thumbnail (Round-3 Item 2): real blit when a TileSet is
     // attached AND the unit's own hex resolves a TerrFx (see this file's own
-    // terrainThumbCellIndex/hexEffectiveTerrFx citation for the selection
-    // proxy); frame fallback otherwise. Centered in the pinned 75x34 rect
+    // terrainThumbCellIndex citation, and gamedata::effectiveTerrFxMask's
+    // own citation, for the selection proxy); frame fallback otherwise.
+    // Centered in the pinned 75x34 rect
     // (71x30 cell -> 2px inset each side; the rect's own slack isn't
     // shard-derived, so centering is this port's own judgment call, like the
     // Union TurnDisplay spacing above).
@@ -793,7 +776,7 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
         const int mapRows = model.set.map.info.ysize;
         if (col >= 0 && col < mapCols && row >= 0 && row < mapRows) {
             const MapHex& hex = model.set.map.hexes[size_t(col) * size_t(mapRows) + size_t(row)];
-            if (const auto terrFx = hexEffectiveTerrFx(hex, tiles_->infoTable())) {
+            if (const auto terrFx = effectiveTerrFxMask(hex, tiles_->infoTable())) {
                 if (const auto cellIdx = terrainThumbCellIndex(*terrFx)) {
                     const int cx = *cellIdx % kTerrainThumbCols;
                     const int cy = *cellIdx / kTerrainThumbCols;
