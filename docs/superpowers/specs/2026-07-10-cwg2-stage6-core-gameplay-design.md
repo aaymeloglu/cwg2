@@ -230,6 +230,55 @@ shell.
   LintAnnotations, CheckCoverage --strict ×2, re/scripts unittests,
   clean tree.
 
+## Post-capture addendum (2026-07-11, after plan Task 1)
+
+The Task 1 oracle session (`re/notes/gameplay.md`, AUTHORITATIVE for UI
+behavior) surfaced mechanics no prior RE pass had. All are IN SCOPE under
+Decision 3 ("everything the original's battle UI offers"):
+
+- **Formation system**: every unit toggles between two formations
+  (infantry line/march, cavalry mounted/dismounted — the "mount/dismount"
+  candidate was this all along), non-constant MP cost, drives the unit
+  sprite's 2-way state dimension. Stage 5's `state=(occCount==2)` reading
+  is suspect — RE re-reads it.
+- **Supply system**: per-side supply-point pool; three surfaces — the
+  "Rest and Resupply" order (Full/Half/Qrtr/No ladder modal), "Dig-in and
+  Resupply" (ends movement, shovel, stat effects), and an end-turn bulk
+  resupply pass over unmoved units.
+- **Flee mode**: broken units autonomously run to the map boundary and
+  leave the battle permanently.
+- **Leader replacement**: a mortally wounded leader is replaced by his
+  second-in-command mid-battle.
+- **Per-turn VP accrual**: VP accumulates from held victory hexes each
+  turn; reports distinguish current-holding value from accrued VP.
+- **Movement-range shading**: reachable hexes render normal, all others
+  shaded while a unit is selected (the `MASK*.LBM` family; also the
+  runtime stacking gate — full hexes are simply unreachable).
+- **Command Tent** (button 4): IN scope — tent screen + return /
+  objectives (reuses the briefing screen) / casualty report hotspots.
+  **Armory (weapons report) hotspot: DEFERRED** with a not-implemented
+  notice (campaign-flavored re-equip screen, mid-battle semantics
+  unknown).
+- **Combat presentation**: sound → defender animation → attacker
+  animation (retreat variant, click-through skippable) → result modal
+  showing signed DELTAS (Firepower/Casualties/Morale-VPs/Supply, +
+  Leaders Killed when relevant). **Animations: bounded RE attempt at the
+  art source; if unpinned, Stage 6 ships sound + result modal + instant
+  resolution and animations join the deferred-art backlog (Andy-approved,
+  matching the "do not guess" precedent).**
+- **Undo**: original is single-level (position+MP, cleared by
+  attack/dig-in/rest). **Andy-approved deviation: implement multi-level
+  undo with the same clearing conditions if sound; else keep
+  single-level.**
+- **Hotseat**: the original's hotseat is a "Multiplayer → Hotseat Game"
+  session type; all OTHER session types (Email/SIGS/DirectPlay) are
+  permanently out of scope (Andy ruling). Port: MULTI PLAYER → hotseat
+  battle-select directly.
+- Small pins now binding: ENTER = OK on all modals; Cmd/Ctrl-T = end
+  turn; region-keyed 3-cursor model (map sword / panel glove / minimap
+  arrow — NO attack-affordance cursor); File→New aborts to main menu
+  with no report; menu tree extractable from PE MENU resources.
+
 ## Workflow (proven Stages 3-5)
 
 Plan via superpowers:writing-plans, executed subagent-driven: **Task 1 =
