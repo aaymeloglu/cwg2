@@ -112,14 +112,25 @@ TransFxTable loadTransFx(const std::filesystem::path& path) {
 }
 
 std::vector<int> terrFxIdsForMask(uint32_t effectiveMask, const TransFxTable& transFx) {
+    // Tier 1: the FULL mask, direct -- FUN_004147a0's own first move (round-
+    // 2 correction, terrfx.h's own citation). Covers both the 20 plain
+    // single-bit terrains AND the 52 real multi-bit bridge/ford combos
+    // (e.g. a river hex WITH a bridge overlay resolves straight to "Maj Rd
+    // Bridge" here, never decomposing into River's own Move=-50).
+    if (const TransFxRow* direct = transFx.find(effectiveMask); direct && direct->index > 0)
+        return {direct->index};
+
+    // Tier 2: per-bit decomposition -- only reached on a miss, or a combo
+    // row whose own Index is 0 (an unauthored/no-bridge combination).
     std::vector<int> ids;
     for (uint32_t bit = 1; bit != 0; bit <<= 1) {
         if ((effectiveMask & bit) == 0) continue;
         const TransFxRow* row = transFx.find(bit);
         if (row && row->index > 0) ids.push_back(row->index);
-        // A set bit with no TransFxTable row (or a combo-only index==0 row,
-        // which shouldn't occur for a genuinely single-bit value) is
-        // silently skipped -- terrfx.h's own citation: never invent an id.
+        // A set bit with no TransFxTable row (or, in principle, a combo-
+        // only index==0 row for a value that isn't actually a single bit)
+        // is silently skipped -- terrfx.h's own citation: never invent an
+        // id.
     }
     return ids;
 }

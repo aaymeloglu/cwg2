@@ -83,17 +83,21 @@ std::optional<uint32_t> effectiveTerrFxMask(const MapHex& hex, const TileInfoTab
 // lookup key: for the 20 rows where it's a single bit (a power of two,
 // matching TileInfoRow::terrFx's own domain), column 1 ("Index") is the
 // corresponding TERRFX.TXT numeric id (verified: all 20 non-zero, all
-// distinct, 1-20). The other 289 rows are pre-authored MULTI-BIT combos
-// (e.g. raw=33="Grass/Stream") whose own Index is 0 -- not a valid
-// TERRFX.TXT id, and (per FUN_004147a0's `(0 < iVar1) && (iVar1 < 99999)`
-// gate, re/export/decomp research) NOT accepted as a direct resolution
-// even when the exact combo matches a row: the original always falls
-// through to per-bit decomposition for any multi-bit mask. Kept generic
-// (every row, not just the 20 single-bit ones) since a future task may
-// want the combo rows' own Graphic id/LOS-Block columns.
+// distinct, 1-20). Most of the other 289 rows are pre-authored MULTI-BIT
+// combos with Index==0 (e.g. raw=33="Grass/Stream") -- NOT a valid
+// TERRFX.TXT id (per FUN_004147a0's `(0 < iVar1) && (iVar1 < 99999)` gate,
+// re/export/decomp research), so a mask matching one of THESE falls
+// through to per-bit decomposition. **ROUND-2 CORRECTION**: 52 of the
+// multi-bit rows carry a NONZERO Index -- these are real bridge/ford
+// combos (e.g. raw=577 "Grass/River/Major Road" -> Index 22 "Maj Rd
+// Bridge"; raw=328 "Swamp/River/Road" -> Index 21 "Road Bridge") where the
+// original resolves the FULL combined mask DIRECTLY to one id, bypassing
+// decomposition entirely -- this is how a river hex WITH a bridge overlay
+// stays passable while a plain river hex is impassable (movement.h's own
+// River/Move=-50 citation). 4 real BULL1 hexes hit this path.
 struct TransFxRow {
     uint32_t rawValue = 0;  // col 0 "TerrFX ID" -- a bitmask/combo value, NOT a small id
-    int index = 0;          // col 1 "Index" -- the real TERRFX.TXT id for single-bit rows, 0 for combos
+    int index = 0;          // col 1 "Index" -- the real TERRFX.TXT id; 0 for most (but not all) combo rows
 };
 
 class TransFxTable {
@@ -115,16 +119,24 @@ TransFxTable parseTransFx(const uint8_t* data, size_t size, const std::string& n
 TransFxTable loadTransFx(const std::filesystem::path& path);
 
 // Resolves a per-hex effective TerrFx BITMASK (effectiveTerrFxMask above)
-// to the list of TERRFX.TXT numeric ids (TerrFxRow::id) it decomposes into
-// -- state_ComputeHexMoveCost's own multi-id list (`local_78`/`local_98` in
-// re/export/decomp's 00414e30_state_ComputeHexMoveCost.c), one entry per
-// SET BIT of `effectiveMask`, via TransFxTable::find(bitValue)->index. A
-// bit with no TransFxTable row, or index<=0 (would only happen for a bit
-// value this port has never seen -- every real TILEINFO.TXT bit resolves),
-// is silently skipped rather than invented. Order is ascending bit value;
-// movement.cpp's moveCost SUMS each resolved id's own TerrFxTable row (the
-// original's own accumulation, see that file's citation), so caller-visible
-// order doesn't matter.
+// to the TERRFX.TXT numeric id(s) (TerrFxRow::id) it maps to, following
+// FUN_004147a0's own two-tier algorithm EXACTLY (re/export/decomp's
+// 004147a0_FUN_004147a0.c, round-2 correction):
+//   1. Try the FULL mask directly against TransFxTable. If it resolves to
+//      a row with index>0 (a single-bit terrain OR one of the 52 real
+//      multi-bit bridge/ford combos, TransFxRow's own citation), return
+//      exactly that ONE id -- no decomposition, no summing. This is how a
+//      river hex WITH a bridge overlay resolves to "Maj Rd Bridge" (22)
+//      etc. instead of decomposing into Grass+River+MajorRoad and being
+//      blocked by River's own Move=-50.
+//   2. Otherwise (miss, or a combo row with index==0) fall through to
+//      per-bit decomposition: one entry per SET BIT of `effectiveMask` via
+//      TransFxTable::find(bitValue)->index, silently skipping any bit with
+//      no row or index<=0 rather than inventing one. Order is ascending
+//      bit value; movement.cpp's moveCost SUMS each resolved id's own
+//      TerrFxTable row in this case (the original's own accumulation for
+//      an unauthored combo, see that file's citation) -- caller-visible
+//      order doesn't matter for a sum.
 std::vector<int> terrFxIdsForMask(uint32_t effectiveMask, const TransFxTable& transFx);
 
 }  // namespace cwg2

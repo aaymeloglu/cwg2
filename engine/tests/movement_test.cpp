@@ -154,6 +154,63 @@ TEST_CASE("moveCost sums the Move cost across EVERY decomposed bit of a multi-bi
     CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*toHexId=*/1) == 4);
 }
 
+TEST_CASE("moveCost resolves a REAL multi-bit bridge combo DIRECTLY, staying passable despite "
+         "River's own Move=-50 -- the round-2 regression this fix asked for") {
+    // A hex that's Grass(1) + River(64) + Major Road(512) -- raw mask 577,
+    // a REAL TRANSFX.TXT combo row (Index 22 "Maj Rd Bridge", terrfx_test.
+    // cpp's own citation). If this decomposed instead of resolving 577
+    // directly, River's own Move=-50 (movement.h's citation) would sum into
+    // the total and wrongly block the bridge. Move=3 for id 22/class 1/
+    // formation 0 is the REAL TERRFX.TXT value (not synthetic).
+    const SpreadTable unitTypes = makeUnitTypes();
+    ScenarioMap map = makeUniformMap(3, 3);
+    // hex (0,1): base tile 1 (Grass) + River overlay (tile 2) + Major Road
+    // overlay (tile 3).
+    map.hexes[1].list3 = {2, 3, 99999, 99999};
+
+    TileInfoTable tileInfo;
+    {
+        const std::string tsv =
+            "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+            "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+            "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
+            "2\t64\tRiver\t0\t1\t0\t9999999\t99\t1\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
+            "3\t512\tMajor Road\t0\t2\t0\t9999999\t99\t1\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+        tileInfo = parseTileInfo(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TILEINFO.TXT");
+    }
+
+    TerrFxTable terrFx;
+    {
+        const std::string header =
+            " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
+            "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
+            "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n"
+            // id 13 (River): Move=-50 for class1/formation0 -- would block
+            // if this hex ever decomposed instead of resolving directly.
+            "13\tRiver\t1\t0\tRiver\t0\t-50\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tRiver\tRiver\r\n"
+            // id 22 (Maj Rd Bridge), class1/formation0: real TERRFX.TXT
+            // value, Move=3.
+            "22\tMaj Rd Bridge\t1\t0\tMaj Rd Bridge\t0\t3\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tMaj Rd Bridge\tMaj Rd Bridge\r\n";
+        terrFx = parseTerrFx(reinterpret_cast<const uint8_t*>(header.data()), header.size(), "TERRFX.TXT");
+    }
+
+    TransFxTable transFx;
+    {
+        const std::string tsv =
+            "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n"
+            "64\t13\t0\t0\tRiver\t\t\r\n"
+            "577\t22\t0\t0\tGrass/River/Major Road\t\t\r\n";  // the direct combo row -- no row for 1 or 512 alone
+        transFx = parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
+    }
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/0, 0, 9001, /*movePoints=*/10)}, unitTypes);
+    BattleState st = buildBattleState(set);
+
+    // mask = 1|64|512 = 577, resolves DIRECTLY to id 22 (Move=3) -- NOT
+    // blocked by River's own -50.
+    CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*toHexId=*/1) == 3);
+}
+
 TEST_CASE("moveCost is blocked when the destination hex's tile id doesn't resolve") {
     const SpreadTable unitTypes = makeUnitTypes();
     ScenarioMap map = makeUniformMap(3, 3);

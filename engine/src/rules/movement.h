@@ -33,19 +33,25 @@ inline constexpr int kBlockedMoveCost = 99999;
 // cost" section pins the lookup axes as [terrainFxId][unitType.class(+0x2c)]
 // [unit.formation(+0xb0)], no separate per-edge/adjacency term). Resolves
 // `toHexId`'s terrain-fx bitmask via `tileInfo` (gamedata/terrfx.h's
-// effectiveTerrFxMask), decomposes it into TERRFX.TXT ids via `transFx`
+// effectiveTerrFxMask), resolves it to TERRFX.TXT id(s) via `transFx`
 // (gamedata/terrfx.h's `terrFxIdsForMask` -- CORPUS-PINNED as of the spec-
 // review fix round: TRANSFX.TXT's own column 0 (raw bit value) -> column 1
 // (TERRFX id) IS the original's real join table, not a heuristic; the
-// earlier name-matching table this function used is deleted), and SUMS
-// every resolved id's own `terrFx` row (id,class,formation)->Move -- the
-// original's own accumulation for a multi-bit hex (re/export/decomp's
-// 004149e0_FUN_004149e0.c/00414b30_FUN_00414b30.c: both accumulator
-// functions add each decomposed bit's own contribution into a running
-// total; the exact field-by-field semantics past "the bulk of fields are
-// summed" weren't fully disambiguated at the raw-stack level -- flagged as
-// a residual OPEN item in movement.cpp's own citation, not silently
-// assumed). The unit's own class comes from `unitTypes`' "class" column
+// earlier name-matching table this function used is deleted), and looks up
+// each resolved id's own `terrFx` row (id,class,formation)->Move. A hex
+// whose FULL combined mask matches a TRANSFX row directly (a plain terrain,
+// or one of 52 real bridge/ford combos) uses that ONE row's Move as-is; an
+// unauthored multi-bit combination SUMS every decomposed bit's own Move --
+// the original's own accumulation (re/export/decomp's
+// 004149e0_FUN_004149e0.c/00414b30_FUN_00414b30.c). ROUND-2 CALIBRATION:
+// the evidence for that accumulator trace actually LEANS AGAINST simple
+// summation for Move specifically (it's the one field that doesn't follow
+// the running-`+=` pattern the other 24 fields show in either function) --
+// SUM is this port's best-evidenced interim for the (rare, unauthored-
+// combo-only) fallback path, not a code-exact port; see movement.cpp's own
+// citation for the full trace and the named follow-up items (a register-
+// level disassembly pass, and a Task 15 live-MP-spend cross-check). The
+// unit's own class comes from `unitTypes`' "class" column
 // (spread.md's UNITTYPE +0x2c offset). Returns kBlockedMoveCost -- never
 // throws, never invents a number -- when: the hex doesn't resolve to any
 // tile, no bit of its terrain-fx mask resolves to a TERRFX.TXT id, the
