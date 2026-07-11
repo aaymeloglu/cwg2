@@ -68,9 +68,10 @@ const std::string kWeaponText = "ID\r\n";
 // terrfx.h's citation) -- a missing file would throw inside enter()'s try
 // block and leave assetsLoaded_ false, breaking every pre-Task-8 test in
 // this file, so the Harness must ship one. kTileInfoText's sole tile row
-// has "TerrFx ID"=1 (the Grass bit), which terrFxIdForBit resolves to
-// TERRFX.TXT id 1 (Grass) -- rows here cover BOTH kUnitTypeText classes (4
-// and 1) x both formations, move cost 1 (a uniform, easy-to-assert cost).
+// has "TerrFx ID"=1 (the Grass bit), which terrFxIdsForMask (via
+// kTransFxText below) resolves to TERRFX.TXT id 1 (Grass) -- rows here
+// cover BOTH kUnitTypeText classes (4 and 1) x both formations, move cost 1
+// (a uniform, easy-to-assert cost).
 const std::string kTerrFxText =
     " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
     "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
@@ -79,6 +80,14 @@ const std::string kTerrFxText =
     "1\tGrass\t4\t1\tTest\t0\t1\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
     "1\tGrass\t1\t0\tTest\t0\t1\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
     "1\tGrass\t1\t1\tTest\t0\t1\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
+
+// TRANSFX.TXT (spec-review fix round): the real bitmask->TERRFX-id join
+// BattleScreen::enter() now also loads unconditionally -- bit 1 -> id 1
+// (Grass), matching kTileInfoText's sole tile row and kTerrFxText's id-1
+// rows above.
+const std::string kTransFxText =
+    "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n"
+    "1\t1\t0\t0\tGrass\t\t\"(Base terrain, can accept overlays)\"\r\n";
 
 // TURNTIME.TXT (headerless, docs/formats/scf.md): 3 rows, index 0 = day
 // (col1=0), index 2 = night (col1=1). ftime=0/ltime=1, same calendar day ->
@@ -100,6 +109,7 @@ struct Harness {
         writeTextFile(dir / "SPREAD" / "TILEINFO.TXT", kTileInfoText);
         writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", kUnitTypeText);
         writeTextFile(dir / "SPREAD" / "TERRFX.TXT", kTerrFxText);
+        writeTextFile(dir / "SPREAD" / "TRANSFX.TXT", kTransFxText);
         writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);
         ctx.paths = GameDataPaths{dir.path()};
     }

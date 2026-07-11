@@ -32,19 +32,31 @@ inline constexpr int kBlockedMoveCost = 99999;
 // (state_ComputeHexMoveCost operates per DESTINATION hex -- orders.md's "MP
 // cost" section pins the lookup axes as [terrainFxId][unitType.class(+0x2c)]
 // [unit.formation(+0xb0)], no separate per-edge/adjacency term). Resolves
-// `toHexId`'s terrain via `tileInfo`+`terrFx` (gamedata/terrfx.h's own
-// citation covers the terrainFxId derivation and its honest, evidence-
-// grounded-but-unverified status) and the unit's own class via `unitTypes`'
-// "class" column (spread.md's UNITTYPE +0x2c offset). Returns
-// kBlockedMoveCost -- never throws, never invents a number -- when: the hex
-// doesn't resolve to any tile, the tile's terrain-fx bit doesn't resolve to
-// a TERRFX.TXT id, the unit's type/class doesn't resolve, the table has no
-// row for this exact (id,class,formation) triple, OR the table's own
-// "Move" value is NEGATIVE (real shipped data: TERRFX.TXT id 13/River
-// carries Move=-50 for most classes -- movement.cpp's own citation covers
-// the finding and why negative is treated as impassable, not a literal
-// cost; this also fixes a real Dijkstra-hang bug this port hit running
-// against actual BULL1 data).
+// `toHexId`'s terrain-fx bitmask via `tileInfo` (gamedata/terrfx.h's
+// effectiveTerrFxMask), decomposes it into TERRFX.TXT ids via `transFx`
+// (gamedata/terrfx.h's `terrFxIdsForMask` -- CORPUS-PINNED as of the spec-
+// review fix round: TRANSFX.TXT's own column 0 (raw bit value) -> column 1
+// (TERRFX id) IS the original's real join table, not a heuristic; the
+// earlier name-matching table this function used is deleted), and SUMS
+// every resolved id's own `terrFx` row (id,class,formation)->Move -- the
+// original's own accumulation for a multi-bit hex (re/export/decomp's
+// 004149e0_FUN_004149e0.c/00414b30_FUN_00414b30.c: both accumulator
+// functions add each decomposed bit's own contribution into a running
+// total; the exact field-by-field semantics past "the bulk of fields are
+// summed" weren't fully disambiguated at the raw-stack level -- flagged as
+// a residual OPEN item in movement.cpp's own citation, not silently
+// assumed). The unit's own class comes from `unitTypes`' "class" column
+// (spread.md's UNITTYPE +0x2c offset). Returns kBlockedMoveCost -- never
+// throws, never invents a number -- when: the hex doesn't resolve to any
+// tile, no bit of its terrain-fx mask resolves to a TERRFX.TXT id, the
+// unit's type/class doesn't resolve, any resolved id has no table row for
+// this exact (id,class,formation) triple, OR the FINAL summed total is
+// <= 0 (real shipped data: TERRFX.TXT id 13/River carries Move=-50 for
+// most classes, AND every "Unlimbered" artillery formation row carries
+// Move=0 even on plain Grass -- 0045e900/0045c1e0's own callers gate on
+// `0 < cost`, strictly, not `0 <= cost`; movement.cpp's own citation covers
+// both findings, including the real Dijkstra-hang bug the negative case
+// caused running against actual BULL1 data).
 //
 // ZOC (state_IsZocHex, orders.md: "exact boolean shape not traced past its
 // call sites this pass") is NOT modeled -- a genuinely unpinned rule this
@@ -52,7 +64,8 @@ inline constexpr int kBlockedMoveCost = 99999;
 // applied as "no ZOC exists". A future RE pass should chase 0045d7c0's own
 // boolean shape before this gets added.
 int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
-            const TileInfoTable& tileInfo, const TerrFxTable& terrFx, int toHexId);
+            const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+            int toHexId);
 
 // state_FloodFillMoveRange (0045e520, orders.md §3a): a Dijkstra flood-fill
 // from the unit's own hex, budget = its CURRENT `mp`. Returns hexId -> the
@@ -61,16 +74,27 @@ int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const Scenari
 // "destinations excluding the origin" filter that out themselves).
 //
 // Step legality per hex entered (orders.md "Stacking gate" + this task's
-// own brief): a hex holding ANY enemy occupant is NEVER a legal MOVE
-// destination (attack targets are Task 10's own gesture, not this one); a
-// hex already at the 2-unit stacking cap (state.unitsAt().size() >= 2, all-
-// friendly since occupants of one hex are always the same side --
-// map_renderer.cpp's own comment) is blocked; otherwise the real terrain
-// cost from `moveCost` applies, and a step is only taken if the running
-// total still fits the unit's `mp` budget.
+// own brief): a hex already at the 2-unit stacking cap (state.unitsAt().
+// size() >= 2, all-friendly since occupants of one hex are always the same
+// side -- map_renderer.cpp's own comment) is blocked; otherwise the real
+// terrain cost from `moveCost` applies, and a step is only taken if the
+// running total still fits the unit's `mp` budget.
+//
+// Enemy-occupied hexes: this port hard-blocks them as move destinations
+// (Task 10's own attack gesture handles them instead, per this task's own
+// brief). SOFTENED per spec review: the ORIGINAL doesn't necessarily hard-
+// block them at the ORDINARY-move level -- state_ComputeHexMoveCost's own
+// param_4==0 (non-attack-approach) branch routes through an UNTRACED
+// alternate-cost function, FUN_00415420 (re/export/decomp's
+// 00414e30_state_ComputeHexMoveCost.c line ~167), before the ZOC/enemy
+// checks this port's own citation elsewhere already covers; whether that
+// function ever lets an ORDINARY move step onto/through an enemy-occupied
+// hex (vs. this port's simpler "never") is OPEN, not chased this pass --
+// flagged for whoever traces FUN_00415420.
 std::unordered_map<int, int> legalMoves(const BattleState& state, int unitIdx,
                                         const SpreadTable& unitTypes, const ScenarioMap& map,
-                                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx);
+                                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                        const TransFxTable& transFx);
 
 // The cheapest hex-by-hex path from the unit's current hex to `toHexId`
 // within its current MP budget (Dijkstra, sharing legalMoves' own flood-
@@ -83,7 +107,7 @@ std::unordered_map<int, int> legalMoves(const BattleState& state, int unitIdx,
 // recenter rule).
 std::vector<int> computeMovePath(const BattleState& state, int unitIdx, const SpreadTable& unitTypes,
                                  const ScenarioMap& map, const TileInfoTable& tileInfo,
-                                 const TerrFxTable& terrFx, int toHexId);
+                                 const TerrFxTable& terrFx, const TransFxTable& transFx, int toHexId);
 
 // One undoable action's restoration data: a full BattleUnit snapshot (the
 // ORIGINAL restores its whole 62-dword roster record wholesale rather than
@@ -153,7 +177,7 @@ private:
 // future stage). NO preview/confirm -- immediate commit on success, per
 // gameplay.md §1.
 OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const SpreadTable& unitTypes,
-                        const ScenarioMap& map, const TileInfoTable& tileInfo,
-                        const TerrFxTable& terrFx, UndoStack* undo);
+                        const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                        const TransFxTable& transFx, UndoStack* undo);
 
 }  // namespace cwg2

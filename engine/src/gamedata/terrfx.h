@@ -75,59 +75,56 @@ TerrFxTable loadTerrFx(const std::filesystem::path& path);
 // tolerance every other unresolved-id read in this codebase gets).
 std::optional<uint32_t> effectiveTerrFxMask(const MapHex& hex, const TileInfoTable& tileInfo);
 
-// Resolves a per-hex effective TerrFx BITMASK (see effectiveTerrFxMask
-// above) to TERRFX.TXT's own small numeric terrain-type id (TerrFxRow::id),
-// the "id" state_ComputeHexMoveCost's assert names and gTerrFX is actually
-// indexed by.
-//
-// WHY this needs a table at all, not a formula: a disassembly trace this
-// task ran (re/export/decomp/00414c40_state_BuildTerrainEffects.c,
-// 00414e30_state_ComputeHexMoveCost.c, 00414700_FUN_00414700.c,
-// 004147a0_FUN_004147a0.c) shows the "id" gTerrFX is indexed by (used
-// directly as `id*15 + unitClass` in the flat-array address arithmetic,
-// so it MUST be a small ~1-24 value, matching TERRFX.TXT's own ID column,
-// not the large power-of-two TileInfoRow::terrFx bit value) is produced by
-// a RUNTIME HASH-TABLE LOOKUP (FUN_00414700 -> FUN_004df580 against
-// DAT_007d05c0/DAT_00636334) that translates a raw bitmask/bit value into
-// that small id -- the hash table's own contents were NOT recovered this
-// pass (would need a dedicated binary-data dig, out of Task 8's own
-// implementation budget; flagged for a future RE follow-up).
-//
-// This port instead derives the bit -> TERRFX.TXT-id correspondence
-// EMPIRICALLY, by matching NAMES across the two shipped data files rather
-// than inventing numbers: for each of the 20 distinct TerrFx bit values
-// TILEINFO.TXT's corpus actually uses, this task extracted the FIRST
-// TILEINFO row's own "Description" text that introduces that bit (file
-// order -- the same "registration order, not priority order" mechanism
-// battle_hud.cpp's kTerrFxCellTable already established for the unrelated
-// thumbnail-cell problem), then matched that description text against
-// TERRFX.TXT's own "Name" column. 18 of 20 bits match EXACTLY or
-// near-exactly to a UNIQUE TERRFX.TXT id (Grass/City/Water/Swamp/Fort/
-// Stream/River/Coast/Road/Wall/Pontoon/Trees/RockyKnoll/RuinedFort/
-// Tree-Swamp/Abatis, plus "UN-rail Gap"->"Un-Rail Gap" and "Sunken Road"->
-// "Sunken Rd" as near-exact abbreviation matches) -- including bit 8
-// ("Road"), independently ORACLE-VERIFIED already (battlefield.md's
-// kTerrFxCellTable citation), which resolves to TERRFX id 6 ("Road") under
-// this scheme, consistent with that verification. The remaining 2 bits are
-// TILEINFO compound/combined categories with no single clean TERRFX.TXT
-// match (bit 9 "Maj Rd/Bridg" spans TERRFX's separate "Major Road"(7)/
-// "Road Bridge"(21)/"Maj Rd Bridge"(22) ids; bit 10 "City/Rail" spans
-// "City"(9, already claimed by bit 1)/"Rail"(10)) -- this port picks the
-// plainer, non-bridge/non-city member of each pair (7 "Major Road", 10
-// "Rail") as the best single-value stand-in, a JUDGMENT CALL, not a pinned
-// fact.
-//
-// UNVERIFIED beyond the one oracle-confirmed bit (Road) -- matches this
-// codebase's own established tolerance for this exact class of gap (the
-// kTerrFxCellTable precedent: "this port's own best-effort visual match...
-// individually unverified", shipped and flagged the same way). A future RE
-// pass that recovers the real hash table should replace this with the
-// code-exact mapping.
-//
-// A hex with MULTIPLE bits set (a road cut through grass under a tree line
-// -- effectiveTerrFxMask ORs base + every overlay) resolves via a priority
-// order (terrfx.cpp's own kBitPriority), NOT lowest-bit-wins: constructed/
-// tactical features outrank natural cover outranks bare Grass.
-std::optional<int> terrFxIdForBit(uint32_t effectiveMask);
+// Typed view of SPREAD/TRANSFX.TXT (docs/formats/spread.md: "Terrain-
+// transition/overlay graphics"; 7 columns x 309 rows). Spec-review fix
+// round (Stage 6 Task 8): this table -- NOT a name-matching heuristic --
+// is the real on-disk source of the bitmask -> TERRFX.TXT-id join
+// `terrFxIdsForMask` below performs. Column 0 ("TerrFX ID") is the raw
+// lookup key: for the 20 rows where it's a single bit (a power of two,
+// matching TileInfoRow::terrFx's own domain), column 1 ("Index") is the
+// corresponding TERRFX.TXT numeric id (verified: all 20 non-zero, all
+// distinct, 1-20). The other 289 rows are pre-authored MULTI-BIT combos
+// (e.g. raw=33="Grass/Stream") whose own Index is 0 -- not a valid
+// TERRFX.TXT id, and (per FUN_004147a0's `(0 < iVar1) && (iVar1 < 99999)`
+// gate, re/export/decomp research) NOT accepted as a direct resolution
+// even when the exact combo matches a row: the original always falls
+// through to per-bit decomposition for any multi-bit mask. Kept generic
+// (every row, not just the 20 single-bit ones) since a future task may
+// want the combo rows' own Graphic id/LOS-Block columns.
+struct TransFxRow {
+    uint32_t rawValue = 0;  // col 0 "TerrFX ID" -- a bitmask/combo value, NOT a small id
+    int index = 0;          // col 1 "Index" -- the real TERRFX.TXT id for single-bit rows, 0 for combos
+};
+
+class TransFxTable {
+public:
+    std::vector<TransFxRow> rows;
+
+    // rawValue -> row pointer, nullptr if that exact value never appears in
+    // column 0. Every one of TILEINFO.TXT's 20 shipped single-bit values
+    // resolves; an unresolved value degrades to "can't determine this
+    // hex's terrain-fx id" at the caller (terrFxIdsForMask), never a crash.
+    const TransFxRow* find(uint32_t rawValue) const;
+
+private:
+    friend TransFxTable parseTransFx(const uint8_t*, size_t, const std::string&);
+    std::unordered_map<uint32_t, int> valueToRow_;
+};
+
+TransFxTable parseTransFx(const uint8_t* data, size_t size, const std::string& name);
+TransFxTable loadTransFx(const std::filesystem::path& path);
+
+// Resolves a per-hex effective TerrFx BITMASK (effectiveTerrFxMask above)
+// to the list of TERRFX.TXT numeric ids (TerrFxRow::id) it decomposes into
+// -- state_ComputeHexMoveCost's own multi-id list (`local_78`/`local_98` in
+// re/export/decomp's 00414e30_state_ComputeHexMoveCost.c), one entry per
+// SET BIT of `effectiveMask`, via TransFxTable::find(bitValue)->index. A
+// bit with no TransFxTable row, or index<=0 (would only happen for a bit
+// value this port has never seen -- every real TILEINFO.TXT bit resolves),
+// is silently skipped rather than invented. Order is ascending bit value;
+// movement.cpp's moveCost SUMS each resolved id's own TerrFxTable row (the
+// original's own accumulation, see that file's citation), so caller-visible
+// order doesn't matter.
+std::vector<int> terrFxIdsForMask(uint32_t effectiveMask, const TransFxTable& transFx);
 
 }  // namespace cwg2

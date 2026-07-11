@@ -55,16 +55,20 @@ bool isEnemyOccupied(const BattleState& state, int hexId, int side) {
 }
 
 // The step-legality gate this task's own brief pins: an enemy-occupied hex
-// is NEVER a legal move destination (Task 10 owns attacking it); a
-// friendly hex already at the 2-unit stacking cap is blocked; otherwise the
+// is treated as NEVER a legal move destination (Task 10 owns attacking it).
+// SOFTENED per spec review -- movement.h's own citation on FUN_00415420,
+// the untraced alternate-cost function ordinary (non-attack-approach) moves
+// route through before the ZOC/enemy checks; this port's simpler hard-block
+// may not be exactly what the original does near an enemy. A friendly hex
+// already at the 2-unit stacking cap is blocked regardless; otherwise the
 // real terrain cost applies. Returns kBlockedMoveCost for either blocking
 // case.
 int stepCost(const BattleState& state, const BattleUnit& unit, const SpreadTable& unitTypes,
             const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-            int toHexId) {
+            const TransFxTable& transFx, int toHexId) {
     if (isEnemyOccupied(state, toHexId, unit.side)) return kBlockedMoveCost;
     if (state.unitsAt(toHexId).size() >= 2) return kBlockedMoveCost;
-    return moveCost(unit, unitTypes, map, tileInfo, terrFx, toHexId);
+    return moveCost(unit, unitTypes, map, tileInfo, terrFx, transFx, toHexId);
 }
 
 // Shared Dijkstra core for legalMoves/computeMovePath: `prev` (optional)
@@ -74,7 +78,7 @@ int stepCost(const BattleState& state, const BattleUnit& unit, const SpreadTable
 std::unordered_map<int, int> floodFillMoveRange(const BattleState& state, int unitIdx,
                                                 const SpreadTable& unitTypes, const ScenarioMap& map,
                                                 const TileInfoTable& tileInfo,
-                                                const TerrFxTable& terrFx,
+                                                const TerrFxTable& terrFx, const TransFxTable& transFx,
                                                 std::unordered_map<int, int>* prev) {
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     std::unordered_map<int, int> reached;
@@ -95,7 +99,7 @@ std::unordered_map<int, int> floodFillMoveRange(const BattleState& state, int un
         for (const auto& [ncol, nrow] : neighborsOf(col, row)) {
             if (ncol < 0 || ncol >= map.info.xsize || nrow < 0 || nrow >= map.info.ysize) continue;
             const int neighborHex = ncol * 100 + nrow;
-            const int c = stepCost(state, unit, unitTypes, map, tileInfo, terrFx, neighborHex);
+            const int c = stepCost(state, unit, unitTypes, map, tileInfo, terrFx, transFx, neighborHex);
             if (c >= kBlockedMoveCost) continue;
             const int newCost = cost + c;
             if (newCost > unit.mp) continue;  // can't afford this whole step
@@ -113,51 +117,67 @@ std::unordered_map<int, int> floodFillMoveRange(const BattleState& state, int un
 }  // namespace
 
 int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
-            const TileInfoTable& tileInfo, const TerrFxTable& terrFx, int toHexId) {
+            const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+            int toHexId) {
     const MapHex* hex = hexAt(map, toHexId);
     if (!hex) return kBlockedMoveCost;
 
     const auto mask = effectiveTerrFxMask(*hex, tileInfo);
     if (!mask) return kBlockedMoveCost;
-    const auto terrainId = terrFxIdForBit(*mask);
-    if (!terrainId) return kBlockedMoveCost;
+    const std::vector<int> terrainIds = terrFxIdsForMask(*mask, transFx);
+    if (terrainIds.empty()) return kBlockedMoveCost;
 
     if (unit.unitTypeIdx < 0) return kBlockedMoveCost;
     const int classCol = findColumn(unitTypes, "Class");
     const int unitClass = cellIntAt(unitTypes, unit.unitTypeIdx, classCol, -1);
     if (unitClass < 0) return kBlockedMoveCost;
 
-    const TerrFxRow* row = terrFx.find(*terrainId, unitClass, unit.formation);
-    if (!row) return kBlockedMoveCost;
-    // NEGATIVE "Move" values are real, shipped data (found running this
-    // port against the actual corpus, not RE-pinned in advance): TERRFX.TXT
-    // id 13 (River) carries Move=-50 for most infantry-shaped classes
-    // (class 2/Engineer and several artillery classes instead get 0 or a
-    // small positive value -- a sensible "can't ford a river on foot but
-    // engineers/certain classes can" split). A LITERAL negative cost would
-    // both be nonsensical as MP spend and break Dijkstra's non-negative-
-    // edge assumption (this port's own flood-fill hung indefinitely against
-    // real BULL1 data before this fix, re-improving the same hexes'
-    // distances forever through a river-hex cycle). Treated as impassable
-    // -- the only reading consistent with both the shipped data's own shape
-    // (a small set of large-magnitude negative outliers, not a smooth
-    // negative range) and ordinary tactical sense.
-    if (row->move < 0) return kBlockedMoveCost;
-    return row->move;
+    // SUM every decomposed bit's own Move value -- the original's real
+    // multi-bit accumulation (re/export/decomp's 004149e0_FUN_004149e0.c/
+    // 00414b30_FUN_00414b30.c, spec-review fix round): both accumulator
+    // functions clearly add each row's own contribution into a running
+    // total for the bulk of the 25-field terrain-effects record. OPEN,
+    // honestly flagged: the raw-stack-offset read of those two functions
+    // didn't fully disambiguate every field's exact semantics (one field,
+    // plausibly Move's own +0x10 slot, is written via a pattern that reads
+    // an extra out-of-record stack value this pass couldn't confidently
+    // attribute -- possibly the OUTER function's own running total rather
+    // than a genuinely different combination rule; a future disassembly-
+    // level pass, not just decompiler text, should settle it). SUM is this
+    // port's best-evidenced reading, not a fully code-exact port. A single
+    // hex with only one set bit (the overwhelming common case -- plain,
+    // unmodified terrain) reduces to exactly one row and this is byte-for-
+    // byte the same result the old single-id lookup gave.
+    int total = 0;
+    for (const int terrainId : terrainIds) {
+        const TerrFxRow* row = terrFx.find(terrainId, unitClass, unit.formation);
+        if (!row) return kBlockedMoveCost;  // never invent a missing row's cost
+        total += row->move;
+    }
+
+    // The FINAL total must be STRICTLY positive -- 0045e900/0045c1e0's own
+    // callers gate on `0 < cost`, not `0 <= cost` (spec-review fix round,
+    // corpus-verified: every "Unlimbered" artillery formation row carries
+    // Move==0 even on plain Grass; treating 0 as free would let deployed
+    // artillery move for nothing). Also catches TERRFX.TXT id 13/River's
+    // real Move=-50 outlier (movement.h's own citation) -- both a zero and
+    // a negative total mean "not enterable by ordinary movement" here.
+    return total > 0 ? total : kBlockedMoveCost;
 }
 
 std::unordered_map<int, int> legalMoves(const BattleState& state, int unitIdx,
                                         const SpreadTable& unitTypes, const ScenarioMap& map,
-                                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx) {
-    return floodFillMoveRange(state, unitIdx, unitTypes, map, tileInfo, terrFx, nullptr);
+                                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                        const TransFxTable& transFx) {
+    return floodFillMoveRange(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, nullptr);
 }
 
 std::vector<int> computeMovePath(const BattleState& state, int unitIdx, const SpreadTable& unitTypes,
                                  const ScenarioMap& map, const TileInfoTable& tileInfo,
-                                 const TerrFxTable& terrFx, int toHexId) {
+                                 const TerrFxTable& terrFx, const TransFxTable& transFx, int toHexId) {
     std::unordered_map<int, int> prev;
     const std::unordered_map<int, int> reached =
-        floodFillMoveRange(state, unitIdx, unitTypes, map, tileInfo, terrFx, &prev);
+        floodFillMoveRange(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, &prev);
     if (reached.find(toHexId) == reached.end()) return {};
 
     std::vector<int> path;
@@ -196,12 +216,13 @@ bool UndoStack::undoLast(BattleState& state) {
 }
 
 OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const SpreadTable& unitTypes,
-                        const ScenarioMap& map, const TileInfoTable& tileInfo,
-                        const TerrFxTable& terrFx, UndoStack* undo) {
+                        const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                        const TransFxTable& transFx, UndoStack* undo) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size())
         return {false, ""};
 
-    const std::vector<int> path = computeMovePath(state, unitIdx, unitTypes, map, tileInfo, terrFx, toHexId);
+    const std::vector<int> path =
+        computeMovePath(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, toHexId);
     if (path.empty()) {
         // orders.md "Legality": state_ValidateMoveOrder plays the "No, sir"
         // rejection voice on ANY failure (no path, insufficient MP,
@@ -220,7 +241,7 @@ OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const Spre
 
     BattleUnit unit = state.units[size_t(unitIdx)];  // working copy; committed via moveUnit at the end
     for (const int stepHex : path) {
-        const int cost = moveCost(unit, unitTypes, map, tileInfo, terrFx, stepHex);
+        const int cost = moveCost(unit, unitTypes, map, tileInfo, terrFx, transFx, stepHex);
         unit.mp -= cost;
         // state_ExecuteMoveOrder's VP-hex-ownership writer: unconditional,
         // immediate, every stepped-into hex, no message (orders.md "MOVE

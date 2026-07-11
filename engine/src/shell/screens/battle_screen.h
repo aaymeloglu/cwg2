@@ -224,6 +224,10 @@ private:
     // unverified derivation.
     TileInfoTable tileInfo_;
     TerrFxTable terrFx_;
+    // Spec-review fix round: the real bitmask->TERRFX-id join table
+    // (gamedata/terrfx.h's own citation) -- TRANSFX.TXT, replacing the
+    // earlier name-matching heuristic.
+    TransFxTable transFx_;
     std::optional<Camera> camera_;
     std::optional<MapRenderer> renderer_;
     bool assetsLoaded_ = false;

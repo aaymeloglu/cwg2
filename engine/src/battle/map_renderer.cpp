@@ -322,6 +322,23 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             // sweep. Every visible hex NOT a key of `reachableHexes` gets
             // the dither overlay -- see map_renderer.h's own citation for
             // why the set itself is the CALLER's job, not recomputed here.
+            //
+            // FIDELITY GAP, honestly flagged (spec-review fix round): this
+            // `blit` draws the tile fully OPAQUE; the oracle capture
+            // (31-move-range-shading.png) shows a TRANSLUCENT dither, the
+            // terrain still faintly visible underneath. A bounded look at
+            // the real draw path (render_DrawTileCell 00443730 ->
+            // render_CopyPixelRectTransparent 004437d0 -> the unnamed
+            // FUN_00443a00, re/export/decomp) shows the shared ink-table
+            // argument (this file's own label-drawing comment already
+            // flagged DAT_005f2930 as "isn't pixel-verified yet") threading
+            // three call levels deep into a function this pass never named
+            // or traced -- porting the real blend needs THAT function's own
+            // pixel-level semantics (remap table vs. genuine alpha/dither),
+            // not just its address, which is past what one bounded look
+            // can responsibly resolve. Solid-opaque stays as the honest
+            // placeholder; Task 15's fidelity pass should trace
+            // FUN_00443a00 before attempting the real translucent blend.
             if (reachableHexes && reachableHexes->find(hexId) == reachableHexes->end()) {
                 if (const auto shade = mapBits_->moveRangeUnreachable()) blit(fb, *shade, pos.x, pos.y);
             }

@@ -15,58 +15,6 @@ int64_t packKey(int id, int unitClass, int formation) {
     return (int64_t(id) << 32) | (int64_t(unitClass) << 8) | int64_t(formation);
 }
 
-constexpr int kNoBitId = -1;
-
-// terrFxIdForBit's derivation (terrfx.h's own citation): bit position ->
-// TERRFX.TXT numeric id, name-matched between TILEINFO.TXT's first-
-// encountered Description per bit and TERRFX.TXT's own Name column.
-// Indexed by bit position [0,20) (the 20 distinct bits the shipped
-// TILEINFO.TXT corpus actually uses); kNoBitId for any position outside
-// that observed set.
-constexpr int kBitToTerrFxId[20] = {
-    /* bit 0  Grass        -> id 1  Grass         */ 1,
-    /* bit 1  City         -> id 9  City          */ 9,
-    /* bit 2  Water        -> id 3  Water         */ 3,
-    /* bit 3  Swamp        -> id 2  Swamp         */ 2,
-    /* bit 4  Fort         -> id 16 Fort          */ 16,
-    /* bit 5  Stream       -> id 12 Stream        */ 12,
-    /* bit 6  River        -> id 13 River         */ 13,
-    /* bit 7  Coast        -> id 18 Coast         */ 18,
-    /* bit 8  Road         -> id 6  Road (oracle-verified, see terrfx.h) */ 6,
-    /* bit 9  Maj Rd/Bridg -> id 7  Major Road (JUDGMENT CALL, see terrfx.h) */ 7,
-    /* bit 10 City/Rail    -> id 10 Rail (JUDGMENT CALL, see terrfx.h) */ 10,
-    /* bit 11 UN-rail Gap  -> id 24 Un-Rail Gap   */ 24,
-    /* bit 12 Wall         -> id 14 Wall          */ 14,
-    /* bit 13 Pontoon      -> id 20 Pontoon       */ 20,
-    /* bit 14 Sunken Road  -> id 8  Sunken Rd     */ 8,
-    /* bit 15 Trees        -> id 4  Trees         */ 4,
-    /* bit 16 Rocky Knoll  -> id 19 Rocky Knoll   */ 19,
-    /* bit 17 Ruined Fort  -> id 17 Ruined Fort   */ 17,
-    /* bit 18 Tree/Swamp   -> id 5  Tree/Swamp    */ 5,
-    /* bit 19 Abatis       -> id 15 Abatis        */ 15,
-};
-
-// Tie-break for a hex whose effective mask has MULTIPLE bits set (a road
-// cut through grass under a tree line, matching the same multi-bit hex
-// battlefield.md's kTerrFxPriority citation documents for the unrelated
-// thumbnail-cell selector): this port's own judgment call, constructed/
-// tactical features outrank natural cover outranks bare Grass -- the same
-// ordering philosophy as (and independently re-derived from, since
-// gamedata/ cannot include shell/battle_hud.cpp) kTerrFxPriority, chosen
-// because a hex's DOMINANT terrain feature for movement-cost purposes is
-// plausibly the same constructed-beats-natural feature that dominates its
-// visual read. Only the Road-outranks-Grass-and-Trees relationship is
-// independently oracle-grounded (via kTerrFxPriority's own citation); the
-// rest of this ordering is unverified, same caveat as terrFxIdForBit's own
-// header citation.
-constexpr int kBitPriority[20] = {
-    8 /*Road*/,        9 /*MajRd/Bridg*/, 14 /*SunkenRoad*/, 11 /*UN-railGap*/,
-    10 /*City/Rail*/,  13 /*Pontoon*/,    1 /*City*/,        4 /*Fort*/,
-    17 /*RuinedFort*/, 12 /*Wall*/,       19 /*Abatis*/,     7 /*Coast*/,
-    6 /*River*/,       5 /*Stream*/,      2 /*Water*/,       18 /*Tree/Swamp*/,
-    3 /*Swamp*/,       16 /*RockyKnoll*/, 15 /*Trees*/,      0 /*Grass*/,
-};
-
 }  // namespace
 
 const TerrFxRow* TerrFxTable::find(int id, int unitClass, int formation) const {
@@ -126,13 +74,54 @@ std::optional<uint32_t> effectiveTerrFxMask(const MapHex& hex, const TileInfoTab
     return mask;
 }
 
-std::optional<int> terrFxIdForBit(uint32_t effectiveMask) {
-    for (const int bit : kBitPriority) {
-        if ((effectiveMask & (1u << bit)) == 0) continue;
-        const int id = kBitToTerrFxId[bit];
-        if (id != kNoBitId) return id;
+const TransFxRow* TransFxTable::find(uint32_t rawValue) const {
+    const auto it = valueToRow_.find(rawValue);
+    return it == valueToRow_.end() ? nullptr : &rows[size_t(it->second)];
+}
+
+TransFxTable parseTransFx(const uint8_t* data, size_t size, const std::string& name) {
+    const SpreadTable t = parseSpreadTable(data, size, name);
+    // Unlike TERRFX.TXT's " ID", TRANSFX.TXT's own header has no leading-
+    // space quirk (verified byte-for-byte) -- name-based lookup works.
+    const int valueCol = findColumn(t, "TerrFX ID");
+    const int indexCol = findColumn(t, "Index");
+
+    TransFxTable out;
+    for (size_t r = 0; r < t.rows.size(); ++r) {
+        const std::string& raw = cellStringAt(t, int(r), valueCol, "");
+        if (raw.empty()) continue;
+        const int value = parseIntLenient(raw);
+        if (value <= 0) continue;  // blank/junk row
+
+        TransFxRow row;
+        row.rawValue = uint32_t(value);
+        row.index = cellIntAt(t, int(r), indexCol, 0);
+
+        // First row wins on a duplicate raw value (tileinfo.cpp/terrfx.cpp's
+        // own shared precedent for this exact shape of ambiguity).
+        if (out.valueToRow_.find(row.rawValue) == out.valueToRow_.end())
+            out.valueToRow_[row.rawValue] = static_cast<int>(out.rows.size());
+        out.rows.push_back(row);
     }
-    return std::nullopt;
+    return out;
+}
+
+TransFxTable loadTransFx(const std::filesystem::path& path) {
+    const std::vector<uint8_t> bytes = readFileBytes(path);
+    return parseTransFx(bytes.data(), bytes.size(), path.string());
+}
+
+std::vector<int> terrFxIdsForMask(uint32_t effectiveMask, const TransFxTable& transFx) {
+    std::vector<int> ids;
+    for (uint32_t bit = 1; bit != 0; bit <<= 1) {
+        if ((effectiveMask & bit) == 0) continue;
+        const TransFxRow* row = transFx.find(bit);
+        if (row && row->index > 0) ids.push_back(row->index);
+        // A set bit with no TransFxTable row (or a combo-only index==0 row,
+        // which shouldn't occur for a genuinely single-bit value) is
+        // silently skipped -- terrfx.h's own citation: never invent an id.
+    }
+    return ids;
 }
 
 }  // namespace cwg2

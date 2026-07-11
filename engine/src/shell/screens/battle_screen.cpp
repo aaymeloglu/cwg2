@@ -318,7 +318,7 @@ void BattleScreen::recomputeMoveRange() {
     if (model_.selectedUnit &&
         model_.state.units[size_t(*model_.selectedUnit)].side == model_.state.currentSide) {
         moveRange_ = legalMoves(model_.state, *model_.selectedUnit, unitTypes_, model_.set.map, tileInfo_,
-                                terrFx_);
+                                terrFx_, transFx_);
     } else {
         moveRange_.reset();
     }
@@ -355,11 +355,11 @@ OrderResult BattleScreen::issueMoveOrder(int toHexId) {
     // gameplay.md §1's "NO preview... commits immediately", the animation
     // is a purely cosmetic replay of an already-committed order, not a
     // deferred/queued one.
-    const std::vector<int> path =
-        computeMovePath(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_, toHexId);
+    const std::vector<int> path = computeMovePath(model_.state, unitIdx, unitTypes_, model_.set.map,
+                                                  tileInfo_, terrFx_, transFx_, toHexId);
 
-    const OrderResult result =
-        executeMove(model_.state, unitIdx, toHexId, unitTypes_, model_.set.map, tileInfo_, terrFx_, &undo_);
+    const OrderResult result = executeMove(model_.state, unitIdx, toHexId, unitTypes_, model_.set.map,
+                                           tileInfo_, terrFx_, transFx_, &undo_);
     if (!result.ok) {
         // orders.md "Legality": state_ValidateMoveOrder plays the "No, sir"
         // rejection voice on ANY failure. No SFX plumbing exists in this
@@ -473,6 +473,7 @@ void BattleScreen::enter(AppContext& ctx) {
         // parse rather than borrowing it -- tile_set.h's own contract).
         tileInfo_ = loadTileInfo(ctx.paths.spreadDir() / "TILEINFO.TXT");
         terrFx_ = loadTerrFx(ctx.paths.spreadDir() / "TERRFX.TXT");
+        transFx_ = loadTransFx(ctx.paths.spreadDir() / "TRANSFX.TXT");
         tiles_ = TileSet::load(ctx.paths, tileInfo_, model_.night);
         mods_ = ModifierCells::load(ctx.paths, model_.night);
         sprites_ = UnitSpriteSet::load(ctx.paths);
