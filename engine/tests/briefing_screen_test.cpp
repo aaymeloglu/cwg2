@@ -119,8 +119,7 @@ ScenarioSet makeSet() {
 }
 
 BattleModel makeTestModel() {
-    BattleModel m;
-    m.set = makeSet();
+    BattleModel m(makeSet());
     m.playerSide = 0;
     return m;
 }

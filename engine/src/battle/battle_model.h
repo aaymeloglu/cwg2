@@ -20,14 +20,18 @@ namespace cwg2 {
 // off-board units or pending reinforcements (buildBattleState's three-way
 // split skips both), which is the normal shape of real scenario data.
 struct BattleModel {
-    BattleModel() = default;
-    // The one construction path that keeps `state` in sync with `set`:
-    // buildBattleState needs the FINAL roster (any hand-editing a caller
-    // still does to set.roster/set.placement must happen BEFORE this
+    // The ONLY construction path -- no default constructor. A default
+    // constructor would let a caller build an empty BattleModel and assign
+    // `.set` afterward, same as this type's pre-Task-6 shape allowed; that
+    // pattern now silently strands `state` empty (built from nothing) while
+    // `set` holds the real roster, a foot-gun quality review flagged this
+    // task. buildBattleState needs the FINAL roster, so any hand-editing a
+    // caller still does to set.roster/set.placement must happen BEFORE this
     // constructor runs, not after -- a couple of test fixtures build the
-    // full ScenarioSet first for exactly this reason). Callers that used to
+    // full ScenarioSet first for exactly this reason. Callers that used to
     // default-construct then assign `.set` (main.cpp, scenario_select_
-    // screen.cpp) now pass the loaded ScenarioSet here instead.
+    // screen.cpp, briefing_screen_test.cpp) now pass the loaded ScenarioSet
+    // here instead.
     explicit BattleModel(ScenarioSet s) : set(std::move(s)), state(buildBattleState(set)) {}
 
     ScenarioSet set;
