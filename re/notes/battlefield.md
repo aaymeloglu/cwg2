@@ -2930,12 +2930,18 @@ the plain marker iff a leader-reassignment UI mode flag (`DAT_004ffa08`) is
 active AND the unit being drawn is the current selection. That flag is set
 by the `'C'`-tag order command (`input_ApplyLeaderAssignCommand`, 0044d610)
 while dragging a leader onto a unit — a narrow interaction distinct from
-ordinary unit selection. See `re/notes/orders.md` §6 and the
-`comments.d/render.tsv` 004d9180 plate for the full citation. `map_bits.h`'s
-header comment and the item-1 regression tests below are UNCHANGED by this
-correction (Stage 5's plain-marker behavior for ordinary selection is still
-exactly right); this is additive — a second, narrower trigger exists
-alongside it, not a replacement of Stage 5's finding.
+ordinary unit selection. See `re/notes/orders.md` §7 and the
+`comments.d/render.tsv` 004d9180 plate for the full citation. The item-1
+regression tests below are UNCHANGED by this correction (Stage 5's
+plain-marker behavior for ordinary selection is still exactly right); this
+is additive — a second, narrower trigger exists alongside it, not a
+replacement of Stage 5's finding. **`map_bits.h`'s header comment, however,
+IS NOW KNOWN-STALE**, not merely unchanged: it still describes
+`DAT_004ffa08` (via its "display trigger is unpinned" framing below) as an
+unresolved/unmodeled "org info panel" toggle, when this task pins it as the
+specific leader-reassignment mode flag. Left as-is here per this task's
+no-`engine/`-touch scope — Task 11 (big-star wiring) owns updating that
+comment (and the sibling note at line ~2945 below) when it wires the trigger.
 
 Implemented in
 `MapRenderer::drawOccupant` (`engine/src/battle/map_renderer.cpp`): gate

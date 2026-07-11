@@ -118,7 +118,7 @@ call.** The player-facing END TURN button (TurnDisplay strip hit-area
 `0x367`) does not call `state_AdvanceTurnLocal` directly when a scenario is
 loaded — it builds and submits a `'T'`-tagged command
 (`input_ApplyEndTurnCommand`, `0044d0e0`) through the same order-queue
-pipeline every other player action uses (`re/notes/orders.md` §1/§7), which
+pipeline every other player action uses (`re/notes/orders.md` §1/§5), which
 itself calls `state_AdvanceTurnCampaign(-1)`. `state_AdvanceTurnLocal` is
 reached directly only from the editor/no-scenario fallback. This doesn't
 change the turn-advance machinery documented above, only where the
@@ -128,7 +128,7 @@ player-triggered entry point sits in the order-dispatch lane.
 detail (previously untraced: fired/MP resets, reinforcement entry-hex
 selection + stacking-overflow deferral, the arrival modal, the exact
 turn-counter-increment/day-night-flip site) now lives in
-`re/notes/orders.md` §4a-4c. Summary for cross-reference: the turn-counter
+`re/notes/orders.md` §5a-5c. Summary for cross-reference: the turn-counter
 bump and the `g_TurnScheduleIndex` (day/night) rotation are the SAME
 statement pair inside `state_AdvanceTurnLocal`'s `0x3a1→0x3a0` branch —
 confirming the plan's empirical "increments when the FIRST player's half

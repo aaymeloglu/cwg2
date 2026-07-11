@@ -45,6 +45,12 @@ skippable), endgame report + grading labels.
   red/orange/maroon, covering the whole sheet", use unknown) is almost
   certainly THIS overlay art — the "MASK" name finally makes sense
   (H=half-zoom, N=night variants, matching the tile-sheet family pattern).
+  **RESOLVED (Stage 6 Task 2): hypothesis REFUTED.** Disassembly shows the
+  shading is a Dijkstra flood-fill (`state_FloodFillMoveRange` `0045e520`)
+  rendered via a MAPBITS.LBM tile, not the MASK*.LBM family (unitgfx.md's
+  own Q3 section had already independently confirmed MASK/HMASK are
+  terrain-only TerrFx overlay art, unrelated to units) — see
+  `re/notes/orders.md` §3a for the full mechanism.
 - Movement animation: hex-by-hex slide (not instant). When the unit walks
   off the visible edge, the camera IMMEDIATELY recenters on the unit
   mid-move, and recenters on it again when the move completes.
@@ -272,6 +278,13 @@ right, plus a plain arrow for the minimap window.)
   5's Round-6 verdict (trigger unknown, never fires in battle view);
   strengthens the close-as-unwired case unless RE-prep A finds the
   caller.
+  **RESOLVED (Stage 6 Task 2): TRIGGER FOUND.** It fires only during a
+  narrow leader-reassignment interaction (the `'C'` order tag,
+  `input_ApplyLeaderAssignCommand`) — a UI mode this session's ordinary
+  move/attack/select play never entered, which is exactly why the negative
+  probe above never observed it despite the trigger being real and
+  reachable. See `re/notes/orders.md` §7 and `battlefield.md`'s Round-6
+  Item 1 correction note.
 
 ## 8. Fire-estimate calibration rows (panel FP number)
 

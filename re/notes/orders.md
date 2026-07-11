@@ -9,7 +9,7 @@ resolved from disassembly, not guessed. Addresses/paraphrase only, no
 decompiled bodies — evidence convention: double quotes = verbatim
 `strings.txt` citations, backticks = non-verbatim. Rows land in
 `functions.d/{av,state,ui,sweep}.tsv`, `globals.d/{state,render}.tsv`,
-`comments.d/render.tsv`.
+`comments.d/{render,state}.tsv`.
 
 ## 1. The command queue — every order's real dispatch mechanism
 
@@ -18,7 +18,7 @@ record** (one letter tag byte + payload) and hand it to
 `input_SubmitCommand` (`0044bbd0`), which either flushes it straight to
 `input_EnqueueCommand` (`0044b930`, → `net_SendRecord` even in solo play —
 single-player commands loop back through the same "network record" pipe
-multiplayer uses) or stashes it as the pending **undo snapshot** first (§5).
+multiplayer uses) or stashes it as the pending **undo snapshot** first (§4).
 `input_ProcessCommandQueue` (`0044bd20`, a `main_IdleTick` branch) drains the
 100-slot ring and dispatches on the tag byte via a `switch('A'..'Y')`. This
 switch **is** the order-type inventory:
@@ -26,17 +26,17 @@ switch **is** the order-type inventory:
 | tag | builder | handler | order |
 |---|---|---|---|
 | `'A'` 0x41 | (inline in the map-click path) | `input_ApplyAttackCommand` `0044d2b0` | attack — dispatches to the four `do_the_combat` wrappers (combat.md) |
-| `'B'` 0x42 | (inline) | `FUN_0044ca90` | unpinned — VP/morale-penalty command, not dig-in/rest (bounded dead end, §3) |
-| `'C'` 0x43 | `input_BuildLeaderAssignCommand` `0044c720` | `input_ApplyLeaderAssignCommand` `0044d610` | assign/drag a leader onto a unit — sets the big-star mode flag (§6) |
-| `'D'` 0x44 | (inline) | `input_ApplyDigInCommand` `0044cda0` | dig-in-and-resupply (§4) |
+| `'B'` 0x42 | (inline) | `FUN_0044ca90` | unpinned — VP/morale-penalty command, not dig-in/rest (bounded dead end, see below) |
+| `'C'` 0x43 | `input_BuildLeaderAssignCommand` `0044c720` | `input_ApplyLeaderAssignCommand` `0044d610` | assign/drag a leader onto a unit — sets the big-star mode flag (§7) |
+| `'D'` 0x44 | (inline) | `input_ApplyDigInCommand` `0044cda0` | dig-in-and-resupply (§3c) |
 | `'E'` 0x45 | `input_BuildOrgCaptureCommand` `0044c260` | `input_ApplyOrgCaptureCommand` `0044cfa0` | org/HQ-hex VP transfer on entry — probable, not fully disambiguated (§3) |
-| `'F'` 0x46 | (inline) | `input_ApplyFormationCommand` `0044cee0` | change formation (§2b) |
+| `'F'` 0x46 | (inline) | `input_ApplyFormationCommand` `0044cee0` | change formation (§3b) |
 | `'G'` 0x47 | — | `FUN_0044d9b0` | unpinned, not traced this pass |
 | `'K'` 0x4b | — | `FUN_00461bd0` | chat/message (net lane, out of scope) |
-| `'M'` 0x4d | `input_BuildMoveCommand` `0044c130` | `input_ApplyMoveCommand` `0044d4e0` | move (§2) |
+| `'M'` 0x4d | `input_BuildMoveCommand` `0044c130` | `input_ApplyMoveCommand` `0044d4e0` | move (§3) |
 | `'N'` 0x4e | `input_BuildNoopSyncCommand` `0044c790` | *(no case — falls through as a no-op)* | built by `state_ExecuteMoveOrder` on a mid-path hex-ownership change; purpose (net keepalive?) unpinned |
-| `'R'` 0x52 | (inline) | `input_ApplyRestCommand` `0044cbf0` | rest-and-resupply (§4) |
-| `'T'` 0x54 | `FUN_0044c1a0` | `input_ApplyEndTurnCommand` `0044d0e0` | end turn (§7) |
+| `'R'` 0x52 | (inline) | `input_ApplyRestCommand` `0044cbf0` | rest-and-resupply (§3c) |
+| `'T'` 0x54 | `FUN_0044c1a0` | `input_ApplyEndTurnCommand` `0044d0e0` | end turn (§5) |
 | `'X'` 0x58 | — | `FUN_0044cd50` | unpinned, not traced this pass |
 | `'Y'` 0x59 | — | `FUN_0044c850` | unpinned, not traced this pass |
 
@@ -45,7 +45,7 @@ tags with real handlers, but their exact semantics weren't chased this pass
 (scope was the gameplay.md-surfaced mechanics — dig-in, rest, formation,
 move, attack, end-turn, undo). `'B'`'s handler ends the unit's MP and applies
 a side-indexed VP/morale delta but never sets `dugInFlags` or calls either
-stat-effect applier §4 pins, so it is confidently NOT dig-in or rest; next
+stat-effect applier §3c pins, so it is confidently NOT dig-in or rest; next
 step for whoever picks this up is a fresh read of `FUN_0044ca90`/`0044d9b0`/
 `0044cd50`/`0044c850`.
 
@@ -68,7 +68,7 @@ hex via `input_HitTestUnitsAtPixel`, classifies it with `FUN_004752d0`
 (0/1/2-ish tri-state: empty/attackable/friendly-reselect) gated by
 `FUN_004b79b0` (an alive/selectable predicate reused throughout this lane),
 and on the move branch (`iVar7==1`) calls `state_ValidateMoveOrder`
-(`0045bd70`, §2 below) with sound feedback; on success it builds and submits
+(`0045bd70`, §3 below) with sound feedback; on success it builds and submits
 the `'M'` move command. The attack branch calls `FUN_00416c10` (mainclik.c,
 still only address-tagged — Stage 3/RE-prep B owns the attack-dispatch
 interior). `input_PickUnitAtPixel` (`00417870`) is the **message-strip hint
@@ -95,11 +95,11 @@ observed (map/panel/minimap); their concrete cursor-id → bitmap mapping
 literal per-shape bitmap identities were not re-derived (Stage 5 already has
 them) — no further RE needed here.**
 
-## 2. Movement lane
+## 3. Movement lane
 
 ### Legality / reachability — `state_ValidateMoveOrder` (`0045bd70`, drlmove.c)
 
-Called BOTH silently (to probe reachability for the shading overlay, §2a)
+Called BOTH silently (to probe reachability for the shading overlay, §3a)
 and with sound feedback (the actual click, `param_7!=0`). Computes a path
 via `state_ComputeMovePath` (`0045d600`), walks it hex-by-hex summing
 `state_ComputeHexMoveCost` (`00414e30`, below) against the unit's current MP
@@ -109,10 +109,10 @@ per-unit-type ZOC-allowance threshold, `unitType+0x30`), and on ANY failure
 (no path, ZOC block, insufficient MP, partial-path-only) plays
 `audio_StartSample(4,1)` — **this is the "No, sir" rejection voice**
 (gameplay.md §1's "audio is the active rejection"; visual feedback is purely
-the shading overlay itself, §2a, matching the capture's "no visual change on
+the shading overlay itself, §3a, matching the capture's "no visual change on
 reject"). **Exception**: on the no-path-found branch specifically, if the
 unit's equipped weapon's range column (`g_WeaponTable` row `+0x8c`) is `>1`
-AND the unit is in formation state 1 (`unit.unk_0x9c+0x14==1`, §2b), the
+AND the unit is in formation state 1 (`unit.unk_0x9c+0x14==1`, §3b), the
 function shows a MODAL (`FUN_00483e50`) instead of playing the rejection
 sound — a ranged unit in that formation state gets a dialog, not a voice
 line, for this specific rejection path. The modal's exact wording wasn't
@@ -170,7 +170,7 @@ excepts it; there is no separate "too many units" runtime rejection message.
 (The `"Too many units per hex"` string `00405ff0` remains a **load-time**
 scenario-authoring check only, per Stage 5's own citation — unchanged.)
 
-### 2a. Movement-range shading — MECHANISM RESOLVED (corrects the MASK*.LBM hypothesis)
+### 3a. Movement-range shading — MECHANISM RESOLVED (corrects the MASK*.LBM hypothesis)
 
 **The plan's MASK0-4/HMASK/NMASK/NHMASK hypothesis is WRONG** — cross-checked
 against disassembly per the standing "shard vs capture disagree → drop to
@@ -185,13 +185,13 @@ move-range/selection code).
 **The real mechanism**: `state_FloodFillMoveRange` (`0045e520`, drlmove.c) —
 a Dijkstra/priority-queue flood-fill from the selected unit's current hex,
 budget = remaining MP or a class-derived allowance. Per-hex step cost via
-`state_MoveStepLegalCost` (§2's stacking gate lives here too). Writes an
+`state_MoveStepLegalCost` (the Stacking gate rule above lives here too). Writes an
 accumulated-cost grid AND marks each reached hex's
 `g_MapHexGrid[hex].unk_0x6c+0x20` **"reached" flag** (a 4-byte record,
 `{1,0,0,0}`). The render-side reader is `g_MoveRangeUnreachableTile`/
 `g_MoveRangeUnreachableTileHalf` (**MAPBITS.LBM**, not MASK*.LBM — registered
 by `render_LoadMapBits` `00443dd0`, the SAME loader/sheet as the org markers,
-dug-in shovel, stack pips, and the big-star cell, §6) — drawn by the
+dug-in shovel, stack pips, and the big-star cell, §7) — drawn by the
 per-hex decoration pass (`FUN_004b7a40`) whenever the reached flag (or the
 sibling attack/LOS flag at `+0x24`, written by the artillery/naval LOS-range
 setter `FUN_00433150`) reads 0. This retroactively explains why the tile is
@@ -206,10 +206,10 @@ unit (only for "ordinary" movement classes — naval/artillery classes 7-10/
 `input_SelectUnit`'s own class-branch), and again from
 `state_ExecuteMoveOrder` after each stepped hex and from
 `state_ApplyFormationChange` after a formation toggle (since formation
-shifts the `gTerrFX` lookup, §2b) — this is the code source of gameplay.md
+shifts the `gTerrFX` lookup, §3b) — this is the code source of gameplay.md
 §1's "Shading recomputes live" observation, exactly.
 
-## 2b. FORMATION system
+### 3b. FORMATION system
 
 Order writer: `state_ApplyFormationChange` (`0045dc00`, drlmove.c), assert
 `"Change Formation (%d)"` (`004f42a4`), reached via `input_ApplyFormationCommand`
@@ -221,7 +221,7 @@ plays on any of its three rejection branches below).
 - **Capability gate**: unit-type column `+0x4c` ("can change formation")
   must be nonzero, else a rejection modal (no MP spent).
 - **MP cost**: `state_BuildTerrainEffects`'s own `+0x14` field —
-  terrain-context-dependent, NOT a flat constant. Combined with §2's
+  terrain-context-dependent, NOT a flat constant. Combined with §3's
   `gTerrFX[...][formation]` finding, this means BOTH the toggle's own cost
   AND every subsequent movement hex's cost are formation-sensitive — the
   observed 13→10→6→0 trajectory is this field read three times as terrain
@@ -255,9 +255,9 @@ plays on any of its three rejection branches below).
   side (this section) is what Stage 6 needs; the accelerator table mapping
   is cosmetic wiring RE-prep C already owns.
 - **Side effects**: clears `dugInFlags`, recomputes the move range
-  (`state_RecomputeMoveRange`, §2a).
+  (`state_RecomputeMoveRange`, §3a).
 
-## 2c. SUPPLY system
+### 3c. SUPPLY system
 
 **Per-side pool globals**: `g_SupplyPoolConfederate` (`004ec194`),
 `g_SupplyPoolUnion` (`004ec198`) — matches gameplay.md's observed
@@ -277,7 +277,7 @@ the returned cost from the acting unit's side's pool.
 |---|---|---|
 | dig-in-and-resupply | `input_ApplyDigInCommand` `0044cda0` ('D') | `ui_ApplyDigInEffects` `004bc690` |
 | rest-and-resupply | `input_ApplyRestCommand` `0044cbf0` ('R') | `ui_ApplyRestEffects` `004bb760` |
-| end-turn bulk resupply | (§7, `input_ApplyEndTurnCommand` chain) | not separately traced this pass — bounded, see §7 |
+| end-turn bulk resupply | (§5, `input_ApplyEndTurnCommand` chain) | not separately traced this pass — bounded, see §5 |
 
 Both `ui_ApplyDigInEffects`/`ui_ApplyRestEffects` share the assert
 `"move_cost==1"` (`004fd364`) gating on `state_BuildTerrainEffects`'s
@@ -297,13 +297,13 @@ not traced past their call signature).
 that did not move this turn" modal precedes the handover in
 `input_ApplyEndTurnCommand`'s dispatch chain, but the ladder-driving code
 that iterates "all units that did not move" wasn't isolated this pass — it's
-presumably a loop over the move-order queue (`g_MoveOrderQueue`, §1/§7)
+presumably a loop over the move-order queue (`g_MoveOrderQueue`, §1/§5)
 calling the same `ui_ConsumeSupplyPool`/stat-effect pair per unmoved unit,
 by analogy with the two per-unit surfaces, but this is inference, not a
 confirmed read. **Bounded dead end** — flagged for Task 7/8.5's
 implementation pass to re-derive if the exact loop matters for fidelity.
 
-## 3. Undo
+## 4. Undo
 
 **Mechanism lives inside `input_SubmitCommand` itself**, not a separate
 subsystem. Every command tag encodes an "undoable" bit (byte+3 of the
@@ -375,7 +375,7 @@ the clearing semantics prove unsound for a stack — this note's job was to
 pin the ORIGINAL's exact single-level mechanism and clearing set as the
 port's design input, done above.
 
-## 4. Turn-half sequence
+## 5. Turn-half sequence
 
 State machine and phase graph are `state.md`'s domain (0x3a0/0x3a1
 `g_CurrentPhase`, `state_ChangePhase`, `state_AdvanceTurnLocal`/
@@ -395,7 +395,7 @@ every other order, not as a special direct call. In email/net transport
 mode the same handler additionally packages the save file and manages the
 turn-handover UI (not relevant to hotseat).
 
-### 4a. `state_AdvanceTurnLocal` (`004c4050`) — the transition itself
+### 5a. `state_AdvanceTurnLocal` (`004c4050`) — the transition itself
 
 Already well-pinned by `state.md`; this task adds the exact site of two
 items the plan flagged as open:
@@ -423,7 +423,7 @@ the NEW `g_CurrentPlayer` (the side whose half is beginning);
 `state_AdvanceTurnLocal`, BEFORE the phase/side flip, for the CURRENT
 (about-to-end) `g_CurrentPlayer`.
 
-### 4b. Half-start resets — `state_ResetUnitsForNewTurn` (`004c0970`, already annotated)
+### 5b. Half-start resets — `state_ResetUnitsForNewTurn` (`004c0970`, already annotated)
 
 Called from `state_StartSideHalf`. Per roster unit: clears status-flag bits
 (`+0xf0 &= 0xffffd75e` — includes the FIRED flag among the cleared bits),
@@ -433,7 +433,7 @@ movePoints), and zeroes a small cluster of other per-turn fields
 (`+0xcc`, `+0xa4..+0xa9`). This is the fired/MP reset the plan asked for;
 no further RE needed, the existing row already carries full evidence.
 
-### 4c. Reinforcement placement
+### 5c. Reinforcement placement
 
 **Driver**: `state_PlaceDueReinforcements` (`00446ae0`), called from BOTH
 half functions — `state_StartSideHalf` (mode=1: arrival modals shown, for
@@ -495,7 +495,7 @@ gameplay.md §10): `state_ShowReinforcementsReport` (`00447650`) — a
 separate, on-demand list/browser of units due to arrive for the current
 player, distinct from the automatic per-half placement above.
 
-## 5. Stat-block writer (unit panel numeric layout)
+## 6. Stat-block writer (unit panel numeric layout)
 
 Matches gameplay.md §6's captured layout ("Org 99 Qual 81 Exp 64 / Hlth 99
 #Men 43 -> 43 / Mor 91 MP18 SP 8 FP 0").
@@ -530,7 +530,7 @@ the likely home given its rect position, but this wasn't confirmed by
 reading its body; flagged for whoever implements the leader mini-panel
 (Task 13/report-adjacent).
 
-## 6. Big-star verdict — TRIGGER FOUND (corrects Stage 5 Round-6)
+## 7. Big-star verdict — TRIGGER FOUND (corrects Stage 5 Round-6)
 
 Stage 5 Round-6 left `g_UnitOrgMarkerSelected`'s trigger as "closed-no-
 trigger" (never fired across two live sessions). **That verdict is
@@ -551,7 +551,7 @@ never observed live despite the code path being real and reachable.
 See `comments.d/render.tsv`'s new `004d9180` plate for the full citation;
 `battlefield.md` and `unitgfx.md` are updated below.
 
-## 7. Screenshot / evidence index
+## 8. Screenshot / evidence index
 
 No new oracle captures this task (Ghidra/notes-only per the task brief);
 all citations above are against `gameplay.md`'s existing Task 1 captures and
