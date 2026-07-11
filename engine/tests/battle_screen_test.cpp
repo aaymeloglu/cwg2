@@ -159,6 +159,11 @@ ScenarioSet makeSet() {
     unionUnit.orgNodeId = unionOrg.id;
 
     set.roster = resolveTestRoster({confed, unionUnit}, {confedOrg, unionOrg});
+    // Kept for ScenarioSet parity with the real loader (game_set.cpp's
+    // loadScenarioSet does the same) -- nothing in the battle-render path
+    // reads set.placement post-Task-6 (MapRenderer/BattleScreen read
+    // BattleState::unitsAt instead); still exercised directly by
+    // roster_resolve_test.cpp.
     set.placement = buildPlacement(set.roster.units);
     return set;
 }

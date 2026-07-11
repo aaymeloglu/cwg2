@@ -139,8 +139,9 @@ public:
     // enemy unit fills the right panel and leaves the left alone." BattleScreen
     // calls this for `unit.side` whenever model.selectedUnit changes to a unit
     // on that side; Task 12's right-click selection is the only other future
-    // caller.
-    void noteSelection(int side, int unitIndex);
+    // caller. `stateIdx` indexes model.state.units (Task 6), matching
+    // model.selectedUnit's own index space.
+    void noteSelection(int side, int stateIdx);
     // Manual-guard, not .at() -- matches noteSelection's own bounds check and
     // every other range check in this file (hoverButtonIndex, buttonRect):
     // an out-of-range side degrades to "no selection" rather than throwing.

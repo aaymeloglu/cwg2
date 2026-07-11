@@ -479,9 +479,9 @@ void BattleHud::resetMinimap(int mapCols, int mapRows) {
     minimapDragging_ = false;
 }
 
-void BattleHud::noteSelection(int side, int unitIndex) {
+void BattleHud::noteSelection(int side, int stateIdx) {
     if (side < 0 || side > 1) return;
-    lastSelected_[size_t(side)] = unitIndex;
+    lastSelected_[size_t(side)] = stateIdx;
 }
 
 Rect BattleHud::bottomBarRect() { return {0, kBarY, kPanelW * 2, kBarH}; }
@@ -675,13 +675,14 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     if (!font) return;
     if (!lastSelected_[size_t(side)]) return;
     // `idx` indexes model.state.units (Task 6 -- previously roster.units
-    // directly). `unit` (the roster record it was built from, via
-    // rosterIndex) stays for display-only reads (leader/org names, terrain
-    // hex lookup); position/men/side/stat reads below come off `bu`.
+    // directly). `u` (the roster record it was built from, via rosterIndex
+    // -- same variable name map_renderer.cpp's drawOccupant uses for the
+    // identical join) stays for display-only reads (org name); position/
+    // men/side/stat reads below come off `bu`.
     const int idx = *lastSelected_[size_t(side)];
     if (idx < 0 || size_t(idx) >= model.state.units.size()) return;
     const BattleUnit& bu = model.state.units[size_t(idx)];
-    const UnitRecord& unit = model.set.roster.units[size_t(bu.rosterIndex)];
+    const UnitRecord& u = model.set.roster.units[size_t(bu.rosterIndex)];
     const Roster& roster = model.set.roster;
 
     const PanelLayout& layout = side == 0 ? kLeftLayout : kRightLayout;
@@ -692,11 +693,17 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     // above), not one concatenated field. Gold ink (nameFont -- see
     // drawBottomBar's own nameFont citation above), not black.
     if (nameFont) {
-        const int leaderIdx = roster.leaderIndex(unit);
+        // bu.leaderIdx (Task 6): the same resolution roster.leaderIndex(u)
+        // would produce, cached once by buildBattleState instead of
+        // re-searching the roster's join table on every repaint. orgIndex
+        // has no BattleUnit mirror (org attachment is authored-static, not
+        // battle state -- map_renderer.cpp's drawOccupant makes the same
+        // call), so that lookup stays on the roster.
+        const int leaderIdx = bu.leaderIdx;
         if (leaderIdx >= 0)
             nameFont->drawTextPreserve(fb, panel.x + kLeaderNameX[side], panel.y + kNameY,
                                        roster.leaders[size_t(leaderIdx)].name);
-        const int orgIdx = roster.orgIndex(unit);
+        const int orgIdx = roster.orgIndex(u);
         if (orgIdx >= 0)
             nameFont->drawTextPreserve(fb, panel.x + kOrgNameX[side], panel.y + kNameY,
                                        roster.orgs[size_t(orgIdx)].name);
@@ -727,14 +734,15 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
                            strengthBox.y + strengthBox.h / 2 - font->height() / 2, strengthText);
 
     // Leader portrait (Round-3 Item 1): real blit when the unit's leader
-    // resolves (roster.leaderIndex) AND that side's sheet loaded; the pinned
-    // frame stays as the missing/unresolved-leader fallback (HQ-less units,
-    // a failed load) -- never a silent blank. CLEADER.LBM for Confederate
-    // leaders, ULEADER.LBM for Union, keyed off the UNIT's own side
-    // (bu.side, Task 6), same convention the briefing screen's
-    // rebLeaderGfxId/unionLeaderGfxId split uses.
+    // resolves (bu.leaderIdx, Task 6 -- see the name-draw citation above)
+    // AND that side's sheet loaded; the pinned frame stays as the missing/
+    // unresolved-leader fallback (HQ-less units, a failed load) -- never a
+    // silent blank. CLEADER.LBM for Confederate leaders, ULEADER.LBM for
+    // Union, keyed off the UNIT's own side (bu.side, Task 6), same
+    // convention the briefing screen's rebLeaderGfxId/unionLeaderGfxId
+    // split uses.
     const Rect portraitRect = offsetBy(layout.portrait, panel.x, panel.y);
-    const int leaderIdx = roster.leaderIndex(unit);
+    const int leaderIdx = bu.leaderIdx;
     const bool portraitSheetLoaded = bu.side == 0 ? confedPortraitLoaded_ : unionPortraitLoaded_;
     if (leaderIdx >= 0 && portraitSheetLoaded) {
         const IndexedImage& portraitSheet = bu.side == 0 ? confedPortraits_ : unionPortraits_;
