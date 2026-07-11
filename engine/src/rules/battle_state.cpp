@@ -22,12 +22,12 @@ constexpr int kOffBoard = 99999;  // .UDT field 12 sentinel (udt.md), same as Pl
 //    corpus-diff-verified 43/43 exact at spec review (combat.md's Dyntrace
 //    2026-07-11 section, "RESOLVED, Stage 6 Task 5 spec review").
 //  - 26 is the SAME tentative dugInFlags candidate battle/map_renderer.cpp
-//    already reads for Stage 5's shovel marker (that file's own citation:
-//    "a plausible, evidence-grounded guess, not a pinned column"); reused
-//    here rather than re-guessed. Duplicated across the two files only
-//    because of the rules/->battle/ layering direction -- Task 6 repoints
-//    map_renderer.cpp at BattleUnit::dugIn directly and this duplication
-//    collapses.
+//    used to read directly for Stage 5's shovel marker (that file's own
+//    citation, before Task 6: "a plausible, evidence-grounded guess, not a
+//    pinned column"). Task 6 repointed map_renderer.cpp at BattleUnit::dugIn
+//    instead of re-reading raw field 26 itself, so this is now the ONLY
+//    place the column constant is read -- no more rules/->battle/ layering
+//    duplication.
 constexpr size_t kStat9Field = 9;
 constexpr size_t kStat10Field = 10;
 constexpr size_t kStat11Field = 11;
@@ -64,6 +64,12 @@ const std::vector<int>& BattleState::unitsAt(int hexId) const {
     static const std::vector<int> kEmpty;
     const auto it = unitsByHex_.find(hexId);
     return it == unitsByHex_.end() ? kEmpty : it->second;
+}
+
+std::optional<int> BattleState::stateIndexForRoster(int rosterIndex) const {
+    for (size_t i = 0; i < units.size(); ++i)
+        if (units[i].rosterIndex == rosterIndex) return int(i);
+    return std::nullopt;
 }
 
 BattleState buildBattleState(const ScenarioSet& set) {

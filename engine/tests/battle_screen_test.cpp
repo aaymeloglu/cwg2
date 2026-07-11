@@ -16,6 +16,7 @@
 #include "gamedata/game_set.h"
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
+#include "rules/battle_state.h"
 #include "shell/screens/battle_screen.h"
 #include "shell_test_util.h"
 #include "ui/cursor.h"
@@ -163,8 +164,7 @@ ScenarioSet makeSet() {
 }
 
 BattleModel makeTestModel(int side = 0, bool night = false) {
-    BattleModel m;
-    m.set = makeSet();
+    BattleModel m(makeSet());
     m.playerSide = side;
     m.night = night;
     return m;
@@ -172,18 +172,21 @@ BattleModel makeTestModel(int side = 0, bool night = false) {
 
 // makeSet() plus a second Confederate unit sharing the first one's hex (505)
 // -- a 2-stack for Task 12's cycling test. Roster order is [confed0, union,
-// confed2], so Placement::unitsAt(5,5) == {0, 2} (buildPlacement walks the
-// roster in index order).
+// confed2], so state.unitsAt(505) == {0, 2} (buildBattleState walks the
+// roster in index order, same as buildPlacement). The full roster is
+// assembled BEFORE constructing BattleModel -- Task 6's constructor builds
+// `state` from whatever `set` it's handed, so a caller that still needs to
+// hand-edit the roster (this fixture) must finish that first.
 BattleModel makeStackedTestModel(int side = 0) {
-    BattleModel m;
-    m.set = makeSet();
+    ScenarioSet set = makeSet();
     UnitRecord confed2;
     confed2.id = 3;
     confed2.side = 0;
     confed2.hexId = 505;
     confed2.arrivalTurn = 0;
-    m.set.roster.units.push_back(confed2);
-    m.set.placement = buildPlacement(m.set.roster.units);
+    set.roster.units.push_back(confed2);
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
     m.playerSide = side;
     return m;
 }
@@ -479,14 +482,15 @@ TEST_CASE("Task 13: auto-select honors class priority over roster order", "[batt
     set.roster = resolveTestRoster({loPriority, hiPriority}, {org});
     set.placement = buildPlacement(set.roster.units);
 
-    BattleModel m;
-    m.set = std::move(set);
+    BattleModel m(std::move(set));
     m.playerSide = 0;
 
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(s.model().selectedUnit.has_value());
+    // Both units are placed (arrivalTurn 0), so state.units order matches
+    // roster order 1:1 here -- state index 1 == roster index 1.
     CHECK(*s.model().selectedUnit == 1);  // hiPriority: class 4 outranks roster order
 }
 
@@ -542,15 +546,18 @@ TEST_CASE("Task 13: auto-select skips reinforcements, spent units, and units out
     set.roster = resolveTestRoster({reinforcement, spent, outsideOrg, eligible}, {org});
     set.placement = buildPlacement(set.roster.units);
 
-    BattleModel m;
-    m.set = std::move(set);
+    BattleModel m(std::move(set));
     m.playerSide = 0;
 
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(s.model().selectedUnit.has_value());
-    CHECK(*s.model().selectedUnit == 3);  // eligible, the only one clearing every gate
+    // eligible is roster index 3, the only candidate clearing every gate --
+    // but `reinforcement` (roster index 0, arrivalTurn 3) never enters
+    // state.units, so state index space is [spent=0, outsideOrg=1,
+    // eligible=2]; selectedUnit is a state.units index (Task 6).
+    CHECK(*s.model().selectedUnit == 2);
 }
 
 TEST_CASE("Task 13: enter() centres the camera on the auto-selected unit per FUN_004b7660",
@@ -702,8 +709,7 @@ TEST_CASE("corpus: BULL1/Confederate auto-selects unit 1003 (Potomac Army) and c
     AppContext ctx;
     const GameDataPaths paths{root};
     ctx.paths = paths;
-    BattleModel m;
-    m.set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
     m.playerSide = 0;  // Confederate (scf.md "first_player" convention)
 
     BattleScreen s(std::move(m));
@@ -711,7 +717,10 @@ TEST_CASE("corpus: BULL1/Confederate auto-selects unit 1003 (Potomac Army) and c
     s.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
 
     REQUIRE(s.model().selectedUnit.has_value());
-    const UnitRecord& selected = s.model().set.roster.units[size_t(*s.model().selectedUnit)];
+    // selectedUnit is a state.units index (Task 6); join back to the roster
+    // via BattleUnit::rosterIndex for the display fields this test checks.
+    const BattleUnit& selectedUnit = s.model().state.units[size_t(*s.model().selectedUnit)];
+    const UnitRecord& selected = s.model().set.roster.units[size_t(selectedUnit.rosterIndex)];
     CHECK(selected.id == 1003);          // "Potomac Army", Beauregard
     CHECK(selected.name == "Potomac Army");
 

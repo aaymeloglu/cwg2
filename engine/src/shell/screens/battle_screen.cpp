@@ -9,6 +9,7 @@
 #include "gamedata/tileinfo.h"
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
+#include "rules/battle_state.h"
 #include "shell/music_player.h"
 #include "shell/screen_manager.h"
 
@@ -130,9 +131,16 @@ std::optional<int> BattleScreen::findFirstPlayerUnit() const {
 
 void BattleScreen::centerCameraOnFirstPlayerUnit() {
     if (!camera_) return;
-    const std::optional<int> idx = findFirstPlayerUnit();
-    if (!idx) return;
-    const UnitRecord& u = model_.set.roster.units[*idx];
+    const std::optional<int> rosterIdx = findFirstPlayerUnit();
+    if (!rosterIdx) return;
+    // findFirstPlayerUnit's own gate never checks hexId (see its doc), so a
+    // candidate could in principle be off-board and have no state.units
+    // entry at all -- never hit by the shipped corpus (every eligible
+    // candidate there is on the map), but this degrades to "don't recenter"
+    // rather than reading a stale/garbage hex if it ever happens.
+    const std::optional<int> stateIdx = model_.state.stateIndexForRoster(*rosterIdx);
+    if (!stateIdx) return;
+    const BattleUnit& u = model_.state.units[size_t(*stateIdx)];
     // FUN_004b7660 (battlefield.md "CAMERA CENTRING -- PARTIAL", Task 13
     // pin): scrollTo(col - halfSpanX/2, row - halfSpanY/2). halfSpanX/Y are
     // Camera::kHalfSpanX/Y (camera.h's own citation: render_ClampViewport's
@@ -150,13 +158,17 @@ void BattleScreen::centerCameraOnFirstPlayerUnit() {
 }
 
 void BattleScreen::selectFirstPlayerUnit() {
-    model_.selectedUnit = findFirstPlayerUnit();
+    // findFirstPlayerUnit returns a ROSTER index (see its own doc); selection
+    // lives in state.units' own index space (Task 6), so convert -- nullopt
+    // if the roster-level pick somehow isn't on the board (see
+    // centerCameraOnFirstPlayerUnit's identical guard).
+    const std::optional<int> rosterIdx = findFirstPlayerUnit();
+    model_.selectedUnit = rosterIdx ? model_.state.stateIndexForRoster(*rosterIdx) : std::nullopt;
     // battlefield.md "Bottom bar": each side panel persists independently of
     // the CURRENT selection -- Task 12's right-click select is the other
     // future caller of noteSelection.
     if (model_.selectedUnit)
-        hud_.noteSelection(model_.set.roster.units[size_t(*model_.selectedUnit)].side,
-                           *model_.selectedUnit);
+        hud_.noteSelection(model_.state.units[size_t(*model_.selectedUnit)].side, *model_.selectedUnit);
 }
 
 void BattleScreen::handleMapRightClick(int x, int y) {
@@ -166,7 +178,7 @@ void BattleScreen::handleMapRightClick(int x, int y) {
     // (hex_geometry.h) -- "no real hex", never selectable.
     if (!hex || hex->col < 0 || hex->row < 0) return;
 
-    const std::vector<int>& occupants = model_.set.placement.unitsAt(hex->col, hex->row);
+    const std::vector<int>& occupants = model_.state.unitsAt(hex->col * 100 + hex->row);
     if (occupants.empty()) return;  // battlefield.md: empty hex does NOT clear selection
 
     // Repeat right-click on a stack cycles to the occupant AFTER the current
@@ -180,7 +192,7 @@ void BattleScreen::handleMapRightClick(int x, int y) {
             nextIdx = (static_cast<size_t>(it - occupants.begin()) + 1) % occupants.size();
     }
     model_.selectedUnit = occupants[nextIdx];
-    hud_.noteSelection(model_.set.roster.units[size_t(*model_.selectedUnit)].side, *model_.selectedUnit);
+    hud_.noteSelection(model_.state.units[size_t(*model_.selectedUnit)].side, *model_.selectedUnit);
 }
 
 std::string BattleScreen::mapHint(int x, int y) const {
@@ -188,13 +200,13 @@ std::string BattleScreen::mapHint(int x, int y) const {
     const std::optional<HexRef> hex = pixelToHex(*camera_, x, y);
     if (!hex || hex->col < 0 || hex->row < 0) return "";
 
-    const std::vector<int>& occupants = model_.set.placement.unitsAt(hex->col, hex->row);
+    const std::vector<int>& occupants = model_.state.unitsAt(hex->col * 100 + hex->row);
     if (occupants.empty()) {
         // battlefield.md only captured "LC - Move..." with a FRIENDLY unit
         // currently selected; open ground with nothing (or an enemy)
         // selected has no captured string, so it stays blank.
         if (model_.selectedUnit) {
-            const UnitRecord& sel = model_.set.roster.units[size_t(*model_.selectedUnit)];
+            const BattleUnit& sel = model_.state.units[size_t(*model_.selectedUnit)];
             if (sel.side == model_.playerSide) return "LC - Move selected unit to this location";
         }
         return "";
@@ -202,7 +214,7 @@ std::string BattleScreen::mapHint(int x, int y) const {
 
     // A hex's occupants are always the same side (opposing units can't share
     // a hex in this game) -- the first occupant's side speaks for the stack.
-    if (model_.set.roster.units[size_t(occupants[0])].side != model_.playerSide)
+    if (model_.state.units[size_t(occupants[0])].side != model_.playerSide)
         return "LC Attack unit, RC Select unit";
     if (occupants.size() > 1) return "LC for Data, RC Select stacked unit";
     return "";  // own single, unstacked unit: no verbatim hint was captured

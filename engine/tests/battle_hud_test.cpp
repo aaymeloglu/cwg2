@@ -157,10 +157,26 @@ ScenarioSet makeSet(const std::vector<UnitRecord>& units, const std::vector<Lead
 BattleModel makeModel(int side, const std::vector<UnitRecord>& units,
                       const std::vector<LeaderRecord>& leaders = {},
                       const std::vector<OrgRecord>& orgs = {}, int mapCols = 10, int mapRows = 10) {
-    BattleModel m;
-    m.set = makeSet(units, leaders, orgs, mapCols, mapRows);
+    BattleModel m(makeSet(units, leaders, orgs, mapCols, mapRows));
     m.playerSide = side;
     return m;
+}
+
+// Every unit makeUnit() below builds is placed at battle start (arrivalTurn
+// 0, a real hexId) -- buildBattleState's three-way split therefore keeps
+// state.units in the exact same order as roster.units for every fixture in
+// this file, so a literal like hud.noteSelection(0, 0) means the same unit
+// whether read as a roster index (pre-Task 6) or a state.units index (Task
+// 6). This helper builds a BattleUnit directly for the displayedStrength
+// tests below, which exercise the formula in isolation (no ScenarioSet/
+// BattleModel needed).
+BattleUnit makeBattleUnit(int stat7, int stat8, int origMen, int men = 0) {
+    BattleUnit u;
+    u.stat7 = stat7;
+    u.stat8 = stat8;
+    u.origMen = origMen;
+    u.men = men;
+    return u;
 }
 
 // `men` also seeds `origMen` (a fresh/full-strength synthetic unit, men ==
@@ -899,23 +915,16 @@ TEST_CASE("terrain thumbnail: no TileSet attached keeps the frame-only fallback"
 
 TEST_CASE("displayedStrength: synthetic round-trip and the round-vs-truncate distinction",
          "[battle_hud]") {
-    UnitRecord u;
-    // u7==u8==100 is the "full quality" identity case every other test in
-    // this file relies on via makeUnit()'s defaults: f(100)==1.0, so
+    // stat7==stat8==100 is the "full quality" identity case every other test
+    // in this file relies on via makeUnit()'s defaults: f(100)==1.0, so
     // displayed == origMen exactly.
-    u.u7 = 100;
-    u.u8 = 100;
-    u.origMen = 781;
-    CHECK(displayedStrength(u) == 781);
+    CHECK(displayedStrength(makeBattleUnit(100, 100, 781)) == 781);
 
     // A case that only reconciles under ROUND-to-nearest, not truncation:
-    // Potomac Army's own real numbers (u7=80,u8=79,origMen=43) give an
+    // Potomac Army's own real numbers (stat7=80,stat8=79,origMen=43) give an
     // unrounded product of 30.7934 -- truncating would show 30, the real
     // oracle (and this formula, round-to-nearest) shows 31.
-    u.u7 = 80;
-    u.u8 = 79;
-    u.origMen = 43;
-    CHECK(displayedStrength(u) == 31);
+    CHECK(displayedStrength(makeBattleUnit(80, 79, 43)) == 31);
 }
 
 TEST_CASE("displayedStrength: reads origMen (starting strength), not men (current strength)",
@@ -927,12 +936,9 @@ TEST_CASE("displayedStrength: reads origMen (starting strength), not men (curren
     // 20 "men"). This is the one synthetic case that can actually tell the
     // two fields apart -- every BULL1 corpus pair has men == origMen at
     // turn 1, so the corpus test alone can't distinguish them.
-    UnitRecord halfLosses;
-    halfLosses.u7 = 100;
-    halfLosses.u8 = 100;  // f(100) == 1.0, so displayed == origMen exactly
-    halfLosses.origMen = 1000;
-    halfLosses.men = 400;  // this unit has taken heavy casualties
-    CHECK(displayedStrength(halfLosses) == 1000);  // NOT 400
+    // stat7==stat8==100 -> f(100)==1.0, so displayed == origMen exactly;
+    // men=400 (this unit has taken heavy casualties) must NOT move it.
+    CHECK(displayedStrength(makeBattleUnit(100, 100, 1000, /*men=*/400)) == 1000);  // NOT 400
 }
 
 TEST_CASE("displayedStrength: floors a unit with authorized strength at 1, but leaves an "
@@ -940,22 +946,14 @@ TEST_CASE("displayedStrength: floors a unit with authorized strength at 1, but l
          "[battle_hud]") {
     // FUN_00475180:21-23: `if (0 < origMen && result < 1) result = 1`.
     // f(0) = 0.25, its minimum -- f(0)*f(0)*origMen = 0.0625*origMen, which
-    // rounds to 0 for any origMen < 8. origMen=1 with u7==u8==0 is the
+    // rounds to 0 for any origMen < 8. origMen=1 with stat7==stat8==0 is the
     // smallest such unit.
-    UnitRecord tiny;
-    tiny.u7 = 0;
-    tiny.u8 = 0;
-    tiny.origMen = 1;
-    CHECK(displayedStrength(tiny) == 1);  // NOT 0 -- the floor clamp fires
+    CHECK(displayedStrength(makeBattleUnit(0, 0, 1)) == 1);  // NOT 0 -- the floor clamp fires
 
     // origMen == 0 (no unit was ever authorized here) is NOT covered by the
-    // `0 < origMen` guard -- it stays 0 regardless of u7/u8/men.
-    UnitRecord none;
-    none.u7 = 100;
-    none.u8 = 100;
-    none.origMen = 0;
-    none.men = 50;  // even if `men` alone would suggest a live unit
-    CHECK(displayedStrength(none) == 0);
+    // `0 < origMen` guard -- it stays 0 regardless of stat7/stat8/men.
+    // men=50 even though that alone would suggest a live unit.
+    CHECK(displayedStrength(makeBattleUnit(100, 100, 0, /*men=*/50)) == 0);
 }
 
 TEST_CASE("corpus: strength-display formula matches all 5 BULL1 oracle pairs "
@@ -966,11 +964,20 @@ TEST_CASE("corpus: strength-display formula matches all 5 BULL1 oracle pairs "
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
 
     const std::vector<UnitRecord> units = loadUnits(root / "SCENARIO" / "BULL1.UDT");
-    auto find = [&](int id) -> const UnitRecord& {
+    // find() returns a BattleUnit built straight from the roster's u7/u8/
+    // origMen (the exact same values buildBattleState would mirror into
+    // stat7/stat8/origMen -- combat.md's Dyntrace stat-cluster map), since
+    // this test exercises the formula directly off the corpus roster rather
+    // than through a full ScenarioSet/BattleModel.
+    auto find = [&](int id) -> BattleUnit {
         const auto it = std::find_if(units.begin(), units.end(),
                                      [id](const UnitRecord& u) { return u.id == id; });
         REQUIRE(it != units.end());
-        return *it;
+        BattleUnit bu;
+        bu.stat7 = it->u7;
+        bu.stat8 = it->u8;
+        bu.origMen = it->origMen;
+        return bu;
     };
 
     // re/notes/battlefield.md "STRENGTH NUMBER -- ANSWERED": all 5 corpus
@@ -994,21 +1001,25 @@ TEST_CASE("corpus: selected Beauregard (BULL1 unit 1003) draws CLEADER.LBM's rea
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root};
 
-    BattleModel m;
-    m.set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
     m.playerSide = 0;
 
     const auto& units = m.set.roster.units;
     const auto it = std::find_if(units.begin(), units.end(), [](const UnitRecord& u) { return u.id == 1003; });
     REQUIRE(it != units.end());
-    const size_t unitIdx = size_t(it - units.begin());
+    const int rosterIdx = int(it - units.begin());
     const int leaderIdx = m.set.roster.leaderIndex(*it);
     REQUIRE(leaderIdx >= 0);
     REQUIRE(m.set.roster.leaders[size_t(leaderIdx)].portraitGfxId == 21);  // ldr.md field 11, Beauregard
 
+    // noteSelection takes a state.units index (Task 6), not the roster index
+    // found above -- convert.
+    const std::optional<int> stateIdx = m.state.stateIndexForRoster(rosterIdx);
+    REQUIRE(stateIdx.has_value());
+
     BattleHud hud;
     hud.load(paths);  // real CLEADER.LBM/ULEADER.LBM/SCRNPART.LBM
-    hud.noteSelection(0, int(unitIdx));
+    hud.noteSelection(0, *stateIdx);
 
     AppContext ctx;
     ctx.paths = paths;

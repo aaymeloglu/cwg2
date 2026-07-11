@@ -62,16 +62,20 @@ public:
     Camera* devCamera() { return camera_ ? &*camera_ : nullptr; }
 
 private:
-    // Index into model_.set.roster.units of the unit FUN_00449cb0
-    // (battlefield.md "SELECTION LOGIC -- ANSWERED", Task 13) selects: the
-    // first ORG-table-order org matching model_.playerSide's side (Corps
-    // echelon), then that org's highest-UNITTYPE.TXT-class-priority member
-    // (class 4 preferred, falling through 11/12/{7,8,9,10}/2/3/6/5/1) among
-    // units on the map at battle start (arrivalTurn < 1) with move points
-    // remaining -- NOT roster/file order, NOT simply "first unit of the
-    // matching side." nullopt if that side has no at-start units reachable
-    // this way. Shared by enter()'s immediate camera-centering and the
-    // post-modal auto-select (battlefield.md: both act on the SAME unit).
+    // Index into model_.set.roster.units (a ROSTER index, NOT a
+    // model_.state.units index -- this scan needs org-table membership,
+    // which BattleUnit doesn't mirror, so it stays a roster-level lookup;
+    // callers convert via model_.state.stateIndexForRoster before writing
+    // to selectedUnit) of the unit FUN_00449cb0 (battlefield.md "SELECTION
+    // LOGIC -- ANSWERED", Task 13) selects: the first ORG-table-order org
+    // matching model_.playerSide's side (Corps echelon), then that org's
+    // highest-UNITTYPE.TXT-class-priority member (class 4 preferred,
+    // falling through 11/12/{7,8,9,10}/2/3/6/5/1) among units on the map at
+    // battle start (arrivalTurn < 1) with move points remaining -- NOT
+    // roster/file order, NOT simply "first unit of the matching side."
+    // nullopt if that side has no at-start units reachable this way. Shared
+    // by enter()'s immediate camera-centering and the post-modal
+    // auto-select (battlefield.md: both act on the SAME unit).
     std::optional<int> findFirstPlayerUnit() const;
     void centerCameraOnFirstPlayerUnit();
     void selectFirstPlayerUnit();

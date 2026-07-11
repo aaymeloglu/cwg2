@@ -16,9 +16,10 @@
 
 namespace cwg2 {
 
-int displayedStrength(const UnitRecord& u) {
-    // f(x) = (x + (100-x)*0.25)*0.01 -- f(100) == 1.0, so u7==u8==100 (a
-    // "full quality" unit) reduces the whole expression to plain `origMen`.
+int displayedStrength(const BattleUnit& u) {
+    // f(x) = (x + (100-x)*0.25)*0.01 -- f(100) == 1.0, so stat7==stat8==100
+    // (a "full quality" unit) reduces the whole expression to plain
+    // `origMen`.
     //
     // Multiplicand is origMen (.UDT field 21, STARTING strength), NOT men
     // (field 20, current/casualty-adjusted strength) -- battlefield.md's
@@ -36,14 +37,20 @@ int displayedStrength(const UnitRecord& u) {
     // turn 1/pre-combat the two fields are equal for every BULL1 corpus
     // pair, so this fix is invisible in the current test suite until
     // Stage 6 combat lets them diverge.
+    //
+    // Task 6: reads BattleUnit's own stat7/stat8/origMen (buildBattleState's
+    // byte-identical mirror of roster u7/u8/origMen, combat.md's Dyntrace
+    // stat-cluster map) instead of the roster UnitRecord directly -- same
+    // values, same formula, just sourced from the mutable battle-state copy
+    // going forward. origMen-vs-men semantics unchanged (Task 11 Step 3b).
     const auto f = [](int x) { return (x + (100.0 - x) * 0.25) * 0.01; };
-    const int result = static_cast<int>(std::lround(f(u.u7) * f(u.u8) * u.origMen));
+    const int result = static_cast<int>(std::lround(f(u.stat7) * f(u.stat8) * u.origMen));
     // FUN_00475180:21-23: `if (0 < origMen && result < 1) result = 1` -- a
     // unit with any authorized strength never displays 0 even when the
-    // rounded product lands there (very low u7/u8 on a tiny unit); origMen
-    // == 0 (no unit was ever authorized, not merely destroyed) is NOT
-    // floored and still shows 0. No BULL1 corpus pair triggers this (all
-    // five round well clear of 1), but it's part of the disassembly-
+    // rounded product lands there (very low stat7/stat8 on a tiny unit);
+    // origMen == 0 (no unit was ever authorized, not merely destroyed) is
+    // NOT floored and still shows 0. No BULL1 corpus pair triggers this
+    // (all five round well clear of 1), but it's part of the disassembly-
     // confirmed formula, not a guess.
     return (u.origMen > 0 && result < 1) ? 1 : result;
 }
@@ -667,9 +674,14 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     const FontAtlas* nameFont = ctx.menuFont.get();    // gold-ink names/message (FONTS.LBM kMenuFontSpec)
     if (!font) return;
     if (!lastSelected_[size_t(side)]) return;
+    // `idx` indexes model.state.units (Task 6 -- previously roster.units
+    // directly). `unit` (the roster record it was built from, via
+    // rosterIndex) stays for display-only reads (leader/org names, terrain
+    // hex lookup); position/men/side/stat reads below come off `bu`.
     const int idx = *lastSelected_[size_t(side)];
-    if (idx < 0 || size_t(idx) >= model.set.roster.units.size()) return;
-    const UnitRecord& unit = model.set.roster.units[size_t(idx)];
+    if (idx < 0 || size_t(idx) >= model.state.units.size()) return;
+    const BattleUnit& bu = model.state.units[size_t(idx)];
+    const UnitRecord& unit = model.set.roster.units[size_t(bu.rosterIndex)];
     const Roster& roster = model.set.roster;
 
     const PanelLayout& layout = side == 0 ? kLeftLayout : kRightLayout;
@@ -699,7 +711,7 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     // exactly, so drawTextPreserve (which keeps the sheet's own baked pixel
     // colors) is already correct here and needed no change.
     const Rect statRect = offsetBy(layout.stat, panel.x, panel.y);
-    font->drawTextPreserve(fb, statRect.x + 2, statRect.y + 2, std::to_string(unit.movePoints));
+    font->drawTextPreserve(fb, statRect.x + 2, statRect.y + 2, std::to_string(bu.mp));
 
     // Boxed strength number -- displayedStrength(), NOT raw men (see its own
     // citation) -- where the last figurine slot sits (figurine art itself
@@ -709,7 +721,7 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     // deferred-art placeholder marker, not real box art) stays gold.
     const Rect strengthBox{statRect.x + statRect.w - 30, statRect.y, 28, statRect.h};
     drawFrame(fb, strengthBox.x, strengthBox.y, strengthBox.w, strengthBox.h, kInkGold);
-    const std::string strengthText = std::to_string(displayedStrength(unit));
+    const std::string strengthText = std::to_string(displayedStrength(bu));
     const int strengthW = font->textWidthPreserve(strengthText);
     font->drawTextPreserve(fb, strengthBox.x + strengthBox.w / 2 - strengthW / 2,
                            strengthBox.y + strengthBox.h / 2 - font->height() / 2, strengthText);
@@ -719,13 +731,13 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     // frame stays as the missing/unresolved-leader fallback (HQ-less units,
     // a failed load) -- never a silent blank. CLEADER.LBM for Confederate
     // leaders, ULEADER.LBM for Union, keyed off the UNIT's own side
-    // (unit.side), same convention the briefing screen's rebLeaderGfxId/
-    // unionLeaderGfxId split uses.
+    // (bu.side, Task 6), same convention the briefing screen's
+    // rebLeaderGfxId/unionLeaderGfxId split uses.
     const Rect portraitRect = offsetBy(layout.portrait, panel.x, panel.y);
     const int leaderIdx = roster.leaderIndex(unit);
-    const bool portraitSheetLoaded = unit.side == 0 ? confedPortraitLoaded_ : unionPortraitLoaded_;
+    const bool portraitSheetLoaded = bu.side == 0 ? confedPortraitLoaded_ : unionPortraitLoaded_;
     if (leaderIdx >= 0 && portraitSheetLoaded) {
-        const IndexedImage& portraitSheet = unit.side == 0 ? confedPortraits_ : unionPortraits_;
+        const IndexedImage& portraitSheet = bu.side == 0 ? confedPortraits_ : unionPortraits_;
         blitLeaderPortrait(fb, portraitSheet, roster.leaders[size_t(leaderIdx)].portraitGfxId,
                           portraitRect.x, portraitRect.y);
     } else {
@@ -742,8 +754,8 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     const Rect thumbRect = offsetBy(layout.terrainThumb, panel.x, panel.y);
     bool thumbDrawn = false;
     if (tiles_ && terrainSheetLoaded_) {
-        const int col = HexGeometry::colOf(unit.hexId);
-        const int row = HexGeometry::rowOf(unit.hexId);
+        const int col = HexGeometry::colOf(bu.hexId);
+        const int row = HexGeometry::rowOf(bu.hexId);
         const int mapCols = model.set.map.info.xsize;
         const int mapRows = model.set.map.info.ysize;
         if (col >= 0 && col < mapCols && row >= 0 && row < mapRows) {
@@ -826,15 +838,17 @@ void BattleHud::drawMinimap(AppContext& ctx, IndexedFramebuffer& fb, const Battl
         }
     }
 
-    for (const UnitRecord& u : model.set.roster.units) {
-        static constexpr int kOffBoard = 99999;
-        if (u.hexId == kOffBoard || u.arrivalTurn != 0) continue;
-        const int col = HexGeometry::colOf(u.hexId);
-        const int row = HexGeometry::rowOf(u.hexId);
+    // Task 6: model.state.units (buildBattleState's placed-only subset) --
+    // no more manual off-board/reinforcement filter here, since the state
+    // build already applied the identical gate (rules/battle_state.h's
+    // three-way split).
+    for (const BattleUnit& bu : model.state.units) {
+        const int col = HexGeometry::colOf(bu.hexId);
+        const int row = HexGeometry::rowOf(bu.hexId);
         if (col < 0 || col >= mapCols_ || row < 0 || row >= mapRows_) continue;
         const int dx = content.x + col * kMinimapHexPx;
         const int dy = content.y + row * kMinimapHexPx;
-        fillRect(fb, dx, dy, kMinimapHexPx, kMinimapHexPx, u.side == 0 ? kRedDotIndex : kBlueDotIndex);
+        fillRect(fb, dx, dy, kMinimapHexPx, kMinimapHexPx, bu.side == 0 ? kRedDotIndex : kBlueDotIndex);
     }
 
     const Rect vp = minimapViewportRect(cam);

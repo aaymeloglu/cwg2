@@ -9,6 +9,7 @@
 #include "battle/camera.h"
 #include "battle/tile_set.h"
 #include "gamedata/gamedata_paths.h"
+#include "rules/battle_state.h"
 #include "shell/screen.h"
 #include "ui/widget.h"
 
@@ -17,7 +18,7 @@ namespace cwg2 {
 // FUN_0049d120 -> FUN_00475180/00475250 (battlefield.md "STRENGTH NUMBER --
 // ANSWERED", Task 13 pin, instruction-level disassembly re-check): the
 // panel's boxed strength number is NOT raw `.UDT` men -- displayed =
-// round(f(u7)*f(u8)*origMen), f(x) = (x + (100-x)*0.25)*0.01, ROUND-TO-
+// round(f(stat7)*f(stat8)*origMen), f(x) = (x + (100-x)*0.25)*0.01, ROUND-TO-
 // NEAREST (x87 FISTP default, not truncate -- the naive truncate reading
 // matches only 2 of the 5 corpus pairs), floored to 1 when origMen > 0 but
 // the rounded product lands at/below 0 (FUN_00475180:21-23). The
@@ -26,10 +27,13 @@ namespace cwg2 {
 // instruction displacement (+0xbc, both the multiplicand load and the
 // floor guard), not just a decompile read -- so this badge is fixed to the
 // unit's authorized/TOE strength and does NOT reflect Stage 6 battle
-// losses. Exposed standalone (not just via BattleHud::render()) so it's
-// directly unit/corpus-testable; render() calls this for the same boxed-
-// number draw it always has.
-int displayedStrength(const UnitRecord& u);
+// losses (Task 6: STILL true -- this task only repoints the read from
+// UnitRecord to BattleUnit's own mirrored stat7/stat8/origMen fields,
+// byte-identical values; the origMen-vs-men semantics question stays
+// Task 11 Step 3b's, untouched here). Exposed standalone (not just via
+// BattleHud::render()) so it's directly unit/corpus-testable; render()
+// calls this for the same boxed-number draw it always has.
+int displayedStrength(const BattleUnit& u);
 
 // Stage 5 Task 11: the at-start battle HUD -- battlefield.md "Bottom bar" (two
 // independently-persistent unit panels + button strip + message bar) and

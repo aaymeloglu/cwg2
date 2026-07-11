@@ -237,8 +237,7 @@ void ScenarioSelectScreen::onClick(AppContext& ctx, int x, int y) {
                 // follow (select_common.h).
                 const int playerSide = side_ == ArmySide::Confederate ? 0 : 1;
                 const bool night = turnScheduleIsNight(ctx.paths, set.info.firstTurn.hour);
-                auto model = std::make_unique<BattleModel>();
-                model->set = std::move(set);
+                auto model = std::make_unique<BattleModel>(std::move(set));
                 model->playerSide = playerSide;
                 model->night = night;
                 ctx.pendingBattle = std::move(model);

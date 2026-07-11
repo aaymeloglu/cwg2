@@ -647,8 +647,8 @@ TEST_CASE("renderUnits: VP flag marker draws at its hex in the owning side's art
 
     ScenarioSet set = makeRosterSet({});  // no units needed
     BattleModel model{std::move(set)};
-    model.vpHexOwner[1 * 100 + 0] = 0;  // hex(1,0) captured by side0
-    model.vpHexOwner[1 * 100 + 1] = 1;  // hex(1,1) captured by side1
+    model.state.vpOwner[1 * 100 + 0] = 0;  // hex(1,0) captured by side0
+    model.state.vpOwner[1 * 100 + 1] = 1;  // hex(1,1) captured by side1
 
     Camera cam(3, 3);
     cam.scrollTo(0, 0);

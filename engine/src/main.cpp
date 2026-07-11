@@ -319,8 +319,7 @@ int main(int argc, char** argv) {
             ScenarioSet set = cwg2::loadScenarioSet(paths, manifest);
             const int side = resolveSideArg(argc, argv);
             const bool night = cwg2::turnScheduleIsNight(paths, set.info.firstTurn.hour);
-            BattleModel model;
-            model.set = std::move(set);
+            BattleModel model(std::move(set));
             model.playerSide = side;
             model.night = night;
             pendingBattle = std::move(model);

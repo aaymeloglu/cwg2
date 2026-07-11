@@ -7,6 +7,7 @@
 #include "battle/hex_geometry.h"
 #include "render/blit.h"
 #include "render/palette.h"
+#include "rules/battle_state.h"
 
 namespace cwg2 {
 
@@ -17,23 +18,17 @@ constexpr int kNoLabel = 99999;     // .MHX field 9 sentinel (mhx.md, mlb.md)
 constexpr int kModCellCount = 72;   // .MHX field 16 valid range [0, 72); 99999 = none
 constexpr int kNoOrg = 99999;       // .UDT field 22 (attachedOrgId) sentinel (udt.md)
 
-// UnitRecord::raw indices renderUnits reads directly (neither is a typed
-// UnitRecord column yet):
+// UnitRecord::raw index renderUnits still reads directly off the roster (not
+// yet a typed UnitRecord column, and NOT mirrored onto BattleUnit -- it's
+// static authored org-attachment data, not mutable battle state, so it stays
+// a roster read via rosterIndex, Task 6's "display-only" bucket):
 //  - 22 = attachedOrgId (udt.md field 22, fully pinned — just not promoted to
 //    a typed roster.h column yet).
-//  - 26 = a TENTATIVE dugInFlags candidate. combat.md pins a roster-record
-//    `dugInFlags` field (`!= 0` test) at the g_UnitDataTable record's
-//    absolute offset +0xd0 (distinct from the on-board Combat.c struct's own
-//    +0x54 bit-0x40 flag — different struct, see combat.md's "DRL data-
-//    plumbing hazard"). Byte-offset arithmetic from the last confirmed
-//    4-byte-int field (attachedOrgId, +0xc0, field 22) lands column 26 at
-//    +0xd0 IF the record packs uniform 4-byte ints from field 22 onward —
-//    but that packing assumption does NOT hold everywhere in this record
-//    (fields 16-18 are already known to break it, udt.md), so this is a
-//    plausible, evidence-grounded guess, not a pinned column. Flagged for
-//    Task 13's corpus/oracle cross-check.
+// dugInFlags (raw field 26) used to be read here too (a TENTATIVE candidate,
+// see rules/battle_state.cpp's own citation on the same field) -- Task 6
+// repointed this at BattleUnit::dugIn instead, since dug-in status IS mutable
+// battle state; the column constant now lives only in battle_state.cpp.
 constexpr size_t kAttachedOrgIdField = 22;
-constexpr size_t kDugInFlagsField = 26;
 
 // render_DrawMapLabel (004b72f0): the hex's own screen position gets a fixed
 // full-zoom +0xd (13px) vertical offset first, then BOTH the measure call
@@ -65,11 +60,14 @@ void blit(IndexedFramebuffer& fb, const CellRef& cell, int x, int y) {
 // threshold table once recovered. `sizesGate` is the already-resolved
 // "3Sizes?" cell value (see cellIntAt/findColumn above) rather than a table
 // + column-name pair, so this needs no SpreadTable dependency at all.
-int strengthTier(int sizesGate, const UnitRecord& u) {
+// men/origMen: BattleUnit's own fields as of Task 6 (mutable battle state,
+// not the immutable roster's — men is what casualties will decrement once
+// combat lands).
+int strengthTier(int sizesGate, int men, int origMen) {
     if (sizesGate == 0) return 0;
-    if (u.origMen <= 0) return 0;
-    if (u.men * 3 <= u.origMen) return 2;
-    if (u.men * 3 <= u.origMen * 2) return 1;
+    if (origMen <= 0) return 0;
+    if (men * 3 <= origMen) return 2;
+    if (men * 3 <= origMen * 2) return 1;
     return 0;
 }
 
@@ -317,8 +315,8 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
 
             // VP/objective flag (FUN_004b7a40's "pre-unit hex decoration",
             // called before the unit loop in render_ComposeMapWindow's
-            // draw pass) — see battle_model.h's vpHexOwner doc for why this
-            // isn't sourced from real scenario data yet.
+            // draw pass) — see rules/battle_state.h's vpOwner doc for why
+            // this isn't sourced from real scenario data yet.
             //
             // POLARITY CAVEAT (spec review round 1, confirmed by re-reading
             // render_DrawHexGridOverlay 00451ea0): the shard's own condition
@@ -328,17 +326,21 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             // battlefield.md's oracle observation (a side-colored flag seen
             // at a hex, read as "captured, in that side's colors"). This
             // renderer implements the side-owned-flag reading below (drawn
-            // when vpHexOwner names an owner) because that's what the
+            // when state.vpOwner names an owner) because that's what the
             // oracle capture shows and what Task 9 was briefed to trust, but
             // the two readings are NOT reconciled — Task 13's live capture
             // must settle which is correct (possibly both: a neutral-
             // objective reticle AND a separate captured-flag mechanism this
             // task didn't chase down).
-            if (const auto it = model.vpHexOwner.find(hexId); it != model.vpHexOwner.end()) {
+            if (const auto it = model.state.vpOwner.find(hexId); it != model.state.vpOwner.end()) {
                 if (const auto flag = chrome_->vpFlag(it->second)) blit(fb, *flag, pos.x, pos.y);
             }
 
-            const std::vector<int>& occupants = model.set.placement.unitsAt(col, row);
+            // Occupants: BattleState's own hex index (Task 6 -- previously
+            // game_set.h's Placement, the load-time-only view). Same
+            // roster-order-stable contract, now sourced from live battle
+            // state instead of the immutable roster.
+            const std::vector<int>& occupants = model.state.unitsAt(hexId);
             const int occCount = static_cast<int>(occupants.size());
             // state_CountHexUnitMatches (004dce70) just counts this hex's
             // occupants — for every unit this renderer draws (arrivalTurn==0,
@@ -355,8 +357,14 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
 
 void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model, int unitIdx,
                                int occCount, int state, ScreenXY pos) const {
-    const UnitRecord& u = model.set.roster.units[unitIdx];
-    const int typeIdx = model.set.roster.unitTypeIndex(u);
+    // `unitIdx` indexes model.state.units (Task 6) -- position/men/side/stat
+    // fields read off the BattleUnit; `u` (the roster record it was built
+    // from, via rosterIndex) stays for display-only/authored-only reads
+    // (attachedOrgId below has no BattleUnit mirror -- it's static org
+    // structure, not mutable battle state).
+    const BattleUnit& bu = model.state.units[size_t(unitIdx)];
+    const UnitRecord& u = model.set.roster.units[size_t(bu.rosterIndex)];
+    const int typeIdx = bu.unitTypeIdx;
     // -1 = unresolved type (bad mod data): skip decoration, never crash —
     // the same tolerance renderTerrain's tile lookups use.
     if (typeIdx < 0) return;
@@ -396,10 +404,10 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
         // pins the real field.
         const int facing = 0;
         const int sizesGate = cellIntAt(*unitTypes_, typeIdx, sizesGateCol_, 0);
-        const int tier = strengthTier(sizesGate, u);
-        mainCell = sprites_->cell(gfxId, u.side, state, facing, tier);
+        const int tier = strengthTier(sizesGate, bu.men, bu.origMen);
+        mainCell = sprites_->cell(gfxId, bu.side, state, facing, tier);
     } else {
-        mainCell = mapBits_->counter(u.side);
+        mainCell = mapBits_->counter(bu.side);
     }
     if (mainCell) blit(fb, *mainCell, pos.x, pos.y);
 
@@ -428,7 +436,7 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     // assigned would, per the shard, ALSO show a marker; never observed this
     // session (every enemy unit selected/hovered stayed marker-free), so
     // dropping that half is a validated simplification, not a guess.
-    if (attachedOrgId != kNoOrg && u.side == model.playerSide) {
+    if (attachedOrgId != kNoOrg && bu.side == model.playerSide) {
         // Selected-unit variant (g_UnitOrgMarkerSelected, DAT_004ffa08 gate,
         // an unmodeled "org info panel" toggle) is NOT what the oracle shows:
         // oracle 29 selects an org-attached own unit and the SAME small
@@ -439,7 +447,7 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
         // orgMarkerSelected() and its own test stay (the accessor's cell
         // metadata is still shard-true), but its actual display trigger is
         // unpinned — never seen fire in any battle-view capture this stage.
-        if (const auto orgCell = mapBits_->orgMarker(u.side, stackPos)) blit(fb, *orgCell, pos.x, pos.y);
+        if (const auto orgCell = mapBits_->orgMarker(bu.side, stackPos)) blit(fb, *orgCell, pos.x, pos.y);
     }
 
     // Stack-size pips (004d9180:111-128): a TOP-LEVEL check, sibling to —
@@ -460,13 +468,12 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
         // with no confirmed .UDT column — see Task 9's report). Simplified,
         // documented proxy: this hex's own occupant count, capped at 3 —
         // literally what the pips visually communicate.
-        if (const auto pip = mapBits_->stackPip(u.side, stackPos, std::min(occCount, 3)))
+        if (const auto pip = mapBits_->stackPip(bu.side, stackPos, std::min(occCount, 3)))
             blit(fb, *pip, pos.x, pos.y);
     }
 
-    const int dugIn = rawIntAt(u.raw, kDugInFlagsField, 0);
-    if (dugIn != 0) {
-        if (const auto dug = mapBits_->dugInMarker(u.side, stackPos)) blit(fb, *dug, pos.x, pos.y);
+    if (bu.dugIn) {
+        if (const auto dug = mapBits_->dugInMarker(bu.side, stackPos)) blit(fb, *dug, pos.x, pos.y);
     }
 
     // Hex-outline chrome, drawn last (render_DrawUnitOutline is
@@ -478,7 +485,7 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     // unselected -> blue, friendly selected -> white, enemy selected ->
     // red, enemy unselected -> none.
     std::optional<UnitChromeSet::Outline> outlineKind;
-    if (u.side == model.playerSide)
+    if (bu.side == model.playerSide)
         outlineKind =
             selected ? UnitChromeSet::Outline::kWhiteSelected : UnitChromeSet::Outline::kBlueAtRest;
     else if (selected)

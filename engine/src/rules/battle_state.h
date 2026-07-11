@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -188,10 +189,19 @@ struct BattleState {
     int currentSide = 0;
     int turn = 1;
 
-    // VP/objective-hex ownership, hexId -> capturing side. Mirrors
-    // battle/battle_model.h's existing app-level `vpHexOwner` placeholder
-    // (Stage 5); Task 12 replaces that placeholder with this field wholesale
-    // once VP capture is live state.
+    // VP/objective flag ownership by hexId (col*100+row -> capturing side
+    // 0/1), consumed by MapRenderer::renderUnits for the flag-on-pole marker
+    // (unitgfx.md gap 5: g_HexFlagGrid low-byte bits 0x10/0x20/0x30, drawn by
+    // render_DrawHexGridOverlay 00451ea0). Task 6 moved this field here from
+    // battle/battle_model.h's own app-level `vpHexOwner` placeholder (Stage
+    // 5) -- same map, same semantics, still NOT sourced from real scenario
+    // data: no .MHX/.SCF field has been confidently identified for
+    // objective/capture state (several 7-digit bitfield-shaped .MHX columns
+    // are candidates per mhx.md -- u4/u11/u13/u14/u15 -- none corpus-cross-
+    // checked against known VP hexes). Task 12 is the one that wires a real
+    // writer (occupation-driven capture); until then this stays populated
+    // only by tests/app-level scaffolding, same tolerance the old
+    // battle_model.h placeholder had.
     std::unordered_map<int, int> vpOwner;
 
     // g_SupplyPoolConfederate/g_SupplyPoolUnion (orders.md §3c), indexed by
@@ -209,6 +219,19 @@ struct BattleState {
     // stack-cycling consumers, Task 6, read this the same way). Empty
     // (never null) when no unit occupies the hex.
     const std::vector<int>& unitsAt(int hexId) const;
+
+    // The reverse of BattleUnit::rosterIndex: which `units` slot (if any)
+    // a given roster index landed in. nullopt when that roster unit never
+    // made it into `units` -- it was off-board at battle start or is a
+    // pending reinforcement (buildBattleState's three-way split; check
+    // pendingReinforcements for the latter). For callers that only have a
+    // ROSTER index from roster-level logic (BattleScreen's org-priority
+    // auto-select scan walks Roster/OrgRecord, which BattleUnit doesn't
+    // mirror) and need to land in `units`'/`selectedUnit`'s own index
+    // space. O(units.size()) linear scan -- callers use this once per
+    // selection event, not per frame, so a reverse map isn't worth the
+    // extra bookkeeping.
+    std::optional<int> stateIndexForRoster(int rosterIndex) const;
 
 private:
     friend BattleState buildBattleState(const ScenarioSet& set);
