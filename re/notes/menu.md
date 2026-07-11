@@ -63,7 +63,7 @@ Game Controls
   Center on Current Unit          C        cmd 0x9c8c (40076)
   Skip Unit                       S        cmd 0x9c9e (40094)
   ---
-  Re-Assign Division Commanders            cmd 0x9c9f (40095)
+  Re-Assign Division Commanders   A        cmd 0x9c9f (40095)
   ---
   Talk (Multiplayer Chat Mode)    T        cmd 0x9ca3 (40099)
 Display
@@ -208,9 +208,13 @@ every `WM_PAINT` — a small live-unit-position overview drawn INSIDE the tent
 scene (side/class-keyed figurine icons per on-board unit), not a hotspot
 itself.
 
-**WM_COMMAND id `0x201`** (a generic "next/continue" message), gated on
-`DAT_004fe46c`: either `state_ChangePhase(0x3d2)` or falls back to a generic
-close helper (`FUN_004ddd40`).
+**`WM_LBUTTONDOWN` (`0x201`)** — a raw left-click anywhere on the window, not
+a `WM_COMMAND` from a registered click area — gated on `DAT_004fe46c`: either
+`state_ChangePhase(0x3d2)` or falls back to a generic close helper
+(`FUN_004ddd40`). That this is a whole-window mouse message rather than a
+per-area `WM_COMMAND` reinforces the missing hotspot-rect-table finding
+below: the tent's own click handling doesn't obviously discriminate by
+screen position at this level either.
 
 **Four hotspot rects — BOUNDED DEAD END, not located this pass.**
 `state_BuildPhaseControls`'s own `0x3d5` case (`0043d060`) registers only ONE
@@ -257,4 +261,4 @@ Reinforcements-Report menu items — all five report-opening menu commands
 funnel through the same three-statement pattern, differing only in
 whatever phase `DAT_004feca8`/the surrounding call site sets up (not
 individually resolved to a literal phase id per item this pass — bounded,
-same class of gap as the Tent's own WM_COMMAND `0x201` target).
+same class of gap as the Tent's own `WM_LBUTTONDOWN` (`0x201`) target).

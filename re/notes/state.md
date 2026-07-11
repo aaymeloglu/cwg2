@@ -344,8 +344,9 @@ separate STRINGTABLE bundles:
 **Per-turn VP accrual + the TWO distinct report quantities — resolved via the
 org/HQ-hex-capture writer, `input_ApplyOrgCaptureCommand` (`0044cfa0`, the
 `'E'` command tag orders.md §1 already named but left "not fully
-disambiguated").** Reading its body: on entering an org/HQ-marker hex, it
-reads a per-side VP-value pair straight out of the hex's `.MHX` data —
+disambiguated").** Reading its body: on entering a hex carrying an org
+marker (orders.md's own established `'E'`-tag trigger), it reads a per-side
+VP-value pair straight out of the hex's `.MHX` data —
 `g_MapHexGrid[hex].unk_0x30 + side*4 + 0x10` — which is exactly the runtime
 slot the loader (`loader_ReadMhxHexGrid` `00413d10` case 8) fills from
 **`.MHX` field 8** (`list8`, `docs/formats/mhx.md`) at scenario load. This
@@ -353,8 +354,11 @@ value is added to BOTH `g_VpHexValueBySide[side]` (`004ec1a4`) and
 `g_BattleVpBySide[side]` (`007d0fb0`) in the same two lines. **This resolves
 `mhx.md`'s field-8 "signed percentage-style terrain modifier" hypothesis as
 WRONG** — the values are per-side VP POINT AWARDS for capturing that specific
-hex (99.6% zero because only org/HQ-marker hexes carry a nonzero pair), not a
-terrain percentage. Working hypothesis for the plan's "two distinct
+hex (99.6% zero; a corpus cross-check against field 10's org-id occupancy
+list found ~50% direct overlap on the nonzero rows — real enrichment over
+field 10's own ~1.8% baseline, but not a clean one-to-one identity with
+"org-marker hex"), not a terrain percentage. Working hypothesis for the
+plan's "two distinct
 quantities" ask (not consumer-confirmed against the report-row PAINTER this
 pass, since that painter wasn't located — see "Report writer" below):
 `g_VpHexValueBySide` = **"Value of Controlled Victory Hexes"** (mid-battle,
@@ -466,19 +470,23 @@ observed that string-address xrefs pointing at `0041a570` are unreliable
 evidence for a specific caller, but the explanation offered (a "stale
 auto-analysis artifact") undersells it. Verified this pass: `0041a570`'s sole
 real callee, `FUN_0041cb10`, is the ONE non-CRT wrapper around the real Win32
-`LoadStringA` anywhere in the binary (confirmed by finding `LoadStringA`'s
-only two call sites in the whole program). `0041a570` is therefore a genuine,
-single, ~500+-case STARTUP STRING-CACHE LOADER — it calls `LoadStringA` once
-per resource-string id, almost certainly with `cchBufferMax=0` (the
-lesser-known Win32 "return a pointer into the resource, don't copy" mode),
-caching a raw pointer into the mapped `.rsrc` image into a global
-string-pointer table (table itself not located this pass). This is exactly
-why Ghidra's own auto-string-detection finds "string data" living at the
-RESOURCE's own mapped address (e.g. `0081c4ba` "Men Killed") with no real
-code operand ever referencing that address directly — every real consumer
-reads the CACHED POINTER TABLE by id, which static address-based xref search
-cannot trace. The original CAUTION still stands as practical guidance; this
-is its mechanism.
+`LoadStringA` anywhere in the binary (confirmed by reading its own
+decompiled body directly — one real call site inside `FUN_0041cb10` plus the
+import table's own data reference, no other caller). `0041a570` is therefore
+a genuine, single, ~500+-case STARTUP STRING-CACHE LOADER — it calls
+`FUN_0041cb10(resourceId, slot)` once per resource-string id, which does an
+ORDINARY buffered `LoadStringA(hInstance, resourceId, &DAT_005f2950,
+0x400)` (cchBufferMax=0x400 — **not** 0; no no-copy/raw-`.rsrc`-pointer
+trick) into a shared scratch buffer, then `__strdup`s a heap copy into the
+cache table `g_ResourceStringCache` (`005e0ab0`) at the given slot index.
+Ghidra's own auto-string-detection SEPARATELY finds "string data" living at
+the RESOURCE's own mapped address (e.g. `0081c4ba` "Men Killed") purely
+because the `.rsrc` section is mapped into the program's address space and
+contains recognizable text — not because any code dereferences that raw
+address; every real consumer reads the CACHED HEAP COPY via
+`g_ResourceStringCache[slot]` by slot index, which static address-based xref
+search cannot trace back to the resource id. The original CAUTION still
+stands as practical guidance; this is its mechanism.
 
 ### Menu bar tree + Command Tent
 
