@@ -251,12 +251,18 @@ the dumps corroborate it byte-for-byte, below):
   `.unk_0x9c`/`.unk_0xd4` sub-records) — **never once** `g_UnitBattleData` or
   `combat_DoTheCombat`. Confidence on these three wrappers upgraded
   `tentative` → `confirmed`.
-- **`combat_DoTheCombat`/`combat_DoCombatRule` (`00421200`/`00422210`,
-  Combat.c) have exactly two callers in the whole binary**: `FUN_0045f350`
-  and `FUN_00460550` (both PC_MAINW.C, both read/write `g_UnitBattleData`,
-  the on-board struct — a fully separate, self-contained movement+combat
-  subsystem parallel to the DRL one). Both are gated OFF during real battle
-  play:
+- **`combat_DoTheCombat` (`00421200`, Combat.c) has exactly two EXTERNAL
+  entry points in the whole binary**: `FUN_0045f350` and `FUN_00460550`
+  (both PC_MAINW.C, both read/write `g_UnitBattleData`, the on-board
+  struct — a fully separate, self-contained movement+combat subsystem
+  parallel to the DRL one). (`combat_DoCombatRule`, `00422210`, is a
+  DIFFERENT claim — it's `combat_DoTheCombat`'s own internal CR_* dispatcher,
+  called many times per attack from inside `combat_DoTheCombat`'s own body
+  as it walks the CR_* sequence, plus a further ~dozen call sites from the
+  individual CR_* step handlers themselves per the callgraph — that's
+  Combat.c's normal internal control flow, not a separate live-reachability
+  question. All of Combat.c is reachable only through the two external
+  entry points below.) Both are gated OFF during real battle play:
   - `main_MainWindowProc`'s WM_LBUTTONDOWN (0x201) case calls `FUN_0045f350`
     **only when `g_ScenarioLoaded == 0`** (`0045eae0.c:111-114`) — i.e. NOT
     during an active battle (`g_ScenarioLoaded` is set by the "New Scenario"
@@ -317,8 +323,10 @@ for a fresh battle; no second mechanism was ever missing.
   attack that visibly mutates the roster.** Pre/post board dumps (43×0xc8 =
   8600 bytes) differ in exactly 6 bytes, all inside already-documented
   `unk_` gap ranges (record 0's `unk_0x1[7]`/`unk_0x9[0x37]` span, record
-  21's `unk_0x9[0x37]` span) — zero bytes changed inside any PINNED field
-  (side/class/weaponIdx/leaderIdx/currentHex/flags/strength/stat
+  21's `unk_0x44[0xc]` span, offset `0x4c` — between `leaderIdx` and
+  `currentHex`, corrected from an earlier miscomputation this pass that
+  mislocated it inside `unk_0x9[0x37]`) — zero bytes changed inside any
+  PINNED field (side/class/weaponIdx/leaderIdx/currentHex/flags/strength/stat
   cluster/supply/offenses/defenses/historyStat/mountedFlag). This is
   exactly what "dead code" predicts and is inconsistent with any live
   consumer touching this struct, pinned or not — corroborates the dispatch
@@ -379,15 +387,24 @@ attack or an interaction with the dug-in-loss event below; not
 individually decomposed this pass, noted as a minor open residual on an
 otherwise-solid pin.
 
-**`+0xb0` formation — dynamically confirmed, not new.** Several Union
-(side 1) records flip `0→1` between the two dumps — exactly matching
-orders.md §3b's existing "2-way formation boolean" pin, not a new "fired"
-or side-specific flag as first suspected mid-analysis: the Union AI made
-unobserved turn-1 attacks/moves in this same session (per the coordinator's
-own capture notes), and formation-toggle is a normal side effect of
-mounted/dismounted cavalry combat (orders.md §3b's "class flavoring" note).
-No correction needed; recorded as an independent dynamic confirmation of
-an existing pin.
+**`+0xb0` formation — dynamically confirmed, not new, NOT side-exclusive
+(corrected, Stage 6 Task 4.6 fix round).** Several records flip `0→1`
+between the two dumps — exactly matching orders.md §3b's existing "2-way
+formation boolean" pin, not a new "fired" flag as first suspected
+mid-analysis. Most are Union (side 1: ids 2000/2001/2003/2008/2009/2011/
+2012/2013), but TWO Confederate (side 0) records flip the same way —
+id 1004 "Early's Brigade" and id 1012 "Shields' Bn" — so this is not a
+Union-exclusive pattern; an earlier writeup of this section overstated
+that. The Union AI made unobserved turn-1 attacks/moves in this same
+session (per the coordinator's own capture notes), and formation-toggle is
+a normal side effect of mounted/dismounted cavalry combat (orders.md §3b's
+"class flavoring" note) — plausibly explaining the Union majority, but the
+two Confederate flips are NOT independently explained (Early's Brigade and
+Shields' Bn weren't the attacker/defender in the observed Radford/Boone
+fight, and no other order against them was captured this session) — left
+OPEN rather than guessed. No correction needed to the `+0xb0` = formation
+identity itself; recorded as an independent dynamic confirmation of an
+existing pin, with the side-exclusivity claim withdrawn.
 
 **`+0xd0` dugInFlags — dynamically confirmed.** Boone's Sharpshooters
 (the defender, pre-entrenched per battlefield.md's own
@@ -454,6 +471,41 @@ show smaller, less consistent `+0x74`/`+0x78` deltas and no `+0x9c`/`+0xd8`
 change at all — consistent with the resupply pass being scoped to the
 side whose turn is ending, matching orders.md's own framing of this as a
 per-side end-turn action.
+
+### DRL/Combat.c constants cross-check — CONFIRMED (Stage 6 Task 4.6 fix round, spec review)
+
+Since the engine verdict above means Task 9's exact-math port must be
+implemented against the DRL/combatrl.c side (`combat_Drl*`), not the
+Combat.c side these constants were originally read from (below), the
+reviewer cross-checked whether the DRL functions actually share the SAME
+numeric constants or merely the same shape. They do, exactly:
+
+- **`combat_DrlTakeEffectOfBeingShot`** (`00493a80`) is a structural twin of
+  `combat_TakeEffectOfBeingShot` (`004231c0`): the same `k1=0.01` double-applied
+  at two `FMUL` sites, the same `k2=0.4`, the same `2.5×` menKilled amplifier
+  — but the constants live in a **separate, independently-compiled data
+  pool** (`004ea520`/`004ea528`/`004ea530` for the DRL side vs
+  `004ea080`/`004ea088`/`004ea0a0` for the Combat.c side): numerically
+  identical values, identical operation order, different addresses. Two
+  copies of the same formula, not one shared memory location.
+- **`combat_DrlFpCavDismounted`** (`0046a8f0`) is the same twin relationship
+  to `combat_FpCavDismountedAttack` (`004ca010`): the same constant signature
+  (`0.01`×5, `1.1`, `0.8`, plus a `combat_MyRandom`-equivalent roll), its own
+  separately-compiled constant pool.
+
+**Consequence for Task 9**: the exact-arithmetic derivations in this file's
+`FORMULA.C constants`/`Casualty formula`/`four firepower variants` sections
+below were read off the Combat.c side (the side that was easiest to
+raw-disassemble at the time), but since the values are numerically identical
+between the two engines, Task 9 does NOT need to re-derive them from the
+DRL side's own instruction stream — reuse these constants directly, just
+apply them against the roster (`Cwg2UnitRosterRec`) field offsets from the
+live-field map above rather than the on-board (`Cwg2UnitBattleRec`) offsets
+these sections cite. Not exhaustively cross-checked for every one of the
+FORMULA.C functions below (only the two DRL functions with the clearest
+DRL/Combat.c naming symmetry were spot-checked) — if a future pass finds a
+DRL-side constant that numerically diverges from its Combat.c twin, that
+would override this note for that one constant specifically.
 
 ## FORMULA.C constants — instruction-verified (Stage 6 Task 3, ANSWERED)
 
