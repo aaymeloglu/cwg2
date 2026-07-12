@@ -73,9 +73,23 @@ int coverForFirepower(const BattleUnit& unit, bool rearAttack, const SpreadTable
 // own byte ORDER (+0x60..+0x64) applied to the roster's five consecutive
 // slots, the only hypothesis either note offers.
 
+namespace {
+
+// `statTerm = (leaderInfl+experience+quality+morale) * kStatSumPercentScale`
+// -- byte-identical across all four firepower variants (combat.md's own
+// citation: "reused ~4-5x per variant, always the same constant"; here it's
+// the same FOUR-OPERAND SUM, not just the same scale constant, that repeats
+// verbatim). Pure extraction, zero reassociation -- the multiply order and
+// operand grouping are unchanged from what each call site had inline
+// (quality review fold-in, Task 9).
+double statSum(const BattleUnit& unit, const FirepowerInputs& in) {
+    return double(in.leaderInfluence + unit.stat7 + unit.stat8 + unit.stat11) * kStatSumPercentScale;
+}
+
+}  // namespace
+
 int fpInfDefendAndCavalry(const BattleUnit& unit, const FirepowerInputs& in) {
-    const double statTerm =
-        double(in.leaderInfluence + unit.stat7 + unit.stat8 + unit.stat11) * kStatSumPercentScale;
+    const double statTerm = statSum(unit, in);
     const double coverTerm = double(in.cover) * kCoverScale + kCoverBias;
     const double weaponTerm = double(in.weaponPower) * kStatSumPercentScale;
     const double bodyTerm = (((double(unit.stat9) * kStatSumPercentScale) * double(unit.men)) *
@@ -91,8 +105,7 @@ int fpInfAttackAndCavalry(const BattleUnit& unit, const FirepowerInputs& in, int
     // a single double expression).
     const int heightIntTerm = (10 - std::abs(heightDelta) * heightDelta) * 10;
     const double heightFactor = double(heightIntTerm) * kStatSumPercentScale;
-    const double statTerm =
-        double(in.leaderInfluence + unit.stat7 + unit.stat8 + unit.stat11) * kStatSumPercentScale;
+    const double statTerm = statSum(unit, in);
     const double weaponTerm = double(in.weaponPower) * kStatSumPercentScale;
     const double bodyTerm = ((double(unit.stat10) * kStatSumPercentScale) * kBodyScaleAttack *
                              (double(unit.stat9) * kStatSumPercentScale)) *
@@ -102,8 +115,7 @@ int fpInfAttackAndCavalry(const BattleUnit& unit, const FirepowerInputs& in, int
 
 int fpCavDismountedAttack(const BattleUnit& unit, const FirepowerInputs& in, Rng& rng) {
     const double rollTerm = double(myRandomPercent(rng)) * kStatSumPercentScale;
-    const double statTerm =
-        double(in.leaderInfluence + unit.stat7 + unit.stat8 + unit.stat11) * kStatSumPercentScale;
+    const double statTerm = statSum(unit, in);
     const double bodyTerm = ((double(unit.stat10) * kStatSumPercentScale) * kBodyScaleAttack *
                              (double(unit.stat9) * kStatSumPercentScale)) *
                             (double(unit.men) * kMenCountScale);
@@ -115,8 +127,7 @@ int fpInfCharge(const BattleUnit& unit, const FirepowerInputs& in, int menBeingA
     const double menRatio =
         menBeingAttacked == 0 ? 1.0 : double(int(double(unit.men) / double(menBeingAttacked)));
     const int rollFactor = myRandomPercent(rng) / 100;  // trunc(combat_MyRandom()/100) -> {0,1}
-    const double statTerm =
-        double(in.leaderInfluence + unit.stat7 + unit.stat8 + unit.stat11) * kStatSumPercentScale;
+    const double statTerm = statSum(unit, in);
     const double bodyTerm = ((double(unit.stat10) * kStatSumPercentScale) * kBodyScaleAttack *
                              (double(unit.stat9) * kStatSumPercentScale)) *
                             (double(unit.men) * kMenCountScale);

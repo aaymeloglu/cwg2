@@ -278,23 +278,27 @@ int coverForFirepower(const BattleUnit& unit, bool rearAttack, const SpreadTable
 // WEAPON.TXT's `Power`/`HandtoHand` columns ARE typed SPREAD columns (this
 // struct's own `weaponPower`/`weaponHthcf` fields could resolve internally
 // given a `SpreadTable` -- kept as plain ints instead, matching the OTHER
-// three fields' own constraint below, for one consistent call shape) while
-// (b) leader influence/loyalty have NO typed source yet: `.LDR`'s own cols
-// 6-8 are a candidate triad ldr.md itself calls unresolved by POSITION
-// ("which of the three is which was not established") -- the exact same
-// class of open question `BattleUnit::stat7..stat11` already carries for
-// the unit-stat cluster. Resolving `leaderIdx` -> influence/loyalty is
-// therefore this task's own boundary: formula.cpp ports the MATH (fully
-// pinned), Task 10's `CombatResolver` (which has the roster/leader table in
-// scope, this pure-math layer does not per the plan's library-layering
-// rule) owns wiring the actual operand once that column identity lands.
+// two fields' own constraint below, for one consistent call shape) while
+// (b) leader influence has NO typed source yet: `.LDR`'s own cols 6-8 are a
+// candidate triad ldr.md itself calls unresolved by POSITION ("which of the
+// three is which was not established") -- the exact same class of open
+// question `BattleUnit::stat7..stat11` already carries for the unit-stat
+// cluster. Resolving `leaderIdx` -> influence is therefore this task's own
+// boundary: formula.cpp ports the MATH (fully pinned), Task 10's
+// `CombatResolver` (which has the roster/leader table in scope, this
+// pure-math layer does not per the plan's library-layering rule) owns
+// wiring the actual operand once that column identity lands. (Leader
+// LOYALTY is a SEPARATE operand, used only by `surrenderOrDesertionCheck`
+// below, which takes it as its own standalone `int` parameter rather than
+// through this struct -- no firepower function reads it; an earlier
+// `leaderLoyalty` field here was dead code, removed in Task 9's quality
+// review fold-in.)
 struct FirepowerInputs {
     int weaponPower = 0;      // WEAPON.TXT "Power" (`g_CombatWeaponPwrTable+0x2e`)
     int weaponHthcf = 0;      // WEAPON.TXT "HandtoHand" (`+0x36`) -- charge variant only;
                                // name-matched to the "Weap hthcf" debug label, not
                                // offset-confirmed against the column index (open, see .cpp)
     int leaderInfluence = 0;  // "Ldr Infl" (`+0x2e` on the leader table) -- column identity open, see above
-    int leaderLoyalty = 0;    // "Ldr Loyl" (`+0x33`) -- surrender check only; column identity open
     int cover = 0;            // `coverForFirepower()` above (NOT `coverForCasualty()` -- different
                                // gate, different call site) -- resolve with the real rear-attack
                                // context, do not default it
@@ -402,8 +406,11 @@ inline bool hasSupply(const BattleUnit& unit) { return unit.supply != 0; }
 // `health` are the checked unit's own stats (organization/health read
 // straight off `BattleUnit`'s stat-cluster fields per the SAME positional
 // assignment `fpInfDefendAndCavalry`'s own citation documents;
-// `leaderLoyalty` shares `FirepowerInputs::leaderLoyalty`'s own open-column
-// caveat).
+// `leaderLoyalty` ("Ldr Loyl", `+0x33` on the leader table) shares
+// `FirepowerInputs::leaderInfluence`'s own open-column caveat (`.LDR`'s
+// cols 6-8 unresolved-by-position triad) -- a standalone parameter here,
+// NOT threaded through `FirepowerInputs` (this is the only formula that
+// reads leader LOYALTY rather than influence).
 bool surrenderOrDesertionCheck(int numUs, int numThem, int leaderLoyalty, int morale, int organization,
                                int health);
 
