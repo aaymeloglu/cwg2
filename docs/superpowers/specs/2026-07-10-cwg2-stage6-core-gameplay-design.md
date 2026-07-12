@@ -314,6 +314,42 @@ Decisions 6 and 8's mechanics while keeping their intent:
   origMen→men (badge = live casualty display per +0xbc evidence);
   needs a live multi-turn recheck before the code change (Task 6/11).
 
+## Post-pivot addendum (2026-07-12 — the combat-engine pivot)
+
+A third "which engine is actually live" reversal, found during Task 10's
+pre-implementation RE dig and independently verified: the **CR_\* combat
+pipeline** (combat.md's pipeline table, ported as Task 9's
+`rules/formula.cpp`) is **real but DEAD on the live attack path**. The four
+`do_the_combat` wrappers the live attack gesture reaches invoke the CR
+dispatcher only for setup/move/rear/history/morale-write — never firepower,
+take-effect, casualties, morale-check, surrender, or leader-death. The
+shipped game's casualty math is a distinct family (`FUN_00462700` severity →
+`FUN_00462a60` mutator → `FUN_00463df0/63f20` retreat), proven by following
+the after-action report's numbers back to their sole writer.
+
+This supersedes Decision 7's mechanics (the CR_\* literal port) without
+changing its intent (port the live combat behavior faithfully). Concretely:
+- **Task 9's `formula.cpp` is retained** as documented dead-but-verified RE
+  (git tag `s6-formula-cr-pipeline-port`) — not deleted; it's an exact port
+  of real, if unreachable, functions, and hedges against this finding itself
+  reversing.
+- **Task 9b** (new) reverse-engineers the live family to Task-3/9 rigor
+  before Task 10's `CombatResolver` builds on it.
+- **Task 10** ports the live family. Salvageable from Task 9/gamedata:
+  `organizationStrength`, `TerrFxRow` cover columns, `terrainEffectSum`, the
+  `Rng` seam, and the cover-gate functions if their condition matches the
+  live severity calc.
+- **Bonus for Task 13:** the report's data source, a dead end in Task 4's
+  notes, is now pinned — `state_FormatBattleReport` reads
+  `DAT_004ed170..17c` ← `campaign_ComputeBattleOutcome` ← `DAT_007d0f70/78`
+  ← `FUN_00462a60`.
+
+The stage's own review discipline produced this: the CR_\* pipeline had been
+"confirmed" against DRL twins, but nobody had verified those twins were
+*reached* from the live entry points until Task 10's dig grepped the actual
+wrappers — the same pattern that retired Combat.c in Stage 5, recurring one
+layer deeper.
+
 ## Workflow (proven Stages 3-5)
 
 Plan via superpowers:writing-plans, executed subagent-driven: **Task 1 =
