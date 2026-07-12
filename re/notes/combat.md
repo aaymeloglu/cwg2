@@ -2719,22 +2719,41 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    wrapper's own explicit dispatch logic line-by-line the way the CR-rule
    dispatch set was. Task 15 item: spot-check 0048e740's own return-fire
    loop against a live artillery-duel attack to confirm the inference.
-8. **The return-fire round reuses the ATTACKER's own `rearAttack` flag for
-   the DEFENDER-as-shooter role -- the wrong direction, semantically.**
-   `resolveAttack`'s own return-fire call site (`combat.cpp`, the
-   `attackFirePowerTotal`/`applyCasualtySeverity` calls with `shooterIdx`
-   as the firing unit) passes `result.rearAttack` -- computed for the
-   ATTACKER's own approach direction via `checkRearAttack` -- unchanged
-   into both functions' own cover-gate logic for the return-fire exchange,
-   where the DEFENDER is now the one firing. Whether the defender's own
-   return shot is "from the rear" is a different geometric question this
-   port does not compute or thread separately. Low-to-moderate risk (only
-   affects the SECOND exchange's own cover selection, and only when a
-   rear-attack was already in progress), but a real, uncorrected direction
-   bug, not a data gap -- Task 15 should either compute a proper reverse-
-   direction flag or confirm the original doesn't distinguish the two
-   directions either (in which case this port's reuse is actually correct
-   and this item closes as a non-issue).
+8. **RESOLVED (Stage 6 Task 15 Batch A F2, 2026-07-12) -- outcome: the
+   original IGNORES rear-attack on the return-fire round; the reuse was a
+   real divergence, now matched by passing `false`.** Raw-disasm read of all
+   three return-fire wrappers (`0048aba0`/`0048c510`/`0048e740`) settled the
+   three-way question (recompute / reuse / ignore) as **ignore**:
+   - `combat_DrlCheckRearAttack` (`FUN_00463840`) is called AT MOST ONCE per
+     wrapper, and only in the FORWARD per-defender loop. `0048c510` never
+     calls it at all; `0048aba0`/`0048e740` call it once each in the forward
+     round (`0048e740:102`, `0048aba0:46`).
+   - The rear flag (`0048e740`'s `_DAT_004f9eec` global; `0048aba0`'s `iVar5`
+     local, consumed immediately at `:47` then reused as a loop counter) is
+     neither recomputed nor read anywhere in the return-fire section.
+   - None of the callees read that flag as a hidden global -- grepped
+     `_DAT_004f9eec` in severity (`00462700`), the cover term (`00466220`),
+     the leader roll (`00462b80`), apply-casualty (`00462a60`), and firepower
+     (`004654d0`): zero hits in each.
+   - The original's rear bonus is a FORWARD-round firepower MULTIPLIER
+     (`0048e740:103` `if (_DAT_004f9eec != 0) fp *= _DAT_004ea498`), applied
+     in the wrapper, not inside any callee. The return-fire round applies no
+     such multiplier, and passes `rearAttack=0` to apply-casualty's own
+     leader roll in BOTH rounds (`FUN_00462a60` `param_6`, the arg forwarded
+     to `FUN_00462b80`, is `0` at every wrapper call site).
+   Fix landed: `resolveAttack`'s return-fire calls now pass `/*rearAttack=*/
+   false` to `attackFirePowerTotal` and `applyCasualtySeverity` instead of
+   reusing `result.rearAttack`. Did NOT move the #339 anchor (that scenario's
+   forward attack is not a rear attack, so `result.rearAttack` was already
+   false -- the change is a no-op there but corrects the pincer case). NOTE
+   (separate, still-open, do NOT conflate): the port's rear model even in the
+   FORWARD round differs in SHAPE from the original -- the original applies a
+   flat firepower multiplier (`_DAT_004ea498`), whereas the port uses rear to
+   disqualify Prepared cover + add `+0.05` to the leader wound, and the port
+   passes `result.rearAttack` (not `0`) to the FORWARD leader roll where the
+   original passes `0`. Those are backlog item 1/forward-round fidelity
+   questions, deliberately untouched by F2 (which is scoped to the return-fire
+   direction only). combat.h's `resolveAttack` doc note updated to match.
 9. **The fire-estimate panel number (`rules/fire_estimate.cpp`, Stage 6
    Task 11) does NOT explain gameplay.md Sec.8's own "dug-in: FP gained 1"
    or "formation change: FP dropped by 1" (non-cavalry) observations.**

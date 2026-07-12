@@ -327,7 +327,11 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
 // gated on the attacker's own weapon Range column != 1 (this port's own
 // reading of the brief's "return-fire round applies to 0048aba0/e740/c510"
 // pin, i.e. every wrapper EXCEPT the medium-range one, 0048dee0) -- using
-// the FIRST defender's own stats as the "shooter" role. Sets
+// the FIRST defender's own stats as the "shooter" role, and passing
+// rearAttack=false (rear-attack is a FORWARD-round-only mechanic -- Stage 6
+// Task 15 F2 raw-disasm of all three return-fire wrappers, combat.md backlog
+// item 8: the original neither recomputes nor reuses the rear flag on the
+// return-fire round). Sets
 // `BattleUnit::fired`/`movedThisHalf` on the attacker on success (orders.md/
 // gameplay.md's own "fired flag blocks re-attack"/"attack also counts as
 // this half's action" pins) and clears `undo` (gameplay.md §5: "attacks

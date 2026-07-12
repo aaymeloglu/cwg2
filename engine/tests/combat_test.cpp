@@ -467,6 +467,61 @@ TEST_CASE("resolveAttack: a legal melee attack reduces the defender's strength, 
     CHECK(r.attackerCasualties == 0);         // Range==1 -- no return-fire round
 }
 
+TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack flag "
+          "(Stage 6 Task 15 F2 regression guard)") {
+    // F2 (combat.md backlog item 8): raw-disasm of all three return-fire
+    // wrappers proved rear-attack is a FORWARD-round-only mechanic -- the
+    // return-fire round neither recomputes nor reuses it. This guard runs the
+    // SAME attack twice, differing ONLY in whether the defender's own
+    // attackedFromDir log makes the FORWARD attack register as a rear attack,
+    // and asserts the ATTACKER's return-fire casualties are identical. The
+    // defender (the return-fire shooter) is dugIn, so a leaked rear flag WOULD
+    // flip its firepower cover term Prepared(6)->Natural(2) and change the
+    // number -- the pre-F2 behavior this pins against.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();  // Prepared=6, Natural=2
+    const TransFxTable transFx = makeUniformTransFx();
+
+    auto runOnce = [&](bool markDefenderRear) {
+        // men=200 sits in the sensitive region: the return-fire cover flip
+        // (Prepared=6 -> firepower 9900 vs Natural=2 -> 5964 at this strength)
+        // straddles a casualty boundary (2 vs 1), so a leaked rear flag is
+        // OBSERVABLE. Larger strengths saturate severity at its 0.5 clamp and
+        // hide it; smaller ones floor both to a single casualty.
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/200, /*origMen=*/200),
+             makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/200, /*origMen=*/200)},
+            unitTypes, weapons);
+        set.roster.units[0].weaponId = 501;  // attacker melee (Range=0 != 1 -> return-fire round runs)
+        set.roster.units[1].weaponId = 501;  // defender melee (fires back)
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].supply = 8;
+        st.units[1].supply = 8;  // the return-fire shooter needs supply, else its firepower is 0 (vacuous)
+        st.units[1].dugIn = true;  // return-fire shooter's cover term is Prepared/Natural-sensitive
+        // The attacker is NOT dugIn, so the FORWARD round's own cover term is
+        // rear-independent (preparedCover = !rear && attacker.dugIn == false
+        // either way) -- isolating the return-fire round as the only place the
+        // rear flag could leak into a magnitude.
+        if (markDefenderRear) st.units[1].attackedFromDir.fill(true);  // forces result.rearAttack = true
+
+        FixedRng rng(32767);  // never wins a leader-death roll -- keeps the compare clean
+        const AttackResult r =
+            resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+        REQUIRE(r.ok);
+        REQUIRE(r.rearAttack == markDefenderRear);      // the forward flag really did differ between runs
+        REQUIRE(r.attackerCasualties > 0);              // the return-fire round actually inflicted casualties
+        return r.attackerCasualties;
+    };
+
+    // Post-F2 the return-fire round ignores the forward flag -> equal. (Pre-F2
+    // the dugIn shooter's Prepared-vs-Natural cover made these differ.)
+    CHECK(runOnce(/*markDefenderRear=*/true) == runOnce(/*markDefenderRear=*/false));
+}
+
 TEST_CASE("resolveAttack: rejects an illegal attack and leaves state untouched") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();

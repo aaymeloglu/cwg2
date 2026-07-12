@@ -782,22 +782,31 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     const int attackerRange = weaponIntCol(state.units[size_t(attackerIdx)], weapons, "Range", 0);
     if (attackerRange != 1 && !defenders.empty() && state.units[size_t(defenders[0])].men > 0) {
         const int shooterIdx = defenders[0];
-        // NOTE: `result.rearAttack` was computed for the attacker's OWN
-        // approach direction (checkRearAttack, above) -- passed here
-        // unchanged into the defender-as-shooter role for BOTH
-        // attackFirePowerTotal's cover term and attackSeverity's own gate.
-        // That is the wrong DIRECTION semantically (the shooter here is the
-        // defender firing back, whose own "am I being hit from the rear"
-        // question is a different geometric fact than the attacker's) --
-        // this port does not compute or thread a separate return-fire-
-        // specific rear-attack flag. Flagged on the Task 15 backlog
-        // (combat.md's own list) rather than silently reused as if correct.
+        // Rear-attack is a FORWARD-round-only mechanic -- the return-fire
+        // round passes `false` (no rear effect). RESOLVED by raw-disasm this
+        // pass (Stage 6 Task 15 F2, combat.md backlog item 8): across all
+        // three return-fire wrappers -- 0048aba0 / 0048c510 / 0048e740 --
+        // combat_DrlCheckRearAttack (FUN_00463840) is called AT MOST ONCE,
+        // and only in the FORWARD per-defender loop (0048c510 never calls it
+        // at all); the rear flag (0048e740's `_DAT_004f9eec` global, 0048aba0's
+        // `iVar5` local) is neither recomputed nor read in the return-fire
+        // section, and none of the callees (severity 00462700, cover-term
+        // 00466220, leader-roll 00462b80, apply-casualty 00462a60, firepower
+        // 004654d0) read that flag as a hidden global. The original's rear
+        // bonus is a forward-round firepower multiplier (0048e740:103 `if
+        // (rear) fp *= _DAT_004ea498`); the return-fire round applies no rear
+        // multiplier and passes rearAttack=0 to apply-casualty's leader roll
+        // in both rounds (FUN_00462a60 param_6=0). So reusing the attacker's
+        // forward flag here (the pre-F2 behavior) was a real divergence:
+        // matching the original means IGNORING rear on return fire, NOT
+        // recomputing a swapped-direction flag. attackSeverity takes no rear
+        // param; only the firepower cover term and the leader roll do.
         const int fp = attackFirePowerTotal(state, shooterIdx, attackerIdx, unitTypes, weapons, terrFx, transFx,
-                                            tileInfo, map, result.rearAttack, rng);
+                                            tileInfo, map, /*rearAttack=*/false, rng);
         const double severity = attackSeverity(state, attackerIdx, shooterIdx, fp, unitTypes, weapons, terrFx,
                                                transFx, tileInfo, map);
         const CasualtyResult cas = applyCasualtySeverity(state, attackerIdx, severity, &result.attackerCasualties, 0,
-                                                         result.rearAttack, unitTypes, rng);
+                                                         /*rearAttack=*/false, unitTypes, rng);
         if (cas.leaderRolled) result.leadersCasualty++;
         if (cas.leaderReplaced) result.leadersReplaced++;
     }
