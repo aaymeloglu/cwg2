@@ -338,6 +338,42 @@ TEST_CASE("checkBattleEnd: enemy eliminated -> over, current side wins") {
     BattleState st = twoSideState(unitTypes);
     st.currentSide = 0;
     st.units[1].men = 0;  // Union wiped out, Confederate alive
+    REQUIRE(st.pendingReinforcements.empty());  // nothing pending -> genuinely eliminated
+
+    const BattleEndResult r = TurnController::checkBattleEnd(st, 48);
+    CHECK(r.over);
+    CHECK(r.reason == BattleEndReason::kEnemyEliminated);
+    CHECK(r.winningSide == 0);
+}
+
+// sideHasLivingUnits scans BOTH state.units and state.pendingReinforcements
+// (turn.cpp) -- the port of FUN_004c08b0's full-roster status!=3 scan, split
+// across the two vectors buildBattleState separates the roster into. A side
+// with a reinforcement still due is NOT eliminated even if its on-board units
+// are all dead.
+TEST_CASE("checkBattleEnd: a side whose on-board units are dead but has a pending reinforcement is NOT eliminated") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    ScenarioSet set = makeSet(
+        {makeUnit(/*id=*/1000, /*side=*/0, /*hexId=*/100, /*arrivalTurn=*/0, /*unitTypeId=*/9001),
+         makeUnit(/*id=*/2000, /*side=*/1, /*hexId=*/200, /*arrivalTurn=*/0, /*unitTypeId=*/9002),
+         makeUnit(/*id=*/2001, /*side=*/1, /*hexId=*/300, /*arrivalTurn=*/2, /*unitTypeId=*/9002)},
+        unitTypes);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.pendingReinforcements.size() == 1);  // side 1's reinforcement, due turn 2
+    st.currentSide = 0;
+    st.units[1].men = 0;  // side 1's only ON-BOARD unit is wiped out...
+
+    // ...but its pending reinforcement (men > 0) keeps it in the battle.
+    const BattleEndResult r = TurnController::checkBattleEnd(st, /*totalTurns=*/48);
+    CHECK_FALSE(r.over);
+}
+
+TEST_CASE("checkBattleEnd: a side with no living on-board unit AND no pending reinforcement is eliminated") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    BattleState st = twoSideState(unitTypes);  // no reinforcements built
+    st.currentSide = 0;
+    st.units[1].men = 0;  // side 1 fully gone, nothing pending
+    REQUIRE(st.pendingReinforcements.empty());
 
     const BattleEndResult r = TurnController::checkBattleEnd(st, 48);
     CHECK(r.over);

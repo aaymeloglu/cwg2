@@ -178,9 +178,19 @@ aside, which ARE handled): none observed — every command id present in menu
 
 ## Command Tent
 
-**Backdrop art: `"cmdmap.lbm"`** (verbatim strings.txt, sole real caller
-`ui_CommandTentActiveHandler` `004cac30`) — the painted full-screen scene
-gameplay.md's `43-command-tent.png` captured.
+**Backdrop art: side-keyed `CCOMMAND.LBM` / `UCOMMAND.LBM`** (Confederate /
+Union) — the painted full-screen scene gameplay.md's `43-command-tent.png`
+captured (capture 43 shows the Confederate flag = `CCOMMAND.LBM`). CORRECTED
+Stage 6 Task 13 (state.md's `T15-BACKLOG` reconciliation): the decompile's
+`ui_CommandTentActiveHandler` (`004cac30`) references a `"cmdmap.lbm"` string,
+but NO such file ships in the corpus — that name is most likely the figurine-
+overlay map (`render_BuildCellGrid(8,...)` composite, `ui_DrawCommandTentMap-
+Figurines` `004cb2e0`, below), a SEPARATE asset from the painted backdrop. The
+side-keyed `[C/U]COMMAND.LBM` scenes are what actually match capture 43 and are
+what the port loads (`ui_CommandTentIdleHandler` `004caeb0`'s own side-keyed
+decode is the likely real backdrop loader). `command_tent_screen.cpp` uses
+these; the exact in-binary loader/string for the painted backdrop stays a
+minor open item.
 
 **Window class: `CommandTentClass`**, `lpfnWndProc = ui_CommandTentWndProc`
 (`004cabf0`, already named pre-Stage-6) — registered once

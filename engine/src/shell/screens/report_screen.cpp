@@ -100,11 +100,13 @@ void ReportScreen::buildRows() {
     rows_.push_back({"Leaders Killed", l.leadersKilled[0], l.leadersKilled[1]});   // id 225
     rows_.push_back({"Leaders Wounded", l.leadersWounded[0], l.leadersWounded[1]});  // id 649
     rows_.push_back({"Men Deserted", l.deserted[0], l.deserted[1]});         // id 226, CONFIRMED
-    // "Men Surrendered": set 3 (eliminated) ALSO catches a defender's
-    // surrendered strength (battle_state.h / combat.md: "surrender is
-    // bookkept as a form of elimination, not a fourth counter") -- the best
-    // available source, cited honestly.
-    rows_.push_back({"Men Surrendered", l.eliminated[0], l.eliminated[1]});  // id 227
+    // "Men Surrendered" (id 227): a CONFIRMED source, not a proxy -- combat
+    // set 3 (LossTotals::eliminated, _DAT_005f4184/4188, state.md:525) is the
+    // per-side surrender tally. The original bookkeeps surrender AS a form of
+    // elimination in this same counter (battle_state.h / combat.md: "not a
+    // fourth counter"), so the member is named for the mechanism (`eliminated`)
+    // while THIS report row is its pinned "Men Surrendered" consumer.
+    rows_.push_back({"Men Surrendered", l.eliminated[0], l.eliminated[1]});
     // Supply Captured / Weapon Cost Captured: HONEST ZERO-PLACEHOLDERS --
     // state.md's Task 4 pass "NOT LOCATED" for either accumulator's writer
     // (battle_state.h's supplyCaptured/weaponCostCaptured are unwritten by any
