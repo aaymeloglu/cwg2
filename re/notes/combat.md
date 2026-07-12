@@ -21,6 +21,40 @@ engines share one math library:
 Addresses/paraphrase only; no decompiled bodies. Rows in
 `functions.d/combat.tsv`, `globals.d/combat.tsv`, `comments.d/combat.tsv`.
 
+## UNITTYPE class-number legend (quality-review addition — read this before any `class==N` below)
+
+Every `unit.class`/`iVarN==N` comparison in this file reads UNITTYPE.TXT's
+own "class" column (`g_UnitTypeTable[...]+0x2c` — the SAME column
+`sprite_UnitStrengthTier`/the naval-cell test read, unitgfx.md's own
+Stage 5 Task 9 column-correction citation, "UNITTYPE.TXT column 2,
+'class'" -- 0-indexed, this file's own established convention). Ground
+truth, read directly off the corpus (`iso/CWG2DATA/SPREAD/UNITTYPE.TXT`),
+not guessed or inferred from behavior:
+
+| class | name(s) | source rows |
+|---|---|---|
+| 1 | Infantry | `1001` |
+| 2 | Engineer | `1002` |
+| 3 | Specialist | `1003` |
+| 4 | HQ (Infantry/Cavalry/Artillery/Naval HQ — all share class 4) | `2001-2004` |
+| 5 | Cavalry | `1004` |
+| 6 | Scout | `1005` |
+| 7 | Artillery | `1006` |
+| 8 | Horse Artillery | `1007` |
+| 9 | Heavy Artillery | `1008` |
+| 10 (`0xa`) | Heavy Mortar | `1009` |
+| 11 (`0xb`) | Frigate | `1010` |
+| 12 (`0xc`) | Gunboat / Mortar Gunboat | `1011`/`1012` |
+
+**Corrects several mislabeled parentheticals found this pass**: class 3 is
+Specialist, NOT cavalry (cavalry is class 5) — three sites below fixed;
+class 2 is Engineer, NOT artillery (artillery is class 7) — three sites
+below fixed. The NUMBERS in all six sites were already decomp-correct
+(read straight from the live comparison); only the English label attached
+to each number was wrong. Class 0xb/0xc's Frigate/Gunboat identity was
+already correctly pinned in unitgfx.md and is repeated here for a single
+authoritative source.
+
 ## The pipeline (Combat.c engine), order -> casualties
 
 `combat_DoTheCombat` (`00421200`) is the entry. It does **no formula arithmetic**
@@ -684,6 +718,10 @@ casualty formula below.
 
 ## Casualty formula (`combat_TakeEffectOfBeingShot` `004231c0`) — exact arithmetic, ANSWERED
 
+> DEAD on the live path — port the "Live combat formula family" (Stage 6
+> Task 9b) section / Salvage map below instead
+> (`combat_DrlAttackSeverity`/`combat_DrlApplyCasualtySeverity`).
+
 Instruction-verified end to end (raw disasm `00423548`-`004237af`; every
 constant above confirmed by its own `FMUL`/`FADD`/`FDIVP`/`FSUBP` site).
 **Corrects the prior SHAPE-only note**: the amplifier constant (2.5) and
@@ -731,7 +769,11 @@ is trustworthy here — no printf-argument conflation at these sites): (a) a
 rear-attack/artillery-class multiplier (×1.5 `_DAT_004ea070` when
 `g_CombatType==0xe` and the shooter is the opposing player's own unit; ×0.5
 `_DAT_004ea078` when `DAT_004ee87c` — an artillery-duel flag — is set and
-the unit's class is artillery/class 2); (b) when the DEFENDER is being shot,
+the unit's class is 2 [quality-review fix: class 2 is Engineer per
+UNITTYPE.TXT's own class column, NOT artillery -- artillery is class 7, see
+the class-number legend near this file's own top; the "artillery-duel flag"
+framing may still be correct behaviorally, only the class-name label was
+wrong]); (b) when the DEFENDER is being shot,
 `firePower` is divided by `DAT_004ee858` (spread across all defenders in
 the hex) then re-multiplied by the per-unit `firePower` — an
 "average-then-reapply" normalization whose net effect on a single
@@ -739,6 +781,10 @@ defender in a 1-unit hex is a no-op, and whose effect with multiple
 defenders needs revisiting if Task 9 sees stacked-defender test failures.
 
 ## Killed-vs-wounded split — ANSWERED (Stage 6 Task 3)
+
+> DEAD on the live path — the live split is `combat_DrlApplyCasualtySeverity`'s
+> deterministic 1/3-killed 2/3-wounded rule (NOT this 6-way random roll), see
+> the "Live combat formula family" (Stage 6 Task 9b) section instead.
 
 Immediately after `cappedMenKilled` is finalized, one `rng_RandGame()` roll
 (`00486aa0`) drives a **6-way randomized split** (raw asm `00423650`-`004236d5`,
@@ -786,6 +832,11 @@ centered at 100**, consumed as `combat_MyRandom()*0.01` in the two
 random-modulated firepower variants below.
 
 ## The four firepower variants — exact arithmetic (Stage 6 Task 3, ANSWERED)
+
+> DEAD on the live path for casualty/damage resolution — port the "Live
+> combat formula family" (Stage 6 Task 9b) section / Salvage map instead.
+> (Their DRL twins remain relevant to the fire-ESTIMATE panel, a separate
+> pre-attack display concern — Task 11 territory, not this section.)
 
 All four read the on-board stat block (`g_UnitBattleData+unit*0xc8`) and the
 two derived stat tables (`g_CombatWeaponPwrTable`/`g_CombatLeaderTable`,
@@ -1133,6 +1184,10 @@ cumulative per-side.
 
 ## Surrender & desertion — one shared trigger, ANSWERED (Stage 6 Task 3)
 
+> DEAD on the live path — CR 0xa/0x23 never dispatched; the live
+> replacement is `combat_DrlResolveRetreatOrDestroy` (`00498be0`), see the
+> "Live combat formula family" (Stage 6 Task 9b) follow-up section instead.
+
 `combat_DefenderSurrenderCheck` (CR 0xa, `00426b40`) and
 `combat_DefenderDesertionCheck` (CR 0x23, `00426a10`) call the **identical**
 condition function, `FUN_004c9b70` — its own enter-trace debug string names
@@ -1178,7 +1233,8 @@ naming pass didn't reach it; DRL twin `FUN_00469af0`/`DRL_can_attack_calc`,
 constants CONFIRMED identical via raw PE bytes this task):
 
 ```
-if unit.unitClass == 2 (artillery):
+if unit.unitClass == 2 (Engineer, NOT artillery -- quality-review fix,
+                          see the class-number legend near this file's top):
     val = (leaderInfl + morale*3) * 0.25        // _DAT_004ea758 / DRL 004ea238
 else:
     heightChg = terrHeight(hexTo) - terrHeight(hexFrom)   // 0 if hexFrom==-1
@@ -1253,7 +1309,7 @@ baseFactor = 0.5                    // DAT_005f3df8 == 0 (normal combat context)
            = 0.75                   // DAT_005f3df8 == other (_DAT_004ea0a8)
 chanceWounded = baseFactor * pct_casualties * 100.0     // _DAT_004ea0b0; pct_casualties is the CALLER's own casualty fraction, passed in
 roll = round(rng_RandGame() * 100 / 32768)                // 0..99
-[cavalry-class exception: class==3 units require roll>=95 to even be eligible for this check on one specific role branch; not fully characterized]
+[class-3 exception: class==3 units require roll>=95 to even be eligible for this check on one specific role branch; not fully characterized. Quality-review fix: class 3 is Specialist per UNITTYPE.TXT's own class column (iso/CWG2DATA/SPREAD/UNITTYPE.TXT), NOT cavalry (cavalry is class 5) -- see the class-number legend near this file's own top]
 if roll < trunc(chanceWounded):
     leaderHealth(+0x3c on g_CombatLeaderTable) -= round(rng_RandGame() * 130 / 32768)   // 0..129, can floor-clamp a healthy leader straight to a mortal band
     floor leaderHealth at 0
@@ -1413,6 +1469,11 @@ already fully traced above**, without needing the exact builder address:
 
 ## Rear-attack question (Stage 6 Task 3, trigger ANSWERED in the fix round)
 
+> DEAD on the live path — CR 3/`combat_AnswerRearAttackQuestion` is a
+> confirmed no-op on every live wrapper (`FUN_00495a90`); the live
+> rear-attack determination is `combat_DrlCheckRearAttack` (`00463840`),
+> see the "Live combat formula family" (Stage 6 Task 9b) section instead.
+
 `combat_AnswerRearAttackQuestion` (CR 3, `00425340`) calls
 `combat_AreWeAttackingFromTheRear` (`00422d00`, RENAMED — own enter/exit-trace
 debug string "are_we_attacking_from_the_rear (1) rv=%d" `004ef294`,
@@ -1429,9 +1490,10 @@ wrapped to 6 for a 0 result); for every defender in the target hex, if the
 OPPOSITE direction is already logged (this unit was attacked from the far
 side at some earlier point in the battle), the CURRENT attack answers
 "yes, this is a rear attack." Otherwise the current direction is recorded
-into the log's first empty slot (skipped when the attacker is artillery,
-`unitClass==2` — artillery attacks don't count toward a unit's facing
-history) and the answer is "no." **In short: land two attacks on opposite
+into the log's first empty slot (skipped when the attacker is class
+`unitClass==2` — Engineer, NOT artillery [quality-review fix, see the
+class-number legend near this file's top; artillery is class 7] — such
+attacks don't count toward a unit's facing history) and the answer is "no." **In short: land two attacks on opposite
 sides of the same stack within one battle, and the second one triggers the
 rear-attack bonus/question.** Modal wording still not observed live and not
 chased from strings.txt this pass — bounded, left for whoever needs the
@@ -1635,9 +1697,11 @@ previously-uncharacterized function pair** per defender:
   retreat/rout trigger, own trace strings `"rout_mod_is"`/`"retreat_mod_is"`/
   `"rout_constant_is"`/`"retreat_constant_is"`/`"attack_number_is"` (own
   debug strings, high-confidence citation). Class-keyed modifier table
-  (classes 3/5/6/7/9/10 get distinct rout/retreat bias terms, plus a
-  cavalry-vs-class-3-opponent penalty and a short-weapon-range/class-4
-  bonus), its own constant set (`_DAT_004ea2e0`/`004ea2e8`/`004ea290`,
+  (classes 3/5/6/7/9/10 get distinct rout/retreat bias terms, plus an
+  opponent-is-class-3-Specialist penalty [quality-review fix: class 3 is
+  Specialist per UNITTYPE.TXT, not cavalry -- cavalry is class 5, see the
+  class-number legend near this file's own top] and a short-weapon-range/
+  class-4-HQ bonus), its own constant set (`_DAT_004ea2e0`/`004ea2e8`/`004ea290`,
   reusing `_DAT_004ea268`/`004ea1f0` from the severity cluster above),
   compared against `FUN_00464f70`'s own "attack number." Tri-state return
   (0/1/2) — shape-similar to Task 9's ported `moraleOutcome` (0=none,
@@ -1741,6 +1805,30 @@ chosen over the decompiler's own float rendering for the same reason Task 3's
 "double k1" finding established). None of these four functions carries its
 own enter/exit-trace debug string (unlike almost everything else in this
 file) — names below are SHAPE-derived, flagged as such, not leaked strings.
+
+**Live per-attack call sequence** (quality-review addition — the single
+ordered list Task 10 needs, previously stitched across the dig/formula/
+follow-up sections; each step links its own subsection below or in the
+follow-up pass further down this file):
+
+1. **Rear-attack determination** — `combat_DrlCheckRearAttack` (`00463840`,
+   see the "Task 10 dig" section above), called by `0048aba0` right after
+   `g_DefendingUnitNum` is computed; redirects the WHOLE attack to `0048c510`
+   on a nonzero return.
+2. **Per-defender severity** — `combat_DrlAttackSeverity` (`00462700`,
+   immediately below), called once per defender in the loop `FUN_00496e00`
+   drives (CR `0x1d` dispatch only).
+3. **Apply casualties** — `combat_DrlApplyCasualtySeverity` (`00462a60`,
+   below), decrements the defender's strength and writes the live
+   accumulators.
+4. **Leader death** — `combat_DrlRollLeaderCasualty` (`00462b80`, pinned in
+   the "Stage 6 Task 9b follow-up pass" section further down), called
+   conditionally from step 3.
+5. **Rout/retreat check** — `combat_DrlRoutCheck`/`combat_DrlRetreatCheck`
+   (`00463df0`/`00463f20`, below), run per unit after the defender loop.
+6. **Resolve retreat-or-destroy** — `combat_DrlResolveRetreatOrDestroy`
+   (`00498be0`, pinned in the follow-up pass), consumes step 5's tri-state
+   result, moves the unit or destroys it if no legal retreat hex exists.
 
 ### `FUN_00462700` — live casualty "severity" ratio (named `combat_DrlAttackSeverity`)
 
@@ -1905,19 +1993,28 @@ return 2                                                            // rout trig
 ```
 **`FUN_00463f20`** (the fuller check, `(unit, opponent)`) — class-keyed rout/
 retreat bias table, then a threshold compare against `FUN_00464f70`'s own
-"attack number" (that sub-formula NOT opened this pass — bounded, needed
-before this function ports with full fidelity):
+"attack number" (**RESOLVED, quality-review fix**: this sub-formula was
+pinned in the same Task 9b pass and named `combat_DrlCalcAttackNumber` —
+see the "Live combat formula family" section below for the exact
+arithmetic; the "NOT opened this pass" note below was stale, left over from
+an earlier draft written before that pinning):
 ```
 if any of unit's own +0x74/+0x70/+0x78 stats < 2: return 2          // trivially broken
-class = unit's own UNITTYPE class column
-routMod, retreatMod = (0.1, 0.1) if class==5 else
-                       (0.2, 0.2) if class in {3,6} else
-                       (0.0, -0.1) if class==7 else
-                       (-0.1, -0.2) if class in {9,10} else
+class = unit's own UNITTYPE class column                            // quality-review fix: class names
+                                                                       // below per the class-number
+                                                                       // legend (UNITTYPE.TXT ground
+                                                                       // truth) -- corrects "cavalry"
+                                                                       // mislabels a prior draft carried
+                                                                       // over from class 3
+routMod, retreatMod = (0.1, 0.1) if class==5 (Cavalry) else
+                       (0.2, 0.2) if class in {3,6} (Specialist, Scout) else
+                       (0.0, -0.1) if class==7 (Artillery) else
+                       (-0.1, -0.2) if class in {9,10} (Heavy Artillery, Heavy Mortar) else
                        (0.0, 0.0)                                   // default
-if opponent.class==3 (cavalry) and class NOT in {2,3,4,6}:          // cavalry-vs-immobile penalty
+if opponent.class==3 (Specialist -- NOT cavalry, class 5 is cavalry) and
+   class NOT in {2,3,4,6} (Engineer, Specialist, HQ, Scout):        // opponent-is-Specialist penalty
     routMod, retreatMod = (-1.0, -0.9)
-if opponent's own weapon range-class < 2 and class==4:               // short-range-vs-class-4 bonus
+if opponent's own weapon range-class < 2 and class==4 (HQ):          // short-range-vs-HQ bonus
     routMod, retreatMod = (0.0, 1.0)
 routConstant    = routMod + 0.85                                    // _DAT_004ea2e0
 retreatConstant = retreatMod + 1.15                                 // _DAT_004ea2e8
@@ -1926,7 +2023,9 @@ if unit's own outcome code (+0xac, unk_0x9c+0x10 -- the SAME per-unit
    NOT "formation"/"mounted", see the follow-up section's own +0xac note)
    != 2 (not already marked rout) and unit.supply(+0x9c)<1 (under-supplied):
     routConstant += 0.05; retreatConstant += 0.05                   // _DAT_004ea290 (both terms)
-attackNumber = FUN_00464f70(unit, opponent.currentHex, unit.currentHex, 3, 0)   // NOT opened this pass
+attackNumber = combat_DrlCalcAttackNumber(unit, opponent.currentHex, unit.currentHex, 3, 0)   // RESOLVED
+                                                                       // below, "Live combat formula
+                                                                       // family" section (00464f70)
 if attackNumber >= retreatConstant: return 0                        // strong enough, no retreat
 [further FP-ratio (vs 0.5=_DAT_004ea268) and org/strength-ratio (vs
  0.75=_DAT_004ea1f0) threshold checks against attackNumber vs routConstant --
@@ -1938,6 +2037,24 @@ return 0 | 1 | 2                                                    // tri-state
 Reuses `_DAT_004ea268`(0.5)/`_DAT_004ea1f0`(0.75) from the severity cluster
 above — the same constant POOL, corroborating these four functions as one
 cohesive, previously-unRE'd family rather than four unrelated one-offs.
+
+### `FUN_00464f70` — the "attack number" `combat_DrlRetreatCheck` compares against (named `combat_DrlCalcAttackNumber`, quality-review addition — was tsv-only, now in prose)
+
+```
+friendlyCount = unit's own +0x78 stat + param_5 (a caller-supplied adjustment,
+                0 at combat_DrlRetreatCheck's call site)
+attackNumber = ((friendlyCount * 4 + leaderTable stat) * 0.2                // g_FormulaAttackNumberFriendlyScale,
+                                                                              // 004ea1d8
+               - terrainEffects.+0x38
+               - abs(elevationDelta))                                       // zeroed for indirect/param_4==7
+              * 0.02                                                        // g_FormulaAttackNumberFinalScale,
+                                                                              // 004ea308
+```
+`elevationDelta` is zeroed when `param_4==7` (indirect fire — no facing/
+elevation penalty for that mode) and folded through a bit-trick abs()
+(`(x ^ (x>>31)) - (x>>31)`) when the attacker's weapon is short-range.
+Both constants raw-PE-verified this task. Feeds `combat_DrlRetreatCheck`'s
+threshold compare above.
 
 ### `0048c510` vs `0048aba0`/`0048dee0`/`0048e740` — independently verified (Task 9b)
 
@@ -1955,7 +2072,7 @@ the "determine via `FUN_00463840`" entry point. `0048dee0`(256 lines)/
 pair with the same argument shape at every site grepped this pass — no
 divergent formula found in any of the four.
 
-### Leader-death and flee — RESOLVED below (was: NOT reached from any of the four wrappers, OPEN, Task 9b)
+### Leader-death — RESOLVED below (was: NOT reached from any of the four wrappers, OPEN, Task 9b)
 
 > **RESOLVED — see "Stage 6 Task 9b follow-up pass" further down this
 > file.** The grep this subsection describes was a real, honestly-bounded
@@ -1970,9 +2087,13 @@ divergent formula found in any of the four.
 > is called directly from `combat_DrlApplyCasualtySeverity` (`00462a60`,
 > this file's own live casualty mutator) — not from any CR_* dispatch or
 > the `FUN_00496e00` loop helper this subsection correctly ruled out. See
-> the follow-up section for the full pinned formula. `FLEE` mode's own
-> persistent multi-turn state is ALSO resolved there, as a side effect of
-> resolving `combat_DrlResolveRetreatOrDestroy`'s role (next subsection).
+> the follow-up section for the full pinned formula. **Quality-review fix:
+> FLEE's own persistent multi-turn driver is NOT resolved by this or the
+> `combat_DrlResolveRetreatOrDestroy` follow-up below — that section is a
+> single-attack retreat/rout/destroy resolution, not the autonomous
+> multi-turn walk-to-the-boundary mechanic gameplay.md §13 describes. FLEE
+> REMAINS the bounded dead-end this file's own "FLEE mode" note (above,
+> `state.md`/PLAY06.C lane) already documents — not this combat path.**
 
 Grepped all four wrapper bodies for `combat_DrlLeaderDeathCheck` (`00492e90`),
 `combat_DrlCheckAndReplaceLeader` (`004931f0`), and any literal reference to
@@ -2254,3 +2375,37 @@ over 2-3 of `combat_DrlAttackSeverity`'s own call sites (not just the
 function body, already disasm-verified) is needed before Task 10 treats
 the exact Prepared-vs-Natural condition as pinned to the same confidence as
 the rest of this family — bounded, flagged rather than guessed.
+
+### Open/bounded items Task 10 must respect (quality-review consolidation)
+
+The individually-scattered STOP/bounded notes above and elsewhere in the
+LIVE family, gathered in one place so Task 10 doesn't have to hunt for
+them:
+
+1. **`combat_DrlAttackSeverity`'s cover-gate call-site values** — see "One
+   un-widened thread" directly above. Which of `param_5`/`param_6` the
+   return-fire round actually passes is not resolved; a raw-disasm pass
+   over 2-3 call sites is needed before trusting the exact Prepared-vs-
+   Natural condition on that specific round.
+2. **`combat_DrlResolveRetreatOrDestroy`'s destroyed-vs-surrendered
+   branch selector** — the trapped-unit path writes either
+   `g_BattleDestroyedBySide` or `g_BattleSurrenderedBySide` depending on
+   an occupancy check on the attack-from hex; which real-world condition
+   selects which was not walked to a concrete trigger this pass (both
+   branches ARE pinned individually — the SELECTOR between them is the
+   open piece).
+3. **`combat_DrlFindRetreatHexSearch`'s 5-direction tie-break order** —
+   the recursive retreat-hex search's candidate-direction iteration order
+   is shape-read, not verified arm-by-arm. Low risk (ties are rare on a
+   real board) but not instruction-confirmed.
+4. **`combat_DrlUpdateSupplyPools`'s `param_6`-keyed switch (cases
+   1/2/3/4)** — see its own tsv row; the non-`case 4` branches (2 and 3)
+   aren't individually characterized, only cited by shape.
+5. **`combat_DrlSelectAndReplaceLeader`'s tiered candidate-search
+   internals** (`FUN_004636b0`/`004634e0`/`00463390`/`004632a0`/
+   `004631d0`/`00462f90`) — the entry point and its terminal "apply"
+   step (`FUN_00463600`) are pinned; the individual tiers between them
+   are not.
+
+None of these block a first Task 10 pass (each has a pinned, portable
+default reading) — they're precision gaps, not shape gaps.
