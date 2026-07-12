@@ -212,23 +212,37 @@ TEST_CASE("corpus: BULL1's supplyPool matches its own .SCF supply key exactly (1
 TEST_CASE("corpus: BULL1 scripted battle determinism -- move+attack+end-turn x2 halves, EXACT "
          "resulting state (Stage 6 Task 10 Commit E)",
          "[corpus]") {
-    // THE REGRESSION ANCHOR for Tasks 11-15 (the plan's own "Commit E" brief):
-    // a fixed order sequence against real BULL1 data, seeded StdRng, asserted
-    // to an EXACT resulting state -- any future change to rules/combat.cpp,
+    // A PORT-INTERNAL REPLAYABILITY ANCHOR for Tasks 11-15 (team-lead's own
+    // framing, 2026-07-12 -- read this label precisely): a fixed order
+    // sequence against real BULL1 data, seeded StdRng, asserted to an EXACT
+    // resulting state -- any future change to rules/combat.cpp,
     // rules/turn.cpp, or the WEAPON.TXT/TERRFX.TXT column reads this test
     // exercises will fail loudly here first. Uses `rules::` directly (not
     // BattleScreen/BattleScreenInput) -- the UI layer's own job (Commit D)
     // is translating gestures into these same calls, already covered by
     // battle_screen_test.cpp; this test pins the RULES outcome itself.
     //
-    // Known caveats baked into these numbers (combat.cpp's own citations,
-    // not hidden here): attackFirePowerTotal's elevation term (no per-hex
-    // height source in gamedata/ yet) and "defenses this turn" discount
-    // (no per-attack tracking in BattleState yet) both evaluate to their
-    // documented 1.0 no-op default -- a future RE/gamedata pass landing
-    // either source will change these exact numbers, which is expected and
-    // fine (this test's job is catching UNINTENDED drift, not freezing
-    // known-incomplete inputs forever).
+    // What this test IS: genuinely valuable regression-catching (fixed
+    // seed in, stable state out) for Tasks 11-15's own future changes, and
+    // the retreat/rout SHAPE + accumulator BOOKKEEPING it exercises are
+    // real (a leader casualty in this run's own return-fire exchange is a
+    // genuine, unengineered consequence of Commit C's wiring firing
+    // correctly end to end).
+    //
+    // What this test is NOT: an oracle-verified-fidelity claim. The exact
+    // CASUALTY MAGNITUDES asserted below flow through combat.md's own
+    // "Task 15 fidelity backlog" items 1/2/5 -- the firePower/severity
+    // gate conditions ported always-on (an explicit, flagged GUESS, not a
+    // confirmed reading -- team-lead's own correction: swapping "assume
+    // RNG-free" for "assume every gate fires" was the wrong lesson to draw
+    // from the RNG-seam fix), the return-fire round's cover gate defaulting
+    // to Natural (same un-widened-thread gap), and the elevation/defense-
+    // count data-source gaps (both evaluate to their documented 1.0 no-op).
+    // If a future pass resolves any of these, the numbers below WILL move
+    // -- that is progress, not a regression, and this test's own comment
+    // should be updated alongside whatever commit does it. Andy's Task 15
+    // live oracle session is where the real shipped-game magnitude
+    // comparison happens; this test does not substitute for that.
     const fs::path root = dataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root / "CWG2DATA"};

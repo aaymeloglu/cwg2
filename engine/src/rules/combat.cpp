@@ -201,19 +201,23 @@ int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defender
     // (this port's own earlier "shape only" note was wrong to assume so) --
     // this function's Rng& seam is now load-bearing, not vestigial. The
     // real trigger condition for the caller's own elevGate flag (param_5)
-    // was never traced to a concrete source this pass (bounded) -- rather
-    // than silently assume "never" (the exact mistake guardrail 1 flags),
-    // this port always consumes the roll, the reading that does NOT assume
-    // determinism. A future pass pinning the real trigger may narrow this.
+    // was never traced to a concrete source this pass. This port always
+    // consumes the roll -- NOT because that's confirmed, but because
+    // "always off" was the ALREADY-WRONG guess (assuming RNG-free). Team-
+    // lead's own follow-up correction (2026-07-12) is explicit that
+    // "always-on" is EQUALLY unconfirmed, just the other unverified guess --
+    // combat.md's "Task 15 fidelity backlog" item 1 is the open item, not
+    // a settled reading; a raw-disasm pass over real call sites is what
+    // actually closes this.
     const double rngTerm = double(rng.roll(0, 32767)) / 40.0;
 
     double firePowerD = strength * term5 * rngTerm * term4 * term2 * term3 * term1;
 
     // The "param_4"-gated scale-downs (this port's own reading: always
-    // evaluated, matching the guardrail-1 "don't assume a gate is off
-    // without evidence" posture -- the real caller-supplied trigger for this
-    // flag was never traced to a concrete source, same bounded status as
-    // the RNG/cover gates above). Both dismounted-only (formation==0):
+    // evaluated -- an OPEN item, not a confirmed one, per combat.md's
+    // "Task 15 fidelity backlog" item 1; the real caller-supplied trigger
+    // for this flag was never traced to a concrete source, same bounded
+    // status as the RNG/cover gates above). Both dismounted-only (formation==0):
     // long-range attacker scales by g_FireEstimateElevScale (0.1, the SAME
     // confirmed symbol as term2's own bias/scale); infantry/engineer
     // (class 1 or 2) scales by _DAT_004ea350 (1/3, raw-PE-verified).
@@ -223,9 +227,10 @@ int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defender
     }
 
     // Cavalry-in-the-open cover adjustment (attackerClass==5, dismounted,
-    // coverGate -- this port always evaluates it, matching the "always
-    // roll"/"don't assume off" posture above; the real param_6 trigger is
-    // equally untraced). All constants raw-PE-verified this task:
+    // coverGate -- this port always evaluates it, an OPEN item per
+    // combat.md's "Task 15 fidelity backlog" item 1, not a confirmed
+    // reading; the real param_6 trigger is equally untraced). All
+    // constants raw-PE-verified this task:
     // _DAT_004ea2f8=1.2, _DAT_004ea358=50.0 (reused twice), clamped to
     // [_DAT_004ea330=0.7, _DAT_004ea360=1.3] -- both clamp bounds match the
     // literal 0.7/1.3 already visible in the decompiled C, corroborating the

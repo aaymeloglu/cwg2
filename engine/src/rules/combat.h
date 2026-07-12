@@ -72,17 +72,23 @@ OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHe
 bool checkRearAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& weapons);
 
 // combat_DrlAttackFirePowerTotal (`FUN_004654d0`, combat.md's own addition
-// pinning it at Task 10's own request -- decompile-shape fidelity, NOT
-// raw-PE-byte-verified the way the rest of this family is; two sub-terms
-// touch unexplored WEAPON.TXT columns, see combat.cpp's own per-term
-// citations). `rearAttack` gates the cover sub-term's own Prepared/Natural
-// selection (the SAME flag `combat_DrlCheckRearAttack` produces, reused
-// here per the pinned call-graph -- NOT `attackSeverity`'s own separate
-// param_5/param_6 gate, a documented THIRD cover condition). `rng` supplies
-// the conditional noise sub-term (rng_RandCrt-equivalent per this port's own
-// Rng seam -- the live combat path's only OTHER RNG consumer besides leader-
-// death, both on the CRT stream per combat.md's own finding, not
-// rng_RandGame).
+// pinning it at Task 10's own request -- every CONSTANT is now raw-PE-
+// byte-verified, and "Power"/"Range"/"Indirect?" are corpus-pinned real
+// WEAPON.TXT columns, team-lead's Commit B guardrails 2/3). What stays
+// OPEN (combat.md's "Task 15 fidelity backlog" item 1, NOT resolved): the
+// function's own `weaponRangeFlag`/`elevGate`/`coverGate` GATE CONDITIONS
+// -- this port evaluates every one of them unconditionally, which is an
+// explicit, flagged GUESS in the "assume on" direction, not a confirmed
+// reading (the opposite guess, "assume off," was the earlier, equally-
+// unconfirmed mistake). `rearAttack` gates the cover sub-term's own
+// Prepared/Natural selection (the SAME flag `combat_DrlCheckRearAttack`
+// produces, reused here per the pinned call-graph -- NOT `attackSeverity`'s
+// own separate param_5/param_6 gate, a documented THIRD cover condition).
+// `rng` supplies the conditional noise sub-term (rng_RandCrt-equivalent per
+// this port's own Rng seam -- the live combat path's only OTHER RNG
+// consumer besides leader-death, both on the CRT stream per combat.md's
+// own finding, not rng_RandGame) -- ALWAYS consumed now (team-lead's own
+// correction: the severity/casualty chain is not RNG-free).
 int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defenderIdx,
                          const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
                          const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
@@ -281,12 +287,17 @@ struct AttackResult {
     // guess the unopened cases 1/2/3. Always 1 when the attack resolves
     // (`ok==true`), 0 otherwise.
     int supplyCost = 0;
-    // "Morale/VPs" row -- combat.md's own CR 0x1a/0x1b citation is the DEAD
-    // pipeline's accumulator; no LIVE-family equivalent was traced by
-    // Task 9b (its own per-attack VP/morale write path stays unmapped).
-    // Always 0 -- an explicit "not yet wired" placeholder, NOT a claim that
-    // real attacks have no morale/VP effect. Flagged for whoever RE's the
-    // live morale/VP write path; Task 12 (VP capture) may land it first.
+    // "Morale/VPs" row -- team-lead's own correction (2026-07-12, Commit D
+    // review): the live write path is NOT unfound, it's CR `0x1c`
+    // (`CR_ATTACKER_UPDATE_GLOBAL_MORALE`, `FUN_0046a660`), one of the six
+    // CR rules all four live wrappers actually dispatch -- combat.md's
+    // "Task 15 fidelity backlog" item 4 has the full citation. What's
+    // genuinely un-traced is `FUN_0046a660`'s own ARITHMETIC (the delta
+    // magnitude + the two VP-scaled globals it feeds), and this port
+    // doesn't call CR 0x1c at all yet (only 1/2/3/0x18/0x1d). Always 0 --
+    // an explicit "path found, arithmetic not yet ported" placeholder, NOT
+    // "no path exists." Task 12 (VP capture/victory) or a follow-up RE
+    // pass owns porting `FUN_0046a660` and wiring the CR-0x1c dispatch.
     int moraleVpDelta = 0;
 };
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,

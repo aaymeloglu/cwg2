@@ -2503,3 +2503,88 @@ them:
 
 None of these block a first Task 10 pass (each has a pinned, portable
 default reading) — they're precision gaps, not shape gaps.
+
+## Stage 6 Task 15 fidelity backlog (grep-able deferred items, Task 10 Commits B-E)
+
+Consolidated here, one place, so the PR write-up and Task 15's own oracle
+session don't have to re-derive them from scattered code comments. NONE of
+these block Task 10's own port (each has a cited, defensible default) --
+they are Task 15's own oracle-comparison and follow-up-RE punch list.
+
+1. **The firePower/severity gate conditions are UN-TRACED, ported as
+   ALWAYS-ON, not confirmed** (`rules/combat.cpp`'s `attackFirePowerTotal`/
+   `attackSeverity`). `combat_DrlAttackFirePowerTotal`'s own `weaponRangeFlag`/
+   `elevGate`/`coverGate` params (and `attackSeverity`'s own `param_5`/
+   `param_6` cover gate) gate several sub-terms at their REAL call sites --
+   this port could not trace those call sites' actual argument values this
+   pass (the "elided register argument" decompiler pattern this whole
+   family exhibits). **Team-lead's own correction (2026-07-12, Commit B
+   guardrail follow-up) stands: "always-on" is NOT a confirmed reading, it
+   is the OTHER unverified guess from "always-off"** -- swapping "assume
+   RNG-free" for "assume every gate fires" was the wrong lesson to draw from
+   the RNG-seam finding (which WAS about the seam existing, not about gate
+   defaults). If the real conditions are genuinely conditional, this port's
+   exact casualty/firepower numbers diverge from the original in EITHER
+   direction depending on which gate is actually live at a given call site.
+   Needs: a raw-disasm pass over 2-3 real call sites of each function
+   (the SAME method combat.md's "One un-widened thread" section already
+   asks for on the cover gate specifically) to pin the true trigger
+   conditions, not just the formula shape.
+2. **The return-fire round's cover gate defaults to Natural (never
+   Prepared)** -- `attackSeverity`'s own header citation: only ONE call
+   site (`0048aba0`'s main attacker-fires round) has a confirmed `param_5`/
+   `param_6` reading; the return-fire round's own values were never
+   confirmed. Same "un-widened thread" gap as item 1, called out separately
+   here because it's specifically about the SECOND exchange in an attack,
+   not the first.
+3. **FLEE mode's persistent multi-turn driver was NOT found** -- no
+   trigger, no autonomous per-turn boundary-walk, no exit condition are
+   implemented (`BattleUnit::fleeing` stays permanently false, written by
+   nothing). This is a real, live gameplay mechanic gameplay.md §13
+   captured (units break, run for the map edge over multiple turns, exit
+   with "A brigade done run back to their farms, General...") that ships
+   ABSENT from "complete playable battle" until a future RE pass finds the
+   driver -- combat.md's own "FLEE mode" section and Task 9b's follow-up
+   both point at `state.md`/PLAY06.C's `state_StartSideHalf`/
+   `state_EndSideHalf` lane as the likely home, not this file's own combat
+   path. Goes on the PR's own deferred-items backlog, not just this list.
+4. **"Morale/VPs" row -- the live write path EXISTS and is IDENTIFIED, only
+   its arithmetic is un-traced** (correcting `rules/combat.h`'s own earlier,
+   too-broad "no live path traced" framing, team-lead's 2026-07-12
+   correction on Commit D). CR `0x1c` (`CR_ATTACKER_UPDATE_GLOBAL_MORALE`)
+   is one of the six CR rules ALL FOUR live wrappers dispatch (the
+   `{1,2,3,0x18,0x1c,0x1d}` set this file's own "Task 10 dig" section
+   pins) -- `combat_DrlDoCombatRule`'s own case `0x1c` body (this file's
+   pre-Task-10 "CR_* rule enum" table: `FUN_0046a660`, writing
+   `g_AttackerGlobalMoraleChange` AND a VP-scaled accumulator,
+   `_DAT_005f4e74`/`78`, scaled by `DAT_004ee83c`/`840` percent -- "the
+   literal one coupled quantity" this file's own "Combat-result modal"
+   section already named). So `AttackResult::moraleVpDelta`'s own 0-
+   placeholder is NOT "path not found" -- it's "path found and dispatched,
+   arithmetic (`FUN_0046a660` + the two VP-scaled globals) not yet ported."
+   Task 12 (VP capture/victory) or a follow-up RE pass owns pinning
+   `FUN_0046a660`'s own formula and porting it into `rules/combat.cpp`'s
+   CR-0x1c dispatch (currently absent -- Task 10 never calls case 0x1c at
+   all, only 1/2/3(stub)/0x18/0x1d; adding it is this item's own scope).
+5. **Data-source gaps in `attackFirePowerTotal`** (both already cited at
+   their own call sites, consolidated here for Task 15's grep): no per-hex
+   ELEVATION grid exists in `gamedata/` yet (term4 stays the 1.0 no-op --
+   the SAME gap `formula.h`'s `moraleCheckValue` already carries for the
+   dead pipeline); no per-attack DEFENSE-COUNT tracking exists in
+   `BattleState` yet (term5/supportTerm stays 1.0). The defense-count gap
+   is low-risk for a fresh battle's first attacks (nothing has defended yet
+   either way); the elevation gap is real on sloped terrain and will
+   produce numbers that diverge from the shipped game there.
+
+**Commit E's own determinism test (`corpus_battle_test.cpp`) is a
+PORT-INTERNAL replayability anchor -- fixed seed in, stable state out,
+genuinely valuable for catching Tasks 11-15's own regressions -- NOT an
+oracle-verified-fidelity claim.** Its exact asserted numbers flow through
+items 1/2/5 above (the always-on gate assumption, the return-fire cover
+default, the elevation/defense-count no-ops); the RETREAT/ROUT SHAPE and
+the ACCUMULATOR BOOKKEEPING are real and load-bearing (a genuine
+consequence of Commit C's leader-casualty wiring produced the leader-death
+this test asserts on), but the CASUALTY MAGNITUDES themselves are not
+confirmed against the shipped game. Andy's Task 15 live oracle session is
+where that comparison happens; if the numbers move when items 1/2/5 get
+resolved, that is progress, not a regression.
