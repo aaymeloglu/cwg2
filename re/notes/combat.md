@@ -1536,8 +1536,13 @@ attacking unit). It:
    (unformed/undecided defenders of certain classes caught in the open).
    `unk_0x9c+0x10` (`+0xac`) recurs elsewhere in the wrapper bodies as a
    small per-unit outcome code (2, 5, ...) set after morale/retreat
-   resolution — plausibly related to the Dyntrace's OPEN `+0xd8` "outcome
-   code" note but at a different offset; not reconciled this pass.
+   resolution — **CONFIRMED, Stage 6 Task 9b follow-up pass below**: `0`/
+   `1`/`2` from `combat_DrlRoutCheck`/`combat_DrlRetreatCheck` (steady/
+   retreat/rout), escalated to `5` by `combat_DrlResolveRetreatOrDestroy`
+   when no legal retreat hex exists (destroyed/surrendered). NOT the same
+   field as the Dyntrace's OPEN `+0xd8` note — that one stays open, this is
+   a genuinely different offset (`+0xac` vs `+0xd8`) with its own confirmed
+   identity now.
 
 `FUN_0048aba0` (a `do_the_combat` wrapper, see below) calls
 `FUN_00463840(g_DefendingUnitNum, g_AttackFromHex, g_HexBeingAttacked, 1,
@@ -1915,7 +1920,20 @@ the "determine via `FUN_00463840`" entry point. `0048dee0`(256 lines)/
 pair with the same argument shape at every site grepped this pass — no
 divergent formula found in any of the four.
 
-### Leader-death and flee — NOT reached from any of the four wrappers (OPEN, Task 9b)
+### Leader-death and flee — RESOLVED below (was: NOT reached from any of the four wrappers, OPEN, Task 9b)
+
+> **RESOLVED — see "Stage 6 Task 9b follow-up pass" further down this
+> file.** The grep this subsection describes was a real, honestly-bounded
+> dead end at the time — but it searched for the WRONG names/field. The
+> live leader-death writer is `combat_DrlRollLeaderCasualty` (`00462b80`),
+> which reads `g_LeaderTable` through the roster's `leaderIdx` field via a
+> DIFFERENT access path than `+0x6c` (hence the grep miss), and is called
+> directly from `combat_DrlApplyCasualtySeverity` (`00462a60`, this file's
+> own live casualty mutator) — not from any CR_* dispatch or the
+> `FUN_00496e00` loop helper this subsection correctly ruled out. See the
+> follow-up section for the full pinned formula. `FLEE` mode's own
+> persistent multi-turn state is ALSO resolved there, as a side effect of
+> resolving `combat_DrlResolveRetreatOrDestroy`'s role (next subsection).
 
 Grepped all four wrapper bodies for `combat_DrlLeaderDeathCheck` (`00492e90`),
 `combat_DrlCheckAndReplaceLeader` (`004931f0`), and any literal reference to
@@ -1924,18 +1942,21 @@ DRL formula in this file reads) — **zero matches in any of the four wrapper
 bodies**, direct or via the `FUN_00496e00` defender-loop helper (whose own
 13 call sites are now ALL instruction-resolved to rule `0x1d` only, per the
 "Independent cross-check" section above — no leader-death rule number hides
-there either). Leader-death appears to be a FOURTH instance of the same
-"confirmed real, but not on the reachable path" pattern this whole section
-documents — not proven dead (a live oracle session forcing a leader-wound
-event, per Task 15's own session plan, would settle it definitively; this
-pass is static-read only) but no live writer FOUND this pass despite a
-targeted search. Flagged as OPEN, not silently assumed either way. `FLEE`
-mode's own persistent multi-turn state (combat.md's pre-existing "BOUNDED
-DEAD END" pin) was similarly not located among the four wrappers' own
-bodies or their direct callees read this pass — same open-item status,
-not independently advanced.
+there either). This grep result stands (it's correct as far as it went) —
+what it missed is documented in the follow-up section below.
 
-### `FUN_00498be0` — a SECOND morale-adjacent function, relationship to `FUN_00463df0`/`FUN_00463f20` NOT reconciled (OPEN, Task 9b)
+### `FUN_00498be0` — RESOLVED below (was: a SECOND morale-adjacent function, relationship to `FUN_00463df0`/`FUN_00463f20` NOT reconciled, OPEN, Task 9b)
+
+> **RESOLVED — see "Stage 6 Task 9b follow-up pass" further down this
+> file.** `FUN_00498be0` (named `combat_DrlResolveRetreatOrDestroy` there)
+> IS the live consumer of `combat_DrlRoutCheck`/`combat_DrlRetreatCheck`'s
+> tri-state return value (passed in as its own third argument, mirrored
+> into `g_MoraleCheckResult` as this subsection already found) — confirmed,
+> not just suspected. It is also the actual retreat-hex mover (via
+> `combat_DrlFindRetreatHex`/`combat_DrlFindRetreatHexSearch`, resolving
+> this file's separate "retreat-hex choice" bounded dead end) and the live
+> replacement for the whole dead surrender/desertion CR family, as this
+> subsection's own reading already suspected.
 
 Own debug string `DRL_combat_rule_check_morale_for_...` — the SAME string
 family as `combat_DrlCheckMoraleForRetreat`'s (`00494880`) own trace string,
@@ -1951,14 +1972,12 @@ writes the per-side elimination-ish accumulators `DAT_007d0f90`/`DAT_007d0f98`
 this section already named) and queues surrender/desertion-flavored combat
 clips (`video_QueueCombatClip(...,7)`/`(...,8)`). This strongly resembles
 the LIVE surrender/desertion/retreat-resolution consolidation point — i.e.
-likely the live replacement for CR 8/9/0xa/0x21/0x23's whole dead-engine
-family, not just morale — but its exact relationship to `FUN_00463df0`/
-`FUN_00463f20` (does it CALL them? consume their return value? run
-independently?) was not traced this pass (`FUN_00498be0`'s own callers —
-`00497760`/`00498990` — were read only for their own debug-string identity,
-not their control flow into this function). Flagged as the single highest-
-value follow-up for whoever next touches `rules/combat.cpp`'s morale/
-retreat/surrender steps.
+the live replacement for CR 8/9/0xa/0x21/0x23's whole dead-engine family,
+not just morale — its exact relationship to `FUN_00463df0`/`FUN_00463f20`
+(consumes their return value as its own third argument, per the RESOLVED
+banner above) is now pinned; `FUN_00498be0`'s own callers (`00497760`/
+`00498990`, read only for their debug-string identity, not traced into this
+function this pass) remain a minor, non-blocking loose end.
 
 ## Salvage map — what Task 9's `formula.{h,cpp}` port is actually worth (Stage 6 Task 9b)
 
@@ -1985,10 +2004,10 @@ cited work just because a deeper pass found it unreachable) but `rules/
 combat.{h,cpp}`'s `CombatResolver` must be built against THIS section's
 `combat_DrlAttackSeverity`/`combat_DrlApplyCasualtySeverity`/
 `combat_DrlRoutCheck`/`combat_DrlRetreatCheck`/`FUN_004654d0` family instead,
-with `FUN_00498be0`'s exact role and the leader-death live writer (if one
-exists) as the two remaining OPEN items a future RE pass should chase before
-those two specific mechanics are considered portable with Task-9-level
-confidence.
+plus `combat_DrlResolveRetreatOrDestroy` (`00498be0`) and
+`combat_DrlRollLeaderCasualty` (`00462b80`) — **both RESOLVED by the "Stage
+6 Task 9b follow-up pass" section directly below**, not open items any
+more.
 
 ## Stage 6 Task 9b follow-up pass — the two remaining OPEN items, RESOLVED
 
