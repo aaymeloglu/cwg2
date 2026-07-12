@@ -68,62 +68,111 @@ TEST_CASE("myRandomPercent indexes the {80,90,90,100,100,100,100,110,110,120} ta
     CHECK(myRandomPercent(r9) == 120);
 }
 
-// ---- coverValue: TERRFX.TXT's Prepared/Natural columns, selected by dugIn ----
+// ---- coverForCasualty/coverForFirepower: TERRFX.TXT's Prepared/Natural
+// columns, each function's OWN selection condition (Task 9 fix round: an
+// earlier pass collapsed both to a bare `unit.dugIn` test -- wrong, see
+// formula.h's own citation on both functions) ----
 
-TEST_CASE("coverValue reads TERRFX.TXT Prepared/Natural via the shared terrainEffectSum walk") {
-    // Verbatim TERRFX.TXT header (terrfx_test.cpp's own kMini fixture, reused
-    // here since it's the real shipped column order/spacing): Grass(id 1)
-    // class 1 formation 0 (Column) has Prepared=0/Natural=-1; formation 1
-    // (Line) has Prepared=2/Natural=0.
-    const std::string kTerrFx =
-        " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
-        "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
-        "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n"
-        "1\tGrass\t1\t0\tInfantry, Column\t0\t3\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tInfantry, Column\r\n"
-        "1\tGrass\t1\t1\tInfantry, Line\t0\t4\t4\t7\t3\t1\t1\t2\t0\t2\t1\t0\t2\t0\t-5\t-5\t-7\t-7\t1\t2\t4\t7\tGrass\tInfantry, Line\r\n";
-    const TerrFxTable terrFx =
-        parseTerrFx(reinterpret_cast<const uint8_t*>(kTerrFx.data()), kTerrFx.size(), "TERRFX.TXT");
+namespace {
 
-    const std::string kTransFx = "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n"
-                                 "1\t1\t0\t0\tGrass\t\t\"(Base terrain)\"\r\n";
-    const TransFxTable transFx =
-        parseTransFx(reinterpret_cast<const uint8_t*>(kTransFx.data()), kTransFx.size(), "TRANSFX.TXT");
-
-    const std::string kTileInfo =
-        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
-        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
-        "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
-    const TileInfoTable tileInfo =
-        parseTileInfo(reinterpret_cast<const uint8_t*>(kTileInfo.data()), kTileInfo.size(), "TILEINFO.TXT");
-
+// Shared cover-lookup fixture: Grass(id 1) class 1 formation 0 (Column) has
+// Prepared=0/Natural=-1; formation 1 (Line) has Prepared=2/Natural=0
+// (terrfx_test.cpp's own kMini fixture, reused for the real shipped column
+// order/spacing).
+struct CoverFixture {
+    TerrFxTable terrFx;
+    TransFxTable transFx;
+    TileInfoTable tileInfo;
     SpreadTable unitTypes;
-    unitTypes.header = {"ID", "Class"};
-    unitTypes.rows = {{"9001", "1"}};
-
     ScenarioMap map;
-    map.info.xsize = 1;
-    map.info.ysize = 1;
-    MapHex hex;
-    hex.hexId = 0;
-    hex.tileId = 1;
-    hex.list3 = {99999, 99999, 99999, 99999};
-    map.hexes = {hex};
 
-    BattleUnit unit = makeStatUnit(0, 0, 0, 0, 0, 0);
-    unit.hexId = 0;
-    unit.unitTypeIdx = 0;
-    unit.formation = 0;  // -> Column row -> Natural=-1, Prepared=0
+    CoverFixture() {
+        const std::string kTerrFx =
+            " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
+            "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
+            "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n"
+            "1\tGrass\t1\t0\tInfantry, Column\t0\t3\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tInfantry, Column\r\n"
+            "1\tGrass\t1\t1\tInfantry, Line\t0\t4\t4\t7\t3\t1\t1\t2\t0\t2\t1\t0\t2\t0\t-5\t-5\t-7\t-7\t1\t2\t4\t7\tGrass\tInfantry, Line\r\n";
+        terrFx = parseTerrFx(reinterpret_cast<const uint8_t*>(kTerrFx.data()), kTerrFx.size(), "TERRFX.TXT");
 
-    unit.dugIn = false;
-    CHECK(coverValue(unit, unitTypes, map, tileInfo, terrFx, transFx) == -1);  // Natural
-    unit.dugIn = true;
-    CHECK(coverValue(unit, unitTypes, map, tileInfo, terrFx, transFx) == 0);  // Prepared
+        const std::string kTransFx = "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n"
+                                     "1\t1\t0\t0\tGrass\t\t\"(Base terrain)\"\r\n";
+        transFx =
+            parseTransFx(reinterpret_cast<const uint8_t*>(kTransFx.data()), kTransFx.size(), "TRANSFX.TXT");
 
-    unit.formation = 1;  // -> Line row -> Prepared=2, Natural=0
-    unit.dugIn = true;
-    CHECK(coverValue(unit, unitTypes, map, tileInfo, terrFx, transFx) == 2);
-    unit.dugIn = false;
-    CHECK(coverValue(unit, unitTypes, map, tileInfo, terrFx, transFx) == 0);
+        const std::string kTileInfo =
+            "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+            "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+            "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+        tileInfo = parseTileInfo(reinterpret_cast<const uint8_t*>(kTileInfo.data()), kTileInfo.size(),
+                                 "TILEINFO.TXT");
+
+        unitTypes.header = {"ID", "Class"};
+        unitTypes.rows = {{"9001", "1"}};
+
+        map.info.xsize = 1;
+        map.info.ysize = 1;
+        MapHex hex;
+        hex.hexId = 0;
+        hex.tileId = 1;
+        hex.list3 = {99999, 99999, 99999, 99999};
+        map.hexes = {hex};
+    }
+
+    BattleUnit unit() const {
+        BattleUnit u = makeStatUnit(0, 0, 0, 0, 0, 0);
+        u.hexId = 0;
+        u.unitTypeIdx = 0;
+        u.formation = 0;  // -> Column row -> Natural=-1, Prepared=0
+        u.dugIn = true;   // dug in throughout -- these tests isolate the
+                          // OTHER half of each gate (param_3/combatType,
+                          // rearAttack), not the dugIn leg itself (already
+                          // covered structurally by both gates sharing it)
+        return u;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("coverForCasualty: Natural on return-fire/combatType==10, Prepared only when both clear") {
+    CoverFixture fx;
+    BattleUnit u = fx.unit();  // dugIn=true, formation=0 -> Prepared=0, Natural=-1
+
+    // Defender being shot, combatType!=10, dugIn -- the ONLY Prepared case.
+    CHECK(coverForCasualty(u, /*defenderIsBeingShot=*/true, /*combatType=*/1, fx.unitTypes, fx.map,
+                          fx.tileInfo, fx.terrFx, fx.transFx) == 0);
+    // Attacker taking RETURN FIRE (defenderIsBeingShot=false) -- Natural
+    // even though dug in and combatType!=10 (the case an earlier pass of
+    // this port got wrong: it ignored `defenderIsBeingShot` entirely).
+    CHECK(coverForCasualty(u, /*defenderIsBeingShot=*/false, /*combatType=*/1, fx.unitTypes, fx.map,
+                          fx.tileInfo, fx.terrFx, fx.transFx) == -1);
+    // Defender being shot but combatType==10 -- Natural despite dug in.
+    CHECK(coverForCasualty(u, /*defenderIsBeingShot=*/true, /*combatType=*/10, fx.unitTypes, fx.map,
+                          fx.tileInfo, fx.terrFx, fx.transFx) == -1);
+    // Defender being shot, combatType!=10, but NOT dug in -- Natural.
+    BattleUnit notDugIn = u;
+    notDugIn.dugIn = false;
+    CHECK(coverForCasualty(notDugIn, /*defenderIsBeingShot=*/true, /*combatType=*/1, fx.unitTypes, fx.map,
+                          fx.tileInfo, fx.terrFx, fx.transFx) == -1);
+}
+
+TEST_CASE("coverForFirepower: Prepared only when dugIn AND not a rear attack") {
+    CoverFixture fx;
+    BattleUnit u = fx.unit();  // dugIn=true, formation=0 -> Prepared=0, Natural=-1
+
+    // Not a rear attack, dug in -- the ONLY Prepared case.
+    CHECK(coverForFirepower(u, /*rearAttack=*/false, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
+                            fx.transFx) == 0);
+    // A REAR ATTACK strips Prepared cover even though the unit is dug in
+    // (the case an earlier pass of this port got wrong: it ignored
+    // rear-attack context entirely).
+    CHECK(coverForFirepower(u, /*rearAttack=*/true, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
+                            fx.transFx) == -1);
+    // Not a rear attack, but not dug in -- Natural.
+    BattleUnit notDugIn = u;
+    notDugIn.dugIn = false;
+    CHECK(coverForFirepower(notDugIn, /*rearAttack=*/false, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
+                            fx.transFx) == -1);
 }
 
 // ---- The four firepower variants ----
@@ -310,13 +359,37 @@ TEST_CASE("applyCasualties: hand-computed vectors incl. clamp edges and truncati
         CHECK(r.killed == 15);
         CHECK(r.wounded == 34);
     }
-    // v3: pct clamps to 0.0 (cover overwhelms firePower, X goes negative):
+    // v3: the ORIGINAL has NO lower-bound clamp on `pct` (Task 9 fix round
+    // -- an earlier pass of this port added one, an uncited deviation; see
+    // formula.cpp's own citation: only `pct>1.0` is a real clamp,
+    // `pct<0.0` is assert-only). A cover value large enough to drive `X`
+    // negative therefore produces a genuinely NEGATIVE menKilled/killed/
+    // wounded -- unrealistic with real corpus TERRFX.TXT cover ranges
+    // (Prepared in [-2,5], Natural in [-6,4]) but the port's own faithful
+    // behavior for this synthetic input, not a bug:
     //   firePower=100 cover=1000 numThem=100 origMen=50 roll=32767
     //   cover8=8000; X=100-8000*100*0.01=100-8000=-7900; raw=-7900/40=-197.5
-    //   pct=-1.975 -> clamp 0.0 -> menKilled=0, killed=0, wounded=0
+    //   pct=-1.975 (NOT clamped)
+    //   rawMenKilled=50*(-1.975)*2.5=-246.875 -> menKilled=min(50,trunc(-246.875))=-246
+    //   rollIdx=(32767*6)/32768=5; killedFrac=33 woundedFrac=67
+    //   killed=trunc(-246*33*0.01)=trunc(-81.18)=-81; wounded=trunc(-246*67*0.01)=trunc(-164.82)=-164
     {
         FixedRng rng(32767);
         CasualtyResult r = applyCasualties(100, 1000, 100, 50, rng);
+        CHECK(r.menKilled == -246);
+        CHECK(r.killed == -81);
+        CHECK(r.wounded == -164);
+    }
+    // v4: a REALISTIC large-cover case (Natural's own corpus max, cover=4)
+    // that still produces a small but valid clamp-free positive pct --
+    // demonstrates truncation direction at the low end without leaving the
+    // corpus-realistic range this port actually plays in:
+    //   firePower=50 cover=4 numThem=100 origMen=30 roll=0
+    //   cover8=32; X=50-32*50*0.01=50-16=34; raw=34/40=0.85; pct=0.0085
+    //   rawMenKilled=30*0.0085*2.5=0.6375 -> menKilled=min(30,trunc(0.6375))=0
+    {
+        FixedRng rng(0);
+        CasualtyResult r = applyCasualties(50, 4, 100, 30, rng);
         CHECK(r.menKilled == 0);
         CHECK(r.killed == 0);
         CHECK(r.wounded == 0);

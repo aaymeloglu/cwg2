@@ -28,12 +28,41 @@ int myRandomPercent(Rng& rng) {
     return kMyRandomTable[size_t(idx)];
 }
 
-int coverValue(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
-              const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx) {
-    int TerrFxRow::*const field = unit.dugIn ? &TerrFxRow::coverPrepared : &TerrFxRow::coverNatural;
+namespace {
+
+// Shared resolution core for both cover functions below -- the only
+// difference between `coverForCasualty`/`coverForFirepower` is WHICH
+// boolean condition selects Prepared vs Natural (formula.h's own citation
+// on why these are two functions, not one taking `unit.dugIn` alone).
+int resolveCover(const BattleUnit& unit, bool preferPrepared, const SpreadTable& unitTypes,
+                 const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                 const TransFxTable& transFx) {
+    int TerrFxRow::*const field = preferPrepared ? &TerrFxRow::coverPrepared : &TerrFxRow::coverNatural;
     const TerrainEffectSum s =
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, field);
     return s.resolved ? s.total : 0;
+}
+
+}  // namespace
+
+int coverForCasualty(const BattleUnit& unit, bool defenderIsBeingShot, int combatType,
+                     const SpreadTable& unitTypes, const ScenarioMap& map,
+                     const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                     const TransFxTable& transFx) {
+    // Prepared ONLY when the defender is being shot AND combatType!=10 AND
+    // dugIn -- Natural on any of the other three conditions (formula.h's
+    // own citation, `combat_TakeEffectOfBeingShot`/`00493a80`).
+    const bool preferPrepared = defenderIsBeingShot && combatType != 10 && unit.dugIn;
+    return resolveCover(unit, preferPrepared, unitTypes, map, tileInfo, terrFx, transFx);
+}
+
+int coverForFirepower(const BattleUnit& unit, bool rearAttack, const SpreadTable& unitTypes,
+                      const ScenarioMap& map, const TileInfoTable& tileInfo,
+                      const TerrFxTable& terrFx, const TransFxTable& transFx) {
+    // Prepared ONLY when dugIn AND NOT a rear attack (formula.h's own
+    // citation, `combat_FpInfDefendAndCavalry`/`FUN_00468eb0`).
+    const bool preferPrepared = !rearAttack && unit.dugIn;
+    return resolveCover(unit, preferPrepared, unitTypes, map, tileInfo, terrFx, transFx);
 }
 
 // ---- The four firepower variants ----
@@ -102,7 +131,21 @@ CasualtyResult applyCasualties(int firePower, int cover, int numThem, int origMe
     const double x = double(firePower) - cover8 * double(firePower) * kCasualtyK1;
     const double raw = x / (double(numThem) * kCasualtyK2);
     double pct = raw * kCasualtyK1;
-    pct = std::clamp(pct, 0.0, 1.0);
+    // Only the UPPER bound is a real clamp in the original
+    // (`combat_TakeEffectOfBeingShot` 004231c0, lines ~139-148, Task 9 fix
+    // round): `if (1.0 < local_24) local_24 = 1.0;` is the only value-
+    // MODIFYING statement in that whole span. The LOWER-bound check
+    // (`if (local_24 < 0.0) ...`) calls the same soft-assert helper
+    // (`FUN_00484270`) the upper-bound check ALSO calls -- both are
+    // diagnostics, neither writes `local_24`. Porting a defensive
+    // lower-bound clamp here (an earlier pass of this port did exactly
+    // that) is an UNCITED deviation: a negative `pct` is possible in
+    // principle (when the cover term dominates and `X` goes negative) but
+    // never occurs with real corpus TERRFX.TXT cover ranges (Prepared in
+    // [-2,5], Natural in [-6,4] -- reviewer-verified, Task 9 fix round) --
+    // a real but practically-unreachable original behavior, not a bug this
+    // port should paper over.
+    if (pct > 1.0) pct = 1.0;
 
     const double rawMenKilled = double(origMen) * pct * kCasualtyMenKilledAmplifier;
     const int menKilled = std::min(origMen, int(rawMenKilled));

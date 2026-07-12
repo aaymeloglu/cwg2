@@ -606,6 +606,21 @@ double, cross-checked against a scratch Ghidra FPU-instruction disassembly
 dump for the two functions (`combat_FpInfCharge`/`FUN_0046ab00`) whose
 decompiled C elides the arithmetic entirely.
 
+**Fix round (spec review) — the constants held, two SHAPE bugs did not.**
+The audit above verified every constant BIT PATTERN correctly, but the
+first implementation pass mischaracterized two things that aren't
+constants: (1) the cover Prepared-vs-Natural SELECTION CONDITION (collapsed
+two distinct call-site gates — casualty formula's `param_3`/`g_CombatType`
+gate, firepower-defend's rear-attack gate — into one bare `unit.dugIn`
+check; corrected in "UDT/UNITTYPE column findings" above and the "cover"
+paragraph of the Casualty formula section); (2) `applyCasualties`' `pct`
+clamp (added an uncited defensive LOWER bound the original doesn't have —
+only the upper bound is a real clamp, the lower-bound check is assert-only;
+corrected in `rules/formula.cpp`, unreachable with real corpus cover
+ranges). Both are reminders that a verified constant doesn't imply a
+verified CONDITION around it — the surrounding branch shape needs the same
+re-read-the-raw-decompile discipline as the float bytes do.
+
 ## FORMULA.C constants — instruction-verified (Stage 6 Task 3, ANSWERED)
 
 Extracted by raw disassembly of the four firepower variants and
@@ -676,8 +691,18 @@ attacker's own starting strength, via `FUN_00486a10`). `origMen(unit)` =
 strength>0 (an "effective men" figure, NOT the roster's raw `origMen`
 column — a distinct, smaller, health-derated quantity; do not conflate
 with `UnitRecord::origMen`). `cover` is the terrain+UNITTYPE cover byte
-(natural `+0x27` or prepared/dug-in `+0x2e`, selected by the dug-in flag —
-already documented in "UDT/UNITTYPE column findings" below).
+(natural `+0x27` or prepared/dug-in `+0x2e`), selected by the FULL gate at
+`00423558`-ish (lines 58-65 of the raw decompile): Natural applies when
+`param_3==0` (attacker taking return fire) OR `g_CombatType==10` OR the
+unit isn't dug in; Prepared applies only when ALL THREE of (defender being
+shot AND `combatType!=10` AND dug in) hold — NOT a bare dug-in test (Task 9
+fix round correction; an earlier port pass dropped the `param_3`/
+`g_CombatType` legs of this gate). **SUPERSEDED source table for the live
+engine** — see the "UDT/UNITTYPE column findings" section below, itself
+superseded by TERRFX.TXT's `Prepared`/`Natural` columns per the Dyntrace
+verdict; the CONDITION documented here stays correct for both engines
+(Task 9 fix round: confirmed identical gate shape on the DRL casualty twin
+`00493a80`), only the underlying TABLE the cover byte comes from changed.
 
 Two pre-adjustment passes run on `firePower` before the formula above
 (not fully bit-traced this pass, shape confirmed from decompiled C, which
@@ -1005,21 +1030,42 @@ load-time default source is likewise not re-derived this pass.
   `cover` operand in the casualty formula. This is the UNITTYPE "combat-modifier
   flags" columns (spread.md) in action.
 
-  **SUPERSEDED for the live engine (Stage 6 Task 9).** The above is the
-  Combat.c-side reading (`g_UnitDbTable`/`FUN_00486870`-based) — dead code
-  for combat resolution per the Dyntrace 2026-07-11 verdict above. The DRL
-  firepower-variant twin (`FUN_00468eb0`, read directly this task) sources
-  `cover` from `state_BuildTerrainEffects`'s OWN result struct at `+0x28`
-  (dug-in)/`+0x2c` (natural) — the SAME `+0x10`-stride terrain-effects
-  record `moveCost`/`applyFormationToggle` already resolve, one column past
-  `Rest`'s own `+0x24`. TERRFX.TXT's real header confirms this exactly:
-  column 12 "Prepared" then column 13 "Natural", landing at `+0x28`/`+0x2c`
-  by the SAME one-dword-per-column pattern already established for Move/
-  Form/Dig In?/Rest. So `cover` is a TERRAIN property (TERRFX.TXT), not a
-  unit-type property (UNITTYPE.TXT) — ported as `rules/terrfx.h`'s new
-  `TerrFxRow::coverPrepared`/`coverNatural` fields + `rules/formula.h`'s
-  `coverValue()` (Task 9); see `docs/formats/spread.md`'s TERRFX.TXT row for
-  the corpus citation.
+  **SUPERSEDED for the live engine (Stage 6 Task 9, corrected in the fix
+  round).** The above is the Combat.c-side reading (`g_UnitDbTable`/
+  `FUN_00486870`-based) — dead code for combat resolution per the Dyntrace
+  2026-07-11 verdict above. The DRL firepower-defend twin (`FUN_00468eb0`,
+  read directly this task) sources `cover` from `state_
+  BuildTerrainEffects`'s OWN result struct at `+0x28` (Prepared)/`+0x2c`
+  (Natural) — the SAME `+0x10`-stride terrain-effects record `moveCost`/
+  `applyFormationToggle` already resolve, one column past `Rest`'s own
+  `+0x24`. TERRFX.TXT's real header confirms this exactly: column 12
+  "Prepared" then column 13 "Natural", landing at `+0x28`/`+0x2c` by the
+  SAME one-dword-per-column pattern already established for Move/Form/Dig
+  In?/Rest. So `cover` is a TERRAIN property (TERRFX.TXT), not a unit-type
+  property (UNITTYPE.TXT).
+
+  **TWO DIFFERENT SELECTION CONDITIONS, not one shared `dugIn` test** (the
+  fix-round correction — an earlier pass of this port collapsed both call
+  sites into a single `unit.dugIn` check, dropping real gates on both
+  sides):
+  - **Casualty formula** (`combat_TakeEffectOfBeingShot`/`00493a80`, this
+    section's own citation above): Natural when `param_3==0` (attacker
+    taking return fire) OR `g_CombatType==10` OR not dug in; Prepared only
+    when defender-being-shot AND `combatType!=10` AND dug in.
+  - **Firepower-defend formula** (`combat_FpInfDefendAndCavalry`/
+    `FUN_00468eb0`, the "four firepower variants" section above): Prepared
+    only when dug in AND NOT a rear attack (`combat_
+    AreWeAttackingFromTheRear`'s own result, `DAT_004ee810` — this file's
+    "Rear-attack question" section); Natural otherwise. A rear attack
+    strips prepared cover regardless of dug-in status.
+
+  Ported as `rules/terrfx.h`'s `TerrFxRow::coverPrepared`/`coverNatural`
+  fields + `rules/formula.h`'s `coverForCasualty`/`coverForFirepower` (two
+  functions, not one — Task 9 fix round); see `docs/formats/spread.md`'s
+  TERRFX.TXT row for the corpus citation. Task 10 owns threading real
+  `param_3`/`g_CombatType`/rear-attack context through the CR pipeline to
+  call these correctly — neither condition is derivable from `BattleUnit`
+  alone.
 
 ## Where losses go — four accumulator sets (they are not the same counter)
 

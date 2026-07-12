@@ -220,20 +220,53 @@ int effectiveMen(int health, int strength);
 // the distribution" instruction).
 int myRandomPercent(Rng& rng);
 
-// ---- Cover (the casualty formula's `cover` operand) ----
-
-// TERRFX.TXT's own `Prepared`/`Natural` columns (terrfx.h's own citation,
-// Task 9) at the unit's CURRENT hex, selected by `unit.dugIn` -- the DRL
-// engine's actual cover source (supersedes combat.md's older Combat.c-side
-// UNITTYPE-record reading, dead-engine per the Dyntrace verdict). Shares
-// `movement.h`'s `terrainEffectSum` resolution walk rather than
-// re-implementing hex/terrain-id lookup a second time (DRY directive). 0
+// ---- Cover (TERRFX.TXT's `Prepared`/`Natural` columns, terrfx.h's own
+// citation, Task 9 -- the DRL engine's actual cover source, superseding
+// combat.md's older Combat.c-side UNITTYPE-record reading, dead-engine per
+// the Dyntrace verdict). Both functions below share `movement.h`'s
+// `terrainEffectSum` resolution walk rather than re-implementing hex/
+// terrain-id lookup a second time (DRY directive), and both degrade to 0
 // (never invented, never a hard failure) when the hex/terrain/class doesn't
-// resolve -- matches `terrainEffectSum`'s own "never invent a missing row's
-// cost" contract, applied here as "assume no cover" rather than blocking
-// the whole firepower calculation on an unresolved terrain lookup.
-int coverValue(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
-               const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx);
+// resolve -- matching `terrainEffectSum`'s own "never invent a missing
+// row's cost" contract, applied here as "assume no cover" rather than
+// blocking the whole calculation on an unresolved terrain lookup.
+//
+// TWO DISTINCT SELECTION CONDITIONS, NOT ONE (Task 9 fix round, spec
+// review: an earlier pass of this port conflated them under one
+// `coverValue()` using only `unit.dugIn`, dropping BOTH real gates below --
+// corrected reading two call sites' raw decompile again, condition by
+// condition, not the note's own paraphrase). ----
+
+// The CASUALTY formula's own cover selection
+// (`combat_TakeEffectOfBeingShot` `004231c0`, lines ~58-65 / DRL twin
+// `combat_DrlTakeEffectOfBeingShot` `00493a80`): Natural cover applies when
+// the ATTACKER is taking return fire (`defenderIsBeingShot==false`,
+// `param_3==0` in the original), OR `combatType==10`, OR the unit isn't dug
+// in; Prepared applies ONLY when ALL THREE of (defender being shot AND
+// combatType!=10 AND dugIn) hold. `combatType` is `g_CombatType`
+// (`004ee800`, combat.md's own g_CombatType table) -- caller-resolved
+// (this pure-math layer has no board/combat-sequencing state).
+int coverForCasualty(const BattleUnit& unit, bool defenderIsBeingShot, int combatType,
+                     const SpreadTable& unitTypes, const ScenarioMap& map,
+                     const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                     const TransFxTable& transFx);
+
+// `combat_FpInfDefendAndCavalry`'s own cover selection (`004c65a0` / DRL
+// twin `FUN_00468eb0`): Prepared cover applies ONLY when the unit is dug in
+// AND this is NOT a rear attack (`combat_AreWeAttackingFromTheRear`'s own
+// result, `DAT_004ee810` -- combat.md's "Rear-attack question" section; the
+// SAME flag `combat_TakeEffectOfBeingShot`'s own separate `a_rear_attack`
+// gate reads at a DIFFERENT call site); Natural applies otherwise (a rear
+// attack strips prepared cover regardless of dug-in status). **Task 10's
+// own duty**: this is NOT derivable from `BattleUnit` alone -- the
+// rear-attack per-direction log lives on the dead on-board struct's own
+// `+0x70` field for Combat.c; the DRL equivalent offset is still OPEN per
+// combat.md's own citation. `CombatResolver` MUST thread real rear-attack
+// context through the CR pipeline before calling this, not default it to
+// `false` silently.
+int coverForFirepower(const BattleUnit& unit, bool rearAttack, const SpreadTable& unitTypes,
+                      const ScenarioMap& map, const TileInfoTable& tileInfo,
+                      const TerrFxTable& terrFx, const TransFxTable& transFx);
 
 // ---- The four firepower variants (`combat_FirePowerAttackCalc`'s own
 // per-class dispatch, combat.md "The four firepower variants") ----
@@ -262,7 +295,9 @@ struct FirepowerInputs {
                                // offset-confirmed against the column index (open, see .cpp)
     int leaderInfluence = 0;  // "Ldr Infl" (`+0x2e` on the leader table) -- column identity open, see above
     int leaderLoyalty = 0;    // "Ldr Loyl" (`+0x33`) -- surrender check only; column identity open
-    int cover = 0;            // `coverValue()` above, natural/prepared already resolved by `unit.dugIn`
+    int cover = 0;            // `coverForFirepower()` above (NOT `coverForCasualty()` -- different
+                               // gate, different call site) -- resolve with the real rear-attack
+                               // context, do not default it
 };
 
 // `combat_FpInfDefendAndCavalry` (`004c65a0`) / DRL twin `FUN_00468eb0`
@@ -343,10 +378,11 @@ struct CasualtyResult {
 // artillery-class multipliers, the defender-hex firepower "average-then-
 // reapply" normalization -- are Task 10's `CombatResolver` concern, not
 // this pure-math layer's; this function starts from the ALREADY-adjusted
-// `firePower` value). `origMen` here is the EFFECTIVE-men figure
-// (`effectiveMen()` above), not `BattleUnit::origMen`. One `Rng::roll`
-// call, matching the original's single `rng_RandGame()` site for the whole
-// split.
+// `firePower` value). `cover` MUST come from `coverForCasualty()` above
+// (NOT `coverForFirepower()` -- a different gate, Task 9 fix round).
+// `origMen` here is the EFFECTIVE-men figure (`effectiveMen()` above), not
+// `BattleUnit::origMen`. One `Rng::roll` call, matching the original's
+// single `rng_RandGame()` site for the whole split.
 CasualtyResult applyCasualties(int firePower, int cover, int numThem, int origMen, Rng& rng);
 
 // ---- Supply gate (`combat_FirePowerAttackCalc`'s own first check,
