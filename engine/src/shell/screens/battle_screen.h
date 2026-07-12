@@ -136,6 +136,12 @@ public:
     // Stage 6 Task 13: a mid-battle/endgame overlay (Command Tent, casualty or
     // endgame report, objectives briefing) is open over the battle.
     bool overlayOpen() const { return overlay_ != nullptr; }
+    // Stage 6 Task 13 dev/screenshot seams (same class as devIssueMove/
+    // devOpenRestModal): open each overlay headlessly so main.cpp's
+    // --tent/--casualty/--endgame can dump it for an oracle eyeball.
+    void devOpenCommandTent(AppContext& ctx);
+    void devOpenCasualtyReport(AppContext& ctx);
+    void devOpenEndgameReport(AppContext& ctx);
     bool resupplyModalOpen() const { return resupplyModal_ != nullptr; }
     const ResupplyModal* resupplyModal() const { return resupplyModal_.get(); }
     // Drives the open resupply modal's own tier selection then confirms

@@ -116,18 +116,20 @@ TEST_CASE("backdrop art selection by mode/side/outcome") {
     // Mid-battle: hospital.
     CHECK(std::string(ReportScreen::backdropArtName(ReportMode::kMidBattle, std::nullopt, 0)) ==
           "HOSPITAL.LBM");
-    // Confederate defeat (gameplay.md §11 capture 59).
+    // Confederate defeat (gameplay.md §11 capture 59): the clean no-suffix
+    // per-battle scene, NOT the "3" campaign-summary art (which bakes its own
+    // headline -- see backdropArtName's citation).
     BattleGrade def;
     def.category = OutcomeCategory::kDefeat;
-    CHECK(std::string(ReportScreen::backdropArtName(ReportMode::kEndgame, def, 0)) == "REBDEF3.LBM");
+    CHECK(std::string(ReportScreen::backdropArtName(ReportMode::kEndgame, def, 0)) == "REBDEF.LBM");
     // Union victory.
     BattleGrade win;
     win.category = OutcomeCategory::kVictory;
-    CHECK(std::string(ReportScreen::backdropArtName(ReportMode::kEndgame, win, 1)) == "UNONWIN3.LBM");
+    CHECK(std::string(ReportScreen::backdropArtName(ReportMode::kEndgame, win, 1)) == "UNONWIN.LBM");
     // Draw.
     BattleGrade draw;
     draw.category = OutcomeCategory::kDraw;
-    CHECK(std::string(ReportScreen::backdropArtName(ReportMode::kEndgame, draw, 0)) == "DRAW3.LBM");
+    CHECK(std::string(ReportScreen::backdropArtName(ReportMode::kEndgame, draw, 0)) == "DRAW.LBM");
 }
 
 TEST_CASE("mid-battle report dismisses on a single click and fires the callback") {

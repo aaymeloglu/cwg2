@@ -316,6 +316,17 @@ void BattleScreen::openObjectivesReport(AppContext& ctx) {
     overlay_ = std::move(brief);
 }
 
+void BattleScreen::devOpenCommandTent(AppContext& ctx) { openCommandTent(ctx); }
+
+void BattleScreen::devOpenCasualtyReport(AppContext& ctx) { openCasualtyReport(ctx); }
+
+void BattleScreen::devOpenEndgameReport(AppContext& ctx) {
+    const int total = battleTurnCount(ctx.paths, model_.set.info);
+    // A synthetic turn-limit end (no decisive winner) so the grade comes
+    // straight from the live VP totals -- the same path finishEndTurn takes.
+    openEndgameReport(ctx, BattleEndResult{true, BattleEndReason::kTurnLimit, -1}, total);
+}
+
 void BattleScreen::applyOverlayTransition(AppContext& ctx) {
     const OverlayTransition t = pendingOverlay_;
     pendingOverlay_ = OverlayTransition::kNone;

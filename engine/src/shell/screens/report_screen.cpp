@@ -6,6 +6,7 @@
 #include "assets/lbm.h"
 #include "platform/framebuffer.h"
 #include "render/blit.h"
+#include "render/palette.h"
 #include "shell/screen_manager.h"
 #include "shell/screens/select_common.h"
 #include "ui/font_atlas.h"
@@ -31,6 +32,14 @@ constexpr int kUnionColRight = 590;  // right edge of the Union value column
 constexpr uint8_t kInk = 224;       // cream/gold body text (parchment::kInkLight kin)
 constexpr uint8_t kHeadlineInk = 224;
 
+// The full-screen report backdrops (HOSPITAL.LBM, the win/defeat/draw scenes)
+// carry a ~16px index-0 (colorkey) band along the bottom where the original
+// composites its own wood window frame + `done` chrome (visible in gameplay.md
+// captures 45/59). This port doesn't draw that frame yet (Task 15 chrome), so
+// the raw index-0 band would otherwise show as the palette's bright-green
+// colorkey. Mask it with a neutral dark bar as a placeholder frame.
+constexpr int kChromeBandH = 24;
+
 // The shared 0x3d* "next/done" click area, code-exact: id 0x367 rect
 // (0x24e,0x1b7)-(0x271,0x1c9) (menu.md's Command Tent section / battlefield.md
 // Task 10.5). Reused as this report's bottom-right `done` button.
@@ -54,16 +63,22 @@ const char* ReportScreen::backdropArtName(ReportMode mode, const std::optional<B
     if (mode == ReportMode::kMidBattle) return "HOSPITAL.LBM";
 
     // Endgame: the win/defeat/draw scene state_ShowBattleResultScreen
-    // (004019b0) decodes per the grading tier (state.md:211 pins
-    // unonwin3.lbm/unondef3.lbm from the decompile; state.md:338 confirms the
-    // backdrop is selected by tier). The shipped corpus carries the side-keyed
-    // set REBWIN3/REBDEF3 (Confederate) and UNONWIN3/UNONDEF3 (Union) plus
-    // DRAW3; gameplay.md §11's "Major Defeat" capture (59) is the Confederate
-    // defeat scene REBDEF3.LBM.
-    if (!grade || grade->category == OutcomeCategory::kDraw) return "DRAW3.LBM";
+    // (004019b0) decodes per the grading tier (state.md:338, "selects the
+    // win/defeat backdrop"). The corpus ships a 4-variant family per outcome
+    // (REBDEF/REBDEF1/REBDEF2/REBDEF3, etc.). VERIFIED by decoding them: the
+    // "3" suffix is the CAMPAIGN-summary art -- it BAKES its own headline
+    // ("THE CAMPAIGN HAS ENDED IN A DRAW") into the pixels, so state.md's
+    // unonwin3/unondef3 pin belongs to the campaign screen (state.md:498-502).
+    // The NO-SUFFIX variant is the clean per-battle painted scene (no baked
+    // text), matching gameplay.md §11 capture 59 (a painted defeat scene with
+    // the grading sentence drawn as SEPARATE text). Which suffix the original's
+    // per-battle report actually loads is a state.md BOUNDED DEAD END; the
+    // no-suffix clean scene is this port's evidence-based choice (decoded-vs-
+    // capture-59), flagged for a Task 15 live-oracle reconcile.
+    if (!grade || grade->category == OutcomeCategory::kDraw) return "DRAW.LBM";
     const bool win = grade->category == OutcomeCategory::kVictory;
-    if (side == 0) return win ? "REBWIN3.LBM" : "REBDEF3.LBM";
-    return win ? "UNONWIN3.LBM" : "UNONDEF3.LBM";
+    if (side == 0) return win ? "REBWIN.LBM" : "REBDEF.LBM";
+    return win ? "UNONWIN.LBM" : "UNONDEF.LBM";
 }
 
 ReportScreen::ReportScreen(ReportInputs inputs) : inputs_(std::move(inputs)) { buildRows(); }
@@ -180,17 +195,29 @@ void ReportScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
 }
 
 void ReportScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
-    if (artLoaded_)
+    if (artLoaded_) {
         blitImage(fb, backdrop_, 0, 0);
-    else
+        // Placeholder wood-frame chrome band (see kChromeBandH's citation):
+        // hide the backdrop's raw index-0 colorkey band under a neutral dark
+        // bar until Task 15 draws the real frame.
+        const uint8_t dark = nearestIndex(ctx.palette.master(), Color{24, 16, 8});
+        fillRect(fb, 0, IndexedFramebuffer::kHeight - kChromeBandH, IndexedFramebuffer::kWidth,
+                 kChromeBandH, dark);
+    } else {
         fb.clear(0);
+    }
 
     if (!ctx.menuFont) return;
     const FontAtlas& f = *ctx.menuFont;
 
-    // Endgame headline, centered near the top (gameplay.md §11).
-    if (!headline_.empty())
+    // Endgame headline, centered near the top (gameplay.md §11) with a 1px
+    // drop shadow so the pinned grading sentence stays legible over the painted
+    // backdrop (the no-suffix scene carries no baked headline of its own).
+    if (!headline_.empty()) {
+        const uint8_t shadow = nearestIndex(ctx.palette.master(), Color{0, 0, 0});
+        parchment::drawCentered(fb, f, 321, 41, headline_, shadow);
         parchment::drawCentered(fb, f, 320, 40, headline_, kHeadlineInk);
+    }
 
     // Column headers "Conf." / "Union" (gameplay.md §4/§11 verbatim).
     const int headerY = kBlockTop - kRowPitch;

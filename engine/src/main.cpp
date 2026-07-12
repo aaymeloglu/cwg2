@@ -209,7 +209,8 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
                       std::optional<std::pair<int, int>> move = std::nullopt,
                       std::optional<std::pair<int, int>> select = std::nullopt, bool formation = false,
                       bool digin = false, bool rest = false,
-                      std::optional<std::pair<int, int>> attack = std::nullopt, uint32_t rngSeed = 1) {
+                      std::optional<std::pair<int, int>> attack = std::nullopt, uint32_t rngSeed = 1,
+                      bool tent = false, bool casualty = false, bool endgame = false) {
     AppContext ctx;
     ctx.paths = GameDataPaths{root};
 
@@ -308,6 +309,24 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
     }
     if (rest) {
         if (auto* battle = dynamic_cast<BattleScreen*>(screens.current())) battle->devOpenRestModal();
+    }
+
+    // Stage 6 Task 13 overlay screenshots (--tent/--casualty/--endgame): open
+    // the mid-battle/endgame overlay so the settle-frame dump captures it over
+    // the battle. Mutually exclusive in practice (each is its own run vs an
+    // oracle capture); if more than one is passed the last one wins, matching
+    // openCommandTent/openCasualtyReport/openEndgameReport's own single-overlay
+    // ownership.
+    if (tent) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current())) battle->devOpenCommandTent(ctx);
+    }
+    if (casualty) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current()))
+            battle->devOpenCasualtyReport(ctx);
+    }
+    if (endgame) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current()))
+            battle->devOpenEndgameReport(ctx);
     }
 
     // --scroll dev override (Round-3 Item 3): applied AFTER the auto-select's
@@ -462,7 +481,9 @@ int main(int argc, char** argv) {
                                      resolveColRowArg(argc, argv, "--move"),
                                      resolveColRowArg(argc, argv, "--select"),
                                      hasFlag(argc, argv, "--formation"), hasFlag(argc, argv, "--digin"),
-                                     hasFlag(argc, argv, "--rest"), resolveColRowArg(argc, argv, "--attack"));
+                                     hasFlag(argc, argv, "--rest"), resolveColRowArg(argc, argv, "--attack"),
+                                     /*rngSeed=*/1, hasFlag(argc, argv, "--tent"),
+                                     hasFlag(argc, argv, "--casualty"), hasFlag(argc, argv, "--endgame"));
         } catch (const std::exception& e) {
             std::fprintf(stderr, "fatal: %s\n", e.what());
             return 1;
