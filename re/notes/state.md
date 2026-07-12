@@ -347,6 +347,87 @@ separate STRINGTABLE bundles:
   campaign-cumulative inputs — a consumer, not a second grading formula to
   replicate.
 
+**IMPLEMENTED (Stage 6 Task 12) — `rules/turn.h`'s `computeBattleGrade`,
+with three corrections to the pin above:**
+
+1. **The denominator is the ENEMY side's VP, NOT a separate total.** The
+   grading-formula line above reads `ratio = g_BattleVpBySide /
+   g_BattleVpTotal`, and `globals.d/campaign.tsv`'s `007d0fb4` row calls that
+   dword `g_BattleVpTotal` ("a per-scenario total-VP-available constant... never
+   seen incremented"). Reading `campaign_ComputeBattleOutcome` (`00430da0`) in
+   full corrects both: `007d0fb4` is `g_BattleVpBySide[1]` (the Union slot, +4
+   from the Confederate `007d0fb0`). Proof: (a) the function's campaign-
+   accumulation loop iterates offsets 0 AND 4 of `g_BattleVpBySide`, adding
+   BOTH into `g_CampaignVpBySide`'s two per-side slots — treating `007d0fb4` as
+   Union's accrued VP; (b) `input_ApplyOrgCaptureCommand` (`0044cfa0`) DOES
+   increment `g_BattleVpBySide[side]`, i.e. `007d0fb4` for a Union capture, so
+   "never seen incremented" simply missed that writer; (c) decisively, the four
+   raw-PE thresholds are `4.0`/`2.0`/`0.5`/`0.25` — the two `>1` values are
+   unreachable for an own/TOTAL share (which is bounded [0,1]) and only make
+   sense as an own/ENEMY ratio symmetric about 1. So the grade is
+   `own_side_VP / enemy_side_VP`. `campaign.tsv`'s `g_BattleVpTotal` row is
+   stale; flagged for a future annotation pass.
+
+2. **The four thresholds, raw-PE-verified** (scratch PE-header parser over
+   `gamefiles/WIN95/Cwg2.exe`, RVA→file-offset, 8-byte LE double — the same
+   method as combat.md's Task 9 audit): `_DAT_004ea0e0` = **4.0**
+   (`00 00 00 00 00 00 10 40`), `_DAT_004ea0e8` = **2.0**
+   (`…00 40`), `_DAT_004ea0f0` = **0.5** (`…e0 3f`), `_DAT_004ea0f8` = **0.25**
+   (`…d0 3f`). Boundary operators (read off the `<=`/`<` mix): tier 1 = ratio
+   `> 4.0`; tier 2 = `> 2.0`; tier 3 (draw) = `[0.5, 2.0]` inclusive; tier 4 =
+   `[0.25, 0.5)`; tier 5 = `< 0.25`. The two supply-scale constants the ±1
+   branch also loads: `_DAT_004ea100` = **1.25** (`…f4 3f`), `_DAT_004ea108` =
+   **0.75** (`…e8 3f`).
+
+3. **The ±1 early-finish DIRECTION is bounded.** The nudge fires only when
+   `g_CurrentTurn < ui_ComputeTotalTurns() - 1` (an early finish) and moves the
+   tier one step, clamped [1,5]. Its direction comes from two `FUN_00475680`
+   calls whose integer side arguments Ghidra could not recover (rendered as
+   denormal-double stack writes). `FUN_00475680(side)` itself is trivial —
+   returns 1 iff any roster unit has `side == param_1` (a bare presence scan,
+   `00475680`). Pinning the two args to the instruction level is a **bounded
+   T15 item**; the port models the direction as an explicit `EarlyFinish`
+   caller input (an early enemy-elimination favours the survivor), not by
+   re-deriving `FUN_00475680`. The same branch ALSO scales the per-side
+   "Supply Captured" totals `DAT_007d0fa8`/`fac` by 1.25/0.75, and the tail
+   (`00430da0`:107-108) ADDS the leftover supply pool (`g_SupplyPoolConfederate`/
+   `Union`) into them — a genuine "Supply Captured = base accumulator +
+   leftover pool ±25%" connection for Task 13's report row (the base
+   accumulator's own writer stays NOT LOCATED, so this scales zeros for now).
+
+**VP accrual mechanism — CAPTURE-DRIVEN, re-confirmed against the shards
+(Task 12).** No per-turn passive tick exists; `input_ApplyOrgCaptureCommand`
+awards `.MHX` field 8 (`list8[side]`) to BOTH `g_VpHexValueBySide[side]` and
+`g_BattleVpBySide[side]` on the occupation/ownership flip. `rules/movement.cpp`'s
+`executeMove` fires the award on the flip TO the moving unit's side
+(`!alreadyOurs`), self-gated by `list8 == {0,0}` on the 99.6% non-VP hexes;
+negative field-8 entries subtract faithfully (unconditional `+=`). No
+decrement-on-loss writer was found, so `g_VpHexValueBySide` ("Value of
+Controlled Victory Hexes") never drops when a hex is recaptured — a known
+divergence from the row's plain-English meaning, flagged for Task 13/15.
+
+**VP-flag polarity — RESOLVED at the WRITER (Task 12).** The Stage 5 dual
+reading (map_renderer.cpp's round-1 caveat) is settled: the ownership WRITER
+`state_ExecuteMoveOrder` (`0045c1e0`) stores the occupying unit's `.side`
+(0/1) into the hex ownership slot on every occupied hex, so the flag is drawn
+in the OWNING side's colors once captured (matches the oracle). The
+`render_DrawHexGridOverlay` (`00451ea0`) `& 0x30 == 0` "clear/neutral"
+condition gates a SEPARATE neutral-objective reticle overlay, not this
+owned-side flag — no contradiction. map_renderer.cpp's comment updated to the
+single confirmed reading.
+
+**End-check ORDER — ported verbatim (Task 12), `rules/turn.h`'s
+`TurnController::checkBattleEnd`.** Confirmed by reading `state_CheckBattleEnd`
+(`004c0750`) + `state_CheckSideHasLivingUnits` (`004c08b0`) directly: (1) own
+side (`g_CurrentPlayer`, mode 1) eliminated → over, enemy wins; (2) enemy
+(mode 0) eliminated → over, current side wins; (3) turn limit — `g_IsSecondHalf
+OfTurn == 1` (the port: `currentSide == 1`, Confederate opens) AND
+`ui_ComputeTotalTurns() == g_CurrentTurn` EXACTLY (the original early-out is
+`!=` → not-over) AND `g_CurrentPhase != 0x3b1` → over, VP-graded. "living" =
+`status != 3` (the port: `men > 0`, since combat sets `men=0` and never
+erases). **NO VP-threshold/sudden-death early-out** anywhere — a VP lead never
+ends a battle; the port asserts this negatively.
+
 **Per-turn VP accrual + the TWO distinct report quantities — resolved via the
 org/HQ-hex-capture writer, `input_ApplyOrgCaptureCommand` (`0044cfa0`, the
 `'E'` command tag orders.md §1 already named but left "not fully
