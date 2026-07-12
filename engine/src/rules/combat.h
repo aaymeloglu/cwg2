@@ -94,6 +94,26 @@ int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defender
                          const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
                          bool rearAttack, Rng& rng);
 
+// Deterministic core of attackFirePowerTotal, with the SAME multiplication
+// chain minus the `rngTerm` sub-term (added Task 10 polish round -- team-
+// lead's own review item, ahead of Task 11's fire-estimate preview reusing
+// this seam): `attackFirePowerTotal` always consumes an Rng& roll, which a
+// non-committal preview call must NOT do (it would perturb the live combat
+// rng_ stream and fold random noise into a displayed estimate). Since
+// `rngTerm` is purely MULTIPLICATIVE in the real formula, this function
+// plugs in `1.0` in its place -- literally "everything except rngTerm"
+// (excluded from the product), not an expected-value substitute -- and
+// returns the raw, UNROUNDED, UNCLAMPED double (attackFirePowerTotal's own
+// `roundHalfAway`+`[0, 0x26ac]` clamp are that function's own concern, not
+// repeated here). Task 11 decides at ITS OWN call site whether its fire
+// estimate wants an expected rngTerm folded back in before rounding/
+// display, or the bare deterministic value as-is -- this seam only
+// guarantees the CHOICE is available without a mandatory Rng& dependency.
+double firePowerDeterministic(const BattleState& state, int attackerIdx, int defenderIdx,
+                              const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
+                              const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
+                              bool rearAttack);
+
 // combat_DrlAttackSeverity (`00462700`, combat.md's own "Live combat formula
 // family" section): the casualty-severity RATIO (0..0.5) applied to
 // `defenderIdx`'s current strength by applyCasualtySeverity. `firePower` is
@@ -132,9 +152,9 @@ struct CasualtyResult {
     bool leaderRolled = false;
     bool leaderReplaced = false;  // Commit C: a health-band-forced replacement actually landed
 };
-CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double severity, bool isAttackerRole,
-                                     int* roleCasualties, int arrivalHexOrSentinel, bool rearAttack,
-                                     const SpreadTable& unitTypes, Rng& rng);
+CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double severity, int* roleCasualties,
+                                     int arrivalHexOrSentinel, bool rearAttack, const SpreadTable& unitTypes,
+                                     Rng& rng);
 
 // combat_DrlLeaderHealthBandCheck's own three health bands (combat.md's
 // "Leader replacement" section -- Task 9b's follow-up pass confirms the
@@ -292,17 +312,22 @@ struct AttackResult {
     // guess the unopened cases 1/2/3. Always 1 when the attack resolves
     // (`ok==true`), 0 otherwise.
     int supplyCost = 0;
-    // "Morale/VPs" row -- team-lead's own correction (2026-07-12, Commit D
-    // review): the live write path is NOT unfound, it's CR `0x1c`
-    // (`CR_ATTACKER_UPDATE_GLOBAL_MORALE`, `FUN_0046a660`), one of the six
-    // CR rules all four live wrappers actually dispatch -- combat.md's
-    // "Task 15 fidelity backlog" item 4 has the full citation. What's
-    // genuinely un-traced is `FUN_0046a660`'s own ARITHMETIC (the delta
-    // magnitude + the two VP-scaled globals it feeds), and this port
-    // doesn't call CR 0x1c at all yet (only 1/2/3/0x18/0x1d). Always 0 --
-    // an explicit "path found, arithmetic not yet ported" placeholder, NOT
-    // "no path exists." Task 12 (VP capture/victory) or a follow-up RE
-    // pass owns porting `FUN_0046a660` and wiring the CR-0x1c dispatch.
+    // "Morale/VPs" row -- CORRECTED again (Task 10 polish round; the
+    // previous Commit-D-review correction here had the CR number AND the
+    // address backwards, caught by reading `combat_DrlDoCombatRule`'s own
+    // decompiled switch body directly). The VP-coupled write really is CR
+    // `0x1a` (`CR_ATTACKER_UPDATE_GLOBAL_MORALE`, `FUN_0046a660`,
+    // `g_AttackerGlobalMoraleChange` + the two VP-scaled globals) -- but
+    // `0x1a` is NOT among the six CR rules the live wrappers actually
+    // dispatch (`{1,2,3,0x18,0x1c,0x1d}`, combat.md's "Task 10 dig"
+    // section). The rule that IS dispatched, `0x1c`, is
+    // `CR_ATTACKER_UPDATE_UNIT_MORALE` -- a DIFFERENT function
+    // (`FUN_00467860`) writing only a per-unit morale scalar, no VP
+    // relationship at all. Net: no live VP-accumulator write path has
+    // actually been found reachable from a real attack -- see combat.md's
+    // "Task 15 fidelity backlog" item 5 for the full citation and the
+    // (separate, newly surfaced) per-unit-morale gap this correction
+    // exposed. Always 0 -- a genuine, bounded "not found" placeholder.
     int moraleVpDelta = 0;
 };
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,

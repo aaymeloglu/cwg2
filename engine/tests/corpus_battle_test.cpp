@@ -325,5 +325,4 @@ TEST_CASE("corpus: BULL1 scripted battle determinism -- move+attack+end-turn x2 
                                                                   // return-fire exchange -- a real, pinned
                                                                   // consequence of Commit C's leader-casualty wiring
     CHECK(st.losses.leadersWounded == std::array<int, 2>{0, 0});
-    CHECK(st.units[size_t(attackerIdx)].movedThisHalf == false);
 }

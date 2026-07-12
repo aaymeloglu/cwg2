@@ -275,9 +275,8 @@ TEST_CASE("applyCasualtySeverity: decrements men, splits killed/wounded, increme
     // formula's own max clamp) -> menKilled = round(6*0.5) = 3.
     int roleCasualties = 0;
     FixedRng rng(50);  // >= any pctWound this test's severity produces -- leader roll (if any) always misses
-    const CasualtyResult r = applyCasualtySeverity(st, 0, /*severity=*/0.5, /*isAttackerRole=*/false,
-                                                   &roleCasualties, /*arrivalHexOrSentinel=*/0,
-                                                   /*rearAttack=*/false, unitTypes, rng);
+    const CasualtyResult r = applyCasualtySeverity(st, 0, /*severity=*/0.5, &roleCasualties,
+                                                   /*arrivalHexOrSentinel=*/0, /*rearAttack=*/false, unitTypes, rng);
     CHECK(r.menKilled == 3);
     CHECK(st.units[0].men == 97);
     CHECK(roleCasualties == 3);

@@ -119,12 +119,27 @@ bool checkRearAttack(BattleState& state, int attackerIdx, int targetHexId, const
     return rearAttack;
 }
 
-int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defenderIdx,
-                         const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
-                         const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
-                         bool rearAttack, Rng& rng) {
+namespace {
+
+// Shared core between attackFirePowerTotal (rngTerm from a real CRT roll)
+// and firePowerDeterministic (Task 11's own preview seam, added Task 10
+// polish round -- team-lead's own review item: attackFirePowerTotal always
+// consumes a roll, and Task 11's fire-estimate preview reusing it verbatim
+// would both perturb the live rng_ stream from a non-committal preview call
+// AND fold random noise into a displayed estimate). `rngTerm` is
+// MULTIPLICATIVE in the real formula (`strength*term5*rngTerm*term4*term2*
+// term3*term1`, unchanged below), so `attackFirePowerTotal` plugs in the
+// real roll and `firePowerDeterministic` plugs in `1.0` -- literally
+// "everything except rngTerm" (excluded from the product, not replaced by
+// an expected value), preserving the SAME multiplication order/rounding
+// for the live path as before this split. Whether Task 11's own preview
+// wants an expected rngTerm folded back in is that task's own call, made
+// at ITS call site, not baked into this shared core.
+double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx, const SpreadTable& unitTypes,
+                     const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                     const TileInfoTable& tileInfo, const ScenarioMap& map, bool rearAttack, double rngTerm) {
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
-    if (attacker.supply == 0) return 0;
+    if (attacker.supply == 0) return 0.0;
     // `defenderIdx` stays part of the signature (combat_DrlAttackFirePowerTotal's
     // own real param_2 -- FUN_00466220's cover term reads it too, per that
     // function's own body) even though this port's own current terms don't
@@ -149,11 +164,17 @@ int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defender
     // `rearAttack` (the SAME flag combat_DrlCheckRearAttack produces, per
     // this function's own FUN_00427900-read citation) and the ATTACKER's own
     // dugIn state at its own hex.
+    // Hoisted (Task 10 polish round, minor cleanup item): the cavalry-in-
+    // the-open adjustment further below gates on the SAME `preparedCover`
+    // condition and reads the SAME attacker-hex `terrainEffectSum` -- one
+    // computation, reused, rather than the two identical calls this file
+    // used to make (redundant work on every class-5 attack).
     const bool preparedCover = !rearAttack && attacker.dugIn;
     const TerrainEffectSum coverSum = terrainEffectSum(
         attacker, unitTypes, map, tileInfo, terrFx, transFx, attacker.hexId,
         preparedCover ? &TerrFxRow::coverPrepared : &TerrFxRow::coverNatural);
-    const double term2 = (coverSum.resolved ? coverSum.total : 0) * 0.1 + 1.0;
+    const double coverValue = coverSum.resolved ? coverSum.total : 0;
+    const double term2 = coverValue * 0.1 + 1.0;
 
     // term3 -- FUN_00466350's weapon-power term, param_3==0 branch only
     // (attackFirePowerTotal's own call site always passes 0): short-range
@@ -196,21 +217,21 @@ int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defender
     if (attackerWeaponRange > 1) strength = roundHalfAway(strength * (1.0 / 9.0));
     if (attackerClass == 5 && attacker.formation == 1) strength = roundHalfAway(strength * 0.8);
 
-    // rngTerm -- FUN_00466490's conditional noise term (rng_RandCrt()/40).
-    // Team-lead's guardrail 1: the severity/casualty chain is NOT RNG-free
-    // (this port's own earlier "shape only" note was wrong to assume so) --
-    // this function's Rng& seam is now load-bearing, not vestigial. The
-    // real trigger condition for the caller's own elevGate flag (param_5)
-    // was never traced to a concrete source this pass. This port always
-    // consumes the roll -- NOT because that's confirmed, but because
-    // "always off" was the ALREADY-WRONG guess (assuming RNG-free). Team-
-    // lead's own follow-up correction (2026-07-12) is explicit that
-    // "always-on" is EQUALLY unconfirmed, just the other unverified guess --
-    // combat.md's "Task 15 fidelity backlog" item 1 is the open item, not
-    // a settled reading; a raw-disasm pass over real call sites is what
-    // actually closes this.
-    const double rngTerm = double(rng.roll(0, 32767)) / 40.0;
-
+    // rngTerm -- FUN_00466490's conditional noise term (rng_RandCrt()/40),
+    // now a PARAMETER (Task 10 polish round split -- see this function's
+    // own header comment): `attackFirePowerTotal` plugs in a real roll,
+    // `firePowerDeterministic` plugs in `1.0`. Team-lead's guardrail 1: the
+    // severity/casualty chain is NOT RNG-free (this port's own earlier
+    // "shape only" note was wrong to assume so) -- the live call's own Rng&
+    // seam is load-bearing, not vestigial. The real trigger condition for
+    // the caller's own elevGate flag (param_5) was never traced to a
+    // concrete source this pass. The live call always consumes the roll --
+    // NOT because that's confirmed, but because "always off" was the
+    // ALREADY-WRONG guess (assuming RNG-free). Team-lead's own follow-up
+    // correction (2026-07-12) is explicit that "always-on" is EQUALLY
+    // unconfirmed, just the other unverified guess -- combat.md's "Task 15
+    // fidelity backlog" item 1 is the open item, not a settled reading; a
+    // raw-disasm pass over real call sites is what actually closes this.
     double firePowerD = strength * term5 * rngTerm * term4 * term2 * term3 * term1;
 
     // The "param_4"-gated scale-downs (this port's own reading: always
@@ -236,19 +257,36 @@ int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defender
     // literal 0.7/1.3 already visible in the decompiled C, corroborating the
     // address mapping.
     if (attackerClass == 5 && attacker.formation == 0) {
-        const bool prepared = !rearAttack && attacker.dugIn;
-        const TerrainEffectSum ownCover = terrainEffectSum(
-            attacker, unitTypes, map, tileInfo, terrFx, transFx, attacker.hexId,
-            prepared ? &TerrFxRow::coverPrepared : &TerrFxRow::coverNatural);
-        const double cover = ownCover.resolved ? ownCover.total : 0;
-        double local30 = 1.2 - (cover * 50.0 - 50.0) * 0.1;
+        // Reuses `coverValue` (term2's own hoisted computation, above) --
+        // same `preparedCover` gate, same attacker hex, same terrFx call.
+        double local30 = 1.2 - (coverValue * 50.0 - 50.0) * 0.1;
         local30 = std::clamp(local30, 0.7, 1.3);
         firePowerD *= local30;
     }
 
+    return firePowerD;
+}
+
+}  // namespace
+
+int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defenderIdx,
+                         const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
+                         const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
+                         bool rearAttack, Rng& rng) {
+    const double rngTerm = double(rng.roll(0, 32767)) / 40.0;
+    const double firePowerD = firePowerCore(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx,
+                                            tileInfo, map, rearAttack, rngTerm);
     int firePower = roundHalfAway(firePowerD);
     firePower = std::clamp(firePower, 0, 0x26ac);
     return firePower;
+}
+
+double firePowerDeterministic(const BattleState& state, int attackerIdx, int defenderIdx,
+                              const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
+                              const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
+                              bool rearAttack) {
+    return firePowerCore(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+                         rearAttack, 1.0);
 }
 
 double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx, int firePower,
@@ -289,13 +327,17 @@ double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx
     const bool excluded = bothInfantry || bothCavalry || bothLongRange;
 
     double ratio = strengthAttacker / strengthDefender;
+    // Hoisted (Task 10 polish round, minor cleanup item): both branches
+    // below started with the identical "(ratio+2)*0.25, clamped to 3.0"
+    // scale-base -- not deliberate disasm-mirroring (the two branches are
+    // mutually exclusive, `excluded` vs `attackerClass==1||5`, so this was
+    // just the same expression typed twice), one local instead.
+    const double scaleBase = std::min((ratio + 2.0) * 0.25, 3.0);
     double scale = 1.0;
     if (excluded) {
-        scale = (ratio + 2.0) * 0.25;
-        if (scale > 3.0) scale = 3.0;
+        scale = scaleBase;
     } else if (attackerClass == 1 || attackerClass == 5) {
-        scale = (ratio + 2.0) * 0.25;
-        if (scale > 3.0) scale = 3.0;
+        scale = scaleBase;
         if (scale > 1.0) scale *= 0.75;
     }
 
@@ -329,9 +371,9 @@ double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx
     return std::max(severity, 0.0);
 }
 
-CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double severity, bool isAttackerRole,
-                                     int* roleCasualties, int arrivalHexOrSentinel, bool rearAttack,
-                                     const SpreadTable& unitTypes, Rng& rng) {
+CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double severity, int* roleCasualties,
+                                     int arrivalHexOrSentinel, bool rearAttack, const SpreadTable& unitTypes,
+                                     Rng& rng) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
     const int strength = organizationStrength(unit.stat7, unit.stat8, unit.origMen);
     int menKilled = roundHalfAway(strength * severity);
@@ -349,7 +391,6 @@ CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double sev
 
     if (roleCasualties) *roleCasualties += menKilled;
     unit.men = std::max(0, unit.men - menKilled);
-    (void)isAttackerRole;  // kept for call-site readability/symmetry with the role-flag idiom elsewhere in this file
 
     const int killed = roundHalfAway(menKilled * 0.333333);
     const int wounded = roundHalfAway(menKilled * 0.666667);
@@ -440,6 +481,15 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
 
 double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                         const SpreadTable& weapons, const TerrFxTable& terrFx, bool indirectFire) {
+    // Fidelity stub (Task 10 polish round, one-line flag per team-lead's
+    // review item): `terrFx`/`unitTypes`/`weapons`/`opponent`/`indirectFire`
+    // are all kept in the signature (matching combat_DrlCalcAttackNumber's
+    // own real params) but do NOT currently influence the result -- the
+    // terrain/elevation term below is a hardcoded 0.0 no-op (no per-hex
+    // height source exists yet, same gap formula.h's moraleCheckValue
+    // documents), so `indirectFire`'s own zeroing has nothing to zero.
+    // Task 12/13 should NOT assume these inputs are live until that gap
+    // closes.
     (void)terrFx;
     (void)unitTypes;
     const BattleUnit& unit = state.units[size_t(unitIdx)];
@@ -662,9 +712,8 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         result.firePower = fp;
         const double severity = attackSeverity(state, defenderIdx, attackerIdx, fp, unitTypes, weapons, terrFx,
                                                transFx, tileInfo, map);
-        const CasualtyResult cas = applyCasualtySeverity(state, defenderIdx, severity, /*isAttackerRole=*/false,
-                                                         &result.defenderCasualties, 0, result.rearAttack, unitTypes,
-                                                         rng);
+        const CasualtyResult cas = applyCasualtySeverity(state, defenderIdx, severity, &result.defenderCasualties, 0,
+                                                         result.rearAttack, unitTypes, rng);
         if (cas.leaderRolled) result.leadersCasualty++;
         if (cas.leaderReplaced) result.leadersReplaced++;
 
@@ -689,7 +738,6 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             result.defenderRetreated = result.defenderRetreated || retreat.retreated;
             result.defenderDestroyed = result.defenderDestroyed || retreat.destroyed;
         } else {
-            state.losses.eliminated[size_t(state.units[size_t(defenderIdx)].side)] += 0;  // already tallied above
             result.defenderDestroyed = true;
         }
     }
@@ -717,9 +765,8 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
                                             tileInfo, map, result.rearAttack, rng);
         const double severity = attackSeverity(state, attackerIdx, shooterIdx, fp, unitTypes, weapons, terrFx,
                                                transFx, tileInfo, map);
-        const CasualtyResult cas = applyCasualtySeverity(state, attackerIdx, severity, /*isAttackerRole=*/true,
-                                                         &result.attackerCasualties, 0, result.rearAttack, unitTypes,
-                                                         rng);
+        const CasualtyResult cas = applyCasualtySeverity(state, attackerIdx, severity, &result.attackerCasualties, 0,
+                                                         result.rearAttack, unitTypes, rng);
         if (cas.leaderRolled) result.leadersCasualty++;
         if (cas.leaderReplaced) result.leadersReplaced++;
     }

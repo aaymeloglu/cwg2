@@ -2586,24 +2586,44 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    both point at `state.md`/PLAY06.C's `state_StartSideHalf`/
    `state_EndSideHalf` lane as the likely home, not this file's own combat
    path. Goes on the PR's own deferred-items backlog, not just this list.
-5. **"Morale/VPs" row -- the live write path EXISTS and is IDENTIFIED, only
-   its arithmetic is un-traced** (correcting `rules/combat.h`'s own earlier,
-   too-broad "no live path traced" framing, team-lead's 2026-07-12
-   correction on Commit D). CR `0x1c` (`CR_ATTACKER_UPDATE_GLOBAL_MORALE`)
-   is one of the six CR rules ALL FOUR live wrappers dispatch (the
-   `{1,2,3,0x18,0x1c,0x1d}` set this file's own "Task 10 dig" section
-   pins) -- `combat_DrlDoCombatRule`'s own case `0x1c` body (this file's
-   pre-Task-10 "CR_* rule enum" table: `FUN_0046a660`, writing
-   `g_AttackerGlobalMoraleChange` AND a VP-scaled accumulator,
-   `_DAT_005f4e74`/`78`, scaled by `DAT_004ee83c`/`840` percent -- "the
-   literal one coupled quantity" this file's own "Combat-result modal"
-   section already named). So `AttackResult::moraleVpDelta`'s own 0-
-   placeholder is NOT "path not found" -- it's "path found and dispatched,
-   arithmetic (`FUN_0046a660` + the two VP-scaled globals) not yet ported."
-   Task 12 (VP capture/victory) or a follow-up RE pass owns pinning
-   `FUN_0046a660`'s own formula and porting it into `rules/combat.cpp`'s
-   CR-0x1c dispatch (currently absent -- Task 10 never calls case 0x1c at
-   all, only 1/2/3(stub)/0x18/0x1d; adding it is this item's own scope).
+5. **"Morale/VPs" row -- CORRECTED (Task 10 polish round): the previous
+   note in this slot had the CR number AND the address backwards.** Read
+   directly off `re/export/decomp/00492130_combat_DrlDoCombatRule.c`'s own
+   `switch` body this pass (not re-derived from the pre-Task-10 CR enum
+   table by number alone, the mistake that produced the wrong prior
+   reading):
+   - **CR `0x1a`** (`CR_ATTACKER_UPDATE_GLOBAL_MORALE`, case body at line
+     204) calls `FUN_0046a660(...)`, and IS the VP-coupled write --
+     `g_AttackerGlobalMoraleChange += iVar4;` plus the VP-scaled
+     accumulator (`_DAT_005f4e74`/`78`, scaled by `DAT_004ee83c`/`840`
+     percent) in the SAME two lines -- "the literal one coupled quantity"
+     this file's own "Combat-result modal" section names. **But CR `0x1a`
+     is NOT in the dispatched set** -- the "Task 10 dig" section's own
+     instruction-verified grep (both the direct 4-wrapper read and the
+     independent reference-manager cross-check) found only
+     `{1,2,3,0x18,0x1c,0x1d}` ever reached from a live attack. CR `0x1a`/
+     `0x1b` are real, correctly-RE'd, and completely unreachable -- same
+     "confirmed real, not on the live path" pattern as everything else
+     this file's "Task 10 dig" section already flags.
+   - **CR `0x1c`** (`CR_ATTACKER_UPDATE_UNIT_MORALE`, case body at line
+     242) -- the one that actually IS dispatched -- calls a DIFFERENT
+     function, `FUN_00467860(unitIdx)`, and writes ONLY a per-unit morale
+     SCALAR (`g_UnitDataTable[unitIdx].unk_0x4+0x78` = absolute roster
+     `+0x7c`, the `unk_0x4`-relative trap again, translated here). It never
+     touches `g_AttackerGlobalMoraleChange` or either VP-scaled global --
+     no VP relationship at all.
+   Net correction: **no live VP-accumulator write path has actually been
+   found reachable from a real attack** -- the one CR rule that DOES touch
+   VPs (0x1a) is dead on the live path, and the one that IS dispatched
+   (0x1c) doesn't touch VPs. `AttackResult::moraleVpDelta` goes back to a
+   genuine, bounded gap (not "path found, arithmetic untraced") --
+   `combat.h`'s own comment is corrected to match. Separately, CR 0x1c's
+   real per-unit morale write (`FUN_00467860`) is now a NEWLY surfaced,
+   still-unported gap of its own: `BattleUnit` has no `morale` field yet
+   (per-unit morale is a genuinely new mechanic this file hadn't
+   previously scoped, distinct from the dead-pipeline's own morale
+   handling) -- Task 12/13 (whichever surfaces per-unit morale in the UI
+   first) or a follow-up RE pass owns pinning `FUN_00467860`'s own formula.
 6. **Data-source gaps in `attackFirePowerTotal`** (both already cited at
    their own call sites, consolidated here for Task 15's grep): no per-hex
    ELEVATION grid exists in `gamedata/` yet (term4 stays the 1.0 no-op --
