@@ -35,38 +35,6 @@ std::string tierLabel(const SupplyTierOption& o) {
     return label;
 }
 
-// Word-wrap into a fixed-width column -- the same small algorithm
-// shell/notice.cpp's own layout() uses, duplicated here rather than shared
-// (NoticeBox's own version is a private method, not a reusable free
-// function; this widget's panel width also differs). One-line messages
-// (the common case for both this modal's header/prompt) degrade to a
-// single-element vector with no wrapping cost.
-std::vector<std::string> wordWrap(const std::string& text, const FontAtlas& font, int maxWidth) {
-    std::vector<std::string> lines;
-    std::string line, word;
-    auto flushWord = [&]() {
-        if (word.empty()) return;
-        std::string candidate = line.empty() ? word : line + " " + word;
-        if (font.textWidth(candidate) > maxWidth && !line.empty()) {
-            lines.push_back(line);
-            line = word;
-        } else {
-            line = candidate;
-        }
-        word.clear();
-    };
-    for (char c : text) {
-        if (c == ' ') {
-            flushWord();
-        } else {
-            word.push_back(c);
-        }
-    }
-    flushWord();
-    if (!line.empty() || lines.empty()) lines.push_back(line);
-    return lines;
-}
-
 }  // namespace
 
 ResupplyModal::ResupplyModal(int poolAvailable, std::string prompt, std::array<SupplyTierOption, 5> options)
@@ -102,7 +70,7 @@ void ResupplyModal::layout(AppContext& ctx) {
     const int textW = kPanelW - 2 * kPad;
 
     const std::string header = "Supply Points Available = " + std::to_string(poolAvailable_);
-    const std::vector<std::string> promptLines = wordWrap(prompt_, font, textW);
+    const std::vector<std::string> promptLines = wrapText(font, prompt_, textW);
 
     const int lineH = font.height() + 2;
     constexpr int kRadioRowH = 16;
@@ -162,7 +130,7 @@ void ResupplyModal::render(AppContext& ctx, IndexedFramebuffer& fb) {
                  ink);
     ty += lineH + 10;  // kGap
     const int textW = kPanelW - 2 * kPad;
-    for (const std::string& line : wordWrap(prompt_, font, textW)) {
+    for (const std::string& line : wrapText(font, prompt_, textW)) {
         font.drawText(fb, panel_.x + kPad, ty, line, ink);
         ty += lineH;
     }

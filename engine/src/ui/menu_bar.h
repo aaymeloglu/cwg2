@@ -120,7 +120,6 @@ public:
     // still sees them.
     bool handleEvent(const UiEvent&) override;
     void render(IndexedFramebuffer&, const WidgetStyle&, const FontAtlas&) const override;
-    bool isModal() const override { return barVisible_ && openColumn_ >= 0; }
 
     // --- Test seams ---
     const std::vector<MenuColumn>& columns() const { return columns_; }

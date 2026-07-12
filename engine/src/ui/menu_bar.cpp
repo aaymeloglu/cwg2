@@ -339,12 +339,14 @@ void MenuBar::render(IndexedFramebuffer& fb, const WidgetStyle&, const FontAtlas
             const int ax = r.x + r.w - kItemPadR - font.textWidth(e.accel);
             font.drawText(fb, ax, iy, e.accel, ink);
         }
-        // Check tick for a checked, checkable item (a small drawn check in the
-        // left gutter -- no ASCII glyph for it).
+        // Check tick for a checked, checkable item (a small drawn checkmark in
+        // the left gutter -- no ASCII glyph for one). Two short strokes from a
+        // shared vertex at (cx, cy): a 3px down-right stroke then a 5px up-right
+        // stroke, forming the tick's "v".
         if (e.checkable && checked(e.command)) {
             const int cx = r.x + 6, cy = r.y + r.h / 2;
-            for (int k = 0; k < 3; ++k) put(cx + k, cy + k, ink);
-            for (int k = 0; k < 5; ++k) put(cx + 2 + k, cy + 2 - k, ink);
+            for (int k = 0; k < 3; ++k) put(cx + k, cy + k, ink);      // down-right
+            for (int k = 0; k < 5; ++k) put(cx + 2 + k, cy + 2 - k, ink);  // up-right
         }
     }
 }

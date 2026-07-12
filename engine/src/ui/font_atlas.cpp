@@ -151,6 +151,36 @@ void FontAtlas::drawTextPreserve(IndexedFramebuffer& fb, int x, int y,
     }
 }
 
+std::vector<std::string> wrapText(const FontAtlas& font, const std::string& text, int maxWidth) {
+    std::vector<std::string> lines;
+    std::string line, word;
+    auto flushWord = [&]() {
+        if (word.empty()) return;
+        std::string candidate = line.empty() ? word : line + " " + word;
+        if (font.textWidth(candidate) > maxWidth && !line.empty()) {
+            lines.push_back(line);
+            line = word;
+        } else {
+            line = candidate;
+        }
+        word.clear();
+    };
+    for (char c : text) {
+        if (c == '\n') {
+            flushWord();
+            lines.push_back(line);
+            line.clear();
+        } else if (c == ' ') {
+            flushWord();
+        } else {
+            word.push_back(c);
+        }
+    }
+    flushWord();
+    if (!line.empty() || lines.empty()) lines.push_back(line);
+    return lines;
+}
+
 // render_LoadFonts (0049fa20) call sites; see re/notes/fonts.md.
 const FontAtlas::CarveSpec kMenuFontSpec{
     /*primaryCol=*/0,  /*primaryRow=*/0,   /*extCol=*/300, /*extRow=*/8,

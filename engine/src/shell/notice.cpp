@@ -37,36 +37,11 @@ void NoticeBox::layout(AppContext& ctx) {
     laidOut_ = true;
     const FontAtlas& font = *ctx.menuFont;
 
-    // Word-wrap the message into a fixed-width panel interior.
+    // Word-wrap the message into a fixed-width panel interior (the shared
+    // wrapText helper, font_atlas.h).
     constexpr int kPanelW = 360;
     const int textW = kPanelW - 2 * kPad;
-    lines_.clear();
-    std::string line;
-    std::string word;
-    auto flushWord = [&]() {
-        if (word.empty()) return;
-        std::string candidate = line.empty() ? word : line + " " + word;
-        if (font.textWidth(candidate) > textW && !line.empty()) {
-            lines_.push_back(line);
-            line = word;
-        } else {
-            line = candidate;
-        }
-        word.clear();
-    };
-    for (char c : message_) {
-        if (c == '\n') {
-            flushWord();
-            lines_.push_back(line);
-            line.clear();
-        } else if (c == ' ') {
-            flushWord();
-        } else {
-            word.push_back(c);
-        }
-    }
-    flushWord();
-    if (!line.empty() || lines_.empty()) lines_.push_back(line);
+    lines_ = wrapText(font, message_, textW);
 
     // Size and center the panel: message lines + a gap + the OK button.
     const int lineH = linePitch(font);

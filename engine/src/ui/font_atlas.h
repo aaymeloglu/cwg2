@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -98,6 +99,17 @@ private:
     std::vector<uint8_t> sheet_;          // private copy of the source pixels
     std::array<Glyph, 256> glyphs_{};     // indexed by char code
 };
+
+// Word-wraps `text` into lines no wider than `maxWidth` px under
+// font.textWidth (the plain glyph-width sum the shell's modal bodies draw
+// with). Splits on spaces; a '\n' forces a hard break. A single word too wide
+// to fit still gets its own line (never dropped). Always returns at least one
+// line (an empty/whitespace-only string yields one empty line). The ONE wrap
+// algorithm for the shell's modal boxes -- NoticeBox, ConfirmModal and
+// ResupplyModal all route their body/header/prompt text through this rather
+// than each carrying a byte-identical copy (the standing DRY directive; this
+// is the fold the third copy triggered).
+std::vector<std::string> wrapText(const FontAtlas& font, const std::string& text, int maxWidth);
 
 // The two general-purpose text fonts the menu shell uses, from FONTS.LBM
 // (g_FontSheetMain). Values + citations in re/notes/fonts.md.

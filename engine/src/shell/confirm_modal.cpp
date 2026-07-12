@@ -39,26 +39,7 @@ void ConfirmModal::layout(AppContext& ctx) {
 
     constexpr int kPanelW = 360;
     const int textW = kPanelW - 2 * kPad;
-    lines_.clear();
-    std::string line, word;
-    auto flushWord = [&]() {
-        if (word.empty()) return;
-        std::string candidate = line.empty() ? word : line + " " + word;
-        if (font.textWidth(candidate) > textW && !line.empty()) {
-            lines_.push_back(line);
-            line = word;
-        } else {
-            line = candidate;
-        }
-        word.clear();
-    };
-    for (char c : message_) {
-        if (c == '\n') { flushWord(); lines_.push_back(line); line.clear(); }
-        else if (c == ' ') flushWord();
-        else word.push_back(c);
-    }
-    flushWord();
-    if (!line.empty() || lines_.empty()) lines_.push_back(line);
+    lines_ = wrapText(font, message_, textW);  // shared helper, font_atlas.h
 
     const int lineH = linePitch(font);
     constexpr int kBtnW = 72, kBtnH = 22, kGap = 12, kBtnGap = 16;
