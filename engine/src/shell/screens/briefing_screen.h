@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -32,6 +33,18 @@ public:
     void handleEvent(AppContext&, const UiEvent&) override;
     void render(AppContext&, IndexedFramebuffer&) override;
 
+    // Command Tent "objectives report" reuse (Task 13): gameplay.md §4 pins
+    // the tent's "objectives report" hotspot as REUSING this exact briefing
+    // screen mid-battle. When this callback is set, the screen is a READ-ONLY
+    // objectives view: start()/Enter do NOT hand off to Battle (which would
+    // rebuild BattleScreen from this screen's own model COPY and discard live
+    // battle progress), and start/Escape invoke this callback to return to the
+    // Command Tent instead. Default nullptr = the normal pre-battle briefing,
+    // so every existing briefing path/test is unchanged.
+    void setObjectivesReportMode(std::function<void(AppContext&)> onClose) {
+        objectivesOnClose_ = std::move(onClose);
+    }
+
     // --- Test seams ---
     const BattleModel& model() const { return model_; }
     // The word-wrapped .FTD text (ftd.md's raw blob, paragraph-split on '\n'
@@ -56,6 +69,10 @@ private:
 
     BattleModel model_;
     bool started_ = false;
+    // Non-null iff this is the mid-battle Command Tent objectives-report reuse
+    // (setObjectivesReportMode) -- redirects start/Escape back to the tent
+    // instead of the pre-battle Battle handoff.
+    std::function<void(AppContext&)> objectivesOnClose_;
 
     bool artLoaded_ = false;
     IndexedImage backdrop_;  // FULL_A.LBM

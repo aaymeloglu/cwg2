@@ -13,6 +13,8 @@
 #include "rules/battle_state.h"
 #include "shell/music_player.h"
 #include "shell/screen_manager.h"
+#include "shell/screens/briefing_screen.h"
+#include "shell/screens/command_tent_screen.h"
 
 namespace cwg2 {
 
@@ -231,9 +233,112 @@ void BattleScreen::endTurn(AppContext& ctx) {
 }
 
 void BattleScreen::finishEndTurn(AppContext& ctx) {
+    // Stage 6 Task 13: the battle-end check runs on `state` as it stands NOW --
+    // currentSide == the side that just acted, BEFORE endHalf's flip -- exactly
+    // the point turn.h's checkBattleEnd documents (the original evaluates
+    // state_CheckBattleEnd while g_CurrentPlayer is still the ending side). A
+    // decisive result routes to the endgame report instead of advancing.
+    const int totalTurns = battleTurnCount(ctx.paths, model_.set.info);
+    const BattleEndResult end = TurnController::checkBattleEnd(model_.state, totalTurns);
+    if (end.over) {
+        openEndgameReport(ctx, end, totalTurns);
+        return;
+    }
     const EndHalfResult result = TurnController::endHalf(model_.state, unitTypes_);
     hud_.setCurrentSide(model_.state.currentSide);
     beginHalfModalSequence(ctx, result);
+}
+
+ReportInputs BattleScreen::buildReportInputs(ReportMode mode, int totalTurns) const {
+    ReportInputs in;
+    in.mode = mode;
+    in.losses = model_.state.losses;
+    in.vpHexValue = model_.state.vpHexValue;
+    in.vpAccrued = model_.state.vpAccrued;
+    in.turn = model_.state.turn;
+    in.totalTurns = totalTurns;
+    in.side = model_.playerSide;
+    return in;
+}
+
+void BattleScreen::openEndgameReport(AppContext& ctx, const BattleEndResult& end, int totalTurns) {
+    // The turn-efficiency ±1 nudge direction (turn.h's EarlyFinish): an
+    // elimination end favours the survivor; a turn-limit end is not "early".
+    // Keyed off the player's own perspective (winningSide == playerSide).
+    EarlyFinish ef = EarlyFinish::kNotEarly;
+    if (end.reason != BattleEndReason::kTurnLimit)
+        ef = (end.winningSide == model_.playerSide) ? EarlyFinish::kFavorsSide
+                                                    : EarlyFinish::kFavorsEnemy;
+    const BattleGrade grade = computeBattleOutcome(model_.state.vpAccrued, model_.playerSide,
+                                                   model_.state.turn, totalTurns, ef);
+    ReportInputs in = buildReportInputs(ReportMode::kEndgame, totalTurns);
+    in.grade = grade;
+    auto rep = std::make_unique<ReportScreen>(std::move(in));
+    rep->setOnDismiss([](AppContext& c) {
+        if (c.screens) c.screens->requestPhase(GamePhase::MainMenu);
+    });
+    rep->enter(ctx);
+    overlay_ = std::move(rep);
+}
+
+void BattleScreen::openCommandTent(AppContext& ctx) {
+    auto tent = std::make_unique<CommandTentScreen>(model_.playerSide);
+    // Routes DEFER their transition through pendingOverlay_ (applied once the
+    // tent's own handleEvent has returned) -- never reassign overlay_ from
+    // inside a callback the running overlay dispatched.
+    tent->setOnReturn([this](AppContext&) { pendingOverlay_ = OverlayTransition::kClose; });
+    tent->setOnCasualty([this](AppContext&) { pendingOverlay_ = OverlayTransition::kOpenCasualty; });
+    tent->setOnObjectives([this](AppContext&) { pendingOverlay_ = OverlayTransition::kOpenObjectives; });
+    tent->enter(ctx);
+    overlay_ = std::move(tent);
+}
+
+void BattleScreen::openCasualtyReport(AppContext& ctx) {
+    ReportInputs in =
+        buildReportInputs(ReportMode::kMidBattle, battleTurnCount(ctx.paths, model_.set.info));
+    auto rep = std::make_unique<ReportScreen>(std::move(in));
+    // The mid-battle casualty report returns to the Command Tent (gameplay.md
+    // §4: it is reached FROM the tent).
+    rep->setOnDismiss([this](AppContext&) { pendingOverlay_ = OverlayTransition::kOpenTent; });
+    rep->enter(ctx);
+    overlay_ = std::move(rep);
+}
+
+void BattleScreen::openObjectivesReport(AppContext& ctx) {
+    // gameplay.md §4: the tent's "objectives report" REUSES the pre-battle
+    // briefing screen. It gets a COPY of the model (a read-only view) and its
+    // objectives-report mode redirects done/Escape back to the tent rather than
+    // handing off to Battle.
+    auto brief = std::make_unique<BriefingScreen>(model_);
+    brief->setObjectivesReportMode(
+        [this](AppContext&) { pendingOverlay_ = OverlayTransition::kOpenTent; });
+    brief->enter(ctx);
+    overlay_ = std::move(brief);
+}
+
+void BattleScreen::applyOverlayTransition(AppContext& ctx) {
+    const OverlayTransition t = pendingOverlay_;
+    pendingOverlay_ = OverlayTransition::kNone;
+    switch (t) {
+        case OverlayTransition::kNone:
+            return;
+        case OverlayTransition::kClose:
+            // Back to the battle: drop the overlay and restore the battle's
+            // own palette (the overlay installed its backdrop's).
+            overlay_.reset();
+            ctx.palette.setMaster(battlePalette_);
+            ctx.style.resolve(ctx.palette.master());
+            return;
+        case OverlayTransition::kOpenTent:
+            openCommandTent(ctx);
+            return;
+        case OverlayTransition::kOpenCasualty:
+            openCasualtyReport(ctx);
+            return;
+        case OverlayTransition::kOpenObjectives:
+            openObjectivesReport(ctx);
+            return;
+    }
 }
 
 std::string BattleScreen::buildArrivalMessage(const std::vector<ArrivalInfo>& arrivals) const {
@@ -388,6 +493,9 @@ void BattleScreen::enter(AppContext& ctx) {
     // Stage 6 Task 8.5: no resupply modal is open at battle start.
     resupplyModal_.reset();
     pendingResupply_ = PendingResupply::kNone;
+    // Stage 6 Task 13: no overlay open at battle start.
+    overlay_.reset();
+    pendingOverlay_ = OverlayTransition::kNone;
 
     // Screens invariant: resolve against whatever palette the caller left
     // installed BEFORE the risky loads below, so a failure's showNotice()
@@ -406,6 +514,11 @@ void BattleScreen::enter(AppContext& ctx) {
         const IndexedImage bg = loadLbm(ctx.paths.picsDir() / bgName);
         ctx.palette.setMaster(bg.palette);
         ctx.style.resolve(ctx.palette.master());
+        // Stage 6 Task 13: remember the battle's own master palette so
+        // closing a full-screen overlay (Command Tent / report -- each installs
+        // its backdrop's palette) can restore the battle colors without
+        // reloading assets.
+        battlePalette_ = ctx.palette.master();
         // Task 13 fidelity fix: resolved alongside ctx.style, against the
         // same live palette -- see turnModalStyle_'s own citation.
         turnModalStyle_.resolve(ctx.palette.master());
@@ -531,6 +644,16 @@ void BattleScreen::enter(AppContext& ctx) {
 }
 
 void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
+    // Stage 6 Task 13: a mid-battle/endgame overlay swallows every event while
+    // open (the same "modal owns input" contract as turnModal_). Its route
+    // callbacks set pendingOverlay_; applyOverlayTransition runs it AFTER the
+    // overlay's handleEvent returns, so the overlay is never freed mid-method.
+    if (overlay_) {
+        overlay_->handleEvent(ctx, e);
+        applyOverlayTransition(ctx);
+        return;
+    }
+
     if (turnModal_) {
         turnModal_->handleEvent(ctx, e);
         // openNextModal() opens modalQueue_'s next message (the ending-side
@@ -661,6 +784,11 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             input_.issueFormationToggle();
             return;
         }
+        // Stage 6 Task 13: the Command Tent button opens the tent overlay.
+        if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kTentButtonIndex)) {
+            openCommandTent(ctx);
+            return;
+        }
         if (camera_ && e.rightButton && !hudConsumed) {
             input_.handleMapRightClick(e.x, e.y);
             return;
@@ -716,7 +844,7 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
 }
 
 void BattleScreen::update(AppContext&, double dtSeconds) {
-    if (turnModal_ || resupplyModal_ || !camera_) return;
+    if (overlay_ || turnModal_ || resupplyModal_ || !camera_) return;
 
     // Stage 6 Task 8: the move-order camera animation, while one is in
     // flight, takes over from edge-scroll for this frame (a player's mouse
@@ -814,6 +942,12 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
 
     if (turnModal_) turnModal_->render(ctx, fb);
     if (resupplyModal_) resupplyModal_->render(ctx, fb);
+
+    // Stage 6 Task 13: the overlay paints its full-screen backdrop over the
+    // battle (drawn last so it covers everything). ScreenManager still draws
+    // its own notice box on top of this if one is open (e.g. the Armory
+    // deferral notice).
+    if (overlay_) overlay_->render(ctx, fb);
 }
 
 }  // namespace cwg2

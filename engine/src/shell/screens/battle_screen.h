@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <deque>
 #include <memory>
 #include <optional>
@@ -27,6 +28,7 @@
 #include "shell/resupply_modal.h"
 #include "shell/screen.h"
 #include "shell/screens/battle_hud.h"
+#include "shell/screens/report_screen.h"
 #include "shell/screens/battle_screen_input.h"
 #include "ui/wood_style.h"
 
@@ -131,6 +133,9 @@ public:
         input_.recomputeMoveRange();
         return true;
     }
+    // Stage 6 Task 13: a mid-battle/endgame overlay (Command Tent, casualty or
+    // endgame report, objectives briefing) is open over the battle.
+    bool overlayOpen() const { return overlay_ != nullptr; }
     bool resupplyModalOpen() const { return resupplyModal_ != nullptr; }
     const ResupplyModal* resupplyModal() const { return resupplyModal_.get(); }
     // Drives the open resupply modal's own tier selection then confirms
@@ -182,6 +187,31 @@ private:
     // endTurn() when there's nothing to preview (defensive: camera_ unset)
     // and from handleEvent's resupplyModal_ dismiss branch on confirm.
     void finishEndTurn(AppContext& ctx);
+
+    // Stage 6 Task 13: the mid-battle / endgame overlay screens (Command Tent,
+    // casualty report, endgame report, objectives briefing). Owned here rather
+    // than swapped in as a ScreenManager phase precisely so the live
+    // BattleState survives underneath -- every mid-battle route returns to the
+    // tent or the battle; only the endgame report routes onward (to the main
+    // menu). While `overlay_` is set it swallows every event and paints over
+    // the battle. Route callbacks defer their transition through
+    // `pendingOverlay_` (applied AFTER the active overlay's handleEvent
+    // returns) so a callback never reassigns `overlay_` out from under its own
+    // running method.
+    enum class OverlayTransition { kNone, kClose, kOpenTent, kOpenCasualty, kOpenObjectives };
+    void openCommandTent(AppContext& ctx);
+    void openCasualtyReport(AppContext& ctx);
+    void openObjectivesReport(AppContext& ctx);
+    // Battle end (finishEndTurn's checkBattleEnd) -> the endgame report ->
+    // main menu. `end` supplies the win/lose reason for the turn-efficiency
+    // nudge; `totalTurns` is ui_ComputeTotalTurns()'s port.
+    void openEndgameReport(AppContext& ctx, const BattleEndResult& end, int totalTurns);
+    // Assembles the 10-row report's inputs from the live BattleState (the
+    // display-vs-state layering: the screen never reaches into rules/).
+    ReportInputs buildReportInputs(ReportMode mode, int totalTurns) const;
+    // Applies a deferred overlay transition once the active overlay's event
+    // handling has returned.
+    void applyOverlayTransition(AppContext& ctx);
     // Builds the modal sequence for one endHalf() transition, in the order
     // the player sees them: (1) `result.endingSideArrivals`' combined
     // arrival modal, if any -- round-3 spec review: the ending side's own
@@ -383,6 +413,17 @@ private:
     // driven delay this port doesn't wire up yet).
     int mouseX_ = -1, mouseY_ = -1;
     double edgeScrollAccum_ = 0.0;
+
+    // Stage 6 Task 13: the active mid-battle/endgame overlay (nullptr = normal
+    // battle). `pendingOverlay_` is the deferred transition a route callback
+    // requested, applied by applyOverlayTransition() after the overlay's own
+    // handleEvent returns. `battlePalette_` snapshots the battle's master
+    // palette (MAINSCRN/NMAINSCR, set in enter()) so closing an overlay -- which
+    // installs its own full-screen backdrop palette -- restores the battle's
+    // colors without reloading its assets.
+    std::unique_ptr<Screen> overlay_;
+    OverlayTransition pendingOverlay_ = OverlayTransition::kNone;
+    std::array<Color, 256> battlePalette_{};
 };
 
 }  // namespace cwg2

@@ -201,6 +201,12 @@ ScenarioSet makeSet() {
     // own real corpus values (orders.h's own citation), same as
     // orders_test.cpp's fixtures.
     confed.origMen = 100;
+    // Stage 6 Task 13: living strength (men > 0). BattleScreen::finishEndTurn
+    // now runs TurnController::checkBattleEnd before advancing, so a fixture
+    // whose units have men == 0 would read as "both sides eliminated" and end
+    // the battle on the first half. men == origMen is the natural at-start
+    // strength (buildBattleState copies both straight off the roster).
+    confed.men = 100;
     confed.u7 = 82;
     confed.u8 = 85;
     UnitRecord unionUnit;
@@ -213,6 +219,7 @@ ScenarioSet makeSet() {
     unionUnit.orgNodeId = unionOrg.id;
     unionUnit.weaponId = 501;
     unionUnit.origMen = 100;
+    unionUnit.men = 100;  // living strength -- see confed.men's own citation
     unionUnit.u7 = 82;
     unionUnit.u8 = 85;
 
@@ -728,6 +735,7 @@ TEST_CASE("Task 7: a due reinforcement arrives with a combined modal chained aft
     confed.movePoints = 5;
     confed.unitTypeId = 9001;  // "Infantry"
     confed.orgNodeId = confedOrg.id;
+    confed.men = 100;  // living -- else checkBattleEnd ends the battle first (Task 13)
 
     UnitRecord reinforcement;
     reinforcement.id = 2;
@@ -738,6 +746,7 @@ TEST_CASE("Task 7: a due reinforcement arrives with a combined modal chained aft
     reinforcement.movePoints = 5;
     reinforcement.unitTypeId = 9002;  // "Cavalry"
     reinforcement.orgNodeId = unionOrg.id;
+    reinforcement.men = 100;  // living: a pending reinforcement keeps side 1 in the battle (Task 13)
 
     set.roster = resolveTestRoster({confed, reinforcement}, {confedOrg, unionOrg});
     set.placement = buildPlacement(set.roster.units);
@@ -801,6 +810,7 @@ TEST_CASE("Task 7 round 3: a reinforcement due at the ENDING side's own half-end
     confed.movePoints = 5;
     confed.unitTypeId = 9001;  // "Infantry"
     confed.orgNodeId = confedOrg.id;
+    confed.men = 100;  // living -- else checkBattleEnd ends the battle first (Task 13)
 
     UnitRecord unionUnit;
     unionUnit.id = 2;
@@ -810,6 +820,7 @@ TEST_CASE("Task 7 round 3: a reinforcement due at the ENDING side's own half-end
     unionUnit.movePoints = 5;
     unionUnit.unitTypeId = 9001;
     unionUnit.orgNodeId = unionOrg.id;
+    unionUnit.men = 100;  // living (Task 13)
 
     UnitRecord reinforcement;
     reinforcement.id = 3;
@@ -820,6 +831,7 @@ TEST_CASE("Task 7 round 3: a reinforcement due at the ENDING side's own half-end
     reinforcement.movePoints = 5;
     reinforcement.unitTypeId = 9002;  // "Cavalry"
     reinforcement.orgNodeId = confedOrg.id;
+    reinforcement.men = 100;  // living (Task 13)
 
     set.roster = resolveTestRoster({confed, unionUnit, reinforcement}, {confedOrg, unionOrg});
     set.placement = buildPlacement(set.roster.units);
@@ -1306,4 +1318,74 @@ TEST_CASE("corpus: cursor is the sword over the map, the hand over the bottom "
 
     s.handleEvent(h.ctx, UiEvent::mouseMove(320, 60));  // inside the floating minimap rect
     CHECK(h.ctx.cursor->shape() == 0);
+}
+
+// --- Stage 6 Task 13: Command Tent + report overlay wiring -----------------
+
+TEST_CASE("Task 13: the Command Tent button opens the tent overlay") {
+    Harness h;
+    RecordingScreenManager mgr;
+    h.ctx.screens = &mgr;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss opening modal
+    CHECK_FALSE(s.overlayOpen());
+
+    const Rect btn = BattleHud::buttonRect(BattleHud::kTentButtonIndex, /*side=*/0);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+    CHECK(s.overlayOpen());
+    // The battle underneath is paused (its own events are swallowed) but not
+    // torn down -- no phase change was requested.
+    CHECK_FALSE(mgr.lastRequested.has_value());
+}
+
+TEST_CASE("Task 13: Escape out of the Command Tent returns to the battle") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    const Rect btn = BattleHud::buttonRect(BattleHud::kTentButtonIndex, /*side=*/0);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+    REQUIRE(s.overlayOpen());
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // tent "return to game"
+    CHECK_FALSE(s.overlayOpen());
+}
+
+TEST_CASE("Task 13: reaching the turn limit routes to the endgame report, then the main menu") {
+    Harness h;
+    RecordingScreenManager mgr;
+    h.ctx.screens = &mgr;
+    BattleScreen s(makeTestModel());  // living units; Harness TURNTIME.TXT => 2 total turns
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss opening modal (turn 1, side 0)
+
+    // Drive full halves until the battle ends. Each end-turn shows the
+    // bulk-resupply modal first (confirm with Enter); a non-terminal half then
+    // shows the handover modal (dismiss with Enter). The terminal half (Union
+    // ending at turn 2 of 2) opens the endgame report overlay instead.
+    auto endNonTerminalHalf = [&] {
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::T));       // end turn -> bulk-resupply modal
+        REQUIRE(s.resupplyModalOpen());
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));   // confirm resupply -> finishEndTurn
+        REQUIRE_FALSE(s.overlayOpen());
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));   // dismiss the handover modal
+    };
+    endNonTerminalHalf();  // Conf turn1 -> Union turn1
+    endNonTerminalHalf();  // Union turn1 -> Conf turn2
+    endNonTerminalHalf();  // Conf turn2 -> Union turn2
+    REQUIRE(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 2 out of 2");
+
+    // Union ends at turn 2 of 2 -> the battle is over.
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    REQUIRE(s.resupplyModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm resupply -> checkBattleEnd -> over
+    REQUIRE(s.overlayOpen());          // endgame report is up
+    CHECK_FALSE(mgr.lastRequested.has_value());  // not routed yet -- two-stage dismissal
+
+    // Two clicks dismiss the endgame report (gameplay.md §11) -> main menu.
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK_FALSE(mgr.lastRequested.has_value());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK(mgr.lastRequested == GamePhase::MainMenu);
 }

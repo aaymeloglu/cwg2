@@ -218,6 +218,13 @@ void BriefingScreen::clampScroll(const AppContext& ctx) {
 }
 
 void BriefingScreen::start(AppContext& ctx) {
+    // Command Tent objectives-report reuse (Task 13): mid-battle this is a
+    // read-only view -- no pendingBattle handoff (that would rebuild the
+    // battle from this screen's model COPY), just return to the tent.
+    if (objectivesOnClose_) {
+        objectivesOnClose_(ctx);
+        return;
+    }
     if (started_) return;
     started_ = true;
     ctx.pendingBattle = std::make_unique<BattleModel>(std::move(model_));
@@ -227,6 +234,11 @@ void BriefingScreen::start(AppContext& ctx) {
 void BriefingScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     if (e.type == UiEvent::KeyDown) {
         if (e.keycode == UiKey::Escape) {
+            // Objectives-report reuse (Task 13): Escape returns to the tent.
+            if (objectivesOnClose_) {
+                objectivesOnClose_(ctx);
+                return;
+            }
             if (ctx.screens) ctx.screens->requestPhase(ctx.screens->previousPhase());  // = BACK
             return;
         }

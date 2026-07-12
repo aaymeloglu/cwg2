@@ -172,6 +172,17 @@ bool TurnController::isNight(const GameDataPaths& paths, const ScenarioInfo& inf
 bool sideHasLivingUnits(const BattleState& state, int side) {
     for (const BattleUnit& bu : state.units)
         if (bu.side == side && bu.men > 0) return true;
+    // A unit still due to arrive as a reinforcement is NOT eliminated: the
+    // original's roster scan (state_CheckSideHasLivingUnits 004c08b0 -- turn.h,
+    // "a status != 3 unit") walks the FULL roster, so a not-yet-arrived unit
+    // (status != 3) counts as living. Scanning only state.units would let the
+    // battle be declared over while a side still has a reinforcement due --
+    // surfaced by Stage 6 Task 13 wiring checkBattleEnd onto the live end-turn
+    // path (a reinforcement-only side would otherwise read as eliminated the
+    // half before its unit lands). pendingReinforcements is the port's holding
+    // area for exactly those due units (battle_state.h).
+    for (const BattleUnit& bu : state.pendingReinforcements)
+        if (bu.side == side && bu.men > 0) return true;
     return false;
 }
 
