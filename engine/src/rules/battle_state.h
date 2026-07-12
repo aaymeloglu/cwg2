@@ -233,11 +233,14 @@ struct BattleState {
     std::unordered_map<int, int> vpOwner;
 
     // g_SupplyPoolConfederate/g_SupplyPoolUnion (orders.md §3c), indexed by
-    // side. Initial pool value is scenario-sourced; orders.md's own pass
-    // left the exact source column OPEN (only the draw-down mechanism is
-    // pinned) — Task 7/8.5 initializes this from whatever pin lands before
-    // wiring the resupply orders; zero here is a build-time placeholder,
-    // not a claim about the original's starting pool.
+    // side. RESOLVED (Stage 6 dyntrace 2026-07-12, orders.md §9): the
+    // initial value is plain `.SCF`'s own `supply=[Confed,Union]` key
+    // (scf.md's already-parsed `ScenarioInfo::supply`) -- a pristine-turn-1
+    // dump against BULL1 read both globals at exactly 10000/40000, matching
+    // BULL1.SCF's own `supply=10000,40000` verbatim. buildBattleState wires
+    // this from `set.info.supply`; the array default-initializes to {0,0}
+    // only as a defensive fallback for a malformed scenario missing the
+    // key (rules/ never throws on that), not a claim about the original.
     std::array<int, 2> supplyPool{};
 
     LossTotals losses;

@@ -148,7 +148,7 @@ TEST_CASE("corpus: buildBattleState over every scenario -- no throw, counts, sta
     // itself doesn't claim is exhaustive.
     static constexpr int kStatLo = 0, kStatHi = 100;
 
-    size_t buildFailures = 0, countMismatches = 0, statOutOfRange = 0;
+    size_t buildFailures = 0, countMismatches = 0, statOutOfRange = 0, supplyPoolMismatches = 0;
     for (const auto& e : list.entries) {
         INFO(e.manifestPath.string());
         try {
@@ -168,12 +168,16 @@ TEST_CASE("corpus: buildBattleState over every scenario -- no throw, counts, sta
                     ++statOutOfRange;
                 }
             }
-            // supplyPool: orders.md §3c pins the draw-down mechanism but not
-            // an initial-value source column -- buildBattleState leaves it
-            // zero-initialized (battle_state.h's own citation), so the only
-            // corpus-provable fact is that this build-time placeholder never
-            // silently changes.
-            CHECK(st.supplyPool == std::array<int, 2>{0, 0});
+            // supplyPool: RESOLVED (Stage 6 dyntrace 2026-07-12, orders.md
+            // §9/battle_state.h's own citations) -- buildBattleState wires
+            // this straight from the sibling `.SCF`'s own `supply=
+            // [Confed,Union]` key (scf.md's already-parsed
+            // `ScenarioInfo::supply`), so every scenario's pool must match
+            // its own file's value exactly, corpus-wide.
+            if (set.info.supply.size() >= 2) {
+                if (st.supplyPool[0] != set.info.supply[0] || st.supplyPool[1] != set.info.supply[1])
+                    ++supplyPoolMismatches;
+            }
         } catch (const std::exception& ex) {
             INFO(ex.what());
             ++buildFailures;
@@ -182,4 +186,19 @@ TEST_CASE("corpus: buildBattleState over every scenario -- no throw, counts, sta
     CHECK(buildFailures == 0);
     CHECK(countMismatches == 0);
     CHECK(statOutOfRange == 0);
+    CHECK(supplyPoolMismatches == 0);
+}
+
+TEST_CASE("corpus: BULL1's supplyPool matches its own .SCF supply key exactly (10000/40000)",
+         "[corpus]") {
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    const BattleState st = buildBattleState(set);
+    // Stage 6 dyntrace 2026-07-12: a pristine-turn-1 read of
+    // g_SupplyPoolConfederate/g_SupplyPoolUnion against real BULL1 gave
+    // exactly these two values -- the explicit regression pin for the
+    // corpus-wide loop above.
+    CHECK(st.supplyPool == std::array<int, 2>{10000, 40000});
 }

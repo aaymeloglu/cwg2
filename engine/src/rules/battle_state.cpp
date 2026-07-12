@@ -92,6 +92,23 @@ void BattleState::moveUnit(int unitIdx, int toHexId) {
 
 BattleState buildBattleState(const ScenarioSet& set) {
     BattleState st;
+    // g_SupplyPoolConfederate/g_SupplyPoolUnion's own INITIAL value (Stage 6
+    // dyntrace 2026-07-12, re/notes/orders.md §9's own "RESOLVED" update):
+    // a pristine-turn-1 read of both globals against BULL1 gave 10000/40000
+    // -- an EXACT match to BULL1.SCF's own `supply=10000,40000` key
+    // (scf.md's already-documented, already-parsed `ScenarioInfo::supply`,
+    // `[Confed, Union]` per that format's own pinned side convention). The
+    // earlier "BOUNDED search, NOT pinned" draft of this citation compared
+    // against gameplay.md's 2105 capture -- that number is the pool MID-
+    // BATTLE (after real play spent it down via bulk resupply), not the
+    // opening value; a red herring, not a contradiction. `set.info.supply`
+    // is corpus-guaranteed 2 elements (scf.md's own corpus test) but this
+    // degrades to 0/0 rather than throwing if a hand-edited scenario ever
+    // ships fewer -- rules/ never throws on malformed-but-plausible input.
+    if (set.info.supply.size() >= 2) {
+        st.supplyPool[0] = set.info.supply[0];
+        st.supplyPool[1] = set.info.supply[1];
+    }
     const std::vector<UnitRecord>& units = set.roster.units;
     for (size_t i = 0; i < units.size(); ++i) {
         const UnitRecord& u = units[i];

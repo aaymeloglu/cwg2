@@ -835,46 +835,66 @@ returning a single "effective tier," which silently flattened this
 asymmetry; corrected after spec review, both directions now pinned by
 tests (`orders_test.cpp`).
 
-**`supplyPool`'s own INITIAL value — BOUNDED search, NOT pinned, left
-zero-init.** gameplay.md pins BULL1 Confederate's real starting pool at
-2105 (dropping to 1371 after one turn's "Full Supply" bulk choice, both
-citations already in §3c above). A focused search for this value's source:
+**`supplyPool`'s own INITIAL value — RESOLVED (Stage 6 dyntrace
+2026-07-12).** A read-only lldb dyntrace at PRISTINE BULL1 turn 1 (before
+any order was issued) read `g_SupplyPoolConfederate` (`004ec194`) = 10000,
+`g_SupplyPoolUnion` (`004ec198`) = 40000 — an EXACT match to `BULL1.SCF`'s
+own `supply=10000,40000` key, which scf.md already documents and already
+parses as `ScenarioInfo::supply`, `[Confed,Union]`. The pool's own initial
+value is simply the scenario's authored `.SCF` supply pair, no derived
+formula involved. Ported: `buildBattleState` (`rules/battle_state.cpp`)
+wires `st.supplyPool` straight from `set.info.supply`; corpus-verified
+(`corpus_battle_test.cpp`) against all 213 scenarios' own `.SCF` values,
+plus an explicit BULL1 10000/40000 regression pin. The earlier draft of
+this section's own zero-init placeholder (battle_state.h) is gone.
 
-- `BULL1.SCF`'s own `supply=10000,40000` key (scf.md's `[Confed,Union]`
-  convention) does NOT match 2105 directly, under either side order, and
-  no simple scale factor (÷ turn count, ÷ unit count, etc.) reproduces it
-  cleanly either.
+**Search history, preserved for the record** (the first pass's own bounded
+search, before the dyntrace closed it — the reasoning stays useful: it
+explains why the obvious `.SCF` match was initially DISCARDED, and the
+`FUN_00494750` lead is a real, separate finding about the pool's WRITER
+during play, distinct from its INITIAL value):
+
+- The first pass compared `BULL1.SCF`'s own `supply=10000,40000` against
+  gameplay.md's captured "Supply Points Available = 2105" and concluded it
+  didn't match. **That was a red herring, not a contradiction**: 2105 is
+  the pool MID-BATTLE (turn 2, after real play had already spent some of
+  the opening 10000 via ordinary resupply activity — orders.md §3c's own
+  "2105→1371 draw-down" citation was itself always describing an
+  in-progress pool, never claimed to be the opening value). The dyntrace's
+  own pristine-turn-1 read is what settles the ambiguity the first pass
+  couldn't: no order had been issued yet, so 10000/40000 is unambiguously
+  the TRUE opening value, and 2105 sits downstream of it by an amount this
+  note never fully accounted for (some combination of AI-side draws and/or
+  human draws before that specific capture point — not separately isolated,
+  and no longer needed now that the init question itself is closed).
 - Summing candidate per-unit quantities across BULL1's 24 Confederate
-  roster rows (`.UDT` × `WEAPON.TXT` join, by hand): sum of "Full Supply"
+  roster rows (`.UDT` × `WEAPON.TXT` join, by hand) — sum of "Full Supply"
   (212), sum of "Supply Cost" (88), sum of "Weapon Cost" (848), sum of
-  `men` (36637) — none reproduces 2105, alone or with an obvious
-  multiplier.
-- The only function in the exported decomp corpus that WRITES either
-  `g_SupplyPoolConfederate`/`g_SupplyPoolUnion` outside the scenario
+  `men` (36637) — was the first pass's attempt to reproduce 2105 from
+  first principles; moot now the real source is known to be the plain
+  `.SCF` key, not a derived sum, but left here so a future reader doesn't
+  re-walk the same dead ends.
+- **`FUN_00494750` — a real, SEPARATE finding, not about the initial
+  value.** The only function in the exported decomp corpus that WRITES
+  either `g_SupplyPoolConfederate`/`g_SupplyPoolUnion` outside the scenario
   EDITOR (`ui_ScenEditInitNewScenario`/`ui_ScenEditApplySettings`/
-  `FUN_00471310` — all editor-dialog `_atoi` writes, not a battle-open
-  read path) is `FUN_00494750`: it computes `weapon.SupplyCost(+0x6c) *
-  unit.strength * <a param> / weapon.FullSupply(+0x68)` — the EXACT SAME
-  formula shape this task's own `resupplyCostFor` implements — and
-  conditionally ACCUMULATES it into the side's pool. This is a genuinely
-  promising lead (a per-unit "what it would cost to fully resupply this
-  unit" sum, matching the "starting budget sized to the army's own
-  resupply need" hypothesis), but every call site read this pass
-  (`combat_DrlCheckMoraleForRetreat`, `combat_DrlTakeEffectOfBeingShot`,
-  `input_ApplyOrgCaptureCommand`, several more unnamed `FUN_*` sites) is a
-  COMBAT/ORDER-EVENT call, not a scenario-open initialization loop over the
-  whole roster, and reliably mapping each call site's positional decompiler
-  args back to the callee's own `param_3`/`param_4`/`param_5` slots (the
-  gate that decides whether the accumulate branch even fires) needs a
-  register-level disassembly pass, not a decompiler-text read — exceeds
-  this task's own "one focused pass" bound.
-- **Verdict: NOT pinned.** `BattleState::supplyPool` stays zero-initialized
-  (battle_state.h's own pre-existing citation, unchanged); every Task 8.5
-  test/screenshot seeds it explicitly. **T15 flag:** the resupply modal's
-  own dollar figures (both the per-unit and end-turn-bulk ladders) cannot
-  be compared against a real oracle capture end-to-end until this is
-  closed — `FUN_00494750`'s call sites are the named starting point for
-  whoever picks it up next, not a fresh search.
+  `FUN_00471310` — all editor-dialog `_atoi` writes) is `FUN_00494750`: it
+  computes `weapon.SupplyCost(+0x6c) * unit.strength * <a param> /
+  weapon.FullSupply(+0x68)` — the EXACT SAME formula shape this task's own
+  `resupplyCostFor` implements — and conditionally ACCUMULATES it into the
+  side's pool. Every call site read this pass (`combat_DrlCheckMoraleForRetreat`,
+  `combat_DrlTakeEffectOfBeingShot`, `input_ApplyOrgCaptureCommand`, several
+  more unnamed `FUN_*` sites) is a COMBAT/ORDER-EVENT call, not a scenario-
+  open initialization loop — this is the pool's own IN-PLAY WRITER story
+  (how the pool gains/loses points DURING a battle, beyond the resupply-
+  order draw-downs this port already implements), now known to be separate
+  from the (closed) initial-value question. Left OPEN as its own item:
+  whether this port needs to model `FUN_00494750`'s own in-play
+  accumulation (morale/retreat/being-shot side-effects on the pool) is a
+  fidelity question for a future pass, not this task's own scope. Reliably
+  mapping each call site's positional decompiler args back to the callee's
+  own `param_3`/`param_4`/`param_5` slots still needs a register-level
+  disassembly pass, not a decompiler-text read, if anyone picks this up.
 
 **Per-unit dig-in/rest stat effects (Org/Qual/Exp/Hlth/Mor "going up") --
 STILL a bounded dead end, now more precisely bounded.** `FUN_00466a80`/
