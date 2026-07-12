@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <string>
 #include <vector>
 
 #include "gamedata/gamedata_paths.h"
@@ -38,6 +40,25 @@ struct EndHalfResult {
     // Placed by the NEW side's start-half pass, AFTER the flip
     // (004c02d0/ui.tsv:406). Shown AFTER the handover modal.
     std::vector<ArrivalInfo> arrivals;
+};
+
+// Why a battle ended (Stage 6 Task 12), in the exact test PRIORITY
+// state_CheckBattleEnd (004c0750) applies: own-side elimination is checked
+// before the enemy's, and the turn limit only on the second half.
+enum class BattleEndReason {
+    kNotOver,          // battle continues
+    kOwnEliminated,    // the side whose half just ended has no living units
+    kEnemyEliminated,  // that side's opponent has no living units
+    kTurnLimit,        // the turn limit was reached (2nd half, turn == total)
+};
+
+struct BattleEndResult {
+    bool over = false;
+    BattleEndReason reason = BattleEndReason::kNotOver;
+    // The side that WON by elimination (0/1), or -1 for a turn-limit end (no
+    // decisive winner -- the outcome is VP-graded by computeBattleOutcome).
+    // Undefined when `over` is false.
+    int winningSide = -1;
 };
 
 // Advances BattleState by one side-half, porting state_AdvanceTurnLocal's
@@ -91,6 +112,98 @@ public:
     // this one's scope).
     static bool isNight(const GameDataPaths& paths, const ScenarioInfo& info,
                         const BattleState& state);
+
+    // Ports state_CheckBattleEnd (004c0750) -- the end-check on the path the
+    // player-facing END TURN command actually reaches (state.md's "End-check
+    // lane": input_ApplyEndTurnCommand -> state_AdvanceTurnCampaign, gated by
+    // this function). Evaluate it with `state` reflecting the JUST-COMPLETED
+    // half -- state.currentSide == the side that just acted, BEFORE endHalf's
+    // flip -- the same point the original runs it (g_CurrentPlayer is still
+    // the ending side). `totalTurns` is ui_ComputeTotalTurns()'s port,
+    // battleTurnCount(paths, info) (gamedata/turn_schedule.h) -- passed in
+    // rather than recomputed here so rules/ stays paths-free.
+    //
+    // Tests, in the pinned PRIORITY order (state.md, confirmed by reading
+    // 004c0750/004c08b0):
+    //   1. own side (state.currentSide) has no living unit -> over, the enemy
+    //      wins (state_CheckSideHasLivingUnits(g_CurrentPlayer, 1));
+    //   2. the opposing side has no living unit -> over, the current side
+    //      wins (state_CheckSideHasLivingUnits(g_CurrentPlayer, 0));
+    //   3. turn limit: ONLY on the second half -- Confederate opens, so the
+    //      second half is side 1's (state.currentSide == 1, the port's
+    //      g_IsSecondHalfOfTurn==1 analogue) -- AND only when state.turn ==
+    //      totalTurns EXACTLY (the original's early-out is `ui_ComputeTotal
+    //      Turns() != g_CurrentTurn -> return not-over`, i.e. it ends the
+    //      instant the counter equals the total, on that second half) -> over,
+    //      no decisive winner (VP-graded by computeBattleOutcome).
+    // NO VP-threshold / sudden-death early-out exists anywhere in the chain
+    // (state.md: "Explicitly confirmed absent, not merely unfound") -- a VP
+    // lead, however large, never ends the battle by itself; turn_test.cpp
+    // asserts that negatively.
+    static BattleEndResult checkBattleEnd(const BattleState& state, int totalTurns);
 };
+
+// True iff `side` still has at least one living unit -- the port of
+// state_CheckSideHasLivingUnits' (004c08b0) roster scan for a `status != 3`
+// (not-eliminated) unit. Task 10's combat marks a destroyed unit by setting
+// men to 0 and leaving it in state.units (combat.cpp never erases -- its own
+// citation), so `men > 0` is the living test, the direct analogue of the
+// original's eliminated sentinel.
+bool sideHasLivingUnits(const BattleState& state, int side);
+
+// campaign_ComputeBattleOutcome's (00430da0) five outcome tiers, from the
+// graded side's own perspective: tier 1 = that side's biggest win, tier 5 =
+// its biggest loss, tier 3 = a draw.
+enum class OutcomeCategory { kVictory, kDraw, kDefeat };
+
+struct BattleGrade {
+    int tier = 3;  // 1..5
+    OutcomeCategory category = OutcomeCategory::kDraw;
+    // The bare STRINGTABLE label, verbatim (string_15/string_16/string_43):
+    // "Major Victory"/"Minor Victory"/"Draw"/"Minor Defeat"/"Major Defeat".
+    std::string label;
+    // The full sentence per the win/draw/lose template (verbatim ids
+    // 233/234/235/686/687): a Draw -> "A Draw"; a win -> "A <label> for the
+    // {Confederate|Union} player"; a loss -> "The {Confederacy|Union} has
+    // suffered a <label>". side 0/tier 5 reproduces gameplay.md's live-pinned
+    // "The Confederacy has suffered a Major Defeat".
+    std::string headline;
+};
+
+// The early-finish (turn-efficiency) ±1 tier nudge campaign_ComputeBattleOutcome
+// applies. The ORIGINAL derives the DIRECTION from two FUN_00475680 calls
+// whose integer side arguments Ghidra could not recover (the decompile shows
+// them as denormal-double stack writes; FUN_00475680 itself is a trivial
+// "does side X have any roster unit" scan, 00475680 -- pinning its two args
+// to the instruction level is a bounded T15 item). What IS pinned: the nudge
+// fires only when the battle finished early (g_CurrentTurn < totalTurns - 1)
+// and shifts the graded side's tier by exactly one step, clamped [1,5]. This
+// enum lets the CALLER -- which knows WHY the battle ended (an early enemy
+// elimination favours the survivor) -- supply the direction explicitly rather
+// than this port inventing FUN_00475680's arguments.
+enum class EarlyFinish { kNotEarly, kFavorsSide, kFavorsEnemy };
+
+// Ports campaign_ComputeBattleOutcome's (00430da0) grading arithmetic for
+// `side` (0=Confederate, 1=Union). Raw-PE-verified thresholds (turn.cpp):
+//   ownVp   = max(vpBySide[side],   1)   // the original's floor-of-1 clamp
+//   enemyVp = max(vpBySide[1-side], 1)
+//   ratio   = ownVp / enemyVp            // NOT own/total -- see turn.cpp
+//   tier    = 1 if ratio >  4.0          // _DAT_004ea0e0
+//             2 if ratio >  2.0          // _DAT_004ea0e8
+//             3 if ratio >= 0.5          // _DAT_004ea0f0  (draw band)
+//             4 if ratio >= 0.25         // _DAT_004ea0f8
+//             5 otherwise
+//   then the EarlyFinish ±1 nudge (clamped [1,5]) when currentTurn <
+//   totalTurns - 1.
+// side==0 reproduces the original function BIT-FOR-BIT (it reads
+// g_BattleVpBySide[0]/[1] directly); side==1 gives the mirror outcome the
+// original's DISPLAY layer derives for the Union player -- the thresholds are
+// symmetric (4.0 == 1/0.25, 2.0 == 1/0.5), so grading Union/Confederate is
+// exactly grading Confederate/Union inverted. This ports ONLY
+// campaign_ComputeBattleOutcome (Task 4's explicit ruling); the finer
+// "Tactical Victory"/"Strategic Victory" labels belong to the separate,
+// un-ported state_ShowBattleResultScreen backdrop-picker (state.md).
+BattleGrade computeBattleOutcome(const std::array<int, 2>& vpBySide, int side, int currentTurn,
+                                   int totalTurns, EarlyFinish earlyFinish);
 
 }  // namespace cwg2

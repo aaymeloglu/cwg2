@@ -1,5 +1,6 @@
 #include "rules/turn.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "gamedata/turn_schedule.h"
@@ -166,6 +167,99 @@ EndHalfResult TurnController::endHalf(BattleState& state, const SpreadTable& uni
 bool TurnController::isNight(const GameDataPaths& paths, const ScenarioInfo& info,
                              const BattleState& state) {
     return turnScheduleIsNight(paths, turnScheduleIndex(paths, info, state.turn));
+}
+
+bool sideHasLivingUnits(const BattleState& state, int side) {
+    for (const BattleUnit& bu : state.units)
+        if (bu.side == side && bu.men > 0) return true;
+    return false;
+}
+
+BattleEndResult TurnController::checkBattleEnd(const BattleState& state, int totalTurns) {
+    const int own = state.currentSide;
+    const int enemy = 1 - own;
+
+    // 1. own side eliminated -> the enemy wins (state_CheckSideHasLivingUnits
+    //    (g_CurrentPlayer, 1) first, per 004c0750's own ordering).
+    if (!sideHasLivingUnits(state, own)) return {true, BattleEndReason::kOwnEliminated, enemy};
+    // 2. opposing side eliminated -> the current side wins.
+    if (!sideHasLivingUnits(state, enemy)) return {true, BattleEndReason::kEnemyEliminated, own};
+    // 3. turn limit -- second half only (Confederate opens, so the second
+    //    half is side 1's) AND turn == total exactly (the original's `!=`
+    //    early-out). No decisive winner: the outcome is VP-graded.
+    if (own == 1 && state.turn == totalTurns)
+        return {true, BattleEndReason::kTurnLimit, -1};
+
+    return {};  // over=false: NO VP-sudden-death path exists (state.md).
+}
+
+namespace {
+
+// campaign_ComputeBattleOutcome's four VP-ratio thresholds, raw-PE-verified
+// (Stage 6 Task 12: a scratch PE-header parser read the 8-byte little-endian
+// double at each RVA directly from gamefiles/WIN95/Cwg2.exe -- the same
+// raw-PE method combat.md's Task 9 constants audit used, uncommitted per
+// convention; bytes recorded beside each value). These are own-VP/enemy-VP
+// ratio cut points, NOT own/total: 4.0 and 2.0 exceed 1 and would be
+// unreachable for an own/total SHARE -- confirming the denominator the
+// decompile divides by (DAT_007d0fb4) is g_BattleVpBySide[1] (the enemy
+// side's VP, +4 from g_BattleVpBySide[0]), NOT the separate "g_BattleVpTotal"
+// its globals.d/campaign.tsv row tentatively named. See state.md's Task 12
+// note for the correction.
+constexpr double kOutcomeRatioT1 = 4.0;   // _DAT_004ea0e0  00 00 00 00 00 00 10 40
+constexpr double kOutcomeRatioT2 = 2.0;   // _DAT_004ea0e8  00 00 00 00 00 00 00 40
+constexpr double kOutcomeRatioT3 = 0.5;   // _DAT_004ea0f0  00 00 00 00 00 00 e0 3f
+constexpr double kOutcomeRatioT4 = 0.25;  // _DAT_004ea0f8  00 00 00 00 00 00 d0 3f
+
+}  // namespace
+
+BattleGrade computeBattleOutcome(const std::array<int, 2>& vpBySide, int side, int currentTurn,
+                                   int totalTurns, EarlyFinish earlyFinish) {
+    const int ownVp = std::max(vpBySide[size_t(side)], 1);        // floor-of-1 clamp
+    const int enemyVp = std::max(vpBySide[size_t(1 - side)], 1);  // (both, per 00430da0)
+    const double ratio = double(ownVp) / double(enemyVp);         // double, not x87 float10
+                                                                  // (Andy-accepted deviation)
+
+    // The exact nested-branch boundaries: `<=` on the two upper thresholds
+    // (a ratio EQUAL to 4.0/2.0 falls into the lower tier), `<` on the two
+    // lower ones (a ratio equal to 0.5/0.25 stays in the higher tier) --
+    // read straight off 00430da0's `<=`/`<` operator mix.
+    int tier;
+    if (ratio > kOutcomeRatioT1) tier = 1;
+    else if (ratio > kOutcomeRatioT2) tier = 2;
+    else if (ratio >= kOutcomeRatioT3) tier = 3;
+    else if (ratio >= kOutcomeRatioT4) tier = 4;
+    else tier = 5;
+
+    // Early-finish ±1 nudge, gated on the original's `g_CurrentTurn <
+    // totalTurns - 1` (see EarlyFinish's citation for why the DIRECTION is a
+    // caller input, not FUN_00475680 re-derived here).
+    if (currentTurn < totalTurns - 1) {
+        if (earlyFinish == EarlyFinish::kFavorsSide) tier = std::max(1, tier - 1);
+        else if (earlyFinish == EarlyFinish::kFavorsEnemy) tier = std::min(5, tier + 1);
+    }
+
+    BattleGrade out;
+    out.tier = tier;
+    switch (tier) {
+        case 1: out.category = OutcomeCategory::kVictory; out.label = "Major Victory"; break;
+        case 2: out.category = OutcomeCategory::kVictory; out.label = "Minor Victory"; break;
+        case 3: out.category = OutcomeCategory::kDraw;    out.label = "Draw"; break;
+        case 4: out.category = OutcomeCategory::kDefeat;  out.label = "Minor Defeat"; break;
+        default: out.category = OutcomeCategory::kDefeat; out.label = "Major Defeat"; break;
+    }
+
+    // Verbatim STRINGTABLE templates (string_15 ids 233/234/235, string_43
+    // ids 686/687). side 1 == Union.
+    const bool isUnion = (side == 1);
+    if (out.category == OutcomeCategory::kDraw) {
+        out.headline = "A Draw";
+    } else if (out.category == OutcomeCategory::kVictory) {
+        out.headline = "A " + out.label + (isUnion ? " for the Union player" : " for the Confederate player");
+    } else {
+        out.headline = (isUnion ? "The Union has suffered a " : "The Confederacy has suffered a ") + out.label;
+    }
+    return out;
 }
 
 }  // namespace cwg2

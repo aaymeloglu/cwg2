@@ -295,3 +295,166 @@ TEST_CASE("TurnController::isNight reuses turn_schedule's turn->index rotation")
     st.turn = 3;
     CHECK_FALSE(TurnController::isNight(paths, info, st));  // index (1+2)%3=0: day, wraps
 }
+
+// ---- Stage 6 Task 12: end conditions (state_CheckBattleEnd port) ----
+
+namespace {
+
+// Two placed units, one per side (ids/hexes distinct) -- the minimal state
+// checkBattleEnd's living-unit scan needs.
+BattleState twoSideState(const SpreadTable& unitTypes) {
+    ScenarioSet set = makeSet({makeUnit(1000, /*side=*/0, /*hexId=*/100, 0, 9001),
+                               makeUnit(2000, /*side=*/1, /*hexId=*/200, 0, 9002)},
+                              unitTypes);
+    return buildBattleState(set);
+}
+
+}  // namespace
+
+TEST_CASE("checkBattleEnd: own side eliminated is tested first -> over, enemy wins") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    BattleState st = twoSideState(unitTypes);
+    st.currentSide = 0;
+    st.units[0].men = 0;  // Confederate (the side whose half is ending) wiped out
+
+    const BattleEndResult r = TurnController::checkBattleEnd(st, /*totalTurns=*/48);
+    CHECK(r.over);
+    CHECK(r.reason == BattleEndReason::kOwnEliminated);
+    CHECK(r.winningSide == 1);
+}
+
+TEST_CASE("checkBattleEnd: own-elimination outranks enemy-elimination when both sides are wiped") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    BattleState st = twoSideState(unitTypes);
+    st.currentSide = 0;
+    st.units[0].men = 0;
+    st.units[1].men = 0;
+    const BattleEndResult r = TurnController::checkBattleEnd(st, 48);
+    CHECK(r.reason == BattleEndReason::kOwnEliminated);  // own checked before enemy
+}
+
+TEST_CASE("checkBattleEnd: enemy eliminated -> over, current side wins") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    BattleState st = twoSideState(unitTypes);
+    st.currentSide = 0;
+    st.units[1].men = 0;  // Union wiped out, Confederate alive
+
+    const BattleEndResult r = TurnController::checkBattleEnd(st, 48);
+    CHECK(r.over);
+    CHECK(r.reason == BattleEndReason::kEnemyEliminated);
+    CHECK(r.winningSide == 0);
+}
+
+TEST_CASE("checkBattleEnd: turn limit fires ONLY on the second half at turn == total exactly") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    BattleState st = twoSideState(unitTypes);  // both sides alive throughout
+
+    // First half (Confederate opens = side 0) never turn-limits, even at the
+    // last turn -- the original gates on g_IsSecondHalfOfTurn == 1.
+    st.currentSide = 0;
+    st.turn = 48;
+    CHECK_FALSE(TurnController::checkBattleEnd(st, 48).over);
+
+    // Second half, but not yet the final turn.
+    st.currentSide = 1;
+    st.turn = 47;
+    CHECK_FALSE(TurnController::checkBattleEnd(st, 48).over);
+
+    // Second half AND turn == total -> over, no decisive winner (VP-graded).
+    st.currentSide = 1;
+    st.turn = 48;
+    const BattleEndResult r = TurnController::checkBattleEnd(st, 48);
+    CHECK(r.over);
+    CHECK(r.reason == BattleEndReason::kTurnLimit);
+    CHECK(r.winningSide == -1);
+
+    // Faithful to the original's exact `!=` early-out (over only when EQUAL):
+    // overshooting the total does not fire it. Harmless in normal play, where
+    // the check runs every half so turn == total always lands exactly.
+    st.turn = 49;
+    CHECK_FALSE(TurnController::checkBattleEnd(st, 48).over);
+}
+
+TEST_CASE("checkBattleEnd: a huge VP lead never ends the battle (NO VP sudden-death)") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    BattleState st = twoSideState(unitTypes);  // both alive, turn 1
+    st.vpAccrued = {9999, 0};
+    st.vpHexValue = {9999, 0};
+    CHECK_FALSE(TurnController::checkBattleEnd(st, 48).over);
+}
+
+// ---- Stage 6 Task 12: victory grading (campaign_ComputeBattleOutcome port) ----
+
+TEST_CASE("computeBattleOutcome: the five tiers by Confederate/Union VP ratio") {
+    // side 0 (Confederate): ratio = confVp / unionVp, no early finish.
+    auto grade = [](int conf, int un) {
+        return computeBattleOutcome({conf, un}, /*side=*/0, /*currentTurn=*/48, /*totalTurns=*/48,
+                                    EarlyFinish::kNotEarly);
+    };
+    CHECK(grade(100, 10).tier == 1);   // 10.0  > 4.0
+    CHECK(grade(100, 40).tier == 2);   // 2.5   > 2.0
+    CHECK(grade(100, 100).tier == 3);  // 1.0   draw band
+    CHECK(grade(100, 300).tier == 4);  // 0.333 in [0.25,0.5)
+    CHECK(grade(10, 100).tier == 5);   // 0.1   < 0.25
+
+    CHECK(grade(100, 10).label == "Major Victory");
+    CHECK(grade(100, 40).label == "Minor Victory");
+    CHECK(grade(100, 100).label == "Draw");
+    CHECK(grade(100, 300).label == "Minor Defeat");
+    CHECK(grade(10, 100).label == "Major Defeat");
+}
+
+TEST_CASE("computeBattleOutcome: exact threshold boundaries (draw band [0.5,2.0] inclusive)") {
+    auto tier = [](int conf, int un) {
+        return computeBattleOutcome({conf, un}, 0, 48, 48, EarlyFinish::kNotEarly).tier;
+    };
+    CHECK(tier(40, 10) == 2);  // ratio 4.0 exactly -> NOT > 4.0, > 2.0 -> tier 2
+    CHECK(tier(20, 10) == 3);  // ratio 2.0 exactly -> NOT > 2.0, >= 0.5 -> tier 3 (draw)
+    CHECK(tier(10, 20) == 3);  // ratio 0.5 exactly -> >= 0.5 -> tier 3 (draw)
+    CHECK(tier(5, 20) == 4);   // ratio 0.25 exactly -> < 0.5, >= 0.25 -> tier 4
+}
+
+TEST_CASE("computeBattleOutcome: the VP floor-of-1 clamp (0 VP each -> draw, not a divide-by-zero)") {
+    const BattleGrade o = computeBattleOutcome({0, 0}, 0, 48, 48, EarlyFinish::kNotEarly);
+    CHECK(o.tier == 3);  // max(0,1)/max(0,1) == 1.0
+    CHECK(o.category == OutcomeCategory::kDraw);
+}
+
+TEST_CASE("computeBattleOutcome: verbatim headlines incl. the live-pinned Confederate Major Defeat") {
+    // side 0, ratio 0.1 -> tier 5 -> the exact string gameplay.md captured.
+    CHECK(computeBattleOutcome({10, 100}, 0, 48, 48, EarlyFinish::kNotEarly).headline ==
+          "The Confederacy has suffered a Major Defeat");
+    // A Confederate win uses the "A %s for the ... player" template.
+    CHECK(computeBattleOutcome({100, 10}, 0, 48, 48, EarlyFinish::kNotEarly).headline ==
+          "A Major Victory for the Confederate player");
+    // A draw is its own template (id 233).
+    CHECK(computeBattleOutcome({100, 100}, 0, 48, 48, EarlyFinish::kNotEarly).headline == "A Draw");
+}
+
+TEST_CASE("computeBattleOutcome: side 1 (Union) is the exact mirror of side 0") {
+    // The same battle (Confederate 10, Union 100) is a Major Defeat for the
+    // Confederate and a Major Victory for the Union -- symmetric thresholds.
+    const BattleGrade confed = computeBattleOutcome({10, 100}, 0, 48, 48, EarlyFinish::kNotEarly);
+    const BattleGrade unionO = computeBattleOutcome({10, 100}, 1, 48, 48, EarlyFinish::kNotEarly);
+    CHECK(confed.tier == 5);
+    CHECK(unionO.tier == 1);
+    CHECK(unionO.headline == "A Major Victory for the Union player");
+    // And a Union major defeat prints the Union template (id 687).
+    CHECK(computeBattleOutcome({100, 10}, 1, 48, 48, EarlyFinish::kNotEarly).headline ==
+          "The Union has suffered a Major Defeat");
+}
+
+TEST_CASE("computeBattleOutcome: the early-finish +/-1 nudge, gated and clamped") {
+    // Base: ratio 2.5 -> tier 2, finished early (turn 5 of 48).
+    CHECK(computeBattleOutcome({100, 40}, 0, 5, 48, EarlyFinish::kFavorsSide).tier == 1);   // improves
+    CHECK(computeBattleOutcome({100, 40}, 0, 5, 48, EarlyFinish::kFavorsEnemy).tier == 3);  // worsens
+    CHECK(computeBattleOutcome({100, 40}, 0, 5, 48, EarlyFinish::kNotEarly).tier == 2);     // no change
+
+    // Gate: NOT early (turn 47 of 48; 47 < 47 is false) -> no nudge applied.
+    CHECK(computeBattleOutcome({100, 40}, 0, 47, 48, EarlyFinish::kFavorsSide).tier == 2);
+
+    // Clamp: a tier-1 outcome favoured further stays 1; a tier-5 outcome
+    // worsened further stays 5.
+    CHECK(computeBattleOutcome({100, 10}, 0, 5, 48, EarlyFinish::kFavorsSide).tier == 1);
+    CHECK(computeBattleOutcome({10, 100}, 0, 5, 48, EarlyFinish::kFavorsEnemy).tier == 5);
+}
