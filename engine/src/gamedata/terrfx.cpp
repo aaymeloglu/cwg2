@@ -41,6 +41,8 @@ TerrFxTable parseTerrFx(const uint8_t* data, size_t size, const std::string& nam
     const int formCol = findColumn(t, "Form");
     const int digInCol = findColumn(t, "Dig In?");
     const int restCol = findColumn(t, "Rest");
+    const int coverPreparedCol = findColumn(t, "Prepared");
+    const int coverNaturalCol = findColumn(t, "Natural");
 
     TerrFxTable out;
     for (size_t r = 0; r < t.rows.size(); ++r) {
@@ -55,6 +57,8 @@ TerrFxTable parseTerrFx(const uint8_t* data, size_t size, const std::string& nam
         row.form = cellIntAt(t, int(r), formCol, 0);
         row.digIn = cellIntAt(t, int(r), digInCol, 0);
         row.rest = cellIntAt(t, int(r), restCol, 0);
+        row.coverPrepared = cellIntAt(t, int(r), coverPreparedCol, 0);
+        row.coverNatural = cellIntAt(t, int(r), coverNaturalCol, 0);
 
         const int64_t key = packKey(row.id, row.unitClass, row.formation);
         // First row wins on a duplicate triple (tileinfo.cpp's own

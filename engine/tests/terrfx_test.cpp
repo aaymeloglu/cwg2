@@ -46,6 +46,18 @@ TEST_CASE("parseTerrFx reads Form/Dig In?/Rest -- Task 8.5's formation/dig-in/re
     CHECK(t.rows[2].form == 3);
 }
 
+TEST_CASE("parseTerrFx reads Prepared/Natural -- Task 9's casualty-formula cover source") {
+    const TerrFxTable t =
+        parseTerrFx(reinterpret_cast<const uint8_t*>(kMini.data()), kMini.size(), "TERRFX.TXT");
+    REQUIRE(t.rows.size() == 3);
+    // Grass, class 1, formation 0 (Infantry, Column): Prepared=0, Natural=-1.
+    CHECK(t.rows[0].coverPrepared == 0);
+    CHECK(t.rows[0].coverNatural == -1);
+    // Grass, class 1, formation 1 (Infantry, Line): Prepared=2, Natural=0.
+    CHECK(t.rows[1].coverPrepared == 2);
+    CHECK(t.rows[1].coverNatural == 0);
+}
+
 TEST_CASE("TerrFxTable::find resolves the (id,class,formation) triple, misses cleanly") {
     const TerrFxTable t =
         parseTerrFx(reinterpret_cast<const uint8_t*>(kMini.data()), kMini.size(), "TERRFX.TXT");

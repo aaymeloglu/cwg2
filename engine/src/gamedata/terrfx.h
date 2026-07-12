@@ -63,6 +63,24 @@ struct TerrFxRow {
     int form = 0;           // col 7 "Form" -- formation-toggle MP cost (Task 8.5)
     int digIn = 0;           // col 10 "Dig In?" -- dig-in legality gate, 0/1 (Task 8.5)
     int rest = 0;             // col 11 "Rest" -- rest legality gate, 0/1 (Task 8.5)
+    // col 12 "Prepared" / col 13 "Natural" -- the casualty formula's `cover`
+    // operand (combat.md's Casualty formula section): the SAME +0x10-stride
+    // dword-per-column pattern that placed Move/Form/DigIn/Rest continues
+    // past Rest's own +0x24 -- `state_BuildTerrainEffects`'s result struct
+    // reads +0x28 (Prepared)/+0x2c (Natural) for cover, confirmed by reading
+    // the DRL firepower-variant twin `FUN_00468eb0` (Stage 6 Task 9's own
+    // DRL-twin verification pass) directly: `dugInFlags!=0` selects +0x28
+    // else +0x2c, matching this header's own column ORDER (Prepared then
+    // Natural) exactly. This SUPERSEDES combat.md's older Combat.c-side
+    // reading of cover via a `g_UnitDbTable`/UNITTYPE-record lookup
+    // (`FUN_00486870`+0x27/+0x2e) -- that reading belongs to the dead
+    // Combat.c engine (combat.md's "Dyntrace 2026-07-11" verdict); the live
+    // DRL engine reads cover from TERRFX.TXT via this SAME terrain-effects
+    // machinery `moveCost`/`applyFormationToggle` already use, not from
+    // UNITTYPE.TXT at all -- a genuinely different (and simpler) source
+    // table than the pre-dyntrace notes assumed.
+    int coverPrepared = 0;  // col 12 "Prepared"
+    int coverNatural = 0;   // col 13 "Natural"
 };
 
 class TerrFxTable {
