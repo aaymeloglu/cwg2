@@ -1622,7 +1622,12 @@ previously-uncharacterized function pair** per defender:
   distinct addresses from the Dyntrace/Task-3-pinned per-side battle totals
   (`_DAT_005e1754`/`005f413c`/`005e1758`/`005f4140`) — relationship between
   the two NOT reconciled this pass (possibly set-2's real writer, possibly a
-  third bookkeeping set; needs a dyntrace or further static trace). No
+  third bookkeeping set; needs a dyntrace or further static trace) —
+  **RESOLVED** two paragraphs below, "Which casualty accumulators does a
+  live, reachable consumer actually read?": `DAT_007d0f70`/`78` (named
+  `g_BattlePendingLossesBySide`/`WoundedBySide`) ARE the live pair,
+  confirmed by `campaign_ComputeBattleOutcome`'s own read; the OLD set is
+  dead-pipeline-only. No
   6-way randomized killed/wounded split roll — this split looks
   deterministic (`menKilled * constant`, no `_rand` call in this function
   either).
