@@ -231,13 +231,15 @@ TEST_CASE("corpus: BULL1 scripted battle determinism -- move+attack+end-turn x2 
     //
     // What this test is NOT: an oracle-verified-fidelity claim. The exact
     // CASUALTY MAGNITUDES asserted below flow through combat.md's own
-    // "Task 15 fidelity backlog" items 1/2/5 -- the firePower/severity
+    // "Task 15 fidelity backlog" items 1/2/3/6 -- the firePower/severity
     // gate conditions ported always-on (an explicit, flagged GUESS, not a
     // confirmed reading -- team-lead's own correction: swapping "assume
     // RNG-free" for "assume every gate fires" was the wrong lesson to draw
-    // from the RNG-seam fix), the return-fire round's cover gate defaulting
-    // to Natural (same un-widened-thread gap), and the elevation/defense-
-    // count data-source gaps (both evaluate to their documented 1.0 no-op).
+    // from the RNG-seam fix), the weaponTypeFlag PRIORITY polarity risk
+    // (item 2 -- could invert the melee/long-range casualty multiplier),
+    // the return-fire round's cover gate defaulting to Natural (same
+    // un-widened-thread gap), and the elevation/defense-count data-source
+    // gaps (both evaluate to their documented 1.0 no-op).
     // If a future pass resolves any of these, the numbers below WILL move
     // -- that is progress, not a regression, and this test's own comment
     // should be updated alongside whatever commit does it. Andy's Task 15

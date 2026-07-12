@@ -306,9 +306,18 @@ double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx
     double severity = local10 * scale * (severity1 * 0.0001);
 
     // weaponTypeFlag: derived from the attacker's own Range column, matching
-    // the dispatch-key family this same value already selects among (0=
-    // melee, 1=medium, 2=long-range/artillery) -- combat.md's real caller-
-    // supplied param wasn't traced to its own exact source this pass.
+    // the dispatch-key family this same value already selects among.
+    // *** PRIORITY POLARITY RISK -- combat.md's own "Task 15 fidelity
+    // backlog" item 2, own prominent line, team-lead's review item. ***
+    // This port maps melee->0/medium->1/long->2 (the wrapper-SELECTION
+    // order), but the dispatch-key section's own wrapper-SUBTYPE encoding
+    // is long->0/medium->1/melee->2 -- the OPPOSITE polarity. If
+    // attackSeverity's real param_4 is that subtype value (not independently
+    // confirmed either way), the *1.25/*1.5 multipliers below are INVERTED
+    // (melee gets the long-range bonus and vice versa), materially changing
+    // casualty magnitudes for every melee and long-range attack. This is a
+    // raw-disasm-call-site or dyntrace item, not resolvable from the
+    // decompile alone -- do not treat this mapping as settled.
     const int weaponTypeFlag = attackerRange <= 0 ? 0 : (attackerRange == 1 ? 1 : 2);
     if (weaponTypeFlag == 1) severity *= 1.25;
     if (weaponTypeFlag == 2) severity *= 1.5;
@@ -321,16 +330,26 @@ double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx
 }
 
 CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double severity, bool isAttackerRole,
-                                     int* roleCasualties, int arrivalHexOrSentinel, bool rearAttack, Rng& rng) {
+                                     int* roleCasualties, int arrivalHexOrSentinel, bool rearAttack,
+                                     const SpreadTable& unitTypes, Rng& rng) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
     const int strength = organizationStrength(unit.stat7, unit.stat8, unit.origMen);
     int menKilled = roundHalfAway(strength * severity);
     if (menKilled == 0 && strength > 1) menKilled = 1;
+    // Intentional deviation: clamps menKilled to the unit's OWN remaining
+    // strength before both the role accumulator and the killed/wounded
+    // split below use it -- the pinned pseudocode doesn't spell out this
+    // clamp explicitly, but without it a near-destroyed unit (fewer men
+    // left than the formula's raw output) would report/accumulate more
+    // casualties than it actually has, and `unit.men -= menKilled` below
+    // would need its own separate floor-at-0 anyway. Differs from the
+    // literal spec only in this edge case (multi-hit-in-one-attack or a
+    // unit already reduced near zero), never in the common case.
     menKilled = std::min(menKilled, unit.men);
 
     if (roleCasualties) *roleCasualties += menKilled;
     unit.men = std::max(0, unit.men - menKilled);
-    if (isAttackerRole) state.losses.wounded[0] += 0;  // no-op, keeps role param used for readability at call sites
+    (void)isAttackerRole;  // kept for call-site readability/symmetry with the role-flag idiom elsewhere in this file
 
     const int killed = roundHalfAway(menKilled * 0.333333);
     const int wounded = roundHalfAway(menKilled * 0.666667);
@@ -339,8 +358,19 @@ CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double sev
 
     CasualtyResult result;
     result.menKilled = menKilled;
+    // Intentional deviation: gated on `menKilled > 0` in addition to the
+    // pinned `arrivalHexOrSentinel` check -- the original always calls
+    // combat_DrlRollLeaderCasualty when the sentinel gate passes, rolling
+    // even a zero-severity hit's own (tiny but nonzero) wound chance; this
+    // port skips the roll entirely when the hit did no damage at all, an
+    // RNG-call-count difference that doesn't change any OUTCOME a test can
+    // observe (a zero-casualty "attack" rolling a near-impossible leader
+    // wound isn't behaviorally distinguishable from not rolling), but
+    // DOES consume one fewer Rng draw than the original at that exact
+    // input -- flagged for anyone cross-referencing RNG call counts against
+    // a live trace.
     if ((arrivalHexOrSentinel == 0 || arrivalHexOrSentinel == 99999) && menKilled > 0) {
-        const LeaderCasualtyOutcome outcome = rollLeaderCasualty(state, unitIdx, severity, rearAttack, rng);
+        const LeaderCasualtyOutcome outcome = rollLeaderCasualty(state, unitIdx, severity, rearAttack, unitTypes, rng);
         result.leaderRolled = outcome.rolled;
         result.leaderReplaced = outcome.replaced;
     }
@@ -370,7 +400,7 @@ bool selectAndReplaceLeader(BattleState& state, int unitIdx) {
 }
 
 LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double severity, bool rearAttack,
-                                         Rng& rng) {
+                                         const SpreadTable& unitTypes, Rng& rng) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
     LeaderCasualtyOutcome outcome;
     if (unit.leaderIdx < 0 || size_t(unit.leaderIdx) >= state.leaders.size()) return outcome;
@@ -378,13 +408,11 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
     const int strength = organizationStrength(unit.stat7, unit.stat8, unit.origMen);
     double pctWound = (strength * 3.0 + 1500.0) * (1.0 / 6000.0) * severity;
     if (rearAttack) pctWound += 0.05;
-    // class==4 (HQ) halves the chance -- combat.md's own citation.
-    if (unit.unitTypeIdx >= 0) {
-        // unitClassOf needs a SpreadTable; rollLeaderCasualty's own signature
-        // (combat.h) deliberately doesn't take one -- the HQ halving is a
-        // precision refinement this port defers rather than adds a table
-        // param this deep in the call chain for one conditional; flagged.
-    }
+    // class==4 (HQ) halves the chance -- combat.md's own pinned citation.
+    // Fixed (Task 10 fix round, team-lead's own review item): the
+    // SpreadTable this needed was threaded into applyCasualtySeverity's own
+    // call chain rather than left as an unimplemented gap.
+    if (unitClassOf(unit, unitTypes) == 4) pctWound *= 0.5;
     pctWound = std::round(pctWound * 100.0);
     pctWound = std::clamp(pctWound, 0.0, 100.0);
 
@@ -467,6 +495,12 @@ MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, 
 MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx) {
     const BattleUnit& unit = state.units[size_t(unitIdx)];
+    // Field identity VERIFIED (Task 10 fix round, team-lead's own review
+    // item): 00463f20's own raw reads are `unk_0x4+0x74/0x70/0x78`, which
+    // translate to ABSOLUTE roster +0x78/+0x74/+0x7c -- stat8/stat7/stat9
+    // (combat.md's own citation was written unk_0x4-relative, corrected
+    // there too). {stat7, stat9, stat8} below is exactly that set; OR-chain
+    // order doesn't matter for correctness.
     if (unit.stat7 < 2 || unit.stat9 < 2 || unit.stat8 < 2) return MoraleOutcome::kRout;
 
     const int unitClass = unitClassOf(unit, unitTypes);
@@ -629,10 +663,22 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         const double severity = attackSeverity(state, defenderIdx, attackerIdx, fp, unitTypes, weapons, terrFx,
                                                transFx, tileInfo, map);
         const CasualtyResult cas = applyCasualtySeverity(state, defenderIdx, severity, /*isAttackerRole=*/false,
-                                                         &result.defenderCasualties, 0, result.rearAttack, rng);
+                                                         &result.defenderCasualties, 0, result.rearAttack, unitTypes,
+                                                         rng);
         if (cas.leaderRolled) result.leadersCasualty++;
         if (cas.leaderReplaced) result.leadersReplaced++;
 
+        // Intentional deviation: rout/retreat resolution runs INSIDE this
+        // per-defender loop (immediately after each defender's own
+        // casualties), not after the whole loop the way combat.md's own
+        // per-defender-loop framing reads at a glance. For a single-
+        // occupant hex (the overwhelming common case) this is behaviorally
+        // identical either way; it only matters for a multi-occupant hex,
+        // where this port resolves each defender's own morale/retreat
+        // before moving to the next rather than batching all casualties
+        // first -- flagged on the Task 15 backlog (low priority: stacking
+        // beyond 1 defender is the less-common case, and the pinned source
+        // doesn't spell out the batching order explicitly either).
         if (state.units[size_t(defenderIdx)].men > 0) {
             const MoraleOutcome rout = routCheck(state, defenderIdx, attackerIdx, unitTypes);
             const MoraleOutcome outcome = rout == MoraleOutcome::kStandFast
@@ -649,16 +695,31 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     }
 
     // Return-fire round: every wrapper EXCEPT the medium-range one
-    // (0048dee0, weapon Range==1) per this file's own header citation.
+    // (0048dee0, weapon Range==1) per this file's own header citation. Which
+    // wrappers actually get a return-fire round is INFERRED from each
+    // wrapper's own body length/shape (the "dig" section's own per-wrapper
+    // read), not spec-pinned line-by-line for all four -- Task 15 backlog
+    // item (combat.md's own list).
     const int attackerRange = weaponIntCol(state.units[size_t(attackerIdx)], weapons, "Range", 0);
     if (attackerRange != 1 && !defenders.empty() && state.units[size_t(defenders[0])].men > 0) {
         const int shooterIdx = defenders[0];
+        // NOTE: `result.rearAttack` was computed for the attacker's OWN
+        // approach direction (checkRearAttack, above) -- passed here
+        // unchanged into the defender-as-shooter role for BOTH
+        // attackFirePowerTotal's cover term and attackSeverity's own gate.
+        // That is the wrong DIRECTION semantically (the shooter here is the
+        // defender firing back, whose own "am I being hit from the rear"
+        // question is a different geometric fact than the attacker's) --
+        // this port does not compute or thread a separate return-fire-
+        // specific rear-attack flag. Flagged on the Task 15 backlog
+        // (combat.md's own list) rather than silently reused as if correct.
         const int fp = attackFirePowerTotal(state, shooterIdx, attackerIdx, unitTypes, weapons, terrFx, transFx,
                                             tileInfo, map, result.rearAttack, rng);
         const double severity = attackSeverity(state, attackerIdx, shooterIdx, fp, unitTypes, weapons, terrFx,
                                                transFx, tileInfo, map);
         const CasualtyResult cas = applyCasualtySeverity(state, attackerIdx, severity, /*isAttackerRole=*/true,
-                                                         &result.attackerCasualties, 0, result.rearAttack, rng);
+                                                         &result.attackerCasualties, 0, result.rearAttack, unitTypes,
+                                                         rng);
         if (cas.leaderRolled) result.leadersCasualty++;
         if (cas.leaderReplaced) result.leadersReplaced++;
     }

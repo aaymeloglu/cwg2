@@ -133,7 +133,8 @@ struct CasualtyResult {
     bool leaderReplaced = false;  // Commit C: a health-band-forced replacement actually landed
 };
 CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double severity, bool isAttackerRole,
-                                     int* roleCasualties, int arrivalHexOrSentinel, bool rearAttack, Rng& rng);
+                                     int* roleCasualties, int arrivalHexOrSentinel, bool rearAttack,
+                                     const SpreadTable& unitTypes, Rng& rng);
 
 // combat_DrlLeaderHealthBandCheck's own three health bands (combat.md's
 // "Leader replacement" section -- Task 9b's follow-up pass confirms the
@@ -165,9 +166,13 @@ bool selectAndReplaceLeader(BattleState& state, int unitIdx);
 // (the SAME per-hit ratio attackSeverity/applyCasualtySeverity already
 // computed) and `rearAttack` (a flat +0.05 bump), via the CRT RNG stream
 // (`rng`, per this port's own single-Rng-seam reading -- see
-// attackFirePowerTotal's own citation). On a hit: decrements
-// `state.leaders[leaderIdx].health` (floored at 0) by a second CRT roll,
-// increments `state.losses.leadersLost[unit.side]`, and (Commit C) applies
+// attackFirePowerTotal's own citation). `unit`'s own class==4 (HQ) halves
+// pctWound (combat.md's pinned `*0.5` multiplier, Task 10 fix round: the
+// SpreadTable this needed was threaded in from applyCasualtySeverity's own
+// call site rather than left as an unimplemented gap -- team-lead's own
+// review item). On a hit: decrements `state.leaders[leaderIdx].health`
+// (floored at 0) by a second CRT roll, increments
+// `state.losses.leadersLost[unit.side]`, and (Commit C) applies
 // `leaderHealthBand`'s own verdict -- `kForcedReplacement`/`kMortallyWounded`
 // both call `selectAndReplaceLeader`, `kNoEffect` does nothing further.
 // Returns whether a wound/kill roll landed at all (`rolled`) and whether a
@@ -179,7 +184,7 @@ struct LeaderCasualtyOutcome {
     bool replaced = false;
 };
 LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double severity, bool rearAttack,
-                                         Rng& rng);
+                                         const SpreadTable& unitTypes, Rng& rng);
 
 // combat_DrlCalcAttackNumber (`FUN_00464f70`): the "how hard is this unit
 // being pressed" scalar `retreatCheck`'s own threshold compares against.

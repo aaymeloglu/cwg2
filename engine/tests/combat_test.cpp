@@ -26,7 +26,7 @@ namespace {
 SpreadTable makeUnitTypes() {
     SpreadTable t;
     t.header = {"ID", "MP", "class"};
-    t.rows = {{"9001", "5", "1"}, {"9002", "5", "1"}};
+    t.rows = {{"9001", "5", "1"}, {"9002", "5", "1"}, {"9003", "5", "4"}};  // 9003 = class 4, HQ
     return t;
 }
 
@@ -277,13 +277,49 @@ TEST_CASE("applyCasualtySeverity: decrements men, splits killed/wounded, increme
     FixedRng rng(50);  // >= any pctWound this test's severity produces -- leader roll (if any) always misses
     const CasualtyResult r = applyCasualtySeverity(st, 0, /*severity=*/0.5, /*isAttackerRole=*/false,
                                                    &roleCasualties, /*arrivalHexOrSentinel=*/0,
-                                                   /*rearAttack=*/false, rng);
+                                                   /*rearAttack=*/false, unitTypes, rng);
     CHECK(r.menKilled == 3);
     CHECK(st.units[0].men == 97);
     CHECK(roleCasualties == 3);
     // killed = round(3*0.333333) = 1; wounded = round(3*0.666667) = 2.
     CHECK(st.losses.killed[0] == 1);
     CHECK(st.losses.wounded[0] == 2);
+}
+
+TEST_CASE("rollLeaderCasualty: class==4 (HQ) halves pctWound -- Task 10 fix round, team-lead's own review item") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    // organizationStrength(0,0,50) == 3 (stat cluster defaults, men=50
+    // default); severity=0.5 (the formula's own max clamp) ->
+    // pctWound_full = round(((3*3+1500)*(1/6000)*0.5) * 100) = 13;
+    // pctWound_halved (class==4) = round(((...)*0.5) * 0.5 * 100) = 6.
+    // FixedRng(8) sits BETWEEN the two: 8 < 13 (class 1 hits), 8 >= 6
+    // (class 4 misses) -- the halving is the ONLY thing that can produce
+    // this outcome difference between the two units below.
+    LeaderRecord leader1, leader2;
+    leader1.id = 5000;
+    leader2.id = 5001;
+    UnitRecord infantry = makeUnit(1000, 0, 0, 0, /*unitTypeId=*/9001);  // class 1
+    infantry.leaderId = 5000;
+    infantry.weaponId = 501;
+    UnitRecord hq = makeUnit(1001, 0, 1, 0, /*unitTypeId=*/9003);  // class 4 (HQ)
+    hq.leaderId = 5001;
+    hq.weaponId = 501;
+
+    ScenarioSet set;
+    set.roster = resolveRoster({infantry, hq}, {leader1, leader2}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.leaders.size() == 2);
+
+    FixedRng rngInfantry(8);
+    const LeaderCasualtyOutcome infantryOutcome =
+        rollLeaderCasualty(st, /*unitIdx=*/0, /*severity=*/0.5, /*rearAttack=*/false, unitTypes, rngInfantry);
+    CHECK(infantryOutcome.rolled);  // class 1: pctWound=13, roll=8 hits
+
+    FixedRng rngHq(8);
+    const LeaderCasualtyOutcome hqOutcome =
+        rollLeaderCasualty(st, /*unitIdx=*/1, /*severity=*/0.5, /*rearAttack=*/false, unitTypes, rngHq);
+    CHECK_FALSE(hqOutcome.rolled);  // class 4 (HQ): pctWound halved to 6, roll=8 misses
 }
 
 TEST_CASE("rollLeaderCasualty: a roll under pctWound wounds the leader; over misses") {
@@ -296,7 +332,8 @@ TEST_CASE("rollLeaderCasualty: a roll under pctWound wounds the leader; over mis
     REQUIRE(st.leaders.empty());  // no .LDR rows in this synthetic fixture -- leaderIdx never resolves
 
     FixedRng rng(0);
-    const LeaderCasualtyOutcome outcome = rollLeaderCasualty(st, 0, /*severity=*/0.5, /*rearAttack=*/false, rng);
+    const LeaderCasualtyOutcome outcome =
+        rollLeaderCasualty(st, 0, /*severity=*/0.5, /*rearAttack=*/false, unitTypes, rng);
     CHECK_FALSE(outcome.rolled);  // no leader to roll for
     CHECK_FALSE(outcome.replaced);
 }
@@ -332,7 +369,8 @@ TEST_CASE("rollLeaderCasualty: a mortal-wound band triggers replacement from the
     st.leaders[0].health = 30;
 
     FixedRng rng(0);  // roll(0,99)=0 always wins (pctWound clamps to [0,100]); roll(0,129)=0 -> no further damage
-    const LeaderCasualtyOutcome outcome = rollLeaderCasualty(st, 0, /*severity=*/0.5, /*rearAttack=*/false, rng);
+    const LeaderCasualtyOutcome outcome =
+        rollLeaderCasualty(st, 0, /*severity=*/0.5, /*rearAttack=*/false, unitTypes, rng);
     CHECK(outcome.rolled);
     CHECK(outcome.replaced);
     CHECK(st.units[0].leaderIdx == 1);       // reassigned to the reserve leader

@@ -1999,7 +1999,27 @@ see the "Live combat formula family" section below for the exact
 arithmetic; the "NOT opened this pass" note below was stale, left over from
 an earlier draft written before that pinning):
 ```
-if any of unit's own +0x74/+0x70/+0x78 stats < 2: return 2          // trivially broken
+if any of unit's own +0x74/+0x70/+0x78 stats < 2: return 2          // trivially broken --
+                                                                       // Task 10 fix round (2026-07-12):
+                                                                       // these are `unk_0x4`-RELATIVE
+                                                                       // offsets (raw decompile:
+                                                                       // `unk_0x4+0x74/0x70/0x78`), NOT
+                                                                       // absolute roster offsets -- the
+                                                                       // SAME +0x4 translation trap this
+                                                                       // file's own combat_DrlEffective
+                                                                       // Strength citation already hit
+                                                                       // once. Translated to ABSOLUTE
+                                                                       // roster offsets (+the unk_0x4
+                                                                       // base): +0x78/+0x74/+0x7c =
+                                                                       // stat8/stat7/stat9 -- verified
+                                                                       // against the roster live-field
+                                                                       // map above, confirmed exact
+                                                                       // match to rules/combat.cpp's own
+                                                                       // `{stat7,stat8,stat9}` port
+                                                                       // (Task 10 fix round, team-lead's
+                                                                       // own "verify the field offsets"
+                                                                       // review item -- CONFIRMED correct,
+                                                                       // not a bug).
 class = unit's own UNITTYPE class column                            // quality-review fix: class names
                                                                        // below per the class-number
                                                                        // legend (UNITTYPE.TXT ground
@@ -2530,14 +2550,32 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    (the SAME method combat.md's "One un-widened thread" section already
    asks for on the cover gate specifically) to pin the true trigger
    conditions, not just the formula shape.
-2. **The return-fire round's cover gate defaults to Natural (never
+2. **`PRIORITY` -- weaponTypeFlag (attackSeverity's own `param_4`) POLARITY
+   is UNRESOLVED and could be INVERTED, changing casualty magnitudes
+   materially.** `rules/combat.cpp`'s own `attackSeverity` derives
+   `weaponTypeFlag` from the attacker's Range column as melee->0/medium->1/
+   long->2 (matching the wrapper-SELECTION order, `combat_DrlAttackFire
+   PowerTotal`'s own dispatch-key section). But the dispatch-key section's
+   own wrapper-SUBTYPE encoding runs the OPPOSITE direction, long->0/
+   medium->1/melee->2. combat.md never pins `param_4`'s actual SOURCE at
+   `attackSeverity`'s own real call sites -- if it turns out to be that
+   subtype value rather than this port's own Range-derived guess, the
+   `*1.25`/`*1.5` multipliers this flag gates are INVERTED (melee attacks
+   would get the long-range bonus and vice versa), a real, not-cosmetic
+   divergence in every melee and long-range attack's own casualty numbers.
+   Team-lead's own review flagged this as the highest-magnitude-risk open
+   item in the whole family. NOT resolvable statically -- needs a raw-
+   disasm pass over `attackSeverity`'s own real call sites (the SAME
+   "elided register argument" method already used elsewhere in this file)
+   or a live dyntrace comparing melee vs. long-range casualty outcomes.
+3. **The return-fire round's cover gate defaults to Natural (never
    Prepared)** -- `attackSeverity`'s own header citation: only ONE call
    site (`0048aba0`'s main attacker-fires round) has a confirmed `param_5`/
    `param_6` reading; the return-fire round's own values were never
    confirmed. Same "un-widened thread" gap as item 1, called out separately
    here because it's specifically about the SECOND exchange in an attack,
    not the first.
-3. **FLEE mode's persistent multi-turn driver was NOT found** -- no
+4. **FLEE mode's persistent multi-turn driver was NOT found** -- no
    trigger, no autonomous per-turn boundary-walk, no exit condition are
    implemented (`BattleUnit::fleeing` stays permanently false, written by
    nothing). This is a real, live gameplay mechanic gameplay.md §13
@@ -2548,7 +2586,7 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    both point at `state.md`/PLAY06.C's `state_StartSideHalf`/
    `state_EndSideHalf` lane as the likely home, not this file's own combat
    path. Goes on the PR's own deferred-items backlog, not just this list.
-4. **"Morale/VPs" row -- the live write path EXISTS and is IDENTIFIED, only
+5. **"Morale/VPs" row -- the live write path EXISTS and is IDENTIFIED, only
    its arithmetic is un-traced** (correcting `rules/combat.h`'s own earlier,
    too-broad "no live path traced" framing, team-lead's 2026-07-12
    correction on Commit D). CR `0x1c` (`CR_ATTACKER_UPDATE_GLOBAL_MORALE`)
@@ -2566,7 +2604,7 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    `FUN_0046a660`'s own formula and porting it into `rules/combat.cpp`'s
    CR-0x1c dispatch (currently absent -- Task 10 never calls case 0x1c at
    all, only 1/2/3(stub)/0x18/0x1d; adding it is this item's own scope).
-5. **Data-source gaps in `attackFirePowerTotal`** (both already cited at
+6. **Data-source gaps in `attackFirePowerTotal`** (both already cited at
    their own call sites, consolidated here for Task 15's grep): no per-hex
    ELEVATION grid exists in `gamedata/` yet (term4 stays the 1.0 no-op --
    the SAME gap `formula.h`'s `moraleCheckValue` already carries for the
@@ -2575,16 +2613,43 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    is low-risk for a fresh battle's first attacks (nothing has defended yet
    either way); the elevation gap is real on sloped terrain and will
    produce numbers that diverge from the shipped game there.
+7. **Which wrappers get a return-fire round is INFERRED, not spec-pinned.**
+   `rules/combat.cpp`'s own `resolveAttack` reads "the return-fire round
+   applies to every wrapper except the medium-range one (`0048dee0`, weapon
+   Range==1)" off the "dig" section's own per-wrapper BODY-LENGTH/SHAPE
+   read (0048aba0/0048c510/0048e740 each contain a visible second
+   severity/casualty loop with roles swapped; 0048dee0 does not) -- this is
+   a real, evidence-based reading, but it was never confirmed against each
+   wrapper's own explicit dispatch logic line-by-line the way the CR-rule
+   dispatch set was. Task 15 item: spot-check 0048e740's own return-fire
+   loop against a live artillery-duel attack to confirm the inference.
+8. **The return-fire round reuses the ATTACKER's own `rearAttack` flag for
+   the DEFENDER-as-shooter role -- the wrong direction, semantically.**
+   `resolveAttack`'s own return-fire call site (`combat.cpp`, the
+   `attackFirePowerTotal`/`applyCasualtySeverity` calls with `shooterIdx`
+   as the firing unit) passes `result.rearAttack` -- computed for the
+   ATTACKER's own approach direction via `checkRearAttack` -- unchanged
+   into both functions' own cover-gate logic for the return-fire exchange,
+   where the DEFENDER is now the one firing. Whether the defender's own
+   return shot is "from the rear" is a different geometric question this
+   port does not compute or thread separately. Low-to-moderate risk (only
+   affects the SECOND exchange's own cover selection, and only when a
+   rear-attack was already in progress), but a real, uncorrected direction
+   bug, not a data gap -- Task 15 should either compute a proper reverse-
+   direction flag or confirm the original doesn't distinguish the two
+   directions either (in which case this port's reuse is actually correct
+   and this item closes as a non-issue).
 
 **Commit E's own determinism test (`corpus_battle_test.cpp`) is a
 PORT-INTERNAL replayability anchor -- fixed seed in, stable state out,
 genuinely valuable for catching Tasks 11-15's own regressions -- NOT an
 oracle-verified-fidelity claim.** Its exact asserted numbers flow through
-items 1/2/5 above (the always-on gate assumption, the return-fire cover
-default, the elevation/defense-count no-ops); the RETREAT/ROUT SHAPE and
-the ACCUMULATOR BOOKKEEPING are real and load-bearing (a genuine
-consequence of Commit C's leader-casualty wiring produced the leader-death
-this test asserts on), but the CASUALTY MAGNITUDES themselves are not
-confirmed against the shipped game. Andy's Task 15 live oracle session is
-where that comparison happens; if the numbers move when items 1/2/5 get
-resolved, that is progress, not a regression.
+items 1/2/3/6 above (the always-on gate assumption, the weaponTypeFlag
+polarity risk, the return-fire cover default, the elevation/defense-count
+no-ops); the RETREAT/ROUT SHAPE and the ACCUMULATOR BOOKKEEPING are real
+and load-bearing (a genuine consequence of Commit C's leader-casualty
+wiring produced the leader-death this test asserts on), but the CASUALTY
+MAGNITUDES themselves are not confirmed against the shipped game. Andy's
+Task 15 live oracle session is where that comparison happens; if the
+numbers move when items 1/2/3/6 get resolved, that is progress, not a
+regression.
