@@ -13,6 +13,7 @@
 
 #include "assets/indexed_image.h"
 #include "battle/battle_model.h"
+#include "battle/hex_geometry.h"
 #include "gamedata/game_set.h"
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
@@ -1419,4 +1420,121 @@ TEST_CASE("Task 13: reaching the turn limit routes to the endgame report, then t
     CHECK_FALSE(mgr.lastRequested.has_value());
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     CHECK(mgr.lastRequested == GamePhase::MainMenu);
+}
+
+// --- Stage 6 Task 14: the battle menu bar ------------------------------------
+
+namespace {
+// A solid-ink menu font so BattleScreen::enter() lays the bar out (its hit-test
+// rects need real text metrics) -- the same synthetic-sheet trick the WoodStyle
+// test above uses.
+void installMenuFont(AppContext& ctx) {
+    IndexedImage sheet;
+    sheet.width = 640;
+    sheet.height = 32;
+    sheet.pixels.assign(size_t(sheet.width) * sheet.height, 1);
+    for (auto& c : sheet.palette) c = Color{200, 200, 200};
+    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(sheet, kMenuFontSpec));
+}
+
+UiEvent clickMenuButton() {
+    const Rect r = BattleHud::buttonRect(BattleHud::kMenuButtonIndex, /*side=*/0);
+    return UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2);
+}
+UiEvent clickHeaderOf(const MenuBar& bar, int col) {
+    const Rect r = bar.headerRect(col);
+    return UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2);
+}
+UiEvent clickEntryOf(const MenuBar& bar, int col, int entry) {
+    const Rect r = bar.entryRect(col, entry);
+    return UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2);
+}
+}  // namespace
+
+TEST_CASE("Task 14: the HUD menu button toggles the bar and shifts map content") {
+    Harness h;
+    installMenuFont(h.ctx);
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss opening modal
+
+    REQUIRE(s.camera() != nullptr);
+    REQUIRE_FALSE(s.menuBar().barVisible());
+    const int yBefore = hexToScreen(*s.camera(), 0, 0).y;
+    CHECK(s.camera()->contentTopY() == 0);
+
+    // Click the "Toggle the Menu Bar" button -> bar visible, content shifted
+    // down by exactly the bar height (the first map row y moves down kHeight).
+    s.handleEvent(h.ctx, clickMenuButton());
+    CHECK(s.menuBar().barVisible());
+    CHECK(s.camera()->contentTopY() == MenuBar::kHeight);
+    CHECK(hexToScreen(*s.camera(), 0, 0).y - yBefore == MenuBar::kHeight);
+
+    // Toggle off -> content shifts back.
+    s.handleEvent(h.ctx, clickMenuButton());
+    CHECK_FALSE(s.menuBar().barVisible());
+    CHECK(s.camera()->contentTopY() == 0);
+    CHECK(hexToScreen(*s.camera(), 0, 0).y == yBefore);
+}
+
+TEST_CASE("Task 14: the menu bar opens the Command Tent directly") {
+    Harness h;
+    installMenuFont(h.ctx);
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.handleEvent(h.ctx, clickMenuButton());  // show the bar
+
+    // Officer's Reports (column 3) > Command Tent (entry 0).
+    s.handleEvent(h.ctx, clickHeaderOf(s.menuBar(), 3));
+    REQUIRE(s.menuBar().openColumn() == 3);
+    s.handleEvent(h.ctx, clickEntryOf(s.menuBar(), 3, 0));
+    CHECK(s.overlayOpen());
+    CHECK_FALSE(s.menuBar().menuOpen());  // dispatch closed the dropdown
+}
+
+TEST_CASE("Task 14: menu Exit opens a confirm modal; Yes returns to the select screen") {
+    Harness h;
+    installMenuFont(h.ctx);
+    RecordingScreenManager rec;
+    rec.cannedPrevious = GamePhase::ScenarioSelect;
+    h.ctx.screens = &rec;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.handleEvent(h.ctx, clickMenuButton());  // show the bar
+
+    // File (column 0) > Exit (last entry).
+    s.handleEvent(h.ctx, clickHeaderOf(s.menuBar(), 0));
+    const int exitEntry = static_cast<int>(s.menuBar().columns()[0].entries.size()) - 1;
+    s.handleEvent(h.ctx, clickEntryOf(s.menuBar(), 0, exitEntry));
+    REQUIRE(s.confirmModalOpen());
+    CHECK_FALSE(rec.lastRequested.has_value());  // nothing happens until confirmed
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
+    CHECK_FALSE(s.confirmModalOpen());
+    CHECK(rec.lastRequested == GamePhase::ScenarioSelect);
+}
+
+TEST_CASE("Task 14: the VP-locations menu item toggles the display flag and its tick") {
+    Harness h;
+    installMenuFont(h.ctx);
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.handleEvent(h.ctx, clickMenuButton());
+
+    // Default: shown/checked (battle_screen.h's showVpLocations_ citation).
+    REQUIRE(s.menuBar().checked(menu_cmd::kShowVpLocations));
+
+    // Display (column 2): find the "Show Victory Point Locations" row.
+    const std::vector<MenuEntry>& disp = s.menuBar().columns()[2].entries;
+    int vpRow = -1;
+    for (int i = 0; i < static_cast<int>(disp.size()); ++i)
+        if (disp[size_t(i)].command == menu_cmd::kShowVpLocations) vpRow = i;
+    REQUIRE(vpRow >= 0);
+
+    s.handleEvent(h.ctx, clickHeaderOf(s.menuBar(), 2));
+    s.handleEvent(h.ctx, clickEntryOf(s.menuBar(), 2, vpRow));
+    CHECK_FALSE(s.menuBar().checked(menu_cmd::kShowVpLocations));  // toggled off
 }

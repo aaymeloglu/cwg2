@@ -133,6 +133,20 @@ int resolveEndTurnArg(int argc, char** argv) {
     return 0;
 }
 
+// --menubar [col] (Stage 6 Task 14): show the battle menu bar for a screenshot.
+// Bare "--menubar" -> -1 (bar shown, no dropdown); "--menubar N" -> drop column
+// N (0=File .. 5=Help). -2 = flag absent (bar stays hidden).
+int resolveMenuBarArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--menubar") == 0) {
+            // A following token that parses as a column index opens that menu.
+            if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9')
+                return std::atoi(argv[i + 1]);
+            return -1;
+        }
+    return -2;
+}
+
 // col,row dev-flag parser, shared by --scroll/--move/--select (Stage 6 Task
 // 8.5 quality-review fold-in: the three were byte-identical copies save for
 // the flag name). `name` is the literal flag (e.g. "--scroll"); nullopt if
@@ -210,7 +224,8 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
                       std::optional<std::pair<int, int>> select = std::nullopt, bool formation = false,
                       bool digin = false, bool rest = false,
                       std::optional<std::pair<int, int>> attack = std::nullopt, uint32_t rngSeed = 1,
-                      bool tent = false, bool casualty = false, bool endgame = false) {
+                      bool tent = false, bool casualty = false, bool endgame = false,
+                      int menuBarCol = -2) {
     AppContext ctx;
     ctx.paths = GameDataPaths{root};
 
@@ -327,6 +342,12 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
     if (endgame) {
         if (auto* battle = dynamic_cast<BattleScreen*>(screens.current()))
             battle->devOpenEndgameReport(ctx);
+    }
+    // --menubar [col]: -2 = flag absent; -1 = show the bar closed; >=0 = drop
+    // that column (Stage 6 Task 14's bar-closed/open/menu-dropped screenshots).
+    if (menuBarCol >= -1) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current()))
+            battle->devShowMenuBar(menuBarCol);
     }
 
     // --scroll dev override (Round-3 Item 3): applied AFTER the auto-select's
@@ -483,7 +504,8 @@ int main(int argc, char** argv) {
                                      hasFlag(argc, argv, "--formation"), hasFlag(argc, argv, "--digin"),
                                      hasFlag(argc, argv, "--rest"), resolveColRowArg(argc, argv, "--attack"),
                                      /*rngSeed=*/1, hasFlag(argc, argv, "--tent"),
-                                     hasFlag(argc, argv, "--casualty"), hasFlag(argc, argv, "--endgame"));
+                                     hasFlag(argc, argv, "--casualty"), hasFlag(argc, argv, "--endgame"),
+                                     resolveMenuBarArg(argc, argv));
         } catch (const std::exception& e) {
             std::fprintf(stderr, "fatal: %s\n", e.what());
             return 1;

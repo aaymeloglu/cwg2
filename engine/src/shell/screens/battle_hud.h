@@ -231,6 +231,10 @@ public:
     // Index 3 -- "Go to the Command Tent" (kHints' own citation). Stage 6
     // Task 13 wires it to the Command Tent overlay.
     static constexpr int kTentButtonIndex = 3;
+    // Index 4 -- "Toggle the Menu Bar" (kHints' own citation; battlefield.md's
+    // FUN_004d2d10 ButtonBar2 handler). Stage 6 Task 14 wires it to show/hide
+    // the top drop-down menu strip.
+    static constexpr int kMenuButtonIndex = 4;
 
     // Stage 6 Task 8: BattleScreen calls this whenever its UndoStack's
     // empty() state might have changed (after a move, an undo, or a

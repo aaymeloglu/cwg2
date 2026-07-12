@@ -293,27 +293,92 @@ void BattleScreen::openCommandTent(AppContext& ctx) {
     overlay_ = std::move(tent);
 }
 
-void BattleScreen::openCasualtyReport(AppContext& ctx) {
+void BattleScreen::openCasualtyReport(AppContext& ctx, OverlayTransition returnTo) {
     ReportInputs in =
         buildReportInputs(ReportMode::kMidBattle, battleTurnCount(ctx.paths, model_.set.info));
     auto rep = std::make_unique<ReportScreen>(std::move(in));
-    // The mid-battle casualty report returns to the Command Tent (gameplay.md
-    // §4: it is reached FROM the tent).
-    rep->setOnDismiss([this](AppContext&) { pendingOverlay_ = OverlayTransition::kOpenTent; });
+    // `returnTo`: the tent entry route (gameplay.md §4: reached FROM the tent)
+    // reopens the tent; the menu-bar entry passes kClose to return to battle.
+    rep->setOnDismiss([this, returnTo](AppContext&) { pendingOverlay_ = returnTo; });
     rep->enter(ctx);
     overlay_ = std::move(rep);
 }
 
-void BattleScreen::openObjectivesReport(AppContext& ctx) {
+void BattleScreen::openObjectivesReport(AppContext& ctx, OverlayTransition returnTo) {
     // gameplay.md §4: the tent's "objectives report" REUSES the pre-battle
     // briefing screen. It gets a COPY of the model (a read-only view) and its
-    // objectives-report mode redirects done/Escape back to the tent rather than
-    // handing off to Battle.
+    // objectives-report mode redirects done/Escape back to whichever route
+    // opened it (the tent, or -- via the menu bar -- straight back to battle).
     auto brief = std::make_unique<BriefingScreen>(model_);
     brief->setObjectivesReportMode(
-        [this](AppContext&) { pendingOverlay_ = OverlayTransition::kOpenTent; });
+        [this, returnTo](AppContext&) { pendingOverlay_ = returnTo; });
     brief->enter(ctx);
     overlay_ = std::move(brief);
+}
+
+void BattleScreen::toggleMenuBar() {
+    const bool show = !menuBar_.barVisible();
+    menuBar_.setVisible(show);
+    // The content shift (DAT_005f4de8): the map's whole screen origin drops by
+    // the bar height while it's visible, so its first row clears the bar (see
+    // Camera::setContentTopY / menu.md). No-op if assets failed to load
+    // (camera_ unset -- "screen never half-enters").
+    if (camera_) camera_->setContentTopY(show ? MenuBar::kHeight : 0);
+}
+
+void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
+    // Only the WIRED items reach here (MenuBar consumes greyed items inert);
+    // every case reuses an existing lane rather than forking a parallel path.
+    switch (command) {
+        case menu_cmd::kExit:
+        case menu_cmd::kNew:
+            // menu.md: both gate on a confirm modal before abandoning the
+            // battle. On Yes both return to the select screen (Task 4 pinned
+            // File->New's abort as straight-to-menu, no report). Wood-styled
+            // like the turn modal.
+            confirmModal_ = std::make_unique<ConfirmModal>(
+                command == menu_cmd::kNew ? "Start a new battle? The current battle will be lost."
+                                          : "Exit the current battle?");
+            confirmModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
+            break;
+        case menu_cmd::kEndTurn:
+            // The SAME end-turn lane the HUD button/Cmd-T accelerator use.
+            endTurn(ctx);
+            break;
+        case menu_cmd::kShowVpLocations:
+            // Toggle the existing captured-hex VP-flag rendering (Task 12) and
+            // mirror the tick (battle_screen.h's showVpLocations_ citation).
+            showVpLocations_ = !showVpLocations_;
+            menuBar_.setChecked(menu_cmd::kShowVpLocations, showVpLocations_);
+            break;
+        case menu_cmd::kCommandTent:
+            // The tent already returns to battle on close (kClose) -- no return
+            // parameterization needed, unlike the two reports below.
+            openCommandTent(ctx);
+            break;
+        case menu_cmd::kCasualtyReport:
+            // Entered DIRECTLY from the menu: dismiss returns to BATTLE, not the
+            // tent (Task 13 return-target coupling -- see openCasualtyReport).
+            openCasualtyReport(ctx, OverlayTransition::kClose);
+            break;
+        case menu_cmd::kObjectivesReport:
+            openObjectivesReport(ctx, OverlayTransition::kClose);
+            break;
+        default:
+            // Not wired: nothing to do (MenuBar shouldn't have dispatched it).
+            break;
+    }
+}
+
+void BattleScreen::devShowMenuBar(int openColumn) {
+    // Screenshot seam (--menubar): show the strip (with the content shift) and,
+    // if openColumn >= 0, drop that column's menu -- for the bar-closed/open/
+    // menu-dropped eyeball vs oracle capture 30.
+    if (!menuBar_.barVisible()) toggleMenuBar();
+    if (openColumn >= 0) {
+        const Rect h = menuBar_.headerRect(openColumn);
+        menuBar_.handleEvent(UiEvent::mouseDown(h.x + h.w / 2, h.y + h.h / 2));
+    }
 }
 
 void BattleScreen::devOpenCommandTent(AppContext& ctx) { openCommandTent(ctx); }
@@ -507,6 +572,21 @@ void BattleScreen::enter(AppContext& ctx) {
     // Stage 6 Task 13: no overlay open at battle start.
     overlay_.reset();
     pendingOverlay_ = OverlayTransition::kNone;
+    // Stage 6 Task 14: the menu bar starts hidden (the port's normal look; the
+    // HUD "Toggle the Menu Bar" button shows it) and no confirm modal is open.
+    // Lay it out against the live font so its hit-test rects exist before the
+    // first event; enable the items this stage can service and mirror the VP
+    // tick. A default-constructed test ctx has no menuFont -- the layout is
+    // simply deferred (the bar stays hidden until a font-bearing run anyway).
+    menuBar_.setVisible(false);
+    confirmModal_.reset();
+    showVpLocations_ = true;
+    if (ctx.menuFont) menuBar_.layout(*ctx.menuFont);
+    for (int cmd : {menu_cmd::kNew, menu_cmd::kExit, menu_cmd::kEndTurn,
+                    menu_cmd::kShowVpLocations, menu_cmd::kCommandTent,
+                    menu_cmd::kCasualtyReport, menu_cmd::kObjectivesReport})
+        menuBar_.setEnabled(cmd, true);
+    menuBar_.setChecked(menu_cmd::kShowVpLocations, showVpLocations_);
 
     // Screens invariant: resolve against whatever palette the caller left
     // installed BEFORE the risky loads below, so a failure's showNotice()
@@ -537,6 +617,9 @@ void BattleScreen::enter(AppContext& ctx) {
         // gameplay.md's own captures (`36-resupply-modal.png`) -- same
         // wood-dialog look the turn-open modal already resolves.
         resupplyModalStyle_.resolve(ctx.palette.master());
+        // Stage 6 Task 14: the menu bar's flat-white chrome, resolved against
+        // the same live battle palette (menu_bar.h's resolve() citation).
+        menuBar_.resolve(ctx.palette.master());
 
         // tileInfo_ is now a member too (Stage 6 Task 8: rules::moveCost/
         // legalMoves need their own resolvable copy independent of
@@ -681,6 +764,31 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         return;  // the modal swallows every event while open (notice.h)
     }
 
+    // Stage 6 Task 14: the Exit/New confirm modal -- same "swallows every event
+    // while open" contract. On Yes, leave the battle for the select screen that
+    // opened it (the Escape/previousPhase path menu.md's abort funnels into).
+    if (confirmModal_) {
+        confirmModal_->handleEvent(ctx, e);
+        if (confirmModal_->dismissed()) {
+            const bool yes = confirmModal_->confirmed();
+            confirmModal_.reset();
+            if (yes && ctx.screens) ctx.screens->requestPhase(ctx.screens->previousPhase());
+        }
+        return;
+    }
+
+    // Stage 6 Task 14: the menu bar (when visible) sees events before the map.
+    // It consumes bar/dropdown clicks and, while a dropdown is open, a
+    // click-away that closes it; a wired item's command comes back via
+    // consumeCommand() to dispatch here with the AppContext in hand. Events
+    // that miss the bar entirely (bar visible, nothing open) fall through so
+    // the map/HUD still handle them (e.g. the menu-toggle button below).
+    if (menuBar_.barVisible()) {
+        const bool consumed = menuBar_.handleEvent(e);
+        if (const std::optional<int> cmd = menuBar_.consumeCommand()) dispatchMenuCommand(ctx, *cmd);
+        if (consumed) return;
+    }
+
     // Stage 6 Task 8.5: the supply-ladder modal (rest order or end-turn
     // bulk pass, pendingResupply_ says which) -- same "swallows every event
     // while open" contract as turnModal_ above.
@@ -800,6 +908,12 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             openCommandTent(ctx);
             return;
         }
+        // Stage 6 Task 14: ButtonBar2's "Toggle the Menu Bar" button shows/hides
+        // the top menu strip (and shifts the map content to match).
+        if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kMenuButtonIndex)) {
+            toggleMenuBar();
+            return;
+        }
         if (camera_ && e.rightButton && !hudConsumed) {
             input_.handleMapRightClick(e.x, e.y);
             return;
@@ -855,7 +969,7 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
 }
 
 void BattleScreen::update(AppContext&, double dtSeconds) {
-    if (overlay_ || turnModal_ || resupplyModal_ || !camera_) return;
+    if (overlay_ || turnModal_ || resupplyModal_ || confirmModal_ || !camera_) return;
 
     // Stage 6 Task 8: the move-order camera animation, while one is in
     // flight, takes over from edge-scroll for this frame (a player's mouse
@@ -943,7 +1057,9 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         // drives the movement-range shading overlay; render() only reads the
         // cache (via input_'s own moveRangePtr(), Task 10 Step 0), never
         // recomputes it.
-        renderer_->renderUnits(fb, *camera_, model_, input_.moveRangePtr());
+        // Stage 6 Task 14: showVpLocations_ gates the captured-hex VP flag
+        // (Display > "Show Victory Point Locations" toggle).
+        renderer_->renderUnits(fb, *camera_, model_, input_.moveRangePtr(), showVpLocations_);
     }
 
     // Task 11: the real HUD -- needs a live camera for the minimap's
@@ -951,8 +1067,13 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     // renderer_'s own guard above; "never half-enters").
     if (camera_) hud_.render(ctx, fb, model_, *camera_);
 
+    // Stage 6 Task 14: the menu strip (and any open dropdown) paints over the
+    // top of the map/HUD, under the modals below. Needs the live font.
+    if (menuBar_.barVisible() && ctx.menuFont) menuBar_.render(fb, ctx.style, *ctx.menuFont);
+
     if (turnModal_) turnModal_->render(ctx, fb);
     if (resupplyModal_) resupplyModal_->render(ctx, fb);
+    if (confirmModal_) confirmModal_->render(ctx, fb);
 
     // Stage 6 Task 13: the overlay paints its full-screen backdrop over the
     // battle (drawn last so it covers everything). ScreenManager still draws

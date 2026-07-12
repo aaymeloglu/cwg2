@@ -24,12 +24,14 @@
 #include "rules/orders.h"
 #include "rules/rng.h"
 #include "rules/turn.h"
+#include "shell/confirm_modal.h"
 #include "shell/notice.h"
 #include "shell/resupply_modal.h"
 #include "shell/screen.h"
 #include "shell/screens/battle_hud.h"
 #include "shell/screens/report_screen.h"
 #include "shell/screens/battle_screen_input.h"
+#include "ui/menu_bar.h"
 #include "ui/wood_style.h"
 
 namespace cwg2 {
@@ -136,9 +138,17 @@ public:
     // Stage 6 Task 13: a mid-battle/endgame overlay (Command Tent, casualty or
     // endgame report, objectives briefing) is open over the battle.
     bool overlayOpen() const { return overlay_ != nullptr; }
+    // Stage 6 Task 14 test/dev seams: the menu bar (assert the pinned tree,
+    // visibility, dispatch) and the Exit/New confirm modal.
+    const MenuBar& menuBar() const { return menuBar_; }
+    MenuBar& menuBarForTest() { return menuBar_; }
+    bool confirmModalOpen() const { return confirmModal_ != nullptr; }
     // Stage 6 Task 13 dev/screenshot seams (same class as devIssueMove/
     // devOpenRestModal): open each overlay headlessly so main.cpp's
     // --tent/--casualty/--endgame can dump it for an oracle eyeball.
+    // Stage 6 Task 14 screenshot seam: show the menu bar and optionally drop
+    // column `openColumn` (< 0 = just show the bar).
+    void devShowMenuBar(int openColumn = -1);
     void devOpenCommandTent(AppContext& ctx);
     void devOpenCasualtyReport(AppContext& ctx);
     void devOpenEndgameReport(AppContext& ctx);
@@ -185,6 +195,16 @@ private:
     // (handleEvent's turnModal_ branch drains modalQueue_ via
     // openNextModal()).
     void endTurn(AppContext& ctx);
+
+    // Stage 6 Task 14: the top drop-down menu bar (menu.md's menu 102).
+    // toggleMenuBar() shows/hides the strip from the HUD's "Toggle the Menu
+    // Bar" button and shifts the map content down/up by MenuBar::kHeight (the
+    // camera's contentTopY, the port's DAT_005f4de8 seam). dispatchMenuCommand
+    // services the wired items (menu_cmd::*) with the AppContext in hand;
+    // greyed items never reach it (MenuBar consumes them inert). Split so the
+    // dispatch switch stays out of handleEvent's already-long body.
+    void toggleMenuBar();
+    void dispatchMenuCommand(AppContext& ctx, int command);
     // The second half of endTurn() -- TurnController::endHalf() + the modal
     // sequence -- split out so it can run either immediately (no resupply
     // pool to spend, kept simple) or, per Task 8.5's own brief ("end-turn
@@ -206,8 +226,15 @@ private:
     // running method.
     enum class OverlayTransition { kNone, kClose, kOpenTent, kOpenCasualty, kOpenObjectives };
     void openCommandTent(AppContext& ctx);
-    void openCasualtyReport(AppContext& ctx);
-    void openObjectivesReport(AppContext& ctx);
+    // `returnTo` is the transition the report's dismiss requests. Defaults to
+    // kOpenTent (the Command-Tent entry route -- gameplay.md §4's casualty/
+    // objectives reports are reached FROM the tent and return to it). The menu
+    // bar opens these DIRECTLY and passes kClose so dismiss returns to the
+    // BATTLE instead -- parameterized rather than duplicated so the two entry
+    // routes share one opener body (Task 13 quality-review directive).
+    void openCasualtyReport(AppContext& ctx, OverlayTransition returnTo = OverlayTransition::kOpenTent);
+    void openObjectivesReport(AppContext& ctx,
+                              OverlayTransition returnTo = OverlayTransition::kOpenTent);
     // Battle end (finishEndTurn's checkBattleEnd) -> the endgame report ->
     // main menu. `end` supplies the win/lose reason for the turn-efficiency
     // nudge; `totalTurns` is ui_ComputeTotalTurns()'s port.
@@ -430,6 +457,26 @@ private:
     std::unique_ptr<Screen> overlay_;
     OverlayTransition pendingOverlay_ = OverlayTransition::kNone;
     std::array<Color, 256> battlePalette_{};
+
+    // Stage 6 Task 14: the top drop-down menu bar (menu.md menu 102). Hidden by
+    // default (the port's normal look; the HUD "Toggle the Menu Bar" button
+    // shows it). laid out in enter() once ctx.menuFont exists.
+    MenuBar menuBar_;
+    // Display > "Show Victory Point Locations" (menu_cmd::kShowVpLocations).
+    // Gates renderUnits' captured-hex VP flag. Default true = the always-on
+    // Stage 6 Task 12 rendering; the menu item toggles it. NOTE (honest
+    // deferral): this gates the existing OWNED-hex flag, the closest VP
+    // rendering the port has -- NOT an all-objective-locations overlay (the
+    // original item's fuller intent, unrendered here). Default-checked
+    // diverges from menu.md's default-unchecked so toggling never hides the
+    // gameplay-important ownership flags by surprise; flagged for Task 15.
+    bool showVpLocations_ = true;
+    // Exit / New confirm modal (menu.md: both gate on FUN_00483e50 before
+    // abandoning the battle). On Yes -> requestPhase(previousPhase()) (back to
+    // the scenario/campaign select screen that opened this battle). Wood-styled
+    // via turnModalStyle_ (already resolved in enter(); same borrowed-pointer
+    // lifetime contract as turnModal_).
+    std::unique_ptr<ConfirmModal> confirmModal_;
 };
 
 }  // namespace cwg2
