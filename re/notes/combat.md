@@ -2376,6 +2376,69 @@ function body, already disasm-verified) is needed before Task 10 treats
 the exact Prepared-vs-Natural condition as pinned to the same confidence as
 the rest of this family — bounded, flagged rather than guessed.
 
+### `FUN_004654d0` — the live attack firepower TOTAL (named `combat_DrlAttackFirePowerTotal`, Task 10 addition, 2026-07-12)
+
+The salvage map above cites this function as `combat_DrlAttackSeverity`'s
+`param_3` (firePower) source but the quality-review pass never gave it its
+own pinned arithmetic — closed here (decompile-level shape-verified, own
+trace string `"total_FP_is"`; NOT yet raw-PE-byte-verified for every
+constant the way the rest of this family is, flagged below). Signature
+`(attacker, defender, _, weaponRangeFlag, elevGate, coverGate)`:
+
+```
+term1 = FUN_00466190(attacker)     // "morale-ish" term: (stat+0x78 + bias)*0.01 in the
+                                     // normal (non-autoplay, DAT_005f3df8==0) branch --
+                                     // the autoplay branch sums FOUR stat fields instead,
+                                     // not relevant to human hotseat play
+term2 = FUN_00466220(attacker, defender, weaponRangeFlag)   // cover term, SAME shape as
+                                     // combat_FireEstimateElevationFactor (cover*scale+bias),
+                                     // reads TERRFX Prepared/Natural via the SAME
+                                     // FUN_00427900()==0 && dugInFlags!=0 gate
+term3 = FUN_00466350(attacker, defender, 0, 99999, 99999)   // weapon-power/range-accuracy
+                                     // term: short-range weapon -> flat weapon+0x5c*0.01;
+                                     // long-range -> a per-distance-band accuracy lookup off
+                                     // an unexplored g_WeaponTable array (+0x9c, stride 4)
+elevFactor = combat_FireEstimateElevationFactor(attacker, attackerHex, defenderHex)   // already pinned above
+supportTerm = FUN_00466590(attacker)   // "defenses this turn" fatigue discount, clamped [0,3],
+                                     // scaled + biased (own constant per autoplay branch)
+strength = organizationStrength(attacker)   // FUN_00475180, ALREADY PORTED (salvage-confirmed)
+if weaponRangeFlag > 1: strength = round(strength * _DAT_004ea340)          // mounted-ish scale
+if attackerClass==5 && attacker.formation==1: strength = round(strength * _DAT_004ea348)
+rngTerm = 1.0
+if elevGate != 0: rngTerm = rng_RandCrt() / 40          // FUN_00466490 -- CRT stream,
+                                     // NOT rng_RandGame; CONDITIONAL on the caller's own
+                                     // elevGate flag -- corrects the salvage map's blanket
+                                     // "the live formulas are RNG-free" claim, which never
+                                     // traced this function
+firePower = strength * supportTerm * rngTerm * elevFactor * term2 * term3 * term1
+if weaponRangeFlag != 0:
+    if weaponRangeClass>1 && attacker.formation==0: firePower *= g_FireEstimateElevScale
+    if attackerClass in {1,2} && attacker.formation==0: firePower *= _DAT_004ea350
+if attackerClass==5 && attacker.formation==0 && coverGate != 0:
+    cover = TerrFxRow(attacker's own hex).Prepared or .Natural (same FUN_00427900 gate)
+    term = 2.9 - (cover*0.somescale - 0.somescale)*g_FireEstimateElevScale   // clamped [0.7, 1.3]
+    firePower *= term
+if attacker.supply(+0x9c) == 0: firePower = 0
+return min(round(firePower), 0x26ac)   // 9900 -- a clamp, not yet cross-checked against
+                                     // combat_DrlAttackSeverity's own severity clamp (0.5)
+```
+
+**STOP-and-report addition (Task 10, not in the quality-review's own
+consolidated list below — a real gap in that pass, not an oversight to
+silently work around):** several sub-terms are shape-read from the
+decompile only, NOT raw-PE-byte-verified the way the rest of this family
+is, and two touch UNEXPLORED `g_WeaponTable` columns (`+0x5c`/`+0x60`/
+`+0x8c`/`+0x9c` array — none of these are Task 3's own pinned "Weapon Pwr"
+`+0x2e` on the compacted table; this is the RAW loader table, a different
+stride/layout, no column-to-WEAPON.TXT mapping done this pass). Ported at
+this shape-confirmed fidelity for Task 10's first pass (matching this
+file's own existing precedent for lower-risk branches, e.g.
+`combat_DrlFindRetreatHexSearch`'s tie-break order) rather than blocking
+the whole task on a second full raw-PE audit — but flagged HERE, explicitly,
+as a precision gap a fidelity pass should close, and the RNG-conditional
+term (`rngTerm`) is a genuine correction to the "RNG-free" claim elsewhere
+in this file, not just a precision nit.
+
 ### Open/bounded items Task 10 must respect (quality-review consolidation)
 
 The individually-scattered STOP/bounded notes above and elsewhere in the
