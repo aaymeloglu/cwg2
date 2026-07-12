@@ -1453,3 +1453,249 @@ combat resolves it). `g_AttackingUnitNum`/`g_HexBeingAttacked` are the handoff
 globals. AI fire-power *estimation* likely calls the FORMULA.C `f_fire_power_*`
 functions directly to score candidate attacks — worth grepping ai modules for
 callers of `004c6240`/`004c65a0`.
+
+**SUPERSEDED for the live engine** by the Dyntrace 2026-07-11 verdict above —
+`combat_CanWeAttackThisHex`/`combat_DoTheCombat` are the dead Combat.c path.
+The live legality check is `combat_DrlCanWeAttack` (`00491260`) and the live
+resolution entry is `input_ApplyAttackCommand`'s wrapper dispatch, both cited
+in the Dyntrace section. Not re-chased for the AI lane specifically this pass.
+
+## Stage 6 Task 10 dig (2026-07-11) — the do_the_combat WRAPPERS bypass most of
+## `combat_DrlDoCombatRule`'s own switch; the CR_* pipeline table above does
+## NOT describe the live casualty/firepower/retreat resolution path
+
+**Read this before porting `rules/combat.cpp` as "one method per CR_* step."**
+Task 10's own brief asked for two DRL-side verifications before hard-coding
+the CR sequencing table: (a) check the per-`g_CombatType`-family step order
+against `combat_DrlDoCombatRule`'s (`00492130`) own branch structure, (b) find
+the DRL twin of the rear-attack mechanism. Both were done this pass, straight
+off a fresh `re/export/decomp/` pull (no Wine session needed — pure static
+read). (b) resolved cleanly (below). (a) surfaced something much bigger.
+
+### (b) Rear-attack — DRL twin found, and it is NOT `combat_DrlDoCombatRule` case 3
+
+CR 3 (`CR_ANSWER_REAR_ATTACK_QUESTION`)'s DRL handler is `FUN_00495a90`
+(own debug string `DRL_combat_rule_rear_attack_question`) — read directly:
+it is a **no-op**, logging only its own entry/exit trace strings. It never
+calls anything resembling `combat_AreWeAttackingFromTheRear` and never
+touches `DAT_004ee810` (the flag `combat_TakeEffectOfBeingShot`'s Combat.c
+casualty formula and the DRL firepower-defend twin `FUN_00468eb0` both read
+via the shared getter `FUN_00427900`, own debug string `a_rear_attack`).
+
+The REAL rear-attack determination in the live engine happens **before any
+CR_* step runs**, called directly by the `do_the_combat` wrapper: **`FUN_00463840`**
+(params: defending unit, attack-from hex, hex-being-attacked, a constant `1`,
+attacking unit). It:
+
+1. Computes the attack's hex direction `d` (`FUN_00434230(hexBeingAttacked,
+   attackFromHex)`) and looks up its opposite via an inline `{3,4,5,0,1,2}`
+   table (the same `(d+3)%6` idiom `combat_AreWeAttackingFromTheRear`
+   documents on the dead engine).
+2. Reads `g_UnitDataTable[defender].unk_0x9c[opposite(d) + 8]` — i.e. roster
+   offset **`+0xa4`, one byte per hex-direction 0-5 (`+0xa4..+0xa9`)** — the
+   DRL-side twin of the on-board `g_UnitBattleData+0x70` 6-slot
+   attacked-from-directions log. **This is a new, more precise pin than the
+   Dyntrace 2026-07-11 section's OPEN `+0xa8`/`+0xd4`/`+0xd8` candidates**
+   (`+0xa8` sits one byte inside this 6-byte span, hence the near-miss).
+   Nonzero → returns `1` ("rear attack").
+3. Regardless of (2)'s result, when the attacker's weapon range-class column
+   (`g_WeaponTable[...][+0x8c]`) is `<2` (short-range/melee-flavored) and the
+   defender's hex is occupied, marks `unk_0x9c[d + 8] = 1` (the CURRENT
+   direction, not the opposite) on **every unit stacked in the defender's
+   hex** — the log-write half of the mechanic. Long-range attacks never log
+   a facing direction, mirroring the dead engine's "skipped for artillery"
+   rule but gated on a weapon column instead of unit class here.
+4. A third path (not chased further — out of scope for rear-attack
+   specifically): if (2) was `0`, a class-and-state check (defender's
+   `unk_0x9c+0x14`==0 formation AND `unk_0x9c+0x10`==0 AND unit class in
+   `{1,2,7,8,9,10}`) returns `2`. `FUN_0048aba0` (below) routes BOTH
+   non-zero returns to the same alternate path, so `2` also forces the
+   "rear attack" cover treatment — plausible reading (not confirmed): a
+   second, non-facing-based condition for stripping prepared cover
+   (unformed/undecided defenders of certain classes caught in the open).
+   `unk_0x9c+0x10` (`+0xac`) recurs elsewhere in the wrapper bodies as a
+   small per-unit outcome code (2, 5, ...) set after morale/retreat
+   resolution — plausibly related to the Dyntrace's OPEN `+0xd8` "outcome
+   code" note but at a different offset; not reconciled this pass.
+
+`FUN_0048aba0` (a `do_the_combat` wrapper, see below) calls
+`FUN_00463840(g_DefendingUnitNum, g_AttackFromHex, g_HexBeingAttacked, 1,
+attackingUnit)` immediately after computing `g_DefendingUnitNum`, and — this
+is the actual dispatch, not CR 3 — **if the return is nonzero, hands the
+entire attack off to a fourth, previously-unflagged `do_the_combat` wrapper,
+`FUN_0048c510`**, which explicitly sets `DAT_004ee810 = 1` right after its own
+CR 1 (setup, which itself zeroes `DAT_004ee810` — confirmed reading
+`combat_DrlSetupCombatVariables`/`00495ea0`) — forcing every downstream
+cover/firepower read of that flag to see "rear attack: yes" for the whole
+resolution. If `FUN_00463840` returns `0`, `FUN_0048aba0` continues its OWN
+inline body instead, and `DAT_004ee810` stays `0` (never touched again on
+that path) — "rear attack: no." `combat.tsv`'s existing `0048aba0`/`0048dee0`/
+`0048e740` rows ("drlcmbt.c... four do_the_combat wrapper entries") only
+named three of the four; `0048c510` is the fourth, own trace string
+`do_the_combat` shared with the other three, own debug string confirms the
+family. `combat_DrlDoCombatRule` case 3's no-op status is real but is a red
+herring for where the rear-attack logic actually lives — the CR dispatcher
+is bookkeeping/tracing here, not the control-flow spine the Combat.c-side
+table implies.
+
+**Consequence for Task 10**: `combat_AreWeAttackingFromTheRear`/CR 3 stays
+documented for completeness (dead-engine RE value) but the port's
+`rearAttack` context flag should be computed by porting `FUN_00463840`'s
+logic directly (a `BattleUnit` 6-byte direction log, e.g. alongside
+`fired`/`dugIn`, roster `+0xa4` citation), called by the equivalent of the
+`do_the_combat` wrapper dispatch point, not by a `CR_ANSWER_REAR_ATTACK_QUESTION`
+resolver method — there is no such live step to port faithfully; a
+literal CR-3 method would be a faithful port of dead code.
+
+### (a) THE BIG ONE — the `do_the_combat` wrappers do not call the CR_*-dispatched
+### casualty/firepower/morale/retreat handlers AT ALL for the live path
+
+Grepping all four wrapper bodies (`0048aba0`, `0048dee0`, `0048e740`,
+`0048c510` — full text read this pass, ~700-780 lines each) for every
+`combat_DrlDoCombatRule(N, ...)` call site finds **only** cases `1` (setup),
+`2` (move-unit-up), `3` (rear-attack, `0048c510` only, confirmed no-op
+above), `0x18` (history-stat, `0048aba0` only, once), and `0x1c`
+(attacker-unit-morale-write, called several times per wrapper, once per
+affected unit). **Cases 6/7/8/9/0xa/0xb/0xc/0xd/0xe/0xf/0x10-0x17/0x19-0x23
+— i.e. every firepower calc, take-effect-of-being-shot, morale-check,
+surrender/desertion check, and leader-death check — are never dispatched
+through `combat_DrlDoCombatRule` by any of the four live entry points.**
+Confirmed independently by grepping all four wrapper files for the DRL
+handler function names directly (`combat_DrlTakeEffectOfBeingShot`, the four
+`combat_Fp*`/DRL-firepower-twin addresses, `combat_DrlCheckMoraleForRetreat`,
+`combat_DrlLeaderDeathCheck`, `combat_DrlCalculateDefenseHthcf`/
+`AttackHthcfCalc`, `combat_DrlGetRetreatHex`, `combat_DrlCheckAndReplaceLeader`)
+— **zero matches, in any of the four files.**
+
+So what actually computes casualties when a player clicks attack? Read
+directly (not inferred): each wrapper's post-CR-2 body calls a **different,
+previously-uncharacterized function pair** per defender:
+
+- **`FUN_00462700`** (`combat_DrlDoCombatRule`-adjacent, called with a
+  shooter/target hex pair, a firepower-ish int, and role flags) — computes a
+  single clamped `float10` "severity" ratio: reads `state_BuildTerrainEffects`
+  Prepared/Natural cover (the SAME `+0x28`/`+0x2c` fields the firepower-defend
+  DRL twin `FUN_00468eb0` reads, capped at 10), both units' UNITTYPE class and
+  weapon range-class column, a `FUN_00475180`-based strength ratio (attacker
+  vs defender "effective men", the same canonical-strength reader Task 11's
+  own citation names), a supply-tier gate (`DAT_004ec18c==3`), and a
+  class/weapon-range branch selecting one of two near-identical
+  ratio-plus-bias formulas — all against a **previously-unpinned constant
+  cluster in the `_DAT_004ea1c0`-`_DAT_004ea268` range**, wholly disjoint
+  from the `_DAT_004ea080`/`004ea6e8`-`004ea790` cluster Task 3/9
+  instruction-verified for `combat_TakeEffectOfBeingShot`/the four `Fp*`
+  variants. **No `rng_RandGame()`/`00486aa0` call anywhere in this function.**
+- **`FUN_00462a60`** — takes that severity ratio and applies it: `menKilled =
+  round(currentStrength * severity)` (floored to 1 if severity>0 and
+  strength>1), `unit.strength -= menKilled`, adds `menKilled` to
+  **`g_AttackerCasualties`/`g_DefenderCasualties`** (combat.md's existing
+  set-1 accumulators — same globals, confirming this IS the live mutation
+  path, not a cosmetic/animation-only number), a killed/wounded split via
+  TWO MORE new constants (`_DAT_004ea270`/`_DAT_004ea278`) into **a
+  previously-unseen per-side array pair, `DAT_007d0f70`/`DAT_007d0f78`** —
+  distinct addresses from the Dyntrace/Task-3-pinned per-side battle totals
+  (`_DAT_005e1754`/`005f413c`/`005e1758`/`005f4140`) — relationship between
+  the two NOT reconciled this pass (possibly set-2's real writer, possibly a
+  third bookkeeping set; needs a dyntrace or further static trace). No
+  6-way randomized killed/wounded split roll — this split looks
+  deterministic (`menKilled * constant`, no `_rand` call in this function
+  either).
+- **`FUN_00463df0`/`FUN_00463f20`** — a DIFFERENT, self-contained
+  retreat/rout trigger, own trace strings `"rout_mod_is"`/`"retreat_mod_is"`/
+  `"rout_constant_is"`/`"retreat_constant_is"`/`"attack_number_is"` (own
+  debug strings, high-confidence citation). Class-keyed modifier table
+  (classes 3/5/6/7/9/10 get distinct rout/retreat bias terms, plus a
+  cavalry-vs-class-3-opponent penalty and a short-weapon-range/class-4
+  bonus), its own constant set (`_DAT_004ea2e0`/`004ea2e8`/`004ea290`,
+  reusing `_DAT_004ea268`/`004ea1f0` from the severity cluster above),
+  compared against `FUN_00464f70`'s own "attack number." Tri-state return
+  (0/1/2) — shape-similar to Task 9's ported `moraleOutcome` (0=none,
+  1=retreat-ish, 2=destroy-ish) but **NOT the same function, NOT the same
+  constants, NOT `combat_DrlCheckMoraleForRetreat`/`FUN_004c88c0`'s twin**
+  Task 3/9 instruction-verified. `FUN_00463df0` (the simpler of the two,
+  called from the "select who broke" loop) additionally excludes UNITTYPE
+  classes `0xb`/`0xc` from one of its gates and consults
+  `FUN_004694d0`/`00475180` (org/strength) against `_DAT_004ea230`.
+
+None of the four wrappers call `combat_DrlCanWeAttack`'s own defender-
+selection either (`DAT_00519e30..e80`, the per-defender working-set arrays
+every wrapper reads from the very top of its post-CR-2 body, are already
+populated by the time each wrapper runs) — most likely populated by
+`combat_DrlCanWeAttack` (`00491260`) at click-validation time, before
+`input_ApplyAttackCommand` even submits the queued command (per the Dyntrace
+section's own dispatch trace) — not independently confirmed this pass
+(bounded; `combat_DrlCanWeAttack` itself not opened).
+
+**What this means for `rules/formula.{h,cpp}` (Task 9, already merged) and
+`rules/combat.{h,cpp}` (this task):** Task 9's port targets real functions
+that ARE structurally confirmed identical between Combat.c and their DRL
+twins (`combat_DrlTakeEffectOfBeingShot`, the four DRL `Fp*` firepower
+variants, `combat_DrlCheckMoraleForRetreat`'s core, `combat_DrlLeaderDeathCheck`)
+— that confirmation stands, unchanged. What's NEW this pass: **those DRL
+twin functions, despite existing, being DRL-prefixed, and being reachable
+from `combat_DrlDoCombatRule`'s switch, are themselves never invoked by any
+of the four `do_the_combat` wrapper entry points** — the same "confirmed
+real, but not on the reachable path" pattern the original Combat.c
+dead-code verdict established one layer up, now recurring one layer deeper,
+inside the confirmed-live combatrl.c cluster itself. The functions that DO
+run when a player clicks attack (`FUN_00462700`/`FUN_00462a60` for
+casualties, `FUN_00463df0`/`FUN_00463f20` for retreat/rout) are a
+**third, separate, previously-unRE'd formula family** with its own constant
+pool, not yet instruction-verified, not yet named, and not covered by
+Task 9's `formula_test.cpp` vectors. **STOP-and-report filed to the
+coordinator (Task 10, 2026-07-11)** rather than porting the CR_*-pipeline
+table's casualty/firepower/morale math as if it were live — doing so would
+build a CombatResolver that cites real, verified function pairs while
+computing a different game than the shipped one. `CR_UPDATE_SUPPLY_REDUCTION`
+(CR 0xd, `unit.supply -= 1`) and the CR-1/2/`0x18`/`0x1c` steps that ARE
+dispatched stay safe to port as documented — only the casualty/firepower/
+morale-trigger/retreat-hex math needs a fresh instruction-level pass over
+`FUN_00462700`/`FUN_00462a60`/`FUN_00463df0`/`FUN_00463f20` (and the
+sibling severity/mutator pairs inside `0048dee0`/`0048e740`/`0048c510`,
+not yet individually diffed against `0048aba0`'s — a spot check found the
+same `FUN_00462700`/`FUN_00462a60` pair reused verbatim in all four, but
+`0048dee0`/`0048e740`'s own additional per-wrapper branches weren't fully
+read this pass) before `rules/combat.cpp` can port the real mechanic with
+the same confidence Task 9 achieved for the (apparently unreachable) CR
+pipeline math.
+
+### Independent cross-check (coordinator review, 2026-07-11) — CONFIRMS the finding
+
+Two follow-up checks, both requested by the coordinator before accepting the
+STOP:
+
+1. **Indirect-dispatch check.** Every reference to `combat_DrlDoCombatRule`
+   (67 total, via Ghidra's reference manager, not text grep — catches
+   function-pointer/data-table refs a decompile grep would miss) is typed
+   `UNCONDITIONAL_CALL`; none are computed/data references. Raw-disassembled
+   all 13 call sites to `FUN_00496e00` (`combat_DrlLoopThroughDefendersWithRule`
+   — own debug string "DRL_loop_through_defenders_with_...", the DRL twin of
+   `combat_LoopThroughDefendersWithRule`) — the sites the decompiler renders
+   as a bare `FUN_00496e00()` (no visible args) all push rule `0x1d`
+   (`CR_DEFENDER_UPDATE_UNIT_MORALE`) as the true first argument. So the
+   complete, instruction-verified set of CR_* rules the four live wrappers
+   ever dispatch — direct or via the loop helper — is exactly `{1, 2, 3
+   (stub, one wrapper), 0x18, 0x1c, 0x1d}`. No indirect dispatch anywhere.
+2. **Which casualty accumulators does a live, reachable consumer actually
+   read?** Grepped every reference to both candidate accumulator pairs.
+   The OLD (Task-3-pinned) `_DAT_005e1754`/`005f413c`/`005e1758`/`005f4140`
+   are referenced ONLY by `combat_TakeEffectOfBeingShot` (dead Combat.c),
+   its DRL twin `combat_DrlTakeEffectOfBeingShot` (confirmed unreachable
+   above), and save-game session serialization (read/write, not live
+   population). The NEW `DAT_007d0f70`/`DAT_007d0f78` (written by
+   `FUN_00462a60`, the live mutator this section names) are read by
+   **`campaign_ComputeBattleOutcome`** (`00430da0`, lines 113/115:
+   `DAT_004ed170[side] + DAT_007d0f70[side]`, `DAT_004ed178[side] +
+   DAT_007d0f78[side]`) — the battle-outcome grading function, unambiguously
+   live in every real battle. It reads the NEW pair this section surfaced
+   and never touches the OLD one. This is independent confirmation that the
+   CR_*-pipeline's casualty bookkeeping is not what the live game's own
+   grading consumes — the STOP verdict above stands.
+
+Caveat: `state.md`'s own "Report writer" section already flags the
+mid-battle/endgame casualty report's 10-row TEXT as a pre-written file whose
+producing writer was never located (a pre-existing bounded dead end,
+independent of this finding) — `campaign_ComputeBattleOutcome` is the
+grading consumer, not proven to be that report-text writer itself, but it is
+the strongest live consumer found and it corroborates the same direction as
+everything else in this section.
