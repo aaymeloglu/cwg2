@@ -576,6 +576,36 @@ the same way this pass did** — if a future pass finds a DRL-side constant
 that numerically diverges from its Combat.c twin, that overrides this note
 for that one constant specifically.
 
+**UPGRADED to a full audit (Stage 6 Task 9).** The 2-function spot-check
+above is superseded — Task 9 independently re-verified every remaining
+constant pair by reading the raw PE file bytes directly at BOTH the
+Combat.c-side and DRL-side data addresses (bypassing Ghidra's decompiler
+entirely, sidestepping the "double k1"-style float-rendering risk rather
+than just working around it), for every formula `rules/formula.{h,cpp}`
+ports:
+
+| formula | Combat.c addr | DRL twin addr | verdict |
+|---|---|---|---|
+| casualty formula | `004231c0` | `00493a80` | CONFIRMED (pre-existing pin, not re-litigated) |
+| firepower: inf-defend/cav | `004c65a0` | `00468eb0` | CONFIRMED (raw PE bytes, all 4 constants identical) |
+| firepower: inf-attack/cav | `004c6970` | `004690c0` | CONFIRMED (raw PE bytes; chained integer heightFactor op-order identical) |
+| firepower: cav-dismounted | `004ca010` | `0046a8f0` | CONFIRMED (pre-existing pin; independently RE-confirmed via raw PE bytes + full FPU disassembly this task) |
+| firepower: inf-charge (ex-WeapHthcf) | `004ca250` | `0046ab00` | CONFIRMED (raw FPU instruction-stream disasm — decompiled C elides the final multiply chain on BOTH sides, a shared FPU-stack-passthrough artifact; op-order + all 3 constants identical) |
+| surrender/desertion trigger | `004c9b70` | `0046a490` | CONFIRMED (raw PE bytes: ratio threshold 2.0 identical both sides) |
+| leader-death check | `00423af0` | `00492e90` | CONFIRMED (raw PE bytes: all 4 base-factor/scale constants identical) |
+| morale-value core | `004c88c0` | `00469af0` | CONFIRMED (raw PE bytes: stat-scale + final-scale constants identical) — NEW pin this task, see "Morale check dispatch" below |
+| morale threshold: attacker-normal | `004c7e40` | not located this pass | not independently checked (reuses `kBodyScaleDefend`, itself confirmed) |
+| morale threshold: morale-level-defend | `004c81a0` | `00469950` | structural match confirmed (debug-string family, branch shape); threshold reuses `kBodyScaleAttack` (confirmed) |
+| morale threshold: stand-fast | `004c8010` | `004697b0` | structural match confirmed; own DRL-side `_DAT_` address not extracted (threshold constant `1.15` confirmed Combat.c-side only) |
+
+No divergence found in any pair — every constant that WAS extracted from
+both sides is bit-for-bit identical. Method: a scratch PE-header parser
+(uncommitted per convention) computing each `_DAT_xxxxxx`/`004ea...`
+address's RVA→file-offset directly and reading the raw 8-byte little-endian
+double, cross-checked against a scratch Ghidra FPU-instruction disassembly
+dump for the two functions (`combat_FpInfCharge`/`FUN_0046ab00`) whose
+decompiled C elides the arithmetic entirely.
+
 ## FORMULA.C constants — instruction-verified (Stage 6 Task 3, ANSWERED)
 
 Extracted by raw disassembly of the four firepower variants and
@@ -975,6 +1005,22 @@ load-time default source is likewise not re-derived this pass.
   `cover` operand in the casualty formula. This is the UNITTYPE "combat-modifier
   flags" columns (spread.md) in action.
 
+  **SUPERSEDED for the live engine (Stage 6 Task 9).** The above is the
+  Combat.c-side reading (`g_UnitDbTable`/`FUN_00486870`-based) — dead code
+  for combat resolution per the Dyntrace 2026-07-11 verdict above. The DRL
+  firepower-variant twin (`FUN_00468eb0`, read directly this task) sources
+  `cover` from `state_BuildTerrainEffects`'s OWN result struct at `+0x28`
+  (dug-in)/`+0x2c` (natural) — the SAME `+0x10`-stride terrain-effects
+  record `moveCost`/`applyFormationToggle` already resolve, one column past
+  `Rest`'s own `+0x24`. TERRFX.TXT's real header confirms this exactly:
+  column 12 "Prepared" then column 13 "Natural", landing at `+0x28`/`+0x2c`
+  by the SAME one-dword-per-column pattern already established for Move/
+  Form/Dig In?/Rest. So `cover` is a TERRAIN property (TERRFX.TXT), not a
+  unit-type property (UNITTYPE.TXT) — ported as `rules/terrfx.h`'s new
+  `TerrFxRow::coverPrepared`/`coverNatural` fields + `rules/formula.h`'s
+  `coverValue()` (Task 9); see `docs/formats/spread.md`'s TERRFX.TXT row for
+  the corpus citation.
+
 ## Where losses go — four accumulator sets (they are not the same counter)
 
 A porter sees casualties written to four distinct groups of globals (a
@@ -1048,15 +1094,52 @@ unit from the battle (`FUN_00427220`) and update history stats (CR 0x18/
 **Morale check dispatch** — `combat_CheckMoraleForRetreatOrFlee`
 (`00425f80`) calls `FUN_00423120`, itself a thin dispatcher to one of three
 FORMULA.C morale functions (`FUN_004c7e40`/`FUN_004c81a0`/`FUN_004c8010`,
-chosen by the `param_3`/`param_4` role flags — interiors not bit-traced
-this pass, decompiled-C-level only) that returns a tri-state result into
-`DAT_004ee828`: **0 = no morale event**, **1 = must retreat**, **2 = a
+chosen by the `param_3`/`param_4` role flags) that returns a tri-state result
+into `DAT_004ee828`: **0 = no morale event**, **1 = must retreat**, **2 = a
 distinct "critical" state** reached either via a failed retreat lookup
 (`combat_GetRetreatHex` returning `-3`, "no legal retreat hex" — i.e. state
 2 in this function is a UNIT-TRAPPED/TO-BE-DESTROYED outcome, not
 "voluntary flee") or via the function's own second branch. Both non-zero
 states set `g_CombatAborted = 1` (short-circuits the remaining CR steps for
 this attack).
+
+**Interiors ANSWERED (Stage 6 Task 9, was "not bit-traced this pass" —
+resolved reading the plain decompiled C, no raw disasm needed).** All three
+share one core, `FUN_004c88c0` (own debug string `can_attack_calc` — a
+misleading label reused from elsewhere, not renamed since Task 18.5's own
+naming pass didn't reach it; DRL twin `FUN_00469af0`/`DRL_can_attack_calc`,
+constants CONFIRMED identical via raw PE bytes this task):
+
+```
+if unit.unitClass == 2 (artillery):
+    val = (leaderInfl + morale*3) * 0.25        // _DAT_004ea758 / DRL 004ea238
+else:
+    heightChg = terrHeight(hexTo) - terrHeight(hexFrom)   // 0 if hexFrom==-1
+    sign = heightChg < 0 ? -1 : 1
+    termodMoraleBoost = per-hex .TMD "Morale" boost, 0 if none applies
+    val = (leaderLoyalty + morale*3) * 0.25 - (heightChg*heightChg*sign) - termodMoraleBoost
+val = val * 0.02                                  // g_FormulaCoverScale, reused a 3rd time
+```
+
+then each of the three callers compares `val` against its OWN threshold
+(sequential `if`s, not `else if` — `val == threshold` exactly falls through
+to state 2):
+
+| caller | debug string | threshold | DRL twin (constants confirmed) |
+|---|---|---|---|
+| `FUN_004c7e40` | `f_attacker_normal_morale_check` | `kBodyScaleDefend` (1.2, reused) | not located this pass |
+| `FUN_004c81a0` | `f_morale_level_defend` | `kBodyScaleAttack` (1.1, reused) | `FUN_00469950` |
+| `FUN_004c8010` | `f_defender_stand_fast_check` | `_DAT_004ea738` (1.15, NEW constant) | `FUN_004697b0` (structural match confirmed; own DAT_ address not extracted this pass) |
+
+`state = 0` if `val>threshold`; `state = 1` if `1.0<val<threshold`; else
+`state = 2`. Ported: `rules/formula.h`'s `moraleCheckValue`/`moraleOutcome`
+(Task 9). Two residual open items, explicitly NOT invented: (a) no `.TMD`
+gamedata parser exists yet, so `termodMoraleBoost` is a caller-supplied
+scalar (0 by default) rather than internally resolved; (b) no per-hex
+terrain-HEIGHT source exists in `gamedata/` yet (`DAT_005e176b`'s own byte
+grid, Combat.c-side — the DRL twin reads an equivalent `unk_0x30+8` field on
+`g_MapHexGrid`, also not yet exposed), so `heightChg` is likewise
+caller-supplied.
 
 - **State 1 (retreat):** shows "Sir, the defender's men have given up
   their ground." (gameplay.md's exact retreat-notice modal, now pinned to
