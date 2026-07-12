@@ -742,7 +742,11 @@ TERRFX.TXT's real header (`spread.md`'s own column list), settles §3b's
 "state_BuildTerrainEffects's own +0x14 field" and §3c's "+0x20 (dig-in)/
 +0x24 (rest) field" citations exactly: the result record is one dword per
 column, in header order, starting at Move's own already-pinned `+0x10`
-(col 7) — Move=+0x10, **Form=+0x14 (col 8)**, Attack=+0x18, Flee=+0x1c,
+(col 7) — Move=+0x10, **Form=+0x14 (col 8)**, (Attack=+0x18, Flee=+0x1c
+positionally follow the same pattern but are NOT independently confirmed
+by any consumer — spread.md's own TERRFX.TXT row flags this distinction
+and a live tension with orders.md's own earlier "+0x1c = attack-approach/
+alternate-mode cost" reading of a DIFFERENT struct; not resolved here),
 **"Dig In?"=+0x20 (col 11)**, **"Rest"=+0x24 (col 12)**. Corpus-checked
 against real `TERRFX.TXT` rows (id 1/Grass, classes 1-5, both formations):
 "Dig In?"/"Rest" are boolean-shaped (0/1) matching the "assert
@@ -777,9 +781,8 @@ their call signature; a fresh decompile read this task settles both:
   capacity), Full = capacity, Half/Qrtr = `max(current, capacity>>1 or
   >>2)` (i.e. a NO-OP, explaining gameplay.md's own "Half Supply - 0"/
   "Qrtr Supply - 0" observations whenever current supply already meets
-  that threshold), No = unchanged. A friendly-neighbor congestion gate
-  (below) can force a LOWER tier than requested before this switch runs.
-- `FUN_004bd870` (the COST computer): the same tier/deficit logic, but
+  that threshold), No = unchanged.
+- `FUN_004bd870` (the COST computer): the same tier/deficit SHAPE, but
   accumulates `weapon.SupplyCost (g_WeaponTable+0x6c) * deficit *
   FUN_00475180(unit)` (the SAME strength formula `battle_hud.cpp`'s
   `displayedStrength()` already implements — confirmed by identical call
@@ -788,22 +791,90 @@ their call signature; a fresh decompile read this task settles both:
   200" observations — not independently re-derived from those two samples
   (neither observed unit/context was identifiable with full confidence
   from the capture alone), but grounded directly in the decompiled
-  arithmetic rather than guessed. Ported as `rules::resupplyCostFor` +
-  `resolveTier` (`rules/orders.cpp`).
+  arithmetic rather than guessed.
 
 **The friendly-neighbor congestion gate — `FUN_00415960`, previously
-unnamed.** Walks the acting unit's own six hex neighbors
-(`FUN_00474650`/`FUN_004752d0`, the SAME tri-state occupant classifier §2
-already pinned) and counts same-side-occupied ones. Both
-`FUN_004bd870`/`FUN_004bda70` read this count BEFORE their own tier
-switch: 3+ same-side neighbors force the tier down to No Supply
-regardless of what was requested; exactly 2 caps an Over/Full request down
-to Half; 0-1 neighbors, no cap. Not previously surfaced anywhere in this
-file — a genuinely new mechanic (plausible in-universe reading: a
-congested position can't route supply wagons through). Ported as
-`friendlyNeighborCount` (`rules/orders.cpp`), reusing `movement.cpp`'s own
-`neighborsOf` hex-topology walk (promoted to the public `hexNeighbors`,
-`rules/movement.h`, to avoid a second private copy).
+unnamed — and a real ASYMMETRY between the two functions above (spec-review
+fix round, corrected from this addendum's first draft, which wrongly
+unified the two into one symmetric rule).** `FUN_00415960` walks the
+acting unit's own six hex neighbors (`FUN_00474650`/`FUN_004752d0`, the
+SAME tri-state occupant classifier §2 already pinned) and counts same-side-
+occupied ones; both `FUN_004bd870`/`FUN_004bda70` read this count, and 3+
+same-side neighbors force the tier to No Supply in BOTH, unconditionally —
+that much IS shared. At exactly 2 neighbors, though, the two functions
+diverge, because they apply the Over-downgrade and the congestion check in
+DIFFERENT ORDERS, against DIFFERENT values:
+- `FUN_004bd870` (cost): `iVar5 = param_2; if ((iVar1<iVar2) &&
+  (param_2==0x410)) iVar5 = 0x411;` (Over→Full downgrade FIRST, always)
+  THEN `if (1<iVar4 && iVar5<0x412) iVar5 = 0x412;` — the congestion check
+  tests the ALREADY-DOWNGRADED tier: Over/Full (both numerically < Half)
+  get CAPPED DOWN to Half's price; Qrtr/No (both > Half) are untouched.
+- `FUN_004bda70` (write): `iVar4 = param_2;` (starts from the RAW request,
+  NOT yet downgraded) THEN `if (1<iVar3 && 0x412<param_2) iVar4 = 0x412;`
+  — tests the RAW request against the OPPOSITE inequality: Qrtr/No (both
+  > Half) get RAISED UP to Half's grant; Over/Full (both < Half) are
+  untouched by this check. ONLY AFTER that does the Over-downgrade run
+  (`if ((iVar4==0x410) && (iVar1<iVar2)) iVar4 = 0x411;`), on whatever the
+  congestion step left.
+
+Net, real, shipped-game behavior at exactly 2 same-side neighbors: request
+Full → PRICED at Half's deficit but GRANTED Full's own target (a genuine
+bargain — the congestion check never fires for a Full request in the
+writer). Request Qrtr or No → PRICED at that cheap/free rate but GRANTED
+Half's own target anyway (an even better bargain — the writer's floor
+kicks in regardless of how little was asked for). Not previously surfaced
+anywhere in this file — a genuinely new mechanic, and evidently not a
+clean "congestion is bad" rule at all: the two functions' checks were
+seemingly written independently and never reconciled by the original
+developers. Ported as `friendlyNeighborCount` + separate
+`resolvePriceTier`/`resolveGrantTier` (`rules/orders.cpp`, reusing
+`movement.cpp`'s own `neighborsOf` hex-topology walk, promoted to the
+public `hexNeighbors`, `rules/movement.h`, to avoid a second private
+copy) — a first draft of this port unified both into one `resolveTier`
+returning a single "effective tier," which silently flattened this
+asymmetry; corrected after spec review, both directions now pinned by
+tests (`orders_test.cpp`).
+
+**`supplyPool`'s own INITIAL value — BOUNDED search, NOT pinned, left
+zero-init.** gameplay.md pins BULL1 Confederate's real starting pool at
+2105 (dropping to 1371 after one turn's "Full Supply" bulk choice, both
+citations already in §3c above). A focused search for this value's source:
+
+- `BULL1.SCF`'s own `supply=10000,40000` key (scf.md's `[Confed,Union]`
+  convention) does NOT match 2105 directly, under either side order, and
+  no simple scale factor (÷ turn count, ÷ unit count, etc.) reproduces it
+  cleanly either.
+- Summing candidate per-unit quantities across BULL1's 24 Confederate
+  roster rows (`.UDT` × `WEAPON.TXT` join, by hand): sum of "Full Supply"
+  (212), sum of "Supply Cost" (88), sum of "Weapon Cost" (848), sum of
+  `men` (36637) — none reproduces 2105, alone or with an obvious
+  multiplier.
+- The only function in the exported decomp corpus that WRITES either
+  `g_SupplyPoolConfederate`/`g_SupplyPoolUnion` outside the scenario
+  EDITOR (`ui_ScenEditInitNewScenario`/`ui_ScenEditApplySettings`/
+  `FUN_00471310` — all editor-dialog `_atoi` writes, not a battle-open
+  read path) is `FUN_00494750`: it computes `weapon.SupplyCost(+0x6c) *
+  unit.strength * <a param> / weapon.FullSupply(+0x68)` — the EXACT SAME
+  formula shape this task's own `resupplyCostFor` implements — and
+  conditionally ACCUMULATES it into the side's pool. This is a genuinely
+  promising lead (a per-unit "what it would cost to fully resupply this
+  unit" sum, matching the "starting budget sized to the army's own
+  resupply need" hypothesis), but every call site read this pass
+  (`combat_DrlCheckMoraleForRetreat`, `combat_DrlTakeEffectOfBeingShot`,
+  `input_ApplyOrgCaptureCommand`, several more unnamed `FUN_*` sites) is a
+  COMBAT/ORDER-EVENT call, not a scenario-open initialization loop over the
+  whole roster, and reliably mapping each call site's positional decompiler
+  args back to the callee's own `param_3`/`param_4`/`param_5` slots (the
+  gate that decides whether the accumulate branch even fires) needs a
+  register-level disassembly pass, not a decompiler-text read — exceeds
+  this task's own "one focused pass" bound.
+- **Verdict: NOT pinned.** `BattleState::supplyPool` stays zero-initialized
+  (battle_state.h's own pre-existing citation, unchanged); every Task 8.5
+  test/screenshot seeds it explicitly. **T15 flag:** the resupply modal's
+  own dollar figures (both the per-unit and end-turn-bulk ladders) cannot
+  be compared against a real oracle capture end-to-end until this is
+  closed — `FUN_00494750`'s call sites are the named starting point for
+  whoever picks it up next, not a fresh search.
 
 **Per-unit dig-in/rest stat effects (Org/Qual/Exp/Hlth/Mor "going up") --
 STILL a bounded dead end, now more precisely bounded.** `FUN_00466a80`/

@@ -509,3 +509,76 @@ TEST_CASE("aggregateResupplyLadder sums each eligible unit's own per-tier cost, 
     CHECK(agg[1].cost == single[1].cost);
     CHECK(agg[2].cost == single[2].cost);
 }
+
+// ---- The congestion-gate asymmetry (spec-review fix round) ----
+//
+// FUN_004bd870 (cost) and FUN_004bda70 (write) apply the Over-downgrade and
+// the 2-neighbor congestion cap in DIFFERENT ORDERS, against DIFFERENT
+// values (resolvePriceTier/resolveGrantTier's own citations, orders.cpp) --
+// a real shipped-game asymmetry this port's original unified resolveTier
+// silently flattened. Both directions pinned here.
+
+TEST_CASE("applyRest: EXACTLY 2 same-side neighbors + a Full request prices at HALF's "
+         "deficit but still GRANTS Full's own target -- the real 'bargain' the two original "
+         "functions' own divergent congestion checks produce") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(5, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeTerrFx(3, 1, /*rest=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Unit at (2,2) with exactly 2 friendly neighbors at (2,1)/(2,3) --
+    // even column, hexNeighbors' own layout (movement.h's citation), same
+    // fixture shape as the existing "3+ neighbors" ladder test above.
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(1000, 0, /*hexId=*/202, 9001, 501, /*supply=*/0),
+            makeUnit(1001, 0, /*hexId=*/201, 9001, 501, 0),
+            makeUnit(1002, 0, /*hexId=*/203, 9001, 501, 0),
+        },
+        unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.supplyPool[0] = 10000;
+
+    const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
+                                    SupplyTier::kFull, nullptr);
+    REQUIRE(r.ok);
+    CHECK(st.units[0].supply == 8);  // GRANTED Full's own target (capacity) -- NOT capped
+    const int spent = 10000 - st.supplyPool[0];
+    const auto f = [](int x) { return (x + (100.0 - x) * 0.25) * 0.01; };
+    const int strength = static_cast<int>(std::lround(f(82) * f(85) * 100));
+    // PRICED at Half's deficit (capacity>>1 - 0 = 4), NOT Full's deficit (8).
+    CHECK(spent == (5 * 4 * strength) / 8);
+}
+
+TEST_CASE("applyRest: EXACTLY 2 same-side neighbors + a No-Supply request still PRICES at "
+         "No Supply's own (free) rate but GRANTS Half's target -- the mirror asymmetry") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(5, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeTerrFx(3, 1, /*rest=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(1000, 0, /*hexId=*/202, 9001, 501, /*supply=*/0),
+            makeUnit(1001, 0, /*hexId=*/201, 9001, 501, 0),
+            makeUnit(1002, 0, /*hexId=*/203, 9001, 501, 0),
+        },
+        unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.supplyPool[0] = 10000;
+
+    const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
+                                    SupplyTier::kNo, nullptr);
+    REQUIRE(r.ok);
+    // GRANTED Half's own target (capacity>>1 = 4) even though No Supply was
+    // requested -- resolveGrantTier's own citation: `0x412 < param_2` is
+    // true for No(0x414), raising the grant floor to Half when congested.
+    CHECK(st.units[0].supply == 4);
+    // PRICED at No Supply's own rate (deficit forced to 0 -- resolvePriceTier
+    // never re-checks Qrtr/No against the congestion cap) -- free.
+    CHECK(st.supplyPool[0] == 10000);
+}

@@ -428,15 +428,21 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
 
     std::optional<CellRef> mainCell;
     if (figureBranch) {
-        // facing: RESOLVED (Stage 6 Task 8.5). unitgfx.md's original "gap 2"
-        // framing (unit.unk_0x9c+0x10/+0x14 unpinned) is superseded by
-        // orders.md §3b's own resolution of the Stage 5 Task 9 vs live-
-        // capture contradiction: `unk_0x9c+0x14` IS `BattleUnit::formation`
-        // (the roster's +0xb0 mirror, orders.md's own citation) -- the SAME
-        // field `sprite_SelectUnitCell`'s cellIndex formula reads as facing,
-        // independently of Stage 5 Task 9's own `state` axis (occupancy-
-        // count). Both readings were correct; this wires the previously-
-        // hardcoded default to the real live value.
+        // facing: PARTIALLY resolved (Stage 6 Task 8.5) -- do NOT read this
+        // as the full formula. `sprite_SelectUnitCell`'s (004d9740) own
+        // cellIndex expression is `(unk_0x9c+0x10==2) ? 2 :
+        // unk_0x9c+0x14` -- a facing-OVERRIDE branch (unk_0x9c+0x10, forcing
+        // facing to the literal value 2) gated ahead of the formation
+        // fallback. Only the FALLBACK half is wired here: orders.md §3b's
+        // resolution of the Stage 5 Task 9 vs live-capture contradiction
+        // confirms `unk_0x9c+0x14` IS `BattleUnit::formation` (the roster's
+        // +0xb0 mirror) as the cellIndex's facing input when the override
+        // doesn't fire. `unk_0x9c+0x10` itself is UNRESOLVED -- no BattleUnit
+        // field mirrors it (unitgfx.md's own open candidate: an
+        // "artillery-limbered?" state, not corpus-confirmed) -- so this port
+        // can never produce facing==2; every unit renders via the
+        // formation-only fallback. Flagged for whoever next chases
+        // unk_0x9c+0x10, not silently claimed complete.
         const int facing = bu.formation;
         const int sizesGate = cellIntAt(*unitTypes_, typeIdx, sizesGateCol_, 0);
         const int tier = strengthTier(sizesGate, bu.men, bu.origMen);

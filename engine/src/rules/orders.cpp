@@ -44,69 +44,109 @@ int friendlyNeighborCount(const BattleState& state, const BattleUnit& unit, cons
 }
 
 // The resolved outcome of requesting `tier` for a unit currently at
-// `current`/`capacity` supply, after BOTH the Over-auto-downgrade and the
-// friendly-congestion gate -- the shared core FUN_004bd870 (cost) and
-// FUN_004bda70 (write) both implement, ported here as one function computing
-// both quantities at once rather than the original's own two-function split
-// (porting principle, spec §Decisions 7: restructured-for-clarity where the
-// original split doesn't buy anything a single-caller port needs).
+// `current`/`capacity` supply. FIX ROUND (spec review): FUN_004bd870 (cost)
+// and FUN_004bda70 (write) do NOT share one "effective tier" -- a fresh
+// side-by-side read of both bodies shows they apply the Over-downgrade and
+// the friendly-congestion cap in DIFFERENT ORDERS, against DIFFERENT
+// values, producing a genuine shipped-game asymmetry (below). `priceTier`
+// and `grantTier` are therefore reported SEPARATELY; a caller that
+// conflates them (this port's own original mistake) silently drops the
+// asymmetry.
 struct ResolvedTier {
-    SupplyTier effective = SupplyTier::kNo;
-    int newSupply = 0;
-    int deficit = 0;  // clamped >=0; the cost formula's own multiplicand
+    SupplyTier priceTier = SupplyTier::kNo;  // resolvePriceTier's own result
+    SupplyTier grantTier = SupplyTier::kNo;  // resolveGrantTier's own result
+    int newSupply = 0;  // newSupplyForTier(grantTier, ...)
+    int deficit = 0;    // deficitForTier(priceTier, ...), clamped >=0
 };
 
-ResolvedTier resolveTier(SupplyTier requested, int current, int capacity, int friendlyNeighbors) {
+// FUN_004bd870's own literal order: `iVar5 = param_2; if ((iVar1 < iVar2) &&
+// (param_2 == 0x410)) iVar5 = 0x411;` -- the Over-downgrade runs FIRST,
+// unconditionally. THEN `iVar4 = FUN_00415960(...); if (iVar4 < 3) { if
+// (1 < iVar4 && iVar5 < 0x412) iVar5 = 0x412; } else iVar5 = 0x414;` --
+// the congestion cap tests the ALREADY-DOWNGRADED tier: exactly 2
+// neighbors caps Over/Full (both < Half numerically) DOWN to Half; Qrtr/No
+// (both > Half) are untouched by this specific check.
+SupplyTier resolvePriceTier(SupplyTier requested, int current, int capacity, int friendlyNeighbors) {
     SupplyTier eff = requested;
-    // "if ((iVar1 < iVar2) && (param_2 == 0x410)) iVar5 = 0x411;" -- Over
-    // silently downgrades to Full when not yet at capacity, UNCONDITIONALLY
-    // first (before the congestion gate below even runs).
     if (eff == SupplyTier::kOver && current < capacity) eff = SupplyTier::kFull;
-
-    // "if (iVar1 < iVar2 + 2) { ... } " -- the WHOLE remaining computation
-    // (congestion gate + switch) is skipped when the unit is already at or
-    // past the Over ceiling (capacity+2): nothing left to gain, zero cost,
-    // supply unchanged, regardless of what was requested.
-    if (current >= capacity + 2) return {eff, current, 0};
-
-    // "iVar4 = FUN_00415960(...); if (iVar4 < 3) { if (1 < iVar4 && iVar5 <
-    // 0x412) iVar5 = 0x412; } else iVar5 = 0x414;" -- friendlyNeighborCount's
-    // own citation.
     if (friendlyNeighbors >= 3) {
         eff = SupplyTier::kNo;
     } else if (friendlyNeighbors == 2 && (eff == SupplyTier::kOver || eff == SupplyTier::kFull)) {
         eff = SupplyTier::kHalf;
     }
+    return eff;
+}
+
+// FUN_004bda70's own literal order (the DIVERGENCE from the cost fn):
+// `iVar4 = param_2;` -- starts from the RAW REQUEST, not yet downgraded.
+// `iVar3 = FUN_00415960(...); if (iVar3 < 3) { if (1 < iVar3 && 0x412 <
+// param_2) iVar4 = 0x412; } else iVar4 = 0x414;` -- the congestion check
+// tests `0x412 < param_2` (Qrtr or No, both > Half numerically) against
+// the UNMODIFIED request: exactly 2 neighbors RAISES a Qrtr/No request UP
+// to Half; it does NOT touch Over/Full (0x412 < 0x410/0x411 is false).
+// ONLY AFTER that does the Over-downgrade run: `if ((iVar4 == 0x410) &&
+// (iVar1 < iVar2)) iVar4 = 0x411;`, on whatever the congestion step left.
+// Net divergence from the price fn: requesting Full with exactly 2
+// same-side neighbors prices at Half (resolvePriceTier caps it) but GRANTS
+// Full in full (this check never fires for a Full request) -- a real
+// "bargain" the shipped game has, not a bug this port invented; the
+// mirror case (requesting Qrtr/No with 2 neighbors) grants Half's target
+// while pricing at the cheap Qrtr/No rate -- an even better bargain.
+SupplyTier resolveGrantTier(SupplyTier requested, int current, int capacity, int friendlyNeighbors) {
+    SupplyTier eff = requested;
+    if (friendlyNeighbors >= 3) {
+        eff = SupplyTier::kNo;
+    } else if (friendlyNeighbors == 2 && (eff == SupplyTier::kQrtr || eff == SupplyTier::kNo)) {
+        eff = SupplyTier::kHalf;
+    }
+    if (eff == SupplyTier::kOver && current < capacity) eff = SupplyTier::kFull;
+    return eff;
+}
+
+// Shared by both switches below (deficit/newSupply computation is
+// identical in SHAPE between the two original functions -- only which
+// EFFECTIVE tier feeds it differs, per resolvePriceTier/resolveGrantTier
+// above).
+int deficitForTier(SupplyTier tier, int current, int capacity) {
+    switch (tier) {
+        case SupplyTier::kOver: return (capacity - current) + 2;
+        case SupplyTier::kFull: return capacity - current;
+        case SupplyTier::kHalf: return (capacity >> 1) - current;
+        case SupplyTier::kQrtr: return (capacity >> 2) - current;
+        case SupplyTier::kNo: return 0;
+    }
+    return 0;
+}
+
+int newSupplyForTier(SupplyTier tier, int current, int capacity) {
+    switch (tier) {
+        case SupplyTier::kOver: return capacity + 2;
+        case SupplyTier::kFull: return capacity;
+        case SupplyTier::kHalf: return current < (capacity >> 1) ? (capacity >> 1) : current;
+        case SupplyTier::kQrtr: return current < (capacity >> 2) ? (capacity >> 2) : current;
+        case SupplyTier::kNo: return current;
+    }
+    return current;
+}
+
+ResolvedTier resolveTier(SupplyTier requested, int current, int capacity, int friendlyNeighbors) {
+    // "if (iVar1 < iVar2 + 2) { ... }" -- BOTH originals wrap their WHOLE
+    // remaining computation (congestion gate + switch) in this identical
+    // outer gate: already at/past the Over ceiling (capacity+2) means
+    // nothing left to gain, zero cost, supply unchanged, regardless of what
+    // was requested -- the one piece of this function genuinely shared
+    // between the two originals.
+    if (current >= capacity + 2) return {requested, requested, current, 0};
+
+    const SupplyTier priceTier = resolvePriceTier(requested, current, capacity, friendlyNeighbors);
+    const SupplyTier grantTier = resolveGrantTier(requested, current, capacity, friendlyNeighbors);
 
     ResolvedTier out;
-    out.effective = eff;
-    switch (eff) {
-        case SupplyTier::kOver:
-            out.newSupply = capacity + 2;
-            out.deficit = (capacity - current) + 2;
-            break;
-        case SupplyTier::kFull:
-            out.newSupply = capacity;
-            out.deficit = capacity - current;
-            break;
-        case SupplyTier::kHalf: {
-            const int half = capacity >> 1;
-            out.newSupply = current < half ? half : current;
-            out.deficit = half - current;
-            break;
-        }
-        case SupplyTier::kQrtr: {
-            const int qtr = capacity >> 2;
-            out.newSupply = current < qtr ? qtr : current;
-            out.deficit = qtr - current;
-            break;
-        }
-        case SupplyTier::kNo:
-            out.newSupply = current;
-            out.deficit = 0;
-            break;
-    }
+    out.priceTier = priceTier;
+    out.grantTier = grantTier;
+    out.deficit = deficitForTier(priceTier, current, capacity);
     if (out.deficit < 0) out.deficit = 0;  // "if (iVar6 < 0) iVar6 = 0;"
+    out.newSupply = newSupplyForTier(grantTier, current, capacity);
     return out;
 }
 

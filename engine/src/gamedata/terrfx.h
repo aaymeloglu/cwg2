@@ -31,7 +31,13 @@ namespace cwg2 {
 // formation-toggle's own MP cost) lines up EXACTLY with column 8 "Form" at
 // the same 4-byte stride as Move's own `+0x10`/col 7 (0x10,0x14,0x18,0x1c,
 // 0x20,0x24 -> Move,Form,Attack,Flee,"Dig In?",Rest, one dword per column in
-// header order) -- confirmed by BULL1's own TERRFX.TXT data: "Dig In?"/
+// header order -- Attack/Flee's own +0x18/+0x1c positions are POSITIONALLY
+// INFERRED from this same pattern only, NOT independently confirmed by any
+// consumer the way Move/Form/DigIn/Rest are, and +0x1c specifically has an
+// unresolved tension with orders.md's own earlier "attack-approach/
+// alternate-mode cost" reading of a DIFFERENT struct's own +0x1c field --
+// spread.md's own TERRFX.TXT row carries the full caveat, not repeated
+// here) -- confirmed by BULL1's own TERRFX.TXT data: "Dig In?"/
 // "Rest" are boolean-shaped (0/1) matching orders.md §3c's own
 // `state_BuildTerrainEffects`'s `+0x20` (dig-in)/`+0x24` (rest) "assert
 // move_cost==1" LEGALITY-GATE framing (not a cost), while "Form" carries
