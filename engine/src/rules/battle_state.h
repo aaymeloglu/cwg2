@@ -142,6 +142,45 @@ struct BattleUnit {
     // plan's "Library layering" rule) and has no ScenarioSet to join
     // against.
     int arrivalTurn = 0;
+
+    // Roster +0xa4..+0xa9 (combat.md "Task 10 dig" section, the DRL twin of
+    // the dead engine's g_UnitBattleData+0x70 6-slot log): one flag per hex
+    // direction (0..5, this port's OWN enumeration -- rules::hexDirection's
+    // index into rules::hexNeighbors, not a claim about the original's own
+    // numeric encoding, which doesn't matter externally -- only "opposite"
+    // and "the other five" are behaviorally load-bearing, both preserved).
+    // Index d set true means "this unit was attacked from direction d at
+    // some point this battle" -- combat_DrlCheckRearAttack (00463840) reads
+    // the OPPOSITE index to decide "rear attack", then writes the CURRENT
+    // index (skipped for long-range attacks, per that function's own weapon-
+    // range gate). combat_DrlResolveRetreatOrDestroy (00498be0) clears this
+    // whole array on a successful retreat ("retreating resets facing
+    // history", combat.md's own citation). All-false at build time (a fresh
+    // battle has no combat history yet).
+    std::array<bool, 6> attackedFromDir{};
+};
+
+// Runtime leader state (Stage 6 Task 10): health/assignment are NOT `.LDR`
+// columns (roster.h's LeaderRecord has no health field -- purely a
+// battle-runtime quantity, `g_LeaderTable`'s own `+0x78`, combat.md's
+// "Live combat formula family" leader-death section). Indexed the SAME way
+// `set.roster.leaders`/`BattleUnit::leaderIdx` already are (Roster::
+// leaderIndex's own resolution) so no separate join table is needed.
+struct LeaderState {
+    // Initial value UNPINNED for the live engine specifically (no .LDR
+    // column, no dyntrace of a fresh leader-table load this pass) -- 100
+    // ("full health") is this port's own default, matching the dead
+    // engine's own "mint a fresh default leader (health=99...)" fallback
+    // shape (combat.md "Leader replacement") closely enough to not invent an
+    // unrelated number, flagged here as an assumption pending a future pin.
+    int health = 100;
+    // Whether this leader currently commands a unit (combat_DrlSelectAnd
+    // ReplaceLeader's own "unassigned" candidate test, combat.md's Task 9b
+    // follow-up pass) -- always true at build time (every .LDR row in the
+    // corpus that reaches `leaders` here is one `set.roster.units` joins to,
+    // per Roster::leaderIndex's own resolution; a leader nobody points at
+    // never gets a `LeaderState` slot queried this way).
+    bool assigned = true;
 };
 
 // Per-side (0=Confederate, 1=Union) cumulative battle-loss accumulators.
@@ -190,6 +229,18 @@ struct LossTotals {
     // task before then.
     std::array<int, 2> supplyCaptured{};
     std::array<int, 2> weaponCostCaptured{};
+
+    // Stage 6 Task 10: the LIVE leader-casualty counters
+    // (g_BattleLeadersKilledBySide/g_BattleLeadersWoundedBySide,
+    // combat_DrlRollLeaderCasualty per combat.md's Task 9b follow-up pass) --
+    // a genuinely SEPARATE pair from `leadersLost` above (the DEAD CR-
+    // pipeline's own single combined tally, kept for RE completeness/
+    // formula.h's own port). Unlike the dead engine, the LIVE one keeps
+    // killed (health reaches exactly 0) and wounded (health drops but stays
+    // >0) distinct -- Task 13's report screen should prefer these two over
+    // `leadersLost` once it exists.
+    std::array<int, 2> leadersKilled{};
+    std::array<int, 2> leadersWounded{};
 };
 
 // The single mutable authority for a battle in progress. Built once by
@@ -244,6 +295,12 @@ struct BattleState {
     std::array<int, 2> supplyPool{};
 
     LossTotals losses;
+
+    // Runtime leader state, ONE entry per `set.roster.leaders` row, same
+    // index space as `BattleUnit::leaderIdx`/`Roster::leaderIndex` (Stage 6
+    // Task 10). Built once by buildBattleState, all-default (full health,
+    // assigned) since a fresh battle has no combat history.
+    std::vector<LeaderState> leaders;
 
     // Roster-order-stable index into `units` for every unit occupying
     // `hexId`, mirroring game_set.h's Placement::unitsAt contract (Stage 5's

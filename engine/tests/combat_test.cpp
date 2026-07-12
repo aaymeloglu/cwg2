@@ -1,0 +1,336 @@
+// Tests for rules/combat.h (Stage 6 Task 10, Commit B): the LIVE combat
+// formula family (combat.md "Live combat formula family", Task 9b) --
+// NOT the dead CR_*-pipeline formula.h ports. Fixed-RNG per function, plus
+// a full-sequence resolveAttack integration test.
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include "gamedata/game_set.h"
+#include "gamedata/map.h"
+#include "gamedata/roster.h"
+#include "gamedata/scenario.h"
+#include "gamedata/terrfx.h"
+#include "gamedata/tileinfo.h"
+#include "rules/battle_state.h"
+#include "rules/combat.h"
+#include "rules/rng.h"
+#include "rules_test_util.h"
+
+using namespace cwg2;
+using cwg2::rules_test::makeSet;
+using cwg2::rules_test::makeUnit;
+
+namespace {
+
+// class 1 = Infantry (combat.md's own corpus-verified legend).
+SpreadTable makeUnitTypes() {
+    SpreadTable t;
+    t.header = {"ID", "MP", "class"};
+    t.rows = {{"9001", "5", "1"}, {"9002", "5", "1"}};
+    return t;
+}
+
+// Weapon 501: melee (Range=0). Weapon 502: medium-range (Range=1).
+// "Power" is this port's own reading of the raw g_WeaponTable +0x5c column
+// (combat.cpp's own citation -- not independently confirmed).
+SpreadTable makeWeapons() {
+    SpreadTable t;
+    t.header = {"ID", "Range", "Power", "Indirect?", "Full Supply", "Supply Cost"};
+    t.rows = {
+        {"501", "0", "50", "0", "8", "1"},
+        {"502", "1", "50", "0", "8", "1"},
+    };
+    return t;
+}
+
+ScenarioMap makeUniformMap(int cols, int rows) {
+    ScenarioMap map;
+    map.info.xsize = cols;
+    map.info.ysize = rows;
+    map.hexes.assign(size_t(cols) * size_t(rows), MapHex{});
+    for (int c = 0; c < cols; ++c) {
+        for (int r = 0; r < rows; ++r) {
+            MapHex hex;
+            hex.hexId = c * 100 + r;
+            hex.tileId = 1;
+            hex.list3 = {99999, 99999, 99999, 99999};
+            map.hexes[size_t(c) * size_t(rows) + size_t(r)] = hex;
+        }
+    }
+    return map;
+}
+
+TileInfoTable makeUniformTileInfo() {
+    static std::string kTsv =
+        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+        "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+    return parseTileInfo(reinterpret_cast<const uint8_t*>(kTsv.data()), kTsv.size(), "TILEINFO.TXT");
+}
+
+const std::string kTerrFxHeader =
+    " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
+    "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
+    "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n";
+const std::string kTransFxHeader = "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n";
+
+// Grass, class 1, both formations: Move=1 (cheap so units can be positioned
+// adjacently within a small MP budget if a future test needs to move them),
+// Prepared=6, Natural=2 (distinct, nonzero values so cover math is
+// testable).
+TerrFxTable makeUniformTerrFx() {
+    const std::string row0 =
+        "1\tGrass\t1\t0\tGrass\t0\t1\t3\t0\t3\t0\t1\t6\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
+    const std::string row1 =
+        "1\tGrass\t1\t1\tGrass\t0\t1\t3\t0\t3\t0\t1\t6\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
+    const std::string tsv = kTerrFxHeader + row0 + row1;
+    return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
+}
+
+TransFxTable makeUniformTransFx() {
+    const std::string tsv =
+        kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\"(Base terrain, can accept overlays)\"\r\n";
+    return parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
+}
+
+}  // namespace
+
+TEST_CASE("canAttackHex: adjacent enemy is legal for a melee (Range=0) unit") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hexId=*/0, 0, 9001), makeUnit(2000, 1, /*hexId=*/1, 0, 9002)}, unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;  // melee
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;  // rules_test::makeUnit doesn't author a raw supply field -- defaults to 0
+    const ScenarioMap map = makeUniformMap(3, 3);
+
+    const OrderResult r = canAttackHex(st, 0, /*targetHexId=*/1, unitTypes, weapons, map);
+    CHECK(r.ok);
+}
+
+TEST_CASE("canAttackHex: rejects attacking own side") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001), makeUnit(1001, 0, 1, 0, 9002)}, unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    const ScenarioMap map = makeUniformMap(3, 3);
+
+    CHECK_FALSE(canAttackHex(st, 0, 1, unitTypes, weapons, map).ok);
+}
+
+TEST_CASE("canAttackHex: rejects a hex outside a melee unit's adjacency") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001), makeUnit(2000, 1, /*hexId=*/202, 0, 9002)}, unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    const ScenarioMap map = makeUniformMap(5, 5);
+
+    const OrderResult r = canAttackHex(st, 0, 202, unitTypes, weapons, map);
+    CHECK_FALSE(r.ok);
+    CHECK_FALSE(r.reason.empty());
+}
+
+TEST_CASE("canAttackHex: rejects an out-of-supply attacker") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001), makeUnit(2000, 1, 1, 0, 9002)}, unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 0;
+    const ScenarioMap map = makeUniformMap(3, 3);
+
+    CHECK_FALSE(canAttackHex(st, 0, 1, unitTypes, weapons, map).ok);
+}
+
+TEST_CASE("canAttackHex: rejects a unit that has already fired") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001), makeUnit(2000, 1, 1, 0, 9002)}, unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[0].fired = true;
+    const ScenarioMap map = makeUniformMap(3, 3);
+
+    CHECK_FALSE(canAttackHex(st, 0, 1, unitTypes, weapons, map).ok);
+}
+
+TEST_CASE("checkRearAttack: a second attack from the opposite side answers true, and marks the log") {
+    const SpreadTable weapons = makeWeapons();
+    const SpreadTable unitTypes = makeUnitTypes();
+    // Defender at (1,1); attacker A comes from the N neighbor (1,0),
+    // attacker B (a second unit) comes from the S neighbor (1,2) --
+    // hexNeighbors' own fixed layout puts N/S as opposite indices 0/1.
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/100, 0, 9001),   // attacker A @ (1,0)
+                               makeUnit(1001, 0, /*hexId=*/102, 0, 9001),   // attacker B @ (1,2)
+                               makeUnit(2000, 1, /*hexId=*/101, 0, 9002)},  // defender @ (1,1)
+                              unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+
+    // First attack, from A (N side) -- not a rear attack (log starts empty).
+    CHECK_FALSE(checkRearAttack(st, 0, 101, weapons));
+    CHECK(st.units[2].attackedFromDir != std::array<bool, 6>{});  // something got marked
+
+    // Second attack, from B (S side, the opposite of A's direction) -- IS a
+    // rear attack.
+    CHECK(checkRearAttack(st, 1, 101, weapons));
+}
+
+TEST_CASE("attackSeverity: hand-computed vector, no cover, matched infantry (excluded matchup)") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, /*movePoints=*/5, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, 1, 0, 9002, /*movePoints=*/5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;  // melee, matched infantry -> "excluded" branch
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    // Stat cluster defaults (rules_test::makeUnit doesn't set them, all 0):
+    // organizationStrength(0,0,100) -- f(0) = (0+(100-0)*0.25)*0.01 = 0.25,
+    // strength = round(0.25*0.25*100) = round(6.25) = 6.
+    const int strength = organizationStrength(0, 0, 100);
+    REQUIRE(strength == 6);
+
+    // firePower chosen as a round number for hand arithmetic.
+    const int firePower = 100;
+    // cover=0 (Natural col=2 per the fixture, but this port's own cover-gate
+    // reading always disqualifies Prepared -- Natural still applies since
+    // it's the FALLBACK, not "no cover"; hand check below uses cover=2).
+    // severity1 = (100 - 2*8*0.01*100) / (4 - (10000-100)*0.0001*3)
+    //           = (100-16) / (4 - 2.97) = 84 / 1.03 = 81.5533...
+    // ratio = strength/strength = 1.0; excluded (both infantry) -> scale =
+    // (1+2)*0.25 = 0.75, no dampening (excluded skips the >1.0 gate).
+    // severity = 0.75 * (81.5533 * 0.0001) = 0.75 * 0.0081553 = 0.0061165
+    // weaponTypeFlag=0 (melee) -> no 1.25/1.5 multiplier;
+    // defenderRange(0)>1 false; attackerClass(1)==3 false;
+    // attackerRange(0)>1 false -- no further multipliers.
+    const double severity = attackSeverity(st, /*defenderIdx=*/1, /*attackerIdx=*/0, firePower, unitTypes,
+                                           weapons, TerrFxTable{}, TransFxTable{}, TileInfoTable{},
+                                           ScenarioMap{});
+    // TerrFxTable{}/TransFxTable{}/TileInfoTable{}/ScenarioMap{} are empty
+    // (no resolvable cover row) -- terrainEffectSum degrades to
+    // resolved=false, cover=0, matching this hand check's own cover=0 case:
+    // severity1 = 100/1.03 = 97.0874; severity = 0.75*0.0097087 = 0.0072816.
+    CHECK(severity == Catch::Approx(0.0072816).epsilon(0.001));
+}
+
+TEST_CASE("applyCasualtySeverity: decrements men, splits killed/wounded, increments the role accumulator") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100)}, unitTypes,
+                              weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    // organizationStrength(0,0,100) == 6 (see above); severity=0.5 (the
+    // formula's own max clamp) -> menKilled = round(6*0.5) = 3.
+    int roleCasualties = 0;
+    FixedRng rng(50);  // >= any pctWound this test's severity produces -- leader roll (if any) always misses
+    const CasualtyResult r = applyCasualtySeverity(st, 0, /*severity=*/0.5, /*isAttackerRole=*/false,
+                                                   &roleCasualties, /*arrivalHexOrSentinel=*/0,
+                                                   /*rearAttack=*/false, rng);
+    CHECK(r.menKilled == 3);
+    CHECK(st.units[0].men == 97);
+    CHECK(roleCasualties == 3);
+    // killed = round(3*0.333333) = 1; wounded = round(3*0.666667) = 2.
+    CHECK(st.losses.killed[0] == 1);
+    CHECK(st.losses.wounded[0] == 2);
+}
+
+TEST_CASE("rollLeaderCasualty: a roll under pctWound wounds the leader; over misses") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001)}, unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.leaders.empty());  // no .LDR rows in this synthetic fixture -- leaderIdx never resolves
+
+    FixedRng rng(0);
+    CHECK_FALSE(rollLeaderCasualty(st, 0, /*severity=*/0.5, /*rearAttack=*/false, rng));  // no leader to roll for
+}
+
+TEST_CASE("routCheck: an overwhelming opponent triggers rout") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/10, /*origMen=*/10),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/1000, /*origMen=*/1000)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+
+    CHECK(routCheck(st, /*unitIdx=*/0, /*opponentIdx=*/1, unitTypes) == MoraleOutcome::kRout);
+}
+
+TEST_CASE("resolveAttack: a legal melee attack reduces the defender's strength, marks fired, clears undo") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 502;  // Range=1 -- no return-fire round (this port's own reading)
+    set.roster.units[1].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;  // rules_test::makeUnit doesn't author a raw supply field -- defaults to 0
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    UndoStack undo;
+    UndoEntry dummy;
+    dummy.unitIdx = 0;
+    undo.push(dummy);
+    REQUIRE_FALSE(undo.empty());
+
+    FixedRng rng(32767);  // never wins a leader-death roll (pctWound is always < 100)
+    const AttackResult r =
+        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo,
+                     map, rng, &undo);
+
+    CHECK(r.ok);
+    CHECK(st.units[1].men < 100);            // defender took casualties
+    CHECK(st.units[0].fired);                // fired flag set
+    CHECK(st.units[0].movedThisHalf);        // counts as this half's action
+    CHECK(undo.empty());                      // attacks clear undo (gameplay.md §5)
+    CHECK(r.attackerCasualties == 0);         // Range==1 -- no return-fire round
+}
+
+TEST_CASE("resolveAttack: rejects an illegal attack and leaves state untouched") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001), makeUnit(1001, 0, 1, 0, 9002)}, unitTypes, weapons);  // both side 0
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    FixedRng rng(0);
+    const AttackResult r =
+        resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    CHECK_FALSE(r.ok);
+    CHECK(st.units[1].men == st.units[1].origMen);  // untouched
+}

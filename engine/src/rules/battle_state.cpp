@@ -109,6 +109,9 @@ BattleState buildBattleState(const ScenarioSet& set) {
         st.supplyPool[0] = set.info.supply[0];
         st.supplyPool[1] = set.info.supply[1];
     }
+    // Stage 6 Task 10: one default LeaderState per .LDR row, same index
+    // space Roster::leaderIndex/BattleUnit::leaderIdx already use.
+    st.leaders.assign(set.roster.leaders.size(), LeaderState{});
     const std::vector<UnitRecord>& units = set.roster.units;
     for (size_t i = 0; i < units.size(); ++i) {
         const UnitRecord& u = units[i];
