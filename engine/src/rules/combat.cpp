@@ -227,7 +227,12 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // this turn).
     const double term5 = 1.0;
 
-    int strength = organizationStrength(attacker.stat7, attacker.stat8, attacker.origMen);
+    // organizationStrength's third arg is CURRENT men (roster +0xbc), NOT
+    // origMen (starting TOE, +0xb8) -- combat.md's Task 15 item 10 (2026-07-11
+    // dyntrace: FUN_00475180/organizationStrength reads the current-men field;
+    // Radford's CavBde 676->646 across combat). Divergent only for already-
+    // damaged units; the same reading fire_estimate.cpp's own call already uses.
+    int strength = organizationStrength(attacker.stat7, attacker.stat8, attacker.men);
     // mounted/long-range strength scale-ups -- applyMountedLongRangeScale
     // (combat.h, Stage 6 Task 11 quality-review fold-in): the SAME shared
     // helper fire_estimate.cpp's own identical block now calls too.
@@ -329,8 +334,10 @@ double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx
     const bool weaponIndirect = weaponIntCol(attacker, weapons, "Indirect?", 0) == 1;
     if (weaponIndirect && cover > 0) cover = 0;
 
-    const double strengthDefender = std::max(1, organizationStrength(defender.stat7, defender.stat8, defender.origMen));
-    const double strengthAttacker = organizationStrength(attacker.stat7, attacker.stat8, attacker.origMen);
+    // CURRENT men (roster +0xbc), not origMen -- Task 15 item 10 (see
+    // firePowerCore's own citation); the ratio below is a current-strength ratio.
+    const double strengthDefender = std::max(1, organizationStrength(defender.stat7, defender.stat8, defender.men));
+    const double strengthAttacker = organizationStrength(attacker.stat7, attacker.stat8, attacker.men);
 
     const double fp = firePower;
     const double severity1 = (fp - cover * 8.0 * 0.01 * fp) / (4.0 - (10000.0 - fp) * 0.0001 * 3.0);
@@ -393,7 +400,9 @@ CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double sev
                                      int arrivalHexOrSentinel, bool rearAttack, const SpreadTable& unitTypes,
                                      Rng& rng) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
-    const int strength = organizationStrength(unit.stat7, unit.stat8, unit.origMen);
+    // CURRENT men (roster +0xbc), not origMen -- Task 15 item 10 (see
+    // firePowerCore's own citation): casualties scale off current strength.
+    const int strength = organizationStrength(unit.stat7, unit.stat8, unit.men);
     int menKilled = roundHalfAway(strength * severity);
     if (menKilled == 0 && strength > 1) menKilled = 1;
     // Intentional deviation: clamps menKilled to the unit's OWN remaining
@@ -464,7 +473,9 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
     LeaderCasualtyOutcome outcome;
     if (unit.leaderIdx < 0 || size_t(unit.leaderIdx) >= state.leaders.size()) return outcome;
 
-    const int strength = organizationStrength(unit.stat7, unit.stat8, unit.origMen);
+    // CURRENT men (roster +0xbc), not origMen -- Task 15 item 10 (see
+    // firePowerCore's own citation).
+    const int strength = organizationStrength(unit.stat7, unit.stat8, unit.men);
     double pctWound = (strength * 3.0 + 1500.0) * (1.0 / 6000.0) * severity;
     if (rearAttack) pctWound += 0.05;
     // class==4 (HQ) halves the chance -- combat.md's own pinned citation.
@@ -550,7 +561,9 @@ MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, 
     const int unitClass = unitClassOf(unit, unitTypes);
     if (unitClass == 0xb || unitClass == 0xc) return MoraleOutcome::kStandFast;  // excluded classes
 
-    const int strengthOpponent = organizationStrength(opponent.stat7, opponent.stat8, opponent.origMen);
+    // CURRENT men (roster +0xbc), not origMen -- Task 15 item 10 (see
+    // firePowerCore's own citation).
+    const int strengthOpponent = organizationStrength(opponent.stat7, opponent.stat8, opponent.men);
     // FUN_004694d0(unit.currentHex): an org-density/support read this port
     // has no ported source for -- defaults to 1 (neutral denominator) rather
     // than inventing a number, matching this file's own "never invent"

@@ -225,9 +225,11 @@ TEST_CASE("corpus: BULL1 scripted battle determinism -- move+attack+end-turn x2 
     // What this test IS: genuinely valuable regression-catching (fixed
     // seed in, stable state out) for Tasks 11-15's own future changes, and
     // the retreat/rout SHAPE + accumulator BOOKKEEPING it exercises are
-    // real (a leader casualty in this run's own return-fire exchange is a
-    // genuine, unengineered consequence of Commit C's wiring firing
-    // correctly end to end).
+    // real. (Historical note: before Task 15 F1 the return-fire exchange in
+    // this seeded run landed a leader kill; F1's origMen->men fix weakens the
+    // damaged defender's return fire enough that the roll no longer lands --
+    // the leader-casualty WIRING still fires end to end, it just misses at
+    // this seed now. See the re-record note below.)
     //
     // What this test is NOT: an oracle-verified-fidelity claim. The exact
     // CASUALTY MAGNITUDES asserted below flow through combat.md's own
@@ -300,16 +302,26 @@ TEST_CASE("corpus: BULL1 scripted battle determinism -- move+attack+end-turn x2 
     CHECK(st.currentSide == 0);
     CHECK(st.turn == 2);
 
-    // EXACT resulting state -- values recorded from THIS test's own first
-    // green run against the real BULL1 corpus (seed 12345, this exact
-    // attacker/defender pair and call order), not hand-computed; a future
-    // INTENTIONAL change to the formula/turn machinery updates these
-    // together with its own commit message explaining why the numbers
-    // moved. attackerMenBefore=2620, defenderMenBefore=117 (this pass's
-    // own recorded starting strengths, for whoever re-derives these by
-    // hand later).
+    // EXACT resulting state -- RE-RECORDED for Stage 6 Task 15 F1 (the
+    // origMen->men organization-strength fix, combat.md item 10). These are
+    // NEW magnitudes recorded from this test's own first green run AFTER the
+    // fix (seed 12345, this exact attacker/defender pair and call order), not
+    // hand-computed. They remain a PORT-INTERNAL replayability anchor, NOT
+    // oracle-verified: the still-open combat items (weaponTypeFlag polarity,
+    // firePower always-on gates, elevation/defense sources -- combat.md's
+    // Task 15 backlog 1/2/3/6) mean the absolute numbers still await the live
+    // oracle session (N1). A future INTENTIONAL change updates these together
+    // with its own commit message. attackerMenBefore=2620, defenderMenBefore=
+    // 117 (recorded starting strengths, for whoever re-derives by hand later).
+    //
+    // Why F1 moved them: the forward attack on the fresh defender is
+    // unchanged (men==origMen at that moment), so defender men stays 72; but
+    // the return-fire round now fires the defender back at its ALREADY-REDUCED
+    // men (72, not the starting 117), weakening it -- attacker casualties drop
+    // (2620->1907 vs the old 2620->1876) and the leader-death roll no longer
+    // lands. Totals stay self-consistent: 238+475 = 713 = 2620-1907.
     CHECK(st.units[size_t(attackerIdx)].hexId == 6930);
-    CHECK(st.units[size_t(attackerIdx)].men == 1876);  // this attacker's weapon Range != 1 ->
+    CHECK(st.units[size_t(attackerIdx)].men == 1907);  // this attacker's weapon Range != 1 ->
                                                         // resolveAttack's own return-fire round ran
     CHECK(st.units[size_t(defenderIdx)].men == 72);
     CHECK(st.units[size_t(attackerIdx)].supply == 7);  // CR 0xd's flat -1, starting supply 8
@@ -318,11 +330,10 @@ TEST_CASE("corpus: BULL1 scripted battle determinism -- move+attack+end-turn x2 
     // Set-2 (per-side battle totals, the live g_BattlePendingLossesBySide/
     // WoundedBySide pair): Confederate (the attacker's own side, from the
     // return-fire round) and Union (the defender's side) both non-zero.
-    CHECK(st.losses.killed == std::array<int, 2>{248, 15});
-    CHECK(st.losses.wounded == std::array<int, 2>{496, 30});
+    CHECK(st.losses.killed == std::array<int, 2>{238, 15});
+    CHECK(st.losses.wounded == std::array<int, 2>{475, 30});
     CHECK(st.losses.eliminated == std::array<int, 2>{0, 0});     // neither unit was destroyed this attack
-    CHECK(st.losses.leadersKilled == std::array<int, 2>{1, 0});  // the attacker's OWN commander died in the
-                                                                  // return-fire exchange -- a real, pinned
-                                                                  // consequence of Commit C's leader-casualty wiring
+    CHECK(st.losses.leadersKilled == std::array<int, 2>{0, 0});  // post-F1: the weaker return fire no longer
+                                                                  // lands the attacker's-commander death roll
     CHECK(st.losses.leadersWounded == std::array<int, 2>{0, 0});
 }

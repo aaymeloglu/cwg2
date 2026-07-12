@@ -2754,10 +2754,35 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    toggle specifically, or a fresh Ghidra pass confirming `FUN_0049d120`'s
    own call to `00465b50`/`00465df0` is really the ONLY source for that
    panel number.
-10. **CODE FIX (Stage 6 Task 11 quality review, promoted from a code aside):
-    `combat.cpp`'s own `organizationStrength(...)` calls use `origMen`
+10. **RESOLVED (Stage 6 Task 15 Batch A F1, 2026-07-12).** All six
+    `combat.cpp` `organizationStrength(...)` call sites were switched from
+    `origMen` to CURRENT `men` (`attackFirePowerTotal`/`firePowerCore`,
+    `attackSeverity`'s `strengthDefender`/`strengthAttacker`,
+    `applyCasualtySeverity`, `rollLeaderCasualty`, `routCheck`'s
+    `strengthOpponent`). A dedicated DAMAGED-unit regression test was added
+    (`combat_test.cpp`, "a DAMAGED attacker's firepower reads CURRENT men")
+    that fails on `origMen` and passes on `men`; the scripted-battle
+    determinism anchor (#339) was re-recorded (attacker men 1876->1907,
+    killed {248,15}->{238,15}, wounded {496,30}->{475,30}, leadersKilled
+    {1,0}->{0,0} -- the weaker return fire at the defender's reduced strength
+    no longer lands the leader-death roll). Re-recorded values remain
+    PORT-INTERNAL, NOT oracle-verified: items 1/2/3/6 (gate conditions,
+    weaponTypeFlag polarity, return-fire cover, elevation/defense sources)
+    still gate the absolute magnitudes, which await the live oracle session
+    (N1). **Still OPEN under this item (c): oracle-validate a damaged-unit
+    attack specifically** against the live game -- the static fix and its
+    regression guard are done, but Task 11's corpus calibration only ever
+    exercised turn-1-fresh units, so the men-vs-origMen reading itself is not
+    yet oracle-confirmed, only RE-confirmed (the 2026-07-11 dyntrace,
+    Radford 676->646). NOTE: `rules/orders.cpp`'s own `effectiveStrength`
+    (resupply-cost display, line 18) still passes `origMen`; it is a
+    SEPARATE lane (not combat resolution) and out of Batch A's scope, but is
+    the same `FUN_00475180` call and worth a consistency check in a later
+    pass. Original write-up follows for history:
+
+    `combat.cpp`'s own `organizationStrength(...)` calls used `origMen`
     (starting strength), but the original engine's own live combat calls
-    use CURRENT `men`.** `FUN_00475180` has no men/origMen branch of its
+    use CURRENT `men`. `FUN_00475180` has no men/origMen branch of its
     own -- it's a pure 3-arg formula -- so WHICH field feeds it is entirely
     a property of each call SITE. The "Dyntrace 2026-07-11" section's own
     live evidence (a real turn-2 attack, Radford's CavBde 676->646 men)

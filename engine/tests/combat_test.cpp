@@ -201,6 +201,46 @@ TEST_CASE("attackFirePowerTotal: hand-computed vector, raw-PE-verified constants
     CHECK(fp == 3);
 }
 
+TEST_CASE("attackFirePowerTotal: a DAMAGED attacker's firepower reads CURRENT men, not origMen "
+          "(Stage 6 Task 15 F1 regression guard)") {
+    // Same fixture as the hand-computed vector above, but the attacker is
+    // ALREADY damaged: men=50 of an origMen=100. combat.md's Task 15 item 10
+    // (2026-07-11 dyntrace: current men live at roster +0xbc, FUN_00475180/
+    // organizationStrength reads the CURRENT-men field) settles that the live
+    // engine feeds current men into the organization-strength term -- origMen
+    // (starting TOE) only masks the divergence while a unit is turn-1-fresh
+    // (men==origMen), which is why the fresh-unit vectors above never caught
+    // it. This test pins the DAMAGED case so the men reading can't silently
+    // regress back to origMen.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/50, /*origMen=*/100),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;  // melee, Power=50
+    set.roster.units[1].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();  // Prepared=6, Natural=2
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Identical terms to the fresh-unit vector (term1=2.1, term2=1.2,
+    // term3=0.5, term4=term5=rngTerm=1.0) -- ONLY the strength input differs:
+    //   CURRENT men:  strength = organizationStrength(0,0,50)  = round(0.25*0.25*50)  = round(3.125) = 3
+    //   origMen (bug): strength = organizationStrength(0,0,100) = round(0.25*0.25*100) = round(6.25)  = 6
+    // firePowerD = strength*1*1*1*1.2*0.5*2.1; formation0 && class1 -> *1/3:
+    //   men:     3 * 1.26 ... = 3.78 -> *1/3 = 1.26 -> round = 1  (correct)
+    //   origMen: 6 * ...       = 7.56 -> *1/3 = 2.52 -> round = 3  (the pre-fix wrong value)
+    FixedRng rng(40);
+    const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
+                                        transFx, tileInfo, map, /*rearAttack=*/false, rng);
+    CHECK(fp == 1);
+}
+
 TEST_CASE("checkRearAttack: a second attack from the opposite side answers true, and marks the log") {
     const SpreadTable weapons = makeWeapons();
     const SpreadTable unitTypes = makeUnitTypes();
