@@ -34,6 +34,13 @@ TerrFxTable parseTerrFx(const uint8_t* data, size_t size, const std::string& nam
     const int classCol = findColumn(t, "Class");
     const int formationCol = findColumn(t, "Formation");
     const int moveCol = findColumn(t, "Move");
+    // terrfx.h's own citation: Form/DigIn/Rest are the plain, unqualified
+    // columns -- findColumn's exact-name match already excludes their O-/H-
+    // siblings ("O-Form"/"H-Form" etc contain "Form" as a substring but are
+    // NOT equal to it), so no extra disambiguation is needed here.
+    const int formCol = findColumn(t, "Form");
+    const int digInCol = findColumn(t, "Dig In?");
+    const int restCol = findColumn(t, "Rest");
 
     TerrFxTable out;
     for (size_t r = 0; r < t.rows.size(); ++r) {
@@ -45,6 +52,9 @@ TerrFxTable parseTerrFx(const uint8_t* data, size_t size, const std::string& nam
         row.unitClass = cellIntAt(t, int(r), classCol, 0);
         row.formation = cellIntAt(t, int(r), formationCol, 0);
         row.move = cellIntAt(t, int(r), moveCol, 0);
+        row.form = cellIntAt(t, int(r), formCol, 0);
+        row.digIn = cellIntAt(t, int(r), digInCol, 0);
+        row.rest = cellIntAt(t, int(r), restCol, 0);
 
         const int64_t key = packKey(row.id, row.unitClass, row.formation);
         // First row wins on a duplicate triple (tileinfo.cpp's own

@@ -22,16 +22,31 @@ namespace cwg2 {
 // UNITTYPE offset map), Formation is BattleUnit::formation's 2-way value
 // (orders.md §3b).
 //
-// Only "Move" is typed here (state_ComputeHexMoveCost's own `+0x10`
-// "normal-movement cost" result field per orders.md's citation) -- the
-// table also carries "O-Move "/"H-Move" (ordered/hidden variants) and
-// per-action columns (Form/Attack/Flee/Rest/"Dig In?"/Prepared) that Task
-// 8.5/10 may promote when they need them. WHICH of Move/O-Move/H-Move
+// "Move"/"Form"/"Dig In?"/"Rest" are typed here (state_ComputeHexMoveCost's
+// own `+0x10` "normal-movement cost" result field per orders.md's citation,
+// PLUS the three fields Stage 6 Task 8.5's formation/dig-in/rest orders
+// pinned by reading state_BuildTerrainEffects's callers directly): the
+// result record's `+0x14` field (orders.md §3b: "state_BuildTerrainEffects's
+// own +0x14 field -- terrain-context-dependent, NOT a flat constant" is the
+// formation-toggle's own MP cost) lines up EXACTLY with column 8 "Form" at
+// the same 4-byte stride as Move's own `+0x10`/col 7 (0x10,0x14,0x18,0x1c,
+// 0x20,0x24 -> Move,Form,Attack,Flee,"Dig In?",Rest, one dword per column in
+// header order) -- confirmed by BULL1's own TERRFX.TXT data: "Dig In?"/
+// "Rest" are boolean-shaped (0/1) matching orders.md §3c's own
+// `state_BuildTerrainEffects`'s `+0x20` (dig-in)/`+0x24` (rest) "assert
+// move_cost==1" LEGALITY-GATE framing (not a cost), while "Form" carries
+// real varying small integers (2-10 range in the corpus) matching the
+// formation-toggle's own observed 13->10->6->0 MP trajectory. The table
+// also carries "O-Move "/"H-Move" (ordered/hidden variants) and further
+// per-action columns (Attack/Flee/Prepared/the O-/H- pairs) that a future
+// task may promote when it needs them -- WHICH of Move/O-Move/H-Move
 // exactly backs state_ComputeHexMoveCost's `+0x10` field is not
 // disassembly-pinned (orders.md: "the result struct's own... column-to-
 // semantics mapping... is left as an open question -- not chased further
 // this pass"); "Move" (the plain, unqualified column, matching the result
-// field's own "normal" framing) is this port's documented reading.
+// field's own "normal" framing) is this port's documented reading -- same
+// tolerance applies to Form/DigIn/Rest below (the plain, unqualified
+// columns, not their O-/H- siblings).
 struct TerrFxRow {
     int id = 0;          // col 0 (header " ID" -- note the leading space,
                           // see parseTerrFx's own citation), TERRFX.TXT's
@@ -39,6 +54,9 @@ struct TerrFxRow {
     int unitClass = 0;    // col 2 "Class"
     int formation = 0;    // col 3 "Formation", 0/1
     int move = 0;          // col 6 "Move", the movement-cost reading above
+    int form = 0;           // col 7 "Form" -- formation-toggle MP cost (Task 8.5)
+    int digIn = 0;           // col 10 "Dig In?" -- dig-in legality gate, 0/1 (Task 8.5)
+    int rest = 0;             // col 11 "Rest" -- rest legality gate, 0/1 (Task 8.5)
 };
 
 class TerrFxTable {

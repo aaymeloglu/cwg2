@@ -29,6 +29,23 @@ TEST_CASE("parseTerrFx reads id/class/formation/move despite the leading-space I
     CHECK(t.rows[2].move == 1);
 }
 
+TEST_CASE("parseTerrFx reads Form/Dig In?/Rest -- Task 8.5's formation/dig-in/rest gates") {
+    const TerrFxTable t =
+        parseTerrFx(reinterpret_cast<const uint8_t*>(kMini.data()), kMini.size(), "TERRFX.TXT");
+    REQUIRE(t.rows.size() == 3);
+    // Grass, class 1, formation 0 (Infantry, Column): Form=3, Dig In?=0, Rest=1.
+    CHECK(t.rows[0].form == 3);
+    CHECK(t.rows[0].digIn == 0);
+    CHECK(t.rows[0].rest == 1);
+    // Grass, class 1, formation 1 (Infantry, Line): Form=4, Dig In?=1, Rest=1.
+    CHECK(t.rows[1].form == 4);
+    CHECK(t.rows[1].digIn == 1);
+    CHECK(t.rows[1].rest == 1);
+    // Road, class 1, formation 0: Form=3 (distinct from Move=1 on the same row).
+    CHECK(t.rows[2].move == 1);
+    CHECK(t.rows[2].form == 3);
+}
+
 TEST_CASE("TerrFxTable::find resolves the (id,class,formation) triple, misses cleanly") {
     const TerrFxTable t =
         parseTerrFx(reinterpret_cast<const uint8_t*>(kMini.data()), kMini.size(), "TERRFX.TXT");
