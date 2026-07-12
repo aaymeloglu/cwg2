@@ -82,6 +82,7 @@ int Roster::unitTypeIndex(const UnitRecord& u) const {
 int Roster::weaponIndex(const UnitRecord& u) const { return lookup(weaponIdToIndex_, u.weaponId); }
 int Roster::leaderIndex(const UnitRecord& u) const { return lookup(leaderIdToIndex_, u.leaderId); }
 int Roster::orgIndex(const UnitRecord& u) const { return lookup(orgIdToIndex_, u.orgNodeId); }
+int Roster::leaderIndexById(int leaderId) const { return lookup(leaderIdToIndex_, leaderId); }
 
 Roster resolveRoster(std::vector<UnitRecord> units, std::vector<LeaderRecord> leaders,
                      std::vector<OrgRecord> orgs, const SpreadTable& unitTypes,

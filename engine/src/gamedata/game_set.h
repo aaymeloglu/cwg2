@@ -70,6 +70,12 @@ struct Roster {
     int weaponIndex(const UnitRecord&) const;    // vs the loaded SPREAD/WEAPON.TXT rows
     int leaderIndex(const UnitRecord&) const;    // vs this->leaders
     int orgIndex(const UnitRecord&) const;       // vs this->orgs
+    // Stage 6 Task 10 Commit C: the SAME leaderId->index join as leaderIndex,
+    // but by raw id directly rather than through a UnitRecord's own leaderId
+    // field -- needed for OrgRecord::leaderPool (a raw id LIST, not a single
+    // unit's own reference) when buildBattleState resolves each unit's own
+    // replacement-candidate pool.
+    int leaderIndexById(int leaderId) const;
 
 private:
     friend Roster resolveRoster(std::vector<UnitRecord>, std::vector<LeaderRecord>,

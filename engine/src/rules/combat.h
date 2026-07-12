@@ -124,9 +124,35 @@ double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx
 struct CasualtyResult {
     int menKilled = 0;
     bool leaderRolled = false;
+    bool leaderReplaced = false;  // Commit C: a health-band-forced replacement actually landed
 };
 CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double severity, bool isAttackerRole,
                                      int* roleCasualties, int arrivalHexOrSentinel, bool rearAttack, Rng& rng);
+
+// combat_DrlLeaderHealthBandCheck's own three health bands (combat.md's
+// "Leader replacement" section -- Task 9b's follow-up pass confirms the
+// LIVE engine shares them): <=0 (dead) or 1-40 (badly wounded) force a
+// replacement outright; 41-60 ("mortally wounded") is a real player CHOICE
+// in the original (a confirm modal, "The defending general received mortal
+// wound...") -- Commit C's rules layer has no UI to ask, so it defaults to
+// the SAME outcome the "replace" choice produces (Commit D's presentation
+// layer owns surfacing this as an actual modal later; this is a documented
+// simplification, not a guess at the original's own default); 61-100 is a
+// no-op.
+enum class LeaderHealthBand { kNoEffect, kMortallyWounded, kForcedReplacement };
+LeaderHealthBand leaderHealthBand(int health);
+
+// combat_DrlSelectAndReplaceLeader (`FUN_00463600`+ family): picks the first
+// health>60 candidate from `unit`'s own `leaderPoolIdx` (battle_state.h's
+// own citation on why this is the ONE tier of the original's own multi-tier
+// search this port reproduces) other than the current leader, reassigns
+// `unit.leaderIdx` to it, and marks the old leader unassigned. No-op
+// (false, no state change) when no such candidate exists -- the original's
+// own further fallback tiers (a same-side-database scan, minting a fresh
+// default leader) are NOT ported, matching combat.md's own "Open/bounded
+// items" list #5 (the tiered-search internals stay unpinned) and this
+// port's own "never invent a leader id/portrait" posture.
+bool selectAndReplaceLeader(BattleState& state, int unitIdx);
 
 // combat_DrlRollLeaderCasualty (`00462b80`, combat.md's Task 9b follow-up
 // pass): rolls `unit`'s own commanding leader's wound chance off `severity`
@@ -135,13 +161,19 @@ CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double sev
 // (`rng`, per this port's own single-Rng-seam reading -- see
 // attackFirePowerTotal's own citation). On a hit: decrements
 // `state.leaders[leaderIdx].health` (floored at 0) by a second CRT roll,
-// increments `state.losses.leadersLost[unit.side]`. Health-BAND replacement
-// consequences (combat_DrlLeaderHealthBandCheck/SelectAndReplaceLeader) are
-// Commit C's own scope (flee/leader-replacement consequences) -- this
-// function only does the fully-pinned health-decrement + counter-increment
-// half. No-op (false) when `unit.leaderIdx` doesn't resolve to a real
+// increments `state.losses.leadersLost[unit.side]`, and (Commit C) applies
+// `leaderHealthBand`'s own verdict -- `kForcedReplacement`/`kMortallyWounded`
+// both call `selectAndReplaceLeader`, `kNoEffect` does nothing further.
+// Returns whether a wound/kill roll landed at all (`rolled`) and whether a
+// replacement actually happened (`replaced`, always false if `!rolled`).
+// No-op (both false) when `unit.leaderIdx` doesn't resolve to a real
 // `state.leaders` slot.
-bool rollLeaderCasualty(BattleState& state, int unitIdx, double severity, bool rearAttack, Rng& rng);
+struct LeaderCasualtyOutcome {
+    bool rolled = false;
+    bool replaced = false;
+};
+LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double severity, bool rearAttack,
+                                         Rng& rng);
 
 // combat_DrlCalcAttackNumber (`FUN_00464f70`): the "how hard is this unit
 // being pressed" scalar `retreatCheck`'s own threshold compares against.
@@ -237,6 +269,7 @@ struct AttackResult {
     int defenderCasualties = 0;  // "Casualties" row -- defender's own role total this attack
     int attackerCasualties = 0;  // return-fire role total (0 when no return-fire round ran)
     int leadersCasualty = 0;     // count of leader-casualty rolls that actually wounded/killed
+    int leadersReplaced = 0;     // Commit C: count of those that also forced/triggered a replacement
     bool defenderRetreated = false;
     bool defenderDestroyed = false;
 };

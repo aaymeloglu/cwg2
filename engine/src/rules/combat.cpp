@@ -335,14 +335,40 @@ CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double sev
     CasualtyResult result;
     result.menKilled = menKilled;
     if ((arrivalHexOrSentinel == 0 || arrivalHexOrSentinel == 99999) && menKilled > 0) {
-        result.leaderRolled = rollLeaderCasualty(state, unitIdx, severity, rearAttack, rng);
+        const LeaderCasualtyOutcome outcome = rollLeaderCasualty(state, unitIdx, severity, rearAttack, rng);
+        result.leaderRolled = outcome.rolled;
+        result.leaderReplaced = outcome.replaced;
     }
     return result;
 }
 
-bool rollLeaderCasualty(BattleState& state, int unitIdx, double severity, bool rearAttack, Rng& rng) {
+LeaderHealthBand leaderHealthBand(int health) {
+    if (health <= 40) return LeaderHealthBand::kForcedReplacement;  // <=0 dead or 1-40 badly wounded
+    if (health <= 60) return LeaderHealthBand::kMortallyWounded;
+    return LeaderHealthBand::kNoEffect;
+}
+
+bool selectAndReplaceLeader(BattleState& state, int unitIdx) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
-    if (unit.leaderIdx < 0 || size_t(unit.leaderIdx) >= state.leaders.size()) return false;
+    for (int candidateIdx : unit.leaderPoolIdx) {
+        if (candidateIdx == unit.leaderIdx) continue;
+        if (size_t(candidateIdx) >= state.leaders.size()) continue;
+        LeaderState& candidate = state.leaders[size_t(candidateIdx)];
+        if (candidate.health <= 60) continue;  // combat_SelectReplacementLeader's own ">60" gate (dead engine, reused)
+        if (unit.leaderIdx >= 0 && size_t(unit.leaderIdx) < state.leaders.size())
+            state.leaders[size_t(unit.leaderIdx)].assigned = false;
+        unit.leaderIdx = candidateIdx;
+        candidate.assigned = true;
+        return true;
+    }
+    return false;
+}
+
+LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double severity, bool rearAttack,
+                                         Rng& rng) {
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+    LeaderCasualtyOutcome outcome;
+    if (unit.leaderIdx < 0 || size_t(unit.leaderIdx) >= state.leaders.size()) return outcome;
 
     const int strength = organizationStrength(unit.stat7, unit.stat8, unit.origMen);
     double pctWound = (strength * 3.0 + 1500.0) * (1.0 / 6000.0) * severity;
@@ -358,8 +384,9 @@ bool rollLeaderCasualty(BattleState& state, int unitIdx, double severity, bool r
     pctWound = std::clamp(pctWound, 0.0, 100.0);
 
     const int roll = rng.roll(0, 99);
-    if (double(roll) >= pctWound) return false;
+    if (double(roll) >= pctWound) return outcome;
 
+    outcome.rolled = true;
     LeaderState& leader = state.leaders[size_t(unit.leaderIdx)];
     const int dmg = rng.roll(0, 129);
     leader.health = std::max(0, leader.health - dmg);
@@ -367,7 +394,15 @@ bool rollLeaderCasualty(BattleState& state, int unitIdx, double severity, bool r
         state.losses.leadersKilled[size_t(unit.side)]++;
     else
         state.losses.leadersWounded[size_t(unit.side)]++;
-    return true;
+
+    // Commit C: combat_DrlLeaderHealthBandCheck's own consequence --
+    // kForcedReplacement/kMortallyWounded both replace (this port's own
+    // "no UI to ask" default, combat.h's own citation); kNoEffect does
+    // nothing further.
+    if (leaderHealthBand(leader.health) != LeaderHealthBand::kNoEffect)
+        outcome.replaced = selectAndReplaceLeader(state, unitIdx);
+
+    return outcome;
 }
 
 double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
@@ -591,6 +626,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         const CasualtyResult cas = applyCasualtySeverity(state, defenderIdx, severity, /*isAttackerRole=*/false,
                                                          &result.defenderCasualties, 0, result.rearAttack, rng);
         if (cas.leaderRolled) result.leadersCasualty++;
+        if (cas.leaderReplaced) result.leadersReplaced++;
 
         if (state.units[size_t(defenderIdx)].men > 0) {
             const MoraleOutcome rout = routCheck(state, defenderIdx, attackerIdx, unitTypes);
@@ -619,6 +655,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         const CasualtyResult cas = applyCasualtySeverity(state, attackerIdx, severity, /*isAttackerRole=*/true,
                                                          &result.attackerCasualties, 0, result.rearAttack, rng);
         if (cas.leaderRolled) result.leadersCasualty++;
+        if (cas.leaderReplaced) result.leadersReplaced++;
     }
 
     BattleUnit& attacker = state.units[size_t(attackerIdx)];

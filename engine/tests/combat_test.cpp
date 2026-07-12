@@ -296,7 +296,48 @@ TEST_CASE("rollLeaderCasualty: a roll under pctWound wounds the leader; over mis
     REQUIRE(st.leaders.empty());  // no .LDR rows in this synthetic fixture -- leaderIdx never resolves
 
     FixedRng rng(0);
-    CHECK_FALSE(rollLeaderCasualty(st, 0, /*severity=*/0.5, /*rearAttack=*/false, rng));  // no leader to roll for
+    const LeaderCasualtyOutcome outcome = rollLeaderCasualty(st, 0, /*severity=*/0.5, /*rearAttack=*/false, rng);
+    CHECK_FALSE(outcome.rolled);  // no leader to roll for
+    CHECK_FALSE(outcome.replaced);
+}
+
+TEST_CASE("rollLeaderCasualty: a mortal-wound band triggers replacement from the org's leader pool") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    // Two leaders (ids 5000/5001), one org (id 7000) whose leaderPool lists
+    // both, one unit commanded by leader 5000.
+    LeaderRecord commander;
+    commander.id = 5000;
+    LeaderRecord reserve;
+    reserve.id = 5001;
+    OrgRecord org;
+    org.id = 7000;
+    org.leaderPool = {5000, 5001};
+
+    UnitRecord u = makeUnit(1000, 0, 0, 0, 9001);
+    u.leaderId = 5000;
+    u.orgNodeId = 7000;
+    u.weaponId = 501;
+
+    ScenarioSet set;
+    set.roster = resolveRoster({u}, {commander, reserve}, {org}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.leaders.size() == 2);
+    REQUIRE(st.units[0].leaderPoolIdx.size() == 2);  // both pool entries resolved
+
+    // Force the commander (state.leaders[0], matching leaders' construction
+    // order = roster.leaders order) into the "badly wounded" band directly
+    // -- the roll-driven path is covered by the men-decrement test above;
+    // this test isolates the band->replacement consequence.
+    st.leaders[0].health = 30;
+
+    FixedRng rng(0);  // roll(0,99)=0 always wins (pctWound clamps to [0,100]); roll(0,129)=0 -> no further damage
+    const LeaderCasualtyOutcome outcome = rollLeaderCasualty(st, 0, /*severity=*/0.5, /*rearAttack=*/false, rng);
+    CHECK(outcome.rolled);
+    CHECK(outcome.replaced);
+    CHECK(st.units[0].leaderIdx == 1);       // reassigned to the reserve leader
+    CHECK(st.leaders[1].assigned);
+    CHECK_FALSE(st.leaders[0].assigned);     // the old commander is freed
 }
 
 TEST_CASE("routCheck: an overwhelming opponent triggers rout") {

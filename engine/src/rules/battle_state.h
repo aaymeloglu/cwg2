@@ -90,10 +90,18 @@ struct BattleUnit {
     // Persistent multi-turn "broke and is running for the map edge" state
     // (gameplay.md §13). combat.md's Task 3 pass searched for the storage
     // bit and came up BOUNDED DEAD END ("FLEE mode... persistent multi-turn
-    // state not located") — no roster offset is pinned. Always false at
-    // build time (a fresh battle has no fleeing units); Task 7/10 own
-    // setting and consuming it once the original's storage bit is found or
-    // the port settles on its own tracking scheme.
+    // state not located"); Task 9b's own follow-up pass re-confirmed this
+    // stays unresolved even after the live combat family was fully mapped
+    // ("FLEE's own persistent multi-turn driver is NOT resolved by
+    // combat_DrlResolveRetreatOrDestroy... FLEE REMAINS the bounded dead-end
+    // this file's own 'FLEE mode' note already documents — not this combat
+    // path"). Stage 6 Task 10 Commit C (flee/leader-replacement consequences)
+    // therefore does NOT implement flee: no trigger, no autonomous per-turn
+    // pathing, no exit condition — this field stays permanently false,
+    // written by nothing, until a future RE pass finds the real driver
+    // (state.md/PLAY06.C's own `state_StartSideHalf`/`state_EndSideHalf`
+    // lane, per combat.md's own pointer). Leader replacement (this same
+    // commit) IS implemented — see `rules/combat.h`'s own citations.
     bool fleeing = false;
 
     // "Has fired this half" (combat.md CR 0xf sets the ON-BOARD struct's
@@ -142,6 +150,23 @@ struct BattleUnit {
     // plan's "Library layering" rule) and has no ScenarioSet to join
     // against.
     int arrivalTurn = 0;
+
+    // Stage 6 Task 10 Commit C: this unit's own org's leader POOL
+    // (`.ORG` field 19, `OrgRecord::leaderPool`), resolved once at build
+    // time to `state.leaders` indices (skipping any id that doesn't
+    // resolve) — the replacement-candidate list
+    // `combat_DrlSelectAndReplaceLeader` (`FUN_00463600`+ family, combat.md's
+    // Task 9b follow-up pass) draws from on a leader casualty. combat.md's
+    // own "Open/bounded items" list #5 leaves that function's individual
+    // tiered-search internals unpinned — this port's own reading uses the
+    // ONE tier that maps onto real, corpus-pinned `.ORG`/`.LDR` data (the
+    // org's own leader pool), skipping the dead engine's own
+    // "g_CombatLeaderTable+0x2f/+0x38 dedicated second-in-command field"
+    // tier (no live/static equivalent is pinned) and the "mint a fresh
+    // default leader" tier (would require inventing an id/portrait this
+    // port has no source for). Empty for a unit whose org has no pool or
+    // doesn't resolve.
+    std::vector<int> leaderPoolIdx;
 
     // Roster +0xa4..+0xa9 (combat.md "Task 10 dig" section, the DRL twin of
     // the dead engine's g_UnitBattleData+0x70 6-slot log): one flag per hex

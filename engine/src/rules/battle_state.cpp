@@ -57,6 +57,20 @@ BattleUnit makeBattleUnit(const UnitRecord& u, const Roster& roster, int rosterI
     bu.leaderIdx = roster.leaderIndex(u);
     bu.unitTypeIdx = roster.unitTypeIndex(u);
     bu.arrivalTurn = u.arrivalTurn;
+
+    // Stage 6 Task 10 Commit C: this unit's org's own leader pool, resolved
+    // to `state.leaders` indices (battle_state.h's own citation on why this
+    // is the replacement-candidate source). -1 ids (unresolved org, or an
+    // individual pool entry that doesn't resolve -- e.g. the pool's own
+    // 99999 "none" sentinel entries, org.md's own citation) are skipped, not
+    // pushed as garbage indices.
+    const int orgIdx = roster.orgIndex(u);
+    if (orgIdx >= 0) {
+        for (int leaderId : roster.orgs[size_t(orgIdx)].leaderPool) {
+            const int idx = roster.leaderIndexById(leaderId);
+            if (idx >= 0) bu.leaderPoolIdx.push_back(idx);
+        }
+    }
     return bu;
 }
 
