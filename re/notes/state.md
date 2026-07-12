@@ -685,14 +685,37 @@ faithfully rather than invented, for a future RE/fidelity pass to close:
   gameplay.md §11 capture 59; WHICH suffix the original's per-battle report
   loads is still a BOUNDED DEAD END — Task 15 to reconcile against a live
   capture.
-- **Report window wood-frame chrome** is not drawn. The full-screen report
-  backdrops carry a bottom index-0 (colorkey) band where the original composites
-  a wood frame + `done` chrome; the port masks it with a neutral dark
-  placeholder bar. Report body-text INK index is palette-picked crudely (low
-  contrast on the lighter endgame scenes) — Task 15 fidelity.
-- **Command Tent hotspot rects** are MEASURED (approximate) from oracle capture
-  43, not code-pinned (menu.md's own BOUNDED DEAD END: no per-hotspot rect table
-  in the decompile; only the shared 0x367 done button). Task 15 eyeball-refine.
+- **Report window wood-frame chrome** — DONE (Task 15 Batch B, F3). The bottom
+  band is now a real `WoodStyle::drawPanel` wood frame (was a neutral dark
+  placeholder), tall enough to seat the code-exact `done` button, which now
+  draws through `WoodStyle::drawButtonFace` (raised gold face + dark label).
+  Body/header/turn-line ink switched from cream/gold (224) to `WoodStyle::
+  textColor(true)` (dark brown, target (39,23,0)) — matches capture 45's
+  oracle-sampled report ink (~(63,30,10)). Eyeball-verified against capture 45
+  via `--casualty --screenshot`: legible dark ink + wood band + gold done button.
+  - STILL OPEN (live oracle): the **endgame body-ink over PAINTED scenes**. The
+    dark ink is verified only on capture 45's LIGHT sepia HOSPITAL backdrop. On
+    the darker painted endgame scenes (e.g. `DRAW.LBM`, whose left half is a dark
+    battle painting) the dark-brown labels are LOW CONTRAST — verified via
+    `--endgame --screenshot` (values over light sky read fine; left-column labels
+    over the dark art do not). NO committed capture shows a painted endgame
+    report's body ink (capture 59 on disk is the wood DESERTION-NOTICE box, gold
+    ink on wood — NOT the painted after-action report), so the original's
+    treatment (light ink? drop shadow? a backing panel? text only over light
+    regions?) is UNDETERMINED. Left as clean dark ink (capture-45-faithful);
+    pin the painted-endgame treatment in the live oracle session. Tied to the
+    already-open "endgame per-battle backdrop" suffix reconcile below.
+  - **Report bottom-band recessed center panel** (a sunken inset field visible
+    in capture 45's wood band, left of the done button) is NOT drawn — its exact
+    rect isn't cleanly measurable from the letterboxed static capture. Low
+    priority cosmetic; pin in the live oracle session if wanted.
+- **Command Tent hotspot rects** — DONE (Task 15 Batch B, F4). Re-measured
+  against capture 43 under a 40px game-coordinate grid overlay and tightened to
+  each figure group; eyeball-verified by overlaying the new rects on capture 43.
+  Values: return {20,62,230,278}, objectives {212,70,145,250}, casualty
+  {300,15,130,290}, armory {428,150,212,198}. Still MEASURED (no code table
+  exists — menu.md BOUNDED DEAD END), but now visibly aligned; overlaps resolve
+  by hitTest's return>objectives>casualty>armory priority.
 - **Command Tent backdrop** is `CCOMMAND.LBM`/`UCOMMAND.LBM` (side-keyed),
   which match capture 43 exactly; menu.md cites "cmdmap.lbm" from the decompile
   but that file is NOT in the shipped corpus (likely the figurine-overlay map,

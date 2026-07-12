@@ -10,6 +10,7 @@
 #include "rules/battle_state.h"  // LossTotals
 #include "rules/turn.h"          // BattleGrade
 #include "shell/screen.h"
+#include "ui/wood_style.h"
 
 namespace cwg2 {
 
@@ -136,6 +137,12 @@ private:
 
     bool artLoaded_ = false;
     IndexedImage backdrop_;
+
+    // The bottom `done`-band chrome + `done` button are drawn through the shared
+    // wood-widget style (the same idiom the turn/resupply modals and menu bar
+    // use), resolved against the backdrop's own palette in enter(). See render()
+    // for the capture-45/59 fidelity citation.
+    WoodStyle wood_;
 };
 
 }  // namespace cwg2

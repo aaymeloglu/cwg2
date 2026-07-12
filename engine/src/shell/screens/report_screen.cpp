@@ -29,16 +29,28 @@ constexpr int kLabelX = 150;
 constexpr int kConfColRight = 470;   // right edge of the Conf. value column
 constexpr int kUnionColRight = 590;  // right edge of the Union value column
 
-constexpr uint8_t kInk = 224;       // cream/gold body text (parchment::kInkLight kin)
+// The endgame headline sits over the painted upper scene, so it keeps the
+// cream/gold ink with a drop shadow (see render()). The BODY rows, column
+// headers, turn line and `done` label instead use the wood style's dark-brown
+// ink -- capture 45's after-action report draws all of them in a readable dark
+// brown (oracle-sampled ~(63,30,10)) over the light sepia/painted backdrops,
+// where the old cream/gold (224) washed out. wood_.textColor(true) resolves the
+// wood widgets' own dark-brown label ink (target (39,23,0)), within tolerance
+// of the sampled report ink and DRY with the rest of the chrome.
 constexpr uint8_t kHeadlineInk = 224;
 
 // The full-screen report backdrops (HOSPITAL.LBM, the win/defeat/draw scenes)
-// carry a ~16px index-0 (colorkey) band along the bottom where the original
-// composites its own wood window frame + `done` chrome (visible in gameplay.md
-// captures 45/59). This port doesn't draw that frame yet (Task 15 chrome), so
-// the raw index-0 band would otherwise show as the palette's bright-green
-// colorkey. Mask it with a neutral dark bar as a placeholder frame.
-constexpr int kChromeBandH = 24;
+// carry an index-0 (colorkey) band along the bottom where the original
+// composites its own wood window frame + `done` chrome (gameplay.md captures
+// 45/59). Task 15 draws that real chrome: a wood panel spanning the bottom,
+// tall enough to seat the code-exact `done` button (kDoneRect) inside it, with
+// a lighter wood-trim top edge -- matching capture 45's bottom band (a wood
+// strip carrying the gold `done` button) and the wood-frame look sampled for
+// WoodStyle from capture 12/59. The band top clears the last body line; its
+// height is a composition match (capture 45's window chrome mapping isn't
+// pixel-exact -- the screenshot is letterboxed, so the button-in-band layout is
+// matched rather than a scaled pixel height).
+constexpr int kChromeBandTop = 433;  // a few px above kDoneRect.y so the button seats in the wood
 
 // The shared 0x3d* "next/done" click area, code-exact: id 0x367 rect
 // (0x24e,0x1b7)-(0x271,0x1c9) (menu.md's Command Tent section / battlefield.md
@@ -159,6 +171,7 @@ void ReportScreen::enter(AppContext& ctx) {
         artLoaded_ = true;
         ctx.palette.setMaster(backdrop_.palette);
         ctx.style.resolve(ctx.palette.master());
+        wood_.resolve(ctx.palette.master());  // bottom-band chrome + body/`done` ink
     } catch (const std::exception& e) {
         if (ctx.screens) ctx.screens->showNotice(ctx, e.what());
     }
@@ -199,18 +212,23 @@ void ReportScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
 void ReportScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     if (artLoaded_) {
         blitImage(fb, backdrop_, 0, 0);
-        // Placeholder wood-frame chrome band (see kChromeBandH's citation):
-        // hide the backdrop's raw index-0 colorkey band under a neutral dark
-        // bar until Task 15 draws the real frame.
-        const uint8_t dark = nearestIndex(ctx.palette.master(), Color{24, 16, 8});
-        fillRect(fb, 0, IndexedFramebuffer::kHeight - kChromeBandH, IndexedFramebuffer::kWidth,
-                 kChromeBandH, dark);
+        // Real bottom-band chrome (see kChromeBandTop's citation): a wood panel
+        // across the width, hiding the backdrop's raw index-0 colorkey band and
+        // seating the `done` button, matching capture 45's wood window frame.
+        wood_.drawPanel(fb, Rect{0, kChromeBandTop, IndexedFramebuffer::kWidth,
+                                 IndexedFramebuffer::kHeight - kChromeBandTop});
     } else {
         fb.clear(0);
     }
 
     if (!ctx.menuFont) return;
     const FontAtlas& f = *ctx.menuFont;
+
+    // Body/header/footer ink: the wood widgets' dark-brown label ink, legible on
+    // the light backdrops where the old cream/gold washed out (see kHeadlineInk's
+    // citation). Only resolved when the backdrop+palette loaded; falls back to
+    // the headline cream if not (nothing else draws in that error path anyway).
+    const uint8_t ink = artLoaded_ ? wood_.textColor(true) : kHeadlineInk;
 
     // Endgame headline, centered near the top (gameplay.md §11) with a 1px
     // drop shadow so the pinned grading sentence stays legible over the painted
@@ -223,22 +241,26 @@ void ReportScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
 
     // Column headers "Conf." / "Union" (gameplay.md §4/§11 verbatim).
     const int headerY = kBlockTop - kRowPitch;
-    drawRightAligned(fb, f, kConfColRight, headerY, "Conf.", kInk);
-    drawRightAligned(fb, f, kUnionColRight, headerY, "Union", kInk);
+    drawRightAligned(fb, f, kConfColRight, headerY, "Conf.", ink);
+    drawRightAligned(fb, f, kUnionColRight, headerY, "Union", ink);
 
     int y = kBlockTop;
     for (const ReportRow& r : rows_) {
-        f.drawText(fb, kLabelX, y, r.label, kInk);
-        drawRightAligned(fb, f, kConfColRight, y, std::to_string(r.conf), kInk);
-        drawRightAligned(fb, f, kUnionColRight, y, std::to_string(r.uni), kInk);
+        f.drawText(fb, kLabelX, y, r.label, ink);
+        drawRightAligned(fb, f, kConfColRight, y, std::to_string(r.conf), ink);
+        drawRightAligned(fb, f, kUnionColRight, y, std::to_string(r.uni), ink);
         y += kRowPitch;
     }
 
     // Turn X of Y footer.
-    f.drawText(fb, kLabelX, y + kRowPitch / 2, turnLine_, kInk);
+    f.drawText(fb, kLabelX, y + kRowPitch / 2, turnLine_, ink);
 
-    // The `done` button.
-    parchment::drawCentered(fb, f, kDoneRect.x + kDoneRect.w / 2, kDoneRect.y + 2, "done", kInk);
+    // The `done` button: a raised gold wood button (capture 45's bottom-right
+    // chrome) with the dark-brown label, seated in the wood band above. Only
+    // the code-exact kDoneRect drives hit-testing; the face is cosmetic.
+    if (artLoaded_) wood_.drawButtonFace(fb, kDoneRect, /*pressed=*/false, /*focused=*/false,
+                                         /*enabled=*/true);
+    parchment::drawCentered(fb, f, kDoneRect.x + kDoneRect.w / 2, kDoneRect.y + 2, "done", ink);
 }
 
 }  // namespace cwg2
