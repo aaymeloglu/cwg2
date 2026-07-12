@@ -187,6 +187,11 @@ BattleEndResult TurnController::checkBattleEnd(const BattleState& state, int tot
     // 3. turn limit -- second half only (Confederate opens, so the second
     //    half is side 1's) AND turn == total exactly (the original's `!=`
     //    early-out). No decisive winner: the outcome is VP-graded.
+    //    The original ALSO guards `g_CurrentPhase != 0x3b1` (a view/overlay
+    //    sub-phase) before ending -- intentionally NOT modeled here: the port
+    //    evaluates the end at the equivalent post-END-TURN point, where that
+    //    transient overlay phase is never active, so the guard is effectively
+    //    always-false and has nothing to gate.
     if (own == 1 && state.turn == totalTurns)
         return {true, BattleEndReason::kTurnLimit, -1};
 

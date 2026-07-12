@@ -157,7 +157,18 @@ bool sideHasLivingUnits(const BattleState& state, int side);
 enum class OutcomeCategory { kVictory, kDraw, kDefeat };
 
 struct BattleGrade {
-    int tier = 3;  // 1..5
+    // 1..5, from the GRADED SIDE's own perspective (tier 1 = that side's
+    // biggest win, tier 5 = its biggest loss). BRIDGE TO gamedata/campaign.h's
+    // BattleOutcome[5] (ordered [ConfMajor, ConfMinor, Draw, UnionMinor,
+    // UnionMajor], a Confederate-relative scale): a side-0 (Confederate) grade
+    // indexes that array as outcome[tier - 1] directly. A side-1 (Union) grade
+    // is UNION-RELATIVE (the symmetric mirror computeBattleGrade produces) and
+    // MUST NOT be indexed as outcome[tier - 1] -- its Confederate-relative slot
+    // is outcome[5 - tier] (tier 1 Union win == index 4 UnionMajor, tier 5
+    // Union loss == index 0 ConfMajor). Task 13's Command Tent / campaign
+    // branching must key off `side` before indexing that Confederate-ordered
+    // table, or use `category`/`label` (already perspective-correct) instead.
+    int tier = 3;
     OutcomeCategory category = OutcomeCategory::kDraw;
     // The bare STRINGTABLE label, verbatim (string_15/string_16/string_43):
     // "Major Victory"/"Minor Victory"/"Draw"/"Minor Defeat"/"Major Defeat".
