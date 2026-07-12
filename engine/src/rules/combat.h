@@ -72,6 +72,16 @@ double fireEstimateBaseTerm(const BattleUnit& u);
 // already established.
 double weaponPowerTerm(const BattleUnit& u, const SpreadTable& weapons);
 
+// The mounted/long-range strength scale-ups, shared (Stage 6 Task 11
+// quality-review fold-in -- combat.cpp's firePowerCore and
+// fire_estimate.cpp's fireEstimateCore had the SAME two lines byte-
+// identical, the drift-prone kind of duplication): both raw-PE-verified,
+// _DAT_004ea340 = 1/9 (long-range attacker, weaponRange > 1), _DAT_004ea348
+// = 0.8 (cavalry mounted, unitClass == 5 && formation == 1). Returns the
+// scaled strength (round-half-away at each step this applies, matching
+// both prior call sites' own order: long-range scale first, then mounted).
+int applyMountedLongRangeScale(int strength, int weaponRange, int unitClass, int formation);
+
 // Attack legality (Task 10's own "canAttackHex" brief; combat_DrlCanWeAttack
 // 00491260's shape). Gates ported: attacker belongs to `state.currentSide`;
 // attacker has supply > 0; attacker has not already fired this half

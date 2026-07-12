@@ -75,10 +75,12 @@ double fireEstimateCore(const BattleState& state, int queriedIdx, const SpreadTa
     // changes across an attack. Both point the same direction for this call
     // site independent of the badge's own revert (Step 3b, battle_hud.cpp).
     int strength = organizationStrength(unit.stat7, unit.stat8, unit.men);
+    // mounted/long-range strength scale-ups -- applyMountedLongRangeScale
+    // (combat.h, Stage 6 Task 11 quality-review fold-in): the SAME shared
+    // helper firePowerCore's own identical block calls too (combat.cpp).
     const int weaponRange = weaponIntCol(unit, weapons, "Range", 0);
     const int unitClass = unitClassOf(unit, unitTypes);
-    if (weaponRange > 1) strength = roundHalfAway(strength * (1.0 / 9.0));               // _DAT_004ea340
-    if (unitClass == 5 && unit.formation == 1) strength = roundHalfAway(strength * 0.8);  // _DAT_004ea348
+    strength = applyMountedLongRangeScale(strength, weaponRange, unitClass, unit.formation);
 
     double product = strength * elevFactor * fatigueTerm * weaponTerm * base;
 

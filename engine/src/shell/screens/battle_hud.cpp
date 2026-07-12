@@ -729,12 +729,10 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     // substitute -- a reasoned mapping, not a guess). Best-effort like every
     // other HUD element here: unitTypes_/weapons_ unattached draws nothing.
     if (unitTypes_ && weapons_) {
-        const int fp = side == model.state.currentSide
-                          ? fireEstimateForOwnUnit(model.state, idx, *unitTypes_, *weapons_)
-                          : fireEstimateForEnemyUnit(
-                                model.state, idx,
-                                lastSelected_[size_t(model.state.currentSide)].value_or(-1),
-                                *unitTypes_, *weapons_);
+        const bool ownPanel = side == model.state.currentSide;
+        const int referenceIdx = lastSelected_[size_t(model.state.currentSide)].value_or(-1);
+        const int fp = ownPanel ? fireEstimateForOwnUnit(model.state, idx, *unitTypes_, *weapons_)
+                                : fireEstimateForEnemyUnit(model.state, idx, referenceIdx, *unitTypes_, *weapons_);
         font->drawTextPreserve(fb, statRect.x + 2, statRect.y + 22, std::to_string(fp));
     }
 

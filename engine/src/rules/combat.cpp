@@ -44,6 +44,12 @@ double weaponPowerTerm(const BattleUnit& u, const SpreadTable& weapons) {
     return weaponIntCol(u, weapons, "Power", 0) * 0.01;
 }
 
+int applyMountedLongRangeScale(int strength, int weaponRange, int unitClass, int formation) {
+    if (weaponRange > 1) strength = roundHalfAway(strength * (1.0 / 9.0));          // _DAT_004ea340
+    if (unitClass == 5 && formation == 1) strength = roundHalfAway(strength * 0.8);  // _DAT_004ea348
+    return strength;
+}
+
 int hexDirection(int fromCol, int fromRow, int toCol, int toRow) {
     const auto neighbors = hexNeighbors(fromCol, fromRow);
     for (int i = 0; i < 6; ++i)
@@ -222,13 +228,12 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     const double term5 = 1.0;
 
     int strength = organizationStrength(attacker.stat7, attacker.stat8, attacker.origMen);
-    // mounted/long-range strength scale-ups, both raw-PE-verified this task:
-    // _DAT_004ea340 = 1/9 (long-range attacker, Range>1), _DAT_004ea348 = 0.8
-    // (cavalry mounted, class==5 && formation==1).
+    // mounted/long-range strength scale-ups -- applyMountedLongRangeScale
+    // (combat.h, Stage 6 Task 11 quality-review fold-in): the SAME shared
+    // helper fire_estimate.cpp's own identical block now calls too.
     const int attackerWeaponRange = weaponIntCol(attacker, weapons, "Range", 0);
     const int attackerClass = unitClassOf(attacker, unitTypes);
-    if (attackerWeaponRange > 1) strength = roundHalfAway(strength * (1.0 / 9.0));
-    if (attackerClass == 5 && attacker.formation == 1) strength = roundHalfAway(strength * 0.8);
+    strength = applyMountedLongRangeScale(strength, attackerWeaponRange, attackerClass, attacker.formation);
 
     // rngTerm -- FUN_00466490's conditional noise term (rng_RandCrt()/40),
     // now a PARAMETER (Task 10 polish round split -- see this function's
