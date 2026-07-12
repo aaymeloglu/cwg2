@@ -22,9 +22,11 @@ class FontAtlas;
 // A WidgetGroup-family widget: BattleScreen owns one, drives it through the
 // Widget event/render interface, and toggles its visibility from the HUD's
 // "Toggle the Menu Bar" button (battlefield.md's FUN_004d2d10 role). Chrome is
-// the shell's own Win95Style (gameplay.md §10: a "Windows-chrome-styled" bar),
-// reused through WidgetStyle exactly as every sibling widget does -- the strip
-// and its pop-ups draw with drawPanel/drawSelectionBar, no new style primitive.
+// a FLAT-WHITE Windows menu strip (gameplay.md §10 / oracle capture 30), NOT
+// the shell's gray 3D panel -- so the bar resolves its OWN few palette indices
+// (resolve(), like WoodStyle/Win95Style do) and draws them directly rather than
+// borrowing WidgetStyle's drawPanel/drawSelectionBar. render()'s WidgetStyle
+// argument is accepted for the Widget interface but deliberately unused.
 //
 // Every entry is GREYED (inert) until BattleScreen calls setEnabled() for the
 // commands it can actually service this stage; a click on a greyed item is

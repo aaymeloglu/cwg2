@@ -697,3 +697,35 @@ faithfully rather than invented, for a future RE/fidelity pass to close:
   which match capture 43 exactly; menu.md cites "cmdmap.lbm" from the decompile
   but that file is NOT in the shipped corpus (likely the figurine-overlay map,
   a separate asset). Recorded discrepancy.
+
+### Task 14 provisional (battle menu bar — menu_bar.cpp / battle_screen.cpp)
+
+Grep marker `T15-BACKLOG`. Same honest-deferral contract — greyed/provisional
+rather than invented, for the live-oracle fidelity pass to close:
+
+- **Reinforcements Report greyed.** menu.md pinned `0x9ca0` as a
+  `state_ChangePhase()` to a report screen the port has NOT built (its target
+  phase id was itself unresolved in Task 4). Correctly greyed + inert in the
+  menu bar; wiring it needs both the phase-id pin AND a new
+  ReinforcementsReport screen. Tracked deferral, not a silent drop.
+- **Exit/New confirm-modal wording is INVENTED.** "Start a new battle? The
+  current battle will be lost." / "Exit the current battle?" match NO
+  strings.txt entry. Pinned candidates to reconcile against a live capture:
+  "Exit the Game"=115, "Are You Sure?"=294, "Quit Civil War Generals 2"=661,
+  and the mid-battle board-exit "Do you wish to exit the board for %d victory
+  points?"=406. Do NOT swap blindly — 406 couples to the Exit-semantics item
+  below. In-code PROVISIONAL marker at battle_screen.cpp's dispatch switch.
+- **Exit semantics diverge.** The original's Exit (`0x9c41`) posts WM_CLOSE =
+  quits the whole APP; this port routes Exit → `previousPhase()` (select
+  screen), same as New. Matches the plan's "quit→confirm→select" so it is
+  spec-compliant, but string id 406 hints mid-battle board-exit may FORFEIT
+  VPs. Task 15 decides app-quit vs select-return vs VP-forfeit against the
+  live original. In-code note co-located with the wording marker above.
+- **kHeight=18 and header padding** are eyeballed-close to the oracle
+  (capture 30), not code-pinned — the real bar height is `GetSystemMetrics(
+  SM_CYMENU)` (the `DAT_005f4de8` content shift), a Windows-runtime value.
+  Fidelity-refine candidate.
+- **Four template-`[CHECKED]` Display items** (Overview Map, Times Defended,
+  Movement/LOF Grayout, Labels) render with no visible tick because they are
+  greyed (their toggles are unimplemented). Cosmetic; closes when/if those
+  display toggles are wired.

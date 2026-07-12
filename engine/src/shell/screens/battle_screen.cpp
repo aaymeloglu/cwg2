@@ -336,6 +336,21 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
             // battle. On Yes both return to the select screen (Task 4 pinned
             // File->New's abort as straight-to-menu, no report). Wood-styled
             // like the turn modal.
+            //
+            // PROVISIONAL (Task 15 / state.md T15-BACKLOG "Task 14 provisional"):
+            //  (1) WORDING INVENTED -- neither string matches strings.txt. The
+            //      pinned candidates ("Exit the Game"=115, "Are You Sure?"=294,
+            //      "Quit Civil War Generals 2"=661, and the mid-battle board-exit
+            //      "Do you wish to exit the board for %d victory points?"=406)
+            //      need the live oracle to pin which modal Exit/New actually
+            //      show -- do NOT swap blindly, id 406 couples to (2).
+            //  (2) EXIT SEMANTICS DIVERGE -- the original's Exit (0x9c41) posts
+            //      WM_CLOSE = quits the whole APP; this port routes Exit ->
+            //      previousPhase() (select screen), same as New. That matches
+            //      the plan ("quit->confirm->select") so it's spec-compliant,
+            //      but id 406 hints mid-battle board-exit may forfeit VPs.
+            //      Task 15 decides app-quit vs select-return vs VP-forfeit
+            //      against the live original.
             confirmModal_ = std::make_unique<ConfirmModal>(
                 command == menu_cmd::kNew ? "Start a new battle? The current battle will be lost."
                                           : "Exit the current battle?");
