@@ -482,16 +482,21 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     // session (every enemy unit selected/hovered stayed marker-free), so
     // dropping that half is a validated simplification, not a guess.
     if (attachedOrgId != kNoOrg && bu.side == model.state.currentSide) {
-        // Selected-unit variant (g_UnitOrgMarkerSelected, DAT_004ffa08 gate,
-        // an unmodeled "org info panel" toggle) is NOT what the oracle shows:
-        // oracle 29 selects an org-attached own unit and the SAME small
-        // corner star draws, unchanged in size — selecting never swaps to
-        // the big variant (also confirmed live: no star ever grows on
-        // select, and none appear after a move/attack order either). Always
-        // the plain per-side/stack-position cell now; MapBitsSet::
-        // orgMarkerSelected() and its own test stay (the accessor's cell
-        // metadata is still shard-true), but its actual display trigger is
-        // unpinned — never seen fire in any battle-view capture this stage.
+        // Selected-unit (big-star) variant (g_UnitOrgMarkerSelected) is NOT
+        // what the oracle shows: oracle 29 selects an org-attached own unit
+        // and the SAME small corner star draws, unchanged in size —
+        // selecting never swaps to the big variant (also confirmed live: no
+        // star ever grows on select, and none appear after a move/attack
+        // order either). Always the plain per-side/stack-position cell here.
+        //
+        // TRIGGER — PINNED, CORRECTLY UNWIRED (orders.md §7, Stage 6 Task 2/
+        // 11, corrects the earlier "unpinned" framing): the big-star draw
+        // gates on `DAT_004ffa08`, the leader-reassignment UI mode flag
+        // ('C'/drag-a-leader-onto-a-unit — `map_bits.h`'s own
+        // `orgMarkerSelected()` citation has the full trace). Stage 6's
+        // order scope has no leader-reassignment gesture, so `orgCell`
+        // below is the ONLY variant this stage ever needs to draw — this is
+        // a closed, confirmed reading, not an open gap.
         if (const auto orgCell = mapBits_->orgMarker(bu.side, stackPos)) blit(fb, *orgCell, pos.x, pos.y);
     }
 
