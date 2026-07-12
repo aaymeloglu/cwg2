@@ -2506,6 +2506,26 @@ supportTerm = FUN_00466590(attacker)   // "defenses this turn" fatigue discount,
                                      // 10's own port defaults this term to 1.0, no per-attack
                                      // defense-count tracking exists in BattleState yet)
 strength = organizationStrength(attacker)   // FUN_00475180, ALREADY PORTED (salvage-confirmed)
+                                     // STALE (flagged Stage 6 Task 11 quality review): this
+                                     // pseudocode elides WHICH strength field feeds
+                                     // organizationStrength's third argument. combat.cpp's own
+                                     // port (`attackFirePowerTotal`/`firePowerCore`,
+                                     // `attackSeverity`, `applyCasualtySeverity`,
+                                     // `rollLeaderCasualty`, `calcAttackNumber` -- lines 224/327/
+                                     // 328/391/462/548) passes `origMen` throughout. But
+                                     // `FUN_00475180` has NO men/origMen branch of its own --
+                                     // it's a pure 3-arg formula, and the "Dyntrace 2026-07-11"
+                                     // section's own live evidence (the SAME tiebreaker Task 11's
+                                     // strength-badge revert relied on) proved the ORIGINAL
+                                     // ENGINE's own call sites pass CURRENT men (+0xbc), not
+                                     // origMen (+0xb8) -- see "combat_DrlEffectiveStrength IS
+                                     // gamedata::organizationStrength" above, which only confirms
+                                     // the FORMULA SHAPE matches, not which field the live
+                                     // combat call sites pass. This makes combat.cpp's own
+                                     // origMen calls a KNOWN DIVERGENCE from the original for any
+                                     // unit that has taken casualties (fresh/turn-1 units mask it
+                                     // since men==origMen there) -- Task 15 fidelity backlog item
+                                     // 10 below is the CODE FIX, not just this note.
 if weaponRangeFlag > 1: strength = round(strength * _DAT_004ea340)          // 1/9, raw-PE-verified
 if attackerClass==5 && attacker.formation==1: strength = round(strength * _DAT_004ea348)  // 0.8
 rngTerm = rng_RandCrt() / 40          // FUN_00466490 -- CRT stream, NOT rng_RandGame.
@@ -2734,6 +2754,37 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    toggle specifically, or a fresh Ghidra pass confirming `FUN_0049d120`'s
    own call to `00465b50`/`00465df0` is really the ONLY source for that
    panel number.
+10. **CODE FIX (Stage 6 Task 11 quality review, promoted from a code aside):
+    `combat.cpp`'s own `organizationStrength(...)` calls use `origMen`
+    (starting strength), but the original engine's own live combat calls
+    use CURRENT `men`.** `FUN_00475180` has no men/origMen branch of its
+    own -- it's a pure 3-arg formula -- so WHICH field feeds it is entirely
+    a property of each call SITE. The "Dyntrace 2026-07-11" section's own
+    live evidence (a real turn-2 attack, Radford's CavBde 676->646 men)
+    proved the original's own call sites read CURRENT men (+0xbc), not
+    origMen (+0xb8) -- the SAME tiebreaker Stage 6 Task 11's strength-badge
+    revert (`battle_hud.cpp`'s `displayedStrength()`) already acted on for
+    the PANEL's own call. `combat.cpp` itself was NOT touched by that
+    revert (deliberately out of Task 11 Step 3b's stated scope) and still
+    passes `origMen` at every one of its own `organizationStrength` call
+    sites: `attackFirePowerTotal`/`firePowerCore` (line 224),
+    `attackSeverity`'s `strengthDefender`/`strengthAttacker` (327/328),
+    `applyCasualtySeverity` (391), `rollLeaderCasualty` (462),
+    `calcAttackNumber` (548). **Consequence: live combat resolution is
+    divergent from the original for any unit that has already taken
+    casualties this battle** -- a fresh/turn-1 unit has `men==origMen` so
+    the divergence is invisible (masking it in every current test,
+    including the scripted-battle determinism gate, which was baselined
+    against this divergent behavior since its own attacker/defender start
+    fresh). Task 15 should: (a) switch all six call sites above from
+    `origMen` to `men`; (b) re-record `corpus_battle_test.cpp`'s scripted-
+    battle determinism test's asserted values (they will change, by
+    design -- the fix corrects behavior the old numbers baselined
+    incorrectly, not a regression); (c) oracle-validate a damaged-unit
+    attack specifically (a unit that already lost men attacking or
+    defending again) against the live game, since Task 11's own corpus
+    calibration only exercised turn-1-fresh units and can't distinguish
+    the two readings either.
 
 **Commit E's own determinism test (`corpus_battle_test.cpp`) is a
 PORT-INTERNAL replayability anchor -- fixed seed in, stable state out,

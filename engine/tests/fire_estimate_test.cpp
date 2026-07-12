@@ -342,11 +342,15 @@ TEST_CASE("corpus: BULL1 turn-1 fire estimates against the live-oracle 'ammo' ta
     // produces 41 (strength=round(f(77)*f(81)*3700), weapon Power=54,
     // Range=0) -- ONE off, not exact. Asserting this port's OWN value (a
     // regression gate on the port's actual behavior), not silently forcing
-    // 40: the 1-off gap is plausibly the untraced supply-tier gate
-    // (_DAT_004ea2b0, defaulted OFF here) or the weaponPowerTerm
-    // simplification (the unported per-distance-band accuracy array) --
-    // either could shave a fraction off the pre-rounding product. Flagged
-    // for Task 15's fidelity backlog, not force-fit.
+    // 40. The cause is genuinely UNEXPLAINED, not just unresolved -- both
+    // candidate gaps this port carries elsewhere fail to fit on inspection:
+    // the untraced supply-tier gate (_DAT_004ea2b0=5.0) only ever SCALES UP
+    // when active, so turning it on could only push the result further
+    // from 40, not closer; the weaponPowerTerm long-range simplification
+    // (the unported per-distance-band accuracy array) only engages for
+    // Range>1, and Porter's own weapon is Range=0. Flagged as a genuine,
+    // unexplained 1-off for Task 15's own oracle session, not force-fit
+    // and not attributed to a cause that doesn't hold up.
     const int porterIdx = findIdx(2009);
     REQUIRE(porterIdx >= 0);
     CHECK(fireEstimateForOwnUnit(st, porterIdx, unitTypes, weapons) == 41);
