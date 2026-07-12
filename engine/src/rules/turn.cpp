@@ -26,6 +26,10 @@ void resetUnitsForNewTurn(BattleState& state, const SpreadTable& unitTypes) {
         // a bitfield mirror of +0xf0 (battle_state.h's own field citation),
         // so clearing it is simply this assignment.
         bu.fired = false;
+        // BattleUnit::movedThisHalf's own citation (battle_state.h, Task
+        // 8.5): a fresh half means no orders have been issued yet, same
+        // rationale as `fired`'s own reset one line above.
+        bu.movedThisHalf = false;
         // Re-reads the unit's OWN unit-TYPE row's MP column every
         // half-start -- NOT the .UDT col-15 movePoints snapshot
         // buildBattleState seeded `mp` from at battle start. orders.md §5b:

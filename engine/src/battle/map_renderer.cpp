@@ -428,11 +428,16 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
 
     std::optional<CellRef> mainCell;
     if (figureBranch) {
-        // facing: unitgfx.md gap 2, the `.UDT` field for
-        // unit.unk_0x9c+0x10/+0x14 could not be cleanly pinned this stage —
-        // defaults to 0 (working agreement); Task 13's capture cross-check
-        // pins the real field.
-        const int facing = 0;
+        // facing: RESOLVED (Stage 6 Task 8.5). unitgfx.md's original "gap 2"
+        // framing (unit.unk_0x9c+0x10/+0x14 unpinned) is superseded by
+        // orders.md §3b's own resolution of the Stage 5 Task 9 vs live-
+        // capture contradiction: `unk_0x9c+0x14` IS `BattleUnit::formation`
+        // (the roster's +0xb0 mirror, orders.md's own citation) -- the SAME
+        // field `sprite_SelectUnitCell`'s cellIndex formula reads as facing,
+        // independently of Stage 5 Task 9's own `state` axis (occupancy-
+        // count). Both readings were correct; this wires the previously-
+        // hardcoded default to the real live value.
+        const int facing = bu.formation;
         const int sizesGate = cellIntAt(*unitTypes_, typeIdx, sizesGateCol_, 0);
         const int tier = strengthTier(sizesGate, bu.men, bu.origMen);
         mainCell = sprites_->cell(gfxId, bu.side, state, facing, tier);

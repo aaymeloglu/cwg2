@@ -25,6 +25,8 @@ const MapHex* hexAt(const ScenarioMap& map, int hexId) {
     return &map.hexes[idx];
 }
 
+}  // namespace
+
 // The six neighbors of (col,row) in this game's own staggered layout
 // (battle/hex_geometry.h's absX/absY: x=kXPitch*col, y=kYHalf*(row*2+
 // (col&1)) -- ODD columns sit half a cell lower, "odd-q offset" in the
@@ -35,8 +37,11 @@ const MapHex* hexAt(const ScenarioMap& map, int hexId) {
 // derived from HexGeometry's own pinned absX/absY formulas (not a new
 // invented fact) -- see this function's own derivation, worked by hand,
 // in the Task 8 session notes; a future refactor could promote hex-topology
-// math into gamedata/ to remove this small duplication.
-std::array<std::pair<int, int>, 6> neighborsOf(int col, int row) {
+// math into gamedata/ to remove this small duplication. Public (movement.h,
+// Task 8.5): orders.cpp's own friendly-neighbor-count supply gate needs this
+// SAME walk -- promoted from `legalMoves`' private helper rather than
+// re-duplicated a second time within this one library.
+std::array<std::pair<int, int>, 6> hexNeighbors(int col, int row) {
     if ((col & 1) == 0) {
         return {{{col, row - 1}, {col, row + 1}, {col + 1, row - 1}, {col + 1, row}, {col - 1, row - 1},
                 {col - 1, row}}};
@@ -44,6 +49,8 @@ std::array<std::pair<int, int>, 6> neighborsOf(int col, int row) {
     return {{{col, row - 1}, {col, row + 1}, {col + 1, row}, {col + 1, row + 1}, {col - 1, row},
             {col - 1, row + 1}}};
 }
+
+namespace {
 
 // state_IsEnemyOccupiedHex-equivalent (0045d950, orders.md "Stacking gate"):
 // true iff `hexId` holds at least one occupant whose side differs from
@@ -96,7 +103,7 @@ std::unordered_map<int, int> floodFillMoveRange(const BattleState& state, int un
 
         const int col = hexId / 100;
         const int row = hexId % 100;
-        for (const auto& [ncol, nrow] : neighborsOf(col, row)) {
+        for (const auto& [ncol, nrow] : hexNeighbors(col, row)) {
             if (ncol < 0 || ncol >= map.info.xsize || nrow < 0 || nrow >= map.info.ysize) continue;
             const int neighborHex = ncol * 100 + nrow;
             const int c = stepCost(state, unit, unitTypes, map, tileInfo, terrFx, transFx, neighborHex);
@@ -116,23 +123,24 @@ std::unordered_map<int, int> floodFillMoveRange(const BattleState& state, int un
 
 }  // namespace
 
-int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
-            const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
-            int toHexId) {
-    const MapHex* hex = hexAt(map, toHexId);
-    if (!hex) return kBlockedMoveCost;
+TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& unitTypes,
+                                  const ScenarioMap& map, const TileInfoTable& tileInfo,
+                                  const TerrFxTable& terrFx, const TransFxTable& transFx, int hexId,
+                                  int TerrFxRow::*field) {
+    const MapHex* hex = hexAt(map, hexId);
+    if (!hex) return {};
 
     const auto mask = effectiveTerrFxMask(*hex, tileInfo);
-    if (!mask) return kBlockedMoveCost;
+    if (!mask) return {};
     const std::vector<int> terrainIds = terrFxIdsForMask(*mask, transFx);
-    if (terrainIds.empty()) return kBlockedMoveCost;
+    if (terrainIds.empty()) return {};
 
-    if (unit.unitTypeIdx < 0) return kBlockedMoveCost;
+    if (unit.unitTypeIdx < 0) return {};
     const int classCol = findColumn(unitTypes, "Class");
     const int unitClass = cellIntAt(unitTypes, unit.unitTypeIdx, classCol, -1);
-    if (unitClass < 0) return kBlockedMoveCost;
+    if (unitClass < 0) return {};
 
-    // SUM every decomposed bit's own Move value (this branch only runs on
+    // SUM every decomposed bit's own `field` value (this branch only runs on
     // the tier-2 fallback -- terrFxIdsForMask's own citation: a real
     // combo, e.g. a bridge, resolves via ONE direct id and never reaches
     // this loop at all). Only reached for an UNAUTHORED multi-bit
@@ -156,21 +164,35 @@ int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const Scenari
     // for Move specifically, even though summation is well-evidenced for
     // the record's other 24 fields. SUM is this port's interim, chosen as
     // the best-evidenced reading available without deeper tracing, NOT a
-    // claim of code-exactness. Named follow-up for whoever picks this up:
-    // (1) a register-level (not decompiler-text) disassembly pass on
-    // FUN_00414b30's in_stack_0x78/0x378 branch to settle the real Move
-    // combination rule; (2) a Task 15 live-session check: move a unit onto
-    // a real Grass+Stream (or similar unauthored-combo) hex and compare
-    // the MP actually spent against this port's summed value. A single hex
-    // with only one set bit (the overwhelming common case -- plain,
-    // unmodified terrain) is unaffected either way: it reduces to exactly
-    // one row, byte-for-byte the same result any combination rule gives.
-    int total = 0;
+    // claim of code-exactness (applies equally to the Form/DigIn/Rest
+    // fields Task 8.5 added -- no field-specific evidence contradicts SUM
+    // for those, but none confirms it either; the common single-terrain-id
+    // case, the overwhelming majority of real hexes, is unaffected either
+    // way). Named follow-up for whoever picks this up: (1) a register-level
+    // (not decompiler-text) disassembly pass on FUN_00414b30's
+    // in_stack_0x78/0x378 branch to settle the real Move combination rule;
+    // (2) a Task 15 live-session check: move a unit onto a real
+    // Grass+Stream (or similar unauthored-combo) hex and compare the MP
+    // actually spent against this port's summed value. A single hex with
+    // only one set bit (the overwhelming common case -- plain, unmodified
+    // terrain) is unaffected either way: it reduces to exactly one row,
+    // byte-for-byte the same result any combination rule gives.
+    TerrainEffectSum out;
     for (const int terrainId : terrainIds) {
         const TerrFxRow* row = terrFx.find(terrainId, unitClass, unit.formation);
-        if (!row) return kBlockedMoveCost;  // never invent a missing row's cost
-        total += row->move;
+        if (!row) return {};  // never invent a missing row's cost
+        out.total += row->*field;
     }
+    out.resolved = true;
+    return out;
+}
+
+int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
+            const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+            int toHexId) {
+    const TerrainEffectSum s =
+        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, toHexId, &TerrFxRow::move);
+    if (!s.resolved) return kBlockedMoveCost;
 
     // The FINAL total must be STRICTLY positive -- 0045e900/0045c1e0's own
     // callers gate on `0 < cost`, not `0 <= cost` (spec-review fix round,
@@ -178,8 +200,10 @@ int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const Scenari
     // Move==0 even on plain Grass; treating 0 as free would let deployed
     // artillery move for nothing). Also catches TERRFX.TXT id 13/River's
     // real Move=-50 outlier (movement.h's own citation) -- both a zero and
-    // a negative total mean "not enterable by ordinary movement" here.
-    return total > 0 ? total : kBlockedMoveCost;
+    // a negative total mean "not enterable by ordinary movement" here. This
+    // gate is Move-SPECIFIC (terrainEffectSum's own citation: it doesn't
+    // apply the gate itself, since 0 is a legal reading for Form/DigIn/Rest).
+    return s.total > 0 ? s.total : kBlockedMoveCost;
 }
 
 std::unordered_map<int, int> legalMoves(const BattleState& state, int unitIdx,
@@ -272,6 +296,9 @@ OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const Spre
 
     state.units[size_t(unitIdx)].mp = unit.mp;
     state.moveUnit(unitIdx, toHexId);
+    // BattleUnit::movedThisHalf's own citation (battle_state.h, Task 8.5):
+    // gates the end-turn bulk-resupply pass.
+    state.units[size_t(unitIdx)].movedThisHalf = true;
 
     if (undo) undo->push(std::move(entry));
     return {true, ""};

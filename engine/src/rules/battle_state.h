@@ -106,6 +106,23 @@ struct BattleUnit {
     // it at half-start.
     bool fired = false;
 
+    // "Moved (or attacked) this half" -- Task 8.5's own addition, no
+    // dedicated BattleUnit mirror existed before this task needed one. The
+    // end-turn bulk-resupply pass gates on exactly this condition
+    // (combat.md's Dyntrace 2026-07-11 "End-turn bulk resupply" section:
+    // "resupply targets exactly the units that didn't move/attack this
+    // turn" -- CONFIRMED empirically, 43-record corpus diff, though the
+    // exact Ghidra loop iterating `g_MoveOrderQueue` stays unisolated). Not
+    // itself a roster-offset mirror (no single pinned bit backs it the way
+    // `fired` maps toward the `+0xf0` cluster) -- a port-side bookkeeping
+    // flag serving the SAME observed gate. Always false at build time (a
+    // fresh battle has no orders issued yet, matching `fired`'s own
+    // rationale); movement.cpp's executeMove sets it true on a successful
+    // move, Task 10's attack handler will need to set it too (not done by
+    // this task -- attack orders don't exist yet), and turn.cpp's
+    // resetUnitsForNewTurn clears it at half-start alongside `fired`.
+    bool movedThisHalf = false;
+
     // Resolved cross-reference indices (Roster::weaponIndex/leaderIndex/
     // unitTypeIndex — the exact resolution game_set.h already exposes for
     // UnitRecord; -1 = unresolved, same convention). Stored once here so

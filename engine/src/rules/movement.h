@@ -1,8 +1,10 @@
 #pragma once
 
+#include <array>
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "gamedata/game_set.h"
@@ -73,6 +75,33 @@ int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const Scenari
             const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
             int toHexId);
 
+// The result of resolving+summing one TerrFxRow field across `hexId`'s
+// resolved terrain id(s) (see terrainEffectSum below): `resolved` false means
+// the hex/unit/class didn't resolve to ANY row (never invent a value in that
+// case -- moveCost's own "never invent a missing row's cost" contract);
+// `total` is only meaningful when `resolved` is true.
+struct TerrainEffectSum {
+    int total = 0;
+    bool resolved = false;
+};
+
+// Shared core of moveCost's own terrain-id resolution (effectiveTerrFxMask ->
+// terrFxIdsForMask -> per-id TerrFxTable::find, SUMMED across every resolved
+// id per terrFxIdsForMask's own tier-2 fallback contract), generalized to ANY
+// TerrFxRow field via pointer-to-member rather than moveCost's own hardcoded
+// `->move` read -- Task 8.5 needs the SAME resolution walk for the "Form"
+// column (formation-toggle MP cost, terrfx.h's own citation on why Form
+// lines up with Move at the next 4-byte stride) and moveCost's own `move`
+// field is now just one caller of this. Unlike moveCost, this does NOT apply
+// Move's own "strictly positive or blocked" gate -- that's movement-specific
+// (a >0 requirement doesn't make sense for a formation-change cost, where 0
+// is a perfectly legal "free to toggle here" reading); callers apply their
+// own field-specific interpretation of `resolved`/`total`.
+TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& unitTypes,
+                                  const ScenarioMap& map, const TileInfoTable& tileInfo,
+                                  const TerrFxTable& terrFx, const TransFxTable& transFx, int hexId,
+                                  int TerrFxRow::*field);
+
 // state_FloodFillMoveRange (0045e520, orders.md §3a): a Dijkstra flood-fill
 // from the unit's own hex, budget = its CURRENT `mp`. Returns hexId -> the
 // cheapest total cost to reach it (the origin hex is always included, cost
@@ -101,6 +130,19 @@ std::unordered_map<int, int> legalMoves(const BattleState& state, int unitIdx,
                                         const SpreadTable& unitTypes, const ScenarioMap& map,
                                         const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                                         const TransFxTable& transFx);
+
+// The six neighbors of (col,row) in this game's own staggered layout --
+// movement.cpp's own private `neighborsOf`, promoted to a public API (Task
+// 8.5): the supply-pool ladder's friendly-neighbor-count gate
+// (FUN_00415960, orders.cpp's own citation) needs the SAME hex-topology
+// walk legalMoves' flood-fill already uses, and duplicating it a second
+// time in orders.cpp would violate the project's DRY directive for no
+// reason -- unlike battle/hex_geometry.h (still out of reach: `cwg2_rules`
+// links PUBLIC `cwg2_gamedata` ONLY), this lives in the SAME library. Out-
+// of-bounds neighbors are NOT filtered here (callers already do their own
+// map.info.xsize/ysize bounds check, matching floodFillMoveRange's own
+// pattern) -- this is pure hex-grid arithmetic, no map awareness.
+std::array<std::pair<int, int>, 6> hexNeighbors(int col, int row);
 
 // The cheapest hex-by-hex path from the unit's current hex to `toHexId`
 // within its current MP budget (Dijkstra, sharing legalMoves' own flood-
