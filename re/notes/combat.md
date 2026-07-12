@@ -2376,68 +2376,99 @@ function body, already disasm-verified) is needed before Task 10 treats
 the exact Prepared-vs-Natural condition as pinned to the same confidence as
 the rest of this family — bounded, flagged rather than guessed.
 
-### `FUN_004654d0` — the live attack firepower TOTAL (named `combat_DrlAttackFirePowerTotal`, Task 10 addition, 2026-07-12)
+### `FUN_004654d0` — the live attack firepower TOTAL (named `combat_DrlAttackFirePowerTotal`, Task 10 addition, 2026-07-12; UPGRADED to raw-PE-verified, Task 10 Commit B fix round, 2026-07-12)
 
 The salvage map above cites this function as `combat_DrlAttackSeverity`'s
 `param_3` (firePower) source but the quality-review pass never gave it its
-own pinned arithmetic — closed here (decompile-level shape-verified, own
-trace string `"total_FP_is"`; NOT yet raw-PE-byte-verified for every
-constant the way the rest of this family is, flagged below). Signature
-`(attacker, defender, _, weaponRangeFlag, elevGate, coverGate)`:
+own pinned arithmetic — closed here (own trace string `"total_FP_is"`).
+**Every constant below is now raw-PE-byte-verified** (team-lead's Commit-B
+guardrail: a scratch RVA→file-offset double reader — pure Python, no Ghidra
+needed for the byte read itself, PE section table parsed directly —
+uncommitted per convention, sanity-checked against three ALREADY-known
+constants, `004ea200`/`004ea1c0`/`004ea228`, all three exact, before trusting
+the new reads). Signature `(attacker, defender, _, weaponRangeFlag, elevGate,
+coverGate)`:
 
 ```
-term1 = FUN_00466190(attacker)     // "morale-ish" term: (stat+0x78 + bias)*0.01 in the
-                                     // normal (non-autoplay, DAT_005f3df8==0) branch --
-                                     // the autoplay branch sums FOUR stat fields instead,
+term1 = FUN_00466190(attacker)     // "morale-ish" term: (stat+0x78 + 210.0)*0.01
+                                     // in the normal (non-autoplay, DAT_005f3df8==0)
+                                     // branch -- _DAT_004ea368=210.0, raw-PE-verified.
+                                     // The autoplay branch sums FOUR stat fields instead,
                                      // not relevant to human hotseat play
-term2 = FUN_00466220(attacker, defender, weaponRangeFlag)   // cover term, SAME shape as
-                                     // combat_FireEstimateElevationFactor (cover*scale+bias),
+term2 = FUN_00466220(attacker, defender, weaponRangeFlag)   // cover term: cover*0.1+1.0,
                                      // reads TERRFX Prepared/Natural via the SAME
-                                     // FUN_00427900()==0 && dugInFlags!=0 gate
+                                     // FUN_00427900()==0 && dugInFlags!=0 gate.
+                                     // CONFIRMED (not just shape-similar) to be the
+                                     // IDENTICAL symbols combat_FireEstimateElevationFactor
+                                     // uses: Ghidra's own symbol table resolves
+                                     // `g_FireEstimateElevScale`/`g_FireEstimateElevBias` to
+                                     // 004ea1c8/004ea208, the exact addresses the "Fire
+                                     // estimate" section already pins at 0.1/1.0
 term3 = FUN_00466350(attacker, defender, 0, 99999, 99999)   // weapon-power/range-accuracy
                                      // term: short-range weapon -> flat weapon+0x5c*0.01;
                                      // long-range -> a per-distance-band accuracy lookup off
-                                     // an unexplored g_WeaponTable array (+0x9c, stride 4)
+                                     // an unexplored g_WeaponTable array (+0x9c, stride 4,
+                                     // still unported -- the 16-column accuracy-by-range-band
+                                     // array's distance-to-band-index mapping is a genuine
+                                     // remaining gap). +0x5c/+0x8c CORPUS-VERIFIED this round
+                                     // (team-lead's guardrail) against WEAPON.TXT's own real
+                                     // header columns "Power"/"Range": every infantry small-arm
+                                     // (muskets/rifles/pistols) shows Range=0; every artillery
+                                     // piece (6#/12# Howitzer, 12# Napoleon, Coehorn/10"/13"
+                                     // Mortar) shows Range=5-14 -- matching the dispatch-key
+                                     // family's own >1/==1/==0 split exactly. "Indirect?"
+                                     // (the +0x90 candidate the severity section's own
+                                     // weaponIndirect gate reads) also corpus-checks: mortars
+                                     // (Coehorn/10"/13") show Indirect?=1, howitzers Indirect?=2,
+                                     // direct-fire guns/rifled cannon (12# Gun, 3" Ordnance
+                                     // Rifle, James Rifle) Indirect?=0 -- the real-world direct/
+                                     // indirect split these weapon TYPES have.
 elevFactor = combat_FireEstimateElevationFactor(attacker, attackerHex, defenderHex)   // already pinned above
 supportTerm = FUN_00466590(attacker)   // "defenses this turn" fatigue discount, clamped [0,3],
-                                     // scaled + biased (own constant per autoplay branch)
+                                     // scaled + biased (own constant per autoplay branch,
+                                     // not independently raw-PE-verified this round -- Task
+                                     // 10's own port defaults this term to 1.0, no per-attack
+                                     // defense-count tracking exists in BattleState yet)
 strength = organizationStrength(attacker)   // FUN_00475180, ALREADY PORTED (salvage-confirmed)
-if weaponRangeFlag > 1: strength = round(strength * _DAT_004ea340)          // mounted-ish scale
-if attackerClass==5 && attacker.formation==1: strength = round(strength * _DAT_004ea348)
-rngTerm = 1.0
-if elevGate != 0: rngTerm = rng_RandCrt() / 40          // FUN_00466490 -- CRT stream,
-                                     // NOT rng_RandGame; CONDITIONAL on the caller's own
-                                     // elevGate flag -- corrects the salvage map's blanket
-                                     // "the live formulas are RNG-free" claim, which never
-                                     // traced this function
+if weaponRangeFlag > 1: strength = round(strength * _DAT_004ea340)          // 1/9, raw-PE-verified
+if attackerClass==5 && attacker.formation==1: strength = round(strength * _DAT_004ea348)  // 0.8
+rngTerm = rng_RandCrt() / 40          // FUN_00466490 -- CRT stream, NOT rng_RandGame.
+                                     // CONDITIONAL on the caller's own elevGate flag at the
+                                     // real call site (still untraced to a concrete trigger
+                                     // this round -- Task 10's own port always evaluates this
+                                     // roll rather than assume the gate is off, team-lead's
+                                     // "do not assume determinism" guardrail) -- corrects the
+                                     // salvage map's blanket "the live formulas are RNG-free"
+                                     // claim, which never traced this function
 firePower = strength * supportTerm * rngTerm * elevFactor * term2 * term3 * term1
 if weaponRangeFlag != 0:
-    if weaponRangeClass>1 && attacker.formation==0: firePower *= g_FireEstimateElevScale
-    if attackerClass in {1,2} && attacker.formation==0: firePower *= _DAT_004ea350
+    if weaponRangeClass>1 && attacker.formation==0: firePower *= g_FireEstimateElevScale   // 0.1, confirmed above
+    if attackerClass in {1,2} && attacker.formation==0: firePower *= _DAT_004ea350          // 1/3, raw-PE-verified
 if attackerClass==5 && attacker.formation==0 && coverGate != 0:
     cover = TerrFxRow(attacker's own hex).Prepared or .Natural (same FUN_00427900 gate)
-    term = 2.9 - (cover*0.somescale - 0.somescale)*g_FireEstimateElevScale   // clamped [0.7, 1.3]
+    term = 1.2 - (cover*50.0 - 50.0)*0.1, clamped to [0.7, 1.3]   // _DAT_004ea2f8=1.2,
+                                     // _DAT_004ea358=50.0 (reused twice), g_FireEstimateElevScale
+                                     // (0.1, confirmed above); clamp bounds _DAT_004ea330=0.7/
+                                     // _DAT_004ea360=1.3 -- BOTH match the literal 0.7/1.3
+                                     // already visible in the plain decompiled C, corroborating
+                                     // the address mapping independently of the raw-byte read
     firePower *= term
 if attacker.supply(+0x9c) == 0: firePower = 0
 return min(round(firePower), 0x26ac)   // 9900 -- a clamp, not yet cross-checked against
                                      // combat_DrlAttackSeverity's own severity clamp (0.5)
 ```
 
-**STOP-and-report addition (Task 10, not in the quality-review's own
-consolidated list below — a real gap in that pass, not an oversight to
-silently work around):** several sub-terms are shape-read from the
-decompile only, NOT raw-PE-byte-verified the way the rest of this family
-is, and two touch UNEXPLORED `g_WeaponTable` columns (`+0x5c`/`+0x60`/
-`+0x8c`/`+0x9c` array — none of these are Task 3's own pinned "Weapon Pwr"
-`+0x2e` on the compacted table; this is the RAW loader table, a different
-stride/layout, no column-to-WEAPON.TXT mapping done this pass). Ported at
-this shape-confirmed fidelity for Task 10's first pass (matching this
-file's own existing precedent for lower-risk branches, e.g.
-`combat_DrlFindRetreatHexSearch`'s tie-break order) rather than blocking
-the whole task on a second full raw-PE audit — but flagged HERE, explicitly,
-as a precision gap a fidelity pass should close, and the RNG-conditional
-term (`rngTerm`) is a genuine correction to the "RNG-free" claim elsewhere
-in this file, not just a precision nit.
+**Remaining precision gaps (Task 10's own port, Commit B):** `weaponRangeFlag`/
+`elevGate`/`coverGate`'s own real caller-supplied trigger values were not
+traced to a concrete source this round (Task 10 always evaluates every
+gated block rather than silently assuming "off" — the same "don't assume
+determinism" posture as the RNG term); the long-range accuracy-by-range-band
+array (`+0x9c`, 16 columns) stays unported, falling back to the
+short-range `+0x5c` "Power" reading in both branches; `supportTerm`'s own
+scale/bias constants weren't independently raw-PE-verified this round
+(defaulted to a 1.0 no-op, no per-attack defense-count tracking exists in
+`BattleState` yet). None of these are silently guessed — each is cited at
+its own call site in `rules/combat.cpp`.
 
 ### Open/bounded items Task 10 must respect (quality-review consolidation)
 

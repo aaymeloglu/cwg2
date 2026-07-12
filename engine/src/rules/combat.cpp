@@ -125,20 +125,30 @@ int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defender
                          bool rearAttack, Rng& rng) {
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
     if (attacker.supply == 0) return 0;
+    // `defenderIdx` stays part of the signature (combat_DrlAttackFirePowerTotal's
+    // own real param_2 -- FUN_00466220's cover term reads it too, per that
+    // function's own body) even though this port's own current terms don't
+    // read it yet (no per-hex elevation grid, term4's own citation).
+    (void)defenderIdx;
 
     // term1 -- FUN_00466190's "morale-ish" term (non-autoplay branch, the
     // only one relevant to human hotseat play): (stat8 + bias) * 0.01. Bias
-    // (_DAT_004ea368) not raw-PE-verified this pass -- 0.0 (no-op) pending a
-    // fidelity pass, per this file's own header citation.
-    const double term1 = (attacker.stat8 + 0.0) * 0.01;
+    // raw-PE-verified this task (team-lead's guardrail 2): _DAT_004ea368 =
+    // 210.0 (a scratch RVA->file-offset double reader, uncommitted per
+    // convention, same technique Task 9/9b used -- sanity-checked against
+    // three ALREADY-known constants, 004ea200/004ea1c0/004ea228, before
+    // trusting the new reads).
+    const double term1 = (attacker.stat8 + 210.0) * 0.01;
 
     // term2 -- FUN_00466220's cover term, the SAME cover*scale+bias shape as
-    // combat_FireEstimateElevationFactor (reusing its own confirmed bias,
-    // 1.0; the scale constant is NOT confirmed identical to the elevation
-    // factor's own 0.1 -- reused by analogy, flagged). Gated on `rearAttack`
-    // (the SAME flag combat_DrlCheckRearAttack produces, per this function's
-    // own FUN_00427900-read citation) and the ATTACKER's own dugIn state at
-    // its own hex.
+    // combat_FireEstimateElevationFactor -- CONFIRMED literally the SAME
+    // symbols this task (Ghidra's own symbol table resolves
+    // `g_FireEstimateElevScale`/`g_FireEstimateElevBias` to 004ea1c8/004ea208,
+    // the exact addresses the "Fire estimate" section already pins at
+    // 0.1/1.0 -- not merely analogous, the identical global). Gated on
+    // `rearAttack` (the SAME flag combat_DrlCheckRearAttack produces, per
+    // this function's own FUN_00427900-read citation) and the ATTACKER's own
+    // dugIn state at its own hex.
     const bool preparedCover = !rearAttack && attacker.dugIn;
     const TerrainEffectSum coverSum = terrainEffectSum(
         attacker, unitTypes, map, tileInfo, terrFx, transFx, attacker.hexId,
@@ -150,7 +160,16 @@ int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defender
     // (Range<=1) reads the weapon's own "Power" column * 0.01; long-range
     // uses the SAME column as a floor rather than the per-distance-band
     // accuracy array (unported -- combat.md's own "unexplored g_WeaponTable
-    // columns" note).
+    // columns" note). "Range"/"Power"/"Indirect?" corpus-verified this task
+    // (team-lead's guardrail 2, WEAPON.TXT's own real header names, same
+    // rigor as Full Supply/Supply Cost's own corpus pin): every infantry
+    // small-arm (muskets/rifles/pistols) shows Range=0, Indirect?=0; every
+    // artillery piece (6#/12# Howitzer, 12# Napoleon, Coehorn/10"/13" Mortar)
+    // shows Range=5-14; mortars specifically (Coehorn/10"/13") carry
+    // Indirect?=1, howitzers Indirect?=2, direct-fire guns/rifles
+    // (12# Gun, 3" Ordnance Rifle, James Rifle) Indirect?=0 -- exactly the
+    // real-world direct/indirect split these weapon TYPES have, confirming
+    // both column identities.
     const double term3 = weaponIntCol(attacker, weapons, "Power", 0) * 0.01;
 
     // term4 -- the ALREADY-PINNED elevation factor (combat.md "Fire
@@ -159,11 +178,7 @@ int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defender
     // "no per-hex terrain-HEIGHT source exists in gamedata/ yet") -- defaults
     // to the flat/no-op reading (heightDelta==0, factor==1.0) rather than
     // inventing a grid, same posture formula.h's moraleCheckValue takes for
-    // the same missing input. `defenderIdx` is kept in the signature (used
-    // by term2's own weaponIndirect-adjacent reads elsewhere in this family)
-    // even though this specific term doesn't read it yet.
-    const int attackerWeaponRange = weaponIntCol(attacker, weapons, "Range", 0);
-    (void)defenderIdx;
+    // the same missing input.
     const double term4 = 1.0;
 
     // term5 -- FUN_00466590's "defenses this turn" fatigue discount. No
@@ -173,15 +188,58 @@ int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defender
     const double term5 = 1.0;
 
     int strength = organizationStrength(attacker.stat7, attacker.stat8, attacker.origMen);
-    // mounted/dismounted and long-range strength scale-ups: constants not
-    // raw-PE-verified this pass, treated as no-op (1.0) pending a fidelity
-    // pass rather than guessed.
-    (void)attackerWeaponRange;
+    // mounted/long-range strength scale-ups, both raw-PE-verified this task:
+    // _DAT_004ea340 = 1/9 (long-range attacker, Range>1), _DAT_004ea348 = 0.8
+    // (cavalry mounted, class==5 && formation==1).
+    const int attackerWeaponRange = weaponIntCol(attacker, weapons, "Range", 0);
+    const int attackerClass = unitClassOf(attacker, unitTypes);
+    if (attackerWeaponRange > 1) strength = roundHalfAway(strength * (1.0 / 9.0));
+    if (attackerClass == 5 && attacker.formation == 1) strength = roundHalfAway(strength * 0.8);
 
-    double rngTerm = 1.0;  // elevGate not independently traced to a real trigger this pass -- off by default.
+    // rngTerm -- FUN_00466490's conditional noise term (rng_RandCrt()/40).
+    // Team-lead's guardrail 1: the severity/casualty chain is NOT RNG-free
+    // (this port's own earlier "shape only" note was wrong to assume so) --
+    // this function's Rng& seam is now load-bearing, not vestigial. The
+    // real trigger condition for the caller's own elevGate flag (param_5)
+    // was never traced to a concrete source this pass (bounded) -- rather
+    // than silently assume "never" (the exact mistake guardrail 1 flags),
+    // this port always consumes the roll, the reading that does NOT assume
+    // determinism. A future pass pinning the real trigger may narrow this.
+    const double rngTerm = double(rng.roll(0, 32767)) / 40.0;
 
     double firePowerD = strength * term5 * rngTerm * term4 * term2 * term3 * term1;
-    (void)rng;  // seam kept for when elevGate's real trigger is pinned.
+
+    // The "param_4"-gated scale-downs (this port's own reading: always
+    // evaluated, matching the guardrail-1 "don't assume a gate is off
+    // without evidence" posture -- the real caller-supplied trigger for this
+    // flag was never traced to a concrete source, same bounded status as
+    // the RNG/cover gates above). Both dismounted-only (formation==0):
+    // long-range attacker scales by g_FireEstimateElevScale (0.1, the SAME
+    // confirmed symbol as term2's own bias/scale); infantry/engineer
+    // (class 1 or 2) scales by _DAT_004ea350 (1/3, raw-PE-verified).
+    if (attacker.formation == 0) {
+        if (attackerWeaponRange > 1) firePowerD *= 0.1;
+        if (attackerClass == 1 || attackerClass == 2) firePowerD *= (1.0 / 3.0);
+    }
+
+    // Cavalry-in-the-open cover adjustment (attackerClass==5, dismounted,
+    // coverGate -- this port always evaluates it, matching the "always
+    // roll"/"don't assume off" posture above; the real param_6 trigger is
+    // equally untraced). All constants raw-PE-verified this task:
+    // _DAT_004ea2f8=1.2, _DAT_004ea358=50.0 (reused twice), clamped to
+    // [_DAT_004ea330=0.7, _DAT_004ea360=1.3] -- both clamp bounds match the
+    // literal 0.7/1.3 already visible in the decompiled C, corroborating the
+    // address mapping.
+    if (attackerClass == 5 && attacker.formation == 0) {
+        const bool prepared = !rearAttack && attacker.dugIn;
+        const TerrainEffectSum ownCover = terrainEffectSum(
+            attacker, unitTypes, map, tileInfo, terrFx, transFx, attacker.hexId,
+            prepared ? &TerrFxRow::coverPrepared : &TerrFxRow::coverNatural);
+        const double cover = ownCover.resolved ? ownCover.total : 0;
+        double local30 = 1.2 - (cover * 50.0 - 50.0) * 0.1;
+        local30 = std::clamp(local30, 0.7, 1.3);
+        firePowerD *= local30;
+    }
 
     int firePower = roundHalfAway(firePowerD);
     firePower = std::clamp(firePower, 0, 0x26ac);

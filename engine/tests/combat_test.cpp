@@ -167,6 +167,40 @@ TEST_CASE("canAttackHex: rejects a unit that has already fired") {
     CHECK_FALSE(canAttackHex(st, 0, 1, unitTypes, weapons, map).ok);
 }
 
+TEST_CASE("attackFirePowerTotal: hand-computed vector, raw-PE-verified constants") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;  // melee, Power=50
+    set.roster.units[1].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;  // rules_test::makeUnit doesn't author a raw supply field -- defaults to 0
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();  // Prepared=6, Natural=2
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // term1 = (stat8=0 + 210.0) * 0.01 = 2.1
+    // term2 = Natural(2) * 0.1 + 1.0 = 1.2 (not rearAttack, attacker not dugIn -> Natural)
+    // term3 = Power(50) * 0.01 = 0.5
+    // term4 = term5 = 1.0 (no elevation grid / defense-count tracking)
+    // strength = organizationStrength(0,0,100) = round(0.25*0.25*100) = 6
+    //   (Range=0, not >1 -> no mounted scale; class=1, not 5 -> no cavalry scale)
+    // rngTerm = roll/40 -- FixedRng(40) -> 1.0, chosen for clean arithmetic
+    // firePowerD = 6*1*1*1*1.2*0.5*2.1 = 7.56
+    // formation==0 && class in {1,2} -> firePowerD *= 1/3 = 2.52
+    // class != 5 -> no cavalry-in-open term
+    // firePower = round(2.52) = 3
+    FixedRng rng(40);
+    const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
+                                        transFx, tileInfo, map, /*rearAttack=*/false, rng);
+    CHECK(fp == 3);
+}
+
 TEST_CASE("checkRearAttack: a second attack from the opposite side answers true, and marks the log") {
     const SpreadTable weapons = makeWeapons();
     const SpreadTable unitTypes = makeUnitTypes();
