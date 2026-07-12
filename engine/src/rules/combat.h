@@ -39,6 +39,39 @@ namespace cwg2 {
 int hexDirection(int fromCol, int fromRow, int toCol, int toRow);  // -1 if not adjacent
 int oppositeHexDirection(int direction);
 
+// Small shared readers, promoted out of this file's own anonymous namespace
+// (Stage 6 Task 11 -- fire_estimate.cpp needs the SAME class/weapon-column/
+// rounding readings firePowerCore already uses, and the DRY directive rules
+// out a second copy). unitClassOf: UNITTYPE.TXT "class" column (1=Infantry
+// 2=Engineer 3=Specialist 4=HQ 5=Cavalry 6=Scout 7=Artillery 9/10=Heavy
+// Artillery/Mortar, combat.md's own corpus-verified legend). weaponIntCol:
+// any named WEAPON.TXT column off the unit's own resolved weapon row,
+// `fallback` on an unresolved index/column. roundHalfAway: round-half-away-
+// from-zero (combat.md: "matches std::lround" -- also `combat_DrlRoundToInt`/
+// `FUN_00475250`'s own confirmed behavior, combat.md's "Dyntrace" cross-check).
+int unitClassOf(const BattleUnit& u, const SpreadTable& unitTypes);
+int weaponIntCol(const BattleUnit& u, const SpreadTable& weapons, const char* header, int fallback);
+int roundHalfAway(double x);
+
+// FUN_00466190 ("morale-ish" term, non-autoplay branch -- the only one
+// relevant to human hotseat play): `(stat8 + 210.0) * 0.01`, bias raw-PE-
+// verified (`_DAT_004ea368`). Shared between firePowerCore's own term1 and
+// fire_estimate.cpp's identical call to the SAME address (combat.md's "Fire
+// estimate" section + Task 11's own callgraph read: 00465b50/00465df0 both
+// call 00466190 directly).
+double fireEstimateBaseTerm(const BattleUnit& u);
+
+// FUN_00466350's weapon-power term, THIS PORT'S OWN SIMPLIFICATION (shared,
+// not duplicated, by firePowerCore's term3 and fire_estimate.cpp): reads the
+// weapon's own "Power" column * 0.01 regardless of branch. The real function
+// branches on short/long range and a live target/distance to pick between
+// this flat reading and a per-distance-band accuracy lookup (WEAPON.TXT's
+// own unexplored +0x9c 16-column array) -- that array stays unported (one
+// open item, cited once here rather than at every call site), so every
+// branch this port takes collapses to the SAME flat reading firePowerCore
+// already established.
+double weaponPowerTerm(const BattleUnit& u, const SpreadTable& weapons);
+
 // Attack legality (Task 10's own "canAttackHex" brief; combat_DrlCanWeAttack
 // 00491260's shape). Gates ported: attacker belongs to `state.currentSide`;
 // attacker has supply > 0; attacker has not already fired this half

@@ -1409,6 +1409,62 @@ roster field map and the corpus-wide verification.
    formation system), applies a supply-tier gate (`DAT_004ec18c==3`), and
    clamps the result to `[0, 99]`.
 
+**CLOSED (Stage 6 Task 11, engine/src/rules/fire_estimate.cpp).** The port
+read both decompiled bodies directly (`re/export/decomp/00465b50_
+combat_FireEstimateForOwnUnit.c`/`00465df0_combat_FireEstimateForEnemyUnit.c`)
+rather than re-deriving from this section's own shape-level prose, settling
+what was open above:
+- Step 2's base term (`FUN_00466190`) is the SAME address `combat.cpp`'s
+  `firePowerCore` already calls for its own term1 — `(stat8 + 210.0) *
+  0.01`, raw-PE-verified there. NOT a different, untraced function.
+- Step 4's `FUN_00466350` is likewise the SAME address as `firePowerCore`'s
+  own term3 — every branch collapses to the weapon's flat "Power" column
+  reading in this port (the per-distance-band accuracy array stays unported
+  in both places, one open item not two).
+- Step 3's "isolated" adjacency scan and step 5's conditional gating around
+  the elevation-factor CALL have NO numeric effect on this port: the
+  elevation factor itself needs a per-hex elevation grid (`00636378`) that
+  doesn't exist in `gamedata/` yet — the SAME gap `firePowerCore`'s own
+  term4 already carries — so it's a fixed `1.0` regardless of which branch
+  would have called it. The adjacency-scan control flow was NOT ported
+  (dead weight around an already-no-op term); a future pass adding the
+  elevation grid should revisit this.
+- Step 6's supply-tier gate constant is `_DAT_004ea2b0 = 5.0`
+  (raw-PE-verified this task, sanity-checked against three already-known
+  constants). `DAT_004ec18c` itself has no named `rules/` source (the SAME
+  open item `combat.cpp`'s `attackSeverity` "local10" already carries) —
+  defaulted OFF for the same reason.
+- **NOT the SAME composition as `combat_DrlAttackFirePowerTotal`
+  (`FUN_004654d0`, `attackFirePowerTotal`/`firePowerDeterministic`)** —
+  a callgraph check (`re/export/callgraph.txt`) proves neither wrapper
+  calls `004654d0`; they share sub-term FUNCTIONS with it (00466190,
+  00466350, the elevation factor, `organizationStrength`, the SAME mounted/
+  long-range strength scale-ups) but the fire-estimate composition omits
+  the cover term (`FUN_00466220`, absent from both wrappers' own
+  callgraphs — confirmed, not merely unread) and `firePowerDeterministic`'s
+  own `rngTerm`/param_4-gated post-multipliers/cavalry-in-the-open cover
+  adjustment entirely, while adding its own final `_DAT_004ea200` percent
+  scale and the `_DAT_004ea2b0` supply-tier gate that `firePowerDeterministic`
+  doesn't have.
+- Corpus calibration (BULL1 turn-1, `fire_estimate_test.cpp`): Evans'
+  Brigade (1006) matches the oracle's own FP 6 EXACTLY; Porter's Brigade
+  (2009) is one off (41 vs oracle 40); Beauregard/Potomac Army (1003, HQ)
+  reads 0 — NOT via the `+0x9c` supply gate (his own supply is 6, nonzero)
+  but from a low weapon Power value (12) driving the product under the
+  final `*0.01` scale's rounding threshold — correcting the earlier
+  "leaders/HQ always 0 because supply==0" framing for this specific unit
+  (the supply gate is still real and separately exercised by a synthetic
+  test).
+- gameplay.md Sec.8's "distance irrelevant" observation is explained
+  cleanly (elevation factor is a fixed no-op here, so distance never enters
+  the formula at all); the "dug-in: FP gained 1" and "formation change: FP
+  dropped by 1" (non-cavalry) observations are NOT explained by either
+  wrapper's own pinned arithmetic (no cover/dugIn term exists in either
+  callgraph at all) — flagged to the Task 15 fidelity backlog below, not
+  force-fit; the calibration session's own unit may have been cavalry
+  (where this port DOES show a formation effect, the mounted/dismounted
+  0.8 strength scale) rather than infantry.
+
 **`combat_FireEstimateElevationFactor` (`004664c0`) — the elevation/
 "terrain-distance" factor, exact arithmetic:**
 ```
@@ -2659,6 +2715,25 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    direction flag or confirm the original doesn't distinguish the two
    directions either (in which case this port's reuse is actually correct
    and this item closes as a non-issue).
+9. **The fire-estimate panel number (`rules/fire_estimate.cpp`, Stage 6
+   Task 11) does NOT explain gameplay.md Sec.8's own "dug-in: FP gained 1"
+   or "formation change: FP dropped by 1" (non-cavalry) observations.**
+   Neither `combat_FireEstimateForOwnUnit`'s (`00465b50`) nor
+   `ForEnemyUnit`'s (`00465df0`) own callgraph includes `FUN_00466220`
+   (the cover/dug-in term `firePowerCore` uses for live combat) or ANY
+   dugIn read at all -- confirmed absent by reading the decompiled bodies
+   directly, not merely unread by a prior pass. The ONLY formation effect
+   this port's own pinned arithmetic produces is the cavalry-mounted 0.8
+   strength scale (class==5 && formation==1) -- infantry/other-class
+   formation toggles have zero effect on the estimate in this port. Two
+   live possibilities, neither confirmed: the calibration session's own
+   unit was cavalry (where this port's own effect WOULD show, just via a
+   different mechanism than "dug-in/cover"), or the panel painter calls a
+   THIRD function this pass's callgraph read didn't find. Needs either a
+   fresh live oracle session isolating an infantry unit's dug-in/formation
+   toggle specifically, or a fresh Ghidra pass confirming `FUN_0049d120`'s
+   own call to `00465b50`/`00465df0` is really the ONLY source for that
+   panel number.
 
 **Commit E's own determinism test (`corpus_battle_test.cpp`) is a
 PORT-INTERNAL replayability anchor -- fixed seed in, stable state out,

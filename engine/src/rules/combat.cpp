@@ -15,6 +15,16 @@ namespace {
 // diagonal). N<->S, NE<->SW, SE<->NW.
 constexpr std::array<int, 6> kOppositeDir = {1, 0, 5, 4, 3, 2};
 
+// hexId = col*100+row (movement.cpp's own established convention -- rules/
+// has no shared decoder, `cwg2_rules` links `cwg2_gamedata` ONLY and can't
+// reach battle/hex_geometry.h's HexGeometry).
+int colOf(int hexId) { return hexId / 100; }
+int rowOf(int hexId) { return hexId % 100; }
+
+}  // namespace
+
+// Promoted out of the anonymous namespace above (Stage 6 Task 11, combat.h's
+// own citation): fire_estimate.cpp needs these same readings.
 int unitClassOf(const BattleUnit& u, const SpreadTable& unitTypes) {
     const int classCol = findColumn(unitTypes, "class");
     return cellIntAt(unitTypes, u.unitTypeIdx, classCol, -1);
@@ -28,13 +38,11 @@ int weaponIntCol(const BattleUnit& u, const SpreadTable& weapons, const char* he
 // round-half-away-from-zero (combat.md: "matches std::lround").
 int roundHalfAway(double x) { return int(std::lround(x)); }
 
-// hexId = col*100+row (movement.cpp's own established convention -- rules/
-// has no shared decoder, `cwg2_rules` links `cwg2_gamedata` ONLY and can't
-// reach battle/hex_geometry.h's HexGeometry).
-int colOf(int hexId) { return hexId / 100; }
-int rowOf(int hexId) { return hexId % 100; }
+double fireEstimateBaseTerm(const BattleUnit& u) { return (u.stat8 + 210.0) * 0.01; }
 
-}  // namespace
+double weaponPowerTerm(const BattleUnit& u, const SpreadTable& weapons) {
+    return weaponIntCol(u, weapons, "Power", 0) * 0.01;
+}
 
 int hexDirection(int fromCol, int fromRow, int toCol, int toRow) {
     const auto neighbors = hexNeighbors(fromCol, fromRow);
@@ -152,8 +160,10 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // 210.0 (a scratch RVA->file-offset double reader, uncommitted per
     // convention, same technique Task 9/9b used -- sanity-checked against
     // three ALREADY-known constants, 004ea200/004ea1c0/004ea228, before
-    // trusting the new reads).
-    const double term1 = (attacker.stat8 + 210.0) * 0.01;
+    // trusting the new reads). Extracted to `fireEstimateBaseTerm` (combat.h,
+    // Stage 6 Task 11) -- fire_estimate.cpp's own two functions call the SAME
+    // address, confirmed by this task's own callgraph read.
+    const double term1 = fireEstimateBaseTerm(attacker);
 
     // term2 -- FUN_00466220's cover term, the SAME cover*scale+bias shape as
     // combat_FireEstimateElevationFactor -- CONFIRMED literally the SAME
@@ -190,8 +200,11 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // Indirect?=1, howitzers Indirect?=2, direct-fire guns/rifles
     // (12# Gun, 3" Ordnance Rifle, James Rifle) Indirect?=0 -- exactly the
     // real-world direct/indirect split these weapon TYPES have, confirming
-    // both column identities.
-    const double term3 = weaponIntCol(attacker, weapons, "Power", 0) * 0.01;
+    // both column identities. Extracted to `weaponPowerTerm` (combat.h,
+    // Stage 6 Task 11) -- fire_estimate.cpp's own weapon-power reading is the
+    // SAME simplification of the SAME function (00466350), shared not
+    // duplicated.
+    const double term3 = weaponPowerTerm(attacker, weapons);
 
     // term4 -- the ALREADY-PINNED elevation factor (combat.md "Fire
     // estimate" section): heightDelta between the attacker's and defender's
