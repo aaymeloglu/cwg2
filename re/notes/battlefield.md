@@ -787,7 +787,10 @@ not `men`. `3046aaa` lands that: `displayedStrength()` reads `u.origMen`
 (the min-1 guard keyed the same way), so the boxed number is a TOE-scaled
 badge fixed at the unit's authorized strength, not a live casualty count —
 invisible today (every BULL1 corpus pair has `men == origMen` at turn 1)
-until Stage 6 combat lets the two diverge.
+until Stage 6 combat lets the two diverge. **SUPERSEDED, see the "REVERTED
+(Stage 6 Task 11 Step 3b)" note further below** — the `origMen`/`men`
+field-identity swap this section's own "CORRECTION" note (below) flags was
+itself corrected: `displayedStrength()` reads `u.men` again as of Task 11.
 
 *Painter located*: `FUN_0049d120` (`unitbox.c`, dispatches on the panel
 sub-element message id `0x34b`/`0x34e`, inside Task 11's already-pinned
@@ -928,6 +931,18 @@ NOT fixed here** (out of scope for a notes-only RE pass): a later engine
 task should re-verify `displayedStrength()` (`battle_hud.cpp`, commit
 `3046aaa`) against a live post-combat capture and very likely revert it
 from `u.origMen` back to `u.men` (`UnitRecord::men`, `.UDT` column 20).
+
+**REVERTED (Stage 6 Task 11 Step 3b).** Confirmed against the port itself
+(not just re-cited from this note): `displayedStrength()` now reads
+`u.men`, matching the dyntrace's own "live casualty display" reading. A
+scripted-casualty fixture (`battle_hud_test.cpp`, Radford's CavBde's own
+676→646 drop) shows the badge dropping in step, and every existing corpus
+assertion still holds unchanged (BULL1 is turn-1/pre-combat, `men ==
+origMen` there, so the switch is invisible on that particular corpus —
+exactly as this section predicted). `fire_estimate.cpp`'s own independent
+organizationStrength call (Task 11's other new consumer) makes the SAME
+`men`-not-`origMen` choice, for the same reasoning plus its own corroborating
+evidence (gameplay.md Sec.8's "attacking decreased FP" observation).
 
 **STRENGTH NUMBER — corrects this doc's own earlier claim [Step 1 original
 writeup, ratio table kept below — the "not a simple multiplier" framing was
@@ -2982,6 +2997,14 @@ unresolved/unmodeled "org info panel" toggle, when this task pins it as the
 specific leader-reassignment mode flag. Left as-is here per this task's
 no-`engine/`-touch scope — Task 11 (big-star wiring) owns updating that
 comment (and the sibling note at line ~2945 below) when it wires the trigger.
+
+**CLOSED (Stage 6 Task 11).** Confirmed Stage 6's own order scope (move/
+attack/formation/dig-in/rest, per the stage plan) has no leader-reassignment
+gesture, so the trigger stays correctly UNWIRED — `map_bits.h`'s
+`orgMarkerSelected()` and `map_renderer.cpp`'s `drawOccupant` comments are
+both updated to the PINNED reading above (no longer "unpinned"), closing
+this item as "trigger found, documented, correctly out of this stage's
+scope" rather than leaving the stale "unpinned" framing in place.
 
 Implemented in
 `MapRenderer::drawOccupant` (`engine/src/battle/map_renderer.cpp`): gate
