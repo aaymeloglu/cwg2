@@ -15,17 +15,21 @@ namespace {
 
 // --- Hotspot rects, MEASURED from capture 43 (43-command-tent.png) ---------
 // Left-to-right across the painted scene, partitioning it into the four
-// captioned regions gameplay.md §4 named. In 640x480 content pixels. These are
-// hand-measured (the RE pass found no per-hotspot rect table -- see the class
-// comment), APPROXIMATE, and flagged for a Task 15 eyeball-refine pass:
-//   return   = leftmost mounted officer (binoculars, chestnut horse, fg-left)
-//   objectives = the officer on the grey/white horse (center)
-//   casualty = the two mounted officers + flag to his right (center-right)
-//   armory   = the cannon battery at the right edge
-constexpr Rect kReturnRect{30, 80, 185, 270};
-constexpr Rect kObjectivesRect{224, 96, 109, 200};
-constexpr Rect kCasualtyRect{333, 106, 105, 175};
-constexpr Rect kArmoryRect{435, 120, 205, 175};
+// captioned regions gameplay.md §4 named. In 640x480 content pixels. The RE
+// pass found no per-hotspot rect table (menu.md's 0x3d5 case registers only the
+// shared done button, id 0x367 -- see the class comment), so these are
+// hand-measured against capture 43 directly. Task 15 refined them: each was
+// re-measured under a 40px game-coordinate grid overlaid on capture 43 and
+// aligned to its figure group. Where they overlap, hitTest's return->
+// objectives->casualty->armory priority resolves the seam.
+//   return     = binocular officer on the chestnut horse (dominant fg-left group)
+//   objectives = the bearded officer on the grey/white horse (center)
+//   casualty   = the Confederate flag + the two mounted officers to its right
+//   armory     = the cannon battery + crew at the right edge
+constexpr Rect kReturnRect{20, 62, 230, 278};
+constexpr Rect kObjectivesRect{212, 70, 145, 250};
+constexpr Rect kCasualtyRect{300, 15, 130, 290};
+constexpr Rect kArmoryRect{428, 150, 212, 198};
 
 // The shared 0x3d* "next/done" click area, code-exact: id 0x367 rect
 // (0x24e,0x1b7)-(0x271,0x1c9) -- the ONLY hotspot state_BuildPhaseControls'
