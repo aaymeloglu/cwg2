@@ -1,0 +1,211 @@
+#pragma once
+
+#include <array>
+
+#include "gamedata/game_set.h"
+#include "gamedata/spread.h"
+#include "gamedata/terrfx.h"
+#include "gamedata/tileinfo.h"
+#include "rules/battle_state.h"
+#include "rules/movement.h"
+
+namespace cwg2 {
+
+// Formation/dig-in/rest/supply-pool orders (Stage 6 Task 8.5, plan's own
+// "Task 8.5: Formation + supply orders" brief). Lives alongside movement.h
+// rather than folded into it (the plan left this an implementer's call) --
+// three genuinely distinct order KINDS share this one file because they
+// share the same MP-cost mechanism (TerrFxRow's Form/DigIn/Rest columns,
+// terrainEffectSum, movement.h) and the same supply-pool arithmetic; a
+// fourth order (move) already has its own file and doesn't need to move.
+
+// ---- Formation ----
+
+// state_ApplyFormationChange (0045dc00, orders.md §3b): flips
+// BattleUnit::formation (a 2-way boolean: infantry line/march, cavalry
+// mounted/dismounted -- orders.md's own "class flavoring" note, folded
+// entirely into this one storage bit rather than a separate code path per
+// class). Gates:
+//   - capability: unitTypes' own "Form Change" column (spread.md's
+//     UNITTYPE.TXT layout, record +0x4c per orders.md's citation) must be
+//     nonzero for this unit's type, else a rejection (no MP spent, no
+//     state change) -- e.g. artillery/naval classes that can't reform.
+//   - MP cost: TerrFxRow's own "Form" column (terrfx.h's own citation:
+//     lines up with Move's own +0x10 at the next 4-byte stride, +0x14,
+//     matching orders.md's "state_BuildTerrainEffects's own +0x14 field"
+//     pin) at the unit's CURRENT hex, CURRENT class, and CURRENT (pre-
+//     toggle) formation -- resolved via movement.h's shared
+//     terrainEffectSum, same tier-1-direct/tier-2-sum resolution moveCost
+//     uses. This settles the plan's own open question (the observed
+//     13->10->6->0 MP trajectory): it is exactly this field, read three
+//     times as terrain context and MP remaining changed between toggles,
+//     per orders.md's own explanation -- NOT a special-cased decreasing-
+//     cost rule. A cost that exceeds the unit's remaining MP rejects the
+//     order (no partial toggle, matching the terrain-cost gate's own
+//     "0 < cost <= mp" shape movement.cpp's flood-fill already applies).
+// On success: formation flips, MP decrements by the resolved cost, the
+// move-range shading is left for the CALLER to recompute (orders.md §3b:
+// "recomputes the move range" -- battle_screen.cpp's own
+// recomputeMoveRange(), already wired for every other selection/move
+// event, Task 8; this function stays screen-agnostic). FP coupling
+// (orders.md: "on success, calls two stat-effect appliers... discriminant
+// 2" -- gameplay.md §8's "FP DROPPED by 1 per toggle" observation) is NOT
+// applied here: FP is a LIVE fire-estimate read (combat_FireEstimateForOwn/
+// EnemyUnit, battlefield.md/orders.md §6), not a stored per-unit stat --
+// Task 11's fire-estimate formula is the one place that needs to make its
+// own read sensitive to `formation`, not a write this function should
+// perform (verified against orders.md's own citation: the appliers'
+// interiors were a bounded dead end, never confirmed to write a NAMED FP
+// stat field at all).
+// Undoable (gameplay.md §5: "Formation changes are also undoable", orders.md
+// §4's own citation: the toggle clears the SAME undo-bit the move order
+// does) -- pushes an UndoEntry when `undo` is non-null, exactly like
+// executeMove. Does NOT clear the undo stack (only dig-in/rest do that).
+OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTable& unitTypes,
+                                 const ScenarioMap& map, const TileInfoTable& tileInfo,
+                                 const TerrFxTable& terrFx, const TransFxTable& transFx, UndoStack* undo);
+
+// ---- Supply ----
+
+// The resupply ladder's five rungs (orders.md §3c's own "magic constants
+// 0x410/0x414" -- ui_ConsumeSupplyPool's own tier encoding, confirmed by
+// reading FUN_004bd870/004bda70's literal switch cases this task's own
+// research pass decoded: 0x410=Over, 0x411=Full, 0x412=Half, 0x413=Qrtr,
+// 0x414=No). Declared in this numeric order (kOver first) to match the
+// original's own encoding, NOT the UI's top-to-bottom reading order
+// (gameplay.md's own capture lists Over/Full/Half/Qrtr/No top-to-bottom,
+// same order).
+enum class SupplyTier { kOver, kFull, kHalf, kQrtr, kNo };
+
+// WEAPON.TXT's own "Full Supply" (a unit's own SP CAPACITY -- corpus-
+// verified this task against BULL1.UDT+WEAPON.TXT by hand: unit 2006
+// "Boone's Sharpshooters"' weapon 601 carries Full Supply=8, EXACTLY
+// matching that unit's own `.UDT` field-14/BattleUnit::supply initial value
+// of 8 from the SAME row combat.md's Dyntrace section independently
+// dumped; unit 1013 "Radford's CavBde"'s weapon 252 carries Full Supply=10,
+// again exactly matching its own dumped initial supply -- upgrades
+// udt.md/combat.md's own "same RANGE as WEAPON.TXT's Full Supply column"
+// framing to an exact per-unit source, not just a coincidental range
+// match) and "Supply Cost" (the per-supply-point pool-cost multiplier this
+// task's own read of FUN_004bd870 -- see resupplyLadder's own citation --
+// resolves the ladder's displayed cost numbers against, e.g. gameplay.md's
+// "Full Supply - 157"/"Full Supply - 200" observations).
+struct WeaponSupplyInfo {
+    int fullSupply = 0;  // WEAPON.TXT "Full Supply" column
+    int supplyCost = 0;  // WEAPON.TXT "Supply Cost" column
+};
+
+// Resolves `unit.weaponIdx`'s own row in `weapons` (SPREAD/WEAPON.TXT,
+// loaded generically via loadSpreadTable -- no dedicated typed table exists
+// for it yet, matching unitTypes' own generic-SpreadTable use throughout
+// rules/). {0,0} for an unresolved weapon index (never invents a number).
+WeaponSupplyInfo weaponSupplyInfo(const BattleUnit& unit, const SpreadTable& weapons);
+
+// One resupply-ladder rung's live preview: what selecting `tier` would
+// actually cost and produce RIGHT NOW for `unit`, mirroring the modal's own
+// per-row display (gameplay.md §4's `36-resupply-modal.png`: "Full Supply -
+// 157" / "Half Supply - 0" / ...). `available` is false only for kOver when
+// the unit isn't already at (or past) full capacity -- the UI's own "Over
+// Supply - Full Supply required" wording (the ORIGINAL auto-downgrades an
+// Over request to Full internally when not yet at capacity, per this task's
+// own read of FUN_004bd870/004bda70's `iVar1<iVar2 && param_2==0x410 ->
+// iVar5=0x411` branch -- this port instead marks the option unavailable
+// rather than silently substituting a different tier's numbers under the
+// Over label, a UI-clarity judgment call cited here since it's a deliberate
+// divergence from the literal auto-downgrade).
+struct SupplyTierOption {
+    SupplyTier tier = SupplyTier::kNo;
+    int newSupply = 0;  // the unit's OWN small supply counter after applying
+    int cost = 0;        // pool points this tier would cost right now
+    bool available = true;
+};
+
+// All five rungs' live preview for `unit`, in kOver..kNo order (matching
+// gameplay.md's own capture order). Every rung runs the SAME
+// friendly-neighbor-congestion gate (see the .cpp's own citation on
+// FUN_00415960: 3+ same-side neighbors force No Supply regardless of the
+// nominal tier requested; exactly 2 cap any Over/Full request down to Half)
+// -- so, matching the original's own (slightly surprising but real, per
+// this task's read of the decompiled switch) behavior, a congested unit's
+// "Full Supply" row may show HALF's numbers rather than being marked
+// unavailable; this is not a bug in this port, it reproduces the original.
+std::array<SupplyTierOption, 5> resupplyLadder(const BattleState& state, const BattleUnit& unit,
+                                               const ScenarioMap& map, const WeaponSupplyInfo& weapon);
+
+// input_ApplyDigInCommand ('D', 0044cda0) -> ui_ApplyDigInEffects (004bc690,
+// orders.md §3c): gates on TerrFxRow's own "Dig In?" column (the current
+// hex/class/formation triple, via terrainEffectSum) being nonzero --
+// orders.md's own "assert move_cost==1" framing, ported here as "resolved
+// && total != 0" (terrainEffectSum's own tolerance for the rare multi-bit-
+// hex case, where a strict ==1 could miss a legitimately-summed multi-id
+// hex; the overwhelming common single-terrain-id case reduces to a clean
+// 0/1 read either way). On success: `dugIn` set, `mp` zeroed (gameplay.md
+// §4: "ENDS the unit's movement"), and an AUTOMATIC Full-tier resupply is
+// requested from the shared supply-pool arithmetic below (dig-in shows NO
+// ladder UI, unlike rest -- "dig-in AND RESUPPLY" is this port's own
+// reading of what tier an un-choosable action defaults to; NOT decompiled-
+// confirmed at the ui_ApplyDigInEffects call site itself, which orders.md
+// flags as an unread interior -- flagged here as an assumption, not a pin).
+// Per-unit stat effects beyond the supply-pool arithmetic (orders.md §3c:
+// "which stats 'go up' exactly" was never isolated past the shared
+// appliers' own call signature) are NOT applied -- this task's own read of
+// FUN_00466a80/004669a0 (drlform.c) found a further layer of indirection
+// (a pointer-typed roster sub-field, `g_UnitDataTable[i].unk_0x4`, feeding
+// yet more unread interiors FUN_00466610/00466b80/00466640) beyond what
+// this task's budget could ground -- a genuine, deeper bounded dead end
+// than orders.md's own framing anticipated, not silently skipped. CLEARS
+// the undo stack on success (gameplay.md §5: "Dig in and resupply... CLEAR
+// the undo stack"), never pushes an entry (dig-in is not itself undoable).
+OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
+                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                       const SpreadTable& weapons, UndoStack* undo);
+
+// input_ApplyRestCommand ('R', 0044cbf0) -> ui_ApplyRestEffects (004bb760,
+// orders.md §3c): same terrain legality gate as applyDigIn (TerrFxRow's
+// "Rest" column instead of "Dig In?"), same MP-zeroing effect, same
+// documented stat-effect bounded-dead-end, same undo-CLEARING contract --
+// but `chosenTier` comes from the player's own radio-ladder pick
+// (gameplay.md's `36-resupply-modal.png`), matching the UI this order DOES
+// show (unlike dig-in). Rejected (no state change) if the resolved cost for
+// the chosen tier (after the SAME friendly-neighbor/pool-affordability
+// gates resupplyLadder's own preview already reflects) exceeds
+// `state.supplyPool[unit.side]` -- orders.md's own "insufficient pool"
+// residual, resolved here as a hard refusal rather than a partial/clamped
+// fill (no evidence either way in the decompiled read; a hard refusal is
+// the same conservative "never silently do less than requested" posture
+// executeMove's own insufficient-MP gate already uses elsewhere in this
+// codebase).
+OrderResult applyRest(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
+                      const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                      const SpreadTable& weapons, SupplyTier chosenTier, UndoStack* undo);
+
+// One end-turn bulk-resupply pass's outcome, for the caller to report (the
+// bulk modal has no per-unit feedback to show, unlike the per-unit orders'
+// own OrderResult -- battle_screen.cpp only needs a count).
+struct BulkResupplyResult {
+    int unitsResupplied = 0;
+    int totalCost = 0;
+};
+
+// input_ApplyEndTurnCommand's own bulk-resupply modal (gameplay.md §6:
+// "Enter amount to resupply all units that did not move this turn"),
+// applied to every `side` unit with `movedThisHalf == false` (combat.md's
+// Dyntrace 2026-07-11 "End-turn bulk resupply" section -- CONFIRMED
+// empirically that unmoved/unattacked units are exactly the eligible set;
+// BattleUnit::movedThisHalf is this port's own bookkeeping flag for that
+// same observed gate, battle_state.h's own citation). Applies the SAME
+// per-unit supply-pool arithmetic applyRest uses (one call per eligible
+// unit, same friendly-neighbor gate, same weapon-derived cost), refusing
+// (skipping, not aborting the whole pass) any single unit whose cost would
+// exceed the REMAINING pool at the point it's considered -- units are
+// processed in `state.units` order, so which units get funded when the
+// pool runs out mid-pass is a port-side ordering choice, not a pinned rule
+// (the exact original loop over `g_MoveOrderQueue` was never isolated,
+// orders.md's own "bounded dead end" framing). Called by battle_screen.cpp
+// BEFORE TurnController::endHalf() (the plan's own Task 7 TODO, now
+// resolved) -- does NOT touch `movedThisHalf` itself (turn.cpp's own
+// resetUnitsForNewTurn owns clearing it at the NEXT half-start).
+BulkResupplyResult endTurnBulkResupply(BattleState& state, int side, const ScenarioMap& map,
+                                       const SpreadTable& weapons, SupplyTier chosenTier);
+
+}  // namespace cwg2

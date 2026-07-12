@@ -1,0 +1,487 @@
+// Tests for rules/orders.h (Stage 6 Task 8.5): formation toggle (capability
+// gate, MP cost via TerrFxRow's "Form" column, class-agnostic flavoring,
+// undo), dig-in/rest (TerrFxRow's "Dig In?"/"Rest" legality gates, supply-
+// pool arithmetic, undo-CLEARING), the resupply ladder's five-rung preview,
+// and the end-turn bulk-resupply pass (movedThisHalf eligibility gate).
+// Scaffolding shared with battle_state_test.cpp/turn_test.cpp/movement_test.
+// cpp via rules_test_util.h.
+#include <catch2/catch_test_macros.hpp>
+
+#include <vector>
+
+#include "gamedata/game_set.h"
+#include "gamedata/map.h"
+#include "gamedata/roster.h"
+#include "gamedata/scenario.h"
+#include "gamedata/terrfx.h"
+#include "gamedata/tileinfo.h"
+#include "rules/battle_state.h"
+#include "rules/orders.h"
+#include "rules_test_util.h"
+
+using namespace cwg2;
+using cwg2::rules_test::makeSet;
+
+namespace {
+
+// UNITTYPE.TXT stand-in: id 9001 (class 1, "Form Change" capable), id 9002
+// (class 1, NOT capable -- e.g. a class that can't reform, the
+// capability-gate rejection test).
+SpreadTable makeUnitTypes() {
+    SpreadTable t;
+    t.header = {"ID", "MP", "Class", "Form Change"};
+    t.rows = {{"9001", "18", "1", "1"}, {"9002", "18", "1", "0"}};
+    return t;
+}
+
+// WEAPON.TXT stand-in: id 501 (Full Supply=8, Supply Cost=5 -- Boone's
+// Sharpshooters' own real corpus values, orders.h's own citation).
+SpreadTable makeWeapons() {
+    SpreadTable t;
+    t.header = {"ID", "Full Supply", "Supply Cost"};
+    t.rows = {{"501", "8", "5"}};
+    return t;
+}
+
+// A uniform battlefield: every hex is tile id 1 ("Grass", TerrFx bit 1).
+ScenarioMap makeUniformMap(int cols, int rows) {
+    ScenarioMap map;
+    map.info.xsize = cols;
+    map.info.ysize = rows;
+    map.hexes.assign(size_t(cols) * size_t(rows), MapHex{});
+    for (int c = 0; c < cols; ++c) {
+        for (int r = 0; r < rows; ++r) {
+            MapHex hex;
+            hex.hexId = c * 100 + r;
+            hex.tileId = 1;
+            hex.list3 = {99999, 99999, 99999, 99999};
+            map.hexes[size_t(c) * size_t(rows) + size_t(r)] = hex;
+        }
+    }
+    return map;
+}
+
+TileInfoTable makeUniformTileInfo() {
+    static std::string kTsv =
+        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+        "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+    return parseTileInfo(reinterpret_cast<const uint8_t*>(kTsv.data()), kTsv.size(), "TILEINFO.TXT");
+}
+
+TransFxTable makeUniformTransFx() {
+    const std::string tsv = "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n"
+                            "1\t1\t0\t0\tGrass\t\t\"(Base terrain, can accept overlays)\"\r\n";
+    return parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
+}
+
+// TERRFX.TXT stand-in: terrain id 1 (Grass), unit class 1, both formations,
+// with independently controllable Form/DigIn/Rest columns (Move fixed at 1
+// -- these tests are about the OTHER three fields, not movement).
+const std::string kTerrFxHeader =
+    " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
+    "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
+    "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n";
+
+TerrFxTable makeTerrFx(int form, int digIn, int rest) {
+    auto row = [&](int formation) {
+        return "1\tGrass\t1\t" + std::to_string(formation) + "\tGrass\t0\t1\t" + std::to_string(form) +
+               "\t0\t3\t" + std::to_string(digIn) + "\t" + std::to_string(rest) +
+               "\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
+    };
+    const std::string tsv = kTerrFxHeader + row(0) + row(1);
+    return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
+}
+
+// A fully-specified UnitRecord: unitTypeId/weaponId (for the capability
+// gate + WEAPON.TXT join) AND raw field 14 (initial supply) all at once --
+// neither rules_test::makeUnit (no weaponId) nor makeUnitWithStats (no
+// unitTypeId) covers this file's own needs, so this stays local rather than
+// widening either shared builder for a one-off shape (matching movement_
+// test.cpp's own precedent of file-local fixtures alongside the shared
+// util).
+UnitRecord makeUnit(int id, int side, int hexId, int unitTypeId, int weaponId, int supply,
+                    int movePoints = 18, int men = 100, int origMen = 100) {
+    UnitRecord u;
+    u.id = id;
+    u.side = side;
+    u.hexId = hexId;
+    u.arrivalTurn = 0;
+    u.unitTypeId = unitTypeId;
+    u.weaponId = weaponId;
+    u.movePoints = movePoints;
+    u.men = men;
+    u.origMen = origMen;
+    u.u7 = 82;  // a representative stat7/stat8 pair (effectiveStrength's own
+    u.u8 = 85;  // multiplicand -- Boone's Sharpshooters' real corpus values)
+    u.raw.assign(35, "0");
+    u.raw[14] = std::to_string(supply);
+    return u;
+}
+
+}  // namespace
+
+// ---- Formation ----
+
+TEST_CASE("applyFormationToggle flips formation and spends the TerrFxRow Form-column MP cost") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeTerrFx(/*form=*/3, /*digIn=*/1, /*rest=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/0, 9001, 501, /*supply=*/8)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    UndoStack undo;
+
+    REQUIRE(st.units[0].formation == 0);
+    const OrderResult r = applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+    REQUIRE(r.ok);
+    CHECK(st.units[0].formation == 1);
+    CHECK(st.units[0].mp == 18 - 3);  // Form=3 at formation 0 (pre-toggle)
+    CHECK_FALSE(undo.empty());
+}
+
+TEST_CASE("applyFormationToggle rejects a unit whose type can't change formation") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeTerrFx(3, 1, 1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // unitTypeId 9002: "Form Change" == 0.
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9002, 501, 8)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    UndoStack undo;
+
+    const OrderResult r = applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+    CHECK_FALSE(r.ok);
+    CHECK(st.units[0].formation == 0);
+    CHECK(st.units[0].mp == 18);
+    CHECK(undo.empty());
+}
+
+TEST_CASE("applyFormationToggle rejects when the Form cost exceeds remaining MP") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeTerrFx(/*form=*/99, 1, 1);  // costs far more than any unit's MP
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, 8)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    UndoStack undo;
+
+    const OrderResult r = applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+    CHECK_FALSE(r.ok);
+    CHECK(st.units[0].formation == 0);
+    CHECK(st.units[0].mp == 18);
+}
+
+TEST_CASE("applyFormationToggle's own trajectory matches the observed 13->10->6->0 shape "
+         "(three successive toggles, cost read fresh each time)") {
+    // gameplay.md §4: an infantry unit's formation toggle cost 3, then 4,
+    // then 6 across three successive presses -- NOT a flat constant. This
+    // reproduces that shape structurally (not the exact 13/10/6/0 numbers,
+    // which depend on terrain/MP context this fixture doesn't try to
+    // replicate byte-for-byte) by giving formation 0 and formation 1
+    // DIFFERENT Form costs and toggling back and forth.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    TerrFxTable terrFx;
+    {
+        const std::string tsv = kTerrFxHeader +
+            "1\tGrass\t1\t0\tGrass\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n"
+            "1\tGrass\t1\t1\tGrass\t0\t1\t4\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
+        terrFx = parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
+    }
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, 8, /*movePoints=*/7)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+
+    REQUIRE(applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, nullptr).ok);
+    CHECK(st.units[0].mp == 4);   // 7 - Form(formation0)=3
+    CHECK(st.units[0].formation == 1);
+    REQUIRE(applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, nullptr).ok);
+    CHECK(st.units[0].mp == 0);   // 4 - Form(formation1)=4
+    CHECK(st.units[0].formation == 0);
+}
+
+TEST_CASE("applyFormationToggle is class-agnostic -- the same function flavors cavalry "
+         "mount/dismount too (orders.md: folded into ONE storage bit, no separate code path)") {
+    SpreadTable unitTypes = makeUnitTypes();
+    unitTypes.rows[0][2] = "5";  // class 5, the cavalry class combat.md cites
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    TerrFxTable terrFx;
+    {
+        const std::string tsv = kTerrFxHeader +
+            "1\tGrass\t5\t0\tGrass\t0\t1\t6\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n"
+            "1\tGrass\t5\t1\tGrass\t0\t1\t6\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
+        terrFx = parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
+    }
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, 8)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+
+    REQUIRE(applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, nullptr).ok);
+    CHECK(st.units[0].formation == 1);  // "mounted" <-> "dismounted", same 0/1 bit as infantry line/march
+    CHECK(st.units[0].mp == 18 - 6);
+}
+
+// ---- Dig-in ----
+
+TEST_CASE("applyDigIn sets dugIn, zeroes MP, and clears the undo stack") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeTerrFx(3, /*digIn=*/1, 1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/4)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.supplyPool[0] = 10000;  // ample pool
+    UndoStack undo;
+    UndoEntry stale;
+    stale.unitIdx = 0;
+    stale.before = st.units[0];
+    undo.push(stale);
+    REQUIRE_FALSE(undo.empty());
+
+    const OrderResult r =
+        applyDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, &undo);
+    REQUIRE(r.ok);
+    CHECK(st.units[0].dugIn);
+    CHECK(st.units[0].mp == 0);
+    CHECK(undo.empty());  // dig-in CLEARS, never pushes
+    // Automatic Full-tier resupply: supply 4 -> capacity 8, pool debited.
+    CHECK(st.units[0].supply == 8);
+    CHECK(st.supplyPool[0] < 10000);
+}
+
+TEST_CASE("applyDigIn rejects on terrain where Dig In? is 0, no state change") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeTerrFx(3, /*digIn=*/0, 1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, 4)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.supplyPool[0] = 10000;
+
+    const OrderResult r = applyDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, nullptr);
+    CHECK_FALSE(r.ok);
+    CHECK_FALSE(st.units[0].dugIn);
+    CHECK(st.units[0].mp == 18);
+    CHECK(st.units[0].supply == 4);
+}
+
+TEST_CASE("applyDigIn still digs in (entrenchment) even when the pool can't afford the automatic "
+         "resupply -- opportunistic, not a blocking gate") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeTerrFx(3, 1, 1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/0)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.supplyPool[0] = 0;  // empty pool -- can't afford anything
+
+    const OrderResult r = applyDigIn(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, nullptr);
+    REQUIRE(r.ok);
+    CHECK(st.units[0].dugIn);
+    CHECK(st.units[0].mp == 0);
+    CHECK(st.units[0].supply == 0);  // resupply silently didn't happen
+    CHECK(st.supplyPool[0] == 0);
+}
+
+// ---- Rest ----
+
+TEST_CASE("applyRest applies the chosen ladder tier, debits the pool, zeroes MP, clears undo") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeTerrFx(3, 1, /*rest=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/0)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.supplyPool[0] = 10000;
+    UndoStack undo;
+    UndoEntry stale;
+    stale.unitIdx = 0;
+    stale.before = st.units[0];
+    undo.push(stale);
+
+    const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
+                                    SupplyTier::kFull, &undo);
+    REQUIRE(r.ok);
+    CHECK(st.units[0].supply == 8);  // Full == weapon's own capacity
+    CHECK(st.units[0].mp == 0);
+    CHECK(undo.empty());
+    const int spent = 10000 - st.supplyPool[0];
+    CHECK(spent > 0);
+    // Formula: SupplyCost(5) * deficit(8) * effectiveStrength / FullSupply(8).
+    const auto f = [](int x) { return (x + (100.0 - x) * 0.25) * 0.01; };
+    const int strength = static_cast<int>(std::lround(f(82) * f(85) * 100));
+    CHECK(spent == (5 * 8 * strength) / 8);
+}
+
+TEST_CASE("applyRest refuses (no state change) when the chosen tier's cost exceeds the pool") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeTerrFx(3, 1, 1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/0)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.supplyPool[0] = 1;  // far too little for a Full-tier refill
+
+    const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
+                                    SupplyTier::kFull, nullptr);
+    CHECK_FALSE(r.ok);
+    CHECK(st.units[0].supply == 0);
+    CHECK(st.units[0].mp == 18);
+    CHECK(st.supplyPool[0] == 1);
+}
+
+TEST_CASE("applyRest rejects on terrain where Rest is 0") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeTerrFx(3, 1, /*rest=*/0);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, 0)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.supplyPool[0] = 10000;
+
+    const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
+                                    SupplyTier::kFull, nullptr);
+    CHECK_FALSE(r.ok);
+    CHECK(st.units[0].mp == 18);
+}
+
+// ---- Resupply ladder preview ----
+
+TEST_CASE("resupplyLadder: Half/Qrtr cost 0 once current supply already meets that threshold "
+         "(gameplay.md's own 'Half Supply - 0' / 'Qrtr Supply - 0' observation)") {
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/8)}, makeUnitTypes(), weapons);
+    BattleState st = buildBattleState(set);
+
+    const WeaponSupplyInfo w = weaponSupplyInfo(st.units[0], weapons);
+    REQUIRE(w.fullSupply == 8);
+    REQUIRE(w.supplyCost == 5);
+
+    const auto ladder = resupplyLadder(st, st.units[0], map, w);
+    // index 0=Over,1=Full,2=Half,3=Qrtr,4=No (orders.h's own kTiers order).
+    CHECK(ladder[1].cost == 0);  // already at capacity -- Full costs nothing
+    CHECK(ladder[2].cost == 0);  // already >= half(4)
+    CHECK(ladder[3].cost == 0);  // already >= quarter(2)
+    CHECK(ladder[4].cost == 0);  // No Supply is always free
+    CHECK(ladder[0].available);  // AT capacity -- Over becomes selectable
+}
+
+TEST_CASE("resupplyLadder: Over is unavailable ('Full Supply required') below capacity") {
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/3)}, makeUnitTypes(), weapons);
+    BattleState st = buildBattleState(set);
+    const WeaponSupplyInfo w = weaponSupplyInfo(st.units[0], weapons);
+
+    const auto ladder = resupplyLadder(st, st.units[0], map, w);
+    CHECK_FALSE(ladder[0].available);
+    CHECK(ladder[1].cost > 0);  // Full is NOT free -- current(3) < capacity(8)
+    CHECK(ladder[1].newSupply == 8);
+}
+
+TEST_CASE("resupplyLadder: 3+ same-side neighbors force No Supply regardless of the requested tier") {
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(5, 5);
+    // Unit at (2,2) with 3 friendly neighbors at (2,1)/(2,3)/(3,1) -- even
+    // column, hexNeighbors' own layout (movement.h's citation).
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(1000, 0, /*hexId=*/202, 9001, 501, /*supply=*/0),
+            makeUnit(1001, 0, /*hexId=*/201, 9001, 501, 0),
+            makeUnit(1002, 0, /*hexId=*/203, 9001, 501, 0),
+            makeUnit(1003, 0, /*hexId=*/301, 9001, 501, 0),
+        },
+        makeUnitTypes(), weapons);
+    BattleState st = buildBattleState(set);
+    const WeaponSupplyInfo w = weaponSupplyInfo(st.units[0], weapons);
+
+    const auto ladder = resupplyLadder(st, st.units[0], map, w);
+    // Requesting Full while congested actually resolves to No Supply (cost
+    // 0, newSupply unchanged) -- orders.h's own citation: this reproduces
+    // the original's real (if surprising) behavior rather than hiding it.
+    CHECK(ladder[1].cost == 0);
+    CHECK(ladder[1].newSupply == 0);
+}
+
+// ---- End-turn bulk resupply ----
+
+TEST_CASE("endTurnBulkResupply only resupplies units that did NOT move this half") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(1000, 0, 0, 9001, 501, /*supply=*/0),   // did not move
+            makeUnit(1001, 0, 1, 9001, 501, /*supply=*/0),   // moved this half
+            makeUnit(2000, 1, 2, 9001, 501, /*supply=*/0),   // other side
+        },
+        unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[1].movedThisHalf = true;
+    st.supplyPool[0] = 10000;
+    st.supplyPool[1] = 10000;
+
+    const BulkResupplyResult r = endTurnBulkResupply(st, /*side=*/0, map, weapons, SupplyTier::kFull);
+    CHECK(r.unitsResupplied == 1);
+    CHECK(st.units[0].supply == 8);   // unmoved Confederate unit: resupplied
+    CHECK(st.units[1].supply == 0);   // moved Confederate unit: skipped
+    CHECK(st.units[2].supply == 0);   // Union unit: untouched (different side)
+    CHECK(r.totalCost > 0);
+}
+
+TEST_CASE("endTurnBulkResupply skips (not aborts) a unit the remaining pool can't afford") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(1000, 0, 0, 9001, 501, /*supply=*/0),
+            makeUnit(1001, 0, 1, 9001, 501, /*supply=*/0),
+        },
+        unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.supplyPool[0] = 1;  // affords neither unit's Full-tier cost
+
+    const BulkResupplyResult r = endTurnBulkResupply(st, 0, map, weapons, SupplyTier::kFull);
+    CHECK(r.unitsResupplied == 0);
+    CHECK(st.units[0].supply == 0);
+    CHECK(st.units[1].supply == 0);
+    CHECK(st.supplyPool[0] == 1);  // untouched -- nothing affordable was applied
+}

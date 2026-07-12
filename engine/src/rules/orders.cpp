@@ -1,0 +1,283 @@
+#include "rules/orders.h"
+
+#include <cmath>
+
+namespace cwg2 {
+
+namespace {
+
+// The SAME formula battle_hud.cpp's displayedStrength() implements
+// (FUN_00475180, battlefield.md "STRENGTH NUMBER" -- Task 11's own strength-
+// badge consumer, and this task's own read of FUN_004bd870/004bda70:
+// `iVar3 = FUN_00475180(uVar7)` feeds the resupply-cost multiplier
+// DIRECTLY, the exact same call). Duplicated here rather than shared:
+// displayedStrength lives in shell/battle_hud.h, and `cwg2_rules` links
+// PUBLIC `cwg2_gamedata` ONLY (the plan's own library-layering rule) --
+// cannot reach into shell/. Same small-duplication tolerance movement.cpp's
+// own `hexNeighbors`-vs-`battle/hex_geometry.h` citation already documents
+// for this exact class of problem; a future refactor could hoist both into
+// a gamedata/-or-lower shared header. Task 11 Step 3b's own open question
+// (origMen vs men) applies equally here -- unchanged, not re-litigated.
+int effectiveStrength(const BattleUnit& u) {
+    const auto f = [](int x) { return (x + (100.0 - x) * 0.25) * 0.01; };
+    const int result = static_cast<int>(std::lround(f(u.stat7) * f(u.stat8) * u.origMen));
+    return (u.origMen > 0 && result < 1) ? 1 : result;
+}
+
+// FUN_00415960 (drlform.c-adjacent, this task's own decompile read): walks
+// the unit's own six hex neighbors (movement.h's own hexNeighbors, the SAME
+// walk legalMoves' flood-fill uses) and counts how many hold a SAME-SIDE
+// occupant -- the friendly-congestion gate resupplyLadder's own citation
+// describes (3+ neighbors force No Supply; exactly 2 cap Over/Full down to
+// Half). Out-of-bounds neighbors are silently skipped (never counted),
+// matching every other bounds-tolerant reader in this codebase.
+int friendlyNeighborCount(const BattleState& state, const BattleUnit& unit, const ScenarioMap& map) {
+    const int col = unit.hexId / 100;
+    const int row = unit.hexId % 100;
+    int count = 0;
+    for (const auto& [ncol, nrow] : hexNeighbors(col, row)) {
+        if (ncol < 0 || ncol >= map.info.xsize || nrow < 0 || nrow >= map.info.ysize) continue;
+        const std::vector<int>& occ = state.unitsAt(ncol * 100 + nrow);
+        if (!occ.empty() && state.units[size_t(occ[0])].side == unit.side) ++count;
+    }
+    return count;
+}
+
+// The resolved outcome of requesting `tier` for a unit currently at
+// `current`/`capacity` supply, after BOTH the Over-auto-downgrade and the
+// friendly-congestion gate -- the shared core FUN_004bd870 (cost) and
+// FUN_004bda70 (write) both implement, ported here as one function computing
+// both quantities at once rather than the original's own two-function split
+// (porting principle, spec §Decisions 7: restructured-for-clarity where the
+// original split doesn't buy anything a single-caller port needs).
+struct ResolvedTier {
+    SupplyTier effective = SupplyTier::kNo;
+    int newSupply = 0;
+    int deficit = 0;  // clamped >=0; the cost formula's own multiplicand
+};
+
+ResolvedTier resolveTier(SupplyTier requested, int current, int capacity, int friendlyNeighbors) {
+    SupplyTier eff = requested;
+    // "if ((iVar1 < iVar2) && (param_2 == 0x410)) iVar5 = 0x411;" -- Over
+    // silently downgrades to Full when not yet at capacity, UNCONDITIONALLY
+    // first (before the congestion gate below even runs).
+    if (eff == SupplyTier::kOver && current < capacity) eff = SupplyTier::kFull;
+
+    // "if (iVar1 < iVar2 + 2) { ... } " -- the WHOLE remaining computation
+    // (congestion gate + switch) is skipped when the unit is already at or
+    // past the Over ceiling (capacity+2): nothing left to gain, zero cost,
+    // supply unchanged, regardless of what was requested.
+    if (current >= capacity + 2) return {eff, current, 0};
+
+    // "iVar4 = FUN_00415960(...); if (iVar4 < 3) { if (1 < iVar4 && iVar5 <
+    // 0x412) iVar5 = 0x412; } else iVar5 = 0x414;" -- friendlyNeighborCount's
+    // own citation.
+    if (friendlyNeighbors >= 3) {
+        eff = SupplyTier::kNo;
+    } else if (friendlyNeighbors == 2 && (eff == SupplyTier::kOver || eff == SupplyTier::kFull)) {
+        eff = SupplyTier::kHalf;
+    }
+
+    ResolvedTier out;
+    out.effective = eff;
+    switch (eff) {
+        case SupplyTier::kOver:
+            out.newSupply = capacity + 2;
+            out.deficit = (capacity - current) + 2;
+            break;
+        case SupplyTier::kFull:
+            out.newSupply = capacity;
+            out.deficit = capacity - current;
+            break;
+        case SupplyTier::kHalf: {
+            const int half = capacity >> 1;
+            out.newSupply = current < half ? half : current;
+            out.deficit = half - current;
+            break;
+        }
+        case SupplyTier::kQrtr: {
+            const int qtr = capacity >> 2;
+            out.newSupply = current < qtr ? qtr : current;
+            out.deficit = qtr - current;
+            break;
+        }
+        case SupplyTier::kNo:
+            out.newSupply = current;
+            out.deficit = 0;
+            break;
+    }
+    if (out.deficit < 0) out.deficit = 0;  // "if (iVar6 < 0) iVar6 = 0;"
+    return out;
+}
+
+// FUN_004bd870's own cost accumulation line: `(weapon.SupplyCost * deficit *
+// effectiveStrength) / weapon.FullSupply`, integer-truncated (matching the
+// original's own `int / int`). Guards capacity<=0 -> 0 rather than the
+// original's own `util_AssertFail("what is full suply > 0")` -- rules/ never
+// throws during play; a genuinely capacity-less weapon (bad mod data) just
+// costs nothing rather than crashing.
+int resupplyCostFor(const WeaponSupplyInfo& weapon, int deficit, int strength) {
+    if (weapon.fullSupply <= 0) return 0;
+    return (weapon.supplyCost * deficit * strength) / weapon.fullSupply;
+}
+
+// Shared apply step for applyDigIn/applyRest/endTurnBulkResupply: resolves
+// `tier` against `unit`'s live state, refuses (no mutation) if
+// `state.supplyPool[unit.side]` can't afford the resolved cost, otherwise
+// writes the unit's new supply count and debits the pool -- ui_
+// ConsumeSupplyPool's own "dispatch a tier-encoded amount... then subtract
+// the returned cost from the acting unit's side's pool" shape (orders.md
+// §3c), restructured as one function shared by all three call sites rather
+// than three copies (DRY directive).
+struct ApplyResupplyResult {
+    bool applied = false;
+    int cost = 0;
+};
+
+ApplyResupplyResult applyResupplyToUnit(BattleState& state, int unitIdx, const WeaponSupplyInfo& weapon,
+                                        const ScenarioMap& map, SupplyTier tier) {
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+    const int neighbors = friendlyNeighborCount(state, unit, map);
+    const ResolvedTier rt = resolveTier(tier, unit.supply, weapon.fullSupply, neighbors);
+    const int cost = resupplyCostFor(weapon, rt.deficit, effectiveStrength(unit));
+
+    if (cost > state.supplyPool[size_t(unit.side)]) return {false, 0};
+
+    unit.supply = rt.newSupply;
+    state.supplyPool[size_t(unit.side)] -= cost;
+    return {true, cost};
+}
+
+}  // namespace
+
+OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTable& unitTypes,
+                                 const ScenarioMap& map, const TileInfoTable& tileInfo,
+                                 const TerrFxTable& terrFx, const TransFxTable& transFx, UndoStack* undo) {
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {false, ""};
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+
+    // Capability gate: UNITTYPE.TXT's own "Form Change" column (spread.md's
+    // record +0x4c, orders.md §3b's citation) must be nonzero.
+    const int formChangeCol = findColumn(unitTypes, "Form Change");
+    if (unit.unitTypeIdx < 0 || cellIntAt(unitTypes, unit.unitTypeIdx, formChangeCol, 0) == 0)
+        return {false, "This unit cannot change formation"};
+
+    const TerrainEffectSum cost =
+        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::form);
+    if (!cost.resolved) return {false, "Cannot change formation here"};
+    const int mpCost = cost.total > 0 ? cost.total : 0;
+    if (mpCost > unit.mp) return {false, "Not enough movement points"};
+
+    UndoEntry entry;
+    entry.unitIdx = unitIdx;
+    entry.before = unit;
+
+    unit.formation = unit.formation == 0 ? 1 : 0;
+    unit.mp -= mpCost;
+
+    if (undo) undo->push(std::move(entry));
+    return {true, ""};
+}
+
+WeaponSupplyInfo weaponSupplyInfo(const BattleUnit& unit, const SpreadTable& weapons) {
+    const int fullSupplyCol = findColumn(weapons, "Full Supply");
+    const int supplyCostCol = findColumn(weapons, "Supply Cost");
+    WeaponSupplyInfo info;
+    info.fullSupply = cellIntAt(weapons, unit.weaponIdx, fullSupplyCol, 0);
+    info.supplyCost = cellIntAt(weapons, unit.weaponIdx, supplyCostCol, 0);
+    return info;
+}
+
+std::array<SupplyTierOption, 5> resupplyLadder(const BattleState& state, const BattleUnit& unit,
+                                               const ScenarioMap& map, const WeaponSupplyInfo& weapon) {
+    const int neighbors = friendlyNeighborCount(state, unit, map);
+    std::array<SupplyTierOption, 5> options;
+    constexpr std::array<SupplyTier, 5> kTiers = {SupplyTier::kOver, SupplyTier::kFull, SupplyTier::kHalf,
+                                                  SupplyTier::kQrtr, SupplyTier::kNo};
+    for (size_t i = 0; i < kTiers.size(); ++i) {
+        const SupplyTier tier = kTiers[i];
+        // SupplyTierOption's own citation: Over previews as unavailable
+        // (not silently substituted with Full's numbers) when not yet at
+        // capacity, a UI-clarity choice distinct from the APPLY-time
+        // auto-downgrade resolveTier itself performs for the other rungs.
+        if (tier == SupplyTier::kOver && unit.supply < weapon.fullSupply) {
+            options[i] = {tier, unit.supply, 0, false};
+            continue;
+        }
+        const ResolvedTier rt = resolveTier(tier, unit.supply, weapon.fullSupply, neighbors);
+        const int cost = resupplyCostFor(weapon, rt.deficit, effectiveStrength(unit));
+        options[i] = {tier, rt.newSupply, cost, true};
+    }
+    return options;
+}
+
+OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
+                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                       const SpreadTable& weapons, UndoStack* undo) {
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {false, ""};
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+
+    const TerrainEffectSum gate =
+        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::digIn);
+    if (!gate.resolved || gate.total == 0) return {false, "Cannot dig in here"};
+
+    // Automatic Full-tier resupply attempt -- orders.h's own citation: not
+    // decompiled-confirmed at ui_ApplyDigInEffects's own call site (an
+    // unread interior), this port's documented assumption for "dig-in AND
+    // resupply" with no visible tier choice. Opportunistic: an unaffordable
+    // pool does NOT block the dig-in itself (entrenchment is the primary
+    // effect), it just yields no supply this time.
+    const WeaponSupplyInfo weapon = weaponSupplyInfo(unit, weapons);
+    applyResupplyToUnit(state, unitIdx, weapon, map, SupplyTier::kFull);
+
+    unit.dugIn = true;
+    unit.mp = 0;
+
+    if (undo) undo->clear();
+    return {true, ""};
+}
+
+OrderResult applyRest(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
+                      const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                      const SpreadTable& weapons, SupplyTier chosenTier, UndoStack* undo) {
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {false, ""};
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+
+    const TerrainEffectSum gate =
+        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::rest);
+    if (!gate.resolved || gate.total == 0) return {false, "Cannot rest here"};
+
+    const WeaponSupplyInfo weapon = weaponSupplyInfo(unit, weapons);
+    const ApplyResupplyResult resupply = applyResupplyToUnit(state, unitIdx, weapon, map, chosenTier);
+    // orders.h's own citation: rest is entirely ABOUT the chosen tier, so an
+    // unaffordable pool refuses the WHOLE order (no MP spent, no state
+    // change) rather than a silent no-op resupply the way dig-in degrades.
+    if (!resupply.applied) return {false, "Insufficient supply"};
+
+    unit.mp = 0;
+
+    if (undo) undo->clear();
+    return {true, ""};
+}
+
+BulkResupplyResult endTurnBulkResupply(BattleState& state, int side, const ScenarioMap& map,
+                                       const SpreadTable& weapons, SupplyTier chosenTier) {
+    BulkResupplyResult result;
+    for (size_t i = 0; i < state.units.size(); ++i) {
+        BattleUnit& unit = state.units[i];
+        if (unit.side != side || unit.movedThisHalf) continue;  // combat.md Dyntrace's own eligibility gate
+
+        const WeaponSupplyInfo weapon = weaponSupplyInfo(unit, weapons);
+        const ApplyResupplyResult resupply = applyResupplyToUnit(state, int(i), weapon, map, chosenTier);
+        if (resupply.applied) {
+            ++result.unitsResupplied;
+            result.totalCost += resupply.cost;
+        }
+        // orders.h's own citation: an unaffordable unit is SKIPPED, not an
+        // abort of the whole pass -- later units in `state.units` order may
+        // still be affordable even after an earlier one drained the pool.
+    }
+    return result;
+}
+
+}  // namespace cwg2

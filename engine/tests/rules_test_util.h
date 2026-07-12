@@ -66,13 +66,15 @@ inline SpreadTable idOnlyTable() {
     return t;
 }
 
-// unitTypes defaults to idOnlyTable() (battle_state_test.cpp's original
-// makeSet never needed a real UNITTYPE.TXT); callers that DO need resolvable
-// unit-type rows (turn_test.cpp, movement_test.cpp) pass their own.
+// unitTypes/weapons default to idOnlyTable() (battle_state_test.cpp's
+// original makeSet never needed a real UNITTYPE.TXT/WEAPON.TXT); callers
+// that DO need resolvable rows (turn_test.cpp/movement_test.cpp's own
+// unitTypes; orders_test.cpp's own weapons, Task 8.5) pass their own.
 inline ScenarioSet makeSet(const std::vector<UnitRecord>& units,
-                           const SpreadTable& unitTypes = idOnlyTable()) {
+                           const SpreadTable& unitTypes = idOnlyTable(),
+                           const SpreadTable& weapons = idOnlyTable()) {
     ScenarioSet set;
-    set.roster = resolveRoster(units, {}, {}, unitTypes, idOnlyTable());
+    set.roster = resolveRoster(units, {}, {}, unitTypes, weapons);
     return set;
 }
 
