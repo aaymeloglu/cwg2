@@ -12,6 +12,7 @@
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 #include "render/blit.h"
+#include "rules/fire_estimate.h"
 #include "shell/screens/select_common.h"
 #include "ui/font_atlas.h"
 #include "ui/leader_portrait.h"
@@ -22,14 +23,20 @@ namespace cwg2 {
 // hoisted there (Stage 6 Task 8.5 quality-review fold-in) since rules/
 // orders.cpp's resupply-cost formula needs the identical computation and
 // `cwg2_rules` can't reach into shell/. Task 6: reads BattleUnit's own
-// stat7/stat8/origMen (buildBattleState's byte-identical mirror of roster
-// u7/u8/origMen, combat.md's Dyntrace stat-cluster map) instead of the
-// roster UnitRecord directly -- same values, same formula, just sourced
-// from the mutable battle-state copy. origMen-vs-men semantics (whether
-// THIS badge should track live `men` instead) stays Task 11 Step 3b's own
-// open question, unchanged by the hoist.
+// stat7/stat8 (buildBattleState's byte-identical mirror of roster u7/u8,
+// combat.md's Dyntrace stat-cluster map) instead of the roster UnitRecord
+// directly -- same values, same formula, just sourced from the mutable
+// battle-state copy.
+//
+// REVERTED (Stage 6 Task 11 Step 3b, battle_hud.h's own citation): `u.men`
+// (current, casualty-adjusted strength), NOT `u.origMen` (starting/TOE
+// strength) -- combat.md's "Dyntrace 2026-07-11" section proved
+// `FUN_00475180`'s own `+0xbc` read is the CURRENT-men field, correcting
+// the earlier (commit 3046aaa) `+0xb8`/`+0xbc` field-identity swap. Verified
+// against the port itself this task, not just re-cited from the RE notes --
+// see battle_hud_test.cpp's own scripted-casualty test.
 int displayedStrength(const BattleUnit& u) {
-    return organizationStrength(u.stat7, u.stat8, u.origMen);
+    return organizationStrength(u.stat7, u.stat8, u.men);
 }
 
 namespace {
@@ -702,6 +709,34 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     // colors) is already correct here and needed no change.
     const Rect statRect = offsetBy(layout.stat, panel.x, panel.y);
     font->drawTextPreserve(fb, statRect.x + 2, statRect.y + 2, std::to_string(bu.mp));
+
+    // FP (fire-estimate) number -- battlefield.md "the 'ammo' HUD number",
+    // REFRAMED (Stage 6 Task 11) as the live `combat_FireEstimateForOwnUnit`/
+    // `ForEnemyUnit` result (rules/fire_estimate.h), drawn at `FUN_0049d120`'s
+    // own second-number slot: after the boot number (record +0xa0, at y+7),
+    // a second number at y+0x2f/x+10 (battlefield.md's own citation) -- this
+    // port places it a proportional second row below the boot number within
+    // the SAME statRect (y+22), not a byte-exact pixel offset (this panel's
+    // rects are already a port-specific layout, not code-exact throughout).
+    // Own vs Enemy selection: `side` here is the PANEL side (whichever unit
+    // was last selected FROM that side -- noteSelection()'s own citation,
+    // NOT necessarily model.state.currentSide). When this panel shows the
+    // currently-acting side's own unit, call the Own variant; otherwise
+    // Enemy, with the OTHER panel's own last selection standing in for
+    // DAT_005e1730/g_DefendingUnitNum (fire_estimate.h's own citation: no
+    // BattleState concept of a persistent "designated target" exists yet,
+    // so each side's own HUD panel selection is the best-evidenced
+    // substitute -- a reasoned mapping, not a guess). Best-effort like every
+    // other HUD element here: unitTypes_/weapons_ unattached draws nothing.
+    if (unitTypes_ && weapons_) {
+        const int fp = side == model.state.currentSide
+                          ? fireEstimateForOwnUnit(model.state, idx, *unitTypes_, *weapons_)
+                          : fireEstimateForEnemyUnit(
+                                model.state, idx,
+                                lastSelected_[size_t(model.state.currentSide)].value_or(-1),
+                                *unitTypes_, *weapons_);
+        font->drawTextPreserve(fb, statRect.x + 2, statRect.y + 22, std::to_string(fp));
+    }
 
     // Boxed strength number -- displayedStrength(), NOT raw men (see its own
     // citation) -- where the last figurine slot sits (figurine art itself

@@ -458,6 +458,11 @@ void BattleScreen::enter(AppContext& ctx) {
         // flips it.
         hud_.setCurrentSide(model_.state.currentSide);
         hud_.attachTileSet(&tiles_);
+        // Stage 6 Task 11: the panel's own live fire-estimate number
+        // (rules/fire_estimate.h) -- unitTypes_/weapons_ are already loaded
+        // above and, per attachTileSet's own established lifetime contract,
+        // outlive this screen's hud_ member.
+        hud_.attachCombatTables(&unitTypes_, &weapons_);
 
         // Music: SPREAD/MUSIC.TXT's cue sheet (screen_manager.cpp's
         // phaseMusic reads the same file the same way -- a compile-time-read,

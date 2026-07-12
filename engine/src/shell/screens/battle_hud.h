@@ -9,6 +9,7 @@
 #include "battle/camera.h"
 #include "battle/tile_set.h"
 #include "gamedata/gamedata_paths.h"
+#include "gamedata/spread.h"
 #include "rules/battle_state.h"
 #include "shell/screen.h"
 #include "ui/widget.h"
@@ -16,23 +17,30 @@
 namespace cwg2 {
 
 // FUN_0049d120 -> FUN_00475180/00475250 (battlefield.md "STRENGTH NUMBER --
-// ANSWERED", Task 13 pin, instruction-level disassembly re-check): the
-// panel's boxed strength number is NOT raw `.UDT` men -- displayed =
-// round(f(stat7)*f(stat8)*origMen), f(x) = (x + (100-x)*0.25)*0.01, ROUND-TO-
+// ANSWERED", Task 13 pin, instruction-level disassembly re-check;
+// REVERTED Stage 6 Task 11 Step 3b -- see below): the panel's boxed
+// strength number is NOT raw `.UDT` men -- displayed =
+// round(f(stat7)*f(stat8)*X), f(x) = (x + (100-x)*0.25)*0.01, ROUND-TO-
 // NEAREST (x87 FISTP default, not truncate -- the naive truncate reading
-// matches only 2 of the 5 corpus pairs), floored to 1 when origMen > 0 but
-// the rounded product lands at/below 0 (FUN_00475180:21-23). The
-// multiplicand is `origMen` (.UDT field 21, STARTING strength), NOT `men`
-// (field 20, current/casualty-adjusted strength) -- confirmed by literal
-// instruction displacement (+0xbc, both the multiplicand load and the
-// floor guard), not just a decompile read -- so this badge is fixed to the
-// unit's authorized/TOE strength and does NOT reflect Stage 6 battle
-// losses (Task 6: STILL true -- this task only repoints the read from
-// UnitRecord to BattleUnit's own mirrored stat7/stat8/origMen fields,
-// byte-identical values; the origMen-vs-men semantics question stays
-// Task 11 Step 3b's, untouched here). Exposed standalone (not just via
-// BattleHud::render()) so it's directly unit/corpus-testable; render()
-// calls this for the same boxed-number draw it always has.
+// matches only 2 of the 5 corpus pairs), floored to 1 when X > 0 but the
+// rounded product lands at/below 0 (FUN_00475180:21-23).
+//
+// The multiplicand `X` is `men` (current, casualty-adjusted strength), NOT
+// `origMen` (starting/TOE strength) -- Task 13's own instruction-level
+// re-check confirmed the literal displacement `FUN_00475180` reads is
+// `+0xbc`, but WHICH `.UDT` field that displacement holds flipped under it:
+// combat.md's "Dyntrace 2026-07-11" section (a live memory dump across a
+// real turn-2 attack, Radford's CavBde 676->646 men, Boone's Sharpshooters
+// 117->112) proved `+0xbc` is the roster's CURRENT-men field, not origMen
+// (`+0xb8` is origMen, static across the same attack on both units) --
+// `re/types.h`'s `Cwg2UnitRosterRec` and `battle_state.h`'s own
+// `BattleUnit::men`/`origMen` citations carry the same corrected mapping.
+// The floor guard only makes semantic sense reading a mutable field too: a
+// destroyed unit's CURRENT men hits 0 (should show 0), its static origMen
+// never does. Verified against the port itself this task (a scripted-
+// casualty fixture in battle_hud_test.cpp): a unit that loses men shows a
+// dropping badge, matching the dyntrace's own "live casualty display"
+// reading. This badge DOES reflect Stage 6 battle losses.
 int displayedStrength(const BattleUnit& u);
 
 // Stage 5 Task 11: the at-start battle HUD -- battlefield.md "Bottom bar" (two
@@ -59,14 +67,17 @@ int displayedStrength(const BattleUnit& u);
 // after spec review.
 //
 // Deferred to a Task 13 fidelity pass (documented, not silently dropped):
-// the mode/orders icon above, the figurine-strip sprites (still blocked --
-// battlefield.md Round-3: the sheet DAT_00582120 is proven runtime-populated
-// by code outside the decompiled corpus, needs a dynamic trace), and the
-// rifle/ammo number (REFRAMED, not a stored field -- battlefield.md "the
-// 'ammo' HUD number", a Stage 6 combat dependency) -- FUN_0049afd0's own
-// sub-draws for these bottom out several more call layers deep
-// (FUN_0049ba10/0049c080/0049d120/0049b890, each branching on unit type)
+// the mode/orders icon above, and the figurine-strip sprites (still blocked
+// -- battlefield.md Round-3: the sheet DAT_00582120 is proven runtime-
+// populated by code outside the decompiled corpus, needs a dynamic trace).
+// FUN_0049afd0's own sub-draws for these bottom out several more call
+// layers deep (FUN_0049ba10/0049c080/0049b890, each branching on unit type)
 // than this task's budget chased.
+//
+// RESOLVED (Stage 6 Task 11): the rifle/ammo number (battlefield.md "the
+// 'ammo' HUD number") IS the live fire-power estimate, `FUN_0049d120`'s own
+// second number draw (`combat_FireEstimateForOwnUnit`/`ForEnemyUnit`) --
+// rules/fire_estimate.h ports it, drawUnitPanel() below wires it in.
 //
 // RESOLVED (Round-3): per-unit leader portraits -- .LDR field 11 ->
 // LeaderRecord::portraitGfxId, indexing CLEADER.LBM/ULEADER.LBM the same way
@@ -115,6 +126,18 @@ public:
     // Enables the minimap's real per-hex terrain render (tile_set.h's
     // minimapCellForTileId).
     void attachTileSet(const TileSet* tiles) { tiles_ = tiles; }
+
+    // Borrowed, same lifetime contract as attachTileSet -- Stage 6 Task 11:
+    // the panel's own fire-estimate number (rules/fire_estimate.h) needs a
+    // resolved WEAPON.TXT/UNITTYPE.TXT SpreadTable, which BattleScreen
+    // already loads once at enter() (unitTypes_/weapons_) for combat
+    // resolution; this HUD borrows the same tables rather than loading a
+    // second copy. Optional: nullptr (the default) means the FP slot draws
+    // nothing, matching every other "best-effort art" degrade in this file.
+    void attachCombatTables(const SpreadTable* unitTypes, const SpreadTable* weapons) {
+        unitTypes_ = unitTypes;
+        weapons_ = weapons;
+    }
 
     // Which side is currently taking its turn. Stage 6 Task 7: BattleScreen
     // now calls this with model.state.currentSide -- BOTH at enter() (the
@@ -283,6 +306,8 @@ private:
     bool sheetLoaded_ = false;
     IndexedImage sheet_;  // SCRNPART.LBM
     const TileSet* tiles_ = nullptr;  // borrowed; see attachTileSet()
+    const SpreadTable* unitTypes_ = nullptr;  // borrowed; see attachCombatTables()
+    const SpreadTable* weapons_ = nullptr;    // borrowed; see attachCombatTables()
     int currentSide_ = 0;             // see setCurrentSide()
     bool undoEnabled_ = false;        // see setUndoEnabled()
 
