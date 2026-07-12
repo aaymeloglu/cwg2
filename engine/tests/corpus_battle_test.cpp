@@ -10,8 +10,14 @@
 #include "battle/tile_set.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
+#include "gamedata/spread.h"
+#include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
+#include "rules/combat.h"
+#include "rules/movement.h"
+#include "rules/rng.h"
+#include "rules/turn.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
@@ -201,4 +207,107 @@ TEST_CASE("corpus: BULL1's supplyPool matches its own .SCF supply key exactly (1
     // exactly these two values -- the explicit regression pin for the
     // corpus-wide loop above.
     CHECK(st.supplyPool == std::array<int, 2>{10000, 40000});
+}
+
+TEST_CASE("corpus: BULL1 scripted battle determinism -- move+attack+end-turn x2 halves, EXACT "
+         "resulting state (Stage 6 Task 10 Commit E)",
+         "[corpus]") {
+    // THE REGRESSION ANCHOR for Tasks 11-15 (the plan's own "Commit E" brief):
+    // a fixed order sequence against real BULL1 data, seeded StdRng, asserted
+    // to an EXACT resulting state -- any future change to rules/combat.cpp,
+    // rules/turn.cpp, or the WEAPON.TXT/TERRFX.TXT column reads this test
+    // exercises will fail loudly here first. Uses `rules::` directly (not
+    // BattleScreen/BattleScreenInput) -- the UI layer's own job (Commit D)
+    // is translating gestures into these same calls, already covered by
+    // battle_screen_test.cpp; this test pins the RULES outcome itself.
+    //
+    // Known caveats baked into these numbers (combat.cpp's own citations,
+    // not hidden here): attackFirePowerTotal's elevation term (no per-hex
+    // height source in gamedata/ yet) and "defenses this turn" discount
+    // (no per-attack tracking in BattleState yet) both evaluate to their
+    // documented 1.0 no-op default -- a future RE/gamedata pass landing
+    // either source will change these exact numbers, which is expected and
+    // fine (this test's job is catching UNINTENDED drift, not freezing
+    // known-incomplete inputs forever).
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    BattleState st = buildBattleState(set);
+    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
+    const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
+    const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
+    const TerrFxTable terrFx = loadTerrFx(paths.spreadDir() / "TERRFX.TXT");
+    const TransFxTable transFx = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
+
+    // The attacker: a Confederate unit at hex 68,34 whose own legalMoves
+    // reaches 69,30 -- adjacent to Boone's Sharpshooters (id 2006, hex
+    // 70,30), the SAME pair combat.md's own Dyntrace 2026-07-11 session
+    // exercised live ("Radford's CavBde moved one hex and attacked Boone's
+    // Sharpshooters"). Found this pass via a throwaway scratch scan (not
+    // committed) rather than hand-guessed -- see the Commit D report for the
+    // method.
+    int attackerIdx = -1, defenderIdx = -1;
+    for (size_t i = 0; i < st.units.size(); ++i) {
+        if (st.units[i].hexId == 6834) attackerIdx = int(i);
+        if (st.units[i].hexId == 7030) defenderIdx = int(i);
+    }
+    REQUIRE(attackerIdx >= 0);
+    REQUIRE(defenderIdx >= 0);
+    const int attackerMenBefore = st.units[size_t(attackerIdx)].men;
+    const int defenderMenBefore = st.units[size_t(defenderIdx)].men;
+    REQUIRE(attackerMenBefore > 0);
+    REQUIRE(defenderMenBefore > 0);
+
+    UndoStack undo;
+    StdRng rng(12345);  // fixed seed -- the determinism gate's own point
+
+    // Half 1 (Confederate, turn 1): move, then attack.
+    const OrderResult moveResult =
+        executeMove(st, attackerIdx, 6930, unitTypes, set.map, tileInfo, terrFx, transFx, &undo);
+    REQUIRE(moveResult.ok);
+    REQUIRE(st.units[size_t(attackerIdx)].hexId == 6930);
+
+    const AttackResult attackResult =
+        resolveAttack(st, attackerIdx, 7030, unitTypes, weapons, terrFx, transFx, tileInfo, set.map, rng, &undo);
+    REQUIRE(attackResult.ok);
+    CHECK(undo.empty());  // gameplay.md §5: attacks clear undo
+
+    TurnController::endHalf(st, unitTypes);  // -> Union's half (currentSide=1)
+    CHECK(st.currentSide == 1);
+    CHECK(st.turn == 1);  // turn increments on the FIRST side's half starting, not the second's
+
+    // Half 2 (Union, turn 1): no orders issued (hotseat -- Stage 7's AI
+    // seat isn't implemented yet) -- just close it out, completing the
+    // "x2 halves" cycle the plan's own Commit E brief asks for.
+    TurnController::endHalf(st, unitTypes);  // -> back to Confederate, turn 2
+    CHECK(st.currentSide == 0);
+    CHECK(st.turn == 2);
+
+    // EXACT resulting state -- values recorded from THIS test's own first
+    // green run against the real BULL1 corpus (seed 12345, this exact
+    // attacker/defender pair and call order), not hand-computed; a future
+    // INTENTIONAL change to the formula/turn machinery updates these
+    // together with its own commit message explaining why the numbers
+    // moved. attackerMenBefore=2620, defenderMenBefore=117 (this pass's
+    // own recorded starting strengths, for whoever re-derives these by
+    // hand later).
+    CHECK(st.units[size_t(attackerIdx)].hexId == 6930);
+    CHECK(st.units[size_t(attackerIdx)].men == 1876);  // this attacker's weapon Range != 1 ->
+                                                        // resolveAttack's own return-fire round ran
+    CHECK(st.units[size_t(defenderIdx)].men == 72);
+    CHECK(st.units[size_t(attackerIdx)].supply == 7);  // CR 0xd's flat -1, starting supply 8
+    CHECK(st.units[size_t(attackerIdx)].fired == false);  // fired/movedThisHalf reset at half-start
+    CHECK(st.units[size_t(attackerIdx)].movedThisHalf == false);
+    // Set-2 (per-side battle totals, the live g_BattlePendingLossesBySide/
+    // WoundedBySide pair): Confederate (the attacker's own side, from the
+    // return-fire round) and Union (the defender's side) both non-zero.
+    CHECK(st.losses.killed == std::array<int, 2>{248, 15});
+    CHECK(st.losses.wounded == std::array<int, 2>{496, 30});
+    CHECK(st.losses.eliminated == std::array<int, 2>{0, 0});     // neither unit was destroyed this attack
+    CHECK(st.losses.leadersKilled == std::array<int, 2>{1, 0});  // the attacker's OWN commander died in the
+                                                                  // return-fire exchange -- a real, pinned
+                                                                  // consequence of Commit C's leader-casualty wiring
+    CHECK(st.losses.leadersWounded == std::array<int, 2>{0, 0});
+    CHECK(st.units[size_t(attackerIdx)].movedThisHalf == false);
 }
