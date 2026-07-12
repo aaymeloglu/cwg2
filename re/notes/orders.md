@@ -727,3 +727,95 @@ See `comments.d/render.tsv`'s new `004d9180` plate for the full citation;
 No new oracle captures this task (Ghidra/notes-only per the task brief);
 all citations above are against `gameplay.md`'s existing Task 1 captures and
 fresh disassembly via `re/scripts/ghidra_run.sh` + `ExportDecomp.py`.
+
+## 9. Stage 6 Task 8.5 addendum — formation MP cost, dig-in/rest legality,
+##    and the resupply-cost formula (previously open items, now resolved)
+
+Implementing the formation/dig-in/rest/supply-pool orders required chasing
+three items this file's earlier sections left open. Addresses/paraphrase
+only, no decompiled bodies, same convention as the rest of this file.
+
+**Formation-toggle MP cost and dig-in/rest legality — pinned via
+TERRFX.TXT's own column layout, not further disassembly.** §3's own
+`gTerrFX[id][class][formation]` axis pin, combined with a straight read of
+TERRFX.TXT's real header (`spread.md`'s own column list), settles §3b's
+"state_BuildTerrainEffects's own +0x14 field" and §3c's "+0x20 (dig-in)/
++0x24 (rest) field" citations exactly: the result record is one dword per
+column, in header order, starting at Move's own already-pinned `+0x10`
+(col 7) — Move=+0x10, **Form=+0x14 (col 8)**, Attack=+0x18, Flee=+0x1c,
+**"Dig In?"=+0x20 (col 11)**, **"Rest"=+0x24 (col 12)**. Corpus-checked
+against real `TERRFX.TXT` rows (id 1/Grass, classes 1-5, both formations):
+"Dig In?"/"Rest" are boolean-shaped (0/1) matching the "assert
+move_cost==1" legality-gate framing exactly; "Form" carries real varying
+small integers (2-10 range) matching the formation-toggle's own observed
+non-constant MP trajectory. Ported as new typed `TerrFxRow` fields
+(`form`/`digIn`/`rest`, `gamedata/terrfx.h`/`.cpp`) and a shared
+`terrainEffectSum` resolution helper (`rules/movement.h`, generalizing
+`moveCost`'s own terrain-id walk via pointer-to-member) — `rules/orders.cpp`
+is the first non-`moveCost` consumer.
+
+**The resupply-ladder cost formula — pinned by reading the previously-
+unread interiors `ui_ConsumeSupplyPool` (`004bdc60`) dispatches to.**
+§3c flagged `FUN_004bd870`/`FUN_004bda70` (PC_BBAR1.C) as unread beyond
+their call signature; a fresh decompile read this task settles both:
+
+- `FUN_004bda70` (the WRITER): reads the unit's own current supply
+  (matching the roster `+0x9c` field's own dyntrace pin, combat.md) and
+  `g_WeaponTable`'s own `+0x68` field (a per-weapon capacity value) —
+  corpus-cross-checked by hand against `BULL1.UDT`/`WEAPON.TXT`: unit 2006
+  "Boone's Sharpshooters"' weapon 601 carries WEAPON.TXT's own **"Full
+  Supply" column = 8**, EXACTLY matching that unit's own dumped initial
+  `+0x9c` value (8, combat.md's Dyntrace section); unit 1013 "Radford's
+  CavBde"'s weapon 252 carries Full Supply = 10, again an exact match. This
+  upgrades udt.md/combat.md's own "same RANGE as WEAPON.TXT's Full Supply
+  column" framing to an exact per-unit SOURCE: `g_WeaponTable+0x68` IS the
+  unit's own supply-count CAPACITY, not merely a same-range coincidence.
+  The function's own switch on the ladder-tier constant (`0x410`=Over,
+  `0x411`=Full, `0x412`=Half, `0x413`=Qrtr, `0x414`=No — §3c's own "magic
+  constants 0x410/0x414" now fully enumerated) computes a NEW supply value
+  per tier: Over = capacity+2 (auto-downgrades to Full if not yet at
+  capacity), Full = capacity, Half/Qrtr = `max(current, capacity>>1 or
+  >>2)` (i.e. a NO-OP, explaining gameplay.md's own "Half Supply - 0"/
+  "Qrtr Supply - 0" observations whenever current supply already meets
+  that threshold), No = unchanged. A friendly-neighbor congestion gate
+  (below) can force a LOWER tier than requested before this switch runs.
+- `FUN_004bd870` (the COST computer): the same tier/deficit logic, but
+  accumulates `weapon.SupplyCost (g_WeaponTable+0x6c) * deficit *
+  FUN_00475180(unit)` (the SAME strength formula `battle_hud.cpp`'s
+  `displayedStrength()` already implements — confirmed by identical call
+  shape) `/ weapon.FullSupply (+0x68)`, integer-truncated. This is the
+  full formula behind gameplay.md's own "Full Supply - 157"/"Full Supply -
+  200" observations — not independently re-derived from those two samples
+  (neither observed unit/context was identifiable with full confidence
+  from the capture alone), but grounded directly in the decompiled
+  arithmetic rather than guessed. Ported as `rules::resupplyCostFor` +
+  `resolveTier` (`rules/orders.cpp`).
+
+**The friendly-neighbor congestion gate — `FUN_00415960`, previously
+unnamed.** Walks the acting unit's own six hex neighbors
+(`FUN_00474650`/`FUN_004752d0`, the SAME tri-state occupant classifier §2
+already pinned) and counts same-side-occupied ones. Both
+`FUN_004bd870`/`FUN_004bda70` read this count BEFORE their own tier
+switch: 3+ same-side neighbors force the tier down to No Supply
+regardless of what was requested; exactly 2 caps an Over/Full request down
+to Half; 0-1 neighbors, no cap. Not previously surfaced anywhere in this
+file — a genuinely new mechanic (plausible in-universe reading: a
+congested position can't route supply wagons through). Ported as
+`friendlyNeighborCount` (`rules/orders.cpp`), reusing `movement.cpp`'s own
+`neighborsOf` hex-topology walk (promoted to the public `hexNeighbors`,
+`rules/movement.h`, to avoid a second private copy).
+
+**Per-unit dig-in/rest stat effects (Org/Qual/Exp/Hlth/Mor "going up") --
+STILL a bounded dead end, now more precisely bounded.** `FUN_00466a80`/
+`004669a0` (the SEPARATE stat-effect appliers §3c named) were read fresh
+this pass: both resolve through `state_BuildTerrainEffects` a second time
+(reading further, still-unpromoted TERRFX.TXT columns — offsets beyond
+Rest's own `+0x24`) and a roster sub-field (`unit.unk_0x4`, apparently a
+pointer into a DIFFERENT per-unit record) before reaching three more unread
+interiors (`FUN_00466610`/`00466b80`/`00466640`). This is a deeper chain
+than §3c's own framing anticipated ("four more-detailed stat-writer
+functions... not traced past their call signature") — confirmed genuinely
+bounded, not just unattempted; left for a future pass with a wider budget.
+The port's `applyDigIn`/`applyRest` (`rules/orders.cpp`) implement the
+supply-pool arithmetic above (fully grounded) but do NOT write any
+Org/Qual/Exp/Hlth/Mor delta, flagged at the call site.

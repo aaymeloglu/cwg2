@@ -94,6 +94,19 @@ public:
     OrderResult devIssueFormationToggle() { return issueFormationToggle(); }
     OrderResult devIssueDigIn() { return issueDigIn(); }
     void devOpenRestModal() { openRestModal(); }
+    // Selects `hexId`'s first occupant directly (bypassing pixelToHex) --
+    // main.cpp's --select dev flag has hex coordinates, not screen pixels,
+    // and needs to pick a SPECIFIC unit (e.g. a cavalry unit for the
+    // dismount screenshot) rather than whatever auto-select's own org/class
+    // priority scan lands on. No-op (false) on an empty hex.
+    bool devSelectHex(int hexId) {
+        const std::vector<int>& occ = model_.state.unitsAt(hexId);
+        if (occ.empty()) return false;
+        model_.selectedUnit = occ[0];
+        hud_.noteSelection(model_.state.units[size_t(occ[0])].side, occ[0]);
+        recomputeMoveRange();
+        return true;
+    }
     bool resupplyModalOpen() const { return resupplyModal_ != nullptr; }
     const ResupplyModal* resupplyModal() const { return resupplyModal_.get(); }
     // Drives the open resupply modal's own tier selection then confirms

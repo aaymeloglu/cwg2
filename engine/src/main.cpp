@@ -167,6 +167,38 @@ std::optional<std::pair<int, int>> resolveMoveArg(int argc, char** argv) {
     return std::nullopt;
 }
 
+// --select col,row: dev-only override for --screenshot mode (Stage 6 Task
+// 8.5's own self-verification need, same parsing shape as --move/--scroll)
+// -- selects that hex's first occupant directly via BattleScreen::
+// devSelectHex, before --formation/--digin/--rest run, so a fidelity pass
+// can target a SPECIFIC unit (e.g. a cavalry unit for the mount/dismount
+// screenshot) instead of whatever auto-select's own org/class priority scan
+// lands on.
+std::optional<std::pair<int, int>> resolveSelectArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--select") != 0 || i + 1 >= argc) continue;
+        const std::string arg = argv[i + 1];
+        const size_t comma = arg.find(',');
+        if (comma == std::string::npos) return std::nullopt;
+        return std::make_pair(std::atoi(arg.substr(0, comma).c_str()),
+                              std::atoi(arg.substr(comma + 1).c_str()));
+    }
+    return std::nullopt;
+}
+
+// --formation / --digin / --rest: dev-only boolean overrides for
+// --screenshot mode (Stage 6 Task 8.5's own self-verification need) --
+// drive the selected unit's formation toggle / dig-in / rest-modal-open
+// through the SAME BattleScreen paths a real button click/hotkey uses,
+// before the dump. --rest only OPENS the ladder modal (doesn't confirm a
+// tier) -- gameplay.md's `36-resupply-modal.png` is itself the fidelity
+// target, not the post-confirm state.
+bool hasFlag(int argc, char** argv, const char* name) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], name) == 0) return true;
+    return false;
+}
+
 // Dumps fb through the master palette as a binary PPM (P6) -- no SDL surface
 // needed, so --screenshot mode never has to touch SDL at all (see its own
 // call site: the whole point is running in environments with no real display,
@@ -197,7 +229,9 @@ void writePpm(const IndexedFramebuffer& fb, const std::string& path) {
 // window.
 int runScreenshotMode(const fs::path& root, BattleModel model, const std::string& outPath,
                       std::optional<std::pair<int, int>> scroll = std::nullopt, int endTurns = 0,
-                      std::optional<std::pair<int, int>> move = std::nullopt) {
+                      std::optional<std::pair<int, int>> move = std::nullopt,
+                      std::optional<std::pair<int, int>> select = std::nullopt, bool formation = false,
+                      bool digin = false, bool rest = false) {
     AppContext ctx;
     ctx.paths = GameDataPaths{root};
 
@@ -242,6 +276,15 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
         }
     }
 
+    // --select dev override (Stage 6 Task 8.5): targets a SPECIFIC unit
+    // (e.g. a cavalry unit for the mount/dismount screenshot) before
+    // --move/--formation/--digin/--rest below, all of which act on
+    // whatever's currently selected.
+    if (select) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current()))
+            battle->devSelectHex(select->first * 100 + select->second);
+    }
+
     // --move dev override (Stage 6 Task 8): drives one move order through
     // the SAME path a real left-click uses, before --scroll (below) so
     // --scroll can still win as the final camera override for debugging.
@@ -251,6 +294,27 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
             std::fprintf(stderr, "--move %d,%d: %s%s%s\n", move->first, move->second,
                         r.ok ? "ok" : "rejected", r.reason.empty() ? "" : " -- ", r.reason.c_str());
         }
+    }
+
+    // --formation/--digin/--rest dev overrides (Stage 6 Task 8.5): same
+    // class of flag, driving the SAME order paths a real button click/
+    // hotkey uses.
+    if (formation) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current())) {
+            const OrderResult r = battle->devIssueFormationToggle();
+            std::fprintf(stderr, "--formation: %s%s%s\n", r.ok ? "ok" : "rejected",
+                        r.reason.empty() ? "" : " -- ", r.reason.c_str());
+        }
+    }
+    if (digin) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current())) {
+            const OrderResult r = battle->devIssueDigIn();
+            std::fprintf(stderr, "--digin: %s%s%s\n", r.ok ? "ok" : "rejected",
+                        r.reason.empty() ? "" : " -- ", r.reason.c_str());
+        }
+    }
+    if (rest) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current())) battle->devOpenRestModal();
     }
 
     // --scroll dev override (Round-3 Item 3): applied AFTER the auto-select's
@@ -402,7 +466,9 @@ int main(int argc, char** argv) {
         try {
             return runScreenshotMode(root, std::move(*pendingBattle), screenshotPath,
                                      resolveScrollArg(argc, argv), resolveEndTurnArg(argc, argv),
-                                     resolveMoveArg(argc, argv));
+                                     resolveMoveArg(argc, argv), resolveSelectArg(argc, argv),
+                                     hasFlag(argc, argv, "--formation"), hasFlag(argc, argv, "--digin"),
+                                     hasFlag(argc, argv, "--rest"));
         } catch (const std::exception& e) {
             std::fprintf(stderr, "fatal: %s\n", e.what());
             return 1;
