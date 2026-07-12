@@ -341,6 +341,43 @@ TEST_CASE("applyRest applies the chosen ladder tier, debits the pool, zeroes MP,
     CHECK(spent == (5 * 8 * strength) / 8);
 }
 
+TEST_CASE("applyRest cost reads a DAMAGED unit's CURRENT men, not origMen "
+          "(Stage 6 Task 15 F1 fold-in regression guard)") {
+    // effectiveStrength (resupply cost's organization-strength multiplicand)
+    // ports FUN_004bd870/004bda70 -> FUN_00475180, which unconditionally reads
+    // .strength (roster +0xbc = CURRENT men, types.h:144). So the resupply-cost
+    // path reads current men in the original -- the IDENTICAL confirmed
+    // FUN_00475180 reading as combat.cpp's six sites (combat.md item 10). A
+    // DAMAGED unit (men < origMen) must therefore cost LESS to resupply than a
+    // fresh one, since cost scales linearly with the strength term. On the
+    // pre-fix origMen reading this unit would cost the fresh-strength price.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeTerrFx(3, 1, /*rest=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // men=40 of origMen=100, supply=0 -> a Full-tier rest with deficit=8.
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 9001, 501, /*supply=*/0, /*movePoints=*/18, /*men=*/40, /*origMen=*/100)},
+        unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.supplyPool[0] = 10000;
+
+    const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
+                                    SupplyTier::kFull, nullptr);
+    REQUIRE(r.ok);
+    const int spent = 10000 - st.supplyPool[0];
+    // Formula: SupplyCost(5) * deficit(8) * effectiveStrength / FullSupply(8),
+    // effectiveStrength keyed off CURRENT men=40 (NOT origMen=100).
+    const auto f = [](int x) { return (x + (100.0 - x) * 0.25) * 0.01; };
+    const int strengthMen = static_cast<int>(std::lround(f(82) * f(85) * 40));
+    const int strengthOrig = static_cast<int>(std::lround(f(82) * f(85) * 100));
+    REQUIRE(strengthMen < strengthOrig);          // the two readings really do differ here
+    CHECK(spent == (5 * 8 * strengthMen) / 8);    // fails on origMen (would be the strengthOrig price)
+}
+
 TEST_CASE("applyRest refuses (no state change) when the chosen tier's cost exceeds the pool") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();

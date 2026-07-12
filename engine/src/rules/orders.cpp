@@ -14,8 +14,13 @@ namespace {
 // PUBLIC, so no layering change was needed, just the hoist. This task's own
 // read of FUN_004bd870/004bda70 (`iVar3 = FUN_00475180(uVar7)`) is what
 // established the resupply-cost formula's multiplier IS this same call.
+// CURRENT men (roster +0xbc = .strength), NOT origMen: FUN_00475180
+// unconditionally reads .strength (types.h:144), so the resupply-cost path
+// reads current men in the original -- the IDENTICAL confirmed bug as
+// combat.cpp's six organization-strength sites (Stage 6 Task 15, combat.md
+// item 10). Matches battle_hud.cpp's displayedStrength() and combat.cpp.
 int effectiveStrength(const BattleUnit& u) {
-    return organizationStrength(u.stat7, u.stat8, u.origMen);
+    return organizationStrength(u.stat7, u.stat8, u.men);
 }
 
 // FUN_00415960 (drlform.c-adjacent, this task's own decompile read): walks

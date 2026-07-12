@@ -2793,11 +2793,19 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
     regression guard are done, but Task 11's corpus calibration only ever
     exercised turn-1-fresh units, so the men-vs-origMen reading itself is not
     yet oracle-confirmed, only RE-confirmed (the 2026-07-11 dyntrace,
-    Radford 676->646). NOTE: `rules/orders.cpp`'s own `effectiveStrength`
-    (resupply-cost display, line 18) still passes `origMen`; it is a
-    SEPARATE lane (not combat resolution) and out of Batch A's scope, but is
-    the same `FUN_00475180` call and worth a consistency check in a later
-    pass. Original write-up follows for history:
+    Radford 676->646). ALSO RESOLVED (Batch A fold-in, 2026-07-12):
+    `rules/orders.cpp`'s own `effectiveStrength` (resupply-cost multiplicand,
+    line 18) was switched `origMen`->`men` too. This is the SAME confirmed
+    `FUN_00475180` bug, not a design-open consistency question: that function
+    unconditionally reads `.strength` (roster +0xbc = current men,
+    `re/types.h:144`) with no men/origMen branch, so the resupply-cost path
+    (`FUN_004bd870`/`004bda70` -> `FUN_00475180(uVar7)`, orders.cpp's own
+    citation) reads current men in the original, decisively evidenced by the
+    same decompile as the six combat sites. Guard added (`orders_test.cpp`,
+    "applyRest cost reads a DAMAGED unit's CURRENT men") -- a damaged unit
+    resupplies cheaper; fails on `origMen`, passes on `men`, mutation-checked.
+    Orders/supply-UI lane only -- does NOT touch combat determinism or #339,
+    no re-record. Original write-up follows for history:
 
     `combat.cpp`'s own `organizationStrength(...)` calls used `origMen`
     (starting strength), but the original engine's own live combat calls
