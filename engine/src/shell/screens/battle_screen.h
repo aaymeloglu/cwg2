@@ -19,8 +19,10 @@
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 #include "rules/movement.h"
+#include "rules/orders.h"
 #include "rules/turn.h"
 #include "shell/notice.h"
+#include "shell/resupply_modal.h"
 #include "shell/screen.h"
 #include "shell/screens/battle_hud.h"
 #include "ui/wood_style.h"
@@ -55,6 +57,14 @@ public:
 
     // --- Test seams ---
     const BattleModel& model() const { return model_; }
+    // Stage 6 Task 8.5: BattleState::supplyPool's own initial value is a
+    // genuinely unpinned RE gap (battle_state.h's own citation: "Task
+    // 7/8.5 initializes this from whatever pin lands... zero here is a
+    // build-time placeholder") -- no scenario data source has landed yet,
+    // so tests seed it explicitly rather than relying on a real loader.
+    void setSupplyPoolForTest(int side, int amount) {
+        if (side == 0 || side == 1) model_.state.supplyPool[size_t(side)] = amount;
+    }
     // The composed turn-modal text ("<Side> Commander: ..." \n "Turn 1 out
     // of N"), cached independent of the modal's own lifetime so a test can
     // assert on it before AND after dismiss.
@@ -80,6 +90,19 @@ public:
     OrderResult devIssueMove(int toCol, int toRow) { return issueMoveOrder(toCol * 100 + toRow); }
     bool moveAnimating() const { return moveAnim_.has_value(); }
     bool undoEmpty() const { return undo_.empty(); }
+    // Stage 6 Task 8.5 dev/test seams, same class of flag as devIssueMove.
+    OrderResult devIssueFormationToggle() { return issueFormationToggle(); }
+    OrderResult devIssueDigIn() { return issueDigIn(); }
+    void devOpenRestModal() { openRestModal(); }
+    bool resupplyModalOpen() const { return resupplyModal_ != nullptr; }
+    const ResupplyModal* resupplyModal() const { return resupplyModal_.get(); }
+    // Drives the open resupply modal's own tier selection then confirms
+    // (Enter) -- the dev CLI has no pixel coordinates to click with.
+    void devConfirmResupply(AppContext& ctx, SupplyTier tier) {
+        if (!resupplyModal_) return;
+        resupplyModal_->selectTier(tier);
+        handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    }
 
 private:
     // Index into model_.set.roster.units (a ROSTER index, NOT a
@@ -114,6 +137,14 @@ private:
     // (handleEvent's turnModal_ branch drains modalQueue_ via
     // openNextModal()).
     void endTurn(AppContext& ctx);
+    // The second half of endTurn() -- TurnController::endHalf() + the modal
+    // sequence -- split out so it can run either immediately (no resupply
+    // pool to spend, kept simple) or, per Task 8.5's own brief ("end-turn
+    // press -> bulk modal -> choice applied -> endHalf"), AFTER the bulk-
+    // resupply modal's OK dispatches endTurnBulkResupply. Called from
+    // endTurn() when there's nothing to preview (defensive: camera_ unset)
+    // and from handleEvent's resupplyModal_ dismiss branch on confirm.
+    void finishEndTurn(AppContext& ctx);
     // Builds the modal sequence for one endHalf() transition, in the order
     // the player sees them: (1) `result.endingSideArrivals`' combined
     // arrival modal, if any -- round-3 spec review: the ending side's own
@@ -167,6 +198,29 @@ private:
     // this port has no one-shot SFX player anywhere yet, movement.cpp's own
     // executeMove citation covers the research).
     OrderResult issueMoveOrder(int toHexId);
+
+    // Stage 6 Task 8.5: buttons 1-3 (dig-in/rest/formations) + the F/R
+    // hotkeys. No-op (synthetic rejection) unless a unit of the CURRENT
+    // side is selected, same gate issueMoveOrder's own citation documents.
+    //
+    // Formation ('F' hotkey, button index BattleHud::kFormationButtonIndex):
+    // immediate, no modal (rules::applyFormationToggle's own MP-cost gate is
+    // the only legality check) -- undoable, so this pushes onto `undo_`
+    // like a move; recomputes moveRange_ (orders.md §3b: formation shifts
+    // the terrain-cost table) and the undo button's enabled state.
+    OrderResult issueFormationToggle();
+    // Dig-in (button index BattleHud::kDigInButtonIndex): immediate, no
+    // modal (gameplay.md §4: no ladder shown for dig-in, unlike rest) --
+    // CLEARS undo_ on success (orders.h's own citation), recomputes
+    // moveRange_ (MP just zeroed).
+    OrderResult issueDigIn();
+    // Rest ('R' hotkey, button index BattleHud::kRestButtonIndex): opens
+    // resupplyModal_ with the selected unit's own resupplyLadder() preview
+    // (pendingResupply_ = kRest) -- the actual rules::applyRest call happens
+    // in handleEvent's resupplyModal_ dismiss branch, once the player picks
+    // a tier and confirms. No-op (no modal opened) if no own-side unit is
+    // selected.
+    void openRestModal();
     // The message-strip hint for hovering (x,y) on the map, per
     // battlefield.md's verbatim table -- "" for contexts the oracle never
     // captured a string for (e.g. hovering your own single, unstacked unit).
@@ -218,6 +272,10 @@ private:
     // (source .lbm never identified) and stays nullopt regardless.
     UnitChromeSet chrome_;
     SpreadTable unitTypes_;
+    // Stage 6 Task 8.5: WEAPON.TXT, the supply-pool ladder's own cost source
+    // (rules::weaponSupplyInfo's own citation) -- loaded alongside
+    // unitTypes_ in enter().
+    SpreadTable weapons_;
     // Stage 6 Task 8: the movement lane's own gamedata (TILEINFO.TXT again,
     // TERRFX.TXT new) -- see gamedata/terrfx.h's own citation on the
     // terrain-cost data source and its honest evidence-grounded-but-
@@ -284,6 +342,18 @@ private:
     // is checked right when it becomes current, matching the existing
     // per-modal-step assertion pattern this file's tests already use).
     std::string arrivalModalMessage_;
+
+    // Stage 6 Task 8.5: the shared supply-ladder modal (rest order + end-
+    // turn bulk pass, orders.h's own "same ladder widget, build it once"
+    // brief). `resupplyModalStyle_` declared BEFORE `resupplyModal_` for the
+    // same borrowed-pointer lifetime reason as turnModalStyle_/turnModal_
+    // above. `pendingResupply_` says which order to actually apply once the
+    // modal confirms (handleEvent's own dismiss branch) -- kNone when no
+    // modal is open.
+    enum class PendingResupply { kNone, kRest, kBulk };
+    WoodStyle resupplyModalStyle_;
+    std::unique_ptr<ResupplyModal> resupplyModal_;
+    PendingResupply pendingResupply_ = PendingResupply::kNone;
 
     // Edge-scroll (update(dt)): last known mouse position from MouseMove
     // (-1,-1 = none yet, so a screen that never sees a MouseMove never edge-

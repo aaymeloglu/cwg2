@@ -130,6 +130,12 @@ void ResupplyModal::layout(AppContext& ctx) {
     okRect_ = {panel_.x + (kPanelW - kBtnW) / 2, panel_.y + panel_.h - kPad - kBtnH, kBtnW, kBtnH};
     widgets_.add(std::make_unique<Button>(okRect_, "OK", [this]() { confirm(); }));
     widgets_.setFocus(radios);
+    radios_ = radios;
+}
+
+void ResupplyModal::selectTier(SupplyTier tier) {
+    selectedIndex_ = static_cast<int>(tier);
+    if (radios_) radios_->setSelected(selectedIndex_);
 }
 
 Rect ResupplyModal::optionRect(int index) const {

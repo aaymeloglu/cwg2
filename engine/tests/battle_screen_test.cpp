@@ -54,14 +54,24 @@ const std::string kTileInfoText =
 // Task 7's reinforcement-arrival modal text, "<name> (<org>), <type> has
 // arrived.") is a trailing, name-addressed column -- appending it doesn't
 // disturb any existing findColumn("class"/"Stack"/"3Sizes?") lookup.
+// "Form Change" (Stage 6 Task 8.5, applyFormationToggle's own capability
+// gate): both test unit types can change formation (value 1) so the
+// formation-toggle button/hotkey tests below have something to succeed
+// against.
 const std::string kUnitTypeText =
-    "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\r\n"
-    "9001\t1\t4\t0\t0\tInfantry\r\n"
-    "9002\t1\t1\t0\t0\tCavalry\r\n";
+    "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\r\n"
+    "9001\t1\t4\t0\t0\tInfantry\t1\r\n"
+    "9002\t1\t1\t0\t0\tCavalry\t1\r\n";
 
-// WEAPON.TXT: header-only -- resolveRoster's buildSpreadIdIndex only needs
-// the "ID" column to exist; no test here resolves a unit's weapon.
-const std::string kWeaponText = "ID\r\n";
+// WEAPON.TXT (Stage 6 Task 8.5): one data row (id 501, "Full Supply"=8,
+// "Supply Cost"=5 -- Boone's Sharpshooters' own real corpus values,
+// rules/orders.h's own citation) so the resupply-ladder button/hotkey tests
+// have a real, nonzero cost to assert against; makeSet()'s test units both
+// reference it via weaponId. BattleScreen::enter() loads this
+// unconditionally (rules::weaponSupplyInfo's own data source) -- same "must
+// ship one, or a missing file throws inside enter()'s try block" reasoning
+// kTerrFxText's own citation already documents for TERRFX.TXT.
+const std::string kWeaponText = "ID\tFull Supply\tSupply Cost\r\n501\t8\t5\r\n";
 
 // TERRFX.TXT (Stage 6 Task 8): BattleScreen::enter() now loads this
 // unconditionally (rules::moveCost/legalMoves' own data source, gamedata/
@@ -71,15 +81,17 @@ const std::string kWeaponText = "ID\r\n";
 // has "TerrFx ID"=1 (the Grass bit), which terrFxIdsForMask (via
 // kTransFxText below) resolves to TERRFX.TXT id 1 (Grass) -- rows here
 // cover BOTH kUnitTypeText classes (4 and 1) x both formations, move cost 1
-// (a uniform, easy-to-assert cost).
+// (a uniform, easy-to-assert cost), Form cost 3 (Task 8.5's formation-
+// toggle button/hotkey tests), Dig In?/Rest both 1 (Task 8.5's dig-in/rest
+// button/hotkey tests -- legal everywhere in this fixture).
 const std::string kTerrFxText =
     " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
     "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
     "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n"
-    "1\tGrass\t4\t0\tTest\t0\t1\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
-    "1\tGrass\t4\t1\tTest\t0\t1\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
-    "1\tGrass\t1\t0\tTest\t0\t1\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
-    "1\tGrass\t1\t1\tTest\t0\t1\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
+    "1\tGrass\t4\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t4\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t1\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t1\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
 
 // TRANSFX.TXT (spec-review fix round): the real bitmask->TERRFX-id join
 // BattleScreen::enter() now also loads unconditionally -- bit 1 -> id 1
@@ -108,6 +120,7 @@ struct Harness {
             writeMinimalLbm(dir / "PICS" / name, 70, 60, /*fillIndex=*/5);
         writeTextFile(dir / "SPREAD" / "TILEINFO.TXT", kTileInfoText);
         writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", kUnitTypeText);
+        writeTextFile(dir / "SPREAD" / "WEAPON.TXT", kWeaponText);
         writeTextFile(dir / "SPREAD" / "TERRFX.TXT", kTerrFxText);
         writeTextFile(dir / "SPREAD" / "TRANSFX.TXT", kTransFxText);
         writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);
@@ -180,6 +193,16 @@ ScenarioSet makeSet() {
     confed.movePoints = 5;
     confed.unitTypeId = 9001;
     confed.orgNodeId = confedOrg.id;
+    confed.weaponId = 501;  // kWeaponText's own row -- resupply-ladder tests
+    // origMen/u7/u8 (Stage 6 Task 8.5): rules::effectiveStrength's own
+    // multiplicands -- a fully-defaulted (0) unit would price every
+    // resupply at cost 0 regardless of deficit, defeating the pool-debit
+    // assertions the new Task 8.5 tests below need. Boone's Sharpshooters'
+    // own real corpus values (orders.h's own citation), same as
+    // orders_test.cpp's fixtures.
+    confed.origMen = 100;
+    confed.u7 = 82;
+    confed.u8 = 85;
     UnitRecord unionUnit;
     unionUnit.id = 2;
     unionUnit.side = 1;
@@ -188,6 +211,10 @@ ScenarioSet makeSet() {
     unionUnit.movePoints = 5;
     unionUnit.unitTypeId = 9001;
     unionUnit.orgNodeId = unionOrg.id;
+    unionUnit.weaponId = 501;
+    unionUnit.origMen = 100;
+    unionUnit.u7 = 82;
+    unionUnit.u8 = 85;
 
     set.roster = resolveTestRoster({confed, unionUnit}, {confedOrg, unionOrg});
     // Kept for ScenarioSet parity with the real loader (game_set.cpp's
@@ -572,6 +599,11 @@ TEST_CASE("Task 7: Cmd/Ctrl-T ends the half -- modal, auto-select, and HUD strip
     CHECK(s.hud().currentSide() == 0);
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // the accelerator itself
+    // Stage 6 Task 8.5: end-turn opens the bulk-resupply modal FIRST
+    // (gameplay.md §6) -- confirm it (Full, the default) the same way a
+    // real player's Enter/OK would, before endHalf() itself runs.
+    REQUIRE(s.resupplyModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(s.turnModalOpen());
     CHECK(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 1 out of 2");
     CHECK(s.hud().currentSide() == 1);  // strip re-mirrors immediately, before dismiss
@@ -590,6 +622,8 @@ TEST_CASE("Task 7: the End This Turn button click ends the half the same way the
 
     const Rect btn = BattleHud::buttonRect(BattleHud::kEndTurnButtonIndex, /*side=*/0);
     s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+    REQUIRE(s.resupplyModalOpen());  // Stage 6 Task 8.5: bulk-resupply modal first
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(s.turnModalOpen());
     CHECK(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 1 out of 2");
 }
@@ -613,10 +647,12 @@ TEST_CASE("Task 7: the turn counter advances once per FULL turn (both halves), n
     CHECK(s.turnModalMessage() == "Confederate Commander: Prepare to issue orders.\nTurn 1 out of 2");
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // Confederate ends -> Union begins
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm the bulk-resupply modal (Full, default)
     CHECK(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 1 out of 2");
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // Union ends -> Confederate begins, turn++
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm the bulk-resupply modal
     CHECK(s.turnModalMessage() == "Confederate Commander: Prepare to issue orders.\nTurn 2 out of 2");
 }
 
@@ -668,6 +704,8 @@ TEST_CASE("Task 7: a due reinforcement arrives with a combined modal chained aft
     REQUIRE_FALSE(s.turnModalOpen());  // no arrivals due on Confederate's own opening half
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // Confederate ends -> Union begins, turn stays 1
+    REQUIRE(s.resupplyModalOpen());  // Stage 6 Task 8.5: bulk-resupply modal first
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(s.turnModalOpen());
     CHECK(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 1 out of 2");
 
@@ -749,6 +787,8 @@ TEST_CASE("Task 7 round 3: a reinforcement due at the ENDING side's own half-end
     REQUIRE(*s.model().selectedUnit == 0);  // the at-start Confederate unit
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // Confederate's half ends
+    REQUIRE(s.resupplyModalOpen());  // Stage 6 Task 8.5: bulk-resupply modal first
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     // The ARRIVAL modal opens FIRST -- before the "Union Commander..."
     // handover modal -- since it belongs to the side that just finished.
     REQUIRE(s.turnModalOpen());
@@ -768,6 +808,136 @@ TEST_CASE("Task 7 round 3: a reinforcement due at the ENDING side's own half-end
     REQUIRE_FALSE(s.turnModalOpen());                  // no Union-side arrivals this half
     REQUIRE(s.model().selectedUnit.has_value());
     CHECK(*s.model().selectedUnit == 1);  // auto-selects the Union unit
+}
+
+// --- Stage 6 Task 8.5: formation/dig-in/rest button + hotkey wiring ------
+
+TEST_CASE("Task 8.5: the Change Formations button toggles the selected unit's formation") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.model().state.units[0].formation == 0);
+
+    const Rect btn = BattleHud::buttonRect(BattleHud::kFormationButtonIndex, /*side=*/0);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+    CHECK(s.model().state.units[0].formation == 1);
+    CHECK_FALSE(s.undoEmpty());  // formation toggle IS undoable (gameplay.md §5)
+}
+
+TEST_CASE("Task 8.5: the 'F' hotkey does the same thing as the formation button, case-insensitively") {
+    // Two fresh screens (not one screen pressed twice): the fixture's test
+    // unit only carries 5 MP and each toggle costs 3 (kTerrFxText's own
+    // Form=3), so a real SECOND toggle on the SAME unit legitimately gets
+    // rejected for insufficient MP (movement.h's own affordability gate,
+    // applyFormationToggle's citation) -- this test is about hotkey
+    // dispatch + case-insensitivity, not MP economy, so each case gets its
+    // own unit at full MP.
+    for (char c : {'F', 'f'}) {
+        Harness h;
+        BattleScreen s(makeTestModel());
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE(s.model().state.units[0].formation == 0);
+
+        s.handleEvent(h.ctx, UiEvent::text(c));
+        CHECK(s.model().state.units[0].formation == 1);
+    }
+}
+
+TEST_CASE("Task 8.5: the Dig-in button sets dugIn, zeroes MP, and clears undo") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.setSupplyPoolForTest(0, 10000);
+
+    const Rect btn = BattleHud::buttonRect(BattleHud::kDigInButtonIndex, /*side=*/0);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+    CHECK(s.model().state.units[0].dugIn);
+    CHECK(s.model().state.units[0].mp == 0);
+    CHECK(s.undoEmpty());  // applyDigIn CLEARS undo, never pushes
+}
+
+TEST_CASE("Task 8.5: the 'R' hotkey opens the rest-and-resupply ladder modal") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.setSupplyPoolForTest(0, 10000);
+    CHECK_FALSE(s.resupplyModalOpen());
+
+    s.handleEvent(h.ctx, UiEvent::text('R'));
+    REQUIRE(s.resupplyModalOpen());
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm Full (the default)
+    CHECK_FALSE(s.resupplyModalOpen());
+    CHECK(s.model().state.units[0].mp == 0);  // rest zeroes MP
+    CHECK(s.undoEmpty());                     // applyRest CLEARS undo
+}
+
+TEST_CASE("Task 8.5: the Rest button opens the SAME modal the hotkey does, via a mouse click") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.setSupplyPoolForTest(0, 10000);
+
+    const Rect btn = BattleHud::buttonRect(BattleHud::kRestButtonIndex, /*side=*/0);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+    REQUIRE(s.resupplyModalOpen());
+    CHECK(s.resupplyModal()->selectedTier() == SupplyTier::kFull);  // default
+}
+
+TEST_CASE("Task 8.5: cancelling the rest modal (Escape) applies nothing") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.setSupplyPoolForTest(0, 10000);
+    const int mpBefore = s.model().state.units[0].mp;
+
+    s.handleEvent(h.ctx, UiEvent::text('R'));
+    REQUIRE(s.resupplyModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+    CHECK_FALSE(s.resupplyModalOpen());
+    CHECK(s.model().state.units[0].mp == mpBefore);  // unchanged -- no order applied
+}
+
+TEST_CASE("Task 8.5: end-turn's bulk-resupply modal actually debits the pool and resupplies "
+         "the unmoved unit before the handover") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.setSupplyPoolForTest(0, 10000);
+    REQUIRE(s.model().state.units[0].supply == 0);  // BattleUnit's default in this fixture
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    REQUIRE(s.resupplyModalOpen());
+    CHECK(s.resupplyModal()->selectedTier() == SupplyTier::kFull);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm Full
+
+    CHECK_FALSE(s.resupplyModalOpen());
+    CHECK(s.model().state.units[0].supply == 8);   // Full == weapon 501's own capacity
+    CHECK(s.model().state.supplyPool[0] < 10000);  // pool debited
+    REQUIRE(s.turnModalOpen());                    // finishEndTurn() still ran afterward
+}
+
+TEST_CASE("Task 8.5: cancelling the end-turn bulk modal (Escape) does NOT advance the turn") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK(s.hud().currentSide() == 0);
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    REQUIRE(s.resupplyModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+    CHECK_FALSE(s.resupplyModalOpen());
+    CHECK_FALSE(s.turnModalOpen());
+    CHECK(s.hud().currentSide() == 0);  // the half never advanced
 }
 
 // --- Task 13: auto-select by org/class priority, and camera centring -----

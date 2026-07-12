@@ -200,6 +200,11 @@ public:
     // own citation). Stage 6 Task 7 wires end-turn; Task 8 wires undo.
     static constexpr int kEndTurnButtonIndex = 8;
     static constexpr int kUndoButtonIndex = 6;
+    // ButtonBar1's own trio (index 0-2 -- kHints' own citation, battle_hud.cpp).
+    // Stage 6 Task 8.5 wires all three.
+    static constexpr int kDigInButtonIndex = 0;
+    static constexpr int kRestButtonIndex = 1;
+    static constexpr int kFormationButtonIndex = 2;
 
     // Stage 6 Task 8: BattleScreen calls this whenever its UndoStack's
     // empty() state might have changed (after a move, an undo, or a

@@ -5,6 +5,7 @@
 
 #include "rules/orders.h"
 #include "shell/screen.h"
+#include "ui/radiogroup.h"
 #include "ui/widget.h"
 
 namespace cwg2 {
@@ -41,6 +42,13 @@ public:
     bool confirmed() const { return confirmed_; }
     SupplyTier selectedTier() const { return options_[size_t(selectedIndex_)].tier; }
 
+    // --- Dev/test seam --- forces the selection to `tier` (SupplyTier's own
+    // declaration order IS its row index, kOver=0..kNo=4 -- orders.h's own
+    // array-order citation), valid before OR after layout: main.cpp's
+    // --resupply dev flag has no pixel coordinates to click a radio row
+    // with, so this is the headless equivalent of a player clicking it.
+    void selectTier(SupplyTier tier);
+
     // --- Test seam --- the Nth radio row's screen rect, valid only after
     // the first render() has run layout() (empty Rect{} before that,
     // matching Rect's own default-constructed shape) -- lets a test click a
@@ -74,6 +82,7 @@ private:
     Rect panel_{};
     std::array<Rect, 5> optionRects_{};  // populated by layout(); optionRect()'s own backing store
     Rect okRect_{};                       // populated by layout(); okButtonRect()'s own backing store
+    RadioGroup* radios_ = nullptr;        // owned by widgets_; selectTier()'s own backing handle
     int selectedIndex_ = 1;  // defaults to Full -- resupplyLadder's own
                              // citation: Full is available whenever the
                              // unit isn't already at capacity, the common

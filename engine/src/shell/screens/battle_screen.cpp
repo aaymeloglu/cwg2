@@ -207,14 +207,27 @@ void BattleScreen::selectFirstPlayerUnit() {
 }
 
 void BattleScreen::endTurn(AppContext& ctx) {
+    (void)ctx;  // finishEndTurn() (called once the bulk-resupply modal confirms) is the real ctx consumer
     if (!camera_) return;  // enter() failed to load -- nothing to advance
-    // TODO(Task 8.5): the original shows a BULK-RESUPPLY modal here first --
-    // "Enter amount to resupply all units that did not move this turn"
-    // (gameplay.md §6 / orders.md §3c's Over/Full/Half/Qrtr/No ladder) --
-    // before the handover. That modal needs Task 8.5's supply-pool
-    // arithmetic, which hasn't landed yet, so end-turn goes straight to
-    // TurnController::endHalf() until then (per this task's own brief: wire
-    // it directly and leave this TODO for the plan to track).
+    // Stage 6 Task 8.5 (resolves the earlier TODO): the original shows a
+    // BULK-RESUPPLY modal here first -- "Enter amount to resupply all units
+    // that did not move this turn" (gameplay.md §6) -- before the handover.
+    // The actual TurnController::endHalf() call moves to finishEndTurn(),
+    // invoked once this modal confirms (handleEvent's own resupplyModal_
+    // dismiss branch). Always shown (unconditionally, matching gameplay.md's
+    // own "End-turn press -> a BULK RESUPPLY modal first") even when no unit
+    // is currently eligible -- aggregateResupplyLadder's own zero-cost rows
+    // degrade gracefully in that case, same as the per-unit ladder does.
+    pendingResupply_ = PendingResupply::kBulk;
+    const auto ladder =
+        aggregateResupplyLadder(model_.state, model_.state.currentSide, model_.set.map, weapons_);
+    resupplyModal_ = std::make_unique<ResupplyModal>(
+        model_.state.supplyPool[size_t(model_.state.currentSide)],
+        "Enter amount to resupply all units that did not move this turn", ladder);
+    resupplyModal_->setStyle(&resupplyModalStyle_, resupplyModalStyle_.bodyTextInk());
+}
+
+void BattleScreen::finishEndTurn(AppContext& ctx) {
     const EndHalfResult result = TurnController::endHalf(model_.state, unitTypes_);
     hud_.setCurrentSide(model_.state.currentSide);
     beginHalfModalSequence(ctx, result);
@@ -390,6 +403,56 @@ OrderResult BattleScreen::issueMoveOrder(int toHexId) {
     return result;
 }
 
+OrderResult BattleScreen::issueFormationToggle() {
+    if (!model_.selectedUnit) return {false, ""};
+    const int unitIdx = *model_.selectedUnit;
+    if (model_.state.units[size_t(unitIdx)].side != model_.state.currentSide) return {false, ""};
+
+    const OrderResult result = applyFormationToggle(model_.state, unitIdx, unitTypes_, model_.set.map,
+                                                     tileInfo_, terrFx_, transFx_, &undo_);
+    if (!result.ok) {
+        hud_.setMapHint(result.reason);
+        return result;
+    }
+
+    hud_.setUndoEnabled(!undo_.empty());
+    // orders.md §3b: formation shifts the terrain-cost table's own lookup
+    // axis -- the shading overlay must recompute, same as after a move.
+    recomputeMoveRange();
+    return result;
+}
+
+OrderResult BattleScreen::issueDigIn() {
+    if (!model_.selectedUnit) return {false, ""};
+    const int unitIdx = *model_.selectedUnit;
+    if (model_.state.units[size_t(unitIdx)].side != model_.state.currentSide) return {false, ""};
+
+    const OrderResult result = applyDigIn(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_,
+                                          terrFx_, transFx_, weapons_, &undo_);
+    if (!result.ok) {
+        hud_.setMapHint(result.reason);
+        return result;
+    }
+
+    hud_.setUndoEnabled(!undo_.empty());  // orders.h: applyDigIn CLEARS undo_ on success
+    recomputeMoveRange();  // MP just zeroed -> everything shades
+    return result;
+}
+
+void BattleScreen::openRestModal() {
+    if (!model_.selectedUnit) return;
+    const int unitIdx = *model_.selectedUnit;
+    const BattleUnit& unit = model_.state.units[size_t(unitIdx)];
+    if (unit.side != model_.state.currentSide) return;
+
+    pendingResupply_ = PendingResupply::kRest;
+    const WeaponSupplyInfo weapon = weaponSupplyInfo(unit, weapons_);
+    const auto ladder = resupplyLadder(model_.state, unit, model_.set.map, weapon);
+    resupplyModal_ = std::make_unique<ResupplyModal>(model_.state.supplyPool[size_t(unit.side)],
+                                                     "Enter amount to resupply:", ladder);
+    resupplyModal_->setStyle(&resupplyModalStyle_, resupplyModalStyle_.bodyTextInk());
+}
+
 void BattleScreen::handleMapLeftClick(int x, int y) {
     if (!camera_) return;
     const std::optional<HexRef> hex = pixelToHex(*camera_, x, y);
@@ -445,6 +508,9 @@ void BattleScreen::enter(AppContext& ctx) {
     moveRange_.reset();
     moveAnim_.reset();
     hud_.setUndoEnabled(false);
+    // Stage 6 Task 8.5: no resupply modal is open at battle start.
+    resupplyModal_.reset();
+    pendingResupply_ = PendingResupply::kNone;
 
     // Screens invariant: resolve against whatever palette the caller left
     // installed BEFORE the risky loads below, so a failure's showNotice()
@@ -466,6 +532,10 @@ void BattleScreen::enter(AppContext& ctx) {
         // Task 13 fidelity fix: resolved alongside ctx.style, against the
         // same live palette -- see turnModalStyle_'s own citation.
         turnModalStyle_.resolve(ctx.palette.master());
+        // Stage 6 Task 8.5: the resupply modal is wood-styled too, matching
+        // gameplay.md's own captures (`36-resupply-modal.png`) -- same
+        // wood-dialog look the turn-open modal already resolves.
+        resupplyModalStyle_.resolve(ctx.palette.master());
 
         // tileInfo_ is now a member too (Stage 6 Task 8: rules::moveCost/
         // legalMoves need their own resolvable copy independent of
@@ -485,6 +555,9 @@ void BattleScreen::enter(AppContext& ctx) {
         // every nearestIndex-based style resolve() in this codebase follows.
         chrome_ = UnitChromeSet::generate(ctx.palette.master());
         unitTypes_ = loadSpreadTable(ctx.paths.spreadDir() / "UNITTYPE.TXT");
+        // Stage 6 Task 8.5: the supply-pool ladder's own cost source
+        // (rules::weaponSupplyInfo's own citation).
+        weapons_ = loadSpreadTable(ctx.paths.spreadDir() / "WEAPON.TXT");
         renderer_.emplace(tiles_, mods_, sprites_, mapBits_, chrome_, unitTypes_);
 
         camera_.emplace(model_.set.map.info.xsize, model_.set.map.info.ysize);
@@ -592,6 +665,55 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         return;  // the modal swallows every event while open (notice.h)
     }
 
+    // Stage 6 Task 8.5: the supply-ladder modal (rest order or end-turn
+    // bulk pass, pendingResupply_ says which) -- same "swallows every event
+    // while open" contract as turnModal_ above.
+    if (resupplyModal_) {
+        resupplyModal_->handleEvent(ctx, e);
+        if (resupplyModal_->dismissed()) {
+            const bool confirmed = resupplyModal_->confirmed();
+            const SupplyTier tier = resupplyModal_->selectedTier();
+            const PendingResupply pending = pendingResupply_;
+            resupplyModal_.reset();
+            pendingResupply_ = PendingResupply::kNone;
+            if (confirmed && pending == PendingResupply::kRest && model_.selectedUnit) {
+                const int unitIdx = *model_.selectedUnit;
+                const OrderResult r =
+                    applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
+                             transFx_, weapons_, tier, &undo_);
+                if (!r.ok) {
+                    hud_.setMapHint(r.reason);
+                } else {
+                    hud_.setUndoEnabled(!undo_.empty());  // applyRest CLEARS undo_ on success
+                    recomputeMoveRange();                  // MP just zeroed
+                }
+            } else if (confirmed && pending == PendingResupply::kBulk) {
+                endTurnBulkResupply(model_.state, model_.state.currentSide, model_.set.map, weapons_, tier);
+                finishEndTurn(ctx);
+            }
+            // Escape-cancelled: no order applied (rest) / no turn advance
+            // (bulk) -- the player genuinely backed out of the action.
+        }
+        return;
+    }
+
+    // Stage 6 Task 8.5: F = change formation, R = rest/resupply (gameplay.md
+    // §4's own hotkey table -- Z/zoom stays deferred, Stage 5's own art
+    // gap). Bare letter keys arrive as TextChar (main.cpp's own mapKey
+    // citation: only Ctrl/Cmd-modified keys become a dedicated UiKey), so
+    // this is intentionally NOT a KeyDown branch.
+    if (e.type == UiEvent::TextChar) {
+        if (e.ch == 'f' || e.ch == 'F') {
+            issueFormationToggle();
+            return;
+        }
+        if (e.ch == 'r' || e.ch == 'R') {
+            openRestModal();
+            return;
+        }
+        return;
+    }
+
     // Stage 6 Task 7: Cmd/Ctrl-T end-turn accelerator (gameplay.md §11).
     // UiKey::T only ever arrives with Ctrl/Cmd held -- main.cpp's mapKey
     // gates it on the modifier itself, so no modifier re-check is needed
@@ -640,6 +762,21 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
                 hud_.setUndoEnabled(!undo_.empty());
                 recomputeMoveRange();
             }
+            return;
+        }
+        // Stage 6 Task 8.5: ButtonBar1's own trio (battle_hud.h's own
+        // kDigInButtonIndex/kRestButtonIndex/kFormationButtonIndex
+        // citation).
+        if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kDigInButtonIndex)) {
+            issueDigIn();
+            return;
+        }
+        if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kRestButtonIndex)) {
+            openRestModal();
+            return;
+        }
+        if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kFormationButtonIndex)) {
+            issueFormationToggle();
             return;
         }
         if (camera_ && e.rightButton && !hudConsumed) {
@@ -695,7 +832,7 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
 }
 
 void BattleScreen::update(AppContext&, double dtSeconds) {
-    if (turnModal_ || !camera_) return;
+    if (turnModal_ || resupplyModal_ || !camera_) return;
 
     // Stage 6 Task 8: the move-order camera animation, while one is in
     // flight, takes over from edge-scroll for this frame (a player's mouse
@@ -791,6 +928,7 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     if (camera_) hud_.render(ctx, fb, model_, *camera_);
 
     if (turnModal_) turnModal_->render(ctx, fb);
+    if (resupplyModal_) resupplyModal_->render(ctx, fb);
 }
 
 }  // namespace cwg2
