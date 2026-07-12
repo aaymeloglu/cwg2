@@ -56,6 +56,27 @@ hex and aborts the sequence when `g_CombatAborted` (`004ee838`) is set.
 
 ## CR_* rule enum — the full table (Stage 6 Task 3, ANSWERED)
 
+> **SUPERSEDED ON THE LIVE PATH — read "Stage 6 Task 9b: the LIVE combat
+> formula family" first.** Everything below this banner through the "DRL
+> data-plumbing hazard" section is correct, instruction-verified RE of
+> `combat_DoCombatRule`'s CR_* pipeline (`Combat.c`) AND its DRL twin
+> `combat_DrlDoCombatRule` (`combatrl.c`) -- but the Stage 6 Task 10 dig
+> (below, 2026-07-11) and the coordinator's independent cross-check proved
+> that the four LIVE `do_the_combat` wrappers (`0048aba0`/`0048dee0`/
+> `0048e740`/`0048c510`, the only combat entry points a real battle ever
+> reaches) dispatch just six of these CR_* cases (`1`/`2`/`3`/`0x18`/`0x1c`/
+> `0x1d` -- setup/move-up/rear-attack-stub/history/morale-write) and NEVER
+> the casualty/firepower/morale-trigger/retreat-hex steps this table names.
+> The functions THIS table documents (`combat_DrlTakeEffectOfBeingShot`, the
+> four DRL `Fp*` firepower twins, `combat_DrlCheckMoraleForRetreat`,
+> `combat_DrlLeaderDeathCheck`, ...) are real, correctly-RE'd, DRL-prefixed,
+> and completely unreachable from a real attack. This table is preserved
+> below for its RE value (tag `s6-formula-cr-pipeline-port` if you need to
+> reference the pre-supersession port target) but **do not port it as the
+> live casualty engine** -- port the "Stage 6 Task 9b" section instead. See
+> that section's own banner for the live replacement of every mechanic this
+> table's cases describe.
+
 `combat_DoCombatRule`'s `switch(rule)` names every case in its own debug
 string (read directly from `00422210`'s decompiled C — a `switch` with an
 embedded string literal per arm is not a printf-argument-conflation risk,
@@ -1699,3 +1720,469 @@ independent of this finding) — `campaign_ComputeBattleOutcome` is the
 grading consumer, not proven to be that report-text writer itself, but it is
 the strongest live consumer found and it corroborates the same direction as
 everything else in this section.
+
+## Live combat formula family — exact arithmetic (Stage 6 Task 9b, ANSWERED)
+
+The fresh instruction-level pass the "dig" section above asked for. Every
+constant below is read from the raw PE file bytes directly (this task's own
+method, `re/scripts/scratch_dump_doubles.py`-style RVA→file-offset parse,
+uncommitted per convention — the SAME technique Task 9's fix rounds used,
+chosen over the decompiler's own float rendering for the same reason Task 3's
+"double k1" finding established). None of these four functions carries its
+own enter/exit-trace debug string (unlike almost everything else in this
+file) — names below are SHAPE-derived, flagged as such, not leaked strings.
+
+### `FUN_00462700` — live casualty "severity" ratio (named `combat_DrlAttackSeverity`)
+
+Called once per defender from each `do_the_combat` wrapper's post-CR-2 body
+(signature `(shooterUnit, targetUnit, firePower, weaponTypeFlag, altCoverGate)`
+— param order confirmed by call-site correspondence, not a debug string).
+No `rng_RandGame()` call anywhere in this function — the live casualty
+severity is **deterministic** given its inputs.
+
+```
+cover = min(10, state_BuildTerrainEffects(shooter)'s own +0x28 (Prepared) if
+             (param_4==0 && param_5==0 && shooter.dugInFlags!=0) else +0x2c (Natural))
+```
+**A THIRD distinct cover-selection condition** — neither `coverForCasualty`'s
+(`param_3==0 || combatType==10 || !dugIn` → Natural) nor `coverForFirepower`'s
+(`rearAttack || !dugIn` → Natural) gate from Task 9's `formula.{h,cpp}`. This
+function tests its OWN two integer params (`param_4`/`param_5`, both `==0`
+required for Prepared) directly — not `FUN_00427900`'s rear-attack getter,
+not `g_CombatType`. Whatever these two params carry at each of the four
+wrappers' own call sites (both pass literal `0`/`0` at the site read in
+detail, `0048aba0` line ~99) needs a Task-10-time trace of what the CALLER
+computes into them; not chased further this pass (bounded).
+
+```
+weaponIndirect = WEAPON[target].+0x90 == 1                    // gates cover to 0 below
+if weaponIndirect && cover>0: cover = 0
+strengthShooter = FUN_00475180(shooter)                        // organizationStrength badge
+strengthTarget  = FUN_00475180(target)
+X  = firePower - cover*8.0*_DAT_004ea200*firePower              // 8.0=_DAT_004ea210, 0.01=_DAT_004ea200
+                                                                  // -- SAME "cover*8*0.01" numerator
+                                                                  // shape as combat_TakeEffectOfBeingShot's
+                                                                  // Combat.c/DRL-twin casualty formula,
+                                                                  // independently reused here
+denom = 4.0 - (10000.0 - X) * 0.0001 * 3.0                     // _DAT_004ea230/004ea218/004ea220/004ea228
+Xadj = X / denom                                                 // REPLACES the dead formula's numThem*0.4
+```
+Ratio-scale term (`local_20`), the class/weapon-range branch controls only
+WHETHER an extra `*0.75` applies after clamping — the branch CONDITION
+itself (a four-way weapon-range/unit-class comparison, `0048aba0`'s own
+`iVar1`/`iVar2`/`iVar3`/`iVar4` locals) is shape-read but not individually
+walked case-by-case this pass (bounded — the ARITHMETIC inside both arms is
+identical, only the trailing `*0.75` gate differs):
+```
+ratio = strengthTarget / strengthShooter
+scale = (ratio + 2.0) * 0.25                                    // 2.0=_DAT_004ea1c0, 0.25=_DAT_004ea238
+if scale > 3.0: scale = 3.0                                     // 3.0=_DAT_004ea228 (reused)
+if [class/weapon-range branch] && scale > 1.0: scale *= 0.75    // 0.75=_DAT_004ea1f0
+```
+Mounted-context term (`local_10`, default `1.0`), gated on a global supply-
+tier flag (`DAT_004ec18c==3`, not yet independently named):
+```
+if DAT_004ec18c == 3:
+    local_10 = 3000.0 / (strengthShooter * 2.0 + 1000.0)        // 3000.0=_DAT_004ea248, 1000.0=_DAT_004ea240
+```
+Final combination + weapon-type/class multipliers + clamp:
+```
+severity = local_10 * scale * (Xadj * 0.0001)                   // 0.0001 = _DAT_004ea220 reused a 3rd time
+if weaponTypeFlag == 1: severity *= 1.25                        // _DAT_004ea250
+if weaponTypeFlag == 2: severity *= 1.5                         // _DAT_004ea258
+if targetWeaponRange>1 && (targetClass==1 || targetClass==5): severity *= 1.1   // _DAT_004ea260
+if targetClass == 3: severity *= 1.25                           // _DAT_004ea250 reused
+if shooterWeaponRange>1 && targetWeaponRange>1: severity *= 1.5 // _DAT_004ea258 reused
+severity = min(severity, 0.5)                                    // _DAT_004ea268 -- NOT 1.0 like the
+                                                                   // dead engine's pct_casualties clamp
+return severity
+```
+Every constant above independently re-verified via raw PE bytes this task
+(`_DAT_004ea1c0`=2.0, `004ea200`=0.01, `004ea210`=8.0, `004ea218`=10000.0,
+`004ea220`=0.0001, `004ea228`=3.0, `004ea230`=4.0, `004ea238`=0.25,
+`004ea240`=1000.0, `004ea248`=3000.0, `004ea250`=1.25, `004ea258`=1.5,
+`004ea260`=1.1, `004ea268`=0.5, `004ea1f0`=0.75) — a wholly disjoint pool
+from the `004ea080`-`004ea790` cluster Task 3/9 verified for the dead
+CR-pipeline math, confirming the "dig" section's own framing: this is a
+genuinely separate, previously-unRE'd formula, not a variant reading of the
+same constants.
+
+### `FUN_00462a60` — live casualty mutator (named `combat_DrlApplyCasualtySeverity`)
+
+Signature `(unit, severity [passed as a double via two ints], role flag
+(0=defender/else=attacker), *casualtyAccumulator, arrivalHexOrSentinel)`.
+Fully deterministic — no RNG call.
+```
+strength = FUN_00475180(unit)                                    // organizationStrength badge
+menKilled = FUN_00475250(strength * severity)                    // FUN_00475180/00475250 pair,
+                                                                    // roster.h's own citation: ROUND-
+                                                                    // TO-NEAREST (x87 FISTP default)
+if menKilled == 0 && strength > 1: menKilled = 1                 // floor-to-1 only when strength>1,
+                                                                    // NOT strength>0 like effectiveMen()
+*casualtyAccumulator += menKilled
+unit.strength -= menKilled
+if role==defender: g_DefenderCasualties += menKilled
+else:              g_AttackerCasualties += menKilled              // SAME set-1 globals combat.md's
+                                                                    // "Where losses go" section already
+                                                                    // pins -- confirms this write path
+                                                                    // is live bookkeeping, not cosmetic
+killed  = FUN_00475250(menKilled * 0.333333)                      // _DAT_004ea270 -- 1/3, ROUNDED not truncated
+wounded = FUN_00475250(menKilled * 0.666667)                      // _DAT_004ea278 -- 2/3, ROUNDED not truncated
+DAT_007d0f70[unit.side] += killed
+DAT_007d0f78[unit.side] += wounded
+FUN_00494750(unit, menKilled, 0, 4, 0)                            // an org/history-stat side-effect,
+                                                                    // not opened this pass (bounded)
+if arrivalHexOrSentinel==0 || ==99999: FUN_00462b80(...)          // conditional follow-up, not opened
+```
+**Resolves the "dig" section's own open item**: `_DAT_004ea270`=0.333333,
+`_DAT_004ea278`=0.666667 (both raw-PE-verified this task) — the live
+killed/wounded split is a **fixed 1/3-killed, 2/3-wounded ratio**, ROUNDED
+(not the dead engine's 6-way `rng_RandGame()`-randomized 28-33%/67-72%
+split Task 3/9 instruction-verified and ported into
+`applyCasualties`/`kCasualtyK1` etc.). **`DAT_007d0f70`/`DAT_007d0f78` are
+confirmed live** by the "Independent cross-check" section above
+(`campaign_ComputeBattleOutcome`'s own battle-grading read) — these, not
+`_DAT_005e1754`/`005f413c`/`005e1758`/`005f4140`, are the report-feeding
+accumulators a Task 12/13 port needs.
+
+### `FUN_00463df0`/`FUN_00463f20` — live rout/retreat trigger (named `combat_DrlRoutCheck`/`combat_DrlRetreatCheck`)
+
+Own trace strings (`"rout_mod_is"`/`"retreat_mod_is"`/`"rout_constant_is"`/
+`"retreat_constant_is"`/`"attack_number_is"`, high-confidence citation, per
+the "dig" section) confirm the naming direction; neither has its own
+enter/exit debug string, so the FUNCTION names are still shape-derived.
+
+**`FUN_00463df0`** (the simpler pre-check, `(unit, opponent)`; called from a
+"who broke" selection loop before the fuller check below runs) — a pure
+integer/threshold gate, no float formula of its own beyond one ratio compare:
+```
+if unit's own +0x70/+0x74 stat pair hasn't dropped from its "recent" high-water
+   mark by more than the caller-visible amount (iVar4/iVar5 deltas, both
+   clamped to <=0): return 0                                       // no rout
+if (neighborCount(+0x70 field) + ownStat(+0x78) + delta5 + delta4) > 0x59 (89):
+    return 0                                                       // too well-supported to rout
+if unit's own UNITTYPE class NOT in {0xb, 0xc} (naval/fixed classes excluded):
+    if FUN_00475180(opponent) / FUN_004694d0(unit.currentHex) <= _DAT_004ea230 (4.0):
+        return 0
+return 2                                                            // rout triggered
+```
+**`FUN_00463f20`** (the fuller check, `(unit, opponent)`) — class-keyed rout/
+retreat bias table, then a threshold compare against `FUN_00464f70`'s own
+"attack number" (that sub-formula NOT opened this pass — bounded, needed
+before this function ports with full fidelity):
+```
+if any of unit's own +0x74/+0x70/+0x78 stats < 2: return 2          // trivially broken
+class = unit's own UNITTYPE class column
+routMod, retreatMod = (0.1, 0.1) if class==5 else
+                       (0.2, 0.2) if class in {3,6} else
+                       (0.0, -0.1) if class==7 else
+                       (-0.1, -0.2) if class in {9,10} else
+                       (0.0, 0.0)                                   // default
+if opponent.class==3 (cavalry) and class NOT in {2,3,4,6}:          // cavalry-vs-immobile penalty
+    routMod, retreatMod = (-1.0, -0.9)
+if opponent's own weapon range-class < 2 and class==4:               // short-range-vs-class-4 bonus
+    routMod, retreatMod = (0.0, 1.0)
+routConstant    = routMod + 0.85                                    // _DAT_004ea2e0
+retreatConstant = retreatMod + 1.15                                 // _DAT_004ea2e8
+if unit.formation(+0xac)!=2 and unit.supply(+0x9c)<1:                // under-supplied, not "mounted"(2)
+    routConstant += 0.05; retreatConstant += 0.05                   // _DAT_004ea290 (both terms)
+attackNumber = FUN_00464f70(unit, opponent.currentHex, unit.currentHex, 3, 0)   // NOT opened this pass
+if attackNumber >= retreatConstant: return 0                        // strong enough, no retreat
+[further FP-ratio (vs 0.5=_DAT_004ea268) and org/strength-ratio (vs
+ 0.75=_DAT_004ea1f0) threshold checks against attackNumber vs routConstant --
+ shape read, not walked branch-by-branch this pass]
+return 0 | 1 | 2                                                    // tri-state, shape-similar to
+                                                                       // Task 9's moraleOutcome but a
+                                                                       // DIFFERENT function/constants
+```
+Reuses `_DAT_004ea268`(0.5)/`_DAT_004ea1f0`(0.75) from the severity cluster
+above — the same constant POOL, corroborating these four functions as one
+cohesive, previously-unRE'd family rather than four unrelated one-offs.
+
+### `0048c510` vs `0048aba0`/`0048dee0`/`0048e740` — independently verified (Task 9b)
+
+Per this task's own brief ("four do_the_combat wrappers... not yet
+independently re-verified"): `0048c510` read in full this pass (786 lines,
+diffed structurally against `0048aba0`'s 774). Near-identical body — same
+call sequence, same `FUN_00462700`/`FUN_00462a60`/`FUN_00463df0`/`FUN_00463f20`
+pairing, same CR-1/2/0x18/0x1c/0x1d dispatch set — confirming the "dig"
+section's own reading (`0048c510` unconditionally sets `DAT_004ee810=1`
+right after CR 1, `0048aba0` does not) is the ONLY behaviorally-significant
+difference: `0048c510` is the "this IS a rear attack" entry point, `0048aba0`
+the "determine via `FUN_00463840`" entry point. `0048dee0`(256 lines)/
+`0048e740`(520 lines) are shorter (fewer defender-loop variants, per the
+"dig" section's own note) but call the identical `FUN_00462700`/`FUN_00462a60`
+pair with the same argument shape at every site grepped this pass — no
+divergent formula found in any of the four.
+
+### Leader-death and flee — NOT reached from any of the four wrappers (OPEN, Task 9b)
+
+Grepped all four wrapper bodies for `combat_DrlLeaderDeathCheck` (`00492e90`),
+`combat_DrlCheckAndReplaceLeader` (`004931f0`), and any literal reference to
+the leader-table offset pattern (`+0x6c`, the `leaderIdx` field every other
+DRL formula in this file reads) — **zero matches in any of the four wrapper
+bodies**, direct or via the `FUN_00496e00` defender-loop helper (whose own
+13 call sites are now ALL instruction-resolved to rule `0x1d` only, per the
+"Independent cross-check" section above — no leader-death rule number hides
+there either). Leader-death appears to be a FOURTH instance of the same
+"confirmed real, but not on the reachable path" pattern this whole section
+documents — not proven dead (a live oracle session forcing a leader-wound
+event, per Task 15's own session plan, would settle it definitively; this
+pass is static-read only) but no live writer FOUND this pass despite a
+targeted search. Flagged as OPEN, not silently assumed either way. `FLEE`
+mode's own persistent multi-turn state (combat.md's pre-existing "BOUNDED
+DEAD END" pin) was similarly not located among the four wrappers' own
+bodies or their direct callees read this pass — same open-item status,
+not independently advanced.
+
+### `FUN_00498be0` — a SECOND morale-adjacent function, relationship to `FUN_00463df0`/`FUN_00463f20` NOT reconciled (OPEN, Task 9b)
+
+Own debug string `DRL_combat_rule_check_morale_for_...` — the SAME string
+family as `combat_DrlCheckMoraleForRetreat`'s (`00494880`) own trace string,
+yet a DIFFERENT address, called directly by all four `do_the_combat`
+wrappers (unlike `00494880`, which is only CR-8/9-dispatched and therefore
+itself unreached per this section). Reads/writes `g_MoraleCheckResult`,
+`unk_0x9c+0x10..0x13` (a 4-byte outcome-code span already flagged OPEN in
+the Dyntrace 2026-07-11 section), calls `FUN_0048ab80` (a retreat-hex
+resolver, not opened this pass) and, on a "no legal retreat hex" outcome,
+writes the per-side elimination-ish accumulators `DAT_007d0f90`/`DAT_007d0f98`
+(a THIRD accumulator pair, distinct from both the dead engine's set-3
+`_DAT_005f4184`/`88` and the live set-2 replacement `DAT_007d0f70`/`78`
+this section already named) and queues surrender/desertion-flavored combat
+clips (`video_QueueCombatClip(...,7)`/`(...,8)`). This strongly resembles
+the LIVE surrender/desertion/retreat-resolution consolidation point — i.e.
+likely the live replacement for CR 8/9/0xa/0x21/0x23's whole dead-engine
+family, not just morale — but its exact relationship to `FUN_00463df0`/
+`FUN_00463f20` (does it CALL them? consume their return value? run
+independently?) was not traced this pass (`FUN_00498be0`'s own callers —
+`00497760`/`00498990` — were read only for their own debug-string identity,
+not their control flow into this function). Flagged as the single highest-
+value follow-up for whoever next touches `rules/combat.cpp`'s morale/
+retreat/surrender steps.
+
+## Salvage map — what Task 9's `formula.{h,cpp}` port is actually worth (Stage 6 Task 9b)
+
+Reconciles Task 9's fully-instruction-verified port against this section's
+own live-reachability findings, so Task 10 doesn't have to re-derive the
+question "is this pinned function live":
+
+| Task 9 function | Combat.c/DRL-twin addr | Live-reachable from `do_the_combat`? | Salvage verdict |
+|---|---|---|---|
+| `applyCasualties` (casualty formula) | `004231c0`/`00493a80` | **NO** — CR 7/0xc never dispatched | RE value only (dead-engine completeness); Task 10 needs `combat_DrlAttackSeverity`+`combat_DrlApplyCasualtySeverity` instead |
+| `fpInfDefendAndCavalry`/`fpInfAttackAndCavalry`/`fpCavDismountedAttack`/`fpInfCharge` | `004c65a0`+/DRL twins | **NO** — CR 6/0xb never dispatched | RE value only; Task 10 needs `FUN_004654d0` (this file's own "Fire estimate" section machinery, reused for the LIVE attack firepower total, not just the panel estimate) instead — NOT yet ported to `rules/`, NOT yet in `formula_test.cpp` |
+| `moraleCheckValue`/`moraleOutcome` | `004c88c0`/`FUN_00469af0` | **NO** — CR 8/9/`combat_DrlCheckMoraleForRetreat` never dispatched | RE value only; Task 10 needs `combat_DrlRoutCheck`/`combat_DrlRetreatCheck` **+ `combat_DrlResolveRetreatOrDestroy` (`00498be0`) as their consumer — RESOLVED, Task 9b follow-up pass below**: it's called once per unit whose outcome code came back nonzero, resolves the retreat hex via `combat_DrlFindRetreatHex`/`combat_DrlFindRetreatHexSearch` (`0048ab80`/`0048a490`, also resolves the "retreat-hex choice" dead end), and escalates to unit destruction (roster `+0xac` outcome code `5`) when no legal hex exists |
+| `surrenderOrDesertionCheck` | `004c9b70`/`0046a490` | **NO** — CR 10/0x23 never dispatched (twin itself reached only via `FUN_004937e0`/`00493940`, themselves CR-dispatch-only) | RE value only; **CONFIRMED subsumed by `combat_DrlResolveRetreatOrDestroy`'s (`00498be0`) own no-legal-retreat-hex branch** (destroys the unit, tallies `g_BattleDestroyedBySide`/`g_BattleSurrenderedBySide` `007d0f90`/`98`, queues surrender/desertion combat clips) — see the Task 9b follow-up pass below |
+| `leaderDeathChanceWounded`/`leaderDeathRoll`/`leaderWoundAmount` | `00423af0`/`00492e90` | **NO** — CR 0x16/0x17 never dispatched | RE value only; **LIVE REPLACEMENT FOUND (Task 9b follow-up pass below)**: `combat_DrlRollLeaderCasualty` (`00462b80`), called unconditionally from `combat_DrlApplyCasualtySeverity` (`00462a60`) per casualty-causing hit — a wholly different formula/constant pool, not a twin of these three |
+| `coverForCasualty`/`coverForFirepower` | (own citations) | **NO** (both feed the above, equally unreached) — **a THIRD cover-selection condition exists** (`combat_DrlAttackSeverity`'s own `param_4==0 && param_5==0` gate, this section's own finding) | RE value only; Task 10 needs a THIRD cover function, not a reuse of either existing one |
+| `effectiveMen`, `myRandomPercent`, `hasSupply` | n/a (shared helpers) | Partially — `effectiveMen`'s shape (health*strength/100) is NOT what any live function reads (they all use `FUN_00475180`'s organizationStrength badge instead, a DIFFERENT quantity); `myRandomPercent` (`combat_MyRandom`) has NO call site in any of the four wrappers or their direct callees found this pass (the live formulas are RNG-free); `hasSupply`'s own `unit.supply==0` test is reused verbatim by `combat_DrlRoutCheck`'s own `unk_0x9c<1` check (shape match, not a literal call) | Mostly superseded; `hasSupply`'s CONCEPT survives, its exact form doesn't need porting as a separate call |
+
+**Bottom line for Task 10**: none of Task 9's firepower/casualty/morale/
+surrender/leader-death math is on the path a real attack order exercises.
+Keep `formula.{h,cpp}` as-is (it is exact, verified, and valuable RE-
+completeness documentation of the DEAD CR-pipeline twin family — the plan's
+own "port literal where clean" principle doesn't require deleting correct,
+cited work just because a deeper pass found it unreachable) but `rules/
+combat.{h,cpp}`'s `CombatResolver` must be built against THIS section's
+`combat_DrlAttackSeverity`/`combat_DrlApplyCasualtySeverity`/
+`combat_DrlRoutCheck`/`combat_DrlRetreatCheck`/`FUN_004654d0` family instead,
+with `FUN_00498be0`'s exact role and the leader-death live writer (if one
+exists) as the two remaining OPEN items a future RE pass should chase before
+those two specific mechanics are considered portable with Task-9-level
+confidence.
+
+## Stage 6 Task 9b follow-up pass — the two remaining OPEN items, RESOLVED
+
+A second instruction-level pass over the two items the section above left
+open (`combat_DrlResolveRetreatOrDestroy`'s exact role, and whether a live
+leader-death writer exists), plus the wrapper dispatch key and the
+`combat_DrlEffectiveStrength`/`organizationStrength` cross-check the
+original Task 9b brief also asked for. Method unchanged: raw PE-file byte
+reads for every constant (`re/scripts/`-adjacent scratch parser, uncommitted
+per convention, RVA→file-offset via the actual PE section table — NOT
+Ghidra's in-memory read, which the "double `k1`" precedent already proved
+unreliable here), cross-checked against raw disassembly (`objdump -d -M
+intel`) at every point the decompile's own argument count looked suspicious
+(a running pattern across this whole family — see below).
+
+### Leader death — LIVE writer FOUND: `combat_DrlRollLeaderCasualty` (`00462b80`)
+
+The prior pass's grep (for `combat_DrlLeaderDeathCheck`/
+`combat_DrlCheckAndReplaceLeader`/the roster `leaderIdx +0x6c` field pattern)
+came back empty because the live mechanism doesn't reuse ANY of those
+names or that field — it's a wholly separate function, called directly
+from `combat_DrlApplyCasualtySeverity` (`00462a60`) on every casualty-
+causing hit (`if (arrivalHexOrSentinel==0 || ==99999): combat_DrlRollLeaderCasualty(...)`,
+the call the prior pass flagged as "not opened this pass"). Raw-disasm-
+verified (`00462b80`-`00462c49`, every constant cross-checked against the
+raw PE bytes):
+
+```
+strength = combat_DrlEffectiveStrength(unit)
+pctWound = ((strength*3.0 + 1500.0) * (1.0/6000.0) * severity)   // 3.0=_DAT_004ea228 (reused
+                                                                    // from the severity cluster),
+                                                                    // 1500.0=_DAT_004ea280,
+                                                                    // 1/6000≈_DAT_004ea288
+if rearAttack: pctWound += 0.05                                   // _DAT_004ea290 (reused)
+if defender.UNITTYPE class == 4: pctWound *= 0.5                  // _DAT_004ea268 (reused, the
+                                                                    //  severity cap constant)
+pctWound = round(pctWound * 100.0)                                 // _DAT_004ea298
+if rng_RandCrt() % 100 < pctWound || DAT_00519e90 (force-wound debug flag) != 0:
+    leader = g_LeaderTable[unit.leaderIdx]                         // stride 0xa0, NOT the roster's
+                                                                    //  own +0x6c leaderIdx field space
+    leader.health -= rng_RandCrt() % 0x82                          // +0x78, clamped to >=0
+    if leader.health == 0: g_BattleLeadersKilledBySide[unit.side]++
+    else:                  g_BattleLeadersWoundedBySide[unit.side]++
+    combat_DrlLeaderHealthBandCheck(unit, leaderIdx)                // DRL/live twin of
+                                                                       // combat_CheckForAndReplaceLeader
+                                                                       // (00423ee0) -- SAME three health
+                                                                       // bands (dead/badly-wounded-forced/
+                                                                       // confirm-modal/no-effect), own
+                                                                       // message globals, no separate
+                                                                       // casualty-counter write (already
+                                                                       // done above)
+    if a replacement is due: combat_DrlSelectAndReplaceLeader(unit, leaderIdx)  // tiered candidate
+                                                                                   // search, terminates in
+                                                                                   // FUN_00463600 (apply)
+```
+`rng_RandCrt()` (raw disasm confirms `call 0x4df000`) is a DIFFERENT RNG
+than `rng_RandGame()` (`00486aa0`) the dead pipeline's own leader-death
+roll uses — worth flagging for Task 10's RNG-seam design (`Rng` interface
+citation in `rules/rng.h`) since it means leader-wound rolls consume a
+DIFFERENT stream than casualty-split rolls in the original engine (though
+the live casualty split itself turned out to be RNG-free, per the section
+above — so in practice only ONE live RNG stream matters for combat:
+leader-wound rolls via `rng_RandCrt`). **Verdict: leader death/wound IS
+live, fully pinned, ready to port** — not the dead pipeline's
+`leaderDeathChanceWounded`/`leaderDeathRoll`/`leaderWoundAmount` at all,
+a completely disjoint formula and constant pool.
+
+### `combat_DrlResolveRetreatOrDestroy` (`00498be0`) — role RESOLVED, and it also answers the retreat-hex dead end
+
+Read directly (raw disasm not needed — straight-line, no signature
+ambiguity). It shares its enter-trace debug string with the DEAD
+`combat_DrlCheckMoraleForRetreat` (`00494880`) but is a genuinely separate,
+live-reachable function at a different address (own citation above). Every
+`do_the_combat` wrapper calls it once per unit whose `combat_DrlRoutCheck`/
+`combat_DrlRetreatCheck` outcome code came back nonzero, passing that
+tri-state value in as its third argument (mirrored into `g_MoraleCheckResult`,
+already-pinned):
+
+```
+hex = combat_DrlFindRetreatHex(unit, fromHex, attackFromHex, sideFlag)  // 0048ab80, see below
+trapped = (hex == unit.currentHex) || (hex == attackFromHex && sideFlag==0)
+if not trapped:
+    if outcome == RETREAT (1):
+        pay a supply cost via combat_DrlUpdateSupplyPools (a retreat-count-keyed
+            amount, capped after the 2nd retreat this battle -- roster's own
+            4-byte retreat-count field at unk_0x9c+0)
+        if hex != unit.currentHex:
+            queue a retreat combat clip; clear fired/interrupt flags;
+            clear the unit's 6-byte attacked-from-direction log (unk_0x9c+8..+0xd,
+                the SAME log combat_DrlCheckRearAttack writes -- retreating
+                resets facing history)
+            MOVE the unit to hex (FUN_0044d710)
+    # outcome==ROUT(2) with a legal hex found: only the abort-mid-resolution
+    # bookkeeping (DAT_00519e48=2) runs, no move -- not fully walked this pass
+else:
+    # TRAPPED: no legal retreat hex exists -- escalate to destruction
+    roster.+0xac outcome code forced to 5 (a FOURTH state beyond the 0/1/2
+        combat_DrlRoutCheck/RetreatCheck tri-state -- "destroyed", not
+        "routed")
+    tally g_BattleDestroyedBySide[side] += unit.strength     // one message branch
+      OR g_BattleSurrenderedBySide[side] += unit.strength    // the other (branch selector:
+                                                                 an occupancy check on the
+                                                                 attack-from hex, not fully
+                                                                 characterized which real-world
+                                                                 condition selects which -- bounded)
+    combat_DrlUpdateSupplyPools(...); queue two combat clips (unit-destroyed +
+        opposite-side surrender/desertion flavor); remove the unit from the board
+```
+
+**This single function is the live replacement for the ENTIRE dead
+`surrenderOrDesertionCheck`/CR-0xa/0x21/0x23 family** the salvage map above
+already suspected — confirmed this pass, not just hypothesized.
+
+**Retreat-hex choice, RESOLVED**: `combat_DrlFindRetreatHex` (`0048ab80`) is
+a trivial forwarder to `combat_DrlFindRetreatHexSearch` (`0048a490`, own
+citation), a genuine recursive search: examine the 5 hex directions other
+than the one facing the attacker (same opposite-direction table idiom as
+`combat_DrlCheckRearAttack`), first legal EMPTY hex wins immediately
+(`FUN_004dca30`, a move-legality/ZOC gate, not opened this pass — bounded);
+a hex occupied by a FRIENDLY unit is queued as a fallback root for a
+recursive re-search one ring further out, up to a 10-ring budget (letting a
+unit retreat "through" a friendly-held hex); returns "no hex" only when that
+whole budget is exhausted. Not a single-hex geometric pick — a small
+flood-fill. Good enough to port with high confidence; the exact tie-break
+order among the 5 candidate directions is shape-read, not individually
+walked arm-by-arm this pass (bounded, low-risk — ties are rare on a real
+board).
+
+### The four wrappers' dispatch key — RESOLVED: weapon range-class, NOT `g_CombatType`
+
+`g_CombatType` (`004ee800`) is referenced by **zero** of the four live
+wrappers (grepped all four bodies directly) — it plays NO role in which
+wrapper runs. The REAL dispatch key, traced end to end from
+`input_HandleAttackClick` (`00416c10`) through `input_BuildAttackCommand`
+(`0044c0f0`) into `input_ApplyAttackCommand` (`0044d2b0`): the attacking
+unit's weapon range-class column (`g_WeaponTable[+0x8c]`, the SAME column
+`combat_DrlAttackSeverity`/`combat_DrlCheckRearAttack` read internally).
+`input_HandleAttackClick` reads it once and picks the order's attack-
+subtype field accordingly: `>1` (long-range) → subtype `0` →
+`0048e740`; `==1` → subtype `1` → `0048dee0`; `==0` (true melee) →
+subtype `2` or `3` → `0048aba0` (sub-choice on `DAT_004f4924`, a flag not
+independently named this pass), after any needed pre-move
+(`input_BuildMoveCommand`, when the path length exceeds 2 steps). `0048c510`
+is reached ONLY via `0048aba0`'s own internal `combat_DrlCheckRearAttack`
+redirect, never directly from `input_ApplyAttackCommand`. Subtype `3`
+additionally carries a side-indexed VP/morale delta (`strength*arg/-5`,
+already cited in av.tsv) — the "surrender" sub-type, gated by the same
+`DAT_004f4924` flag `input_HandleAttackClick` sets. `g_CombatType` itself
+is written and read extensively elsewhere (menu/HUD combat-type display,
+the dead `combat_DoTheCombat`/`combat_DoCombatRule` pair) but is confirmed
+dead specifically for live wrapper selection.
+
+### `combat_DrlEffectiveStrength` (`00475180`) IS `gamedata::organizationStrength` — exact match confirmed
+
+Resolves the salvage-map table's own "`effectiveMen`... NOT what any live
+function reads... `organizationStrength` BADGE" note precisely: raw disasm
+of `combat_DrlEffectiveStrength` confirms it reads TWO roster fields
+(`+0x70`/`+0x74`, both a 0-100 "fatigue"-shaped stat) through
+`f(x) = ((100-x)*0.25 + x) * 0.01`, multiplies `f(stat7)*f(stat8)*strength`,
+and rounds via `combat_DrlRoundToInt`. `engine/src/gamedata/roster.cpp`'s
+existing `organizationStrength(stat7, stat8, origMen)` — `f(x) = (x +
+(100-x)*0.25) * 0.01`, `round(f(stat7)*f(stat8)*origMen)` — is the
+IDENTICAL formula (commutative rewrite of `f`), same constants (`100.0`/
+`0.25`/`0.01`, all raw-PE-verified this pass at `_DAT_004ea3d0`/`3d8`/`3e0`),
+same floor-to-1 clamp, and — new this pass — the SAME rounding behavior:
+`combat_DrlRoundToInt` (`00475250`) is round-half-away-from-zero (raw disasm
+`00475250`-`004752a0`: add/subtract a `0.5` bias — `_DAT_004ea3f0`, also
+raw-PE-verified — before truncating via the shared `004df1c8` helper),
+matching `std::lround`. **This is a genuine, confirmed, zero-risk salvage**:
+Task 10 can call the ALREADY-PORTED `organizationStrength()` directly
+everywhere this section's pseudocode writes `combat_DrlEffectiveStrength(...)`
+— no new port work needed for this piece. (Distinct from `effectiveMen()`,
+also already ported and also real, just for a different, simpler
+"health*strength/100" quantity nothing in this live family reads.)
+
+### One un-widened thread: the cover-gate's `param_4`/`param_5` identity
+
+`combat_DrlAttackSeverity`'s cover-selection gate (`param_4==0 && param_5==0`
+required for Prepared cover, per this section's own citation above) was
+re-checked against a wrapper call site this pass and the two readings don't
+fully agree: `0048aba0`'s FIRST per-defender casualty call (the main
+attacker-fires round, grepped directly this pass) passes a single visible
+trailing literal `1`, not two `0`/`0` literals — `combat_DrlAttackSeverity
+(DAT_00519e38, piVar10[-0xc], iVar8, piVar10[-6], 1)`. The SECOND
+per-defender loop (the return-fire round, same wrapper) passes no visible
+trailing literal at all (elided/defaulted). Both readings agree the trailing
+flag(s) differ between the main-attack and return-fire rounds — consistent
+with SOME role-based cover gate — but which exact literal lands in which of
+the two params, and whether the decompiler's variable 4-vs-5-arg call sites
+reflect a REAL fixed-arity function or (as with `combat_DrlApplyCasualtySeverity`'s
+own `param_7` surprise, this file's running theme) an elided register
+argument, is NOT resolved with confidence this pass. **STOP-and-report**:
+a raw-disasm pass over 2-3 of `combat_DrlAttackSeverity`'s own call sites
+(not just the function body, already disasm-verified) is needed before
+Task 10 treats the exact Prepared-vs-Natural condition as pinned to the
+same confidence as the rest of this family — bounded, flagged rather than
+guessed.
