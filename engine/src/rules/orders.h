@@ -208,4 +208,18 @@ struct BulkResupplyResult {
 BulkResupplyResult endTurnBulkResupply(BattleState& state, int side, const ScenarioMap& map,
                                        const SpreadTable& weapons, SupplyTier chosenTier);
 
+// The bulk modal's own ladder preview (gameplay.md §6's `48-…png`: ONE set
+// of five rung numbers covering "all units that did not move this turn",
+// not a per-unit preview -- unlike the per-unit rest modal, gameplay.md
+// never named which specific unit's numbers the bulk modal shows, and the
+// exact original aggregation rule was not isolated this pass (same
+// "bounded dead end" as endTurnBulkResupply's own loop). This port's own
+// reading: SUM each eligible unit's own per-tier cost -- "Full Supply -
+// 200" previews as "what the whole side would spend choosing Full for
+// everyone" -- a defensible, cited interim rather than an arbitrary single-
+// unit sample. `newSupply` in the returned options is meaningless for an
+// aggregate (no single unit) and left at 0.
+std::array<SupplyTierOption, 5> aggregateResupplyLadder(const BattleState& state, int side,
+                                                         const ScenarioMap& map, const SpreadTable& weapons);
+
 }  // namespace cwg2

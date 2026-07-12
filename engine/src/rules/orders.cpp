@@ -280,4 +280,25 @@ BulkResupplyResult endTurnBulkResupply(BattleState& state, int side, const Scena
     return result;
 }
 
+std::array<SupplyTierOption, 5> aggregateResupplyLadder(const BattleState& state, int side,
+                                                         const ScenarioMap& map, const SpreadTable& weapons) {
+    std::array<SupplyTierOption, 5> totals = {
+        SupplyTierOption{SupplyTier::kOver, 0, 0, false},
+        SupplyTierOption{SupplyTier::kFull, 0, 0, true},
+        SupplyTierOption{SupplyTier::kHalf, 0, 0, true},
+        SupplyTierOption{SupplyTier::kQrtr, 0, 0, true},
+        SupplyTierOption{SupplyTier::kNo, 0, 0, true},
+    };
+    bool anyAtCapacity = false;  // Over previews available iff AT LEAST ONE eligible unit is at capacity
+    for (const BattleUnit& unit : state.units) {
+        if (unit.side != side || unit.movedThisHalf) continue;
+        const WeaponSupplyInfo weapon = weaponSupplyInfo(unit, weapons);
+        if (unit.supply >= weapon.fullSupply) anyAtCapacity = true;
+        const auto ladder = resupplyLadder(state, unit, map, weapon);
+        for (size_t i = 0; i < totals.size(); ++i) totals[i].cost += ladder[i].cost;
+    }
+    totals[0].available = anyAtCapacity;
+    return totals;
+}
+
 }  // namespace cwg2

@@ -485,3 +485,27 @@ TEST_CASE("endTurnBulkResupply skips (not aborts) a unit the remaining pool can'
     CHECK(st.units[1].supply == 0);
     CHECK(st.supplyPool[0] == 1);  // untouched -- nothing affordable was applied
 }
+
+TEST_CASE("aggregateResupplyLadder sums each eligible unit's own per-tier cost, "
+         "excludes moved units and the other side") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(1000, 0, 0, 9001, 501, /*supply=*/0),   // eligible
+            makeUnit(1001, 0, 1, 9001, 501, /*supply=*/0),   // moved -- excluded
+            makeUnit(2000, 1, 2, 9001, 501, /*supply=*/0),   // other side -- excluded
+        },
+        unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[1].movedThisHalf = true;
+
+    const auto single = resupplyLadder(st, st.units[0], map, weaponSupplyInfo(st.units[0], weapons));
+    const auto agg = aggregateResupplyLadder(st, /*side=*/0, map, weapons);
+    // Exactly one eligible Confederate unit -- the aggregate equals that
+    // one unit's own ladder, not a sum over the ineligible/other-side units.
+    CHECK(agg[1].cost == single[1].cost);
+    CHECK(agg[2].cost == single[2].cost);
+}
