@@ -1,0 +1,182 @@
+#include "shell/screens/battle_screen_input.h"
+
+#include <algorithm>
+
+namespace cwg2 {
+
+void BattleScreenInput::handleMapRightClick(int x, int y) {
+    if (!camera_) return;
+    const std::optional<HexRef> hex = pixelToHex(*camera_, x, y);
+    // A negative col/row is one of pixelToHex's virtual edge-softening cells
+    // (hex_geometry.h) -- "no real hex", never selectable.
+    if (!hex || hex->col < 0 || hex->row < 0) return;
+
+    const std::vector<int>& occupants = model_.state.unitsAt(hex->col * 100 + hex->row);
+    if (occupants.empty()) return;  // battlefield.md: empty hex does NOT clear selection
+
+    // Repeat right-click on a stack cycles to the occupant AFTER the current
+    // selection (wrapping); any other click (nothing selected yet, or the
+    // current selection isn't one of this hex's occupants) selects the
+    // hex's first occupant.
+    size_t nextIdx = 0;
+    if (model_.selectedUnit) {
+        const auto it = std::find(occupants.begin(), occupants.end(), *model_.selectedUnit);
+        if (it != occupants.end())
+            nextIdx = (static_cast<size_t>(it - occupants.begin()) + 1) % occupants.size();
+    }
+    model_.selectedUnit = occupants[nextIdx];
+    hud_.noteSelection(model_.state.units[size_t(*model_.selectedUnit)].side, *model_.selectedUnit);
+    recomputeMoveRange();  // Stage 6 Task 8: new selection -> new shading
+}
+
+void BattleScreenInput::recomputeMoveRange() {
+    if (model_.selectedUnit &&
+        model_.state.units[size_t(*model_.selectedUnit)].side == model_.state.currentSide) {
+        moveRange_ = legalMoves(model_.state, *model_.selectedUnit, unitTypes_, model_.set.map, tileInfo_,
+                                terrFx_, transFx_);
+    } else {
+        moveRange_.reset();
+    }
+}
+
+OrderResult BattleScreenInput::issueMoveOrder(int toHexId) {
+    if (!model_.selectedUnit) return {false, ""};
+    const int unitIdx = *model_.selectedUnit;
+    const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
+    // Orders can only be issued for the side whose half is live (same
+    // currentSide framing as handleMapRightClick/mapHint's own citations).
+    if (sel.side != model_.state.currentSide) return {false, ""};
+
+    // A hex occupied by the enemy is an ATTACK target, not a move
+    // destination (Task 10's own left-click path, orders.md/this task's own
+    // brief: "enemy-occupied hexes NOT enterable as moves") -- left
+    // completely inert here rather than attempted and rejected.
+    const std::vector<int>& occupants = model_.state.unitsAt(toHexId);
+    if (!occupants.empty() && model_.state.units[size_t(occupants[0])].side != model_.state.currentSide)
+        return {false, ""};
+
+    // Captured BEFORE executeMove (which itself calls computeMovePath again
+    // internally) so the animation has the exact path actually walked even
+    // though executeMove's own state mutation is immediate -- gameplay.md
+    // §1's "NO preview... commits immediately", the animation is a purely
+    // cosmetic replay of an already-committed order, not a deferred/queued
+    // one.
+    const std::vector<int> path = computeMovePath(model_.state, unitIdx, unitTypes_, model_.set.map,
+                                                  tileInfo_, terrFx_, transFx_, toHexId);
+
+    const OrderResult result = executeMove(model_.state, unitIdx, toHexId, unitTypes_, model_.set.map,
+                                           tileInfo_, terrFx_, transFx_, &undo_);
+    if (!result.ok) {
+        // orders.md "Legality": state_ValidateMoveOrder plays the "No, sir"
+        // rejection voice on ANY failure. No SFX plumbing exists in this
+        // port yet (movement.cpp's own executeMove citation covers the
+        // research) -- silent, message-strip text only.
+        //
+        // DEFERRED, not silently dropped: orders.md's own "Exception" (§3
+        // Legality) -- on the no-path-found branch specifically, a ranged
+        // unit (equipped weapon range column >1) in formation state 1 gets
+        // a MODAL (FUN_00483e50) instead of the plain rejection voice. This
+        // port doesn't distinguish it: movement.cpp's rules layer has no
+        // WEAPON.TXT plumbing (out of Task 8's own scope -- weapon range is
+        // a combat-lane concept, Task 9/10's), and both this port's
+        // rejection paths currently degrade to the SAME "silent + message
+        // hint" outcome anyway (no SFX infra either way), so the visible
+        // difference this exception is really about doesn't exist here
+        // yet. Left for whoever wires WEAPON.TXT range into rules/ (Task 9
+        // or a fidelity pass) to add the modal branch; the exact modal
+        // wording is itself unresolved in the RE notes (orders.md: "not
+        // decoded text").
+        hud_.setMapHint(result.reason.empty() ? "No, sir" : result.reason);
+        return result;
+    }
+
+    hud_.setUndoEnabled(!undo_.empty());
+    recomputeMoveRange();  // Stage 6 Task 8: MP just spent -> shading shrinks
+    if (!path.empty()) moveAnim_ = MoveAnimation{path, 0, 0.0};
+    return result;
+}
+
+OrderResult BattleScreenInput::issueFormationToggle() {
+    if (!model_.selectedUnit) return {false, ""};
+    const int unitIdx = *model_.selectedUnit;
+    if (model_.state.units[size_t(unitIdx)].side != model_.state.currentSide) return {false, ""};
+
+    const OrderResult result = applyFormationToggle(model_.state, unitIdx, unitTypes_, model_.set.map,
+                                                     tileInfo_, terrFx_, transFx_, &undo_);
+    if (!result.ok) {
+        hud_.setMapHint(result.reason);
+        return result;
+    }
+
+    hud_.setUndoEnabled(!undo_.empty());
+    // orders.md §3b: formation shifts the terrain-cost table's own lookup
+    // axis -- the shading overlay must recompute, same as after a move.
+    recomputeMoveRange();
+    return result;
+}
+
+OrderResult BattleScreenInput::issueDigIn() {
+    if (!model_.selectedUnit) return {false, ""};
+    const int unitIdx = *model_.selectedUnit;
+    if (model_.state.units[size_t(unitIdx)].side != model_.state.currentSide) return {false, ""};
+
+    const OrderResult result = applyDigIn(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_,
+                                          terrFx_, transFx_, weapons_, &undo_);
+    if (!result.ok) {
+        hud_.setMapHint(result.reason);
+        return result;
+    }
+
+    hud_.setUndoEnabled(!undo_.empty());  // orders.h: applyDigIn CLEARS undo_ on success
+    recomputeMoveRange();  // MP just zeroed -> everything shades
+    return result;
+}
+
+std::optional<BattleScreenInput::RestModalRequest> BattleScreenInput::prepareRestModal() const {
+    if (!model_.selectedUnit) return std::nullopt;
+    const int unitIdx = *model_.selectedUnit;
+    const BattleUnit& unit = model_.state.units[size_t(unitIdx)];
+    if (unit.side != model_.state.currentSide) return std::nullopt;
+
+    const WeaponSupplyInfo weapon = weaponSupplyInfo(unit, weapons_);
+    const auto ladder = resupplyLadder(model_.state, unit, model_.set.map, weapon);
+    return RestModalRequest{model_.state.supplyPool[size_t(unit.side)], ladder};
+}
+
+void BattleScreenInput::handleMapLeftClick(int x, int y) {
+    if (!camera_) return;
+    const std::optional<HexRef> hex = pixelToHex(*camera_, x, y);
+    if (!hex || hex->col < 0 || hex->row < 0) return;
+    issueMoveOrder(hex->col * 100 + hex->row);
+}
+
+std::string BattleScreenInput::mapHint(int x, int y) const {
+    if (!camera_) return "";
+    const std::optional<HexRef> hex = pixelToHex(*camera_, x, y);
+    if (!hex || hex->col < 0 || hex->row < 0) return "";
+
+    const std::vector<int>& occupants = model_.state.unitsAt(hex->col * 100 + hex->row);
+    if (occupants.empty()) {
+        // battlefield.md only captured "LC - Move..." with a FRIENDLY unit
+        // currently selected; open ground with nothing (or an enemy)
+        // selected has no captured string, so it stays blank. "Friendly"
+        // means model_.state.currentSide (Stage 6 Task 7: orders can only
+        // be issued for the side whose half is live, not the human's
+        // originally-picked army -- same currentSide fix as
+        // BattleScreen::centerCameraOnFirstPlayerUnit's own citation).
+        if (model_.selectedUnit) {
+            const BattleUnit& sel = model_.state.units[size_t(*model_.selectedUnit)];
+            if (sel.side == model_.state.currentSide) return "LC - Move selected unit to this location";
+        }
+        return "";
+    }
+
+    // A hex's occupants are always the same side (opposing units can't share
+    // a hex in this game) -- the first occupant's side speaks for the stack.
+    if (model_.state.units[size_t(occupants[0])].side != model_.state.currentSide)
+        return "LC Attack unit, RC Select unit";
+    if (occupants.size() > 1) return "LC for Data, RC Select stacked unit";
+    return "";  // own single, unstacked unit: no verbatim hint was captured
+}
+
+}  // namespace cwg2

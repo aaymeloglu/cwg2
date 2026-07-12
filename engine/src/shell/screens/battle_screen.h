@@ -25,6 +25,7 @@
 #include "shell/resupply_modal.h"
 #include "shell/screen.h"
 #include "shell/screens/battle_hud.h"
+#include "shell/screens/battle_screen_input.h"
 #include "ui/wood_style.h"
 
 namespace cwg2 {
@@ -83,16 +84,17 @@ public:
     Camera* devCamera() { return camera_ ? &*camera_ : nullptr; }
     // Stage 6 Task 8 dev/debug seam, same class of flag as --scroll/
     // --end-turn: drives the SAME order path handleMapLeftClick uses
-    // (issueMoveOrder), by hex (col,row) rather than a pixel click, so
-    // main.cpp's --move col,row can self-verify a move's before/after state
-    // headlessly. Returns the OrderResult so the caller (or a test) can
-    // assert on rejection too.
-    OrderResult devIssueMove(int toCol, int toRow) { return issueMoveOrder(toCol * 100 + toRow); }
+    // (issueMoveOrder, now on BattleScreenInput per Task 10 Step 0's
+    // extraction), by hex (col,row) rather than a pixel click, so main.cpp's
+    // --move col,row can self-verify a move's before/after state headlessly.
+    // Returns the OrderResult so the caller (or a test) can assert on
+    // rejection too.
+    OrderResult devIssueMove(int toCol, int toRow) { return input_.issueMoveOrder(toCol * 100 + toRow); }
     bool moveAnimating() const { return moveAnim_.has_value(); }
     bool undoEmpty() const { return undo_.empty(); }
     // Stage 6 Task 8.5 dev/test seams, same class of flag as devIssueMove.
-    OrderResult devIssueFormationToggle() { return issueFormationToggle(); }
-    OrderResult devIssueDigIn() { return issueDigIn(); }
+    OrderResult devIssueFormationToggle() { return input_.issueFormationToggle(); }
+    OrderResult devIssueDigIn() { return input_.issueDigIn(); }
     void devOpenRestModal() { openRestModal(); }
     // Selects `hexId`'s first occupant directly (bypassing pixelToHex) --
     // main.cpp's --select dev flag has hex coordinates, not screen pixels,
@@ -104,7 +106,7 @@ public:
         if (occ.empty()) return false;
         model_.selectedUnit = occ[0];
         hud_.noteSelection(model_.state.units[size_t(occ[0])].side, occ[0]);
-        recomputeMoveRange();
+        input_.recomputeMoveRange();
         return true;
     }
     bool resupplyModalOpen() const { return resupplyModal_ != nullptr; }
@@ -186,58 +188,14 @@ private:
     // message is an arrival one rather than the cached handover text.
     void openNextModal();
 
-    // Task 12 (battlefield.md "Selection model"): right MouseDown -> hex hit-
-    // test -> occupant selection, cycling the stack on a repeat right-click.
-    // No-op on an empty hex (does NOT clear the current selection) and on a
-    // pixelToHex() virtual/off-map result (col or row < 0 -- hex_geometry.h).
-    void handleMapRightClick(int x, int y);
-    // Stage 6 Task 8: left MouseDown on the map -- the order gesture.
-    // Resolves the pixel to a hex and delegates to issueMoveOrder (shared
-    // with the devIssueMove test/dev seam, above).
-    void handleMapLeftClick(int x, int y);
-    // The move order itself, hex-id addressed (handleMapLeftClick's own
-    // pixel->hex resolution, and devIssueMove, both call this). No-op
-    // unless a unit of the CURRENT side is selected (orders can only be
-    // issued for the acting side, matching handleMapRightClick's own
-    // model.state.currentSide framing) -- returns a synthetic rejection in
-    // that case. A click on an occupied-by-the-ENEMY hex is left inert
-    // (attack gesture, Task 10's own left-click path -- not wired here)
-    // rather than attempted as a move. Otherwise calls
-    // rules::computeMovePath (for the animation) + rules::executeMove (the
-    // actual order, NO preview/confirm -- gameplay.md §1's "commits
-    // immediately"); on success starts moveAnim_, recomputes moveRange_ and
-    // the undo button's enabled state; on rejection sets the message-strip
-    // hint from OrderResult::reason (silent -- no "No, sir" voice asset:
-    // this port has no one-shot SFX player anywhere yet, movement.cpp's own
-    // executeMove citation covers the research).
-    OrderResult issueMoveOrder(int toHexId);
-
-    // Stage 6 Task 8.5: buttons 1-3 (dig-in/rest/formations) + the F/R
-    // hotkeys. No-op (synthetic rejection) unless a unit of the CURRENT
-    // side is selected, same gate issueMoveOrder's own citation documents.
-    //
-    // Formation ('F' hotkey, button index BattleHud::kFormationButtonIndex):
-    // immediate, no modal (rules::applyFormationToggle's own MP-cost gate is
-    // the only legality check) -- undoable, so this pushes onto `undo_`
-    // like a move; recomputes moveRange_ (orders.md §3b: formation shifts
-    // the terrain-cost table) and the undo button's enabled state.
-    OrderResult issueFormationToggle();
-    // Dig-in (button index BattleHud::kDigInButtonIndex): immediate, no
-    // modal (gameplay.md §4: no ladder shown for dig-in, unlike rest) --
-    // CLEARS undo_ on success (orders.h's own citation), recomputes
-    // moveRange_ (MP just zeroed).
-    OrderResult issueDigIn();
-    // Rest ('R' hotkey, button index BattleHud::kRestButtonIndex): opens
-    // resupplyModal_ with the selected unit's own resupplyLadder() preview
-    // (pendingResupply_ = kRest) -- the actual rules::applyRest call happens
-    // in handleEvent's resupplyModal_ dismiss branch, once the player picks
-    // a tier and confirms. No-op (no modal opened) if no own-side unit is
-    // selected.
+    // Stage 6 Task 8.5: the actual modal-BUILDING half of the rest order --
+    // input_.prepareRestModal() (Task 10 Step 0's extraction) validates the
+    // selection and computes the pool/ladder; this wrapper turns that into
+    // the shared ResupplyModal widget (resupplyModal_/resupplyModalStyle_/
+    // pendingResupply_ stay BattleScreen-owned since endTurn()'s own bulk-
+    // resupply path builds the SAME widget type). No-op (no modal opened) if
+    // prepareRestModal() returns nullopt (no own-side unit selected).
     void openRestModal();
-    // The message-strip hint for hovering (x,y) on the map, per
-    // battlefield.md's verbatim table -- "" for contexts the oracle never
-    // captured a string for (e.g. hovering your own single, unstacked unit).
-    std::string mapHint(int x, int y) const;
     // Sword over the map, hand over HUD chrome -- battlefield.md "Scrolling &
     // cursor". Takes the caller's already-computed hudConsumed (hud_.
     // handleEvent's own bottomBarRect()/minimap-rect containment check,
@@ -245,17 +203,6 @@ private:
     // here -- one source of truth for "is (x,y) HUD chrome", not two.
     void updateCursor(AppContext&, bool overChrome) const;
 
-    // Stage 6 Task 8: recomputes moveRange_ from rules::legalMoves for
-    // model_.selectedUnit, or clears it to nullopt when nothing's selected
-    // OR the selection belongs to the side that ISN'T currently acting
-    // (gameplay.md §1/§12: "shading follows the selected unit of the
-    // CURRENT side" -- hotseat never shades for the other side). Called
-    // after every selection change (right-click, auto-select at half
-    // start) and after every successful move/undo -- the plan's own
-    // "recompute on selection change and after each move" caching
-    // directive; render() just reads the cached result, never recomputes
-    // it itself.
-    void recomputeMoveRange();
     // Recenters the camera on `hexId` (the same FUN_004b7660-equivalent
     // formula centerCameraOnFirstPlayerUnit already uses) iff `hexId` falls
     // outside the camera's current visible window -- orders.md's own
@@ -306,27 +253,30 @@ private:
     // Stage 6 Task 8: this task's own mutation/order-tracking state.
     // UndoStack -- Andy-approved multi-level deviation (movement.h's own
     // citation); owned here (the UI layer), not BattleState, per Task 8's
-    // brief. moveRange_ -- the cached rules::legalMoves() result for
-    // whichever unit is selected on the CURRENT side, nullopt when no such
-    // selection exists (recomputeMoveRange's own citation); render() reads
-    // this directly, never recomputes. moveAnim_ -- the camera-panning
-    // "hex-by-hex move animation" state (update(dt) drives it, see that
-    // method's own citation on why the UNIT sprite itself doesn't visually
-    // slide -- a documented simplification, not a fidelity gap this port
-    // silently dropped).
+    // brief. moveAnim_ -- the camera-panning "hex-by-hex move animation"
+    // state (update(dt) drives it, see that method's own citation on why the
+    // UNIT sprite itself doesn't visually slide -- a documented
+    // simplification, not a fidelity gap this port silently dropped);
+    // MoveAnimation itself is hoisted to battle_screen_input.h (Task 10 Step
+    // 0) since input_.issueMoveOrder is what starts it now, but BattleScreen
+    // keeps OWNING the optional (update()/moveAnimating()/the undo button's
+    // reset are all BattleScreen-only concerns the extraction didn't touch).
     UndoStack undo_;
-    std::optional<std::unordered_map<int, int>> moveRange_;
-    struct MoveAnimation {
-        std::vector<int> path;  // computeMovePath's own result, hex-by-hex
-        size_t step = 0;
-        double elapsed = 0.0;
-    };
     std::optional<MoveAnimation> moveAnim_;
 
     // Task 11: the real HUD (dual unit panels, button strip + hints, minimap
     // window) -- see battle_hud.h for the geometry citations. Needs a live
     // Camera (viewport-rect math) so it only renders once camera_ is set.
     BattleHud hud_;
+
+    // Stage 6 Task 10 Step 0: the order-issuing / gesture-resolution lane,
+    // extracted out of this class (battle_screen_input.h's own citation on
+    // what moved and why). Declared AFTER model_/undo_/hud_/the gamedata
+    // tables/camera_/moveAnim_ -- every one of the references its
+    // constructor binds -- so member construction order (declaration order,
+    // not initializer-list order) has them all already alive when input_'s
+    // own constructor runs (see the constructor's own citation).
+    BattleScreenInput input_;
 
     // Stage 5 Task 13 fidelity fix: the turn-open modal is wood-styled in the
     // original (wood_style.h's own citation), not Win95 plain gray -- resolved
