@@ -11,8 +11,10 @@
 #include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
+#include "rules/combat.h"
 #include "rules/movement.h"
 #include "rules/orders.h"
+#include "rules/rng.h"
 #include "shell/screens/battle_hud.h"
 
 namespace cwg2 {
@@ -61,7 +63,7 @@ public:
     BattleScreenInput(BattleModel& model, UndoStack& undo, BattleHud& hud, const SpreadTable& unitTypes,
                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
                       const SpreadTable& weapons, const std::optional<Camera>& camera,
-                      std::optional<MoveAnimation>& moveAnim)
+                      std::optional<MoveAnimation>& moveAnim, Rng& rng)
         : model_(model),
           undo_(undo),
           hud_(hud),
@@ -71,25 +73,32 @@ public:
           transFx_(transFx),
           weapons_(weapons),
           camera_(camera),
-          moveAnim_(moveAnim) {}
+          moveAnim_(moveAnim),
+          rng_(rng) {}
 
     // Task 12 (battlefield.md "Selection model"): right MouseDown -> hex hit-
     // test -> occupant selection, cycling the stack on a repeat right-click.
     // No-op on an empty hex (does NOT clear the current selection) and on a
     // pixelToHex() virtual/off-map result (col or row < 0 -- hex_geometry.h).
     void handleMapRightClick(int x, int y);
-    // Stage 6 Task 8: left MouseDown on the map -- the order gesture.
-    // Resolves the pixel to a hex and delegates to issueMoveOrder (shared
-    // with the devIssueMove test/dev seam on BattleScreen).
-    void handleMapLeftClick(int x, int y);
+    // Stage 6 Task 8/10: left MouseDown on the map -- the order gesture.
+    // Resolves the pixel to a hex; a hex occupied by the OPPOSING side is
+    // the attack gesture (issueAttackOrder, Task 10's own left-click path,
+    // orders.md's grammar: "left-click adjacent/in-range enemy = attack"),
+    // anything else delegates to issueMoveOrder (shared with the
+    // devIssueMove test/dev seam on BattleScreen). Returns the attack
+    // result for the caller to present (BattleScreen's own modal queue) --
+    // nullopt when this click resolved as a move (or a no-op), matching
+    // issueMoveOrder's own void-return contract for that path.
+    std::optional<AttackResult> handleMapLeftClick(int x, int y);
     // The move order itself, hex-id addressed (handleMapLeftClick's own
     // pixel->hex resolution, and BattleScreen::devIssueMove, both call
     // this). No-op unless a unit of the CURRENT side is selected (orders can
     // only be issued for the acting side, matching handleMapRightClick's own
     // model.state.currentSide framing) -- returns a synthetic rejection in
-    // that case. A click on an occupied-by-the-ENEMY hex is left inert
-    // (attack gesture, Task 10's own left-click path -- not wired here)
-    // rather than attempted as a move. Otherwise calls
+    // that case. A click on an occupied-by-the-ENEMY hex is left inert here
+    // (handleMapLeftClick's own attack-gesture branch handles it instead --
+    // Task 10) rather than attempted as a move. Otherwise calls
     // rules::computeMovePath (for the animation) + rules::executeMove (the
     // actual order, NO preview/confirm -- gameplay.md §1's "commits
     // immediately"); on success recomputes moveRange_, the undo button's
@@ -100,6 +109,29 @@ public:
     // player anywhere yet, movement.cpp's own executeMove citation covers
     // the research).
     OrderResult issueMoveOrder(int toHexId);
+
+    // Stage 6 Task 10 Commit D: the attack order, hex-id addressed
+    // (handleMapLeftClick's own attack-gesture detection, and a future dev
+    // seam, both call this). No-op (synthetic rejection, `AttackResult::ok`
+    // false) unless a unit of the CURRENT side is selected -- same gate
+    // issueMoveOrder's own citation documents. Legality (adjacency/range/
+    // supply/already-fired) is `rules::canAttackHex`'s own job, checked
+    // first inside `rules::resolveAttack` -- a rejection leaves `state`
+    // untouched. On success: clears `undo_` (gameplay.md §5: "attacks
+    // cannot be undone"), recomputes moveRange_ (the attacker's MP/fired
+    // state changed), and returns the full delta/outcome summary
+    // (`rules::AttackResult`) for BattleScreen's own presentation layer
+    // (the result modal's 4 delta rows + Leaders Killed, the retreat-notice
+    // modal, the out-of-range rejection modal -- all UI concerns this class
+    // deliberately doesn't own, matching the "gesture layer, not a general
+    // input god-object" framing at the top of this file). Sound/animation
+    // are NOT wired here: combat.md's own Task 3 Step 7c pass didn't
+    // confidently pin the Smacker-clip integration (located, not port-
+    // integrated) and no one-shot SFX player exists yet (the SAME deferral
+    // issueMoveOrder's own "No, sir" citation already documents) -- instant
+    // resolution + the result modal is this port's own documented
+    // substitute, per the plan's own contingency for this exact gap.
+    AttackResult issueAttackOrder(int toHexId);
 
     // Stage 6 Task 8.5: buttons 1-3 (dig-in/formation) + the F hotkey. No-op
     // (synthetic rejection) unless a unit of the CURRENT side is selected,
@@ -169,6 +201,7 @@ private:
     const SpreadTable& weapons_;
     const std::optional<Camera>& camera_;
     std::optional<MoveAnimation>& moveAnim_;
+    Rng& rng_;
 
     std::optional<std::unordered_map<int, int>> moveRange_;
 };

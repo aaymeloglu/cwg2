@@ -661,6 +661,12 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     BattleUnit& attacker = state.units[size_t(attackerIdx)];
     attacker.fired = true;
     attacker.movedThisHalf = true;
+    // CR 0xd's own flat per-attack ammo consumption (this file's own
+    // AttackResult::supplyCost citation).
+    if (attacker.supply > 0) {
+        attacker.supply -= 1;
+        result.supplyCost = 1;
+    }
     result.ok = true;
     return result;
 }

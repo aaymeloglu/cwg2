@@ -448,13 +448,16 @@ TEST_CASE("Task 12: right-click on an empty hex does not clear the selection") {
     CHECK(*s.model().selectedUnit == 0);   // unchanged, not cleared
 }
 
-TEST_CASE("Task 12/Stage 6 Task 8: left-click on an ENEMY hex is inert -- attack, not move") {
+TEST_CASE("Task 12/Stage 6 Task 8/10: left-click on an out-of-range ENEMY hex attempts an "
+         "attack and gets rejected -- selection/position unchanged, rejection hint + modal shown") {
     // Superseded framing: Task 12 originally found left-click fully inert
-    // (movement hadn't landed). Task 8 wires movement, but an enemy-
-    // occupied hex is specifically an ATTACK target (Task 10's own gesture,
-    // orders.md/movement.h's "enemy-occupied hexes NOT enterable as moves"),
-    // so THIS particular click stays a no-op -- see the new move-order
-    // tests below for the case that now DOES do something.
+    // (movement hadn't landed); Task 8 wired movement but left enemy hexes
+    // inert pending Task 10's own gesture. Task 10 Commit D wires the real
+    // attack attempt -- makeTestModel()'s own confed unit carries no raw
+    // supply field (defaults to 0, canAttackHex's own FIRST gate), so this
+    // click is a REAL attack attempt rejected on supply -- the outcome (no
+    // move, no selection change) looks the same as the old "inert" framing,
+    // but for a different, now-real reason, with real rejection feedback.
     Harness h;
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
@@ -465,6 +468,51 @@ TEST_CASE("Task 12/Stage 6 Task 8: left-click on an ENEMY hex is inert -- attack
     s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));  // left click, the enemy hex
     CHECK(*s.model().selectedUnit == 0);       // selection unchanged
     CHECK(s.model().state.units[0].hexId == 505);  // and the unit never moved
+    CHECK(s.hud().messageText() == "Out of supply");
+    CHECK(s.turnModalOpen());  // presentAttackResult's own rejection modal
+}
+
+TEST_CASE("Stage 6 Task 10 Commit D: a legal attack on an adjacent enemy reduces its strength, "
+         "marks fired, clears undo, and opens the result modal") {
+    Harness h;
+    ScenarioSet set = makeSet();
+    // Move the Union defender adjacent to the Confederate attacker (505 =
+    // col5,row5) so the attack is actually in range -- (5,6) is one of
+    // hexNeighbors(5,5)'s own entries (col odd->even parity per movement.cpp's
+    // own table).
+    set.roster.units[1].hexId = 506;
+    // makeSet()'s own UnitRecords never set `.men` (only `.origMen`) --
+    // BattleUnit::men would default to 0, making the defender already
+    // "dead" before the attack even runs (resolveAttack's own per-defender
+    // loop skips men<=0 occupants). Stamped explicitly here rather than
+    // relying on the shared fixture's own incomplete construction.
+    set.roster.units[0].men = 100;
+    set.roster.units[1].men = 100;
+    // makeSet()'s own units carry no `raw` field-14 supply value (its own
+    // buildBattleState mapping defaults BattleUnit::supply to 0 when
+    // `raw` is empty) -- canAttackHex's own supply gate would reject the
+    // attack below with a fully-defaulted attacker, so this fixture stamps
+    // a nonzero supply the same way rules_test::makeRawStats does.
+    std::vector<std::string> raw(35, "0");
+    raw[14] = "8";
+    set.roster.units[0].raw = raw;
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
+    m.playerSide = 0;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.model().state.units[1].men == s.model().state.units[1].origMen);
+    REQUIRE(s.undoEmpty());
+
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));  // left click, the adjacent enemy hex
+
+    CHECK(s.model().state.units[1].men < s.model().state.units[1].origMen);  // defender took casualties
+    CHECK(s.model().state.units[0].fired);
+    CHECK(s.undoEmpty());  // attacks clear undo (was already empty; stays empty, not re-populated)
+    CHECK(s.turnModalOpen());  // presentAttackResult's own result modal (or retreat-notice first)
 }
 
 TEST_CASE("Stage 6 Task 8: left-click on a reachable empty hex moves the selected unit, "

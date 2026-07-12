@@ -37,6 +37,7 @@
 #include "ui/font_atlas.h"
 
 using cwg2::AppContext;
+using cwg2::AttackResult;
 using cwg2::BattleModel;
 using cwg2::BattleScreen;
 using cwg2::BriefingScreen;
@@ -207,7 +208,8 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
                       std::optional<std::pair<int, int>> scroll = std::nullopt, int endTurns = 0,
                       std::optional<std::pair<int, int>> move = std::nullopt,
                       std::optional<std::pair<int, int>> select = std::nullopt, bool formation = false,
-                      bool digin = false, bool rest = false) {
+                      bool digin = false, bool rest = false,
+                      std::optional<std::pair<int, int>> attack = std::nullopt, uint32_t rngSeed = 1) {
     AppContext ctx;
     ctx.paths = GameDataPaths{root};
 
@@ -220,11 +222,14 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
 
     ctx.pendingBattle = std::make_unique<BattleModel>(std::move(model));
 
-    ScreenManager screens([&ctx](GamePhase p) -> std::unique_ptr<Screen> {
+    ScreenManager screens([&ctx, rngSeed](GamePhase p) -> std::unique_ptr<Screen> {
         if (p == GamePhase::Battle && ctx.pendingBattle) {
             BattleModel m = std::move(*ctx.pendingBattle);
             ctx.pendingBattle.reset();
-            return std::make_unique<BattleScreen>(std::move(m));
+            // Stage 6 Task 10 Commit D: a FIXED seed (not the interactive
+            // main loop's own true-random default) -- headless screenshot
+            // runs must be reproducible, not flaky.
+            return std::make_unique<BattleScreen>(std::move(m), rngSeed);
         }
         return nullptr;
     });
@@ -268,6 +273,18 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
         if (auto* battle = dynamic_cast<BattleScreen*>(screens.current())) {
             const OrderResult r = battle->devIssueMove(move->first, move->second);
             std::fprintf(stderr, "--move %d,%d: %s%s%s\n", move->first, move->second,
+                        r.ok ? "ok" : "rejected", r.reason.empty() ? "" : " -- ", r.reason.c_str());
+        }
+    }
+
+    // --attack dev override (Stage 6 Task 10 Commit D): drives one attack
+    // order through the SAME path a real left-click on an enemy hex uses
+    // (devIssueAttack -> presentAttackResult, so the result modal renders
+    // in the settle-frame screenshot too, not just the state mutation).
+    if (attack) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current())) {
+            const AttackResult r = battle->devIssueAttack(attack->first, attack->second);
+            std::fprintf(stderr, "--attack %d,%d: %s%s%s\n", attack->first, attack->second,
                         r.ok ? "ok" : "rejected", r.reason.empty() ? "" : " -- ", r.reason.c_str());
         }
     }
@@ -445,7 +462,7 @@ int main(int argc, char** argv) {
                                      resolveColRowArg(argc, argv, "--move"),
                                      resolveColRowArg(argc, argv, "--select"),
                                      hasFlag(argc, argv, "--formation"), hasFlag(argc, argv, "--digin"),
-                                     hasFlag(argc, argv, "--rest"));
+                                     hasFlag(argc, argv, "--rest"), resolveColRowArg(argc, argv, "--attack"));
         } catch (const std::exception& e) {
             std::fprintf(stderr, "fatal: %s\n", e.what());
             return 1;

@@ -79,9 +79,10 @@ std::string sideName(int side) {
 
 }  // namespace
 
-BattleScreen::BattleScreen(BattleModel model)
+BattleScreen::BattleScreen(BattleModel model, uint32_t rngSeed)
     : model_(std::move(model)),
-      input_(model_, undo_, hud_, unitTypes_, tileInfo_, terrFx_, transFx_, weapons_, camera_, moveAnim_) {}
+      rng_(rngSeed),
+      input_(model_, undo_, hud_, unitTypes_, tileInfo_, terrFx_, transFx_, weapons_, camera_, moveAnim_, rng_) {}
 
 std::optional<int> BattleScreen::findFirstPlayerUnit(int side) const {
     const Roster& roster = model_.set.roster;
@@ -261,6 +262,7 @@ std::string BattleScreen::buildArrivalMessage(const std::vector<ArrivalInfo>& ar
 
 void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& result) {
     modalQueue_.clear();
+    modalQueuePurpose_ = ModalQueuePurpose::kHalfTransition;
 
     // (1) the ENDING side's own same-half retry pass -- round-3 spec
     // review: genuinely modal-worthy (rules/turn.h's own citation refutes
@@ -285,10 +287,14 @@ void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& 
 
 void BattleScreen::openNextModal() {
     if (modalQueue_.empty()) {
-        // Every modal in this half's sequence has been shown and dismissed
-        // -- resume normal play for the (possibly new) current side.
-        selectFirstPlayerUnit();
-        centerCameraOnFirstPlayerUnit();
+        // Every modal in this sequence has been shown and dismissed --
+        // kHalfTransition resumes normal play for the (possibly new)
+        // current side; kAttackResult (Stage 6 Task 10 Commit D) leaves
+        // selection/camera exactly where they were.
+        if (modalQueuePurpose_ == ModalQueuePurpose::kHalfTransition) {
+            selectFirstPlayerUnit();
+            centerCameraOnFirstPlayerUnit();
+        }
         return;
     }
     const std::string msg = modalQueue_.front();
@@ -302,6 +308,43 @@ void BattleScreen::openNextModal() {
     // Task 13 fidelity fix (live-session finding #3): the real modal is
     // wood-styled, not Win95 plain gray -- see wood_style.h's citation.
     turnModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
+}
+
+void BattleScreen::presentAttackResult(const AttackResult& result) {
+    modalQueue_.clear();
+    modalQueuePurpose_ = ModalQueuePurpose::kAttackResult;
+
+    if (!result.ok) {
+        // gameplay.md §2: "Sir, there is no chance of attacking that enemy
+        // at this range..." -- input_.issueAttackOrder already set the
+        // message-strip hint too (hud_.setMapHint), matching the move
+        // order's own "silent + hint" rejection posture; the modal is the
+        // ADDITIONAL out-of-range feedback gameplay.md's own capture pins.
+        modalQueue_.push_back(result.reason.empty()
+                                  ? "Sir, there is no chance of attacking that enemy at this range."
+                                  : result.reason);
+        openNextModal();
+        return;
+    }
+
+    // Retreat-notice modal BEFORE the result modal (gameplay.md §2's own
+    // pinned sequence).
+    if (result.defenderRetreated)
+        modalQueue_.push_back("Sir, the defender's men have given up their ground.");
+
+    // The result modal: four signed delta rows (combat.md's own pinned
+    // quantity mapping -- "Firepower" is that section's own HYPOTHESIS, not
+    // instruction-confirmed as the modal's real source, cited there and
+    // here; "Morale/VPs" is rules::AttackResult's own documented "not yet
+    // wired" placeholder, always 0 -- NOT a claim real attacks have no
+    // morale/VP effect) plus a "Leaders Killed" row only when nonzero.
+    auto signedStr = [](int v) { return (v > 0 ? "+" : "") + std::to_string(v); };
+    std::string msg = "Firepower " + signedStr(result.firePower) + "\nCasualties " +
+                      signedStr(result.defenderCasualties) + "\nMorale/VPs " + signedStr(result.moraleVpDelta) +
+                      "\nSupply " + signedStr(-result.supplyCost);
+    if (result.leadersCasualty > 0) msg += "\nLeaders Killed " + std::to_string(result.leadersCasualty);
+    modalQueue_.push_back(msg);
+    openNextModal();
 }
 
 void BattleScreen::recenterCameraIfHexOutsideViewport(int hexId) {
@@ -617,7 +660,9 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             input_.handleMapRightClick(e.x, e.y);
             return;
         }
-        if (camera_ && !e.rightButton && !hudConsumed) input_.handleMapLeftClick(e.x, e.y);
+        if (camera_ && !e.rightButton && !hudConsumed) {
+            if (const std::optional<AttackResult> atk = input_.handleMapLeftClick(e.x, e.y)) presentAttackResult(*atk);
+        }
         return;
     }
 

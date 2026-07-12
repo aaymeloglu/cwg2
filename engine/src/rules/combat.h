@@ -272,6 +272,22 @@ struct AttackResult {
     int leadersReplaced = 0;     // Commit C: count of those that also forced/triggered a replacement
     bool defenderRetreated = false;
     bool defenderDestroyed = false;
+    // "Supply" row -- the dead pipeline's own CR 0xd (`unit.supply -= 1`)
+    // ported literally onto the attacker (Task 9b's own live-family note:
+    // `combat_DrlUpdateSupplyPools` is called from `combat_DrlApplyCasualty
+    // Severity` but its own `param_6`-keyed internals were never opened,
+    // combat.md's "Open/bounded items" #4) -- this port applies the ONE
+    // piece that IS pinned (a flat per-attack ammo consumption) rather than
+    // guess the unopened cases 1/2/3. Always 1 when the attack resolves
+    // (`ok==true`), 0 otherwise.
+    int supplyCost = 0;
+    // "Morale/VPs" row -- combat.md's own CR 0x1a/0x1b citation is the DEAD
+    // pipeline's accumulator; no LIVE-family equivalent was traced by
+    // Task 9b (its own per-attack VP/morale write path stays unmapped).
+    // Always 0 -- an explicit "not yet wired" placeholder, NOT a claim that
+    // real attacks have no morale/VP effect. Flagged for whoever RE's the
+    // live morale/VP write path; Task 12 (VP capture) may land it first.
+    int moraleVpDelta = 0;
 };
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,

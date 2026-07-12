@@ -3,6 +3,7 @@
 #include <deque>
 #include <memory>
 #include <optional>
+#include <random>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -20,6 +21,7 @@
 #include "gamedata/tileinfo.h"
 #include "rules/movement.h"
 #include "rules/orders.h"
+#include "rules/rng.h"
 #include "rules/turn.h"
 #include "shell/notice.h"
 #include "shell/resupply_modal.h"
@@ -45,7 +47,16 @@ public:
     // night decided) — loading happens BEFORE the screen swap, in whichever
     // screen builds it, so a bad scenario's error surfaces there and this
     // screen is never asked to render a half-loaded set.
-    explicit BattleScreen(BattleModel model);
+    //
+    // Stage 6 Task 10 Commit D: `rngSeed` seeds `rng_` (the combat lane's
+    // own CRT-stream seam, rules::attackFirePowerTotal/rollLeaderCasualty's
+    // own citations) -- a real random seed by default (gameplay), or a
+    // caller-supplied fixed value for reproducible headless runs (main.cpp's
+    // own dev flags, Task 10 Commit E's determinism test). `rng_` is a
+    // concrete StdRng (not a swappable pointer) precisely so `input_`'s own
+    // `Rng&` reference, bound once at construction, never dangles -- there
+    // is no post-construction reseed seam by design.
+    explicit BattleScreen(BattleModel model, uint32_t rngSeed = std::random_device{}());
 
     GamePhase phase() const override { return GamePhase::Battle; }
     void enter(AppContext&) override;
@@ -90,6 +101,17 @@ public:
     // Returns the OrderResult so the caller (or a test) can assert on
     // rejection too.
     OrderResult devIssueMove(int toCol, int toRow) { return input_.issueMoveOrder(toCol * 100 + toRow); }
+    // Stage 6 Task 10 Commit D dev/test seam, same class of flag as
+    // devIssueMove: drives the SAME order path handleMapLeftClick's own
+    // attack-gesture branch uses (issueAttackOrder), by hex (col,row), and
+    // presents the result through the SAME modal sequence a real click
+    // would -- so main.cpp's --attack flag can screenshot the result modal
+    // headlessly, not just assert on the returned AttackResult.
+    AttackResult devIssueAttack(int toCol, int toRow) {
+        const AttackResult result = input_.issueAttackOrder(toCol * 100 + toRow);
+        presentAttackResult(result);
+        return result;
+    }
     bool moveAnimating() const { return moveAnim_.has_value(); }
     bool undoEmpty() const { return undo_.empty(); }
     // Stage 6 Task 8.5 dev/test seams, same class of flag as devIssueMove.
@@ -182,11 +204,33 @@ private:
     // beginHalfModalSequence -- one string-building pass, not two copies.
     std::string buildArrivalMessage(const std::vector<ArrivalInfo>& arrivals) const;
     // Pops modalQueue_'s front message into a freshly wood-styled
-    // turnModal_, or -- once the queue is empty -- runs the "every modal in
-    // this half's sequence is done" tail (auto-select + camera-center).
-    // Tracks arrivalModalMessage_ (the test seam) whenever the popped
-    // message is an arrival one rather than the cached handover text.
+    // turnModal_, or -- once the queue is empty -- runs the tail matching
+    // `modalQueuePurpose_` (Stage 6 Task 10 Commit D's own addition): a
+    // half-transition sequence auto-selects + camera-centers as before; an
+    // attack-result sequence does nothing further (presentAttackResult's own
+    // citation covers why re-selecting/re-centering after every single
+    // attack would be a UX regression nobody asked for). Tracks
+    // arrivalModalMessage_ (the test seam) whenever the popped message is an
+    // arrival one rather than the cached handover text.
     void openNextModal();
+    // Stage 6 Task 10 Commit D: turns one resolved attack (issued via
+    // input_.handleMapLeftClick's own attack-gesture branch) into the modal
+    // sequence gameplay.md §2 pins: a rejection modal (out-of-range/illegal,
+    // ONE message) OR up to two messages -- the retreat-notice modal FIRST
+    // ("Sir, the defender's men have given up their ground.") when
+    // `result.defenderRetreated`, THEN the result modal itself (four signed
+    // delta rows -- Firepower/Casualties/Morale-VPs/Supply, per combat.md's
+    // own pinned quantity mapping -- plus a "Leaders Killed" row only when
+    // `result.leadersCasualty > 0`, matching the plan's own "+Leaders Killed
+    // when nonzero" brief). Reuses turnModal_/modalQueue_ (the SAME wood-
+    // styled widget beginHalfModalSequence already drives) rather than a
+    // second modal type -- sets `modalQueuePurpose_` to `kAttackResult`
+    // first so openNextModal's own drain tail skips the half-start-only
+    // auto-select/recenter step. Sound/animation are Task 3 Step 7c's own
+    // documented deferral (no SFX player, no Smacker integration this
+    // stage) -- this is the ENTIRE presentation, matching the plan's own
+    // contingency for that gap.
+    void presentAttackResult(const AttackResult& result);
 
     // Stage 6 Task 8.5: the actual modal-BUILDING half of the rest order --
     // input_.prepareRestModal() (Task 10 Step 0's extraction) validates the
@@ -264,6 +308,12 @@ private:
     UndoStack undo_;
     std::optional<MoveAnimation> moveAnim_;
 
+    // Stage 6 Task 10 Commit D: the combat lane's own RNG seam (this
+    // class's own constructor citation covers why it's a concrete StdRng,
+    // not a swappable pointer). Declared here (before hud_/input_) so it's
+    // already alive when input_'s own constructor binds a reference to it.
+    StdRng rng_;
+
     // Task 11: the real HUD (dual unit panels, button strip + hints, minimap
     // window) -- see battle_hud.h for the geometry citations. Needs a live
     // Camera (viewport-rect math) so it only renders once camera_ is set.
@@ -293,8 +343,15 @@ private:
     // transition: the ending side's arrival modal, the handover modal, the
     // new side's arrival modal (any of the two arrival slots may be
     // absent). Empty queue = nothing left to show -> openNextModal() runs
-    // the auto-select/camera-center tail instead of opening a modal.
+    // the tail `modalQueuePurpose_` selects instead of opening a modal.
     std::deque<std::string> modalQueue_;
+    // Stage 6 Task 10 Commit D: which drain tail openNextModal() runs once
+    // modalQueue_ empties -- kHalfTransition (the original, default
+    // behavior: auto-select + camera-center) or kAttackResult
+    // (presentAttackResult's own sequences: do nothing further, the
+    // player's selection/camera stay exactly where they were).
+    enum class ModalQueuePurpose { kHalfTransition, kAttackResult };
+    ModalQueuePurpose modalQueuePurpose_ = ModalQueuePurpose::kHalfTransition;
     // Set by openNextModal() whenever the message it just opened ISN'T the
     // cached handover text (turnModalMessage_ already tracks that one) --
     // i.e. this is "the last ARRIVAL modal shown" (arrivalModalMessage()

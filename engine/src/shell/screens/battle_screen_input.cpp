@@ -143,11 +143,44 @@ std::optional<BattleScreenInput::RestModalRequest> BattleScreenInput::prepareRes
     return RestModalRequest{model_.state.supplyPool[size_t(unit.side)], ladder};
 }
 
-void BattleScreenInput::handleMapLeftClick(int x, int y) {
-    if (!camera_) return;
+AttackResult BattleScreenInput::issueAttackOrder(int toHexId) {
+    if (!model_.selectedUnit) return {};
+    const int unitIdx = *model_.selectedUnit;
+    const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
+    // Orders can only be issued for the side whose half is live (same
+    // currentSide framing as issueMoveOrder/handleMapRightClick's own
+    // citations).
+    if (sel.side != model_.state.currentSide) return {};
+
+    const AttackResult result = resolveAttack(model_.state, unitIdx, toHexId, unitTypes_, weapons_, terrFx_,
+                                              transFx_, tileInfo_, model_.set.map, rng_, &undo_);
+    if (!result.ok) {
+        hud_.setMapHint(result.reason.empty() ? "Sir, there is no chance of attacking that enemy at this range."
+                                              : result.reason);
+        return result;
+    }
+
+    hud_.setUndoEnabled(!undo_.empty());  // resolveAttack CLEARS undo_ on success (gameplay.md §5)
+    recomputeMoveRange();  // the attacker's MP/fired state changed -- shading follows
+    return result;
+}
+
+std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) {
+    if (!camera_) return std::nullopt;
     const std::optional<HexRef> hex = pixelToHex(*camera_, x, y);
-    if (!hex || hex->col < 0 || hex->row < 0) return;
-    issueMoveOrder(hex->col * 100 + hex->row);
+    if (!hex || hex->col < 0 || hex->row < 0) return std::nullopt;
+    const int hexId = hex->col * 100 + hex->row;
+
+    // orders.md's gesture grammar: left-click an enemy-occupied hex attacks;
+    // anything else is the move gesture (issueMoveOrder's own inert-on-enemy
+    // citation -- this is where Task 10 wires the branch that citation
+    // pointed at).
+    const std::vector<int>& occupants = model_.state.unitsAt(hexId);
+    if (!occupants.empty() && model_.state.units[size_t(occupants[0])].side != model_.state.currentSide)
+        return issueAttackOrder(hexId);
+
+    issueMoveOrder(hexId);
+    return std::nullopt;
 }
 
 std::string BattleScreenInput::mapHint(int x, int y) const {
