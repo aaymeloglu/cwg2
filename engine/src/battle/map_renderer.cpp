@@ -345,23 +345,24 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
 
             // VP/objective flag (FUN_004b7a40's "pre-unit hex decoration",
             // called before the unit loop in render_ComposeMapWindow's
-            // draw pass) — see rules/battle_state.h's vpOwner doc for why
-            // this isn't sourced from real scenario data yet.
+            // draw pass) — see rules/battle_state.h's vpOwner doc for the
+            // ownership source.
             //
-            // POLARITY CAVEAT (spec review round 1, confirmed by re-reading
-            // render_DrawHexGridOverlay 00451ea0): the shard's own condition
-            // fires when the hex's capture bits are CLEAR (`& 0x30 == 0`,
-            // i.e. NEUTRAL/uncaptured), the opposite of "draw the owning
-            // side's flag once captured". That reading conflicts with
-            // battlefield.md's oracle observation (a side-colored flag seen
-            // at a hex, read as "captured, in that side's colors"). This
-            // renderer implements the side-owned-flag reading below (drawn
-            // when state.vpOwner names an owner) because that's what the
-            // oracle capture shows and what Task 9 was briefed to trust, but
-            // the two readings are NOT reconciled — Task 13's live capture
-            // must settle which is correct (possibly both: a neutral-
-            // objective reticle AND a separate captured-flag mechanism this
-            // task didn't chase down).
+            // POLARITY — RESOLVED (Stage 6 Task 12, at the WRITER not the
+            // drawer). Task 4 read the ownership WRITER, state_ExecuteMove
+            // Order (0045c1e0): it stores the occupying unit's `.side` (0/1)
+            // into the hex ownership slot on every hex a unit steps into
+            // (state.md "VP hex ownership writer"; the same slot .MHX field 7
+            // seeds at load, mhx.md). So the CONFIRMED reading is: once a hex
+            // is captured its flag is drawn in the OWNING side's colors --
+            // exactly what state.vpOwner names and what battlefield.md's
+            // oracle capture shows. The earlier round-1 caveat cited render_
+            // DrawHexGridOverlay's (00451ea0) `& 0x30 == 0` DRAWER condition
+            // as a conflicting "neutral/uncaptured" polarity; that condition
+            // gates a SEPARATE neutral-objective reticle overlay, a different
+            // per-hex decoration than this owned-side flag -- not a
+            // contradiction of the writer. This renderer draws the owned-side
+            // flag below; no unresolved polarity remains for it.
             if (const auto it = model.state.vpOwner.find(hexId); it != model.state.vpOwner.end()) {
                 if (const auto flag = chrome_->vpFlag(it->second)) blit(fb, *flag, pos.x, pos.y);
             }

@@ -247,6 +247,11 @@ bool UndoStack::undoLast(BattleState& state) {
         state.moveUnit(entry.unitIdx, entry.before.hexId);
     state.units[size_t(entry.unitIdx)] = entry.before;
 
+    // Roll back the VP-point award(s) this action made (Task 12) before the
+    // vpOwner flips, so a captured-VP-hex move undoes cleanly.
+    state.vpAccrued = entry.vpAccruedBefore;
+    state.vpHexValue = entry.vpHexValueBefore;
+
     for (const auto& [hexId, prevOwner] : entry.vpOwnerBefore) {
         if (prevOwner)
             state.vpOwner[hexId] = *prevOwner;
@@ -279,6 +284,8 @@ OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const Spre
     UndoEntry entry;
     entry.unitIdx = unitIdx;
     entry.before = state.units[size_t(unitIdx)];
+    entry.vpAccruedBefore = state.vpAccrued;
+    entry.vpHexValueBefore = state.vpHexValue;
 
     BattleUnit unit = state.units[size_t(unitIdx)];  // working copy; committed via moveUnit at the end
     for (const int stepHex : path) {
@@ -288,10 +295,36 @@ OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const Spre
         // immediate, every stepped-into hex, no message (orders.md "MOVE
         // EXECUTOR").
         const auto it = state.vpOwner.find(stepHex);
+        const bool alreadyOurs = it != state.vpOwner.end() && it->second == unit.side;
         entry.vpOwnerBefore.emplace_back(stepHex, it == state.vpOwner.end()
                                                       ? std::optional<int>()
                                                       : std::optional<int>(it->second));
         state.vpOwner[stepHex] = unit.side;
+
+        // Stage 6 Task 12 -- the VP-POINT award on the CAPTURE EVENT
+        // (input_ApplyOrgCaptureCommand, 0044cfa0). Fires only when
+        // ownership actually FLIPS to this side (`!alreadyOurs`): re-entering
+        // a hex this side already holds is not a fresh capture, so it earns
+        // nothing (state.md's capture-driven, no-passive-tick model -- this
+        // is what stops a unit from farming a hex it sits on). The award is
+        // the hex's own .MHX field-8 per-side value (MapHex::list8[side]);
+        // non-VP hexes carry list8 == {0,0} (99.6% of the corpus), so the
+        // award self-gates to VP hexes without a separate "is this an org
+        // marker" test. Added to BOTH accumulators in the same step, exactly
+        // as the writer does (state.vpAccrued == g_BattleVpBySide,
+        // state.vpHexValue == g_VpHexValueBySide; battle_state.h's own
+        // citations). Sign is NOT clamped: mhx.md documents genuine negative
+        // field-8 entries and the original writer's `+=` is unconditional --
+        // a penalty hex subtracts, faithfully.
+        if (!alreadyOurs) {
+            if (const MapHex* h = hexAt(map, stepHex)) {
+                const size_t s = size_t(unit.side);
+                if (unit.side >= 0 && s < h->list8.size()) {
+                    state.vpAccrued[s] += h->list8[s];
+                    state.vpHexValue[s] += h->list8[s];
+                }
+            }
+        }
     }
 
     state.units[size_t(unitIdx)].mp = unit.mp;

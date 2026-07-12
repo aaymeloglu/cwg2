@@ -489,3 +489,137 @@ TEST_CASE("UndoStack::clear discards pending entries (the attack/dig-in/rest bar
     CHECK(undo.empty());
     CHECK_FALSE(undo.undoLast(st));
 }
+
+// ---- Stage 6 Task 12: VP-hex capture award (executeMove's own writer) ----
+
+namespace {
+
+// A uniform grass map (cost-1 everywhere) with ONE victory hex: `vpHexId`
+// carries the per-side .MHX field-8 award pair {confAward, unionAward}
+// (MapHex::list8). Every other hex has list8 == {} (a non-VP hex, self-
+// gating to no award). Mirrors the corpus shape docs/formats/mhx.md's
+// field-8 row documents (99.6% of hexes carry 0,0).
+ScenarioMap makeVpMap(int cols, int rows, int vpHexId, int confAward, int unionAward) {
+    ScenarioMap map = makeUniformMap(cols, rows);
+    const int col = vpHexId / 100, row = vpHexId % 100;
+    map.hexes[size_t(col) * size_t(rows) + size_t(row)].list8 = {confAward, unionAward};
+    return map;
+}
+
+}  // namespace
+
+TEST_CASE("VP capture awards the .MHX field-8 per-side value to BOTH accumulators and flips vpOwner") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    // VP hex at (3,2)=302, a one-step neighbour of (2,2)=202 (even-col
+    // neighbour set). Confederate award 50, Union award 25.
+    const ScenarioMap map = makeVpMap(6, 6, /*vpHexId=*/302, /*conf=*/50, /*union=*/25);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, /*side=*/0, /*hexId=*/202, 0, 9001, /*movePoints=*/5)},
+                              unitTypes);
+    BattleState st = buildBattleState(set);
+    REQUIRE(executeMove(st, 0, /*toHexId=*/302, unitTypes, map, tileInfo, terrFx, transFx, nullptr).ok);
+
+    // The Confederate award landed in BOTH accumulators (the two-line writer),
+    // the Union award in neither (only the CAPTURING side is credited).
+    CHECK(st.vpAccrued[0] == 50);
+    CHECK(st.vpHexValue[0] == 50);
+    CHECK(st.vpAccrued[1] == 0);
+    CHECK(st.vpHexValue[1] == 0);
+    // Ownership flipped to the capturing side (the polarity Task 12 resolved
+    // at the writer -- side-owned, not neutral-clear).
+    REQUIRE(st.vpOwner.count(302) == 1);
+    CHECK(st.vpOwner.at(302) == 0);
+}
+
+TEST_CASE("VP award is capture-driven: re-entering an already-owned VP hex earns nothing") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const ScenarioMap map = makeVpMap(6, 6, /*vpHexId=*/302, /*conf=*/50, /*union=*/0);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/202, 0, 9001, /*movePoints=*/10)}, unitTypes);
+    BattleState st = buildBattleState(set);
+
+    REQUIRE(executeMove(st, 0, 302, unitTypes, map, tileInfo, terrFx, transFx, nullptr).ok);  // capture
+    CHECK(st.vpAccrued[0] == 50);
+    REQUIRE(executeMove(st, 0, 202, unitTypes, map, tileInfo, terrFx, transFx, nullptr).ok);  // step off
+    REQUIRE(executeMove(st, 0, 302, unitTypes, map, tileInfo, terrFx, transFx, nullptr).ok);  // re-enter
+    // Still 50 -- no per-turn/re-occupation farming (state.md capture-driven).
+    CHECK(st.vpAccrued[0] == 50);
+    CHECK(st.vpHexValue[0] == 50);
+}
+
+TEST_CASE("recapturing a VP hex credits the new owner and re-flips ownership (capture on flip)") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const ScenarioMap map = makeVpMap(6, 6, /*vpHexId=*/302, /*conf=*/50, /*union=*/25);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Confederate unit at 202 (neighbour of 302), Union unit at 303 (also a
+    // neighbour of 302 in the odd-col set {(3,2),(3,4),(4,3),(4,4),(2,3),(2,4)}).
+    ScenarioSet set = makeSet({makeUnit(1000, /*side=*/0, /*hexId=*/202, 0, 9001, /*movePoints=*/5),
+                               makeUnit(2000, /*side=*/1, /*hexId=*/303, 0, 9002, /*movePoints=*/5)},
+                              unitTypes);
+    BattleState st = buildBattleState(set);
+    REQUIRE(executeMove(st, 0, 302, unitTypes, map, tileInfo, terrFx, transFx, nullptr).ok);  // Confed capture
+    CHECK(st.vpOwner.at(302) == 0);
+    REQUIRE(executeMove(st, 0, 202, unitTypes, map, tileInfo, terrFx, transFx, nullptr).ok);  // vacate
+    REQUIRE(executeMove(st, 1, 302, unitTypes, map, tileInfo, terrFx, transFx, nullptr).ok);  // Union recapture
+
+    CHECK(st.vpAccrued[0] == 50);   // Confederate keeps its earlier award (no decrement writer)
+    CHECK(st.vpAccrued[1] == 25);   // Union credited on its own capture
+    CHECK(st.vpOwner.at(302) == 1);
+}
+
+TEST_CASE("undo rolls back a VP-capture award along with position and ownership") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const ScenarioMap map = makeVpMap(6, 6, /*vpHexId=*/302, /*conf=*/50, /*union=*/25);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/202, 0, 9001, /*movePoints=*/5)}, unitTypes);
+    BattleState st = buildBattleState(set);
+    UndoStack undo;
+    REQUIRE(executeMove(st, 0, 302, unitTypes, map, tileInfo, terrFx, transFx, &undo).ok);
+    REQUIRE(st.vpAccrued[0] == 50);
+
+    REQUIRE(undo.undoLast(st));
+    CHECK(st.vpAccrued[0] == 0);
+    CHECK(st.vpHexValue[0] == 0);
+    CHECK(st.units[0].hexId == 202);
+    CHECK(st.vpOwner.count(302) == 0);  // 302 was unowned before the move
+}
+
+TEST_CASE("a non-VP hex flips ownership but awards no points; a negative field-8 subtracts faithfully") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Plain grass everywhere (no VP hex): ownership flips, zero award.
+    {
+        const ScenarioMap map = makeUniformMap(6, 6);
+        ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/202, 0, 9001, /*movePoints=*/5)}, unitTypes);
+        BattleState st = buildBattleState(set);
+        REQUIRE(executeMove(st, 0, 302, unitTypes, map, tileInfo, terrFx, transFx, nullptr).ok);
+        CHECK(st.vpAccrued[0] == 0);
+        CHECK(st.vpHexValue[0] == 0);
+        CHECK(st.vpOwner.at(302) == 0);
+    }
+    // A penalty VP hex (mhx.md documents genuine negative field-8 entries) --
+    // the writer's unconditional `+=` subtracts, no clamp.
+    {
+        const ScenarioMap map = makeVpMap(6, 6, /*vpHexId=*/302, /*conf=*/-30, /*union=*/0);
+        ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/202, 0, 9001, /*movePoints=*/5)}, unitTypes);
+        BattleState st = buildBattleState(set);
+        REQUIRE(executeMove(st, 0, 302, unitTypes, map, tileInfo, terrFx, transFx, nullptr).ok);
+        CHECK(st.vpAccrued[0] == -30);
+        CHECK(st.vpHexValue[0] == -30);
+    }
+}

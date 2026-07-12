@@ -172,6 +172,15 @@ struct UndoEntry {
     // hexId -> the owner it had BEFORE this action (nullopt = unowned
     // before). Replayed in order at undo time.
     std::vector<std::pair<int, std::optional<int>>> vpOwnerBefore;
+    // Stage 6 Task 12: the two per-side VP accumulators (state.vpAccrued /
+    // state.vpHexValue) as they stood BEFORE this action, so undoing a move
+    // that captured a VP hex rolls the point award back too (the award is
+    // part of the SAME move command undo must reverse -- input_ApplyOrg
+    // CaptureCommand rides on the move). Snapshotted wholesale (two 2-int
+    // arrays) rather than as deltas, the same "snapshot everything, restore
+    // everything" simplicity orders.md §4 pins for the unit record above.
+    std::array<int, 2> vpAccruedBefore{};
+    std::array<int, 2> vpHexValueBefore{};
 };
 
 // Multi-level undo stack -- Andy's port directive (orders.md §4: "prefer

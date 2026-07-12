@@ -298,15 +298,53 @@ struct BattleState {
     // (unitgfx.md gap 5: g_HexFlagGrid low-byte bits 0x10/0x20/0x30, drawn by
     // render_DrawHexGridOverlay 00451ea0). Task 6 moved this field here from
     // battle/battle_model.h's own app-level `vpHexOwner` placeholder (Stage
-    // 5) -- same map, same semantics, still NOT sourced from real scenario
-    // data: no .MHX/.SCF field has been confidently identified for
-    // objective/capture state (several 7-digit bitfield-shaped .MHX columns
-    // are candidates per mhx.md -- u4/u11/u13/u14/u15 -- none corpus-cross-
-    // checked against known VP hexes). Task 12 is the one that wires a real
-    // writer (occupation-driven capture); until then this stays populated
-    // only by tests/app-level scaffolding, same tolerance the old
-    // battle_model.h placeholder had.
+    // 5) -- same map, same semantics. Ownership is WRITTEN by movement.cpp's
+    // executeMove (Task 8: the state_ExecuteMoveOrder VP-ownership writer,
+    // 0045c1e0 -- unconditional, immediate, no message, every hex a unit
+    // steps into). Task 12 adds the VP-POINT award that rides on the same
+    // capture event (see vpAccrued/vpHexValue below). INITIAL ownership is
+    // NOT seeded: the probable load-time source is .MHX field 7 (mhx.md's
+    // "initial victory-hex ownership marker" -- 0/1/2 collapsing to the
+    // runtime 0/1 side domain, "probable, not corpus-verified"), left
+    // unwired this task (a unit that never re-captures a hex it started on
+    // shows no flag) -- flagged for Task 13/15, matching that field's own
+    // unconfirmed status.
     std::unordered_map<int, int> vpOwner;
+
+    // Per-side (0=Confederate, 1=Union) victory-point accumulators, both fed
+    // by the ONE located writer, input_ApplyOrgCaptureCommand (0044cfa0, the
+    // 'E' order tag -- comments.d/av.tsv): on the CAPTURE EVENT (a unit of
+    // `side` occupying a hex flips its ownership) it reads that hex's own
+    // .MHX field-8 per-side award (MapHex::list8[side], docs/formats/mhx.md
+    // field-8 row: "per-side victory-hex capture VP value, NOT a terrain
+    // modifier") and adds it to BOTH members below in the same two lines.
+    // movement.cpp's executeMove is the port's writer.
+    //
+    // VP ACCRUAL MECHANISM (Task 4 + Task 12, re-verified against the
+    // shards): CAPTURE-DRIVEN, not a per-turn passive tick. state.md's
+    // "Per-turn VP accrual" resolution found NO separate recurring award for
+    // hexes already held; gameplay.md's "Victory Points changes turn to turn"
+    // is fully explained by fresh captures landing on different turns. So
+    // there is no per-turn accumulate step in TurnController -- the capture
+    // path is the only writer.
+    //
+    // vpAccrued == g_BattleVpBySide (007d0fb0): the endgame "Victory Points
+    // from Victory Hexes" total AND the value campaign_ComputeBattleOutcome
+    // grades on (turn.h's computeBattleOutcome divides vpAccrued[side] by
+    // vpAccrued[1-side]).
+    std::array<int, 2> vpAccrued{};
+    // vpHexValue == g_VpHexValueBySide (004ec1a4): the mid-battle "Value of
+    // Controlled Victory Hexes" row. The located writer increments it by the
+    // SAME award in the SAME two lines as vpAccrued, so with only that writer
+    // the two are numerically identical (state.md's data-source table marks
+    // both HYPOTHESIS -- the report-row PAINTER that would confirm distinct
+    // semantics was not located). NO decrement-on-loss writer was found, so
+    // "Value of Controlled" does NOT drop when a hex is recaptured by the
+    // enemy -- a known divergence from the row's plain-English meaning,
+    // flagged for Task 13/15. Kept a DISTINCT member (not folded into
+    // vpAccrued) so Task 13 reads each report row from its own pinned global,
+    // and a future pass that finds the decrement path has a slot to wire it.
+    std::array<int, 2> vpHexValue{};
 
     // g_SupplyPoolConfederate/g_SupplyPoolUnion (orders.md §3c), indexed by
     // side. RESOLVED (Stage 6 dyntrace 2026-07-12, orders.md §9): the
