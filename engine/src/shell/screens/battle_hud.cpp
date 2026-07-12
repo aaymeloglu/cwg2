@@ -8,6 +8,7 @@
 
 #include "assets/lbm.h"
 #include "battle/hex_geometry.h"
+#include "gamedata/roster.h"
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 #include "render/blit.h"
@@ -17,43 +18,18 @@
 
 namespace cwg2 {
 
+// gamedata/roster.h's organizationStrength() carries the full derivation --
+// hoisted there (Stage 6 Task 8.5 quality-review fold-in) since rules/
+// orders.cpp's resupply-cost formula needs the identical computation and
+// `cwg2_rules` can't reach into shell/. Task 6: reads BattleUnit's own
+// stat7/stat8/origMen (buildBattleState's byte-identical mirror of roster
+// u7/u8/origMen, combat.md's Dyntrace stat-cluster map) instead of the
+// roster UnitRecord directly -- same values, same formula, just sourced
+// from the mutable battle-state copy. origMen-vs-men semantics (whether
+// THIS badge should track live `men` instead) stays Task 11 Step 3b's own
+// open question, unchanged by the hoist.
 int displayedStrength(const BattleUnit& u) {
-    // f(x) = (x + (100-x)*0.25)*0.01 -- f(100) == 1.0, so stat7==stat8==100
-    // (a "full quality" unit) reduces the whole expression to plain
-    // `origMen`.
-    //
-    // Multiplicand is origMen (.UDT field 21, STARTING strength), NOT men
-    // (field 20, current/casualty-adjusted strength) -- battlefield.md's
-    // "STRENGTH NUMBER" OPEN QUESTION, answered by a direct instruction-
-    // level disassembly re-check of FUN_00475180 (not a decompile read,
-    // which just reflects whatever type/label re/types.h currently has
-    // applied): both the multiplicand load (004751fe `MOV ECX,[ECX+0xbc]`)
-    // and the min-1 floor guard (00475232) use the literal displacement
-    // +0xbc, which loader_ReadUdtUnits (00405ff0.c) maps to field 21
-    // "origMen", not field 20 "men" (+0xb8). The boxed panel number is a
-    // TOE-scaled organization-size badge fixed to the unit's starting
-    // strength -- it does NOT move as the unit takes losses in battle
-    // (Stage 6). This is a real, intentional divergence from an earlier,
-    // reasonable-but-wrong guess (this function used to read `u.men`); at
-    // turn 1/pre-combat the two fields are equal for every BULL1 corpus
-    // pair, so this fix is invisible in the current test suite until
-    // Stage 6 combat lets them diverge.
-    //
-    // Task 6: reads BattleUnit's own stat7/stat8/origMen (buildBattleState's
-    // byte-identical mirror of roster u7/u8/origMen, combat.md's Dyntrace
-    // stat-cluster map) instead of the roster UnitRecord directly -- same
-    // values, same formula, just sourced from the mutable battle-state copy
-    // going forward. origMen-vs-men semantics unchanged (Task 11 Step 3b).
-    const auto f = [](int x) { return (x + (100.0 - x) * 0.25) * 0.01; };
-    const int result = static_cast<int>(std::lround(f(u.stat7) * f(u.stat8) * u.origMen));
-    // FUN_00475180:21-23: `if (0 < origMen && result < 1) result = 1` -- a
-    // unit with any authorized strength never displays 0 even when the
-    // rounded product lands there (very low stat7/stat8 on a tiny unit);
-    // origMen == 0 (no unit was ever authorized, not merely destroyed) is
-    // NOT floored and still shows 0. No BULL1 corpus pair triggers this
-    // (all five round well clear of 1), but it's part of the disassembly-
-    // confirmed formula, not a guess.
-    return (u.origMen > 0 && result < 1) ? 1 : result;
+    return organizationStrength(u.stat7, u.stat8, u.origMen);
 }
 
 namespace {

@@ -132,51 +132,27 @@ int resolveEndTurnArg(int argc, char** argv) {
     return 0;
 }
 
-// --scroll col,row: dev-only override for --screenshot mode (Round-3 Item 3,
-// rail render-debug) -- moves the camera to an arbitrary hex before the dump,
-// since the normal auto-select camera-centering only ever lands on the
-// selected unit's own hex and most of the map is otherwise unreachable from
-// this headless flag alone. nullopt if not given or malformed.
-std::optional<std::pair<int, int>> resolveScrollArg(int argc, char** argv) {
+// col,row dev-flag parser, shared by --scroll/--move/--select (Stage 6 Task
+// 8.5 quality-review fold-in: the three were byte-identical copies save for
+// the flag name). `name` is the literal flag (e.g. "--scroll"); nullopt if
+// not given or malformed.
+//
+// --scroll (Round-3 Item 3, rail render-debug): moves the camera to an
+// arbitrary hex before the dump, since the normal auto-select camera-
+// centering only ever lands on the selected unit's own hex and most of the
+// map is otherwise unreachable from this headless flag alone.
+// --move (Stage 6 Task 8): drives the selected unit's move order through
+// BattleScreen::devIssueMove (the SAME rules::executeMove path a real
+// left-click uses) before the dump, so a fidelity pass can diff a before/
+// after screenshot pair headlessly.
+// --select (Stage 6 Task 8.5): selects that hex's first occupant directly
+// via BattleScreen::devSelectHex, before --formation/--digin/--rest run, so
+// a fidelity pass can target a SPECIFIC unit (e.g. a cavalry unit for the
+// mount/dismount screenshot) instead of whatever auto-select's own org/
+// class priority scan lands on.
+std::optional<std::pair<int, int>> resolveColRowArg(int argc, char** argv, const char* name) {
     for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--scroll") != 0 || i + 1 >= argc) continue;
-        const std::string arg = argv[i + 1];
-        const size_t comma = arg.find(',');
-        if (comma == std::string::npos) return std::nullopt;
-        return std::make_pair(std::atoi(arg.substr(0, comma).c_str()),
-                              std::atoi(arg.substr(comma + 1).c_str()));
-    }
-    return std::nullopt;
-}
-
-// --move col,row: dev-only override for --screenshot mode (Stage 6 Task 8's
-// own self-verification need, same class/parsing shape as --scroll) --
-// drives the selected unit's move order through BattleScreen::devIssueMove
-// (the SAME rules::executeMove path a real left-click uses) before the dump,
-// so a fidelity pass can diff a before/after screenshot pair headlessly.
-// nullopt if not given or malformed.
-std::optional<std::pair<int, int>> resolveMoveArg(int argc, char** argv) {
-    for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--move") != 0 || i + 1 >= argc) continue;
-        const std::string arg = argv[i + 1];
-        const size_t comma = arg.find(',');
-        if (comma == std::string::npos) return std::nullopt;
-        return std::make_pair(std::atoi(arg.substr(0, comma).c_str()),
-                              std::atoi(arg.substr(comma + 1).c_str()));
-    }
-    return std::nullopt;
-}
-
-// --select col,row: dev-only override for --screenshot mode (Stage 6 Task
-// 8.5's own self-verification need, same parsing shape as --move/--scroll)
-// -- selects that hex's first occupant directly via BattleScreen::
-// devSelectHex, before --formation/--digin/--rest run, so a fidelity pass
-// can target a SPECIFIC unit (e.g. a cavalry unit for the mount/dismount
-// screenshot) instead of whatever auto-select's own org/class priority scan
-// lands on.
-std::optional<std::pair<int, int>> resolveSelectArg(int argc, char** argv) {
-    for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--select") != 0 || i + 1 >= argc) continue;
+        if (std::strcmp(argv[i], name) != 0 || i + 1 >= argc) continue;
         const std::string arg = argv[i + 1];
         const size_t comma = arg.find(',');
         if (comma == std::string::npos) return std::nullopt;
@@ -465,8 +441,9 @@ int main(int argc, char** argv) {
         }
         try {
             return runScreenshotMode(root, std::move(*pendingBattle), screenshotPath,
-                                     resolveScrollArg(argc, argv), resolveEndTurnArg(argc, argv),
-                                     resolveMoveArg(argc, argv), resolveSelectArg(argc, argv),
+                                     resolveColRowArg(argc, argv, "--scroll"), resolveEndTurnArg(argc, argv),
+                                     resolveColRowArg(argc, argv, "--move"),
+                                     resolveColRowArg(argc, argv, "--select"),
                                      hasFlag(argc, argv, "--formation"), hasFlag(argc, argv, "--digin"),
                                      hasFlag(argc, argv, "--rest"));
         } catch (const std::exception& e) {

@@ -1,27 +1,21 @@
 #include "rules/orders.h"
 
-#include <cmath>
+#include "gamedata/roster.h"
 
 namespace cwg2 {
 
 namespace {
 
-// The SAME formula battle_hud.cpp's displayedStrength() implements
-// (FUN_00475180, battlefield.md "STRENGTH NUMBER" -- Task 11's own strength-
-// badge consumer, and this task's own read of FUN_004bd870/004bda70:
-// `iVar3 = FUN_00475180(uVar7)` feeds the resupply-cost multiplier
-// DIRECTLY, the exact same call). Duplicated here rather than shared:
-// displayedStrength lives in shell/battle_hud.h, and `cwg2_rules` links
-// PUBLIC `cwg2_gamedata` ONLY (the plan's own library-layering rule) --
-// cannot reach into shell/. Same small-duplication tolerance movement.cpp's
-// own `hexNeighbors`-vs-`battle/hex_geometry.h` citation already documents
-// for this exact class of problem; a future refactor could hoist both into
-// a gamedata/-or-lower shared header. Task 11 Step 3b's own open question
-// (origMen vs men) applies equally here -- unchanged, not re-litigated.
+// gamedata/roster.h's organizationStrength() -- the SAME formula
+// battle_hud.cpp's displayedStrength() calls, hoisted to gamedata/ (Stage 6
+// Task 8.5 quality-review fold-in) precisely so this rules/-layer call site
+// and that shell/-layer one share one canonical implementation instead of
+// two duplicated citation blocks; `cwg2_rules` already links `cwg2_gamedata`
+// PUBLIC, so no layering change was needed, just the hoist. This task's own
+// read of FUN_004bd870/004bda70 (`iVar3 = FUN_00475180(uVar7)`) is what
+// established the resupply-cost formula's multiplier IS this same call.
 int effectiveStrength(const BattleUnit& u) {
-    const auto f = [](int x) { return (x + (100.0 - x) * 0.25) * 0.01; };
-    const int result = static_cast<int>(std::lround(f(u.stat7) * f(u.stat8) * u.origMen));
-    return (u.origMen > 0 && result < 1) ? 1 : result;
+    return organizationStrength(u.stat7, u.stat8, u.origMen);
 }
 
 // FUN_00415960 (drlform.c-adjacent, this task's own decompile read): walks
