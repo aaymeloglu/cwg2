@@ -117,8 +117,16 @@ public:
     // matching gameplay.md's "shading follows the selected unit of the
     // CURRENT side" scoping (hotseat: never shades for the side that isn't
     // acting).
+    // `showVpFlags` (Stage 6 Task 14, Display > "Show Victory Point
+    // Locations" menu toggle): when false, the per-hex owned-side VP flag is
+    // suppressed. Default true = the always-on Stage 6 Task 12 behavior every
+    // other caller keeps. NOTE: this gates the CAPTURED-hex ownership flag the
+    // port already draws, the closest existing VP rendering -- not an
+    // all-objective-locations overlay (the original menu item's fuller intent,
+    // which the port doesn't render yet); see battle_screen.cpp's own citation.
     void renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model,
-                     const std::unordered_map<int, int>* reachableHexes = nullptr) const;
+                     const std::unordered_map<int, int>* reachableHexes = nullptr,
+                     bool showVpFlags = true) const;
 
 private:
     // One occupant's full marker stack (figure/counter -> org marker ->

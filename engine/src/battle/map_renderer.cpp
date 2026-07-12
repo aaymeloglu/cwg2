@@ -298,7 +298,8 @@ void MapRenderer::renderTerrain(IndexedFramebuffer& fb, const Camera& cam, const
 }
 
 void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model,
-                              const std::unordered_map<int, int>* reachableHexes) const {
+                              const std::unordered_map<int, int>* reachableHexes,
+                              bool showVpFlags) const {
     const ScenarioMap& map = model.set.map;
     const int mapCols = map.info.xsize;
     const int mapRows = map.info.ysize;
@@ -363,8 +364,10 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             // per-hex decoration than this owned-side flag -- not a
             // contradiction of the writer. This renderer draws the owned-side
             // flag below; no unresolved polarity remains for it.
-            if (const auto it = model.state.vpOwner.find(hexId); it != model.state.vpOwner.end()) {
-                if (const auto flag = chrome_->vpFlag(it->second)) blit(fb, *flag, pos.x, pos.y);
+            if (showVpFlags) {
+                if (const auto it = model.state.vpOwner.find(hexId); it != model.state.vpOwner.end()) {
+                    if (const auto flag = chrome_->vpFlag(it->second)) blit(fb, *flag, pos.x, pos.y);
+                }
             }
 
             // Occupants: BattleState's own hex index (Task 6 -- previously
