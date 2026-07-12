@@ -653,3 +653,47 @@ evidence. The address-span buckets remain fine for the un-reclassified neighbors
 - The exact meaning of individual `0x3b*`/`0x3d*` phase screens (which specific
   summary/setup panel each is) needs the resource-table / ui cross-reference to
   pin; only their in-battle-vs-setup grouping is established here.
+
+## T15-BACKLOG (Stage 6 Task 13 — after-action report + Command Tent)
+
+Grep marker `T15-BACKLOG`. Honest deferrals from Task 13 (report_screen.cpp /
+command_tent_screen.cpp) — data sources that could NOT be pinned, rendered
+faithfully rather than invented, for a future RE/fidelity pass to close:
+
+- **Supply Captured / Weapon Cost Captured rows** render 0 — `LossTotals`'
+  `supplyCaptured`/`weaponCostCaptured` accumulators have NO located writer
+  (this file's own "Report writer + screens" data-source table, "NOT LOCATED").
+- **"Victory Points" grand-total row** falls back to `vpAccrued` (hex-capture
+  VP). gameplay.md's captures show it strictly larger than the hex-only VP
+  (endgame 106 vs 42), i.e. it folds in casualty-derived VP whose accumulator
+  is unpinned — so in the port this row currently equals the endgame
+  "Victory Points from Victory Hexes" row. Known divergence.
+- **"Ending Time : %s on %s" (string id 232)** is OMITTED — its source is NOT
+  TRACED (a `g_TurnScheduleIndex`-indexed TURNTIME.TXT row, unconfirmed). The
+  port does not fabricate a timestamp.
+- **Funeral / endgame music cue** is NOT wired. gameplay.md observes funeral
+  music on the casualty report and sad music on the endgame report; the looping
+  `MusicPlayer::play` seam exists, but the track filename is unpinned (only the
+  tier-keyed music ids 8/9/10/0xb via `g_MusicDescTable`, runtime-loaded, no
+  id→filename map; av.md's pinned event WAVs `casrpt`/`eog` are one-shot speech,
+  and the port has no one-shot event-WAV player).
+- **Endgame per-battle backdrop** uses the NO-SUFFIX win/lose/draw art
+  (`REBDEF.LBM`/`UNONWIN.LBM`/`DRAW.LBM`/...). VERIFIED by decoding: the `*3`
+  suffix family is the CAMPAIGN-summary art (bakes its own headline into the
+  pixels — "THE CAMPAIGN HAS ENDED IN A DRAW"), so state.md's unonwin3/unondef3
+  pin belongs to the campaign screen. The no-suffix clean scene matches
+  gameplay.md §11 capture 59; WHICH suffix the original's per-battle report
+  loads is still a BOUNDED DEAD END — Task 15 to reconcile against a live
+  capture.
+- **Report window wood-frame chrome** is not drawn. The full-screen report
+  backdrops carry a bottom index-0 (colorkey) band where the original composites
+  a wood frame + `done` chrome; the port masks it with a neutral dark
+  placeholder bar. Report body-text INK index is palette-picked crudely (low
+  contrast on the lighter endgame scenes) — Task 15 fidelity.
+- **Command Tent hotspot rects** are MEASURED (approximate) from oracle capture
+  43, not code-pinned (menu.md's own BOUNDED DEAD END: no per-hotspot rect table
+  in the decompile; only the shared 0x367 done button). Task 15 eyeball-refine.
+- **Command Tent backdrop** is `CCOMMAND.LBM`/`UCOMMAND.LBM` (side-keyed),
+  which match capture 43 exactly; menu.md cites "cmdmap.lbm" from the decompile
+  but that file is NOT in the shipped corpus (likely the figurine-overlay map,
+  a separate asset). Recorded discrepancy.

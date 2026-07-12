@@ -18,6 +18,7 @@
 #include "platform/framebuffer.h"
 #include "rules/battle_state.h"
 #include "shell/screens/battle_screen.h"
+#include "shell/screens/command_tent_screen.h"
 #include "shell_test_util.h"
 #include "ui/cursor.h"
 #include "ui/font_atlas.h"
@@ -1350,6 +1351,36 @@ TEST_CASE("Task 13: Escape out of the Command Tent returns to the battle") {
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // tent "return to game"
     CHECK_FALSE(s.overlayOpen());
+}
+
+TEST_CASE("Task 13: the tent's casualty and objectives hotspots swap the overlay in place") {
+    Harness h;
+    RecordingScreenManager mgr;
+    h.ctx.screens = &mgr;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    const Rect btn = BattleHud::buttonRect(BattleHud::kTentButtonIndex, /*side=*/0);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+    REQUIRE(s.overlayOpen());
+
+    // Click the tent's casualty-report hotspot -> the overlay stays open
+    // (swapped to the mid-battle report), no phase change, battle intact.
+    const Rect cas = CommandTentScreen::hotspotRect(TentHotspot::kCasualty);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(cas.x + cas.w / 2, cas.y + cas.h / 2));
+    CHECK(s.overlayOpen());
+    CHECK_FALSE(mgr.lastRequested.has_value());
+
+    // Dismiss the report -> back to the tent (still an overlay).
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK(s.overlayOpen());
+
+    // The objectives hotspot swaps to the reused briefing screen (a COPY of the
+    // model; no Battle handoff mid-battle) -- overlay stays open, battle intact.
+    const Rect obj = CommandTentScreen::hotspotRect(TentHotspot::kObjectives);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(obj.x + obj.w / 2, obj.y + obj.h / 2));
+    CHECK(s.overlayOpen());
+    CHECK_FALSE(mgr.lastRequested.has_value());
 }
 
 TEST_CASE("Task 13: reaching the turn limit routes to the endgame report, then the main menu") {
