@@ -691,20 +691,34 @@ faithfully rather than invented, for a future RE/fidelity pass to close:
   draws through `WoodStyle::drawButtonFace` (raised gold face + dark label).
   Body/header/turn-line ink switched from cream/gold (224) to `WoodStyle::
   textColor(true)` (dark brown, target (39,23,0)) — matches capture 45's
-  oracle-sampled report ink (~(63,30,10)). Eyeball-verified against capture 45
-  via `--casualty --screenshot`: legible dark ink + wood band + gold done button.
-  - STILL OPEN (live oracle): the **endgame body-ink over PAINTED scenes**. The
-    dark ink is verified only on capture 45's LIGHT sepia HOSPITAL backdrop. On
-    the darker painted endgame scenes (e.g. `DRAW.LBM`, whose left half is a dark
-    battle painting) the dark-brown labels are LOW CONTRAST — verified via
-    `--endgame --screenshot` (values over light sky read fine; left-column labels
-    over the dark art do not). NO committed capture shows a painted endgame
-    report's body ink (capture 59 on disk is the wood DESERTION-NOTICE box, gold
-    ink on wood — NOT the painted after-action report), so the original's
-    treatment (light ink? drop shadow? a backing panel? text only over light
-    regions?) is UNDETERMINED. Left as clean dark ink (capture-45-faithful);
-    pin the painted-endgame treatment in the live oracle session. Tied to the
-    already-open "endgame per-battle backdrop" suffix reconcile below.
+  oracle-sampled report ink (~(63,30,10)). CORROBORATED by capture 60 (the
+  painted endgame defeat report): its body text AND its "The Confederacy has
+  suffered a Major Defeat" headline are both dark brown, no drop shadow, no
+  backing panel — the original keeps them legible by placing the block over the
+  LIGHT hazy region of the painting, not by re-inking. Eyeball-verified via
+  `--casualty`/`--endgame --screenshot`: legible dark ink + wood band + gold
+  done button.
+  - **Block horizontal placement re-measured (review fix).** capture 45 AND
+    capture 60 agree under a 40px grid: labels start x~172, Conf value column
+    right-aligns ~405, Union ~462. The port's old 150/470/590 pushed labels left
+    over the darker art and spread the columns too wide; now 172/405/462. Dual-
+    corroborated (not one-frame over-fit); improves both, casualty match verified.
+  - STILL OPEN (live oracle), NARROWED: `DRAW.LBM`-specific legibility. The dark
+    ink + placement are oracle-correct, but the `DRAW.LBM` painting is dark
+    across the whole center-left where the block sits (unlike capture 60's light
+    hazy defeat scene and capture 45's light sepia), so on a DRAW the block reads
+    low-contrast — verified via `--endgame --screenshot` (scenario grades to a
+    draw). This is entangled with the already-open "endgame per-battle backdrop"
+    suffix reconcile below: possibly the original uses a lighter draw backdrop,
+    or handles the dark case differently. Pin the DRAW case in the live session;
+    do NOT re-ink globally (that would regress the capture-45/60-verified light
+    scenes).
+  - **Endgame headline ink observation.** capture 60 draws the endgame headline
+    in the SAME dark brown as the body (no shadow); the port still draws it
+    cream+drop-shadow (a legibility hedge from Task 13, over the light haze).
+    Not changed here (only capture 60 shows a painted-endgame headline, and the
+    cream+shadow is safer on a dark DRAW scene) — flagged for the live session to
+    confirm the treatment across all win/lose/draw variants.
   - **Report bottom-band recessed center panel** (a sunken inset field visible
     in capture 45's wood band, left of the done button) is NOT drawn — its exact
     rect isn't cleanly measurable from the letterboxed static capture. Low

@@ -25,9 +25,16 @@ namespace {
 // two-column captures.
 constexpr int kBlockTop = 96;   // first row baseline; leaves room for the headline above
 constexpr int kRowPitch = 22;
-constexpr int kLabelX = 150;
-constexpr int kConfColRight = 470;   // right edge of the Conf. value column
-constexpr int kUnionColRight = 590;  // right edge of the Union value column
+// Horizontal placement re-measured (Task 15 Batch B review) against a 40px
+// game-coord grid on BOTH after-action captures -- capture 45 (casualty, sepia)
+// and capture 60 (endgame, painted defeat scene). Both agree: labels start at
+// x~172, the Conf value column right-aligns at ~405, Union at ~462. The old
+// 150/470/590 pushed labels left over the darker left art and spread the
+// columns too wide; these match the oracle's center block (which the original
+// keeps over the lighter region). Dual-corroborated, so not one-frame over-fit.
+constexpr int kLabelX = 172;
+constexpr int kConfColRight = 405;   // right edge of the Conf. value column
+constexpr int kUnionColRight = 462;  // right edge of the Union value column
 
 // The endgame headline sits over the painted upper scene, so it keeps the
 // cream/gold ink with a drop shadow (see render()). The BODY rows, column
@@ -82,11 +89,13 @@ const char* ReportScreen::backdropArtName(ReportMode mode, const std::optional<B
     // ("THE CAMPAIGN HAS ENDED IN A DRAW") into the pixels, so state.md's
     // unonwin3/unondef3 pin belongs to the campaign screen (state.md:498-502).
     // The NO-SUFFIX variant is the clean per-battle painted scene (no baked
-    // text), matching gameplay.md §11 capture 59 (a painted defeat scene with
-    // the grading sentence drawn as SEPARATE text). Which suffix the original's
-    // per-battle report actually loads is a state.md BOUNDED DEAD END; the
-    // no-suffix clean scene is this port's evidence-based choice (decoded-vs-
-    // capture-59), flagged for a Task 15 live-oracle reconcile.
+    // text), matching capture 60 (a painted defeat scene with the grading
+    // sentence "The Confederacy has suffered a Major Defeat" drawn as SEPARATE
+    // dark-brown text over the art -- NOT capture 59, which is the wood
+    // desertion-notice modal). Which suffix the original's per-battle report
+    // actually loads is a state.md BOUNDED DEAD END; the no-suffix clean scene
+    // is this port's evidence-based choice (decoded-vs-capture-60), flagged for
+    // a Task 15 live-oracle reconcile.
     if (!grade || grade->category == OutcomeCategory::kDraw) return "DRAW.LBM";
     const bool win = grade->category == OutcomeCategory::kVictory;
     if (side == 0) return win ? "REBWIN.LBM" : "REBDEF.LBM";
