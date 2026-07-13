@@ -43,6 +43,14 @@ TerrFxTable parseTerrFx(const uint8_t* data, size_t size, const std::string& nam
     const int restCol = findColumn(t, "Rest");
     const int coverPreparedCol = findColumn(t, "Prepared");
     const int coverNaturalCol = findColumn(t, "Natural");
+    // Rest/dig-in stat-recovery columns (terrfx.h's own citation on the
+    // +0x44/+0x48/+0x4c/+0x50 struct offsets): exact header names, so
+    // findColumn's exact-name match distinguishes "O-digin"/"O-Rest" etc from
+    // their base "Dig In?"/"Rest" legality-gate siblings above.
+    const int digInRecover7Col = findColumn(t, "O-digin");
+    const int digInRecover8Col = findColumn(t, "H-digin");
+    const int restRecover7Col = findColumn(t, "O-Rest");
+    const int restRecover8Col = findColumn(t, "H-Rest");
 
     TerrFxTable out;
     for (size_t r = 0; r < t.rows.size(); ++r) {
@@ -59,6 +67,10 @@ TerrFxTable parseTerrFx(const uint8_t* data, size_t size, const std::string& nam
         row.rest = cellIntAt(t, int(r), restCol, 0);
         row.coverPrepared = cellIntAt(t, int(r), coverPreparedCol, 0);
         row.coverNatural = cellIntAt(t, int(r), coverNaturalCol, 0);
+        row.digInRecover7 = cellIntAt(t, int(r), digInRecover7Col, 0);
+        row.digInRecover8 = cellIntAt(t, int(r), digInRecover8Col, 0);
+        row.restRecover7 = cellIntAt(t, int(r), restRecover7Col, 0);
+        row.restRecover8 = cellIntAt(t, int(r), restRecover8Col, 0);
 
         const int64_t key = packKey(row.id, row.unitClass, row.formation);
         // First row wins on a duplicate triple (tileinfo.cpp's own

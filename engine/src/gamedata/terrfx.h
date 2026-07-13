@@ -89,6 +89,33 @@ struct TerrFxRow {
     // exact conditions -- do not re-derive a `dugIn`-only shortcut here.
     int coverPrepared = 0;  // col 12 "Prepared"
     int coverNatural = 0;   // col 13 "Natural"
+
+    // The rest/dig-in per-point stat-recovery amounts (Stage 6 Task 15
+    // fidelity fix -- orders.md §9's "Per-unit dig-in/rest stat effects"
+    // dead-end, now RESOLVED). ui_ApplyRestEffects (004bb760)/
+    // ui_ApplyDigInEffects (004bc690) both call the SAME two stat-effect
+    // appliers FUN_004669a0 (roster +0x74 = .UDT col 7 = BattleUnit::stat7)
+    // and FUN_00466a80 (roster +0x78 = .UDT col 8 = BattleUnit::stat8), each
+    // reading N = abs(recovery amount) from a state_BuildTerrainEffects result
+    // dword and rolling a binomial(N, P) recovery into that stat (orders.cpp's
+    // applyRestDigInStatBuff). The result struct's own +0x10-stride
+    // dword-per-numeric-column pattern (terrfx.h's Move/Form/.../Prepared/
+    // Natural citation above) continues past Natural's +0x2c: O-Move(+0x30)/
+    // H-Move/Morale/O-Form/H-Form/O-digin(+0x44)/H-digin(+0x48)/O-Rest(+0x4c)/
+    // H-Rest(+0x50), so the four appliers' own sources are exactly TERRFX.TXT
+    // columns 19-22 "O-digin"/"H-digin"/"O-Rest"/"H-Rest":
+    //   REST : stat7 <- terrainFX+0x4c = O-Rest (col 21) ; stat8 <- +0x50 = H-Rest (col 22)
+    //   DIGIN: stat7 <- terrainFX+0x44 = O-digin (col 19); stat8 <- +0x48 = H-digin (col 20)
+    // Corpus-cross-checked: Grass infantry (id 1, class 1, form 0) carries
+    // O-Rest=-8/H-Rest=-8 -> N=8, matching the live-oracle REST session's
+    // Bonham Org 80->86/Hlth 79->85 (binomial(8, 0.65) E[5.2]); the "7"/"8"
+    // suffixes name the BattleUnit stat each feeds, NOT a semantic stat name
+    // (the .UDT col 7/8/9 -> experience/health/morale/... order stays OPEN,
+    // battle_state.h's own "do not invent" note).
+    int digInRecover7 = 0;  // col 19 "O-digin" -> stat7 on dig-in
+    int digInRecover8 = 0;  // col 20 "H-digin" -> stat8 on dig-in
+    int restRecover7 = 0;   // col 21 "O-Rest"  -> stat7 on rest
+    int restRecover8 = 0;   // col 22 "H-Rest"  -> stat8 on rest
 };
 
 class TerrFxTable {

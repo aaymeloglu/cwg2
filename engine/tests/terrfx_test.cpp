@@ -58,6 +58,26 @@ TEST_CASE("parseTerrFx reads Prepared/Natural -- Task 9's casualty-formula cover
     CHECK(t.rows[1].coverNatural == 0);
 }
 
+TEST_CASE("parseTerrFx reads O-digin/H-digin/O-Rest/H-Rest -- Task 15's rest/dig-in "
+          "stat-recovery source columns (struct +0x44/+0x48/+0x4c/+0x50)") {
+    const TerrFxTable t =
+        parseTerrFx(reinterpret_cast<const uint8_t*>(kMini.data()), kMini.size(), "TERRFX.TXT");
+    REQUIRE(t.rows.size() == 3);
+    // Grass, class 1, formation 0 (Infantry, Column): O-digin=0/H-digin=0
+    // (this formation can't dig in -- Dig In?=0 above), O-Rest=-8/H-Rest=-8.
+    CHECK(t.rows[0].digInRecover7 == 0);
+    CHECK(t.rows[0].digInRecover8 == 0);
+    CHECK(t.rows[0].restRecover7 == -8);
+    CHECK(t.rows[0].restRecover8 == -8);
+    // Grass, class 1, formation 1 (Infantry, Line): O-digin=-5/H-digin=-5,
+    // O-Rest=-7/H-Rest=-7 -- all four distinct from the base Dig In?/Rest
+    // legality gates (both 1) on the same row.
+    CHECK(t.rows[1].digInRecover7 == -5);
+    CHECK(t.rows[1].digInRecover8 == -5);
+    CHECK(t.rows[1].restRecover7 == -7);
+    CHECK(t.rows[1].restRecover8 == -7);
+}
+
 TEST_CASE("TerrFxTable::find resolves the (id,class,formation) triple, misses cleanly") {
     const TerrFxTable t =
         parseTerrFx(reinterpret_cast<const uint8_t*>(kMini.data()), kMini.size(), "TERRFX.TXT");
