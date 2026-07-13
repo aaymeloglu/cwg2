@@ -291,11 +291,12 @@ chosen amount, then the SAME pair of stat-effect appliers
 dig-in from rest — i.e. dig-in and rest are the same underlying
 "resupply+buff" operation with a mode bit, matching gameplay.md's framing of
 both as variants of one supply-point-consuming action. Dig-in additionally
-sets `dugInFlags=1`; rest does not. Both end the unit's MP. Neither call
-site individually breaks down WHICH of Org/Qual/Exp/Hlth/Mor "goes up" —
-`FUN_00466a80`/`004669a0`/`FUN_004bd870`/`004bda70` interiors are a bounded
-dead end this pass (four more-detailed stat-writer functions, PC_BBAR1.C,
-not traced past their call signature).
+sets `dugInFlags=1`; rest does not. Both end the unit's MP. The buff itself
+(WHICH fields go up, and how) is now **RESOLVED and implemented** — the
+`FUN_00466a80`/`004669a0` appliers write a binomial per-point recovery to
+stat7/stat8 from distinct TERRFX recovery columns and recompute stat9 via the
+fire estimate; see **§9's "Per-unit dig-in/rest stat effects — RESOLVED"**
+for the full formula, the 0/1 discriminant, and the deferred leader-cap TODO.
 
 **End-turn bulk pass**: gameplay.md §6's "Enter amount to resupply all units
 that did not move this turn" modal precedes the handover in
@@ -897,16 +898,46 @@ during play, distinct from its INITIAL value):
   disassembly pass, not a decompiler-text read, if anyone picks this up.
 
 **Per-unit dig-in/rest stat effects (Org/Qual/Exp/Hlth/Mor "going up") --
-STILL a bounded dead end, now more precisely bounded.** `FUN_00466a80`/
-`004669a0` (the SEPARATE stat-effect appliers §3c named) were read fresh
-this pass: both resolve through `state_BuildTerrainEffects` a second time
-(reading further, still-unpromoted TERRFX.TXT columns — offsets beyond
-Rest's own `+0x24`) and a roster sub-field (`unit.unk_0x4`, apparently a
-pointer into a DIFFERENT per-unit record) before reaching three more unread
-interiors (`FUN_00466610`/`00466b80`/`00466640`). This is a deeper chain
-than §3c's own framing anticipated ("four more-detailed stat-writer
-functions... not traced past their call signature") — confirmed genuinely
-bounded, not just unattempted; left for a future pass with a wider budget.
-The port's `applyDigIn`/`applyRest` (`rules/orders.cpp`) implement the
-supply-pool arithmetic above (fully grounded) but do NOT write any
-Org/Qual/Exp/Hlth/Mor delta, flagged at the call site.
+RESOLVED (Stage 6 Task 15), implemented in `rules/orders.cpp`
+`applyRestDigInStatBuff`.** `ui_ApplyRestEffects` (`004bb760`) and
+`ui_ApplyDigInEffects` (`004bc690`) both call the SAME two stat-effect
+appliers with a 0/1 discriminant (rest=0, dig-in=1): `FUN_004669a0` writes
+roster `+0x74` (.UDT col 7 = `BattleUnit::stat7`) and `FUN_00466a80` writes
+`+0x78` (col 8 = `stat8`). Per field:
+
+```
+N = abs(terrainFX recovery amount)     // state_BuildTerrainEffects result dword:
+      REST : +0x74 <- terrainFX+0x4c (O-Rest, TERRFX col 21) ; +0x78 <- +0x50 (H-Rest, col 22)
+      DIGIN: +0x74 <- terrainFX+0x44 (O-digin, col 19)        ; +0x78 <- +0x48 (H-digin, col 20)
+if N > 0: N += timeOfDayBonus          // FUN_00466610: 0 day / 4 night / 2 twilight
+gain = 0; for i in 1..N: if rng()%100 < P: gain += 1   // FUN_00466b80 = binomial(N, P)
+field += gain
+```
+
+`P` (per-point success prob) is difficulty-driven via `FUN_00466b80`'s
+INLINE immediates: difficulty 0 (default) → 65, 1 → 50; difficulty 2 takes a
+leader-quality FPU branch (.rdata constants) left UNPINNED — the port
+defaults it to 65 (`restDigInSuccessProbability`, a documented TODO). The
+`+0x44/+0x48/+0x4c/+0x50` recovery columns were PROMOTED into `TerrFxRow`
+(`gamedata/terrfx.h`: `digInRecover7`/`digInRecover8`/`restRecover7`/
+`restRecover8`) via the SAME `+0x10`-stride dword-per-numeric-column pattern
+that placed Move/Form/DigIn/Rest/Prepared/Natural; corpus-cross-checked
+(Grass infantry O-Rest=-8/H-Rest=-8 → N=8, matching the live-oracle REST
+session Bonham Org 80→86 / Hlth 79→85, a binomial(8, 0.65) sample). N is
+threaded through the port's existing Rng seam (`rules/rng.h`), NOT `std::rand`.
+
+The third field, roster `+0x7c` (.UDT col 9 = `stat9`), is NOT binomial: it
+is fully RECOMPUTED by `FUN_00467860` == the Task 11 fire/readiness estimate
+(`fireEstimateForOwnUnit`, the "FP-estimate 26→29" panel number) from the
+freshly-buffed stat7/stat8 + weapon power, clamped [1,99].
+
+**Still deferred (documented TODOs at the call site):** (1) the leader/
+strength cap `FUN_00466640` that clamps BOTH fields DOWN afterward
+(`ceil = clamp(round(leader.stat[+0x6c] * strengthFactor * K), 1, 99)`) — the
+leader `+0x6c` offset identity and the two cap constants
+(`_DAT_004ea268`/`_DAT_004ea300`) were left unpinned by the RE probe, and it
+rarely binds (did NOT bind in the empirical ~79-85-stat cases); (2) the
+difficulty-2 FPU P branch; (3) twilight (+2) time-of-day, since the port's
+`TurnController::isNight` schedule flag is binary (the rest order's shell
+call site wires night=+4 from that real flag; the dig-in call site defaults
+to +0 as `BattleScreenInput` has no `GameDataPaths` handle).

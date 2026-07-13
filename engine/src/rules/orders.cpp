@@ -1,6 +1,10 @@
 #include "rules/orders.h"
 
+#include <algorithm>
+#include <cstdlib>
+
 #include "gamedata/roster.h"
+#include "rules/fire_estimate.h"
 
 namespace cwg2 {
 
@@ -187,6 +191,91 @@ ApplyResupplyResult applyResupplyToUnit(BattleState& state, int unitIdx, const W
     return {true, cost};
 }
 
+// FUN_00466b80's own per-point binomial: for each of N points roll `rng()%100`
+// and count a success when it lands under P. Threaded through this port's Rng
+// seam (rng.h) rather than std::rand -- faithful in SITE and SEMANTICS, the
+// port's one deliberate generator deviation (spec §Decisions 4). roll(0,99)
+// reproduces `%100`'s 0..99 domain exactly: P=100 -> every point lands,
+// P=0 -> none, matching the original's own inclusive `< P` compare.
+int binomialSuccesses(int n, int p, Rng& rng) {
+    int gain = 0;
+    for (int i = 0; i < n; ++i)
+        if (rng.roll(0, 99) < p) ++gain;
+    return gain;
+}
+
+// P (per-point success probability) by difficulty (FUN_00466b80's own INLINE
+// immediates, orders.md §9): difficulty 0 (default) -> 65, 1 -> 50.
+// Difficulty 2 takes a leader-quality FPU branch (.rdata constants) the RE
+// probe did NOT ground -- DEFERRED here, falling back to the difficulty-0
+// value rather than inventing a number.
+int restDigInSuccessProbability(int difficulty) {
+    switch (difficulty) {
+        case 1: return 50;
+        default: return 65;  // 0 (default) and the deferred difficulty-2 branch
+    }
+}
+
+// One stat field's binomial per-point recovery (FUN_004669a0/FUN_00466a80's
+// shared shape): N = abs(the resolved TERRFX recovery amount for `field` at
+// the unit's own hex/class/formation, via the SAME terrainEffectSum walk
+// moveCost/applyFormationToggle use); if N>0 add the time-of-day bonus
+// (FUN_00466610); roll binomial(N, P) and return the gain to add. 0 when the
+// terrain doesn't resolve or the amount is 0 -- never an invented recovery.
+int statFieldRecovery(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
+                      const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                      int TerrFxRow::*field, int p, int timeOfDayBonus, Rng& rng) {
+    const TerrainEffectSum sum =
+        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, field);
+    if (!sum.resolved) return 0;
+    int n = std::abs(sum.total);
+    if (n <= 0) return 0;
+    n += timeOfDayBonus;
+    return binomialSuccesses(n, p, rng);
+}
+
+// The shared rest/dig-in stat buff (ui_ApplyRestEffects 004bb760 /
+// ui_ApplyDigInEffects 004bc690, discriminant rest=0/dig-in=1, orders.md §9's
+// now-RESOLVED "Per-unit dig-in/rest stat effects" dead-end): both apply the
+// SAME binomial per-point recovery to stat7 (roster +0x74, .UDT col 7 via
+// FUN_004669a0) and stat8 (+0x78, col 8 via FUN_00466a80), then RECOMPUTE
+// stat9 (+0x7c, col 9) -- rest and dig-in differ ONLY in which TERRFX column
+// feeds each (terrfx.h's O-Rest/H-Rest vs O-digin/H-digin citation) and in
+// dig-in also setting dugIn (the caller's job). stat9 is NOT binomial: it is
+// fully recomputed by the SAME fire/readiness estimate the panel shows
+// (FUN_00467860 == fireEstimateForOwnUnit, Task 11 -- the "FP-estimate 26->29"
+// panel number), from the freshly-buffed stat7/stat8 + weapon power, clamped
+// [1,99]. The leader/strength cap (FUN_00466640) that clamps BOTH fields DOWN
+// afterward is DEFERRED -- see the TODO below.
+void applyRestDigInStatBuff(BattleState& state, int unitIdx, bool digIn, const SpreadTable& unitTypes,
+                            const ScenarioMap& map, const TileInfoTable& tileInfo,
+                            const TerrFxTable& terrFx, const TransFxTable& transFx,
+                            const SpreadTable& weapons, const RestDigInStatParams& params, Rng& rng) {
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+    const int p = restDigInSuccessProbability(params.difficulty);
+    int TerrFxRow::*col7 = digIn ? &TerrFxRow::digInRecover7 : &TerrFxRow::restRecover7;
+    int TerrFxRow::*col8 = digIn ? &TerrFxRow::digInRecover8 : &TerrFxRow::restRecover8;
+
+    // Order matches the original: +0x74 applier, then +0x78, then the +0x7c
+    // recompute. terrainEffectSum reads terrain (hex/class/formation), never
+    // the stats, so buffing stat7 between the two rolls is safe.
+    unit.stat7 += statFieldRecovery(unit, unitTypes, map, tileInfo, terrFx, transFx, col7, p,
+                                    params.timeOfDayBonus, rng);
+    unit.stat8 += statFieldRecovery(unit, unitTypes, map, tileInfo, terrFx, transFx, col8, p,
+                                    params.timeOfDayBonus, rng);
+
+    // TODO(Task 15+): the leader/strength cap FUN_00466640 clamps BOTH fields
+    // DOWN afterward -- ceil = clamp(round(leader.stat[+0x6c] * strengthFactor
+    // * K), 1, 99); if ceil < field: field = ceil. DEFERRED: the RE probe left
+    // both the leader +0x6c offset identity AND the two cap constants
+    // (_DAT_004ea268/_DAT_004ea300, Ghidra-unreliable bit patterns) unpinned,
+    // and it rarely binds -- it did NOT bind in the empirical ~79-85-stat
+    // cases (only already-very-high-stat units hit it). Wire it once the
+    // leader-offset + constants are raw-PE-verified.
+
+    unit.stat9 = std::clamp(fireEstimateForOwnUnit(state, unitIdx, unitTypes, weapons), 1, 99);
+}
+
 }  // namespace
 
 OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTable& unitTypes,
@@ -252,7 +341,7 @@ std::array<SupplyTierOption, 5> resupplyLadder(const BattleState& state, const B
 
 OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                       const SpreadTable& weapons, UndoStack* undo) {
+                       const SpreadTable& weapons, Rng& rng, RestDigInStatParams stat, UndoStack* undo) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {false, ""};
     BattleUnit& unit = state.units[size_t(unitIdx)];
 
@@ -269,6 +358,10 @@ OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitT
     const WeaponSupplyInfo weapon = weaponSupplyInfo(unit, weapons);
     applyResupplyToUnit(state, unitIdx, weapon, map, SupplyTier::kFull);
 
+    // Stat buff (Task 15): dig-in reads the O-digin/H-digin recovery columns.
+    applyRestDigInStatBuff(state, unitIdx, /*digIn=*/true, unitTypes, map, tileInfo, terrFx, transFx,
+                           weapons, stat, rng);
+
     unit.dugIn = true;
     unit.mp = 0;
 
@@ -278,7 +371,8 @@ OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitT
 
 OrderResult applyRest(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                      const SpreadTable& weapons, SupplyTier chosenTier, UndoStack* undo) {
+                      const SpreadTable& weapons, SupplyTier chosenTier, Rng& rng, RestDigInStatParams stat,
+                      UndoStack* undo) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {false, ""};
     BattleUnit& unit = state.units[size_t(unitIdx)];
 
@@ -290,8 +384,13 @@ OrderResult applyRest(BattleState& state, int unitIdx, const SpreadTable& unitTy
     const ApplyResupplyResult resupply = applyResupplyToUnit(state, unitIdx, weapon, map, chosenTier);
     // orders.h's own citation: rest is entirely ABOUT the chosen tier, so an
     // unaffordable pool refuses the WHOLE order (no MP spent, no state
-    // change) rather than a silent no-op resupply the way dig-in degrades.
+    // change, no stat buff) rather than a silent no-op resupply the way
+    // dig-in degrades.
     if (!resupply.applied) return {false, "Insufficient supply"};
+
+    // Stat buff (Task 15): rest reads the O-Rest/H-Rest recovery columns.
+    applyRestDigInStatBuff(state, unitIdx, /*digIn=*/false, unitTypes, map, tileInfo, terrFx, transFx,
+                           weapons, stat, rng);
 
     unit.mp = 0;
 

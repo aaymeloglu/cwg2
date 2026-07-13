@@ -816,9 +816,14 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             pendingResupply_ = PendingResupply::kNone;
             if (confirmed && pending == PendingResupply::kRest && model_.selectedUnit) {
                 const int unitIdx = *model_.selectedUnit;
+                // Task 15 stat buff: wire the real turn-schedule night flag
+                // into the time-of-day bonus (+4 night / +0 day; twilight +2
+                // stays a TODO -- the port's schedule flag is binary).
+                const bool night = TurnController::isNight(ctx.paths, model_.set.info, model_.state);
+                const RestDigInStatParams stat{/*difficulty=*/0, /*timeOfDayBonus=*/night ? 4 : 0};
                 const OrderResult r =
                     applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
-                             transFx_, weapons_, tier, &undo_);
+                             transFx_, weapons_, tier, rng_, stat, &undo_);
                 if (!r.ok) {
                     hud_.setMapHint(r.reason);
                 } else {

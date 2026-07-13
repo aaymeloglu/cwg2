@@ -120,8 +120,13 @@ OrderResult BattleScreenInput::issueDigIn() {
     const int unitIdx = *model_.selectedUnit;
     if (model_.state.units[size_t(unitIdx)].side != model_.state.currentSide) return {false, ""};
 
+    // RestDigInStatParams{}: default difficulty (P=65) and day-time (+0) --
+    // BattleScreenInput has no GameDataPaths handle to read TurnController::
+    // isNight, so the dig-in stat buff's time-of-day bonus stays 0 here (TODO:
+    // thread paths/info in to wire the real night flag, as the rest call site
+    // in battle_screen.cpp already does).
     const OrderResult result = applyDigIn(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_,
-                                          terrFx_, transFx_, weapons_, &undo_);
+                                          terrFx_, transFx_, weapons_, rng_, RestDigInStatParams{}, &undo_);
     if (!result.ok) {
         hud_.setMapHint(result.reason);
         return result;

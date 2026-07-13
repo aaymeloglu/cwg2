@@ -8,6 +8,7 @@
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
 #include "rules/movement.h"
+#include "rules/rng.h"
 
 namespace cwg2 {
 
@@ -132,6 +133,23 @@ struct SupplyTierOption {
 std::array<SupplyTierOption, 5> resupplyLadder(const BattleState& state, const BattleUnit& unit,
                                                const ScenarioMap& map, const WeaponSupplyInfo& weapon);
 
+// Tuning for the rest/dig-in per-point stat recovery (Stage 6 Task 15
+// fidelity fix -- applyRestDigInStatBuff, orders.cpp). Both members default to
+// the common case so callers that don't model them stay terse.
+struct RestDigInStatParams {
+    // Per-point success probability P, difficulty-driven (FUN_00466b80's own
+    // INLINE immediates, orders.md §9): difficulty 0 (default) -> P=65,
+    // 1 -> P=50. Difficulty 2 takes a leader-quality FPU branch (.rdata
+    // constants) this pass did NOT ground -- DEFERRED, falls back to P=65.
+    int difficulty = 0;
+    // Added to N when N>0 (FUN_00466610): +0 day / +4 night / +2 twilight.
+    // The port's turn-schedule night flag (TurnController::isNight) is binary,
+    // so callers pass 4 at night, 0 by day; twilight (+2) stays a TODO. The
+    // rest order's shell call site wires the real flag; the dig-in call site
+    // (BattleScreenInput, no GameDataPaths handle) defaults to 0 -- TODO.
+    int timeOfDayBonus = 0;
+};
+
 // input_ApplyDigInCommand ('D', 0044cda0) -> ui_ApplyDigInEffects (004bc690,
 // orders.md §3c): gates on TerrFxRow's own "Dig In?" column (the current
 // hex/class/formation triple, via terrainEffectSum) being nonzero --
@@ -139,31 +157,30 @@ std::array<SupplyTierOption, 5> resupplyLadder(const BattleState& state, const B
 // && total != 0" (terrainEffectSum's own tolerance for the rare multi-bit-
 // hex case, where a strict ==1 could miss a legitimately-summed multi-id
 // hex; the overwhelming common single-terrain-id case reduces to a clean
-// 0/1 read either way). On success: `dugIn` set, `mp` zeroed (gameplay.md
-// §4: "ENDS the unit's movement"), and an AUTOMATIC Full-tier resupply is
-// requested from the shared supply-pool arithmetic below (dig-in shows NO
-// ladder UI, unlike rest -- "dig-in AND RESUPPLY" is this port's own
+// 0/1 read either way). On success: the SHARED rest/dig-in stat buff
+// (applyRestDigInStatBuff, discriminant dig-in=1: binomial per-point recovery
+// on stat7/stat8 from the O-digin/H-digin TERRFX columns, then a stat9
+// fire-estimate recompute -- Stage 6 Task 15, orders.md §9's own
+// now-RESOLVED "Per-unit dig-in/rest stat effects" dead-end), `dugIn` set,
+// `mp` zeroed (gameplay.md §4: "ENDS the unit's movement"), and an AUTOMATIC
+// Full-tier resupply from the shared supply-pool arithmetic below (dig-in
+// shows NO ladder UI, unlike rest -- "dig-in AND RESUPPLY" is this port's own
 // reading of what tier an un-choosable action defaults to; NOT decompiled-
 // confirmed at the ui_ApplyDigInEffects call site itself, which orders.md
 // flags as an unread interior -- flagged here as an assumption, not a pin).
-// Per-unit stat effects beyond the supply-pool arithmetic (orders.md §3c:
-// "which stats 'go up' exactly" was never isolated past the shared
-// appliers' own call signature) are NOT applied -- this task's own read of
-// FUN_00466a80/004669a0 (drlform.c) found a further layer of indirection
-// (a pointer-typed roster sub-field, `g_UnitDataTable[i].unk_0x4`, feeding
-// yet more unread interiors FUN_00466610/00466b80/00466640) beyond what
-// this task's budget could ground -- a genuine, deeper bounded dead end
-// than orders.md's own framing anticipated, not silently skipped. CLEARS
-// the undo stack on success (gameplay.md §5: "Dig in and resupply... CLEAR
-// the undo stack"), never pushes an entry (dig-in is not itself undoable).
+// CLEARS the undo stack on success (gameplay.md §5: "Dig in and resupply...
+// CLEAR the undo stack"), never pushes an entry (dig-in is not itself
+// undoable). `rng` threads the port's own Rng seam (rng.h) for the binomial.
 OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                       const SpreadTable& weapons, UndoStack* undo);
+                       const SpreadTable& weapons, Rng& rng, RestDigInStatParams stat, UndoStack* undo);
 
 // input_ApplyRestCommand ('R', 0044cbf0) -> ui_ApplyRestEffects (004bb760,
 // orders.md §3c): same terrain legality gate as applyDigIn (TerrFxRow's
-// "Rest" column instead of "Dig In?"), same MP-zeroing effect, same
-// documented stat-effect bounded-dead-end, same undo-CLEARING contract --
+// "Rest" column instead of "Dig In?"), same MP-zeroing effect, same SHARED
+// stat buff (applyRestDigInStatBuff, discriminant rest=0: binomial per-point
+// recovery on stat7/stat8 from the O-Rest/H-Rest TERRFX columns, then a stat9
+// fire-estimate recompute -- Stage 6 Task 15), same undo-CLEARING contract --
 // but `chosenTier` comes from the player's own radio-ladder pick
 // (gameplay.md's `36-resupply-modal.png`), matching the UI this order DOES
 // show (unlike dig-in). Rejected (no state change) if the resolved cost for
@@ -174,10 +191,12 @@ OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitT
 // fill (no evidence either way in the decompiled read; a hard refusal is
 // the same conservative "never silently do less than requested" posture
 // executeMove's own insufficient-MP gate already uses elsewhere in this
-// codebase).
+// codebase). The stat buff runs ONLY on the affordable path (a refused rest
+// changes nothing, including stats). `rng`/`stat` as applyDigIn above.
 OrderResult applyRest(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const ScenarioMap& map,
                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                      const SpreadTable& weapons, SupplyTier chosenTier, UndoStack* undo);
+                      const SpreadTable& weapons, SupplyTier chosenTier, Rng& rng, RestDigInStatParams stat,
+                      UndoStack* undo);
 
 // One end-turn bulk-resupply pass's outcome, for the caller to report (the
 // bulk modal has no per-unit feedback to show, unlike the per-unit orders'
