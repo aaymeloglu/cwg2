@@ -332,28 +332,21 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
     switch (command) {
         case menu_cmd::kExit:
         case menu_cmd::kNew:
-            // menu.md: both gate on a confirm modal before abandoning the
-            // battle. On Yes both return to the select screen (Task 4 pinned
-            // File->New's abort as straight-to-menu, no report). Wood-styled
-            // like the turn modal.
-            //
-            // PROVISIONAL (Task 15 / state.md T15-BACKLOG "Task 14 provisional"):
-            //  (1) WORDING INVENTED -- neither string matches strings.txt. The
-            //      pinned candidates ("Exit the Game"=115, "Are You Sure?"=294,
-            //      "Quit Civil War Generals 2"=661, and the mid-battle board-exit
-            //      "Do you wish to exit the board for %d victory points?"=406)
-            //      need the live oracle to pin which modal Exit/New actually
-            //      show -- do NOT swap blindly, id 406 couples to (2).
-            //  (2) EXIT SEMANTICS DIVERGE -- the original's Exit (0x9c41) posts
-            //      WM_CLOSE = quits the whole APP; this port routes Exit ->
-            //      previousPhase() (select screen), same as New. That matches
-            //      the plan ("quit->confirm->select") so it's spec-compliant,
-            //      but id 406 hints mid-battle board-exit may forfeit VPs.
-            //      Task 15 decides app-quit vs select-return vs VP-forfeit
-            //      against the live original.
-            confirmModal_ = std::make_unique<ConfirmModal>(
-                command == menu_cmd::kNew ? "Start a new battle? The current battle will be lost."
-                                          : "Exit the current battle?");
+            // menu.md: both gate on the SAME confirm modal (FUN_00483e50) before
+            // abandoning the battle. RESOLVED in the T15 live-oracle session
+            // (owner at keyboard, screenshots of the original):
+            //  - Verbatim prompt for BOTH: "Do you wish to abort the game in
+            //    progress?" -- string id 214 (STRINGTABLE bundle
+            //    re/export-resources/string_14.txt; strings.txt @ 0081c0ec,
+            //    xref 0041a570). NOT id 213 ("...the current game?").
+            //  - Yes routing DIVERGES: File->New returns to the MAIN MENU;
+            //    File->Exit quits the whole APPLICATION (handled below via
+            //    confirmModalCommand_). NO victory-point-forfeit prompt (id 406
+            //    is a separate mid-battle board-exit flow, not this one).
+            // Wood-styled like the turn modal.
+            confirmModalCommand_ = command;
+            confirmModal_ =
+                std::make_unique<ConfirmModal>("Do you wish to abort the game in progress?");
             confirmModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
             break;
         case menu_cmd::kEndTurn:
@@ -779,15 +772,21 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         return;  // the modal swallows every event while open (notice.h)
     }
 
-    // Stage 6 Task 14: the Exit/New confirm modal -- same "swallows every event
-    // while open" contract. On Yes, leave the battle for the select screen that
-    // opened it (the Escape/previousPhase path menu.md's abort funnels into).
+    // Stage 6 Task 14/15: the Exit/New confirm modal -- same "swallows every
+    // event while open" contract. On Yes the two items DIVERGE (T15 oracle):
+    // File->New returns to the MAIN MENU; File->Exit quits the whole application
+    // (ctx.quitRequested -- the exact lane MainMenuScreen's Quit button/Escape
+    // use). No abandon on No/Escape.
     if (confirmModal_) {
         confirmModal_->handleEvent(ctx, e);
         if (confirmModal_->dismissed()) {
             const bool yes = confirmModal_->confirmed();
+            const int cmd = confirmModalCommand_;
             confirmModal_.reset();
-            if (yes && ctx.screens) ctx.screens->requestPhase(ctx.screens->previousPhase());
+            if (yes) {
+                if (cmd == menu_cmd::kExit) ctx.quitRequested = true;
+                else if (ctx.screens) ctx.screens->requestPhase(GamePhase::MainMenu);
+            }
         }
         return;
     }

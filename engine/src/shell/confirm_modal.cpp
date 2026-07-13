@@ -51,10 +51,12 @@ void ConfirmModal::layout(AppContext& ctx) {
     const int by = panel_.y + panel_.h - kPad - kBtnH;
     const int pairW = 2 * kBtnW + kBtnGap;
     const int leftX = panel_.x + (kPanelW - pairW) / 2;
-    Rect yes{leftX, by, kBtnW, kBtnH};
-    Rect no{leftX + kBtnW + kBtnGap, by, kBtnW, kBtnH};
-    auto* yesBtn = widgets_.add(std::make_unique<Button>(yes, "Yes", [this]() { choose(true); }));
+    // Oracle-pinned button order (live original, T15): No on the LEFT, Yes on
+    // the RIGHT -- the reverse of a naive Yes-first layout.
+    Rect no{leftX, by, kBtnW, kBtnH};
+    Rect yes{leftX + kBtnW + kBtnGap, by, kBtnW, kBtnH};
     widgets_.add(std::make_unique<Button>(no, "No", [this]() { choose(false); }));
+    auto* yesBtn = widgets_.add(std::make_unique<Button>(yes, "Yes", [this]() { choose(true); }));
     widgets_.setFocus(yesBtn);
 }
 

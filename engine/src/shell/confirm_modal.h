@@ -27,6 +27,8 @@ public:
     bool dismissed() const { return dismissed_; }
     // Meaningful only once dismissed(): true if the user chose Yes.
     bool confirmed() const { return confirmed_; }
+    // The prompt text, for test/dev inspection (the caller picks the string).
+    const std::string& message() const { return message_; }
 
     // Wood-styled chrome, per the battle screen's own modal look (WoodStyle,
     // same seam NoticeBox::setStyle exposes). Borrowed pointer; caller keeps it

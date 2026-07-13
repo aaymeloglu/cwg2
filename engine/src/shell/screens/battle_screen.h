@@ -143,6 +143,7 @@ public:
     const MenuBar& menuBar() const { return menuBar_; }
     MenuBar& menuBarForTest() { return menuBar_; }
     bool confirmModalOpen() const { return confirmModal_ != nullptr; }
+    const ConfirmModal* confirmModal() const { return confirmModal_.get(); }
     // Stage 6 Task 13 dev/screenshot seams (same class as devIssueMove/
     // devOpenRestModal): open each overlay headlessly so main.cpp's
     // --tent/--casualty/--endgame can dump it for an oracle eyeball.
@@ -472,11 +473,17 @@ private:
     // gameplay-important ownership flags by surprise; flagged for Task 15.
     bool showVpLocations_ = true;
     // Exit / New confirm modal (menu.md: both gate on FUN_00483e50 before
-    // abandoning the battle). On Yes -> requestPhase(previousPhase()) (back to
-    // the scenario/campaign select screen that opened this battle). Wood-styled
-    // via turnModalStyle_ (already resolved in enter(); same borrowed-pointer
-    // lifetime contract as turnModal_).
+    // abandoning the battle). Both show the SAME verbatim prompt (string id 214,
+    // "Do you wish to abort the game in progress?"), but the Yes routing DIVERGES
+    // by which item opened it (confirmModalCommand_): File->New returns to the
+    // MAIN MENU, File->Exit quits the whole application (ctx.quitRequested) --
+    // both oracle-pinned in the T15 live session. Wood-styled via turnModalStyle_
+    // (resolved in enter(); same borrowed-pointer lifetime contract as
+    // turnModal_).
     std::unique_ptr<ConfirmModal> confirmModal_;
+    // Which menu command (menu_cmd::kNew or kExit) opened confirmModal_, so the
+    // Yes branch can route New->menu vs Exit->quit.
+    int confirmModalCommand_ = 0;
 };
 
 }  // namespace cwg2

@@ -1449,6 +1449,14 @@ UiEvent clickEntryOf(const MenuBar& bar, int col, int entry) {
     const Rect r = bar.entryRect(col, entry);
     return UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2);
 }
+// The dropdown-entry index whose command matches `cmd` (the tree order is the
+// verbatim menu-102 layout, so New/Exit indices aren't fixed constants).
+int entryIndexOf(const MenuBar& bar, int col, int cmd) {
+    const auto& entries = bar.columns()[col].entries;
+    for (int i = 0; i < static_cast<int>(entries.size()); ++i)
+        if (entries[i].command == cmd) return i;
+    return -1;
+}
 }  // namespace
 
 TEST_CASE("Task 14: the HUD menu button toggles the bar and shifts map content") {
@@ -1493,27 +1501,74 @@ TEST_CASE("Task 14: the menu bar opens the Command Tent directly") {
     CHECK_FALSE(s.menuBar().menuOpen());  // dispatch closed the dropdown
 }
 
-TEST_CASE("Task 14: menu Exit opens a confirm modal; Yes returns to the select screen") {
+// Opens the File menu and clicks the entry whose command is `cmd` (New or Exit),
+// leaving its confirm modal up. Shared by the three T15 abort-routing cases.
+namespace {
+void openAbortConfirm(BattleScreen& s, AppContext& ctx, int cmd) {
+    s.enter(ctx);
+    s.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // dismiss opening modal
+    s.handleEvent(ctx, clickMenuButton());           // show the bar
+    s.handleEvent(ctx, clickHeaderOf(s.menuBar(), 0));  // File (column 0)
+    const int entry = entryIndexOf(s.menuBar(), 0, cmd);
+    REQUIRE(entry >= 0);
+    s.handleEvent(ctx, clickEntryOf(s.menuBar(), 0, entry));
+    REQUIRE(s.confirmModalOpen());
+}
+}  // namespace
+
+TEST_CASE("Task 15: File>Exit confirm shows the verbatim abort string; Yes quits the app") {
     Harness h;
     installMenuFont(h.ctx);
     RecordingScreenManager rec;
-    rec.cannedPrevious = GamePhase::ScenarioSelect;
+    rec.cannedPrevious = GamePhase::ScenarioSelect;  // NOT where Exit should go
     h.ctx.screens = &rec;
     BattleScreen s(makeTestModel());
-    s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    s.handleEvent(h.ctx, clickMenuButton());  // show the bar
+    openAbortConfirm(s, h.ctx, menu_cmd::kExit);
 
-    // File (column 0) > Exit (last entry).
-    s.handleEvent(h.ctx, clickHeaderOf(s.menuBar(), 0));
-    const int exitEntry = static_cast<int>(s.menuBar().columns()[0].entries.size()) - 1;
-    s.handleEvent(h.ctx, clickEntryOf(s.menuBar(), 0, exitEntry));
-    REQUIRE(s.confirmModalOpen());
-    CHECK_FALSE(rec.lastRequested.has_value());  // nothing happens until confirmed
+    // Oracle-pinned verbatim prompt (string id 214), same for New and Exit.
+    CHECK(s.confirmModal()->message() == "Do you wish to abort the game in progress?");
+    CHECK_FALSE(h.ctx.quitRequested);            // nothing happens until confirmed
+    CHECK_FALSE(rec.lastRequested.has_value());
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
     CHECK_FALSE(s.confirmModalOpen());
-    CHECK(rec.lastRequested == GamePhase::ScenarioSelect);
+    CHECK(h.ctx.quitRequested);                  // Exit quits the whole application
+    // Mutation check: Exit no longer routes to previousPhase (the old bug).
+    CHECK_FALSE(rec.lastRequested.has_value());
+}
+
+TEST_CASE("Task 15: File>New confirm; Yes returns to the main menu (not previousPhase)") {
+    Harness h;
+    installMenuFont(h.ctx);
+    RecordingScreenManager rec;
+    rec.cannedPrevious = GamePhase::ScenarioSelect;  // previousPhase is NOT the target
+    h.ctx.screens = &rec;
+    BattleScreen s(makeTestModel());
+    openAbortConfirm(s, h.ctx, menu_cmd::kNew);
+
+    CHECK(s.confirmModal()->message() == "Do you wish to abort the game in progress?");
+    CHECK_FALSE(rec.lastRequested.has_value());
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
+    CHECK_FALSE(s.confirmModalOpen());
+    CHECK(rec.lastRequested == GamePhase::MainMenu);  // main menu, NOT ScenarioSelect
+    CHECK_FALSE(h.ctx.quitRequested);                 // New never quits the app
+}
+
+TEST_CASE("Task 15: No/Escape cancels the abort for both New and Exit") {
+    for (int cmd : {menu_cmd::kNew, menu_cmd::kExit}) {
+        Harness h;
+        installMenuFont(h.ctx);
+        RecordingScreenManager rec;
+        h.ctx.screens = &rec;
+        BattleScreen s(makeTestModel());
+        openAbortConfirm(s, h.ctx, cmd);
+
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
+        CHECK_FALSE(s.confirmModalOpen());
+        CHECK_FALSE(h.ctx.quitRequested);        // no quit
+        CHECK_FALSE(rec.lastRequested.has_value());  // no phase change
+    }
 }
 
 TEST_CASE("Task 14: the VP-locations menu item toggles the display flag and its tick") {

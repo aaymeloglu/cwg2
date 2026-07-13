@@ -291,11 +291,10 @@ path (state.md's existing transition graph):
 
 **"New" (File menu) abort path — confirmed no report on abort.** Traced
 `state_ProcessMenuCommand`'s (`004d03b0`) case `0x9c47` (File → New) directly:
-shows a confirm dialog (`FUN_00483e50` — exact string not resolved this pass,
-same bounded-dead-end class as the codebase's other `FUN_00483e50` call sites;
-best candidates from strings.txt are `"Do you wish to abort the current
-game?"`/`"Do you wish to abort the game in progress?"`, ids 213/214, but the
-exact wiring wasn't pinned to the instruction level); on Yes, resets several
+shows a confirm dialog (`FUN_00483e50` — the string is now pinned by the T15
+live oracle to **id 214** "Do you wish to abort the game in progress?", NOT id
+213 "…the current game?"; see the T15-BACKLOG RESOLVED entry below); on Yes,
+resets several
 globals (`g_CurrentPlayer=0`, network-message cleanup, editor-mode toggle if
 active) and sets `g_GameType=6` before calling `state_ChangePhase()` — this
 path never touches `state_CheckBattleEnd`/`state_EndBattleAndAdvancePhase`,
@@ -745,19 +744,25 @@ rather than invented, for the live-oracle fidelity pass to close:
   phase id was itself unresolved in Task 4). Correctly greyed + inert in the
   menu bar; wiring it needs both the phase-id pin AND a new
   ReinforcementsReport screen. Tracked deferral, not a silent drop.
-- **Exit/New confirm-modal wording is INVENTED.** "Start a new battle? The
-  current battle will be lost." / "Exit the current battle?" match NO
-  strings.txt entry. Pinned candidates to reconcile against a live capture:
-  "Exit the Game"=115, "Are You Sure?"=294, "Quit Civil War Generals 2"=661,
-  and the mid-battle board-exit "Do you wish to exit the board for %d victory
-  points?"=406. Do NOT swap blindly — 406 couples to the Exit-semantics item
-  below. In-code PROVISIONAL marker at battle_screen.cpp's dispatch switch.
-- **Exit semantics diverge.** The original's Exit (`0x9c41`) posts WM_CLOSE =
-  quits the whole APP; this port routes Exit → `previousPhase()` (select
-  screen), same as New. Matches the plan's "quit→confirm→select" so it is
-  spec-compliant, but string id 406 hints mid-battle board-exit may FORFEIT
-  VPs. Task 15 decides app-quit vs select-return vs VP-forfeit against the
-  live original. In-code note co-located with the wording marker above.
+- **RESOLVED (T15 live oracle).** Exit/New confirm-modal wording + routing,
+  settled against screenshots of the original (owner at keyboard):
+  - Both File→New and File→Exit show the SAME verbatim prompt: **"Do you wish
+    to abort the game in progress?"** — string **id 214** (STRINGTABLE bundle
+    `re/export-resources/string_14.txt`; `strings.txt` @ `0081c0ec`, xref
+    `0041a570`). NOT id 213 ("…the current game?"). Buttons **No (left) / Yes
+    (right)**. The invented wording is gone; `ConfirmModal` button order was
+    flipped to match.
+  - Yes routing DIVERGES: **File→New → MAIN MENU** (`requestPhase(MainMenu)`);
+    **File→Exit → QUITS THE APPLICATION** (`ctx.quitRequested`, the same lane
+    MainMenuScreen's Quit button/Escape use) — NOT `previousPhase()` for
+    either. The old Exit→previousPhase bug is fixed + mutation-tested.
+  - **NO victory-point-forfeit prompt** appears for File→Exit: string id 406
+    ("…exit the board for %d victory points?") is a SEPARATE mid-battle
+    board-exit flow, not this menu item. Candidate list 115/294/661/406 is
+    retired.
+  - Code: `battle_screen.cpp` dispatch switch + confirm handler;
+    `confirm_modal.cpp` button order. Tests: `battle_screen_test.cpp` Task 15
+    abort cases.
 - **kHeight=18 and header padding** are eyeballed-close to the oracle
   (capture 30), not code-pinned — the real bar height is `GetSystemMetrics(
   SM_CYMENU)` (the `DAT_005f4de8` content shift), a Windows-runtime value.
