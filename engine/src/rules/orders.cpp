@@ -256,8 +256,11 @@ void applyRestDigInStatBuff(BattleState& state, int unitIdx, bool digIn, const S
     int TerrFxRow::*col7 = digIn ? &TerrFxRow::digInRecover7 : &TerrFxRow::restRecover7;
     int TerrFxRow::*col8 = digIn ? &TerrFxRow::digInRecover8 : &TerrFxRow::restRecover8;
 
-    // Order matches the original: +0x74 applier, then +0x78, then the +0x7c
-    // recompute. terrainEffectSum reads terrain (hex/class/formation), never
+    // This port rolls stat7 (+0x74) then stat8 (+0x78), then the +0x7c
+    // recompute. The original's applier order is the REVERSE (FUN_00466a80/
+    // stat8 first, then FUN_004669a0/stat7), but each field is an independent
+    // per-point binomial off its own RNG draws, so the field order is
+    // immaterial. terrainEffectSum reads terrain (hex/class/formation), never
     // the stats, so buffing stat7 between the two rolls is safe.
     unit.stat7 += statFieldRecovery(unit, unitTypes, map, tileInfo, terrFx, transFx, col7, p,
                                     params.timeOfDayBonus, rng);
