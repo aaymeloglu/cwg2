@@ -302,26 +302,39 @@ TEST_CASE("corpus: BULL1 scripted battle determinism -- move+attack+end-turn x2 
     CHECK(st.currentSide == 0);
     CHECK(st.turn == 2);
 
-    // EXACT resulting state -- RE-RECORDED for Stage 6 Task 15 F1 (the
-    // origMen->men organization-strength fix, combat.md item 10). These are
-    // NEW magnitudes recorded from this test's own first green run AFTER the
-    // fix (seed 12345, this exact attacker/defender pair and call order), not
-    // hand-computed. They remain a PORT-INTERNAL replayability anchor, NOT
-    // oracle-verified: the still-open combat items (weaponTypeFlag polarity,
-    // firePower always-on gates, elevation/defense sources -- combat.md's
-    // Task 15 backlog 1/2/3/6) mean the absolute numbers still await the live
-    // oracle session (N1). A future INTENTIONAL change updates these together
-    // with its own commit message. attackerMenBefore=2620, defenderMenBefore=
-    // 117 (recorded starting strengths, for whoever re-derives by hand later).
+    // EXACT resulting state -- RE-RECORDED for Stage 6 Task 15 Batch C (the
+    // fabricated-weaponTypeFlag deletion, combat.md backlog item 2 / fix C1).
+    // These are NEW magnitudes recorded from this test's own first green run
+    // AFTER the fix (seed 12345, this exact attacker/defender pair and call
+    // order), not hand-computed. They remain a PORT-INTERNAL replayability
+    // anchor, NOT oracle-verified: the still-open combat items (firePower
+    // always-on gates, elevation/defense sources -- combat.md's Task 15 backlog
+    // 1/6, and the unported WEAPON.TXT range-accuracy array) mean the absolute
+    // numbers still await the live oracle session (N1). A future INTENTIONAL
+    // change updates these together with its own commit message.
+    // attackerMenBefore=2620, defenderMenBefore=117 (recorded starting
+    // strengths, for whoever re-derives by hand later).
     //
-    // Why F1 moved them: the forward attack on the fresh defender is
-    // unchanged (men==origMen at that moment), so defender men stays 72; but
-    // the return-fire round now fires the defender back at its ALREADY-REDUCED
-    // men (72, not the starting 117), weakening it -- attacker casualties drop
-    // (2620->1907 vs the old 2620->1876) and the leader-death roll no longer
-    // lands. Totals stay self-consistent: 238+475 = 713 = 2620-1907.
+    // Which Batch C fix moved them, and which did NOT (verified via a throwaway
+    // diagnostic this task):
+    //  * C1 (driver): Boone's own weapon reads Range=1, so on the RETURN-FIRE
+    //    round -- where Boone is the "attacker" fed to attackSeverity -- the
+    //    deleted `weaponTypeFlag==1 -> *1.25` had been inflating the attacker's
+    //    return-fire casualties. Removing it drops them by exactly that factor
+    //    (713 -> 571; 713/571 = 1.249), so attacker men rises 1907 -> 2049.
+    //    Radford (the forward attacker) reads Range=0, so the forward round's
+    //    weaponTypeFlag was already 0 -- C1 leaves the defender's own casualties
+    //    (72) untouched, as a pure-melee forward attack should.
+    //  * C2 (no effect here): Boone is NOT dug in in the loaded BULL1 state
+    //    (roster +0xd0 == 0 at battle start for this unit), so the new
+    //    Prepared-cover eligibility never fires -- forward and return cover both
+    //    stay Natural exactly as before.
+    //  * C3 (no effect here): Boone (Range=1, reach 1) ends her forced retreat
+    //    on a hex still hex-distance 1 from Radford, i.e. inside her own reach,
+    //    so the return-fire round still runs (attacker casualties stay nonzero).
+    // Totals stay self-consistent: 190+381 = 571 = 2620-2049.
     CHECK(st.units[size_t(attackerIdx)].hexId == 6930);
-    CHECK(st.units[size_t(attackerIdx)].men == 1907);  // this attacker's weapon Range != 1 ->
+    CHECK(st.units[size_t(attackerIdx)].men == 2049);  // this attacker's weapon Range != 1 ->
                                                         // resolveAttack's own return-fire round ran
     CHECK(st.units[size_t(defenderIdx)].men == 72);
     CHECK(st.units[size_t(attackerIdx)].supply == 7);  // CR 0xd's flat -1, starting supply 8
@@ -330,10 +343,10 @@ TEST_CASE("corpus: BULL1 scripted battle determinism -- move+attack+end-turn x2 
     // Set-2 (per-side battle totals, the live g_BattlePendingLossesBySide/
     // WoundedBySide pair): Confederate (the attacker's own side, from the
     // return-fire round) and Union (the defender's side) both non-zero.
-    CHECK(st.losses.killed == std::array<int, 2>{238, 15});
-    CHECK(st.losses.wounded == std::array<int, 2>{475, 30});
+    CHECK(st.losses.killed == std::array<int, 2>{190, 15});
+    CHECK(st.losses.wounded == std::array<int, 2>{381, 30});
     CHECK(st.losses.eliminated == std::array<int, 2>{0, 0});     // neither unit was destroyed this attack
-    CHECK(st.losses.leadersKilled == std::array<int, 2>{0, 0});  // post-F1: the weaker return fire no longer
-                                                                  // lands the attacker's-commander death roll
+    CHECK(st.losses.leadersKilled == std::array<int, 2>{0, 0});  // the weaker return fire does not land the
+                                                                  // attacker's-commander death roll
     CHECK(st.losses.leadersWounded == std::array<int, 2>{0, 0});
 }

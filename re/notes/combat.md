@@ -1982,6 +1982,27 @@ CR-pipeline math, confirming the "dig" section's own framing: this is a
 genuinely separate, previously-unRE'd formula, not a variant reading of the
 same constants.
 
+**Stage 6 Task 15 Batch C -- `param_4` and the two cover params PINNED by a
+raw machine-byte probe (supersedes the earlier "not confirmed" flags on both):**
+- **`param_4` is the VICTIM's `+0xac` state code, NOT a weapon-type flag.**
+  Recovered from the raw bytes: `+0xac` is loaded plainly into the value pushed
+  as `param_4` (`mov eax,[ecx+0xac]` at `0x495fd8`/`0x496024`, pushed at
+  `0x48ae83`; all 12 `call 0x462700` sites pass the victim's `+0xac`). It is a
+  per-unit STATE code (0=active, 2=retreated, 3=killed, 5=destroyed). Nothing in
+  the binary writes `+0xac==1`, and `+0xac` is not a UDT column, so it is 0 at
+  battle start -- the `if(param_4==1) *1.25` and (state-2-only) `*1.5`
+  multipliers above are **DORMANT in normal play**. The Range-derived
+  `weaponTypeFlag` the port had invented was a fabrication and is DELETED (fix
+  C1 / backlog item 2). The class/range multipliers below `weaponTypeFlag`
+  (`*1.1`/`*1.25`/`*1.5` keyed on defender-range/attacker-class) are genuine and
+  kept.
+- **`param_5`/`param_6` (the cover gate) PINNED per round.** MAIN/forward round
+  (defender is victim): `param_5=0 && param_6=0` at all 6 sites (incl.
+  `0048e740`'s `xor ebx,ebx` = 0) -> a dug-in defender takes Prepared cover.
+  RETURN-FIRE round (attacker is victim): `param_5=1` at all 4 sites -> Natural
+  forced. Ported as `attackSeverity`'s `preparedCoverEligible` param (fix C2 /
+  backlog item 3).
+
 ### `FUN_00462a60` — live casualty mutator (named `combat_DrlApplyCasualtySeverity`)
 
 Signature `(unit, severity [passed as a double via two ints], role flag
@@ -2426,6 +2447,15 @@ also already ported and also real, just for a different, simpler
 
 ### One un-widened thread: the cover-gate's `param_5`/`param_6` identity at each call site
 
+> **WIDENED / RESOLVED (Stage 6 Task 15 Batch C2).** The raw-disasm pass this
+> section asked for landed: the MAIN/forward round passes `param_5=0 &&
+> param_6=0` at all 6 sites (incl. `0048e740`'s `xor ebx,ebx` = 0) -> Prepared
+> cover for a dug-in defender; the RETURN-FIRE round passes `param_5=1` at all 4
+> sites -> Natural forced. Ported as `attackSeverity`'s `preparedCoverEligible`
+> param. The original-draft body below is preserved for the RE trail (it had
+> only the ONE `param_5=1` main-round site and left the return-fire values
+> open); the STOP-and-report at its end is now discharged.
+
 `combat_DrlAttackSeverity`'s cover-selection gate is `param_5==0 &&
 param_6==0` required for Prepared cover — SIX total params, confirmed
 against the function body directly (spec-review fix: an earlier draft of
@@ -2607,50 +2637,62 @@ session don't have to re-derive them from scattered code comments. NONE of
 these block Task 10's own port (each has a cited, defensible default) --
 they are Task 15's own oracle-comparison and follow-up-RE punch list.
 
-1. **The firePower/severity gate conditions are UN-TRACED, ported as
-   ALWAYS-ON, not confirmed** (`rules/combat.cpp`'s `attackFirePowerTotal`/
-   `attackSeverity`). `combat_DrlAttackFirePowerTotal`'s own `weaponRangeFlag`/
-   `elevGate`/`coverGate` params (and `attackSeverity`'s own `param_5`/
-   `param_6` cover gate) gate several sub-terms at their REAL call sites --
-   this port could not trace those call sites' actual argument values this
-   pass (the "elided register argument" decompiler pattern this whole
-   family exhibits). **Team-lead's own correction (2026-07-12, Commit B
-   guardrail follow-up) stands: "always-on" is NOT a confirmed reading, it
-   is the OTHER unverified guess from "always-off"** -- swapping "assume
-   RNG-free" for "assume every gate fires" was the wrong lesson to draw from
-   the RNG-seam finding (which WAS about the seam existing, not about gate
-   defaults). If the real conditions are genuinely conditional, this port's
-   exact casualty/firepower numbers diverge from the original in EITHER
-   direction depending on which gate is actually live at a given call site.
-   Needs: a raw-disasm pass over 2-3 real call sites of each function
-   (the SAME method combat.md's "One un-widened thread" section already
-   asks for on the cover gate specifically) to pin the true trigger
+1. **The firePower gate conditions are UN-TRACED, ported as ALWAYS-ON, not
+   confirmed** (`rules/combat.cpp`'s `attackFirePowerTotal`). `combat_Drl
+   AttackFirePowerTotal`'s own `weaponRangeFlag`/`elevGate`/`coverGate` params
+   gate several sub-terms at their REAL call sites -- this port could not trace
+   those call sites' actual argument values this pass (the "elided register
+   argument" decompiler pattern this whole family exhibits). **Team-lead's own
+   correction (2026-07-12, Commit B guardrail follow-up) stands: "always-on" is
+   NOT a confirmed reading, it is the OTHER unverified guess from "always-off"**
+   -- swapping "assume RNG-free" for "assume every gate fires" was the wrong
+   lesson to draw from the RNG-seam finding. If the real conditions are
+   genuinely conditional, this port's exact firepower numbers diverge from the
+   original in EITHER direction depending on which gate is actually live.
+   Needs: a raw-disasm pass over 2-3 real call sites to pin the true trigger
    conditions, not just the formula shape.
-2. **`PRIORITY` -- weaponTypeFlag (attackSeverity's own `param_4`) POLARITY
-   is UNRESOLVED and could be INVERTED, changing casualty magnitudes
-   materially.** `rules/combat.cpp`'s own `attackSeverity` derives
-   `weaponTypeFlag` from the attacker's Range column as melee->0/medium->1/
-   long->2 (matching the wrapper-SELECTION order, `combat_DrlAttackFire
-   PowerTotal`'s own dispatch-key section). But the dispatch-key section's
-   own wrapper-SUBTYPE encoding runs the OPPOSITE direction, long->0/
-   medium->1/melee->2. combat.md never pins `param_4`'s actual SOURCE at
-   `attackSeverity`'s own real call sites -- if it turns out to be that
-   subtype value rather than this port's own Range-derived guess, the
-   `*1.25`/`*1.5` multipliers this flag gates are INVERTED (melee attacks
-   would get the long-range bonus and vice versa), a real, not-cosmetic
-   divergence in every melee and long-range attack's own casualty numbers.
-   Team-lead's own review flagged this as the highest-magnitude-risk open
-   item in the whole family. NOT resolvable statically -- needs a raw-
-   disasm pass over `attackSeverity`'s own real call sites (the SAME
-   "elided register argument" method already used elsewhere in this file)
-   or a live dyntrace comparing melee vs. long-range casualty outcomes.
-3. **The return-fire round's cover gate defaults to Natural (never
-   Prepared)** -- `attackSeverity`'s own header citation: only ONE call
-   site (`0048aba0`'s main attacker-fires round) has a confirmed `param_5`/
-   `param_6` reading; the return-fire round's own values were never
-   confirmed. Same "un-widened thread" gap as item 1, called out separately
-   here because it's specifically about the SECOND exchange in an attack,
-   not the first.
+   **`attackSeverity`'s own `param_5`/`param_6` cover gate -- RESOLVED (Stage 6
+   Task 15 Batch C2, see item 3).** The `weaponRangeFlag`/`elevGate`/`coverGate`
+   firepower gates above remain open.
+   **PARTIAL fix landed for the return-fire REACH question (Stage 6 Task 15
+   Batch C3):** `resolveAttack`'s return-fire round is now gated on the DEFENDER
+   being within its OWN weapon reach (hex distance vs the defender's Range) of
+   the attacker's hex -- a behavioral range-reach gate that restores artillery
+   one-sidedness (a distant artillery attacker takes zero return fire from a
+   short-range defender, matching the oracle) while keeping melee mutual. This
+   is NOT the full WEAPON.TXT per-distance-band range-accuracy array (`+0x9c`,
+   16-col), which stays UNPORTED -- the firepower model still reads a flat
+   "Power" column regardless of distance band. That accuracy array is the
+   remaining open piece of this item.
+2. **RESOLVED (Stage 6 Task 15 Batch C1) -- weaponTypeFlag was a FABRICATION;
+   deleted.** The prior worry was that `attackSeverity`'s `param_4`-gated
+   `*1.25`/`*1.5` multipliers might be INVERTED. A raw-disasm probe over the
+   machine bytes settled it differently and more decisively: `param_4` is NOT
+   weapon-derived at all. It is the VICTIM's roster field `+0xac`, a per-unit
+   STATE code (0=active, 2=retreated, 3=killed, 5=destroyed), loaded plainly
+   (`mov eax,[ecx+0xac]` at `0x495fd8`/`0x496024`, pushed as `param_4` at
+   `0x48ae83`; all 12 `call 0x462700` sites pass the victim's `+0xac`). Nothing
+   writes `+0xac==1`, and `+0xac` is not a UDT column, so it is 0 at battle
+   start -- the original's `if(param_4==1) *1.25` and (victim-already-state-2-
+   only) `*1.5` are DORMANT in normal play. The port had INVENTED a Range-
+   derived flag (melee->0/medium->1/long->2) firing those multipliers on every
+   ranged attack -- pure casualty inflation with no original basis. Deleted from
+   `attackSeverity` (`rules/combat.cpp`). The class/range multipliers that
+   remain (`*1.1` defender-long-range + attacker inf/cav; `*1.25` attacker
+   class-3; `*1.5` both-long-range) ARE genuinely recovered (this section's
+   FUN_00462700 pseudocode, lines 1965/1968/1969) and kept.
+3. **RESOLVED (Stage 6 Task 15 Batch C2) -- the cover gate now selects Prepared
+   per round.** A raw-disasm probe pinned FUN_00462700's cover gate
+   (`param_5==0 && param_6==0 && victim.dugIn` -> Prepared) at both rounds'
+   call sites: the MAIN/forward round (defender is the victim) passes `param_5=0
+   && param_6=0` at all 6 sites (incl. `0048e740` where `ebx` is `xor ebx,ebx`
+   = 0), so a dug-in defender gets Prepared cover; the RETURN-FIRE round
+   (attacker is the victim) passes `param_5=1` at all 4 sites, forcing Natural.
+   `attackSeverity` now takes a `preparedCoverEligible` param (true = main
+   round) and selects Prepared iff eligible AND `victim.dugIn`. The prior port
+   forced Natural on BOTH rounds, under-protecting (over-killing) dug-in
+   defenders. This closes the "un-widened thread" for the SEVERITY cover gate
+   specifically (the firepower-side gates in item 1 remain open).
 4. **FLEE mode's persistent multi-turn driver was NOT found** -- no
    trigger, no autonomous per-turn boundary-walk, no exit condition are
    implemented (`BattleUnit::fleeing` stays permanently false, written by

@@ -162,16 +162,20 @@ double firePowerDeterministic(const BattleState& state, int attackerIdx, int def
 // `defenderIdx`'s current strength by applyCasualtySeverity. `firePower` is
 // attackFirePowerTotal's own result, unmodified (the function's own ORIGINAL
 // firePower use, both in the numerator and denominator -- the spec-review
-// fix this port already carries forward). Cover-gate: combat.md's "One
-// un-widened thread" STOP note -- only ONE call site's own param_5/param_6
-// values are confirmed (param_5=1, which alone disqualifies Prepared cover
-// regardless of param_6); this port applies that SAME confirmed reading on
-// every call (never Prepared), rather than inventing the unconfirmed
-// return-fire-round reading. A fidelity pass should re-open this once the
-// 2-3-call-site raw-disasm pass combat.md itself asks for lands.
+// fix this port already carries forward). Cover-gate (Stage 6 Task 15 Batch
+// C2, combat.md backlog item 3 RESOLVED): FUN_00462700 selects Prepared cover
+// iff `param_5==0 && param_6==0 && victim.dugIn` (combat.md's own FUN_00462700
+// pseudocode). A raw-disasm probe pinned the two rounds' param_5/param_6: the
+// MAIN/forward round (defender is the victim) passes 0/0 at all 6 sites (incl.
+// 0048e740's `xor ebx,ebx`), the RETURN-FIRE round (attacker is the victim)
+// passes param_5=1 at all 4 sites (Natural forced). `preparedCoverEligible`
+// carries that per-round bit: true on the main round (a dug-in defender then
+// gets Prepared cover), false on the return-fire round (always Natural). The
+// prior port forced Natural on both rounds, under-protecting dug-in defenders.
 double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx, int firePower,
                       const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
-                      const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map);
+                      const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
+                      bool preparedCoverEligible);
 
 // combat_DrlApplyCasualtySeverity (`00462a60`): decrements `state.units
 // [unitIdx].men` by round-half-away-from-zero(strength*severity) (floored
@@ -326,7 +330,11 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
 // (3) a RETURN-FIRE round (the defender(s) firing back at the attacker) --
 // gated on the attacker's own weapon Range column != 1 (this port's own
 // reading of the brief's "return-fire round applies to 0048aba0/e740/c510"
-// pin, i.e. every wrapper EXCEPT the medium-range one, 0048dee0) -- using
+// pin, i.e. every wrapper EXCEPT the medium-range one, 0048dee0) AND on the
+// FIRST defender being within its OWN weapon reach of the attacker's hex
+// (Stage 6 Task 15 Batch C3: melee keeps mutual fire, out-of-reach artillery
+// duels stay one-sided -- a behavioral range-reach gate, NOT the full
+// WEAPON.TXT range-accuracy array, which stays unported) -- using
 // the FIRST defender's own stats as the "shooter" role, and passing
 // rearAttack=false (rear-attack is a FORWARD-round-only mechanic -- Stage 6
 // Task 15 F2 raw-disasm of all three return-fire wrappers, combat.md backlog

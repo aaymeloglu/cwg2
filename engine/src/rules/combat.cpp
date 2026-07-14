@@ -21,6 +21,16 @@ constexpr std::array<int, 6> kOppositeDir = {1, 0, 5, 4, 3, 2};
 int colOf(int hexId) { return hexId / 100; }
 int rowOf(int hexId) { return hexId % 100; }
 
+// Hex-distance bound on the staggered col*100+row grid -- the SAME axial-ish
+// delta canAttackHex's own range check already used inline; extracted here so
+// the Batch C3 return-fire reach gate reuses it rather than open-coding a
+// parallel copy.
+int hexDistance(int fromHexId, int toHexId) {
+    const int colDelta = std::abs(colOf(toHexId) - colOf(fromHexId));
+    const int rowDelta = std::abs(rowOf(toHexId) - rowOf(fromHexId));
+    return std::max(colDelta, rowDelta + colDelta / 2);
+}
+
 }  // namespace
 
 // Promoted out of the anonymous namespace above (Stage 6 Task 11, combat.h's
@@ -96,9 +106,7 @@ OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHe
     // grid's own column/row deltas) scaled by the weapon's own Range value --
     // NOT the original's exact min/max-range-column pair (unpinned, combat.md's
     // own "unexplored g_WeaponTable columns" note).
-    const int colDelta = std::abs(toCol - fromCol);
-    const int rowDelta = std::abs(toRow - fromRow);
-    const int dist = std::max(colDelta, rowDelta + colDelta / 2);
+    const int dist = hexDistance(attacker.hexId, targetHexId);
     if (dist > range + 1) return {false, "Sir, there is no chance of attacking that enemy at this range."};
     (void)unitTypes;
     return {true, ""};
@@ -314,16 +322,27 @@ double firePowerDeterministic(const BattleState& state, int attackerIdx, int def
 
 double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx, int firePower,
                       const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
-                      const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map) {
+                      const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
+                      bool preparedCoverEligible) {
     const BattleUnit& defender = state.units[size_t(defenderIdx)];
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
 
-    // Cover gate: this port's own confirmed-call-site reading (param_5=1 on
-    // the one grepped call site) disqualifies Prepared cover unconditionally
-    // -- see this function's own header citation, combat.md's "One
-    // un-widened thread" STOP note.
-    const TerrainEffectSum coverSum = terrainEffectSum(defender, unitTypes, map, tileInfo, terrFx, transFx,
-                                                       defender.hexId, &TerrFxRow::coverNatural);
+    // Cover gate (Stage 6 Task 15 Batch C2, combat.md backlog item 3 RESOLVED):
+    // FUN_00462700 selects Prepared cover iff `param_5==0 && param_6==0 &&
+    // victim.dugIn` (combat.md's own FUN_00462700 pseudocode, line 1909). A
+    // raw-disasm probe pinned the two rounds' param_5/param_6: the MAIN/forward
+    // round (defender is the victim) passes 0/0 at all 6 sites (incl. 0048e740's
+    // `xor ebx,ebx`), so a dug-in defender gets Prepared cover; the RETURN-FIRE
+    // round (attacker is the victim) passes param_5=1 at all 4 sites, forcing
+    // Natural. `preparedCoverEligible` carries that per-round bit (true = main
+    // round). This is NOT rear-gated -- attackSeverity tests its own param_5/
+    // param_6, not FUN_00427900's rear getter (combat.md line 1916), unlike
+    // firePowerCore's separate rear-gated cover term. The prior port forced
+    // Natural on BOTH rounds, under-protecting (over-killing) dug-in defenders.
+    const bool prepared = preparedCoverEligible && defender.dugIn;
+    const TerrainEffectSum coverSum =
+        terrainEffectSum(defender, unitTypes, map, tileInfo, terrFx, transFx, defender.hexId,
+                         prepared ? &TerrFxRow::coverPrepared : &TerrFxRow::coverNatural);
     int cover = coverSum.resolved ? coverSum.total : 0;
     cover = std::min(cover, 10);
 
@@ -372,22 +391,23 @@ double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx
 
     double severity = local10 * scale * (severity1 * 0.0001);
 
-    // weaponTypeFlag: derived from the attacker's own Range column, matching
-    // the dispatch-key family this same value already selects among.
-    // *** PRIORITY POLARITY RISK -- combat.md's own "Task 15 fidelity
-    // backlog" item 2, own prominent line, team-lead's review item. ***
-    // This port maps melee->0/medium->1/long->2 (the wrapper-SELECTION
-    // order), but the dispatch-key section's own wrapper-SUBTYPE encoding
-    // is long->0/medium->1/melee->2 -- the OPPOSITE polarity. If
-    // attackSeverity's real param_4 is that subtype value (not independently
-    // confirmed either way), the *1.25/*1.5 multipliers below are INVERTED
-    // (melee gets the long-range bonus and vice versa), materially changing
-    // casualty magnitudes for every melee and long-range attack. This is a
-    // raw-disasm-call-site or dyntrace item, not resolvable from the
-    // decompile alone -- do not treat this mapping as settled.
-    const int weaponTypeFlag = attackerRange <= 0 ? 0 : (attackerRange == 1 ? 1 : 2);
-    if (weaponTypeFlag == 1) severity *= 1.25;
-    if (weaponTypeFlag == 2) severity *= 1.5;
+    // weaponTypeFlag multipliers (FUN_00462700's own param_4): DELETED as a
+    // fabrication (Stage 6 Task 15 Batch C1, combat.md backlog item 2 RESOLVED).
+    // A raw-disasm probe recovered from the MACHINE BYTES that param_4 is NOT
+    // weapon-derived: it is the VICTIM's roster field +0xac, a per-unit STATE
+    // code (0=active, 2=retreated, 3=killed, 5=destroyed), loaded plainly
+    // (`mov eax,[ecx+0xac]` at 0x495fd8/0x496024, pushed as param_4 at
+    // 0x48ae83; all 12 `call 0x462700` sites pass the victim's +0xac). Nothing
+    // writes +0xac==1, and +0xac is not a UDT column, so it is 0 at battle
+    // start -> the original's `if(param_4==1) *1.25` and the (victim-already-
+    // state-2-only) `*1.5` are DORMANT in normal play. The port had INVENTED a
+    // Range-derived flag (melee->0/medium->1/long->2) firing *1.25/*1.5 on
+    // every ranged attack -- pure casualty inflation with no original basis.
+    // Removed. The class/range multipliers below ARE genuinely recovered
+    // (combat.md's FUN_00462700 pseudocode, lines 1965/1968/1969) and kept:
+    // *1.1 when the DEFENDER is long-range and the attacker is infantry/cavalry;
+    // *1.25 for a class-3 (Specialist) attacker; *1.5 when BOTH weapons are
+    // long-range -- all keyed off real UNITTYPE/WEAPON columns.
     if (defenderRange > 1 && (attackerClass == 1 || attackerClass == 5)) severity *= 1.1;
     if (attackerClass == 3) severity *= 1.25;
     if (attackerRange > 1 && defenderRange > 1) severity *= 1.5;
@@ -741,8 +761,10 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         const int fp = attackFirePowerTotal(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx,
                                             tileInfo, map, result.rearAttack, rng);
         result.firePower = fp;
+        // Main/forward round: the defender is the victim -> Prepared cover is
+        // eligible (Batch C2; a dug-in defender is protected).
         const double severity = attackSeverity(state, defenderIdx, attackerIdx, fp, unitTypes, weapons, terrFx,
-                                               transFx, tileInfo, map);
+                                               transFx, tileInfo, map, /*preparedCoverEligible=*/true);
         const CasualtyResult cas = applyCasualtySeverity(state, defenderIdx, severity, &result.defenderCasualties, 0,
                                                          result.rearAttack, unitTypes, rng);
         if (cas.leaderRolled) result.leadersCasualty++;
@@ -779,8 +801,28 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // wrapper's own body length/shape (the "dig" section's own per-wrapper
     // read), not spec-pinned line-by-line for all four -- Task 15 backlog
     // item (combat.md's own list).
+    //
+    // Reach gate (Stage 6 Task 15 Batch C3, combat.md backlog item 1-adjacent):
+    // the defender only fires back if the attacker's hex is within the
+    // DEFENDER's OWN weapon reach. The prior port let any short-range defender
+    // hit distant artillery at full effect -- backwards vs the oracle (an
+    // artillery attack is ONE-SIDED, the attacker takes ~0). Melee keeps mutual
+    // fire: an adjacent attacker is 1 hex away and the defender's reach is >=1.
+    // Artillery (attacker ~6 hexes, defender Range 1) -> defender out of reach
+    // -> no return-fire round -> attacker takes 0. This is a behavioral range-
+    // reach gate, NOT the full WEAPON.TXT range-accuracy array (+0x9c, 16-col),
+    // which stays UNPORTED (combat.md backlog item 1).
     const int attackerRange = weaponIntCol(state.units[size_t(attackerIdx)], weapons, "Range", 0);
-    if (attackerRange != 1 && !defenders.empty() && state.units[size_t(defenders[0])].men > 0) {
+    const bool returnFireWrapper =
+        attackerRange != 1 && !defenders.empty() && state.units[size_t(defenders[0])].men > 0;
+    bool defenderInReach = false;
+    if (returnFireWrapper) {
+        const BattleUnit& shooter = state.units[size_t(defenders[0])];
+        // Melee weapons read Range==0; their reach is adjacency (1 hex).
+        const int defenderReach = std::max(weaponIntCol(shooter, weapons, "Range", 0), 1);
+        defenderInReach = hexDistance(shooter.hexId, state.units[size_t(attackerIdx)].hexId) <= defenderReach;
+    }
+    if (returnFireWrapper && defenderInReach) {
         const int shooterIdx = defenders[0];
         // Rear-attack is a FORWARD-round-only mechanic -- the return-fire
         // round passes `false` (no rear effect). RESOLVED by raw-disasm this
@@ -803,8 +845,10 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // param; only the firepower cover term and the leader roll do.
         const int fp = attackFirePowerTotal(state, shooterIdx, attackerIdx, unitTypes, weapons, terrFx, transFx,
                                             tileInfo, map, /*rearAttack=*/false, rng);
+        // Return-fire round: the attacker is the victim -> param_5=1 forces
+        // Natural cover (Batch C2), never Prepared.
         const double severity = attackSeverity(state, attackerIdx, shooterIdx, fp, unitTypes, weapons, terrFx,
-                                               transFx, tileInfo, map);
+                                               transFx, tileInfo, map, /*preparedCoverEligible=*/false);
         const CasualtyResult cas = applyCasualtySeverity(state, attackerIdx, severity, &result.attackerCasualties, 0,
                                                          /*rearAttack=*/false, unitTypes, rng);
         if (cas.leaderRolled) result.leadersCasualty++;

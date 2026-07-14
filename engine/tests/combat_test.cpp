@@ -293,14 +293,87 @@ TEST_CASE("attackSeverity: hand-computed vector, no cover, matched infantry (exc
     // weaponTypeFlag=0 (melee) -> no 1.25/1.5 multiplier;
     // defenderRange(0)>1 false; attackerClass(1)==3 false;
     // attackerRange(0)>1 false -- no further multipliers.
-    const double severity = attackSeverity(st, /*defenderIdx=*/1, /*attackerIdx=*/0, firePower, unitTypes,
-                                           weapons, TerrFxTable{}, TransFxTable{}, TileInfoTable{},
-                                           ScenarioMap{});
+    const double severity =
+        attackSeverity(st, /*defenderIdx=*/1, /*attackerIdx=*/0, firePower, unitTypes, weapons, TerrFxTable{},
+                       TransFxTable{}, TileInfoTable{}, ScenarioMap{}, /*preparedCoverEligible=*/true);
     // TerrFxTable{}/TransFxTable{}/TileInfoTable{}/ScenarioMap{} are empty
     // (no resolvable cover row) -- terrainEffectSum degrades to
     // resolved=false, cover=0, matching this hand check's own cover=0 case:
     // severity1 = 100/1.03 = 97.0874; severity = 0.75*0.0097087 = 0.0072816.
+    // (preparedCoverEligible is moot here: the defender isn't dugIn.)
     CHECK(severity == Catch::Approx(0.0072816).epsilon(0.001));
+}
+
+TEST_CASE("attackSeverity: a dug-in defender takes Prepared cover on the main round -> fewer casualties "
+          "(Stage 6 Task 15 Batch C2)") {
+    // C2 (combat.md Task 15 backlog item 3): FUN_00462700 selects Prepared
+    // cover iff `param_5==0 && param_6==0 && victim.dugIn`. The MAIN/forward
+    // round passes 0/0 (defender is the victim) -> a dug-in defender gets
+    // Prepared cover; the port previously forced Natural on both rounds,
+    // over-killing dug-in defenders. This test drives the SAME attack against
+    // the SAME defender, differing only in the defender's dugIn flag, and
+    // asserts the dug-in run's severity is strictly lower.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();  // Prepared=6, Natural=2
+    const TransFxTable transFx = makeUniformTransFx();
+
+    auto severityWith = [&](bool defenderDugIn, bool preparedCoverEligible) {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, /*hexId=*/0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
+             makeUnit(2000, 1, /*hexId=*/1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+            unitTypes, weapons);
+        for (auto& u : set.roster.units) u.weaponId = 501;  // melee, matched infantry (excluded matchup)
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[1].dugIn = defenderDugIn;
+        return attackSeverity(st, /*defenderIdx=*/1, /*attackerIdx=*/0, /*firePower=*/100, unitTypes, weapons,
+                              terrFx, transFx, tileInfo, map, preparedCoverEligible);
+    };
+
+    // Prepared(6): severity1 = (100 - 6*8*0.01*100)/(4 - 9900*0.0001*3) =
+    //   52/1.03 = 50.485; severity = 0.75*0.0050485 = 0.003786.
+    const double dugInMain = severityWith(/*defenderDugIn=*/true, /*preparedCoverEligible=*/true);
+    // Natural(2): 84/1.03 = 81.553; severity = 0.75*0.0081553 = 0.006116.
+    const double openMain = severityWith(/*defenderDugIn=*/false, /*preparedCoverEligible=*/true);
+
+    CHECK(dugInMain == Catch::Approx(0.003786).epsilon(0.001));
+    CHECK(openMain == Catch::Approx(0.006116).epsilon(0.001));
+    CHECK(dugInMain < openMain);  // the mutation-sensitive point: Prepared cover protects
+}
+
+TEST_CASE("attackSeverity: the return-fire round denies Prepared cover to a dug-in victim "
+          "(Stage 6 Task 15 Batch C2)") {
+    // The RETURN-FIRE round (attacker is the victim) passes param_5=1 at all 4
+    // sites -> Natural forced even for a dug-in victim. This pins that
+    // `preparedCoverEligible=false` yields the SAME (Natural) severity a
+    // non-dug-in victim would take, so the return-fire caller can't
+    // accidentally hand a dug-in unit Prepared cover.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();  // Prepared=6, Natural=2
+    const TransFxTable transFx = makeUniformTransFx();
+
+    auto severityWith = [&](bool defenderDugIn, bool preparedCoverEligible) {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, /*hexId=*/0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
+             makeUnit(2000, 1, /*hexId=*/1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+            unitTypes, weapons);
+        for (auto& u : set.roster.units) u.weaponId = 501;
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[1].dugIn = defenderDugIn;
+        return attackSeverity(st, /*defenderIdx=*/1, /*attackerIdx=*/0, /*firePower=*/100, unitTypes, weapons,
+                              terrFx, transFx, tileInfo, map, preparedCoverEligible);
+    };
+
+    const double dugInReturnFire = severityWith(/*defenderDugIn=*/true, /*preparedCoverEligible=*/false);
+    const double openNatural = severityWith(/*defenderDugIn=*/false, /*preparedCoverEligible=*/false);
+    CHECK(dugInReturnFire == Catch::Approx(openNatural).epsilon(1e-9));  // dugIn is ignored when ineligible
 }
 
 TEST_CASE("applyCasualtySeverity: decrements men, splits killed/wounded, increments the role accumulator") {
@@ -478,48 +551,127 @@ TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack 
     // defender (the return-fire shooter) is dugIn, so a leaked rear flag WOULD
     // flip its firepower cover term Prepared(6)->Natural(2) and change the
     // number -- the pre-F2 behavior this pins against.
+    //
+    // Fixture RE-TUNED for Stage 6 Task 15 Batch C (C2 dug-in cover + C3
+    // return-fire reach gate). Two mechanics interact here now:
+    //   * C3 denies a return-fire round to a defender that ended up OUTSIDE
+    //     its own weapon reach of the attacker. A weak melee defender routs and
+    //     flees STRAIGHT back to distance 2 (out of melee reach) -> no return
+    //     round at all, which would make this guard vacuous.
+    //   * C2 gives a standing dug-in defender Prepared cover; but a defender
+    //     only STANDS when routCheck sees an opponent org-strength <= 4, which
+    //     caps the attacker so coarsely that its return-fire casualties
+    //     saturate and hide the cover flip.
+    // Resolution: keep the attacker STRONG (men=200 -> fine casualty
+    // quantization) so the defender routs, but BLOCK the straight-back retreat
+    // hexes so the fleeing melee defender is forced to a LATERAL hex still
+    // adjacent to the attacker (distance 1) -- inside melee reach, so C3 still
+    // permits its return fire, at full melee firepower where the dug-in cover
+    // flip is observable. men=200 attacker sits on a return-fire casualty
+    // boundary (with the pre-F2 leak: rear=2 vs no-rear=1 -- verified by a
+    // throwaway leak-reintroduction sweep this task; post-fix both are 2).
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const ScenarioMap map = makeUniformMap(3, 3);
+    const ScenarioMap map = makeUniformMap(4, 5);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();  // Prepared=6, Natural=2
     const TransFxTable transFx = makeUniformTransFx();
 
     auto runOnce = [&](bool markDefenderRear) {
-        // men=200 sits in the sensitive region: the return-fire cover flip
-        // (Prepared=6 -> firepower 9900 vs Natural=2 -> 5964 at this strength)
-        // straddles a casualty boundary (2 vs 1), so a leaked rear flag is
-        // OBSERVABLE. Larger strengths saturate severity at its 0.5 clamp and
-        // hide it; smaller ones floor both to a single casualty.
+        // Attacker at (1,1)=101; defender at (1,2)=102 (directly S). The three
+        // blockers occupy the defender's straight-back / far-diagonal escape
+        // hexes so findRetreatHex is forced to (2,2)=202 -- still hex-distance
+        // 1 from the attacker, i.e. inside a melee weapon's reach.
         ScenarioSet set = makeSet(
-            {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/200, /*origMen=*/200),
-             makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/200, /*origMen=*/200)},
+            {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/200, /*origMen=*/200),
+             makeUnit(2000, 1, /*hex*/102, 0, 9002, 5, /*men=*/200, /*origMen=*/200),
+             makeUnit(2001, 1, /*hex*/103, 0, 9002, 5, 200, 200),   // blocker (1,3), straight back
+             makeUnit(2002, 1, /*hex*/203, 0, 9002, 5, 200, 200),   // blocker (2,3)
+             makeUnit(2003, 1, /*hex*/3, 0, 9002, 5, 200, 200)},    // blocker (0,3)
             unitTypes, weapons);
-        set.roster.units[0].weaponId = 501;  // attacker melee (Range=0 != 1 -> return-fire round runs)
-        set.roster.units[1].weaponId = 501;  // defender melee (fires back)
+        for (auto& u : set.roster.units) u.weaponId = 501;  // all melee (Range=0)
         set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
         BattleState st = buildBattleState(set);
         st.units[0].supply = 8;
-        st.units[1].supply = 8;  // the return-fire shooter needs supply, else its firepower is 0 (vacuous)
-        st.units[1].dugIn = true;  // return-fire shooter's cover term is Prepared/Natural-sensitive
+        st.units[1].supply = 8;      // the return-fire shooter needs ammo
+        st.units[1].dugIn = true;    // return-fire shooter's firepower cover term is Prepared/Natural-sensitive
         // The attacker is NOT dugIn, so the FORWARD round's own cover term is
-        // rear-independent (preparedCover = !rear && attacker.dugIn == false
-        // either way) -- isolating the return-fire round as the only place the
-        // rear flag could leak into a magnitude.
+        // rear-independent -- isolating the return-fire round as the only place
+        // the rear flag could leak into a magnitude.
         if (markDefenderRear) st.units[1].attackedFromDir.fill(true);  // forces result.rearAttack = true
 
         FixedRng rng(32767);  // never wins a leader-death roll -- keeps the compare clean
         const AttackResult r =
-            resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+            resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
         REQUIRE(r.ok);
-        REQUIRE(r.rearAttack == markDefenderRear);      // the forward flag really did differ between runs
-        REQUIRE(r.attackerCasualties > 0);              // the return-fire round actually inflicted casualties
+        REQUIRE(r.rearAttack == markDefenderRear);  // the forward flag really did differ between runs
+        REQUIRE(r.defenderRetreated);               // the defender fled laterally (still adjacent)
+        REQUIRE(st.units[1].hexId == 202);          // to (2,2) -- hex-distance 1 from the attacker at (1,1)
+        REQUIRE(r.attackerCasualties > 0);          // the return-fire round actually inflicted casualties
         return r.attackerCasualties;
     };
 
     // Post-F2 the return-fire round ignores the forward flag -> equal. (Pre-F2
     // the dugIn shooter's Prepared-vs-Natural cover made these differ.)
     CHECK(runOnce(/*markDefenderRear=*/true) == runOnce(/*markDefenderRear=*/false));
+}
+
+TEST_CASE("resolveAttack: a long-range attack out of the defender's return-reach is one-sided "
+          "(Stage 6 Task 15 Batch C3)") {
+    // C3 (combat.md Task 15 backlog item 1-adjacent): the return-fire round
+    // must be gated on the DEFENDER being within its OWN weapon reach of the
+    // attacker's hex. The port previously fired the return round for ANY
+    // attacker Range != 1, letting a short-range defender hit distant
+    // artillery at full effect (oracle: an artillery attack is ONE-SIDED,
+    // attacker takes ~0). This drives one artillery attacker (Range=5) against
+    // a Range-1 defender, placing the defender first OUT of its reach (distance
+    // 3 > 1) then adjacent (distance 1 <= 1), and asserts return fire is denied
+    // in the first case and delivered in the second.
+    SpreadTable unitTypes;
+    unitTypes.header = {"ID", "MP", "class"};
+    unitTypes.rows = {{"9007", "5", "7"},   // class 7 = Artillery (no formation *1/3 penalty)
+                      {"9001", "5", "1"}};  // class 1 = Infantry
+    SpreadTable weapons;
+    weapons.header = {"ID", "Range", "Power", "Indirect?", "Full Supply", "Supply Cost"};
+    weapons.rows = {{"505", "5", "200", "0", "8", "1"},   // artillery, long reach
+                    {"502", "1", "50", "0", "8", "1"}};   // short-range defender
+
+    const ScenarioMap map = makeUniformMap(8, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    auto runVsDefenderAt = [&](int defenderHexId) {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, /*hexId=*/0, 0, 9007, 5, /*men=*/2000, /*origMen=*/2000),
+             makeUnit(2000, 1, /*hexId=*/defenderHexId, 0, 9001, 5, /*men=*/2000, /*origMen=*/2000)},
+            unitTypes, weapons);
+        set.roster.units[0].weaponId = 505;  // artillery Range=5
+        set.roster.units[1].weaponId = 502;  // infantry Range=1
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].supply = 8;
+        st.units[1].supply = 8;  // defender has ammo -- if it returns fire, it will inflict casualties
+        FixedRng rng(32767);     // never wins a leader-death roll
+        return resolveAttack(st, 0, defenderHexId, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng,
+                             nullptr);
+    };
+
+    // Defender at hex 300 (col3,row0): hex distance from attacker (col0,row0)
+    // is 3, within the artillery's Range=5 (+1 slack) so the attack is legal,
+    // but well beyond the defender's own reach (max(Range=1,1)=1) -> NO
+    // return-fire round.
+    const AttackResult distant = runVsDefenderAt(300);
+    REQUIRE(distant.ok);
+    CHECK(distant.defenderCasualties > 0);   // the artillery still hits
+    CHECK(distant.attackerCasualties == 0);  // one-sided: out-of-reach defender can't answer
+
+    // Defender adjacent (hex 100, col1,row0): distance 1 <= the defender's
+    // reach of 1 -> return-fire round runs and inflicts casualties.
+    const AttackResult adjacent = runVsDefenderAt(100);
+    REQUIRE(adjacent.ok);
+    CHECK(adjacent.defenderCasualties > 0);
+    CHECK(adjacent.attackerCasualties > 0);  // in reach -> mutual fire preserved
 }
 
 TEST_CASE("resolveAttack: rejects an illegal attack and leaves state untouched") {
