@@ -64,6 +64,18 @@ constexpr uint8_t kStatusFill = 128;  // dark red status strip
 // The scrollbar thumb is a raised gold bevel resolved from the live palette
 // (parchment::resolveThumbColors), not a fixed index.
 
+// START-without-selection validation modal. Verbatim owner capture of the
+// original's dialog, byte-for-byte the same as strings.txt id 0082074e
+// (s_..._0082074e, the scendlg.c "must choose a Flag and a Scenario" string):
+// the original disables the OK/Start plate until a scenario is picked
+// (ui_ScenSelectDlg 0046f340 gates GetDlgItem(dlg,1) on DAT_005288cc>0) and
+// pops this modal when Start is pressed without BOTH a flag and a scenario.
+// The port keeps Start always-clickable and shows the modal on the miss.
+constexpr const char* kStartValidationMsg =
+    "Sir, you must choose a Flag and a Scenario before starting.\n"
+    "Make sure the Options are to your liking,\n"
+    "as some can only be set before the battle.";
+
 // The static instruction paragraph (shellflow.md row 5 wording). UI chrome text,
 // not game data — safe to author here (the shell is English/ASCII only).
 const char* kInstructions[] = {
@@ -251,9 +263,11 @@ void ScenarioSelectScreen::onClick(AppContext& ctx, int x, int y) {
                 ctx.screens->showNotice(ctx, e.what());
             }
         } else {
-            // Not ready: no phase change. The status line already names the
-            // missing step (pick a battle, or choose an army), so just refresh
-            // it. A louder cue (flash/beep) would be a Task 22 fidelity call.
+            // Not ready: no phase change. The original pops a modal naming the
+            // requirement (both a Flag and a Scenario) rather than silently
+            // ignoring the click; reuse the shared NoticeBox for it. The status
+            // line still names the specific missing step underneath.
+            ctx.screens->showNotice(ctx, kStartValidationMsg);
             updateStatus();
         }
         return;
