@@ -90,6 +90,9 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId) {
     // one.
     const std::vector<int> path = computeMovePath(model_.state, unitIdx, unitTypes_, model_.set.map,
                                                   tileInfo_, terrFx_, transFx_, toHexId);
+    // Captured BEFORE executeMove moves the unit -- the animation's start hex
+    // (path excludes the origin; the sprite sits here for the first dwell).
+    const int originHex = sel.hexId;
 
     const OrderResult result = executeMove(model_.state, unitIdx, toHexId, unitTypes_, model_.set.map,
                                            tileInfo_, terrFx_, transFx_, &undo_);
@@ -119,7 +122,7 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId) {
 
     hud_.setUndoEnabled(!undo_.empty());
     recomputeMoveRange();  // Stage 6 Task 8: MP just spent -> shading shrinks
-    if (!path.empty()) moveAnim_ = MoveAnimation{path, 0, 0.0};
+    if (!path.empty()) moveAnim_ = MoveAnimation{path, 0, 0.0, unitIdx, originHex};
     return result;
 }
 

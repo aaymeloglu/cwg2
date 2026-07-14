@@ -80,6 +80,16 @@ private:
 // renderUnits) is the per-hex sequel: figure/counter -> org/leader marker ->
 // stack pips -> dug-in marker -> hex-outline chrome, matching sprite_DrawUnit
 // (004d9180)'s own sub-draw order — see map_renderer.cpp for the citation.
+// Stage 6 playtest bug 9: identifies the one unit currently mid-move so
+// renderUnits draws it at the hex it's sliding THROUGH (`hexId`) instead of
+// its committed destination. `unitIdx` indexes model.state.units, same space
+// renderUnits/drawOccupant already use. Owned by BattleScreen's MoveAnimation
+// (battle_screen_input.h) and passed per-frame while a slide is in flight.
+struct MoveAnimSprite {
+    int unitIdx;
+    int hexId;
+};
+
 class MapRenderer {
 public:
     // Every dependency is borrowed (must outlive the MapRenderer) — the
@@ -135,10 +145,19 @@ public:
     // port already draws, the closest existing VP rendering -- not an
     // all-objective-locations overlay (the original menu item's fuller intent,
     // which the port doesn't render yet); see battle_screen.cpp's own citation.
+    // `animSprite` (Stage 6 playtest bug 9, gameplay.md §1 "Movement
+    // animation: hex-by-hex slide (not instant)"): when non-null, the named
+    // unit is NOT drawn at its committed BattleState hex — it is drawn at
+    // `animSprite->hexId` instead (the hex it currently occupies mid-slide),
+    // so a just-issued move visibly steps the sprite along its path rather
+    // than teleporting to the destination. The move's STATE outcome is already
+    // final at click time (gameplay.md §1 "commits immediately"); this is a
+    // presentation-only replay driven by BattleScreen's MoveAnimation. nullptr
+    // = no move in flight, every unit draws at its committed hex.
     void renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model,
                      const std::unordered_map<int, int>* reachableHexes = nullptr,
                      const std::unordered_set<int>* attackableHexes = nullptr,
-                     bool showVpFlags = true) const;
+                     bool showVpFlags = true, const MoveAnimSprite* animSprite = nullptr) const;
 
 private:
     // One occupant's full marker stack (figure/counter -> org marker ->

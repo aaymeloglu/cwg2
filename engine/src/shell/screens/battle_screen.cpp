@@ -1032,11 +1032,12 @@ void BattleScreen::update(AppContext&, double dtSeconds) {
     // at click time (gameplay.md §1: "commits immediately") -- this only
     // plays the camera through the path the unit actually walked, exactly
     // orders.md's own per-step "did the unit just leave the viewport" gate.
-    // NOTE: the unit SPRITE itself does not visually slide hex-by-hex here
-    // (MapRenderer draws from BattleState's already-final position) -- a
-    // documented simplification given this engine has no per-unit sprite-
-    // interpolation state yet; the camera-follow is the externally-visible
-    // cue this reproduces, per issueMoveOrder's own citation.
+    // Stage 6 playtest bug 9: the unit SPRITE now slides hex-by-hex too --
+    // this loop's `step` cursor is what render() reads to draw the moving unit
+    // at path[step-1] (see MoveAnimSprite there), so advancing the step both
+    // recenters the camera AND steps the sprite in lockstep, reproducing
+    // gameplay.md §1's "hex-by-hex slide (not instant)". The move's STATE is
+    // still final from click time; this stays presentation-only.
     if (moveAnim_) {
         moveAnim_->elapsed += dtSeconds;
         while (moveAnim_->elapsed >= kMoveStepSeconds && moveAnim_->step < moveAnim_->path.size()) {
@@ -1116,8 +1117,21 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         // attackable enemies render normally instead of greyed.
         // Stage 6 Task 14: showVpLocations_ gates the captured-hex VP flag
         // (Display > "Show Victory Point Locations" toggle).
+        // Stage 6 playtest bug 9: while a move animation is in flight, hand the
+        // renderer the sliding unit + the hex it currently occupies so the
+        // sprite steps hex-by-hex instead of teleporting to its (already-final)
+        // destination. The occupied hex is originHex for the first dwell (step
+        // 0 -- nothing stepped into yet), else path[step-1], the last hex
+        // update()'s recenter loop stepped it into (kept in lockstep with the
+        // camera-follow so sprite and camera track the same hex each frame).
+        std::optional<MoveAnimSprite> animSprite;
+        if (moveAnim_) {
+            const MoveAnimation& ma = *moveAnim_;
+            const int hex = (ma.step == 0) ? ma.originHex : ma.path[ma.step - 1];
+            animSprite = MoveAnimSprite{ma.unitIdx, hex};
+        }
         renderer_->renderUnits(fb, *camera_, model_, input_.moveRangePtr(), input_.attackRangePtr(),
-                               showVpLocations_);
+                               showVpLocations_, animSprite ? &*animSprite : nullptr);
     }
 
     // Task 11: the real HUD -- needs a live camera for the minimap's

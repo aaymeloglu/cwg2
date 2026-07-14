@@ -299,7 +299,8 @@ void MapRenderer::renderTerrain(IndexedFramebuffer& fb, const Camera& cam, const
 
 void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model,
                               const std::unordered_map<int, int>* reachableHexes,
-                              const std::unordered_set<int>* attackableHexes, bool showVpFlags) const {
+                              const std::unordered_set<int>* attackableHexes, bool showVpFlags,
+                              const MoveAnimSprite* animSprite) const {
     const ScenarioMap& map = model.set.map;
     const int mapCols = map.info.xsize;
     const int mapRows = map.info.ysize;
@@ -395,7 +396,22 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             // cell selector's "state" bit is exactly "is this hex stacked".
             const int state = (occCount == 2) ? 1 : 0;
 
-            for (const int unitIdx : occupants) drawOccupant(fb, model, unitIdx, occCount, state, pos);
+            for (const int unitIdx : occupants) {
+                // Stage 6 playtest bug 9: the mid-move unit is drawn at its
+                // slide hex below, not at its committed BattleState hex — skip
+                // it here so it doesn't ALSO paint at the destination it has
+                // already (state-wise) reached while the animation replays.
+                if (animSprite && unitIdx == animSprite->unitIdx) continue;
+                drawOccupant(fb, model, unitIdx, occCount, state, pos);
+            }
+
+            // Stage 6 playtest bug 9: paint the sliding unit at the hex it's
+            // currently passing through. computeMovePath never routes through
+            // an occupied hex (movement.cpp's stacking gate blocks it), so a
+            // transit hex is empty — draw the unit alone (occCount 1 / state 0,
+            // no stack pip), the brisk single-figure step the original shows.
+            if (animSprite && hexId == animSprite->hexId)
+                drawOccupant(fb, model, animSprite->unitIdx, 1, 0, pos);
         }
     }
 }

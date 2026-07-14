@@ -424,6 +424,50 @@ TEST_CASE("renderUnits: unit figure draws at its hex; markers stack in original 
     REQUIRE(fb.pixel(pos.x, pos.y) == 5);
 }
 
+TEST_CASE("renderUnits: a mid-move unit draws at its slide hex, not its committed hex "
+         "(Stage 6 playtest bug 9)") {
+    // gameplay.md §1 "Movement animation: hex-by-hex slide (not instant)": while
+    // a move animation is in flight the unit's STATE is already at its
+    // destination, but the sprite must be drawn at the hex it's currently
+    // passing through. The `animSprite` override names the moving unit + that
+    // hex; this proves it (a) suppresses the draw at the committed hex and
+    // (b) paints the unit at the slide hex instead.
+    std::vector<IndexedImage> sheets;
+    for (int i = 0; i < 8; ++i) sheets.push_back(blankSheet(640, 480));
+    sheets[0].pixels[0 * 640 + 0] = 1;  // type1/gfxClass0,state0,facing0,tier0 -> rect(0,0,70,60)
+    UnitSpriteSet sprites = UnitSpriteSet::forTest(std::move(sheets));
+
+    IndexedImage chromeSheet = blankSheet(640, 480);
+    chromeSheet.pixels[0 * 640 + 0] = 5;  // outline(kBlueAtRest) -> rect(0,0,71,61)
+    UnitChromeSet chrome = UnitChromeSet::forTestOutline(std::move(chromeSheet));
+
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+    MapBitsSet mapBits = blankMapBits();
+
+    // One unit, COMMITTED at (1,1) -- as if executeMove already landed it there.
+    ScenarioSet set = makeRosterSet({makeUnit(1, /*side=*/0, /*col=*/1, /*row=*/1, /*unitTypeId=*/1)});
+    BattleModel model{std::move(set)};
+    model.night = false;
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    // The unit is mid-slide, currently occupying (1,0) -- one hex north of its
+    // committed (1,1) destination.
+    const MoveAnimSprite anim{/*unitIdx=*/0, /*hexId=*/1 * 100 + 0};
+    renderer.renderUnits(fb, cam, model, nullptr, nullptr, true, &anim);
+
+    const ScreenXY committed = hexToScreen(cam, 1, 1);
+    const ScreenXY slide = hexToScreen(cam, 1, 0);
+    CHECK(fb.pixel(committed.x, committed.y) == 0);  // NOT drawn at the destination
+    CHECK(fb.pixel(slide.x, slide.y) == 5);          // drawn at the hex it's passing through
+}
+
 TEST_CASE("renderUnits: stacked hex (2 occupants) draws BOTH figures at the hex origin") {
     // [CORRECTS the plan's "offset vertically" premise.] 004d9180 draws every
     // occupant's figure at the identical render_HexToScreen position — the

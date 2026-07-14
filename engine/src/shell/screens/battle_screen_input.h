@@ -34,6 +34,14 @@ struct MoveAnimation {
     std::vector<int> path;  // computeMovePath's own result, hex-by-hex
     size_t step = 0;
     double elapsed = 0.0;
+    // Stage 6 playtest bug 9 -- the sliding sprite. `unitIdx` is the moving
+    // unit (model.state.units space); `originHex` is where it started (path
+    // excludes the origin), so the very first dwell (step 0, nothing stepped
+    // into yet) shows the sprite still on its start hex. The hex currently
+    // occupied is originHex for step 0, else path[step-1] (the last hex the
+    // camera-recenter loop stepped it into) -- see BattleScreen::render.
+    int unitIdx = -1;
+    int originHex = -1;
 };
 
 // Stage 6 Task 10 Step 0 -- the plan's own extraction trigger (Task 8.5's
