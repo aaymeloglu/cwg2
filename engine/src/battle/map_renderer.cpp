@@ -299,7 +299,7 @@ void MapRenderer::renderTerrain(IndexedFramebuffer& fb, const Camera& cam, const
 
 void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model,
                               const std::unordered_map<int, int>* reachableHexes,
-                              bool showVpFlags) const {
+                              const std::unordered_set<int>* attackableHexes, bool showVpFlags) const {
     const ScenarioMap& map = model.set.map;
     const int mapCols = map.info.xsize;
     const int mapRows = map.info.ysize;
@@ -340,7 +340,18 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             // can responsibly resolve. Solid-opaque stays as the honest
             // placeholder; Task 15's fidelity pass should trace
             // FUN_00443a00 before attempting the real translucent blend.
-            if (reachableHexes && reachableHexes->find(hexId) == reachableHexes->end()) {
+            //
+            // ATTACKABLE-ENEMY EXCLUSION (Stage 6 playtest bug 10): a hex the
+            // selected unit can attack is NOT shaded, even though it's never a
+            // legal MOVE destination (enemy-occupied hexes are hard-blocked in
+            // legalMoves' flood, so they'd otherwise always shade). orders.md
+            // §3a: the original's shade tile draws only where the "reached"
+            // flag AND the sibling attack/LOS flag (+0x24) BOTH read 0 — so an
+            // enemy in weapon reach stays unshaded and reads as attackable, not
+            // greyed. `attackableHexes` is the caller's canAttackHex-derived
+            // set (BattleScreenInput, recomputed with the move range).
+            if (reachableHexes && reachableHexes->find(hexId) == reachableHexes->end() &&
+                !(attackableHexes && attackableHexes->count(hexId))) {
                 if (const auto shade = mapBits_->moveRangeUnreachable()) blit(fb, *shade, pos.x, pos.y);
             }
 

@@ -754,6 +754,41 @@ TEST_CASE("renderUnits: movement-range shading draws over hexes absent from reac
     CHECK(fbNoSelection.pixel(p11.x + 4, p11.y + 4) == 0);  // nullptr -- no shading at all
 }
 
+TEST_CASE("renderUnits: an attackable enemy hex is excluded from the move-range shading") {
+    // Stage 6 playtest bug 10: an enemy hex the selected unit can attack is
+    // NEVER a legal move destination (so it's absent from reachableHexes and
+    // would otherwise shade), but it must render UNSHADED so it reads as
+    // attackable, not greyed (orders.md §3a: the shade tile draws only where
+    // BOTH the reached flag and the attack/LOS flag are 0). MapRenderer takes
+    // the caller's canAttackHex-derived `attackableHexes` set for exactly this.
+    IndexedImage mapBitsSheet = blankSheet(640, 480);
+    mapBitsSheet.pixels[424 * 640 + 4] = 9;  // moveRangeUnreachable() -> rect(0,420,70,60)
+    MapBitsSet mapBits = MapBitsSet::forTest(std::move(mapBitsSheet));
+    UnitChromeSet chrome = blankChrome();
+    UnitSpriteSet sprites = blankUnitSprites();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    ScenarioSet set = makeRosterSet({});
+    BattleModel model{std::move(set)};
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+
+    // Nothing reachable; hex(1,1) is attackable, hex(1,0) is neither.
+    const std::unordered_map<int, int> reachable = {};
+    const std::unordered_set<int> attackable = {1 * 100 + 1};
+    IndexedFramebuffer fb;
+    fb.clear(0);
+    renderer.renderUnits(fb, cam, model, &reachable, &attackable);
+
+    const ScreenXY p10 = hexToScreen(cam, 1, 0);  // unreachable + not attackable -> shaded
+    const ScreenXY p11 = hexToScreen(cam, 1, 1);  // attackable -> NOT shaded
+    CHECK(fb.pixel(p10.x + 4, p10.y + 4) == 9);
+    CHECK(fb.pixel(p11.x + 4, p11.y + 4) == 0);
+}
+
 TEST_CASE("renderUnits: strength tier — men below the type threshold picks tier 1/2 cell") {
     std::vector<IndexedImage> sheets;
     for (int i = 0; i < 8; ++i) sheets.push_back(blankSheet(640, 480));

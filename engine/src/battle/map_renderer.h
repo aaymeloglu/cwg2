@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "assets/indexed_image.h"
 #include "battle/battle_model.h"
@@ -117,6 +118,16 @@ public:
     // matching gameplay.md's "shading follows the selected unit of the
     // CURRENT side" scoping (hotseat: never shades for the side that isn't
     // acting).
+    // `attackableHexes` (Stage 6 playtest bug 10): the enemy-occupied hexes
+    // the selected unit can currently ATTACK (rules::canAttackHex). These are
+    // excluded from the move-range shading so an attackable enemy renders
+    // NORMALLY (visibly attackable), never greyed out — orders.md §3a: the
+    // original's shade tile draws only where BOTH the "reached" (move-range)
+    // flag AND the sibling attack/LOS flag (+0x24) read 0, so a hex in weapon
+    // reach is unshaded even though it's not a legal move destination. nullptr
+    // (or empty) means "no attack overlay" — every unreachable hex shades, the
+    // pre-bug-10 behavior. Only consulted when `reachableHexes` is non-null
+    // (shading is off entirely without a selected current-side unit anyway).
     // `showVpFlags` (Stage 6 Task 14, Display > "Show Victory Point
     // Locations" menu toggle): when false, the per-hex owned-side VP flag is
     // suppressed. Default true = the always-on Stage 6 Task 12 behavior every
@@ -126,6 +137,7 @@ public:
     // which the port doesn't render yet); see battle_screen.cpp's own citation.
     void renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model,
                      const std::unordered_map<int, int>* reachableHexes = nullptr,
+                     const std::unordered_set<int>* attackableHexes = nullptr,
                      bool showVpFlags = true) const;
 
 private:

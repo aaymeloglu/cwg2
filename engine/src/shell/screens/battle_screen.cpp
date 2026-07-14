@@ -1111,9 +1111,13 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         // drives the movement-range shading overlay; render() only reads the
         // cache (via input_'s own moveRangePtr(), Task 10 Step 0), never
         // recomputes it.
+        // Stage 6 playtest bug 10: attackRangePtr() is the selected unit's
+        // canAttackHex set -- MapRenderer leaves those enemy hexes unshaded so
+        // attackable enemies render normally instead of greyed.
         // Stage 6 Task 14: showVpLocations_ gates the captured-hex VP flag
         // (Display > "Show Victory Point Locations" toggle).
-        renderer_->renderUnits(fb, *camera_, model_, input_.moveRangePtr(), showVpLocations_);
+        renderer_->renderUnits(fb, *camera_, model_, input_.moveRangePtr(), input_.attackRangePtr(),
+                               showVpLocations_);
     }
 
     // Task 11: the real HUD -- needs a live camera for the minimap's

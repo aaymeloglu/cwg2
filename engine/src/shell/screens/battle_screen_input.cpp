@@ -32,10 +32,26 @@ void BattleScreenInput::handleMapRightClick(int x, int y) {
 void BattleScreenInput::recomputeMoveRange() {
     if (model_.selectedUnit &&
         model_.state.units[size_t(*model_.selectedUnit)].side == model_.state.currentSide) {
-        moveRange_ = legalMoves(model_.state, *model_.selectedUnit, unitTypes_, model_.set.map, tileInfo_,
-                                terrFx_, transFx_);
+        const int selIdx = *model_.selectedUnit;
+        moveRange_ = legalMoves(model_.state, selIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
+                                transFx_);
+        // Stage 6 playtest bug 10: the enemy hexes this unit can attack, so
+        // MapRenderer can leave them UNSHADED (attackable, not greyed). Reuses
+        // rules::canAttackHex verbatim -- no parallel range logic -- once per
+        // live enemy unit (it self-gates on side/fired/supply/reach, so a
+        // fired or out-of-supply selection yields an empty set, matching the
+        // original's attack/LOS flag only being set when the unit can fire).
+        std::unordered_set<int> atk;
+        for (const BattleUnit& u : model_.state.units) {
+            if (u.side == model_.state.currentSide || u.men <= 0) continue;
+            if (atk.count(u.hexId)) continue;  // one probe per occupied enemy hex
+            if (canAttackHex(model_.state, selIdx, u.hexId, unitTypes_, weapons_, model_.set.map).ok)
+                atk.insert(u.hexId);
+        }
+        attackRange_ = std::move(atk);
     } else {
         moveRange_.reset();
+        attackRange_.reset();
     }
 }
 

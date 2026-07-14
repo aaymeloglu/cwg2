@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "battle/battle_model.h"
 #include "battle/camera.h"
@@ -187,8 +188,16 @@ public:
     // narrower than recomputeMoveRange() itself, which would require a
     // valid model_.selectedUnit/currentSide to reproduce the same "nothing
     // selected" outcome at the point enter() resets state.
-    void resetMoveRange() { moveRange_.reset(); }
+    void resetMoveRange() { moveRange_.reset(); attackRange_.reset(); }
     const std::unordered_map<int, int>* moveRangePtr() const { return moveRange_ ? &*moveRange_ : nullptr; }
+    // Stage 6 playtest bug 10: the enemy hexes the selected current-side unit
+    // can attack (rules::canAttackHex), recomputed alongside moveRange_ in
+    // recomputeMoveRange(). MapRenderer excludes these from the move-range
+    // shading so attackable enemies render normally instead of greyed. nullptr
+    // when nothing actionable is selected (same gate as moveRangePtr()).
+    const std::unordered_set<int>* attackRangePtr() const {
+        return attackRange_ ? &*attackRange_ : nullptr;
+    }
 
 private:
     BattleModel& model_;
@@ -204,6 +213,7 @@ private:
     Rng& rng_;
 
     std::optional<std::unordered_map<int, int>> moveRange_;
+    std::optional<std::unordered_set<int>> attackRange_;
 };
 
 }  // namespace cwg2
