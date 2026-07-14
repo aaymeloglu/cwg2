@@ -358,16 +358,24 @@ void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     // backdrop, unrelated -- this only shows while something is selected).
     //
     // FIX (playtest bug 4): the .OVW files run from 75x60 (Allatoona) up to
-    // 270x258 -- far wider than the ~154px gap -- so blitting at native size
-    // let large maps (Hardee/Atlanta is 270x222) overflow into the menus while
-    // small ones floated tiny. The original keeps small overviews at native
-    // size and scales the giant ones DOWN to fit without clipping the neighbours
-    // (owner's rule, cross-checked against re/oracle/10-battle-select-populated
-    // .png's contained preview). The exact scale isn't code-pinnable -- the
-    // loader lane has no PCX-in-dialog site (loader.md's .OVW row) -- so the box
-    // + "scale-down-to-fit, never up, centered" rule is oracle-grounded, not
-    // code-exact. kPreviewInset keeps a small margin off the gold well frames,
-    // matching the oracle's ~4px gap.
+    // 270x258 -- far wider than the ~154px gap -- so blitting at native size let
+    // large maps (Hardee/Atlanta is 270x222) overflow into the menus while small
+    // ones floated tiny. The bug report is the overflow, and the oracle grounds
+    // exactly that "contained, never clip the wells" safety property:
+    // re/oracle/10-battle-select-populated.png keeps the preview inside the gap
+    // with a small (~4px) margin -- kPreviewInset.
+    //
+    // HOW we contain it -- scale large overviews DOWN to fit, aspect preserved,
+    // never upscale, centered -- is the OWNER's aesthetic preference, NOT decomp-
+    // or oracle-pinned. The loader lane has no PCX-in-dialog site (loader.md's
+    // .OVW row), and oracle 10 actually shows the original STRETCH-FILLS the box:
+    // its overview (BULL2H, 240x165, aspect 1.46) is drawn at ~154x144 (aspect
+    // ~1.0) -- an axis-independent stretch that distorts the map. So the oracle
+    // backs only "contained", not the aspect rule. We keep aspect-preserve + no-
+    // upscale because it matches the owner's stated preference (small maps stay
+    // small, no distortion).
+    // TODO(fidelity): strict fidelity would stretch-to-fill the box (distorting
+    // aspect) like the original -- deferred; the owner prefers the current look.
     if (ovwPreviewLoaded_) {
         const Rect gap{kWellLeft.x + kWellLeft.w, kWellLeft.y,
                       kWellRight.x - (kWellLeft.x + kWellLeft.w), kWellLeft.h};
