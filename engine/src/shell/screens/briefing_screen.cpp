@@ -162,6 +162,10 @@ void BriefingScreen::enter(AppContext& ctx) {
         if (ctx.screens) ctx.screens->showNotice(ctx, e.what());
     }
 
+    // Resolve the start-button wood skin against whatever palette ended up
+    // installed (backdrop's on success, the caller's on the art-failure path).
+    startStyle_.resolve(ctx.palette.master());
+
     // Portraits, .FTD, and .OVW are each best-effort: a missing one just
     // means that element is skipped at render time, never a blocked screen
     // (BattleScreen::hudBackground_ precedent) -- a hand-edited scenario
@@ -340,9 +344,14 @@ void BriefingScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     parchment::drawCentered(fb, f, kNameBottomRect.x + kNameBottomRect.w / 2, kNameBottomRect.y,
                             model_.set.info.unionLeaderName, kInkGold);
 
-    // Start button label.
-    parchment::drawCentered(fb, f, kStartRect.x + kStartRect.w / 2, kStartRect.y + 2, "start",
-                            kInkDark);
+    // Start button: a gold-bevel wood button (FULL_A.LBM bakes none -- Task 13
+    // flag) with the oracle's lowercase "start" label centered in its dark-brown
+    // button ink, matching re/oracle/11-briefing-screen.png.
+    startStyle_.drawButtonFace(fb, kStartRect, /*pressed=*/false, /*focused=*/false,
+                               /*enabled=*/true);
+    parchment::drawCentered(fb, f, kStartRect.x + kStartRect.w / 2,
+                            kStartRect.y + (kStartRect.h - f.height()) / 2, "start",
+                            startStyle_.textColor(true));
 }
 
 }  // namespace cwg2

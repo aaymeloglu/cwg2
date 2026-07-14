@@ -9,6 +9,7 @@
 #include "battle/battle_model.h"
 #include "shell/screen.h"
 #include "ui/widget.h"
+#include "ui/wood_style.h"
 
 namespace cwg2 {
 
@@ -88,6 +89,12 @@ private:
     bool ftdLoaded_ = false;
     std::vector<std::string> lines_;
     int scrollLine_ = 0;
+
+    // Wood-bevel skin for the start button (FULL_A.LBM bakes no button art --
+    // Task 13 flag; the oracle's start button is a gold-bevel raised button,
+    // re/oracle/11-briefing-screen.png). Reuses the same style the battle
+    // turn modal uses so the whole shell shares one wood button look.
+    WoodStyle startStyle_;
 };
 
 }  // namespace cwg2
