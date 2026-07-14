@@ -508,23 +508,24 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     // NOT nested inside — the attachedOrgId!=99999 block above (confirmed
     // re-reading the shard for spec review: `local_18->unk_0xc0+0xc` is
     // read and tested unconditionally at line 112-113, after the org-marker
-    // `if` already closed at line 110). The original also gates on
-    // `DAT_004f2e24 != 0`, a "show stack pips" display toggle with no
-    // BattleModel equivalent yet — DROPPED, matching renderTerrain's
-    // fog-of-war deferral precedent (Stage 5 has no per-frame display-option
-    // state); pips always draw here when the hex is stacked. The pip COUNT
-    // itself still uses this task's documented occupant-count proxy (see
-    // below), independent of org attachment, exactly like the original's
-    // independent top-level check.
-    if (occCount > 1) {
-        // Stack-size pips: the original reads an unresolved roster-record
-        // int (unit.unk_0xc0+0xc decompiles to an address-aliased offset
-        // with no confirmed .UDT column — see Task 9's report). Simplified,
-        // documented proxy: this hex's own occupant count, capped at 3 —
-        // literally what the pips visually communicate.
-        if (const auto pip = mapBits_->stackPip(bu.side, stackPos, std::min(occCount, 3)))
-            blit(fb, *pip, pos.x, pos.y);
-    }
+    // `if` already closed at line 110).
+    //
+    // NOT DRAWN (Stage 6 playtest bug 6, oracle-grounded reversal of the
+    // Stage 5 "always draw when stacked" simplification): the original's draw
+    // gates on `DAT_004f2e24 != 0`, a "show stack pips" DISPLAY TOGGLE, AND on
+    // the unit's org-unit-count field (`unk_0xc0+0xc != 0`). The prior port
+    // dropped BOTH gates and drew a pip per occupant on every stacked hex —
+    // but MAPBITS' pip cell (g_UnitStackPipsFull) is a grey smoke/burst puff,
+    // so a stacked hex spuriously grew one such "fired-upon"-looking puff per
+    // unit (owner playtest report; reproduced via `--select 61,36 --move
+    // 61,35` on BULL1). The stacked-hex ORACLE (re/oracle/18-battle-stacked-
+    // hex.png) is the ground truth: a real 3-unit stack renders as the units'
+    // own figures ONLY (two infantry + a cannon) with NO pip overlay — i.e.
+    // `DAT_004f2e24` is OFF in normal play. The port models no display-option
+    // state, so the faithful default is the observed one: don't draw pips.
+    // MapBitsSet::stackPip stays (unit-tested, ready for a future Display
+    // menu toggle) — this just stops calling it unconditionally. (`stackPos`
+    // is still read by the dug-in marker below and the org marker above.)
 
     if (bu.dugIn) {
         if (const auto dug = mapBits_->dugInMarker(bu.side, stackPos)) blit(fb, *dug, pos.x, pos.y);
