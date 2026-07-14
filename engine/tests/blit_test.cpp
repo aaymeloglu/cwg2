@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "render/blit.h"
+#include "ui/widget.h"
 
 using namespace cwg2;
 
@@ -93,6 +94,84 @@ TEST_CASE("degenerate spans are no-ops") {
     blitImageRect(fb, patch3x2(1), 0, 0, 0, 2, 20, 20);   // zero width
     blitImageRect(fb, patch3x2(1), 0, 0, 3, -1, 20, 20);  // negative height
     blitImageRect(fb, patch3x2(1), 5, 0, 2, 2, 20, 20);   // src rect fully outside image
+    blitImageScaled(fb, patch3x2(1), 20, 20, 0, 4);       // zero dst width
+    blitImageScaled(fb, patch3x2(1), 20, 20, 4, -1);      // negative dst height
     REQUIRE(fb.pixel(10, 10) == 7);
     REQUIRE(fb.pixel(20, 20) == 7);
+}
+
+TEST_CASE("blitImageScaled at 1:1 matches a plain blit") {
+    IndexedFramebuffer fb;
+    fb.clear(0);
+    blitImageScaled(fb, patch3x2(10), 5, 7, 3, 2);  // dst size == src size
+    REQUIRE(fb.pixel(5, 7) == 10);
+    REQUIRE(fb.pixel(7, 8) == 15);
+    REQUIRE(fb.pixel(4, 7) == 0);
+}
+
+TEST_CASE("blitImageScaled upscales via nearest-neighbour") {
+    IndexedFramebuffer fb;
+    fb.clear(0);
+    blitImageScaled(fb, patch3x2(10), 0, 0, 6, 4);  // 2x each axis
+    REQUIRE(fb.pixel(0, 0) == 10);  // src(0,0)
+    REQUIRE(fb.pixel(1, 1) == 10);  // still src(0,0)
+    REQUIRE(fb.pixel(2, 0) == 11);  // src(1,0)
+    REQUIRE(fb.pixel(5, 3) == 15);  // src(2,1), the far corner
+}
+
+TEST_CASE("blitImageScaled downscales and clips at the framebuffer edge") {
+    IndexedFramebuffer fb;
+    fb.clear(0);
+    // 4x4 solid image scaled to 2x2 stays in-bounds; sampling reads valid texels.
+    IndexedImage img;
+    img.width = 4; img.height = 4;
+    img.pixels.assign(16, 42);
+    blitImageScaled(fb, img, 638, 478, 4, 4);  // half hangs off the bottom-right
+    REQUIRE(fb.pixel(639, 479) == 42);
+    REQUIRE(fb.pixel(637, 477) == 0);  // untouched, outside the dst rect
+}
+
+TEST_CASE("blitImageScaled colorKey0 skips index-0 texels") {
+    IndexedFramebuffer fb;
+    fb.clear(7);
+    blitImageScaled(fb, patch3x2(0), 0, 0, 3, 2, /*colorKey0=*/true);
+    REQUIRE(fb.pixel(0, 0) == 7);  // src index 0 skipped
+    REQUIRE(fb.pixel(1, 0) == 1);
+}
+
+TEST_CASE("fitRectDownscale keeps small images native and centered") {
+    // 75x60 (Allatoona .OVW) into a 154x144 box: no upscale, centered.
+    const Rect r = fitRectDownscale(75, 60, {10, 20, 154, 144});
+    REQUIRE(r.w == 75);
+    REQUIRE(r.h == 60);
+    REQUIRE(r.x == 10 + (154 - 75) / 2);
+    REQUIRE(r.y == 20 + (144 - 60) / 2);
+}
+
+TEST_CASE("fitRectDownscale shrinks oversized images to fit, aspect preserved") {
+    // 270x222 (Hardee/Atlanta .OVW) into 154x144: width is the binding axis.
+    const Rect r = fitRectDownscale(270, 222, {0, 0, 154, 144});
+    REQUIRE(r.w == 154);
+    REQUIRE(r.h == 222 * 154 / 270);  // == 126
+    REQUIRE(r.w <= 154);
+    REQUIRE(r.h <= 144);
+    // Centered inside the box.
+    REQUIRE(r.x == (154 - r.w) / 2);
+    REQUIRE(r.y == (144 - r.h) / 2);
+}
+
+TEST_CASE("fitRectDownscale binds on height for tall images") {
+    // 270x258 (the largest shipped .OVW) into 154x144: height binds.
+    const Rect r = fitRectDownscale(270, 258, {0, 0, 154, 144});
+    REQUIRE(r.h == 144);
+    REQUIRE(r.w == 270 * 144 / 258);  // == 150
+    REQUIRE(r.w <= 154);
+}
+
+TEST_CASE("fitRectDownscale is a safe no-op on a degenerate source") {
+    const Rect r = fitRectDownscale(0, 0, {5, 6, 100, 100});
+    REQUIRE(r.w == 0);
+    REQUIRE(r.h == 0);
+    REQUIRE(r.x == 5);
+    REQUIRE(r.y == 6);
 }

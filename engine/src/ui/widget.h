@@ -17,6 +17,15 @@ struct Rect {
     }
 };
 
+// The rect at which an srcW x srcH image should be drawn to sit centered inside
+// `box`, scaled DOWN (never up) to fit with aspect preserved. An image already
+// no larger than `box` on both axes keeps its native size (small stays small);
+// one that exceeds `box` shrinks by the tighter of the two axis ratios so it
+// fits without overflowing. Used for the scenario-select .OVW preview -- see
+// scenario_select_screen.cpp for the grounding. Pure geometry (no drawing) so
+// it unit-tests directly.
+Rect fitRectDownscale(int srcW, int srcH, const Rect& box);
+
 // Keyboard keys the shell cares about — decoupled from SDL keycodes; the app
 // loop translates. Extend only when a widget needs a key.
 // `T`: Stage 6 Task 7's Cmd/Ctrl-T end-turn accelerator (gameplay.md §11,

@@ -45,6 +45,10 @@ constexpr Rect kFlagUnionFaded{291, 20, 84, 72};  // atlas source when NOT selec
 // Gold instruction panel (static welcome text).
 constexpr Rect kInstrPanel{104, 267, 432, 79};
 
+// Margin (px) the .OVW preview keeps off the gold well frames on every side --
+// see the render() citation on the contained preview (playtest bug 4).
+constexpr int kPreviewInset = 4;
+
 // Embossed bottom plates (atlas rect == screen rect; the label is drawn on top).
 constexpr Rect kBtnOptionsRect{10, 371, 86, 27};
 constexpr Rect kBtnBackRect{10, 403, 86, 27};
@@ -349,16 +353,28 @@ void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         fb.clear(0);
     }
 
-    // S2: the selected battle's .OVW thumbnail, centered in the gap between
-    // the two wells (the sepia bridge etching below is BACKDRP5's own
-    // constant backdrop, unrelated — this only shows while something is
-    // selected).
+    // S2: the selected battle's .OVW thumbnail, contained in the gap between
+    // the two wells (the sepia bridge etching below is BACKDRP5's own constant
+    // backdrop, unrelated -- this only shows while something is selected).
+    //
+    // FIX (playtest bug 4): the .OVW files run from 75x60 (Allatoona) up to
+    // 270x258 -- far wider than the ~154px gap -- so blitting at native size
+    // let large maps (Hardee/Atlanta is 270x222) overflow into the menus while
+    // small ones floated tiny. The original keeps small overviews at native
+    // size and scales the giant ones DOWN to fit without clipping the neighbours
+    // (owner's rule, cross-checked against re/oracle/10-battle-select-populated
+    // .png's contained preview). The exact scale isn't code-pinnable -- the
+    // loader lane has no PCX-in-dialog site (loader.md's .OVW row) -- so the box
+    // + "scale-down-to-fit, never up, centered" rule is oracle-grounded, not
+    // code-exact. kPreviewInset keeps a small margin off the gold well frames,
+    // matching the oracle's ~4px gap.
     if (ovwPreviewLoaded_) {
         const Rect gap{kWellLeft.x + kWellLeft.w, kWellLeft.y,
                       kWellRight.x - (kWellLeft.x + kWellLeft.w), kWellLeft.h};
-        const int dx = gap.x + std::max(0, (gap.w - ovwPreview_.width) / 2);
-        const int dy = gap.y + std::max(0, (gap.h - ovwPreview_.height) / 2);
-        blitImage(fb, ovwPreview_, dx, dy);
+        const Rect box{gap.x + kPreviewInset, gap.y + kPreviewInset,
+                       gap.w - 2 * kPreviewInset, gap.h - 2 * kPreviewInset};
+        const Rect dst = fitRectDownscale(ovwPreview_.width, ovwPreview_.height, box);
+        blitImageScaled(fb, ovwPreview_, dst.x, dst.y, dst.w, dst.h);
     }
 
     // Status strip (also covers BACKDRP5's green key band at the bottom).
