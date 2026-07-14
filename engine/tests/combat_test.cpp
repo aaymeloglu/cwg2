@@ -490,18 +490,113 @@ TEST_CASE("rollLeaderCasualty: a mortal-wound band triggers replacement from the
     CHECK_FALSE(st.leaders[0].assigned);     // the old commander is freed
 }
 
-TEST_CASE("routCheck: an overwhelming opponent triggers rout") {
+TEST_CASE("routCheck: an overwhelming opponent does NOT rout -- the gate is a documented no-op "
+          "until FUN_004694d0's support denominator is ported (bug 8a fix)") {
+    // routCheck's `strengthOpponent / support <= 4.0` is a 4:1 overwhelming-
+    // force RATIO gate whose denominator (FUN_004694d0, the defender's own
+    // org-density/support read) is UNPORTED. With the old placeholder
+    // `support = 1.0`, strengthOpponent (org-strength, hundreds-thousands)
+    // over 1.0 is ALWAYS > 4 -> EVERY attacked defender routed on first
+    // contact, and a routCheck rout short-circuited the (sane) retreatCheck.
+    // The fix makes the gate a no-op: routCheck returns kStandFast so
+    // retreatCheck decides. This is mutation-sensitive -- restoring the
+    // ratio gate flips this back to kRout.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     ScenarioSet set = makeSet(
         {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/10, /*origMen=*/10),
-         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/1000, /*origMen=*/1000)},
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/1000, /*origMen=*/1000)},  // overwhelming opponent
         unitTypes, weapons);
     for (auto& u : set.roster.units) u.weaponId = 501;
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
 
-    CHECK(routCheck(st, /*unitIdx=*/0, /*opponentIdx=*/1, unitTypes) == MoraleOutcome::kRout);
+    CHECK(routCheck(st, /*unitIdx=*/0, /*opponentIdx=*/1, unitTypes) == MoraleOutcome::kStandFast);
+}
+
+TEST_CASE("resolveAttack: a fresh defender attacked by a strong attacker STANDS, is NOT routed to "
+          "destruction on first contact (bug 8a fix, mutation-sensitive)") {
+    // Before the fix, routCheck routed EVERY attacked defender, and a rout
+    // with no legal retreat hex escalates to destruction (resolveRetreatOr
+    // Destroy). Here the defender is fully boxed in by enemy-side blockers on
+    // all five non-facing neighbours -> findRetreatHex returns nullopt -> a
+    // rout would DESTROY it. A defender with healthy org stats (stat8 high
+    // enough that retreatCheck's attackNumber clears retreatConstant) STANDS
+    // instead, so it survives. Mutation guard: restore routCheck's ratio gate
+    // and this strong-attacker case routs -> trapped -> destroyed -> fails.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(4, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Defender at (1,2)=102; attacker at (1,1)=101 (directly N). The other
+    // five neighbours of an odd column -- S=103, NE=202, SE=203, NW=2, SW=3 --
+    // are all filled with attacker-side (enemy-to-defender) units, which
+    // findRetreatHex treats as hard blocks (not friendly frontier roots), so
+    // no retreat hex exists at all.
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/2000, /*origMen=*/2000),  // strong attacker
+         makeUnit(2000, 1, /*hex*/102, 0, 9002, 5, /*men=*/100, /*origMen=*/100),    // fresh defender
+         makeUnit(1001, 0, /*hex*/103, 0, 9001, 5, 200, 200),                        // blockers (enemy to
+         makeUnit(1002, 0, /*hex*/202, 0, 9001, 5, 200, 200),                        // the defender) sealing
+         makeUnit(1003, 0, /*hex*/203, 0, 9001, 5, 200, 200),                        // every escape hex
+         makeUnit(1004, 0, /*hex*/2, 0, 9001, 5, 200, 200),
+         makeUnit(1005, 0, /*hex*/3, 0, 9001, 5, 200, 200)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;  // melee
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    // Fresh defender: healthy org stats so retreatCheck stands (attackNumber
+    // = (stat8*4)*0.004 = 1.28 >= retreatConstant 1.15) rather than low-stat
+    // routing (its stat7/stat8/stat9 must each be >= 2).
+    st.units[1].stat7 = 10;
+    st.units[1].stat8 = 80;
+    st.units[1].stat9 = 10;
+    st.units[1].supply = 8;
+
+    FixedRng rng(32767);
+    const AttackResult r =
+        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/102, unitTypes, weapons, terrFx, transFx, tileInfo,
+                      map, rng, nullptr);
+    REQUIRE(r.ok);
+    CHECK_FALSE(r.defenderDestroyed);          // stood fast -- not routed to destruction
+    CHECK_FALSE(r.defenderRetreated);          // and did not flee either
+    CHECK(st.units[1].men > 0);                // still on the board
+    CHECK(st.losses.eliminated == std::array<int, 2>{0, 0});
+}
+
+TEST_CASE("findRetreatHex: retreats to a hex FARTHER from the attacker, not the first empty one in "
+          "compass order (bug 11 fix, mutation-sensitive)") {
+    // The prior port returned the first empty passable neighbour in a FIXED
+    // compass order {N,S,NE,SE,NW,SW} (only the single facing direction
+    // skipped), with no away-preference -- so a diagonal attacker could send
+    // the defender to a CLOSER hex. Here the attacker sits NE of the defender:
+    //   defender @ (2,2)=202 (even col); attacker @ (3,1)=301 (its NE).
+    // With every neighbour open, the OLD code skips NE (facing) and returns
+    // N=(2,1)=201 -- hex-distance 1 from the attacker, i.e. NO farther than the
+    // defender's own start. The AWAY-ordered code returns S=(2,3)=203 --
+    // hex-distance 2, strictly farther. Mutation guard: revert the ordering and
+    // this returns 201.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(4, 4);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set =
+        makeSet({makeUnit(2000, 1, /*hex*/202, 0, 9002, 5, /*men=*/100, /*origMen=*/100)}, unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+
+    const std::optional<int> hex =
+        findRetreatHex(st, /*unitIdx=*/0, /*awayFromHex=*/301, unitTypes, map, tileInfo, terrFx, transFx);
+    REQUIRE(hex.has_value());
+    CHECK(*hex == 203);  // the away hex (dist 2), NOT the fixed-order-first N=201 (dist 1)
 }
 
 TEST_CASE("resolveAttack: a legal melee attack reduces the defender's strength, marks fired, clears undo") {

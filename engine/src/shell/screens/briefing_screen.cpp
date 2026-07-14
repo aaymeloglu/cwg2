@@ -35,18 +35,27 @@ namespace {
 
 // Left wood panel: the scrollable .FTD text. Outer frame measured off
 // FULL_A.LBM {19,11,388,414}. kTextRect must sit INSIDE the panel's painted
-// inner border rule, not just inside the outer frame: the rule is a near-black
-// line at x=62 (left) / x=404 (right) / y=30 (top) in the decoded asset
-// (connected-component scan of FULL_A.LBM this task). The old x=39/w=348 put the
-// text column LEFT of the left rule, so the rule cut through the first
-// characters of every line and the text ended short of the right rule (owner
-// playtest, bug 3). x=67 clears the left rule by ~5px -- matched to the
-// original's own text-left, measured off re/oracle/11-briefing-screen.png
-// (inner rule at asset x~62, "Historical" glyph left at asset x~67, i.e. a ~5px
-// pad) -- and w=332 mirrors that pad inside the right rule (67+332=399, ~5px
-// left of x=404). The vertical band (y/h) is unchanged: it already fits and
-// scrolls (the text clips at 37 lines, well inside the well).
-constexpr Rect kTextRect{67, 27, 332, 375};
+// inner border rule, not just inside the outer frame. The near-black inner
+// rule was pixel-measured on the LBM decoded at native 640x480 (column/row
+// luminance minima this pass): left x=62, right x=404, top y=30, bottom y=421;
+// the dark-wood text field INTERIOR runs x=64..401, y=32..418.
+//
+// Horizontal (x=67, w=332): grounded on re/oracle/11-briefing-screen.png,
+// which is an exact 2x of the 640x480 frame (verified: both panel widths and
+// the top rule map with screen_x=(oracle_x+2)/2, screen_y=oracle_y/2). The
+// original's text-left measures to screen x=67 (title AND body-continuation
+// lines), a 5px pad inside the left rule; w=332 mirrors it (67+332=399, 5px
+// inside the right rule) -- balanced margins, so x/w are UNCHANGED.
+//
+// Top (y): the old y=27 drew the first line ABOVE the top rule (y=30) and the
+// field interior (y=32) -- it overlapped the rule and read as "no top gap"
+// against the oracle (owner playtest, bug 2 "off on the top"). The original's
+// first line measures to screen y=37 (oracle title-top 74 / 2), a 7px pad
+// below the rule / 5px inside the interior; y=37 matches it. h=375 keeps the
+// bottom at 412, still inside the y=418 interior, and leaves the visible-line
+// count / scroll paging (visibleLineCount is h-relative, y-independent)
+// unchanged.
+constexpr Rect kTextRect{67, 37, 332, 375};
 
 // Right wood panel: gold nameplate, two commander portraits + names, the
 // .OVW thumbnail, start button. Panel outer frame {429,11,192,414}.

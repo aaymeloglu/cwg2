@@ -567,30 +567,30 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
 }
 
 MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes) {
-    const BattleUnit& unit = state.units[size_t(unitIdx)];
-    const BattleUnit& opponent = state.units[size_t(opponentIdx)];
-
-    // "+0x70/+0x74 hasn't dropped from its recent high-water mark" -- no
-    // per-unit high-water-mark tracking exists in BattleState (an
-    // additional bit of state the dead engine's own on-board struct carried
-    // that this port hasn't added) -- treated as "hasn't dropped" (the
-    // no-rout-from-this-gate reading) unconditionally, a documented
-    // simplification.
-    (void)unit;
-
-    const int unitClass = unitClassOf(unit, unitTypes);
-    if (unitClass == 0xb || unitClass == 0xc) return MoraleOutcome::kStandFast;  // excluded classes
-
-    // CURRENT men (roster +0xbc), not origMen -- Task 15 item 10 (see
-    // firePowerCore's own citation).
-    const int strengthOpponent = organizationStrength(opponent.stat7, opponent.stat8, opponent.men);
-    // FUN_004694d0(unit.currentHex): an org-density/support read this port
-    // has no ported source for -- defaults to 1 (neutral denominator) rather
-    // than inventing a number, matching this file's own "never invent"
-    // posture elsewhere.
-    const double support = 1.0;
-    if (strengthOpponent / support <= 4.0) return MoraleOutcome::kStandFast;
-    return MoraleOutcome::kRout;
+    // Gate DEFERRED (Stage 6 playtest bug 8a, combat.md Task 15 backlog): the
+    // original's `strengthOpponent / support <= 4.0` is a 4:1 OVERWHELMING-
+    // FORCE ratio gate -- strengthOpponent is the attacker's org-strength
+    // (hundreds-thousands) and `support` is the DEFENDER's own comparable-
+    // magnitude org-density/support denominator, read by FUN_004694d0
+    // (unit.currentHex), which this port has no ported source for.
+    //
+    // The prior port placeholdered `support = 1.0`, which made the ratio
+    // ALWAYS > 4 -> kRout for EVERY attacked defender on first contact, and a
+    // routCheck rout SHORT-CIRCUITS the (sane, nuanced) retreatCheck below.
+    // Rather than INVENT the missing denominator, the gate is a no-op:
+    // routCheck returns kStandFast so retreatCheck alone decides morale.
+    // retreatCheck still produces rout paths of its own (its low-org-stat
+    // gate and its below-routConstant branch), so rout is not gone -- only
+    // rout-on-overwhelming-FORCE is deferred until FUN_004694d0 is RE'd.
+    //
+    // The excluded-class check (unitClass 0xb/0xc) and the high-water-mark
+    // read are moot while the whole function is a no-op; they return here
+    // alongside the ported denominator when it lands.
+    (void)state;
+    (void)unitIdx;
+    (void)opponentIdx;
+    (void)unitTypes;
+    return MoraleOutcome::kStandFast;
 }
 
 MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
@@ -679,7 +679,26 @@ std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awa
         if (item.ring > kMaxRings) continue;
 
         const auto neighbors = hexNeighbors(item.col, item.row);
+        // Order the six neighbour directions by AWAY-ness (Stage 6 playtest
+        // bug 11): prefer the neighbour whose hex-distance to the attacker
+        // (`awayFromHex`) is LARGEST, so a retreat never lands closer to the
+        // attacker while a farther legal hex is open. The prior port returned
+        // the first empty hex in a FIXED compass order with no away-preference,
+        // so ~a third of retreats moved TOWARD the attacker. Ties keep
+        // hexNeighbors' own fixed order for determinism; the direction facing
+        // the attacker is still skipped on ring 0 (the original's behaviour),
+        // and the flood-fill's deeper rings handle a fully-sealed ring 0.
+        std::array<int, 6> awayDist{};
         for (int d = 0; d < 6; ++d) {
+            const auto& n = neighbors[size_t(d)];
+            const bool offMap =
+                n.first < 0 || n.first >= map.info.xsize || n.second < 0 || n.second >= map.info.ysize;
+            awayDist[size_t(d)] = offMap ? -1 : hexDistance(n.first * 100 + n.second, awayFromHex);
+        }
+        std::array<int, 6> order = {0, 1, 2, 3, 4, 5};
+        std::stable_sort(order.begin(), order.end(),
+                         [&](int a, int b) { return awayDist[size_t(a)] > awayDist[size_t(b)]; });
+        for (int d : order) {
             if (item.ring == 0 && d == facingDir) continue;  // skip the direction facing the attacker
             const auto [ncol, nrow] = neighbors[size_t(d)];
             if (ncol < 0 || ncol >= map.info.xsize || nrow < 0 || nrow >= map.info.ysize) continue;
