@@ -2664,6 +2664,16 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    16-col), which stays UNPORTED -- the firepower model still reads a flat
    "Power" column regardless of distance band. That accuracy array is the
    remaining open piece of this item.
+   **Deferred consistency item (reach-threshold asymmetry):** the two reach
+   checks this port carries use DIFFERENT bounds. `canAttackHex`'s forward
+   legality rejects at `dist > range + 1` (reach = `range + 1`, a deliberately
+   generous bound -- combat.cpp:110's own citation), while the C3 return-fire
+   gate admits at `hexDistance <= max(range, 1)` (no `+1` slack --
+   combat.cpp:822-823). Neither is pinned to the original's exact return-reach
+   (that stays with the future `+0x9c` accuracy model), so the two are left
+   INTENTIONALLY unreconciled rather than forcing a matching `+1` onto the
+   return gate on a guess -- flagged so a future accuracy-model pass reconciles
+   both against the real per-distance-band data together, not piecemeal.
 2. **RESOLVED (Stage 6 Task 15 Batch C1) -- weaponTypeFlag was a FABRICATION;
    deleted.** The prior worry was that `attackSeverity`'s `param_4`-gated
    `*1.25`/`*1.5` multipliers might be INVERTED. A raw-disasm probe over the

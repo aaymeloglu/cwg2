@@ -606,7 +606,8 @@ TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack 
         REQUIRE(r.ok);
         REQUIRE(r.rearAttack == markDefenderRear);  // the forward flag really did differ between runs
         REQUIRE(r.defenderRetreated);               // the defender fled laterally (still adjacent)
-        REQUIRE(st.units[1].hexId == 202);          // to (2,2) -- hex-distance 1 from the attacker at (1,1)
+        REQUIRE(st.units[1].hexId == 202);          // (2,2) is the only lateral dist-1-from-attacker hex
+                                                     // left once blockers fill 103/203/003 -- still in reach
         REQUIRE(r.attackerCasualties > 0);          // the return-fire round actually inflicted casualties
         return r.attackerCasualties;
     };
