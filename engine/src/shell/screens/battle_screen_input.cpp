@@ -41,6 +41,17 @@ void BattleScreenInput::recomputeMoveRange() {
         // live enemy unit (it self-gates on side/fired/supply/reach, so a
         // fired or out-of-supply selection yields an empty set, matching the
         // original's attack/LOS flag only being set when the unit can fire).
+        //
+        // DELIBERATE GENERALIZATION (orders.md §3a): the original's §3a un-shade
+        // is the +0x24 attack/LOS flag written ONLY by the artillery/naval
+        // LOS-range setter (FUN_00433150), and it marks that unit's firing FAN
+        // (a range of hexes), NOT enemy-occupied hexes -- for infantry/cavalry
+        // melee the original writes no +0x24, so an adjacent enemy stays SHADED
+        // in the original. This port un-shades EVERY canAttackHex target for
+        // ALL classes (melee included), so it un-greys more than the original
+        // for melee. That's an intentional divergence per the owner's playtest
+        // report ("attackable enemies shouldn't be greyed") -- see orders.md
+        // §3a's PORT DIVERGENCE note.
         std::unordered_set<int> atk;
         for (const BattleUnit& u : model_.state.units) {
             if (u.side == model_.state.currentSide || u.men <= 0) continue;

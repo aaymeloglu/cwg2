@@ -203,6 +203,25 @@ named the way it is in MAPBITS' own layout — it's one more small UI marker
 cell in the general-purpose HUD-marker sheet, not a dedicated fullscreen
 mask overlay.
 
+**PORT DIVERGENCE (Stage 6 playtest bug 10, deliberate — T-backlog):** the
+`+0x24` attack/LOS un-shade flag above is written ONLY by `FUN_00433150`, for
+the artillery/naval classes, and it marks that unit's firing FAN (a range of
+reachable-to-fire hexes), NOT enemy-occupied hexes. For an ordinary
+infantry/cavalry unit the original writes no `+0x24` at all, so a
+melee-adjacent enemy stays SHADED in the original — only the reached
+(move-range) flag un-shades for those classes. The port instead un-shades
+EVERY `canAttackHex` target (any enemy-occupied hex the selected unit can
+attack) for ALL classes, so it un-greys MORE than the original for melee.
+This is an intentional generalization taken to satisfy the owner's playtest
+report ("attackable enemy units shouldn't be greyed on your turn") — the port
+has no LOS-fan setter and no per-class attack-flag machinery, so keying the
+un-shade off the already-ported `canAttackHex` predicate is the closest
+faithful analog. A future fidelity pass that ports `FUN_00433150`'s LOS-fan
+could narrow this back to arty/naval-only + the true firing fan if the
+melee-stays-shaded behavior turns out to matter. Implemented in
+`BattleScreenInput::recomputeMoveRange` (attackable set) →
+`MapRenderer::renderUnits` (shading exclusion).
+
 Entry wrapper `state_RecomputeMoveRange` (`0045d5d0`) is the single
 re-entry point: called from `input_SelectUnit` (`0044a790`) on selecting a
 unit (only for "ordinary" movement classes — naval/artillery classes 7-10/
