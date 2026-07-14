@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "gamedata/roster.h"
+#include "rules/fire_estimate.h"
 
 namespace cwg2 {
 
@@ -775,11 +776,20 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     result.rearAttack = checkRearAttack(state, attackerIdx, targetHexId, weapons);
 
     const std::vector<int> defenders = state.unitsAt(targetHexId);  // snapshot -- unitsAt may mutate underneath
+
+    // "Firepower" row snapshot (AttackResult::attackerFirePowerDelta citation):
+    // each side's OWN fire-estimate BEFORE any casualties. The primary defender
+    // (first occupant) speaks for the defender column, matching the return-fire
+    // round's own defenders[0] shooter choice.
+    const int primaryDefenderIdx = defenders.empty() ? -1 : defenders[0];
+    const int attackerFireBefore = fireEstimateForOwnUnit(state, attackerIdx, unitTypes, weapons);
+    const int defenderFireBefore =
+        primaryDefenderIdx >= 0 ? fireEstimateForOwnUnit(state, primaryDefenderIdx, unitTypes, weapons) : 0;
+
     for (int defenderIdx : defenders) {
         if (state.units[size_t(defenderIdx)].men <= 0) continue;
         const int fp = attackFirePowerTotal(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx,
                                             tileInfo, map, result.rearAttack, rng);
-        result.firePower = fp;
         // Main/forward round: the defender is the victim -> Prepared cover is
         // eligible (Batch C2; a dug-in defender is protected).
         const double severity = attackSeverity(state, defenderIdx, attackerIdx, fp, unitTypes, weapons, terrFx,
@@ -888,6 +898,16 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         attacker.supply -= 1;
         result.supplyCost = 1;
     }
+    // "Firepower" row delta: after-minus-before own fire-estimate per side (its
+    // own AttackResult citation). Negative as each side's strength drops with
+    // casualties. Captured AFTER all casualties/return-fire, before returning.
+    result.attackerFirePowerDelta =
+        fireEstimateForOwnUnit(state, attackerIdx, unitTypes, weapons) - attackerFireBefore;
+    result.defenderFirePowerDelta =
+        primaryDefenderIdx >= 0
+            ? fireEstimateForOwnUnit(state, primaryDefenderIdx, unitTypes, weapons) - defenderFireBefore
+            : 0;
+
     result.ok = true;
     return result;
 }

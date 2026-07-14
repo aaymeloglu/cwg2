@@ -92,12 +92,16 @@ constexpr Rect kNameBottomRect{450, 206, 150, 14};
 // in the meantime).
 constexpr Rect kOvwRect{452, 244, 148, 160};
 
-// Scroll (down-arrow) and start buttons. Measured off the oracle screenshot;
-// FULL_A.LBM has no button/arrow art of its own (Task 13 flag -- the port
-// draws a plain procedural triangle for the arrow rather than an unpinned
-// sprite).
+// Scroll (down-arrow) and start buttons. FULL_A.LBM has no button/arrow art
+// of its own (Task 13 flag -- the port draws a plain procedural triangle for
+// the arrow rather than an unpinned sprite, and synthesizes the start plate).
+// kStartRect re-measured on re/oracle/11-briefing-screen.png (exact 2x of the
+// frame: screen_x=(oracle_x+2)/2, screen_y=oracle_y/2 -- verified against both
+// panel widths and the top rule): the gold "start" plate spans screen
+// x=560..599, y=392..408. The old {561,420,46,18} put it 28px too low (on the
+// bottom rule) and 6px too wide (owner playtest, bug 3).
 constexpr Rect kScrollRect{35, 402, 28, 29};
-constexpr Rect kStartRect{561, 420, 46, 18};
+constexpr Rect kStartRect{560, 392, 40, 17};
 
 constexpr uint8_t kInkGold = 224;   // cream/gold body text (parchment::kInkLight kin)
 constexpr uint8_t kInkDark = 34;    // nameplate ink (parchment::kInkDark kin)
@@ -362,11 +366,22 @@ void BriefingScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     parchment::drawCentered(fb, f, kNameBottomRect.x + kNameBottomRect.w / 2, kNameBottomRect.y,
                             model_.set.info.unionLeaderName, kInkGold);
 
-    // Start button: a gold-bevel wood button (FULL_A.LBM bakes none -- Task 13
-    // flag) with the oracle's lowercase "start" label centered in its dark-brown
-    // button ink, matching re/oracle/11-briefing-screen.png.
+    // Start button: a gold-embossed plate (FULL_A.LBM bakes none -- Task 13
+    // flag; the original's is an unpinned UI sprite). The oracle
+    // (re/oracle/11-briefing-screen.png) shows a raised bevel wrapped in a
+    // bright-gold frame around a darker recessed interior -- unlike a plain
+    // wood button. We reuse WoodStyle's raised bevel for the body, then wrap it
+    // in WoodStyle's own bright warm-gold (its highlight_, exposed as
+    // selectedTextColor() -- no new palette literal), which is the salient
+    // feature that reads as "gold plate" vs the old bare bevel.
     startStyle_.drawButtonFace(fb, kStartRect, /*pressed=*/false, /*focused=*/false,
                                /*enabled=*/true);
+    const uint8_t goldTrim = startStyle_.selectedTextColor();
+    const Rect& b = kStartRect;
+    hLine(fb, b.x, b.y, b.w, goldTrim);
+    hLine(fb, b.x, b.y + b.h - 1, b.w, goldTrim);
+    vLine(fb, b.x, b.y, b.h, goldTrim);
+    vLine(fb, b.x + b.w - 1, b.y, b.h, goldTrim);
     parchment::drawCentered(fb, f, kStartRect.x + kStartRect.w / 2,
                             kStartRect.y + (kStartRect.h - f.height()) / 2, "start",
                             startStyle_.textColor(true));

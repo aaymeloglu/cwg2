@@ -653,18 +653,18 @@ TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack 
     //     its own weapon reach of the attacker. A weak melee defender routs and
     //     flees STRAIGHT back to distance 2 (out of melee reach) -> no return
     //     round at all, which would make this guard vacuous.
-    //   * C2 gives a standing dug-in defender Prepared cover; but a defender
-    //     only STANDS when routCheck sees an opponent org-strength <= 4, which
-    //     caps the attacker so coarsely that its return-fire casualties
-    //     saturate and hide the cover flip.
-    // Resolution: keep the attacker STRONG (men=200 -> fine casualty
-    // quantization) so the defender routs, but BLOCK the straight-back retreat
-    // hexes so the fleeing melee defender is forced to a LATERAL hex still
-    // adjacent to the attacker (distance 1) -- inside melee reach, so C3 still
-    // permits its return fire, at full melee firepower where the dug-in cover
-    // flip is observable. men=200 attacker sits on a return-fire casualty
-    // boundary (with the pre-F2 leak: rear=2 vs no-rear=1 -- verified by a
-    // throwaway leak-reintroduction sweep this task; post-fix both are 2).
+    //   * C2 gives a standing dug-in defender Prepared cover.
+    // These fixture units carry makeUnit's default org stats (stat7/8/9 == 0),
+    // so after the bug-8a fix (routCheck is now a no-op) the defender routs via
+    // retreatCheck's own low-org-stat gate (stat < 2) -- rout is not gone, only
+    // rout-on-overwhelming-force moved out of routCheck. The bug-11 away-order
+    // then sends the fleeing melee defender to the FARTHEST open hex; the
+    // straight-back / far-diagonal escape hexes are BLOCKED so it is forced to
+    // the lateral (2,2)=202, still hex-distance 1 from the attacker -- inside
+    // melee reach, so C3 still permits its return fire, at full melee firepower
+    // where the dug-in cover flip is observable. men=200 attacker sits on a
+    // return-fire casualty boundary (with the pre-F2 leak: rear=2 vs no-rear=1
+    // -- verified by a throwaway leak-reintroduction sweep; post-fix both 2).
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(4, 5);
@@ -748,6 +748,13 @@ TEST_CASE("resolveAttack: a long-range attack out of the defender's return-reach
         BattleState st = buildBattleState(set);
         st.units[0].supply = 8;
         st.units[1].supply = 8;  // defender has ammo -- if it returns fire, it will inflict casualties
+        // Healthy org stats so the defender STANDS rather than retreats -- this
+        // test isolates the return-fire REACH gate, and after the bug-11 fix a
+        // routing defender would flee to a farther hex (out of melee reach),
+        // which is a different mechanic than the one under test here.
+        st.units[1].stat7 = 10;
+        st.units[1].stat8 = 80;
+        st.units[1].stat9 = 10;
         FixedRng rng(32767);     // never wins a leader-death roll
         return resolveAttack(st, 0, defenderHexId, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng,
                              nullptr);

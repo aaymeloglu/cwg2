@@ -522,19 +522,52 @@ void BattleScreen::presentAttackResult(const AttackResult& result) {
     if (result.defenderRetreated)
         modalQueue_.push_back("Sir, the defender's men have given up their ground.");
 
-    // The result modal: four signed delta rows (combat.md's own pinned
-    // quantity mapping -- "Firepower" is that section's own HYPOTHESIS, not
-    // instruction-confirmed as the modal's real source, cited there and
-    // here; "Morale/VPs" is rules::AttackResult's own documented "not yet
-    // wired" placeholder, always 0 -- NOT a claim real attacks have no
-    // morale/VP effect) plus a "Leaders Killed" row only when nonzero.
-    auto signedStr = [](int v) { return (v > 0 ? "+" : "") + std::to_string(v); };
-    std::string msg = "Firepower " + signedStr(result.firePower) + "\nCasualties " +
-                      signedStr(result.defenderCasualties) + "\nMorale/VPs " + signedStr(result.moraleVpDelta) +
-                      "\nSupply " + signedStr(-result.supplyCost);
-    if (result.leadersCasualty > 0) msg += "\nLeaders Killed " + std::to_string(result.leadersCasualty);
-    modalQueue_.push_back(msg);
+    modalQueue_.push_back(formatAttackResultModal(result));
     openNextModal();
+}
+
+std::string BattleScreen::formatAttackResultModal(const AttackResult& result) {
+    // Two-column (Attacker | Defender) modal, grounded on the owner's oracle
+    // captures (two columns, right-aligned values). Rows and their per-side
+    // sources:
+    //  * Firepower  -- each side's OWN fire-estimate before/after delta
+    //    (AttackResult::attackerFirePowerDelta, the documented Task 3/10
+    //    HYPOTHESIS -- small signed values, not the old saturated raw total).
+    //  * Casualties -- men lost per side (attacker = return-fire casualties,
+    //    defender = forward-round casualties). Unsigned counts.
+    //  * Morale/VPs -- AttackResult::moraleVpDelta, always 0 for now: per-unit
+    //    morale (CR 0x1c) is UNPORTED (combat.md backlog item 5), NOT a claim
+    //    real attacks have no morale/VP effect. Shown for both sides (the
+    //    single scalar can't split per-side until that gap closes).
+    //  * Supply     -- attacker's flat per-attack ammo cost; the defender's own
+    //    supply delta is not modeled (combat.md backlog: UpdateSupplyPools'
+    //    param_6 internals unopened), shown 0.
+    // Values are right-justified into fixed-width columns so the raw string is
+    // aligned. NOTE (deferred): NoticeBox routes this through wrapText, which
+    // collapses runs of spaces, so the on-screen columns are not pixel-aligned
+    // -- true right-alignment awaits a custom modal renderer (like
+    // report_screen's drawRightAligned). The QUANTITIES are correct regardless.
+    constexpr int kLabelW = 10;  // widest label ("Casualties"/"Morale/VPs")
+    constexpr int kColW = 9;     // widest header ("Attacker"/"Defender") + a lead space
+    auto signedStr = [](int v) { return (v > 0 ? "+" : "") + std::to_string(v); };
+    auto ljust = [](const std::string& s, int w) {
+        return s + std::string(size_t(std::max(0, w - int(s.size()))), ' ');
+    };
+    auto rjust = [](const std::string& s, int w) {
+        return std::string(size_t(std::max(0, w - int(s.size()))), ' ') + s;
+    };
+    auto row = [&](const std::string& label, const std::string& a, const std::string& b) {
+        return ljust(label, kLabelW) + rjust(a, kColW) + rjust(b, kColW);
+    };
+    std::string msg = ljust("", kLabelW) + rjust("Attacker", kColW) + rjust("Defender", kColW) + "\n";
+    msg += row("Firepower", signedStr(result.attackerFirePowerDelta), signedStr(result.defenderFirePowerDelta)) +
+           "\n";
+    msg += row("Casualties", std::to_string(result.attackerCasualties), std::to_string(result.defenderCasualties)) +
+           "\n";
+    msg += row("Morale/VPs", signedStr(result.moraleVpDelta), signedStr(result.moraleVpDelta)) + "\n";
+    msg += row("Supply", signedStr(-result.supplyCost), signedStr(0));
+    if (result.leadersCasualty > 0) msg += "\nLeaders Killed " + std::to_string(result.leadersCasualty);
+    return msg;
 }
 
 void BattleScreen::recenterCameraIfHexOutsideViewport(int hexId) {

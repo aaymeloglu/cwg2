@@ -350,8 +350,18 @@ struct AttackResult {
     bool ok = false;
     std::string reason;
     bool rearAttack = false;
-    int firePower = 0;           // "Firepower" row hypothesis (combat.md's own caveat: NOT
-                                  // instruction-confirmed as the modal's real source)
+    // "Firepower" row (two-column modal): each side's OWN fire-estimate
+    // (fireEstimateForOwnUnit) delta across the attack -- snapshotted before
+    // any casualties and again after all of them, after-minus-before. This is
+    // the DOCUMENTED Task 3/10 HYPOTHESIS for what the modal's Firepower row
+    // shows (combat.md's own caveat: oracle-plausible -- small per-side values
+    // matching the owner's -1/-3 capture -- but NOT instruction-confirmed as
+    // the modal's real source). Replaces the prior `firePower` field, which
+    // printed attackFirePowerTotal's CLAMPED internal TOTAL (0x26ac saturating
+    // for big units) -- an internal per-hit total, never a per-side delta
+    // (Stage 6 playtest bug: the modal was showing that raw saturated number).
+    int attackerFirePowerDelta = 0;
+    int defenderFirePowerDelta = 0;
     int defenderCasualties = 0;  // "Casualties" row -- defender's own role total this attack
     int attackerCasualties = 0;  // return-fire role total (0 when no return-fire round ran)
     int leadersCasualty = 0;     // count of leader-casualty rolls that actually wounded/killed

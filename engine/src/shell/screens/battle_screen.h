@@ -90,6 +90,12 @@ public:
     // §6b), cached the same way turnModalMessage_ is -- readable before AND
     // after that modal dismisses. Empty until the first one ever shows.
     const std::string& arrivalModalMessage() const { return arrivalModalMessage_; }
+    // The combat-result modal BODY: a two-column (Attacker | Defender) block
+    // with rows Firepower / Casualties / Morale-VPs / Supply (+ a trailing
+    // "Leaders Killed" line when nonzero). Pure function of the AttackResult;
+    // exposed static so a test can assert the layout/quantities without driving
+    // a full attack through the screen. presentAttackResult renders it.
+    static std::string formatAttackResultModal(const AttackResult& result);
     const Camera* camera() const { return camera_ ? &*camera_ : nullptr; }
     const BattleHud& hud() const { return hud_; }
     // Dev/debug seam (Round-3 Item 3, rail render-debug): lets main.cpp's
@@ -282,11 +288,11 @@ private:
     // sequence gameplay.md §2 pins: a rejection modal (out-of-range/illegal,
     // ONE message) OR up to two messages -- the retreat-notice modal FIRST
     // ("Sir, the defender's men have given up their ground.") when
-    // `result.defenderRetreated`, THEN the result modal itself (four signed
-    // delta rows -- Firepower/Casualties/Morale-VPs/Supply, per combat.md's
-    // own pinned quantity mapping -- plus a "Leaders Killed" row only when
-    // `result.leadersCasualty > 0`, matching the plan's own "+Leaders Killed
-    // when nonzero" brief). Reuses turnModal_/modalQueue_ (the SAME wood-
+    // `result.defenderRetreated`, THEN the result modal itself -- a TWO-column
+    // (Attacker | Defender) block, rows Firepower/Casualties/Morale-VPs/Supply
+    // (built by formatAttackResultModal, see its own citation for each row's
+    // per-side quantity) plus a "Leaders Killed" line only when
+    // `result.leadersCasualty > 0`. Reuses turnModal_/modalQueue_ (the SAME wood-
     // styled widget beginHalfModalSequence already drives) rather than a
     // second modal type -- sets `modalQueuePurpose_` to `kAttackResult`
     // first so openNextModal's own drain tail skips the half-start-only

@@ -18,6 +18,7 @@
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
 #include "rules/battle_state.h"
+#include "rules/combat.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/command_tent_screen.h"
 #include "shell_test_util.h"
@@ -522,6 +523,43 @@ TEST_CASE("Stage 6 Task 10 Commit D: a legal attack on an adjacent enemy reduces
     CHECK(s.model().state.units[0].fired);
     CHECK(s.undoEmpty());  // attacks clear undo (was already empty; stays empty, not re-populated)
     CHECK(s.turnModalOpen());  // presentAttackResult's own result modal (or retreat-notice first)
+}
+
+TEST_CASE("Stage 6 combat-result modal is two-column with BOTH sides' casualties and a small "
+          "firepower delta, not the saturated raw total (bug fix)") {
+    // Before the fix the modal was single-column and printed result.firePower
+    // -- attackFirePowerTotal's CLAMPED internal TOTAL (0x26ac=9900, saturating
+    // for big units) -- and never showed the attacker's own casualties. This
+    // asserts the new two-column layout: an "Attacker"/"Defender" header, BOTH
+    // per-side casualty counts present, and the Firepower row a small signed
+    // delta (never the 9900 saturation).
+    AttackResult result;
+    result.ok = true;
+    result.attackerFirePowerDelta = -1;  // small own-fire-estimate deltas (oracle-shaped)
+    result.defenderFirePowerDelta = -3;
+    result.attackerCasualties = 37;
+    result.defenderCasualties = 26;
+    result.supplyCost = 1;
+
+    const std::string msg = BattleScreen::formatAttackResultModal(result);
+
+    // Two columns, both headers present.
+    CHECK(msg.find("Attacker") != std::string::npos);
+    CHECK(msg.find("Defender") != std::string::npos);
+    // Both sides' casualties are shown (the old modal showed only the defender's).
+    CHECK(msg.find("37") != std::string::npos);
+    CHECK(msg.find("26") != std::string::npos);
+    // The canonical four rows are present.
+    CHECK(msg.find("Firepower") != std::string::npos);
+    CHECK(msg.find("Casualties") != std::string::npos);
+    CHECK(msg.find("Morale/VPs") != std::string::npos);
+    CHECK(msg.find("Supply") != std::string::npos);
+    // Firepower row is a small signed delta -- NOT the saturated raw total.
+    CHECK(msg.find("-1") != std::string::npos);
+    CHECK(msg.find("-3") != std::string::npos);
+    CHECK(msg.find("9900") == std::string::npos);
+    // Supply shows the attacker's per-attack ammo cost as a negative delta.
+    CHECK(msg.find("-1") != std::string::npos);
 }
 
 TEST_CASE("Stage 6 Task 8: left-click on a reachable empty hex moves the selected unit, "

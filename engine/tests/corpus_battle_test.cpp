@@ -329,12 +329,26 @@ TEST_CASE("corpus: BULL1 scripted battle determinism -- move+attack+end-turn x2 
     //    (roster +0xd0 == 0 at battle start for this unit), so the new
     //    Prepared-cover eligibility never fires -- forward and return cover both
     //    stay Natural exactly as before.
-    //  * C3 (no effect here): Boone (Range=1, reach 1) ends her forced retreat
-    //    on a hex still hex-distance 1 from Radford, i.e. inside her own reach,
-    //    so the return-fire round still runs (attacker casualties stay nonzero).
-    // Totals stay self-consistent: 190+381 = 571 = 2620-2049.
+    //  * C3 (no effect here): Boone (Range=1, reach 1) ends up hex-distance 1
+    //    from Radford, i.e. inside her own reach, so the return-fire round runs
+    //    (attacker casualties stay nonzero).
+    //
+    // RE-RECORDED AGAIN for the Stage 6 playtest bug-8a fix (routCheck is now a
+    // no-op; combat.md Task 15 backlog). Before the fix, routCheck routed EVERY
+    // attacked defender, so Boone ROUTED and MOVED to an adjacent hex; her
+    // return fire then came from that rout hex. Now routCheck defers to
+    // retreatCheck, which -- on Boone's real BULL1 org stats -- has her STAND
+    // FAST at 7030, so her return fire comes from her own hex instead. Same
+    // forward-round outcome (defender still 72 men, both units still at their
+    // hexes), but the attacker's return-fire casualties shift 571 -> 555:
+    //   attacker men 2049 -> 2065, killed[0] 190 -> 185, wounded[0] 381 -> 370.
+    // The bug-11 findRetreatHex away-ordering does NOT move these -- Boone no
+    // longer calls findRetreatHex at all (she stands), verified by an identical
+    // run with only bug-8a applied. Recorded from this test's own first green
+    // run after both fixes (seed 12345), not hand-computed. Totals stay self-
+    // consistent: 185+370 = 555 = 2620-2065.
     CHECK(st.units[size_t(attackerIdx)].hexId == 6930);
-    CHECK(st.units[size_t(attackerIdx)].men == 2049);  // this attacker's weapon Range != 1 ->
+    CHECK(st.units[size_t(attackerIdx)].men == 2065);  // this attacker's weapon Range != 1 ->
                                                         // resolveAttack's own return-fire round ran
     CHECK(st.units[size_t(defenderIdx)].men == 72);
     CHECK(st.units[size_t(attackerIdx)].supply == 7);  // CR 0xd's flat -1, starting supply 8
@@ -343,8 +357,8 @@ TEST_CASE("corpus: BULL1 scripted battle determinism -- move+attack+end-turn x2 
     // Set-2 (per-side battle totals, the live g_BattlePendingLossesBySide/
     // WoundedBySide pair): Confederate (the attacker's own side, from the
     // return-fire round) and Union (the defender's side) both non-zero.
-    CHECK(st.losses.killed == std::array<int, 2>{190, 15});
-    CHECK(st.losses.wounded == std::array<int, 2>{381, 30});
+    CHECK(st.losses.killed == std::array<int, 2>{185, 15});
+    CHECK(st.losses.wounded == std::array<int, 2>{370, 30});
     CHECK(st.losses.eliminated == std::array<int, 2>{0, 0});     // neither unit was destroyed this attack
     CHECK(st.losses.leadersKilled == std::array<int, 2>{0, 0});  // the weaker return fire does not land the
                                                                   // attacker's-commander death roll
