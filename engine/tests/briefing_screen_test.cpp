@@ -168,8 +168,11 @@ TEST_CASE("enter() word-wraps the .FTD: title is line 0, blank-line rule matches
     CHECK(lines[1].empty());
     CHECK(lines[2] == "Paragraph one here.");
     // A single \r\r\r\n between the two paragraphs -> NO blank line: the
-    // second paragraph's text is the very next line.
-    CHECK(lines[3] == "Paragraph two continues immediately.");
+    // second paragraph's text is the very next line. (Its exact wrap depends on
+    // kTextRect.w and the synthetic 10px test font; the rule under test is the
+    // no-blank-line-between-paragraphs behavior, so match the line's start.)
+    CHECK_FALSE(lines[3].empty());
+    CHECK(lines[3].rfind("Paragraph two", 0) == 0);
 }
 
 TEST_CASE("enter() renders backdrop, portraits, and commander names", "[briefing]") {

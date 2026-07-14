@@ -34,10 +34,19 @@ namespace {
 // art baked in -- those sprites come from an unpinned atlas, Task 13 flag).
 
 // Left wood panel: the scrollable .FTD text. Outer frame measured off
-// FULL_A.LBM {19,11,388,414}; kTextRect insets for the panel's own painted
-// double border and leaves the bottom-left corner (where the scroll button
-// sits, per the oracle) clear.
-constexpr Rect kTextRect{39, 27, 348, 375};
+// FULL_A.LBM {19,11,388,414}. kTextRect must sit INSIDE the panel's painted
+// inner border rule, not just inside the outer frame: the rule is a near-black
+// line at x=62 (left) / x=404 (right) / y=30 (top) in the decoded asset
+// (connected-component scan of FULL_A.LBM this task). The old x=39/w=348 put the
+// text column LEFT of the left rule, so the rule cut through the first
+// characters of every line and the text ended short of the right rule (owner
+// playtest, bug 3). x=67 clears the left rule by ~5px -- matched to the
+// original's own text-left, measured off re/oracle/11-briefing-screen.png
+// (inner rule at asset x~62, "Historical" glyph left at asset x~67, i.e. a ~5px
+// pad) -- and w=332 mirrors that pad inside the right rule (67+332=399, ~5px
+// left of x=404). The vertical band (y/h) is unchanged: it already fits and
+// scrolls (the text clips at 37 lines, well inside the well).
+constexpr Rect kTextRect{67, 27, 332, 375};
 
 // Right wood panel: gold nameplate, two commander portraits + names, the
 // .OVW thumbnail, start button. Panel outer frame {429,11,192,414}.
