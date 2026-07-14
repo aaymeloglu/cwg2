@@ -125,3 +125,36 @@ TEST_CASE("setStyle overrides the panel style and body ink for this instance onl
     // drawPanel(), matching notice_test.cpp's own precedent for this check.
     CHECK(fb.pixel(panel.x, panel.y) == 9);
 }
+
+// Regression guard (playtest bug 7): the radio-row tier labels are BODY text,
+// gold in oracle 36-resupply-modal.png -- they must render in the wood skin's
+// gold body ink, NOT WoodStyle::textColor()'s dark-brown OK-button ink that a
+// plain RadioGroup would pull. With this palette bodyTextInk() (239,207,87)
+// resolves to index 9 and textColor(true) (39,23,0) resolves to index 0, so a
+// gold label pixel is unambiguous.
+TEST_CASE("wood-styled radio row labels render in the gold body ink, not the dark button ink") {
+    AppContext ctx{};
+    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet(), kMenuFontSpec));
+    ctx.style.resolve(ctx.palette.master());
+
+    std::array<Color, 256> pal{};
+    pal[9] = {239, 207, 87};  // WoodStyle's bodyText_ (gold) target
+    WoodStyle wood;
+    wood.resolve(pal);
+    REQUIRE(wood.bodyTextInk() == 9);
+    REQUIRE(wood.textColor(true) == 0);  // dark-brown OK-button ink -> black here
+
+    ResupplyModal styled(2105, "Enter amount to resupply:", sampleLadder());
+    styled.setStyle(&wood, wood.bodyTextInk());
+    IndexedFramebuffer fb;
+    fb.clear(200);
+    styled.render(ctx, fb);
+
+    // A pixel inside the first tier row's label glyphs (past the 12px radio box
+    // + 2px gap) must be the gold body ink, proving the row label bypassed the
+    // dark-brown textColor() a bare RadioGroup would have used.
+    const Rect row = styled.optionRect(0);
+    REQUIRE(row.w > 0);
+    const int h = ctx.menuFont->height();
+    CHECK(fb.pixel(row.x + 15, row.y + (row.h - h) / 2 + 1) == 9);
+}

@@ -94,6 +94,11 @@ void ResupplyModal::layout(AppContext& ctx) {
     }
     radios->setSelected(selectedIndex_);
     radios->onChange = [this](int i) { selectedIndex_ = i; };
+    // The tier rows are body text, not button labels: on the wood skin they
+    // must read in the gold body ink (oracle 36-resupply-modal.png shows every
+    // row gold), NOT WoodStyle::textColor()'s dark-brown OK-button ink that
+    // RadioGroup would otherwise pull. Plain Win95 callers leave it unset.
+    if (styleOverride_) radios->setLabelInk(bodyInk_);
 
     okRect_ = {panel_.x + (kPanelW - kBtnW) / 2, panel_.y + panel_.h - kPad - kBtnH, kBtnW, kBtnH};
     widgets_.add(std::make_unique<Button>(okRect_, "OK", [this]() { confirm(); }));
