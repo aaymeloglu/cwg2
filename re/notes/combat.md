@@ -2890,6 +2890,70 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
     calibration only exercised turn-1-fresh units and can't distinguish
     the two readings either.
 
+11. **`routCheck`'s overwhelming-force RATIO gate is DEFERRED (Stage 6 playtest
+    bug 8a) -- its support denominator `FUN_004694d0` is UNPORTED; the whole
+    function is now a no-op.** `combat_DrlRoutCheck` (`00463df0`) ends with
+    `if (FUN_00475180(opponent) / FUN_004694d0(unit.currentHex) <= 4.0)
+    stand; else rout` (this file's own pseudocode, line ~2067) -- a 4:1
+    overwhelming-FORCE ratio: attacker org-strength over the DEFENDER's own
+    comparable-magnitude org-density/support read. `FUN_004694d0` has no ported
+    source, and the prior port placeholdered the denominator as `1.0`, which
+    made the ratio ALWAYS > 4 -> **every attacked defender routed on first
+    contact**, and a routCheck rout SHORT-CIRCUITS `retreatCheck` (the sane,
+    nuanced check) in `resolveAttack`. Owner found this by play (every defender
+    broke on contact). Rather than INVENT the missing denominator, `routCheck`
+    now returns `kStandFast` unconditionally so `retreatCheck` alone decides.
+    **Rout is NOT gone** -- `retreatCheck` still produces rout paths (its low-
+    org-stat gate `stat < 2`, and its below-`routConstant` branch); only rout-
+    on-overwhelming-FORCE is deferred until `FUN_004694d0` is RE'd. The excluded-
+    class (`0xb`/`0xc`) and high-water-mark reads inside routCheck are moot
+    while it's a no-op and return alongside the denominator when it lands.
+    Guard: `combat_test.cpp` "routCheck ... does NOT rout" (overwhelming
+    opponent -> `kStandFast`, mutation-sensitive) + "a fresh defender ... STANDS,
+    is NOT routed to destruction" (boxed-in defender with healthy stats
+    survives). Re-recorded #340: Boone now STANDS (retreatCheck) instead of
+    routing -> attacker men 2049->2065, killed[0] 190->185, wounded[0] 381->370.
+12. **`findRetreatHex` now prefers the FARTHER hex from the attacker (Stage 6
+    playtest bug 11).** `combat_DrlFindRetreatHexSearch` (`0048a490`) is a small
+    flood-fill; the prior port returned the FIRST empty passable neighbour in a
+    FIXED compass order `{N,S,NE,SE,NW,SW}` (only the single facing direction
+    skipped), with NO away-preference -- so a diagonal attacker sent ~a third of
+    retreats to a hex CLOSER to the attacker (owner found this by play). Fix:
+    order the six neighbour directions by hex-distance to `awayFromHex`
+    (attacker), largest first (off-map neighbours sort last), then take the
+    first empty passable hex in that order; the facing direction is still
+    skipped on ring 0 (the original's behaviour), deeper rings still handle a
+    sealed ring 0. Reuses the existing `hexDistance` + `hexNeighbors`. The exact
+    5-direction tie-break the original uses is STILL this file's own OPEN item
+    (shape-read, not walked branch-by-branch) -- the away-ordering is a
+    behaviourally-correct default, not a claim about the original's precise
+    selection order. Guard: `combat_test.cpp` "findRetreatHex ... retreats to a
+    hex FARTHER from the attacker" (mutation-sensitive). Did NOT move #340
+    (Boone stands -> findRetreatHex not invoked for her).
+13. **The combat-result modal's "Firepower" row is the per-side OWN-FIRE-
+    ESTIMATE before/after delta -- a HYPOTHESIS, oracle-plausible but not
+    instruction-confirmed (Stage 6 playtest bug).** The prior modal was single-
+    column and printed `AttackResult::firePower` RAW -- `attackFirePowerTotal`'s
+    CLAMPED internal per-hit TOTAL (`[0, 0x26ac]`, 9900 saturating for big
+    units), never a per-side delta -- and never showed the attacker's own
+    casualties. The modal is now TWO columns (Attacker | Defender) x four rows:
+    **Firepower** = `fireEstimateForOwnUnit` (`00465b50`) after-minus-before
+    delta per side (snapshotted in `resolveAttack` around the casualty
+    application; small signed values matching the owner's oracle -1/-3 capture)
+    -- this is the DOCUMENTED Task 3/10 hypothesis for what that row shows, NOT
+    a pinned reading; **Casualties** = per-side men lost (attacker = return-fire
+    role total, defender = forward role total, both already in `AttackResult`);
+    **Morale/VPs** = `moraleVpDelta`, always 0 (per-unit morale CR `0x1c` /
+    `FUN_00467860` UNPORTED, item 5) shown both sides; **Supply** = attacker's
+    flat per-attack ammo cost (defender's own supply delta not modeled --
+    `UpdateSupplyPools` `param_6` internals unopened, item 4-adjacent). Layout
+    NOTE: `NoticeBox` routes the body through `wrapText`, which COLLAPSES runs of
+    spaces, so the on-screen columns are not pixel-right-aligned -- true
+    alignment awaits a custom modal renderer (like `report_screen`'s
+    `drawRightAligned`); the QUANTITIES are correct regardless. Guard:
+    `battle_screen_test.cpp` "combat-result modal is two-column with BOTH sides'
+    casualties and a small firepower delta".
+
 **Commit E's own determinism test (`corpus_battle_test.cpp`) is a
 PORT-INTERNAL replayability anchor -- fixed seed in, stable state out,
 genuinely valuable for catching Tasks 11-15's own regressions -- NOT an
