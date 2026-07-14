@@ -129,13 +129,15 @@ public:
     //      wins (state_CheckSideHasLivingUnits(g_CurrentPlayer, 1));
     //   2. the opposing side has no living unit -> over, the current side
     //      wins (state_CheckSideHasLivingUnits(g_CurrentPlayer, 0));
-    //   3. turn limit: ONLY on the second half -- Confederate opens, so the
-    //      second half is side 1's (state.currentSide == 1, the port's
-    //      g_IsSecondHalfOfTurn==1 analogue) -- AND only when state.turn ==
-    //      totalTurns EXACTLY (the original's early-out is `ui_ComputeTotal
-    //      Turns() != g_CurrentTurn -> return not-over`, i.e. it ends the
-    //      instant the counter equals the total, on that second half) -> over,
-    //      no decisive winner (VP-graded by computeBattleOutcome).
+    //   3. turn limit: ONLY on the second half -- the second half is the
+    //      !firstPlayer side's (state.currentSide != state.firstPlayer, the
+    //      port's g_IsSecondHalfOfTurn==1 analogue), NOT a hardcoded side 1:
+    //      when Union opens (firstPlayer==1) the second half is side 0's -- AND
+    //      only when state.turn == totalTurns EXACTLY (the original's early-out
+    //      is `ui_ComputeTotalTurns() != g_CurrentTurn -> return not-over`,
+    //      i.e. it ends the instant the counter equals the total, on that
+    //      second half) -> over, no decisive winner (VP-graded by
+    //      computeBattleOutcome).
     // NO VP-threshold / sudden-death early-out exists anywhere in the chain
     // (state.md: "Explicitly confirmed absent, not merely unfound") -- a VP
     // lead, however large, never ends the battle by itself; turn_test.cpp

@@ -65,6 +65,42 @@ TEST_CASE("endHalf increments the turn counter and flags turnAdvanced only on th
     CHECK(r.turnAdvanced);
 }
 
+TEST_CASE("buildBattleState seeds currentSide/firstPlayer from the scenario's first_player (Union opener)") {
+    // Antietam and many others open Union (first_player=1). buildBattleState
+    // must seed currentSide from ScenarioInfo::firstPlayer, not default to 0.
+    const SpreadTable unitTypes = makeUnitTypes();
+    ScenarioSet set = makeSet({}, unitTypes);
+    set.info.firstPlayer = 1;  // Union opens
+    BattleState st = buildBattleState(set);
+    CHECK(st.firstPlayer == 1);
+    CHECK(st.currentSide == 1);  // Union plays the FIRST half, not side 0
+}
+
+TEST_CASE("endHalf: when Union opens (firstPlayer=1) the turn rolls over on side 0's (second) half, not side 1's") {
+    // Mirror of the Confederate-opener turn-advance test: with Union opening,
+    // the first half is side 1's and the SECOND half is side 0's, so turn++
+    // must fire when side 0's half ends -- keyed off firstPlayer, not a
+    // hardcoded "endingSide == 1".
+    const SpreadTable unitTypes = makeUnitTypes();
+    ScenarioSet set = makeSet({}, unitTypes);
+    set.info.firstPlayer = 1;
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.currentSide == 1);
+    REQUIRE(st.turn == 1);
+
+    // First half (Union) ends -> Confederate's second half begins, turn stays 1.
+    const EndHalfResult r1 = TurnController::endHalf(st, unitTypes);
+    CHECK(st.currentSide == 0);
+    CHECK(st.turn == 1);
+    CHECK_FALSE(r1.turnAdvanced);
+
+    // Second half (Confederate) ends -> Union's first half of turn 2 begins.
+    const EndHalfResult r2 = TurnController::endHalf(st, unitTypes);
+    CHECK(st.currentSide == 1);
+    CHECK(st.turn == 2);
+    CHECK(r2.turnAdvanced);
+}
+
 TEST_CASE("endHalf resets fired + refreshes MP from UNITTYPE.TXT's MP column, scoped to the starting side only") {
     const SpreadTable unitTypes = makeUnitTypes();
     ScenarioSet set = makeSet(
@@ -409,6 +445,36 @@ TEST_CASE("checkBattleEnd: turn limit fires ONLY on the second half at turn == t
     // the check runs every half so turn == total always lands exactly.
     st.turn = 49;
     CHECK_FALSE(TurnController::checkBattleEnd(st, 48).over);
+}
+
+TEST_CASE("checkBattleEnd: with Union opening (firstPlayer=1) the turn limit fires on side 0's (second) half, not side 1's") {
+    // The turn-limit re-key: "second half" is !firstPlayer's, so when Union
+    // opens (firstPlayer=1) the final half is side 0's. Mutation-sensitive:
+    // the check must NOT fire on side 1's half (the FIRST half) even at the
+    // last turn, and MUST fire on side 0's half at turn == total.
+    const SpreadTable unitTypes = makeUnitTypes();
+    BattleState st = twoSideState(unitTypes);  // both sides alive throughout
+    st.firstPlayer = 1;
+
+    // Side 1 (Union) is now the FIRST half -- must never turn-limit, even at
+    // the last turn. (This is exactly the half a firstPlayer=0 build WOULD
+    // end on -- so this asserts the re-key, not just the old side==1 test.)
+    st.currentSide = 1;
+    st.turn = 48;
+    CHECK_FALSE(TurnController::checkBattleEnd(st, 48).over);
+
+    // Side 0 (Confederate) is the SECOND half -- but not yet the final turn.
+    st.currentSide = 0;
+    st.turn = 47;
+    CHECK_FALSE(TurnController::checkBattleEnd(st, 48).over);
+
+    // Side 0's half AND turn == total -> over, no decisive winner (VP-graded).
+    st.currentSide = 0;
+    st.turn = 48;
+    const BattleEndResult r = TurnController::checkBattleEnd(st, 48);
+    CHECK(r.over);
+    CHECK(r.reason == BattleEndReason::kTurnLimit);
+    CHECK(r.winningSide == -1);
 }
 
 TEST_CASE("checkBattleEnd: a huge VP lead never ends the battle (NO VP sudden-death)") {

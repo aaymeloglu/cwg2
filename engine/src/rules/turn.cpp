@@ -142,10 +142,14 @@ EndHalfResult TurnController::endHalf(BattleState& state, const SpreadTable& uni
     state.currentSide = 1 - state.currentSide;
 
     // 3. turn++ / schedule-index advance, ONE event, ONLY on the
-    //    0x3a1->0x3a0 transition -- i.e. only when the ENDING side was side
-    //    1 (Union), so the NEW half is side 0's (Confederate/the first
-    //    player's) (orders.md §5a).
-    if (endingSide == 1) {
+    //    0x3a1->0x3a0 transition -- i.e. only when the ENDING side was the
+    //    SECOND-half side (!firstPlayer), so the NEW half is the first
+    //    player's (orders.md §5a). Keyed off firstPlayer, NOT a hardcoded
+    //    "endingSide == 1": when Union opens (firstPlayer==1, e.g. Antietam)
+    //    the second half is side 0's, and the turn rolls over when side 0's
+    //    half ends. `endingSide != state.firstPlayer` == "the second half just
+    //    ended" for either opener.
+    if (endingSide != state.firstPlayer) {
         ++state.turn;
         result.turnAdvanced = true;
     }
@@ -195,15 +199,20 @@ BattleEndResult TurnController::checkBattleEnd(const BattleState& state, int tot
     if (!sideHasLivingUnits(state, own)) return {true, BattleEndReason::kOwnEliminated, enemy};
     // 2. opposing side eliminated -> the current side wins.
     if (!sideHasLivingUnits(state, enemy)) return {true, BattleEndReason::kEnemyEliminated, own};
-    // 3. turn limit -- second half only (Confederate opens, so the second
-    //    half is side 1's) AND turn == total exactly (the original's `!=`
-    //    early-out). No decisive winner: the outcome is VP-graded.
+    // 3. turn limit -- SECOND HALF only AND turn == total exactly (the
+    //    original's `!=` early-out). The second half is the !firstPlayer
+    //    side's, NOT a hardcoded side 1: when Union opens (firstPlayer==1,
+    //    e.g. Antietam) the second half is side 0's, so the turn limit must
+    //    fire when side 0's half ends, not side 1's. `own != state.firstPlayer`
+    //    is the port's g_IsSecondHalfOfTurn==1 analogue for EITHER opener --
+    //    mutation-sensitive (it must NOT fire on firstPlayer's own half).
+    //    No decisive winner: the outcome is VP-graded.
     //    The original ALSO guards `g_CurrentPhase != 0x3b1` (a view/overlay
     //    sub-phase) before ending -- intentionally NOT modeled here: the port
     //    evaluates the end at the equivalent post-END-TURN point, where that
     //    transient overlay phase is never active, so the guard is effectively
     //    always-false and has nothing to gate.
-    if (own == 1 && state.turn == totalTurns)
+    if (own != state.firstPlayer && state.turn == totalTurns)
         return {true, BattleEndReason::kTurnLimit, -1};
 
     return {};  // over=false: NO VP-sudden-death path exists (state.md).

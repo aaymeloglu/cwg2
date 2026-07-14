@@ -287,10 +287,27 @@ struct BattleState {
     // state_PlaceDueReinforcements twin).
     std::vector<BattleUnit> pendingReinforcements;
 
-    // 0 = Confederate, 1 = Union. Confederate opens (orders.md §5a:
-    // g_CurrentTurn/g_CurrentPlayer both flip in the SAME branch that
-    // starts side 0's half).
+    // 0 = Confederate, 1 = Union. The side whose half is CURRENTLY active.
+    // Seeded to `firstPlayer` by buildBattleState (NOT hardcoded to side 0)
+    // and flipped each half by TurnController::endHalf. Original:
+    // g_CurrentPlayer, which state_AdvanceTurnCampaign (004bf710) re-seeds to
+    // first_player at every turn's FIRST half (0x3a0) and to !first_player for
+    // the SECOND (0x3a1); the port's plain alternating flip reproduces that
+    // exactly so long as the initial value is firstPlayer (orders.md §5a,
+    // loader.md).
     int currentSide = 0;
+
+    // The scenario's opening side -- the .SCF `first_player` key
+    // (ScenarioInfo::firstPlayer; 0 = Confederate, 1 = Union), seeded by
+    // buildBattleState. The SINGLE source of truth for "who plays the FIRST
+    // half of every turn": loader_ReadNscScenario (00405080) seeds
+    // g_CurrentPlayer = first_player at scenario load, and
+    // state_AdvanceTurnCampaign (004bf710) re-seeds it every turn's first half
+    // (loader.md, code-confirmed 0 = Confederate). Many scenarios open Union
+    // (first_player=1, e.g. every Antietam .SCF), so the opener is NOT always
+    // side 0. INDEPENDENT of BattleModel::playerSide (the human's chosen
+    // viewing army) -- firstPlayer is who OPENS, not who the player commands.
+    int firstPlayer = 0;
     int turn = 1;
 
     // VP/objective flag ownership by hexId (col*100+row -> capturing side

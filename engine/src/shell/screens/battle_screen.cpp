@@ -162,13 +162,14 @@ std::optional<int> BattleScreen::findFirstPlayerUnit(int side) const {
 void BattleScreen::centerCameraOnFirstPlayerUnit() {
     if (!camera_) return;
     // model_.state.currentSide, NOT model_.playerSide (Stage 6 Task 7 fix):
-    // Confederate always opens (orders.md §5a), so a human who picked Union
-    // used to see this center on THEIR side's units at battle open, ahead
-    // of a turn modal that (pre-fix) also wrongly announced "Union
-    // Commander" — both wrong; the true opening half is Confederate's
-    // regardless of which side the human chose to command. currentSide
-    // tracks every subsequent half too (endTurn()), so this same call
-    // re-centers correctly at every handover, not just turn 1.
+    // the OPENING side is the scenario's firstPlayer (orders.md §5a;
+    // buildBattleState seeds currentSide from it), which is independent of the
+    // army the human chose to command. A human who picked the non-opening side
+    // used to see this center on THEIR units at battle open, ahead of a turn
+    // modal that (pre-fix) also announced the wrong commander — both wrong; the
+    // opening half belongs to firstPlayer's side. currentSide tracks every
+    // subsequent half too (endTurn()), so this same call re-centers correctly
+    // at every handover, not just turn 1.
     const std::optional<int> rosterIdx = findFirstPlayerUnit(model_.state.currentSide);
     if (!rosterIdx) return;
     // findFirstPlayerUnit's own gate never checks hexId (see its doc), so a
@@ -668,9 +669,9 @@ void BattleScreen::enter(AppContext& ctx) {
         // and, per this class's own lifetime-contract comment, outlives this
         // screen's hud_ member). Stage 6 Task 7: currentSide, not
         // playerSide (see centerCameraOnFirstPlayerUnit's own citation) --
-        // always 0 (Confederate) here since no half has run yet, but
-        // endTurn() calls this again every time TurnController::endHalf()
-        // flips it.
+        // equals the scenario's firstPlayer (the OPENING side, either army)
+        // here since no half has run yet, but endTurn() calls this again every
+        // time TurnController::endHalf() flips it.
         hud_.setCurrentSide(model_.state.currentSide);
         hud_.attachTileSet(&tiles_);
         // Stage 6 Task 11: the panel's own live fire-estimate number
@@ -698,11 +699,12 @@ void BattleScreen::enter(AppContext& ctx) {
         // Deliberately playerSide, NOT currentSide (the proxy-sweep judgment
         // call this file's other currentSide fixes all flag -- see
         // centerCameraOnFirstPlayerUnit's own citation): this runs ONCE, in
-        // enter(), where currentSide is always 0 (Confederate opens)
-        // regardless of which army the human picked -- switching this to
-        // currentSide would silently break Union-picking players' music,
-        // always playing the Confederate cue. The tune keys on the HUMAN's
-        // chosen army, an enter()-time-only concept playerSide still owns.
+        // enter(), where currentSide equals the scenario's firstPlayer (the
+        // OPENING side, which may be either army) -- switching this to
+        // currentSide would tie the cue to whoever opens rather than to the
+        // human's own army, silently playing the wrong side's music. The tune
+        // keys on the HUMAN's chosen army, an enter()-time-only concept
+        // playerSide still owns.
         if (ctx.music) {
             const char* track = model_.night          ? "NIGHT.WAV"
                                 : model_.playerSide == 1 ? "BATLHYMN.WAV"

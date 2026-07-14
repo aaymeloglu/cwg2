@@ -106,6 +106,15 @@ void BattleState::moveUnit(int unitIdx, int toHexId) {
 
 BattleState buildBattleState(const ScenarioSet& set) {
     BattleState st;
+    // Seed the opening side from the scenario's `first_player` (.SCF) rather
+    // than defaulting to side 0 -- Antietam and many others open Union
+    // (first_player=1). loader_ReadNscScenario (00405080) seeds
+    // g_CurrentPlayer = first_player at scenario load (loader.md); currentSide
+    // starts EQUAL to firstPlayer so endHalf's alternating flip lands
+    // firstPlayer on every turn's first half. firstPlayer itself is the stable
+    // source of truth the turn/end-condition machinery keys off (battle_state.h).
+    st.firstPlayer = set.info.firstPlayer;
+    st.currentSide = set.info.firstPlayer;
     // g_SupplyPoolConfederate/g_SupplyPoolUnion's own INITIAL value (Stage 6
     // dyntrace 2026-07-12, re/notes/orders.md §9's own "RESOLVED" update):
     // a pristine-turn-1 read of both globals against BULL1 gave 10000/40000
