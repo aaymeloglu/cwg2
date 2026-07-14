@@ -533,33 +533,65 @@ TEST_CASE("Stage 6 combat-result modal is two-column with BOTH sides' casualties
     // asserts the new two-column layout: an "Attacker"/"Defender" header, BOTH
     // per-side casualty counts present, and the Firepower row a small signed
     // delta (never the 9900 saturation).
+    // Distinct values per cell (no two share a token) so each assertion below
+    // isolates ONE cell -- in particular supplyCost=2 keeps the Supply row's
+    // "-2" from colliding with the Firepower deltas or anything else.
     AttackResult result;
     result.ok = true;
     result.attackerFirePowerDelta = -1;  // small own-fire-estimate deltas (oracle-shaped)
     result.defenderFirePowerDelta = -3;
     result.attackerCasualties = 37;
     result.defenderCasualties = 26;
-    result.supplyCost = 1;
+    result.supplyCost = 2;
 
     const std::string msg = BattleScreen::formatAttackResultModal(result);
 
-    // Two columns, both headers present.
-    CHECK(msg.find("Attacker") != std::string::npos);
-    CHECK(msg.find("Defender") != std::string::npos);
-    // Both sides' casualties are shown (the old modal showed only the defender's).
-    CHECK(msg.find("37") != std::string::npos);
-    CHECK(msg.find("26") != std::string::npos);
+    // Pull one row (the "\n"-delimited line whose label matches) so assertions
+    // can check WHERE within it a value sits, not just that it exists somewhere.
+    auto lineWith = [&](const std::string& label) -> std::string {
+        size_t start = 0;
+        while (start <= msg.size()) {
+            const size_t nl = msg.find('\n', start);
+            const std::string line = msg.substr(start, nl == std::string::npos ? std::string::npos : nl - start);
+            if (line.find(label) != std::string::npos) return line;
+            if (nl == std::string::npos) break;
+            start = nl + 1;
+        }
+        return {};
+    };
+
+    // Two columns, both headers present, attacker column LEFT of defender.
+    const std::string header = lineWith("Attacker");
+    REQUIRE(header.find("Attacker") != std::string::npos);
+    REQUIRE(header.find("Defender") != std::string::npos);
+    CHECK(header.find("Attacker") < header.find("Defender"));
+
     // The canonical four rows are present.
-    CHECK(msg.find("Firepower") != std::string::npos);
-    CHECK(msg.find("Casualties") != std::string::npos);
-    CHECK(msg.find("Morale/VPs") != std::string::npos);
-    CHECK(msg.find("Supply") != std::string::npos);
-    // Firepower row is a small signed delta -- NOT the saturated raw total.
-    CHECK(msg.find("-1") != std::string::npos);
-    CHECK(msg.find("-3") != std::string::npos);
+    CHECK(!lineWith("Firepower").empty());
+    CHECK(!lineWith("Casualties").empty());
+    CHECK(!lineWith("Morale/VPs").empty());
+    CHECK(!lineWith("Supply").empty());
+
+    // Casualties: BOTH sides shown (old modal showed only the defender's), and
+    // POSITIONAL -- attacker 37 sits left of defender 26. A column swap
+    // (37<->26) reorders them and fails here.
+    const std::string casRow = lineWith("Casualties");
+    REQUIRE(casRow.find("37") != std::string::npos);
+    REQUIRE(casRow.find("26") != std::string::npos);
+    CHECK(casRow.find("37") < casRow.find("26"));
+
+    // Firepower: small signed deltas, NOT the saturated raw total, and again
+    // positional -- attacker -1 left of defender -3 (a swap fails here too).
+    const std::string fpRow = lineWith("Firepower");
+    REQUIRE(fpRow.find("-1") != std::string::npos);
+    REQUIRE(fpRow.find("-3") != std::string::npos);
+    CHECK(fpRow.find("-1") < fpRow.find("-3"));
     CHECK(msg.find("9900") == std::string::npos);
-    // Supply shows the attacker's per-attack ammo cost as a negative delta.
-    CHECK(msg.find("-1") != std::string::npos);
+
+    // Supply: attacker's per-attack ammo cost as a negative delta, isolated to
+    // its own row (supplyCost=2 -> "-2", distinct from every other cell).
+    const std::string supplyRow = lineWith("Supply");
+    CHECK(supplyRow.find("-2") != std::string::npos);
 }
 
 TEST_CASE("Stage 6 Task 8: left-click on a reachable empty hex moves the selected unit, "
