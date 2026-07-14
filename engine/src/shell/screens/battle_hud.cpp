@@ -823,6 +823,16 @@ void BattleHud::drawMinimap(AppContext& ctx, IndexedFramebuffer& fb, const Battl
         // (gamedata/scenario.h) -- model.set.map.info.description.
         std::string title = model.set.map.info.description;
         for (char& c : title) c = char(std::toupper(uint8_t(c)));
+        // FIX (playtest bug 5b): clip the caption to the title-bar width the
+        // same way the original's Win32 overview window does (GDI clips a
+        // caption to the client rect). The minimap window sizes itself from the
+        // map's hex count (mapCols*3+2 wide -- DRLOverviewWindowClass, resetMinimap
+        // above), so a small map (Allatoona is 25x20 -> a 77px window) can't fit
+        // the full name; the old unclipped draw ran the text off the window and
+        // off the right of the screen. Drop trailing whole glyphs until it fits
+        // (4px left inset + a 2px right pad).
+        const int maxTitleW = titleBar.w - 6;
+        while (!title.empty() && ctx.menuFont->textWidth(title) > maxTitleW) title.pop_back();
         ctx.menuFont->drawText(fb, titleBar.x + 4, titleBar.y + 2, title, ctx.style.selectedTextColor());
     }
 
