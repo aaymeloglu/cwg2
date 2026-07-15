@@ -73,6 +73,12 @@ int oppositeHexDirection(int direction) {
     return kOppositeDir[size_t(direction)];
 }
 
+bool withinWeaponReach(int fromHexId, int targetHexId, int weaponRange) {
+    if (weaponRange <= 0)  // melee: exact adjacency only
+        return hexDirection(colOf(fromHexId), rowOf(fromHexId), colOf(targetHexId), rowOf(targetHexId)) >= 0;
+    return hexDistance(fromHexId, targetHexId) <= weaponRange + 1;  // ranged: canAttackHex's own +1 bound
+}
+
 OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHexId,
                          const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map) {
     (void)map;
@@ -91,24 +97,15 @@ OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHe
     // header citation) -- this port substitutes a simple hex-distance bound
     // keyed off the attacker's own WEAPON.TXT "Range" column (the SAME
     // named column the dispatch-key/severity/firepower-total functions all
-    // read), a documented simplification, not a literal port.
+    // read), a documented simplification, not a literal port: melee (Range<=0)
+    // requires exact adjacency, ranged a generous hex-distance <= Range+1 bound
+    // (NOT the original's exact min/max-range-column pair, unpinned per
+    // combat.md's "unexplored g_WeaponTable columns" note). The reach test
+    // itself is withinWeaponReach (extracted Stage 6 playtest pass 4 so the
+    // move-and-attack shading overlay reuses it from hypothetical hexes).
     const int range = weaponIntCol(attacker, weapons, "Range", 0);
-    const int fromCol = colOf(attacker.hexId);
-    const int fromRow = rowOf(attacker.hexId);
-    const int toCol = colOf(targetHexId);
-    const int toRow = rowOf(targetHexId);
-    if (range <= 0) {
-        // Melee: exact adjacency only.
-        if (hexDirection(fromCol, fromRow, toCol, toRow) < 0)
-            return {false, "Sir, there is no chance of attacking that enemy at this range."};
-        return {true, ""};
-    }
-    // Ranged: a generous hex-distance bound (axial-ish, using the staggered
-    // grid's own column/row deltas) scaled by the weapon's own Range value --
-    // NOT the original's exact min/max-range-column pair (unpinned, combat.md's
-    // own "unexplored g_WeaponTable columns" note).
-    const int dist = hexDistance(attacker.hexId, targetHexId);
-    if (dist > range + 1) return {false, "Sir, there is no chance of attacking that enemy at this range."};
+    if (!withinWeaponReach(attacker.hexId, targetHexId, range))
+        return {false, "Sir, there is no chance of attacking that enemy at this range."};
     (void)unitTypes;
     return {true, ""};
 }

@@ -28,6 +28,22 @@ using namespace cwg2::rules_test;  // makeSet/makeUnit + the shared synthetic fi
 // artillery table the C3 test builds inline (below) is unchanged -- it exercises a
 // different Range/Power/Indirect? combination than the shared table carries.
 
+TEST_CASE("withinWeaponReach: melee reach is exact adjacency; ranged is a Range+1 hex-distance "
+          "bound -- and it holds from a HYPOTHETICAL from-hex (Stage 6 pass 4 move-and-attack)") {
+    // Hex ids are col*100+row. 505 (col5,row5) and 506 (col5,row6) are
+    // neighbours on the odd-q grid; 507 (col5,row7) is 2 hexes away.
+    // Melee (Range 0): only exact neighbours are in reach.
+    CHECK(withinWeaponReach(505, 506, /*weaponRange=*/0));       // adjacent
+    CHECK_FALSE(withinWeaponReach(505, 507, /*weaponRange=*/0));  // 2 hexes -- out of melee reach
+    // The move-and-attack case: a melee unit that can't reach 507 from 505 CAN
+    // reach it from a hypothetical hex 506 adjacent to it (this is exactly what
+    // the shading overlay probes over moveRange_).
+    CHECK(withinWeaponReach(506, 507, /*weaponRange=*/0));
+    // Ranged (Range 5): the bound is hex-distance <= Range+1 == 6.
+    CHECK(withinWeaponReach(505, 511, /*weaponRange=*/5));        // distance 6 == Range+1, in reach
+    CHECK_FALSE(withinWeaponReach(505, 512, /*weaponRange=*/5));  // distance 7 > Range+1, out of reach
+}
+
 TEST_CASE("canAttackHex: adjacent enemy is legal for a melee (Range=0) unit") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();

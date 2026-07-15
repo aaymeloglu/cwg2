@@ -605,6 +605,87 @@ TEST_CASE("Stage 6 BUG 3b: left-click on the selected unit's own hex is inert "
     CHECK(s.hud().messageText() == "");            // no rejection message
 }
 
+TEST_CASE("Stage 6 pass 4: attackable-shading reflects MOVE-AND-ATTACK reachability, "
+          "not just current-position reach", "[battle_screen]") {
+    // Owner's rule (item 5): an enemy is UNSHADED iff the selected unit can
+    // move-to-and-attack it THIS TURN. A melee unit at 505 with a full 5 MP:
+    //   - E at 507 (2 hexes away) is NOT attackable from 505, but the unit can
+    //     step to 506 (adjacent to 507) and attack -> UNSHADED.
+    //   - G at 504 (adjacent) is attackable from the current hex -> UNSHADED.
+    //   - F at 520 (15 hexes away) is beyond move+reach -> SHADED.
+    // Then, after the unit has fired, NOTHING is attackable from anywhere ->
+    // all enemies SHADED.
+    ScenarioSet set = makeBareMap();
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord confedA;
+    confedA.id = 1;
+    confedA.side = 0;
+    confedA.hexId = 505;  // col 5, row 5
+    confedA.arrivalTurn = 0;
+    confedA.movePoints = 5;
+    confedA.unitTypeId = 9001;
+    confedA.orgNodeId = confedOrg.id;
+    confedA.weaponId = 501;  // no "Range" column in kWeaponText -> Range 0 (melee)
+    confedA.men = 100;
+
+    auto unionAt = [&](int id, int hexId) {
+        UnitRecord u;
+        u.id = id;
+        u.side = 1;
+        u.hexId = hexId;
+        u.arrivalTurn = 0;
+        u.movePoints = 5;
+        u.unitTypeId = 9001;
+        u.orgNodeId = unionOrg.id;
+        u.weaponId = 501;
+        u.men = 100;
+        return u;
+    };
+    const UnitRecord enemyE = unionAt(2, 507);   // 2 hexes -- move-and-attack reachable
+    const UnitRecord enemyG = unionAt(3, 504);   // adjacent -- current-position reachable
+    const UnitRecord enemyF = unionAt(4, 520);   // 15 hexes -- out of move+reach
+
+    set.roster = resolveTestRoster({confedA, enemyE, enemyG, enemyF}, {confedOrg, unionOrg});
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
+    m.playerSide = 0;
+
+    Harness h;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal
+
+    // The synthetic roster doesn't author a raw supply field (defaults 0);
+    // canAttackHex's supply gate would empty the set. Author it, then re-select
+    // A (which recomputes the shading with the new supply).
+    s.modelForTest().state.units[0].supply = 8;
+    REQUIRE(s.devSelectHex(505));  // selects A (index 0) and recomputes shading
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    const std::unordered_set<int>* atk = s.devAttackRangePtr();
+    REQUIRE(atk != nullptr);
+    CHECK(atk->count(507) == 1);  // E: reachable by move-and-attack -> UNSHADED
+    CHECK(atk->count(504) == 1);  // G: adjacent -> UNSHADED
+    CHECK(atk->count(520) == 0);  // F: too far -> SHADED
+
+    // Once the unit has fired it can't attack from anywhere: the whole set empties.
+    s.modelForTest().state.units[0].fired = true;
+    REQUIRE(s.devSelectHex(505));
+    const std::unordered_set<int>* atk2 = s.devAttackRangePtr();
+    REQUIRE(atk2 != nullptr);
+    CHECK(atk2->empty());  // fired -> every enemy SHADED
+}
+
 TEST_CASE("Task 12: right-click on an empty hex does not clear the selection") {
     Harness h;
     BattleScreen s(makeTestModel());

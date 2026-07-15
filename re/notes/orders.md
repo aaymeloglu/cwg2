@@ -222,6 +222,25 @@ melee-stays-shaded behavior turns out to matter. Implemented in
 `BattleScreenInput::recomputeMoveRange` (attackable set) →
 `MapRenderer::renderUnits` (shading exclusion).
 
+**PASS 4 REFINEMENT (playtest pass 4, owner's rule — authoritative):** the
+un-shade set is now **MOVE-AND-ATTACK reachability**, not current-position
+reach. The owner's rule: "the shading should only be atop opposing units that
+CAN'T be 'moved to and attacked' that turn." A cavalry with full movement was
+greying every enemy except the single adjacent one, even though it could
+clearly move next to the others and attack them this turn. So an enemy hex is
+un-shaded iff the selected unit can attack it from its CURRENT hex **OR** from
+any hex in its move range — i.e. `∃ h ∈ (moveRange_ ∪ {current}) with the
+enemy within the unit's weapon reach of h`. Attacking after a move costs NO
+move points (attack spends supply, not MP — combat.md CR-0xd; the original
+allowed Radford's move+attack), so every reachable hex qualifies as a firing
+position; there is no "must retain MP to attack" gate. The
+position-independent `canAttackHex` gates are kept GLOBAL: a unit that has
+already fired or is out of supply can't attack from anywhere → the whole set
+empties. The reach test is factored into `rules::withinWeaponReach` (the
+position half of `canAttackHex`, extracted so it can be evaluated from
+hypothetical move-destination hexes); `canAttackHex` now calls the SAME
+predicate, so the forward-gate and the shading overlay never diverge.
+
 Entry wrapper `state_RecomputeMoveRange` (`0045d5d0`) is the single
 re-entry point: called from `input_SelectUnit` (`0044a790`) on selecting a
 unit (only for "ordinary" movement classes — naval/artillery classes 7-10/

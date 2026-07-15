@@ -35,29 +35,57 @@ void BattleScreenInput::recomputeMoveRange() {
         const int selIdx = *model_.selectedUnit;
         moveRange_ = legalMoves(model_.state, selIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
                                 transFx_);
-        // Stage 6 playtest bug 10: the enemy hexes this unit can attack, so
-        // MapRenderer can leave them UNSHADED (attackable, not greyed). Reuses
-        // rules::canAttackHex verbatim -- no parallel range logic -- once per
-        // live enemy unit (it self-gates on side/fired/supply/reach, so a
-        // fired or out-of-supply selection yields an empty set, matching the
-        // original's attack/LOS flag only being set when the unit can fire).
+        // Stage 6 playtest bug 10 + pass 4: the enemy hexes this unit can
+        // attack THIS TURN, so MapRenderer can leave them UNSHADED (attackable,
+        // not greyed).
+        //
+        // PASS 4 REFINEMENT (owner's rule, authoritative): an enemy is
+        // attackable iff the selected unit can attack it from its CURRENT hex
+        // OR after MOVING to any hex in its move range -- "moved to and
+        // attacked" reachability, not just current-position reach. The prior
+        // reading probed canAttackHex from the unit's live position only, which
+        // greyed every enemy a cavalry could clearly move next to and attack
+        // this turn. Attacking after a move costs NO move points (canAttackHex
+        // and resolveAttack gate on fired/supply, not MP -- attack spends
+        // supply, combat.md CR-0xd; the original allowed Radford's move+attack),
+        // so ANY hex in moveRange_ qualifies as a firing position.
+        //
+        // Reuses withinWeaponReach (the position half of rules::canAttackHex --
+        // canAttackHex itself can't be called for a hypothetical position) over
+        // {current hex} ∪ moveRange_, and keeps canAttackHex's GLOBAL
+        // (position-independent) gates: a unit that has already fired or is out
+        // of supply can't attack from anywhere -> empty set, matching the
+        // original's attack/LOS flag only being set when the unit can fire.
         //
         // DELIBERATE GENERALIZATION (orders.md §3a): the original's §3a un-shade
         // is the +0x24 attack/LOS flag written ONLY by the artillery/naval
         // LOS-range setter (FUN_00433150), and it marks that unit's firing FAN
         // (a range of hexes), NOT enemy-occupied hexes -- for infantry/cavalry
         // melee the original writes no +0x24, so an adjacent enemy stays SHADED
-        // in the original. This port un-shades EVERY canAttackHex target for
-        // ALL classes (melee included), so it un-greys more than the original
-        // for melee. That's an intentional divergence per the owner's playtest
-        // report ("attackable enemies shouldn't be greyed") -- see orders.md
-        // §3a's PORT DIVERGENCE note.
+        // in the original. This port un-shades every enemy the selected unit
+        // can move-and-attack for ALL classes (melee included), so it un-greys
+        // more than the original for melee. That's an intentional divergence
+        // per the owner's playtest report -- see orders.md §3a's PORT
+        // DIVERGENCE note.
         std::unordered_set<int> atk;
-        for (const BattleUnit& u : model_.state.units) {
-            if (u.side == model_.state.currentSide || u.men <= 0) continue;
-            if (atk.count(u.hexId)) continue;  // one probe per occupied enemy hex
-            if (canAttackHex(model_.state, selIdx, u.hexId, unitTypes_, weapons_, model_.set.map).ok)
-                atk.insert(u.hexId);
+        const BattleUnit& sel = model_.state.units[size_t(selIdx)];
+        if (!sel.fired && sel.supply > 0) {  // canAttackHex's own whole-set gates
+            const int selRange = weaponIntCol(sel, weapons_, "Range", 0);
+            for (const BattleUnit& u : model_.state.units) {
+                if (u.side == model_.state.currentSide || u.men <= 0) continue;
+                if (atk.count(u.hexId)) continue;  // one probe per occupied enemy hex
+                bool reachable = withinWeaponReach(sel.hexId, u.hexId, selRange);
+                if (!reachable && moveRange_) {
+                    for (const auto& [h, cost] : *moveRange_) {
+                        (void)cost;
+                        if (withinWeaponReach(h, u.hexId, selRange)) {
+                            reachable = true;
+                            break;
+                        }
+                    }
+                }
+                if (reachable) atk.insert(u.hexId);
+            }
         }
         attackRange_ = std::move(atk);
     } else {

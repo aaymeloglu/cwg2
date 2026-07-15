@@ -39,6 +39,17 @@ namespace cwg2 {
 int hexDirection(int fromCol, int fromRow, int toCol, int toRow);  // -1 if not adjacent
 int oppositeHexDirection(int direction);
 
+// The position-dependent half of canAttackHex's own reach test: whether an
+// attacker whose WEAPON.TXT "Range" value is `weaponRange`, standing on
+// `fromHexId`, has `targetHexId` within weapon reach -- melee (Range<=0)
+// requires exact adjacency (rules::hexDirection >= 0), ranged requires
+// hex-distance <= Range+1 (the SAME forward-gate bound canAttackHex uses).
+// Extracted (Stage 6 playtest pass 4) so the move-and-attack shading overlay
+// can test reach from HYPOTHETICAL move-destination hexes -- canAttackHex
+// itself can't be called for a hypothetical position (it reads the attacker's
+// live hexId) -- without duplicating the distance/adjacency rule.
+bool withinWeaponReach(int fromHexId, int targetHexId, int weaponRange);
+
 // Small shared readers, promoted out of this file's own anonymous namespace
 // (Stage 6 Task 11 -- fire_estimate.cpp needs the SAME class/weapon-column/
 // rounding readings firePowerCore already uses, and the DRY directive rules

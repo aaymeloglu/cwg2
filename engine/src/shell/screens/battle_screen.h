@@ -7,6 +7,7 @@
 #include <random>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "battle/battle_model.h"
@@ -124,6 +125,13 @@ public:
     }
     bool moveAnimating() const { return moveAnim_.has_value(); }
     bool undoEmpty() const { return undo_.empty(); }
+    // Stage 6 playtest pass 4 (item 5) test seams: the move-and-attack shading
+    // set (which enemy hexes render UNSHADED), and a mutable model handle so a
+    // test can author a field (e.g. supply/fired) the synthetic roster fixtures
+    // don't set before re-running recomputeMoveRange via devSelectHex. Same
+    // narrow-dev-seam class as devIssueMove / menuBarForTest.
+    const std::unordered_set<int>* devAttackRangePtr() const { return input_.attackRangePtr(); }
+    BattleModel& modelForTest() { return model_; }
     // Stage 6 Task 8.5 dev/test seams, same class of flag as devIssueMove.
     OrderResult devIssueFormationToggle() { return input_.issueFormationToggle(); }
     OrderResult devIssueDigIn() { return input_.issueDigIn(); }
