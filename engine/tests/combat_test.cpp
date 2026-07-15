@@ -439,6 +439,81 @@ TEST_CASE("rollLeaderCasualty: a mortal-wound band triggers replacement from the
     CHECK_FALSE(st.leaders[0].assigned);     // the old commander is freed
 }
 
+TEST_CASE("selectAndReplaceLeader Tier B: a same-side reserve OUTSIDE the org pool is found by the "
+          "database scan before any minting") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    // Commander 5000 (the unit's leader) + reserve 5001 that is in NO unit's
+    // leaderIdx and NOT in the org pool -> a same-side (default Confederate)
+    // unassigned reserve reachable only by the Tier B DB scan.
+    LeaderRecord commander;
+    commander.id = 5000;
+    LeaderRecord reserve;
+    reserve.id = 5001;
+    OrgRecord org;
+    org.id = 7000;
+    org.leaderPool = {5000};  // pool lists ONLY the commander -> Tier A finds nothing
+
+    UnitRecord u = makeUnit(1000, 0, 0, 0, 9001);  // side 0
+    u.leaderId = 5000;
+    u.orgNodeId = 7000;
+    u.weaponId = 501;
+
+    ScenarioSet set;
+    set.roster = resolveRoster({u}, {commander, reserve}, {org}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.leaders.size() == 2);
+    REQUIRE(st.units[0].leaderIdx == 0);
+    REQUIRE_FALSE(st.leaders[1].assigned);  // the reserve is unassigned (no unit commands it)
+
+    st.leaders[0].health = 30;  // badly-wounded band -> forced replacement
+    FixedRng rng(0);
+    const LeaderCasualtyOutcome outcome =
+        rollLeaderCasualty(st, 0, /*severity=*/0.5, /*rearAttack=*/false, unitTypes, rng);
+    CHECK(outcome.replaced);
+    CHECK(st.leaders.size() == 2);        // reused the reserve -- NO mint
+    CHECK(st.units[0].leaderIdx == 1);    // repointed to the DB-scan reserve
+    CHECK(st.leaders[1].assigned);
+}
+
+TEST_CASE("selectAndReplaceLeader Tier C: an exhausted pool + database still replaces -- a fresh "
+          "leader is minted (health=99), so a killed leader is ALWAYS replaced and announced") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    // ONE leader (the commander); the org pool lists only him and the DB holds
+    // no other. The original's Tier 4 mints; this port must too (Pass-4 item 4:
+    // the leader-killed modal must fire).
+    LeaderRecord commander;
+    commander.id = 5000;
+    OrgRecord org;
+    org.id = 7000;
+    org.leaderPool = {5000};
+
+    UnitRecord u = makeUnit(1000, 0, 0, 0, 9001);  // side 0
+    u.leaderId = 5000;
+    u.orgNodeId = 7000;
+    u.weaponId = 501;
+
+    ScenarioSet set;
+    set.roster = resolveRoster({u}, {commander}, {org}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.leaders.size() == 1);
+    REQUIRE(st.units[0].leaderIdx == 0);
+
+    st.leaders[0].health = 30;  // badly-wounded band -> forced replacement
+    FixedRng rng(0);
+    const LeaderCasualtyOutcome outcome =
+        rollLeaderCasualty(st, 0, /*severity=*/0.5, /*rearAttack=*/false, unitTypes, rng);
+    CHECK(outcome.rolled);
+    CHECK(outcome.replaced);              // ALWAYS succeeds now -> the modal fires
+    REQUIRE(st.leaders.size() == 2);      // a fresh leader was appended (minted)
+    CHECK(st.units[0].leaderIdx == 1);    // unit repointed to the minted leader
+    CHECK(st.leaders[1].health == 99);    // pinned mint default
+    CHECK(st.leaders[1].side == 0);       // same side as the unit
+    CHECK(st.leaders[1].assigned);        // now commands the unit
+    CHECK_FALSE(st.leaders[0].assigned);  // the wounded commander is freed
+}
+
 TEST_CASE("routCheck: an overwhelming opponent does NOT rout -- the gate is a documented no-op "
           "until FUN_004694d0's support denominator is ported (bug 8a fix)") {
     // routCheck's `strengthOpponent / support <= 4.0` is a 4:1 overwhelming-

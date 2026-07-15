@@ -199,13 +199,21 @@ struct LeaderState {
     // shape (combat.md "Leader replacement") closely enough to not invent an
     // unrelated number, flagged here as an assumption pending a future pin.
     int health = 100;
-    // Whether this leader currently commands a unit (combat_DrlSelectAnd
-    // ReplaceLeader's own "unassigned" candidate test, combat.md's Task 9b
-    // follow-up pass) -- always true at build time (every .LDR row in the
-    // corpus that reaches `leaders` here is one `set.roster.units` joins to,
-    // per Roster::leaderIndex's own resolution; a leader nobody points at
-    // never gets a `LeaderState` slot queried this way).
-    bool assigned = true;
+    // Whether this leader currently commands a unit (combat_SelectReplacement
+    // Leader's own "unassigned" candidate test, combat.md leader-replacement).
+    // COMPUTED in buildBattleState: true iff some placed/pending unit names this
+    // leader as its leaderIdx; a leader that only appears in an org leader POOL
+    // (a same-side reserve, no unit commanded) is UNASSIGNED and thus an
+    // eligible replacement candidate. Default false so the build's stamp is the
+    // sole source of truth (Pass-4 tier port -- Tier A/B require the flag honest;
+    // the old "always true" default masked reserves).
+    bool assigned = false;
+    // 0 = Confederate, 1 = Union. LeaderRecord carries no side column, so this
+    // is derived in buildBattleState from the units that reference the leader
+    // (commanding unit or org-pool member). Needed by the leader-replacement
+    // Tier B same-side database scan (combat.cpp). A leader referenced by no
+    // unit keeps the default 0 (Confederate) -- a rare orphan, flagged.
+    int side = 0;
 };
 
 // Per-side (0=Confederate, 1=Union) cumulative battle-loss accumulators.

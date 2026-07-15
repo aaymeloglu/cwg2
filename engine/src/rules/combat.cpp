@@ -469,20 +469,67 @@ LeaderHealthBand leaderHealthBand(int health) {
     return LeaderHealthBand::kNoEffect;
 }
 
+namespace {
+// combat_SelectReplacementLeader's candidate test: a different leader, in range,
+// UNASSIGNED, and healthy (>60). combat.md leader-replacement.
+bool leaderEligible(const BattleState& state, const BattleUnit& unit, int idx) {
+    if (idx < 0 || idx == unit.leaderIdx || size_t(idx) >= state.leaders.size()) return false;
+    const LeaderState& c = state.leaders[size_t(idx)];
+    return !c.assigned && c.health > 60;
+}
+// Repoint unit->leader: free the old, claim the new. The old leader's "removed"
+// bit (+0x3f, dead/badly-wounded band only) is NOT modeled -- this port just
+// clears its assigned flag (unchanged from the prior behavior).
+void assignLeader(BattleState& state, BattleUnit& unit, int newIdx) {
+    if (unit.leaderIdx >= 0 && size_t(unit.leaderIdx) < state.leaders.size())
+        state.leaders[size_t(unit.leaderIdx)].assigned = false;
+    unit.leaderIdx = newIdx;
+    state.leaders[size_t(newIdx)].assigned = true;
+}
+}  // namespace
+
 bool selectAndReplaceLeader(BattleState& state, int unitIdx) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
-    for (int candidateIdx : unit.leaderPoolIdx) {
-        if (candidateIdx == unit.leaderIdx) continue;
-        if (size_t(candidateIdx) >= state.leaders.size()) continue;
-        LeaderState& candidate = state.leaders[size_t(candidateIdx)];
-        if (candidate.health <= 60) continue;  // combat_SelectReplacementLeader's own ">60" gate (dead engine, reused)
-        if (unit.leaderIdx >= 0 && size_t(unit.leaderIdx) < state.leaders.size())
-            state.leaders[size_t(unit.leaderIdx)].assigned = false;
-        unit.leaderIdx = candidateIdx;
-        candidate.assigned = true;
-        return true;
-    }
-    return false;
+    // combat_SelectReplacementLeader (FUN_00424370), combat.md leader-replacement:
+    // a four-tier chain whose LAST tier MINTS a fresh leader, so in the original a
+    // killed/mortally-wounded leader is ALWAYS replaced (and thus always
+    // announced -- Pass-4 item 4). This port's chain:
+    //
+    // Tier A -- the unit's org leader pool. Our stand-in for the original's Tier 1
+    // "dedicated second-in-command field" (g_CombatLeaderTable +0x2f/+0x38), which
+    // this port doesn't parse; the org pool IS the same-side reserve set the unit
+    // is associated with, so it serves as the first source.
+    for (int idx : unit.leaderPoolIdx)
+        if (leaderEligible(state, unit, idx)) {
+            assignLeader(state, unit, idx);
+            return true;
+        }
+    // Tier B -- a same-side leader-database scan (the original's Tiers 2/3).
+    // DEFERRED refinement: the original's Tier 2 matches rank+branch first, Tier 3
+    // drops that filter; this port collapses them to "any same-side eligible
+    // leader". LeaderRecord's rankId/branchId ARE available but carry NO
+    // observable effect in this port (no per-leader stat feeds combat except
+    // health), so the collapse is behaviorally inert -- structure-faithful, flagged
+    // (combat.md backlog).
+    for (size_t idx = 0; idx < state.leaders.size(); ++idx)
+        if (state.leaders[idx].side == unit.side && leaderEligible(state, unit, int(idx))) {
+            assignLeader(state, unit, int(idx));
+            return true;
+        }
+    // Tier C -- mint a fresh default leader when the whole database is exhausted
+    // (the original's Tier 4; FAITHFUL -- the original mints, health=99). This is
+    // what GUARANTEES success, so the item-4 modal fires whenever the health band
+    // fires. combat.md's "never invent a leader id" caution was about UN-pinned
+    // inventing, not this pinned mint. Name/portrait for a minted leader are
+    // unpinned; the HUD renders it with a minimal default (battle_hud.cpp guards
+    // leaderIdx past the roster). The new leader parallels no roster.leaders row.
+    LeaderState minted;
+    minted.health = 99;
+    minted.side = unit.side;
+    minted.assigned = false;  // assignLeader claims it
+    state.leaders.push_back(minted);
+    assignLeader(state, unit, int(state.leaders.size()) - 1);
+    return true;
 }
 
 LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double severity, bool rearAttack,
