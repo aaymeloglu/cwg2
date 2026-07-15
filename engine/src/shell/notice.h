@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -7,6 +9,30 @@
 #include "ui/widget.h"
 
 namespace cwg2 {
+
+class FontAtlas;
+
+// A right-aligned numeric table body for a modal (Pass-4 item 3 / oracle 33: the
+// combat-result dialog is a real aligned TABLE -- row labels left, numeric
+// columns right-aligned under their headers). Rendered by NoticeBox with per-cell
+// computed-x right alignment (the report_screen drawRightAligned idiom), NOT via
+// space padding: the shell font is PROPORTIONAL (FontAtlas advances by per-glyph
+// width), so a padded monospace-style string cannot align columns. The old
+// wrapText-space-collapse deferral (combat.md item 13) was only half the cause --
+// even rendered verbatim, a proportional font misaligns space-padded cells, and
+// the label column's own varying width shifts where each numeric column starts.
+struct ModalTable {
+    struct Row {
+        std::string label;               // drawn left-aligned in the label column
+        std::vector<std::string> cells;  // one per header, drawn right-aligned under it
+    };
+    std::vector<std::string> headers;    // column headers, right-aligned over the cells
+    std::vector<Row> rows;
+    // Full-width lines below a blank separator (e.g. the oracle's "Leaders
+    // Killed N" row, gameplay.md §2). Rendered as plain left-aligned text, not
+    // part of the numeric columns.
+    std::vector<std::string> footnotes;
+};
 
 // The in-engine modal message box (the shell's error/boundary dialog — spec
 // Error handling). A centered panel with a word-wrapped message and one OK
@@ -47,12 +73,25 @@ public:
         bodyInk_ = bodyInk;
     }
 
+    // Opts this instance into TABLE mode (Pass-4 item 3): the body is rendered
+    // as the given ModalTable (aligned columns) instead of the word-wrapped
+    // message_. Everything else -- wood style, OK button, dismiss keys -- is
+    // unchanged. Set before the first render (layout reads it lazily).
+    void setTable(ModalTable table) { table_ = std::move(table); }
+
 private:
     void layout(AppContext&);  // lazy, on first render
+    void layoutTable(AppContext&);
+    void renderTable(IndexedFramebuffer&, const FontAtlas&, uint8_t ink);
     const WidgetStyle& activeStyle(AppContext& ctx) const;
 
     std::string message_;
     std::vector<std::string> lines_;
+    std::optional<ModalTable> table_;
+    // Per-column right edges (x), filled by layoutTable when table_ is set --
+    // one entry per header, shared by layout (panel sizing) and render.
+    std::vector<int> colRight_;
+    int labelX_ = 0;  // left edge of the label column (table mode)
     WidgetGroup widgets_;
     Rect panel_{};
     bool laidOut_ = false;
