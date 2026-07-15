@@ -576,11 +576,12 @@ TEST_CASE("Task 12: handleEvent reports whether the point is HUD chrome", "[batt
     Harness h;
     BattleHud hud;
     hud.load(h.ctx.paths);
-    hud.resetMinimap(20, 20);  // minimapRect starts {300,40,62,72}
+    hud.resetMinimap(20, 20);  // lower-right default {578,283,62,72}
     Camera cam(20, 20);
 
+    const Rect mm = hud.minimapRect();
     CHECK(hud.handleEvent(UiEvent::mouseMove(10, 440), cam));    // bottom bar
-    CHECK(hud.handleEvent(UiEvent::mouseMove(310, 60), cam));    // minimap content
+    CHECK(hud.handleEvent(UiEvent::mouseMove(mm.x + 20, mm.y + 30), cam));  // minimap content
     CHECK_FALSE(hud.handleEvent(UiEvent::mouseMove(10, 10), cam));  // open map
 
     CHECK(hud.handleEvent(UiEvent::mouseDown(10, 440), cam));    // blank bottom-bar chrome
@@ -596,7 +597,7 @@ TEST_CASE("minimap unit dots draw at map-proportional positions", "[battle_hud]"
     Harness h;
     BattleHud hud;
     hud.load(h.ctx.paths);
-    hud.resetMinimap(10, 10);  // minimapRect = {300,40,32,42}; content = {301,52,30,30}
+    hud.resetMinimap(10, 10);  // lower-right default; content derived below
     Camera cam(10, 10);
 
     // col2,row2 and col7,row7 -- kept off the map's own edge because a 10x10
@@ -611,8 +612,9 @@ TEST_CASE("minimap unit dots draw at map-proportional positions", "[battle_hud]"
     hud.render(h.ctx, fb, m, cam);
 
     // content.x + col*3, content.y + row*3 (BattleHud::kMinimapHexPx = 3).
-    CHECK(fb.pixel(301 + 2 * 3, 52 + 2 * 3) == kRedDot);   // Confederate, col2 row2
-    CHECK(fb.pixel(301 + 7 * 3, 52 + 7 * 3) == kBlueDot);  // Union, col7 row7
+    const Rect content = hud.minimapContentRect();
+    CHECK(fb.pixel(content.x + 2 * 3, content.y + 2 * 3) == kRedDot);   // Confederate, col2 row2
+    CHECK(fb.pixel(content.x + 7 * 3, content.y + 7 * 3) == kBlueDot);  // Union, col7 row7
 }
 
 TEST_CASE("minimap unit dots: an OFF-DIAGONAL unit lands at (col,row), not (row,col)",
@@ -630,7 +632,7 @@ TEST_CASE("minimap unit dots: an OFF-DIAGONAL unit lands at (col,row), not (row,
     Harness h;
     BattleHud hud;
     hud.load(h.ctx.paths);
-    hud.resetMinimap(10, 10);  // minimapRect = {300,40,32,42}; content = {301,52,30,30}
+    hud.resetMinimap(10, 10);  // lower-right default; content derived below
     Camera cam(10, 10);
 
     UnitRecord confed = makeUnit(1, /*side=*/0, 99999, 99999, /*hexId=*/208, 0, 0);  // col2,row8
@@ -640,17 +642,17 @@ TEST_CASE("minimap unit dots: an OFF-DIAGONAL unit lands at (col,row), not (row,
     IndexedFramebuffer fb;
     hud.render(h.ctx, fb, m, cam);
 
-    // Correct (col,row): a mutant that swapped col/row would instead paint
-    // these at (301+8*3,52+2*3)=(325,58) and (301+3*3,52+8*3)=(310,76) --
-    // neither of which is red/blue under the correct formula, so this FAILS
-    // under that mutation.
-    CHECK(fb.pixel(301 + 2 * 3, 52 + 8 * 3) == kRedDot);   // Confederate, col2 row8
-    CHECK(fb.pixel(301 + 8 * 3, 52 + 3 * 3) == kBlueDot);  // Union, col8 row3
+    // Correct (col,row): a mutant that swapped col/row would paint these at
+    // (content + 8*3,2*3) and (content + 3*3,8*3) instead -- neither of which
+    // is red/blue under the correct formula, so this FAILS under that mutation.
+    const Rect content = hud.minimapContentRect();
+    CHECK(fb.pixel(content.x + 2 * 3, content.y + 8 * 3) == kRedDot);   // Confederate, col2 row8
+    CHECK(fb.pixel(content.x + 8 * 3, content.y + 3 * 3) == kBlueDot);  // Union, col8 row3
     // The transposed positions must NOT show the dot color (confirms this
     // map is small enough, and the two hexes distinct enough, that a
     // transpose bug can't accidentally paint the right pixel anyway).
-    CHECK(fb.pixel(301 + 8 * 3, 52 + 2 * 3) != kRedDot);
-    CHECK(fb.pixel(301 + 3 * 3, 52 + 8 * 3) != kBlueDot);
+    CHECK(fb.pixel(content.x + 8 * 3, content.y + 2 * 3) != kRedDot);
+    CHECK(fb.pixel(content.x + 3 * 3, content.y + 8 * 3) != kBlueDot);
 }
 
 // --- Task 13 live-session round 2: minimap terrain (promoted from deferred) ---
@@ -755,13 +757,15 @@ TEST_CASE("minimap: drag by the title bar moves the window; click inside recente
     const Rect start = hud.minimapRect();
     CHECK_FALSE(hud.minimapFocused());
 
-    // Drag the title bar 10px right, 5px down.
+    // Drag the title bar 10px LEFT, 5px UP. (The window now starts flush in the
+    // lower-right corner, so a right/down drag would just clamp against the
+    // screen edge -- drag inward to exercise the move.)
     hud.handleEvent(UiEvent::mouseDown(start.x + 5, start.y + 2), cam);
     CHECK(hud.minimapFocused());
-    hud.handleEvent(UiEvent::mouseMove(start.x + 15, start.y + 7), cam);
-    CHECK(hud.minimapRect().x == start.x + 10);
-    CHECK(hud.minimapRect().y == start.y + 5);
-    hud.handleEvent(UiEvent::mouseUp(start.x + 15, start.y + 7), cam);
+    hud.handleEvent(UiEvent::mouseMove(start.x - 5, start.y - 3), cam);
+    CHECK(hud.minimapRect().x == start.x - 10);
+    CHECK(hud.minimapRect().y == start.y - 5);
+    hud.handleEvent(UiEvent::mouseUp(start.x - 5, start.y - 3), cam);
 
     // Click inside the content area recenters the camera.
     const Rect content = hud.minimapContentRect();

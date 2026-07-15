@@ -75,6 +75,7 @@ constexpr int kPanelW = 320;
 // own sub-blit destination that wasn't traced). Height (22px) is unaffected
 // -- still the real SCRNPART.LBM pixel data (kStripSrcY below).
 constexpr int kButtonStripH = 22;
+constexpr int kScreenW = 640;
 constexpr int kScreenH = 480;
 constexpr int kButtonStripY = kScreenH - kButtonStripH;  // 458
 
@@ -456,10 +457,19 @@ void BattleHud::load(const GameDataPaths& paths, bool night) {
 void BattleHud::resetMinimap(int mapCols, int mapRows) {
     mapCols_ = mapCols;
     mapRows_ = mapRows;
-    // DRLOverviewWindowClass's own record (ui_RegisterUiWindows, the
-    // g_ScenarioLoaded!=0 branch -- a battle always has a loaded scenario):
-    // x=0x12c=300, y=0x28=40 fixed; w=xsize*3+2, h=ysize*3+12.
-    minimapRect_ = {300, 40, mapCols * kMinimapHexPx + 2, mapRows * kMinimapHexPx + kMinimapTitleH};
+    // The overview window's CREATE record (ui_RegisterUiWindows) is x=300,y=40,
+    // but that is NOT where it lands: the original immediately repositions it
+    // per phase. FUN_00431bb0 seeds the battle-phase default position (index 0,
+    // g_CurrentPhase==0x3dd) from the map window's (id 0x67, MainWindowClass)
+    // client rect: x = mapClientW - overviewW, y = (mapClientH - overviewH) - 10
+    // -- i.e. flush to the map area's right edge, 10px above its bottom -- then
+    // FUN_00431ce0 SetWindowPos applies it. That lower-right corner is what
+    // re/oracle/13-*.png shows and what the owner sees in the original (the raw
+    // 300/40 was a create-time coord, not the on-screen position). The port's
+    // map area is the full 640 wide by kBarY tall (above the bottom bar), so:
+    const int w = mapCols * kMinimapHexPx + 2;
+    const int h = mapRows * kMinimapHexPx + kMinimapTitleH;
+    minimapRect_ = {kScreenW - w, kBarY - h - 10, w, h};
     minimapFocused_ = false;
     minimapDragging_ = false;
 }
@@ -510,7 +520,6 @@ Rect BattleHud::clampedMinimapRect(int x, int y) const {
     // window class this is modeled on -- battlefield.md's "Minimap window"
     // section), not a bug to guard against. It draws last (see render()),
     // so it's always the one on top when overlap happens.
-    constexpr int kScreenW = 640, kScreenH = 480;
     Rect r = minimapRect_;
     r.x = std::clamp(x, 0, std::max(0, kScreenW - r.w));
     r.y = std::clamp(y, 0, std::max(0, kScreenH - r.h));

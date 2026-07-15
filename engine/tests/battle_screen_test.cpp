@@ -777,8 +777,10 @@ TEST_CASE("Task 12: right-click over HUD chrome does not hit-test the map undern
     s.handleEvent(h.ctx, UiEvent::mouseDown(10, 400, /*right=*/true));
     CHECK(*s.model().selectedUnit == 0);
 
-    // Inside the floating minimap rect (also drawn over the map).
-    s.handleEvent(h.ctx, UiEvent::mouseDown(320, 60, /*right=*/true));
+    // Inside the floating minimap rect (also drawn over the map). The window
+    // now defaults to the lower-right corner, so this point sits inside it for
+    // the 30x30 test map (minimap {548,253,92,102}).
+    s.handleEvent(h.ctx, UiEvent::mouseDown(600, 300, /*right=*/true));
     CHECK(*s.model().selectedUnit == 0);
 }
 
@@ -1507,8 +1509,8 @@ TEST_CASE("corpus: cursor is the sword over the map, the hand over the bottom "
     s.handleEvent(h.ctx, UiEvent::mouseMove(10, 400));  // inside BattleHud::bottomBarRect()
     CHECK(h.ctx.cursor->shape() == 0);  // kPlaceholderHandCursorFrame
 
-    s.handleEvent(h.ctx, UiEvent::mouseMove(320, 60));  // inside the floating minimap rect
-    CHECK(h.ctx.cursor->shape() == 0);
+    s.handleEvent(h.ctx, UiEvent::mouseMove(600, 300));  // inside the floating minimap rect
+    CHECK(h.ctx.cursor->shape() == 0);                   // now defaults lower-right ({548,253,92,102})
 }
 
 // --- Stage 6 Task 13: Command Tent + report overlay wiring -----------------
