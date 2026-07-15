@@ -1352,6 +1352,62 @@ specifically, its "removed" bit `+0x3f` is set permanently), and CR 0x18/
 unit and its opposing-side counterpart (an "enemy gets credit" bookkeeping
 step).
 
+**PORTED (Pass-4 tier fold, 2026-07-15).** `combat_SelectReplacementLeader`
+(`selectAndReplaceLeader`, combat.cpp) now implements the chain end-to-end,
+so a killed/mortally-wounded leader is ALWAYS replaced (and thus always
+announced — Pass-4 item 4, the owner's "leader killed, no modal" report). The
+prior port stopped at the org-pool scan and frequently found no candidate,
+leaving dead leaders silently unreplaced. Port shape vs the four pinned tiers:
+- **Tier A** = the unit's org leader pool (`BattleUnit::leaderPoolIdx`) — the
+  port's stand-in for tier 1's dedicated `+0x2f/+0x38` second-in-command field,
+  which this port does NOT parse (the pool is the unit's same-side reserve set).
+- **Tier B** = a same-side scan over `state.leaders` (tiers 2+3 COLLAPSED). The
+  candidate test is unassigned + healthy(>60). DEFERRED: tier 2's rank+branch
+  match then tier 3's looser scan are collapsed to "any same-side eligible" —
+  `LeaderRecord::rankId/branchId` exist but have NO observable effect in this
+  port (only leader HEALTH feeds combat), so the match is behaviorally inert.
+- **Tier C** = mint a fresh default leader (health=99, same side, unassigned)
+  when the DB is exhausted — FAITHFUL (the original mints; the "never invent a
+  leader id" caution was about UN-pinned inventing, not this pinned mint). A
+  minted leader parallels no `roster.leaders` row, so `battle_hud.cpp` guards
+  its name/portrait reads (`leaderIdx >= roster.leaders.size()` → blank name +
+  the existing placeholder-frame portrait). Name/portrait for a minted leader
+  are UNPINNED — minimal default, flagged.
+Two support changes: `LeaderState` gained a `side` (derived in buildBattleState
+from referencing units — `LeaderRecord` has no side column) and its `assigned`
+flag is now COMPUTED (true only for a unit's `leaderIdx`; org-pool-only reserves
+are unassigned, as tiers A/B require). The old `+0x3f` "removed" bit is still
+not modeled (assigned just clears).
+
+### Leader-modal band→string mapping — DEFERRED (Pass-4 backlog)
+The port fires string_1 **entry 14** (defender) / **entry 15** (attacker) — the
+"received mortal wound … replaced by his second-in-command / aide" wording — for
+EVERY replacement, regardless of the post-wound health band. The original has a
+SECOND pair keyed to the milder band: string_2 **entry 16** (attacker: "was
+carried back to the field hospital. His replacement was sent up, double quick.")
+/ **entry 17** (defender: "was gravely wounded. His second-in-command has taken
+over."), plus string_1 **entry 8** "Leader has Died" for the ≤0 case. combat.md
+firmly pins only the **41-60 "mortally wounded" band → entry 14** (gameplay.md's
+live capture); the **1-40 badly-wounded → 16/17** and **≤0 dead → 8** mappings
+are inferred from the string wording, not band-confirmed. Wiring this needs a
+per-side post-wound BAND plumbed onto `AttackResult` (today only two
+`*LeaderReplaced` bools cross the rules→shell boundary) + a two-pair select in
+`presentAttackResult` — NOT trivial, and the 1-40 cutoff is unconfirmed, so it
+is backlogged rather than guessed.
+
+### "Leaders Killed N" footnote — single-count + label caveat (Pass-4 backlog)
+The result-modal footnote shows one COMBINED `AttackResult::leadersCasualty`
+count; oracle 33 / gameplay.md §2 show a per-side two-column "(0/1)" split.
+Closing it needs a per-side leader-casualty pair on `AttackResult` (today only
+the combined count exists). Also: the label reads "Leaders Killed" but
+`leadersCasualty` counts EVERY landed leader-wound roll (including 61-100-band
+wounds that neither replace nor kill) — a mild over-count vs the original's
+forced-band ("killed") semantics. Both pre-existing; flagged here, not fixed.
+
+### Result-modal OK button position (Pass-4 modal-chrome backlog)
+The port centers the OK button along the modal's bottom edge; oracle 33 seats it
+bottom-RIGHT (gold button). Cosmetic; not adjusted this pass.
+
 ## Fire estimate — the panel "ammo"/FP number, decoded (Stage 6 Task 3)
 
 Per orders.md §6's own citation, `combat_FireEstimateForOwnUnit`
