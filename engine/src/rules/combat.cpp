@@ -5,6 +5,7 @@
 
 #include "gamedata/roster.h"
 #include "rules/fire_estimate.h"
+#include "rules/orders.h"  // prepareAttackFormation -- attack-time auto-formation-change
 
 namespace cwg2 {
 
@@ -808,6 +809,25 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     const OrderResult legality = canAttackHex(state, attackerIdx, targetHexId, unitTypes, weapons, map);
     if (!legality.ok) {
         result.reason = legality.reason;
+        return result;
+    }
+
+    // Attack-time auto-formation-change (input_HandleAttackClick 00416c10:128-153,
+    // orders.h/prepareAttackFormation citation): the original inserts a
+    // formation-change-to-1 ('F') command before the attack ('A') command for a
+    // non-cavalry, melee-range attacker that can reform and is not already in
+    // formation 1 -- so an infantry unit ALWAYS fires from line, never from
+    // march. It never REJECTS on formation; the only formation-driven block is
+    // an unaffordable form-toggle MP cost, surfaced here as the ordinary
+    // "no chance of attacking at this range" rejection. Ordered AFTER canAttackHex
+    // (the original only inserts the 'F' command once combat_DrlCanWeAttack passes,
+    // so an out-of-supply/fired/unreachable unit never reforms) and BEFORE the
+    // undo clear below (an unaffordable-reform rejection leaves the prior
+    // move-undo intact -- nothing was committed).
+    const OrderResult prep =
+        prepareAttackFormation(state, attackerIdx, unitTypes, weapons, map, tileInfo, terrFx, transFx);
+    if (!prep.ok) {
+        result.reason = prep.reason;
         return result;
     }
 

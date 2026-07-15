@@ -71,6 +71,14 @@ void BattleScreenInput::recomputeMoveRange() {
         // DIVERGENCE note.
         std::unordered_set<int> atk;
         const BattleUnit& sel = model_.state.units[size_t(selIdx)];
+        // KNOWN EDGE (Stage 6 pass 4, prepareAttackFormation): the attack-time
+        // auto-formation-change charges MP, so a non-cavalry melee unit that has
+        // moved down below the reform cost technically can't attack from here --
+        // resolveAttack rejects it with the "no chance" reason. The shading does
+        // NOT model that MP interaction (canAttackHex has no terrain-table access
+        // to price the reform), so such a unit still un-shades as attackable; the
+        // attack itself then rejects correctly. Left as-is per the pass-4 scope
+        // (the mispaint is the rare moved-almost-out-of-MP case, not the norm).
         if (!sel.fired && sel.supply > 0) {  // canAttackHex's own whole-set gates
             const int selRange = weaponIntCol(sel, weapons_, "Range", 0);
             for (const BattleUnit& u : model_.state.units) {

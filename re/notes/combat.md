@@ -319,6 +319,39 @@ the dumps corroborate it byte-for-byte, below):
   a tag-`'A'` command via `FUN_0044c0f0` (renamed **`input_BuildAttackCommand`**
   — stamps byte `0x41`='A', undo-bit byte+3=2/non-undoable, matching orders.md
   §1/§4's existing "attacks cannot be undone" pin exactly) → `input_SubmitCommand`.
+
+  **Attack-time auto-formation-change (Stage 6 pass 4, owner bug: "units in the
+  wrong formation can attack").** The gate the owner observed is NOT a rejection —
+  it is an AUTO-CORRECT, and it lives HERE in `input_HandleAttackClick`, not in
+  `combat_DrlCanWeAttack`. Read directly (`00416c10:128-153`): once
+  `combat_DrlCanWeAttack` returns 0 (legal), and BEFORE the `'A'` command is
+  built, the handler inserts a formation-change command for an attacker matching
+  `unitType[+0x2c "class"] != 5  &&  unit.unk_0x9c[+0x14 formation] != 1  &&
+  unitType[+0x4c "Form Change"] != 0`: it calls `FUN_0044c200`
+  (**`input_BuildFormationCommand`**, stamps tag byte `0x46`='F') then
+  `input_SubmitCommand`, THEN builds+submits the `'A'` attack. So a NON-cavalry,
+  melee-range attacker that can reform and is not already in formation 1 is
+  auto-shifted to formation 1 (line/deployed) before it fires — the original
+  never lets infantry attack from march, it silently reforms them. Corroborated
+  by `FUN_00491760` (the move-and-attack MP-budget sub-check inside
+  `combat_DrlCanWeAttack`), which force-sets `unk_0x9c[+0x14]=1` for the SAME unit
+  set and charges the `state_BuildTerrainEffects +0x14` (TerrFxRow "Form") cost —
+  so the ONLY formation-driven block is an unaffordable reform (MP short → returns
+  1 → the ordinary "no chance of attacking … at this range" rejection). There is
+  NO standalone "wrong formation" reject code. Formation-value direction pinned by
+  this: formation **1** is DEPLOYED (infantry line, cavalry mounted), **0** MOBILE
+  (infantry march, cavalry dismounted) — the auto-change targets 1, and
+  firePowerCore's `formation==0` *1/3 infantry discount is the marching-column
+  penalty (both consistent with 0=march, not 0=line). Cavalry (class 5) is EXEMPT
+  (dismounted (0) is its fighting stance; 1=mounted carries the *0.8 fire scale).
+  Ported as `rules::prepareAttackFormation` (orders.{h,cpp}), invoked from
+  `resolveAttack` after legality / before the undo clear.
+  - OPEN (backlog): the RANGED/artillery attack branch (`00416c10:31`, weapon
+    range > 1 → `FUN_00490430`) is a SEPARATE path that does NOT auto-insert this
+    'F' command. Whether artillery gets its own auto-unlimber before firing (the
+    "must be unlimbered to fire" rule) was NOT chased this pass — `FUN_00490430`
+    unread. The port's `prepareAttackFormation` exempts range>1 accordingly
+    (no artillery auto-change), matching the melee-branch pin, pending that dig.
 - **AI attacks.** `ai_ProcessTurn` (`004c0a20`)'s own pre-existing annotation
   already documented the gate this pass closes the loop on: "when
   `g_ScenarioLoaded` uses DRL path `ai_DrlProcessTurn`" (`00475740`) →

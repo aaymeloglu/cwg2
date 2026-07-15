@@ -4,6 +4,7 @@
 #include <cstdlib>
 
 #include "gamedata/roster.h"
+#include "rules/combat.h"  // weaponIntCol / unitClassOf -- prepareAttackFormation's gate reads
 #include "rules/fire_estimate.h"
 
 namespace cwg2 {
@@ -281,6 +282,41 @@ void applyRestDigInStatBuff(BattleState& state, int unitIdx, bool digIn, const S
 
 }  // namespace
 
+bool unitCanChangeFormation(const BattleUnit& unit, const SpreadTable& unitTypes) {
+    const int formChangeCol = findColumn(unitTypes, "Form Change");
+    return unit.unitTypeIdx >= 0 && cellIntAt(unitTypes, unit.unitTypeIdx, formChangeCol, 0) != 0;
+}
+
+OrderResult prepareAttackFormation(BattleState& state, int attackerIdx, const SpreadTable& unitTypes,
+                                   const SpreadTable& weapons, const ScenarioMap& map,
+                                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                   const TransFxTable& transFx) {
+    if (attackerIdx < 0 || size_t(attackerIdx) >= state.units.size()) return {true, ""};
+    const BattleUnit& atk = state.units[size_t(attackerIdx)];
+
+    // Ranged/artillery (weapon Range > 1) take input_HandleAttackClick's OTHER
+    // branch (FUN_00490430) -- no auto-formation-change there. Exempt.
+    if (weaponIntCol(atk, weapons, "Range", 0) > 1) return {true, ""};
+    // Cavalry (class 5) attacks mounted OR dismounted -- input_HandleAttackClick's
+    // own `class != 5` gate. Exempt.
+    if (unitClassOf(atk, unitTypes) == 5) return {true, ""};
+    // Already in formation 1 (line/deployed), or the type simply can't reform:
+    // nothing to change, attack proceeds as-is (the original's gate is
+    // `formation != 1 && canChangeFormation`).
+    if (atk.formation == 1 || !unitCanChangeFormation(atk, unitTypes)) return {true, ""};
+
+    // Charge the "Form" MP cost and flip to formation 1, reusing the Task 8.5
+    // machinery. undo == nullptr: an attack is non-undoable, so this doesn't
+    // stack its own undo entry (resolveAttack clears the stack regardless).
+    // applyFormationToggle rejects (without mutating) when the cost exceeds MP --
+    // the original's only formation-driven attack block, surfaced by the caller
+    // as the ordinary "no chance of attacking at this range" rejection.
+    const OrderResult toggle =
+        applyFormationToggle(state, attackerIdx, unitTypes, map, tileInfo, terrFx, transFx, nullptr);
+    if (!toggle.ok) return {false, "Sir, there is no chance of attacking that enemy at this range."};
+    return {true, ""};
+}
+
 OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTable& unitTypes,
                                  const ScenarioMap& map, const TileInfoTable& tileInfo,
                                  const TerrFxTable& terrFx, const TransFxTable& transFx, UndoStack* undo) {
@@ -289,9 +325,7 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTa
 
     // Capability gate: UNITTYPE.TXT's own "Form Change" column (spread.md's
     // record +0x4c, orders.md §3b's citation) must be nonzero.
-    const int formChangeCol = findColumn(unitTypes, "Form Change");
-    if (unit.unitTypeIdx < 0 || cellIntAt(unitTypes, unit.unitTypeIdx, formChangeCol, 0) == 0)
-        return {false, "This unit cannot change formation"};
+    if (!unitCanChangeFormation(unit, unitTypes)) return {false, "This unit cannot change formation"};
 
     const TerrainEffectSum cost =
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::form);

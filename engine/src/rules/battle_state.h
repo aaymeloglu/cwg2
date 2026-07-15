@@ -60,14 +60,22 @@ struct BattleUnit {
     // UNITTYPE.TXT at every half-start (orders.md §5b).
     int mp = 0;
 
-    // +0xb0 (orders.md §3b: unk_0x9c+0x14 == +0xb0), a 2-way boolean:
-    // infantry line/march or cavalry mounted/dismounted. No .UDT source
-    // column is pinned for the INITIAL value (orders.md traces the ORDER
-    // WRITER, not a load-time source); the one dyntrace dump pair that
-    // observed this field only ever recorded 0->1 transitions during play,
-    // never a nonzero baseline, so buildBattleState defaults every unit to
-    // 0 (line/dismounted) at battle start. Flagged, not guessed — a future
-    // corpus/oracle pass should confirm no scenario ships a
+    // +0xb0 (orders.md §3b: unk_0x9c+0x14 == +0xb0), a 2-way boolean.
+    // Direction pinned (combat.md attack-legality; input_HandleAttackClick
+    // 00416c10:128-153 + FUN_00491760): formation 1 is the DEPLOYED/combat
+    // state, 0 the MOBILE state -- for infantry 0 = march (column), 1 = line;
+    // for cavalry 0 = dismounted, 1 = mounted. The attack path auto-changes a
+    // non-cavalry attacker to formation 1 (line) before firing, and the
+    // firepower math penalizes formation 0 for infantry (the *1/3 march
+    // discount, combat.cpp firePowerCore) -- both consistent with 0 = march,
+    // NOT 0 = line. (Cavalry is exempt from the auto-change: dismounted (0) is
+    // already its fighting stance, so 1 = mounted carries the *0.8 fire scale.)
+    // No .UDT source column is pinned for the INITIAL value (orders.md traces
+    // the ORDER WRITER, not a load-time source); the one dyntrace dump pair
+    // that observed this field only ever recorded 0->1 transitions during play,
+    // never a nonzero baseline, so buildBattleState defaults every unit to 0
+    // (infantry march / cavalry dismounted) at battle start. Flagged, not
+    // guessed — a future corpus/oracle pass should confirm no scenario ships a
     // pre-toggled unit.
     int formation = 0;
 

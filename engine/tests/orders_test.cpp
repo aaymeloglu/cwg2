@@ -274,6 +274,126 @@ TEST_CASE("applyFormationToggle is class-agnostic -- the same function flavors c
     CHECK(st.units[0].mp == 18 - 6);
 }
 
+// ---- Attack-time auto-formation-change (prepareAttackFormation) ----
+//
+// input_HandleAttackClick (00416c10:128-153) auto-changes a non-cavalry,
+// melee-range attacker to formation 1 (line) before it fires; it never rejects
+// on formation, only on an unaffordable form-toggle MP cost. These pin each arm
+// of that gate directly.
+
+TEST_CASE("prepareAttackFormation flips a melee infantry from march (0) to line (1) and "
+          "charges the Form MP cost") {
+    const SpreadTable unitTypes = makeUnitTypes();  // 9001: class 1, Form Change 1
+    const SpreadTable weapons = makeWeapons();       // no "Range" column -> Range 0 (melee)
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeTerrFx(/*form=*/3, /*digIn=*/1, /*rest=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/8)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.units[0].formation == 0);
+
+    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx);
+    CHECK(r.ok);
+    CHECK(st.units[0].formation == 1);   // now in line -- fires from the deployed formation
+    CHECK(st.units[0].mp == 18 - 3);     // charged the Form=3 cost
+}
+
+TEST_CASE("prepareAttackFormation leaves cavalry (class 5) alone -- it attacks mounted OR "
+          "dismounted, so no forced change") {
+    SpreadTable unitTypes = makeUnitTypes();
+    unitTypes.rows[0][2] = "5";  // 9001 -> class 5 (cavalry), still Form Change 1
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeTerrFx(3, 1, 1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, 8)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+
+    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx);
+    CHECK(r.ok);
+    CHECK(st.units[0].formation == 0);  // untouched -- dismounted (0) is its fighting stance
+    CHECK(st.units[0].mp == 18);        // no MP spent
+}
+
+TEST_CASE("prepareAttackFormation leaves a ranged attacker (weapon Range > 1) alone -- artillery "
+          "takes the other click-handler branch") {
+    const SpreadTable unitTypes = makeUnitTypes();  // 9001: class 1, Form Change 1
+    SpreadTable weapons;
+    weapons.header = {"ID", "Range", "Full Supply", "Supply Cost"};
+    weapons.rows = {{"501", "5", "8", "5"}};  // Range 5 -> ranged, exempt
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeTerrFx(3, 1, 1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, 8)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+
+    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx);
+    CHECK(r.ok);
+    CHECK(st.units[0].formation == 0);  // ranged units aren't auto-reformed here
+    CHECK(st.units[0].mp == 18);
+}
+
+TEST_CASE("prepareAttackFormation skips (does NOT reject) a unit whose type can't change formation") {
+    const SpreadTable unitTypes = makeUnitTypes();  // 9002: class 1, Form Change 0
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeTerrFx(3, 1, 1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9002, 501, 8)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+
+    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx);
+    CHECK(r.ok);  // the attack still proceeds -- the original only inserts the 'F' command when able
+    CHECK(st.units[0].formation == 0);
+    CHECK(st.units[0].mp == 18);
+}
+
+TEST_CASE("prepareAttackFormation is a no-op for a unit already in formation 1 (line)") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeTerrFx(3, 1, 1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, 8)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].formation = 1;  // already deployed
+
+    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx);
+    CHECK(r.ok);
+    CHECK(st.units[0].formation == 1);
+    CHECK(st.units[0].mp == 18);  // no second toggle
+}
+
+TEST_CASE("prepareAttackFormation refuses the attack when the reform cost exceeds the attacker's MP "
+          "(the original's only formation-driven block)") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeTerrFx(/*form=*/3, 1, 1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Only 2 MP left -- less than the Form=3 cost.
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, 8, /*movePoints=*/2)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+
+    const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx);
+    CHECK_FALSE(r.ok);
+    CHECK(r.reason == "Sir, there is no chance of attacking that enemy at this range.");
+    CHECK(st.units[0].formation == 0);  // no partial reform
+    CHECK(st.units[0].mp == 2);         // no MP spent
+}
+
 // ---- Dig-in ----
 
 TEST_CASE("applyDigIn sets dugIn, zeroes MP, and clears the undo stack") {

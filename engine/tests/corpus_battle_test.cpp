@@ -324,6 +324,21 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
         assertStateInvariants(beforeMove, st);
     }
     {
+        // Radford's unit is class 1 (Infantry) in BULL1's data, and the marquee
+        // move above spent him down to ~1 MP. The attack path now auto-changes a
+        // march-formation (0) infantry to line (1) before firing (Stage 6 pass 4,
+        // combat.cpp prepareAttackFormation) -- charging the "Form" MP cost. With
+        // only ~1 MP left that reform is unaffordable, so a formation-0 Radford
+        // would be REFUSED here. That refusal is FAITHFUL: in the original a
+        // single move+attack gesture budgets move+form+attack against STARTING MP
+        // (FUN_00491760), and move(~12)+form(~3) already exceeds an infantry's 13
+        // MP -- so the marquee is only affordable if Radford is ALREADY deployed
+        // in line. Deploy him (formation 1) so the auto-change is a no-op and this
+        // block tests the attack MATH/invariants as intended (the corpus intent,
+        // not the auto-change -- which orders_test/combat_test cover directly).
+        // This is also the corpus evidence battle_state.h's own formation-default
+        // note asks for: the marquee attacker is deployed, not in march.
+        st.units[size_t(radford)].formation = 1;
         const int supplyBefore = st.units[size_t(radford)].supply;
         const BattleState beforeAtk = st;
         const AttackResult r =

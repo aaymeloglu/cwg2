@@ -66,6 +66,40 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTa
                                  const ScenarioMap& map, const TileInfoTable& tileInfo,
                                  const TerrFxTable& terrFx, const TransFxTable& transFx, UndoStack* undo);
 
+// Capability predicate: whether this unit's TYPE may change formation at all --
+// UNITTYPE.TXT's own "Form Change" column (record +0x4c, orders.md §3b). Shared
+// by applyFormationToggle's own capability gate and prepareAttackFormation below
+// (input_HandleAttackClick's own `unitType+0x4c != 0` half of the auto-change
+// gate), so the two read the SAME column the SAME way.
+bool unitCanChangeFormation(const BattleUnit& unit, const SpreadTable& unitTypes);
+
+// Attack-time auto-formation-change (input_HandleAttackClick, FUN_00416c10:128-153,
+// corroborated by the MP-budget helper FUN_00491760 which force-sets the same
+// unit set to formation 1). On a melee attack click the ORIGINAL auto-issues a
+// formation-change-to-1 ('F') command BEFORE the attack ('A') command for an
+// attacker that is: NON-CAVALRY (class != 5), MELEE-range (equipped weapon
+// "Range" <= 1), CAN change formation (unitCanChangeFormation), and is NOT
+// already in formation 1 (line/deployed for infantry, unlimbered for the melee
+// classes). It NEVER rejects an attack on formation grounds; its ONLY
+// formation-driven block is an unaffordable form-toggle MP cost, which the
+// original surfaces as the ordinary "no chance of attacking ... at this range"
+// rejection (FUN_00491760 -> combat_DrlCanWeAttack returns 1). Cavalry attacks
+// mounted OR dismounted (exempt); ranged/artillery (Range > 1) take a DIFFERENT
+// click-handler branch (FUN_00490430) that does not auto-change here.
+//
+// This mirrors that exactly: when the auto-change APPLIES it charges the
+// TerrFxRow "Form" MP cost (reusing applyFormationToggle) and flips formation to
+// 1 in place, then returns {true, ""}. When the auto-change is a no-op (cavalry,
+// ranged, already formation 1, or can't-change) it returns {true, ""} and
+// touches nothing. It returns {false, reason} ONLY when the change is required
+// but unaffordable -- the caller must then refuse the attack. `undo` is
+// intentionally omitted: an attack is non-undoable (gameplay.md §5, resolveAttack
+// clears the stack), so the auto-change never stacks its own undo entry.
+OrderResult prepareAttackFormation(BattleState& state, int attackerIdx, const SpreadTable& unitTypes,
+                                   const SpreadTable& weapons, const ScenarioMap& map,
+                                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                   const TransFxTable& transFx);
+
 // ---- Supply ----
 
 // The resupply ladder's five rungs (orders.md §3c's own "magic constants

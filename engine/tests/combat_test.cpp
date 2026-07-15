@@ -820,3 +820,38 @@ TEST_CASE("resolveAttack: rejects an illegal attack and leaves state untouched")
     CHECK_FALSE(r.ok);
     CHECK(st.units[1].men == st.units[1].origMen);  // untouched
 }
+
+TEST_CASE("resolveAttack auto-changes a march-formation melee infantry to LINE before firing, then "
+          "resolves the attack (input_HandleAttackClick auto-formation-change)") {
+    // The shared makeUnitTypes() carries no "Form Change" column, so its units
+    // can never reform and never trigger the auto-change (which is exactly why
+    // every OTHER combat test/harness fixture is unaffected). This local table
+    // adds the column so a class-1 infantry CAN be auto-reformed.
+    SpreadTable unitTypes;
+    unitTypes.header = {"ID", "MP", "class", "Form Change"};
+    unitTypes.rows = {{"9001", "5", "1", "1"}, {"9002", "5", "1", "1"}};
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();  // "Form" cost 3
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hex*/0, 0, 9001, /*movePoints=*/5, /*men=*/100, /*origMen=*/100),
+                               makeUnit(2000, 1, /*hex*/1, 0, 9002, /*movePoints=*/5, /*men=*/100, /*origMen=*/100)},
+                              unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;  // melee (Range 0)
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[1].supply = 8;
+    REQUIRE(st.units[0].formation == 0);  // starts in march/column
+    const int mpBefore = st.units[0].mp;
+
+    FixedRng rng(40);  // clean rngTerm (40/40 = 1.0)
+    const AttackResult r =
+        resolveAttack(st, 0, /*targetHex*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    REQUIRE(r.ok);
+    CHECK(st.units[0].formation == 1);       // auto-changed to line before firing
+    CHECK(st.units[0].mp == mpBefore - 3);   // charged the Form=3 toggle cost
+    CHECK(st.units[1].men < st.units[1].origMen);  // and the attack still landed casualties
+}
