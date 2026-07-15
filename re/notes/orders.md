@@ -229,8 +229,11 @@ CAN'T be 'moved to and attacked' that turn." A cavalry with full movement was
 greying every enemy except the single adjacent one, even though it could
 clearly move next to the others and attack them this turn. So an enemy hex is
 un-shaded iff the selected unit can attack it from its CURRENT hex **OR** from
-any hex in its move range — i.e. `∃ h ∈ (moveRange_ ∪ {current}) with the
-enemy within the unit's weapon reach of h`. Attacking after a move costs NO
+any hex in its move range — i.e. `∃ h ∈ moveRange_ with the enemy within the
+unit's weapon reach of h`. `moveRange_` **already contains the current hex**
+(`floodFillMoveRange` seeds `reached[unit.hexId]=0`), so it IS `moveRange_ ∪
+{current}` — the implementation loops over `moveRange_` alone, with no separate
+current-position probe. Attacking after a move costs NO
 move points (attack spends supply, not MP — combat.md CR-0xd; the original
 allowed Radford's move+attack), so every reachable hex qualifies as a firing
 position; there is no "must retain MP to attack" gate. The

@@ -52,7 +52,9 @@ void BattleScreenInput::recomputeMoveRange() {
         //
         // Reuses withinWeaponReach (the position half of rules::canAttackHex --
         // canAttackHex itself can't be called for a hypothetical position) over
-        // {current hex} ∪ moveRange_, and keeps canAttackHex's GLOBAL
+        // moveRange_ (which ALWAYS contains the unit's current hex --
+        // floodFillMoveRange seeds reached[unit.hexId]=0 -- so this one set is
+        // exactly "current hex OR any move destination"), and keeps canAttackHex's GLOBAL
         // (position-independent) gates: a unit that has already fired or is out
         // of supply can't attack from anywhere -> empty set, matching the
         // original's attack/LOS flag only being set when the unit can fire.
@@ -74,14 +76,15 @@ void BattleScreenInput::recomputeMoveRange() {
             for (const BattleUnit& u : model_.state.units) {
                 if (u.side == model_.state.currentSide || u.men <= 0) continue;
                 if (atk.count(u.hexId)) continue;  // one probe per occupied enemy hex
-                bool reachable = withinWeaponReach(sel.hexId, u.hexId, selRange);
-                if (!reachable && moveRange_) {
-                    for (const auto& [h, cost] : *moveRange_) {
-                        (void)cost;
-                        if (withinWeaponReach(h, u.hexId, selRange)) {
-                            reachable = true;
-                            break;
-                        }
+                // Origin ∈ moveRange_ always (seeded above), so one loop covers
+                // "fire from the current hex OR after a move"; moveRange_ is
+                // always engaged here (just assigned from legalMoves).
+                bool reachable = false;
+                for (const auto& [h, cost] : *moveRange_) {
+                    (void)cost;
+                    if (withinWeaponReach(h, u.hexId, selRange)) {
+                        reachable = true;
+                        break;
                     }
                 }
                 if (reachable) atk.insert(u.hexId);
