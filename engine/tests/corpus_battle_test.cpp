@@ -3,9 +3,12 @@
 // append their own corpus cases to this file.
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <climits>
 #include <cstdlib>
 #include <filesystem>
 #include <set>
+#include <vector>
 
 #include "battle/tile_set.h"
 #include "gamedata/game_set.h"
@@ -13,9 +16,11 @@
 #include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
+#include "combat_invariants.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
 #include "rules/movement.h"
+#include "rules/orders.h"
 #include "rules/rng.h"
 #include "rules/turn.h"
 
@@ -209,158 +214,213 @@ TEST_CASE("corpus: BULL1's supplyPool matches its own .SCF supply key exactly (1
     CHECK(st.supplyPool == std::array<int, 2>{10000, 40000});
 }
 
-TEST_CASE("corpus: BULL1 scripted battle determinism -- move+attack+end-turn x2 halves, EXACT "
-         "resulting state (Stage 6 Task 10 Commit E)",
-         "[corpus]") {
-    // A PORT-INTERNAL REPLAYABILITY ANCHOR for Tasks 11-15 (team-lead's own
-    // framing, 2026-07-12 -- read this label precisely): a fixed order
-    // sequence against real BULL1 data, seeded StdRng, asserted to an EXACT
-    // resulting state -- any future change to rules/combat.cpp,
-    // rules/turn.cpp, or the WEAPON.TXT/TERRFX.TXT column reads this test
-    // exercises will fail loudly here first. Uses `rules::` directly (not
-    // BattleScreen/BattleScreenInput) -- the UI layer's own job (Commit D)
-    // is translating gestures into these same calls, already covered by
-    // battle_screen_test.cpp; this test pins the RULES outcome itself.
-    //
-    // What this test IS: genuinely valuable regression-catching (fixed
-    // seed in, stable state out) for Tasks 11-15's own future changes, and
-    // the retreat/rout SHAPE + accumulator BOOKKEEPING it exercises are
-    // real. (Historical note: before Task 15 F1 the return-fire exchange in
-    // this seeded run landed a leader kill; F1's origMen->men fix weakens the
-    // damaged defender's return fire enough that the roll no longer lands --
-    // the leader-casualty WIRING still fires end to end, it just misses at
-    // this seed now. See the re-record note below.)
-    //
-    // What this test is NOT: an oracle-verified-fidelity claim. The exact
-    // CASUALTY MAGNITUDES asserted below flow through combat.md's own
-    // "Task 15 fidelity backlog" items 1/2/3/6 -- the firePower/severity
-    // gate conditions ported always-on (an explicit, flagged GUESS, not a
-    // confirmed reading -- team-lead's own correction: swapping "assume
-    // RNG-free" for "assume every gate fires" was the wrong lesson to draw
-    // from the RNG-seam fix), the weaponTypeFlag PRIORITY polarity risk
-    // (item 2 -- could invert the melee/long-range casualty multiplier),
-    // the return-fire round's cover gate defaulting to Natural (same
-    // un-widened-thread gap), and the elevation/defense-count data-source
-    // gaps (both evaluate to their documented 1.0 no-op).
-    // If a future pass resolves any of these, the numbers below WILL move
-    // -- that is progress, not a regression, and this test's own comment
-    // should be updated alongside whatever commit does it. Andy's Task 15
-    // live oracle session is where the real shipped-game magnitude
-    // comparison happens; this test does not substitute for that.
+// ---------------------------------------------------------------------------
+// Tier 2 of the grounded combat harness (the owner's #340 reshape): a real-
+// BULL1, seeded, multi-order, multi-turn script asserted ONLY against LOGICAL
+// INVARIANTS and DETERMINISM -- never against a recorded magnitude.
+//
+// The prior version of this test (Stage 6 Commit E) locked in exact casualty
+// numbers (men==2065/72, killed=={185,15}, wounded=={370,30}) recorded from its
+// own first green run. Those were "the code does what the code does" locks:
+// they passed no matter whether the numbers were RIGHT, and in fact rode
+// through combat.md's still-open Task 15 fidelity gaps unchallenged. The owner
+// flagged that as exactly the failure mode this harness exists to end, so every
+// one of those magnitude asserts is DELETED here and CONVERTED to the invariant
+// it was really standing in for:
+//   * men==2065 / men==72        -> A1 conservation + A1a bounds (men accounted
+//                                    for, in [0,origMen], monotonic).
+//   * killed=={185,15}/wounded   -> A1d killed/wounded rounding bound.
+//   * eliminated/leaders =={0,0}  -> A1c monotonic + the assertAttackInvariants
+//                                    conservation term (nothing destroyed shows
+//                                    up as elimDelta==0 inside conservation).
+//   * the 2620/117 narrative      -> gone (a recorded starting strength is not a
+//                                    fact about correct combat).
+// KEPT, because they ARE decompilation-grounded facts (not replayed outputs):
+// undo cleared by an attack, the currentSide/turn machinery, the fired/
+// movedThisHalf half-start reset, supplyAfter==supplyBefore-1, and the
+// attacker's hex staying put. The separate BULL1 supplyPool==10000/40000 test
+// above STAYS untouched (a .SCF fact, not a combat output).
+namespace {
+
+// The scripted order sequence, shared by the determinism test (run twice, the
+// two runs are each other's expected value) and the invariant test (run once,
+// sweeping after every order). Exercises move + attack + change-formation +
+// dig-in + rest + end-turn across both sides and infantry/cavalry/artillery,
+// turns 1 through 3. Every order is deterministic given the seed + data, so the
+// two determinism runs must land on byte-identical resulting state.
+//
+// The marquee move+attack is the SAME Radford's CavBde (hex 68,34) -> Boone's
+// Sharpshooters (hex 70,30) pair combat.md's Dyntrace 2026-07-11 exercised live
+// and the old #340 used; the surrounding orders add breadth. Orders whose
+// legality depends on BULL1 terrain (dig-in/rest/formation) are ATTEMPTED and
+// swept regardless of accept/reject -- a rejected order changes nothing
+// (assertStateInvariants still holds) and stays deterministic across runs.
+void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, const cwg2::SpreadTable& weapons,
+                    const cwg2::TileInfoTable& tileInfo, const cwg2::TerrFxTable& terrFx,
+                    const cwg2::TransFxTable& transFx, const cwg2::ScenarioMap& map, cwg2::Rng& rng) {
+    using namespace cwg2;
+    using cwg2::harness::assertAttackInvariants;
+    using cwg2::harness::assertStateInvariants;
+    UndoStack undo;
+    const RestDigInStatParams stat;  // defaults (difficulty 0, day)
+
+    auto findByHex = [&](int hexId) {
+        for (size_t i = 0; i < st.units.size(); ++i)
+            if (st.units[i].hexId == hexId) return int(i);
+        return -1;
+    };
+    // First N side-`side` unit indices other than `exclude`, roster order (a
+    // deterministic pick for the breadth orders).
+    auto sideUnits = [&](int side, int exclude) {
+        std::vector<int> out;
+        for (size_t i = 0; i < st.units.size(); ++i)
+            if (st.units[i].side == side && int(i) != exclude && st.units[i].men > 0) out.push_back(int(i));
+        return out;
+    };
+    auto tryMove = [&](int unitIdx) {
+        if (unitIdx < 0) return;
+        const auto moves = legalMoves(st, unitIdx, unitTypes, map, tileInfo, terrFx, transFx);
+        if (moves.empty()) return;
+        int dest = INT_MAX;
+        for (const auto& [hex, cost] : moves) dest = std::min(dest, hex);  // lowest-hexId legal dest: deterministic
+        const BattleState before = st;
+        executeMove(st, unitIdx, dest, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+        assertStateInvariants(before, st);
+    };
+    auto tryFormation = [&](int unitIdx) {
+        if (unitIdx < 0) return;
+        const BattleState before = st;
+        applyFormationToggle(st, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+        assertStateInvariants(before, st);
+    };
+    auto tryDigIn = [&](int unitIdx) {
+        if (unitIdx < 0) return;
+        const BattleState before = st;
+        applyDigIn(st, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, weapons, rng, stat, &undo);
+        assertStateInvariants(before, st);
+    };
+    auto tryRest = [&](int unitIdx) {
+        if (unitIdx < 0) return;
+        const BattleState before = st;
+        applyRest(st, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, weapons, SupplyTier::kFull, rng, stat, &undo);
+        assertStateInvariants(before, st);
+    };
+
+    const int radford = findByHex(6834);
+    const int boone = findByHex(7030);
+    REQUIRE(radford >= 0);  // [INV] fixture precondition: the marquee pair is present in BULL1
+    REQUIRE(boone >= 0);    // [INV]
+    const std::vector<int> confedOthers = sideUnits(0, radford);
+    const std::vector<int> unionUnits = sideUnits(1, -1);
+    REQUIRE(confedOthers.size() >= 3);  // [INV] fixture precondition: enough units for the breadth orders
+    REQUIRE(!unionUnits.empty());       // [INV]
+
+    // ---- Turn 1, Confederate half ----
+    {
+        const BattleState beforeMove = st;
+        const OrderResult m = executeMove(st, radford, 6930, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+        REQUIRE(m.ok);                            // [INV] the known-legal marquee move resolves
+        REQUIRE(st.units[size_t(radford)].hexId == 6930);  // [INV] a resolved move lands the unit
+        assertStateInvariants(beforeMove, st);
+    }
+    {
+        const int supplyBefore = st.units[size_t(radford)].supply;
+        const BattleState beforeAtk = st;
+        const AttackResult r =
+            resolveAttack(st, radford, 7030, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, &undo);
+        REQUIRE(r.ok);  // [INV] a legal attack must resolve
+        assertAttackInvariants(beforeAtk, st, r, radford, 7030);  // full A-sweep incl. A2b (<=99) + A4 modal
+        // KEPT grounded facts (not replayed magnitudes):
+        CHECK(undo.empty());                                          // [RE combat.cpp:773] an attack clears undo
+        CHECK(st.units[size_t(radford)].hexId == 6930);              // [RE combat.cpp:892-894] attacker stays put
+        CHECK(st.units[size_t(radford)].supply == supplyBefore - 1);  // [RE combat.cpp:897-900] flat -1 ammo (B6c)
+        CHECK(st.units[size_t(radford)].fired);                      // [RE combat.cpp:893] fired stamped
+        CHECK(st.units[size_t(radford)].movedThisHalf);              // [RE combat.cpp:894]
+    }
+    tryFormation(confedOthers[0]);  // change-formation
+    tryDigIn(confedOthers[1]);      // dig-in
+    tryRest(confedOthers[2]);       // rest
+
+    // ---- end Confederate half -> Union ----
+    TurnController::endHalf(st, unitTypes);
+    CHECK(st.currentSide == 1);  // [RE turn.h:83] half flips the side
+    CHECK(st.turn == 1);         // [RE turn.h:84-87] the turn advances on the FIRST side's half, not the second's
+
+    // ---- Turn 1, Union half ----
+    tryMove(unionUnits[0]);
+    tryFormation(unionUnits[0]);
+
+    // ---- end Union half -> Turn 2 Confederate ----
+    TurnController::endHalf(st, unitTypes);
+    CHECK(st.currentSide == 0);  // [RE turn.h:83]
+    CHECK(st.turn == 2);         // [RE turn.h:84-87] turn increments as side 0's half begins
+
+    // fired/movedThisHalf reset for the ending-and-returning side at half-start.
+    CHECK_FALSE(st.units[size_t(radford)].fired);          // [RE turn.h:88-94] resetUnitsForNewTurn clears fired
+    CHECK_FALSE(st.units[size_t(radford)].movedThisHalf);  // [RE turn.h:88-94]
+
+    // ---- Turn 2, Confederate half: another move ----
+    tryMove(confedOthers[0]);
+
+    // ---- close out turn 2 -> Turn 3 (a genuine 3-turn, both-sides run) ----
+    TurnController::endHalf(st, unitTypes);  // -> Union
+    TurnController::endHalf(st, unitTypes);  // -> Confederate, turn 3
+    CHECK(st.currentSide == 0);  // [RE turn.h:83]
+    CHECK(st.turn == 3);         // [RE turn.h:84-87]
+}
+
+}  // namespace
+
+TEST_CASE("corpus: BULL1 scripted battle is DETERMINISTIC -- same seed+script -> byte-identical state "
+          "(harness Tier 2, D1)",
+          "[corpus]") {
+    // D1: the determinism PROPERTY. Build BULL1 TWICE, run the IDENTICAL seeded
+    // script on each, and assert the two resulting states are equal. There is
+    // not one hardcoded number in this comparison -- the two runs are each
+    // other's expected value (spec A5). If any RNG draw, order, or table read
+    // diverged run-to-run, snapshot(a) == snapshot(b) fails. This is what a
+    // regression harness SHOULD pin: reproducibility, not a frozen magnitude.
     const fs::path root = dataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
-    BattleState st = buildBattleState(set);
     const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
     const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
     const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
     const TerrFxTable terrFx = loadTerrFx(paths.spreadDir() / "TERRFX.TXT");
     const TransFxTable transFx = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
 
-    // The attacker: a Confederate unit at hex 68,34 whose own legalMoves
-    // reaches 69,30 -- adjacent to Boone's Sharpshooters (id 2006, hex
-    // 70,30), the SAME pair combat.md's own Dyntrace 2026-07-11 session
-    // exercised live ("Radford's CavBde moved one hex and attacked Boone's
-    // Sharpshooters"). Found this pass via a throwaway scratch scan (not
-    // committed) rather than hand-guessed -- see the Commit D report for the
-    // method.
-    int attackerIdx = -1, defenderIdx = -1;
-    for (size_t i = 0; i < st.units.size(); ++i) {
-        if (st.units[i].hexId == 6834) attackerIdx = int(i);
-        if (st.units[i].hexId == 7030) defenderIdx = int(i);
-    }
-    REQUIRE(attackerIdx >= 0);
-    REQUIRE(defenderIdx >= 0);
-    const int attackerMenBefore = st.units[size_t(attackerIdx)].men;
-    const int defenderMenBefore = st.units[size_t(defenderIdx)].men;
-    REQUIRE(attackerMenBefore > 0);
-    REQUIRE(defenderMenBefore > 0);
+    BattleState a = buildBattleState(set);
+    BattleState b = buildBattleState(set);
+    StdRng rngA(12345), rngB(12345);  // identical seed -> identical stream
+    runBull1Script(a, unitTypes, weapons, tileInfo, terrFx, transFx, set.map, rngA);
+    runBull1Script(b, unitTypes, weapons, tileInfo, terrFx, transFx, set.map, rngB);
 
-    UndoStack undo;
-    StdRng rng(12345);  // fixed seed -- the determinism gate's own point
-
-    // Half 1 (Confederate, turn 1): move, then attack.
-    const OrderResult moveResult =
-        executeMove(st, attackerIdx, 6930, unitTypes, set.map, tileInfo, terrFx, transFx, &undo);
-    REQUIRE(moveResult.ok);
-    REQUIRE(st.units[size_t(attackerIdx)].hexId == 6930);
-
-    const AttackResult attackResult =
-        resolveAttack(st, attackerIdx, 7030, unitTypes, weapons, terrFx, transFx, tileInfo, set.map, rng, &undo);
-    REQUIRE(attackResult.ok);
-    CHECK(undo.empty());  // gameplay.md §5: attacks clear undo
-
-    TurnController::endHalf(st, unitTypes);  // -> Union's half (currentSide=1)
-    CHECK(st.currentSide == 1);
-    CHECK(st.turn == 1);  // turn increments on the FIRST side's half starting, not the second's
-
-    // Half 2 (Union, turn 1): no orders issued (hotseat -- Stage 7's AI
-    // seat isn't implemented yet) -- just close it out, completing the
-    // "x2 halves" cycle the plan's own Commit E brief asks for.
-    TurnController::endHalf(st, unitTypes);  // -> back to Confederate, turn 2
-    CHECK(st.currentSide == 0);
-    CHECK(st.turn == 2);
-
-    // EXACT resulting state -- RE-RECORDED for Stage 6 Task 15 Batch C (the
-    // fabricated-weaponTypeFlag deletion, combat.md backlog item 2 / fix C1).
-    // These are NEW magnitudes recorded from this test's own first green run
-    // AFTER the fix (seed 12345, this exact attacker/defender pair and call
-    // order), not hand-computed. They remain a PORT-INTERNAL replayability
-    // anchor, NOT oracle-verified: the still-open combat items (firePower
-    // always-on gates, elevation/defense sources -- combat.md's Task 15 backlog
-    // 1/6, and the unported WEAPON.TXT range-accuracy array) mean the absolute
-    // numbers still await the live oracle session (N1). A future INTENTIONAL
-    // change updates these together with its own commit message.
-    // attackerMenBefore=2620, defenderMenBefore=117 (recorded starting
-    // strengths, for whoever re-derives by hand later).
-    //
-    // Which Batch C fix moved them, and which did NOT (verified via a throwaway
-    // diagnostic this task):
-    //  * C1 (driver): Boone's own weapon reads Range=1, so on the RETURN-FIRE
-    //    round -- where Boone is the "attacker" fed to attackSeverity -- the
-    //    deleted `weaponTypeFlag==1 -> *1.25` had been inflating the attacker's
-    //    return-fire casualties. Removing it drops them by exactly that factor
-    //    (713 -> 571; 713/571 = 1.249), so attacker men rises 1907 -> 2049.
-    //    Radford (the forward attacker) reads Range=0, so the forward round's
-    //    weaponTypeFlag was already 0 -- C1 leaves the defender's own casualties
-    //    (72) untouched, as a pure-melee forward attack should.
-    //  * C2 (no effect here): Boone is NOT dug in in the loaded BULL1 state
-    //    (roster +0xd0 == 0 at battle start for this unit), so the new
-    //    Prepared-cover eligibility never fires -- forward and return cover both
-    //    stay Natural exactly as before.
-    //  * C3 (no effect here): Boone (Range=1, reach 1) ends up hex-distance 1
-    //    from Radford, i.e. inside her own reach, so the return-fire round runs
-    //    (attacker casualties stay nonzero).
-    //
-    // RE-RECORDED AGAIN for the Stage 6 playtest bug-8a fix (routCheck is now a
-    // no-op; combat.md Task 15 backlog). Before the fix, routCheck routed EVERY
-    // attacked defender, so Boone ROUTED and MOVED to an adjacent hex; her
-    // return fire then came from that rout hex. Now routCheck defers to
-    // retreatCheck, which -- on Boone's real BULL1 org stats -- has her STAND
-    // FAST at 7030, so her return fire comes from her own hex instead. Same
-    // forward-round outcome (defender still 72 men, both units still at their
-    // hexes), but the attacker's return-fire casualties shift 571 -> 555:
-    //   attacker men 2049 -> 2065, killed[0] 190 -> 185, wounded[0] 381 -> 370.
-    // The bug-11 findRetreatHex away-ordering does NOT move these -- Boone no
-    // longer calls findRetreatHex at all (she stands), verified by an identical
-    // run with only bug-8a applied. Recorded from this test's own first green
-    // run after both fixes (seed 12345), not hand-computed. Totals stay self-
-    // consistent: 185+370 = 555 = 2620-2065.
-    CHECK(st.units[size_t(attackerIdx)].hexId == 6930);
-    CHECK(st.units[size_t(attackerIdx)].men == 2065);  // this attacker's weapon Range != 1 ->
-                                                        // resolveAttack's own return-fire round ran
-    CHECK(st.units[size_t(defenderIdx)].men == 72);
-    CHECK(st.units[size_t(attackerIdx)].supply == 7);  // CR 0xd's flat -1, starting supply 8
-    CHECK(st.units[size_t(attackerIdx)].fired == false);  // fired/movedThisHalf reset at half-start
-    CHECK(st.units[size_t(attackerIdx)].movedThisHalf == false);
-    // Set-2 (per-side battle totals, the live g_BattlePendingLossesBySide/
-    // WoundedBySide pair): Confederate (the attacker's own side, from the
-    // return-fire round) and Union (the defender's side) both non-zero.
-    CHECK(st.losses.killed == std::array<int, 2>{185, 15});
-    CHECK(st.losses.wounded == std::array<int, 2>{370, 30});
-    CHECK(st.losses.eliminated == std::array<int, 2>{0, 0});     // neither unit was destroyed this attack
-    CHECK(st.losses.leadersKilled == std::array<int, 2>{0, 0});  // the weaker return fire does not land the
-                                                                  // attacker's-commander death roll
-    CHECK(st.losses.leadersWounded == std::array<int, 2>{0, 0});
+    CHECK(cwg2::harness::snapshot(a) == cwg2::harness::snapshot(b));  // [INV] determinism: two runs must agree
 }
+
+TEST_CASE("corpus: BULL1 scripted battle satisfies combat INVARIANTS after every order "
+          "(harness Tier 2, D2)",
+          "[corpus]") {
+    // D2: the invariant SWEEP. Run the same script once, with the full A-sweep
+    // after every resolved attack (A1 conservation, A2 bounds incl. the anti-
+    // +9900 |firePowerDelta|<=99, A3 completeness, A4 modal) and the lighter
+    // per-order invariant sweep after every move/dig-in/rest/formation. All
+    // assertions live inside runBull1Script and are [INV]/[RE]-tagged; a green
+    // run here means real BULL1 combat obeyed every logical invariant, with no
+    // magnitude asserted anywhere.
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
+    const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
+    const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
+    const TerrFxTable terrFx = loadTerrFx(paths.spreadDir() / "TERRFX.TXT");
+    const TransFxTable transFx = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
+
+    BattleState st = buildBattleState(set);
+    StdRng rng(12345);
+    runBull1Script(st, unitTypes, weapons, tileInfo, terrFx, transFx, set.map, rng);
+}
+
