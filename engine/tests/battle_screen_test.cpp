@@ -833,6 +833,108 @@ TEST_CASE("Stage 6 combat-result modal is two-column with BOTH sides' casualties
     CHECK(supplyRow.find("-2") != std::string::npos);
 }
 
+TEST_CASE("Pass-4 item 3: buildAttackResultModal is an aligned ModalTable -- headers, four "
+          "rows whose cells mirror their AttackResult source, and a Leaders Killed footnote") {
+    // The table is the SINGLE SOURCE of the modal quantities (NoticeBox::setTable
+    // right-aligns each cell for real column alignment). Distinct values per cell
+    // so each assertion isolates one cell; a column swap or a mis-sourced cell
+    // fails a specific check.
+    AttackResult result;
+    result.ok = true;
+    result.attackerFirePowerDelta = -1;
+    result.defenderFirePowerDelta = -3;
+    result.attackerCasualties = 37;
+    result.defenderCasualties = 26;
+    result.supplyCost = 2;
+    result.leadersCasualty = 1;
+
+    const ModalTable t = BattleScreen::buildAttackResultModal(result);
+
+    // Two headers, attacker column first.
+    REQUIRE(t.headers.size() == 2);
+    CHECK(t.headers[0] == "Attacker");
+    CHECK(t.headers[1] == "Defender");
+
+    // Four canonical rows, each cell right-sourced and positional.
+    REQUIRE(t.rows.size() == 4);
+    auto rowByLabel = [&](const std::string& label) -> const ModalTable::Row& {
+        for (const auto& r : t.rows)
+            if (r.label == label) return r;
+        FAIL("missing row: " << label);
+        return t.rows[0];
+    };
+    const ModalTable::Row& fp = rowByLabel("Firepower");
+    REQUIRE(fp.cells.size() == 2);
+    CHECK(fp.cells[0] == "-1");  // attacker source
+    CHECK(fp.cells[1] == "-3");  // defender source
+    const ModalTable::Row& cas = rowByLabel("Casualties");
+    CHECK(cas.cells[0] == "37");
+    CHECK(cas.cells[1] == "26");
+    const ModalTable::Row& supply = rowByLabel("Supply");
+    CHECK(supply.cells[0] == "-2");  // attacker ammo cost, negated
+    CHECK(supply.cells[1] == "0");   // defender supply delta is a documented port gap (unsigned 0)
+    CHECK(!rowByLabel("Morale/VPs").cells.empty());
+
+    // The Leaders Killed footnote appears (below a blank line at render) iff a
+    // leader casualty occurred.
+    REQUIRE(t.footnotes.size() == 1);
+    CHECK(t.footnotes[0] == "Leaders Killed 1");
+
+    AttackResult noLeader = result;
+    noLeader.leadersCasualty = 0;
+    CHECK(BattleScreen::buildAttackResultModal(noLeader).footnotes.empty());
+}
+
+TEST_CASE("Pass-4 item 4: a leader-replacing attack queues the side-specific mortal-wound modal "
+          "BEFORE the result table; no leader event queues no such modal") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    const std::string kDefenderModal =
+        "The defending general received mortal wound, and has been replaced by his second-in-command.";
+    const std::string kAttackerModal =
+        "The attacking general fell to a lucky shot, and was replaced by his aide.";
+
+    // DEFENDER's leader replaced (forward round) -> string_1 entry 14, shown
+    // first, THEN the result table.
+    AttackResult defResult;
+    defResult.ok = true;
+    defResult.defenderCasualties = 10;
+    defResult.leadersCasualty = 1;
+    defResult.leadersReplaced = 1;
+    defResult.defenderLeaderReplaced = true;
+    s.presentAttackResult(defResult);
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == kDefenderModal);  // leader modal opens first
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss it -> next modal
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == BattleScreen::formatAttackResultModal(defResult));  // then the result modal
+
+    // ATTACKER's leader replaced (return-fire round) -> string_1 entry 15.
+    AttackResult atkResult;
+    atkResult.ok = true;
+    atkResult.attackerCasualties = 8;
+    atkResult.leadersCasualty = 1;
+    atkResult.leadersReplaced = 1;
+    atkResult.attackerLeaderReplaced = true;
+    s.presentAttackResult(atkResult);
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == kAttackerModal);
+
+    // No leader event -> the result modal opens directly, no leader modal at all.
+    AttackResult plainResult;
+    plainResult.ok = true;
+    plainResult.defenderCasualties = 5;
+    s.presentAttackResult(plainResult);
+    REQUIRE(s.turnModalOpen());
+    const std::string opened = s.arrivalModalMessage();
+    CHECK(opened == BattleScreen::formatAttackResultModal(plainResult));
+    CHECK(opened.find("mortal wound") == std::string::npos);
+    CHECK(opened.find("lucky shot") == std::string::npos);
+}
+
 TEST_CASE("Stage 6 Task 8: left-click on a reachable empty hex moves the selected unit, "
          "spends MP, enables undo, and shrinks the shading",
          "[battle_screen]") {

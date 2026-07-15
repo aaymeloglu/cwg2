@@ -91,12 +91,37 @@ public:
     // §6b), cached the same way turnModalMessage_ is -- readable before AND
     // after that modal dismisses. Empty until the first one ever shows.
     const std::string& arrivalModalMessage() const { return arrivalModalMessage_; }
-    // The combat-result modal BODY: a two-column (Attacker | Defender) block
-    // with rows Firepower / Casualties / Morale-VPs / Supply (+ a trailing
-    // "Leaders Killed" line when nonzero). Pure function of the AttackResult;
-    // exposed static so a test can assert the layout/quantities without driving
-    // a full attack through the screen. presentAttackResult renders it.
+    // The combat-result modal BODY, as an aligned ModalTable (Pass-4 item 3 /
+    // oracle 33): headers Attacker|Defender, rows Firepower / Casualties /
+    // Morale-VPs / Supply, + a "Leaders Killed N" footnote when nonzero. The
+    // SINGLE SOURCE of the modal's quantities. presentAttackResult feeds this
+    // straight to NoticeBox::setTable for true right-aligned columns.
+    static ModalTable buildAttackResultModal(const AttackResult& result);
+    // The same body rendered to the padded, newline-joined STRING form (byte-
+    // identical to the pre-item-3 output). Kept as the queue fallback and the
+    // parse target for the invariant harness (combat_invariants.h A4) and
+    // battle_screen_test; derived from buildAttackResultModal so the two never
+    // drift. Exposed static so a test can assert quantities without a full attack.
     static std::string formatAttackResultModal(const AttackResult& result);
+    // Stage 6 Task 10 Commit D: turns one resolved attack (issued via
+    // input_.handleMapLeftClick's own attack-gesture branch) into the modal
+    // sequence gameplay.md §2 pins: a rejection modal (out-of-range/illegal,
+    // ONE message) OR, for a resolved attack, up to four messages in order --
+    // the retreat-notice modal FIRST ("Sir, the defender's men have given up
+    // their ground.") when `result.defenderRetreated`; THEN the leader mortal-
+    // wound + replacement modal (Pass-4 item 4) when `result.defenderLeader
+    // Replaced` / `attackerLeaderReplaced` -- string_1 entries 14/15, the
+    // "during the animation phase" step; THEN the result modal itself, an
+    // aligned two-column table (buildAttackResultModal / NoticeBox::setTable,
+    // item 3) with a "Leaders Killed" footnote when `result.leadersCasualty>0`.
+    // Reuses turnModal_/modalQueue_ (the SAME wood-styled widget beginHalfModal
+    // Sequence drives) rather than a second modal type -- sets
+    // `modalQueuePurpose_` to `kAttackResult` so openNextModal's drain tail
+    // skips the half-start-only auto-select/recenter step. Public as a test
+    // seam (same rationale as formatAttackResultModal). Combat clip/sound
+    // playback is Stage-7 deferred (combat.md) -- this is the textual
+    // presentation gameplay.md §2 pins.
+    void presentAttackResult(const AttackResult& result);
     const Camera* camera() const { return camera_ ? &*camera_ : nullptr; }
     const BattleHud& hud() const { return hud_; }
     // Dev/debug seam (Round-3 Item 3, rail render-debug): lets main.cpp's
@@ -295,24 +320,6 @@ private:
     // arrivalModalMessage_ (the test seam) whenever the popped message is an
     // arrival one rather than the cached handover text.
     void openNextModal();
-    // Stage 6 Task 10 Commit D: turns one resolved attack (issued via
-    // input_.handleMapLeftClick's own attack-gesture branch) into the modal
-    // sequence gameplay.md §2 pins: a rejection modal (out-of-range/illegal,
-    // ONE message) OR up to two messages -- the retreat-notice modal FIRST
-    // ("Sir, the defender's men have given up their ground.") when
-    // `result.defenderRetreated`, THEN the result modal itself -- a TWO-column
-    // (Attacker | Defender) block, rows Firepower/Casualties/Morale-VPs/Supply
-    // (built by formatAttackResultModal, see its own citation for each row's
-    // per-side quantity) plus a "Leaders Killed" line only when
-    // `result.leadersCasualty > 0`. Reuses turnModal_/modalQueue_ (the SAME wood-
-    // styled widget beginHalfModalSequence already drives) rather than a
-    // second modal type -- sets `modalQueuePurpose_` to `kAttackResult`
-    // first so openNextModal's own drain tail skips the half-start-only
-    // auto-select/recenter step. Sound/animation are Task 3 Step 7c's own
-    // documented deferral (no SFX player, no Smacker integration this
-    // stage) -- this is the ENTIRE presentation, matching the plan's own
-    // contingency for that gap.
-    void presentAttackResult(const AttackResult& result);
 
     // Stage 6 Task 8.5: the actual modal-BUILDING half of the rest order --
     // input_.prepareRestModal() (Task 10 Step 0's extraction) validates the
@@ -434,6 +441,12 @@ private:
     // player's selection/camera stay exactly where they were).
     enum class ModalQueuePurpose { kHalfTransition, kAttackResult };
     ModalQueuePurpose modalQueuePurpose_ = ModalQueuePurpose::kHalfTransition;
+    // Pass-4 item 3: the aligned ModalTable for the TERMINAL (result) modal of a
+    // kAttackResult sequence -- presentAttackResult builds it, and openNextModal
+    // attaches it (NoticeBox::setTable) to the last queued entry, which is always
+    // the result modal (any retreat-notice / leader-replacement modals precede
+    // it and render as plain wrapped text). Reset once attached.
+    std::optional<ModalTable> pendingAttackTable_;
     // Set by openNextModal() whenever the message it just opened ISN'T the
     // cached handover text (turnModalMessage_ already tracks that one) --
     // i.e. this is "the last ARRIVAL modal shown" (arrivalModalMessage()

@@ -504,6 +504,14 @@ void BattleScreen::openNextModal() {
     // Task 13 fidelity fix (live-session finding #3): the real modal is
     // wood-styled, not Win95 plain gray -- see wood_style.h's citation.
     turnModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
+    // Pass-4 item 3: the terminal modal of a kAttackResult sequence renders as
+    // an aligned table. That entry is always the LAST one queued (any retreat /
+    // leader-replacement modals precede it), so the queue being empty right
+    // after this pop uniquely identifies it. Attach the stashed table once.
+    if (modalQueuePurpose_ == ModalQueuePurpose::kAttackResult && modalQueue_.empty() && pendingAttackTable_) {
+        turnModal_->setTable(std::move(*pendingAttackTable_));
+        pendingAttackTable_.reset();
+    }
 }
 
 void BattleScreen::presentAttackResult(const AttackResult& result) {
@@ -528,14 +536,36 @@ void BattleScreen::presentAttackResult(const AttackResult& result) {
     if (result.defenderRetreated)
         modalQueue_.push_back("Sir, the defender's men have given up their ground.");
 
+    // Pass-4 item 4: the leader mortal-wound + replacement modal. gameplay.md §2
+    // pins it appearing DURING the battle-animation phase -- i.e. AFTER the
+    // retreat notice (which precedes the animations) and BEFORE the result modal
+    // (which follows). Verbatim strings are string_1 entries 14 (defender) and
+    // 15 (attacker); the two physical lines are joined with a space (NoticeBox
+    // word-wraps the body anyway). The forward round resolves before return
+    // fire, so a defender-leader replacement is queued before an attacker one.
+    // Keyed on REPLACEMENT (not a mere wound): a wound landing in the 61-100
+    // "no effect, no notice" band leaves both flags false (combat.md leader
+    // section). Animation/sound playback itself is Stage-7 deferred (see
+    // combat.md); this modal is the pinned textual half.
+    if (result.defenderLeaderReplaced)
+        modalQueue_.push_back(
+            "The defending general received mortal wound, and has been replaced by his second-in-command.");
+    if (result.attackerLeaderReplaced)
+        modalQueue_.push_back("The attacking general fell to a lucky shot, and was replaced by his aide.");
+
+    // The terminal result modal. Its aligned ModalTable (item 3) is stashed for
+    // openNextModal to attach; the string here is the queue fallback + the
+    // arrivalModalMessage_ seam's tracked text (unchanged behavior).
+    pendingAttackTable_ = buildAttackResultModal(result);
     modalQueue_.push_back(formatAttackResultModal(result));
     openNextModal();
 }
 
-std::string BattleScreen::formatAttackResultModal(const AttackResult& result) {
+ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {
     // Two-column (Attacker | Defender) modal, grounded on the owner's oracle
-    // captures (two columns, right-aligned values). Rows and their per-side
-    // sources:
+    // captures (oracle 33: two columns, right-aligned values). This is the
+    // SINGLE SOURCE of the modal's quantities; formatAttackResultModal renders
+    // the same table to text. Rows and their per-side sources:
     //  * Firepower  -- each side's OWN fire-estimate before/after delta
     //    (AttackResult::attackerFirePowerDelta, the documented Task 3/10
     //    HYPOTHESIS -- small signed values, not the old saturated raw total).
@@ -548,31 +578,47 @@ std::string BattleScreen::formatAttackResultModal(const AttackResult& result) {
     //  * Supply     -- attacker's flat per-attack ammo cost; the defender's own
     //    supply delta is not modeled (combat.md backlog: UpdateSupplyPools'
     //    param_6 internals unopened), shown 0.
-    // Values are right-justified into fixed-width columns so the raw string is
-    // aligned. NOTE (deferred): NoticeBox routes this through wrapText, which
-    // collapses runs of spaces, so the on-screen columns are not pixel-aligned
-    // -- true right-alignment awaits a custom modal renderer (like
-    // report_screen's drawRightAligned). The QUANTITIES are correct regardless.
+    // Alignment is now REAL: NoticeBox::setTable right-aligns each numeric cell
+    // at a computed x (the report_screen drawRightAligned idiom), so the pixel
+    // columns line up under the proportional shell font -- superseding the old
+    // wrapText-space-collapse deferral (combat.md item 13). The "Leaders Killed"
+    // footnote stays the single combined AttackResult::leadersCasualty count
+    // (the per-side 0/1 split the oracle shows isn't tracked in AttackResult --
+    // backlogged; quantities here are unchanged from the reviewed prior version).
+    auto signedStr = [](int v) { return (v > 0 ? "+" : "") + std::to_string(v); };
+    ModalTable t;
+    t.headers = {"Attacker", "Defender"};
+    t.rows.push_back({"Firepower",
+                      {signedStr(result.attackerFirePowerDelta), signedStr(result.defenderFirePowerDelta)}});
+    t.rows.push_back({"Casualties",
+                      {std::to_string(result.attackerCasualties), std::to_string(result.defenderCasualties)}});
+    t.rows.push_back({"Morale/VPs", {signedStr(result.moraleVpDelta), signedStr(result.moraleVpDelta)}});
+    t.rows.push_back({"Supply", {signedStr(-result.supplyCost), signedStr(0)}});
+    if (result.leadersCasualty > 0) t.footnotes.push_back("Leaders Killed " + std::to_string(result.leadersCasualty));
+    return t;
+}
+
+std::string BattleScreen::formatAttackResultModal(const AttackResult& result) {
+    // Render buildAttackResultModal's table to the padded, newline-joined string
+    // (byte-identical to the pre-item-3 output): the queue fallback text and the
+    // parse target for combat_invariants.h A4 / battle_screen_test. Deriving it
+    // from the same ModalTable keeps the text and the on-screen table in lockstep.
     constexpr int kLabelW = 10;  // widest label ("Casualties"/"Morale/VPs")
     constexpr int kColW = 9;     // widest header ("Attacker"/"Defender") + a lead space
-    auto signedStr = [](int v) { return (v > 0 ? "+" : "") + std::to_string(v); };
     auto ljust = [](const std::string& s, int w) {
         return s + std::string(size_t(std::max(0, w - int(s.size()))), ' ');
     };
     auto rjust = [](const std::string& s, int w) {
         return std::string(size_t(std::max(0, w - int(s.size()))), ' ') + s;
     };
-    auto row = [&](const std::string& label, const std::string& a, const std::string& b) {
-        return ljust(label, kLabelW) + rjust(a, kColW) + rjust(b, kColW);
-    };
-    std::string msg = ljust("", kLabelW) + rjust("Attacker", kColW) + rjust("Defender", kColW) + "\n";
-    msg += row("Firepower", signedStr(result.attackerFirePowerDelta), signedStr(result.defenderFirePowerDelta)) +
-           "\n";
-    msg += row("Casualties", std::to_string(result.attackerCasualties), std::to_string(result.defenderCasualties)) +
-           "\n";
-    msg += row("Morale/VPs", signedStr(result.moraleVpDelta), signedStr(result.moraleVpDelta)) + "\n";
-    msg += row("Supply", signedStr(-result.supplyCost), signedStr(0));
-    if (result.leadersCasualty > 0) msg += "\nLeaders Killed " + std::to_string(result.leadersCasualty);
+    const ModalTable t = buildAttackResultModal(result);
+    std::string msg = ljust("", kLabelW);
+    for (const auto& h : t.headers) msg += rjust(h, kColW);
+    for (const auto& r : t.rows) {
+        msg += "\n" + ljust(r.label, kLabelW);
+        for (const auto& c : r.cells) msg += rjust(c, kColW);
+    }
+    for (const auto& fn : t.footnotes) msg += "\n" + fn;
     return msg;
 }
 
