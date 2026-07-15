@@ -1,0 +1,102 @@
+#pragma once
+
+// Shared synthetic-fixture builders for the combat tests -- a uniform grass map
+// with a hand-authored TERRFX (Prepared=6, Natural=2) and small UNITTYPE/WEAPON
+// tables. Promoted here (Stage 6 harness quality review) once combat_harness_
+// test.cpp became a second consumer of what combat_test.cpp:46-94 had authored:
+// the four terrain builders + two header constants were BYTE-IDENTICAL across
+// the two files, and the unit-type/weapon tables differed only by the harness's
+// extra cavalry/artillery rows. This header carries the SUPERSET tables (infantry
+// + HQ + cavalry + artillery, melee/medium/artillery weapons); the extra rows are
+// inert for any test that never joins against them. Same "promote shared test
+// scaffolding once it has a second consumer" precedent as rules_test_util.h
+// (created by Task 8's quality review for the same reason). Lives in
+// cwg2::rules_test alongside makeSet/makeUnit; combat tests pull it in with
+// `using namespace cwg2::rules_test;`.
+
+#include <cstdint>
+#include <string>
+
+#include "gamedata/game_set.h"  // ScenarioMap
+#include "gamedata/map.h"        // MapHex
+#include "gamedata/spread.h"
+#include "gamedata/terrfx.h"
+#include "gamedata/tileinfo.h"
+
+namespace cwg2::rules_test {
+
+// UNITTYPE.TXT "class" legend (combat.md corpus-verified): 1=Infantry, 4=HQ,
+// 5=Cavalry, 7=Artillery. Superset table -- a test references only the ids it
+// authors a unit for; the rest are never joined.
+inline SpreadTable makeUnitTypes() {
+    SpreadTable t;
+    t.header = {"ID", "MP", "class"};
+    t.rows = {{"9001", "5", "1"}, {"9002", "5", "1"}, {"9003", "5", "4"},
+              {"9005", "5", "5"}, {"9007", "5", "7"}};
+    return t;
+}
+
+// Weapon 501 melee (Range 0), 502 medium (Range 1), 505 artillery (Range 5).
+// "Power" is this port's own reading of the raw g_WeaponTable +0x5c column
+// (combat.cpp's own citation -- not independently confirmed).
+inline SpreadTable makeWeapons() {
+    SpreadTable t;
+    t.header = {"ID", "Range", "Power", "Indirect?", "Full Supply", "Supply Cost"};
+    t.rows = {
+        {"501", "0", "50", "0", "8", "1"},
+        {"502", "1", "50", "0", "8", "1"},
+        {"505", "5", "200", "0", "8", "1"},
+    };
+    return t;
+}
+
+inline ScenarioMap makeUniformMap(int cols, int rows) {
+    ScenarioMap map;
+    map.info.xsize = cols;
+    map.info.ysize = rows;
+    map.hexes.assign(size_t(cols) * size_t(rows), MapHex{});
+    for (int c = 0; c < cols; ++c) {
+        for (int r = 0; r < rows; ++r) {
+            MapHex hex;
+            hex.hexId = c * 100 + r;
+            hex.tileId = 1;
+            hex.list3 = {99999, 99999, 99999, 99999};
+            map.hexes[size_t(c) * size_t(rows) + size_t(r)] = hex;
+        }
+    }
+    return map;
+}
+
+inline TileInfoTable makeUniformTileInfo() {
+    static std::string kTsv =
+        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+        "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+    return parseTileInfo(reinterpret_cast<const uint8_t*>(kTsv.data()), kTsv.size(), "TILEINFO.TXT");
+}
+
+inline const std::string kTerrFxHeader =
+    " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
+    "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
+    "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n";
+inline const std::string kTransFxHeader = "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n";
+
+// Grass, class 1, both formations: Move=1 (cheap so units can be positioned
+// adjacently within a small MP budget), Prepared=6, Natural=2 (distinct,
+// nonzero cover values so the cover math is testable).
+inline TerrFxTable makeUniformTerrFx() {
+    const std::string row0 =
+        "1\tGrass\t1\t0\tGrass\t0\t1\t3\t0\t3\t0\t1\t6\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
+    const std::string row1 =
+        "1\tGrass\t1\t1\tGrass\t0\t1\t3\t0\t3\t0\t1\t6\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
+    const std::string tsv = kTerrFxHeader + row0 + row1;
+    return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
+}
+
+inline TransFxTable makeUniformTransFx() {
+    const std::string tsv =
+        kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\"(Base terrain, can accept overlays)\"\r\n";
+    return parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
+}
+
+}  // namespace cwg2::rules_test

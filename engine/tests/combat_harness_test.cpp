@@ -14,8 +14,9 @@
 // INTEGRATED resolveAttack + invariant-sweep + modal layers on top.
 //
 // Tier 1 uses a uniform grass map with a hand-authored TERRFX (Prepared=6,
-// Natural=2), the SAME synthetic-fixture idiom as combat_test.cpp:46-94. Tier 2
-// (real BULL1, seeded multi-turn script, invariants + determinism only) lives in
+// Natural=2) built from the SHARED synthetic fixtures in combat_test_util.h
+// (the same builders combat_test.cpp uses). Tier 2 (real BULL1, seeded
+// multi-turn script, invariants + determinism only) lives in
 // corpus_battle_test.cpp, sharing this file's assertion helpers via
 // combat_invariants.h.
 #include <catch2/catch_test_macros.hpp>
@@ -24,6 +25,7 @@
 #include <cmath>
 
 #include "combat_invariants.h"
+#include "combat_test_util.h"
 #include "gamedata/game_set.h"
 #include "gamedata/map.h"
 #include "gamedata/roster.h"
@@ -37,84 +39,17 @@
 #include "rules_test_util.h"
 
 using namespace cwg2;
+using namespace cwg2::rules_test;  // makeSet/makeUnit + the shared synthetic fixtures (combat_test_util.h)
 using cwg2::harness::assertAttackInvariants;
 using cwg2::harness::assertModalWellFormed;
-using cwg2::rules_test::makeSet;
-using cwg2::rules_test::makeUnit;
 
 namespace {
 
-// ---- Synthetic tables (combat_test.cpp:46-94 idiom, extended for the classes
-// this harness's matrix needs: cavalry (5) and artillery (7)). ----
-
-// UNITTYPE.TXT "class" legend (combat.md corpus-verified): 1=Infantry, 4=HQ,
-// 5=Cavalry, 7=Artillery.
-SpreadTable makeUnitTypes() {
-    SpreadTable t;
-    t.header = {"ID", "MP", "class"};
-    t.rows = {{"9001", "5", "1"}, {"9002", "5", "1"}, {"9003", "5", "4"},
-              {"9005", "5", "5"}, {"9007", "5", "7"}};
-    return t;
-}
-
-// Weapon 501 melee (Range 0), 502 medium (Range 1), 505 artillery (Range 5).
-SpreadTable makeWeapons() {
-    SpreadTable t;
-    t.header = {"ID", "Range", "Power", "Indirect?", "Full Supply", "Supply Cost"};
-    t.rows = {
-        {"501", "0", "50", "0", "8", "1"},
-        {"502", "1", "50", "0", "8", "1"},
-        {"505", "5", "200", "0", "8", "1"},
-    };
-    return t;
-}
-
-ScenarioMap makeUniformMap(int cols, int rows) {
-    ScenarioMap map;
-    map.info.xsize = cols;
-    map.info.ysize = rows;
-    map.hexes.assign(size_t(cols) * size_t(rows), MapHex{});
-    for (int c = 0; c < cols; ++c) {
-        for (int r = 0; r < rows; ++r) {
-            MapHex hex;
-            hex.hexId = c * 100 + r;
-            hex.tileId = 1;
-            hex.list3 = {99999, 99999, 99999, 99999};
-            map.hexes[size_t(c) * size_t(rows) + size_t(r)] = hex;
-        }
-    }
-    return map;
-}
-
-TileInfoTable makeUniformTileInfo() {
-    static std::string kTsv =
-        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
-        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
-        "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
-    return parseTileInfo(reinterpret_cast<const uint8_t*>(kTsv.data()), kTsv.size(), "TILEINFO.TXT");
-}
-
-const std::string kTerrFxHeader =
-    " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
-    "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
-    "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n";
-const std::string kTransFxHeader = "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n";
-
-// Grass, Prepared=6, Natural=2 -- combat_test.cpp:81-88's own row values.
-TerrFxTable makeUniformTerrFx() {
-    const std::string row0 =
-        "1\tGrass\t1\t0\tGrass\t0\t1\t3\t0\t3\t0\t1\t6\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
-    const std::string row1 =
-        "1\tGrass\t1\t1\tGrass\t0\t1\t3\t0\t3\t0\t1\t6\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
-    const std::string tsv = kTerrFxHeader + row0 + row1;
-    return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
-}
-
-TransFxTable makeUniformTransFx() {
-    const std::string tsv =
-        kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\"(Base terrain, can accept overlays)\"\r\n";
-    return parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
-}
+// Synthetic tables + uniform grass map come from combat_test_util.h (shared with
+// combat_test.cpp) -- makeUnitTypes/makeWeapons/makeUniformMap/makeUniformTileInfo/
+// makeUniformTerrFx/makeUniformTransFx. The superset unit-type/weapon tables there
+// carry the cavalry(9005)/artillery(9007) + weapon-505 rows this harness's matrix
+// needs; the harness-only scaffolding (Fixture/UnitSpec/buildState) stays here.
 
 // Everything a resolveAttack call needs beyond the BattleState.
 struct Fixture {

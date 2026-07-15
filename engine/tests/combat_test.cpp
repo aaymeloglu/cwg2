@@ -5,6 +5,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "combat_test_util.h"
 #include "gamedata/game_set.h"
 #include "gamedata/map.h"
 #include "gamedata/roster.h"
@@ -17,83 +18,15 @@
 #include "rules_test_util.h"
 
 using namespace cwg2;
-using cwg2::rules_test::makeSet;
-using cwg2::rules_test::makeUnit;
+using namespace cwg2::rules_test;  // makeSet/makeUnit + the shared synthetic fixtures (combat_test_util.h)
 
-namespace {
-
-// class 1 = Infantry (combat.md's own corpus-verified legend).
-SpreadTable makeUnitTypes() {
-    SpreadTable t;
-    t.header = {"ID", "MP", "class"};
-    t.rows = {{"9001", "5", "1"}, {"9002", "5", "1"}, {"9003", "5", "4"}};  // 9003 = class 4, HQ
-    return t;
-}
-
-// Weapon 501: melee (Range=0). Weapon 502: medium-range (Range=1).
-// "Power" is this port's own reading of the raw g_WeaponTable +0x5c column
-// (combat.cpp's own citation -- not independently confirmed).
-SpreadTable makeWeapons() {
-    SpreadTable t;
-    t.header = {"ID", "Range", "Power", "Indirect?", "Full Supply", "Supply Cost"};
-    t.rows = {
-        {"501", "0", "50", "0", "8", "1"},
-        {"502", "1", "50", "0", "8", "1"},
-    };
-    return t;
-}
-
-ScenarioMap makeUniformMap(int cols, int rows) {
-    ScenarioMap map;
-    map.info.xsize = cols;
-    map.info.ysize = rows;
-    map.hexes.assign(size_t(cols) * size_t(rows), MapHex{});
-    for (int c = 0; c < cols; ++c) {
-        for (int r = 0; r < rows; ++r) {
-            MapHex hex;
-            hex.hexId = c * 100 + r;
-            hex.tileId = 1;
-            hex.list3 = {99999, 99999, 99999, 99999};
-            map.hexes[size_t(c) * size_t(rows) + size_t(r)] = hex;
-        }
-    }
-    return map;
-}
-
-TileInfoTable makeUniformTileInfo() {
-    static std::string kTsv =
-        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
-        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
-        "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
-    return parseTileInfo(reinterpret_cast<const uint8_t*>(kTsv.data()), kTsv.size(), "TILEINFO.TXT");
-}
-
-const std::string kTerrFxHeader =
-    " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
-    "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
-    "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n";
-const std::string kTransFxHeader = "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n";
-
-// Grass, class 1, both formations: Move=1 (cheap so units can be positioned
-// adjacently within a small MP budget if a future test needs to move them),
-// Prepared=6, Natural=2 (distinct, nonzero values so cover math is
-// testable).
-TerrFxTable makeUniformTerrFx() {
-    const std::string row0 =
-        "1\tGrass\t1\t0\tGrass\t0\t1\t3\t0\t3\t0\t1\t6\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
-    const std::string row1 =
-        "1\tGrass\t1\t1\tGrass\t0\t1\t3\t0\t3\t0\t1\t6\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
-    const std::string tsv = kTerrFxHeader + row0 + row1;
-    return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
-}
-
-TransFxTable makeUniformTransFx() {
-    const std::string tsv =
-        kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\"(Base terrain, can accept overlays)\"\r\n";
-    return parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
-}
-
-}  // namespace
+// makeUnitTypes/makeWeapons/makeUniformMap/makeUniformTileInfo/makeUniformTerrFx/
+// makeUniformTransFx now live in combat_test_util.h (shared with combat_harness_
+// test.cpp). The tables there are a superset (extra cavalry/artillery + weapon-505
+// rows) of what this file authored; every test here still references only 9001/
+// 9002/9003 and weapons 501/502, so the extra rows are inert. The bespoke
+// artillery table the C3 test builds inline (below) is unchanged -- it exercises a
+// different Range/Power/Indirect? combination than the shared table carries.
 
 TEST_CASE("canAttackHex: adjacent enemy is legal for a melee (Range=0) unit") {
     const SpreadTable unitTypes = makeUnitTypes();

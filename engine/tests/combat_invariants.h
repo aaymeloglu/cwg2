@@ -33,6 +33,10 @@
 
 namespace cwg2::harness {
 
+// Elementwise >= for the per-side loss accumulators (the monotonicity test,
+// used by both invariant sweeps).
+inline bool ge2(const std::array<int, 2>& x, const std::array<int, 2>& y) { return x[0] >= y[0] && x[1] >= y[1]; }
+
 // ---------------------------------------------------------------------------
 // A5 determinism snapshot: exactly the BattleState fields the spec pins as the
 // observable resulting state. Two independent runs of the same seeded script
@@ -199,7 +203,6 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     }
 
     // ---- A1c losses accumulators are monotonic non-decreasing ----
-    auto ge2 = [](const std::array<int, 2>& x, const std::array<int, 2>& y) { return x[0] >= y[0] && x[1] >= y[1]; };
     CHECK(ge2(after.losses.killed, before.losses.killed));                  // [INV] cumulative totals only grow
     CHECK(ge2(after.losses.wounded, before.losses.wounded));                // [INV]
     CHECK(ge2(after.losses.eliminated, before.losses.eliminated));          // [INV]
@@ -278,7 +281,6 @@ inline void assertStateInvariants(const BattleState& before, const BattleState& 
         CHECK(after.units[i].men <= before.units[i].men);     // [INV] no order restores lost men
         CHECK(after.units[i].supply >= 0);                    // [INV] a supply counter never goes negative
     }
-    auto ge2 = [](const std::array<int, 2>& x, const std::array<int, 2>& y) { return x[0] >= y[0] && x[1] >= y[1]; };
     CHECK(ge2(after.losses.killed, before.losses.killed));                  // [INV] cumulative totals only grow
     CHECK(ge2(after.losses.wounded, before.losses.wounded));                // [INV]
     CHECK(ge2(after.losses.eliminated, before.losses.eliminated));          // [INV]
