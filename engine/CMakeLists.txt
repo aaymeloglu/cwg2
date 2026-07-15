@@ -69,6 +69,15 @@ target_link_libraries(cwg2_shell PUBLIC cwg2_ui cwg2_gamedata cwg2_sdl cwg2_batt
 
 add_executable(cwg2 src/main.cpp)
 target_compile_options(cwg2 PRIVATE -Wall -Wextra)
+# Crash-handler backtraces (src/main.cpp crashHandler): keep debug symbols and,
+# on non-Apple, export the dynamic symbol table so backtrace_symbols_fd() can
+# name frames. macOS backtrace_symbols_fd names frames from the standard symbol
+# table without -rdynamic (which clang/ld64 warn on), so gate it to non-Apple.
+target_compile_options(cwg2 PRIVATE -g)
+target_link_options(cwg2 PRIVATE -g)
+if(NOT APPLE)
+  target_link_options(cwg2 PRIVATE -rdynamic)
+endif()
 # cwg2_shell PUBLIC-links cwg2_ui, cwg2_gamedata, and cwg2_sdl (and SDL2 through
 # the last), so naming it alone brings everything main.cpp needs without ld
 # duplicate-archive warnings.

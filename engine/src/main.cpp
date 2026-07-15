@@ -1,7 +1,12 @@
 #include <SDL.h>
 
+#include <execinfo.h>
+#include <fcntl.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <array>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -59,6 +64,93 @@ using cwg2::UiKey;
 namespace fs = std::filesystem;
 
 namespace {
+
+// --- Crash logging ----------------------------------------------------------
+//
+// Until now the port logged only C++ exceptions to stderr (the two `catch
+// (std::exception)` blocks in main()); an actual signal crash (SIGSEGV etc. --
+// the null-deref/use-after-free class) terminated with ZERO output, so a
+// player-hit crash left no record. This facility dumps a backtrace on a fatal
+// signal to BOTH stderr and a crash-log file so both crash classes are
+// diagnosable.
+//
+// The crash log is written to `cwg2-crash.log` in the current working
+// directory (opened fresh in the handler -- see crashHandler -- so no empty
+// file is created when the game never crashes).
+constexpr const char* kCrashLogPath = "cwg2-crash.log";
+constexpr int kCrashBacktraceDepth = 64;
+
+// Async-signal-safe: writes the whole NUL-terminated string to `fd`, looping on
+// short writes. strlen() and write() are both on the POSIX async-signal-safe
+// list; nothing here allocates.
+void crashWrite(int fd, const char* s) {
+    if (fd < 0) return;
+    size_t len = std::strlen(s);
+    while (len > 0) {
+        const ssize_t n = write(fd, s, len);
+        if (n <= 0) break;
+        s += n;
+        len -= static_cast<size_t>(n);
+    }
+}
+
+// Preformatted name lookup -- a plain switch over string literals, so the
+// handler needs no formatting (async-signal-safe).
+const char* crashSignalName(int sig) {
+    switch (sig) {
+        case SIGSEGV: return "SIGSEGV (segmentation fault)";
+        case SIGABRT: return "SIGABRT (abort)";
+        case SIGBUS:  return "SIGBUS (bus error)";
+        case SIGILL:  return "SIGILL (illegal instruction)";
+        case SIGFPE:  return "SIGFPE (floating-point exception)";
+        default:      return "unknown signal";
+    }
+}
+
+// The fatal-signal handler. Everything here is async-signal-safe: NO malloc /
+// printf / std::string. backtrace_symbols_fd() (unlike backtrace_symbols())
+// writes straight to the fd without allocating; open/write/close/strlen/signal/
+// raise are all async-signal-safe. After dumping it restores the default
+// disposition and re-raises, so the OS still core-dumps / terminates with the
+// correct status.
+extern "C" void crashHandler(int sig) {
+    void* frames[kCrashBacktraceDepth];
+    const int n = backtrace(frames, kCrashBacktraceDepth);
+
+    const int logFd = open(kCrashLogPath, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    for (const int fd : {STDERR_FILENO, logFd}) {
+        crashWrite(fd, "\n=== cwg2 CRASH: ");
+        crashWrite(fd, crashSignalName(sig));
+        crashWrite(fd, " ===\nbacktrace:\n");
+    }
+    backtrace_symbols_fd(frames, n, STDERR_FILENO);
+    if (logFd >= 0) {
+        backtrace_symbols_fd(frames, n, logFd);
+        close(logFd);
+    }
+
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+// Installed once, early in main(), before anything can crash. A crash handler
+// only runs on a crash, so this is always-on at no steady-state cost.
+void installCrashHandler() {
+    for (const int sig : {SIGSEGV, SIGABRT, SIGBUS, SIGILL, SIGFPE})
+        signal(sig, crashHandler);
+}
+
+// Mirror of the `fprintf(stderr, "fatal: ...")` exception path (main()'s two
+// std::exception catch blocks), additionally appending to the crash log so a
+// fatal C++ exception leaves the SAME record a signal crash does. Runs in
+// normal (non-signal) context, so plain buffered file I/O is fine here.
+void logFatalException(const char* what) {
+    std::fprintf(stderr, "fatal: %s\n", what);
+    if (std::FILE* f = std::fopen(kCrashLogPath, "a")) {
+        std::fprintf(f, "\n=== cwg2 FATAL EXCEPTION ===\nfatal: %s\n", what);
+        std::fclose(f);
+    }
+}
 
 // The data-path error text is fixed by the plan; both the no-arg and the
 // missing-subdir cases print it, plus a line naming what was missing.
@@ -456,6 +548,8 @@ void saveScreenshot(const std::vector<uint32_t>& rgba, int& counter) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    installCrashHandler();  // before anything can crash -- dumps a backtrace to
+                            // stderr + cwg2-crash.log on a fatal signal
     const fs::path root = resolveDataArg(argc, argv);
     if (int code = validateDataDir(root); code != 0) return code;
 
@@ -507,7 +601,7 @@ int main(int argc, char** argv) {
                                      hasFlag(argc, argv, "--casualty"), hasFlag(argc, argv, "--endgame"),
                                      resolveMenuBarArg(argc, argv));
         } catch (const std::exception& e) {
-            std::fprintf(stderr, "fatal: %s\n", e.what());
+            logFatalException(e.what());
             return 1;
         }
     }
@@ -751,7 +845,7 @@ int main(int argc, char** argv) {
         }
         return 0;
     } catch (const std::exception& e) {
-        std::fprintf(stderr, "fatal: %s\n", e.what());
+        logFatalException(e.what());
         return 1;
     }
 }
