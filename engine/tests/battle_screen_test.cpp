@@ -447,13 +447,17 @@ TEST_CASE("Task 12: repeat right-click on a stacked hex cycles occupants") {
     CHECK(*s.model().selectedUnit == 0);   // and wraps back to the first
 }
 
-TEST_CASE("Stage 6 BUG 3b: left-click on a friendly unit is INERT -- no move, no "
-          "attack-rejection, no selection change (right-click is the select gesture)",
+TEST_CASE("Stage 6 BUG 3b: left-click on an OUT-OF-RANGE friendly unit is INERT -- no "
+          "move, no attack-rejection, no selection change (right-click is the select gesture)",
           "[battle_screen]") {
     // Two Confederates at DISTINCT hexes (505 and 507) plus the Union unit. The
     // owner's report: with unit A selected, left-clicking own unit B misfired --
     // it fell through to a MOVE onto B and surfaced a "too far"/"can't attack"
-    // rejection. The rule: left-click on your own unit does NOTHING.
+    // rejection. The rule: left-click on a friendly unit you CAN'T legally reach
+    // does NOTHING (pass 4 refined this: a friendly unit you CAN reach is a
+    // legal stack move -- see the "legal stack" test below; here A's MP is set
+    // to 1 so the 2-hex-distant B, cost 2, is out of A's move range and the
+    // click stays legitimately inert).
     ScenarioSet set = makeBareMap();
     OrgRecord confedOrg;
     confedOrg.id = 100;
@@ -471,7 +475,7 @@ TEST_CASE("Stage 6 BUG 3b: left-click on a friendly unit is INERT -- no move, no
     confedA.side = 0;
     confedA.hexId = 505;  // col 5, row 5
     confedA.arrivalTurn = 0;
-    confedA.movePoints = 5;
+    confedA.movePoints = 1;  // only 1 MP -> B (507, 2 hexes / cost 2 away) is out of range
     confedA.unitTypeId = 9001;
     confedA.orgNodeId = confedOrg.id;
     confedA.men = 100;
@@ -509,9 +513,77 @@ TEST_CASE("Stage 6 BUG 3b: left-click on a friendly unit is INERT -- no move, no
 
     CHECK(*s.model().selectedUnit == 0);            // selection UNCHANGED (still A)
     CHECK(s.model().state.units[0].hexId == 505);   // A did NOT move
-    CHECK(s.model().state.units[0].mp == 5);        // A's MP unspent
+    CHECK(s.model().state.units[0].mp == 1);        // A's MP unspent
     CHECK(s.undoEmpty());                            // no move order was issued
     CHECK(s.hud().messageText() == "");             // no attack/move rejection message
+}
+
+TEST_CASE("Stage 6 pass 4: left-click onto an in-range friendly unit MOVES onto it "
+          "(a legal 2-unit stack), not inert", "[battle_screen]") {
+    // Owner's pass-4 rule: with a unit selected, left-clicking a hex occupied by
+    // ONLY a friendly unit should MOVE the selection onto it when that hex is a
+    // legal move destination -- a legal 2-unit stack (orders.md §3's pinned
+    // "cap 2" stacking gate, class-agnostic). The pass-3 fix that made ALL
+    // friendly-occupied hexes inert was too blunt; this proves the stack move
+    // works again. Same fixture as the OUT-OF-RANGE test above, but A keeps a
+    // full 5 MP so the 2-hex-distant B (cost 2) is reachable.
+    ScenarioSet set = makeBareMap();
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord confedA;
+    confedA.id = 1;
+    confedA.side = 0;
+    confedA.hexId = 505;  // col 5, row 5
+    confedA.arrivalTurn = 0;
+    confedA.movePoints = 5;  // enough to reach B at 507 (cost 2)
+    confedA.unitTypeId = 9001;
+    confedA.orgNodeId = confedOrg.id;
+    confedA.men = 100;
+    UnitRecord confedB = confedA;
+    confedB.id = 3;
+    confedB.hexId = 507;  // col 5, row 7 -- a SEPARATE friendly unit (ONE occupant)
+    UnitRecord unionUnit;
+    unionUnit.id = 2;
+    unionUnit.side = 1;
+    unionUnit.hexId = 1010;
+    unionUnit.arrivalTurn = 0;
+    unionUnit.movePoints = 5;
+    unionUnit.unitTypeId = 9001;
+    unionUnit.orgNodeId = unionOrg.id;
+    unionUnit.men = 100;
+
+    // Roster order [A, union, B] -> B is state index 2.
+    set.roster = resolveTestRoster({confedA, unionUnit, confedB}, {confedOrg, unionOrg});
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
+    m.playerSide = 0;
+
+    Harness h;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal; auto-select A (index 0)
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.model().state.units[0].hexId == 505);
+    REQUIRE(s.model().state.units[2].hexId == 507);
+
+    // Left-click B's hex: A moves onto it, forming a legal 2-unit stack.
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 7);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+
+    CHECK(s.model().state.units[0].hexId == 507);         // A moved onto B's hex
+    CHECK(s.model().state.units[2].hexId == 507);         // B still there
+    CHECK(s.model().state.unitsAt(507).size() == 2);      // a legal 2-unit stack
+    CHECK(*s.model().selectedUnit == 0);                  // selection unchanged (still A)
+    CHECK_FALSE(s.undoEmpty());                            // a move order WAS issued (undoable)
 }
 
 TEST_CASE("Stage 6 BUG 3b: left-click on the selected unit's own hex is inert "

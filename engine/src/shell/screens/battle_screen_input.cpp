@@ -206,19 +206,37 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
     if (!hex || hex->col < 0 || hex->row < 0) return std::nullopt;
     const int hexId = hex->col * 100 + hex->row;
 
-    // Left-click gesture grammar (owner's playtest rule, Stage 6 BUG 3b):
+    // Left-click gesture grammar (owner's playtest rule, Stage 6 BUG 3b +
+    // pass 4):
     //  - enemy-occupied hex   -> ATTACK (issueAttackOrder);
-    //  - FRIENDLY-occupied hex -> INERT -- do nothing. Selecting/switching units
-    //    is RIGHT-click only (handleMapRightClick); left-clicking your own unit
-    //    must NOT attack it and must NOT fall through to issueMoveOrder trying to
-    //    move onto it (that fall-through was the bug -- it surfaced the confusing
-    //    "too far away / can't attack that enemy" rejection);
+    //  - FRIENDLY-occupied hex -> MOVE iff it's a legal move destination for
+    //    the selected unit (a legal 2-unit STACK), else INERT;
     //  - empty hex -> MOVE (issueMoveOrder).
     const std::vector<int>& occupants = model_.state.unitsAt(hexId);
     if (!occupants.empty()) {
         if (model_.state.units[size_t(occupants[0])].side != model_.state.currentSide)
             return issueAttackOrder(hexId);
-        return std::nullopt;  // own-side unit: inert (right-click is the select gesture)
+        // FRIENDLY-occupied hex. Pass 4 (owner's rule): route to a MOVE when
+        // it's a legal move destination -- a legal 2-unit STACK. orders.md §3's
+        // pinned stacking gate is an occupancy CAP OF 2, class-agnostic:
+        // state_MoveStepLegalCost (0045e900) returns 99999 (blocked) only once a
+        // hex already holds 2 units (unless enemy-occupied), with NO class-pair
+        // constraint -- so a hex holding ONE friendly unit is a legal stack
+        // destination, and the owner's stated arty+non-arty pairs are a subset
+        // of that cap. Delegate the legality to moveRange_ (the cached
+        // legalMoves result, which already applies that same gate via
+        // rules::stepCost) rather than re-deriving stacking in the input layer;
+        // a friendly hex NOT in range stays INERT (the pass-3 guarantee: no
+        // confusing "No path" rejection hint, and right-click remains the
+        // select gesture). The selected unit's OWN hex sits in moveRange_ at
+        // cost 0 but is never a move (a self-stack) -- excluded via hexId !=
+        // selHex.
+        if (model_.selectedUnit) {
+            const int selHex = model_.state.units[size_t(*model_.selectedUnit)].hexId;
+            const std::unordered_map<int, int>* range = moveRangePtr();
+            if (hexId != selHex && range && range->count(hexId)) issueMoveOrder(hexId);
+        }
+        return std::nullopt;
     }
 
     issueMoveOrder(hexId);
