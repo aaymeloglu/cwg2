@@ -1230,17 +1230,50 @@ TEST_CASE("arrow keys scroll one hex step; camera clamps") {
     CHECK(s.camera()->scrollRow() == 0);
 }
 
-TEST_CASE("Escape returns to previousPhase") {
+TEST_CASE("Stage 6 BUG 3a: map-level Escape opens the abort-confirm (NOT "
+          "previousPhase); Yes routes to the main menu") {
     Harness h;
     RecordingScreenManager rec;
-    rec.cannedPrevious = GamePhase::ScenarioSelect;
+    rec.cannedPrevious = GamePhase::Briefing;  // the real previousPhase from Battle
     h.ctx.screens = &rec;
 
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal (it swallows Escape too)
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
-    CHECK(rec.lastRequested == GamePhase::ScenarioSelect);
+
+    // Escape must NOT drop into requestPhase(previousPhase()) -- from Battle that
+    // is Briefing, whose consumed one-shot handoff sends the factory to the grey
+    // BlankScreen fallback that then quits the app (BUG 3a; reproduced in
+    // screen_manager_test). It opens the SAME abort-confirm File->New uses.
+    REQUIRE(s.confirmModalOpen());
+    CHECK(s.confirmModal()->message() == "Do you wish to abort the game in progress?");
+    CHECK_FALSE(rec.lastRequested.has_value());  // no phase change until confirmed
+    CHECK_FALSE(h.ctx.quitRequested);
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
+    CHECK_FALSE(s.confirmModalOpen());
+    CHECK(rec.lastRequested == GamePhase::MainMenu);  // main menu, NOT Briefing/previousPhase
+    CHECK_FALSE(h.ctx.quitRequested);
+}
+
+TEST_CASE("Stage 6 BUG 3a: cancelling the map-Escape abort (No/Escape) resumes "
+          "the battle unchanged") {
+    Harness h;
+    RecordingScreenManager rec;
+    rec.cannedPrevious = GamePhase::Briefing;
+    h.ctx.screens = &rec;
+
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss opening modal
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // open abort-confirm
+    REQUIRE(s.confirmModalOpen());
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
+    CHECK_FALSE(s.confirmModalOpen());
+    CHECK_FALSE(rec.lastRequested.has_value());  // battle continues; no phase change
+    CHECK_FALSE(h.ctx.quitRequested);
 }
 
 TEST_CASE("Escape while the turn modal is open dismisses the modal, not the screen") {

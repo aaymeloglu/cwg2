@@ -981,9 +981,21 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     if (e.type != UiEvent::KeyDown) return;
 
     if (e.keycode == UiKey::Escape) {
-        // previousPhase pattern (OptionsScreen::handleEvent): return to
-        // whichever select screen opened this one.
-        if (ctx.screens) ctx.screens->requestPhase(ctx.screens->previousPhase());
+        // Map-level Escape abandons the battle in progress. It must NOT reuse
+        // the select-screen `requestPhase(previousPhase())` pattern: from Battle
+        // previousPhase() is Briefing (battle is entered FROM the briefing), but
+        // the factory builds Briefing by CONSUMING the one-shot pendingBattle
+        // handoff -- already spent entering Battle -- so re-requesting it yields
+        // the grey BlankScreen defensive fallback, which then quits the whole app
+        // on the next keypress (Stage 6 playtest pass 3, BUG 3a; reproduced in
+        // screen_manager_test's "BUG 3a" case). Instead route to the SAME
+        // abort-confirm the File->New menu item uses (menu.md: "New" ABORTS the
+        // game in progress -> string id 214 "Do you wish to abort the game in
+        // progress?", Yes -> main menu). The original has no pinned map-Escape
+        // behavior, so reusing the existing, grounded abort-confirm lane (no
+        // parallel path) is the safe, sensible match -- dispatchMenuCommand's
+        // kNew case opens exactly that modal.
+        dispatchMenuCommand(ctx, menu_cmd::kNew);
         return;
     }
 
