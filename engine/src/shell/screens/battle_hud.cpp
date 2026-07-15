@@ -459,11 +459,15 @@ void BattleHud::resetMinimap(int mapCols, int mapRows) {
     mapRows_ = mapRows;
     // The overview window's CREATE record (ui_RegisterUiWindows) is x=300,y=40,
     // but that is NOT where it lands: the original immediately repositions it
-    // per phase. FUN_00431bb0 seeds the battle-phase default position (index 0,
-    // g_CurrentPhase==0x3dd) from the map window's (id 0x67, MainWindowClass)
-    // client rect: x = mapClientW - overviewW, y = (mapClientH - overviewH) - 10
-    // -- i.e. flush to the map area's right edge, 10px above its bottom -- then
-    // FUN_00431ce0 SetWindowPos applies it. That lower-right corner is what
+    // per phase. FUN_00431bb0 picks one of two seeds by FUN_00431cc0(phase),
+    // which is literally `return phase == 0x3dd`. The index-0 branch (phase
+    // != 0x3dd -- i.e. the real battle phases 0x3a0/0x3a1, NOT the 0x3dd
+    // Reinforcements Report, see battlefield.md's own 0x3dd pin) reads the map
+    // window's (id 0x67, MainWindowClass) client rect:
+    //   x = mapClientW - overviewW, y = (mapClientH - overviewH) - 10
+    // -- flush to the map area's right edge, 10px above its bottom -- then
+    // FUN_00431ce0 SetWindowPos applies it. (The index-1 branch, phase==0x3dd,
+    // CENTERS it instead: x=0x212-w/2, y=0xb4.) That lower-right corner is what
     // re/oracle/13-*.png shows and what the owner sees in the original (the raw
     // 300/40 was a create-time coord, not the on-screen position). The port's
     // map area is the full 640 wide by kBarY tall (above the bottom bar), so:

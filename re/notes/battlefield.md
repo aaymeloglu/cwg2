@@ -236,15 +236,20 @@ doc's own "~1/5 screen height" above.
   `g_ScenarioLoaded!=0` branch, i.e. every battle): `x=0x12c=300,y=0x28=40`
   fixed; `w=g_MapInfo*3+2` (map xsize), `h=DAT_00518634*3+0xc` (map ysize).
   **CORRECTION (2026-07-15): `x=300,y=40` is only the CREATE-time coord, NOT
-  the on-screen position.** The window is immediately repositioned per phase:
-  `FUN_00431bb0` seeds the battle-phase default (index 0, `g_CurrentPhase==
-  0x3dd`) from the map window's (id `0x67`, MainWindowClass) client rect —
-  `x = mapClientW - overviewW`, `y = (mapClientH - overviewH) - 10` — i.e.
-  **flush to the map area's right edge, 10px above its bottom (LOWER-RIGHT)**;
-  `FUN_00431ce0` then `SetWindowPos`es it there. That matches `13-*.png` and
-  the owner's direct observation; the earlier "starts at 300/40 (upper-mid)"
-  pin was wrong. The port seeds `minimapRect_` to this lower-right corner in
-  `BattleHud::resetMinimap` (`{kScreenW-w, kBarY-h-10, w, h}`).
+  the on-screen position.** The window is immediately repositioned per phase.
+  `FUN_00431bb0` picks a seed by `FUN_00431cc0(phase)`, which is literally
+  `return phase == 0x3dd`. Its **index-0** branch (`iVar1==0`, i.e. phase
+  **≠ 0x3dd** — the real battle phases `0x3a0`/`0x3a1`, NOT the `0x3dd`
+  Reinforcements Report pinned at lines 40-47 above) reads the map window's
+  (id `0x67`, MainWindowClass) client rect — `x = mapClientW - overviewW`,
+  `y = (mapClientH - overviewH) - 10` — i.e. **flush to the map area's right
+  edge, 10px above its bottom (LOWER-RIGHT)**; `FUN_00431ce0` then
+  `SetWindowPos`es it there. (The **index-1** branch, phase `== 0x3dd` =
+  the Reinforcements Report, instead **centers** it: `x=0x212-w/2`, `y=0xb4`.)
+  That lower-right seed matches `13-*.png` and the owner's direct observation;
+  the earlier "starts at 300/40 (upper-mid)" pin was wrong. The port seeds
+  `minimapRect_` to this lower-right corner in `BattleHud::resetMinimap`
+  (`{kScreenW-w, kBarY-h-10, w, h}`).
   Sizing itself from the map's own hex count (not a fixed bitmap dimension)
   only makes sense for a per-hex procedural render — this settles the
   plan's "render terrain cells at minimap scale OR blit the `.OVW`"

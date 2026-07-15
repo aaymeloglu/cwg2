@@ -757,6 +757,13 @@ TEST_CASE("minimap: drag by the title bar moves the window; click inside recente
     const Rect start = hud.minimapRect();
     CHECK_FALSE(hud.minimapFocused());
 
+    // Seed lands in the lower-right corner (FUN_00431bb0 index-0 branch): flush
+    // to the 640-wide map area's right edge, 10px above the bottom bar.
+    const int mmW = 20 * BattleHud::kMinimapHexPx + 2;
+    const int mmH = 20 * BattleHud::kMinimapHexPx + BattleHud::kMinimapTitleH;
+    CHECK(start.x == 640 - mmW);
+    CHECK(start.y == BattleHud::bottomBarRect().y - mmH - 10);
+
     // Drag the title bar 10px LEFT, 5px UP. (The window now starts flush in the
     // lower-right corner, so a right/down drag would just clamp against the
     // screen edge -- drag inward to exercise the move.)
