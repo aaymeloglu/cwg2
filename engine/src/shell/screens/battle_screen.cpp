@@ -516,6 +516,7 @@ void BattleScreen::openNextModal() {
 
 void BattleScreen::presentAttackResult(const AttackResult& result) {
     modalQueue_.clear();
+    pendingAttackTable_.reset();  // stale-table hardening: the !ok path never sets it below
     modalQueuePurpose_ = ModalQueuePurpose::kAttackResult;
 
     if (!result.ok) {
