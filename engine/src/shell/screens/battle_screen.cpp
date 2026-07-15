@@ -394,6 +394,10 @@ void BattleScreen::devOpenCommandTent(AppContext& ctx) { openCommandTent(ctx); }
 
 void BattleScreen::devOpenCasualtyReport(AppContext& ctx) { openCasualtyReport(ctx); }
 
+void BattleScreen::devOpenObjectivesReport(AppContext& ctx) {
+    openObjectivesReport(ctx, OverlayTransition::kClose);
+}
+
 void BattleScreen::devOpenEndgameReport(AppContext& ctx) {
     const int total = battleTurnCount(ctx.paths, model_.set.info);
     // A synthetic turn-limit end (no decisive winner) so the grade comes

@@ -34,28 +34,32 @@ namespace {
 // art baked in -- those sprites come from an unpinned atlas, Task 13 flag).
 
 // Left wood panel: the scrollable .FTD text. Outer frame measured off
-// FULL_A.LBM {19,11,388,414}. kTextRect must sit INSIDE the panel's painted
-// inner border rule, not just inside the outer frame. The near-black inner
-// rule was pixel-measured on the LBM decoded at native 640x480 (column/row
-// luminance minima this pass): left x=62, right x=404, top y=30, bottom y=421;
-// the dark-wood text field INTERIOR runs x=64..401, y=32..418.
+// FULL_A.LBM {19,11,388,414}; the painted near-black inner border rule sits at
+// left x=61/63, right x=402/406 in the natively-rendered 640x480 frame
+// (column-luminance minima, re-measured this pass off the port's OWN briefing
+// render, not just the raw .LBM -- the earlier "right x=404" was ~2px off).
 //
-// Horizontal (x=67, w=332): grounded on re/oracle/11-briefing-screen.png,
-// which is an exact 2x of the 640x480 frame (verified: both panel widths and
-// the top rule map with screen_x=(oracle_x+2)/2, screen_y=oracle_y/2). The
-// original's text-left measures to screen x=67 (title AND body-continuation
-// lines), a 5px pad inside the left rule; w=332 mirrors it (67+332=399, 5px
-// inside the right rule) -- balanced margins, so x/w are UNCHANGED.
+// kTextRect is now CODE-EXACT, not eyeballed: the original's briefing text
+// rectangle is the static RECT at DAT_004f2708 (read straight from Cwg2.exe's
+// .data): {left=67, top=35, right=383, bottom=400}. FUN_00449550 passes
+// &DAT_004f2708 to the word-wrap FUN_004d63b0, and FUN_00449340 derives the
+// visible-line count from its height ((bottom-top)/lineHeight) -- so right=383
+// is the literal wrap boundary and bottom-top=365 the visible field height.
 //
-// Top (y): the old y=27 drew the first line ABOVE the top rule (y=30) and the
-// field interior (y=32) -- it overlapped the rule and read as "no top gap"
-// against the oracle (owner playtest, bug 2 "off on the top"). The original's
-// first line measures to screen y=37 (oracle title-top 74 / 2), a 7px pad
-// below the rule / 5px inside the interior; y=37 matches it. h=375 keeps the
-// bottom at 412, still inside the y=418 interior, and leaves the visible-line
-// count / scroll paging (visibleLineCount is h-relative, y-independent)
-// unchanged.
-constexpr Rect kTextRect{67, 37, 332, 375};
+// Width (w = 383-67 = 316): the KEY fix. The original text is LEFT-ALIGNED
+// inside this rect with a DELIBERATE wide right margin -- its wrap boundary
+// (x=383) stops ~19px short of the inner rule (402), NOT mirrored to the ~4px
+// left pad. The old w=332 wrapped to x=399 (hard against the rule), which read
+// as "text runs too close to / past the right rule" (owner playtest, 3x). The
+// margins are intentionally UNbalanced; matching the code rect reproduces it.
+//
+// Top (y=37, not the rect's 35): the rect top is the layout origin, but the
+// original's blitter adds ~2px glyph top-bearing, so the first line renders at
+// screen y=37 in the oracle (title-top 74/2) -- the port's drawText has no
+// such bearing, so y=37 is what matches the rendered oracle (owner: top is
+// good, keep it). h=365 is the code-exact field height (visibleLineCount is
+// h-relative), putting the visible bottom at 402 -- inside the y=418 interior.
+constexpr Rect kTextRect{67, 37, 316, 365};
 
 // Right wood panel: gold nameplate, two commander portraits + names, the
 // .OVW thumbnail, start button. Panel outer frame {429,11,192,414}.

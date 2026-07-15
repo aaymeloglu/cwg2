@@ -317,7 +317,7 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
                       bool digin = false, bool rest = false,
                       std::optional<std::pair<int, int>> attack = std::nullopt, uint32_t rngSeed = 1,
                       bool tent = false, bool casualty = false, bool endgame = false,
-                      int menuBarCol = -2) {
+                      int menuBarCol = -2, bool briefing = false) {
     AppContext ctx;
     ctx.paths = GameDataPaths{root};
 
@@ -434,6 +434,13 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
     if (endgame) {
         if (auto* battle = dynamic_cast<BattleScreen*>(screens.current()))
             battle->devOpenEndgameReport(ctx);
+    }
+    // --briefing: open the objectives-report briefing overlay (same screen +
+    // FULL_A.LBM text box as the pre-battle briefing) so its right margin can
+    // be measured in the settle-frame dump.
+    if (briefing) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current()))
+            battle->devOpenObjectivesReport(ctx);
     }
     // --menubar [col]: -2 = flag absent; -1 = show the bar closed; >=0 = drop
     // that column (Stage 6 Task 14's bar-closed/open/menu-dropped screenshots).
@@ -599,7 +606,7 @@ int main(int argc, char** argv) {
                                      hasFlag(argc, argv, "--rest"), resolveColRowArg(argc, argv, "--attack"),
                                      /*rngSeed=*/1, hasFlag(argc, argv, "--tent"),
                                      hasFlag(argc, argv, "--casualty"), hasFlag(argc, argv, "--endgame"),
-                                     resolveMenuBarArg(argc, argv));
+                                     resolveMenuBarArg(argc, argv), hasFlag(argc, argv, "--briefing"));
         } catch (const std::exception& e) {
             logFatalException(e.what());
             return 1;

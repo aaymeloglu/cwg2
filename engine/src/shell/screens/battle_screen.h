@@ -159,6 +159,10 @@ public:
     void devOpenCommandTent(AppContext& ctx);
     void devOpenCasualtyReport(AppContext& ctx);
     void devOpenEndgameReport(AppContext& ctx);
+    // Opens the objectives-report briefing overlay headlessly (same reuse the
+    // Command Tent uses) so main.cpp's --briefing can dump the BriefingScreen
+    // text box for a right-margin eyeball; kClose returns straight to battle.
+    void devOpenObjectivesReport(AppContext& ctx);
     bool resupplyModalOpen() const { return resupplyModal_ != nullptr; }
     const ResupplyModal* resupplyModal() const { return resupplyModal_.get(); }
     // Drives the open resupply modal's own tier selection then confirms
