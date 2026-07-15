@@ -1580,9 +1580,22 @@ Given both the art source and the sound-selection mechanism are pinned,
 per the plan's contingency — a small implementation task (queue + play the
 same `.SMK` clips via the port's own video path, or a documented deferred-
 art substitute if SMK playback isn't ported this stage) can be scoped
-instead. Whether Andy wants `.SMK` playback IN Stage 6 or deferred (given
-the plan's Task 15 "deferred art" backlog precedent) is a scope call for
-the coordinator, not an RE question.
+instead.
+
+**SCOPE DECISION — DEFERRED TO STAGE 7 (owner, 2026-07-15).** Combat clip
+playback + combat sounds + unit-action SFX are the OPENING PRESENTATION TASK
+of Stage 7, not Stage 6. Everything needed is already pinned, so this is an
+implementation task, not an RE one: the `VIDEO.TXT` clip-selection table
+(spread.md / `video_LoadClipTable`), all 141 `.SMK` clips, and a reusable
+`playSmk` path exist; `audio_PlayCombatVoice`'s unit-class-keyed selection is
+decoded above. The one plumbing gap to close THEN (not now): `AttackResult`
+must carry attacker/defender unit types + terrain + the animation variant so
+the clip/voice can be selected — none of which the current instant-resolution
+combat surfaces. Until Stage 7, Stage 6 presents combat as the modal sequence
+only (retreat notice → leader-replacement modal → aligned result table), which
+is the full TEXTUAL presentation gameplay.md §2 pins; the animation/sound layer
+is the deferred visual half. This supersedes the earlier "scope call pending
+for the coordinator" note — the call is made.
 
 ## For the ai lane (Task 15)
 
@@ -2947,12 +2960,18 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
     `FUN_00467860` UNPORTED, item 5) shown both sides; **Supply** = attacker's
     flat per-attack ammo cost (defender's own supply delta not modeled --
     `UpdateSupplyPools` `param_6` internals unopened, item 4-adjacent). Layout
-    NOTE: `NoticeBox` routes the body through `wrapText`, which COLLAPSES runs of
-    spaces, so the on-screen columns are not pixel-right-aligned -- true
-    alignment awaits a custom modal renderer (like `report_screen`'s
-    `drawRightAligned`); the QUANTITIES are correct regardless. Guard:
-    `battle_screen_test.cpp` "combat-result modal is two-column with BOTH sides'
-    casualties and a small firepower delta".
+    Layout: **RESOLVED (Pass-4 item 3, 2026-07-15).** The modal is now a genuine
+    aligned TABLE (oracle 33): `BattleScreen::buildAttackResultModal` produces a
+    `ModalTable` (headers + label/cell rows + "Leaders Killed" footnote) and
+    `NoticeBox::setTable` right-aligns each numeric cell at a computed x (the
+    `report_screen` `drawRightAligned` idiom), bypassing `wrapText` entirely --
+    so the pixel columns line up under the proportional shell font. The earlier
+    "wrapText collapses spaces" caveat was only half the cause: even verbatim, a
+    proportional font misaligns space-padded cells. `formatAttackResultModal` now
+    renders the SAME table to the byte-identical padded string the guards parse.
+    Guards: `battle_screen_test.cpp` "combat-result modal is two-column ..." plus
+    the new "renders as an aligned ModalTable" case; harness `combat_invariants.h`
+    A4 unchanged (still parses the string form).
 
 **Commit E's own determinism test (`corpus_battle_test.cpp`) is a
 PORT-INTERNAL replayability anchor -- fixed seed in, stable state out,
