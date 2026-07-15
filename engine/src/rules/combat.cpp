@@ -794,7 +794,10 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         const CasualtyResult cas = applyCasualtySeverity(state, defenderIdx, severity, &result.defenderCasualties, 0,
                                                          result.rearAttack, unitTypes, rng);
         if (cas.leaderRolled) result.leadersCasualty++;
-        if (cas.leaderReplaced) result.leadersReplaced++;
+        if (cas.leaderReplaced) {
+            result.leadersReplaced++;
+            result.defenderLeaderReplaced = true;  // forward round -> the DEFENDER's leader (item 4)
+        }
 
         // Intentional deviation: rout/retreat resolution runs INSIDE this
         // per-defender loop (immediately after each defender's own
@@ -883,7 +886,10 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         const CasualtyResult cas = applyCasualtySeverity(state, attackerIdx, severity, &result.attackerCasualties, 0,
                                                          /*rearAttack=*/false, unitTypes, rng);
         if (cas.leaderRolled) result.leadersCasualty++;
-        if (cas.leaderReplaced) result.leadersReplaced++;
+        if (cas.leaderReplaced) {
+            result.leadersReplaced++;
+            result.attackerLeaderReplaced = true;  // return-fire round -> the ATTACKER's leader (item 4)
+        }
     }
 
     BattleUnit& attacker = state.units[size_t(attackerIdx)];

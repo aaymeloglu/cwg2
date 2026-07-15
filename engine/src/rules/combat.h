@@ -377,6 +377,18 @@ struct AttackResult {
     int attackerCasualties = 0;  // return-fire role total (0 when no return-fire round ran)
     int leadersCasualty = 0;     // count of leader-casualty rolls that actually wounded/killed
     int leadersReplaced = 0;     // Commit C: count of those that also forced/triggered a replacement
+    // Pass-4 item 4: which SIDE's leader was replaced this attack, so the battle
+    // screen can queue the correct oracle modal. The wording is side-specific:
+    // the DEFENDER's leader (forward round) uses string_1 entry 14 ("The
+    // defending general received mortal wound, and has been replaced by his
+    // second-in-command.") and the ATTACKER's (return-fire round) entry 15 ("The
+    // attacking general fell to a lucky shot, and was replaced by his aide.") --
+    // gameplay.md §2's own leader-casualty capture. Kept separate from
+    // leadersReplaced (a combined count) precisely because the two rounds pick
+    // different strings; a mere wound with NO replacement (health band 61-100,
+    // combat.md's "no effect, no notice") leaves both false.
+    bool defenderLeaderReplaced = false;
+    bool attackerLeaderReplaced = false;
     bool defenderRetreated = false;
     bool defenderDestroyed = false;
     // "Supply" row -- the dead pipeline's own CR 0xd (`unit.supply -= 1`)
