@@ -67,10 +67,12 @@ constexpr double kEdgeScrollPeriod = 0.15;
 // sprite itself doesn't visually interpolate, only the camera pans through
 // the path). orders.md never pinned the original's own per-step timing
 // (state_ExecuteMoveOrder's per-step recenter has no associated delay/frame
-// count in the traced disassembly) -- this reuses kEdgeScrollPeriod's own
-// value as the "a modest placeholder constant" the plan's own brief allows
-// for this exact gap, rather than inventing an unrelated number.
-constexpr double kMoveStepSeconds = kEdgeScrollPeriod;
+// count in the traced disassembly) -- so this is OWNER-TUNED, not pinned.
+// Playtest pass 4: halved from the original 0.15s kEdgeScrollPeriod
+// placeholder to 0.075s per the owner's "spend half as much time on each hex"
+// note (the hex-by-hex slide felt too slow). TUNED-NOT-PINNED: no
+// disassembled per-step delay exists to match against.
+constexpr double kMoveStepSeconds = 0.075;
 
 std::string sideName(int side) {
     // docs/formats/scf.md "first_player side assignment": 0 = Confederate,
