@@ -447,6 +447,92 @@ TEST_CASE("Task 12: repeat right-click on a stacked hex cycles occupants") {
     CHECK(*s.model().selectedUnit == 0);   // and wraps back to the first
 }
 
+TEST_CASE("Stage 6 BUG 3b: left-click on a friendly unit is INERT -- no move, no "
+          "attack-rejection, no selection change (right-click is the select gesture)",
+          "[battle_screen]") {
+    // Two Confederates at DISTINCT hexes (505 and 507) plus the Union unit. The
+    // owner's report: with unit A selected, left-clicking own unit B misfired --
+    // it fell through to a MOVE onto B and surfaced a "too far"/"can't attack"
+    // rejection. The rule: left-click on your own unit does NOTHING.
+    ScenarioSet set = makeBareMap();
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord confedA;
+    confedA.id = 1;
+    confedA.side = 0;
+    confedA.hexId = 505;  // col 5, row 5
+    confedA.arrivalTurn = 0;
+    confedA.movePoints = 5;
+    confedA.unitTypeId = 9001;
+    confedA.orgNodeId = confedOrg.id;
+    confedA.men = 100;
+    UnitRecord confedB = confedA;
+    confedB.id = 3;
+    confedB.hexId = 507;  // col 5, row 7 -- a SEPARATE friendly unit
+    UnitRecord unionUnit;
+    unionUnit.id = 2;
+    unionUnit.side = 1;
+    unionUnit.hexId = 1010;
+    unionUnit.arrivalTurn = 0;
+    unionUnit.movePoints = 5;
+    unionUnit.unitTypeId = 9001;
+    unionUnit.orgNodeId = unionOrg.id;
+    unionUnit.men = 100;
+
+    // Roster order [A, union, B] -> B is state index 2.
+    set.roster = resolveTestRoster({confedA, unionUnit, confedB}, {confedOrg, unionOrg});
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
+    m.playerSide = 0;
+
+    Harness h;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal; auto-select A (index 0)
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.model().state.units[0].hexId == 505);
+    REQUIRE(s.model().state.units[2].hexId == 507);
+    REQUIRE(s.hud().messageText() == "");  // no stale hint before the click below
+
+    // Left-click B's hex: inert.
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 7);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+
+    CHECK(*s.model().selectedUnit == 0);            // selection UNCHANGED (still A)
+    CHECK(s.model().state.units[0].hexId == 505);   // A did NOT move
+    CHECK(s.model().state.units[0].mp == 5);        // A's MP unspent
+    CHECK(s.undoEmpty());                            // no move order was issued
+    CHECK(s.hud().messageText() == "");             // no attack/move rejection message
+}
+
+TEST_CASE("Stage 6 BUG 3b: left-click on the selected unit's own hex is inert "
+          "(does not move-onto-self, does not reject)", "[battle_screen]") {
+    Harness h;
+    BattleScreen s(makeStackedTestModel());  // units 0 and 2 both at hex 505
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.hud().messageText() == "");
+
+    // Left-click the selected unit's own (stacked, friendly) hex: inert.
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 5);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+
+    CHECK(*s.model().selectedUnit == 0);           // no cycle, no change (right-click cycles)
+    CHECK(s.model().state.units[0].hexId == 505);  // nothing moved
+    CHECK(s.undoEmpty());
+    CHECK(s.hud().messageText() == "");            // no rejection message
+}
+
 TEST_CASE("Task 12: right-click on an empty hex does not clear the selection") {
     Harness h;
     BattleScreen s(makeTestModel());

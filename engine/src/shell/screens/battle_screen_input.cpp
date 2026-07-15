@@ -206,13 +206,20 @@ std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) 
     if (!hex || hex->col < 0 || hex->row < 0) return std::nullopt;
     const int hexId = hex->col * 100 + hex->row;
 
-    // orders.md's gesture grammar: left-click an enemy-occupied hex attacks;
-    // anything else is the move gesture (issueMoveOrder's own inert-on-enemy
-    // citation -- this is where Task 10 wires the branch that citation
-    // pointed at).
+    // Left-click gesture grammar (owner's playtest rule, Stage 6 BUG 3b):
+    //  - enemy-occupied hex   -> ATTACK (issueAttackOrder);
+    //  - FRIENDLY-occupied hex -> INERT -- do nothing. Selecting/switching units
+    //    is RIGHT-click only (handleMapRightClick); left-clicking your own unit
+    //    must NOT attack it and must NOT fall through to issueMoveOrder trying to
+    //    move onto it (that fall-through was the bug -- it surfaced the confusing
+    //    "too far away / can't attack that enemy" rejection);
+    //  - empty hex -> MOVE (issueMoveOrder).
     const std::vector<int>& occupants = model_.state.unitsAt(hexId);
-    if (!occupants.empty() && model_.state.units[size_t(occupants[0])].side != model_.state.currentSide)
-        return issueAttackOrder(hexId);
+    if (!occupants.empty()) {
+        if (model_.state.units[size_t(occupants[0])].side != model_.state.currentSide)
+            return issueAttackOrder(hexId);
+        return std::nullopt;  // own-side unit: inert (right-click is the select gesture)
+    }
 
     issueMoveOrder(hexId);
     return std::nullopt;
