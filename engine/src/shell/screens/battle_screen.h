@@ -22,8 +22,10 @@
 #include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
+#include "gamedata/videotable.h"
 #include "rules/movement.h"
 #include "rules/orders.h"
+#include "rules/presentation.h"
 #include "rules/rng.h"
 #include "rules/turn.h"
 #include "shell/confirm_modal.h"
@@ -119,10 +121,14 @@ public:
     // Sequence drives) rather than a second modal type -- sets
     // `modalQueuePurpose_` to `kAttackResult` so openNextModal's drain tail
     // skips the half-start-only auto-select/recenter step. Public as a test
-    // seam (same rationale as formatAttackResultModal). Combat clip/sound
-    // playback is Stage-7 deferred (combat.md) -- this is the textual
-    // presentation gameplay.md §2 pins.
-    void presentAttackResult(const AttackResult& result);
+    // seam (same rationale as formatAttackResultModal). Sound already played
+    // in finalizeAttack, BEFORE this call (battle_screen_input.cpp's own
+    // citation); Stage 7 Task 9: combat SMK clip playback (playCombatClips)
+    // now runs HERE, first thing, before any modal is queued -- av.md's own
+    // sound-then-clips-then-modal ordering. Takes AppContext now (Task 9:
+    // the clip seam needs it) -- every other call here stayed value-only
+    // before this.
+    void presentAttackResult(AppContext& ctx, const AttackResult& result);
     const Camera* camera() const { return camera_ ? &*camera_ : nullptr; }
     const BattleHud& hud() const { return hud_; }
     // Dev/debug seam (Round-3 Item 3, rail render-debug): lets main.cpp's
@@ -144,9 +150,9 @@ public:
     // presents the result through the SAME modal sequence a real click
     // would -- so main.cpp's --attack flag can screenshot the result modal
     // headlessly, not just assert on the returned AttackResult.
-    AttackResult devIssueAttack(int toCol, int toRow) {
+    AttackResult devIssueAttack(AppContext& ctx, int toCol, int toRow) {
         const AttackResult result = input_.issueAttackOrder(toCol * 100 + toRow);
-        presentAttackResult(result);
+        presentAttackResult(ctx, result);
         return result;
     }
     bool moveAnimating() const { return moveAnim_.has_value(); }
@@ -354,6 +360,25 @@ private:
     // specific event.
     void recenterCameraIfHexOutsideViewport(int hexId);
 
+    // Stage 7 Task 9: the AttackResult -> CombatPresentationInput bridge
+    // (rules/presentation.h's own citation on why this conversion lives in
+    // the shell, not rules/ -- "rules links gamedata only," VIDEO.TXT-domain
+    // bucketing is a shell-layer concern here). Reads model_.state (unit
+    // side/type via result.attacker/defenderIdx, still valid post-resolution
+    // since state.units is never erased) and model_.set.map (hex terrain via
+    // rules::hexAt + gamedata::videoTerrainBucket, Task 9's own RE pin --
+    // mhx.md field 2 / MapHex::u2). `ctx.prefs` (nullable) drives `enabled`;
+    // defaults true when unset (headless/tests), matching the original's own
+    // default-ON toggle (av.md).
+    CombatPresentationInput buildCombatPresentationInput(AppContext& ctx, const AttackResult& result) const;
+    // Builds the clip sequence (buildCombatPresentationInput + rules::
+    // buildCombatPresentation) and plays every kClip step through
+    // ctx.playClip, in queue order. No-op when ctx.playClip is unset
+    // (headless/tests -- the seam's own null-safe contract, screen.h's
+    // citation) -- every call site must still be reachable without a
+    // renderer for the existing headless test suite to stay green.
+    void playCombatClips(AppContext& ctx, const AttackResult& result);
+
     BattleModel model_;
 
     // Built in enter(); all borrowed by renderer_, which must not outlive
@@ -393,6 +418,14 @@ private:
     // weapons_, passed by reference into input_'s constructor the SAME way
     // every other gamedata table member here already is.
     SoundFxTable soundFx_;
+    // Stage 7 Task 9: the combat-clip table (gamedata/videotable.h's own
+    // citation) -- loaded in enter() alongside soundFx_, the same "own
+    // dedicated-parser gamedata table" pattern. variantRng_ is VideoTable's
+    // OWN seam (VariantRng, deliberately NOT rules::Rng -- videotable.h's
+    // own citation on why a clip's cosmetic variant pick must never drain
+    // the replay-relevant gameplay stream), seeded independently of rng_.
+    VideoTable videoTable_;
+    StdVariantRng variantRng_;
     std::optional<Camera> camera_;
     std::optional<MapRenderer> renderer_;
     bool assetsLoaded_ = false;

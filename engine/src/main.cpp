@@ -22,14 +22,17 @@
 #include "battle/battle_model.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
+#include "gamedata/resolve_sibling.h"
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
 #include "platform/sdl_raii.h"
+#include "shell/input_util.h"
 #include "shell/music_player.h"
 #include "shell/prefs.h"
 #include "shell/sfx_player.h"
 #include "shell/screen.h"
 #include "shell/screen_manager.h"
+#include "shell/smk_player.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/briefing_screen.h"
 #include "shell/screens/campaign_select_screen.h"
@@ -393,7 +396,7 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
     // in the settle-frame screenshot too, not just the state mutation).
     if (attack) {
         if (auto* battle = dynamic_cast<BattleScreen*>(screens.current())) {
-            const AttackResult r = battle->devIssueAttack(attack->first, attack->second);
+            const AttackResult r = battle->devIssueAttack(ctx, attack->first, attack->second);
             std::fprintf(stderr, "--attack %d,%d: %s%s%s\n", attack->first, attack->second,
                         r.ok ? "ok" : "rejected", r.reason.empty() ? "" : " -- ", r.reason.c_str());
         }
@@ -674,6 +677,88 @@ int main(int argc, char** argv) {
 
         SfxPlayer sfx(ctx.paths.soundDir());
         ctx.sfx = &sfx;
+
+        // Stage 7 Task 9: the combat-clip playback seam (screen.h's own
+        // AppContext::playClip citation) -- av.md's video_EnterVideoMode/
+        // video_PlaySmkFile/video_ExitVideoMode contract, the smallest
+        // faithful port of it:
+        //   - pause music: stop() before, resume the SAME track (restarted,
+        //     not position-preserving -- MusicPlayer has no pause/seek API,
+        //     and this is a cosmetic combat-clip interruption, not a
+        //     save/load boundary) after.
+        //   - SFX quiet: no explicit stop-all call exists (SfxPlayer's own
+        //     interface is play()/setEnabled(), no "stop every active
+        //     voice"). playSmk blocks the WHOLE app loop for the clip's
+        //     duration (this function's own header citation), so neither
+        //     ctx.music->pump() nor ctx.sfx->pump() runs while it plays --
+        //     already-queued bytes drain from the device and go quiet on
+        //     their own within one refill window (~250ms, music_player.h),
+        //     without this seam needing to invent a new stop-all primitive.
+        //   - palette snapshot/grayscale/bezel-composite: NOT replicated.
+        //     The original paints its video window over a live 8bpp indexed
+        //     framebuffer it must snapshot, grayscale, and restore
+        //     (av.md). This port's playSmk draws the clip straight to the
+        //     SDL renderer via its own true-color streaming texture,
+        //     touching neither ctx.palette nor the IndexedFramebuffer at
+        //     all -- there is nothing to snapshot, and the very next real
+        //     frame (rendered normally once playSmk returns) naturally
+        //     replaces the clip's last frame on screen. Documented
+        //     simplification, not a fidelity gap this draw-over approach
+        //     could close by trying harder.
+        //   - centered at native size (smk_player.h's own nativeSize=true),
+        //     per-clip click-skip (the SAME pollSkip shape IntroScreen uses).
+        //   - missing-file defense: resolveSiblingCaseInsensitive (gamedata/
+        //     resolve_sibling.h, the SAME resolver videotable_test.cpp's own
+        //     corpus test already uses for VIDEO.TXT's mixed-case filenames
+        //     -- reused, not reinvented) throws on no match; caught here and
+        //     treated as a skip, so a bad/absent clip just doesn't play
+        //     rather than crashing or aborting the queue (av.md's corpus
+        //     note: the ORIGINAL abandons the WHOLE remaining queue on a
+        //     resolve failure -- this port's skip-and-continue is a
+        //     deliberate, documented divergence, general robustness rather
+        //     than bug-for-bug parity). A resolved-but-corrupt file is
+        //     playSmk's own {.fileMissing=true} path, handled the same way.
+        ctx.playClip = [&ctx](const std::string& clipFilename) {
+            std::filesystem::path resolved;
+            try {
+                resolved = cwg2::resolveSiblingCaseInsensitive(ctx.paths.videoDir(), clipFilename);
+            } catch (const std::exception& e) {
+                std::fprintf(stderr, "playClip: %s -- skipping\n", e.what());
+                return;
+            }
+
+            std::string wasPlaying;
+            if (ctx.music) {
+                wasPlaying = ctx.music->playing();
+                if (!wasPlaying.empty()) ctx.music->stop();
+            }
+
+            auto pollSkip = [&ctx]() -> bool {
+                bool skip = false;
+                SDL_Event e;
+                while (SDL_PollEvent(&e)) {
+                    switch (e.type) {
+                        case SDL_QUIT:
+                            ctx.quitRequested = true;
+                            skip = true;
+                            break;
+                        case SDL_KEYDOWN:
+                            if (cwg2::isAdvanceKey(e.key.keysym.sym, e.key.repeat)) skip = true;
+                            break;
+                        case SDL_MOUSEBUTTONDOWN:
+                            skip = true;
+                            break;
+                        default:
+                            break;
+                    }
+                }
+                return skip;
+            };
+
+            cwg2::playSmk(resolved, ctx.renderer, pollSkip, /*nativeSize=*/true);
+
+            if (!wasPlaying.empty() && ctx.music) ctx.music->play(wasPlaying);
+        };
 
         // Load persisted options (missing/malformed -> captured defaults); the
         // Options screen edits a copy and writes back here on Confirm.

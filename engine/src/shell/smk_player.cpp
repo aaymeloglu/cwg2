@@ -47,10 +47,20 @@ SDL_Rect letterbox(SDL_Renderer* renderer, int vw, int vh) {
     return SDL_Rect{(ow - dw) / 2, (oh - dh) / 2, dw, dh};
 }
 
+// av.md's combat-clip contract: centered at the clip's OWN size, no scaling
+// at all (not even a "shrink to fit" — the original never shrinks either,
+// every shipped combat clip is far smaller than the play area).
+SDL_Rect centeredNative(SDL_Renderer* renderer, int vw, int vh) {
+    int ow = 0, oh = 0;
+    SDL_RenderGetLogicalSize(renderer, &ow, &oh);
+    if (ow == 0 || oh == 0) SDL_GetRendererOutputSize(renderer, &ow, &oh);
+    return SDL_Rect{(ow - vw) / 2, (oh - vh) / 2, vw, vh};
+}
+
 }  // namespace
 
 SmkPlayResult playSmk(const std::filesystem::path& file, SDL_Renderer* renderer,
-                      std::function<bool()> pollSkip) {
+                      std::function<bool()> pollSkip, bool nativeSize) {
     SmkPlayResult result;
 
     std::unique_ptr<SmkVideo> video;
@@ -75,7 +85,7 @@ SmkPlayResult playSmk(const std::filesystem::path& file, SDL_Renderer* renderer,
         // texture into a dh-tall rect, applying the Smacker Y-doubling that the
         // original honors (INTRO2 stored 400x148, shown 400x296 — without this
         // it renders vertically squished, shellflow.md port bug 1).
-        dst = letterbox(renderer, vw, dh);
+        dst = nativeSize ? centeredNative(renderer, vw, dh) : letterbox(renderer, vw, dh);
         // Letterbox bars come from RenderClear, so pin the clear color to opaque
         // black rather than inheriting whatever the ambient draw color was.
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);

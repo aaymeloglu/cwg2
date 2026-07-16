@@ -19,6 +19,7 @@
 #include "platform/framebuffer.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "shell/prefs.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/command_tent_screen.h"
 #include "shell_test_util.h"
@@ -123,6 +124,18 @@ const std::string kSoundFxText =
     "9001\t0\t0\tInf_Mv_N.wav\tInfantry, movement mode\r\n"
     "9001\t1\t0\tInf_Mv_C.wav\tInfantry, combat mode\r\n";
 
+// VIDEO.TXT (Stage 7 Task 9): BattleScreen::enter() now also loads this
+// unconditionally (gamedata/videotable.h's own citation) -- same "must ship
+// one, or a missing file throws inside enter()'s try block" reasoning
+// kSoundFxText's own citation documents. This fixture's content is inert for
+// every test in this file that doesn't set ctx.playClip -- only the FILE'S
+// PRESENCE matters there. One data row (Confederate, UNITTYPE wildcard 9 --
+// makeSet()'s own units are class 4/HQ per kUnitTypeText below, not worth
+// coupling this fixture to that exact value -- Attacker-fires, Grass) is
+// enough to parse cleanly and to give the clip-playback tests below a real,
+// single-clip match.
+const std::string kVideoText = "1\t0\t9\t0\t0\tTest.smk\r\n";
+
 struct Harness {
     TempDir dir{"battle_screen"};
     AppContext ctx{};
@@ -142,6 +155,7 @@ struct Harness {
         writeTextFile(dir / "SPREAD" / "TRANSFX.TXT", kTransFxText);
         writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);
         writeTextFile(dir / "SPREAD" / "SOUNDFX.TXT", kSoundFxText);
+        writeTextFile(dir / "SPREAD" / "VIDEO.TXT", kVideoText);
         ctx.paths = GameDataPaths{dir.path()};
     }
 };
@@ -941,6 +955,86 @@ TEST_CASE("Stage 6 Task 10 Commit D: a legal attack on an adjacent enemy reduces
     CHECK(s.turnModalOpen());  // presentAttackResult's own result modal (or retreat-notice first)
 }
 
+// Shared setup for the Stage 7 Task 9 clip-playback tests below: the SAME
+// adjacent-attack fixture the Commit D test above uses (Confederate unit 0 at
+// 505 attacks Union unit 1, moved adjacent to 506), factored out since three
+// tests need the identical click-driven attack, differing only in ctx.playClip/
+// ctx.prefs wiring.
+BattleModel makeAdjacentAttackModel() {
+    ScenarioSet set = makeSet();
+    set.roster.units[1].hexId = 506;
+    set.roster.units[0].men = 100;
+    set.roster.units[1].men = 100;
+    std::vector<std::string> raw(35, "0");
+    raw[14] = "8";
+    set.roster.units[0].raw = raw;
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
+    m.playerSide = 0;
+    return m;
+}
+
+TEST_CASE("Stage 7 Task 9: a real attack click plays the bridge-matched combat clip through "
+          "ctx.playClip, before the result modal opens") {
+    Harness h;
+    std::vector<std::string> played;
+    h.ctx.playClip = [&](const std::string& name) { played.push_back(name); };
+
+    BattleScreen s(makeAdjacentAttackModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));  // left click, the adjacent enemy hex
+
+    CHECK(s.model().state.units[1].men < s.model().state.units[1].origMen);  // the attack really resolved
+    // kMelee's own sequence (presentation.cpp buildMelee): Defender-fires (no
+    // row -- kVideoText only has a SIDE=0/Confederate row) -> Attacker-fires
+    // (attackerSide=Confederate, matches) -> HandToHand (no row) -> Charge (no
+    // row, kVideoText's only row is ACTION=0) -- exactly ONE clip queued.
+    REQUIRE(played.size() == 1);
+    CHECK(played[0] == "Test.smk");
+    CHECK(s.turnModalOpen());  // the clip callback returned BEFORE this modal opened (presentAttackResult's own order)
+}
+
+TEST_CASE("Stage 7 Task 9: Prefs::videoClips==false suppresses every clip -- sounds+modal only "
+          "[RE av.md g_VideoClipsEnabled toggle]") {
+    Harness h;
+    Prefs prefs;
+    prefs.videoClips = false;
+    h.ctx.prefs = &prefs;
+    std::vector<std::string> played;
+    h.ctx.playClip = [&](const std::string& name) { played.push_back(name); };
+
+    BattleScreen s(makeAdjacentAttackModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+
+    CHECK(s.model().state.units[1].men < s.model().state.units[1].origMen);  // the attack still resolved
+    CHECK(played.empty());              // no clip -- buildCombatPresentation(enabled=false) queues none
+    CHECK(s.turnModalOpen());           // the modal still opens (toggle only gates clips, not the modal)
+}
+
+TEST_CASE("Stage 7 Task 9: with ctx.playClip unset (headless, every OTHER test in this file), a "
+          "real attack click still resolves and opens the modal -- the seam's own null-safe contract") {
+    Harness h;  // h.ctx.playClip left default-constructed (empty std::function)
+    BattleScreen s(makeAdjacentAttackModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));  // must not crash with playClip unset
+
+    CHECK(s.model().state.units[1].men < s.model().state.units[1].origMen);
+    CHECK(s.turnModalOpen());
+}
+
 TEST_CASE("Stage 6 combat-result modal is two-column with BOTH sides' casualties and a small "
           "firepower delta, not the saturated raw total (bug fix)") {
     // Before the fix the modal was single-column and printed result.firePower
@@ -1082,7 +1176,7 @@ TEST_CASE("Pass-4 item 4: a leader-replacing attack queues the side-specific mor
     defResult.leadersCasualty = 1;
     defResult.leadersReplaced = 1;
     defResult.defenderLeaderReplaced = true;
-    s.presentAttackResult(defResult);
+    s.presentAttackResult(h.ctx, defResult);
     REQUIRE(s.turnModalOpen());
     CHECK(s.arrivalModalMessage() == kDefenderModal);  // leader modal opens first
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss it -> next modal
@@ -1096,7 +1190,7 @@ TEST_CASE("Pass-4 item 4: a leader-replacing attack queues the side-specific mor
     atkResult.leadersCasualty = 1;
     atkResult.leadersReplaced = 1;
     atkResult.attackerLeaderReplaced = true;
-    s.presentAttackResult(atkResult);
+    s.presentAttackResult(h.ctx, atkResult);
     REQUIRE(s.turnModalOpen());
     CHECK(s.arrivalModalMessage() == kAttackerModal);
 
@@ -1104,7 +1198,7 @@ TEST_CASE("Pass-4 item 4: a leader-replacing attack queues the side-specific mor
     AttackResult plainResult;
     plainResult.ok = true;
     plainResult.defenderCasualties = 5;
-    s.presentAttackResult(plainResult);
+    s.presentAttackResult(h.ctx, plainResult);
     REQUIRE(s.turnModalOpen());
     const std::string opened = s.arrivalModalMessage();
     CHECK(opened == BattleScreen::formatAttackResultModal(plainResult));

@@ -12,6 +12,7 @@
 #include "platform/framebuffer.h"
 #include "rules/battle_state.h"
 #include "shell/music_player.h"
+#include "shell/prefs.h"
 #include "shell/screen_manager.h"
 #include "shell/screens/briefing_screen.h"
 #include "shell/screens/command_tent_screen.h"
@@ -85,6 +86,12 @@ std::string sideName(int side) {
 
 BattleScreen::BattleScreen(BattleModel model, uint32_t rngSeed)
     : model_(std::move(model)),
+      // videotable.h's own citation: the clip variant pick is a cosmetic
+      // side channel, deliberately NOT sourced from rng_ (which must stay
+      // replay/lockstep-relevant) -- seeded independently. Declared (and so
+      // constructed) BEFORE rng_ -- listed here in that same order to avoid
+      // a member-init-order warning under this project's zero-warning gate.
+      variantRng_(std::random_device{}()),
       rng_(rngSeed),
       input_(model_, undo_, hud_, unitTypes_, tileInfo_, terrFx_, transFx_, weapons_, soundFx_, camera_, moveAnim_,
              rng_) {}
@@ -515,7 +522,91 @@ void BattleScreen::openNextModal() {
     }
 }
 
-void BattleScreen::presentAttackResult(const AttackResult& result) {
+namespace {
+VideoSide videoSideOf(int side) { return side == 0 ? VideoSide::kConfederate : VideoSide::kUnion; }
+
+// videoUnitTypeBucket's own "no bucket" sentinel reading (videotable.h): an
+// int outside VideoUnitType's domain never matches a VIDEO.TXT row, the same
+// "no match, no clip, no invention" shape a genuinely absent action/terrain
+// combination already has.
+int videoUnitTypeOf(const BattleUnit& u, const SpreadTable& unitTypes) {
+    if (const auto bucket = videoUnitTypeBucket(unitClassOf(u, unitTypes))) return static_cast<int>(*bucket);
+    return -1;
+}
+
+// hexId -> VideoTerrain, via rules::hexAt + Task 9's own RE pin
+// (gamedata::videoTerrainBucket(hex.u2), mhx.md field 2). An unresolved hexId
+// (out of bounds, or the -1 "no such hex" sentinel AttackResult's own fields
+// carry when unpopulated) reads as flags 0 -> kGrass, never a crash.
+VideoTerrain terrainAt(const ScenarioMap& map, int hexId) {
+    const MapHex* hex = hexAt(map, hexId);
+    return videoTerrainBucket(hex ? hex->u2 : 0);
+}
+}  // namespace
+
+CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& ctx,
+                                                                    const AttackResult& result) const {
+    CombatPresentationInput input;
+    input.dispatch = result.dispatch;
+
+    const auto& units = model_.state.units;
+    if (result.attackerIdx >= 0 && size_t(result.attackerIdx) < units.size()) {
+        const BattleUnit& attacker = units[size_t(result.attackerIdx)];
+        input.attackerSide = videoSideOf(attacker.side);
+        input.attackerUnitType = videoUnitTypeOf(attacker, unitTypes_);
+    }
+    if (result.defenderIdx >= 0 && size_t(result.defenderIdx) < units.size()) {
+        const BattleUnit& defender = units[size_t(result.defenderIdx)];
+        input.defenderSide = videoSideOf(defender.side);
+        input.defenderUnitType = videoUnitTypeOf(defender, unitTypes_);
+    }
+
+    input.attackerHexTerrain = terrainAt(model_.set.map, result.attackerHexIdAtStart);
+    input.defenderHexTerrain = terrainAt(model_.set.map, result.defenderHexIdAtStart);
+
+    // presentation.h's own "collapsed to ONE bool per side" citation: this
+    // port's own leader-casualty signal worth presenting is exactly the
+    // FORCED-REPLACEMENT flag the existing text modal already keys off
+    // (Pass-4 item 4) -- a mere wound with no replacement is the documented
+    // "no effect, no notice" band (combat.h's own LeaderHealthBand
+    // citation), so it queues no leaderkilled clip either.
+    input.attackerLeaderKilled = result.attackerLeaderReplaced;
+    input.defenderLeaderKilled = result.defenderLeaderReplaced;
+
+    input.attackerOutcome.kind = result.attackerOutcomeKind;
+    input.attackerOutcome.ownHexTerrain = terrainAt(model_.set.map, result.attackerHexIdAtStart);
+    // retreatHexTerrain stays default: the attacker never retreats in this
+    // port (AttackResult::attackerOutcomeKind's own citation -- no live
+    // attacker-side morale/retreat mechanic exists), so
+    // attackerOutcome.kind is never kRetreat and this field is never read.
+
+    input.defenderOutcome.kind = result.defenderOutcomeKind;
+    input.defenderOutcome.ownHexTerrain = terrainAt(model_.set.map, result.defenderHexIdAtStart);
+    if (result.defenderOutcomeKind == CombatOutcomeKind::kRetreat)
+        input.defenderOutcome.retreatHexTerrain = terrainAt(model_.set.map, result.defenderRetreatHexId);
+
+    // g_VideoClipsEnabled (av.md's `&Video Clips` toggle, default ON) --
+    // Prefs::videoClips is the port's own live-reachable toggle surface (the
+    // Options-screen checkbox, options_screen.cpp's own kVideoClips control;
+    // menu.md's own 0x9c63 item lives on menu_106/107, NOT the live menu 102
+    // this port's MenuBar implements -- av.md's own citation on the two-
+    // writer story already names the Options dialog as writer #2, and #1 is
+    // not on a menu this port has). ctx.prefs is nullable (headless/tests) --
+    // default true there, matching the original's own default-ON init.
+    input.enabled = ctx.prefs ? ctx.prefs->videoClips : true;
+    return input;
+}
+
+void BattleScreen::playCombatClips(AppContext& ctx, const AttackResult& result) {
+    if (!ctx.playClip) return;  // headless/tests -- the seam's own null-safe contract (screen.h)
+    const CombatPresentationInput input = buildCombatPresentationInput(ctx, result);
+    const std::vector<PresentationStep> steps = buildCombatPresentation(input, videoTable_, variantRng_);
+    for (const PresentationStep& step : steps) {
+        if (step.kind == PresentationStepKind::kClip) ctx.playClip(step.clipFilename);
+    }
+}
+
+void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& result) {
     modalQueue_.clear();
     pendingAttackTable_.reset();  // stale-table hardening: the !ok path never sets it below
     modalQueuePurpose_ = ModalQueuePurpose::kAttackResult;
@@ -526,12 +617,22 @@ void BattleScreen::presentAttackResult(const AttackResult& result) {
         // message-strip hint too (hud_.setMapHint), matching the move
         // order's own "silent + hint" rejection posture; the modal is the
         // ADDITIONAL out-of-range feedback gameplay.md's own capture pins.
+        // No clip queue for a rejected attack (av.md: clips only ever queue
+        // inside an ACTIVE attack resolution, g_AttackInProgress's own gate
+        // -- an illegal/rejected attack never reaches the do_the_combat
+        // wrappers at all).
         modalQueue_.push_back(result.reason.empty()
                                   ? "Sir, there is no chance of attacking that enemy at this range."
                                   : result.reason);
         openNextModal();
         return;
     }
+
+    // Stage 7 Task 9: combat SMK clips play HERE -- sound already fired in
+    // finalizeAttack (battle_screen_input.cpp, BEFORE this call), and this
+    // runs before any modal is queued below (av.md's own sound-then-clips-
+    // then-modal ordering, av.md's video-mode contract).
+    playCombatClips(ctx, result);
 
     // Retreat-notice modal BEFORE the result modal (gameplay.md §2's own
     // pinned sequence).
@@ -745,6 +846,9 @@ void BattleScreen::enter(AppContext& ctx) {
         // same way every OTHER ctx-derived dependency here is refreshed.
         soundFx_ = loadSoundFx(ctx.paths.spreadDir() / "SOUNDFX.TXT");
         input_.setSfx(ctx.sfx);
+        // Stage 7 Task 9: the combat-clip table (gamedata/videotable.h),
+        // loaded the same way/place as soundFx_ just above.
+        videoTable_ = loadVideoTable(ctx.paths.spreadDir() / "VIDEO.TXT");
         renderer_.emplace(tiles_, mods_, sprites_, mapBits_, chrome_, unitTypes_);
 
         camera_.emplace(model_.set.map.info.xsize, model_.set.map.info.ysize);
@@ -1063,7 +1167,7 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             return;
         }
         if (camera_ && !e.rightButton && !hudConsumed) {
-            if (const std::optional<AttackResult> atk = input_.handleMapLeftClick(e.x, e.y)) presentAttackResult(*atk);
+            if (const std::optional<AttackResult> atk = input_.handleMapLeftClick(e.x, e.y)) presentAttackResult(ctx, *atk);
         }
         return;
     }
