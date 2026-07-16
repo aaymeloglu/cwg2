@@ -733,27 +733,10 @@ int main(int argc, char** argv) {
                 if (!wasPlaying.empty()) ctx.music->stop();
             }
 
-            auto pollSkip = [&ctx]() -> bool {
-                bool skip = false;
-                SDL_Event e;
-                while (SDL_PollEvent(&e)) {
-                    switch (e.type) {
-                        case SDL_QUIT:
-                            ctx.quitRequested = true;
-                            skip = true;
-                            break;
-                        case SDL_KEYDOWN:
-                            if (cwg2::isAdvanceKey(e.key.keysym.sym, e.key.repeat)) skip = true;
-                            break;
-                        case SDL_MOUSEBUTTONDOWN:
-                            skip = true;
-                            break;
-                        default:
-                            break;
-                    }
-                }
-                return skip;
-            };
+            // Shared with IntroScreen's own movie skip-poll (input_util.h's
+            // pollSkipEvents, Stage 7 Task 10 DRY fold -- this lambda used to
+            // duplicate that one byte-for-byte).
+            auto pollSkip = [&ctx]() -> bool { return cwg2::pollSkipEvents(ctx.quitRequested); };
 
             cwg2::playSmk(resolved, ctx.renderer, pollSkip, /*nativeSize=*/true);
 

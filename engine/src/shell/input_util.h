@@ -13,4 +13,15 @@ namespace cwg2 {
 // predicate is unit-testable as pure logic.
 bool isAdvanceKey(int sdlKeycode, bool isRepeat);
 
+// Drains SDL's event queue for one poll (the app loop is paused while a movie
+// blocks -- video_PlaySmkFile's own private-pump contract, av.md): a genuine
+// advance keydown (isAdvanceKey) or a mouse-button press counts as a skip; a
+// window close sets `quitRequested` AND counts as a skip (aborts the clip
+// rather than leaving it playing under a closing window). Byte-identical
+// logic previously duplicated between IntroScreen::update's own pollSkip
+// lambda and main()'s ctx.playClip pollSkip lambda (Stage 7 Task 10 DRY
+// fold) -- both call sites now call this instead. Declared SDL-free (matches
+// isAdvanceKey's own header contract above); the .cpp includes <SDL.h>.
+bool pollSkipEvents(bool& quitRequested);
+
 }  // namespace cwg2

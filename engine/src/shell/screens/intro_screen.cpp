@@ -14,30 +14,11 @@ void IntroScreen::update(AppContext& ctx, double /*dtSeconds*/) {
 
     // pollSkip drains SDL's event queue directly (the app loop is paused while a
     // movie blocks): a keydown or mouse-button press skips the current movie;
-    // a window close quits the app and aborts the rest of the sequence.
-    auto pollSkip = [&ctx]() -> bool {
-        bool skip = false;
-        SDL_Event e;
-        while (SDL_PollEvent(&e)) {
-            switch (e.type) {
-                case SDL_QUIT:
-                    ctx.quitRequested = true;
-                    skip = true;
-                    break;
-                case SDL_KEYDOWN:
-                    // A bare modifier or auto-repeat is not a real skip — a
-                    // ⌘⇧4 screenshot chord must not cut the movie (input_util).
-                    if (isAdvanceKey(e.key.keysym.sym, e.key.repeat)) skip = true;
-                    break;
-                case SDL_MOUSEBUTTONDOWN:
-                    skip = true;
-                    break;
-                default:
-                    break;
-            }
-        }
-        return skip;
-    };
+    // a window close quits the app and aborts the rest of the sequence. Shared
+    // with main()'s own combat/endgame-clip skip-poll (input_util.h's
+    // pollSkipEvents, Stage 7 Task 10 DRY fold -- this lambda used to
+    // duplicate that one byte-for-byte).
+    auto pollSkip = [&ctx]() -> bool { return pollSkipEvents(ctx.quitRequested); };
 
     // Two intro movies (main_RunIntro 004311d0 / av.md 004f10ec
     // "intro1.smk"/"intro2.smk"; disk names uppercase). Play back-to-back, but
