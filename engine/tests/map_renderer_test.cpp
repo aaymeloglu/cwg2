@@ -124,8 +124,12 @@ std::vector<std::string> makeRaw(int attachedOrgId = 99999, int dugIn = 0) {
     return raw;
 }
 
+// movePoints defaults >0 so an at-rest friendly unit draws its blue outline
+// (Item 1: the blue at-rest outline gates on mp > 0 — a unit at battle start
+// has a full MP pool, so a positive default is the realistic baseline; only
+// the mp==0 "spent its movement" tests set it to 0 explicitly).
 UnitRecord makeUnit(int id, int side, int col, int row, int unitTypeId, int men = 50, int origMen = 50,
-                    int attachedOrgId = 99999, int dugIn = 0) {
+                    int attachedOrgId = 99999, int dugIn = 0, int movePoints = 50) {
     UnitRecord u;
     u.id = id;
     u.side = side;
@@ -134,6 +138,7 @@ UnitRecord makeUnit(int id, int side, int col, int row, int unitTypeId, int men 
     u.unitTypeId = unitTypeId;
     u.men = men;
     u.origMen = origMen;
+    u.movePoints = movePoints;
     u.raw = makeRaw(attachedOrgId, dugIn);
     return u;
 }
@@ -564,6 +569,49 @@ TEST_CASE("renderUnits: hex outlines — blue at-rest friendly, white selected f
     const ScreenXY p21 = hexToScreen(cam, 2, 1);
     REQUIRE(fb2.pixel(p12.x + 2, p12.y + 2) == 3);
     REQUIRE(fb2.pixel(p21.x + 2, p21.y + 2) == 0);
+}
+
+TEST_CASE("renderUnits: the blue at-rest outline only draws for a friendly unit with movement left") {
+    // Item 1 (owner playtest): "units without movement shouldn't have a blue
+    // box around them." render_DrawUnitOutline (004b9990:19) gates the blue
+    // (unselected) outline on mp > 0 (`unk_0x9c+4`), while the white (selected)
+    // outline is unconditional. See map_renderer.cpp's drawOccupant() citation.
+    IndexedImage chromeSheet = blankSheet(640, 480);
+    chromeSheet.pixels[2 * 640 + 2] = 1;   // outline(kBlueAtRest), local(2,2) -- cell 0, pitch 71
+    chromeSheet.pixels[2 * 640 + 73] = 2;  // outline(kWhiteSelected), local(2,2) -- cell 1: 71+2
+    UnitChromeSet chrome = UnitChromeSet::forTestOutline(std::move(chromeSheet));
+    UnitSpriteSet sprites = blankUnitSprites();
+    MapBitsSet mapBits = blankMapBits();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    ScenarioSet set = makeRosterSet({
+        // idx0: friendly, at rest, NO movement left -> must NOT get a blue box.
+        makeUnit(1, /*side=*/0, 1, 0, /*unitTypeId=*/1, 50, 50, 99999, 0, /*movePoints=*/0),
+        // idx1: friendly, at rest, HAS movement left -> blue box (the control).
+        makeUnit(2, /*side=*/0, 1, 1, /*unitTypeId=*/1, 50, 50, 99999, 0, /*movePoints=*/12),
+        // idx2: friendly, SELECTED, NO movement left -> white box draws anyway
+        // (the selected outline is unconditional, mp-independent).
+        makeUnit(3, /*side=*/0, 1, 2, /*unitTypeId=*/1, 50, 50, 99999, 0, /*movePoints=*/0),
+    });
+    BattleModel model{std::move(set)};
+    model.night = false;
+    model.selectedUnit = 2;  // idx2
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY p10 = hexToScreen(cam, 1, 0);
+    const ScreenXY p11 = hexToScreen(cam, 1, 1);
+    const ScreenXY p12 = hexToScreen(cam, 1, 2);
+    REQUIRE(fb.pixel(p10.x + 2, p10.y + 2) == 0);  // mp==0 at-rest -> no blue box
+    REQUIRE(fb.pixel(p11.x + 2, p11.y + 2) == 1);  // mp>0 at-rest -> blue box
+    REQUIRE(fb.pixel(p12.x + 2, p12.y + 2) == 2);  // selected -> white box despite mp==0
 }
 
 TEST_CASE("renderUnits: a selected unit with an attached org draws the SAME plain org marker, not a giant selected variant") {

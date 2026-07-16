@@ -571,12 +571,30 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     // human's originally-picked army -- during Union's half a Confederate
     // unit reads as the enemy for outline purposes even if the human picked
     // Confederate at select.
+    //
+    // BLUE at-rest = a HAS-MOVEMENT-REMAINING indicator (pass-5 Item 1, owner:
+    // "units without movement shouldn't have a blue box"). PINNED in
+    // render_DrawUnitOutline (004b9990:19): the draw is gated on
+    // `cVar1 == -1 || 0 < *(unit.unk_0x9c + 4)` — cVar1 is -1 only for the
+    // SELECTED unit (the white outline, drawn unconditionally), while the
+    // unselected (blue, -4) outline additionally requires `unk_0x9c+4 > 0`.
+    // `unk_0x9c` aliases the roster record base (unitgfx.md gap 2: the facing
+    // pair `unk_0x9c+0x14` == absolute +0xb0 == formation fixes the base at
+    // 0x9c), so `unk_0x9c+4` == absolute +0xa0 == movePoints == `bu.mp` (the
+    // current MP pool, battle_state.h). So: selected friendly -> white always;
+    // unselected friendly -> blue ONLY while it can still move (mp > 0); a unit
+    // that spent all its MP (moved out, or attacked -- pass-5 zeroes MP on
+    // attack) loses its blue box, matching the owner. Red selected-enemy is the
+    // separate render_RedrawHexUnits path, unchanged.
     std::optional<UnitChromeSet::Outline> outlineKind;
-    if (bu.side == model.state.currentSide)
-        outlineKind =
-            selected ? UnitChromeSet::Outline::kWhiteSelected : UnitChromeSet::Outline::kBlueAtRest;
-    else if (selected)
+    if (bu.side == model.state.currentSide) {
+        if (selected)
+            outlineKind = UnitChromeSet::Outline::kWhiteSelected;
+        else if (bu.mp > 0)
+            outlineKind = UnitChromeSet::Outline::kBlueAtRest;
+    } else if (selected) {
         outlineKind = UnitChromeSet::Outline::kRedSelectedEnemy;
+    }
     if (outlineKind) {
         if (const auto o = chrome_->outline(*outlineKind)) blit(fb, *o, pos.x, pos.y);
     }
