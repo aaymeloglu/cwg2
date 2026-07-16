@@ -27,6 +27,7 @@
 #include "platform/sdl_raii.h"
 #include "shell/music_player.h"
 #include "shell/prefs.h"
+#include "shell/sfx_player.h"
 #include "shell/screen.h"
 #include "shell/screen_manager.h"
 #include "shell/screens/battle_screen.h"
@@ -57,6 +58,7 @@ using cwg2::OrderResult;
 using cwg2::ScenarioSet;
 using cwg2::Screen;
 using cwg2::ScreenManager;
+using cwg2::SfxPlayer;
 using cwg2::SpriteCursor;
 using cwg2::UiEvent;
 using cwg2::UiKey;
@@ -670,6 +672,9 @@ int main(int argc, char** argv) {
         MusicPlayer music(ctx.paths.musicDir());
         ctx.music = &music;
 
+        SfxPlayer sfx(ctx.paths.soundDir());
+        ctx.sfx = &sfx;
+
         // Load persisted options (missing/malformed -> captured defaults); the
         // Options screen edits a copy and writes back here on Confirm.
         cwg2::Prefs prefs = cwg2::Prefs::load(cwg2::Prefs::defaultPath());
@@ -849,6 +854,7 @@ int main(int argc, char** argv) {
             SDL_RenderPresent(renderer.get());
 
             music.pump();
+            sfx.pump();
         }
         return 0;
     } catch (const std::exception& e) {

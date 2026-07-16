@@ -23,6 +23,7 @@ namespace cwg2 {
 
 class ScreenManager;
 class MusicPlayer;
+class SfxPlayer;
 struct Prefs;  // Task 20
 
 // Everything a screen may touch. Owned by main(); screens borrow (raw pointers/
@@ -40,6 +41,7 @@ struct AppContext {
     std::unique_ptr<FontAtlas> smallFont;
     ScreenManager* screens = nullptr;
     MusicPlayer* music = nullptr;
+    SfxPlayer* sfx = nullptr;  // Stage 7 Task 4; no callers until Task 6 wires them
     Prefs* prefs = nullptr;  // Task 20; nullptr until then
     // Where OptionsScreen::confirm writes prefs. main() sets it to
     // Prefs::defaultPath(); tests point it at a temp file so a Confirm never
