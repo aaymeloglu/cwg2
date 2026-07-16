@@ -217,6 +217,45 @@ std::optional<BattleScreenInput::RestModalRequest> BattleScreenInput::prepareRes
     return RestModalRequest{model_.state.supplyPool[size_t(unit.side)], ladder};
 }
 
+AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId) {
+    const AttackResult result = resolveAttack(model_.state, unitIdx, toHexId, unitTypes_, weapons_, terrFx_,
+                                              transFx_, tileInfo_, model_.set.map, rng_, &undo_);
+    if (result.ok) {
+        hud_.setUndoEnabled(!undo_.empty());  // resolveAttack CLEARS undo_ on success (gameplay.md §5)
+        recomputeMoveRange();  // the attacker's MP/fired state changed -- shading follows
+    }
+    return result;
+}
+
+std::optional<int> BattleScreenInput::selectApproachHex(int unitIdx, int targetHexId, int weaponRange) const {
+    if (!moveRange_) return std::nullopt;
+    const int selHex = model_.state.units[size_t(unitIdx)].hexId;
+    std::optional<int> best;
+    int bestCost = 0;
+    for (const auto& [h, cost] : *moveRange_) {
+        if (h == selHex) continue;  // the current hex is already known out of reach (caller's branch)
+        if (!withinWeaponReach(h, targetHexId, weaponRange)) continue;
+        // Nearest-by-path-cost firing position, ties broken by lowest hexId for
+        // determinism. FLAGGED DIVERGENCE from the pin: 00416c10:106 takes the
+        // PENULTIMATE hex of state_ComputeMovePath's single path to the target
+        // (`aiStack_4b8[local_580]` = path[numSteps-2], the last hex before the
+        // enemy-occupied target). This port cannot path ONTO the enemy hex --
+        // computeMovePath/legalMoves hard-block enemy-occupied destinations
+        // (movement.h) -- so it cannot read that exact penultimate hex; it picks
+        // instead the cheapest-to-reach hex that is itself within weapon reach of
+        // the target (the SAME firing position the pass-4 shading already treats as
+        // attackable). For the common melee/short-range case the cheapest such hex
+        // coincides with the pathfinder's penultimate step; a future pass wanting
+        // byte-exact parity would need a computeMovePath variant that paths to an
+        // adjacency OF the target rather than the target itself.
+        if (!best || cost < bestCost || (cost == bestCost && h < *best)) {
+            best = h;
+            bestCost = cost;
+        }
+    }
+    return best;
+}
+
 AttackResult BattleScreenInput::issueAttackOrder(int toHexId) {
     if (!model_.selectedUnit) return {};
     const int unitIdx = *model_.selectedUnit;
@@ -226,16 +265,60 @@ AttackResult BattleScreenInput::issueAttackOrder(int toHexId) {
     // citations).
     if (sel.side != model_.state.currentSide) return {};
 
-    const AttackResult result = resolveAttack(model_.state, unitIdx, toHexId, unitTypes_, weapons_, terrFx_,
-                                              transFx_, tileInfo_, model_.set.map, rng_, &undo_);
+    // MOVE-AND-ATTACK in one click (Stage 6 playtest pass 5 item 2,
+    // input_HandleAttackClick 00416c10:103-153). When the target is NOT within
+    // weapon reach of the unit's CURRENT hex but the unit can MOVE to a firing
+    // position and attack this turn, the original's single attack click does BOTH:
+    // after combat_DrlCanWeAttack passes (iVar3==0, :102) it MOVES the unit to the
+    // approach hex (:103-127), auto-reforms (:128-153), then submits the attack
+    // (:154+) -- the whole thing budgeted against MP by FUN_00491760. Orchestrated
+    // here in the INPUT layer, composing the existing rules calls (executeMove via
+    // issueMoveOrder, then resolveAttack) exactly as the original's handler composes
+    // input_BuildMoveCommand + input_BuildAttackCommand -- so rules::resolveAttack
+    // stays pure (no move buried inside it). Gated to the case that actually needs
+    // it: an enemy target out of current reach, with the whole-set attack gates open
+    // (moving can't rescue a unit that has already fired or is out of supply -- those
+    // fall straight through to resolveAttack's canonical rejection below).
+    const int range = weaponIntCol(sel, weapons_, "Range", 0);
+    const std::vector<int>& occupants = model_.state.unitsAt(toHexId);
+    const bool enemyTarget =
+        !occupants.empty() && model_.state.units[size_t(occupants[0])].side != model_.state.currentSide;
+    if (enemyTarget && !sel.fired && sel.supply > 0 && !withinWeaponReach(sel.hexId, toHexId, range)) {
+        if (const std::optional<int> approach = selectApproachHex(unitIdx, toHexId, range)) {
+            // issueMoveOrder charges the move MP, clears dug-in, starts the walk
+            // animation (moveAnim_), and pushes the move onto undo_.
+            const OrderResult moved = issueMoveOrder(*approach);
+            if (moved.ok) {
+                const AttackResult atk = finalizeAttack(unitIdx, toHexId);
+                if (!atk.ok) {
+                    // The reform/attack was unaffordable from the approach hex.
+                    // 00416c10 budgets move+form+attack TOGETHER and only commits
+                    // the move once the whole thing fits; this port commits the move
+                    // then rolls it back on an unaffordable attack, leaving the click
+                    // a true no-op (the "no state change" the pass-5 brief requires).
+                    // resolveAttack rejects BEFORE it clears undo_ (canAttackHex /
+                    // prepareAttackFormation run first, combat.cpp), so the move's
+                    // undo entry is still on the stack to pop.
+                    undo_.undoLast(model_.state);
+                    moveAnim_.reset();
+                    hud_.setUndoEnabled(!undo_.empty());
+                    recomputeMoveRange();
+                    hud_.setMapHint(atk.reason.empty()
+                                        ? "Sir, there is no chance of attacking that enemy at this range."
+                                        : atk.reason);
+                }
+                return atk;
+            }
+        }
+    }
+
+    // Direct attack (already in reach) OR no reachable firing position: resolve /
+    // reject from the current hex.
+    const AttackResult result = finalizeAttack(unitIdx, toHexId);
     if (!result.ok) {
         hud_.setMapHint(result.reason.empty() ? "Sir, there is no chance of attacking that enemy at this range."
                                               : result.reason);
-        return result;
     }
-
-    hud_.setUndoEnabled(!undo_.empty());  // resolveAttack CLEARS undo_ on success (gameplay.md §5)
-    recomputeMoveRange();  // the attacker's MP/fired state changed -- shading follows
     return result;
 }
 

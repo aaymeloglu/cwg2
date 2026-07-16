@@ -220,6 +220,19 @@ private:
     std::optional<MoveAnimation>& moveAnim_;
     Rng& rng_;
 
+    // resolveAttack + the on-success bookkeeping (undo button, shading), shared
+    // by issueAttackOrder's direct and move-and-attack paths. Does NOT set the
+    // rejection map hint (callers do, so the move-and-attack path can roll back
+    // first) -- returns the raw AttackResult.
+    AttackResult finalizeAttack(int unitIdx, int toHexId);
+
+    // The approach hex for a move-and-attack (Stage 6 pass 5 item 2): the
+    // cheapest-to-reach hex in moveRange_ that is itself within `weaponRange` of
+    // `targetHexId` (a firing position the unit can move to this turn). nullopt if
+    // none is reachable. See the .cpp for the flagged divergence from the pin's
+    // exact penultimate-of-path choice (00416c10:106).
+    std::optional<int> selectApproachHex(int unitIdx, int targetHexId, int weaponRange) const;
+
     std::optional<std::unordered_map<int, int>> moveRange_;
     std::optional<std::unordered_set<int>> attackRange_;
 };

@@ -686,6 +686,129 @@ TEST_CASE("Stage 6 pass 4: attackable-shading reflects MOVE-AND-ATTACK reachabil
     CHECK(atk2->empty());  // fired -> every enemy SHADED
 }
 
+// Shared fixture for the move-and-attack (pass 5 item 2) cases: Confed A at 505
+// (melee, class-4 infantry that CAN reform), enemy E two hexes away at 507 --
+// out of current reach, but reachable by stepping to 506 (adjacent to 507) and
+// attacking. `moveP` sets A's MP so a caller can make the reform affordable or
+// not.
+static ScenarioSet makeMoveAndAttackSet(int moveP) {
+    ScenarioSet set = makeBareMap();
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord confedA;
+    confedA.id = 1;
+    confedA.side = 0;
+    confedA.hexId = 505;  // col 5, row 5
+    confedA.arrivalTurn = 0;
+    confedA.movePoints = moveP;
+    confedA.unitTypeId = 9001;
+    confedA.orgNodeId = confedOrg.id;
+    confedA.weaponId = 501;  // no "Range" column -> Range 0 (melee)
+    confedA.men = 100;
+    confedA.origMen = 100;
+
+    UnitRecord enemyE;
+    enemyE.id = 2;
+    enemyE.side = 1;
+    enemyE.hexId = 507;  // 2 hexes from A -- move-and-attack reachable via 506
+    enemyE.arrivalTurn = 0;
+    enemyE.movePoints = 5;
+    enemyE.unitTypeId = 9001;
+    enemyE.orgNodeId = unionOrg.id;
+    enemyE.weaponId = 501;
+    enemyE.men = 100;
+    enemyE.origMen = 100;
+
+    set.roster = resolveTestRoster({confedA, enemyE}, {confedOrg, unionOrg});
+    set.placement = buildPlacement(set.roster.units);
+    return set;
+}
+
+TEST_CASE("Stage 6 pass 5 item 2: attack-clicking a DISTANT reachable enemy moves the unit "
+          "adjacent and attacks in one click (move-and-attack)", "[battle_screen]") {
+    Harness h;
+    BattleScreen s(BattleModel(makeMoveAndAttackSet(/*moveP=*/5)));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
+    s.modelForTest().state.units[0].supply = 8;        // canAttackHex's supply gate
+    REQUIRE(s.devSelectHex(505));                       // select A, recompute shading
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.model().state.units[0].hexId == 505);
+    REQUIRE(s.model().state.units[1].men == 100);
+
+    // Left-click enemy E's distant hex (507 = col 5, row 7).
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 7);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+
+    // The unit walked to the approach hex (506, adjacent to 507), reformed, and
+    // fought -- all in the one click.
+    CHECK(s.model().state.units[0].hexId == 506);            // moved adjacent to the target
+    CHECK(s.model().state.units[1].men < 100);               // and the attack landed
+    CHECK(s.model().state.units[0].fired);                   // the attack marked fired
+    CHECK(s.model().state.units[0].mp == 0);                 // attacking ends the turn (item 3)
+    CHECK(s.moveAnimating());                                // the walk animation was started (item 2 step 3)
+    CHECK(s.turnModalOpen());                                // presentAttackResult's own result modal
+}
+
+TEST_CASE("Stage 6 pass 5 item 2: a move-and-attack whose reform is UNAFFORDABLE rejects with "
+          "NO state change (the whole gesture rolls back)", "[battle_screen]") {
+    // A has just 2 MP: enough to step to the approach hex 506 (Move=1) but NOT
+    // enough left for the Form=3 reform the attack then needs -- so 00416c10's
+    // move+form+attack budget doesn't fit and the click must be a no-op. The port
+    // commits the move then rolls it back on the unaffordable attack.
+    Harness h;
+    BattleScreen s(BattleModel(makeMoveAndAttackSet(/*moveP=*/2)));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.modelForTest().state.units[0].supply = 8;
+    REQUIRE(s.devSelectHex(505));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 7);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+
+    // Everything is exactly as it was before the click.
+    CHECK(s.model().state.units[0].hexId == 505);            // did NOT move
+    CHECK(s.model().state.units[0].mp == 2);                 // MP unspent
+    CHECK(s.model().state.units[0].formation == 0);          // did NOT reform
+    CHECK_FALSE(s.model().state.units[0].fired);             // did NOT fire
+    CHECK(s.model().state.units[1].men == 100);              // the enemy is untouched
+    CHECK_FALSE(s.moveAnimating());                          // the aborted walk animation was cleared
+    CHECK(s.turnModalOpen());                                // the "no chance..." rejection modal shows
+}
+
+TEST_CASE("Stage 6 pass 5 item 2: attack-clicking an ALREADY-adjacent enemy does NOT move the unit "
+          "(direct attack, no move-and-attack)", "[battle_screen]") {
+    // Same fixture but the enemy starts adjacent (506): the current hex is already
+    // a firing position, so the move-and-attack branch must NOT engage.
+    ScenarioSet set = makeMoveAndAttackSet(/*moveP=*/5);
+    set.roster.units[1].hexId = 506;  // adjacent to A at 505
+    set.placement = buildPlacement(set.roster.units);
+    Harness h;
+    BattleScreen s(BattleModel(std::move(set)));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.modelForTest().state.units[0].supply = 8;
+    REQUIRE(s.devSelectHex(505));
+
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);  // 506 = col 5, row 6
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+
+    CHECK(s.model().state.units[0].hexId == 505);   // never moved -- attacked in place
+    CHECK_FALSE(s.moveAnimating());                 // no walk animation for a direct attack
+    CHECK(s.model().state.units[1].men < 100);      // the attack still landed
+    CHECK(s.model().state.units[0].fired);
+}
+
 TEST_CASE("Task 12: right-click on an empty hex does not clear the selection") {
     Harness h;
     BattleScreen s(makeTestModel());
