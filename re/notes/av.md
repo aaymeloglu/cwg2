@@ -409,6 +409,18 @@ attacker (VIDEO.TXT's own comment: *"Arty Duel = attacker fires, defender
 eats a shell, then defender fires (if he returned fire), then original
 attacker eats a shell"*).
 
+**`Eat arty shell` (ACTION=4) is DEAD data binary-wide (Stage 7 Task 8
+review adjudication, 2026-07-16).** The narrative comment above reads as if
+a separate eat-shell clip family plays in duels; it does not. Every
+`video_QueueCombatClip` call site across all seven live wrapper/coda
+functions was enumerated (decompile + objdump immediate-arg cross-check):
+only actions 0,1,2,3,5,6,7,8,9 are ever queued — **no call site anywhere
+passes ACTION=4**. VIDEO.TXT's ACTION=4 rows (incl. rows 276–278) are dead
+data, and the comment's "eats a shell" phrasing is flavor gloss for what
+the reused `Attacker-fires` clip visually depicts in a duel. The
+per-wrapper call-site table above is the authority; the port's sequence
+builder correctly emits no eat-shell steps.
+
 **Unreconciled asymmetry (flagged, not resolved this pass)**: `0048aba0`'s
 own first `Attacker-fires` call passes `g_ComboDefenderHex` (`e70`) where the
 other three wrappers all pass `g_ComboAttackerHex` (`e74`) for the identical
@@ -539,13 +551,14 @@ all-uppercase):
   Scanning each row's actual field count fixes it.)
 - **1 referenced file is genuinely missing from the corpus**: `Us_eg_2o.smk`
   (rows 276–278, SIDE=union UNITTYPE=specialist ACTION=`Eat arty shell`,
-  all 3 TERRAIN buckets) — only `US_EG_1O.SMK` ships. If the random variant
-  pick (`rng_RandCrt() % 2`) ever selects slot 2 for this row,
-  `loader_ResolveDataFile` fails and `video_PlayQueuedClips` **abandons the
-  rest of the queue** per the gating behavior above. A real, citable
-  shipped-content gap; Task 8/9 should either drop the dead slot or make the
-  port's resolver tolerate a missing clip by skipping it rather than
-  aborting the sequence.
+  all 3 TERRAIN buckets) — only `US_EG_1O.SMK` ships. **De-fanged (Stage 7
+  Task 8 review): those rows are ACTION=4, which no live call site ever
+  queues (see the dead-data note above), so the missing file is UNREACHABLE
+  in the shipped original** — the `video_PlayQueuedClips`
+  abandon-remaining-queue behavior can't trigger through this row in
+  practice. Still a citable shipped-content gap, and the port's
+  skip-bad-clip-and-continue defense (Task 8's builder + Task 9's resolver)
+  stands as general robustness rather than a bug-for-bug necessity.
 - **3 files on disk are never referenced by any VIDEO.TXT row**: `intro1.smk`/
   `intro2.smk` (correctly out of scope — those are the title-sequence clips,
   played by `main_RunIntro`/`video_PlaySmkByName` directly, not through the
