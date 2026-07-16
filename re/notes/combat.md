@@ -3132,6 +3132,20 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
     the new "renders as an aligned ModalTable" case; harness `combat_invariants.h`
     A4 unchanged (still parses the string form).
 
+14. **Attacker-retreat resolver quirk NOT replicated (Stage 7 Task 9 review
+    adjudication, 2026-07-16; low priority, oracle-checkable).** The original
+    resolves the ATTACKER's rout/retreat (ranged-mutual only, item 7) via
+    `FUN_00498990` — its own 6-immediate-neighbor fixed-compass search — and
+    on total local blockage UPGRADES a retreat outcome to critical(2) before
+    delegating to `FUN_00497760`'s broader legal-path check. The port reuses
+    its single `resolveRetreatOrDestroy` for both sides (documented at
+    `combat.h`). Reviewer ruling: survive-or-destroy verdicts converge in the
+    overwhelming majority of cases; the divergence is confined to
+    locally-crowded artillery duels where the INTERMEDIATE classification
+    (and thus which video clip plays, Rout vs Retreat) can differ. Oracle
+    check if ever cheap: crowded-battlefield artillery duel — does the
+    original show Rout where the port shows Retreat?
+
 **Commit E's own determinism test (`corpus_battle_test.cpp`) is a
 PORT-INTERNAL replayability anchor -- fixed seed in, stable state out,
 genuinely valuable for catching Tasks 11-15's own regressions -- NOT an
