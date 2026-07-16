@@ -361,6 +361,42 @@ TEST_CASE("AI-played half preserves all combat/movement invariants [INV]") {
 
 ---
 
+## Quality fold ledger (durable next-touch record — Task 16's self-audit greps this)
+
+Accumulated fold-into-next-touch items from Tasks 4-10's quality reviews,
+reconciled to actual file:line (M2 close, 2026-07-16). Each fires on the
+NEXT task that touches the named file; none blocks a PR on its own.
+
+1. `engine/src/rules/combat.cpp` — the defender-side rout/retreat resolution
+   block (~:933-949) and the attacker-side kRangedMutual mirror (~:1056-1069)
+   are a near-verbatim 15-line orchestration dup (routCheck → retreatCheck →
+   resolveRetreatOrDestroy → outcome-kind mapping). Fold: a shared
+   `resolveMoraleOutcome(state, unitIdx, opponentIdx, awayFromHex, ...)`
+   helper; both call sites are mutation-tooth covered, so behavior-neutral.
+2. `engine/src/shell/screens/battle_screen.h` — `endgameSmkName` is a pure
+   (side, BattleGrade) → filename mapping placed on BattleScreen, against the
+   Task 8 precedent (pure presentation mappings live in rules/presentation.h,
+   gamedata-only deps). Fold BEFORE Stage 8's campaign flow consumes it: move
+   beside buildCombatPresentation (or beside BattleGrade in rules/turn.h).
+3. `engine/src/shell/sfx_player.cpp` (~:150 in the pump) — reimplements
+   `MusicPlayer::chunkSpan`'s span arithmetic inline. Fold on next touch of
+   either audio player: lift chunkSpan to a shared free function (not a
+   method of either class).
+4. `engine/src/shell/sfx_player.cpp` + `music_player.cpp` — the lazy
+   AudioOutput-open try/catch(log+disable) block is the same ~10-line shape
+   in both `play()` methods. Fold with item 3 when either file is touched:
+   a shared `openDeviceOrDisable(...)` helper.
+5. `engine/src/gamedata/soundfx.cpp` (~:31-37) + `videotable.cpp` (~:66-73)
+   — the legend-skip data-row gate (`atoi in (0,10000)` predicate) is
+   duplicated verbatim. Fold on next touch of either: a small
+   `assets/parse_util.h` helper (the `rawIntAt` hoist is the precedent).
+6. The bounds-check-then-index roster join exists 4×:
+   `battle/map_renderer.cpp` (~:440 drawOccupant), `shell/screens/
+   battle_screen.cpp` (~:449 arrival message), `shell/screens/battle_hud.cpp`
+   (~:681 unit panel), `rules/battle_state.cpp` (unitTypeIdOf). Fold on next
+   touch of ANY: a `resolveUnitRecord(const BattleUnit&, const Roster&)`
+   helper (proposed name — no such function exists yet), collapsing all four.
+
 ## Backlog interactions (do not silently absorb)
 
 Parked items stay parked unless the AI work NEEDS them — flag to Andy before pulling any in: elevation-in-resolution model, WEAPON.TXT range-accuracy array, CR-0x1c per-unit morale, FLEE multi-turn driver (NOTE: if the DRL planner issues flee orders, Task 12 pins what the executor does with them and THAT much gets ported — the autonomous multi-turn driver may finally land here; treat as an expected pull-in, still flag it), half-zoom, art pass, terrain-click readout, "LC for Data" (chase in decomp only if a task touches the click lanes anyway).
