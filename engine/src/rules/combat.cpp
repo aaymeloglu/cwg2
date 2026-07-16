@@ -23,17 +23,22 @@ constexpr std::array<int, 6> kOppositeDir = {1, 0, 5, 4, 3, 2};
 int colOf(int hexId) { return hexId / 100; }
 int rowOf(int hexId) { return hexId % 100; }
 
+}  // namespace
+
 // Hex-distance bound on the staggered col*100+row grid -- the SAME axial-ish
 // delta canAttackHex's own range check already used inline; extracted here so
 // the Batch C3 return-fire reach gate reuses it rather than open-coding a
-// parallel copy.
+// parallel copy. Promoted to combat.h (Stage 7 Task 13, same "a second file
+// needs it" rationale movement.h's own hexNeighbors promotion cites): the AI
+// planner's own countEnemiesWithinRange/bestAdjacentAttackHex helpers
+// (rules/ai_planner.cpp, ai.md's ai_DrlCountEnemiesWithinRange/
+// ai_DrlBestAdjacentAttackHex) need the identical distance metric, and the
+// project's DRY directive rules out a second copy.
 int hexDistance(int fromHexId, int toHexId) {
     const int colDelta = std::abs(colOf(toHexId) - colOf(fromHexId));
     const int rowDelta = std::abs(rowOf(toHexId) - rowOf(fromHexId));
     return std::max(colDelta, rowDelta + colDelta / 2);
 }
-
-}  // namespace
 
 // Promoted out of the anonymous namespace above (Stage 6 Task 11, combat.h's
 // own citation): fire_estimate.cpp needs these same readings.
