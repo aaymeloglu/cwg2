@@ -163,18 +163,40 @@ typedef char cwg2_assert_UnitDbRec[sizeof(Cwg2UnitDbRec) == 0x66 ? 1 : -1];
 
 /*
  * Cwg2AiOrderRec — one fixed-size AI order-queue record. sizeof 0x24 (9 dwords).
- * Evidence: ai.md §"The order queue", anchor g_AiOrderQueue 0x005b0880;
- * globals.d/ai.tsv row 005b0880. SPARSE — only two of nine dwords pinned
- * (action @+0x04, unit_num @+0x14); the other seven need the Stage 7 executor
- * read. The action code and the ai_TraceOrder phase code are different enums
- * that share values (ai.md caution) — do not conflate.
+ * Evidence: ai.md §"The order queue" / §"Executor arms" / §"Order-record fields"
+ * (Stage 7 Task 11 executor read), anchor g_AiOrderQueue 0x005b0880;
+ * globals.d/ai.tsv row 005b0880. CORRECTED (Stage 7 Task 11): the prior
+ * placement of unitNum @+0x14 was wrong — read from ai_GetCurrentOrderUnit's
+ * OWN label, itself unverified against real usage. Direct evidence from FIVE
+ * independent sites (ai_DrlExecuteOrder 00475b00, ai_DrlProcessOrderMessage
+ * 00476e60, the queue writer ai_DrlAppendOrder 004a8580, the non-Drl twin
+ * ai_ExecuteOrder 004c0be0, and ai_IsCurrentOrderUnitSelectable 004c2320's own
+ * assert string `"global_current_ai_order->unit_num >0"` citing *param, i.e.
+ * +0x0) shows unitNum lives at +0x0 and +0x14 is a target HEX (decoded via
+ * util_HexIdToColRow, compared against unit.currentHex throughout). DENSE as
+ * of this pass — 6 of 9 dwords pinned (2 opaque, 1 partially-characterized
+ * multi-purpose field). The action code and the ai_TraceOrder phase code are
+ * different enums that share values (ai.md caution) — do not conflate.
  */
 typedef struct {
-    uint8_t  unk_0x0[4];       /* @0x0 */
-    int32_t  action;           /* @0x4  order action code */
-    uint8_t  unk_0x8[0xc];     /* @0x8 */
-    int32_t  unitNum;          /* @0x14 target unit index */
-    uint8_t  unk_0x18[0xc];    /* @0x18 */
+    int32_t  unitNum;          /* @0x0  unit index (CORRECTED from +0x14, Stage 7 Task 11) */
+    int32_t  action;           /* @0x4  order action code (2/3/4/5/6/7/0x47/0x48/0x49/0x4b/0x4c) */
+    uint8_t  unk_0x8[4];       /* @0x8  written by ai_DrlAppendOrder param_2; no traced read this pass */
+    uint8_t  unk_0xc[4];       /* @0xc  written by ai_DrlAppendOrder param_3; no traced read this pass */
+    int32_t  auxTarget;        /* @0x10 multi-purpose: rest/dig-in (action 4) move-to hex; also
+                                   written by ai_DrlAppendOrder param_4 (weapon range-class hint on
+                                   attack-retry inserts, objdump-recovered at 0x477473-0x477486) */
+    int32_t  targetHex;        /* @0x14 target hex id (CORRECTED, was mislabeled unitNum) */
+    int32_t  skipFlag;         /* @0x18 nonzero -> ai_DrlGetNextOrder skips this order without
+                                   dispatch; zeroed by ai_DrlAppendOrder at insertion; set-site(s)
+                                   not traced this pass (tentative) */
+    uint8_t  unk_0x1c[4];      /* @0x1c opaque; NOT zeroed by ai_DrlAppendOrder's insert (only
+                                   +0x18 is), no traced read this pass */
+    int32_t  groupIndex;       /* @0x20 "ptr_to_group" (ai_GetOrderGroup/ai_BuildCombatLine assert
+                                   text); index into the group table DAT_005df2c0 (stride 0x4c,
+                                   MAX_AI_GROUPS 0x32) read by ai_DrlBuildCombatLine/FUN_00476800
+                                   for a staging hex / cached group target unit; written by
+                                   ai_DrlAppendOrder param_7 */
 } Cwg2AiOrderRec;                               /* sizeof == 0x24 */
 typedef char cwg2_assert_AiOrderRec[sizeof(Cwg2AiOrderRec) == 0x24 ? 1 : -1];
 

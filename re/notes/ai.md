@@ -8,8 +8,8 @@ the AI hands off to combat) is mapped; the decision heuristics inside the
 planners are deliberately left opaque and flagged for Stage 7.
 
 Addresses/paraphrase only; no decompiled bodies. Rows in
-`functions.d/ai.tsv` (277 functions, 44 named), `globals.d/ai.tsv` (15),
-plate comments in `comments.d/ai.tsv`.
+`functions.d/ai.tsv` (277 functions, 52 named as of Stage 7 Task 11),
+`globals.d/ai.tsv` (15), plate comments in `comments.d/ai.tsv`.
 
 ## Entry points
 
@@ -70,21 +70,19 @@ order records:
 
 | addr | name | role |
 |---|---|---|
-| `005b0880` | `g_AiOrderQueue` | order array base, **0x24-byte (9-dword) records**; action code at +0x04, unit_num at +0x14 |
+| `005b0880` | `g_AiOrderQueue` | order array base, **0x24-byte (9-dword) records** (`Cwg2AiOrderRec`, types.h) |
 | `005df2b0` | `g_AiNumOrders` | num_of_ai_orders; assert <= MAX_AI_ORDERS (0x1450) |
 | `005e01a8` | `g_AiCurrentOrderNum` | current_ai_order_num; reset by ai_SetupTurnOrders, bumped by ai_AdvanceOrderIndex |
-| `00505270` | `g_AiCurrentOrder` | global_current_ai_order pointer, set by ai_CommitOrder/ai_TraceOrder |
+| `00505270` | `g_AiCurrentOrder` | global_current_ai_order pointer, set by ai_CommitOrder; a raw `&Cwg2AiOrderRec`, same layout as a queue slot |
 | `004fd4dc` | `g_AiProcessing` | reentrancy guard around the brain+apply |
-| `004fd4d8` | `g_AiOrderResult` | execution result code; initialized -1 by ai_ExecuteOrder/ai_DrlExecuteOrder/FUN_00436230; tested against 0x71/0x72/0x75 to drive follow-up moves; only observed non-(-1) writer is FUN_00477660 (drlai.c), which stores its parameter. |
+| `004fd4d8` | `g_AiOrderResult` | execution result code; initialized -1 by ai_ExecuteOrder/ai_DrlExecuteOrder/FUN_00436230; only observed non-(-1) writer is FUN_00477660 (drlai.c). See "Follow-up semantics" below. |
 
 `ai_GetNextOrder` (004c0ab0) returns `&g_AiOrderQueue + g_AiCurrentOrderNum*0x24`
 (asserts index in [0, num_of_ai_orders)). `ai_ExecuteOrder` (004c0be0) is the
 interpreter — a `switch` on the action code; **action codes observed: 2, 3, 4,
 5, 6, 7, 0x47, 0x48, 0x49, 0x4b, 0x4c** (0x49 doubles as the queue terminator
 appended by the planner). `ai_CommitOrder`'s switch additionally handles 1,
-0x46, and 0x4a, which were not observed in built queues. The meanings of
-individual codes are *not* pinned to labels — an executor-arm-by-arm read is
-Stage 7 work.
+0x46, and 0x4a, which were not observed in built queues.
 
 Order lifecycle is traced to `logs\ai.log` by `ai_TraceOrder` (004c27c0) /
 `ai_DebugLog` (004c28f0) with phase codes 0x47 (committed) / 0x48 / 0x49
@@ -93,6 +91,229 @@ Order lifecycle is traced to `logs\ai.log` by `ai_TraceOrder` (004c27c0) /
 the order *action* codes and the ai_TraceOrder *phase* codes are two different
 enums that happen to share values (0x47/0x48/0x49/0x4a appear in both) — do
 not conflate them.
+
+### Order-record fields (Stage 7 Task 11)
+
+The executor-arm read pins 6 of the 9 dwords (2 fully opaque, 1
+multi-purpose/partially characterized), and **corrects a wrong prior pin**:
+
+| offset | field | evidence |
+|---|---|---|
+| `+0x00` | `unitNum` | **CORRECTED**, was pinned at +0x14. Direct dereference as a `g_UnitDataTable`/`g_UnitBattleData` index throughout `ai_DrlExecuteOrder`, `ai_DrlProcessOrderMessage`, `ai_ExecuteOrder` (non-Drl), and the queue writer `ai_DrlAppendOrder` (004a8580, writes `param_1`→+0x0); independently confirmed by `ai_IsCurrentOrderUnitSelectable`'s (004c2320) own assert text `global_current_ai_order->unit_num >0`, which cites `*g_AiCurrentOrder` (offset 0) |
+| `+0x04` | `action` | order action code (unchanged pin) |
+| `+0x08` | *opaque* | written by `ai_DrlAppendOrder` param_2; no read site traced this pass |
+| `+0x0c` | *opaque* | written by `ai_DrlAppendOrder` param_3; no read site traced this pass |
+| `+0x10` | `auxTarget` (multi-purpose) | action 4 (Dig-In): the move-to hex before entrenching (`local_30 = param_1[4]`, fed to `ai_TraceOrder`/`ai_DrlProcessOrderMessage`). Also written by `ai_DrlAppendOrder` param_4 — objdump-recovered at the follow-up-attack insert call site (`0x477473`-`0x477486`) as the attacker's weapon range-class column (`g_WeaponTable[+0x8c]`) |
+| `+0x14` | `targetHex` | **CORRECTED**, was mislabeled `unitNum`. Decoded via `util_HexIdToColRow` in `ai_DrlProcessOrderMessage`'s attack case; compared against `unit.currentHex` throughout both executors; written by `ai_DrlAppendOrder` param_6 |
+| `+0x18` | `skipFlag` | nonzero → `ai_DrlGetNextOrder` (004757d0) skips this order without dispatch (bumps the index and refetches); zeroed by `ai_DrlAppendOrder` at insertion. What *sets* it nonzero is not traced this pass — tentative |
+| `+0x1c` | *opaque* | NOT touched by `ai_DrlAppendOrder`'s insert (only +0x18 is zeroed); no read site traced |
+| `+0x20` | `groupIndex` | **NEW pin.** "`ptr_to_group`" per `ai_GetOrderGroup`/`ai_BuildCombatLine`'s own assert text; index into a group table at `DAT_005df2c0` (stride 0x4c, bound MAX_AI_GROUPS=0x32) read by `ai_DrlBuildCombatLine`/`FUN_00476800` for a combat-line staging hex / cached group-target unit; written by `ai_DrlAppendOrder` param_7 |
+
+The correction traces to `ai_GetCurrentOrderUnit` (004c22f0, renamed
+`ai_GetCurrentOrderTargetHex` this pass): its old name was circularly derived
+from the field being *called* `unitNum` in the typedef, not from independent
+verification — the function itself just returns `*(g_AiCurrentOrder+0x14)`
+with no further use to check against. Five independent read/write sites
+(`ai_DrlExecuteOrder`, `ai_DrlProcessOrderMessage`, `ai_DrlAppendOrder`,
+`ai_ExecuteOrder`, `ai_IsCurrentOrderUnitSelectable`) agree the real
+`unitNum` is at +0x00.
+
+### Executor arms (Stage 7 Task 11)
+
+`ai_DrlExecuteOrder` (00475b00) reads its record via a raw 9-dword copy, not
+the applied struct (Ghidra shows local stack slots, not field accesses) —
+offsets below are relative to the record start. Port lane names are
+provisional (Task 13/14 own the actual port mapping):
+
+| code | meaning | notes / port lane |
+|---|---|---|
+| `2` | Move to Combat Line | `ai_DrlBuildCombatLine` (00477b90) picks a group staging hex (from `groupIndex`) before an attack; falls into the shared move/attack tail below |
+| `3` | Attack | direct; target = `targetHex` (+0x14); shared move/attack tail |
+| `4` | Dig-In | branches on `unit.dugInFlags`: not dug in → move to `auxTarget` (+0x10) then re-trace as a continuation; already dug in → issue Rest(5) instead, clear dug-in via `FUN_004816f0` (order-status bit setter, `state`-owned) |
+| `5`, `0x47`, `0x48` | Rest / move-continuation sync | a lightweight shared arm: select-and-sync the unit (`ai_DrlSelectAndSyncUnit`) and return — does **not** reach the move/attack tail. `0x47`/`0x48` are also self-assigned here: the executor rewrites an order's own action to 0x47 mid-flight when the unit's `unk_0x9c+0x10` field reads 2 ("dug-in status" gate), and the move tail below re-issues itself as 0x48 for a next step — the ai_TraceOrder *phase* code and this *action* code genuinely collide at runtime for these two values, not just as a naming coincidence |
+| `6`, `7` | Bombard / Harass (ranged attack + "dance") | `ai_DrlFindGroupTarget` (00476800) picks the nearest enemy for the unit's group; when the weapon's range column (`targetHex`'s cousin field, `g_WeaponTable[+0x8c]` via `auxTarget`) is multi-hex, extra "dance" logic (leaked strings `'Just fought, about to dance'`/`'dance (1), num of = (%d)'`) hunts a fallback hex 1 ring out to shoot-and-reposition. `7` additionally increments a counter `DAT_004f9b4c` (tentative: "ranged actions taken" stat); the 6-vs-7 distinction beyond that is unresolved |
+| `0x49` | Queue terminator | appended by the planner; also the terminator `ai_DrlProcessOrderMessage` checks to end the AI half (see Pacing below) |
+| `0x4b` | Attack (variant) | grouped identically with `3` in every conditional throughout the executor; the semantic distinction from plain Attack is unresolved this pass |
+| `0x4c` | Move-Adjacent (regroup/rally) | if already at the target, no-op; else `ai_DrlFindAdjacentFreeHex` (0043c120) tries 5 candidate hexes around the (blocked) target and moves there |
+
+The shared **move/attack tail** (codes 2/3/6/7/0x4b/0x4c after the switch)
+computes a destination hex `pCVar4`, recomputes terrain/dug-in gates, then
+calls `ai_DrlProcessOrderMessage` with the (possibly self-rewritten) record —
+this is the funnel into actual command submission, below.
+
+### The funnel: order → input command (`ai_DrlProcessOrderMessage`, 00476e60)
+
+This is the DRL twin of `ai_CommitOrder`, and the single point where an order
+becomes a submitted game command:
+
+- **Attack (case 6/7, and case 3/9/0xa/0x4c share the same landing label):**
+  `util_HexIdToColRow` decodes `targetHex`; `FUN_004752d0` classifies the
+  attacker/target relationship (`==2` gates the direct-attack path); then
+  `FUN_00416c10` (**`input_HandleAttackClick`**, already confirmed as the
+  live attack entry both humans and the AI use — av.tsv) is called with the
+  **single argument `targetHex`** (objdump-verified at `0x47743e`-`0x477444`:
+  one `push esi` / `call 0x416c10` / `add esp,0x4`, with `esi` holding the
+  decoded target hex through this block). If the unit still has >1 action
+  point left after the attack, a follow-up order gets queued via
+  `ai_DrlAppendOrder` (objdump-recovered args at `0x477473`-`0x477486`:
+  `unit, 0, 0, weaponRangeClass, 8, targetHex, currentHex`) instead of
+  looping in place.
+- **Move (case 5/8):** builds the path via the SAME machinery human moves
+  use — `state_RecomputeMoveRange` → `state_ExtractMovePath` (drlmove.c,
+  already pinned in orders.md/state.tsv) → `input_BuildMoveCommand` →
+  `input_SubmitCommand`. **No AUTOMOVE.C call appears anywhere in this
+  path** — see the dead-end note below.
+- **Terminator (case 0x49):** if more orders remain
+  (`g_AiCurrentOrderNum+1 < g_AiNumOrders`), inserts a housekeeping order via
+  `ai_DrlAppendOrder`; **otherwise this is where the AI half ends** — see
+  Pacing.
+- **Formation/select-only (case 4, 0x46/0x47, 0x48, 0x4a):** thin
+  select-and-sync or formation-toggle paths, no combat/move submission.
+- **Default:** `'Got unknown ai order of (%d)'`.
+
+**AUTOMOVE.C dead-end (bounded, resolved negative result).** The task asked
+whether the AI's path choice depends on `ai_AutoMoveFindPath`/
+`ai_AddMoveAreaHex`/`ai_BuildMoveSteps`'s cost-function interiors. It does
+not: `callgraph.txt` shows `ai_AutoMoveFindPath`'s (004821e0) only callers
+are interactive/UI functions (PLAYMODE.C's `state_PlayModeSelectUnit`,
+button-bar `004beec0`, `state_AdvanceTurnLocal`'s own post-select tail) —
+**none are in the `ai_Drl*` family.** The DRL executor's actual move
+construction goes through `state_RecomputeMoveRange`/`state_ExtractMovePath`
+instead, whose cost function (`state_MoveStepLegalCost`, 0045e900, Dijkstra
+flood-fill via `state_FloodFillMoveRange`) is already fully pinned in
+orders.md/state.tsv. **AUTOMOVE.C is human-interactive-only** (the
+double-click "auto-move to this hex" convenience feature) and can be left
+opaque for the port — no separate AI pathfinding formula needs porting; AI
+moves reuse the human movement-range/path system exactly.
+
+### Follow-up semantics: `g_AiOrderResult`
+
+The sole writer, `FUN_00477660` (drlai.c), stores its input code verbatim
+into `g_AiOrderResult` for most inputs (including all three tested
+constants). Pinned this pass:
+
+| value | meaning | follow-up (both `ai_DrlExecuteOrder` and non-Drl `ai_ExecuteOrder`) |
+|---|---|---|
+| `0x71` | RETRY | non-Drl dig-in (action 4) only: re-trace as 0x48 then re-issue action 4 again |
+| `0x72` | NEXT | target hex rejected: `ai_DrlFindAdjacentFreeHex`/`FUN_004c37e0` finds an adjacent alternate; re-issue as Attack(3) there |
+| `0x75` | ABORT-and-relocate | unit judged "too weak" at its current hex (leaked string `'Ai unit (%d) in hexnum (%d) is too w...'`); `ai_DrlFindFallbackHex`/`FUN_004c3570` rings outward (1-2 hexes) for a free legal hex; re-issue as Attack(3) there |
+
+## Half-turn pacing (Stage 7 Task 11)
+
+The full loop, end to end, confirmed by reading `ai_DrlProcessTurn`,
+`state_StartSideHalf`, `state_AdvanceTurnLocal`/`state_AdvanceTurnCampaign`,
+and `FUN_0042c4a0` (scenario-start setup) directly:
+
+```
+main_IdleTick (004d2e70)              gate: DAT_005f44d4==0 (no modal box up)
+  ai_ProcessTurn (004c0a20)           gate: g_AiAutoPlay set, reentrancy DAT_004f2798==0
+    ai_DrlProcessTurn (00475740)      ONE order per idle tick:
+      ai_DrlGetNextOrder    (004757d0)  fetch (skips orders with skipFlag set)
+      ai_DrlExecuteOrder    (00475b00)  interpret + (usually) call the funnel itself
+      FUN_00476e50                      call the funnel AGAIN, unconditionally,
+                                         on the (possibly self-rewritten) record
+      ai_DrlAdvanceOrderIndex (00477630) trace phase 0x4a, g_AiCurrentOrderNum++
+```
+
+**Who starts the half, and when.** `state_StartSideHalf` (0042af70) is the
+single call site for `ai_SetupTurnOrders` → `ai_DrlSetupTurnOrders`
+(004a6e70) — confirmed via `callgraph.txt` (only caller besides a secondary
+resupply-triggered re-setup at `004c02d0`, itself called from
+`state_AdvanceTurnCampaign`'s tail). `state_StartSideHalf` runs from two
+places: `FUN_0042c4a0` (scenario load, the very first half) and
+`state_AdvanceTurnLocal`/`state_AdvanceTurnCampaign` (every subsequent
+turn/phase flip), always right after `g_CurrentPhase`/`g_CurrentPlayer` are
+updated and `g_AiAutoPlay` is recomputed for the new half (see seat
+encoding below).
+
+**What ends the half.** Not a UI command tag — a direct function call. In
+`ai_DrlProcessOrderMessage`'s case 0x49 (terminator): if
+`g_AiCurrentOrderNum+1 < g_AiNumOrders` there's more to do (insert
+housekeeping via `ai_DrlAppendOrder`); **otherwise** (last order was the
+terminator) it sets a reentrancy guard and calls
+`state_AdvanceTurnLocal()` or `state_AdvanceTurnCampaign()` (picked by
+`g_ScenarioLoaded`) directly — the same functions a human's "End Turn"
+click reaches. This closes the loop: `ai_SetupTurnOrders` (called from
+`state_StartSideHalf`, itself called from the turn-advance functions) fills
+the queue, and processing the queue's own terminator calls right back into
+those same turn-advance functions.
+
+**Bulk-resupply / notification modals during an AI half — RESOLVED, not
+skipped, not literally shown either: silently auto-answered.**
+`state_AdvanceTurnLocal`/`state_AdvanceTurnCampaign` both route their
+end-of-half notifications through one shared dispatcher, `FUN_00483e50`
+(a modal-message wrapper — takes a message id, an "audience" class
+`param_2`, and a format string). Its body computes whether the CURRENT
+context needs a **real dialog** or a **silent auto-answer**: when
+`FUN_00486e00` ("is_ai_game_type()", confirmed by its own debug-string
+placeholder in `s_message_id__d__Modem___d___smg___004f95bc`) reports a
+single-player/AI-eligible game type and it's the computer's half
+(`ai_IsAutoPlayEnabled()`), the function skips window creation entirely and
+calls **`FUN_00477660`** (the `g_AiOrderResult` writer, doubling as the AI's
+auto-answer) instead — guarded by its own assert,
+`need_ai_response_to_mesg` (strings.txt `004f9544`). Only when that
+computed "needs a real window" flag is set does it fall through to
+`ui_MsgBoxCreate`/`FUN_0047bff0`. **Verdict for Task 14:** the original
+does not show a blocking modal during an AI half; it silently resolves it
+via this same dispatcher, so the port's turn driver should synthesize an
+equivalent auto-answer for its own end-of-half prompts (bulk-resupply
+included) rather than opening a real dialog and waiting on it.
+
+**str-656 ("Enemy troop movements detected! Please wait while we gather
+intelligence.") — bounded dead end, trail documented.** Resource string ID
+656 (`re/export-resources/string_42.txt`) is loaded at startup by the
+`FUN_0041a570`/`FUN_0041cb10` string-cache mechanism (state.md's own
+"String-cache correction" section) into `g_ResourceStringCache`
+(`005e0ab0`) slot `0x1e7` (487) — `FUN_0041cb10(0x290, 0x1e7)` in the
+startup cache-build list. The runtime **consumer** of slot `0x1e7` was not
+found this pass: of the six functions that reference `DAT_005e0ab0`
+(`0041cb10` itself, `input_HandleMsgBarCommand`, `FUN_00434b70` — a
+different generic consumer, the per-tick AI status-bar text at slot `0x1ee`
+—, `FUN_00448210`, `campaign_FinishBattle`, `FUN_004acac0`), none contain a
+literal `0x1e7` index; the real caller either computes the slot dynamically
+or lies outside this six-function set. Given the message's fog-of-war
+framing ("gather intelligence") and that it isn't reached from any of the
+`ai_Drl*`/turn-advance functions traced this pass, it most likely fires on
+a **human** turn-start (recon delay) rather than during the AI's own half —
+but this is inference, not a pinned call site. Tried: grepping all decomp
+files for the literal slot index and for the resource id as an immediate;
+tracing all six `g_ResourceStringCache` referrers directly. Stage 7 Task 14
+should re-open this only if the port's own turn-transition flow needs the
+exact trigger condition; the auto-answer mechanism above already answers
+the load-bearing question (does an AI half block on it — no).
+
+## Seat encoding: `g_AiAutoPlay` and who is "the computer" (Stage 7 Task 11)
+
+**`g_AiAutoPlay` is not a persistent seat marker — it's a transient
+per-half flag recomputed at the start of every half-turn.** The real "who is
+AI" decision lives in `g_GameType` (already partially pinned,
+campaign.tsv), crossed with `g_CurrentPhase` (`0x3a0`=side 0's half in
+progress, `0x3a1`=side 1's half in progress). Both `state_AdvanceTurnLocal`
+(004c4050) and `state_AdvanceTurnCampaign` (004bf710) contain the identical
+decision (standalone-battle values vs their `+10`/`+0xa` campaign
+counterparts):
+
+| `g_GameType` | meaning | `g_AiAutoPlay=1` when |
+|---|---|---|
+| `0` (standalone) / `10` (campaign) | human plays side 0 | `g_CurrentPhase==0x3a1` (side 1's half) |
+| `1` (standalone) / `0xb` (campaign) | human plays side 1 | `g_CurrentPhase==0x3a0` (side 0's half) |
+| `2` (standalone) / `0xc` (campaign) | Computer vs Computer | always (both halves) |
+| `3` (standalone hotseat) | two human players | never (`FUN_00486e00`, "is_ai_game_type()", returns 0 for this value — no AI ever runs) |
+
+**Where the seat gets assigned.** `state_ProcessMenuCommand`'s menu handler
+(004d03b0) sets both fields together from the player's setup-screen choice:
+command `0x9cac` → `g_GameType=0; g_LocalPlayerSide=0` ("play side 0");
+`0x9cad` → `g_GameType=1; g_LocalPlayerSide=1` ("play side 1"); `0x9cab` →
+`g_GameType=3` (hotseat, no `g_LocalPlayerSide` write). **First write of
+`g_AiAutoPlay`** happens at scenario load, `FUN_0042c4a0` (calls
+`save_ReadScnFile` then `state_ChangePhase(0x3a0)`): if `g_GameType` is in
+`{1,2,0xb,0xc}` it sets `g_AiAutoPlay=1` before the first `state_StartSideHalf`
+— i.e. exactly the modes where the computer opens (human plays side 1, or
+CvC). **Every subsequent half** re-derives it fresh in
+`state_AdvanceTurnLocal`/`state_AdvanceTurnCampaign` per the table above,
+right after the phase/player flip and before `state_StartSideHalf` runs.
+Task 15 (entry split) should mirror this exact per-half recomputation, not
+cache a single boolean at scenario start.
 
 ## Strategy layer (newai.c)
 
@@ -138,19 +359,27 @@ asserts and leaked strings); ~277 functions total, 44 named:
 | module | span | fns | named | role |
 |---|---|---|---|---|
 | pattern.c | `0040c920`–`004128b0` | 42 | 0 | pattern/board analysis — **fully opaque** (below) |
-| newai.c | `00435660`–`0043c6d0` | 78 | 6 | global strategy + group orders + aiprefs |
-| drlai.c | `00475740`–`00478560` | 24 | 6 | DRL twin of the Ai.c executor |
+| newai.c | `00435660`–`0043c6d0` | 78 | 8 | global strategy + group orders + aiprefs |
+| drlai.c | `00475740`–`00478560` | 24 | 11 | DRL twin of the Ai.c executor |
 | AUTOMOVE.C | `004820f0`–`004835d0` | 14 | 3 | unit auto-move pathing (move area, move steps) |
 | Aibrain.c | `00486fb0`–`0048a110` | 45 | 9 | per-turn planner, groups, unit-for-order picking |
 | pattsupp.c | `00499d50`–`0049a3d0` | 7 | 0 | pattern.c support — opaque |
-| drlaibrn.c | `004a6e70`–`004aa610` | 32 | 2 | DRL twin of the Aibrain.c planner (3 rows reclaimed by Task 18 — see campaign.md) |
+| drlaibrn.c | `004a6e70`–`004aa610` | 32 | 3 | DRL twin of the Aibrain.c planner (3 rows reclaimed by Task 18 — see campaign.md) |
 | Ai.c | `004c0a10`–`004c4bb0` | 32 | 18 | order queue executor, tracing, combat-line build |
 
 AUTOMOVE.C's named trio — `ai_AutoMoveFindPath` (004821e0),
 `ai_AddMoveAreaHex` (00482ae0), `ai_BuildMoveSteps` (00482d30) — is a
 flood-fill move-area builder plus ordered step-path extractor (asserts on
 MAX_X_SIZE*MAX_Y_SIZE and MAXMOVESTEPS bound them); its cost function
-interiors are unread.
+interiors are unread. **RESOLVED (Stage 7 Task 11): despite the module
+name, this is human-interactive-only, not part of the live AI's movement
+path** — `callgraph.txt` shows `ai_AutoMoveFindPath`'s only callers are
+UI/turn-transition functions (`state_PlayModeSelectUnit`, button-bar
+`004beec0`, `state_AdvanceTurnLocal`'s post-select tail); the `ai_Drl*`
+executor family never calls into it, using
+`state_RecomputeMoveRange`/`state_ExtractMovePath` (already pinned,
+orders.md/state.tsv) instead. Left opaque for the port — see "The funnel"
+below.
 
 ## Handoff to combat (verified in callgraph.txt)
 
@@ -211,8 +440,16 @@ work Stage 7 must budget for:
    mapped; the scoring heuristics inside (what makes a group flip order, when
    an artillery support group forms) are not. `ai_UpdateSupportGroups`'s only
    leaked string is the dissolution message. **Opaque from here — Stage 7.**
-4. **Order action-code semantics.** Codes 2–7/0x47–0x4c are enumerated from
-   the switch, not labeled; each executor arm needs an individual read.
+4. **Order action-code semantics — ANSWERED (Stage 7 Task 11 executor-arm
+   read).** Every observed code (2–7, 0x47–0x4c) is now labeled with a
+   meaning and a port lane — see "Executor arms" above. Two residual
+   uncertainties, both bounded and non-blocking: the exact 6-vs-7
+   (Bombard/Harass) distinction, and whether 0x4b is a true synonym of
+   Attack(3) or carries a narrower meaning (every conditional in the
+   executor treats them identically, so a port can safely alias them).
+   The order-record's field census is likewise resolved — see
+   "Order-record fields" above, including a correction to a previously
+   wrong `unitNum` offset.
 5. **drlaibrn.c (32 fns, 2 named; 3 rows reclaimed by Task 18 — see campaign.md).** The DRL planner twin is placed but
    essentially unread; assume it mirrors Aibrain.c only loosely until proven.
    **ANSWERED (Stage 6 Task 4.6 dyntrace, 2026-07-11) — the primary-path
@@ -222,11 +459,16 @@ work Stage 7 must budget for:
    actually runs** — see combat.md's "Dyntrace 2026-07-11" section for the
    full dispatch trace (traced via `ai_ProcessTurn`'s own gate and
    `ai_DrlProcessOrderMessage`'s call into `input_HandleAttackClick`, the
-   same entry human clicks use). **Still open, unchanged**: the DRL
-   planner's own DECISION heuristics (drlaibrn.c's 32 functions, mostly
-   unread) — resolving the primary-path question tells you WHICH code runs,
-   not what it decides; Stage 7 still has that reading to do, now with
-   confidence it's reading the right module.
+   same entry human clicks use). **The EXECUTOR half is now also mapped**
+   (Stage 7 Task 11: drlai.c's executor arms, the order-record fields, the
+   `ai_DrlProcessOrderMessage` funnel, half-turn pacing, and the
+   `g_AiAutoPlay` seat encoding — see the sections above). **Still open,
+   unchanged**: the DRL **planner's** own DECISION heuristics (drlaibrn.c's
+   32 functions, mostly unread, plus Aibrain.c's four planner-internals
+   functions in item 2 above) — Task 12's job, deliberately not opened by
+   this pass (e.g. `FUN_00436230`'s unit-type-mismatch order-redirect logic
+   dispatches into a dozen further-opaque `FUN_00439xxx`/`FUN_0043axxx`
+   sub-handlers that were left unread as exactly this boundary).
 6. **newai.c un-named middle (~70 fns).** Between the strategy functions sit
    group-geometry/evaluation helpers with few strings; tag-only.
 
@@ -247,9 +489,20 @@ actual decision rule.
   `input_HandleAttackClick`/`ai_DrlProcessOrderMessage` into the DRL
   combat engine. See combat.md's "Dyntrace 2026-07-11" section. No longer
   open; no seam left to claim for this specific question.
-- Whether `g_AiAutoPlay` (005f4e58) encodes more than on/off (e.g. which sides
-  are computer) is unconfirmed; only its non-zero gate is observed.
+- **ANSWERED (Stage 7 Task 11), was: "Whether `g_AiAutoPlay` (005f4e58)
+  encodes more than on/off (e.g. which sides are computer) is unconfirmed."**
+  It's plain on/off, recomputed fresh every half-turn; the actual seat
+  decision lives in `g_GameType` × `g_CurrentPhase` — see "Seat encoding"
+  above for the full table and the menu-command write sites.
 - `ai_WriteBattleStats` (004aa610) writes a tab-separated stats report —
   purpose (balancing telemetry?) unknown, tentative.
-- The 0x24-byte order record has 9 dwords; only +0x04 (action) and +0x14
-  (unit_num) are pinned. The other seven fields need the executor-arm read.
+- **ANSWERED (Stage 7 Task 11), was: "The 0x24-byte order record has 9
+  dwords; only +0x04 (action) and +0x14 (unit_num) are pinned."** 6 of 9
+  fields now pinned (including a correction to the +0x14 pin, which was
+  actually `targetHex`, not `unitNum` — the real `unitNum` is +0x00) — see
+  "Order-record fields" above and `Cwg2AiOrderRec` in types.h. Two dwords
+  (+0x08, +0x0c) remain fully opaque; +0x1c is opaque but at least known
+  not to be touched by the queue writer.
+- str-656 ("Enemy troop movements detected!...") auto-answer mechanism is
+  pinned (see "Half-turn pacing" above) but its own trigger call site
+  is not — bounded dead end, trail documented there.
