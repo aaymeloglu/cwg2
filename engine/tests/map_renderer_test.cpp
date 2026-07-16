@@ -614,6 +614,55 @@ TEST_CASE("renderUnits: the blue at-rest outline only draws for a friendly unit 
     REQUIRE(fb.pixel(p12.x + 2, p12.y + 2) == 2);  // selected -> white box despite mp==0
 }
 
+TEST_CASE("renderUnits: strength-tier figure cell rises WITH strength (full-strength shows more figures)") {
+    // Item 5 (owner playtest): a defender that took casualties appeared to
+    // GAIN figures. The strength-tier axis picks the sprite column
+    // (col = facing*3 + tier, facing 0 here); the original maps LOW strength
+    // -> tier 0 (fewest figures) and FULL strength -> tier 2 (most figures)
+    // (sprite_UnitStrengthTier 004d9880 + FUN_00475180, strength-proportional).
+    // Type 2 has 3Sizes?=1 (tier art), Gfx id# 0 -> sheet 0, side 0, state 0,
+    // facing(formation) 0 -> the drawn cell is column == tier at row 0.
+    IndexedImage sheet0 = blankSheet(640, 480);
+    sheet0.pixels[5 * 640 + (0 * 70 + 5)] = 11;    // tier 0 cell, local(5,5)
+    sheet0.pixels[5 * 640 + (1 * 70 + 5)] = 12;    // tier 1 cell
+    sheet0.pixels[5 * 640 + (2 * 70 + 5)] = 13;    // tier 2 cell
+    std::vector<IndexedImage> sheets;
+    sheets.reserve(8);
+    sheets.push_back(std::move(sheet0));
+    for (int i = 1; i < 8; ++i) sheets.push_back(blankSheet(640, 480));
+    UnitSpriteSet sprites = UnitSpriteSet::forTest(std::move(sheets));
+    MapBitsSet mapBits = blankMapBits();
+    UnitChromeSet chrome = blankChrome();  // no outline sheet -> no ring interference
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    // Same type (2), same origMen; only current men differs. As men falls the
+    // drawn tier must be MONOTONICALLY NON-INCREASING (fewer figures), never
+    // more — the inversion this test guards against.
+    ScenarioSet set = makeRosterSet({
+        makeUnit(1, /*side=*/0, 1, 0, /*unitTypeId=*/2, /*men=*/90, /*origMen=*/90),  // full  -> tier 2
+        makeUnit(2, /*side=*/0, 1, 1, /*unitTypeId=*/2, /*men=*/50, /*origMen=*/90),  // ~55%  -> tier 1
+        makeUnit(3, /*side=*/0, 1, 2, /*unitTypeId=*/2, /*men=*/10, /*origMen=*/90),  // ~11%  -> tier 0
+    });
+    BattleModel model{std::move(set)};
+    model.night = false;  // force the figure branch regardless of selection
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY pFull = hexToScreen(cam, 1, 0);
+    const ScreenXY pMid = hexToScreen(cam, 1, 1);
+    const ScreenXY pLow = hexToScreen(cam, 1, 2);
+    REQUIRE(fb.pixel(pFull.x + 5, pFull.y + 5) == 13);  // full strength -> tier 2 (most figures)
+    REQUIRE(fb.pixel(pMid.x + 5, pMid.y + 5) == 12);    // reduced       -> tier 1
+    REQUIRE(fb.pixel(pLow.x + 5, pLow.y + 5) == 11);    // depleted      -> tier 0 (fewest figures)
+}
+
 TEST_CASE("renderUnits: a selected unit with an attached org draws the SAME plain org marker, not a giant selected variant") {
     // EMPIRICALLY PINNED (live Wine oracle, this session — see
     // map_renderer.cpp's drawOccupant() citation and battlefield.md):
@@ -881,13 +930,13 @@ TEST_CASE("renderUnits: an attackable enemy hex is excluded from the move-range 
     CHECK(fb.pixel(p11.x + 4, p11.y + 4) == 0);
 }
 
-TEST_CASE("renderUnits: strength tier — men below the type threshold picks tier 1/2 cell") {
+TEST_CASE("renderUnits: strength tier — a depleted unit picks the tier-0 (fewest-figures) cell") {
     std::vector<IndexedImage> sheets;
     for (int i = 0; i < 8; ++i) sheets.push_back(blankSheet(640, 480));
     // type2: gfxClass0, "3Sizes?"=1 (tier art enabled). state0 (single
     // occupant) -> row0. tier maps to column (facing0*3+tier): tier0->srcX0,
     // tier1->srcX70, tier2->srcX140.
-    sheets[0].pixels[0 * 640 + 140] = 33;  // tier2 cell, local (0,0)
+    sheets[0].pixels[0 * 640 + 0] = 33;  // tier0 cell, local (0,0)
     UnitSpriteSet sprites = UnitSpriteSet::forTest(std::move(sheets));
     MapBitsSet mapBits = blankMapBits();
     UnitChromeSet chrome = blankChrome();
@@ -895,9 +944,11 @@ TEST_CASE("renderUnits: strength tier — men below the type threshold picks tie
     TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
     ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
 
-    // men=20, origMen=90: men*3=60 <= origMen(90) -> tier2 (<=1/3 strength;
-    // the real DAT_005073e0 threshold table wasn't recovered — see report,
-    // this is a documented men/origMen-ratio proxy).
+    // men=20, origMen=90: men*3=60 <= origMen(90) -> tier0 (<=1/3 strength ->
+    // FEWEST figures; Item 5 corrected polarity — the original maps LOW
+    // strength to tier 0, not tier 2, see map_renderer.cpp strengthTier()).
+    // The real DAT_005073e0 threshold table wasn't recovered; this is a
+    // documented men/origMen-ratio proxy with the pinned men->tier direction.
     ScenarioSet set = makeRosterSet({makeUnit(1, 0, 1, 0, /*unitTypeId=*/2, /*men=*/20, /*origMen=*/90)});
     BattleModel model{std::move(set)};
     model.night = false;

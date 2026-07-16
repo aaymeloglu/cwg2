@@ -52,23 +52,40 @@ void blit(IndexedFramebuffer& fb, const CellRef& cell, int x, int y) {
 // column (record +0x5c, spread.md) — 0 means the type has no tier art at
 // all, always tier 0. When gated in, the original scales a per-type
 // threshold (its "class" column, +0x2c, indexed into an unrecovered runtime
-// table DAT_005073e0) against a value from FUN_00475180 that was not chased
-// down this task. Simplified, documented proxy using fields this renderer
-// does have (men vs origMen): tier 2 at <=1/3 strength, tier 1 at <=2/3,
-// else tier 0 (full) — the same three-bucket shape as the original, sourced
-// differently. Flagged for Task 13's fidelity pass to replace with the real
-// threshold table once recovered. `sizesGate` is the already-resolved
-// "3Sizes?" cell value (see cellIntAt/findColumn above) rather than a table
-// + column-name pair, so this needs no SpreadTable dependency at all.
-// men/origMen: BattleUnit's own fields as of Task 6 (mutable battle state,
-// not the immutable roster's — men is what casualties will decrement once
-// combat lands).
+// table DAT_005073e0) against a value from FUN_00475180.
+//
+// POLARITY — CORRECTED (pass-5 Item 5, owner playtest bug: a defender that
+// took casualties APPEARED to gain soldiers, 3 figures -> 5). The prior port
+// (and unitgfx.md's Q2 label "tier 0/1/2 = full/reduced/low") had the tier
+// polarity BACKWARDS. Reading the actual shard settles it: FUN_00475180
+// (004d9880:14, drlsupp.c) returns a value directly proportional to the
+// unit's current `strength` (men) — monotonically INCREASING with men — and
+// sprite_UnitStrengthTier returns 0 when that value is LOW (iVar1 <= iVar2),
+// 1 for the middle band, and 2 when it is HIGH (iVar1 > 2*iVar2). So the
+// original maps LOW strength -> tier 0 and FULL strength -> tier 2, i.e. the
+// tier index rises WITH strength; the sprite sheet's higher-tier column is
+// the fuller figure group. unitgfx.md's "0 = full" label was an inverted
+// paraphrase of this code. The port had inherited that inversion, so
+// casualties (men down) pushed the tier UP toward 2, whose art is the MOST
+// figures — exactly the owner's "casualties added men" report.
+//
+// Simplified, documented proxy using fields this renderer has (men vs
+// origMen): tier 0 at <=1/3 strength (fewest figures), tier 1 at <=2/3, else
+// tier 2 (full, most figures) — the same three-bucket shape as the original,
+// now with the correct polarity. The exact absolute threshold table
+// (DAT_005073e0[class]) is still unrecovered; a ratio proxy against origMen
+// stands in for it (Task 13 fidelity-pass flag), but the men->tier DIRECTION
+// is now pinned, not guessed. `sizesGate` is the already-resolved "3Sizes?"
+// cell value (see cellIntAt/findColumn above) rather than a table + column-
+// name pair, so this needs no SpreadTable dependency at all. men/origMen:
+// BattleUnit's own fields as of Task 6 (mutable battle state, not the
+// immutable roster's — men is what casualties decrement once combat lands).
 int strengthTier(int sizesGate, int men, int origMen) {
     if (sizesGate == 0) return 0;
     if (origMen <= 0) return 0;
-    if (men * 3 <= origMen) return 2;
-    if (men * 3 <= origMen * 2) return 1;
-    return 0;
+    if (men * 3 <= origMen) return 0;      // low strength -> fewest figures
+    if (men * 3 <= origMen * 2) return 1;  // reduced
+    return 2;                              // full strength -> most figures
 }
 
 // Hex-outline ring cell size — the round-5b memory dump's own registered
