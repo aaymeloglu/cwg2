@@ -324,7 +324,11 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
                       bool tent = false, bool casualty = false, bool endgame = false,
                       int menuBarCol = -2, bool briefing = false) {
     AppContext ctx;
-    ctx.paths = GameDataPaths{root};
+    // execDir defaults to `root`: this shell has one user-configured data
+    // directory, not the original's separate exe-adjacent/CD-root split
+    // (gamedata_paths.h's own citation) -- Task 15 (entry split) revisits
+    // this if aiprefs.txt ever ships from a genuinely separate location.
+    ctx.paths = GameDataPaths{root, root};
 
     auto fontSheet = cwg2::loadLbm(ctx.paths.picsDir() / "FONTS.LBM");
     ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, cwg2::kMenuFontSpec));
@@ -575,7 +579,7 @@ int main(int argc, char** argv) {
     const std::string scenarioArg = resolveScenarioArg(argc, argv);
     std::optional<BattleModel> pendingBattle;
     if (!scenarioArg.empty()) {
-        const GameDataPaths paths{root};
+        const GameDataPaths paths{root, root};  // execDir defaults to root -- see the other GameDataPaths{root, root} citation above
         const fs::path manifest = findScenarioManifest(paths, scenarioArg);
         if (manifest.empty()) {
             std::fprintf(stderr, "cwg2: no scenario named '%s' in %s\n", scenarioArg.c_str(),
@@ -650,7 +654,11 @@ int main(int argc, char** argv) {
         SDL_ShowCursor(SDL_DISABLE);  // the game draws its own sprite cursor
 
         AppContext ctx;
-        ctx.paths = GameDataPaths{root};
+        // execDir defaults to `root`: this shell has one user-configured data
+    // directory, not the original's separate exe-adjacent/CD-root split
+    // (gamedata_paths.h's own citation) -- Task 15 (entry split) revisits
+    // this if aiprefs.txt ever ships from a genuinely separate location.
+    ctx.paths = GameDataPaths{root, root};
         ctx.renderer = renderer.get();  // IntroScreen plays movies straight to it
         if (pendingBattle) ctx.pendingBattle = std::make_unique<BattleModel>(std::move(*pendingBattle));
 

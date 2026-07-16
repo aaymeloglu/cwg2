@@ -9,6 +9,19 @@ namespace cwg2 {
 struct GameDataPaths {
     std::filesystem::path root;  // .../CWG2DATA
 
+    // The directory beside Cwg2.exe itself (gamefiles/WIN95/ in this repo's
+    // RE reference tree, Civilwar.ini's own "GamePath" -- gamefiles/WIN95/
+    // Civilwar.ini) -- a DIFFERENT tree from `root` above (Civilwar.ini's
+    // TablePath/ScenarioPath/... keys point at `root`'s subdirectories, a
+    // separate "CD root" location entirely). aiprefs.txt is the first port
+    // consumer (Stage 7 Task 13, gamedata/aiprefs.h): ai_ReadPrefs (0043c430)
+    // opens it via a bare relative fopen, i.e. relative to wherever Cwg2.exe's
+    // own process CWD is -- this field is the port's explicit stand-in for
+    // that implicit CWD. Defaults empty (yields a bare "aiprefs.txt" relative
+    // path, matching the original's own CWD-relative behavior when a caller
+    // doesn't set this) -- never required by any pre-Task-13 loader.
+    std::filesystem::path execDir;
+
     std::filesystem::path scenarioDir() const { return root / "SCENARIO"; }
     std::filesystem::path campaignDir() const { return root / "CAMPAIGN"; }
     std::filesystem::path saveDir() const { return root / "SAVEGAME"; }
