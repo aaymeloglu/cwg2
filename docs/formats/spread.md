@@ -13,7 +13,7 @@ Counting method: **Cols** is the header row's field count and **Rows** the data-
 | `CAMPAIGN.TXT` | 11 | 16 | Same 11-column shape as `.BTL` (btl.md) — `Current Battle` + 5 outcome (`next`,`text`) pairs; a shared rule-table analogue rather than a per-campaign file. Of the 16 data rows, 3 are `#BattleN` comment rows and 13 are real branching rows |
 | `MUSIC.TXT` | 2 | 40 | **Not real tabular data** — a semicolon-commented cue-sheet listing screen names to track numbers (`;\tCredits/Main Menu = 0\t...`), parsed as a table only incidentally |
 | `RANK.TXT` | 2 | 13 | `Rank ID` (1001-1013), `Name` — joined by `.LDR`'s `rankId` (ldr.md) |
-| `SOUNDFX.TXT` | 2 | 137 | **Structural parse is misleading for this file — see full semantics below.** `SpreadTable`'s naive column count sees each of the file's first 17 rows as a single `"Name = id"` text field (e.g. `Infantry = 1001`), because those rows are a human-readable **legend**, not data. The bulk of the file underneath IS real 4-column tab-delimited data (`UnitTypeID`, `Formation`, `Action`, `Filename`); the game's own loader (`audio_LoadSoundTable`, not `SpreadTable`) parses it correctly (see below) |
+| `SOUNDFX.TXT` | 2 | 137 | **Structural parse is misleading for this file — see full semantics below.** `SpreadTable`'s naive column count sees each of the file's first 17 rows as a single `Name = id` text field (e.g. `Infantry = 1001`), because those rows are a human-readable **legend**, not data. The bulk of the file underneath IS real 4-column tab-delimited data (`UnitTypeID`, `Formation`, `Action`, `Filename`); the game's own loader (`audio_LoadSoundTable`, not `SpreadTable`) parses it correctly (see below) |
 | `TERRFX.TXT` | 29 | 503 | Terrain-effect rules per `(terrain, formation)` pair: movement/formation-change/attack/flee/entrenchment costs, split by ordered (O-) vs. hidden (H-) variants. **Typed, Stage 6 Task 8**: `gamedata/terrfx.h`'s `TerrFxTable`/`parseTerrFx` — the on-disk source of the original's `gTerrFX` movement-cost table (newterr.c, `re/notes/orders.md` "MP cost"), keyed `(ID, Class, Formation)`. **Promoted columns (Stage 6 Task 8/8.5), each a CONSUMED, dword-per-column read starting at `Move`'s own already-pinned `+0x10`:** `Move` (+0x10, moveCost's own gate), `Form` (+0x14, applyFormationToggle's MP cost), `"Dig In?"`/`Rest` (+0x20/+0x24, applyDigIn/applyRest's own legality gates) — all four independently exercised by a real `rules/` consumer and corpus-shape-checked (Dig In?/Rest boolean-shaped, Form varying, matching the observed formation-toggle MP trajectory). **`Attack`/`Flee` (the intervening +0x18/+0x1c) are POSITIONALLY INFERRED ONLY** — same "one dword per column, same header order" assumption that placed the other four, but NEITHER is read by any `rules/` code, so the offset is unverified by any actual consumer (spec-review fix round flagged this distinction; do not treat Attack/Flee as pinned the way Move/Form/DigIn/Rest are). **`Prepared`/`Natural` (+0x28/+0x2c, Stage 6 Task 9) are CONSUMED and instruction-confirmed**: `rules/formula.cpp`'s casualty-formula AND firepower-defend-formula `cover` operands both read these two columns via the same `state_BuildTerrainEffects`-family machinery `moveCost`/`applyFormationToggle` already use — confirmed by reading BOTH the DRL casualty twin `00493a80` and the DRL firepower-defend twin `FUN_00468eb0` directly (Task 9's own DRL-twin verification pass, fix round). **The Prepared-vs-Natural selection is call-site-specific, not a bare dug-in test** (an earlier pass of this port wrongly collapsed both call sites to one `unit.dugIn` check — corrected): the casualty formula (`coverForCasualty`) selects Prepared only when the defender is being shot AND `g_CombatType!=10` AND dug in; the firepower-defend formula (`coverForFirepower`) selects Prepared only when dug in AND NOT a rear attack. This **supersedes** combat.md's older Combat.c-side reading of `cover` via a `g_UnitDbTable`/UNITTYPE-record lookup (`FUN_00486870`-based, `+0x27`/`+0x2e`) — that reading belongs to the dead Combat.c engine (combat.md's "Dyntrace 2026-07-11" verdict); the live DRL engine sources cover from TERRFX.TXT, not UNITTYPE.TXT at all. Note also a live TENSION, not yet resolved: `re/notes/orders.md`'s own pre-existing "MP cost" section describes `state_ComputeHexMoveCost`'s OWN local result-struct field `+0x1c` as "the attack-approach/alternate-mode cost" — a DIFFERENT struct (that function's own transient computation buffer) that HAPPENS to share the `+0x10`/`+0x1c` numeric offsets with this table's own row layout, but was never proven to be the SAME memory shape; whether TERRFX.TXT's own `Flee` column and that struct's `+0x1c` field are the same quantity is open, not assumed. Column 0's own header is a genuine `" ID"` (leading space) — read positionally, not by name (same tolerance `TERRMOD.TXT`'s headerless quirk gets). The hex→`TerrFxRow::id` join (which numeric id(s) a map hex's `TileInfoRow::terrFx` bitmask resolves to) is now **corpus-pinned** via `TRANSFX.TXT` (below) — an earlier pass's name-matching heuristic table is deleted. Two-tier resolution (round-2 correction, `terrFxIdsForMask`'s own citation): a hex whose FULL combined mask matches a `TRANSFX.TXT` row directly (a plain single-bit terrain, or one of 52 real multi-bit bridge/ford combos) resolves to that ONE id; only an unmatched/no-bridge combo falls back to per-bit decomposition + summing every resolved id's own `Move` value (see `rules/movement.cpp`'s own citation on the accumulation evidence) |
 | `TERRMOD.TXT` | 5 | 72 (all data — headerless, so `SpreadTable` misreports 71 + a fake header; see below) | **Headerless** — see below |
 | `TILEINFO.TXT` | 16 | 1317 | Per-tile-graphic id (1-1989), terrain-effect id, description, atlas page/X/Y, and adjacency-pattern fields (`Road pat`, `Coast`, `Stream`, `Rail`, `Wall`, `Fort`, `Rocky Knoll`) — joined by `.MHX`'s `tileId` and `list3` (mhx.md) (dedicated doc: tileinfo.md, Stage 3) |
@@ -69,16 +69,31 @@ Each data row parses into a fixed 0x1c (28-byte) record in
 |---|---|---|
 | `+0x0` | `UnitTypeID` | `UNITTYPE.TXT` id space (1001–1012, 2001–2004), or wildcard `9999` |
 | `+0x4` | `Formation` | `0`/`1` (movement-or-mounted / combat-or-dismounted), or wildcard `9` |
-| `+0x8` | `Action` | `0`=Movement, `1`=FormationChange, `2`=Rout, `3`=Attack, `4`=Charge, `5`=Digin, `6`=Rest, `7`=ArtyShellImpact, `8`=misc/system bucket |
+| `+0x8` | `Action` | see the full enum below |
 | `+0xc` | `Filename` | **copied verbatim** from the row's own 4th token — no id arithmetic, the token *is* the WAV filename |
 
+**Action code enum**, by name, straight from the file's own 17-row legend
+(so Task 6 doesn't have to re-derive it):
+
+| code | name (legend spelling) |
+|---|---|
+| `0` | `Movement` |
+| `1` | `FormationChange` |
+| `2` | `Rout` |
+| `3` | `Attack` |
+| `4` | `Charge` |
+| `5` | `Digin` |
+| `6` | `Rest` |
+| `7` | `ArtyShellImpact` |
+| `8` | misc/system bucket (not in the named legend — inferred from usage; see below) |
+
 Rows whose `UnitTypeID` is the literal `888` (not the `9999` wildcard) are a
-separate "system sound" bucket — Dawn/Dusk/Night/ButtonClick/No-Sir/Rally —
-that can never match any real unit (no unit ever has TypeID 888); those
-sounds are instead played by direct positional row index elsewhere in the
-exe (`audio_PlaySfx(3,1)`=Butpress.wav, `audio_PlaySfx(4,1)`=No_sir.wav —
-both confirmed live callers). See `re/notes/av.md`'s "SOUNDFX.TXT semantics"
-section for the full unit-voice-lookup mechanism, the sound-id bounds check
+separate misc/system-sound bucket (code `8`) — Dawn/Dusk/Night/ButtonClick/
+No-Sir/Rally — that can never match any real unit (no unit ever has TypeID
+888); those sounds are instead played by direct positional row index
+elsewhere in the exe (`audio_PlaySfx(3,1)`=Butpress.wav,
+`audio_PlaySfx(4,1)`=No_sir.wav — both confirmed live callers). See
+`re/notes/av.md`'s SOUNDFX.TXT semantics section for the full unit-voice-lookup mechanism, the two-mechanism row-count story, the sound-id bounds check
 that makes a whole family of higher-numbered ids (1001+) dead code in the
 shipped build, and the combat-voice timing sequence.
 

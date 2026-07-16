@@ -1647,6 +1647,24 @@ future session lands one).
 
 ## Combat animations & attack sound — PINNED, cross-referenced (Stage 6 Task 3)
 
+> **Attack-sound bullet SUPERSEDED (Stage 7 Task 5, av.md's SOUNDFX.TXT
+> semantics section).** `audio_PlayCombatVoice` is DEAD in the shipped
+> build, twice over: its computed ids (`0x41c`-`0x41f` = 1052-1055) all
+> exceed `g_SoundDescRowCount` (111), so `audio_StartSample`'s own bounds
+> guard (raw-disasm-verified) silently rejects every call it makes; and its
+> only caller, `combat_DoTheCombat`/Combat.c `00421200`, is itself the dead
+> Combat.c engine per this file's own Dyntrace 2026-07-11 verdict below —
+> never reached by a real battle. The LIVE attack sound is
+> `audio_PlayUnitSfx(g_AttackingUnitNum, 3, 1)` (SOUNDFX.TXT Action 3,
+> Attack), called directly from the four live `do_the_combat` wrappers
+> (`0048aba0`/`0048c510`/`0048dee0` confirmed; `0048e740` does not call it —
+> asymmetry noted, not yet explained) at the same point in the sequence this
+> bullet originally described — right before the CR/animation sequence, and
+> before `video_QueueCombatClip`. See av.md for the full per-Action-code
+> caller census (every SOUNDFX.TXT action 0-7 has a confirmed live
+> `audio_PlayUnitSfx` call site somewhere in the exe) and the raw-byte
+> bounds-check citation. The animation-source bullet below is unaffected.
+
 **Not a dead end** — both halves of gameplay.md §2's presentation sequence
 were already fully pinned by prior stages; this pass's job is to confirm
 and cross-link, not re-derive. [av.md](av.md) owns the addresses and
@@ -1659,10 +1677,12 @@ mechanism detail; the two facts that matter for Task 10:
   `do_the_combat` display wrappers, played via `video_PlayQueuedClips` —
   see av.md's Video section for the full call chain and clip-table source
   (`video_LoadClipTable`, backed by `VIDEO.TXT`, spread.md).
-- **Attack sound selection**: `audio_PlayCombatVoice`, unit-class-keyed,
+- **Attack sound selection — SUPERSEDED, see banner above.** ~~`audio_PlayCombatVoice`, unit-class-keyed,
   called from `combat_DoTheCombat` right before the animation/CR sequence —
   matches gameplay.md's "a SOUND plays first, unit-type-flavored" (av.md's
-  Audio section, `Unit voice acknowledgments` paragraph).
+  Audio section, `Unit voice acknowledgments` paragraph).~~ Live mechanism is
+  `audio_PlayUnitSfx(unit, 3, 1)` from the four live wrappers — same timing
+  (sound before animation/CR sequence), different function.
 
 Given both the art source and the sound-selection mechanism are pinned,
 **Stage 6 Task 10 does NOT need to fall back to instant-resolution-only**
