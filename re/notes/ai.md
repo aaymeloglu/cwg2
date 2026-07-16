@@ -75,7 +75,7 @@ order records:
 | `005e01a8` | `g_AiCurrentOrderNum` | current_ai_order_num; reset by ai_SetupTurnOrders, bumped by ai_AdvanceOrderIndex |
 | `00505270` | `g_AiCurrentOrder` | global_current_ai_order pointer, set by ai_CommitOrder; a raw `&Cwg2AiOrderRec`, same layout as a queue slot |
 | `004fd4dc` | `g_AiProcessing` | reentrancy guard around the brain+apply |
-| `004fd4d8` | `g_AiOrderResult` | execution result code; initialized -1 by ai_ExecuteOrder/ai_DrlExecuteOrder/FUN_00436230; only observed non-(-1) writer is FUN_00477660 (drlai.c). See "Follow-up semantics" below. |
+| `004fd4d8` | `g_AiOrderResult` | execution result code; initialized -1 by ai_ExecuteOrder/ai_DrlExecuteOrder/ai_DrlRedirectOrder; only observed non-(-1) writer is FUN_00477660 (drlai.c). See "Follow-up semantics" below. |
 
 `ai_GetNextOrder` (004c0ab0) returns `&g_AiOrderQueue + g_AiCurrentOrderNum*0x24`
 (asserts index in [0, num_of_ai_orders)). `ai_ExecuteOrder` (004c0be0) is the
@@ -131,7 +131,7 @@ provisional (Task 13/14 own the actual port mapping):
 | `3` | Attack | direct; target = `targetHex` (+0x14); shared move/attack tail |
 | `4` | Dig-In | branches on `unit.dugInFlags`: not dug in → move to `auxTarget` (+0x10) then re-trace as a continuation; already dug in → issue Rest(5) instead, clear dug-in via `FUN_004816f0` (order-status bit setter, `state`-owned) |
 | `5`, `0x47`, `0x48` | Rest / move-continuation sync | a lightweight shared arm: select-and-sync the unit (`ai_DrlSelectAndSyncUnit`) and return — does **not** reach the move/attack tail. `0x47`/`0x48` are also self-assigned here: the executor rewrites an order's own action to 0x47 mid-flight when the unit's `unk_0x9c+0x10` field reads 2 ("dug-in status" gate), and the move tail below re-issues itself as 0x48 for a next step — the ai_TraceOrder *phase* code and this *action* code genuinely collide at runtime for these two values, not just as a naming coincidence |
-| `6`, `7` | **planner-intent codes — redirected before the switch, DEAD in-switch** | `ai_DrlExecuteOrder`'s own body opens with an *unconditional* gate, BEFORE the switch (00475b00, action∈{6,7,9,10} → `FUN_00436230()`, return): every order queued with action 6 or 7 is intercepted there and never reaches the switch's own case 6/7 arm. See "6/7/9/10: the real handler" below |
+| `6`, `7` | **planner-intent codes — redirected before the switch, DEAD in-switch** | `ai_DrlExecuteOrder`'s own body opens with an *unconditional* gate, BEFORE the switch (00475b00, action∈{6,7,9,10} → `ai_DrlRedirectOrder()`, return): every order queued with action 6 or 7 is intercepted there and never reaches the switch's own case 6/7 arm. See "6/7/9/10: the real handler" below |
 | `9`, `10` | **planner-intent codes, gate-only** | same unconditional top-of-function gate as 6/7 — caught before the switch, which doesn't even declare cases for these two. `9` is confirmed queued by the planner (newai.c sub-handlers, several sites — see below); `10` was not found queued at any directly-readable call site this pass (bounded check, see below) |
 | `8` | **executor: deliberate no-op; LIVE handler is the funnel, not the executor** | `ai_DrlExecuteOrder`'s switch has no case for 8 (falls to `default: return;`) — but `ai_DrlProcessOrderMessage`'s own switch has a real `case 0x8` (00476e60.c:359-389): calls `ai_DrlSelfRepositionUnit` (0x435700) — a SELF-DIRECTED heuristic that takes only the unit number and computes its own destination (it never reads this order's own `targetHex` field at all) — and if the result isn't the "no candidate" sentinel (99999 / `0x1869f`), builds and submits a real move command to that self-chosen hex (`input_BuildMoveCommand`→`input_SubmitCommand`). Queued exclusively by the funnel's own case-6/7 follow-up insert (`0x477473`, fix-round pin — the record this creates is a self-contained "reposition" order, never round-tripped through `ai_DrlExecuteOrder`'s switch at all since nothing there handles it) |
 | `0x49` | Queue terminator | appended by the planner; also the terminator `ai_DrlProcessOrderMessage` checks to end the AI half (see Pacing below) |
@@ -170,7 +170,7 @@ deferred interiors from this micro-round, not just one:** this function's
 own destination-scoring rules (above), `ai_DrlProcessOrderMessage`'s case
 5 (Rest arm — `FUN_004bb500`'s eligibility gate and `FUN_0044c330`'s
 command-record builder, both unread, see the Rest bullet below), and
-`FUN_00436230`'s unit-type-keyed sub-handler tree for actions 6/7/9/10
+`ai_DrlRedirectOrder`'s unit-type-keyed sub-handler tree for actions 6/7/9/10
 (see "6/7/9/10: the real handler" below) — all three are unit-type-keyed
 DECISION logic this pass deliberately left opaque.
 
@@ -180,18 +180,18 @@ terrain/dug-in gates, then calls `ai_DrlProcessOrderMessage` with the
 (possibly self-rewritten) record — this is the funnel into actual command
 submission, below.
 
-**6/7/9/10: the real handler is `FUN_00436230`, not the switch (fix round,
+**6/7/9/10: the real handler is `ai_DrlRedirectOrder`, not the switch (fix round,
 re-derived from the raw bytes).** The initial pass wrote up the switch's
 case 6/7 body (`ai_DrlFindGroupTarget`, the "dance" tail, the
 `DAT_004f9b4c` counter) as live behavior for actions 6/7 — wrong. Re-reading
 `ai_DrlExecuteOrder`'s own decompile top-to-bottom: the `action∈{6,7,9,10}`
 check sits at the very start of the function, before the 9-dword record
 copy is even used for anything else, and unconditionally calls
-`FUN_00436230()` then returns — it cannot be bypassed (single caller,
+`ai_DrlRedirectOrder()` then returns — it cannot be bypassed (single caller,
 `ai_DrlProcessTurn`, always re-enters at the top). `ai_DrlFindGroupTarget`
 (00476800) has exactly one caller in `callgraph.txt` — the now-proven-dead
 switch arm — so it too is dead code under the current callgraph, not just
-its "dance" tail. **`FUN_00436230` (newai.c by address-range placement;
+its "dance" tail. **`ai_DrlRedirectOrder` (newai.c by address-range placement;
 its sub-handler tree's own `__FILE__` asserts confirm `D:\gbcw\game\newai.c`)
 is the actual live handler for 6/7/9/10**: it reads the unit-type class
 (`g_UnitTypeTable[...+0x2c]`) and dispatches through 14 directly-confirmed
@@ -207,7 +207,7 @@ sub-handlers call `ai_DrlAppendOrder` directly, confirming re-queued
 actions of 3 (`0043a580`), 6 (`00438780`, `00439cd0`, `0043a0e0`), and 9
 (`00438aa0`, `00439780`, `00439a90`); `7` and `10` were not observed queued
 by any of these seven. **`00436610`, `00437250`, `00436750` — previously
-attributed to this tree — are NOT reachable from `FUN_00436230` at all**
+attributed to this tree — are NOT reachable from `ai_DrlRedirectOrder` at all**
 (exhaustive callgraph check, both directions): their sole caller, in every
 case, is `004a7bb0` (the DRL planner's own order-emission function, opened
 Stage 7 Task 12 — see "Planner decisions" below), not any `00436230`
@@ -802,7 +802,7 @@ what is actually a per-phase unit-list *count*).
 | `3` | same gate: true→`4`; false→**0x4b** (Attack variant), target=group's own `+0xc` | | unit's `+0x8c` | |
 | `4` | unconditional **4** (Dig-In), target=`-1`, for every unit — no gate | | unit's `+0x8c` | |
 | `5` | same gate: true→`4`; false→**5** (Rest), target=`-1` | | unit's `+0x8c` | |
-| `6` (and the posture-driven `0x7d3` synonym above) | redirect: `FUN_00437e60` (scorer: args include group's `+0xc`, first unit in list) computes a value, then `FUN_00437250` re-queues action **6** (planner-exclusive helper — see below, NOT a `FUN_00436230` tree member despite the same action number) | | | |
+| `6` (and the posture-driven `0x7d3` synonym above) | redirect: `FUN_00437e60` (scorer: args include group's `+0xc`, first unit in list) computes a value, then `FUN_00437250` re-queues action **6** (planner-exclusive helper — see below, NOT a `ai_DrlRedirectOrder` tree member despite the same action number) | | | |
 | `7` | same gate: true→`4`; false→**0x4c** (Move-Adjacent), target=group's own `+0x14` | | unit's `+0x8c` | |
 | `8` | redirect: `FUN_00437bb0` (scorer) → `FUN_00436750` (Task 11: re-queues action **9**, literal `0` selecting a sub-variant) | | | |
 | `9` | `FUN_00436540(unit)` computes a per-unit targetHex directly, then unconditional **0xa** (10) for every unit — resolves Task 11's open "action 10 not found queued" question: the DRL *planner* queues it here | `FUN_00436540(unit)`'s return | unit's `+0x8c` | funnels through the SAME attack-submission landing as action 3 in `ai_DrlProcessOrderMessage` (its switch's case `3`/`9`/`0xa`/`0x4c` share one label) |
@@ -815,7 +815,7 @@ what is actually a per-phase unit-list *count*).
 correcting this pass's own initial overclaim).** The six redirect callees
 (`FUN_00437e60`, `FUN_00437250`, `FUN_00437bb0`, `FUN_00436750`,
 `FUN_00436610`, `FUN_00437520`) are **NOT** members of, or reachable from,
-`FUN_00436230`'s executor-side sub-handler tree — direct-caller and
+`ai_DrlRedirectOrder`'s executor-side sub-handler tree — direct-caller and
 BFS-from-`00436230` checks against `callgraph.txt` both come back empty.
 They are **planner-exclusive queue-writer helpers**: `callgraph.txt`
 shows the sole caller of `00437e60`/`00437250`/`00436750`/`00436610`/
@@ -826,7 +826,7 @@ has a second caller, `00435480`, itself reached only from `FUN_00435210`
 — i.e. a second PLANNER-side path (`ai_AssignDefensiveGroupOrder` →
 `FUN_00435210` → `FUN_00435480` → `FUN_00437bb0`), still nothing to do
 with the executor's redirect tree. The apparent action-number overlap (3,
-6, 9 — the same numbers `FUN_00436230`'s genuine sub-handlers re-queue,
+6, 9 — the same numbers `ai_DrlRedirectOrder`'s genuine sub-handlers re-queue,
 see "6/7/9/10: the real handler" above) is coincidental, not shared
 plumbing. Their interiors (the actual unit-type-keyed re-queue decisions)
 remain a flagged wall, not opened this pass. **Smallest approximation for
@@ -861,23 +861,210 @@ direct-attack dispatch). **There is no DRL twin of
 `ai_GetAppropriateUnitForOrder` (004883f0)** — the local path's per-order
 unit-scoring step has no counterpart on the live path.
 
+### `ai_DrlRedirectOrder`'s redirect tree — opened (Stage 7 Task 12b, Andy-ruled bounded grind)
+
+Owner-ruled grind on the four remaining walls flagged after the fix round:
+`ai_DrlRedirectOrder`'s 14-callee tree, the two per-unit targetHex computers
+(`FUN_00436540`/`FUN_00434bd0`), the six redirect/scorer interiors, and
+`FUN_00438370`. Timeboxed with auto-fallback to approximation where a leaf
+helper's own interior wasn't worth opening — flagged explicitly below. The
+~12 `ai_Assign*GroupOrders` scoring sub-helpers were EXCLUDED from this
+grind per the owner's ruling (approximate, no dig).
+
+**`ai_DrlRedirectOrder` itself — fully pinned.** Confirms and extends Task 11's
+"real handler for 6/7/9/10" framing:
+
+1. Copies the 9-dword order record into a local buffer; reads the unit's
+   type-class (`uVar1`, `g_UnitTypeTable[...+0x2c]`).
+2. Gate: if the unit's dug-in-status field (`unk_0x9c+0x10`) `==2`,
+   rewrites the order's action to `0x47` (self-sync, matches the executor's
+   known 0x47/0x48 collision) and returns.
+3. Gate: `ai_DrlIsUnitSelectable` (`00475930`) — if the unit isn't
+   selectable, the action is forced to `1` (the confirmed no-op) and the
+   function returns.
+4. Gate `FUN_00439660` (opened — see below): if true, this is a "attack
+   right now" fast path — computes a target via `FUN_00434cb0(groupIndex,3)`
+   (falling back to the unit's own current hex on a sentinel), writes
+   action `3`/that target directly into the order, submits it via
+   `ai_DrlProcessOrderMessage` IN-LINE, then resets the order's action back
+   to `1` before returning (so the caller's own unconditional second funnel
+   call, per the pacing loop, doesn't double-submit).
+5. Else gate `FUN_00439740` (opened — see below): if true, overrides the
+   local action-code copy to `9` (does NOT touch the real order record's
+   action field, only the local working copy).
+6. Dispatches on the (possibly-overridden) action code via a switch with
+   only three live buckets — `6`/`7`, `9`/`10`, and `3` — each internally
+   switching AGAIN on the unit's type-class (`uVar1`). **The `9`/`10`
+   bucket has no `break` and falls through into the `3` bucket's switch**
+   — i.e. for action 9 or 10, BOTH the 9/10-keyed handler AND (if the type
+   also matches) the 3-keyed handler can fire for the same order, back to
+   back. Full dispatch matrix (class names per combat.md's legend):
+
+   | class | 6/7 → | 9/10 → | 3 → (also reached by 9/10 fallthrough) |
+   |---|---|---|---|
+   | 1 Infantry | `FUN_00439cd0` | `FUN_00439780` | — |
+   | 2 Engineer | `FUN_00439a90` | `FUN_00439a90` | `FUN_00439a90` |
+   | 3 Specialist | `FUN_0043a000` | `FUN_0043a000` | `FUN_0043a000` |
+   | 4 HQ | — | — | `FUN_0043a580` |
+   | 5 Cavalry | `FUN_0043a0e0` | `FUN_0043a320` | `FUN_0043a0e0` |
+   | 6 Scout | `FUN_0043a510` | `FUN_0043a510` | `FUN_0043a510` |
+   | 7/8/9/10 Artillery family | `FUN_00438780` | `FUN_00438aa0` | — |
+   | 11/12 Frigate/Gunboat | `FUN_00438640` | `FUN_00438640` | `FUN_00438640` |
+
+**The common per-handler shape (all 11 type-keyed handlers share this).**
+Read cold, all eleven follow one template closely enough to describe once:
+readiness gate (`unk_0x9c` dword `<4` — reads as an action-points-remaining
+counter; below it, issue Dig-In(4) or Rest(5) and return, no further
+logic) → scan nearby attackable enemies via `FUN_00438030` (candidate
+buffer + count out-params, interior not opened this pass — role inferred
+from every caller's identical usage pattern) → if any found, a
+type-specific SELECTOR function (`FUN_0043ac40`/`FUN_00438f10`/
+`FUN_00438d30`/`FUN_00438fe0`/`FUN_0043ab50`/`FUN_0043aac0`/`FUN_00439210`
+— none opened, all clearly "pick one candidate from the buffer" by their
+call shape) picks a target and the handler attacks it directly → else
+falls back to `FUN_0043a810(order, 0)` (not opened — clearly "compute a
+fallback attack hex," called identically everywhere) → the fallback
+target then either (a) gets walked-to inline this same call
+(`state_RecomputeMoveRange`/`state_ExtractMovePath`/
+`combat_WalkMovePathSpendMp` or `FUN_00498430`, all already-pinned
+movement plumbing, orders.md/state.tsv) and submitted as Attack(3), or (b)
+gets queued as a FOLLOW-UP order via a direct `ai_DrlAppendOrder` call
+(action re-queued matches the ORIGINAL bucket: 6 for the 6/7-bucket
+handlers, 9 for the 9/10-bucket handlers) instead of walking inline — the
+switch between (a) and (b) is gated by `unk_0x9c+0x14`, a per-unit flag
+that reads as "has this unit already had a move submitted during this
+activation" (0 → walk inline now; 1 → this is a second pass, queue the
+real action as a follow-up instead of walking again — the SAME two-phase
+pattern Task 11 already pinned for the funnel's own attack path). Several
+handlers (`00439cd0`/`00439780`/`0043a0e0`/`0043a320`/`00438780`/
+`00438aa0`) are near-identical modulo which selector/re-queue-action they
+use — e.g. `0043a320` (Cavalry, 9/10 bucket) differs from `0043a0e0`
+(Cavalry, 6/7 bucket) mainly in reusing `FUN_00434cb0`'s group-cached
+target as a SECOND fallback tier before the shared `FUN_0043a810` call.
+Two handlers deviate more:
+
+- **`FUN_0043a580` (HQ, class 4, case-3-only).** Instead of the shared
+  scan/selector, gates on `FUN_00438370(unit, currentHex, 2)` (enemies
+  within 2 hexes — see below): if any, attacks the group's cached target
+  (`FUN_00434cb0`) directly or falls back to current hex. Else, computes a
+  candidate hex via `FUN_00434bd0` (opened, below), and decides
+  Attack-there vs. Dig-In/move-toward by comparing "defense value at
+  current hex" vs. "defense value at the candidate hex" (`FUN_004384b0`
+  ×2, ratio vs. `_DAT_004ea168`, not raw-PE-verified this pass) — a
+  genuine retreat-or-hold-vs-advance decision unique to HQ units.
+- **`FUN_00439a90` (Engineer, all three buckets share this one handler).**
+  Reads the unit's current hex's own per-hex flags (`g_MapHexGrid[...]+0xc`)
+  and, under `g_AiGlobalStrategy[side]==1` (Defend, corrected polarity)
+  gates on two bitmask tests (`FUN_004740d0(flags, 0x80000/0x40)`) before
+  committing to Dig-In/move-continuation instead of relocating — reads as
+  "Engineers avoid abandoning a hex with these flags while Defending,"
+  plausibly VP/fortification-related; the flag bits themselves weren't
+  independently pinned this pass.
+
+**`FUN_00439660`/`FUN_00439740` (the two top-of-function gates) — opened.**
+`FUN_00439660` ("attack right now" gate): true if (readiness `<4` AND
+`FUN_00438370(unit,currentHex,1)>2`, i.e. more than 2 enemies adjacent) OR
+(a per-unit field `unk_0x4+0x78 <0x32` AND any enemy within 1 hex) OR a
+computed percentage (`FUN_00475250` of a `FUN_00434e10`-derived value,
+compared against a firepower/unit ratio) exceeds `_DAT_004ea160` (not
+raw-PE-verified this pass). `FUN_00439740` ("force action 9" gate):
+true if readiness `<4`, OR `FUN_00464d50(unit, 0x9999999a, 0x3fb99999)`
+(two raw hex constants passed straight through — likely float bit
+patterns for a threshold pair, not decoded this pass) returns 0.
+
+**`FUN_00436540`/`FUN_00434bd0` (per-unit targetHex computers) — opened.**
+- `FUN_00436540` (decision-value 9's target): tries each of the 6 neighbor
+  hexes (`FUN_004747e0`), keeps the best-scoring PASSABLE
+  (`FUN_004dca30`) one not already in direct-attack range
+  (`FUN_004752d0(...)!=2`) via a scorer `FUN_004369e0(unit,hex)` (not
+  opened — same scorer several other handlers/helpers below also call),
+  starting from the unit's own current-hex score as the baseline. Same
+  shape as `ai_DrlSelfRepositionUnit`'s type-1 case, different scorer
+  function.
+- `FUN_00434bd0` (decision-value 0xb's direct-branch target): switches on
+  the unit's own class — HQ (4) and Engineer (2) both try a
+  "find-a-nearby-non-friendly-hex-within-range-10" pattern
+  (`FUN_00435aa0`/`FUN_00436070` + `FUN_00435e60`/`FUN_00436070`, falling
+  back to `FUN_00435c80`/`FUN_00435d70`, none opened); any other class
+  just returns the unit's own current hex (no-op). **Note, not fully
+  resolved:** the HQ branch's tail computes a direction
+  (`FUN_00434230`) and calls `FUN_00434d70` (the confirmed N-step walker)
+  with a literal `N=0` — since `FUN_00434d70` returns its first argument
+  unchanged when `N==0`, this tail is functionally a no-op on the current
+  evidence; flagged as possibly vestigial rather than asserted as
+  deliberate.
+
+**The six redirect/scorer callees — opened, and now correctly paired.**
+Each "scorer" gathers candidates into a buffer; each "redirect" consumes
+that buffer and calls `ai_DrlAppendOrder`:
+
+| scorer | gathers | redirect | consumes → queues |
+|---|---|---|---|
+| `FUN_00437e60` | up to 20 nearby ENEMY UNIT indices (side differs, a liveness-ish field `<1`, within a caller-given radius — full `g_NumUnits` scan) | `FUN_00437250` | nearest unused (usage-cap 2) candidate to each unit → action **6** |
+| `FUN_00437bb0` | up to 2000 nearby FRIENDLY-or-empty hex ids (full-board scan, `FUN_00475620` validity + occupancy-by-own-side check) | `FUN_00436750` | best-SCORING (via `FUN_004369e0`, or `FUN_00436c90` for class-2/Engineer — same scorer family as `FUN_00436540`) unused candidate, with an "exclude the unit's own current hex" toggle (the literal `0`/`1` argument cases 8/10/0xb-else pass) → action **9** |
+| — (reuses `FUN_00437bb0`'s output) | — | `FUN_00436610` | best-scoring (via a DIFFERENT, unopened scorer `FUN_00436910`) unused candidate, no fallback-hex/toggle params → action **3** |
+| `FUN_00437520` | up to 2000 nearby ENEMY-owned, weakly-defended hex ids (per-hex fields at `g_MapHexGrid[...]+0x30+0xc`, offsets `+4`/`+8`/`+0x5c`/`+0x60`, not independently pinned) | — (its count feeds `ai_DrlEmitGroupOrders`'s case-0xc gate directly, see "Planner decisions" above) | n/a |
+
+**`FUN_00438370` — fully pinned.** `FUN_00438370(unit, hex, radius)`:
+decodes `hex` to col/row, scans the bounded square out to `radius`, and
+returns the COUNT of enemy units (opposing side) within actual hex-distance
+`<= radius` (via `FUN_00434100`, an unopened hex-distance function) that
+occupy a hex. In plain terms: **"how many enemies are within N hexes."**
+This resolves the "dig-in-instead" gate from the earlier pass cleanly:
+`ai_DrlEmitGroupOrders`'s `FUN_004a8660` calls `FUN_00438370(unit,
+currentHex, 2)` — nonzero means "an enemy is within 2 hexes," which is
+what pushes the group's per-unit order down to Dig-In regardless of the
+group's assigned posture.
+
+**Open ambiguity, not resolved this pass, flagged for whoever ports
+`unk_0x8c`/`+0x8c` on `g_UnitDataTable`:** three call sites in this
+lane now read a field at that same byte offset with THREE different
+apparent meanings — a weapon-range-class-like scalar
+(`ai_DrlEmitGroupOrders`'s direct `ai_DrlAppendOrder` calls, cross-checked
+against Task 11's `g_WeaponTable[+0x8c]` citation), and, inside
+`FUN_00437e60` (this pass, `g_UnitDataTable->unk_0x9c+iVar3-0x10` = the
+same `+0x8c` dword under Ghidra's alternate rendering), a value passed
+straight into `FUN_00434080` (hex-distance) as if it were a HEX ID. Both
+can't be the literal same semantic meaning; not reconciled this pass —
+possibly two DIFFERENT sub-fields Ghidra is aliasing to one offset, or one
+call site's use is simply wrong/coincidental. Flagged, not guessed.
+
+**Genuinely not opened this pass (auto-fallback to approximation, per the
+owner's ruling):** the leaf helpers cited by role only above —
+`FUN_00438030`, the seven type-specific target selectors
+(`FUN_0043ac40`/`00438f10`/`00438d30`/`00438fe0`/`0043ab50`/`0043aac0`/
+`00439210`), `FUN_0043a810`, `FUN_004369e0`/`FUN_00436c90`/`FUN_00436910`
+(the three hex-scoring functions), `FUN_00434100` (hex distance used by
+`FUN_00438370`), `FUN_004752d0`/`FUN_004dca30` (already partially known
+from Task 11/this lane), and the handful of unit-record-field-only
+comparisons inside `FUN_00439a90`/`FUN_0043a580` (bitmask constants
+`0x80000`/`0x40`, threshold `_DAT_004ea160`/`_DAT_004ea168`, not
+raw-PE-verified). Smallest approximation for a first port pass: treat
+every "pick a target from the candidate buffer" selector as "closest
+valid candidate" (matches the ones this pass DID trace at the outer
+redirect layer — nearest-unused for `FUN_00437250`, best-scoring for the
+others) until these are opened individually.
+
 ### Residual walls, not chased further this pass (bounded, timeboxed)
 
-- **Shrunk this fix round** (`FUN_0043c0d0` and the five posture
-  predicates were cracked — see "Group formation"/"Posture code" above,
-  removed from this list): `FUN_00436540`/`FUN_00434bd0` (per-unit
-  targetHex computers for decision values 9/0xb), the six redirect/scorer
-  callees (`FUN_00437e60`/`00437250`/`00437bb0`/`00436750`/`00436610`/
-  `00437520` — confirmed this fix round to be planner-exclusive, NOT
-  `FUN_00436230` tree members, see "the per-unit order-emission core"
-  above), `FUN_00438370` (the dig-in-instead gate's own interior), and
-  `ai_AssignGroupOrders`/`ai_AssignDefensiveGroupOrder`'s own scoring
-  sub-helpers (`FUN_0043b3e0`, `FUN_00435bb0`, `FUN_00434fb0`,
-  `FUN_00435210`, `FUN_00436fc0`, `FUN_00437020`, `FUN_00434e10`,
-  `FUN_00434db0`, `FUN_0043bb30`, `FUN_00434d10`, `FUN_004375f0`,
-  `FUN_0043b840`) — all pinned by role and call-site arguments, none
-  opened further. Smallest-approximation proposals stand as already
-  written for the redirect/scorer six (treat as "Attack via combat line").
+- **Shrunk again this grind round** (Stage 7 Task 12b, Andy-ruled bounded
+  grind — `FUN_00436540`/`FUN_00434bd0`, the six redirect/scorer callees,
+  `FUN_00438370`, and `ai_DrlRedirectOrder`'s own 14-callee tree were all opened;
+  see "`ai_DrlRedirectOrder`'s redirect tree" above, removed from this list).
+  **Remaining, EXCLUDED from the grind per the owner's explicit ruling
+  (approximate now, no dig):** `ai_AssignGroupOrders`/
+  `ai_AssignDefensiveGroupOrder`'s own ~12 scoring sub-helpers
+  (`FUN_0043b3e0`, `FUN_00435bb0`, `FUN_00434fb0`, `FUN_00435210`,
+  `FUN_00436fc0`, `FUN_00437020`, `FUN_00434e10`, `FUN_00434db0`,
+  `FUN_0043bb30`, `FUN_00434d10`, `FUN_004375f0`, `FUN_0043b840`) — pinned
+  by role and call-site arguments only. **Newly flagged this grind round,
+  auto-fallback per timebox:** the leaf helpers listed at the end of the
+  `ai_DrlRedirectOrder` section above (`FUN_00438030`, the seven per-type target
+  selectors, `FUN_0043a810`, the three hex-scoring functions
+  `FUN_004369e0`/`FUN_00436c90`/`FUN_00436910`, `FUN_00434100`,
+  `FUN_004752d0`/`FUN_004dca30`), plus the unresolved `+0x8c` field-meaning
+  ambiguity (three call sites, three apparent interpretations, not
+  reconciled).
 - pattern.c/pattsupp.c were **not reached** from any call site actually
   traced this pass — a bounded negative result, not a wall: nothing in
   the traced planner call tree (steps 1–7 above, both `ai_AssignGroupOrders`
@@ -891,24 +1078,24 @@ unit-scoring step has no counterpart on the live path.
 ## Module / cluster structure
 
 Eight source modules make up the reachable AI cluster (placed by `__FILE__`
-asserts and leaked strings); ~277 functions total, 58 named (Stage 7
-Task 12 named 14: `ai_DrlFindBestReachableHex`, `ai_DrlFindOwnedObjectiveHex`,
-`ai_DrlFormGroups`, `ai_DrlGetUnitOrgGroupKey` in newai.c; `ai_DrlTraceAllOrders`
-in drlai.c; `ai_DrlResetGroupTable`, `ai_DrlPlanGroupOrders`,
-`ai_DrlIsUnitGrouped`, `ai_DrlEmitGroupOrders`, `ai_DrlGroupOrgEchelonFlagCheck`,
-`ai_DrlGroupHasRangedUnit`, `ai_DrlGroupMajorityLightUnits`,
-`ai_DrlGroupHasNavalUnit`, `ai_DrlGroupMajorityEngineer` in drlaibrn.c — the
-last five landed in the fix round that cracked the posture predicates):
+asserts and leaked strings); ~277 functions total, 81 named (Stage 7
+Task 12 named 14 across its two rounds; Task 12b's bounded grind on
+`ai_DrlRedirectOrder`'s tree named 23 more — the dispatcher itself, its
+two top-of-function gates, the 11 type-keyed sub-handlers, the two
+per-unit targetHex computers, the four redirect/scorer pairs, and
+`ai_DrlCountEnemiesWithinRange`/`ai_DrlShouldDigInInstead` — all in
+newai.c/drlaibrn.c, see "`ai_DrlRedirectOrder`'s redirect tree" below for
+the full roster):
 
 | module | span | fns | named | role |
 |---|---|---|---|---|
 | pattern.c | `0040c920`–`004128b0` | 42 | 0 | pattern/board analysis — **fully opaque** (below) |
-| newai.c | `00435660`–`0043c6d0` | 78 | 13 | global strategy + group orders + aiprefs |
+| newai.c | `00435660`–`0043c6d0` | 78 | 35 | global strategy + group orders + aiprefs + the `ai_DrlRedirectOrder` unit-type-redirect tree |
 | drlai.c | `00475740`–`00478560` | 24 | 12 | DRL twin of the Ai.c executor |
 | AUTOMOVE.C | `004820f0`–`004835d0` | 14 | 3 | unit auto-move pathing (move area, move steps) |
 | Aibrain.c | `00486fb0`–`0048a110` | 45 | 9 | per-turn planner, groups, unit-for-order picking |
 | pattsupp.c | `00499d50`–`0049a3d0` | 7 | 0 | pattern.c support — opaque |
-| drlaibrn.c | `004a6e70`–`004aa610` | 32 | 12 | DRL twin of the Aibrain.c planner (3 rows reclaimed by Task 18 — see campaign.md); planner skeleton + group formation + order emission + posture predicates mapped, Stage 7 Task 12 |
+| drlaibrn.c | `004a6e70`–`004aa610` | 32 | 13 | DRL twin of the Aibrain.c planner (3 rows reclaimed by Task 18 — see campaign.md); planner skeleton + group formation + order emission + posture predicates + dig-in gate mapped, Stage 7 Task 12/12b |
 | Ai.c | `004c0a10`–`004c4bb0` | 32 | 18 | order queue executor, tracing, combat-line build |
 
 AUTOMOVE.C's named trio — `ai_AutoMoveFindPath` (004821e0),
@@ -1008,10 +1195,10 @@ work Stage 7 must budget for:
    and 0x49 are labeled with a meaning and a port lane — see "Executor
    arms" above. **Codes 6, 7, 9, 10 are NOT resolved by this pass** —
    correcting the initial pass's overclaim: `ai_DrlExecuteOrder`'s own
-   unconditional top-of-function gate redirects all four to `FUN_00436230`
+   unconditional top-of-function gate redirects all four to `ai_DrlRedirectOrder`
    before its switch ever runs, so the switch's in-source case 6/7 body
    (and `ai_DrlFindGroupTarget`, its sole caller) is dead code under the
-   current callgraph, not live executor behavior. `FUN_00436230`'s own
+   current callgraph, not live executor behavior. `ai_DrlRedirectOrder`'s own
    unit-type-keyed sub-handler tree (~10 `FUN_00439xxx`/`FUN_0043axxx`
    functions) is the actual live handler for these four codes — and that
    tree's DECISION logic is squarely Task 12's planner-heuristics scope,
@@ -1039,7 +1226,7 @@ work Stage 7 must budget for:
    the per-unit order-emission core (`ai_DrlEmitGroupOrders`, 004a7bb0 —
    Task 11's previously-flagged 11th `ai_DrlAppendOrder` caller) with its
    full 13-arm decision-value table, objdump-verified — see "Planner
-   decisions" above. **Genuinely still open**: `FUN_00436230`'s own
+   decisions" above. **Genuinely still open**: `ai_DrlRedirectOrder`'s own
    unit-type-keyed sub-handler tree for actions 6/7/9/10 (~10
    `FUN_00439xxx`/`FUN_0043axxx` functions, Task 11's boundary, not
    reopened this pass — though this pass found that three of its members
