@@ -97,6 +97,22 @@ TransFxTable makeUniformTransFx() {
     return parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
 }
 
+// Like makeUniformTerrFx, but the two Formation rows (0=march, 1=line) carry
+// DISTINCT Move costs -- terrfx.h/orders.md §1's own 3-axis lookup
+// (`gTerrFX[terrainFxId][class][formation]`, assert
+// "gTerrFX[id][unit_class][formation].ID==id" 004edcf0), the mechanism a
+// wrong initial formation would poison. Stage 7 Task 2's own coupling test
+// below proves BattleUnit::formation (now seeded from .UDT field 18, not a
+// hardcoded default) is what selects between these two rows.
+TerrFxTable makeFormationSensitiveTerrFx(int marchCost, int lineCost) {
+    const std::string kRow0 = "1\tGrass\t1\t0\tGrass\t0\t" + std::to_string(marchCost) +
+                              "\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
+    const std::string kRow1 = "1\tGrass\t1\t1\tGrass\t0\t" + std::to_string(lineCost) +
+                              "\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
+    const std::string tsv = kTerrFxHeader + kRow0 + kRow1;
+    return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
+}
+
 }  // namespace
 
 TEST_CASE("moveCost resolves TileInfo -> TransFx bit -> TerrFxTable row") {
@@ -111,6 +127,36 @@ TEST_CASE("moveCost resolves TileInfo -> TransFx bit -> TerrFxTable row") {
     REQUIRE(st.units.size() == 1);
 
     CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*toHexId=*/1) == 4);
+}
+
+TEST_CASE("moveCost's formation axis is driven by the unit's SEEDED initial formation "
+         "(Stage 7 Task 2: .UDT field 18, not a hardcoded default)") {
+    // orders.md §1: gTerrFX is indexed [terrainFxId][class][formation] -- a
+    // wrong initial formation poisons turn-1 MP math. This proves
+    // buildBattleState's formation seed (roster.h's UnitRecord::formation,
+    // .UDT field 18) is what reaches moveCost's terrFx.find lookup, using
+    // two Move costs (13 for march/formation 0, 6 for line/formation 1) that
+    // would silently pass if the coupling were broken or formation stayed
+    // hardcoded at 0.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeFormationSensitiveTerrFx(/*marchCost=*/13, /*lineCost=*/6);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(1000, 0, /*hexId=*/0, 0, 9001, /*movePoints=*/20, 50, 50, /*formation=*/0),
+            makeUnit(1001, 0, /*hexId=*/2, 0, 9001, /*movePoints=*/20, 50, 50, /*formation=*/1),
+        },
+        unitTypes);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.units.size() == 2);
+    REQUIRE(st.units[0].formation == 0);  // [RE roster.h: field 18 == 0, march]
+    REQUIRE(st.units[1].formation == 1);  // [RE roster.h: field 18 == 1, line]
+
+    CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*toHexId=*/1) == 13);
+    CHECK(moveCost(st.units[1], unitTypes, map, tileInfo, terrFx, transFx, /*toHexId=*/1) == 6);
 }
 
 TEST_CASE("moveCost sums the Move cost across EVERY decomposed bit of a multi-bit hex") {

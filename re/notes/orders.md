@@ -586,6 +586,23 @@ plays on any of its three rejection branches below).
   is cosmetic wiring RE-prep C already owns.
 - **Side effects**: clears `dugInFlags`, recomputes the move range
   (`state_RecomputeMoveRange`, §3a).
+- **Initial value — pinned Stage 7 Task 2.** This section previously traced
+  only the ORDER WRITER (the runtime toggle above), leaving the load-time
+  SOURCE of `unit.unk_0x9c+0x14` (roster `+0xb0`) unpinned; Stage 6's
+  `battle_state.h` flagged this as an open item and defaulted every unit to
+  0 (march/dismounted) at battle start. Resolved by a corpus-diff +
+  shard-writer pair: `.UDT` field 18 (`docs/formats/udt.md`'s own field-18
+  row) matches `re/extracted/dyntrace-2026-07-11/roster.bin`'s pristine
+  BULL1 turn-1 `+0xb0` vector **43/43 exact** (6 of 43 units start
+  deployed/mounted, the rest march/dismounted — no other `.UDT` column
+  matches), and independently, `loader_ReadUdtUnits` (`00405ff0`)'s own
+  field-18 case (`case 0x12`) writes `piVar6[8]` — `piVar6` is
+  `record_base+0x90` as an `int*`, so `piVar6[8]` = `+0x90 + 8*4` = `+0xb0`,
+  the SAME offset the dyntrace dump reads. Both legs agree, zero
+  discrepancy. The port's `buildBattleState` now seeds `BattleUnit::formation`
+  from this column instead of hardcoding 0 — the old default silently
+  poisoned turn-1 `gTerrFX[...][formation]` MP math (§3 above) for any
+  scenario shipping a pre-deployed unit.
 
 ### 3c. SUPPLY system
 

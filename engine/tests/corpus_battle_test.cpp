@@ -160,6 +160,11 @@ TEST_CASE("corpus: buildBattleState over every scenario -- no throw, counts, sta
     static constexpr int kStatLo = 0, kStatHi = 100;
 
     size_t buildFailures = 0, countMismatches = 0, statOutOfRange = 0, supplyPoolMismatches = 0;
+    // Stage 7 Task 2: .UDT field 18 (formation) is corpus-wide {0,1}, 2
+    // distinct per udt.md's own field-18 row -- every seeded BattleUnit
+    // (on-board AND pending reinforcements, both built by makeBattleUnit)
+    // must land in that same domain.
+    size_t formationOutOfRange = 0;
     for (const auto& e : list.entries) {
         INFO(e.manifestPath.string());
         try {
@@ -177,6 +182,16 @@ TEST_CASE("corpus: buildBattleState over every scenario -- no throw, counts, sta
                     u.stat11 < kStatLo || u.stat11 > kStatHi) {
                     INFO("unit rosterIndex " + std::to_string(u.rosterIndex));
                     ++statOutOfRange;
+                }
+                if (u.formation != 0 && u.formation != 1) {
+                    INFO("unit rosterIndex " + std::to_string(u.rosterIndex));
+                    ++formationOutOfRange;
+                }
+            }
+            for (const auto& u : st.pendingReinforcements) {
+                if (u.formation != 0 && u.formation != 1) {
+                    INFO("pending reinforcement rosterIndex " + std::to_string(u.rosterIndex));
+                    ++formationOutOfRange;
                 }
             }
             // supplyPool: RESOLVED (Stage 6 dyntrace 2026-07-12, orders.md
@@ -198,6 +213,42 @@ TEST_CASE("corpus: buildBattleState over every scenario -- no throw, counts, sta
     CHECK(countMismatches == 0);
     CHECK(statOutOfRange == 0);
     CHECK(supplyPoolMismatches == 0);
+    CHECK(formationOutOfRange == 0);
+}
+
+TEST_CASE("corpus: BULL1's seeded formation vector matches the dyntrace-pinned facts "
+         "(Stage 7 Task 2)", "[corpus]") {
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    const BattleState st = buildBattleState(set);
+
+    // re/extracted/dyntrace-2026-07-11/roster.bin (pristine BULL1 turn 1),
+    // read live off g_UnitDataTable's +0xb0: exactly 6 of the 43 on-board
+    // units are in formation 1 (line/mounted), the rest formation 0
+    // (march/dismounted). These are the SPECIFIC unit ids the dump shows
+    // deployed, not a recorded blob -- cited by name for cross-check against
+    // BULL1.UDT.
+    auto findById = [&](int id) -> const BattleUnit* {
+        for (size_t r = 0; r < set.roster.units.size(); ++r) {
+            if (set.roster.units[r].id != id) continue;
+            const auto idx = st.stateIndexForRoster(int(r));
+            return idx ? &st.units[size_t(*idx)] : nullptr;
+        }
+        return nullptr;
+    };
+    const std::vector<int> deployedIds = {2002, 2004, 2005, 2007, 2010, 1005};
+    for (int id : deployedIds) {
+        INFO("unit id " << id);
+        const BattleUnit* u = findById(id);
+        REQUIRE(u != nullptr);  // [INV] fixture precondition: dump-cited ids exist on-board
+        CHECK(u->formation == 1);  // [RE dyntrace-2026-07-11/roster.bin +0xb0]
+    }
+    size_t deployedCount = 0;
+    for (const auto& u : st.units)
+        if (u.formation == 1) ++deployedCount;
+    CHECK(deployedCount == 6);  // [RE dyntrace-2026-07-11/roster.bin +0xb0: 6/43 formation==1]
 }
 
 TEST_CASE("corpus: BULL1's supplyPool matches its own .SCF supply key exactly (10000/40000)",
@@ -336,8 +387,12 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
         // in line. Deploy him (formation 1) so the auto-change is a no-op and this
         // block tests the attack MATH/invariants as intended (the corpus intent,
         // not the auto-change -- which orders_test/combat_test cover directly).
-        // This is also the corpus evidence battle_state.h's own formation-default
-        // note asks for: the marquee attacker is deployed, not in march.
+        // NOTE (Stage 7 Task 2 update): buildBattleState now seeds formation from
+        // the pinned .UDT column (roster.h's UnitRecord::formation), and Radford's
+        // OWN real BULL1 value is 0 (march), not 1 -- this override stays a
+        // deliberate test-fixture choice (afford the marquee attack's MATH/
+        // invariants, per the comment block above), not a claim about the
+        // scenario's own authored data.
         st.units[size_t(radford)].formation = 1;
         const int supplyBefore = st.units[size_t(radford)].supply;
         const BattleState beforeAtk = st;

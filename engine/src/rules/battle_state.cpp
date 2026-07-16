@@ -50,9 +50,13 @@ BattleUnit makeBattleUnit(const UnitRecord& u, const Roster& roster, int rosterI
     bu.origMen = u.origMen;
     bu.men = u.men;
     bu.dugIn = rawIntAt(u.raw, kDugInFlagsField, 0) != 0;
-    // formation/fleeing/fired: no build-time source (see battle_state.h's
-    // per-field citations) -- left at their zero/false default-member
-    // initializers.
+    // .UDT col 18 -> roster +0xb0 (roster.h's UnitRecord::formation citation,
+    // pinned Stage 7 Task 2 -- corpus-diff 43/43 against the dyntrace
+    // pristine-turn-1 vector, cross-verified against the loader's own
+    // field-18 write site). Replaces the old always-0 default.
+    bu.formation = u.formation;
+    // fleeing/fired: no build-time source (see battle_state.h's per-field
+    // citations) -- left at their false default-member initializers.
     bu.weaponIdx = roster.weaponIndex(u);
     bu.leaderIdx = roster.leaderIndex(u);
     bu.unitTypeIdx = roster.unitTypeIndex(u);

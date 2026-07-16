@@ -70,13 +70,15 @@ struct BattleUnit {
     // discount, combat.cpp firePowerCore) -- both consistent with 0 = march,
     // NOT 0 = line. (Cavalry is exempt from the auto-change: dismounted (0) is
     // already its fighting stance, so 1 = mounted carries the *0.8 fire scale.)
-    // No .UDT source column is pinned for the INITIAL value (orders.md traces
-    // the ORDER WRITER, not a load-time source); the one dyntrace dump pair
-    // that observed this field only ever recorded 0->1 transitions during play,
-    // never a nonzero baseline, so buildBattleState defaults every unit to 0
-    // (infantry march / cavalry dismounted) at battle start. Flagged, not
-    // guessed — a future corpus/oracle pass should confirm no scenario ships a
-    // pre-toggled unit.
+    // INITIAL value pinned Stage 7 Task 2: .UDT field 18 (roster.h's
+    // UnitRecord::formation), corpus-diffed against
+    // re/extracted/dyntrace-2026-07-11/roster.bin's pristine BULL1 turn-1
+    // +0xb0 vector (43/43 exact), cross-verified against the loader's own
+    // write site (00405ff0's field-18 case). buildBattleState now seeds this
+    // from the scenario data instead of defaulting every unit to 0 -- the old
+    // default silently poisoned turn-1 march-penalty MP math (this struct's
+    // own gTerrFX 3-axis citation above) for any scenario shipping a
+    // pre-deployed (formation-1) unit.
     int formation = 0;
 
     // +0xb8/+0xbc (udt.md's "Runtime offset note", combat.md's Dyntrace

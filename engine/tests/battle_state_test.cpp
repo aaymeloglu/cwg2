@@ -64,9 +64,30 @@ TEST_CASE("BattleUnit fields map the pinned roster columns") {
     CHECK(u.supply == 9);       // .UDT col 14 -> roster +0x9c
     CHECK(u.mp == 14);          // .UDT col 15 -> roster +0xa0
     CHECK(u.dugIn == true);     // raw field 26 -> roster +0xd0 (TENTATIVE, map_renderer.cpp precedent)
-    CHECK(u.formation == 0);    // no .UDT source pinned; defaults to line/dismounted
+    // .UDT col 18 -> roster +0xb0 (udt.md field 18, pinned Stage 7 Task 2).
+    // This fixture's makeUnitWithStats defaults formation=0 (not passed here).
+    CHECK(u.formation == 0);
     CHECK(u.fleeing == false);  // BOUNDED DEAD END, always false at build
     CHECK(u.fired == false);    // always false at build (pre half-start-reset postcondition)
+}
+
+TEST_CASE("buildBattleState seeds formation from the pinned .UDT column (field 18, roster +0xb0)") {
+    // Stage 7 Task 2: corpus-diff of BULL1's dyntrace +0xb0 vector against
+    // every .UDT column found field 18 matching 43/43 exact; the loader's
+    // own field-18 case (00405ff0, case 0x12 -> piVar6[8] == record+0xb0)
+    // independently confirms the same offset (roster.h's UnitRecord::formation
+    // citation). This replaces the old formation-0-always default this test
+    // file's own prior version documented as unsourced.
+    ScenarioSet set = makeSet({
+        makeUnitWithStats(/*id=*/1000, 0, /*hexId=*/101, 0, 50, 50, 10, 20, 30, 60, 65, 8,
+                          /*dugIn=*/false, /*movePoints=*/18, /*formation=*/1),
+        makeUnitWithStats(/*id=*/1001, 0, /*hexId=*/202, 0, 50, 50, 10, 20, 30, 60, 65, 8,
+                          /*dugIn=*/false, /*movePoints=*/18, /*formation=*/0),
+    });
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.units.size() == 2);
+    CHECK(st.units[0].formation == 1);  // [RE roster.h: field 18 == 1]
+    CHECK(st.units[1].formation == 0);  // [RE roster.h: field 18 == 0]
 }
 
 TEST_CASE("stacking cap: third unit in a hex is rejected at build") {

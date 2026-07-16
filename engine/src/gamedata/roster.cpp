@@ -59,6 +59,7 @@ std::vector<UnitRecord> parseUnits(const uint8_t* data, size_t size, const std::
         u.leaderId = fieldInt(t, r, 6);
         u.u7 = fieldInt(t, r, 7);
         u.u8 = fieldInt(t, r, 8);
+        u.formation = fieldInt(t, r, 18);
         u.hexId = fieldInt(t, r, 12);
         u.arrivalTurn = fieldInt(t, r, 13);
         u.movePoints = fieldInt(t, r, 15);

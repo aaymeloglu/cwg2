@@ -41,6 +41,16 @@ struct UnitRecord {
     // battle_hud.cpp's displayedStrength() multiplies f(u7)*f(u8)*men.
     int u7 = 0;                    // field 7
     int u8 = 0;                    // field 8
+    // field 18: initial formation, 0 = march/dismounted, 1 = line/mounted
+    // (direction per rules/battle_state.h's own BattleUnit::formation
+    // citation). Pinned Stage 7 Task 2: corpus-diff of this column against
+    // re/extracted/dyntrace-2026-07-11/roster.bin's pristine BULL1 turn-1
+    // +0xb0 vector matches 43/43 exact; independently confirmed by the
+    // loader itself (00405ff0's field-18 case writes piVar6[8], i.e.
+    // record_base+0x90 + 8*4 = +0xb0 -- the same offset the dyntrace dump
+    // reads). udt.md's own field-18 row previously recorded only the value
+    // domain ({0,1}, unidentified) -- this is the semantic pin.
+    int formation = 0;             // field 18
     int side = 0;                  // field 19: 0 = Confederate, 1 = Union
     int men = 0;                   // field 20 ("Men" per Read_Arm.wri)
     int origMen = 0;               // field 21 ("Orig Men")
