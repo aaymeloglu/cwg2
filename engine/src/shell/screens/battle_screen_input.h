@@ -9,6 +9,7 @@
 #include "battle/battle_model.h"
 #include "battle/camera.h"
 #include "battle/hex_geometry.h"
+#include "gamedata/soundfx.h"
 #include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
@@ -19,6 +20,8 @@
 #include "shell/screens/battle_hud.h"
 
 namespace cwg2 {
+
+class SfxPlayer;
 
 // Stage 6 Task 8's own move-order camera animation state (BattleScreen::
 // update() drives it -- see that method's own citation on why the unit
@@ -71,8 +74,8 @@ class BattleScreenInput {
 public:
     BattleScreenInput(BattleModel& model, UndoStack& undo, BattleHud& hud, const SpreadTable& unitTypes,
                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                      const SpreadTable& weapons, const std::optional<Camera>& camera,
-                      std::optional<MoveAnimation>& moveAnim, Rng& rng)
+                      const SpreadTable& weapons, const SoundFxTable& soundFx,
+                      const std::optional<Camera>& camera, std::optional<MoveAnimation>& moveAnim, Rng& rng)
         : model_(model),
           undo_(undo),
           hud_(hud),
@@ -81,9 +84,19 @@ public:
           terrFx_(terrFx),
           transFx_(transFx),
           weapons_(weapons),
+          soundFx_(soundFx),
           camera_(camera),
           moveAnim_(moveAnim),
           rng_(rng) {}
+
+    // Late-bound (BattleScreen's own constructor runs before AppContext
+    // exists -- see battle_screen.h's own ctx.sfx citation): BattleScreen::
+    // enter(ctx) calls this once, mirroring UnitChromeSet's own "default-
+    // constructed here, replaced once the live dependency is known" idiom.
+    // nullptr-safe throughout (playUnitVoice/playRow no-op when unset,
+    // matching every other ctx.sfx call site in this codebase, e.g.
+    // battle_screen.cpp's `if (ctx.music)` guard).
+    void setSfx(SfxPlayer* sfx) { sfx_ = sfx; }
 
     // Task 12 (battlefield.md "Selection model"): right MouseDown -> hex hit-
     // test -> occupant selection, cycling the stack on a repeat right-click.
@@ -207,6 +220,54 @@ public:
         return attackRange_ ? &*attackRange_ : nullptr;
     }
 
+    // Stage 7 Task 6: the unit-action/combat voice lane (re/notes/av.md's
+    // `audio_PlayUnitSfx` 004aeff0 caller census). `unitIdx`'s own
+    // UnitTypeID (rules::unitTypeIdOf, NOT unitTypeIdx) and LIVE formation
+    // (read fresh from model_.state, so a formation-changing action -- e.g.
+    // the attack path's own auto-reform -- picks the POST-change voice, av.md
+    // §"caller census"'s own read-live-state framing) key the SOUNDFX.TXT
+    // scan. No-op (never throws, never crashes) when sfx_ is unset (headless/
+    // test contexts, matching every other ctx.sfx call site) or the table has
+    // no matching row for this (unitType, formation, action) triple -- e.g.
+    // SoundFxAction::kArtyShellImpact on a non-artillery unit type, which the
+    // TABLE ITSELF gates (no row exists) rather than a separate class/
+    // weapon-range check this port would otherwise have to invent (see
+    // finalizeAttack's own citation). Public so battle_screen.cpp's Rest
+    // confirm-handler (a different translation unit -- the Rest order's own
+    // resolution lives on BattleScreen, not here, orders.h's own "same
+    // ladder widget" framing) reuses the SAME lookup rather than a second
+    // copy.
+    void playUnitVoice(int unitIdx, SoundFxAction action);
+    // The SAME lookup playUnitVoice performs (unitTypeIdOf + selectVoice),
+    // minus the play() side effect -- the testable "decision" seam this
+    // class's SFX wiring reduces to (SfxPlayer::play is fire-and-forget and
+    // not itself observable headless): a test can assert exactly which wav,
+    // if any, a given (real unitIdx, action) pair resolves to via a real
+    // BattleScreen's own roster/state, without needing an SfxPlayer at all.
+    // Exposed via BattleScreen::devVoiceForUnit, the same dev/test-seam
+    // pattern devIssueMove etc. already establish.
+    std::optional<std::string> voiceForUnit(int unitIdx, SoundFxAction action) const;
+    // The misc/system-bucket UI sounds, resolved by direct row index
+    // (SoundFxTable::rowFilename, av.md's own citation) rather than the
+    // UnitTypeID/Formation/Action scan -- Butpress.wav (button-strip clicks,
+    // battle_screen.cpp's own MouseDown dispatch) and No_sir.wav (order
+    // rejections, via rejectHint below). Same nullptr-safety as
+    // playUnitVoice.
+    void playRow(size_t rowIndex);
+    // The centralized rejection path every order-issuing method here (and
+    // battle_screen.cpp's own Rest confirm-handler) already funnels through:
+    // sets the message-strip hint (hud_.setMapHint, unchanged behavior) AND
+    // plays the No_sir.wav rejection voice (av.md: "the actually-audible
+    // reject/feedback sound is... audio_PlaySfx(4,1)" -- row 4, NOT the dead
+    // 0x41b reject-bark constant ~34 call sites in the original push, per
+    // that same citation's own dead-code finding). Reusing THIS port's own
+    // already-centralized reject-hint call sites (4 here + Rest's own in
+    // battle_screen.cpp) is what "don't scatter 34 call sites" means for a
+    // port that never had 34 scattered call sites to begin with -- the
+    // centralization the original never had is this port's own answer to
+    // the same problem.
+    void rejectHint(const std::string& reason, const std::string& fallback);
+
 private:
     BattleModel& model_;
     UndoStack& undo_;
@@ -216,9 +277,13 @@ private:
     const TerrFxTable& terrFx_;
     const TransFxTable& transFx_;
     const SpreadTable& weapons_;
+    const SoundFxTable& soundFx_;
     const std::optional<Camera>& camera_;
     std::optional<MoveAnimation>& moveAnim_;
     Rng& rng_;
+    // Late-bound via setSfx (above); nullptr until BattleScreen::enter()
+    // runs (and in every headless/test construction that never calls it).
+    SfxPlayer* sfx_ = nullptr;
 
     // resolveAttack + its bookkeeping, shared by issueAttackOrder's direct and
     // move-and-attack paths: on success the undo button + shading refresh; on

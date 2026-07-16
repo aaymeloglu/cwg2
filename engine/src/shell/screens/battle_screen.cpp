@@ -86,7 +86,8 @@ std::string sideName(int side) {
 BattleScreen::BattleScreen(BattleModel model, uint32_t rngSeed)
     : model_(std::move(model)),
       rng_(rngSeed),
-      input_(model_, undo_, hud_, unitTypes_, tileInfo_, terrFx_, transFx_, weapons_, camera_, moveAnim_, rng_) {}
+      input_(model_, undo_, hud_, unitTypes_, tileInfo_, terrFx_, transFx_, weapons_, soundFx_, camera_, moveAnim_,
+             rng_) {}
 
 std::optional<int> BattleScreen::findFirstPlayerUnit(int side) const {
     const Roster& roster = model_.set.roster;
@@ -737,6 +738,13 @@ void BattleScreen::enter(AppContext& ctx) {
         // Stage 6 Task 8.5: the supply-pool ladder's own cost source
         // (rules::weaponSupplyInfo's own citation).
         weapons_ = loadSpreadTable(ctx.paths.spreadDir() / "WEAPON.TXT");
+        // Stage 7 Task 6: the unit-action/combat voice table (gamedata/
+        // soundfx.h's own citation) + the late-bound SfxPlayer* (ctx.sfx
+        // isn't available at BattleScreenInput's own construction time,
+        // battle_screen_input.h's setSfx citation) -- set every enter() the
+        // same way every OTHER ctx-derived dependency here is refreshed.
+        soundFx_ = loadSoundFx(ctx.paths.spreadDir() / "SOUNDFX.TXT");
+        input_.setSfx(ctx.sfx);
         renderer_.emplace(tiles_, mods_, sprites_, mapBits_, chrome_, unitTypes_);
 
         camera_.emplace(model_.set.map.info.xsize, model_.set.map.info.ysize);
@@ -913,10 +921,12 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
                     applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
                              transFx_, weapons_, tier, rng_, stat, &undo_);
                 if (!r.ok) {
-                    hud_.setMapHint(r.reason);
+                    input_.rejectHint(r.reason, "");
                 } else {
                     hud_.setUndoEnabled(!undo_.empty());  // applyRest CLEARS undo_ on success
                     input_.recomputeMoveRange();           // MP just zeroed
+                    // input_ApplyRestCommand (0044cbf0, av.md): Action 6=Rest.
+                    input_.playUnitVoice(unitIdx, SoundFxAction::kRest);
                 }
             } else if (confirmed && pending == PendingResupply::kBulk) {
                 endTurnBulkResupply(model_.state, model_.state.currentSide, model_.set.map, weapons_, tier);
@@ -983,11 +993,26 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     // wires movement; the button strip's own dig-in/rest/formation/tent/
     // menu/zoom stay inert until their own tasks).
     if (e.type == UiEvent::MouseDown) {
+        // Stage 7 Task 6: Butpress.wav (av.md: "button-click feedback, ~9
+        // call sites"). Scoped to the button-strip clicks that have NO
+        // dedicated unit-voice acknowledgment of their own -- End Turn/Undo/
+        // Tent/Menu never play one, and Rest's own click just PREVIEWS the
+        // ladder modal (the actual Action 6=Rest voice fires later, on
+        // confirm, alongside the order itself). kDigInButtonIndex/
+        // kFormationButtonIndex are DELIBERATELY excluded: issueDigIn/
+        // issueFormationToggle already play a specific, immediate per-unit
+        // voice (Digin/FormationChange) on the SAME click, and no RE evidence
+        // supports stacking a second, generic click sound on top of that one
+        // -- av.md's own "~9 call sites" is a coarse tally, not a per-button
+        // enumeration, so this port doesn't guess redundancy where a
+        // specific voice already answers the click.
         if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kEndTurnButtonIndex)) {
+            input_.playRow(kSoundFxButpressRow);
             endTurn(ctx);
             return;
         }
         if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kUndoButtonIndex)) {
+            input_.playRow(kSoundFxButpressRow);
             if (undo_.undoLast(model_.state)) {
                 moveAnim_.reset();  // a stale in-flight animation would reference a reverted state
                 hud_.setUndoEnabled(!undo_.empty());
@@ -1003,6 +1028,7 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             return;
         }
         if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kRestButtonIndex)) {
+            input_.playRow(kSoundFxButpressRow);
             openRestModal();
             return;
         }
@@ -1012,12 +1038,14 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         }
         // Stage 6 Task 13: the Command Tent button opens the tent overlay.
         if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kTentButtonIndex)) {
+            input_.playRow(kSoundFxButpressRow);
             openCommandTent(ctx);
             return;
         }
         // Stage 6 Task 14: ButtonBar2's "Toggle the Menu Bar" button shows/hides
         // the top menu strip (and shifts the map content to match).
         if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kMenuButtonIndex)) {
+            input_.playRow(kSoundFxButpressRow);
             toggleMenuBar();
             return;
         }

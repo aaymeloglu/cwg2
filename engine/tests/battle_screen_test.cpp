@@ -109,6 +109,20 @@ const std::string kTransFxText =
 // daySpan=0 -> turn count (1-0) + 0*3 + 1 = 2.
 const std::string kTurnTimeText = "7:00\t0\r\n10:00\t0\r\n20:00\t1\r\n";
 
+// SOUNDFX.TXT (Stage 7 Task 6): BattleScreen::enter() now also loads this
+// unconditionally (gamedata/soundfx.h's own citation) -- same "must ship
+// one, or a missing file throws inside enter()'s try block" reasoning
+// kTerrFxText's own citation documents. This fixture's actual content is
+// inert for every test in this file: none of them set ctx.sfx, so
+// BattleScreenInput::playUnitVoice/playRow are no-ops regardless of what
+// SoundFxTable::selectVoice would return -- only the FILE'S PRESENCE
+// matters here. One legend row + one real data row (Infantry, both
+// kUnitTypeText formations, Movement) is enough to parse cleanly.
+const std::string kSoundFxText =
+    "Infantry = 9001\t\t\r\n"
+    "9001\t0\t0\tInf_Mv_N.wav\tInfantry, movement mode\r\n"
+    "9001\t1\t0\tInf_Mv_C.wav\tInfantry, combat mode\r\n";
+
 struct Harness {
     TempDir dir{"battle_screen"};
     AppContext ctx{};
@@ -127,6 +141,7 @@ struct Harness {
         writeTextFile(dir / "SPREAD" / "TERRFX.TXT", kTerrFxText);
         writeTextFile(dir / "SPREAD" / "TRANSFX.TXT", kTransFxText);
         writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);
+        writeTextFile(dir / "SPREAD" / "SOUNDFX.TXT", kSoundFxText);
         ctx.paths = GameDataPaths{dir.path()};
     }
 };
@@ -313,6 +328,43 @@ TEST_CASE("enter() installs the battle palette and composes a frame") {
         }
     }
     CHECK(sawDifference);  // terrain drew something, not a uniform frame
+}
+
+TEST_CASE("Stage 7 Task 6: devVoiceForUnit resolves a real unit's voice via the actual "
+         "unitTypeIdOf + SoundFxTable::selectVoice composition") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    REQUIRE_NOTHROW(s.enter(h.ctx));
+
+    // makeSet()'s confed (state index 0) and union (state index 1) units both
+    // carry unitTypeId 9001, formation 0 -- kSoundFxText's own "9001\t0\t0\t
+    // Inf_Mv_N.wav" row. This exercises the REAL rosterIndex->UnitRecord
+    // lookup (unitTypeIdOf), not a synthetic SoundFxTable in isolation
+    // (soundfx_test.cpp already covers that pure layer).
+    const auto confedMove = s.devVoiceForUnit(0, SoundFxAction::kMovement);
+    REQUIRE(confedMove.has_value());
+    CHECK(*confedMove == "Inf_Mv_N.wav");
+    const auto unionMove = s.devVoiceForUnit(1, SoundFxAction::kMovement);
+    REQUIRE(unionMove.has_value());
+    CHECK(*unionMove == "Inf_Mv_N.wav");
+
+    // No ArtyShellImpact row exists for unit type 9001 in kSoundFxText --
+    // never invents a fallback.
+    CHECK(s.devVoiceForUnit(0, SoundFxAction::kArtyShellImpact) == std::nullopt);
+}
+
+TEST_CASE("MUTATION: devVoiceForUnit reads the unit's LIVE formation, not a stale snapshot") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    REQUIRE_NOTHROW(s.enter(h.ctx));
+
+    // kSoundFxText carries BOTH formations for Movement: 0 -> Inf_Mv_N.wav,
+    // 1 -> Inf_Mv_C.wav. Flipping the unit's own formation must flip which
+    // row wins -- proving the lookup re-reads model_.state on every call
+    // rather than caching the answer from some earlier point.
+    CHECK(*s.devVoiceForUnit(0, SoundFxAction::kMovement) == "Inf_Mv_N.wav");
+    s.modelForTest().state.units[0].formation = 1;
+    CHECK(*s.devVoiceForUnit(0, SoundFxAction::kMovement) == "Inf_Mv_C.wav");
 }
 
 TEST_CASE("opens with the turn modal; OK dismisses and selects the first player unit") {

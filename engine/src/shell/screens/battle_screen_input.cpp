@@ -2,7 +2,31 @@
 
 #include <algorithm>
 
+#include "rules/battle_state.h"
+#include "shell/sfx_player.h"
+
 namespace cwg2 {
+
+std::optional<std::string> BattleScreenInput::voiceForUnit(int unitIdx, SoundFxAction action) const {
+    const BattleUnit& unit = model_.state.units[size_t(unitIdx)];
+    const int unitTypeId = unitTypeIdOf(unit, model_.set.roster);
+    return soundFx_.selectVoice(unitTypeId, unit.formation, action);
+}
+
+void BattleScreenInput::playUnitVoice(int unitIdx, SoundFxAction action) {
+    if (!sfx_) return;
+    if (const auto wav = voiceForUnit(unitIdx, action)) sfx_->play(*wav);
+}
+
+void BattleScreenInput::playRow(size_t rowIndex) {
+    if (!sfx_) return;
+    if (const std::string* wav = soundFx_.rowFilename(rowIndex)) sfx_->play(*wav);
+}
+
+void BattleScreenInput::rejectHint(const std::string& reason, const std::string& fallback) {
+    hud_.setMapHint(reason.empty() ? fallback : reason);
+    playRow(kSoundFxNoSirRow);
+}
 
 void BattleScreenInput::handleMapRightClick(int x, int y) {
     if (!camera_) return;
@@ -137,9 +161,9 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId) {
                                            tileInfo_, terrFx_, transFx_, &undo_);
     if (!result.ok) {
         // orders.md "Legality": state_ValidateMoveOrder plays the "No, sir"
-        // rejection voice on ANY failure. No SFX plumbing exists in this
-        // port yet (movement.cpp's own executeMove citation covers the
-        // research) -- silent, message-strip text only.
+        // rejection voice on ANY failure -- now wired (Stage 7 Task 6:
+        // SfxPlayer/SoundFxTable exist), via the same centralized path every
+        // other rejection here uses.
         //
         // DEFERRED, not silently dropped: orders.md's own "Exception" (§3
         // Legality) -- on the no-path-found branch specifically, a ranged
@@ -148,20 +172,29 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId) {
         // port doesn't distinguish it: movement.cpp's rules layer has no
         // WEAPON.TXT plumbing (out of Task 8's own scope -- weapon range is
         // a combat-lane concept, Task 9/10's), and both this port's
-        // rejection paths currently degrade to the SAME "silent + message
-        // hint" outcome anyway (no SFX infra either way), so the visible
-        // difference this exception is really about doesn't exist here
-        // yet. Left for whoever wires WEAPON.TXT range into rules/ (Task 9
-        // or a fidelity pass) to add the modal branch; the exact modal
-        // wording is itself unresolved in the RE notes (orders.md: "not
-        // decoded text").
-        hud_.setMapHint(result.reason.empty() ? "No, sir" : result.reason);
+        // rejection paths currently degrade to the SAME "hint + No_sir.wav"
+        // outcome anyway, so the visible difference this exception is really
+        // about doesn't exist here yet. Left for whoever wires WEAPON.TXT
+        // range into rules/ (Task 9 or a fidelity pass) to add the modal
+        // branch; the exact modal wording is itself unresolved in the RE
+        // notes (orders.md: "not decoded text").
+        rejectHint(result.reason, "No, sir");
         return result;
     }
 
     hud_.setUndoEnabled(!undo_.empty());
     recomputeMoveRange();  // Stage 6 Task 8: MP just spent -> shading shrinks
     if (!path.empty()) moveAnim_ = MoveAnimation{path, 0, 0.0, unitIdx, originHex};
+    // state_ExecuteMoveOrder (0045c1e0, av.md's own caller-census entry):
+    // Action 0=Movement, or 2=Rout when the moving unit's own `fleeing_unit`
+    // param is set. This port's own persistent multi-turn flee driver was
+    // never located (battle_state.h's own BattleUnit::fleeing citation:
+    // "written by nothing... this field stays permanently false" until a
+    // future RE pass finds it) -- reading it here rather than hardcoding
+    // Movement keeps the seam open for that future driver (and Task 14's AI
+    // executor) without this port inventing a trigger that doesn't exist
+    // yet; today it always resolves to Movement in practice.
+    playUnitVoice(unitIdx, sel.fleeing ? SoundFxAction::kRout : SoundFxAction::kMovement);
     return result;
 }
 
@@ -173,7 +206,7 @@ OrderResult BattleScreenInput::issueFormationToggle() {
     const OrderResult result = applyFormationToggle(model_.state, unitIdx, unitTypes_, model_.set.map,
                                                      tileInfo_, terrFx_, transFx_, &undo_);
     if (!result.ok) {
-        hud_.setMapHint(result.reason);
+        rejectHint(result.reason, "");
         return result;
     }
 
@@ -181,6 +214,10 @@ OrderResult BattleScreenInput::issueFormationToggle() {
     // orders.md §3b: formation shifts the terrain-cost table's own lookup
     // axis -- the shading overlay must recompute, same as after a move.
     recomputeMoveRange();
+    // input_ApplyFormationCommand (0044cee0, av.md): Action 1=FormationChange.
+    // Read AFTER applyFormationToggle -- the voice matches the unit's NEW
+    // (post-toggle) formation, the state a live player just switched into.
+    playUnitVoice(unitIdx, SoundFxAction::kFormationChange);
     return result;
 }
 
@@ -197,12 +234,14 @@ OrderResult BattleScreenInput::issueDigIn() {
     const OrderResult result = applyDigIn(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_,
                                           terrFx_, transFx_, weapons_, rng_, RestDigInStatParams{}, &undo_);
     if (!result.ok) {
-        hud_.setMapHint(result.reason);
+        rejectHint(result.reason, "");
         return result;
     }
 
     hud_.setUndoEnabled(!undo_.empty());  // orders.h: applyDigIn CLEARS undo_ on success
     recomputeMoveRange();  // MP just zeroed -> everything shades
+    // input_ApplyDigInCommand (0044cda0, av.md): Action 5=Digin.
+    playUnitVoice(unitIdx, SoundFxAction::kDigin);
     return result;
 }
 
@@ -223,13 +262,33 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId) {
     if (result.ok) {
         hud_.setUndoEnabled(!undo_.empty());  // resolveAttack CLEARS undo_ on success (gameplay.md §5)
         recomputeMoveRange();  // the attacker's MP/fired state changed -- shading follows
+        // av.md's combat-sound-timing citation: sound plays BEFORE the result
+        // modal (gameplay.md §2's own pin) -- resolveAttack has already run
+        // (this port resolves the whole attack synchronously, unlike the
+        // original's own casualties-after-sound sequencing), so "before the
+        // modal" is this port's own faithful equivalent: play here, in
+        // finalizeAttack, before returning to the caller that opens
+        // presentAttackResult's modal.
+        //
+        // Action 3=Attack (0048aba0/c510/dee0, the three live ordinary
+        // wrappers, av.md's caller census) always plays. Action
+        // 7=ArtyShellImpact is the FUN_00490430/00496490 3-then-7 pairing --
+        // exclusive to the long-range/artillery-duel path in the original,
+        // which this port has no separate code path for (one unified
+        // resolveAttack). Attempting the lookup unconditionally and relying
+        // on SoundFxTable::selectVoice's own miss (no row) is DATA-gated
+        // instead: SOUNDFX.TXT only defines Action 7 rows for the artillery/
+        // naval unit-type ids (1006-1012, corpus-verified, soundfx_test.cpp)
+        // -- equivalent to, and more precise than, inventing a separate
+        // weapon-range/class heuristic this port would otherwise need.
+        playUnitVoice(unitIdx, SoundFxAction::kAttack);
+        playUnitVoice(unitIdx, SoundFxAction::kArtyShellImpact);
     } else {
         // The out-of-range rejection hint (gameplay.md §2's verbatim string, or
         // resolveAttack's own reason when it has one). Set here rather than at each
         // caller: the map hint is neither read nor invalidated by the move-and-attack
         // rollback, so that branch just does its undo housekeeping afterwards.
-        hud_.setMapHint(result.reason.empty() ? "Sir, there is no chance of attacking that enemy at this range."
-                                              : result.reason);
+        rejectHint(result.reason, "Sir, there is no chance of attacking that enemy at this range.");
     }
     return result;
 }

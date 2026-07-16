@@ -18,6 +18,7 @@
 #include "battle/tile_set.h"
 #include "battle/unit_sprites.h"
 #include "gamedata/gamedata_paths.h"
+#include "gamedata/soundfx.h"
 #include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
@@ -160,6 +161,14 @@ public:
     // Stage 6 Task 8.5 dev/test seams, same class of flag as devIssueMove.
     OrderResult devIssueFormationToggle() { return input_.issueFormationToggle(); }
     OrderResult devIssueDigIn() { return input_.issueDigIn(); }
+    // Stage 7 Task 6 test seam: the SFX wiring's own testable "decision"
+    // layer (battle_screen_input.h's voiceForUnit citation) -- which wav, if
+    // any, model_.state.units[stateUnitIdx] would play for `action`, via the
+    // SAME unitTypeIdOf + SoundFxTable::selectVoice composition
+    // playUnitVoice uses, without needing an SfxPlayer.
+    std::optional<std::string> devVoiceForUnit(int stateUnitIdx, SoundFxAction action) const {
+        return input_.voiceForUnit(stateUnitIdx, action);
+    }
     void devOpenRestModal() { openRestModal(); }
     // Selects `hexId`'s first occupant directly (bypassing pixelToHex) --
     // main.cpp's --select dev flag has hex coordinates, not screen pixels,
@@ -379,6 +388,11 @@ private:
     // (gamedata/terrfx.h's own citation) -- TRANSFX.TXT, replacing the
     // earlier name-matching heuristic.
     TransFxTable transFx_;
+    // Stage 7 Task 6: the unit-action/combat voice table (gamedata/
+    // soundfx.h's own citation) -- loaded in enter() alongside unitTypes_/
+    // weapons_, passed by reference into input_'s constructor the SAME way
+    // every other gamedata table member here already is.
+    SoundFxTable soundFx_;
     std::optional<Camera> camera_;
     std::optional<MapRenderer> renderer_;
     bool assetsLoaded_ = false;

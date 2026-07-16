@@ -200,7 +200,21 @@ public:
 
     // --- Bottom-bar geometry, CODE-EXACT (see battle_hud.cpp) ---
     static Rect bottomBarRect();
-    static Rect panelRect(int side);  // 0 = left/Confederate, 1 = right/Union
+    // 0 = left/Confederate, 1 = right/Union. NOT wired to a MouseDown
+    // handler anywhere in this port (Stage 7 Task 6's own STOP-and-report
+    // item): the original's SOUNDFX.TXT Action 4 (Charge) is played by
+    // input_HandleUnitActionClick (00417d20), called from PC_UNIT1's own
+    // unit-info-panel window (ui_Unit1WndProc 00478500, ui.md's window-class
+    // table) -- av.md's caller census names it a "unit-box click ack" with
+    // no legality gate and no state change of its own, i.e. a UI click
+    // gesture on the SAME persistent panel this rect renders, not an order.
+    // This port draws the panel (drawUnitPanel below) but never gave it a
+    // click handler; adding ONE now, solely to hang a sound off it, would be
+    // inventing a gesture rather than wiring a voice onto behavior that
+    // already exists (the pattern every other SOUNDFX action this task
+    // wires follows). Left unwired and flagged for whoever eventually adds
+    // real unit-panel interactivity.
+    static Rect panelRect(int side);
     static Rect messageRect();
     // Left-to-right on screen: 0-2 = ButtonBar1 (dig-in/rest/formations),
     // 3-4 = ButtonBar2 (command tent/menu), 5 = the flag plate (no hint,
