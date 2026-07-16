@@ -2153,6 +2153,22 @@ TEST_CASE("corpus: the real TURNTIME.TXT/SOUNDFX.TXT rows produce the pinned Daw
     CHECK_NOTHROW(resolveSiblingCaseInsensitive(paths.soundDir(), "Night.wav"));
 }
 
+TEST_CASE("corpus: the four endgame result movies are ABSENT from the shipped product -- the "
+         "PINNED FACT (av.md's Task 10 corpus note, checked against both this extraction and a "
+         "fresh mount of the actual retail ISO), not a bug. If a future asset drop ever adds "
+         "them, THIS test tells us so -- flip it to CHECK_NOTHROW at that point, which is also "
+         "the signal that BattleScreen::openEndgameReport's ctx.playClip call starts actually "
+         "playing something instead of silently skipping", "[corpus]") {
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root};
+
+    for (const char* name : {"winc.smk", "losec.smk", "winu.smk", "loseu.smk"}) {
+        INFO("clip " << name);
+        CHECK_THROWS(resolveSiblingCaseInsensitive(paths.videoDir(), name));
+    }
+}
+
 TEST_CASE("corpus: BULL1/Confederate auto-selects unit 1003 (Potomac Army) and centres per "
          "FUN_004b7660 (battlefield.md SELECTION LOGIC / CAMERA CENTRING)",
          "[corpus]") {
