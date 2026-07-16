@@ -255,7 +255,7 @@ endgame:  00458d30 → video_PlayEndgameSmk (00458ec0)  winc/losec/winu/loseu.sm
               both → video_PlaySmkByName (00404670)
 combat:   drlcmbt/combatrl resolution (0048aba0 0048c510 0048dee0 0048e740
           00497760 00498990 00498be0) → video_QueueCombatClip (00403650)
-          then Combat.c 00421200 / drlcmbt → video_PlayQueuedClips (00404260)
+          then video_PlayQueuedClips (00404260)
               all → video_EnterVideoMode (00403aa0)   hide windows, save palette,
                                                       audio_PauseMusic
                     video_PlaySmkFile   (00403d50)    SmackOpen + own PeekMessage
@@ -266,16 +266,270 @@ combat:   drlcmbt/combatrl resolution (0048aba0 0048c510 0048dee0 0048e740
                                                       audio_ResumeMusic
 ```
 
-Combat clips are chosen per unit type × hex terrain (`video_QueueCombatClip`)
-from the table loaded by `video_LoadClipTable` (`00403890`, ←
-`loader_ReadSpreadTables 004a0de0`), names queued at `g_QueuedClipNames`
-(`007def80`), playback gated on video pref `DAT_005f3e09`.
-
 **SmackerWinClass wndproc (Task 8 gap → RESOLVED Task 6)**: `00404510` was
 force-promoted to a function and named `video_SmackerWndProc` (row in
 `re/annotations/functions.d/ui-dlgprocs.tsv`). Its handlers `video_SmackOnPaint`
 (`004044a0`, WM_PAINT blit) and `video_StopPlayback` (`00404380`) have no FUNC
 callers — they are reached only from that wndproc.
+
+### VIDEO.TXT semantics (Stage 7 Task 7)
+
+**Structural correction to `docs/formats/spread.md`**: VIDEO.TXT is NOT "not
+real tabular data" — it has the same shape as SOUNDFX.TXT (docs/formats/spread.md):
+a human-readable legend (22 lines: rows 2–23, `;`-prefixed or blank) followed
+by real tab-delimited data, parsed by its own dedicated fopen/fgets/`atoi`/`strtok`
+loader (`video_LoadClipTable`, not `SpreadTable`/`loader_ReadSpreadTables`'s
+generic column-name path — that function only *resolves the file handle* for
+`video_LoadClipTable`). The naive `parseTable` row count spread.md cites (328)
+double-counts the legend as "data"; the real qualifying-row count is **306**
+(corpus-verified, `0 < atoi(line) < 10000` — same filter shape as SOUNDFX.TXT).
+
+**The legend** (VIDEO.TXT's own rows 12–21, read verbatim) defines every
+column's value domain:
+
+| SIDE | UNITTYPE | ACTION | TERRAIN |
+|---|---|---|---|
+| `0`=confederate | `0`=Inf/Eng | `0`=Attacker fires | `0`=Grass |
+| `1`=union | `1`=HQ | `1`=Defender fires | `1`=Woods |
+| | `2`=specialist | `2`=Retreat (attacker or defender, whichever is actually retreating) | `2`=Fort |
+| | `3`=cav/scout | `3`=Rout | |
+| | `4`=arty/hvyarty | `4`=Eat arty shell | |
+| | `5`=horse-arty | `5`=Charge | |
+| | `6`=mortar | `6`=leaderkilled | |
+| | `7`=boats | `7`=destroyenemyunit | |
+| | `9`=wildcard | `8`=surrender (unit just got destroyed) | |
+| | | `9`=handtohand (defender in charge) | |
+
+**Column layout** (11 named columns for a "typical" row, but the true row
+width is *variable*, 6–13 tab-separated fields — 5 fixed metadata columns
+plus 1–8 filename columns, exactly matching column 1's own `#Clips` count;
+spread.md's earlier "11 Cols" figure was a single-row snapshot, not the true
+ceiling — corpus-verified: 0 of 306 rows have a `#Clips` value that disagrees
+with their own populated filename-slot count):
+
+| col | name | domain |
+|---|---|---|
+| 1 | `#Clips` | 1–8, count of filename columns that follow this row |
+| 2 | `SIDE` | see legend |
+| 3 | `UNITTYPE` | see legend, or `9` wildcard |
+| 4 | `ACTION` | see legend |
+| 5 | `TERRAIN` | see legend (no wildcard — always exact) |
+| 6…6+`#Clips`-1 | clip filenames | `VIDEO/*.smk` names, one row = one *variant set* for this (SIDE,UNITTYPE,ACTION,TERRAIN) combination |
+
+### `video_LoadClipTable` (`00403890`) — record layout
+
+Populates `g_ClipTable` (`007d2520`), a 0x94-byte (37-dword) stride array,
+`g_ClipTableRowCount` (`007d2500`) entries (306 for the shipped file). Per
+row, ascending address order: `+0x0` SIDE, `+0x4` UNITTYPE, `+0x8` ACTION,
+`+0xc` TERRAIN, `+0x10` `#Clips`, then `+0x14…+0x94` up to 8 filename slots
+(16 bytes/4 dwords each), raw byte-copied from the token verbatim (no id→name
+arithmetic, same convention as SOUNDFX.TXT) with a trailing-newline strip
+(`util_StripChar(…,10)`) — no NUL terminator is appended, so filename slots
+rely on the array's static zero-init for termination (safe for every shipped
+name, all ≤12 chars).
+
+### `video_QueueCombatClip` (`00403650`) — the full selection rule
+
+Signature `(unit, hexId, action)`. **Gate**: no-op unless `g_AttackInProgress`
+(`004f2794`, set/cleared by `input_ApplyAttackCommand` for the duration of one
+attack-command resolution) is nonzero — clips only ever queue inside an active
+attack resolution, never elsewhere.
+
+1. **UNITTYPE bucket**: `g_UnitTypeTable[unit's class]+0x2c` (the UNITTYPE.TXT
+   `class` column, docs/formats/spread.md) through an 8-way switch onto
+   VIDEO.TXT's own UNITTYPE domain: class `1`/`2`→`0` (Inf/Eng), `3`→`2`
+   (specialist), `4`→`1` (HQ), `5`/`6`→`3` (cav/scout), `7`/`9`→`4`
+   (arty/hvyarty), `8`→`5` (horse-arty), `10`→`6` (mortar), `11`/`12`→`7`
+   (boats); any other class value never matches any row (sentinel `99999`).
+2. **TERRAIN bucket**: three bit-tests against `g_MapHexGrid[hexId]`'s own
+   `unk_0xc` field (unnamed elsewhere in the corpus — an opening for
+   battlefield.md/render.md): bit `0x8000` set → `1` (Woods); else bit `0x10`
+   OR bit `0x20000` set → `2` (Fort); else → `0` (Grass). Matches VIDEO.TXT's
+   3-value TERRAIN domain exactly (corpus-verified: TERRAIN is *only* ever
+   0/1/2 across all 306 rows, 102 of each — a perfectly even split).
+3. **Row match**: linear scan of `g_ClipTable` in file order, first row where
+   `row.SIDE == g_UnitDataTable[unit].side` AND (`row.UNITTYPE == bucket` OR
+   `row.UNITTYPE == 9` wildcard) AND `row.ACTION == action` (exact, no
+   wildcard) AND `row.TERRAIN == bucket` (exact) AND `row.#Clips > 0`.
+   No match → silently queues nothing (not every action has a clip for every
+   combination).
+4. **Variant pick**: on a match, `rng_RandCrt() % row.#Clips` selects ONE of
+   that row's filename slots. **This is the CRT `rand()` (seed `004ffe3c`),
+   NOT the gameplay-deterministic RNG (`004ffe3c` vs the game-linked copy's
+   seed `004f9348`)** — the same non-determinism pattern already found for
+   `audio_PlayEventWav`'s scrl* variant pick (Stage 6 timing notes, above).
+   **Determinism note for the port**: combat-clip variant selection is a
+   side channel outside any replay/lockstep-relevant RNG stream — safe to
+   reimplement with any local RNG, but NOT safe to source from the port's
+   gameplay RNG if that stream needs to match the original bit-for-bit.
+5. **Queue cap**: appends to `g_QueuedClipNames` (`007def80`, 0x20-byte
+   stride) at `g_QueuedClipCount`; `util_AssertFail`s if the count would
+   exceed 25 (`0x19`).
+
+### Per-wrapper call-site table — selection order and roles
+
+Two working-state globals hold the "who fired / whose hex" identity for the
+`video_QueueCombatClip` calls inside a single do_the_combat resolution, set
+once by the shared `FUN_00490290` setup helper (called by all four wrappers
+right after `combat_DrlDoCombatRule` case 1) and never reassigned within any
+wrapper body: `g_ComboAttackerUnit`/`g_ComboAttackerHex` (`00519e38`/`74`) and
+`g_ComboDefenderUnits`/`g_ComboDefenderHex`/`g_ComboDefenderCount`
+(`00519e30`/`70`/`78`, an array of up to `g_ComboDefenderCount` stacked
+defenders).
+
+| wrapper | dispatch (per combat.tsv) | clip sequence (unit, hex, action) |
+|---|---|---|
+| `0048aba0` melee | `input_HandleAttackClick` weapon range-class `0` (true melee), sub-choice on `DAT_004f4924` | per-defender **Defender-fires** (`defender, e70, 1`) in the casualty loop → optional per-defender **leaderkilled** (`attacker, e70, 6`) → **Attacker-fires** (`attacker, e70, 0` — uses the *defender's* hex, see asymmetry below) → optional **leaderkilled** (`defender, e70, 6`) → per-defender **handtohand** (`defender, e70, 9`) → optional **leaderkilled** (`attacker, e70, 6`) → optional **Charge** (`attacker, e70, 5`) → optional **leaderkilled** (`defender, e70, 6`) |
+| `0048c510` rear attack (reached only via `0048aba0`'s internal `combat_DrlCheckRearAttack` redirect, never dispatched directly) | — | **Attacker-fires FIRST** (`attacker, e74, 0`) → per-defender firepower loop (no clip) → optional **leaderkilled** (`defender, e70, 6`) → per-defender **Defender-fires** (`defender, e70, 1`) → optional **leaderkilled** (`attacker, e74, 6`) → optional **Charge** (`attacker, e70, 5`) → optional **leaderkilled** (`defender, e70, 6`) |
+| `0048dee0` short/no-return-fire | weapon range-class `1` | **Attacker-fires** (`attacker, e74, 0`) → optional **leaderkilled** (`defender, e70, 6`) |
+| `0048e740` ranged/artillery, mutual return-fire | weapon range-class `>1` | **Attacker-fires** (`attacker, e74, 0`) → optional **leaderkilled** (`defender, e70, 6`) → per-defender **counter-fire "Attacker-fires"** (`defender[i], e70, 0` — the RETURNING defender takes the "Attacker fires" role for its own counter-shot) → optional **leaderkilled** (`attacker, e74, 6`) |
+| `00497760`/`00498990`/`00498be0` retreat/destroy resolution (called by ALL four wrappers, once per unit whose post-combat outcome came back nonzero — confirmed LIVE via callgraph.txt, not the dead Combat.c engine) | — | on no legal retreat hex: **surrender** (`unit, e70, 8`) then **destroyenemyunit** (`unit, e70 or e74, 7`, role-selected); on a legal hex: **Rout** (`unit, e70, 3`) or **Retreat** (`unit, newHex, 2`) |
+
+This confirms gameplay.md §2's observed order (sound → **defender** animation
+→ **attacker** animation → result modal) for the common melee case, and
+VIDEO.TXT's own legend narrative for the two special cases: a **rear attack**
+inverts the order (attacker fires first, ambush-style — the defender never
+gets an opening shot) and a **ranged/artillery duel** lets the defender
+"return fire" using the SAME `Attacker-fires` action code as the original
+attacker (VIDEO.TXT's own comment: *"Arty Duel = attacker fires, defender
+eats a shell, then defender fires (if he returned fire), then original
+attacker eats a shell"*).
+
+**Unreconciled asymmetry (flagged, not resolved this pass)**: `0048aba0`'s
+own first `Attacker-fires` call passes `g_ComboDefenderHex` (`e70`) where the
+other three wrappers all pass `g_ComboAttackerHex` (`e74`) for the identical
+action — i.e. the melee wrapper's attacker-fires clip is terrain-classified
+by the *defender's* hex, not the attacker's own. Read directly off the
+decompile at `0048aba0` line 160 vs. the other three wrappers' equivalent
+call; not chased further (bounded dig) — Task 8 should treat `0048aba0`'s
+melee case as using the defender's hex for both of its fire clips, matching
+its own code, rather than "fixing" it to look like the other three.
+
+### `video_PlayQueuedClips` (`00404260`) and the video-mode contract
+
+**Play order / gating**: iterates `g_QueuedClipNames` in queue order (the
+order established above); gated on `g_VideoClipsEnabled` (`005f3e09`) AND
+`g_VideoForceDisabled` (`005e0668`, see toggle story below) — either one
+skips the ENTIRE queue (just clears the count, no video mode entered). Each
+name resolves via `loader_ResolveDataFile(…, 7)`; **if resolution fails, the
+WHOLE remaining queue is abandoned** (the function returns immediately, mid
+video-mode) — this is the mechanism by which a missing asset (see corpus
+reconciliation below) can silently truncate a combat's clip sequence. Sets
+`g_LastQueuedClipFlag` (`004eb8b4`) before the final clip in the queue.
+
+**`video_EnterVideoMode`/`video_ExitVideoMode` (`00403aa0`/`004040f0`)** — the
+exact contract the port must mirror:
+- Hides the overview window (`005e0690`) and a second panel window
+  (`005f3dd0`, chat/leader/DRL-overview per av.md's existing `ui` corrections)
+  if visible, re-activates/re-enables the main frame if it was disabled;
+  restored symmetrically on exit.
+- Saves the palette range `0x1e..0x2e2` (720 bytes = 240 RGB triples) to a
+  fixed backup buffer and the FULL present-size 8bpp framebuffer (`0x12c00`
+  dwords = 307200 bytes) to `DAT_005f2924`; both restored verbatim on exit.
+  Both call sites (`video_PlayQueuedClips`, `video_PlaySmkByName`) always
+  pass `param_1=1`, which additionally **grayscales** the saved framebuffer
+  copy — the background visibly desaturates behind the video window while a
+  clip plays.
+- Loads `vidfram1.lbm` (a bezel/frame graphic) into palette slots `0xd6..0xf6`
+  and composites it onto the (now grayscaled) background before creating the
+  `SmackerWinClass` window.
+- `audio_PauseMusic` + `audio_StopSfxAll` on enter; `audio_ResumeMusic` on
+  exit.
+
+**`video_PlaySmkFile` (`00403d50`) — render position and click-skip**: the
+clip plays at its **native resolution, centered, unscaled** —
+`x = g_PresentWidth/2 - clipWidth/2`, `y = g_PresentHeight/2 - clipHeight/2`
+(no `StretchBlt` in the frame path, `video_RenderSmackFrame`/`00404390`).
+This is the precise mechanism behind gameplay.md's eyeballed "center of
+screen, roughly 1/3 width/height" — it's an exact center-blit at the clip's
+own native size, not a fixed fraction of the screen. **Click-through skip is
+per-clip, not per-queue**: the private PeekMessage pump breaks on `WM_QUIT`
+(`0x12`) or a private message `0x504` (posted by a click, via
+`video_SmackerWndProc`/`video_StopPlayback`) — this ends ONLY the current
+clip's playback loop; `video_PlaySmkFile` still returns 1 (success) and
+`video_PlayQueuedClips`'s loop advances to the next queued name. On the
+LAST queued clip only (`g_LastQueuedClipFlag`), after that clip's own
+playback ends, the Smacker buffer is zero-filled and blitted once more
+(black) before teardown — avoids a residual last-frame flash when the video
+window is destroyed.
+
+### The `&Video Clips` toggle (`g_VideoClipsEnabled`, `005f3e09`)
+
+Default **ON** (`1`), set once at first-run init (`FUN_0049f370`, gated by a
+run-once flag). **Two UI writers control the SAME global**:
+1. Main menu item `0x9c63` (menu_106/107, `&Video Clips`, checked by default)
+   → `state_ProcessMenuCommand` (`004d03b0`) case `0x9c63` →
+   `video_ToggleClipsPref` (`004d2ce0`, newly named this pass — **corrects**
+   menu.md's row citing `FUN_004869b0()` as the handler for 0x9c63/4/5:
+   that function is a generic "is a menu command allowed right now" AI-autoplay
+   guard called before EVERY `state_ProcessMenuCommand` case, not a per-item
+   handler).
+2. Options dialog (`dialog_190`) checkbox control `0x4dc`, labeled `Video
+   Clips` → `ui_OptionsDlgProc` (`004d3150`) case `0x4dc`, toggling the flag
+   directly (no menu-repaint call, unlike surface 1).
+
+`save_ReadScnFile` (`0041e500`) saves and restores this flag (with several
+sibling prefs) around a scenario-file load — a **preserve-across-load guard**,
+not a to-disk persistence mechanism; the flag is in-session only.
+
+A SEPARATE global, `g_VideoForceDisabled` (`005e0668`), is set **only** by
+the command-line switch `-v` (`FUN_00484970` case `0x76`, parsed from argv by
+`FUN_004848f0`) — no in-game UI writes it. It trumps the user toggle: both
+`video_PlayQueuedClips` and `video_PlaySmkByName` skip playback whenever it's
+nonzero regardless of `g_VideoClipsEnabled`, and the menu paint
+(`FUN_0041f880`) force-enables item `0x9c63` without querying its check state
+while it's set. This is a developer/debug flag, not a player-facing option.
+
+### Endgame clip selection (`00458d30` → `00458ec0`)
+
+`campaign_FinishBattle` (`00458d30`) calls `video_PlayEndgameSmk` (`00458ec0`,
+no arguments — objdump-confirmed, no push before the `call 0x458ec0` at
+`458e75`) unconditionally at battle end. Inside:
+- **SIDE family is cleanly pinned**: `g_LocalPlayerSide == 0` selects the
+  confederate pair (`winc.smk`/`losec.smk`); else the union pair
+  (`winu.smk`/`loseu.smk`).
+- **WIN-vs-LOSE sub-selection is genuinely unpinnable this pass — STOP and
+  report**: the decompiled source computes `bVar2 = g_LocalPlayerSide ==
+  local_4`, but raw disasm (`458ec0`–`458ed1`) shows `local_4` is a 4-byte
+  stack slot the function's own prologue (`subl $0x4,%esp`) reserves and
+  **never writes** before reading it via `subl (%esp),%ecx`. This is either
+  a latent bug/UB in the shipped 1997 binary (the value is whatever
+  happened to be left on the stack by `campaign_FinishBattle`'s own
+  preceding calls — `campaign_CarryoverBattleStats`/`campaign_AutosaveCampaign`
+  in campaign games, something earlier in non-campaign games — genuinely
+  path-dependent, not a fixed contract) or evidence the decompiler's stack
+  model is wrong here in a way this pass couldn't resolve without runtime
+  tracing. **Recommendation for Task 10**: do NOT replicate this read;
+  source the win/lose determination from the battle's actual computed
+  outcome (`g_BattleVpBySide`/victory-grading machinery, state.md §"Battle
+  end, victory grading, VP accrual") instead.
+
+### Corpus reconciliation (306 data rows vs. 141 `VIDEO/*.smk` files)
+
+Direct join of every filename referenced across all 306 rows' clip columns
+against `iso/CWG2DATA/VIDEO/` (case-insensitive, matching the original's
+DOS/Windows-derived case-insensitive filesystem assumption — **the port's
+file resolution should be case-insensitive too**, since VIDEO.TXT's own
+filenames are mixed-case (e.g. `Ci_ag_1n.smk`) while the shipped files are
+all-uppercase):
+- **136 distinct filenames referenced**, out of 141 files present (680 total
+  filename-slot instances across rows — most names are reused across several
+  UNITTYPE/TERRAIN rows that share a fallback clip, e.g. `Ca_ff_1n.smk`).
+- **1 referenced file is genuinely missing from the corpus**: `Us_eg_2o.smk`
+  (rows 276–278, SIDE=union UNITTYPE=specialist ACTION=`Eat arty shell`,
+  all 3 TERRAIN buckets) — only `US_EG_1O.SMK` ships. If the random variant
+  pick (`rng_RandCrt() % 2`) ever selects slot 2 for this row,
+  `loader_ResolveDataFile` fails and `video_PlayQueuedClips` **abandons the
+  rest of the queue** per the gating behavior above. A real, citable
+  shipped-content gap; Task 8/9 should either drop the dead slot or make the
+  port's resolver tolerate a missing clip by skipping it rather than
+  aborting the sequence.
+- **6 files on disk are never referenced by any VIDEO.TXT row**: `intro1.smk`/
+  `intro2.smk` (correctly out of scope — those are the title-sequence clips,
+  played by `main_RunIntro`/`video_PlaySmkByName` directly, not through the
+  combat clip table) and `ci_fg_7r.smk`/`ud_eg_2o.smk`/`ui_fg_7r.smk`/
+  `ui_fg_8r.smk` (orphaned combat-clip assets — likely superseded variants or
+  cut content; safe to leave unported).
 
 ## Input
 
@@ -408,3 +662,26 @@ for edge clipping, not a hotspot offset — every shape anchors at (0,0).
   savable/replayable action set.
 - `00416c10` (mainclik) — a large click-path helper left as a span tag;
   heavy pointer indirection, not characterized.
+- **NEW (Stage 7 Task 7), unresolved**: `video_PlayEndgameSmk`'s win-vs-lose
+  sub-selection reads an uninitialized stack local (see Endgame clip
+  selection above) — genuinely unpinnable without runtime tracing; Task 10
+  should source the win/lose result from the victory-grading machinery
+  instead of replicating this read.
+- **NEW (Stage 7 Task 7), unresolved**: `0048aba0`'s first `Attacker-fires`
+  queue call uses the defender's hex (`g_ComboDefenderHex`) where the other
+  three do_the_combat wrappers use the attacker's own hex
+  (`g_ComboAttackerHex`) for the identical action — asymmetry confirmed
+  directly off the decompile, not chased further (bounded dig); Task 8
+  should treat it as `0048aba0`'s own real behavior, not a bug to "fix".
+- **NEW (Stage 7 Task 7), flagged for the combat lane**: `combat.md`'s prior
+  text describes `00497760`/`00498990` as `00498be0`'s (`combat_DrlResolveRetreatOrDestroy`)
+  "own callers" — `callgraph.txt` does not support this: all three are
+  called directly and independently by each of the four do_the_combat
+  wrappers (`0048aba0`/`0048c510`/`0048dee0`/`0048e740`), not nested under
+  one another (`00498990` does additionally call `00497760`). Named this
+  pass as `combat_DrlExecuteRetreatOrSurrender` (`00497760`, `probable`) and
+  `combat_DrlRelocateComboUnit` (`00498990`, `tentative`) based only on what
+  tracing their `video_QueueCombatClip` call sites required — their full
+  relationship to `combat_DrlResolveRetreatOrDestroy`'s own tri-state outcome
+  and to `combat_DrlRoutCheck`/`combat_DrlRetreatCheck` is left for the
+  combat lane to reconcile.

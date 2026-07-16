@@ -20,12 +20,12 @@ Counting method: **Cols** is the header row's field count and **Rows** the data-
 | `TRANSFX.TXT` | 7 | 309 | Terrain-transition/overlay graphics: `TerrFX ID`, `Index`, `Graphic id`, `LOS Block?`, `Name`, (blank), `Comment`. **Typed, Stage 6 Task 8 spec-review fix round**: `gamedata/terrfx.h`'s `TransFxTable`/`parseTransFx` -- this table, NOT a name-matching heuristic, is the real on-disk join the original's own bitmask->TERRFX-id resolution (`FUN_00414700`/`FUN_004df580`, a binary search this table's own `loader_ReadTransFx` `00413550` builds) performs. Column 0 (`TerrFX ID`) is the raw lookup key: for the 20 rows where it's a single bit (a power of two, matching `TileInfoRow::terrFx`'s own domain), column 1 (`Index`) is the corresponding `TERRFX.TXT` numeric id (verified corpus-wide: all 20 non-zero, all distinct, 1-20). Of the other 289 multi-bit combo rows, **52 ALSO carry a nonzero Index** (round-2 correction -- the earlier "combo rows are never a valid direct id" claim was wrong): these are real bridge/ford combinations (e.g. raw=577 "Grass/River/Major Road" -> Index 22 "Maj Rd Bridge"; raw=328 "Swamp/River/Road" -> Index 21 "Road Bridge") the original resolves DIRECTLY, without decomposition -- 4 real BULL1 hexes hit this path. The remaining 237 combo rows keep Index==0 (not a valid direct id; `terrFxIdsForMask` falls through to per-bit decomposition for those) |
 | `TURNTIME.TXT` | 2 | 28 (+1 data row consumed as the fake header — 29 real rows) | Clock-time → turn-skip lookup (see scf.md's `ftime`/`ltime` discussion) — first row (`3:00`,`1`) is real data, not a header, but `SpreadTable` treats it positionally as the header since the format is a simple 2-column lookup with no name-based access needed |
 | `UNITTYPE.TXT` | 15 | 16 | Unit-type id (1001-1012, 2001-2004), description, class, MP, stacking, graphic id, weapon-capable flag, side, branch, and combat-modifier flags — joined by `.UDT` field 4 and `.ORG` field 3, both re-identified Stage 3 as `unitTypeId` (the resolved echelon-id finding, org.md/udt.md), and by `.UDT`'s `movePoints` refresh (udt.md field 15) |
-| `VIDEO.TXT` | 11 | 328 | Each row is one long semicolon-prefixed quoted comment describing a cutscene-trigger rule (e.g. duel/casualty sequencing), not structured columns |
+| `VIDEO.TXT` | 5–13 (variable) | 306 real data rows (naive `parseTable` sees 328 — see full semantics below) | **Structural parse is misleading for this file — see full semantics below.** Same shape as `SOUNDFX.TXT`: a 22-line human-readable legend (rows 2–23, `;`-prefixed/blank) followed by real tab-delimited data with a *variable* column count (5 fixed metadata columns + 1–8 filename columns, exactly matching each row's own `#Clips` value) — the game's own dedicated parser (`video_LoadClipTable`, not `SpreadTable`) handles this correctly |
 | `WEAPON.TXT` | 38 | 330 (182 begin with a numeric weapon id — 170 distinct ids; the rest are `;`-prefixed comment rows and alternate/section rows) | Weapon id, side, unit-type (joins `UNITTYPE.TXT`), name/nickname, combat stats, full-supply rating, availability-by-year (1861-1865), range, and 16 columns of ranged-artillery accuracy-by-range-band — joined by `.UDT`/`.ORG`'s `weaponId` (udt.md, org.md) |
 
 ## The double-trailing-tab quirk (`MUSIC`, `SOUNDFX`, `TERRMOD`, `VIDEO`)
 
-Four files' first row ends with a **genuine double trailing tab** in the shipped bytes. `parseTable`'s convention absorbs exactly one trailing tab as the row terminator (see `engine/src/assets/table.h`), so these four files' *parsed* column count is one less than a naive raw-tab-count of the first line would suggest. This isn't a bug in any of the four cases — `MUSIC.TXT`/`SOUNDFX.TXT` are commented rule listings, not header+data tables at all; `TERRMOD.TXT` has no header row (every row is data); `VIDEO.TXT`'s "row" is one long quoted comment. None of the four rely on `SpreadTable`'s name-based column access in practice.
+Four files' first row ends with a **genuine double trailing tab** in the shipped bytes. `parseTable`'s convention absorbs exactly one trailing tab as the row terminator (see `engine/src/assets/table.h`), so these four files' *parsed* column count is one less than a naive raw-tab-count of the first line would suggest. This isn't a bug in any of the four cases — `MUSIC.TXT`/`SOUNDFX.TXT` are commented rule listings, not header+data tables at all; `TERRMOD.TXT` has no header row (every row is data); `VIDEO.TXT`'s first row is one long quoted comment (its REAL data rows, further down, are ordinary tab-delimited fields — see full semantics below). None of the four rely on `SpreadTable`'s name-based column access in practice.
 
 ## `TERRMOD.TXT` is headerless
 
@@ -97,8 +97,45 @@ elsewhere in the exe (`audio_PlaySfx(3,1)`=Butpress.wav,
 that makes a whole family of higher-numbered ids (1001+) dead code in the
 shipped build, and the combat-voice timing sequence.
 
+## `VIDEO.TXT` semantics — combat-clip selection table (Stage 7 Task 7)
+
+Same shape as `SOUNDFX.TXT`: a 22-line human-readable legend (rows 2–23,
+`;`-prefixed or blank) followed by real tab-delimited data, parsed by a
+dedicated fopen/fgets/`atoi`/`strtok` loader (`video_LoadClipTable`,
+`Cwg2.exe` `00403890`) — `loader_ReadSpreadTables` (`004a0de0`) only resolves
+the file handle. A physical line is data iff `atoi(line)` lands in
+`(0,10000)` (same filter shape as `SOUNDFX.TXT`), skipping the legend.
+Corpus-verified: **306 qualifying data rows** (not the naive-`parseTable` 328
+figure in the table above, which double-counts the legend lines as "data").
+
+**Column layout is variable width**, not a fixed 11 columns: 5 fixed metadata
+columns plus 1–8 filename columns, the count set by column 1's own value.
+Corpus-verified against all 306 rows: `#Clips` exactly equals the row's own
+populated filename-slot count in every case (0 mismatches).
+
+| col | name | domain |
+|---|---|---|
+| 1 | `#Clips` | 1–8, number of filename columns that follow |
+| 2 | `SIDE` | `0`=confederate, `1`=union |
+| 3 | `UNITTYPE` | `0`=Inf/Eng, `1`=HQ, `2`=specialist, `3`=cav/scout, `4`=arty/hvyarty, `5`=horse-arty, `6`=mortar, `7`=boats, or wildcard `9` |
+| 4 | `ACTION` | `0`=Attacker fires, `1`=Defender fires, `2`=Retreat, `3`=Rout, `4`=Eat arty shell, `5`=Charge, `6`=leaderkilled, `7`=destroyenemyunit, `8`=surrender, `9`=handtohand |
+| 5 | `TERRAIN` | `0`=Grass, `1`=Woods, `2`=Fort (no wildcard — always exact; corpus-verified: exactly 102 rows of each value, a perfectly even split) |
+| 6…6+`#Clips`-1 | clip filenames | `VIDEO/*.smk` names; one row is one *variant set* for its (SIDE,UNITTYPE,ACTION,TERRAIN) combination, one played at random per occurrence |
+
+Selection is a first-match linear scan on (SIDE exact, UNITTYPE exact-or-`9`
+wildcard, ACTION exact, TERRAIN exact) by `video_QueueCombatClip`
+(`00403650`), which also derives the UNITTYPE/TERRAIN bucket values from
+runtime unit/hex state (`UNITTYPE.TXT`'s own `class` column; hex terrain
+flag bits) rather than reading them from any other table. See
+`re/notes/av.md`'s Video section for the full selection rule, the per-attack
+clip-sequence order (four distinct `do_the_combat` wrapper variants — normal,
+rear-attack, short-range, and mutual-return-fire ranged — each queue a
+different order/role assignment), the video-mode playback contract, and the
+corpus join against the 141 shipped `VIDEO/*.smk` files (136 referenced, 1
+missing asset, 6 orphaned files).
+
 ## `CAMPAIGN/*.TXT` and `SAVEGAME/*.CPS` are (almost always) empty
 
 Not `SPREAD/` files, but adjacent placeholder-format facts recorded here for completeness: the 17 `CAMPAIGN/*.TXT` `End_battle_text` targets are empty in 16 of 17 cases (the one exception, `63_TENN.TXT`, is documented in cmp.md), and both shipped `SAVEGAME/*.CPS` campaign-summary files are unconditionally empty (sav.md).
 
-**Status:** parsed ✓ for all 13 files; semantics: full for `BRANCH`, `RANK`, `UNITTYPE`, `WEAPON` (all corpus-joined this stage), `TILEINFO`/`TRANSFX`/`TERRFX` (column meanings read directly off their own header rows), `SOUNDFX` (record layout + id→filename rule pinned Stage 7 Task 5, above), `CAMPAIGN.TXT` (shares `.BTL`'s well-understood shape); structural-only for `MUSIC`/`VIDEO` (not real tabular data) and `TERRMOD`/`TURNTIME` (headerless/positional).
+**Status:** parsed ✓ for all 13 files; semantics: full for `BRANCH`, `RANK`, `UNITTYPE`, `WEAPON` (all corpus-joined this stage), `TILEINFO`/`TRANSFX`/`TERRFX` (column meanings read directly off their own header rows), `SOUNDFX` (record layout + id→filename rule pinned Stage 7 Task 5), `VIDEO` (selection-rule table pinned Stage 7 Task 7, above), `CAMPAIGN.TXT` (shares `.BTL`'s well-understood shape); structural-only for `MUSIC` (not real tabular data) and `TERRMOD`/`TURNTIME` (headerless/positional).

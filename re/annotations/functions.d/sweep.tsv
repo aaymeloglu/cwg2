@@ -406,7 +406,6 @@ address	name	subsystem	confidence	evidence
 004974c0		combat	tentative	combatrl.c module span (between combatrl.c assert pins 004971a0/00497760); combat cluster tag, not individually characterized
 00497550		combat	tentative	combatrl.c module span (between combatrl.c assert pins 004971a0/00497760); combat cluster tag, not individually characterized
 004975e0		combat	tentative	combatrl.c module span (between combatrl.c assert pins 004971a0/00497760); combat cluster tag, not individually characterized
-00497760		combat	probable	combatrl.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00497eb0		combat	tentative	between combat-tagged anchors COMBATRL.C assert pin 00497760 and combat_WalkMovePathSpendMp (00498220); combat cluster tag, not individually characterized
 00497f60		combat	tentative	between combat-tagged anchors COMBATRL.C assert pin 00497760 and combat_WalkMovePathSpendMp (00498220); combat cluster tag, not individually characterized
 00498000		combat	tentative	between combat-tagged anchors COMBATRL.C assert pin 00497760 and combat_WalkMovePathSpendMp (00498220); combat cluster tag, not individually characterized
@@ -414,7 +413,6 @@ address	name	subsystem	confidence	evidence
 00498650		combat	tentative	between combat-tagged anchors combat_WalkMovePathSpendMp (00498220) and COMBATRL.C assert pin 00498710; combat cluster tag, not individually characterized
 00498710		combat	probable	combatrl.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00498810		combat	tentative	combatrl.c module span (between combatrl.c assert pins 00498710/00498990); combat cluster tag, not individually characterized
-00498990		combat	probable	combatrl.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00499010		ai	tentative	boundary zone between COMBATRL.C assert pin 00498be0 and PATTSUPP.C assert pin 00499d50; one-hop callee/caller of 0040d150; inherited ai tentative
 00499070		ai	tentative	boundary zone between COMBATRL.C assert pin 00498be0 and PATTSUPP.C assert pin 00499d50; one-hop callee/caller of 0040d150; inherited ai tentative
 004990e0		ai	tentative	boundary zone between COMBATRL.C assert pin 00498be0 and PATTSUPP.C assert pin 00499d50; one-hop callee/caller of 0040eb80; inherited ai tentative
@@ -598,7 +596,6 @@ address	name	subsystem	confidence	evidence
 004d2c40		state	tentative	boundary zone between PROCMAIN.C assert pin 004d2700 and main_IdleTick (004d2e70); one-hop callee/caller of state_ProcessMenuCommand (004d03b0); inherited state tentative
 004d2c80		state	tentative	boundary zone between PROCMAIN.C assert pin 004d2700 and main_IdleTick (004d2e70); one-hop callee/caller of state_ProcessMenuCommand (004d03b0); inherited state tentative
 004d2cb0		state	tentative	boundary zone between PROCMAIN.C assert pin 004d2700 and main_IdleTick (004d2e70); one-hop callee/caller of state_ProcessMenuCommand (004d03b0); inherited state tentative
-004d2ce0		state	tentative	boundary zone between PROCMAIN.C assert pin 004d2700 and main_IdleTick (004d2e70); one-hop callee/caller of state_ProcessMenuCommand (004d03b0); inherited state tentative
 004d2d10		state	tentative	boundary zone between PROCMAIN.C assert pin 004d2700 and main_IdleTick (004d2e70); one-hop callee/caller of state_ChangePhase (0043cce0); inherited state tentative
 004d3700		input	tentative	boundary zone between input_EdgeScrollTick (004d2eb0) and PC_LOAD_SAVE.C assert pin 004d4240; no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; input tentative
 004d3b60		input	tentative	boundary zone between input_EdgeScrollTick (004d2eb0) and PC_LOAD_SAVE.C assert pin 004d4240; no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; input tentative
