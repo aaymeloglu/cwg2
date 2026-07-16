@@ -131,23 +131,66 @@ provisional (Task 13/14 own the actual port mapping):
 | `3` | Attack | direct; target = `targetHex` (+0x14); shared move/attack tail |
 | `4` | Dig-In | branches on `unit.dugInFlags`: not dug in → move to `auxTarget` (+0x10) then re-trace as a continuation; already dug in → issue Rest(5) instead, clear dug-in via `FUN_004816f0` (order-status bit setter, `state`-owned) |
 | `5`, `0x47`, `0x48` | Rest / move-continuation sync | a lightweight shared arm: select-and-sync the unit (`ai_DrlSelectAndSyncUnit`) and return — does **not** reach the move/attack tail. `0x47`/`0x48` are also self-assigned here: the executor rewrites an order's own action to 0x47 mid-flight when the unit's `unk_0x9c+0x10` field reads 2 ("dug-in status" gate), and the move tail below re-issues itself as 0x48 for a next step — the ai_TraceOrder *phase* code and this *action* code genuinely collide at runtime for these two values, not just as a naming coincidence |
-| `6`, `7` | Bombard / Harass (ranged attack + "dance") | `ai_DrlFindGroupTarget` (00476800) picks the nearest enemy for the unit's group; when the weapon's range column (`targetHex`'s cousin field, `g_WeaponTable[+0x8c]` via `auxTarget`) is multi-hex, extra "dance" logic (leaked strings `'Just fought, about to dance'`/`'dance (1), num of = (%d)'`) hunts a fallback hex 1 ring out to shoot-and-reposition. `7` additionally increments a counter `DAT_004f9b4c` (tentative: "ranged actions taken" stat); the 6-vs-7 distinction beyond that is unresolved |
+| `6`, `7` | **planner-intent codes — redirected before the switch, DEAD in-switch** | `ai_DrlExecuteOrder`'s own body opens with an *unconditional* gate, BEFORE the switch (00475b00, action∈{6,7,9,10} → `FUN_00436230()`, return): every order queued with action 6 or 7 is intercepted there and never reaches the switch's own case 6/7 arm. See "6/7/9/10: the real handler" below |
+| `9`, `10` | **planner-intent codes, gate-only** | same unconditional top-of-function gate as 6/7 — caught before the switch, which doesn't even declare cases for these two. `9` is confirmed queued by the planner (newai.c sub-handlers, several sites — see below); `10` was not found queued at any directly-readable call site this pass (bounded check, see below) |
 | `0x49` | Queue terminator | appended by the planner; also the terminator `ai_DrlProcessOrderMessage` checks to end the AI half (see Pacing below) |
 | `0x4b` | Attack (variant) | grouped identically with `3` in every conditional throughout the executor; the semantic distinction from plain Attack is unresolved this pass |
 | `0x4c` | Move-Adjacent (regroup/rally) | if already at the target, no-op; else `ai_DrlFindAdjacentFreeHex` (0043c120) tries 5 candidate hexes around the (blocked) target and moves there |
 
-The shared **move/attack tail** (codes 2/3/6/7/0x4b/0x4c after the switch)
-computes a destination hex `pCVar4`, recomputes terrain/dug-in gates, then
-calls `ai_DrlProcessOrderMessage` with the (possibly self-rewritten) record —
-this is the funnel into actual command submission, below.
+The shared **move/attack tail** (codes 2/3/0x4b/0x4c after the switch — NOT
+6/7, see above) computes a destination hex `pCVar4`, recomputes
+terrain/dug-in gates, then calls `ai_DrlProcessOrderMessage` with the
+(possibly self-rewritten) record — this is the funnel into actual command
+submission, below.
+
+**6/7/9/10: the real handler is `FUN_00436230`, not the switch (fix round,
+re-derived from the raw bytes).** The initial pass wrote up the switch's
+case 6/7 body (`ai_DrlFindGroupTarget`, the "dance" tail, the
+`DAT_004f9b4c` counter) as live behavior for actions 6/7 — wrong. Re-reading
+`ai_DrlExecuteOrder`'s own decompile top-to-bottom: the `action∈{6,7,9,10}`
+check sits at the very start of the function, before the 9-dword record
+copy is even used for anything else, and unconditionally calls
+`FUN_00436230()` then returns — it cannot be bypassed (single caller,
+`ai_DrlProcessTurn`, always re-enters at the top). `ai_DrlFindGroupTarget`
+(00476800) has exactly one caller in `callgraph.txt` — the now-proven-dead
+switch arm — so it too is dead code under the current callgraph, not just
+its "dance" tail. **`FUN_00436230` (newai.c by address-range placement;
+its sub-handler tree's own `__FILE__` asserts confirm `D:\gbcw\game\newai.c`)
+is the actual live handler for 6/7/9/10**: it reads the unit-type class
+(`g_UnitTypeTable[...+0x2c]`) and dispatches through ~10
+`FUN_00439xxx`/`FUN_0043axxx` sub-handlers (all confirmed via
+`callgraph.txt` as `ai_DrlAppendOrder`'s other callers), each of which
+re-queues a fresh order via `ai_DrlAppendOrder` — **directly-read call
+sites (all ten of `ai_DrlAppendOrder`'s callers from this tree) confirm
+re-queued actions of 3 (`00436610`, `0043a580`), 6 (`00437250`,
+`00438780`, `00439cd0`, `0043a0e0`), and 9 (`00436750`, `00438aa0`,
+`00439780`, `00439a90`)**; `7` and `10` were not observed queued by any of
+these ten directly-readable sites.
+A tenth caller, `004a7bb0` (drlaibrn.c — planner-side, ten of its own
+`ai_DrlAppendOrder` calls), has its args dropped by the decompiler and
+wasn't objdumped this pass — it's squarely Task 12's planner-internals
+territory (already flagged, Opaque Boundaries item 2/5), not chased
+further here. **Net effect:** 6/7/9/10 are planner-level *intent* codes
+that get refined into concrete executable actions (mostly 3/Attack or
+6-again) by this redirect tree before they ever run — the DECISION logic
+of that refinement (which sub-handler fires, keyed on unit-type class) is
+Task 12's to open, not this pass's. The port's Task 13 planner and Task 14
+executor should treat 6/7/9/10 as **never directly executed** — always
+resolved through this redirect before submission.
 
 ### The funnel: order → input command (`ai_DrlProcessOrderMessage`, 00476e60)
 
 This is the DRL twin of `ai_CommitOrder`, and the single point where an order
 becomes a submitted game command:
 
-- **Attack (case 6/7, and case 3/9/0xa/0x4c share the same landing label):**
-  `util_HexIdToColRow` decodes `targetHex`; `FUN_004752d0` classifies the
+- **Attack (case 6/7, and case 3/9/0xa/0x4c share the same landing label —
+  this is `ai_DrlProcessOrderMessage`'s OWN switch, a separate case-code
+  space from `ai_DrlExecuteOrder`'s now-dead in-switch 6/7 arm above; not
+  independently verified this pass whether a raw 6/7 ever reaches it —
+  the traced caller, the shared move/attack tail, always forces the
+  action to 3 before calling in, so 3/9/0xa/0x4c's shared landing is what
+  that specific path actually exercises):** `util_HexIdToColRow` decodes
+  `targetHex`; `FUN_004752d0` classifies the
   attacker/target relationship (`==2` gates the direct-attack path); then
   `FUN_00416c10` (**`input_HandleAttackClick`**, already confirmed as the
   live attack entry both humans and the AI use — av.tsv) is called with the
@@ -156,8 +199,22 @@ becomes a submitted game command:
   decoded target hex through this block). If the unit still has >1 action
   point left after the attack, a follow-up order gets queued via
   `ai_DrlAppendOrder` (objdump-recovered args at `0x477473`-`0x477486`:
-  `unit, 0, 0, weaponRangeClass, 8, targetHex, currentHex`) instead of
-  looping in place.
+  `unit, 0, 0, weaponRangeClass, action=8, targetHex, groupIndex` — the 7th
+  arg is `[ebp+0x20]`, and `ebp` is this function's OWN `param_1`, set once
+  at the prologue (`0x476e72`) and never reassigned, so it's the SOURCE
+  order's own `groupIndex` propagated forward into the follow-up, not
+  `currentHex` as an earlier pass of this note mis-stated — the
+  decompiled pseudocode's nearby `currentHex` assignment at this call site
+  is dead/stale (the call renders with an empty arg list; only 7 values are
+  actually pushed, confirmed by direct disassembly, not the decompiler's
+  slot-name guesses) instead of looping in place. **Dead-pseudocode hazard:**
+  whenever `ai_DrlAppendOrder`'s call sites render as `FUN_004a8580()` with
+  no visible arguments (true at all three insert sites in this function),
+  treat every nearby decompiled stack-slot assignment as a *candidate*, not
+  a fact — objdump each site to map pushes to the 7-parameter signature; the
+  same three sites also insert actions 0x49 (terminator-continuation,
+  `0x477333`) and 4/Dig-In (move-path-failure fallback, `0x477574`), both
+  independently confirmed the same way.
 - **Move (case 5/8):** builds the path via the SAME machinery human moves
   use — `state_RecomputeMoveRange` → `state_ExtractMovePath` (drlmove.c,
   already pinned in orders.md/state.tsv) → `input_BuildMoveCommand` →
@@ -253,7 +310,12 @@ calls **`FUN_00477660`** (the `g_AiOrderResult` writer, doubling as the AI's
 auto-answer) instead — guarded by its own assert,
 `need_ai_response_to_mesg` (strings.txt `004f9544`). Only when that
 computed "needs a real window" flag is set does it fall through to
-`ui_MsgBoxCreate`/`FUN_0047bff0`. **Verdict for Task 14:** the original
+`ui_MsgBoxCreate`/`FUN_0047bff0`. **Prose simplified above** — the real
+gating logic is a nested tangle of `FUN_00486e00`/`ai_IsAutoPlayEnabled`
+calls keyed on the `param_2` "audience class" argument (several branches
+per audience value, network vs local, whose-turn checks); read
+`FUN_00483e50`'s own body directly before porting this, don't rely on this
+paragraph's summary. **Verdict for Task 14:** the original
 does not show a blocking modal during an AI half; it silently resolves it
 via this same dispatcher, so the port's turn driver should synthesize an
 equivalent auto-answer for its own end-of-half prompts (bulk-resupply
@@ -440,15 +502,24 @@ work Stage 7 must budget for:
    mapped; the scoring heuristics inside (what makes a group flip order, when
    an artillery support group forms) are not. `ai_UpdateSupportGroups`'s only
    leaked string is the dissolution message. **Opaque from here — Stage 7.**
-4. **Order action-code semantics — ANSWERED (Stage 7 Task 11 executor-arm
-   read).** Every observed code (2–7, 0x47–0x4c) is now labeled with a
-   meaning and a port lane — see "Executor arms" above. Two residual
-   uncertainties, both bounded and non-blocking: the exact 6-vs-7
-   (Bombard/Harass) distinction, and whether 0x4b is a true synonym of
-   Attack(3) or carries a narrower meaning (every conditional in the
-   executor treats them identically, so a port can safely alias them).
-   The order-record's field census is likewise resolved — see
-   "Order-record fields" above, including a correction to a previously
+4. **Order action-code semantics — PARTIALLY ANSWERED (Stage 7 Task 11
+   executor-arm read, fix round).** Codes 2, 3, 4, 5/0x47/0x48, 0x4b, 0x4c,
+   and 0x49 are labeled with a meaning and a port lane — see "Executor
+   arms" above. **Codes 6, 7, 9, 10 are NOT resolved by this pass** —
+   correcting the initial pass's overclaim: `ai_DrlExecuteOrder`'s own
+   unconditional top-of-function gate redirects all four to `FUN_00436230`
+   before its switch ever runs, so the switch's in-source case 6/7 body
+   (and `ai_DrlFindGroupTarget`, its sole caller) is dead code under the
+   current callgraph, not live executor behavior. `FUN_00436230`'s own
+   unit-type-keyed sub-handler tree (~10 `FUN_00439xxx`/`FUN_0043axxx`
+   functions) is the actual live handler for these four codes — and that
+   tree's DECISION logic is squarely Task 12's planner-heuristics scope,
+   not resolved here (see "6/7/9/10: the real handler" above). Residual
+   uncertainty on the resolved codes, bounded and non-blocking: whether
+   0x4b is a true synonym of Attack(3) or carries a narrower meaning
+   (every conditional in the executor treats them identically, so a port
+   can safely alias them). The order-record's field census is resolved —
+   see "Order-record fields" above, including a correction to a previously
    wrong `unitNum` offset.
 5. **drlaibrn.c (32 fns, 2 named; 3 rows reclaimed by Task 18 — see campaign.md).** The DRL planner twin is placed but
    essentially unread; assume it mirrors Aibrain.c only loosely until proven.
