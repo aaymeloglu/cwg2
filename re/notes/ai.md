@@ -8,7 +8,7 @@ the AI hands off to combat) is mapped; the decision heuristics inside the
 planners are deliberately left opaque and flagged for Stage 7.
 
 Addresses/paraphrase only; no decompiled bodies. Rows in
-`functions.d/ai.tsv` (277 functions, 52 named as of Stage 7 Task 11),
+`functions.d/ai.tsv` (277 functions, 53 named as of Stage 7 Task 11),
 `globals.d/ai.tsv` (15), plate comments in `comments.d/ai.tsv`.
 
 ## Entry points
@@ -133,9 +133,31 @@ provisional (Task 13/14 own the actual port mapping):
 | `5`, `0x47`, `0x48` | Rest / move-continuation sync | a lightweight shared arm: select-and-sync the unit (`ai_DrlSelectAndSyncUnit`) and return — does **not** reach the move/attack tail. `0x47`/`0x48` are also self-assigned here: the executor rewrites an order's own action to 0x47 mid-flight when the unit's `unk_0x9c+0x10` field reads 2 ("dug-in status" gate), and the move tail below re-issues itself as 0x48 for a next step — the ai_TraceOrder *phase* code and this *action* code genuinely collide at runtime for these two values, not just as a naming coincidence |
 | `6`, `7` | **planner-intent codes — redirected before the switch, DEAD in-switch** | `ai_DrlExecuteOrder`'s own body opens with an *unconditional* gate, BEFORE the switch (00475b00, action∈{6,7,9,10} → `FUN_00436230()`, return): every order queued with action 6 or 7 is intercepted there and never reaches the switch's own case 6/7 arm. See "6/7/9/10: the real handler" below |
 | `9`, `10` | **planner-intent codes, gate-only** | same unconditional top-of-function gate as 6/7 — caught before the switch, which doesn't even declare cases for these two. `9` is confirmed queued by the planner (newai.c sub-handlers, several sites — see below); `10` was not found queued at any directly-readable call site this pass (bounded check, see below) |
+| `8` | **executor: deliberate no-op; LIVE handler is the funnel, not the executor** | `ai_DrlExecuteOrder`'s switch has no case for 8 (falls to `default: return;`) — but `ai_DrlProcessOrderMessage`'s own switch has a real `case 0x8` (00476e60.c:359-389): calls `ai_ChooseRepositionHex` (0x435700) to pick a target hex, and if it's not the "no candidate" sentinel (99999 / `0x1869f`), builds and submits a real move command (`input_BuildMoveCommand`→`input_SubmitCommand`). Queued exclusively by the funnel's own case-6/7 follow-up insert (`0x477473`, fix-round pin — the record this creates is a self-contained "reposition" order, never round-tripped through `ai_DrlExecuteOrder`'s switch at all since nothing there handles it) |
 | `0x49` | Queue terminator | appended by the planner; also the terminator `ai_DrlProcessOrderMessage` checks to end the AI half (see Pacing below) |
 | `0x4b` | Attack (variant) | grouped identically with `3` in every conditional throughout the executor; the semantic distinction from plain Attack is unresolved this pass |
 | `0x4c` | Move-Adjacent (regroup/rally) | if already at the target, no-op; else `ai_DrlFindAdjacentFreeHex` (0043c120) tries 5 candidate hexes around the (blocked) target and moves there |
+
+**`ai_ChooseRepositionHex` (00435700, named this pass — newai.c by
+address-range placement).** Single caller confirmed via `callgraph.txt`:
+`ai_DrlProcessOrderMessage`'s case 8, exclusively. Bounded role note (the
+DECISION logic is Task 12's planner-heuristics territory, not opened
+further here): switches on the unit's type-class column
+(`g_UnitTypeTable[...+0x2c]`, the same field read throughout this lane) —
+type `1` scores all 6 neighbor hexes via `state_BuildTerrainEffects` and
+picks the best-defended reachable one (validated through
+`state_RecomputeMoveRange`/`state_ExtractMovePath`, same movement plumbing
+as everything else in this lane); type `5` picks a hex via
+`FUN_00434230`/`FUN_00434d70` in the direction from `g_ComboDefenderHex`
+toward `g_ComboAttackerHex` (combat.tsv's current-combat hex-snapshot
+globals — a "reposition relative to the hex just fought over" heuristic;
+the WHY, i.e. why type-5 units use this rule specifically, is Task 12);
+types `0xb`/`0xc`
+fall back to `FUN_0043ba70`/`FUN_0043b910` (unread, Task 12). Every path
+that fails to find a reachable improvement, or whose type matches no case,
+returns the sentinel `99999` (`0x1869f`) — independently confirmed by
+reading this function's own tail (`return 99999;`) against
+`ai_DrlProcessOrderMessage`'s sentinel check.
 
 The shared **move/attack tail** (codes 2/3/0x4b/0x4c after the switch — NOT
 6/7, see above) computes a destination hex `pCVar4`, recomputes
@@ -166,8 +188,9 @@ re-queued actions of 3 (`00436610`, `0043a580`), 6 (`00437250`,
 `00438780`, `00439cd0`, `0043a0e0`), and 9 (`00436750`, `00438aa0`,
 `00439780`, `00439a90`)**; `7` and `10` were not observed queued by any of
 these ten directly-readable sites.
-A tenth caller, `004a7bb0` (drlaibrn.c — planner-side, ten of its own
-`ai_DrlAppendOrder` calls), has its args dropped by the decompiler and
+An eleventh `ai_DrlAppendOrder` caller overall, `004a7bb0` (drlaibrn.c —
+planner-side, separate from the ten-member sub-handler tree above, with
+ten of its own `ai_DrlAppendOrder` calls), has its args dropped by the decompiler and
 wasn't objdumped this pass — it's squarely Task 12's planner-internals
 territory (already flagged, Opaque Boundaries item 2/5), not chased
 further here. **Net effect:** 6/7/9/10 are planner-level *intent* codes
@@ -215,11 +238,14 @@ becomes a submitted game command:
   same three sites also insert actions 0x49 (terminator-continuation,
   `0x477333`) and 4/Dig-In (move-path-failure fallback, `0x477574`), both
   independently confirmed the same way.
-- **Move (case 5/8):** builds the path via the SAME machinery human moves
-  use — `state_RecomputeMoveRange` → `state_ExtractMovePath` (drlmove.c,
-  already pinned in orders.md/state.tsv) → `input_BuildMoveCommand` →
-  `input_SubmitCommand`. **No AUTOMOVE.C call appears anywhere in this
-  path** — see the dead-end note below.
+- **Move (case 8, detailed above under "Executor arms"; case 5 not
+  independently re-verified this pass — grouped here only loosely):**
+  builds the path via the SAME machinery human moves use —
+  `state_RecomputeMoveRange` → `state_ExtractMovePath` (drlmove.c, already
+  pinned in orders.md/state.tsv, called from inside `ai_ChooseRepositionHex`
+  for case 8) → `input_BuildMoveCommand` → `input_SubmitCommand`. **No
+  AUTOMOVE.C call appears anywhere in this path** — see the dead-end note
+  below.
 - **Terminator (case 0x49):** if more orders remain
   (`g_AiCurrentOrderNum+1 < g_AiNumOrders`), inserts a housekeeping order via
   `ai_DrlAppendOrder`; **otherwise this is where the AI half ends** — see
@@ -421,7 +447,7 @@ asserts and leaked strings); ~277 functions total, 44 named:
 | module | span | fns | named | role |
 |---|---|---|---|---|
 | pattern.c | `0040c920`–`004128b0` | 42 | 0 | pattern/board analysis — **fully opaque** (below) |
-| newai.c | `00435660`–`0043c6d0` | 78 | 8 | global strategy + group orders + aiprefs |
+| newai.c | `00435660`–`0043c6d0` | 78 | 9 | global strategy + group orders + aiprefs |
 | drlai.c | `00475740`–`00478560` | 24 | 11 | DRL twin of the Ai.c executor |
 | AUTOMOVE.C | `004820f0`–`004835d0` | 14 | 3 | unit auto-move pathing (move area, move steps) |
 | Aibrain.c | `00486fb0`–`0048a110` | 45 | 9 | per-turn planner, groups, unit-for-order picking |
