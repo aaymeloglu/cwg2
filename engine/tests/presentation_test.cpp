@@ -1,0 +1,274 @@
+// Tests for rules/presentation.h (Stage 7 Task 8): the pure combat-
+// presentation sequence builder, encoding av.md's "Per-wrapper call-site
+// table" (the four `do_the_combat` wrappers' own `video_QueueCombatClip`
+// sequences) plus the shared retreat/destroy-resolution coda.
+#include <catch2/catch_test_macros.hpp>
+
+#include <string>
+#include <vector>
+
+#include "gamedata/videotable.h"
+#include "rules/presentation.h"
+
+using namespace cwg2;
+
+namespace {
+
+// One clip per (side, action, terrain) combination the tests below need,
+// named so a wrong side/action/terrain reads as an obviously wrong string
+// in a failing assertion. unitType is always 0 (kInfEng) and exact (no
+// wildcard row) -- bucket-matching itself is videotable_test.cpp's job, not
+// this file's.
+std::string clipName(VideoSide side, VideoAction action, VideoTerrain terrain) {
+    return "c" + std::to_string(static_cast<int>(side)) + "_a" + std::to_string(static_cast<int>(action)) +
+          "_t" + std::to_string(static_cast<int>(terrain)) + ".smk";
+}
+
+void addRow(VideoTable& t, VideoSide side, VideoAction action, VideoTerrain terrain) {
+    VideoClipRow row;
+    row.side = side;
+    row.unitType = 0;
+    row.action = action;
+    row.terrain = terrain;
+    row.clips = {clipName(side, action, terrain)};
+    t.rows.push_back(std::move(row));
+}
+
+// Confederate is always the attacker, Union always the defender in these
+// fixtures (arbitrary but fixed, so a wrong side reads unambiguously).
+constexpr VideoSide kAtk = VideoSide::kConfederate;
+constexpr VideoSide kDef = VideoSide::kUnion;
+
+VideoTable makeFullVideoTable() {
+    VideoTable t;
+    addRow(t, kAtk, VideoAction::kAttackerFires, VideoTerrain::kGrass);
+    addRow(t, kAtk, VideoAction::kAttackerFires, VideoTerrain::kWoods);
+    addRow(t, kDef, VideoAction::kAttackerFires, VideoTerrain::kGrass);  // ranged-mutual counter-fire role-flip
+    addRow(t, kDef, VideoAction::kDefenderFires, VideoTerrain::kGrass);
+    addRow(t, kDef, VideoAction::kHandToHand, VideoTerrain::kGrass);
+    addRow(t, kAtk, VideoAction::kCharge, VideoTerrain::kGrass);
+    addRow(t, kAtk, VideoAction::kLeaderKilled, VideoTerrain::kGrass);
+    addRow(t, kAtk, VideoAction::kLeaderKilled, VideoTerrain::kWoods);
+    addRow(t, kDef, VideoAction::kLeaderKilled, VideoTerrain::kGrass);
+    addRow(t, kDef, VideoAction::kRout, VideoTerrain::kGrass);
+    addRow(t, kDef, VideoAction::kRetreat, VideoTerrain::kWoods);
+    addRow(t, kAtk, VideoAction::kSurrender, VideoTerrain::kGrass);
+    addRow(t, kAtk, VideoAction::kDestroyEnemyUnit, VideoTerrain::kGrass);
+    return t;
+}
+
+CombatPresentationInput baseInput() {
+    CombatPresentationInput in;
+    in.attackerSide = kAtk;
+    in.defenderSide = kDef;
+    in.attackerUnitType = 0;
+    in.defenderUnitType = 0;
+    in.attackerHexTerrain = VideoTerrain::kWoods;  // e74 -- deliberately DIFFERENT from e70
+    in.defenderHexTerrain = VideoTerrain::kGrass;  // e70
+    return in;
+}
+
+std::vector<std::string> clipsOnly(const std::vector<PresentationStep>& steps) {
+    std::vector<std::string> out;
+    for (const PresentationStep& s : steps) {
+        if (s.kind == PresentationStepKind::kClip) out.push_back(s.clipFilename);
+    }
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("buildCombatPresentation kMelee: exact sequence order [RE av.md sequence table]") {
+    const VideoTable video = makeFullVideoTable();
+    CombatPresentationInput in = baseInput();
+    in.dispatch = CombatDispatch::kMelee;
+    in.attackerLeaderKilled = true;
+    in.defenderLeaderKilled = true;
+    FixedVariantRng rng(0);
+
+    const std::vector<PresentationStep> steps = buildCombatPresentation(in, video, rng);
+    const std::vector<std::string> clips = clipsOnly(steps);
+
+    // Defender-fires -> Attacker-fires (DEFENDER'S hex, the 0048aba0 quirk,
+    // NOT e74=Woods) -> handtohand -> attacker-leaderkilled (collapsed to
+    // its LAST checkpoint) -> Charge (unconditional) -> defender-leaderkilled
+    // (collapsed to its LAST checkpoint).
+    const std::vector<std::string> want = {
+        clipName(kDef, VideoAction::kDefenderFires, VideoTerrain::kGrass),
+        clipName(kAtk, VideoAction::kAttackerFires, VideoTerrain::kGrass),  // e70 quirk, not Woods
+        clipName(kDef, VideoAction::kHandToHand, VideoTerrain::kGrass),
+        clipName(kAtk, VideoAction::kLeaderKilled, VideoTerrain::kGrass),
+        clipName(kAtk, VideoAction::kCharge, VideoTerrain::kGrass),
+        clipName(kDef, VideoAction::kLeaderKilled, VideoTerrain::kGrass),
+    };
+    CHECK(clips == want);
+    REQUIRE(!steps.empty());
+    CHECK(steps.back().kind == PresentationStepKind::kModal);
+}
+
+TEST_CASE("MUTATION: kMelee's Defender-fires must precede Attacker-fires (swapping breaks this)") {
+    // The pinned order is defender-fires THEN attacker-fires (gameplay.md
+    // §2 / av.md: "sound -> defender animation -> attacker animation ->
+    // result modal"). This assertion is index-exact, so a builder that
+    // accidentally swapped the two calls would fail it immediately.
+    const VideoTable video = makeFullVideoTable();
+    CombatPresentationInput in = baseInput();
+    in.dispatch = CombatDispatch::kMelee;
+    FixedVariantRng rng(0);
+
+    const std::vector<std::string> clips = clipsOnly(buildCombatPresentation(in, video, rng));
+    REQUIRE(clips.size() >= 2);
+    CHECK(clips[0] == clipName(kDef, VideoAction::kDefenderFires, VideoTerrain::kGrass));
+    CHECK(clips[1] == clipName(kAtk, VideoAction::kAttackerFires, VideoTerrain::kGrass));
+}
+
+TEST_CASE("buildCombatPresentation kRearAttack: attacker-fires-first + e74->e70 hex switch "
+         "[RE av.md sequence table]") {
+    const VideoTable video = makeFullVideoTable();
+    CombatPresentationInput in = baseInput();
+    in.dispatch = CombatDispatch::kRearAttack;
+    in.attackerLeaderKilled = true;
+    in.defenderLeaderKilled = true;
+    FixedVariantRng rng(0);
+
+    const std::vector<std::string> clips = clipsOnly(buildCombatPresentation(in, video, rng));
+    // Attacker-fires FIRST at e74=Woods (the ambush) -> Defender-fires at
+    // e70=Grass -> Charge, unconditional, at e70 (Charge/handtohand order
+    // REVERSED vs kMelee) -> defender-leaderkilled (last checkpoint, e70) ->
+    // handtohand at e70 -> attacker-leaderkilled (last checkpoint, e70 --
+    // NOT e74/Woods, proving the collapse lands post-Charge).
+    const std::vector<std::string> want = {
+        clipName(kAtk, VideoAction::kAttackerFires, VideoTerrain::kWoods),  // e74
+        clipName(kDef, VideoAction::kDefenderFires, VideoTerrain::kGrass),  // e70
+        clipName(kAtk, VideoAction::kCharge, VideoTerrain::kGrass),         // e70
+        clipName(kDef, VideoAction::kLeaderKilled, VideoTerrain::kGrass),   // e70
+        clipName(kDef, VideoAction::kHandToHand, VideoTerrain::kGrass),     // e70
+        clipName(kAtk, VideoAction::kLeaderKilled, VideoTerrain::kGrass),   // e70, not Woods
+    };
+    CHECK(clips == want);
+}
+
+TEST_CASE("buildCombatPresentation kShortNoReturn: attacker-fires + optional defender-leaderkilled") {
+    const VideoTable video = makeFullVideoTable();
+    CombatPresentationInput in = baseInput();
+    in.dispatch = CombatDispatch::kShortNoReturn;
+    in.defenderLeaderKilled = true;
+    FixedVariantRng rng(0);
+
+    const std::vector<std::string> clips = clipsOnly(buildCombatPresentation(in, video, rng));
+    const std::vector<std::string> want = {
+        clipName(kAtk, VideoAction::kAttackerFires, VideoTerrain::kWoods),  // e74
+        clipName(kDef, VideoAction::kLeaderKilled, VideoTerrain::kGrass),   // e70
+    };
+    CHECK(clips == want);
+}
+
+TEST_CASE("buildCombatPresentation kShortNoReturn: no leaderkilled clip when the fact is false") {
+    const VideoTable video = makeFullVideoTable();
+    CombatPresentationInput in = baseInput();
+    in.dispatch = CombatDispatch::kShortNoReturn;
+    FixedVariantRng rng(0);
+
+    const std::vector<std::string> clips = clipsOnly(buildCombatPresentation(in, video, rng));
+    CHECK(clips == std::vector<std::string>{clipName(kAtk, VideoAction::kAttackerFires, VideoTerrain::kWoods)});
+}
+
+TEST_CASE("buildCombatPresentation kRangedMutual: counter-fire role-flip + hex asymmetry "
+         "[RE av.md sequence table]") {
+    const VideoTable video = makeFullVideoTable();
+    CombatPresentationInput in = baseInput();
+    in.dispatch = CombatDispatch::kRangedMutual;
+    in.attackerLeaderKilled = true;
+    in.defenderLeaderKilled = true;
+    FixedVariantRng rng(0);
+
+    const std::vector<std::string> clips = clipsOnly(buildCombatPresentation(in, video, rng));
+    // Attacker-fires at e74 -> defender-leaderkilled at e70 -> the DEFENDER's
+    // own counter-shot, coded as Attacker-fires (role-flip, av.md), at its
+    // OWN hex e70 -> attacker-leaderkilled at e74 (NOT e70 -- this wrapper
+    // never collapses to a shared e70, unlike kRearAttack).
+    const std::vector<std::string> want = {
+        clipName(kAtk, VideoAction::kAttackerFires, VideoTerrain::kWoods),  // e74
+        clipName(kDef, VideoAction::kLeaderKilled, VideoTerrain::kGrass),   // e70
+        clipName(kDef, VideoAction::kAttackerFires, VideoTerrain::kGrass),  // e70, role-flip
+        clipName(kAtk, VideoAction::kLeaderKilled, VideoTerrain::kWoods),   // e74
+    };
+    CHECK(clips == want);
+}
+
+TEST_CASE("buildCombatPresentation: toggle off -> empty clip list, modal only [RE av.md]") {
+    const VideoTable video = makeFullVideoTable();
+    CombatPresentationInput in = baseInput();
+    in.dispatch = CombatDispatch::kMelee;
+    in.attackerLeaderKilled = true;
+    in.defenderLeaderKilled = true;
+    in.enabled = false;
+    FixedVariantRng rng(0);
+
+    const std::vector<PresentationStep> steps = buildCombatPresentation(in, video, rng);
+    REQUIRE(steps.size() == 1);
+    CHECK(steps[0].kind == PresentationStepKind::kModal);
+}
+
+TEST_CASE("DIVERGENCE: a mid-sequence clip miss is skipped, not abandoning the rest of the queue "
+         "[defends against video_PlayQueuedClips's original abandon-whole-queue bug, av.md]") {
+    // Same table as the full fixture, MINUS the melee quirk row (Confederate
+    // Attacker-fires at Grass/e70) -- the second step of the kMelee
+    // sequence. The original's video_PlayQueuedClips would abandon
+    // everything from that point on; this port's builder must still queue
+    // handtohand, Charge, and both leaderkilled clips afterwards.
+    VideoTable video = makeFullVideoTable();
+    std::erase_if(video.rows, [](const VideoClipRow& r) {
+        return r.side == kAtk && r.action == VideoAction::kAttackerFires && r.terrain == VideoTerrain::kGrass;
+    });
+
+    CombatPresentationInput in = baseInput();
+    in.dispatch = CombatDispatch::kMelee;
+    in.attackerLeaderKilled = true;
+    in.defenderLeaderKilled = true;
+    FixedVariantRng rng(0);
+
+    const std::vector<std::string> clips = clipsOnly(buildCombatPresentation(in, video, rng));
+    // The missing Attacker-fires clip is simply absent -- everything else
+    // that WOULD have followed it is still present, in order.
+    const std::vector<std::string> want = {
+        clipName(kDef, VideoAction::kDefenderFires, VideoTerrain::kGrass),
+        clipName(kDef, VideoAction::kHandToHand, VideoTerrain::kGrass),
+        clipName(kAtk, VideoAction::kLeaderKilled, VideoTerrain::kGrass),
+        clipName(kAtk, VideoAction::kCharge, VideoTerrain::kGrass),
+        clipName(kDef, VideoAction::kLeaderKilled, VideoTerrain::kGrass),
+    };
+    CHECK(clips == want);
+}
+
+TEST_CASE("buildCombatPresentation: outcome coda -- retreat uses destination terrain, "
+         "surrender pairs with destroyenemyunit, defender resolves before attacker [RE av.md coda]") {
+    const VideoTable video = makeFullVideoTable();
+    CombatPresentationInput in = baseInput();
+    in.dispatch = CombatDispatch::kShortNoReturn;  // simplest wrapper, isolates the coda
+    in.defenderOutcome.kind = CombatOutcomeKind::kRetreat;
+    in.defenderOutcome.retreatHexTerrain = VideoTerrain::kWoods;
+    in.attackerOutcome.kind = CombatOutcomeKind::kSurrenderDestroy;
+    in.attackerOutcome.ownHexTerrain = VideoTerrain::kGrass;
+    FixedVariantRng rng(0);
+
+    const std::vector<std::string> clips = clipsOnly(buildCombatPresentation(in, video, rng));
+    const std::vector<std::string> want = {
+        clipName(kAtk, VideoAction::kAttackerFires, VideoTerrain::kWoods),  // e74, the wrapper's own sequence
+        clipName(kDef, VideoAction::kRetreat, VideoTerrain::kWoods),        // defender coda, destination terrain
+        clipName(kAtk, VideoAction::kSurrender, VideoTerrain::kGrass),      // attacker coda
+        clipName(kAtk, VideoAction::kDestroyEnemyUnit, VideoTerrain::kGrass),
+    };
+    CHECK(clips == want);
+}
+
+TEST_CASE("buildCombatPresentation: kNone outcome queues nothing for that role") {
+    const VideoTable video = makeFullVideoTable();
+    CombatPresentationInput in = baseInput();
+    in.dispatch = CombatDispatch::kShortNoReturn;
+    // Both outcomes default-constructed to kNone.
+    FixedVariantRng rng(0);
+
+    const std::vector<std::string> clips = clipsOnly(buildCombatPresentation(in, video, rng));
+    CHECK(clips == std::vector<std::string>{clipName(kAtk, VideoAction::kAttackerFires, VideoTerrain::kWoods)});
+}

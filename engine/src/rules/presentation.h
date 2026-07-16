@@ -1,0 +1,173 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "gamedata/videotable.h"
+
+namespace cwg2 {
+
+// Pure combat-presentation sequence builder (Stage 7 Task 8): the port's
+// equivalent of the four live `do_the_combat` wrappers' own
+// `video_QueueCombatClip` call sequences (av.md's "Per-wrapper call-site
+// table") plus the shared retreat/destroy-resolution coda
+// (`00497760`/`00498990`/`00498be0`). Pure rules/ code -- no SDL/screen/
+// SmkPlayer dependency; a VideoTable + VariantRng resolve actual filenames,
+// but nothing here ever touches a filesystem, BattleState, or AttackResult
+// directly ("rules links gamedata only" -- this file only ever calls into
+// gamedata/videotable.h). Task 6's SfxPlayer wiring stays untouched: sound
+// already fires in `finalizeAttack`, BEFORE this builder's own steps run
+// (av.md's own combat-sound-timing pin, cited again on PresentationStep
+// below) -- this builder never re-emits a sound step.
+
+// Which of the four `do_the_combat` wrappers this attack dispatches through
+// (av.md's own per-wrapper table). Task 9's own job, not this one: derive
+// this from the port's existing weapon-range-class dispatch
+// (rules::withinWeaponReach's own Range<=0 / ==1 / >1 bands, combat.h) plus
+// `AttackResult::rearAttack` -- melee range (`Range<=0`) with `rearAttack`
+// false is `kMelee` (0048aba0); melee range with `rearAttack` true is
+// `kRearAttack` (0048c510, "reached only via 0048aba0's internal redirect,
+// never dispatched directly", av.md); `Range==1` is `kShortNoReturn`
+// (0048dee0); `Range>1` is `kRangedMutual` (0048e740).
+enum class CombatDispatch {
+    kMelee,
+    kRearAttack,
+    kShortNoReturn,
+    kRangedMutual,
+};
+
+// A unit's post-combat resolution outcome (av.md's shared
+// `00497760`/`00498990`/`00498be0` coda: "on no legal retreat hex:
+// surrender then destroyenemyunit; on a legal hex: Rout or Retreat"). kNone
+// = the unit stood fast (combat.h's `RetreatResolution` kStandFast analog)
+// -- no clip queued for this role at all.
+enum class CombatOutcomeKind {
+    kNone,
+    kRout,
+    kRetreat,
+    kSurrenderDestroy,
+};
+
+// One side's post-combat outcome fact, already terrain-bucketed by the
+// caller.
+struct CombatOutcome {
+    CombatOutcomeKind kind = CombatOutcomeKind::kNone;
+    // The unit's OWN hex terrain bucket -- used for Rout/Surrender/Destroy
+    // (av.md: "unit, e70, ..." in every one of those three cases -- the
+    // unit's own hex, not the opposing unit's).
+    VideoTerrain ownHexTerrain = VideoTerrain::kGrass;
+    // The RETREAT DESTINATION's terrain bucket -- only read when
+    // kind==kRetreat (av.md: "Retreat (unit, newHex, 2)").
+    VideoTerrain retreatHexTerrain = VideoTerrain::kGrass;
+};
+
+// Every fact buildCombatPresentation needs, already reduced to VIDEO.TXT's
+// own domain (Side / UnitType-bucket / Terrain-bucket) by the caller. Task
+// 9 populates this from AttackResult + BattleState: the two unitType fields
+// via rules::unitClassOf -> gamedata::videoUnitTypeBucket; the two
+// hex-terrain fields via gamedata::videoTerrainBucket, once a future task
+// resolves that function's own open MapHex-field gap (see videotable.h's
+// citation on videoTerrainBucket) -- until then Task 9 has no real per-hex
+// flags value to source these from.
+struct CombatPresentationInput {
+    CombatDispatch dispatch = CombatDispatch::kMelee;
+
+    VideoSide attackerSide = VideoSide::kConfederate;
+    VideoSide defenderSide = VideoSide::kUnion;
+    // Already-mapped VIDEO.TXT UNITTYPE bucket values (gamedata::
+    // videoUnitTypeBucket's own return value, unwrapped -- a unit class with
+    // NO VIDEO.TXT bucket, videoUnitTypeBucket() returning nullopt, still
+    // needs SOME int to feed VideoTable::selectClip with; any int outside
+    // VideoUnitType's own domain simply never matches a row, the same "no
+    // match, no clip, no invention" shape av.md's own step-3 gate already
+    // has for a genuinely absent action/terrain combination). Kept as plain
+    // int, matching VideoTable::selectClip's own signature.
+    int attackerUnitType = 0;
+    int defenderUnitType = 0;
+
+    // e74/e70 in av.md's own notation -- the attacker's and defender's OWN
+    // hex terrain bucket, respectively, at the START of this attack
+    // resolution (before any Charge/retreat notionally moves a unit).
+    VideoTerrain attackerHexTerrain = VideoTerrain::kGrass;
+    VideoTerrain defenderHexTerrain = VideoTerrain::kGrass;
+
+    // Per-side leader-death fact. Collapsed to ONE bool per side: av.md's
+    // own per-wrapper table pins MULTIPLE "optional leaderkilled" checkpoints
+    // for the SAME side within a single kMelee/kRearAttack resolution (e.g.
+    // kMelee checks "attacker leaderkilled" once after Defender-fires and
+    // AGAIN after handtohand) -- a leader can only die once per attack, so
+    // at most one of those checkpoints can ever be genuinely true in the
+    // original, and this port's AttackResult-level data (a single
+    // attackerLeaderReplaced/defenderLeaderReplaced bool, combat.h) can't
+    // distinguish WHICH checkpoint would have fired. buildCombatPresentation
+    // resolves this by queuing the leaderkilled clip at the LAST structural
+    // checkpoint for that side in that wrapper's sequence (see its own
+    // per-dispatch citations below) -- the point closest to the fully
+    // resolved combat state, and the same relative attacker-before-defender
+    // order the uncollapsed original's own last-occurrence positions carry.
+    bool attackerLeaderKilled = false;
+    bool defenderLeaderKilled = false;
+
+    // Post-combat resolution, one slot per role (av.md's coda applies
+    // per-unit, "once per unit whose post-combat outcome came back
+    // nonzero" -- either role, or both, can have a real outcome in the same
+    // resolution, e.g. a return-fire round routing the attacker while the
+    // defender is separately destroyed). kNone in either slot when that
+    // role stood fast -- note the port's own CURRENT AttackResult
+    // (combat.h) only ever populates a defender-side outcome today
+    // (`defenderRetreated`/`defenderDestroyed`, no attacker equivalent);
+    // `attackerOutcome` is here for forward-compatibility with whatever
+    // Task 9 (or a later task) adds, not because it's populated yet.
+    CombatOutcome attackerOutcome;
+    CombatOutcome defenderOutcome;
+
+    // g_VideoClipsEnabled (av.md's `&Video Clips` toggle). false -> empty
+    // clip list, modal only (matching video_PlayQueuedClips's own toggle
+    // gate: the ENTIRE queue is skipped, not filtered clip-by-clip).
+    bool enabled = true;
+};
+
+// One step of the built presentation sequence. Sound is deliberately NOT
+// re-emitted here -- av.md's own combat-sound-timing pin: "sound genuinely
+// fires before any combat math or clip selection runs", and Task 6 already
+// wired that into `finalizeAttack`, upstream of wherever Task 9 calls this
+// builder. kClip carries a resolved VIDEO/*.smk filename; kModal is always
+// the last step (the result modal Task 9 already opens).
+enum class PresentationStepKind {
+    kClip,
+    kModal,
+};
+struct PresentationStep {
+    PresentationStepKind kind = PresentationStepKind::kClip;
+    std::string clipFilename;  // only meaningful when kind==kClip
+};
+
+// Builds the full clip sequence for one attack resolution per av.md's
+// per-wrapper table, then appends a single trailing kModal step.
+//
+// `input.enabled==false` returns just the kModal step -- no clips queued at
+// all (see CombatPresentationInput::enabled).
+//
+// Every clip lookup goes through `video.selectClip`; a miss (no row for
+// that Side/UnitType/Action/Terrain combination) is silently skipped, NOT
+// treated as an error and NOT aborting the rest of the sequence -- av.md's
+// own "not every action has a clip for every combination" pin. This is also
+// where this port DEFENDS against (does not replicate) the original's own
+// latent bug: `video_PlayQueuedClips` (00404260) abandons the WHOLE
+// remaining queue when one already-selected clip's filename fails to
+// resolve on disk (av.md: "if resolution fails, the WHOLE remaining queue
+// is abandoned" -- the mechanism behind the corpus's one missing asset,
+// `Us_eg_2o.smk`, silently truncating a real combat's clip sequence).
+// buildCombatPresentation itself has no filesystem access (it is pure), so
+// it can't reproduce that FILE-existence failure mode either way; what it
+// DOES guarantee, by construction, is that a single step's clip miss (a
+// `selectClip` nullopt) never stops the builder from queuing every
+// LATER step -- unlike the original, which had exactly one shared failure
+// path for "no row matched" and "row matched but the file is missing", and
+// aborted on either. The file-existence half of this divergence (the actual
+// case `Us_eg_2o.smk` triggers) is Task 9's own shell-layer job, once real
+// file resolution enters the picture.
+std::vector<PresentationStep> buildCombatPresentation(const CombatPresentationInput& input,
+                                                       const VideoTable& video, VariantRng& variantRng);
+
+}  // namespace cwg2
