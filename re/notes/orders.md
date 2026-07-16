@@ -193,19 +193,28 @@ class-conditioned branch, and it is NOT an infantry gate:
   is `{11,12}` (naval/fixed), it keys on the MOVER's own class only (never
   compares against the occupant's class), and land classes — infantry
   (class 1) included — never trip it while `DAT_004f40f8==0`.
-- **`DAT_004f40f8` traced to ground**: three writer sites read this pass —
-  `FUN_0043a810` (an alternate-positioning/retreat-hex chooser), `combat_
-  DrlCanWeAttack` (`00491260`, the attack-approach reachability probe), and
-  `FUN_00498be0` (`DRL_combat_rule_check_morale_for...`, the morale-break
-  retreat lane). Every site sets it to 1 ONLY transiently around a single
-  `state_ComputeMovePath`/path-probe call, then resets it to 0 immediately
-  after — it is a "strict stacking" MODE flag scoped to specific
-  attack-approach/retreat path-probing operations, never left set during
-  ordinary movement. `input_ApplyMoveCommand`'s (`0044d4e0`) own call chain
-  into `state_ExecuteMoveOrder` never touches this global, so an ordinary
-  click-to-move gesture always evaluates the clause above with
-  `DAT_004f40f8==0` — only the mover-is-naval branch can ever fire for a
-  real player move.
+- **`DAT_004f40f8` traced to ground — CORRECTED (fix round)**: three writer
+  sites read this pass, but only TWO are set/probe/reset sites: `FUN_
+  0043a810` (an alternate-positioning/retreat-hex chooser) and `combat_
+  DrlCanWeAttack` (`00491260`, the attack-approach reachability probe) each
+  set it to 1, run a single `state_ComputeMovePath`/path-probe call, then
+  reset it to 0 immediately after — a "strict stacking" MODE flag scoped to
+  attack-approach path-probing. The THIRD site, `FUN_00498be0` (`DRL_
+  combat_rule_check_morale_for...`, the morale-break retreat lane), is NOT
+  a set/probe/reset site — its one `DAT_004f40f8` reference
+  (`00498be0.c:84`) is a RESET to 0 only, guarding the call immediately
+  after it (`FUN_0044d710`, line 86) — a defensive "make sure the flag is
+  down" before that call, not a probe of its own. `FUN_0044d710` itself is
+  the REAL retreat-move executor (confirmed reading its body fresh:
+  clears `dugInFlags`, applies a class-conditioned formation-state clear
+  for classes `{2,4,7,8}`, then calls `state_ExecuteMoveOrder` directly at
+  line 22) — i.e. the morale-break retreat lane's `DAT_004f40f8=0` exists
+  to guarantee the flag is off before the ACTUAL move executes (defensive,
+  not exploratory), not a second path-probing use of the flag.
+  `input_ApplyMoveCommand`'s (`0044d4e0`) own call chain into `state_
+  ExecuteMoveOrder` never touches this global, so an ordinary click-to-move
+  gesture always evaluates the clause above with `DAT_004f40f8==0` — only
+  the mover-is-naval branch can ever fire for a real player move.
 - **Widened per this task's Step 2 bounded list** — all read fresh this
   pass, none reads the OCCUPANT's class anywhere: `state_ExecuteMoveOrder`
   (`0045c1e0`, the move-order write path — applies MP/ZOC/viewport-recenter
@@ -294,26 +303,74 @@ paraphrased via this file's own §3 summary — `state_ValidateMoveOrder`
 - **`input_BuildMoveCommand`**: a pure 25-dword record writer (tag byte,
   target hex, mode flags) — no legality logic of any kind, class or
   otherwise; legality is already resolved by its caller before this runs.
-- **`FUN_00416c10`**: the one class read in this function's body is the
-  SELECTED unit's own class (`!=5`, i.e. not-Cavalry) gating a
-  formation-related follow-up command — about the ATTACKER's own class and
-  formation state, not a comparison against a target/occupant's class.
-  Also confirmed (already known from Stage 6 Task 4.6/pass-5 pins) this
-  function is reached as a fallback from `input_HandleMapClick` when a move
-  onto a friendly hex FAILS validation and the selected unit has a ranged
-  weapon — an "maybe this was an attack-approach" fallback, not a
-  stacking-class gate.
+- **`FUN_00416c10` — trigger condition CORRECTED (fix round)**: this
+  function's own body has TWO attacker-self unit-type-table reads gating
+  its post-attack formation follow-up (`00416c10:128-132`), not one — the
+  class column (`+0x2c != 5`, not-Cavalry, as before) AND a `+0x4c` column
+  read (`!= 0`) on the same selected unit, ANDed with the formation-state
+  check. `+0x4c` is the SAME offset this file's own §3b already identifies
+  as the "can change formation" capability column (from `state_
+  ApplyFormationChange`'s independent gate) and the same offset `FUN_
+  00415420` reads in an unrelated terrain-blend context — plausible same
+  identity by column-offset correlation, but NOT independently re-derived
+  in `FUN_00416c10`'s own context this pass, so flagged as an open
+  cross-reference, not a confirmed re-read. Both reads are self-referential
+  (the SAME selected/attacking unit, `pppppuVar5`/`DAT_005e1730` — never
+  the target), so the "no occupant-class comparison" conclusion is
+  unchanged; only the count/description of the attacker-self reads was
+  incomplete.
+
+  **The dispatch condition that reaches this function from `input_
+  HandleMapClick` was also wrong and is the more significant fix.** Re-
+  deriving the `LAB_00416b7a` guard (`004161e0:301-306`) directly: it
+  reads `if (((iVar7!=2) || occupant-alive) && ((iVar7==1) || (weapon-
+  range-field==0))) return 0; FUN_00416c10();`. Evaluating this for each
+  hex-classification value `iVar7` retains from the earlier `FUN_
+  004752d0` call: when `iVar7==1` (**FRIENDLY hex**), BOTH conjuncts are
+  unconditionally true (`iVar7!=2` is true, and `iVar7==1` is true) —
+  the whole guard is always true, so the function ALWAYS returns 0 first.
+  **A friendly-hex move failure can NEVER reach `FUN_00416c10`** — the
+  previous "reached when a friendly-hex move fails and the mover has a
+  ranged weapon" characterization was wrong on the friendly-hex premise
+  itself. The two cases that DO reach it via this fallback (tracing the
+  `joined_r0x00416b1a` gotos back to their own branches, where `iVar7`
+  keeps whatever value the earlier classification gave it): (a) `iVar7==0`
+  (an EMPTY target hex) with a failed move, reaching `FUN_00416c10` only
+  when the selected unit's weapon-range field (`+0x90`, the same
+  weapon-table offset the hint picker reads) is nonzero — a ranged unit's
+  failed empty-hex move is retried as an attack-approach; (b) `iVar7==2`
+  (an enemy-occupied hex) whose occupant tests DEAD at the guard's own
+  fresh `FUN_004b79b0` re-check — that case falls through to `FUN_
+  00416c10` unconditionally, independent of weapon range, since the first
+  conjunct alone is already false. Net: `FUN_00416c10` is an
+  empty-hex/dead-occupant attack-approach fallback, never a friendly-
+  occupied-hex one — reinforcing, not weakening, the "no stacking-class
+  gate here" verdict (a friendly hex's move failure has NO fallback path
+  into this function at all, ranged weapon or not).
 - **`state_ValidateMoveOrder`** (`0045bd70`, read fresh as raw decompile
   this round, not just paraphrased): computes the path via
   `state_ComputeMovePath`, walks it summing `state_ComputeHexMoveCost`
   against remaining MP, applies ZOC, and plays the rejection sound on
   failure — exactly matching this file's existing §3 "Legality" summary.
-  Confirmed no `DAT_004f40f8` reference and no occupant-class read
-  anywhere in its body — the coordinator's specific "does the click-time
-  path builder run the flood with the strict naval-exclusivity flag set"
-  question is answered NO: ordinary move validation never touches that
-  flag, so no hidden "any friendly occupant blocks, with an arty-pair
-  exception" mode is active on the click path either.
+  Confirmed no DIRECT `DAT_004f40f8` token anywhere in its own body.
+  **CORRECTED (fix round) — the "never touches that flag" isolation claim
+  was overstated.** At `0045bd70:58`, `state_ValidateMoveOrder`
+  conditionally calls `combat_DrlCanWeAttack` — itself one of the two
+  confirmed set/probe/reset `DAT_004f40f8` writers above — when `param_4
+  ==0` (ordinary, non-attack-approach move mode) AND `param_3!=0`, where
+  `param_3` was reassigned earlier in the function (`0045bd70:52-54`) to
+  `state_BuildTerrainEffects(...)+0x18`, an "attack-approach required for
+  this terrain" flag read off the destination hex. So an ORDINARY move
+  validation CAN indirectly exercise the flag via this nested call when
+  the target terrain demands an attack-approach path. Net behavior is
+  still unchanged from the earlier claim's bottom line — `combat_
+  DrlCanWeAttack` always resets the flag to 0 before returning, so it is
+  reliably back at 0 before any actual move step executes — but the
+  mechanism is "indirect exercise via a nested call, always cleaned up
+  before use" rather than "never touched." The coordinator's specific
+  "does the click-time path builder run the flood with the strict
+  naval-exclusivity flag SET (left on) for the move itself" question is
+  still answered NO: the flag is never left set across an actual move.
 - **On the "arty+non-arty" phrase's real origin** (traced to the Stage 6
   pass-4/commit `556a67e` history, not this file previously): it was the
   IMPLEMENTER's own paraphrase of Andy's verbal description of one EXAMPLE
@@ -356,12 +413,21 @@ paraphrased via this file's own §3 summary — `state_ValidateMoveOrder`
   `{0xb,0xc}` (Frigate/Gunboat, the naval/fixed classes) requires the
   candidate hex to have ZERO friendly occupants, stricter than the general
   cap-2. That rule's own bypass, the mode flag `DAT_004f40f8`, is now fully
-  pinned: three writer sites (`FUN_0043a810`'s alternate-hex/retreat
-  chooser, `combat_DrlCanWeAttack`'s `00491260` attack-approach probe,
-  `FUN_00498be0`'s morale-break retreat lane), every one setting it to 1
-  only transiently around a single path-probe call before resetting to 0 —
-  a "strict stacking" mode scoped to specific attack-approach/retreat
-  path-probing, never left set for an ordinary player move.
+  pinned across all three writer sites, correctly distinguished by role:
+  two genuine set/probe/reset sites (`FUN_0043a810`'s alternate-hex/retreat
+  chooser and `combat_DrlCanWeAttack`'s `00491260` attack-approach probe,
+  each setting it to 1 only transiently around a single path-probe call
+  before resetting to 0) plus one defensive reset-only site
+  (`FUN_00498be0`'s morale-break retreat lane, which merely zeroes the
+  flag as a guard immediately before `FUN_0044d710` — the real retreat-move
+  executor, which calls `state_ExecuteMoveOrder` directly — never itself
+  setting or probing it). Net effect unchanged: a "strict stacking" mode
+  scoped to attack-approach path-probing, never left set across an actual
+  move (ordinary OR retreat), whether reached directly by an original
+  writer or indirectly — `state_ValidateMoveOrder` (`0045bd70:58`) can
+  itself trigger `combat_DrlCanWeAttack`'s set/probe/reset cycle when an
+  ordinary move's destination terrain demands an attack-approach path, but
+  that nested call always cleans the flag back to 0 before returning.
 - **Two exhaustive negatives**: (1) the movement/validation lane —
   `state_MoveStepLegalCost`, `state_FloodFillMoveRange` (`0045e520`),
   `state_ExecuteMoveOrder` (`0045c1e0`), `input_ApplyMoveCommand`
