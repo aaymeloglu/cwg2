@@ -2355,9 +2355,16 @@ the LIVE surrender/desertion/retreat-resolution consolidation point — i.e.
 the live replacement for CR 8/9/0xa/0x21/0x23's whole dead-engine family,
 not just morale — its exact relationship to `FUN_00463df0`/`FUN_00463f20`
 (consumes their return value as its own third argument, per the RESOLVED
-banner above) is now pinned; `FUN_00498be0`'s own callers (`00497760`/
-`00498990`, read only for their debug-string identity, not traced into this
-function this pass) remain a minor, non-blocking loose end.
+banner above) is now pinned. **CORRECTED (Stage 7 Task 7 review,
+2026-07-16): `00497760`/`00498990` are NOT callers of `FUN_00498be0`** —
+callgraph.txt has no edge from either into `00498be0`; all three are called
+independently and directly by the four `do_the_combat` display wrappers
+(the only edge among the trio is `00498990`→`00497760`, a sibling call).
+This section's earlier "own callers" framing predated that sweep. Their
+video-queueing roles (combat clips actions 7/8) and per-wrapper call
+positions are pinned in av.md's Video section (Stage 7 Task 7); their
+full behavioral characterization beyond that remains this lane's open
+loose end.
 
 ## Salvage map — what Task 9's `formula.{h,cpp}` port is actually worth (Stage 6 Task 9b)
 
