@@ -204,6 +204,26 @@ weapon-reassignment-rejected cases) and `audio_PlaySfx(3,1)` (row 3 =
 resolved: the sample exists and plays, just not from the order-rejection
 call sites that look like the obvious source.
 
+**Butpress.wav's own exclusion rule (Stage 7 Task 6 fix round, spec
+review)**: the click-area feedback helper `FUN_00485090` gates the
+`audio_PlaySfx(3,1)` call itself — `if (param_6 != 0x357) { audio_PlaySfx
+(3,1); }` (`00485090.c:24-26`) — so Butpress plays for every button-strip
+click EXCEPT literal click-code `0x357`. `ui_ButtonBar1WndProc`
+(`004bad20`) is the caller that supplies `param_6`; its own three-way
+`input_HitTestClickAreas` dispatch (`004bad20.c`) resolves the ButtonBar1
+trio's click codes: `0x355` = Dig In (that branch mutates
+`g_UnitDataTable[...].dugInFlags` directly, `:294-298` — the dig-in toggle
+itself), `0x356` = Rest (that branch compares the unit's own supply against
+a `WEAPON.TXT`-cost threshold, `:145-149`/`:280-284` — the resupply-ladder
+shape), `0x357` = Change Formation (that branch runs a legality check then
+builds a formation command, `:195`/`:204`) — independently corroborated by
+menu.md:158's own code mapping. Net: the original STACKS Butpress + the
+action's own unit-voice for Dig-In (0x355) and Rest (0x356); only
+Formation's click (0x357) is silent, relying on its own FormationChange
+voice as the click's sole feedback. End Turn/Undo/Command-Tent/Menu-toggle
+carry no click-code from this family at all, so they fall under the same
+"not 0x357" default and play Butpress too.
+
 **Combat-sound timing** (gameplay.md §2's sound-plays-first pin, confirmed):
 in `FUN_0048aba0` the sequence is `combat_DrlDoCombatRule(1,...)` →
 `FUN_00490290()` → `audio_PlayUnitSfx(g_AttackingUnitNum,3,1)` →

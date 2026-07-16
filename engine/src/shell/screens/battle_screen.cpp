@@ -993,19 +993,24 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     // wires movement; the button strip's own dig-in/rest/formation/tent/
     // menu/zoom stay inert until their own tasks).
     if (e.type == UiEvent::MouseDown) {
-        // Stage 7 Task 6: Butpress.wav (av.md: "button-click feedback, ~9
-        // call sites"). Scoped to the button-strip clicks that have NO
-        // dedicated unit-voice acknowledgment of their own -- End Turn/Undo/
-        // Tent/Menu never play one, and Rest's own click just PREVIEWS the
-        // ladder modal (the actual Action 6=Rest voice fires later, on
-        // confirm, alongside the order itself). kDigInButtonIndex/
-        // kFormationButtonIndex are DELIBERATELY excluded: issueDigIn/
-        // issueFormationToggle already play a specific, immediate per-unit
-        // voice (Digin/FormationChange) on the SAME click, and no RE evidence
-        // supports stacking a second, generic click sound on top of that one
-        // -- av.md's own "~9 call sites" is a coarse tally, not a per-button
-        // enumeration, so this port doesn't guess redundancy where a
-        // specific voice already answers the click.
+        // Stage 7 Task 6 (fix round -- spec review): Butpress.wav. PINNED,
+        // not a judgment call: `ui_ButtonBar1WndProc`'s (004bad20) own click-
+        // area feedback helper `FUN_00485090` (00485090.c:24-26) is
+        // `if (param_6 != 0x357) { audio_PlaySfx(3,1); }` -- Butpress plays
+        // for EVERY button-strip click EXCEPT literal click-code 0x357.
+        // ui_ButtonBar1WndProc's own three-way dispatch (004bad20.c) pushes
+        // 0x355=Dig In (its own branch mutates `dugInFlags` directly,
+        // :294-298), 0x356=Rest (its branch compares supply against a
+        // WEAPON.TXT-cost threshold, :145-149/:280-284 -- the resupply-ladder
+        // shape), 0x357=Change Formation (its branch runs a legality check
+        // then builds a formation command, :195/:204) -- corroborated by
+        // menu.md:158's independent code-mapping. So the original stacks
+        // Butpress + the action's own unit-voice for Dig-In AND Rest; ONLY
+        // Formation's click is silent (its own FormationChange voice is the
+        // sole feedback). End Turn/Undo/Tent/Menu have no click-code in this
+        // family at all, so they fall under the SAME "!= 0x357" default and
+        // play Butpress too. kFormationButtonIndex below is the one
+        // deliberate exclusion.
         if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kEndTurnButtonIndex)) {
             input_.playRow(kSoundFxButpressRow);
             endTurn(ctx);
@@ -1024,6 +1029,7 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         // kDigInButtonIndex/kRestButtonIndex/kFormationButtonIndex
         // citation).
         if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kDigInButtonIndex)) {
+            input_.playRow(kSoundFxButpressRow);  // 0x355 != 0x357 -- FUN_00485090 plays it
             input_.issueDigIn();
             return;
         }
@@ -1033,6 +1039,9 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             return;
         }
         if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kFormationButtonIndex)) {
+            // 0x357 -- the ONE click-code FUN_00485090's own gate excludes;
+            // issueFormationToggle's own FormationChange voice is the
+            // click's sole audio feedback in the original.
             input_.issueFormationToggle();
             return;
         }
