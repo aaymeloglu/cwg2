@@ -129,12 +129,15 @@ const std::string kSoundFxText =
 // one, or a missing file throws inside enter()'s try block" reasoning
 // kSoundFxText's own citation documents. This fixture's content is inert for
 // every test in this file that doesn't set ctx.playClip -- only the FILE'S
-// PRESENCE matters there. One data row (Confederate, UNITTYPE wildcard 9 --
+// PRESENCE matters there. Two data rows (Confederate, UNITTYPE wildcard 9 --
 // makeSet()'s own units are class 4/HQ per kUnitTypeText below, not worth
-// coupling this fixture to that exact value -- Attacker-fires, Grass) is
-// enough to parse cleanly and to give the clip-playback tests below a real,
-// single-clip match.
-const std::string kVideoText = "1\t0\t9\t0\t0\tTest.smk\r\n";
+// coupling this fixture to that exact value -- Attacker-fires, Grass or
+// Woods) give the clip-playback tests below a real, single-clip match on
+// EITHER terrain bucket, so the terrain-bridge test (Stage 7 Task 9 fix
+// round) can prove the Woods row -- not the Grass one -- gets selected.
+const std::string kVideoText =
+    "1\t0\t9\t0\t0\tTest.smk\r\n"
+    "1\t0\t9\t0\t1\tWoods.smk\r\n";
 
 struct Harness {
     TempDir dir{"battle_screen"};
@@ -1033,6 +1036,41 @@ TEST_CASE("Stage 7 Task 9: with ctx.playClip unset (headless, every OTHER test i
 
     CHECK(s.model().state.units[1].men < s.model().state.units[1].origMen);
     CHECK(s.turnModalOpen());
+}
+
+TEST_CASE("Stage 7 Task 9 FIX ROUND: the terrain bridge selects the WOODS clip, not Grass, when "
+          "the defender's own hex carries the terrain bit-flag "
+          "[RE av.md video_QueueCombatClip step 2 / mhx.md field-2 pin -- mutation tooth for "
+          "battle_screen.cpp's terrainAt()]") {
+    Harness h;
+    std::vector<std::string> played;
+    h.ctx.playClip = [&](const std::string& name) { played.push_back(name); };
+
+    BattleModel m = makeAdjacentAttackModel();
+    // The DEFENDER's own hex (506 = col5,row6) carries bit 0x8000 -- the
+    // pinned Woods flag (docs/formats/mhx.md field 2 / gamedata::MapHex::u2,
+    // Stage 7 Task 9's own RE pin) -- buildMelee's own hex convention (av.md's
+    // "unreconciled asymmetry": kMelee's Attacker-fires clip is terrain-
+    // classified by the DEFENDER's hex, not the attacker's) means THIS hex,
+    // not the attacker's own start hex, decides which clip queues.
+    m.set.map.hexes[size_t(5) * size_t(m.set.map.info.ysize) + size_t(6)].u2 = 0x8000;
+
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));  // left click, the adjacent enemy hex
+
+    CHECK(s.model().state.units[1].men < s.model().state.units[1].origMen);  // the attack really resolved
+    REQUIRE(played.size() == 1);
+    // The mutation tooth: if battle_screen.cpp's terrainAt() always read
+    // Grass (e.g. a dropped hexAt()/u2 lookup, or a hardcoded kGrass), this
+    // would read "Test.smk" (the Grass row) instead -- proving the bridge
+    // actually threads the hex's own flags through, not just the file's
+    // presence.
+    CHECK(played[0] == "Woods.smk");
 }
 
 TEST_CASE("Stage 6 combat-result modal is two-column with BOTH sides' casualties and a small "
