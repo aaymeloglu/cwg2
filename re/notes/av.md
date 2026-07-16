@@ -669,6 +669,181 @@ for edge clipping, not a hotspot offset — every shape anchors at (0,0).
 - `0042af70`–`0042b230` (nominal MOUSEMSG span) are turn-advance sequencing
   (`0042af70` calls `ai_SetupTurnOrders`); left for the state lane.
 
+## Stage 7 Task 10: event-WAV + endgame-SMK micro-pins
+
+### A1/A4 — `audio_PlayEventWav`'s event-id switch is DEAD in the shipped binary
+
+Exhaustively traced, decompile + raw `objdump` disasm cross-check (not
+decompiler-trust alone — every claim below is address-cited):
+
+- `audio_PlayEventWav` (`004afb20`) has exactly **one** caller anywhere in the
+  exe: `audio_SpeechCommand` (`004b09c0`), confirmed by both `callgraph.txt`
+  and a raw-disasm scan for `call.*4afb20` (4 call sites, all inside
+  `004b09c0` itself — `4b09f8`/`4b0a1e`/`4b0aea`/`4b0c0d`).
+- `audio_SpeechCommand` itself has exactly **three** call sites in the whole
+  exe (raw-disasm-confirmed, `call.*4b09c0`: `43cfa5`, `4d2c5b`, `4d2c99`):
+  1. `state_ExitPhase` (`0043cf70`), phase `0x3e0` only: `audio_SpeechCommand
+     (-5)` — a mute-flag CLEAR, never a play.
+  2. `FUN_004d2c40` (`004d2c40`), the **"&Music"** menu toggle's handler
+     (menu id `0x9c65`, verbatim `re/export-resources/menu_106.txt:23` —
+     corrects an earlier reading of this row as "Speech"; menu.md's own
+     "0x9c63/4/5 | Video Clips / Sound Effects / Music" row was already
+     right). Toggling Music OFF→ON calls `audio_SpeechCommand(-2)`
+     (replay "whatever event fits the CURRENT phase") — toggling OFF calls
+     `audio_StopSpeech()` directly, not through the event system.
+  3. `FUN_004d2c80` (`004d2c80`), the army-accent-variant radio buttons
+     (menu ids `0x9c89`-`0x9c8b`, setting `DAT_005f3e04` to 0/1/2): calls
+     `audio_SpeechCommand(-1)` — replay whatever was last played.
+- `audio_SpeechCommand`'s own `param_1>0` branch (an explicit positive event
+  id) is never exercised by any of the three callers above — none passes a
+  literal positive id anywhere (raw-disasm-confirmed at each call site).
+- The phase→event-id switch (`param_1==-2`/`-3` branches) maps phase ranges
+  to `cmdtent`/`casrpt`/`camp1`/`camp2`/`eog`/night, matching the filenames'
+  own obvious intent — but it is reached ONLY from caller 2's Music-toggle
+  edge (`-2`), replaying whatever event fits the phase active AT THE MOMENT
+  OF TOGGLING, never on actually entering Command Tent (menu `0x9c74`),
+  Casualty Report (`0x9c95`), or Objectives Report (`0x9ca1`) — all three of
+  which call `state_ChangePhase()` directly with **zero** audio call
+  (menu.md's own rows for these three items, re-confirmed this pass). The
+  `-3` branch (a second, near-identical phase switch, used for the
+  day/night `scrl1`-vs-`night1`/`night2` coin-flip) has **zero** live
+  callers at all — fully dead, not merely under-reached.
+- `objectiv.wav`'s id (`0x96`=150) never appears as a literal anywhere in
+  the binary and is not a case target of the `-2`/`-3` phase switch either
+  — unreachable via any call chain, dead even relative to the other event
+  ids above.
+- **night2.wav is unreachable even within the dead code.** The one
+  live-reachable-in-principle branch (`-2`, gated behind the Music-toggle
+  edge) does a straight `if` on the turn-schedule day/night flag and only
+  ever picks `night1` (`0x8c`); the 50/50 coin-flip between `night1`/
+  `night2` lives in the `-3` branch, which (above) has zero callers.
+- **None of the streamed event WAVs exist in the shipped product.**
+  `cmdtent`/`casrpt`/`objectiv`/`night1`/`night2`/`camp1`/`camp2`/`eog`/
+  `intro`/`scrl1a`-`scrl5h` (16 filenames total, `s_*_wav_004fb*` strings)
+  are absent from `iso/CWG2DATA/SOUND/` (63 files, all unit-action
+  effects) AND from a fresh `hdiutil attach` mount of the actual retail
+  `CivilWarGeneral2.ISO` (113 WAVs there — the 50 extra beyond the repo's
+  extraction are all `MUSIC/`/`HISTORY/` bonus-disc files, none of the 16).
+  Cut content, not an extraction gap. `intro.wav` is presumably superseded
+  by the shipped `INTRO1.SMK`/`INTRO2.SMK` movies.
+
+**Net: cmdtent.wav/casrpt.wav/objectiv.wav are NOT wired to Command
+Tent/Casualty Report/Objectives Report opening in this port.** No citable
+trigger exists (the code path is dead) and the assets don't exist in any
+available corpus (repo extraction or retail ISO) — wiring a screen-open
+call site here would be inventing behavior with nothing to cite, the same
+standard the six dead voice-ack helpers (Stage 7 Task 5, above) and dead
+`ACTION=4` video data (Stage 7 Task 8, above) were held to.
+
+### The REAL, live per-turn ambience cue (Dawn/Dusk/Night) — supersedes the "night flip" ask
+
+`state_AdvanceTurnCampaign` (`004bf710`, the actual END-TURN path
+`input_ApplyEndTurnCommand` reaches, state.md's End-check lane) reads
+TURNTIME.TXT's own column-2 raw value for the current `g_TurnScheduleIndex`
+row (`*(int*)(&DAT_007d0d20 + g_TurnScheduleIndex*0x14)`, the SAME
+`g_TurnTimeTable`/stride/offset `docs/formats/scf.md`'s "TURNTIME.TXT
+second-column correction" and `loader.tsv`'s `g_TurnTimeTable` row already
+pin) and, for values 1/2/3, fires a **cached-SFX one-shot**
+(`audio_StartSample`, `004af510` — the OTHER audio mechanism, not the dead
+streamed-speech path above) — args recovered via raw disasm at
+`4bfd0e`-`4bfd23` (the decompile drops them, `state_AdvanceTurnCampaign.c:208`
+renders a bare `audio_StartSample();`):
+
+| column value | `audio_StartSample(id, loop)` | SOUNDFX.TXT row `id` (file order, misc bucket) |
+|---|---|---|
+| 1 | `(2, 1)` | row 2 = `Night.wav` ("Night (Both players, start of each night turn)") |
+| 2 | `(0, 1)` | row 0 = `Dawn.wav` ("Dawn (Both players, start of Dawn turn)") |
+| 3 | `(1, 1)` | row 1 = `Dusk.wav` ("Dusk (Both players, start of Dusk turn)") |
+| 0 (all other rows) | — | no cue |
+
+Row-index confirmation: SOUNDFX.TXT's own first three DATA rows (after the
+17-row legend, av.md's existing parsing rule), in file order, are literally
+`Dawn.wav`/`Dusk.wav`/`Night.wav` with the inline comments quoted above —
+matching `audio_StartSample`'s own id argument positionally (av.md's
+established "id passed downstream is the matching ROW INDEX" rule, already
+proven for rows 3/4=Butpress/No_sir). **All three files ship** (unlike the
+16 above). The shipped TURNTIME.TXT's real data checks out semantically:
+row 0 "3:00"→1 (Night), row 1 "6:00"→2 (Dawn), rows 2-25 "7:00"-"18:30"→0
+(ordinary daytime, half-hour steps), row 26 "19:00"→3 (Dusk), rows 27/28
+"20:00"/"24:00"→1 (Night).
+
+This is the mechanism the port wires for the "night flip" ask — live, code-
+exact, asset-backed — in preference to the dead/unshipped `night1.wav`/
+`night2.wav` pair above. Port: `gamedata/turn_schedule.h`'s
+`turnScheduleCueRow` (the column→row translation) +
+`gamedata/soundfx.h`'s `kSoundFxDawnRow`/`DuskRow`/`NightRow` (the row
+constants, same convention as the existing `kSoundFxButpressRow`/
+`kSoundFxNoSirRow`) + `BattleScreen::playTurnScheduleCue` (fired once per
+full turn, on `EndHalfResult::turnAdvanced` — see that method's own citation
+for why once-per-turn rather than replicating the original's own
+twice-possible unconditional per-half read).
+
+### A2/A3 — Endgame SMK: win/lose (already pinned), presentation mode, and the toggle
+
+Re-verified `video_PlayEndgameSmk` (`00458ec0`) directly this pass, no new
+reading needed for the SIDE half (already pinned above, "Endgame clip
+selection"): `bVar2 = g_LocalPlayerSide == local_4` where `local_4` is a
+never-initialized stack slot — raw-disasm-reconfirmed, `sub $0x4,%esp`
+reserves it, nothing writes it before the read. SIDE alone
+(`g_LocalPlayerSide==0` → confed pair) is code-solid; WIN/LOSE is not — port
+sources it from `BattleGrade` instead (unchanged recommendation).
+
+**Presentation mode — confirmed reuse of the existing seam, no extension
+needed.** `video_PlayEndgameSmk` calls `video_PlaySmkByName(name, 0, 1)`;
+`video_PlaySmkByName` (`00404670`) itself calls `video_EnterVideoMode(1)` →
+`loader_ResolveDataFile(name,7)` → `video_PlaySmkFile` →
+`video_ExitVideoMode(1)` — the IDENTICAL contract (same `param_1=1`
+grayscale flag) `video_PlayQueuedClips` already uses for combat clips, per
+this doc's own "video-mode contract" section above. `video_PlaySmkFile`'s
+own native-centered-unscaled render (already documented) is caller-agnostic
+— it reads the clip's OWN stored width/height, not a caller-supplied size.
+The port's `playSmk(..., nativeSize=true)` (`smk_player.h`) already reads
+`SmkVideo::width()`/`displayHeight()` dynamically per file, so `ctx.playClip`
+is reusable AS-IS for the endgame movie; no seam change needed. (Actual
+pixel dimensions of `winc`/`losec`/`winu`/`loseu.smk` were NOT independently
+verified this pass — see corpus note below; moot given the dynamic-size
+contract.)
+
+**Toggle — confirmed asymmetry.** `video_PlaySmkByName`'s only gate is `if
+(DAT_005e0668 == 0)` — `g_VideoForceDisabled`, the `-v` command-line DEV
+flag (already pinned, "The `&Video Clips` toggle" section above). The
+player-facing `&Video Clips` checkbox (`g_VideoClipsEnabled`) is NOT
+consulted anywhere in this call chain — it only gates
+`video_PlayQueuedClips` (combat clips). The port has no `-v`-equivalent
+dev flag, so the endgame movie call site is unconditional (always attempts
+to play, `ctx.prefs->videoClips` NOT checked) — matching a normal
+(non-`-v`) launch of the original exactly.
+
+**Corpus: the 4 endgame SMKs are absent, same as the event WAVs above.**
+`winc.smk`/`losec.smk`/`winu.smk`/`loseu.smk` are not in `iso/CWG2DATA/
+VIDEO/` (141 files, none of the 4) nor in a fresh mount of the retail
+`CivilWarGeneral2.ISO` (also exactly 141 `.smk` files, byte-identical
+filename set). They are out-of-VIDEO.TXT-table hardcoded strings (this
+doc's own "endgame trigger (video)" module-span row, above), so — unlike
+the event WAVs — the TRIGGER is genuinely live (`campaign_FinishBattle`
+calls `video_PlayEndgameSmk()` unconditionally at every battle end); only
+the four asset files themselves are missing. The port's call site is wired
+regardless (same skip-continue-on-missing-file defense every other clip
+already has) — silently inert in this corpus today, not fabricated.
+
+### D — attacker-retreat notice text (micro-check, resolved)
+
+Independent of the above: `combat.md`'s own retreat-notice pin ("State 1
+(retreat): shows 'Sir, the defender's men have given up their ground.' via
+`FUN_00483e50`") is for ONE hardcoded string, shared by every caller of the
+underlying morale-check state machine (`combat.md`'s own three-caller table:
+`f_attacker_normal_morale_check`/`f_morale_level_defend`/
+`f_defender_stand_fast_check`) — no attacker-worded variant exists anywhere
+in the string table (`re/export-resources/string_2.txt:26`, one entry). Since
+`0048e740`'s own second (attacker-side) morale check — ported in
+`30a5663`'s fix round, `AttackResult::attackerOutcomeKind` — reaches this
+SAME shared machinery, the original genuinely shows the defender-worded
+text even when the ATTACKER is the one who broke. The port's
+`battle_screen.cpp:presentAttackResult` previously gated this modal on
+`result.defenderRetreated` alone; fixed to also fire on
+`attackerOutcomeKind` ∈ {`kRout`, `kRetreat`}, reusing the SAME string
+(bug-for-bug faithful, not a new message).
+
 ## Stage 6 determinism notes (timing sources)
 
 - Audio streaming and speech are pumped by **`SetTimer(0,…,100ms)`**
@@ -709,11 +884,12 @@ for edge clipping, not a hotspot offset — every shape anchors at (0,0).
   savable/replayable action set.
 - `00416c10` (mainclik) — a large click-path helper left as a span tag;
   heavy pointer indirection, not characterized.
-- **NEW (Stage 7 Task 7), unresolved**: `video_PlayEndgameSmk`'s win-vs-lose
+- **RESOLVED (Stage 7 Task 10)**: `video_PlayEndgameSmk`'s win-vs-lose
   sub-selection reads an uninitialized stack local (see Endgame clip
-  selection above) — genuinely unpinnable without runtime tracing; Task 10
-  should source the win/lose result from the victory-grading machinery
-  instead of replicating this read.
+  selection above) — genuinely unpinnable without runtime tracing (re-
+  confirmed this pass, raw-disasm). Not replicated: the port sources
+  win/lose from `BattleGrade` instead (`BattleScreen::endgameSmkName`), per
+  this file's own "A2/A3" section above.
 - **NEW (Stage 7 Task 7), unresolved**: `0048aba0`'s first `Attacker-fires`
   queue call uses the defender's hex (`g_ComboDefenderHex`) where the other
   three do_the_combat wrappers use the attacker's own hex
