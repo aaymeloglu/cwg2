@@ -719,11 +719,13 @@ decompiler-trust alone — every claim below is address-cited):
   `night2` lives in the `-3` branch, which (above) has zero callers.
 - **None of the streamed event WAVs exist in the shipped product.**
   `cmdtent`/`casrpt`/`objectiv`/`night1`/`night2`/`camp1`/`camp2`/`eog`/
-  `intro`/`scrl1a`-`scrl5h` (16 filenames total, `s_*_wav_004fb*` strings)
-  are absent from `iso/CWG2DATA/SOUND/` (63 files, all unit-action
-  effects) AND from a fresh `hdiutil attach` mount of the actual retail
-  `CivilWarGeneral2.ISO` (113 WAVs there — the 50 extra beyond the repo's
-  extraction are all `MUSIC/`/`HISTORY/` bonus-disc files, none of the 16).
+  `intro`/`scrl1a`-`scrl5h` (19 filenames total — 10 scrl variants + the 9
+  named singles; `s_*_wav_004fb*` strings; count corrected in the Task 10
+  spec review) are absent from `iso/CWG2DATA/SOUND/` (63 files, all
+  unit-action effects) AND from a fresh `hdiutil attach` mount of the actual
+  retail `CivilWarGeneral2.ISO` (113 WAVs there — the 50 extra beyond the
+  repo's extraction are all `MUSIC/`/`HISTORY/` bonus-disc files, none of
+  the 19).
   Cut content, not an extraction gap. `intro.wav` is presumably superseded
   by the shipped `INTRO1.SMK`/`INTRO2.SMK` movies.
 
@@ -786,7 +788,12 @@ selection"): `bVar2 = g_LocalPlayerSide == local_4` where `local_4` is a
 never-initialized stack slot — raw-disasm-reconfirmed, `sub $0x4,%esp`
 reserves it, nothing writes it before the read. SIDE alone
 (`g_LocalPlayerSide==0` → confed pair) is code-solid; WIN/LOSE is not — port
-sources it from `BattleGrade` instead (unchanged recommendation).
+sources it from `BattleGrade` instead (unchanged recommendation). NOTE the
+DRAW case: the original's selector is a bare win/lose boolean with no third
+state, so a Draw grade has NO pinned movie — the port maps Draw→the LOSE
+movie as a flagged, unpinned judgment (see `battle_screen.h`'s comment at
+the `endgameSmkName` mapping; revisit only if a future pass finds a real
+draw branch).
 
 **Presentation mode — confirmed reuse of the existing seam, no extension
 needed.** `video_PlayEndgameSmk` calls `video_PlaySmkByName(name, 0, 1)`;
