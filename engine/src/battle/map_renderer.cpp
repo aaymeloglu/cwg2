@@ -595,10 +595,10 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     // `cVar1 == -1 || 0 < *(unit.unk_0x9c + 4)` — cVar1 is -1 only for the
     // SELECTED unit (the white outline, drawn unconditionally), while the
     // unselected (blue, -4) outline additionally requires `unk_0x9c+4 > 0`.
-    // `unk_0x9c` aliases the roster record base (unitgfx.md gap 2: the facing
-    // pair `unk_0x9c+0x14` == absolute +0xb0 == formation fixes the base at
-    // 0x9c), so `unk_0x9c+4` == absolute +0xa0 == movePoints == `bu.mp` (the
-    // current MP pool, battle_state.h). So: selected friendly -> white always;
+    // `unk_0x9c+4` == absolute +0xa0 == the current MP pool (combat.md:1461
+    // pins `+0x9c+4 == +0xa0`; combat.md:486 pins +0xa0 == current MP, .UDT
+    // col 15, dyntrace-confirmed 18->8 after a 7-hex move) == `bu.mp`
+    // (battle_state.h). So: selected friendly -> white always;
     // unselected friendly -> blue ONLY while it can still move (mp > 0); a unit
     // that spent all its MP (moved out, or attacked -- pass-5 zeroes MP on
     // attack) loses its blue box, matching the owner. Red selected-enemy is the
