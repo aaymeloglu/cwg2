@@ -107,7 +107,7 @@ multi-purpose/partially characterized), and **corrects a wrong prior pin**:
 | `+0x14` | `targetHex` | **CORRECTED**, was mislabeled `unitNum`. Decoded via `util_HexIdToColRow` in `ai_DrlProcessOrderMessage`'s attack case; compared against `unit.currentHex` throughout both executors; written by `ai_DrlAppendOrder` param_6 |
 | `+0x18` | `skipFlag` | nonzero → `ai_DrlGetNextOrder` (004757d0) skips this order without dispatch (bumps the index and refetches); zeroed by `ai_DrlAppendOrder` at insertion. What *sets* it nonzero is not traced this pass — tentative |
 | `+0x1c` | *opaque* | NOT touched by `ai_DrlAppendOrder`'s insert (only +0x18 is zeroed); no read site traced |
-| `+0x20` | `groupIndex` | **NEW pin.** "`ptr_to_group`" per `ai_GetOrderGroup`/`ai_BuildCombatLine`'s own assert text; index into `g_AiGroupTable` (`DAT_005df2c0`, stride 0x4c, bound MAX_AI_GROUPS=0x32) read by `ai_DrlBuildCombatLine`/`FUN_00476800` for a combat-line staging hex / cached group-target unit; written by `ai_DrlAppendOrder` param_7 |
+| `+0x20` | `groupIndex` | **NEW pin.** "`ptr_to_group`" per `ai_GetOrderGroup`/`ai_BuildCombatLine`'s own assert text; index into `g_AiGroupTable` (`DAT_005df2c0`, stride 0x4c, bound MAX_AI_GROUPS=0x32) read by `ai_DrlBuildCombatLine`/`ai_DrlFindGroupTarget` (00476800, dead-code-under-current-callgraph per the Executor-arms section) for a combat-line staging hex / cached group-target unit; written by `ai_DrlAppendOrder` param_7 |
 
 The correction traces to `ai_GetCurrentOrderUnit` (004c22f0, renamed
 `ai_GetCurrentOrderTargetHex` this pass): its old name was circularly derived
