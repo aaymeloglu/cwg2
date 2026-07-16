@@ -106,6 +106,20 @@ public:
     // battle_screen_test; derived from buildAttackResultModal so the two never
     // drift. Exposed static so a test can assert quantities without a full attack.
     static std::string formatAttackResultModal(const AttackResult& result);
+    // Stage 7 Task 10 [RE]: the endgame result movie's bare filename, side x
+    // outcome. av.md's Task 10 micro-pin: `video_PlayEndgameSmk` (00458ec0)
+    // cleanly pins the SIDE half in code (g_LocalPlayerSide==0 selects the
+    // confederate pair winc.smk/losec.smk, else the union pair winu.smk/
+    // loseu.smk); the WIN-vs-LOSE half reads a stack local the function's
+    // own prologue never initializes (raw-disasm-confirmed UB in the
+    // shipped binary) -- NOT replicated. This ports the SIDE half verbatim
+    // and sources win/lose from the port's own perspective-correct
+    // `BattleGrade` instead (turn.h), per Task 7's own recommendation. The
+    // original's own win/lose selector is a bare boolean (no third state);
+    // a Draw grade maps to the LOSE filename, preserving that binary shape
+    // rather than inventing a draw-specific asset family the corpus doesn't
+    // have.
+    static std::string endgameSmkName(int side, const BattleGrade& grade);
     // Stage 6 Task 10 Commit D: turns one resolved attack (issued via
     // input_.handleMapLeftClick's own attack-gesture branch) into the modal
     // sequence gameplay.md §2 pins: a rejection modal (out-of-range/illegal,
@@ -272,6 +286,12 @@ private:
     // endTurn() when there's nothing to preview (defensive: camera_ unset)
     // and from handleEvent's resupplyModal_ dismiss branch on confirm.
     void finishEndTurn(AppContext& ctx);
+
+    // Stage 7 Task 10 [RE]: fires the per-turn day/night/dawn/dusk ambience
+    // cue on the ONE half-end per full turn that actually advances the
+    // schedule index (finishEndTurn's own EndHalfResult::turnAdvanced) --
+    // see the .cpp definition for the full citation.
+    void playTurnScheduleCue(AppContext& ctx, const EndHalfResult& result);
 
     // Stage 6 Task 13: the mid-battle / endgame overlay screens (Command Tent,
     // casualty report, endgame report, objectives briefing). Owned here rather

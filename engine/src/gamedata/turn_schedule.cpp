@@ -3,6 +3,7 @@
 #include <chrono>
 
 #include "assets/table.h"
+#include "gamedata/soundfx.h"
 
 namespace cwg2 {
 
@@ -48,6 +49,17 @@ int turnScheduleIndex(const GameDataPaths& paths, const ScenarioInfo& info, int 
     // own 1-based count IS the number of times it has rotated since turn 1.
     const int steps = turn - 1;
     return ((info.firstTurn.hour + steps) % numTurns + numTurns) % numTurns;
+}
+
+std::optional<std::size_t> turnScheduleCueRow(const GameDataPaths& paths, int scheduleIndex) {
+    const Table t = loadTurnTimeTable(paths);
+    if (scheduleIndex < 0 || static_cast<size_t>(scheduleIndex) >= t.rows.size()) return std::nullopt;
+    switch (fieldInt(t, static_cast<size_t>(scheduleIndex), 1)) {
+        case 1: return kSoundFxNightRow;
+        case 2: return kSoundFxDawnRow;
+        case 3: return kSoundFxDuskRow;
+        default: return std::nullopt;  // column 0 (or any other value): no cue
+    }
 }
 
 }  // namespace cwg2

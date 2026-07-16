@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstddef>
+#include <optional>
+
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/scenario.h"
 
@@ -41,5 +44,19 @@ int battleTurnCount(const GameDataPaths& paths, const ScenarioInfo& info);
 // rather than duplicated there, per this file's own "REUSE for day/night —
 // do not duplicate" contract.
 int turnScheduleIndex(const GameDataPaths& paths, const ScenarioInfo& info, int turn);
+
+// The per-turn-advance ambience CUE row: TURNTIME.TXT's own column-2 raw
+// value (0..3) at `scheduleIndex`, translated into a gamedata/soundfx.h
+// SoundFxTable row index (Stage 7 Task 10 [RE]). state_AdvanceTurnCampaign
+// (004bf710, the live END-TURN path) reads this same column and fires a
+// cached-SFX one-shot (audio_StartSample, args recovered via raw disasm at
+// 004bfd0e-004bfd23 -- the decompile drops them) keyed 1->Night.wav,
+// 2->Dawn.wav, 3->Dusk.wav (kSoundFxNightRow/DawnRow/DuskRow) -- NOT the
+// dead streamed-speech night1/night2.wav pair (av.md's own "Stage 7 Task 10
+// micro-pins" section: those are unreachable via any live call path AND
+// absent from the shipped corpus; this per-turn cue is the real, live,
+// asset-backed mechanism). nullopt for column value 0 (the common case, no
+// cue -- an ordinary daytime turn) or an out-of-range scheduleIndex.
+std::optional<std::size_t> turnScheduleCueRow(const GameDataPaths& paths, int scheduleIndex);
 
 }  // namespace cwg2

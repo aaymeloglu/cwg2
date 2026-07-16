@@ -14,6 +14,7 @@
 #include "shell/music_player.h"
 #include "shell/prefs.h"
 #include "shell/screen_manager.h"
+#include "shell/sfx_player.h"
 #include "shell/screens/briefing_screen.h"
 #include "shell/screens/command_tent_screen.h"
 
@@ -257,7 +258,30 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     }
     const EndHalfResult result = TurnController::endHalf(model_.state, unitTypes_);
     hud_.setCurrentSide(model_.state.currentSide);
+    playTurnScheduleCue(ctx, result);
     beginHalfModalSequence(ctx, result);
+}
+
+void BattleScreen::playTurnScheduleCue(AppContext& ctx, const EndHalfResult& result) {
+    // Stage 7 Task 10 [RE]: state_AdvanceTurnCampaign's (004bf710) own
+    // per-turn ambience cue -- NOT the dead streamed-speech night1/night2.wav
+    // pair av.md's Task 10 micro-pins section documents as unreachable (and
+    // absent from the shipped corpus); this is the real, live mechanism,
+    // fired via the SAME cached-SFX one-shot path (audio_StartSample) every
+    // other unit-voice/UI sound in this screen already uses through
+    // soundFx_/ctx.sfx. Gated on `result.turnAdvanced` -- the ONE point per
+    // full turn where g_TurnScheduleIndex itself rolls over (turn.h's own
+    // citation); the original's own read (unconditional, every half-end)
+    // would otherwise fire the same cue a second time on the half that
+    // DOESN'T advance the schedule index (a re-read of the unchanged
+    // previous row) -- a bug-for-bug replay this port deliberately does not
+    // reproduce (documented simplification, not a fidelity gap worth a
+    // second call site for).
+    if (!result.turnAdvanced || !ctx.sfx) return;
+    const int scheduleIndex = turnScheduleIndex(ctx.paths, model_.set.info, model_.state.turn);
+    const std::optional<size_t> cueRow = turnScheduleCueRow(ctx.paths, scheduleIndex);
+    if (!cueRow) return;
+    if (const std::string* wav = soundFx_.rowFilename(*cueRow)) ctx.sfx->play(*wav);
 }
 
 ReportInputs BattleScreen::buildReportInputs(ReportMode mode, int totalTurns) const {
@@ -282,6 +306,26 @@ void BattleScreen::openEndgameReport(AppContext& ctx, const BattleEndResult& end
                                                     : EarlyFinish::kFavorsEnemy;
     const BattleGrade grade = computeBattleOutcome(model_.state.vpAccrued, model_.playerSide,
                                                    model_.state.turn, totalTurns, ef);
+
+    // Stage 7 Task 10 [RE]: the endgame result movie plays BEFORE the report
+    // (state.md's "Battle end..." flow: campaign_FinishBattle's own
+    // video_PlayEndgameSmk call precedes state_ChangePhase to the report
+    // phase). Reuses ctx.playClip AS-IS -- av.md's Task 10 micro-pin
+    // confirms video_PlaySmkByName routes through the IDENTICAL
+    // video_EnterVideoMode/PlaySmkFile/ExitVideoMode contract (same
+    // grayscale param) combat clips already use, so no seam change is
+    // needed. NOT gated on ctx.prefs->videoClips: video_PlaySmkByName's own
+    // only gate is g_VideoForceDisabled (the `-v` DEV flag, never the
+    // player-facing "&Video Clips" toggle that gates combat clips) -- this
+    // port has no dev-flag equivalent, so the endgame movie always attempts
+    // to play, same as the original always would in a normal (non `-v`)
+    // launch. Missing-asset skip-continue is ctx.playClip's own existing
+    // contract (the four winc/losec/winu/loseu.smk files are absent from
+    // this project's corpus entirely -- av.md's Task 10 corpus note -- so
+    // this call is a silent no-op today, exercising the same defensive path
+    // as any other unresolvable clip name).
+    if (ctx.playClip) ctx.playClip(endgameSmkName(model_.playerSide, grade));
+
     ReportInputs in = buildReportInputs(ReportMode::kEndgame, totalTurns);
     in.grade = grade;
     auto rep = std::make_unique<ReportScreen>(std::move(in));
@@ -640,8 +684,19 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     playCombatClips(ctx, result);
 
     // Retreat-notice modal BEFORE the result modal (gameplay.md §2's own
-    // pinned sequence).
-    if (result.defenderRetreated)
+    // pinned sequence). Stage 7 Task 10 [RE] fix: also fires for an
+    // ATTACKER rout/retreat (0048e740's own second morale-check loop, the
+    // kRangedMutual-only mechanic combat.cpp's own attackerOutcomeKind
+    // citation covers) -- combat.md's retreat-notice pin (state 1 of the
+    // shared morale-check state machine) shows this SAME hardcoded string
+    // (`FUN_00483e50`, one literal, no attacker-worded variant exists
+    // anywhere in the string table) from EVERY caller of that machinery,
+    // including the attacker-side check unique to 0048e740 -- so the
+    // original genuinely says "the defender's men" even when the ATTACKER
+    // is the one who broke. Bug-for-bug faithful: not a new string, the
+    // SAME one, now also gated on the attacker outcome.
+    if (result.defenderRetreated || result.attackerOutcomeKind == CombatOutcomeKind::kRout ||
+        result.attackerOutcomeKind == CombatOutcomeKind::kRetreat)
         modalQueue_.push_back("Sir, the defender's men have given up their ground.");
 
     // Pass-4 item 4: the leader mortal-wound + replacement modal. gameplay.md §2
@@ -667,6 +722,12 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     pendingAttackTable_ = buildAttackResultModal(result);
     modalQueue_.push_back(formatAttackResultModal(result));
     openNextModal();
+}
+
+std::string BattleScreen::endgameSmkName(int side, const BattleGrade& grade) {
+    const bool win = grade.category == OutcomeCategory::kVictory;
+    if (side == 0) return win ? "winc.smk" : "losec.smk";
+    return win ? "winu.smk" : "loseu.smk";
 }
 
 ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {

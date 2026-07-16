@@ -15,6 +15,8 @@
 #include "battle/battle_model.h"
 #include "battle/hex_geometry.h"
 #include "gamedata/game_set.h"
+#include "gamedata/resolve_sibling.h"
+#include "gamedata/soundfx.h"
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
 #include "rules/battle_state.h"
@@ -1244,6 +1246,82 @@ TEST_CASE("Pass-4 item 4: a leader-replacing attack queues the side-specific mor
     CHECK(opened.find("lucky shot") == std::string::npos);
 }
 
+TEST_CASE("Stage 7 Task 10 [RE]: an ATTACKER rout/retreat (0048e740's own second morale-check, "
+         "kRangedMutual-only) shows the SAME defender-worded retreat notice -- the original's "
+         "underlying morale machinery has one hardcoded string, no attacker-specific variant") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    const std::string kRetreatNotice = "Sir, the defender's men have given up their ground.";
+
+    AttackResult attackerRetreat;
+    attackerRetreat.ok = true;
+    attackerRetreat.attackerCasualties = 4;
+    attackerRetreat.attackerOutcomeKind = CombatOutcomeKind::kRetreat;
+    s.presentAttackResult(h.ctx, attackerRetreat);
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == kRetreatNotice);  // fires even though defenderRetreated is false
+
+    AttackResult attackerRout = attackerRetreat;
+    attackerRout.attackerOutcomeKind = CombatOutcomeKind::kRout;
+    s.presentAttackResult(h.ctx, attackerRout);
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == kRetreatNotice);
+
+    // kSurrenderDestroy (the attacker was wiped out outright, not routed/retreated)
+    // must NOT trigger this notice -- only kRout/kRetreat count as "given up
+    // their ground" (mutation tooth: a bare `!= kNone` gate would wrongly fire here).
+    AttackResult attackerDestroyed = attackerRetreat;
+    attackerDestroyed.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    s.presentAttackResult(h.ctx, attackerDestroyed);
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() != kRetreatNotice);
+}
+
+TEST_CASE("Stage 7 Task 10 [RE]: endgameSmkName maps side x outcome to video_PlayEndgameSmk's "
+         "(00458ec0) pinned SIDE half; win/lose sourced from the port's own BattleGrade") {
+    BattleGrade win;
+    win.category = OutcomeCategory::kVictory;
+    BattleGrade draw;
+    draw.category = OutcomeCategory::kDraw;
+    BattleGrade lose;
+    lose.category = OutcomeCategory::kDefeat;
+
+    CHECK(BattleScreen::endgameSmkName(0, win) == "winc.smk");
+    CHECK(BattleScreen::endgameSmkName(0, draw) == "losec.smk");  // no draw asset -- original's own
+                                                                   // selector is a bare boolean
+    CHECK(BattleScreen::endgameSmkName(0, lose) == "losec.smk");
+    CHECK(BattleScreen::endgameSmkName(1, win) == "winu.smk");
+    CHECK(BattleScreen::endgameSmkName(1, draw) == "loseu.smk");
+    CHECK(BattleScreen::endgameSmkName(1, lose) == "loseu.smk");
+}
+
+TEST_CASE("Stage 7 Task 10 [RE]: the endgame result movie plays via ctx.playClip BEFORE the report "
+         "overlay is installed [RE state.md 'Battle end, victory grading...' flow]") {
+    Harness h;
+    BattleModel m = makeTestModel();
+    m.state.vpAccrued = {5, 1};  // Confederate 5/1 = 5.0 > the tier-1 threshold (4.0) -> kVictory
+    BattleScreen s(std::move(m));
+
+    std::vector<std::string> played;
+    bool overlayOpenDuringPlay = false;
+    h.ctx.playClip = [&](const std::string& name) {
+        played.push_back(name);
+        overlayOpenDuringPlay = s.overlayOpen();  // proves the movie step precedes the report
+    };
+    s.enter(h.ctx);
+    REQUIRE_FALSE(s.overlayOpen());
+
+    s.devOpenEndgameReport(h.ctx);
+
+    REQUIRE(played.size() == 1);
+    CHECK(played[0] == "winc.smk");     // side 0 (Confederate), kVictory
+    CHECK_FALSE(overlayOpenDuringPlay);  // the report wasn't installed yet when the clip callback ran
+    CHECK(s.overlayOpen());              // ...but it is now, right after
+}
+
 TEST_CASE("Stage 6 Task 8: left-click on a reachable empty hex moves the selected unit, "
          "spends MP, enables undo, and shrinks the shading",
          "[battle_screen]") {
@@ -1976,6 +2054,25 @@ TEST_CASE("turnScheduleIsNight reads the TURNTIME.TXT second column") {
     CHECK_FALSE(turnScheduleIsNight(h.ctx.paths, 99));
 }
 
+TEST_CASE("turnScheduleCueRow maps TURNTIME.TXT's column-2 value to the SOUNDFX.TXT ambience row "
+         "[RE av.md Stage 7 Task 10 -- state_AdvanceTurnCampaign's 004bf710 own audio_StartSample "
+         "cue, raw-disasm-recovered args at 004bfd0e-004bfd23]") {
+    TempDir dir{"turn_schedule_cue"};
+    fs::create_directories(dir / "SPREAD");
+    writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", "7:00\t0\r\n3:00\t1\r\n6:00\t2\r\n19:00\t3\r\n");
+    const GameDataPaths paths{dir.path()};
+
+    CHECK_FALSE(turnScheduleCueRow(paths, 0).has_value());     // column 0 -- no cue, the common case
+    REQUIRE(turnScheduleCueRow(paths, 1).has_value());
+    CHECK(*turnScheduleCueRow(paths, 1) == kSoundFxNightRow);  // column 1 -> Night.wav
+    REQUIRE(turnScheduleCueRow(paths, 2).has_value());
+    CHECK(*turnScheduleCueRow(paths, 2) == kSoundFxDawnRow);   // column 2 -> Dawn.wav
+    REQUIRE(turnScheduleCueRow(paths, 3).has_value());
+    CHECK(*turnScheduleCueRow(paths, 3) == kSoundFxDuskRow);   // column 3 -> Dusk.wav
+    CHECK_FALSE(turnScheduleCueRow(paths, -1).has_value());    // out of range -> nullopt, no throw
+    CHECK_FALSE(turnScheduleCueRow(paths, 99).has_value());
+}
+
 TEST_CASE("battleTurnCount applies the scf.md formula") {
     Harness h;
     ScenarioInfo info;
@@ -2010,6 +2107,50 @@ TEST_CASE("corpus: BULL1's real ftime/ltime/dates produce battlefield.md's captu
     // BULL1's ftime=8 row ("10:00") is daytime — matches battlefield.md's
     // "This session was daytime" (unitgfx.md Q2).
     CHECK_FALSE(turnScheduleIsNight(paths, info.firstTurn.hour));
+}
+
+TEST_CASE("corpus: the real TURNTIME.TXT/SOUNDFX.TXT rows produce the pinned Dawn/Dusk/Night cue, "
+         "and all three WAVs actually ship [RE av.md Stage 7 Task 10]", "[corpus]") {
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root};
+
+    // Row 0 ("3:00", col2=1) -> Night; row 1 ("6:00", col2=2) -> Dawn; row 26
+    // ("19:00", col2=3) -> Dusk -- the shipped TURNTIME.TXT's own real data
+    // (re/notes/av.md's Task 10 corpus citation), independent of the
+    // synthetic fixture the pure-mapping test above uses.
+    REQUIRE(turnScheduleCueRow(paths, 0).has_value());
+    CHECK(*turnScheduleCueRow(paths, 0) == kSoundFxNightRow);
+    REQUIRE(turnScheduleCueRow(paths, 1).has_value());
+    CHECK(*turnScheduleCueRow(paths, 1) == kSoundFxDawnRow);
+    REQUIRE(turnScheduleCueRow(paths, 26).has_value());
+    CHECK(*turnScheduleCueRow(paths, 26) == kSoundFxDuskRow);
+
+    // The row INDEX -> FILENAME join, straight off the shipped SOUNDFX.TXT
+    // (its own first three data rows, in file order): confirms
+    // kSoundFxDawnRow/DuskRow/NightRow actually resolve to Dawn.wav/Dusk.wav/
+    // Night.wav, not just some other row.
+    const SoundFxTable soundFx = loadSoundFx(paths.spreadDir() / "SOUNDFX.TXT");
+    REQUIRE(soundFx.rowFilename(kSoundFxDawnRow) != nullptr);
+    CHECK(*soundFx.rowFilename(kSoundFxDawnRow) == "Dawn.wav");
+    REQUIRE(soundFx.rowFilename(kSoundFxDuskRow) != nullptr);
+    CHECK(*soundFx.rowFilename(kSoundFxDuskRow) == "Dusk.wav");
+    REQUIRE(soundFx.rowFilename(kSoundFxNightRow) != nullptr);
+    CHECK(*soundFx.rowFilename(kSoundFxNightRow) == "Night.wav");
+
+    // And the files themselves ship (unlike the streamed-speech event WAVs /
+    // endgame SMKs av.md's Task 10 micro-pins document as ABSENT from this
+    // corpus -- checked against a fresh mount of the actual retail ISO too,
+    // not just this extraction -- this trio is the real, live, asset-backed
+    // mechanism, deliberately the only one this test asserts existence for).
+    // Case-insensitive resolve (gamedata/resolve_sibling.h), same tolerance
+    // ctx.sfx->play()'s own SfxPlayer::play() uses -- the shipped corpus is
+    // uppercase (DAWN.WAV) while SOUNDFX.TXT's own filename token is mixed
+    // case (Dawn.wav); a plain fs::exists() would be case-sensitive-filesystem-
+    // dependent (CI-fragile) where this helper is not.
+    CHECK_NOTHROW(resolveSiblingCaseInsensitive(paths.soundDir(), "Dawn.wav"));
+    CHECK_NOTHROW(resolveSiblingCaseInsensitive(paths.soundDir(), "Dusk.wav"));
+    CHECK_NOTHROW(resolveSiblingCaseInsensitive(paths.soundDir(), "Night.wav"));
 }
 
 TEST_CASE("corpus: BULL1/Confederate auto-selects unit 1003 (Potomac Army) and centres per "

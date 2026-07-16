@@ -110,4 +110,18 @@ SoundFxTable loadSoundFx(const std::filesystem::path& path);
 inline constexpr size_t kSoundFxButpressRow = 3;
 inline constexpr size_t kSoundFxNoSirRow = 4;
 
+// The misc bucket's first three rows (UnitTypeID 888, av.md), also resolved
+// by direct row index -- the per-turn-advance ambience cue state_
+// AdvanceTurnCampaign (004bf710) fires via audio_StartSample, keyed off
+// TURNTIME.TXT's own column-2 raw value (gamedata/turn_schedule.h's
+// turnScheduleCueRow: 1->Night, 2->Dawn, 3->Dusk -- raw-disasm-recovered
+// args, av.md's [RE] citation). Row order is corpus-verified against the
+// shipped SOUNDFX.TXT (its own first three data rows, in file order, are
+// literally "Dawn.wav"/"Dusk.wav"/"Night.wav" with inline comments "Dawn
+// (Both players, start of Dawn turn)" etc.) -- the SAME row-index contract
+// kSoundFxButpressRow/kSoundFxNoSirRow already use, not a new mechanism.
+inline constexpr size_t kSoundFxDawnRow = 0;
+inline constexpr size_t kSoundFxDuskRow = 1;
+inline constexpr size_t kSoundFxNightRow = 2;
+
 }  // namespace cwg2
