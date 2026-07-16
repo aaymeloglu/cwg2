@@ -67,12 +67,16 @@ std::vector<uint8_t> SfxPlayer::resample(const std::vector<uint8_t>& samples, in
 }
 
 void SfxPlayer::setEnabled(bool on) {
+    // Clear failedNames_ only on the off->on edge, not on every call with
+    // on==true: a prefs-apply path may call setEnabled(true) unconditionally
+    // on every Confirm (even when already enabled), and an unconditional
+    // clear would re-arm stderr logging for every already-known-bad name on
+    // each such call.
+    if (on && !enabled_) failedNames_.clear();
     enabled_ = on;
     if (!on) {
         out_.reset();
         for (auto& v : voices_) v = Voice{};
-    } else {
-        failedNames_.clear();  // give a re-toggle a clean retry
     }
 }
 

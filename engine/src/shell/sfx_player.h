@@ -104,8 +104,8 @@ private:
     bool enabled_ = true;
     // Names that failed to load/decode/resample, so a caller that fires the
     // same play() every frame (e.g. while a state persists) doesn't re-log
-    // the same failure every frame. Cleared on setEnabled(true) so a retry
-    // (prefs re-toggle) gets a clean slate.
+    // the same failure every frame. Cleared on the off->on setEnabled() edge
+    // so a genuine re-toggle (prefs re-apply) gets a clean retry.
     std::unordered_set<std::string> failedNames_;
 };
 

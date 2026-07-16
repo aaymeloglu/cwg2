@@ -3,54 +3,12 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <vector>
 
 #include "shell/sfx_player.h"
 #include "shell_test_util.h"
 
 using namespace cwg2;
-
-namespace {
-
-// Minimal RIFF/WAVE PCM writer for exercising SfxPlayer against real files on
-// disk (wav_test.cpp's makeWav builds the same bytes in memory only; that
-// helper is private to its own TU, and SfxPlayer loads by path).
-void writeMinimalWav(const std::filesystem::path& path, uint32_t rate, uint16_t channels,
-                     uint16_t bits, const std::vector<uint8_t>& samples) {
-    auto push16 = [](std::vector<uint8_t>& v, uint16_t x) {
-        v.push_back(uint8_t(x & 0xFF));
-        v.push_back(uint8_t(x >> 8));
-    };
-    auto push32 = [](std::vector<uint8_t>& v, uint32_t x) {
-        v.push_back(uint8_t(x & 0xFF));
-        v.push_back(uint8_t((x >> 8) & 0xFF));
-        v.push_back(uint8_t((x >> 16) & 0xFF));
-        v.push_back(uint8_t((x >> 24) & 0xFF));
-    };
-    auto pushTag = [](std::vector<uint8_t>& v, const char* tag) { v.insert(v.end(), tag, tag + 4); };
-
-    std::vector<uint8_t> v;
-    pushTag(v, "RIFF");
-    push32(v, 0);  // RIFF size — parseWav doesn't rely on it
-    pushTag(v, "WAVE");
-    pushTag(v, "fmt ");
-    push32(v, 16);
-    push16(v, 1);  // PCM
-    push16(v, channels);
-    push32(v, rate);
-    push32(v, rate * channels * (bits / 8));  // byte rate
-    push16(v, uint16_t(channels * (bits / 8)));  // block align
-    push16(v, bits);
-    pushTag(v, "data");
-    push32(v, uint32_t(samples.size()));
-    v.insert(v.end(), samples.begin(), samples.end());
-
-    std::ofstream f(path, std::ios::binary);
-    f.write(reinterpret_cast<const char*>(v.data()), std::streamsize(v.size()));
-}
-
-}  // namespace
 
 TEST_CASE("mixChunk sums two 8-bit voices in the signed domain, clamped") {
     // [INV] naive unsigned summing doubles the 128 center (128+128=256 before
@@ -119,7 +77,7 @@ TEST_CASE("per-file failures skip without disabling the player, and don't stick"
     // DIFFERENT, later, good file is still evaluated on its own merits (not
     // short-circuited by earlier failures).
     cwg2::test::TempDir dir("sfx_perfile");
-    writeMinimalWav(dir / "stereo16.wav", 11025, /*channels=*/2, /*bits=*/16, {0, 0, 0, 0});
+    cwg2::test::writeMinimalWav(dir / "stereo16.wav", 11025, /*channels=*/2, /*bits=*/16, {0, 0, 0, 0});
 
     SfxPlayer s(dir.path());
     REQUIRE(s.enabled());
@@ -146,8 +104,8 @@ TEST_CASE("a device-open failure disables the whole player (no SDL_INIT_AUDIO)")
     // itself is well-formed (matches the device rate/format), proving it
     // cleared every per-file check and failed only at the device.
     cwg2::test::TempDir dir("sfx_device");
-    writeMinimalWav(dir / "good.wav", SfxPlayer::kDeviceSampleRate, /*channels=*/1, /*bits=*/8,
-                    {128, 200, 0, 255});
+    cwg2::test::writeMinimalWav(dir / "good.wav", SfxPlayer::kDeviceSampleRate, /*channels=*/1,
+                                /*bits=*/8, {128, 200, 0, 255});
 
     SfxPlayer s(dir.path());
     REQUIRE(s.enabled());

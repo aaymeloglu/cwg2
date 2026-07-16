@@ -149,6 +149,46 @@ inline void writeMinimalLbm(const std::filesystem::path& path, int w, int h,
     f.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
 }
 
+// Minimal RIFF/WAVE PCM writer for exercising WAV-consuming code against real
+// files on disk (wav_test.cpp's makeWav builds the same bytes in memory only;
+// that helper is private to its own TU, and both MusicPlayer/SfxPlayer load
+// by path). Hoisted here from sfx_player_test.cpp once a second WAV-writing
+// caller (Task 10, event WAVs) was expected imminently -- same idiom as the
+// LBM writer above.
+inline void writeMinimalWav(const std::filesystem::path& path, uint32_t rate, uint16_t channels,
+                            uint16_t bits, const std::vector<uint8_t>& samples) {
+    auto push16 = [](std::vector<uint8_t>& v, uint16_t x) {
+        v.push_back(uint8_t(x & 0xFF));
+        v.push_back(uint8_t(x >> 8));
+    };
+    auto push32 = [](std::vector<uint8_t>& v, uint32_t x) {
+        v.push_back(uint8_t(x & 0xFF));
+        v.push_back(uint8_t((x >> 8) & 0xFF));
+        v.push_back(uint8_t((x >> 16) & 0xFF));
+        v.push_back(uint8_t((x >> 24) & 0xFF));
+    };
+    auto pushTag = [](std::vector<uint8_t>& v, const char* tag) { v.insert(v.end(), tag, tag + 4); };
+
+    std::vector<uint8_t> v;
+    pushTag(v, "RIFF");
+    push32(v, 0);  // RIFF size — parseWav doesn't rely on it
+    pushTag(v, "WAVE");
+    pushTag(v, "fmt ");
+    push32(v, 16);
+    push16(v, 1);  // PCM
+    push16(v, channels);
+    push32(v, rate);
+    push32(v, rate * channels * (bits / 8));  // byte rate
+    push16(v, uint16_t(channels * (bits / 8)));  // block align
+    push16(v, bits);
+    pushTag(v, "data");
+    push32(v, uint32_t(samples.size()));
+    v.insert(v.end(), samples.begin(), samples.end());
+
+    std::ofstream f(path, std::ios::binary);
+    f.write(reinterpret_cast<const char*>(v.data()), std::streamsize(v.size()));
+}
+
 inline void writeTextFile(const std::filesystem::path& path, const std::string& content) {
     std::ofstream f(path, std::ios::binary);
     f.write(content.data(), std::streamsize(content.size()));
