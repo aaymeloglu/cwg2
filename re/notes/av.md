@@ -67,14 +67,101 @@ Shutdown: `audio_Shutdown` (`004af1a0`) ← SUPPORT.C `004854d0`.
 `AIL_*sequence*` users; callers `00458530`/`004587d0` (Modem03 region). No
 sequence-load call surfaced — open question whether MIDI music ever plays.
 
-Unit voice acknowledgments: six class-keyed helpers map unit class
-(`FUN_00486870`) to sound-id bases — select `0x3e9` (`004b0850`, selection
-paths), move `0x3fb` (`004b0320`, drlmove/button-bar move orders), and
-unresolved bases `0x3f4`/`0x401` (button-bar `004bf2a0`), `0x408`/`0x40f`
-(unit box `0047b6f0`) — plus a combat variant `0x41c` (`004b06a0` ← Combat.c
-`00421200`) keyed on the battle-record type byte (`g_UnitBattleData` +8; it
-calls but discards the class result). Exact order semantics
-(charge/retreat/dig-in/…) left tentative.
+### SOUNDFX.TXT semantics and the sound-id space (Stage 7 Task 5)
+
+`audio_LoadSoundTable` (`004aee00`) does **not** go through the generic
+`loader_ReadSpreadTables`/`SpreadTable` machinery — it's its own
+fopen/fgets/`_strtok` parser. Confirmed file identity: `loader_ReadSpreadTables`
+(`004a0de0`) resolves `SOUNDFX.TXT` and passes the handle straight into this
+function. A physical line counts as data iff `atoi(line)` is in `(0,10000)`
+— this is what lets the parser skip SOUNDFX.TXT's own human-readable legend
+(17 `"Name = id"` rows documenting the unit-type/formation/action code
+spaces, e.g. `Infantry = 1001`, `Movement=0`) and `;`-comment rows, while
+picking up the real tab-delimited data rows underneath. Corpus-verified
+against the shipped `iso/CWG2DATA/SPREAD/SOUNDFX.TXT`: 138 physical lines,
+**111 qualify** as data — `g_SoundDescRowCount` (`00516cb0`) == 111 at
+runtime, always (single writer, this function).
+
+**Record layout** (`g_SoundDescTable` `00516c30`, 0x1c/28-byte stride, one
+row per qualifying line, in file order):
+
+| offset | field | values |
+|---|---|---|
+| `+0x0` | UnitTypeID match | UNITTYPE.TXT id space (1001–1012, 2001–2004), or wildcard `9999` |
+| `+0x4` | Formation match | 0 (movement/mounted) / 1 (combat/dismounted), or wildcard `9` — **the same field** `state_ApplyFormationChange` (`0045dc00`) writes at `unit.unk_0x9c+0x14` (orders.md §3b, unitgfx.md — independently confirmed elsewhere in the corpus) |
+| `+0x8` | Action code | `0`=Movement, `1`=FormationChange, `2`=Rout, `3`=Attack, `4`=Charge, `5`=Digin, `6`=Rest, `7`=ArtyShellImpact, `8`=misc/system-sound bucket (used only by rows keyed `UnitTypeID=888`, see below) |
+| `+0xc` | filename | copied **verbatim** from the row's 4th token, e.g. `Inf_Mv_N.wav` — no id→filename arithmetic, the token *is* the filename, resolved via `loader_ResolveDataFile(...,6)` into `SOUND/` |
+
+Any 5th+ token (a quoted human-readable description, e.g. `"Infantry,
+movement mode"`) is tokenized but never stored.
+
+**`audio_PlayUnitSfx`** (`004aeff0`, confidence upgraded probable→confirmed)
+linear-scans all 111 rows: match iff `(row.UnitTypeID==unit.typeId-ish field
+OR ==9999) AND (row.Formation==unit's live formation bit OR ==9) AND
+(row.Action==param_2 exactly)`; first match wins. **The id passed downstream
+is the matching ROW INDEX**, not any table field — `audio_LoadWavIntoSlot`
+indexes `g_SoundDescTable+0xc+id*0x1c` positionally to fetch that row's own
+filename. (Correction: earlier passes of this doc labeled the two match
+fields "weapon/type" — SOUNDFX.TXT's own legend and data prove they are
+UnitTypeID and Formation, not weapon.)
+
+**Central finding — the six class-keyed "voice acknowledgment" helpers are
+dead code in the shipped retail build.** `audio_StartSample` (`004af510`)
+guards every call with `0 <= id <= g_SoundDescRowCount`, raw-disasm-verified
+at `004af538`: `cmp edi,[0x516cb0]; jg <bail>`. This is a **row-index bounds
+check** (max 111), not a generic id-validity check. `FUN_00486870` maps unit
+class (`unitClass + mountedFlag*4`, values 0–6) to a per-class id in each of
+six helpers, and every id in that whole family — `0x3e9`–`0x41f`
+(1001–1055) — is provably `>111`. So every `audio_PlaySfx`/`audio_StartSample`
+call from these six functions is silently rejected before it ever touches a
+sample slot:
+
+| base fn | id range | intended action (from call-site context) | caller |
+|---|---|---|---|
+| `audio_PlayUnitSelectVoice` (`004b0850`) | `0x3e9`–`0x3f3` (2 switches: not-dug-in by mounted-adjusted class, dug-in by raw class) | unit selection ack | PC_MAINW `00460550`, PLAYMODE `004b6cd0`/`004b6f00`, drlmove `0045c1e0` |
+| `audio_PlayUnitMoveVoice` (`004b0320`) | `0x3fb`–`0x400` | move order ack | drlmove `0045dc00`, button-bar `004beec0` |
+| `audio_PlayUnitVoice3f4` (`004b0770`) | `0x3f4`–`0x3fa` | Dig-in ("Dig in Unit (%d)") | button-bar `004bf2a0`, `param_2!=0x80` leg |
+| `audio_PlayUnitVoice401` (`004b0400`) | `0x401`–`0x407` | Rest ("Rest Unit (%d)") | button-bar `004bf2a0`, `param_2==0x80` leg |
+| `audio_PlayUnitVoice408` (`004b04e0`) | `0x408`–`0x40e` | unit-box click ack, not-dug-in leg | PC_UNIT1 `0047b6f0` |
+| `audio_PlayUnitVoice40f` (`004b05c0`) | `0x40f`–`0x415` | unit-box click ack, dug-in leg (pairs with 408) | PC_UNIT1 `0047b6f0` |
+| `audio_PlayCombatVoice` (`004b06a0`) | `0x41c`–`0x41f` | combat ack, keyed on raw `unitClass` (`FUN_00486870`'s adjusted return is called but discarded — only its bounds-assert side effect is used) | Combat.c `00421200` — **itself the dead Combat.c engine** (combat.md's Dyntrace 2026-07-11 verdict), so doubly dead |
+
+Note SOUNDFX.TXT's own Action legend has **no "select" code at all** (0–8
+covers Movement…ArtyShellImpact/misc) — selection acknowledgment was never
+wired into the live SOUNDFX-driven system even in design intent.
+
+**The genuinely live substitutes**, which is what Stage 7 Task 6 should
+actually port:
+- **Combat voice**: the live attack wrappers (`0048aba0`/`0048c510`/`0048dee0`)
+  call `audio_PlayUnitSfx(g_AttackingUnitNum, 3, 1)` directly (Action 3,
+  Attack) — this is real, in-range, and works.
+- **Move/charge/digin/rest/rout/formation-change**: the same
+  `audio_PlayUnitSfx(unit, actionCode, loop)` front-end, keyed on SOUNDFX.TXT's
+  real Action codes. No move-voice call site was found this pass (the dead
+  `audio_PlayUnitMoveVoice` appears to be the *only* attempt at a move bark);
+  worth a targeted search in Task 6 before assuming silence is correct.
+- **"No, sir" rejection**: **also a dead-vs-live split**. The reject-bark
+  constant `0x41b` (1051) is passed via `audio_PlaySfx(0x41b,1)` from ~34
+  call sites across 11 non-audio files (every "can't do that" rejection in
+  unit-action/move/formation/rest/dig-in/message-box flows) — also dead
+  (`0x41b > 111`). The **actually-audible** reject/feedback sound is a
+  separate, older direct-row-index mechanism: `audio_PlaySfx(4,1)` (row 4 =
+  `No_sir.wav`; callers: `FUN_00490330`'s "not autoplay" gate, and
+  `ui_WeaponsWndProc`'s weapon-reassignment-rejected cases) and
+  `audio_PlaySfx(3,1)` (row 3 = `Butpress.wav`, button-click feedback, ~9
+  call sites incl. `ui_GeneralsWndProc`). Stage 6's "deferred for lack of a
+  sample id" note is resolved: the sample exists and plays, just not from
+  the order-rejection call sites that look like the obvious source.
+
+**Combat-sound timing** (gameplay.md §2's "sound first" pin, confirmed):
+in `FUN_0048aba0` the sequence is `combat_DrlDoCombatRule(1,...)` →
+`FUN_00490290()` → `audio_PlayUnitSfx(g_AttackingUnitNum,3,1)` →
+`combat_DrlDoCombatRule(2,...)` → casualty/firepower loops → the first
+`video_QueueCombatClip(...)` call. Sound genuinely fires before any combat
+math or clip selection runs, at every one of the three structurally-identical
+live wrapper functions (`0048aba0`/`0048c510`/`0048dee0`; `0048e740` queues
+clips but has no `audio_PlayUnitSfx` call in this pass's read — worth a
+second look in Task 6).
 
 ## Video (Dg_smack.c, Smackw32.dll `Smack*`)
 
@@ -215,9 +302,15 @@ for edge clipping, not a hotspot offset — every shape anchors at (0,0).
 
 ## Open questions
 
-- Exact semantics of the four unresolved unit-voice id bases
-  (`0x3f4/0x401/0x408/0x40f`) — needs sound-descriptor spreadsheet data or
-  runtime tracing.
+- **RESOLVED (Stage 7 Task 5)**: the six class-keyed unit-voice id bases
+  (`0x3e9`/`0x3fb`/`0x3f4`/`0x401`/`0x408`/`0x40f` + combat `0x41c`) are all
+  dead code — their ids exceed `g_SoundDescRowCount` (111), so
+  `audio_StartSample`'s own bounds guard silently rejects every call. See the
+  "SOUNDFX.TXT semantics" section above for the per-base action table, the
+  live substitute mechanism (`audio_PlayUnitSfx` + direct row indices 3/4),
+  and the raw-disasm citation.
+- No move-voice live call site was found this pass (see above) — worth a
+  second look before Stage 7 Task 6 assumes move orders are silently voiced.
 - Whether the `AIL_*sequence*` (MIDI) path is ever reached (no sequence-load
   call found; handle `004fbae8` origin unknown).
 - The command-letter vocabulary of `input_ProcessCommandQueue`'s dispatch:
