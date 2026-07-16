@@ -211,18 +211,30 @@ review)**: the click-area feedback helper `FUN_00485090` gates the
 click EXCEPT literal click-code `0x357`. `ui_ButtonBar1WndProc`
 (`004bad20`) is the caller that supplies `param_6`; its own three-way
 `input_HitTestClickAreas` dispatch (`004bad20.c`) resolves the ButtonBar1
-trio's click codes: `0x355` = Dig In (that branch mutates
-`g_UnitDataTable[...].dugInFlags` directly, `:294-298` — the dig-in toggle
-itself), `0x356` = Rest (that branch compares the unit's own supply against
-a `WEAPON.TXT`-cost threshold, `:145-149`/`:280-284` — the resupply-ladder
-shape), `0x357` = Change Formation (that branch runs a legality check then
-builds a formation command, `:195`/`:204`) — independently corroborated by
-menu.md:158's own code mapping. Net: the original STACKS Butpress + the
-action's own unit-voice for Dig-In (0x355) and Rest (0x356); only
-Formation's click (0x357) is silent, relying on its own FormationChange
-voice as the click's sole feedback. End Turn/Undo/Command-Tent/Menu-toggle
-carry no click-code from this family at all, so they fall under the same
-"not 0x357" default and play Butpress too.
+trio's click codes: `0x355` = Dig In, `0x356` = Rest, `0x357` = Change
+Formation — independently corroborated by menu.md:158's own code mapping.
+`0x355`'s own LIVE-gameplay sub-path (`:239-289`, gated `g_EditorMode==0`)
+is where the two `FUN_00485090` calls for this button actually live
+(`:248` class-2 case, `:278` else case) — it builds and submits a queued
+command (`input_SubmitCommand`) rather than mutating state directly,
+matching `input_ApplyDigInCommand`'s (`0044cda0`) own already-pinned
+command-queue mechanism above. (A SEPARATE `g_EditorMode!=0` sub-path,
+`:291-301`, toggles `g_UnitDataTable[...].dugInFlags` directly — real
+corroboration that `0x355` is Dig-In, but it's the scenario EDITOR's own
+simplified bypass, mutually exclusive with the live-gameplay sub-path
+above and reached by NEITHER of `0x355`'s two `FUN_00485090` calls; not
+itself Butpress evidence.) `0x356`'s branch (`:127-180`) compares the
+unit's own supply against a `WEAPON.TXT`-cost threshold at `:145-149` (the
+resupply-ladder shape); the SAME comparison idiom recurs at `:280-284`
+inside `0x355`'s own else sub-case — a shared pattern between the two
+handlers, not evidence unique to Rest. `0x357`'s branch (`:181-227`) runs
+a legality check (`:195`) then builds a formation command (`:204`). Net:
+the original STACKS Butpress + the action's own unit-voice for Dig-In
+(0x355) and Rest (0x356); only Formation's click (0x357) is silent,
+relying on its own FormationChange voice as the click's sole feedback. End
+Turn/Undo/Command-Tent/Menu-toggle carry no click-code from this family at
+all, so they fall under the same "not 0x357" default and play Butpress
+too.
 
 **Combat-sound timing** (gameplay.md §2's sound-plays-first pin, confirmed):
 in `FUN_0048aba0` the sequence is `combat_DrlDoCombatRule(1,...)` →
