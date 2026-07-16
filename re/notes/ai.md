@@ -482,20 +482,342 @@ setting defaults** — with `aiprefs.txt` missing, the attack threshold and all
 three change chances are 0. Stage 6/7 fidelity note: a byte-exact port must
 reproduce this missing-file behavior rather than baking the shipped values in.
 
+## Planner decisions (Stage 7 Task 12)
+
+Opens the DRL planner twin (drlaibrn.c) that Task 11 deliberately left
+opaque. Ghidra/notes-only pass — no engine code. Fidelity rule applied
+throughout: exact where readable, bounded dig then flag on genuine walls.
+
+### DRL planner skeleton: `ai_DrlSetupTurnOrders` (004a6e70) mapped
+
+Six real steps (not the local path's four — this is a separate sequence,
+own addresses):
+
+1. `FUN_004756c0` — gate: `DAT_005e069c==0` (the main-loop quit flag,
+   already pinned skeleton.md/state.md — nothing AI-specific) AND
+   `g_AiAutoPlay!=0`; returns early otherwise.
+2. `FUN_00434b70(0x1ec)` — a resource-string-cache lookup (status-bar
+   text, the same family as the per-tick AI status text at slot `0x1ee`
+   this lane already knew about) — not decision logic.
+3. `ai_DrlResetGroupTable` (004a7610) — re-aims `g_AiGroupTable`
+   (`DAT_005df2c0`) at this turn's active side's table and resets it —
+   see "Group table" below.
+4. `ai_DrlPlanGroupOrders` (004a7660) — strategy calc, group formation,
+   and per-group order assignment — see "Group formation" and "Strategy
+   → group order propagation" below.
+5. `ai_DrlDumpOrderStats` — stats, unopened (unchanged from before this
+   pass).
+6. `ai_DrlEmitGroupOrders` (004a7bb0) — walks every active group and
+   emits the actual per-unit `Cwg2AiOrderRec`s via `ai_DrlAppendOrder`
+   (004a8580) — **the per-decision arithmetic**, see below.
+7. `ai_DrlTraceAllOrders` (00477b60) — trace-dumps every built order
+   (`ai_TraceOrder(0x46, ...)`), debug-only.
+
+Group 0 is a deliberate placeholder: `ai_DrlResetGroupTable` seeds it
+active (`+0x4=1`) with a phase-0 default action of `1`, and action `1` is
+confirmed a no-op on both sides of the executor — `ai_DrlExecuteOrder`'s
+switch declares no case for it (falls to `default: return;`), and
+`ai_DrlProcessOrderMessage`'s own switch has an explicit `case 0x1: break;`
+(00476e60.c). It is never cleared by the per-turn reset loop (which only
+zeroes groups 1–49's `+0x24`), and stays a no-op bucket until
+`ai_AssignGroupOrders` overwrites it.
+
+### Group table: `g_AiGroupTable` (`DAT_005df2c0`)
+
+Two fixed 50-record (`MAX_AI_GROUPS`=0x32) tables exist, one per side
+(`&DAT_005de3d0` side 0, `&DAT_005df2d0` otherwise); the pointer is
+re-aimed each turn, not copied. Stride 0x4c. Fields pinned this pass (see
+also `globals.d/ai.tsv`'s `g_AiGroupTable` row):
+
+| offset | field | evidence |
+|---|---|---|
+| `+0x04` | active | nonzero = group has members; read throughout |
+| `+0x0c` | objective/target hex | written by `ai_AssignGroupOrders`/`ai_AssignDefensiveGroupOrder`/`FUN_0043b8b0`'s combat-line pick (`FUN_00435120`); consumed as a `targetHex` source by several `ai_DrlEmitGroupOrders` arms |
+| `+0x14` | objective/target hex (synced copy) | `FUN_0043b8b0`/`ai_AssignDefensiveGroupOrder` copy `+0xc` here whenever they recompute it; the two track together, not independently observed to diverge |
+| `+0x20` | posture/class code | set once at group formation (`ai_DrlFormGroups`, below) from five terrain/composition predicates; consumed by `ai_DrlEmitGroupOrders`'s and `ai_AssignDefensiveGroupOrder`'s posture switches |
+| `+0x24` | per-turn accumulator | zeroed for groups 1–49 at reset; not otherwise traced this pass |
+| `+0x28` | current order code | the dynamic per-turn "what is this group doing" value — enum below; doubles as `ai_DrlEmitGroupOrders`'s phase-0 default action selector |
+| `+0x2c` | phase-1 default action selector | same role as `+0x28`, one phase later; not independently observed written outside `ai_DrlFormGroups`'s `99999` init |
+| `+0x30`/`+0x34` | phase-0 unit-list count/pointer | pointer targets a 0x8c-byte (35×uint32) buffer of unit indices, allocated per-group by `ai_DrlFormGroups` (`FUN_004df330(0x8c,1)`) |
+| `+0x38`/`+0x3c` | phase-1 unit-list count/pointer | same shape, second buffer |
+| `+0x40`/`+0x44` | phase-2 unit-list count/pointer | same shape, third buffer; `ai_DrlEmitGroupOrders`'s phase-2 pass hardcodes its action selector to `6` rather than reading a `+0x2c`-equivalent |
+
+**Posture code (`+0x20`), fully enumerated via `ai_DrlFormGroups`'s
+formation predicates:** default `0x7d2` (2002) at creation; overridden
+(checked in this order, later wins, no early exit) by `FUN_004a7180`→`0x7d5`,
+`FUN_004a7200`→`0x7d6`, `FUN_004a7260`→`0x7d4`, `FUN_004a73a0`→`0x7d7`,
+`FUN_004a7300`→`0x7d8`. None of these five predicates' interiors were
+opened this pass (bounded — flagged below). `0x7d1`/`0x7d3` are never
+written by this function, so they originate elsewhere: `0x7d3` is read as
+a transient "prioritize me" marker by `ai_DrlEmitGroupOrders`'s own
+group-ordering pass (below), but no write site for it was found this
+pass — a residual gap.
+
+**Order code (`+0x28`) enum, assembled from `ai_AssignGroupOrders`,
+`ai_AssignDefensiveGroupOrder`, and `ai_DrlFormGroups`'s init:** `5`=idle/
+no-order (viability-gate failure); `6`=Attack; `8`=Defend; `9`=Defend-and-
+fall-back; `10`=Defend-and-relocate-now (stronger than 9, also re-syncs
+`+0x14` from `+0xc`); `0xd`=Retreat (posture `0x7d7` only); `0xe`=
+Aggressive-attack (escalated-8); `99999`=none/dissolved.
+
+### Group formation: `ai_DrlFormGroups` (0043be70)
+
+Called once per side per turn from `ai_DrlPlanGroupOrders` with the list
+of this side's ungrouped units (built by walking `g_NumUnits`, gating each
+via `FUN_00475930` "is selectable" and `ai_DrlIsUnitGrouped` (004a7b30) —
+the latter linear-scans all 50 groups' three unit-list buffers for a
+match). For each still-empty group slot: allocates the three phase-list
+buffers, then clusters candidates — takes the first unclaimed unit,
+computes a classification key via `FUN_0043c0d0(unit)` (interior not
+opened this pass), claims every other unclaimed candidate sharing that
+same key into this new group's phase-0 list, up to the 35-slot cap. **One
+classification key = one new group.** `FUN_0043c0d0`'s exact field is the
+clearest "smallest approximation" candidate here: until opened, assume it
+reads the same unit-type-class column (`g_UnitTypeTable[...+0x2c]`) used
+pervasively elsewhere in this lane (e.g. `ai_DrlSelfRepositionUnit`'s own
+type switch).
+
+### Strategy → group order propagation
+
+**`ai_AssignGroupOrders` (0043b420) — interiors opened this pass**
+(previously Opaque-boundaries item 3's "not mapped"). Only touches `+0x28`
+(never `+0x20`). Sequence: if the group's current order is 9 or 10, demote
+to 8; a viability gate `FUN_0043b3e0()` (interior unopened) — on failure,
+force `+0x28=5` and return (this pins "5" as the idle/no-order code). Then
+an attrition read (`FUN_00435bb0`, unopened) and a reachability count
+(`FUN_00438370()`, same function `ai_DrlEmitGroupOrders`'s per-unit gate
+calls with different arguments — see below) feed two escalation checks:
+order `0xe` ("aggressively attacking") can be cancelled back to `99999`
+(NAI_GLOBAL_NONE) if a float threshold (`FUN_00434fb0` vs `_DAT_004ea180`)
+is exceeded and the reachability count is `>4`, logging "AI group %d (%s)
+is no longer attacking because it engaged"; order `8` ("defending") can be
+promoted to `0xe` if `rand()%100 < FUN_00475250()`-derived percentage and
+the same count is `<6`, logging "AI group %d (%s) is attacking because
+it's been sitting around too long" (both leaked strings, verbatim from
+`strings.txt`, `0043b420`-attributed). The main order-selection block
+(`FUN_0043b840`, unopened — described here only via its two observed
+outcomes) either finds no HQ (`==99999`) and derives a candidate order
+from `g_AiGlobalStrategy[side]` (`0`→`6` Attack baseline, refined via a
+turn-count-derived value in a sub-path whose exact arithmetic is a
+residual gap, flagged below; `1`→`8` Defend), applied immediately if the
+group had no prior order or gated by `rand()%100 < g_AiHqOrderFromGlobalChangeChance`
+otherwise (**confirmed aiprefs consumption site**); or finds an HQ and
+copies the HQ's own `+0x28` down, gated by
+`rand()%100 < g_AiGroupOrderFromHqChangeChance` (**second confirmed
+aiprefs consumption site**) — both gates draw from `rng_RandCrt`/`004df000`
+(CRT stream, consistent with [rng.md](rng.md)). A closing clamp: if the
+group's posture isn't `0x7d5` and a reachability count (`FUN_0043bb30`)
+is `<0x32`, forces `+0x28=8` (Defend) regardless of the above — "can't
+project attack far enough, defend instead." Leaked strings confirm
+`+0x28==8` logs "AI group %d (%s) is defending" and `+0x28==6` logs "AI
+group %d (%s) is attacking".
+
+**`ai_AssignDefensiveGroupOrder` (0043bbb0) — interiors opened this pass.**
+Only runs for groups with phase-0 members and `+0x28≠5`. When `+0x28==8`
+(Defend): computes a defensive score (`FUN_00435210`→`+0xc`) and two
+threshold calls (`FUN_00436fc0`, `FUN_00437020`, unopened) comparing the
+staging value against a computed cutoff — if the cutoff wins, escalates
+to `9` (leaked-string logged). A second, independent float comparison
+(`FUN_00434fb0`/`FUN_00434e10`/`FUN_00434db0`, unopened) OR a low
+reachability count (`FUN_0043bb30<0x32`) escalates further to `10`,
+recomputing `+0xc` via `FUN_00434d10` and syncing `+0x14`. Independently:
+if posture `==0x7d7`, forces `+0x28=0xd` (Retreat) and picks a fallback
+objective hex via `ai_DrlFindOwnedObjectiveHex` (0043ba70, opened this
+pass, below), falling back to `ai_DrlFindBestReachableHex` (0043b910,
+also opened) if the first returns no candidate — either result written to
+both `+0xc` and `+0x14`. If posture `==0x7d8`, calls `FUN_004375f0`
+(unopened) and, if the `0x7d7` branch already found a fallback hex,
+reuses it for `+0xc`/`+0x14` too.
+
+### Task 11's inherited `ai_DrlSelfRepositionUnit` helpers — opened this pass
+
+- **`ai_DrlFindOwnedObjectiveHex` (0043ba70, type-`0xb` helper).**
+  Full-board scan (`g_MapInfo`×`DAT_00518634` grid) of a per-side
+  ownership/objective marker array at `g_MapHexGrid[0].unk_0x98 + side*4`
+  (stride 0xa8); returns the first hex that is both marked AND reachable
+  (`FUN_00415680(col,row,unit,0,0)`) AND has a positive value at a nearby
+  field (marker `-0x58`) — first-match, row-major scan order, not a
+  best-of-all search. Returns `99999` if nothing matches. Reads as "find
+  the nearest reachable friendly-owned objective hex"; the `-0x58`
+  field's exact meaning (priority? VP value?) wasn't traced.
+- **`ai_DrlFindBestReachableHex` (0043b910, type-`0xc` helper).** For
+  every hex the unit's own move range reaches
+  (`state_RecomputeMoveRange(unit,0,200,0,0)` — a large 200-point cap),
+  temporarily relocates the unit there (`g_UnitDataTable[unit].currentHex`
+  write, restored at the end), scores the hex via `FUN_00438030`
+  (interior unopened — produces a comparable scalar), and keeps the
+  best-scoring one. A genuine best-of-all search, distinct from
+  `ai_DrlFindOwnedObjectiveHex`'s cheaper first-match scan.
+- **`FUN_00434d70` (type-5 helper, Task 11 already flagged its existence).**
+  Confirmed as an iterative single-step directional walk: calls
+  `FUN_004747e0(hex, direction)` up to N times (N = its own third
+  parameter), stopping early if a step returns `99999` or `-1`. Consistent
+  with Task 11's "steps toward `g_ComboAttackerHex`" framing; this pass
+  adds that it's a bounded step-count walk with early-exit on invalid
+  steps, not a full pathfind.
+
+### Case-5 (Rest) interiors — opened this pass, closing Task 11's item (c)
+
+- **`FUN_004bb500` (eligibility gate, PC_BBAR1.C — ui.tsv, not this
+  lane's module, cross-referenced here).** Rejects (returns 0) if a
+  selection-state precheck `FUN_004bb690` fails, if a global mode flag
+  `DAT_004ffa08` is set, or if the unit's own dug-in-status field
+  (`unk_0x9c+0x10`, the SAME field the executor's action-4/Dig-In gate
+  already reads — Task 11's Executor-arms table) reads `2` (already dug
+  in — can't Rest while dug in). Otherwise computes
+  `state_BuildTerrainEffects` at the unit's *placement* hex (not current
+  hex) and rejects — with an audio cue (`audio_PlaySfx(0x41b,1)`, only
+  when not in AI auto-play) plus a `FUN_00483e50` message — if the
+  result's `+0x24` field is zero, if `unk_0x9c+4` is zero, or if a
+  unit-type-table lookup keyed off `unk_0x4+0x5c` doesn't match
+  `unk_0x9c+4`. Reads as a multi-condition "can this unit resupply/rest
+  here" gate (terrain eligibility + a per-unit-type resource/depot-type
+  match); `unk_0x9c+4`/`unk_0x4+0x5c`'s exact semantics not traced beyond
+  this.
+- **`FUN_0044c330` (command builder, unitsel.c — av.tsv, cross-referenced
+  here).** Builds a fixed 25-dword command record tagged `'R'` (0x52) at
+  offset 0 — one of the already-known reseed-triggering command-queue
+  letter tags ([rng.md](rng.md)'s A/B/C/D/G/M/R/Y list) — with a
+  `GetTickCount()` timestamp at `+8` (the standard per-command CRT-stream
+  reseed value) and a sub-type byte at `+3` (2, or 0 if its own last
+  parameter is zero) alongside three caller-supplied dwords. Confirms
+  this arm participates in the ordinary command-queue reseed discipline;
+  a template-fill, not a decision — no further interior to open.
+
+### `ai_DrlEmitGroupOrders` (004a7bb0) — the per-unit order-emission core
+
+Objdump-verified against `gamefiles/WIN95/Cwg2.exe` throughout (dropped-
+args hazard: Ghidra's `param_1..param_8` are stack-layout noise — the
+function takes no real incoming arguments; its "params" are local scratch
+slots reused across the body, including the fake `unaff_retaddr` name for
+what is actually a per-phase unit-list *count*).
+
+**Structure:**
+
+1. Builds a priority-ordered worklist of this side's active groups: every
+   active group whose posture is currently `0x7d3` first, then every
+   other active group — ascending group-index within each bucket.
+2. For each group, iterates 3 phases (matching the three unit-list
+   buffers). Phase 0/1 start their decision value from the group's
+   `+0x28`/`+0x2c` selector; phase 2 is hardcoded to `6`. Unless the
+   group's `+0x28==5` (idle), the value is overridden by a switch on
+   posture: `0x7d3`→`6` only if the phase's unit-list count is positive
+   (else left at the phase default); `0x7d4`→`0xc`; `0x7d5` or `0x7d8`→
+   `0xb`; `0x7d7`→`0xd`. Independent of posture, two further overrides can
+   force the value to `5` (Rest): a per-turn resupply-schedule table
+   lookup (`&DAT_007d0d20 + g_TurnScheduleIndex*0x14`, table/index not
+   otherwise traced this pass) whose value `==1` forces `5` outright, or
+   whose value is `2` or `3` triggers a conditional block — if
+   `g_AiGlobalStrategy[side]==1` (Attack) it also forces `5`; else
+   (Defend/none) it forces `5` only when the current turn isn't the
+   scenario's last turn (`ui_ComputeTotalTurns()` vs `g_CurrentTurn`) AND
+   a **hardcoded, non-aiprefs** `rand()%100 < 20` gate hits (CRT stream,
+   `004df000`) — roughly a 1-in-5 chance per eligible pass, distinct from
+   and additional to the three aiprefs change-chance knobs.
+3. The final decision value (1–0xd) selects one of 13 arms, each iterating
+   every unit index in the phase's list and calling `ai_DrlAppendOrder`
+   (004a8580) once per unit. Argument mapping objdump-verified against
+   the confirmed 7-param signature (unit→`+0x0`, two opaque dwords→
+   `+0x8`/`+0xc`, aux→`+0x10`, action→`+0x4`, targetHex→`+0x14`,
+   groupIndex→`+0x20`):
+
+| value | action queued | targetHex | aux (`+0x10`) | notes |
+|---|---|---|---|---|
+| `1` | **1** (confirmed no-op, both switches — see "planner skeleton" above) | `0x1f9` (505, unused sentinel) | unit's own `g_UnitDataTable+0x8c` | group 0's pre-seeded placeholder default |
+| `2` | gate `FUN_004a8660(unit)` (below): true→`4` (Dig-In, target=`-1`); false→**2** (Move to Combat Line), target=`0x1f9` (irrelevant — `ai_DrlBuildCombatLine` recomputes the real staging hex from `groupIndex`) | see notes | unit's `+0x8c` | |
+| `3` | same gate: true→`4`; false→**0x4b** (Attack variant), target=group's own `+0xc` | | unit's `+0x8c` | |
+| `4` | unconditional **4** (Dig-In), target=`-1`, for every unit — no gate | | unit's `+0x8c` | |
+| `5` | same gate: true→`4`; false→**5** (Rest), target=`-1` | | unit's `+0x8c` | |
+| `6` (and the posture-driven `0x7d3` synonym above) | redirect: `FUN_00437e60` (scorer: args include group's `+0xc`, first unit in list) computes a value, then `FUN_00437250` re-queues — Task 11 independently confirmed `FUN_00437250` re-queues action **6** from the `FUN_00436230` sub-handler tree; same callee, shared plumbing | | | |
+| `7` | same gate: true→`4`; false→**0x4c** (Move-Adjacent), target=group's own `+0x14` | | unit's `+0x8c` | |
+| `8` | redirect: `FUN_00437bb0` (scorer) → `FUN_00436750` (Task 11: re-queues action **9**, literal `0` selecting a sub-variant) | | | |
+| `9` | `FUN_00436540(unit)` computes a per-unit targetHex directly, then unconditional **0xa** (10) for every unit — resolves Task 11's open "action 10 not found queued" question: the DRL *planner* queues it here | `FUN_00436540(unit)`'s return | unit's `+0x8c` | funnels through the SAME attack-submission landing as action 3 in `ai_DrlProcessOrderMessage` (its switch's case `3`/`9`/`0xa`/`0x4c` share one label) |
+| `10` | redirect: `FUN_00437bb0` → `FUN_00436750` (action 9), literal `1` instead of `0` — sibling of value 8's redirect | | | |
+| `0xb` | if posture`==0x7d5`: direct, per-unit `FUN_00434bd0(unit)` computes targetHex, then **3** (Attack) unconditionally; else: redirect `FUN_00437bb0`→`FUN_00436750` (action 9), matching value 8/10's shape | | unit's `+0x8c` (direct branch only) | |
+| `0xc` | nested: `FUN_00437520` gate; if `<1`: second gate `FUN_00437e60`; if its output `>0`: redirect `FUN_00437e60`-computed→`FUN_00437250` (action 6); else: direct per-unit **6**, target computed once per phase by `FUN_00435c80(groupIndex)`; if `FUN_00437520`'s gate `>=1`: redirect `FUN_00436610` (Task 11: re-queues action **3**) | | unit's `+0x8c` (direct branch) | the deepest-nested case; three of its four branches reuse the same redirect helpers as cases 8/10/0xb |
+| `0xd` | unconditional **3** (Attack), target=group's own `+0xc`, for every unit — no gate | | unit's `+0x8c` | |
+
+The six redirect callees (`FUN_00437e60`, `FUN_00437250`, `FUN_00437bb0`,
+`FUN_00436750`, `FUN_00436610`, `FUN_00437520`) are, per Task 11's own
+callgraph read, the same functions (or feed directly into the same tree)
+already flagged as `FUN_00436230`'s unit-type-keyed redirect plumbing for
+executor actions 6/7/9/10. **This pass's finding: the planner calls three
+of them (`00437250`, `00436750`, `00436610`) DIRECTLY too**, not only via
+the executor's redirect gate — the planner and the executor's 6/7/9/10
+redirect converge on one small set of "build+requeue by type" helpers.
+Their interiors (the actual unit-type-keyed re-queue decisions) remain
+Task 11/12's flagged wall, not reopened this pass. **Smallest
+approximation for a first port pass:** treat cases 6/8/10/0xb-else/0xc's
+redirect branches as "Attack via combat line" (alias to case 2's
+`ai_DrlBuildCombatLine` path) until these are opened — every observed
+re-queued action from this tree (3, 6, 9) is combat/positioning-adjacent,
+never Rest or Dig-In.
+
+**`FUN_004a8660` (the recurring "dig-in-instead" gate, cases 2/3/5/7).**
+One line: calls `FUN_00438370(unit, unit.currentHex, 2)` (interior not
+opened) and returns whether it's nonzero. Given every "true" branch
+degrades the group's per-unit order to Dig-In regardless of the group's
+assigned posture, the practical reading is "can this unit not usefully
+act toward its group's objective right now" — the underlying check
+(stacking? adjacency-to-enemy? already-committed?) is unresolved. The
+same `FUN_00438370` is also called (different arguments) from
+`ai_AssignGroupOrders`'s reachability-count computation, above.
+
+**No per-unit attack-target scoring on the DRL planner path.** This
+lane's existing "Handoff to combat" section already established that
+exactly two functions call `combat_FirePowerAttackCalc`, and neither is
+on the `ai_Drl*` path. This pass's read of `ai_DrlEmitGroupOrders`
+confirms why: the DRL planner does not score candidate units or targets
+per-order at all. Unit selection happens once, at group-formation time
+(`ai_DrlFormGroups`'s classification-key clustering); every unit in a
+group's phase list receives the SAME action from the phase's decision
+value, and target hexes come from the group's own cached objective
+(`+0xc`/`+0x14`), from the small set of self-directed hex-choosers above,
+or are irrelevant sentinels overwritten downstream (combat-line staging,
+direct-attack dispatch). **There is no DRL twin of
+`ai_GetAppropriateUnitForOrder` (004883f0)** — the local path's per-order
+unit-scoring step has no counterpart on the live path.
+
+### Residual walls, not chased further this pass (bounded, timeboxed)
+
+- `FUN_0043c0d0` (group-formation classification key), the five posture
+  predicates (`FUN_004a7180`/`004a7200`/`004a7260`/`004a73a0`/`004a7300`),
+  `FUN_00436540`/`FUN_00434bd0` (per-unit targetHex computers for values
+  9/0xb), the six redirect/scorer callees listed above, `FUN_00438370`
+  (the dig-in-instead gate's own interior), and `ai_AssignGroupOrders`/
+  `ai_AssignDefensiveGroupOrder`'s own scoring sub-helpers (`FUN_0043b3e0`,
+  `FUN_00435bb0`, `FUN_00434fb0`, `FUN_00435210`, `FUN_00436fc0`,
+  `FUN_00437020`, `FUN_00434e10`, `FUN_00434db0`, `FUN_0043bb30`,
+  `FUN_00434d10`, `FUN_004375f0`, `FUN_0043b840`) — all pinned by role and
+  call-site arguments this pass, none opened further.
+- pattern.c/pattsupp.c were **not reached** from any call site actually
+  traced this pass — a bounded negative result, not a wall: nothing in
+  the traced planner call tree (steps 1–7 above, both `ai_AssignGroupOrders`
+  functions, `ai_DrlFormGroups`, `ai_DrlEmitGroupOrders`, and the
+  `ai_DrlSelfRepositionUnit`/case-5 helpers) touches that address range.
+- Local-path planner internals `00487720`/`00487300`/`00487770`/
+  `00487070` (Aibrain.c) remain untouched — this pass's scope was the DRL
+  twin only, per the already-established primary-path finding (the
+  `ai_Drl*` family is what runs in ordinary single-player play).
+
 ## Module / cluster structure
 
 Eight source modules make up the reachable AI cluster (placed by `__FILE__`
-asserts and leaked strings); ~277 functions total, 44 named:
+asserts and leaked strings); ~277 functions total, 52 named (Stage 7
+Task 12 named 8 more: `ai_DrlFindBestReachableHex`, `ai_DrlFindOwnedObjectiveHex`,
+`ai_DrlFormGroups` in newai.c; `ai_DrlTraceAllOrders` in drlai.c;
+`ai_DrlResetGroupTable`, `ai_DrlPlanGroupOrders`, `ai_DrlIsUnitGrouped`,
+`ai_DrlEmitGroupOrders` in drlaibrn.c):
 
 | module | span | fns | named | role |
 |---|---|---|---|---|
 | pattern.c | `0040c920`–`004128b0` | 42 | 0 | pattern/board analysis — **fully opaque** (below) |
-| newai.c | `00435660`–`0043c6d0` | 78 | 9 | global strategy + group orders + aiprefs |
-| drlai.c | `00475740`–`00478560` | 24 | 11 | DRL twin of the Ai.c executor |
+| newai.c | `00435660`–`0043c6d0` | 78 | 12 | global strategy + group orders + aiprefs |
+| drlai.c | `00475740`–`00478560` | 24 | 12 | DRL twin of the Ai.c executor |
 | AUTOMOVE.C | `004820f0`–`004835d0` | 14 | 3 | unit auto-move pathing (move area, move steps) |
 | Aibrain.c | `00486fb0`–`0048a110` | 45 | 9 | per-turn planner, groups, unit-for-order picking |
 | pattsupp.c | `00499d50`–`0049a3d0` | 7 | 0 | pattern.c support — opaque |
-| drlaibrn.c | `004a6e70`–`004aa610` | 32 | 3 | DRL twin of the Aibrain.c planner (3 rows reclaimed by Task 18 — see campaign.md) |
+| drlaibrn.c | `004a6e70`–`004aa610` | 32 | 7 | DRL twin of the Aibrain.c planner (3 rows reclaimed by Task 18 — see campaign.md); planner skeleton + group formation + order emission mapped, Stage 7 Task 12 |
 | Ai.c | `004c0a10`–`004c4bb0` | 32 | 18 | order queue executor, tracing, combat-line build |
 
 AUTOMOVE.C's named trio — `ai_AutoMoveFindPath` (004821e0),
@@ -563,14 +885,33 @@ work Stage 7 must budget for:
    (the module name is from the clusters.md source-path map). Naming anything
    here requires reading the arithmetic cold. **Opaque from here — Stage 7.**
 2. **Planner internals `00487720` / `00487300` / `00487770` / `00487070`
-   (Aibrain.c).** The four-step sequence ai_SetupTurnOrders runs to actually
-   fill the order queue. Their outputs (orders appended, groups formed) are
-   visible; their decision logic is not. **Opaque from here — Stage 7.**
+   (Aibrain.c) — LOCAL-PATH ONLY, still opaque.** The four-step sequence
+   `ai_SetupTurnOrders` runs to actually fill the order queue on the local
+   (non-DRL) path. Their outputs (orders appended, groups formed) are
+   visible; their decision logic is not. **Opaque from here — Stage 7**
+   (unchanged; this item was never about the DRL twin). **The DRL twin's
+   equivalent six-step sequence (`ai_DrlSetupTurnOrders`, 004a6e70) IS now
+   mapped** — see "Planner decisions" above. Since the local path is only
+   reached when `g_ScenarioLoaded==0` (not during a real battle — see
+   "Handoff to combat" below), this item is now low-priority: Task 13's
+   port targets the DRL twin.
 3. **`ai_AssignGroupOrders` (0043b420) / `ai_UpdateSupportGroups` (00488df0)
-   interiors.** The entry conditions and leaked order-change strings are
-   mapped; the scoring heuristics inside (what makes a group flip order, when
-   an artillery support group forms) are not. `ai_UpdateSupportGroups`'s only
-   leaked string is the dissolution message. **Opaque from here — Stage 7.**
+   interiors — PARTIALLY ANSWERED (Stage 7 Task 12).**
+   `ai_AssignGroupOrders`'s own interior, plus its sibling
+   `ai_AssignDefensiveGroupOrder` (0043bbb0), are now mapped — order-code
+   enum, aiprefs consumption sites, the Retreat/fallback-hex machinery —
+   see "Strategy → group order propagation" above. Several of their own
+   sub-helpers (`FUN_0043b3e0`, `FUN_00435bb0`, `FUN_00434fb0`,
+   `FUN_00435210`, `FUN_00436fc0`, `FUN_00437020`, `FUN_00434e10`,
+   `FUN_00434db0`, `FUN_0043bb30`, `FUN_00434d10`, `FUN_004375f0`,
+   `FUN_0043b840`) remain unopened — pinned by role/call-site only, see
+   the "Residual walls" list above. **`ai_UpdateSupportGroups` (00488df0)
+   is UNCHANGED — not touched this pass** (it's an Aibrain.c/local-path
+   function, not on the traced DRL call tree); the entry conditions and
+   leaked order-change strings are mapped, but the scoring heuristics
+   inside (what makes a group flip order, when an artillery support group
+   forms) are not — its only leaked string is the dissolution message.
+   **Opaque from here — Stage 7.**
 4. **Order action-code semantics — PARTIALLY ANSWERED (Stage 7 Task 11
    executor-arm read, fix round).** Codes 2, 3, 4, 5/0x47/0x48, 0x4b, 0x4c,
    and 0x49 are labeled with a meaning and a port lane — see "Executor
@@ -590,25 +931,35 @@ work Stage 7 must budget for:
    can safely alias them). The order-record's field census is resolved —
    see "Order-record fields" above, including a correction to a previously
    wrong `unitNum` offset.
-5. **drlaibrn.c (32 fns, 2 named; 3 rows reclaimed by Task 18 — see campaign.md).** The DRL planner twin is placed but
-   essentially unread; assume it mirrors Aibrain.c only loosely until proven.
-   **ANSWERED (Stage 6 Task 4.6 dyntrace, 2026-07-11) — the primary-path
-   question this item raised is resolved: yes, `g_ScenarioLoaded` IS set in
-   ordinary single-player play (before the player ever reaches the
-   turn-order UI), so this under-read twin (plus drlai.c) IS the code that
-   actually runs** — see combat.md's "Dyntrace 2026-07-11" section for the
-   full dispatch trace (traced via `ai_ProcessTurn`'s own gate and
-   `ai_DrlProcessOrderMessage`'s call into `input_HandleAttackClick`, the
-   same entry human clicks use). **The EXECUTOR half is now also mapped**
-   (Stage 7 Task 11: drlai.c's executor arms, the order-record fields, the
-   `ai_DrlProcessOrderMessage` funnel, half-turn pacing, and the
-   `g_AiAutoPlay` seat encoding — see the sections above). **Still open,
-   unchanged**: the DRL **planner's** own DECISION heuristics (drlaibrn.c's
-   32 functions, mostly unread, plus Aibrain.c's four planner-internals
-   functions in item 2 above) — Task 12's job, deliberately not opened by
-   this pass (e.g. `FUN_00436230`'s unit-type-mismatch order-redirect logic
-   dispatches into a dozen further-opaque `FUN_00439xxx`/`FUN_0043axxx`
-   sub-handlers that were left unread as exactly this boundary).
+5. **drlaibrn.c (32 fns, 7 named; 3 rows reclaimed by Task 18 — see
+   campaign.md) — SUBSTANTIALLY OPENED (Stage 7 Task 12).** Previously:
+   the DRL planner twin was placed but essentially unread. The primary-
+   path question (does this twin actually run in ordinary single-player
+   play) was already answered yes (Stage 6 Task 4.6 dyntrace — see
+   combat.md's "Dyntrace 2026-07-11" section), and the EXECUTOR half was
+   mapped by Stage 7 Task 11 (drlai.c's executor arms, the order-record
+   fields, the `ai_DrlProcessOrderMessage` funnel, half-turn pacing, the
+   `g_AiAutoPlay` seat encoding — see the sections above). **This pass
+   maps the PLANNER half too**: `ai_DrlSetupTurnOrders`'s full six-step
+   sequence, the per-side group table (`g_AiGroupTable`/`DAT_005df2c0`)
+   record layout including both its posture and order-code enums, group
+   formation (`ai_DrlFormGroups`), strategy-to-group-order propagation
+   (`ai_AssignGroupOrders`/`ai_AssignDefensiveGroupOrder` interiors), and
+   the per-unit order-emission core (`ai_DrlEmitGroupOrders`, 004a7bb0 —
+   Task 11's previously-flagged 11th `ai_DrlAppendOrder` caller) with its
+   full 13-arm decision-value table, objdump-verified — see "Planner
+   decisions" above. **Genuinely still open**: `FUN_00436230`'s own
+   unit-type-keyed sub-handler tree for actions 6/7/9/10 (~10
+   `FUN_00439xxx`/`FUN_0043axxx` functions, Task 11's boundary, not
+   reopened this pass — though this pass found that three of its members
+   are ALSO called directly by the planner, not only reached via that
+   redirect, see "Planner decisions" above); the five group-posture
+   predicates, the group-formation classification key, and the handful of
+   scoring sub-helpers inside both `ai_Assign*GroupOrders` functions —
+   all listed in "Residual walls" above, all pinned by role/args, none
+   opened further. Aibrain.c's four local-path planner-internals
+   functions (item 2 above) remain untouched — out of this pass's DRL-only
+   scope.
 6. **newai.c un-named middle (~70 fns).** Between the strategy functions sit
    group-geometry/evaluation helpers with few strings; tag-only.
 
