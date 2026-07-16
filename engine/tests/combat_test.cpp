@@ -919,3 +919,261 @@ TEST_CASE("resolveAttack auto-changes a march-formation melee infantry to LINE b
     CHECK(st.units[0].mp == 0);
     CHECK(st.units[1].men < st.units[1].origMen);  // and the attack still landed casualties
 }
+
+// ---------------------------------------------------------------------------
+// Stage 7 Task 9: AttackResult's new presentation fields (dispatch/indices/
+// hex snapshots/outcome kinds) -- the facts rules/presentation.h's
+// buildCombatPresentation needs, populated from state resolveAttack already
+// touches. Every CHECK below is a mutation tooth: blanking the field under
+// test (leaving it at its struct default) fails the assertion.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("resolveAttack: presentation dispatch matches the attacker's own weapon range class "
+          "[RE presentation.h CombatDispatch citation]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    auto runWithWeapon = [&](int weaponId) {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, 0, 0, 9001, 5, 100, 100), makeUnit(2000, 1, 1, 0, 9002, 5, 100, 100)}, unitTypes,
+            weapons);
+        set.roster.units[0].weaponId = weaponId;
+        set.roster.units[1].weaponId = weaponId;
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].supply = 8;
+        st.units[1].supply = 8;
+        FixedRng rng(40);
+        return resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    };
+
+    // weapon 501: Range=0 (melee), no prior attackedFromDir log -> kMelee.
+    const AttackResult melee = runWithWeapon(501);
+    REQUIRE(melee.ok);
+    CHECK_FALSE(melee.rearAttack);
+    CHECK(melee.dispatch == CombatDispatch::kMelee);
+
+    // weapon 502: Range=1 -> kShortNoReturn.
+    const AttackResult shortRange = runWithWeapon(502);
+    REQUIRE(shortRange.ok);
+    CHECK(shortRange.dispatch == CombatDispatch::kShortNoReturn);
+
+    // weapon 505: Range=5 -> kRangedMutual.
+    const AttackResult ranged = runWithWeapon(505);
+    REQUIRE(ranged.ok);
+    CHECK(ranged.dispatch == CombatDispatch::kRangedMutual);
+}
+
+TEST_CASE("resolveAttack: presentation dispatch is kRearAttack when checkRearAttack fires "
+          "(melee + rearAttack==true) [RE presentation.h CombatDispatch citation]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, 100, 100), makeUnit(2000, 1, 1, 0, 9002, 5, 100, 100)}, unitTypes,
+        weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;  // melee
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[1].supply = 8;
+    // Pre-mark the OPPOSITE direction into the defender's own log (checkRearAttack's
+    // own citation) -- same mechanism checkRearAttack's own dedicated test uses --
+    // so this attack registers as a rear attack.
+    st.units[1].attackedFromDir.fill(true);
+
+    FixedRng rng(40);
+    const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    REQUIRE(r.ok);
+    REQUIRE(r.rearAttack);
+    CHECK(r.dispatch == CombatDispatch::kRearAttack);
+}
+
+TEST_CASE("resolveAttack: presentation indices/hex snapshots echo attacker/primary-defender "
+          "and their pre-combat hexes [RE combat.h AttackResult citation]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hex=*/0, 0, 9001, 5, 100, 100), makeUnit(2000, 1, /*hex=*/1, 0, 9002, 5, 100, 100)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 502;  // Range=1 -- no return-fire round, keeps this focused
+    set.roster.units[1].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+
+    FixedRng rng(40);
+    const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx,
+                                         transFx, tileInfo, map, rng, nullptr);
+    REQUIRE(r.ok);
+    CHECK(r.attackerIdx == 0);
+    CHECK(r.defenderIdx == 1);
+    CHECK(r.attackerHexIdAtStart == 0);
+    CHECK(r.defenderHexIdAtStart == 1);
+}
+
+TEST_CASE("resolveAttack: an unresolved (rejected) attack leaves every presentation field at its "
+          "struct default [RE combat.h AttackResult citation]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001), makeUnit(1001, 0, 1, 0, 9002)}, unitTypes, weapons);  // both side 0 -- illegal
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    FixedRng rng(40);
+    const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    REQUIRE_FALSE(r.ok);
+    CHECK(r.dispatch == CombatDispatch::kMelee);  // struct default, never touched
+    CHECK(r.attackerIdx == -1);
+    CHECK(r.defenderIdx == -1);
+    CHECK(r.attackerHexIdAtStart == -1);
+    CHECK(r.defenderHexIdAtStart == -1);
+    CHECK(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
+    CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
+    CHECK(r.defenderRetreatHexId == -1);
+}
+
+TEST_CASE("resolveAttack: defenderOutcomeKind/defenderRetreatHexId populate on a forced retreat "
+          "[RE combat.h AttackResult::defenderOutcomeKind citation]") {
+    // Shape borrowed from the F2 regression guard above (a weak melee defender
+    // with default org stats routs via retreatCheck's low-org-stat gate;
+    // blockers force it to the one lateral hex still in melee reach).
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(4, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/200, /*origMen=*/200),
+         makeUnit(2000, 1, /*hex*/102, 0, 9002, 5, /*men=*/200, /*origMen=*/200),
+         makeUnit(2001, 1, /*hex*/103, 0, 9002, 5, 200, 200),
+         makeUnit(2002, 1, /*hex*/203, 0, 9002, 5, 200, 200),
+         makeUnit(2003, 1, /*hex*/3, 0, 9002, 5, 200, 200)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;  // melee
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[1].supply = 8;
+
+    FixedRng rng(32767);  // never wins a leader-death roll
+    const AttackResult r = resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo,
+                                         map, rng, nullptr);
+    REQUIRE(r.ok);
+    REQUIRE(r.defenderRetreated);
+    REQUIRE(st.units[1].hexId == 202);  // the forced lateral escape hex (F2's own citation)
+    // kRout OR kRetreat, never kNone/kSurrenderDestroy -- the unit fled to a
+    // legal hex, it wasn't trapped or reduced to 0 men by casualties alone.
+    CHECK((r.defenderOutcomeKind == CombatOutcomeKind::kRout ||
+          r.defenderOutcomeKind == CombatOutcomeKind::kRetreat));
+    CHECK(r.defenderRetreatHexId == 202);  // the destination echoed from RetreatResolution
+    CHECK(r.defenderHexIdAtStart == 102);  // the STATIC pre-combat hex (av.md "e70"), NOT 202
+}
+
+TEST_CASE("resolveAttack: defenderOutcomeKind is kSurrenderDestroy when casualties alone zero the "
+          "defender's men (no retreat/rout check ever runs) "
+          "[RE combat.h AttackResult::defenderOutcomeKind citation]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // A massively overmatched defender (men=1, strength floors to 1) against a
+    // huge attacker (men=100000 -> attackFirePowerTotal clamps to its own
+    // [0,0x26ac] max, and the strength RATIO clamps attackSeverity's scale
+    // term to 3.0) -- severity1's own 0.0001 scale then pushes severity past
+    // its [0,0.5] cap, so applyCasualtySeverity's round-half-away(1*0.5)==1
+    // guarantees the one-man defender is wiped in this single forward round.
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100000, /*origMen=*/100000),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/1, /*origMen=*/200)},
+        unitTypes, weapons);
+    // Both melee (Range=0, the SAME weapon the attacker-destroy sibling test
+    // below uses to reach severity's 0.5 cap) -- the return-fire round is
+    // moot regardless (its own `defenders[0].men>0` gate disables it once
+    // this forward round zeroes the defender).
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+
+    FixedRng rng(32767);  // max rngTerm -- clamps fp to its own [0,0x26ac] ceiling, pushing severity to its 0.5 cap
+    const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    REQUIRE(r.ok);
+    REQUIRE(st.units[1].men == 0);          // the 1-man defender was wiped outright
+    CHECK_FALSE(r.defenderRetreated);        // never reached resolveRetreatOrDestroy at all
+    CHECK(r.defenderDestroyed);
+    CHECK(r.defenderOutcomeKind == CombatOutcomeKind::kSurrenderDestroy);
+}
+
+TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-fire casualties "
+          "alone zero the attacker's men, kNone otherwise "
+          "[RE combat.h AttackResult::attackerOutcomeKind citation -- no live attacker rout/retreat mechanic]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(4, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Same hex layout as the F2 regression guard above: attacker at 101,
+    // defender at 102, three same-side blockers on the defender's straight-
+    // back/far-diagonal escape hexes so its own post-forward-round rout
+    // (default org stats -- retreatCheck's own stat<2 gate always fires) is
+    // forced to (2,2)=202, still hex-distance 1 from the attacker -- INSIDE
+    // melee reach, so the return-fire round (C3's own reach gate) still runs
+    // instead of being dodged by the retreat. The ATTACKER is the fragile one
+    // this time (men=1); the defender is massively overmatched-the-other-way
+    // (men=100000, the SAME clamp-and-ratio mechanism the sibling defender-
+    // destroy test above uses) so its counter-shot is decisive enough to wipe
+    // the 1-man attacker outright.
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/1, /*origMen=*/200),
+         makeUnit(2000, 1, /*hex*/102, 0, 9002, 5, /*men=*/100000, /*origMen=*/100000),
+         makeUnit(2001, 1, /*hex*/103, 0, 9002, 5, 200, 200),
+         makeUnit(2002, 1, /*hex*/203, 0, 9002, 5, 200, 200),
+         makeUnit(2003, 1, /*hex*/3, 0, 9002, 5, 200, 200)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;  // melee -- return-fire round runs
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[1].supply = 8;  // the return-fire shooter needs ammo
+
+    FixedRng rng(32767);  // never wins a leader-death roll
+    const AttackResult r =
+        resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    REQUIRE(r.ok);
+    REQUIRE(st.units[1].hexId == 202);  // the defender routed but stayed in reach (F2's own citation)
+    REQUIRE(r.attackerCasualties > 0);  // the return-fire round actually landed
+    REQUIRE(st.units[0].men == 0);      // and wiped the 1-man attacker outright
+    CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy);
+    // Never kRout/kRetreat -- no live attacker-side morale/retreat mechanic
+    // exists in this port (or, per combat.md's own pinned call sequence, in
+    // the original either).
+    CHECK(r.attackerOutcomeKind != CombatOutcomeKind::kRout);
+    CHECK(r.attackerOutcomeKind != CombatOutcomeKind::kRetreat);
+}

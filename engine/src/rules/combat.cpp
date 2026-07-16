@@ -779,6 +779,7 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
         unit.attackedFromDir = {};  // "retreating resets facing history"
         state.moveUnit(unitIdx, *hex);
         result.retreated = true;
+        result.destinationHexId = *hex;
         return result;
     }
     if (!trapped && outcome == MoraleOutcome::kRout) {
@@ -789,6 +790,7 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
         unit.attackedFromDir = {};
         state.moveUnit(unitIdx, *hex);
         result.retreated = true;
+        result.destinationHexId = *hex;
         return result;
     }
 
@@ -860,6 +862,21 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
 
     const int attackerHexAtStart = state.units[size_t(attackerIdx)].hexId;
     result.rearAttack = checkRearAttack(state, attackerIdx, targetHexId, weapons);
+    result.attackerIdx = attackerIdx;
+    result.attackerHexIdAtStart = attackerHexAtStart;
+
+    // Presentation dispatch (combat.h's own AttackResult::dispatch citation,
+    // presentation.h's CombatDispatch): the SAME weapon Range column the
+    // return-fire gate below reads, plus the rearAttack flag just resolved.
+    {
+        const int range = weaponIntCol(state.units[size_t(attackerIdx)], weapons, "Range", 0);
+        if (range <= 0)
+            result.dispatch = result.rearAttack ? CombatDispatch::kRearAttack : CombatDispatch::kMelee;
+        else if (range == 1)
+            result.dispatch = CombatDispatch::kShortNoReturn;
+        else
+            result.dispatch = CombatDispatch::kRangedMutual;
+    }
 
     const std::vector<int> defenders = state.unitsAt(targetHexId);  // snapshot -- unitsAt may mutate underneath
 
@@ -868,6 +885,12 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // (first occupant) speaks for the defender column, matching the return-fire
     // round's own defenders[0] shooter choice.
     const int primaryDefenderIdx = defenders.empty() ? -1 : defenders[0];
+    result.defenderIdx = primaryDefenderIdx;
+    // Snapshotted BEFORE the per-defender loop below can move (retreat) or
+    // zero-out (destroy) the primary defender -- av.md's "e70", the STATIC
+    // pre-combat hex the Rout/Surrender/Destroy clips use (AttackResult::
+    // defenderHexIdAtStart's own citation).
+    result.defenderHexIdAtStart = primaryDefenderIdx >= 0 ? state.units[size_t(primaryDefenderIdx)].hexId : -1;
     const int attackerFireBefore = fireEstimateForOwnUnit(state, attackerIdx, unitTypes, weapons);
     const int defenderFireBefore =
         primaryDefenderIdx >= 0 ? fireEstimateForOwnUnit(state, primaryDefenderIdx, unitTypes, weapons) : 0;
@@ -899,6 +922,13 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // first -- flagged on the Task 15 backlog (low priority: stacking
         // beyond 1 defender is the less-common case, and the pinned source
         // doesn't spell out the batching order explicitly either).
+        // Presentation outcome kind (AttackResult::defenderOutcomeKind's own
+        // citation): tracked alongside the existing retreated/destroyed
+        // bools, for the PRIMARY defender only (defenderOutcomeKind/
+        // defenderRetreatHexId model a single defender role, matching every
+        // other primary-defender-keyed field this function already has).
+        CombatOutcomeKind thisOutcomeKind = CombatOutcomeKind::kNone;
+        int thisRetreatHex = -1;
         if (state.units[size_t(defenderIdx)].men > 0) {
             const MoraleOutcome rout = routCheck(state, defenderIdx, attackerIdx, unitTypes);
             const MoraleOutcome outcome = rout == MoraleOutcome::kStandFast
@@ -908,8 +938,24 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
                 state, defenderIdx, attackerHexAtStart, outcome, unitTypes, map, tileInfo, terrFx, transFx);
             result.defenderRetreated = result.defenderRetreated || retreat.retreated;
             result.defenderDestroyed = result.defenderDestroyed || retreat.destroyed;
+            if (retreat.destroyed) {
+                thisOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+            } else if (retreat.retreated) {
+                // A legal-hex kRout still moves the unit (resolveRetreatOrDestroy's
+                // own reading above) but is a DIFFERENT VIDEO.TXT action than
+                // kRetreat (av.md: action 3 Rout vs action 2 Retreat) -- keep
+                // the distinction the tri-state `outcome` already carries.
+                thisOutcomeKind =
+                    outcome == MoraleOutcome::kRout ? CombatOutcomeKind::kRout : CombatOutcomeKind::kRetreat;
+                thisRetreatHex = retreat.destinationHexId;
+            }
         } else {
             result.defenderDestroyed = true;
+            thisOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+        }
+        if (defenderIdx == primaryDefenderIdx) {
+            result.defenderOutcomeKind = thisOutcomeKind;
+            result.defenderRetreatHexId = thisRetreatHex;
         }
     }
 
@@ -979,6 +1025,16 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             result.leadersReplaced++;
             result.attackerLeaderReplaced = true;  // return-fire round -> the ATTACKER's leader (item 4)
         }
+        // Presentation outcome (AttackResult::attackerOutcomeKind's own
+        // citation): NOT a new mechanic -- the SAME "casualties alone
+        // destroyed the unit outright" reading the per-defender loop above
+        // already applies (its own `else { result.defenderDestroyed = true;
+        // }` branch), read here for the attacker side for the first time.
+        // No rout/retreat morale check exists for the attacker in this port
+        // (or, per combat.md's own pinned call sequence, in the original) --
+        // only this men<=0 check.
+        if (state.units[size_t(attackerIdx)].men <= 0)
+            result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
     }
 
     BattleUnit& attacker = state.units[size_t(attackerIdx)];

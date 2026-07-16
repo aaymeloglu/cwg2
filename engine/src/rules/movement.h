@@ -144,6 +144,18 @@ std::unordered_map<int, int> legalMoves(const BattleState& state, int unitIdx,
 // pattern) -- this is pure hex-grid arithmetic, no map awareness.
 std::array<std::pair<int, int>, 6> hexNeighbors(int col, int row);
 
+// Safe hexId -> MapHex lookup (col*100+row encoding, map.cpp's own
+// column-major storage: index = col*ysize+row, matching every other reader
+// in this codebase -- map_renderer.cpp's renderTerrain/renderUnits use the
+// identical formula). nullptr on any out-of-bounds hexId rather than UB;
+// rules/ never throws during play. Promoted out of movement.cpp's own
+// anonymous namespace (Stage 7 Task 9): combat.cpp's AttackResult
+// presentation-field population and the battle screen's video-clip bridge
+// both need the SAME hexId->MapHex lookup movement.cpp's own flood-fill
+// already had privately -- duplicating it a third time would violate the
+// project's DRY directive for no reason.
+const MapHex* hexAt(const ScenarioMap& map, int hexId);
+
 // The cheapest hex-by-hex path from the unit's current hex to `toHexId`
 // within its current MP budget (Dijkstra, sharing legalMoves' own flood-
 // fill core so the two can never disagree on reachability). Empty if

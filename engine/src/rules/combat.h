@@ -9,6 +9,7 @@
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
 #include "rules/movement.h"
+#include "rules/presentation.h"
 #include "rules/rng.h"
 
 namespace cwg2 {
@@ -327,6 +328,16 @@ std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awa
 struct RetreatResolution {
     bool retreated = false;
     bool destroyed = false;
+    // The hex the unit actually moved to, whenever `retreated` is true (a
+    // legal hex existed, whether the underlying MoraleOutcome was kRetreat
+    // OR kRout-with-a-legal-hex -- resolveRetreatOrDestroy moves the unit
+    // either way, this file's own citation on the kRout branch). -1 when
+    // `retreated` is false (trapped/destroyed, or the unit stood fast).
+    // Stage 7 Task 9: the video-clip presentation layer needs this hex's own
+    // terrain for the Retreat clip (av.md: "0048be0's retreat clip uses...
+    // the freshly-computed retreat hex", as opposed to Rout/Surrender/
+    // Destroy, which use the unit's STATIC pre-combat hex instead).
+    int destinationHexId = -1;
 };
 RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex,
                                           MoraleOutcome outcome, const SpreadTable& unitTypes,
@@ -391,6 +402,78 @@ struct AttackResult {
     bool attackerLeaderReplaced = false;
     bool defenderRetreated = false;
     bool defenderDestroyed = false;
+    // Stage 7 Task 9: presentation facts for rules/presentation.h's
+    // buildCombatPresentation -- everything it needs that combat already
+    // knows, so the battle screen bridge (Task 9's own shell piece) never
+    // has to re-derive dispatch/outcome from scratch. Populated only when
+    // `ok==true` (an unresolved/rejected attack has no presentation to
+    // build); every field below stays at its default on the rejection path.
+    //
+    // `dispatch`: which of the four live do_the_combat wrappers this attack
+    // maps to (presentation.h's own CombatDispatch, av.md's per-wrapper
+    // table) -- derived from the attacker's weapon Range column (the SAME
+    // named column canAttackHex/attackFirePowerTotal already read) plus
+    // `rearAttack` above: Range<=0 (melee) + !rearAttack -> kMelee; Range<=0
+    // + rearAttack -> kRearAttack; Range==1 -> kShortNoReturn; Range>1 ->
+    // kRangedMutual.
+    CombatDispatch dispatch = CombatDispatch::kMelee;
+    // Echo of the resolveAttack call's own attackerIdx, and the PRIMARY
+    // defender (defenders[0] -- the SAME single-defender convention
+    // attackerFirePowerDelta/defenderFirePowerDelta and the return-fire
+    // round's own shooter choice already use, combat.cpp's own citations).
+    // -1 when no legal defender existed (should not happen on the ok==true
+    // path -- canAttackHex already requires a non-empty, enemy-occupied
+    // target hex). Lets a caller (the video-clip bridge) re-index into
+    // BattleState AFTER resolveAttack returns for unit-type/side lookups --
+    // state.units is never erased (a destroyed unit keeps men==0 in place,
+    // combat_invariants.h's own A1a/A5 citation), so these indices stay
+    // valid post-resolution even through a retreat or a destroy.
+    int attackerIdx = -1;
+    int defenderIdx = -1;
+    // The attacker's and PRIMARY defender's own hex at the START of this
+    // attack resolution, before any Charge/retreat notionally moves either
+    // unit (av.md's "e74"/"e70" notation) -- snapshotted up front since a
+    // retreat/destroy mutates hexId (retreat) or removes hex occupancy
+    // (destroy) by the time this result is read. Rout/Surrender/Destroy
+    // clips use this STATIC pre-combat hex (av.md: "0048be0's retreat clip
+    // uses... the STATIC pre-combat hex e70"); only the Retreat clip itself
+    // uses the freshly-computed destination (defenderRetreatHexId, below).
+    int attackerHexIdAtStart = -1;
+    int defenderHexIdAtStart = -1;
+    // The primary defender's own post-combat resolution outcome, in
+    // presentation.h's own CombatOutcomeKind domain (kNone/kRout/kRetreat/
+    // kSurrenderDestroy) -- a finer-grained sibling of defenderRetreated/
+    // defenderDestroyed above (which those two booleans intentionally don't
+    // distinguish: "retreated" covers BOTH a kRetreat outcome and a
+    // kRout-with-a-legal-hex outcome, matching resolveRetreatOrDestroy's own
+    // reading that a legal-hex rout still moves the unit). The video clip
+    // table needs the finer distinction (Rout and Retreat are DIFFERENT
+    // VIDEO.TXT actions, 3 vs 2) -- this field carries it without changing
+    // defenderRetreated/defenderDestroyed's existing (modal-text-facing)
+    // semantics. kSurrenderDestroy covers BOTH destroy paths this port has
+    // (casualties alone zeroing the defender's men, and resolveRetreatOrDestroy's
+    // own trapped/no-legal-hex branch) -- av.md's clip table queues the same
+    // Surrender+DestroyEnemyUnit pair either way, so the two paths are
+    // presentation-equivalent even though this port reaches them differently.
+    CombatOutcomeKind defenderOutcomeKind = CombatOutcomeKind::kNone;
+    // Only meaningful when defenderOutcomeKind==kRetreat: the hex the
+    // defender actually retreated to (RetreatResolution::destinationHexId's
+    // own echo). -1 otherwise.
+    int defenderRetreatHexId = -1;
+    // The ATTACKER's own post-combat outcome. Collapsed to a MUCH narrower
+    // domain than the defender's: this port's return-fire round applies
+    // casualties to the attacker but never runs a rout/retreat morale check
+    // against it (combat.md's own pinned "Live per-attack call sequence"
+    // lists rout/retreat check as a per-DEFENDER-loop step only -- no
+    // wrapper's own body, nor combat.md's Task 15 fidelity backlog, shows an
+    // attacker-side morale/retreat mechanic anywhere) -- so this field is
+    // NEVER kRout or kRetreat, only kNone (the common case) or
+    // kSurrenderDestroy, and ONLY when the return-fire round's own casualties
+    // reduce the attacker to 0 men (the SAME "casualties alone destroy the
+    // unit outright" path the defender loop already has, applied
+    // symmetrically -- not a new mechanic, just the existing men<=0 check
+    // the defender loop already made, now also read for the attacker side).
+    CombatOutcomeKind attackerOutcomeKind = CombatOutcomeKind::kNone;
     // "Supply" row -- the dead pipeline's own CR 0xd (`unit.supply -= 1`)
     // ported literally onto the attacker (Task 9b's own live-family note:
     // `combat_DrlUpdateSupplyPools` is called from `combat_DrlApplyCasualty

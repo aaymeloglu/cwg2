@@ -9,13 +9,7 @@
 
 namespace cwg2 {
 
-namespace {
-
-// Safe hexId -> MapHex lookup (col*100+row encoding, map.cpp's own
-// column-major storage: index = col*ysize+row, matching every other reader
-// in this codebase -- map_renderer.cpp's renderTerrain/renderUnits use the
-// identical formula). nullptr on any out-of-bounds hexId rather than UB;
-// rules/ never throws during play.
+// Promoted to movement.h (Stage 7 Task 9) -- see that header's own citation.
 const MapHex* hexAt(const ScenarioMap& map, int hexId) {
     const int col = hexId / 100;
     const int row = hexId % 100;
@@ -24,8 +18,6 @@ const MapHex* hexAt(const ScenarioMap& map, int hexId) {
     if (idx >= map.hexes.size()) return nullptr;
     return &map.hexes[idx];
 }
-
-}  // namespace
 
 // The six neighbors of (col,row) in this game's own staggered layout
 // (battle/hex_geometry.h's absX/absY: x=kXPitch*col, y=kYHalf*(row*2+
