@@ -107,7 +107,7 @@ multi-purpose/partially characterized), and **corrects a wrong prior pin**:
 | `+0x14` | `targetHex` | **CORRECTED**, was mislabeled `unitNum`. Decoded via `util_HexIdToColRow` in `ai_DrlProcessOrderMessage`'s attack case; compared against `unit.currentHex` throughout both executors; written by `ai_DrlAppendOrder` param_6 |
 | `+0x18` | `skipFlag` | nonzero → `ai_DrlGetNextOrder` (004757d0) skips this order without dispatch (bumps the index and refetches); zeroed by `ai_DrlAppendOrder` at insertion. What *sets* it nonzero is not traced this pass — tentative |
 | `+0x1c` | *opaque* | NOT touched by `ai_DrlAppendOrder`'s insert (only +0x18 is zeroed); no read site traced |
-| `+0x20` | `groupIndex` | **NEW pin.** "`ptr_to_group`" per `ai_GetOrderGroup`/`ai_BuildCombatLine`'s own assert text; index into a group table at `DAT_005df2c0` (stride 0x4c, bound MAX_AI_GROUPS=0x32) read by `ai_DrlBuildCombatLine`/`FUN_00476800` for a combat-line staging hex / cached group-target unit; written by `ai_DrlAppendOrder` param_7 |
+| `+0x20` | `groupIndex` | **NEW pin.** "`ptr_to_group`" per `ai_GetOrderGroup`/`ai_BuildCombatLine`'s own assert text; index into `g_AiGroupTable` (`DAT_005df2c0`, stride 0x4c, bound MAX_AI_GROUPS=0x32) read by `ai_DrlBuildCombatLine`/`FUN_00476800` for a combat-line staging hex / cached group-target unit; written by `ai_DrlAppendOrder` param_7 |
 
 The correction traces to `ai_GetCurrentOrderUnit` (004c22f0, renamed
 `ai_GetCurrentOrderTargetHex` this pass): its old name was circularly derived
@@ -263,8 +263,11 @@ becomes a submitted game command:
   queues a fresh Dig-In(4) order via `ai_DrlAppendOrder` at the same
   target hex (`00476e60.c:349`-`357`, one of the three insert sites
   objdump-verified above). **Dead-pseudocode hazard:**
-  whenever `ai_DrlAppendOrder`'s call sites render as `FUN_004a8580()` with
-  no visible arguments (true at all three insert sites in this function),
+  whenever `ai_DrlAppendOrder`'s call sites render as `FUN_004a8580()`
+  (sic, decompiler rendering — the raw Ghidra output literally shows the
+  bare, still-unnamed address at the time this passage was written, not a
+  stale reference) with no visible arguments (true at all three insert
+  sites in this function),
   treat every nearby decompiled stack-slot assignment as a *candidate*, not
   a fact — objdump each site to map pushes to the 7-parameter signature; the
   same three sites also insert actions 0x49 (terminator-continuation,
@@ -591,7 +594,7 @@ Aggressive-attack (escalated-8); `99999`=none/dissolved.
 
 Called once per side per turn from `ai_DrlPlanGroupOrders` with the list
 of this side's ungrouped units (built by walking `g_NumUnits`, gating each
-via `FUN_00475930` "is selectable" and `ai_DrlIsUnitGrouped` (004a7b30) —
+via `ai_DrlIsUnitSelectable` (00475930) and `ai_DrlIsUnitGrouped` (004a7b30) —
 the latter linear-scans all 50 groups' three unit-list buffers for a
 match). For each still-empty group slot: allocates the three phase-list
 buffers, then clusters candidates — takes the first unclaimed unit,
@@ -1076,62 +1079,86 @@ correction needed to either citation individually; the error was treating
 two different tables' same-numbered offset as one field needing
 reconciliation.
 
-**Re-queue loop termination — CORRECTED (Stage 7 Task 12b fix round; the
-prior round's "fixed flag, AP-exhaustion" story is wrong on both field
-identities, replaced with the actual mechanism below).** Seven of the
-eleven type-keyed sub-handlers can, on their FORMATION`==1` (deployed)
+**Re-queue loop termination — CORRECTED, second pass (Stage 7 Task 12b,
+two fix rounds; the coordinator's combined review independently found the
+same missed writer and confirmed the narrower claim below).** Seven of
+the eleven type-keyed sub-handlers can, on their FORMATION`==1` (deployed)
 branch, append a FRESH order of the SAME action family (6 or 9) to
 `g_AiOrderQueue` via `ai_DrlAppendOrder` for the same unit, rather than
 executing anything immediately — raising the question of whether a unit
 stuck in deployed formation could requeue itself indefinitely. My original
 sweep for FORMATION's writers (grep for the literal pattern
 `*(int*)(...+0x14) = X`) found only two hits, both in the combat engine,
-both save-mutate-restore (no durable effect) — and concluded FORMATION was
-therefore fixed per-unit. **That sweep methodology was flawed**: it missed
-`state_ApplyFormationChange` (0045dc00, already named and pinned in
-state.tsv as FORMATION's own routine writer) because that function toggles
-the field through an intermediate byte-pointer local
+both save-mutate-restore (no durable effect, independently re-verified
+this round) — and concluded FORMATION was therefore fixed per-unit. **That
+sweep methodology was flawed**: it missed `state_ApplyFormationChange`
+(0045dc00:72-84, already named and pinned in state.tsv as FORMATION's own
+routine writer — an unconditional `0↔1` toggle, no restore) because that
+function toggles the field through an intermediate byte-pointer local
 (`pbVar1 = unit.unk_0x9c+0x14; pbVar1[0] = 1; ...`), a syntactic shape my
 literal-pattern grep didn't match — a real methodology gap, not a
-contradiction of the underlying finding once corrected.
+contradiction of the underlying finding once corrected. My first fix-round
+rewrite of the mechanism (below, narrowed further this pass) also
+overreached on HOW and WHEN the toggle happens relative to the tree's own
+two dispatch passes.
 
-**The actual mechanism, traced end to end this round:** every
-`0x48`-branch queue-follow-up submits action `0x48` through the funnel
-(`ai_DrlProcessOrderMessage`) BEFORE appending the follow-up order. The
-funnel's own `case 0x48` body (00476e60.c:418-448, read this round) is not
-a no-op sync — it calls `input_SelectUnitAndSync`, then a gate
+**The actual mechanism, traced end to end this round, NARROWED again
+per coordinator review (the previous round's framing overclaimed both
+"how" and "when").** Every `0x48`-branch queue-follow-up submits action
+`0x48` through the funnel (`ai_DrlProcessOrderMessage`) BEFORE appending
+the follow-up order. The funnel's own `case 0x48` body (00476e60.c:418-448)
+is not a no-op sync — it calls `input_SelectUnitAndSync`, then a gate
 (`FUN_0045d9c0`), and on a true gate builds a full command record via
 `FUN_0044c200` (objdump-confirmed: writes tag byte `0x46` = ASCII `'F'` at
 record offset 0, the SAME 25-dword-template shape as the already-pinned
 `'R'`/Rest builder) and submits it with `input_SubmitCommand`. `'F'` is
 exactly the tag `input_ApplyFormationCommand` (0044cee0, av.tsv, already
-named) dispatches on — **the funnel's `0x48` case is a genuine
-Formation-change command submission**, not bookkeeping. Once that command
-is processed off `g_CommandQueue` (a later pass through
-`input_ProcessCommandQueue`, not the same tick), `state_ApplyFormationChange`
-runs and toggles the unit's FORMATION `1→0` (deployed→march, its own
-0/1 XOR-style toggle, `orders.md`/`state.tsv`). **So the termination is a
-genuine two-step convergence, not an accident of AP exhaustion**: pass 1
-(deployed) syncs + submits a Formation-change command + queues a follow-up
-order; the Formation command lands on a subsequent command-queue pass and
-flips the unit to march; pass 2, when the follow-up order is eventually
-dequeued and re-enters `ai_DrlRedirectOrder`, finds the unit now in march
-formation and takes the walk-inline branch instead, submitting the real
-attack/move directly rather than requeuing again. **Residual gap, honestly
-flagged**: this round did not directly instrument that the Formation
-command is guaranteed to be processed (and take effect) strictly between
-the two `ai_DrlRedirectOrder` passes rather than, in some ordering, after
-the second one already ran — the command-queue's own per-tick pacing
-relative to the AI order-queue's per-tick pacing wasn't cross-checked this
-round. The SUPPLY gate (`<4`, see the field-identity correction above)
-remains a genuine independent backstop regardless: it degrades any unit to
-Dig-In/Rest once combat/movement spend drains it, which also breaks the
-cycle. **No explicit iteration cap or requeue counter exists anywhere in
-this tree** — both the formation-convergence argument and the supply
-backstop are structural, not a hard-coded safety limit. Flagged for
-Task 14 as before: treat this as a should-terminate-in-practice guarantee
-rather than a formally proven one, and a defensive queue-size cap in the
-port's own driver loop is still cheap insurance.
+named) dispatches on. **The defensible claim, and no stronger:** the
+redirect tree's own order-issuing does not directly toggle FORMATION
+within one dispatch cycle — it can cause a Formation-change COMMAND to be
+submitted into the shared `g_CommandQueue`, which a SEPARATE pump
+(`input_ProcessCommandQueue`) drains on its own schedule. **NOT
+"fixed for the whole battle"** (the original wrong claim) — but also NOT
+a proven "always flips before the follow-up order's next pass" guarantee
+either. One concrete path where the drain happens sooner than "next
+command-queue tick" was found this round: `ai_DrlRedirectArtillery67`
+(00438780) calls `input_WaitCommandQueueDrain` (0044ba00) synchronously
+within its own execution, which can process a QUEUED `'F'` record
+(via `input_ApplyFormationCommand`→`state_ApplyFormationChange`,
+an unconditional `0↔1` toggle, no restore, `orders.md §3b`/`state.tsv`)
+mid-handler — but this drain call is specific to that ONE handler, not a
+mechanism every re-dispatch path goes through, so it doesn't generalize
+into a proof that formation always converges between two visits to the
+tree. **Explicitly flagged as UNEXAMINED, not resolved**: cavalry has two
+dedicated handlers (`ai_DrlRedirectCavalry67`/`0043a0e0`,
+`ai_DrlRedirectCavalry910`/`0043a320`), and mount/dismount — a real
+combat-driven event for cavalry — is ALSO a formation change per the
+mounted-multiplier note this lane's own "Strategy layer" section already
+cites (`unittype[+0x2c]==5 && +0xb0==1`, i.e. FORMATION doubles as the
+mounted flag for class-5 units). Whether COMBAT resolution itself (not
+just the explicit `'F'` command path) writes `+0xb0` for cavalry
+mount/dismount was not checked this round — if it does, that's a THIRD
+writer/mechanism beyond the two already traced, and a cavalry unit could
+plausibly flip formation via a fight rather than a Formation command
+between two redirect-tree visits. Not chased further, flagged for whoever
+next touches cavalry fidelity.
+
+**Termination therefore rests on the SUPPLY gate alone as the proven,
+independent argument — the formation story is informative context, not
+load-bearing support.** `unit.supply <4` (the field-identity correction
+above) is checked at the top of `ai_DrlRedirectOrder` itself AND
+independently at the top of every one of the 11 type handlers; real
+combat/movement spend drains it over the course of a battle, and once a
+unit drops below 4, every further re-dispatch — including one reached via
+a self-requeued order — degrades to Dig-In(4)/Rest(5), which never calls
+`ai_DrlAppendOrder` again. This argument doesn't depend on the formation
+mechanism resolving cleanly. **No explicit iteration cap or requeue
+counter exists anywhere in this tree.** Flagged for Task 14: given
+termination now structurally rests on the supply gate ALONE (with one
+unexamined potential gap — cavalry formation flips via combat, not just
+via the `'F'` command path), a defensive queue-size cap in the port's own
+driver loop is **REQUIRED**, not merely cheap insurance as the prior
+round's phrasing suggested.
 
 **Genuinely not opened this pass (auto-fallback to approximation, per the
 owner's ruling):** the leaf helpers cited by role only above —
