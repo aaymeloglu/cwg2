@@ -984,30 +984,28 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     BattleUnit& attacker = state.units[size_t(attackerIdx)];
     attacker.fired = true;
     attacker.movedThisHalf = true;
-    // Attacking ENDS the unit's turn (Stage 6 playtest pass 5 item 3): the port
-    // zeroes the attacker's MP after a successful attack, so a unit that fires
-    // cannot also move that half. This is the OWNER'S EXPLICIT PREFERENCE, and it
-    // matches the original's COMMON case (post-move attacks, where the attacker has
-    // little or no MP left anyway).
+    // Attacking ENDS the unit's turn: the port zeroes the attacker's MP after a
+    // successful attack, so a unit that fires cannot also move that half.
+    // CLOSED as behaviorally faithful (owner oracle answer, 2026-07-16, Stage 7
+    // Task 3): attacking with a FRESH full-MP unit in the original confirmed the
+    // unit cannot move afterwards -- the port's unconditional zero reproduces the
+    // observed behavior, and the former "owner-preferred deviation" label no
+    // longer applies.
     //
-    // The PINNED original behavior is CONDITIONAL, not an unconditional zero:
-    // input_ApplyAttackCommand (0044d2b0:52-58) zeroes the MP field (unk_0x9c+4,
-    // i.e. record offset 0xa0 -- the byte-indexed `unk_0x9c[4..7] = 0` write, the
-    // same field state_ValidateMoveOrder 0045bd70:34 reads as the move budget)
-    // ONLY when FUN_0044a670 returns 0 -- an "is any further action still
-    // affordable?" check that returns 1 (leaving MP intact) if the unit can still
-    // afford a reform, a formation change, or any of its 6 neighbor step costs out
-    // of its remaining MP. So an attacker with SURPLUS MP could, in the original,
-    // still make a short follow-up move; only a unit that has nothing further
-    // affordable gets zeroed. (The move applier input_ApplyMoveCommand:27-34 shares
-    // the exact same FUN_0044a670-gated zero -- it is a generic post-order
-    // "spend the dregs if they're useless" housekeeping step, not attack-specific.)
-    //
-    // BACKLOG (deliberately not ported this pass): decide whether to reproduce the
-    // conditional. It needs (a) an owner-oracle check -- attack with a fresh
-    // full-MP unit in the original and confirm whether it can still move -- and (b)
-    // an RE of FUN_0044a670's exact affordability test before wiring the gate.
-    // Until then the always-zero stands as the owner's stated preference.
+    // RE trivia retained (mechanism, not ported): the original's MP write itself
+    // is CONDITIONAL -- input_ApplyAttackCommand (0044d2b0:52-58) zeroes the MP
+    // field (unk_0x9c+4 == record +0xa0, the same field state_ValidateMoveOrder
+    // 0045bd70:34 reads as the move budget) only when FUN_0044a670 returns 0
+    // ("nothing further affordable": no reform, formation change, or neighbor
+    // step payable from remaining MP); input_ApplyMoveCommand:27-34 shares the
+    // same gated zero as generic post-order housekeeping. NOTE the open tension:
+    // that reading implies a surplus-MP attacker keeps MP, yet the observed
+    // behavior is no-move-after-attack regardless -- so the original most likely
+    // blocks the follow-up move through a separate post-attack state gate (e.g.
+    // the fired flag or the unk_0x9c+0x10 slot below), not the MP field. The
+    // port's MP=0-always collapses mechanism and behavior into one step;
+    // reconciling the original's exact mechanism is NOT needed for fidelity and
+    // is deliberately not pursued.
     //
     // (A SECONDARY, distinct hard-block also exists: the attacker's
     // unk_0x9c+0x10 state slot is set to 2 on a specific combat outcome
