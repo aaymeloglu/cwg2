@@ -2890,16 +2890,59 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    is low-risk for a fresh battle's first attacks (nothing has defended yet
    either way); the elevation gap is real on sloped terrain and will
    produce numbers that diverge from the shipped game there.
-7. **Which wrappers get a return-fire round is INFERRED, not spec-pinned.**
-   `rules/combat.cpp`'s own `resolveAttack` reads "the return-fire round
-   applies to every wrapper except the medium-range one (`0048dee0`, weapon
-   Range==1)" off the "dig" section's own per-wrapper BODY-LENGTH/SHAPE
-   read (0048aba0/0048c510/0048e740 each contain a visible second
-   severity/casualty loop with roles swapped; 0048dee0 does not) -- this is
-   a real, evidence-based reading, but it was never confirmed against each
-   wrapper's own explicit dispatch logic line-by-line the way the CR-rule
-   dispatch set was. Task 15 item: spot-check 0048e740's own return-fire
-   loop against a live artillery-duel attack to confirm the inference.
+7. **RESOLVED (Stage 7 Task 9 fix round, 2026-07-16) -- confirmed by a direct
+   full-body read of `0048e740`'s decompiled source (not just body-length/
+   shape), plus a NEW finding this same read surfaced.** The return-fire
+   dispatch inference stands: `0048aba0`/`0048c510`/`0048e740` each contain a
+   visible second severity/casualty loop with roles swapped (return fire);
+   `0048dee0` does not. Confirmed line-by-line this pass, closing the prior
+   Task 15 spot-check item.
+
+   **NEW finding, independently re-verified against all four wrappers'
+   decompiled bodies (grepped every `combat_DrlRoutCheck`/`RetreatCheck` call
+   site in each): `0048e740` uniquely carries a SECOND rout/retreat check,
+   run against the ATTACKER, that the other three wrappers structurally do
+   not have.** After the defender's own per-defender rout/retreat resolves
+   (a loop over `&DAT_00519e30`/`DAT_00519e78`, tracking `bVar2` = "does a
+   defender with weapon Range>1 remain in outcome-code 0, i.e. still
+   standing"), a SECOND loop over `&DAT_00519e38`/`DAT_00519e7c` (the
+   attacker-slot array, `DAT_00519e7c` set to exactly 1 unconditionally by
+   `combat_DrlSetupCombatVariables`/`00495ea0:57`) runs
+   `combat_DrlRoutCheck`/`RetreatCheck` against the ATTACKER, gated on
+   `!bVar2` -- i.e. only when a long-range (Range>1) defender held its
+   ground. A resolved retreat/rout is then applied via `FUN_00498990`
+   (structurally the attacker-side sibling of `combat_DrlResolveRetreatOrDestroy`/
+   `00498be0` -- own local 6-direction immediate-neighbor retreat-hex search,
+   not the same recursive friendly-hex-through search `00498be0`/
+   `combat_DrlFindRetreatHexSearch` uses, but the SAME category of behavior:
+   on retreat, find a hex, move, queue the Retreat clip; on rout/trapped,
+   destroy/surrender). The OTHER three wrappers (`0048aba0`/`0048c510`/
+   `0048dee0`) call `combat_DrlRoutCheck`/`RetreatCheck` ONLY with the
+   defender as the checked unit (`FUN_00463df0(*piVar10,DAT_00519e38)` --
+   defender=self, attacker=opponent) -- zero counter-examples found grepping
+   all three bodies. This also lines up with av.md's own VIDEO.TXT legend
+   comment ("Arty Duel = attacker fires, defender eats a shell, then
+   defender fires..., then original attacker eats a shell") -- the duel
+   narrative already hinted the attacker's own fate is in play, not just its
+   casualties.
+
+   **Port fix**: `rules/combat.cpp`'s `resolveAttack` now runs this second
+   check for `dispatch==kRangedMutual`, gated on the PRIMARY defender's own
+   weapon Range>1 AND `defenderOutcomeKind==kNone` (still standing) --
+   reusing the port's own `routCheck`/`retreatCheck`/`resolveRetreatOrDestroy`
+   pipeline for the attacker too (DRY reuse of the ALREADY-PORTED
+   `00498be0` formula family, rather than porting `FUN_00498990`'s own
+   distinct-but-structurally-similar retreat-hex search as a second,
+   near-duplicate resolver -- a documented, bounded simplification, not a
+   fabrication: this port already treats `00497760`/`00498990`/`00498be0` as
+   one "retreat-or-destroy" family per this file's own earlier salvage-map
+   framing). `AttackResult::attackerOutcomeKind` can now be `kRout`/
+   `kRetreat` (previously claimed impossible -- that claim was WRONG, this
+   is the correction); `AttackResult::attackerRetreatHexId` carries the
+   destination. See `combat.h`'s own citation on `attackerOutcomeKind` for
+   the full trail, and `combat_test.cpp`'s "kRangedMutual attacker
+   rout/retreat" test pair (with a verified mutation tooth) for the port
+   proof.
 8. **RESOLVED (Stage 6 Task 15 Batch A F2, 2026-07-12) -- outcome: the
    original IGNORES rear-attack on the return-fire round; the reuse was a
    real divergence, now matched by passing `false`.** Raw-disasm read of all

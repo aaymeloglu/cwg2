@@ -295,13 +295,21 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     // a resolved hex (resolveRetreatOrDestroy only reports retreated==true
     // with a legal `hex`, echoed verbatim as defenderRetreatHexId).
     if (result.defenderOutcomeKind == CombatOutcomeKind::kRetreat) CHECK(result.defenderRetreatHexId >= 0);
-    // [INV] AttackResult::attackerOutcomeKind's own citation: no live
-    // attacker-side morale/retreat mechanic exists in this port -- the field
-    // is NEVER kRout or kRetreat, only kNone or kSurrenderDestroy.
-    CHECK(result.attackerOutcomeKind != CombatOutcomeKind::kRout);
-    CHECK(result.attackerOutcomeKind != CombatOutcomeKind::kRetreat);
+    // [INV] AttackResult::attackerOutcomeKind's own citation (Stage 7 Task 9
+    // FIX ROUND -- kRout/kRetreat ARE reachable now, `0048e740`'s own second
+    // morale-check loop, corrected from this pass's own earlier wrong claim
+    // that no live attacker-side mechanic exists at all): a kRout/kRetreat
+    // attacker outcome is only ever possible on the kRangedMutual dispatch
+    // (the mechanism's own dispatch gate), and only when the attacker
+    // actually moved (resolveRetreatOrDestroy's own "retreated" contract).
+    if (result.attackerOutcomeKind == CombatOutcomeKind::kRout ||
+        result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) {
+        CHECK(result.dispatch == CombatDispatch::kRangedMutual);
+        CHECK(after.units[size_t(attackerIdx)].hexId != before.units[size_t(attackerIdx)].hexId);
+    }
+    if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) CHECK(result.attackerRetreatHexId >= 0);
     if (result.attackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy)
-        CHECK(after.units[size_t(attackerIdx)].men == 0);  // the only path that sets it: casualties zeroed the attacker
+        CHECK(after.units[size_t(attackerIdx)].men == 0);  // one of the two paths that sets it: casualties or a trapped retreat both zero the attacker
 
     // ---- A4 modal ----
     assertModalWellFormed(result);

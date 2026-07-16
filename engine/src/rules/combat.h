@@ -460,20 +460,43 @@ struct AttackResult {
     // defender actually retreated to (RetreatResolution::destinationHexId's
     // own echo). -1 otherwise.
     int defenderRetreatHexId = -1;
-    // The ATTACKER's own post-combat outcome. Collapsed to a MUCH narrower
-    // domain than the defender's: this port's return-fire round applies
-    // casualties to the attacker but never runs a rout/retreat morale check
-    // against it (combat.md's own pinned "Live per-attack call sequence"
-    // lists rout/retreat check as a per-DEFENDER-loop step only -- no
-    // wrapper's own body, nor combat.md's Task 15 fidelity backlog, shows an
-    // attacker-side morale/retreat mechanic anywhere) -- so this field is
-    // NEVER kRout or kRetreat, only kNone (the common case) or
-    // kSurrenderDestroy, and ONLY when the return-fire round's own casualties
-    // reduce the attacker to 0 men (the SAME "casualties alone destroy the
-    // unit outright" path the defender loop already has, applied
-    // symmetrically -- not a new mechanic, just the existing men<=0 check
-    // the defender loop already made, now also read for the attacker side).
+    // The ATTACKER's own post-combat outcome. Stage 7 Task 9 FIX ROUND
+    // (spec-review correction -- the original Task 9 pass claimed no live
+    // attacker-side morale/retreat mechanic exists anywhere; that claim was
+    // WRONG, caught by reviewer disasm and independently re-verified against
+    // the decompiled bodies of all four do_the_combat wrappers this pass):
+    // `0048e740` (the ranged/artillery-mutual wrapper -- this port's own
+    // kRangedMutual dispatch, keyed off the SAME attacker-weapon-Range>1
+    // column) uniquely carries a SECOND rout/retreat check, run against the
+    // ATTACKER, that the other three wrappers structurally do not have (their
+    // own `combat_DrlRoutCheck`/`RetreatCheck` calls only ever take the
+    // DEFENDER as the unit being checked, attacker as the opponent arg --
+    // grepped all three decompiled bodies, zero counter-examples). In
+    // `0048e740`: after the defender's own rout/retreat resolves (this port's
+    // own per-defender loop, unchanged), a SECOND check runs against the
+    // attacker, gated on the PRIMARY DEFENDER's own weapon Range column being
+    // >1 AND that defender's own outcome having resolved to "still standing"
+    // (kNone) -- i.e. an artillery duel where the defending battery held its
+    // ground also risks breaking the attacking one. Matches av.md's own
+    // VIDEO.TXT legend comment ("Arty Duel = attacker fires, defender eats a
+    // shell, then defender fires..., then original attacker eats a shell") --
+    // that comment already hinted the duel narrative reaches the attacker's
+    // own fate, not just its casualties. Resolved via the SAME routCheck/
+    // retreatCheck/resolveRetreatOrDestroy pipeline the defender loop uses
+    // (DRY reuse -- `combat_DrlResolveRetreatOrDestroy`/00498be0's own
+    // formula family is what this port already ports; the original's own
+    // attacker-side resolver is the sibling `FUN_00498990`, structurally
+    // similar but not byte-identical to 00498be0's own retreat-hex search --
+    // reusing the port's existing resolveRetreatOrDestroy for both sides is a
+    // documented, bounded simplification, not a fabrication: see
+    // combat.cpp's own citation at the call site). So this field CAN be
+    // kRout/kRetreat now (previously claimed impossible), on top of the
+    // existing kNone/kSurrenderDestroy paths.
     CombatOutcomeKind attackerOutcomeKind = CombatOutcomeKind::kNone;
+    // Only meaningful when attackerOutcomeKind==kRetreat: the hex the
+    // attacker actually retreated to (RetreatResolution::destinationHexId's
+    // own echo, symmetric with defenderRetreatHexId). -1 otherwise.
+    int attackerRetreatHexId = -1;
     // "Supply" row -- the dead pipeline's own CR 0xd (`unit.supply -= 1`)
     // ported literally onto the attacker (Task 9b's own live-family note:
     // `combat_DrlUpdateSupplyPools` is called from `combat_DrlApplyCasualty

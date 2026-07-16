@@ -575,10 +575,15 @@ CombatPresentationInput BattleScreen::buildCombatPresentationInput(AppContext& c
 
     input.attackerOutcome.kind = result.attackerOutcomeKind;
     input.attackerOutcome.ownHexTerrain = terrainAt(model_.set.map, result.attackerHexIdAtStart);
-    // retreatHexTerrain stays default: the attacker never retreats in this
-    // port (AttackResult::attackerOutcomeKind's own citation -- no live
-    // attacker-side morale/retreat mechanic exists), so
-    // attackerOutcome.kind is never kRetreat and this field is never read.
+    // Stage 7 Task 9 FIX ROUND: attackerOutcome.kind CAN be kRetreat now
+    // (0048e740's own attacker-side rout/retreat mechanic, AttackResult::
+    // attackerOutcomeKind's own citation) -- mirror the defender's own
+    // retreatHexTerrain wiring below rather than leaving this at its
+    // default, which would silently source the Retreat clip's terrain from
+    // the WRONG hex (the attacker's own start hex) instead of where it
+    // actually fled to.
+    if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat)
+        input.attackerOutcome.retreatHexTerrain = terrainAt(model_.set.map, result.attackerRetreatHexId);
 
     input.defenderOutcome.kind = result.defenderOutcomeKind;
     input.defenderOutcome.ownHexTerrain = terrainAt(model_.set.map, result.defenderHexIdAtStart);

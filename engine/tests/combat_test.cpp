@@ -1130,8 +1130,9 @@ TEST_CASE("resolveAttack: defenderOutcomeKind is kSurrenderDestroy when casualti
 }
 
 TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-fire casualties "
-          "alone zero the attacker's men, kNone otherwise "
-          "[RE combat.h AttackResult::attackerOutcomeKind citation -- no live attacker rout/retreat mechanic]") {
+          "alone zero the attacker's men (kMelee dispatch has no SECOND attacker morale check -- "
+          "that mechanism is unique to kRangedMutual, see the sibling tests below) "
+          "[RE combat.h AttackResult::attackerOutcomeKind citation]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(4, 5);
@@ -1171,9 +1172,131 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
     REQUIRE(r.attackerCasualties > 0);  // the return-fire round actually landed
     REQUIRE(st.units[0].men == 0);      // and wiped the 1-man attacker outright
     CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy);
-    // Never kRout/kRetreat -- no live attacker-side morale/retreat mechanic
-    // exists in this port (or, per combat.md's own pinned call sequence, in
-    // the original either).
+    // Never kRout/kRetreat here: this attack's dispatch is kMelee (both units
+    // carry weapon 501, Range=0) -- the SECOND attacker-morale check
+    // (combat.h's own citation, `0048e740`'s unique second loop) is gated on
+    // dispatch==kRangedMutual and structurally does not exist in the other
+    // three wrappers (grepped all three decompiled bodies this fix round:
+    // their own routCheck/retreatCheck calls only ever take the DEFENDER as
+    // the checked unit). CHECK(r.dispatch==kMelee) below makes that gate
+    // condition explicit rather than assumed.
+    CHECK(r.dispatch == CombatDispatch::kMelee);
     CHECK(r.attackerOutcomeKind != CombatOutcomeKind::kRout);
     CHECK(r.attackerOutcomeKind != CombatOutcomeKind::kRetreat);
+}
+
+// ---------------------------------------------------------------------------
+// Stage 7 Task 9 FIX ROUND: attacker-side rout/retreat, unique to 0048e740
+// (kRangedMutual). Reviewer-caught spec-review finding, independently
+// re-verified against the decompiled wrapper bodies (combat.h's own
+// AttackResult::attackerOutcomeKind citation has the full trail) -- the
+// original Task 9 pass's "no live attacker rout/retreat mechanic" claim was
+// wrong. Gate: PRIMARY DEFENDER's own weapon Range>1 AND its own outcome
+// resolved to kNone (still standing).
+// ---------------------------------------------------------------------------
+
+TEST_CASE("resolveAttack: kRangedMutual attacker rout/retreat -- a standing long-range defender "
+          "can send the attacker itself into a forced retreat "
+          "[RE 0048e740 disasm: the attacker-slot second morale-check loop, gated on !bVar2]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    // Both artillery-range weapons (Range=5 > 1) so dispatch is kRangedMutual
+    // AND the defender's own Range>1 gate (this mechanism's own pinned
+    // condition) is satisfied.
+    SpreadTable rangedWeapons = weapons;
+    rangedWeapons.rows.push_back({"506", "5", "50", "0", "8", "1"});  // Range=5, weak Power (no one-shot kill)
+    const ScenarioMap map = makeUniformMap(4, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Attacker at 101, defender at 104 (hex-distance 3, within Range+1=6 of
+    // each other so both the forward AND return-fire rounds land) -- both
+    // sides healthy (men=200) so NEITHER dies outright from casualties alone
+    // (weapon 506's own low Power keeps severity well under the men=200
+    // floor), leaving the morale/retreat formulas -- not casualties -- to
+    // decide the outcome. The ATTACKER keeps makeUnit's own default org
+    // stats (stat7/8/9=0) -- retreatCheck's own `stat<2` gate ALWAYS returns
+    // kRout once checked (the same gate the F2/retreat fixtures above rely
+    // on), so the attacker's own second check, once reached, is guaranteed
+    // to produce a rout/retreat, not a coin flip. The DEFENDER needs the
+    // OPPOSITE: real org stats so it clears the `stat<2` floor AND its own
+    // attackNumber (calcAttackNumber's own friendlyCount=stat8 term) clears
+    // retreatCheck's retreatConstant (~1.15 for class-1 infantry) --
+    // stat7=stat8=stat9=100 gives attackNumber=(100*4)*0.2*0.02=1.6, safely
+    // above -- so it reliably STANDS FAST, satisfying this mechanism's own
+    // "primary defender's outcome resolved to kNone" gate.
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/200, /*origMen=*/200),
+         makeUnit(2000, 1, /*hex*/104, 0, 9002, 5, /*men=*/200, /*origMen=*/200)},
+        unitTypes, rangedWeapons);
+    for (auto& u : set.roster.units) u.weaponId = 506;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, rangedWeapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[1].supply = 8;
+    st.units[1].stat7 = 100;  // defender: clears retreatCheck's floor AND stands fast (see citation above)
+    st.units[1].stat8 = 100;
+    st.units[1].stat9 = 100;
+
+    FixedRng rng(40);  // clean rngTerm; weak weapon keeps severity/casualties modest either way
+    const AttackResult r = resolveAttack(st, 0, /*targetHex=*/104, unitTypes, rangedWeapons, terrFx, transFx,
+                                         tileInfo, map, rng, nullptr);
+    REQUIRE(r.ok);
+    REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);  // the gating dispatch this mechanism needs
+    REQUIRE(st.units[1].men > 0);  // the defender survived casualties -- eligible to "still be standing"
+    REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);  // and its own morale check confirms it stood fast
+    REQUIRE(st.units[0].men > 0);  // the attacker survived return-fire casualties too -- eligible for its own check
+    // The mutation tooth: without the new block, attackerOutcomeKind would
+    // stay kNone (the pre-fix default) instead of resolving to a real
+    // outcome -- dropping the attacker check fails this.
+    CHECK((r.attackerOutcomeKind == CombatOutcomeKind::kRout ||
+          r.attackerOutcomeKind == CombatOutcomeKind::kRetreat));
+    if (r.attackerOutcomeKind == CombatOutcomeKind::kRetreat) CHECK(r.attackerRetreatHexId >= 0);
+    // The attacker really did move (or, in the kRout branch, still moved to
+    // its escape hex -- resolveRetreatOrDestroy's own "legal-hex rout still
+    // moves" reading) away from its start hex.
+    CHECK(st.units[0].hexId != 101);
+}
+
+TEST_CASE("resolveAttack: kRangedMutual attacker morale check is SKIPPED when the primary "
+          "defender's own weapon Range is <=1 (the mechanism's own pinned gate) "
+          "[RE 0048e740 disasm: bVar2's own defenderWeaponRange>1 test]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(4, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Attacker keeps its own Range=5 weapon (505, dispatch stays
+    // kRangedMutual, matching the sibling test above) but the DEFENDER now
+    // carries a SHORT-range weapon (502, Range=1) -- the mechanism's own
+    // gate (defenderRangeCol>1) must fail, leaving attackerOutcomeKind at
+    // its default even though everything else about the scenario (default
+    // org stats -> guaranteed kRout once checked) is identical.
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/200, /*origMen=*/200),
+         makeUnit(2000, 1, /*hex*/104, 0, 9002, 5, /*men=*/200, /*origMen=*/200)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 505;  // attacker: Range=5 -> kRangedMutual dispatch
+    set.roster.units[1].weaponId = 502;  // defender: Range=1 -- fails this mechanism's own gate
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[1].supply = 8;
+
+    FixedRng rng(40);
+    const AttackResult r =
+        resolveAttack(st, 0, /*targetHex=*/104, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    REQUIRE(r.ok);
+    REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
+    // Range==1 on the defender means NO return-fire round at all (this
+    // port's own "every wrapper except the medium-range one" reading) --
+    // defenderRange<=1 is exactly the condition that both denies return fire
+    // AND (this fix round's own finding) denies the attacker's own morale
+    // check, so attackerCasualties==0 here is expected, not incidental.
+    CHECK(r.attackerCasualties == 0);
+    CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
+    CHECK(r.attackerRetreatHexId == -1);
 }

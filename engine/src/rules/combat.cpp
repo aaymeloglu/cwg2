@@ -1026,15 +1026,51 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             result.attackerLeaderReplaced = true;  // return-fire round -> the ATTACKER's leader (item 4)
         }
         // Presentation outcome (AttackResult::attackerOutcomeKind's own
-        // citation): NOT a new mechanic -- the SAME "casualties alone
-        // destroyed the unit outright" reading the per-defender loop above
-        // already applies (its own `else { result.defenderDestroyed = true;
-        // }` branch), read here for the attacker side for the first time.
-        // No rout/retreat morale check exists for the attacker in this port
-        // (or, per combat.md's own pinned call sequence, in the original) --
-        // only this men<=0 check.
+        // citation): the SAME "casualties alone destroyed the unit outright"
+        // reading the per-defender loop above already applies (its own
+        // `else { result.defenderDestroyed = true; }` branch), read here for
+        // the attacker side.
         if (state.units[size_t(attackerIdx)].men <= 0)
             result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    }
+
+    // Attacker-side rout/retreat -- Stage 7 Task 9 FIX ROUND, `0048e740`'s
+    // own second morale-check loop (AttackResult::attackerOutcomeKind's own
+    // citation has the full RE trail). Unique to kRangedMutual; gated on the
+    // PRIMARY DEFENDER's own weapon Range>1 AND its own outcome having
+    // resolved to kNone (still standing) -- read directly off
+    // `result.defenderOutcomeKind`, already fully resolved by the per-
+    // defender loop above regardless of whether a return-fire round ran (the
+    // original's own gate is on the DEFENDER's final state, not on return
+    // fire having landed). Skipped when the attacker is already destroyed
+    // (attackerOutcomeKind!=kNone -- a dead unit can't also rout).
+    // `attackFromHex` for the attacker's own findRetreatHex is the
+    // defender's hex (defenderHexIdAtStart -- the defender never moved, per
+    // this same gate's own "still standing" requirement) -- flee away from
+    // the enemy just fought, the SAME "away from the opponent" semantics the
+    // defender loop's own attackerHexAtStart argument already uses.
+    if (result.dispatch == CombatDispatch::kRangedMutual && result.attackerOutcomeKind == CombatOutcomeKind::kNone &&
+        primaryDefenderIdx >= 0 && result.defenderOutcomeKind == CombatOutcomeKind::kNone) {
+        const int defenderRangeCol = weaponIntCol(state.units[size_t(primaryDefenderIdx)], weapons, "Range", 0);
+        if (defenderRangeCol > 1) {
+            const MoraleOutcome rout = routCheck(state, attackerIdx, primaryDefenderIdx, unitTypes);
+            const MoraleOutcome outcome = rout == MoraleOutcome::kStandFast
+                                              ? retreatCheck(state, attackerIdx, primaryDefenderIdx, unitTypes,
+                                                             weapons, terrFx)
+                                              : rout;
+            if (outcome != MoraleOutcome::kStandFast) {
+                const RetreatResolution retreat =
+                    resolveRetreatOrDestroy(state, attackerIdx, result.defenderHexIdAtStart, outcome, unitTypes, map,
+                                            tileInfo, terrFx, transFx);
+                if (retreat.destroyed) {
+                    result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+                } else if (retreat.retreated) {
+                    result.attackerOutcomeKind =
+                        outcome == MoraleOutcome::kRout ? CombatOutcomeKind::kRout : CombatOutcomeKind::kRetreat;
+                    result.attackerRetreatHexId = retreat.destinationHexId;
+                }
+            }
+        }
     }
 
     BattleUnit& attacker = state.units[size_t(attackerIdx)];
