@@ -332,6 +332,14 @@ OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const Spre
     // BattleUnit::movedThisHalf's own citation (battle_state.h, Task 8.5):
     // gates the end-turn bulk-resupply pass.
     state.units[size_t(unitIdx)].movedThisHalf = true;
+    // A unit that MOVES clears its dug-in state (Stage 6 playtest pass 5 item 4):
+    // input_ApplyMoveCommand (0044d4e0:22) writes `dugInFlags = 0` on the moved
+    // unit -- entrenchment does not survive relocation. Both the shovel marker
+    // (map_renderer.cpp keys off BattleUnit::dugIn) and the Prepared-cover
+    // firepower term (combat.cpp firePowerCore) follow this flag, so clearing it
+    // here un-digs the mover for both. The pre-move value is preserved in
+    // `entry.before` above, so an undo restores dug-in along with the position.
+    state.units[size_t(unitIdx)].dugIn = false;
 
     if (undo) undo->push(std::move(entry));
     return {true, ""};

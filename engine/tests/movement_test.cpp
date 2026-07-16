@@ -403,6 +403,27 @@ TEST_CASE("executeMove commits atomically: relocates the unit, spends MP, flips 
     CHECK_FALSE(undo.empty());
 }
 
+TEST_CASE("executeMove clears the moved unit's dug-in state (Stage 6 pass 5 item 4)") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const ScenarioMap map = makeUniformMap(5, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/202, 0, 9001, /*movePoints=*/3)}, unitTypes);
+    BattleState st = buildBattleState(set);
+    st.units[0].dugIn = true;  // entrenched before it moves
+    UndoStack undo;
+
+    REQUIRE(executeMove(st, 0, /*toHexId=*/3, unitTypes, map, tileInfo, terrFx, transFx, &undo).ok);
+    CHECK_FALSE(st.units[0].dugIn);  // input_ApplyMoveCommand 0044d4e0:22 -- moving un-digs
+
+    // And undo restores the dug-in state along with the position.
+    REQUIRE(undo.undoLast(st));
+    CHECK(st.units[0].hexId == 202);
+    CHECK(st.units[0].dugIn);
+}
+
 TEST_CASE("executeMove rejects an unreachable destination without mutating state") {
     const SpreadTable unitTypes = makeUnitTypes();
     const ScenarioMap map = makeUniformMap(5, 5);

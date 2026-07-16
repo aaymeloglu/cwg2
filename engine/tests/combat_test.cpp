@@ -623,6 +623,35 @@ TEST_CASE("findRetreatHex: retreats to a hex FARTHER from the attacker, not the 
     CHECK(*hex == 203);  // the away hex (dist 2), NOT the fixed-order-first N=201 (dist 1)
 }
 
+TEST_CASE("resolveAttack clears the ATTACKER's dug-in state and zeroes its MP "
+          "(Stage 6 pass 5 items 3+4)") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, /*movePoints=*/5, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, 1, 0, 9002, /*movePoints=*/5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 502;  // Range=1 -- no reform, no return-fire round
+    set.roster.units[1].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[0].dugIn = true;   // the attacker is entrenched...
+    REQUIRE(st.units[0].mp > 0);  // ...and still has MP before firing
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    FixedRng rng(32767);
+    const AttackResult r =
+        resolveAttack(st, 0, /*targetHex*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    REQUIRE(r.ok);
+    CHECK_FALSE(st.units[0].dugIn);  // item 4: attacking un-digs the attacker
+    CHECK(st.units[0].mp == 0);      // item 3: attacking ends the unit's turn
+    CHECK(st.units[1].dugIn == false);  // the (never-dug-in) defender is unaffected either way
+}
+
 TEST_CASE("resolveAttack: a legal melee attack reduces the defender's strength, marks fired, clears undo") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
@@ -845,13 +874,17 @@ TEST_CASE("resolveAttack auto-changes a march-formation melee infantry to LINE b
     st.units[0].supply = 8;
     st.units[1].supply = 8;
     REQUIRE(st.units[0].formation == 0);  // starts in march/column
-    const int mpBefore = st.units[0].mp;
 
     FixedRng rng(40);  // clean rngTerm (40/40 = 1.0)
     const AttackResult r =
         resolveAttack(st, 0, /*targetHex*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
-    CHECK(st.units[0].formation == 1);       // auto-changed to line before firing
-    CHECK(st.units[0].mp == mpBefore - 3);   // charged the Form=3 toggle cost
+    CHECK(st.units[0].formation == 1);  // auto-changed to line before firing
+    // Attacking ENDS the unit's turn -- MP is zeroed after the attack resolves
+    // (Stage 6 pass 5 item 3). The Form=3 reform cost is still charged first
+    // (prepareAttackFormation), but the post-attack MP-zero overwrites the
+    // residual, so the observable end state is 0; the Form charge itself is
+    // covered independently by orders_test.cpp's prepareAttackFormation cases.
+    CHECK(st.units[0].mp == 0);
     CHECK(st.units[1].men < st.units[1].origMen);  // and the attack still landed casualties
 }
