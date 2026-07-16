@@ -195,6 +195,20 @@ struct BattleUnit {
     std::array<bool, 6> attackedFromDir{};
 };
 
+// The unit's own UNITTYPE.TXT id (roster.h's UnitRecord::unitTypeId, udt.md
+// field 4 -- domain 1001-1012/2001-2004) -- NOT `unitTypeIdx`, which is an
+// INDEX into the loaded SPREAD/UNITTYPE.TXT SpreadTable, not the id itself
+// (game_set.h's Roster::unitTypeIndex). Needed wherever a consumer must
+// match against an ID-keyed table row rather than a resolved row pointer --
+// Stage 7 Task 6's own SOUNDFX.TXT UnitTypeID column (spread.md/av.md) is
+// the first such consumer; going through `roster.units[rosterIndex]` here
+// (rather than re-reading `unitTypeIdx`'s own UNITTYPE.TXT row) is the
+// simpler of the two equally-correct paths, and this port's roster already
+// carries the raw id as a typed field. -1 if `unit.rosterIndex` doesn't
+// resolve to a real roster slot (never invent an id -- every other
+// resolution in this file shares this same tolerance).
+int unitTypeIdOf(const BattleUnit& unit, const Roster& roster);
+
 // Runtime leader state (Stage 6 Task 10): health/assignment are NOT `.LDR`
 // columns (roster.h's LeaderRecord has no health field -- purely a
 // battle-runtime quantity, `g_LeaderTable`'s own `+0x78`, combat.md's

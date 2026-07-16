@@ -80,6 +80,11 @@ BattleUnit makeBattleUnit(const UnitRecord& u, const Roster& roster, int rosterI
 
 }  // namespace
 
+int unitTypeIdOf(const BattleUnit& unit, const Roster& roster) {
+    if (unit.rosterIndex < 0 || size_t(unit.rosterIndex) >= roster.units.size()) return -1;
+    return roster.units[size_t(unit.rosterIndex)].unitTypeId;
+}
+
 const std::vector<int>& BattleState::unitsAt(int hexId) const {
     static const std::vector<int> kEmpty;
     const auto it = unitsByHex_.find(hexId);
