@@ -180,6 +180,27 @@ TEST_CASE("applyFormationToggle flips formation and spends the TerrFxRow Form-co
     CHECK_FALSE(undo.empty());
 }
 
+TEST_CASE("applyFormationToggle clears dug-in, and undo restores it (Stage 6 pass 5 item 4)") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeTerrFx(/*form=*/3, /*digIn=*/1, /*rest=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/0, 9001, 501, /*supply=*/8)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].dugIn = true;  // entrenched before the toggle
+    UndoStack undo;
+
+    REQUIRE(applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo).ok);
+    CHECK_FALSE(st.units[0].dugIn);  // state_ApplyFormationChange 0045dc00:90 -- reforming breaks entrenchment
+
+    REQUIRE(undo.undoLast(st));
+    CHECK(st.units[0].formation == 0);
+    CHECK(st.units[0].dugIn);  // undo restores the pre-toggle dug-in state along with formation
+}
+
 TEST_CASE("applyFormationToggle rejects a unit whose type can't change formation") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();

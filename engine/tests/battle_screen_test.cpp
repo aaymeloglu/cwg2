@@ -770,6 +770,7 @@ TEST_CASE("Stage 6 pass 5 item 2: a move-and-attack whose reform is UNAFFORDABLE
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     s.modelForTest().state.units[0].supply = 8;
+    s.modelForTest().state.units[0].dugIn = true;  // entrenched, so the rollback must restore dug-in
     REQUIRE(s.devSelectHex(505));
     REQUIRE(*s.model().selectedUnit == 0);
 
@@ -781,6 +782,7 @@ TEST_CASE("Stage 6 pass 5 item 2: a move-and-attack whose reform is UNAFFORDABLE
     CHECK(s.model().state.units[0].mp == 2);                 // MP unspent
     CHECK(s.model().state.units[0].formation == 0);          // did NOT reform
     CHECK_FALSE(s.model().state.units[0].fired);             // did NOT fire
+    CHECK(s.model().state.units[0].dugIn);                   // dug-in restored -- the move's clear was rolled back
     CHECK(s.model().state.units[1].men == 100);              // the enemy is untouched
     CHECK_FALSE(s.moveAnimating());                          // the aborted walk animation was cleared
     CHECK(s.turnModalOpen());                                // the "no chance..." rejection modal shows

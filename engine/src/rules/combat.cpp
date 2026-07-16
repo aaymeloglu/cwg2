@@ -837,16 +837,26 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     if (undo) undo->clear();
 
     // Attacking clears the ATTACKER's dug-in state (Stage 6 playtest pass 5 item
-    // 4). All four live attack wrappers -- 0048aba0 / 0048c510 / 0048dee0 /
-    // 0048e740, each at :42-54 -- write `g_UnitDataTable[g_AttackingUnitNum].
-    // dugInFlags = 0` UNCONDITIONALLY at entry, BEFORE any firepower math. Cleared
-    // here, ahead of the per-defender loop, to match that ordering: the attacker's
-    // own forward-round cover term (firePowerCore's `preparedCover = !rearAttack &&
-    // attacker.dugIn`) then correctly sees the cleared flag and fires from Natural,
-    // not Prepared, cover. (A move-and-attack in one click already un-dug the unit
-    // via executeMove; this covers the fire-in-place case, and keeps the shovel
-    // marker in sync.)
-    state.units[size_t(attackerIdx)].dugIn = false;
+    // 4) -- but NOT for artillery-family or specialist attackers. All four live
+    // attack wrappers (0048aba0:51-55, and 0048c510 / 0048dee0 / 0048e740
+    // likewise) GATE the `dugInFlags = 0` at entry on the attacker's UNITTYPE
+    // class column (+0x2c, the same column unitClassOf reads): the clear runs only
+    // when class is NOT in {3, 7, 8, 9, 10} -- 3=Specialist, 7=Artillery, 8=Horse
+    // Artillery, 9=Heavy Artillery, 10=Heavy Mortar all KEEP their entrenchment
+    // while firing (they fire in place from cover and have no reform path -- Range
+    // >1). Cleared here, ahead of the per-defender loop, to match the wrappers'
+    // entry ordering: a NON-excluded attacker's own forward-round cover term
+    // (firePowerCore's `preparedCover = !rearAttack && attacker.dugIn`) then
+    // correctly sees the cleared flag and fires from Natural, not Prepared, cover,
+    // while an excluded (artillery) attacker retains Prepared cover mid-fire. (A
+    // move-and-attack in one click already un-dug the unit via executeMove -- but
+    // only a class that CAN move-and-attack, never the Range>1 arty classes, so
+    // the two paths never disagree.)
+    {
+        const int atkClass = unitClassOf(state.units[size_t(attackerIdx)], unitTypes);
+        if (atkClass != 3 && atkClass != 7 && atkClass != 8 && atkClass != 9 && atkClass != 10)
+            state.units[size_t(attackerIdx)].dugIn = false;
+    }
 
     const int attackerHexAtStart = state.units[size_t(attackerIdx)].hexId;
     result.rearAttack = checkRearAttack(state, attackerIdx, targetHexId, weapons);
@@ -974,20 +984,41 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     BattleUnit& attacker = state.units[size_t(attackerIdx)];
     attacker.fired = true;
     attacker.movedThisHalf = true;
-    // Attacking ENDS the unit's turn (Stage 6 playtest pass 5 item 3,
-    // OWNER-ORACLE-GROUNDED). The owner observed a unit retaining full movement
-    // after attacking; in the original it cannot move again that half.
-    // STOP-FLAG: no clean `movePoints = 0` write exists anywhere in the attack
-    // chain -- the corpus has ZERO `movePoints =` assignments; the move+form+attack
-    // budget (FUN_00491760) deducts from the live MP field but never zeroes a
-    // residual, and the original's actual post-attack MOVE block is a
-    // partially-pinned state flag (unk_0x9c+0x10 == 2, tested by
-    // state_ValidateMoveOrder 0045bd70:30, set only on a specific combat outcome,
-    // not on every attack). Zeroing MP reproduces the owner's oracle observation
-    // directly and is consistent with the item-2 move-and-attack budget model (the
-    // move spends its MP first, then the attack zeroes the remainder). Done AFTER
-    // prepareAttackFormation so its reform-affordability check still sees the
-    // pre-attack MP.
+    // Attacking ENDS the unit's turn (Stage 6 playtest pass 5 item 3): the port
+    // zeroes the attacker's MP after a successful attack, so a unit that fires
+    // cannot also move that half. This is the OWNER'S EXPLICIT PREFERENCE, and it
+    // matches the original's COMMON case (post-move attacks, where the attacker has
+    // little or no MP left anyway).
+    //
+    // The PINNED original behavior is CONDITIONAL, not an unconditional zero:
+    // input_ApplyAttackCommand (0044d2b0:52-58) zeroes the MP field (unk_0x9c+4,
+    // i.e. record offset 0xa0 -- the byte-indexed `unk_0x9c[4..7] = 0` write, the
+    // same field state_ValidateMoveOrder 0045bd70:34 reads as the move budget)
+    // ONLY when FUN_0044a670 returns 0 -- an "is any further action still
+    // affordable?" check that returns 1 (leaving MP intact) if the unit can still
+    // afford a reform, a formation change, or any of its 6 neighbor step costs out
+    // of its remaining MP. So an attacker with SURPLUS MP could, in the original,
+    // still make a short follow-up move; only a unit that has nothing further
+    // affordable gets zeroed. (The move applier input_ApplyMoveCommand:27-34 shares
+    // the exact same FUN_0044a670-gated zero -- it is a generic post-order
+    // "spend the dregs if they're useless" housekeeping step, not attack-specific.)
+    //
+    // BACKLOG (deliberately not ported this pass): decide whether to reproduce the
+    // conditional. It needs (a) an owner-oracle check -- attack with a fresh
+    // full-MP unit in the original and confirm whether it can still move -- and (b)
+    // an RE of FUN_0044a670's exact affordability test before wiring the gate.
+    // Until then the always-zero stands as the owner's stated preference.
+    //
+    // (A SECONDARY, distinct hard-block also exists: the attacker's
+    // unk_0x9c+0x10 state slot is set to 2 on a specific combat outcome
+    // (0048aba0:252, gated on DAT_00519e48==2), and state_ValidateMoveOrder
+    // 0045bd70:30 refuses a move outright when that slot reads 2 -- an
+    // outcome-conditional block layered on top of the MP gate, not the MP zero
+    // itself.)
+    //
+    // Done AFTER prepareAttackFormation so its reform-affordability check still
+    // sees the pre-attack MP, and consistent with item-2's move-and-attack budget
+    // (the move spends its MP first, then the attack zeroes the remainder).
     attacker.mp = 0;
     // CR 0xd's own flat per-attack ammo consumption (this file's own
     // AttackResult::supplyCost citation).

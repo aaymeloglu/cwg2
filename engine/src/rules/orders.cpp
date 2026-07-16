@@ -335,10 +335,17 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTa
 
     UndoEntry entry;
     entry.unitIdx = unitIdx;
-    entry.before = unit;
+    entry.before = unit;  // snapshot BEFORE any mutation -- restores formation, mp, AND dugIn on undo
 
     unit.formation = unit.formation == 0 ? 1 : 0;
     unit.mp -= mpCost;
+    // A formation change clears dug-in (Stage 6 playtest pass 5 item 4):
+    // state_ApplyFormationChange (0045dc00:90) writes `dugInFlags = 0` on the
+    // reforming unit -- re-forming breaks entrenchment. Captured in `entry.before`
+    // above, so an undo of the toggle restores dug-in along with the formation.
+    // (The attack-time reform routes through here too, but those non-arty classes
+    // already clear dugIn in resolveAttack's own entry clear -- consistent.)
+    unit.dugIn = false;
 
     if (undo) undo->push(std::move(entry));
     return {true, ""};

@@ -652,6 +652,36 @@ TEST_CASE("resolveAttack clears the ATTACKER's dug-in state and zeroes its MP "
     CHECK(st.units[1].dugIn == false);  // the (never-dug-in) defender is unaffected either way
 }
 
+TEST_CASE("resolveAttack does NOT clear an ARTILLERY attacker's dug-in state -- class 7 is "
+          "excluded from the entry clear (Stage 6 pass 5 item 4 fix round)") {
+    // The wrappers gate the dugIn-clear on class NOT in {3,7,8,9,10} (0048aba0:53).
+    // A class-7 artillery attacker (9007) keeps its entrenchment -- and thus its
+    // Prepared cover -- while firing; the infantry case above still clears.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9007, /*movePoints=*/5, /*men=*/100, /*origMen=*/100),  // class 7 = Artillery
+         makeUnit(2000, 1, 1, 0, 9002, /*movePoints=*/5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 505;  // Range 5 -- reaches, and Range>1 has no reform path
+    set.roster.units[1].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[0].dugIn = true;
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    FixedRng rng(32767);
+    const AttackResult r =
+        resolveAttack(st, 0, /*targetHex*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    REQUIRE(r.ok);
+    CHECK(st.units[0].dugIn);     // item 4 fix: artillery KEEPS its entrenchment (and Prepared cover)
+    CHECK(st.units[0].mp == 0);   // item 3 still applies to all classes -- the attack ends the turn
+}
+
 TEST_CASE("resolveAttack: a legal melee attack reduces the defender's strength, marks fired, clears undo") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
