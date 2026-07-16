@@ -1,0 +1,367 @@
+// INTEGRATED grounded combat harness -- Tier 1 (synthetic fixtures).
+//
+// The owner flagged that the pre-existing combat regression tests "did what the
+// code did": they replayed recorded magnitudes and so laundered real bugs (the
+// always-rout and +9900 defects both passed their own lock-in tests). This
+// harness is the corrective: TDD-in-reverse, where the ASSERTIONS are the
+// deliverable. Every assertion is one of two kinds, tagged in-code:
+//   * [INV]  a LOGICAL INVARIANT any correct combat must satisfy; or
+//   * [RE <file>:<line>]  a FACT KNOWN FROM DECOMPILING THE ORIGINAL, cited.
+// There is NOT ONE assertion on a recorded/replayed magnitude. Exact values
+// appear only where the arithmetic derives from combat.md's raw-PE-verified
+// constants (the B5 formula vectors), and even those reuse combat_test.cpp's
+// own hand-derivations rather than re-encoding them -- this file's value is the
+// INTEGRATED resolveAttack + invariant-sweep + modal layers on top.
+//
+// Tier 1 uses a uniform grass map with a hand-authored TERRFX (Prepared=6,
+// Natural=2) built from the SHARED synthetic fixtures in combat_test_util.h
+// (the same builders combat_test.cpp uses). Tier 2 (real BULL1, seeded
+// multi-turn script, invariants + determinism only) lives in
+// corpus_battle_test.cpp, sharing this file's assertion helpers via
+// combat_invariants.h.
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+#include "combat_invariants.h"
+#include "combat_test_util.h"
+#include "gamedata/game_set.h"
+#include "gamedata/map.h"
+#include "gamedata/roster.h"
+#include "gamedata/scenario.h"
+#include "gamedata/terrfx.h"
+#include "gamedata/tileinfo.h"
+#include "rules/battle_state.h"
+#include "rules/combat.h"
+#include "rules/fire_estimate.h"
+#include "rules/rng.h"
+#include "rules_test_util.h"
+
+using namespace cwg2;
+using namespace cwg2::rules_test;  // makeSet/makeUnit + the shared synthetic fixtures (combat_test_util.h)
+using cwg2::harness::assertAttackInvariants;
+using cwg2::harness::assertModalWellFormed;
+
+namespace {
+
+// Synthetic tables + uniform grass map come from combat_test_util.h (shared with
+// combat_test.cpp) -- makeUnitTypes/makeWeapons/makeUniformMap/makeUniformTileInfo/
+// makeUniformTerrFx/makeUniformTransFx. The superset unit-type/weapon tables there
+// carry the cavalry(9005)/artillery(9007) + weapon-505 rows this harness's matrix
+// needs; the harness-only scaffolding (Fixture/UnitSpec/buildState) stays here.
+
+// Everything a resolveAttack call needs beyond the BattleState.
+struct Fixture {
+    SpreadTable unitTypes = makeUnitTypes();
+    SpreadTable weapons = makeWeapons();
+    ScenarioMap map;
+    TileInfoTable tileInfo = makeUniformTileInfo();
+    TerrFxTable terrFx = makeUniformTerrFx();
+    TransFxTable transFx = makeUniformTransFx();
+    explicit Fixture(int cols = 6, int rows = 6) : map(makeUniformMap(cols, rows)) {}
+};
+
+// One synthetic on-board unit, expressed the way buildBattleState wants it.
+struct UnitSpec {
+    int id;
+    int side;
+    int hexId;
+    int unitTypeId;
+    int weaponId;
+    int men;
+    int stat7 = 0, stat8 = 0, stat9 = 0;
+    int supply = 8;
+    bool dugIn = false;
+    int formation = 0;
+};
+
+// Build a BattleState from specs. units[i] corresponds to specs[i] (all specs
+// are on-board, so buildBattleState's roster-order placement is index-stable).
+BattleState buildState(const Fixture& fx, const std::vector<UnitSpec>& specs) {
+    std::vector<UnitRecord> recs;
+    for (const auto& s : specs)
+        recs.push_back(makeUnit(s.id, s.side, s.hexId, 0, s.unitTypeId, 5, s.men, s.men));
+    ScenarioSet set = makeSet(recs, fx.unitTypes, fx.weapons);
+    for (size_t i = 0; i < specs.size(); ++i) set.roster.units[i].weaponId = specs[i].weaponId;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    for (size_t i = 0; i < specs.size(); ++i) {
+        st.units[i].supply = specs[i].supply;
+        st.units[i].stat7 = specs[i].stat7;
+        st.units[i].stat8 = specs[i].stat8;
+        st.units[i].stat9 = specs[i].stat9;
+        st.units[i].dugIn = specs[i].dugIn;
+        st.units[i].formation = specs[i].formation;
+    }
+    return st;
+}
+
+// Hex distance on the staggered col*100+row grid, mirroring combat.cpp:29-33
+// (that helper lives in combat.cpp's anonymous namespace, not exported) -- used
+// only by T6 to state the "retreat away, not toward" invariant in the same
+// metric the engine's own findRetreatHex uses.
+int hexDistanceLike(int a, int b) {
+    const int cd = std::abs(a / 100 - b / 100);
+    const int rd = std::abs(a % 100 - b % 100);
+    return std::max(cd, rd + cd / 2);
+}
+
+// "Healthy" org stats: high enough that retreatCheck's attackNumber clears
+// retreatConstant, so the unit STANDS rather than retreats/routs (combat.cpp:606
+// low-org gate needs each stat >= 2; combat.cpp:648 stands when
+// attackNumber = stat8*0.016 >= 1.15). Used wherever a defender must hold its
+// ground for the fact under test to be observable.
+constexpr int kHealthy7 = 10, kHealthy8 = 80, kHealthy9 = 10;
+
+}  // namespace
+
+// ===========================================================================
+// T1 -- melee infantry pair: mutual casualties (B1a), plus the full A-sweep.
+// ===========================================================================
+TEST_CASE("harness T1: adjacent melee infantry inflict MUTUAL casualties") {
+    Fixture fx;
+    BattleState st = buildState(fx, {
+        {1000, 0, /*hex*/0, /*type*/9001, /*wpn*/501, /*men*/2000, kHealthy7, kHealthy8, kHealthy9},  // attacker
+        {2000, 1, /*hex*/1, /*type*/9001, /*wpn*/501, /*men*/2000, kHealthy7, kHealthy8, kHealthy9},  // defender
+    });
+
+    const BattleState before = st;
+    FixedRng rng(40);  // rngTerm = 40/40 = 1.0 (clean firepower), never lands a leader roll (no leaders here)
+    const AttackResult r =
+        resolveAttack(st, 0, /*targetHex*/1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr);
+    REQUIRE(r.ok);  // [INV] a legal attack must resolve (canAttackHex passed)
+
+    // [RE gameplay.md:77-78 + combat.cpp:834-858] melee is mutual: an adjacent
+    // Range-0 pair both take casualties (the defender's return fire is in reach).
+    CHECK(r.defenderCasualties > 0);
+    CHECK(r.attackerCasualties > 0);
+    assertAttackInvariants(before, st, r, 0, 1);
+}
+
+// ===========================================================================
+// T2 -- artillery vs a short-range defender: one-sided out of reach, mutual
+// when adjacent (B1b).
+// ===========================================================================
+TEST_CASE("harness T2: artillery is one-sided out of reach, mutual when adjacent") {
+    Fixture fx(8, 3);
+
+    auto runVsDefenderAt = [&](int defenderHexId) {
+        BattleState st = buildState(fx, {
+            {1000, 0, /*hex*/0, /*type*/9007, /*wpn*/505, /*men*/2000, kHealthy7, kHealthy8, kHealthy9},  // artillery R5
+            {2000, 1, defenderHexId, /*type*/9001, /*wpn*/502, /*men*/2000, kHealthy7, kHealthy8, kHealthy9},  // inf R1
+        });
+        const BattleState before = st;
+        FixedRng rng(32767);  // never lands a leader roll -- keeps the one-sidedness clean
+        const AttackResult r = resolveAttack(st, 0, defenderHexId, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx,
+                                             fx.tileInfo, fx.map, rng, nullptr);
+        assertAttackInvariants(before, st, r, 0, defenderHexId);
+        return r;
+    };
+
+    // Defender at (3,0)=300: hex distance 3 from the attacker at (0,0) -- inside
+    // the artillery's Range 5 but well beyond the defender's own reach of 1.
+    const AttackResult distant = runVsDefenderAt(300);
+    REQUIRE(distant.ok);  // [INV] a legal attack must resolve
+    // [RE gameplay.md:77-78 + combat.cpp:844-858] out-of-reach defender can't answer.
+    CHECK(distant.defenderCasualties > 0);
+    CHECK(distant.attackerCasualties == 0);
+
+    // Defender adjacent (1,0)=100: distance 1 <= the defender's reach of 1.
+    const AttackResult adjacent = runVsDefenderAt(100);
+    REQUIRE(adjacent.ok);  // [INV] a legal attack must resolve
+    CHECK(adjacent.defenderCasualties > 0);  // [RE gameplay.md:77-78] the artillery still hits at adjacency
+    CHECK(adjacent.attackerCasualties > 0);  // [RE combat.cpp:844-858] in reach -> mutual fire restored
+}
+
+// ===========================================================================
+// T3 -- dug-in defender takes FEWER casualties than the same defender in the
+// open (B4). Comparative only: no magnitudes asserted.
+// ===========================================================================
+TEST_CASE("harness T3: a dug-in defender takes fewer casualties than in the open") {
+    Fixture fx;
+
+    auto forwardCasualties = [&](bool defenderDugIn) {
+        BattleState st = buildState(fx, {
+            {1000, 0, /*hex*/0, /*type*/9001, /*wpn*/501, /*men*/300, kHealthy7, kHealthy8, kHealthy9},
+            {2000, 1, /*hex*/1, /*type*/9001, /*wpn*/501, /*men*/3000, kHealthy7, kHealthy8, kHealthy9, /*supply*/8,
+             defenderDugIn},
+        });
+        const BattleState before = st;
+        FixedRng rng(40);
+        const AttackResult r = resolveAttack(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,
+                                             fx.map, rng, nullptr);
+        REQUIRE(r.ok);  // [INV] a legal attack must resolve (canAttackHex passed)
+        assertAttackInvariants(before, st, r, 0, 1);
+        return r.defenderCasualties;
+    };
+
+    const int dugInCas = forwardCasualties(/*defenderDugIn=*/true);
+    const int openCas = forwardCasualties(/*defenderDugIn=*/false);
+    // [RE combat.cpp:343-348] the main round grants a dug-in defender Prepared
+    // cover (6) instead of Natural (2) -> strictly lower severity -> fewer men.
+    CHECK(dugInCas < openCas);
+}
+
+// ===========================================================================
+// T4 -- cavalry mount-state firepower scale (comparative): a mounted trooper's
+// fire estimate is strictly below the same trooper dismounted.
+// ===========================================================================
+TEST_CASE("harness T4: mounted cavalry fires weaker than dismounted (the 0.8 mount scale)") {
+    Fixture fx;
+    BattleState st = buildState(fx, {
+        {1000, 0, /*hex*/0, /*type*/9005, /*wpn*/501, /*men*/2000, kHealthy7, kHealthy8, kHealthy9},  // cavalry
+    });
+
+    st.units[0].formation = 0;  // dismounted
+    const int dismounted = fireEstimateForOwnUnit(st, 0, fx.unitTypes, fx.weapons);
+    st.units[0].formation = 1;  // mounted
+    const int mounted = fireEstimateForOwnUnit(st, 0, fx.unitTypes, fx.weapons);
+
+    CHECK(dismounted > 0);  // [INV] a supplied unit with strength has a positive estimate (sanity floor)
+    // [RE combat.cpp:58-62] applyMountedLongRangeScale multiplies a mounted
+    // cavalry unit's strength by 0.8 -- and the fire estimate (fire_estimate.cpp:83)
+    // has no other formation term for class 5, so mounted is strictly weaker.
+    CHECK(mounted < dismounted);
+}
+
+// ===========================================================================
+// T5 -- THE ALWAYS-ROUT CATCH (B2): a fresh healthy defender attacked once does
+// NOT rout. It stands, keeps men, is neither destroyed nor retreated.
+// ===========================================================================
+TEST_CASE("harness T5: a fresh healthy defender STANDS on a single hit (never routs on first contact)") {
+    Fixture fx;
+    BattleState st = buildState(fx, {
+        {1000, 0, /*hex*/0, /*type*/9001, /*wpn*/501, /*men*/2000, kHealthy7, kHealthy8, kHealthy9},  // strong attacker
+        {2000, 1, /*hex*/1, /*type*/9001, /*wpn*/501, /*men*/100, kHealthy7, kHealthy8, kHealthy9},   // fresh defender
+    });
+
+    const BattleState before = st;
+    FixedRng rng(32767);
+    const AttackResult r =
+        resolveAttack(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr);
+    REQUIRE(r.ok);  // [INV] a legal attack must resolve (canAttackHex passed)
+
+    // [RE combat.cpp:570-595,648] routCheck is a no-op and a healthy defender's
+    // retreatCheck stands -- restoring the always-rout gate flips every one of
+    // these (the defender would retreat, or, if trapped, be destroyed).
+    CHECK_FALSE(r.defenderDestroyed);
+    CHECK_FALSE(r.defenderRetreated);
+    CHECK(st.units[1].men > 0);
+    CHECK(st.losses.eliminated == std::array<int, 2>{0, 0});
+    assertAttackInvariants(before, st, r, 0, 1);
+}
+
+// ===========================================================================
+// T6 -- a retreating defender moves AWAY from the attacker, never toward (B3).
+// ===========================================================================
+TEST_CASE("harness T6: a retreat lands no closer to the attacker than the defender started") {
+    Fixture fx;
+    // Defender at (2,2)=202 (even col); attacker NE at (3,1)=301, adjacent for a
+    // melee attack. Moderate defender org (stat8=60) puts retreatCheck's
+    // attackNumber (0.96) between routConstant (0.85) and retreatConstant (1.15)
+    // -> a clean RETREAT (not a stand, not a rout).
+    BattleState st = buildState(fx, {
+        {1000, 0, /*hex*/301, /*type*/9001, /*wpn*/501, /*men*/2000, kHealthy7, kHealthy8, kHealthy9},  // attacker
+        {2000, 1, /*hex*/202, /*type*/9001, /*wpn*/501, /*men*/2000, /*stat7*/10, /*stat8*/60, /*stat9*/10},  // defender
+    });
+
+    const int startHex = st.units[1].hexId;
+    const int attackerHex = st.units[0].hexId;
+    const BattleState before = st;
+    FixedRng rng(32767);
+    const AttackResult r = resolveAttack(st, 0, /*targetHex*/202, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx,
+                                        fx.tileInfo, fx.map, rng, nullptr);
+    REQUIRE(r.ok);  // [INV] a legal attack must resolve (canAttackHex passed)
+    REQUIRE(r.defenderRetreated);  // [RE combat.cpp:597-655] a moderate-org defender retreats (B3 precondition)
+    const int endHex = st.units[1].hexId;
+
+    // [RE combat.cpp:683-701] findRetreatHex orders neighbours by away-distance
+    // and takes the FARTHEST open one. This open map guarantees a strictly-
+    // farther neighbour exists (S=(2,3), distance 2 vs the start's distance 1),
+    // so the away-max fix MUST reach it -- a strict `>`. The bug-11 fixed compass
+    // order instead returns N=(2,1), distance 1 == the start (never strictly
+    // closer -- a single step can't beat the occupied attacker's distance-0 hex --
+    // but NOT farther either), so the strict inequality is the mutation-sensitive
+    // form here; a `>=` would pass the buggy equal-distance retreat too.
+    CHECK(hexDistanceLike(endHex, attackerHex) > hexDistanceLike(startHex, attackerHex));
+    assertAttackInvariants(before, st, r, 0, 202);
+}
+
+// ===========================================================================
+// T7 -- leader casualty consequences (B6a/b): the health bands, and an
+// integrated forced replacement for BOTH an infantry and an HQ defender.
+// ===========================================================================
+TEST_CASE("harness T7: leader health bands and integrated forced replacement (infantry and HQ)") {
+    // B6a: the pure health-band boundaries (combat.cpp:469-473). Exact, but these
+    // are FACTS from the decompile, not replayed magnitudes.
+    // [RE combat.cpp:469-473]
+    CHECK(leaderHealthBand(0) == LeaderHealthBand::kForcedReplacement);
+    CHECK(leaderHealthBand(40) == LeaderHealthBand::kForcedReplacement);
+    CHECK(leaderHealthBand(41) == LeaderHealthBand::kMortallyWounded);
+    CHECK(leaderHealthBand(60) == LeaderHealthBand::kMortallyWounded);
+    CHECK(leaderHealthBand(61) == LeaderHealthBand::kNoEffect);
+    CHECK(leaderHealthBand(100) == LeaderHealthBand::kNoEffect);
+
+    Fixture fx;
+
+    // One attacker overwhelming enough that its firepower drives pctWound high,
+    // vs a stat-99 defender (which also STANDS) whose commander is pre-wounded
+    // into the forced-replacement band; a reserve leader sits in the org pool.
+    // B6b (HQ class-4 halving, combat.cpp:506) still lands the replacement here:
+    // pctWound stays well above the roll even halved -- the exact HQ-vs-infantry
+    // probability straddle is combat_test.cpp's own rollLeaderCasualty vector;
+    // this test asserts the INTEGRATED forced-replacement consequence for both
+    // classes.
+    auto runForcedReplacement = [&](int defenderTypeId) {
+        LeaderRecord commander;
+        commander.id = 5000;
+        LeaderRecord reserve;
+        reserve.id = 5001;
+        OrgRecord org;
+        org.id = 7000;
+        org.leaderPool = {5000, 5001};
+
+        UnitRecord atk = makeUnit(1000, 0, /*hex*/0, 0, 9001, 5, /*men*/100000, /*origMen*/100000);
+        atk.weaponId = 501;
+        UnitRecord def = makeUnit(2000, 1, /*hex*/1, 0, defenderTypeId, 5, /*men*/4000, /*origMen*/4000);
+        def.weaponId = 501;
+        def.leaderId = 5000;
+        def.orgNodeId = 7000;
+
+        ScenarioSet set;
+        set.roster = resolveRoster({atk, def}, {commander, reserve}, {org}, fx.unitTypes, fx.weapons);
+        BattleState st = buildBattleState(set);
+        REQUIRE(st.leaders.size() == 2);  // [INV] fixture wired: commander + reserve resolved
+        st.units[0].supply = 8;
+        st.units[0].stat7 = kHealthy7;
+        st.units[0].stat8 = kHealthy8;
+        st.units[0].formation = 1;  // march: skips the infantry *1/3 firepower penalty so pctWound clears the roll
+        st.units[1].supply = 8;
+        st.units[1].stat7 = 99;
+        st.units[1].stat8 = 99;
+        st.units[1].stat9 = 99;
+        st.leaders[0].health = 30;  // commander in the <=40 forced-replacement band
+        REQUIRE(st.units[1].leaderIdx == 0);  // [INV] fixture wired: defender commanded by leaders[0]
+        REQUIRE(st.units[1].leaderPoolIdx.size() == 2);  // [INV] fixture wired: org pool resolved
+
+        const BattleState before = st;
+        FixedRng rng(1);  // rngTerm > 0 (firepower nonzero); roll(0,99)=1 lands the wound (pctWound is high)
+        const AttackResult r = resolveAttack(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,
+                                             fx.map, rng, nullptr);
+        REQUIRE(r.ok);  // [INV] a legal attack must resolve (canAttackHex passed)
+        assertAttackInvariants(before, st, r, 0, 1);
+
+        // [RE combat.cpp:522-527] a wound in the forced band triggers replacement.
+        CHECK(r.leadersCasualty > 0);
+        CHECK(r.leadersReplaced > 0);
+        // [RE combat.cpp:475-489] selectAndReplaceLeader reassigns to the healthy
+        // reserve and frees the old commander.
+        CHECK(st.units[1].leaderIdx == 1);
+        CHECK(st.leaders[1].assigned);
+        CHECK_FALSE(st.leaders[0].assigned);
+    };
+
+    runForcedReplacement(/*infantry*/9001);
+    runForcedReplacement(/*HQ*/9003);
+}

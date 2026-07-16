@@ -2,6 +2,27 @@
 
 namespace cwg2 {
 
+Rect fitRectDownscale(int srcW, int srcH, const Rect& box) {
+    if (srcW <= 0 || srcH <= 0) return {box.x, box.y, 0, 0};
+    int w = srcW, h = srcH;
+    if (w > box.w || h > box.h) {
+        // Compare the two axis ratios (box.w/w vs box.h/h) via cross-multiply to
+        // stay in integer math, then scale by the binding (smaller-ratio) axis
+        // and derive the other dimension from it. Aspect is preserved to the
+        // nearest pixel; the derived side is guaranteed <= its box limit.
+        if (static_cast<long>(box.w) * srcH <= static_cast<long>(box.h) * srcW) {
+            w = box.w;
+            h = static_cast<int>(static_cast<long>(srcH) * box.w / srcW);
+        } else {
+            h = box.h;
+            w = static_cast<int>(static_cast<long>(srcW) * box.h / srcH);
+        }
+        if (w < 1) w = 1;
+        if (h < 1) h = 1;
+    }
+    return {box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h};
+}
+
 Widget* WidgetGroup::hitTest(int x, int y) const {
     // Reverse add-order: the last-added widget draws on top, so it wins.
     for (auto it = widgets_.rbegin(); it != widgets_.rend(); ++it) {

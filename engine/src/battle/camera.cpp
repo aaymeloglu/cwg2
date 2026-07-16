@@ -105,7 +105,9 @@ VisibleHexRange Camera::visibleHexRange(int pad) const {
     // whatever it is); +1 slack below covers the up-to-30px shift a column
     // of the opposite parity would apply, rather than solving per-column.
     auto rowVisible = [&](int row) {
-        int y = screenYFor(scrollCol_, row, scrollRow_);
+        // + contentTopY_: the menu-bar content shift moves every row's screen
+        // origin down, so the visible window shifts with it (setContentTopY).
+        int y = screenYFor(scrollCol_, row, scrollRow_) + contentTopY_;
         return y < kViewportH && y + HexGeometry::kCellH > 0;
     };
     int rowLo = scrollRow_;

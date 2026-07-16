@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <filesystem>
 
+#include "assets/indexed_image.h"
 #include "assets/lbm.h"
 #include "ui/font_atlas.h"
 
@@ -15,6 +16,18 @@ namespace fs = std::filesystem;
 using namespace cwg2;
 
 namespace {
+
+// A solid-ink sheet -> every glyph carves to the full fixed cell width, giving
+// deterministic textWidth metrics without the corpus FONTS.LBM. Used by the
+// wrapText cases below (which must run regardless of shipped data).
+FontAtlas syntheticFont() {
+    IndexedImage sheet;
+    sheet.width = 640;
+    sheet.height = 32;
+    sheet.pixels.assign(size_t(sheet.width) * sheet.height, 1);
+    for (auto& c : sheet.palette) c = Color{200, 200, 200};
+    return FontAtlas::carve(sheet, kMenuFontSpec);
+}
 
 // FONTS.LBM lives at <root>/CWG2DATA/PICS/FONTS.LBM.
 fs::path corpusFontsLbmOrSkip() {
@@ -148,4 +161,40 @@ TEST_CASE("textWidth of empty string is zero; unknown glyphs fall back") {
     fb.clear(0);
     f.drawText(fb, 5, 5, "\x01", 200);  // must not crash or paint
     REQUIRE(f.glyphWidth(0x7f) == 0);   // just past the last carved glyph '~'
+}
+
+// --- wrapText (shared modal word-wrap helper) -------------------------------
+
+TEST_CASE("wrapText keeps a fitting string on one line") {
+    const FontAtlas f = syntheticFont();
+    const std::vector<std::string> lines = wrapText(f, "hello world", 10000);
+    REQUIRE(lines.size() == 1);
+    CHECK(lines[0] == "hello world");
+}
+
+TEST_CASE("wrapText breaks hard on an explicit newline") {
+    const FontAtlas f = syntheticFont();
+    const std::vector<std::string> lines = wrapText(f, "one\ntwo", 10000);
+    REQUIRE(lines.size() == 2);
+    CHECK(lines[0] == "one");
+    CHECK(lines[1] == "two");
+}
+
+TEST_CASE("wrapText wraps on width, one word per line when the budget is tight") {
+    const FontAtlas f = syntheticFont();
+    // maxWidth = one word's own width -> each following word overflows and
+    // starts a new line.
+    const int w = f.textWidth("one");
+    const std::vector<std::string> lines = wrapText(f, "one two three", w);
+    REQUIRE(lines.size() == 3);
+    CHECK(lines[0] == "one");
+    CHECK(lines[1] == "two");
+    CHECK(lines[2] == "three");
+}
+
+TEST_CASE("wrapText always yields at least one (possibly empty) line") {
+    const FontAtlas f = syntheticFont();
+    const std::vector<std::string> lines = wrapText(f, "", 10000);
+    REQUIRE(lines.size() == 1);
+    CHECK(lines[0].empty());
 }

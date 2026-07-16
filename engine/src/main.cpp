@@ -1,7 +1,12 @@
 #include <SDL.h>
 
+#include <execinfo.h>
+#include <fcntl.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <array>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -37,6 +42,7 @@
 #include "ui/font_atlas.h"
 
 using cwg2::AppContext;
+using cwg2::AttackResult;
 using cwg2::BattleModel;
 using cwg2::BattleScreen;
 using cwg2::BriefingScreen;
@@ -47,6 +53,7 @@ using cwg2::GameDataPaths;
 using cwg2::GamePhase;
 using cwg2::IndexedFramebuffer;
 using cwg2::MusicPlayer;
+using cwg2::OrderResult;
 using cwg2::ScenarioSet;
 using cwg2::Screen;
 using cwg2::ScreenManager;
@@ -57,6 +64,93 @@ using cwg2::UiKey;
 namespace fs = std::filesystem;
 
 namespace {
+
+// --- Crash logging ----------------------------------------------------------
+//
+// Until now the port logged only C++ exceptions to stderr (the two `catch
+// (std::exception)` blocks in main()); an actual signal crash (SIGSEGV etc. --
+// the null-deref/use-after-free class) terminated with ZERO output, so a
+// player-hit crash left no record. This facility dumps a backtrace on a fatal
+// signal to BOTH stderr and a crash-log file so both crash classes are
+// diagnosable.
+//
+// The crash log is written to `cwg2-crash.log` in the current working
+// directory (opened fresh in the handler -- see crashHandler -- so no empty
+// file is created when the game never crashes).
+constexpr const char* kCrashLogPath = "cwg2-crash.log";
+constexpr int kCrashBacktraceDepth = 64;
+
+// Async-signal-safe: writes the whole NUL-terminated string to `fd`, looping on
+// short writes. strlen() and write() are both on the POSIX async-signal-safe
+// list; nothing here allocates.
+void crashWrite(int fd, const char* s) {
+    if (fd < 0) return;
+    size_t len = std::strlen(s);
+    while (len > 0) {
+        const ssize_t n = write(fd, s, len);
+        if (n <= 0) break;
+        s += n;
+        len -= static_cast<size_t>(n);
+    }
+}
+
+// Preformatted name lookup -- a plain switch over string literals, so the
+// handler needs no formatting (async-signal-safe).
+const char* crashSignalName(int sig) {
+    switch (sig) {
+        case SIGSEGV: return "SIGSEGV (segmentation fault)";
+        case SIGABRT: return "SIGABRT (abort)";
+        case SIGBUS:  return "SIGBUS (bus error)";
+        case SIGILL:  return "SIGILL (illegal instruction)";
+        case SIGFPE:  return "SIGFPE (floating-point exception)";
+        default:      return "unknown signal";
+    }
+}
+
+// The fatal-signal handler. Everything here is async-signal-safe: NO malloc /
+// printf / std::string. backtrace_symbols_fd() (unlike backtrace_symbols())
+// writes straight to the fd without allocating; open/write/close/strlen/signal/
+// raise are all async-signal-safe. After dumping it restores the default
+// disposition and re-raises, so the OS still core-dumps / terminates with the
+// correct status.
+extern "C" void crashHandler(int sig) {
+    void* frames[kCrashBacktraceDepth];
+    const int n = backtrace(frames, kCrashBacktraceDepth);
+
+    const int logFd = open(kCrashLogPath, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    for (const int fd : {STDERR_FILENO, logFd}) {
+        crashWrite(fd, "\n=== cwg2 CRASH: ");
+        crashWrite(fd, crashSignalName(sig));
+        crashWrite(fd, " ===\nbacktrace:\n");
+    }
+    backtrace_symbols_fd(frames, n, STDERR_FILENO);
+    if (logFd >= 0) {
+        backtrace_symbols_fd(frames, n, logFd);
+        close(logFd);
+    }
+
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+// Installed once, early in main(), before anything can crash. A crash handler
+// only runs on a crash, so this is always-on at no steady-state cost.
+void installCrashHandler() {
+    for (const int sig : {SIGSEGV, SIGABRT, SIGBUS, SIGILL, SIGFPE})
+        signal(sig, crashHandler);
+}
+
+// Mirror of the `fprintf(stderr, "fatal: ...")` exception path (main()'s two
+// std::exception catch blocks), additionally appending to the crash log so a
+// fatal C++ exception leaves the SAME record a signal crash does. Runs in
+// normal (non-signal) context, so plain buffered file I/O is fine here.
+void logFatalException(const char* what) {
+    std::fprintf(stderr, "fatal: %s\n", what);
+    if (std::FILE* f = std::fopen(kCrashLogPath, "a")) {
+        std::fprintf(f, "\n=== cwg2 FATAL EXCEPTION ===\nfatal: %s\n", what);
+        std::fclose(f);
+    }
+}
 
 // The data-path error text is fixed by the plan; both the no-arg and the
 // missing-subdir cases print it, plus a line naming what was missing.
@@ -119,14 +213,53 @@ std::string resolveScreenshotArg(int argc, char** argv) {
     return {};
 }
 
-// --scroll col,row: dev-only override for --screenshot mode (Round-3 Item 3,
-// rail render-debug) -- moves the camera to an arbitrary hex before the dump,
-// since the normal auto-select camera-centering only ever lands on the
-// selected unit's own hex and most of the map is otherwise unreachable from
-// this headless flag alone. nullopt if not given or malformed.
-std::optional<std::pair<int, int>> resolveScrollArg(int argc, char** argv) {
+// --end-turn N: dev-only override for --screenshot mode (Stage 6 Task 7's
+// own self-verification need, same class of flag as --scroll) -- drives
+// TurnController::endHalf() N times via the SAME Cmd/Ctrl-T accelerator path
+// a real keypress uses, before the dump, so a fidelity pass can diff a
+// half-1 screenshot against a half-2/turn-2 one without a live window. 0 if
+// not given.
+int resolveEndTurnArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--end-turn") == 0 && i + 1 < argc) return std::atoi(argv[i + 1]);
+    return 0;
+}
+
+// --menubar [col] (Stage 6 Task 14): show the battle menu bar for a screenshot.
+// Bare "--menubar" -> -1 (bar shown, no dropdown); "--menubar N" -> drop column
+// N (0=File .. 5=Help). -2 = flag absent (bar stays hidden).
+int resolveMenuBarArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--menubar") == 0) {
+            // A following token that parses as a column index opens that menu.
+            if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9')
+                return std::atoi(argv[i + 1]);
+            return -1;
+        }
+    return -2;
+}
+
+// col,row dev-flag parser, shared by --scroll/--move/--select (Stage 6 Task
+// 8.5 quality-review fold-in: the three were byte-identical copies save for
+// the flag name). `name` is the literal flag (e.g. "--scroll"); nullopt if
+// not given or malformed.
+//
+// --scroll (Round-3 Item 3, rail render-debug): moves the camera to an
+// arbitrary hex before the dump, since the normal auto-select camera-
+// centering only ever lands on the selected unit's own hex and most of the
+// map is otherwise unreachable from this headless flag alone.
+// --move (Stage 6 Task 8): drives the selected unit's move order through
+// BattleScreen::devIssueMove (the SAME rules::executeMove path a real
+// left-click uses) before the dump, so a fidelity pass can diff a before/
+// after screenshot pair headlessly.
+// --select (Stage 6 Task 8.5): selects that hex's first occupant directly
+// via BattleScreen::devSelectHex, before --formation/--digin/--rest run, so
+// a fidelity pass can target a SPECIFIC unit (e.g. a cavalry unit for the
+// mount/dismount screenshot) instead of whatever auto-select's own org/
+// class priority scan lands on.
+std::optional<std::pair<int, int>> resolveColRowArg(int argc, char** argv, const char* name) {
     for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--scroll") != 0 || i + 1 >= argc) continue;
+        if (std::strcmp(argv[i], name) != 0 || i + 1 >= argc) continue;
         const std::string arg = argv[i + 1];
         const size_t comma = arg.find(',');
         if (comma == std::string::npos) return std::nullopt;
@@ -134,6 +267,19 @@ std::optional<std::pair<int, int>> resolveScrollArg(int argc, char** argv) {
                               std::atoi(arg.substr(comma + 1).c_str()));
     }
     return std::nullopt;
+}
+
+// --formation / --digin / --rest: dev-only boolean overrides for
+// --screenshot mode (Stage 6 Task 8.5's own self-verification need) --
+// drive the selected unit's formation toggle / dig-in / rest-modal-open
+// through the SAME BattleScreen paths a real button click/hotkey uses,
+// before the dump. --rest only OPENS the ladder modal (doesn't confirm a
+// tier) -- gameplay.md's `36-resupply-modal.png` is itself the fidelity
+// target, not the post-confirm state.
+bool hasFlag(int argc, char** argv, const char* name) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], name) == 0) return true;
+    return false;
 }
 
 // Dumps fb through the master palette as a binary PPM (P6) -- no SDL surface
@@ -165,7 +311,13 @@ void writePpm(const IndexedFramebuffer& fb, const std::string& path) {
 // self-check, or an agent's own fidelity-review loop) without ever opening a
 // window.
 int runScreenshotMode(const fs::path& root, BattleModel model, const std::string& outPath,
-                      std::optional<std::pair<int, int>> scroll = std::nullopt) {
+                      std::optional<std::pair<int, int>> scroll = std::nullopt, int endTurns = 0,
+                      std::optional<std::pair<int, int>> move = std::nullopt,
+                      std::optional<std::pair<int, int>> select = std::nullopt, bool formation = false,
+                      bool digin = false, bool rest = false,
+                      std::optional<std::pair<int, int>> attack = std::nullopt, uint32_t rngSeed = 1,
+                      bool tent = false, bool casualty = false, bool endgame = false,
+                      int menuBarCol = -2, bool briefing = false) {
     AppContext ctx;
     ctx.paths = GameDataPaths{root};
 
@@ -178,11 +330,14 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
 
     ctx.pendingBattle = std::make_unique<BattleModel>(std::move(model));
 
-    ScreenManager screens([&ctx](GamePhase p) -> std::unique_ptr<Screen> {
+    ScreenManager screens([&ctx, rngSeed](GamePhase p) -> std::unique_ptr<Screen> {
         if (p == GamePhase::Battle && ctx.pendingBattle) {
             BattleModel m = std::move(*ctx.pendingBattle);
             ctx.pendingBattle.reset();
-            return std::make_unique<BattleScreen>(std::move(m));
+            // Stage 6 Task 10 Commit D: a FIXED seed (not the interactive
+            // main loop's own true-random default) -- headless screenshot
+            // runs must be reproducible, not flaky.
+            return std::make_unique<BattleScreen>(std::move(m), rngSeed);
         }
         return nullptr;
     });
@@ -194,6 +349,105 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
     // (notice.h: "Escape/Enter/Space close the box") -- this is what selects
     // the player's first at-start unit and fills the HUD panel/minimap dots.
     screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+
+    // --end-turn dev override (Stage 6 Task 7): the SAME Cmd/Ctrl-T
+    // accelerator path a real keypress drives, then drain any modal chain
+    // (the turn-start modal, and a possible combined reinforcement-arrival
+    // modal after it -- battle_screen.cpp's own citation) exactly like a
+    // player pressing Enter repeatedly would, before moving to the next
+    // requested half.
+    for (int i = 0; i < endTurns; ++i) {
+        screens.handleEvent(ctx, UiEvent::key(UiKey::T));
+        for (int guard = 0; guard < 4; ++guard) {
+            auto* battle = dynamic_cast<BattleScreen*>(screens.current());
+            if (!battle || !battle->turnModalOpen()) break;
+            screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+        }
+    }
+
+    // --select dev override (Stage 6 Task 8.5): targets a SPECIFIC unit
+    // (e.g. a cavalry unit for the mount/dismount screenshot) before
+    // --move/--formation/--digin/--rest below, all of which act on
+    // whatever's currently selected.
+    if (select) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current()))
+            battle->devSelectHex(select->first * 100 + select->second);
+    }
+
+    // --move dev override (Stage 6 Task 8): drives one move order through
+    // the SAME path a real left-click uses, before --scroll (below) so
+    // --scroll can still win as the final camera override for debugging.
+    if (move) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current())) {
+            const OrderResult r = battle->devIssueMove(move->first, move->second);
+            std::fprintf(stderr, "--move %d,%d: %s%s%s\n", move->first, move->second,
+                        r.ok ? "ok" : "rejected", r.reason.empty() ? "" : " -- ", r.reason.c_str());
+        }
+    }
+
+    // --attack dev override (Stage 6 Task 10 Commit D): drives one attack
+    // order through the SAME path a real left-click on an enemy hex uses
+    // (devIssueAttack -> presentAttackResult, so the result modal renders
+    // in the settle-frame screenshot too, not just the state mutation).
+    if (attack) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current())) {
+            const AttackResult r = battle->devIssueAttack(attack->first, attack->second);
+            std::fprintf(stderr, "--attack %d,%d: %s%s%s\n", attack->first, attack->second,
+                        r.ok ? "ok" : "rejected", r.reason.empty() ? "" : " -- ", r.reason.c_str());
+        }
+    }
+
+    // --formation/--digin/--rest dev overrides (Stage 6 Task 8.5): same
+    // class of flag, driving the SAME order paths a real button click/
+    // hotkey uses.
+    if (formation) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current())) {
+            const OrderResult r = battle->devIssueFormationToggle();
+            std::fprintf(stderr, "--formation: %s%s%s\n", r.ok ? "ok" : "rejected",
+                        r.reason.empty() ? "" : " -- ", r.reason.c_str());
+        }
+    }
+    if (digin) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current())) {
+            const OrderResult r = battle->devIssueDigIn();
+            std::fprintf(stderr, "--digin: %s%s%s\n", r.ok ? "ok" : "rejected",
+                        r.reason.empty() ? "" : " -- ", r.reason.c_str());
+        }
+    }
+    if (rest) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current())) battle->devOpenRestModal();
+    }
+
+    // Stage 6 Task 13 overlay screenshots (--tent/--casualty/--endgame): open
+    // the mid-battle/endgame overlay so the settle-frame dump captures it over
+    // the battle. Mutually exclusive in practice (each is its own run vs an
+    // oracle capture); if more than one is passed the last one wins, matching
+    // openCommandTent/openCasualtyReport/openEndgameReport's own single-overlay
+    // ownership.
+    if (tent) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current())) battle->devOpenCommandTent(ctx);
+    }
+    if (casualty) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current()))
+            battle->devOpenCasualtyReport(ctx);
+    }
+    if (endgame) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current()))
+            battle->devOpenEndgameReport(ctx);
+    }
+    // --briefing: open the objectives-report briefing overlay (same screen +
+    // FULL_A.LBM text box as the pre-battle briefing) so its right margin can
+    // be measured in the settle-frame dump.
+    if (briefing) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current()))
+            battle->devOpenObjectivesReport(ctx);
+    }
+    // --menubar [col]: -2 = flag absent; -1 = show the bar closed; >=0 = drop
+    // that column (Stage 6 Task 14's bar-closed/open/menu-dropped screenshots).
+    if (menuBarCol >= -1) {
+        if (auto* battle = dynamic_cast<BattleScreen*>(screens.current()))
+            battle->devShowMenuBar(menuBarCol);
+    }
 
     // --scroll dev override (Round-3 Item 3): applied AFTER the auto-select's
     // own camera-centering above, so it sticks for the settle-frame renders
@@ -250,7 +504,12 @@ struct BlankScreen : Screen {
 
 // SDL keysym -> UiKey for the keys the shell widgets consume; UiKey::None for
 // everything else (those flow through SDL_TEXTINPUT as characters instead).
-UiKey mapKey(SDL_Keycode k) {
+// `mod` is the live SDL modifier mask (e.key.keysym.mod) — needed for
+// exactly one case: 'T' only becomes UiKey::T (Stage 6 Task 7's Cmd/Ctrl-T
+// end-turn accelerator) when Ctrl or Cmd (SDL's "GUI" key) is held; a bare
+// 't' keypress stays UiKey::None so it still reaches edit boxes via
+// SDL_TEXTINPUT like every other printable key, unaffected by this table.
+UiKey mapKey(SDL_Keycode k, Uint16 mod) {
     switch (k) {
         case SDLK_TAB: return UiKey::Tab;
         case SDLK_RETURN:
@@ -267,6 +526,7 @@ UiKey mapKey(SDL_Keycode k) {
         case SDLK_PAGEDOWN: return UiKey::PageDown;
         case SDLK_BACKSPACE: return UiKey::Backspace;
         case SDLK_DELETE: return UiKey::Delete;
+        case SDLK_t: return (mod & (KMOD_CTRL | KMOD_GUI)) ? UiKey::T : UiKey::None;
         default: return UiKey::None;
     }
 }
@@ -295,6 +555,8 @@ void saveScreenshot(const std::vector<uint32_t>& rgba, int& counter) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    installCrashHandler();  // before anything can crash -- dumps a backtrace to
+                            // stderr + cwg2-crash.log on a fatal signal
     const fs::path root = resolveDataArg(argc, argv);
     if (int code = validateDataDir(root); code != 0) return code;
 
@@ -319,8 +581,7 @@ int main(int argc, char** argv) {
             ScenarioSet set = cwg2::loadScenarioSet(paths, manifest);
             const int side = resolveSideArg(argc, argv);
             const bool night = cwg2::turnScheduleIsNight(paths, set.info.firstTurn.hour);
-            BattleModel model;
-            model.set = std::move(set);
+            BattleModel model(std::move(set));
             model.playerSide = side;
             model.night = night;
             pendingBattle = std::move(model);
@@ -338,9 +599,16 @@ int main(int argc, char** argv) {
         }
         try {
             return runScreenshotMode(root, std::move(*pendingBattle), screenshotPath,
-                                     resolveScrollArg(argc, argv));
+                                     resolveColRowArg(argc, argv, "--scroll"), resolveEndTurnArg(argc, argv),
+                                     resolveColRowArg(argc, argv, "--move"),
+                                     resolveColRowArg(argc, argv, "--select"),
+                                     hasFlag(argc, argv, "--formation"), hasFlag(argc, argv, "--digin"),
+                                     hasFlag(argc, argv, "--rest"), resolveColRowArg(argc, argv, "--attack"),
+                                     /*rngSeed=*/1, hasFlag(argc, argv, "--tent"),
+                                     hasFlag(argc, argv, "--casualty"), hasFlag(argc, argv, "--endgame"),
+                                     resolveMenuBarArg(argc, argv), hasFlag(argc, argv, "--briefing"));
         } catch (const std::exception& e) {
-            std::fprintf(stderr, "fatal: %s\n", e.what());
+            logFatalException(e.what());
             return 1;
         }
     }
@@ -526,7 +794,7 @@ int main(int argc, char** argv) {
                         // screens that must ignore a held key filter on
                         // e.isRepeat themselves (credits), and the intro's
                         // skip-poll filters via isAdvanceKey on its own SDL drain.
-                        if (UiKey k = mapKey(e.key.keysym.sym); k != UiKey::None) {
+                        if (UiKey k = mapKey(e.key.keysym.sym, e.key.keysym.mod); k != UiKey::None) {
                             bool shift = (e.key.keysym.mod & KMOD_SHIFT) != 0;
                             screens.handleEvent(
                                 ctx, UiEvent::key(k, shift, e.key.repeat != 0));
@@ -584,7 +852,7 @@ int main(int argc, char** argv) {
         }
         return 0;
     } catch (const std::exception& e) {
-        std::fprintf(stderr, "fatal: %s\n", e.what());
+        logFatalException(e.what());
         return 1;
     }
 }

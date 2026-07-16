@@ -164,10 +164,24 @@ resolves:
   combat.md's prediction that the AI estimates via the shared `f_fire_power_*`
   entry rather than a private formula.
 - **Issuing:** `ai_CommitOrder` (004c1ff0) issues an attack via `FUN_0045f350`
-  — the same shared path into `combat_DoTheCombat` (00421200) that human
-  orders take — and dig-in via `004bf2a0`. The handoff globals are combat's
+  and dig-in via `004bf2a0`. The handoff globals are combat's
   `g_AttackingUnitNum` (006027a8) and `g_HexBeingAttacked` (00602694)
-  (see re/notes/combat.md).
+  (see re/notes/combat.md). **CORRECTED (Stage 6 Task 4.6 dyntrace,
+  2026-07-11) — `FUN_0045f350` is NOT "the same shared path into
+  combat_DoTheCombat that human orders take"; that framing (this section's
+  own prior wording) was wrong.** `ai_CommitOrder`'s whole non-Drl "Ai.c"
+  order family (`ai_GetNextOrder`/`ai_ExecuteOrder`/`ai_ApplyOrder`/
+  `ai_CommitOrder`) is itself only reached when `g_ScenarioLoaded == 0`
+  (`ai_ProcessTurn`'s own gate) — i.e. NOT during a real battle. The LIVE
+  AI order path is the separate `ai_Drl*` family (`ai_DrlProcessTurn` →
+  `ai_DrlGetNextOrder`/`ai_DrlExecuteOrder` → `ai_DrlProcessOrderMessage`),
+  which funnels attacks through `input_HandleAttackClick` (`00416c10`) —
+  the SAME entry point human map clicks use, into the DRL/roster combat
+  engine, never `combat_DoTheCombat`/Combat.c. See combat.md's "Dyntrace
+  2026-07-11" section for the full dispatch trace; this section's own
+  "Opaque boundaries" item 5 below already flagged the right question
+  ("if `g_ScenarioLoaded` is set in ordinary single-player play... budget
+  it first") — it is, and the answer resolves this bullet too.
 - **State seam:** the AI runs inside phases 0x3a0/0x3a1 under
   `g_CurrentPlayer` (005f3164); `.player == CurrentPlayer` asserts pepper
   Aibrain.c/Ai.c (see re/notes/state.md).
@@ -201,9 +215,18 @@ work Stage 7 must budget for:
    the switch, not labeled; each executor arm needs an individual read.
 5. **drlaibrn.c (32 fns, 2 named; 3 rows reclaimed by Task 18 — see campaign.md).** The DRL planner twin is placed but
    essentially unread; assume it mirrors Aibrain.c only loosely until proven.
-   Note the primary-path question in the entry-points section: if
-   `g_ScenarioLoaded` is set in ordinary single-player play, this under-read
-   twin (plus drlai.c) is the code that actually runs — budget it first.
+   **ANSWERED (Stage 6 Task 4.6 dyntrace, 2026-07-11) — the primary-path
+   question this item raised is resolved: yes, `g_ScenarioLoaded` IS set in
+   ordinary single-player play (before the player ever reaches the
+   turn-order UI), so this under-read twin (plus drlai.c) IS the code that
+   actually runs** — see combat.md's "Dyntrace 2026-07-11" section for the
+   full dispatch trace (traced via `ai_ProcessTurn`'s own gate and
+   `ai_DrlProcessOrderMessage`'s call into `input_HandleAttackClick`, the
+   same entry human clicks use). **Still open, unchanged**: the DRL
+   planner's own DECISION heuristics (drlaibrn.c's 32 functions, mostly
+   unread) — resolving the primary-path question tells you WHICH code runs,
+   not what it decides; Stage 7 still has that reading to do, now with
+   confidence it's reading the right module.
 6. **newai.c un-named middle (~70 fns).** Between the strategy functions sit
    group-geometry/evaluation helpers with few strings; tag-only.
 
@@ -215,9 +238,15 @@ actual decision rule.
 
 ## Open questions / unresolved
 
-- `FUN_0045f350` (the shared attack-issue path between UI/AI and
-  combat_DoTheCombat) is un-owned — it sits outside the AI spans and is left
-  to whichever lane claims the drlmove/order-issue seam.
+- **ANSWERED (Stage 6 Task 4.6 dyntrace, 2026-07-11), was: "`FUN_0045f350`
+  (the shared attack-issue path between UI/AI and combat_DoTheCombat) is
+  un-owned."** It is not a shared path at all — `FUN_0045f350` and the
+  whole non-Drl `ai_CommitOrder` family it's reached from are only
+  reachable when `g_ScenarioLoaded == 0` (i.e. not during a real battle);
+  the LIVE attack-issue path (both UI and AI) is
+  `input_HandleAttackClick`/`ai_DrlProcessOrderMessage` into the DRL
+  combat engine. See combat.md's "Dyntrace 2026-07-11" section. No longer
+  open; no seam left to claim for this specific question.
 - Whether `g_AiAutoPlay` (005f4e58) encodes more than on/off (e.g. which sides
   are computer) is unconfirmed; only its non-zero gate is observed.
 - `ai_WriteBattleStats` (004aa610) writes a tab-separated stats report —

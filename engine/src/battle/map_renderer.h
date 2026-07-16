@@ -3,6 +3,8 @@
 #include <array>
 #include <memory>
 #include <optional>
+#include <unordered_map>
+#include <unordered_set>
 
 #include "assets/indexed_image.h"
 #include "battle/battle_model.h"
@@ -78,6 +80,16 @@ private:
 // renderUnits) is the per-hex sequel: figure/counter -> org/leader marker ->
 // stack pips -> dug-in marker -> hex-outline chrome, matching sprite_DrawUnit
 // (004d9180)'s own sub-draw order — see map_renderer.cpp for the citation.
+// Stage 6 playtest bug 9: identifies the one unit currently mid-move so
+// renderUnits draws it at the hex it's sliding THROUGH (`hexId`) instead of
+// its committed destination. `unitIdx` indexes model.state.units, same space
+// renderUnits/drawOccupant already use. Owned by BattleScreen's MoveAnimation
+// (battle_screen_input.h) and passed per-frame while a slide is in flight.
+struct MoveAnimSprite {
+    int unitIdx;
+    int hexId;
+};
+
 class MapRenderer {
 public:
     // Every dependency is borrowed (must outlive the MapRenderer) — the
@@ -103,7 +115,49 @@ public:
     // (call renderTerrain first — this does not draw terrain). Never throws:
     // a unit whose type doesn't resolve in the roster is skipped, the same
     // graceful-degradation contract as renderTerrain's tile lookups.
-    void renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model) const;
+    //
+    // `reachableHexes` (Stage 6 Task 8, gameplay.md §1's movement-range
+    // shading): when non-null, every visible hex whose id is NOT a key of
+    // this map gets MapBitsSet::moveRangeUnreachable()'s dither overlay
+    // drawn UNDER the unit layer (matching FUN_004b7a40's "pre-unit hex
+    // decoration" role, same as the VP flag below) -- the caller
+    // (BattleScreen) owns computing/caching this set via rules::legalMoves
+    // for whichever unit is selected (recomputed on selection change and
+    // after each move, per the plan's own caching directive); nullptr means
+    // "no unit selected on the current side" -- no shading drawn at all,
+    // matching gameplay.md's "shading follows the selected unit of the
+    // CURRENT side" scoping (hotseat: never shades for the side that isn't
+    // acting).
+    // `attackableHexes` (Stage 6 playtest bug 10): the enemy-occupied hexes
+    // the selected unit can currently ATTACK (rules::canAttackHex). These are
+    // excluded from the move-range shading so an attackable enemy renders
+    // NORMALLY (visibly attackable), never greyed out — orders.md §3a: the
+    // original's shade tile draws only where BOTH the "reached" (move-range)
+    // flag AND the sibling attack/LOS flag (+0x24) read 0, so a hex in weapon
+    // reach is unshaded even though it's not a legal move destination. nullptr
+    // (or empty) means "no attack overlay" — every unreachable hex shades, the
+    // pre-bug-10 behavior. Only consulted when `reachableHexes` is non-null
+    // (shading is off entirely without a selected current-side unit anyway).
+    // `showVpFlags` (Stage 6 Task 14, Display > "Show Victory Point
+    // Locations" menu toggle): when false, the per-hex owned-side VP flag is
+    // suppressed. Default true = the always-on Stage 6 Task 12 behavior every
+    // other caller keeps. NOTE: this gates the CAPTURED-hex ownership flag the
+    // port already draws, the closest existing VP rendering -- not an
+    // all-objective-locations overlay (the original menu item's fuller intent,
+    // which the port doesn't render yet); see battle_screen.cpp's own citation.
+    // `animSprite` (Stage 6 playtest bug 9, gameplay.md §1 "Movement
+    // animation: hex-by-hex slide (not instant)"): when non-null, the named
+    // unit is NOT drawn at its committed BattleState hex — it is drawn at
+    // `animSprite->hexId` instead (the hex it currently occupies mid-slide),
+    // so a just-issued move visibly steps the sprite along its path rather
+    // than teleporting to the destination. The move's STATE outcome is already
+    // final at click time (gameplay.md §1 "commits immediately"); this is a
+    // presentation-only replay driven by BattleScreen's MoveAnimation. nullptr
+    // = no move in flight, every unit draws at its committed hex.
+    void renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model,
+                     const std::unordered_map<int, int>* reachableHexes = nullptr,
+                     const std::unordered_set<int>* attackableHexes = nullptr,
+                     bool showVpFlags = true, const MoveAnimSprite* animSprite = nullptr) const;
 
 private:
     // One occupant's full marker stack (figure/counter -> org marker ->

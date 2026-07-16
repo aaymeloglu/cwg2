@@ -1,6 +1,8 @@
 #include "shell/notice.h"
 
+#include <algorithm>
 #include <memory>
+#include <vector>
 
 #include "ui/button.h"
 #include "ui/font_atlas.h"
@@ -34,39 +36,18 @@ void NoticeBox::handleEvent(AppContext& ctx, const UiEvent& e) {
 }
 
 void NoticeBox::layout(AppContext& ctx) {
+    if (table_) {
+        layoutTable(ctx);
+        return;
+    }
     laidOut_ = true;
     const FontAtlas& font = *ctx.menuFont;
 
-    // Word-wrap the message into a fixed-width panel interior.
+    // Word-wrap the message into a fixed-width panel interior (the shared
+    // wrapText helper, font_atlas.h).
     constexpr int kPanelW = 360;
     const int textW = kPanelW - 2 * kPad;
-    lines_.clear();
-    std::string line;
-    std::string word;
-    auto flushWord = [&]() {
-        if (word.empty()) return;
-        std::string candidate = line.empty() ? word : line + " " + word;
-        if (font.textWidth(candidate) > textW && !line.empty()) {
-            lines_.push_back(line);
-            line = word;
-        } else {
-            line = candidate;
-        }
-        word.clear();
-    };
-    for (char c : message_) {
-        if (c == '\n') {
-            flushWord();
-            lines_.push_back(line);
-            line.clear();
-        } else if (c == ' ') {
-            flushWord();
-        } else {
-            word.push_back(c);
-        }
-    }
-    flushWord();
-    if (!line.empty() || lines_.empty()) lines_.push_back(line);
+    lines_ = wrapText(font, message_, textW);
 
     // Size and center the panel: message lines + a gap + the OK button.
     const int lineH = linePitch(font);
@@ -80,6 +61,62 @@ void NoticeBox::layout(AppContext& ctx) {
             kBtnW, kBtnH};
     auto* button = widgets_.add(std::make_unique<Button>(
         ok, "OK", [this]() { dismissed_ = true; }));
+    widgets_.setFocus(button);
+}
+
+// Table mode (Pass-4 item 3): size the panel to the columns and compute each
+// column's RIGHT edge, so render() can right-align every numeric cell (the
+// report_screen drawRightAligned idiom) regardless of the proportional font.
+void NoticeBox::layoutTable(AppContext& ctx) {
+    laidOut_ = true;
+    const FontAtlas& font = *ctx.menuFont;
+    const ModalTable& t = *table_;
+
+    // Label column width = widest row label. Each numeric column's width = the
+    // widest of its header and its cells.
+    int labelW = 0;
+    for (const auto& r : t.rows) labelW = std::max(labelW, font.textWidth(r.label));
+    const size_t nCols = t.headers.size();
+    std::vector<int> colW(nCols, 0);
+    for (size_t c = 0; c < nCols; ++c) {
+        colW[c] = font.textWidth(t.headers[c]);
+        for (const auto& r : t.rows)
+            if (c < r.cells.size()) colW[c] = std::max(colW[c], font.textWidth(r.cells[c]));
+    }
+
+    // Lay the columns left-to-right after the label column, each separated by a
+    // fixed gap. colRight_[c] is the x every cell in column c is right-aligned to.
+    constexpr int kColGap = 18;  // gap between the label/numeric columns
+    labelX_ = kPad;              // relative to panel_.x; offset to absolute below
+    colRight_.assign(nCols, 0);
+    int x = labelX_ + labelW;
+    for (size_t c = 0; c < nCols; ++c) {
+        x += kColGap + colW[c];
+        colRight_[c] = x;
+    }
+
+    // Interior content width = the wider of the table's right edge and the
+    // widest footnote line; panel width has a floor so the OK button fits.
+    int contentW = x;
+    for (const auto& fn : t.footnotes) contentW = std::max(contentW, labelX_ + font.textWidth(fn));
+    constexpr int kBtnW = 72, kBtnH = 22, kGap = 12;
+    const int panelW = std::max(contentW + kPad, kBtnW + 4 * kPad);
+
+    // Body height: header row + data rows + (a blank line + footnotes) when any.
+    const int lineH = linePitch(font);
+    int bodyLines = 1 + static_cast<int>(t.rows.size());
+    if (!t.footnotes.empty()) bodyLines += 1 + static_cast<int>(t.footnotes.size());  // blank separator + lines
+    const int bodyH = bodyLines * lineH;
+    const int panelH = kPad + bodyH + kGap + kBtnH + kPad;
+    panel_ = {(IndexedFramebuffer::kWidth - panelW) / 2,
+              (IndexedFramebuffer::kHeight - panelH) / 2, panelW, panelH};
+
+    // Shift the column x's (computed panel-relative) to absolute framebuffer x.
+    labelX_ += panel_.x;
+    for (int& cr : colRight_) cr += panel_.x;
+
+    Rect ok{panel_.x + (panelW - kBtnW) / 2, panel_.y + panel_.h - kPad - kBtnH, kBtnW, kBtnH};
+    auto* button = widgets_.add(std::make_unique<Button>(ok, "OK", [this]() { dismissed_ = true; }));
     widgets_.setFocus(button);
 }
 
@@ -98,12 +135,45 @@ void NoticeBox::render(AppContext& ctx, IndexedFramebuffer& fb) {
     // setStyle's own citation: the message body's ink is independent of
     // style.textColor() (that one belongs to the OK button's label).
     const uint8_t ink = styleOverride_ ? bodyInk_ : style.textColor(true);
+    if (table_) {
+        renderTable(fb, font, ink);
+        widgets_.render(fb, style, font);
+        return;
+    }
     int ty = panel_.y + kPad;
     for (const auto& l : lines_) {
         font.drawText(fb, panel_.x + kPad, ty, l, ink);
         ty += lineH;
     }
     widgets_.render(fb, style, font);
+}
+
+void NoticeBox::renderTable(IndexedFramebuffer& fb, const FontAtlas& font, uint8_t ink) {
+    const ModalTable& t = *table_;
+    const int lineH = linePitch(font);
+    auto rightAt = [&](int right, int y, const std::string& s) {
+        font.drawText(fb, right - font.textWidth(s), y, s, ink);  // report_screen drawRightAligned idiom
+    };
+
+    int ty = panel_.y + kPad;
+    // Header row: each header right-aligned over its column (no label cell).
+    for (size_t c = 0; c < t.headers.size(); ++c) rightAt(colRight_[c], ty, t.headers[c]);
+    ty += lineH;
+    // Data rows: label at the left, each cell right-aligned under its header.
+    for (const auto& r : t.rows) {
+        font.drawText(fb, labelX_, ty, r.label, ink);
+        for (size_t c = 0; c < r.cells.size() && c < colRight_.size(); ++c)
+            rightAt(colRight_[c], ty, r.cells[c]);
+        ty += lineH;
+    }
+    // Footnotes below a blank separator line (e.g. "Leaders Killed N").
+    if (!t.footnotes.empty()) {
+        ty += lineH;  // the blank separator
+        for (const auto& fn : t.footnotes) {
+            font.drawText(fb, labelX_, ty, fn, ink);
+            ty += lineH;
+        }
+    }
 }
 
 }  // namespace cwg2

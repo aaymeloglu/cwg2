@@ -1,0 +1,240 @@
+#pragma once
+
+#include <array>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "gamedata/game_set.h"
+#include "gamedata/terrfx.h"
+#include "gamedata/tileinfo.h"
+#include "rules/battle_state.h"
+
+namespace cwg2 {
+
+// The result of an issued order: `ok` false means the order was rejected
+// and did nothing; `reason` is a message-strip/rejection-modal string (may
+// be empty -- some rejections have no captured verbatim text yet, matching
+// battle_screen.cpp's own "" fallback convention for uncaptured hints).
+struct OrderResult {
+    bool ok = false;
+    std::string reason;
+};
+
+// state_MoveStepLegalCost's own "infinite/blocked" sentinel (0045e900,
+// orders.md "Stacking gate"): a step this expensive can never be affordable
+// (no unit's MP pool reaches five digits), so it doubles as "impassable" for
+// every caller here, matching the original's own reuse of one sentinel for
+// both "blocked by stacking" and "blocked by unresolved terrain".
+inline constexpr int kBlockedMoveCost = 99999;
+
+// The MP cost of the CURRENTLY-selected unit stepping ONTO `toHexId`
+// (state_ComputeHexMoveCost operates per DESTINATION hex -- orders.md's "MP
+// cost" section pins the lookup axes as [terrainFxId][unitType.class(+0x2c)]
+// [unit.formation(+0xb0)], no separate per-edge/adjacency term). Resolves
+// `toHexId`'s terrain-fx bitmask via `tileInfo` (gamedata/terrfx.h's
+// effectiveTerrFxMask), resolves it to TERRFX.TXT id(s) via `transFx`
+// (gamedata/terrfx.h's `terrFxIdsForMask` -- CORPUS-PINNED as of the spec-
+// review fix round: TRANSFX.TXT's own column 0 (raw bit value) -> column 1
+// (TERRFX id) IS the original's real join table, not a heuristic; the
+// earlier name-matching table this function used is deleted), and looks up
+// each resolved id's own `terrFx` row (id,class,formation)->Move. A hex
+// whose FULL combined mask matches a TRANSFX row directly (a plain terrain,
+// or one of 52 real bridge/ford combos) uses that ONE row's Move as-is; an
+// unauthored multi-bit combination SUMS every decomposed bit's own Move --
+// the original's own accumulation (re/export/decomp's
+// 004149e0_FUN_004149e0.c/00414b30_FUN_00414b30.c). ROUND-2 CALIBRATION:
+// the evidence for that accumulator trace actually LEANS AGAINST simple
+// summation for Move specifically (it's the one field that doesn't follow
+// the running-`+=` pattern the other 24 fields show in either function) --
+// SUM is this port's best-evidenced interim for the (rare, unauthored-
+// combo-only) fallback path, not a code-exact port; see movement.cpp's own
+// citation for the full trace and the named follow-up items (a register-
+// level disassembly pass, and a Task 15 live-MP-spend cross-check). The
+// unit's own class comes from `unitTypes`' "class" column
+// (spread.md's UNITTYPE +0x2c offset). Returns kBlockedMoveCost -- never
+// throws, never invents a number -- when: the hex doesn't resolve to any
+// tile, no bit of its terrain-fx mask resolves to a TERRFX.TXT id, the
+// unit's type/class doesn't resolve, any resolved id has no table row for
+// this exact (id,class,formation) triple, OR the FINAL summed total is
+// <= 0 (real shipped data: TERRFX.TXT id 13/River carries Move=-50 for
+// most classes, AND every "Unlimbered" artillery formation row carries
+// Move=0 even on plain Grass -- 0045e900/0045c1e0's own callers gate on
+// `0 < cost`, strictly, not `0 <= cost`; movement.cpp's own citation covers
+// both findings, including the real Dijkstra-hang bug the negative case
+// caused running against actual BULL1 data).
+//
+// ZOC (state_IsZocHex, orders.md: "exact boolean shape not traced past its
+// call sites this pass") is NOT modeled -- a genuinely unpinned rule this
+// port does not invent a threshold for; flagged here rather than silently
+// applied as "no ZOC exists". A future RE pass should chase 0045d7c0's own
+// boolean shape before this gets added.
+int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
+            const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+            int toHexId);
+
+// The result of resolving+summing one TerrFxRow field across `hexId`'s
+// resolved terrain id(s) (see terrainEffectSum below): `resolved` false means
+// the hex/unit/class didn't resolve to ANY row (never invent a value in that
+// case -- moveCost's own "never invent a missing row's cost" contract);
+// `total` is only meaningful when `resolved` is true.
+struct TerrainEffectSum {
+    int total = 0;
+    bool resolved = false;
+};
+
+// Shared core of moveCost's own terrain-id resolution (effectiveTerrFxMask ->
+// terrFxIdsForMask -> per-id TerrFxTable::find, SUMMED across every resolved
+// id per terrFxIdsForMask's own tier-2 fallback contract), generalized to ANY
+// TerrFxRow field via pointer-to-member rather than moveCost's own hardcoded
+// `->move` read -- Task 8.5 needs the SAME resolution walk for the "Form"
+// column (formation-toggle MP cost, terrfx.h's own citation on why Form
+// lines up with Move at the next 4-byte stride) and moveCost's own `move`
+// field is now just one caller of this. Unlike moveCost, this does NOT apply
+// Move's own "strictly positive or blocked" gate -- that's movement-specific
+// (a >0 requirement doesn't make sense for a formation-change cost, where 0
+// is a perfectly legal "free to toggle here" reading); callers apply their
+// own field-specific interpretation of `resolved`/`total`.
+TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& unitTypes,
+                                  const ScenarioMap& map, const TileInfoTable& tileInfo,
+                                  const TerrFxTable& terrFx, const TransFxTable& transFx, int hexId,
+                                  int TerrFxRow::*field);
+
+// state_FloodFillMoveRange (0045e520, orders.md §3a): a Dijkstra flood-fill
+// from the unit's own hex, budget = its CURRENT `mp`. Returns hexId -> the
+// cheapest total cost to reach it (the origin hex is always included, cost
+// 0, even though the original never "moves" onto it -- callers that need
+// "destinations excluding the origin" filter that out themselves).
+//
+// Step legality per hex entered (orders.md "Stacking gate" + this task's
+// own brief): a hex already at the 2-unit stacking cap (state.unitsAt().
+// size() >= 2, all-friendly since occupants of one hex are always the same
+// side -- map_renderer.cpp's own comment) is blocked; otherwise the real
+// terrain cost from `moveCost` applies, and a step is only taken if the
+// running total still fits the unit's `mp` budget.
+//
+// Enemy-occupied hexes: this port hard-blocks them as move destinations
+// (Task 10's own attack gesture handles them instead, per this task's own
+// brief). SOFTENED per spec review: the ORIGINAL doesn't necessarily hard-
+// block them at the ORDINARY-move level -- state_ComputeHexMoveCost's own
+// param_4==0 (non-attack-approach) branch routes through an UNTRACED
+// alternate-cost function, FUN_00415420 (re/export/decomp's
+// 00414e30_state_ComputeHexMoveCost.c line ~167), before the ZOC/enemy
+// checks this port's own citation elsewhere already covers; whether that
+// function ever lets an ORDINARY move step onto/through an enemy-occupied
+// hex (vs. this port's simpler "never") is OPEN, not chased this pass --
+// flagged for whoever traces FUN_00415420.
+std::unordered_map<int, int> legalMoves(const BattleState& state, int unitIdx,
+                                        const SpreadTable& unitTypes, const ScenarioMap& map,
+                                        const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                        const TransFxTable& transFx);
+
+// The six neighbors of (col,row) in this game's own staggered layout --
+// movement.cpp's own private `neighborsOf`, promoted to a public API (Task
+// 8.5): the supply-pool ladder's friendly-neighbor-count gate
+// (FUN_00415960, orders.cpp's own citation) needs the SAME hex-topology
+// walk legalMoves' flood-fill already uses, and duplicating it a second
+// time in orders.cpp would violate the project's DRY directive for no
+// reason -- unlike battle/hex_geometry.h (still out of reach: `cwg2_rules`
+// links PUBLIC `cwg2_gamedata` ONLY), this lives in the SAME library. Out-
+// of-bounds neighbors are NOT filtered here (callers already do their own
+// map.info.xsize/ysize bounds check, matching floodFillMoveRange's own
+// pattern) -- this is pure hex-grid arithmetic, no map awareness.
+std::array<std::pair<int, int>, 6> hexNeighbors(int col, int row);
+
+// The cheapest hex-by-hex path from the unit's current hex to `toHexId`
+// within its current MP budget (Dijkstra, sharing legalMoves' own flood-
+// fill core so the two can never disagree on reachability). Empty if
+// `toHexId` isn't in `legalMoves`' own result set. `result.back() ==
+// toHexId`; the origin hex is NOT included (every entry is a hex actually
+// STEPPED INTO) -- battle_screen.cpp's own move-animation consumer walks
+// this list one hex per animation tick, recentering the camera on any step
+// that falls outside the viewport (orders.md's "MOVE EXECUTOR" per-step
+// recenter rule).
+std::vector<int> computeMovePath(const BattleState& state, int unitIdx, const SpreadTable& unitTypes,
+                                 const ScenarioMap& map, const TileInfoTable& tileInfo,
+                                 const TerrFxTable& terrFx, const TransFxTable& transFx, int toHexId);
+
+// One undoable action's restoration data: a full BattleUnit snapshot (the
+// ORIGINAL restores its whole 62-dword roster record wholesale rather than
+// a hand-picked position+MP subset -- orders.md §4's own "the original is
+// simpler than a bespoke undo stack: it snapshots everything and restores
+// everything" framing, mirrored here at BattleUnit granularity) plus every
+// vpOwner hex-ownership flip the action caused, so undo can roll those back
+// too (state_ExecuteMoveOrder's own VP-ownership writer, orders.md's "MOVE
+// EXECUTOR" section -- unconditional, immediate, no message, so a move that
+// steps through 3 hexes can flip up to 3 owners).
+struct UndoEntry {
+    int unitIdx = -1;
+    BattleUnit before;
+    // hexId -> the owner it had BEFORE this action (nullopt = unowned
+    // before). Replayed in order at undo time.
+    std::vector<std::pair<int, std::optional<int>>> vpOwnerBefore;
+    // Stage 6 Task 12: the two per-side VP accumulators (state.vpAccrued /
+    // state.vpHexValue) as they stood BEFORE this action, so undoing a move
+    // that captured a VP hex rolls the point award back too (the award is
+    // part of the SAME move command undo must reverse -- input_ApplyOrg
+    // CaptureCommand rides on the move). Snapshotted wholesale (two 2-int
+    // arrays) rather than as deltas, the same "snapshot everything, restore
+    // everything" simplicity orders.md §4 pins for the unit record above.
+    std::array<int, 2> vpAccruedBefore{};
+    std::array<int, 2> vpHexValueBefore{};
+};
+
+// Multi-level undo stack -- Andy's port directive (orders.md §4: "prefer
+// full multi-level undo (a stack), cleared by the same barrier orders
+// (attack/dig-in/rest)... falling back to the original's faithful single-
+// level model only if the clearing semantics prove unsound for a stack").
+// A stack is sound here: every entry is a self-contained snapshot of the
+// ONE unit it moved/re-formed plus that action's own vpOwner deltas, so
+// popping entries newest-first restores each action's precondition exactly
+// regardless of how many other units acted in between (unlike the
+// original's single 25-dword command-record slot, this port's stack never
+// needs to "flush a stale pending command" -- push always succeeds).
+// Owned by the UI layer (BattleScreen), NOT BattleState itself -- Task 8's
+// own brief frames undo as this task's concern, and BattleState stays the
+// lean "board + accumulators" authority Task 5/7 established; Task 10's
+// attack handler and Task 8.5's dig-in/rest handlers call clear() on the
+// SAME instance BattleScreen already owns.
+class UndoStack {
+public:
+    void push(UndoEntry entry) { entries_.push_back(std::move(entry)); }
+    bool empty() const { return entries_.empty(); }
+    // Attack/dig-in/rest barrier orders (orders.md §4's exhaustive clearing-
+    // condition pin) call this -- Task 10/8.5 own the actual call sites;
+    // this class only owns the mechanism.
+    void clear() { entries_.clear(); }
+
+    // Pops and replays the most recent entry's restoration data onto
+    // `state`. No-op (returns false) when empty -- matches
+    // g_UndoSnapshotPending's own "gated, refused silently" contract
+    // (orders.md §4's undo-restore citation): the port's own undo BUTTON
+    // greys out on empty() rather than ever calling this with nothing to
+    // undo, but this stays defensive regardless.
+    bool undoLast(BattleState& state);
+
+private:
+    std::vector<UndoEntry> entries_;
+};
+
+// Left-click move order: validates via legalMoves (rejects immediately, no
+// state change, if `toHexId` isn't reachable -- the "No, sir" rejection
+// voice's code path, orders.md §"Legality"), then spends MP hex-by-hex
+// along computeMovePath's cheapest path, writes each stepped-into hex's
+// vpOwner to the unit's own side (state_ExecuteMoveOrder's unconditional
+// VP-ownership writer), and finally calls `state.moveUnit` ONCE to land the
+// unit on its destination hex (battle_state.h's own citation on why this
+// pure-logic layer doesn't need to model each intermediate hex as a real
+// board position -- that's an animation/camera concern the caller's own
+// computeMovePath-driven UI loop owns). Pushes one UndoEntry onto `undo`
+// when `undo` is non-null and the move succeeds (Task 8.5/10 pass nullptr
+// from contexts that don't want undo tracked, e.g. AI-issued orders in a
+// future stage). NO preview/confirm -- immediate commit on success, per
+// gameplay.md §1.
+OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const SpreadTable& unitTypes,
+                        const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                        const TransFxTable& transFx, UndoStack* undo);
+
+}  // namespace cwg2

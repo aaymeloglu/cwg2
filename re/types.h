@@ -76,27 +76,72 @@ typedef char cwg2_assert_UnitBattleRec[sizeof(Cwg2UnitBattleRec) == 0xc8 ? 1 : -
  * globals.d/loader.tsv row 007d0fc0. MED (9 pinned fields). Placement (col,row)
  * pair is distinct from the DRL current-hex field; occupancy is gated by
  * rec[0x26]==0 (loader.md).
- * CORRECTED (Task 13, re/notes/battlefield.md "STRENGTH NUMBER"): `strength`/
- * `origMen` were previously swapped here (this file had `strength` @0xbc with
- * a 4-byte unk gap @0xb8). loader_ReadUdtUnits (00405ff0.c:8) is unambiguous:
- * ".UDT field 20 (men) -> +0xb8, field 21 (origMen) -> +0xbc" -- the CURRENT
- * strength the panel/combat code reads is @0xb8, not @0xbc. The port itself
- * never used this struct (it reads .UDT column 20 directly via
- * gamedata/roster.h's own UnitRecord::men), so this was a decompilation-note
- * error only, not a port bug -- fixed here so it doesn't mislead Stage 6's
- * combat work, which DOES need this struct's real in-memory layout.
+ * RE-CORRECTED (Stage 6 Task 4.6 dyntrace, 2026-07-11, supersedes the Task 13
+ * reading below): a live read-only memory dump across a real turn-2 attack
+ * (Radford's CavBde vs Boone's Sharpshooters, re/extracted/dyntrace-2026-07-11/)
+ * shows +0xbc is the field that actually DROPS with combat losses (Radford
+ * 676->646, Boone 117->112) while +0xb8 stays static on both units across the
+ * same turn -- the opposite of the Task 13 disassembly reading immediately
+ * below. That reading correctly located the literal displacement (+0xbc is
+ * what FUN_00475180's third multiplicand and its own min-1 "alive" floor
+ * guard both read -- re-confirmed byte-for-byte, not disputed), but mislabeled
+ * it: a "some living units never show 0" guard only makes sense testing a
+ * MUTABLE current-strength field (a dead unit's current men hits 0; its
+ * origMen, the static authorized size, never does) -- so the guarded field
+ * must be current strength, not origMen, resolving the ambiguity the same
+ * disassembly left open. `strength`/`origMen` are swapped AGAIN here (back to
+ * this file's pre-Task-13 layout, now on solid dynamic evidence instead of a
+ * guess): `origMen` @0xb8 (static, matches `.UDT` field 21), `strength`
+ * (current, casualty-mutable) @0xbc (matches `.UDT` field 20 "men"). See
+ * combat.md's "Dyntrace 2026-07-11" section for the full byte diff (all 43
+ * roster records, only the two combatants' +0xbc moved) and its ENGINE-
+ * DISPATCH verdict this pass also pins, SCOPED (2026-07-11 fix round): the
+ * DRL/combatrl.c engine (this struct) is the ONLY combat-RESOLUTION engine
+ * reachable during a real standalone battle -- Combat.c's on-board
+ * `Cwg2UnitBattleRec` below is dead code for ATTACK resolution specifically
+ * (its own dyntrace board dump is byte-identical modulo unk_ gap noise
+ * across the same attack). This is NOT a claim that `Cwg2UnitBattleRec` is
+ * unused overall: `state_PlaceDueReinforcements` (00446ae0) genuinely
+ * writes it every turn-half for reinforcement placement (a separate,
+ * NOT-proven-dead consumer -- see combat.md's Dyntrace section SCOPE note
+ * and orders.md Sec.5c), and campaign battles were never tested this pass
+ * (campaign.md's own carryover section treats this struct as live campaign
+ * infrastructure -- Stage 8 must retest, not assume). **Flagged, not yet
+ * fixed, for a later
+ * ENGINE task**: `battle_hud.cpp`'s `displayedStrength()` (commit `3046aaa`)
+ * reads `u.origMen` on the theory the badge is a fixed TOE-size display --
+ * this dyntrace evidence says the badge's true data source (whichever `.UDT`
+ * column the port's own loader calls "men", i.e. `UnitRecord::men`, column
+ * 20) DOES move with casualties, so that commit likely has the port reading
+ * the wrong field; re-verify against a live multi-turn corpus before
+ * touching engine/ code.
+ *
+ * SUPERSEDED Task 13 reading (re/notes/battlefield.md "STRENGTH NUMBER"),
+ * kept for the record: `strength`/`origMen` were previously swapped here
+ * (this file had `strength` @0xbc with a 4-byte unk gap @0xb8).
+ * loader_ReadUdtUnits (00405ff0.c:8) was read as unambiguous: ".UDT field 20
+ * (men) -> +0xb8, field 21 (origMen) -> +0xbc" -- i.e. the CURRENT strength
+ * the panel/combat code reads @0xb8, not @0xbc. That citation's literal
+ * offsets were not wrong (see above), only which UDT field they were paired
+ * with. The port itself never used this struct (it reads .UDT column 20
+ * directly via gamedata/roster.h's own UnitRecord::men), so this has only
+ * ever been a decompilation-note error, not a confirmed port bug -- but see
+ * the flagged `displayedStrength()` question above, now live for Stage 6.
  */
 typedef struct {
     int32_t  id;               /* @0x0  .UDT field 0 (unit id) */
     uint8_t  unk_0x4[0x88];    /* @0x4 */
-    int32_t  currentHex;       /* @0x8c DRL engine current hex */
+    int32_t  currentHex;       /* @0x8c DRL engine current hex; .UDT field 12 hexId */
     int32_t  placementCol;     /* @0x90 placement column (dword idx 0x24) */
     int32_t  placementRow;     /* @0x94 placement row (dword idx 0x25) */
     int32_t  placementGate;    /* @0x98 rec[0x26]; ==0 => hex is occupied */
-    uint8_t  unk_0x9c[0x18];   /* @0x9c */
+    int32_t  supply;           /* @0x9c supply count (fire-estimate/combat "out of supply" gate == 0) */
+    int32_t  movePoints;       /* @0xa0 current MP; .UDT field 15 (udt.md) */
+    uint8_t  unk_0xa4[0xc];    /* @0xa4 */
+    int32_t  formation;        /* @0xb0 2-way formation/mounted boolean (orders.md 3b) */
     int32_t  side;             /* @0xb4 DRL side (0 = Confederate) */
-    int32_t  strength;         /* @0xb8 DRL current men (int); .UDT field 20 "men" */
-    int32_t  origMen;          /* @0xbc .UDT field 21 "origMen" (starting strength) */
+    int32_t  origMen;          /* @0xb8 starting/authorized strength (static); .UDT field 21 "origMen" */
+    int32_t  strength;         /* @0xbc DRL current men (int, casualty-mutable); .UDT field 20 "men" */
     uint8_t  unk_0xc0[0x10];   /* @0xc0 */
     int32_t  dugInFlags;       /* @0xd0 DRL dug-in (!= 0 test) */
     uint8_t  unk_0xd4[0x24];   /* @0xd4 */

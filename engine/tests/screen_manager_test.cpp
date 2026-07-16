@@ -25,6 +25,22 @@ ScreenManager makeStubManager() {
     return ScreenManager(
         [](GamePhase p) { return std::make_unique<StubScreen>(p); });
 }
+
+// Mirrors main.cpp's BlankScreen defensive fallback: renders grey and QUITS the
+// app on Escape. This is the screen the real factory falls back to when a phase
+// that needs a consumed one-shot handoff (Briefing/Battle) is re-requested after
+// the handoff was already spent.
+struct BlankFallback : Screen {
+    GamePhase ph;
+    explicit BlankFallback(GamePhase p) : ph(p) {}
+    GamePhase phase() const override { return ph; }
+    void enter(AppContext&) override {}
+    void handleEvent(AppContext& ctx, const UiEvent& e) override {
+        if (e.type == UiEvent::KeyDown && e.keycode == UiKey::Escape)
+            ctx.quitRequested = true;  // == main.cpp BlankScreen::handleEvent
+    }
+    void render(AppContext&, IndexedFramebuffer&) override {}
+};
 }  // namespace
 
 TEST_CASE("transition runs exit before enter, deferred to applyPending") {
@@ -97,6 +113,62 @@ TEST_CASE("previousPhase tracks the phase transitioned away from") {
     sm.requestPhase(GamePhase::CampaignSelect);
     sm.applyPending(ctx);
     REQUIRE(sm.previousPhase() == GamePhase::Options);
+}
+
+// Stage 6 playtest pass 3, BUG 3a root-cause reproduction. The battle map's
+// Escape handler used to do `requestPhase(previousPhase())`. From Battle,
+// previousPhase() is Briefing (battle is entered FROM the briefing). But the
+// factory builds Briefing (and Battle) by CONSUMING a one-shot pendingBattle
+// handoff -- already spent when Battle was entered -- so re-requesting Briefing
+// can only produce the grey BlankScreen defensive fallback, whose own Escape
+// then quits the whole app. That is the owner's "grey screen then crash": not a
+// null-deref, a logic bug that drops into the blank fallback and exits.
+TEST_CASE("BUG 3a: requestPhase(previousPhase()) from a battle-entered state "
+          "lands on the grey blank fallback, which then quits the app") {
+    AppContext ctx{};
+    // `pending` stands in for the one-shot AppContext::pendingBattle the real
+    // factory std::move()s out and resets; Briefing/Battle consume it, the blank
+    // fallback is built when it is already spent.
+    bool pending = false;
+    int blankFallbacksBuilt = 0;
+    ScreenManager sm([&](GamePhase p) -> std::unique_ptr<Screen> {
+        if (p == GamePhase::Briefing || p == GamePhase::Battle) {
+            if (pending) {  // handoff present -> real screen built, handoff spent
+                pending = false;
+                return std::make_unique<StubScreen>(p);
+            }
+            ++blankFallbacksBuilt;  // spent -> grey defensive fallback (== main.cpp)
+            return std::make_unique<BlankFallback>(p);
+        }
+        return std::make_unique<StubScreen>(p);
+    });
+
+    // Reach Battle the way the real flow does: ScenarioSelect START stages the
+    // handoff and opens Briefing; the briefing's own start re-stages it and opens
+    // Battle. previous_ therefore ends up == Briefing.
+    pending = true;
+    sm.requestPhase(GamePhase::Briefing);
+    sm.applyPending(ctx);
+    pending = true;  // BriefingScreen::start re-stages the handoff before Battle
+    sm.requestPhase(GamePhase::Battle);
+    sm.applyPending(ctx);
+    REQUIRE(sm.previousPhase() == GamePhase::Briefing);
+    REQUIRE(blankFallbacksBuilt == 0);  // both real screens got the handoff
+
+    // The exact transition the old battle_screen.cpp Escape handler performed:
+    sm.requestPhase(sm.previousPhase());  // == requestPhase(Briefing)
+    sm.applyPending(ctx);
+
+    // Root cause reproduced: the handoff is spent, so the factory returned the
+    // grey blank fallback, not a usable Briefing/Battle screen.
+    CHECK(blankFallbacksBuilt == 1);
+    REQUIRE(sm.current() != nullptr);
+    CHECK_FALSE(ctx.quitRequested);  // grey screen shown, not yet crashed
+
+    // ...and one more Escape on that grey screen exits the whole application --
+    // the owner's "crash".
+    sm.handleEvent(ctx, UiEvent::key(UiKey::Escape));
+    CHECK(ctx.quitRequested);
 }
 
 TEST_CASE("open notice swallows events until dismissed") {

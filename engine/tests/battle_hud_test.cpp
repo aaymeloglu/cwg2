@@ -157,17 +157,40 @@ ScenarioSet makeSet(const std::vector<UnitRecord>& units, const std::vector<Lead
 BattleModel makeModel(int side, const std::vector<UnitRecord>& units,
                       const std::vector<LeaderRecord>& leaders = {},
                       const std::vector<OrgRecord>& orgs = {}, int mapCols = 10, int mapRows = 10) {
-    BattleModel m;
-    m.set = makeSet(units, leaders, orgs, mapCols, mapRows);
+    BattleModel m(makeSet(units, leaders, orgs, mapCols, mapRows));
     m.playerSide = side;
     return m;
 }
 
-// `men` also seeds `origMen` (a fresh/full-strength synthetic unit, men ==
-// origMen -- the same shape every BULL1 corpus pair has at turn 1): Task 13
-// found displayedStrength() reads `origMen`, not `men` (battlefield.md
-// "STRENGTH NUMBER" OPEN QUESTION -- ANSWERED), so a caller that wants the
-// boxed number to reflect its `men` argument needs both fields populated.
+// Every unit makeUnit() below builds is placed at battle start (arrivalTurn
+// 0, a real hexId) -- buildBattleState's three-way split therefore keeps
+// state.units in the exact same order as roster.units for every fixture in
+// this file, so a literal like hud.noteSelection(0, 0) means the same unit
+// whether read as a roster index (pre-Task 6) or a state.units index (Task
+// 6). This helper builds a BattleUnit directly for the displayedStrength
+// tests below, which exercise the formula in isolation (no ScenarioSet/
+// BattleModel needed).
+// `men` defaults to `origMen` (a fresh/full-strength synthetic unit, men ==
+// origMen -- the same shape every BULL1 corpus pair has at turn 1) unless a
+// test passes its own (a unit that has taken casualties). Stage 6 Task 11
+// Step 3b: displayedStrength() reads `men` (current strength), not
+// `origMen` -- see battle_hud.h's own citation -- so tests that want a
+// FRESH unit's badge to equal `origMen` (most of this file's fixtures) get
+// that for free from the default; tests that want to exercise the
+// men-vs-origMen distinction pass `men` explicitly.
+BattleUnit makeBattleUnit(int stat7, int stat8, int origMen, int men = -1) {
+    BattleUnit u;
+    u.stat7 = stat7;
+    u.stat8 = stat8;
+    u.origMen = origMen;
+    u.men = (men < 0) ? origMen : men;
+    return u;
+}
+
+// Seeds both `men` and `origMen` from the same `men` argument -- this
+// file's other (non-strength) fixtures don't care which field
+// displayedStrength() reads, so keeping them equal sidesteps the question
+// for every consumer except the dedicated strength tests above/below.
 UnitRecord makeUnit(int id, int side, int leaderId, int orgNodeId, int hexId, int movePoints, int men) {
     UnitRecord u;
     u.id = id;
@@ -303,6 +326,53 @@ TEST_CASE("render composes the button strip MIRRORED per side: BB left/Turn righ
     const Rect bbSlotUnion = BattleHud::buttonRect(0, 1);
     CHECK(fb2.pixel(turnSlotUnion.x + 2, turnSlotUnion.y + 2) == kTurnSrcFill);
     CHECK(fb2.pixel(bbSlotUnion.x + 2, bbSlotUnion.y + 2) == kBbSrcFill);
+}
+
+TEST_CASE("undo button greys out when disabled, follows the button strip's side mirror, "
+         "and stays clean when enabled",
+         "[battle_hud]") {
+    // Stage 6 Task 8: setUndoEnabled/kUndoButtonIndex. Defaults to false
+    // (see setUndoEnabled's own citation), so this also exercises the
+    // "never called setUndoEnabled" default without an explicit false call.
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    hud.resetMinimap(10, 10);
+    Camera cam(10, 10);
+    BattleModel m = makeModel(0, {});
+
+    hud.setCurrentSide(0);
+    const Rect undoConfed = BattleHud::buttonRect(BattleHud::kUndoButtonIndex, 0);
+    IndexedFramebuffer fbDisabled;
+    hud.render(h.ctx, fbDisabled, m, cam);
+    // The stipple punches every-other-pixel to index 0 -- the source fill
+    // (kTurnSrcFill, since the undo button lives in the Turn content block)
+    // must NOT survive untouched at every sampled point inside the rect.
+    bool sawBackground = false;
+    for (int dy = 0; dy < undoConfed.h; ++dy)
+        for (int dx = 0; dx < undoConfed.w; ++dx)
+            if (fbDisabled.pixel(undoConfed.x + dx, undoConfed.y + dy) == 0) sawBackground = true;
+    CHECK(sawBackground);
+
+    hud.setUndoEnabled(true);
+    IndexedFramebuffer fbEnabled;
+    hud.render(h.ctx, fbEnabled, m, cam);
+    CHECK(fbEnabled.pixel(undoConfed.x + 2, undoConfed.y + 2) == kTurnSrcFill);  // untouched real art
+
+    // Side-mirror: the grey overlay must follow the button strip's own
+    // relocation, not stay pinned to Confederate's screen slot.
+    hud.setUndoEnabled(false);
+    hud.setCurrentSide(1);
+    BattleModel unionM = makeModel(1, {});
+    const Rect undoUnion = BattleHud::buttonRect(BattleHud::kUndoButtonIndex, 1);
+    REQUIRE(undoUnion.x != undoConfed.x);
+    IndexedFramebuffer fbUnion;
+    hud.render(h.ctx, fbUnion, unionM, cam);
+    bool sawBackgroundUnion = false;
+    for (int dy = 0; dy < undoUnion.h; ++dy)
+        for (int dx = 0; dx < undoUnion.w; ++dx)
+            if (fbUnion.pixel(undoUnion.x + dx, undoUnion.y + dy) == 0) sawBackgroundUnion = true;
+    CHECK(sawBackgroundUnion);
 }
 
 TEST_CASE("render fills the WHOLE bar height with real art -- strip flush with the screen bottom",
@@ -506,11 +576,12 @@ TEST_CASE("Task 12: handleEvent reports whether the point is HUD chrome", "[batt
     Harness h;
     BattleHud hud;
     hud.load(h.ctx.paths);
-    hud.resetMinimap(20, 20);  // minimapRect starts {300,40,62,72}
+    hud.resetMinimap(20, 20);  // lower-right default {578,283,62,72}
     Camera cam(20, 20);
 
+    const Rect mm = hud.minimapRect();
     CHECK(hud.handleEvent(UiEvent::mouseMove(10, 440), cam));    // bottom bar
-    CHECK(hud.handleEvent(UiEvent::mouseMove(310, 60), cam));    // minimap content
+    CHECK(hud.handleEvent(UiEvent::mouseMove(mm.x + 20, mm.y + 30), cam));  // minimap content
     CHECK_FALSE(hud.handleEvent(UiEvent::mouseMove(10, 10), cam));  // open map
 
     CHECK(hud.handleEvent(UiEvent::mouseDown(10, 440), cam));    // blank bottom-bar chrome
@@ -526,7 +597,7 @@ TEST_CASE("minimap unit dots draw at map-proportional positions", "[battle_hud]"
     Harness h;
     BattleHud hud;
     hud.load(h.ctx.paths);
-    hud.resetMinimap(10, 10);  // minimapRect = {300,40,32,42}; content = {301,52,30,30}
+    hud.resetMinimap(10, 10);  // lower-right default; content derived below
     Camera cam(10, 10);
 
     // col2,row2 and col7,row7 -- kept off the map's own edge because a 10x10
@@ -541,8 +612,9 @@ TEST_CASE("minimap unit dots draw at map-proportional positions", "[battle_hud]"
     hud.render(h.ctx, fb, m, cam);
 
     // content.x + col*3, content.y + row*3 (BattleHud::kMinimapHexPx = 3).
-    CHECK(fb.pixel(301 + 2 * 3, 52 + 2 * 3) == kRedDot);   // Confederate, col2 row2
-    CHECK(fb.pixel(301 + 7 * 3, 52 + 7 * 3) == kBlueDot);  // Union, col7 row7
+    const Rect content = hud.minimapContentRect();
+    CHECK(fb.pixel(content.x + 2 * 3, content.y + 2 * 3) == kRedDot);   // Confederate, col2 row2
+    CHECK(fb.pixel(content.x + 7 * 3, content.y + 7 * 3) == kBlueDot);  // Union, col7 row7
 }
 
 TEST_CASE("minimap unit dots: an OFF-DIAGONAL unit lands at (col,row), not (row,col)",
@@ -560,7 +632,7 @@ TEST_CASE("minimap unit dots: an OFF-DIAGONAL unit lands at (col,row), not (row,
     Harness h;
     BattleHud hud;
     hud.load(h.ctx.paths);
-    hud.resetMinimap(10, 10);  // minimapRect = {300,40,32,42}; content = {301,52,30,30}
+    hud.resetMinimap(10, 10);  // lower-right default; content derived below
     Camera cam(10, 10);
 
     UnitRecord confed = makeUnit(1, /*side=*/0, 99999, 99999, /*hexId=*/208, 0, 0);  // col2,row8
@@ -570,17 +642,17 @@ TEST_CASE("minimap unit dots: an OFF-DIAGONAL unit lands at (col,row), not (row,
     IndexedFramebuffer fb;
     hud.render(h.ctx, fb, m, cam);
 
-    // Correct (col,row): a mutant that swapped col/row would instead paint
-    // these at (301+8*3,52+2*3)=(325,58) and (301+3*3,52+8*3)=(310,76) --
-    // neither of which is red/blue under the correct formula, so this FAILS
-    // under that mutation.
-    CHECK(fb.pixel(301 + 2 * 3, 52 + 8 * 3) == kRedDot);   // Confederate, col2 row8
-    CHECK(fb.pixel(301 + 8 * 3, 52 + 3 * 3) == kBlueDot);  // Union, col8 row3
+    // Correct (col,row): a mutant that swapped col/row would paint these at
+    // (content + 8*3,2*3) and (content + 3*3,8*3) instead -- neither of which
+    // is red/blue under the correct formula, so this FAILS under that mutation.
+    const Rect content = hud.minimapContentRect();
+    CHECK(fb.pixel(content.x + 2 * 3, content.y + 8 * 3) == kRedDot);   // Confederate, col2 row8
+    CHECK(fb.pixel(content.x + 8 * 3, content.y + 3 * 3) == kBlueDot);  // Union, col8 row3
     // The transposed positions must NOT show the dot color (confirms this
     // map is small enough, and the two hexes distinct enough, that a
     // transpose bug can't accidentally paint the right pixel anyway).
-    CHECK(fb.pixel(301 + 8 * 3, 52 + 2 * 3) != kRedDot);
-    CHECK(fb.pixel(301 + 3 * 3, 52 + 8 * 3) != kBlueDot);
+    CHECK(fb.pixel(content.x + 8 * 3, content.y + 2 * 3) != kRedDot);
+    CHECK(fb.pixel(content.x + 3 * 3, content.y + 8 * 3) != kBlueDot);
 }
 
 // --- Task 13 live-session round 2: minimap terrain (promoted from deferred) ---
@@ -685,13 +757,22 @@ TEST_CASE("minimap: drag by the title bar moves the window; click inside recente
     const Rect start = hud.minimapRect();
     CHECK_FALSE(hud.minimapFocused());
 
-    // Drag the title bar 10px right, 5px down.
+    // Seed lands in the lower-right corner (FUN_00431bb0 index-0 branch): flush
+    // to the 640-wide map area's right edge, 10px above the bottom bar.
+    const int mmW = 20 * BattleHud::kMinimapHexPx + 2;
+    const int mmH = 20 * BattleHud::kMinimapHexPx + BattleHud::kMinimapTitleH;
+    CHECK(start.x == 640 - mmW);
+    CHECK(start.y == BattleHud::bottomBarRect().y - mmH - 10);
+
+    // Drag the title bar 10px LEFT, 5px UP. (The window now starts flush in the
+    // lower-right corner, so a right/down drag would just clamp against the
+    // screen edge -- drag inward to exercise the move.)
     hud.handleEvent(UiEvent::mouseDown(start.x + 5, start.y + 2), cam);
     CHECK(hud.minimapFocused());
-    hud.handleEvent(UiEvent::mouseMove(start.x + 15, start.y + 7), cam);
-    CHECK(hud.minimapRect().x == start.x + 10);
-    CHECK(hud.minimapRect().y == start.y + 5);
-    hud.handleEvent(UiEvent::mouseUp(start.x + 15, start.y + 7), cam);
+    hud.handleEvent(UiEvent::mouseMove(start.x - 5, start.y - 3), cam);
+    CHECK(hud.minimapRect().x == start.x - 10);
+    CHECK(hud.minimapRect().y == start.y - 5);
+    hud.handleEvent(UiEvent::mouseUp(start.x - 5, start.y - 3), cam);
 
     // Click inside the content area recenters the camera.
     const Rect content = hud.minimapContentRect();
@@ -899,63 +980,71 @@ TEST_CASE("terrain thumbnail: no TileSet attached keeps the frame-only fallback"
 
 TEST_CASE("displayedStrength: synthetic round-trip and the round-vs-truncate distinction",
          "[battle_hud]") {
-    UnitRecord u;
-    // u7==u8==100 is the "full quality" identity case every other test in
-    // this file relies on via makeUnit()'s defaults: f(100)==1.0, so
-    // displayed == origMen exactly.
-    u.u7 = 100;
-    u.u8 = 100;
-    u.origMen = 781;
-    CHECK(displayedStrength(u) == 781);
+    // stat7==stat8==100 is the "full quality" identity case every other test
+    // in this file relies on via makeUnit()'s defaults: f(100)==1.0, so
+    // displayed == men (== origMen, makeBattleUnit's own default) exactly.
+    CHECK(displayedStrength(makeBattleUnit(100, 100, 781)) == 781);
 
     // A case that only reconciles under ROUND-to-nearest, not truncation:
-    // Potomac Army's own real numbers (u7=80,u8=79,origMen=43) give an
+    // Potomac Army's own real numbers (stat7=80,stat8=79,men=43) give an
     // unrounded product of 30.7934 -- truncating would show 30, the real
     // oracle (and this formula, round-to-nearest) shows 31.
-    u.u7 = 80;
-    u.u8 = 79;
-    u.origMen = 43;
-    CHECK(displayedStrength(u) == 31);
+    CHECK(displayedStrength(makeBattleUnit(80, 79, 43)) == 31);
 }
 
-TEST_CASE("displayedStrength: reads origMen (starting strength), not men (current strength)",
+TEST_CASE("displayedStrength: reads men (current strength), not origMen (starting strength) "
+         "-- Stage 6 Task 11 Step 3b's revert",
          "[battle_hud]") {
-    // battlefield.md "STRENGTH NUMBER" OPEN QUESTION -- ANSWERED by
-    // instruction-level disassembly (both the multiplicand load and the
-    // min-1 floor guard in FUN_00475180 use literal displacement +0xbc,
-    // which loader_ReadUdtUnits maps to .UDT field 21 "origMen", not field
-    // 20 "men"). This is the one synthetic case that can actually tell the
-    // two fields apart -- every BULL1 corpus pair has men == origMen at
-    // turn 1, so the corpus test alone can't distinguish them.
-    UnitRecord halfLosses;
-    halfLosses.u7 = 100;
-    halfLosses.u8 = 100;  // f(100) == 1.0, so displayed == origMen exactly
-    halfLosses.origMen = 1000;
-    halfLosses.men = 400;  // this unit has taken heavy casualties
-    CHECK(displayedStrength(halfLosses) == 1000);  // NOT 400
+    // battlefield.md "STRENGTH NUMBER" -- REVERTED. combat.md's "Dyntrace
+    // 2026-07-11" section (a live memory dump across a real turn-2 attack)
+    // proved the literal displacement `FUN_00475180` reads (+0xbc) is the
+    // roster's CURRENT-men field, not origMen (+0xb8 is origMen, static
+    // across the same attack) -- correcting the earlier field-identity
+    // reading this test previously asserted. This is the one synthetic case
+    // that can actually tell the two fields apart -- every BULL1 corpus
+    // pair has men == origMen at turn 1, so the corpus test alone can't
+    // distinguish them.
+    // stat7==stat8==100 -> f(100)==1.0, so displayed == men exactly;
+    // origMen=1000 (this unit's authorized/TOE strength) must NOT move it.
+    CHECK(displayedStrength(makeBattleUnit(100, 100, /*origMen=*/1000, /*men=*/400)) == 400);  // NOT 1000
+}
+
+TEST_CASE("displayedStrength: a unit that has taken casualties shows a DROPPING badge "
+         "(Stage 6 Task 11 Step 3b's own port-side verification, not just a re-cite of the "
+         "RE notes)",
+         "[battle_hud]") {
+    // Drives the same scripted-casualty shape combat.md's Dyntrace section
+    // observed live (men drops turn-to-turn, origMen stays fixed) through
+    // the port's own displayedStrength(), confirming the revert actually
+    // produces a live casualty display rather than just matching the RE
+    // notes' own claim about the original engine.
+    const BattleUnit fresh = makeBattleUnit(80, 79, /*origMen=*/676);
+    const int before = displayedStrength(fresh);
+
+    BattleUnit afterCasualties = fresh;
+    afterCasualties.men = 646;  // Radford's CavBde's own dyntrace-observed drop, 676->646
+    const int after = displayedStrength(afterCasualties);
+
+    // f(80)*f(79) = 0.85*0.8425 = 0.716125 (f(x) = (x+(100-x)*0.25)*0.01).
+    // round(0.716125*676) = 484; round(0.716125*646) = 463.
+    CHECK(before == 484);
+    CHECK(after == 463);
+    CHECK(after < before);
 }
 
 TEST_CASE("displayedStrength: floors a unit with authorized strength at 1, but leaves an "
-         "unauthorized (origMen==0) one at 0",
+         "unauthorized (men==0) one at 0",
          "[battle_hud]") {
-    // FUN_00475180:21-23: `if (0 < origMen && result < 1) result = 1`.
-    // f(0) = 0.25, its minimum -- f(0)*f(0)*origMen = 0.0625*origMen, which
-    // rounds to 0 for any origMen < 8. origMen=1 with u7==u8==0 is the
-    // smallest such unit.
-    UnitRecord tiny;
-    tiny.u7 = 0;
-    tiny.u8 = 0;
-    tiny.origMen = 1;
-    CHECK(displayedStrength(tiny) == 1);  // NOT 0 -- the floor clamp fires
+    // FUN_00475180:21-23: `if (0 < X && result < 1) result = 1`, X now `men`
+    // (Step 3b's revert). f(0) = 0.25, its minimum -- f(0)*f(0)*men =
+    // 0.0625*men, which rounds to 0 for any men < 8. men=1 with
+    // stat7==stat8==0 is the smallest such unit.
+    CHECK(displayedStrength(makeBattleUnit(0, 0, 1)) == 1);  // NOT 0 -- the floor clamp fires
 
-    // origMen == 0 (no unit was ever authorized here) is NOT covered by the
-    // `0 < origMen` guard -- it stays 0 regardless of u7/u8/men.
-    UnitRecord none;
-    none.u7 = 100;
-    none.u8 = 100;
-    none.origMen = 0;
-    none.men = 50;  // even if `men` alone would suggest a live unit
-    CHECK(displayedStrength(none) == 0);
+    // men == 0 (a destroyed/eliminated unit) is NOT covered by the
+    // `0 < men` guard -- it stays 0 regardless of stat7/stat8/origMen.
+    // origMen=50 even though that alone would suggest an authorized unit.
+    CHECK(displayedStrength(makeBattleUnit(100, 100, /*origMen=*/50, /*men=*/0)) == 0);
 }
 
 TEST_CASE("corpus: strength-display formula matches all 5 BULL1 oracle pairs "
@@ -966,24 +1055,35 @@ TEST_CASE("corpus: strength-display formula matches all 5 BULL1 oracle pairs "
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
 
     const std::vector<UnitRecord> units = loadUnits(root / "SCENARIO" / "BULL1.UDT");
-    auto find = [&](int id) -> const UnitRecord& {
+    // find() returns a BattleUnit built straight from the roster's u7/u8/
+    // men/origMen (the exact same values buildBattleState would mirror into
+    // stat7/stat8/men/origMen -- combat.md's Dyntrace stat-cluster map),
+    // since this test exercises the formula directly off the corpus roster
+    // rather than through a full ScenarioSet/BattleModel.
+    auto find = [&](int id) -> BattleUnit {
         const auto it = std::find_if(units.begin(), units.end(),
                                      [id](const UnitRecord& u) { return u.id == id; });
         REQUIRE(it != units.end());
-        return *it;
+        BattleUnit bu;
+        bu.stat7 = it->u7;
+        bu.stat8 = it->u8;
+        bu.men = it->men;
+        bu.origMen = it->origMen;
+        return bu;
     };
 
-    // re/notes/battlefield.md "STRENGTH NUMBER -- ANSWERED": all 5 corpus
-    // pairs verified exact against the oracle screenshots. displayedStrength()
-    // reads origMen (starting strength), not men (current strength) -- BULL1
-    // is turn 1/pre-combat, where every pair below has men == origMen, so
-    // this test alone can't tell the two fields apart (the synthetic
-    // "reads origMen, not men" test above covers that distinction directly).
-    CHECK(displayedStrength(find(1003)) == 31);    // Potomac Army: 43 origMen
-    CHECK(displayedStrength(find(1001)) == 147);   // Case's Engineers: 200 origMen
-    CHECK(displayedStrength(find(1006)) == 781);   // Evans' Brigade: 1100 origMen
-    CHECK(displayedStrength(find(1021)) == 111);   // Pendleton's Bn: 152 origMen
-    CHECK(displayedStrength(find(2009)) == 2625);  // Porter's Brigade: 3700 origMen
+    // re/notes/battlefield.md "STRENGTH NUMBER -- ANSWERED"/REVERTED: all 5
+    // corpus pairs verified exact against the oracle screenshots.
+    // displayedStrength() reads men (current strength), Stage 6 Task 11
+    // Step 3b's revert -- BULL1 is turn 1/pre-combat, where every pair below
+    // has men == origMen, so this test alone can't tell the two fields
+    // apart (the synthetic "reads men, not origMen" test above covers that
+    // distinction directly).
+    CHECK(displayedStrength(find(1003)) == 31);    // Potomac Army: 43 men
+    CHECK(displayedStrength(find(1001)) == 147);   // Case's Engineers: 200 men
+    CHECK(displayedStrength(find(1006)) == 781);   // Evans' Brigade: 1100 men
+    CHECK(displayedStrength(find(1021)) == 111);   // Pendleton's Bn: 152 men
+    CHECK(displayedStrength(find(2009)) == 2625);  // Porter's Brigade: 3700 men
 }
 
 TEST_CASE("corpus: selected Beauregard (BULL1 unit 1003) draws CLEADER.LBM's real gfx-21 cell "
@@ -994,21 +1094,25 @@ TEST_CASE("corpus: selected Beauregard (BULL1 unit 1003) draws CLEADER.LBM's rea
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root};
 
-    BattleModel m;
-    m.set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
     m.playerSide = 0;
 
     const auto& units = m.set.roster.units;
     const auto it = std::find_if(units.begin(), units.end(), [](const UnitRecord& u) { return u.id == 1003; });
     REQUIRE(it != units.end());
-    const size_t unitIdx = size_t(it - units.begin());
+    const int rosterIdx = int(it - units.begin());
     const int leaderIdx = m.set.roster.leaderIndex(*it);
     REQUIRE(leaderIdx >= 0);
     REQUIRE(m.set.roster.leaders[size_t(leaderIdx)].portraitGfxId == 21);  // ldr.md field 11, Beauregard
 
+    // noteSelection takes a state.units index (Task 6), not the roster index
+    // found above -- convert.
+    const std::optional<int> stateIdx = m.state.stateIndexForRoster(rosterIdx);
+    REQUIRE(stateIdx.has_value());
+
     BattleHud hud;
     hud.load(paths);  // real CLEADER.LBM/ULEADER.LBM/SCRNPART.LBM
-    hud.noteSelection(0, int(unitIdx));
+    hud.noteSelection(0, *stateIdx);
 
     AppContext ctx;
     ctx.paths = paths;

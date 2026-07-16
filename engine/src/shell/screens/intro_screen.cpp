@@ -39,15 +39,18 @@ void IntroScreen::update(AppContext& ctx, double /*dtSeconds*/) {
         return skip;
     };
 
-    // TODO(shellflow): filenames from main_RunIntro 004311d0 / av.md string at
-    // 004f10ec ("intro1.smk"/"intro2.smk"); disk names are uppercase. Confirm
-    // order and whether both always play in the oracle capture.
+    // Two intro movies (main_RunIntro 004311d0 / av.md 004f10ec
+    // "intro1.smk"/"intro2.smk"; disk names uppercase). Play back-to-back, but
+    // the FIRST advance-key/click aborts the WHOLE sequence to credits rather
+    // than only skipping the current movie: a player pressing on the first
+    // movie expects to move on, not to be shown the second one (owner
+    // playtest). A movie that ENDS on its own (skipped=false) falls through to
+    // the next; a missing/corrupt one comes back {.fileMissing} and is skipped
+    // silently without counting as a user skip.
     for (const char* name : {"INTRO1.SMK", "INTRO2.SMK"}) {
         if (ctx.quitRequested) break;
-        // Missing/corrupt videos come back {.fileMissing} and are skipped
-        // silently; a per-movie skip stops this movie but the loop continues to
-        // the next (TODO(shellflow): whole-sequence skip may be the real rule).
-        playSmk(ctx.paths.videoDir() / name, ctx.renderer, pollSkip);
+        const SmkPlayResult r = playSmk(ctx.paths.videoDir() / name, ctx.renderer, pollSkip);
+        if (r.skipped) break;  // user skip (or quit) ends the sequence here
     }
 
     ctx.screens->requestPhase(GamePhase::Credits);

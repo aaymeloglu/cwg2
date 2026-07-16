@@ -40,4 +40,10 @@ int findColumn(const SpreadTable& t, const char* headerName);
 // best-effort read can't afford.
 int cellIntAt(const SpreadTable& t, int row, int col, int fallback);
 
+// String counterpart to cellIntAt, same non-throwing contract — added Stage
+// 6 Task 7 for the reinforcement-arrival modal's unit-type description
+// lookup (UNITTYPE.TXT "Description"), a plain string column with no int
+// parse involved.
+std::string cellStringAt(const SpreadTable& t, int row, int col, const std::string& fallback);
+
 }  // namespace cwg2

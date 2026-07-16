@@ -6,11 +6,15 @@
 #include "assets/lbm.h"
 #include "gamedata/roster.h"
 #include "gamedata/spread.h"
+#include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
+#include "rules/battle_state.h"
 #include "shell/music_player.h"
 #include "shell/screen_manager.h"
+#include "shell/screens/briefing_screen.h"
+#include "shell/screens/command_tent_screen.h"
 
 namespace cwg2 {
 
@@ -58,6 +62,18 @@ constexpr int kCornerBand = 20;
 // should replace it with the real Prefs-driven value.
 constexpr double kEdgeScrollPeriod = 0.15;
 
+// Stage 6 Task 8: the per-hex "slide" cadence for the move-order camera
+// animation (see BattleScreen::update's own citation on why the unit
+// sprite itself doesn't visually interpolate, only the camera pans through
+// the path). orders.md never pinned the original's own per-step timing
+// (state_ExecuteMoveOrder's per-step recenter has no associated delay/frame
+// count in the traced disassembly) -- so this is OWNER-TUNED, not pinned.
+// Playtest pass 4: halved from the original 0.15s kEdgeScrollPeriod
+// placeholder to 0.075s per the owner's "spend half as much time on each hex"
+// note (the hex-by-hex slide felt too slow). TUNED-NOT-PINNED: no
+// disassembled per-step delay exists to match against.
+constexpr double kMoveStepSeconds = 0.075;
+
 std::string sideName(int side) {
     // docs/formats/scf.md "first_player side assignment": 0 = Confederate,
     // 1 = Union, code-confirmed via state_FormatBattleReport's printed
@@ -67,9 +83,12 @@ std::string sideName(int side) {
 
 }  // namespace
 
-BattleScreen::BattleScreen(BattleModel model) : model_(std::move(model)) {}
+BattleScreen::BattleScreen(BattleModel model, uint32_t rngSeed)
+    : model_(std::move(model)),
+      rng_(rngSeed),
+      input_(model_, undo_, hud_, unitTypes_, tileInfo_, terrFx_, transFx_, weapons_, camera_, moveAnim_, rng_) {}
 
-std::optional<int> BattleScreen::findFirstPlayerUnit() const {
+std::optional<int> BattleScreen::findFirstPlayerUnit(int side) const {
     const Roster& roster = model_.set.roster;
     const std::vector<UnitRecord>& units = roster.units;
     const int classCol = findColumn(unitTypes_, "class");
@@ -95,19 +114,33 @@ std::optional<int> BattleScreen::findFirstPlayerUnit() const {
     // side at all (this port then falls through to std::nullopt, same as
     // "no at-start units for this side" today).
     for (const OrgRecord& org : roster.orgs) {
-        if (org.side != model_.playerSide || org.orgLevel != 0) continue;
+        if (org.side != side || org.orgLevel != 0) continue;
 
         for (const std::vector<int>& classGroup : classPriorityGroups()) {
             for (size_t i = 0; i < units.size(); ++i) {
                 const UnitRecord& u = units[i];
+                // Stage 6 Task 7: reads the LIVE on-board unit (BattleUnit),
+                // not the static roster UnitRecord -- a reinforcement that
+                // has since arrived must pass this gate exactly like an
+                // at-start unit does, and the roster's own arrivalTurn/
+                // movePoints fields never change (rules/ never writes back
+                // to ScenarioSet). nullopt from stateIndexForRoster means
+                // "never on the map, or still a pending reinforcement" --
+                // skip either way, matching the original's own on-board-
+                // struct-only read (00449cb0.c never touches an off-board
+                // unit's fields at all).
+                const std::optional<int> stateIdx = model_.state.stateIndexForRoster(int(i));
+                if (!stateIdx) continue;
+                const BattleUnit& bu = model_.state.units[size_t(*stateIdx)];
                 // 00449cb0.c's per-class-block condition, disassembly-exact
                 // (arrivalTurn +0x98 < 1, movePoints +0xa0 > 0, side +0xb4 ==
-                // acting side): NOT the same gate as Placement's own
-                // hexId!=99999 && arrivalTurn==0 -- the original never checks
-                // hexId here at all.
-                if (u.arrivalTurn >= 1) continue;
-                if (u.movePoints <= 0) continue;
-                if (u.side != model_.playerSide) continue;
+                // acting side): arrivalTurn is the LIVE field, zeroed on
+                // arrival (orders.md §5c; rules/turn.cpp's
+                // arriveReinforcements does the same zeroing this port's own
+                // BattleUnit::arrivalTurn mirror).
+                if (bu.arrivalTurn >= 1) continue;
+                if (bu.mp <= 0) continue;
+                if (bu.side != side) continue;
 
                 const int typeIdx = roster.unitTypeIndex(u);
                 const int unitClass = cellIntAt(unitTypes_, typeIdx, classCol, -1);
@@ -130,9 +163,25 @@ std::optional<int> BattleScreen::findFirstPlayerUnit() const {
 
 void BattleScreen::centerCameraOnFirstPlayerUnit() {
     if (!camera_) return;
-    const std::optional<int> idx = findFirstPlayerUnit();
-    if (!idx) return;
-    const UnitRecord& u = model_.set.roster.units[*idx];
+    // model_.state.currentSide, NOT model_.playerSide (Stage 6 Task 7 fix):
+    // the OPENING side is the scenario's firstPlayer (orders.md §5a;
+    // buildBattleState seeds currentSide from it), which is independent of the
+    // army the human chose to command. A human who picked the non-opening side
+    // used to see this center on THEIR units at battle open, ahead of a turn
+    // modal that (pre-fix) also announced the wrong commander — both wrong; the
+    // opening half belongs to firstPlayer's side. currentSide tracks every
+    // subsequent half too (endTurn()), so this same call re-centers correctly
+    // at every handover, not just turn 1.
+    const std::optional<int> rosterIdx = findFirstPlayerUnit(model_.state.currentSide);
+    if (!rosterIdx) return;
+    // findFirstPlayerUnit's own gate never checks hexId (see its doc), so a
+    // candidate could in principle be off-board and have no state.units
+    // entry at all -- never hit by the shipped corpus (every eligible
+    // candidate there is on the map), but this degrades to "don't recenter"
+    // rather than reading a stale/garbage hex if it ever happens.
+    const std::optional<int> stateIdx = model_.state.stateIndexForRoster(*rosterIdx);
+    if (!stateIdx) return;
+    const BattleUnit& u = model_.state.units[size_t(*stateIdx)];
     // FUN_004b7660 (battlefield.md "CAMERA CENTRING -- PARTIAL", Task 13
     // pin): scrollTo(col - halfSpanX/2, row - halfSpanY/2). halfSpanX/Y are
     // Camera::kHalfSpanX/Y (camera.h's own citation: render_ClampViewport's
@@ -150,62 +199,447 @@ void BattleScreen::centerCameraOnFirstPlayerUnit() {
 }
 
 void BattleScreen::selectFirstPlayerUnit() {
-    model_.selectedUnit = findFirstPlayerUnit();
+    // findFirstPlayerUnit returns a ROSTER index (see its own doc); selection
+    // lives in state.units' own index space (Task 6), so convert -- nullopt
+    // if the roster-level pick somehow isn't on the board (see
+    // centerCameraOnFirstPlayerUnit's identical guard). currentSide, not
+    // playerSide -- see centerCameraOnFirstPlayerUnit's own citation.
+    const std::optional<int> rosterIdx = findFirstPlayerUnit(model_.state.currentSide);
+    model_.selectedUnit = rosterIdx ? model_.state.stateIndexForRoster(*rosterIdx) : std::nullopt;
     // battlefield.md "Bottom bar": each side panel persists independently of
     // the CURRENT selection -- Task 12's right-click select is the other
     // future caller of noteSelection.
     if (model_.selectedUnit)
-        hud_.noteSelection(model_.set.roster.units[size_t(*model_.selectedUnit)].side,
-                           *model_.selectedUnit);
+        hud_.noteSelection(model_.state.units[size_t(*model_.selectedUnit)].side, *model_.selectedUnit);
+    input_.recomputeMoveRange();  // Stage 6 Task 8: new selection -> new shading
 }
 
-void BattleScreen::handleMapRightClick(int x, int y) {
-    if (!camera_) return;
-    const std::optional<HexRef> hex = pixelToHex(*camera_, x, y);
-    // A negative col/row is one of pixelToHex's virtual edge-softening cells
-    // (hex_geometry.h) -- "no real hex", never selectable.
-    if (!hex || hex->col < 0 || hex->row < 0) return;
+void BattleScreen::endTurn(AppContext& ctx) {
+    (void)ctx;  // finishEndTurn() (called once the bulk-resupply modal confirms) is the real ctx consumer
+    if (!camera_) return;  // enter() failed to load -- nothing to advance
+    // Stage 6 Task 8.5 (resolves the earlier TODO): the original shows a
+    // BULK-RESUPPLY modal here first -- "Enter amount to resupply all units
+    // that did not move this turn" (gameplay.md §6) -- before the handover.
+    // The actual TurnController::endHalf() call moves to finishEndTurn(),
+    // invoked once this modal confirms (handleEvent's own resupplyModal_
+    // dismiss branch). Always shown (unconditionally, matching gameplay.md's
+    // own "End-turn press -> a BULK RESUPPLY modal first") even when no unit
+    // is currently eligible -- aggregateResupplyLadder's own zero-cost rows
+    // degrade gracefully in that case, same as the per-unit ladder does.
+    pendingResupply_ = PendingResupply::kBulk;
+    const auto ladder =
+        aggregateResupplyLadder(model_.state, model_.state.currentSide, model_.set.map, weapons_);
+    resupplyModal_ = std::make_unique<ResupplyModal>(
+        model_.state.supplyPool[size_t(model_.state.currentSide)],
+        "Enter amount to resupply all units that did not move this turn", ladder);
+    resupplyModal_->setStyle(&resupplyModalStyle_, resupplyModalStyle_.bodyTextInk());
+}
 
-    const std::vector<int>& occupants = model_.set.placement.unitsAt(hex->col, hex->row);
-    if (occupants.empty()) return;  // battlefield.md: empty hex does NOT clear selection
-
-    // Repeat right-click on a stack cycles to the occupant AFTER the current
-    // selection (wrapping); any other click (nothing selected yet, or the
-    // current selection isn't one of this hex's occupants) selects the
-    // hex's first occupant.
-    size_t nextIdx = 0;
-    if (model_.selectedUnit) {
-        const auto it = std::find(occupants.begin(), occupants.end(), *model_.selectedUnit);
-        if (it != occupants.end())
-            nextIdx = (static_cast<size_t>(it - occupants.begin()) + 1) % occupants.size();
+void BattleScreen::finishEndTurn(AppContext& ctx) {
+    // Stage 6 Task 13: the battle-end check runs on `state` as it stands NOW --
+    // currentSide == the side that just acted, BEFORE endHalf's flip -- exactly
+    // the point turn.h's checkBattleEnd documents (the original evaluates
+    // state_CheckBattleEnd while g_CurrentPlayer is still the ending side). A
+    // decisive result routes to the endgame report instead of advancing.
+    const int totalTurns = battleTurnCount(ctx.paths, model_.set.info);
+    const BattleEndResult end = TurnController::checkBattleEnd(model_.state, totalTurns);
+    if (end.over) {
+        openEndgameReport(ctx, end, totalTurns);
+        return;
     }
-    model_.selectedUnit = occupants[nextIdx];
-    hud_.noteSelection(model_.set.roster.units[size_t(*model_.selectedUnit)].side, *model_.selectedUnit);
+    const EndHalfResult result = TurnController::endHalf(model_.state, unitTypes_);
+    hud_.setCurrentSide(model_.state.currentSide);
+    beginHalfModalSequence(ctx, result);
 }
 
-std::string BattleScreen::mapHint(int x, int y) const {
-    if (!camera_) return "";
-    const std::optional<HexRef> hex = pixelToHex(*camera_, x, y);
-    if (!hex || hex->col < 0 || hex->row < 0) return "";
+ReportInputs BattleScreen::buildReportInputs(ReportMode mode, int totalTurns) const {
+    ReportInputs in;
+    in.mode = mode;
+    in.losses = model_.state.losses;
+    in.vpHexValue = model_.state.vpHexValue;
+    in.vpAccrued = model_.state.vpAccrued;
+    in.turn = model_.state.turn;
+    in.totalTurns = totalTurns;
+    in.side = model_.playerSide;
+    return in;
+}
 
-    const std::vector<int>& occupants = model_.set.placement.unitsAt(hex->col, hex->row);
-    if (occupants.empty()) {
-        // battlefield.md only captured "LC - Move..." with a FRIENDLY unit
-        // currently selected; open ground with nothing (or an enemy)
-        // selected has no captured string, so it stays blank.
-        if (model_.selectedUnit) {
-            const UnitRecord& sel = model_.set.roster.units[size_t(*model_.selectedUnit)];
-            if (sel.side == model_.playerSide) return "LC - Move selected unit to this location";
+void BattleScreen::openEndgameReport(AppContext& ctx, const BattleEndResult& end, int totalTurns) {
+    // The turn-efficiency ±1 nudge direction (turn.h's EarlyFinish): an
+    // elimination end favours the survivor; a turn-limit end is not "early".
+    // Keyed off the player's own perspective (winningSide == playerSide).
+    EarlyFinish ef = EarlyFinish::kNotEarly;
+    if (end.reason != BattleEndReason::kTurnLimit)
+        ef = (end.winningSide == model_.playerSide) ? EarlyFinish::kFavorsSide
+                                                    : EarlyFinish::kFavorsEnemy;
+    const BattleGrade grade = computeBattleOutcome(model_.state.vpAccrued, model_.playerSide,
+                                                   model_.state.turn, totalTurns, ef);
+    ReportInputs in = buildReportInputs(ReportMode::kEndgame, totalTurns);
+    in.grade = grade;
+    auto rep = std::make_unique<ReportScreen>(std::move(in));
+    rep->setOnDismiss([](AppContext& c) {
+        if (c.screens) c.screens->requestPhase(GamePhase::MainMenu);
+    });
+    rep->enter(ctx);
+    overlay_ = std::move(rep);
+}
+
+void BattleScreen::openCommandTent(AppContext& ctx) {
+    auto tent = std::make_unique<CommandTentScreen>(model_.playerSide);
+    // Routes DEFER their transition through pendingOverlay_ (applied once the
+    // tent's own handleEvent has returned) -- never reassign overlay_ from
+    // inside a callback the running overlay dispatched.
+    tent->setOnReturn([this](AppContext&) { pendingOverlay_ = OverlayTransition::kClose; });
+    tent->setOnCasualty([this](AppContext&) { pendingOverlay_ = OverlayTransition::kOpenCasualty; });
+    tent->setOnObjectives([this](AppContext&) { pendingOverlay_ = OverlayTransition::kOpenObjectives; });
+    tent->enter(ctx);
+    overlay_ = std::move(tent);
+}
+
+void BattleScreen::openCasualtyReport(AppContext& ctx, OverlayTransition returnTo) {
+    ReportInputs in =
+        buildReportInputs(ReportMode::kMidBattle, battleTurnCount(ctx.paths, model_.set.info));
+    auto rep = std::make_unique<ReportScreen>(std::move(in));
+    // `returnTo`: the tent entry route (gameplay.md §4: reached FROM the tent)
+    // reopens the tent; the menu-bar entry passes kClose to return to battle.
+    rep->setOnDismiss([this, returnTo](AppContext&) { pendingOverlay_ = returnTo; });
+    rep->enter(ctx);
+    overlay_ = std::move(rep);
+}
+
+void BattleScreen::openObjectivesReport(AppContext& ctx, OverlayTransition returnTo) {
+    // gameplay.md §4: the tent's "objectives report" REUSES the pre-battle
+    // briefing screen. It gets a COPY of the model (a read-only view) and its
+    // objectives-report mode redirects done/Escape back to whichever route
+    // opened it (the tent, or -- via the menu bar -- straight back to battle).
+    auto brief = std::make_unique<BriefingScreen>(model_);
+    brief->setObjectivesReportMode(
+        [this, returnTo](AppContext&) { pendingOverlay_ = returnTo; });
+    brief->enter(ctx);
+    overlay_ = std::move(brief);
+}
+
+void BattleScreen::toggleMenuBar() {
+    const bool show = !menuBar_.barVisible();
+    menuBar_.setVisible(show);
+    // The content shift (DAT_005f4de8): the map's whole screen origin drops by
+    // the bar height while it's visible, so its first row clears the bar (see
+    // Camera::setContentTopY / menu.md). No-op if assets failed to load
+    // (camera_ unset -- "screen never half-enters").
+    if (camera_) camera_->setContentTopY(show ? MenuBar::kHeight : 0);
+}
+
+void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
+    // Only the WIRED items reach here (MenuBar consumes greyed items inert);
+    // every case reuses an existing lane rather than forking a parallel path.
+    switch (command) {
+        case menu_cmd::kExit:
+        case menu_cmd::kNew:
+            // menu.md: both gate on the SAME confirm modal (FUN_00483e50) before
+            // abandoning the battle. RESOLVED in the T15 live-oracle session
+            // (owner at keyboard, screenshots of the original):
+            //  - Verbatim prompt for BOTH: "Do you wish to abort the game in
+            //    progress?" -- string id 214 (STRINGTABLE bundle
+            //    re/export-resources/string_14.txt; strings.txt @ 0081c0ec,
+            //    xref 0041a570). NOT id 213 ("...the current game?").
+            //  - Yes routing DIVERGES: File->New returns to the MAIN MENU;
+            //    File->Exit quits the whole APPLICATION (handled below via
+            //    confirmModalCommand_). NO victory-point-forfeit prompt (id 406
+            //    is a separate mid-battle board-exit flow, not this one).
+            // Wood-styled like the turn modal.
+            confirmModalCommand_ = command;
+            confirmModal_ =
+                std::make_unique<ConfirmModal>("Do you wish to abort the game in progress?");
+            confirmModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
+            break;
+        case menu_cmd::kEndTurn:
+            // The SAME end-turn lane the HUD button/Cmd-T accelerator use.
+            endTurn(ctx);
+            break;
+        case menu_cmd::kShowVpLocations:
+            // Toggle the existing captured-hex VP-flag rendering (Task 12) and
+            // mirror the tick (battle_screen.h's showVpLocations_ citation).
+            showVpLocations_ = !showVpLocations_;
+            menuBar_.setChecked(menu_cmd::kShowVpLocations, showVpLocations_);
+            break;
+        case menu_cmd::kCommandTent:
+            // The tent already returns to battle on close (kClose) -- no return
+            // parameterization needed, unlike the two reports below.
+            openCommandTent(ctx);
+            break;
+        case menu_cmd::kCasualtyReport:
+            // Entered DIRECTLY from the menu: dismiss returns to BATTLE, not the
+            // tent (Task 13 return-target coupling -- see openCasualtyReport).
+            openCasualtyReport(ctx, OverlayTransition::kClose);
+            break;
+        case menu_cmd::kObjectivesReport:
+            openObjectivesReport(ctx, OverlayTransition::kClose);
+            break;
+        default:
+            // Not wired: nothing to do (MenuBar shouldn't have dispatched it).
+            break;
+    }
+}
+
+void BattleScreen::devShowMenuBar(int openColumn) {
+    // Screenshot seam (--menubar): show the strip (with the content shift) and,
+    // if openColumn >= 0, drop that column's menu -- for the bar-closed/open/
+    // menu-dropped eyeball vs oracle capture 30.
+    if (!menuBar_.barVisible()) toggleMenuBar();
+    if (openColumn >= 0) {
+        const Rect h = menuBar_.headerRect(openColumn);
+        menuBar_.handleEvent(UiEvent::mouseDown(h.x + h.w / 2, h.y + h.h / 2));
+    }
+}
+
+void BattleScreen::devOpenCommandTent(AppContext& ctx) { openCommandTent(ctx); }
+
+void BattleScreen::devOpenCasualtyReport(AppContext& ctx) { openCasualtyReport(ctx); }
+
+void BattleScreen::devOpenObjectivesReport(AppContext& ctx) {
+    openObjectivesReport(ctx, OverlayTransition::kClose);
+}
+
+void BattleScreen::devOpenEndgameReport(AppContext& ctx) {
+    const int total = battleTurnCount(ctx.paths, model_.set.info);
+    // A synthetic turn-limit end (no decisive winner) so the grade comes
+    // straight from the live VP totals -- the same path finishEndTurn takes.
+    openEndgameReport(ctx, BattleEndResult{true, BattleEndReason::kTurnLimit, -1}, total);
+}
+
+void BattleScreen::applyOverlayTransition(AppContext& ctx) {
+    const OverlayTransition t = pendingOverlay_;
+    pendingOverlay_ = OverlayTransition::kNone;
+    switch (t) {
+        case OverlayTransition::kNone:
+            return;
+        case OverlayTransition::kClose:
+            // Back to the battle: drop the overlay and restore the battle's
+            // own palette (the overlay installed its backdrop's).
+            overlay_.reset();
+            ctx.palette.setMaster(battlePalette_);
+            ctx.style.resolve(ctx.palette.master());
+            return;
+        case OverlayTransition::kOpenTent:
+            openCommandTent(ctx);
+            return;
+        case OverlayTransition::kOpenCasualty:
+            openCasualtyReport(ctx);
+            return;
+        case OverlayTransition::kOpenObjectives:
+            openObjectivesReport(ctx);
+            return;
+    }
+}
+
+std::string BattleScreen::buildArrivalMessage(const std::vector<ArrivalInfo>& arrivals) const {
+    // gameplay.md §6b: "<name> (<org>), <type> has arrived." per formation.
+    // orders.md §5c flags the original as Ghidra-ambiguous between one
+    // modal PER formation and one COMBINED modal for the whole half -- the
+    // plan's 2026-07-11 amendment picks the combined reading (the data
+    // needed is identical either way; fewer required clicks on a
+    // multi-arrival half), cited here rather than silently assumed.
+    if (arrivals.empty()) return "";
+    const int descCol = findColumn(unitTypes_, "Description");
+    std::string msg;
+    for (const ArrivalInfo& a : arrivals) {
+        if (a.stateIndex < 0 || size_t(a.stateIndex) >= model_.state.units.size()) continue;
+        const BattleUnit& bu = model_.state.units[size_t(a.stateIndex)];
+        if (bu.rosterIndex < 0 || size_t(bu.rosterIndex) >= model_.set.roster.units.size()) continue;
+        const UnitRecord& u = model_.set.roster.units[size_t(bu.rosterIndex)];
+        const int orgIdx = model_.set.roster.orgIndex(u);
+        const std::string orgName = orgIdx >= 0 ? model_.set.roster.orgs[size_t(orgIdx)].name : "";
+        const std::string typeDesc = cellStringAt(unitTypes_, bu.unitTypeIdx, descCol, "");
+        if (!msg.empty()) msg += "\n";
+        msg += u.name + " (" + orgName + "), " + typeDesc + " has arrived.";
+    }
+    return msg;
+}
+
+void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& result) {
+    modalQueue_.clear();
+    modalQueuePurpose_ = ModalQueuePurpose::kHalfTransition;
+
+    // (1) the ENDING side's own same-half retry pass -- round-3 spec
+    // review: genuinely modal-worthy (rules/turn.h's own citation refutes
+    // the earlier "silent by design" reading), shown FIRST since these
+    // units belong to the side about to lose control.
+    if (const std::string msg = buildArrivalMessage(result.endingSideArrivals); !msg.empty())
+        modalQueue_.push_back(msg);
+
+    // (2) the handover modal for the NOW-current side/turn.
+    turnModalMessage_ = sideName(model_.state.currentSide) +
+                        " Commander: Prepare to issue orders.\nTurn " +
+                        std::to_string(model_.state.turn) + " out of " +
+                        std::to_string(battleTurnCount(ctx.paths, model_.set.info));
+    modalQueue_.push_back(turnModalMessage_);
+
+    // (3) the NEW side's own start-half arrivals.
+    if (const std::string msg = buildArrivalMessage(result.arrivals); !msg.empty())
+        modalQueue_.push_back(msg);
+
+    openNextModal();
+}
+
+void BattleScreen::openNextModal() {
+    if (modalQueue_.empty()) {
+        // Every modal in this sequence has been shown and dismissed --
+        // kHalfTransition resumes normal play for the (possibly new)
+        // current side; kAttackResult (Stage 6 Task 10 Commit D) leaves
+        // selection/camera exactly where they were.
+        if (modalQueuePurpose_ == ModalQueuePurpose::kHalfTransition) {
+            selectFirstPlayerUnit();
+            centerCameraOnFirstPlayerUnit();
         }
-        return "";
+        return;
+    }
+    const std::string msg = modalQueue_.front();
+    modalQueue_.pop_front();
+    // turnModalMessage_ already tracks the handover text on its own (set at
+    // beginHalfModalSequence's build time, independent of queue position,
+    // per its own documented "before AND after dismiss" contract) -- this
+    // only needs to catch the arrival-modal case.
+    if (msg != turnModalMessage_) arrivalModalMessage_ = msg;
+    turnModal_ = std::make_unique<NoticeBox>(msg);
+    // Task 13 fidelity fix (live-session finding #3): the real modal is
+    // wood-styled, not Win95 plain gray -- see wood_style.h's citation.
+    turnModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
+    // Pass-4 item 3: the terminal modal of a kAttackResult sequence renders as
+    // an aligned table. That entry is always the LAST one queued (any retreat /
+    // leader-replacement modals precede it), so the queue being empty right
+    // after this pop uniquely identifies it. Attach the stashed table once.
+    if (modalQueuePurpose_ == ModalQueuePurpose::kAttackResult && modalQueue_.empty() && pendingAttackTable_) {
+        turnModal_->setTable(std::move(*pendingAttackTable_));
+        pendingAttackTable_.reset();
+    }
+}
+
+void BattleScreen::presentAttackResult(const AttackResult& result) {
+    modalQueue_.clear();
+    pendingAttackTable_.reset();  // stale-table hardening: the !ok path never sets it below
+    modalQueuePurpose_ = ModalQueuePurpose::kAttackResult;
+
+    if (!result.ok) {
+        // gameplay.md §2: "Sir, there is no chance of attacking that enemy
+        // at this range..." -- input_.issueAttackOrder already set the
+        // message-strip hint too (hud_.setMapHint), matching the move
+        // order's own "silent + hint" rejection posture; the modal is the
+        // ADDITIONAL out-of-range feedback gameplay.md's own capture pins.
+        modalQueue_.push_back(result.reason.empty()
+                                  ? "Sir, there is no chance of attacking that enemy at this range."
+                                  : result.reason);
+        openNextModal();
+        return;
     }
 
-    // A hex's occupants are always the same side (opposing units can't share
-    // a hex in this game) -- the first occupant's side speaks for the stack.
-    if (model_.set.roster.units[size_t(occupants[0])].side != model_.playerSide)
-        return "LC Attack unit, RC Select unit";
-    if (occupants.size() > 1) return "LC for Data, RC Select stacked unit";
-    return "";  // own single, unstacked unit: no verbatim hint was captured
+    // Retreat-notice modal BEFORE the result modal (gameplay.md §2's own
+    // pinned sequence).
+    if (result.defenderRetreated)
+        modalQueue_.push_back("Sir, the defender's men have given up their ground.");
+
+    // Pass-4 item 4: the leader mortal-wound + replacement modal. gameplay.md §2
+    // pins it appearing DURING the battle-animation phase -- i.e. AFTER the
+    // retreat notice (which precedes the animations) and BEFORE the result modal
+    // (which follows). Verbatim strings are string_1 entries 14 (defender) and
+    // 15 (attacker); the two physical lines are joined with a space (NoticeBox
+    // word-wraps the body anyway). The forward round resolves before return
+    // fire, so a defender-leader replacement is queued before an attacker one.
+    // Keyed on REPLACEMENT (not a mere wound): a wound landing in the 61-100
+    // "no effect, no notice" band leaves both flags false (combat.md leader
+    // section). Animation/sound playback itself is Stage-7 deferred (see
+    // combat.md); this modal is the pinned textual half.
+    if (result.defenderLeaderReplaced)
+        modalQueue_.push_back(
+            "The defending general received mortal wound, and has been replaced by his second-in-command.");
+    if (result.attackerLeaderReplaced)
+        modalQueue_.push_back("The attacking general fell to a lucky shot, and was replaced by his aide.");
+
+    // The terminal result modal. Its aligned ModalTable (item 3) is stashed for
+    // openNextModal to attach; the string here is the queue fallback + the
+    // arrivalModalMessage_ seam's tracked text (unchanged behavior).
+    pendingAttackTable_ = buildAttackResultModal(result);
+    modalQueue_.push_back(formatAttackResultModal(result));
+    openNextModal();
+}
+
+ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {
+    // Two-column (Attacker | Defender) modal, grounded on the owner's oracle
+    // captures (oracle 33: two columns, right-aligned values). This is the
+    // SINGLE SOURCE of the modal's quantities; formatAttackResultModal renders
+    // the same table to text. Rows and their per-side sources:
+    //  * Firepower  -- each side's OWN fire-estimate before/after delta
+    //    (AttackResult::attackerFirePowerDelta, the documented Task 3/10
+    //    HYPOTHESIS -- small signed values, not the old saturated raw total).
+    //  * Casualties -- men lost per side (attacker = return-fire casualties,
+    //    defender = forward-round casualties). Unsigned counts.
+    //  * Morale/VPs -- AttackResult::moraleVpDelta, always 0 for now: per-unit
+    //    morale (CR 0x1c) is UNPORTED (combat.md backlog item 5), NOT a claim
+    //    real attacks have no morale/VP effect. Shown for both sides (the
+    //    single scalar can't split per-side until that gap closes).
+    //  * Supply     -- attacker's flat per-attack ammo cost; the defender's own
+    //    supply delta is not modeled (combat.md backlog: UpdateSupplyPools'
+    //    param_6 internals unopened), shown 0.
+    // Alignment is now REAL: NoticeBox::setTable right-aligns each numeric cell
+    // at a computed x (the report_screen drawRightAligned idiom), so the pixel
+    // columns line up under the proportional shell font -- superseding the old
+    // wrapText-space-collapse deferral (combat.md item 13). The "Leaders Killed"
+    // footnote stays the single combined AttackResult::leadersCasualty count
+    // (the per-side 0/1 split the oracle shows isn't tracked in AttackResult --
+    // backlogged; quantities here are unchanged from the reviewed prior version).
+    auto signedStr = [](int v) { return (v > 0 ? "+" : "") + std::to_string(v); };
+    ModalTable t;
+    t.headers = {"Attacker", "Defender"};
+    t.rows.push_back({"Firepower",
+                      {signedStr(result.attackerFirePowerDelta), signedStr(result.defenderFirePowerDelta)}});
+    t.rows.push_back({"Casualties",
+                      {std::to_string(result.attackerCasualties), std::to_string(result.defenderCasualties)}});
+    t.rows.push_back({"Morale/VPs", {signedStr(result.moraleVpDelta), signedStr(result.moraleVpDelta)}});
+    t.rows.push_back({"Supply", {signedStr(-result.supplyCost), signedStr(0)}});
+    if (result.leadersCasualty > 0) t.footnotes.push_back("Leaders Killed " + std::to_string(result.leadersCasualty));
+    return t;
+}
+
+std::string BattleScreen::formatAttackResultModal(const AttackResult& result) {
+    // Render buildAttackResultModal's table to the padded, newline-joined string
+    // (byte-identical to the pre-item-3 output): the queue fallback text and the
+    // parse target for combat_invariants.h A4 / battle_screen_test. Deriving it
+    // from the same ModalTable keeps the text and the on-screen table in lockstep.
+    constexpr int kLabelW = 10;  // widest label ("Casualties"/"Morale/VPs")
+    constexpr int kColW = 9;     // widest header ("Attacker"/"Defender") + a lead space
+    auto ljust = [](const std::string& s, int w) {
+        return s + std::string(size_t(std::max(0, w - int(s.size()))), ' ');
+    };
+    auto rjust = [](const std::string& s, int w) {
+        return std::string(size_t(std::max(0, w - int(s.size()))), ' ') + s;
+    };
+    const ModalTable t = buildAttackResultModal(result);
+    std::string msg = ljust("", kLabelW);
+    for (const auto& h : t.headers) msg += rjust(h, kColW);
+    for (const auto& r : t.rows) {
+        msg += "\n" + ljust(r.label, kLabelW);
+        for (const auto& c : r.cells) msg += rjust(c, kColW);
+    }
+    for (const auto& fn : t.footnotes) msg += "\n" + fn;
+    return msg;
+}
+
+void BattleScreen::recenterCameraIfHexOutsideViewport(int hexId) {
+    if (!camera_) return;
+    const int col = HexGeometry::colOf(hexId);
+    const int row = HexGeometry::rowOf(hexId);
+    const VisibleHexRange vis = camera_->visibleHexRange();
+    if (col < vis.colLo || col > vis.colHi || row < vis.rowLo || row > vis.rowHi)
+        camera_->scrollTo(col - (Camera::kHalfSpanX / 2), row - (Camera::kHalfSpanY / 2));
+}
+
+void BattleScreen::openRestModal() {
+    const std::optional<BattleScreenInput::RestModalRequest> req = input_.prepareRestModal();
+    if (!req) return;
+
+    pendingResupply_ = PendingResupply::kRest;
+    resupplyModal_ = std::make_unique<ResupplyModal>(req->poolAvailable, "Enter amount to resupply:",
+                                                     req->ladder);
+    resupplyModal_->setStyle(&resupplyModalStyle_, resupplyModalStyle_.bodyTextInk());
 }
 
 void BattleScreen::updateCursor(AppContext& ctx, bool overChrome) const {
@@ -216,11 +650,38 @@ void BattleScreen::updateCursor(AppContext& ctx, bool overChrome) const {
 void BattleScreen::enter(AppContext& ctx) {
     turnModal_.reset();
     turnModalMessage_.clear();
+    modalQueue_.clear();
     camera_.reset();
     renderer_.reset();
     assetsLoaded_ = false;
     mouseX_ = mouseY_ = -1;
     edgeScrollAccum_ = 0.0;
+    // Stage 6 Task 8: a fresh battle has no orders issued yet.
+    undo_.clear();
+    input_.resetMoveRange();
+    moveAnim_.reset();
+    hud_.setUndoEnabled(false);
+    // Stage 6 Task 8.5: no resupply modal is open at battle start.
+    resupplyModal_.reset();
+    pendingResupply_ = PendingResupply::kNone;
+    // Stage 6 Task 13: no overlay open at battle start.
+    overlay_.reset();
+    pendingOverlay_ = OverlayTransition::kNone;
+    // Stage 6 Task 14: the menu bar starts hidden (the port's normal look; the
+    // HUD "Toggle the Menu Bar" button shows it) and no confirm modal is open.
+    // Lay it out against the live font so its hit-test rects exist before the
+    // first event; enable the items this stage can service and mirror the VP
+    // tick. A default-constructed test ctx has no menuFont -- the layout is
+    // simply deferred (the bar stays hidden until a font-bearing run anyway).
+    menuBar_.setVisible(false);
+    confirmModal_.reset();
+    showVpLocations_ = true;
+    if (ctx.menuFont) menuBar_.layout(*ctx.menuFont);
+    for (int cmd : {menu_cmd::kNew, menu_cmd::kExit, menu_cmd::kEndTurn,
+                    menu_cmd::kShowVpLocations, menu_cmd::kCommandTent,
+                    menu_cmd::kCasualtyReport, menu_cmd::kObjectivesReport})
+        menuBar_.setEnabled(cmd, true);
+    menuBar_.setChecked(menu_cmd::kShowVpLocations, showVpLocations_);
 
     // Screens invariant: resolve against whatever palette the caller left
     // installed BEFORE the risky loads below, so a failure's showNotice()
@@ -239,15 +700,30 @@ void BattleScreen::enter(AppContext& ctx) {
         const IndexedImage bg = loadLbm(ctx.paths.picsDir() / bgName);
         ctx.palette.setMaster(bg.palette);
         ctx.style.resolve(ctx.palette.master());
+        // Stage 6 Task 13: remember the battle's own master palette so
+        // closing a full-screen overlay (Command Tent / report -- each installs
+        // its backdrop's palette) can restore the battle colors without
+        // reloading assets.
+        battlePalette_ = ctx.palette.master();
         // Task 13 fidelity fix: resolved alongside ctx.style, against the
         // same live palette -- see turnModalStyle_'s own citation.
         turnModalStyle_.resolve(ctx.palette.master());
+        // Stage 6 Task 8.5: the resupply modal is wood-styled too, matching
+        // gameplay.md's own captures (`36-resupply-modal.png`) -- same
+        // wood-dialog look the turn-open modal already resolves.
+        resupplyModalStyle_.resolve(ctx.palette.master());
+        // Stage 6 Task 14: the menu bar's flat-white chrome, resolved against
+        // the same live battle palette (menu_bar.h's resolve() citation).
+        menuBar_.resolve(ctx.palette.master());
 
-        // Local, not a member: TileSet::load() copies this into its own
-        // table_ (tile_set.h) rather than borrowing it, so it only needs to
-        // survive the load() call itself.
-        const TileInfoTable tileInfo = loadTileInfo(ctx.paths.spreadDir() / "TILEINFO.TXT");
-        tiles_ = TileSet::load(ctx.paths, tileInfo, model_.night);
+        // tileInfo_ is now a member too (Stage 6 Task 8: rules::moveCost/
+        // legalMoves need their own resolvable copy independent of
+        // TileSet's private internal one, which still just copies this same
+        // parse rather than borrowing it -- tile_set.h's own contract).
+        tileInfo_ = loadTileInfo(ctx.paths.spreadDir() / "TILEINFO.TXT");
+        terrFx_ = loadTerrFx(ctx.paths.spreadDir() / "TERRFX.TXT");
+        transFx_ = loadTransFx(ctx.paths.spreadDir() / "TRANSFX.TXT");
+        tiles_ = TileSet::load(ctx.paths, tileInfo_, model_.night);
         mods_ = ModifierCells::load(ctx.paths, model_.night);
         sprites_ = UnitSpriteSet::load(ctx.paths);
         mapBits_ = MapBitsSet::load(ctx.paths, model_.night);
@@ -258,6 +734,9 @@ void BattleScreen::enter(AppContext& ctx) {
         // every nearestIndex-based style resolve() in this codebase follows.
         chrome_ = UnitChromeSet::generate(ctx.palette.master());
         unitTypes_ = loadSpreadTable(ctx.paths.spreadDir() / "UNITTYPE.TXT");
+        // Stage 6 Task 8.5: the supply-pool ladder's own cost source
+        // (rules::weaponSupplyInfo's own citation).
+        weapons_ = loadSpreadTable(ctx.paths.spreadDir() / "WEAPON.TXT");
         renderer_.emplace(tiles_, mods_, sprites_, mapBits_, chrome_, unitTypes_);
 
         camera_.emplace(model_.set.map.info.xsize, model_.set.map.info.ysize);
@@ -274,9 +753,18 @@ void BattleScreen::enter(AppContext& ctx) {
         // (battle_hud.h's setCurrentSide citation) and the minimap's real
         // per-hex terrain (attachTileSet -- tiles_ is already loaded above
         // and, per this class's own lifetime-contract comment, outlives this
-        // screen's hud_ member).
-        hud_.setCurrentSide(model_.playerSide);
+        // screen's hud_ member). Stage 6 Task 7: currentSide, not
+        // playerSide (see centerCameraOnFirstPlayerUnit's own citation) --
+        // equals the scenario's firstPlayer (the OPENING side, either army)
+        // here since no half has run yet, but endTurn() calls this again every
+        // time TurnController::endHalf() flips it.
+        hud_.setCurrentSide(model_.state.currentSide);
         hud_.attachTileSet(&tiles_);
+        // Stage 6 Task 11: the panel's own live fire-estimate number
+        // (rules/fire_estimate.h) -- unitTypes_/weapons_ are already loaded
+        // above and, per attachTileSet's own established lifetime contract,
+        // outlive this screen's hud_ member.
+        hud_.attachCombatTables(&unitTypes_, &weapons_);
 
         // Music: SPREAD/MUSIC.TXT's cue sheet (screen_manager.cpp's
         // phaseMusic reads the same file the same way -- a compile-time-read,
@@ -294,6 +782,15 @@ void BattleScreen::enter(AppContext& ctx) {
         // enter(): starting the track before the try block would leave
         // battle music playing over a screen that failed to load and shows
         // only a notice -- "never half-enters" applies to audio too.
+        // Deliberately playerSide, NOT currentSide (the proxy-sweep judgment
+        // call this file's other currentSide fixes all flag -- see
+        // centerCameraOnFirstPlayerUnit's own citation): this runs ONCE, in
+        // enter(), where currentSide equals the scenario's firstPlayer (the
+        // OPENING side, which may be either army) -- switching this to
+        // currentSide would tie the cue to whoever opens rather than to the
+        // human's own army, silently playing the wrong side's music. The tune
+        // keys on the HUMAN's chosen army, an enter()-time-only concept
+        // playerSide still owns.
         if (ctx.music) {
             const char* track = model_.night          ? "NIGHT.WAV"
                                 : model_.playerSide == 1 ? "BATLHYMN.WAV"
@@ -320,16 +817,12 @@ void BattleScreen::enter(AppContext& ctx) {
     // The turn-open modal needs only ScenarioInfo + TURNTIME.TXT, independent
     // of whether the heavier rendering assets above loaded -- but skip it if
     // they didn't (nothing to look at behind it, and TURNTIME.TXT living next
-    // to a broken SPREAD/PICS tree is itself suspect).
-    if (assetsLoaded_) {
-        turnModalMessage_ = sideName(model_.playerSide) +
-                            " Commander: Prepare to issue orders.\nTurn 1 out of " +
-                            std::to_string(battleTurnCount(ctx.paths, model_.set.info));
-        turnModal_ = std::make_unique<NoticeBox>(turnModalMessage_);
-        // Task 13 fidelity fix (live-session finding #3): the real modal is
-        // wood-styled, not Win95 plain gray -- see wood_style.h's citation.
-        turnModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
-    }
+    // to a broken SPREAD/PICS tree is itself suspect). EndHalfResult{} (no
+    // arrivals): buildBattleState's own placement gate already put every
+    // at-start unit on the board, so turn 1's opening half can't have any
+    // reinforcement arrivals to announce -- only endTurn()'s own
+    // TurnController::endHalf() calls ever produce a nonempty one.
+    if (assetsLoaded_) beginHalfModalSequence(ctx, EndHalfResult{});
 
     // Cursor split (battlefield.md "Scrolling & cursor"): sword over the map,
     // hand over the bottom bar. BattleHud::bottomBarRect() now has the real
@@ -341,13 +834,124 @@ void BattleScreen::enter(AppContext& ctx) {
 }
 
 void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
+    // Stage 6 Task 13: a mid-battle/endgame overlay swallows every event while
+    // open (the same "modal owns input" contract as turnModal_). Its route
+    // callbacks set pendingOverlay_; applyOverlayTransition runs it AFTER the
+    // overlay's handleEvent returns, so the overlay is never freed mid-method.
+    if (overlay_) {
+        overlay_->handleEvent(ctx, e);
+        applyOverlayTransition(ctx);
+        return;
+    }
+
     if (turnModal_) {
         turnModal_->handleEvent(ctx, e);
+        // openNextModal() opens modalQueue_'s next message (the ending-side
+        // arrival modal, the handover modal, or the new-side arrival modal
+        // -- whichever is left) or, once the queue is drained, runs the
+        // auto-select/camera-center tail. Re-centering on the tail is a
+        // no-op change of scrollTo target on turn 1 (findFirstPlayerUnit
+        // hasn't moved between enter()'s own centering call and this
+        // dismiss) and a real handover re-center on every half after.
         if (turnModal_->dismissed()) {
             turnModal_.reset();
-            selectFirstPlayerUnit();
+            openNextModal();
         }
         return;  // the modal swallows every event while open (notice.h)
+    }
+
+    // Stage 6 Task 14/15: the Exit/New confirm modal -- same "swallows every
+    // event while open" contract. On Yes the two items DIVERGE (T15 oracle):
+    // File->New returns to the MAIN MENU; File->Exit quits the whole application
+    // (ctx.quitRequested -- the exact lane MainMenuScreen's Quit button/Escape
+    // use). No abandon on No/Escape.
+    if (confirmModal_) {
+        confirmModal_->handleEvent(ctx, e);
+        if (confirmModal_->dismissed()) {
+            const bool yes = confirmModal_->confirmed();
+            const int cmd = confirmModalCommand_;
+            confirmModal_.reset();
+            if (yes) {
+                if (cmd == menu_cmd::kExit) ctx.quitRequested = true;
+                else if (ctx.screens) ctx.screens->requestPhase(GamePhase::MainMenu);
+            }
+        }
+        return;
+    }
+
+    // Stage 6 Task 14: the menu bar (when visible) sees events before the map.
+    // It consumes bar/dropdown clicks and, while a dropdown is open, a
+    // click-away that closes it; a wired item's command comes back via
+    // consumeCommand() to dispatch here with the AppContext in hand. Events
+    // that miss the bar entirely (bar visible, nothing open) fall through so
+    // the map/HUD still handle them (e.g. the menu-toggle button below).
+    if (menuBar_.barVisible()) {
+        const bool consumed = menuBar_.handleEvent(e);
+        if (const std::optional<int> cmd = menuBar_.consumeCommand()) dispatchMenuCommand(ctx, *cmd);
+        if (consumed) return;
+    }
+
+    // Stage 6 Task 8.5: the supply-ladder modal (rest order or end-turn
+    // bulk pass, pendingResupply_ says which) -- same "swallows every event
+    // while open" contract as turnModal_ above.
+    if (resupplyModal_) {
+        resupplyModal_->handleEvent(ctx, e);
+        if (resupplyModal_->dismissed()) {
+            const bool confirmed = resupplyModal_->confirmed();
+            const SupplyTier tier = resupplyModal_->selectedTier();
+            const PendingResupply pending = pendingResupply_;
+            resupplyModal_.reset();
+            pendingResupply_ = PendingResupply::kNone;
+            if (confirmed && pending == PendingResupply::kRest && model_.selectedUnit) {
+                const int unitIdx = *model_.selectedUnit;
+                // Task 15 stat buff: wire the real turn-schedule night flag
+                // into the time-of-day bonus (+4 night / +0 day; twilight +2
+                // stays a TODO -- the port's schedule flag is binary).
+                const bool night = TurnController::isNight(ctx.paths, model_.set.info, model_.state);
+                const RestDigInStatParams stat{/*difficulty=*/0, /*timeOfDayBonus=*/night ? 4 : 0};
+                const OrderResult r =
+                    applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
+                             transFx_, weapons_, tier, rng_, stat, &undo_);
+                if (!r.ok) {
+                    hud_.setMapHint(r.reason);
+                } else {
+                    hud_.setUndoEnabled(!undo_.empty());  // applyRest CLEARS undo_ on success
+                    input_.recomputeMoveRange();           // MP just zeroed
+                }
+            } else if (confirmed && pending == PendingResupply::kBulk) {
+                endTurnBulkResupply(model_.state, model_.state.currentSide, model_.set.map, weapons_, tier);
+                finishEndTurn(ctx);
+            }
+            // Escape-cancelled: no order applied (rest) / no turn advance
+            // (bulk) -- the player genuinely backed out of the action.
+        }
+        return;
+    }
+
+    // Stage 6 Task 8.5: F = change formation, R = rest/resupply (gameplay.md
+    // §4's own hotkey table -- Z/zoom stays deferred, Stage 5's own art
+    // gap). Bare letter keys arrive as TextChar (main.cpp's own mapKey
+    // citation: only Ctrl/Cmd-modified keys become a dedicated UiKey), so
+    // this is intentionally NOT a KeyDown branch.
+    if (e.type == UiEvent::TextChar) {
+        if (e.ch == 'f' || e.ch == 'F') {
+            input_.issueFormationToggle();
+            return;
+        }
+        if (e.ch == 'r' || e.ch == 'R') {
+            openRestModal();
+            return;
+        }
+        return;
+    }
+
+    // Stage 6 Task 7: Cmd/Ctrl-T end-turn accelerator (gameplay.md §11).
+    // UiKey::T only ever arrives with Ctrl/Cmd held -- main.cpp's mapKey
+    // gates it on the modifier itself, so no modifier re-check is needed
+    // here.
+    if (e.type == UiEvent::KeyDown && e.keycode == UiKey::T) {
+        endTurn(ctx);
+        return;
     }
 
     // Task 11: minimap drag/click-recenter and button hover all need a live
@@ -369,24 +973,82 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         // priority over whatever this sets -- "HUD chrome wins" is enforced
         // there, not by skipping the call here; but a stale map hint must
         // not linger once the pointer leaves the map, hence "" on chrome.
-        if (camera_) hud_.setMapHint(hudConsumed ? "" : mapHint(e.x, e.y));
+        if (camera_) hud_.setMapHint(hudConsumed ? "" : input_.mapHint(e.x, e.y));
         updateCursor(ctx, hudConsumed);
         return;
     }
 
     // battlefield.md "Selection model": RIGHT-click selects (friendly or
-    // enemy); left-click is the Stage 6 order gesture and stays inert here.
+    // enemy); left-click on the map is Stage 6's order gesture (Task 8
+    // wires movement; the button strip's own dig-in/rest/formation/tent/
+    // menu/zoom stay inert until their own tasks).
     if (e.type == UiEvent::MouseDown) {
-        if (camera_ && e.rightButton && !hudConsumed) handleMapRightClick(e.x, e.y);
+        if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kEndTurnButtonIndex)) {
+            endTurn(ctx);
+            return;
+        }
+        if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kUndoButtonIndex)) {
+            if (undo_.undoLast(model_.state)) {
+                moveAnim_.reset();  // a stale in-flight animation would reference a reverted state
+                hud_.setUndoEnabled(!undo_.empty());
+                input_.recomputeMoveRange();
+            }
+            return;
+        }
+        // Stage 6 Task 8.5: ButtonBar1's own trio (battle_hud.h's own
+        // kDigInButtonIndex/kRestButtonIndex/kFormationButtonIndex
+        // citation).
+        if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kDigInButtonIndex)) {
+            input_.issueDigIn();
+            return;
+        }
+        if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kRestButtonIndex)) {
+            openRestModal();
+            return;
+        }
+        if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kFormationButtonIndex)) {
+            input_.issueFormationToggle();
+            return;
+        }
+        // Stage 6 Task 13: the Command Tent button opens the tent overlay.
+        if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kTentButtonIndex)) {
+            openCommandTent(ctx);
+            return;
+        }
+        // Stage 6 Task 14: ButtonBar2's "Toggle the Menu Bar" button shows/hides
+        // the top menu strip (and shifts the map content to match).
+        if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kMenuButtonIndex)) {
+            toggleMenuBar();
+            return;
+        }
+        if (camera_ && e.rightButton && !hudConsumed) {
+            input_.handleMapRightClick(e.x, e.y);
+            return;
+        }
+        if (camera_ && !e.rightButton && !hudConsumed) {
+            if (const std::optional<AttackResult> atk = input_.handleMapLeftClick(e.x, e.y)) presentAttackResult(*atk);
+        }
         return;
     }
 
     if (e.type != UiEvent::KeyDown) return;
 
     if (e.keycode == UiKey::Escape) {
-        // previousPhase pattern (OptionsScreen::handleEvent): return to
-        // whichever select screen opened this one.
-        if (ctx.screens) ctx.screens->requestPhase(ctx.screens->previousPhase());
+        // Map-level Escape abandons the battle in progress. It must NOT reuse
+        // the select-screen `requestPhase(previousPhase())` pattern: from Battle
+        // previousPhase() is Briefing (battle is entered FROM the briefing), but
+        // the factory builds Briefing by CONSUMING the one-shot pendingBattle
+        // handoff -- already spent entering Battle -- so re-requesting it yields
+        // the grey BlankScreen defensive fallback, which then quits the whole app
+        // on the next keypress (Stage 6 playtest pass 3, BUG 3a; reproduced in
+        // screen_manager_test's "BUG 3a" case). Instead route to the SAME
+        // abort-confirm the File->New menu item uses (menu.md: "New" ABORTS the
+        // game in progress -> string id 214 "Do you wish to abort the game in
+        // progress?", Yes -> main menu). The original has no pinned map-Escape
+        // behavior, so reusing the existing, grounded abort-confirm lane (no
+        // parallel path) is the safe, sensible match -- dispatchMenuCommand's
+        // kNew case opens exactly that modal.
+        dispatchMenuCommand(ctx, menu_cmd::kNew);
         return;
     }
 
@@ -426,7 +1088,31 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
 }
 
 void BattleScreen::update(AppContext&, double dtSeconds) {
-    if (turnModal_ || !camera_) return;
+    if (overlay_ || turnModal_ || resupplyModal_ || confirmModal_ || !camera_) return;
+
+    // Stage 6 Task 8: the move-order camera animation, while one is in
+    // flight, takes over from edge-scroll for this frame (a player's mouse
+    // sitting at a screen edge shouldn't fight the order's own camera pans
+    // mid-move). The order's STATE mutation already happened synchronously
+    // at click time (gameplay.md §1: "commits immediately") -- this only
+    // plays the camera through the path the unit actually walked, exactly
+    // orders.md's own per-step "did the unit just leave the viewport" gate.
+    // Stage 6 playtest bug 9: the unit SPRITE now slides hex-by-hex too --
+    // this loop's `step` cursor is what render() reads to draw the moving unit
+    // at path[step-1] (see MoveAnimSprite there), so advancing the step both
+    // recenters the camera AND steps the sprite in lockstep, reproducing
+    // gameplay.md §1's "hex-by-hex slide (not instant)". The move's STATE is
+    // still final from click time; this stays presentation-only.
+    if (moveAnim_) {
+        moveAnim_->elapsed += dtSeconds;
+        while (moveAnim_->elapsed >= kMoveStepSeconds && moveAnim_->step < moveAnim_->path.size()) {
+            moveAnim_->elapsed -= kMoveStepSeconds;
+            recenterCameraIfHexOutsideViewport(moveAnim_->path[moveAnim_->step]);
+            ++moveAnim_->step;
+        }
+        if (moveAnim_->step >= moveAnim_->path.size()) moveAnim_.reset();
+        return;
+    }
 
     // input_EdgeScrollTick (004d2eb0): the SAME direction space as
     // input_ScrollMapView (see handleEvent's citation above), derived here
@@ -486,7 +1172,31 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         // shard chased so far, so this is matched to the capture rather than
         // a further decompile hop.
         renderer_->renderTerrain(fb, *camera_, model_, ctx.menuFont.get());
-        renderer_->renderUnits(fb, *camera_, model_);
+        // Stage 6 Task 8: moveRange_ (nullopt when no own-side unit is
+        // selected -- BattleScreenInput::recomputeMoveRange's own citation)
+        // drives the movement-range shading overlay; render() only reads the
+        // cache (via input_'s own moveRangePtr(), Task 10 Step 0), never
+        // recomputes it.
+        // Stage 6 playtest bug 10: attackRangePtr() is the selected unit's
+        // canAttackHex set -- MapRenderer leaves those enemy hexes unshaded so
+        // attackable enemies render normally instead of greyed.
+        // Stage 6 Task 14: showVpLocations_ gates the captured-hex VP flag
+        // (Display > "Show Victory Point Locations" toggle).
+        // Stage 6 playtest bug 9: while a move animation is in flight, hand the
+        // renderer the sliding unit + the hex it currently occupies so the
+        // sprite steps hex-by-hex instead of teleporting to its (already-final)
+        // destination. The occupied hex is originHex for the first dwell (step
+        // 0 -- nothing stepped into yet), else path[step-1], the last hex
+        // update()'s recenter loop stepped it into (kept in lockstep with the
+        // camera-follow so sprite and camera track the same hex each frame).
+        std::optional<MoveAnimSprite> animSprite;
+        if (moveAnim_) {
+            const MoveAnimation& ma = *moveAnim_;
+            const int hex = (ma.step == 0) ? ma.originHex : ma.path[ma.step - 1];
+            animSprite = MoveAnimSprite{ma.unitIdx, hex};
+        }
+        renderer_->renderUnits(fb, *camera_, model_, input_.moveRangePtr(), input_.attackRangePtr(),
+                               showVpLocations_, animSprite ? &*animSprite : nullptr);
     }
 
     // Task 11: the real HUD -- needs a live camera for the minimap's
@@ -494,7 +1204,19 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     // renderer_'s own guard above; "never half-enters").
     if (camera_) hud_.render(ctx, fb, model_, *camera_);
 
+    // Stage 6 Task 14: the menu strip (and any open dropdown) paints over the
+    // top of the map/HUD, under the modals below. Needs the live font.
+    if (menuBar_.barVisible() && ctx.menuFont) menuBar_.render(fb, ctx.style, *ctx.menuFont);
+
     if (turnModal_) turnModal_->render(ctx, fb);
+    if (resupplyModal_) resupplyModal_->render(ctx, fb);
+    if (confirmModal_) confirmModal_->render(ctx, fb);
+
+    // Stage 6 Task 13: the overlay paints its full-screen backdrop over the
+    // battle (drawn last so it covers everything). ScreenManager still draws
+    // its own notice box on top of this if one is open (e.g. the Armory
+    // deferral notice).
+    if (overlay_) overlay_->render(ctx, fb);
 }
 
 }  // namespace cwg2

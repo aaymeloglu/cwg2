@@ -31,13 +31,10 @@ address	name	subsystem	confidence	evidence
 00420940		combat	tentative	combat.c module span (between combat.c assert pins 004207f0/00420c10); combat cluster tag, not individually characterized
 004209f0		combat	tentative	combat.c module span (between combat.c assert pins 004207f0/00420c10); combat cluster tag, not individually characterized
 00421170		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-00422d00		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00422f90		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00423090		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00423120		combat	tentative	between combat-tagged anchors COMBAT.C assert pin 00423090 and combat_RecalculateUnitValues (00423190); combat cluster tag, not individually characterized
 00423e50		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-00423ee0		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-00424370		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004245f0		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00424940		combat	tentative	combat.c module span (between combat.c assert pins 004245f0/00424950); combat cluster tag, not individually characterized
 00424dd0		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
@@ -62,22 +59,20 @@ address	name	subsystem	confidence	evidence
 004289a0		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00428a40		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00429310		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-00429690		combat	tentative	combat.c module span (between combat.c assert pins 00429310/00429a10); combat cluster tag, not individually characterized
 004297c0		combat	tentative	combat.c module span (between combat.c assert pins 00429310/00429a10); combat cluster tag, not individually characterized
 00429a10		combat	probable	combat.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 0042a010		combat	tentative	boundary zone between COMBAT.C assert pin 00429a10 and MOUSEMSG.C assert pin 0042a150; one-hop callee/caller of combat_DoTheCombat (00421200); inherited combat tentative
 0042a130		combat	tentative	boundary zone between COMBAT.C assert pin 00429a10 and MOUSEMSG.C assert pin 0042a150; no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; combat tentative
 0042a140		combat	tentative	boundary zone between COMBAT.C assert pin 00429a10 and MOUSEMSG.C assert pin 0042a150; no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; combat tentative
-0042af70		state	tentative	boundary zone between MOUSEMSG.C assert pin 0042ad60 and PLAY02.C assert pin 0042b280; one-hop callee/caller of state_ResetUnitsForNewTurn (004c0970); inherited state tentative
+0042af70	state_StartSideHalf	state	confirmed	boundary zone between MOUSEMSG.C assert pin 0042ad60 and PLAY02.C assert pin 0042b280; called from state_AdvanceTurnLocal (004c4050) right after state_ChangePhase, for the NEW g_CurrentPlayer -- Stage 6 TURN-HALF lane (orders.md): places due reinforcements with arrival modals enabled (state_PlaceDueReinforcements 00446ae0, mode=1), then state_ResetUnitsForNewTurn (004c0970, fired-flag/MP reset), then an AI-setup branch (state_CheckOnBoardSideEliminated 004c4800/ai_SetupTurnOrders) gated by an unpinned condition
 0042aff0		state	tentative	turn-advance sequencing zone 0042af70-0042b230 (av.md content read: phase/state territory, not MOUSEMSG.C); shard confirmed (Task 21 review): clears the six per-unit flag bytes at +0x70 across g_UnitBattleData for all g_NumUnitsOnBoard units (per-turn unit reset); re-tagged input->state from preceding-module fallback, matching the zone's one-hop rows 0042af70/0042b030/0042b230
-0042b030		state	tentative	boundary zone between MOUSEMSG.C assert pin 0042ad60 and PLAY02.C assert pin 0042b280; one-hop callee/caller of state_AdvanceTurnLocal (004c4050); inherited state tentative
 0042b0b0		state	tentative	turn-advance sequencing zone 0042af70-0042b230 (av.md content read: phase/state territory, not MOUSEMSG.C); shard confirmed (Task 21 review): per-side new-turn unit reset - for units of side param_1 clears status bits in +0x54, copies +0x78 to +0x7c, zeroes +0x6e; re-tagged input->state from preceding-module fallback, matching the zone's one-hop rows 0042af70/0042b030/0042b230
 0042b110		state	tentative	turn-advance sequencing zone 0042af70-0042b230 (av.md content read: phase/state territory, not MOUSEMSG.C); shard confirmed (Task 21 review): clears the 12-byte-record turn list at DAT_005e0698 and resets its count DAT_005f4d80; re-tagged input->state from preceding-module fallback, matching the zone's one-hop rows 0042af70/0042b030/0042b230
 0042b160		state	tentative	turn-advance sequencing zone 0042af70-0042b230 (av.md content read: phase/state territory, not MOUSEMSG.C); shard confirmed (Task 21 review): rebuilds the DAT_005e0698 turn list from g_UnitBattleData units passing FUN_0042b430, picks the next unit via FUN_0042b230 and calls ai_AutoMoveFindPath; re-tagged input->state from preceding-module fallback, matching the zone's one-hop rows 0042af70/0042b030/0042b230
 0042b230		state	tentative	boundary zone between MOUSEMSG.C assert pin 0042ad60 and PLAY02.C assert pin 0042b280; one-hop callee/caller of 0042b280; inherited state tentative
 0042b430		state	tentative	play02.c module span (between play02.c assert pins 0042b360/0042b770); state cluster tag, not individually characterized
 0042b4b0		state	tentative	play02.c module span (between play02.c assert pins 0042b360/0042b770); state cluster tag, not individually characterized
-0042b570		state	tentative	play02.c module span (between play02.c assert pins 0042b360/0042b770); state cluster tag, not individually characterized
+0042b570	state_EndSideHalf	state	confirmed	play02.c module span (between play02.c assert pins 0042b360/0042b770); called from state_AdvanceTurnLocal (004c4050) at the very top, BEFORE the phase/side flip, for the CURRENT (about-to-end) g_CurrentPlayer -- Stage 6 TURN-HALF lane (orders.md): calls FUN_0042bb90 then state_PlaceDueReinforcements (00446ae0, mode=0, no arrival modal -- a silent placement pass for the ending side, distinct from state_StartSideHalf's modal-enabled pass for the incoming side) then two more unpinned cleanup calls (FUN_0042b5f0/0042b5b0)
 0042b5b0		state	tentative	play02.c module span (between play02.c assert pins 0042b360/0042b770); state cluster tag, not individually characterized
 0042b5f0		state	tentative	play02.c module span (between play02.c assert pins 0042b360/0042b770); state cluster tag, not individually characterized
 0042b970		state	tentative	play02.c module span (between play02.c assert pins 0042b770/0042b9a0); state cluster tag, not individually characterized
@@ -173,7 +168,7 @@ address	name	subsystem	confidence	evidence
 004505e0		render	tentative	between render-tagged anchors render_RealizePalette (0044fc60) and DISPLAY.C assert pin 00451ea0; render cluster tag, not individually characterized
 00451a50		render	tentative	between render-tagged anchors render_RealizePalette (0044fc60) and DISPLAY.C assert pin 00451ea0; render cluster tag, not individually characterized
 00451b50		render	tentative	between render-tagged anchors render_RealizePalette (0044fc60) and DISPLAY.C assert pin 00451ea0; render cluster tag, not individually characterized
-00451d30		render	tentative	between render-tagged anchors render_RealizePalette (0044fc60) and DISPLAY.C assert pin 00451ea0; render cluster tag, not individually characterized
+00451d30	render_IsHexInViewport	render	confirmed	DISPLAY.C span; viewport-membership test: converts a hexId to col/row then bounds-checks against g_CameraScrollCol/Row + g_ViewportHalfSpanX/Y (with a 1-2 cell edge margin, full/half-zoom variants); returns 0 for a hex outside the visible viewport (or, in the editor-mode g_ScenarioLoaded==0 fallback, a linear scan of the visible label-table window). state_ExecuteMoveOrder (0045c1e0) tests render_IsHexInViewport(destHex)==0 after EVERY hex step (both its MP-exhausted and MP-remaining continuation branches, identically) before recentering the camera (FUN_004b7660) -- Stage 6 orders.md camera-follow correction: recenter is a per-step left-the-viewport check, not an MP-exhaustion-specific event
 004520c0		render	probable	display.c module assert (__FILE__ string ref in decomp); render cluster tag, not individually characterized
 00452c60		render	probable	display.c module assert (__FILE__ string ref in decomp); render cluster tag, not individually characterized
 00452f80		render	probable	display.c module assert (__FILE__ string ref in decomp); render cluster tag, not individually characterized
@@ -231,11 +226,11 @@ address	name	subsystem	confidence	evidence
 0045d0c0		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045cdd0/0045d430); state cluster tag, not individually characterized
 0045d4f0		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045d430/0045d650); state cluster tag, not individually characterized
 0045d540		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045d430/0045d650); state cluster tag, not individually characterized
-0045d5d0		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045d430/0045d650); state cluster tag, not individually characterized
-0045d600		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045d430/0045d650); state cluster tag, not individually characterized
-0045d7c0		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045d650/0045dc00); state cluster tag, not individually characterized
+0045d5d0	state_RecomputeMoveRange	state	confirmed	drlmove.c module span (between drlmove.c assert pins 0045d430/0045d650); wraps state_FloodFillMoveRange (0045e520) then state_ExtractMovePath (0045d650); the single re-entry point every movement caller (state_ValidateMoveOrder, state_ExecuteMoveOrder, state_ApplyFormationChange, input_SelectUnit) uses to (re)build the reachable-hex set for the current selection -- Stage 6 MOVEMENT-RANGE-SHADING lane (orders.md)
+0045d600	state_ComputeMovePath	state	confirmed	drlmove.c module span (between drlmove.c assert pins 0045d430/0045d650); thin wrapper: state_RecomputeMoveRange(unit, budget) then state_ExtractMovePath -- the path/legality query state_ValidateMoveOrder and state_ExecuteMoveOrder both call per candidate destination (Stage 6 orders.md)
+0045d7c0	state_IsZocHex	state	probable	drlmove.c module span (between drlmove.c assert pins 0045d650/0045dc00); the ZOC (zone-of-control) predicate tested on both the from-hex and to-hex by state_ComputeHexMoveCost/state_ValidateMoveOrder/state_ExecuteMoveOrder before applying a per-unit-type ZOC-allowance threshold (unitType+0x30); exact boolean shape not traced past its call sites this pass (Stage 6 orders.md)
 0045d860		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045d650/0045dc00); state cluster tag, not individually characterized
-0045d950		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045d650/0045dc00); state cluster tag, not individually characterized
+0045d950	state_IsEnemyOccupiedHex	state	confirmed	drlmove.c module span (between drlmove.c assert pins 0045d650/0045dc00); returns 1 iff the hex is occupied and its occupant's side differs from the tested side AND the occupant is alive (FUN_004b79b0); the STACKING-CAP exemption test state_MoveStepLegalCost (0045e900) and state_ComputeHexMoveCost both gate on -- a full (2-unit) hex blocks further entry unless this predicate is true, matching gameplay.md's `stacking enforced inside reachability` finding (Stage 6 orders.md)
 0045d9c0		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045d650/0045dc00); state cluster tag, not individually characterized
 0045db30		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045d650/0045dc00); state cluster tag, not individually characterized
 0045df00		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045dc00/0045e4d0); state cluster tag, not individually characterized
@@ -244,19 +239,17 @@ address	name	subsystem	confidence	evidence
 0045e340		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045dc00/0045e4d0); state cluster tag, not individually characterized
 0045e3f0		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045dc00/0045e4d0); state cluster tag, not individually characterized
 0045e490		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045dc00/0045e4d0); state cluster tag, not individually characterized
-0045e900		state	tentative	boundary zone between DRLMOVE.C assert pin 0045e520 and main_MainWindowProc (0045eae0); one-hop callee/caller of 00414e30; inherited state tentative
+0045e900	state_MoveStepLegalCost	state	confirmed	drlmove.c; the per-hex STEP cost function state_FloodFillMoveRange's (0045e520) Dijkstra fill calls for each of a hex's 6 neighbors: returns 99999 (infinite/blocked) when the step's entry hex fails state_ComputeHexMoveCost's terrain gate, when the entry hex is already at the 2-unit stacking cap and state_IsEnemyOccupiedHex (0045d950) doesn't except it, or otherwise defers to state_ComputeHexMoveCost (00414e30) for the real MP cost -- Stage 6 MOVEMENT lane stacking-gate + per-step cost source (orders.md)
 0045f080		main	tentative	boundary zone between main_MainWindowProc (0045eae0) and PC_MAINW.C assert pin 0045f090; one-hop callee/caller of main_MainWindowProc (0045eae0); inherited main tentative
 0045f090		render	probable	pc_mainw.c module assert (__FILE__ string ref in decomp); render cluster tag, not individually characterized
 0045f1a0		render	probable	pc_mainw.c module assert (__FILE__ string ref in decomp); render cluster tag, not individually characterized
 0045f260		render	tentative	pc_mainw.c module span (between pc_mainw.c assert pins 0045f1a0/0045fdf0); render cluster tag, not individually characterized
 0045f2c0		render	tentative	pc_mainw.c module span (between pc_mainw.c assert pins 0045f1a0/0045fdf0); render cluster tag, not individually characterized
-0045f350		render	tentative	pc_mainw.c module span (between pc_mainw.c assert pins 0045f1a0/0045fdf0); render cluster tag, not individually characterized
 0045fca0		render	tentative	pc_mainw.c module span (between pc_mainw.c assert pins 0045f1a0/0045fdf0); render cluster tag, not individually characterized
 0045fdf0		render	probable	pc_mainw.c module assert (__FILE__ string ref in decomp); render cluster tag, not individually characterized
 004601a0		render	tentative	pc_mainw.c module span (between pc_mainw.c assert pins 0045fdf0/00460490); render cluster tag, not individually characterized
 00460370		render	tentative	pc_mainw.c module span (between pc_mainw.c assert pins 0045fdf0/00460490); render cluster tag, not individually characterized
 00460490		render	probable	pc_mainw.c module assert (__FILE__ string ref in decomp); render cluster tag, not individually characterized
-00460550		render	probable	pc_mainw.c module assert (__FILE__ string ref in decomp); render cluster tag, not individually characterized
 00461010		render	tentative	boundary zone between PC_MAINW.C assert pin 00460550 and ui_ChatWndProc (004613d0); no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; render tentative
 00461020		render	tentative	boundary zone between PC_MAINW.C assert pin 00460550 and ui_ChatWndProc (004613d0); no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; render tentative
 00461030		render	tentative	boundary zone between PC_MAINW.C assert pin 00460550 and ui_ChatWndProc (004613d0); no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; render tentative
@@ -268,11 +261,6 @@ address	name	subsystem	confidence	evidence
 00461380		ui	tentative	boundary zone between PC_MAINW.C assert pin 00460550 and ui_ChatWndProc (004613d0); one-hop callee/caller of ui_ChatWndProc (004613d0); inherited ui tentative
 00461fd0		combat	tentative	drlform.c module span (between drlform.c assert pins 00461ed0/00462f90); combat cluster tag, not individually characterized
 00462190		combat	tentative	drlform.c module span (between drlform.c assert pins 00461ed0/00462f90); combat cluster tag, not individually characterized
-00462700		combat	tentative	drlform.c module span (between drlform.c assert pins 00461ed0/00462f90); combat cluster tag, not individually characterized
-00462a60		combat	tentative	drlform.c module span (between drlform.c assert pins 00461ed0/00462f90); combat cluster tag, not individually characterized
-00462b80		combat	tentative	drlform.c module span (between drlform.c assert pins 00461ed0/00462f90); combat cluster tag, not individually characterized
-00462cf0		combat	tentative	drlform.c module span (between drlform.c assert pins 00461ed0/00462f90); combat cluster tag, not individually characterized
-00462e60		combat	tentative	drlform.c module span (between drlform.c assert pins 00461ed0/00462f90); combat cluster tag, not individually characterized
 00462f90		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004631d0		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 004632a0		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
@@ -282,12 +270,9 @@ address	name	subsystem	confidence	evidence
 004636b0		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 00463720		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 004637e0		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
-00463840		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 00463a00		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 00463aa0		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 00463b40		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
-00463df0		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
-00463f20		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 00464330		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 00464760		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 00464a70		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
@@ -295,7 +280,6 @@ address	name	subsystem	confidence	evidence
 00464d50		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 00464e00		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 00464e50		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
-00464f70		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 004650b0		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 00465100		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 004651c0		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
@@ -304,13 +288,10 @@ address	name	subsystem	confidence	evidence
 004654d0		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 00465830		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 00465a20		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
-00465b50		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
-00465df0		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00466190		combat	tentative	drlform.c module span (between drlform.c assert pins 00465df0/00466730); combat cluster tag, not individually characterized
 00466220		combat	tentative	drlform.c module span (between drlform.c assert pins 00465df0/00466730); combat cluster tag, not individually characterized
 00466350		combat	tentative	drlform.c module span (between drlform.c assert pins 00465df0/00466730); combat cluster tag, not individually characterized
 00466490		combat	tentative	drlform.c module span (between drlform.c assert pins 00465df0/00466730); combat cluster tag, not individually characterized
-004664c0		combat	tentative	drlform.c module span (between drlform.c assert pins 00465df0/00466730); combat cluster tag, not individually characterized
 00466590		combat	tentative	drlform.c module span (between drlform.c assert pins 00465df0/00466730); combat cluster tag, not individually characterized
 00466610		combat	tentative	drlform.c module span (between drlform.c assert pins 00465df0/00466730); combat cluster tag, not individually characterized
 00466640		combat	tentative	drlform.c module span (between drlform.c assert pins 00465df0/00466730); combat cluster tag, not individually characterized
@@ -341,7 +322,6 @@ address	name	subsystem	confidence	evidence
 004690c0		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00469330		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00469400		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-004694d0		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004695d0		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004697b0		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00469950		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
@@ -362,7 +342,6 @@ address	name	subsystem	confidence	evidence
 00474f90		loader	tentative	boundary zone between loader_CountDataRows (00474dc0) and util_StripChar (00475020); no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; loader tentative
 00474fe0		loader	tentative	boundary zone between loader_CountDataRows (00474dc0) and util_StripChar (00475020); no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; loader tentative
 00475090		util	tentative	boundary zone between util_StripChar (00475020) and loader_UnpackUnitHexPos (00475120); no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; util tentative
-00475250		state	tentative	drlsupp.c module span (between drlsupp.c assert pins 00475180/004752d0); state cluster tag, not individually characterized
 00475280		state	tentative	drlsupp.c module span (between drlsupp.c assert pins 00475180/004752d0); state cluster tag, not individually characterized
 004752b0		state	tentative	drlsupp.c module span (between drlsupp.c assert pins 00475180/004752d0); state cluster tag, not individually characterized
 00475510		state	tentative	boundary zone between DRLSUPP.C assert pin 00475450 and util_HexIdToColRow (00475530); one-hop callee/caller of 0045d650; inherited state tentative
@@ -398,8 +377,6 @@ address	name	subsystem	confidence	evidence
 004838d0		render	tentative	between render-tagged anchors render_CyclePalette (004837b0) and render_SetPaletteRange (004838f0); render cluster tag, not individually characterized
 004838e0		render	tentative	between render-tagged anchors render_CyclePalette (004837b0) and render_SetPaletteRange (004838f0); render cluster tag, not individually characterized
 00483a60		render	tentative	boundary zone between render_WinGStretchBlt (00483a20) and SUPPORT.C assert pin 00483c90; no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; render tentative
-0048a490		combat	tentative	drlcmbt.c module span (between drlcmbt.c assert pins 0048a330/0048dee0); combat cluster tag, not individually characterized
-0048ab80		combat	tentative	drlcmbt.c module span (between drlcmbt.c assert pins 0048a330/0048dee0); combat cluster tag, not individually characterized
 0048f760		combat	tentative	drlcmbt.c module span (between drlcmbt.c assert pins 0048e740/0048fb20); combat cluster tag, not individually characterized
 0048f7a0		combat	tentative	drlcmbt.c module span (between drlcmbt.c assert pins 0048e740/0048fb20); combat cluster tag, not individually characterized
 0048fb20		combat	probable	drlcmbt.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
@@ -418,7 +395,6 @@ address	name	subsystem	confidence	evidence
 00494350		combat	probable	combatrl.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00494650		combat	tentative	combatrl.c module span (between combatrl.c assert pins 00494350/004946c0); combat cluster tag, not individually characterized
 004946c0		combat	probable	combatrl.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-00494750		combat	tentative	combatrl.c module span (between combatrl.c assert pins 004946c0/00494880); combat cluster tag, not individually characterized
 00495300		combat	probable	combatrl.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00495a90		combat	tentative	combatrl.c module span (between combatrl.c assert pins 00495300/00495ac0); combat cluster tag, not individually characterized
 00495ac0		combat	probable	combatrl.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
@@ -439,7 +415,6 @@ address	name	subsystem	confidence	evidence
 00498710		combat	probable	combatrl.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00498810		combat	tentative	combatrl.c module span (between combatrl.c assert pins 00498710/00498990); combat cluster tag, not individually characterized
 00498990		combat	probable	combatrl.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-00498be0		combat	probable	combatrl.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00499010		ai	tentative	boundary zone between COMBATRL.C assert pin 00498be0 and PATTSUPP.C assert pin 00499d50; one-hop callee/caller of 0040d150; inherited ai tentative
 00499070		ai	tentative	boundary zone between COMBATRL.C assert pin 00498be0 and PATTSUPP.C assert pin 00499d50; one-hop callee/caller of 0040d150; inherited ai tentative
 004990e0		ai	tentative	boundary zone between COMBATRL.C assert pin 00498be0 and PATTSUPP.C assert pin 00499d50; one-hop callee/caller of 0040eb80; inherited ai tentative
@@ -546,7 +521,6 @@ address	name	subsystem	confidence	evidence
 004b4070		render	tentative	graphics.c module span (between graphics.c assert pins 004b3a40/004b4530); render cluster tag, not individually characterized
 004b4290		render	tentative	graphics.c module span (between graphics.c assert pins 004b3a40/004b4530); render cluster tag, not individually characterized
 004b4320		render	tentative	graphics.c module span (between graphics.c assert pins 004b3a40/004b4530); render cluster tag, not individually characterized
-004b4380		render	tentative	graphics.c module span (between graphics.c assert pins 004b3a40/004b4530); render cluster tag, not individually characterized
 004b4460		render	tentative	graphics.c module span (between graphics.c assert pins 004b3a40/004b4530); render cluster tag, not individually characterized
 004b4950		render	tentative	between render-tagged anchors GRAPHICS.C assert pin 004b4760 and render_RowByteOffset (004b4b10); render cluster tag, not individually characterized
 004b49a0		render	tentative	between render-tagged anchors GRAPHICS.C assert pin 004b4760 and render_RowByteOffset (004b4b10); render cluster tag, not individually characterized
@@ -591,8 +565,6 @@ address	name	subsystem	confidence	evidence
 004c7290		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004c7600		combat	tentative	formula.c module span (between formula.c assert pins 004c7450/004c78a0); combat cluster tag, not individually characterized
 004c7780		combat	tentative	formula.c module span (between formula.c assert pins 004c7450/004c78a0); combat cluster tag, not individually characterized
-004c78a0		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-004c7b10		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004c7d40		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004c7e40		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004c8010		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
@@ -609,19 +581,15 @@ address	name	subsystem	confidence	evidence
 004c96f0		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004c9850		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004c9910		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-004c9b70		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004c9d40		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004ca510		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004caab0		combat	probable	formula.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004cab80		ui	tentative	boundary zone between FORMULA.C assert pin 004caab0 and PC_CMDTN.C assert pin 004cb2e0; one-hop callee/caller of 0042e810; inherited ui tentative
 004cabc0		ui	tentative	boundary zone between FORMULA.C assert pin 004caab0 and PC_CMDTN.C assert pin 004cb2e0; one-hop callee/caller of 0042ee30; inherited ui tentative
-004cac30		ui	tentative	boundary zone between FORMULA.C assert pin 004caab0 and PC_CMDTN.C assert pin 004cb2e0; one-hop callee/caller of 004cb2e0; inherited ui tentative
-004caeb0		ui	tentative	boundary zone between FORMULA.C assert pin 004caab0 and PC_CMDTN.C assert pin 004cb2e0; one-hop callee/caller of 00419d10; inherited ui tentative
 004d2610		state	tentative	between state-tagged anchors state_ProcessMenuCommand (004d03b0) and PROCMAIN.C assert pin 004d2700; state cluster tag, not individually characterized
 004d2640		state	tentative	between state-tagged anchors state_ProcessMenuCommand (004d03b0) and PROCMAIN.C assert pin 004d2700; state cluster tag, not individually characterized
 004d2880		state	tentative	boundary zone between PROCMAIN.C assert pin 004d2700 and main_IdleTick (004d2e70); one-hop callee/caller of 004d2700; inherited state tentative
 004d2950		state	tentative	boundary zone between PROCMAIN.C assert pin 004d2700 and main_IdleTick (004d2e70); no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; state tentative
-004d2960		state	tentative	boundary zone between PROCMAIN.C assert pin 004d2700 and main_IdleTick (004d2e70); one-hop callee/caller of 004d2700; inherited state tentative
 004d2a50		state	tentative	boundary zone between PROCMAIN.C assert pin 004d2700 and main_IdleTick (004d2e70); no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; state tentative
 004d2ac0		state	tentative	boundary zone between PROCMAIN.C assert pin 004d2700 and main_IdleTick (004d2e70); one-hop callee/caller of state_ProcessMenuCommand (004d03b0); inherited state tentative
 004d2b20		state	tentative	boundary zone between PROCMAIN.C assert pin 004d2700 and main_IdleTick (004d2e70); one-hop callee/caller of state_ProcessMenuCommand (004d03b0); inherited state tentative
@@ -665,11 +633,9 @@ address	name	subsystem	confidence	evidence
 004d8290		state	tentative	boundary zone between PC_BATTL.C assert pin 004d7d20 and UNITDISP.C assert pin 004d8c30; one-hop callee/caller of state_ChangePhase (0043cce0); inherited state tentative
 004d8450		state	tentative	boundary zone between PC_BATTL.C assert pin 004d7d20 and UNITDISP.C assert pin 004d8c30; no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; state tentative
 004d87c0		state	tentative	boundary zone between PC_BATTL.C assert pin 004d7d20 and UNITDISP.C assert pin 004d8c30; one-hop callee/caller of state_LoadHospitalScreen (00401300); inherited state tentative
-004d8830		state	tentative	boundary zone between PC_BATTL.C assert pin 004d7d20 and UNITDISP.C assert pin 004d8c30; one-hop callee/caller of 00401360; inherited state tentative
 004d88d0		state	tentative	boundary zone between PC_BATTL.C assert pin 004d7d20 and UNITDISP.C assert pin 004d8c30; no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; state tentative
 004d8920		state	tentative	boundary zone between PC_BATTL.C assert pin 004d7d20 and UNITDISP.C assert pin 004d8c30; no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; state tentative
 004d89b0		state	tentative	boundary zone between PC_BATTL.C assert pin 004d7d20 and UNITDISP.C assert pin 004d8c30; no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; state tentative
 004d8aa0		state	tentative	boundary zone between PC_BATTL.C assert pin 004d7d20 and UNITDISP.C assert pin 004d8c30; no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; state tentative
 004d8b10		state	tentative	boundary zone between PC_BATTL.C assert pin 004d7d20 and UNITDISP.C assert pin 004d8c30; no deciding one-hop callgraph signal; bucketed with preceding anchor per clusters.md consecutive-module-span estimate; state tentative
-004d8b90		state	tentative	boundary zone between PC_BATTL.C assert pin 004d7d20 and UNITDISP.C assert pin 004d8c30; one-hop callee/caller of 00401360; inherited state tentative
 004d9920		ui	tentative	boundary zone between UNITDISP.C assert pin 004d9180 and EDITDLG.C assert pin 004da5d0; one-hop callee/caller of 004db850; inherited ui tentative

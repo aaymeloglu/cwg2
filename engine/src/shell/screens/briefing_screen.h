@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -8,6 +9,7 @@
 #include "battle/battle_model.h"
 #include "shell/screen.h"
 #include "ui/widget.h"
+#include "ui/wood_style.h"
 
 namespace cwg2 {
 
@@ -31,6 +33,18 @@ public:
     void enter(AppContext&) override;
     void handleEvent(AppContext&, const UiEvent&) override;
     void render(AppContext&, IndexedFramebuffer&) override;
+
+    // Command Tent "objectives report" reuse (Task 13): gameplay.md §4 pins
+    // the tent's "objectives report" hotspot as REUSING this exact briefing
+    // screen mid-battle. When this callback is set, the screen is a READ-ONLY
+    // objectives view: start()/Enter do NOT hand off to Battle (which would
+    // rebuild BattleScreen from this screen's own model COPY and discard live
+    // battle progress), and start/Escape invoke this callback to return to the
+    // Command Tent instead. Default nullptr = the normal pre-battle briefing,
+    // so every existing briefing path/test is unchanged.
+    void setObjectivesReportMode(std::function<void(AppContext&)> onClose) {
+        objectivesOnClose_ = std::move(onClose);
+    }
 
     // --- Test seams ---
     const BattleModel& model() const { return model_; }
@@ -56,6 +70,10 @@ private:
 
     BattleModel model_;
     bool started_ = false;
+    // Non-null iff this is the mid-battle Command Tent objectives-report reuse
+    // (setObjectivesReportMode) -- redirects start/Escape back to the tent
+    // instead of the pre-battle Battle handoff.
+    std::function<void(AppContext&)> objectivesOnClose_;
 
     bool artLoaded_ = false;
     IndexedImage backdrop_;  // FULL_A.LBM
@@ -71,6 +89,12 @@ private:
     bool ftdLoaded_ = false;
     std::vector<std::string> lines_;
     int scrollLine_ = 0;
+
+    // Wood-bevel skin for the start button (FULL_A.LBM bakes no button art --
+    // Task 13 flag; the oracle's start button is a gold-bevel raised button,
+    // re/oracle/11-briefing-screen.png). Reuses the same style the battle
+    // turn modal uses so the whole shell shares one wood button look.
+    WoodStyle startStyle_;
 };
 
 }  // namespace cwg2

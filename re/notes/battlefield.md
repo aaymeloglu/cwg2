@@ -235,6 +235,21 @@ doc's own "~1/5 screen height" above.
   `DRLOverviewWindowClass`'s own `CreateWindow` record (the
   `g_ScenarioLoaded!=0` branch, i.e. every battle): `x=0x12c=300,y=0x28=40`
   fixed; `w=g_MapInfo*3+2` (map xsize), `h=DAT_00518634*3+0xc` (map ysize).
+  **CORRECTION (2026-07-15): `x=300,y=40` is only the CREATE-time coord, NOT
+  the on-screen position.** The window is immediately repositioned per phase.
+  `FUN_00431bb0` picks a seed by `FUN_00431cc0(phase)`, which is literally
+  `return phase == 0x3dd`. Its **index-0** branch (`iVar1==0`, i.e. phase
+  **≠ 0x3dd** — the real battle phases `0x3a0`/`0x3a1`, NOT the `0x3dd`
+  Reinforcements Report pinned at lines 40-47 above) reads the map window's
+  (id `0x67`, MainWindowClass) client rect — `x = mapClientW - overviewW`,
+  `y = (mapClientH - overviewH) - 10` — i.e. **flush to the map area's right
+  edge, 10px above its bottom (LOWER-RIGHT)**; `FUN_00431ce0` then
+  `SetWindowPos`es it there. (The **index-1** branch, phase `== 0x3dd` =
+  the Reinforcements Report, instead **centers** it: `x=0x212-w/2`, `y=0xb4`.)
+  That lower-right seed matches `13-*.png` and the owner's direct observation;
+  the earlier "starts at 300/40 (upper-mid)" pin was wrong. The port seeds
+  `minimapRect_` to this lower-right corner in `BattleHud::resetMinimap`
+  (`{kScreenW-w, kBarY-h-10, w, h}`).
   Sizing itself from the map's own hex count (not a fixed bitmap dimension)
   only makes sense for a per-hex procedural render — this settles the
   plan's "render terrain cells at minimap scale OR blit the `.OVW`"
@@ -787,7 +802,10 @@ not `men`. `3046aaa` lands that: `displayedStrength()` reads `u.origMen`
 (the min-1 guard keyed the same way), so the boxed number is a TOE-scaled
 badge fixed at the unit's authorized strength, not a live casualty count —
 invisible today (every BULL1 corpus pair has `men == origMen` at turn 1)
-until Stage 6 combat lets the two diverge.
+until Stage 6 combat lets the two diverge. **SUPERSEDED, see the "REVERTED
+(Stage 6 Task 11 Step 3b)" note further below** — the `origMen`/`men`
+field-identity swap this section's own "CORRECTION" note (below) flags was
+itself corrected: `displayedStrength()` reads `u.men` again as of Task 11.
 
 *Painter located*: `FUN_0049d120` (`unitbox.c`, dispatches on the panel
 sub-element message id `0x34b`/`0x34e`, inside Task 11's already-pinned
@@ -902,6 +920,44 @@ replacing with `round(((u7*0.75+25)*0.01) * ((u8*0.75+25)*0.01) * unit.men)`.
 Needs `UnitRecord`'s columns 7/8 (currently unpromoted `u7`/`u8` per
 `udt.md`) plumbed through to the port's roster type. **IMPLEMENTED, commit
 88347a1** (the Task 13 PR itself) — see the IMPLEMENTED pin above.
+
+**CORRECTION (Stage 6 Task 4.6 dyntrace, 2026-07-11) — the `+0xb8`/`+0xbc`
+swap this section's own "OPEN QUESTION — ANSWERED" paragraph settled
+(commit `3046aaa`, badge reads `origMen`, a fixed TOE-size display) is now
+itself corrected the other way, on stronger evidence.** A live memory dump
+across a real turn-2 attack (Radford's CavBde vs Boone's Sharpshooters,
+`re/extracted/dyntrace-2026-07-11/`) shows `+0xbc` — the exact offset
+`FUN_00475180`'s disassembly reads as its third multiplicand and its own
+min-1 "never show 0 unless destroyed" floor guard — is the field that
+DROPS with real combat losses (Radford 676→646, Boone 117→112), while
+`+0xb8` stays static across the same attack on both units. The disassembly
+this section cites was not wrong about the literal offset (`+0xbc` really
+is what `FUN_00475180` reads, re-confirmed byte-for-byte); it was wrong
+about which `.UDT` field that offset holds — see `re/types.h`'s corrected
+`Cwg2UnitRosterRec` and combat.md's "Dyntrace 2026-07-11" section for the
+full reasoning (the min-1 guard only makes semantic sense testing a
+mutable current-strength field: a destroyed unit's CURRENT men hits 0, its
+static `origMen` never does). **Consequence: the boxed strength badge is
+most likely a LIVE casualty-count display, not a fixed TOE badge** — every
+BULL1 corpus pair in this section's own table has `men == origMen` at
+turn 1 (explicitly noted above), so nothing here actually distinguishes
+the two readings; only a multi-turn, post-combat corpus can. **Flagged,
+NOT fixed here** (out of scope for a notes-only RE pass): a later engine
+task should re-verify `displayedStrength()` (`battle_hud.cpp`, commit
+`3046aaa`) against a live post-combat capture and very likely revert it
+from `u.origMen` back to `u.men` (`UnitRecord::men`, `.UDT` column 20).
+
+**REVERTED (Stage 6 Task 11 Step 3b).** Confirmed against the port itself
+(not just re-cited from this note): `displayedStrength()` now reads
+`u.men`, matching the dyntrace's own "live casualty display" reading. A
+scripted-casualty fixture (`battle_hud_test.cpp`, Radford's CavBde's own
+676→646 drop) shows the badge dropping in step, and every existing corpus
+assertion still holds unchanged (BULL1 is turn-1/pre-combat, `men ==
+origMen` there, so the switch is invisible on that particular corpus —
+exactly as this section predicted). `fire_estimate.cpp`'s own independent
+organizationStrength call (Task 11's other new consumer) makes the SAME
+`men`-not-`origMen` choice, for the same reasoning plus its own corroborating
+evidence (gameplay.md Sec.8's "attacking decreased FP" observation).
 
 **STRENGTH NUMBER — corrects this doc's own earlier claim [Step 1 original
 writeup, ratio table kept below — the "not a simple multiplier" framing was
@@ -1182,6 +1238,17 @@ promote `LeaderRecord::u11` → `portraitGfxId` (`roster.h`/`.cpp`, `ldr.md`),
 and index the already-loaded `CLEADER.LBM`/`ULEADER.LBM` grid per-unit the
 same way the briefing screen does, keyed off the selected unit's
 `leaderId` → `.LDR` join (already pinned, udt.md field 6).
+
+**Boot number = MP, dynamically confirmed (Stage 6 Task 4.6 dyntrace,
+2026-07-11).** The panel's boot number source (record `+0xa0`, cited above)
+was already pinned as movement points from static `.UDT` col-15
+cross-checks (udt.md). A live dump directly observes the value change with
+real play: Radford's CavBde read `18` at turn 2 open, then `8` after a
+7-hex cavalry move — a 10-point drop over 7 hexes (~1.4 MP/hex average),
+consistent with `state_ComputeHexMoveCost`'s per-hex terrain-weighted cost
+(orders.md §3) rather than a flat 1-MP-per-hex model. The point confirmed
+here is simply that `+0xa0` is the field that moves, live, with movement —
+not a new pin, an independent dynamic confirmation of the existing one.
 
 ### The "ammo" HUD number — REFRAMED: it isn't a stored field, it's a live combat-firepower estimate
 
@@ -2022,7 +2089,10 @@ task's own scope).
   group (flag + undo + zoom + end-turn), not a standalone element — see
   "Task 11 pin" above.
 - Briefing-screen BACK behavior; minimap toggle (can it be hidden?);
-  "Toggle the Menu Bar" effect (a Windows menu bar exists in battle?!);
+  "Toggle the Menu Bar" effect (a Windows menu bar exists in battle?!)
+  **RESOLVED, Stage 6 Task 4**: yes — a real Win32 menu bar, full tree +
+  handler map extracted from the PE MENU resources, see
+  [`menu.md`](menu.md); cross-linked from `state.md`.
   **no large-map (GETTY2H) oracle capture exists — probe/capture in the
   Task 13 live session** if wanted before the PR.
 - **NEW (Round-4 axis/orientation re-audit, further down this doc): units'
@@ -2918,7 +2988,40 @@ select or after issuing a move/attack order. **This corrects the
 004d9180:74-77 gate Task 9 had dropped** (no `g_CampaignSideFlag` equivalent
 existed) — `model.playerSide` turns out to be exactly that concept for
 Stage 5 (no AI turn yet, so "current player" and "player side" coincide,
-matching this doc's own Task 11 pin on `DAT_005f4de8`). Implemented in
+matching this doc's own Task 11 pin on `DAT_005f4de8`).
+
+**CORRECTED (Stage 6 Task 2) — the "big star" verdict is TRIGGER FOUND, not
+closed-no-trigger.** This item's own negative live probe was accurate as far
+as it went (ordinary select/move/attack play never fires it), but Stage 6's
+RE-prep A read `sprite_DrawUnit`'s (004d9180) actual branch condition fresh
+and found a real, reachable trigger this section's live sessions never
+entered: the SELECTED (big) `g_UnitOrgMarkerSelected` cell draws instead of
+the plain marker iff a leader-reassignment UI mode flag (`DAT_004ffa08`) is
+active AND the unit being drawn is the current selection. That flag is set
+by the `'C'`-tag order command (`input_ApplyLeaderAssignCommand`, 0044d610)
+while dragging a leader onto a unit — a narrow interaction distinct from
+ordinary unit selection. See `re/notes/orders.md` §7 and the
+`comments.d/render.tsv` 004d9180 plate for the full citation. The item-1
+regression tests below are UNCHANGED by this correction (Stage 5's
+plain-marker behavior for ordinary selection is still exactly right); this
+is additive — a second, narrower trigger exists alongside it, not a
+replacement of Stage 5's finding. **`map_bits.h`'s header comment, however,
+IS NOW KNOWN-STALE**, not merely unchanged: it still describes
+`DAT_004ffa08` (via its "display trigger is unpinned" framing below) as an
+unresolved/unmodeled "org info panel" toggle, when this task pins it as the
+specific leader-reassignment mode flag. Left as-is here per this task's
+no-`engine/`-touch scope — Task 11 (big-star wiring) owns updating that
+comment (and the sibling note at line ~2945 below) when it wires the trigger.
+
+**CLOSED (Stage 6 Task 11).** Confirmed Stage 6's own order scope (move/
+attack/formation/dig-in/rest, per the stage plan) has no leader-reassignment
+gesture, so the trigger stays correctly UNWIRED — `map_bits.h`'s
+`orgMarkerSelected()` and `map_renderer.cpp`'s `drawOccupant` comments are
+both updated to the PINNED reading above (no longer "unpinned"), closing
+this item as "trigger found, documented, correctly out of this stage's
+scope" rather than leaving the stale "unpinned" framing in place.
+
+Implemented in
 `MapRenderer::drawOccupant` (`engine/src/battle/map_renderer.cpp`): gate
 `u.side == model.playerSide`, always the plain `orgMarker(side, stackPos)`
 cell, no selected-variant branch. `MapBitsSet::orgMarkerSelected()` and its

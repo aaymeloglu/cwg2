@@ -3,14 +3,26 @@
 // append their own corpus cases to this file.
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <climits>
 #include <cstdlib>
 #include <filesystem>
 #include <set>
+#include <vector>
 
 #include "battle/tile_set.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
+#include "gamedata/spread.h"
+#include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
+#include "combat_invariants.h"
+#include "rules/battle_state.h"
+#include "rules/combat.h"
+#include "rules/movement.h"
+#include "rules/orders.h"
+#include "rules/rng.h"
+#include "rules/turn.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
@@ -128,3 +140,302 @@ TEST_CASE("corpus: every scenario full-loads with roster, placement, and tiles",
     CHECK(unresolvedTileId == 0);
     CHECK(unresolvedOverlayId == 0);
 }
+
+TEST_CASE("corpus: buildBattleState over every scenario -- no throw, counts, stat ranges (Stage 6 Task 5)",
+         "[corpus]") {
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const auto list = listScenarios(paths);
+    REQUIRE(list.entries.size() == 213);
+    REQUIRE(list.problems.empty());
+
+    static constexpr int kOffBoard = 99999;
+    // udt.md's corpus-wide col 7-11 ranges are individually tighter (e.g.
+    // col 9 is 4-99, col 10 is 50-88), but those figures come from a Stage 3
+    // statistical pass, not a guaranteed per-scenario bound; this test uses
+    // the plan's own "[0,100]-ish" blanket bound (Read_Arm.wri: these are
+    // percentage-shaped stats) rather than assert a tighter figure udt.md
+    // itself doesn't claim is exhaustive.
+    static constexpr int kStatLo = 0, kStatHi = 100;
+
+    size_t buildFailures = 0, countMismatches = 0, statOutOfRange = 0, supplyPoolMismatches = 0;
+    for (const auto& e : list.entries) {
+        INFO(e.manifestPath.string());
+        try {
+            const ScenarioSet set = loadScenarioSet(paths, e.manifestPath);
+            const BattleState st = buildBattleState(set);
+
+            size_t expectedPlaced = 0;
+            for (const auto& u : set.roster.units)
+                if (u.hexId != kOffBoard && u.arrivalTurn == 0) ++expectedPlaced;
+            if (st.units.size() != expectedPlaced) ++countMismatches;
+
+            for (const auto& u : st.units) {
+                if (u.stat7 < kStatLo || u.stat7 > kStatHi || u.stat8 < kStatLo || u.stat8 > kStatHi ||
+                    u.stat9 < kStatLo || u.stat9 > kStatHi || u.stat10 < kStatLo || u.stat10 > kStatHi ||
+                    u.stat11 < kStatLo || u.stat11 > kStatHi) {
+                    INFO("unit rosterIndex " + std::to_string(u.rosterIndex));
+                    ++statOutOfRange;
+                }
+            }
+            // supplyPool: RESOLVED (Stage 6 dyntrace 2026-07-12, orders.md
+            // §9/battle_state.h's own citations) -- buildBattleState wires
+            // this straight from the sibling `.SCF`'s own `supply=
+            // [Confed,Union]` key (scf.md's already-parsed
+            // `ScenarioInfo::supply`), so every scenario's pool must match
+            // its own file's value exactly, corpus-wide.
+            if (set.info.supply.size() >= 2) {
+                if (st.supplyPool[0] != set.info.supply[0] || st.supplyPool[1] != set.info.supply[1])
+                    ++supplyPoolMismatches;
+            }
+        } catch (const std::exception& ex) {
+            INFO(ex.what());
+            ++buildFailures;
+        }
+    }
+    CHECK(buildFailures == 0);
+    CHECK(countMismatches == 0);
+    CHECK(statOutOfRange == 0);
+    CHECK(supplyPoolMismatches == 0);
+}
+
+TEST_CASE("corpus: BULL1's supplyPool matches its own .SCF supply key exactly (10000/40000)",
+         "[corpus]") {
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    const BattleState st = buildBattleState(set);
+    // Stage 6 dyntrace 2026-07-12: a pristine-turn-1 read of
+    // g_SupplyPoolConfederate/g_SupplyPoolUnion against real BULL1 gave
+    // exactly these two values -- the explicit regression pin for the
+    // corpus-wide loop above.
+    CHECK(st.supplyPool == std::array<int, 2>{10000, 40000});
+}
+
+// ---------------------------------------------------------------------------
+// Tier 2 of the grounded combat harness (the owner's #340 reshape): a real-
+// BULL1, seeded, multi-order, multi-turn script asserted ONLY against LOGICAL
+// INVARIANTS and DETERMINISM -- never against a recorded magnitude.
+//
+// The prior version of this test (Stage 6 Commit E) locked in exact casualty
+// numbers (men==2065/72, killed=={185,15}, wounded=={370,30}) recorded from its
+// own first green run. Those were "the code does what the code does" locks:
+// they passed no matter whether the numbers were RIGHT, and in fact rode
+// through combat.md's still-open Task 15 fidelity gaps unchallenged. The owner
+// flagged that as exactly the failure mode this harness exists to end, so every
+// one of those magnitude asserts is DELETED here and CONVERTED to the invariant
+// it was really standing in for:
+//   * men==2065 / men==72        -> A1 conservation + A1a bounds (men accounted
+//                                    for, in [0,origMen], monotonic).
+//   * killed=={185,15}/wounded   -> A1d killed/wounded rounding bound.
+//   * eliminated/leaders =={0,0}  -> A1c monotonic + the assertAttackInvariants
+//                                    conservation term (nothing destroyed shows
+//                                    up as elimDelta==0 inside conservation).
+//   * the 2620/117 narrative      -> gone (a recorded starting strength is not a
+//                                    fact about correct combat).
+// KEPT, because they ARE decompilation-grounded facts (not replayed outputs):
+// undo cleared by an attack, the currentSide/turn machinery, the fired/
+// movedThisHalf half-start reset, supplyAfter==supplyBefore-1, and the
+// attacker's hex staying put. The separate BULL1 supplyPool==10000/40000 test
+// above STAYS untouched (a .SCF fact, not a combat output).
+namespace {
+
+// The scripted order sequence, shared by the determinism test (run twice, the
+// two runs are each other's expected value) and the invariant test (run once,
+// sweeping after every order). Exercises move + attack + change-formation +
+// dig-in + rest + end-turn across both sides and infantry/cavalry/artillery,
+// turns 1 through 3. Every order is deterministic given the seed + data, so the
+// two determinism runs must land on byte-identical resulting state.
+//
+// The marquee move+attack is the SAME Radford's CavBde (hex 68,34) -> Boone's
+// Sharpshooters (hex 70,30) pair combat.md's Dyntrace 2026-07-11 exercised live
+// and the old #340 used; the surrounding orders add breadth. Orders whose
+// legality depends on BULL1 terrain (dig-in/rest/formation) are ATTEMPTED and
+// swept regardless of accept/reject -- a rejected order changes nothing
+// (assertStateInvariants still holds) and stays deterministic across runs.
+void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, const cwg2::SpreadTable& weapons,
+                    const cwg2::TileInfoTable& tileInfo, const cwg2::TerrFxTable& terrFx,
+                    const cwg2::TransFxTable& transFx, const cwg2::ScenarioMap& map, cwg2::Rng& rng) {
+    using namespace cwg2;
+    using cwg2::harness::assertAttackInvariants;
+    using cwg2::harness::assertStateInvariants;
+    UndoStack undo;
+    const RestDigInStatParams stat;  // defaults (difficulty 0, day)
+
+    auto findByHex = [&](int hexId) {
+        for (size_t i = 0; i < st.units.size(); ++i)
+            if (st.units[i].hexId == hexId) return int(i);
+        return -1;
+    };
+    // First N side-`side` unit indices other than `exclude`, roster order (a
+    // deterministic pick for the breadth orders).
+    auto sideUnits = [&](int side, int exclude) {
+        std::vector<int> out;
+        for (size_t i = 0; i < st.units.size(); ++i)
+            if (st.units[i].side == side && int(i) != exclude && st.units[i].men > 0) out.push_back(int(i));
+        return out;
+    };
+    auto tryMove = [&](int unitIdx) {
+        if (unitIdx < 0) return;
+        const auto moves = legalMoves(st, unitIdx, unitTypes, map, tileInfo, terrFx, transFx);
+        if (moves.empty()) return;
+        int dest = INT_MAX;
+        for (const auto& [hex, cost] : moves) dest = std::min(dest, hex);  // lowest-hexId legal dest: deterministic
+        const BattleState before = st;
+        executeMove(st, unitIdx, dest, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+        assertStateInvariants(before, st);
+    };
+    auto tryFormation = [&](int unitIdx) {
+        if (unitIdx < 0) return;
+        const BattleState before = st;
+        applyFormationToggle(st, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+        assertStateInvariants(before, st);
+    };
+    auto tryDigIn = [&](int unitIdx) {
+        if (unitIdx < 0) return;
+        const BattleState before = st;
+        applyDigIn(st, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, weapons, rng, stat, &undo);
+        assertStateInvariants(before, st);
+    };
+    auto tryRest = [&](int unitIdx) {
+        if (unitIdx < 0) return;
+        const BattleState before = st;
+        applyRest(st, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, weapons, SupplyTier::kFull, rng, stat, &undo);
+        assertStateInvariants(before, st);
+    };
+
+    const int radford = findByHex(6834);
+    const int boone = findByHex(7030);
+    REQUIRE(radford >= 0);  // [INV] fixture precondition: the marquee pair is present in BULL1
+    REQUIRE(boone >= 0);    // [INV]
+    const std::vector<int> confedOthers = sideUnits(0, radford);
+    const std::vector<int> unionUnits = sideUnits(1, -1);
+    REQUIRE(confedOthers.size() >= 3);  // [INV] fixture precondition: enough units for the breadth orders
+    REQUIRE(!unionUnits.empty());       // [INV]
+
+    // ---- Turn 1, Confederate half ----
+    {
+        const BattleState beforeMove = st;
+        const OrderResult m = executeMove(st, radford, 6930, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+        REQUIRE(m.ok);                            // [INV] the known-legal marquee move resolves
+        REQUIRE(st.units[size_t(radford)].hexId == 6930);  // [INV] a resolved move lands the unit
+        assertStateInvariants(beforeMove, st);
+    }
+    {
+        // Radford's unit is class 1 (Infantry) in BULL1's data, and the marquee
+        // move above spent him down to ~1 MP. The attack path now auto-changes a
+        // march-formation (0) infantry to line (1) before firing (Stage 6 pass 4,
+        // combat.cpp prepareAttackFormation) -- charging the "Form" MP cost. With
+        // only ~1 MP left that reform is unaffordable, so a formation-0 Radford
+        // would be REFUSED here. That refusal is FAITHFUL: in the original a
+        // single move+attack gesture budgets move+form+attack against STARTING MP
+        // (FUN_00491760), and move(~12)+form(~3) already exceeds an infantry's 13
+        // MP -- so the marquee is only affordable if Radford is ALREADY deployed
+        // in line. Deploy him (formation 1) so the auto-change is a no-op and this
+        // block tests the attack MATH/invariants as intended (the corpus intent,
+        // not the auto-change -- which orders_test/combat_test cover directly).
+        // This is also the corpus evidence battle_state.h's own formation-default
+        // note asks for: the marquee attacker is deployed, not in march.
+        st.units[size_t(radford)].formation = 1;
+        const int supplyBefore = st.units[size_t(radford)].supply;
+        const BattleState beforeAtk = st;
+        const AttackResult r =
+            resolveAttack(st, radford, 7030, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, &undo);
+        REQUIRE(r.ok);  // [INV] a legal attack must resolve
+        assertAttackInvariants(beforeAtk, st, r, radford, 7030);  // full A-sweep incl. A2b (<=99) + A4 modal
+        // KEPT grounded facts (not replayed magnitudes):
+        CHECK(undo.empty());                                          // [RE combat.cpp:773] an attack clears undo
+        CHECK(st.units[size_t(radford)].hexId == 6930);              // [RE combat.cpp:892-894] attacker stays put
+        CHECK(st.units[size_t(radford)].supply == supplyBefore - 1);  // [RE combat.cpp:897-900] flat -1 ammo (B6c)
+        CHECK(st.units[size_t(radford)].fired);                      // [RE combat.cpp:893] fired stamped
+        CHECK(st.units[size_t(radford)].movedThisHalf);              // [RE combat.cpp:894]
+    }
+    tryFormation(confedOthers[0]);  // change-formation
+    tryDigIn(confedOthers[1]);      // dig-in
+    tryRest(confedOthers[2]);       // rest
+
+    // ---- end Confederate half -> Union ----
+    TurnController::endHalf(st, unitTypes);
+    CHECK(st.currentSide == 1);  // [RE turn.h:83] half flips the side
+    CHECK(st.turn == 1);         // [RE turn.h:84-87] the turn advances on the FIRST side's half, not the second's
+
+    // ---- Turn 1, Union half ----
+    tryMove(unionUnits[0]);
+    tryFormation(unionUnits[0]);
+
+    // ---- end Union half -> Turn 2 Confederate ----
+    TurnController::endHalf(st, unitTypes);
+    CHECK(st.currentSide == 0);  // [RE turn.h:83]
+    CHECK(st.turn == 2);         // [RE turn.h:84-87] turn increments as side 0's half begins
+
+    // fired/movedThisHalf reset for the ending-and-returning side at half-start.
+    CHECK_FALSE(st.units[size_t(radford)].fired);          // [RE turn.h:88-94] resetUnitsForNewTurn clears fired
+    CHECK_FALSE(st.units[size_t(radford)].movedThisHalf);  // [RE turn.h:88-94]
+
+    // ---- Turn 2, Confederate half: another move ----
+    tryMove(confedOthers[0]);
+
+    // ---- close out turn 2 -> Turn 3 (a genuine 3-turn, both-sides run) ----
+    TurnController::endHalf(st, unitTypes);  // -> Union
+    TurnController::endHalf(st, unitTypes);  // -> Confederate, turn 3
+    CHECK(st.currentSide == 0);  // [RE turn.h:83]
+    CHECK(st.turn == 3);         // [RE turn.h:84-87]
+}
+
+}  // namespace
+
+TEST_CASE("corpus: BULL1 scripted battle is DETERMINISTIC -- same seed+script -> byte-identical state "
+          "(harness Tier 2, D1)",
+          "[corpus]") {
+    // D1: the determinism PROPERTY. Build BULL1 TWICE, run the IDENTICAL seeded
+    // script on each, and assert the two resulting states are equal. There is
+    // not one hardcoded number in this comparison -- the two runs are each
+    // other's expected value (spec A5). If any RNG draw, order, or table read
+    // diverged run-to-run, snapshot(a) == snapshot(b) fails. This is what a
+    // regression harness SHOULD pin: reproducibility, not a frozen magnitude.
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
+    const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
+    const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
+    const TerrFxTable terrFx = loadTerrFx(paths.spreadDir() / "TERRFX.TXT");
+    const TransFxTable transFx = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
+
+    BattleState a = buildBattleState(set);
+    BattleState b = buildBattleState(set);
+    StdRng rngA(12345), rngB(12345);  // identical seed -> identical stream
+    runBull1Script(a, unitTypes, weapons, tileInfo, terrFx, transFx, set.map, rngA);
+    runBull1Script(b, unitTypes, weapons, tileInfo, terrFx, transFx, set.map, rngB);
+
+    CHECK(cwg2::harness::snapshot(a) == cwg2::harness::snapshot(b));  // [INV] determinism: two runs must agree
+}
+
+TEST_CASE("corpus: BULL1 scripted battle satisfies combat INVARIANTS after every order "
+          "(harness Tier 2, D2)",
+          "[corpus]") {
+    // D2: the invariant SWEEP. Run the same script once, with the full A-sweep
+    // after every resolved attack (A1 conservation, A2 bounds incl. the anti-
+    // +9900 |firePowerDelta|<=99, A3 completeness, A4 modal) and the lighter
+    // per-order invariant sweep after every move/dig-in/rest/formation. All
+    // assertions live inside runBull1Script and are [INV]/[RE]-tagged; a green
+    // run here means real BULL1 combat obeyed every logical invariant, with no
+    // magnitude asserted anywhere.
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
+    const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
+    const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
+    const TerrFxTable terrFx = loadTerrFx(paths.spreadDir() / "TERRFX.TXT");
+    const TransFxTable transFx = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
+
+    BattleState st = buildBattleState(set);
+    StdRng rng(12345);
+    runBull1Script(st, unitTypes, weapons, tileInfo, terrFx, transFx, set.map, rng);
+}
+

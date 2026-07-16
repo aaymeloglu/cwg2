@@ -117,6 +117,38 @@ struct OrgRecord {
     std::vector<std::string> raw;  // all 25 fields
 };
 
+// FUN_00475180/00475250 (battlefield.md "STRENGTH NUMBER -- ANSWERED", Task 13
+// pin, instruction-level disassembly re-check, not a decompile read -- which
+// just reflects whatever type/label re/types.h currently has applied): the
+// battle HUD's boxed strength badge (shell/battle_hud.cpp's
+// displayedStrength()) and the resupply-ladder cost formula (rules/
+// orders.cpp's own citation, Stage 6 Task 8.5) both evaluate this SAME
+// computation -- round(f(stat7)*f(stat8)*origMen), f(x)=(x+(100-x)*0.25)*0.01
+// (f(100)==1.0, so a "full quality" unit reduces the whole expression to
+// plain origMen), ROUND-TO-NEAREST (x87 FISTP default, not truncate -- the
+// naive truncate reading matches only 2 of 5 corpus pairs), floored to 1
+// when origMen>0 but the rounded product lands at/below 0
+// (FUN_00475180:21-23) -- origMen==0 (no unit ever authorized, not merely
+// destroyed) is NOT floored and still returns 0.
+//
+// The multiplicand is `origMen` (.UDT field 21, STARTING strength), NOT
+// `men` (field 20, current/casualty-adjusted strength) -- confirmed by
+// literal instruction displacement (+0xbc, both the multiplicand load
+// 004751fe `MOV ECX,[ECX+0xbc]` and the min-1 floor guard 00475232), which
+// loader_ReadUdtUnits (00405ff0.c) maps to field 21 "origMen", not field 20
+// "men" (+0xb8). Whether the battle HUD's own badge SHOULD instead track
+// live `men` (a casualty-adjusted reading) stays an open question specific
+// to that ONE consumer (Task 11 Step 3b's own flag) -- not a question about
+// this formula itself, which is disassembly-exact regardless of which field
+// either caller passes in.
+//
+// Hoisted here (Stage 6 Task 8.5 quality-review fold-in) from
+// shell/battle_hud.cpp's own displayedStrength(): both `cwg2_rules` and
+// `cwg2_shell` already link `cwg2_gamedata` PUBLIC, and the formula touches
+// only three primitives (no BattleUnit/UnitRecord needed) -- a single
+// canonical home replaces two duplicated ~40-line citation blocks.
+int organizationStrength(int stat7, int stat8, int origMen);
+
 std::vector<UnitRecord> parseUnits(const uint8_t* data, size_t size, const std::string& name);
 std::vector<UnitRecord> loadUnits(const std::filesystem::path& path);
 std::vector<LeaderRecord> parseLeaders(const uint8_t* data, size_t size,

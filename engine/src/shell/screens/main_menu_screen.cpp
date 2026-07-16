@@ -93,9 +93,21 @@ void MainMenuScreen::buildButtons() {
     add(kBtnLoadSavedGame, GamePhase::LoadSaveShell, false, true);
     add(kBtnCampaigns, GamePhase::CampaignSelect, false, true);
     add(kBtnBattles, GamePhase::ScenarioSelect, false, true);
-    // MULTI PLAYER and EDITOR are out of scope for this port (the plan's
-    // out-of-scope list) — shown but disabled, so they draw grey and never fire.
-    add(kBtnMultiPlayer, GamePhase::MainMenu, false, false);
+    // MULTI PLAYER: Stage 6 Task 7 (gameplay.md §14 -- Andy's own live-
+    // session ruling): the original's Multiplayer button opens a "Select a
+    // Session" dialog (Hotseat/Email/SIGS/IPX-Modem-Serial) before the
+    // normal battle-select flow; "hotseat ONLY -- none of the other session
+    // types will ever be implemented" (Andy). This port skips the picker
+    // entirely and routes straight to the SAME battle-select flow the
+    // BATTLES button uses -- hotseat needs no different UI (both halves are
+    // human regardless; nothing downstream visibly differs, per gameplay.md
+    // §14's own observation of the original). Until Stage 7's AI, the
+    // BATTLES path is ALSO effectively hotseat -- this button exists
+    // separately only because the original has two labeled entry points to
+    // the same place.
+    add(kBtnMultiPlayer, GamePhase::ScenarioSelect, false, true);
+    // EDITOR stays out of scope for this port (the plan's out-of-scope
+    // list) -- shown but disabled, so it draws grey and never fires.
     add(kBtnEditor, GamePhase::MainMenu, false, false);
     add(kBtnQuit, GamePhase::Quit, true, true);
 }

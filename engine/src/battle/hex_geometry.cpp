@@ -26,8 +26,11 @@ struct Candidate {
 }  // namespace
 
 ScreenXY hexToScreen(const Camera& cam, int col, int row) {
+    // + contentTopY(): the menu-bar content shift (DAT_005f4de8) added to the
+    // map's screen origin -- 0 unless the battle menu bar is visible.
     return {HexGeometry::absX(col) - cam.pixelOffsetX() + HexGeometry::kOriginBias,
-            HexGeometry::absY(col, row) - cam.pixelOffsetY() + HexGeometry::kOriginBias};
+            HexGeometry::absY(col, row) - cam.pixelOffsetY() + HexGeometry::kOriginBias +
+                cam.contentTopY()};
 }
 
 std::optional<HexRef> pixelToHex(const Camera& cam, int px, int py) {

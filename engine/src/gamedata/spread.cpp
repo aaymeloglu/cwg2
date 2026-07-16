@@ -56,4 +56,10 @@ int cellIntAt(const SpreadTable& t, int row, int col, int fallback) {
     return parseIntLenient(t.rows[size_t(row)][size_t(col)]);
 }
 
+std::string cellStringAt(const SpreadTable& t, int row, int col, const std::string& fallback) {
+    if (col < 0 || row < 0 || size_t(row) >= t.rows.size() || size_t(col) >= t.rows[size_t(row)].size())
+        return fallback;
+    return t.rows[size_t(row)][size_t(col)];
+}
+
 }  // namespace cwg2

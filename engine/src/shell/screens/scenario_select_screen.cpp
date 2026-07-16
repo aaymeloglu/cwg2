@@ -45,6 +45,10 @@ constexpr Rect kFlagUnionFaded{291, 20, 84, 72};  // atlas source when NOT selec
 // Gold instruction panel (static welcome text).
 constexpr Rect kInstrPanel{104, 267, 432, 79};
 
+// Margin (px) the .OVW preview keeps off the gold well frames on every side --
+// see the render() citation on the contained preview (playtest bug 4).
+constexpr int kPreviewInset = 4;
+
 // Embossed bottom plates (atlas rect == screen rect; the label is drawn on top).
 constexpr Rect kBtnOptionsRect{10, 371, 86, 27};
 constexpr Rect kBtnBackRect{10, 403, 86, 27};
@@ -63,6 +67,18 @@ constexpr uint8_t kSelFill = 96;    // dark brown bar behind the selected row
 constexpr uint8_t kStatusFill = 128;  // dark red status strip
 // The scrollbar thumb is a raised gold bevel resolved from the live palette
 // (parchment::resolveThumbColors), not a fixed index.
+
+// START-without-selection validation modal. Verbatim owner capture of the
+// original's dialog, byte-for-byte the same as strings.txt id 0082074e
+// (s_..._0082074e, the scendlg.c "must choose a Flag and a Scenario" string):
+// the original disables the OK/Start plate until a scenario is picked
+// (ui_ScenSelectDlg 0046f340 gates GetDlgItem(dlg,1) on DAT_005288cc>0) and
+// pops this modal when Start is pressed without BOTH a flag and a scenario.
+// The port keeps Start always-clickable and shows the modal on the miss.
+constexpr const char* kStartValidationMsg =
+    "Sir, you must choose a Flag and a Scenario before starting.\n"
+    "Make sure the Options are to your liking,\n"
+    "as some can only be set before the battle.";
 
 // The static instruction paragraph (shellflow.md row 5 wording). UI chrome text,
 // not game data — safe to author here (the shell is English/ASCII only).
@@ -237,8 +253,7 @@ void ScenarioSelectScreen::onClick(AppContext& ctx, int x, int y) {
                 // follow (select_common.h).
                 const int playerSide = side_ == ArmySide::Confederate ? 0 : 1;
                 const bool night = turnScheduleIsNight(ctx.paths, set.info.firstTurn.hour);
-                auto model = std::make_unique<BattleModel>();
-                model->set = std::move(set);
+                auto model = std::make_unique<BattleModel>(std::move(set));
                 model->playerSide = playerSide;
                 model->night = night;
                 ctx.pendingBattle = std::move(model);
@@ -252,9 +267,11 @@ void ScenarioSelectScreen::onClick(AppContext& ctx, int x, int y) {
                 ctx.screens->showNotice(ctx, e.what());
             }
         } else {
-            // Not ready: no phase change. The status line already names the
-            // missing step (pick a battle, or choose an army), so just refresh
-            // it. A louder cue (flash/beep) would be a Task 22 fidelity call.
+            // Not ready: no phase change. The original pops a modal naming the
+            // requirement (both a Flag and a Scenario) rather than silently
+            // ignoring the click; reuse the shared NoticeBox for it. The status
+            // line still names the specific missing step underneath.
+            ctx.screens->showNotice(ctx, kStartValidationMsg);
             updateStatus();
         }
         return;
@@ -336,16 +353,36 @@ void ScenarioSelectScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         fb.clear(0);
     }
 
-    // S2: the selected battle's .OVW thumbnail, centered in the gap between
-    // the two wells (the sepia bridge etching below is BACKDRP5's own
-    // constant backdrop, unrelated — this only shows while something is
-    // selected).
+    // S2: the selected battle's .OVW thumbnail, contained in the gap between
+    // the two wells (the sepia bridge etching below is BACKDRP5's own constant
+    // backdrop, unrelated -- this only shows while something is selected).
+    //
+    // FIX (playtest bug 4): the .OVW files run from 75x60 (Allatoona) up to
+    // 270x258 -- far wider than the ~154px gap -- so blitting at native size let
+    // large maps (Hardee/Atlanta is 270x222) overflow into the menus while small
+    // ones floated tiny. The bug report is the overflow, and the oracle grounds
+    // exactly that "contained, never clip the wells" safety property:
+    // re/oracle/10-battle-select-populated.png keeps the preview inside the gap
+    // with a small (~4px) margin -- kPreviewInset.
+    //
+    // HOW we contain it -- scale large overviews DOWN to fit, aspect preserved,
+    // never upscale, centered -- is the OWNER's aesthetic preference, NOT decomp-
+    // or oracle-pinned. The loader lane has no PCX-in-dialog site (loader.md's
+    // .OVW row), and oracle 10 actually shows the original STRETCH-FILLS the box:
+    // its overview (BULL2H, 240x165, aspect 1.46) is drawn at ~154x144 (aspect
+    // ~1.0) -- an axis-independent stretch that distorts the map. So the oracle
+    // backs only "contained", not the aspect rule. We keep aspect-preserve + no-
+    // upscale because it matches the owner's stated preference (small maps stay
+    // small, no distortion).
+    // TODO(fidelity): strict fidelity would stretch-to-fill the box (distorting
+    // aspect) like the original -- deferred; the owner prefers the current look.
     if (ovwPreviewLoaded_) {
         const Rect gap{kWellLeft.x + kWellLeft.w, kWellLeft.y,
                       kWellRight.x - (kWellLeft.x + kWellLeft.w), kWellLeft.h};
-        const int dx = gap.x + std::max(0, (gap.w - ovwPreview_.width) / 2);
-        const int dy = gap.y + std::max(0, (gap.h - ovwPreview_.height) / 2);
-        blitImage(fb, ovwPreview_, dx, dy);
+        const Rect box{gap.x + kPreviewInset, gap.y + kPreviewInset,
+                       gap.w - 2 * kPreviewInset, gap.h - 2 * kPreviewInset};
+        const Rect dst = fitRectDownscale(ovwPreview_.width, ovwPreview_.height, box);
+        blitImageScaled(fb, ovwPreview_, dst.x, dst.y, dst.w, dst.h);
     }
 
     // Status strip (also covers BACKDRP5's green key band at the bottom).

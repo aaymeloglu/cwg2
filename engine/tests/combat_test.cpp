@@ -1,0 +1,921 @@
+// Tests for rules/combat.h (Stage 6 Task 10, Commit B): the LIVE combat
+// formula family (combat.md "Live combat formula family", Task 9b) --
+// NOT the dead CR_*-pipeline formula.h ports. Fixed-RNG per function, plus
+// a full-sequence resolveAttack integration test.
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include "combat_test_util.h"
+#include "gamedata/game_set.h"
+#include "gamedata/map.h"
+#include "gamedata/roster.h"
+#include "gamedata/scenario.h"
+#include "gamedata/terrfx.h"
+#include "gamedata/tileinfo.h"
+#include "rules/battle_state.h"
+#include "rules/combat.h"
+#include "rules/rng.h"
+#include "rules_test_util.h"
+
+using namespace cwg2;
+using namespace cwg2::rules_test;  // makeSet/makeUnit + the shared synthetic fixtures (combat_test_util.h)
+
+// makeUnitTypes/makeWeapons/makeUniformMap/makeUniformTileInfo/makeUniformTerrFx/
+// makeUniformTransFx now live in combat_test_util.h (shared with combat_harness_
+// test.cpp). The tables there are a superset (extra cavalry/artillery + weapon-505
+// rows) of what this file authored; every test here still references only 9001/
+// 9002/9003 and weapons 501/502, so the extra rows are inert. The bespoke
+// artillery table the C3 test builds inline (below) is unchanged -- it exercises a
+// different Range/Power/Indirect? combination than the shared table carries.
+
+TEST_CASE("withinWeaponReach: melee reach is exact adjacency; ranged is a Range+1 hex-distance "
+          "bound -- and it holds from a HYPOTHETICAL from-hex (Stage 6 pass 4 move-and-attack)") {
+    // Hex ids are col*100+row. 505 (col5,row5) and 506 (col5,row6) are
+    // neighbours on the odd-q grid; 507 (col5,row7) is 2 hexes away.
+    // Melee (Range 0): only exact neighbours are in reach.
+    CHECK(withinWeaponReach(505, 506, /*weaponRange=*/0));       // adjacent
+    CHECK_FALSE(withinWeaponReach(505, 507, /*weaponRange=*/0));  // 2 hexes -- out of melee reach
+    // The move-and-attack case: a melee unit that can't reach 507 from 505 CAN
+    // reach it from a hypothetical hex 506 adjacent to it (this is exactly what
+    // the shading overlay probes over moveRange_).
+    CHECK(withinWeaponReach(506, 507, /*weaponRange=*/0));
+    // Ranged (Range 5): the bound is hex-distance <= Range+1 == 6.
+    CHECK(withinWeaponReach(505, 511, /*weaponRange=*/5));        // distance 6 == Range+1, in reach
+    CHECK_FALSE(withinWeaponReach(505, 512, /*weaponRange=*/5));  // distance 7 > Range+1, out of reach
+}
+
+TEST_CASE("canAttackHex: adjacent enemy is legal for a melee (Range=0) unit") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hexId=*/0, 0, 9001), makeUnit(2000, 1, /*hexId=*/1, 0, 9002)}, unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;  // melee
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;  // rules_test::makeUnit doesn't author a raw supply field -- defaults to 0
+    const ScenarioMap map = makeUniformMap(3, 3);
+
+    const OrderResult r = canAttackHex(st, 0, /*targetHexId=*/1, unitTypes, weapons, map);
+    CHECK(r.ok);
+}
+
+TEST_CASE("canAttackHex: rejects attacking own side") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001), makeUnit(1001, 0, 1, 0, 9002)}, unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    const ScenarioMap map = makeUniformMap(3, 3);
+
+    CHECK_FALSE(canAttackHex(st, 0, 1, unitTypes, weapons, map).ok);
+}
+
+TEST_CASE("canAttackHex: rejects a hex outside a melee unit's adjacency") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001), makeUnit(2000, 1, /*hexId=*/202, 0, 9002)}, unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    const ScenarioMap map = makeUniformMap(5, 5);
+
+    const OrderResult r = canAttackHex(st, 0, 202, unitTypes, weapons, map);
+    CHECK_FALSE(r.ok);
+    CHECK_FALSE(r.reason.empty());
+}
+
+TEST_CASE("canAttackHex: rejects an out-of-supply attacker") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001), makeUnit(2000, 1, 1, 0, 9002)}, unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 0;
+    const ScenarioMap map = makeUniformMap(3, 3);
+
+    CHECK_FALSE(canAttackHex(st, 0, 1, unitTypes, weapons, map).ok);
+}
+
+TEST_CASE("canAttackHex: rejects a unit that has already fired") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001), makeUnit(2000, 1, 1, 0, 9002)}, unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[0].fired = true;
+    const ScenarioMap map = makeUniformMap(3, 3);
+
+    CHECK_FALSE(canAttackHex(st, 0, 1, unitTypes, weapons, map).ok);
+}
+
+TEST_CASE("attackFirePowerTotal: hand-computed vector, raw-PE-verified constants") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;  // melee, Power=50
+    set.roster.units[1].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;  // rules_test::makeUnit doesn't author a raw supply field -- defaults to 0
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();  // Prepared=6, Natural=2
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // term1 = (stat8=0 + 210.0) * 0.01 = 2.1
+    // term2 = Natural(2) * 0.1 + 1.0 = 1.2 (not rearAttack, attacker not dugIn -> Natural)
+    // term3 = Power(50) * 0.01 = 0.5
+    // term4 = term5 = 1.0 (no elevation grid / defense-count tracking)
+    // strength = organizationStrength(0,0,100) = round(0.25*0.25*100) = 6
+    //   (Range=0, not >1 -> no mounted scale; class=1, not 5 -> no cavalry scale)
+    // rngTerm = roll/40 -- FixedRng(40) -> 1.0, chosen for clean arithmetic
+    // firePowerD = 6*1*1*1*1.2*0.5*2.1 = 7.56
+    // formation==0 && class in {1,2} -> firePowerD *= 1/3 = 2.52
+    // class != 5 -> no cavalry-in-open term
+    // firePower = round(2.52) = 3
+    FixedRng rng(40);
+    const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
+                                        transFx, tileInfo, map, /*rearAttack=*/false, rng);
+    CHECK(fp == 3);
+}
+
+TEST_CASE("attackFirePowerTotal: a DAMAGED attacker's firepower reads CURRENT men, not origMen "
+          "(Stage 6 Task 15 F1 regression guard)") {
+    // Same fixture as the hand-computed vector above, but the attacker is
+    // ALREADY damaged: men=50 of an origMen=100. combat.md's Task 15 item 10
+    // (2026-07-11 dyntrace: current men live at roster +0xbc, FUN_00475180/
+    // organizationStrength reads the CURRENT-men field) settles that the live
+    // engine feeds current men into the organization-strength term -- origMen
+    // (starting TOE) only masks the divergence while a unit is turn-1-fresh
+    // (men==origMen), which is why the fresh-unit vectors above never caught
+    // it. This test pins the DAMAGED case so the men reading can't silently
+    // regress back to origMen.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/50, /*origMen=*/100),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;  // melee, Power=50
+    set.roster.units[1].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();  // Prepared=6, Natural=2
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Identical terms to the fresh-unit vector (term1=2.1, term2=1.2,
+    // term3=0.5, term4=term5=rngTerm=1.0) -- ONLY the strength input differs:
+    //   CURRENT men:  strength = organizationStrength(0,0,50)  = round(0.25*0.25*50)  = round(3.125) = 3
+    //   origMen (bug): strength = organizationStrength(0,0,100) = round(0.25*0.25*100) = round(6.25)  = 6
+    // firePowerD = strength*1*1*1*1.2*0.5*2.1; formation0 && class1 -> *1/3:
+    //   men:     3 * 1.26 ... = 3.78 -> *1/3 = 1.26 -> round = 1  (correct)
+    //   origMen: 6 * ...       = 7.56 -> *1/3 = 2.52 -> round = 3  (the pre-fix wrong value)
+    FixedRng rng(40);
+    const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
+                                        transFx, tileInfo, map, /*rearAttack=*/false, rng);
+    CHECK(fp == 1);
+}
+
+TEST_CASE("checkRearAttack: a second attack from the opposite side answers true, and marks the log") {
+    const SpreadTable weapons = makeWeapons();
+    const SpreadTable unitTypes = makeUnitTypes();
+    // Defender at (1,1); attacker A comes from the N neighbor (1,0),
+    // attacker B (a second unit) comes from the S neighbor (1,2) --
+    // hexNeighbors' own fixed layout puts N/S as opposite indices 0/1.
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/100, 0, 9001),   // attacker A @ (1,0)
+                               makeUnit(1001, 0, /*hexId=*/102, 0, 9001),   // attacker B @ (1,2)
+                               makeUnit(2000, 1, /*hexId=*/101, 0, 9002)},  // defender @ (1,1)
+                              unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+
+    // First attack, from A (N side) -- not a rear attack (log starts empty).
+    CHECK_FALSE(checkRearAttack(st, 0, 101, weapons));
+    CHECK(st.units[2].attackedFromDir != std::array<bool, 6>{});  // something got marked
+
+    // Second attack, from B (S side, the opposite of A's direction) -- IS a
+    // rear attack.
+    CHECK(checkRearAttack(st, 1, 101, weapons));
+}
+
+TEST_CASE("attackSeverity: hand-computed vector, no cover, matched infantry (excluded matchup)") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, /*movePoints=*/5, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, 1, 0, 9002, /*movePoints=*/5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;  // melee, matched infantry -> "excluded" branch
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    // Stat cluster defaults (rules_test::makeUnit doesn't set them, all 0):
+    // organizationStrength(0,0,100) -- f(0) = (0+(100-0)*0.25)*0.01 = 0.25,
+    // strength = round(0.25*0.25*100) = round(6.25) = 6.
+    const int strength = organizationStrength(0, 0, 100);
+    REQUIRE(strength == 6);
+
+    // firePower chosen as a round number for hand arithmetic.
+    const int firePower = 100;
+    // cover=0 (Natural col=2 per the fixture, but this port's own cover-gate
+    // reading always disqualifies Prepared -- Natural still applies since
+    // it's the FALLBACK, not "no cover"; hand check below uses cover=2).
+    // severity1 = (100 - 2*8*0.01*100) / (4 - (10000-100)*0.0001*3)
+    //           = (100-16) / (4 - 2.97) = 84 / 1.03 = 81.5533...
+    // ratio = strength/strength = 1.0; excluded (both infantry) -> scale =
+    // (1+2)*0.25 = 0.75, no dampening (excluded skips the >1.0 gate).
+    // severity = 0.75 * (81.5533 * 0.0001) = 0.75 * 0.0081553 = 0.0061165
+    // weaponTypeFlag=0 (melee) -> no 1.25/1.5 multiplier;
+    // defenderRange(0)>1 false; attackerClass(1)==3 false;
+    // attackerRange(0)>1 false -- no further multipliers.
+    const double severity =
+        attackSeverity(st, /*defenderIdx=*/1, /*attackerIdx=*/0, firePower, unitTypes, weapons, TerrFxTable{},
+                       TransFxTable{}, TileInfoTable{}, ScenarioMap{}, /*preparedCoverEligible=*/true);
+    // TerrFxTable{}/TransFxTable{}/TileInfoTable{}/ScenarioMap{} are empty
+    // (no resolvable cover row) -- terrainEffectSum degrades to
+    // resolved=false, cover=0, matching this hand check's own cover=0 case:
+    // severity1 = 100/1.03 = 97.0874; severity = 0.75*0.0097087 = 0.0072816.
+    // (preparedCoverEligible is moot here: the defender isn't dugIn.)
+    CHECK(severity == Catch::Approx(0.0072816).epsilon(0.001));
+}
+
+TEST_CASE("attackSeverity: a dug-in defender takes Prepared cover on the main round -> fewer casualties "
+          "(Stage 6 Task 15 Batch C2)") {
+    // C2 (combat.md Task 15 backlog item 3): FUN_00462700 selects Prepared
+    // cover iff `param_5==0 && param_6==0 && victim.dugIn`. The MAIN/forward
+    // round passes 0/0 (defender is the victim) -> a dug-in defender gets
+    // Prepared cover; the port previously forced Natural on both rounds,
+    // over-killing dug-in defenders. This test drives the SAME attack against
+    // the SAME defender, differing only in the defender's dugIn flag, and
+    // asserts the dug-in run's severity is strictly lower.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();  // Prepared=6, Natural=2
+    const TransFxTable transFx = makeUniformTransFx();
+
+    auto severityWith = [&](bool defenderDugIn, bool preparedCoverEligible) {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, /*hexId=*/0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
+             makeUnit(2000, 1, /*hexId=*/1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+            unitTypes, weapons);
+        for (auto& u : set.roster.units) u.weaponId = 501;  // melee, matched infantry (excluded matchup)
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[1].dugIn = defenderDugIn;
+        return attackSeverity(st, /*defenderIdx=*/1, /*attackerIdx=*/0, /*firePower=*/100, unitTypes, weapons,
+                              terrFx, transFx, tileInfo, map, preparedCoverEligible);
+    };
+
+    // Prepared(6): severity1 = (100 - 6*8*0.01*100)/(4 - 9900*0.0001*3) =
+    //   52/1.03 = 50.485; severity = 0.75*0.0050485 = 0.003786.
+    const double dugInMain = severityWith(/*defenderDugIn=*/true, /*preparedCoverEligible=*/true);
+    // Natural(2): 84/1.03 = 81.553; severity = 0.75*0.0081553 = 0.006116.
+    const double openMain = severityWith(/*defenderDugIn=*/false, /*preparedCoverEligible=*/true);
+
+    CHECK(dugInMain == Catch::Approx(0.003786).epsilon(0.001));
+    CHECK(openMain == Catch::Approx(0.006116).epsilon(0.001));
+    CHECK(dugInMain < openMain);  // the mutation-sensitive point: Prepared cover protects
+}
+
+TEST_CASE("attackSeverity: the return-fire round denies Prepared cover to a dug-in victim "
+          "(Stage 6 Task 15 Batch C2)") {
+    // The RETURN-FIRE round (attacker is the victim) passes param_5=1 at all 4
+    // sites -> Natural forced even for a dug-in victim. This pins that
+    // `preparedCoverEligible=false` yields the SAME (Natural) severity a
+    // non-dug-in victim would take, so the return-fire caller can't
+    // accidentally hand a dug-in unit Prepared cover.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();  // Prepared=6, Natural=2
+    const TransFxTable transFx = makeUniformTransFx();
+
+    auto severityWith = [&](bool defenderDugIn, bool preparedCoverEligible) {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, /*hexId=*/0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
+             makeUnit(2000, 1, /*hexId=*/1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+            unitTypes, weapons);
+        for (auto& u : set.roster.units) u.weaponId = 501;
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[1].dugIn = defenderDugIn;
+        return attackSeverity(st, /*defenderIdx=*/1, /*attackerIdx=*/0, /*firePower=*/100, unitTypes, weapons,
+                              terrFx, transFx, tileInfo, map, preparedCoverEligible);
+    };
+
+    const double dugInReturnFire = severityWith(/*defenderDugIn=*/true, /*preparedCoverEligible=*/false);
+    const double openNatural = severityWith(/*defenderDugIn=*/false, /*preparedCoverEligible=*/false);
+    CHECK(dugInReturnFire == Catch::Approx(openNatural).epsilon(1e-9));  // dugIn is ignored when ineligible
+}
+
+TEST_CASE("applyCasualtySeverity: decrements men, splits killed/wounded, increments the role accumulator") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100)}, unitTypes,
+                              weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    // organizationStrength(0,0,100) == 6 (see above); severity=0.5 (the
+    // formula's own max clamp) -> menKilled = round(6*0.5) = 3.
+    int roleCasualties = 0;
+    FixedRng rng(50);  // >= any pctWound this test's severity produces -- leader roll (if any) always misses
+    const CasualtyResult r = applyCasualtySeverity(st, 0, /*severity=*/0.5, &roleCasualties,
+                                                   /*arrivalHexOrSentinel=*/0, /*rearAttack=*/false, unitTypes, rng);
+    CHECK(r.menKilled == 3);
+    CHECK(st.units[0].men == 97);
+    CHECK(roleCasualties == 3);
+    // killed = round(3*0.333333) = 1; wounded = round(3*0.666667) = 2.
+    CHECK(st.losses.killed[0] == 1);
+    CHECK(st.losses.wounded[0] == 2);
+}
+
+TEST_CASE("rollLeaderCasualty: class==4 (HQ) halves pctWound -- Task 10 fix round, team-lead's own review item") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    // organizationStrength(0,0,50) == 3 (stat cluster defaults, men=50
+    // default); severity=0.5 (the formula's own max clamp) ->
+    // pctWound_full = round(((3*3+1500)*(1/6000)*0.5) * 100) = 13;
+    // pctWound_halved (class==4) = round(((...)*0.5) * 0.5 * 100) = 6.
+    // FixedRng(8) sits BETWEEN the two: 8 < 13 (class 1 hits), 8 >= 6
+    // (class 4 misses) -- the halving is the ONLY thing that can produce
+    // this outcome difference between the two units below.
+    LeaderRecord leader1, leader2;
+    leader1.id = 5000;
+    leader2.id = 5001;
+    UnitRecord infantry = makeUnit(1000, 0, 0, 0, /*unitTypeId=*/9001);  // class 1
+    infantry.leaderId = 5000;
+    infantry.weaponId = 501;
+    UnitRecord hq = makeUnit(1001, 0, 1, 0, /*unitTypeId=*/9003);  // class 4 (HQ)
+    hq.leaderId = 5001;
+    hq.weaponId = 501;
+
+    ScenarioSet set;
+    set.roster = resolveRoster({infantry, hq}, {leader1, leader2}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.leaders.size() == 2);
+
+    FixedRng rngInfantry(8);
+    const LeaderCasualtyOutcome infantryOutcome =
+        rollLeaderCasualty(st, /*unitIdx=*/0, /*severity=*/0.5, /*rearAttack=*/false, unitTypes, rngInfantry);
+    CHECK(infantryOutcome.rolled);  // class 1: pctWound=13, roll=8 hits
+
+    FixedRng rngHq(8);
+    const LeaderCasualtyOutcome hqOutcome =
+        rollLeaderCasualty(st, /*unitIdx=*/1, /*severity=*/0.5, /*rearAttack=*/false, unitTypes, rngHq);
+    CHECK_FALSE(hqOutcome.rolled);  // class 4 (HQ): pctWound halved to 6, roll=8 misses
+}
+
+TEST_CASE("rollLeaderCasualty: a roll under pctWound wounds the leader; over misses") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001)}, unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.leaders.empty());  // no .LDR rows in this synthetic fixture -- leaderIdx never resolves
+
+    FixedRng rng(0);
+    const LeaderCasualtyOutcome outcome =
+        rollLeaderCasualty(st, 0, /*severity=*/0.5, /*rearAttack=*/false, unitTypes, rng);
+    CHECK_FALSE(outcome.rolled);  // no leader to roll for
+    CHECK_FALSE(outcome.replaced);
+}
+
+TEST_CASE("rollLeaderCasualty: a mortal-wound band triggers replacement from the org's leader pool") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    // Two leaders (ids 5000/5001), one org (id 7000) whose leaderPool lists
+    // both, one unit commanded by leader 5000.
+    LeaderRecord commander;
+    commander.id = 5000;
+    LeaderRecord reserve;
+    reserve.id = 5001;
+    OrgRecord org;
+    org.id = 7000;
+    org.leaderPool = {5000, 5001};
+
+    UnitRecord u = makeUnit(1000, 0, 0, 0, 9001);
+    u.leaderId = 5000;
+    u.orgNodeId = 7000;
+    u.weaponId = 501;
+
+    ScenarioSet set;
+    set.roster = resolveRoster({u}, {commander, reserve}, {org}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.leaders.size() == 2);
+    REQUIRE(st.units[0].leaderPoolIdx.size() == 2);  // both pool entries resolved
+
+    // Force the commander (state.leaders[0], matching leaders' construction
+    // order = roster.leaders order) into the "badly wounded" band directly
+    // -- the roll-driven path is covered by the men-decrement test above;
+    // this test isolates the band->replacement consequence.
+    st.leaders[0].health = 30;
+
+    FixedRng rng(0);  // roll(0,99)=0 always wins (pctWound clamps to [0,100]); roll(0,129)=0 -> no further damage
+    const LeaderCasualtyOutcome outcome =
+        rollLeaderCasualty(st, 0, /*severity=*/0.5, /*rearAttack=*/false, unitTypes, rng);
+    CHECK(outcome.rolled);
+    CHECK(outcome.replaced);
+    CHECK(st.units[0].leaderIdx == 1);       // reassigned to the reserve leader
+    CHECK(st.leaders[1].assigned);
+    CHECK_FALSE(st.leaders[0].assigned);     // the old commander is freed
+}
+
+TEST_CASE("selectAndReplaceLeader Tier B: a same-side reserve OUTSIDE the org pool is found by the "
+          "database scan before any minting") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    // Commander 5000 (the unit's leader) + reserve 5001 that is in NO unit's
+    // leaderIdx and NOT in the org pool -> a same-side (default Confederate)
+    // unassigned reserve reachable only by the Tier B DB scan.
+    LeaderRecord commander;
+    commander.id = 5000;
+    LeaderRecord reserve;
+    reserve.id = 5001;
+    OrgRecord org;
+    org.id = 7000;
+    org.leaderPool = {5000};  // pool lists ONLY the commander -> Tier A finds nothing
+
+    UnitRecord u = makeUnit(1000, 0, 0, 0, 9001);  // side 0
+    u.leaderId = 5000;
+    u.orgNodeId = 7000;
+    u.weaponId = 501;
+
+    ScenarioSet set;
+    set.roster = resolveRoster({u}, {commander, reserve}, {org}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.leaders.size() == 2);
+    REQUIRE(st.units[0].leaderIdx == 0);
+    REQUIRE_FALSE(st.leaders[1].assigned);  // the reserve is unassigned (no unit commands it)
+
+    st.leaders[0].health = 30;  // badly-wounded band -> forced replacement
+    FixedRng rng(0);
+    const LeaderCasualtyOutcome outcome =
+        rollLeaderCasualty(st, 0, /*severity=*/0.5, /*rearAttack=*/false, unitTypes, rng);
+    CHECK(outcome.replaced);
+    CHECK(st.leaders.size() == 2);        // reused the reserve -- NO mint
+    CHECK(st.units[0].leaderIdx == 1);    // repointed to the DB-scan reserve
+    CHECK(st.leaders[1].assigned);
+}
+
+TEST_CASE("selectAndReplaceLeader Tier C: an exhausted pool + database still replaces -- a fresh "
+          "leader is minted (health=99), so a killed leader is ALWAYS replaced and announced") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    // ONE leader (the commander); the org pool lists only him and the DB holds
+    // no other. The original's Tier 4 mints; this port must too (Pass-4 item 4:
+    // the leader-killed modal must fire).
+    LeaderRecord commander;
+    commander.id = 5000;
+    OrgRecord org;
+    org.id = 7000;
+    org.leaderPool = {5000};
+
+    UnitRecord u = makeUnit(1000, 0, 0, 0, 9001);  // side 0
+    u.leaderId = 5000;
+    u.orgNodeId = 7000;
+    u.weaponId = 501;
+
+    ScenarioSet set;
+    set.roster = resolveRoster({u}, {commander}, {org}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.leaders.size() == 1);
+    REQUIRE(st.units[0].leaderIdx == 0);
+
+    st.leaders[0].health = 30;  // badly-wounded band -> forced replacement
+    FixedRng rng(0);
+    const LeaderCasualtyOutcome outcome =
+        rollLeaderCasualty(st, 0, /*severity=*/0.5, /*rearAttack=*/false, unitTypes, rng);
+    CHECK(outcome.rolled);
+    CHECK(outcome.replaced);              // ALWAYS succeeds now -> the modal fires
+    REQUIRE(st.leaders.size() == 2);      // a fresh leader was appended (minted)
+    CHECK(st.units[0].leaderIdx == 1);    // unit repointed to the minted leader
+    CHECK(st.leaders[1].health == 99);    // pinned mint default
+    CHECK(st.leaders[1].side == 0);       // same side as the unit
+    CHECK(st.leaders[1].assigned);        // now commands the unit
+    CHECK_FALSE(st.leaders[0].assigned);  // the wounded commander is freed
+}
+
+TEST_CASE("routCheck: an overwhelming opponent does NOT rout -- the gate is a documented no-op "
+          "until FUN_004694d0's support denominator is ported (bug 8a fix)") {
+    // routCheck's `strengthOpponent / support <= 4.0` is a 4:1 overwhelming-
+    // force RATIO gate whose denominator (FUN_004694d0, the defender's own
+    // org-density/support read) is UNPORTED. With the old placeholder
+    // `support = 1.0`, strengthOpponent (org-strength, hundreds-thousands)
+    // over 1.0 is ALWAYS > 4 -> EVERY attacked defender routed on first
+    // contact, and a routCheck rout short-circuited the (sane) retreatCheck.
+    // The fix makes the gate a no-op: routCheck returns kStandFast so
+    // retreatCheck decides. This is mutation-sensitive -- restoring the
+    // ratio gate flips this back to kRout.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/10, /*origMen=*/10),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/1000, /*origMen=*/1000)},  // overwhelming opponent
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+
+    CHECK(routCheck(st, /*unitIdx=*/0, /*opponentIdx=*/1, unitTypes) == MoraleOutcome::kStandFast);
+}
+
+TEST_CASE("resolveAttack: a fresh defender attacked by a strong attacker STANDS, is NOT routed to "
+          "destruction on first contact (bug 8a fix, mutation-sensitive)") {
+    // Before the fix, routCheck routed EVERY attacked defender, and a rout
+    // with no legal retreat hex escalates to destruction (resolveRetreatOr
+    // Destroy). Here the defender is fully boxed in by enemy-side blockers on
+    // all five non-facing neighbours -> findRetreatHex returns nullopt -> a
+    // rout would DESTROY it. A defender with healthy org stats (stat8 high
+    // enough that retreatCheck's attackNumber clears retreatConstant) STANDS
+    // instead, so it survives. Mutation guard: restore routCheck's ratio gate
+    // and this strong-attacker case routs -> trapped -> destroyed -> fails.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(4, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Defender at (1,2)=102; attacker at (1,1)=101 (directly N). The other
+    // five neighbours of an odd column -- S=103, NE=202, SE=203, NW=2, SW=3 --
+    // are all filled with attacker-side (enemy-to-defender) units, which
+    // findRetreatHex treats as hard blocks (not friendly frontier roots), so
+    // no retreat hex exists at all.
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/2000, /*origMen=*/2000),  // strong attacker
+         makeUnit(2000, 1, /*hex*/102, 0, 9002, 5, /*men=*/100, /*origMen=*/100),    // fresh defender
+         makeUnit(1001, 0, /*hex*/103, 0, 9001, 5, 200, 200),                        // blockers (enemy to
+         makeUnit(1002, 0, /*hex*/202, 0, 9001, 5, 200, 200),                        // the defender) sealing
+         makeUnit(1003, 0, /*hex*/203, 0, 9001, 5, 200, 200),                        // every escape hex
+         makeUnit(1004, 0, /*hex*/2, 0, 9001, 5, 200, 200),
+         makeUnit(1005, 0, /*hex*/3, 0, 9001, 5, 200, 200)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;  // melee
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    // Fresh defender: healthy org stats so retreatCheck stands (attackNumber
+    // = (stat8*4)*0.004 = 1.28 >= retreatConstant 1.15) rather than low-stat
+    // routing (its stat7/stat8/stat9 must each be >= 2).
+    st.units[1].stat7 = 10;
+    st.units[1].stat8 = 80;
+    st.units[1].stat9 = 10;
+    st.units[1].supply = 8;
+
+    FixedRng rng(32767);
+    const AttackResult r =
+        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/102, unitTypes, weapons, terrFx, transFx, tileInfo,
+                      map, rng, nullptr);
+    REQUIRE(r.ok);
+    CHECK_FALSE(r.defenderDestroyed);          // stood fast -- not routed to destruction
+    CHECK_FALSE(r.defenderRetreated);          // and did not flee either
+    CHECK(st.units[1].men > 0);                // still on the board
+    CHECK(st.losses.eliminated == std::array<int, 2>{0, 0});
+}
+
+TEST_CASE("findRetreatHex: retreats to a hex FARTHER from the attacker, not the first empty one in "
+          "compass order (bug 11 fix, mutation-sensitive)") {
+    // The prior port returned the first empty passable neighbour in a FIXED
+    // compass order {N,S,NE,SE,NW,SW} (only the single facing direction
+    // skipped), with no away-preference -- so a diagonal attacker could send
+    // the defender to a CLOSER hex. Here the attacker sits NE of the defender:
+    //   defender @ (2,2)=202 (even col); attacker @ (3,1)=301 (its NE).
+    // With every neighbour open, the OLD code skips NE (facing) and returns
+    // N=(2,1)=201 -- hex-distance 1 from the attacker, i.e. NO farther than the
+    // defender's own start. The AWAY-ordered code returns S=(2,3)=203 --
+    // hex-distance 2, strictly farther. Mutation guard: revert the ordering and
+    // this returns 201.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(4, 4);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set =
+        makeSet({makeUnit(2000, 1, /*hex*/202, 0, 9002, 5, /*men=*/100, /*origMen=*/100)}, unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+
+    const std::optional<int> hex =
+        findRetreatHex(st, /*unitIdx=*/0, /*awayFromHex=*/301, unitTypes, map, tileInfo, terrFx, transFx);
+    REQUIRE(hex.has_value());
+    CHECK(*hex == 203);  // the away hex (dist 2), NOT the fixed-order-first N=201 (dist 1)
+}
+
+TEST_CASE("resolveAttack clears the ATTACKER's dug-in state and zeroes its MP "
+          "(Stage 6 pass 5 items 3+4)") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, /*movePoints=*/5, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, 1, 0, 9002, /*movePoints=*/5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 502;  // Range=1 -- no reform, no return-fire round
+    set.roster.units[1].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[0].dugIn = true;   // the attacker is entrenched...
+    st.units[1].dugIn = true;   // ...and so is the defender (the item-4 clear must NOT touch the defender)
+    REQUIRE(st.units[0].mp > 0);  // ...and the attacker still has MP before firing
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    FixedRng rng(32767);
+    const AttackResult r =
+        resolveAttack(st, 0, /*targetHex*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    REQUIRE(r.ok);
+    CHECK_FALSE(st.units[0].dugIn);  // item 4: attacking un-digs the ATTACKER
+    CHECK(st.units[0].mp == 0);      // item 3: attacking ends the unit's turn
+    CHECK(st.units[1].dugIn);        // the DEFENDER's entrenchment SURVIVES (only the attacker un-digs)
+}
+
+TEST_CASE("resolveAttack does NOT clear an ARTILLERY attacker's dug-in state -- class 7 is "
+          "excluded from the entry clear (Stage 6 pass 5 item 4 fix round)") {
+    // The wrappers gate the dugIn-clear on class NOT in {3,7,8,9,10} (0048aba0:53).
+    // A class-7 artillery attacker (9007) keeps its entrenchment -- and thus its
+    // Prepared cover -- while firing; the infantry case above still clears.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9007, /*movePoints=*/5, /*men=*/100, /*origMen=*/100),  // class 7 = Artillery
+         makeUnit(2000, 1, 1, 0, 9002, /*movePoints=*/5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 505;  // Range 5 -- reaches, and Range>1 has no reform path
+    set.roster.units[1].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[0].dugIn = true;
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    FixedRng rng(32767);
+    const AttackResult r =
+        resolveAttack(st, 0, /*targetHex*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    REQUIRE(r.ok);
+    CHECK(st.units[0].dugIn);     // item 4 fix: artillery KEEPS its entrenchment (and Prepared cover)
+    CHECK(st.units[0].mp == 0);   // item 3 still applies to all classes -- the attack ends the turn
+}
+
+TEST_CASE("resolveAttack: a legal melee attack reduces the defender's strength, marks fired, clears undo") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 502;  // Range=1 -- no return-fire round (this port's own reading)
+    set.roster.units[1].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;  // rules_test::makeUnit doesn't author a raw supply field -- defaults to 0
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    UndoStack undo;
+    UndoEntry dummy;
+    dummy.unitIdx = 0;
+    undo.push(dummy);
+    REQUIRE_FALSE(undo.empty());
+
+    FixedRng rng(32767);  // never wins a leader-death roll (pctWound is always < 100)
+    const AttackResult r =
+        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo,
+                     map, rng, &undo);
+
+    CHECK(r.ok);
+    CHECK(st.units[1].men < 100);            // defender took casualties
+    CHECK(st.units[0].fired);                // fired flag set
+    CHECK(st.units[0].movedThisHalf);        // counts as this half's action
+    CHECK(undo.empty());                      // attacks clear undo (gameplay.md §5)
+    CHECK(r.attackerCasualties == 0);         // Range==1 -- no return-fire round
+}
+
+TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack flag "
+          "(Stage 6 Task 15 F2 regression guard)") {
+    // F2 (combat.md backlog item 8): raw-disasm of all three return-fire
+    // wrappers proved rear-attack is a FORWARD-round-only mechanic -- the
+    // return-fire round neither recomputes nor reuses it. This guard runs the
+    // SAME attack twice, differing ONLY in whether the defender's own
+    // attackedFromDir log makes the FORWARD attack register as a rear attack,
+    // and asserts the ATTACKER's return-fire casualties are identical. The
+    // defender (the return-fire shooter) is dugIn, so a leaked rear flag WOULD
+    // flip its firepower cover term Prepared(6)->Natural(2) and change the
+    // number -- the pre-F2 behavior this pins against.
+    //
+    // Fixture RE-TUNED for Stage 6 Task 15 Batch C (C2 dug-in cover + C3
+    // return-fire reach gate). Two mechanics interact here now:
+    //   * C3 denies a return-fire round to a defender that ended up OUTSIDE
+    //     its own weapon reach of the attacker. A weak melee defender routs and
+    //     flees STRAIGHT back to distance 2 (out of melee reach) -> no return
+    //     round at all, which would make this guard vacuous.
+    //   * C2 gives a standing dug-in defender Prepared cover.
+    // These fixture units carry makeUnit's default org stats (stat7/8/9 == 0),
+    // so after the bug-8a fix (routCheck is now a no-op) the defender routs via
+    // retreatCheck's own low-org-stat gate (stat < 2) -- rout is not gone, only
+    // rout-on-overwhelming-force moved out of routCheck. The bug-11 away-order
+    // then sends the fleeing melee defender to the FARTHEST open hex; the
+    // straight-back / far-diagonal escape hexes are BLOCKED so it is forced to
+    // the lateral (2,2)=202, still hex-distance 1 from the attacker -- inside
+    // melee reach, so C3 still permits its return fire, at full melee firepower
+    // where the dug-in cover flip is observable. men=200 attacker sits on a
+    // return-fire casualty boundary (with the pre-F2 leak: rear=2 vs no-rear=1
+    // -- verified by a throwaway leak-reintroduction sweep; post-fix both 2).
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(4, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();  // Prepared=6, Natural=2
+    const TransFxTable transFx = makeUniformTransFx();
+
+    auto runOnce = [&](bool markDefenderRear) {
+        // Attacker at (1,1)=101; defender at (1,2)=102 (directly S). The three
+        // blockers occupy the defender's straight-back / far-diagonal escape
+        // hexes so findRetreatHex is forced to (2,2)=202 -- still hex-distance
+        // 1 from the attacker, i.e. inside a melee weapon's reach.
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/200, /*origMen=*/200),
+             makeUnit(2000, 1, /*hex*/102, 0, 9002, 5, /*men=*/200, /*origMen=*/200),
+             makeUnit(2001, 1, /*hex*/103, 0, 9002, 5, 200, 200),   // blocker (1,3), straight back
+             makeUnit(2002, 1, /*hex*/203, 0, 9002, 5, 200, 200),   // blocker (2,3)
+             makeUnit(2003, 1, /*hex*/3, 0, 9002, 5, 200, 200)},    // blocker (0,3)
+            unitTypes, weapons);
+        for (auto& u : set.roster.units) u.weaponId = 501;  // all melee (Range=0)
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].supply = 8;
+        st.units[1].supply = 8;      // the return-fire shooter needs ammo
+        st.units[1].dugIn = true;    // return-fire shooter's firepower cover term is Prepared/Natural-sensitive
+        // The attacker is NOT dugIn, so the FORWARD round's own cover term is
+        // rear-independent -- isolating the return-fire round as the only place
+        // the rear flag could leak into a magnitude.
+        if (markDefenderRear) st.units[1].attackedFromDir.fill(true);  // forces result.rearAttack = true
+
+        FixedRng rng(32767);  // never wins a leader-death roll -- keeps the compare clean
+        const AttackResult r =
+            resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+        REQUIRE(r.ok);
+        REQUIRE(r.rearAttack == markDefenderRear);  // the forward flag really did differ between runs
+        REQUIRE(r.defenderRetreated);               // the defender fled laterally (still adjacent)
+        REQUIRE(st.units[1].hexId == 202);          // (2,2) is the only lateral dist-1-from-attacker hex
+                                                     // left once blockers fill 103/203/003 -- still in reach
+        REQUIRE(r.attackerCasualties > 0);          // the return-fire round actually inflicted casualties
+        return r.attackerCasualties;
+    };
+
+    // Post-F2 the return-fire round ignores the forward flag -> equal. (Pre-F2
+    // the dugIn shooter's Prepared-vs-Natural cover made these differ.)
+    CHECK(runOnce(/*markDefenderRear=*/true) == runOnce(/*markDefenderRear=*/false));
+}
+
+TEST_CASE("resolveAttack: a long-range attack out of the defender's return-reach is one-sided "
+          "(Stage 6 Task 15 Batch C3)") {
+    // C3 (combat.md Task 15 backlog item 1-adjacent): the return-fire round
+    // must be gated on the DEFENDER being within its OWN weapon reach of the
+    // attacker's hex. The port previously fired the return round for ANY
+    // attacker Range != 1, letting a short-range defender hit distant
+    // artillery at full effect (oracle: an artillery attack is ONE-SIDED,
+    // attacker takes ~0). This drives one artillery attacker (Range=5) against
+    // a Range-1 defender, placing the defender first OUT of its reach (distance
+    // 3 > 1) then adjacent (distance 1 <= 1), and asserts return fire is denied
+    // in the first case and delivered in the second.
+    SpreadTable unitTypes;
+    unitTypes.header = {"ID", "MP", "class"};
+    unitTypes.rows = {{"9007", "5", "7"},   // class 7 = Artillery (no formation *1/3 penalty)
+                      {"9001", "5", "1"}};  // class 1 = Infantry
+    SpreadTable weapons;
+    weapons.header = {"ID", "Range", "Power", "Indirect?", "Full Supply", "Supply Cost"};
+    weapons.rows = {{"505", "5", "200", "0", "8", "1"},   // artillery, long reach
+                    {"502", "1", "50", "0", "8", "1"}};   // short-range defender
+
+    const ScenarioMap map = makeUniformMap(8, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    auto runVsDefenderAt = [&](int defenderHexId) {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, /*hexId=*/0, 0, 9007, 5, /*men=*/2000, /*origMen=*/2000),
+             makeUnit(2000, 1, /*hexId=*/defenderHexId, 0, 9001, 5, /*men=*/2000, /*origMen=*/2000)},
+            unitTypes, weapons);
+        set.roster.units[0].weaponId = 505;  // artillery Range=5
+        set.roster.units[1].weaponId = 502;  // infantry Range=1
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].supply = 8;
+        st.units[1].supply = 8;  // defender has ammo -- if it returns fire, it will inflict casualties
+        // Healthy org stats so the defender STANDS rather than retreats -- this
+        // test isolates the return-fire REACH gate, and after the bug-11 fix a
+        // routing defender would flee to a farther hex (out of melee reach),
+        // which is a different mechanic than the one under test here.
+        st.units[1].stat7 = 10;
+        st.units[1].stat8 = 80;
+        st.units[1].stat9 = 10;
+        FixedRng rng(32767);     // never wins a leader-death roll
+        return resolveAttack(st, 0, defenderHexId, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng,
+                             nullptr);
+    };
+
+    // Defender at hex 300 (col3,row0): hex distance from attacker (col0,row0)
+    // is 3, within the artillery's Range=5 (+1 slack) so the attack is legal,
+    // but well beyond the defender's own reach (max(Range=1,1)=1) -> NO
+    // return-fire round.
+    const AttackResult distant = runVsDefenderAt(300);
+    REQUIRE(distant.ok);
+    CHECK(distant.defenderCasualties > 0);   // the artillery still hits
+    CHECK(distant.attackerCasualties == 0);  // one-sided: out-of-reach defender can't answer
+
+    // Defender adjacent (hex 100, col1,row0): distance 1 <= the defender's
+    // reach of 1 -> return-fire round runs and inflicts casualties.
+    const AttackResult adjacent = runVsDefenderAt(100);
+    REQUIRE(adjacent.ok);
+    CHECK(adjacent.defenderCasualties > 0);
+    CHECK(adjacent.attackerCasualties > 0);  // in reach -> mutual fire preserved
+}
+
+TEST_CASE("resolveAttack: rejects an illegal attack and leaves state untouched") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001), makeUnit(1001, 0, 1, 0, 9002)}, unitTypes, weapons);  // both side 0
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    FixedRng rng(0);
+    const AttackResult r =
+        resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    CHECK_FALSE(r.ok);
+    CHECK(st.units[1].men == st.units[1].origMen);  // untouched
+}
+
+TEST_CASE("resolveAttack auto-changes a march-formation melee infantry to LINE before firing, then "
+          "resolves the attack (input_HandleAttackClick auto-formation-change)") {
+    // The shared makeUnitTypes() carries no "Form Change" column, so its units
+    // can never reform and never trigger the auto-change (which is exactly why
+    // every OTHER combat test/harness fixture is unaffected). This local table
+    // adds the column so a class-1 infantry CAN be auto-reformed.
+    SpreadTable unitTypes;
+    unitTypes.header = {"ID", "MP", "class", "Form Change"};
+    unitTypes.rows = {{"9001", "5", "1", "1"}, {"9002", "5", "1", "1"}};
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();  // "Form" cost 3
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hex*/0, 0, 9001, /*movePoints=*/5, /*men=*/100, /*origMen=*/100),
+                               makeUnit(2000, 1, /*hex*/1, 0, 9002, /*movePoints=*/5, /*men=*/100, /*origMen=*/100)},
+                              unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;  // melee (Range 0)
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[1].supply = 8;
+    REQUIRE(st.units[0].formation == 0);  // starts in march/column
+
+    FixedRng rng(40);  // clean rngTerm (40/40 = 1.0)
+    const AttackResult r =
+        resolveAttack(st, 0, /*targetHex*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    REQUIRE(r.ok);
+    CHECK(st.units[0].formation == 1);  // auto-changed to line before firing
+    // Attacking ENDS the unit's turn -- MP is zeroed after the attack resolves
+    // (Stage 6 pass 5 item 3). The Form=3 reform cost is still charged first
+    // (prepareAttackFormation), but the post-attack MP-zero overwrites the
+    // residual, so the observable end state is 0; the Form charge itself is
+    // covered independently by orders_test.cpp's prepareAttackFormation cases.
+    CHECK(st.units[0].mp == 0);
+    CHECK(st.units[1].men < st.units[1].origMen);  // and the attack still landed casualties
+}

@@ -39,4 +39,15 @@ int battleTurnCount(const GameDataPaths& paths, const ScenarioInfo& info) {
     return (info.lastTurn.hour - info.firstTurn.hour) + daySpan * numTurns + 1;
 }
 
+int turnScheduleIndex(const GameDataPaths& paths, const ScenarioInfo& info, int turn) {
+    const Table t = loadTurnTimeTable(paths);
+    const int numTurns = static_cast<int>(t.rows.size());
+    if (numTurns <= 0) return info.firstTurn.hour;  // degrade rather than divide by zero
+    // turn 1 == the starting ftime row itself, no advance yet (steps == 0);
+    // orders.md §5a's rotation fires once per turn-counter bump, so `turn`'s
+    // own 1-based count IS the number of times it has rotated since turn 1.
+    const int steps = turn - 1;
+    return ((info.firstTurn.hour + steps) % numTurns + numTurns) % numTurns;
+}
+
 }  // namespace cwg2

@@ -13,10 +13,14 @@
 
 #include "assets/indexed_image.h"
 #include "battle/battle_model.h"
+#include "battle/hex_geometry.h"
 #include "gamedata/game_set.h"
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
+#include "rules/battle_state.h"
+#include "rules/combat.h"
 #include "shell/screens/battle_screen.h"
+#include "shell/screens/command_tent_screen.h"
 #include "shell_test_util.h"
 #include "ui/cursor.h"
 #include "ui/font_atlas.h"
@@ -49,15 +53,56 @@ const std::string kTileInfoText =
 // findFirstPlayerUnit both index into unitTypes_ using row positions the
 // roster's OWN unitTypeIndex() resolved against this exact table.
 // id 9002 -> class 1 (the LOWEST scan-priority group) is a second row used
-// only by the class-priority-ordering test below.
+// only by the class-priority-ordering test below. "Description" (Stage 6
+// Task 7's reinforcement-arrival modal text, "<name> (<org>), <type> has
+// arrived.") is a trailing, name-addressed column -- appending it doesn't
+// disturb any existing findColumn("class"/"Stack"/"3Sizes?") lookup.
+// "Form Change" (Stage 6 Task 8.5, applyFormationToggle's own capability
+// gate): both test unit types can change formation (value 1) so the
+// formation-toggle button/hotkey tests below have something to succeed
+// against.
 const std::string kUnitTypeText =
-    "ID\tGfx id#\tclass\tStack\t3Sizes?\r\n"
-    "9001\t1\t4\t0\t0\r\n"
-    "9002\t1\t1\t0\t0\r\n";
+    "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\r\n"
+    "9001\t1\t4\t0\t0\tInfantry\t1\r\n"
+    "9002\t1\t1\t0\t0\tCavalry\t1\r\n";
 
-// WEAPON.TXT: header-only -- resolveRoster's buildSpreadIdIndex only needs
-// the "ID" column to exist; no test here resolves a unit's weapon.
-const std::string kWeaponText = "ID\r\n";
+// WEAPON.TXT (Stage 6 Task 8.5): one data row (id 501, "Full Supply"=8,
+// "Supply Cost"=5 -- Boone's Sharpshooters' own real corpus values,
+// rules/orders.h's own citation) so the resupply-ladder button/hotkey tests
+// have a real, nonzero cost to assert against; makeSet()'s test units both
+// reference it via weaponId. BattleScreen::enter() loads this
+// unconditionally (rules::weaponSupplyInfo's own data source) -- same "must
+// ship one, or a missing file throws inside enter()'s try block" reasoning
+// kTerrFxText's own citation already documents for TERRFX.TXT.
+const std::string kWeaponText = "ID\tFull Supply\tSupply Cost\r\n501\t8\t5\r\n";
+
+// TERRFX.TXT (Stage 6 Task 8): BattleScreen::enter() now loads this
+// unconditionally (rules::moveCost/legalMoves' own data source, gamedata/
+// terrfx.h's citation) -- a missing file would throw inside enter()'s try
+// block and leave assetsLoaded_ false, breaking every pre-Task-8 test in
+// this file, so the Harness must ship one. kTileInfoText's sole tile row
+// has "TerrFx ID"=1 (the Grass bit), which terrFxIdsForMask (via
+// kTransFxText below) resolves to TERRFX.TXT id 1 (Grass) -- rows here
+// cover BOTH kUnitTypeText classes (4 and 1) x both formations, move cost 1
+// (a uniform, easy-to-assert cost), Form cost 3 (Task 8.5's formation-
+// toggle button/hotkey tests), Dig In?/Rest both 1 (Task 8.5's dig-in/rest
+// button/hotkey tests -- legal everywhere in this fixture).
+const std::string kTerrFxText =
+    " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
+    "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
+    "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n"
+    "1\tGrass\t4\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t4\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t1\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t1\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
+
+// TRANSFX.TXT (spec-review fix round): the real bitmask->TERRFX-id join
+// BattleScreen::enter() now also loads unconditionally -- bit 1 -> id 1
+// (Grass), matching kTileInfoText's sole tile row and kTerrFxText's id-1
+// rows above.
+const std::string kTransFxText =
+    "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n"
+    "1\t1\t0\t0\tGrass\t\t\"(Base terrain, can accept overlays)\"\r\n";
 
 // TURNTIME.TXT (headerless, docs/formats/scf.md): 3 rows, index 0 = day
 // (col1=0), index 2 = night (col1=1). ftime=0/ltime=1, same calendar day ->
@@ -78,6 +123,9 @@ struct Harness {
             writeMinimalLbm(dir / "PICS" / name, 70, 60, /*fillIndex=*/5);
         writeTextFile(dir / "SPREAD" / "TILEINFO.TXT", kTileInfoText);
         writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", kUnitTypeText);
+        writeTextFile(dir / "SPREAD" / "WEAPON.TXT", kWeaponText);
+        writeTextFile(dir / "SPREAD" / "TERRFX.TXT", kTerrFxText);
+        writeTextFile(dir / "SPREAD" / "TRANSFX.TXT", kTransFxText);
         writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);
         ctx.paths = GameDataPaths{dir.path()};
     }
@@ -148,6 +196,22 @@ ScenarioSet makeSet() {
     confed.movePoints = 5;
     confed.unitTypeId = 9001;
     confed.orgNodeId = confedOrg.id;
+    confed.weaponId = 501;  // kWeaponText's own row -- resupply-ladder tests
+    // origMen/u7/u8 (Stage 6 Task 8.5): rules::effectiveStrength's own
+    // multiplicands -- a fully-defaulted (0) unit would price every
+    // resupply at cost 0 regardless of deficit, defeating the pool-debit
+    // assertions the new Task 8.5 tests below need. Boone's Sharpshooters'
+    // own real corpus values (orders.h's own citation), same as
+    // orders_test.cpp's fixtures.
+    confed.origMen = 100;
+    // Stage 6 Task 13: living strength (men > 0). BattleScreen::finishEndTurn
+    // now runs TurnController::checkBattleEnd before advancing, so a fixture
+    // whose units have men == 0 would read as "both sides eliminated" and end
+    // the battle on the first half. men == origMen is the natural at-start
+    // strength (buildBattleState copies both straight off the roster).
+    confed.men = 100;
+    confed.u7 = 82;
+    confed.u8 = 85;
     UnitRecord unionUnit;
     unionUnit.id = 2;
     unionUnit.side = 1;
@@ -156,15 +220,24 @@ ScenarioSet makeSet() {
     unionUnit.movePoints = 5;
     unionUnit.unitTypeId = 9001;
     unionUnit.orgNodeId = unionOrg.id;
+    unionUnit.weaponId = 501;
+    unionUnit.origMen = 100;
+    unionUnit.men = 100;  // living strength -- see confed.men's own citation
+    unionUnit.u7 = 82;
+    unionUnit.u8 = 85;
 
     set.roster = resolveTestRoster({confed, unionUnit}, {confedOrg, unionOrg});
+    // Kept for ScenarioSet parity with the real loader (game_set.cpp's
+    // loadScenarioSet does the same) -- nothing in the battle-render path
+    // reads set.placement post-Task-6 (MapRenderer/BattleScreen read
+    // BattleState::unitsAt instead); still exercised directly by
+    // roster_resolve_test.cpp.
     set.placement = buildPlacement(set.roster.units);
     return set;
 }
 
 BattleModel makeTestModel(int side = 0, bool night = false) {
-    BattleModel m;
-    m.set = makeSet();
+    BattleModel m(makeSet());
     m.playerSide = side;
     m.night = night;
     return m;
@@ -172,18 +245,21 @@ BattleModel makeTestModel(int side = 0, bool night = false) {
 
 // makeSet() plus a second Confederate unit sharing the first one's hex (505)
 // -- a 2-stack for Task 12's cycling test. Roster order is [confed0, union,
-// confed2], so Placement::unitsAt(5,5) == {0, 2} (buildPlacement walks the
-// roster in index order).
+// confed2], so state.unitsAt(505) == {0, 2} (buildBattleState walks the
+// roster in index order, same as buildPlacement). The full roster is
+// assembled BEFORE constructing BattleModel -- Task 6's constructor builds
+// `state` from whatever `set` it's handed, so a caller that still needs to
+// hand-edit the roster (this fixture) must finish that first.
 BattleModel makeStackedTestModel(int side = 0) {
-    BattleModel m;
-    m.set = makeSet();
+    ScenarioSet set = makeSet();
     UnitRecord confed2;
     confed2.id = 3;
     confed2.side = 0;
     confed2.hexId = 505;
     confed2.arrivalTurn = 0;
-    m.set.roster.units.push_back(confed2);
-    m.set.placement = buildPlacement(m.set.roster.units);
+    set.roster.units.push_back(confed2);
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
     m.playerSide = side;
     return m;
 }
@@ -371,6 +447,370 @@ TEST_CASE("Task 12: repeat right-click on a stacked hex cycles occupants") {
     CHECK(*s.model().selectedUnit == 0);   // and wraps back to the first
 }
 
+TEST_CASE("Stage 6 BUG 3b: left-click on an OUT-OF-RANGE friendly unit is INERT -- no "
+          "move, no attack-rejection, no selection change (right-click is the select gesture)",
+          "[battle_screen]") {
+    // Two Confederates at DISTINCT hexes (505 and 507) plus the Union unit. The
+    // owner's report: with unit A selected, left-clicking own unit B misfired --
+    // it fell through to a MOVE onto B and surfaced a "too far"/"can't attack"
+    // rejection. The rule: left-click on a friendly unit you CAN'T legally reach
+    // does NOTHING (pass 4 refined this: a friendly unit you CAN reach is a
+    // legal stack move -- see the "legal stack" test below; here A's MP is set
+    // to 1 so the 2-hex-distant B, cost 2, is out of A's move range and the
+    // click stays legitimately inert).
+    ScenarioSet set = makeBareMap();
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord confedA;
+    confedA.id = 1;
+    confedA.side = 0;
+    confedA.hexId = 505;  // col 5, row 5
+    confedA.arrivalTurn = 0;
+    confedA.movePoints = 1;  // only 1 MP -> B (507, 2 hexes / cost 2 away) is out of range
+    confedA.unitTypeId = 9001;
+    confedA.orgNodeId = confedOrg.id;
+    confedA.men = 100;
+    UnitRecord confedB = confedA;
+    confedB.id = 3;
+    confedB.hexId = 507;  // col 5, row 7 -- a SEPARATE friendly unit
+    UnitRecord unionUnit;
+    unionUnit.id = 2;
+    unionUnit.side = 1;
+    unionUnit.hexId = 1010;
+    unionUnit.arrivalTurn = 0;
+    unionUnit.movePoints = 5;
+    unionUnit.unitTypeId = 9001;
+    unionUnit.orgNodeId = unionOrg.id;
+    unionUnit.men = 100;
+
+    // Roster order [A, union, B] -> B is state index 2.
+    set.roster = resolveTestRoster({confedA, unionUnit, confedB}, {confedOrg, unionOrg});
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
+    m.playerSide = 0;
+
+    Harness h;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal; auto-select A (index 0)
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.model().state.units[0].hexId == 505);
+    REQUIRE(s.model().state.units[2].hexId == 507);
+    REQUIRE(s.hud().messageText() == "");  // no stale hint before the click below
+
+    // Left-click B's hex: inert.
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 7);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+
+    CHECK(*s.model().selectedUnit == 0);            // selection UNCHANGED (still A)
+    CHECK(s.model().state.units[0].hexId == 505);   // A did NOT move
+    CHECK(s.model().state.units[0].mp == 1);        // A's MP unspent
+    CHECK(s.undoEmpty());                            // no move order was issued
+    CHECK(s.hud().messageText() == "");             // no attack/move rejection message
+}
+
+TEST_CASE("Stage 6 pass 4: left-click onto an in-range friendly unit MOVES onto it "
+          "(a legal 2-unit stack), not inert", "[battle_screen]") {
+    // Owner's pass-4 rule: with a unit selected, left-clicking a hex occupied by
+    // ONLY a friendly unit should MOVE the selection onto it when that hex is a
+    // legal move destination -- a legal 2-unit stack (orders.md §3's pinned
+    // "cap 2" stacking gate, class-agnostic). The pass-3 fix that made ALL
+    // friendly-occupied hexes inert was too blunt; this proves the stack move
+    // works again. Same fixture as the OUT-OF-RANGE test above, but A keeps a
+    // full 5 MP so the 2-hex-distant B (cost 2) is reachable.
+    ScenarioSet set = makeBareMap();
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord confedA;
+    confedA.id = 1;
+    confedA.side = 0;
+    confedA.hexId = 505;  // col 5, row 5
+    confedA.arrivalTurn = 0;
+    confedA.movePoints = 5;  // enough to reach B at 507 (cost 2)
+    confedA.unitTypeId = 9001;
+    confedA.orgNodeId = confedOrg.id;
+    confedA.men = 100;
+    UnitRecord confedB = confedA;
+    confedB.id = 3;
+    confedB.hexId = 507;  // col 5, row 7 -- a SEPARATE friendly unit (ONE occupant)
+    UnitRecord unionUnit;
+    unionUnit.id = 2;
+    unionUnit.side = 1;
+    unionUnit.hexId = 1010;
+    unionUnit.arrivalTurn = 0;
+    unionUnit.movePoints = 5;
+    unionUnit.unitTypeId = 9001;
+    unionUnit.orgNodeId = unionOrg.id;
+    unionUnit.men = 100;
+
+    // Roster order [A, union, B] -> B is state index 2.
+    set.roster = resolveTestRoster({confedA, unionUnit, confedB}, {confedOrg, unionOrg});
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
+    m.playerSide = 0;
+
+    Harness h;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal; auto-select A (index 0)
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.model().state.units[0].hexId == 505);
+    REQUIRE(s.model().state.units[2].hexId == 507);
+
+    // Left-click B's hex: A moves onto it, forming a legal 2-unit stack.
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 7);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+
+    CHECK(s.model().state.units[0].hexId == 507);         // A moved onto B's hex
+    CHECK(s.model().state.units[2].hexId == 507);         // B still there
+    CHECK(s.model().state.unitsAt(507).size() == 2);      // a legal 2-unit stack
+    CHECK(*s.model().selectedUnit == 0);                  // selection unchanged (still A)
+    CHECK_FALSE(s.undoEmpty());                            // a move order WAS issued (undoable)
+}
+
+TEST_CASE("Stage 6 BUG 3b: left-click on the selected unit's own hex is inert "
+          "(does not move-onto-self, does not reject)", "[battle_screen]") {
+    Harness h;
+    BattleScreen s(makeStackedTestModel());  // units 0 and 2 both at hex 505
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.hud().messageText() == "");
+
+    // Left-click the selected unit's own (stacked, friendly) hex: inert.
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 5);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+
+    CHECK(*s.model().selectedUnit == 0);           // no cycle, no change (right-click cycles)
+    CHECK(s.model().state.units[0].hexId == 505);  // nothing moved
+    CHECK(s.undoEmpty());
+    CHECK(s.hud().messageText() == "");            // no rejection message
+}
+
+TEST_CASE("Stage 6 pass 4: attackable-shading reflects MOVE-AND-ATTACK reachability, "
+          "not just current-position reach", "[battle_screen]") {
+    // Owner's rule (item 5): an enemy is UNSHADED iff the selected unit can
+    // move-to-and-attack it THIS TURN. A melee unit at 505 with a full 5 MP:
+    //   - E at 507 (2 hexes away) is NOT attackable from 505, but the unit can
+    //     step to 506 (adjacent to 507) and attack -> UNSHADED.
+    //   - G at 504 (adjacent) is attackable from the current hex -> UNSHADED.
+    //   - F at 520 (15 hexes away) is beyond move+reach -> SHADED.
+    // Then, after the unit has fired, NOTHING is attackable from anywhere ->
+    // all enemies SHADED.
+    ScenarioSet set = makeBareMap();
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord confedA;
+    confedA.id = 1;
+    confedA.side = 0;
+    confedA.hexId = 505;  // col 5, row 5
+    confedA.arrivalTurn = 0;
+    confedA.movePoints = 5;
+    confedA.unitTypeId = 9001;
+    confedA.orgNodeId = confedOrg.id;
+    confedA.weaponId = 501;  // no "Range" column in kWeaponText -> Range 0 (melee)
+    confedA.men = 100;
+
+    auto unionAt = [&](int id, int hexId) {
+        UnitRecord u;
+        u.id = id;
+        u.side = 1;
+        u.hexId = hexId;
+        u.arrivalTurn = 0;
+        u.movePoints = 5;
+        u.unitTypeId = 9001;
+        u.orgNodeId = unionOrg.id;
+        u.weaponId = 501;
+        u.men = 100;
+        return u;
+    };
+    const UnitRecord enemyE = unionAt(2, 507);   // 2 hexes -- move-and-attack reachable
+    const UnitRecord enemyG = unionAt(3, 504);   // adjacent -- current-position reachable
+    const UnitRecord enemyF = unionAt(4, 520);   // 15 hexes -- out of move+reach
+
+    set.roster = resolveTestRoster({confedA, enemyE, enemyG, enemyF}, {confedOrg, unionOrg});
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
+    m.playerSide = 0;
+
+    Harness h;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal
+
+    // The synthetic roster doesn't author a raw supply field (defaults 0);
+    // canAttackHex's supply gate would empty the set. Author it, then re-select
+    // A (which recomputes the shading with the new supply).
+    s.modelForTest().state.units[0].supply = 8;
+    REQUIRE(s.devSelectHex(505));  // selects A (index 0) and recomputes shading
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    const std::unordered_set<int>* atk = s.devAttackRangePtr();
+    REQUIRE(atk != nullptr);
+    CHECK(atk->count(507) == 1);  // E: reachable by move-and-attack -> UNSHADED
+    CHECK(atk->count(504) == 1);  // G: adjacent -> UNSHADED
+    CHECK(atk->count(520) == 0);  // F: too far -> SHADED
+
+    // Once the unit has fired it can't attack from anywhere: the whole set empties.
+    s.modelForTest().state.units[0].fired = true;
+    REQUIRE(s.devSelectHex(505));
+    const std::unordered_set<int>* atk2 = s.devAttackRangePtr();
+    REQUIRE(atk2 != nullptr);
+    CHECK(atk2->empty());  // fired -> every enemy SHADED
+}
+
+// Shared fixture for the move-and-attack (pass 5 item 2) cases: Confed A at 505
+// (melee, class-4 infantry that CAN reform), enemy E two hexes away at 507 --
+// out of current reach, but reachable by stepping to 506 (adjacent to 507) and
+// attacking. `moveP` sets A's MP so a caller can make the reform affordable or
+// not.
+static ScenarioSet makeMoveAndAttackSet(int moveP) {
+    ScenarioSet set = makeBareMap();
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord confedA;
+    confedA.id = 1;
+    confedA.side = 0;
+    confedA.hexId = 505;  // col 5, row 5
+    confedA.arrivalTurn = 0;
+    confedA.movePoints = moveP;
+    confedA.unitTypeId = 9001;
+    confedA.orgNodeId = confedOrg.id;
+    confedA.weaponId = 501;  // no "Range" column -> Range 0 (melee)
+    confedA.men = 100;
+    confedA.origMen = 100;
+
+    UnitRecord enemyE;
+    enemyE.id = 2;
+    enemyE.side = 1;
+    enemyE.hexId = 507;  // 2 hexes from A -- move-and-attack reachable via 506
+    enemyE.arrivalTurn = 0;
+    enemyE.movePoints = 5;
+    enemyE.unitTypeId = 9001;
+    enemyE.orgNodeId = unionOrg.id;
+    enemyE.weaponId = 501;
+    enemyE.men = 100;
+    enemyE.origMen = 100;
+
+    set.roster = resolveTestRoster({confedA, enemyE}, {confedOrg, unionOrg});
+    set.placement = buildPlacement(set.roster.units);
+    return set;
+}
+
+TEST_CASE("Stage 6 pass 5 item 2: attack-clicking a DISTANT reachable enemy moves the unit "
+          "adjacent and attacks in one click (move-and-attack)", "[battle_screen]") {
+    Harness h;
+    BattleScreen s(BattleModel(makeMoveAndAttackSet(/*moveP=*/5)));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
+    s.modelForTest().state.units[0].supply = 8;        // canAttackHex's supply gate
+    REQUIRE(s.devSelectHex(505));                       // select A, recompute shading
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.model().state.units[0].hexId == 505);
+    REQUIRE(s.model().state.units[1].men == 100);
+
+    // Left-click enemy E's distant hex (507 = col 5, row 7).
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 7);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+
+    // The unit walked to the approach hex (506, adjacent to 507), reformed, and
+    // fought -- all in the one click.
+    CHECK(s.model().state.units[0].hexId == 506);            // moved adjacent to the target
+    CHECK(s.model().state.units[1].men < 100);               // and the attack landed
+    CHECK(s.model().state.units[0].fired);                   // the attack marked fired
+    CHECK(s.model().state.units[0].mp == 0);                 // attacking ends the turn (item 3)
+    CHECK(s.moveAnimating());                                // the walk animation was started (item 2 step 3)
+    CHECK(s.turnModalOpen());                                // presentAttackResult's own result modal
+}
+
+TEST_CASE("Stage 6 pass 5 item 2: a move-and-attack whose reform is UNAFFORDABLE rejects with "
+          "NO state change (the whole gesture rolls back)", "[battle_screen]") {
+    // A has just 2 MP: enough to step to the approach hex 506 (Move=1) but NOT
+    // enough left for the Form=3 reform the attack then needs -- so 00416c10's
+    // move+form+attack budget doesn't fit and the click must be a no-op. The port
+    // commits the move then rolls it back on the unaffordable attack.
+    Harness h;
+    BattleScreen s(BattleModel(makeMoveAndAttackSet(/*moveP=*/2)));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.modelForTest().state.units[0].supply = 8;
+    s.modelForTest().state.units[0].dugIn = true;  // entrenched, so the rollback must restore dug-in
+    REQUIRE(s.devSelectHex(505));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 7);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+
+    // Everything is exactly as it was before the click.
+    CHECK(s.model().state.units[0].hexId == 505);            // did NOT move
+    CHECK(s.model().state.units[0].mp == 2);                 // MP unspent
+    CHECK(s.model().state.units[0].formation == 0);          // did NOT reform
+    CHECK_FALSE(s.model().state.units[0].fired);             // did NOT fire
+    CHECK(s.model().state.units[0].dugIn);                   // dug-in restored -- the move's clear was rolled back
+    CHECK(s.model().state.units[1].men == 100);              // the enemy is untouched
+    CHECK_FALSE(s.moveAnimating());                          // the aborted walk animation was cleared
+    CHECK(s.turnModalOpen());                                // the "no chance..." rejection modal shows
+}
+
+TEST_CASE("Stage 6 pass 5 item 2: attack-clicking an ALREADY-adjacent enemy does NOT move the unit "
+          "(direct attack, no move-and-attack)", "[battle_screen]") {
+    // Same fixture but the enemy starts adjacent (506): the current hex is already
+    // a firing position, so the move-and-attack branch must NOT engage.
+    ScenarioSet set = makeMoveAndAttackSet(/*moveP=*/5);
+    set.roster.units[1].hexId = 506;  // adjacent to A at 505
+    set.placement = buildPlacement(set.roster.units);
+    Harness h;
+    BattleScreen s(BattleModel(std::move(set)));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.modelForTest().state.units[0].supply = 8;
+    REQUIRE(s.devSelectHex(505));
+
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);  // 506 = col 5, row 6
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+
+    CHECK(s.model().state.units[0].hexId == 505);   // never moved -- attacked in place
+    CHECK_FALSE(s.moveAnimating());                 // no walk animation for a direct attack
+    CHECK(s.model().state.units[1].men < 100);      // the attack still landed
+    CHECK(s.model().state.units[0].fired);
+}
+
 TEST_CASE("Task 12: right-click on an empty hex does not clear the selection") {
     Harness h;
     BattleScreen s(makeTestModel());
@@ -382,7 +822,16 @@ TEST_CASE("Task 12: right-click on an empty hex does not clear the selection") {
     CHECK(*s.model().selectedUnit == 0);   // unchanged, not cleared
 }
 
-TEST_CASE("Task 12: left-click on the map does nothing") {
+TEST_CASE("Task 12/Stage 6 Task 8/10: left-click on an out-of-range ENEMY hex attempts an "
+         "attack and gets rejected -- selection/position unchanged, rejection hint + modal shown") {
+    // Superseded framing: Task 12 originally found left-click fully inert
+    // (movement hadn't landed); Task 8 wired movement but left enemy hexes
+    // inert pending Task 10's own gesture. Task 10 Commit D wires the real
+    // attack attempt -- makeTestModel()'s own confed unit carries no raw
+    // supply field (defaults to 0, canAttackHex's own FIRST gate), so this
+    // click is a REAL attack attempt rejected on supply -- the outcome (no
+    // move, no selection change) looks the same as the old "inert" framing,
+    // but for a different, now-real reason, with real rejection feedback.
     Harness h;
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
@@ -391,7 +840,289 @@ TEST_CASE("Task 12: left-click on the map does nothing") {
 
     const ScreenXY sxy = hexToScreen(*s.camera(), 10, 10);
     s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));  // left click, the enemy hex
-    CHECK(*s.model().selectedUnit == 0);   // unchanged -- left-click is Stage 6's order gesture
+    CHECK(*s.model().selectedUnit == 0);       // selection unchanged
+    CHECK(s.model().state.units[0].hexId == 505);  // and the unit never moved
+    CHECK(s.hud().messageText() == "Out of supply");
+    CHECK(s.turnModalOpen());  // presentAttackResult's own rejection modal
+}
+
+TEST_CASE("Stage 6 Task 10 Commit D: a legal attack on an adjacent enemy reduces its strength, "
+         "marks fired, clears undo, and opens the result modal") {
+    Harness h;
+    ScenarioSet set = makeSet();
+    // Move the Union defender adjacent to the Confederate attacker (505 =
+    // col5,row5) so the attack is actually in range -- (5,6) is one of
+    // hexNeighbors(5,5)'s own entries (col odd->even parity per movement.cpp's
+    // own table).
+    set.roster.units[1].hexId = 506;
+    // makeSet()'s own UnitRecords never set `.men` (only `.origMen`) --
+    // BattleUnit::men would default to 0, making the defender already
+    // "dead" before the attack even runs (resolveAttack's own per-defender
+    // loop skips men<=0 occupants). Stamped explicitly here rather than
+    // relying on the shared fixture's own incomplete construction.
+    set.roster.units[0].men = 100;
+    set.roster.units[1].men = 100;
+    // makeSet()'s own units carry no `raw` field-14 supply value (its own
+    // buildBattleState mapping defaults BattleUnit::supply to 0 when
+    // `raw` is empty) -- canAttackHex's own supply gate would reject the
+    // attack below with a fully-defaulted attacker, so this fixture stamps
+    // a nonzero supply the same way rules_test::makeRawStats does.
+    std::vector<std::string> raw(35, "0");
+    raw[14] = "8";
+    set.roster.units[0].raw = raw;
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
+    m.playerSide = 0;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.model().state.units[1].men == s.model().state.units[1].origMen);
+    REQUIRE(s.undoEmpty());
+
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));  // left click, the adjacent enemy hex
+
+    CHECK(s.model().state.units[1].men < s.model().state.units[1].origMen);  // defender took casualties
+    CHECK(s.model().state.units[0].fired);
+    CHECK(s.undoEmpty());  // attacks clear undo (was already empty; stays empty, not re-populated)
+    CHECK(s.turnModalOpen());  // presentAttackResult's own result modal (or retreat-notice first)
+}
+
+TEST_CASE("Stage 6 combat-result modal is two-column with BOTH sides' casualties and a small "
+          "firepower delta, not the saturated raw total (bug fix)") {
+    // Before the fix the modal was single-column and printed result.firePower
+    // -- attackFirePowerTotal's CLAMPED internal TOTAL (0x26ac=9900, saturating
+    // for big units) -- and never showed the attacker's own casualties. This
+    // asserts the new two-column layout: an "Attacker"/"Defender" header, BOTH
+    // per-side casualty counts present, and the Firepower row a small signed
+    // delta (never the 9900 saturation).
+    // Distinct values per cell (no two share a token) so each assertion below
+    // isolates ONE cell -- in particular supplyCost=2 keeps the Supply row's
+    // "-2" from colliding with the Firepower deltas or anything else.
+    AttackResult result;
+    result.ok = true;
+    result.attackerFirePowerDelta = -1;  // small own-fire-estimate deltas (oracle-shaped)
+    result.defenderFirePowerDelta = -3;
+    result.attackerCasualties = 37;
+    result.defenderCasualties = 26;
+    result.supplyCost = 2;
+
+    const std::string msg = BattleScreen::formatAttackResultModal(result);
+
+    // Pull one row (the "\n"-delimited line whose label matches) so assertions
+    // can check WHERE within it a value sits, not just that it exists somewhere.
+    auto lineWith = [&](const std::string& label) -> std::string {
+        size_t start = 0;
+        while (start <= msg.size()) {
+            const size_t nl = msg.find('\n', start);
+            const std::string line = msg.substr(start, nl == std::string::npos ? std::string::npos : nl - start);
+            if (line.find(label) != std::string::npos) return line;
+            if (nl == std::string::npos) break;
+            start = nl + 1;
+        }
+        return {};
+    };
+
+    // Two columns, both headers present, attacker column LEFT of defender.
+    const std::string header = lineWith("Attacker");
+    REQUIRE(header.find("Attacker") != std::string::npos);
+    REQUIRE(header.find("Defender") != std::string::npos);
+    CHECK(header.find("Attacker") < header.find("Defender"));
+
+    // The canonical four rows are present.
+    CHECK(!lineWith("Firepower").empty());
+    CHECK(!lineWith("Casualties").empty());
+    CHECK(!lineWith("Morale/VPs").empty());
+    CHECK(!lineWith("Supply").empty());
+
+    // Casualties: BOTH sides shown (old modal showed only the defender's), and
+    // POSITIONAL -- attacker 37 sits left of defender 26. A column swap
+    // (37<->26) reorders them and fails here.
+    const std::string casRow = lineWith("Casualties");
+    REQUIRE(casRow.find("37") != std::string::npos);
+    REQUIRE(casRow.find("26") != std::string::npos);
+    CHECK(casRow.find("37") < casRow.find("26"));
+
+    // Firepower: small signed deltas, NOT the saturated raw total, and again
+    // positional -- attacker -1 left of defender -3 (a swap fails here too).
+    const std::string fpRow = lineWith("Firepower");
+    REQUIRE(fpRow.find("-1") != std::string::npos);
+    REQUIRE(fpRow.find("-3") != std::string::npos);
+    CHECK(fpRow.find("-1") < fpRow.find("-3"));
+    CHECK(msg.find("9900") == std::string::npos);
+
+    // Supply: attacker's per-attack ammo cost as a negative delta, isolated to
+    // its own row (supplyCost=2 -> "-2", distinct from every other cell).
+    const std::string supplyRow = lineWith("Supply");
+    CHECK(supplyRow.find("-2") != std::string::npos);
+}
+
+TEST_CASE("Pass-4 item 3: buildAttackResultModal is an aligned ModalTable -- headers, four "
+          "rows whose cells mirror their AttackResult source, and a Leaders Killed footnote") {
+    // The table is the SINGLE SOURCE of the modal quantities (NoticeBox::setTable
+    // right-aligns each cell for real column alignment). Distinct values per cell
+    // so each assertion isolates one cell; a column swap or a mis-sourced cell
+    // fails a specific check.
+    AttackResult result;
+    result.ok = true;
+    result.attackerFirePowerDelta = -1;
+    result.defenderFirePowerDelta = -3;
+    result.attackerCasualties = 37;
+    result.defenderCasualties = 26;
+    result.supplyCost = 2;
+    result.leadersCasualty = 1;
+
+    const ModalTable t = BattleScreen::buildAttackResultModal(result);
+
+    // Two headers, attacker column first.
+    REQUIRE(t.headers.size() == 2);
+    CHECK(t.headers[0] == "Attacker");
+    CHECK(t.headers[1] == "Defender");
+
+    // Four canonical rows, each cell right-sourced and positional.
+    REQUIRE(t.rows.size() == 4);
+    auto rowByLabel = [&](const std::string& label) -> const ModalTable::Row& {
+        for (const auto& r : t.rows)
+            if (r.label == label) return r;
+        FAIL("missing row: " << label);
+        return t.rows[0];
+    };
+    const ModalTable::Row& fp = rowByLabel("Firepower");
+    REQUIRE(fp.cells.size() == 2);
+    CHECK(fp.cells[0] == "-1");  // attacker source
+    CHECK(fp.cells[1] == "-3");  // defender source
+    const ModalTable::Row& cas = rowByLabel("Casualties");
+    CHECK(cas.cells[0] == "37");
+    CHECK(cas.cells[1] == "26");
+    const ModalTable::Row& supply = rowByLabel("Supply");
+    CHECK(supply.cells[0] == "-2");  // attacker ammo cost, negated
+    CHECK(supply.cells[1] == "0");   // defender supply delta is a documented port gap (unsigned 0)
+    CHECK(!rowByLabel("Morale/VPs").cells.empty());
+
+    // The Leaders Killed footnote appears (below a blank line at render) iff a
+    // leader casualty occurred.
+    REQUIRE(t.footnotes.size() == 1);
+    CHECK(t.footnotes[0] == "Leaders Killed 1");
+
+    AttackResult noLeader = result;
+    noLeader.leadersCasualty = 0;
+    CHECK(BattleScreen::buildAttackResultModal(noLeader).footnotes.empty());
+}
+
+TEST_CASE("Pass-4 item 4: a leader-replacing attack queues the side-specific mortal-wound modal "
+          "BEFORE the result table; no leader event queues no such modal") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    const std::string kDefenderModal =
+        "The defending general received mortal wound, and has been replaced by his second-in-command.";
+    const std::string kAttackerModal =
+        "The attacking general fell to a lucky shot, and was replaced by his aide.";
+
+    // DEFENDER's leader replaced (forward round) -> string_1 entry 14, shown
+    // first, THEN the result table.
+    AttackResult defResult;
+    defResult.ok = true;
+    defResult.defenderCasualties = 10;
+    defResult.leadersCasualty = 1;
+    defResult.leadersReplaced = 1;
+    defResult.defenderLeaderReplaced = true;
+    s.presentAttackResult(defResult);
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == kDefenderModal);  // leader modal opens first
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss it -> next modal
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == BattleScreen::formatAttackResultModal(defResult));  // then the result modal
+
+    // ATTACKER's leader replaced (return-fire round) -> string_1 entry 15.
+    AttackResult atkResult;
+    atkResult.ok = true;
+    atkResult.attackerCasualties = 8;
+    atkResult.leadersCasualty = 1;
+    atkResult.leadersReplaced = 1;
+    atkResult.attackerLeaderReplaced = true;
+    s.presentAttackResult(atkResult);
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == kAttackerModal);
+
+    // No leader event -> the result modal opens directly, no leader modal at all.
+    AttackResult plainResult;
+    plainResult.ok = true;
+    plainResult.defenderCasualties = 5;
+    s.presentAttackResult(plainResult);
+    REQUIRE(s.turnModalOpen());
+    const std::string opened = s.arrivalModalMessage();
+    CHECK(opened == BattleScreen::formatAttackResultModal(plainResult));
+    CHECK(opened.find("mortal wound") == std::string::npos);
+    CHECK(opened.find("lucky shot") == std::string::npos);
+}
+
+TEST_CASE("Stage 6 Task 8: left-click on a reachable empty hex moves the selected unit, "
+         "spends MP, enables undo, and shrinks the shading",
+         "[battle_screen]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.model().state.units[0].hexId == 505);  // col5,row5
+    REQUIRE(s.model().state.units[0].mp == 5);
+    REQUIRE(s.undoEmpty());
+
+    // (5,5) -> (5,6): one hex south, uniform move cost 1 (kTerrFxText).
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+
+    CHECK(s.model().state.units[0].hexId == 506);
+    CHECK(s.model().state.units[0].mp == 4);
+    CHECK_FALSE(s.undoEmpty());
+    CHECK(s.moveAnimating());  // the camera-pan animation started
+}
+
+TEST_CASE("Stage 6 Task 8: the undo button reverts the most recent move and greys itself out",
+         "[battle_screen]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+    REQUIRE(s.model().state.units[0].hexId == 506);
+    REQUIRE_FALSE(s.undoEmpty());
+    REQUIRE(s.hud().messageText() == "");  // sanity: no stale hint before the click below
+
+    const Rect undoRect = BattleHud::buttonRect(BattleHud::kUndoButtonIndex, s.hud().currentSide());
+    s.handleEvent(h.ctx, UiEvent::mouseDown(undoRect.x + 2, undoRect.y + 2));
+
+    CHECK(s.model().state.units[0].hexId == 505);
+    CHECK(s.model().state.units[0].mp == 5);
+    CHECK(s.undoEmpty());
+}
+
+TEST_CASE("Stage 6 Task 8: left-click on an unreachable hex sets a message-strip rejection, "
+         "does not move the unit",
+         "[battle_screen]") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    // (5,5) with mp=5, uniform cost 1/hex: (5,11) is 6 hex-steps south --
+    // out of MP budget on this uniform map (each south step is (col,row+1)
+    // regardless of column parity).
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 11);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+
+    CHECK(s.model().state.units[0].hexId == 505);  // never moved
+    CHECK(s.model().state.units[0].mp == 5);        // MP unspent
+    CHECK(s.undoEmpty());
+    CHECK_FALSE(s.hud().messageText().empty());  // a rejection hint was set
 }
 
 TEST_CASE("Task 12: message strip shows battlefield.md's verbatim map-hover hints") {
@@ -426,20 +1157,387 @@ TEST_CASE("Task 12: right-click over HUD chrome does not hit-test the map undern
     s.handleEvent(h.ctx, UiEvent::mouseDown(10, 400, /*right=*/true));
     CHECK(*s.model().selectedUnit == 0);
 
-    // Inside the floating minimap rect (also drawn over the map).
-    s.handleEvent(h.ctx, UiEvent::mouseDown(320, 60, /*right=*/true));
+    // Inside the floating minimap rect (also drawn over the map). The window
+    // now defaults to the lower-right corner, so this point sits inside it for
+    // the 30x30 test map (minimap {548,253,92,102}).
+    s.handleEvent(h.ctx, UiEvent::mouseDown(600, 300, /*right=*/true));
     CHECK(*s.model().selectedUnit == 0);
 }
 
-TEST_CASE("Union side sees the Union modal and selects the Union unit") {
+TEST_CASE("Stage 6 Task 7: picking Union at select no longer changes which side opens -- "
+         "Confederate always goes first, per orders.md's currentSide==0 pin") {
+    // Pre-Task-7, this test asserted the OPPOSITE (a real bug the plan's own
+    // "Stage 5 leftovers" list flagged: "turn modal always shows playerSide
+    // (must become current side)"): the opening modal/auto-select used to
+    // read model.playerSide directly, so picking Union would wrongly show
+    // "Union Commander..." and select the Union unit on turn 1, even though
+    // Confederate is always the first side to act
+    // (buildBattleState's own currentSide==0 default; orders.md §5a).
     Harness h;
-    BattleScreen s(makeTestModel(/*side=*/1));
+    BattleScreen s(makeTestModel(/*side=*/1));  // human picked Union
     s.enter(h.ctx);
 
-    CHECK(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 1 out of 2");
+    CHECK(s.turnModalMessage() == "Confederate Commander: Prepare to issue orders.\nTurn 1 out of 2");
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(s.model().selectedUnit.has_value());
-    CHECK(*s.model().selectedUnit == 1);  // the Union unit, index 1
+    CHECK(*s.model().selectedUnit == 0);  // the Confederate unit, index 0 -- not playerSide's pick
+}
+
+// --- Stage 6 Task 7: turn machinery wiring --------------------------------
+
+TEST_CASE("Task 7: Cmd/Ctrl-T ends the half -- modal, auto-select, and HUD strip all follow currentSide") {
+    Harness h;
+    BattleScreen s(makeTestModel(/*side=*/0));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss turn-1's Confederate modal
+    REQUIRE(*s.model().selectedUnit == 0);
+    CHECK(s.hud().currentSide() == 0);
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // the accelerator itself
+    // Stage 6 Task 8.5: end-turn opens the bulk-resupply modal FIRST
+    // (gameplay.md §6) -- confirm it (Full, the default) the same way a
+    // real player's Enter/OK would, before endHalf() itself runs.
+    REQUIRE(s.resupplyModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 1 out of 2");
+    CHECK(s.hud().currentSide() == 1);  // strip re-mirrors immediately, before dismiss
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the Union modal
+    REQUIRE_FALSE(s.turnModalOpen());
+    REQUIRE(s.model().selectedUnit.has_value());
+    CHECK(*s.model().selectedUnit == 1);  // auto-selects the Union unit
+}
+
+TEST_CASE("Task 7: the End This Turn button click ends the half the same way the accelerator does") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+
+    const Rect btn = BattleHud::buttonRect(BattleHud::kEndTurnButtonIndex, /*side=*/0);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+    REQUIRE(s.resupplyModalOpen());  // Stage 6 Task 8.5: bulk-resupply modal first
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 1 out of 2");
+}
+
+TEST_CASE("Task 7: a right-click on the end-turn button does nothing (only left-click fires it)") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+
+    const Rect btn = BattleHud::buttonRect(BattleHud::kEndTurnButtonIndex, /*side=*/0);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2, /*right=*/true));
+    CHECK_FALSE(s.turnModalOpen());
+}
+
+TEST_CASE("Task 7: the turn counter advances once per FULL turn (both halves), not per half") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK(s.turnModalMessage() == "Confederate Commander: Prepare to issue orders.\nTurn 1 out of 2");
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // Confederate ends -> Union begins
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm the bulk-resupply modal (Full, default)
+    CHECK(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 1 out of 2");
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // Union ends -> Confederate begins, turn++
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm the bulk-resupply modal
+    CHECK(s.turnModalMessage() == "Confederate Commander: Prepare to issue orders.\nTurn 2 out of 2");
+}
+
+TEST_CASE("Task 7: a due reinforcement arrives with a combined modal chained after the turn-start one") {
+    Harness h;
+    ScenarioSet set = makeBareMap();
+
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.name = "Union Reserve Corps";
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord confed;
+    confed.id = 1;
+    confed.side = 0;
+    confed.hexId = 505;  // col 5, row 5
+    confed.arrivalTurn = 0;
+    confed.movePoints = 5;
+    confed.unitTypeId = 9001;  // "Infantry"
+    confed.orgNodeId = confedOrg.id;
+    confed.men = 100;  // living -- else checkBattleEnd ends the battle first (Task 13)
+
+    UnitRecord reinforcement;
+    reinforcement.id = 2;
+    reinforcement.name = "Bee's Brigade";
+    reinforcement.side = 1;
+    reinforcement.hexId = 1010;  // col 10, row 10
+    reinforcement.arrivalTurn = 1;
+    reinforcement.movePoints = 5;
+    reinforcement.unitTypeId = 9002;  // "Cavalry"
+    reinforcement.orgNodeId = unionOrg.id;
+    reinforcement.men = 100;  // living: a pending reinforcement keeps side 1 in the battle (Task 13)
+
+    set.roster = resolveTestRoster({confed, reinforcement}, {confedOrg, unionOrg});
+    set.placement = buildPlacement(set.roster.units);
+
+    BattleModel m(std::move(set));
+    m.playerSide = 0;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    REQUIRE(s.model().state.pendingReinforcements.size() == 1);
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss turn-1's Confederate modal
+    REQUIRE_FALSE(s.turnModalOpen());  // no arrivals due on Confederate's own opening half
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // Confederate ends -> Union begins, turn stays 1
+    REQUIRE(s.resupplyModalOpen());  // Stage 6 Task 8.5: bulk-resupply modal first
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 1 out of 2");
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn-start modal
+    REQUIRE(s.turnModalOpen());                        // the combined arrival modal chains in
+    CHECK(s.arrivalModalMessage() == "Bee's Brigade (Union Reserve Corps), Cavalry has arrived.");
+    CHECK(*s.model().selectedUnit == 0);  // unchanged (still turn-1's Confederate pick) -- auto-select
+                                          // for the NEW (Union) side hasn't run yet, still mid-sequence
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the arrival modal too
+    REQUIRE_FALSE(s.turnModalOpen());
+    REQUIRE(s.model().state.pendingReinforcements.empty());
+    REQUIRE(s.model().selectedUnit.has_value());
+    CHECK(*s.model().selectedUnit == 1);  // auto-selects the newly-arrived Union unit
+}
+
+TEST_CASE("Task 7 round 3: a reinforcement due at the ENDING side's own half-end shows its "
+         "arrival modal BEFORE the handover modal") {
+    // orders.md §5c's round-3 REFUTED note: the ending side's own same-half
+    // retry pass (004c0070/ui.tsv:404) is genuinely modal-worthy, not
+    // silent. A Confederate reinforcement due turn 1 becomes eligible
+    // during CONFEDERATE'S OWN ending-side pass -- the very first 'T'
+    // press -- so its arrival modal must appear before Union's handover
+    // modal, not after.
+    Harness h;
+    ScenarioSet set = makeBareMap();
+
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.name = "Test Confederate Corps";
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord confed;
+    confed.id = 1;
+    confed.side = 0;
+    confed.hexId = 505;  // col 5, row 5
+    confed.arrivalTurn = 0;
+    confed.movePoints = 5;
+    confed.unitTypeId = 9001;  // "Infantry"
+    confed.orgNodeId = confedOrg.id;
+    confed.men = 100;  // living -- else checkBattleEnd ends the battle first (Task 13)
+
+    UnitRecord unionUnit;
+    unionUnit.id = 2;
+    unionUnit.side = 1;
+    unionUnit.hexId = 1010;  // col 10, row 10
+    unionUnit.arrivalTurn = 0;
+    unionUnit.movePoints = 5;
+    unionUnit.unitTypeId = 9001;
+    unionUnit.orgNodeId = unionOrg.id;
+    unionUnit.men = 100;  // living (Task 13)
+
+    UnitRecord reinforcement;
+    reinforcement.id = 3;
+    reinforcement.name = "Bee's Brigade";
+    reinforcement.side = 0;  // Confederate -- the ENDING side on the first 'T' press
+    reinforcement.hexId = 606;  // col 6, row 0 -- empty, distinct from the at-start units
+    reinforcement.arrivalTurn = 1;
+    reinforcement.movePoints = 5;
+    reinforcement.unitTypeId = 9002;  // "Cavalry"
+    reinforcement.orgNodeId = confedOrg.id;
+    reinforcement.men = 100;  // living (Task 13)
+
+    set.roster = resolveTestRoster({confed, unionUnit, reinforcement}, {confedOrg, unionOrg});
+    set.placement = buildPlacement(set.roster.units);
+
+    BattleModel m(std::move(set));
+    m.playerSide = 0;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    REQUIRE(s.model().state.pendingReinforcements.size() == 1);
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss turn-1's Confederate modal
+    REQUIRE_FALSE(s.turnModalOpen());
+    REQUIRE(*s.model().selectedUnit == 0);  // the at-start Confederate unit
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // Confederate's half ends
+    REQUIRE(s.resupplyModalOpen());  // Stage 6 Task 8.5: bulk-resupply modal first
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    // The ARRIVAL modal opens FIRST -- before the "Union Commander..."
+    // handover modal -- since it belongs to the side that just finished.
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == "Bee's Brigade (Test Confederate Corps), Cavalry has arrived.");
+    // The handover text is already cached even though it isn't the
+    // CURRENTLY showing modal yet (turnModalMessage()'s own "before AND
+    // after dismiss" contract).
+    CHECK(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 1 out of 2");
+    REQUIRE(s.model().state.pendingReinforcements.empty());  // placed already, engine-side
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the arrival modal
+    REQUIRE(s.turnModalOpen());                        // now the handover modal itself
+    CHECK(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 1 out of 2");
+    CHECK(*s.model().selectedUnit == 0);  // unchanged -- auto-select still hasn't run
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the handover modal
+    REQUIRE_FALSE(s.turnModalOpen());                  // no Union-side arrivals this half
+    REQUIRE(s.model().selectedUnit.has_value());
+    CHECK(*s.model().selectedUnit == 1);  // auto-selects the Union unit
+}
+
+// --- Stage 6 Task 8.5: formation/dig-in/rest button + hotkey wiring ------
+
+TEST_CASE("Task 8.5: the Change Formations button toggles the selected unit's formation") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.model().state.units[0].formation == 0);
+
+    const Rect btn = BattleHud::buttonRect(BattleHud::kFormationButtonIndex, /*side=*/0);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+    CHECK(s.model().state.units[0].formation == 1);
+    CHECK_FALSE(s.undoEmpty());  // formation toggle IS undoable (gameplay.md §5)
+}
+
+TEST_CASE("Task 8.5: the 'F' hotkey does the same thing as the formation button, case-insensitively") {
+    // Two fresh screens (not one screen pressed twice): the fixture's test
+    // unit only carries 5 MP and each toggle costs 3 (kTerrFxText's own
+    // Form=3), so a real SECOND toggle on the SAME unit legitimately gets
+    // rejected for insufficient MP (movement.h's own affordability gate,
+    // applyFormationToggle's citation) -- this test is about hotkey
+    // dispatch + case-insensitivity, not MP economy, so each case gets its
+    // own unit at full MP.
+    for (char c : {'F', 'f'}) {
+        Harness h;
+        BattleScreen s(makeTestModel());
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+        REQUIRE(s.model().state.units[0].formation == 0);
+
+        s.handleEvent(h.ctx, UiEvent::text(c));
+        CHECK(s.model().state.units[0].formation == 1);
+    }
+}
+
+TEST_CASE("Task 8.5: the Dig-in button sets dugIn, zeroes MP, and clears undo") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.setSupplyPoolForTest(0, 10000);
+
+    const Rect btn = BattleHud::buttonRect(BattleHud::kDigInButtonIndex, /*side=*/0);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+    CHECK(s.model().state.units[0].dugIn);
+    CHECK(s.model().state.units[0].mp == 0);
+    CHECK(s.undoEmpty());  // applyDigIn CLEARS undo, never pushes
+}
+
+TEST_CASE("Task 8.5: the 'R' hotkey opens the rest-and-resupply ladder modal") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.setSupplyPoolForTest(0, 10000);
+    CHECK_FALSE(s.resupplyModalOpen());
+
+    s.handleEvent(h.ctx, UiEvent::text('R'));
+    REQUIRE(s.resupplyModalOpen());
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm Full (the default)
+    CHECK_FALSE(s.resupplyModalOpen());
+    CHECK(s.model().state.units[0].mp == 0);  // rest zeroes MP
+    CHECK(s.undoEmpty());                     // applyRest CLEARS undo
+}
+
+TEST_CASE("Task 8.5: the Rest button opens the SAME modal the hotkey does, via a mouse click") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.setSupplyPoolForTest(0, 10000);
+
+    const Rect btn = BattleHud::buttonRect(BattleHud::kRestButtonIndex, /*side=*/0);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+    REQUIRE(s.resupplyModalOpen());
+    CHECK(s.resupplyModal()->selectedTier() == SupplyTier::kFull);  // default
+}
+
+TEST_CASE("Task 8.5: cancelling the rest modal (Escape) applies nothing") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.setSupplyPoolForTest(0, 10000);
+    const int mpBefore = s.model().state.units[0].mp;
+
+    s.handleEvent(h.ctx, UiEvent::text('R'));
+    REQUIRE(s.resupplyModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+    CHECK_FALSE(s.resupplyModalOpen());
+    CHECK(s.model().state.units[0].mp == mpBefore);  // unchanged -- no order applied
+}
+
+TEST_CASE("Task 8.5: end-turn's bulk-resupply modal actually debits the pool and resupplies "
+         "the unmoved unit before the handover") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.setSupplyPoolForTest(0, 10000);
+    REQUIRE(s.model().state.units[0].supply == 0);  // BattleUnit's default in this fixture
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    REQUIRE(s.resupplyModalOpen());
+    CHECK(s.resupplyModal()->selectedTier() == SupplyTier::kFull);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm Full
+
+    CHECK_FALSE(s.resupplyModalOpen());
+    CHECK(s.model().state.units[0].supply == 8);   // Full == weapon 501's own capacity
+    CHECK(s.model().state.supplyPool[0] < 10000);  // pool debited
+    REQUIRE(s.turnModalOpen());                    // finishEndTurn() still ran afterward
+}
+
+TEST_CASE("Task 8.5: cancelling the end-turn bulk modal (Escape) does NOT advance the turn") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK(s.hud().currentSide() == 0);
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    REQUIRE(s.resupplyModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+    CHECK_FALSE(s.resupplyModalOpen());
+    CHECK_FALSE(s.turnModalOpen());
+    CHECK(s.hud().currentSide() == 0);  // the half never advanced
 }
 
 // --- Task 13: auto-select by org/class priority, and camera centring -----
@@ -479,14 +1577,15 @@ TEST_CASE("Task 13: auto-select honors class priority over roster order", "[batt
     set.roster = resolveTestRoster({loPriority, hiPriority}, {org});
     set.placement = buildPlacement(set.roster.units);
 
-    BattleModel m;
-    m.set = std::move(set);
+    BattleModel m(std::move(set));
     m.playerSide = 0;
 
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(s.model().selectedUnit.has_value());
+    // Both units are placed (arrivalTurn 0), so state.units order matches
+    // roster order 1:1 here -- state index 1 == roster index 1.
     CHECK(*s.model().selectedUnit == 1);  // hiPriority: class 4 outranks roster order
 }
 
@@ -542,15 +1641,18 @@ TEST_CASE("Task 13: auto-select skips reinforcements, spent units, and units out
     set.roster = resolveTestRoster({reinforcement, spent, outsideOrg, eligible}, {org});
     set.placement = buildPlacement(set.roster.units);
 
-    BattleModel m;
-    m.set = std::move(set);
+    BattleModel m(std::move(set));
     m.playerSide = 0;
 
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(s.model().selectedUnit.has_value());
-    CHECK(*s.model().selectedUnit == 3);  // eligible, the only one clearing every gate
+    // eligible is roster index 3, the only candidate clearing every gate --
+    // but `reinforcement` (roster index 0, arrivalTurn 3) never enters
+    // state.units, so state index space is [spent=0, outsideOrg=1,
+    // eligible=2]; selectedUnit is a state.units index (Task 6).
+    CHECK(*s.model().selectedUnit == 2);
 }
 
 TEST_CASE("Task 13: enter() centres the camera on the auto-selected unit per FUN_004b7660",
@@ -596,17 +1698,50 @@ TEST_CASE("arrow keys scroll one hex step; camera clamps") {
     CHECK(s.camera()->scrollRow() == 0);
 }
 
-TEST_CASE("Escape returns to previousPhase") {
+TEST_CASE("Stage 6 BUG 3a: map-level Escape opens the abort-confirm (NOT "
+          "previousPhase); Yes routes to the main menu") {
     Harness h;
     RecordingScreenManager rec;
-    rec.cannedPrevious = GamePhase::ScenarioSelect;
+    rec.cannedPrevious = GamePhase::Briefing;  // the real previousPhase from Battle
     h.ctx.screens = &rec;
 
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal (it swallows Escape too)
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
-    CHECK(rec.lastRequested == GamePhase::ScenarioSelect);
+
+    // Escape must NOT drop into requestPhase(previousPhase()) -- from Battle that
+    // is Briefing, whose consumed one-shot handoff sends the factory to the grey
+    // BlankScreen fallback that then quits the app (BUG 3a; reproduced in
+    // screen_manager_test). It opens the SAME abort-confirm File->New uses.
+    REQUIRE(s.confirmModalOpen());
+    CHECK(s.confirmModal()->message() == "Do you wish to abort the game in progress?");
+    CHECK_FALSE(rec.lastRequested.has_value());  // no phase change until confirmed
+    CHECK_FALSE(h.ctx.quitRequested);
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
+    CHECK_FALSE(s.confirmModalOpen());
+    CHECK(rec.lastRequested == GamePhase::MainMenu);  // main menu, NOT Briefing/previousPhase
+    CHECK_FALSE(h.ctx.quitRequested);
+}
+
+TEST_CASE("Stage 6 BUG 3a: cancelling the map-Escape abort (No/Escape) resumes "
+          "the battle unchanged") {
+    Harness h;
+    RecordingScreenManager rec;
+    rec.cannedPrevious = GamePhase::Briefing;
+    h.ctx.screens = &rec;
+
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss opening modal
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // open abort-confirm
+    REQUIRE(s.confirmModalOpen());
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
+    CHECK_FALSE(s.confirmModalOpen());
+    CHECK_FALSE(rec.lastRequested.has_value());  // battle continues; no phase change
+    CHECK_FALSE(h.ctx.quitRequested);
 }
 
 TEST_CASE("Escape while the turn modal is open dismisses the modal, not the screen") {
@@ -702,8 +1837,7 @@ TEST_CASE("corpus: BULL1/Confederate auto-selects unit 1003 (Potomac Army) and c
     AppContext ctx;
     const GameDataPaths paths{root};
     ctx.paths = paths;
-    BattleModel m;
-    m.set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
     m.playerSide = 0;  // Confederate (scf.md "first_player" convention)
 
     BattleScreen s(std::move(m));
@@ -711,7 +1845,10 @@ TEST_CASE("corpus: BULL1/Confederate auto-selects unit 1003 (Potomac Army) and c
     s.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
 
     REQUIRE(s.model().selectedUnit.has_value());
-    const UnitRecord& selected = s.model().set.roster.units[size_t(*s.model().selectedUnit)];
+    // selectedUnit is a state.units index (Task 6); join back to the roster
+    // via BattleUnit::rosterIndex for the display fields this test checks.
+    const BattleUnit& selectedUnit = s.model().state.units[size_t(*s.model().selectedUnit)];
+    const UnitRecord& selected = s.model().set.roster.units[size_t(selectedUnit.rosterIndex)];
     CHECK(selected.id == 1003);          // "Potomac Army", Beauregard
     CHECK(selected.name == "Potomac Army");
 
@@ -752,6 +1889,278 @@ TEST_CASE("corpus: cursor is the sword over the map, the hand over the bottom "
     s.handleEvent(h.ctx, UiEvent::mouseMove(10, 400));  // inside BattleHud::bottomBarRect()
     CHECK(h.ctx.cursor->shape() == 0);  // kPlaceholderHandCursorFrame
 
-    s.handleEvent(h.ctx, UiEvent::mouseMove(320, 60));  // inside the floating minimap rect
-    CHECK(h.ctx.cursor->shape() == 0);
+    s.handleEvent(h.ctx, UiEvent::mouseMove(600, 300));  // inside the floating minimap rect
+    CHECK(h.ctx.cursor->shape() == 0);                   // now defaults lower-right ({548,253,92,102})
+}
+
+// --- Stage 6 Task 13: Command Tent + report overlay wiring -----------------
+
+TEST_CASE("Task 13: the Command Tent button opens the tent overlay") {
+    Harness h;
+    RecordingScreenManager mgr;
+    h.ctx.screens = &mgr;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss opening modal
+    CHECK_FALSE(s.overlayOpen());
+
+    const Rect btn = BattleHud::buttonRect(BattleHud::kTentButtonIndex, /*side=*/0);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+    CHECK(s.overlayOpen());
+    // The battle underneath is paused (its own events are swallowed) but not
+    // torn down -- no phase change was requested.
+    CHECK_FALSE(mgr.lastRequested.has_value());
+}
+
+TEST_CASE("Task 13: Escape out of the Command Tent returns to the battle") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    const Rect btn = BattleHud::buttonRect(BattleHud::kTentButtonIndex, /*side=*/0);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+    REQUIRE(s.overlayOpen());
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // tent "return to game"
+    CHECK_FALSE(s.overlayOpen());
+}
+
+TEST_CASE("Task 13: the tent's casualty and objectives hotspots swap the overlay in place") {
+    Harness h;
+    RecordingScreenManager mgr;
+    h.ctx.screens = &mgr;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    const Rect btn = BattleHud::buttonRect(BattleHud::kTentButtonIndex, /*side=*/0);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+    REQUIRE(s.overlayOpen());
+
+    // Click the tent's casualty-report hotspot -> the overlay stays open
+    // (swapped to the mid-battle report), no phase change, battle intact.
+    const Rect cas = CommandTentScreen::hotspotRect(TentHotspot::kCasualty);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(cas.x + cas.w / 2, cas.y + cas.h / 2));
+    CHECK(s.overlayOpen());
+    CHECK_FALSE(mgr.lastRequested.has_value());
+
+    // Dismiss the report -> back to the tent (still an overlay).
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK(s.overlayOpen());
+
+    // The objectives hotspot swaps to the reused briefing screen (a COPY of the
+    // model; no Battle handoff mid-battle) -- overlay stays open, battle intact.
+    const Rect obj = CommandTentScreen::hotspotRect(TentHotspot::kObjectives);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(obj.x + obj.w / 2, obj.y + obj.h / 2));
+    CHECK(s.overlayOpen());
+    CHECK_FALSE(mgr.lastRequested.has_value());
+}
+
+TEST_CASE("Task 13: reaching the turn limit routes to the endgame report, then the main menu") {
+    Harness h;
+    RecordingScreenManager mgr;
+    h.ctx.screens = &mgr;
+    BattleScreen s(makeTestModel());  // living units; Harness TURNTIME.TXT => 2 total turns
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss opening modal (turn 1, side 0)
+
+    // Drive full halves until the battle ends. Each end-turn shows the
+    // bulk-resupply modal first (confirm with Enter); a non-terminal half then
+    // shows the handover modal (dismiss with Enter). The terminal half (Union
+    // ending at turn 2 of 2) opens the endgame report overlay instead.
+    auto endNonTerminalHalf = [&] {
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::T));       // end turn -> bulk-resupply modal
+        REQUIRE(s.resupplyModalOpen());
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));   // confirm resupply -> finishEndTurn
+        REQUIRE_FALSE(s.overlayOpen());
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));   // dismiss the handover modal
+    };
+    endNonTerminalHalf();  // Conf turn1 -> Union turn1
+    endNonTerminalHalf();  // Union turn1 -> Conf turn2
+    endNonTerminalHalf();  // Conf turn2 -> Union turn2
+    REQUIRE(s.turnModalMessage() == "Union Commander: Prepare to issue orders.\nTurn 2 out of 2");
+
+    // Union ends at turn 2 of 2 -> the battle is over.
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    REQUIRE(s.resupplyModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm resupply -> checkBattleEnd -> over
+    REQUIRE(s.overlayOpen());          // endgame report is up
+    CHECK_FALSE(mgr.lastRequested.has_value());  // not routed yet -- two-stage dismissal
+
+    // Two clicks dismiss the endgame report (gameplay.md §11) -> main menu.
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK_FALSE(mgr.lastRequested.has_value());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK(mgr.lastRequested == GamePhase::MainMenu);
+}
+
+// --- Stage 6 Task 14: the battle menu bar ------------------------------------
+
+namespace {
+// A solid-ink menu font so BattleScreen::enter() lays the bar out (its hit-test
+// rects need real text metrics) -- the same synthetic-sheet trick the WoodStyle
+// test above uses.
+void installMenuFont(AppContext& ctx) {
+    IndexedImage sheet;
+    sheet.width = 640;
+    sheet.height = 32;
+    sheet.pixels.assign(size_t(sheet.width) * sheet.height, 1);
+    for (auto& c : sheet.palette) c = Color{200, 200, 200};
+    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(sheet, kMenuFontSpec));
+}
+
+UiEvent clickMenuButton() {
+    const Rect r = BattleHud::buttonRect(BattleHud::kMenuButtonIndex, /*side=*/0);
+    return UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2);
+}
+UiEvent clickHeaderOf(const MenuBar& bar, int col) {
+    const Rect r = bar.headerRect(col);
+    return UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2);
+}
+UiEvent clickEntryOf(const MenuBar& bar, int col, int entry) {
+    const Rect r = bar.entryRect(col, entry);
+    return UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2);
+}
+// The dropdown-entry index whose command matches `cmd` (the tree order is the
+// verbatim menu-102 layout, so New/Exit indices aren't fixed constants).
+int entryIndexOf(const MenuBar& bar, int col, int cmd) {
+    const auto& entries = bar.columns()[col].entries;
+    for (int i = 0; i < static_cast<int>(entries.size()); ++i)
+        if (entries[i].command == cmd) return i;
+    return -1;
+}
+}  // namespace
+
+TEST_CASE("Task 14: the HUD menu button toggles the bar and shifts map content") {
+    Harness h;
+    installMenuFont(h.ctx);
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss opening modal
+
+    REQUIRE(s.camera() != nullptr);
+    REQUIRE_FALSE(s.menuBar().barVisible());
+    const int yBefore = hexToScreen(*s.camera(), 0, 0).y;
+    CHECK(s.camera()->contentTopY() == 0);
+
+    // Click the "Toggle the Menu Bar" button -> bar visible, content shifted
+    // down by exactly the bar height (the first map row y moves down kHeight).
+    s.handleEvent(h.ctx, clickMenuButton());
+    CHECK(s.menuBar().barVisible());
+    CHECK(s.camera()->contentTopY() == MenuBar::kHeight);
+    CHECK(hexToScreen(*s.camera(), 0, 0).y - yBefore == MenuBar::kHeight);
+
+    // Toggle off -> content shifts back.
+    s.handleEvent(h.ctx, clickMenuButton());
+    CHECK_FALSE(s.menuBar().barVisible());
+    CHECK(s.camera()->contentTopY() == 0);
+    CHECK(hexToScreen(*s.camera(), 0, 0).y == yBefore);
+}
+
+TEST_CASE("Task 14: the menu bar opens the Command Tent directly") {
+    Harness h;
+    installMenuFont(h.ctx);
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.handleEvent(h.ctx, clickMenuButton());  // show the bar
+
+    // Officer's Reports (column 3) > Command Tent (entry 0).
+    s.handleEvent(h.ctx, clickHeaderOf(s.menuBar(), 3));
+    REQUIRE(s.menuBar().openColumn() == 3);
+    s.handleEvent(h.ctx, clickEntryOf(s.menuBar(), 3, 0));
+    CHECK(s.overlayOpen());
+    CHECK_FALSE(s.menuBar().menuOpen());  // dispatch closed the dropdown
+}
+
+// Opens the File menu and clicks the entry whose command is `cmd` (New or Exit),
+// leaving its confirm modal up. Shared by the three T15 abort-routing cases.
+namespace {
+void openAbortConfirm(BattleScreen& s, AppContext& ctx, int cmd) {
+    s.enter(ctx);
+    s.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // dismiss opening modal
+    s.handleEvent(ctx, clickMenuButton());           // show the bar
+    s.handleEvent(ctx, clickHeaderOf(s.menuBar(), 0));  // File (column 0)
+    const int entry = entryIndexOf(s.menuBar(), 0, cmd);
+    REQUIRE(entry >= 0);
+    s.handleEvent(ctx, clickEntryOf(s.menuBar(), 0, entry));
+    REQUIRE(s.confirmModalOpen());
+}
+}  // namespace
+
+TEST_CASE("Task 15: File>Exit confirm shows the verbatim abort string; Yes quits the app") {
+    Harness h;
+    installMenuFont(h.ctx);
+    RecordingScreenManager rec;
+    rec.cannedPrevious = GamePhase::ScenarioSelect;  // NOT where Exit should go
+    h.ctx.screens = &rec;
+    BattleScreen s(makeTestModel());
+    openAbortConfirm(s, h.ctx, menu_cmd::kExit);
+
+    // Oracle-pinned verbatim prompt (string id 214), same for New and Exit.
+    CHECK(s.confirmModal()->message() == "Do you wish to abort the game in progress?");
+    CHECK_FALSE(h.ctx.quitRequested);            // nothing happens until confirmed
+    CHECK_FALSE(rec.lastRequested.has_value());
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
+    CHECK_FALSE(s.confirmModalOpen());
+    CHECK(h.ctx.quitRequested);                  // Exit quits the whole application
+    // Mutation check: Exit no longer routes to previousPhase (the old bug).
+    CHECK_FALSE(rec.lastRequested.has_value());
+}
+
+TEST_CASE("Task 15: File>New confirm; Yes returns to the main menu (not previousPhase)") {
+    Harness h;
+    installMenuFont(h.ctx);
+    RecordingScreenManager rec;
+    rec.cannedPrevious = GamePhase::ScenarioSelect;  // previousPhase is NOT the target
+    h.ctx.screens = &rec;
+    BattleScreen s(makeTestModel());
+    openAbortConfirm(s, h.ctx, menu_cmd::kNew);
+
+    CHECK(s.confirmModal()->message() == "Do you wish to abort the game in progress?");
+    CHECK_FALSE(rec.lastRequested.has_value());
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
+    CHECK_FALSE(s.confirmModalOpen());
+    CHECK(rec.lastRequested == GamePhase::MainMenu);  // main menu, NOT ScenarioSelect
+    CHECK_FALSE(h.ctx.quitRequested);                 // New never quits the app
+}
+
+TEST_CASE("Task 15: No/Escape cancels the abort for both New and Exit") {
+    for (int cmd : {menu_cmd::kNew, menu_cmd::kExit}) {
+        Harness h;
+        installMenuFont(h.ctx);
+        RecordingScreenManager rec;
+        h.ctx.screens = &rec;
+        BattleScreen s(makeTestModel());
+        openAbortConfirm(s, h.ctx, cmd);
+
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
+        CHECK_FALSE(s.confirmModalOpen());
+        CHECK_FALSE(h.ctx.quitRequested);        // no quit
+        CHECK_FALSE(rec.lastRequested.has_value());  // no phase change
+    }
+}
+
+TEST_CASE("Task 14: the VP-locations menu item toggles the display flag and its tick") {
+    Harness h;
+    installMenuFont(h.ctx);
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    s.handleEvent(h.ctx, clickMenuButton());
+
+    // Default: shown/checked (battle_screen.h's showVpLocations_ citation).
+    REQUIRE(s.menuBar().checked(menu_cmd::kShowVpLocations));
+
+    // Display (column 2): find the "Show Victory Point Locations" row.
+    const std::vector<MenuEntry>& disp = s.menuBar().columns()[2].entries;
+    int vpRow = -1;
+    for (int i = 0; i < static_cast<int>(disp.size()); ++i)
+        if (disp[size_t(i)].command == menu_cmd::kShowVpLocations) vpRow = i;
+    REQUIRE(vpRow >= 0);
+
+    s.handleEvent(h.ctx, clickHeaderOf(s.menuBar(), 2));
+    s.handleEvent(h.ctx, clickEntryOf(s.menuBar(), 2, vpRow));
+    CHECK_FALSE(s.menuBar().checked(menu_cmd::kShowVpLocations));  // toggled off
 }

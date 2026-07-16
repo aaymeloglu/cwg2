@@ -28,4 +28,18 @@ bool turnScheduleIsNight(const GameDataPaths& paths, int scheduleIndex);
 // test in battle_screen_test.cpp.
 int battleTurnCount(const GameDataPaths& paths, const ScenarioInfo& info);
 
+// The TURNTIME.TXT row index active during battle turn `turn` (1-based,
+// rules/turn.h's BattleState::turn convention). g_TurnScheduleIndex starts
+// at info.firstTurn.hour (the ftime row — same value turn 1's own
+// turnScheduleIsNight call already uses, per battle_screen_test.cpp's
+// corpus test) and advances by ONE row, wrapping at the table's own row
+// count, every time the battle turn counter increments (re/notes/
+// orders.md §5a: "g_TurnScheduleIndex = (g_TurnScheduleIndex + 1) % 0x1d...
+// one statement after the turn-counter bump" — 0x1d==29 is TURNTIME.TXT's
+// shipped row count, not a constant this port hardcodes; this reads the
+// table's own loaded row count instead). Reused by TurnController::isNight
+// rather than duplicated there, per this file's own "REUSE for day/night —
+// do not duplicate" contract.
+int turnScheduleIndex(const GameDataPaths& paths, const ScenarioInfo& info, int turn);
+
 }  // namespace cwg2

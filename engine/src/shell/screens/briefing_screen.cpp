@@ -34,10 +34,32 @@ namespace {
 // art baked in -- those sprites come from an unpinned atlas, Task 13 flag).
 
 // Left wood panel: the scrollable .FTD text. Outer frame measured off
-// FULL_A.LBM {19,11,388,414}; kTextRect insets for the panel's own painted
-// double border and leaves the bottom-left corner (where the scroll button
-// sits, per the oracle) clear.
-constexpr Rect kTextRect{39, 27, 348, 375};
+// FULL_A.LBM {19,11,388,414}; the painted near-black inner border rule sits at
+// left x=61/63, right x=402/406 in the natively-rendered 640x480 frame
+// (column-luminance minima, re-measured this pass off the port's OWN briefing
+// render, not just the raw .LBM -- the earlier "right x=404" was ~2px off).
+//
+// kTextRect is now CODE-EXACT, not eyeballed: the original's briefing text
+// rectangle is the static RECT at DAT_004f2708 (read straight from Cwg2.exe's
+// .data): {left=67, top=35, right=383, bottom=400}. FUN_00449550 passes
+// &DAT_004f2708 to the word-wrap FUN_004d63b0, and FUN_00449340 derives the
+// visible-line count from its height ((bottom-top)/lineHeight) -- so right=383
+// is the literal wrap boundary and bottom-top=365 the visible field height.
+//
+// Width (w = 383-67 = 316): the KEY fix. The original text is LEFT-ALIGNED
+// inside this rect with a DELIBERATE wide right margin -- its wrap boundary
+// (x=383) stops ~19px short of the inner rule (402), NOT mirrored to the ~4px
+// left pad. The old w=332 wrapped to x=399 (hard against the rule), which read
+// as "text runs too close to / past the right rule" (owner playtest, 3x). The
+// margins are intentionally UNbalanced; matching the code rect reproduces it.
+//
+// Top (y=37, not the rect's 35): the rect top is the layout origin, but the
+// original's blitter adds ~2px glyph top-bearing, so the first line renders at
+// screen y=37 in the oracle (title-top 74/2) -- the port's drawText has no
+// such bearing, so y=37 is what matches the rendered oracle (owner: top is
+// good, keep it). h=365 is the code-exact field height (visibleLineCount is
+// h-relative), putting the visible bottom at 402 -- inside the y=418 interior.
+constexpr Rect kTextRect{67, 37, 316, 365};
 
 // Right wood panel: gold nameplate, two commander portraits + names, the
 // .OVW thumbnail, start button. Panel outer frame {429,11,192,414}.
@@ -74,12 +96,16 @@ constexpr Rect kNameBottomRect{450, 206, 150, 14};
 // in the meantime).
 constexpr Rect kOvwRect{452, 244, 148, 160};
 
-// Scroll (down-arrow) and start buttons. Measured off the oracle screenshot;
-// FULL_A.LBM has no button/arrow art of its own (Task 13 flag -- the port
-// draws a plain procedural triangle for the arrow rather than an unpinned
-// sprite).
+// Scroll (down-arrow) and start buttons. FULL_A.LBM has no button/arrow art
+// of its own (Task 13 flag -- the port draws a plain procedural triangle for
+// the arrow rather than an unpinned sprite, and synthesizes the start plate).
+// kStartRect re-measured on re/oracle/11-briefing-screen.png (exact 2x of the
+// frame: screen_x=(oracle_x+2)/2, screen_y=oracle_y/2 -- verified against both
+// panel widths and the top rule): the gold "start" plate spans screen
+// x=560..599, y=392..408. The old {561,420,46,18} put it 28px too low (on the
+// bottom rule) and 6px too wide (owner playtest, bug 3).
 constexpr Rect kScrollRect{35, 402, 28, 29};
-constexpr Rect kStartRect{561, 420, 46, 18};
+constexpr Rect kStartRect{560, 392, 40, 17};
 
 constexpr uint8_t kInkGold = 224;   // cream/gold body text (parchment::kInkLight kin)
 constexpr uint8_t kInkDark = 34;    // nameplate ink (parchment::kInkDark kin)
@@ -162,6 +188,10 @@ void BriefingScreen::enter(AppContext& ctx) {
         if (ctx.screens) ctx.screens->showNotice(ctx, e.what());
     }
 
+    // Resolve the start-button wood skin against whatever palette ended up
+    // installed (backdrop's on success, the caller's on the art-failure path).
+    startStyle_.resolve(ctx.palette.master());
+
     // Portraits, .FTD, and .OVW are each best-effort: a missing one just
     // means that element is skipped at render time, never a blocked screen
     // (BattleScreen::hudBackground_ precedent) -- a hand-edited scenario
@@ -218,6 +248,13 @@ void BriefingScreen::clampScroll(const AppContext& ctx) {
 }
 
 void BriefingScreen::start(AppContext& ctx) {
+    // Command Tent objectives-report reuse (Task 13): mid-battle this is a
+    // read-only view -- no pendingBattle handoff (that would rebuild the
+    // battle from this screen's model COPY), just return to the tent.
+    if (objectivesOnClose_) {
+        objectivesOnClose_(ctx);
+        return;
+    }
     if (started_) return;
     started_ = true;
     ctx.pendingBattle = std::make_unique<BattleModel>(std::move(model_));
@@ -227,6 +264,11 @@ void BriefingScreen::start(AppContext& ctx) {
 void BriefingScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     if (e.type == UiEvent::KeyDown) {
         if (e.keycode == UiKey::Escape) {
+            // Objectives-report reuse (Task 13): Escape returns to the tent.
+            if (objectivesOnClose_) {
+                objectivesOnClose_(ctx);
+                return;
+            }
             if (ctx.screens) ctx.screens->requestPhase(ctx.screens->previousPhase());  // = BACK
             return;
         }
@@ -328,9 +370,25 @@ void BriefingScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     parchment::drawCentered(fb, f, kNameBottomRect.x + kNameBottomRect.w / 2, kNameBottomRect.y,
                             model_.set.info.unionLeaderName, kInkGold);
 
-    // Start button label.
-    parchment::drawCentered(fb, f, kStartRect.x + kStartRect.w / 2, kStartRect.y + 2, "start",
-                            kInkDark);
+    // Start button: a gold-embossed plate (FULL_A.LBM bakes none -- Task 13
+    // flag; the original's is an unpinned UI sprite). The oracle
+    // (re/oracle/11-briefing-screen.png) shows a raised bevel wrapped in a
+    // bright-gold frame around a darker recessed interior -- unlike a plain
+    // wood button. We reuse WoodStyle's raised bevel for the body, then wrap it
+    // in WoodStyle's own bright warm-gold (its highlight_, exposed as
+    // selectedTextColor() -- no new palette literal), which is the salient
+    // feature that reads as "gold plate" vs the old bare bevel.
+    startStyle_.drawButtonFace(fb, kStartRect, /*pressed=*/false, /*focused=*/false,
+                               /*enabled=*/true);
+    const uint8_t goldTrim = startStyle_.selectedTextColor();
+    const Rect& b = kStartRect;
+    hLine(fb, b.x, b.y, b.w, goldTrim);
+    hLine(fb, b.x, b.y + b.h - 1, b.w, goldTrim);
+    vLine(fb, b.x, b.y, b.h, goldTrim);
+    vLine(fb, b.x + b.w - 1, b.y, b.h, goldTrim);
+    parchment::drawCentered(fb, f, kStartRect.x + kStartRect.w / 2,
+                            kStartRect.y + (kStartRect.h - f.height()) / 2, "start",
+                            startStyle_.textColor(true));
 }
 
 }  // namespace cwg2

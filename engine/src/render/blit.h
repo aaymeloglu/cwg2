@@ -16,6 +16,13 @@ void blitImage(IndexedFramebuffer& fb, const IndexedImage& src, int dstX, int ds
                bool colorKey0 = false);
 void blitImageRect(IndexedFramebuffer& fb, const IndexedImage& src, int srcX, int srcY,
                    int w, int h, int dstX, int dstY, bool colorKey0 = false);
+// Nearest-neighbour scaled blit of the whole src image into the dstW x dstH
+// destination rect at (dstX, dstY). Clips to the framebuffer; a non-positive
+// dst size (or empty source) is a no-op. dstW==src.width & dstH==src.height
+// reproduces blitImage exactly (1:1 sampling), so callers can route both the
+// scaled and native cases through this one path.
+void blitImageScaled(IndexedFramebuffer& fb, const IndexedImage& src, int dstX, int dstY,
+                     int dstW, int dstH, bool colorKey0 = false);
 void fillRect(IndexedFramebuffer& fb, int x, int y, int w, int h, uint8_t color);
 void drawFrame(IndexedFramebuffer& fb, int x, int y, int w, int h, uint8_t color);
 void hLine(IndexedFramebuffer& fb, int x, int y, int w, uint8_t color);

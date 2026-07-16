@@ -69,7 +69,8 @@ void RadioGroup::render(IndexedFramebuffer& fb, const WidgetStyle& style,
         style.drawRadio(fb, glyph, i == selected_);
         int tx = o.rect.x + kGlyph + kLabelGap;
         int ty = o.rect.y + (o.rect.h - font.height()) / 2;
-        font.drawText(fb, tx, ty, o.label, style.textColor(enabled));
+        const uint8_t ink = labelInk_ ? *labelInk_ : style.textColor(enabled);
+        font.drawText(fb, tx, ty, o.label, ink);
     }
 }
 

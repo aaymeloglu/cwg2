@@ -151,6 +151,25 @@ TEST_CASE("MapBitsSet::orgMarkerSelected — g_UnitOrgMarkerSelected") {
     REQUIRE(c->sheet->pixels[420 * 640 + 281] == 9);
 }
 
+TEST_CASE("MapBitsSet::moveRangeUnreachable — g_MoveRangeUnreachableTile") {
+    // re/export/decomp/00443dd0_render_LoadMapBits.c line 222:
+    // render_RegisterTileCell(&g_MoveRangeUnreachableTile, ..., 0,0x1a4,0x46,
+    // 0x3c,...) = rect (0,420,70,60) -> cellX 0, cellY 7. CODE-EXACT (Stage 6
+    // Task 8 research), not a candidate/guess -- see map_bits.h's own
+    // citation.
+    IndexedImage sheet = blankSheet();
+    sheet.pixels[420 * 640 + 1] = 5;  // inside the cell
+    MapBitsSet mb = MapBitsSet::forTest(std::move(sheet));
+
+    auto c = mb.moveRangeUnreachable();
+    REQUIRE(c.has_value());
+    REQUIRE(c->srcX == 0);
+    REQUIRE(c->srcY == 420);
+    REQUIRE(c->w == 70);
+    REQUIRE(c->h == 60);
+    REQUIRE(c->sheet->pixels[420 * 640 + 1] == 5);
+}
+
 TEST_CASE("MapBitsSet accessors yield nullopt with no sheet loaded") {
     MapBitsSet mb;  // default-constructed: sheet_ is null
     REQUIRE_FALSE(mb.counter(0).has_value());
@@ -158,4 +177,5 @@ TEST_CASE("MapBitsSet accessors yield nullopt with no sheet loaded") {
     REQUIRE_FALSE(mb.stackPip(0, 0, 1).has_value());
     REQUIRE_FALSE(mb.dugInMarker(0, 0).has_value());
     REQUIRE_FALSE(mb.orgMarkerSelected().has_value());
+    REQUIRE_FALSE(mb.moveRangeUnreachable().has_value());
 }

@@ -7,6 +7,7 @@
 #include "battle/hex_geometry.h"
 #include "render/blit.h"
 #include "render/palette.h"
+#include "rules/battle_state.h"
 
 namespace cwg2 {
 
@@ -17,23 +18,17 @@ constexpr int kNoLabel = 99999;     // .MHX field 9 sentinel (mhx.md, mlb.md)
 constexpr int kModCellCount = 72;   // .MHX field 16 valid range [0, 72); 99999 = none
 constexpr int kNoOrg = 99999;       // .UDT field 22 (attachedOrgId) sentinel (udt.md)
 
-// UnitRecord::raw indices renderUnits reads directly (neither is a typed
-// UnitRecord column yet):
+// UnitRecord::raw index renderUnits still reads directly off the roster (not
+// yet a typed UnitRecord column, and NOT mirrored onto BattleUnit -- it's
+// static authored org-attachment data, not mutable battle state, so it stays
+// a roster read via rosterIndex, Task 6's "display-only" bucket):
 //  - 22 = attachedOrgId (udt.md field 22, fully pinned — just not promoted to
 //    a typed roster.h column yet).
-//  - 26 = a TENTATIVE dugInFlags candidate. combat.md pins a roster-record
-//    `dugInFlags` field (`!= 0` test) at the g_UnitDataTable record's
-//    absolute offset +0xd0 (distinct from the on-board Combat.c struct's own
-//    +0x54 bit-0x40 flag — different struct, see combat.md's "DRL data-
-//    plumbing hazard"). Byte-offset arithmetic from the last confirmed
-//    4-byte-int field (attachedOrgId, +0xc0, field 22) lands column 26 at
-//    +0xd0 IF the record packs uniform 4-byte ints from field 22 onward —
-//    but that packing assumption does NOT hold everywhere in this record
-//    (fields 16-18 are already known to break it, udt.md), so this is a
-//    plausible, evidence-grounded guess, not a pinned column. Flagged for
-//    Task 13's corpus/oracle cross-check.
+// dugInFlags (raw field 26) used to be read here too (a TENTATIVE candidate,
+// see rules/battle_state.cpp's own citation on the same field) -- Task 6
+// repointed this at BattleUnit::dugIn instead, since dug-in status IS mutable
+// battle state; the column constant now lives only in battle_state.cpp.
 constexpr size_t kAttachedOrgIdField = 22;
-constexpr size_t kDugInFlagsField = 26;
 
 // render_DrawMapLabel (004b72f0): the hex's own screen position gets a fixed
 // full-zoom +0xd (13px) vertical offset first, then BOTH the measure call
@@ -43,16 +38,6 @@ constexpr size_t kDugInFlagsField = 26;
 // of +13, same trailing +3,+3) is out of scope this stage.
 constexpr int kLabelXOffset = 3;
 constexpr int kLabelYOffset = 13 + 3;
-
-// Best-effort read of a raw .UDT field a test/caller may not have populated
-// (UnitRecord::raw is corpus-sized at 35 in real data, but a synthetic
-// fixture is free to supply fewer) — out-of-range degrades to `fallback`
-// rather than throwing, the same tolerance parseIntLenient already applies
-// to junk within a field.
-int rawIntAt(const std::vector<std::string>& raw, size_t index, int fallback) {
-    if (index >= raw.size()) return fallback;
-    return parseIntLenient(raw[index]);
-}
 
 void blit(IndexedFramebuffer& fb, const CellRef& cell, int x, int y) {
     blitImageRect(fb, *cell.sheet, cell.srcX, cell.srcY, cell.w, cell.h, x, y, /*colorKey0=*/true);
@@ -67,20 +52,40 @@ void blit(IndexedFramebuffer& fb, const CellRef& cell, int x, int y) {
 // column (record +0x5c, spread.md) — 0 means the type has no tier art at
 // all, always tier 0. When gated in, the original scales a per-type
 // threshold (its "class" column, +0x2c, indexed into an unrecovered runtime
-// table DAT_005073e0) against a value from FUN_00475180 that was not chased
-// down this task. Simplified, documented proxy using fields this renderer
-// does have (men vs origMen): tier 2 at <=1/3 strength, tier 1 at <=2/3,
-// else tier 0 (full) — the same three-bucket shape as the original, sourced
-// differently. Flagged for Task 13's fidelity pass to replace with the real
-// threshold table once recovered. `sizesGate` is the already-resolved
-// "3Sizes?" cell value (see cellIntAt/findColumn above) rather than a table
-// + column-name pair, so this needs no SpreadTable dependency at all.
-int strengthTier(int sizesGate, const UnitRecord& u) {
+// table DAT_005073e0) against a value from FUN_00475180.
+//
+// POLARITY — CORRECTED (pass-5 Item 5, owner playtest bug: a defender that
+// took casualties APPEARED to gain soldiers, 3 figures -> 5). The prior port
+// (and unitgfx.md's Q2 label "tier 0/1/2 = full/reduced/low") had the tier
+// polarity BACKWARDS. Reading the actual shard settles it: FUN_00475180
+// (004d9880:14, drlsupp.c) returns a value directly proportional to the
+// unit's current `strength` (men) — monotonically INCREASING with men — and
+// sprite_UnitStrengthTier returns 0 when that value is LOW (iVar1 <= iVar2),
+// 1 for the middle band, and 2 when it is HIGH (iVar1 > 2*iVar2). So the
+// original maps LOW strength -> tier 0 and FULL strength -> tier 2, i.e. the
+// tier index rises WITH strength; the sprite sheet's higher-tier column is
+// the fuller figure group. unitgfx.md's "0 = full" label was an inverted
+// paraphrase of this code. The port had inherited that inversion, so
+// casualties (men down) pushed the tier UP toward 2, whose art is the MOST
+// figures — exactly the owner's "casualties added men" report.
+//
+// Simplified, documented proxy using fields this renderer has (men vs
+// origMen): tier 0 at <=1/3 strength (fewest figures), tier 1 at <=2/3, else
+// tier 2 (full, most figures) — the same three-bucket shape as the original,
+// now with the correct polarity. The exact absolute threshold table
+// (DAT_005073e0[class]) is still unrecovered; a ratio proxy against origMen
+// stands in for it (Task 13 fidelity-pass flag), but the men->tier DIRECTION
+// is now pinned, not guessed. `sizesGate` is the already-resolved "3Sizes?"
+// cell value (see cellIntAt/findColumn above) rather than a table + column-
+// name pair, so this needs no SpreadTable dependency at all. men/origMen:
+// BattleUnit's own fields as of Task 6 (mutable battle state, not the
+// immutable roster's — men is what casualties decrement once combat lands).
+int strengthTier(int sizesGate, int men, int origMen) {
     if (sizesGate == 0) return 0;
-    if (u.origMen <= 0) return 0;
-    if (u.men * 3 <= u.origMen) return 2;
-    if (u.men * 3 <= u.origMen * 2) return 1;
-    return 0;
+    if (origMen <= 0) return 0;
+    if (men * 3 <= origMen) return 0;      // low strength -> fewest figures
+    if (men * 3 <= origMen * 2) return 1;  // reduced
+    return 2;                              // full strength -> most figures
 }
 
 // Hex-outline ring cell size — the round-5b memory dump's own registered
@@ -309,7 +314,10 @@ void MapRenderer::renderTerrain(IndexedFramebuffer& fb, const Camera& cam, const
     }
 }
 
-void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model) const {
+void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const BattleModel& model,
+                              const std::unordered_map<int, int>* reachableHexes,
+                              const std::unordered_set<int>* attackableHexes, bool showVpFlags,
+                              const MoveAnimSprite* animSprite) const {
     const ScenarioMap& map = model.set.map;
     const int mapCols = map.info.xsize;
     const int mapRows = map.info.ysize;
@@ -325,30 +333,77 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             const ScreenXY pos = hexToScreen(cam, col, row);
             const int hexId = col * 100 + row;
 
-            // VP/objective flag (FUN_004b7a40's "pre-unit hex decoration",
-            // called before the unit loop in render_ComposeMapWindow's
-            // draw pass) — see battle_model.h's vpHexOwner doc for why this
-            // isn't sourced from real scenario data yet.
+            // Movement-range shading (Stage 6 Task 8, gameplay.md §1):
+            // drawn BEFORE the VP flag/unit layers below (matching
+            // FUN_004b7a40's own "pre-unit hex decoration" ordering) so
+            // units and the flag marker still show through/over it, the
+            // same way the original layers unit art over the terrain
+            // sweep. Every visible hex NOT a key of `reachableHexes` gets
+            // the dither overlay -- see map_renderer.h's own citation for
+            // why the set itself is the CALLER's job, not recomputed here.
             //
-            // POLARITY CAVEAT (spec review round 1, confirmed by re-reading
-            // render_DrawHexGridOverlay 00451ea0): the shard's own condition
-            // fires when the hex's capture bits are CLEAR (`& 0x30 == 0`,
-            // i.e. NEUTRAL/uncaptured), the opposite of "draw the owning
-            // side's flag once captured". That reading conflicts with
-            // battlefield.md's oracle observation (a side-colored flag seen
-            // at a hex, read as "captured, in that side's colors"). This
-            // renderer implements the side-owned-flag reading below (drawn
-            // when vpHexOwner names an owner) because that's what the
-            // oracle capture shows and what Task 9 was briefed to trust, but
-            // the two readings are NOT reconciled — Task 13's live capture
-            // must settle which is correct (possibly both: a neutral-
-            // objective reticle AND a separate captured-flag mechanism this
-            // task didn't chase down).
-            if (const auto it = model.vpHexOwner.find(hexId); it != model.vpHexOwner.end()) {
-                if (const auto flag = chrome_->vpFlag(it->second)) blit(fb, *flag, pos.x, pos.y);
+            // FIDELITY GAP, honestly flagged (spec-review fix round): this
+            // `blit` draws the tile fully OPAQUE; the oracle capture
+            // (31-move-range-shading.png) shows a TRANSLUCENT dither, the
+            // terrain still faintly visible underneath. A bounded look at
+            // the real draw path (render_DrawTileCell 00443730 ->
+            // render_CopyPixelRectTransparent 004437d0 -> the unnamed
+            // FUN_00443a00, re/export/decomp) shows the shared ink-table
+            // argument (this file's own label-drawing comment already
+            // flagged DAT_005f2930 as "isn't pixel-verified yet") threading
+            // three call levels deep into a function this pass never named
+            // or traced -- porting the real blend needs THAT function's own
+            // pixel-level semantics (remap table vs. genuine alpha/dither),
+            // not just its address, which is past what one bounded look
+            // can responsibly resolve. Solid-opaque stays as the honest
+            // placeholder; Task 15's fidelity pass should trace
+            // FUN_00443a00 before attempting the real translucent blend.
+            //
+            // ATTACKABLE-ENEMY EXCLUSION (Stage 6 playtest bug 10): a hex the
+            // selected unit can attack is NOT shaded, even though it's never a
+            // legal MOVE destination (enemy-occupied hexes are hard-blocked in
+            // legalMoves' flood, so they'd otherwise always shade). orders.md
+            // §3a: the original's shade tile draws only where the "reached"
+            // flag AND the sibling attack/LOS flag (+0x24) BOTH read 0 — so an
+            // enemy in weapon reach stays unshaded and reads as attackable, not
+            // greyed. `attackableHexes` is the caller's canAttackHex-derived
+            // set (BattleScreenInput, recomputed with the move range).
+            if (reachableHexes && reachableHexes->find(hexId) == reachableHexes->end() &&
+                !(attackableHexes && attackableHexes->count(hexId))) {
+                if (const auto shade = mapBits_->moveRangeUnreachable()) blit(fb, *shade, pos.x, pos.y);
             }
 
-            const std::vector<int>& occupants = model.set.placement.unitsAt(col, row);
+            // VP/objective flag (FUN_004b7a40's "pre-unit hex decoration",
+            // called before the unit loop in render_ComposeMapWindow's
+            // draw pass) — see rules/battle_state.h's vpOwner doc for the
+            // ownership source.
+            //
+            // POLARITY — RESOLVED (Stage 6 Task 12, at the WRITER not the
+            // drawer). Task 4 read the ownership WRITER, state_ExecuteMove
+            // Order (0045c1e0): it stores the occupying unit's `.side` (0/1)
+            // into the hex ownership slot on every hex a unit steps into
+            // (state.md "VP hex ownership writer"; the same slot .MHX field 7
+            // seeds at load, mhx.md). So the CONFIRMED reading is: once a hex
+            // is captured its flag is drawn in the OWNING side's colors --
+            // exactly what state.vpOwner names and what battlefield.md's
+            // oracle capture shows. The earlier round-1 caveat cited render_
+            // DrawHexGridOverlay's (00451ea0) `& 0x30 == 0` DRAWER condition
+            // as a conflicting "neutral/uncaptured" polarity; that condition
+            // gates a SEPARATE neutral-objective reticle overlay, a different
+            // per-hex decoration than this owned-side flag -- not a
+            // contradiction of the writer. This renderer draws the owned-side
+            // flag below; no unresolved polarity remains for it.
+            if (showVpFlags) {
+                if (const auto it = model.state.vpOwner.find(hexId); it != model.state.vpOwner.end()) {
+                    if (const auto flag = chrome_->vpFlag(it->second)) blit(fb, *flag, pos.x, pos.y);
+                }
+            }
+
+            // Occupants: BattleState's own hex index (Task 6 -- previously
+            // game_set.h's Placement, the load-time-only view). Same
+            // roster-order-stable contract, now sourced from live battle
+            // state instead of the immutable roster.
+            const std::vector<int>& occupants = model.state.unitsAt(hexId);
             const int occCount = static_cast<int>(occupants.size());
             // state_CountHexUnitMatches (004dce70) just counts this hex's
             // occupants — for every unit this renderer draws (arrivalTurn==0,
@@ -358,15 +413,36 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             // cell selector's "state" bit is exactly "is this hex stacked".
             const int state = (occCount == 2) ? 1 : 0;
 
-            for (const int unitIdx : occupants) drawOccupant(fb, model, unitIdx, occCount, state, pos);
+            for (const int unitIdx : occupants) {
+                // Stage 6 playtest bug 9: the mid-move unit is drawn at its
+                // slide hex below, not at its committed BattleState hex — skip
+                // it here so it doesn't ALSO paint at the destination it has
+                // already (state-wise) reached while the animation replays.
+                if (animSprite && unitIdx == animSprite->unitIdx) continue;
+                drawOccupant(fb, model, unitIdx, occCount, state, pos);
+            }
+
+            // Stage 6 playtest bug 9: paint the sliding unit at the hex it's
+            // currently passing through. computeMovePath never routes through
+            // an occupied hex (movement.cpp's stacking gate blocks it), so a
+            // transit hex is empty — draw the unit alone (occCount 1 / state 0,
+            // no stack pip), the brisk single-figure step the original shows.
+            if (animSprite && hexId == animSprite->hexId)
+                drawOccupant(fb, model, animSprite->unitIdx, 1, 0, pos);
         }
     }
 }
 
 void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model, int unitIdx,
                                int occCount, int state, ScreenXY pos) const {
-    const UnitRecord& u = model.set.roster.units[unitIdx];
-    const int typeIdx = model.set.roster.unitTypeIndex(u);
+    // `unitIdx` indexes model.state.units (Task 6) -- position/men/side/stat
+    // fields read off the BattleUnit; `u` (the roster record it was built
+    // from, via rosterIndex) stays for display-only/authored-only reads
+    // (attachedOrgId below has no BattleUnit mirror -- it's static org
+    // structure, not mutable battle state).
+    const BattleUnit& bu = model.state.units[size_t(unitIdx)];
+    const UnitRecord& u = model.set.roster.units[size_t(bu.rosterIndex)];
+    const int typeIdx = bu.unitTypeIdx;
     // -1 = unresolved type (bad mod data): skip decoration, never crash —
     // the same tolerance renderTerrain's tile lookups use.
     if (typeIdx < 0) return;
@@ -400,16 +476,27 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
 
     std::optional<CellRef> mainCell;
     if (figureBranch) {
-        // facing: unitgfx.md gap 2, the `.UDT` field for
-        // unit.unk_0x9c+0x10/+0x14 could not be cleanly pinned this stage —
-        // defaults to 0 (working agreement); Task 13's capture cross-check
-        // pins the real field.
-        const int facing = 0;
+        // facing: PARTIALLY resolved (Stage 6 Task 8.5) -- do NOT read this
+        // as the full formula. `sprite_SelectUnitCell`'s (004d9740) own
+        // cellIndex expression is `(unk_0x9c+0x10==2) ? 2 :
+        // unk_0x9c+0x14` -- a facing-OVERRIDE branch (unk_0x9c+0x10, forcing
+        // facing to the literal value 2) gated ahead of the formation
+        // fallback. Only the FALLBACK half is wired here: orders.md §3b's
+        // resolution of the Stage 5 Task 9 vs live-capture contradiction
+        // confirms `unk_0x9c+0x14` IS `BattleUnit::formation` (the roster's
+        // +0xb0 mirror) as the cellIndex's facing input when the override
+        // doesn't fire. `unk_0x9c+0x10` itself is UNRESOLVED -- no BattleUnit
+        // field mirrors it (unitgfx.md's own open candidate: an
+        // "artillery-limbered?" state, not corpus-confirmed) -- so this port
+        // can never produce facing==2; every unit renders via the
+        // formation-only fallback. Flagged for whoever next chases
+        // unk_0x9c+0x10, not silently claimed complete.
+        const int facing = bu.formation;
         const int sizesGate = cellIntAt(*unitTypes_, typeIdx, sizesGateCol_, 0);
-        const int tier = strengthTier(sizesGate, u);
-        mainCell = sprites_->cell(gfxId, u.side, state, facing, tier);
+        const int tier = strengthTier(sizesGate, bu.men, bu.origMen);
+        mainCell = sprites_->cell(gfxId, bu.side, state, facing, tier);
     } else {
-        mainCell = mapBits_->counter(u.side);
+        mainCell = mapBits_->counter(bu.side);
     }
     if (mainCell) blit(fb, *mainCell, pos.x, pos.y);
 
@@ -429,54 +516,63 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     // PINNED this session (live Wine oracle, playing Union: org corner-stars
     // drew ONLY on Union's own officer'd units; enemy-side units never showed
     // one; re/oracle/29-oracle-union-own-star-selected.png) — the simple half
-    // of the gate, `unit.side == g_CampaignSideFlag`, IS what's live here,
-    // and `model.playerSide` (the acting side — Stage 5 has no AI turn yet,
-    // so "current player" and "player side" coincide, matching Task 11's own
-    // `DAT_005f4de8`/"current player" note) is that concept after all. The
+    // of the gate, `unit.side == g_CampaignSideFlag`, IS what's live here.
+    // Stage 6 Task 7: `g_CampaignSideFlag`'s real analog is
+    // `model.state.currentSide` (the side ACTING right now), not
+    // `model.playerSide` (the human's originally-picked army) — in hotseat,
+    // "your own officer'd units" means whoever's half is live, and both
+    // halves are human, so this gate must follow turn handover the same way
+    // the strip/panels do (the plan's "Stage 5 leftovers... org-star gate
+    // uses model.playerSide as the 'current player' proxy" item). The
     // leader-assigned fallback half stays unmodeled (still no roster.h
     // "assigned" bit) — an enemy unit whose org leader is otherwise known
     // assigned would, per the shard, ALSO show a marker; never observed this
     // session (every enemy unit selected/hovered stayed marker-free), so
     // dropping that half is a validated simplification, not a guess.
-    if (attachedOrgId != kNoOrg && u.side == model.playerSide) {
-        // Selected-unit variant (g_UnitOrgMarkerSelected, DAT_004ffa08 gate,
-        // an unmodeled "org info panel" toggle) is NOT what the oracle shows:
-        // oracle 29 selects an org-attached own unit and the SAME small
-        // corner star draws, unchanged in size — selecting never swaps to
-        // the big variant (also confirmed live: no star ever grows on
-        // select, and none appear after a move/attack order either). Always
-        // the plain per-side/stack-position cell now; MapBitsSet::
-        // orgMarkerSelected() and its own test stay (the accessor's cell
-        // metadata is still shard-true), but its actual display trigger is
-        // unpinned — never seen fire in any battle-view capture this stage.
-        if (const auto orgCell = mapBits_->orgMarker(u.side, stackPos)) blit(fb, *orgCell, pos.x, pos.y);
+    if (attachedOrgId != kNoOrg && bu.side == model.state.currentSide) {
+        // Selected-unit (big-star) variant (g_UnitOrgMarkerSelected) is NOT
+        // what the oracle shows: oracle 29 selects an org-attached own unit
+        // and the SAME small corner star draws, unchanged in size —
+        // selecting never swaps to the big variant (also confirmed live: no
+        // star ever grows on select, and none appear after a move/attack
+        // order either). Always the plain per-side/stack-position cell here.
+        //
+        // TRIGGER — PINNED, CORRECTLY UNWIRED (orders.md §7, Stage 6 Task 2/
+        // 11, corrects the earlier "unpinned" framing): the big-star draw
+        // gates on `DAT_004ffa08`, the leader-reassignment UI mode flag
+        // ('C'/drag-a-leader-onto-a-unit — `map_bits.h`'s own
+        // `orgMarkerSelected()` citation has the full trace). Stage 6's
+        // order scope has no leader-reassignment gesture, so `orgCell`
+        // below is the ONLY variant this stage ever needs to draw — this is
+        // a closed, confirmed reading, not an open gap.
+        if (const auto orgCell = mapBits_->orgMarker(bu.side, stackPos)) blit(fb, *orgCell, pos.x, pos.y);
     }
 
     // Stack-size pips (004d9180:111-128): a TOP-LEVEL check, sibling to —
     // NOT nested inside — the attachedOrgId!=99999 block above (confirmed
     // re-reading the shard for spec review: `local_18->unk_0xc0+0xc` is
     // read and tested unconditionally at line 112-113, after the org-marker
-    // `if` already closed at line 110). The original also gates on
-    // `DAT_004f2e24 != 0`, a "show stack pips" display toggle with no
-    // BattleModel equivalent yet — DROPPED, matching renderTerrain's
-    // fog-of-war deferral precedent (Stage 5 has no per-frame display-option
-    // state); pips always draw here when the hex is stacked. The pip COUNT
-    // itself still uses this task's documented occupant-count proxy (see
-    // below), independent of org attachment, exactly like the original's
-    // independent top-level check.
-    if (occCount > 1) {
-        // Stack-size pips: the original reads an unresolved roster-record
-        // int (unit.unk_0xc0+0xc decompiles to an address-aliased offset
-        // with no confirmed .UDT column — see Task 9's report). Simplified,
-        // documented proxy: this hex's own occupant count, capped at 3 —
-        // literally what the pips visually communicate.
-        if (const auto pip = mapBits_->stackPip(u.side, stackPos, std::min(occCount, 3)))
-            blit(fb, *pip, pos.x, pos.y);
-    }
+    // `if` already closed at line 110).
+    //
+    // NOT DRAWN (Stage 6 playtest bug 6, oracle-grounded reversal of the
+    // Stage 5 "always draw when stacked" simplification): the original's draw
+    // gates on `DAT_004f2e24 != 0`, a "show stack pips" DISPLAY TOGGLE, AND on
+    // the unit's org-unit-count field (`unk_0xc0+0xc != 0`). The prior port
+    // dropped BOTH gates and drew a pip per occupant on every stacked hex —
+    // but MAPBITS' pip cell (g_UnitStackPipsFull) is a grey smoke/burst puff,
+    // so a stacked hex spuriously grew one such "fired-upon"-looking puff per
+    // unit (owner playtest report; reproduced via `--select 61,36 --move
+    // 61,35` on BULL1). The stacked-hex ORACLE (re/oracle/18-battle-stacked-
+    // hex.png) is the ground truth: a real 3-unit stack renders as the units'
+    // own figures ONLY (two infantry + a cannon) with NO pip overlay — i.e.
+    // `DAT_004f2e24` is OFF in normal play. The port models no display-option
+    // state, so the faithful default is the observed one: don't draw pips.
+    // MapBitsSet::stackPip stays (unit-tested, ready for a future Display
+    // menu toggle) — this just stops calling it unconditionally. (`stackPos`
+    // is still read by the dug-in marker below and the org marker above.)
 
-    const int dugIn = rawIntAt(u.raw, kDugInFlagsField, 0);
-    if (dugIn != 0) {
-        if (const auto dug = mapBits_->dugInMarker(u.side, stackPos)) blit(fb, *dug, pos.x, pos.y);
+    if (bu.dugIn) {
+        if (const auto dug = mapBits_->dugInMarker(bu.side, stackPos)) blit(fb, *dug, pos.x, pos.y);
     }
 
     // Hex-outline chrome, drawn last (render_DrawUnitOutline is
@@ -486,13 +582,36 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
     // gating (order-phase state Stage 5 doesn't model yet); consolidated
     // here into battlefield.md's observed rule directly: friendly
     // unselected -> blue, friendly selected -> white, enemy selected ->
-    // red, enemy unselected -> none.
+    // red, enemy unselected -> none. "Friendly" is model.state.currentSide
+    // (Stage 6 Task 7, same currentSide-vs-playerSide fix as the org-star
+    // gate just above): the side that can currently issue orders, not the
+    // human's originally-picked army -- during Union's half a Confederate
+    // unit reads as the enemy for outline purposes even if the human picked
+    // Confederate at select.
+    //
+    // BLUE at-rest = a HAS-MOVEMENT-REMAINING indicator (pass-5 Item 1, owner:
+    // "units without movement shouldn't have a blue box"). PINNED in
+    // render_DrawUnitOutline (004b9990:19): the draw is gated on
+    // `cVar1 == -1 || 0 < *(unit.unk_0x9c + 4)` — cVar1 is -1 only for the
+    // SELECTED unit (the white outline, drawn unconditionally), while the
+    // unselected (blue, -4) outline additionally requires `unk_0x9c+4 > 0`.
+    // `unk_0x9c+4` == absolute +0xa0 == the current MP pool (combat.md:1461
+    // pins `+0x9c+4 == +0xa0`; combat.md:486 pins +0xa0 == current MP, .UDT
+    // col 15, dyntrace-confirmed 18->8 after a 7-hex move) == `bu.mp`
+    // (battle_state.h). So: selected friendly -> white always;
+    // unselected friendly -> blue ONLY while it can still move (mp > 0); a unit
+    // that spent all its MP (moved out, or attacked -- pass-5 zeroes MP on
+    // attack) loses its blue box, matching the owner. Red selected-enemy is the
+    // separate render_RedrawHexUnits path, unchanged.
     std::optional<UnitChromeSet::Outline> outlineKind;
-    if (u.side == model.playerSide)
-        outlineKind =
-            selected ? UnitChromeSet::Outline::kWhiteSelected : UnitChromeSet::Outline::kBlueAtRest;
-    else if (selected)
+    if (bu.side == model.state.currentSide) {
+        if (selected)
+            outlineKind = UnitChromeSet::Outline::kWhiteSelected;
+        else if (bu.mp > 0)
+            outlineKind = UnitChromeSet::Outline::kBlueAtRest;
+    } else if (selected) {
         outlineKind = UnitChromeSet::Outline::kRedSelectedEnemy;
+    }
     if (outlineKind) {
         if (const auto o = chrome_->outline(*outlineKind)) blit(fb, *o, pos.x, pos.y);
     }

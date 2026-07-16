@@ -8,44 +8,35 @@
 
 #include "assets/lbm.h"
 #include "battle/hex_geometry.h"
+#include "gamedata/roster.h"
+#include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 #include "render/blit.h"
+#include "rules/fire_estimate.h"
 #include "shell/screens/select_common.h"
 #include "ui/font_atlas.h"
 #include "ui/leader_portrait.h"
 
 namespace cwg2 {
 
-int displayedStrength(const UnitRecord& u) {
-    // f(x) = (x + (100-x)*0.25)*0.01 -- f(100) == 1.0, so u7==u8==100 (a
-    // "full quality" unit) reduces the whole expression to plain `origMen`.
-    //
-    // Multiplicand is origMen (.UDT field 21, STARTING strength), NOT men
-    // (field 20, current/casualty-adjusted strength) -- battlefield.md's
-    // "STRENGTH NUMBER" OPEN QUESTION, answered by a direct instruction-
-    // level disassembly re-check of FUN_00475180 (not a decompile read,
-    // which just reflects whatever type/label re/types.h currently has
-    // applied): both the multiplicand load (004751fe `MOV ECX,[ECX+0xbc]`)
-    // and the min-1 floor guard (00475232) use the literal displacement
-    // +0xbc, which loader_ReadUdtUnits (00405ff0.c) maps to field 21
-    // "origMen", not field 20 "men" (+0xb8). The boxed panel number is a
-    // TOE-scaled organization-size badge fixed to the unit's starting
-    // strength -- it does NOT move as the unit takes losses in battle
-    // (Stage 6). This is a real, intentional divergence from an earlier,
-    // reasonable-but-wrong guess (this function used to read `u.men`); at
-    // turn 1/pre-combat the two fields are equal for every BULL1 corpus
-    // pair, so this fix is invisible in the current test suite until
-    // Stage 6 combat lets them diverge.
-    const auto f = [](int x) { return (x + (100.0 - x) * 0.25) * 0.01; };
-    const int result = static_cast<int>(std::lround(f(u.u7) * f(u.u8) * u.origMen));
-    // FUN_00475180:21-23: `if (0 < origMen && result < 1) result = 1` -- a
-    // unit with any authorized strength never displays 0 even when the
-    // rounded product lands there (very low u7/u8 on a tiny unit); origMen
-    // == 0 (no unit was ever authorized, not merely destroyed) is NOT
-    // floored and still shows 0. No BULL1 corpus pair triggers this (all
-    // five round well clear of 1), but it's part of the disassembly-
-    // confirmed formula, not a guess.
-    return (u.origMen > 0 && result < 1) ? 1 : result;
+// gamedata/roster.h's organizationStrength() carries the full derivation --
+// hoisted there (Stage 6 Task 8.5 quality-review fold-in) since rules/
+// orders.cpp's resupply-cost formula needs the identical computation and
+// `cwg2_rules` can't reach into shell/. Task 6: reads BattleUnit's own
+// stat7/stat8 (buildBattleState's byte-identical mirror of roster u7/u8,
+// combat.md's Dyntrace stat-cluster map) instead of the roster UnitRecord
+// directly -- same values, same formula, just sourced from the mutable
+// battle-state copy.
+//
+// REVERTED (Stage 6 Task 11 Step 3b, battle_hud.h's own citation): `u.men`
+// (current, casualty-adjusted strength), NOT `u.origMen` (starting/TOE
+// strength) -- combat.md's "Dyntrace 2026-07-11" section proved
+// `FUN_00475180`'s own `+0xbc` read is the CURRENT-men field, correcting
+// the earlier (commit 3046aaa) `+0xb8`/`+0xbc` field-identity swap. Verified
+// against the port itself this task, not just re-cited from the RE notes --
+// see battle_hud_test.cpp's own scripted-casualty test.
+int displayedStrength(const BattleUnit& u) {
+    return organizationStrength(u.stat7, u.stat8, u.men);
 }
 
 namespace {
@@ -84,6 +75,7 @@ constexpr int kPanelW = 320;
 // own sub-blit destination that wasn't traced). Height (22px) is unaffected
 // -- still the real SCRNPART.LBM pixel data (kStripSrcY below).
 constexpr int kButtonStripH = 22;
+constexpr int kScreenW = 640;
 constexpr int kScreenH = 480;
 constexpr int kButtonStripY = kScreenH - kButtonStripH;  // 458
 
@@ -361,15 +353,16 @@ constexpr int kTerrFxCellTable[20] = {
 };
 
 // Tie-break: a hex's effective mask is an OR of base + overlay TILEINFO rows
-// (hexEffectiveTerrFx below), so a hex with a road cut through grass under a
-// tree-line decoration has THREE bits set at once. Ground truth (dumped
-// directly off BULL1.MHX/TILEINFO.TXT, not assumed): unit 1003's own hex has
-// base tile 37 (Grass, bit 0) with overlays 638 (Road, bit 8) and 432 ("Tree
-// Overlay", TerrFx 32768, bit 15) -- mask 0x8101 -- and the oracle's
-// thumbnail shows the ROAD vignette. This RULES OUT "numerically highest bit
-// wins" (an earlier attempt: bit 15 > bit 8, so it picked cell 1, forest --
-// wrong) -- TerrFx's bit assignment is evidently registration order, not a
-// priority order. The explicit list below is this port's own judgment call
+// (gamedata::effectiveTerrFxMask, called below), so a hex with a road cut
+// through grass under a tree-line decoration has THREE bits set at once.
+// Ground truth (dumped directly off BULL1.MHX/TILEINFO.TXT, not assumed):
+// unit 1003's own hex has base tile 37 (Grass, bit 0) with overlays 638
+// (Road, bit 8) and 432 ("Tree Overlay", TerrFx 32768, bit 15) -- mask
+// 0x8101 -- and the oracle's thumbnail shows the ROAD vignette. This RULES
+// OUT "numerically highest bit wins" (an earlier attempt: bit 15 > bit 8, so
+// it picked cell 1, forest -- wrong) -- TerrFx's bit assignment is
+// evidently registration order, not a priority order. The explicit list
+// below is this port's own judgment call
 // for resolving ties among the remaining categories (constructed/tactical
 // overlays outrank water features outrank vegetation outranks bare Grass),
 // chosen to be CONSISTENT with the one confirmed data point (Road beats both
@@ -395,32 +388,32 @@ std::optional<int> terrainThumbCellIndex(uint32_t effectiveTerrFx) {
     return std::nullopt;
 }
 
-// tileinfo.md's own already-pinned "per-hex effective mask = OR of base +
-// overlay rows" (00412950, via bit-or helper 004740f0) -- reused here
-// exactly, not re-derived, so the terrain-thumbnail selector at least
-// starts from a code-exact quantity even though the cell it picks from that
-// quantity is this port's own proxy (above). nullopt if the base tile id
-// itself doesn't resolve (skip decoration, never a crash/guess -- the same
-// tolerance every other unresolved id gets in this codebase).
-std::optional<uint32_t> hexEffectiveTerrFx(const MapHex& hex, const TileInfoTable& info) {
-    const int baseRow = info.rowForId(hex.tileId);
-    if (baseRow < 0) return std::nullopt;
-    uint32_t mask = info.rows[size_t(baseRow)].terrFx;
-    static constexpr int kNoOverlayId = 99999;  // .MHX list3 sentinel (mhx.md field 3)
-    for (const int overlayId : hex.list3) {
-        if (overlayId == kNoOverlayId) continue;
-        const int row = info.rowForId(overlayId);
-        if (row >= 0) mask |= info.rows[size_t(row)].terrFx;
-    }
-    return mask;
-}
-
 Rect clampInside(const Rect& outer, Rect r) {
     r.w = std::min(r.w, outer.w);
     r.h = std::min(r.h, outer.h);
     r.x = std::clamp(r.x, outer.x, outer.x + outer.w - r.w);
     r.y = std::clamp(r.y, outer.y, outer.y + outer.h - r.h);
     return r;
+}
+
+// Stage 6 Task 8: a "greyed" overlay for the undo button when
+// UndoStack::empty(). No baked disabled-state art exists for SCRNPART.LBM's
+// pre-composed button-strip row (unlike the widget-style dialogs' own
+// ctx.style.drawButtonFace(enabled=false) path -- this HUD strip is a
+// straight sub-blit of the sheet, with no per-button state overlay
+// mechanism to hook), and orders.md's own citation only pins the ORIGINAL's
+// behavior at the boolean level ("the button greys"), not the exact pixel
+// treatment. This punches every other pixel of the button's rect to
+// framebuffer index 0 (background) -- a modest, honestly-labeled
+// placeholder dim effect, not a pinned recreation of the original's own
+// greyed art; Task 15's fidelity pass should replace it if the oracle
+// capture pins the real look.
+void drawDisabledStipple(IndexedFramebuffer& fb, const Rect& r) {
+    const int y0 = std::max(0, r.y), y1 = std::min(IndexedFramebuffer::kHeight, r.y + r.h);
+    const int x0 = std::max(0, r.x), x1 = std::min(IndexedFramebuffer::kWidth, r.x + r.w);
+    for (int y = y0; y < y1; ++y) {
+        for (int x = x0 + ((x0 + y) & 1); x < x1; x += 2) fb.putPixel(x, y, 0);
+    }
 }
 
 }  // namespace
@@ -464,17 +457,30 @@ void BattleHud::load(const GameDataPaths& paths, bool night) {
 void BattleHud::resetMinimap(int mapCols, int mapRows) {
     mapCols_ = mapCols;
     mapRows_ = mapRows;
-    // DRLOverviewWindowClass's own record (ui_RegisterUiWindows, the
-    // g_ScenarioLoaded!=0 branch -- a battle always has a loaded scenario):
-    // x=0x12c=300, y=0x28=40 fixed; w=xsize*3+2, h=ysize*3+12.
-    minimapRect_ = {300, 40, mapCols * kMinimapHexPx + 2, mapRows * kMinimapHexPx + kMinimapTitleH};
+    // The overview window's CREATE record (ui_RegisterUiWindows) is x=300,y=40,
+    // but that is NOT where it lands: the original immediately repositions it
+    // per phase. FUN_00431bb0 picks one of two seeds by FUN_00431cc0(phase),
+    // which is literally `return phase == 0x3dd`. The index-0 branch (phase
+    // != 0x3dd -- i.e. the real battle phases 0x3a0/0x3a1, NOT the 0x3dd
+    // Reinforcements Report, see battlefield.md's own 0x3dd pin) reads the map
+    // window's (id 0x67, MainWindowClass) client rect:
+    //   x = mapClientW - overviewW, y = (mapClientH - overviewH) - 10
+    // -- flush to the map area's right edge, 10px above its bottom -- then
+    // FUN_00431ce0 SetWindowPos applies it. (The index-1 branch, phase==0x3dd,
+    // CENTERS it instead: x=0x212-w/2, y=0xb4.) That lower-right corner is what
+    // re/oracle/13-*.png shows and what the owner sees in the original (the raw
+    // 300/40 was a create-time coord, not the on-screen position). The port's
+    // map area is the full 640 wide by kBarY tall (above the bottom bar), so:
+    const int w = mapCols * kMinimapHexPx + 2;
+    const int h = mapRows * kMinimapHexPx + kMinimapTitleH;
+    minimapRect_ = {kScreenW - w, kBarY - h - 10, w, h};
     minimapFocused_ = false;
     minimapDragging_ = false;
 }
 
-void BattleHud::noteSelection(int side, int unitIndex) {
+void BattleHud::noteSelection(int side, int stateIdx) {
     if (side < 0 || side > 1) return;
-    lastSelected_[size_t(side)] = unitIndex;
+    lastSelected_[size_t(side)] = stateIdx;
 }
 
 Rect BattleHud::bottomBarRect() { return {0, kBarY, kPanelW * 2, kBarH}; }
@@ -518,7 +524,6 @@ Rect BattleHud::clampedMinimapRect(int x, int y) const {
     // window class this is modeled on -- battlefield.md's "Minimap window"
     // section), not a bug to guard against. It draws last (see render()),
     // so it's always the one on top when overlap happens.
-    constexpr int kScreenW = 640, kScreenH = 480;
     Rect r = minimapRect_;
     r.x = std::clamp(x, 0, std::max(0, kScreenW - r.w));
     r.y = std::clamp(y, 0, std::max(0, kScreenH - r.h));
@@ -638,6 +643,11 @@ void BattleHud::drawBottomBar(AppContext& ctx, IndexedFramebuffer& fb) const {
                      kButtonStripY);
     }
 
+    // Stage 6 Task 8: undo button greys out when UndoStack::empty() --
+    // see setUndoEnabled's own citation and drawDisabledStipple's honest
+    // placeholder-visual caveat.
+    if (!undoEnabled_) drawDisabledStipple(fb, buttonRect(kUndoButtonIndex, currentSide_));
+
     const FontAtlas* nameFont = ctx.menuFont.get();    // gold-ink names/message (FONTS.LBM kMenuFontSpec)
     // Fidelity fix, live-session finding #4 (gold-ink half -- see
     // drawUnitPanel's own font citation for the black-ink/kSmallFontSpec
@@ -667,9 +677,15 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     const FontAtlas* nameFont = ctx.menuFont.get();    // gold-ink names/message (FONTS.LBM kMenuFontSpec)
     if (!font) return;
     if (!lastSelected_[size_t(side)]) return;
+    // `idx` indexes model.state.units (Task 6 -- previously roster.units
+    // directly). `u` (the roster record it was built from, via rosterIndex
+    // -- same variable name map_renderer.cpp's drawOccupant uses for the
+    // identical join) stays for display-only reads (org name); position/
+    // men/side/stat reads below come off `bu`.
     const int idx = *lastSelected_[size_t(side)];
-    if (idx < 0 || size_t(idx) >= model.set.roster.units.size()) return;
-    const UnitRecord& unit = model.set.roster.units[size_t(idx)];
+    if (idx < 0 || size_t(idx) >= model.state.units.size()) return;
+    const BattleUnit& bu = model.state.units[size_t(idx)];
+    const UnitRecord& u = model.set.roster.units[size_t(bu.rosterIndex)];
     const Roster& roster = model.set.roster;
 
     const PanelLayout& layout = side == 0 ? kLeftLayout : kRightLayout;
@@ -680,11 +696,21 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     // above), not one concatenated field. Gold ink (nameFont -- see
     // drawBottomBar's own nameFont citation above), not black.
     if (nameFont) {
-        const int leaderIdx = roster.leaderIndex(unit);
-        if (leaderIdx >= 0)
+        // bu.leaderIdx (Task 6): the same resolution roster.leaderIndex(u)
+        // would produce, cached once by buildBattleState instead of
+        // re-searching the roster's join table on every repaint. orgIndex
+        // has no BattleUnit mirror (org attachment is authored-static, not
+        // battle state -- map_renderer.cpp's drawOccupant makes the same
+        // call), so that lookup stays on the roster.
+        const int leaderIdx = bu.leaderIdx;
+        // A leader-replacement Tier C MINT (combat.cpp) points leaderIdx past
+        // roster.leaders (state.leaders grew; the roster is immutable) -- such a
+        // minted leader has no roster row, so draw no name (minimal default; its
+        // name/portrait are unpinned).
+        if (leaderIdx >= 0 && size_t(leaderIdx) < roster.leaders.size())
             nameFont->drawTextPreserve(fb, panel.x + kLeaderNameX[side], panel.y + kNameY,
                                        roster.leaders[size_t(leaderIdx)].name);
-        const int orgIdx = roster.orgIndex(unit);
+        const int orgIdx = roster.orgIndex(u);
         if (orgIdx >= 0)
             nameFont->drawTextPreserve(fb, panel.x + kOrgNameX[side], panel.y + kNameY,
                                        roster.orgs[size_t(orgIdx)].name);
@@ -699,7 +725,33 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     // exactly, so drawTextPreserve (which keeps the sheet's own baked pixel
     // colors) is already correct here and needed no change.
     const Rect statRect = offsetBy(layout.stat, panel.x, panel.y);
-    font->drawTextPreserve(fb, statRect.x + 2, statRect.y + 2, std::to_string(unit.movePoints));
+    font->drawTextPreserve(fb, statRect.x + 2, statRect.y + 2, std::to_string(bu.mp));
+
+    // FP (fire-estimate) number -- battlefield.md "the 'ammo' HUD number",
+    // REFRAMED (Stage 6 Task 11) as the live `combat_FireEstimateForOwnUnit`/
+    // `ForEnemyUnit` result (rules/fire_estimate.h), drawn at `FUN_0049d120`'s
+    // own second-number slot: after the boot number (record +0xa0, at y+7),
+    // a second number at y+0x2f/x+10 (battlefield.md's own citation) -- this
+    // port places it a proportional second row below the boot number within
+    // the SAME statRect (y+22), not a byte-exact pixel offset (this panel's
+    // rects are already a port-specific layout, not code-exact throughout).
+    // Own vs Enemy selection: `side` here is the PANEL side (whichever unit
+    // was last selected FROM that side -- noteSelection()'s own citation,
+    // NOT necessarily model.state.currentSide). When this panel shows the
+    // currently-acting side's own unit, call the Own variant; otherwise
+    // Enemy, with the OTHER panel's own last selection standing in for
+    // DAT_005e1730/g_DefendingUnitNum (fire_estimate.h's own citation: no
+    // BattleState concept of a persistent "designated target" exists yet,
+    // so each side's own HUD panel selection is the best-evidenced
+    // substitute -- a reasoned mapping, not a guess). Best-effort like every
+    // other HUD element here: unitTypes_/weapons_ unattached draws nothing.
+    if (unitTypes_ && weapons_) {
+        const bool ownPanel = side == model.state.currentSide;
+        const int referenceIdx = lastSelected_[size_t(model.state.currentSide)].value_or(-1);
+        const int fp = ownPanel ? fireEstimateForOwnUnit(model.state, idx, *unitTypes_, *weapons_)
+                                : fireEstimateForEnemyUnit(model.state, idx, referenceIdx, *unitTypes_, *weapons_);
+        font->drawTextPreserve(fb, statRect.x + 2, statRect.y + 22, std::to_string(fp));
+    }
 
     // Boxed strength number -- displayedStrength(), NOT raw men (see its own
     // citation) -- where the last figurine slot sits (figurine art itself
@@ -709,23 +761,26 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     // deferred-art placeholder marker, not real box art) stays gold.
     const Rect strengthBox{statRect.x + statRect.w - 30, statRect.y, 28, statRect.h};
     drawFrame(fb, strengthBox.x, strengthBox.y, strengthBox.w, strengthBox.h, kInkGold);
-    const std::string strengthText = std::to_string(displayedStrength(unit));
+    const std::string strengthText = std::to_string(displayedStrength(bu));
     const int strengthW = font->textWidthPreserve(strengthText);
     font->drawTextPreserve(fb, strengthBox.x + strengthBox.w / 2 - strengthW / 2,
                            strengthBox.y + strengthBox.h / 2 - font->height() / 2, strengthText);
 
     // Leader portrait (Round-3 Item 1): real blit when the unit's leader
-    // resolves (roster.leaderIndex) AND that side's sheet loaded; the pinned
-    // frame stays as the missing/unresolved-leader fallback (HQ-less units,
-    // a failed load) -- never a silent blank. CLEADER.LBM for Confederate
-    // leaders, ULEADER.LBM for Union, keyed off the UNIT's own side
-    // (unit.side), same convention the briefing screen's rebLeaderGfxId/
-    // unionLeaderGfxId split uses.
+    // resolves (bu.leaderIdx, Task 6 -- see the name-draw citation above)
+    // AND that side's sheet loaded; the pinned frame stays as the missing/
+    // unresolved-leader fallback (HQ-less units, a failed load) -- never a
+    // silent blank. CLEADER.LBM for Confederate leaders, ULEADER.LBM for
+    // Union, keyed off the UNIT's own side (bu.side, Task 6), same
+    // convention the briefing screen's rebLeaderGfxId/unionLeaderGfxId
+    // split uses.
     const Rect portraitRect = offsetBy(layout.portrait, panel.x, panel.y);
-    const int leaderIdx = roster.leaderIndex(unit);
-    const bool portraitSheetLoaded = unit.side == 0 ? confedPortraitLoaded_ : unionPortraitLoaded_;
-    if (leaderIdx >= 0 && portraitSheetLoaded) {
-        const IndexedImage& portraitSheet = unit.side == 0 ? confedPortraits_ : unionPortraits_;
+    const int leaderIdx = bu.leaderIdx;
+    const bool portraitSheetLoaded = bu.side == 0 ? confedPortraitLoaded_ : unionPortraitLoaded_;
+    // A minted replacement leader (Tier C, combat.cpp) has no roster row -> fall
+    // to the pinned placeholder frame below, the same fallback HQ-less units use.
+    if (leaderIdx >= 0 && size_t(leaderIdx) < roster.leaders.size() && portraitSheetLoaded) {
+        const IndexedImage& portraitSheet = bu.side == 0 ? confedPortraits_ : unionPortraits_;
         blitLeaderPortrait(fb, portraitSheet, roster.leaders[size_t(leaderIdx)].portraitGfxId,
                           portraitRect.x, portraitRect.y);
     } else {
@@ -734,21 +789,22 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
 
     // Terrain thumbnail (Round-3 Item 2): real blit when a TileSet is
     // attached AND the unit's own hex resolves a TerrFx (see this file's own
-    // terrainThumbCellIndex/hexEffectiveTerrFx citation for the selection
-    // proxy); frame fallback otherwise. Centered in the pinned 75x34 rect
+    // terrainThumbCellIndex citation, and gamedata::effectiveTerrFxMask's
+    // own citation, for the selection proxy); frame fallback otherwise.
+    // Centered in the pinned 75x34 rect
     // (71x30 cell -> 2px inset each side; the rect's own slack isn't
     // shard-derived, so centering is this port's own judgment call, like the
     // Union TurnDisplay spacing above).
     const Rect thumbRect = offsetBy(layout.terrainThumb, panel.x, panel.y);
     bool thumbDrawn = false;
     if (tiles_ && terrainSheetLoaded_) {
-        const int col = HexGeometry::colOf(unit.hexId);
-        const int row = HexGeometry::rowOf(unit.hexId);
+        const int col = HexGeometry::colOf(bu.hexId);
+        const int row = HexGeometry::rowOf(bu.hexId);
         const int mapCols = model.set.map.info.xsize;
         const int mapRows = model.set.map.info.ysize;
         if (col >= 0 && col < mapCols && row >= 0 && row < mapRows) {
             const MapHex& hex = model.set.map.hexes[size_t(col) * size_t(mapRows) + size_t(row)];
-            if (const auto terrFx = hexEffectiveTerrFx(hex, tiles_->infoTable())) {
+            if (const auto terrFx = effectiveTerrFxMask(hex, tiles_->infoTable())) {
                 if (const auto cellIdx = terrainThumbCellIndex(*terrFx)) {
                     const int cx = *cellIdx % kTerrainThumbCols;
                     const int cy = *cellIdx / kTerrainThumbCols;
@@ -786,6 +842,16 @@ void BattleHud::drawMinimap(AppContext& ctx, IndexedFramebuffer& fb, const Battl
         // (gamedata/scenario.h) -- model.set.map.info.description.
         std::string title = model.set.map.info.description;
         for (char& c : title) c = char(std::toupper(uint8_t(c)));
+        // FIX (playtest bug 5b): clip the caption to the title-bar width the
+        // same way the original's Win32 overview window does (GDI clips a
+        // caption to the client rect). The minimap window sizes itself from the
+        // map's hex count (mapCols*3+2 wide -- DRLOverviewWindowClass, resetMinimap
+        // above), so a small map (Allatoona is 25x20 -> a 77px window) can't fit
+        // the full name; the old unclipped draw ran the text off the window and
+        // off the right of the screen. Drop trailing whole glyphs until it fits
+        // (4px left inset + a 2px right pad).
+        const int maxTitleW = titleBar.w - 6;
+        while (!title.empty() && ctx.menuFont->textWidth(title) > maxTitleW) title.pop_back();
         ctx.menuFont->drawText(fb, titleBar.x + 4, titleBar.y + 2, title, ctx.style.selectedTextColor());
     }
 
@@ -826,15 +892,17 @@ void BattleHud::drawMinimap(AppContext& ctx, IndexedFramebuffer& fb, const Battl
         }
     }
 
-    for (const UnitRecord& u : model.set.roster.units) {
-        static constexpr int kOffBoard = 99999;
-        if (u.hexId == kOffBoard || u.arrivalTurn != 0) continue;
-        const int col = HexGeometry::colOf(u.hexId);
-        const int row = HexGeometry::rowOf(u.hexId);
+    // Task 6: model.state.units (buildBattleState's placed-only subset) --
+    // no more manual off-board/reinforcement filter here, since the state
+    // build already applied the identical gate (rules/battle_state.h's
+    // three-way split).
+    for (const BattleUnit& bu : model.state.units) {
+        const int col = HexGeometry::colOf(bu.hexId);
+        const int row = HexGeometry::rowOf(bu.hexId);
         if (col < 0 || col >= mapCols_ || row < 0 || row >= mapRows_) continue;
         const int dx = content.x + col * kMinimapHexPx;
         const int dy = content.y + row * kMinimapHexPx;
-        fillRect(fb, dx, dy, kMinimapHexPx, kMinimapHexPx, u.side == 0 ? kRedDotIndex : kBlueDotIndex);
+        fillRect(fb, dx, dy, kMinimapHexPx, kMinimapHexPx, bu.side == 0 ? kRedDotIndex : kBlueDotIndex);
     }
 
     const Rect vp = minimapViewportRect(cam);

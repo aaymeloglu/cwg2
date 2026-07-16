@@ -158,7 +158,7 @@ TEST_CASE("OPTIONS routes to the options phase") {
     CHECK(rec.lastRequested == GamePhase::Options);
 }
 
-TEST_CASE("START with nothing selected does not route and sets a nudge") {
+TEST_CASE("START with nothing selected pops the validation modal, does not route") {
     AppContext ctx{};
     RecordingScreenManager rec;
     ctx.screens = &rec;
@@ -167,6 +167,12 @@ TEST_CASE("START with nothing selected does not route and sets a nudge") {
 
     clickAt(s, ctx, ScenarioSelectScreen::buttonRect(kBtnStart));
     CHECK_FALSE(rec.lastRequested.has_value());  // no phase change
+    CHECK(rec.noticeShown);                      // modal instead of silent ignore
+    // Verbatim owner capture (strings.txt id 0082074e).
+    CHECK(rec.noticeText ==
+          "Sir, you must choose a Flag and a Scenario before starting.\n"
+          "Make sure the Options are to your liking,\n"
+          "as some can only be set before the battle.");
     CHECK(s.statusText() == "Select A Historical Battle");
 }
 
@@ -296,7 +302,7 @@ TEST_CASE("corpus: START with a battle but no side stays put and asks for army",
 
     clickAt(s, ctx, ScenarioSelectScreen::buttonRect(kBtnStart));
     CHECK_FALSE(rec.lastRequested.has_value());  // no phase change
-    CHECK_FALSE(rec.noticeShown);                // not the Stage 5 boundary
+    CHECK(rec.noticeShown);  // a battle but no flag still misses the "both" gate
     CHECK(s.statusText() == "Choose Which Army You Will Command");
 }
 

@@ -36,4 +36,9 @@ bool equalsIgnoreCase(std::string_view a, std::string_view b) {
     return true;
 }
 
+int rawIntAt(const std::vector<std::string>& raw, size_t index, int fallback) {
+    if (index >= raw.size()) return fallback;
+    return parseIntLenient(raw[index]);
+}
+
 }  // namespace cwg2

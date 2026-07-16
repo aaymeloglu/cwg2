@@ -1,0 +1,295 @@
+#pragma once
+
+// Grounded combat-invariant / modal-completeness helpers, shared between the
+// synthetic Tier-1 harness (combat_harness_test.cpp) and the real-BULL1 Tier-2
+// script (corpus_battle_test.cpp's reshaped determinism/invariant pair). These
+// helpers encode the owner's GOVERNING RULE: every assertion is either a
+// LOGICAL INVARIANT any correct combat must satisfy ([INV]) or a FACT KNOWN
+// FROM DECOMPILING THE ORIGINAL, cited in-code ([RE <file>:<line>]). There are
+// NO assertions on recorded/replayed magnitudes here -- a resolved attack is
+// checked against what MUST be true of it, never against a number a prior run
+// happened to print.
+//
+// The two load-bearing bug-class catches this file exists for:
+//   * the always-rout regression (a fresh healthy defender routed on first
+//     contact) -- caught structurally by the callers' B2 setups, and the
+//     eliminated/retreat bookkeeping here backs them via A1 conservation;
+//   * the +9900 modal (the raw 0x26ac firepower TOTAL leaking into the modal's
+//     Firepower cell) -- caught by A2b (|firePowerDelta| <= 99) and A4 (no
+//     "9900" reaches the modal string, every Firepower cell |.| <= 99).
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <array>
+#include <cctype>
+#include <cmath>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+#include "rules/battle_state.h"
+#include "rules/combat.h"
+#include "shell/screens/battle_screen.h"
+
+namespace cwg2::harness {
+
+// Elementwise >= for the per-side loss accumulators (the monotonicity test,
+// used by both invariant sweeps).
+inline bool ge2(const std::array<int, 2>& x, const std::array<int, 2>& y) { return x[0] >= y[0] && x[1] >= y[1]; }
+
+// ---------------------------------------------------------------------------
+// A5 determinism snapshot: exactly the BattleState fields the spec pins as the
+// observable resulting state. Two independent runs of the same seeded script
+// are each other's expected value -- so there is not a single hardcoded number
+// in an A5 comparison, only `snapshot(runA) == snapshot(runB)`.
+// ---------------------------------------------------------------------------
+struct UnitSnap {
+    int men = 0, hexId = 0, supply = 0;
+    bool fired = false, movedThisHalf = false, dugIn = false;
+    int formation = 0, leaderIdx = -1;
+    bool operator==(const UnitSnap&) const = default;
+};
+struct LeaderSnap {
+    int health = 0;
+    bool assigned = false;
+    bool operator==(const LeaderSnap&) const = default;
+};
+struct StateSnap {
+    std::vector<UnitSnap> units;
+    std::vector<LeaderSnap> leaders;
+    std::array<int, 2> killed{}, wounded{}, eliminated{}, deserted{}, leadersLost{}, leadersKilled{},
+        leadersWounded{}, supplyCaptured{}, weaponCostCaptured{};
+    std::array<int, 2> supplyPool{}, vpAccrued{}, vpHexValue{};
+    int currentSide = 0, turn = 0;
+    bool operator==(const StateSnap&) const = default;
+};
+
+inline StateSnap snapshot(const BattleState& st) {
+    StateSnap s;
+    s.units.reserve(st.units.size());
+    for (const auto& u : st.units)
+        s.units.push_back({u.men, u.hexId, u.supply, u.fired, u.movedThisHalf, u.dugIn, u.formation, u.leaderIdx});
+    s.leaders.reserve(st.leaders.size());
+    for (const auto& l : st.leaders) s.leaders.push_back({l.health, l.assigned});
+    s.killed = st.losses.killed;
+    s.wounded = st.losses.wounded;
+    s.eliminated = st.losses.eliminated;
+    s.deserted = st.losses.deserted;
+    s.leadersLost = st.losses.leadersLost;
+    s.leadersKilled = st.losses.leadersKilled;
+    s.leadersWounded = st.losses.leadersWounded;
+    s.supplyCaptured = st.losses.supplyCaptured;
+    s.weaponCostCaptured = st.losses.weaponCostCaptured;
+    s.supplyPool = st.supplyPool;
+    s.vpAccrued = st.vpAccrued;
+    s.vpHexValue = st.vpHexValue;
+    s.currentSide = st.currentSide;
+    s.turn = st.turn;
+    return s;
+}
+
+// ---------------------------------------------------------------------------
+// A4 modal completeness -- drive formatAttackResultModal DIRECTLY and prove the
+// +9900 / single-column class can't recur: both column headers present, all
+// four rows present, every numeric cell parses and matches its AttackResult
+// source, Firepower magnitudes <= 99, and no "9900" sentinel reaches the string.
+// ---------------------------------------------------------------------------
+
+// Pull every signed integer token out of one modal line. Labels ("Firepower",
+// "Casualties", "Morale/VPs", "Supply") carry no digits, so the only tokens are
+// the two right-justified column cells.
+inline std::vector<int> parseSignedInts(const std::string& s) {
+    std::vector<int> out;
+    size_t i = 0;
+    while (i < s.size()) {
+        const bool digit = std::isdigit(static_cast<unsigned char>(s[i]));
+        const bool signedDigit = (s[i] == '+' || s[i] == '-') && i + 1 < s.size() &&
+                                 std::isdigit(static_cast<unsigned char>(s[i + 1]));
+        if (digit || signedDigit) {
+            size_t j = (s[i] == '+' || s[i] == '-') ? i + 1 : i;
+            while (j < s.size() && std::isdigit(static_cast<unsigned char>(s[j]))) ++j;
+            out.push_back(std::atoi(s.substr(i, j - i).c_str()));  // atoi handles a leading '+'
+            i = j;
+        } else {
+            ++i;
+        }
+    }
+    return out;
+}
+
+inline std::vector<std::string> splitLines(const std::string& s) {
+    std::vector<std::string> lines;
+    size_t start = 0;
+    for (size_t i = 0; i <= s.size(); ++i) {
+        if (i == s.size() || s[i] == '\n') {
+            lines.push_back(s.substr(start, i - start));
+            start = i + 1;
+        }
+    }
+    return lines;
+}
+
+inline void assertModalWellFormed(const AttackResult& result) {
+    const std::string modal = BattleScreen::formatAttackResultModal(result);
+    INFO("modal:\n" << modal);
+
+    // Both columns exist (single-column mutation drops one of these).
+    CHECK(modal.find("Attacker") != std::string::npos);  // [RE gameplay.md:79-85] two-column Attacker|Defender modal
+    CHECK(modal.find("Defender") != std::string::npos);  // [RE gameplay.md:79-85]
+    // The saturated 0x26ac (=9900) firepower TOTAL must never reach the string.
+    CHECK(modal.find("9900") == std::string::npos);  // [RE combat.cpp:312] the +9900 bug printed this clamp
+
+    const std::vector<std::string> lines = splitLines(modal);
+    auto rowInts = [&](const std::string& label) -> std::vector<int> {
+        for (const auto& ln : lines)
+            if (ln.rfind(label, 0) == 0) return parseSignedInts(ln);
+        return {};
+    };
+
+    const std::vector<int> fp = rowInts("Firepower");
+    REQUIRE(fp.size() == 2);  // [RE gameplay.md:79-85] Firepower row carries BOTH side cells (single-column drops one)
+    CHECK(fp[0] == result.attackerFirePowerDelta);  // [INV] cell mirrors its AttackResult source
+    CHECK(fp[1] == result.defenderFirePowerDelta);  // [INV]
+    CHECK(std::abs(fp[0]) <= 99);  // [RE combat.md:1410] fire-estimate clamp [0,99] -> delta magnitude <= 99
+    CHECK(std::abs(fp[1]) <= 99);  // [RE combat.md:1410]
+
+    const std::vector<int> cas = rowInts("Casualties");
+    REQUIRE(cas.size() == 2);  // [RE gameplay.md:79-85]
+    CHECK(cas[0] == result.attackerCasualties);  // [INV] cell mirrors source
+    CHECK(cas[1] == result.defenderCasualties);  // [INV]
+    CHECK(cas[0] >= 0);  // [INV] a casualty count is never negative
+    CHECK(cas[1] >= 0);  // [INV]
+
+    const std::vector<int> morale = rowInts("Morale/VPs");
+    REQUIRE(morale.size() == 2);              // [RE gameplay.md:79-85]
+    CHECK(morale[0] == result.moraleVpDelta);  // [INV] cell mirrors source
+    CHECK(morale[1] == result.moraleVpDelta);  // [INV]
+
+    const std::vector<int> supply = rowInts("Supply");
+    REQUIRE(supply.size() == 2);            // [RE gameplay.md:79-85]
+    CHECK(supply[0] == -result.supplyCost);  // [INV] structural mirror: the attacker cell is its AttackResult supplyCost, negated
+    CHECK(supply[1] == 0);                   // [INV] the port always emits 0 here -- defender supply delta is a documented PORT
+                                             // GAP (UpdateSupplyPools param_6 internals unopened, combat.md "Open/bounded items"
+                                             // #4), not a modeled quantity; asserted as "the current port produces 0", not an RE fact
+}
+
+// ---------------------------------------------------------------------------
+// The full A-sweep: run after EVERY resolved (or rejected) attack. `before` is a
+// value copy of the BattleState taken immediately before resolveAttack; `after`
+// is the same state after it. Every assertion is [INV] or [RE ...]-tagged.
+// ---------------------------------------------------------------------------
+inline void assertAttackInvariants(const BattleState& before, const BattleState& after, const AttackResult& result,
+                                   int attackerIdx, int targetHexId) {
+    // [INV] resolveAttack never adds or erases units (a destroyed unit keeps men==0 in
+    // place, a retreat only moves), so the two vectors stay index-aligned.
+    REQUIRE(before.units.size() == after.units.size());
+
+    // ---- A3 illegal path: a rejected attack leaves state byte-for-byte equal ----
+    if (!result.ok) {
+        // [RE combat.cpp:764-768] legality (canAttackHex) is checked BEFORE any mutation.
+        CHECK(snapshot(before) == snapshot(after));
+        return;  // the remaining sweep presumes a resolved attack
+    }
+
+    // ---- A1a bounds + A1b monotonic men ----
+    long totalMenLost = 0;
+    for (size_t i = 0; i < after.units.size(); ++i) {
+        const BattleUnit& b = before.units[i];
+        const BattleUnit& a = after.units[i];
+        CHECK(a.men >= 0);          // [INV] strength is never negative
+        CHECK(a.men <= a.origMen);  // [INV] strength never exceeds the starting TOE
+        CHECK(a.men <= b.men);      // [INV] an attack only removes men, never adds them
+        totalMenLost += (b.men - a.men);
+    }
+
+    // ---- A1c losses accumulators are monotonic non-decreasing ----
+    CHECK(ge2(after.losses.killed, before.losses.killed));                  // [INV] cumulative totals only grow
+    CHECK(ge2(after.losses.wounded, before.losses.wounded));                // [INV]
+    CHECK(ge2(after.losses.eliminated, before.losses.eliminated));          // [INV]
+    CHECK(ge2(after.losses.deserted, before.losses.deserted));              // [INV]
+    CHECK(ge2(after.losses.leadersKilled, before.losses.leadersKilled));    // [INV]
+    CHECK(ge2(after.losses.leadersWounded, before.losses.leadersWounded));  // [INV]
+
+    // ---- A1 conservation: every man removed is fully accounted for ----
+    const long elimDelta = long(after.losses.eliminated[0] - before.losses.eliminated[0]) +
+                           (after.losses.eliminated[1] - before.losses.eliminated[1]);
+    // [INV] men lost == casualty ROLE totals (applyCasualtySeverity decrements, which feed
+    // defender/attackerCasualties one-for-one) + a destroyed unit's residual strength (which
+    // lands in losses.eliminated). Dropping any casualty breaks this equality.
+    CHECK(totalMenLost == long(result.defenderCasualties) + result.attackerCasualties + elimDelta);
+
+    // ---- A1d killed/wounded rounding bound ----
+    const long kwDelta = long(after.losses.killed[0] - before.losses.killed[0]) +
+                         (after.losses.killed[1] - before.losses.killed[1]) +
+                         (after.losses.wounded[0] - before.losses.wounded[0]) +
+                         (after.losses.wounded[1] - before.losses.wounded[1]);
+    const long casualtyRole = long(result.defenderCasualties) + result.attackerCasualties;
+    const int maxHits = int(before.unitsAt(targetHexId).size()) + 1;  // per-defender hits + the one return-fire round
+    // [RE combat.cpp:443-444] killed and wounded are INDEPENDENT round(menKilled*1/3) / round(menKilled*2/3)
+    // splits, so their sum drifts from the men-lost role total by at most 1 per casualty application. Never
+    // asserted EQUAL (that laundered rounding bugs); bounded instead.
+    CHECK(std::labs(kwDelta - casualtyRole) <= maxHits);
+
+    // ---- A2a casualty magnitude bounds ----
+    long targetMenBefore = 0;
+    for (int idx : before.unitsAt(targetHexId)) targetMenBefore += before.units[size_t(idx)].men;
+    CHECK(result.defenderCasualties <= targetMenBefore);  // [INV] can't kill more defenders than were in the hex
+    if (attackerIdx >= 0 && size_t(attackerIdx) < before.units.size())
+        CHECK(result.attackerCasualties <= before.units[size_t(attackerIdx)].men);  // [INV] return fire <= attacker strength
+
+    // ---- A2b THE ANTI-+9900 BOUND ----
+    // [RE combat.md:1410] each Firepower cell is a fire-estimate DELTA of two [0,99]-clamped
+    // estimates, so |.| <= 99. The +9900 bug leaked attackFirePowerTotal's clamped 0x26ac
+    // internal TOTAL (combat.cpp:312) here instead.
+    CHECK(std::abs(result.attackerFirePowerDelta) <= 99);
+    CHECK(std::abs(result.defenderFirePowerDelta) <= 99);
+
+    // ---- A2c supply ----
+    for (const BattleUnit& u : after.units) CHECK(u.supply >= 0);         // [INV] a supply counter never goes negative
+    CHECK((result.supplyCost == 0 || result.supplyCost == 1));            // [RE combat.cpp:897-900] flat per-attack ammo cost
+
+    // ---- A2d leader health band ----
+    for (const LeaderState& l : after.leaders) {
+        CHECK(l.health >= 0);    // [RE combat.cpp:516] health is floored at 0
+        CHECK(l.health <= 100);  // [RE battle_state.h:201] health starts at 100 and only ever drops
+    }
+
+    // ---- A3 completeness (resolved path) ----
+    CHECK(result.reason.empty());                          // [RE combat.cpp:765-767] ok == true => empty reason
+    CHECK(result.defenderCasualties >= 0);                 // [INV]
+    CHECK(result.attackerCasualties >= 0);                 // [INV]
+    CHECK(result.supplyCost == 1);                         // [RE combat.cpp:897-900] a resolved attack always spends 1
+    CHECK(result.leadersReplaced <= result.leadersCasualty);  // [INV] a replacement can't outnumber the rolls that landed
+    CHECK(result.moraleVpDelta == 0);                      // [RE combat.h:380-396] KNOWN CURRENT GAP: no live VP write path found
+
+    // ---- A4 modal ----
+    assertModalWellFormed(result);
+}
+
+// ---------------------------------------------------------------------------
+// The lighter per-ORDER invariant sweep (move / dig-in / rest / formation
+// toggle): the subset of the A-invariants that hold after ANY order, attack or
+// not. Attacks additionally get the full assertAttackInvariants above. Not used
+// across TurnController::endHalf, which may append arrived reinforcements and so
+// change units.size().
+// ---------------------------------------------------------------------------
+inline void assertStateInvariants(const BattleState& before, const BattleState& after) {
+    REQUIRE(before.units.size() == after.units.size());  // [INV] a single order never adds or drops a unit
+    for (size_t i = 0; i < after.units.size(); ++i) {
+        CHECK(after.units[i].men >= 0);                       // [INV] strength never negative
+        CHECK(after.units[i].men <= after.units[i].origMen);  // [INV] never exceeds the starting TOE
+        CHECK(after.units[i].men <= before.units[i].men);     // [INV] no order restores lost men
+        CHECK(after.units[i].supply >= 0);                    // [INV] a supply counter never goes negative
+    }
+    CHECK(ge2(after.losses.killed, before.losses.killed));                  // [INV] cumulative totals only grow
+    CHECK(ge2(after.losses.wounded, before.losses.wounded));                // [INV]
+    CHECK(ge2(after.losses.eliminated, before.losses.eliminated));          // [INV]
+    CHECK(ge2(after.losses.leadersKilled, before.losses.leadersKilled));    // [INV]
+    CHECK(ge2(after.losses.leadersWounded, before.losses.leadersWounded));  // [INV]
+    for (const LeaderState& l : after.leaders) {
+        CHECK(l.health >= 0);    // [RE combat.cpp:516]
+        CHECK(l.health <= 100);  // [RE battle_state.h:201]
+    }
+}
+
+}  // namespace cwg2::harness

@@ -1,0 +1,397 @@
+#include "shell/screens/battle_screen_input.h"
+
+#include <algorithm>
+
+namespace cwg2 {
+
+void BattleScreenInput::handleMapRightClick(int x, int y) {
+    if (!camera_) return;
+    const std::optional<HexRef> hex = pixelToHex(*camera_, x, y);
+    // A negative col/row is one of pixelToHex's virtual edge-softening cells
+    // (hex_geometry.h) -- "no real hex", never selectable.
+    if (!hex || hex->col < 0 || hex->row < 0) return;
+
+    const std::vector<int>& occupants = model_.state.unitsAt(hex->col * 100 + hex->row);
+    if (occupants.empty()) return;  // battlefield.md: empty hex does NOT clear selection
+
+    // Repeat right-click on a stack cycles to the occupant AFTER the current
+    // selection (wrapping); any other click (nothing selected yet, or the
+    // current selection isn't one of this hex's occupants) selects the
+    // hex's first occupant.
+    size_t nextIdx = 0;
+    if (model_.selectedUnit) {
+        const auto it = std::find(occupants.begin(), occupants.end(), *model_.selectedUnit);
+        if (it != occupants.end())
+            nextIdx = (static_cast<size_t>(it - occupants.begin()) + 1) % occupants.size();
+    }
+    model_.selectedUnit = occupants[nextIdx];
+    hud_.noteSelection(model_.state.units[size_t(*model_.selectedUnit)].side, *model_.selectedUnit);
+    recomputeMoveRange();  // Stage 6 Task 8: new selection -> new shading
+}
+
+void BattleScreenInput::recomputeMoveRange() {
+    if (model_.selectedUnit &&
+        model_.state.units[size_t(*model_.selectedUnit)].side == model_.state.currentSide) {
+        const int selIdx = *model_.selectedUnit;
+        moveRange_ = legalMoves(model_.state, selIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
+                                transFx_);
+        // Stage 6 playtest bug 10 + pass 4: the enemy hexes this unit can
+        // attack THIS TURN, so MapRenderer can leave them UNSHADED (attackable,
+        // not greyed).
+        //
+        // PASS 4 REFINEMENT (owner's rule, authoritative): an enemy is
+        // attackable iff the selected unit can attack it from its CURRENT hex
+        // OR after MOVING to any hex in its move range -- "moved to and
+        // attacked" reachability, not just current-position reach. The prior
+        // reading probed canAttackHex from the unit's live position only, which
+        // greyed every enemy a cavalry could clearly move next to and attack
+        // this turn. Attacking after a move costs NO move points (canAttackHex
+        // and resolveAttack gate on fired/supply, not MP -- attack spends
+        // supply, combat.md CR-0xd; the original allowed Radford's move+attack),
+        // so ANY hex in moveRange_ qualifies as a firing position.
+        //
+        // Reuses withinWeaponReach (the position half of rules::canAttackHex --
+        // canAttackHex itself can't be called for a hypothetical position) over
+        // moveRange_ (which ALWAYS contains the unit's current hex --
+        // floodFillMoveRange seeds reached[unit.hexId]=0 -- so this one set is
+        // exactly "current hex OR any move destination"), and keeps canAttackHex's GLOBAL
+        // (position-independent) gates: a unit that has already fired or is out
+        // of supply can't attack from anywhere -> empty set, matching the
+        // original's attack/LOS flag only being set when the unit can fire.
+        //
+        // DELIBERATE GENERALIZATION (orders.md §3a): the original's §3a un-shade
+        // is the +0x24 attack/LOS flag written ONLY by the artillery/naval
+        // LOS-range setter (FUN_00433150), and it marks that unit's firing FAN
+        // (a range of hexes), NOT enemy-occupied hexes -- for infantry/cavalry
+        // melee the original writes no +0x24, so an adjacent enemy stays SHADED
+        // in the original. This port un-shades every enemy the selected unit
+        // can move-and-attack for ALL classes (melee included), so it un-greys
+        // more than the original for melee. That's an intentional divergence
+        // per the owner's playtest report -- see orders.md §3a's PORT
+        // DIVERGENCE note.
+        std::unordered_set<int> atk;
+        const BattleUnit& sel = model_.state.units[size_t(selIdx)];
+        // KNOWN EDGE (Stage 6 pass 4, prepareAttackFormation): the attack-time
+        // auto-formation-change charges MP, so a non-cavalry melee unit that has
+        // moved down below the reform cost technically can't attack from here --
+        // resolveAttack rejects it with the "no chance" reason. The shading does
+        // NOT model that MP interaction (canAttackHex has no terrain-table access
+        // to price the reform), so such a unit still un-shades as attackable; the
+        // attack itself then rejects correctly. Left as-is per the pass-4 scope
+        // (the mispaint is the rare moved-almost-out-of-MP case, not the norm).
+        if (!sel.fired && sel.supply > 0) {  // canAttackHex's own whole-set gates
+            const int selRange = weaponIntCol(sel, weapons_, "Range", 0);
+            for (const BattleUnit& u : model_.state.units) {
+                if (u.side == model_.state.currentSide || u.men <= 0) continue;
+                if (atk.count(u.hexId)) continue;  // one probe per occupied enemy hex
+                // Origin ∈ moveRange_ always (seeded above), so one loop covers
+                // "fire from the current hex OR after a move"; moveRange_ is
+                // always engaged here (just assigned from legalMoves).
+                bool reachable = false;
+                for (const auto& [h, cost] : *moveRange_) {
+                    (void)cost;
+                    if (withinWeaponReach(h, u.hexId, selRange)) {
+                        reachable = true;
+                        break;
+                    }
+                }
+                if (reachable) atk.insert(u.hexId);
+            }
+        }
+        attackRange_ = std::move(atk);
+    } else {
+        moveRange_.reset();
+        attackRange_.reset();
+    }
+}
+
+OrderResult BattleScreenInput::issueMoveOrder(int toHexId) {
+    if (!model_.selectedUnit) return {false, ""};
+    const int unitIdx = *model_.selectedUnit;
+    const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
+    // Orders can only be issued for the side whose half is live (same
+    // currentSide framing as handleMapRightClick/mapHint's own citations).
+    if (sel.side != model_.state.currentSide) return {false, ""};
+
+    // A hex occupied by the enemy is an ATTACK target, not a move
+    // destination (Task 10's own left-click path, orders.md/this task's own
+    // brief: "enemy-occupied hexes NOT enterable as moves") -- left
+    // completely inert here rather than attempted and rejected.
+    const std::vector<int>& occupants = model_.state.unitsAt(toHexId);
+    if (!occupants.empty() && model_.state.units[size_t(occupants[0])].side != model_.state.currentSide)
+        return {false, ""};
+
+    // Captured BEFORE executeMove (which itself calls computeMovePath again
+    // internally) so the animation has the exact path actually walked even
+    // though executeMove's own state mutation is immediate -- gameplay.md
+    // §1's "NO preview... commits immediately", the animation is a purely
+    // cosmetic replay of an already-committed order, not a deferred/queued
+    // one.
+    const std::vector<int> path = computeMovePath(model_.state, unitIdx, unitTypes_, model_.set.map,
+                                                  tileInfo_, terrFx_, transFx_, toHexId);
+    // Captured BEFORE executeMove moves the unit -- the animation's start hex
+    // (path excludes the origin; the sprite sits here for the first dwell).
+    const int originHex = sel.hexId;
+
+    const OrderResult result = executeMove(model_.state, unitIdx, toHexId, unitTypes_, model_.set.map,
+                                           tileInfo_, terrFx_, transFx_, &undo_);
+    if (!result.ok) {
+        // orders.md "Legality": state_ValidateMoveOrder plays the "No, sir"
+        // rejection voice on ANY failure. No SFX plumbing exists in this
+        // port yet (movement.cpp's own executeMove citation covers the
+        // research) -- silent, message-strip text only.
+        //
+        // DEFERRED, not silently dropped: orders.md's own "Exception" (§3
+        // Legality) -- on the no-path-found branch specifically, a ranged
+        // unit (equipped weapon range column >1) in formation state 1 gets
+        // a MODAL (FUN_00483e50) instead of the plain rejection voice. This
+        // port doesn't distinguish it: movement.cpp's rules layer has no
+        // WEAPON.TXT plumbing (out of Task 8's own scope -- weapon range is
+        // a combat-lane concept, Task 9/10's), and both this port's
+        // rejection paths currently degrade to the SAME "silent + message
+        // hint" outcome anyway (no SFX infra either way), so the visible
+        // difference this exception is really about doesn't exist here
+        // yet. Left for whoever wires WEAPON.TXT range into rules/ (Task 9
+        // or a fidelity pass) to add the modal branch; the exact modal
+        // wording is itself unresolved in the RE notes (orders.md: "not
+        // decoded text").
+        hud_.setMapHint(result.reason.empty() ? "No, sir" : result.reason);
+        return result;
+    }
+
+    hud_.setUndoEnabled(!undo_.empty());
+    recomputeMoveRange();  // Stage 6 Task 8: MP just spent -> shading shrinks
+    if (!path.empty()) moveAnim_ = MoveAnimation{path, 0, 0.0, unitIdx, originHex};
+    return result;
+}
+
+OrderResult BattleScreenInput::issueFormationToggle() {
+    if (!model_.selectedUnit) return {false, ""};
+    const int unitIdx = *model_.selectedUnit;
+    if (model_.state.units[size_t(unitIdx)].side != model_.state.currentSide) return {false, ""};
+
+    const OrderResult result = applyFormationToggle(model_.state, unitIdx, unitTypes_, model_.set.map,
+                                                     tileInfo_, terrFx_, transFx_, &undo_);
+    if (!result.ok) {
+        hud_.setMapHint(result.reason);
+        return result;
+    }
+
+    hud_.setUndoEnabled(!undo_.empty());
+    // orders.md §3b: formation shifts the terrain-cost table's own lookup
+    // axis -- the shading overlay must recompute, same as after a move.
+    recomputeMoveRange();
+    return result;
+}
+
+OrderResult BattleScreenInput::issueDigIn() {
+    if (!model_.selectedUnit) return {false, ""};
+    const int unitIdx = *model_.selectedUnit;
+    if (model_.state.units[size_t(unitIdx)].side != model_.state.currentSide) return {false, ""};
+
+    // RestDigInStatParams{}: default difficulty (P=65) and day-time (+0) --
+    // BattleScreenInput has no GameDataPaths handle to read TurnController::
+    // isNight, so the dig-in stat buff's time-of-day bonus stays 0 here (TODO:
+    // thread paths/info in to wire the real night flag, as the rest call site
+    // in battle_screen.cpp already does).
+    const OrderResult result = applyDigIn(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_,
+                                          terrFx_, transFx_, weapons_, rng_, RestDigInStatParams{}, &undo_);
+    if (!result.ok) {
+        hud_.setMapHint(result.reason);
+        return result;
+    }
+
+    hud_.setUndoEnabled(!undo_.empty());  // orders.h: applyDigIn CLEARS undo_ on success
+    recomputeMoveRange();  // MP just zeroed -> everything shades
+    return result;
+}
+
+std::optional<BattleScreenInput::RestModalRequest> BattleScreenInput::prepareRestModal() const {
+    if (!model_.selectedUnit) return std::nullopt;
+    const int unitIdx = *model_.selectedUnit;
+    const BattleUnit& unit = model_.state.units[size_t(unitIdx)];
+    if (unit.side != model_.state.currentSide) return std::nullopt;
+
+    const WeaponSupplyInfo weapon = weaponSupplyInfo(unit, weapons_);
+    const auto ladder = resupplyLadder(model_.state, unit, model_.set.map, weapon);
+    return RestModalRequest{model_.state.supplyPool[size_t(unit.side)], ladder};
+}
+
+AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId) {
+    const AttackResult result = resolveAttack(model_.state, unitIdx, toHexId, unitTypes_, weapons_, terrFx_,
+                                              transFx_, tileInfo_, model_.set.map, rng_, &undo_);
+    if (result.ok) {
+        hud_.setUndoEnabled(!undo_.empty());  // resolveAttack CLEARS undo_ on success (gameplay.md §5)
+        recomputeMoveRange();  // the attacker's MP/fired state changed -- shading follows
+    } else {
+        // The out-of-range rejection hint (gameplay.md §2's verbatim string, or
+        // resolveAttack's own reason when it has one). Set here rather than at each
+        // caller: the map hint is neither read nor invalidated by the move-and-attack
+        // rollback, so that branch just does its undo housekeeping afterwards.
+        hud_.setMapHint(result.reason.empty() ? "Sir, there is no chance of attacking that enemy at this range."
+                                              : result.reason);
+    }
+    return result;
+}
+
+std::optional<int> BattleScreenInput::selectApproachHex(int unitIdx, int targetHexId, int weaponRange) const {
+    if (!moveRange_) return std::nullopt;
+    const int selHex = model_.state.units[size_t(unitIdx)].hexId;
+    std::optional<int> best;
+    int bestCost = 0;
+    for (const auto& [h, cost] : *moveRange_) {
+        if (h == selHex) continue;  // the current hex is already known out of reach (caller's branch)
+        if (!withinWeaponReach(h, targetHexId, weaponRange)) continue;
+        // Nearest-by-path-cost firing position, ties broken by lowest hexId for
+        // determinism. FLAGGED DIVERGENCE from the pin: 00416c10:106 takes the
+        // PENULTIMATE hex of state_ComputeMovePath's single path to the target
+        // (`aiStack_4b8[local_580]` = path[numSteps-2], the last hex before the
+        // enemy-occupied target). This port cannot path ONTO the enemy hex --
+        // computeMovePath/legalMoves hard-block enemy-occupied destinations
+        // (movement.h) -- so it cannot read that exact penultimate hex; it picks
+        // instead the cheapest-to-reach hex that is itself within weapon reach of
+        // the target (the SAME firing position the pass-4 shading already treats as
+        // attackable). For the common melee/short-range case the cheapest such hex
+        // coincides with the pathfinder's penultimate step; a future pass wanting
+        // byte-exact parity would need a computeMovePath variant that paths to an
+        // adjacency OF the target rather than the target itself.
+        if (!best || cost < bestCost || (cost == bestCost && h < *best)) {
+            best = h;
+            bestCost = cost;
+        }
+    }
+    return best;
+}
+
+AttackResult BattleScreenInput::issueAttackOrder(int toHexId) {
+    if (!model_.selectedUnit) return {};
+    const int unitIdx = *model_.selectedUnit;
+    const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
+    // Orders can only be issued for the side whose half is live (same
+    // currentSide framing as issueMoveOrder/handleMapRightClick's own
+    // citations).
+    if (sel.side != model_.state.currentSide) return {};
+
+    // MOVE-AND-ATTACK in one click (Stage 6 playtest pass 5 item 2,
+    // input_HandleAttackClick 00416c10:103-153). When the target is NOT within
+    // weapon reach of the unit's CURRENT hex but the unit can MOVE to a firing
+    // position and attack this turn, the original's single attack click does BOTH:
+    // after combat_DrlCanWeAttack passes (iVar3==0, :102) it MOVES the unit to the
+    // approach hex (:103-127), auto-reforms (:128-153), then submits the attack
+    // (:154+) -- the whole thing budgeted against MP by FUN_00491760. Orchestrated
+    // here in the INPUT layer, composing the existing rules calls (executeMove via
+    // issueMoveOrder, then resolveAttack) exactly as the original's handler composes
+    // input_BuildMoveCommand + input_BuildAttackCommand -- so rules::resolveAttack
+    // stays pure (no move buried inside it). Gated to the case that actually needs
+    // it: an enemy target out of current reach, with the whole-set attack gates open
+    // (moving can't rescue a unit that has already fired or is out of supply -- those
+    // fall straight through to resolveAttack's canonical rejection below).
+    const int range = weaponIntCol(sel, weapons_, "Range", 0);
+    const std::vector<int>& occupants = model_.state.unitsAt(toHexId);
+    const bool enemyTarget =
+        !occupants.empty() && model_.state.units[size_t(occupants[0])].side != model_.state.currentSide;
+    if (enemyTarget && !sel.fired && sel.supply > 0 && !withinWeaponReach(sel.hexId, toHexId, range)) {
+        if (const std::optional<int> approach = selectApproachHex(unitIdx, toHexId, range)) {
+            // issueMoveOrder charges the move MP, clears dug-in, starts the walk
+            // animation (moveAnim_), and pushes the move onto undo_.
+            const OrderResult moved = issueMoveOrder(*approach);
+            if (moved.ok) {
+                const AttackResult atk = finalizeAttack(unitIdx, toHexId);
+                if (!atk.ok) {
+                    // The reform/attack was unaffordable from the approach hex.
+                    // 00416c10 budgets move+form+attack TOGETHER and only commits
+                    // the move once the whole thing fits; this port commits the move
+                    // then rolls it back on an unaffordable attack, leaving the click
+                    // a true no-op (the "no state change" the pass-5 brief requires).
+                    // resolveAttack rejects BEFORE it clears undo_ (canAttackHex /
+                    // prepareAttackFormation run first, combat.cpp), so the move's
+                    // undo entry is still on the stack to pop. finalizeAttack already
+                    // set the rejection hint.
+                    undo_.undoLast(model_.state);
+                    moveAnim_.reset();
+                    hud_.setUndoEnabled(!undo_.empty());
+                    recomputeMoveRange();
+                }
+                return atk;
+            }
+        }
+    }
+
+    // Direct attack (already in reach) OR no reachable firing position: resolve /
+    // reject from the current hex (finalizeAttack sets the rejection hint itself).
+    return finalizeAttack(unitIdx, toHexId);
+}
+
+std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) {
+    if (!camera_) return std::nullopt;
+    const std::optional<HexRef> hex = pixelToHex(*camera_, x, y);
+    if (!hex || hex->col < 0 || hex->row < 0) return std::nullopt;
+    const int hexId = hex->col * 100 + hex->row;
+
+    // Left-click gesture grammar (owner's playtest rule, Stage 6 BUG 3b +
+    // pass 4):
+    //  - enemy-occupied hex   -> ATTACK (issueAttackOrder);
+    //  - FRIENDLY-occupied hex -> MOVE iff it's a legal move destination for
+    //    the selected unit (a legal 2-unit STACK), else INERT;
+    //  - empty hex -> MOVE (issueMoveOrder).
+    const std::vector<int>& occupants = model_.state.unitsAt(hexId);
+    if (!occupants.empty()) {
+        if (model_.state.units[size_t(occupants[0])].side != model_.state.currentSide)
+            return issueAttackOrder(hexId);
+        // FRIENDLY-occupied hex. Pass 4 (owner's rule): route to a MOVE when
+        // it's a legal move destination -- a legal 2-unit STACK. orders.md §3's
+        // pinned stacking gate is an occupancy CAP OF 2, class-agnostic:
+        // state_MoveStepLegalCost (0045e900) returns 99999 (blocked) only once a
+        // hex already holds 2 units (unless enemy-occupied), with NO class-pair
+        // constraint -- so a hex holding ONE friendly unit is a legal stack
+        // destination, and the owner's stated arty+non-arty pairs are a subset
+        // of that cap. Delegate the legality to moveRange_ (the cached
+        // legalMoves result, which already applies that same gate via
+        // rules::stepCost) rather than re-deriving stacking in the input layer;
+        // a friendly hex NOT in range stays INERT (the pass-3 guarantee: no
+        // confusing "No path" rejection hint, and right-click remains the
+        // select gesture). The selected unit's OWN hex sits in moveRange_ at
+        // cost 0 but is never a move (a self-stack) -- excluded via hexId !=
+        // selHex.
+        if (model_.selectedUnit) {
+            const int selHex = model_.state.units[size_t(*model_.selectedUnit)].hexId;
+            const std::unordered_map<int, int>* range = moveRangePtr();
+            if (hexId != selHex && range && range->count(hexId)) issueMoveOrder(hexId);
+        }
+        return std::nullopt;
+    }
+
+    issueMoveOrder(hexId);
+    return std::nullopt;
+}
+
+std::string BattleScreenInput::mapHint(int x, int y) const {
+    if (!camera_) return "";
+    const std::optional<HexRef> hex = pixelToHex(*camera_, x, y);
+    if (!hex || hex->col < 0 || hex->row < 0) return "";
+
+    const std::vector<int>& occupants = model_.state.unitsAt(hex->col * 100 + hex->row);
+    if (occupants.empty()) {
+        // battlefield.md only captured "LC - Move..." with a FRIENDLY unit
+        // currently selected; open ground with nothing (or an enemy)
+        // selected has no captured string, so it stays blank. "Friendly"
+        // means model_.state.currentSide (Stage 6 Task 7: orders can only
+        // be issued for the side whose half is live, not the human's
+        // originally-picked army -- same currentSide fix as
+        // BattleScreen::centerCameraOnFirstPlayerUnit's own citation).
+        if (model_.selectedUnit) {
+            const BattleUnit& sel = model_.state.units[size_t(*model_.selectedUnit)];
+            if (sel.side == model_.state.currentSide) return "LC - Move selected unit to this location";
+        }
+        return "";
+    }
+
+    // A hex's occupants are always the same side (opposing units can't share
+    // a hex in this game) -- the first occupant's side speaks for the stack.
+    if (model_.state.units[size_t(occupants[0])].side != model_.state.currentSide)
+        return "LC Attack unit, RC Select unit";
+    if (occupants.size() > 1) return "LC for Data, RC Select stacked unit";
+    return "";  // own single, unstacked unit: no verbatim hint was captured
+}
+
+}  // namespace cwg2

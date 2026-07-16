@@ -54,17 +54,45 @@ public:
     // side/pos indexing) — sprite_DrawUnit (004d9180) takes
     // `puVar3 = &g_UnitOrgMarkerSelected` directly, with none of the
     // orgMarker's offset arithmetic, when the attached-org unit is also the
-    // currently-selected one (gated in the original on DAT_004ffa08, an
-    // unmodeled "org info panel" toggle). 00443dd0 line 62: rect
-    // (0x118,0x1a4,0x46,0x3c) = (280,420,70,60) -> cellX 4, cellY 7 — this
-    // cell metadata is shard-exact and stays exposed/tested. Its DISPLAY
-    // TRIGGER is UNPINNED, though: live-oracle evidence (re/oracle/29-oracle-
-    // union-own-star-selected.png; battlefield.md) shows selecting an
-    // org-attached unit does NOT swap to this variant — the small orgMarker()
-    // cell stays put — so map_renderer.cpp's drawOccupant() never calls this
-    // accessor today. Kept for whoever eventually chases DAT_004ffa08's real
-    // condition (an "org info panel" toggle this port has no UI for yet).
+    // currently-selected one (gated in the original on DAT_004ffa08). 00443dd0
+    // line 62: rect (0x118,0x1a4,0x46,0x3c) = (280,420,70,60) -> cellX 4,
+    // cellY 7 — this cell metadata is shard-exact and stays exposed/tested.
+    //
+    // TRIGGER — PINNED (orders.md §7, Stage 6 Task 2, corrects the Stage 5
+    // Round-6 "closed-no-trigger" verdict AND this class's own earlier
+    // "unpinned" framing above): `sprite_DrawUnit` (`004d9180`) draws this
+    // SELECTED cell instead of the plain `orgMarker()` cell iff
+    // `DAT_004ffa08 != 0` AND the unit being drawn is the current selection
+    // AND `g_EditorMode == 0`. `DAT_004ffa08` is the **leader-reassignment UI
+    // mode flag**: `input_ApplyLeaderAssignCommand` ('C', `0044d610`) sets it
+    // while dragging a leader onto a unit — a distinct interaction from
+    // ordinary selection, which is exactly why re/oracle/29's own probe
+    // (ordinary select, no leader drag) never observed it. Stage 6's order
+    // scope (move/attack/formation/dig-in/rest, docs/superpowers/plans/
+    // 2026-07-10-stage6-core-gameplay.md) has no leader-reassignment gesture,
+    // so this accessor CORRECTLY never fires this stage — Task 11 confirmed
+    // no such path exists in scope and closed this as documented, not
+    // wired. A future stage that adds leader reassignment is the one that
+    // should call this accessor from drawOccupant().
     std::optional<CellRef> orgMarkerSelected() const;
+
+    // Movement-range shading overlay: the dither/stipple tile drawn over
+    // every hex a selected unit CANNOT reach this move (gameplay.md §1,
+    // orders.md §3a: "the render-side reader is
+    // g_MoveRangeUnreachableTile/...Half (MAPBITS.LBM, not MASK*.LBM --
+    // registered by render_LoadMapBits 00443dd0, the SAME loader/sheet as
+    // the org markers, dug-in shovel, stack pips, and the big-star cell)").
+    // g_MoveRangeUnreachableTile (005a8c34-adjacent, re/export/decomp's
+    // 00443dd0_render_LoadMapBits.c line 222): 00443dd0 registers the
+    // FULL-zoom cell at pixel rect (0,0x1a4,0x46,0x3c) = (0,420,70,60) ->
+    // cellX 0, cellY 7 -- CODE-EXACT, not a candidate/guess (this task's own
+    // research: the RE notes' own "the exact cell needs identifying" framing
+    // undersold how directly this resolves once the loader's OWN
+    // registration call is read). g_MoveRangeUnreachableTileHalf's sibling
+    // registration (line 227) is the HALFBITS.LBM/NHALFBIT.LBM half-zoom
+    // twin -- out of scope, matching this class's own half-zoom exclusion
+    // (Stage 5's deferred half-zoom art gap, gameplay.md's own scope ruling).
+    std::optional<CellRef> moveRangeUnreachable() const;
 
 private:
     std::unique_ptr<IndexedImage> sheet_;

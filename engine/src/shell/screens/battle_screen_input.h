@@ -1,0 +1,241 @@
+#pragma once
+
+#include <array>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+
+#include "battle/battle_model.h"
+#include "battle/camera.h"
+#include "battle/hex_geometry.h"
+#include "gamedata/spread.h"
+#include "gamedata/terrfx.h"
+#include "gamedata/tileinfo.h"
+#include "rules/combat.h"
+#include "rules/movement.h"
+#include "rules/orders.h"
+#include "rules/rng.h"
+#include "shell/screens/battle_hud.h"
+
+namespace cwg2 {
+
+// Stage 6 Task 8's own move-order camera animation state (BattleScreen::
+// update() drives it -- see that method's own citation on why the unit
+// sprite itself doesn't visually interpolate, only the camera pans through
+// the path). Hoisted out of BattleScreen (where it started as a private
+// nested struct) so issueMoveOrder/handleMapLeftClick -- now here -- can
+// still start it exactly as they did before this split; BattleScreen keeps
+// OWNING the `std::optional<MoveAnimation>` itself (passed by reference,
+// same as moveRange_ used to be) since update()/moveAnimating()/the undo
+// button's `moveAnim_.reset()` are all BattleScreen-only concerns this
+// extraction doesn't touch.
+struct MoveAnimation {
+    std::vector<int> path;  // computeMovePath's own result, hex-by-hex
+    size_t step = 0;
+    double elapsed = 0.0;
+    // Stage 6 playtest bug 9 -- the sliding sprite. `unitIdx` is the moving
+    // unit (model.state.units space); `originHex` is where it started (path
+    // excludes the origin), so the very first dwell (step 0, nothing stepped
+    // into yet) shows the sprite still on its start hex. The hex currently
+    // occupied is originHex for step 0, else path[step-1] (the last hex the
+    // camera-recenter loop stepped it into) -- see BattleScreen::render.
+    int unitIdx = -1;
+    int originHex = -1;
+};
+
+// Stage 6 Task 10 Step 0 -- the plan's own extraction trigger (Task 8.5's
+// quality review measured battle_screen.cpp's MouseDown dispatch at 7
+// branches / ~478 code-lines before this task's attack gesture would have
+// added an 8th). Owns the order-issuing / gesture-resolution lane: the
+// left-click move order, the right-click selection gesture, the dig-in/
+// formation button dispatches, the rest-order PREVIEW (the modal's own
+// construction stays on BattleScreen -- see prepareRestModal's own note),
+// and the message-strip hover hint. Deliberately narrow: camera scroll/key
+// handling, the turn-open/resupply MODAL widgets themselves, and turn
+// machinery (endTurn/beginHalfModalSequence/...) all stay on BattleScreen --
+// this class is the gesture layer BattleScreen::handleEvent forwards to,
+// not a general "input" god-object.
+//
+// Behavior-neutral by construction (Task 10 Step 0's own gate): every method
+// here is a verbatim move of a BattleScreen method, same body, same order of
+// operations -- the only change is which object's members `model_`/`undo_`/
+// `hud_`/the gamedata tables/`camera_` resolve to. Takes its dependencies by
+// reference: BattleScreen owns all of them (as it did before this split) and
+// must outlive this object -- the same borrowed-dependency lifetime contract
+// MapRenderer's own TileSet/etc. citation already establishes in this
+// codebase (battle_screen.h's own member-ordering comment applies equally
+// here: this class is declared AFTER model_/undo_/hud_ in battle_screen.h so
+// those references bind to already-constructed objects).
+class BattleScreenInput {
+public:
+    BattleScreenInput(BattleModel& model, UndoStack& undo, BattleHud& hud, const SpreadTable& unitTypes,
+                      const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                      const SpreadTable& weapons, const std::optional<Camera>& camera,
+                      std::optional<MoveAnimation>& moveAnim, Rng& rng)
+        : model_(model),
+          undo_(undo),
+          hud_(hud),
+          unitTypes_(unitTypes),
+          tileInfo_(tileInfo),
+          terrFx_(terrFx),
+          transFx_(transFx),
+          weapons_(weapons),
+          camera_(camera),
+          moveAnim_(moveAnim),
+          rng_(rng) {}
+
+    // Task 12 (battlefield.md "Selection model"): right MouseDown -> hex hit-
+    // test -> occupant selection, cycling the stack on a repeat right-click.
+    // No-op on an empty hex (does NOT clear the current selection) and on a
+    // pixelToHex() virtual/off-map result (col or row < 0 -- hex_geometry.h).
+    void handleMapRightClick(int x, int y);
+    // Stage 6 Task 8/10: left MouseDown on the map -- the order gesture.
+    // Resolves the pixel to a hex; a hex occupied by the OPPOSING side is
+    // the attack gesture (issueAttackOrder, Task 10's own left-click path,
+    // orders.md's grammar: "left-click adjacent/in-range enemy = attack"),
+    // anything else delegates to issueMoveOrder (shared with the
+    // devIssueMove test/dev seam on BattleScreen). Returns the attack
+    // result for the caller to present (BattleScreen's own modal queue) --
+    // nullopt when this click resolved as a move (or a no-op), matching
+    // issueMoveOrder's own void-return contract for that path.
+    std::optional<AttackResult> handleMapLeftClick(int x, int y);
+    // The move order itself, hex-id addressed (handleMapLeftClick's own
+    // pixel->hex resolution, and BattleScreen::devIssueMove, both call
+    // this). No-op unless a unit of the CURRENT side is selected (orders can
+    // only be issued for the acting side, matching handleMapRightClick's own
+    // model.state.currentSide framing) -- returns a synthetic rejection in
+    // that case. A click on an occupied-by-the-ENEMY hex is left inert here
+    // (handleMapLeftClick's own attack-gesture branch handles it instead --
+    // Task 10) rather than attempted as a move. Otherwise calls
+    // rules::computeMovePath (for the animation) + rules::executeMove (the
+    // actual order, NO preview/confirm -- gameplay.md §1's "commits
+    // immediately"); on success recomputes moveRange_, the undo button's
+    // enabled state, and starts moveAnim_ (BattleScreen's own animation
+    // state, referenced here -- see the MoveAnimation citation above); on
+    // rejection sets the message-strip hint from OrderResult::reason
+    // (silent -- no "No, sir" voice asset: this port has no one-shot SFX
+    // player anywhere yet, movement.cpp's own executeMove citation covers
+    // the research).
+    OrderResult issueMoveOrder(int toHexId);
+
+    // Stage 6 Task 10 Commit D: the attack order, hex-id addressed
+    // (handleMapLeftClick's own attack-gesture detection, and a future dev
+    // seam, both call this). No-op (synthetic rejection, `AttackResult::ok`
+    // false) unless a unit of the CURRENT side is selected -- same gate
+    // issueMoveOrder's own citation documents. Legality (adjacency/range/
+    // supply/already-fired) is `rules::canAttackHex`'s own job, checked
+    // first inside `rules::resolveAttack` -- a rejection leaves `state`
+    // untouched. On success: clears `undo_` (gameplay.md §5: "attacks
+    // cannot be undone"), recomputes moveRange_ (the attacker's MP/fired
+    // state changed), and returns the full delta/outcome summary
+    // (`rules::AttackResult`) for BattleScreen's own presentation layer
+    // (the result modal's 4 delta rows + Leaders Killed, the retreat-notice
+    // modal, the out-of-range rejection modal -- all UI concerns this class
+    // deliberately doesn't own, matching the "gesture layer, not a general
+    // input god-object" framing at the top of this file). Sound/animation
+    // are NOT wired here: combat.md's own Task 3 Step 7c pass didn't
+    // confidently pin the Smacker-clip integration (located, not port-
+    // integrated) and no one-shot SFX player exists yet (the SAME deferral
+    // issueMoveOrder's own "No, sir" citation already documents) -- instant
+    // resolution + the result modal is this port's own documented
+    // substitute, per the plan's own contingency for this exact gap.
+    AttackResult issueAttackOrder(int toHexId);
+
+    // Stage 6 Task 8.5: buttons 1-3 (dig-in/formation) + the F hotkey. No-op
+    // (synthetic rejection) unless a unit of the CURRENT side is selected,
+    // same gate issueMoveOrder's own citation documents.
+    //
+    // Formation ('F' hotkey, button index BattleHud::kFormationButtonIndex):
+    // immediate, no modal (rules::applyFormationToggle's own MP-cost gate is
+    // the only legality check) -- undoable, so this pushes onto `undo_` like
+    // a move; recomputes moveRange_ (orders.md §3b: formation shifts the
+    // terrain-cost table) and the undo button's enabled state.
+    OrderResult issueFormationToggle();
+    // Dig-in (button index BattleHud::kDigInButtonIndex): immediate, no
+    // modal (gameplay.md §4: no ladder shown for dig-in, unlike rest) --
+    // CLEARS undo_ on success (orders.h's own citation), recomputes
+    // moveRange_ (MP just zeroed).
+    OrderResult issueDigIn();
+
+    // Rest ('R' hotkey, button index BattleHud::kRestButtonIndex): the
+    // PREVIEW half of the rest order -- validates a same-side selection and
+    // computes the supply-pool/ladder inputs the resupply modal needs.
+    // nullopt if no own-side unit is selected (no modal should open).
+    // Deliberately does NOT build the ResupplyModal itself: that widget
+    // (and its style/pendingResupply_ discriminant) is shared with
+    // BattleScreen::endTurn's own bulk-resupply path, which this extraction
+    // does not touch -- BattleScreen's openRestModal() wrapper turns this
+    // request into the actual modal, keeping ONE owner for resupplyModal_.
+    struct RestModalRequest {
+        int poolAvailable;
+        std::array<SupplyTierOption, 5> ladder;
+    };
+    std::optional<RestModalRequest> prepareRestModal() const;
+
+    // The message-strip hint for hovering (x,y) on the map, per
+    // battlefield.md's verbatim table -- "" for contexts the oracle never
+    // captured a string for (e.g. hovering your own single, unstacked unit).
+    std::string mapHint(int x, int y) const;
+
+    // Stage 6 Task 8: recomputes moveRange_ from rules::legalMoves for
+    // model_.selectedUnit, or clears it to nullopt when nothing's selected
+    // OR the selection belongs to the side that ISN'T currently acting
+    // (gameplay.md §1/§12: "shading follows the selected unit of the
+    // CURRENT side" -- hotseat never shades for the other side). Called
+    // after every selection change (right-click, auto-select at half start,
+    // both on BattleScreen) and after every successful move/undo/formation/
+    // dig-in/rest -- the plan's own "recompute on selection change and
+    // after each move" caching directive; render() just reads the cached
+    // result via moveRangePtr(), never recomputes it itself. Public (not the
+    // private helper it was on BattleScreen) because BattleScreen's own
+    // selectFirstPlayerUnit() and the rest-order confirm branch in
+    // handleEvent() both still need to trigger it.
+    void recomputeMoveRange();
+    // "" no orders issued yet (BattleScreen::enter(), a fresh battle) --
+    // narrower than recomputeMoveRange() itself, which would require a
+    // valid model_.selectedUnit/currentSide to reproduce the same "nothing
+    // selected" outcome at the point enter() resets state.
+    void resetMoveRange() { moveRange_.reset(); attackRange_.reset(); }
+    const std::unordered_map<int, int>* moveRangePtr() const { return moveRange_ ? &*moveRange_ : nullptr; }
+    // Stage 6 playtest bug 10: the enemy hexes the selected current-side unit
+    // can attack (rules::canAttackHex), recomputed alongside moveRange_ in
+    // recomputeMoveRange(). MapRenderer excludes these from the move-range
+    // shading so attackable enemies render normally instead of greyed. nullptr
+    // when nothing actionable is selected (same gate as moveRangePtr()).
+    const std::unordered_set<int>* attackRangePtr() const {
+        return attackRange_ ? &*attackRange_ : nullptr;
+    }
+
+private:
+    BattleModel& model_;
+    UndoStack& undo_;
+    BattleHud& hud_;
+    const SpreadTable& unitTypes_;
+    const TileInfoTable& tileInfo_;
+    const TerrFxTable& terrFx_;
+    const TransFxTable& transFx_;
+    const SpreadTable& weapons_;
+    const std::optional<Camera>& camera_;
+    std::optional<MoveAnimation>& moveAnim_;
+    Rng& rng_;
+
+    // resolveAttack + its bookkeeping, shared by issueAttackOrder's direct and
+    // move-and-attack paths: on success the undo button + shading refresh; on
+    // rejection the out-of-range map hint (the map hint is neither read nor
+    // invalidated by the move-and-attack rollback, so that branch does its undo
+    // housekeeping after this returns). Returns the raw AttackResult.
+    AttackResult finalizeAttack(int unitIdx, int toHexId);
+
+    // The approach hex for a move-and-attack (Stage 6 pass 5 item 2): the
+    // cheapest-to-reach hex in moveRange_ that is itself within `weaponRange` of
+    // `targetHexId` (a firing position the unit can move to this turn). nullopt if
+    // none is reachable. See the .cpp for the flagged divergence from the pin's
+    // exact penultimate-of-path choice (00416c10:106).
+    std::optional<int> selectApproachHex(int unitIdx, int targetHexId, int weaponRange) const;
+
+    std::optional<std::unordered_map<int, int>> moveRange_;
+    std::optional<std::unordered_set<int>> attackRange_;
+};
+
+}  // namespace cwg2
