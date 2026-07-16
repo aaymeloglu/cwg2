@@ -131,8 +131,8 @@ flag bits) rather than reading them from any other table. See
 clip-sequence order (four distinct `do_the_combat` wrapper variants — normal,
 rear-attack, short-range, and mutual-return-fire ranged — each queue a
 different order/role assignment), the video-mode playback contract, and the
-corpus join against the 141 shipped `VIDEO/*.smk` files (136 referenced, 1
-missing asset, 6 orphaned files).
+corpus join against the 141 shipped `VIDEO/*.smk` files (139 referenced, 1
+missing asset, 3 orphaned files).
 
 ## `CAMPAIGN/*.TXT` and `SAVEGAME/*.CPS` are (almost always) empty
 

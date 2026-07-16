@@ -318,15 +318,29 @@ with their own populated filename-slot count):
 
 ### `video_LoadClipTable` (`00403890`) — record layout
 
-Populates `g_ClipTable` (`007d2520`), a 0x94-byte (37-dword) stride array,
-`g_ClipTableRowCount` (`007d2500`) entries (306 for the shipped file). Per
-row, ascending address order: `+0x0` SIDE, `+0x4` UNITTYPE, `+0x8` ACTION,
-`+0xc` TERRAIN, `+0x10` `#Clips`, then `+0x14…+0x94` up to 8 filename slots
-(16 bytes/4 dwords each), raw byte-copied from the token verbatim (no id→name
-arithmetic, same convention as SOUNDFX.TXT) with a trailing-newline strip
-(`util_StripChar(…,10)`) — no NUL terminator is appended, so filename slots
-rely on the array's static zero-init for termination (safe for every shipped
-name, all ≤12 chars).
+Populates `g_ClipTable` (`007d2510`, the row's TRUE base — see below), a
+0x94-byte (37-dword) stride array, `g_ClipTableRowCount` (`007d2500`)
+entries (306 for the shipped file). Per row, ascending address order: `+0x0`
+SIDE, `+0x4` UNITTYPE, `+0x8` ACTION, `+0xc` TERRAIN, `+0x10` `#Clips`, then
+`+0x14…+0x94` up to 8 filename slots (16 bytes/4 dwords each), raw
+byte-copied from the token verbatim (no id→name arithmetic, same convention
+as SOUNDFX.TXT) with a trailing-newline strip (`util_StripChar(…,10)`) — no
+NUL terminator is appended, so filename slots rely on the array's static
+zero-init for termination (safe for every shipped name, all ≤12 chars).
+
+**Anchor-address disambiguation (fix round)**: the address that appears
+directly in both functions' own disassembly is `007d2520` —
+`video_LoadClipTable`'s loop pointer (`piVar6`/`ebx`) and
+`video_QueueCombatClip`'s row-stride scan/RNG modulo
+(`idivl 0x7d2520(%esi)`). **That address is the row's own `#Clips` field
+(row+0x10), not the row base** — raw-disasm-confirmed twice: `video_LoadClipTable`'s
+per-token switch stores SIDE/UNITTYPE/ACTION/TERRAIN at `ebx-0x10`/`-0xc`/
+`-0x8`/`-0x4` (`ebx`=`0x7d2520`), and `video_QueueCombatClip`'s own scan
+pointer (`&DAT_007d2514`=row+0x4=UNITTYPE) reads `[ptr-4]`=SIDE,
+`[ptr]`=UNITTYPE, `[ptr+4]`=ACTION, `[ptr+8]`=TERRAIN, `[ptr+0xc]`=`0x7d2520`
+=`#Clips` — both land on the same layout relative to the true base
+`007d2510`. A reader computing offsets from `007d2520` directly (as an
+earlier pass of this doc did) would misalign every field by 0x10 bytes.
 
 ### `video_QueueCombatClip` (`00403650`) — the full selection rule
 
@@ -379,8 +393,8 @@ defenders).
 
 | wrapper | dispatch (per combat.tsv) | clip sequence (unit, hex, action) |
 |---|---|---|
-| `0048aba0` melee | `input_HandleAttackClick` weapon range-class `0` (true melee), sub-choice on `DAT_004f4924` | per-defender **Defender-fires** (`defender, e70, 1`) in the casualty loop → optional per-defender **leaderkilled** (`attacker, e70, 6`) → **Attacker-fires** (`attacker, e70, 0` — uses the *defender's* hex, see asymmetry below) → optional **leaderkilled** (`defender, e70, 6`) → per-defender **handtohand** (`defender, e70, 9`) → optional **leaderkilled** (`attacker, e70, 6`) → optional **Charge** (`attacker, e70, 5`) → optional **leaderkilled** (`defender, e70, 6`) |
-| `0048c510` rear attack (reached only via `0048aba0`'s internal `combat_DrlCheckRearAttack` redirect, never dispatched directly) | — | **Attacker-fires FIRST** (`attacker, e74, 0`) → per-defender firepower loop (no clip) → optional **leaderkilled** (`defender, e70, 6`) → per-defender **Defender-fires** (`defender, e70, 1`) → optional **leaderkilled** (`attacker, e74, 6`) → optional **Charge** (`attacker, e70, 5`) → optional **leaderkilled** (`defender, e70, 6`) |
+| `0048aba0` melee | `input_HandleAttackClick` weapon range-class `0` (true melee), sub-choice on `DAT_004f4924` | per-defender **Defender-fires** (`defender, e70, 1`) in the casualty loop → optional per-defender **leaderkilled** (`attacker, e70, 6`) → **Attacker-fires** (`attacker, e70, 0` — uses the *defender's* hex, see asymmetry below) → optional **leaderkilled** (`defender, e70, 6`) → per-defender **handtohand** (`defender, e70, 9`) → optional **leaderkilled** (`attacker, e70, 6`) → **Charge**, unconditional, one per resolution (`attacker, e70, 5` — matches VIDEO.TXT's own comment: *"Charge combat: after defender and attacker firing, show the defender's handtohand clip for each unit in the hex, followed by the attacker's charge clip"* — every attack reaching this wrapper is a charge, so both are always queued, not optional) → optional **leaderkilled** (`defender, e70, 6`) |
+| `0048c510` rear attack (reached only via `0048aba0`'s internal `combat_DrlCheckRearAttack` redirect, never dispatched directly — but LIVE-reachable for a charge: raw disasm at `48ac93`-`48ac97` shows the redirect forwards all four of `0048aba0`'s own parameters, including `param_4`/the charge selector, unmodified to `0048c510`) | — | **Attacker-fires FIRST** (`attacker, e74, 0`) → per-defender firepower loop (no clip) → optional **leaderkilled** (`defender, e70, 6`) → per-defender **Defender-fires** (`defender, e70, 1`) → optional **leaderkilled** (`attacker, e74, 6`) → **Charge**, unconditional (`attacker, e70, 5`) → optional **leaderkilled** (`defender, e70, 6`) → per-defender **handtohand** (`defender, e70, 9`) → optional **leaderkilled** (`attacker, e70, 6`) — **note the Charge/handtohand order is REVERSED from `0048aba0`** (Charge before handtohand here, handtohand before Charge there); a rear-attack charge plays its charge clip before the handtohand clip, not after |
 | `0048dee0` short/no-return-fire | weapon range-class `1` | **Attacker-fires** (`attacker, e74, 0`) → optional **leaderkilled** (`defender, e70, 6`) |
 | `0048e740` ranged/artillery, mutual return-fire | weapon range-class `>1` | **Attacker-fires** (`attacker, e74, 0`) → optional **leaderkilled** (`defender, e70, 6`) → per-defender **counter-fire "Attacker-fires"** (`defender[i], e70, 0` — the RETURNING defender takes the "Attacker fires" role for its own counter-shot) → optional **leaderkilled** (`attacker, e74, 6`) |
 | `00497760`/`00498990`/`00498be0` retreat/destroy resolution (called by ALL four wrappers, once per unit whose post-combat outcome came back nonzero — confirmed LIVE via callgraph.txt, not the dead Combat.c engine) | — | on no legal retreat hex: **surrender** (`unit, e70, 8`) then **destroyenemyunit** (`unit, e70 or e74, 7`, role-selected); on a legal hex: **Rout** (`unit, e70, 3`) or **Retreat** (`unit, newHex, 2`) |
@@ -423,7 +437,7 @@ exact contract the port must mirror:
   (`005f3dd0`, chat/leader/DRL-overview per av.md's existing `ui` corrections)
   if visible, re-activates/re-enables the main frame if it was disabled;
   restored symmetrically on exit.
-- Saves the palette range `0x1e..0x2e2` (720 bytes = 240 RGB triples) to a
+- Saves the palette range `0x1e..0x2e2` (708 bytes = 236 RGB triples) to a
   fixed backup buffer and the FULL present-size 8bpp framebuffer (`0x12c00`
   dwords = 307200 bytes) to `DAT_005f2924`; both restored verbatim on exit.
   Both call sites (`video_PlayQueuedClips`, `video_PlaySmkByName`) always
@@ -459,11 +473,13 @@ Default **ON** (`1`), set once at first-run init (`FUN_0049f370`, gated by a
 run-once flag). **Two UI writers control the SAME global**:
 1. Main menu item `0x9c63` (menu_106/107, `&Video Clips`, checked by default)
    → `state_ProcessMenuCommand` (`004d03b0`) case `0x9c63` →
-   `video_ToggleClipsPref` (`004d2ce0`, newly named this pass — **corrects**
-   menu.md's row citing `FUN_004869b0()` as the handler for 0x9c63/4/5:
-   that function is a generic "is a menu command allowed right now" AI-autoplay
-   guard called before EVERY `state_ProcessMenuCommand` case, not a per-item
-   handler).
+   `video_ToggleClipsPref` (`004d2ce0`, newly named this pass — fills in the
+   specific handler menu.md's own row for 0x9c63/4/5 left unspecified
+   ("toggles, distinct handler each"); `FUN_004869b0()`, cited in that row's
+   gate column, is the shared "is a menu command allowed right now"
+   AI-autoplay gate menu.md's table already applies to nearly every menu
+   item — not this item's own toggle logic, and menu.md never claimed
+   otherwise).
 2. Options dialog (`dialog_190`) checkbox control `0x4dc`, labeled `Video
    Clips` → `ui_OptionsDlgProc` (`004d3150`) case `0x4dc`, toggling the flag
    directly (no menu-repaint call, unlike surface 1).
@@ -504,7 +520,7 @@ no arguments — objdump-confirmed, no push before the `call 0x458ec0` at
   outcome (`g_BattleVpBySide`/victory-grading machinery, state.md §"Battle
   end, victory grading, VP accrual") instead.
 
-### Corpus reconciliation (306 data rows vs. 141 `VIDEO/*.smk` files)
+### Corpus reconciliation (306 data rows / 520 filename-slot instances vs. 141 `VIDEO/*.smk` files)
 
 Direct join of every filename referenced across all 306 rows' clip columns
 against `iso/CWG2DATA/VIDEO/` (case-insensitive, matching the original's
@@ -512,9 +528,15 @@ DOS/Windows-derived case-insensitive filesystem assumption — **the port's
 file resolution should be case-insensitive too**, since VIDEO.TXT's own
 filenames are mixed-case (e.g. `Ci_ag_1n.smk`) while the shipped files are
 all-uppercase):
-- **136 distinct filenames referenced**, out of 141 files present (680 total
-  filename-slot instances across rows — most names are reused across several
-  UNITTYPE/TERRAIN rows that share a fallback clip, e.g. `Ca_ff_1n.smk`).
+- **139 distinct filenames referenced**, out of 141 files present (520 total
+  filename-slot instances — `sum(#Clips)` across all 306 rows — many names
+  reused across several UNITTYPE/TERRAIN rows that share a fallback clip,
+  e.g. `Ca_ff_1n.smk`). (Fix round: an earlier pass of this join scanned only
+  columns 6–11 (6 filename slots) instead of each row's true width (up to
+  column 13, 8 slots), silently dropping the 7th/8th filename on every row
+  with `#Clips` > 6 — that's exactly where `Ci_fg_7r.smk`/`Ui_fg_7r.smk`/
+  `Ui_fg_8r.smk` live, wrongly flagged "orphaned" below by the undercount.
+  Scanning each row's actual field count fixes it.)
 - **1 referenced file is genuinely missing from the corpus**: `Us_eg_2o.smk`
   (rows 276–278, SIDE=union UNITTYPE=specialist ACTION=`Eat arty shell`,
   all 3 TERRAIN buckets) — only `US_EG_1O.SMK` ships. If the random variant
@@ -524,12 +546,13 @@ all-uppercase):
   shipped-content gap; Task 8/9 should either drop the dead slot or make the
   port's resolver tolerate a missing clip by skipping it rather than
   aborting the sequence.
-- **6 files on disk are never referenced by any VIDEO.TXT row**: `intro1.smk`/
+- **3 files on disk are never referenced by any VIDEO.TXT row**: `intro1.smk`/
   `intro2.smk` (correctly out of scope — those are the title-sequence clips,
   played by `main_RunIntro`/`video_PlaySmkByName` directly, not through the
-  combat clip table) and `ci_fg_7r.smk`/`ud_eg_2o.smk`/`ui_fg_7r.smk`/
-  `ui_fg_8r.smk` (orphaned combat-clip assets — likely superseded variants or
-  cut content; safe to leave unported).
+  combat clip table) and `ud_eg_2o.smk` (an orphaned combat-clip asset —
+  likely a superseded variant or cut content; safe to leave unported).
+  `ci_fg_7r.smk` (row 45) and `ui_fg_7r.smk`/`ui_fg_8r.smk` (row 198) ARE
+  referenced — an earlier pass of this join wrongly listed them as orphans.
 
 ## Input
 
