@@ -238,14 +238,23 @@ becomes a submitted game command:
   same three sites also insert actions 0x49 (terminator-continuation,
   `0x477333`) and 4/Dig-In (move-path-failure fallback, `0x477574`), both
   independently confirmed the same way.
-- **Move (case 8, detailed above under "Executor arms"; case 5 not
-  independently re-verified this pass — grouped here only loosely):**
-  builds the path via the SAME machinery human moves use —
-  `state_RecomputeMoveRange` → `state_ExtractMovePath` (drlmove.c, already
-  pinned in orders.md/state.tsv, called from inside `ai_ChooseRepositionHex`
-  for case 8) → `input_BuildMoveCommand` → `input_SubmitCommand`. **No
-  AUTOMOVE.C call appears anywhere in this path** — see the dead-end note
-  below.
+- **Reposition (case 8, detailed above under "Executor arms"):** destination
+  chosen by `ai_ChooseRepositionHex` (self-directed, unit-type-keyed — it
+  never reads the order's targetHex); pathing to that self-chosen hex uses
+  the SAME machinery human moves use — `state_RecomputeMoveRange` →
+  `state_ExtractMovePath` (drlmove.c, pinned in orders.md/state.tsv, called
+  from inside `ai_ChooseRepositionHex`) → `input_BuildMoveCommand` →
+  `input_SubmitCommand`. **No AUTOMOVE.C call appears anywhere in this
+  path** — see the dead-end note below.
+- **Case 5 (Rest arm) routes through NEITHER of the above** (Stage 7 Task 11
+  coordinator verification, corrected from an earlier misgrouped "Move
+  (case 5/8)" framing): `00476e60.c:206-239` = `input_SelectUnitAndSync` →
+  `FUN_004bb500()` eligibility gate → on nonzero, `FUN_0044c330(...)` builds
+  a 25-dword command record (note the `0x411` literal argument — sits in the
+  `0x410`–`0x414` resupply-tier constant family orders.md pinned, consistent
+  with this arm's Rest labeling) → `input_SubmitCommand`. Both interiors
+  (`FUN_004bb500` gate, `FUN_0044c330` builder) are UNREAD — Task 12/13
+  territory alongside the other deferred interiors listed below.
 - **Terminator (case 0x49):** if more orders remain
   (`g_AiCurrentOrderNum+1 < g_AiNumOrders`), inserts a housekeeping order via
   `ai_DrlAppendOrder`; **otherwise this is where the AI half ends** — see
