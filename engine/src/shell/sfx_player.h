@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -33,11 +34,18 @@ namespace cwg2 {
 // resampled to match at load time (see resample()) so every voice's bytes
 // line up 1:1 for mixChunk's elementwise sum.
 //
-// Resilience contract (same as MusicPlayer): constructible without SDL — the
-// device is built lazily on the first successful play() — and a missing/
-// corrupt WAV, an unsupported format, or a device that won't open logs to
-// stderr and self-disables the whole player. Never throws out of play() or
-// pump().
+// Resilience contract: constructible without SDL — the device is built
+// lazily on the first successful play(). Two failure classes, two responses
+// (unlike MusicPlayer's single stream, where any failure is fatal to the
+// whole subsystem — here a bad sound shouldn't silence every other one):
+//   - Per-file (missing/corrupt WAV, unsupported format, bad resample ratio):
+//     logs once, skips that play() call, player stays enabled(). The bad
+//     name is remembered (failedNames_) so a caller that retries the same
+//     play() every frame doesn't spam stderr.
+//   - Device (AudioOutput fails to open on the first play()): logs and
+//     self-disables the whole player — MusicPlayer-style, since with no
+//     device nothing can play regardless of file.
+// Never throws out of play() or pump().
 class SfxPlayer {
 public:
     static constexpr int kDeviceSampleRate = 11025;
@@ -77,6 +85,11 @@ public:
                                          int toRate);
 
 private:
+    // Logs a per-file failure once, remembers `wavName` in failedNames_ so
+    // repeat play() calls for it stay silent, and returns (player stays
+    // enabled() — see the class comment's two-tier resilience contract).
+    void skipFile(const std::string& wavName, const std::string& reason);
+
     struct Voice {
         WavSound sound;
         std::size_t cursorBytes = 0;
@@ -89,6 +102,11 @@ private:
     std::uint64_t nextAge_ = 0;
     std::unique_ptr<sdl::AudioOutput> out_;
     bool enabled_ = true;
+    // Names that failed to load/decode/resample, so a caller that fires the
+    // same play() every frame (e.g. while a state persists) doesn't re-log
+    // the same failure every frame. Cleared on setEnabled(true) so a retry
+    // (prefs re-toggle) gets a clean slate.
+    std::unordered_set<std::string> failedNames_;
 };
 
 }  // namespace cwg2

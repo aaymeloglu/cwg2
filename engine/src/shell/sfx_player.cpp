@@ -71,19 +71,27 @@ void SfxPlayer::setEnabled(bool on) {
     if (!on) {
         out_.reset();
         for (auto& v : voices_) v = Voice{};
+    } else {
+        failedNames_.clear();  // give a re-toggle a clean retry
     }
+}
+
+void SfxPlayer::skipFile(const std::string& wavName, const std::string& reason) {
+    // play() checks failedNames_ before ever calling this, so each name logs
+    // exactly once per enable cycle.
+    std::fprintf(stderr, "sfx: %s: %s — skipped\n", wavName.c_str(), reason.c_str());
+    failedNames_.insert(wavName);
 }
 
 void SfxPlayer::play(const std::string& wavName) {
     if (!enabled_) return;
+    if (failedNames_.count(wavName)) return;  // already logged; stay quiet on repeats
 
     WavSound sound;
     try {
         sound = loadWav(resolveSiblingCaseInsensitive(dir_, wavName));
     } catch (const std::exception& e) {
-        std::fprintf(stderr, "sfx: cannot load %s: %s — sfx disabled\n", wavName.c_str(),
-                     e.what());
-        setEnabled(false);
+        skipFile(wavName, e.what());
         return;
     }
 
@@ -92,10 +100,9 @@ void SfxPlayer::play(const std::string& wavName) {
     // per sample. Nothing shipped needs more, so reject rather than mix
     // garbage if that ever changes.
     if (sound.bitsPerSample != 8 || sound.channels != 1) {
-        std::fprintf(stderr,
-                     "sfx: %s is %d-bit/%d-channel (only 8-bit mono supported) — sfx disabled\n",
-                     wavName.c_str(), sound.bitsPerSample, sound.channels);
-        setEnabled(false);
+        skipFile(wavName, std::to_string(sound.bitsPerSample) + "-bit/" +
+                              std::to_string(sound.channels) +
+                              "-channel (only 8-bit mono supported)");
         return;
     }
 
@@ -103,14 +110,15 @@ void SfxPlayer::play(const std::string& wavName) {
         try {
             sound.samples = resample(sound.samples, sound.sampleRate, kDeviceSampleRate);
         } catch (const std::exception& e) {
-            std::fprintf(stderr, "sfx: cannot resample %s: %s — sfx disabled\n", wavName.c_str(),
-                         e.what());
-            setEnabled(false);
+            skipFile(wavName, e.what());
             return;
         }
         sound.sampleRate = kDeviceSampleRate;
     }
 
+    // Device failure, unlike everything above, is not this file's fault and
+    // no other file would fare any better — self-disable the whole player
+    // (MusicPlayer's contract) rather than skip just this one play().
     if (!out_) {
         try {
             out_ = std::make_unique<sdl::AudioOutput>(kDeviceSampleRate, /*channels=*/1,

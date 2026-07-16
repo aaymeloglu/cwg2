@@ -3,11 +3,54 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <vector>
 
 #include "shell/sfx_player.h"
+#include "shell_test_util.h"
 
 using namespace cwg2;
+
+namespace {
+
+// Minimal RIFF/WAVE PCM writer for exercising SfxPlayer against real files on
+// disk (wav_test.cpp's makeWav builds the same bytes in memory only; that
+// helper is private to its own TU, and SfxPlayer loads by path).
+void writeMinimalWav(const std::filesystem::path& path, uint32_t rate, uint16_t channels,
+                     uint16_t bits, const std::vector<uint8_t>& samples) {
+    auto push16 = [](std::vector<uint8_t>& v, uint16_t x) {
+        v.push_back(uint8_t(x & 0xFF));
+        v.push_back(uint8_t(x >> 8));
+    };
+    auto push32 = [](std::vector<uint8_t>& v, uint32_t x) {
+        v.push_back(uint8_t(x & 0xFF));
+        v.push_back(uint8_t((x >> 8) & 0xFF));
+        v.push_back(uint8_t((x >> 16) & 0xFF));
+        v.push_back(uint8_t((x >> 24) & 0xFF));
+    };
+    auto pushTag = [](std::vector<uint8_t>& v, const char* tag) { v.insert(v.end(), tag, tag + 4); };
+
+    std::vector<uint8_t> v;
+    pushTag(v, "RIFF");
+    push32(v, 0);  // RIFF size — parseWav doesn't rely on it
+    pushTag(v, "WAVE");
+    pushTag(v, "fmt ");
+    push32(v, 16);
+    push16(v, 1);  // PCM
+    push16(v, channels);
+    push32(v, rate);
+    push32(v, rate * channels * (bits / 8));  // byte rate
+    push16(v, uint16_t(channels * (bits / 8)));  // block align
+    push16(v, bits);
+    pushTag(v, "data");
+    push32(v, uint32_t(samples.size()));
+    v.insert(v.end(), samples.begin(), samples.end());
+
+    std::ofstream f(path, std::ios::binary);
+    f.write(reinterpret_cast<const char*>(v.data()), std::streamsize(v.size()));
+}
+
+}  // namespace
 
 TEST_CASE("mixChunk sums two 8-bit voices in the signed domain, clamped") {
     // [INV] naive unsigned summing doubles the 128 center (128+128=256 before
@@ -68,16 +111,50 @@ TEST_CASE("resample is identity when rates already match") {
     REQUIRE(SfxPlayer::resample(in, 11025, 11025) == in);  // [INV] no-op fast path
 }
 
-TEST_CASE("a missing sfx file self-disables without throwing (no SDL)") {
-    // [INV resilience contract] mirrors MusicPlayer's contract
-    // (music_player_test.cpp): play() must fail at file load -- before any
-    // audio device -- log, and disable itself. No SDL_INIT_AUDIO here.
-    SfxPlayer s(std::filesystem::temp_directory_path() / "cwg2-no-such-sound-dir");
+TEST_CASE("per-file failures skip without disabling the player, and don't stick") {
+    // [INV resilience contract] Unlike MusicPlayer's single stream (where any
+    // failure is fatal to the only thing it can play), a bad SFX file must not
+    // silence every other sound: missing/corrupt/unsupported-format files are
+    // logged once and skipped; enabled() must stay true throughout so a
+    // DIFFERENT, later, good file is still evaluated on its own merits (not
+    // short-circuited by earlier failures).
+    cwg2::test::TempDir dir("sfx_perfile");
+    writeMinimalWav(dir / "stereo16.wav", 11025, /*channels=*/2, /*bits=*/16, {0, 0, 0, 0});
+
+    SfxPlayer s(dir.path());
     REQUIRE(s.enabled());
-    s.play("nope.wav");
+
+    s.play("missing.wav");  // no such file
+    REQUIRE(s.enabled());
+
+    s.play("stereo16.wav");  // wrong bit depth AND channel count
+    REQUIRE(s.enabled());
+
+    // failedNames_ dedup: replaying an already-failed name is a silent no-op,
+    // not a re-log and not a fresh disable.
+    s.play("missing.wav");
+    REQUIRE(s.enabled());
+}
+
+TEST_CASE("a device-open failure disables the whole player (no SDL_INIT_AUDIO)") {
+    // [INV resilience contract] The device stage is different: no other file
+    // would fare any better once the device itself won't open, so THIS is what
+    // self-disables (MusicPlayer's contract) -- never a single bad file. This
+    // test never calls SDL_Init(SDL_INIT_AUDIO) (checked: no test TU in this
+    // binary does), so AudioOutput's ctor deterministically fails with "audio
+    // subsystem not initialized" -- the real failure path, not a mock. The WAV
+    // itself is well-formed (matches the device rate/format), proving it
+    // cleared every per-file check and failed only at the device.
+    cwg2::test::TempDir dir("sfx_device");
+    writeMinimalWav(dir / "good.wav", SfxPlayer::kDeviceSampleRate, /*channels=*/1, /*bits=*/8,
+                    {128, 200, 0, 255});
+
+    SfxPlayer s(dir.path());
+    REQUIRE(s.enabled());
+    s.play("good.wav");
     REQUIRE_FALSE(s.enabled());
-    // Once disabled, further play() calls stay no-ops.
-    s.play("also-nope.wav");
+    // Once disabled, further play() calls (even of the same good file) stay no-ops.
+    s.play("good.wav");
     REQUIRE_FALSE(s.enabled());
 }
 
@@ -87,14 +164,12 @@ TEST_CASE("pump on an idle (never-played) SfxPlayer is a harmless no-op") {
     REQUIRE(s.enabled());
 }
 
-TEST_CASE("pump on a disabled player stays a no-op end to end (no SDL)") {
-    // [INV resilience contract] integration-lite: missing file -> disabled ->
-    // pump() still safe with no device ever built, exercising play()+pump()
-    // together against a temp dir, the same shape as music_player_test's
-    // "pump on an idle player" case.
+TEST_CASE("pump after a per-file skip stays a harmless no-op (no device was ever built)") {
+    // [INV resilience contract] integration-lite: a per-file skip must not
+    // fabricate a device -- pump() has nothing to flush and must not crash.
     SfxPlayer s(std::filesystem::temp_directory_path() / "cwg2-no-such-sound-dir");
     s.play("boom.wav");
-    REQUIRE_FALSE(s.enabled());
+    REQUIRE(s.enabled());  // per-file failure -- still enabled
     s.pump();
-    REQUIRE_FALSE(s.enabled());
+    REQUIRE(s.enabled());
 }
