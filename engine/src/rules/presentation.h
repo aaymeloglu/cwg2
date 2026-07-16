@@ -65,10 +65,11 @@ struct CombatOutcome {
 // own domain (Side / UnitType-bucket / Terrain-bucket) by the caller. Task
 // 9 populates this from AttackResult + BattleState: the two unitType fields
 // via rules::unitClassOf -> gamedata::videoUnitTypeBucket; the two
-// hex-terrain fields via gamedata::videoTerrainBucket, once a future task
-// resolves that function's own open MapHex-field gap (see videotable.h's
-// citation on videoTerrainBucket) -- until then Task 9 has no real per-hex
-// flags value to source these from.
+// hex-terrain fields via gamedata::videoTerrainBucket(hex.u2) -- Task 9's
+// own RE dig resolved videoTerrainBucket's MapHex-field source (MHX field 2,
+// gamedata::MapHex::u2, already loaded; see videotable.h's citation on
+// videoTerrainBucket), so the battle screen bridge has a real per-hex flags
+// value to source these from.
 struct CombatPresentationInput {
     CombatDispatch dispatch = CombatDispatch::kMelee;
 

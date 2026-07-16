@@ -157,19 +157,20 @@ std::optional<VideoUnitType> videoUnitTypeBucket(int unitClass);
 // bit 0x8000 set -> kWoods; else bit 0x10 OR bit 0x20000 set -> kFort; else
 // -> kGrass.
 //
-// **Open RE gap, cited here rather than silently worked around (Stage 7
-// Task 8 STOP-and-report item)**: this port's own MapHex (gamedata/map.h)
-// does not yet have a field pinned to that flag word. av.md's own text
-// already flags `unk_0xc` as "unnamed elsewhere in the corpus -- an opening
-// for battlefield.md/render.md", and docs/formats/mhx.md's own field table
-// leaves every "bitfield-shaped" MHX field (2, 4, 5, 11, 12, 13, 14, 15, 17)
-// unresolved -- none carries a citation tying it to
-// `g_MapHexGrid[hexId]+0xc` specifically, so picking one now would be
-// inventing a mapping this pass's RE doesn't support. This function is
-// written PURE (a raw flags int in, a bucket out) so it can be unit-tested
-// against av.md's exact bit tests today; wiring a REAL per-hex flags value
-// into it is left for whichever task next resolves that MapHex field (Task
-// 9 or the render lane -- see this task's own report, not resolved here).
+// **RESOLVED (Stage 7 Task 9)**: `g_MapHexGrid[hexId]+0xc` is MHX field 2
+// (docs/formats/mhx.md's own `u2`), stored VERBATIM by
+// `loader_ReadMhxHexGrid` (00413d10) case 2 -- direct record offset +0xc, a
+// DIFFERENT offset space than the +0x30-relative sub-struct fields 6-9 use
+// (field 7's own VP-ownership store lands at +0x30+0xc=+0x3c, three
+// field-widths away -- easily confused, code-confirmed distinct). This
+// port's MapHex (gamedata/map.h) already loads this verbatim as `u2` -- no
+// new loader work needed, callers pass `hex.u2` directly as
+// `hexTerrainFlags`. Corpus-verified (213 scenario files, 615,462 hexes):
+// 27.1% Woods / 0.2% Fort / 72.6% Grass -- fort genuinely rare (74/213
+// files carry any), woods common, matching VIDEO.TXT's own even 102/102/102
+// TERRAIN-row split (av.md). Kept PURE (a raw flags int in, a bucket out,
+// rather than taking a MapHex directly) so it stays unit-testable against
+// av.md's exact bit tests without a full ScenarioMap fixture.
 VideoTerrain videoTerrainBucket(int hexTerrainFlags);
 
 VideoTable parseVideoTable(const uint8_t* data, size_t size, const std::string& name);

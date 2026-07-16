@@ -356,11 +356,22 @@ attack resolution, never elsewhere.
    (arty/hvyarty), `8`→`5` (horse-arty), `10`→`6` (mortar), `11`/`12`→`7`
    (boats); any other class value never matches any row (sentinel `99999`).
 2. **TERRAIN bucket**: three bit-tests against `g_MapHexGrid[hexId]`'s own
-   `unk_0xc` field (unnamed elsewhere in the corpus — an opening for
-   battlefield.md/render.md): bit `0x8000` set → `1` (Woods); else bit `0x10`
+   `unk_0xc` field: bit `0x8000` set → `1` (Woods); else bit `0x10`
    OR bit `0x20000` set → `2` (Fort); else → `0` (Grass). Matches VIDEO.TXT's
    3-value TERRAIN domain exactly (corpus-verified: TERRAIN is *only* ever
    0/1/2 across all 306 rows, 102 of each — a perfectly even split).
+   **Source RESOLVED (Stage 7 Task 9)**: `unk_0xc` is MHX field 2 (docs/formats/mhx.md's
+   own `u2`), stored VERBATIM by `loader_ReadMhxHexGrid` (`00413d10`) case 2
+   (`*(int*)g_MapHexGrid[hex].unk_0xc = atoi(token)`) — direct record offset
+   `+0xc`, a DIFFERENT offset space than the `+0x30`-relative sub-struct
+   fields 6-9 use (field 7's own VP-ownership store lands at `+0x30+0xc`=
+   `+0x3c`, three field-widths away — the two are easily confused but
+   code-confirmed distinct). The port's `gamedata::MapHex` already loads this
+   verbatim as `u2` (map.h/map.cpp); `gamedata::videoTerrainBucket` takes it
+   directly as `hexTerrainFlags`, no new loader work needed. Corpus check
+   (213 scenario files, 615,462 hexes): 27.1% Woods / 0.2% Fort / 72.6% Grass
+   — fort genuinely rare (74/213 files have any), woods common, corroborating
+   the bit-test semantics.
 3. **Row match**: linear scan of `g_ClipTable` in file order, first row where
    `row.SIDE == g_UnitDataTable[unit].side` AND (`row.UNITTYPE == bucket` OR
    `row.UNITTYPE == 9` wildcard) AND `row.ACTION == action` (exact, no
