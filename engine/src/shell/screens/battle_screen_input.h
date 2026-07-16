@@ -220,10 +220,11 @@ private:
     std::optional<MoveAnimation>& moveAnim_;
     Rng& rng_;
 
-    // resolveAttack + the on-success bookkeeping (undo button, shading), shared
-    // by issueAttackOrder's direct and move-and-attack paths. Does NOT set the
-    // rejection map hint (callers do, so the move-and-attack path can roll back
-    // first) -- returns the raw AttackResult.
+    // resolveAttack + its bookkeeping, shared by issueAttackOrder's direct and
+    // move-and-attack paths: on success the undo button + shading refresh; on
+    // rejection the out-of-range map hint (the map hint is neither read nor
+    // invalidated by the move-and-attack rollback, so that branch does its undo
+    // housekeeping after this returns). Returns the raw AttackResult.
     AttackResult finalizeAttack(int unitIdx, int toHexId);
 
     // The approach hex for a move-and-attack (Stage 6 pass 5 item 2): the

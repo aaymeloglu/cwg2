@@ -223,6 +223,13 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId) {
     if (result.ok) {
         hud_.setUndoEnabled(!undo_.empty());  // resolveAttack CLEARS undo_ on success (gameplay.md §5)
         recomputeMoveRange();  // the attacker's MP/fired state changed -- shading follows
+    } else {
+        // The out-of-range rejection hint (gameplay.md §2's verbatim string, or
+        // resolveAttack's own reason when it has one). Set here rather than at each
+        // caller: the map hint is neither read nor invalidated by the move-and-attack
+        // rollback, so that branch just does its undo housekeeping afterwards.
+        hud_.setMapHint(result.reason.empty() ? "Sir, there is no chance of attacking that enemy at this range."
+                                              : result.reason);
     }
     return result;
 }
@@ -298,14 +305,12 @@ AttackResult BattleScreenInput::issueAttackOrder(int toHexId) {
                     // a true no-op (the "no state change" the pass-5 brief requires).
                     // resolveAttack rejects BEFORE it clears undo_ (canAttackHex /
                     // prepareAttackFormation run first, combat.cpp), so the move's
-                    // undo entry is still on the stack to pop.
+                    // undo entry is still on the stack to pop. finalizeAttack already
+                    // set the rejection hint.
                     undo_.undoLast(model_.state);
                     moveAnim_.reset();
                     hud_.setUndoEnabled(!undo_.empty());
                     recomputeMoveRange();
-                    hud_.setMapHint(atk.reason.empty()
-                                        ? "Sir, there is no chance of attacking that enemy at this range."
-                                        : atk.reason);
                 }
                 return atk;
             }
@@ -313,13 +318,8 @@ AttackResult BattleScreenInput::issueAttackOrder(int toHexId) {
     }
 
     // Direct attack (already in reach) OR no reachable firing position: resolve /
-    // reject from the current hex.
-    const AttackResult result = finalizeAttack(unitIdx, toHexId);
-    if (!result.ok) {
-        hud_.setMapHint(result.reason.empty() ? "Sir, there is no chance of attacking that enemy at this range."
-                                              : result.reason);
-    }
-    return result;
+    // reject from the current hex (finalizeAttack sets the rejection hint itself).
+    return finalizeAttack(unitIdx, toHexId);
 }
 
 std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) {

@@ -637,7 +637,8 @@ TEST_CASE("resolveAttack clears the ATTACKER's dug-in state and zeroes its MP "
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
     st.units[0].dugIn = true;   // the attacker is entrenched...
-    REQUIRE(st.units[0].mp > 0);  // ...and still has MP before firing
+    st.units[1].dugIn = true;   // ...and so is the defender (the item-4 clear must NOT touch the defender)
+    REQUIRE(st.units[0].mp > 0);  // ...and the attacker still has MP before firing
     const ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
@@ -647,9 +648,9 @@ TEST_CASE("resolveAttack clears the ATTACKER's dug-in state and zeroes its MP "
     const AttackResult r =
         resolveAttack(st, 0, /*targetHex*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
-    CHECK_FALSE(st.units[0].dugIn);  // item 4: attacking un-digs the attacker
+    CHECK_FALSE(st.units[0].dugIn);  // item 4: attacking un-digs the ATTACKER
     CHECK(st.units[0].mp == 0);      // item 3: attacking ends the unit's turn
-    CHECK(st.units[1].dugIn == false);  // the (never-dug-in) defender is unaffected either way
+    CHECK(st.units[1].dugIn);        // the DEFENDER's entrenchment SURVIVES (only the attacker un-digs)
 }
 
 TEST_CASE("resolveAttack does NOT clear an ARTILLERY attacker's dug-in state -- class 7 is "
