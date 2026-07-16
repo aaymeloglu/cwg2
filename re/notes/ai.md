@@ -569,11 +569,11 @@ member list (`+0x30`/`+0x34`):
 
 | predicate | → posture | reads (objdump/decomp-verified) |
 |---|---|---|
-| `FUN_004a7180` | `0x7d5` | `DAT_004ec18c==3` AND the group's first unit's org (`g_OrgTable+0xd4`, keyed by the unit's org-id field `unk_0x4+4`, stride `0xe8`) `==1`; OR `DAT_004ec18c==2` AND that org field `==0` — an org-echelon-flag match/mismatch test. **Cross-lane tension, flagged not resolved**: `DAT_004ec18c` is documented in battlefield.md (port-fix rationale, commits 88347a1 et al.) as a scenario-editor-only setting (the down-to-regiment-level checkbox, `ui_ScenEditDlgProc`/`FUN_00471310`) with no writer on the real battle-load path, defaulting to a static value the port fixed to Corps level (algebraically `0`). A fresh, comprehensive grep of every `DAT_004ec18c` reference this pass (29 functions across combat/render/input/AI/UI) confirms that claim's WRITE side (writers are exclusively the three `ui_ScenEdit*`/`FUN_00471310` editor functions) but also shows the value is READ pervasively in live gameplay code (`combat_DrlAttackSeverity`'s supply-tier gate, `combat_FireEstimateFor{Own,Enemy}Unit`, `combat_DrlSetupCombatVariables`, `input_HandleMapClick`, `sprite_DrawUnit`, and now this AI posture predicate). If the battle-load-path value genuinely stays at its static default (not confirmed by this bounded pass — would require checking whether `save_ReadScnFile`/the `.SCN` format itself can carry a nonzero value, which was NOT checked here), this predicate's `0x7d5` branch is practically unreachable in ordinary scripted-scenario play; Task 13 should verify before assuming either way rather than silently porting one behavior. |
-| `FUN_004a7200` | `0x7d6` | any unit in the group has `g_WeaponTable[+0x8c]` (weapon range-class column, `g_WeaponTable`=007d0fc8, stride `0xdc`, indexed via the unit's weapon id at `unk_0x4+100`) `> 1` — "group has a ranged-capable unit." Note this `+0x8c` is `g_WeaponTable`'s own field, reached via a genuine weapon-id indirection — a DIFFERENT storage location from the direct `g_UnitDataTable[unit]+0x8c` field `ai_DrlEmitGroupOrders`'s direct `ai_DrlAppendOrder` calls read (same offset number, unrelated tables, stride `0xf8` vs `0xdc` — resolves the ambiguity flagged in this pass's first round). |
-| `FUN_004a7260` | `0x7d4` | more than half the group (fraction `> 0.5`, `_DAT_004ea568`, **raw-PE-verified this pass**: `.rdata` file offset `0xe8f68`, IEEE-754 double bytes `00 00 00 00 00 00 e0 3f` = exactly `0.5`) has unit-type-class (`g_UnitTypeTable[...+0x2c]`) in `{3, 5, 6}` — per combat.md's class legend, Specialist/Cavalry/Scout — "majority light/mobile units." |
-| `FUN_004a73a0` | `0x7d7` | the group contains ANY unit of class `0xb` or `0xc` — Frigate/Gunboat (naval), per combat.md's class legend — matching the SAME two classes `ai_DrlSelfRepositionUnit`'s type-`0xb`/`0xc` arms special-case (tie-in: naval groups get both a distinct formation posture AND a distinct self-reposition rule elsewhere in this lane). |
-| `FUN_004a7300` | `0x7d8` | more than half the group has unit-type-class `==2` — Engineer — same `0.5` threshold constant as `0x7d4`'s predicate. |
+| `ai_DrlGroupOrgEchelonFlagCheck` | `0x7d5` | `DAT_004ec18c==3` AND the group's first unit's org (`g_OrgTable+0xd4`, keyed by the unit's org-id field `unk_0x4+4`, stride `0xe8`) `==1`; OR `DAT_004ec18c==2` AND that org field `==0` — an org-echelon-flag match/mismatch test. **Cross-lane tension, flagged not resolved**: `DAT_004ec18c` is documented in battlefield.md (port-fix rationale, commits 88347a1 et al.) as a scenario-editor-only setting (the down-to-regiment-level checkbox, `ui_ScenEditDlgProc`/`FUN_00471310`) with no writer on the real battle-load path, defaulting to a static value the port fixed to Corps level (algebraically `0`). A fresh, comprehensive grep of every `DAT_004ec18c` reference this pass (29 functions across combat/render/input/AI/UI) confirms that claim's WRITE side (writers are exclusively the three `ui_ScenEdit*`/`FUN_00471310` editor functions) but also shows the value is READ pervasively in live gameplay code (`combat_DrlAttackSeverity`'s supply-tier gate, `combat_FireEstimateFor{Own,Enemy}Unit`, `combat_DrlSetupCombatVariables`, `input_HandleMapClick`, `sprite_DrawUnit`, and now this AI posture predicate). If the battle-load-path value genuinely stays at its static default (not confirmed by this bounded pass — would require checking whether `save_ReadScnFile`/the `.SCN` format itself can carry a nonzero value, which was NOT checked here), this predicate's `0x7d5` branch is practically unreachable in ordinary scripted-scenario play; Task 13 should verify before assuming either way rather than silently porting one behavior. |
+| `ai_DrlGroupHasRangedUnit` | `0x7d6` | any unit in the group has `g_WeaponTable[+0x8c]` (weapon range-class column, `g_WeaponTable`=007d0fc8, stride `0xdc`, indexed via the unit's weapon id at `unk_0x4+100`) `> 1` — "group has a ranged-capable unit." Note this `+0x8c` is `g_WeaponTable`'s own field, reached via a genuine weapon-id indirection — a DIFFERENT storage location from the direct `g_UnitDataTable[unit]+0x8c` field `ai_DrlEmitGroupOrders`'s direct `ai_DrlAppendOrder` calls read (same offset number, unrelated tables, stride `0xf8` vs `0xdc` — resolves the ambiguity flagged in this pass's first round). |
+| `ai_DrlGroupMajorityLightUnits` | `0x7d4` | more than half the group (fraction `> 0.5`, `_DAT_004ea568`, **raw-PE-verified this pass**: `.rdata` file offset `0xe8f68`, IEEE-754 double bytes `00 00 00 00 00 00 e0 3f` = exactly `0.5`) has unit-type-class (`g_UnitTypeTable[...+0x2c]`) in `{3, 5, 6}` — per combat.md's class legend, Specialist/Cavalry/Scout — "majority light/mobile units." |
+| `ai_DrlGroupHasNavalUnit` | `0x7d7` | the group contains ANY unit of class `0xb` or `0xc` — Frigate/Gunboat (naval), per combat.md's class legend — matching the SAME two classes `ai_DrlSelfRepositionUnit`'s type-`0xb`/`0xc` arms special-case (tie-in: naval groups get both a distinct formation posture AND a distinct self-reposition rule elsewhere in this lane). |
+| `ai_DrlGroupMajorityEngineer` | `0x7d8` | more than half the group has unit-type-class `==2` — Engineer — same `0.5` threshold constant as `0x7d4`'s predicate. |
 
 `0x7d1`/`0x7d3` are never written by this function, so they originate
 elsewhere: `0x7d3` is read as a transient "prioritize me" marker by
@@ -596,7 +596,7 @@ the latter linear-scans all 50 groups' three unit-list buffers for a
 match). For each still-empty group slot: allocates the three phase-list
 buffers, then clusters candidates — takes the first unclaimed unit,
 computes a classification key via `ai_DrlGetUnitOrgGroupKey`
-(`FUN_0043c0d0`, 0043c0d0 — opened this pass), claims every other
+(`ai_DrlGetUnitOrgGroupKey`, 0043c0d0 — opened this pass), claims every other
 unclaimed candidate sharing that same key into this new group's phase-0
 list, up to the 35-slot cap. **One classification key = one new group.**
 
@@ -631,7 +631,7 @@ analogy.
 to 8; a viability gate `FUN_0043b3e0()` (interior unopened) — on failure,
 force `+0x28=5` and return (this pins "5" as the idle/no-order code). Then
 an attrition read (`FUN_00435bb0`, unopened) and a reachability count
-(`FUN_00438370()`, same function `ai_DrlEmitGroupOrders`'s per-unit gate
+(`ai_DrlCountEnemiesWithinRange()`, same function `ai_DrlEmitGroupOrders`'s per-unit gate
 calls with different arguments — see below) feed two escalation checks:
 order `0xe` ("aggressively attacking") can be cancelled back to `99999`
 (NAI_GLOBAL_NONE) if a float threshold (`FUN_00434fb0` vs `_DAT_004ea180`)
@@ -798,23 +798,23 @@ what is actually a per-phase unit-list *count*).
 | value | action queued | targetHex | aux (`+0x10`) | notes |
 |---|---|---|---|---|
 | `1` | **1** (confirmed no-op, both switches — see "planner skeleton" above) | `0x1f9` (505, unused sentinel) | unit's own `g_UnitDataTable+0x8c` | group 0's pre-seeded placeholder default |
-| `2` | gate `FUN_004a8660(unit)` (below): true→`4` (Dig-In, target=`-1`); false→**2** (Move to Combat Line), target=`0x1f9` (irrelevant — `ai_DrlBuildCombatLine` recomputes the real staging hex from `groupIndex`) | see notes | unit's `+0x8c` | |
+| `2` | gate `ai_DrlShouldDigInInstead(unit)` (below): true→`4` (Dig-In, target=`-1`); false→**2** (Move to Combat Line), target=`0x1f9` (irrelevant — `ai_DrlBuildCombatLine` recomputes the real staging hex from `groupIndex`) | see notes | unit's `+0x8c` | |
 | `3` | same gate: true→`4`; false→**0x4b** (Attack variant), target=group's own `+0xc` | | unit's `+0x8c` | |
 | `4` | unconditional **4** (Dig-In), target=`-1`, for every unit — no gate | | unit's `+0x8c` | |
 | `5` | same gate: true→`4`; false→**5** (Rest), target=`-1` | | unit's `+0x8c` | |
-| `6` (and the posture-driven `0x7d3` synonym above) | redirect: `FUN_00437e60` (scorer: args include group's `+0xc`, first unit in list) computes a value, then `FUN_00437250` re-queues action **6** (planner-exclusive helper — see below, NOT a `ai_DrlRedirectOrder` tree member despite the same action number) | | | |
+| `6` (and the posture-driven `0x7d3` synonym above) | redirect: `ai_DrlFindNearbyEnemyUnits` (scorer: args include group's `+0xc`, first unit in list) computes a value, then `ai_DrlAssignNearestUnusedTarget` re-queues action **6** (planner-exclusive helper — see below, NOT a `ai_DrlRedirectOrder` tree member despite the same action number) | | | |
 | `7` | same gate: true→`4`; false→**0x4c** (Move-Adjacent), target=group's own `+0x14` | | unit's `+0x8c` | |
-| `8` | redirect: `FUN_00437bb0` (scorer) → `FUN_00436750` (Task 11: re-queues action **9**, literal `0` selecting a sub-variant) | | | |
-| `9` | `FUN_00436540(unit)` computes a per-unit targetHex directly, then unconditional **0xa** (10) for every unit — resolves Task 11's open "action 10 not found queued" question: the DRL *planner* queues it here | `FUN_00436540(unit)`'s return | unit's `+0x8c` | funnels through the SAME attack-submission landing as action 3 in `ai_DrlProcessOrderMessage` (its switch's case `3`/`9`/`0xa`/`0x4c` share one label) |
-| `10` | redirect: `FUN_00437bb0` → `FUN_00436750` (action 9), literal `1` instead of `0` — sibling of value 8's redirect | | | |
-| `0xb` | if posture`==0x7d5`: direct, per-unit `FUN_00434bd0(unit)` computes targetHex, then **3** (Attack) unconditionally; else: redirect `FUN_00437bb0`→`FUN_00436750` (action 9), matching value 8/10's shape | | unit's `+0x8c` (direct branch only) | |
-| `0xc` | nested: `FUN_00437520` gate; if `<1`: second gate `FUN_00437e60`; if its output `>0`: redirect `FUN_00437e60`-computed→`FUN_00437250` (action 6); else: direct per-unit **6**, target computed once per phase by `FUN_00435c80(groupIndex)`; if `FUN_00437520`'s gate `>=1`: redirect `FUN_00436610` (Task 11: re-queues action **3**) | | unit's `+0x8c` (direct branch) | the deepest-nested case; three of its four branches reuse the same redirect helpers as cases 8/10/0xb |
+| `8` | redirect: `ai_DrlFindNearbyFriendlyHexes` (scorer) → `ai_DrlAssignBestScoredHex` (Task 11: re-queues action **9**, literal `0` selecting a sub-variant) | | | |
+| `9` | `ai_DrlBestAdjacentAttackHex(unit)` computes a per-unit targetHex directly, then unconditional **0xa** (10) for every unit — resolves Task 11's open "action 10 not found queued" question: the DRL *planner* queues it here | `ai_DrlBestAdjacentAttackHex(unit)`'s return | unit's `+0x8c` | funnels through the SAME attack-submission landing as action 3 in `ai_DrlProcessOrderMessage` (its switch's case `3`/`9`/`0xa`/`0x4c` share one label) |
+| `10` | redirect: `ai_DrlFindNearbyFriendlyHexes` → `ai_DrlAssignBestScoredHex` (action 9), literal `1` instead of `0` — sibling of value 8's redirect | | | |
+| `0xb` | if posture`==0x7d5`: direct, per-unit `ai_DrlRepositionTargetForClass(unit)` computes targetHex, then **3** (Attack) unconditionally; else: redirect `ai_DrlFindNearbyFriendlyHexes`→`ai_DrlAssignBestScoredHex` (action 9), matching value 8/10's shape | | unit's `+0x8c` (direct branch only) | |
+| `0xc` | nested: `ai_DrlFindWeakEnemyObjectiveHexes` gate; if `<1`: second gate `ai_DrlFindNearbyEnemyUnits`; if its output `>0`: redirect `ai_DrlFindNearbyEnemyUnits`-computed→`ai_DrlAssignNearestUnusedTarget` (action 6); else: direct per-unit **6**, target computed once per phase by `FUN_00435c80(groupIndex)`; if `ai_DrlFindWeakEnemyObjectiveHexes`'s gate `>=1`: redirect `ai_DrlAssignBestScoredAttackHex` (Task 11: re-queues action **3**) | | unit's `+0x8c` (direct branch) | the deepest-nested case; three of its four branches reuse the same redirect helpers as cases 8/10/0xb |
 | `0xd` | unconditional **3** (Attack), target=group's own `+0xc`, for every unit — no gate | | unit's `+0x8c` | |
 
 **REFUTED (Stage 7 Task 12 fix round, exhaustive callgraph check —
 correcting this pass's own initial overclaim).** The six redirect callees
-(`FUN_00437e60`, `FUN_00437250`, `FUN_00437bb0`, `FUN_00436750`,
-`FUN_00436610`, `FUN_00437520`) are **NOT** members of, or reachable from,
+(`ai_DrlFindNearbyEnemyUnits`, `ai_DrlAssignNearestUnusedTarget`, `ai_DrlFindNearbyFriendlyHexes`, `ai_DrlAssignBestScoredHex`,
+`ai_DrlAssignBestScoredAttackHex`, `ai_DrlFindWeakEnemyObjectiveHexes`) are **NOT** members of, or reachable from,
 `ai_DrlRedirectOrder`'s executor-side sub-handler tree — direct-caller and
 BFS-from-`00436230` checks against `callgraph.txt` both come back empty.
 They are **planner-exclusive queue-writer helpers**: `callgraph.txt`
@@ -824,7 +824,7 @@ has a second caller, `00435480`, itself reached only from `FUN_00435210`
 (the defensive-score computation `ai_AssignDefensiveGroupOrder`'s own
 `+0x28==8` branch calls, see "Strategy → group order propagation" above)
 — i.e. a second PLANNER-side path (`ai_AssignDefensiveGroupOrder` →
-`FUN_00435210` → `FUN_00435480` → `FUN_00437bb0`), still nothing to do
+`FUN_00435210` → `FUN_00435480` → `ai_DrlFindNearbyFriendlyHexes`), still nothing to do
 with the executor's redirect tree. The apparent action-number overlap (3,
 6, 9 — the same numbers `ai_DrlRedirectOrder`'s genuine sub-handlers re-queue,
 see "6/7/9/10: the real handler" above) is coincidental, not shared
@@ -836,14 +836,14 @@ to case 2's `ai_DrlBuildCombatLine` path) until these are opened — every
 observed re-queued action from this family (3, 6, 9) is
 combat/positioning-adjacent, never Rest or Dig-In.
 
-**`FUN_004a8660` (the recurring "dig-in-instead" gate, cases 2/3/5/7).**
-One line: calls `FUN_00438370(unit, unit.currentHex, 2)` (interior not
+**`ai_DrlShouldDigInInstead` (the recurring "dig-in-instead" gate, cases 2/3/5/7).**
+One line: calls `ai_DrlCountEnemiesWithinRange(unit, unit.currentHex, 2)` (interior not
 opened) and returns whether it's nonzero. Given every "true" branch
 degrades the group's per-unit order to Dig-In regardless of the group's
 assigned posture, the practical reading is "can this unit not usefully
 act toward its group's objective right now" — the underlying check
 (stacking? adjacency-to-enemy? already-committed?) is unresolved. The
-same `FUN_00438370` is also called (different arguments) from
+same `ai_DrlCountEnemiesWithinRange` is also called (different arguments) from
 `ai_AssignGroupOrders`'s reachability-count computation, above.
 
 **No per-unit attack-target scoring on the DRL planner path.** This
@@ -865,8 +865,8 @@ unit-scoring step has no counterpart on the live path.
 
 Owner-ruled grind on the four remaining walls flagged after the fix round:
 `ai_DrlRedirectOrder`'s 14-callee tree, the two per-unit targetHex computers
-(`FUN_00436540`/`FUN_00434bd0`), the six redirect/scorer interiors, and
-`FUN_00438370`. Timeboxed with auto-fallback to approximation where a leaf
+(`ai_DrlBestAdjacentAttackHex`/`ai_DrlRepositionTargetForClass`), the six redirect/scorer interiors, and
+`ai_DrlCountEnemiesWithinRange`. Timeboxed with auto-fallback to approximation where a leaf
 helper's own interior wasn't worth opening — flagged explicitly below. The
 ~12 `ai_Assign*GroupOrders` scoring sub-helpers were EXCLUDED from this
 grind per the owner's ruling (approximate, no dig).
@@ -882,14 +882,14 @@ grind per the owner's ruling (approximate, no dig).
 3. Gate: `ai_DrlIsUnitSelectable` (`00475930`) — if the unit isn't
    selectable, the action is forced to `1` (the confirmed no-op) and the
    function returns.
-4. Gate `FUN_00439660` (opened — see below): if true, this is a "attack
+4. Gate `ai_DrlShouldAttackNow` (opened — see below): if true, this is a "attack
    right now" fast path — computes a target via `FUN_00434cb0(groupIndex,3)`
    (falling back to the unit's own current hex on a sentinel), writes
    action `3`/that target directly into the order, submits it via
    `ai_DrlProcessOrderMessage` IN-LINE, then resets the order's action back
    to `1` before returning (so the caller's own unconditional second funnel
    call, per the pacing loop, doesn't double-submit).
-5. Else gate `FUN_00439740` (opened — see below): if true, overrides the
+5. Else gate `ai_DrlShouldForceReposition` (opened — see below): if true, overrides the
    local action-code copy to `9` (does NOT touch the real order record's
    action field, only the local working copy).
 6. Dispatches on the (possibly-overridden) action code via a switch with
@@ -902,14 +902,14 @@ grind per the owner's ruling (approximate, no dig).
 
    | class | 6/7 → | 9/10 → | 3 → (also reached by 9/10 fallthrough) |
    |---|---|---|---|
-   | 1 Infantry | `FUN_00439cd0` | `FUN_00439780` | — |
-   | 2 Engineer | `FUN_00439a90` | `FUN_00439a90` | `FUN_00439a90` |
-   | 3 Specialist | `FUN_0043a000` | `FUN_0043a000` | `FUN_0043a000` |
-   | 4 HQ | — | — | `FUN_0043a580` |
-   | 5 Cavalry | `FUN_0043a0e0` | `FUN_0043a320` | `FUN_0043a0e0` |
-   | 6 Scout | `FUN_0043a510` | `FUN_0043a510` | `FUN_0043a510` |
-   | 7/8/9/10 Artillery family | `FUN_00438780` | `FUN_00438aa0` | — |
-   | 11/12 Frigate/Gunboat | `FUN_00438640` | `FUN_00438640` | `FUN_00438640` |
+   | 1 Infantry | `ai_DrlRedirectInfantry67` | `ai_DrlRedirectInfantry910` | — |
+   | 2 Engineer | `ai_DrlRedirectEngineer` | `ai_DrlRedirectEngineer` | `ai_DrlRedirectEngineer` |
+   | 3 Specialist | `ai_DrlRedirectSpecialist` | `ai_DrlRedirectSpecialist` | `ai_DrlRedirectSpecialist` |
+   | 4 HQ | — | — | `ai_DrlRedirectHq` |
+   | 5 Cavalry | `ai_DrlRedirectCavalry67` | `ai_DrlRedirectCavalry910` | `ai_DrlRedirectCavalry67` |
+   | 6 Scout | `ai_DrlRedirectScout` | `ai_DrlRedirectScout` | `ai_DrlRedirectScout` |
+   | 7/8/9/10 Artillery family | `ai_DrlRedirectArtillery67` | `ai_DrlRedirectArtillery910` | — |
+   | 11/12 Frigate/Gunboat | `ai_DrlRedirectNaval` | `ai_DrlRedirectNaval` | `ai_DrlRedirectNaval` |
 
 **The common per-handler shape (all 11 type-keyed handlers share this).**
 Read cold, all eleven follow one template closely enough to describe once:
@@ -943,16 +943,16 @@ use — e.g. `0043a320` (Cavalry, 9/10 bucket) differs from `0043a0e0`
 target as a SECOND fallback tier before the shared `FUN_0043a810` call.
 Two handlers deviate more:
 
-- **`FUN_0043a580` (HQ, class 4, case-3-only).** Instead of the shared
-  scan/selector, gates on `FUN_00438370(unit, currentHex, 2)` (enemies
+- **`ai_DrlRedirectHq` (HQ, class 4, case-3-only).** Instead of the shared
+  scan/selector, gates on `ai_DrlCountEnemiesWithinRange(unit, currentHex, 2)` (enemies
   within 2 hexes — see below): if any, attacks the group's cached target
   (`FUN_00434cb0`) directly or falls back to current hex. Else, computes a
-  candidate hex via `FUN_00434bd0` (opened, below), and decides
+  candidate hex via `ai_DrlRepositionTargetForClass` (opened, below), and decides
   Attack-there vs. Dig-In/move-toward by comparing "defense value at
   current hex" vs. "defense value at the candidate hex" (`FUN_004384b0`
   ×2, ratio vs. `_DAT_004ea168`, not raw-PE-verified this pass) — a
   genuine retreat-or-hold-vs-advance decision unique to HQ units.
-- **`FUN_00439a90` (Engineer, all three buckets share this one handler).**
+- **`ai_DrlRedirectEngineer` (Engineer, all three buckets share this one handler).**
   Reads the unit's current hex's own per-hex flags (`g_MapHexGrid[...]+0xc`)
   and, under `g_AiGlobalStrategy[side]==1` (Defend, corrected polarity)
   gates on two bitmask tests (`FUN_004740d0(flags, 0x80000/0x40)`) before
@@ -961,19 +961,19 @@ Two handlers deviate more:
   plausibly VP/fortification-related; the flag bits themselves weren't
   independently pinned this pass.
 
-**`FUN_00439660`/`FUN_00439740` (the two top-of-function gates) — opened.**
-`FUN_00439660` ("attack right now" gate): true if (readiness `<4` AND
-`FUN_00438370(unit,currentHex,1)>2`, i.e. more than 2 enemies adjacent) OR
+**`ai_DrlShouldAttackNow`/`ai_DrlShouldForceReposition` (the two top-of-function gates) — opened.**
+`ai_DrlShouldAttackNow` ("attack right now" gate): true if (readiness `<4` AND
+`ai_DrlCountEnemiesWithinRange(unit,currentHex,1)>2`, i.e. more than 2 enemies adjacent) OR
 (a per-unit field `unk_0x4+0x78 <0x32` AND any enemy within 1 hex) OR a
 computed percentage (`FUN_00475250` of a `FUN_00434e10`-derived value,
 compared against a firepower/unit ratio) exceeds `_DAT_004ea160` (not
-raw-PE-verified this pass). `FUN_00439740` ("force action 9" gate):
+raw-PE-verified this pass). `ai_DrlShouldForceReposition` ("force action 9" gate):
 true if readiness `<4`, OR `FUN_00464d50(unit, 0x9999999a, 0x3fb99999)`
 (two raw hex constants passed straight through — likely float bit
 patterns for a threshold pair, not decoded this pass) returns 0.
 
-**`FUN_00436540`/`FUN_00434bd0` (per-unit targetHex computers) — opened.**
-- `FUN_00436540` (decision-value 9's target): tries each of the 6 neighbor
+**`ai_DrlBestAdjacentAttackHex`/`ai_DrlRepositionTargetForClass` (per-unit targetHex computers) — opened.**
+- `ai_DrlBestAdjacentAttackHex` (decision-value 9's target): tries each of the 6 neighbor
   hexes (`FUN_004747e0`), keeps the best-scoring PASSABLE
   (`FUN_004dca30`) one not already in direct-attack range
   (`FUN_004752d0(...)!=2`) via a scorer `FUN_004369e0(unit,hex)` (not
@@ -981,7 +981,7 @@ patterns for a threshold pair, not decoded this pass) returns 0.
   starting from the unit's own current-hex score as the baseline. Same
   shape as `ai_DrlSelfRepositionUnit`'s type-1 case, different scorer
   function.
-- `FUN_00434bd0` (decision-value 0xb's direct-branch target): switches on
+- `ai_DrlRepositionTargetForClass` (decision-value 0xb's direct-branch target): switches on
   the unit's own class — HQ (4) and Engineer (2) both try a
   "find-a-nearby-non-friendly-hex-within-range-10" pattern
   (`FUN_00435aa0`/`FUN_00436070` + `FUN_00435e60`/`FUN_00436070`, falling
@@ -1000,21 +1000,21 @@ that buffer and calls `ai_DrlAppendOrder`:
 
 | scorer | gathers | redirect | consumes → queues |
 |---|---|---|---|
-| `FUN_00437e60` | up to 20 nearby ENEMY UNIT indices (side differs, a liveness-ish field `<1`, within a caller-given radius — full `g_NumUnits` scan) | `FUN_00437250` | nearest unused (usage-cap 2) candidate to each unit → action **6** |
-| `FUN_00437bb0` | up to 2000 nearby FRIENDLY-or-empty hex ids (full-board scan, `FUN_00475620` validity + occupancy-by-own-side check) | `FUN_00436750` | best-SCORING (via `FUN_004369e0`, or `FUN_00436c90` for class-2/Engineer — same scorer family as `FUN_00436540`) unused candidate, with an "exclude the unit's own current hex" toggle (the literal `0`/`1` argument cases 8/10/0xb-else pass) → action **9** |
-| — (reuses `FUN_00437bb0`'s output) | — | `FUN_00436610` | best-scoring (via a DIFFERENT, unopened scorer `FUN_00436910`) unused candidate, no fallback-hex/toggle params → action **3** |
-| `FUN_00437520` | up to 2000 nearby ENEMY-owned, weakly-defended hex ids (per-hex fields at `g_MapHexGrid[...]+0x30+0xc`, offsets `+4`/`+8`/`+0x5c`/`+0x60`, not independently pinned) | — (its count feeds `ai_DrlEmitGroupOrders`'s case-0xc gate directly, see "Planner decisions" above) | n/a |
+| `ai_DrlFindNearbyEnemyUnits` | up to 20 nearby ENEMY UNIT indices (side differs, a liveness-ish field `<1`, within a caller-given radius — full `g_NumUnits` scan) | `ai_DrlAssignNearestUnusedTarget` | nearest unused (usage-cap 2) candidate to each unit → action **6** |
+| `ai_DrlFindNearbyFriendlyHexes` | up to 2000 nearby FRIENDLY-or-empty hex ids (full-board scan, `FUN_00475620` validity + occupancy-by-own-side check) | `ai_DrlAssignBestScoredHex` | best-SCORING (via `FUN_004369e0`, or `FUN_00436c90` for class-2/Engineer — same scorer family as `ai_DrlBestAdjacentAttackHex`) unused candidate, with an "exclude the unit's own current hex" toggle (the literal `0`/`1` argument cases 8/10/0xb-else pass) → action **9** |
+| — (reuses `ai_DrlFindNearbyFriendlyHexes`'s output) | — | `ai_DrlAssignBestScoredAttackHex` | best-scoring (via a DIFFERENT, unopened scorer `FUN_00436910`) unused candidate, no fallback-hex/toggle params → action **3** |
+| `ai_DrlFindWeakEnemyObjectiveHexes` | up to 2000 nearby ENEMY-owned, weakly-defended hex ids (per-hex fields at `g_MapHexGrid[...]+0x30+0xc`, offsets `+4`/`+8`/`+0x5c`/`+0x60`, not independently pinned) | — (its count feeds `ai_DrlEmitGroupOrders`'s case-0xc gate directly, see "Planner decisions" above) | n/a |
 
-**`FUN_00438370` — fully pinned.** `FUN_00438370(unit, hex, radius)`:
-decodes `hex` to col/row, scans the bounded square out to `radius`, and
-returns the COUNT of enemy units (opposing side) within actual hex-distance
-`<= radius` (via `FUN_00434100`, an unopened hex-distance function) that
-occupy a hex. In plain terms: **"how many enemies are within N hexes."**
-This resolves the "dig-in-instead" gate from the earlier pass cleanly:
-`ai_DrlEmitGroupOrders`'s `FUN_004a8660` calls `FUN_00438370(unit,
-currentHex, 2)` — nonzero means "an enemy is within 2 hexes," which is
-what pushes the group's per-unit order down to Dig-In regardless of the
-group's assigned posture.
+**`ai_DrlCountEnemiesWithinRange` — fully pinned.** Signature
+`(unit, hex, radius)`: decodes `hex` to col/row, scans the bounded square
+out to `radius`, and returns the COUNT of enemy units (opposing side)
+within actual hex-distance `<= radius` (via `FUN_00434100`, an unopened
+hex-distance function) that occupy a hex. In plain terms: **"how many
+enemies are within N hexes."** This resolves the "dig-in-instead" gate
+from the earlier pass cleanly: `ai_DrlEmitGroupOrders`'s
+`ai_DrlShouldDigInInstead` calls it with `(unit, currentHex, 2)` — nonzero
+means "an enemy is within 2 hexes," which is what pushes the group's
+per-unit order down to Dig-In regardless of the group's assigned posture.
 
 **Open ambiguity, not resolved this pass, flagged for whoever ports
 `unk_0x8c`/`+0x8c` on `g_UnitDataTable`:** three call sites in this
@@ -1022,12 +1022,50 @@ lane now read a field at that same byte offset with THREE different
 apparent meanings — a weapon-range-class-like scalar
 (`ai_DrlEmitGroupOrders`'s direct `ai_DrlAppendOrder` calls, cross-checked
 against Task 11's `g_WeaponTable[+0x8c]` citation), and, inside
-`FUN_00437e60` (this pass, `g_UnitDataTable->unk_0x9c+iVar3-0x10` = the
+`ai_DrlFindNearbyEnemyUnits` (this pass, `g_UnitDataTable->unk_0x9c+iVar3-0x10` = the
 same `+0x8c` dword under Ghidra's alternate rendering), a value passed
 straight into `FUN_00434080` (hex-distance) as if it were a HEX ID. Both
 can't be the literal same semantic meaning; not reconciled this pass —
 possibly two DIFFERENT sub-fields Ghidra is aliasing to one offset, or one
 call site's use is simply wrong/coincidental. Flagged, not guessed.
+
+**Re-queue loop termination (Task 12b follow-up, bounded dig) — what stops
+a 6→6/9→9 cycle.** Seven of the eleven type-keyed sub-handlers can, on
+their `unk_0x9c+0x14==1` branch, append a FRESH order of the SAME action
+family (6 or 9) to `g_AiOrderQueue` via `ai_DrlAppendOrder` for the same
+unit, rather than executing anything immediately — raising the question of
+whether a unit stuck with that flag set could requeue itself indefinitely.
+Traced `unk_0x9c+0x14`'s writers across the whole decompiled corpus (140
+files reference `unk_0x9c` at all): **exactly two write sites exist,
+`FUN_00491760` and `FUN_00495ac0`, both in the combat engine (drlcmbt.c/
+combatrl.c `__FILE__` asserts), neither in this AI lane** — and both
+follow a save-mutate-restore pattern (read the current value, temporarily
+overwrite it as an internal one-shot guard for their own fire-estimate/
+move-cost formula, then write the ORIGINAL value back before returning).
+**Net durable effect on the flag from either writer: none** — so
+`unk_0x9c+0x14` is, from the AI lane's perspective, a fixed per-unit
+value for the whole battle, not a per-activation toggle the AI's own
+processing flips. The actual loop-termination mechanism is therefore NOT
+this flag changing — it's the readiness/action-point gate that guards
+every entry into this tree: `unk_0x9c`'s first dword (the AP counter,
+decremented by real move/attack spend throughout combat/input code, 10+
+write sites found) is checked `<4` at the top of `ai_DrlRedirectOrder`
+itself AND independently at the top of every one of the 11 type handlers.
+Once a unit's AP budget drops below 4 — which real combat/movement spend
+against that SAME counter should always eventually do, since a genuine
+attack or move (not the artificial `0x48`+re-queue bookkeeping pair,
+which doesn't touch this counter) is what got the unit into the
+requeue branch in the first place — every subsequent re-dispatch,
+including one reached via a self-requeued order, degrades to Dig-In(4)/
+Rest(5), which never calls `ai_DrlAppendOrder` again. **No explicit
+iteration cap or requeue counter was found anywhere in this tree** — the
+termination is structural (AP exhaustion), not a hard-coded safety limit.
+Flagged for Task 14: the port's turn driver should treat this as a
+should-always-terminate-in-practice guarantee, not a proven one, and a
+defensive queue-size cap in the port's own driver loop would be cheap
+insurance against the (unobserved, structurally-unlikely-but-not-excluded)
+case where a unit's AP counter fails to decrement between two visits to
+the same redirect branch.
 
 **Genuinely not opened this pass (auto-fallback to approximation, per the
 owner's ruling):** the leaf helpers cited by role only above —
@@ -1035,29 +1073,44 @@ owner's ruling):** the leaf helpers cited by role only above —
 (`FUN_0043ac40`/`00438f10`/`00438d30`/`00438fe0`/`0043ab50`/`0043aac0`/
 `00439210`), `FUN_0043a810`, `FUN_004369e0`/`FUN_00436c90`/`FUN_00436910`
 (the three hex-scoring functions), `FUN_00434100` (hex distance used by
-`FUN_00438370`), `FUN_004752d0`/`FUN_004dca30` (already partially known
+`ai_DrlCountEnemiesWithinRange`), `FUN_004752d0`/`FUN_004dca30` (already partially known
 from Task 11/this lane), and the handful of unit-record-field-only
-comparisons inside `FUN_00439a90`/`FUN_0043a580` (bitmask constants
+comparisons inside `ai_DrlRedirectEngineer`/`ai_DrlRedirectHq` (bitmask constants
 `0x80000`/`0x40`, threshold `_DAT_004ea160`/`_DAT_004ea168`, not
 raw-PE-verified). Smallest approximation for a first port pass: treat
 every "pick a target from the candidate buffer" selector as "closest
 valid candidate" (matches the ones this pass DID trace at the outer
-redirect layer — nearest-unused for `FUN_00437250`, best-scoring for the
+redirect layer — nearest-unused for `ai_DrlAssignNearestUnusedTarget`, best-scoring for the
 others) until these are opened individually.
 
 ### Residual walls, not chased further this pass (bounded, timeboxed)
 
 - **Shrunk again this grind round** (Stage 7 Task 12b, Andy-ruled bounded
-  grind — `FUN_00436540`/`FUN_00434bd0`, the six redirect/scorer callees,
-  `FUN_00438370`, and `ai_DrlRedirectOrder`'s own 14-callee tree were all opened;
+  grind — `ai_DrlBestAdjacentAttackHex`/`ai_DrlRepositionTargetForClass`, the six redirect/scorer callees,
+  `ai_DrlCountEnemiesWithinRange`, and `ai_DrlRedirectOrder`'s own 14-callee tree were all opened;
   see "`ai_DrlRedirectOrder`'s redirect tree" above, removed from this list).
   **Remaining, EXCLUDED from the grind per the owner's explicit ruling
-  (approximate now, no dig):** `ai_AssignGroupOrders`/
+  (approximate now, no dig) — PORT RULE for Task 13:** `ai_AssignGroupOrders`/
   `ai_AssignDefensiveGroupOrder`'s own ~12 scoring sub-helpers
   (`FUN_0043b3e0`, `FUN_00435bb0`, `FUN_00434fb0`, `FUN_00435210`,
   `FUN_00436fc0`, `FUN_00437020`, `FUN_00434e10`, `FUN_00434db0`,
   `FUN_0043bb30`, `FUN_00434d10`, `FUN_004375f0`, `FUN_0043b840`) — pinned
-  by role and call-site arguments only. **Newly flagged this grind round,
+  by role and call-site arguments only, interiors not opened. **Port these
+  two functions using the OUTER logic already fully pinned in "Strategy →
+  group order propagation" above** (the order-code enum, the two
+  confirmed aiprefs change-chance gates, the posture-driven `0x7d7`/`0x7d8`
+  fallback-hex branches, the closing reachability clamp) — that outer
+  logic is exact and load-bearing. Treat each of the twelve inner
+  sub-helper calls as an opaque scalar/boolean produced by "some threshold
+  or scoring computation over the group's unit list" per its call-site
+  role (e.g. `FUN_0043b3e0` viability, `FUN_00435210` defensive score,
+  `FUN_0043bb30` a reachability count) and substitute the SIMPLEST
+  faithful stand-in that satisfies the surrounding branch shape (e.g. a
+  fixed threshold, or a straight sum/count over the group) rather than
+  reverse-engineering the exact original formula. This is a flagged,
+  intentional fidelity gap, not a silent one — record it as a follow-up
+  fidelity item once the port is otherwise playable, not before. **Newly
+  flagged this grind round,
   auto-fallback per timebox:** the leaf helpers listed at the end of the
   `ai_DrlRedirectOrder` section above (`FUN_00438030`, the seven per-type target
   selectors, `FUN_0043a810`, the three hex-scoring functions
