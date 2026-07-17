@@ -41,14 +41,17 @@ struct BattleModel {
     bool night = false;                    // first-turn schedule night flag
     std::optional<int> selectedUnit;       // index into state.units
 
-    // Stage 7 Task 14: which side(s) the computer plays, per-half
-    // (ai.md "Seat encoding" -- g_AiAutoPlay is recomputed every half from
-    // g_GameType x g_CurrentPhase, not a fixed per-side flag; this port
-    // reduces that to a static per-battle seat assignment, matching the
-    // hotseat-only shape this port's own UI can express so far). Dev-only
-    // affordance for Task 14's own testing until Task 15 wires the real
-    // entry split (BattleScreen::setAiSide's own citation) -- default
-    // {false,false} keeps every existing test/scenario fully human-driven.
+    // Stage 7 Tasks 14/15: which side(s) the computer plays. The original
+    // recomputes g_AiAutoPlay every half from g_GameType x g_CurrentPhase
+    // (ai.md "Seat encoding"); this port stores the static per-battle seat
+    // and BattleScreen::update() reads aiControlled[state.currentSide]
+    // FRESH each frame -- equivalent for the one-AI-seat scope (see
+    // battle_screen.h's equivalence note). LIVE writers: the vs-AI entry
+    // split (scenario_select_screen.cpp seats the unchosen side when the
+    // single-player lane launched the battle) and main.cpp's --ai-side dev
+    // flag; {true,true} (computer-vs-computer) is deliberately unreachable
+    // from every wired entry point (owner-descoped). Default {false,false}
+    // = fully human hotseat.
     std::array<bool, 2> aiControlled{false, false};
 };
 
