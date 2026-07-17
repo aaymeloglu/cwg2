@@ -478,6 +478,51 @@ to each group's order through the HQ/group change-chance gates;
 `ai_AssignDefensiveGroupOrder` (0043bbb0) is the defend-and-fall-back vs
 defend-in-place arm.
 
+### `ai_CalculateGlobalStrategy`'s own persistence shape (Stage 7 Task 13 fix
+round — full body read, `re/export/decomp/0043af20_ai_CalculateGlobalStrategy.c`)
+
+The paragraph above (and a relayed summary of it that fed an earlier port
+pass) undersold two load-bearing details a direct read of the function's
+own body settles:
+
+- **The fresh (first-ever, `g_AiGlobalStrategy[side]==99999`) computation
+  never calls `rng_RandCrt`/rolls `g_AiGlobalChangeChance` at all** — that
+  whole branch (the `if (iVar3 == 99999) { ... }` block) is purely
+  deterministic given the ratio inputs. The `rand()%100<changeChance` gate
+  lives EXCLUSIVELY in the OTHER branch, reached only when
+  `g_AiGlobalStrategy[side]` already holds a real 0/1 value AND
+  `g_CurrentTurn>=2` — and even there it only fires when a freshly
+  recomputed candidate DISAGREES with the standing value
+  (`if ((iVar7 != iVar3) && (rand()%100 < g_AiGlobalChangeChance))`) — an
+  agreeing candidate is a silent no-op, no roll consumed.
+- **A THIRD mechanism precedes both branches**: an untraced per-side signal
+  array, `DAT_007d24f0` (no writer located this pass — open item), seeds
+  `g_AiStrategyThisTurn[side]` BEFORE either the fresh or persisted
+  computation runs (`>=1` → seed Defend(1); `==0` AND the OTHER side's
+  `DAT_007d24f0` is `>0` → seed Attack(0); otherwise → leave the 99999
+  reset value). When this seed lands on a concrete 0/1, BOTH the fresh
+  and persisted cascades take a DIFFERENT branch than their own baseline
+  fallback — one that compares against a THIRD ratio, `vp_ratio`
+  (`(&DAT_004ec1a4)[side]/[other]` — `DAT_004ec1a4` is
+  `g_VpHexValueBySide`, i.e. `BattleState::vpHexValue`, the mid-battle
+  "Value of Controlled Victory Hexes" accumulator — NOT `g_BattleVpBySide`/
+  `vpAccrued`, a distinct global this note's own citation elsewhere already
+  separates) instead of the fallback's `men_ratio`/`vp_hex_ratio` pair.
+  `DAT_007d24f0`'s own semantics (an attrition counter? a "turns since last
+  engagement" clock?) are unresolved — genuinely open, not chased this
+  pass.
+- **When the `DAT_007d24f0` seed does NOT land on a concrete value** (the
+  common case absent a traced writer), BOTH cascades collapse onto the
+  SAME fallback test, verbatim from the decompiled body (both the fresh
+  branch's own tail and the persisted branch's own `else if` chain reduce
+  to this identical shape): **Attack(0) if
+  `g_AiGlobalAttackThreshold <= men_ratio` OR `vp_hex_ratio <= 1.0`; else
+  Defend(1).** `men_ratio`/`vp_hex_ratio` are `ai_CalcMenRatio`/
+  `ai_CalcVpHexRatio` (0043b250/0043b2f0) — still unopened interiors, but
+  now confirmed as the TWO inputs the actual comparison reads (not an
+  averaged blend of all three ratios, an earlier imprecise paraphrase of
+  this section).
+
 ### aiprefs.txt parameters
 
 `ai_ReadPrefs` (0043c430) opens `aiprefs.txt` and parses each key into a global
@@ -543,6 +588,44 @@ switch declares no case for it (falls to `default: return;`), and
 zeroes groups 1–49's `+0x24`), and stays a no-op bucket until
 `ai_AssignGroupOrders` overwrites it.
 
+### Group table persistence (Stage 7 Task 13 fix round — code-confirmed)
+
+**Groups are stable, multi-turn entities — NOT rebuilt from scratch every
+call.** Direct read of both bodies (`re/export/decomp/004a7610_FUN_004a7610.c`,
+`0043be70_FUN_0043be70.c`), correcting Task 13's original port pass, which
+assumed (unstated, never actually asserted by this note) that every
+`ai_DrlSetupTurnOrders` call re-clusters every unit from an empty table:
+
+- `ai_DrlResetGroupTable` (004a7610) re-aims the table pointer for the
+  active side, force-seeds group 0's own `+0x28=1`/`+0x4=1` (the existing
+  placeholder note above), then loops groups 1–49 zeroing **ONLY `+0x24`**
+  (`*(DAT_005df2c0 + iVar1 + 0x24) = 0`) — no other field of any group,
+  including `+0x4` (active), is touched by this function. `+0x24`'s own
+  role stays untraced (the table below's existing "not otherwise traced"
+  note is unaffected by this finding).
+- `ai_DrlFormGroups` (0043be70) only clusters new members into a slot whose
+  `+0x4` (active) reads **0** (`if (*(int *)(DAT_005df2c0 + iVar3 + 4) ==
+  0) { ... }`, the function's own top-level per-slot gate) — an
+  already-active slot is skipped entirely, its own membership/posture/order
+  left completely untouched by this pass. The function sets `+0x4=1` when
+  it DOES claim an empty slot (one line inside that gated block) and
+  nowhere else ever writes 0 back into `+0x4` for groups 1–49 (exhaustive
+  read of this function's own body) — so once formed, a group stays
+  `active` for the rest of the battle, regardless of whether its members
+  later die (no cleanup path found this pass — a genuine, still-open gap:
+  a fully-depopulated group is never reaped, just never re-populated
+  either, since its slot no longer reads `+0x4==0`).
+- Net: `ai_DrlFormGroups` only ever grows the roster of a side's groups
+  (new members join by filling still-empty slots), never reshuffles an
+  existing one. `ai_AssignGroupOrders`'s own "applied immediately if the
+  group had no prior order" branch (already documented below) is the
+  DIRECT consequence: a freshly-claimed slot's `+0x28` still reads its
+  `ai_DrlFormGroups`-seeded `99999` (NAI_GLOBAL_NONE) the first time
+  `ai_AssignGroupOrders` sees it, while an already-active group's `+0x28`
+  holds a real prior order and takes the function's OTHER (gated) branch —
+  the two branches are keyed on this SAME 99999-sentinel distinction, not
+  two independently-designed code paths.
+
 ### Group table: `g_AiGroupTable` (`DAT_005df2c0`)
 
 Two fixed 50-record (`MAX_AI_GROUPS`=0x32) tables exist, one per side
@@ -562,6 +645,35 @@ also `globals.d/ai.tsv`'s `g_AiGroupTable` row):
 | `+0x30`/`+0x34` | phase-0 unit-list count/pointer | pointer targets a 0x8c-byte (35×uint32) buffer of unit indices, allocated per-group by `ai_DrlFormGroups` (`FUN_004df330(0x8c,1)`) |
 | `+0x38`/`+0x3c` | phase-1 unit-list count/pointer | same shape, second buffer |
 | `+0x40`/`+0x44` | phase-2 unit-list count/pointer | same shape, third buffer; `ai_DrlEmitGroupOrders`'s phase-2 pass hardcodes its action selector to `6` rather than reading a `+0x2c`-equivalent |
+
+**Phase-1/phase-2 population — VESTIGIAL on the live DRL path (Stage 7 Task
+13 fix round).** `ai_DrlFormGroups` (above) only ever WRITES the phase-0
+buffer (`+0x30`/`+0x34`) — its clustering loop has no analog for `+0x38`/
+`+0x3c`/`+0x40`/`+0x44` at all, confirmed by direct read of its own body
+(`0043be70_FUN_0043be70.c`). The ONE function this pass confirmed touches
+ALL THREE phase buffers by address, `FUN_004a7890` (direct read,
+`004a7890_FUN_004a7890.c`), is **removal-only**: given a unit index being
+retired (destroyed/removed from `g_UnitDataTable`), it scans all three
+buffers of every active group hunting a match to delete, then
+decrements every index greater than the retired one across all three
+buffers (a "shift indices down" renumber, matching its analogous scrub
+of `g_AiOrderQueue`'s own `unitNum` field and two other unit-index
+globals, `DAT_005e1730`/`g_DefendingUnitNum`, in the same function) — no
+INSERTION logic anywhere in its body. Net: this pass found no DRL-path
+writer that ever POPULATES phase-1/phase-2 with new members — only a
+function that removes/renumbers whatever might already be there. The
+review round that surfaced this also flags the `0048xxxx`-range functions
+occasionally seen touching similarly-shaped phase-list buffers as
+belonging to the DEAD local (non-DRL) planner twin, not this lane's live
+path — not independently re-walked by this note's own pass, attributed
+here rather than re-derived. Consequence for the port: a from-scratch
+implementation that only ever populates phase-0 (as this lane's own Task
+13 port does) is not merely an approximation of an unopened mechanism —
+it may be the CORRECT reading of the live DRL path's own actual behavior
+(phase-1/phase-2 permanently empty), pending a future pass that traces
+`FUN_004df330`'s three per-group allocation call sites (0043be70's own
+"allocates the three phase-list buffers" line) forward for any INSERT
+found this pass missed.
 
 **Posture code (`+0x20`), fully enumerated via `ai_DrlFormGroups`'s
 formation predicates — interiors OPENED this pass (Stage 7 Task 12 fix

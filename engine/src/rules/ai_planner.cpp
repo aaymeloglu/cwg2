@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <unordered_set>
 
 #include "gamedata/roster.h"
 #include "rules/combat.h"    // hexDistance, unitClassOf, weaponIntCol, withinWeaponReach
@@ -62,7 +63,15 @@ int groupKey(const BattleState& state, const Roster& roster, int unitIdx) {
     return -1000000 - unitIdx;
 }
 
-std::vector<AiGroup> formGroups(const BattleState& state, const Roster& roster, int side) {
+// `alreadyClaimed`: unit indices already carried in a persisted group from a
+// prior planAiTurn call (fix round -- ai_DrlFormGroups "only clusters into
+// slots with active==0"; a unit already in a stable, multi-turn group is
+// never re-clustered). `alreadyFormedGroups`: how many group slots the
+// carried-forward groups already occupy, so the `kMaxAiGroups` cap counts
+// the COMBINED total, matching the original's own fixed 50-slot table
+// rather than restarting the count at 0 every call.
+std::vector<AiGroup> formGroups(const BattleState& state, const Roster& roster, int side,
+                                const std::unordered_set<int>& alreadyClaimed, size_t alreadyFormedGroups) {
     std::vector<int> candidates;
     for (size_t i = 0; i < state.units.size(); ++i) {
         const auto& u = state.units[i];
@@ -72,6 +81,7 @@ std::vector<AiGroup> formGroups(const BattleState& state, const Roster& roster, 
         // membership; the real gate's finer conditions (supply? in-progress
         // formation change?) were not traced this pass.
         if (u.men <= 0) continue;
+        if (alreadyClaimed.count(static_cast<int>(i))) continue;
         candidates.push_back(static_cast<int>(i));
     }
 
@@ -79,7 +89,7 @@ std::vector<AiGroup> formGroups(const BattleState& state, const Roster& roster, 
     std::vector<bool> claimed(candidates.size(), false);
     for (size_t i = 0; i < candidates.size(); ++i) {
         if (claimed[i]) continue;
-        if (groups.size() >= kMaxAiGroups) break;
+        if (alreadyFormedGroups + groups.size() >= kMaxAiGroups) break;
 
         AiGroup g;
         g.active = true;
@@ -138,7 +148,57 @@ void assignPosture(const BattleState& state, AiGroup& g, const SpreadTable& unit
 
 // ---- Strategy: ai_CalculateGlobalStrategy (0043af20) ----------------------
 
-int calculateGlobalStrategy(const BattleState& state, int side, const AiPrefs& prefs, Rng& chanceRng) {
+// ai_CalculateGlobalStrategy (0043af20) -- RE-DERIVED DIRECTLY from the
+// decompiled body this pass (re/export/decomp/
+// 0043af20_ai_CalculateGlobalStrategy.c -- fix round, going past ai.md's own
+// paraphrase to the primary source since a relayed summary of this
+// function's shape proved materially imprecise on two points, both
+// corrected below):
+//
+//  1. The candidate/baseline test does NOT average two ratios against one
+//     threshold. The function's own fallback branch (the one path BOTH the
+//     fresh-derivation cascade and the persisted-candidate cascade reduce
+//     to once the DAT_007d24f0-fed `g_AiStrategyThisTurn` hint -- see below
+//     -- is absent) is: Attack(0) if `attackThreshold <= menRatio` OR
+//     `vpHexRatio <= 1.0`; else Defend(1). Two SEPARATE named ratios
+//     (`ai_CalcMenRatio`/`ai_CalcVpHexRatio`, still unopened interiors),
+//     not one averaged blend.
+//  2. The FRESH (no persisted value, `g_AiGlobalStrategy[side]==99999`)
+//     path calls `rng_RandCrt`/rolls `changeChance` NOWHERE in its own
+//     body -- it is fully deterministic. The `rand()%100<changeChance`
+//     roll exists ONLY in the persisted-value branch (`g_AiGlobalStrategy
+//     [side]!=99999 && g_CurrentTurn>=2`), gated on the candidate
+//     disagreeing with the standing value -- exactly
+//     `calculateGlobalStrategyPersisted` below, unchanged by this
+//     correction. Task 13's original implementation (pre-fix-round)
+//     incorrectly rolled unconditionally even on a side's very first
+//     computation; this fix round corrects it rather than preserving the
+//     bug under the "regression guard" framing -- the guard's own INTENT
+//     (byte-faithful behavior) is better served by matching the primary
+//     source than by preserving a bug this deeper read caught.
+//
+// APPROXIMATION (owner-ruled): the function ALSO pre-seeds a hint
+// (`g_AiStrategyThisTurn[side]`) from an untraced per-side signal
+// (`DAT_007d24f0`) BEFORE either cascade runs -- when that hint is a
+// concrete 0/1 (not 99999), it short-circuits BOTH cascades onto a
+// DIFFERENT branch that reads a THIRD ratio (`g_VpHexValueBySide`/
+// `004ec1a4` -- `BattleState::vpHexValue`, NOT `vpAccrued`) instead of the
+// fallback's menRatio/vpHexRatio pair. `DAT_007d24f0`'s own writer was not
+// traced this pass (a genuine, still-open ai.md gap -- see ai.md's own
+// update) -- this port assumes the hint NEVER fires (equivalent to
+// `DAT_007d24f0[side] < 0` for both sides), which is precisely the
+// function's OWN "no hint" case, collapsing both cascades onto the single
+// fallback formula below -- not an arbitrary guess, the real function's own
+// designed no-hint path.
+//
+// ai_CalcMenRatio/ai_CalcVpHexRatio (FUN_0043b250/0043b2f0) themselves stay
+// unopened interiors -- APPROXIMATED as this port's own summed-`men` ratio
+// (menRatio, unchanged from before this fix round) and a `state.vpOwner`
+// HEX-COUNT ratio (vpHexRatio, NEW this fix round -- "vp_HEX_ratio" reads
+// naturally as a count of controlled victory hexes, matching the ownership
+// map this port already tracks, rather than vpAccrued's dollar-value total
+// the prior pass mistakenly substituted for it).
+int computeStrategyCandidate(const BattleState& state, int side, const AiPrefs& prefs) {
     const int other = 1 - side;
     auto totalMen = [&](int s) {
         long total = 0;
@@ -146,37 +206,62 @@ int calculateGlobalStrategy(const BattleState& state, int side, const AiPrefs& p
             if (u.side == s) total += u.men;
         return total;
     };
-    // APPROXIMATION (ai_CalcVpHexRatio/ai_CalcMenRatio, FUN_0043b2f0/
-    // 0043b250, unopened): substitutes the closest available BattleState
-    // data (accrued VP, total current `men`) for the real formula's two
-    // ratio inputs, averaged rather than separately weighted -- the real
-    // weighting is part of the same unopened interior. +1 on both sides of
-    // each ratio avoids a division by zero when either side has been wiped.
-    const double vpRatio =
-        (state.vpAccrued[size_t(side)] + 1.0) / (state.vpAccrued[size_t(other)] + 1.0);
+    auto ownedHexCount = [&](int s) {
+        long total = 0;
+        for (const auto& [hexId, owner] : state.vpOwner) {
+            (void)hexId;
+            if (owner == s) ++total;
+        }
+        return total;
+    };
     const double menRatio = (static_cast<double>(totalMen(side)) + 1.0) /
                             (static_cast<double>(totalMen(other)) + 1.0);
-    const double combined = (vpRatio + menRatio) / 2.0;
+    const double vpHexRatio = (static_cast<double>(ownedHexCount(side)) + 1.0) /
+                              (static_cast<double>(ownedHexCount(other)) + 1.0);
+    // [RE ai.md, CORRECTED polarity; RE-DERIVED this fix round]: strategy
+    // 0=Attack, 1=Defend -- the function's own fallback branch, verbatim.
+    return (static_cast<double>(prefs.attackThreshold) <= menRatio || vpHexRatio <= 1.0) ? 0 : 1;
+}
 
-    // [RE ai.md, CORRECTED polarity]: strategy 0=Attack, 1=Defend.
-    int strategy = combined >= prefs.attackThreshold ? 0 : 1;
+// Turn-1/no-persisted-plan path (`previous == nullptr`): fully
+// DETERMINISTIC -- [RE-DERIVED this fix round, primary source above] the
+// real function's own fresh/99999 branch never calls `rng_RandCrt` at all.
+int calculateGlobalStrategyFresh(const BattleState& state, int side, const AiPrefs& prefs) {
+    return computeStrategyCandidate(state, side, prefs);
+}
 
-    // [RE ai.md]: "a rand()%100 < g_AiGlobalChangeChance gate ... randomly
-    // flips the standing strategy per turn." This port's planAiTurn is pure/
-    // stateless per call (Task 13's own brief) -- there is no persisted
-    // "standing" g_AiGlobalStrategy to flip independently of this turn's own
-    // fresh computation, so this flips THIS call's freshly-computed value
-    // rather than a carried-forward one. A Task 14/15 extension that threads
-    // the previous call's AiPlan::globalStrategy back in as the "standing"
-    // value (flipping THAT instead of `strategy` above) would close this gap
-    // if cross-turn stickiness ever needs to be exact.
-    if (chanceRng.roll(0, 99) < prefs.changeChance) strategy = 1 - strategy;
-    return strategy;
+// Persisted path (`previous != nullptr`): `persisted` is the STANDING
+// strategy (last call's own globalStrategy). Computes a fresh candidate via
+// the SAME baseline test, but [RE ai.md, confirmed against the primary
+// source] "rolls changeChance ONLY when the candidate disagrees" with the
+// standing value -- an agreeing candidate is a silent no-op (no roll
+// consumed), exactly the decompiled body's own `if ((iVar7 != iVar3) &&
+// (rand()%100 < changeChance))` gate.
+int calculateGlobalStrategyPersisted(const BattleState& state, int side, const AiPrefs& prefs,
+                                     int persisted, Rng& chanceRng) {
+    const int candidate = computeStrategyCandidate(state, side, prefs);
+    if (candidate == persisted) return persisted;
+    if (chanceRng.roll(0, 99) < prefs.changeChance) return candidate;
+    return persisted;
 }
 
 // ---- Order assignment: ai_AssignGroupOrders (0043b420), no-HQ scope only -
 
-void assignGroupOrders(std::vector<AiGroup>& groups, int strategy) {
+// [RE ai.md fix round, reviewer read of 0043b420's own body]: the
+// unconditional-apply branch ("applied immediately") fires ONLY on the
+// fresh-seed `AiGroupOrder::kNone` (99999) sentinel -- i.e. a group
+// `formGroups` just created THIS call, which starts at `kNone` (AiGroup's
+// own default member initializer). A CARRIED-FORWARD group (persisted from
+// a prior planAiTurn call, `order` already one of 5/6/8/.../0xd) instead
+// takes the GATED branch: revise to the candidate only if the candidate
+// DIFFERS from the standing order AND `rand()%100 <
+// hqOrderFromGlobalChangeChance` hits -- an agreeing candidate, like the
+// strategy layer's own disagreement gate, is a silent no-op (no roll).
+// This is what makes `hqOrderFromGlobalChangeChance` a LIVE aiprefs
+// consumption site: Task 13's original pass (no persistence yet) correctly
+// found the gate structurally unreachable in a stateless design; it is NOT
+// unreachable once `previous` threads carried-forward groups in.
+void assignGroupOrders(std::vector<AiGroup>& groups, int strategy, const AiPrefs& prefs, Rng& chanceRng) {
     for (auto& g : groups) {
         if (!g.active) continue;
         // APPROXIMATION (viability gate, FUN_0043b3e0, unopened): a group
@@ -191,21 +276,17 @@ void assignGroupOrders(std::vector<AiGroup>& groups, int strategy) {
         // No-HQ fallback baseline ONLY (Task 13's own scope -- ai.md's own
         // HQ-lookup FUN_0043b840 interior is unopened; this port never
         // resolves an HQ, always taking the "==99999, no HQ found" branch).
-        // [RE ai.md, CORRECTED polarity]: strategy 0=Attack -> order 6;
-        // 1=Defend -> order 8.
-        //
-        // ai.md's own "applied immediately if the group had no prior order,
-        // or gated by rand()%100 < hqOrderFromGlobalChangeChance otherwise"
-        // branch is NOT modeled here: this port's groups are freshly formed
-        // every planAiTurn call (no cross-turn group identity to carry a
-        // "prior order" forward, per this file's own pure/stateless
-        // design), so "had no prior order" is unconditionally true and the
-        // change-chance gate never evaluates. hqOrderFromGlobalChangeChance/
-        // groupOrderFromHqChangeChance stay fully wired and tested at the
-        // aiprefs LOADER level (aiprefs_test.cpp); a Task 14/15 extension
-        // threading a previous turn's AiPlan back in is what would make
-        // this gate live.
-        g.order = strategy == 0 ? AiGroupOrder::kAttack : AiGroupOrder::kDefend;
+        // [RE ai.md, CORRECTED polarity]: strategy 0=Attack -> candidate 6;
+        // 1=Defend -> candidate 8.
+        const int candidate = strategy == 0 ? AiGroupOrder::kAttack : AiGroupOrder::kDefend;
+        if (g.order == AiGroupOrder::kNone) {
+            g.order = candidate;  // fresh group this call -- unconditional apply
+        } else if (g.order != candidate &&
+                  chanceRng.roll(0, 99) < prefs.hqOrderFromGlobalChangeChance) {
+            g.order = candidate;  // carried-forward group, gate hit -- revise
+        }
+        // else: carried-forward group whose candidate already agrees (no
+        // roll), or the gate didn't hit -- standing order stands.
     }
 }
 
@@ -480,16 +561,54 @@ std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int
 // ---- planAiTurn -------------------------------------------------------
 
 AiPlan planAiTurn(const BattleState& state, const Roster& roster, const SpreadTable& unitTypes,
-                  const SpreadTable& weapons, const AiPrefs& prefs, int totalTurns, Rng& chanceRng) {
+                  const SpreadTable& weapons, const AiPrefs& prefs, int totalTurns, Rng& chanceRng,
+                  const AiPlan* previous) {
     AiPlan plan;
     const int side = state.currentSide;
 
-    plan.groups = formGroups(state, roster, side);
-    for (auto& g : plan.groups) assignPosture(state, g, unitTypes, weapons);
+    // Carry forward persisted groups [RE ai.md fix round]: `active` is never
+    // cleared once a group forms, and membership is stable multi-turn --
+    // ai_DrlResetGroupTable only zeroes +0x24 (not modeled), never +0x4/
+    // +0x28/+0x20/the phase-0 buffers. `posture` is set ONCE at formation
+    // (ai.md: "+0x20 ... set once at group formation") -- NOT recomputed
+    // here, matching that pin exactly (assignPosture only ever runs on
+    // freshly-formed groups below).
+    //
+    // Liveness filter (this port's own necessary bookkeeping, not a claim
+    // about the original's own buffer-cleanup behavior, which ai.md never
+    // traced): drops any carried member that died or left the board since
+    // last call, so emission never queues an order for a men<=0 index. A
+    // group that loses its entire membership this way stays `active` (per
+    // the confirmed finding above) but falls into assignGroupOrders' own
+    // empty-phase0 -> idle gate below, exactly like a group that was always
+    // empty.
+    std::unordered_set<int> alreadyClaimed;
+    if (previous) {
+        for (const auto& prevGroup : previous->groups) {
+            AiGroup carried = prevGroup;
+            std::vector<int> alive;
+            for (int idx : carried.phase0) {
+                if (idx < 0 || size_t(idx) >= state.units.size()) continue;
+                const auto& u = state.units[size_t(idx)];
+                if (u.side != side || u.men <= 0) continue;
+                alive.push_back(idx);
+                alreadyClaimed.insert(idx);
+            }
+            carried.phase0 = std::move(alive);
+            plan.groups.push_back(std::move(carried));
+        }
+    }
 
-    plan.globalStrategy = calculateGlobalStrategy(state, side, prefs, chanceRng);
+    std::vector<AiGroup> newGroups =
+        formGroups(state, roster, side, alreadyClaimed, plan.groups.size());
+    for (auto& g : newGroups) assignPosture(state, g, unitTypes, weapons);  // posture set ONCE, at formation only
+    for (auto& g : newGroups) plan.groups.push_back(std::move(g));
 
-    assignGroupOrders(plan.groups, plan.globalStrategy);
+    plan.globalStrategy = previous ? calculateGlobalStrategyPersisted(state, side, prefs,
+                                                                      previous->globalStrategy, chanceRng)
+                                   : calculateGlobalStrategyFresh(state, side, prefs);
+
+    assignGroupOrders(plan.groups, plan.globalStrategy, prefs, chanceRng);
     for (auto& g : plan.groups) assignDefensiveGroupOrder(g);
     for (auto& g : plan.groups) applyClosingClamp(state, g);
     for (auto& g : plan.groups) g.objectiveHex = computeObjectiveHex(state, g);

@@ -99,6 +99,40 @@ Fixture makeFixture(std::vector<UnitRecord> units, std::vector<OrgRecord> orgs) 
     return f;
 }
 
+// The closing clamp (ai_planner.cpp's own applyClosingClamp) forces every
+// non-kOrgEchelon-postured group to Defend whenever fewer than 0x32 (50)
+// enemies sit within 20 hexes of its first unit -- true of every small
+// fixture elsewhere in this file, which is exactly why those tests check
+// action-shape/globalStrategy rather than `group.order` directly. Tests
+// that DO need to observe `group.order` un-clamped (the sticky/revise
+// persistence pair) need >=50 nearby enemies to clear the clamp -- this
+// helper mass-produces them near one hex (2 per hex -- buildBattleState's
+// own load-time stacking cap forbids a third), id-spaced past every other
+// fixture's unit ids in this file.
+std::vector<UnitRecord> makeManyEnemies(int side, int nearHexId, int count, int baseId = 9000) {
+    std::vector<UnitRecord> out;
+    out.reserve(size_t(count));
+    const int col = nearHexId / 100;
+    const int row = nearHexId % 100;
+    int i = 0;
+    // A dc/dr<=9 grid keeps every hex within hexDistance<=13 of `nearHexId`
+    // (max(dc, dr+dc/2) <= max(9, 9+4)) -- comfortably inside the closing
+    // clamp's 20-hex radius; 2 units/hex (the stacking cap) x 100 cells is
+    // far more capacity than any `count` this file asks for.
+    for (int dc = 0; dc < 10 && i < count; ++dc) {
+        for (int dr = 0; dr < 10 && i < count; ++dr) {
+            const int hexId = (col + dc) * 100 + (row + dr);
+            out.push_back(makeAiUnit(baseId + i, side, hexId, 9001, 501, 500));
+            ++i;
+            if (i < count) {
+                out.push_back(makeAiUnit(baseId + i, side, hexId, 9001, 501, 500));
+                ++i;
+            }
+        }
+    }
+    return out;
+}
+
 AiPrefs neutralPrefs() {
     AiPrefs p;
     p.attackThreshold = 1.0f;
@@ -310,6 +344,12 @@ TEST_CASE("Defend(1) forces every active group's units to Rest or Dig-In, "
     Fixture f = makeFixture(
         {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(2000, 1, 4040, 9001, 501, 2)},
         {makeOrg(1, 1), makeOrg(2, 2)});
+    // computeStrategyCandidate's own fallback OR's in "vpHexRatio<=1.0 ->
+    // Attack" as a tie-break -- an empty vpOwner (both sides own 0 hexes,
+    // ratio exactly 1.0) would win that OR regardless of attackThreshold.
+    // Give side 0 an owned hex so vpHexRatio>1.0, isolating attackThreshold
+    // as the one thing this test drives.
+    f.state.vpOwner[9999] = 0;
     AiPrefs prefs = neutralPrefs();
     prefs.attackThreshold = 1e9f;  // forces the baseline ratio test to Defend(1)
     StdRng rng(3);
@@ -349,6 +389,161 @@ TEST_CASE("Attack(0), far from the scenario's last turn, is NOT forced to "
         if (o.action != AiAction::kRest && o.action != AiAction::kDigIn) sawNonRestOrder = true;
     }
     CHECK(sawNonRestOrder);
+}
+
+// ---------------------------------------------------------------------
+// Cross-turn persistence (fix round): sticky groups, gated order/strategy
+// changes. [RE ai.md fix round: ai_DrlResetGroupTable/ai_DrlFormGroups/
+// ai_AssignGroupOrders' own persistence shape]
+// ---------------------------------------------------------------------
+
+TEST_CASE("null previous reproduces the pre-persistence (turn-1) behavior "
+          "exactly [regression guard]") {
+    // Two independent planAiTurn(..., previous=nullptr) calls over the SAME
+    // state/seed must agree bit-for-bit with each other AND with the
+    // determinism test above -- proves the new default argument changed
+    // nothing observable for the no-persistence case.
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(2000, 1, 303, 9001, 501, 2)},
+        {makeOrg(1, 1), makeOrg(2, 2)});
+    AiPrefs prefs = neutralPrefs();
+    StdRng rng1(9), rng2(9);
+    AiPlan p1 = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng1);
+    AiPlan p2 = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng2,
+                           /*previous=*/nullptr);
+    REQUIRE(p1.orders.size() == p2.orders.size());
+    CHECK(p1.globalStrategy == p2.globalStrategy);
+    for (size_t i = 0; i < p1.orders.size(); ++i) CHECK(p1.orders[i].action == p2.orders[i].action);
+}
+
+TEST_CASE("a carried-forward group's order is STICKY when the "
+          "hqOrderFromGlobalChangeChance gate does NOT fire, even if the "
+          "candidate order would differ [RE ai.md fix round, mutation tooth: "
+          "an always-revise implementation would fail this]") {
+    std::vector<UnitRecord> units = {makeAiUnit(1000, 0, 101, 9001, 501, 1),
+                                     makeAiUnit(2000, 1, 9999, 9001, 501, 2)};
+    // 50 nearby enemies clear the closing clamp (see makeManyEnemies' own
+    // citation) so `group.order` reflects ONLY the persistence gate under
+    // test, not the clamp's own independent Defend-forcing.
+    std::vector<UnitRecord> swarm = makeManyEnemies(1, 102, 50);
+    units.insert(units.end(), swarm.begin(), swarm.end());
+    Fixture f = makeFixture(units, {makeOrg(1, 1), makeOrg(2, 2), makeOrg(500, 500)});
+    // vpHexRatio<=1.0 is an independent Attack-forcing tie-break in
+    // computeStrategyCandidate's own fallback -- give side 0 an owned hex
+    // so the Defend baseline below (attackThreshold alone) isn't masked by it.
+    f.state.vpOwner[9998] = 0;
+    AiPrefs prefs = neutralPrefs();
+    prefs.attackThreshold = -1e9f;  // Attack(0) baseline
+    prefs.changeChance = 0;  // turn 1's fresh-path strategy roll never fires -- globalStrategy==candidate==0
+    prefs.hqOrderFromGlobalChangeChance = 0;  // ORDER gate NEVER fires (roll(0,99)<0 is always false)
+    StdRng rng(11);
+    AiPlan turn1 = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng);
+    REQUIRE(turn1.groups.size() == 1);
+    REQUIRE(turn1.globalStrategy == 0);
+    const int order1 = turn1.groups[0].order;
+    REQUIRE(order1 == AiGroupOrder::kAttack);  // Attack threshold -> candidate 6, fresh group applies unconditionally
+
+    // Turn 2: flip the baseline to Defend(1) AND raise changeChance to 100
+    // -- the PERSISTED strategy path's own disagreement roll (100%,
+    // `roll(0,99)` is always <100) is now guaranteed to fire, so
+    // globalStrategy flips deterministically and the ORDER candidate
+    // genuinely DISAGREES with the standing order (6). The order gate is
+    // still 0%, so the carried group's order must NOT change.
+    prefs.attackThreshold = 1e9f;  // Defend(1) baseline now
+    prefs.changeChance = 100;
+    AiPlan turn2 = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng, &turn1);
+    REQUIRE(turn2.groups.size() == 1);
+    REQUIRE(turn2.globalStrategy == 1);  // strategy DID flip -- the candidate genuinely disagrees
+    CHECK(turn2.groups[0].order == order1);  // sticky -- order unchanged despite the disagreeing candidate
+}
+
+TEST_CASE("a carried-forward group's order DOES revise when the "
+          "hqOrderFromGlobalChangeChance gate fires and the candidate "
+          "disagrees [RE ai.md fix round]") {
+    std::vector<UnitRecord> units = {makeAiUnit(1000, 0, 101, 9001, 501, 1),
+                                     makeAiUnit(2000, 1, 9999, 9001, 501, 2)};
+    std::vector<UnitRecord> swarm = makeManyEnemies(1, 102, 50);
+    units.insert(units.end(), swarm.begin(), swarm.end());
+    Fixture f = makeFixture(units, {makeOrg(1, 1), makeOrg(2, 2), makeOrg(500, 500)});
+    // vpHexRatio<=1.0 is an independent Attack-forcing tie-break in
+    // computeStrategyCandidate's own fallback -- give side 0 an owned hex
+    // so the Defend baseline below (attackThreshold alone) isn't masked by it.
+    f.state.vpOwner[9998] = 0;
+    AiPrefs prefs = neutralPrefs();
+    prefs.attackThreshold = -1e9f;  // Attack(0) baseline
+    prefs.changeChance = 0;  // turn 1's fresh-path strategy roll never fires -- see the sticky test's own citation
+    prefs.hqOrderFromGlobalChangeChance = 100;  // ORDER gate ALWAYS fires (roll(0,99)<100 is always true)
+    StdRng rng(12);
+    AiPlan turn1 = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng);
+    REQUIRE(turn1.groups.size() == 1);
+    REQUIRE(turn1.globalStrategy == 0);
+    REQUIRE(turn1.groups[0].order == AiGroupOrder::kAttack);
+
+    // changeChance=100 makes the PERSISTED strategy path's disagreement
+    // roll unconditional too -- both layers' candidates genuinely disagree
+    // with their standing values this call.
+    prefs.attackThreshold = 1e9f;  // Defend(1) baseline -- both strategy and order candidates now disagree
+    prefs.changeChance = 100;
+    AiPlan turn2 = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng, &turn1);
+    REQUIRE(turn2.groups.size() == 1);
+    REQUIRE(turn2.globalStrategy == 1);
+    CHECK(turn2.groups[0].order == AiGroupOrder::kDefend);  // revised -- gate hit
+}
+
+TEST_CASE("carried-forward group membership is stable across calls when no "
+          "unit dies, and drops only dead units [RE ai.md fix round: "
+          "ai_DrlFormGroups never re-clusters an active group]") {
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(1001, 0, 102, 9001, 501, 1),
+         makeAiUnit(2000, 1, 9999, 9001, 501, 2)},
+        {makeOrg(1, 1), makeOrg(2, 2)});
+    AiPrefs prefs = neutralPrefs();
+    StdRng rng(13);
+    AiPlan turn1 = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng);
+    REQUIRE(turn1.groups.size() == 1);
+    REQUIRE(turn1.groups[0].phase0.size() == 2);
+
+    // Same state, same call again: membership must be the EXACT same set
+    // (not merely the same size) -- formGroups must skip both already-
+    // claimed units rather than re-clustering them into a fresh group.
+    AiPlan turn2 = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng, &turn1);
+    REQUIRE(turn2.groups.size() == 1);  // no NEW group formed -- both units were already claimed
+    std::vector<int> m1 = turn1.groups[0].phase0, m2 = turn2.groups[0].phase0;
+    std::sort(m1.begin(), m1.end());
+    std::sort(m2.begin(), m2.end());
+    CHECK(m1 == m2);
+
+    // Kill one member, replan: the dead unit drops out, the group survives
+    // (still active) with the one survivor.
+    BattleState wounded = f.state;
+    wounded.units[size_t(turn1.groups[0].phase0[0])].men = 0;
+    AiPlan turn3 =
+        planAiTurn(wounded, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng, &turn2);
+    REQUIRE(turn3.groups.size() == 1);
+    CHECK(turn3.groups[0].active);
+    CHECK(turn3.groups[0].phase0.size() == 1);
+}
+
+TEST_CASE("planAiTurn threading a previous plan is deterministic given the "
+          "same seed [INV]") {
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(2000, 1, 9999, 9001, 501, 2)},
+        {makeOrg(1, 1), makeOrg(2, 2)});
+    AiPrefs prefs = neutralPrefs();
+    prefs.hqOrderFromGlobalChangeChance = 50;
+    prefs.changeChance = 50;
+    StdRng seedRng(99);
+    AiPlan turn1 = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, seedRng);
+
+    StdRng rngA(42), rngB(42);
+    AiPlan a = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rngA, &turn1);
+    AiPlan b = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rngB, &turn1);
+    REQUIRE(a.orders.size() == b.orders.size());
+    CHECK(a.globalStrategy == b.globalStrategy);
+    for (size_t i = 0; i < a.orders.size(); ++i) {
+        CHECK(a.orders[i].action == b.orders[i].action);
+        CHECK(a.orders[i].targetHex == b.orders[i].targetHex);
+    }
 }
 
 // ---------------------------------------------------------------------
