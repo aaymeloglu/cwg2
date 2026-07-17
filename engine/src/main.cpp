@@ -209,6 +209,20 @@ int resolveSideArg(int argc, char** argv) {
     return 0;
 }
 
+// --ai-side 0|1 (Stage 7 Task 15): dev-only headless AI seat, composing with
+// --scenario/--side/--screenshot -- sets BattleModel::aiControlled[N]=true
+// directly, the SAME field ScenarioSelectScreen's real vs-AI entry lane
+// writes, so a --scenario run can exercise the exact same AiTurnDriver
+// wiring (battle_screen.h's own aiDriver_ citation) without going through
+// any menu at all. Independent of --side (the HUMAN's chosen side); a
+// second --ai-side seat (CvC) is out of scope per the owner's own decision,
+// so this flag only ever takes one value. nullopt if not given.
+std::optional<int> resolveAiSideArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--ai-side") == 0 && i + 1 < argc) return std::atoi(argv[i + 1]);
+    return std::nullopt;
+}
+
 // --screenshot <path.ppm>: the standard self-verification tool for battle-
 // rendering fidelity work (composes with --scenario/--side). Empty if not
 // given.
@@ -227,6 +241,21 @@ std::string resolveScreenshotArg(int argc, char** argv) {
 int resolveEndTurnArg(int argc, char** argv) {
     for (int i = 1; i < argc; ++i)
         if (std::strcmp(argv[i], "--end-turn") == 0 && i + 1 < argc) return std::atoi(argv[i + 1]);
+    return 0;
+}
+
+// --ai-ticks N (Stage 7 Task 15): dev-only override for --screenshot mode,
+// same class of flag as --end-turn -- pumps up to N of BattleScreen::
+// update()'s own AI-driving frames (composing with --ai-side/--end-turn),
+// dismissing any modal that opens along the way with Enter exactly like a
+// human watching a vs-AI battle would (ai_battle_e2e_test.cpp's own
+// pumpAiHalf citation -- the SAME production wiring, not a parallel
+// mechanism). Lets a fidelity pass capture an AI half mid-flight (units
+// visibly moved, str-656 notice up, ...) rather than only ever the
+// settled-after-the-whole-half state. 0 if not given.
+int resolveAiTicksArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--ai-ticks") == 0 && i + 1 < argc) return std::atoi(argv[i + 1]);
     return 0;
 }
 
@@ -322,7 +351,7 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
                       bool digin = false, bool rest = false,
                       std::optional<std::pair<int, int>> attack = std::nullopt, uint32_t rngSeed = 1,
                       bool tent = false, bool casualty = false, bool endgame = false,
-                      int menuBarCol = -2, bool briefing = false) {
+                      int menuBarCol = -2, bool briefing = false, int aiTicks = 0) {
     AppContext ctx;
     // execDir defaults to `root`: this shell has one user-configured data
     // directory, not the original's separate exe-adjacent/CD-root split
@@ -345,8 +374,11 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
             ctx.pendingBattle.reset();
             // Stage 6 Task 10 Commit D: a FIXED seed (not the interactive
             // main loop's own true-random default) -- headless screenshot
-            // runs must be reproducible, not flaky.
-            return std::make_unique<BattleScreen>(std::move(m), rngSeed);
+            // runs must be reproducible, not flaky. Stage 7 Task 15: the SAME
+            // fixed value seeds aiChanceRng_ too (BattleScreen's own
+            // constructor citation) -- a --ai-side screenshot run needs the
+            // AI's own stream reproducible for the identical reason.
+            return std::make_unique<BattleScreen>(std::move(m), rngSeed, rngSeed);
         }
         return nullptr;
     });
@@ -364,13 +396,43 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
     // (the turn-start modal, and a possible combined reinforcement-arrival
     // modal after it -- battle_screen.cpp's own citation) exactly like a
     // player pressing Enter repeatedly would, before moving to the next
-    // requested half.
+    // requested half. FIX (Stage 7 Task 15 smoke-testing find): T itself
+    // opens the BULK-RESUPPLY modal FIRST (endTurn(), Stage 6 Task 8.5), not
+    // turnModal_ -- the guard below now also drains resupplyModalOpen(), and
+    // drains whatever the PREVIOUS iteration's own end-of-half transition
+    // left open BEFORE pressing T again (handleEvent's own turnModal_ guard
+    // swallows every other event, T included, while a modal owns input --
+    // ai_battle_e2e_test.cpp's own humanNoopHalf hit this same bug first).
+    // Previously this loop's guard checked ONLY turnModalOpen(), so it broke
+    // immediately without ever confirming the resupply modal -- every
+    // --end-turn call past the first silently no-op'd.
     for (int i = 0; i < endTurns; ++i) {
-        screens.handleEvent(ctx, UiEvent::key(UiKey::T));
         for (int guard = 0; guard < 4; ++guard) {
             auto* battle = dynamic_cast<BattleScreen*>(screens.current());
             if (!battle || !battle->turnModalOpen()) break;
             screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+        }
+        screens.handleEvent(ctx, UiEvent::key(UiKey::T));
+        for (int guard = 0; guard < 4; ++guard) {
+            auto* battle = dynamic_cast<BattleScreen*>(screens.current());
+            if (!battle || (!battle->turnModalOpen() && !battle->resupplyModalOpen())) break;
+            screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+        }
+    }
+
+    // --ai-ticks N (Stage 7 Task 15): pumps up to N of BattleScreen::
+    // update()'s own AI-driving frames, dismissing any modal that opens
+    // along the way (str-656, attack-result, handover) with Enter exactly
+    // like a human watching a vs-AI battle would -- resolveAiTicksArg's own
+    // citation. A no-op if the current side isn't AI-controlled (update()'s
+    // own aiControlled(currentSide) gate).
+    for (int i = 0; i < aiTicks; ++i) {
+        auto* battle = dynamic_cast<BattleScreen*>(screens.current());
+        if (!battle) break;
+        if (battle->turnModalOpen() || battle->resupplyModalOpen()) {
+            screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+        } else {
+            screens.update(ctx, 1.0 / 30.0);
         }
     }
 
@@ -593,6 +655,12 @@ int main(int argc, char** argv) {
             BattleModel model(std::move(set));
             model.playerSide = side;
             model.night = night;
+            // --ai-side (Stage 7 Task 15): headlessly composes with the
+            // --scenario dev path -- see resolveAiSideArg's own citation.
+            if (const std::optional<int> aiSide = resolveAiSideArg(argc, argv);
+                aiSide && (*aiSide == 0 || *aiSide == 1)) {
+                model.aiControlled[static_cast<size_t>(*aiSide)] = true;
+            }
             pendingBattle = std::move(model);
         } catch (const std::exception& e) {
             std::fprintf(stderr, "cwg2: %s\n", e.what());
@@ -615,7 +683,8 @@ int main(int argc, char** argv) {
                                      hasFlag(argc, argv, "--rest"), resolveColRowArg(argc, argv, "--attack"),
                                      /*rngSeed=*/1, hasFlag(argc, argv, "--tent"),
                                      hasFlag(argc, argv, "--casualty"), hasFlag(argc, argv, "--endgame"),
-                                     resolveMenuBarArg(argc, argv), hasFlag(argc, argv, "--briefing"));
+                                     resolveMenuBarArg(argc, argv), hasFlag(argc, argv, "--briefing"),
+                                     resolveAiTicksArg(argc, argv));
         } catch (const std::exception& e) {
             logFatalException(e.what());
             return 1;

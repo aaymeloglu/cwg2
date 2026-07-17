@@ -78,6 +78,22 @@ struct AppContext {
     // other channel to pass per-instance construction data to it). nullptr
     // outside that handoff window.
     std::unique_ptr<BattleModel> pendingBattle;
+
+    // Stage 7 Task 15: which lane the upcoming GamePhase::ScenarioSelect
+    // entry is (MainMenuScreen's own BATTLES vs MULTI PLAYER routing
+    // citation) — the SAME "no other channel" problem pendingBattle's own
+    // comment names, one level earlier: both buttons route to the identical
+    // ScenarioSelectScreen/GamePhase pair (main_menu_screen.cpp), so this is
+    // the only way to tell the freshly-built screen which one sent it.
+    // MainMenuScreen sets it immediately before requestPhase(); nothing
+    // clears it afterward (ScenarioSelectScreen::enter() reads it fresh on
+    // every entry, so a stale value from a previous visit is always
+    // overwritten before it could matter). Owner-decision binding (spec
+    // §Decisions 2): true = BATTLES (single-player, vs-AI on the unchosen
+    // flag), false = MULTI PLAYER (hotseat, both sides human) or any other
+    // route that never touches this field. Defaults false so a headless
+    // test/tool that never sets it gets the faithful hotseat behavior.
+    bool vsAiEntry = false;
 };
 
 // One shell screen (title, main menu, scenario select, ...). Screens set the

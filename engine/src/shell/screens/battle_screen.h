@@ -17,6 +17,7 @@
 #include "battle/modifier_cells.h"
 #include "battle/tile_set.h"
 #include "battle/unit_sprites.h"
+#include "gamedata/aiprefs.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/soundfx.h"
 #include "gamedata/spread.h"
@@ -39,6 +40,15 @@
 #include "ui/wood_style.h"
 
 namespace cwg2 {
+
+// Forward-declared only (Stage 7 Task 15): ai_turn_driver.h itself includes
+// THIS header (its own constructor takes a BattleScreen&), so a full
+// #include here would cycle. BattleScreen owns its driver behind
+// std::unique_ptr<AiTurnDriver> -- legal with an incomplete type as long as
+// the destructor (which needs AiTurnDriver's full definition to delete it)
+// is declared here and DEFINED out-of-line in battle_screen.cpp, which does
+// include ai_turn_driver.h.
+class AiTurnDriver;
 
 // GamePhase::Battle (Stage 5 Task 10): the scrollable, keyboard-navigable
 // battlefield. enter() builds the terrain/unit rendering stack (TileSet,
@@ -64,7 +74,23 @@ public:
     // concrete StdRng (not a swappable pointer) precisely so `input_`'s own
     // `Rng&` reference, bound once at construction, never dangles -- there
     // is no post-construction reseed seam by design.
-    explicit BattleScreen(BattleModel model, uint32_t rngSeed = std::random_device{}());
+    //
+    // Stage 7 Task 15: `aiRngSeed` seeds `aiChanceRng_` -- the AI planner's
+    // OWN stream (rng.md stream 2, rng_RandCrt/004df000: ai_AssignGroupOrders'
+    // change-chance gates, ai_CalculateGlobalStrategy's flip roll), kept
+    // SEPARATE from `rngSeed`/`rng_` (stream 1, the combat/game stream) --
+    // rng.md's own stream-separation citation, av.md's independent
+    // confirmation. A genuinely random default like rngSeed's own; callers
+    // wanting a reproducible AI battle (tests, --screenshot) pass both
+    // explicitly.
+    explicit BattleScreen(BattleModel model, uint32_t rngSeed = std::random_device{}(),
+                          uint32_t aiRngSeed = std::random_device{}());
+    // Out-of-line (battle_screen.cpp, where ai_turn_driver.h's full
+    // definition is visible) -- required because aiDriver_ is a
+    // std::unique_ptr<AiTurnDriver> over the forward-declared type above; an
+    // implicit/inline destructor here couldn't call AiTurnDriver's own
+    // destructor.
+    ~BattleScreen() override;
 
     GamePhase phase() const override { return GamePhase::Battle; }
     void enter(AppContext&) override;
@@ -235,12 +261,22 @@ public:
         handleEvent(ctx, UiEvent::key(UiKey::Enter));
     }
 
-    // ---- Stage 7 Task 14: AI turn driver seams -----------------------------
-    // Dev-only affordance (ai_turn_driver.h's own citation): which side(s) the
-    // computer plays. The REAL per-half g_AiAutoPlay recomputation (ai.md
-    // "Seat encoding") is Task 15's entry-split job; this is just enough for
-    // AiTurnDriver's own tests to mark a side AI-controlled without that
-    // wiring existing yet.
+    // ---- Stage 7 Task 14/15: AI turn driver seams --------------------------
+    // Which side(s) the computer plays. `setAiSide` remains a dev/test-only
+    // affordance for AiTurnDriver's OWN direct unit tests (which construct
+    // their own driver and never touch this screen's internal aiDriver_ at
+    // all); the REAL vs-AI entry point is ScenarioSelectScreen's START
+    // handler (Task 15), which sets model_.aiControlled BEFORE this screen
+    // is even constructed -- enter() reads it once, below, to decide whether
+    // to build aiDriver_ at all. ai.md "Seat encoding": the per-half
+    // g_AiAutoPlay recompute this array replaces is mirrored not by caching
+    // a boolean, but by update() reading `model_.aiControlled[currentSide]`
+    // FRESH every frame (see update()'s own citation) -- currentSide already
+    // flips at half boundaries via the existing turn machinery, so indexing
+    // this fixed per-side array by the live currentSide reproduces the
+    // original's per-half recompute for free, for the one-AI-seat case the
+    // owner scoped this task to (CvC, aiControlled=={true,true}, is
+    // unreachable from any wired entry point today).
     bool aiControlled(int side) const {
         return (side == 0 || side == 1) && model_.aiControlled[size_t(side)];
     }
@@ -335,6 +371,12 @@ public:
         modalQueuePurpose_ = ModalQueuePurpose::kAttackResult;
         openNextModal();
     }
+    // Stage 7 Task 15: whether enter() built this screen's own internally-
+    // owned AiTurnDriver (update()'s own citation) -- a test seam for
+    // asserting the WIRING exists (item 2's own remit), independent of the
+    // AI-vs-human battle-outcome tests that drive a separately-constructed
+    // AiTurnDriver directly (ai_turn_test.cpp's own established pattern).
+    bool hasAiDriverForTest() const { return aiDriver_ != nullptr; }
 
 private:
     // Index into model_.set.roster.units (a ROSTER index, NOT a
@@ -570,6 +612,33 @@ private:
     // not a swappable pointer). Declared here (before hud_/input_) so it's
     // already alive when input_'s own constructor binds a reference to it.
     StdRng rng_;
+
+    // Stage 7 Task 15: the AI planner's OWN stream (this class's own
+    // constructor citation on stream separation from rng_) -- declared
+    // right after rng_, matching the constructor's own init-list order.
+    StdRng aiChanceRng_;
+    // aiprefs.txt, loaded in enter() alongside unitTypes_/weapons_ (gamedata/
+    // aiprefs.h's own loadAiPrefs citation) -- only actually read if
+    // aiDriver_ gets built (a fully-human battle never needs it, but loading
+    // it unconditionally is cheap and keeps enter()'s load sequence
+    // uniform).
+    AiPrefs aiPrefs_;
+    // battleTurnCount(ctx.paths, model_.set.info)'s own result, cached at
+    // enter() -- planAiTurn's own `totalTurns` parameter (ai_planner.h's
+    // citation), same value finishEndTurn() computes fresh from ctx.paths
+    // each call; aiDriver_ needs it at CONSTRUCTION time, before any
+    // finishEndTurn() call has happened yet.
+    int aiTotalTurns_ = 0;
+    // Built in enter() ONLY when model_.aiControlled has an AI seat
+    // (nullptr for a fully-human/hotseat battle -- no wasted allocation).
+    // update() ticks it once per frame whenever this screen's OWN
+    // aiControlled(currentSide) reads true; see update()'s and
+    // aiControlled()'s own citations for why this per-frame currentSide
+    // read is the faithful per-half mirror, not a cache. Side-agnostic by
+    // construction (AiTurnDriver's own per-side plan-history array already
+    // tracks both sides internally) -- ONE instance serves the whole
+    // battle, whichever side(s) end up AI-controlled.
+    std::unique_ptr<AiTurnDriver> aiDriver_;
 
     // Task 11: the real HUD (dual unit panels, button strip + hints, minimap
     // window) -- see battle_hud.h for the geometry citations. Needs a live

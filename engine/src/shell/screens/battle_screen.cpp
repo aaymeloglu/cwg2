@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "assets/lbm.h"
+#include "gamedata/aiprefs.h"
 #include "gamedata/roster.h"
 #include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
@@ -15,6 +16,7 @@
 #include "shell/prefs.h"
 #include "shell/screen_manager.h"
 #include "shell/sfx_player.h"
+#include "shell/screens/ai_turn_driver.h"
 #include "shell/screens/briefing_screen.h"
 #include "shell/screens/command_tent_screen.h"
 
@@ -85,7 +87,7 @@ std::string sideName(int side) {
 
 }  // namespace
 
-BattleScreen::BattleScreen(BattleModel model, uint32_t rngSeed)
+BattleScreen::BattleScreen(BattleModel model, uint32_t rngSeed, uint32_t aiRngSeed)
     : model_(std::move(model)),
       // videotable.h's own citation: the clip variant pick is a cosmetic
       // side channel, deliberately NOT sourced from rng_ (which must stay
@@ -94,8 +96,19 @@ BattleScreen::BattleScreen(BattleModel model, uint32_t rngSeed)
       // a member-init-order warning under this project's zero-warning gate.
       variantRng_(std::random_device{}()),
       rng_(rngSeed),
+      // Stage 7 Task 15: the AI's OWN stream (this class's own constructor
+      // citation on rng.md's stream separation) -- listed right after rng_,
+      // matching declaration order, same reorder-warning discipline as
+      // variantRng_ above.
+      aiChanceRng_(aiRngSeed),
       input_(model_, undo_, hud_, unitTypes_, tileInfo_, terrFx_, transFx_, weapons_, soundFx_, camera_, moveAnim_,
              rng_) {}
+
+// Out-of-line: aiDriver_ is std::unique_ptr<AiTurnDriver> over the
+// forward-declared type (battle_screen.h's own citation) -- this
+// translation unit includes ai_turn_driver.h above, so AiTurnDriver's
+// destructor is visible here for the implicit member teardown to call.
+BattleScreen::~BattleScreen() = default;
 
 std::optional<int> BattleScreen::findFirstPlayerUnit(int side) const {
     const Roster& roster = model_.set.roster;
@@ -917,6 +930,21 @@ void BattleScreen::enter(AppContext& ctx) {
         videoTable_ = loadVideoTable(ctx.paths.spreadDir() / "VIDEO.TXT");
         renderer_.emplace(tiles_, mods_, sprites_, mapBits_, chrome_, unitTypes_);
 
+        // Stage 7 Task 15: the AI turn driver, built ONLY when this battle
+        // actually has an AI seat (model_.aiControlled, set before this
+        // screen was even constructed -- ScenarioSelectScreen's START
+        // handler or main.cpp's --ai-side dev flag). A fully-human/hotseat
+        // battle never allocates one -- aiControlled()'s own citation on why
+        // update()'s per-frame currentSide check needs no separate "which
+        // side" plumbing here; ONE driver instance covers whichever side(s)
+        // end up AI-controlled across the whole battle.
+        if (model_.aiControlled[0] || model_.aiControlled[1]) {
+            aiPrefs_ = loadAiPrefs(ctx.paths);
+            aiTotalTurns_ = battleTurnCount(ctx.paths, model_.set.info);
+            aiDriver_ = std::make_unique<AiTurnDriver>(*this, model_.set.roster, unitTypes_, weapons_, aiPrefs_,
+                                                        aiTotalTurns_, aiChanceRng_);
+        }
+
         camera_.emplace(model_.set.map.info.xsize, model_.set.map.info.ysize);
         centerCameraOnFirstPlayerUnit();
 
@@ -1294,7 +1322,7 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     }
 }
 
-void BattleScreen::update(AppContext&, double dtSeconds) {
+void BattleScreen::update(AppContext& ctx, double dtSeconds) {
     if (overlay_ || turnModal_ || resupplyModal_ || confirmModal_ || !camera_) return;
 
     // Stage 6 Task 8: the move-order camera animation, while one is in
@@ -1318,6 +1346,23 @@ void BattleScreen::update(AppContext&, double dtSeconds) {
             ++moveAnim_->step;
         }
         if (moveAnim_->step >= moveAnim_->path.size()) moveAnim_.reset();
+        return;
+    }
+
+    // Stage 7 Task 15: drive the AI, one order per frame, whenever the
+    // CURRENT side is AI-controlled -- checked here (not cached) so this is
+    // the exact per-frame equivalent of ai.md's per-half g_AiAutoPlay
+    // recompute (aiControlled()'s own citation on the equivalence). Placed
+    // AFTER the moveAnim_ guard above (which already returned if one is in
+    // flight) so an AI-issued move's own camera/sprite animation plays out
+    // fully, at the same pace a human's move would, before the NEXT tick()
+    // dispatches another order -- this is what makes the AI's half "play
+    // out visibly" (ai_turn_driver.h's own framing) rather than resolving
+    // instantly. tick() itself further pauses on any open attack-result
+    // modal (its own citation), so a human watching a vs-AI battle sees
+    // exactly the same pacing an AI-vs-AI or human half would show.
+    if (aiDriver_ && model_.aiControlled[size_t(model_.state.currentSide)]) {
+        aiDriver_->tick(ctx);
         return;
     }
 
