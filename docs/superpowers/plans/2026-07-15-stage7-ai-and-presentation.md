@@ -367,10 +367,11 @@ Accumulated fold-into-next-touch items from Tasks 4-10's quality reviews,
 reconciled to actual file:line (M2 close, 2026-07-16). Each fires on the
 NEXT task that touches the named file; none blocks a PR on its own.
 
-1. `engine/src/rules/combat.cpp` — the defender-side rout/retreat resolution
-   block (~:933-949) and the attacker-side kRangedMutual mirror (~:1056-1069)
-   are a near-verbatim 15-line orchestration dup (routCheck → retreatCheck →
-   resolveRetreatOrDestroy → outcome-kind mapping). Fold: a shared
+1. DONE (5c4482a). `engine/src/rules/combat.cpp` — the defender-side
+   rout/retreat resolution block (~:933-949) and the attacker-side
+   kRangedMutual mirror (~:1056-1069) are a near-verbatim 15-line
+   orchestration dup (routCheck → retreatCheck → resolveRetreatOrDestroy →
+   outcome-kind mapping). Fold: a shared
    `resolveMoraleOutcome(state, unitIdx, opponentIdx, awayFromHex, ...)`
    helper; both call sites are mutation-tooth covered, so behavior-neutral.
 2. `engine/src/shell/screens/battle_screen.h` — `endgameSmkName` is a pure
@@ -386,10 +387,11 @@ NEXT task that touches the named file; none blocks a PR on its own.
    AudioOutput-open try/catch(log+disable) block is the same ~10-line shape
    in both `play()` methods. Fold with item 3 when either file is touched:
    a shared `openDeviceOrDisable(...)` helper.
-5. `engine/src/gamedata/soundfx.cpp` (~:31-37) + `videotable.cpp` (~:66-73)
-   — the legend-skip data-row gate (`atoi in (0,10000)` predicate) is
-   duplicated verbatim. Fold on next touch of either: a small
-   `assets/parse_util.h` helper (the `rawIntAt` hoist is the precedent).
+5. DONE (e56ccbc). `engine/src/gamedata/soundfx.cpp` (~:31-37) +
+   `videotable.cpp` (~:66-73) — the legend-skip data-row gate
+   (`atoi in (0,10000)` predicate) is duplicated verbatim. Fold on next touch
+   of either: a small `assets/parse_util.h` helper (the `rawIntAt` hoist is
+   the precedent).
 6. The bounds-check-then-index roster join exists 5× (Task 13 added one):
    `battle/map_renderer.cpp` (~:440 drawOccupant), `shell/screens/
    battle_screen.cpp` (~:449 arrival message), `shell/screens/battle_hud.cpp`
@@ -397,11 +399,11 @@ NEXT task that touches the named file; none blocks a PR on its own.
    `rules/ai_planner.cpp` (~:52 groupKey). Fold on next touch of ANY: a
    `resolveUnitRecord(const BattleUnit&, const Roster&)` helper (proposed
    name — no such function exists yet), collapsing all five.
-7. `rules/ai_planner.cpp`'s APPROXIMATION markers drifted into three
-   sub-styles (all substring-greppable via "APPROXIMATION", so Task 16's
-   audit still finds them; two at ~:451/:457 lack attached citations).
-   Standardize to the header's stated one-format convention
-   (ai_planner.h:33) on next touch of the file.
+7. DONE (this commit). `rules/ai_planner.cpp`'s APPROXIMATION markers
+   drifted into three sub-styles (all substring-greppable via
+   "APPROXIMATION", so Task 16's audit still finds them; two at ~:451/:457
+   lack attached citations). Standardize to the header's stated one-format
+   convention (ai_planner.h:33) on next touch of the file.
 8. `shell/screens/ai_turn_driver.cpp` — the bounds-check idiom
    `if (idx < 0 || size_t(idx) >= state.units.size()) return...` appears
    6× in-file (~:21/:143/:223/:260/:281/:306, Task 14). Fold on next touch

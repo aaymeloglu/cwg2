@@ -76,10 +76,11 @@ std::vector<AiGroup> formGroups(const BattleState& state, const Roster& roster, 
     for (size_t i = 0; i < state.units.size(); ++i) {
         const auto& u = state.units[i];
         if (u.side != side) continue;
-        // APPROXIMATION (ai_DrlIsUnitSelectable, 00475930, unopened): "alive"
-        // (men>0) is the one condition clearly necessary for group
-        // membership; the real gate's finer conditions (supply? in-progress
-        // formation change?) were not traced this pass.
+        // APPROXIMATION (owner-ruled, ai.md "Group formation: ai_DrlFormGroups
+        // (0043be70)"): the real gate, ai_DrlIsUnitSelectable (00475930), is
+        // unopened. "Alive" (men>0) is the one condition clearly necessary
+        // for group membership; the real gate's finer conditions (supply?
+        // in-progress formation change?) were not traced this pass.
         if (u.men <= 0) continue;
         if (alreadyClaimed.count(static_cast<int>(i))) continue;
         candidates.push_back(static_cast<int>(i));
@@ -177,7 +178,8 @@ void assignPosture(const BattleState& state, AiGroup& g, const SpreadTable& unit
 //     (byte-faithful behavior) is better served by matching the primary
 //     source than by preserving a bug this deeper read caught.
 //
-// APPROXIMATION (owner-ruled): the function ALSO pre-seeds a hint
+// APPROXIMATION (owner-ruled, ai.md "ai_CalculateGlobalStrategy's own
+// persistence shape"): the function ALSO pre-seeds a hint
 // (`g_AiStrategyThisTurn[side]`) from an untraced per-side signal
 // (`DAT_007d24f0`) BEFORE either cascade runs -- when that hint is a
 // concrete 0/1 (not 99999), it short-circuits BOTH cascades onto a
@@ -264,8 +266,10 @@ int calculateGlobalStrategyPersisted(const BattleState& state, int side, const A
 void assignGroupOrders(std::vector<AiGroup>& groups, int strategy, const AiPrefs& prefs, Rng& chanceRng) {
     for (auto& g : groups) {
         if (!g.active) continue;
-        // APPROXIMATION (viability gate, FUN_0043b3e0, unopened): a group
-        // with no phase-0 members can't act. ai.md pins the FAILURE EFFECT
+        // APPROXIMATION (owner-ruled, ai.md "Strategy -> group order
+        // propagation"): the real viability gate (FUN_0043b3e0) is unopened;
+        // this port treats "a group with no phase-0 members can't act" as
+        // the observable effect. ai.md pins the FAILURE EFFECT
         // (order=5, idle) even though the real gate's own condition stays
         // opaque -- "5" is confirmed as the idle/no-order code independent
         // of this approximation.
@@ -313,7 +317,8 @@ void assignDefensiveGroupOrder(AiGroup& g) {
 
 // Closing clamp [RE ai.md]: "if the group's posture isn't 0x7d5 and a
 // reachability count (FUN_0043bb30) is <0x32, forces +0x28=8 (Defend)
-// regardless of the above." APPROXIMATION (FUN_0043bb30, unopened):
+// regardless of the above." APPROXIMATION (owner-ruled, ai.md "Strategy ->
+// group order propagation"): FUN_0043bb30 is unopened; this port
 // substitutes countEnemiesWithinRange (this file's own pinned primitive,
 // see its header citation) around the group's first unit, radius chosen
 // generously (20 hexes) as a stand-in for "how much resistance is out
@@ -335,8 +340,9 @@ int computeObjectiveHex(const BattleState& state, const AiGroup& g) {
     const int side = state.units[size_t(firstUnit)].side;
 
     if (g.order == AiGroupOrder::kAttack || g.order == AiGroupOrder::kAggressiveAttack) {
-        // APPROXIMATION (FUN_00435120, the combat-line objective pick,
-        // unopened): nearest enemy-occupied hex substitutes for the real
+        // APPROXIMATION (owner-ruled, ai.md "Group table: g_AiGroupTable
+        // (DAT_005df2c0)"): FUN_00435120, the combat-line objective pick, is
+        // unopened; nearest enemy-occupied hex substitutes for the real
         // combat-line target.
         int best = -1, bestDist = INT_MAX;
         for (const auto& u : state.units) {
@@ -350,8 +356,9 @@ int computeObjectiveHex(const BattleState& state, const AiGroup& g) {
         return best != -1 ? best : fromHex;
     }
 
-    // Defend/Retreat/idle: nearest own-owned hex. APPROXIMATION
-    // (ai_DrlFindOwnedObjectiveHex, 0043ba70): the real function scans a
+    // Defend/Retreat/idle: nearest own-owned hex. APPROXIMATION (owner-ruled,
+    // ai.md "Task 11's inherited ai_DrlSelfRepositionUnit helpers"):
+    // ai_DrlFindOwnedObjectiveHex (0043ba70) -- the real function scans a
     // per-side ownership marker array this port doesn't parse
     // (g_MapHexGrid[...]+0x98); state.vpOwner is this port's own available
     // ownership data and matches the original function's documented ROLE
@@ -448,13 +455,17 @@ int bestAdjacentAttackHex(const BattleState& state, int unitIdx, const SpreadTab
     int bestHex = u.hexId;
     int bestScore = nearestEnemyDist(u.hexId);  // baseline, per ai.md's own "starting from the unit's own current-hex score"
     for (const auto& [nc, nr] : hexNeighbors(col, row)) {
-        if (nc < 0 || nr < 0) continue;  // APPROXIMATION: no ScenarioMap here, only a cheap negative-coordinate sanity filter
+        // APPROXIMATION (owner-ruled, ai.md "ai_DrlRedirectOrder's redirect
+        // tree"): no ScenarioMap here, only a cheap negative-coordinate
+        // sanity filter.
+        if (nc < 0 || nr < 0) continue;
         const int hex = nc * 100 + nr;
         // "not already in direct-attack range" [RE ai.md] -- reuses
         // combat.h's own withinWeaponReach rather than re-deriving the
         // melee/ranged reach rule a second time.
         if (withinWeaponReach(u.hexId, hex, range)) continue;
-        // "PASSABLE" APPROXIMATION: this pure helper carries no
+        // "PASSABLE" APPROXIMATION (owner-ruled, ai.md "ai_DrlRedirectOrder's
+        // redirect tree"): this pure helper carries no
         // ScenarioMap/terrain dependency; the one legality check
         // expressible without one is the 2-unit stacking cap (movement.h's
         // own stacking gate).
@@ -518,13 +529,13 @@ std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int
         case 5:
             digInOr(AiAction::kRest, -1);
             break;
-        case 6:  // APPROXIMATION -- aliased to case 2's shape [RE ai.md "smallest approximation"]
+        case 6:  // APPROXIMATION (owner-ruled, ai.md "smallest approximation") -- aliased to case 2's shape
             digInOr(AiAction::kMoveToCombatLine, kAiCombatLineSentinelHex);
             break;
         case 7:
             digInOr(AiAction::kMoveAdjacent, g.objectiveHex);
             break;
-        case 8:  // APPROXIMATION -- aliased to case 2
+        case 8:  // APPROXIMATION (owner-ruled, ai.md "smallest approximation") -- aliased to case 2
             digInOr(AiAction::kMoveToCombatLine, kAiCombatLineSentinelHex);
             break;
         case 9:  // direct -- ai_DrlBestAdjacentAttackHex, unconditional (no dig-in gate) [RE ai.md]
@@ -532,7 +543,8 @@ std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int
             o.targetHex = bestAdjacentAttackHex(state, unitIdx, weapons);
             o.auxTarget = ownHex;
             break;
-        case 10:  // APPROXIMATION -- aliased to case 2 (ai.md's own decision-value 10, decimal == 0xa)
+        case 10:  // APPROXIMATION (owner-ruled, ai.md "smallest approximation") -- aliased to case 2
+                  // (ai.md's own decision-value 10, decimal == 0xa)
             digInOr(AiAction::kMoveToCombatLine, kAiCombatLineSentinelHex);
             break;
         case 0xb:
@@ -540,11 +552,13 @@ std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int
                 o.action = AiAction::kAttack;
                 o.targetHex = repositionTargetForClass(state, unitIdx, unitTypes);
                 o.auxTarget = ownHex;
-            } else {  // APPROXIMATION -- aliased to case 2 (posture==kMajorityEngineer, the only other way here)
+            } else {  // APPROXIMATION (owner-ruled, ai.md "smallest
+                      // approximation") -- aliased to case 2 (posture==kMajorityEngineer, the only other way here)
                 digInOr(AiAction::kMoveToCombatLine, kAiCombatLineSentinelHex);
             }
             break;
-        case 0xc:  // APPROXIMATION -- fully aliased to case 2, all three sub-branches collapsed
+        case 0xc:  // APPROXIMATION (owner-ruled, ai.md "smallest approximation") --
+                   // fully aliased to case 2, all three sub-branches collapsed
             digInOr(AiAction::kMoveToCombatLine, kAiCombatLineSentinelHex);
             break;
         case 0xd:
