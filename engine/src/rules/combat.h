@@ -349,6 +349,35 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
                                           const ScenarioMap& map, const TileInfoTable& tileInfo,
                                           const TerrFxTable& terrFx, const TransFxTable& transFx);
 
+// The full routCheck -> retreatCheck -> resolveRetreatOrDestroy -> outcome-
+// kind orchestration, shared by resolveAttack's defender-side per-defender
+// loop and its attacker-side kRangedMutual mirror (Stage 7 Quality fold
+// ledger item 1 -- the two call sites were a near-verbatim ~15-line dup).
+// `unitIdx` is the unit whose morale is being checked, `opponentIdx` the
+// unit it's checking morale AGAINST (routCheck/retreatCheck's own
+// `opponentIdx` param), `awayFromHex` the hex a legal retreat flees (the
+// opponent's own hex at the moment of the check -- resolveRetreatOrDestroy's
+// own `attackFromHex` param). kRetreat/kRout mirror the tri-state
+// MoraleOutcome the checks return; a legal-hex kRout still MOVES the unit
+// (resolveRetreatOrDestroy's own reading) but is a DIFFERENT VIDEO.TXT
+// action than kRetreat (av.md: action 3 Rout vs action 2 Retreat) -- kept
+// distinct via the tri-state `outcome` this function computes internally.
+// Safe to call unconditionally (never needs an `outcome != kStandFast`
+// guard at the call site): resolveRetreatOrDestroy's own kStandFast branch
+// is a no-op return, so kind stays kNone and retreatHexId stays -1.
+struct MoraleOutcomeResult {
+    CombatOutcomeKind kind = CombatOutcomeKind::kNone;
+    int retreatHexId = -1;
+    // The raw RetreatResolution, exposed so callers that also track the
+    // coarser retreated/destroyed booleans (AttackResult::defenderRetreated/
+    // defenderDestroyed) don't need a second resolveRetreatOrDestroy call.
+    RetreatResolution retreat;
+};
+MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int opponentIdx, int awayFromHex,
+                                         const SpreadTable& unitTypes, const SpreadTable& weapons,
+                                         const TerrFxTable& terrFx, const TransFxTable& transFx,
+                                         const TileInfoTable& tileInfo, const ScenarioMap& map);
+
 // Top-level: resolves ONE full attack order against every occupant of
 // `targetHexId` (combat.md's "Live per-attack call sequence", steps 1-6).
 // Order: (1) rear-attack determination; (2) for EACH defender occupying the

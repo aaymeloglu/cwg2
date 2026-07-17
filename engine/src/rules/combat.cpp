@@ -809,6 +809,32 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
     return result;
 }
 
+MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int opponentIdx, int awayFromHex,
+                                         const SpreadTable& unitTypes, const SpreadTable& weapons,
+                                         const TerrFxTable& terrFx, const TransFxTable& transFx,
+                                         const TileInfoTable& tileInfo, const ScenarioMap& map) {
+    const MoraleOutcome rout = routCheck(state, unitIdx, opponentIdx, unitTypes);
+    const MoraleOutcome outcome =
+        rout == MoraleOutcome::kStandFast ? retreatCheck(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx)
+                                          : rout;
+    const RetreatResolution retreat =
+        resolveRetreatOrDestroy(state, unitIdx, awayFromHex, outcome, unitTypes, map, tileInfo, terrFx, transFx);
+
+    MoraleOutcomeResult out;
+    out.retreat = retreat;
+    if (retreat.destroyed) {
+        out.kind = CombatOutcomeKind::kSurrenderDestroy;
+    } else if (retreat.retreated) {
+        // A legal-hex kRout still moves the unit (resolveRetreatOrDestroy's
+        // own reading above) but is a DIFFERENT VIDEO.TXT action than
+        // kRetreat (av.md: action 3 Rout vs action 2 Retreat) -- keep
+        // the distinction the tri-state `outcome` already carries.
+        out.kind = outcome == MoraleOutcome::kRout ? CombatOutcomeKind::kRout : CombatOutcomeKind::kRetreat;
+        out.retreatHexId = retreat.destinationHexId;
+    }
+    return out;
+}
+
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                            const TileInfoTable& tileInfo, const ScenarioMap& map, Rng& rng, UndoStack* undo) {
@@ -935,25 +961,13 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         CombatOutcomeKind thisOutcomeKind = CombatOutcomeKind::kNone;
         int thisRetreatHex = -1;
         if (state.units[size_t(defenderIdx)].men > 0) {
-            const MoraleOutcome rout = routCheck(state, defenderIdx, attackerIdx, unitTypes);
-            const MoraleOutcome outcome = rout == MoraleOutcome::kStandFast
-                                              ? retreatCheck(state, defenderIdx, attackerIdx, unitTypes, weapons, terrFx)
-                                              : rout;
-            const RetreatResolution retreat = resolveRetreatOrDestroy(
-                state, defenderIdx, attackerHexAtStart, outcome, unitTypes, map, tileInfo, terrFx, transFx);
-            result.defenderRetreated = result.defenderRetreated || retreat.retreated;
-            result.defenderDestroyed = result.defenderDestroyed || retreat.destroyed;
-            if (retreat.destroyed) {
-                thisOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
-            } else if (retreat.retreated) {
-                // A legal-hex kRout still moves the unit (resolveRetreatOrDestroy's
-                // own reading above) but is a DIFFERENT VIDEO.TXT action than
-                // kRetreat (av.md: action 3 Rout vs action 2 Retreat) -- keep
-                // the distinction the tri-state `outcome` already carries.
-                thisOutcomeKind =
-                    outcome == MoraleOutcome::kRout ? CombatOutcomeKind::kRout : CombatOutcomeKind::kRetreat;
-                thisRetreatHex = retreat.destinationHexId;
-            }
+            const MoraleOutcomeResult morale = resolveMoraleOutcome(state, defenderIdx, attackerIdx,
+                                                                     attackerHexAtStart, unitTypes, weapons, terrFx,
+                                                                     transFx, tileInfo, map);
+            result.defenderRetreated = result.defenderRetreated || morale.retreat.retreated;
+            result.defenderDestroyed = result.defenderDestroyed || morale.retreat.destroyed;
+            thisOutcomeKind = morale.kind;
+            thisRetreatHex = morale.retreatHexId;
         } else {
             result.defenderDestroyed = true;
             thisOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
@@ -1058,23 +1072,16 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         primaryDefenderIdx >= 0 && result.defenderOutcomeKind == CombatOutcomeKind::kNone) {
         const int defenderRangeCol = weaponIntCol(state.units[size_t(primaryDefenderIdx)], weapons, "Range", 0);
         if (defenderRangeCol > 1) {
-            const MoraleOutcome rout = routCheck(state, attackerIdx, primaryDefenderIdx, unitTypes);
-            const MoraleOutcome outcome = rout == MoraleOutcome::kStandFast
-                                              ? retreatCheck(state, attackerIdx, primaryDefenderIdx, unitTypes,
-                                                             weapons, terrFx)
-                                              : rout;
-            if (outcome != MoraleOutcome::kStandFast) {
-                const RetreatResolution retreat =
-                    resolveRetreatOrDestroy(state, attackerIdx, result.defenderHexIdAtStart, outcome, unitTypes, map,
-                                            tileInfo, terrFx, transFx);
-                if (retreat.destroyed) {
-                    result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
-                } else if (retreat.retreated) {
-                    result.attackerOutcomeKind =
-                        outcome == MoraleOutcome::kRout ? CombatOutcomeKind::kRout : CombatOutcomeKind::kRetreat;
-                    result.attackerRetreatHexId = retreat.destinationHexId;
-                }
-            }
+            // No `outcome != kStandFast` guard needed here (the pre-fold code
+            // had one): resolveMoraleOutcome's own resolveRetreatOrDestroy
+            // call no-ops on kStandFast, so calling unconditionally is
+            // behaviorally identical -- matching the defender-side loop
+            // above, which already calls it unconditionally.
+            const MoraleOutcomeResult morale = resolveMoraleOutcome(state, attackerIdx, primaryDefenderIdx,
+                                                                     result.defenderHexIdAtStart, unitTypes, weapons,
+                                                                     terrFx, transFx, tileInfo, map);
+            result.attackerOutcomeKind = morale.kind;
+            result.attackerRetreatHexId = morale.retreatHexId;
         }
     }
 
