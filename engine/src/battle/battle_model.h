@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <optional>
 
 #include "gamedata/game_set.h"
@@ -39,6 +40,16 @@ struct BattleModel {
     int playerSide = 0;                    // chosen army (0=Confederate)
     bool night = false;                    // first-turn schedule night flag
     std::optional<int> selectedUnit;       // index into state.units
+
+    // Stage 7 Task 14: which side(s) the computer plays, per-half
+    // (ai.md "Seat encoding" -- g_AiAutoPlay is recomputed every half from
+    // g_GameType x g_CurrentPhase, not a fixed per-side flag; this port
+    // reduces that to a static per-battle seat assignment, matching the
+    // hotseat-only shape this port's own UI can express so far). Dev-only
+    // affordance for Task 14's own testing until Task 15 wires the real
+    // entry split (BattleScreen::setAiSide's own citation) -- default
+    // {false,false} keeps every existing test/scenario fully human-driven.
+    std::array<bool, 2> aiControlled{false, false};
 };
 
 }  // namespace cwg2

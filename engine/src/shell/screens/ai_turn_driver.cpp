@@ -1,0 +1,311 @@
+#include "shell/screens/ai_turn_driver.h"
+
+#include <climits>
+#include <iostream>
+#include <vector>
+
+#include "rules/combat.h"    // hexDistance
+#include "rules/movement.h"  // hexNeighbors
+
+namespace cwg2 {
+
+namespace {
+
+// True if `hexId` currently holds a LIVE unit on the opposing side of
+// `mySide` -- the "is this order's targetHex actually an attack?" gate every
+// dispatch branch below needs before deciding whether to call devIssueAttack
+// or devIssueMove.
+bool hexHasLiveEnemy(const BattleState& state, int hexId, int mySide) {
+    if (hexId < 0) return false;
+    for (int idx : state.unitsAt(hexId)) {
+        if (idx < 0 || size_t(idx) >= state.units.size()) continue;
+        const BattleUnit& u = state.units[size_t(idx)];
+        if (u.side != mySide && u.men > 0) return true;
+    }
+    return false;
+}
+
+}  // namespace
+
+bool AiTurnDriver::tick(AppContext& ctx) {
+    if (!currentPlan_ || halfEnded_) {
+        halfEnded_ = false;
+        currentPlan_.reset();
+        orderIndex_ = 0;
+        ordersProcessed_ = 0;
+        capped_ = false;
+        planHalf(ctx);
+    }
+
+    if (orderIndex_ >= currentPlan_->orders.size()) {
+        // Defensive: planAiTurn always appends a terminator (ai.md "Half-turn
+        // pacing"), so this should be unreachable outside setPlanForTest
+        // misuse -- never spin, just close the half out the same way.
+        endHalf(ctx);
+        return false;
+    }
+
+    ++ordersProcessed_;
+    if (ordersProcessed_ > kMaxAiOrders) {
+        std::cerr << "AiTurnDriver: hit MAX_AI_ORDERS (" << kMaxAiOrders
+                  << ") for side " << screen_.model().state.currentSide
+                  << " -- force-ending half [RE ai.md: 'a defensive queue-size"
+                     " cap in the port's own driver loop is REQUIRED']\n";
+        capped_ = true;
+        endHalf(ctx);
+        return false;
+    }
+
+    const AiOrder order = currentPlan_->orders[orderIndex_++];
+    dispatchOrder(ctx, order);
+    return !halfEnded_;
+}
+
+int AiTurnDriver::runFullHalf(AppContext& ctx) {
+    int ticks = 0;
+    bool more = true;
+    while (more) {
+        more = tick(ctx);
+        ++ticks;
+    }
+    return ticks;
+}
+
+void AiTurnDriver::planHalf(AppContext& ctx) {
+    // AI halves never block on modals (ai.md's own verdict) -- dismiss
+    // whatever handover/arrival modal the transition INTO this half just
+    // opened before doing anything else.
+    drainModals(ctx);
+    // "Undo must not span the AI half" -- cleared at half-START (see this
+    // header's own "UNDO" citation for the half-END clear too).
+    screen_.devClearUndo();
+
+    // str-656, judged half-start placement -- see this header's own citation.
+    halfStartNotice_ =
+        "Enemy troop movements detected!\nPlease wait while we gather intelligence.";
+
+    const BattleState& state = screen_.model().state;
+    const int side = state.currentSide;
+    const AiPlan* prev = previousPlan_[size_t(side)] ? &*previousPlan_[size_t(side)] : nullptr;
+    currentPlan_ = planAiTurn(state, roster_, unitTypes_, weapons_, prefs_, totalTurns_, chanceRng_, prev);
+    orderIndex_ = 0;
+}
+
+void AiTurnDriver::endHalf(AppContext& ctx) {
+    // Capture BEFORE devFinishEndTurn flips currentSide -- the plan just
+    // executed belongs to the side whose half is ENDING, not whichever side
+    // is current once this returns (ai_planner.h's own per-side `previous`
+    // cross-turn persistence seam).
+    const int side = screen_.model().state.currentSide;
+    if (currentPlan_) previousPlan_[size_t(side)] = *currentPlan_;
+
+    // Bulk-resupply "resolves silently" (ai.md) -- apply the SAME
+    // endTurnBulkResupply effect a human's confirmed bulk modal would, with
+    // no widget ever shown.
+    screen_.devApplyBulkResupply(SupplyTier::kFull);
+    // See this header's own "UNDO" citation: cleared again here so none of
+    // this half's own AI-authored move/attack undo entries survive into the
+    // human's next intervening turn.
+    screen_.devClearUndo();
+    screen_.devFinishEndTurn(ctx);
+    halfEnded_ = true;
+}
+
+void AiTurnDriver::dispatchOrder(AppContext& ctx, const AiOrder& order) {
+    if (order.action == AiAction::kTerminator) {
+        endHalf(ctx);
+        return;
+    }
+
+    const BattleState& state = screen_.model().state;
+    if (order.unitNum < 0 || size_t(order.unitNum) >= state.units.size()) return;
+    if (state.units[size_t(order.unitNum)].men <= 0) return;  // died earlier this half
+
+    switch (order.action) {
+        case AiAction::kNoop:
+            return;  // confirmed no-op in both original switches [RE ai.md]
+        case AiAction::kDigIn:
+            dispatchDigIn(ctx, order);
+            return;
+        case AiAction::kRest:
+            dispatchRest(ctx, order);
+            return;
+        case AiAction::kMoveToCombatLine: {
+            // Task 14's own remit: recompute the REAL staging hex from
+            // groupIndex (the planner's own targetHex here is the explicitly
+            // "irrelevant" kAiCombatLineSentinelHex) -- this port's stand-in
+            // for ai_DrlBuildCombatLine is the group's own objectiveHex
+            // (already this port's own approximation of the combat-line
+            // target for Attack-postured groups, ai_planner.cpp's own
+            // computeObjectiveHex citation).
+            int target = order.targetHex;
+            if (order.groupIndex >= 0 && size_t(order.groupIndex) < currentPlan_->groups.size())
+                target = currentPlan_->groups[size_t(order.groupIndex)].objectiveHex;
+            dispatchMoveOrAttack(ctx, order, target);
+            return;
+        }
+        case AiAction::kAttack:
+        case AiAction::kAttackVariant:
+        case AiAction::kAttackAtScoredHex:
+            dispatchMoveOrAttack(ctx, order, order.targetHex);
+            return;
+        case AiAction::kMoveAdjacent: {
+            const int target = resolveMoveAdjacentTarget(order.unitNum, order.targetHex);
+            if (target < 0) return;  // already at the target -- no-op [RE ai.md 0x4c]
+            dispatchMoveOrAttack(ctx, order, target);
+            return;
+        }
+        default:
+            return;  // unrecognized action code -- never invents behavior
+    }
+}
+
+void AiTurnDriver::dispatchDigIn(AppContext& ctx, const AiOrder& order) {
+    (void)ctx;
+    if (!screen_.aiSelectUnit(order.unitNum)) return;
+    const OrderResult r = screen_.devIssueDigIn();
+    if (!r.ok) {
+        // 0x71 RETRY analog [RE ai.md: "non-Drl dig-in (action 4) only:
+        // re-trace as 0x48 then re-issue action 4 again"] -- one bounded
+        // re-attempt, not an unbounded loop.
+        screen_.devIssueDigIn();
+    }
+}
+
+void AiTurnDriver::dispatchRest(AppContext& ctx, const AiOrder& order) {
+    if (!screen_.aiSelectUnit(order.unitNum)) return;
+    // SupplyTier::kFull [RE ai.md: "note the 0x411 literal argument... sits
+    // in the 0x410-0x414 resupply-tier constant family... consistent with
+    // this arm's Rest labeling" -- 0x411 == kFull].
+    screen_.devIssueRest(ctx, SupplyTier::kFull);
+    // No follow-up analog is pinned for a rejected Rest (ai.md's g_AiOrderResult
+    // table only covers Dig-In/Attack rejections) -- a rejection is simply
+    // dropped, matching "never invents behavior" for an unpinned path.
+}
+
+void AiTurnDriver::dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, int targetHex) {
+    const int unitIdx = order.unitNum;
+    const BattleState& state = screen_.model().state;
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return;
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    if (targetHex < 0 || targetHex == unit.hexId) return;  // no real target, or already there
+
+    if (!screen_.aiSelectUnit(unitIdx)) return;
+
+    if (hexHasLiveEnemy(state, targetHex, unit.side)) {
+        const AttackResult r = screen_.devIssueAttack(ctx, targetHex / 100, targetHex % 100);
+        drainModals(ctx);
+        if (r.ok) return;
+        if (tryAdjacentAttack(ctx, unitIdx, targetHex)) return;
+        if (tryRelocate(ctx, unitIdx)) return;
+        if (screen_.aiSelectUnit(unitIdx)) screen_.devIssueDigIn();
+        return;
+    }
+
+    // Not an attack target -- move toward it (the "shared move/attack tail"'s
+    // OTHER half, ai.md's own "walk toward the target" framing).
+    if (screen_.devIssueMove(targetHex / 100, targetHex % 100).ok) return;
+    if (const std::optional<int> step = closestReachableHexToward(targetHex))
+        if (screen_.devIssueMove(*step / 100, *step % 100).ok) return;
+    if (screen_.aiSelectUnit(unitIdx)) screen_.devIssueDigIn();
+}
+
+bool AiTurnDriver::tryAdjacentAttack(AppContext& ctx, int unitIdx, int targetHex) {
+    const BattleState& state = screen_.model().state;
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return false;
+    const int side = state.units[size_t(unitIdx)].side;
+    const int col = targetHex / 100, row = targetHex % 100;
+    for (const auto& [nc, nr] : hexNeighbors(col, row)) {
+        if (nc < 0 || nr < 0) continue;
+        const int hex = nc * 100 + nr;
+        if (hex == targetHex) continue;
+        if (!hexHasLiveEnemy(state, hex, side)) continue;
+        if (!screen_.aiSelectUnit(unitIdx)) continue;
+        const AttackResult r = screen_.devIssueAttack(ctx, nc, nr);
+        drainModals(ctx);
+        if (r.ok) return true;
+    }
+    return false;
+}
+
+bool AiTurnDriver::tryRelocate(AppContext& ctx, int unitIdx) {
+    (void)ctx;
+    const BattleState& state = screen_.model().state;
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return false;
+    const int fromHex = state.units[size_t(unitIdx)].hexId;
+    if (!screen_.aiSelectUnit(unitIdx)) return false;
+    const auto* range = screen_.devMoveRangePtr();
+    if (!range || range->empty()) return false;
+
+    // Ring outward, radius 1 then 2 [RE ai.md 0x75: "rings outward (1-2
+    // hexes) for a free legal hex"].
+    for (int radius = 1; radius <= 2; ++radius) {
+        int best = -1, bestDist = INT_MAX;
+        for (const auto& [hex, cost] : *range) {
+            (void)cost;
+            const int d = hexDistance(fromHex, hex);
+            if (d != 0 && d <= radius && d < bestDist) {
+                bestDist = d;
+                best = hex;
+            }
+        }
+        if (best >= 0) return screen_.devIssueMove(best / 100, best % 100).ok;
+    }
+    return false;
+}
+
+int AiTurnDriver::resolveMoveAdjacentTarget(int unitIdx, int targetHex) const {
+    const BattleState& state = screen_.model().state;
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return targetHex;
+    const int fromHex = state.units[size_t(unitIdx)].hexId;
+    if (fromHex == targetHex) return -1;  // already at the target -- no-op [RE ai.md 0x4c]
+
+    // Candidates: the target itself + its 6 neighbors [RE ai.md: "tries 5
+    // candidate hexes around the (blocked) target"].
+    std::vector<int> candidates = {targetHex};
+    const int col = targetHex / 100, row = targetHex % 100;
+    for (const auto& [nc, nr] : hexNeighbors(col, row)) {
+        if (nc < 0 || nr < 0) continue;
+        candidates.push_back(nc * 100 + nr);
+    }
+    int best = -1, bestDist = INT_MAX;
+    for (int hex : candidates) {
+        // "free" approximation: under the 2-unit stacking cap.
+        if (state.unitsAt(hex).size() >= 2) continue;
+        const int d = hexDistance(fromHex, hex);
+        if (d < bestDist) {
+            bestDist = d;
+            best = hex;
+        }
+    }
+    return best >= 0 ? best : targetHex;
+}
+
+std::optional<int> AiTurnDriver::closestReachableHexToward(int targetHex) const {
+    const auto* range = screen_.devMoveRangePtr();
+    if (!range || range->empty()) return std::nullopt;
+    int best = -1, bestDist = INT_MAX;
+    for (const auto& [hex, cost] : *range) {
+        (void)cost;
+        const int d = hexDistance(hex, targetHex);
+        if (d < bestDist) {
+            bestDist = d;
+            best = hex;
+        }
+    }
+    return best >= 0 ? std::optional<int>(best) : std::nullopt;
+}
+
+void AiTurnDriver::drainModals(AppContext& ctx) {
+    // Bounded, not unbounded: a real modal sequence here is at most a
+    // handful of entries (beginHalfModalSequence's own "up to 3" / a single
+    // attack's up to 4, battle_screen.h's own citations) -- this guard exists
+    // so a genuinely stuck widget can never hang the driver, not because a
+    // longer sequence is expected.
+    int guard = 0;
+    while (screen_.turnModalOpen() && guard++ < 32) {
+        screen_.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    }
+}
+
+}  // namespace cwg2

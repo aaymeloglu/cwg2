@@ -235,6 +235,92 @@ public:
         handleEvent(ctx, UiEvent::key(UiKey::Enter));
     }
 
+    // ---- Stage 7 Task 14: AI turn driver seams -----------------------------
+    // Dev-only affordance (ai_turn_driver.h's own citation): which side(s) the
+    // computer plays. The REAL per-half g_AiAutoPlay recomputation (ai.md
+    // "Seat encoding") is Task 15's entry-split job; this is just enough for
+    // AiTurnDriver's own tests to mark a side AI-controlled without that
+    // wiring existing yet.
+    bool aiControlled(int side) const {
+        return (side == 0 || side == 1) && model_.aiControlled[size_t(side)];
+    }
+    void setAiSide(int side, bool ai) {
+        if (side == 0 || side == 1) model_.aiControlled[size_t(side)] = ai;
+    }
+    // Selects `stateUnitIdx` DIRECTLY (unlike devSelectHex's "first occupant
+    // of a hex") -- AiTurnDriver's own orders name an exact unit (a stacked
+    // hex may hold more than one), so it needs the precise-index analogue of
+    // devSelectHex/right-click-select rather than a hex-based lookup. false
+    // (no selection change) on an invalid index or a dead (men<=0) unit.
+    bool aiSelectUnit(int stateUnitIdx) {
+        if (stateUnitIdx < 0 || size_t(stateUnitIdx) >= model_.state.units.size()) return false;
+        if (model_.state.units[size_t(stateUnitIdx)].men <= 0) return false;
+        model_.selectedUnit = stateUnitIdx;
+        hud_.noteSelection(model_.state.units[size_t(stateUnitIdx)].side, stateUnitIdx);
+        input_.recomputeMoveRange();
+        return true;
+    }
+    // The move-range cache (hexId -> MP cost) for whatever's currently
+    // selected -- devAttackRangePtr's own sibling, same narrow-dev-seam
+    // rationale, needed by AiTurnDriver's own "closest reachable hex toward
+    // an out-of-range target" fallback (the port's own stand-in for
+    // ai_DrlProcessOrderMessage's state_RecomputeMoveRange/ExtractMovePath
+    // "walk toward the target" machinery, ai.md's own citation).
+    const std::unordered_map<int, int>* devMoveRangePtr() const { return input_.moveRangePtr(); }
+    // Rest, applied DIRECTLY (bypasses the resupply-ladder MODAL openRestModal
+    // builds) -- reuses the EXACT SAME applyRest call + bookkeeping the
+    // modal's own confirm-handler runs (handleEvent's resupplyModal_ branch),
+    // just triggered without a widget in between. ai.md's own "AI halves
+    // never block on modals" verdict (FUN_00483e50's silent auto-answer)
+    // means AiTurnDriver must never open a REAL resupply ladder and wait on
+    // it; this is that silent path, not a parallel apply mechanism -- same
+    // rules::applyRest call, same undo_/hud_/recomputeMoveRange/voice
+    // bookkeeping, only the widget is skipped. `tier` is caller-chosen
+    // (AiTurnDriver cites its own SupplyTier::kFull default, ai.md's "0x411
+    // literal" pin for the Rest arm).
+    OrderResult devIssueRest(AppContext& ctx, SupplyTier tier) {
+        if (!model_.selectedUnit) return OrderResult{false, ""};
+        const int unitIdx = *model_.selectedUnit;
+        const bool night = TurnController::isNight(ctx.paths, model_.set.info, model_.state);
+        const RestDigInStatParams stat{/*difficulty=*/0, /*timeOfDayBonus=*/night ? 4 : 0};
+        const OrderResult r = applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
+                                        transFx_, weapons_, tier, rng_, stat, &undo_);
+        if (r.ok) {
+            hud_.setUndoEnabled(!undo_.empty());
+            input_.recomputeMoveRange();
+            input_.playUnitVoice(unitIdx, SoundFxAction::kRest);
+        }
+        return r;
+    }
+    // The bulk end-turn resupply pass, applied DIRECTLY -- the SAME
+    // endTurnBulkResupply call endTurn()'s own modal confirm-handler makes,
+    // without ever building/showing that modal. AiTurnDriver's own
+    // finishEndTurn-not-endTurn citation: "bulk-resupply at AI end-turn
+    // resolves silently" -- this is the "resolves" half (the effect still
+    // happens), devFinishEndTurn below is the "silently" half (no modal
+    // wrapper, no bulk-resupply PREVIEW dialog).
+    BulkResupplyResult devApplyBulkResupply(SupplyTier tier) {
+        return endTurnBulkResupply(model_.state, model_.state.currentSide, model_.set.map, weapons_, tier);
+    }
+    // Clears the undo stack without touching anything else -- AiTurnDriver's
+    // own "undo must not span the AI half" seam (Stage 6's existing
+    // undo-clearing convention: attack/dig-in/rest are barrier orders that
+    // already CLEAR undo_ on success, movement.h's own UndoStack citation;
+    // enter() clears it at battle start the same way). Public because
+    // AiTurnDriver -- not a BattleScreen method -- is the caller.
+    void devClearUndo() {
+        undo_.clear();
+        hud_.setUndoEnabled(false);
+    }
+    // finishEndTurn(), exposed directly -- AiTurnDriver's own "call
+    // finishEndTurn() directly, NOT endTurn()" design: endTurn() ALWAYS opens
+    // the bulk-resupply PREVIEW modal (ai.md: AI halves never block on a
+    // modal), so the AI's own half-end skips that wrapper and goes straight
+    // to the checkBattleEnd + endHalf + handover-modal-sequence tail
+    // finishEndTurn() already implements -- the Dawn/Dusk/Night ambience cue
+    // (Stage 7 Task 10) lives there too, so this preserves it for free.
+    void devFinishEndTurn(AppContext& ctx) { finishEndTurn(ctx); }
+
 private:
     // Index into model_.set.roster.units (a ROSTER index, NOT a
     // model_.state.units index -- this scan needs org-table membership,

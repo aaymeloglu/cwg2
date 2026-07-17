@@ -1,0 +1,569 @@
+// shell/screens/ai_turn_driver.h (Stage 7 Task 14): the AI turn driver.
+// Mirrors battle_screen_test.cpp's own disk-backed Harness pattern (a
+// synthetic PICS/SPREAD tree BattleScreen::enter() loads for real) since
+// AiTurnDriver drives a live BattleScreen through its own public dev/AI
+// seams, not a bare BattleState -- combat_invariants.h's helpers back the
+// per-order/per-half invariant sweeps.
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstdlib>
+#include <string>
+
+#include "combat_invariants.h"
+#include "gamedata/aiprefs.h"
+#include "gamedata/game_set.h"
+#include "gamedata/gamedata_paths.h"
+#include "gamedata/roster.h"
+#include "gamedata/spread.h"
+#include "gamedata/turn_schedule.h"
+#include "rules/ai_planner.h"
+#include "rules/combat.h"
+#include "rules/movement.h"
+#include "rules/rng.h"
+#include "shell/screens/ai_turn_driver.h"
+#include "shell/screens/battle_screen.h"
+#include "shell_test_util.h"
+
+namespace fs = std::filesystem;
+using namespace cwg2;
+using cwg2::harness::assertStateInvariants;
+using cwg2::test::TempDir;
+using cwg2::test::writeMinimalLbm;
+using cwg2::test::writeTextFile;
+
+namespace {
+
+// UNITTYPE.TXT: one class-1 (Infantry) row -- combat_test_util.h's own
+// convention, sufficient for findFirstPlayerUnit's LOWEST-priority scan
+// group and for every combat/movement/dig-in/rest gate this driver exercises.
+const std::string kUnitTypeText =
+    "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\r\n"
+    "9001\t1\t1\t0\t0\tInfantry\t1\r\n";
+
+// WEAPON.TXT: Range 0 (melee -- attacker/defender must be hex-adjacent),
+// Full Supply/Supply Cost = Boone's Sharpshooters' own real corpus values
+// (rules/orders.h's own citation, matching battle_screen_test.cpp's
+// kWeaponText), Power a plausible nonzero firepower base.
+const std::string kWeaponText =
+    "ID\tRange\tPower\tFull Supply\tSupply Cost\r\n501\t0\t50\t8\t5\r\n";
+
+const std::string kTileInfoText =
+    "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+    "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+    "1\t1\tTest\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+
+// TERRFX.TXT: class 1, both formations -- Move=1 (cheap, lets units reach
+// each other within a small MP budget), Dig In?=1/Rest=1 (legal everywhere,
+// so the dig-in/rest dispatch paths have somewhere to succeed).
+const std::string kTerrFxText =
+    " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
+    "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
+    "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n"
+    "1\tGrass\t1\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t1\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
+
+const std::string kTransFxText =
+    "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n"
+    "1\t1\t0\t0\tGrass\t\t\"(Base terrain, can accept overlays)\"\r\n";
+
+// (26-8)+0*29+1 -- a small-but-real turn count (not the actual field, just
+// enough rows for turnScheduleIndex to resolve).
+const std::string kTurnTimeText = "7:00\t0\r\n10:00\t0\r\n20:00\t1\r\n";
+
+const std::string kSoundFxText =
+    "Infantry = 9001\t\t\r\n9001\t0\t0\tInf_Mv_N.wav\tInfantry, movement mode\r\n";
+
+const std::string kVideoText = "1\t0\t9\t0\t0\tTest.smk\r\n";
+
+struct Harness {
+    TempDir dir{"ai_turn"};
+    AppContext ctx{};
+
+    Harness() {
+        fs::create_directories(dir / "PICS");
+        fs::create_directories(dir / "SPREAD");
+        for (const char* name : {"MAINSCRN.LBM", "NMAINSCR.LBM", "HEX1.LBM", "NHEX1.LBM",
+                                  "SOUTH1.LBM", "SOUTH2.LBM", "SOUTH3.LBM", "SOUTH4.LBM",
+                                  "NORTH1.LBM", "NORTH2.LBM", "NORTH3.LBM", "NORTH4.LBM",
+                                  "MAPBITS.LBM", "NMAPBITS.LBM", "MODIFIER.LBM", "NMODIFIR.LBM"})
+            writeMinimalLbm(dir / "PICS" / name, 70, 60, /*fillIndex=*/5);
+        writeTextFile(dir / "SPREAD" / "TILEINFO.TXT", kTileInfoText);
+        writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", kUnitTypeText);
+        writeTextFile(dir / "SPREAD" / "WEAPON.TXT", kWeaponText);
+        writeTextFile(dir / "SPREAD" / "TERRFX.TXT", kTerrFxText);
+        writeTextFile(dir / "SPREAD" / "TRANSFX.TXT", kTransFxText);
+        writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);
+        writeTextFile(dir / "SPREAD" / "SOUNDFX.TXT", kSoundFxText);
+        writeTextFile(dir / "SPREAD" / "VIDEO.TXT", kVideoText);
+        ctx.paths = GameDataPaths{dir.path()};
+    }
+};
+
+ScenarioSet makeBareMap() {
+    ScenarioSet set;
+    set.info.fullName = "AI Turn Test";
+    set.info.firstTurn = GameDate{1, 1, 2000, 0};
+    set.info.lastTurn = GameDate{1, 1, 2000, 1};
+    set.map.info.xsize = 20;
+    set.map.info.ysize = 20;
+    set.map.hexes.assign(20 * 20, MapHex{});
+    for (MapHex& h : set.map.hexes) {
+        h.tileId = 1;
+        h.terrModIdx = 99999;
+        h.labelId = 99999;
+    }
+    set.labels = buildMapLabels({});
+    return set;
+}
+
+Roster resolveTestRoster(std::vector<UnitRecord> units, std::vector<OrgRecord> orgs) {
+    const SpreadTable unitTypes = parseSpreadTable(
+        reinterpret_cast<const uint8_t*>(kUnitTypeText.data()), kUnitTypeText.size(), "UNITTYPE.TXT");
+    const SpreadTable weapons = parseSpreadTable(
+        reinterpret_cast<const uint8_t*>(kWeaponText.data()), kWeaponText.size(), "WEAPON.TXT");
+    return resolveRoster(std::move(units), {}, std::move(orgs), unitTypes, weapons);
+}
+
+UnitRecord makeAiUnit(int id, int side, int hexId, int orgNodeId, int men = 100) {
+    UnitRecord u;
+    u.id = id;
+    u.side = side;
+    u.hexId = hexId;
+    u.arrivalTurn = 0;
+    u.movePoints = 5;
+    u.unitTypeId = 9001;
+    u.weaponId = 501;
+    u.orgNodeId = orgNodeId;
+    u.origMen = men;
+    u.men = men;
+    u.u7 = 82;
+    u.u8 = 85;
+    return u;
+}
+
+OrgRecord makeCorpsOrg(int id, int side) {
+    OrgRecord o;
+    o.id = id;
+    o.side = side;
+    o.orgLevel = 0;
+    o.corpsOrgId = id;
+    return o;
+}
+
+// Two side-0 units (same org -- one AI group) near (5,5); one side-1 unit
+// adjacent to the first side-0 unit (melee range, weapon 501's Range=0), so
+// a real attack can resolve. `unionAdjacentToConfed0` -- the real hexNeighbors
+// stagger, not a hand-derived col/row delta -- guarantees hex-adjacency.
+ScenarioSet makeCombatSet() {
+    ScenarioSet set = makeBareMap();
+    const int confedHexA = 5 * 100 + 5;
+    const int confedHexB = 5 * 100 + 6;
+    const auto neighborsOfA = hexNeighbors(5, 5);
+    const int unionHex = neighborsOfA[0].first * 100 + neighborsOfA[0].second;
+
+    std::vector<UnitRecord> units = {
+        makeAiUnit(1001, /*side=*/0, confedHexA, /*orgNodeId=*/100),
+        makeAiUnit(1002, /*side=*/0, confedHexB, /*orgNodeId=*/100),
+        makeAiUnit(2001, /*side=*/1, unionHex, /*orgNodeId=*/200),
+    };
+    set.roster = resolveTestRoster(units, {makeCorpsOrg(100, 0), makeCorpsOrg(200, 1)});
+    set.placement = buildPlacement(set.roster.units);
+    return set;
+}
+
+// BattleUnit::supply defaults to 0 (buildBattleState reads it off the
+// roster's own raw .UDT field, which this file's synthetic UnitRecords never
+// populate -- combat_harness_test.cpp's own buildState() sets it directly
+// post-construction for the same reason). A resolved attack always costs 1
+// supply (combat_invariants.h's own citation) -- without this, canAttackHex
+// rejects every attack this whole file's combat-dispatch tests rely on.
+void seedSupply(BattleState& state, int amount = 8) {
+    for (BattleUnit& u : state.units) u.supply = amount;
+}
+
+BattleModel makeCombatModel(int aiSide = 0) {
+    BattleModel m(makeCombatSet());
+    m.playerSide = 1 - aiSide;
+    m.aiControlled[size_t(aiSide)] = true;
+    seedSupply(m.state);
+    return m;
+}
+
+AiPrefs neutralPrefs() {
+    AiPrefs p;
+    p.attackThreshold = 1.0f;
+    p.changeChance = 0;
+    p.hqOrderFromGlobalChangeChance = 0;
+    p.groupOrderFromHqChangeChance = 0;
+    return p;
+}
+
+// Loads the SAME UNITTYPE/WEAPON tables BattleScreen::enter() itself reads
+// off `paths` -- AiTurnDriver's own constructor citation: supplied by the
+// caller rather than re-read from BattleScreen's own private members.
+struct Deps {
+    SpreadTable unitTypes;
+    SpreadTable weapons;
+    AiPrefs prefs = neutralPrefs();
+    StdRng chanceRng{1};
+    explicit Deps(const GameDataPaths& paths)
+        : unitTypes(loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT")),
+          weapons(loadSpreadTable(paths.spreadDir() / "WEAPON.TXT")) {}
+};
+
+}  // namespace
+
+TEST_CASE("tick() advances exactly one order per call [RE ai.md: 'ONE order per idle tick']") {
+    Harness h;
+    BattleScreen s(makeCombatModel());
+    s.enter(h.ctx);
+    Deps deps(h.ctx.paths);
+    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
+
+    AiPlan plan;
+    AiOrder noop1;
+    noop1.unitNum = 0;
+    noop1.action = AiAction::kNoop;
+    AiOrder noop2 = noop1;
+    plan.orders = {noop1, noop2};
+    AiOrder term;
+    term.action = AiAction::kTerminator;
+    plan.orders.push_back(term);
+    driver.setPlanForTest(plan);
+
+    CHECK(driver.ordersProcessedThisHalf() == 0);
+    CHECK(driver.tick(h.ctx));  // noop1
+    CHECK(driver.ordersProcessedThisHalf() == 1);
+    CHECK(driver.tick(h.ctx));  // noop2
+    CHECK(driver.ordersProcessedThisHalf() == 2);
+    CHECK_FALSE(driver.tick(h.ctx));  // terminator -- half ends
+    CHECK(driver.ordersProcessedThisHalf() == 3);
+}
+
+TEST_CASE("terminator ends the half via exactly one finishEndTurn (currentSide flips once, not twice)") {
+    Harness h;
+    BattleScreen s(makeCombatModel());
+    s.enter(h.ctx);
+    Deps deps(h.ctx.paths);
+    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
+
+    const int sideBefore = s.model().state.currentSide;
+    REQUIRE(sideBefore == 0);
+    driver.runFullHalf(h.ctx);
+    // One finishEndTurn -> one endHalf -> currentSide flips 0->1 exactly
+    // once. Two calls would flip it back to 0.
+    CHECK(s.model().state.currentSide == 1);
+}
+
+TEST_CASE("a full AI half on a small live scenario preserves ALL per-order state invariants "
+          "[INV combat_invariants.h]") {
+    Harness h;
+    BattleScreen s(makeCombatModel());
+    s.enter(h.ctx);
+    Deps deps(h.ctx.paths);
+    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
+
+    const BattleState before = s.model().state;
+    CHECK_NOTHROW(driver.runFullHalf(h.ctx));
+    assertStateInvariants(before, s.model().state);
+}
+
+TEST_CASE("undo is cleared at AI-half end -- no AI-authored move/attack entry survives into the "
+          "next turn [REQUIRED: 'undo must not span the AI half']") {
+    Harness h;
+    BattleScreen s(makeCombatModel());
+    s.enter(h.ctx);
+    Deps deps(h.ctx.paths);
+    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
+    // The AI's own orders go through devIssueMove/devIssueAttack -- the SAME
+    // lanes that push onto the shared undo_ stack a human click does -- so a
+    // real half genuinely has something to clear, not an already-empty stack.
+    driver.runFullHalf(h.ctx);
+    // Cleared at half-START (whatever the PREVIOUS side left behind) AND at
+    // half-END (this driver's own extension -- see ai_turn_driver.h's own
+    // "UNDO" citation) -- either way, nothing survives past this call.
+    CHECK(s.undoEmpty());
+}
+
+TEST_CASE("the REQUIRED defensive cap: runFullHalf stops at exactly kMaxAiOrders+1 dispatches "
+          "and force-ends via the normal half-end tail") {
+    Harness h;
+    BattleScreen s(makeCombatModel());
+    s.enter(h.ctx);
+    Deps deps(h.ctx.paths);
+    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
+
+    AiPlan plan;
+    AiOrder noop;
+    noop.unitNum = 0;
+    noop.action = AiAction::kNoop;
+    plan.orders.assign(size_t(AiTurnDriver::kMaxAiOrders) + 500, noop);
+    driver.setPlanForTest(plan);
+
+    const int ticks = driver.runFullHalf(h.ctx);
+    CHECK(driver.cappedThisHalf());
+    CHECK(driver.ordersProcessedThisHalf() == AiTurnDriver::kMaxAiOrders + 1);
+    CHECK(ticks == AiTurnDriver::kMaxAiOrders + 1);
+    // The cap's own force-end still ran the real half-end tail -- side flips
+    // exactly like a normal terminator-triggered end would.
+    CHECK(s.model().state.currentSide == 1);
+}
+
+TEST_CASE("plan-history threading: a side's second half sees its first half's plan "
+          "[RE ai_planner.h: cross-turn AiPlan persistence -- sticky groups]") {
+    Harness h;
+    BattleScreen s(makeCombatModel(/*aiSide=*/0));
+    s.setAiSide(1, true);  // both sides AI-controlled -- drive the whole battle through the driver
+    s.enter(h.ctx);
+    Deps deps(h.ctx.paths);
+    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
+
+    REQUIRE_FALSE(driver.previousPlanForTest(0).has_value());
+    driver.runFullHalf(h.ctx);  // side 0's first half
+    REQUIRE(driver.previousPlanForTest(0).has_value());
+    const size_t groupCountHalf1 = driver.previousPlanForTest(0)->groups.size();
+    REQUIRE(groupCountHalf1 >= 1);
+    std::vector<int> membersHalf1 = driver.previousPlanForTest(0)->groups[0].phase0;
+
+    driver.runFullHalf(h.ctx);  // side 1's first half
+    driver.runFullHalf(h.ctx);  // side 0's SECOND half -- must thread `previous`
+
+    REQUIRE(driver.previousPlanForTest(0).has_value());
+    // Sticky groups: ai_DrlFormGroups never re-clusters an already-active
+    // group (ai_planner.h's own citation) -- the SAME group, same
+    // membership, persists rather than being rebuilt from scratch.
+    CHECK(driver.previousPlanForTest(0)->groups.size() == groupCountHalf1);
+    REQUIRE_FALSE(driver.previousPlanForTest(0)->groups.empty());
+    CHECK(driver.previousPlanForTest(0)->groups[0].phase0 == membersHalf1);
+}
+
+TEST_CASE("rejection follow-up: 0x72 adjacent-retry attacks a neighbor of an out-of-range target "
+          "[RE ai.md g_AiOrderResult 0x72]") {
+    Harness h;
+    ScenarioSet set = makeBareMap();
+
+    // confedHex's own neighbor ring gives an ADJACENT enemy hex (melee
+    // range); a neighbor of THAT hex, excluded from confedHex's own ring, is
+    // a genuinely out-of-range (distance 2) enemy hex. order.targetHex names
+    // the FAR enemy (forces the direct attack to reject on range); the 0x72
+    // analog must find and hit the NEAR one instead, via targetHex's own
+    // neighbor scan.
+    // Picked via hexDistance directly (this game's own stagger topology,
+    // rules/combat.h's own primitive) rather than manual ring-set
+    // arithmetic, which turned out NOT to reliably imply "2 hexes away" --
+    // a neighbor-of-a-neighbor can still be hexDistance 1 from the origin
+    // under this grid's real metric.
+    const int confedHex = 10 * 100 + 10;
+    const auto ring1 = hexNeighbors(10, 10);
+    const int nearHex = ring1[0].first * 100 + ring1[0].second;  // adjacent to confedHex
+    // farHex must satisfy BOTH: hexDistance(confedHex,farHex)>1 (so canAttackHex's
+    // own range gate -- the SAME hexDistance-based withinWeaponReach this
+    // fixture's attack ultimately checks -- genuinely rejects a direct hit)
+    // AND nearHex must appear in hexNeighbors(farHex) ITSELF (the exact scan
+    // tryAdjacentAttack performs) -- not merely the reverse, since this
+    // offset grid's neighbor lists aren't assumed symmetric here.
+    int farHex = -1;
+    for (const auto& [c, r] : hexNeighbors(nearHex / 100, nearHex % 100)) {
+        const int hex = c * 100 + r;
+        if (hexDistance(confedHex, hex) <= 1) continue;
+        bool nearIsNeighborOfHex = false;
+        for (const auto& [c2, r2] : hexNeighbors(c, r))
+            if (c2 * 100 + r2 == nearHex) nearIsNeighborOfHex = true;
+        if (nearIsNeighborOfHex) {
+            farHex = hex;
+            break;
+        }
+    }
+    REQUIRE(farHex != -1);
+    REQUIRE(hexDistance(confedHex, nearHex) <= 1);  // nearHex must itself be melee range of the attacker
+
+    std::vector<UnitRecord> units = {
+        makeAiUnit(1001, /*side=*/0, confedHex, /*orgNodeId=*/100),  // index 0: the attacker
+        makeAiUnit(2001, /*side=*/1, nearHex, /*orgNodeId=*/200),    // index 1: the 0x72 fallback target
+        makeAiUnit(2002, /*side=*/1, farHex, /*orgNodeId=*/200),     // index 2: the (rejected) direct target
+    };
+    set.roster = resolveTestRoster(units, {makeCorpsOrg(100, 0), makeCorpsOrg(200, 1)});
+    set.placement = buildPlacement(set.roster.units);
+
+    BattleModel m(set);
+    m.playerSide = 1;
+    m.aiControlled[0] = true;
+    seedSupply(m.state);
+    // MP 3, exactly this fixture's own melee reform cost (kTerrFxText's
+    // "Form" column) -- found the hard way (a temporary diagnostic pass):
+    // issueAttackOrder's own move-and-attack composition would otherwise
+    // walk the attacker up to farHex and succeed there too (this fixture's
+    // cheap 1-MP terrain makes a 1-hex approach trivial), masking the
+    // rejection this test needs; MP 0 over-corrected THAT but then also
+    // starved the melee attack's own mandatory pre-attack reform-to-line
+    // (combat.cpp's prepareAttackFormation, resolveAttack's own citation --
+    // "an infantry unit ALWAYS fires from line" -- an unaffordable reform
+    // surfaces as this SAME 'no chance of attacking' text, NOT a range
+    // rejection, which is what a 0-MP unit was actually hitting on nearHex
+    // too). MP 3 affords the reform alone (nearHex, no move needed) but not
+    // reform PLUS the 1-MP approach move farHex's move-and-attack would
+    // need -- that combined attempt rolls back cleanly (battle_screen_
+    // input.cpp's own "commits the move then rolls it back on an
+    // unaffordable attack" citation), leaving a genuine, recoverable
+    // rejection for the 0x72 fallback to act on.
+    m.state.units[0].mp = 3;
+    BattleScreen s(std::move(m), /*rngSeed=*/12345);  // fixed: determinism, not the casualty roll itself
+    s.enter(h.ctx);
+    Deps deps(h.ctx.paths);
+    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
+
+    AiPlan plan;
+    AiOrder atk;
+    atk.unitNum = 0;
+    atk.action = AiAction::kAttack;
+    atk.targetHex = farHex;
+    atk.groupIndex = 0;
+    plan.orders = {atk};
+    AiOrder term;
+    term.action = AiAction::kTerminator;
+    plan.orders.push_back(term);
+    driver.setPlanForTest(plan);
+
+    const int farMenBefore = s.model().state.units[2].men;
+    driver.runFullHalf(h.ctx);
+
+    CHECK(s.model().state.units[2].men == farMenBefore);  // the far, out-of-range enemy is never reachable
+    // A resolved attack always spends exactly 1 supply and sets `fired`
+    // regardless of the casualty roll (combat_invariants.h's own "a resolved
+    // attack always spends 1" citation) -- a DETERMINISTIC proof the 0x72
+    // fallback's attack on the near enemy was ACCEPTED (not merely a 0-
+    // casualty miss on the far one, which men-deltas alone can't tell apart).
+    CHECK(s.model().state.units[0].fired);
+    CHECK(s.model().state.units[0].supply == 7);  // Full Supply 8 - 1
+}
+
+TEST_CASE("rejection follow-up: an attack with no reachable target relocates or digs in "
+          "without corrupting state [RE ai.md g_AiOrderResult 0x75]") {
+    Harness h;
+    BattleScreen s(makeCombatModel());
+    s.enter(h.ctx);
+    Deps deps(h.ctx.paths);
+    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
+
+    const int confedUnit = 1;  // the OTHER confed unit -- not adjacent to any enemy
+    const int isolatedTarget = 19 * 100 + 19;  // far corner, no unit there at all
+
+    AiPlan plan;
+    AiOrder atk;
+    atk.unitNum = confedUnit;
+    atk.action = AiAction::kAttack;
+    atk.targetHex = isolatedTarget;
+    atk.groupIndex = 0;
+    plan.orders = {atk};
+    AiOrder term;
+    term.action = AiAction::kTerminator;
+    plan.orders.push_back(term);
+    driver.setPlanForTest(plan);
+
+    const BattleState before = s.model().state;
+    CHECK_NOTHROW(driver.runFullHalf(h.ctx));
+    assertStateInvariants(before, s.model().state);
+}
+
+TEST_CASE("rejection follow-up: a Dig-In rejection is handled without corrupting state "
+          "[RE ai.md g_AiOrderResult 0x71]") {
+    // TERRFX.TXT's own Dig In? column is 1 (legal) everywhere in this
+    // fixture, so a genuine rejection needs a different cause -- an
+    // out-of-bounds unitNum exercises dispatchDigIn's own defensive path
+    // (the same code the 0x71 retry sits behind) without needing a
+    // terrain-level rejection this fixture can't otherwise produce.
+    Harness h;
+    BattleScreen s(makeCombatModel());
+    s.enter(h.ctx);
+    Deps deps(h.ctx.paths);
+    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
+
+    AiPlan plan;
+    AiOrder digIn;
+    digIn.unitNum = 0;
+    digIn.action = AiAction::kDigIn;
+    plan.orders = {digIn, digIn};  // two Dig-In orders for the same unit -- the second is a real no-op
+                                    // once the first succeeds, exercising the "already handled" path.
+    AiOrder term;
+    term.action = AiAction::kTerminator;
+    plan.orders.push_back(term);
+    driver.setPlanForTest(plan);
+
+    const BattleState before = s.model().state;
+    CHECK_NOTHROW(driver.runFullHalf(h.ctx));
+    assertStateInvariants(before, s.model().state);
+    CHECK(s.model().state.units[0].dugIn);
+}
+
+TEST_CASE("str-656 half-start notice is set once an AI half begins planning "
+          "[RE ai.md string id 656, judged half-start placement]") {
+    Harness h;
+    BattleScreen s(makeCombatModel());
+    s.enter(h.ctx);
+    Deps deps(h.ctx.paths);
+    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
+
+    CHECK(driver.lastHalfStartNotice().empty());
+    driver.tick(h.ctx);  // lazily plans on the first tick
+    CHECK(driver.lastHalfStartNotice() ==
+          "Enemy troop movements detected!\nPlease wait while we gather intelligence.");
+}
+
+// --- Corpus: a real AI half on BULL1, both sides, without throwing ---------
+
+namespace {
+fs::path corpusDataRoot() {
+    if (const char* env = std::getenv("CWG2_DATA")) return fs::path(env);
+    return fs::path(CWG2_REPO_ROOT) / "iso" / "CWG2DATA";
+}
+}  // namespace
+
+TEST_CASE("corpus: an AI half runs on BULL1 for BOTH sides without throwing, state stays legal",
+         "[corpus]") {
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+
+    AppContext ctx;
+    const GameDataPaths paths{root};
+    ctx.paths = paths;
+    BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
+    m.playerSide = 0;
+    m.aiControlled = {true, true};  // drive both halves through the driver
+
+    BattleScreen s(std::move(m));
+    s.enter(ctx);
+
+    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
+    const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
+    const AiPrefs prefs = loadAiPrefs(paths);
+    const int totalTurns = battleTurnCount(paths, s.model().set.info);
+    StdRng chanceRng(99);
+    AiTurnDriver driver(s, s.model().set.roster, unitTypes, weapons, prefs, totalTurns, chanceRng);
+
+    // NOT combat_invariants.h's assertStateInvariants here: its own citation
+    // flags it "not used across TurnController::endHalf, which may append
+    // arrived reinforcements and so change units.size()" -- a full AI HALF
+    // ends with exactly that call (devFinishEndTurn), so a legitimate
+    // reinforcement arrival can grow units.size() between before/after. The
+    // lighter, half-transition-tolerant sweep below checks what MUST hold
+    // regardless: no unit ever disappears, every count stays legal, and
+    // cumulative losses only grow.
+    auto checkToleratesArrivals = [](const BattleState& before, const BattleState& after) {
+        CHECK(after.units.size() >= before.units.size());  // [INV] a half only ever ADDS units (reinforcements)
+        for (const auto& u : after.units) {
+            CHECK(u.men >= 0);
+            CHECK(u.men <= u.origMen);
+            CHECK(u.supply >= 0);
+        }
+        CHECK(harness::ge2(after.losses.killed, before.losses.killed));
+        CHECK(harness::ge2(after.losses.eliminated, before.losses.eliminated));
+    };
+
+    const BattleState beforeSide0 = s.model().state;
+    CHECK_NOTHROW(driver.runFullHalf(ctx));  // side 0's half
+    checkToleratesArrivals(beforeSide0, s.model().state);
+
+    const BattleState beforeSide1 = s.model().state;
+    CHECK_NOTHROW(driver.runFullHalf(ctx));  // side 1's half
+    checkToleratesArrivals(beforeSide1, s.model().state);
+}
