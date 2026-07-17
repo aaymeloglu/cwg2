@@ -402,6 +402,22 @@ NEXT task that touches the named file; none blocks a PR on its own.
    audit still finds them; two at ~:451/:457 lack attached citations).
    Standardize to the header's stated one-format convention
    (ai_planner.h:33) on next touch of the file.
+8. `shell/screens/ai_turn_driver.cpp` — the bounds-check idiom
+   `if (idx < 0 || size_t(idx) >= state.units.size()) return...` appears
+   6× in-file (~:21/:143/:223/:260/:281/:306, Task 14). Fold on next touch
+   (likely Task 15): a `liveUnit(const BattleState&, int) -> const
+   BattleUnit*` free function (nullptr on out-of-range). Related to but
+   distinct from item 6's roster-join.
+9. `shell/screens/battle_screen.h`'s dev/test seam region is ~260 lines /
+   ~40 methods after Task 14 (+~100 this task; still coherently grouped +
+   bannered). TRIGGER: Task 16's fidelity pass extracts a
+   `BattleScreenTestApi` (or equivalent) consolidation — do not let it ride
+   past the Stage 7 PR unexamined. Task 15 adds to this region; keep its
+   additions inside the existing banners.
+10. Test helpers `runFullHalfSimulatingHuman`/`dismissEnterModal`
+   (ai_turn_test.cpp:223/:235, single-copy today): Task 15's end-to-end
+   test needs the same human-simulation loop — HOIST to shell_test_util.h
+   as part of Task 15 (preempt the 3rd-copy rule, don't fold reactively).
 
 ## Backlog interactions (do not silently absorb)
 
