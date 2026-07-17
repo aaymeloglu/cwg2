@@ -211,12 +211,45 @@ struct Deps {
           weapons(loadSpreadTable(paths.spreadDir() / "WEAPON.TXT")) {}
 };
 
+// enter() always opens the turn-1 handover modal (battle_screen.cpp's own
+// beginHalfModalSequence, called unconditionally regardless of who's AI).
+// AiTurnDriver's OWN dismissIncomingHandoverModal() only ever runs from
+// INSIDE planHalf(), so a test that injects a plan directly via
+// setPlanForTest() (bypassing planHalf() entirely) must dismiss this ONE
+// pre-existing modal itself first, exactly the way battle_screen_test.cpp's
+// own tests already do -- otherwise tick()'s own mid-half pause check (this
+// header's own "MODALS (FIX ROUND)" citation) finds it still open and
+// refuses to dispatch anything.
+void dismissEnterModal(BattleScreen& s, AppContext& ctx) {
+    if (s.turnModalOpen()) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+}
+
+// Runs tick() until the half ends, simulating a human who promptly clicks
+// OK on every modal that opens along the way -- str-656 at half start, or a
+// genuine attack-result modal mid-half (ai_turn_driver.h's own "MODALS (FIX
+// ROUND)" citation: the driver itself never auto-dismisses either of those
+// anymore; only the ONE incoming-handover modal is auto-answered, silently,
+// inside planHalf()). This loop lives entirely in the TEST -- it is
+// explicitly playing the human's own role, not a hidden drain the driver
+// performs on its own behalf.
+int runFullHalfSimulatingHuman(AiTurnDriver& driver, BattleScreen& s, AppContext& ctx) {
+    int ticks = 0;
+    bool more = true;
+    while (more) {
+        more = driver.tick(ctx);
+        ++ticks;
+        if (more && s.turnModalOpen()) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    }
+    return ticks;
+}
+
 }  // namespace
 
 TEST_CASE("tick() advances exactly one order per call [RE ai.md: 'ONE order per idle tick']") {
     Harness h;
     BattleScreen s(makeCombatModel());
     s.enter(h.ctx);
+    dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
     Deps deps(h.ctx.paths);
     AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
 
@@ -249,7 +282,8 @@ TEST_CASE("terminator ends the half via exactly one finishEndTurn (currentSide f
 
     const int sideBefore = s.model().state.currentSide;
     REQUIRE(sideBefore == 0);
-    driver.runFullHalf(h.ctx);
+    runFullHalfSimulatingHuman(driver, s, h.ctx);  // real planAiTurn -- str-656 (+ possibly an
+                                                    // attack modal) genuinely pauses tick() now
     // One finishEndTurn -> one endHalf -> currentSide flips 0->1 exactly
     // once. Two calls would flip it back to 0.
     CHECK(s.model().state.currentSide == 1);
@@ -264,7 +298,7 @@ TEST_CASE("a full AI half on a small live scenario preserves ALL per-order state
     AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
 
     const BattleState before = s.model().state;
-    CHECK_NOTHROW(driver.runFullHalf(h.ctx));
+    CHECK_NOTHROW(runFullHalfSimulatingHuman(driver, s, h.ctx));
     assertStateInvariants(before, s.model().state);
 }
 
@@ -278,7 +312,7 @@ TEST_CASE("undo is cleared at AI-half end -- no AI-authored move/attack entry su
     // The AI's own orders go through devIssueMove/devIssueAttack -- the SAME
     // lanes that push onto the shared undo_ stack a human click does -- so a
     // real half genuinely has something to clear, not an already-empty stack.
-    driver.runFullHalf(h.ctx);
+    runFullHalfSimulatingHuman(driver, s, h.ctx);
     // Cleared at half-START (whatever the PREVIOUS side left behind) AND at
     // half-END (this driver's own extension -- see ai_turn_driver.h's own
     // "UNDO" citation) -- either way, nothing survives past this call.
@@ -290,6 +324,7 @@ TEST_CASE("the REQUIRED defensive cap: runFullHalf stops at exactly kMaxAiOrders
     Harness h;
     BattleScreen s(makeCombatModel());
     s.enter(h.ctx);
+    dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
     Deps deps(h.ctx.paths);
     AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
 
@@ -319,14 +354,14 @@ TEST_CASE("plan-history threading: a side's second half sees its first half's pl
     AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
 
     REQUIRE_FALSE(driver.previousPlanForTest(0).has_value());
-    driver.runFullHalf(h.ctx);  // side 0's first half
+    runFullHalfSimulatingHuman(driver, s, h.ctx);  // side 0's first half
     REQUIRE(driver.previousPlanForTest(0).has_value());
     const size_t groupCountHalf1 = driver.previousPlanForTest(0)->groups.size();
     REQUIRE(groupCountHalf1 >= 1);
     std::vector<int> membersHalf1 = driver.previousPlanForTest(0)->groups[0].phase0;
 
-    driver.runFullHalf(h.ctx);  // side 1's first half
-    driver.runFullHalf(h.ctx);  // side 0's SECOND half -- must thread `previous`
+    runFullHalfSimulatingHuman(driver, s, h.ctx);  // side 1's first half
+    runFullHalfSimulatingHuman(driver, s, h.ctx);  // side 0's SECOND half -- must thread `previous`
 
     REQUIRE(driver.previousPlanForTest(0).has_value());
     // Sticky groups: ai_DrlFormGroups never re-clusters an already-active
@@ -409,6 +444,7 @@ TEST_CASE("rejection follow-up: 0x72 adjacent-retry attacks a neighbor of an out
     m.state.units[0].mp = 3;
     BattleScreen s(std::move(m), /*rngSeed=*/12345);  // fixed: determinism, not the casualty roll itself
     s.enter(h.ctx);
+    dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
     Deps deps(h.ctx.paths);
     AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
 
@@ -425,7 +461,10 @@ TEST_CASE("rejection follow-up: 0x72 adjacent-retry attacks a neighbor of an out
     driver.setPlanForTest(plan);
 
     const int farMenBefore = s.model().state.units[2].men;
-    driver.runFullHalf(h.ctx);
+    // The attack's own result modal genuinely pauses tick() now (this
+    // fixture's own attack does open one, win or lose) -- simulate the
+    // human clicking through it so the terminator can still run.
+    runFullHalfSimulatingHuman(driver, s, h.ctx);
 
     CHECK(s.model().state.units[2].men == farMenBefore);  // the far, out-of-range enemy is never reachable
     // A resolved attack always spends exactly 1 supply and sets `fired`
@@ -442,6 +481,7 @@ TEST_CASE("rejection follow-up: an attack with no reachable target relocates or 
     Harness h;
     BattleScreen s(makeCombatModel());
     s.enter(h.ctx);
+    dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
     Deps deps(h.ctx.paths);
     AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
 
@@ -460,6 +500,9 @@ TEST_CASE("rejection follow-up: an attack with no reachable target relocates or 
     plan.orders.push_back(term);
     driver.setPlanForTest(plan);
 
+    // No attack modal expected: isolatedTarget holds no enemy, so
+    // dispatchMoveOrAttack's own hexHasLiveEnemy gate takes the MOVE branch
+    // (devIssueMove, never devIssueAttack) -- plain runFullHalf is safe.
     const BattleState before = s.model().state;
     CHECK_NOTHROW(driver.runFullHalf(h.ctx));
     assertStateInvariants(before, s.model().state);
@@ -475,6 +518,7 @@ TEST_CASE("rejection follow-up: a Dig-In rejection is handled without corrupting
     Harness h;
     BattleScreen s(makeCombatModel());
     s.enter(h.ctx);
+    dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
     Deps deps(h.ctx.paths);
     AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
 
@@ -559,11 +603,14 @@ TEST_CASE("corpus: an AI half runs on BULL1 for BOTH sides without throwing, sta
         CHECK(harness::ge2(after.losses.eliminated, before.losses.eliminated));
     };
 
+    // Real planAiTurn on a real scenario -- genuine attack modals are
+    // expected, so this drives the simulated-human loop, not plain
+    // runFullHalf (which would hang the instant one opens).
     const BattleState beforeSide0 = s.model().state;
-    CHECK_NOTHROW(driver.runFullHalf(ctx));  // side 0's half
+    CHECK_NOTHROW(runFullHalfSimulatingHuman(driver, s, ctx));  // side 0's half
     checkToleratesArrivals(beforeSide0, s.model().state);
 
     const BattleState beforeSide1 = s.model().state;
-    CHECK_NOTHROW(driver.runFullHalf(ctx));  // side 1's half
+    CHECK_NOTHROW(runFullHalfSimulatingHuman(driver, s, ctx));  // side 1's half
     checkToleratesArrivals(beforeSide1, s.model().state);
 }

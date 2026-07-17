@@ -28,6 +28,18 @@ bool hexHasLiveEnemy(const BattleState& state, int hexId, int mySide) {
 }  // namespace
 
 bool AiTurnDriver::tick(AppContext& ctx) {
+    // Mid-half pause: an attack-result modal (retreat notice/leader-death
+    // confirm/casualty table) is a REAL blocking window even during the AI's
+    // own turn (gameplay.md's live capture: "every casualty report is a
+    // modal the human must click through mid-enemy-turn"; FUN_00483e50's own
+    // audience-class dispatch confirms classes 1/2 force a real window while
+    // g_AiAutoPlay is set) -- this header's own "MODALS (FIX ROUND)" section.
+    // Only checked once a half is actually IN PROGRESS (currentPlan_ set,
+    // not yet ended): planHalf() below handles the OTHER, silently-answered
+    // modal (the incoming handover) on its own terms, before this check ever
+    // needs to apply.
+    if (currentPlan_ && !halfEnded_ && screen_.turnModalOpen()) return true;
+
     if (!currentPlan_ || halfEnded_) {
         halfEnded_ = false;
         currentPlan_.reset();
@@ -35,6 +47,10 @@ bool AiTurnDriver::tick(AppContext& ctx) {
         ordersProcessed_ = 0;
         capped_ = false;
         planHalf(ctx);
+        // planHalf() just queued str-656 as a real modal (after silently
+        // clearing the incoming handover) -- pause until the human dismisses
+        // THAT one too, same as any other genuine modal.
+        if (screen_.turnModalOpen()) return true;
     }
 
     if (orderIndex_ >= currentPlan_->orders.size()) {
@@ -72,17 +88,23 @@ int AiTurnDriver::runFullHalf(AppContext& ctx) {
 }
 
 void AiTurnDriver::planHalf(AppContext& ctx) {
-    // AI halves never block on modals (ai.md's own verdict) -- dismiss
-    // whatever handover/arrival modal the transition INTO this half just
-    // opened before doing anything else.
-    drainModals(ctx);
+    // The handover/arrival modal the PRECEDING transition just opened for
+    // this side is SILENTLY auto-answered (gameplay.md's own live capture:
+    // "NO 'Union Commander: Prepare to issue orders.' modal appears in AI
+    // mode") -- this header's own "MODALS (FIX ROUND)" section. This is the
+    // ONLY call site for this dismissal; attack-result modals mid-half do
+    // NOT get this treatment (tick()'s own pause check handles those).
+    dismissIncomingHandoverModal(ctx);
     // "Undo must not span the AI half" -- cleared at half-START (see this
     // header's own "UNDO" citation for the half-END clear too).
     screen_.devClearUndo();
 
-    // str-656, judged half-start placement -- see this header's own citation.
+    // str-656: a REAL modal now (fix round, spec §M3) -- queued AFTER the
+    // handover dismissal above, so it's the only thing open when this
+    // returns. See this header's own "str-656 (FIX ROUND)" citation.
     halfStartNotice_ =
         "Enemy troop movements detected!\nPlease wait while we gather intelligence.";
+    screen_.devQueueNotice(halfStartNotice_);
 
     const BattleState& state = screen_.model().state;
     const int side = state.currentSide;
@@ -156,7 +178,19 @@ void AiTurnDriver::dispatchOrder(AppContext& ctx, const AiOrder& order) {
             return;
         }
         default:
-            return;  // unrecognized action code -- never invents behavior
+            // Reachable only if a future pass opens the escalations that
+            // produce order 9/10/0xe and starts emitting bare 6/7/9 action
+            // codes (ai_planner.cpp's own citation: today's assignGroupOrders
+            // /assignDefensiveGroupOrder reduced scope never does) -- those
+            // would need the full ai_DrlRedirectOrder type-keyed tree this
+            // driver deliberately doesn't port (this file's own "DISPATCH
+            // MAP" citation). Loud, not silent, so that gap surfaces instead
+            // of quietly dropping orders (cap-hit diagnostic's own pattern).
+            std::cerr << "AiTurnDriver: unrecognized order action 0x" << std::hex << order.action
+                      << std::dec << " for unit " << order.unitNum
+                      << " -- dropped (planner never emits 6/7/9/10 today; port the redirect tree"
+                         " if this fires) [RE ai.md]\n";
+            return;
     }
 }
 
@@ -193,8 +227,19 @@ void AiTurnDriver::dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, i
     if (!screen_.aiSelectUnit(unitIdx)) return;
 
     if (hexHasLiveEnemy(state, targetHex, unit.side)) {
+        // No auto-dismiss here (fix round -- this header's own "MODALS (FIX
+        // ROUND)" citation): whatever presentAttackResult just opened
+        // (result table, or the plain rejection modal) is a genuine
+        // attack-result modal and stays open; tick()'s own pause check
+        // stops the driver from doing anything further until the human
+        // dismisses it. If it WAS a rejection (r.ok false), the fallback
+        // attempts below still run in this SAME tick (ai.md's own follow-up
+        // semantics are inline retries within one executor pass, not
+        // separate ticks) -- each one's own presentAttackResult call simply
+        // REPLACES whatever modal the previous attempt queued (openNextModal
+        // always overwrites turnModal_), so only the LAST attempt's outcome
+        // is what the human actually sees and must dismiss.
         const AttackResult r = screen_.devIssueAttack(ctx, targetHex / 100, targetHex % 100);
-        drainModals(ctx);
         if (r.ok) return;
         if (tryAdjacentAttack(ctx, unitIdx, targetHex)) return;
         if (tryRelocate(ctx, unitIdx)) return;
@@ -221,8 +266,10 @@ bool AiTurnDriver::tryAdjacentAttack(AppContext& ctx, int unitIdx, int targetHex
         if (hex == targetHex) continue;
         if (!hexHasLiveEnemy(state, hex, side)) continue;
         if (!screen_.aiSelectUnit(unitIdx)) continue;
+        // No auto-dismiss here either -- see dispatchMoveOrAttack's own
+        // citation just above; this attempt's own modal (or its overwrite of
+        // a prior failed attempt's modal) is left for the human.
         const AttackResult r = screen_.devIssueAttack(ctx, nc, nr);
-        drainModals(ctx);
         if (r.ok) return true;
     }
     return false;
@@ -296,12 +343,15 @@ std::optional<int> AiTurnDriver::closestReachableHexToward(int targetHex) const 
     return best >= 0 ? std::optional<int>(best) : std::nullopt;
 }
 
-void AiTurnDriver::drainModals(AppContext& ctx) {
-    // Bounded, not unbounded: a real modal sequence here is at most a
-    // handful of entries (beginHalfModalSequence's own "up to 3" / a single
-    // attack's up to 4, battle_screen.h's own citations) -- this guard exists
-    // so a genuinely stuck widget can never hang the driver, not because a
-    // longer sequence is expected.
+void AiTurnDriver::dismissIncomingHandoverModal(AppContext& ctx) {
+    // ONLY the incoming half-transition modal (fix round -- this header's
+    // own "MODALS (FIX ROUND)" citation: gameplay.md's live capture pins
+    // this ONE modal as silently auto-answered when the incoming side is
+    // AI-controlled, unlike attack-result modals mid-half). Bounded, not
+    // unbounded: a real transition sequence here is at most 3 entries
+    // (beginHalfModalSequence's own "up to 3", battle_screen.h's own
+    // citation) -- this guard exists so a genuinely stuck widget can never
+    // hang the driver, not because a longer sequence is expected.
     int guard = 0;
     while (screen_.turnModalOpen() && guard++ < 32) {
         screen_.handleEvent(ctx, UiEvent::key(UiKey::Enter));

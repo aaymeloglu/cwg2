@@ -320,6 +320,21 @@ public:
     // finishEndTurn() already implements -- the Dawn/Dusk/Night ambience cue
     // (Stage 7 Task 10) lives there too, so this preserves it for free.
     void devFinishEndTurn(AppContext& ctx) { finishEndTurn(ctx); }
+    // Opens `message` as a real, single, wood-styled NoticeBox -- the SAME
+    // turnModal_/modalQueue_/openNextModal() widget/drain machinery
+    // beginHalfModalSequence and presentAttackResult already use, reused here
+    // rather than a parallel notice mechanism. AiTurnDriver's own str-656
+    // seam (AI-half-start review fix round): must only be called when NO
+    // modal is currently open (turnModalOpen()==false) -- the caller's job,
+    // same precondition every other modal-opening call site here already
+    // observes. Reuses kAttackResult's own post-dismiss tail ("do nothing
+    // further" -- no re-select/re-center), which is exactly right for a
+    // notice that isn't itself a half-transition.
+    void devQueueNotice(const std::string& message) {
+        modalQueue_.push_back(message);
+        modalQueuePurpose_ = ModalQueuePurpose::kAttackResult;
+        openNextModal();
+    }
 
 private:
     // Index into model_.set.roster.units (a ROSTER index, NOT a

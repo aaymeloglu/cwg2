@@ -122,43 +122,70 @@ namespace cwg2 {
 // real behavioral gap the literal "at half-start" placement alone doesn't
 // close. Cited here rather than silently added.
 //
-// ================================ MODALS ================================
-// `drainModals` auto-dismisses any open `turnModal_` by replaying the SAME
-// Enter-key dismiss path a human OK-click reaches (`handleEvent`, NoticeBox's
-// own "Enter/Space/Escape all dismiss" contract) -- called at AI-half start
-// (the handover/arrival modal the PRECEDING finishEndTurn's transition just
-// opened) and after every attack (presentAttackResult's own retreat-notice/
-// leader-replacement/result-table sequence). This is the least-divergent
-// port of ai.md's "AI halves never block... silently auto-answered" verdict:
-// it reuses the EXISTING human dismiss lane rather than inventing a bypass,
-// and (unlike a hypothetical "never open the modal at all") still runs
-// presentAttackResult's own clip/sound side effects before the dismiss.
+// ================================ MODALS (FIX ROUND) ================================
+// CORRECTED from this file's own first pass, which auto-dismissed every
+// modal uniformly. Re-derived directly from `FUN_00483e50`'s own decompiled
+// body (`re/export/decomp/00483e50_FUN_00483e50.c`) plus gameplay.md's live
+// AI-session capture (lines ~243-251) -- the two sources agree, and the
+// capture is unambiguous:
+//   - "after OK the UNION (AI) half plays out visibly... every casualty
+//     report is a modal the human must click through mid-enemy-turn."
+//   - "NO 'Union Commander: Prepare to issue orders.' modal appears in AI
+//     mode."
+// `FUN_00483e50`'s own audience-class (`param_2`) dispatch confirms WHY both
+// halves of that observation hold simultaneously: tracing its nested
+// is_ai_game_type/g_AiAutoPlay/param_2 chain by hand shows classes 1 and 2
+// force a REAL window even while `g_AiAutoPlay` (the CURRENT side's own
+// autoplay flag) is set, while classes 0 and 3 auto-answer silently in that
+// same state -- it is NOT a blanket "AI turn = always silent" gate, it's
+// PER-MESSAGE. Two distinct policies follow, both implemented below:
+//   - **Attack-result modals (mid-half, class 1/2 territory: retreat notice,
+//     leader-death confirm, the casualty-report table, combat.md's own
+//     citations)**: genuinely BLOCK. `dispatchMoveOrAttack`/
+//     `tryAdjacentAttack` no longer auto-dismiss anything they open --
+//     `tick()` itself pauses (a pure no-op return) whenever a modal is open
+//     mid-half, and only resumes once the human has dismissed it through the
+//     ordinary `handleEvent` path (exactly the capture's own "the human must
+//     click through mid-enemy-turn").
+//   - **The half-transition handover/arrival modal (class 0/3 territory)**:
+//     stays SILENTLY auto-answered when the INCOMING side is AI-controlled --
+//     `dismissIncomingHandoverModal()` (this file's own renamed, narrowed
+//     `drainModals`) still replays the Enter-key dismiss path, but its ONLY
+//     call site is the top of `planHalf()`, clearing whatever the PRECEDING
+//     transition (`finishEndTurn`'s `beginHalfModalSequence`, or `enter()`'s
+//     own turn-1 opener) just queued for THIS side -- never called after an
+//     attack. This matches the capture's own "NO ... modal appears in AI
+//     mode" finding exactly; it is NOT the same policy as attack-result
+//     modals, and should not be unified with them.
 //
 // ================================ CAP ================================
 // `kMaxAiOrders` (MAX_AI_ORDERS, ai.md 0x1450) bounds total order DISPATCHES
-// (ticks) in ONE half -- REQUIRED per ai.md's own Task 14 flag ("termination
-// [of the executor's own re-queue tree] rests on the supply gate ALONE...
-// with one unexamined potential gap [cavalry formation flips via combat]...
-// a defensive queue-size cap in the port's own driver loop is REQUIRED, not
-// merely cheap insurance"). Hitting it force-ends the half (same bulk-
-// resupply + finishEndTurn tail as a normal terminator) and prints a stderr
-// note; `cappedThisHalf()` is the test seam.
+// (ticks that actually consume an order, not modal-pause ticks) in ONE half
+// -- REQUIRED per ai.md's own Task 14 flag ("termination [of the executor's
+// own re-queue tree] rests on the supply gate ALONE... with one unexamined
+// potential gap [cavalry formation flips via combat]... a defensive
+// queue-size cap in the port's own driver loop is REQUIRED, not merely
+// cheap insurance"). Hitting it force-ends the half (same bulk-resupply +
+// finishEndTurn tail as a normal terminator) and prints a stderr note;
+// `cappedThisHalf()` is the test seam. `dispatchOrder`'s own unrecognized-
+// action default is loud the same way (stderr, not a silent no-op) -- see
+// its own citation.
 //
-// ================================ str-656 ================================
+// ================================ str-656 (FIX ROUND) ================================
 // "Enemy troop movements detected! Please wait while we gather
-// intelligence." (STRINGTABLE id 656, re/export-resources/string_42.txt) --
-// ai.md's own "bounded dead end": the string is confirmed loaded at startup
-// into the resource-string cache, but no runtime CONSUMER call site was
-// found this pass, so its exact original trigger is unresolved; ai.md's own
-// verdict is "the port's placement at half-start is a judged call, cite it."
-// This driver surfaces it as `lastHalfStartNotice()`, a plain test-observable
-// string set at the top of `planHalf` -- NOT a real NoticeBox widget: the
-// message carries no state-changing effect and would be opened-then-
-// immediately-auto-dismissed every single AI half with no human ever seeing
-// it (drainModals already handles every modal that genuinely needs the
-// dismiss machinery), so plumbing a new generic-message seam onto
-// BattleScreen's public surface for this one flavor-text line would be scope
-// creep for zero observable gameplay difference. JUDGED, cited.
+// intelligence." (STRINGTABLE id 656, re/export-resources/string_42.txt).
+// Now queued as a REAL `NoticeBox` (`BattleScreen::devQueueNotice`, the SAME
+// widget/queue/drain machinery every other modal here uses) at the top of
+// every AI half, right after `dismissIncomingHandoverModal` clears whatever
+// the incoming transition opened -- per the coordinator's own shipped-modal
+// requirement (spec §M3). `lastHalfStartNotice()` still mirrors the text as
+// a plain test seam. Placement-at-half-start remains a JUDGED call (ai.md's
+// own "bounded dead end": the string's real runtime consumer/trigger site
+// was never traced) -- distinguish this from the handover modal's own
+// verdict above: str-656's audience class was never pinned either way, so
+// this driver takes the coordinator's explicit instruction (a real, human-
+// dismissed modal) rather than inferring silence from the unrelated
+// handover-modal finding.
 class AiTurnDriver {
 public:
     // MAX_AI_ORDERS, ai.md line ~41/74 ("assert num_of_ai_orders <=
@@ -167,8 +194,8 @@ public:
 
     // `screen` is driven headlessly through its own public dev/AI seams --
     // no SDL, no renderer, no fonts required (NoticeBox's own "event handling
-    // never depends on layout" contract covers drainModals' handleEvent
-    // calls). `roster`/`unitTypes`/`weapons`/`prefs`/`totalTurns` are the
+    // never depends on layout" contract covers dismissIncomingHandoverModal's
+    // handleEvent calls). `roster`/`unitTypes`/`weapons`/`prefs`/`totalTurns` are the
     // SAME gamedata `planAiTurn` itself needs (ai_planner.h's own signature)
     // -- supplied by the caller rather than re-read from `screen`'s own
     // private members, keeping this class's own coupling to BattleScreen
@@ -193,15 +220,25 @@ public:
     // idle tick"), planning a fresh half first if none is in progress
     // (lazily, on the first tick() after construction OR after the PREVIOUS
     // half ended -- this makes the driver naturally re-callable for every
-    // subsequent AI half of the same battle, not just once). Returns true if
-    // more ticks are needed; false once this half has ended (via the
-    // terminator or the defensive cap) -- the CALL that returns false has
-    // already run the full half-end sequence.
+    // subsequent AI half of the same battle, not just once). PAUSES (a pure
+    // no-op, no order consumed) whenever an attack-result modal is open
+    // mid-half -- see this header's own "MODALS (FIX ROUND)" section; the
+    // human dismisses it through the ordinary handleEvent path, and this
+    // driver resumes on a later tick() once it's gone. Returns true if more
+    // ticks are needed (including every paused tick); false once this half
+    // has ended (via the terminator or the defensive cap) -- the CALL that
+    // returns false has already run the full half-end sequence.
     bool tick(AppContext& ctx);
 
-    // Runs tick() until it returns false. The corpus/integration-test seam
-    // ("an AI half runs on BULL1 without throwing"). Returns the number of
-    // tick() calls made.
+    // Runs tick() until it returns false. NOTE: if an attack-result modal
+    // opens mid-half, tick() pauses indefinitely (see its own citation) --
+    // nothing in this driver ever dismisses one, so a caller looping this
+    // alone will spin forever waiting on a human who never arrives. Only
+    // safe to call directly when the half is known not to open one (e.g. a
+    // synthetic setPlanForTest() plan with no attacks); real/corpus half
+    // runs must drive a modal-dismissal loop around tick() themselves (the
+    // test suite's own runFullHalfSimulatingHuman() is the cited pattern).
+    // Returns the number of tick() calls made.
     int runFullHalf(AppContext& ctx);
 
     // ---- Test seams ----
@@ -246,9 +283,11 @@ private:
     // The closest devMoveRangePtr() hex to `targetHex` -- this port's "walk
     // toward the target" fallback. nullopt if nothing's selected/reachable.
     std::optional<int> closestReachableHexToward(int targetHex) const;
-    // Auto-dismisses any open turnModal_ sequence (see this header's own
-    // "MODALS" section).
-    void drainModals(AppContext& ctx);
+    // Auto-dismisses ONLY the incoming half-transition handover/arrival
+    // modal at the top of planHalf() -- see this header's own "MODALS (FIX
+    // ROUND)" section for why this is NOT called anywhere else (attack-
+    // result modals mid-half genuinely pause instead).
+    void dismissIncomingHandoverModal(AppContext& ctx);
 
     BattleScreen& screen_;
     const Roster& roster_;
