@@ -63,29 +63,30 @@ VideoTable parseVideoTable(const uint8_t* data, size_t size, const std::string& 
 
     VideoTable out;
     for (const std::vector<std::string>& row : t.rows) {
-        // The populating filter (av.md/spread.md's own citation, same
-        // filter shape as SOUNDFX.TXT): a physical line is data iff its own
-        // first token's atoi() value lands in (0,10000) -- this is what
-        // lets the parser skip VIDEO.TXT's 22-row legend (non-numeric
-        // rows, or the double-trailing-tab first row) and blank lines while
-        // picking up the real data underneath.
-        const int numClips = parseIntLenient(row.empty() ? std::string() : row[0]);
-        if (!(numClips > 0 && numClips < 10000)) continue;
+        // The populating filter (av.md/spread.md's own citation, hoisted to
+        // parse_util.h's legendGatedRowKey -- the same predicate shape
+        // soundfx.cpp uses): a physical line is data iff its own first
+        // token's atoi() value lands in (0,10000) -- this is what lets the
+        // parser skip VIDEO.TXT's 22-row legend (non-numeric rows, or the
+        // double-trailing-tab first row) and blank lines while picking up
+        // the real data underneath.
+        const std::optional<int> numClips = legendGatedRowKey(row);
+        if (!numClips) continue;
 
         // 5 fixed metadata columns + numClips filename columns (spread.md:
         // "#Clips exactly equals the row's own populated filename-slot
         // count in every case, 0 mismatches" -- a short row is skipped
         // rather than read out of bounds, matching soundfx.cpp's own "never
         // invent a missing field" floor for a hand-edited/modded file).
-        if (row.size() < static_cast<size_t>(5 + numClips)) continue;
+        if (row.size() < static_cast<size_t>(5 + *numClips)) continue;
 
         VideoClipRow out_row;
         out_row.side = static_cast<VideoSide>(parseIntLenient(row[1]));
         out_row.unitType = parseIntLenient(row[2]);
         out_row.action = static_cast<VideoAction>(parseIntLenient(row[3]));
         out_row.terrain = static_cast<VideoTerrain>(parseIntLenient(row[4]));
-        out_row.clips.reserve(static_cast<size_t>(numClips));
-        for (int i = 0; i < numClips; ++i) {
+        out_row.clips.reserve(static_cast<size_t>(*numClips));
+        for (int i = 0; i < *numClips; ++i) {
             out_row.clips.push_back(row[static_cast<size_t>(5 + i)]);
         }
         out.rows.push_back(std::move(out_row));

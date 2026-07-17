@@ -28,13 +28,15 @@ SoundFxTable parseSoundFx(const uint8_t* data, size_t size, const std::string& n
 
     SoundFxTable out;
     for (const std::vector<std::string>& row : t.rows) {
-        // The populating filter (this class's own citation): a physical
-        // line is data iff its own first token's atoi() value lands in
-        // (0,10000) -- this is what lets the parser skip the file's 17-row
-        // legend ("Infantry = 1001", non-numeric) and ";"-comment rows
-        // (also non-numeric) while picking up the real data underneath.
-        const int unitTypeId = parseIntLenient(row.empty() ? std::string() : row[0]);
-        if (!(unitTypeId > 0 && unitTypeId < 10000)) continue;
+        // The populating filter (this class's own citation, hoisted to
+        // parse_util.h's legendGatedRowKey -- the same predicate shape
+        // videotable.cpp uses): a physical line is data iff its own first
+        // token's atoi() value lands in (0,10000) -- this is what lets the
+        // parser skip the file's 17-row legend ("Infantry = 1001",
+        // non-numeric) and ";"-comment rows (also non-numeric) while picking
+        // up the real data underneath.
+        const std::optional<int> unitTypeId = legendGatedRowKey(row);
+        if (!unitTypeId) continue;
 
         // Every corpus-verified data row carries 5 tab-separated tokens
         // (UnitTypeID/Formation/Action/Filename + a trailing description,
@@ -46,7 +48,7 @@ SoundFxTable parseSoundFx(const uint8_t* data, size_t size, const std::string& n
         if (row.size() < 4) continue;
 
         SoundFxRow out_row;
-        out_row.unitTypeId = unitTypeId;
+        out_row.unitTypeId = *unitTypeId;
         out_row.formation = parseIntLenient(row[1]);
         out_row.action = parseIntLenient(row[2]);
         out_row.filename = row[3];

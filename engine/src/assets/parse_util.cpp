@@ -41,4 +41,10 @@ int rawIntAt(const std::vector<std::string>& raw, size_t index, int fallback) {
     return parseIntLenient(raw[index]);
 }
 
+std::optional<int> legendGatedRowKey(const std::vector<std::string>& row, int maxExclusive) {
+    const int key = parseIntLenient(row.empty() ? std::string() : row[0]);
+    if (!(key > 0 && key < maxExclusive)) return std::nullopt;
+    return key;
+}
+
 }  // namespace cwg2
