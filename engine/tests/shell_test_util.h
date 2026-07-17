@@ -13,6 +13,8 @@
 #include <vector>
 
 #include "shell/screen_manager.h"
+#include "shell/screens/ai_turn_driver.h"
+#include "shell/screens/battle_screen.h"
 
 namespace cwg2::test {
 
@@ -192,6 +194,42 @@ inline void writeMinimalWav(const std::filesystem::path& path, uint32_t rate, ui
 inline void writeTextFile(const std::filesystem::path& path, const std::string& content) {
     std::ofstream f(path, std::ios::binary);
     f.write(content.data(), std::streamsize(content.size()));
+}
+
+// --- AiTurnDriver human-simulation helpers -----------------------------
+// [Quality fold ledger item 10]: hoisted from ai_turn_test.cpp (was the
+// single copy) so Task 15's own end-to-end test can reuse the identical
+// human-simulation loop rather than growing a third copy.
+
+// enter() always opens the turn-1 handover modal (battle_screen.cpp's own
+// beginHalfModalSequence, called unconditionally regardless of who's AI).
+// AiTurnDriver's OWN dismissIncomingHandoverModal() only ever runs from
+// INSIDE planHalf(), so a test that injects a plan directly via
+// setPlanForTest() (bypassing planHalf() entirely) must dismiss this ONE
+// pre-existing modal itself first -- otherwise tick()'s own mid-half pause
+// check (ai_turn_driver.h's own "MODALS (FIX ROUND)" citation) finds it
+// still open and refuses to dispatch anything.
+inline void dismissEnterModal(BattleScreen& s, AppContext& ctx) {
+    if (s.turnModalOpen()) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+}
+
+// Runs tick() until the half ends, simulating a human who promptly clicks
+// OK on every modal that opens along the way -- str-656 at half start, or a
+// genuine attack-result modal mid-half (ai_turn_driver.h's own "MODALS (FIX
+// ROUND)" citation: the driver itself never auto-dismisses either of those
+// anymore; only the ONE incoming-handover modal is auto-answered, silently,
+// inside planHalf()). This loop lives entirely in the CALLER -- it is
+// explicitly playing the human's own role, not a hidden drain the driver
+// performs on its own behalf.
+inline int runFullHalfSimulatingHuman(AiTurnDriver& driver, BattleScreen& s, AppContext& ctx) {
+    int ticks = 0;
+    bool more = true;
+    while (more) {
+        more = driver.tick(ctx);
+        ++ticks;
+        if (more && s.turnModalOpen()) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    }
+    return ticks;
 }
 
 }  // namespace cwg2::test

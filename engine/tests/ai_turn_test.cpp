@@ -27,6 +27,8 @@
 namespace fs = std::filesystem;
 using namespace cwg2;
 using cwg2::harness::assertStateInvariants;
+using cwg2::test::dismissEnterModal;
+using cwg2::test::runFullHalfSimulatingHuman;
 using cwg2::test::TempDir;
 using cwg2::test::writeMinimalLbm;
 using cwg2::test::writeTextFile;
@@ -210,38 +212,6 @@ struct Deps {
         : unitTypes(loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT")),
           weapons(loadSpreadTable(paths.spreadDir() / "WEAPON.TXT")) {}
 };
-
-// enter() always opens the turn-1 handover modal (battle_screen.cpp's own
-// beginHalfModalSequence, called unconditionally regardless of who's AI).
-// AiTurnDriver's OWN dismissIncomingHandoverModal() only ever runs from
-// INSIDE planHalf(), so a test that injects a plan directly via
-// setPlanForTest() (bypassing planHalf() entirely) must dismiss this ONE
-// pre-existing modal itself first, exactly the way battle_screen_test.cpp's
-// own tests already do -- otherwise tick()'s own mid-half pause check (this
-// header's own "MODALS (FIX ROUND)" citation) finds it still open and
-// refuses to dispatch anything.
-void dismissEnterModal(BattleScreen& s, AppContext& ctx) {
-    if (s.turnModalOpen()) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
-}
-
-// Runs tick() until the half ends, simulating a human who promptly clicks
-// OK on every modal that opens along the way -- str-656 at half start, or a
-// genuine attack-result modal mid-half (ai_turn_driver.h's own "MODALS (FIX
-// ROUND)" citation: the driver itself never auto-dismisses either of those
-// anymore; only the ONE incoming-handover modal is auto-answered, silently,
-// inside planHalf()). This loop lives entirely in the TEST -- it is
-// explicitly playing the human's own role, not a hidden drain the driver
-// performs on its own behalf.
-int runFullHalfSimulatingHuman(AiTurnDriver& driver, BattleScreen& s, AppContext& ctx) {
-    int ticks = 0;
-    bool more = true;
-    while (more) {
-        more = driver.tick(ctx);
-        ++ticks;
-        if (more && s.turnModalOpen()) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
-    }
-    return ticks;
-}
 
 }  // namespace
 

@@ -100,6 +100,45 @@ TEST_CASE("each enabled button routes to its phase") {
     }
 }
 
+TEST_CASE("Stage 7 Task 15: BATTLES stamps vsAiEntry=true, MULTI PLAYER stamps "
+         "false -- the only visible difference between the two otherwise-"
+         "identical routes") {
+    AppContext ctx{};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    MainMenuScreen screen;
+    screen.enter(ctx);
+
+    clickButton(screen, ctx, kBtnBattles);
+    CHECK(rec.lastRequested == GamePhase::ScenarioSelect);
+    CHECK(ctx.vsAiEntry);
+
+    clickButton(screen, ctx, kBtnMultiPlayer);
+    CHECK(rec.lastRequested == GamePhase::ScenarioSelect);
+    CHECK_FALSE(ctx.vsAiEntry);
+
+    // Mutation tooth: BATTLES clicked AGAIN after MULTI PLAYER must flip it
+    // back -- proves each click freshly stamps the field rather than only
+    // ever setting it once.
+    clickButton(screen, ctx, kBtnBattles);
+    CHECK(ctx.vsAiEntry);
+}
+
+// A button that never sets vsAiEntry (Campaigns) must leave whatever value
+// was already there alone -- screen.h's own "nothing clears it" citation.
+TEST_CASE("Stage 7 Task 15: a route that doesn't touch vsAiEntry leaves it untouched") {
+    AppContext ctx{};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    ctx.vsAiEntry = true;
+    MainMenuScreen screen;
+    screen.enter(ctx);
+
+    clickButton(screen, ctx, kBtnCampaigns);
+    CHECK(rec.lastRequested == GamePhase::CampaignSelect);
+    CHECK(ctx.vsAiEntry);  // untouched by a button that never sets it
+}
+
 TEST_CASE("QUIT raises quitRequested rather than routing to a phase") {
     AppContext ctx{};
     RecordingScreenManager rec;
