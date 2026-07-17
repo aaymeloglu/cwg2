@@ -11,6 +11,17 @@ namespace cwg2 {
 
 namespace {
 
+// [Quality fold ledger item 8]: nullptr on an out-of-range OR already-dead
+// (men<=0, "died earlier this half") unit -- the combined bounds+liveness
+// guard `dispatchOrder`/`dispatchMoveOrAttack`/`tryAdjacentAttack`/
+// `tryRelocate`/`resolveMoveAdjacentTarget`/`hexHasLiveEnemy` all repeated
+// verbatim before Task 15.
+const BattleUnit* liveUnit(const BattleState& state, int idx) {
+    if (idx < 0 || size_t(idx) >= state.units.size()) return nullptr;
+    const BattleUnit& u = state.units[size_t(idx)];
+    return u.men > 0 ? &u : nullptr;
+}
+
 // True if `hexId` currently holds a LIVE unit on the opposing side of
 // `mySide` -- the "is this order's targetHex actually an attack?" gate every
 // dispatch branch below needs before deciding whether to call devIssueAttack
@@ -18,9 +29,8 @@ namespace {
 bool hexHasLiveEnemy(const BattleState& state, int hexId, int mySide) {
     if (hexId < 0) return false;
     for (int idx : state.unitsAt(hexId)) {
-        if (idx < 0 || size_t(idx) >= state.units.size()) continue;
-        const BattleUnit& u = state.units[size_t(idx)];
-        if (u.side != mySide && u.men > 0) return true;
+        const BattleUnit* u = liveUnit(state, idx);
+        if (u && u->side != mySide) return true;
     }
     return false;
 }
@@ -140,8 +150,7 @@ void AiTurnDriver::dispatchOrder(AppContext& ctx, const AiOrder& order) {
     }
 
     const BattleState& state = screen_.model().state;
-    if (order.unitNum < 0 || size_t(order.unitNum) >= state.units.size()) return;
-    if (state.units[size_t(order.unitNum)].men <= 0) return;  // died earlier this half
+    if (!liveUnit(state, order.unitNum)) return;
 
     switch (order.action) {
         case AiAction::kNoop:
@@ -220,13 +229,13 @@ void AiTurnDriver::dispatchRest(AppContext& ctx, const AiOrder& order) {
 void AiTurnDriver::dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, int targetHex) {
     const int unitIdx = order.unitNum;
     const BattleState& state = screen_.model().state;
-    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return;
-    const BattleUnit& unit = state.units[size_t(unitIdx)];
-    if (targetHex < 0 || targetHex == unit.hexId) return;  // no real target, or already there
+    const BattleUnit* unit = liveUnit(state, unitIdx);
+    if (!unit) return;
+    if (targetHex < 0 || targetHex == unit->hexId) return;  // no real target, or already there
 
     if (!screen_.aiSelectUnit(unitIdx)) return;
 
-    if (hexHasLiveEnemy(state, targetHex, unit.side)) {
+    if (hexHasLiveEnemy(state, targetHex, unit->side)) {
         // No auto-dismiss here (fix round -- this header's own "MODALS (FIX
         // ROUND)" citation): whatever presentAttackResult just opened
         // (result table, or the plain rejection modal) is a genuine
@@ -257,8 +266,9 @@ void AiTurnDriver::dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, i
 
 bool AiTurnDriver::tryAdjacentAttack(AppContext& ctx, int unitIdx, int targetHex) {
     const BattleState& state = screen_.model().state;
-    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return false;
-    const int side = state.units[size_t(unitIdx)].side;
+    const BattleUnit* unit = liveUnit(state, unitIdx);
+    if (!unit) return false;
+    const int side = unit->side;
     const int col = targetHex / 100, row = targetHex % 100;
     for (const auto& [nc, nr] : hexNeighbors(col, row)) {
         if (nc < 0 || nr < 0) continue;
@@ -278,8 +288,9 @@ bool AiTurnDriver::tryAdjacentAttack(AppContext& ctx, int unitIdx, int targetHex
 bool AiTurnDriver::tryRelocate(AppContext& ctx, int unitIdx) {
     (void)ctx;
     const BattleState& state = screen_.model().state;
-    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return false;
-    const int fromHex = state.units[size_t(unitIdx)].hexId;
+    const BattleUnit* unit = liveUnit(state, unitIdx);
+    if (!unit) return false;
+    const int fromHex = unit->hexId;
     if (!screen_.aiSelectUnit(unitIdx)) return false;
     const auto* range = screen_.devMoveRangePtr();
     if (!range || range->empty()) return false;
@@ -303,8 +314,9 @@ bool AiTurnDriver::tryRelocate(AppContext& ctx, int unitIdx) {
 
 int AiTurnDriver::resolveMoveAdjacentTarget(int unitIdx, int targetHex) const {
     const BattleState& state = screen_.model().state;
-    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return targetHex;
-    const int fromHex = state.units[size_t(unitIdx)].hexId;
+    const BattleUnit* unit = liveUnit(state, unitIdx);
+    if (!unit) return targetHex;
+    const int fromHex = unit->hexId;
     if (fromHex == targetHex) return -1;  // already at the target -- no-op [RE ai.md 0x4c]
 
     // Candidates: the target itself + its 6 neighbors [RE ai.md: "tries 5
