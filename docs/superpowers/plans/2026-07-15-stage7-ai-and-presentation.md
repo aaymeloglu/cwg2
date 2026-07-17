@@ -390,12 +390,18 @@ NEXT task that touches the named file; none blocks a PR on its own.
    — the legend-skip data-row gate (`atoi in (0,10000)` predicate) is
    duplicated verbatim. Fold on next touch of either: a small
    `assets/parse_util.h` helper (the `rawIntAt` hoist is the precedent).
-6. The bounds-check-then-index roster join exists 4×:
+6. The bounds-check-then-index roster join exists 5× (Task 13 added one):
    `battle/map_renderer.cpp` (~:440 drawOccupant), `shell/screens/
    battle_screen.cpp` (~:449 arrival message), `shell/screens/battle_hud.cpp`
-   (~:681 unit panel), `rules/battle_state.cpp` (unitTypeIdOf). Fold on next
-   touch of ANY: a `resolveUnitRecord(const BattleUnit&, const Roster&)`
-   helper (proposed name — no such function exists yet), collapsing all four.
+   (~:681 unit panel), `rules/battle_state.cpp` (unitTypeIdOf),
+   `rules/ai_planner.cpp` (~:52 groupKey). Fold on next touch of ANY: a
+   `resolveUnitRecord(const BattleUnit&, const Roster&)` helper (proposed
+   name — no such function exists yet), collapsing all five.
+7. `rules/ai_planner.cpp`'s APPROXIMATION markers drifted into three
+   sub-styles (all substring-greppable via "APPROXIMATION", so Task 16's
+   audit still finds them; two at ~:451/:457 lack attached citations).
+   Standardize to the header's stated one-format convention
+   (ai_planner.h:33) on next touch of the file.
 
 ## Backlog interactions (do not silently absorb)
 
