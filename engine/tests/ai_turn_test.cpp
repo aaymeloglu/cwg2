@@ -372,6 +372,69 @@ TEST_CASE("plan-history threading: a side's second half sees its first half's pl
     CHECK(driver.previousPlanForTest(0)->groups[0].phase0 == membersHalf1);
 }
 
+TEST_CASE("pause-vs-drain regression tooth: a dispatched attack leaves its result modal OPEN, "
+          "and a further tick() is a genuine no-op until the human dismisses it "
+          "[REQUIRED -- ai_turn_driver.h's own 'MODALS (FIX ROUND)' policy]") {
+    // Mutation check performed by hand for this tooth (not re-run by CI):
+    // temporarily restore an Enter-key auto-dismiss right after the
+    // devIssueAttack call in dispatchMoveOrAttack, rebuild, and confirm the
+    // REQUIRE(s.turnModalOpen()) below fails -- then revert. Without this
+    // test, runFullHalfSimulatingHuman's own dismiss loop absorbs either
+    // behavior (auto-drain or genuine pause) and the whole fix round is
+    // unprotected against a silent regression back to auto-drain.
+    Harness h;
+    BattleScreen s(makeCombatModel());
+    s.enter(h.ctx);
+    dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
+    Deps deps(h.ctx.paths);
+    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
+
+    // unit 0 (confed) and unit 2 (union) are hex-adjacent by construction
+    // (makeCombatSet's own hexNeighbors-derived placement, weapon 501's
+    // Range=0) -- a direct Attack(3) order at unit 2's own hex resolves in
+    // range with no fallback needed, so exactly ONE devIssueAttack call (and
+    // therefore exactly one presentAttackResult modal) happens this tick.
+    const int enemyHex = s.model().state.units[2].hexId;
+    AiPlan plan;
+    AiOrder atk;
+    atk.unitNum = 0;
+    atk.action = AiAction::kAttack;
+    atk.targetHex = enemyHex;
+    atk.groupIndex = 0;
+    plan.orders = {atk};
+    AiOrder term;
+    term.action = AiAction::kTerminator;
+    plan.orders.push_back(term);
+    driver.setPlanForTest(plan);
+
+    REQUIRE_FALSE(s.turnModalOpen());
+    CHECK(driver.tick(h.ctx));  // dispatches the attack order
+    const int processedAfterAttack = driver.ordersProcessedThisHalf();
+    REQUIRE(processedAfterAttack == 1);
+
+    // THE TOOTH: the attack's own result modal must still be open -- if the
+    // driver silently auto-dismissed it (the pre-fix-round drainModals()
+    // behavior this test guards against), this would already be false.
+    REQUIRE(s.turnModalOpen());
+
+    // A further tick() while that modal is open must be a genuine no-op --
+    // no order consumed, the terminator never reached.
+    CHECK(driver.tick(h.ctx));
+    CHECK(driver.ordersProcessedThisHalf() == processedAfterAttack);
+    CHECK(s.turnModalOpen());
+
+    // Only once the human dismisses (the normal handleEvent path) does the
+    // driver make progress again -- presentAttackResult's own sequence can
+    // queue more than one message (retreat notice / leader-replacement /
+    // the result table, battle_screen.h's own "up to four messages" citation),
+    // so drain the whole queue the same way a human clicking OK repeatedly
+    // would, bounded so a genuinely stuck widget can't hang this test.
+    int guard = 0;
+    while (s.turnModalOpen() && guard++ < 8) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK_FALSE(s.turnModalOpen());
+    CHECK_FALSE(driver.tick(h.ctx));  // terminator -- half ends
+}
+
 TEST_CASE("rejection follow-up: 0x72 adjacent-retry attacks a neighbor of an out-of-range target "
           "[RE ai.md g_AiOrderResult 0x72]") {
     Harness h;
