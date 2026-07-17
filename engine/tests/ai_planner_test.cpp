@@ -72,6 +72,17 @@ OrgRecord makeOrg(int id, int corpsGroupKey) {
     return o;
 }
 
+// Full three-tier ancestor chain, for exercising the LIVE
+// brigade-primary/division-fallback key path directly (fix round).
+OrgRecord makeOrgFull(int id, int brigadeOrgId, int divisionOrgId, int corpsOrgId) {
+    OrgRecord o;
+    o.id = id;
+    o.brigadeOrgId = brigadeOrgId;
+    o.divisionOrgId = divisionOrgId;
+    o.corpsOrgId = corpsOrgId;
+    return o;
+}
+
 // Builds a full ScenarioSet (units + orgs, resolved against unitTypes/
 // weapons) and returns both the BattleState and the Roster planAiTurn needs
 // -- rules_test_util.h's own makeSet() doesn't thread orgs through, and
@@ -185,6 +196,54 @@ TEST_CASE("formGroups clusters same-side units sharing an org corps key, "
     }
     CHECK(groupsWithTwo == 1);
     CHECK(groupsWithOne == 1);
+}
+
+// ---------------------------------------------------------------------
+// Org-key fix round: brigade-primary/division-fallback, NOT corps
+// [RE ai.md fix round, org.md fields 15-17]
+// ---------------------------------------------------------------------
+
+TEST_CASE("groupKey clusters at BRIGADE level, not corps -- two units sharing "
+          "a corps but in DIFFERENT brigades must NOT cluster [mutation tooth: "
+          "reverting to corpsOrgId would merge them]") {
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 10), makeAiUnit(1001, 0, 102, 9001, 501, 11)},
+        {makeOrgFull(10, /*brigade=*/100, /*division=*/50, /*corps=*/5),
+         makeOrgFull(11, /*brigade=*/200, /*division=*/50, /*corps=*/5)});  // same corps+division, DIFFERENT brigade
+    AiPrefs prefs = neutralPrefs();
+    StdRng rng(1);
+    AiPlan plan = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng);
+
+    CHECK(plan.groups.size() == 2);  // NOT 1 -- brigade beats corps
+    for (const auto& g : plan.groups) CHECK(g.phase0.size() == 1);
+}
+
+TEST_CASE("groupKey clusters units sharing a brigade even across different "
+          "corps [RE ai.md fix round: brigadeOrgId is the live primary key]") {
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 10), makeAiUnit(1001, 0, 102, 9001, 501, 11)},
+        {makeOrgFull(10, /*brigade=*/100, /*division=*/50, /*corps=*/5),
+         makeOrgFull(11, /*brigade=*/100, /*division=*/999, /*corps=*/6)});  // same brigade, everything else differs
+    AiPrefs prefs = neutralPrefs();
+    StdRng rng(1);
+    AiPlan plan = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng);
+
+    REQUIRE(plan.groups.size() == 1);
+    CHECK(plan.groups[0].phase0.size() == 2);
+}
+
+TEST_CASE("groupKey falls back to divisionOrgId when brigadeOrgId is the "
+          "99999 sentinel [RE ai.md fix round: FUN_0044ad80's fallback]") {
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 10), makeAiUnit(1001, 0, 102, 9001, 501, 11)},
+        {makeOrgFull(10, /*brigade=*/99999, /*division=*/70, /*corps=*/5),
+         makeOrgFull(11, /*brigade=*/99999, /*division=*/70, /*corps=*/6)});  // no brigade ancestor, same division
+    AiPrefs prefs = neutralPrefs();
+    StdRng rng(1);
+    AiPlan plan = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng);
+
+    REQUIRE(plan.groups.size() == 1);  // clustered on divisionOrgId, corps disagrees and is ignored
+    CHECK(plan.groups[0].phase0.size() == 2);
 }
 
 // ---------------------------------------------------------------------

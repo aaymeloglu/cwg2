@@ -655,10 +655,10 @@ int main(int argc, char** argv) {
 
         AppContext ctx;
         // execDir defaults to `root`: this shell has one user-configured data
-    // directory, not the original's separate exe-adjacent/CD-root split
-    // (gamedata_paths.h's own citation) -- Task 15 (entry split) revisits
-    // this if aiprefs.txt ever ships from a genuinely separate location.
-    ctx.paths = GameDataPaths{root, root};
+        // directory, not the original's separate exe-adjacent/CD-root split
+        // (gamedata_paths.h's own citation) -- Task 15 (entry split) revisits
+        // this if aiprefs.txt ever ships from a genuinely separate location.
+        ctx.paths = GameDataPaths{root, root};
         ctx.renderer = renderer.get();  // IntroScreen plays movies straight to it
         if (pendingBattle) ctx.pendingBattle = std::make_unique<BattleModel>(std::move(*pendingBattle));
 

@@ -22,21 +22,44 @@ constexpr size_t kMaxAiGroups = 49;
 
 // ---- Group formation: ai_DrlFormGroups (0043be70) ------------------------
 
-// APPROXIMATION (ai_DrlGetUnitOrgGroupKey, 0043c0d0 -- ai.md's own +0x98/
-// +0xa0 org fields are NOT in this port's OrgRecord; org.md only pins
-// corpsOrgId@+0x90/field 15). corpsOrgId is the nearest available org-
-// ancestor field, in the same FAMILY ai.md describes ("clusters units by
-// shared org-chart ancestry, not by unit type") even though it isn't proven
-// to be the exact offset the original reads. A unit whose org doesn't
-// resolve becomes its own isolated one-unit group (never invents a shared
-// key for two units this port can't actually prove share one).
+// ai_DrlGetUnitOrgGroupKey (0043c0d0) -- FIX ROUND (spec-review correction):
+// PINNED, not approximated. org.md pins all three command-chain ancestor
+// fields (`00408b70`'s own join, raw @+0x90/+0x98/+0xa0 -- corpsOrgId/
+// divisionOrgId/brigadeOrgId, roster.h's own citation), settling ai.md's
+// "+0x98/+0xa0... new to this lane" flag: field 16 IS +0x98
+// (divisionOrgId), field 17 IS +0xa0 (brigadeOrgId). ai.md's own read of
+// FUN_0044ae70 (tried first)/FUN_0044ad80 (99999-sentinel fallback): both
+// branch on `DAT_004ec18c==2`; the port's OWN already-fixed convention for
+// that global (battlefield.md: fixed to Corps level, algebraically 0, != 2)
+// selects each function's ELSE branch -- FUN_0044ae70's else reads +0xa0
+// (brigadeOrgId), FUN_0044ad80's else reads +0x98 (divisionOrgId). Net:
+// the LIVE key is brigadeOrgId, falling back to divisionOrgId only when
+// brigadeOrgId is the `99999` "none" sentinel (org.md: real for corps/
+// division-level org nodes) -- brigade-level grouping, NOT corps-level
+// (the prior pass's corpsOrgId substitution was materially coarser than
+// the original, a genuine bug this fix round corrects, not a relabeled
+// approximation).
+//
+// Residual, still-approximated tail: if BOTH brigadeOrgId and
+// divisionOrgId are sentinel/unresolved (a unit whose own org node sits at
+// corps level or higher -- rare per org.md's near-100% brigade-resolution
+// corpus figures), ai_DrlGetUnitOrgGroupKey's own assert
+// ("ID>0 && ID<NO_NOTHING") implies the original never actually reaches
+// this tail in practice; this port falls back to corpsOrgId, then to an
+// isolated one-unit key, rather than asserting/crashing -- never invents a
+// shared key for two units this port can't prove share one.
 int groupKey(const BattleState& state, const Roster& roster, int unitIdx) {
     const auto& u = state.units[size_t(unitIdx)];
     if (u.rosterIndex < 0 || size_t(u.rosterIndex) >= roster.units.size()) return -1000000 - unitIdx;
     const UnitRecord& rec = roster.units[size_t(u.rosterIndex)];
     const int orgIdx = roster.orgIndex(rec);
     if (orgIdx < 0) return -1000000 - unitIdx;
-    return roster.orgs[size_t(orgIdx)].corpsOrgId;
+    const OrgRecord& org = roster.orgs[size_t(orgIdx)];
+    constexpr int kNoAncestor = 99999;  // org.md's own "no such ancestor" sentinel
+    if (org.brigadeOrgId != 0 && org.brigadeOrgId != kNoAncestor) return org.brigadeOrgId;
+    if (org.divisionOrgId != 0 && org.divisionOrgId != kNoAncestor) return org.divisionOrgId;
+    if (org.corpsOrgId != 0 && org.corpsOrgId != kNoAncestor) return org.corpsOrgId;
+    return -1000000 - unitIdx;
 }
 
 std::vector<AiGroup> formGroups(const BattleState& state, const Roster& roster, int side) {

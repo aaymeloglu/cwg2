@@ -615,12 +615,24 @@ sub-functions (opened this pass) read `g_OrgTable` (007d0fc4, stride
 `+0x98` (`DAT_004ec18c==2`) or `+0xa0` (otherwise); `FUN_0044ad80` reads
 `+0x90` (`DAT_004ec18c==2`) or `+0x98` (otherwise) — both indexed by the
 unit's own org-id field (`unk_0x4+4`). These three `g_OrgTable` offsets
-(`+0x90`/`+0x98`/`+0xa0`) are new to this lane (loader.md's `OrgRecord`
-layout only has `id@0` and `leaderPool@+0xb0` pinned so far) and read as
-successive-echelon parent-org-id fields (e.g. brigade/division/corps
-ancestry), gated by the same `DAT_004ec18c` display-level global flagged
-above — worth a loader-lane cross-reference if that global's live value
-is ever pinned down. **Net effect: group formation clusters units by
+(`+0x90`/`+0x98`/`+0xa0`) were flagged "new to this lane" at the time this
+paragraph was written — **SETTLED (Stage 7 Task 13 fix round):**
+`docs/formats/org.md` already independently pins all three as `.ORG`
+fields 15/16/17 (`corpsOrgId`/`divisionOrgId`/`brigadeOrgId`, the SAME
+loader, `00408b70`, corpus-rejoin-verified 100%/100%/99.96%) — this lane's
+own loader-cross-reference request, above, is now closed: `+0x90`=
+corpsOrgId, `+0x98`=divisionOrgId, `+0xa0`=brigadeOrgId. Under the port's
+own already-fixed `DAT_004ec18c`=Corps-level convention (battlefield.md,
+algebraically 0, i.e. `!=2`), both sub-functions take their ELSE branch:
+`FUN_0044ae70`'s primary lookup reads `+0xa0` (brigadeOrgId),
+`FUN_0044ad80`'s 99999-sentinel fallback reads `+0x98` (divisionOrgId) —
+i.e. the port's LIVE clustering key is brigade-level, falling back to
+division-level only for a unit whose own org node has no brigade ancestor
+(org.md: real for corps/division-level nodes, rare for the leaf/regiment
+nodes real units attach to). This corrects Task 13's OWN first-pass port,
+which substituted `corpsOrgId` (materially coarser, clustering whole
+corps into one AI group) for lack of the settled offset identification
+above. **Net effect: group formation clusters units by
 shared org-chart ancestry (which higher-echelon org a unit ultimately
 reports to), not by unit type** — the `ai_DrlSelfRepositionUnit`
 type-switch comparison this pass's first round drew on was the wrong
