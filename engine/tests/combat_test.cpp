@@ -1091,6 +1091,67 @@ TEST_CASE("resolveAttack: defenderOutcomeKind/defenderRetreatHexId populate on a
     CHECK(r.defenderHexIdAtStart == 102);  // the STATIC pre-combat hex (av.md "e70"), NOT 202
 }
 
+TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRout from kRetreat "
+          "[RE combat.cpp routCheck/retreatCheck live family; av.md coda: kRout queues the Rout clip "
+          "(action 3, the unit's STATIC pre-combat hex) vs kRetreat queues the Retreat clip (action 2, "
+          "the freshly-computed destination hex) -- the two are NOT interchangeable downstream]") {
+    // Ledger fold follow-up (resolveMoraleOutcome, Stage 7 pre-PR polish): the
+    // fold's own mutation check (swap the destroyed/retreated branch order)
+    // was caught by the existing suite, but a kRout<->kRetreat swap of the
+    // OUTCOME-KIND mapping itself (the `outcome == kRout ? kRout : kRetreat`
+    // line) was NOT -- every existing resolveAttack-level test only asserts
+    // "kRout OR kRetreat", never which one. This test drives retreatCheck's
+    // own attackNumber threshold directly (routCheck is a documented no-op,
+    // combat.cpp:620-644, so retreatCheck alone decides) to pin one case of
+    // each, closing that gap.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(5, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // calcAttackNumber (combat.cpp:582-618): attackNumber = stat8*4*0.2*0.02
+    // = stat8*0.016 (no leader -> leaderStat=0; terrain/elevation are both
+    // hardcoded 0.0 stubs). Class-1 infantry vs class-1 infantry carries no
+    // routMod/retreatMod bias (combat.cpp:660-679's class-keyed table), and
+    // supply>=1 skips the +0.05 constant bump (combat.cpp:692-695) -- so
+    // routConstant==0.85, retreatConstant==1.15 exactly (combat.cpp:686-687).
+    auto runOnce = [&](int stat8) {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, /*hexId=*/202, 0, 9001), makeUnit(2000, 1, /*hexId=*/203, 0, 9002)},
+            unitTypes, weapons);
+        for (auto& u : set.roster.units) u.weaponId = 501;  // melee -- irrelevant to retreatCheck's own math here
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].supply = 8;    // clears the supply<1 constant bump -- keeps the constants at their bare 0.85/1.15
+        st.units[0].stat7 = 100;   // clears retreatCheck's own stat<2 low-org-stat escape hatch (combat.cpp:656)
+        st.units[0].stat9 = 100;   // (this unit's OWN stats -- the opponent's are never read by that gate)
+        st.units[0].stat8 = stat8;  // the ONLY term calcAttackNumber's friendlyCount reads
+        return resolveMoraleOutcome(st, /*unitIdx=*/0, /*opponentIdx=*/1, /*awayFromHex=*/st.units[1].hexId,
+                                    unitTypes, weapons, terrFx, transFx, tileInfo, map);
+    };
+
+    // stat8=60 -> attackNumber=0.96, in [routConstant 0.85, retreatConstant
+    // 1.15) -> retreatCheck's own "stand fast" test fails but the rout test
+    // passes -> kRetreat (combat.cpp:698,704).
+    const MoraleOutcomeResult retreatCase = runOnce(60);
+    REQUIRE(retreatCase.retreat.retreated);  // a legal hex existed on the open 5x5 board -- not trapped
+    CHECK(retreatCase.kind == CombatOutcomeKind::kRetreat);
+
+    // stat8=20 -> attackNumber=0.32, below routConstant 0.85 -> the genuine
+    // threshold kRout branch (combat.cpp:705), NOT the stat<2 escape hatch
+    // (stat7/stat9 stay healthy at 100 above).
+    const MoraleOutcomeResult routCase = runOnce(20);
+    REQUIRE(routCase.retreat.retreated);
+    CHECK(routCase.kind == CombatOutcomeKind::kRout);
+
+    // The two kinds are load-bearing downstream (presentation.cpp's own
+    // outcome-to-clip mapping, this test's own header citation) -- collapsing
+    // them would silently queue the wrong combat clip.
+    CHECK(retreatCase.kind != routCase.kind);
+}
+
 TEST_CASE("resolveAttack: defenderOutcomeKind is kSurrenderDestroy when casualties alone zero the "
           "defender's men (no retreat/rout check ever runs) "
           "[RE combat.h AttackResult::defenderOutcomeKind citation]") {
