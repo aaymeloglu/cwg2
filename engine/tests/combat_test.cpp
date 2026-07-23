@@ -1025,6 +1025,49 @@ TEST_CASE("resolveAttack: an Artillery (Stack==2) occupant stacked with a non-ar
     CHECK(r.defenderIdx == 2);
 }
 
+TEST_CASE("resolveAttack: a Specialist attacker vs an [artillery + non-artillery] stack resolves "
+          "against the ARTILLERY (the post-sort SECOND slot), not the non-artillery unit -- owner "
+          "bug #2, combined fixup [RE combat_DrlSetupCombatVariables 00495ea0:37-42/79-89, "
+          "DAT_004f9ee8's own raw .data rest-state = 0 (RVA 0xf9ee8, raw-PE-verified), "
+          "Stage 7 Task 9 Wave 2 fix round]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    // Same stack shape as the slot-ordering test above (artillery at roster
+    // index 1, non-artillery at index 2), but the ATTACKER is a Specialist
+    // (9008, class 3) this time -- BOTH fixups compose: the stack sorts the
+    // artillery to slot1, then the Specialist collapse targets slot1 (this
+    // port's own default, absent the interactive modal) -- so the resolved
+    // defender is the ARTILLERY, not the non-artillery occupant a naive
+    // "keep defenders[0]" reading would produce.
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, /*unitTypeId=*/9008, 5, /*men=*/100, /*origMen=*/100),  // Specialist attacker
+         makeUnit(2000, 1, /*hex*/1, 0, /*unitTypeId=*/9007, 5, /*men=*/100, /*origMen=*/100),  // artillery
+         makeUnit(2001, 1, /*hex*/1, 0, /*unitTypeId=*/9002, 5, /*men=*/100, /*origMen=*/100)},  // non-artillery
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;  // melee -- keep this test focused on targeting
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    FixedRng rng(32767);
+    const AttackResult r =
+        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+                     rng, nullptr);
+
+    REQUIRE(r.ok);
+    // Mutation tooth: swapping the collapse back to defenders[0] (the prior,
+    // WRONG reading) would resolve against roster index 2 (non-artillery,
+    // men stays 100) and leave index 1 (artillery) untouched -- this
+    // assertion pair catches exactly that regression.
+    CHECK(st.units[1].men < 100);   // the ARTILLERY (roster index 1) took casualties
+    CHECK(st.units[2].men == 100);  // the non-artillery occupant (roster index 2) is untouched
+    CHECK(r.defenderIdx == 1);
+}
+
 TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack flag"
           "(Stage 6 Task 15 F2 regression guard)") {
     // F2 (combat.md backlog item 8): raw-disasm of all three return-fire

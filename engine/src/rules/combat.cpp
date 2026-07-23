@@ -982,20 +982,40 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     //    port has no per-order interactive-modal machinery (no other
     //    in-combat question is surfaced that way either -- checkRearAttack
     //    resolves deterministically from facing history, not a prompt), so
-    //    the modal's own CHOICE is out of scope here; the default (first
-    //    occupant, post-sort) is kept -- a documented UI-scope gap, not a
-    //    fabrication. The single-defender collapse itself -- the part behind
-    //    the owner's "supposed to pick which unit... couldn't tell if he hit
-    //    both" report -- IS ported. Non-Specialist attackers keep hitting
-    //    every occupant, which 00495ea0's own fill loop confirms is faithful
-    //    for them (the owner's "artillery" framing notwithstanding: the
-    //    setup function gates this collapse on the ATTACKER's class, not the
-    //    defender's -- see this file's own report for the full trail).
+    //    the modal's own CHOICE is out of scope here.
+    //
+    //    FIX (Stage 7 Task 9 Wave 2 fix round, reviewer catch): the DEFAULT
+    //    this port lands on when the modal doesn't run is the SECOND
+    //    (post-sort) occupant, not the first. 00495ea0:79-89's own no-swap
+    //    branch (`else { DAT_00519e78 = 1; }`, keeping slot0) only applies
+    //    when `DAT_004f9ee8 != 0` -- and `DAT_004f9ee8` is a value
+    //    combat_DrlCanWeAttack's OWN modal-answer code sets to 1 (then
+    //    conditionally back to 0) EVERY time this exact case is hit
+    //    (00491260:91-98's own gate is unconditional on class==3 && hex
+    //    occupancy==2, no "modal already answered" skip). This port's
+    //    `canAttackHex` doesn't implement that modal-setting side effect at
+    //    all, so the value this port's own control flow would actually see
+    //    is the global's raw, never-touched rest state -- confirmed
+    //    raw-PE-verified this round (RVA->file-offset read at 0x4f9ee8,
+    //    inside the .data section's ON-DISK image): 0x00000000. `DAT_004f9ee8
+    //    == 0` is 00495ea0:81's SWAP branch (`DAT_00519e30 = DAT_00519e34`)
+    //    -- the port's default therefore targets defenders[1] (the SECOND,
+    //    post-sort occupant), not defenders[0]. Combined with fixup 1 above,
+    //    this means: when a Specialist attacks an artillery+non-artillery
+    //    stack, the ARTILLERY (sorted to slot1) is the one resolved against
+    //    by this port's default -- a documented UI-scope gap on WHICH unit
+    //    a real player would have picked via the modal, not a fabrication.
+    //    Non-Specialist attackers keep hitting every occupant, which
+    //    00495ea0's own fill loop confirms is faithful for them (the owner's
+    //    "artillery" framing notwithstanding: the setup function gates this
+    //    collapse on the ATTACKER's class, not the defender's -- see this
+    //    file's own report for the full trail).
     if (defenders.size() == 2 && unitStackOf(state.units[size_t(defenders[0])], unitTypes) == 2 &&
         unitStackOf(state.units[size_t(defenders[1])], unitTypes) != 2) {
         std::swap(defenders[0], defenders[1]);
     }
     if (unitClassOf(state.units[size_t(attackerIdx)], unitTypes) == 3 && defenders.size() > 1) {
+        defenders[0] = defenders[1];
         defenders.resize(1);
     }
 
