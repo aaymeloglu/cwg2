@@ -3088,7 +3088,9 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    unmodeled attack-order variant) — this round calls `FUN_00465830`, NOT
    `FUN_004654d0`, but `00465830_FUN_00465830.c:40-47` carries the
    IDENTICAL `param_3`-gated block (own constants, own structure, same
-   `_g_FireEstimateElevScale`/`_DAT_004ea350`) — TEN real call sites, zero
+   `_g_FireEstimateElevScale`/`_DAT_004ea350`) — TWELVE real call sites
+   (eleven fit the rule with zero exceptions; `0048e740:204` is the one
+   documented deliberate exclusion), zero
    exceptions to ONE rule:
 
    | call site | role | context | gate value |

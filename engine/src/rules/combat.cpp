@@ -334,10 +334,12 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // gate's WRONG role assignment; see combat.md's own dated subsection for
     // the full trail, including objdump evidence). FUN_004654d0's block
     // (decomp/004654d0_FUN_004654d0.c:51-59) is entered when `param_4 != 0`.
-    // TEN real call sites read this round (raw C decomp for the eight
-    // wrapper-body calls, raw objdump disasm -- register-level, since the
-    // decompiler elides these functions' own arguments -- for the two
-    // "round 2"/HTHCF-mode calls FUN_00465830 makes, which turn out to carry
+    // TWELVE real call sites read this round -- eleven fit the single rule
+    // below with zero exceptions; the twelfth, 0048e740:204, is the
+    // documented deliberate exclusion (unported nested duel block). (Raw C
+    // decomp for the eight wrapper-body calls, raw objdump disasm --
+    // register-level, since the decompiler elides these functions' own
+    // arguments -- for the four "round 2"/HTHCF-mode calls, which turn out to carry
     // the IDENTICAL block, keyed on ITS OWN `param_3`, decomp/
     // 00465830_FUN_00465830.c:40-47). Firer roles resolved via
     // combat_DrlSetupCombatVariables.c:53 (`DAT_00519e38 = g_AttackingUnitNum`,
