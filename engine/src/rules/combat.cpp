@@ -601,6 +601,14 @@ CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double sev
 
     if (roleCasualties) *roleCasualties += menKilled;
     unit.men = std::max(0, unit.men - menKilled);
+    // Corpse-eviction fix (Wave 5 Task C, BattleState::evictUnit's own
+    // citation): casualties alone reaching 0 men is a kill exactly like
+    // resolveRetreatOrDestroy's trapped branch -- the caller's own
+    // `men>0 ? resolveMoraleOutcome : defenderDestroyed=true` branch already
+    // treats it as one (kSurrenderDestroy), so it gets the SAME "remove from
+    // the board" treatment here, at the write site, rather than depending on
+    // every caller to notice and evict itself.
+    if (unit.men == 0) state.evictUnit(unitIdx);
 
     const int killed = roundHalfAway(menKilled * 0.333333);
     const int wounded = roundHalfAway(menKilled * 0.666667);
@@ -964,6 +972,14 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
     // whole dead surrender/desertion family per Task 9b's own confirmation).
     state.losses.eliminated[size_t(unit.side)] += unit.men;
     unit.men = 0;
+    // Corpse-eviction fix (Wave 5 Task C, BattleState::evictUnit's own
+    // citation): the original removes a destroyed unit from the board
+    // entirely (combat.md's combat_DrlResolveRetreatOrDestroy pseudocode) --
+    // this port previously zeroed `men` but left the unit a hex occupant
+    // forever. Reused verbatim for the attacker-side trapped destroy too
+    // (this function's own DRY-reuse citation at its call site in
+    // resolveAttack's kRangedMutual attacker-morale block).
+    state.evictUnit(unitIdx);
     result.destroyed = true;
     return result;
 }

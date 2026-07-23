@@ -467,6 +467,32 @@ struct BattleState {
     // calling this.
     void moveUnit(int unitIdx, int toHexId);
 
+    // The destroyed/surrendered counterpart to moveUnit's own erase-half —
+    // removes `units[unitIdx]` from `unitsByHex_` at its CURRENT hex WITHOUT
+    // relocating it anywhere (there is no destination; the unit is gone).
+    // Wave 5 Task C (corpse-eviction fix): combat.md's own
+    // combat_DrlResolveRetreatOrDestroy pseudocode ends its trapped-destroy
+    // branch with "remove the unit from the board" — a destroyed unit
+    // disappears from the original's map entirely, it doesn't linger as a
+    // hex occupant. combat.cpp's resolveRetreatOrDestroy (trapped branch) and
+    // applyCasualtySeverity (casualties-alone-zero-men branch) are the two
+    // real sites that set a unit's `men` to 0 as a kill rather than a
+    // retreat/rout move; both now call this so `unitsAt()` stops returning a
+    // 0-men "corpse" the instant it dies — before this fix a dead unit stayed
+    // a hex occupant forever: still counted by the 2-unit stacking cap, still
+    // `canAttackHex`-targetable, still sortable into the attack's defender
+    // set by the Stack==2 ordering, and (since the per-defender loop already
+    // skips `men<=0`) capable of silently absorbing an attack that resolves
+    // to 0 casualties while still spending the attacker's supply — the exact
+    // Specialist-vs-(dead artillery + live infantry) repro this fix closes
+    // (combat_test.cpp). `unit.hexId` itself is left UNCHANGED (same
+    // "old hex" half moveUnit leaves alone once it erases from it) — nothing
+    // downstream reads a destroyed unit's hexId as "still occupying it",
+    // every occupancy question goes through `unitsAt()`. Idempotent: erasing
+    // an index already absent from the hex's occupant list is a no-op, so
+    // calling this more than once for the same unit is harmless.
+    void evictUnit(int unitIdx);
+
 private:
     friend BattleState buildBattleState(const ScenarioSet& set);
 

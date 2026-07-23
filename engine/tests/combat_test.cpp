@@ -900,6 +900,77 @@ TEST_CASE("applyCasualtySeverity: decrements men, splits killed/wounded, increme
     CHECK(st.losses.wounded[0] == 2);
 }
 
+TEST_CASE("applyCasualtySeverity: zeroing a unit's men evicts it from its hex -- corpses stop occupying "
+          "the board the instant they die, matching moveUnit's own retreat-path eviction [INV "
+          "BattleState::evictUnit; RE combat.md combat_DrlResolveRetreatOrDestroy's own \"remove the "
+          "unit from the board\" pin, generalized to every men==0 write site -- Wave 5 Task C "
+          "corpse-eviction fix]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    // men=1 -> organizationStrength floors to 1 (stat7/stat8 default 0) ->
+    // severity=1.0 guarantees menKilled==1==unit.men, a full kill in one call.
+    ScenarioSet set =
+        makeSet({makeUnit(1000, 0, /*hex*/1, 0, 9001, 5, /*men=*/1, /*origMen=*/100)}, unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.unitsAt(1).size() == 1);  // occupies its hex before the kill
+
+    int roleCasualties = 0;
+    FixedRng rng(50);  // >= any pctWound this severity produces -- no leader roll interferes
+    applyCasualtySeverity(st, /*unitIdx=*/0, /*severity=*/1.0, &roleCasualties, /*arrivalHexOrSentinel=*/0,
+                          /*rearAttack=*/false, unitTypes, rng);
+
+    REQUIRE(st.units[0].men == 0);
+    // Mutation tooth: dropping the evictUnit call makes this fail -- the
+    // corpse stays a hex occupant forever, the exact bug this fix closes.
+    CHECK(st.unitsAt(1).empty());
+}
+
+TEST_CASE("resolveRetreatOrDestroy: a trapped (no-legal-retreat-hex) destroy evicts the unit from its "
+          "hex too -- the SAME treatment as a real retreat's own state.moveUnit eviction, not just a "
+          "`men=0` write [INV BattleState::evictUnit; RE combat.md combat_DrlResolveRetreatOrDestroy's "
+          "own \"remove the unit from the board\" pin -- Wave 5 Task C corpse-eviction fix]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(4, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Defender at 102 (odd column 1) -- hexNeighbors(1,2) (movement.cpp's
+    // own table) is exactly {101, 201, 202, 103, 2, 1}. Attacker at 101 is
+    // the facing direction (skipped at ring 0 regardless of occupancy); the
+    // other FIVE real neighbours (201, 202, 103, 2, 1) are sealed by
+    // enemy-side blockers -> findRetreatHex returns nullopt -> trapped,
+    // regardless of the outcome passed in.
+    ScenarioSet set = makeSet(
+        {makeUnit(2000, 1, /*hex*/102, 0, 9002, 5, /*men=*/100, /*origMen=*/100),  // to be trapped
+         makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, 200, 200),
+         makeUnit(1001, 0, /*hex*/103, 0, 9001, 5, 200, 200),
+         makeUnit(1002, 0, /*hex*/202, 0, 9001, 5, 200, 200),
+         makeUnit(1003, 0, /*hex*/201, 0, 9001, 5, 200, 200),
+         makeUnit(1004, 0, /*hex*/2, 0, 9001, 5, 200, 200),
+         makeUnit(1005, 0, /*hex*/1, 0, 9001, 5, 200, 200)},
+        unitTypes, weapons);
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.unitsAt(102).size() == 1);
+
+    const RetreatResolution result = resolveRetreatOrDestroy(st, /*unitIdx=*/0, /*attackFromHex=*/101,
+                                                              MoraleOutcome::kRout, unitTypes, map, tileInfo,
+                                                              terrFx, transFx);
+
+    REQUIRE(result.destroyed);
+    CHECK(st.units[0].men == 0);
+    // Hex admits a mover again -- movement.cpp's own stacking-cap check
+    // (`state.unitsAt(toHexId).size() < 2`, movement.cpp:90) reads exactly
+    // this same map; an un-evicted corpse would keep failing that check
+    // forever. Mutation tooth: dropping the evictUnit call leaves this
+    // non-empty.
+    CHECK(st.unitsAt(102).empty());
+}
+
 TEST_CASE("rollLeaderCasualty: class==4 (HQ) halves pctWound -- Task 10 fix round, team-lead's own review item") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
@@ -1388,6 +1459,57 @@ TEST_CASE("resolveAttack: a Specialist attacker vs an [artillery + non-artillery
     CHECK(st.units[1].men < 100);   // the ARTILLERY (roster index 1) took casualties
     CHECK(st.units[2].men == 100);  // the non-artillery occupant (roster index 2) is untouched
     CHECK(r.defenderIdx == 1);
+}
+
+TEST_CASE("resolveAttack: a Specialist attacking a hex holding a DEAD artillery + a LIVE infantry "
+          "targets the living unit and produces real casualties -- the owner's exact "
+          "\"specialist-zero\" repro (Defender Casualties 0, supply still spent) fixed by "
+          "corpse-eviction, not by changing the Specialist collapse's own targeting rule [Wave 5 Task C]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, /*unitTypeId=*/9008, 5, /*men=*/100, /*origMen=*/100),  // Specialist attacker
+         makeUnit(2000, 1, /*hex*/1, 0, /*unitTypeId=*/9007, 5, /*men=*/1, /*origMen=*/100),  // artillery, dies below
+         makeUnit(2001, 1, /*hex*/1, 0, /*unitTypeId=*/9002, 5, /*men=*/100, /*origMen=*/100)},  // living infantry
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;  // melee -- keep this test focused on targeting
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Kill the artillery outright via the SAME zero-men write site
+    // (applyCasualtySeverity) a real earlier combat round would have used --
+    // 1 man, severity 1.0 guarantees a full kill (organizationStrength
+    // floors to 1 at men>0). Before this fix, the corpse stayed a hex
+    // occupant; this simulates exactly that prior-turn kill.
+    int dummyRoleCasualties = 0;
+    FixedRng rngKill(50);
+    applyCasualtySeverity(st, /*unitIdx=*/1, /*severity=*/1.0, &dummyRoleCasualties, /*arrivalHexOrSentinel=*/0,
+                          /*rearAttack=*/false, unitTypes, rngKill);
+    REQUIRE(st.units[1].men == 0);
+
+    // PRE-FIX-FAIL (evictUnit reverted): unitsAt(1) still returns [artillery,
+    // infantry]; the Stack==2 sort puts the artillery in slot1, the
+    // Specialist collapse then targets slot1 -- the CORPSE -- and the
+    // per-defender loop's own `men<=0` skip silently no-ops the whole round:
+    // defenderCasualties==0 while attacker.supply still gets spent (the
+    // owner's exact bug). POST-FIX: the dead artillery was evicted the
+    // instant it hit 0 men, so unitsAt(1) returns ONLY the living infantry --
+    // a single-occupant hex the Specialist collapse has nothing to swap.
+    FixedRng rng(32767);
+    const AttackResult r =
+        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+                     rng, nullptr);
+
+    REQUIRE(r.ok);
+    CHECK(r.defenderIdx == 2);          // targets the LIVING infantry, not the corpse
+    CHECK(st.units[2].men < 100);       // real casualties landed
+    CHECK(r.defenderCasualties > 0);
+    CHECK(r.supplyCost == 1);           // supply spent AND casualties actually happened
 }
 
 TEST_CASE("resolveAttack: a kRangedMutual return round uses the FORWARD firepower formula "
@@ -1929,6 +2051,10 @@ TEST_CASE("resolveAttack: defenderOutcomeKind is kSurrenderDestroy when casualti
     CHECK_FALSE(r.defenderRetreated);        // never reached resolveRetreatOrDestroy at all
     CHECK(r.defenderDestroyed);
     CHECK(r.defenderOutcomeKind == CombatOutcomeKind::kSurrenderDestroy);
+    // Wave 5 Task C corpse-eviction fix: a casualties-alone kill gets the
+    // SAME board-removal treatment as the trapped-retreat path -- the
+    // defender's hex (1) is now empty, not still "occupied" by a 0-men corpse.
+    CHECK(st.unitsAt(1).empty());
 }
 
 TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-fire casualties "
@@ -1988,6 +2114,10 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
     CHECK(r.dispatch == CombatDispatch::kMelee);
     CHECK(r.attackerOutcomeKind != CombatOutcomeKind::kRout);
     CHECK(r.attackerOutcomeKind != CombatOutcomeKind::kRetreat);
+    // Wave 5 Task C corpse-eviction fix: the attacker never moved (it died,
+    // it didn't retreat), so its own hex (101) is the one to check -- empty
+    // now, not still holding a 0-men corpse.
+    CHECK(st.unitsAt(101).empty());
 }
 
 // ---------------------------------------------------------------------------
