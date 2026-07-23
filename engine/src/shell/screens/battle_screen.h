@@ -122,9 +122,12 @@ public:
     const std::string& arrivalModalMessage() const { return arrivalModalMessage_; }
     // The combat-result modal BODY, as an aligned ModalTable (Pass-4 item 3 /
     // oracle 33): headers Attacker|Defender, rows Firepower / Casualties /
-    // Morale-VPs / Supply, + a "Leaders Killed N" footnote when nonzero. The
-    // SINGLE SOURCE of the modal's quantities. presentAttackResult feeds this
-    // straight to NoticeBox::setTable for true right-aligned columns.
+    // Morale-VPs / Supply, + a per-side "Leaders Killed A/D" footnote when a
+    // replacement actually landed (Wave 3 fix, owner bugs #5/#7 -- gated on
+    // `leadersReplaced`, not every landed wound roll; see buildAttackResultModal's
+    // own citation). The SINGLE SOURCE of the modal's quantities.
+    // presentAttackResult feeds this straight to NoticeBox::setTable for true
+    // right-aligned columns.
     static ModalTable buildAttackResultModal(const AttackResult& result);
     // The same body rendered to the padded, newline-joined STRING form (byte-
     // identical to the pre-item-3 output). Kept as the queue fallback and the
@@ -156,7 +159,8 @@ public:
     // Replaced` / `attackerLeaderReplaced` -- string_1 entries 14/15, the
     // "during the animation phase" step; THEN the result modal itself, an
     // aligned two-column table (buildAttackResultModal / NoticeBox::setTable,
-    // item 3) with a "Leaders Killed" footnote when `result.leadersCasualty>0`.
+    // item 3) with a per-side "Leaders Killed A/D" footnote when
+    // `result.leadersReplaced>0` (Wave 3 fix).
     // Reuses turnModal_/modalQueue_ (the SAME wood-styled widget beginHalfModal
     // Sequence drives) rather than a second modal type -- sets
     // `modalQueuePurpose_` to `kAttackResult` so openNextModal's drain tail

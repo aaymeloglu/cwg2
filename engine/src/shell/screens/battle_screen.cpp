@@ -780,10 +780,35 @@ ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {
     // Alignment is now REAL: NoticeBox::setTable right-aligns each numeric cell
     // at a computed x (the report_screen drawRightAligned idiom), so the pixel
     // columns line up under the proportional shell font -- superseding the old
-    // wrapText-space-collapse deferral (combat.md item 13). The "Leaders Killed"
-    // footnote stays the single combined AttackResult::leadersCasualty count
-    // (the per-side 0/1 split the oracle shows isn't tracked in AttackResult --
-    // backlogged; quantities here are unchanged from the reviewed prior version).
+    // wrapText-space-collapse deferral (combat.md item 13).
+    //
+    // "Leaders Killed" footnote -- Wave 3 fix (owner bugs #5/#7, combat.md's
+    // "Leaders Killed N footnote... single-count + label caveat" backlog item,
+    // now closed). gameplay.md's own oracle capture (54/55:
+    // "Leader casualties in combat") pins this row's TRUE source: it shows the
+    // mortal-wound REPLACEMENT modal firing in lockstep with a nonzero, PER-SIDE
+    // "(0/1)" row -- the row counts REPLACEMENTS, not every landed wound roll.
+    // The prior code sourced this from `leadersCasualty` (combat.cpp: incremented
+    // for EVERY landed roll, including the 61-100 "no effect, no notice" band --
+    // combat.md's own leader-replacement section) as a single combined number.
+    // That is owner bug #5 exactly: a no-effect-band roll lands (no modal, by
+    // original design -- correct), yet the footnote still reported
+    // "Leaders Killed 1" with no way to tell which side, because it was counting
+    // ANY roll, not an actual kill/replacement, and had no per-side split. Owner
+    // bug #7 (the mortal-wound modal DID show, correctly) is the SAME code path
+    // working as designed for a real forced-replacement band -- no divergence to
+    // explain there, just the missing #5 case above.
+    // Fix: gate on `leadersReplaced` (only rolls that actually forced a
+    // replacement -- combat.cpp's own `outcome.replaced`, set exactly when
+    // `leaderHealthBand() != kNoEffect`) and report the SAME per-side
+    // Attacker/Defender split as every other row, matching the oracle's "(0/1)"
+    // pair and the mortal-wound modal's own side-specific wording one-to-one.
+    // The band-appropriate STRING variant for the modal itself (entry 8 "Leader
+    // Has Died" for the dead band, entries 16/17 for badly-wounded, vs this
+    // fix's entries 14/15 always) stays the pre-existing, separately-tracked
+    // combat.md backlog item ("Leader-modal band→string mapping") -- its exact
+    // band cutoffs are inferred from string wording, not oracle-band-confirmed,
+    // so it is NOT invented here; not what either owner bug reported.
     auto signedStr = [](int v) { return (v > 0 ? "+" : "") + std::to_string(v); };
     ModalTable t;
     t.headers = {"Attacker", "Defender"};
@@ -793,7 +818,9 @@ ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {
                       {std::to_string(result.attackerCasualties), std::to_string(result.defenderCasualties)}});
     t.rows.push_back({"Morale/VPs", {signedStr(result.moraleVpDelta), signedStr(result.moraleVpDelta)}});
     t.rows.push_back({"Supply", {signedStr(-result.supplyCost), signedStr(0)}});
-    if (result.leadersCasualty > 0) t.footnotes.push_back("Leaders Killed " + std::to_string(result.leadersCasualty));
+    if (result.leadersReplaced > 0)
+        t.footnotes.push_back("Leaders Killed " + std::to_string(result.attackerLeaderReplaced ? 1 : 0) + "/" +
+                              std::to_string(result.defenderLeaderReplaced ? 1 : 0));
     return t;
 }
 

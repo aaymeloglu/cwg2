@@ -469,7 +469,12 @@ struct AttackResult {
     int defenderFirePowerDelta = 0;
     int defenderCasualties = 0;  // "Casualties" row -- defender's own role total this attack
     int attackerCasualties = 0;  // return-fire role total (0 when no return-fire round ran)
-    int leadersCasualty = 0;     // count of leader-casualty rolls that actually wounded/killed
+    // count of leader-casualty rolls that landed at all, INCLUDING the 61-100
+    // "no effect, no notice" band (combat.md's leader-replacement section) --
+    // NOT a display source: the oracle's "Leaders Killed" row tracks REPLACEMENTS
+    // (leadersReplaced below), not every landed roll -- using this field for a
+    // UI count was owner bug #5 (Wave 3 fix, battle_screen.cpp's own citation).
+    int leadersCasualty = 0;
     int leadersReplaced = 0;     // Commit C: count of those that also forced/triggered a replacement
     // Pass-4 item 4: which SIDE's leader was replaced this attack, so the battle
     // screen can queue the correct oracle modal. The wording is side-specific:

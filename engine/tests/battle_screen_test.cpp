@@ -1222,8 +1222,9 @@ TEST_CASE("Stage 6 combat-result modal is two-column with BOTH sides' casualties
     CHECK(supplyRow.find("-2") != std::string::npos);
 }
 
-TEST_CASE("Pass-4 item 3: buildAttackResultModal is an aligned ModalTable -- headers, four "
-          "rows whose cells mirror their AttackResult source, and a Leaders Killed footnote") {
+TEST_CASE("Pass-4 item 3 / Wave 3 fix: buildAttackResultModal is an aligned ModalTable -- headers, "
+          "four rows whose cells mirror their AttackResult source, and a per-side Leaders Killed "
+          "footnote") {
     // The table is the SINGLE SOURCE of the modal quantities (NoticeBox::setTable
     // right-aligns each cell for real column alignment). Distinct values per cell
     // so each assertion isolates one cell; a column swap or a mis-sourced cell
@@ -1236,6 +1237,8 @@ TEST_CASE("Pass-4 item 3: buildAttackResultModal is an aligned ModalTable -- hea
     result.defenderCasualties = 26;
     result.supplyCost = 2;
     result.leadersCasualty = 1;
+    result.leadersReplaced = 1;
+    result.defenderLeaderReplaced = true;
 
     const ModalTable t = BattleScreen::buildAttackResultModal(result);
 
@@ -1265,12 +1268,37 @@ TEST_CASE("Pass-4 item 3: buildAttackResultModal is an aligned ModalTable -- hea
     CHECK(!rowByLabel("Morale/VPs").cells.empty());
 
     // The Leaders Killed footnote appears (below a blank line at render) iff a
-    // leader casualty occurred.
+    // REPLACEMENT actually landed (leadersReplaced), formatted as the SAME
+    // per-side Attacker/Defender split as every other row -- gameplay.md's
+    // oracle capture (54/55) shows this row as a "(0/1)" pair alongside the
+    // mortal-wound modal, one nonzero side. defenderLeaderReplaced=true above
+    // -> Attacker column 0, Defender column 1.
     REQUIRE(t.footnotes.size() == 1);
-    CHECK(t.footnotes[0] == "Leaders Killed 1");
+    CHECK(t.footnotes[0] == "Leaders Killed 0/1");
+
+    // Attacker-side replacement flips which column is nonzero.
+    AttackResult atkReplaced = result;
+    atkReplaced.defenderLeaderReplaced = false;
+    atkReplaced.attackerLeaderReplaced = true;
+    CHECK(BattleScreen::buildAttackResultModal(atkReplaced).footnotes[0] == "Leaders Killed 1/0");
+
+    // Wave 3 fix (owner bug #5): a roll that LANDED but hit the 61-100
+    // "no effect, no notice" band (combat.md's leader-replacement section) --
+    // leadersCasualty>0 but leadersReplaced==0 and no side flag set -- must NOT
+    // produce a footnote. The prior code sourced the footnote from
+    // leadersCasualty directly and showed a misleading "Leaders Killed 1" here
+    // with no way to tell which side and no accompanying modal; gating on
+    // leadersReplaced (and the per-side bools) fixes it.
+    AttackResult noEffectBand = result;
+    noEffectBand.leadersCasualty = 1;
+    noEffectBand.leadersReplaced = 0;
+    noEffectBand.defenderLeaderReplaced = false;
+    CHECK(BattleScreen::buildAttackResultModal(noEffectBand).footnotes.empty());
 
     AttackResult noLeader = result;
     noLeader.leadersCasualty = 0;
+    noLeader.leadersReplaced = 0;
+    noLeader.defenderLeaderReplaced = false;
     CHECK(BattleScreen::buildAttackResultModal(noLeader).footnotes.empty());
 }
 
