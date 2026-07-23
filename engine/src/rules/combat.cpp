@@ -11,11 +11,18 @@ namespace cwg2 {
 
 namespace {
 
-// Opposite-direction table for hexNeighbors' own fixed 6-slot layout
-// {N, S, NE-ish, SE-ish, NW-ish, SW-ish} (movement.cpp's own citation: the
-// SAME shape regardless of column parity, just a different row offset per
-// diagonal). N<->S, NE<->SW, SE<->NW.
-constexpr std::array<int, 6> kOppositeDir = {1, 0, 5, 4, 3, 2};
+// Opposite-direction table for hexNeighbors' own fixed 6-slot layout, now
+// INDEX-FAITHFUL to the original's own direction numbering (Stage 7 Task 9
+// hex-parity reconciliation, spec-review fix round -- movement.cpp's own
+// citation has the full byte trail). Own derivation, own verification: for
+// EVERY direction `d` and BOTH column parities, walking `d` then walking
+// `opposite[d]` (evaluated at the landing hex's OWN parity) returns to the
+// origin -- confirmed programmatically, not asserted. The result is the
+// clean, parity-INDEPENDENT rotation `(d+3)%6` -- notably simpler than the
+// prior {1,0,5,4,3,2} (which wasn't a uniform rotation, itself a symptom of
+// having been tuned against the WRONG hexNeighbors ordering rather than
+// derived from the original's own table).
+constexpr std::array<int, 6> kOppositeDir = {3, 4, 5, 0, 1, 2};
 
 // hexId = col*100+row (movement.cpp's own established convention -- rules/
 // has no shared decoder, `cwg2_rules` links `cwg2_gamedata` ONLY and can't

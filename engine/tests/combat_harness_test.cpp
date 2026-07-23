@@ -257,12 +257,15 @@ TEST_CASE("harness T5: a fresh healthy defender STANDS on a single hit (never ro
 // ===========================================================================
 TEST_CASE("harness T6: a retreat lands no closer to the attacker than the defender started") {
     Fixture fx;
-    // Defender at (2,2)=202 (even col); attacker NE at (3,1)=301, adjacent for a
-    // melee attack. Moderate defender org (stat8=60) puts retreatCheck's
-    // attackNumber (0.96) between routConstant (0.85) and retreatConstant (1.15)
-    // -> a clean RETREAT (not a stand, not a rout).
+    // Defender at (2,2)=202 (even col); attacker E at (3,2)=302 -- a REAL
+    // hexNeighbors neighbour under the corrected parity (Stage 7 Task 9;
+    // rules/movement.cpp's hexNeighbors even-column branch idx1 =
+    // (col+1,row)) -- adjacent for a melee attack. Moderate defender org
+    // (stat8=60) puts retreatCheck's attackNumber (0.96) between
+    // routConstant (0.85) and retreatConstant (1.15) -> a clean RETREAT
+    // (not a stand, not a rout).
     BattleState st = buildState(fx, {
-        {1000, 0, /*hex*/301, /*type*/9001, /*wpn*/501, /*men*/2000, kHealthy7, kHealthy8, kHealthy9},  // attacker
+        {1000, 0, /*hex*/302, /*type*/9001, /*wpn*/501, /*men*/2000, kHealthy7, kHealthy8, kHealthy9},  // attacker
         {2000, 1, /*hex*/202, /*type*/9001, /*wpn*/501, /*men*/2000, /*stat7*/10, /*stat8*/60, /*stat9*/10},  // defender
     });
 
@@ -277,13 +280,17 @@ TEST_CASE("harness T6: a retreat lands no closer to the attacker than the defend
     const int endHex = st.units[1].hexId;
 
     // [RE combat.cpp:683-701] findRetreatHex orders neighbours by away-distance
-    // and takes the FARTHEST open one. This open map guarantees a strictly-
-    // farther neighbour exists (S=(2,3), distance 2 vs the start's distance 1),
-    // so the away-max fix MUST reach it -- a strict `>`. The bug-11 fixed compass
-    // order instead returns N=(2,1), distance 1 == the start (never strictly
-    // closer -- a single step can't beat the occupied attacker's distance-0 hex --
-    // but NOT farther either), so the strict inequality is the mutation-sensitive
-    // form here; a `>=` would pass the buggy equal-distance retreat too.
+    // and takes the FARTHEST open one. RE-DERIVED for the corrected parity
+    // (Stage 7 Task 9): of defender 202's non-facing neighbours, (1,3)=103 is
+    // the farthest from the attacker (302) at hexDistanceLike 2, vs the
+    // start's own distance-1 -- this open map guarantees that strictly-
+    // farther neighbour exists, so the away-max fix MUST reach it, a strict
+    // `>`. The bug-11 fixed compass order instead returns the first empty
+    // hex in raw hexNeighbors order (a distance-1 tie, never strictly
+    // closer -- a single step can't beat the occupied attacker's distance-0
+    // hex -- but NOT farther either), so the strict inequality is the
+    // mutation-sensitive form here; a `>=` would pass the buggy
+    // equal-distance retreat too.
     CHECK(hexDistanceLike(endHex, attackerHex) > hexDistanceLike(startHex, attackerHex));
     assertAttackInvariants(before, st, r, 0, 202);
 }

@@ -645,14 +645,15 @@ TEST_CASE("resupplyLadder: Over is unavailable ('Full Supply required') below ca
 TEST_CASE("resupplyLadder: 3+ same-side neighbors force No Supply regardless of the requested tier") {
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(5, 5);
-    // Unit at (2,2) with 3 friendly neighbors at (2,1)/(2,3)/(3,1) -- even
-    // column, hexNeighbors' own layout (movement.h's citation).
+    // Unit at (2,2) with 3 friendly neighbors at (2,1)/(2,3)/(3,2) -- even
+    // column, hexNeighbors' own layout (rules/movement.cpp's hexNeighbors,
+    // corrected parity per Stage 7 Task 9).
     ScenarioSet set = makeSet(
         {
             makeUnit(1000, 0, /*hexId=*/202, 9001, 501, /*supply=*/0),
             makeUnit(1001, 0, /*hexId=*/201, 9001, 501, 0),
             makeUnit(1002, 0, /*hexId=*/203, 9001, 501, 0),
-            makeUnit(1003, 0, /*hexId=*/301, 9001, 501, 0),
+            makeUnit(1003, 0, /*hexId=*/302, 9001, 501, 0),
         },
         makeUnitTypes(), weapons);
     BattleState st = buildBattleState(set);

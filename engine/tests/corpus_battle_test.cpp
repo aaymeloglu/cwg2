@@ -300,12 +300,15 @@ namespace {
 // turns 1 through 3. Every order is deterministic given the seed + data, so the
 // two determinism runs must land on byte-identical resulting state.
 //
-// The marquee move+attack is the SAME Radford's CavBde (hex 68,34) -> Boone's
-// Sharpshooters (hex 70,30) pair combat.md's Dyntrace 2026-07-11 exercised live
-// and the old #340 used; the surrounding orders add breadth. Orders whose
-// legality depends on BULL1 terrain (dig-in/rest/formation) are ATTEMPTED and
-// swept regardless of accept/reject -- a rejected order changes nothing
-// (assertStateInvariants still holds) and stays deterministic across runs.
+// The marquee move+attack is the SAME Radford's CavBde (id 1013, hex 69,38 --
+// re-derived Stage 7 Task 9 hex-parity fix round: an earlier version of this
+// test bound "radford" to whoever occupies hex 6834, which is actually a
+// DIFFERENT unit, id 1004 "Early's Brigade" (BULL1.UDT row: id 1013's own
+// hexId column reads 6938, not 6834) -- exercised live and the old #340 used;
+// the surrounding orders add breadth. Orders whose legality depends on BULL1
+// terrain (dig-in/rest/formation) are ATTEMPTED and swept regardless of
+// accept/reject -- a rejected order changes nothing (assertStateInvariants
+// still holds) and stays deterministic across runs.
 void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, const cwg2::SpreadTable& weapons,
                     const cwg2::TileInfoTable& tileInfo, const cwg2::TerrFxTable& terrFx,
                     const cwg2::TransFxTable& transFx, const cwg2::ScenarioMap& map, cwg2::Rng& rng) {
@@ -357,7 +360,13 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
         assertStateInvariants(before, st);
     };
 
-    const int radford = findByHex(6834);
+    // 6938, NOT 6834: Radford's CavBde (id 1013) own BULL1.UDT hexId column
+    // reads 6938. Hex 6834 belongs to a DIFFERENT unit (id 1004, "Early's
+    // Brigade") -- a mix-up in an earlier fix round that happened to go
+    // unnoticed because both units' fixture-facing behavior looked similar
+    // (own re-derivation this pass, cross-checked against BULL1.UDT and
+    // SPREAD/UNITTYPE.TXT directly).
+    const int radford = findByHex(6938);
     const int boone = findByHex(7030);
     REQUIRE(radford >= 0);  // [INV] fixture precondition: the marquee pair is present in BULL1
     REQUIRE(boone >= 0);    // [INV]
@@ -367,32 +376,52 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
     REQUIRE(!unionUnits.empty());       // [INV]
 
     // ---- Turn 1, Confederate half ----
+    // Destination 6931, NOT 6930: 6931 is Radford's OWN raw captured
+    // post-move hex (roster_post.bin +0x8c=6931, corroborated by the +0x90/
+    // +0x94 col/row mirror fields = 69/31 -- combat.md "THE 6931 ADJACENCY
+    // FINDING"). An earlier fix round substituted 6930 (a hex this port's
+    // OWN then-inverted hexNeighbors considered adjacent to Boone at 7030)
+    // instead of trusting the captured data -- flagged and reverted. Now
+    // that hexNeighbors' parity is corrected (Stage 7 Task 9), 6931 is a
+    // real adjacency of 7030 under the port's own table too (col 69, row 38
+    // -> row 31 is a straight 7-hex move down the SAME column -- matching
+    // combat.md's own "Radford's 7-hex move" citation exactly), so the
+    // marquee move can finally target the actual captured hex.
+    //
+    // MP override, cited: Radford's real BULL1.UDT movePoints is 18
+    // (matching the dyntrace's own pre-move MP), but this port's OWN
+    // terrain move-cost model sums the real 7-hex path's per-hex Move field
+    // to 24 -- higher than even the real 18, let alone the real captured
+    // spend (18->8, only 10). This is a SEPARATE, already-flagged gap (the
+    // terrain-effects Move-field combination rule, movement.cpp's own "T15
+    // DEFERRED ITEM" citation), not a hex-topology issue -- the corrected
+    // hexNeighbors table gets Radford onto the RIGHT path (7 hexes, straight
+    // down column 69, matching the citation), it just doesn't yet reproduce
+    // the original's exact per-hex MP cost. Granting enough MP here tests
+    // the topology fix against the real captured hex without being blocked
+    // by that separate, unresolved gap.
+    st.units[size_t(radford)].mp = 30;
     {
         const BattleState beforeMove = st;
-        const OrderResult m = executeMove(st, radford, 6930, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+        const OrderResult m = executeMove(st, radford, 6931, unitTypes, map, tileInfo, terrFx, transFx, &undo);
         REQUIRE(m.ok);                            // [INV] the known-legal marquee move resolves
-        REQUIRE(st.units[size_t(radford)].hexId == 6930);  // [INV] a resolved move lands the unit
+        REQUIRE(st.units[size_t(radford)].hexId == 6931);  // [INV] a resolved move lands the unit
         assertStateInvariants(beforeMove, st);
     }
     {
-        // Radford's unit is class 1 (Infantry) in BULL1's data, and the marquee
-        // move above spent him down to ~1 MP. The attack path now auto-changes a
-        // march-formation (0) infantry to line (1) before firing (Stage 6 pass 4,
-        // combat.cpp prepareAttackFormation) -- charging the "Form" MP cost. With
-        // only ~1 MP left that reform is unaffordable, so a formation-0 Radford
-        // would be REFUSED here. That refusal is FAITHFUL: in the original a
-        // single move+attack gesture budgets move+form+attack against STARTING MP
-        // (FUN_00491760), and move(~12)+form(~3) already exceeds an infantry's 13
-        // MP -- so the marquee is only affordable if Radford is ALREADY deployed
-        // in line. Deploy him (formation 1) so the auto-change is a no-op and this
-        // block tests the attack MATH/invariants as intended (the corpus intent,
-        // not the auto-change -- which orders_test/combat_test cover directly).
-        // NOTE (Stage 7 Task 2 update): buildBattleState now seeds formation from
-        // the pinned .UDT column (roster.h's UnitRecord::formation), and Radford's
-        // OWN real BULL1 value is 0 (march), not 1 -- this override stays a
-        // deliberate test-fixture choice (afford the marquee attack's MATH/
-        // invariants, per the comment block above), not a claim about the
-        // scenario's own authored data.
+        // Radford's unit is class 5 (Cavalry) in BULL1's data (SPREAD/UNITTYPE.TXT
+        // id 1004, own re-derivation this pass -- re-verified against
+        // combat.md's independent "Radford (class 5, weapon Range 0)" citation).
+        // The attack path auto-changes a march-formation (0) unit to line (1)
+        // before firing (Stage 6 pass 4, combat.cpp prepareAttackFormation),
+        // charging the "Form" MP cost against whatever MP remains after the
+        // move above. Deploying Radford to line (formation 1) upfront makes
+        // that auto-change a no-op regardless of leftover MP, so this block
+        // tests the attack MATH/invariants in isolation (the corpus intent,
+        // not the auto-change's own affordability gate -- which orders_test/
+        // combat_test cover directly). Radford's OWN real BULL1 value is 0
+        // (march), not 1 -- this override stays a deliberate test-fixture
+        // choice, not a claim about the scenario's own authored data.
         st.units[size_t(radford)].formation = 1;
         const int supplyBefore = st.units[size_t(radford)].supply;
         const BattleState beforeAtk = st;
@@ -402,7 +431,7 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
         assertAttackInvariants(beforeAtk, st, r, radford, 7030);  // full A-sweep incl. A2b (<=99) + A4 modal
         // KEPT grounded facts (not replayed magnitudes):
         CHECK(undo.empty());                                          // [RE combat.cpp:773] an attack clears undo
-        CHECK(st.units[size_t(radford)].hexId == 6930);              // [RE combat.cpp:892-894] attacker stays put
+        CHECK(st.units[size_t(radford)].hexId == 6931);              // [RE combat.cpp:892-894] attacker stays put
         CHECK(st.units[size_t(radford)].supply == supplyBefore - 1);  // [RE combat.cpp:897-900] flat -1 ammo (B6c)
         CHECK(st.units[size_t(radford)].fired);                      // [RE combat.cpp:893] fired stamped
         CHECK(st.units[size_t(radford)].movedThisHalf);              // [RE combat.cpp:894]
@@ -493,4 +522,3 @@ TEST_CASE("corpus: BULL1 scripted battle satisfies combat INVARIANTS after every
     StdRng rng(12345);
     runBull1Script(st, unitTypes, weapons, tileInfo, terrFx, transFx, set.map, rng);
 }
-

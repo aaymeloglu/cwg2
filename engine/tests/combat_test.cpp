@@ -860,15 +860,22 @@ TEST_CASE("resolveAttack: a fresh defender attacked by a strong attacker STANDS,
 TEST_CASE("findRetreatHex: retreats to a hex FARTHER from the attacker, not the first empty one in "
           "compass order (bug 11 fix, mutation-sensitive)") {
     // The prior port returned the first empty passable neighbour in a FIXED
-    // compass order {N,S,NE,SE,NW,SW} (only the single facing direction
-    // skipped), with no away-preference -- so a diagonal attacker could send
-    // the defender to a CLOSER hex. Here the attacker sits NE of the defender:
-    //   defender @ (2,2)=202 (even col); attacker @ (3,1)=301 (its NE).
-    // With every neighbour open, the OLD code skips NE (facing) and returns
-    // N=(2,1)=201 -- hex-distance 1 from the attacker, i.e. NO farther than the
-    // defender's own start. The AWAY-ordered code returns S=(2,3)=203 --
-    // hex-distance 2, strictly farther. Mutation guard: revert the ordering and
-    // this returns 201.
+    // hexNeighbors order (only the single facing direction skipped), with no
+    // away-preference -- so a diagonal attacker could send the defender to a
+    // CLOSER hex. Here the attacker sits directly E of the defender:
+    //   defender @ (2,2)=202 (even col); attacker @ (3,2)=302, hexNeighbors'
+    //   own index 1 (rules/movement.cpp's even-column branch: (col,row-1)
+    //   idx0=201, (col+1,row) idx1=302, (col+1,row+1) idx2=303, (col,row+1)
+    //   idx3=203, (col-1,row+1) idx4=103, (col-1,row) idx5=102 -- corrected
+    //   parity, Stage 7 Task 9).
+    // hexDistance from each non-facing neighbour to the attacker (302):
+    //   201->1, 303->1, 203->1, 103->2, 102->2. 103 and 102 tie for
+    // farthest; hexNeighbors' own index order (stable-sort tiebreak) puts
+    // 103 (idx4) before 102 (idx5), so the AWAY-ordered code returns 103.
+    // The OLD fixed-order code (skip only the facing idx1, then first-empty
+    // in raw index order) would instead return idx0=201 -- distance 1, NOT
+    // farther than the defender's own start. Mutation guard: revert the
+    // away-sort and this returns 201 instead of 103.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(4, 4);
@@ -883,9 +890,9 @@ TEST_CASE("findRetreatHex: retreats to a hex FARTHER from the attacker, not the 
     BattleState st = buildBattleState(set);
 
     const std::optional<int> hex =
-        findRetreatHex(st, /*unitIdx=*/0, /*awayFromHex=*/301, unitTypes, map, tileInfo, terrFx, transFx);
+        findRetreatHex(st, /*unitIdx=*/0, /*awayFromHex=*/302, unitTypes, map, tileInfo, terrFx, transFx);
     REQUIRE(hex.has_value());
-    CHECK(*hex == 203);  // the away hex (dist 2), NOT the fixed-order-first N=201 (dist 1)
+    CHECK(*hex == 103);  // the away hex (dist 2), NOT the fixed-order-first idx0=201 (dist 1)
 }
 
 TEST_CASE("resolveAttack clears the ATTACKER's dug-in state and zeroes its MP "
@@ -1175,13 +1182,23 @@ TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack 
     // so after the bug-8a fix (routCheck is now a no-op) the defender routs via
     // retreatCheck's own low-org-stat gate (stat < 2) -- rout is not gone, only
     // rout-on-overwhelming-force moved out of routCheck. The bug-11 away-order
-    // then sends the fleeing melee defender to the FARTHEST open hex; the
-    // straight-back / far-diagonal escape hexes are BLOCKED so it is forced to
-    // the lateral (2,2)=202, still hex-distance 1 from the attacker -- inside
-    // melee reach, so C3 still permits its return fire, at full melee firepower
-    // where the dug-in cover flip is observable. men=200 attacker sits on a
-    // return-fire casualty boundary (with the pre-F2 leak: rear=2 vs no-rear=1
-    // -- verified by a throwaway leak-reintroduction sweep; post-fix both 2).
+    // then sends the fleeing melee defender to the FARTHEST open hex.
+    //
+    // RE-DERIVED for the Stage 7 Task 9 hex-parity fix: melee reach
+    // (withinWeaponReach, Range<=1) is gated on hexDirection (exact
+    // hexNeighbors membership), NOT hexDistance -- so the retreat
+    // destination must be a REAL neighbour of the attacker's hex, not just
+    // "hex-distance 1" by the coarser metric. Attacker (1,1)=101 (odd col);
+    // defender (1,2)=102 (odd col; hexNeighbors idx0=101 is the facing
+    // direction, skipped on ring 0). Of defender 102's other 5 neighbours
+    // (idx1=201, idx2=202, idx3=103, idx4=2, idx5=1), only 201 and 1 are
+    // ALSO true hexNeighbors of the attacker (own re-derivation: the two
+    // hexes flanking a shared edge are always the pair of mutual neighbours
+    // of two adjacent hexes) -- i.e. still in melee reach after the
+    // retreat. Blocking idx3=103 (hex-distance 2, the away-sort's own
+    // first choice), idx2=202, and idx4=2 leaves 201 (idx1) as the
+    // earliest-ordered open candidate among the remaining hex-distance-1
+    // ties, so the away-sort lands the defender there.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(4, 5);
@@ -1190,16 +1207,16 @@ TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack 
     const TransFxTable transFx = makeUniformTransFx();
 
     auto runOnce = [&](bool markDefenderRear) {
-        // Attacker at (1,1)=101; defender at (1,2)=102 (directly S). The three
-        // blockers occupy the defender's straight-back / far-diagonal escape
-        // hexes so findRetreatHex is forced to (2,2)=202 -- still hex-distance
-        // 1 from the attacker, i.e. inside a melee weapon's reach.
+        // Attacker at (1,1)=101; defender at (1,2)=102 (directly S in
+        // hexNeighbors' own idx0 sense). The three blockers close off every
+        // away-preferred escape hex except (2,1)=201, which is still a real
+        // hexNeighbors-neighbour of the attacker -- in melee reach.
         ScenarioSet set = makeSet(
             {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/200, /*origMen=*/200),
              makeUnit(2000, 1, /*hex*/102, 0, 9002, 5, /*men=*/200, /*origMen=*/200),
-             makeUnit(2001, 1, /*hex*/103, 0, 9002, 5, 200, 200),   // blocker (1,3), straight back
-             makeUnit(2002, 1, /*hex*/203, 0, 9002, 5, 200, 200),   // blocker (2,3)
-             makeUnit(2003, 1, /*hex*/3, 0, 9002, 5, 200, 200)},    // blocker (0,3)
+             makeUnit(2001, 1, /*hex*/103, 0, 9002, 5, 200, 200),   // blocker idx3=(1,3), farthest by hexDistance
+             makeUnit(2002, 1, /*hex*/202, 0, 9002, 5, 200, 200),   // blocker idx2=(2,2)
+             makeUnit(2003, 1, /*hex*/2, 0, 9002, 5, 200, 200)},    // blocker idx4=(0,2)
             unitTypes, weapons);
         for (auto& u : set.roster.units) u.weaponId = 501;  // all melee (Range=0)
         set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
@@ -1218,8 +1235,8 @@ TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack 
         REQUIRE(r.ok);
         REQUIRE(r.rearAttack == markDefenderRear);  // the forward flag really did differ between runs
         REQUIRE(r.defenderRetreated);               // the defender fled laterally (still adjacent)
-        REQUIRE(st.units[1].hexId == 202);          // (2,2) is the only lateral dist-1-from-attacker hex
-                                                     // left once blockers fill 103/203/003 -- still in reach
+        REQUIRE(st.units[1].hexId == 201);          // (2,1) is the earliest-ordered open hex still in
+                                                     // melee reach of the attacker once 103/202/002 are blocked
         REQUIRE(r.attackerCasualties > 0);          // the return-fire round actually inflicted casualties
         return r.attackerCasualties;
     };
@@ -1489,7 +1506,10 @@ TEST_CASE("resolveAttack: defenderOutcomeKind/defenderRetreatHexId populate on a
           "[RE combat.h AttackResult::defenderOutcomeKind citation]") {
     // Shape borrowed from the F2 regression guard above (a weak melee defender
     // with default org stats routs via retreatCheck's low-org-stat gate;
-    // blockers force it to the one lateral hex still in melee reach).
+    // blockers force it to the one lateral hex still in melee reach --
+    // RE-DERIVED for the Stage 7 Task 9 hex-parity fix, see that test's own
+    // citation: melee reach needs a REAL hexNeighbors membership, not just
+    // hex-distance 1, so the forced escape hex is (2,1)=201, not (2,2)=202).
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(4, 5);
@@ -1501,8 +1521,8 @@ TEST_CASE("resolveAttack: defenderOutcomeKind/defenderRetreatHexId populate on a
         {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/200, /*origMen=*/200),
          makeUnit(2000, 1, /*hex*/102, 0, 9002, 5, /*men=*/200, /*origMen=*/200),
          makeUnit(2001, 1, /*hex*/103, 0, 9002, 5, 200, 200),
-         makeUnit(2002, 1, /*hex*/203, 0, 9002, 5, 200, 200),
-         makeUnit(2003, 1, /*hex*/3, 0, 9002, 5, 200, 200)},
+         makeUnit(2002, 1, /*hex*/202, 0, 9002, 5, 200, 200),
+         makeUnit(2003, 1, /*hex*/2, 0, 9002, 5, 200, 200)},
         unitTypes, weapons);
     for (auto& u : set.roster.units) u.weaponId = 501;  // melee
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
@@ -1515,13 +1535,13 @@ TEST_CASE("resolveAttack: defenderOutcomeKind/defenderRetreatHexId populate on a
                                          map, rng, nullptr);
     REQUIRE(r.ok);
     REQUIRE(r.defenderRetreated);
-    REQUIRE(st.units[1].hexId == 202);  // the forced lateral escape hex (F2's own citation)
+    REQUIRE(st.units[1].hexId == 201);  // the forced lateral escape hex (F2's own citation)
     // kRout OR kRetreat, never kNone/kSurrenderDestroy -- the unit fled to a
     // legal hex, it wasn't trapped or reduced to 0 men by casualties alone.
     CHECK((r.defenderOutcomeKind == CombatOutcomeKind::kRout ||
           r.defenderOutcomeKind == CombatOutcomeKind::kRetreat));
-    CHECK(r.defenderRetreatHexId == 202);  // the destination echoed from RetreatResolution
-    CHECK(r.defenderHexIdAtStart == 102);  // the STATIC pre-combat hex (av.md "e70"), NOT 202
+    CHECK(r.defenderRetreatHexId == 201);  // the destination echoed from RetreatResolution
+    CHECK(r.defenderHexIdAtStart == 102);  // the STATIC pre-combat hex (av.md "e70"), NOT 201
 }
 
 TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRout from kRetreat "
@@ -1635,10 +1655,13 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
     const TransFxTable transFx = makeUniformTransFx();
 
     // Same hex layout as the F2 regression guard above: attacker at 101,
-    // defender at 102, three same-side blockers on the defender's straight-
-    // back/far-diagonal escape hexes so its own post-forward-round rout
+    // defender at 102, three same-side blockers on the defender's
+    // away-preferred escape hexes so its own post-forward-round rout
     // (default org stats -- retreatCheck's own stat<2 gate always fires) is
-    // forced to (2,2)=202, still hex-distance 1 from the attacker -- INSIDE
+    // forced to (2,1)=201, a REAL hexNeighbors-neighbour of the attacker
+    // (RE-DERIVED for the Stage 7 Task 9 hex-parity fix -- melee reach needs
+    // exact hexNeighbors membership, not just hex-distance 1; see the F2
+    // guard's own citation for the shared-neighbour derivation) -- INSIDE
     // melee reach, so the return-fire round (C3's own reach gate) still runs
     // instead of being dodged by the retreat. The ATTACKER is the fragile one
     // this time (men=1); the defender is massively overmatched-the-other-way
@@ -1649,8 +1672,8 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
         {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/1, /*origMen=*/200),
          makeUnit(2000, 1, /*hex*/102, 0, 9002, 5, /*men=*/100000, /*origMen=*/100000),
          makeUnit(2001, 1, /*hex*/103, 0, 9002, 5, 200, 200),
-         makeUnit(2002, 1, /*hex*/203, 0, 9002, 5, 200, 200),
-         makeUnit(2003, 1, /*hex*/3, 0, 9002, 5, 200, 200)},
+         makeUnit(2002, 1, /*hex*/202, 0, 9002, 5, 200, 200),
+         makeUnit(2003, 1, /*hex*/2, 0, 9002, 5, 200, 200)},
         unitTypes, weapons);
     for (auto& u : set.roster.units) u.weaponId = 501;  // melee -- return-fire round runs
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
@@ -1662,7 +1685,7 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
     const AttackResult r =
         resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
     REQUIRE(r.ok);
-    REQUIRE(st.units[1].hexId == 202);  // the defender routed but stayed in reach (F2's own citation)
+    REQUIRE(st.units[1].hexId == 201);  // the defender routed but stayed in reach (F2's own citation)
     REQUIRE(r.attackerCasualties > 0);  // the return-fire round actually landed
     REQUIRE(st.units[0].men == 0);      // and wiped the 1-man attacker outright
     CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy);

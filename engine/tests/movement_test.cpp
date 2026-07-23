@@ -353,11 +353,13 @@ TEST_CASE("legalMoves floods within the unit's MP budget on a uniform map") {
     BattleState st = buildBattleState(set);
 
     const auto reached = legalMoves(st, 0, unitTypes, map, tileInfo, terrFx, transFx);
-    // Origin + the 6 direct (col=2, even) neighbors -- battle/hex_geometry.h's
-    // own even-column offsets: (2,1) (2,3) (3,1) (3,2) (1,1) (1,2).
+    // Origin + the 6 direct (col=2, even) neighbors -- rules/movement.cpp's
+    // hexNeighbors even-column branch: (col,row-1) (col+1,row) (col+1,row+1)
+    // (col,row+1) (col-1,row+1) (col-1,row), i.e. (2,1) (3,2) (3,3) (2,3)
+    // (1,3) (1,2) for (2,2) -- corrected parity, Stage 7 Task 9.
     CHECK(reached.size() == 7);
     CHECK(reached.at(202) == 0);
-    for (const int hexId : {201, 203, 301, 302, 101, 102}) {
+    for (const int hexId : {201, 302, 303, 203, 103, 102}) {
         REQUIRE(reached.count(hexId) == 1);
         CHECK(reached.at(hexId) == 1);
     }
@@ -415,13 +417,16 @@ TEST_CASE("computeMovePath returns the cheapest hex sequence, empty when unreach
     ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/202, 0, 9001, /*movePoints=*/2)}, unitTypes);
     BattleState st = buildBattleState(set);
 
-    // Direct neighbor: one-hex path.
-    CHECK(computeMovePath(st, 0, unitTypes, map, tileInfo, terrFx, transFx, 301) == std::vector<int>{301});
-    // Two-step path: (2,2) -[102]-> (1,2) -[3]-> (0,3), both hex-adjacency
-    // steps verified by hand against battle/hex_geometry.h's own odd/even
-    // column offsets.
+    // Direct neighbor: one-hex path. 302 (col3,row2) is a direct hexNeighbors
+    // hop from (2,2) under the corrected even-column parity (Stage 7 Task 9;
+    // rules/movement.cpp's hexNeighbors).
+    CHECK(computeMovePath(st, 0, unitTypes, map, tileInfo, terrFx, transFx, 302) == std::vector<int>{302});
+    // Two-step path: (2,2) -[103]-> (1,3) -[3]-> (0,3) -- re-derived via
+    // floodFillMoveRange's own Dijkstra (uniform cost=1, mp=2) against the
+    // corrected hexNeighbors table; 103 is the unique cost-1 predecessor of
+    // 3 within budget.
     CHECK(computeMovePath(st, 0, unitTypes, map, tileInfo, terrFx, transFx, 3) ==
-         (std::vector<int>{102, 3}));
+         (std::vector<int>{103, 3}));
     // Unreachable (out of MP budget): empty.
     CHECK(computeMovePath(st, 0, unitTypes, map, tileInfo, terrFx, transFx, 400).empty());
 }
@@ -444,7 +449,9 @@ TEST_CASE("executeMove commits atomically: relocates the unit, spends MP, flips 
     CHECK(st.units[0].mp == 1);  // 3 - (cost1 + cost1) along the 2-hex path
     CHECK(st.unitsAt(202).empty());
     CHECK(st.unitsAt(3) == std::vector<int>{0});
-    CHECK(st.vpOwner.at(102) == 0);
+    // Path is (202)->103->3 under the corrected hexNeighbors parity (Stage 7
+    // Task 9; re-derived via floodFillMoveRange's own Dijkstra above).
+    CHECK(st.vpOwner.at(103) == 0);
     CHECK(st.vpOwner.at(3) == 0);
     CHECK_FALSE(undo.empty());
 }

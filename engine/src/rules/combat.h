@@ -31,12 +31,12 @@ namespace cwg2 {
 // (combat.md's own per-step subsection headers), composed by resolveAttack.
 
 // Opposite-direction lookup for `hexNeighbors`' own fixed 6-slot ordering
-// (movement.h) -- NOT a claim about the original's own numeric direction
-// encoding (irrelevant externally; only "opposite" and "the other five" are
-// behaviorally load-bearing, both preserved by this port's own consistent
-// indexing). `hexNeighbors` always returns {N, S, NE-ish, SE-ish, NW-ish,
-// SW-ish} regardless of column parity, so the geometric opposite pairing
-// (N<->S, NE<->SW, SE<->NW) is column-parity-independent.
+// (movement.h) -- NOW INDEX-FAITHFUL to the ORIGINAL's own direction
+// numbering (Stage 7 Task 9 hex-parity reconciliation, spec-review fix
+// round; movement.h's own citation has the full byte trail). `hexNeighbors`
+// returns each direction 0-5 in the SAME order `FUN_004747e0`'s own
+// `local_48` table does; `kOppositeDir` (combat.cpp) is the clean rotation
+// `(d+3)%6`, own-verified programmatically for both column parities.
 int hexDirection(int fromCol, int fromRow, int toCol, int toRow);  // -1 if not adjacent
 int oppositeHexDirection(int direction);
 
