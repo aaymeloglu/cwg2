@@ -783,7 +783,11 @@ int main(int argc, char** argv) {
         //     simplification, not a fidelity gap this draw-over approach
         //     could close by trying harder.
         //   - centered at native size (smk_player.h's own nativeSize=true),
-        //     per-clip click-skip (the SAME pollSkip shape IntroScreen uses).
+        //     scaled by this same `scale` (Wave 4 fix, smk_player.h's own
+        //     `scale` citation -- the clip is native to the 640x480 LOGICAL
+        //     content, which this renderer displays at `scale`x since no SDL
+        //     logical size is set), per-clip click-skip (the SAME pollSkip
+        //     shape IntroScreen uses).
         //   - missing-file defense: resolveSiblingCaseInsensitive (gamedata/
         //     resolve_sibling.h, the SAME resolver videotable_test.cpp's own
         //     corpus test already uses for VIDEO.TXT's mixed-case filenames
@@ -795,7 +799,7 @@ int main(int argc, char** argv) {
         //     deliberate, documented divergence, general robustness rather
         //     than bug-for-bug parity). A resolved-but-corrupt file is
         //     playSmk's own {.fileMissing=true} path, handled the same way.
-        ctx.playClip = [&ctx](const std::string& clipFilename) {
+        ctx.playClip = [&ctx, scale](const std::string& clipFilename) {
             std::filesystem::path resolved;
             try {
                 resolved = cwg2::resolveSiblingCaseInsensitive(ctx.paths.videoDir(), clipFilename);
@@ -815,7 +819,7 @@ int main(int argc, char** argv) {
             // duplicate that one byte-for-byte).
             auto pollSkip = [&ctx]() -> bool { return cwg2::pollSkipEvents(ctx.quitRequested); };
 
-            cwg2::playSmk(resolved, ctx.renderer, pollSkip, /*nativeSize=*/true);
+            cwg2::playSmk(resolved, ctx.renderer, pollSkip, /*nativeSize=*/true, scale);
 
             if (!wasPlaying.empty() && ctx.music) ctx.music->play(wasPlaying);
         };

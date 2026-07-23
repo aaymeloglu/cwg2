@@ -4,6 +4,8 @@
 #include <filesystem>
 #include <functional>
 
+#include "ui/widget.h"  // Rect, for centeredNativeRect's SDL-free test seam
+
 // SDL-free header: the renderer is an opaque pointer so screens/tests can pull
 // this in without <SDL.h> (and its main() shim). The .cpp includes SDL.
 struct SDL_Renderer;
@@ -46,6 +48,18 @@ uint64_t videoFrameDeadline(long framesShown, double msPerFrame, uint64_t startT
 // be stretched to fill a 640x480 output the way the intro is — Task 9's own
 // shell wiring passes true for combat-clip playback.
 //
+// `scale` (nativeSize path only; Wave 4 fix): the port sets NO SDL logical
+// size on the shared renderer (main.cpp's own citation there), so its 640x480
+// LOGICAL content is displayed at `scale`x real output pixels everywhere else
+// on screen (main.cpp's integerScaleFactor). "Native size" per the pin above
+// means native to that logical content, not to raw output pixels — so a
+// combat clip must ALSO be drawn at `scale`x or it reads too small relative
+// to the rest of the UI (owner bug: the clip was the only on-screen element
+// missing the multiplier). Ignored on the letterbox path (letterbox already
+// fills the real output at whatever size that is). Default 1 keeps
+// IntroScreen's own nativeSize=false call, and any nativeSize=true call that
+// doesn't pass one, byte-identical to pre-fix behavior.
+//
 // A missing/corrupt file returns {.fileMissing=true} without throwing — the
 // intro skips such videos silently (the original tolerates missing videos,
 // av.md). If the audio device won't open, playback continues muted on the
@@ -57,6 +71,15 @@ uint64_t videoFrameDeadline(long framesShown, double msPerFrame, uint64_t startT
 // renderer == nullptr is decode-only: every frame is decoded (audio still
 // queued/paced) but nothing is drawn, for headless "does it decode" checks.
 SmkPlayResult playSmk(const std::filesystem::path& file, SDL_Renderer* renderer,
-                      std::function<bool()> pollSkip, bool nativeSize = false);
+                      std::function<bool()> pollSkip, bool nativeSize = false, int scale = 1);
+
+// Pure center-rect math for the nativeSize combat-clip path (av.md's
+// video_PlaySmkFile pin: centered, unscaled, at the clip's own size —
+// `centeredNativeRect`'s own header citation above has the `scale` rationale)
+// — extracted so it's testable without an SDL renderer, the same shape as
+// ui/widget.h's own fitRectDownscale. `outW`/`outH` is the destination
+// surface size (real renderer output pixels); `vw`/`vh` the clip's own
+// stored size; `scale` multiplies vw/vh before centering.
+Rect centeredNativeRect(int outW, int outH, int vw, int vh, int scale);
 
 }  // namespace cwg2

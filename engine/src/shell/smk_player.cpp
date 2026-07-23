@@ -49,18 +49,27 @@ SDL_Rect letterbox(SDL_Renderer* renderer, int vw, int vh) {
 
 // av.md's combat-clip contract: centered at the clip's OWN size, no scaling
 // at all (not even a "shrink to fit" — the original never shrinks either,
-// every shipped combat clip is far smaller than the play area).
-SDL_Rect centeredNative(SDL_Renderer* renderer, int vw, int vh) {
+// every shipped combat clip is far smaller than the play area) — `scale`
+// (Wave 4 fix, smk_player.h's own citation) reinterprets "own size" as native
+// to the port's 640x480 LOGICAL content rather than raw output pixels.
+SDL_Rect centeredNative(SDL_Renderer* renderer, int vw, int vh, int scale) {
     int ow = 0, oh = 0;
     SDL_RenderGetLogicalSize(renderer, &ow, &oh);
     if (ow == 0 || oh == 0) SDL_GetRendererOutputSize(renderer, &ow, &oh);
-    return SDL_Rect{(ow - vw) / 2, (oh - vh) / 2, vw, vh};
+    const Rect r = centeredNativeRect(ow, oh, vw, vh, scale);
+    return SDL_Rect{r.x, r.y, r.w, r.h};
 }
 
 }  // namespace
 
+Rect centeredNativeRect(int outW, int outH, int vw, int vh, int scale) {
+    const int dw = vw * scale;
+    const int dh = vh * scale;
+    return Rect{(outW - dw) / 2, (outH - dh) / 2, dw, dh};
+}
+
 SmkPlayResult playSmk(const std::filesystem::path& file, SDL_Renderer* renderer,
-                      std::function<bool()> pollSkip, bool nativeSize) {
+                      std::function<bool()> pollSkip, bool nativeSize, int scale) {
     SmkPlayResult result;
 
     std::unique_ptr<SmkVideo> video;
@@ -85,7 +94,7 @@ SmkPlayResult playSmk(const std::filesystem::path& file, SDL_Renderer* renderer,
         // texture into a dh-tall rect, applying the Smacker Y-doubling that the
         // original honors (INTRO2 stored 400x148, shown 400x296 — without this
         // it renders vertically squished, shellflow.md port bug 1).
-        dst = nativeSize ? centeredNative(renderer, vw, dh) : letterbox(renderer, vw, dh);
+        dst = nativeSize ? centeredNative(renderer, vw, dh, scale) : letterbox(renderer, vw, dh);
         // Letterbox bars come from RenderClear, so pin the clear color to opaque
         // black rather than inheriting whatever the ambient draw color was.
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
