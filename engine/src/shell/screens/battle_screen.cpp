@@ -271,6 +271,11 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     }
     const EndHalfResult result = TurnController::endHalf(model_.state, unitTypes_);
     hud_.setCurrentSide(model_.state.currentSide);
+    // Stage 7 Task 15 fix round wave 2: mirror the flip into the menu bar's
+    // own End Turn item -- greyed for the incoming half iff it's now the
+    // AI's (dispatchMenuCommand's kEndTurn case citation), visually honest
+    // rather than merely inert.
+    menuBar_.setEnabled(menu_cmd::kEndTurn, !aiControlsCurrentSide());
     playTurnScheduleCue(ctx, result);
     beginHalfModalSequence(ctx, result);
 }
@@ -418,8 +423,20 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
             confirmModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
             break;
         case menu_cmd::kEndTurn:
-            // The SAME end-turn lane the HUD button/Cmd-T accelerator use.
-            endTurn(ctx);
+            // The SAME end-turn lane the HUD button/Cmd-T accelerator use --
+            // and the SAME guard (aiControlsCurrentSide()'s own citation).
+            // Stage 7 Task 15 fix round wave 2 (review-caught census gap):
+            // the menu bar stays live/visible during an AI half BY DESIGN
+            // (a human watching a vs-AI battle can still open File/Game
+            // Controls), but this ONE command must not -- it was the sole
+            // menu item both enabled at enter() AND left ungated, letting a
+            // human end the AI's OWN half on its behalf. Belt-and-suspenders
+            // with the setEnabled(..., !aiControlsCurrentSide()) calls below
+            // (finishEndTurn()/enter()), which grey the item so it reads as
+            // inert rather than silently doing nothing -- this guard is what
+            // actually stops it if dispatchMenuCommand is ever reached another
+            // way (e.g. a future test seam bypassing the greyed hit-test).
+            if (!aiControlsCurrentSide()) endTurn(ctx);
             break;
         case menu_cmd::kShowVpLocations:
             // Toggle the existing captured-hex VP-flag rendering (Task 12) and
@@ -965,6 +982,12 @@ void BattleScreen::enter(AppContext& ctx) {
         // here since no half has run yet, but endTurn() calls this again every
         // time TurnController::endHalf() flips it.
         hud_.setCurrentSide(model_.state.currentSide);
+        // Stage 7 Task 15 fix round wave 2: turn 1's opening half can start
+        // on an AI-controlled side too (a scenario whose firstPlayer is the
+        // AI's seat) -- the unconditional setEnabled(kEndTurn, true) loop
+        // above predates this AI-aware check, so re-assert it here the same
+        // way finishEndTurn() does at every later half boundary.
+        menuBar_.setEnabled(menu_cmd::kEndTurn, !aiControlsCurrentSide());
         hud_.attachTileSet(&tiles_);
         // Stage 6 Task 11: the panel's own live fire-estimate number
         // (rules/fire_estimate.h) -- unitTypes_/weapons_ are already loaded

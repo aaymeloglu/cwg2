@@ -2505,3 +2505,61 @@ TEST_CASE("Task 14: the VP-locations menu item toggles the display flag and its 
     s.handleEvent(h.ctx, clickEntryOf(s.menuBar(), 2, vpRow));
     CHECK_FALSE(s.menuBar().checked(menu_cmd::kShowVpLocations));  // toggled off
 }
+
+// --- Stage 7 Task 15 fix round wave 2: review-caught census gap -------------
+// The menu bar's own "Game Controls > End Turn" command reaches endTurn()
+// through dispatchMenuCommand(), a code path entirely separate from the HUD
+// End Turn button/Ctrl-T accelerator this file's own aiControlsCurrentSide()
+// guard was fitted to (battle_screen.h's own citation) -- it was the one
+// order-issuing input left ungated, AND the one item still unconditionally
+// setEnabled(true) at enter() regardless of who the opening side is.
+TEST_CASE("Task 15 fix round wave 2: the menu bar's End Turn command is greyed "
+         "and inert during an AI-controlled half, live again on the human's "
+         "own") {
+    Harness h;
+    installMenuFont(h.ctx);
+    BattleModel m = makeTestModel(/*side=*/1);  // human plays Union (side 1)
+    m.aiControlled[0] = true;                   // AI plays Confederate (side 0) -- opens first
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
+    REQUIRE(s.model().state.currentSide == 0);
+    REQUIRE(s.aiControlled(0));
+
+    s.handleEvent(h.ctx, clickMenuButton());  // show the bar
+    CHECK_FALSE(s.menuBar().enabled(menu_cmd::kEndTurn));  // greyed for the AI's own half
+
+    s.handleEvent(h.ctx, clickHeaderOf(s.menuBar(), 1));  // "Game Controls"
+    const int entry = entryIndexOf(s.menuBar(), 1, menu_cmd::kEndTurn);
+    REQUIRE(entry >= 0);
+    s.handleEvent(h.ctx, clickEntryOf(s.menuBar(), 1, entry));  // the exploit click
+
+    // Inert: MenuBar itself refuses to dispatch a greyed entry ("Greyed item
+    // ... consume, stay open" -- menu_bar.cpp's own handleEvent citation),
+    // and dispatchMenuCommand's own kEndTurn case is ALSO gated as a second
+    // line of defense. Either way: no resupply modal, no half advance.
+    CHECK(s.menuBar().menuOpen());            // the dropdown stayed open (inert click)
+    CHECK_FALSE(s.resupplyModalOpen());
+    CHECK(s.model().state.currentSide == 0);  // still the AI's half
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // close the dropdown (menu_bar.cpp's own Escape branch)
+    REQUIRE_FALSE(s.menuBar().menuOpen());
+
+    // --- Positive control: end the AI's half through its own real tail
+    // (devFinishEndTurn -- the driver's own half-end path; no order needs to
+    // succeed for this), reach the human's own half, and confirm the
+    // IDENTICAL menu click now genuinely opens the resupply modal -- proving
+    // the guard is specific to the AI's own half, not a general regression
+    // in the menu End Turn command.
+    s.devFinishEndTurn(h.ctx);
+    int guard = 0;
+    while (s.turnModalOpen() && guard++ < 8) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.model().state.currentSide == 1);
+    REQUIRE_FALSE(s.aiControlled(1));
+    CHECK(s.menuBar().enabled(menu_cmd::kEndTurn));  // live again
+
+    s.handleEvent(h.ctx, clickHeaderOf(s.menuBar(), 1));
+    const int entry2 = entryIndexOf(s.menuBar(), 1, menu_cmd::kEndTurn);
+    REQUIRE(entry2 >= 0);
+    s.handleEvent(h.ctx, clickEntryOf(s.menuBar(), 1, entry2));
+    CHECK(s.resupplyModalOpen());  // the SAME click genuinely worked this time
+}
