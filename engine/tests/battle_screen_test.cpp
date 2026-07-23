@@ -77,7 +77,12 @@ const std::string kUnitTypeText =
 // unconditionally (rules::weaponSupplyInfo's own data source) -- same "must
 // ship one, or a missing file throws inside enter()'s try block" reasoning
 // kTerrFxText's own citation already documents for TERRFX.TXT.
-const std::string kWeaponText = "ID\tFull Supply\tSupply Cost\r\n501\t8\t5\r\n";
+// "Range" column added (Stage 7 Task 9 Wave 2, item C6's own shell-layer
+// regression test below): row 501 stays Range=0 (melee, same effective
+// value the prior "no Range column -> fallback 0" reading already gave
+// every other test in this file); row 505 is a long-range/artillery weapon
+// (Range=5) used ONLY by that new test.
+const std::string kWeaponText = "ID\tFull Supply\tSupply Cost\tRange\r\n501\t8\t5\t0\r\n505\t8\t5\t5\r\n";
 
 // TERRFX.TXT (Stage 6 Task 8): BattleScreen::enter() now loads this
 // unconditionally (rules::moveCost/legalMoves' own data source, gamedata/
@@ -755,6 +760,79 @@ TEST_CASE("Stage 6 pass 4: attackable-shading reflects MOVE-AND-ATTACK reachabil
     const std::unordered_set<int>* atk2 = s.devAttackRangePtr();
     REQUIRE(atk2 != nullptr);
     CHECK(atk2->empty());  // fired -> every enemy SHADED
+}
+
+TEST_CASE("Stage 7 Task 9 Wave 2 (owner bug #6): a long-range (Range>1) unit's attackable-shading "
+          "is NOT move-and-attack -- it stays capped by its weapon's own Range from its CURRENT "
+          "hex, unlike a melee/short-range unit's shading which correctly extends over its full "
+          "move range [RE combat_DrlCanWeAttack 00491260 vs FUN_00490430]",
+          "[battle_screen]") {
+    // Confed A at 505, an artillery-family unit (weapon 505, Range=5) with a
+    // huge move budget (20 MP, Move cost 1/hex per kTerrFxText -- reaches
+    // hexes far beyond its own Range=5 firing radius). Enemy H sits 8 hexes
+    // from A's CURRENT hex (505->513, distance 8) -- OUT of A's Range=5, but
+    // well within reach of "any hex A's own move range covers, +5 more" --
+    // exactly the combination that produced the owner's "artillery appear to
+    // have actual infinite range" report before this fix. Enemy G sits at
+    // 509 (distance 4, inside Range=5 from A's CURRENT hex) -- genuinely
+    // attackable without moving.
+    ScenarioSet set = makeBareMap();
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord confedA;
+    confedA.id = 1;
+    confedA.side = 0;
+    confedA.hexId = 505;
+    confedA.arrivalTurn = 0;
+    confedA.movePoints = 20;
+    confedA.unitTypeId = 9001;
+    confedA.orgNodeId = confedOrg.id;
+    confedA.weaponId = 505;  // Range=5, long-range/artillery
+    confedA.men = 100;
+
+    auto unionAt = [&](int id, int hexId) {
+        UnitRecord u;
+        u.id = id;
+        u.side = 1;
+        u.hexId = hexId;
+        u.arrivalTurn = 0;
+        u.movePoints = 5;
+        u.unitTypeId = 9001;
+        u.orgNodeId = unionOrg.id;
+        u.weaponId = 501;
+        u.men = 100;
+        return u;
+    };
+    const UnitRecord enemyG = unionAt(2, 509);  // distance 4 from 505 -- within Range=5, no move needed
+    const UnitRecord enemyH = unionAt(3, 513);  // distance 8 -- out of Range=5, reachable only via the bug
+
+    set.roster = resolveTestRoster({confedA, enemyG, enemyH}, {confedOrg, unionOrg});
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
+    m.playerSide = 0;
+
+    Harness h;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal
+
+    s.modelForTest().state.units[0].supply = 8;
+    REQUIRE(s.devSelectHex(505));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    const std::unordered_set<int>* atk = s.devAttackRangePtr();
+    REQUIRE(atk != nullptr);
+    CHECK(atk->count(509) == 1);  // G: within Range=5 from the CURRENT hex -> UNSHADED
+    CHECK(atk->count(513) == 0);  // H: beyond Range=5 -- move-and-attack must NOT rescue this
 }
 
 // Shared fixture for the move-and-attack (pass 5 item 2) cases: Confed A at 505

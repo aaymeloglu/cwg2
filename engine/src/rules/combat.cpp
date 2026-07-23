@@ -80,9 +80,14 @@ int oppositeHexDirection(int direction) {
 }
 
 bool withinWeaponReach(int fromHexId, int targetHexId, int weaponRange) {
-    if (weaponRange <= 0)  // melee: exact adjacency only
+    // Range<=1: melee AND "medium"/short (combat.h's own citation --
+    // combat_DrlCanWeAttack, 00491260, handles both via a real move-up path
+    // that always ends exactly adjacent to the target). Range>1: true
+    // long-range/artillery (FUN_00490430, 00490430:58's own `distance<=Range`
+    // gate, no movement, no "+1" slack).
+    if (weaponRange <= 1)
         return hexDirection(colOf(fromHexId), rowOf(fromHexId), colOf(targetHexId), rowOf(targetHexId)) >= 0;
-    return hexDistance(fromHexId, targetHexId) <= weaponRange + 1;  // ranged: canAttackHex's own +1 bound
+    return hexDistance(fromHexId, targetHexId) <= weaponRange;
 }
 
 OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHexId,
@@ -98,16 +103,14 @@ OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHe
     if (occupants.empty()) return {false, ""};
     if (state.units[size_t(occupants[0])].side == attacker.side) return {false, ""};
 
-    // combat_DrlCanWeAttack's own adjacency/range probe is a
-    // state_ComputeMovePath-based reachability walk (this file's own
-    // header citation) -- this port substitutes a simple hex-distance bound
-    // keyed off the attacker's own WEAPON.TXT "Range" column (the SAME
-    // named column the dispatch-key/severity/firepower-total functions all
-    // read), a documented simplification, not a literal port: melee (Range<=0)
-    // requires exact adjacency, ranged a generous hex-distance <= Range+1 bound
-    // (NOT the original's exact min/max-range-column pair, unpinned per
-    // combat.md's "unexplored g_WeaponTable columns" note). The reach test
-    // itself is withinWeaponReach (extracted Stage 6 playtest pass 4 so the
+    // combat_DrlCanWeAttack's/FUN_00490430's own adjacency/range probes are
+    // real reachability walks/distance gates (withinWeaponReach's own
+    // citation, Stage 7 Task 9 Wave 2 fix) -- this port substitutes a
+    // hex-distance bound keyed off the attacker's own WEAPON.TXT "Range"
+    // column (the SAME named column the dispatch-key/severity/firepower-
+    // total functions all read): Range<=1 requires exact adjacency, Range>1
+    // requires hex-distance <= Range. The reach test itself is
+    // withinWeaponReach (extracted Stage 6 playtest pass 4 so the
     // move-and-attack shading overlay reuses it from hypothetical hexes).
     const int range = weaponIntCol(attacker, weapons, "Range", 0);
     if (!withinWeaponReach(attacker.hexId, targetHexId, range))

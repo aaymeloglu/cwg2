@@ -28,8 +28,10 @@ using namespace cwg2::rules_test;  // makeSet/makeUnit + the shared synthetic fi
 // artillery table the C3 test builds inline (below) is unchanged -- it exercises a
 // different Range/Power/Indirect? combination than the shared table carries.
 
-TEST_CASE("withinWeaponReach: melee reach is exact adjacency; ranged is a Range+1 hex-distance "
-          "bound -- and it holds from a HYPOTHETICAL from-hex (Stage 6 pass 4 move-and-attack)") {
+TEST_CASE("withinWeaponReach: Range<=1 (melee AND short/medium) is exact adjacency; Range>1 "
+          "(long-range/artillery) is a hex-distance <= Range bound, no slack -- and Range<=1 holds "
+          "from a HYPOTHETICAL from-hex (Stage 6 pass 4 move-and-attack) [RE combat_DrlCanWeAttack "
+          "00491260 / FUN_00490430, Stage 7 Task 9 Wave 2 fix]") {
     // Hex ids are col*100+row. 505 (col5,row5) and 506 (col5,row6) are
     // neighbours on the odd-q grid; 507 (col5,row7) is 2 hexes away.
     // Melee (Range 0): only exact neighbours are in reach.
@@ -39,9 +41,18 @@ TEST_CASE("withinWeaponReach: melee reach is exact adjacency; ranged is a Range+
     // reach it from a hypothetical hex 506 adjacent to it (this is exactly what
     // the shading overlay probes over moveRange_).
     CHECK(withinWeaponReach(506, 507, /*weaponRange=*/0));
-    // Ranged (Range 5): the bound is hex-distance <= Range+1 == 6.
-    CHECK(withinWeaponReach(505, 511, /*weaponRange=*/5));        // distance 6 == Range+1, in reach
-    CHECK_FALSE(withinWeaponReach(505, 512, /*weaponRange=*/5));  // distance 7 > Range+1, out of reach
+    // Range==1 ("medium", e.g. a Specialist's Sharpshooter -- WEAPON.TXT
+    // corpus-verified Range=1) is ALSO exact adjacency, not a 2-hex standoff:
+    // combat_DrlCanWeAttack's own state_ComputeMovePath walk always ends
+    // adjacent to the target regardless of Range<=1's exact value (owner bug
+    // #3's own fix).
+    CHECK(withinWeaponReach(505, 506, /*weaponRange=*/1));        // adjacent -- in reach
+    CHECK_FALSE(withinWeaponReach(505, 507, /*weaponRange=*/1));  // 2 hexes -- out of reach even at Range=1
+    // Range>1 (true long-range/artillery, FUN_00490430's own path): the
+    // bound is hex-distance <= Range, no "+1" slack (00490430:58's own
+    // `distance<=Range` legality gate).
+    CHECK(withinWeaponReach(505, 510, /*weaponRange=*/5));        // distance 5 == Range, in reach
+    CHECK_FALSE(withinWeaponReach(505, 511, /*weaponRange=*/5));  // distance 6 > Range, out of reach
 }
 
 TEST_CASE("canAttackHex: adjacent enemy is legal for a melee (Range=0) unit") {
@@ -85,6 +96,44 @@ TEST_CASE("canAttackHex: rejects a hex outside a melee unit's adjacency") {
     const OrderResult r = canAttackHex(st, 0, 202, unitTypes, weapons, map);
     CHECK_FALSE(r.ok);
     CHECK_FALSE(r.reason.empty());
+}
+
+TEST_CASE("canAttackHex: a Range==1 (short/medium, e.g. a Specialist's Sharpshooter) attacker "
+          "CANNOT fire from 2 hexes away -- owner bug #3, Range==1 is not a standoff distance "
+          "[RE combat_DrlCanWeAttack 00491260, Stage 7 Task 9 Wave 2]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    // Hex ids are col*100+row: 505 and 507 are 2 hexes apart on this grid
+    // (the SAME pair withinWeaponReach's own test uses).
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hexId=*/505, 0, 9001), makeUnit(2000, 1, /*hexId=*/507, 0, 9002)}, unitTypes, weapons);
+    set.roster.units[0].weaponId = 502;  // Range=1 ("medium"/short, per makeWeapons())
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    const ScenarioMap map = makeUniformMap(8, 8);
+
+    const OrderResult r = canAttackHex(st, 0, 507, unitTypes, weapons, map);
+    CHECK_FALSE(r.ok);
+}
+
+TEST_CASE("canAttackHex: a Range>1 (long-range/artillery) attacker is legal at EXACTLY its Range "
+          "distance and illegal one hex beyond -- no '+1' slack, owner bug #6 "
+          "[RE FUN_00490430:58 'distance<=Range', Stage 7 Task 9 Wave 2]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hexId=*/505, 0, 9001), makeUnit(2000, 1, /*hexId=*/510, 0, 9002),
+         makeUnit(2001, 1, /*hexId=*/511, 0, 9002)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 505;  // Range=5, artillery (per makeWeapons())
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    const ScenarioMap map = makeUniformMap(8, 12);
+
+    CHECK(canAttackHex(st, 0, 510, unitTypes, weapons, map).ok);        // distance 5 == Range -- legal
+    CHECK_FALSE(canAttackHex(st, 0, 511, unitTypes, weapons, map).ok);  // distance 6 > Range -- illegal
 }
 
 TEST_CASE("canAttackHex: rejects an out-of-supply attacker") {

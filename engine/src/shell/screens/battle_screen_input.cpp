@@ -105,19 +105,36 @@ void BattleScreenInput::recomputeMoveRange() {
         // (the mispaint is the rare moved-almost-out-of-MP case, not the norm).
         if (!sel.fired && sel.supply > 0) {  // canAttackHex's own whole-set gates
             const int selRange = weaponIntCol(sel, weapons_, "Range", 0);
+            // Move-and-attack applies ONLY to Range<=1 units (Stage 7 Task 9
+            // Wave 2, owner bug #6, combat.h/withinWeaponReach's own citation):
+            // Range<=1 dispatches through combat_DrlCanWeAttack (00491260),
+            // which computes a real move-up path before firing -- Range>1
+            // (true long-range/artillery) dispatches through FUN_00490430
+            // instead, which has NO state_ComputeMovePath call at all and
+            // tests reach from the unit's CURRENT hex only. Probing every hex
+            // in moveRange_ for a long-range unit was the actual source of the
+            // owner's "artillery appear to have actual infinite range" report
+            // -- an artillery piece's own move range (many hexes) combined
+            // with its own weapon Range around each of THOSE hexes balloons
+            // the attackable set far beyond the weapon's real standoff cap.
+            const bool canMoveAndAttack = selRange <= 1;
             for (const BattleUnit& u : model_.state.units) {
                 if (u.side == model_.state.currentSide || u.men <= 0) continue;
                 if (atk.count(u.hexId)) continue;  // one probe per occupied enemy hex
-                // Origin ∈ moveRange_ always (seeded above), so one loop covers
-                // "fire from the current hex OR after a move"; moveRange_ is
-                // always engaged here (just assigned from legalMoves).
                 bool reachable = false;
-                for (const auto& [h, cost] : *moveRange_) {
-                    (void)cost;
-                    if (withinWeaponReach(h, u.hexId, selRange)) {
-                        reachable = true;
-                        break;
+                if (canMoveAndAttack) {
+                    // Origin ∈ moveRange_ always (seeded above), so one loop
+                    // covers "fire from the current hex OR after a move".
+                    for (const auto& [h, cost] : *moveRange_) {
+                        (void)cost;
+                        if (withinWeaponReach(h, u.hexId, selRange)) {
+                            reachable = true;
+                            break;
+                        }
                     }
+                } else {
+                    // Long-range: current position only, no move-up.
+                    reachable = withinWeaponReach(sel.hexId, u.hexId, selRange);
                 }
                 if (reachable) atk.insert(u.hexId);
             }
@@ -349,7 +366,13 @@ AttackResult BattleScreenInput::issueAttackOrder(int toHexId) {
     const std::vector<int>& occupants = model_.state.unitsAt(toHexId);
     const bool enemyTarget =
         !occupants.empty() && model_.state.units[size_t(occupants[0])].side != model_.state.currentSide;
-    if (enemyTarget && !sel.fired && sel.supply > 0 && !withinWeaponReach(sel.hexId, toHexId, range)) {
+    // Move-and-attack is Range<=1 only (Stage 7 Task 9 Wave 2, owner bug #6):
+    // combat_DrlCanWeAttack (Range<=1) computes a real move-up path before
+    // firing; FUN_00490430 (Range>1, true long-range/artillery) has no
+    // movement step at all -- see recomputeMoveRange's own citation for the
+    // full RE trail. A Range>1 unit out of current reach just falls through
+    // to the direct resolveAttack call below, which correctly rejects it.
+    if (range <= 1 && enemyTarget && !sel.fired && sel.supply > 0 && !withinWeaponReach(sel.hexId, toHexId, range)) {
         if (const std::optional<int> approach = selectApproachHex(unitIdx, toHexId, range)) {
             // issueMoveOrder charges the move MP, clears dug-in, starts the walk
             // animation (moveAnim_), and pushes the move onto undo_.

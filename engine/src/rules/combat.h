@@ -47,13 +47,40 @@ int hexDistance(int fromHexId, int toHexId);
 
 // The position-dependent half of canAttackHex's own reach test: whether an
 // attacker whose WEAPON.TXT "Range" value is `weaponRange`, standing on
-// `fromHexId`, has `targetHexId` within weapon reach -- melee (Range<=0)
-// requires exact adjacency (rules::hexDirection >= 0), ranged requires
-// hex-distance <= Range+1 (the SAME forward-gate bound canAttackHex uses).
-// Extracted (Stage 6 playtest pass 4) so the move-and-attack shading overlay
-// can test reach from HYPOTHETICAL move-destination hexes -- canAttackHex
-// itself can't be called for a hypothetical position (it reads the attacker's
-// live hexId) -- without duplicating the distance/adjacency rule.
+// `fromHexId`, has `targetHexId` within weapon reach.
+//
+// FIX (Stage 7 Task 9 Wave 2 item C, owner bugs #3/#4/#6, combat.md T15
+// backlog item 1's "canAttackHex hex-dist simplification"): re-derived from
+// TWO click-time legality functions, not one -- `combat_DrlCanWeAttack`
+// (00491260) and `FUN_00490430`, both raw-PE/decomp-read this pass:
+//
+// - Range<=1 (melee AND "medium"/short, e.g. a Specialist's Sharpshooter
+//   weapon -- WEAPON.TXT corpus-verified EVERY id-1003 weapon row carries
+//   Range=1) dispatches through `combat_DrlCanWeAttack` (00416c10's `else`
+//   branch, gated `weaponRangeClass<=1`; 00491260's own assert --
+//   `if(1<rangeClass) AssertFail("range<1")` -- proves this). That function
+//   computes a REAL `state_ComputeMovePath` walk whose last hex is the
+//   target and whose PENULTIMATE hex (`DAT_004f9ed4`, 00491260:47) is the
+//   "attack from" hex the unit moves to -- i.e. even a Range==1 unit must
+//   end up EXACTLY ADJACENT to fire, not 2 hexes out. Range==1 is "fires
+//   without closing to hand-to-hand", not a standoff distance. The prior
+//   `weaponRange+1` bound wrongly let a Specialist attack from 2 hexes away
+//   (owner #3) and, since the port's Euclidean bound has no path-blocking
+//   check, "through" an inaccessible intervening hex (owner #4) -- exact
+//   adjacency reuses the move-and-attack orchestration's own moveRange_
+//   (already path/terrain-aware), closing both.
+// - Range>1 (true long-range/artillery) dispatches through `FUN_00490430`
+//   instead (00416c10's own `if(1<rangeClass)` branch) -- a SEPARATE
+//   function with NO `state_ComputeMovePath` call at all: it reads the
+//   attacker's CURRENT hex only (no move-up) and gates legality on
+//   `if (weaponRangeClass < hexDistance) reject` (00490430:58) -- i.e. legal
+//   iff `distance <= Range`, no "+1" slack. This IS the actual cap on
+//   artillery range (owner #6) -- the port's own inflated "infinite range"
+//   symptom came from a DIFFERENT bug (move-and-attack wrongly generalized
+//   to long-range units in the shell layer, battle_screen_input.cpp; see
+//   that file's own citation), not from this bound being absent, but the
+//   prior `+1` slack here was still an unpinned generosity now corrected to
+//   the exact pinned cap.
 bool withinWeaponReach(int fromHexId, int targetHexId, int weaponRange);
 
 // Small shared readers, promoted out of this file's own anonymous namespace
@@ -107,11 +134,12 @@ int applyMountedLongRangeScale(int strength, int weaponRange, int unitClass, int
 // side (never a friendly hex); adjacency/range per the attacker's own
 // WEAPON.TXT "Range" column (findColumn/cellIntAt -- the SAME named column
 // combat.md's dispatch-key section cites by raw offset, `g_WeaponTable
-// [+0x8c]`; melee (Range==0) requires exact adjacency (rules::hexDirection
-// resolves, -1 otherwise), any Range>0 uses a hex-distance bound scaled by
-// the range value -- see combat.cpp's own citation, a documented
+// [+0x8c]`) via withinWeaponReach -- Range<=1 (melee AND "medium"/short)
+// requires exact adjacency (rules::hexDirection resolves, -1 otherwise),
+// Range>1 (true long-range/artillery) requires hex-distance <= Range -- see
+// withinWeaponReach's own citation (Stage 7 Task 9 Wave 2 fix), a documented
 // simplification of `combat_DrlCanWeAttack`'s own `state_ComputeMovePath`-
-// based reachability probe, not a literal port of it).
+// based reachability probe, not a literal port of it.
 // NOT individually reproduced (bounded, combat_DrlCanWeAttack's own body):
 // the function's finer rejection codes (2/3/6/-1, retreat-hex/path-length
 // edge cases) -- this port collapses every non-supply/non-fired/non-range
