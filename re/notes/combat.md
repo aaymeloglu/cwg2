@@ -2687,14 +2687,43 @@ strength = organizationStrength(attacker)   // FUN_00475180, ALREADY PORTED (sal
                                      // 10 below is the CODE FIX, not just this note.
 if weaponRangeFlag > 1: strength = round(strength * _DAT_004ea340)          // 1/9, raw-PE-verified
 if attackerClass==5 && attacker.formation==1: strength = round(strength * _DAT_004ea348)  // 0.8
-rngTerm = rng_RandCrt() / 40          // FUN_00466490 -- CRT stream, NOT rng_RandGame.
-                                     // CONDITIONAL on the caller's own elevGate flag at the
-                                     // real call site (still untraced to a concrete trigger
-                                     // this round -- Task 10's own port always evaluates this
-                                     // roll rather than assume the gate is off, team-lead's
-                                     // "do not assume determinism" guardrail) -- corrects the
-                                     // salvage map's blanket "the live formulas are RNG-free"
-                                     // claim, which never traced this function
+rngTerm = ((rng_RandCrt() % 40) + 1 + 79) * 0.01   // FUN_00466490 -- CRT stream, NOT rng_RandGame.
+                                     // CORRECTED (Stage 7 Task 9 Wave 2 fix round, item #8): the
+                                     // line above superseded a WRONG reading (`rng_RandCrt()/40`,
+                                     // an unbounded-feeling 0..819.175 multiplicative swing) that
+                                     // this file itself carried for the whole Stage 6/7 port --
+                                     // ⚠ DO NOT TRUST FUN_00466490's DECOMPILED C
+                                     // (`iVar1 = rng_RandCrt(); return iVar1 / 0x28;`). Ghidra
+                                     // elided the function's entire FPU tail and rendered the
+                                     // `idiv`'s REMAINDER (edx) as if the quotient (eax) fed a
+                                     // plain C `/` -- the SAME class of x87-stack elision this
+                                     // file's own "double k1" precedent already warned about, just
+                                     // not caught here until a fix round independently re-disasmed
+                                     // it. Raw instruction bytes (own verification, `objdump -d -M
+                                     // intel --start-address=0x466490 --stop-address=0x4664b8`,
+                                     // cross-checked at both of the function's own real call sites,
+                                     // 0x465659 inside FUN_004654d0 and 0x465952 inside
+                                     // FUN_00465830, both gated on the confirmed-always-1 elevGate):
+                                     //   call 0x4df000 (rng_RandCrt)     ; eax = rand()
+                                     //   cdq ; mov ecx,0x28 ; idiv ecx   ; edx = rand()%40 (the
+                                     //                                     REMAINDER, not eax)
+                                     //   inc edx                         ; edx = (rand()%40)+1
+                                     //   fild dword ptr [esp]            ; load as float
+                                     //   fadd qword ptr [0x4ea370]       ; += 79.0 (raw-PE-verified
+                                     //                                     this round, sanity-
+                                     //                                     checked against 3
+                                     //                                     already-known constants)
+                                     //   fmul qword ptr [0x4ea200]       ; *= 0.01 (already-known k1)
+                                     // Real range [0.80, 1.19], mean ~0.995 -- a MILD ~±20% jitter
+                                     // around 1.0, not a wild 0-819x swing. CONDITIONAL on the
+                                     // caller's own elevGate flag at the real call site -- THAT part
+                                     // of the old reading was correct: elevGate is CONFIRMED always
+                                     // 1 at all 8 real call sites across the four `do_the_combat`
+                                     // wrappers (Stage 7 Task 9 Wave 2's own audit, no exceptions),
+                                     // so "always evaluated" stands as a CONFIRMED reading now, not
+                                     // a guess -- corrects the salvage map's blanket "the live
+                                     // formulas are RNG-free" claim, which never traced this
+                                     // function, in the term-SHAPE direction, not the gate direction
 firePower = strength * supportTerm * rngTerm * elevFactor * term2 * term3 * term1
 if weaponRangeFlag != 0:
     if weaponRangeClass>1 && attacker.formation==0: firePower *= g_FireEstimateElevScale   // 0.1, confirmed above
@@ -2780,6 +2809,56 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    original in EITHER direction depending on which gate is actually live.
    Needs: a raw-disasm pass over 2-3 real call sites to pin the true trigger
    conditions, not just the formula shape.
+   **REFRAME (Stage 7 Task 9 Wave 2 fix round, item #8's own resolution):**
+   `elevGate` is now CLOSED -- raw disasm at all 8 real call sites across the
+   four `do_the_combat` wrappers (0x465659/0x465952 and the six more sites the
+   Wave 2 report's own call-site table lists) shows a literal `1`, no
+   exceptions, so "always evaluated" is a CONFIRMED reading for that one gate,
+   not a guess. What was actually wrong turned out NOT to be a gate-condition
+   question at all -- it was the NOISE TERM'S OWN SHAPE (`rng_RandCrt()/40`,
+   an unbounded-feeling 0..819.175 swing) being misread from a decompiler bug
+   in `FUN_00466490` itself (see this section's own corrected `rngTerm` line
+   and its DO-NOT-TRUST banner, above) -- the actual term is a mild
+   `((rand()%40)+80)*0.01` jitter in [0.80,1.19]. That was the real root cause
+   of the "casualties seem whacked" owner report (#8), now fixed in
+   `rules/combat.cpp`. `weaponRangeFlag`/`coverGate` threading STAYS open (not
+   resolved by this fix round) but is confirmed a non-factor for the
+   casualty-magnitude complaint specifically -- checked directly against the
+   real Radford/Boone dyntrace reconciliation (see this section's own
+   reconciliation table, below) using the CORRECTED rngTerm: neither of
+   `weaponRangeFlag`'s own two gated conditions (`weaponRange>1`,
+   `attackerClass in {1,2}`) fire for either Radford (class 5, weapon Range 0)
+   or Boone (class 3, weapon Range 1) regardless of the gate's true value, so
+   this specific reconciliation doesn't move whether or not the gate is
+   threaded correctly. A future pass should still thread it properly for
+   other matchups where it WOULD matter (e.g. a dismounted-formation
+   infantry/engineer attacker).
+
+   **Reconciliation table (Radford/Boone, the "Dyntrace 2026-07-11" section's
+   own real captured attack -- CavBde id 1013 vs Sharpshooters id 2006,
+   result modal Attacker Cas 15 / Defender Cas 5).** Hand-computed by calling
+   `resolveAttack` directly (own scratch harness, real stat7/8/9/weapon
+   values from `re/extracted/dyntrace-2026-07-11/roster.bin` + BULL1.UDT +
+   the real WEAPON.TXT/TERRFX.TXT rows for both units, not synthetic
+   stand-ins) across the corrected term's full roll range:
+
+   | roll (0-39) | rngTerm | defenderCas (Boone, real=5) | attackerCas (Radford, real=15) |
+   |---|---|---|---|
+   | 33-36 | 1.13-1.16 | 6 | 14 |
+   | 38-39 | 1.18-1.19 | 6 | **15** (exact) |
+
+   A roll near the TOP of the mild jitter range (not a rare low outlier --
+   the earlier, pre-fix-round reconciliation attempt had wrongly concluded
+   this needed an implausibly LOW roll, ~37-58 out of 0-32767 under the OLD
+   broken term; that reconciliation is superseded, it was itself downstream
+   of the same decompiler bug) reproduces the ATTACKER's exact real casualty
+   count and lands the DEFENDER's within 1. One correction along the way:
+   the dyntrace README's own "moved one hex (6938→6931)" wording isn't the
+   literal attack-launch hex under this port's own `hexNeighbors` adjacency
+   (col69/row31 is not adjacent to Boone's col70/row30 hex 7030 in this
+   port's odd/even-column-parity table) -- 6930 is the actual neighbor used
+   for this reconciliation; flagged as a minor imprecision in that historical
+   note's own wording, not a new finding about the engine.
    **`attackSeverity`'s own `param_5`/`param_6` cover gate -- RESOLVED (Stage 6
    Task 15 Batch C2, see item 3).** The `weaponRangeFlag`/`elevGate`/`coverGate`
    firepower gates above remain open.
