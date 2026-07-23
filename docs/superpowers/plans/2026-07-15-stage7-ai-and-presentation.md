@@ -420,6 +420,13 @@ NEXT task that touches the named file; none blocks a PR on its own.
    (ai_turn_test.cpp:223/:235, single-copy today): Task 15's end-to-end
    test needs the same human-simulation loop — HOIST to shell_test_util.h
    as part of Task 15 (preempt the 3rd-copy rule, don't fold reactively).
+11. `rules/combat.cpp::resolveAttack` is ~380 lines after Wave 2
+   (banner-commented, navigable, citation-dense — fine today). TRIGGER:
+   the next task adding a dispatch branch extracts the defender-set-fixup
+   block (~:1007-1063) into a named helper.
+12. `engine/tests/combat_test.cpp` is ~1820 lines / 44 cases after Wave 2
+   (no redundancy found). TRIGGER: next unrelated touch splits by topic
+   (firepower/severity/morale/dispatch).
 
 ## Backlog interactions (do not silently absorb)
 
