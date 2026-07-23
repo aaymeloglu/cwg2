@@ -2906,6 +2906,82 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    inherits whatever wrong/right adjacency `hexNeighbors` produces -- once
    this is fixed, that reach fix's own behavior changes (correctly) with it,
    no code change needed there.
+
+   **NOW FIXED (Stage 7 Task 9, scoped follow-up fix round).** Reconciled all
+   three anchors as ONE consistent system rather than flipping a parity
+   condition on a guess:
+   - **Anchor 1 (rendering, Stage 5 pixel test)**: real. Its OWN conclusion
+     ("some fixed half of the columns get the +30 offset") was never in
+     doubt; what was wrong was that throwaway, never-committed test
+     harness's own uncross-checked LABEL of which physical columns it had
+     just observed as "odd" -- a labeling slip, not a rendering bug.
+   - **Anchor 2 (this port's game-logic read)**: real and, on this pass,
+     DOUBLY confirmed -- `FUN_004747e0` (rear-attack direction, retreat-hex
+     search, artillery scatter) AND `FUN_00474650` (the movement pathfinding
+     flood-fill `state_ComputeMovePath`/`combat_DrlCanWeAttack` actually
+     route combat-reach legality through) share a BYTE-IDENTICAL 18-int
+     lookup table. Two independently decompiled call sites, zero FPU/
+     decompiler-elision risk, one answer.
+   - **Anchor 3 (the real captured attack)**: real, and the SUBSTITUTION
+     flagged last pass (asserting 6930 instead of trusting the captured
+     6931) is now understood as unnecessary -- 6931 was always the right
+     hex, this port's own table just had the wrong parity.
+   - **The resolution**: transcribed `FUN_004747e0`'s `local_48` table
+     PER-DIRECTION (not just as a set) into `hexNeighbors`
+     (`rules/movement.cpp`) and `HexGeometry::absY` (`battle/hex_geometry.h`,
+     EVEN columns now get the +30, matching the game-logic table); re-derived
+     `kOppositeDir` (`rules/combat.cpp`) as the clean `(d+3)%6` rotation the
+     corrected per-index ordering implies, replacing the old non-uniform
+     `{1,0,5,4,3,2}` (itself a symptom of having been tuned against the
+     wrong table). A NEW permanent `[INV]` test
+     (`hex_geometry_test.cpp`, "hexNeighbors and HexGeometry agree on visual
+     adjacency") pins the two systems against each other directly --
+     mutation-verified: reverting EITHER `HexGeometry::absY`'s parity OR
+     `hexNeighbors`' parity branch independently trips 288 of its 1728
+     assertions. This is the missing tooth that let the mismatch ship
+     undetected through three stages; it's permanent so it can't happen again.
+   - **Fallout swept**: every test whose fixture encoded a specific hex
+     under the old parity was re-derived against the corrected table (not
+     patched to force the old numbers) -- movement flood/shading
+     (`movement_test.cpp`, `map_renderer_test.cpp`), retreat-away ordering
+     (`combat_test.cpp`'s `findRetreatHex` guard, `combat_harness_test.cpp`
+     T6), rear-attack facing (the F2 regression guard), adjacency-based
+     reach (the Wave 2 fix's own tests), camera/geometry pins
+     (`hex_geometry_test.cpp`, `camera_test.cpp`), and the resupply
+     congestion-count fixture (`orders_test.cpp`). The AI planner's
+     neighbor-based helpers (`countEnemiesWithinRange`, `bestAdjacentAttackHex`)
+     were checked and don't encode parity-sensitive fixtures, so they needed
+     no change. Full plain `ctest`: 849/849 passing, zero build warnings.
+   - **A second, independent bug surfaced during the fallout sweep and is
+     now also fixed**: the BULL1 corpus determinism test
+     (`corpus_battle_test.cpp`) bound its "radford" local to whoever occupies
+     hex 6834 -- which, per direct re-parse of `BULL1.UDT`, is a DIFFERENT
+     unit (id 1004, "Early's Brigade"). Radford's CavBde (id 1013) actually
+     starts at hex 6938; its real `.UDT` `movePoints` column is 18, matching
+     the dyntrace's own pre-move MP exactly. This mix-up predates this fix
+     round and was masked by both units looking similar enough to the old
+     (wrong-parity) fixture's needs. Corrected the binding; the real 7-hex,
+     straight-down-column-69 path from 6938 to 6931 now matches this file's
+     own "Radford's 7-hex move" citation exactly (own re-derivation this
+     pass) -- strong independent corroboration that the corrected
+     `hexNeighbors` table is right.
+   - **Newly surfaced, OPEN, and explicitly OUT OF SCOPE for this fix**: this
+     port's own terrain move-cost model (`moveCost`/`terrainEffectSum`,
+     `rules/movement.cpp`) sums Radford's real 7-hex path to 24 MP, not the
+     dyntrace's real spend of 10 (18->8). This is a hex-topology-INDEPENDENT
+     gap in the terrain Move-field combination rule -- already flagged above
+     this file's own "T15 DEFERRED ITEM" comment
+     (`rules/movement.cpp`'s own citation, the `FUN_004149e0`/`FUN_00414b30`
+     Move-field-is-not-a-plain-sum finding) -- not a parity issue. The
+     corrected `hexNeighbors` gets Radford onto the RIGHT path; it doesn't
+     fix what each step of that path costs. `corpus_battle_test.cpp`'s
+     fixture grants Radford enough MP to complete the real captured move
+     (cited in the test itself) so the topology fix can be exercised against
+     the real captured hex without being blocked by this separate, still-open
+     gap. Named follow-up for whoever picks up the Move-cost item: BULL1's
+     real 6938->6931 path is now a second concrete before/after data point
+     (real spend 10, this port's spend 24) to check a future fix against,
+     alongside the register-level disassembly pass already called for above.
    **`attackSeverity`'s own `param_5`/`param_6` cover gate -- RESOLVED (Stage 6
    Task 15 Batch C2, see item 3).** The `weaponRangeFlag`/`elevGate`/`coverGate`
    firepower gates above remain open.
