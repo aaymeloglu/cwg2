@@ -404,6 +404,21 @@ private:
     void centerCameraOnFirstPlayerUnit();
     void selectFirstPlayerUnit();
 
+    // Stage 7 Task 15 fix round (owner playtest bug: "I chose confederacy...
+    // now it's the union's turn... and I'm still controlling the union"):
+    // true while the CURRENTLY ACTIVE side is AI-controlled. Order-issuing
+    // human input -- map clicks that move/attack, and the formation/dig-in/
+    // rest/undo/end-turn hotkeys and buttons -- must be inert during this
+    // window; handleEvent's own call sites gate on this. Selection
+    // (right-click) and camera pan/scroll are NOT order-issuing and stay
+    // live, so a human watching a vs-AI battle can still look around --
+    // ai.md/gameplay.md's own AI-half capture never shows the human
+    // intervening, but says nothing about mere observation either. JUDGED,
+    // cited here rather than silently narrowed.
+    bool aiControlsCurrentSide() const {
+        return model_.aiControlled[size_t(model_.state.currentSide)];
+    }
+
     // Stage 6 Task 7: end-turn (button click or the Cmd/Ctrl-T accelerator)
     // -> TurnController::endHalf() -> a modal sequence of up to three
     // messages (beginHalfModalSequence, below) -> auto-select + camera-

@@ -1141,14 +1141,22 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     // gap). Bare letter keys arrive as TextChar (main.cpp's own mapKey
     // citation: only Ctrl/Cmd-modified keys become a dedicated UiKey), so
     // this is intentionally NOT a KeyDown branch.
+    // Stage 7 Task 15 fix round (sibling gap to the deadlock fix above): F/R
+    // are ORDER-issuing hotkeys (formation toggle / open the rest ladder) --
+    // inert while the AI owns the current side, same rule every other
+    // order-issuing path below observes (aiControlsCurrentSide()'s own
+    // citation). Falls through to the shared `return` either way (no other
+    // TextChar does anything here).
     if (e.type == UiEvent::TextChar) {
-        if (e.ch == 'f' || e.ch == 'F') {
-            input_.issueFormationToggle();
-            return;
-        }
-        if (e.ch == 'r' || e.ch == 'R') {
-            openRestModal();
-            return;
+        if (!aiControlsCurrentSide()) {
+            if (e.ch == 'f' || e.ch == 'F') {
+                input_.issueFormationToggle();
+                return;
+            }
+            if (e.ch == 'r' || e.ch == 'R') {
+                openRestModal();
+                return;
+            }
         }
         return;
     }
@@ -1156,9 +1164,11 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     // Stage 6 Task 7: Cmd/Ctrl-T end-turn accelerator (gameplay.md §11).
     // UiKey::T only ever arrives with Ctrl/Cmd held -- main.cpp's mapKey
     // gates it on the modifier itself, so no modifier re-check is needed
-    // here.
+    // here. Stage 7 Task 15 fix round: also order-issuing (ends the AI's
+    // OWN half early) -- inert during an AI-controlled half, same as the
+    // End Turn HUD button below.
     if (e.type == UiEvent::KeyDown && e.keycode == UiKey::T) {
-        endTurn(ctx);
+        if (!aiControlsCurrentSide()) endTurn(ctx);
         return;
     }
 
@@ -1209,12 +1219,23 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         // family at all, so they fall under the SAME "!= 0x357" default and
         // play Butpress too. kFormationButtonIndex below is the one
         // deliberate exclusion.
-        if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kEndTurnButtonIndex)) {
+        // Stage 7 Task 15 fix round: the owner's playtest bug ("I'm still
+        // controlling the union") is a human hijacking the AI-controlled
+        // side's OWN half through these SAME order-issuing paths, once
+        // aiDriver_ actually starts ticking (the sibling deadlock fix
+        // above). End Turn/Undo/Dig In/Rest/Formation and the map left-click
+        // move/attack gesture all MUTATE game state on the current side's
+        // behalf, so each is gated on !aiControlsCurrentSide() below.
+        // Right-click (selection) and the Tent/Menu buttons (read-only
+        // overlays) are NOT order-issuing and stay live -- a human watching
+        // a vs-AI battle can still look around, just not act for it.
+        const bool aiTurn = aiControlsCurrentSide();
+        if (!aiTurn && !e.rightButton && hud_.buttonClicked(e, BattleHud::kEndTurnButtonIndex)) {
             input_.playRow(kSoundFxButpressRow);
             endTurn(ctx);
             return;
         }
-        if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kUndoButtonIndex)) {
+        if (!aiTurn && !e.rightButton && hud_.buttonClicked(e, BattleHud::kUndoButtonIndex)) {
             input_.playRow(kSoundFxButpressRow);
             if (undo_.undoLast(model_.state)) {
                 moveAnim_.reset();  // a stale in-flight animation would reference a reverted state
@@ -1226,17 +1247,17 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         // Stage 6 Task 8.5: ButtonBar1's own trio (battle_hud.h's own
         // kDigInButtonIndex/kRestButtonIndex/kFormationButtonIndex
         // citation).
-        if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kDigInButtonIndex)) {
+        if (!aiTurn && !e.rightButton && hud_.buttonClicked(e, BattleHud::kDigInButtonIndex)) {
             input_.playRow(kSoundFxButpressRow);  // 0x355 != 0x357 -- FUN_00485090 plays it
             input_.issueDigIn();
             return;
         }
-        if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kRestButtonIndex)) {
+        if (!aiTurn && !e.rightButton && hud_.buttonClicked(e, BattleHud::kRestButtonIndex)) {
             input_.playRow(kSoundFxButpressRow);
             openRestModal();
             return;
         }
-        if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kFormationButtonIndex)) {
+        if (!aiTurn && !e.rightButton && hud_.buttonClicked(e, BattleHud::kFormationButtonIndex)) {
             // 0x357 -- the ONE click-code FUN_00485090's own gate excludes;
             // issueFormationToggle's own FormationChange voice is the
             // click's sole audio feedback in the original.
@@ -1244,6 +1265,9 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             return;
         }
         // Stage 6 Task 13: the Command Tent button opens the tent overlay.
+        // Read-only (casualty/objectives reports) -- stays live during an AI
+        // half; opening it also sets overlay_, which independently pauses
+        // the AI's own tick (update()'s overlay_ gate) until closed.
         if (!e.rightButton && hud_.buttonClicked(e, BattleHud::kTentButtonIndex)) {
             input_.playRow(kSoundFxButpressRow);
             openCommandTent(ctx);
@@ -1260,7 +1284,7 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             input_.handleMapRightClick(e.x, e.y);
             return;
         }
-        if (camera_ && !e.rightButton && !hudConsumed) {
+        if (!aiTurn && camera_ && !e.rightButton && !hudConsumed) {
             if (const std::optional<AttackResult> atk = input_.handleMapLeftClick(e.x, e.y)) presentAttackResult(ctx, *atk);
         }
         return;
@@ -1323,7 +1347,29 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
 }
 
 void BattleScreen::update(AppContext& ctx, double dtSeconds) {
-    if (overlay_ || turnModal_ || resupplyModal_ || confirmModal_ || !camera_) return;
+    // Stage 7 Task 15 fix round (owner playtest bug: the AI seat never
+    // engaged through the REAL menu flow): `turnModal_` alone must NOT gate
+    // the AI branch below. beginHalfModalSequence() unconditionally opens
+    // the incoming-side handover modal as turnModal_ -- including for an
+    // AI-controlled incoming side, where it is supposed to be dismissed
+    // SILENTLY by the driver itself (planHalf()'s own
+    // dismissIncomingHandoverModal(), ai_turn_driver.h's "MODALS (FIX
+    // ROUND)" citation). That dismissal can only run from INSIDE tick(),
+    // which is only reached past this gate -- so gating the AI branch on
+    // turnModal_ made tick() unreachable while the ONE modal it exists to
+    // clear was open: a genuine chicken-and-egg deadlock, not merely a
+    // pacing quirk. In real interactive play nothing else ever calls
+    // handleEvent() to break it, so the handover modal sat there exactly
+    // like an ordinary hotseat prompt; a human clicking it through (as
+    // muscle memory from every prior human-vs-human turn) then landed on a
+    // freshly auto-selected enemy unit with no guard stopping them from
+    // driving it themselves (see aiControlsCurrentSide()'s own citation on
+    // the sibling fix) -- exactly the reported "I'm still controlling the
+    // union". The other three gates (overlay_/resupplyModal_/confirmModal_)
+    // stay absolute: tick() has no logic to wait on any of those, so a human
+    // opening one of them still genuinely pauses the AI, same as before.
+    if (overlay_ || resupplyModal_ || confirmModal_ || !camera_) return;
+    if (turnModal_ && !aiControlsCurrentSide()) return;
 
     // Stage 6 Task 8: the move-order camera animation, while one is in
     // flight, takes over from edge-scroll for this frame (a player's mouse
@@ -1360,8 +1406,12 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
     // out visibly" (ai_turn_driver.h's own framing) rather than resolving
     // instantly. tick() itself further pauses on any open attack-result
     // modal (its own citation), so a human watching a vs-AI battle sees
-    // exactly the same pacing an AI-vs-AI or human half would show.
-    if (aiDriver_ && model_.aiControlled[size_t(model_.state.currentSide)]) {
+    // exactly the same pacing an AI-vs-AI or human half would show. This is
+    // ALSO the call that, on the first tick() of a fresh AI half, silently
+    // clears whatever handover modal the relaxed gate above just let through
+    // (planHalf()'s dismissIncomingHandoverModal) -- the fix that breaks the
+    // deadlock this function's own top-of-function citation describes.
+    if (aiDriver_ && aiControlsCurrentSide()) {
         aiDriver_->tick(ctx);
         return;
     }
