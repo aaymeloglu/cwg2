@@ -54,6 +54,36 @@ void writeMinimalOvw(const fs::path& path) {
     f.write(reinterpret_cast<const char*>(v.data()), std::streamsize(v.size()));
 }
 
+// A solid-fill PCX of arbitrary size (writeMinimalOvw's pattern, generalized
+// -- literal-only encoding, so `fillIndex` must stay < 0xC0/192 to avoid the
+// RLE run-length interpretation). Used to synthesize an oversized .OVW (e.g.
+// Atlanta "Hardee's Attack"-scale, ~270x222 per scenario_select_screen.cpp's
+// own citation) for the Wave 3 "stays inside the box" invariant below.
+void writeSolidOvw(const fs::path& path, int width, int height, uint8_t fillIndex) {
+    std::vector<uint8_t> v(128, 0);
+    v[0] = 0x0A;
+    v[1] = 5;
+    v[2] = 1;
+    v[3] = 8;
+    v[8] = uint8_t(width - 1);
+    v[9] = uint8_t((width - 1) >> 8);
+    v[10] = uint8_t(height - 1);
+    v[11] = uint8_t((height - 1) >> 8);
+    v[65] = 1;
+    v[66] = uint8_t(width);
+    v[67] = uint8_t(width >> 8);
+    std::vector<uint8_t> body(size_t(width) * size_t(height), fillIndex);
+    v.insert(v.end(), body.begin(), body.end());
+    v.push_back(0x0C);
+    for (int i = 0; i < 256; ++i) {
+        v.push_back(uint8_t(i));
+        v.push_back(uint8_t(i));
+        v.push_back(uint8_t(i));
+    }
+    std::ofstream f(path, std::ios::binary);
+    f.write(reinterpret_cast<const char*>(v.data()), std::streamsize(v.size()));
+}
+
 // BULL2H.FTD's own line-ending pattern (ftd.md): title, two blank-line-
 // producing \r\r\r\n runs, a paragraph, one \r\r\r\n (no blank line), a
 // second paragraph.
@@ -200,6 +230,42 @@ TEST_CASE("enter() renders backdrop, portraits, and commander names", "[briefing
     };
     CHECK(rectHasInk(450, 126, 150, 14));
     CHECK(rectHasInk(450, 206, 150, 14));
+}
+
+TEST_CASE("Wave 3 fix [INV]: an oversized .OVW (Atlanta Hardee's Attack scale) scales to fit and "
+          "stays entirely inside its box -- owner bug #1, the preview no longer spills onto the "
+          "wood panel/start button",
+          "[briefing]") {
+    Harness h;
+    // Overwrite the harness's default tiny .OVW with a big one -- wider AND
+    // taller than kOvwRect's 150x150 box on both axes, like the real
+    // Atlanta corpus map that triggered the bug (~270x222).
+    constexpr int kFill = 111;  // distinct from every other fixture fill index
+    writeSolidOvw(h.dir / "SCENARIO" / "TEST.OVW", 270, 222, kFill);
+
+    BriefingScreen s(makeTestModel());
+    s.enter(h.ctx);
+    REQUIRE(s.model().set.info.fullDescription == "TEST.FTD");  // sanity: right model
+
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+
+    const Rect box = BriefingScreen::ovwRect();
+    bool sawAny = false;
+    for (int y = 0; y < IndexedFramebuffer::kHeight; ++y) {
+        for (int x = 0; x < IndexedFramebuffer::kWidth; ++x) {
+            if (fb.pixel(x, y) != kFill) continue;
+            sawAny = true;
+            // Every drawn OVW pixel must land inside the box -- the bug this
+            // closes was exactly pixels landing OUTSIDE it (onto the wood
+            // panel / over the start button).
+            CHECK(x >= box.x);
+            CHECK(x < box.x + box.w);
+            CHECK(y >= box.y);
+            CHECK(y < box.y + box.h);
+        }
+    }
+    CHECK(sawAny);  // the preview actually drew, not silently skipped
 }
 
 TEST_CASE("scroll button advances one line per click; clamps at the end", "[briefing]") {

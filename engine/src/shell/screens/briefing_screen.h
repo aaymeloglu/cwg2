@@ -61,6 +61,11 @@ public:
     // duplicating pixel literals.
     static Rect scrollButtonRect();
     static Rect startButtonRect();
+    // The .OVW preview's fixed box (Wave 3 fix, owner bug #1: code-exact,
+    // see briefing_screen.cpp's kOvwRect citation) -- exposed so a test can
+    // assert an oversized preview's scaled-to-fit destination stays inside
+    // it without duplicating the literal.
+    static Rect ovwRect();
 
 private:
     void start(AppContext&);

@@ -86,15 +86,47 @@ constexpr int kUnionPortraitY = 144;
 constexpr Rect kNameTopRect{450, 126, 150, 14};
 constexpr Rect kNameBottomRect{450, 206, 150, 14};
 
-// .OVW map thumbnail. Measured off re/oracle/11-briefing-screen.png (the
-// exact blit-position globals FUN_004497e0 passes to FUN_004329c0 weren't
-// resolved in the decompile) -- the image is centered inside this rect
-// rather than blitted at native size, since BULL2H.OVW alone is 240x165,
-// wider than this rect (~148px): the original likely scales the thumbnail to
-// fit, which this port does not yet do (Task 13 flag; blitImage's own
-// clipping keeps an oversized source from spilling onto neighboring chrome
-// in the meantime).
-constexpr Rect kOvwRect{452, 244, 148, 160};
+// .OVW map thumbnail. CODE-EXACT (Stage 7 Wave 3 fix, owner bug #1: the
+// preview overflowed the wood panel on big maps, e.g. Atlanta "Hardee's
+// Attack") -- resolves battlefield.md's own "position visually estimated,
+// not code-pinned" residual (Stage 5 Task 10.5) and the Task 13 "two position
+// globals weren't resolved from the decompile" flag. Read directly off
+// FUN_004497e0's own call `FUN_004329c0(ovwHandle, DAT_004f2728, DAT_004f272c,
+// &DAT_005024e0, 0)`: DAT_004f2728/DAT_004f272c are plain data globals, read
+// straight from the PE file (re/export/decomp/004329c0_FUN_004329c0.c's own
+// param_2/param_3) = 450/227 (raw PE bytes, `.data` RVA 0x4f728/0x4f72c,
+// image base 0x400000) -- no raw disasm needed, unlike the FORMULA.C float
+// constants, since these are plain ints the decompiler already renders
+// correctly.
+//
+// FUN_004329c0's OWN body (read in full this pass) reveals the real
+// algorithm, and it is NOT a scale: it centers the source image within a
+// FIXED 150x150 (0x96) box anchored at (param_2,param_3) -- `local_18 = 0x4b
+// - width/2` (0x4b=75, half of 150) with a symmetric height term -- and when
+// the source exceeds 150 in either axis, it CENTER-CROPS (clips the source
+// offset by the overflow, clamps the copied span to 150) rather than scaling
+// it down. There is no scaling instruction anywhere in the function -- a
+// straight per-row pixel copy loop, `g_OverviewImageBuf` -> `g_FrameBuffer`.
+// This CONTRADICTS the earlier "the original likely scales the thumbnail
+// down" guess (battlefield.md, Stage 5) -- corrected here. The resulting box
+// {450,227,150,150} lands almost exactly where the old oracle-measured rect
+// guessed ({452,244,148,160} -- within a few px on x, size within 2px),
+// corroborating this read independently.
+//
+// The PORT deliberately does NOT replicate center-crop: per the identical
+// fix already landed for ScenarioSelectScreen's own .OVW preview (S2 comment
+// there, playtest bug 4 -- the ORIGINAL stretch-fills that box, distorting
+// aspect, and the port deviates to aspect-preserving downscale, no upscale,
+// centered, as the owner's stated aesthetic preference: "small maps stay
+// small, no distortion" / never let the preview overflow its frame). A
+// center-crop would satisfy "never overflow" too, but throws away the edges
+// of the map instead of shrinking the whole picture -- the SAME owner-
+// approved policy (fitRectDownscale + blitImageScaled, not a re-derived
+// scaling scheme) is reused here for visual consistency between the two
+// screens and because it keeps the whole overview visible, matching the
+// select screen's own resolved fidelity/aesthetic tradeoff rather than
+// re-opening it. Documented deviation, not a fidelity claim.
+constexpr Rect kOvwRect{450, 227, 150, 150};
 
 // Scroll (down-arrow) and start buttons. FULL_A.LBM has no button/arrow art
 // of its own (Task 13 flag -- the port draws a plain procedural triangle for
@@ -162,6 +194,7 @@ std::vector<std::string> wrapFtd(const FontAtlas& font, const std::string& raw, 
 
 Rect BriefingScreen::scrollButtonRect() { return kScrollRect; }
 Rect BriefingScreen::startButtonRect() { return kStartRect; }
+Rect BriefingScreen::ovwRect() { return kOvwRect; }
 
 BriefingScreen::BriefingScreen(BattleModel model) : model_(std::move(model)) {}
 
@@ -328,9 +361,13 @@ void BriefingScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
                           kUnionPortraitY);
 
     if (ovwLoaded_) {
-        const int dx = kOvwRect.x + std::max(0, (kOvwRect.w - ovw_.width) / 2);
-        const int dy = kOvwRect.y + std::max(0, (kOvwRect.h - ovw_.height) / 2);
-        blitImage(fb, ovw_, dx, dy);
+        // Scale-to-fit, aspect-preserving, no upscale, centered -- the SAME
+        // helper pair and owner-approved policy scenario_select_screen.cpp
+        // already uses for its own .OVW preview (kOvwRect's own citation
+        // above explains why this is a deliberate deviation from the
+        // original's real center-crop algorithm, not a fidelity claim).
+        const Rect dst = fitRectDownscale(ovw_.width, ovw_.height, kOvwRect);
+        blitImageScaled(fb, ovw_, dst.x, dst.y, dst.w, dst.h);
     }
 
     // Procedural down-arrow (Task 13 flag: the original's own sprite is
