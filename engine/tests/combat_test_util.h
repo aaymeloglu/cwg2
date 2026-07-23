@@ -26,13 +26,17 @@
 namespace cwg2::rules_test {
 
 // UNITTYPE.TXT "class" legend (combat.md corpus-verified): 1=Infantry, 4=HQ,
-// 5=Cavalry, 7=Artillery. Superset table -- a test references only the ids it
-// authors a unit for; the rest are never joined.
+// 5=Cavalry, 7=Artillery, 3=Specialist. "Stack" (Stage 7 Task 9 Wave 2, item B
+// citation): corpus-verified 2 for Artillery/Horse Artillery/Heavy Mortar, 1
+// for everything else -- 9007 (class 7, Artillery) carries Stack=2 to match;
+// every other row keeps the corpus's own default (1). Superset table -- a
+// test references only the ids it authors a unit for; the rest are never
+// joined.
 inline SpreadTable makeUnitTypes() {
     SpreadTable t;
-    t.header = {"ID", "MP", "class"};
-    t.rows = {{"9001", "5", "1"}, {"9002", "5", "1"}, {"9003", "5", "4"},
-              {"9005", "5", "5"}, {"9007", "5", "7"}};
+    t.header = {"ID", "MP", "class", "Stack"};
+    t.rows = {{"9001", "5", "1", "1"}, {"9002", "5", "1", "1"}, {"9003", "5", "4", "1"},
+              {"9005", "5", "5", "1"}, {"9007", "5", "7", "2"}, {"9008", "5", "3", "1"}};
     return t;
 }
 

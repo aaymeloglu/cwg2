@@ -94,6 +94,10 @@ bool withinWeaponReach(int fromHexId, int targetHexId, int weaponRange);
 // from-zero (combat.md: "matches std::lround" -- also `combat_DrlRoundToInt`/
 // `FUN_00475250`'s own confirmed behavior, combat.md's "Dyntrace" cross-check).
 int unitClassOf(const BattleUnit& u, const SpreadTable& unitTypes);
+// UNITTYPE.TXT "Stack" column (resolveAttack's own defender-slot-ordering
+// citation, Stage 7 Task 9 Wave 2): 2 for Artillery/Horse Artillery/Heavy
+// Mortar (corpus-verified), 0 or 1 for every other unit type.
+int unitStackOf(const BattleUnit& u, const SpreadTable& unitTypes);
 int weaponIntCol(const BattleUnit& u, const SpreadTable& weapons, const char* header, int fallback);
 int roundHalfAway(double x);
 

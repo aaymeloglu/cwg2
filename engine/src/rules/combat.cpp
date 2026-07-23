@@ -47,6 +47,14 @@ int unitClassOf(const BattleUnit& u, const SpreadTable& unitTypes) {
     return cellIntAt(unitTypes, u.unitTypeIdx, classCol, -1);
 }
 
+// UNITTYPE.TXT "Stack" column (Stage 7 Task 9 Wave 2, resolveAttack's own
+// defender-slot-ordering citation): corpus-verified 2 for Artillery/Horse
+// Artillery/Heavy Mortar (classes 7/8/10), 0 or 1 for every other unit type.
+int unitStackOf(const BattleUnit& u, const SpreadTable& unitTypes) {
+    const int stackCol = findColumn(unitTypes, "Stack");
+    return cellIntAt(unitTypes, u.unitTypeIdx, stackCol, -1);
+}
+
 int weaponIntCol(const BattleUnit& u, const SpreadTable& weapons, const char* header, int fallback) {
     const int col = findColumn(weapons, header);
     return cellIntAt(weapons, u.weaponIdx, col, fallback);
@@ -912,7 +920,45 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             result.dispatch = CombatDispatch::kRangedMutual;
     }
 
-    const std::vector<int> defenders = state.unitsAt(targetHexId);  // snapshot -- unitsAt may mutate underneath
+    std::vector<int> defenders = state.unitsAt(targetHexId);  // snapshot -- unitsAt may mutate underneath
+
+    // Defender-set fixups (Stage 7 Task 9 Wave 2, owner bug #2, read in full
+    // this pass off combat_DrlSetupCombatVariables, 00495ea0:26-89):
+    //
+    // 1. Slot ordering: a UNITTYPE "Stack"==2 occupant (Artillery/Horse
+    //    Artillery/Heavy Mortar, corpus-verified) is always sorted to the
+    //    SECOND slot when the hex holds exactly 2 occupants (00495ea0:37-42),
+    //    so the FIRST/"primary" defender (this port's own defenders[0] --
+    //    the return-fire shooter and the result-modal's displayed unit) is
+    //    the NON-artillery occupant whenever the two are stacked together.
+    //    This port's occupant order was arbitrary insertion order; sorted
+    //    here to match, since defenders[0] is behaviorally load-bearing
+    //    (return-fire shooter selection above, result-modal display).
+    // 2. Single-defender collapse: when the ATTACKER's own class==3
+    //    (Specialist), the original ALWAYS resolves against exactly ONE
+    //    defender (00495ea0:79-89, `DAT_00519e78 = 1` unconditionally), even
+    //    on a 2-occupant hex -- picking which one via a player-choice modal
+    //    when it does (combat_DrlCanWeAttack, 00491260:91-98,
+    //    `FUN_00483e50(0x68,3,0x276a,...)`, gated on `DAT_004f9ee8`). This
+    //    port has no per-order interactive-modal machinery (no other
+    //    in-combat question is surfaced that way either -- checkRearAttack
+    //    resolves deterministically from facing history, not a prompt), so
+    //    the modal's own CHOICE is out of scope here; the default (first
+    //    occupant, post-sort) is kept -- a documented UI-scope gap, not a
+    //    fabrication. The single-defender collapse itself -- the part behind
+    //    the owner's "supposed to pick which unit... couldn't tell if he hit
+    //    both" report -- IS ported. Non-Specialist attackers keep hitting
+    //    every occupant, which 00495ea0's own fill loop confirms is faithful
+    //    for them (the owner's "artillery" framing notwithstanding: the
+    //    setup function gates this collapse on the ATTACKER's class, not the
+    //    defender's -- see this file's own report for the full trail).
+    if (defenders.size() == 2 && unitStackOf(state.units[size_t(defenders[0])], unitTypes) == 2 &&
+        unitStackOf(state.units[size_t(defenders[1])], unitTypes) != 2) {
+        std::swap(defenders[0], defenders[1]);
+    }
+    if (unitClassOf(state.units[size_t(attackerIdx)], unitTypes) == 3 && defenders.size() > 1) {
+        defenders.resize(1);
+    }
 
     // "Firepower" row snapshot (AttackResult::attackerFirePowerDelta citation):
     // each side's OWN fire-estimate BEFORE any casualties. The primary defender

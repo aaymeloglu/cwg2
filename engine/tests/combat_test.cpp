@@ -768,7 +768,75 @@ TEST_CASE("resolveAttack: a legal melee attack reduces the defender's strength, 
     CHECK(r.attackerCasualties == 0);         // Range==1 -- no return-fire round
 }
 
-TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack flag "
+TEST_CASE("resolveAttack: a Specialist (class 3) attacker resolves against exactly ONE defender "
+          "on a 2-occupant hex, not both -- owner bug #2 [RE combat_DrlSetupCombatVariables "
+          "00495ea0:79-89, Stage 7 Task 9 Wave 2]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, /*unitTypeId=*/9008, 5, /*men=*/100, /*origMen=*/100),  // Specialist attacker
+         makeUnit(2000, 1, /*hex*/1, 0, 9002, 5, /*men=*/100, /*origMen=*/100),
+         makeUnit(2001, 1, /*hex*/1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;  // melee -- keep this test focused on the collapse
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    FixedRng rng(32767);
+    const AttackResult r =
+        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+                     rng, nullptr);
+
+    REQUIRE(r.ok);
+    // Exactly one of the two occupants took casualties -- the other is
+    // completely untouched (100 == 100, not merely "took fewer casualties").
+    const bool firstHit = st.units[1].men < 100;
+    const bool secondHit = st.units[2].men < 100;
+    CHECK(firstHit != secondHit);  // exactly one, never both, never neither
+}
+
+TEST_CASE("resolveAttack: an Artillery (Stack==2) occupant stacked with a non-artillery unit is "
+          "sorted to the SECOND slot -- the non-artillery occupant is the primary defender -- owner "
+          "bug #2 [RE combat_DrlSetupCombatVariables 00495ea0:37-42, Stage 7 Task 9 Wave 2]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    // The ARTILLERY occupant (9007, Stack=2) is listed/placed FIRST (roster
+    // index 1) so a naive "insertion order" defenders[0] would wrongly pick
+    // it as primary; the non-artillery occupant (9002, Stack=1) is index 2.
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),  // ordinary infantry attacker
+         makeUnit(2000, 1, /*hex*/1, 0, /*unitTypeId=*/9007, 5, /*men=*/100, /*origMen=*/100),  // artillery
+         makeUnit(2001, 1, /*hex*/1, 0, /*unitTypeId=*/9002, 5, /*men=*/100, /*origMen=*/100)},  // non-artillery
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;  // melee -- return-fire round runs, mutual
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[1].supply = 8;
+    st.units[2].supply = 8;
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    FixedRng rng(32767);
+    const AttackResult r =
+        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+                     rng, nullptr);
+
+    REQUIRE(r.ok);
+    // defenderIdx (the primary/return-fire-shooter/result-modal unit) is the
+    // NON-artillery occupant (roster index 2), not the artillery one (index 1)
+    // -- 00495ea0's own slot-fill sorts Stack==2 to the SECOND slot.
+    CHECK(r.defenderIdx == 2);
+}
+
+TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack flag"
           "(Stage 6 Task 15 F2 regression guard)") {
     // F2 (combat.md backlog item 8): raw-disasm of all three return-fire
     // wrappers proved rear-attack is a FORWARD-round-only mechanic -- the
