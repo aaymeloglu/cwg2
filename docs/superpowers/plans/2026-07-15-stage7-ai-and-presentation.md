@@ -427,6 +427,17 @@ NEXT task that touches the named file; none blocks a PR on its own.
 12. `engine/tests/combat_test.cpp` is ~1820 lines / 44 cases after Wave 2
    (no redundancy found). TRIGGER: next unrelated touch splits by topic
    (firepower/severity/morale/dispatch).
+13. `engine/tests/menu_flow_e2e_test.cpp:74` `makeScreen()` is a
+   hand-maintained subset mirror of main.cpp's factory lambda
+   (~main.cpp:832-874) — prose comment ties them, no structural tooth. If
+   main.cpp's Briefing/Battle pendingBattle-handoff logic changes, this
+   test keeps passing against its stale copy. Fold on next touch of
+   EITHER: extract the shared Briefing/Battle handoff cases into a free
+   function both call. [Waves 1+3 quality review]
+14. `engine/tests/briefing_screen_test.cpp` `writeSolidOvw` duplicates
+   ~15 lines of PCX header/palette boilerplate against `writeMinimalOvw`
+   (bodies differ). Two copies — below the fold-at-3rd-copy bar; fold if
+   a THIRD PCX-fixture writer appears. [Waves 1+3 quality review]
 
 ## Backlog interactions (do not silently absorb)
 
