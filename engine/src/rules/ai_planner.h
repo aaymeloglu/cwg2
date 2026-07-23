@@ -261,10 +261,16 @@ std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int
 // BestScoredHex/BestScoredAttackHex) whose OWN interiors ai.md leaves
 // unopened (the "~12 Assign* sub-helpers" the owner ruled out of the Task
 // 12b grind). This port takes ai.md's own suggested port shape literally:
-// each of those five decision-values runs the SAME shouldDigInInstead-gated
-// Move-to-Combat-Line arm decision-value 2 already implements (dig-in if an
-// enemy is within 2 hexes, else queue action 2 at the combat-line sentinel
-// target) rather than guessing the real scorers' arithmetic.
+// each of those five decision-values queues Move-to-Combat-Line (action 2,
+// the combat-line sentinel target) UNCONDITIONALLY -- NOT gated by
+// shouldDigInInstead the way case 2's OWN arm is. ai.md's Task 12 fix round
+// pins this explicitly: "every observed re-queued action from this family
+// (3, 6, 9) is combat/positioning-adjacent, never Rest or Dig-In" -- so
+// aliasing to case 2's gated SHAPE (as opposed to its non-dig-in-branch
+// OUTPUT) would import a degrade-to-Dig-In these five arms never have in
+// the original. (Fixed Stage 7 playtest Wave 4 Task B: the earlier gated
+// alias made virtually every front-line unit dig in, since
+// assignGroupOrders defaults to kAttack(6)/kDefend(8).)
 // ================= Cross-turn persistence (fix round, reviewer-confirmed
 // gap closed) =================
 // `previous` is the LAST AiPlan this same side planned (nullptr for the

@@ -495,9 +495,12 @@ std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int
     o.unitNum = unitIdx;
     o.groupIndex = groupIndex;
 
-    // The shared shouldDigInInstead-gated shape (cases 2/3/5/7, and this
-    // port's own "smallest approximation" alias for 6/8/10/0xb-else/0xc --
-    // see planAiTurn's own header citation).
+    // The shared shouldDigInInstead-gated shape -- cases 2/3/5/7 ONLY
+    // [RE ai.md "the recurring dig-in-instead gate, cases 2/3/5/7"]. Do NOT
+    // reuse this for 6/8/10/0xb-else/0xc: ai.md's Task 12 fix round pins
+    // "every observed re-queued action from this family (3, 6, 9) is
+    // combat/positioning-adjacent, never Rest or Dig-In" -- those five arms
+    // use moveToCombatLineUnconditional below instead.
     auto digInOr = [&](int otherwiseAction, int otherwiseTarget) {
         if (shouldDigInInstead(state, unitIdx)) {
             o.action = AiAction::kDigIn;
@@ -506,6 +509,21 @@ std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int
             o.action = otherwiseAction;
             o.targetHex = otherwiseTarget;
         }
+        o.auxTarget = ownHex;  // "unit's own cached hex id (+0x8c)" [RE ai.md]
+    };
+
+    // Cases 6/8/10/0xb-else/0xc's own unconditional shape (ai.md Task 12 fix
+    // round: "every observed re-queued action from this family (3, 6, 9) is
+    // combat/positioning-adjacent, never Rest or Dig-In"). These five arms
+    // normally redirect through a planner-exclusive scorer/queue-writer pair
+    // whose interiors ai.md leaves unopened; this port's "smallest
+    // approximation" stands in with Move-to-Combat-Line -- but, per the pin
+    // above, WITHOUT the shouldDigInInstead gate cases 2/3/5/7 use (that gate
+    // belongs only to that family). Builds the same order digInOr's own
+    // false-branch would, byte-identical, just unconditionally.
+    auto moveToCombatLineUnconditional = [&]() {
+        o.action = AiAction::kMoveToCombatLine;
+        o.targetHex = kAiCombatLineSentinelHex;
         o.auxTarget = ownHex;  // "unit's own cached hex id (+0x8c)" [RE ai.md]
     };
 
@@ -529,37 +547,42 @@ std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int
         case 5:
             digInOr(AiAction::kRest, -1);
             break;
-        case 6:  // APPROXIMATION (owner-ruled, ai.md "smallest approximation") -- aliased to case 2's shape
-            digInOr(AiAction::kMoveToCombatLine, kAiCombatLineSentinelHex);
+        case 6:  // APPROXIMATION (owner-ruled, ai.md "smallest approximation") -- Move-to-Combat-Line,
+                 // UNGATED [RE ai.md Task 12 fix round: "never Rest or Dig-In"]
+            moveToCombatLineUnconditional();
             break;
         case 7:
             digInOr(AiAction::kMoveAdjacent, g.objectiveHex);
             break;
-        case 8:  // APPROXIMATION (owner-ruled, ai.md "smallest approximation") -- aliased to case 2
-            digInOr(AiAction::kMoveToCombatLine, kAiCombatLineSentinelHex);
+        case 8:  // APPROXIMATION (owner-ruled, ai.md "smallest approximation") -- Move-to-Combat-Line,
+                 // UNGATED [RE ai.md Task 12 fix round: "never Rest or Dig-In"]
+            moveToCombatLineUnconditional();
             break;
         case 9:  // direct -- ai_DrlBestAdjacentAttackHex, unconditional (no dig-in gate) [RE ai.md]
             o.action = AiAction::kAttackAtScoredHex;  // == 0xa/10 -- coincides numerically with decision-value 10 below, unrelated
             o.targetHex = bestAdjacentAttackHex(state, unitIdx, weapons);
             o.auxTarget = ownHex;
             break;
-        case 10:  // APPROXIMATION (owner-ruled, ai.md "smallest approximation") -- aliased to case 2
-                  // (ai.md's own decision-value 10, decimal == 0xa)
-            digInOr(AiAction::kMoveToCombatLine, kAiCombatLineSentinelHex);
+        case 10:  // APPROXIMATION (owner-ruled, ai.md "smallest approximation") -- Move-to-Combat-Line,
+                  // UNGATED (ai.md's own decision-value 10, decimal == 0xa)
+                  // [RE ai.md Task 12 fix round: "never Rest or Dig-In"]
+            moveToCombatLineUnconditional();
             break;
         case 0xb:
             if (g.posture == AiPosture::kOrgEchelon) {
                 o.action = AiAction::kAttack;
                 o.targetHex = repositionTargetForClass(state, unitIdx, unitTypes);
                 o.auxTarget = ownHex;
-            } else {  // APPROXIMATION (owner-ruled, ai.md "smallest
-                      // approximation") -- aliased to case 2 (posture==kMajorityEngineer, the only other way here)
-                digInOr(AiAction::kMoveToCombatLine, kAiCombatLineSentinelHex);
+            } else {  // APPROXIMATION (owner-ruled, ai.md "smallest approximation") -- Move-to-Combat-Line,
+                      // UNGATED (posture==kMajorityEngineer, the only other way here)
+                      // [RE ai.md Task 12 fix round: "never Rest or Dig-In"]
+                moveToCombatLineUnconditional();
             }
             break;
-        case 0xc:  // APPROXIMATION (owner-ruled, ai.md "smallest approximation") --
-                   // fully aliased to case 2, all three sub-branches collapsed
-            digInOr(AiAction::kMoveToCombatLine, kAiCombatLineSentinelHex);
+        case 0xc:  // APPROXIMATION (owner-ruled, ai.md "smallest approximation") -- Move-to-Combat-Line,
+                   // UNGATED, all three sub-branches collapsed
+                   // [RE ai.md Task 12 fix round: "never Rest or Dig-In"]
+            moveToCombatLineUnconditional();
             break;
         case 0xd:
             o.action = AiAction::kAttack;

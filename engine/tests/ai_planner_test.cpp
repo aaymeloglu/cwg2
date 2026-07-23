@@ -568,8 +568,9 @@ TEST_CASE("emitArmForUnit: decision-value 9 queues action 0xa unconditionally "
     CHECK(order->groupIndex == 0);
 }
 
-TEST_CASE("emitArmForUnit: decision-value 10 is aliased to the case-2 shape, "
-          "NOT action 0xa [RE ai.md smallest-approximation, mutation tooth]") {
+TEST_CASE("emitArmForUnit: decision-value 10 queues kMoveToCombatLine "
+          "unconditionally, NOT action 0xa and NOT gated by shouldDigInInstead "
+          "[RE ai.md Task 12 fix round: 'never Rest or Dig-In', mutation tooth]") {
     Fixture f = makeFixture(
         {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(2000, 1, 9999, 9001, 501, 2)},
         {makeOrg(1, 1), makeOrg(2, 2)});
@@ -580,7 +581,69 @@ TEST_CASE("emitArmForUnit: decision-value 10 is aliased to the case-2 shape, "
     auto order = emitArmForUnit(f.state, 0, 0, g, /*decisionValue=*/10, makeUnitTypes(), makeWeapons());
     REQUIRE(order.has_value());
     CHECK(order->action != AiAction::kAttackAtScoredHex);
-    CHECK((order->action == AiAction::kMoveToCombatLine || order->action == AiAction::kDigIn));
+    CHECK(order->action == AiAction::kMoveToCombatLine);
+}
+
+// ---------------------------------------------------------------------
+// Playtest Wave 4 Task B: cases 6/8/10/0xb-else/0xc must NOT import the
+// shouldDigInInstead gate cases 2/3/5/7 use. ai.md's Task 12 fix round pins:
+// "every observed re-queued action from this family (3, 6, 9) is
+// combat/positioning-adjacent, never Rest or Dig-In" -- so an enemy sitting
+// within 2 hexes must NOT degrade these arms to Dig-In the way it correctly
+// does for case 2. assignGroupOrders defaults to kAttack(6)/kDefend(8), so
+// these two are the arms that were actually causing the playtest's
+// dig-in-along-the-whole-front regression.
+// ---------------------------------------------------------------------
+
+TEST_CASE("emitArmForUnit: decision-value 6 (kAttack) with an enemy within 2 "
+          "hexes still queues kMoveToCombatLine, never Dig-In "
+          "[RE ai.md Task 12 fix round: 'never Rest or Dig-In']") {
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(2000, 1, 101, 9001, 501, 2)},
+        {makeOrg(1, 1), makeOrg(2, 2)});
+    AiGroup g;
+    g.active = true;
+    g.phase0 = {0};
+    g.objectiveHex = -1;
+    REQUIRE(shouldDigInInstead(f.state, 0));  // sanity: the gate WOULD fire if wrongly imported here
+    auto order = emitArmForUnit(f.state, 0, 0, g, /*decisionValue=*/AiGroupOrder::kAttack,
+                                makeUnitTypes(), makeWeapons());
+    REQUIRE(order.has_value());
+    CHECK(order->action == AiAction::kMoveToCombatLine);
+    CHECK(order->action != AiAction::kDigIn);
+}
+
+TEST_CASE("emitArmForUnit: decision-value 8 (kDefend) with an enemy within 2 "
+          "hexes still queues kMoveToCombatLine, never Dig-In "
+          "[RE ai.md Task 12 fix round: 'never Rest or Dig-In']") {
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(2000, 1, 101, 9001, 501, 2)},
+        {makeOrg(1, 1), makeOrg(2, 2)});
+    AiGroup g;
+    g.active = true;
+    g.phase0 = {0};
+    g.objectiveHex = -1;
+    REQUIRE(shouldDigInInstead(f.state, 0));  // sanity: the gate WOULD fire if wrongly imported here
+    auto order = emitArmForUnit(f.state, 0, 0, g, /*decisionValue=*/AiGroupOrder::kDefend,
+                                makeUnitTypes(), makeWeapons());
+    REQUIRE(order.has_value());
+    CHECK(order->action == AiAction::kMoveToCombatLine);
+    CHECK(order->action != AiAction::kDigIn);
+}
+
+TEST_CASE("emitArmForUnit: decision-value 2 (a genuinely gated arm) still "
+          "Dig-Ins when an enemy is within 2 hexes -- the fix must not delete "
+          "the gate everywhere [RE ai.md cases 2/3/5/7 gate]") {
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(2000, 1, 101, 9001, 501, 2)},
+        {makeOrg(1, 1), makeOrg(2, 2)});
+    AiGroup g;
+    g.active = true;
+    g.phase0 = {0};
+    g.objectiveHex = -1;
+    auto order = emitArmForUnit(f.state, 0, 0, g, /*decisionValue=*/2, makeUnitTypes(), makeWeapons());
+    REQUIRE(order.has_value());
+    CHECK(order->action == AiAction::kDigIn);
 }
 
 TEST_CASE("emitArmForUnit: an unmapped decision value produces no order [RE ai.md NAI_GLOBAL_NONE]") {
