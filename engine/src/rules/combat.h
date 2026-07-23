@@ -181,10 +181,23 @@ bool checkRearAttack(BattleState& state, int attackerIdx, int targetHexId, const
 // consumer besides leader-death, both on the CRT stream per combat.md's
 // own finding, not rng_RandGame) -- ALWAYS consumed now (team-lead's own
 // correction: the severity/casualty chain is not RNG-free).
+//
+// `isReturnFire` (Stage 7 Task 9 Wave 2, Item A): the original does NOT use
+// the SAME firepower function for both rounds of an attack -- the forward
+// round calls `combat_DrlAttackFirePowerTotal` (FUN_004654d0), the
+// return-fire round calls a DIFFERENT, structurally-similar function
+// (FUN_00465830, raw-disasm-verified this pass at both its own real call
+// sites, 0x48b94a and 0x48bbe4) with THREE confirmed divergences: no
+// long-range/9 strength discount, the weapon-power term reads "HandtoHand"
+// instead of "Power" (a defender fighting back uses its close-combat rating,
+// not its firing power), and an out-of-supply shooter is scaled by 1/6
+// rather than hard-zeroed. `false` (the default) reproduces FUN_004654d0
+// (forward round); `true` reproduces FUN_00465830 (return-fire round) --
+// see firePowerCore's own per-divergence citations in combat.cpp.
 int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defenderIdx,
                          const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
                          const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
-                         bool rearAttack, Rng& rng);
+                         bool rearAttack, Rng& rng, bool isReturnFire = false);
 
 // Deterministic core of attackFirePowerTotal, with the SAME multiplication
 // chain minus the `rngTerm` sub-term (added Task 10 polish round -- team-

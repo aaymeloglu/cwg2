@@ -174,9 +174,18 @@ namespace {
 // at ITS call site, not baked into this shared core.
 double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx, const SpreadTable& unitTypes,
                      const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                     const TileInfoTable& tileInfo, const ScenarioMap& map, bool rearAttack, double rngTerm) {
+                     const TileInfoTable& tileInfo, const ScenarioMap& map, bool rearAttack, double rngTerm,
+                     bool isReturnFire) {
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
-    if (attacker.supply == 0) return 0.0;
+    // Out-of-supply handling DIFFERS between the two live firepower functions
+    // (Stage 7 Task 9 Wave 2, Item A -- read in full this pass):
+    // FUN_004654d0 (forward round) hard-zeroes; FUN_00465830 (return-fire
+    // round, 00465830:49-51) instead multiplies by `_DAT_004ea310` = 1/6
+    // (raw-PE-verified this pass, sanity-checked against 3 already-known
+    // constants in the same pool before trusting the new read) -- a
+    // supplyless defender still fires back at reduced effect, it doesn't go
+    // silent. Only the forward round hard-zeroes.
+    if (attacker.supply == 0 && !isReturnFire) return 0.0;
     // `defenderIdx` stays part of the signature (combat_DrlAttackFirePowerTotal's
     // own real param_2 -- FUN_00466220's cover term reads it too, per that
     // function's own body) even though this port's own current terms don't
@@ -233,7 +242,21 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // Stage 6 Task 11) -- fire_estimate.cpp's own weapon-power reading is the
     // SAME simplification of the SAME function (00466350), shared not
     // duplicated.
-    const double term3 = weaponPowerTerm(attacker, weapons);
+    //
+    // RETURN-FIRE DIVERGES (Stage 7 Task 9 Wave 2, Item A): FUN_00466350's
+    // own `param_3` selects between TWO different weapon-table columns, not
+    // one -- `param_3==0` (FUN_004654d0's own internal call, forward round)
+    // reads "Power" (+0x5c, weaponPowerTerm's existing reading); `param_3==1`
+    // (FUN_00465830's own internal call, return-fire round, hardcoded to 1 --
+    // 00466350:10-12) reads a DIFFERENT column, +0x60, immediately after
+    // "Power" in WEAPON.TXT's own header order -- "HandtoHand". A defender
+    // fighting back uses its weapon's close-combat rating, not its firing
+    // power -- e.g. the Specialist's Whitworth Sniper carries Power=92 but
+    // HandtoHand=35 (corpus-verified), a real, sizeable difference this
+    // port's prior reuse of the forward formula missed for every return-fire
+    // round.
+    const double term3 = isReturnFire ? weaponIntCol(attacker, weapons, "HandtoHand", 0) * 0.01
+                                       : weaponPowerTerm(attacker, weapons);
 
     // term4 -- the ALREADY-PINNED elevation factor (combat.md "Fire
     // estimate" section): heightDelta between the attacker's and defender's
@@ -259,9 +282,20 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // mounted/long-range strength scale-ups -- applyMountedLongRangeScale
     // (combat.h, Stage 6 Task 11 quality-review fold-in): the SAME shared
     // helper fire_estimate.cpp's own identical block now calls too.
+    //
+    // RETURN-FIRE DIVERGES (Stage 7 Task 9 Wave 2, Item A): FUN_00465830 (the
+    // return-fire round's own firepower function) has NO long-range/9
+    // strength discount at all -- its body goes straight from
+    // organizationStrength to the mounted-cavalry 0.8 check (00465830:30-33),
+    // skipping the block FUN_004654d0 has right before it (004654d0:39-41).
+    // Only the mounted-cavalry scale-down applies on the return-fire round.
     const int attackerWeaponRange = weaponIntCol(attacker, weapons, "Range", 0);
     const int attackerClass = unitClassOf(attacker, unitTypes);
-    strength = applyMountedLongRangeScale(strength, attackerWeaponRange, attackerClass, attacker.formation);
+    if (isReturnFire) {
+        if (attackerClass == 5 && attacker.formation == 1) strength = roundHalfAway(strength * 0.8);
+    } else {
+        strength = applyMountedLongRangeScale(strength, attackerWeaponRange, attackerClass, attacker.formation);
+    }
 
     // rngTerm -- FUN_00466490's conditional noise term (rng_RandCrt()/40),
     // now a PARAMETER (Task 10 polish round split -- see this function's
@@ -310,6 +344,11 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
         firePowerD *= local30;
     }
 
+    // Out-of-supply return-fire reduction (see this function's own top-of-
+    // body citation): a supplyless shooter's return fire is scaled by
+    // `_DAT_004ea310` = 1/6 rather than zeroed.
+    if (isReturnFire && attacker.supply == 0) firePowerD *= (1.0 / 6.0);
+
     return firePowerD;
 }
 
@@ -318,10 +357,10 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
 int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defenderIdx,
                          const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
                          const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
-                         bool rearAttack, Rng& rng) {
+                         bool rearAttack, Rng& rng, bool isReturnFire) {
     const double rngTerm = double(rng.roll(0, 32767)) / 40.0;
     const double firePowerD = firePowerCore(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx,
-                                            tileInfo, map, rearAttack, rngTerm);
+                                            tileInfo, map, rearAttack, rngTerm, isReturnFire);
     int firePower = roundHalfAway(firePowerD);
     firePower = std::clamp(firePower, 0, 0x26ac);
     return firePower;
@@ -332,7 +371,7 @@ double firePowerDeterministic(const BattleState& state, int attackerIdx, int def
                               const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
                               bool rearAttack) {
     return firePowerCore(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map,
-                         rearAttack, 1.0);
+                         rearAttack, 1.0, /*isReturnFire=*/false);
 }
 
 double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx, int firePower,
@@ -1081,7 +1120,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // recomputing a swapped-direction flag. attackSeverity takes no rear
         // param; only the firepower cover term and the leader roll do.
         const int fp = attackFirePowerTotal(state, shooterIdx, attackerIdx, unitTypes, weapons, terrFx, transFx,
-                                            tileInfo, map, /*rearAttack=*/false, rng);
+                                            tileInfo, map, /*rearAttack=*/false, rng, /*isReturnFire=*/true);
         // Return-fire round: the attacker is the victim -> param_5=1 forces
         // Natural cover (Batch C2), never Prepared.
         const double severity = attackSeverity(state, attackerIdx, shooterIdx, fp, unitTypes, weapons, terrFx,

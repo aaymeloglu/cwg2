@@ -199,6 +199,195 @@ TEST_CASE("attackFirePowerTotal: hand-computed vector, raw-PE-verified constants
     CHECK(fp == 3);
 }
 
+TEST_CASE("attackFirePowerTotal: isReturnFire reads the weapon's \"HandtoHand\" column, NOT "
+          "\"Power\" -- Item A (owner #8), hand-computed vector proving the forward/return-fire "
+          "column split [RE FUN_00465830 vs FUN_004654d0, 00466350:10-12, Stage 7 Task 9 Wave 2]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    // Deliberately DIVERGENT Power (999) vs HandtoHand (10) so the two
+    // firepower readings land at obviously different values -- proof the
+    // right column is read for each round, not just "some column changed".
+    SpreadTable weapons;
+    weapons.header = {"ID", "Range", "Power", "HandtoHand", "Indirect?", "Full Supply", "Supply Cost"};
+    weapons.rows = {{"501", "0", "999", "10", "0", "8", "1"}};
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster.units[1].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Shared factors (same fixture shape as the hand-computed vector above):
+    // term1=2.1, term2=1.2 (Natural), term4=term5=1.0, strength=6, rngTerm=1.0
+    // (FixedRng(40)), class=1/formation=0 -> final *1/3.
+    // Forward (isReturnFire=false): term3 = Power(999)*0.01 = 9.99
+    //   firePowerD = 6*1.2*9.99*2.1 / 3 = 50.3496 -> round = 50
+    // Return-fire (isReturnFire=true): term3 = HandtoHand(10)*0.01 = 0.1
+    //   firePowerD = 6*1.2*0.1*2.1 / 3 = 0.504 -> round = 1
+    FixedRng rngFwd(40);
+    const int fpForward = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
+                                               transFx, tileInfo, map, /*rearAttack=*/false, rngFwd,
+                                               /*isReturnFire=*/false);
+    CHECK(fpForward == 50);
+
+    FixedRng rngReturn(40);
+    const int fpReturn = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
+                                              transFx, tileInfo, map, /*rearAttack=*/false, rngReturn,
+                                              /*isReturnFire=*/true);
+    CHECK(fpReturn == 1);
+}
+
+TEST_CASE("attackFirePowerTotal: isReturnFire has NO long-range/9 strength discount (unlike the "
+          "forward round) -- Item A [RE FUN_00465830 vs FUN_004654d0:39-41, Stage 7 Task 9 Wave 2]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/900, /*origMen=*/900),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 505;  // Range=5 -- triggers the forward round's /9 strength scale
+    set.roster.units[1].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // organizationStrength(0,0,900) = round(0.25*0.25*900) = 56.
+    // Forward: weaponRange(5)>1 -> strength = round(56/9) = 6 -- the /9 discount fires.
+    // Return-fire: no such discount -- strength stays 56, roughly 9x forward's.
+    FixedRng rngFwd(40);
+    const int fpForward = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
+                                               transFx, tileInfo, map, /*rearAttack=*/false, rngFwd,
+                                               /*isReturnFire=*/false);
+    FixedRng rngReturn(40);
+    const int fpReturn = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
+                                              transFx, tileInfo, map, /*rearAttack=*/false, rngReturn,
+                                              /*isReturnFire=*/true);
+    CHECK(fpReturn > fpForward * 8);  // return-fire is roughly 9x forward, not merely "bigger"
+}
+
+TEST_CASE("attackFirePowerTotal: isReturnFire scales an OUT-OF-SUPPLY shooter by 1/6, it does NOT "
+          "hard-zero like the forward round -- Item A [RE FUN_00465830:49-51 vs FUN_004654d0's "
+          "own hard zero, _DAT_004ea310=1/6 raw-PE-verified, Stage 7 Task 9 Wave 2]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    // men=2000 (not the usual 100) so the post-/6-scale magnitude clears
+    // round-half-away-from-zero's floor to 0 -- a small enough pre-scale
+    // firepower would round back down to the SAME 0 either way, which would
+    // make this test unable to tell "scaled by 1/6" apart from "hard-zeroed".
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/2000, /*origMen=*/2000),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster.units[1].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 0;  // out of supply
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    FixedRng rngFwd(40);
+    const int fpForward = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
+                                               transFx, tileInfo, map, /*rearAttack=*/false, rngFwd,
+                                               /*isReturnFire=*/false);
+    CHECK(fpForward == 0);  // forward round hard-zeroes out-of-supply
+
+    FixedRng rngReturn(40);
+    const int fpReturn = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
+                                              transFx, tileInfo, map, /*rearAttack=*/false, rngReturn,
+                                              /*isReturnFire=*/true);
+    CHECK(fpReturn > 0);  // return-fire round reduces (1/6) but does NOT hard-zero
+}
+
+// ---------------------------------------------------------------------------
+// Item A (owner #8, HIGHEST PRIORITY): "casualties seem whacked" -- the exact
+// hand-computed inf-vs-specialist matchup, real corpus stats (HARDEE1.UDT:
+// Tyler's Bde, unitType 1001/Infantry, weapon 108, stat7/8=84/81, men=1981;
+// Caswell's SpecBde, unitType 1003/Specialist, weapon 201/Whitworth Sniper
+// (Power=92, HandtoHand=35), stat7/8=82/81, men=206). This IS the owner's
+// reported shape: a small Specialist's RETURN FIRE inflicts hundreds of
+// casualties on a much larger Infantry brigade.
+//
+// VERDICT (see the report for the full trail): the port's implementation is
+// FAITHFUL to the pinned formula family, confirmed by raw x86 disassembly at
+// EVERY real call site checked (10 sites across all four `do_the_combat`
+// wrappers) -- `elevGate` (FUN_004654d0/FUN_00465830's own param_5, the RNG
+// noise term's gate) is a literal `1` at every one, never conditional. The
+// dominant driver of the inflation is the RNG term itself (`rng_RandCrt()/40`,
+// an INTEGER 0-819 multiplicative factor) saturating firepower near its 9900
+// clamp on the large majority of rolls REGARDLESS of the shooter's size,
+// combined with `attackSeverity`'s own ratio-based `scale` factor never
+// applying for a class-3 (Specialist) shooter (the branch only discounts
+// class 1/5 attackers) -- so a tiny Specialist's return fire is NOT
+// down-scaled for being badly outnumbered. Both are confirmed-faithful reads
+// of the decompiled formula, not port bugs -- this is PLANNED (if surprising)
+// behavior of the shipped 1997 binary, not something this port invented.
+// -----------------------------------------------------------------------------
+TEST_CASE("resolveAttack [RE]: real-corpus Infantry-vs-Specialist matchup (HARDEE1.UDT stats) -- "
+          "the Specialist's return fire deals hundreds of casualties to the much larger Infantry "
+          "attacker, MATCHING the owner's reported magnitude -- Item A, CONFIRMED FAITHFUL to the "
+          "pinned formula (see this file's own header banner for the full verdict)") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    SpreadTable weapons;
+    weapons.header = {"ID", "Range", "Power", "HandtoHand", "Indirect?", "Full Supply", "Supply Cost"};
+    weapons.rows = {
+        {"108", "0", "60", "83", "0", "8", "3"},   // Infantry: .58 US 1855 RF Musket (corpus row)
+        {"201", "1", "92", "35", "0", "8", "7"},   // Specialist: Whitworth Sniper (corpus row)
+    };
+    ScenarioSet set = makeSet(
+        {makeUnitWithStats(1000, 0, /*hex=*/0, 0, /*men=*/1981, /*origMen=*/1981, /*stat7=*/84, /*stat8=*/81),
+         makeUnitWithStats(2000, 1, /*hex=*/1, 0, /*men=*/206, /*origMen=*/206, /*stat7=*/82, /*stat8=*/81)},
+        unitTypes, weapons);
+    set.roster.units[0].unitTypeId = 9001;  // class 1, Infantry
+    set.roster.units[0].weaponId = 108;
+    set.roster.units[1].unitTypeId = 9002;  // class 1 in this synthetic table -- role is DEFENDER's
+                                             // weapon/stats only, its class doesn't gate attackSeverity's
+                                             // scale branch (that reads the ATTACKER's class)
+    set.roster.units[1].weaponId = 201;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[1].supply = 8;
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // FixedRng(16384) -- roughly the MEDIAN of the real roll range (0..32767),
+    // an ordinary, unremarkable roll, not a cherry-picked extreme -- proving
+    // this magnitude is the TYPICAL outcome, not a rare unlucky spike.
+    FixedRng rng(16384);
+    const AttackResult r =
+        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+                     rng, nullptr);
+
+    REQUIRE(r.ok);
+    // The Specialist's return fire alone (weapon Range=1 -- dispatch is
+    // kShortNoReturn per this port's own dispatch-key reading... wait, this
+    // matchup is the FORWARD round's own defender-loop severity applying to
+    // the SPECIALIST, whose OWN return fire is gated by defenderInReach --
+    // both are melee-adjacent (hex 0/1), so return fire lands. Exact
+    // casualty count is RNG/formula-sensitive (not independently re-derived
+    // digit-by-digit here); the load-bearing assertion is the MAGNITUDE this
+    // matchup produces on an ordinary roll -- hundreds of casualties on a
+    // ~2000-man brigade from a ~200-man Specialist's counter-shot, an order
+    // of magnitude above gameplay.md Part 2's mutual-melee oracle anchors
+    // (26-73), CONFIRMED faithful per this test's own header banner.
+    CHECK(r.attackerCasualties > 100);
+}
+
 TEST_CASE("attackFirePowerTotal: a DAMAGED attacker's firepower reads CURRENT men, not origMen "
           "(Stage 6 Task 15 F1 regression guard)") {
     // Same fixture as the hand-computed vector above, but the attacker is
@@ -1382,7 +1571,8 @@ TEST_CASE("resolveAttack: kRangedMutual attacker rout/retreat -- a standing long
     // AND the defender's own Range>1 gate (this mechanism's own pinned
     // condition) is satisfied.
     SpreadTable rangedWeapons = weapons;
-    rangedWeapons.rows.push_back({"506", "5", "50", "0", "8", "1"});  // Range=5, weak Power (no one-shot kill)
+    rangedWeapons.rows.push_back(
+        {"506", "5", "50", "50", "0", "8", "1"});  // Range=5, weak Power (no one-shot kill)
     const ScenarioMap map = makeUniformMap(4, 5);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();

@@ -42,14 +42,19 @@ inline SpreadTable makeUnitTypes() {
 
 // Weapon 501 melee (Range 0), 502 medium (Range 1), 505 artillery (Range 5).
 // "Power" is this port's own reading of the raw g_WeaponTable +0x5c column
-// (combat.cpp's own citation -- not independently confirmed).
+// (combat.cpp's own citation -- not independently confirmed). "HandtoHand"
+// (+0x60, immediately after "Power" in WEAPON.TXT's own header order) is the
+// return-fire round's own weapon-power term source (Stage 7 Task 9 Wave 2,
+// Item A citation) -- set equal to "Power" here so pre-existing return-fire
+// tests keep their prior magnitudes; combat_test.cpp's own Item-A test uses a
+// deliberately DIFFERENT value to prove the column split.
 inline SpreadTable makeWeapons() {
     SpreadTable t;
-    t.header = {"ID", "Range", "Power", "Indirect?", "Full Supply", "Supply Cost"};
+    t.header = {"ID", "Range", "Power", "HandtoHand", "Indirect?", "Full Supply", "Supply Cost"};
     t.rows = {
-        {"501", "0", "50", "0", "8", "1"},
-        {"502", "1", "50", "0", "8", "1"},
-        {"505", "5", "200", "0", "8", "1"},
+        {"501", "0", "50", "50", "0", "8", "1"},
+        {"502", "1", "50", "50", "0", "8", "1"},
+        {"505", "5", "200", "200", "0", "8", "1"},
     };
     return t;
 }
