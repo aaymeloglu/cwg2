@@ -112,13 +112,22 @@ single-valued per scf.md's 2026-07-06 correction, so `doc.joined("text")`
 just returns that one value) — awkward field name for what it holds, but
 functionally correct and left as-is (out of this task's scope to rename).
 
-**`.OVW`: position visually estimated, not code-pinned.** `FUN_004497e0`
-resolves and decodes the scenario's `.OVW` and calls `FUN_004329c0(uVar2,
-DAT_004f2728, DAT_004f272c, &DAT_005024e0, 0)` — the two position globals
-weren't resolved from the decompile. Measured off the oracle instead
-(`{452,244,148,160}`, ~centered in the right panel below the portraits).
-`BULL2H.OVW` alone is 240x165 — wider than this measured rect — so the
-original likely scales the thumbnail down; the port does not (Task 13 flag).
+**`.OVW`: RESOLVED, code-exact (Stage 7 playtest Wave 3, supersedes this
+section's prior residual).** `FUN_004497e0` resolves and decodes the
+scenario's `.OVW` and calls `FUN_004329c0(uVar2, DAT_004f2728,
+DAT_004f272c, &DAT_005024e0, 0)`. The two position globals are plain
+`.data` ints, read directly off the PE file's raw bytes (not the
+decompiler's rendering): **450 / 227**. `FUN_004329c0`'s own body is a
+**center-crop into a fixed 150×150 box** (`0x4b`=75 half-centering,
+`0x96`=150 clamps, straight per-row pixel copy) — **NOT a scale**,
+correcting the "likely scales the thumbnail down" hypothesis below/old.
+The code-exact `{450,227,150,150}` box lands within a few px of the old
+oracle-measured `{452,244,148,160}`, corroborating both reads. The port
+deliberately does NOT replicate center-crop: it reuses `fitRectDownscale`
++ `blitImageScaled` (the same owner-approved aspect-preserving/no-upscale/
+centered policy already landed for the scenario-select `.OVW` preview) so
+the whole map stays visible — a documented deviation, not a fidelity
+claim (briefing_screen.cpp carries the full citation).
 
 **Scroll/start buttons: no baked art found.** `FULL_A.LBM` itself has no
 arrow/button sprites (checked the full decode). Both rects are oracle-
@@ -2054,12 +2063,11 @@ task's own scope).
   not just non-uniform scale). Every oracle PNG in this set needs its true
   content bounding box solved before pixel-level rect comparison, not just
   its x/y scale.
-- `.OVW` thumbnail scaling: `BULL2H.OVW` decodes to 240x165, but the
-  briefing's own map-thumbnail area measures ~148x160 in the oracle — the
-  original likely scales the image down to fit; the port does not (blits at
-  native size, clipped). Needs the real `FUN_004329c0` blit call chased (its
-  two position globals `DAT_004f2728`/`DAT_004f272c` and whatever scale
-  factor it applies, if any) to confirm and fix if wrong.
+- `.OVW` thumbnail scaling: RESOLVED (Stage 7 playtest Wave 3) — the real
+  `FUN_004329c0` was chased: it CENTER-CROPS into a fixed 150×150 box at
+  {450,227} (globals read off raw PE bytes), applying NO scale. See the
+  code-exact pin near the top of this file; the port ships the
+  owner-approved scale-to-fit deviation instead.
 - Briefing scroll (down-arrow) and start-button art: not found anywhere in
   `FULL_A.LBM` (checked the full decode) — likely a small atlas the
   `FUN_004497e0`/`FUN_00449950`-adjacent code loads that wasn't chased this
