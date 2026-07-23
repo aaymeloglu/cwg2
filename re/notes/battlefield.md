@@ -499,7 +499,13 @@ left-click actions are Stage 6.
    art source **resolved, Task 2**: sprites, not drawn hexagons —
    `render_DrawUnitOutline` (004b9990, friendly blue/white) and the analogous
    red-enemy-outline call in `render_RedrawHexUnits (004b9420)`; see re/notes/unitgfx.md gap 6.
-6. **Stacked hexes draw both figures** (Task 9), offset vertically.
+6. **Stacked hexes draw both figures** (Task 9) — at the IDENTICAL
+   `render_HexToScreen` position, NOT offset: `004d9180` has no
+   per-occupant offset math; visual separation comes entirely from each
+   unit type's pre-composed stacked-state sprite art (see the regression
+   test map_renderer_test.cpp "stacked hex (2 occupants) draws BOTH
+   figures at the hex origin", which corrected this line's original
+   "offset vertically" claim; oracle capture 18-battle-stacked-hex.png).
 7. **DONE (Task 11): Two unit panels** (Confederate left, Union right,
    independently persistent) + button strip with the exact hint strings
    above. Real data: leader name text and org name text (two independent
