@@ -24,14 +24,17 @@ namespace {
 // FULL_A.LBM is the briefing backdrop (game_phase.h's Briefing comment has
 // the RE trail for how it was found: FUN_004493b0 loads
 // s_full_a_lbm_004f2738 "full_a.lbm" whenever ScenarioSelect's overlay
-// window is created). Panel/nameplate/portrait-slot rects below are measured
-// directly off the decoded asset (connected-component scan by hand, the
-// same method scenario_select_screen.cpp used for STARTJ.LBM); the two
-// portrait draw ORIGINS and both leader-name rects are copied verbatim from
-// FUN_004498b0/FUN_00449950's own literal constants (code-exact, not
-// measured). The scroll and start button rects are measured off
-// re/oracle/11-briefing-screen.png (FULL_A.LBM itself has no arrow/button
-// art baked in -- those sprites come from an unpinned atlas, Task 13 flag).
+// window is created). Panel/nameplate-outline/portrait-slot rects below are
+// measured directly off the decoded asset (connected-component scan by hand,
+// the same method scenario_select_screen.cpp used for STARTJ.LBM); the two
+// portrait draw ORIGINS, both leader-name rects, AND the nameplate TEXT-
+// centering box (kNameplateTextRect, Wave 4 fix, its own citation below) are
+// copied/derived from the original's own literal constants (code-exact, not
+// measured) -- the asset scan gives the plaque's painted outline, not the
+// RECT the original actually centers the title inside. The scroll and start
+// button rects are measured off re/oracle/11-briefing-screen.png (FULL_A.LBM
+// itself has no arrow/button art baked in -- those sprites come from an
+// unpinned atlas, Task 13 flag).
 
 // Left wood panel: the scrollable .FTD text. Outer frame measured off
 // FULL_A.LBM {19,11,388,414}; the painted near-black inner border rule sits at
@@ -62,8 +65,28 @@ namespace {
 constexpr Rect kTextRect{67, 37, 316, 365};
 
 // Right wood panel: gold nameplate, two commander portraits + names, the
-// .OVW thumbnail, start button. Panel outer frame {429,11,192,414}.
-constexpr Rect kNameplateRect{442, 27, 155, 20};
+// .OVW thumbnail, start button. Panel outer frame {429,11,192,414}; the
+// plaque's own painted outline (asset scan) is {442,27,155,20} -- kept here
+// only as panel-geometry context, not used to draw (the title centers
+// inside its own smaller code-exact box, below).
+//
+// kNameplateTextRect is CODE-EXACT (Wave 4 fix, owner bug: title rendered
+// ~6px too far left). FUN_00449750 (nameplate draw, prints
+// ScenarioInfo::fullName -- battlefield.md's own citation) calls
+// FUN_004d5c80(...,&DAT_004f2718,1); FUN_004d5c80 is a thin wrapper forcing
+// FUN_004d5cb0's own trailing mode param to 0, so the literal `1` here is
+// FUN_004d5cb0's SIXTH arg (param_6), its center-align mode. DAT_004f2718 is
+// the RECT centered into -- read straight from the raw PE bytes
+// (WIN95/Cwg2.exe, file offset 0xf0b18): `c5 01 00 00 21 00 00 00 55 02 00
+// 00 2d 00 00 00` = {left=453, top=33, right=597, bottom=45}. Cross-checked
+// against the already-trusted kOvwRect pin (below): DAT_004f2728/2c sit
+// +0x10 later in the same struct/offset scheme, and file offset 0xf0b28
+// reads `c2 01 00 00 e3 00 00 00 ...` = 450/227, reproducing that pin
+// byte-for-byte -- same read method, independently corroborated. The rect
+// deliberately excludes the plaque art's left bezel: its right edge (597)
+// coincides with the asset outline's right edge (442+155=597), its left
+// edge sits 11px inside the outline (453 vs 442).
+constexpr Rect kNameplateTextRect{453, 33, 144, 12};
 
 // Portrait draw origins -- CODE-EXACT, FUN_004498b0's own literal args to
 // render_DrawTileCell: (0x1f7,0x3f)=(503,63) for the struct's +0x8e4 slot
@@ -195,6 +218,7 @@ std::vector<std::string> wrapFtd(const FontAtlas& font, const std::string& raw, 
 Rect BriefingScreen::scrollButtonRect() { return kScrollRect; }
 Rect BriefingScreen::startButtonRect() { return kStartRect; }
 Rect BriefingScreen::ovwRect() { return kOvwRect; }
+Rect BriefingScreen::nameplateTextRect() { return kNameplateTextRect; }
 
 BriefingScreen::BriefingScreen(BattleModel model) : model_(std::move(model)) {}
 
@@ -396,10 +420,12 @@ void BriefingScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         ty += pitch;
     }
 
-    // Nameplate (right panel).
-    parchment::drawCentered(fb, f, kNameplateRect.x + kNameplateRect.w / 2,
-                            kNameplateRect.y + kNameplateRect.h / 2 - f.height() / 2,
-                            model_.set.info.fullName, kInkDark);
+    // Nameplate (right panel), horizontally centered on kNameplateTextRect's
+    // midpoint (Wave 4 fix, its own citation above). y is the rect's own
+    // literal top (33) rather than a re-centered y: that's already the
+    // pre-fix code's effective vertical result, unchanged by this fix.
+    parchment::drawCentered(fb, f, kNameplateTextRect.x + kNameplateTextRect.w / 2,
+                            kNameplateTextRect.y, model_.set.info.fullName, kInkDark);
 
     // Leader names, below their portrait slots.
     parchment::drawCentered(fb, f, kNameTopRect.x + kNameTopRect.w / 2, kNameTopRect.y,

@@ -66,6 +66,11 @@ public:
     // assert an oversized preview's scaled-to-fit destination stays inside
     // it without duplicating the literal.
     static Rect ovwRect();
+    // The nameplate title's text-centering box (Wave 4 fix, owner bug: the
+    // title rendered ~6px left of the original -- code-exact, see
+    // briefing_screen.cpp's kNameplateTextRect citation) -- exposed so a
+    // test can assert the RE-pinned literal without duplicating it.
+    static Rect nameplateTextRect();
 
 private:
     void start(AppContext&);

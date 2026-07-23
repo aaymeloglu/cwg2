@@ -268,6 +268,20 @@ TEST_CASE("Wave 3 fix [INV]: an oversized .OVW (Atlanta Hardee's Attack scale) s
     CHECK(sawAny);  // the preview actually drew, not silently skipped
 }
 
+TEST_CASE("Wave 4 fix [RE FUN_00449750 -> DAT_004f2718 {453,33,597,45}, raw PE @0xf0b18 "
+          "WIN95/Cwg2.exe]: the nameplate title text box is code-exact, centered on x=525",
+          "[briefing]") {
+    const Rect box = BriefingScreen::nameplateTextRect();
+    CHECK(box.x == 453);
+    CHECK(box.y == 33);
+    CHECK(box.w == 144);
+    CHECK(box.h == 12);
+    // Right edge (597) is the pin's own bottom-right; this is the fact the
+    // owner bug traced to (title sat ~6px left of it): center-x must be 525,
+    // not the old asset-outline rect's 519.
+    CHECK(box.x + box.w / 2 == 525);
+}
+
 TEST_CASE("scroll button advances one line per click; clamps at the end", "[briefing]") {
     Harness h;
     BriefingScreen s(makeLongTestModel());
