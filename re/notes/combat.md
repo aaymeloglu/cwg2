@@ -3059,26 +3059,118 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    were not traced this pass, and are NOT guessed at here — see the
    backlog item below.
 
-   **Fix landed anyway, correctly scoped:** `rules/combat.cpp`'s
-   `firePowerCore` only has TWO call contexts (`attackFirePowerTotal`'s
-   forward call, `isReturnFire=false`, and its return-fire call,
-   `isReturnFire=true`) — neither models the `0048e740:196-291` nested
-   duel structure at all. The corrected gate, `!isReturnFire &&
-   attackerWeaponRange==0 && attacker.formation==0`, matches the SIX
-   originally-tabled rows exactly (all Range==0, all the port's own
-   non-return-fire calls) and makes the `weaponRangeClass>1 -> *0.1`
-   sub-branch permanently unreachable under it — deleted from
-   `firePowerCore` as dead code **in this port specifically**, not as an
-   original-game fact. The `class in {1,2} -> *1/3` sub-branch is
-   unchanged and stays under the same corrected gate (real at all six
-   originally-tabled sites). Regression coverage: `combat_test.cpp`'s three
-   Wave 5 Task R tests (a Range>1/formation-0 forward attack gets `/9` but
-   not `*0.1`; a class-1 melee forward attack still gets `*1/3`, guarding
-   against over-deletion; return fire never applies either sub-branch) plus
-   a re-derived expected value in the pre-existing "isReturnFire reads the
-   weapon's HandtoHand column" test, which had silently baked in the SAME
-   bug (the old gate applied `*1/3` to return fire too, since it never
-   checked `isReturnFire`).
+   **Fix landed anyway, correctly scoped (SUPERSEDED — see fix round 2
+   immediately below):** the "matches the SIX originally-tabled rows exactly"
+   framing above, the `!isReturnFire && attackerWeaponRange==0 &&
+   attacker.formation==0` gate, and the "*0.1 sub-branch is dead in this port"
+   conclusion were all WRONG — spec review caught a real role-assignment
+   error (the fix conflated "the defender's return shot" with "not
+   `isReturnFire`") before this landed on `main`. Left in place for the RE
+   trail rather than deleted; do not port against this paragraph.
+
+   **weaponRangeFlag gate — FIX ROUND 2 (Wave 5 Task R, 2026-07-23, same
+   day): the role assignment above was BACKWARDS, re-derived from raw
+   objdump disasm, now cross-validated 10/10 with zero exceptions.**
+   Spec review traced `DAT_00519e38 = g_AttackingUnitNum` (the OVERALL
+   attacker) and the `DAT_00519e30` array (the defender(s)) directly from
+   `combat_DrlSetupCombatVariables.c:53`/`26-51`, then cross-checked against
+   `FUN_004654d0`/`FUN_00465830`'s OWN bodies (`param_1`/each function's
+   first param is always the FIRER — its own weapon/class/supply are what's
+   read inside). That flips the fix-round-1 table's own labels: `0048aba0:70`
+   is the **DEFENDER's** shot (not "forward"), `0048aba0:144` is the
+   **ATTACKER's** own forward strike (not "return-fire"). Re-reading every
+   site with firer roles resolved this way, PLUS objdump raw disasm (own
+   verification, `objdump -d -M intel --start-address=<fn> --stop-address=
+   <next fn> gamefiles/WIN95/Cwg2.exe`, register-level since the decompiler
+   elides these functions' own call arguments) for a previously-unread
+   SECOND round each of `0048aba0`/`0048c510` run ONLY in HTHCF mode
+   (`g_HthcfMode`, set when the order's own subtype is 3 — a rare, still-
+   unmodeled attack-order variant) — this round calls `FUN_00465830`, NOT
+   `FUN_004654d0`, but `00465830_FUN_00465830.c:40-47` carries the
+   IDENTICAL `param_3`-gated block (own constants, own structure, same
+   `_g_FireEstimateElevScale`/`_DAT_004ea350`) — TEN real call sites, zero
+   exceptions to ONE rule:
+
+   | call site | role | context | gate value |
+   |---|---|---|---|
+   | `0048aba0:70` | defender's shot | round 1, non-rear | 1 |
+   | `0048aba0:144` | attacker's shot | round 1, non-rear | 0 |
+   | `0048c510:90` | attacker's shot | round 1, REAR | 1 |
+   | `0048c510:173` | defender's shot | round 1, REAR | 1 |
+   | `0048dee0:75` | attacker's shot | Range==1 wrapper, no return round | 0 |
+   | `0048e740:76` | defender's shot | Range>1 wrapper, ordinary return | 0 |
+   | `0048e740:93` | attacker's shot | Range>1 wrapper, main | 0 |
+   | `0048e740:204` | Range>1 defender's shot | NESTED duel call (excluded, see below) | 1 |
+   | `0048aba0` round 2 (objdump `0x48b94a`) | defender's shot | HTHCF, non-rear | 1 |
+   | `0048aba0` round 2 (objdump `0x48bbe4`) | attacker's shot | HTHCF, non-rear | 0 |
+   | `0048c510` round 2 (objdump `0x48d385`) | attacker's shot | HTHCF, REAR | 1 |
+   | `0048c510` round 2 (objdump `0x48d6a5`) | defender's shot | HTHCF, REAR | 1 |
+
+   (Twelve rows: the `0048e740:204` nested call is the one deliberate
+   exception, discussed on its own below — the OTHER eleven fit a single
+   rule perfectly.) Also grepped (Issue 1, spec review): FOUR more
+   `FUN_004654d0` callers outside the four wrappers — `FUN_00464760:52`,
+   `FUN_00463f20:73`, `FUN_00465420:18`, `FUN_00464330:79` — each a
+   morale/retreat-threshold ESTIMATE helper (not a casualty-applying round)
+   with a literal `param_4=0`, consistent with the rule below and not
+   independently traced further.
+
+   **The rule** (excluding the `0048e740:204` nested call): `param_4=1` iff
+   the OVERALL attacking unit's own weapon Range==0 AND (this shot is the
+   DEFENDER's return fire OR this shot happens during a REAR attack).
+   `rules/combat.cpp`'s corrected gate: `overallAttackerRange==0 &&
+   (isReturnFire || rearAttack)`. `overallAttackerRange` needs its own read
+   (not just `attackerWeaponRange`) because a return-fire call puts the
+   DEFENDER — now the shooter — in the `attacker` parameter slot;
+   `attackerWeaponRange` there is the defender's OWN weapon, not the
+   original attacker's. `defenderIdx` holds the original attacker's index
+   during a return-fire call (`resolveAttack`'s own real calling convention,
+   `attackFirePowerTotal(state, shooterIdx, attackerIdx, ...)`) — read via
+   `state.units[defenderIdx]` when `isReturnFire`. The ranged-side fix (a
+   Range>1 ATTACKER never eats this block) is UNCHANGED by fix round 2: for
+   a forward Range>1 attack, `overallAttackerRange` reads the real attacker's
+   own Range directly and is `>0`, so the gate is false regardless of
+   `rearAttack`.
+
+   **The `weaponRangeClass>1 -> *0.1` sub-branch is RESTORED** (fix round 1
+   deleted it as dead-in-the-port; that was wrong under the corrected gate).
+   It's genuinely reachable: a Range>1 unit (e.g. dug-in artillery) forced to
+   defend against a melee (Range==0) assault fires its return shot through
+   this SAME gate, with ITS OWN weapon Range and formation — the gate's
+   `overallAttackerRange==0` requirement is about the OVERALL attacker, not
+   the current firer, so a Range>1 DEFENDER can still trigger the `*0.1` on
+   its own return shot. `combat_test.cpp`'s own dedicated test proves this
+   (an artillery-class defender's return shot in a melee gets `*0.1`).
+
+   **Resolves the OLD note's "provably dead in the original" retraction
+   more precisely, and corrects Issue 3 (a separate, pre-existing
+   `combat.cpp` comment near `resolveAttack`'s own return-fire call site had
+   cited `0048e740:204` for kRangedMutual's ORDINARY return-fire round — that
+   citation was WRONG, now fixed to `0048e740:76`):** the port's
+   `firePowerCore` DOES model `0048e740`'s ordinary defender-return-shot call
+   (`0048e740:76`) — it's exactly the `kRangedMutual` return-fire call
+   `resolveAttack` already makes (`useReturnFireFormula=false` there, since
+   `0048e740` reuses `FUN_004654d0`'s shape even for its return round, unlike
+   `0048aba0`/`0048c510`). What the port does NOT model is the SEPARATE,
+   NESTED `0048e740:204` call — see backlog item 15 below, corrected to match.
+
+   Regression coverage (`combat_test.cpp`, Wave 5 Task R fix round 2): five
+   dedicated tests — an ordinary (non-rear) forward melee strike gets NO
+   discount; a rear-attack forward strike DOES; the defender's return shot
+   in a melee DOES (unconditionally); a defender's return shot against a
+   Range>1 overall attack does NOT (guards the `overallAttackerRange`
+   ternary); a Range>1 defender's return shot in a melee DOES get the
+   restored `*0.1`. Plus re-derived expected values in FIVE pre-existing
+   tests that had silently baked in one bug shape or another (the
+   hand-computed vector test, the HandtoHand-column test, the mounted-`/9`
+   counterfactual test — adjusted to keep isolating its OWN axis rather than
+   spuriously tripping this gate — the damaged-attacker test, and the
+   real-corpus Infantry-vs-Specialist integration test, whose own historical
+   cross-roll sweep claim is now flagged superseded rather than re-verified).
+   Mutation-tested: reverting to fix round 1's gate breaks 7 tests; dropping
+   the `rearAttack` disjunct breaks the rear-attack test; dropping the
+   `overallAttackerRange`/`defenderIdx` ternary breaks both the Range>1-
+   return-fire-no-discount test and the artillery-defender-`*0.1` test.
 
 2. **RESOLVED (Stage 6 Task 15 Batch C1) -- weaponTypeFlag was a FABRICATION;
    deleted.** The prior worry was that `attackSeverity`'s `param_4`-gated
@@ -3424,23 +3516,32 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
     original show Rout where the port shows Retreat?
 
 15. **`0048e740:196-291` — a nested duel/counter-fire block, UNANALYZED,
-    UNPORTED (Wave 5 Task R, 2026-07-23).** Surfaced while fixing item 1's
-    `weaponRangeFlag` gate: inside the Range>1 wrapper (`0048e740`), guarded
-    by `DAT_004f9ee4 != 0 && DAT_004f9ee0 == 0` plus a per-defender check
-    that THAT defender's own weapon Range>1, the block issues a SECOND
-    `FUN_004654d0` call (`0048e740:204`) with the Range>1 defender as the
-    firer and `param_4=1` — the only real, reachable case where the
-    `weaponRangeClass>1 -> *0.1` sub-branch (see item 1's own citation)
-    actually fires in the original. Reads like an artillery-vs-artillery
-    counter-battery mechanic (a Range>1 defender firing back within the same
-    combat resolution, distinct from the ordinary return-fire round the
-    port's `isReturnFire` models), but this is a SHAPE READ, not a traced
-    one: `DAT_004f9ee4`/`DAT_004f9ee0`/`DAT_00519e38`'s exact roles were not
-    resolved this pass and are NOT guessed at here. This port's
-    `firePowerCore` has no third call context and does not model this block
-    at all — whoever ports it must carry the `*0.1` sub-branch (and its
-    `formation==0` gate) with it; item 1's fix correctly does NOT thread it
-    into the two-call `isReturnFire` model.
+    UNPORTED (Wave 5 Task R, 2026-07-23; call-site citation CORRECTED fix
+    round 2, same day — a pre-existing, separate `combat.cpp` comment near
+    `resolveAttack`'s own return-fire call site had mis-cited this SAME
+    block's own `:204` line for `0048e740`'s ORDINARY return-fire round; that
+    citation now correctly points at `:76` instead, see item 1's own dated
+    subsection).** Surfaced while fixing item 1's `weaponRangeFlag` gate:
+    inside the Range>1 wrapper (`0048e740`), guarded by `DAT_004f9ee4 != 0 &&
+    DAT_004f9ee0 == 0` plus a per-defender check that THAT defender's own
+    weapon Range>1, the block issues a SECOND `FUN_004654d0` call
+    (`0048e740:204`) with the Range>1 defender as the firer and `param_4=1`.
+    Reads like an artillery-vs-artillery counter-battery mechanic (a Range>1
+    defender firing back within the same combat resolution, distinct from
+    the ORDINARY return-fire round `0048e740:76` already represents), but
+    this is a SHAPE READ, not a traced one: `DAT_004f9ee4`/`DAT_004f9ee0`/
+    `DAT_00519e38`'s exact roles were not resolved this pass and are NOT
+    guessed at here. **Fix round 2 correction:** this is NOT the only
+    reachable case for the `weaponRangeClass>1 -> *0.1` sub-branch anymore —
+    item 1's corrected gate restores that sub-branch as genuinely reachable
+    via the ORDINARY melee-return-fire path too (a Range>1 defender returning
+    fire against a Range==0 melee attacker, `0048aba0:70`/`0048c510:173`,
+    now ported and tested). What remains true: this port's `firePowerCore`
+    has no THIRD call context and does not model this SPECIFIC nested
+    `:204` sub-mechanic at all (it DOES model `0048e740:76`, the ordinary
+    return call, via the existing `isReturnFire` architecture) — whoever
+    ports the nested duel mechanic must carry the `*0.1` sub-branch (and its
+    own gate) with it separately.
 
 **Commit E's own determinism test (`corpus_battle_test.cpp`) is a
 PORT-INTERNAL replayability anchor -- fixed seed in, stable state out,

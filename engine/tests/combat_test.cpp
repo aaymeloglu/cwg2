@@ -194,13 +194,17 @@ TEST_CASE("attackFirePowerTotal: hand-computed vector, raw-PE-verified constants
     //   WRONG). FixedRng(40) ignores the requested [0,39] range and always
     //   returns 40 -> rngTerm = (40+80)*0.01 = 1.20.
     // firePowerD = 6*1*1.20*1*1.2*0.5*2.1 = 9.072
-    // formation==0 && class in {1,2} -> firePowerD *= 1/3 = 3.024
-    // class != 5 -> no cavalry-in-open term
-    // firePower = round(3.024) = 3
+    // Wave 5 Task R fix round 2 (re-derived from raw disasm -- firePowerCore's
+    // own citation): the param_4 formation-gate block applies to a forward
+    // (non-return-fire) shot ONLY during a REAR attack (0048c510:90); an
+    // ORDINARY forward melee strike (0048aba0:144, this test's own shape --
+    // not a rear attack) is param_4=0, no discount at all, regardless of
+    // class/formation. class != 5 -> no cavalry-in-open term either.
+    // firePower = round(9.072) = 9
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                         transFx, tileInfo, map, /*rearAttack=*/false, rng);
-    CHECK(fp == 3);
+    CHECK(fp == 9);
 }
 
 TEST_CASE("attackFirePowerTotal: isReturnFire reads the weapon's \"HandtoHand\" column, NOT "
@@ -231,27 +235,28 @@ TEST_CASE("attackFirePowerTotal: isReturnFire reads the weapon's \"HandtoHand\" 
     // term1=2.1, term2=1.2 (Natural), term4=term5=1.0, strength=6,
     // rngTerm=(roll%40+80)*0.01 -- FixedRng(40) ignores the requested
     // [0,39] range and always returns 40, giving rngTerm=1.20.
-    // Forward (isReturnFire=false): class=1/formation=0/Range==0 -> the
-    // param_4 gate applies -> final *1/3. term3 = Power(999)*0.01 = 9.99
-    //   firePowerD = 6*1.20*1.2*9.99*2.1 / 3 = 60.4195... -> round = 60
-    // Return-fire (isReturnFire=true): Wave 5 Task R fix -- the param_4 gate
-    // now requires `!isReturnFire`, so the *1/3 does NOT apply here (a
-    // PRE-EXISTING encoding of the same bug this task fixes: the old
-    // `formation==0`-only gate incorrectly applied the discount to return
-    // fire too, re-derived below per the corrected pin). term3 =
-    // HandtoHand(10)*0.01 = 0.1
-    //   firePowerD = 6*1.20*1.2*0.1*2.1 = 1.8144 -> round = 2
+    // Forward (isReturnFire=false): Wave 5 Task R fix round 2 -- an ORDINARY
+    // forward melee strike (non-rear, 0048aba0:144's own shape) is param_4=0,
+    // no discount, regardless of class/formation (see the hand-computed
+    // vector test's own citation). term3 = Power(999)*0.01 = 9.99
+    //   firePowerD = 6*1.20*1.2*9.99*2.1 = 181.259... -> round = 181
+    // Return-fire (isReturnFire=true): the param_4 gate DOES apply here --
+    // 0048aba0:70/0048c510:173 (the defender's own return shot) is param_4=1
+    // UNCONDITIONALLY whenever the OVERALL attacking unit's weapon Range==0
+    // (both units here carry weapon 501, Range=0, so this holds) -- class=1/
+    // formation=0 -> final *1/3. term3 = HandtoHand(10)*0.01 = 0.1
+    //   firePowerD = 6*1.20*1.2*0.1*2.1 = 1.8144 -> *1/3 = 0.6048 -> round = 1
     FixedRng rngFwd(40);
     const int fpForward = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                                transFx, tileInfo, map, /*rearAttack=*/false, rngFwd,
                                                /*isReturnFire=*/false);
-    CHECK(fpForward == 60);
+    CHECK(fpForward == 181);
 
     FixedRng rngReturn(40);
     const int fpReturn = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                               transFx, tileInfo, map, /*rearAttack=*/false, rngReturn,
                                               /*isReturnFire=*/true);
-    CHECK(fpReturn == 2);
+    CHECK(fpReturn == 1);
 }
 
 TEST_CASE("attackFirePowerTotal: isReturnFire has NO long-range/9 strength discount (unlike the "
@@ -275,12 +280,22 @@ TEST_CASE("attackFirePowerTotal: isReturnFire has NO long-range/9 strength disco
     // organizationStrength(0,0,900) = round(0.25*0.25*900) = 56.
     // Forward: weaponRange(5)>1 -> strength = round(56/9) = 6 -- the /9 discount fires.
     // Return-fire: no such discount -- strength stays 56, roughly 9x forward's.
+    // This is a deliberate SAME-SHOOTER counterfactual (unit 0's own firepower
+    // with vs without the /9 discount, Item A's own isolated comparison,
+    // unrelated to the param_4 formation-gate block) -- `defenderIdx=0` (self)
+    // on the return-fire call, not `1`, so Wave 5 Task R fix round 2's
+    // `overallAttackerRange` read (needed to resolve the param_4 gate, see
+    // firePowerCore's own citation) sees unit 0's own Range==5 either way and
+    // the block stays correctly excluded for BOTH calls, isolating just the
+    // /9 discount this test is actually about; using unit 1 (Range==0) as
+    // `defenderIdx` here would spuriously satisfy the param_4 gate through a
+    // unit this test never intends to represent "the original attacker".
     FixedRng rngFwd(40);
     const int fpForward = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                                transFx, tileInfo, map, /*rearAttack=*/false, rngFwd,
                                                /*isReturnFire=*/false);
     FixedRng rngReturn(40);
-    const int fpReturn = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
+    const int fpReturn = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/0, unitTypes, weapons, terrFx,
                                               transFx, tileInfo, map, /*rearAttack=*/false, rngReturn,
                                               /*isReturnFire=*/true);
     CHECK(fpReturn > fpForward * 8);  // return-fire is roughly 9x forward, not merely "bigger"
@@ -395,13 +410,22 @@ TEST_CASE("attackFirePowerTotal: a Range>1 attacker in formation 0 still gets th
     CHECK(fp == 5);
 }
 
-TEST_CASE("attackFirePowerTotal: a class-1 melee (Range==0) attacker in formation 0 still gets the "
-          "forward-round *1/3 -- guard against over-deleting the param_4 block, Wave 5 Task R "
-          "[RE FUN_004654d0:55-58, 0048c510:90/173 param_4=1]") {
+// The next five tests (Wave 5 Task R, fix round 2) replace two fix-round-1
+// tests the spec reviewer caught with a WRONG role assignment (a rear-attack
+// vs non-rear-attack ordinary forward strike were conflated, and return
+// fire's own always-on-for-melee behavior was asserted backwards). Together
+// they pin the corrected rule -- `overallAttackerRange==0 && (isReturnFire ||
+// rearAttack)` -- across every axis raw disasm actually distinguishes:
+// forward-vs-rear, forward-vs-return, and melee-vs-long-range overall attack
+// (see firePowerCore's own citation for the full ten-site trail).
+
+TEST_CASE("attackFirePowerTotal: an ORDINARY (non-rear) forward melee strike does NOT get the "
+          "param_4 formation-gate *1/3, even at class 1/formation 0 -- Wave 5 Task R fix round 2 "
+          "[RE 0048aba0:144 param_4=0]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     ScenarioSet set = makeSet(
-        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/300, /*origMen=*/300),
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
          makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
         unitTypes, weapons);
     set.roster.units[0].weaponId = 501;  // Range=0 (melee), class 1 (Infantry)
@@ -414,30 +438,28 @@ TEST_CASE("attackFirePowerTotal: a class-1 melee (Range==0) attacker in formatio
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
-    // strength=organizationStrength(0,0,300)=round(18.75)=19 (Range=0 -> no
-    // mounted scale). firePowerD before the gate = 19*1.20*1.2*0.5(Power=50)
-    // *2.1 = 28.728. Gate: !isReturnFire && Range==0 && formation==0 -> TRUE
-    // -> class(1) in {1,2} -> *1/3 = 9.576 -> round = 10. UNCHANGED pre/post
-    // fix (this call already had Range==0, the fix only narrows the gate's
-    // Range condition, doesn't touch the class-1/2 sub-branch itself) --
-    // the PASS-pre-and-post guard against a too-broad deletion.
+    // Same shape as the hand-computed vector test: firePowerD = 9.072.
+    // Gate: overallAttackerRange==0 (true) but (isReturnFire=false ||
+    // rearAttack=false) is FALSE -- an ORDINARY forward strike is never the
+    // defender's return shot and isn't a rear attack -- so the block is
+    // skipped regardless of class/formation. round(9.072) = 9.
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                         transFx, tileInfo, map, /*rearAttack=*/false, rng,
                                         /*isReturnFire=*/false);
-    CHECK(fp == 10);
+    CHECK(fp == 9);
 }
 
-TEST_CASE("attackFirePowerTotal: return fire never applies the formation-gate melee discount block "
-          "-- Wave 5 Task R [RE 0048aba0:70/0048c510's own return-fire-flavored call vs the forward "
-          "calls' param_4=0, combat.md's isReturnFire architecture]") {
+TEST_CASE("attackFirePowerTotal: a REAR-ATTACK forward melee strike DOES get the param_4 "
+          "formation-gate *1/3 -- Wave 5 Task R fix round 2 [RE 0048c510:90 param_4=1, only reached "
+          "via 0048aba0's own rear-attack redirect]") {
     const SpreadTable unitTypes = makeUnitTypes();
-    const SpreadTable weapons = makeWeapons();  // HandtoHand(501) == Power(501) == 50
+    const SpreadTable weapons = makeWeapons();
     ScenarioSet set = makeSet(
-        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/300, /*origMen=*/300),
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
          makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
         unitTypes, weapons);
-    set.roster.units[0].weaponId = 501;  // Range=0, class 1
+    set.roster.units[0].weaponId = 501;  // Range=0 (melee), class 1 (Infantry)
     set.roster.units[1].weaponId = 501;
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
@@ -447,19 +469,126 @@ TEST_CASE("attackFirePowerTotal: return fire never applies the formation-gate me
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
-    // Identical numeric inputs to the guard test above (term3 unchanged
-    // since HandtoHand==Power==50 for weapon 501) -> firePowerD before the
-    // gate = 28.728. Fixed gate requires `!isReturnFire` -- FALSE here -> the
-    // ENTIRE block (both sub-branches) is skipped -> round(28.728) = 29.
-    // (Pre-fix, the old `formation==0`-only gate didn't check isReturnFire
-    // at all and applied the SAME *1/3 return fire never should have gotten:
-    // 28.728/3=9.576 -> round = 10 -- this assertion fails against that
-    // code, the TDD red state.)
+    // Identical fixture to the ordinary-forward test above, `rearAttack=true`
+    // is the ONLY difference -- isolates the rear-attack axis specifically.
+    // firePowerD = 9.072. Gate: overallAttackerRange==0 && (false ||
+    // rearAttack=true) -> TRUE -> class(1) in {1,2} -> *1/3 = 3.024 ->
+    // round = 3. (0048c510 -- the wrapper this represents -- is reached ONLY
+    // via 0048aba0's own internal rear-attack redirect, combat.md's own
+    // dispatch-key citation, so a rear attack always implies Range==0 here.)
+    FixedRng rng(40);
+    const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
+                                        transFx, tileInfo, map, /*rearAttack=*/true, rng,
+                                        /*isReturnFire=*/false);
+    CHECK(fp == 3);
+}
+
+TEST_CASE("attackFirePowerTotal: the DEFENDER's return shot in a melee (Range==0 overall attack) "
+          "DOES get the param_4 formation-gate *1/3 -- Wave 5 Task R fix round 2 [RE 0048aba0:70/ "
+          "0048c510:173 param_4=1, unconditional whenever the overall attack is melee]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();  // HandtoHand(501) == Power(501) == 50
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/300, /*origMen=*/300),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;  // the overall attacker: Range=0
+    set.roster.units[1].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // firePowerD before the gate = 28.728 (term3 unchanged, HandtoHand==
+    // Power==50 for weapon 501). `defenderIdx=1` here plays the ORIGINAL
+    // ATTACKER's slot (resolveAttack's own real return-fire calling
+    // convention, firePowerCore's own citation) -- its weapon Range==0
+    // makes `overallAttackerRange==0`; `isReturnFire=true` alone then
+    // satisfies the gate unconditionally, no rearAttack needed. class(1) in
+    // {1,2} -> *1/3 = 9.576 -> round = 10.
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                         transFx, tileInfo, map, /*rearAttack=*/false, rng,
                                         /*isReturnFire=*/true);
+    CHECK(fp == 10);
+}
+
+TEST_CASE("attackFirePowerTotal: a defender's return shot against a Range>1 (long-range) overall "
+          "attack does NOT get the param_4 formation-gate discount -- Wave 5 Task R fix round 2 "
+          "[RE 0048e740:76 param_4=0, the ordinary defender-return-shot call inside the Range>1 "
+          "wrapper]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),   // the overall attacker: artillery
+         makeUnit(2000, 1, 1, 0, 9001, 5, /*men=*/300, /*origMen=*/300)},  // the defender, now returning fire
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 505;  // Range=5 -- the overall attack is long-range
+    set.roster.units[1].weaponId = 501;  // Range=0 -- irrelevant: the OVERALL attacker's Range gates this
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[1].supply = 8;
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Realistic return-fire call: `attackerIdx=1` (the defender, now the
+    // shooter), `defenderIdx=0` (the ORIGINAL attacker's slot, resolveAttack's
+    // own calling convention). firePowerD before the gate = 28.728 (same
+    // shape as the melee-return test above -- unit 1's own strength/terms).
+    // `overallAttackerRange` reads unit 0's weapon (Range=5) via `defenderIdx`
+    // -> != 0 -> gate FALSE regardless of `isReturnFire` -- round(28.728) =
+    // 29, no discount. Guards the `overallAttackerRange` ternary itself (a
+    // return-fire call does NOT automatically enter the block; it depends on
+    // the ORIGINAL attacker's Range, not the current firer's).
+    FixedRng rng(40);
+    const int fp = attackFirePowerTotal(st, /*attackerIdx=*/1, /*defenderIdx=*/0, unitTypes, weapons, terrFx,
+                                        transFx, tileInfo, map, /*rearAttack=*/false, rng,
+                                        /*isReturnFire=*/true);
     CHECK(fp == 29);
+}
+
+TEST_CASE("attackFirePowerTotal: a Range>1 (artillery) DEFENDER's return shot in a melee DOES get "
+          "the restored *0.1 formation-gate sub-branch -- Wave 5 Task R fix round 2 [RE the "
+          "attackerWeaponRange>1 sub-branch, wrongly deleted as dead-in-the-port by fix round 1; "
+          "genuinely reachable once the gate correctly includes return fire]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),   // the overall attacker: melee
+         makeUnit(2000, 1, 1, 0, 9007, 5, /*men=*/100, /*origMen=*/100)},  // class 7 (Artillery) defender
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;  // Range=0 -- the overall attack is melee
+    set.roster.units[1].weaponId = 505;  // Range=5 -- the DEFENDER'S OWN weapon (unlimbered guns, caught)
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[1].supply = 8;
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();  // rows only cover unitClass==1 -> class 7's own term2 == 1.0
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Realistic return-fire call: `attackerIdx=1` (the artillery defender,
+    // now the shooter), `defenderIdx=0` (the original melee attacker's
+    // slot). strength=organizationStrength(0,0,100)=round(6.25)=6 (isReturnFire
+    // skips the /9 mounted-scale branch entirely -- established Item A
+    // behavior, unaffected by this fix). term1=2.1, term2=1.0 (class 7 has no
+    // TerrFx row in this fixture, resolved=false -> coverValue=0), term3=
+    // HandtoHand(200)*0.01=2.0 (weapon 505's own HandtoHand==Power==200).
+    // firePowerD = 6*1.20*1.0*2.0*2.1 = 30.24. Gate: overallAttackerRange
+    // (unit 0's own weapon, via `defenderIdx`) == 0 -> TRUE (isReturnFire).
+    // attackerWeaponRange (the CURRENT firer -- the artillery defender, unit
+    // 1's OWN weapon) == 5 > 1 -> *0.1 = 3.024 -> round = 3. class(7) not in
+    // {1,2} -> the *1/3 sub-branch stays inert here, isolating the *0.1 one.
+    FixedRng rng(40);
+    const int fp = attackFirePowerTotal(st, /*attackerIdx=*/1, /*defenderIdx=*/0, unitTypes, weapons, terrFx,
+                                        transFx, tileInfo, map, /*rearAttack=*/false, rng,
+                                        /*isReturnFire=*/true);
+    CHECK(fp == 3);
 }
 
 // ---------------------------------------------------------------------------
@@ -479,16 +608,27 @@ TEST_CASE("attackFirePowerTotal: return fire never applies the formation-gate me
 // jitter in [0.80, 1.19] (own raw-disasm citation: `attackFirePowerTotal`,
 // combat.cpp). That swing alone was the dominant driver of the inflation --
 // it saturated firepower near its 9900 clamp on the vast majority of rolls
-// regardless of the shooter's size. With the corrected term, this exact
-// matchup lands squarely inside gameplay.md Part 2's mutual-melee oracle
-// anchor (26-73) across the ENTIRE possible roll range (0-39), not just on a
-// lucky low roll -- hand-verified in Python for every roll 0/19/20/39:
-// attacker (Infantry) casualties 21/25/25/29, defender (Specialist)
-// casualties 19/22/23/26. `attackSeverity`'s own ratio-based `scale` factor
+// regardless of the shooter's size.
+//
+// NUMBERS UPDATED (Wave 5 Task R fix round 2, dated): this matchup's attacker
+// (Infantry, weapon 108, Range==0) throws an ORDINARY forward melee strike --
+// non-rear -- which under the corrected param_4 gate (firePowerCore's own
+// citation) no longer gets the class-1/2 *1/3 discount at all (an ordinary
+// forward strike never does; only a rear attack or the defender's own return
+// shot does). The defender (Specialist, class 3, exempt from that sub-branch
+// either way) now takes noticeably MORE forward-round casualties as a direct
+// result -- still inside gameplay.md Part 2's mutual-melee anchor (26-73).
+// The attacker's own return-fire casualties drop slightly as a SECOND-ORDER
+// consequence (the defender is more damaged before it fires back, lowering
+// its own organizationStrength input) -- just under the strict 26-73 band,
+// not a new pathology (nowhere near the old bug's 200+ or this file's other
+// "0-1 casualties" ranged-attack defect). Only `FixedRng(20)`'s own digit-
+// exact roll is re-verified this round; the PRIOR "swept 0/10/19/20/30/39"
+// Python cross-roll claim predates this fix and is SUPERSEDED, not
+// re-verified here -- flagged for a future oracle pass if exact cross-roll
+// bounds matter again. `attackSeverity`'s own ratio-based `scale` factor
 // still never discounts a class-3 (Specialist) shooter (confirmed-faithful,
-// not a bug), but with the corrected firepower term feeding it, that no
-// longer produces oracle-busting magnitudes -- the two findings compose
-// correctly once the term itself is right.
+// not a bug) -- unaffected by this fix round.
 // -----------------------------------------------------------------------------
 TEST_CASE("resolveAttack [RE]: real-corpus Infantry-vs-Specialist matchup (HARDEE1.UDT stats) -- "
           "with the corrected rngTerm, casualties land inside the oracle's mutual-melee anchor "
@@ -545,16 +685,16 @@ TEST_CASE("resolveAttack [RE]: real-corpus Infantry-vs-Specialist matchup (HARDE
 
     REQUIRE(r.ok);
     // Both units are melee-adjacent (hex 0/1) and the attacker's own weapon
-    // is Range=0 (melee dispatch), so the return-fire round lands. Swept
-    // this exact fixture across the corrected term's FULL roll range
-    // (0/10/19/20/30/39 -> rngTerm 0.80/0.90/0.99/1.00/1.10/1.19): attacker
-    // casualties land at 21/23/25/25/27/29 for every one of those rolls --
-    // squarely inside gameplay.md Part 2's mutual-melee oracle anchor
-    // (26-73) or just under it, not the OLD bug's 200+. roll=20 itself
-    // (this test's own FixedRng) gives EXACTLY 25 -- pinned digit-for-digit,
-    // not a loose bound.
-    CHECK(r.attackerCasualties == 25);
-    CHECK(r.defenderCasualties == 28);
+    // is Range=0 (melee dispatch), so the return-fire round lands. This is an
+    // ORDINARY forward strike (non-rear) -- Wave 5 Task R fix round 2 -- so
+    // the forward round's own class-1/2 *1/3 discount no longer applies (see
+    // this test's own header banner); defender casualties rise as a direct
+    // result, attacker casualties fall slightly as a second-order one. Only
+    // roll=20 (this test's own FixedRng) is digit-exact-pinned this round;
+    // the header banner's own citation covers why the prior cross-roll sweep
+    // is superseded, not re-verified.
+    CHECK(r.attackerCasualties == 21);
+    CHECK(r.defenderCasualties == 56);
 }
 
 TEST_CASE("attackFirePowerTotal: a DAMAGED attacker's firepower reads CURRENT men, not origMen "
@@ -591,13 +731,16 @@ TEST_CASE("attackFirePowerTotal: a DAMAGED attacker's firepower reads CURRENT me
     // strength input differs:
     //   CURRENT men:  strength = organizationStrength(0,0,50)  = round(0.25*0.25*50)  = round(3.125) = 3
     //   origMen (bug): strength = organizationStrength(0,0,100) = round(0.25*0.25*100) = round(6.25)  = 6
-    // firePowerD = strength*1*1.20*1*1.2*0.5*2.1; formation0 && class1 -> *1/3:
-    //   men:     3 * 1.20*1.2*0.5*2.1 = 4.536 -> *1/3 = 1.512 -> round = 2  (correct)
-    //   origMen: 6 * ...                = 9.072 -> *1/3 = 3.024 -> round = 3  (the pre-fix wrong value)
+    // firePowerD = strength*1*1.20*1*1.2*0.5*2.1. This is an ORDINARY forward
+    // melee strike (non-rear) -- Wave 5 Task R fix round 2 -- so the param_4
+    // formation-gate block does NOT apply (see the hand-computed vector
+    // test's own citation), no *1/3:
+    //   men:     3 * 1.20*1.2*0.5*2.1 = 4.536 -> round = 5  (correct)
+    //   origMen: 6 * ...                = 9.072 -> round = 9  (the men-vs-origMen bug this test guards)
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                         transFx, tileInfo, map, /*rearAttack=*/false, rng);
-    CHECK(fp == 2);
+    CHECK(fp == 5);
 }
 
 TEST_CASE("checkRearAttack: a second attack from the opposite side answers true, and marks the log") {

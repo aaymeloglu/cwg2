@@ -193,11 +193,17 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // supplyless defender still fires back at reduced effect, it doesn't go
     // silent. Only the forward round hard-zeroes.
     if (attacker.supply == 0 && !isReturnFire) return 0.0;
-    // `defenderIdx` stays part of the signature (combat_DrlAttackFirePowerTotal's
-    // own real param_2 -- FUN_00466220's cover term reads it too, per that
-    // function's own body) even though this port's own current terms don't
-    // read it yet (no per-hex elevation grid, term4's own citation).
-    (void)defenderIdx;
+    // `defenderIdx` is part of the signature for TWO reasons now:
+    // combat_DrlAttackFirePowerTotal's own real param_2 (FUN_00466220's cover
+    // term reads it too, per that function's own body -- this port's current
+    // terms still don't read it for THAT purpose, no per-hex elevation grid,
+    // term4's own citation), AND (Wave 5 Task R fix round 2) the
+    // param_4-gated block below needs it during a return-fire call: the
+    // caller's OWN calling convention (attackFirePowerTotal(state, shooterIdx,
+    // attackerIdx, ..., isReturnFire=true), resolveAttack's return-fire call
+    // site) puts the ORIGINAL attacking unit's index in the `defenderIdx`
+    // slot when `attackerIdx`/`attacker` here is actually the defender-
+    // turned-shooter -- see the block's own citation for why that matters.
 
     // term1 -- FUN_00466190's "morale-ish" term (non-autoplay branch, the
     // only one relevant to human hotseat play): (stat8 + bias) * 0.01. Bias
@@ -323,45 +329,74 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // reconciliation).
     double firePowerD = strength * term5 * rngTerm * term4 * term2 * term3 * term1;
 
-    // The "param_4"-gated scale-down (Wave 5 Task R fix -- RESOLVED, supersedes
-    // the prior "always evaluated, OPEN item" framing above): FUN_004654d0's
-    // block (decomp/004654d0_FUN_004654d0.c:51-59) is only ENTERED when
-    // param_4 != 0. Six real call sites, raw-disasm read (widens the original
-    // five-site table by one -- combat.md's own dated subsection has the full
-    // trail):
-    //   0048aba0:70 (defender return-shot) param_4=1   0048aba0:144 (forward) param_4=0
-    //   0048c510:90 param_4=1                          0048c510:173 param_4=1
-    //   0048dee0:75 (Range==1 wrapper) param_4=0
-    //   0048e740:76/93 (Range>1 wrapper, main calls) param_4=0
-    //   0048e740:204 (Range>1 wrapper, NESTED duel/counter-fire call -- the
-    //     firer's OWN weapon Range>1, guaranteed by the enclosing `1 < ...
-    //     +0x8c...` guard) param_4=1
-    // The five originally-tabled sites match `!isReturnFire &&
-    // attackerWeaponRange==0` exactly (all Range==0, all the port's own
-    // non-return-fire calls) -- that's the corrected gate below, replacing
-    // the prior `attacker.formation==0`-only gate that mis-fired on every
-    // Range>1 attack (Range>1 units never leave formation 0 --
-    // prepareAttackFormation, orders.cpp, exempts them from auto-reform --
-    // so the *0.1 compounded onto the /9 mounted-scale above on EVERY ranged
-    // attack, roughly a 1/90 total discount -- the reported "0-1 casualties
-    // on ranged attacks" defect).
+    // The "param_4"-gated scale-down (Wave 5 Task R, FIX ROUND 2 --
+    // RE-DERIVED from raw disasm after spec review caught the fix-round-1
+    // gate's WRONG role assignment; see combat.md's own dated subsection for
+    // the full trail, including objdump evidence). FUN_004654d0's block
+    // (decomp/004654d0_FUN_004654d0.c:51-59) is entered when `param_4 != 0`.
+    // TEN real call sites read this round (raw C decomp for the eight
+    // wrapper-body calls, raw objdump disasm -- register-level, since the
+    // decompiler elides these functions' own arguments -- for the two
+    // "round 2"/HTHCF-mode calls FUN_00465830 makes, which turn out to carry
+    // the IDENTICAL block, keyed on ITS OWN `param_3`, decomp/
+    // 00465830_FUN_00465830.c:40-47). Firer roles resolved via
+    // combat_DrlSetupCombatVariables.c:53 (`DAT_00519e38 = g_AttackingUnitNum`,
+    // the array at `DAT_00519e30` = the defender(s)) cross-checked against
+    // FUN_004654d0/FUN_00465830's own body (`param_1`/its function's first
+    // param is always the FIRER -- its weapon/class/supply are what's read):
+    //   0048aba0:70  defender's shot  (round 1, non-rear) -- param_4=1
+    //   0048aba0:144 attacker's shot  (round 1, non-rear) -- param_4=0
+    //   0048c510:90  attacker's shot  (round 1, REAR)     -- param_4=1
+    //   0048c510:173 defender's shot  (round 1, REAR)     -- param_4=1
+    //   0048dee0:75  attacker's shot  (Range==1 wrapper, no return round) -- param_4=0
+    //   0048e740:76  defender's shot  (Range>1 wrapper, ordinary return)  -- param_4=0
+    //   0048e740:93  attacker's shot  (Range>1 wrapper, main)             -- param_4=0
+    //   0048e740:204 a Range>1 DEFENDER's shot, NESTED duel/counter-fire call (own
+    //     weapon Range>1 guaranteed by the enclosing `1 < ...+0x8c...` guard) -- param_4=1
+    //   0048aba0 round 2 (HTHCF only, objdump @0x48b94a/0x48bbe4): defender's shot
+    //     param_3=1, attacker's shot param_3=0 -- SAME pattern as round 1
+    //   0048c510 round 2 (HTHCF only, objdump @0x48d385/0x48d6a5): attacker's shot
+    //     (rear) param_3=1, defender's shot param_3=1 -- SAME pattern as round 1
+    // Also confirmed via plain grep (Issue 1, spec review): FOUR more callers
+    // outside the four wrappers -- FUN_00464760:52, FUN_00463f20:73,
+    // FUN_00465420:18, FUN_00464330:79 -- each makes its OWN internal
+    // FUN_004654d0 call with a literal `param_4=0`. All four are morale/
+    // retreat-threshold ESTIMATE helpers the wrappers call (FUN_00464760's
+    // own comparison against `DAT_00519e48`, FUN_00463f20 populating the
+    // per-defender outcome code, etc.), not additional casualty-application
+    // rounds -- their `param_4=0` is consistent with the rule below (none of
+    // them are a defender's return shot or a rear-attack forward shot) and
+    // doesn't change it; not otherwise individually traced this pass.
     //
-    // The sixth site (0048e740:204) is a genuine, reachable param_4=1
-    // Range>1 case in the ORIGINAL -- so the *0.1 sub-branch is NOT "provably
-    // dead in the original" (an earlier draft of this fix claimed that; it
-    // was retracted mid-task once this call site surfaced). It IS unreachable
-    // under the gate below, because this port's firePowerCore has only TWO
-    // call contexts (forward isReturnFire=false / return-fire isReturnFire=
-    // true) and neither models 0048e740's nested duel/counter-fire structure
-    // (an unanalyzed block -- DAT_004f9ee4/DAT_004f9ee0/DAT_00519e38
-    // semantics unpinned, see combat.md's dated backlog item). Deleted here
-    // as dead code IN THIS PORT, not as a original-game fact; whoever ports
-    // that duel mechanic must carry the *0.1 with it.
-    //
-    // The class-1/2 *1/3 sub-branch (infantry/engineer, _DAT_004ea350,
-    // raw-PE-verified) is UNCHANGED and stays under the same gate -- it's
-    // real at all five originally-tabled sites, all Range==0.
-    if (!isReturnFire && attackerWeaponRange == 0 && attacker.formation == 0) {
+    // Excluding the 0048e740:204 nested duel call (a distinct, unanalyzed
+    // sub-mechanic -- combat.md's own dated backlog item; NOT modeled by this
+    // port's firePowerCore, which has only two call contexts), every site
+    // above -- round 1 AND round 2, both wrappers, both roles -- fits ONE
+    // rule with zero exceptions: `param_4=1` iff the OVERALL attacking unit's
+    // own weapon Range==0 AND (this shot is the defender's return fire OR
+    // this shot happens during a rear attack). Ported as `overallAttackerRange
+    // == 0 && (isReturnFire || rearAttack)` below. `overallAttackerRange`
+    // needs its own read because `isReturnFire` calls put the DEFENDER
+    // (now the shooter) in the `attacker` slot -- `attackerWeaponRange` at
+    // that point is the DEFENDER's own weapon, not the original attacking
+    // unit's; `defenderIdx` holds the original attacker's index in that case
+    // (resolveAttack's own return-fire call site, `attackFirePowerTotal(state,
+    // shooterIdx, attackerIdx, ...)` -- see this function's own `defenderIdx`
+    // citation above). This is also why the `attackerWeaponRange > 1 -> *0.1`
+    // sub-branch is RESTORED here (Fix Round 1 deleted it as dead-in-the-port;
+    // that was wrong under the corrected gate): a Range>1 unit (e.g. dug-in
+    // artillery) defending against a melee (Range==0) assault fires back
+    // through this SAME gate as its own shooter, own weapon Range, own
+    // formation -- genuinely reachable, not dead. The gate's own Range==0
+    // requirement is on the OVERALL attacker, not the current firer, so the
+    // ranged-side fix (a Range>1 ATTACKER never eats this block) is
+    // unaffected: for a forward Range>1 attack, `overallAttackerRange` reads
+    // `attackerWeaponRange` directly (the real attacker, isReturnFire=false)
+    // and is >0, so the whole gate is false regardless of rearAttack.
+    const int overallAttackerRange =
+        isReturnFire ? weaponIntCol(state.units[size_t(defenderIdx)], weapons, "Range", 0) : attackerWeaponRange;
+    if (overallAttackerRange == 0 && (isReturnFire || rearAttack)) {
+        if (attackerWeaponRange > 1) firePowerD *= 0.1;
         if (attackerClass == 1 || attackerClass == 2) firePowerD *= (1.0 / 3.0);
     }
 
@@ -1216,12 +1251,19 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // long-range/9 discount, 1/6-not-hard-zero supply) applies ONLY to
         // the MELEE-family wrappers, 0048aba0/0048c510 (kMelee/kRearAttack --
         // presentation.h's own dispatch->wrapper citation). 0048e740
-        // (kRangedMutual)'s own return-fire round calls FUN_004654d0 --
-        // the SAME forward-round function -- at its line 204 (grepped
-        // directly: FUN_00465830 appears ZERO times anywhere in 0048e740's
-        // decompiled body, only in 0048aba0/0048c510). 0048dee0
-        // (kShortNoReturn) has no return-fire round at all (moot -- this
-        // branch is never reached for that dispatch, `returnFireWrapper`'s
+        // (kRangedMutual)'s own ORDINARY return-fire round calls FUN_004654d0
+        // -- the SAME forward-round function -- at its line 76, the per-
+        // defender loop every defender's return shot runs through
+        // unconditionally (CORRECTED citation, Wave 5 Task R fix round 2:
+        // this comment previously cited line 204, which is a DIFFERENT,
+        // NESTED call -- only reached when DAT_004f9ee4/DAT_004f9ee0 gate it
+        // AND that specific defender's own weapon Range>1 too, an unanalyzed
+        // sub-mechanic firePowerCore's own param_4-gate citation documents
+        // separately; combat.md's backlog has the full trail). FUN_00465830
+        // appears ZERO times anywhere in 0048e740's decompiled body, only in
+        // 0048aba0/0048c510 -- that part of the original finding stands.
+        // 0048dee0 (kShortNoReturn) has no return-fire round at all (moot --
+        // this branch is never reached for that dispatch, `returnFireWrapper`'s
         // own gate excludes Range==1).
         const bool useReturnFireFormula =
             result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack;
