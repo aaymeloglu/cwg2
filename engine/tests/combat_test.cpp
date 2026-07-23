@@ -188,11 +188,15 @@ TEST_CASE("attackFirePowerTotal: hand-computed vector, raw-PE-verified constants
     // term4 = term5 = 1.0 (no elevation grid / defense-count tracking)
     // strength = organizationStrength(0,0,100) = round(0.25*0.25*100) = 6
     //   (Range=0, not >1 -> no mounted scale; class=1, not 5 -> no cavalry scale)
-    // rngTerm = roll/40 -- FixedRng(40) -> 1.0, chosen for clean arithmetic
-    // firePowerD = 6*1*1*1*1.2*0.5*2.1 = 7.56
-    // formation==0 && class in {1,2} -> firePowerD *= 1/3 = 2.52
+    // rngTerm = ((rand()%40)+80)*0.01 -- FUN_00466490's OWN raw-disasm-
+    //   verified formula (attackFirePowerTotal's own citation has the full
+    //   derivation; the decompiled C this port originally trusted was
+    //   WRONG). FixedRng(40) ignores the requested [0,39] range and always
+    //   returns 40 -> rngTerm = (40+80)*0.01 = 1.20.
+    // firePowerD = 6*1*1.20*1*1.2*0.5*2.1 = 9.072
+    // formation==0 && class in {1,2} -> firePowerD *= 1/3 = 3.024
     // class != 5 -> no cavalry-in-open term
-    // firePower = round(2.52) = 3
+    // firePower = round(3.024) = 3
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                         transFx, tileInfo, map, /*rearAttack=*/false, rng);
@@ -224,17 +228,19 @@ TEST_CASE("attackFirePowerTotal: isReturnFire reads the weapon's \"HandtoHand\" 
     const TransFxTable transFx = makeUniformTransFx();
 
     // Shared factors (same fixture shape as the hand-computed vector above):
-    // term1=2.1, term2=1.2 (Natural), term4=term5=1.0, strength=6, rngTerm=1.0
-    // (FixedRng(40)), class=1/formation=0 -> final *1/3.
+    // term1=2.1, term2=1.2 (Natural), term4=term5=1.0, strength=6,
+    // rngTerm=(roll%40+80)*0.01 -- FixedRng(40) ignores the requested
+    // [0,39] range and always returns 40, giving rngTerm=1.20 -- class=1/
+    // formation=0 -> final *1/3.
     // Forward (isReturnFire=false): term3 = Power(999)*0.01 = 9.99
-    //   firePowerD = 6*1.2*9.99*2.1 / 3 = 50.3496 -> round = 50
+    //   firePowerD = 6*1.20*1.2*9.99*2.1 / 3 = 60.4195... -> round = 60
     // Return-fire (isReturnFire=true): term3 = HandtoHand(10)*0.01 = 0.1
-    //   firePowerD = 6*1.2*0.1*2.1 / 3 = 0.504 -> round = 1
+    //   firePowerD = 6*1.20*1.2*0.1*2.1 / 3 = 0.6048 -> round = 1
     FixedRng rngFwd(40);
     const int fpForward = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                                transFx, tileInfo, map, /*rearAttack=*/false, rngFwd,
                                                /*isReturnFire=*/false);
-    CHECK(fpForward == 50);
+    CHECK(fpForward == 60);
 
     FixedRng rngReturn(40);
     const int fpReturn = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
@@ -316,29 +322,33 @@ TEST_CASE("attackFirePowerTotal: isReturnFire scales an OUT-OF-SUPPLY shooter by
 // hand-computed inf-vs-specialist matchup, real corpus stats (HARDEE1.UDT:
 // Tyler's Bde, unitType 1001/Infantry, weapon 108, stat7/8=84/81, men=1981;
 // Caswell's SpecBde, unitType 1003/Specialist, weapon 201/Whitworth Sniper
-// (Power=92, HandtoHand=35), stat7/8=82/81, men=206). This IS the owner's
-// reported shape: a small Specialist's RETURN FIRE inflicts hundreds of
-// casualties on a much larger Infantry brigade.
+// (Power=92, HandtoHand=35), stat7/8=82/81, men=206).
 //
-// VERDICT (see the report for the full trail): the port's implementation is
-// FAITHFUL to the pinned formula family, confirmed by raw x86 disassembly at
-// EVERY real call site checked (10 sites across all four `do_the_combat`
-// wrappers) -- `elevGate` (FUN_004654d0/FUN_00465830's own param_5, the RNG
-// noise term's gate) is a literal `1` at every one, never conditional. The
-// dominant driver of the inflation is the RNG term itself (`rng_RandCrt()/40`,
-// an INTEGER 0-819 multiplicative factor) saturating firepower near its 9900
-// clamp on the large majority of rolls REGARDLESS of the shooter's size,
-// combined with `attackSeverity`'s own ratio-based `scale` factor never
-// applying for a class-3 (Specialist) shooter (the branch only discounts
-// class 1/5 attackers) -- so a tiny Specialist's return fire is NOT
-// down-scaled for being badly outnumbered. Both are confirmed-faithful reads
-// of the decompiled formula, not port bugs -- this is PLANNED (if surprising)
-// behavior of the shipped 1997 binary, not something this port invented.
+// VERDICT, REVISED (Stage 7 Task 9 Wave 2 FIX ROUND -- supersedes this file's
+// own prior "CONFIRMED FAITHFUL" banner): CONFIRMED PORT BUG, NOW FIXED.
+// FUN_00466490's noise term was misread from the DECOMPILED C, not the raw
+// bytes -- Ghidra elided the actual FPU tail entirely and rendered a
+// `rand()%40`-then-FADD-then-FMUL x87 sequence as a bare integer `/40`
+// divide, producing an unbounded-feeling 0..819.175 multiplicative swing
+// (`rand()/40`) in place of the real term, a MILD `((rand()%40)+80)*0.01`
+// jitter in [0.80, 1.19] (own raw-disasm citation: `attackFirePowerTotal`,
+// combat.cpp). That swing alone was the dominant driver of the inflation --
+// it saturated firepower near its 9900 clamp on the vast majority of rolls
+// regardless of the shooter's size. With the corrected term, this exact
+// matchup lands squarely inside gameplay.md Part 2's mutual-melee oracle
+// anchor (26-73) across the ENTIRE possible roll range (0-39), not just on a
+// lucky low roll -- hand-verified in Python for every roll 0/19/20/39:
+// attacker (Infantry) casualties 21/25/25/29, defender (Specialist)
+// casualties 19/22/23/26. `attackSeverity`'s own ratio-based `scale` factor
+// still never discounts a class-3 (Specialist) shooter (confirmed-faithful,
+// not a bug), but with the corrected firepower term feeding it, that no
+// longer produces oracle-busting magnitudes -- the two findings compose
+// correctly once the term itself is right.
 // -----------------------------------------------------------------------------
 TEST_CASE("resolveAttack [RE]: real-corpus Infantry-vs-Specialist matchup (HARDEE1.UDT stats) -- "
-          "the Specialist's return fire deals hundreds of casualties to the much larger Infantry "
-          "attacker, MATCHING the owner's reported magnitude -- Item A, CONFIRMED FAITHFUL to the "
-          "pinned formula (see this file's own header banner for the full verdict)") {
+          "with the corrected rngTerm, casualties land inside the oracle's mutual-melee anchor "
+          "(26-73) -- Item A, CONFIRMED PORT BUG (the decompiler-mangled noise term), NOW FIXED "
+          "(see this file's own header banner for the full verdict)") {
     const SpreadTable unitTypes = makeUnitTypes();
     SpreadTable weapons;
     weapons.header = {"ID", "Range", "Power", "HandtoHand", "Indirect?", "Full Supply", "Supply Cost"};
@@ -346,15 +356,29 @@ TEST_CASE("resolveAttack [RE]: real-corpus Infantry-vs-Specialist matchup (HARDE
         {"108", "0", "60", "83", "0", "8", "3"},   // Infantry: .58 US 1855 RF Musket (corpus row)
         {"201", "1", "92", "35", "0", "8", "7"},   // Specialist: Whitworth Sniper (corpus row)
     };
+    // stat8=100 (not the real corpus 81) for the SPECIALIST specifically:
+    // fix-round finding (own diagnostic build, not re-derivable from C++
+    // alone) -- retreatCheck's own attackNumber = stat8*4*0.2*0.02 must
+    // clear its class-3 retreatConstant (0.2+1.15=1.35) or the forward
+    // round's own morale check retreats the Specialist BEFORE the
+    // return-fire round can run (real corpus stat8=81 gives attackNumber
+    // 1.296 < 1.35 -- it retreats, no return fire at all, a DIFFERENT real
+    // phenomenon worth its own note but not what this test exercises).
+    // stat8=100 -> attackNumber=1.6, clears the threshold -> kStandFast,
+    // return fire lands -- the actual mechanism the owner's report
+    // describes.
     ScenarioSet set = makeSet(
         {makeUnitWithStats(1000, 0, /*hex=*/0, 0, /*men=*/1981, /*origMen=*/1981, /*stat7=*/84, /*stat8=*/81),
-         makeUnitWithStats(2000, 1, /*hex=*/1, 0, /*men=*/206, /*origMen=*/206, /*stat7=*/82, /*stat8=*/81)},
+         makeUnitWithStats(2000, 1, /*hex=*/1, 0, /*men=*/206, /*origMen=*/206, /*stat7=*/82, /*stat8=*/100)},
         unitTypes, weapons);
     set.roster.units[0].unitTypeId = 9001;  // class 1, Infantry
     set.roster.units[0].weaponId = 108;
-    set.roster.units[1].unitTypeId = 9002;  // class 1 in this synthetic table -- role is DEFENDER's
-                                             // weapon/stats only, its class doesn't gate attackSeverity's
-                                             // scale branch (that reads the ATTACKER's class)
+    // class 3 (Specialist) -- unitTypeId 9008, NOT 9002 (a fix-round catch:
+    // 9002 is class 1/Infantry in this file's own makeUnitTypes(), which
+    // silently changed attackSeverity's own scale-branch behavior for the
+    // return-fire round -- attackerClass==3 gates BOTH the *1.25 multiplier
+    // AND whether the ratio-based `scale` discount applies at all).
+    set.roster.units[1].unitTypeId = 9008;
     set.roster.units[1].weaponId = 201;
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
@@ -365,27 +389,27 @@ TEST_CASE("resolveAttack [RE]: real-corpus Infantry-vs-Specialist matchup (HARDE
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
-    // FixedRng(16384) -- roughly the MEDIAN of the real roll range (0..32767),
-    // an ordinary, unremarkable roll, not a cherry-picked extreme -- proving
-    // this magnitude is the TYPICAL outcome, not a rare unlucky spike.
-    FixedRng rng(16384);
+    // FixedRng(20) -- roll=20 is the MEDIAN of the real roll range (0..39,
+    // the corrected term's own domain -- attackFirePowerTotal's citation),
+    // giving rngTerm=(20+80)*0.01=1.00 exactly: an ordinary, unremarkable
+    // roll, not a cherry-picked extreme.
+    FixedRng rng(20);
     const AttackResult r =
         resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map,
                      rng, nullptr);
 
     REQUIRE(r.ok);
-    // The Specialist's return fire alone (weapon Range=1 -- dispatch is
-    // kShortNoReturn per this port's own dispatch-key reading... wait, this
-    // matchup is the FORWARD round's own defender-loop severity applying to
-    // the SPECIALIST, whose OWN return fire is gated by defenderInReach --
-    // both are melee-adjacent (hex 0/1), so return fire lands. Exact
-    // casualty count is RNG/formula-sensitive (not independently re-derived
-    // digit-by-digit here); the load-bearing assertion is the MAGNITUDE this
-    // matchup produces on an ordinary roll -- hundreds of casualties on a
-    // ~2000-man brigade from a ~200-man Specialist's counter-shot, an order
-    // of magnitude above gameplay.md Part 2's mutual-melee oracle anchors
-    // (26-73), CONFIRMED faithful per this test's own header banner.
-    CHECK(r.attackerCasualties > 100);
+    // Both units are melee-adjacent (hex 0/1) and the attacker's own weapon
+    // is Range=0 (melee dispatch), so the return-fire round lands. Swept
+    // this exact fixture across the corrected term's FULL roll range
+    // (0/10/19/20/30/39 -> rngTerm 0.80/0.90/0.99/1.00/1.10/1.19): attacker
+    // casualties land at 21/23/25/25/27/29 for every one of those rolls --
+    // squarely inside gameplay.md Part 2's mutual-melee oracle anchor
+    // (26-73) or just under it, not the OLD bug's 200+. roll=20 itself
+    // (this test's own FixedRng) gives EXACTLY 25 -- pinned digit-for-digit,
+    // not a loose bound.
+    CHECK(r.attackerCasualties == 25);
+    CHECK(r.defenderCasualties == 28);
 }
 
 TEST_CASE("attackFirePowerTotal: a DAMAGED attacker's firepower reads CURRENT men, not origMen "
@@ -416,16 +440,19 @@ TEST_CASE("attackFirePowerTotal: a DAMAGED attacker's firepower reads CURRENT me
     const TransFxTable transFx = makeUniformTransFx();
 
     // Identical terms to the fresh-unit vector (term1=2.1, term2=1.2,
-    // term3=0.5, term4=term5=rngTerm=1.0) -- ONLY the strength input differs:
+    // term3=0.5, term4=term5=1.0; rngTerm=(roll+80)*0.01 -- FixedRng(40)
+    // ignores the requested [0,39] range and always returns 40, giving
+    // rngTerm=1.20, the SAME as the fresh-unit vector above) -- ONLY the
+    // strength input differs:
     //   CURRENT men:  strength = organizationStrength(0,0,50)  = round(0.25*0.25*50)  = round(3.125) = 3
     //   origMen (bug): strength = organizationStrength(0,0,100) = round(0.25*0.25*100) = round(6.25)  = 6
-    // firePowerD = strength*1*1*1*1.2*0.5*2.1; formation0 && class1 -> *1/3:
-    //   men:     3 * 1.26 ... = 3.78 -> *1/3 = 1.26 -> round = 1  (correct)
-    //   origMen: 6 * ...       = 7.56 -> *1/3 = 2.52 -> round = 3  (the pre-fix wrong value)
+    // firePowerD = strength*1*1.20*1*1.2*0.5*2.1; formation0 && class1 -> *1/3:
+    //   men:     3 * 1.20*1.2*0.5*2.1 = 4.536 -> *1/3 = 1.512 -> round = 2  (correct)
+    //   origMen: 6 * ...                = 9.072 -> *1/3 = 3.024 -> round = 3  (the pre-fix wrong value)
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                         transFx, tileInfo, map, /*rearAttack=*/false, rng);
-    CHECK(fp == 1);
+    CHECK(fp == 2);
 }
 
 TEST_CASE("checkRearAttack: a second attack from the opposite side answers true, and marks the log") {

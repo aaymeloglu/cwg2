@@ -297,21 +297,23 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
         strength = applyMountedLongRangeScale(strength, attackerWeaponRange, attackerClass, attacker.formation);
     }
 
-    // rngTerm -- FUN_00466490's conditional noise term (rng_RandCrt()/40),
-    // now a PARAMETER (Task 10 polish round split -- see this function's
-    // own header comment): `attackFirePowerTotal` plugs in a real roll,
-    // `firePowerDeterministic` plugs in `1.0`. Team-lead's guardrail 1: the
-    // severity/casualty chain is NOT RNG-free (this port's own earlier
-    // "shape only" note was wrong to assume so) -- the live call's own Rng&
-    // seam is load-bearing, not vestigial. The real trigger condition for
-    // the caller's own elevGate flag (param_5) was never traced to a
-    // concrete source this pass. The live call always consumes the roll --
-    // NOT because that's confirmed, but because "always off" was the
-    // ALREADY-WRONG guess (assuming RNG-free). Team-lead's own follow-up
-    // correction (2026-07-12) is explicit that "always-on" is EQUALLY
-    // unconfirmed, just the other unverified guess -- combat.md's "Task 15
-    // fidelity backlog" item 1 is the open item, not a settled reading; a
-    // raw-disasm pass over real call sites is what actually closes this.
+    // rngTerm -- FUN_00466490's conditional noise term, now a PARAMETER
+    // (Task 10 polish round split -- see this function's own header
+    // comment): `attackFirePowerTotal` plugs in a real roll,
+    // `firePowerDeterministic` plugs in `1.0`. `elevGate` (the caller's own
+    // param_5, gating whether this term is rolled at all) IS confirmed
+    // always-1 -- raw disasm at all 8 real call sites across the four
+    // `do_the_combat` wrappers (Stage 7 Task 9 Wave 2's own audit), no
+    // exceptions -- so "always consumed" is the CORRECT reading, not a
+    // guess. What WAS wrong (Wave 2 fix round, item #8): the term's own
+    // SHAPE -- see `attackFirePowerTotal`'s own citation for the corrected
+    // `(rand()%40+80)*0.01` derivation, a decompiler-mangled x87 tail, not a
+    // gate-condition question. combat.md's "Task 15 fidelity backlog" item 1
+    // is REFRAMED accordingly: the elevGate/always-on question is CLOSED;
+    // coverGate/weaponRangeFlag (param_6/param_4) threading is still open
+    // but confirmed a non-factor for the casualty-magnitude complaint this
+    // fix resolves (checked directly against the real Radford/Boone
+    // reconciliation).
     double firePowerD = strength * term5 * rngTerm * term4 * term2 * term3 * term1;
 
     // The "param_4"-gated scale-downs (this port's own reading: always
@@ -358,7 +360,41 @@ int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defender
                          const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
                          const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
                          bool rearAttack, Rng& rng, bool isReturnFire) {
-    const double rngTerm = double(rng.roll(0, 32767)) / 40.0;
+    // FIX (Stage 7 Task 9 Wave 2 fix round, item #8 -- THE decompiler-mangled
+    // noise term, root cause of the "casualties seem whacked" report):
+    // FUN_00466490's decompiled C (`iVar1 = rng_RandCrt(); return iVar1 /
+    // 0x28;`) is WRONG -- Ghidra's decompiler dropped the FPU tail entirely
+    // (the SAME class of x87-stack elision this codebase's own "double k1"
+    // precedent already established as a real risk, combat.md's own
+    // standing caution against trusting this decompiler's float rendering).
+    // Raw instruction disasm (own verification, `objdump -d -M intel
+    // --start-address=0x466490 --stop-address=0x4664b8`), independently
+    // re-checked at both of FUN_00466490's own real call sites (0x465659
+    // inside FUN_004654d0, 0x465952 inside FUN_00465830 -- both gated on
+    // `elevGate!=0`, matching the already-confirmed-always-1 reading):
+    //   call 0x4df000 (rng_RandCrt)     ; eax = rand()
+    //   cdq ; mov ecx,0x28 ; idiv ecx   ; edx = rand() % 40  (the REMAINDER,
+    //                                     not eax the quotient -- the exact
+    //                                     bug: the decompiler rendered the
+    //                                     DIV's quotient as a plain C `/`,
+    //                                     silently discarding the actual
+    //                                     consumed register, edx)
+    //   inc edx                         ; edx = (rand()%40) + 1  -> [1,40]
+    //   fild dword ptr [esp]            ; load as float
+    //   fadd qword ptr [0x4ea370]       ; += 79.0 (own address, raw-PE-
+    //                                     verified this pass, sanity-checked
+    //                                     against 3 already-known constants
+    //                                     first)
+    //   fmul qword ptr [0x4ea200]       ; *= 0.01 (already-confirmed k1)
+    // Real term: ((rand()%40) + 1 + 79) * 0.01 = (rand()%40 + 80) * 0.01,
+    // i.e. a value in [0.80, 1.19], mean ~0.995 -- a MILD ~±20% jitter
+    // around 1.0, NOT `rand()/40` (an unbounded-feeling 0..819.175
+    // multiplicative swing the prior reading produced, which is what made
+    // firepower saturate its clamp on the overwhelming majority of rolls
+    // regardless of unit size -- see the coordinator report for the full
+    // Radford/Boone reconciliation this fix closes). `roll(0, 39)` matches
+    // `rand()%40`'s own value range exactly (Rng::roll is inclusive).
+    const double rngTerm = (double(rng.roll(0, 39)) + 80.0) * 0.01;
     const double firePowerD = firePowerCore(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx,
                                             tileInfo, map, rearAttack, rngTerm, isReturnFire);
     int firePower = roundHalfAway(firePowerD);

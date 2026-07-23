@@ -166,21 +166,25 @@ bool checkRearAttack(BattleState& state, int attackerIdx, int targetHexId, const
 // combat_DrlAttackFirePowerTotal (`FUN_004654d0`, combat.md's own addition
 // pinning it at Task 10's own request -- every CONSTANT is now raw-PE-
 // byte-verified, and "Power"/"Range"/"Indirect?" are corpus-pinned real
-// WEAPON.TXT columns, team-lead's Commit B guardrails 2/3). What stays
-// OPEN (combat.md's "Task 15 fidelity backlog" item 1, NOT resolved): the
-// function's own `weaponRangeFlag`/`elevGate`/`coverGate` GATE CONDITIONS
-// -- this port evaluates every one of them unconditionally, which is an
-// explicit, flagged GUESS in the "assume on" direction, not a confirmed
-// reading (the opposite guess, "assume off," was the earlier, equally-
-// unconfirmed mistake). `rearAttack` gates the cover sub-term's own
+// WEAPON.TXT columns, team-lead's Commit B guardrails 2/3). `elevGate` (the
+// RNG-noise term's own gate) is CONFIRMED always-1 -- raw disasm at all 8
+// real call sites across the four `do_the_combat` wrappers, Stage 7 Task 9
+// Wave 2's own audit, no exceptions -- so "always consumed" below is a
+// CONFIRMED reading, not a guess (closes that half of combat.md's "Task 15
+// fidelity backlog" item 1). `weaponRangeFlag`/`coverGate` threading stays
+// OPEN (this port evaluates their gated blocks unconditionally) but is
+// confirmed a non-factor for the casualty-magnitude complaint Wave 2's fix
+// round resolved (checked directly against the real Radford/Boone
+// reconciliation). `rearAttack` gates the cover sub-term's own
 // Prepared/Natural selection (the SAME flag `combat_DrlCheckRearAttack`
 // produces, reused here per the pinned call-graph -- NOT `attackSeverity`'s
 // own separate param_5/param_6 gate, a documented THIRD cover condition).
-// `rng` supplies the conditional noise sub-term (rng_RandCrt-equivalent per
-// this port's own Rng seam -- the live combat path's only OTHER RNG
-// consumer besides leader-death, both on the CRT stream per combat.md's
-// own finding, not rng_RandGame) -- ALWAYS consumed now (team-lead's own
-// correction: the severity/casualty chain is not RNG-free).
+// `rng` supplies the noise sub-term -- `attackFirePowerTotal`'s own citation
+// has the full derivation; THE decompiler mangled this term's shape
+// entirely (rendered a remainder+FADD+FMUL x87 sequence as a plain integer
+// divide), the actual root cause of the owner's "casualties seem whacked"
+// report (Stage 7 Task 9 Wave 2 fix round, item #8) -- always consumed,
+// same confirmed-always-1 elevGate as above.
 //
 // `isReturnFire` (Stage 7 Task 9 Wave 2, Item A): the original does NOT use
 // the SAME firepower function for both rounds of an attack -- the forward
