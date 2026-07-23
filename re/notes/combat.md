@@ -2834,31 +2834,78 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    other matchups where it WOULD matter (e.g. a dismounted-formation
    infantry/engineer attacker).
 
-   **Reconciliation table (Radford/Boone, the "Dyntrace 2026-07-11" section's
-   own real captured attack -- CavBde id 1013 vs Sharpshooters id 2006,
-   result modal Attacker Cas 15 / Defender Cas 5).** Hand-computed by calling
-   `resolveAttack` directly (own scratch harness, real stat7/8/9/weapon
-   values from `re/extracted/dyntrace-2026-07-11/roster.bin` + BULL1.UDT +
-   the real WEAPON.TXT/TERRFX.TXT rows for both units, not synthetic
-   stand-ins) across the corrected term's full roll range:
+   **Reconciliation, honest framing (corrected, spec-review fix round -- an
+   earlier draft of this note overclaimed a digit-exact Radford/Boone
+   reproduction that does not hold; see below).** The LOAD-BEARING proof for
+   item #8 is the corrected term's own full-roll-range sweep against a
+   synthetic Infantry-vs-Specialist matchup (`combat_test.cpp`'s own [RE]
+   integration test): casualties land at oracle order-of-magnitude (21-31,
+   inside gameplay.md Part 2's 26-73 mutual-melee anchor) across the ENTIRE
+   corrected-term roll range (0-39), independently reproduced by the
+   reviewer. A DIGIT-EXACT reproduction of the real captured Radford/Boone
+   attack (CavBde id 1013 vs Sharpshooters id 2006, result modal Attacker
+   Cas 15 / Defender Cas 5) is **NOT derivable from the committed corpus
+   alone** -- a first attempt at hand-computing it landed close (14-15 /
+   6, depending on the exact roll) using a SUBSTITUTE hex the port's own
+   `hexNeighbors` considers adjacent, but that substitution was WRONG (see
+   the adjacency-table finding immediately below) and the reviewer's own
+   independent sweep with the real captured hex and synthetic terrain
+   readings gave 6-9, not 14-15 -- the two attempts don't agree closely
+   enough to call this "reproduced," only "same order of magnitude." The
+   exact roll/terrain state of that one historical attack isn't recoverable
+   from what's committed; treat any specific digit-match claim for THAT
+   attack as unverified, not as additional evidence for #8 -- the roll-range
+   sweep already carries the burden of proof on its own.
 
-   | roll (0-39) | rngTerm | defenderCas (Boone, real=5) | attackerCas (Radford, real=15) |
-   |---|---|---|---|
-   | 33-36 | 1.13-1.16 | 6 | 14 |
-   | 38-39 | 1.18-1.19 | 6 | **15** (exact) |
+   **THE 6931 ADJACENCY FINDING -- CONFIRMED, Wave-2-blocking, not yet
+   fixed (spec-review fix round, bounded check).** Radford's OWN raw
+   post-combat roster record (`re/extracted/dyntrace-2026-07-11/
+   roster_post.bin`, re-parsed directly this pass: `+0x8c`=6931, AND the
+   independent col/row mirror fields `+0x90`/`+0x94` = 69/31, agreeing with
+   each other -- not a parse artifact) places it at hex 6931 after its move,
+   immediately before the successful melee attack on Boone at hex 7030
+   (which stayed put, `+0x8c` unchanged 7030→7030 both dumps). **This port's
+   own `hexNeighbors` (`rules/movement.cpp:36-43`) does NOT consider
+   (69,31)/(70,30) adjacent** -- but the attack happened for real, so the
+   ORIGINAL's own neighbor definition must. Pinned the original's own
+   neighbor-computation function, `FUN_004747e0` (`004747e0`), directly --
+   a plain 18-int lookup table (`local_48[0..17] = {0,1,1,0,-1,-1, -1,0,1,
+   1,1,0, -1,-1,0,1,0,-1}`, no FPU involved, no decompiler-ambiguity risk):
+   col-delta = `local_48[dir]` (direction 0-5, parity-independent); row-delta
+   = `local_48[dir + (col&1)*6 + 6]` (parity-DEPENDENT, the low bit of the
+   COLUMN selecting a different 6-entry sub-table). Reconstructing both
+   parities' full 6-direction delta sets and diffing against the port's own
+   `hexNeighbors`:
 
-   A roll near the TOP of the mild jitter range (not a rare low outlier --
-   the earlier, pre-fix-round reconciliation attempt had wrongly concluded
-   this needed an implausibly LOW roll, ~37-58 out of 0-32767 under the OLD
-   broken term; that reconciliation is superseded, it was itself downstream
-   of the same decompiler bug) reproduces the ATTACKER's exact real casualty
-   count and lands the DEFENDER's within 1. One correction along the way:
-   the dyntrace README's own "moved one hex (6938→6931)" wording isn't the
-   literal attack-launch hex under this port's own `hexNeighbors` adjacency
-   (col69/row31 is not adjacent to Boone's col70/row30 hex 7030 in this
-   port's odd/even-column-parity table) -- 6930 is the actual neighbor used
-   for this reconciliation; flagged as a minor imprecision in that historical
-   note's own wording, not a new finding about the engine.
+   | | original (FUN_004747e0) | this port's `hexNeighbors` |
+   |---|---|---|
+   | even col | {(0,-1),(1,0),(1,1),(0,1),(-1,1),(-1,0)} | {(0,-1),(0,1),(1,-1),(1,0),(-1,-1),(-1,0)} |
+   | odd col | {(0,-1),(1,-1),(1,0),(0,1),(-1,0),(-1,-1)} | {(0,-1),(0,1),(1,0),(1,1),(-1,0),(-1,1)} |
+
+   The port's EVEN-column delta SET is byte-for-byte the original's ODD-
+   column set, and vice versa -- **the port's parity branch is inverted**
+   (uses the "odd" formula when col is even and vice versa), which is
+   exactly consistent with what put Radford's real, captured, successful
+   attack outside the port's own adjacency test: (70,30) is even, and the
+   port's own even-column neighbor set is missing the (-1,+1) delta the
+   ORIGINAL's even-column set has (the delta that produces (69,31)).
+   **Caveat, not yet resolved**: the SET match is confirmed; the per-index
+   ORDERING within each 6-slot return (which direction is "slot 0" etc.) has
+   NOT been independently verified to swap the same clean way -- anything
+   downstream that depends on `hexNeighbors`' own return-index meaning (e.g.
+   `combat.h`'s `kOppositeDir` table, the rear-attack facing-history log,
+   `findRetreatHex`'s away-from-attacker ordering) needs its own check
+   before any fix lands, not just a parity-condition flip. **STOP, not
+   fixed this pass** -- this is a foundational hex-topology bug with a
+   blast radius far beyond combat (movement, ZOC, LOS, retreat-hex search,
+   the AI planner's own neighbor-based helpers all route through the SAME
+   `hexNeighbors`) and needs its own scoped task, not a fold-in here. The
+   84d3906 exact-adjacency reach fix (Stage 7 Task 9 Wave 2, item C) is
+   itself unaffected in its OWN correctness (Range<=1 legitimately needs
+   exact adjacency per `combat_DrlCanWeAttack`'s own pinned behavior) but
+   inherits whatever wrong/right adjacency `hexNeighbors` produces -- once
+   this is fixed, that reach fix's own behavior changes (correctly) with it,
+   no code change needed there.
    **`attackSeverity`'s own `param_5`/`param_6` cover gate -- RESOLVED (Stage 6
    Task 15 Batch C2, see item 3).** The `weaponRangeFlag`/`elevGate`/`coverGate`
    firepower gates above remain open.
