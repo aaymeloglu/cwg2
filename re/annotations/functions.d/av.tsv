@@ -20,14 +20,14 @@ address	name	subsystem	confidence	evidence
 004177c0	input_NextUnitInHex	input	probable	walks the per-hex unit list at 00636390 (0xa8/0x2a-dword stride) past the current selection DAT_005e1730, returns next unit num or current
 00417870	input_PickUnitAtPixel	input	tentative	input_HitTestUnitsAtPixel then filters by unit type (0xb/0xc special-case); returns unit num or -1
 00417a50	input_HitTestUnitsAtPixel	input	probable	screen->map coords via view offsets 005f414c/005f4178; input_PixelToHex (004748d0) hex lookup then nearest-unit scan; returns hit unit + hex coords
-00417bc0	input_GetSelectedUnitMode	input	tentative	classifies selected unit by limber state (+0xac==2) and ammo/type fields; result feeds cursor command choice (0042aef0)
+00417bc0	input_GetSelectedUnitMode	input	confirmed	Charge/Rally command classifier for the selected unit -- NOT limber state: +0xac is the morale/retreat outcome code (0=active/2=routed/3=killed/5=destroyed, combat.cpp raw-disasm pin); mode 2 (Charge cursor 0xcb3) for class 1/5 with MP >9 march / >6 deployed (inf) / >9 (cav) + unittype+0x58 capability; mode 1 (Rally cursor 0xcb2) for a routed (+0xac==2) unit with enough MP; feeds 0042aef0
 00417d20	input_HandleUnitActionClick	input	tentative	mainclik span; limbered/ammo-gated unit action click from unit box (caller PC_UNIT1 0047b6f0); plays audio_PlayUnitSfx(unit,4) and issues FUN_00463b40
 0042a150	input_HandleMsgBarCommand	input	confirmed	assert "hwnd == hwndMessage" MOUSEMSG.C:0x3a; switch over hover/click command ids from input_RouteMsgBarHover; updates message-bar text per current phase
 0042acc0	input_DrawMsgBarText	input	probable	draws the phase-default msg-bar string then appends param text via FUN_004550c0; helper of 0042a150
 0042ad60	input_ResetMsgBarText	input	confirmed	assert "hwnd == hwndMessage" MOUSEMSG.C:0x166; restores the phase-default message-bar text
 0042ae30	input_IsHoverCmdBlocked	input	tentative	filters hover commands 0x3ea/0x3fc by current player/defending unit; called only from input_HandleMsgBarCommand
 0042aec0	input_IsHoverCmdAvailable	input	tentative	gates command ids 0xc1c/0xc1d on FUN_00449000/FUN_00449010; called only from input_HandleMsgBarCommand
-0042aef0	input_GetLimberCursorCmd	input	tentative	maps input_GetSelectedUnitMode(00417bc0) result 1/2 -> command 0xcb3/0xcb2; called only from input_HandleMsgBarCommand
+0042aef0	input_GetChargeRallyCursorCmd	input	confirmed	maps input_GetSelectedUnitMode(00417bc0) result 2/1 -> Charge cmd 0xcb3 / Rally cmd 0xcb2 (renamed from input_GetLimberCursorCmd: the "limber" reading rested on the +0xac field's stale pre-pin identity); called only from input_HandleMsgBarCommand
 0042af20	input_ResetSelectionUiState	input	tentative	post-click resync: audio_MusicIdlePump + unit-box refreshers (0047b510/0047b590/0047b610) + phase caches; called from mainclik/moveordr/PC_MAINW selection paths
 0042af60	input_SetMsgBarText	input	tentative	thin wrapper onto text-draw FUN_00455050(param_2); called from dialogs and unitsel 0044d9b0
 0044a790	input_SelectUnit	input	probable	unitsel.c line tracker 004f2764 (lines 0xa8..); own unit -> selected DAT_005e1730, enemy -> g_DefendingUnitNum; redraws unit hex
