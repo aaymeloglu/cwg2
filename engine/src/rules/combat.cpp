@@ -323,16 +323,45 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // reconciliation).
     double firePowerD = strength * term5 * rngTerm * term4 * term2 * term3 * term1;
 
-    // The "param_4"-gated scale-downs (this port's own reading: always
-    // evaluated -- an OPEN item, not a confirmed one, per combat.md's
-    // "Task 15 fidelity backlog" item 1; the real caller-supplied trigger
-    // for this flag was never traced to a concrete source, same bounded
-    // status as the RNG/cover gates above). Both dismounted-only (formation==0):
-    // long-range attacker scales by g_FireEstimateElevScale (0.1, the SAME
-    // confirmed symbol as term2's own bias/scale); infantry/engineer
-    // (class 1 or 2) scales by _DAT_004ea350 (1/3, raw-PE-verified).
-    if (attacker.formation == 0) {
-        if (attackerWeaponRange > 1) firePowerD *= 0.1;
+    // The "param_4"-gated scale-down (Wave 5 Task R fix -- RESOLVED, supersedes
+    // the prior "always evaluated, OPEN item" framing above): FUN_004654d0's
+    // block (decomp/004654d0_FUN_004654d0.c:51-59) is only ENTERED when
+    // param_4 != 0. Six real call sites, raw-disasm read (widens the original
+    // five-site table by one -- combat.md's own dated subsection has the full
+    // trail):
+    //   0048aba0:70 (defender return-shot) param_4=1   0048aba0:144 (forward) param_4=0
+    //   0048c510:90 param_4=1                          0048c510:173 param_4=1
+    //   0048dee0:75 (Range==1 wrapper) param_4=0
+    //   0048e740:76/93 (Range>1 wrapper, main calls) param_4=0
+    //   0048e740:204 (Range>1 wrapper, NESTED duel/counter-fire call -- the
+    //     firer's OWN weapon Range>1, guaranteed by the enclosing `1 < ...
+    //     +0x8c...` guard) param_4=1
+    // The five originally-tabled sites match `!isReturnFire &&
+    // attackerWeaponRange==0` exactly (all Range==0, all the port's own
+    // non-return-fire calls) -- that's the corrected gate below, replacing
+    // the prior `attacker.formation==0`-only gate that mis-fired on every
+    // Range>1 attack (Range>1 units never leave formation 0 --
+    // prepareAttackFormation, orders.cpp, exempts them from auto-reform --
+    // so the *0.1 compounded onto the /9 mounted-scale above on EVERY ranged
+    // attack, roughly a 1/90 total discount -- the reported "0-1 casualties
+    // on ranged attacks" defect).
+    //
+    // The sixth site (0048e740:204) is a genuine, reachable param_4=1
+    // Range>1 case in the ORIGINAL -- so the *0.1 sub-branch is NOT "provably
+    // dead in the original" (an earlier draft of this fix claimed that; it
+    // was retracted mid-task once this call site surfaced). It IS unreachable
+    // under the gate below, because this port's firePowerCore has only TWO
+    // call contexts (forward isReturnFire=false / return-fire isReturnFire=
+    // true) and neither models 0048e740's nested duel/counter-fire structure
+    // (an unanalyzed block -- DAT_004f9ee4/DAT_004f9ee0/DAT_00519e38
+    // semantics unpinned, see combat.md's dated backlog item). Deleted here
+    // as dead code IN THIS PORT, not as a original-game fact; whoever ports
+    // that duel mechanic must carry the *0.1 with it.
+    //
+    // The class-1/2 *1/3 sub-branch (infantry/engineer, _DAT_004ea350,
+    // raw-PE-verified) is UNCHANGED and stays under the same gate -- it's
+    // real at all five originally-tabled sites, all Range==0.
+    if (!isReturnFire && attackerWeaponRange == 0 && attacker.formation == 0) {
         if (attackerClass == 1 || attackerClass == 2) firePowerD *= (1.0 / 3.0);
     }
 

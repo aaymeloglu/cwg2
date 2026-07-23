@@ -230,12 +230,17 @@ TEST_CASE("attackFirePowerTotal: isReturnFire reads the weapon's \"HandtoHand\" 
     // Shared factors (same fixture shape as the hand-computed vector above):
     // term1=2.1, term2=1.2 (Natural), term4=term5=1.0, strength=6,
     // rngTerm=(roll%40+80)*0.01 -- FixedRng(40) ignores the requested
-    // [0,39] range and always returns 40, giving rngTerm=1.20 -- class=1/
-    // formation=0 -> final *1/3.
-    // Forward (isReturnFire=false): term3 = Power(999)*0.01 = 9.99
+    // [0,39] range and always returns 40, giving rngTerm=1.20.
+    // Forward (isReturnFire=false): class=1/formation=0/Range==0 -> the
+    // param_4 gate applies -> final *1/3. term3 = Power(999)*0.01 = 9.99
     //   firePowerD = 6*1.20*1.2*9.99*2.1 / 3 = 60.4195... -> round = 60
-    // Return-fire (isReturnFire=true): term3 = HandtoHand(10)*0.01 = 0.1
-    //   firePowerD = 6*1.20*1.2*0.1*2.1 / 3 = 0.6048 -> round = 1
+    // Return-fire (isReturnFire=true): Wave 5 Task R fix -- the param_4 gate
+    // now requires `!isReturnFire`, so the *1/3 does NOT apply here (a
+    // PRE-EXISTING encoding of the same bug this task fixes: the old
+    // `formation==0`-only gate incorrectly applied the discount to return
+    // fire too, re-derived below per the corrected pin). term3 =
+    // HandtoHand(10)*0.01 = 0.1
+    //   firePowerD = 6*1.20*1.2*0.1*2.1 = 1.8144 -> round = 2
     FixedRng rngFwd(40);
     const int fpForward = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                                transFx, tileInfo, map, /*rearAttack=*/false, rngFwd,
@@ -246,7 +251,7 @@ TEST_CASE("attackFirePowerTotal: isReturnFire reads the weapon's \"HandtoHand\" 
     const int fpReturn = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                               transFx, tileInfo, map, /*rearAttack=*/false, rngReturn,
                                               /*isReturnFire=*/true);
-    CHECK(fpReturn == 1);
+    CHECK(fpReturn == 2);
 }
 
 TEST_CASE("attackFirePowerTotal: isReturnFire has NO long-range/9 strength discount (unlike the "
@@ -315,6 +320,146 @@ TEST_CASE("attackFirePowerTotal: isReturnFire scales an OUT-OF-SUPPLY shooter by
                                               transFx, tileInfo, map, /*rearAttack=*/false, rngReturn,
                                               /*isReturnFire=*/true);
     CHECK(fpReturn > 0);  // return-fire round reduces (1/6) but does NOT hard-zero
+}
+
+// ---------------------------------------------------------------------------
+// Wave 5 Task R: the formation==0 gate mis-scoping (owner playtest: ranged
+// attacks produce 0-1 casualties while melee is healthy). Root cause [RE
+// FUN_004654d0:51-59, decomp/004654d0_FUN_004654d0.c]: the ORIGINAL's
+// `param_4`-gated block (the SAME block combat.md's "FUN_004654d0" section
+// pins) has TWO sub-branches -- `weaponRangeClass>1 && formation==0 -> *0.1`
+// and `class in {1,2} && formation==0 -> *1/3` -- but is only ENTERED at all
+// when `param_4 != 0`. Six real call sites, all raw-disasm-read this round
+// (widens the prior five-site table by one, see combat.md's own dated
+// subsection for the full trail):
+//   0048aba0:70 (defender return-shot) param_4=1   0048aba0:144 (forward) param_4=0
+//   0048c510:90 param_4=1                          0048c510:173 param_4=1
+//   0048dee0:75 (Range==1 wrapper) param_4=0
+//   0048e740:76/93 (Range>1 wrapper, main calls) param_4=0
+//   0048e740:204 (Range>1 wrapper, NESTED duel/counter-fire call, firer's
+//     OWN weapon Range>1 per the enclosing `1 < ...+0x8c...` guard) param_4=1
+// The port's prior gate (`attacker.formation == 0` alone, no isReturnFire or
+// Range check) mis-mapped this: since `prepareAttackFormation` (orders.cpp)
+// faithfully exempts Range>1 attackers from auto-reform, EVERY ranged attack
+// stayed at formation 0 forever and took the *0.1 on top of the already-
+// applied /9 mounted-scale (applyMountedLongRangeScale) -- roughly a 1/90
+// total discount. Fixed gate: `!isReturnFire && attackerWeaponRange==0 &&
+// formation==0`, matching the FIVE originally-tabled call sites (all
+// Range==0, all non-return-fire in the port's own architecture). The sixth
+// call site (0048e740:204) is a genuinely reachable Range>1 param_4=1 case in
+// the ORIGINAL -- it is NOT modeled by the port's two-call firePowerCore at
+// all (an unanalyzed nested duel/counter-fire structure, combat.md's own
+// dated backlog item has the citation) -- so the *0.1 sub-branch is
+// unreachable under THIS gate in the port specifically, not "provably dead in
+// the original" (that framing was retracted mid-task after this call site
+// surfaced).
+TEST_CASE("attackFirePowerTotal: a Range>1 attacker in formation 0 still gets the /9 mounted-scale "
+          "strength discount but NOT the formation-gate *0.1 -- Wave 5 Task R, [RE FUN_004654d0:51-59 "
+          "+ 0048e740:76/93 param_4=0]") {
+    const SpreadTable unitTypes = makeUnitTypes();  // 9007: class 7 (Artillery), avoids the class-1/2 branch
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9007, 5, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 505;  // Range=5, Power=200 (artillery)
+    set.roster.units[1].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();  // rows only cover unitClass==1 (Infantry)
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // term1=2.1, term3=Power(200)*0.01=2.0, term4=term5=1.0.
+    // term2: this shared fixture's TerrFx rows are keyed (terrainId,
+    // unitClass, formation) and only define unitClass==1 -- class 7
+    // (Artillery) has no row, so terrainEffectSum returns resolved=false and
+    // coverValue defaults to 0 -> term2 = 0*0.1+1.0 = 1.0 (own debug trace,
+    // not a claim about real cover for artillery; a fixture-data gap, not a
+    // behavior difference this test is about).
+    // strength=organizationStrength(0,0,100)=round(6.25)=6; Range=5>1 ->
+    // mounted scale: round(6/9)=1 (class=7 != 5, no cavalry scale).
+    // rngTerm=(40+80)*0.01=1.20 (FixedRng(40)).
+    // firePowerD = 1*1*1.20*1*1.0*2.0*2.1 = 5.04.
+    // Fixed gate requires attackerWeaponRange==0 -- FALSE here (Range=5) ->
+    // the whole formation-gate block (including *0.1) is skipped entirely.
+    // round(5.04) = 5. (Pre-fix, the old `formation==0`-only gate applied
+    // *0.1 unconditionally: 5.04*0.1=0.504 -> round = 1 -- this assertion
+    // fails against that code, the TDD red state.)
+    FixedRng rng(40);
+    const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
+                                        transFx, tileInfo, map, /*rearAttack=*/false, rng,
+                                        /*isReturnFire=*/false);
+    CHECK(fp == 5);
+}
+
+TEST_CASE("attackFirePowerTotal: a class-1 melee (Range==0) attacker in formation 0 still gets the "
+          "forward-round *1/3 -- guard against over-deleting the param_4 block, Wave 5 Task R "
+          "[RE FUN_004654d0:55-58, 0048c510:90/173 param_4=1]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/300, /*origMen=*/300),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;  // Range=0 (melee), class 1 (Infantry)
+    set.roster.units[1].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // strength=organizationStrength(0,0,300)=round(18.75)=19 (Range=0 -> no
+    // mounted scale). firePowerD before the gate = 19*1.20*1.2*0.5(Power=50)
+    // *2.1 = 28.728. Gate: !isReturnFire && Range==0 && formation==0 -> TRUE
+    // -> class(1) in {1,2} -> *1/3 = 9.576 -> round = 10. UNCHANGED pre/post
+    // fix (this call already had Range==0, the fix only narrows the gate's
+    // Range condition, doesn't touch the class-1/2 sub-branch itself) --
+    // the PASS-pre-and-post guard against a too-broad deletion.
+    FixedRng rng(40);
+    const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
+                                        transFx, tileInfo, map, /*rearAttack=*/false, rng,
+                                        /*isReturnFire=*/false);
+    CHECK(fp == 10);
+}
+
+TEST_CASE("attackFirePowerTotal: return fire never applies the formation-gate melee discount block "
+          "-- Wave 5 Task R [RE 0048aba0:70/0048c510's own return-fire-flavored call vs the forward "
+          "calls' param_4=0, combat.md's isReturnFire architecture]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();  // HandtoHand(501) == Power(501) == 50
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/300, /*origMen=*/300),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;  // Range=0, class 1
+    set.roster.units[1].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Identical numeric inputs to the guard test above (term3 unchanged
+    // since HandtoHand==Power==50 for weapon 501) -> firePowerD before the
+    // gate = 28.728. Fixed gate requires `!isReturnFire` -- FALSE here -> the
+    // ENTIRE block (both sub-branches) is skipped -> round(28.728) = 29.
+    // (Pre-fix, the old `formation==0`-only gate didn't check isReturnFire
+    // at all and applied the SAME *1/3 return fire never should have gotten:
+    // 28.728/3=9.576 -> round = 10 -- this assertion fails against that
+    // code, the TDD red state.)
+    FixedRng rng(40);
+    const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
+                                        transFx, tileInfo, map, /*rearAttack=*/false, rng,
+                                        /*isReturnFire=*/true);
+    CHECK(fp == 29);
 }
 
 // ---------------------------------------------------------------------------
