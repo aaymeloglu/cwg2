@@ -1139,8 +1139,22 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // matching the original means IGNORING rear on return fire, NOT
         // recomputing a swapped-direction flag. attackSeverity takes no rear
         // param; only the firepower cover term and the leader roll do.
+        // Formula selection (Stage 7 Task 9 Wave 2 fix round, reviewer catch):
+        // `isReturnFire` (FUN_00465830 semantics -- HandtoHand column, no
+        // long-range/9 discount, 1/6-not-hard-zero supply) applies ONLY to
+        // the MELEE-family wrappers, 0048aba0/0048c510 (kMelee/kRearAttack --
+        // presentation.h's own dispatch->wrapper citation). 0048e740
+        // (kRangedMutual)'s own return-fire round calls FUN_004654d0 --
+        // the SAME forward-round function -- at its line 204 (grepped
+        // directly: FUN_00465830 appears ZERO times anywhere in 0048e740's
+        // decompiled body, only in 0048aba0/0048c510). 0048dee0
+        // (kShortNoReturn) has no return-fire round at all (moot -- this
+        // branch is never reached for that dispatch, `returnFireWrapper`'s
+        // own gate excludes Range==1).
+        const bool useReturnFireFormula =
+            result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack;
         const int fp = attackFirePowerTotal(state, shooterIdx, attackerIdx, unitTypes, weapons, terrFx, transFx,
-                                            tileInfo, map, /*rearAttack=*/false, rng, /*isReturnFire=*/true);
+                                            tileInfo, map, /*rearAttack=*/false, rng, useReturnFireFormula);
         // Return-fire round: the attacker is the victim -> param_5=1 forces
         // Natural cover (Batch C2), never Prepared.
         const double severity = attackSeverity(state, attackerIdx, shooterIdx, fp, unitTypes, weapons, terrFx,

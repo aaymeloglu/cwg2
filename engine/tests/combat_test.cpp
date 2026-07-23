@@ -1068,6 +1068,63 @@ TEST_CASE("resolveAttack: a Specialist attacker vs an [artillery + non-artillery
     CHECK(r.defenderIdx == 1);
 }
 
+TEST_CASE("resolveAttack: a kRangedMutual return round uses the FORWARD firepower formula "
+          "(FUN_004654d0/\"Power\"), NOT the melee-family return-fire formula "
+          "(FUN_00465830/\"HandtoHand\") -- Item 1 fix round, reviewer catch [RE: FUN_00465830 "
+          "appears ZERO times in 0048e740's decompiled body -- grepped directly; its OWN "
+          "return-fire round calls FUN_004654d0 at line 204, same as its forward round]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    // Deliberately DIVERGENT Power (999) vs HandtoHand (1) on the DEFENDER's
+    // weapon so the return-fire round's own firepower obviously differs
+    // depending on which column its formula selection actually reads.
+    SpreadTable weapons;
+    weapons.header = {"ID", "Range", "Power", "HandtoHand", "Indirect?", "Full Supply", "Supply Cost"};
+    weapons.rows = {
+        {"505", "5", "50", "50", "0", "8", "1"},    // attacker: Range=5 -> kRangedMutual dispatch
+        {"501", "1", "999", "1", "0", "8", "1"},    // defender/shooter: Range=1 (in reach, no /9 discount)
+    };
+    // makeUnitWithStats -- the DEFENDER needs a high stat8 (not the 20
+    // default): retreatCheck's own attackNumber = stat8*4*0.2*0.02 must clear
+    // its retreatConstant (~1.15 for class-1 infantry) or the forward round's
+    // own morale check routs/retreats it BEFORE the return-fire round can
+    // run, breaking the hex-adjacency reach gate this test depends on.
+    // stat8=100 -> attackNumber=1.6, safely above 1.15 -> kStandFast.
+    ScenarioSet set = makeSet(
+        {makeUnitWithStats(1000, 0, /*hex=*/0, 0, /*men=*/2000, /*origMen=*/2000),
+         makeUnitWithStats(2000, 1, /*hex=*/1, 0, /*men=*/2000, /*origMen=*/2000, /*stat7=*/50, /*stat8=*/100,
+                           /*stat9=*/50)},
+        unitTypes, weapons);
+    set.roster.units[0].unitTypeId = 9001;
+    set.roster.units[0].weaponId = 505;
+    set.roster.units[1].unitTypeId = 9001;
+    set.roster.units[1].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[1].supply = 8;
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    FixedRng rng(40);  // rngTerm=1.0; both units' leaderIdx defaults to -1 (no leader roll to confound)
+    const AttackResult r =
+        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+                     rng, nullptr);
+
+    REQUIRE(r.ok);
+    CHECK(r.dispatch == CombatDispatch::kRangedMutual);
+    // Hand-computed (forward/"Power" selection, term3=9.99): fp~1049,
+    // severity~0.055, attackerCasualties~7 on a 2000-man/strength-260ish
+    // unit. Mutation tooth: the return-fire/"HandtoHand" selection
+    // (term3=0.01) gives fp~1, severity effectively 0, and
+    // applyCasualtySeverity's own floor-to-1 rule (menKilled==0 &&
+    // strength>1 -> 1) is the ONLY thing keeping it above zero -- so
+    // reverting the dispatch gate collapses this to exactly 1, not merely
+    // "a smaller positive number".
+    CHECK(r.attackerCasualties > 3);
+}
+
 TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack flag"
           "(Stage 6 Task 15 F2 regression guard)") {
     // F2 (combat.md backlog item 8): raw-disasm of all three return-fire
