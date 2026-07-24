@@ -81,17 +81,17 @@ void blit(IndexedFramebuffer& fb, const CellRef& cell, int x, int y) {
 // per-unit — see classStrengthThreshold() below (the DAT_005073e0[class]
 // builder, FUN_004d9920) for the exact formula this now uses instead.
 //
-// NUMERATOR stays the port's own `men` approximation (unchanged from the
-// prior pass), NOT FUN_00475180's exact organizationStrength() badge —
-// unlike this task's original brief, FUN_00475180 IS already recovered and
-// ported (gamedata::organizationStrength; combat.md "combat_DrlEffective
-// Strength (00475180) IS gamedata::organizationStrength — exact match
-// confirmed"), but wiring it in here would introduce a stat7/stat8 QUALITY
-// dependency into the visual tier that this task's reported defect (a
-// denominator bug) doesn't call for, and would compare a quality-shrunk
-// numerator against classStrengthThreshold's raw-men-scaled denominator on
-// mismatched scales unless every unit's stat7/stat8==100 (unverified this
-// pass) — flagged for a future task, not silently taken on here.
+// NUMERATOR stays the port's own `men` — a REMAINING APPROXIMATION, kept
+// only as a scope decision: this task's reported defect implicated the
+// denominator alone, and the numerator gap is separable. The original's
+// real numerator is FUN_00475180's quality-adjusted composite (004d9880:14),
+// which IS already recovered and ported (gamedata::organizationStrength;
+// combat.md "combat_DrlEffectiveStrength (00475180) IS gamedata::
+// organizationStrength — exact match confirmed"). NOTE the original itself
+// pairs that quality-adjusted numerator against this raw-men-scaled
+// class threshold — that pairing is the faithful design, not a scale
+// mismatch, so wiring organizationStrength() in here is a pure fidelity
+// IMPROVEMENT when picked up (tracked future work, spec review W5-G).
 int strengthTier(int sizesGate, int men, int classThreshold) {
     if (sizesGate == 0) return 0;
     // 004d9880:15-17: `classThreshold / 3` is truncating integer division,
