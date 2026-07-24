@@ -30,6 +30,16 @@ constexpr std::array<int, 6> kOppositeDir = {3, 4, 5, 0, 1, 2};
 int colOf(int hexId) { return hexId / 100; }
 int rowOf(int hexId) { return hexId % 100; }
 
+// Bounds guard shared by every function taking a raw `attackerIdx` into
+// `state.units` (Wave 5 quality fold -- Task M's stackChoiceRequired made
+// this the THIRD verbatim copy in this file, after canAttackHex's own
+// pre-existing check and checkAttackMpCost's Wave 5 Task T addition;
+// fold-at-third is the project convention). Behavior byte-identical to the
+// three inline checks it replaces.
+bool attackerIndexValid(const BattleState& state, int attackerIdx) {
+    return attackerIdx >= 0 && size_t(attackerIdx) < state.units.size();
+}
+
 }  // namespace
 
 // True hex (cube/axial) distance on the staggered col*100+row grid -- the
@@ -140,7 +150,7 @@ bool withinWeaponReach(int fromHexId, int targetHexId, int weaponRange) {
 OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHexId,
                          const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map) {
     (void)map;
-    if (attackerIdx < 0 || size_t(attackerIdx) >= state.units.size()) return {false, ""};
+    if (!attackerIndexValid(state, attackerIdx)) return {false, ""};
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
     if (attacker.side != state.currentSide) return {false, ""};
     if (attacker.fired) return {false, "This unit has already fired"};
@@ -188,7 +198,7 @@ OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int tar
                               const SpreadTable& unitTypes, const ScenarioMap& map,
                               const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                               const TransFxTable& transFx) {
-    if (attackerIdx < 0 || size_t(attackerIdx) >= state.units.size()) return {false, ""};
+    if (!attackerIndexValid(state, attackerIdx)) return {false, ""};
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
     const TerrainEffectSum cost =
         terrainEffectSum(attacker, unitTypes, map, tileInfo, terrFx, transFx, targetHexId, &TerrFxRow::attack);
@@ -202,7 +212,7 @@ OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int tar
 
 StackChoiceModal stackChoiceRequired(const BattleState& state, int attackerIdx, int targetHexId,
                                      const SpreadTable& unitTypes, const SpreadTable& weapons) {
-    if (attackerIdx < 0 || size_t(attackerIdx) >= state.units.size()) return StackChoiceModal::kNone;
+    if (!attackerIndexValid(state, attackerIdx)) return StackChoiceModal::kNone;
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
     const std::vector<int>& occupants = state.unitsAt(targetHexId);  // LIVE, corpse-evicted (Wave 5 Task C)
     if (occupants.size() != 2) return StackChoiceModal::kNone;
