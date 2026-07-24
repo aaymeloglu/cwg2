@@ -2835,41 +2835,65 @@ TEST_CASE("Wave 5 Task M: a HUMAN Range>=2 attacker on a live 2-occupant hex ope
 }
 
 TEST_CASE("Wave 5 Task M: an AI-controlled Range>=2 attacker's artillery-on-2-stack attack "
-          "completes with NO combat-choice modal, and \"Both Units\" weighting (roughly EQUAL "
-          "casualties on both defenders) applies [RE FUN_00477660 case 0x69 -> kBothUnits]") {
-    Harness h(kArtilleryStackWeaponText);
-    BattleModel m = makeArtilleryStackTestModel();
-    m.aiControlled[0] = true;  // the attacker's own side -- AI never opens a modal
-    BattleScreen s(std::move(m));
-    s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
-    REQUIRE(s.aiControlled(0));
-
-    REQUIRE(s.devSelectHex(505));
-    const AttackResult r = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/7);
-
-    CHECK_FALSE(s.stackChoiceModalOpen());  // never opened for an AI-controlled attacker
-    REQUIRE(r.ok);                          // the attack resolved synchronously, no defer
-    CHECK(s.model().state.units[0].fired);
-
-    // kBothUnits: BOTH defenders scale x0.75 UNIFORMLY at the FIREPOWER
-    // stage (firePowerCore's own gate) -- NOT a claim of exactly-equal
-    // final casualties: attackSeverity has its OWN, INDEPENDENT (and
-    // correctly-pinned, pre-existing) "both long-range" bonus
-    // (`attackerRange>1 && defenderRange>1 -> severity*=1.5`, plus a
+          "completes with NO combat-choice modal, and \"Both Units\" weighting (a UNIFORM x0.75, "
+          "not the ~5x-apart Just-Artillery split) applies [RE FUN_00477660 case 0x69 -> "
+          "kBothUnits] -- fix round: PINNED rng seeds + a hand-derived discriminating bound "
+          "(the prior std::random_device-seeded loose bound let an inverted-AI-default mutation "
+          "squeak through ~2/30 runs, reviewer-caught)") {
+    // kBothUnits scales BOTH defenders' fp x0.75 UNIFORMLY at the FIREPOWER
+    // stage (firePowerCore's own gate) -- but attackSeverity has its OWN,
+    // INDEPENDENT (and correctly-pinned, pre-existing) "both long-range"
+    // bonus (`attackerRange>1 && defenderRange>1 -> severity*=1.5`, plus a
     // different `scale` branch) that this fixture's own artillery defender
     // (Range=5, same column Arm A reads) ALSO triggers regardless of which
-    // choice resolves -- so the artillery occupant legitimately still takes
-    // somewhat more than the non-artillery one even under Both Units. The
-    // meaningful, choice-DISCRIMINATING assertion is the bound below: both
-    // took REAL, same-order-of-magnitude casualties (neither near-zero
-    // while the other is large) -- NOT the >=5x-apart, one-sided split
-    // kJustArtillery's OWN firepower gate (the sibling human test above)
-    // adds ON TOP of this same severity-formula bonus.
-    const int artyLoss = 100 - s.model().state.units[1].men;
-    const int infLoss = 100 - s.model().state.units[2].men;
-    CAPTURE(artyLoss, infLoss);
-    CHECK(artyLoss > 0);
-    CHECK(infLoss > 0);
-    CHECK(infLoss >= artyLoss / 6);
+    // choice resolves. Empirically (10 fixed seeds probed while deriving
+    // this bound: 1,2,3,7,42,100,999,12345,777,555) that bonus pushes the
+    // artillery defender's OWN severity straight into attackSeverity's cap
+    // (`severity = min(severity, 0.5)`) either way -- artyLoss reads a
+    // constant 39 (== round(organizationStrength(...) * 0.5) for this
+    // fixture's stats) regardless of choice, carrying NO discriminating
+    // signal on its own. The signal is entirely in infLoss (the Range<2
+    // defender, whose severity stays well under the cap): the CORRECT
+    // (kBothUnits) implementation gave infLoss in [12,14] at every one of
+    // those 10 seeds; the INVERTED-default mutation (AI's own Arm A branch
+    // swapped to kJustArtillery, i.e. behaving as though the "stays 1"
+    // default were "Just Artillery" instead of "Both Units") gave infLoss
+    // in [6,7] at every one of the SAME 10 seeds -- a clean, non-overlapping
+    // gap. `infLoss * 9 > artyLoss * 2` (infLoss > ~8.67) sits squarely in
+    // that gap: true for every correct-implementation seed sampled
+    // (12*9=108 > 39*2=78), false for every mutated one (7*9=63 < 78).
+    //
+    // Three FIXED seeds (not std::random_device) -- the loose prior bound's
+    // own failure mode was relying on ~5x-apart-vs-uniform being "obviously"
+    // distinguishable under RANDOM per-run noise; a mutation whose average
+    // effect is still large can still occasionally land close enough to
+    // slip past a loose bound on an unlucky roll. Asserting the SAME tight
+    // bound at 3 different fixed seeds (not just 1) demonstrates the gap
+    // holds generally, not as a coincidence of one lucky draw -- and being
+    // fully deterministic, if it holds at these 3 seeds it holds on EVERY
+    // run, not just "most" runs.
+    for (const uint32_t seed : {1u, 7u, 12345u}) {
+        CAPTURE(seed);
+        Harness h(kArtilleryStackWeaponText);
+        BattleModel m = makeArtilleryStackTestModel();
+        m.aiControlled[0] = true;  // the attacker's own side -- AI never opens a modal
+        BattleScreen s(std::move(m), /*rngSeed=*/seed);
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+        REQUIRE(s.aiControlled(0));
+
+        REQUIRE(s.devSelectHex(505));
+        const AttackResult r = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/7);
+
+        CHECK_FALSE(s.stackChoiceModalOpen());  // never opened for an AI-controlled attacker
+        REQUIRE(r.ok);                          // the attack resolved synchronously, no defer
+        CHECK(s.model().state.units[0].fired);
+
+        const int artyLoss = 100 - s.model().state.units[1].men;
+        const int infLoss = 100 - s.model().state.units[2].men;
+        CAPTURE(artyLoss, infLoss);
+        CHECK(artyLoss > 0);
+        CHECK(infLoss > 0);
+        CHECK(infLoss * 9 > artyLoss * 2);  // the discriminating bound -- see this test's own citation
+    }
 }
