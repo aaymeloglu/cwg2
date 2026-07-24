@@ -111,9 +111,55 @@ private:
 // is the fold the third copy triggered).
 std::vector<std::string> wrapText(const FontAtlas& font, const std::string& text, int maxWidth);
 
+// One line produced by wrapCentered: its text plus the pixel width to center
+// it under (see wrapCentered's own doc for why `width` can differ from
+// `font.textWidth(text)`).
+struct CenteredLine {
+    std::string text;
+    int width;
+};
+
+// Greedy word/hyphen wrap, RE-exact to FUN_004d5cb0's scan loop (the
+// nameplate title's word-wrap-and-center-draw routine; re/export/decomp/
+// 004d5cb0_FUN_004d5cb0.c) in its param_6==1 (center-align) mode, minus the
+// actual drawing -- callers wrap then draw each returned line themselves.
+//
+// Break points are ONLY space (0x20) and hyphen (0x2d) -- comma and
+// apostrophe are NOT breaks (the decomp's `bVar1 == 0x20 || bVar1 == 0x2d`
+// check). A run of characters with no breakpoint that alone exceeds
+// maxWidth gets a hard cut right after the character that overflowed it (no
+// hyphenation, the decomp's `iVar5 < iVar7` branch, checked BEFORE the
+// whole-line check so it always wins on a single long word). Otherwise, once
+// the accumulated line width exceeds maxWidth, the line breaks at its last
+// recorded breakpoint (local_14/local_18 in the decomp): that break
+// character (the space or hyphen itself) stays ON the line -- the decomp
+// snapshots width/cut *after* consuming it, not before -- and the run of
+// spaces starting the next line is dropped before that line's text/width are
+// measured.
+//
+// `width` is the decomp's own local_18 snapshot, taken at the moment a
+// breakpoint is recorded (or at end-of-string/'\n'). In the hard-cut branch
+// above, the decomp does NOT refresh local_18 to include the just-cut
+// partial word -- it keeps whatever the PRIOR breakpoint set (0 if this is
+// the line's first word) -- so `width` there is deliberately NOT
+// `font.textWidth(text)`; callers must center on the returned `width`, never
+// re-measure the text.
+//
+// An empty `text` yields zero lines (the decomp's own `if (*param_2 != 0)`
+// outer guard), unlike wrapText's always-at-least-one-line contract.
+std::vector<CenteredLine> wrapCentered(const FontAtlas& font, const std::string& text, int maxWidth);
+
 // The two general-purpose text fonts the menu shell uses, from FONTS.LBM
 // (g_FontSheetMain). Values + citations in re/notes/fonts.md.
 extern const FontAtlas::CarveSpec kMenuFontSpec;   // DAT_005f28d4, body/UI, h8
 extern const FontAtlas::CarveSpec kSmallFontSpec;  // DAT_005e0660, list, h9
+// The briefing nameplate title's own font (Wave 5 fix, owner bug: the
+// nameplate previously drew with kMenuFontSpec, the wrong font -- see
+// briefing_screen.cpp's nameplate citation). render_LoadFonts (0049fa20:30):
+// `DAT_005e0618 = render_BuildFont(g_FontSheetMain,0,0xac,300,0xb5,10,9,9)`.
+// re/notes/fonts.md: row 0xac is a pixel-identical recolor of row 0x7d
+// (DAT_005e05c8), distinct from the row-0x23/0xd4 family -- so this is its
+// own carve, not a reuse of kSmallFontSpec.
+extern const FontAtlas::CarveSpec kNameplateFontSpec;  // DAT_005e0618, nameplate title, h9
 
 }  // namespace cwg2

@@ -420,12 +420,36 @@ void BriefingScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         ty += pitch;
     }
 
-    // Nameplate (right panel), horizontally centered on kNameplateTextRect's
-    // midpoint (Wave 4 fix, its own citation above). y is the rect's own
-    // literal top (33) rather than a re-centered y: that's already the
-    // pre-fix code's effective vertical result, unchanged by this fix.
-    parchment::drawCentered(fb, f, kNameplateTextRect.x + kNameplateTextRect.w / 2,
-                            kNameplateTextRect.y, model_.set.info.fullName, kInkDark);
+    // Nameplate (right panel): wrapped and centered exactly per
+    // FUN_004d5cb0's scan loop (wrapCentered's own citation, font_atlas.h),
+    // drawn with the nameplate's OWN font (kNameplateFontSpec, DAT_005e0618)
+    // rather than the shell's menu font -- Wave 5 fix, owner bug: the
+    // nameplate previously drew unwrapped in the wrong font, silently
+    // losing every line past the first ("Atlanta, Hardee's Attack" rendered
+    // as just "Atlanta, Hardee's", oracle-confirmed). kNameplateTextRect
+    // (its own Wave 4 citation above) stays the wrap-width/centering box.
+    //
+    // OWNER RULING (binding, documented deviation): the original bails and
+    // drops every line past the first (its own text rect is only 12px tall,
+    // room for one 9px line -- FUN_004d5cb0's `param_5[3] < ... + local_8`
+    // bail, param_7==0 mode). The port instead DRAWS a second line -- the
+    // plaque ART is 20px tall, room for two 9px lines -- and, matching the
+    // spirit of that same bail, never draws a 3rd+ line for a pathological
+    // title.
+    if (ctx.nameplateFont) {
+        const FontAtlas& nf = *ctx.nameplateFont;
+        const std::vector<CenteredLine> npLines =
+            wrapCentered(nf, model_.set.info.fullName, kNameplateTextRect.w);
+        constexpr int kMaxNameplateLines = 2;  // owner deviation, see above
+        const int shown = std::min<int>(kMaxNameplateLines, static_cast<int>(npLines.size()));
+        int ny = kNameplateTextRect.y;
+        for (int i = 0; i < shown; ++i) {
+            const CenteredLine& ln = npLines[static_cast<size_t>(i)];
+            const int nx = (kNameplateTextRect.w - ln.width) / 2 + kNameplateTextRect.x;
+            nf.drawText(fb, nx, ny, ln.text, kInkDark);
+            ny += nf.height();  // cellHeight == lineAdvance == 9 for this spec
+        }
+    }
 
     // Leader names, below their portrait slots.
     parchment::drawCentered(fb, f, kNameTopRect.x + kNameTopRect.w / 2, kNameTopRect.y,

@@ -198,3 +198,176 @@ TEST_CASE("wrapText always yields at least one (possibly empty) line") {
     REQUIRE(lines.size() == 1);
     CHECK(lines[0].empty());
 }
+
+// --- wrapCentered (RE-exact FUN_004d5cb0 wrap, Wave 5 nameplate fix) -------
+//
+// syntheticFont() gives every non-space glyph a fixed 10px advance (the
+// carved cellWidth), so widths below are exact multiples of 10 -- easy to
+// hand-verify against the decomp's own per-char accumulation.
+
+TEST_CASE("wrapCentered [RE FUN_004d5cb0]: breaks only at space/hyphen, "
+          "not comma or apostrophe") {
+    const FontAtlas f = syntheticFont();
+    // "ab,cd" is one unbroken run (comma is not a breakpoint): 5 glyphs *
+    // 10px = 50px, forcing a MID-WORD hard cut once maxWidth=25 is exceeded
+    // (after the 3rd char, 30 > 25) rather than breaking at the comma.
+    const auto lines = wrapCentered(f, "ab,cd", 25);
+    REQUIRE(lines.size() == 2);
+    CHECK(lines[0].text == "ab,");     // hard cut after the 3rd char, not at ','
+    CHECK(lines[1].text == "cd");
+}
+
+TEST_CASE("wrapCentered [RE FUN_004d5cb0]: breaks at a hyphen like a space") {
+    const FontAtlas f = syntheticFont();
+    // "foo-bar": the only break candidate is the '-' (no spaces). maxWidth=40
+    // exactly fits "foo-" (4 glyphs * 10px); the 5th char ('b') pushes the
+    // line to 50 > 40, so it breaks at the hyphen and "bar" starts line 2.
+    const auto lines = wrapCentered(f, "foo-bar", 40);
+    REQUIRE(lines.size() == 2);
+    CHECK(lines[0].text == "foo-");  // the hyphen stays on line 1 (decomp snapshot)
+    CHECK(lines[1].text == "bar");
+}
+
+TEST_CASE("wrapCentered [RE FUN_004d5cb0]: a single word wider than maxWidth "
+          "gets a mid-word hard cut, no hyphenation") {
+    const FontAtlas f = syntheticFont();
+    // "abcdefgh" (8 glyphs, no breakpoints at all) with maxWidth=25: the run
+    // exceeds 25 after the 3rd char (30 > 25) -> hard cut right there.
+    const auto lines = wrapCentered(f, "abcdefgh", 25);
+    REQUIRE(lines.size() >= 2);
+    CHECK(lines[0].text == "abc");
+    // No breakpoint has ever fired -> the decomp's local_18 snapshot never
+    // updates off its line-initial value of 0 for this hard-cut branch.
+    CHECK(lines[0].width == 0);
+}
+
+TEST_CASE("wrapCentered [RE FUN_004d5cb0]: per-line centering uses the width "
+          "snapshotted at the break, not the drawn text's own width") {
+    const FontAtlas f = syntheticFont();
+    // "one " (3 letters + the trailing space, 3*10+3=33) fits maxWidth=35;
+    // the next word "twothreefourfive" is one unbroken 16-glyph run (no
+    // space/hyphen inside it) that itself exceeds 35, so line 2 hard-cuts
+    // mid-word after its 4th char (40 > 35).
+    const auto lines = wrapCentered(f, "one twothreefourfive", 35);
+    REQUIRE(lines.size() >= 2);
+    CHECK(lines[0].text == "one ");
+    CHECK(lines[0].width == 33);  // "one " (30+3) committed at the space breakpoint
+    // Line 2 hard-cuts mid-word: no breakpoint has fired since it started, so
+    // its snapshot stays 0 (the decomp's local_18 initial value) even though
+    // the drawn text "twot" is visibly 40px wide.
+    CHECK(lines[1].text == "twot");
+    CHECK(lines[1].width == 0);
+    CHECK(lines[1].width != f.textWidth(lines[1].text));
+}
+
+TEST_CASE("wrapCentered [RE FUN_004d5cb0]: an explicit newline forces a hard break") {
+    const FontAtlas f = syntheticFont();
+    const auto lines = wrapCentered(f, "one\ntwo", 10000);
+    REQUIRE(lines.size() == 2);
+    CHECK(lines[0].text == "one");
+    CHECK(lines[1].text == "two");
+}
+
+TEST_CASE("wrapCentered [RE FUN_004d5cb0]: leading spaces are dropped after a "
+          "breakpoint-triggered wrap") {
+    const FontAtlas f = syntheticFont();
+    // Two spaces between "one" and "two", maxWidth=33 (exactly "one "):
+    // the first space commits as a breakpoint (33 <= 33, no overflow yet);
+    // the second space is what overflows (36 > 33), breaking at that first
+    // breakpoint and marking the next line to skip leading spaces -- so the
+    // still-unconsumed second space is dropped rather than starting line 2.
+    const auto lines = wrapCentered(f, "one  two", 33);
+    REQUIRE(lines.size() == 2);
+    CHECK(lines[0].text == "one ");
+    CHECK(lines[1].text == "two");  // not " two"
+}
+
+TEST_CASE("wrapCentered [RE FUN_004d5cb0]: empty text yields zero lines") {
+    const FontAtlas f = syntheticFont();
+    CHECK(wrapCentered(f, "", 10000).empty());
+}
+
+TEST_CASE("wrapCentered [RE FUN_004d5cb0]: a fitting title stays one line, "
+          "self-centering width equal to its own textWidth") {
+    const FontAtlas f = syntheticFont();
+    const auto lines = wrapCentered(f, "hi", 10000);
+    REQUIRE(lines.size() == 1);
+    CHECK(lines[0].text == "hi");
+    CHECK(lines[0].width == f.textWidth("hi"));
+}
+
+// --- kNameplateFontSpec + wrapCentered against the real corpus font --------
+
+TEST_CASE("kNameplateFontSpec [RE 0049fa20:30 DAT_005e0618] carves its own row, height 9") {
+    auto sheet = loadLbm(corpusFontsLbmOrSkip());
+    FontAtlas f = FontAtlas::carve(sheet, kNameplateFontSpec);
+    REQUIRE(f.height() == 9);
+    REQUIRE(f.glyphWidth(' ') == 3);  // same cellW 10 -> same space width
+}
+
+TEST_CASE("Wave 5 fix [RE FUN_004d5cb0, predicted layout]: 'Atlanta, Hardee's Attack' wraps "
+          "and centers exactly as predicted against the real FONTS.LBM -- line 1 'Atlanta, "
+          "Hardee's ' (113px, x=468..581, y=33), line 2 'Attack' (43px, y=42)") {
+    auto sheet = loadLbm(corpusFontsLbmOrSkip());
+    FontAtlas f = FontAtlas::carve(sheet, kNameplateFontSpec);
+    const int kNameplateRectX = 453, kNameplateRectW = 144, kNameplateRectY = 33;
+
+    const auto lines = wrapCentered(f, "Atlanta, Hardee's Attack", kNameplateRectW);
+    REQUIRE(lines.size() == 2);
+
+    CHECK(lines[0].text == "Atlanta, Hardee's ");
+    CHECK(lines[0].width == 113);
+    const int x0 = (kNameplateRectW - lines[0].width) / 2 + kNameplateRectX;
+    CHECK(x0 == 468);
+    CHECK(x0 + lines[0].width == 581);
+    const int y0 = kNameplateRectY;
+    CHECK(y0 == 33);
+
+    CHECK(lines[1].text == "Attack");
+    CHECK(lines[1].width == 43);
+    const int y1 = y0 + f.height();  // lineAdv == cellHeight == 9 for this spec
+    CHECK(y1 == 42);
+
+    // The alt-title family ("..., alt N") keeps the same line 1 and appends
+    // to line 2, per the pin's own predicted layout.
+    const auto altLines = wrapCentered(f, "Atlanta, Hardee's Attack, alt 3", kNameplateRectW);
+    REQUIRE(altLines.size() == 2);
+    CHECK(altLines[0].text == lines[0].text);
+    CHECK(altLines[1].text == "Attack, alt 3");
+}
+
+TEST_CASE("fonts.md correction [INV, verified against the real FONTS.LBM]: row 0x7d/0xac "
+          "(kNameplateFontSpec's row) are a same-shape recolor of each other, but row "
+          "0x23/0xd4 are NOT -- matching cell size does not imply matching glyph art") {
+    auto sheet = loadLbm(corpusFontsLbmOrSkip());
+    // Direct pixel comparison of the two 10x9 cells FontAtlas::carve would
+    // place each glyph in -- replicates its row-wrap (64 cells/row at
+    // cellW=10, rowWidth=640) so glyph #64+ compares the correct wrapped
+    // row, not a naive col*10 offset past the sheet's own row.
+    auto glyphOrigin = [&](int primaryRow, int index) {
+        const int perRow = sheet.width / 10;
+        return std::pair<int, int>{(index % perRow) * 10, primaryRow + (index / perRow) * 9};
+    };
+    // Ink-mask equality (pixel != 0 vs == 0), NOT raw index equality: a true
+    // recolor keeps the same ink SHAPE but bakes a different palette index,
+    // so comparing exact byte values would call every recolored glyph
+    // "different" too (its ink pixels genuinely have a different index).
+    auto sameShape = [&](int rowA, int rowB, int index) {
+        auto [ax0, ay0] = glyphOrigin(rowA, index);
+        auto [bx0, by0] = glyphOrigin(rowB, index);
+        for (int y = 0; y < 9; ++y)
+            for (int x = 0; x < 10; ++x) {
+                const bool ai = sheet.pixels[size_t(ay0 + y) * sheet.width + ax0 + x] != 0;
+                const bool bi = sheet.pixels[size_t(by0 + y) * sheet.width + bx0 + x] != 0;
+                if (ai != bi) return false;
+            }
+        return true;
+    };
+    int diff7dac = 0, diff23d4 = 0;
+    for (int i = 0; i < 95; ++i) {  // 0x20..0x7e primary block, primaryCol=0
+        if (!sameShape(0x7d, 0xac, i)) diff7dac++;
+        if (!sameShape(0x23, 0xd4, i)) diff23d4++;
+    }
+    CHECK(diff7dac == 0);    // 0x7d (DAT_005e05c8) and 0xac (kNameplateFontSpec) match exactly
+    CHECK(diff23d4 == 93);  // 0x23 (kSmallFontSpec) and 0xd4 (DAT_005f4144) are a different design
+}

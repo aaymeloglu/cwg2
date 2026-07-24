@@ -41,6 +41,12 @@ struct AppContext {
     std::optional<SpriteCursor> cursor;
     std::unique_ptr<FontAtlas> menuFont;
     std::unique_ptr<FontAtlas> smallFont;
+    // The briefing nameplate title's own font (Wave 5 fix; font_atlas.h's
+    // kNameplateFontSpec citation). Optional like the other two -- screens
+    // that draw the nameplate (BriefingScreen) skip that draw if unset,
+    // rather than falling back to menuFont, so a missing carve fails loud in
+    // the oracle instead of silently drawing the wrong glyphs.
+    std::unique_ptr<FontAtlas> nameplateFont;
     ScreenManager* screens = nullptr;
     MusicPlayer* music = nullptr;
     SfxPlayer* sfx = nullptr;  // Stage 7 Task 4; no callers until Task 6 wires them

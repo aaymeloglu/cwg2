@@ -119,17 +119,24 @@ struct Harness {
         ctx.paths = GameDataPaths{dir.path()};
         ctx.menuFont = std::make_unique<FontAtlas>(
             FontAtlas::carve(fontSheet(), kMenuFontSpec));
+        ctx.nameplateFont = std::make_unique<FontAtlas>(
+            FontAtlas::carve(fontSheet(), kNameplateFontSpec));
     }
 
     // A synthetic FONTS.LBM-shaped sheet: FontAtlas::carve asserts a 640px-
     // wide source (font_atlas.cpp's row-stride assumption), so this must
     // match exactly; solid ink gives every non-space glyph the same carved
-    // width (10px, kMenuFontSpec's cellWidth) -- deterministic and enough to
-    // exercise word-wrap without a real FONTS.LBM.
+    // width (10px, every shell CarveSpec's cellWidth) -- deterministic and
+    // enough to exercise word-wrap without a real FONTS.LBM. Full 480-row
+    // height (matching the real FONTS.LBM) so specs carving from deep rows
+    // -- kNameplateFontSpec starts at row 0xac=172 -- land in-bounds; a
+    // shorter sheet would read those rows as background (out-of-bounds =
+    // transparent, font_atlas.cpp's sheetAt) and carve degenerate 2px-wide
+    // "blank cell" glyphs instead.
     static IndexedImage fontSheet() {
         IndexedImage img;
         img.width = 640;
-        img.height = 32;
+        img.height = 480;
         img.pixels.assign(size_t(img.width) * img.height, 1);  // solid ink
         for (auto& c : img.palette) c = Color{200, 200, 200};
         return img;
@@ -280,6 +287,57 @@ TEST_CASE("Wave 4 fix [RE FUN_00449750 -> DAT_004f2718 {453,33,597,45}, raw PE @
     // owner bug traced to (title sat ~6px left of it): center-x must be 525,
     // not the old asset-outline rect's 519.
     CHECK(box.x + box.w / 2 == 525);
+}
+
+TEST_CASE("Wave 5 fix [RE 0049fa20:30 DAT_005e0618]: the nameplate title requires its own "
+          "font seam and draws nothing without it, rather than silently falling back to "
+          "menuFont",
+          "[briefing]") {
+    Harness h;
+    h.ctx.nameplateFont.reset();  // simulate the seam being unset
+    BriefingScreen s(makeTestModel());
+    s.enter(h.ctx);
+
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+
+    // kInkDark = 34 (briefing_screen.cpp) is the nameplate's only ink color;
+    // scan the title box plus a second line's worth of height (Wave 5's own
+    // 2-line cap) -- no pixel there should be ink if the font seam is unset.
+    const Rect box = BriefingScreen::nameplateTextRect();
+    bool sawInk = false;
+    for (int y = box.y; y < box.y + box.h + 9; ++y)
+        for (int x = box.x; x < box.x + box.w; ++x)
+            if (fb.pixel(x, y) == 34) sawInk = true;
+    CHECK_FALSE(sawInk);
+}
+
+TEST_CASE("Wave 5 fix [RE FUN_004d5cb0, owner ruling]: a too-long title wraps onto exactly "
+          "two centered lines and never draws a third",
+          "[briefing]") {
+    Harness h;
+    // 45 unbroken 'A's: Harness's synthetic font gives every non-space glyph
+    // a 10px advance, so this single run hard-cuts every 15 chars (150 > the
+    // 144px box) -- three lines' worth (15+15+15) if nothing capped it,
+    // exercising the owner's "never draw a 3rd+ line" deviation.
+    BattleModel m = makeTestModel();
+    m.set.info.fullName = std::string(45, 'A');
+    BriefingScreen s(std::move(m));
+    s.enter(h.ctx);
+
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+
+    const Rect box = BriefingScreen::nameplateTextRect();
+    auto rowHasInk = [&](int y0, int h_) {
+        for (int y = y0; y < y0 + h_; ++y)
+            for (int x = box.x; x < box.x + box.w; ++x)
+                if (fb.pixel(x, y) == 34) return true;
+        return false;
+    };
+    CHECK(rowHasInk(box.y, 9));        // line 1 at rect.top
+    CHECK(rowHasInk(box.y + 9, 9));    // line 2 at rect.top + lineAdv(9), the owner deviation
+    CHECK_FALSE(rowHasInk(box.y + 18, 9));  // no 3rd line, matching the original's own bail
 }
 
 TEST_CASE("scroll button advances one line per click; clamps at the end", "[briefing]") {
