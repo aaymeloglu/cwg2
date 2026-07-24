@@ -31,13 +31,18 @@ namespace cwg2 {
 // formation-toggle's own MP cost) lines up EXACTLY with column 8 "Form" at
 // the same 4-byte stride as Move's own `+0x10`/col 7 (0x10,0x14,0x18,0x1c,
 // 0x20,0x24 -> Move,Form,Attack,Flee,"Dig In?",Rest, one dword per column in
-// header order -- Attack/Flee's own +0x18/+0x1c positions are POSITIONALLY
-// INFERRED from this same pattern only, NOT independently confirmed by any
-// consumer the way Move/Form/DigIn/Rest are, and +0x1c specifically has an
-// unresolved tension with orders.md's own earlier "attack-approach/
-// alternate-mode cost" reading of a DIFFERENT struct's own +0x1c field --
-// spread.md's own TERRFX.TXT row carries the full caveat, not repeated
-// here) -- confirmed by BULL1's own TERRFX.TXT data: "Dig In?"/
+// header order -- Attack's own +0x18 position is NOW CONFIRMED (Wave 5 Task
+// T, own read of FUN_00491760:81-83/FUN_00490430:43-56 and
+// state_BuildTerrainEffects/00414c40 directly): both live eligibility checks
+// read this SAME struct offset off a `state_BuildTerrainEffects` call keyed
+// on the ATTACKER's class and CURRENT formation against the TARGET hex
+// (never the attacker's own hex -- that's Form's job, above), and the
+// resolved value matches TERRFX.TXT's "Attack" column exactly (corpus:
+// Grass/class1/formation1 Attack=7, matching `state_BuildTerrainEffects`'s
+// own formation-1-row read after a march-formation melee attacker's
+// transient reform). Flee's own +0x1c position remains POSITIONALLY
+// INFERRED only, unconfirmed by any consumer, with an unresolved tension
+// noted in spread.md's own TERRFX.TXT row caveat -- confirmed by BULL1's own TERRFX.TXT data: "Dig In?"/
 // "Rest" are boolean-shaped (0/1) matching orders.md §3c's own
 // `state_BuildTerrainEffects`'s `+0x20` (dig-in)/`+0x24` (rest) "assert
 // move_cost==1" LEGALITY-GATE framing (not a cost), while "Form" carries
@@ -61,6 +66,13 @@ struct TerrFxRow {
     int formation = 0;    // col 3 "Formation", 0/1
     int move = 0;          // col 6 "Move", the movement-cost reading above
     int form = 0;           // col 7 "Form" -- formation-toggle MP cost (Task 8.5)
+    // col 8 "Attack" -- per-attack MP cost (Wave 5 Task T): resolved for the
+    // ATTACKER's class/CURRENT formation against the TARGET hex (rules/
+    // combat.h's checkAttackMpCost), separate from Form's own attacker-hex
+    // reform cost above. A melee attacker that reforms (formation 0->1) via
+    // prepareAttackFormation pays THIS row's formation-1 value, matching
+    // FUN_00491760's own transient formation force-to-1 before the read.
+    int attack = 0;
     int digIn = 0;           // col 10 "Dig In?" -- dig-in legality gate, 0/1 (Task 8.5)
     int rest = 0;             // col 11 "Rest" -- rest legality gate, 0/1 (Task 8.5)
     // col 12 "Prepared" / col 13 "Natural" -- the `cover` operand BOTH the

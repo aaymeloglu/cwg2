@@ -192,6 +192,22 @@ OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHe
     return {true, ""};
 }
 
+OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int targetHexId,
+                              const SpreadTable& unitTypes, const ScenarioMap& map,
+                              const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                              const TransFxTable& transFx) {
+    if (attackerIdx < 0 || size_t(attackerIdx) >= state.units.size()) return {false, ""};
+    const BattleUnit& attacker = state.units[size_t(attackerIdx)];
+    const TerrainEffectSum cost =
+        terrainEffectSum(attacker, unitTypes, map, tileInfo, terrFx, transFx, targetHexId, &TerrFxRow::attack);
+    // combat.h's own citation: unresolved terrain ALLOWS here (unlike this
+    // codebase's other terrainEffectSum-gated cost checks), so a synthetic
+    // fixture missing the attacker's class row never soft-locks an attack.
+    if (!cost.resolved) return {true, ""};
+    if (cost.total > attacker.mp) return {false, "Sir, there is no chance of attacking that enemy at this range."};
+    return {true, ""};
+}
+
 bool checkRearAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& weapons) {
     const std::vector<int>& occupants = state.unitsAt(targetHexId);
     if (occupants.empty()) return false;
@@ -1095,6 +1111,24 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         prepareAttackFormation(state, attackerIdx, unitTypes, weapons, map, tileInfo, terrFx, transFx);
     if (!prep.ok) {
         result.reason = prep.reason;
+        return result;
+    }
+
+    // Attack MP cost (Wave 5 Task T, combat.h/checkAttackMpCost citation):
+    // ordered AFTER prepareAttackFormation so a melee reformer's formation is
+    // already settled to 1 (matching FUN_00491760's own read AFTER its
+    // transient force-to-1) and BEFORE the undo clear below (an unaffordable
+    // attack rejection leaves the prior move-undo intact -- nothing
+    // committed, same ordering rationale as the reform check above). The
+    // reform's own MP/formation mutation above is NOT rolled back on a
+    // rejection here -- the F-command's own cost is genuinely spent once
+    // reform happens, matching prepareAttackFormation's own established
+    // behavior.
+    const OrderResult mpCheck =
+        checkAttackMpCost(state, attackerIdx, targetHexId, unitTypes, map, tileInfo, terrFx, transFx);
+    if (!mpCheck.ok) {
+        result.reason = mpCheck.reason;
+        result.beepOnly = mpCheck.beepOnly;
         return result;
     }
 

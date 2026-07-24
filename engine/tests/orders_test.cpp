@@ -239,6 +239,50 @@ TEST_CASE("applyFormationToggle rejects when the Form cost exceeds remaining MP"
     CHECK(st.units[0].mp == 18);
 }
 
+TEST_CASE("applyFormationToggle HARD-BLOCKS a resolved Form total < 1 -- it is NOT a free toggle "
+          "[RE FUN_00491760:67 \"if (Form < 1) iVar6 = -1\" / state_ApplyFormationChange 0045dc00:33 "
+          "\"if (iVar2==0) refuse\", Wave 5 Task T]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Form=0 (the exact sentinel state_ApplyFormationChange's own gate
+    // catches -- corpus-real, e.g. TERRFX.TXT id 1/class 3/formation 0's
+    // real Form value): the OLD port clamped this to a FREE (0 MP) toggle,
+    // wrongly succeeding. Mutation guard: reverting `cost.total < 1` to the
+    // old `cost.total > 0 ? cost.total : 0` clamp flips this CHECK_FALSE to
+    // a REQUIRE(r.ok) pass, plus a real MP charge of 0.
+    {
+        const TerrFxTable terrFx = makeTerrFx(/*form=*/0, 1, 1);
+        ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, 8, /*movePoints=*/18)}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        UndoStack undo;
+
+        const OrderResult r = applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+        CHECK_FALSE(r.ok);
+        CHECK(st.units[0].formation == 0);  // no partial/free reform
+        CHECK(st.units[0].mp == 18);         // nothing charged
+        CHECK(undo.empty());
+    }
+    // Form=-50 (River's real corpus sentinel, terrfx.h's own Move=-50
+    // citation applies identically to Form): hard-blocked regardless of the
+    // unit's own MP, not merely "unaffordable" -- a unit with abundant MP
+    // (18, far more than |Form|) still refuses.
+    {
+        const TerrFxTable terrFx = makeTerrFx(/*form=*/-50, 1, 1);
+        ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, 8, /*movePoints=*/18)}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        UndoStack undo;
+
+        const OrderResult r = applyFormationToggle(st, 0, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+        CHECK_FALSE(r.ok);
+        CHECK(st.units[0].formation == 0);
+        CHECK(st.units[0].mp == 18);
+    }
+}
+
 TEST_CASE("applyFormationToggle's own trajectory matches the observed 13->10->6->0 shape "
          "(three successive toggles, cost read fresh each time)") {
     // gameplay.md §4: an infantry unit's formation toggle cost 3, then 4,

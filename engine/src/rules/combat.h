@@ -151,6 +151,40 @@ int applyMountedLongRangeScale(int strength, int weaponRange, int unitClass, int
 OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHexId,
                          const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map);
 
+// Attack MP cost gate (Wave 5 Task T [RE FUN_00491760/FUN_00490430]): the
+// original charges a per-attack MP requirement off TERRFX.TXT's "Attack"
+// column BEFORE letting an attack (melee OR ranged) through, completely
+// unported before this task. `terrainEffectSum` resolves `TerrFxRow::attack`
+// for the ATTACKER's class/CURRENT formation against the TARGET hex (own
+// read of state_BuildTerrainEffects's args at both call sites -- the target
+// hex's terrain, never the attacker's own launch hex, which is Form's job
+// via applyFormationToggle/prepareAttackFormation instead). Call AFTER
+// prepareAttackFormation: for a melee attacker that reforms, formation is
+// already forced to 1 by then (matching FUN_00491760's own transient
+// force-to-1 before its own identical read, so this needs no formation
+// override of its own); ranged/cavalry/already-deployed attackers
+// (prepareAttackFormation's own exemptions) read whatever formation they're
+// actually in, matching FUN_00490430's own unmodified-formation read.
+// Unresolved terrain (`!TerrainEffectSum::resolved`) does NOT refuse --
+// unlike moveCost/applyFormationToggle/applyDigIn/applyRest's own "never
+// invent a value, so refuse" precedent, this gate degrades to ALLOWING the
+// attack: the real TERRFX.TXT corpus always resolves for every unit
+// class/terrain/formation triple a live unit can actually occupy (state_
+// BuildTerrainEffects itself asserts on a miss, 00414c40's own util_
+// AssertFail calls -- an unresolved triple in the port only ever means an
+// INCOMPLETE synthetic test fixture, never a real in-game gap), and
+// refusing here would silently soft-lock an otherwise-legal attack
+// (already gated by canAttackHex's own adjacency/supply/fired checks) on a
+// missing DATA row rather than a real MP shortfall. This is FUN_00491760's own
+// combined eligibility gate for its FINAL "Attack" term (local_10=1 return,
+// the "Sir, there is no chance of attacking..." modal) -- not a real
+// deduction: a successful attack already zeroes the unit's mp afterward
+// (Stage 7 Task 3's own pin), so nothing is charged here on success.
+OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int targetHexId,
+                              const SpreadTable& unitTypes, const ScenarioMap& map,
+                              const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                              const TransFxTable& transFx);
+
 // combat_DrlCheckRearAttack (00463840, combat.md "Task 10 dig" section):
 // mutates `state.units[...].attackedFromDir` for the target hex's own
 // occupants (marks the CURRENT direction into every occupant's log, skipped

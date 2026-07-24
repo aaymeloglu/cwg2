@@ -76,6 +76,20 @@ const std::string kTransFxText =
     "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n"
     "1\t1\t0\t0\tGrass\t\t\"(Base terrain, can accept overlays)\"\r\n";
 
+// TERRFX.TXT variant carrying a nonzero Attack cost at formation 1 (Wave 5
+// Task T's own Attack MP-cost gate) -- kTerrFxText above fixes Attack at 0,
+// a neutral no-op every OTHER test in this file relies on; this variant
+// gives Grass/class-1/formation-1 an Attack cost of 7 (the real TERRFX.TXT
+// Grass row, terrfx_test.cpp's own corpus citation) so a low-MP attacker's
+// melee attack is genuinely unaffordable, for the AI-half-completes test
+// below.
+const std::string kTerrFxTextHighAttackCost =
+    " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
+    "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
+    "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n"
+    "1\tGrass\t1\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t1\t1\tTest\t0\t1\t3\t7\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
+
 // (26-8)+0*29+1 -- a small-but-real turn count (not the actual field, just
 // enough rows for turnScheduleIndex to resolve).
 const std::string kTurnTimeText = "7:00\t0\r\n10:00\t0\r\n20:00\t1\r\n";
@@ -89,7 +103,11 @@ struct Harness {
     TempDir dir{"ai_turn"};
     AppContext ctx{};
 
-    Harness() {
+    // `terrFxText` defaults to the shared kTerrFxText (Attack==0 everywhere,
+    // a neutral no-op for every pre-existing test in this file); the Wave 5
+    // Task T AI-half-completes test below passes a variant with a nonzero
+    // Attack cost instead, so it needs no second Harness-like struct.
+    explicit Harness(const std::string& terrFxText = kTerrFxText) {
         fs::create_directories(dir / "PICS");
         fs::create_directories(dir / "SPREAD");
         for (const char* name : {"MAINSCRN.LBM", "NMAINSCR.LBM", "HEX1.LBM", "NHEX1.LBM",
@@ -100,7 +118,7 @@ struct Harness {
         writeTextFile(dir / "SPREAD" / "TILEINFO.TXT", kTileInfoText);
         writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", kUnitTypeText);
         writeTextFile(dir / "SPREAD" / "WEAPON.TXT", kWeaponText);
-        writeTextFile(dir / "SPREAD" / "TERRFX.TXT", kTerrFxText);
+        writeTextFile(dir / "SPREAD" / "TERRFX.TXT", terrFxText);
         writeTextFile(dir / "SPREAD" / "TRANSFX.TXT", kTransFxText);
         writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);
         writeTextFile(dir / "SPREAD" / "SOUNDFX.TXT", kSoundFxText);
@@ -637,6 +655,63 @@ TEST_CASE("rejection follow-up: a limbered artillery unit's ranged attack order 
     // silently landed (this port's WEAPON.TXT/UNITTYPE.TXT fixture would
     // otherwise let it succeed: Range 5 covers the 3-hex gap, both sides have
     // supply, nothing else here would reject it).
+    CHECK_FALSE(s.model().state.units[0].fired);
+    CHECK(s.model().state.units[1].men == 100);
+}
+
+TEST_CASE("rejection follow-up: an attack refused by the NEW Attack MP cost gate (checkAttackMpCost) "
+          "is handled WITHOUT hanging the AI half -- same rejection lane the unlimber-gate test above "
+          "exercises, now for a melee attacker below the terrain's Attack cost [Wave 5 Task T]") {
+    Harness h{kTerrFxTextHighAttackCost};  // Grass Attack==7 at formation 1 (kUnitTypeText's own citation)
+    ScenarioSet set = makeBareMap();
+
+    const int confedHex = 10 * 100 + 10;
+    const auto neighborsOfConfed = hexNeighbors(10, 10);
+    const int unionHex = neighborsOfConfed[0].first * 100 + neighborsOfConfed[0].second;  // adjacent
+
+    std::vector<UnitRecord> units = {
+        makeAiUnit(1001, /*side=*/0, confedHex, /*orgNodeId=*/100),  // index 0: the low-MP attacker
+        makeAiUnit(2001, /*side=*/1, unionHex, /*orgNodeId=*/200),   // index 1: adjacent target
+    };
+    units[0].movePoints = 5;  // < Grass's own Attack==7 -- genuinely unaffordable
+    set.roster = resolveTestRoster(units, {makeCorpsOrg(100, 0), makeCorpsOrg(200, 1)});
+    set.placement = buildPlacement(set.roster.units);
+
+    BattleModel m(set);
+    m.playerSide = 1;
+    m.aiControlled[0] = true;
+    seedSupply(m.state);
+    m.state.units[0].formation = 1;  // already deployed -- isolates the Attack-cost gate from the reform gate
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
+    Deps deps(h.ctx.paths);
+    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
+
+    AiPlan plan;
+    AiOrder atk;
+    atk.unitNum = 0;
+    atk.action = AiAction::kAttack;
+    atk.targetHex = unionHex;
+    atk.groupIndex = 0;
+    plan.orders = {atk};
+    AiOrder term;
+    term.action = AiAction::kTerminator;
+    plan.orders.push_back(term);
+    driver.setPlanForTest(plan);
+
+    const BattleState before = s.model().state;
+    int ticks = 0;
+    CHECK_NOTHROW(ticks = runFullHalfSimulatingHuman(driver, s, h.ctx));
+    // Same "genuine no-hang" bound as the unlimber-gate test above -- the
+    // driver's own fallback chain (tryAdjacentAttack/tryRelocate/devIssueDigIn)
+    // resolves within one tick, never retries the same rejected order.
+    CHECK(ticks < 20);
+    assertStateInvariants(before, s.model().state);
+    // The rejection left the attack itself unresolved -- proving the Attack
+    // MP cost gate actually fired here (this fixture's own MP==5 < Attack==7
+    // would otherwise let a full-cost attack succeed on every other axis:
+    // adjacent, in supply, correct side).
     CHECK_FALSE(s.model().state.units[0].fired);
     CHECK(s.model().state.units[1].men == 100);
 }

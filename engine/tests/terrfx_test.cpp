@@ -15,6 +15,29 @@ static std::string kMini =
     "1\tGrass\t1\t1\tInfantry, Line\t0\t4\t4\t7\t3\t1\t1\t2\t0\t2\t1\t0\t2\t0\t-5\t-5\t-7\t-7\t1\t2\t4\t7\tGrass\tInfantry, Line\r\n"
     "6\tRoad\t1\t0\tInfantry, Column\t0\t1\t3\t0\t3\t0\t1\t0\t-1\t1\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tRoad\tInfantry, Column\r\n";
 
+// Wave 5 Task T's own real-corpus rows for the "Attack" column (col 8 by
+// direct header count -- NOT col 9 "Flee"; the task brief that named col 9
+// was off by one, corrected against the real header above during this
+// task's own read) -- byte-for-byte copied from iso/CWG2DATA/SPREAD/
+// TERRFX.TXT for class 1 (Infantry), both formations, ids 1 (Grass), 2
+// (Swamp), 4 (Trees), 9 (City): Attack at formation 1 is 7/13/3/10
+// respectively, matching this task's own oracle-cited values; Attack is 0
+// at formation 0 across all four (a march-formation unit's Attack cost is
+// read from the formation-1 row AFTER its own transient reform -- rules/
+// combat.h's checkAttackMpCost citation -- never from this row directly).
+static std::string kAttackCol =
+    " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
+    "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
+    "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n"
+    "1\tGrass\t1\t0\t\"Infantry, Column\"\t0\t3\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\t\"Infantry, Column\"\r\n"
+    "1\tGrass\t1\t1\t\"Infantry, Line\"\t0\t4\t4\t7\t3\t1\t1\t2\t0\t2\t1\t0\t2\t0\t-5\t-5\t-7\t-7\t1\t2\t4\t7\tGrass\t\"Infantry, Line\"\r\n"
+    "2\tSwamp\t1\t0\t\"Infantry, Column\"\t0\t5\t5\t0\t4\t0\t1\t0\t-3\t3\t4\t-3\t4\t2\t0\t0\t-6\t-6\t0\t0\t8\t15\tSwamp\t\"Infantry, Column\"\r\n"
+    "2\tSwamp\t1\t1\t\"Infantry, Line\"\t0\t7\t6\t13\t4\t0\t1\t0\t-2\t4\t5\t-2\t3\t1\t0\t0\t-5\t-5\t1\t3\t4\t8\tSwamp\t\"Infantry, Line\"\r\n"
+    "4\tTrees\t1\t0\t\"Infantry, Column\"\t0\t3\t1\t0\t2\t0\t1\t0\t2\t1\t1\t0\t1\t0\t0\t0\t0\t0\t0\t0\t0\t-2\tTrees\t\"Infantry, Column\"\r\n"
+    "4\tTrees\t1\t1\t\"Infantry, Line\"\t0\t4\t1\t3\t2\t1\t1\t3\t2\t1\t1\t0\t1\t0\t0\t0\t0\t0\t0\t1\t0\t-2\tTrees\t\"Infantry, Line\"\r\n"
+    "9\tCity\t1\t0\t\"Infantry, Column\"\t2\t3\t5\t0\t3\t0\t1\t0\t2\t1\t0\t0\t4\t1\t0\t0\t-10\t-10\t0\t0\t9\t16\tCity\t\"Infantry, Column\"\r\n"
+    "9\tCity\t1\t1\t\"Infantry, Line\"\t0\t8\t6\t10\t3\t0\t1\t0\t4\t3\t1\t0\t3\t0\t0\t0\t-9\t-9\t1\t2\t5\t9\tCity\t\"Infantry, Line\"\r\n";
+
 TEST_CASE("parseTerrFx reads id/class/formation/move despite the leading-space ID header") {
     const TerrFxTable t =
         parseTerrFx(reinterpret_cast<const uint8_t*>(kMini.data()), kMini.size(), "TERRFX.TXT");
@@ -76,6 +99,27 @@ TEST_CASE("parseTerrFx reads O-digin/H-digin/O-Rest/H-Rest -- Task 15's rest/dig
     CHECK(t.rows[1].digInRecover8 == -5);
     CHECK(t.rows[1].restRecover7 == -7);
     CHECK(t.rows[1].restRecover8 == -7);
+}
+
+TEST_CASE("parseTerrFx reads the Attack column [RE TERRFX.TXT \"Attack\", Wave 5 Task T]: real-corpus "
+          "Grass/Swamp/Trees/City values at both formations, class 1 (Infantry)") {
+    const TerrFxTable t =
+        parseTerrFx(reinterpret_cast<const uint8_t*>(kAttackCol.data()), kAttackCol.size(), "TERRFX.TXT");
+    REQUIRE(t.rows.size() == 8);
+    // formation 0 (march/column): Attack is 0 across the board -- the raw
+    // row's own value, never read directly for a march-formation attacker
+    // (checkAttackMpCost reads the CURRENT formation post-reform instead).
+    CHECK(t.find(1, 1, 0)->attack == 0);   // Grass
+    CHECK(t.find(2, 1, 0)->attack == 0);   // Swamp
+    CHECK(t.find(4, 1, 0)->attack == 0);   // Trees
+    CHECK(t.find(9, 1, 0)->attack == 0);   // City
+    // formation 1 (line/deployed) -- the row every melee attack cost check
+    // actually reads (after a march-formation attacker's own transient
+    // reform, or directly for an already-deployed one).
+    CHECK(t.find(1, 1, 1)->attack == 7);    // Grass
+    CHECK(t.find(2, 1, 1)->attack == 13);   // Swamp
+    CHECK(t.find(4, 1, 1)->attack == 3);    // Trees
+    CHECK(t.find(9, 1, 1)->attack == 10);   // City
 }
 
 TEST_CASE("TerrFxTable::find resolves the (id,class,formation) triple, misses cleanly") {

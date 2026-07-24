@@ -423,6 +423,14 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
         // (march), not 1 -- this override stays a deliberate test-fixture
         // choice, not a claim about the scenario's own authored data.
         st.units[size_t(radford)].formation = 1;
+        // Same isolation rationale, extended to the Attack MP cost gate
+        // (Wave 5 Task T, newly ported this pass): the real TERRFX.TXT
+        // Attack cost at 7030 for Radford's class/formation may exceed the
+        // ~6 MP left over from the marquee move's own known-inflated spend
+        // (this block's own citation above) -- topped up here so this block
+        // keeps testing the attack MATH/invariants, not attack affordability
+        // (combat_test.cpp's checkAttackMpCost tests cover that directly).
+        st.units[size_t(radford)].mp = 30;
         const int supplyBefore = st.units[size_t(radford)].supply;
         const BattleState beforeAtk = st;
         const AttackResult r =

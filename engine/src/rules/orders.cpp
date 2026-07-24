@@ -330,15 +330,22 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTa
     const TerrainEffectSum cost =
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::form);
     if (!cost.resolved) return {false, "Cannot change formation here"};
-    const int mpCost = cost.total > 0 ? cost.total : 0;
-    if (mpCost > unit.mp) return {false, "Not enough movement points"};
+    // Sentinel: a resolved Form total < 1 (0 = "no formation change defined
+    // here" per state_ApplyFormationChange's own `iVar2==0` refuse,
+    // 0045dc00:33; negative -- e.g. River's -50 -- per FUN_00491760:67's own
+    // `if (Form < 1) iVar6 = -1` forced-refuse, Wave 5 Task T pin) is a HARD
+    // block, NOT a free toggle. The port previously clamped a non-positive
+    // total to a 0 (free) cost here -- wrong on both readings above; fixed
+    // this pass.
+    if (cost.total < 1) return {false, "Cannot change formation here"};
+    if (cost.total > unit.mp) return {false, "Not enough movement points"};
 
     UndoEntry entry;
     entry.unitIdx = unitIdx;
     entry.before = unit;  // snapshot BEFORE any mutation -- restores formation, mp, AND dugIn on undo
 
     unit.formation = unit.formation == 0 ? 1 : 0;
-    unit.mp -= mpCost;
+    unit.mp -= cost.total;
     // A formation change clears dug-in (Stage 6 playtest pass 5 item 4):
     // state_ApplyFormationChange (0045dc00:90) writes `dugInFlags = 0` on the
     // reforming unit -- re-forming breaks entrenchment. Captured in `entry.before`

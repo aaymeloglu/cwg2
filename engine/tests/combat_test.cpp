@@ -15,6 +15,7 @@
 #include "rules/battle_state.h"
 #include "rules/combat.h"
 #include "rules/movement.h"  // hexNeighbors -- the hexDistance/hexNeighbors consistency [INV] below
+#include "rules/orders.h"  // prepareAttackFormation -- Wave 5 Task T's own attack-cost tests drive it directly
 #include "rules/rng.h"
 #include "rules_test_util.h"
 
@@ -355,6 +356,245 @@ TEST_CASE("resolveAttack: the unlimber gate's own rejection propagates AttackRes
                                        // untouched" contract (combat.h's citation)
     CHECK_FALSE(st.units[0].fired);
     CHECK(st.units[1].men == 100);
+}
+
+// ---------------------------------------------------------------------------
+// Wave 5 Task T: the Attack MP cost gate (checkAttackMpCost), completely
+// unported before this task. TERRFX.TXT's "Attack" column (own real-corpus
+// values, byte-copied from iso/CWG2DATA/SPREAD/TERRFX.TXT, SAME source
+// terrfx_test.cpp's own kAttackCol fixture uses): class 1 (Infantry), both
+// formations, ids 1 (Grass), 2 (Swamp), 4 (Trees), 9 (City), 13 (River).
+// A uniform map (every hex the SAME terrain) puts the attacker and target on
+// the SAME terrain, so ONE TerrFx table serves both the attacker's own
+// reform cost (Form, read at the attacker's own hex) and the target's own
+// attack cost (Attack, read at the TARGET hex) -- this task's own worked
+// numbers (Swamp Form0=5+Attack1=13=18, City Form0=5+Attack1=10=15, Grass
+// Form0=3+Attack1=7=10, Trees Form0=1+Attack1=3=4) all assume this shared-
+// terrain setup [RE FUN_00491760, FUN_00490430:55-57].
+// ---------------------------------------------------------------------------
+namespace {
+SpreadTable makeAttackCostUnitTypes() {
+    SpreadTable t;
+    t.header = {"ID", "MP", "class", "Stack", "Form Change"};
+    t.rows = {{"9001", "18", "1", "1", "1"}};  // Infantry, can reform
+    return t;
+}
+
+SpreadTable makeAttackCostWeapons() {
+    SpreadTable t;
+    t.header = {"ID", "Range", "Power", "Full Supply", "Supply Cost"};
+    t.rows = {{"501", "0", "50", "8", "5"}, {"505", "5", "50", "8", "5"}};  // 501 melee, 505 ranged
+    return t;
+}
+
+TileInfoTable makeAttackCostTileInfo() {
+    static const std::string kTsv =
+        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+        "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
+        "2\t2\tSwamp\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
+        "3\t4\tTrees\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
+        "4\t8\tCity\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
+        "5\t16\tRiver\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+    return parseTileInfo(reinterpret_cast<const uint8_t*>(kTsv.data()), kTsv.size(), "TILEINFO.TXT");
+}
+
+TransFxTable makeAttackCostTransFx() {
+    static const std::string kTsv =
+        "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n"
+        "1\t1\t0\t0\tGrass\t\t\r\n"
+        "2\t2\t0\t0\tSwamp\t\t\r\n"
+        "4\t4\t0\t0\tTrees\t\t\r\n"
+        "8\t9\t0\t0\tCity\t\t\r\n"
+        "16\t13\t0\t0\tRiver\t\t\r\n";
+    return parseTransFx(reinterpret_cast<const uint8_t*>(kTsv.data()), kTsv.size(), "TRANSFX.TXT");
+}
+
+// Byte-for-byte real TERRFX.TXT rows, class 1, both formations -- the SAME
+// corpus source as terrfx_test.cpp's own kAttackCol fixture.
+TerrFxTable makeAttackCostTerrFx() {
+    static const std::string kTsv =
+        " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
+        "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
+        "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n"
+        "1\tGrass\t1\t0\t\"Infantry, Column\"\t0\t3\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\t\"Infantry, Column\"\r\n"
+        "1\tGrass\t1\t1\t\"Infantry, Line\"\t0\t4\t4\t7\t3\t1\t1\t2\t0\t2\t1\t0\t2\t0\t-5\t-5\t-7\t-7\t1\t2\t4\t7\tGrass\t\"Infantry, Line\"\r\n"
+        "2\tSwamp\t1\t0\t\"Infantry, Column\"\t0\t5\t5\t0\t4\t0\t1\t0\t-3\t3\t4\t-3\t4\t2\t0\t0\t-6\t-6\t0\t0\t8\t15\tSwamp\t\"Infantry, Column\"\r\n"
+        "2\tSwamp\t1\t1\t\"Infantry, Line\"\t0\t7\t6\t13\t4\t0\t1\t0\t-2\t4\t5\t-2\t3\t1\t0\t0\t-5\t-5\t1\t3\t4\t8\tSwamp\t\"Infantry, Line\"\r\n"
+        "4\tTrees\t1\t0\t\"Infantry, Column\"\t0\t3\t1\t0\t2\t0\t1\t0\t2\t1\t1\t0\t1\t0\t0\t0\t0\t0\t0\t0\t0\t-2\tTrees\t\"Infantry, Column\"\r\n"
+        "4\tTrees\t1\t1\t\"Infantry, Line\"\t0\t4\t1\t3\t2\t1\t1\t3\t2\t1\t1\t0\t1\t0\t0\t0\t0\t0\t0\t1\t0\t-2\tTrees\t\"Infantry, Line\"\r\n"
+        "9\tCity\t1\t0\t\"Infantry, Column\"\t2\t3\t5\t0\t3\t0\t1\t0\t2\t1\t0\t0\t4\t1\t0\t0\t-10\t-10\t0\t0\t9\t16\tCity\t\"Infantry, Column\"\r\n"
+        "9\tCity\t1\t1\t\"Infantry, Line\"\t0\t8\t6\t10\t3\t0\t1\t0\t4\t3\t1\t0\t3\t0\t0\t0\t-9\t-9\t1\t2\t5\t9\tCity\t\"Infantry, Line\"\r\n"
+        "13\tRiver\t1\t0\t\"Infantry, Column\"\t0\t-50\t-50\t0\t-50\t0\t0\t0\t-2\t3\t2\t-3\t2\t0\t0\t0\t2\t2\t0\t0\t2\t4\tRiver\t\"Infantry, Column\"\r\n"
+        "13\tRiver\t1\t1\t\"Infantry, Line\"\t0\t-50\t-50\t3\t-50\t0\t0\t0\t-2\t4\t2\t-2\t2\t0\t2\t2\t2\t2\t0\t0\t2\t4\tRiver\t\"Infantry, Line\"\r\n";
+    return parseTerrFx(reinterpret_cast<const uint8_t*>(kTsv.data()), kTsv.size(), "TERRFX.TXT");
+}
+
+// A uniform map of one terrain type -- the attacker/defender share a
+// terrain, matching this task's own "combined Form+Attack" worked numbers
+// (see this block's own header). Hex ids follow combat_test.cpp's own
+// established "same column, consecutive rows are adjacent" convention.
+ScenarioMap makeAttackCostMap(int tileId) {
+    ScenarioMap map;
+    map.info.xsize = 3;
+    map.info.ysize = 3;
+    map.hexes.assign(9, MapHex{});
+    for (int c = 0; c < 3; ++c)
+        for (int r = 0; r < 3; ++r) {
+            MapHex hex;
+            hex.hexId = c * 100 + r;
+            hex.tileId = tileId;
+            hex.list3 = {99999, 99999, 99999, 99999};
+            map.hexes[size_t(c) * 3 + size_t(r)] = hex;
+        }
+    return map;
+}
+}  // namespace
+
+TEST_CASE("checkAttackMpCost [RE FUN_00491760/FUN_00490430]: a march-formation infantry with 13 MP "
+          "reforms then attacks -- affordable on Grass/Trees, refused on Swamp/City -- pre-fix-fail "
+          "(the attack term was completely unported before this task)") {
+    const SpreadTable unitTypes = makeAttackCostUnitTypes();
+    const SpreadTable weapons = makeAttackCostWeapons();
+    const TileInfoTable tileInfo = makeAttackCostTileInfo();
+    const TerrFxTable terrFx = makeAttackCostTerrFx();
+    const TransFxTable transFx = makeAttackCostTransFx();
+
+    // tileId -> {name, expected ok}. Combined cost = Form(formation 0, the
+    // attacker's own hex) + Attack(formation 1, the target hex, read AFTER
+    // prepareAttackFormation's own reform settles formation to 1): Grass
+    // 3+7=10<=13 ok; Trees 1+3=4<=13 ok; Swamp 5+13=18>13 refused; City
+    // 5+10=15>13 refused.
+    const std::vector<std::tuple<int, const char*, bool>> cases = {
+        {1, "Grass", true}, {3, "Trees", true}, {2, "Swamp", false}, {4, "City", false}};
+    for (const auto& [tileId, name, expectOk] : cases) {
+        CAPTURE(name);
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, /*hex*/0, 0, 9001, /*movePoints=*/13, /*men=*/100, /*origMen=*/100),
+             makeUnit(2000, 1, /*hex*/1, 0, 9001, /*movePoints=*/13, /*men=*/100, /*origMen=*/100)},
+            unitTypes, weapons);
+        for (auto& u : set.roster.units) u.weaponId = 501;  // melee
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].supply = 8;
+        const ScenarioMap map = makeAttackCostMap(tileId);
+
+        REQUIRE(prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
+        const OrderResult r = checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, map, tileInfo, terrFx, transFx);
+        CHECK(r.ok == expectOk);
+        if (!expectOk) CHECK(r.reason == "Sir, there is no chance of attacking that enemy at this range.");
+    }
+}
+
+TEST_CASE("checkAttackMpCost: a DEPLOYED (formation 1) infantry with 6 MP on Grass is refused -- "
+          "Attack=7 exceeds 6 even with no reform to pay -- pre-fix-fail") {
+    const SpreadTable unitTypes = makeAttackCostUnitTypes();
+    const SpreadTable weapons = makeAttackCostWeapons();
+    const TileInfoTable tileInfo = makeAttackCostTileInfo();
+    const TerrFxTable terrFx = makeAttackCostTerrFx();
+    const TransFxTable transFx = makeAttackCostTransFx();
+    const ScenarioMap map = makeAttackCostMap(/*Grass=*/1);
+
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hex*/0, 0, 9001, /*movePoints=*/6, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, /*hex*/1, 0, 9001, /*movePoints=*/6, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[0].formation = 1;  // already deployed -- no reform to pay
+
+    REQUIRE(prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
+    CHECK(st.units[0].mp == 6);  // untouched -- no reform happened
+    const OrderResult r = checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, map, tileInfo, terrFx, transFx);
+    CHECK_FALSE(r.ok);
+
+    // A unit with MP right AT the Attack cost (7) is allowed -- the boundary
+    // is inclusive (`cost.total > attacker.mp`, not `>=`).
+    st.units[0].mp = 7;
+    CHECK(checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, map, tileInfo, terrFx, transFx).ok);
+}
+
+TEST_CASE("applyFormationToggle/prepareAttackFormation: River's real Form=-50 sentinel HARD-BLOCKS "
+          "a march-formation attacker's reform regardless of MP; a DEPLOYED attacker on the SAME "
+          "River hex is governed only by the Attack cost (River Attack==3, formation 1) [RE "
+          "FUN_00491760:67, Wave 5 Task T]") {
+    const SpreadTable unitTypes = makeAttackCostUnitTypes();
+    const SpreadTable weapons = makeAttackCostWeapons();
+    const TileInfoTable tileInfo = makeAttackCostTileInfo();
+    const TerrFxTable terrFx = makeAttackCostTerrFx();
+    const TransFxTable transFx = makeAttackCostTransFx();
+    const ScenarioMap map = makeAttackCostMap(/*River=*/5);
+
+    // March-formation (0) attacker with abundant MP: reform is HARD-BLOCKED
+    // by River's Form=-50 sentinel, not merely unaffordable -- surfaces as
+    // the ordinary "no chance of attacking" rejection.
+    {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, /*hex*/0, 0, 9001, /*movePoints=*/18, /*men=*/100, /*origMen=*/100),
+             makeUnit(2000, 1, /*hex*/1, 0, 9001, /*movePoints=*/18, /*men=*/100, /*origMen=*/100)},
+            unitTypes, weapons);
+        for (auto& u : set.roster.units) u.weaponId = 501;
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].supply = 8;
+        REQUIRE(st.units[0].formation == 0);
+
+        const OrderResult r = prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx);
+        CHECK_FALSE(r.ok);
+        CHECK(st.units[0].formation == 0);  // no partial reform
+        CHECK(st.units[0].mp == 18);         // nothing charged
+    }
+    // Already-deployed (formation 1) attacker on the SAME River hex: no
+    // reform needed (prepareAttackFormation is a no-op), so only the Attack
+    // cost (3) governs -- affordable with 3 MP, refused with 2.
+    {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, /*hex*/0, 0, 9001, /*movePoints=*/3, /*men=*/100, /*origMen=*/100),
+             makeUnit(2000, 1, /*hex*/1, 0, 9001, /*movePoints=*/3, /*men=*/100, /*origMen=*/100)},
+            unitTypes, weapons);
+        for (auto& u : set.roster.units) u.weaponId = 501;
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].supply = 8;
+        st.units[0].formation = 1;
+
+        REQUIRE(prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
+        CHECK(checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, map, tileInfo, terrFx, transFx).ok);
+
+        st.units[0].mp = 2;
+        CHECK_FALSE(checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, map, tileInfo, terrFx, transFx).ok);
+    }
+}
+
+TEST_CASE("checkAttackMpCost: a RANGED (Range>1) attacker below the Attack cost is refused, at/above "
+          "is allowed -- same gate, no reform term (prepareAttackFormation exempts Range>1) [RE "
+          "FUN_00490430:55-57, Wave 5 Task T] -- pre-fix-fail") {
+    const SpreadTable unitTypes = makeAttackCostUnitTypes();
+    const SpreadTable weapons = makeAttackCostWeapons();  // 505: Range 5
+    const TileInfoTable tileInfo = makeAttackCostTileInfo();
+    const TerrFxTable terrFx = makeAttackCostTerrFx();
+    const TransFxTable transFx = makeAttackCostTransFx();
+    const ScenarioMap map = makeAttackCostMap(/*Grass=*/1);
+
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hex*/0, 0, 9001, /*movePoints=*/6, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, /*hex*/1, 0, 9001, /*movePoints=*/6, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 505;  // Range 5 -- exempt from reform
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[0].formation = 1;  // deployed (the unlimber gate requires this for a real Range>1 attacker)
+
+    REQUIRE(prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
+    CHECK(st.units[0].mp == 6);  // ranged attackers never reform -- untouched
+
+    // Grass Attack (formation 1) == 7.
+    CHECK_FALSE(checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, map, tileInfo, terrFx, transFx).ok);
+    st.units[0].mp = 7;
+    CHECK(checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, map, tileInfo, terrFx, transFx).ok);
 }
 
 TEST_CASE("attackFirePowerTotal: hand-computed vector, raw-PE-verified constants") {
