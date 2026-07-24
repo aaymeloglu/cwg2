@@ -101,6 +101,11 @@ SpreadTable blankUnitTypesTable() {
 // Type 5: ordinary (class 3), Gfx id# 4 (for the stacked-hex test's second
 // unit — any distinct Gfx id# works there since night==false already forces
 // the figure branch regardless of class).
+// Type 6 (Wave 5 Task G): a SECOND unit type sharing type 2's class (2), tier
+// art enabled, DIFFERENT Gfx id# (1, sheet 0 still since fileIndex=1/4=0) --
+// proves classStrengthThreshold() groups by the "class" column across
+// distinct unit TYPES, not by unitTypeId (map_renderer.cpp's own citation on
+// why this must be class-wide, not per-type).
 SpreadTable miniUnitTypes() {
     static const std::string text =
         "ID\tGfx id#\tclass\tStack\t3Sizes?\r\n"
@@ -108,7 +113,8 @@ SpreadTable miniUnitTypes() {
         "2\t0\t2\t0\t1\r\n"
         "3\t5\t11\t0\t0\r\n"
         "4\t11\t1\t0\t0\r\n"
-        "5\t4\t3\t0\t0\r\n";
+        "5\t4\t3\t0\t0\r\n"
+        "6\t1\t2\t0\t1\r\n";
     return parseSpreadTable(reinterpret_cast<const uint8_t*>(text.data()), text.size(), "UNITTYPE.TXT");
 }
 
@@ -659,13 +665,20 @@ TEST_CASE("renderUnits: strength-tier figure cell rises WITH strength (full-stre
     TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
     ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
 
-    // Same type (2), same origMen; only current men differs. As men falls the
-    // drawn tier must be MONOTONICALLY NON-INCREASING (fewer figures), never
-    // more — the inversion this test guards against.
+    // Wave 5 Task G: values RE-DERIVED for the class-wide denominator fix
+    // (map_renderer.cpp's classStrengthThreshold citation) — the polarity
+    // direction this test guards is unchanged, only the numbers that produce
+    // each tier. All three units share type 2 (one class), processed in this
+    // roster-file order: unit1 (men=90) sets the class threshold to
+    // round(90*0.8)=72 (the largest men seen, so later units don't raise it
+    // further); oneThird=72/3=24, twoThird=48. unit1: 90>48 -> tier2. unit2
+    // (men=40): 24<40<=48 (and 40!=48) -> tier1. unit3 (men=10): 10<=24 ->
+    // tier0. origMen no longer feeds strengthTier at all (kept ==men here,
+    // cosmetic only).
     ScenarioSet set = makeRosterSet({
-        makeUnit(1, /*side=*/0, 1, 0, /*unitTypeId=*/2, /*men=*/90, /*origMen=*/90),  // full  -> tier 2
-        makeUnit(2, /*side=*/0, 1, 1, /*unitTypeId=*/2, /*men=*/50, /*origMen=*/90),  // ~55%  -> tier 1
-        makeUnit(3, /*side=*/0, 1, 2, /*unitTypeId=*/2, /*men=*/10, /*origMen=*/90),  // ~11%  -> tier 0
+        makeUnit(1, /*side=*/0, 1, 0, /*unitTypeId=*/2, /*men=*/90, /*origMen=*/90),  // -> tier 2
+        makeUnit(2, /*side=*/0, 1, 1, /*unitTypeId=*/2, /*men=*/40, /*origMen=*/40),  // -> tier 1
+        makeUnit(3, /*side=*/0, 1, 2, /*unitTypeId=*/2, /*men=*/10, /*origMen=*/10),  // -> tier 0
     });
     BattleModel model{std::move(set)};
     model.night = false;  // force the figure branch regardless of selection
@@ -978,12 +991,21 @@ TEST_CASE("renderUnits: strength tier — a depleted unit picks the tier-0 (fewe
     TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
     ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
 
-    // men=20, origMen=90: men*3=60 <= origMen(90) -> tier0 (<=1/3 strength ->
-    // FEWEST figures; Item 5 corrected polarity — the original maps LOW
-    // strength to tier 0, not tier 2, see map_renderer.cpp strengthTier()).
-    // The real DAT_005073e0 threshold table wasn't recovered; this is a
-    // documented men/origMen-ratio proxy with the pinned men->tier direction.
-    ScenarioSet set = makeRosterSet({makeUnit(1, 0, 1, 1, /*unitTypeId=*/2, /*men=*/20, /*origMen=*/90)});
+    // Wave 5 Task G: re-derived for the class-wide denominator fix
+    // (map_renderer.cpp's classStrengthThreshold citation). The tier is
+    // relative to the whole CLASS's threshold, not this unit's own origMen
+    // -- so a second, much larger same-class (type 2) sibling is needed to
+    // give the class a real ceiling to be depleted RELATIVE TO; without one,
+    // a lone unit's own men always sets its own class's threshold and lands
+    // at tier 2 regardless of size (the "single-unit class" continuity guard
+    // this file's own dedicated test below covers). Sibling men=200 sets the
+    // class threshold to round(200*0.8)=160 (oneThird=53, twoThird=106); the
+    // unit under test (men=20) is well under oneThird -> tier0. Placed off
+    // at hex(2,2), far from the checked hex and never itself pixel-checked.
+    ScenarioSet set = makeRosterSet({
+        makeUnit(1, 0, 1, 1, /*unitTypeId=*/2, /*men=*/20, /*origMen=*/90),
+        makeUnit(2, 0, 2, 2, /*unitTypeId=*/2, /*men=*/200, /*origMen=*/200),
+    });
     BattleModel model{std::move(set)};
     model.night = false;
 
@@ -997,6 +1019,131 @@ TEST_CASE("renderUnits: strength tier — a depleted unit picks the tier-0 (fewe
 
     const ScreenXY pos = hexToScreen(cam, 1, 1);
     REQUIRE(fb.pixel(pos.x, pos.y) == 33);
+}
+
+TEST_CASE("renderUnits: strength-tier class threshold is computed across unit TYPES sharing a class, "
+         "not per-type") {
+    // Wave 5 Task G item (a): classStrengthThreshold() must group by
+    // UNITTYPE.TXT's "class" column (record +0x2c), not by unitTypeId --
+    // miniUnitTypes()'s type 6 shares type 2's class (2) but is a DIFFERENT
+    // type. A small type-2 unit (men=30) sharing its class with a much
+    // bigger type-6 sibling (men=90) must be judged against the SIBLING's
+    // threshold: round(90*0.8)=72, oneThird=24, twoThird=48; 24<30<=48 ->
+    // tier1. A wrongly type-scoped implementation would instead see the
+    // small unit as the max of ITS OWN type (30), giving threshold
+    // round(30*0.8)=24, oneThird=8, twoThird=16, and 30>16 -> tier2 --
+    // distinguishable from tier1 by the sprite cell actually drawn.
+    std::vector<IndexedImage> sheets;
+    for (int i = 0; i < 8; ++i) sheets.push_back(blankSheet(640, 480));
+    sheets[0].pixels[0 * 640 + 0] = 11;    // tier0 cell, local(0,0)
+    sheets[0].pixels[0 * 640 + 70] = 12;   // tier1 cell
+    sheets[0].pixels[0 * 640 + 140] = 13;  // tier2 cell
+    UnitSpriteSet sprites = UnitSpriteSet::forTest(std::move(sheets));
+    MapBitsSet mapBits = blankMapBits();
+    UnitChromeSet chrome = blankChrome();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    // type2 unit (checked) at hex(1,1); type6 sibling (bigger, same class,
+    // never itself checked) at hex(2,2).
+    ScenarioSet set = makeRosterSet({
+        makeUnit(1, 0, 1, 1, /*unitTypeId=*/2, /*men=*/30, /*origMen=*/30),
+        makeUnit(2, 0, 2, 2, /*unitTypeId=*/6, /*men=*/90, /*origMen=*/90),
+    });
+    BattleModel model{std::move(set)};
+    model.night = false;
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY pos = hexToScreen(cam, 1, 1);
+    REQUIRE(fb.pixel(pos.x, pos.y) == 12);  // tier1, judged against the CLASS's threshold
+}
+
+TEST_CASE("renderUnits: strength tier — an undamaged unit well below its class's max is NOT tier 2 "
+         "(the muzzle-flash regression)") {
+    // Wave 5 Task G item (c), THE reported defect: the port drew the
+    // muzzle-flash sprite (tier 2's deployed-pose cell) for a small,
+    // UNDAMAGED artillery unit next to a much bigger sibling of the same
+    // class, because the old code compared `men` against 1/3 and 2/3 of the
+    // SAME unit's own `origMen` -- for ANY undamaged unit (men==origMen>0),
+    // `men*3 <= origMen*2` reduces to `3 <= 2`, always false, so the old code
+    // ALWAYS returned tier2, no matter how small that unit is next to its
+    // class. Pre-fix-fail: `strengthTier(sizesGate, /*men=*/30, /*origMen=*/30)`
+    // returns 2 under the old signature. Fixed: the sibling (men=200) sets
+    // the class threshold to round(200*0.8)=160 (oneThird=53, twoThird=106);
+    // the undamaged unit under test (men=origMen=30) is well under oneThird
+    // -> tier0.
+    std::vector<IndexedImage> sheets;
+    for (int i = 0; i < 8; ++i) sheets.push_back(blankSheet(640, 480));
+    sheets[0].pixels[0 * 640 + 0] = 11;    // tier0 cell, local(0,0)
+    sheets[0].pixels[0 * 640 + 140] = 13;  // tier2 cell -- the muzzle-flash regression's own cell
+    UnitSpriteSet sprites = UnitSpriteSet::forTest(std::move(sheets));
+    MapBitsSet mapBits = blankMapBits();
+    UnitChromeSet chrome = blankChrome();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    ScenarioSet set = makeRosterSet({
+        makeUnit(1, 0, 1, 1, /*unitTypeId=*/2, /*men=*/30, /*origMen=*/30),   // undamaged, checked
+        makeUnit(2, 0, 2, 2, /*unitTypeId=*/2, /*men=*/200, /*origMen=*/200),  // bigger sibling, same class
+    });
+    BattleModel model{std::move(set)};
+    model.night = false;
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY pos = hexToScreen(cam, 1, 1);
+    REQUIRE(fb.pixel(pos.x, pos.y) == 11);  // tier0, NOT the tier2 muzzle-flash cell (== 13)
+}
+
+TEST_CASE("renderUnits: strength tier — a single-unit class always draws full strength (continuity guard)") {
+    // Wave 5 Task G item (d): when a unit is the ONLY member of its class in
+    // the scenario, its own men value IS the class max -- classStrengthThreshold
+    // sets threshold=round(men*0.8), and for any men>0 that's always
+    // comfortably above 2/3 of ITSELF (round(x*0.8) < x, and dividing by 3
+    // then doubling shrinks it further), so a lone, fully healthy unit must
+    // still draw tier2 -- this is NOT a special case in the implementation,
+    // just a consequence of the general formula, guarded here so a future
+    // change can't silently break the common "only one artillery unit in
+    // this scenario" case.
+    std::vector<IndexedImage> sheets;
+    for (int i = 0; i < 8; ++i) sheets.push_back(blankSheet(640, 480));
+    sheets[0].pixels[0 * 640 + 140] = 13;  // tier2 cell, local(0,0)
+    UnitSpriteSet sprites = UnitSpriteSet::forTest(std::move(sheets));
+    MapBitsSet mapBits = blankMapBits();
+    UnitChromeSet chrome = blankChrome();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    ScenarioSet set = makeRosterSet({makeUnit(1, 0, 1, 1, /*unitTypeId=*/2, /*men=*/50, /*origMen=*/50)});
+    BattleModel model{std::move(set)};
+    model.night = false;
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY pos = hexToScreen(cam, 1, 1);
+    REQUIRE(fb.pixel(pos.x, pos.y) == 13);
 }
 
 TEST_CASE("renderUnits: class 0xb/0xc (naval) forces the figure even at night, regardless of Gfx id#") {

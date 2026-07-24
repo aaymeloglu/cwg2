@@ -166,9 +166,11 @@ private:
     // map_renderer.cpp for the citations behind each step. `occCount`/
     // `state` are the hex-level values renderUnits already computed (every
     // occupant of the same hex shares them); `pos` is the hex's own screen
-    // origin every layer draws at unmodified.
+    // origin every layer draws at unmodified. `classThresholds` (Wave 5 Task
+    // G) is renderUnits' own once-per-frame classStrengthThreshold() result,
+    // threaded through rather than recomputed per occupant.
     void drawOccupant(IndexedFramebuffer& fb, const BattleModel& model, int unitIdx, int occCount,
-                      int state, ScreenXY pos) const;
+                      int state, ScreenXY pos, const std::unordered_map<int, int>& classThresholds) const;
 
     const TileSet* tiles_;
     const ModifierCells* mods_;
