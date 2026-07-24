@@ -14,6 +14,7 @@
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "rules/movement.h"  // hexNeighbors -- the hexDistance/hexNeighbors consistency [INV] below
 #include "rules/rng.h"
 #include "rules_test_util.h"
 
@@ -27,6 +28,79 @@ using namespace cwg2::rules_test;  // makeSet/makeUnit + the shared synthetic fi
 // 9002/9003 and weapons 501/502, so the extra rows are inert. The bespoke
 // artillery table the C3 test builds inline (below) is unchanged -- it exercises a
 // different Range/Power/Indirect? combination than the shared table carries.
+
+// ---------------------------------------------------------------------------
+// Wave 5 Task D: hexDistance's own permanent invariant/regression coverage.
+// The prior "diamond" formula (`max(|dc|, |dr| + |dc|/2)`) silently read 1
+// hex LESS than the true axial/cube distance on ~33% of anti-diagonal
+// deltas -- a class of bug a plain hand-picked example test can't reliably
+// catch (it only fails on the specific deltas where the two formulas
+// diverge). These three tests are the mutation guard that class of bug
+// lacked: an exhaustive neighbor-consistency sweep (not sampled), symmetry/
+// triangle-inequality spot checks, and the investigator's own worked
+// example table.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("hexDistance [INV]: hexDistance(a,b)==1 exactly when b is a REAL hexNeighbors(a) member, "
+          "over every hex pair in a bounded region spanning both column parities -- the mutation "
+          "guard the old \"diamond\" formula lacked [RE FUN_00434080/00434190/00434150, Wave 5 Task D]") {
+    constexpr int kCols = 10, kRows = 10;  // both parities, several rings, still fast (10,000 pairs)
+    for (int col = 0; col < kCols; ++col) {
+        for (int row = 0; row < kRows; ++row) {
+            const int fromHex = col * 100 + row;
+            const auto neighbors = hexNeighbors(col, row);
+            for (int nc = 0; nc < kCols; ++nc) {
+                for (int nr = 0; nr < kRows; ++nr) {
+                    const int toHex = nc * 100 + nr;
+                    if (toHex == fromHex) {
+                        CHECK(hexDistance(fromHex, toHex) == 0);
+                        continue;
+                    }
+                    const bool isRealNeighbor =
+                        std::find(neighbors.begin(), neighbors.end(), std::pair{nc, nr}) != neighbors.end();
+                    const int d = hexDistance(fromHex, toHex);
+                    if (isRealNeighbor) {
+                        CHECK(d == 1);  // every real neighbor reads adjacency
+                    } else {
+                        CHECK(d != 1);  // no false adjacency (the class of bug this fix closes) either
+                    }
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("hexDistance [INV]: symmetric, and satisfies the triangle inequality, over a handful of "
+          "non-trivial triples spanning both column parities [Wave 5 Task D]") {
+    const std::vector<std::array<int, 3>> triples = {
+        {101, 302, 506}, {0, 205, 410}, {707, 103, 900}, {55, 63, 78}, {63 * 100 + 36, 70 * 100 + 40, 0}};
+    for (const auto& t : triples) {
+        const int a = t[0], b = t[1], c = t[2];
+        CAPTURE(a, b, c);
+        CHECK(hexDistance(a, b) == hexDistance(b, a));
+        CHECK(hexDistance(b, c) == hexDistance(c, b));
+        CHECK(hexDistance(a, c) == hexDistance(c, a));
+        CHECK(hexDistance(a, c) <= hexDistance(a, b) + hexDistance(b, c));
+    }
+}
+
+TEST_CASE("hexDistance [RE FUN_00434080/00434190/00434150]: from (63,36), eight real-board targets "
+          "are all TRUE distance 8, NOT the old formula's 7 -- the investigator's own worked example "
+          "[Wave 5 Task D]") {
+    const int from = 63 * 100 + 36;
+    const std::vector<int> targets = {56 * 100 + 40, 58 * 100 + 41, 60 * 100 + 42, 62 * 100 + 43,
+                                      64 * 100 + 43, 66 * 100 + 42, 68 * 100 + 41, 70 * 100 + 40};
+    for (const int to : targets) {
+        CAPTURE(to);
+        CHECK(hexDistance(from, to) == 8);
+        // Mutation tooth, made explicit: the OLD "diamond" formula
+        // (`max(|dc|, |dr| + |dc|/2)`) reads 7 on every one of these eight
+        // pairs -- never 8. Restoring it would flip every CHECK above.
+        const int dc = std::abs(to / 100 - from / 100);
+        const int dr = std::abs(to % 100 - from % 100);
+        CHECK(std::max(dc, dr + dc / 2) == 7);
+    }
+}
 
 TEST_CASE("withinWeaponReach: Range<=1 (melee AND short/medium) is exact adjacency; Range>1 "
           "(long-range/artillery) is a hex-distance <= Range bound, no slack -- and Range<=1 holds "
@@ -1227,14 +1301,19 @@ TEST_CASE("findRetreatHex: retreats to a hex FARTHER from the attacker, not the 
     //   idx0=201, (col+1,row) idx1=302, (col+1,row+1) idx2=303, (col,row+1)
     //   idx3=203, (col-1,row+1) idx4=103, (col-1,row) idx5=102 -- corrected
     //   parity, Stage 7 Task 9).
-    // hexDistance from each non-facing neighbour to the attacker (302):
-    //   201->1, 303->1, 203->1, 103->2, 102->2. 103 and 102 tie for
-    // farthest; hexNeighbors' own index order (stable-sort tiebreak) puts
-    // 103 (idx4) before 102 (idx5), so the AWAY-ordered code returns 103.
-    // The OLD fixed-order code (skip only the facing idx1, then first-empty
-    // in raw index order) would instead return idx0=201 -- distance 1, NOT
-    // farther than the defender's own start. Mutation guard: revert the
-    // away-sort and this returns 201 instead of 103.
+    // hexDistance from each non-facing neighbour to the attacker (302), under
+    // the TRUE axial/cube metric (Wave 5 Task D fix -- RE-DERIVED, the old
+    // "diamond" formula this test originally baked its 103 expectation
+    // against under-counted 203 by one hex, see hexDistance's own citation):
+    //   201->1, 303->1, 203->2, 103->2, 102->2. 203, 103, AND 102 now tie for
+    // farthest (a three-way tie, not the old two-way 103/102 tie);
+    // hexNeighbors' own index order (stable-sort tiebreak, ties keep their
+    // ORIGINAL relative order) puts 203 (idx3) before 103 (idx4) and 102
+    // (idx5), so the AWAY-ordered code returns 203. The OLD fixed-order code
+    // (skip only the facing idx1, then first-empty in raw index order) would
+    // instead return idx0=201 -- distance 1, NOT farther than the defender's
+    // own start. Mutation guard: revert the away-sort and this returns 201
+    // instead of 203.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(4, 4);
@@ -1251,7 +1330,7 @@ TEST_CASE("findRetreatHex: retreats to a hex FARTHER from the attacker, not the 
     const std::optional<int> hex =
         findRetreatHex(st, /*unitIdx=*/0, /*awayFromHex=*/302, unitTypes, map, tileInfo, terrFx, transFx);
     REQUIRE(hex.has_value());
-    CHECK(*hex == 103);  // the away hex (dist 2), NOT the fixed-order-first idx0=201 (dist 1)
+    CHECK(*hex == 203);  // the away hex (dist 2), NOT the fixed-order-first idx0=201 (dist 1)
 }
 
 TEST_CASE("resolveAttack clears the ATTACKER's dug-in state and zeroes its MP "
