@@ -3558,3 +3558,105 @@ MAGNITUDES themselves are not confirmed against the shipped game. Andy's
 Task 15 live oracle session is where that comparison happens; if the
 numbers move when items 1/2/3/6 get resolved, that is progress, not a
 regression.
+
+## Wave 5 Task M (2026-07-23) — the combat-choice modal: "fish in a barrel"
+## (Arm A) / Specialist target picker (Arm B), and a corrected effect table
+
+Two real, player-facing two-button dialogs, both gated on a live-occupancy==2
+target hex (`state.unitsAt`'s LIVE, corpse-evicted count — Wave 5 Task C),
+both answered through the SAME shared global, `DAT_004f9ee8`. Ported as
+`StackTargetChoice`/`StackChoiceModal` (`rules/combat.h`).
+
+**Arm A — the ranged "fish in a barrel" split** [RE `FUN_00490430:139-144`]:
+gated on the attacker's own weapon Range>=2 (the function's own entry asserts
+`Range>2` — `if (iVar2<2) AssertFail("range>2")` — so this whole call site is
+unreachable below Range 2). String `string_2` entry 23 ("General, should we
+target the enemy battery?\nOr blast 'em all, like fish in a barrel?"),
+buttons via `FUN_00483e50(0x69,3,0x276b,...)`.
+
+**Arm B — the Specialist target picker** [RE `combat_DrlCanWeAttack`
+`00491260:91-98`]: gated on the attacker's own UNITTYPE class==3
+(Specialist). String `string_2` entry 24 ("Which unit shall our
+sharpshooters harass, Sir?"), buttons via `FUN_00483e50(0x68,3,0x276a,...)`.
+Feeds the existing Specialist single-defender collapse (`00495ea0:79-89`,
+this file's "Stage 7 Task 9 Wave 2, owner bug #2" section above) — the
+collapse's OLD default (before this task) read `DAT_004f9ee8`'s raw,
+never-set `.data` rest-state byte (0, RVA 0xf9ee8) as if it were the modal's
+own intended default. It coincidentally matched the SWAP-to-artillery
+branch, but that was an artifact of the port never running the modal's own
+side-effect code, not the real default — see the paragraph below.
+
+**Shared flag semantics, both dialogs.** Both call sites write
+`DAT_004f9ee8 = 1` UNCONDITIONALLY first, then conditionally write it back
+to 0 — Arm A: `if (iVar2 != 0x92b) DAT_004f9ee8 = 0;` (0x92b = the SECOND/
+right-hand button); Arm B: `if (iVar2 == 0x929) DAT_004f9ee8 = 0;` (0x929 =
+the FIRST/left-hand button, shared control id across both dialogs' own
+tables). So a REAL click's baseline is always 1 ("stays 1" = the
+right-hand/default button in both dialogs), never the rest-state 0 the
+un-clicked global happens to hold — `StackTargetChoice::kNone` now
+reproduces that same "stays 1" baseline, not the old rest-state coincidence.
+
+**AI defaults** [RE `FUN_00477660`, the AI message-answer dispatcher]: case
+`0x69` (Arm A) returns `0x92b` — the SAME "stays 1" value, i.e. "Both
+Units". Case `0x68` (Arm B) returns `0x92a` — also "stays 1" for that
+dialog's own flag reading, i.e. "Just Combat" (the collapse's no-swap
+branch, targeting the non-artillery occupant). Both AI defaults are
+therefore the SAME code path a human's un-clicked baseline would take —
+deterministic, no RNG, no modal.
+
+**Button-table corroboration** [RE `FUN_0047d0b0`, the button-table
+dispatcher `FUN_00483e50` calls — cases `0x276a`/`0x276b`]: both tables
+declare their FIRST button at the shared control id `0x929` ("Just
+Artillery" in both dialogs' own string_16 rows, #247/#249) and their SECOND
+button at the dialog-specific id (`0x92a`/`0x92b`, "Just Combat"/"Both
+Units", #250/#248) — exactly the value `FUN_00477660` returns as the AI's
+own default in each case. The oracle screenshot places Arm A's slot-2
+("Both Units") on screen-LEFT; since Arm B's table declares the IDENTICAL
+slot-1/slot-2 pattern, its own slot-2 ("Just Combat") reads as screen-LEFT
+too by the same structural parity — i.e. BOTH dialogs lay out
+[default/AI-answer button] LEFT, ["Just Artillery"] RIGHT. Ported via
+`ConfirmModal`'s own `confirmed()==false` (LEFT) / `confirmed()==true`
+(RIGHT) convention, matching its pre-existing "No LEFT / Yes RIGHT" idiom.
+
+**The corrected Arm A effect table** [RE `FUN_0048e740:112-130`, the
+Range>1 wrapper's own forward per-defender loop]. First implementation pass
+(team-lead's own brief) read the table as: Just Artillery → Range>=2
+defender x1.25 / Range<2 defender x0.25; Both Units → Range>=2 defender
+x0.75 / Range<2 defender **x1.0 (untouched)**. That last cell is WRONG.
+Re-derived this task two independent ways — a goto-trace of the decompiled
+C, AND a raw x86 disassembly (capstone, `gamefiles/WIN95/Cwg2.exe`, VA
+`0x48eae9`-`0x48eb4c`) — both agree:
+
+```
+range>=2 (ebp>1, ebp = defender's own weapon Range):
+  if (numDef==2 && flag==0) fp *= 1.25            ; _DAT_004ea4a0
+  jmp 0x48eb31                                     ; straight to the shared tail below
+range<2 (ebp<=1):
+  if (numDef==2 && flag==0) fp *= 0.25            ; _DAT_004ea478
+  (falls through, no jump, into the SAME 0x48eb31 tail)
+0x48eb31 (the SHARED tail BOTH range arms reach when numDef==2):
+  if (flag != 0) fp *= 0.75                        ; _DAT_004ea4a8 -- UNCONDITIONAL on range
+```
+
+So the real table is:
+
+| choice | Range>=2 defender | Range<2 defender |
+|---|---|---|
+| Just Artillery (`flag==0`) | x1.25 | x0.25 |
+| Both Units (`flag!=0`, AI/no-click default) | x0.75 | **x0.75** |
+
+Both range arms converge on the IDENTICAL `flag!=0 -> x0.75` gate at
+`0x48eb31` — the Range<2 arm reaches it via an unconditional `jmp` (Arm A's
+own `if (numDef==2) { ...; goto LAB_0048eb31; }`), the Range>=2 arm reaches
+it by straight fallthrough (`cmp ebp,1 / jg 0x48eb31` skips the Range<2
+block entirely, landing directly in the tail). There is no code path where
+a Range<2 defender's fp escapes this gate while `flag!=0` — the x1.0
+reading has no basis in the actual jump targets. Constants raw-PE-verified
+(file offsets, `_DAT_004ea478`=0.25 @ 0xe8e78, `_DAT_004ea4a0`=1.25 @
+0xe8ea0, `_DAT_004ea4a8`=0.75 @ 0xe8ea8) — all three MATCH the original
+brief's own citations; only the CONTROL-FLOW reading of which cell the
+0.75 gate covers was wrong. Ported in `firePowerCore` (`combat.cpp`), see
+that function's own inline citation for the exact port-side gate; tested
+in `combat_test.cpp`'s "Arm A stack-target-choice split" case (hand-computed
+exact values, mutation teeth on both the 1.25/0.25 swap and a Both-Units-
+vs-Just-Artillery inversion).

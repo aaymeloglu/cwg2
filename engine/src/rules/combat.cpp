@@ -536,16 +536,18 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     //     all but spare the other occupant.
     //   Both Units (the AI/no-click default): x0.75 (_DAT_004ea4a8) applied
     //     to BOTH defenders UNIFORMLY, regardless of range -- own disasm
-    //     correction: the team-lead's original brief read the Range<2
-    //     defender as untouched (x1.0) under Both Units; the real jump
-    //     targets (0x48eb12's `cmp [519e78],2 / jne 0x48eb50` falls through,
-    //     on a match, straight into the SAME 0x48eb31 gate the Range>=2 arm
-    //     reaches via its own `cmp ebp,1 / jg 0x48eb31`) show the Range<2
-    //     arm reaching the 0.75 multiply unconditional on range -- both a
-    //     goto-trace of the decompiled C and the raw disasm agree on this,
-    //     independently. Flagged to the team lead (STOP-and-report per this
-    //     task's own brief); implemented here per that independent
-    //     re-verification pending their reply.
+    //     correction, CONFIRMED by the team lead after independent review:
+    //     an early brief read the Range<2 defender as untouched (x1.0)
+    //     under Both Units; the real jump targets (0x48eb12's `cmp
+    //     [519e78],2 / jne 0x48eb50` falls through, on a match, straight
+    //     into the SAME 0x48eb31 gate the Range>=2 arm reaches via its own
+    //     `cmp ebp,1 / jg 0x48eb31`) show the Range<2 arm reaching the 0.75
+    //     multiply unconditional on range -- both a goto-trace of the
+    //     decompiled C and the raw disasm agree on this, independently. See
+    //     re/notes/combat.md's own "Wave 5 Task M" section for the full
+    //     writeup (trigger conditions, the shared DAT_004f9ee8 flag, the
+    //     button-table corroboration) -- this is the authoritative record so
+    //     the x1.0 misreading can't resurface.
     if (twoDefenderStack && attackerWeaponRange >= 2) {
         const bool justArtillery = stackChoice == StackTargetChoice::kJustArtillery;
         const int defenderWeaponRange = weaponIntCol(state.units[size_t(defenderIdx)], weapons, "Range", 0);
