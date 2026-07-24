@@ -205,16 +205,32 @@ TEST_CASE("wrapText always yields at least one (possibly empty) line") {
 // carved cellWidth), so widths below are exact multiples of 10 -- easy to
 // hand-verify against the decomp's own per-char accumulation.
 
-TEST_CASE("wrapCentered [RE FUN_004d5cb0]: breaks only at space/hyphen, "
-          "not comma or apostrophe") {
+// These two are deliberately shaped so a comma/apostrophe wrongly treated as
+// a breakpoint produces a DIFFERENT observable result, not just an
+// alternate valid split. With "a,bbbbbbb"/maxWidth=25 (10px/glyph): if ','
+// is (correctly) not a breakpoint, no breakpoint has fired by the time the
+// 3rd char overflows the run (30 > 25), so it's a MID-WORD hard cut -> line
+// "a,b", snapshot width 0 (the decomp's local_18 never refreshed). If ','
+// were (wrongly) treated as a breakpoint, it commits at char 2 (width 20,
+// line "a,") BEFORE the run ever overflows, and the cut lands one character
+// earlier with a nonzero snapshot -- both the text AND the width differ, so
+// this fails immediately under that mutation (unlike "ab,cd"/maxWidth=25,
+// where the hard-cut branch fires at the comma's own position regardless of
+// its breakpoint status, making that shape non-discriminating).
+TEST_CASE("wrapCentered [RE FUN_004d5cb0]: a comma is not a breakpoint") {
     const FontAtlas f = syntheticFont();
-    // "ab,cd" is one unbroken run (comma is not a breakpoint): 5 glyphs *
-    // 10px = 50px, forcing a MID-WORD hard cut once maxWidth=25 is exceeded
-    // (after the 3rd char, 30 > 25) rather than breaking at the comma.
-    const auto lines = wrapCentered(f, "ab,cd", 25);
-    REQUIRE(lines.size() == 2);
-    CHECK(lines[0].text == "ab,");     // hard cut after the 3rd char, not at ','
-    CHECK(lines[1].text == "cd");
+    const auto lines = wrapCentered(f, "a,bbbbbbb", 25);
+    REQUIRE(lines.size() >= 2);
+    CHECK(lines[0].text == "a,b");
+    CHECK(lines[0].width == 0);
+}
+
+TEST_CASE("wrapCentered [RE FUN_004d5cb0]: an apostrophe is not a breakpoint") {
+    const FontAtlas f = syntheticFont();
+    const auto lines = wrapCentered(f, "a'bbbbbbb", 25);
+    REQUIRE(lines.size() >= 2);
+    CHECK(lines[0].text == "a'b");
+    CHECK(lines[0].width == 0);
 }
 
 TEST_CASE("wrapCentered [RE FUN_004d5cb0]: breaks at a hyphen like a space") {
