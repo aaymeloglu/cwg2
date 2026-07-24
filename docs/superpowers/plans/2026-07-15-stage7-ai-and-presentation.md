@@ -438,6 +438,24 @@ NEXT task that touches the named file; none blocks a PR on its own.
    ~15 lines of PCX header/palette boilerplate against `writeMinimalOvw`
    (bodies differ). Two copies — below the fold-at-3rd-copy bar; fold if
    a THIRD PCX-fixture writer appears. [Waves 1+3 quality review]
+15. `rules/combat.cpp::firePowerCore`/`attackFirePowerTotal` now carry
+   3 trailing bools + 1 enum (14 params total) after Wave 5's
+   twoDefenderStack/stackChoice additions. Acceptable at 2-3 call sites
+   with /*name=*/ comments. TRIGGER: a 4th bool/enum on this pair folds
+   the tail into a small FirePowerContext-style struct. [W5 quality]
+16. Item 11 UPDATE [W5 quality]: Task M rewrote the defender-set-fixup
+   block's logic (~:1240-1305, choice-driven collapse) and resolveAttack
+   is ~410 lines — treat item 11 as fired-in-spirit: extract the fixup
+   block on the NEXT task touching resolveAttack at all (not just a new
+   dispatch arm).
+17. Item 12 UPDATE [W5 quality]: combat_test.cpp is 2848 lines/71 cases
+   after Wave 5 (+24 cases, six topics; well-bannered, no redundancy).
+   Trigger has FIRED — split by topic owed at Task 16's fidelity pass
+   (not blocking the Stage 7 PR).
+18. Item 6 note [W5 quality]: map_renderer.cpp::drawOccupant (one of the
+   5 roster-join sites) got a real body touch (classThresholds) without
+   the resolveUnitRecord fold — technically fired, low priority, no 6th
+   copy added.
 
 ## Backlog interactions (do not silently absorb)
 
