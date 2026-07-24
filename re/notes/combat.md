@@ -3589,10 +3589,10 @@ side-effect code, not the real default — see the paragraph below.
 **Shared flag semantics, both dialogs.** Both call sites write
 `DAT_004f9ee8 = 1` UNCONDITIONALLY first, then conditionally write it back
 to 0 — Arm A: `if (iVar2 != 0x92b) DAT_004f9ee8 = 0;` (0x92b = the SECOND/
-right-hand button); Arm B: `if (iVar2 == 0x929) DAT_004f9ee8 = 0;` (0x929 =
-the FIRST/left-hand button, shared control id across both dialogs' own
+left-hand button); Arm B: `if (iVar2 == 0x929) DAT_004f9ee8 = 0;` (0x929 =
+the FIRST/right-hand button, shared control id across both dialogs' own
 tables). So a REAL click's baseline is always 1 ("stays 1" = the
-right-hand/default button in both dialogs), never the rest-state 0 the
+left-hand/default button in both dialogs), never the rest-state 0 the
 un-clicked global happens to hold — `StackTargetChoice::kNone` now
 reproduces that same "stays 1" baseline, not the old rest-state coincidence.
 

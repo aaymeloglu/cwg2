@@ -194,11 +194,11 @@ OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int tar
 // rest state before the modal's own setup runs is 0, but combat_DrlCanWeAttack
 // 00491260:93-94/FUN_00490430:141 both write 1 FIRST, unconditionally, before
 // their own conditional write-back-to-0; a real click always sees that
-// unconditional 1 as its baseline), flipped to 0 ONLY by the FIRST/left-hand
+// unconditional 1 as its baseline), flipped to 0 ONLY by the FIRST/right-hand
 // button of either dialog's two-button table (FUN_0047d0b0's own case
 // 0x276a/0x276b bodies: both declare their first button at the SHARED
 // control id 0x929, string_16 #247/#249 "Just Artillery" in both dialogs) --
-// the SECOND/right-hand button (string_16 #248 "Both Units" for Arm A, #250
+// the SECOND/left-hand button (string_16 #248 "Both Units" for Arm A, #250
 // "Just Combat" for Arm B) is what FUN_00477660's own AI-message handler
 // returns for both topics (case 0x69->0x92b, case 0x68->0x92a), i.e. the
 // AI's answer is ALWAYS the flag-stays-1 button in both dialogs. kNone
