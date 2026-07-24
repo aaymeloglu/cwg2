@@ -597,6 +597,70 @@ TEST_CASE("checkAttackMpCost: a RANGED (Range>1) attacker below the Attack cost 
     CHECK(checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, map, tileInfo, terrFx, transFx).ok);
 }
 
+TEST_CASE("stackChoiceRequired: Range>=2 attacker + live 2-occupant hex -> kFishInBarrel; class==3 "
+          "(Specialist) attacker + live 2-occupant hex -> kSpecialistTarget; a single defender or a "
+          "melee non-Specialist attacker -> kNone [RE FUN_00490430:139-144, combat_DrlCanWeAttack "
+          "00491260:91-92, Wave 5 Task M]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    SpreadTable weapons;
+    weapons.header = {"ID", "Range", "Power", "HandtoHand", "Indirect?", "Full Supply", "Supply Cost"};
+    weapons.rows = {
+        {"505", "5", "50", "50", "0", "8", "1"},  // Range=5 -> kFishInBarrel-eligible
+        {"501", "0", "50", "50", "0", "8", "1"},  // melee
+    };
+
+    SECTION("Range>=2 attacker on a 2-occupant hex -> kFishInBarrel") {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, 0, 0, /*unitTypeId=*/9001, 5, /*men=*/100, /*origMen=*/100),
+             makeUnit(2000, 1, 1, 0, /*unitTypeId=*/9002, 5, /*men=*/100, /*origMen=*/100),
+             makeUnit(2001, 1, 1, 0, /*unitTypeId=*/9002, 5, /*men=*/100, /*origMen=*/100)},
+            unitTypes, weapons);
+        set.roster.units[0].weaponId = 505;
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        CHECK(stackChoiceRequired(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons) ==
+              StackChoiceModal::kFishInBarrel);
+    }
+
+    SECTION("class==3 (Specialist) attacker on a 2-occupant hex -> kSpecialistTarget") {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, 0, 0, /*unitTypeId=*/9008, 5, /*men=*/100, /*origMen=*/100),
+             makeUnit(2000, 1, 1, 0, /*unitTypeId=*/9002, 5, /*men=*/100, /*origMen=*/100),
+             makeUnit(2001, 1, 1, 0, /*unitTypeId=*/9002, 5, /*men=*/100, /*origMen=*/100)},
+            unitTypes, weapons);
+        set.roster.units[0].weaponId = 501;  // a Specialist's own weapon is always Range 1 in the real corpus
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        CHECK(stackChoiceRequired(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons) ==
+              StackChoiceModal::kSpecialistTarget);
+    }
+
+    SECTION("a SINGLE defender never triggers either modal, even for a qualifying attacker") {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, 0, 0, /*unitTypeId=*/9001, 5, /*men=*/100, /*origMen=*/100),
+             makeUnit(2000, 1, 1, 0, /*unitTypeId=*/9002, 5, /*men=*/100, /*origMen=*/100)},
+            unitTypes, weapons);
+        set.roster.units[0].weaponId = 505;
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        CHECK(stackChoiceRequired(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons) ==
+              StackChoiceModal::kNone);
+    }
+
+    SECTION("a MELEE non-Specialist attacker on a 2-occupant hex triggers neither modal") {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, 0, 0, /*unitTypeId=*/9001, 5, /*men=*/100, /*origMen=*/100),
+             makeUnit(2000, 1, 1, 0, /*unitTypeId=*/9002, 5, /*men=*/100, /*origMen=*/100),
+             makeUnit(2001, 1, 1, 0, /*unitTypeId=*/9002, 5, /*men=*/100, /*origMen=*/100)},
+            unitTypes, weapons);
+        set.roster.units[0].weaponId = 501;
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        CHECK(stackChoiceRequired(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons) ==
+              StackChoiceModal::kNone);
+    }
+}
+
 TEST_CASE("attackFirePowerTotal: hand-computed vector, raw-PE-verified constants") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
@@ -637,6 +701,84 @@ TEST_CASE("attackFirePowerTotal: hand-computed vector, raw-PE-verified constants
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                         transFx, tileInfo, map, /*rearAttack=*/false, rng);
     CHECK(fp == 9);
+}
+
+TEST_CASE("attackFirePowerTotal: Arm A stack-target-choice split (\"fish in a barrel\") scales fp "
+          "by the DEFENDER's own weapon Range x the choice -- kJustArtillery: x1.25 (Range>=2 "
+          "defender) / x0.25 (Range<2 defender); kBothUnits (== kNone's own default too): x0.75 "
+          "UNIFORMLY, both ranges -- PRE-FIX-FAIL (today: twoDefenderStack has no effect at all, "
+          "every case reads the plain baseline) [RE FUN_0048e740:112-130; constants raw-PE-verified "
+          "AND independently cross-checked via a raw x86 capstone disasm of gamefiles/WIN95/"
+          "Cwg2.exe VA 0x48eae9-0x48eb4c this task -- file offsets 0xe8e78/0xe8ea0/0xe8ea8; "
+          "Wave 5 Task M]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    SpreadTable weapons;
+    weapons.header = {"ID", "Range", "Power", "HandtoHand", "Indirect?", "Full Supply", "Supply Cost"};
+    weapons.rows = {
+        {"505", "5", "50", "50", "0", "8", "1"},  // attacker: Range=5 (>=2, kRangedMutual-eligible)
+        {"506", "5", "50", "50", "0", "8", "1"},  // defender A ("artillery"): Range=5 (>=2)
+        {"501", "0", "50", "50", "0", "8", "1"},  // defender B ("non-artillery"): Range=0 (<2)
+    };
+    // men=900 (not the usual 100) so the post-/9-long-range-scale strength
+    // lands on a round number with enough headroom from any .5 rounding
+    // boundary at every multiplier below -- see the hand-computed comment.
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, /*unitTypeId=*/9001, 5, /*men=*/900, /*origMen=*/900),   // attacker, class 1
+         makeUnit(2000, 1, 1, 0, /*unitTypeId=*/9007, 5, /*men=*/100, /*origMen=*/100),   // defender A, artillery
+         makeUnit(2001, 1, 1, 0, /*unitTypeId=*/9002, 5, /*men=*/100, /*origMen=*/100)},  // defender B, non-arty
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 505;
+    set.roster.units[1].weaponId = 506;
+    set.roster.units[2].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    for (auto& u : st.units) u.supply = 8;
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();  // Prepared=6, Natural=2
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // The Arm A gate reads ONLY the attacker's own terms (unaffected by
+    // WHICH defenderIdx is passed -- every other term is attacker-only) plus
+    // the CURRENT defender's own weapon Range, so the pre-gate base fp is
+    // IDENTICAL for both defenders:
+    // term1 = (0+210)*0.01 = 2.1; term2 = Natural(2)*0.1+1.0 = 1.2;
+    // term3 = Power(50)*0.01 = 0.5; term4=term5=1.0.
+    // strength = organizationStrength(0,0,900) = round(0.0625*900) = round(56.25) = 56
+    //   -> applyMountedLongRangeScale (Range=5>1): round(56/9) = round(6.222) = 6
+    // rngTerm = (40+80)*0.01 = 1.20 (FixedRng(40))
+    // base firePowerD = 6*1.20*1.2*0.5*2.1 = 9.072 (identical for both defenders)
+    // Just Artillery: defender A (Range>=2) *1.25 = 11.34 -> round 11
+    //                 defender B (Range<2)  *0.25 = 2.268 -> round 2
+    // Both Units:     defender A *0.75 = 6.804 -> round 7
+    //                 defender B *0.75 = 6.804 -> round 7 (SAME as A -- own disasm
+    //                   correction: the Range<2 defender is NOT left untouched
+    //                   under Both Units, both jump targets converge on the
+    //                   SAME 0.75 gate regardless of range, see firePowerCore's
+    //                   own citation)
+    // No-split baseline (twoDefenderStack=false): round(9.072) = 9, either defender.
+    auto fp = [&](int defenderIdx, bool twoDefenderStack, StackTargetChoice choice) {
+        FixedRng rng(40);
+        return attackFirePowerTotal(st, /*attackerIdx=*/0, defenderIdx, unitTypes, weapons, terrFx, transFx,
+                                    tileInfo, map, /*rearAttack=*/false, rng, /*isReturnFire=*/false,
+                                    twoDefenderStack, choice);
+    };
+
+    CHECK(fp(1, false, StackTargetChoice::kNone) == 9);  // baseline, defender A
+    CHECK(fp(2, false, StackTargetChoice::kNone) == 9);  // baseline, defender B
+
+    // Mutation tooth: swapping the 1.25/0.25 pair would make these two equal
+    // (or reversed) instead of 11 vs 2.
+    CHECK(fp(1, true, StackTargetChoice::kJustArtillery) == 11);
+    CHECK(fp(2, true, StackTargetChoice::kJustArtillery) == 2);
+
+    // Mutation tooth: inverting the AI default (making kBothUnits behave
+    // like kJustArtillery) would split these into 7/2 or 11/7 instead of the
+    // uniform 7/7 both produce.
+    CHECK(fp(1, true, StackTargetChoice::kBothUnits) == 7);
+    CHECK(fp(2, true, StackTargetChoice::kBothUnits) == 7);
+    CHECK(fp(1, true, StackTargetChoice::kNone) == 7);  // kNone == kBothUnits' own default
+    CHECK(fp(2, true, StackTargetChoice::kNone) == 7);
 }
 
 TEST_CASE("attackFirePowerTotal: isReturnFire reads the weapon's \"HandtoHand\" column, NOT "
@@ -1855,20 +1997,19 @@ TEST_CASE("resolveAttack: an Artillery (Stack==2) occupant stacked with a non-ar
     CHECK(r.defenderIdx == 2);
 }
 
-TEST_CASE("resolveAttack: a Specialist attacker vs an [artillery + non-artillery] stack resolves "
-          "against the ARTILLERY (the post-sort SECOND slot), not the non-artillery unit -- owner "
-          "bug #2, combined fixup [RE combat_DrlSetupCombatVariables 00495ea0:37-42/79-89, "
-          "DAT_004f9ee8's own raw .data rest-state = 0 (RVA 0xf9ee8, raw-PE-verified), "
-          "Stage 7 Task 9 Wave 2 fix round]") {
+TEST_CASE("resolveAttack: a Specialist attacker vs an [artillery + non-artillery] stack, choice="
+          "kJustArtillery, resolves against the ARTILLERY (the post-sort SECOND slot) -- Arm B "
+          "[RE combat_DrlSetupCombatVariables 00495ea0:37-42/79-89, combat_DrlCanWeAttack "
+          "00491260:91-98's own DAT_004f9ee8==0 SWAP branch, Wave 5 Task M]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     // Same stack shape as the slot-ordering test above (artillery at roster
     // index 1, non-artillery at index 2), but the ATTACKER is a Specialist
     // (9008, class 3) this time -- BOTH fixups compose: the stack sorts the
-    // artillery to slot1, then the Specialist collapse targets slot1 (this
-    // port's own default, absent the interactive modal) -- so the resolved
-    // defender is the ARTILLERY, not the non-artillery occupant a naive
-    // "keep defenders[0]" reading would produce.
+    // artillery to slot1, then the Specialist collapse's kJustArtillery
+    // choice targets slot1 -- so the resolved defender is the ARTILLERY, not
+    // the non-artillery occupant a naive "keep defenders[0]" reading would
+    // produce.
     ScenarioSet set = makeSet(
         {makeUnit(1000, 0, 0, 0, /*unitTypeId=*/9008, 5, /*men=*/100, /*origMen=*/100),  // Specialist attacker
          makeUnit(2000, 1, /*hex*/1, 0, /*unitTypeId=*/9007, 5, /*men=*/100, /*origMen=*/100),  // artillery
@@ -1884,9 +2025,8 @@ TEST_CASE("resolveAttack: a Specialist attacker vs an [artillery + non-artillery
     const TransFxTable transFx = makeUniformTransFx();
 
     FixedRng rng(32767);
-    const AttackResult r =
-        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map,
-                     rng, nullptr);
+    const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx,
+                                         transFx, tileInfo, map, rng, nullptr, StackTargetChoice::kJustArtillery);
 
     REQUIRE(r.ok);
     // Mutation tooth: swapping the collapse back to defenders[0] (the prior,
@@ -1896,6 +2036,39 @@ TEST_CASE("resolveAttack: a Specialist attacker vs an [artillery + non-artillery
     CHECK(st.units[1].men < 100);   // the ARTILLERY (roster index 1) took casualties
     CHECK(st.units[2].men == 100);  // the non-artillery occupant (roster index 2) is untouched
     CHECK(r.defenderIdx == 1);
+}
+
+TEST_CASE("resolveAttack: a Specialist attacker vs an [artillery + non-artillery] stack, choice="
+          "kJustCombat (also the kNone/AI default), resolves against the NON-artillery occupant -- "
+          "NEW behavior, PRE-FIX this always targeted the artillery (the old raw rest-state "
+          "coincidence) [RE combat_DrlCanWeAttack 00491260:91-98's own DAT_004f9ee8 default-1 "
+          "no-swap branch, Wave 5 Task M]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, /*unitTypeId=*/9008, 5, /*men=*/100, /*origMen=*/100),  // Specialist attacker
+         makeUnit(2000, 1, /*hex*/1, 0, /*unitTypeId=*/9007, 5, /*men=*/100, /*origMen=*/100),  // artillery
+         makeUnit(2001, 1, /*hex*/1, 0, /*unitTypeId=*/9002, 5, /*men=*/100, /*origMen=*/100)},  // non-artillery
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;  // melee -- keep this test focused on targeting
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    for (const StackTargetChoice choice : {StackTargetChoice::kJustCombat, StackTargetChoice::kNone}) {
+        BattleState st2 = st;
+        FixedRng rng(32767);
+        const AttackResult r = resolveAttack(st2, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx,
+                                             transFx, tileInfo, map, rng, nullptr, choice);
+        REQUIRE(r.ok);
+        CHECK(st2.units[1].men == 100);  // the ARTILLERY (roster index 1) is untouched
+        CHECK(st2.units[2].men < 100);   // the non-artillery occupant (roster index 2) took casualties
+        CHECK(r.defenderIdx == 2);
+    }
 }
 
 TEST_CASE("resolveAttack: a Specialist attacking a hex holding a DEAD artillery + a LIVE infantry "

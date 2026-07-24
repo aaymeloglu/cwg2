@@ -187,6 +187,51 @@ OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int tar
                               const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                               const TransFxTable& transFx);
 
+// Wave 5 Task M -- the combat-choice modal. Both real-game dialogs this
+// enum answers (Arm A "fish in a barrel" / Arm B the Specialist target
+// picker, stackChoiceRequired's own citation below) share ONE underlying
+// global in the original, `DAT_004f9ee8` -- default 1 (own raw-PE-verified
+// rest state before the modal's own setup runs is 0, but combat_DrlCanWeAttack
+// 00491260:93-94/FUN_00490430:141 both write 1 FIRST, unconditionally, before
+// their own conditional write-back-to-0; a real click always sees that
+// unconditional 1 as its baseline), flipped to 0 ONLY by the FIRST/left-hand
+// button of either dialog's two-button table (FUN_0047d0b0's own case
+// 0x276a/0x276b bodies: both declare their first button at the SHARED
+// control id 0x929, string_16 #247/#249 "Just Artillery" in both dialogs) --
+// the SECOND/right-hand button (string_16 #248 "Both Units" for Arm A, #250
+// "Just Combat" for Arm B) is what FUN_00477660's own AI-message handler
+// returns for both topics (case 0x69->0x92b, case 0x68->0x92a), i.e. the
+// AI's answer is ALWAYS the flag-stays-1 button in both dialogs. kNone
+// (unresolved) collapses to the SAME "stays 1" reading a real modal's own
+// unclicked rest state produces -- see resolveAttack's own per-arm citations
+// for exactly where each value is consumed.
+enum class StackTargetChoice { kNone, kBothUnits, kJustArtillery, kJustCombat };
+
+// Which of the two combat-choice dialogs (if either) a HUMAN attacker must
+// answer before resolveAttack can run -- the query a UI calls BEFORE
+// resolving, so it can open the right modal (or none) first. Mirrors the two
+// real trigger gates exactly, both read off `state.unitsAt`'s LIVE (corpse-
+// evicted, Wave 5 Task C) occupancy of `targetHexId`, never a raw hex-slot
+// count:
+// - kFishInBarrel: attacker weapon Range>=2 AND live occupancy==2
+//   [RE FUN_00490430:139-144 -- `if (g_MapHexGrid[...].unitOccupancy==2)
+//   {FUN_00483e50(0x69,3,0x276b,...); ...}`, reached only after the
+//   function's own earlier `if (iVar2<2) AssertFail("range>2")`, i.e. this
+//   whole call site is unreachable below Range 2 -- Range>=2 is the real
+//   gate, matching this port's own withinWeaponReach Range<=1-vs->1 split].
+// - kSpecialistTarget: attacker UNITTYPE class==3 (Specialist) AND live
+//   occupancy==2 [RE combat_DrlCanWeAttack 00491260:91-92 -- `if (class==3
+//   && occupancy==2) {FUN_00483e50(0x68,3,0x276a,...); ...}`].
+// The two are mutually exclusive in real play (a Specialist's own weapon is
+// always Range 1, WEAPON.TXT corpus-verified every id-1003 row -- see
+// withinWeaponReach's own citation), so this checks class first purely
+// defensively; kNone when neither trigger fires (single defender, a
+// non-Specialist melee/short attacker, etc.) -- the caller resolves
+// normally, no modal.
+enum class StackChoiceModal { kNone, kFishInBarrel, kSpecialistTarget };
+StackChoiceModal stackChoiceRequired(const BattleState& state, int attackerIdx, int targetHexId,
+                                     const SpreadTable& unitTypes, const SpreadTable& weapons);
+
 // combat_DrlCheckRearAttack (00463840, combat.md "Task 10 dig" section):
 // mutates `state.units[...].attackedFromDir` for the target hex's own
 // occupants (marks the CURRENT direction into every occupant's log, skipped
@@ -234,10 +279,22 @@ bool checkRearAttack(BattleState& state, int attackerIdx, int targetHexId, const
 // rather than hard-zeroed. `false` (the default) reproduces FUN_004654d0
 // (forward round); `true` reproduces FUN_00465830 (return-fire round) --
 // see firePowerCore's own per-divergence citations in combat.cpp.
+//
+// `twoDefenderStack`/`stackChoice` (Wave 5 Task M, Arm A "fish in a
+// barrel"): both default to the no-op reading (false/kNone) so every
+// pre-existing call site (melee, single-defender, return-fire) is
+// unaffected. resolveAttack's own kRangedMutual FORWARD per-defender loop is
+// the ONLY call site that ever passes `twoDefenderStack=true` -- the pinned
+// mechanic [RE FUN_0048e740:112-130] lives entirely inside that wrapper's
+// own forward loop, never its return-fire round (no `DAT_004f9ee8` read
+// anywhere in 0048e740's own return-fire block, lines 196-291). See
+// firePowerCore's own citation for the exact multiplier table and the raw
+// disasm this task re-derived it from.
 int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defenderIdx,
                          const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
                          const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
-                         bool rearAttack, Rng& rng, bool isReturnFire = false);
+                         bool rearAttack, Rng& rng, bool isReturnFire = false, bool twoDefenderStack = false,
+                         StackTargetChoice stackChoice = StackTargetChoice::kNone);
 
 // Deterministic core of attackFirePowerTotal, with the SAME multiplication
 // chain minus the `rngTerm` sub-term (added Task 10 polish round -- team-
@@ -668,8 +725,22 @@ struct AttackResult {
     // exposed. Always 0 -- a genuine, bounded "not found" placeholder.
     int moraleVpDelta = 0;
 };
+// `choice` (Wave 5 Task M): the combat-choice modal's answer, when
+// stackChoiceRequired flagged one is needed -- kNone otherwise (every
+// pre-existing call site). A trigger firing (Arm A's Range>=2/2-defenders
+// gate inside the per-defender loop below, or Arm B's class==3/2-defenders
+// collapse) with `choice==kNone` is NOT a rejection -- it collapses to the
+// SAME "stays 1" default a real modal's own unclicked rest state produces
+// (StackTargetChoice's own citation): kBothUnits for Arm A, kJustCombat for
+// Arm B. A real UI caller should always resolve a concrete choice via
+// stackChoiceRequired + its own modal before calling this for a HUMAN
+// attacker; the AI driver passes its pinned constant explicitly instead of
+// relying on the kNone fallback (clarity/testability, even though the
+// fallback would produce the identical value) -- see ai_turn_driver.cpp's
+// own citation.
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                           const TileInfoTable& tileInfo, const ScenarioMap& map, Rng& rng, UndoStack* undo);
+                           const TileInfoTable& tileInfo, const ScenarioMap& map, Rng& rng, UndoStack* undo,
+                           StackTargetChoice choice = StackTargetChoice::kNone);
 
 }  // namespace cwg2

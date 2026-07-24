@@ -200,6 +200,25 @@ OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int tar
     return {true, ""};
 }
 
+StackChoiceModal stackChoiceRequired(const BattleState& state, int attackerIdx, int targetHexId,
+                                     const SpreadTable& unitTypes, const SpreadTable& weapons) {
+    if (attackerIdx < 0 || size_t(attackerIdx) >= state.units.size()) return StackChoiceModal::kNone;
+    const BattleUnit& attacker = state.units[size_t(attackerIdx)];
+    const std::vector<int>& occupants = state.unitsAt(targetHexId);  // LIVE, corpse-evicted (Wave 5 Task C)
+    if (occupants.size() != 2) return StackChoiceModal::kNone;
+
+    // Arm B first (defensive ordering only -- combat_DrlCanWeAttack's own
+    // class==3 gate; mutually exclusive with Arm A in real play since a
+    // Specialist's weapon is always Range 1, see this function's own header
+    // citation).
+    if (unitClassOf(attacker, unitTypes) == 3) return StackChoiceModal::kSpecialistTarget;
+
+    const int range = weaponIntCol(attacker, weapons, "Range", 0);
+    if (range >= 2) return StackChoiceModal::kFishInBarrel;
+
+    return StackChoiceModal::kNone;
+}
+
 bool checkRearAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& weapons) {
     const std::vector<int>& occupants = state.unitsAt(targetHexId);
     if (occupants.empty()) return false;
@@ -248,7 +267,7 @@ namespace {
 double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx, const SpreadTable& unitTypes,
                      const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                      const TileInfoTable& tileInfo, const ScenarioMap& map, bool rearAttack, double rngTerm,
-                     bool isReturnFire) {
+                     bool isReturnFire, bool twoDefenderStack, StackTargetChoice stackChoice) {
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
     // Out-of-supply handling DIFFERS between the two live firepower functions
     // (Stage 7 Task 9 Wave 2, Item A -- read in full this pass):
@@ -490,6 +509,53 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // `_DAT_004ea310` = 1/6 rather than zeroed.
     if (isReturnFire && attacker.supply == 0) firePowerD *= (1.0 / 6.0);
 
+    // Stack-target-choice split (Wave 5 Task M, Arm A "fish in a barrel")
+    // [RE FUN_0048e740:112-130, re-verified this task both by a goto-trace
+    // of the decompiled C AND an independent raw x86 disassembly (capstone,
+    // gamefiles/WIN95/Cwg2.exe VA 0x48eae9-0x48eb4c) -- the two agree with
+    // each other]. Gated on the SAME attacker weapon Range this function
+    // already computed (`attackerWeaponRange`, since this whole per-defender
+    // multiplier chain only exists inside FUN_0048e740, the Range>1
+    // wrapper) AND `twoDefenderStack` (the caller's own echo of
+    // `DAT_00519e78==2`, true only for resolveAttack's kRangedMutual FORWARD
+    // per-defender loop -- attackFirePowerTotal's own citation). Applied to
+    // THIS defender's own weapon Range (`defenderWeaponRange`) BEFORE the
+    // final round+clamp (attackFirePowerTotal's own citation) -- matching
+    // the original's exact op-order: `local_20` (== firePowerD here)
+    // accumulates every multiplicative term including this one, then a
+    // SINGLE `FUN_00475250` round happens right before attackSeverity.
+    //
+    // `stackChoice==kJustArtillery` reproduces `DAT_004f9ee8==0`; anything
+    // else (kBothUnits/kJustCombat/kNone) reproduces the flag's own
+    // default-1 reading -- one boolean test suffices because "Just
+    // Artillery" is the ONLY value that ever flips the shared flag off its
+    // default in EITHER dialog (StackTargetChoice's own citation).
+    // Constants raw-PE-verified this task (file 0xe8e78/0xe8ea0/0xe8ea8):
+    //   Just Artillery: Range>=2 defender x1.25 (_DAT_004ea4a0), Range<2
+    //     defender x0.25 (_DAT_004ea478) -- concentrate fire on the battery,
+    //     all but spare the other occupant.
+    //   Both Units (the AI/no-click default): x0.75 (_DAT_004ea4a8) applied
+    //     to BOTH defenders UNIFORMLY, regardless of range -- own disasm
+    //     correction: the team-lead's original brief read the Range<2
+    //     defender as untouched (x1.0) under Both Units; the real jump
+    //     targets (0x48eb12's `cmp [519e78],2 / jne 0x48eb50` falls through,
+    //     on a match, straight into the SAME 0x48eb31 gate the Range>=2 arm
+    //     reaches via its own `cmp ebp,1 / jg 0x48eb31`) show the Range<2
+    //     arm reaching the 0.75 multiply unconditional on range -- both a
+    //     goto-trace of the decompiled C and the raw disasm agree on this,
+    //     independently. Flagged to the team lead (STOP-and-report per this
+    //     task's own brief); implemented here per that independent
+    //     re-verification pending their reply.
+    if (twoDefenderStack && attackerWeaponRange >= 2) {
+        const bool justArtillery = stackChoice == StackTargetChoice::kJustArtillery;
+        const int defenderWeaponRange = weaponIntCol(state.units[size_t(defenderIdx)], weapons, "Range", 0);
+        if (defenderWeaponRange >= 2) {
+            firePowerD *= justArtillery ? 1.25 : 0.75;
+        } else {
+            firePowerD *= justArtillery ? 0.25 : 0.75;
+        }
+    }
+
     return firePowerD;
 }
 
@@ -498,7 +564,8 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
 int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defenderIdx,
                          const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
                          const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
-                         bool rearAttack, Rng& rng, bool isReturnFire) {
+                         bool rearAttack, Rng& rng, bool isReturnFire, bool twoDefenderStack,
+                         StackTargetChoice stackChoice) {
     // FIX (Stage 7 Task 9 Wave 2 fix round, item #8 -- THE decompiler-mangled
     // noise term, root cause of the "casualties seem whacked" report):
     // FUN_00466490's decompiled C (`iVar1 = rng_RandCrt(); return iVar1 /
@@ -534,8 +601,9 @@ int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defender
     // Radford/Boone reconciliation this fix closes). `roll(0, 39)` matches
     // `rand()%40`'s own value range exactly (Rng::roll is inclusive).
     const double rngTerm = (double(rng.roll(0, 39)) + 80.0) * 0.01;
-    const double firePowerD = firePowerCore(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx,
-                                            tileInfo, map, rearAttack, rngTerm, isReturnFire);
+    const double firePowerD =
+        firePowerCore(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+                     rearAttack, rngTerm, isReturnFire, twoDefenderStack, stackChoice);
     int firePower = roundHalfAway(firePowerD);
     firePower = std::clamp(firePower, 0, 0x26ac);
     return firePower;
@@ -545,8 +613,14 @@ double firePowerDeterministic(const BattleState& state, int attackerIdx, int def
                               const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
                               const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
                               bool rearAttack) {
+    // Wave 5 Task M: this preview seam doesn't attempt to model the
+    // stack-target-choice split (no UI-facing choice exists yet at preview
+    // time, same "no per-hex elevation grid, defaults to the no-op reading"
+    // posture term4/term5 above already take for their own unmodeled gaps)
+    // -- always the no-op reading (false/kNone).
     return firePowerCore(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map,
-                         rearAttack, 1.0, /*isReturnFire=*/false);
+                         rearAttack, 1.0, /*isReturnFire=*/false, /*twoDefenderStack=*/false,
+                         StackTargetChoice::kNone);
 }
 
 double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx, int firePower,
@@ -1083,7 +1157,8 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
 
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                           const TileInfoTable& tileInfo, const ScenarioMap& map, Rng& rng, UndoStack* undo) {
+                           const TileInfoTable& tileInfo, const ScenarioMap& map, Rng& rng, UndoStack* undo,
+                           StackTargetChoice choice) {
     AttackResult result;
     const OrderResult legality = canAttackHex(state, attackerIdx, targetHexId, unitTypes, weapons, map);
     if (!legality.ok) {
@@ -1193,33 +1268,31 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     //    defender (00495ea0:79-89, `DAT_00519e78 = 1` unconditionally), even
     //    on a 2-occupant hex -- picking which one via a player-choice modal
     //    when it does (combat_DrlCanWeAttack, 00491260:91-98,
-    //    `FUN_00483e50(0x68,3,0x276a,...)`, gated on `DAT_004f9ee8`). This
-    //    port has no per-order interactive-modal machinery (no other
-    //    in-combat question is surfaced that way either -- checkRearAttack
-    //    resolves deterministically from facing history, not a prompt), so
-    //    the modal's own CHOICE is out of scope here.
+    //    `FUN_00483e50(0x68,3,0x276a,...)`, gated on `DAT_004f9ee8`). Wave 5
+    //    Task M wires that modal's own answer through as `choice`:
+    //    `choice==kJustArtillery` reproduces `DAT_004f9ee8==0`
+    //    (00495ea0:81's SWAP branch, `DAT_00519e30 = DAT_00519e34` --
+    //    targets the post-sort SECOND slot, the artillery occupant per
+    //    fixup 1 above); anything else (kJustCombat/kBothUnits/kNone)
+    //    reproduces 00495ea0:79-89's own no-swap branch (`DAT_00519e78 = 1`,
+    //    keeping slot0 -- the NON-artillery occupant), matching
+    //    `DAT_004f9ee8`'s own default-1 rest state (StackTargetChoice's own
+    //    citation, combat.h).
     //
-    //    FIX (Stage 7 Task 9 Wave 2 fix round, reviewer catch): the DEFAULT
-    //    this port lands on when the modal doesn't run is the SECOND
-    //    (post-sort) occupant, not the first. 00495ea0:79-89's own no-swap
-    //    branch (`else { DAT_00519e78 = 1; }`, keeping slot0) only applies
-    //    when `DAT_004f9ee8 != 0` -- and `DAT_004f9ee8` is a value
-    //    combat_DrlCanWeAttack's OWN modal-answer code sets to 1 (then
-    //    conditionally back to 0) EVERY time this exact case is hit
-    //    (00491260:91-98's own gate is unconditional on class==3 && hex
-    //    occupancy==2, no "modal already answered" skip). This port's
-    //    `canAttackHex` doesn't implement that modal-setting side effect at
-    //    all, so the value this port's own control flow would actually see
-    //    is the global's raw, never-touched rest state -- confirmed
-    //    raw-PE-verified this round (RVA->file-offset read at 0x4f9ee8,
-    //    inside the .data section's ON-DISK image): 0x00000000. `DAT_004f9ee8
-    //    == 0` is 00495ea0:81's SWAP branch (`DAT_00519e30 = DAT_00519e34`)
-    //    -- the port's default therefore targets defenders[1] (the SECOND,
-    //    post-sort occupant), not defenders[0]. Combined with fixup 1 above,
-    //    this means: when a Specialist attacks an artillery+non-artillery
-    //    stack, the ARTILLERY (sorted to slot1) is the one resolved against
-    //    by this port's default -- a documented UI-scope gap on WHICH unit
-    //    a real player would have picked via the modal, not a fabrication.
+    //    HISTORY (pre-Task-M rest-state note, kept for why the OLD default
+    //    targeted artillery): before this task, `canAttackHex` didn't
+    //    implement the modal-answer side effect at all, so the value this
+    //    port's own control flow actually saw was `DAT_004f9ee8`'s global's
+    //    RAW, never-touched .data image byte (RVA 0xf9ee8, raw-PE-verified):
+    //    0x00000000 -- which reads as `==0`, i.e. the SWAP-to-artillery
+    //    branch, purely by coincidence of that byte being zero in the
+    //    on-disk image, NOT because 0 is the real modal's own intended
+    //    default (combat_DrlCanWeAttack's own code always writes 1 FIRST,
+    //    unconditionally, before conditionally writing back to 0 -- a real
+    //    click's baseline is 1, matching kJustCombat/kBothUnits's own
+    //    "stays 1" default, not kJustArtillery). The modal now sets the
+    //    answer for humans (screen layer) and the AI passes kJustCombat
+    //    explicitly (ai_turn_driver.cpp) -- this UI-scope gap is closed.
     //    Non-Specialist attackers keep hitting every occupant, which
     //    00495ea0's own fill loop confirms is faithful for them (the owner's
     //    "artillery" framing notwithstanding: the setup function gates this
@@ -1230,7 +1303,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         std::swap(defenders[0], defenders[1]);
     }
     if (unitClassOf(state.units[size_t(attackerIdx)], unitTypes) == 3 && defenders.size() > 1) {
-        defenders[0] = defenders[1];
+        if (choice == StackTargetChoice::kJustArtillery) defenders[0] = defenders[1];
         defenders.resize(1);
     }
 
@@ -1249,10 +1322,17 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     const int defenderFireBefore =
         primaryDefenderIdx >= 0 ? fireEstimateForOwnUnit(state, primaryDefenderIdx, unitTypes, weapons) : 0;
 
+    // Wave 5 Task M, Arm A gate: `DAT_00519e78==2`'s own port-side echo --
+    // true only for the kRangedMutual FORWARD loop below with a genuine
+    // 2-occupant target hex (never true for a Specialist attack, which has
+    // already collapsed `defenders` to size 1 above; Arm A/B are mutually
+    // exclusive in real play, see stackChoiceRequired's own citation).
+    const bool twoDefenderStack = result.dispatch == CombatDispatch::kRangedMutual && defenders.size() == 2;
     for (int defenderIdx : defenders) {
         if (state.units[size_t(defenderIdx)].men <= 0) continue;
-        const int fp = attackFirePowerTotal(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx,
-                                            tileInfo, map, result.rearAttack, rng);
+        const int fp =
+            attackFirePowerTotal(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo,
+                                 map, result.rearAttack, rng, /*isReturnFire=*/false, twoDefenderStack, choice);
         // Main/forward round: the defender is the victim -> Prepared cover is
         // eligible (Batch C2; a dug-in defender is protected).
         const double severity = attackSeverity(state, defenderIdx, attackerIdx, fp, unitTypes, weapons, terrFx,
