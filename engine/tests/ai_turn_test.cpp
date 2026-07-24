@@ -38,16 +38,24 @@ namespace {
 // UNITTYPE.TXT: one class-1 (Infantry) row -- combat_test_util.h's own
 // convention, sufficient for findFirstPlayerUnit's LOWEST-priority scan
 // group and for every combat/movement/dig-in/rest gate this driver exercises.
+// Plus a class-7 (Artillery) row, id 9002, "Form Change"=1 -- unreferenced by
+// every existing test in this file (a superset table, the SAME "extra rows
+// are inert" convention combat_test_util.h's own header comment documents),
+// added only for the Wave 5 Task U AI-half-completes-without-hang test below
+// (a limbered artillery unit whose ranged attack the unlimber gate rejects).
 const std::string kUnitTypeText =
     "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\r\n"
-    "9001\t1\t1\t0\t0\tInfantry\t1\r\n";
+    "9001\t1\t1\t0\t0\tInfantry\t1\r\n"
+    "9002\t1\t7\t0\t0\tArtillery\t1\r\n";
 
 // WEAPON.TXT: Range 0 (melee -- attacker/defender must be hex-adjacent),
 // Full Supply/Supply Cost = Boone's Sharpshooters' own real corpus values
 // (rules/orders.h's own citation, matching battle_screen_test.cpp's
-// kWeaponText), Power a plausible nonzero firepower base.
+// kWeaponText), Power a plausible nonzero firepower base. Plus a Range-5
+// artillery weapon, id 502 (Wave 5 Task U's own AI test, same "inert extra
+// row" convention as the unit-type table above).
 const std::string kWeaponText =
-    "ID\tRange\tPower\tFull Supply\tSupply Cost\r\n501\t0\t50\t8\t5\r\n";
+    "ID\tRange\tPower\tFull Supply\tSupply Cost\r\n501\t0\t50\t8\t5\r\n502\t5\t50\t8\t5\r\n";
 
 const std::string kTileInfoText =
     "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
@@ -570,6 +578,67 @@ TEST_CASE("rejection follow-up: a Dig-In rejection is handled without corrupting
     CHECK_NOTHROW(driver.runFullHalf(h.ctx));
     assertStateInvariants(before, s.model().state);
     CHECK(s.model().state.units[0].dugIn);
+}
+
+TEST_CASE("rejection follow-up: a limbered artillery unit's ranged attack order is rejected by the "
+          "unlimber gate WITHOUT hanging the AI half [RE FUN_00490430:50-54, Wave 5 Task U]") {
+    Harness h;
+    ScenarioSet set = makeBareMap();
+
+    const int confedHex = 10 * 100 + 10;
+    const int unionHex = 13 * 100 + 10;  // within the artillery's Range-5 reach, well short of adjacency
+
+    std::vector<UnitRecord> units = {
+        makeAiUnit(1001, /*side=*/0, confedHex, /*orgNodeId=*/100),  // index 0: the limbered artillery
+        makeAiUnit(2001, /*side=*/1, unionHex, /*orgNodeId=*/200),   // index 1: in weapon reach
+    };
+    units[0].unitTypeId = 9002;  // Artillery (class 7), "Form Change"=1 -- kUnitTypeText's own citation
+    units[0].weaponId = 502;     // Range 5
+    set.roster = resolveTestRoster(units, {makeCorpsOrg(100, 0), makeCorpsOrg(200, 1)});
+    set.placement = buildPlacement(set.roster.units);
+
+    BattleModel m(set);
+    m.playerSide = 1;
+    m.aiControlled[0] = true;
+    seedSupply(m.state);
+    REQUIRE(m.state.units[0].formation == 0);  // limbered -- UnitRecord::formation's own default, unset above
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
+    Deps deps(h.ctx.paths);
+    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
+
+    AiPlan plan;
+    AiOrder atk;
+    atk.unitNum = 0;
+    atk.action = AiAction::kAttack;
+    atk.targetHex = unionHex;
+    atk.groupIndex = 0;
+    plan.orders = {atk};
+    AiOrder term;
+    term.action = AiAction::kTerminator;
+    plan.orders.push_back(term);
+    driver.setPlanForTest(plan);
+
+    const BattleState before = s.model().state;
+    int ticks = 0;
+    CHECK_NOTHROW(ticks = runFullHalfSimulatingHuman(driver, s, h.ctx));
+    // Well under kMaxAiOrders (5200) -- a genuine "no hang", not merely
+    // "eventually rescued by the defensive cap" (Test #849's own citation).
+    // This 2-order plan (attack, terminator) plus a small fallback-chain
+    // budget (tryAdjacentAttack/tryRelocate/devIssueDigIn, all inline within
+    // ONE tick per ai_turn_driver.cpp's own citation) never approaches that
+    // cap if the driver isn't stuck retrying the same rejected order.
+    CHECK(ticks < 20);
+    assertStateInvariants(before, s.model().state);
+    // The rejection left the attack itself unresolved (canAttackHex's own "a
+    // rejection leaves state untouched" contract, combat.h's citation) --
+    // proving the unlimber gate actually fired here, not that the attack
+    // silently landed (this port's WEAPON.TXT/UNITTYPE.TXT fixture would
+    // otherwise let it succeed: Range 5 covers the 3-hex gap, both sides have
+    // supply, nothing else here would reject it).
+    CHECK_FALSE(s.model().state.units[0].fired);
+    CHECK(s.model().state.units[1].men == 100);
 }
 
 TEST_CASE("str-656 half-start notice is set once an AI half begins planning "

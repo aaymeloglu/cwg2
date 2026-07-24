@@ -18,9 +18,26 @@ namespace cwg2 {
 // and did nothing; `reason` is a message-strip/rejection-modal string (may
 // be empty -- some rejections have no captured verbatim text yet, matching
 // battle_screen.cpp's own "" fallback convention for uncaptured hints).
+//
+// `beepOnly` (Wave 5 Task U): most rejections get BOTH the hint-strip beep
+// (battle_screen_input.cpp's own rejectHint, fired unconditionally for every
+// `!ok`, unaffected by this flag) AND a modal (battle_screen.cpp's
+// presentAttackResult, which queues `reason` as a NoticeBox for every
+// `!ok`) -- but the original's own `FUN_00490330` rejection-code dispatcher
+// does NOT show a modal for every code: its numbered cases (1-4/6-9/0xd)
+// each call the modal helper `FUN_004b55a0`; the unlimber-gate code this
+// flag exists for (`0xa`/10) has its OWN case that just `break`s out of the
+// switch with NEITHER a modal NOR an `audio_PlaySfx` call (`00490330.c:39-
+// 40`, raw-disasm-verified this pass) -- narrower than code 5's `default`
+// branch (uncased codes, confirmed beep-only via `audio_PlaySfx(4,1)`).
+// `beepOnly=true` marks a rejection whose original shows no modal, letting
+// the presentation layer suppress its own; the existing unconditional
+// hint+beep already covers the "beep" half either way, so this flag doesn't
+// need to distinguish "silent" from "beep-only" -- both agree on "no modal".
 struct OrderResult {
     bool ok = false;
     std::string reason;
+    bool beepOnly = false;
 };
 
 // state_MoveStepLegalCost's own "infinite/blocked" sentinel (0045e900,

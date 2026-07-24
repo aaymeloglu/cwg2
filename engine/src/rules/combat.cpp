@@ -168,9 +168,27 @@ OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHe
     // withinWeaponReach (extracted Stage 6 playtest pass 4 so the
     // move-and-attack shading overlay reuses it from hypothetical hexes).
     const int range = weaponIntCol(attacker, weapons, "Range", 0);
+
+    // Unlimber gate (Wave 5 Task U) [RE FUN_00490430:50-54, own raw-disasm-
+    // verified this pass -- the ranged-attack branch of
+    // input_HandleAttackClick, asserted `Range>=2` at entry (line 36-38,
+    // `if (iVar2 < 2) AssertFail(...)`)]: BEFORE the range/reach check,
+    // reject with `if (unit.formation==0 && unitType["Form Change"]!=0)`
+    // (`unk_0x9c+0x14`==formation, roster +0xb0; `unitType[+0x4c]`=="Form
+    // Change", the SAME column `unitCanChangeFormation`/orders.cpp already
+    // reads for the melee auto-reform mechanic) -> reject code `0xa`. A
+    // limbered (formation 0) gun with a real limber/deploy toggle can't fire
+    // at range until deployed; `unitCanChangeFormation` returning false for
+    // Heavy Artillery (class 9, UNITTYPE.TXT "Form Change"=0, corpus-
+    // verified -- it has no limber/deploy toggle at all) is the EXEMPTION,
+    // data-driven, not a hand-rolled class check. `beepOnly=true`: this
+    // rejection's own presentation citation (OrderResult::beepOnly) has the
+    // modal-vs-beep trail.
+    if (range > 1 && attacker.formation == 0 && unitCanChangeFormation(attacker, unitTypes))
+        return {false, "This unit must be deployed before it can fire.", /*beepOnly=*/true};
+
     if (!withinWeaponReach(attacker.hexId, targetHexId, range))
         return {false, "Sir, there is no chance of attacking that enemy at this range."};
-    (void)unitTypes;
     return {true, ""};
 }
 
@@ -1057,6 +1075,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     const OrderResult legality = canAttackHex(state, attackerIdx, targetHexId, unitTypes, weapons, map);
     if (!legality.ok) {
         result.reason = legality.reason;
+        result.beepOnly = legality.beepOnly;
         return result;
     }
 

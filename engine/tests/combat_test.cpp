@@ -239,6 +239,124 @@ TEST_CASE("canAttackHex: rejects a unit that has already fired") {
     CHECK_FALSE(canAttackHex(st, 0, 1, unitTypes, weapons, map).ok);
 }
 
+// ---------------------------------------------------------------------------
+// Wave 5 Task U: the unlimber gate. [RE FUN_00490430:50-54, own raw-disasm
+// verification this pass -- the ranged-attack branch of
+// input_HandleAttackClick, entered only when weapon Range>=2 (the function's
+// own entry assert, `if (iVar2 < 2) AssertFail(...)`)]: `if (unit.formation
+// ==0 && unitType["Form Change"]!=0) reject code 0xa`, checked BEFORE the
+// range/reach gate. Bespoke local unitTypes table (this file's own C3-test
+// precedent for "a different column combination than the shared table
+// carries") -- combat_test_util.h's shared makeUnitTypes() has no "Form
+// Change" column at all, so adding one there would silently ACTIVATE
+// prepareAttackFormation's auto-reform mechanic (currently a no-op for
+// every existing melee test in this file, since an absent column reads
+// unitCanChangeFormation as always-false) for every other test in this
+// file and combat_harness_test.cpp -- out of this task's scope, so kept
+// local instead.
+namespace {
+SpreadTable makeUnlimberUnitTypes() {
+    SpreadTable t;
+    t.header = {"ID", "MP", "class", "Stack", "Form Change"};
+    t.rows = {
+        {"9007", "5", "7", "2", "1"},  // ordinary Artillery -- HAS a limber/deploy toggle
+        {"9009", "5", "9", "2", "0"},  // Heavy Artillery -- corpus-verified Form Change=0, no toggle
+        {"9002", "5", "1", "1", "1"},  // generic defender (Infantry)
+    };
+    return t;
+}
+}  // namespace
+
+TEST_CASE("canAttackHex: rejects a LIMBERED (formation 0) artillery ranged attack when its own "
+          "UNITTYPE \"Form Change\" column is nonzero -- the unlimber gate [RE FUN_00490430:50-54, "
+          "Wave 5 Task U]") {
+    const SpreadTable unitTypes = makeUnlimberUnitTypes();
+    const SpreadTable weapons = makeWeapons();  // 505: Range 5
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hex*/505, 0, /*unitTypeId=*/9007, 5, /*men=*/100, /*origMen=*/100),  // artillery
+         makeUnit(2000, 1, /*hex*/510, 0, /*unitTypeId=*/9002, 5, /*men=*/100, /*origMen=*/100)},  // defender
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 505;  // Range 5 -- the ranged/artillery branch
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[0].formation = 0;  // limbered
+    const ScenarioMap map = makeUniformMap(8, 12);
+
+    const OrderResult r = canAttackHex(st, /*attackerIdx=*/0, /*targetHexId=*/510, unitTypes, weapons, map);
+    CHECK_FALSE(r.ok);
+    CHECK(r.beepOnly);  // matches the original's own modal-vs-beep split (OrderResult::beepOnly citation)
+}
+
+TEST_CASE("canAttackHex: a DEPLOYED (formation 1) artillery is NOT blocked by the unlimber gate -- "
+          "the gate only fires while limbered [Wave 5 Task U]") {
+    const SpreadTable unitTypes = makeUnlimberUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hex*/505, 0, /*unitTypeId=*/9007, 5, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, /*hex*/510, 0, /*unitTypeId=*/9002, 5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 505;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[0].formation = 1;  // deployed
+    const ScenarioMap map = makeUniformMap(8, 12);
+
+    CHECK(canAttackHex(st, /*attackerIdx=*/0, /*targetHexId=*/510, unitTypes, weapons, map).ok);
+}
+
+TEST_CASE("canAttackHex: Heavy Artillery (class 9, \"Form Change\"==0) is EXEMPT from the unlimber "
+          "gate and can attack while LIMBERED -- the exemption is data-driven off UNITTYPE.TXT's own "
+          "column, not a hand-rolled class check [Wave 5 Task U]") {
+    const SpreadTable unitTypes = makeUnlimberUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hex*/505, 0, /*unitTypeId=*/9009, 5, /*men=*/100, /*origMen=*/100),  // Heavy Arty
+         makeUnit(2000, 1, /*hex*/510, 0, /*unitTypeId=*/9002, 5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 505;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[0].formation = 0;  // limbered -- would reject an ORDINARY artillery unit
+    const ScenarioMap map = makeUniformMap(8, 12);
+
+    // Mutation tooth: dropping the `unitCanChangeFormation` check (treating
+    // EVERY Range>1 attacker as gated purely on formation==0) would reject
+    // this attack too -- this assertion pair is what catches that.
+    CHECK(canAttackHex(st, /*attackerIdx=*/0, /*targetHexId=*/510, unitTypes, weapons, map).ok);
+}
+
+TEST_CASE("resolveAttack: the unlimber gate's own rejection propagates AttackResult::beepOnly=true "
+          "end to end, and leaves state untouched [Wave 5 Task U]") {
+    const SpreadTable unitTypes = makeUnlimberUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hex*/505, 0, /*unitTypeId=*/9007, 5, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, /*hex*/510, 0, /*unitTypeId=*/9002, 5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 505;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[0].formation = 0;
+    const ScenarioMap map = makeUniformMap(8, 12);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    FixedRng rng(0);
+    const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/510, unitTypes, weapons, terrFx,
+                                         transFx, tileInfo, map, rng, nullptr);
+    CHECK_FALSE(r.ok);
+    CHECK(r.beepOnly);
+    CHECK(st.units[0].supply == 8);  // untouched -- canAttackHex's own "rejection leaves state
+                                       // untouched" contract (combat.h's citation)
+    CHECK_FALSE(st.units[0].fired);
+    CHECK(st.units[1].men == 100);
+}
+
 TEST_CASE("attackFirePowerTotal: hand-computed vector, raw-PE-verified constants") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();

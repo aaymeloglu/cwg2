@@ -454,6 +454,11 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
 struct AttackResult {
     bool ok = false;
     std::string reason;
+    // Echo of canAttackHex's own OrderResult::beepOnly (Wave 5 Task U) --
+    // only meaningful when `ok==false`; see that field's own citation for
+    // the modal-vs-beep trail. Defaults false (unchanged for every
+    // pre-existing rejection reason).
+    bool beepOnly = false;
     bool rearAttack = false;
     // "Firepower" row (two-column modal): each side's OWN fire-estimate
     // (fireEstimateForOwnUnit) delta across the attack -- snapshotted before

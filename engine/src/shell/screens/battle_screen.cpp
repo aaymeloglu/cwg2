@@ -700,10 +700,21 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
         // inside an ACTIVE attack resolution, g_AttackInProgress's own gate
         // -- an illegal/rejected attack never reaches the do_the_combat
         // wrappers at all).
-        modalQueue_.push_back(result.reason.empty()
-                                  ? "Sir, there is no chance of attacking that enemy at this range."
-                                  : result.reason);
-        openNextModal();
+        //
+        // Wave 5 Task U: `beepOnly` rejections (currently only the unlimber
+        // gate, AttackResult::beepOnly's own citation) skip this modal
+        // entirely -- the hint-strip text + beep already fired unconditionally
+        // in finalizeAttack (battle_screen_input.cpp), matching the original's
+        // own modal-vs-beep split by rejection code. This also keeps the AI
+        // driver from pausing on `turnModalOpen()` for a rejection it can
+        // still route around (tryAdjacentAttack/tryRelocate/devIssueDigIn,
+        // ai_turn_driver.cpp) within the same tick.
+        if (!result.beepOnly) {
+            modalQueue_.push_back(result.reason.empty()
+                                      ? "Sir, there is no chance of attacking that enemy at this range."
+                                      : result.reason);
+            openNextModal();
+        }
         return;
     }
 
