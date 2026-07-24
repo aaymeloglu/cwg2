@@ -193,10 +193,20 @@ public:
     // attack-gesture branch uses (issueAttackOrder), by hex (col,row), and
     // presents the result through the SAME modal sequence a real click
     // would -- so main.cpp's --attack flag can screenshot the result modal
-    // headlessly, not just assert on the returned AttackResult.
+    // headlessly, not just assert on the returned AttackResult. Wave 5 Task
+    // M: mirrors handleMapLeftClick's own real-click branch -- a triggering
+    // click for a HUMAN attacker stashes instead of resolving (`result` is
+    // then a synthetic ok=false placeholder, not a real rejection), so this
+    // opens the combat-choice modal instead of presenting it as a result.
+    // ai_turn_driver.cpp's own calls through this seam never hit that branch
+    // (AI never stashes, resolveOrDeferStackChoice's own citation).
     AttackResult devIssueAttack(AppContext& ctx, int toCol, int toRow) {
         const AttackResult result = input_.issueAttackOrder(toCol * 100 + toRow);
-        presentAttackResult(ctx, result);
+        if (input_.pendingStackChoiceAttack()) {
+            openStackChoiceModal();
+        } else {
+            presentAttackResult(ctx, result);
+        }
         return result;
     }
     bool moveAnimating() const { return moveAnim_.has_value(); }
@@ -242,6 +252,10 @@ public:
     MenuBar& menuBarForTest() { return menuBar_; }
     bool confirmModalOpen() const { return confirmModal_ != nullptr; }
     const ConfirmModal* confirmModal() const { return confirmModal_.get(); }
+    // Wave 5 Task M test/dev seams, same class as confirmModalOpen()/
+    // confirmModal() above.
+    bool stackChoiceModalOpen() const { return stackChoiceModal_ != nullptr; }
+    const ConfirmModal* stackChoiceModal() const { return stackChoiceModal_.get(); }
     // Stage 6 Task 13 dev/screenshot seams (same class as devIssueMove/
     // devOpenRestModal): open each overlay headlessly so main.cpp's
     // --tent/--casualty/--endgame can dump it for an oracle eyeball.
@@ -526,6 +540,15 @@ private:
     // resupply path builds the SAME widget type). No-op (no modal opened) if
     // prepareRestModal() returns nullopt (no own-side unit selected).
     void openRestModal();
+    // Wave 5 Task M: builds stackChoiceModal_ from input_.pendingStackChoiceAttack()
+    // (no-op if unset). string_2 entries 23/24 (verbatim, re/export-resources/
+    // string_2.txt) and string_16 entries 247-250 (button labels) -- the
+    // oracle screenshot's own pinned layout for Arm A ("Both Units" LEFT,
+    // "Just Artillery" RIGHT); Arm B mirrors it (own citation, corroborated
+    // by FUN_0047d0b0's own button-table declaration parity, both dialogs
+    // sharing the SAME first-button-is-"Just Artillery" shape). Wood-styled
+    // via turnModalStyle_, same borrowed-pointer contract as confirmModal_.
+    void openStackChoiceModal();
     // Sword over the map, hand over HUD chrome -- battlefield.md "Scrolling &
     // cursor". Takes the caller's already-computed hudConsumed (hud_.
     // handleEvent's own bottomBarRect()/minimap-rect containment check,
@@ -771,6 +794,13 @@ private:
     // Which menu command (menu_cmd::kNew or kExit) opened confirmModal_, so the
     // Yes branch can route New->menu vs Exit->quit.
     int confirmModalCommand_ = 0;
+
+    // Wave 5 Task M: the combat-choice modal (Arm A/B, openStackChoiceModal's
+    // own citation). Wood-styled via turnModalStyle_, same borrowed-pointer
+    // lifetime contract as confirmModal_ above -- input_.pendingStackChoiceAttack()
+    // is the single source of truth for WHICH dialog/pending attack this
+    // answers; this widget only carries the two-button UI state.
+    std::unique_ptr<ConfirmModal> stackChoiceModal_;
 };
 
 }  // namespace cwg2

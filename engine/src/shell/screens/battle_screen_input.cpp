@@ -273,9 +273,9 @@ std::optional<BattleScreenInput::RestModalRequest> BattleScreenInput::prepareRes
     return RestModalRequest{model_.state.supplyPool[size_t(unit.side)], ladder};
 }
 
-AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId) {
+AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, StackTargetChoice choice) {
     const AttackResult result = resolveAttack(model_.state, unitIdx, toHexId, unitTypes_, weapons_, terrFx_,
-                                              transFx_, tileInfo_, model_.set.map, rng_, &undo_);
+                                              transFx_, tileInfo_, model_.set.map, rng_, &undo_, choice);
     if (result.ok) {
         hud_.setUndoEnabled(!undo_.empty());  // resolveAttack CLEARS undo_ on success (gameplay.md §5)
         recomputeMoveRange();  // the attacker's MP/fired state changed -- shading follows
@@ -339,6 +339,34 @@ std::optional<int> BattleScreenInput::selectApproachHex(int unitIdx, int targetH
     return best;
 }
 
+std::optional<StackTargetChoice> BattleScreenInput::resolveOrDeferStackChoice(int unitIdx, int toHexId) {
+    const StackChoiceModal which = stackChoiceRequired(model_.state, unitIdx, toHexId, unitTypes_, weapons_);
+    if (which == StackChoiceModal::kNone) return StackTargetChoice::kNone;
+
+    const int side = model_.state.units[size_t(unitIdx)].side;
+    if (model_.aiControlled[size_t(side)]) {
+        // AI never opens a modal (same gating pattern ai_turn_driver.cpp
+        // already uses elsewhere, e.g. bulk resupply) -- passes the pinned
+        // constant explicitly [RE FUN_00477660 case 0x69->kBothUnits /
+        // 0x68->kJustCombat] rather than relying on kNone's own identical
+        // fallback, for clarity/testability at the call site.
+        return which == StackChoiceModal::kFishInBarrel ? StackTargetChoice::kBothUnits
+                                                          : StackTargetChoice::kJustCombat;
+    }
+    // Human: stash and defer -- BattleScreen notices pendingStackChoiceAttack()
+    // and opens the matching modal; resolvePendingStackChoiceAttack replays
+    // this same attack once the human answers.
+    pendingStackChoiceAttack_ = PendingStackChoiceAttack{unitIdx, toHexId, which};
+    return std::nullopt;
+}
+
+AttackResult BattleScreenInput::resolvePendingStackChoiceAttack(StackTargetChoice choice) {
+    if (!pendingStackChoiceAttack_) return {};
+    const PendingStackChoiceAttack pending = *pendingStackChoiceAttack_;
+    pendingStackChoiceAttack_.reset();
+    return issueAttackOrderWithChoice(pending.unitIdx, pending.toHexId, choice);
+}
+
 AttackResult BattleScreenInput::issueAttackOrder(int toHexId) {
     if (!model_.selectedUnit) return {};
     const int unitIdx = *model_.selectedUnit;
@@ -348,6 +376,18 @@ AttackResult BattleScreenInput::issueAttackOrder(int toHexId) {
     // citations).
     if (sel.side != model_.state.currentSide) return {};
 
+    // Wave 5 Task M: checked BEFORE any move-and-attack repositioning,
+    // matching the original's own architecture -- combat_DrlCanWeAttack/
+    // FUN_00490430 both run as part of the LEGALITY check, upstream of any
+    // move-up command. nullopt means a human must answer a modal first;
+    // stashed already, this click is done.
+    const std::optional<StackTargetChoice> choice = resolveOrDeferStackChoice(unitIdx, toHexId);
+    if (!choice) return {};
+    return issueAttackOrderWithChoice(unitIdx, toHexId, *choice);
+}
+
+AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHexId, StackTargetChoice choice) {
+    const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
     // MOVE-AND-ATTACK in one click (Stage 6 playtest pass 5 item 2,
     // input_HandleAttackClick 00416c10:103-153). When the target is NOT within
     // weapon reach of the unit's CURRENT hex but the unit can MOVE to a firing
@@ -378,7 +418,7 @@ AttackResult BattleScreenInput::issueAttackOrder(int toHexId) {
             // animation (moveAnim_), and pushes the move onto undo_.
             const OrderResult moved = issueMoveOrder(*approach);
             if (moved.ok) {
-                const AttackResult atk = finalizeAttack(unitIdx, toHexId);
+                const AttackResult atk = finalizeAttack(unitIdx, toHexId, choice);
                 if (!atk.ok) {
                     // The reform/attack was unaffordable from the approach hex.
                     // 00416c10 budgets move+form+attack TOGETHER and only commits
@@ -401,7 +441,7 @@ AttackResult BattleScreenInput::issueAttackOrder(int toHexId) {
 
     // Direct attack (already in reach) OR no reachable firing position: resolve /
     // reject from the current hex (finalizeAttack sets the rejection hint itself).
-    return finalizeAttack(unitIdx, toHexId);
+    return finalizeAttack(unitIdx, toHexId, choice);
 }
 
 std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) {

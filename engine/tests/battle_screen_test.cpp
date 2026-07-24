@@ -8,6 +8,7 @@
 // test.cpp's pattern) so no .SCF/.MHX/.UDT parsing is needed for the model.
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cstdlib>
 #include <string>
 
@@ -95,6 +96,17 @@ const std::string kUnitTypeText =
 // (Range=5) used ONLY by that new test.
 const std::string kWeaponText = "ID\tFull Supply\tSupply Cost\tRange\r\n501\t8\t5\t0\r\n505\t8\t5\t5\r\n";
 
+// Wave 5 Task M: kWeaponText plus a "Power" column (both rows 50, matching
+// combat_test.cpp's own hand-computed-vector fixtures) -- the combat-choice
+// modal's screen-level tests need a real, nonzero firepower magnitude to
+// distinguish "casualties landed roughly equal" (Both Units) from "landed
+// 5x apart" (Just Artillery); kWeaponText's own missing Power column (every
+// OTHER test's weaponPowerTerm fallback reads 0) would floor every attack's
+// casualties to the SAME "at least 1" minimum regardless of which choice
+// resolved, defeating both assertions.
+const std::string kArtilleryStackWeaponText =
+    "ID\tFull Supply\tSupply Cost\tRange\tPower\r\n501\t8\t5\t0\t50\r\n505\t8\t5\t5\t900\r\n";
+
 // TERRFX.TXT (Stage 6 Task 8): BattleScreen::enter() now loads this
 // unconditionally (rules::moveCost/legalMoves' own data source, gamedata/
 // terrfx.h's citation) -- a missing file would throw inside enter()'s try
@@ -161,7 +173,14 @@ struct Harness {
     TempDir dir{"battle_screen"};
     AppContext ctx{};
 
-    Harness() {
+    // `weaponText` (Wave 5 Task M): defaults to kWeaponText so every
+    // pre-existing call site (`Harness h;`) is unaffected. kWeaponText has
+    // no "Power" column at all (weaponPowerTerm's own fallback reads 0 for
+    // both rows), which is fine for every test that never needs a nonzero
+    // firepower magnitude -- but the combat-choice modal's own screen-level
+    // tests DO (they compare relative casualty magnitudes between two
+    // defenders), so those pass kArtilleryStackWeaponText instead.
+    explicit Harness(const std::string& weaponText = kWeaponText) {
         fs::create_directories(dir / "PICS");
         fs::create_directories(dir / "SPREAD");
         for (const char* name : {"MAINSCRN.LBM", "NMAINSCR.LBM", "HEX1.LBM", "NHEX1.LBM",
@@ -171,7 +190,7 @@ struct Harness {
             writeMinimalLbm(dir / "PICS" / name, 70, 60, /*fillIndex=*/5);
         writeTextFile(dir / "SPREAD" / "TILEINFO.TXT", kTileInfoText);
         writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", kUnitTypeText);
-        writeTextFile(dir / "SPREAD" / "WEAPON.TXT", kWeaponText);
+        writeTextFile(dir / "SPREAD" / "WEAPON.TXT", weaponText);
         writeTextFile(dir / "SPREAD" / "TERRFX.TXT", kTerrFxText);
         writeTextFile(dir / "SPREAD" / "TRANSFX.TXT", kTransFxText);
         writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);
@@ -311,6 +330,91 @@ BattleModel makeStackedTestModel(int side = 0) {
     set.placement = buildPlacement(set.roster.units);
     BattleModel m(std::move(set));
     m.playerSide = side;
+    return m;
+}
+
+// Wave 5 Task M: a fresh 3-unit fixture (not built off makeSet(), which has
+// no Range>1 attacker) for the combat-choice modal's screen-level tests.
+// state index 0 is the CONFEDERATE attacker (hex 505, weaponId 505 --
+// kWeaponText's own Range=5 row, kFishInBarrel-eligible). State indices 1/2
+// are a UNION 2-stack at hex 507 (col5,row7 -- 2 rows down the SAME column
+// as the attacker, comfortably within Range 5), both unitTypeId 9001 (SAME
+// class -- see the fixture body's own citation on why): index 1 is the
+// "artillery" occupant (weaponId 505, Range>=2 -- the field Arm A's own
+// per-defender multiplier reads), index 2 is the "non-artillery" occupant
+// (weaponId 501, Range=0).
+BattleModel makeArtilleryStackTestModel() {
+    ScenarioSet set = makeBareMap();
+
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.name = "Test Confederate Corps";
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.name = "Test Union Corps";
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord attacker;
+    attacker.id = 1;
+    attacker.side = 0;
+    attacker.hexId = 505;
+    attacker.arrivalTurn = 0;
+    attacker.movePoints = 5;
+    attacker.unitTypeId = 9001;
+    attacker.orgNodeId = confedOrg.id;
+    attacker.weaponId = 505;
+    // men=2000 (not the usual 100): the attacker's own weapon Range=5 (>1)
+    // triggers the /9 long-range strength discount (applyMountedLongRangeScale),
+    // and this fixture needs enough headroom left AFTER that discount for
+    // Arm A's own x1.25/x0.25 split to produce a clearly distinguishable
+    // casualty gap between the two defenders below.
+    attacker.origMen = 2000;
+    attacker.men = 2000;
+    attacker.u7 = 82;
+    attacker.u8 = 85;
+    // formation=1 (deployed): canAttackHex's own unlimber gate rejects a
+    // Range>1 attacker in formation 0 that CAN change formation (kUnitTypeText's
+    // "Form Change"=1 for 9001) -- see canAttackHex's own citation.
+    attacker.formation = 1;
+
+    // Both defenders share the SAME unitTypeId (9001) -- Arm A's own
+    // multiplier gate reads ONLY the defender's WEAPON Range column, never
+    // UNITTYPE class/Stack (firePowerCore's own citation); keeping the class
+    // identical isolates the Arm A effect from attackSeverity's own
+    // class-dependent terms, which would otherwise confound the "roughly
+    // equal under Both Units" / "5x apart under Just Artillery" assertions
+    // below with an unrelated class difference.
+    UnitRecord defenderArty;
+    defenderArty.id = 2;
+    defenderArty.side = 1;
+    defenderArty.hexId = 507;
+    defenderArty.arrivalTurn = 0;
+    defenderArty.movePoints = 5;
+    defenderArty.unitTypeId = 9001;
+    defenderArty.orgNodeId = unionOrg.id;
+    defenderArty.weaponId = 505;  // Range=5 -- the "artillery" occupant for this fixture's own purposes
+    defenderArty.origMen = 100;
+    defenderArty.men = 100;
+    defenderArty.u7 = 82;
+    defenderArty.u8 = 85;
+
+    UnitRecord defenderInf = defenderArty;
+    defenderInf.id = 3;
+    defenderInf.weaponId = 501;  // Range=0 -- the "non-artillery" occupant
+
+    set.roster = resolveTestRoster({attacker, defenderArty, defenderInf}, {confedOrg, unionOrg});
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
+    // BattleState::supply reads a raw UDT field this synthetic UnitRecord
+    // (no .raw blob) never populates -- defaults to 0, which canAttackHex's
+    // own supply gate rejects outright. Set directly on the built state,
+    // same workaround combat_test.cpp's own fixtures use.
+    for (BattleUnit& u : m.state.units) u.supply = 8;
     return m;
 }
 
@@ -2688,4 +2792,84 @@ TEST_CASE("Task 15 fix round wave 2: the menu bar's End Turn command is greyed "
     REQUIRE(entry2 >= 0);
     s.handleEvent(h.ctx, clickEntryOf(s.menuBar(), 1, entry2));
     CHECK(s.resupplyModalOpen());  // the SAME click genuinely worked this time
+}
+
+// --- Wave 5 Task M: the combat-choice modal -------------------------------
+
+TEST_CASE("Wave 5 Task M: a HUMAN Range>=2 attacker on a live 2-occupant hex opens the \"fish in "
+          "a barrel\" modal with the pinned text/buttons -- the RIGHT (\"Just Artillery\") button "
+          "dispatches StackTargetChoice::kJustArtillery through to the attack, concentrating "
+          "casualties on the artillery occupant [RE string_2 entry 23, string_16 247/248]") {
+    Harness h(kArtilleryStackWeaponText);
+    BattleScreen s(makeArtilleryStackTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    REQUIRE(s.devSelectHex(505));  // the attacker
+    CHECK_FALSE(s.stackChoiceModalOpen());
+
+    const AttackResult pending = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/7);
+    CHECK_FALSE(pending.ok);  // synthetic placeholder -- the real attack hasn't resolved yet
+    CHECK(s.model().state.units[0].men == 2000);  // nothing committed yet -- state untouched
+    REQUIRE(s.stackChoiceModalOpen());
+    CHECK(s.stackChoiceModal()->message() ==
+          "General, should we target the enemy battery?\nOr blast 'em all, like fish in a barrel?");
+    CHECK(s.stackChoiceModal()->leftLabel() == "Both Units");
+    CHECK(s.stackChoiceModal()->rightLabel() == "Just Artillery");
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // RIGHT button -- "Just Artillery"
+    CHECK_FALSE(s.stackChoiceModalOpen());             // resolved, no longer pending
+    CHECK(s.model().state.units[0].fired);              // the attack actually ran
+
+    // kJustArtillery: the Range>=2 defender (state idx 1) is scaled x1.25,
+    // the Range<2 defender (state idx 2) x0.25 -- a 5x systematic gap that
+    // dwarfs the formula's own +-20% RNG jitter (rngTerm's own range), so
+    // the artillery occupant's own casualties should read CLEARLY higher
+    // than the non-artillery occupant's, proving the RIGHT button's answer
+    // reached resolveAttack (a kBothUnits/kJustCombat fallback would give
+    // both an EQUAL 0.75x split instead).
+    const int artyLoss = 100 - s.model().state.units[1].men;
+    const int infLoss = 100 - s.model().state.units[2].men;
+    CAPTURE(artyLoss, infLoss);
+    CHECK(artyLoss > infLoss);
+}
+
+TEST_CASE("Wave 5 Task M: an AI-controlled Range>=2 attacker's artillery-on-2-stack attack "
+          "completes with NO combat-choice modal, and \"Both Units\" weighting (roughly EQUAL "
+          "casualties on both defenders) applies [RE FUN_00477660 case 0x69 -> kBothUnits]") {
+    Harness h(kArtilleryStackWeaponText);
+    BattleModel m = makeArtilleryStackTestModel();
+    m.aiControlled[0] = true;  // the attacker's own side -- AI never opens a modal
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+    REQUIRE(s.aiControlled(0));
+
+    REQUIRE(s.devSelectHex(505));
+    const AttackResult r = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/7);
+
+    CHECK_FALSE(s.stackChoiceModalOpen());  // never opened for an AI-controlled attacker
+    REQUIRE(r.ok);                          // the attack resolved synchronously, no defer
+    CHECK(s.model().state.units[0].fired);
+
+    // kBothUnits: BOTH defenders scale x0.75 UNIFORMLY at the FIREPOWER
+    // stage (firePowerCore's own gate) -- NOT a claim of exactly-equal
+    // final casualties: attackSeverity has its OWN, INDEPENDENT (and
+    // correctly-pinned, pre-existing) "both long-range" bonus
+    // (`attackerRange>1 && defenderRange>1 -> severity*=1.5`, plus a
+    // different `scale` branch) that this fixture's own artillery defender
+    // (Range=5, same column Arm A reads) ALSO triggers regardless of which
+    // choice resolves -- so the artillery occupant legitimately still takes
+    // somewhat more than the non-artillery one even under Both Units. The
+    // meaningful, choice-DISCRIMINATING assertion is the bound below: both
+    // took REAL, same-order-of-magnitude casualties (neither near-zero
+    // while the other is large) -- NOT the >=5x-apart, one-sided split
+    // kJustArtillery's OWN firepower gate (the sibling human test above)
+    // adds ON TOP of this same severity-formula bonus.
+    const int artyLoss = 100 - s.model().state.units[1].men;
+    const int infLoss = 100 - s.model().state.units[2].men;
+    CAPTURE(artyLoss, infLoss);
+    CHECK(artyLoss > 0);
+    CHECK(infLoss > 0);
+    CHECK(infLoss >= artyLoss / 6);
 }

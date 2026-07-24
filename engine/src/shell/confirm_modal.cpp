@@ -1,5 +1,6 @@
 #include "shell/confirm_modal.h"
 
+#include <algorithm>
 #include <memory>
 
 #include "ui/button.h"
@@ -12,7 +13,8 @@ constexpr int kPad = 16;  // panel interior margin, shared by layout() and rende
 int linePitch(const FontAtlas& font) { return font.height() + 2; }
 }  // namespace
 
-ConfirmModal::ConfirmModal(std::string message) : message_(std::move(message)) {}
+ConfirmModal::ConfirmModal(std::string message, std::string leftLabel, std::string rightLabel)
+    : message_(std::move(message)), leftLabel_(std::move(leftLabel)), rightLabel_(std::move(rightLabel)) {}
 
 void ConfirmModal::choose(bool yes) {
     confirmed_ = yes;
@@ -37,27 +39,38 @@ void ConfirmModal::layout(AppContext& ctx) {
     laidOut_ = true;
     const FontAtlas& font = *ctx.menuFont;
 
-    constexpr int kPanelW = 360;
-    const int textW = kPanelW - 2 * kPad;
+    constexpr int kMinPanelW = 360;
+    const int lineH = linePitch(font);
+    constexpr int kMinBtnW = 72, kBtnH = 22, kGap = 12, kBtnGap = 16, kBtnTextPad = 12;
+    // Wave 5 Task M: custom labels (e.g. "Just Artillery") can run longer
+    // than "No"/"Yes" -- button width grows to fit either label (both
+    // buttons share one width, matching the original's own uniform-width
+    // button pair), and the panel widens to fit the pair if that would
+    // otherwise overflow it. Every pre-existing "No"/"Yes" caller keeps the
+    // exact prior 72px/360px geometry (both labels comfortably under the
+    // kMinBtnW floor).
+    const int btnW = std::max({kMinBtnW, font.textWidth(leftLabel_) + kBtnTextPad,
+                               font.textWidth(rightLabel_) + kBtnTextPad});
+    const int pairW = 2 * btnW + kBtnGap;
+    const int panelW = std::max(kMinPanelW, pairW + 2 * kPad);
+    const int textW = panelW - 2 * kPad;
     lines_ = wrapText(font, message_, textW);  // shared helper, font_atlas.h
 
-    const int lineH = linePitch(font);
-    constexpr int kBtnW = 72, kBtnH = 22, kGap = 12, kBtnGap = 16;
     const int bodyH = static_cast<int>(lines_.size()) * lineH;
     const int panelH = kPad + bodyH + kGap + kBtnH + kPad;
-    panel_ = {(IndexedFramebuffer::kWidth - kPanelW) / 2,
-              (IndexedFramebuffer::kHeight - panelH) / 2, kPanelW, panelH};
+    panel_ = {(IndexedFramebuffer::kWidth - panelW) / 2, (IndexedFramebuffer::kHeight - panelH) / 2, panelW,
+             panelH};
 
     const int by = panel_.y + panel_.h - kPad - kBtnH;
-    const int pairW = 2 * kBtnW + kBtnGap;
-    const int leftX = panel_.x + (kPanelW - pairW) / 2;
-    // Oracle-pinned button order (live original, T15): No on the LEFT, Yes on
-    // the RIGHT -- the reverse of a naive Yes-first layout.
-    Rect no{leftX, by, kBtnW, kBtnH};
-    Rect yes{leftX + kBtnW + kBtnGap, by, kBtnW, kBtnH};
-    widgets_.add(std::make_unique<Button>(no, "No", [this]() { choose(false); }));
-    auto* yesBtn = widgets_.add(std::make_unique<Button>(yes, "Yes", [this]() { choose(true); }));
-    widgets_.setFocus(yesBtn);
+    const int leftX = panel_.x + (panelW - pairW) / 2;
+    // Oracle-pinned button order (live original, T15): the LEFT button is
+    // the "No"-position answer (confirmed()==false), RIGHT is "Yes"
+    // (confirmed()==true) -- the reverse of a naive Yes-first layout.
+    Rect leftRect{leftX, by, btnW, kBtnH};
+    Rect rightRect{leftX + btnW + kBtnGap, by, btnW, kBtnH};
+    widgets_.add(std::make_unique<Button>(leftRect, leftLabel_, [this]() { choose(false); }));
+    auto* rightBtn = widgets_.add(std::make_unique<Button>(rightRect, rightLabel_, [this]() { choose(true); }));
+    widgets_.setFocus(rightBtn);
 }
 
 const WidgetStyle& ConfirmModal::activeStyle(AppContext& ctx) const {

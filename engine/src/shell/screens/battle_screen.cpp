@@ -878,6 +878,24 @@ void BattleScreen::openRestModal() {
     resupplyModal_->setStyle(&resupplyModalStyle_, resupplyModalStyle_.bodyTextInk());
 }
 
+void BattleScreen::openStackChoiceModal() {
+    const auto& pending = input_.pendingStackChoiceAttack();
+    if (!pending) return;
+
+    // string_2 entries 23/24 (00817bc0/00817c6c, re/export/strings.txt),
+    // string_16 entries 247-250 (button labels, re/export-resources/
+    // string_16.txt) -- both verbatim.
+    if (pending->which == StackChoiceModal::kFishInBarrel) {
+        stackChoiceModal_ = std::make_unique<ConfirmModal>(
+            "General, should we target the enemy battery?\nOr blast 'em all, like fish in a barrel?",
+            "Both Units", "Just Artillery");
+    } else {
+        stackChoiceModal_ = std::make_unique<ConfirmModal>("Which unit shall our sharpshooters harass, Sir?",
+                                                            "Just Combat", "Just Artillery");
+    }
+    stackChoiceModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
+}
+
 void BattleScreen::updateCursor(AppContext& ctx, bool overChrome) const {
     if (!ctx.cursor) return;
     ctx.cursor->setShape(overChrome ? kPlaceholderHandCursorFrame : kPlaceholderSwordCursorFrame);
@@ -1146,6 +1164,36 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         return;
     }
 
+    // Wave 5 Task M: the combat-choice modal (Arm A "fish in a barrel" /
+    // Arm B the Specialist target picker) -- same "swallows every event
+    // while open" contract, same two-button FORCED-CHOICE idiom as
+    // confirmModal_ above (Escape resolves to the LEFT/default answer, NOT
+    // a cancel -- the pinned original dialogs have no cancel path, own
+    // citation on ConfirmModal's Escape/N handling). confirmed()==true is
+    // always the RIGHT button, "Just Artillery" in BOTH dialogs
+    // (openStackChoiceModal's own citation) -- confirmed() alone doesn't say
+    // which ENUM value that means without knowing which dialog is open,
+    // read from input_.pendingStackChoiceAttack() (still set -- only
+    // resolvePendingStackChoiceAttack below clears it).
+    if (stackChoiceModal_) {
+        stackChoiceModal_->handleEvent(ctx, e);
+        if (stackChoiceModal_->dismissed()) {
+            const bool justArtillery = stackChoiceModal_->confirmed();
+            StackTargetChoice choice = StackTargetChoice::kNone;
+            if (const auto& pending = input_.pendingStackChoiceAttack()) {
+                if (pending->which == StackChoiceModal::kFishInBarrel) {
+                    choice = justArtillery ? StackTargetChoice::kJustArtillery : StackTargetChoice::kBothUnits;
+                } else {
+                    choice = justArtillery ? StackTargetChoice::kJustArtillery : StackTargetChoice::kJustCombat;
+                }
+            }
+            stackChoiceModal_.reset();
+            const AttackResult r = input_.resolvePendingStackChoiceAttack(choice);
+            presentAttackResult(ctx, r);
+        }
+        return;
+    }
+
     // Stage 6 Task 14: the menu bar (when visible) sees events before the map.
     // It consumes bar/dropdown clicks and, while a dropdown is open, a
     // click-away that closes it; a wired item's command comes back via
@@ -1346,7 +1394,18 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             return;
         }
         if (!aiTurn && camera_ && !e.rightButton && !hudConsumed) {
-            if (const std::optional<AttackResult> atk = input_.handleMapLeftClick(e.x, e.y)) presentAttackResult(ctx, *atk);
+            const std::optional<AttackResult> atk = input_.handleMapLeftClick(e.x, e.y);
+            // Wave 5 Task M: a triggering click against a HUMAN attacker
+            // stashes a pending combat-choice attack instead of resolving --
+            // openStackChoiceModal() (below) owns opening the right modal;
+            // this click is done either way, no presentAttackResult (the
+            // "result" it got back is a synthetic ok=false placeholder, not
+            // a real rejection).
+            if (input_.pendingStackChoiceAttack()) {
+                openStackChoiceModal();
+            } else if (atk) {
+                presentAttackResult(ctx, *atk);
+            }
         }
         return;
     }
@@ -1426,10 +1485,14 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
     // freshly auto-selected enemy unit with no guard stopping them from
     // driving it themselves (see aiControlsCurrentSide()'s own citation on
     // the sibling fix) -- exactly the reported "I'm still controlling the
-    // union". The other three gates (overlay_/resupplyModal_/confirmModal_)
-    // stay absolute: tick() has no logic to wait on any of those, so a human
-    // opening one of them still genuinely pauses the AI, same as before.
-    if (overlay_ || resupplyModal_ || confirmModal_ || !camera_) return;
+    // union". The other gates (overlay_/resupplyModal_/confirmModal_/
+    // stackChoiceModal_) stay absolute: tick() has no logic to wait on any of
+    // those, so a human opening one of them still genuinely pauses the AI,
+    // same as before. stackChoiceModal_ (Wave 5 Task M) never opens for an
+    // AI-controlled side to begin with (resolveOrDeferStackChoice's own
+    // citation), but listed here anyway for the same "swallows every event"
+    // contract every other modal in this list gets.
+    if (overlay_ || resupplyModal_ || confirmModal_ || stackChoiceModal_ || !camera_) return;
     if (turnModal_ && !aiControlsCurrentSide()) return;
 
     // Stage 6 Task 8: the move-order camera animation, while one is in
@@ -1574,6 +1637,7 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     if (turnModal_) turnModal_->render(ctx, fb);
     if (resupplyModal_) resupplyModal_->render(ctx, fb);
     if (confirmModal_) confirmModal_->render(ctx, fb);
+    if (stackChoiceModal_) stackChoiceModal_->render(ctx, fb);
 
     // Stage 6 Task 13: the overlay paints its full-screen backdrop over the
     // battle (drawn last so it covers everything). ScreenManager still draws

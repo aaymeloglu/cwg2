@@ -153,6 +153,35 @@ public:
     // issueMoveOrder's own "No, sir" citation already documents) -- instant
     // resolution + the result modal is this port's own documented
     // substitute, per the plan's own contingency for this exact gap.
+    // Wave 5 Task M: when `stackChoiceRequired` (rules/combat.h) flags a
+    // combat-choice modal for a HUMAN attacker, issueAttackOrder does NOT
+    // resolve the attack -- it stashes the pending request here and returns
+    // a synthetic no-op AttackResult (ok=false, empty reason) so the caller
+    // never mistakes it for a real rejection (check pendingStackChoiceAttack()
+    // first, same "query before trusting an empty-looking result" idiom
+    // prepareRestModal's own nullopt already establishes). BattleScreen owns
+    // the actual modal widget (matching the resupply-modal split: this class
+    // exposes the query/resolve pair, never the widget itself) -- see its
+    // own citation for the open/dismiss wiring. An AI-controlled attacker
+    // never stashes: the trigger's own pinned constant (kBothUnits/
+    // kJustCombat) is resolved and passed straight through, matching
+    // ai_turn_driver.cpp's own "never opens a modal" gating pattern used
+    // elsewhere (bulk resupply, etc.).
+    struct PendingStackChoiceAttack {
+        int unitIdx;
+        int toHexId;
+        StackChoiceModal which;
+    };
+    const std::optional<PendingStackChoiceAttack>& pendingStackChoiceAttack() const {
+        return pendingStackChoiceAttack_;
+    }
+    // Resumes a stashed pending attack with the human's modal answer,
+    // clearing the pending state first (so a re-entrant call -- there
+    // shouldn't be one, but see issueAttackOrder's own "no cancel" citation
+    // -- can never replay the same attack twice). No-op (empty AttackResult)
+    // if nothing is pending.
+    AttackResult resolvePendingStackChoiceAttack(StackTargetChoice choice);
+
     AttackResult issueAttackOrder(int toHexId);
 
     // Stage 6 Task 8.5: buttons 1-3 (dig-in/formation) + the F hotkey. No-op
@@ -289,8 +318,33 @@ private:
     // move-and-attack paths: on success the undo button + shading refresh; on
     // rejection the out-of-range map hint (the map hint is neither read nor
     // invalidated by the move-and-attack rollback, so that branch does its undo
-    // housekeeping after this returns). Returns the raw AttackResult.
-    AttackResult finalizeAttack(int unitIdx, int toHexId);
+    // housekeeping after this returns). Returns the raw AttackResult. `choice`
+    // (Wave 5 Task M) is always already resolved by the time this runs --
+    // resolveOrDeferStackChoice's own citation is where the modal decision
+    // happens, upstream of every finalizeAttack call site.
+    AttackResult finalizeAttack(int unitIdx, int toHexId, StackTargetChoice choice);
+
+    // Wave 5 Task M: the SAME trigger the screen must ask a human about
+    // (rules::stackChoiceRequired) resolved to a concrete answer -- kNone
+    // when no modal applies (the overwhelming common case, every
+    // pre-existing attack), the AI's own pinned constant when the attacker's
+    // side is AI-controlled (model_.aiControlled, no modal), or nullopt when
+    // a HUMAN attacker needs to answer first (this call stashes
+    // pendingStackChoiceAttack_ and the caller must stop -- BattleScreen
+    // notices the pending state and opens the modal). Checked at the TOP of
+    // issueAttackOrderWithChoice's own dispatch -- i.e. BEFORE any
+    // move-and-attack repositioning -- matching the original's own
+    // architecture: combat_DrlCanWeAttack (Arm B)/FUN_00490430 (Arm A) both
+    // run as part of the LEGALITY check, upstream of any move-up command
+    // input_HandleAttackClick would otherwise insert.
+    std::optional<StackTargetChoice> resolveOrDeferStackChoice(int unitIdx, int toHexId);
+
+    // The shared body of issueAttackOrder/resolvePendingStackChoiceAttack --
+    // the move-and-attack branch + both finalizeAttack call sites, now
+    // parameterized on an ALREADY-RESOLVED `choice` so both the synchronous
+    // (no modal needed) and resumed-after-modal paths share one
+    // implementation.
+    AttackResult issueAttackOrderWithChoice(int unitIdx, int toHexId, StackTargetChoice choice);
 
     // The approach hex for a move-and-attack (Stage 6 pass 5 item 2): the
     // cheapest-to-reach hex in moveRange_ that is itself within `weaponRange` of
@@ -298,6 +352,8 @@ private:
     // none is reachable. See the .cpp for the flagged divergence from the pin's
     // exact penultimate-of-path choice (00416c10:106).
     std::optional<int> selectApproachHex(int unitIdx, int targetHexId, int weaponRange) const;
+
+    std::optional<PendingStackChoiceAttack> pendingStackChoiceAttack_;
 
     std::optional<std::unordered_map<int, int>> moveRange_;
     std::optional<std::unordered_set<int>> attackRange_;
