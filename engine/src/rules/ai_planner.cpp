@@ -468,7 +468,14 @@ int bestAdjacentAttackHex(const BattleState& state, int unitIdx, const SpreadTab
         // redirect tree"): this pure helper carries no
         // ScenarioMap/terrain dependency; the one legality check
         // expressible without one is the 2-unit stacking cap (movement.h's
-        // own stacking gate).
+        // own stacking gate). CHECKED, not extended (Stage 7 Wave 5 Task S):
+        // this cheap pre-filter doesn't also model the new stack-pair gate
+        // (would need `unitTypes`, deliberately out of this owner-ruled
+        // signature) -- not a bypass, since the AI's real move still
+        // executes through `devIssueMove` -> `executeMove` -> `stepCost`
+        // (movement.cpp), the SAME gate a human move uses, which re-applies
+        // the full rule at admission time regardless of what this heuristic
+        // scored a candidate hex as.
         if (state.unitsAt(hex).size() >= 2) continue;
         const int score = nearestEnemyDist(hex);
         if (score < bestScore) {

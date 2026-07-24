@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "gamedata/turn_schedule.h"
+#include "rules/movement.h"  // unitStackOf/stackPairAllowed -- Stage 7 Wave 5 Task S's own citation below
 
 namespace cwg2 {
 
@@ -86,18 +87,40 @@ void resetUnitsForNewTurn(BattleState& state, const SpreadTable& unitTypes) {
 // relationship to THIS (roster-side) function's own internals --
 // FUN_004dca30/FUN_00474650 -- were explicitly left UNTRACED by RE-prep A
 // ("left OPEN for whoever implements Task 7", orders.md §5c). This ports the
-// pinned OUTER shape only: due AND the stored hex has room (< 2 occupants,
-// the same stacking cap buildBattleState/movement enforce) -> place; due but
+// pinned OUTER shape only: due AND the stored hex has room -> place; due but
 // blocked -> defer to this side's next half-start (gameplay.md's "try again
 // later" observation), without inventing the un-RE'd nearest-area
 // substitute for the blocked case.
-std::vector<ArrivalInfo> arriveReinforcements(BattleState& state, int side, int turn) {
+//
+// "Has room" (Stage 7 Wave 5 Task S) -- orders.md §5c itself names
+// `state_ArriveReinforcements`'s entry-hex-search as calling FUN_004dca30
+// directly ("its OWN, independent entry-hex-search calls (FUN_004dca30/
+// FUN_00474650)"), the SAME predicate movement.h's own stack-pair citation
+// ports for the movement-admission gate -- so this lane gets the full
+// occupancy==2 cap AND (Stage 7 Wave 5 Task S, new) the occupancy==1
+// stack-pair check, not just the flat cap movement.h's stacking-cap comment
+// names. An enemy-held stored hex also refuses (FUN_004dca30's own
+// occupancy==1 side-mismatch branch, already ported for movement as
+// isEnemyOccupied) -- defensive here since a reinforcement's authored hex
+// should always be the owning side's own territory in real scenario data.
+bool reinforcementHexHasRoom(const BattleState& state, const BattleUnit& bu,
+                             const SpreadTable& unitTypes) {
+    const std::vector<int>& occ = state.unitsAt(bu.hexId);
+    if (occ.empty()) return true;
+    if (occ.size() >= 2) return false;
+    const BattleUnit& occupant = state.units[size_t(occ[0])];
+    if (occupant.side != bu.side) return false;
+    return stackPairAllowed(unitStackOf(bu, unitTypes), unitStackOf(occupant, unitTypes));
+}
+
+std::vector<ArrivalInfo> arriveReinforcements(BattleState& state, int side, int turn,
+                                              const SpreadTable& unitTypes) {
     std::vector<ArrivalInfo> arrivals;
     std::vector<BattleUnit> stillPending;
     stillPending.reserve(state.pendingReinforcements.size());
     for (BattleUnit& bu : state.pendingReinforcements) {
         const bool due = bu.side == side && bu.arrivalTurn == turn;
-        if (due && state.unitsAt(bu.hexId).size() < 2) {
+        if (due && reinforcementHexHasRoom(state, bu, unitTypes)) {
             // udt.md field 12's own citation: "the turn-start arrival scan
             // places every unit... at its stored hex and ZEROES THE FIELD
             // (004c0320)" -- the original's on-board arrivalTurn becomes 0
@@ -136,7 +159,7 @@ EndHalfResult TurnController::endHalf(BattleState& state, const SpreadTable& uni
     //    modal while showing the other's; see orders.md §5c's own REFUTED
     //    note).
     const int endingSide = state.currentSide;
-    result.endingSideArrivals = arriveReinforcements(state, endingSide, state.turn);
+    result.endingSideArrivals = arriveReinforcements(state, endingSide, state.turn, unitTypes);
 
     // 2. flip.
     state.currentSide = 1 - state.currentSide;
@@ -162,7 +185,7 @@ EndHalfResult TurnController::endHalf(BattleState& state, const SpreadTable& uni
     //    gets the SAME fired-clear/MP-refresh pass every other unit of its
     //    side gets, rather than being left on whatever MP value
     //    buildBattleState's roster-snapshot seeded it with.
-    result.arrivals = arriveReinforcements(state, state.currentSide, state.turn);
+    result.arrivals = arriveReinforcements(state, state.currentSide, state.turn, unitTypes);
     resetUnitsForNewTurn(state, unitTypes);
 
     return result;

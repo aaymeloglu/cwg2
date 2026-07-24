@@ -94,14 +94,6 @@ int unitClassOf(const BattleUnit& u, const SpreadTable& unitTypes) {
     return cellIntAt(unitTypes, u.unitTypeIdx, classCol, -1);
 }
 
-// UNITTYPE.TXT "Stack" column (Stage 7 Task 9 Wave 2, resolveAttack's own
-// defender-slot-ordering citation): corpus-verified 2 for Artillery/Horse
-// Artillery/Heavy Mortar (classes 7/8/10), 0 or 1 for every other unit type.
-int unitStackOf(const BattleUnit& u, const SpreadTable& unitTypes) {
-    const int stackCol = findColumn(unitTypes, "Stack");
-    return cellIntAt(unitTypes, u.unitTypeIdx, stackCol, -1);
-}
-
 int weaponIntCol(const BattleUnit& u, const SpreadTable& weapons, const char* header, int fallback) {
     const int col = findColumn(weapons, header);
     return cellIntAt(weapons, u.weaponIdx, col, fallback);
@@ -1001,6 +993,11 @@ std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awa
             const std::vector<int>& occ = state.unitsAt(nhex);
             const int cost = moveCost(unit, unitTypes, map, tileInfo, terrFx, transFx, nhex);
             const bool passable = cost < kBlockedMoveCost;
+            // KNOWN DISCREPANCY (findRetreatHex's own header citation,
+            // Stage 7 Wave 5 Task S): empty-hex-only, stricter than the
+            // original's own FUN_004dca30-gated search (which can land
+            // directly on a Stack-compatible friendly hex). Not changed
+            // this task -- flagged as a candidate follow-up.
             if (occ.empty() && passable) return nhex;
             if (!occ.empty() && state.units[size_t(occ[0])].side == unit.side && item.ring < kMaxRings)
                 frontier.push_back({ncol, nrow, item.ring + 1});

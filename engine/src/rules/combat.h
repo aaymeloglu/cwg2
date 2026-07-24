@@ -94,10 +94,12 @@ bool withinWeaponReach(int fromHexId, int targetHexId, int weaponRange);
 // from-zero (combat.md: "matches std::lround" -- also `combat_DrlRoundToInt`/
 // `FUN_00475250`'s own confirmed behavior, combat.md's "Dyntrace" cross-check).
 int unitClassOf(const BattleUnit& u, const SpreadTable& unitTypes);
-// UNITTYPE.TXT "Stack" column (resolveAttack's own defender-slot-ordering
-// citation, Stage 7 Task 9 Wave 2): 2 for Artillery/Horse Artillery/Heavy
-// Mortar (corpus-verified), 0 or 1 for every other unit type.
-int unitStackOf(const BattleUnit& u, const SpreadTable& unitTypes);
+// unitStackOf (UNITTYPE.TXT "Stack" column) moved to movement.h (Stage 7
+// Wave 5 Task S) -- movement.cpp's own stack-pair admission gate needs it
+// too, and this file already includes movement.h (`cwg2_rules`'s own
+// layering has combat.h depend on movement.h, not the reverse), so movement
+// is the only cycle-free shared home. Still reachable from here via that
+// include; resolveAttack's own defender-slot-ordering use is unchanged.
 int weaponIntCol(const BattleUnit& u, const SpreadTable& weapons, const char* header, int fallback);
 int roundHalfAway(double x);
 
@@ -389,6 +391,21 @@ MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentId
 // order, skipping the direction facing `awayFromHex`, a reasonable
 // deterministic default per that same citation. nullopt = no legal hex
 // found within budget (trapped).
+//
+// KNOWN DISCREPANCY, NOT FIXED THIS TASK (Stage 7 Wave 5 Task S, own brief:
+// "do NOT change retreat behavior in this task"): a fresh raw-disassembly
+// read of `FUN_0048a490` (re/export/decomp/0048a490_FUN_0048a490.c) this
+// pass shows the ORIGINAL calling `FUN_004dca30` (movement.h's own
+// stack-pair gate) on EVERY candidate hex, including occupied ones, and
+// returning that hex IMMEDIATELY the moment the gate passes -- i.e. the
+// original CAN retreat a unit directly onto a Stack-COMPATIBLE friendly hex
+// (e.g. infantry retreating onto a hex already holding artillery), not only
+// an empty one; the occupancy==1-same-side check further down in
+// `FUN_0048a490`'s body only fires as a FALLBACK when the gate already
+// refused, queuing that hex as a deeper-ring search root instead. This
+// port's `findRetreatHex` below is empty-hex-only (`occ.empty() &&
+// passable`) -- stricter than the original in exactly this one case. Left
+// as a candidate follow-up per this task's own brief, not implemented here.
 std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awayFromHex,
                                   const SpreadTable& unitTypes, const ScenarioMap& map,
                                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx,

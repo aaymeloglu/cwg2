@@ -329,7 +329,12 @@ int AiTurnDriver::resolveMoveAdjacentTarget(int unitIdx, int targetHex) const {
     }
     int best = -1, bestDist = INT_MAX;
     for (int hex : candidates) {
-        // "free" approximation: under the 2-unit stacking cap.
+        // "free" approximation: under the 2-unit stacking cap. CHECKED, not
+        // extended (Stage 7 Wave 5 Task S, same reasoning as ai_planner.cpp's
+        // bestAdjacentAttackHex): this candidate-scoring pre-filter doesn't
+        // model the new stack-pair gate either, but the real move this picks
+        // still executes via devIssueMove -> executeMove -> stepCost, which
+        // re-applies the full gate -- no bypass.
         if (state.unitsAt(hex).size() >= 2) continue;
         const int d = hexDistance(fromHex, hex);
         if (d < bestDist) {

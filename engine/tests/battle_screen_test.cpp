@@ -63,11 +63,22 @@ const std::string kTileInfoText =
 // "Form Change" (Stage 6 Task 8.5, applyFormationToggle's own capability
 // gate): both test unit types can change formation (value 1) so the
 // formation-toggle button/hotkey tests below have something to succeed
-// against.
+// against. Stack (Stage 7 Wave 5 Task S fix round): both rows corrected
+// from a placeholder 0 to 1 -- corpus-verified UNITTYPE.TXT value for an
+// Infantry HQ (9001's own class 4) and any land arm (9002) alike, and the
+// value the new movement stack-pair gate (movement.h) actually needs to be
+// realistic for -- a bare 0 reads as Heavy-Artillery/naval-exclusive
+// (unitStackOf's own corpus citation) and made every friendly-hex move in
+// this file's fixtures illegal by that gate's own "Stack==0 never pairs"
+// rule, not just the intended same-type case. 9003 (Artillery, class 7,
+// Stack 2) is a THIRD row added the same round, used only by the "legal
+// 2-unit stack" move test below, which needs a partner Stack value that
+// differs from a land arm's 1 (1 vs 2 -- the one pairing the gate allows).
 const std::string kUnitTypeText =
     "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\r\n"
-    "9001\t1\t4\t0\t0\tInfantry\t1\r\n"
-    "9002\t1\t1\t0\t0\tCavalry\t1\r\n";
+    "9001\t1\t4\t1\t0\tInfantry\t1\r\n"
+    "9002\t1\t1\t1\t0\tCavalry\t1\r\n"
+    "9003\t1\t7\t2\t0\tArtillery\t1\r\n";
 
 // WEAPON.TXT (Stage 6 Task 8.5): one data row (id 501, "Full Supply"=8,
 // "Supply Cost"=5 -- Boone's Sharpshooters' own real corpus values,
@@ -599,10 +610,18 @@ TEST_CASE("Stage 6 pass 4: left-click onto an in-range friendly unit MOVES onto 
     // Owner's pass-4 rule: with a unit selected, left-clicking a hex occupied by
     // ONLY a friendly unit should MOVE the selection onto it when that hex is a
     // legal move destination -- a legal 2-unit stack (orders.md §3's pinned
-    // "cap 2" stacking gate, class-agnostic). The pass-3 fix that made ALL
-    // friendly-occupied hexes inert was too blunt; this proves the stack move
-    // works again. Same fixture as the OUT-OF-RANGE test above, but A keeps a
-    // full 5 MP so the 2-hex-distant B (cost 2) is reachable.
+    // "cap 2" stacking gate). The pass-3 fix that made ALL friendly-occupied
+    // hexes inert was too blunt; this proves the stack move works again. Same
+    // fixture as the OUT-OF-RANGE test above, but A keeps a full 5 MP so the
+    // 2-hex-distant B (cost 2) is reachable.
+    //
+    // FIX ROUND (Stage 7 Wave 5 Task S): B is now unitTypeId 9003 (Artillery,
+    // Stack 2), not a second 9001 (Stack 1) -- the new movement stack-pair
+    // gate (movement.h) refuses two Stack==1 land arms from sharing a hex
+    // (the SAME "two infantry cannot stack" rule Andy's own playtest flagged,
+    // orders.md's Stage 7 Task 1 citation), so this "legal 2-unit stack"
+    // fixture needs a genuinely COMPATIBLE pairing (1 vs 2) to still be legal
+    // under the new, owner-ruled gate; a same-type stack is no longer one.
     ScenarioSet set = makeBareMap();
     OrgRecord confedOrg;
     confedOrg.id = 100;
@@ -627,6 +646,7 @@ TEST_CASE("Stage 6 pass 4: left-click onto an in-range friendly unit MOVES onto 
     UnitRecord confedB = confedA;
     confedB.id = 3;
     confedB.hexId = 507;  // col 5, row 7 -- a SEPARATE friendly unit (ONE occupant)
+    confedB.unitTypeId = 9003;  // Artillery (Stack 2) -- see this test's own fix-round citation above
     UnitRecord unionUnit;
     unionUnit.id = 2;
     unionUnit.side = 1;

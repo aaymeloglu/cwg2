@@ -63,6 +63,21 @@ std::array<std::pair<int, int>, 6> hexNeighbors(int col, int row) {
             {col - 1, row - 1}}};
 }
 
+// See movement.h's own citation for both of these -- public linkage (not in
+// the anonymous namespace below) since combat.cpp (unitStackOf, the
+// defender-slot-ordering use it had first) and turn.cpp (both, the
+// reinforcement-arrival lane) need them too.
+int unitStackOf(const BattleUnit& u, const SpreadTable& unitTypes) {
+    const int stackCol = findColumn(unitTypes, "Stack");
+    return cellIntAt(unitTypes, u.unitTypeIdx, stackCol, -1);
+}
+
+bool stackPairAllowed(int moverStack, int occStack) {
+    if (moverStack < 0 || occStack < 0) return true;  // unresolved -- never gate, see movement.h
+    if (occStack == 0 || moverStack == 0) return false;
+    return moverStack != occStack;
+}
+
 namespace {
 
 // state_IsEnemyOccupiedHex-equivalent (0045d950, orders.md "Stacking gate"):
@@ -80,14 +95,21 @@ bool isEnemyOccupied(const BattleState& state, int hexId, int side) {
 // the untraced alternate-cost function ordinary (non-attack-approach) moves
 // route through before the ZOC/enemy checks; this port's simpler hard-block
 // may not be exactly what the original does near an enemy. A friendly hex
-// already at the 2-unit stacking cap is blocked regardless; otherwise the
-// real terrain cost applies. Returns kBlockedMoveCost for either blocking
-// case.
+// already at the 2-unit stacking cap is blocked regardless. A friendly hex
+// holding exactly one occupant is further gated by `stackPairAllowed`
+// (Stage 7 Wave 5 Task S, movement.h's own citation on the owner-ruled
+// uniform wiring). Otherwise the real terrain cost applies. Returns
+// kBlockedMoveCost for any blocking case.
 int stepCost(const BattleState& state, const BattleUnit& unit, const SpreadTable& unitTypes,
             const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
             const TransFxTable& transFx, int toHexId) {
     if (isEnemyOccupied(state, toHexId, unit.side)) return kBlockedMoveCost;
-    if (state.unitsAt(toHexId).size() >= 2) return kBlockedMoveCost;
+    const std::vector<int>& occ = state.unitsAt(toHexId);
+    if (occ.size() >= 2) return kBlockedMoveCost;
+    if (occ.size() == 1 && !stackPairAllowed(unitStackOf(unit, unitTypes),
+                                              unitStackOf(state.units[size_t(occ[0])], unitTypes))) {
+        return kBlockedMoveCost;
+    }
     return moveCost(unit, unitTypes, map, tileInfo, terrFx, transFx, toHexId);
 }
 

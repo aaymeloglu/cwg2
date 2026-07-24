@@ -87,6 +87,26 @@ TerrFxTable makeUniformTerrFx(int cost = 1) {
     return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
 }
 
+// Like makeUniformTerrFx, but with a row for EVERY class the Stack-pair gate
+// tests below use as a MOVER (1 Infantry, 7 Artillery, 9 Heavy Artillery, 11
+// Frigate -- moveCost resolves off the MOVER's own class only, never the
+// occupant's, so an occupant-only class like Cavalry(5) doesn't need a row
+// here). makeUniformTerrFx's single class-1 row would silently block every
+// non-infantry MOVER via moveCost's own "no row for this class" fallback
+// BEFORE the stack-pair gate ever gets a chance to be the thing under test
+// -- this fixture isolates the gate from that confound.
+TerrFxTable makeStackTerrFx(int cost = 1) {
+    std::string tsv = kTerrFxHeader;
+    for (int cls : {1, 7, 9, 11}) {
+        for (int formation : {0, 1}) {
+            tsv += "1\tGrass\t" + std::to_string(cls) + "\t" + std::to_string(formation) +
+                   "\tGrass\t0\t" + std::to_string(cost) +
+                   "\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
+        }
+    }
+    return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
+}
+
 // TRANSFX.TXT stand-in: the single-bit "Grass" row (bit 1 -> TERRFX id 1)
 // every uniform-map fixture above needs to resolve moveCost's terrain-fx
 // bit at all (spec-review fix round: this table, not a name-matching
@@ -111,6 +131,30 @@ TerrFxTable makeFormationSensitiveTerrFx(int marchCost, int lineCost) {
                               "\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
     const std::string tsv = kTerrFxHeader + kRow0 + kRow1;
     return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
+}
+
+// ---------------------------------------------------------------------------
+// Stage 7 Wave 5 Task S: the UNITTYPE.TXT "Stack"-column pair gate
+// (FUN_004dca30 + owner ruling, movement.h's own citation on both
+// unitStackOf and stackPairAllowed).
+//
+// UNITTYPE.TXT id/class/Stack per the real corpus (iso/CWG2DATA/SPREAD/
+// UNITTYPE.TXT, this task's own corpus-read): 1001 Infantry class1 Stack1,
+// 1004 Cavalry class5 Stack1, 1006 Artillery class7 Stack2, 1008 Heavy
+// Artillery class9 Stack0, 1010 Frigate class11 Stack0. Reused verbatim
+// (same ids) as this file's own unit-type fixture below so (a)'s parse
+// assertions read directly off real corpus values, not invented ones.
+SpreadTable makeStackUnitTypes() {
+    SpreadTable t;
+    t.header = {"ID", "MP", "Class", "Stack"};
+    t.rows = {
+        {"1001", "13", "1", "1"},   // Infantry
+        {"1004", "18", "5", "1"},   // Cavalry
+        {"1006", "12", "7", "2"},   // Artillery
+        {"1008", "6", "9", "0"},    // Heavy Artillery
+        {"1010", "14", "11", "0"},  // Frigate (naval)
+    };
+    return t;
 }
 
 }  // namespace
@@ -405,6 +449,166 @@ TEST_CASE("legalMoves excludes a hex already at the 2-unit stacking cap") {
     const auto reached = legalMoves(st, 0, unitTypes, map, tileInfo, terrFx, transFx);
     CHECK(reached.count(203) == 0);   // full friendly hex -- blocked
     CHECK(reached.count(201) == 1);   // an ordinary neighbor stays reachable
+}
+
+TEST_CASE("unitStackOf: UNITTYPE.TXT \"Stack\" column parses the real corpus values "
+          "[RE UNITTYPE.TXT col 4]") {
+    const SpreadTable unitTypes = makeStackUnitTypes();
+    BattleUnit u;
+    u.unitTypeIdx = 0;  // 1001 Infantry
+    CHECK(unitStackOf(u, unitTypes) == 1);
+    u.unitTypeIdx = 1;  // 1004 Cavalry
+    CHECK(unitStackOf(u, unitTypes) == 1);
+    u.unitTypeIdx = 2;  // 1006 Artillery
+    CHECK(unitStackOf(u, unitTypes) == 2);
+    u.unitTypeIdx = 3;  // 1008 Heavy Artillery
+    CHECK(unitStackOf(u, unitTypes) == 0);
+    u.unitTypeIdx = 4;  // 1010 Frigate
+    CHECK(unitStackOf(u, unitTypes) == 0);
+}
+
+TEST_CASE("legalMoves: infantry cannot enter a cavalry-occupied friendly hex "
+          "(Stack 1==1) [RE FUN_004dca30 + owner ruling]") {
+    const SpreadTable unitTypes = makeStackUnitTypes();
+    const ScenarioMap map = makeUniformMap(5, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeStackTerrFx(/*cost=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(1000, 0, /*hexId=*/202, 0, /*unitTypeId=*/1001, /*movePoints=*/2),  // infantry, mover
+            makeUnit(1001, 0, /*hexId=*/203, 0, /*unitTypeId=*/1004, /*movePoints=*/2),  // cavalry occupant
+        },
+        unitTypes);
+    BattleState st = buildBattleState(set);
+
+    const auto reached = legalMoves(st, 0, unitTypes, map, tileInfo, terrFx, transFx);
+    CHECK(reached.count(203) == 0);   // Stack 1==1 -- refused, not just the class-agnostic cap-2
+    CHECK(reached.count(201) == 1);   // an ordinary neighbor stays reachable
+}
+
+TEST_CASE("legalMoves: infantry CAN enter an artillery-occupied friendly hex "
+          "(Stack 1 vs 2) [RE FUN_004dca30]") {
+    const SpreadTable unitTypes = makeStackUnitTypes();
+    const ScenarioMap map = makeUniformMap(5, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeStackTerrFx(/*cost=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(1000, 0, /*hexId=*/202, 0, /*unitTypeId=*/1001, /*movePoints=*/2),  // infantry, mover
+            makeUnit(1001, 0, /*hexId=*/203, 0, /*unitTypeId=*/1006, /*movePoints=*/2),  // artillery occupant
+        },
+        unitTypes);
+    BattleState st = buildBattleState(set);
+
+    const auto reached = legalMoves(st, 0, unitTypes, map, tileInfo, terrFx, transFx);
+    CHECK(reached.count(203) == 1);   // Stack 1 vs 2 -- allowed
+}
+
+TEST_CASE("legalMoves: artillery cannot enter another artillery's hex "
+          "(Stack 2==2) [RE FUN_004dca30]") {
+    const SpreadTable unitTypes = makeStackUnitTypes();
+    const ScenarioMap map = makeUniformMap(5, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeStackTerrFx(/*cost=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(1000, 0, /*hexId=*/202, 0, /*unitTypeId=*/1006, /*movePoints=*/2),  // artillery, mover
+            makeUnit(1001, 0, /*hexId=*/203, 0, /*unitTypeId=*/1006, /*movePoints=*/2),  // artillery occupant
+        },
+        unitTypes);
+    BattleState st = buildBattleState(set);
+
+    const auto reached = legalMoves(st, 0, unitTypes, map, tileInfo, terrFx, transFx);
+    CHECK(reached.count(203) == 0);   // Stack 2==2 -- refused
+}
+
+TEST_CASE("legalMoves: Heavy Artillery (Stack 0) never pairs, as mover into an "
+          "occupied hex or as the occupant blocking any mover [RE Stack=0]") {
+    const SpreadTable unitTypes = makeStackUnitTypes();
+    const ScenarioMap map = makeUniformMap(5, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeStackTerrFx(/*cost=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Direction 1: Heavy Artillery is the MOVER, trying to enter an
+    // infantry-occupied hex (which would otherwise be legal, 1 vs anything
+    // nonzero -- but the MOVER's own Stack==0 refuses unconditionally).
+    {
+        ScenarioSet set = makeSet(
+            {
+                makeUnit(1000, 0, /*hexId=*/202, 0, /*unitTypeId=*/1008, /*movePoints=*/2),  // HvyArty mover
+                makeUnit(1001, 0, /*hexId=*/203, 0, /*unitTypeId=*/1001, /*movePoints=*/2),  // infantry occupant
+            },
+            unitTypes);
+        BattleState st = buildBattleState(set);
+        const auto reached = legalMoves(st, 0, unitTypes, map, tileInfo, terrFx, transFx);
+        CHECK(reached.count(203) == 0);
+    }
+    // Direction 2: Heavy Artillery is the OCCUPANT, blocking an infantry
+    // mover (occStack==0 refuses regardless of the mover's own Stack).
+    {
+        ScenarioSet set = makeSet(
+            {
+                makeUnit(1000, 0, /*hexId=*/202, 0, /*unitTypeId=*/1001, /*movePoints=*/2),  // infantry mover
+                makeUnit(1001, 0, /*hexId=*/203, 0, /*unitTypeId=*/1008, /*movePoints=*/2),  // HvyArty occupant
+            },
+            unitTypes);
+        BattleState st = buildBattleState(set);
+        const auto reached = legalMoves(st, 0, unitTypes, map, tileInfo, terrFx, transFx);
+        CHECK(reached.count(203) == 0);
+    }
+}
+
+TEST_CASE("legalMoves: the 2-unit stacking cap still refuses a third unit into a "
+          "legal (Stack-compatible) 2-stack") {
+    const SpreadTable unitTypes = makeStackUnitTypes();
+    const ScenarioMap map = makeUniformMap(5, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeStackTerrFx(/*cost=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(1000, 0, /*hexId=*/202, 0, /*unitTypeId=*/1001, /*movePoints=*/2),  // infantry, mover
+            makeUnit(1001, 0, /*hexId=*/203, 0, /*unitTypeId=*/1001, /*movePoints=*/2),  // infantry occupant #1
+            makeUnit(1002, 0, /*hexId=*/203, 0, /*unitTypeId=*/1006, /*movePoints=*/2),  // artillery occupant #2
+        },
+        unitTypes);
+    BattleState st = buildBattleState(set);
+
+    // Hex 203 already holds a legal (Stack 1 vs 2) 2-stack; a third mover,
+    // even one whose Stack pairs fine with EITHER individual occupant, is
+    // still refused by the class-agnostic cap-2 -- occupancy==2 is checked
+    // BEFORE the occupancy==1 stack-pair predicate ever runs.
+    const auto reached = legalMoves(st, 0, unitTypes, map, tileInfo, terrFx, transFx);
+    CHECK(reached.count(203) == 0);
+    CHECK(reached.count(201) == 1);
+}
+
+TEST_CASE("legalMoves: naval exclusivity is preserved under the Stack-pair gate "
+          "(two Frigates, Stack 0==0, cannot share a hex)") {
+    const SpreadTable unitTypes = makeStackUnitTypes();
+    const ScenarioMap map = makeUniformMap(5, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeStackTerrFx(/*cost=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(1000, 0, /*hexId=*/202, 0, /*unitTypeId=*/1010, /*movePoints=*/2),  // Frigate, mover
+            makeUnit(1001, 0, /*hexId=*/203, 0, /*unitTypeId=*/1010, /*movePoints=*/2),  // Frigate occupant
+        },
+        unitTypes);
+    BattleState st = buildBattleState(set);
+
+    const auto reached = legalMoves(st, 0, unitTypes, map, tileInfo, terrFx, transFx);
+    CHECK(reached.count(203) == 0);
 }
 
 TEST_CASE("computeMovePath returns the cheapest hex sequence, empty when unreachable") {
