@@ -44,6 +44,7 @@ TerrFxTable parseTerrFx(const uint8_t* data, size_t size, const std::string& nam
     const int restCol = findColumn(t, "Rest");
     const int coverPreparedCol = findColumn(t, "Prepared");
     const int coverNaturalCol = findColumn(t, "Natural");
+    const int moraleCol = findColumn(t, "Morale");  // col 16 (terrfx.h's own +0x38 citation)
     // Rest/dig-in stat-recovery columns (terrfx.h's own citation on the
     // +0x44/+0x48/+0x4c/+0x50 struct offsets): exact header names, so
     // findColumn's exact-name match distinguishes "O-digin"/"O-Rest" etc from
@@ -69,6 +70,7 @@ TerrFxTable parseTerrFx(const uint8_t* data, size_t size, const std::string& nam
         row.rest = cellIntAt(t, int(r), restCol, 0);
         row.coverPrepared = cellIntAt(t, int(r), coverPreparedCol, 0);
         row.coverNatural = cellIntAt(t, int(r), coverNaturalCol, 0);
+        row.morale = cellIntAt(t, int(r), moraleCol, 0);
         row.digInRecover7 = cellIntAt(t, int(r), digInRecover7Col, 0);
         row.digInRecover8 = cellIntAt(t, int(r), digInRecover8Col, 0);
         row.restRecover7 = cellIntAt(t, int(r), restRecover7Col, 0);

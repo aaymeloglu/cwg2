@@ -122,6 +122,20 @@ TEST_CASE("parseTerrFx reads the Attack column [RE TERRFX.TXT \"Attack\", Wave 5
     CHECK(t.find(9, 1, 1)->attack == 10);   // City
 }
 
+TEST_CASE("parseTerrFx reads the Morale column [RE +0x38, Stage 7 Wave 8 Task H: "
+          "the AI defensive-value scorers' own morale term] -- real-corpus Swamp "
+          "values at both formations, class 1 (Infantry)") {
+    const TerrFxTable t =
+        parseTerrFx(reinterpret_cast<const uint8_t*>(kAttackCol.data()), kAttackCol.size(), "TERRFX.TXT");
+    REQUIRE(t.rows.size() == 8);
+    CHECK(t.find(2, 1, 0)->morale == -3);  // Swamp, formation 0 (column)
+    CHECK(t.find(2, 1, 1)->morale == -2);  // Swamp, formation 1 (line)
+    // Grass/Trees/City in kMini/kAttackCol are all 0 -- Swamp is the one
+    // non-zero corpus anchor in these fixtures, so it's the only pair that
+    // actually distinguishes "parsed the right column" from "left at the
+    // int default".
+}
+
 TEST_CASE("TerrFxTable::find resolves the (id,class,formation) triple, misses cleanly") {
     const TerrFxTable t =
         parseTerrFx(reinterpret_cast<const uint8_t*>(kMini.data()), kMini.size(), "TERRFX.TXT");
