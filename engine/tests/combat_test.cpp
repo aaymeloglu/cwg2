@@ -713,11 +713,16 @@ TEST_CASE("attackFirePowerTotal: Arm A stack-target-choice split (\"fish in a ba
           "Wave 5 Task M]") {
     const SpreadTable unitTypes = makeUnitTypes();
     SpreadTable weapons;
-    weapons.header = {"ID", "Range", "Power", "HandtoHand", "Indirect?", "Full Supply", "Supply Cost"};
+    // "1" column on 505 (Wave 6 Task B [RE FUN_00466350]): the attacker sits
+    // hex-distance 1 from both defenders (all three units share a column,
+    // see below), so its forward term3 now reads THIS raw per-distance value
+    // instead of the retired flat Power(50)*0.01==0.5 -- deliberately a
+    // different magnitude (10), not a coincidence preserving the old number.
+    weapons.header = {"ID", "Range", "Power", "HandtoHand", "Indirect?", "Full Supply", "Supply Cost", "1"};
     weapons.rows = {
-        {"505", "5", "50", "50", "0", "8", "1"},  // attacker: Range=5 (>=2, kRangedMutual-eligible)
-        {"506", "5", "50", "50", "0", "8", "1"},  // defender A ("artillery"): Range=5 (>=2)
-        {"501", "0", "50", "50", "0", "8", "1"},  // defender B ("non-artillery"): Range=0 (<2)
+        {"505", "5", "50", "50", "0", "8", "1", "10"},  // attacker: Range=5 (>=2, kRangedMutual-eligible)
+        {"506", "5", "50", "50", "0", "8", "1", ""},    // defender A ("artillery"): Range=5 (>=2)
+        {"501", "0", "50", "50", "0", "8", "1", ""},    // defender B ("non-artillery"): Range=0 (<2)
     };
     // men=900 (not the usual 100) so the post-/9-long-range-scale strength
     // lands on a round number with enough headroom from any .5 rounding
@@ -743,20 +748,25 @@ TEST_CASE("attackFirePowerTotal: Arm A stack-target-choice split (\"fish in a ba
     // the CURRENT defender's own weapon Range, so the pre-gate base fp is
     // IDENTICAL for both defenders:
     // term1 = (0+210)*0.01 = 2.1; term2 = Natural(2)*0.1+1.0 = 1.2;
-    // term3 = Power(50)*0.01 = 0.5; term4=term5=1.0.
+    // term3 -- RE-DERIVED (Wave 6 Task B [RE FUN_00466350]): all three units
+    //   sit at hex 0 (attacker) / hex 1 (both defenders), hexDistance==1,
+    //   weapon 505's own Range(5)>1 -> rangedWeaponPowerTerm reads the RAW
+    //   "1" column (this fixture's own citation) = 10, NOT Power(50)*0.01.
+    //   term3 = 10.
+    // term4=term5=1.0.
     // strength = organizationStrength(0,0,900) = round(0.0625*900) = round(56.25) = 56
     //   -> applyMountedLongRangeScale (Range=5>1): round(56/9) = round(6.222) = 6
     // rngTerm = (40+80)*0.01 = 1.20 (FixedRng(40))
-    // base firePowerD = 6*1.20*1.2*0.5*2.1 = 9.072 (identical for both defenders)
-    // Just Artillery: defender A (Range>=2) *1.25 = 11.34 -> round 11
-    //                 defender B (Range<2)  *0.25 = 2.268 -> round 2
-    // Both Units:     defender A *0.75 = 6.804 -> round 7
-    //                 defender B *0.75 = 6.804 -> round 7 (SAME as A -- own disasm
+    // base firePowerD = 6*1.20*1.2*10*2.1 = 181.44 (identical for both defenders)
+    // Just Artillery: defender A (Range>=2) *1.25 = 226.8  -> round 227
+    //                 defender B (Range<2)  *0.25 = 45.36  -> round 45
+    // Both Units:     defender A *0.75 = 136.08 -> round 136
+    //                 defender B *0.75 = 136.08 -> round 136 (SAME as A -- own disasm
     //                   correction: the Range<2 defender is NOT left untouched
     //                   under Both Units, both jump targets converge on the
     //                   SAME 0.75 gate regardless of range, see firePowerCore's
     //                   own citation)
-    // No-split baseline (twoDefenderStack=false): round(9.072) = 9, either defender.
+    // No-split baseline (twoDefenderStack=false): round(181.44) = 181, either defender.
     auto fp = [&](int defenderIdx, bool twoDefenderStack, StackTargetChoice choice) {
         FixedRng rng(40);
         return attackFirePowerTotal(st, /*attackerIdx=*/0, defenderIdx, unitTypes, weapons, terrFx, transFx,
@@ -764,21 +774,21 @@ TEST_CASE("attackFirePowerTotal: Arm A stack-target-choice split (\"fish in a ba
                                     twoDefenderStack, choice);
     };
 
-    CHECK(fp(1, false, StackTargetChoice::kNone) == 9);  // baseline, defender A
-    CHECK(fp(2, false, StackTargetChoice::kNone) == 9);  // baseline, defender B
+    CHECK(fp(1, false, StackTargetChoice::kNone) == 181);  // baseline, defender A
+    CHECK(fp(2, false, StackTargetChoice::kNone) == 181);  // baseline, defender B
 
     // Mutation tooth: swapping the 1.25/0.25 pair would make these two equal
-    // (or reversed) instead of 11 vs 2.
-    CHECK(fp(1, true, StackTargetChoice::kJustArtillery) == 11);
-    CHECK(fp(2, true, StackTargetChoice::kJustArtillery) == 2);
+    // (or reversed) instead of 227 vs 45.
+    CHECK(fp(1, true, StackTargetChoice::kJustArtillery) == 227);
+    CHECK(fp(2, true, StackTargetChoice::kJustArtillery) == 45);
 
     // Mutation tooth: inverting the AI default (making kBothUnits behave
-    // like kJustArtillery) would split these into 7/2 or 11/7 instead of the
-    // uniform 7/7 both produce.
-    CHECK(fp(1, true, StackTargetChoice::kBothUnits) == 7);
-    CHECK(fp(2, true, StackTargetChoice::kBothUnits) == 7);
-    CHECK(fp(1, true, StackTargetChoice::kNone) == 7);  // kNone == kBothUnits' own default
-    CHECK(fp(2, true, StackTargetChoice::kNone) == 7);
+    // like kJustArtillery) would split these into 136/45 or 227/136 instead
+    // of the uniform 136/136 both produce.
+    CHECK(fp(1, true, StackTargetChoice::kBothUnits) == 136);
+    CHECK(fp(2, true, StackTargetChoice::kBothUnits) == 136);
+    CHECK(fp(1, true, StackTargetChoice::kNone) == 136);  // kNone == kBothUnits' own default
+    CHECK(fp(2, true, StackTargetChoice::kNone) == 136);
 }
 
 TEST_CASE("attackFirePowerTotal: isReturnFire reads the weapon's \"HandtoHand\" column, NOT "
@@ -836,7 +846,21 @@ TEST_CASE("attackFirePowerTotal: isReturnFire reads the weapon's \"HandtoHand\" 
 TEST_CASE("attackFirePowerTotal: isReturnFire has NO long-range/9 strength discount (unlike the "
           "forward round) -- Item A [RE FUN_00465830 vs FUN_004654d0:39-41, Stage 7 Task 9 Wave 2]") {
     const SpreadTable unitTypes = makeUnitTypes();
-    const SpreadTable weapons = makeWeapons();
+    // A PRIVATE copy of makeWeapons(), not the shared table (Wave 6 Task B):
+    // this test isolates the /9 long-range strength discount specifically,
+    // deliberately keeping the forward round's own term3 SMALL (distance-1
+    // column "2", not the shared fixture's own "24") so the /9 discount stays
+    // the ONLY axis driving the forward-vs-return gap this test measures --
+    // the shared table's own distinctly-larger distance-1 value (chosen to
+    // prove combat_test.cpp's own "Wave 5 Task R" test genuinely changed) would
+    // swamp the /9 signal here with an unrelated term3 jump instead.
+    SpreadTable weapons = makeWeapons();
+    {
+        const int col1 = findColumn(weapons, "1");
+        REQUIRE(col1 >= 0);
+        for (auto& row : weapons.rows)
+            if (row[0] == "505") row[size_t(col1)] = "2";
+    }
     ScenarioSet set = makeSet(
         {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/900, /*origMen=*/900),
          makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
@@ -961,7 +985,13 @@ TEST_CASE("attackFirePowerTotal: a Range>1 attacker in formation 0 still gets th
     const TerrFxTable terrFx = makeUniformTerrFx();  // rows only cover unitClass==1 (Infantry)
     const TransFxTable transFx = makeUniformTransFx();
 
-    // term1=2.1, term3=Power(200)*0.01=2.0, term4=term5=1.0.
+    // term1=2.1, term4=term5=1.0.
+    // term3 -- RE-DERIVED (Wave 6 Task B, [RE FUN_00466350]): unit 0 (hex 0)
+    // attacks unit 1 (hex 1), hexDistance(0,1)==1 (adjacent, same-column
+    // stagger), weapon 505's own Range(5)>1 -> rangedWeaponPowerTerm reads
+    // the RAW "1" distance column, NOT Power(200)*0.01 -- makeWeapons()'s own
+    // citation has the full column table; distance-1 = 24 (RAW, unscaled).
+    // term3 = 24.
     // term2: this shared fixture's TerrFx rows are keyed (terrainId,
     // unitClass, formation) and only define unitClass==1 -- class 7
     // (Artillery) has no row, so terrainEffectSum returns resolved=false and
@@ -971,17 +1001,74 @@ TEST_CASE("attackFirePowerTotal: a Range>1 attacker in formation 0 still gets th
     // strength=organizationStrength(0,0,100)=round(6.25)=6; Range=5>1 ->
     // mounted scale: round(6/9)=1 (class=7 != 5, no cavalry scale).
     // rngTerm=(40+80)*0.01=1.20 (FixedRng(40)).
-    // firePowerD = 1*1*1.20*1*1.0*2.0*2.1 = 5.04.
+    // firePowerD = 1*1*1.20*1*1.0*24*2.1 = 60.48.
     // Fixed gate requires attackerWeaponRange==0 -- FALSE here (Range=5) ->
     // the whole formation-gate block (including *0.1) is skipped entirely.
-    // round(5.04) = 5. (Pre-fix, the old `formation==0`-only gate applied
-    // *0.1 unconditionally: 5.04*0.1=0.504 -> round = 1 -- this assertion
-    // fails against that code, the TDD red state.)
+    // round(60.48) = 60. (Pre-fix -- the retired flat term3=2.0 reading --
+    // this assertion read 5; further back, before Wave 5 Task R, the old
+    // `formation==0`-only gate applied an unconditional *0.1: 5.04*0.1=0.504
+    // -> round = 1 -- the ORIGINAL TDD red state this test was written
+    // against. Both are stale now: this is the genuinely distance-indexed
+    // value, not a coincidence of either prior simplification.)
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                         transFx, tileInfo, map, /*rearAttack=*/false, rng,
                                         /*isReturnFire=*/false);
-    CHECK(fp == 5);
+    CHECK(fp == 60);
+}
+
+// Wave 6 Task B [RE FUN_00466350, raw disasm 0x466350-0x466490]: direct unit
+// coverage of `rangedWeaponPowerTerm` itself, isolated from the rest of
+// firePowerCore's own arithmetic. Weapon 303 mirrors the REAL WEAPON.TXT
+// "12# Napoleon SB" row byte-for-byte (Range=8, Power=15, "0".."8" columns
+// 20,17,15,12,11,5,3,3,2 -- corpus-read directly off
+// iso/CWG2DATA/SPREAD/WEAPON.TXT this task, not invented), and weapon 502 is
+// a Range==1 ("medium") row -- both real corpus shapes, not synthetic
+// round numbers, so this test doubles as a corpus cross-check of the pin
+// itself. PRE-FIX-FAIL: the retired flat `Power*0.01` reading would answer
+// 0.15 for every ranged CHECK below instead of the real per-distance value.
+TEST_CASE("rangedWeaponPowerTerm [RE FUN_00466350]: Range<=1 stays flat Power*0.01; Range>1 reads "
+          "the RAW \"0\"..\"15\" distance column (real Napoleon SB corpus values); distance>Range "
+          "falls back to the RAW Power column") {
+    SpreadTable weapons;
+    weapons.header = {"ID",  "Range", "Power", "0",  "1",  "2",  "3",
+                      "4",   "5",     "6",     "7",  "8"};
+    weapons.rows = {
+        {"502", "1", "50", "", "", "", "", "", "", "", "", ""},               // medium/short -- always flat
+        {"303", "8", "15", "20", "17", "15", "12", "11", "5", "3", "3", "2"},  // real Napoleon SB row
+    };
+    BattleUnit medium;
+    medium.weaponIdx = 0;  // weapon 502
+    BattleUnit napoleon;
+    napoleon.weaponIdx = 1;  // weapon 303
+
+    // Range<=1 ("medium"/short and melee alike, combat.h's own citation):
+    // flat Power*0.01, the SAME reading regardless of `distance` -- the
+    // real function's own param_3==0 short-range branch never even calls
+    // FUN_00434080 for a distance at all.
+    CHECK(rangedWeaponPowerTerm(medium, weapons, /*distance=*/0) == Catch::Approx(0.5));
+    CHECK(rangedWeaponPowerTerm(medium, weapons, /*distance=*/99) == Catch::Approx(0.5));
+
+    // Range>1, distance <= Range: the RAW "d" column, NOT distance-1 (the
+    // mutation this test's own d==Range boundary case below specifically
+    // guards) and NOT *0.01-scaled.
+    CHECK(rangedWeaponPowerTerm(napoleon, weapons, /*distance=*/0) == Catch::Approx(20.0));
+    CHECK(rangedWeaponPowerTerm(napoleon, weapons, /*distance=*/3) == Catch::Approx(12.0));
+    CHECK(rangedWeaponPowerTerm(napoleon, weapons, /*distance=*/6) == Catch::Approx(3.0));
+    // distance==Range (the boundary): reads column "8", not the distance>Range
+    // fallback -- an off-by-one here (indexing "d-1" instead of "d", or
+    // treating the boundary as out-of-range) would read column "7"==3 or the
+    // raw Power(15) fallback instead of the real column-8 value 2.
+    CHECK(rangedWeaponPowerTerm(napoleon, weapons, /*distance=*/8) == Catch::Approx(2.0));
+
+    // Range>1, distance > Range: RAW Power column, still unscaled (own
+    // disasm-verified reachable code in FUN_00466350 itself -- combat.h's own
+    // citation notes this is likely unreachable via any LIVE call this port
+    // makes, since canAttackHex/withinWeaponReach already gate distance<=Range
+    // before firePowerCore runs, but the function itself has no such
+    // precondition).
+    CHECK(rangedWeaponPowerTerm(napoleon, weapons, /*distance=*/9) == Catch::Approx(15.0));
+    CHECK(rangedWeaponPowerTerm(napoleon, weapons, /*distance=*/100) == Catch::Approx(15.0));
 }
 
 // The next five tests (Wave 5 Task R, fix round 2) replace two fix-round-1
@@ -2329,6 +2416,110 @@ TEST_CASE("resolveAttack: a long-range attack out of the defender's return-reach
     REQUIRE(adjacent.ok);
     CHECK(adjacent.defenderCasualties > 0);
     CHECK(adjacent.attackerCasualties > 0);  // in reach -> mutual fire preserved
+}
+
+// Wave 6 Task B end-to-end reproduction of the investigator's own side-by-side
+// [RE FUN_00466350]: a real "12# Napoleon SB" (WEAPON.TXT id 303, Range=8,
+// Power=15, "0".."8" columns 20,17,15,12,11,5,3,3,2 -- corpus-read off
+// iso/CWG2DATA/SPREAD/WEAPON.TXT this task, same row combat_test.cpp's own
+// `rangedWeaponPowerTerm` unit test above uses) firing on a dug-in infantry
+// defender at distance 3 vs distance 6 -- the SAME "typical 3-6 hex window"
+// the owner's playtest report cited ("port artillery produces ~1-2 casualties
+// regardless of range; original produces ~8-23"). PRE-FIX: term3 was a flat
+// Power(15)*0.01==0.15 at EVERY distance, so this attack would have inflicted
+// the SAME single-digit-or-less casualty count at distance 3 and distance 6
+// alike (a range-BLIND result) -- this test's own core claim is that the two
+// distances now differ, AND both land inside the pinned magnitude.
+TEST_CASE("resolveAttack [RE]: a real 12# Napoleon SB attacking a dug-in infantry defender produces "
+          "range-SENSITIVE casualties landing in the investigator's own pinned 8-23 magnitude at "
+          "both distance 3 and distance 6 -- Wave 6 Task B") {
+    SpreadTable unitTypes;
+    unitTypes.header = {"ID", "MP", "class"};
+    unitTypes.rows = {{"9007", "5", "7"},   // class 7 = Artillery
+                      {"9001", "5", "1"}};  // class 1 = Infantry
+    SpreadTable weapons;
+    weapons.header = {"ID",  "Range", "Power", "Indirect?", "Full Supply", "Supply Cost",
+                      "0",   "1",     "2",     "3",         "4",           "5",
+                      "6",   "7",     "8"};
+    weapons.rows = {
+        // real "12# Napoleon SB" row (WEAPON.TXT id 303)
+        {"303", "8", "15", "0", "8", "1", "20", "17", "15", "12", "11", "5", "3", "3", "2"},
+        {"501", "0", "50", "0", "8", "1", "", "", "", "", "", "", "", "", ""},  // defender: melee musket
+    };
+    const ScenarioMap map = makeUniformMap(9, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();  // Prepared=6, Natural=2 -- class 1 rows only
+    const TransFxTable transFx = makeUniformTransFx();
+
+    auto runAt = [&](int defenderHexId) {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, /*hexId=*/0, 0, 9007, 5, /*men=*/500, /*origMen=*/500),
+             makeUnit(2000, 1, defenderHexId, 0, 9001, 5, /*men=*/800, /*origMen=*/800)},
+            unitTypes, weapons);
+        set.roster.units[0].weaponId = 303;  // Napoleon SB
+        set.roster.units[1].weaponId = 501;  // melee -- reach 1, well short of distance 3/6
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].supply = 8;
+        st.units[1].supply = 8;
+        // Real-ish organization quality (fireEstimateBaseTerm/organizationStrength's
+        // own f(x) term, fire_estimate_test.cpp's own citation): stat7/8==0
+        // (rules_test::makeUnit's default) reads f(0)==0.25, a heavily raw/green
+        // reading nothing in the real corpus resembles -- these values are the
+        // investigator's own reconciliation targets' rough order of magnitude.
+        st.units[0].stat7 = 80;
+        st.units[0].stat8 = 80;
+        st.units[1].stat7 = 60;
+        st.units[1].stat8 = 60;
+        st.units[1].dugIn = true;  // Prepared cover eligible on the forward round (Batch C2)
+        FixedRng rng(40);  // rngTerm=1.20; both units' leaderIdx defaults to -1, no leader-roll confound
+        return resolveAttack(st, 0, defenderHexId, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    };
+
+    // Hand-computed through the port's own chain (organizationStrength's own
+    // f(x)=(x+(100-x)*0.25)*0.01; attackSeverity's own severity1/scale/cover
+    // formula, this file's own citations there):
+    //   strengthAttacker = organizationStrength(80,80,500) = round(0.85^2*500) = 361
+    //   strength (firepower) = round(361/9) = 40 (Range=8>1 mounted/long-range scale)
+    //   term1=(80+210)*0.01=2.9; term2=1.0 (class 7 has no TerrFx row in this
+    //     fixture -> unresolved -> coverValue 0, same documented gap the
+    //     "Range>1 formation 0" test above already carries); term4=term5=1.0;
+    //     rngTerm=1.20 (FixedRng(40)).
+    //   distance 3: term3 = col "3" = 12 (RAW) -> fp = round(40*1.2*12*2.9) = round(1670.4) = 1670
+    //   distance 6: term3 = col "6" = 3  (RAW) -> fp = round(40*1.2*3*2.9)  = round(417.6)  = 418
+    //   strengthDefender = max(1, organizationStrength(60,60,800)) = round(0.7^2*800) = 392
+    //   cover = min(6,10) = 6 (dugIn + Prepared-eligible); weapon 303's own
+    //     "Indirect?"==0 so the indirect-zeroes-cover rule doesn't fire.
+    //   ratio = strengthAttacker(361)/strengthDefender(392) = 0.9209...;
+    //     scaleBase = min((ratio+2)*0.25,3.0) = 0.7302...; attackerClass=7 is
+    //     neither `excluded` nor 1/5 -> scale stays 1.0 (scaleBase unused).
+    //   severity1(d3) = (1670 - 6*8*0.01*1670) / (4.0-(10000-1670)*0.0001*3.0)
+    //                 = (1670-801.6) / (4.0-2.499) = 868.4/1.501 = 578.55...
+    //     severity(d3) = 578.55e-4 = 0.057855..., clamp[0,0.5] -> 0.057855
+    //     menKilled(d3) = round(392*0.057855) = round(22.68) = 23
+    //   severity1(d6) = (418-6*8*0.01*418) / (4.0-(10000-418)*0.0001*3.0)
+    //                 = (418-200.64) / (4.0-2.8746) = 217.36/1.1254 = 193.15...
+    //     severity(d6) = 193.15e-4 = 0.019315..., menKilled(d6) = round(392*0.019315) = round(7.57) = 8
+    // Both land inside the investigator's own pinned "8-23" magnitude, and
+    // distance 3 is CLEARLY heavier than distance 6 -- the range-sensitivity
+    // this whole task exists to restore. (Pre-fix, term3 was a flat
+    // Power(15)*0.01==0.15 regardless of distance, giving fp/severity/
+    // menKilled the SAME small value -- provably range-BLIND -- at both
+    // distances; this assertion pair fails against that code.)
+    const AttackResult near = runAt(300);   // hexDistance(0,300) == 3
+    REQUIRE(near.ok);
+    const AttackResult far = runAt(600);    // hexDistance(0,600) == 6
+    REQUIRE(far.ok);
+
+    CHECK(near.defenderCasualties == 23);
+    CHECK(far.defenderCasualties == 8);
+    CHECK(near.defenderCasualties > far.defenderCasualties);  // range-sensitive, not the pre-fix range-blind flat read
+    CHECK(near.defenderCasualties >= 8);
+    CHECK(near.defenderCasualties <= 23);
+    CHECK(far.defenderCasualties >= 8);
+    CHECK(far.defenderCasualties <= 23);
+    CHECK(near.attackerCasualties == 0);  // one-sided: the melee defender is well short of return-fire reach
+    CHECK(far.attackerCasualties == 0);
 }
 
 TEST_CASE("resolveAttack: rejects an illegal attack and leaves state untouched") {

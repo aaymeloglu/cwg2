@@ -1507,9 +1507,13 @@ what was open above:
   `firePowerCore` already calls for its own term1 — `(stat8 + 210.0) *
   0.01`, raw-PE-verified there. NOT a different, untraced function.
 - Step 4's `FUN_00466350` is likewise the SAME address as `firePowerCore`'s
-  own term3 — every branch collapses to the weapon's flat "Power" column
-  reading in this port (the per-distance-band accuracy array stays unported
-  in both places, one open item not two).
+  own term3. STALE as of Stage 7 Wave 6 Task B: `firePowerCore`'s own term3
+  now ports the per-distance accuracy array (`rangedWeaponPowerTerm`,
+  combat.cpp) — see this file's own "RESOLVED (Stage 7 Wave 6 Task B)" note
+  a few hundred lines below. `fire_estimate.cpp`'s two wrappers still keep
+  the flat "Power" column reading — they have no live target/distance to
+  index the array by at all, a genuinely different (and still bounded)
+  simplification, not the same open item anymore.
 - Step 3's "isolated" adjacency scan and step 5's conditional gating around
   the elevation-factor CALL have NO numeric effect on this port: the
   elevation factor itself needs a per-hex elevation grid (`00636378`) that
@@ -2658,6 +2662,24 @@ term3 = FUN_00466350(attacker, defender, 0, 99999, 99999)   // weapon-power/rang
                                      // direct-fire guns/rifled cannon (12# Gun, 3" Ordnance
                                      // Rifle, James Rifle) Indirect?=0 -- the real-world direct/
                                      // indirect split these weapon TYPES have.
+                                     //
+                                     // RESOLVED (Stage 7 Wave 6 Task B, raw objdump 0x466350-0x466490):
+                                     // the "still unported" 16-column array above IS now ported, for
+                                     // firePowerCore's own term3 (combat.cpp's `rangedWeaponPowerTerm`,
+                                     // combat.h's own citation has the full pin). The distance-to-band-
+                                     // index mapping this note called an "open gap" turns out to be
+                                     // trivial -- the array is indexed by the RAW hex distance (`d`),
+                                     // NOT a band/bucket of it: `weapon[+0x9c + d*4]` when `d<=Range`,
+                                     // read UNSCALED (no `*0.01`, unlike the short-range flat branch).
+                                     // `d>Range` falls back to the flat Power column, also unscaled --
+                                     // likely unreachable via any live call (canAttackHex's own
+                                     // distance<=Range legality gate already forbids it) but ported
+                                     // faithfully since FUN_00466350 itself has no such precondition.
+                                     // fire_estimate.cpp's OWN two wrappers (00465b50/00465df0) still
+                                     // keep the flat simplification -- they have no live target/distance
+                                     // to index by at all (fire_estimate.h's own citation) -- so this
+                                     // resolution is scoped to firePowerCore's term3 specifically, not
+                                     // FUN_00466350 in general.
 elevFactor = combat_FireEstimateElevationFactor(attacker, attackerHex, defenderHex)   // already pinned above
 supportTerm = FUN_00466590(attacker)   // "defenses this turn" fatigue discount, clamped [0,3],
                                      // scaled + biased (own constant per autoplay branch,

@@ -48,13 +48,25 @@ inline SpreadTable makeUnitTypes() {
 // Item A citation) -- set equal to "Power" here so pre-existing return-fire
 // tests keep their prior magnitudes; combat_test.cpp's own Item-A test uses a
 // deliberately DIFFERENT value to prove the column split.
+//
+// 505's own "0".."5" columns (Wave 6 Task B [RE FUN_00466350]): the real
+// WEAPON.TXT per-distance accuracy row a Range>1 attacker's FORWARD term3
+// now indexes by hex distance (combat.cpp's own `rangedWeaponPowerTerm`
+// citation) -- only defined out to Range (5), matching every real corpus
+// row's own "no data past Range" shape. Deliberately a DIFFERENT magnitude
+// than the retired flat Power(200)*0.01==2.0 reading (a simple decreasing
+// curve, RAW/unscaled per the pin) so a test exercising this column proves
+// the real per-distance lookup ran, not a coincidence that happens to match
+// the old simplification -- combat_test.cpp's own "Wave 5 Task R" test is
+// the one this specific shape was chosen for (distance 1 -> 24).
 inline SpreadTable makeWeapons() {
     SpreadTable t;
-    t.header = {"ID", "Range", "Power", "HandtoHand", "Indirect?", "Full Supply", "Supply Cost"};
+    t.header = {"ID",  "Range", "Power", "HandtoHand", "Indirect?", "Full Supply", "Supply Cost",
+               "0",   "1",     "2",     "3",          "4",         "5"};
     t.rows = {
-        {"501", "0", "50", "50", "0", "8", "1"},
-        {"502", "1", "50", "50", "0", "8", "1"},
-        {"505", "5", "200", "200", "0", "8", "1"},
+        {"501", "0", "50", "50", "0", "8", "1", "", "", "", "", "", ""},
+        {"502", "1", "50", "50", "0", "8", "1", "", "", "", "", "", ""},
+        {"505", "5", "200", "200", "0", "8", "1", "30", "24", "18", "12", "6", "3"},
     };
     return t;
 }

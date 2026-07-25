@@ -118,6 +118,24 @@ double weaponPowerTerm(const BattleUnit& u, const SpreadTable& weapons) {
     return weaponIntCol(u, weapons, "Power", 0) * 0.01;
 }
 
+// combat.h's own citation has the full FUN_00466350 pin. Unresolved distance
+// column (a fixture/corpus gap -- every real WEAPON.TXT row carries all 16
+// "0".."15" columns for its own Range<=15) falls back to the SAME raw Power
+// reading the distance>Range branch already uses, not the Range<=1 case's
+// *0.01 -- both real "no exact distance-band data" outcomes in FUN_00466350
+// return the flat Power column unscaled, so an unresolved column degrading
+// to that same reading is the pin-faithful choice, not an arbitrary pick.
+double rangedWeaponPowerTerm(const BattleUnit& attacker, const SpreadTable& weapons, int distance) {
+    const int range = weaponIntCol(attacker, weapons, "Range", 0);
+    const int power = weaponIntCol(attacker, weapons, "Power", 0);
+    if (range <= 1) return power * 0.01;
+    if (distance <= range) {
+        const int col = findColumn(weapons, std::to_string(distance).c_str());
+        return cellIntAt(weapons, attacker.weaponIdx, col, power);
+    }
+    return power;
+}
+
 int applyMountedLongRangeScale(int strength, int weaponRange, int unitClass, int formation) {
     if (weaponRange > 1) strength = roundHalfAway(strength * (1.0 / 9.0));          // _DAT_004ea340
     if (unitClass == 5 && formation == 1) strength = roundHalfAway(strength * 0.8);  // _DAT_004ea348
@@ -332,39 +350,54 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     const double coverValue = coverSum.resolved ? coverSum.total : 0;
     const double term2 = coverValue * 0.1 + 1.0;
 
-    // term3 -- FUN_00466350's weapon-power term, param_3==0 branch only
+    // term3 -- FUN_00466350's weapon-power term, param_3==0 branch
     // (attackFirePowerTotal's own call site always passes 0): short-range
     // (Range<=1) reads the weapon's own "Power" column * 0.01; long-range
-    // uses the SAME column as a floor rather than the per-distance-band
-    // accuracy array (unported -- combat.md's own "unexplored g_WeaponTable
-    // columns" note). "Range"/"Power"/"Indirect?" corpus-verified this task
-    // (team-lead's guardrail 2, WEAPON.TXT's own real header names, same
-    // rigor as Full Supply/Supply Cost's own corpus pin): every infantry
-    // small-arm (muskets/rifles/pistols) shows Range=0, Indirect?=0; every
-    // artillery piece (6#/12# Howitzer, 12# Napoleon, Coehorn/10"/13" Mortar)
-    // shows Range=5-14; mortars specifically (Coehorn/10"/13") carry
-    // Indirect?=1, howitzers Indirect?=2, direct-fire guns/rifles
-    // (12# Gun, 3" Ordnance Rifle, James Rifle) Indirect?=0 -- exactly the
-    // real-world direct/indirect split these weapon TYPES have, confirming
-    // both column identities. Extracted to `weaponPowerTerm` (combat.h,
-    // Stage 6 Task 11) -- fire_estimate.cpp's own weapon-power reading is the
-    // SAME simplification of the SAME function (00466350), shared not
-    // duplicated.
+    // reads the WEAPON.TXT "0".."15" per-distance accuracy column, indexed by
+    // the RAW hex distance to `defenderIdx`, RAW/UNSCALED (Wave 6 Task B [RE
+    // FUN_00466350 raw disasm], `rangedWeaponPowerTerm`'s own citation has
+    // the full pin -- this REPLACES the prior port's flat Power*0.01-for-
+    // every-branch simplification, the root cause of the owner's "port
+    // artillery produces ~1-2 casualties regardless of range; original
+    // produces ~8-23 over the typical 3-6 hex window" playtest report).
+    // "Range"/"Power"/"Indirect?" corpus-verified this task (team-lead's
+    // guardrail 2, WEAPON.TXT's own real header names, same rigor as Full
+    // Supply/Supply Cost's own corpus pin): every infantry small-arm
+    // (muskets/rifles/pistols) shows Range=0, Indirect?=0; every artillery
+    // piece (6#/12# Howitzer, 12# Napoleon, Coehorn/10"/13" Mortar) shows
+    // Range=5-14; mortars specifically (Coehorn/10"/13") carry Indirect?=1,
+    // howitzers Indirect?=2, direct-fire guns/rifles (12# Gun, 3" Ordnance
+    // Rifle, James Rifle) Indirect?=0 -- exactly the real-world direct/
+    // indirect split these weapon TYPES have, confirming both column
+    // identities. The distance is measured to the CURRENT defender
+    // (`state.units[defenderIdx].hexId`, both already in scope here) via the
+    // SAME `hexDistance` canAttackHex/withinWeaponReach already share (this
+    // file's own top-of-file citation) -- matching FUN_00466350's own
+    // internal `FUN_00434080(attacker.currentHex, param_2.currentHex)` call,
+    // param_2 being the SAME defenderIdx slot this function's own signature
+    // already carries. Extracted to `rangedWeaponPowerTerm` (combat.h) --
+    // fire_estimate.cpp's own weapon-power reading keeps the OLDER flat
+    // `weaponPowerTerm` simplification (that file's own citation), since its
+    // two callers have no live target/distance to index by at all.
     //
     // RETURN-FIRE DIVERGES (Stage 7 Task 9 Wave 2, Item A): FUN_00466350's
     // own `param_3` selects between TWO different weapon-table columns, not
-    // one -- `param_3==0` (FUN_004654d0's own internal call, forward round)
-    // reads "Power" (+0x5c, weaponPowerTerm's existing reading); `param_3==1`
-    // (FUN_00465830's own internal call, return-fire round, hardcoded to 1 --
-    // 00466350:10-12) reads a DIFFERENT column, +0x60, immediately after
-    // "Power" in WEAPON.TXT's own header order -- "HandtoHand". A defender
-    // fighting back uses its weapon's close-combat rating, not its firing
-    // power -- e.g. the Specialist's Whitworth Sniper carries Power=92 but
-    // HandtoHand=35 (corpus-verified), a real, sizeable difference this
-    // port's prior reuse of the forward formula missed for every return-fire
-    // round.
-    const double term3 = isReturnFire ? weaponIntCol(attacker, weapons, "HandtoHand", 0) * 0.01
-                                       : weaponPowerTerm(attacker, weapons);
+    // one -- `param_3==0` (FUN_004654d0's own internal call, forward round,
+    // the branch `rangedWeaponPowerTerm` above ports) reads "Power"/the
+    // distance array; `param_3==1` (FUN_00465830's own internal call,
+    // return-fire round, hardcoded to 1 -- 00466350:10-12) reads a
+    // DIFFERENT, single, always-flat column, +0x60, immediately after
+    // "Power" in WEAPON.TXT's own header order -- "HandtoHand" -- no
+    // distance branch of its own at all (00466350:10-12 returns immediately).
+    // A defender fighting back uses its weapon's close-combat rating, not
+    // its firing power -- e.g. the Specialist's Whitworth Sniper carries
+    // Power=92 but HandtoHand=35 (corpus-verified), a real, sizeable
+    // difference this port's prior reuse of the forward formula missed for
+    // every return-fire round.
+    const double term3 = isReturnFire
+                             ? weaponIntCol(attacker, weapons, "HandtoHand", 0) * 0.01
+                             : rangedWeaponPowerTerm(attacker, weapons,
+                                                     hexDistance(attacker.hexId, state.units[size_t(defenderIdx)].hexId));
 
     // term4 -- the ALREADY-PINNED elevation factor (combat.md "Fire
     // estimate" section): heightDelta between the attacker's and defender's

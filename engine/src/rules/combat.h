@@ -111,16 +111,52 @@ int roundHalfAway(double x);
 // call 00466190 directly).
 double fireEstimateBaseTerm(const BattleUnit& u);
 
-// FUN_00466350's weapon-power term, THIS PORT'S OWN SIMPLIFICATION (shared,
-// not duplicated, by firePowerCore's term3 and fire_estimate.cpp): reads the
-// weapon's own "Power" column * 0.01 regardless of branch. The real function
-// branches on short/long range and a live target/distance to pick between
-// this flat reading and a per-distance-band accuracy lookup (WEAPON.TXT's
-// own unexplored +0x9c 16-column array) -- that array stays unported (one
-// open item, cited once here rather than at every call site), so every
-// branch this port takes collapses to the SAME flat reading firePowerCore
-// already established.
+// FUN_00466350's weapon-power term, param_3==0 branch, flat sub-case ONLY
+// (Range<=1): the weapon's own "Power" column * 0.01. fire_estimate.cpp's
+// own two wrappers (fireEstimateForOwnUnit/ForEnemyUnit) have no live
+// target/distance concept at all (fire_estimate.h's own citation --
+// `fireEstimateForOwnUnit` doesn't even take a target parameter), so THEIR
+// call keeps this flat reading regardless of the queried unit's own weapon
+// Range -- a documented, bounded simplification specific to that no-target
+// call site, not a claim that FUN_00466350 itself is flat for Range>1
+// (Wave 6 Task B closed that claim for firePowerCore's own term3, see
+// `rangedWeaponPowerTerm` below and combat.md's own backlog item 1
+// resolution note).
 double weaponPowerTerm(const BattleUnit& u, const SpreadTable& weapons);
+
+// FUN_00466350's weapon-power term, param_3==0 branch, FULL port (Wave 6
+// Task B [RE FUN_00466350 raw disasm 0x466350-0x466490, decomp/
+// 00466350_FUN_00466350.c] -- firePowerCore's own term3, forward round
+// only; the return-fire round's `param_3==1` branch is the separate,
+// unconditionally-flat "HandtoHand" reading firePowerCore already has
+// inline, see its own citation there):
+//   Range<=1 (melee AND "medium"/short) -> Power column * 0.01 (SAME
+//     reading as the flat `weaponPowerTerm` above -- both branches of the
+//     real function converge here at Range<=1, so no distance is needed).
+//   Range>1 (true long-range/artillery), `distance` <= Range -> the
+//     WEAPON.TXT "0".."15" per-distance column (named `std::to_string
+//     (distance)`, RAW column value, distance is NOT distance-1 -- own
+//     objdump read of FUN_00466350:26-27, the row-relative `+0x9c +
+//     distance*4` offset the decompiler renders as a flattened weaponIdx*
+//     0x37+distance multiply-add; corpus-verified against WEAPON.TXT's own
+//     real "0".."15" headers and three real weapon rows' worth of values,
+//     e.g. Napoleon SB id 303 Range 8 col "3"==12). UNSCALED -- no `*0.01`
+//     anywhere in this branch, unlike the Range<=1 case above.
+//   Range>1, `distance` > Range -> the Power column RAW/UNSCALED (the
+//     SAME no-`*0.01` reading, just the flat column instead of an indexed
+//     one) -- own disasm-verified reachable code in FUN_00466350 itself,
+//     but LIKELY UNREACHABLE via any live call this port makes: every real
+//     attack already passed `canAttackHex`/`withinWeaponReach`'s own
+//     `distance <= Range` legality gate before firePowerCore ever runs, so
+//     no live `distance` this function receives should ever exceed the
+//     firing unit's own Range. Implemented faithfully (not asserted away)
+//     because FUN_00466350 itself has no such precondition -- a future
+//     caller without that gate would still get the right number.
+//   `distance` is unused entirely at Range<=1 (the flat branch reads it
+//   never touches the caller-supplied value) -- callers may pass any
+//   placeholder (0, an unresolved hexDistance, etc.) for a melee/short
+//   attacker without consequence.
+double rangedWeaponPowerTerm(const BattleUnit& attacker, const SpreadTable& weapons, int distance);
 
 // The mounted/long-range strength scale-ups, shared (Stage 6 Task 11
 // quality-review fold-in -- combat.cpp's firePowerCore and
