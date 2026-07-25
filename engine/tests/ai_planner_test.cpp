@@ -57,11 +57,20 @@ SpreadTable makeWeapons() {
 // `corpsGroupKey` becomes the ORG's own corpsOrgId (this port's own
 // APPROXIMATED group-formation clustering key, ai_planner.cpp's own
 // citation) -- two units sharing the same value cluster into one group.
+// `stat9` (BattleUnit::stat9, .UDT col 9 -- the closing clamp's own average
+// input, ai_planner.cpp's applyClosingClamp citation) defaults to 0: the
+// underlying `makeUnit` builder leaves UnitRecord::raw empty, and
+// battle_state.cpp's rawIntAt degrades that to 0 the same way it always
+// has, so every fixture that doesn't override it keeps clamping to Defend
+// exactly as before this parameter existed.
 UnitRecord makeAiUnit(int id, int side, int hexId, int unitTypeId, int weaponId, int orgNodeId,
-                      int men = 50, int origMen = 50) {
+                      int men = 50, int origMen = 50, int stat9 = 0) {
     UnitRecord u = makeUnit(id, side, hexId, /*arrivalTurn=*/0, unitTypeId, /*movePoints=*/5, men, origMen);
     u.weaponId = weaponId;
     u.orgNodeId = orgNodeId;
+    std::vector<std::string> raw(35, "0");
+    raw[9] = std::to_string(stat9);
+    u.raw = std::move(raw);
     return u;
 }
 
@@ -99,40 +108,17 @@ Fixture makeFixture(std::vector<UnitRecord> units, std::vector<OrgRecord> orgs) 
     return f;
 }
 
-// The closing clamp (ai_planner.cpp's own applyClosingClamp) forces every
-// non-kOrgEchelon-postured group to Defend whenever fewer than 0x32 (50)
-// enemies sit within 20 hexes of its first unit -- true of every small
-// fixture elsewhere in this file, which is exactly why those tests check
+// The closing clamp (ai_planner.cpp's own applyClosingClamp [RE
+// FUN_0043bb30]) forces every non-kOrgEchelon-postured group to Defend
+// whenever its own phase-0 units' AVERAGE stat9 rounds below 0x32 (50) --
+// true of every small fixture elsewhere in this file (makeAiUnit's own
+// stat9 default is 0), which is exactly why those tests check
 // action-shape/globalStrategy rather than `group.order` directly. Tests
 // that DO need to observe `group.order` un-clamped (the sticky/revise
-// persistence pair) need >=50 nearby enemies to clear the clamp -- this
-// helper mass-produces them near one hex (2 per hex -- buildBattleState's
-// own load-time stacking cap forbids a third), id-spaced past every other
-// fixture's unit ids in this file.
-std::vector<UnitRecord> makeManyEnemies(int side, int nearHexId, int count, int baseId = 9000) {
-    std::vector<UnitRecord> out;
-    out.reserve(size_t(count));
-    const int col = nearHexId / 100;
-    const int row = nearHexId % 100;
-    int i = 0;
-    // A dc/dr<=9 grid keeps every hex within hexDistance<=13 of `nearHexId`
-    // (max(dc, dr+dc/2) <= max(9, 9+4)) -- comfortably inside the closing
-    // clamp's 20-hex radius; 2 units/hex (the stacking cap) x 100 cells is
-    // far more capacity than any `count` this file asks for.
-    for (int dc = 0; dc < 10 && i < count; ++dc) {
-        for (int dr = 0; dr < 10 && i < count; ++dr) {
-            const int hexId = (col + dc) * 100 + (row + dr);
-            out.push_back(makeAiUnit(baseId + i, side, hexId, 9001, 501, 500));
-            ++i;
-            if (i < count) {
-                out.push_back(makeAiUnit(baseId + i, side, hexId, 9001, 501, 500));
-                ++i;
-            }
-        }
-    }
-    return out;
-}
-
+// persistence pair) pass a stat9 >= 50 (90, the BULL1 corpus anchor --
+// battlefield.md ~:1324) on the tested group's own unit to clear the
+// clamp; unlike the old countEnemiesWithinRange substitute this replaced,
+// nearby enemy strength no longer matters at all.
 AiPrefs neutralPrefs() {
     AiPrefs p;
     p.attackThreshold = 1.0f;
@@ -420,14 +406,13 @@ TEST_CASE("a carried-forward group's order is STICKY when the "
           "hqOrderFromGlobalChangeChance gate does NOT fire, even if the "
           "candidate order would differ [RE ai.md fix round, mutation tooth: "
           "an always-revise implementation would fail this]") {
-    std::vector<UnitRecord> units = {makeAiUnit(1000, 0, 101, 9001, 501, 1),
+    // stat9=90 (the BULL1 corpus anchor) on the tested group's only unit
+    // clears the closing clamp so `group.order` reflects ONLY the
+    // persistence gate under test, not the clamp's own independent
+    // Defend-forcing (see makeAiUnit's own citation).
+    std::vector<UnitRecord> units = {makeAiUnit(1000, 0, 101, 9001, 501, 1, 50, 50, 90),
                                      makeAiUnit(2000, 1, 9999, 9001, 501, 2)};
-    // 50 nearby enemies clear the closing clamp (see makeManyEnemies' own
-    // citation) so `group.order` reflects ONLY the persistence gate under
-    // test, not the clamp's own independent Defend-forcing.
-    std::vector<UnitRecord> swarm = makeManyEnemies(1, 102, 50);
-    units.insert(units.end(), swarm.begin(), swarm.end());
-    Fixture f = makeFixture(units, {makeOrg(1, 1), makeOrg(2, 2), makeOrg(500, 500)});
+    Fixture f = makeFixture(units, {makeOrg(1, 1), makeOrg(2, 2)});
     // vpHexRatio<=1.0 is an independent Attack-forcing tie-break in
     // computeStrategyCandidate's own fallback -- give side 0 an owned hex
     // so the Defend baseline below (attackThreshold alone) isn't masked by it.
@@ -460,11 +445,11 @@ TEST_CASE("a carried-forward group's order is STICKY when the "
 TEST_CASE("a carried-forward group's order DOES revise when the "
           "hqOrderFromGlobalChangeChance gate fires and the candidate "
           "disagrees [RE ai.md fix round]") {
-    std::vector<UnitRecord> units = {makeAiUnit(1000, 0, 101, 9001, 501, 1),
+    // stat9=90 on the tested group's only unit clears the closing clamp --
+    // see the sticky test's own citation, immediately above.
+    std::vector<UnitRecord> units = {makeAiUnit(1000, 0, 101, 9001, 501, 1, 50, 50, 90),
                                      makeAiUnit(2000, 1, 9999, 9001, 501, 2)};
-    std::vector<UnitRecord> swarm = makeManyEnemies(1, 102, 50);
-    units.insert(units.end(), swarm.begin(), swarm.end());
-    Fixture f = makeFixture(units, {makeOrg(1, 1), makeOrg(2, 2), makeOrg(500, 500)});
+    Fixture f = makeFixture(units, {makeOrg(1, 1), makeOrg(2, 2)});
     // vpHexRatio<=1.0 is an independent Attack-forcing tie-break in
     // computeStrategyCandidate's own fallback -- give side 0 an owned hex
     // so the Defend baseline below (attackThreshold alone) isn't masked by it.
@@ -488,6 +473,67 @@ TEST_CASE("a carried-forward group's order DOES revise when the "
     REQUIRE(turn2.groups.size() == 1);
     REQUIRE(turn2.globalStrategy == 1);
     CHECK(turn2.groups[0].order == AiGroupOrder::kDefend);  // revised -- gate hit
+}
+
+// ---------------------------------------------------------------------
+// Closing clamp [RE FUN_0043bb30 -- Wave 7 pin, ai_planner.cpp's own
+// applyClosingClamp citation]: forces a group to Defend iff its phase-0
+// units' AVERAGE stat9 rounds below 0x32 (50), strict `<`. All three tests
+// below use a fresh (turn-1) group so the candidate order applies
+// unconditionally (AiGroup::order starts kNone), isolating the clamp from
+// the persistence gates the sticky/revise pair above already cover.
+// ---------------------------------------------------------------------
+
+TEST_CASE("closing clamp: a group averaging stat9==90 (BULL1 corpus anchor) "
+          "is NOT forced to Defend -- pre-fix-fail against the old "
+          "countEnemiesWithinRange substitute, which force-Defends any "
+          "small fixture regardless of stat9 [RE FUN_0043bb30]") {
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 1, 50, 50, 90),
+         makeAiUnit(2000, 1, 9999, 9001, 501, 2)},
+        {makeOrg(1, 1), makeOrg(2, 2)});
+    f.state.vpOwner[9998] = 0;  // isolates attackThreshold from the vpHexRatio<=1.0 tie-break
+    AiPrefs prefs = neutralPrefs();
+    prefs.attackThreshold = -1e9f;  // Attack(0) baseline candidate
+    StdRng rng(21);
+    AiPlan plan = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng);
+    REQUIRE(plan.groups.size() == 1);
+    REQUIRE(plan.globalStrategy == 0);
+    CHECK(plan.groups[0].order == AiGroupOrder::kAttack);  // clamp did NOT override the candidate
+}
+
+TEST_CASE("closing clamp: a group averaging stat9==10 (<50) IS forced to "
+          "Defend, overriding an Attack candidate [RE FUN_0043bb30]") {
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 1, 50, 50, 10),
+         makeAiUnit(2000, 1, 9999, 9001, 501, 2)},
+        {makeOrg(1, 1), makeOrg(2, 2)});
+    f.state.vpOwner[9998] = 0;
+    AiPrefs prefs = neutralPrefs();
+    prefs.attackThreshold = -1e9f;  // Attack(0) baseline candidate -- the clamp must override this
+    StdRng rng(22);
+    AiPlan plan = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng);
+    REQUIRE(plan.groups.size() == 1);
+    REQUIRE(plan.globalStrategy == 0);
+    CHECK(plan.groups[0].order == AiGroupOrder::kDefend);  // clamp fired
+}
+
+TEST_CASE("closing clamp: a group averaging EXACTLY stat9==50 is NOT forced "
+          "to Defend -- the original's own `<0x32` is strict, not `<=` "
+          "[RE ai_AssignGroupOrders 0043b420:109, mutation tooth: flipping "
+          "< to <= makes this fail]") {
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 1, 50, 50, 50),
+         makeAiUnit(2000, 1, 9999, 9001, 501, 2)},
+        {makeOrg(1, 1), makeOrg(2, 2)});
+    f.state.vpOwner[9998] = 0;
+    AiPrefs prefs = neutralPrefs();
+    prefs.attackThreshold = -1e9f;  // Attack(0) baseline candidate
+    StdRng rng(23);
+    AiPlan plan = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng);
+    REQUIRE(plan.groups.size() == 1);
+    REQUIRE(plan.globalStrategy == 0);
+    CHECK(plan.groups[0].order == AiGroupOrder::kAttack);  // exactly 50 does NOT clear the clamp's own strict `<`
 }
 
 TEST_CASE("carried-forward group membership is stable across calls when no "

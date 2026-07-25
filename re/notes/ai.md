@@ -779,9 +779,20 @@ copies the HQ's own `+0x28` down, gated by
 `rand()%100 < g_AiGroupOrderFromHqChangeChance` (**second confirmed
 aiprefs consumption site**) — both gates draw from `rng_RandCrt`/`004df000`
 (CRT stream, consistent with [rng.md](rng.md)). A closing clamp: if the
-group's posture isn't `0x7d5` and a reachability count (`FUN_0043bb30`)
-is `<0x32`, forces `+0x28=8` (Defend) regardless of the above — "can't
-project attack far enough, defend instead." Leaked strings confirm
+group's posture isn't `0x7d5` and `FUN_0043bb30<0x32`, forces `+0x28=8`
+(Defend) regardless of the above. **CORRECTED (Wave 7, `FUN_0043bb30`
+opened — supersedes this section's prior "reachability count" label,
+which was WRONG):** `FUN_0043bb30` is NOT a count of nearby enemies. It
+walks the group's own `+0x30`/`+0x34` phase-0 unit array and returns the
+ROUNDED AVERAGE of each member's absolute roster `+0x7c` (stat9, the
+fire-readiness estimate, `[1,99]`) via `FUN_00475250` ==
+`combat_DrlRoundToInt` (round-half-away-from-zero, combat.md's own
+raw-disasm pin). So the real reading is "can't project attack far enough,
+defend instead" only in the sense of the group's own average readiness,
+not proximity/resistance — see `re/export/decomp/0043bb30_FUN_0043bb30.c`
+and `engine/src/rules/ai_planner.cpp`'s `applyClosingClamp` for the full
+pin (BULL1 corpus anchor: stat9==90 for every sampled row, so this clamp
+does NOT fire at battle start). Leaked strings confirm
 `+0x28==8` logs "AI group %d (%s) is defending" and `+0x28==6` logs "AI
 group %d (%s) is attacking".
 
@@ -791,9 +802,11 @@ Only runs for groups with phase-0 members and `+0x28≠5`. When `+0x28==8`
 threshold calls (`FUN_00436fc0`, `FUN_00437020`, unopened) comparing the
 staging value against a computed cutoff — if the cutoff wins, escalates
 to `9` (leaked-string logged). A second, independent float comparison
-(`FUN_00434fb0`/`FUN_00434e10`/`FUN_00434db0`, unopened) OR a low
-reachability count (`FUN_0043bb30<0x32`) escalates further to `10`,
-recomputing `+0xc` via `FUN_00434d10` and syncing `+0x14`. Independently:
+(`FUN_00434fb0`/`FUN_00434e10`/`FUN_00434db0`, unopened) OR a low average
+fire-readiness (`FUN_0043bb30<0x32` -- CORRECTED label, Wave 7, see the
+"Strategy → group order propagation" section above for the pin: it's the
+group's own average stat9, not a "reachability count") escalates further
+to `10`, recomputing `+0xc` via `FUN_00434d10` and syncing `+0x14`. Independently:
 if posture `==0x7d7`, forces `+0x28=0xd` (Retreat) and picks a fallback
 objective hex via `ai_DrlFindOwnedObjectiveHex` (0043ba70, opened this
 pass, below), falling back to `ai_DrlFindBestReachableHex` (0043b910,
@@ -1316,12 +1329,15 @@ others) until these are opened individually.
   two functions using the OUTER logic already fully pinned in "Strategy →
   group order propagation" above** (the order-code enum, the two
   confirmed aiprefs change-chance gates, the posture-driven `0x7d7`/`0x7d8`
-  fallback-hex branches, the closing reachability clamp) — that outer
+  fallback-hex branches, the closing clamp) — that outer
   logic is exact and load-bearing. Treat each of the twelve inner
   sub-helper calls as an opaque scalar/boolean produced by "some threshold
   or scoring computation over the group's unit list" per its call-site
   role (e.g. `FUN_0043b3e0` viability, `FUN_00435210` defensive score,
-  `FUN_0043bb30` a reachability count) and substitute the SIMPLEST
+  `FUN_0043bb30` a reachability count -- **SUPERSEDED, Wave 7: `FUN_0043bb30`
+  was subsequently opened; it's the group's own average stat9
+  (fire-readiness), not a reachability count -- see "Strategy → group order
+  propagation" above for the pin**) and substitute the SIMPLEST
   faithful stand-in that satisfies the surrounding branch shape (e.g. a
   fixed threshold, or a straight sum/count over the group) rather than
   reverse-engineering the exact original formula. This is a flagged,
@@ -1461,9 +1477,13 @@ work Stage 7 must budget for:
    see "Strategy → group order propagation" above. Several of their own
    sub-helpers (`FUN_0043b3e0`, `FUN_00435bb0`, `FUN_00434fb0`,
    `FUN_00435210`, `FUN_00436fc0`, `FUN_00437020`, `FUN_00434e10`,
-   `FUN_00434db0`, `FUN_0043bb30`, `FUN_00434d10`, `FUN_004375f0`,
+   `FUN_00434db0`, `FUN_00434d10`, `FUN_004375f0`,
    `FUN_0043b840`) remain unopened — pinned by role/call-site only, see
-   the "Residual walls" list above. **`ai_UpdateSupportGroups` (00488df0)
+   the "Residual walls" list above. **`FUN_0043bb30` is NO LONGER in this
+   unopened list (Wave 7) — opened, pinned as the group's own average
+   stat9, see "Strategy → group order propagation" above and
+   `engine/src/rules/ai_planner.cpp`'s `applyClosingClamp`.**
+   **`ai_UpdateSupportGroups` (00488df0)
    is UNCHANGED — not touched this pass** (it's an Aibrain.c/local-path
    function, not on the traced DRL call tree); the entry conditions and
    leaked order-change strings are mapped, but the scoring heuristics

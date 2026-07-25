@@ -154,6 +154,20 @@ UnitRecord makeUnit(int id, int side, int hexId, int orgNodeId, int men = 100) {
     return u;
 }
 
+// Like makeUnit above but with overridable movePoints and BattleUnit::stat9
+// (.UDT col 9 -- the closing clamp's own average input, ai_planner.cpp's
+// applyClosingClamp citation). stat9 defaults to 0 here too (makeUnit's own
+// UnitRecord::raw stays empty, which battle_state.cpp's rawIntAt degrades
+// to 0) -- only the closing-clamp tooth test below needs a real value.
+UnitRecord makeUnitEx(int id, int side, int hexId, int orgNodeId, int men, int movePoints, int stat9) {
+    UnitRecord u = makeUnit(id, side, hexId, orgNodeId, men);
+    u.movePoints = movePoints;
+    std::vector<std::string> raw(35, "0");
+    raw[9] = std::to_string(stat9);
+    u.raw = std::move(raw);
+    return u;
+}
+
 OrgRecord makeCorpsOrg(int id, int side) {
     OrgRecord o;
     o.id = id;
@@ -197,6 +211,49 @@ ScenarioSet makeShortSchedule() {
     std::vector<UnitRecord> units = {
         makeUnit(1001, /*side=*/0, confedHexA, /*orgNodeId=*/100),
         makeUnit(1002, /*side=*/0, confedHexB, /*orgNodeId=*/100),
+        makeUnit(2001, /*side=*/1, unionHex, /*orgNodeId=*/200),
+    };
+    set.roster = resolveTestRoster(units, {makeCorpsOrg(100, 0), makeCorpsOrg(200, 1)});
+    set.placement = buildPlacement(set.roster.units);
+    return set;
+}
+
+// A closable-distance, multi-turn scenario for the closing-clamp behavioral
+// tooth (Wave 7 Task K, [RE FUN_0043bb30]): unlike makeShortSchedule above
+// (deliberately unreachable), this ISOLATES the clamp's real-world effect
+// -- generous move points (10/turn) and turns (10 -> 20 halves) against a
+// STATIONARY enemy only ~5-6 hexes away, so the only thing standing
+// between the AI and an attack is whether applyClosingClamp forces Defend.
+// Before this pass's fix, the port's countEnemiesWithinRange substitute
+// force-Defended every group in a small fixture like this regardless of
+// stat9 (too few nearby enemies to ever clear its own >=50-within-20-hexes
+// bar) -- the AI never closed distance at all, the exact passivity repro
+// this task fixes. The Confederate units' stat9=90 (BULL1 corpus anchor)
+// pins that the FIX, not fixture geometry, is what makes this pass; the
+// Union unit's own stat9 doesn't matter -- it's never AI-controlled here.
+ScenarioSet makeClosableSchedule() {
+    ScenarioSet set;
+    set.info.fullName = "AI Battle E2E: closing clamp behavioral tooth";
+    set.info.firstTurn = GameDate{1, 1, 2000, 0};
+    set.info.lastTurn = GameDate{1, 10, 2000, 0};  // 9-day span, 1-row schedule -> battleTurnCount == 10
+    set.map.info.xsize = 20;
+    set.map.info.ysize = 20;
+    set.map.hexes.assign(20 * 20, MapHex{});
+    for (MapHex& h : set.map.hexes) {
+        h.tileId = 1;
+        h.terrModIdx = 99999;
+        h.labelId = 99999;
+    }
+    set.labels = buildMapLabels({});
+
+    const int confedHexA = 2 * 100 + 2;
+    const int confedHexB = 2 * 100 + 3;
+    const int unionHex = 2 * 100 + 8;  // several hexes away (~5-6), not adjacent, not unreachable
+    std::vector<UnitRecord> units = {
+        makeUnitEx(1001, /*side=*/0, confedHexA, /*orgNodeId=*/100, /*men=*/100, /*movePoints=*/10,
+                  /*stat9=*/90),
+        makeUnitEx(1002, /*side=*/0, confedHexB, /*orgNodeId=*/100, /*men=*/100, /*movePoints=*/10,
+                  /*stat9=*/90),
         makeUnit(2001, /*side=*/1, unionHex, /*orgNodeId=*/200),
     };
     set.roster = resolveTestRoster(units, {makeCorpsOrg(100, 0), makeCorpsOrg(200, 1)});
@@ -267,6 +324,66 @@ TEST_CASE("Stage 7 Task 15: BattleScreen builds its own AiTurnDriver only when "
         CHECK(u.men <= u.origMen);
     }
     CHECK(harness::ge2(s.model().state.losses.killed, beforeAll.losses.killed));
+}
+
+// --- Test 1b: the closing clamp fix behavioral tooth (Wave 7 Task K) ---
+
+TEST_CASE("Wave 7 Task K: an AI group several hexes from a stationary enemy, "
+         "with ample MP/turns, closes distance AND lands at least one attack "
+         "via the REAL driver [RE FUN_0043bb30; pre-fix-fail on `attacked` "
+         "specifically -- forced to Defend, the old countEnemiesWithinRange "
+         "substitute's own objectiveHex (nearest own-owned hex, none exist "
+         "here) never resolves an engagement, so the group never lands a "
+         "real attack even though its per-order rejection fallbacks "
+         "(tryRelocate's own small nudges) can still cause SOME incidental "
+         "displacement]") {
+    Harness h;
+    BattleModel m(makeClosableSchedule());
+    m.playerSide = 1;  // human plays the stationary Union side
+    m.aiControlled = {true, false};
+    seedSupply(m.state);
+    // Fixed seeds (BattleScreen's own default is std::random_device{}() --
+    // genuinely non-deterministic): this test's own assertions depend on
+    // real combat/movement outcomes, unlike Test 1/2 above (which only
+    // check a turn-limit graded-outcome that holds regardless of RNG), so
+    // it needs a pinned seed to be a reliable tooth rather than a flake.
+    BattleScreen s(std::move(m), /*rngSeed=*/12345, /*aiRngSeed=*/6789);
+    s.enter(h.ctx);
+    REQUIRE(s.hasAiDriverForTest());
+
+    std::vector<int> aiIndices;
+    int enemyIdx = -1;
+    for (size_t i = 0; i < s.model().state.units.size(); ++i) {
+        const BattleUnit& u = s.model().state.units[i];
+        if (u.side == 0) aiIndices.push_back(int(i));
+        if (u.side == 1) enemyIdx = int(i);
+    }
+    REQUIRE(aiIndices.size() == 2);
+    REQUIRE(enemyIdx >= 0);
+
+    std::vector<int> startHexes;
+    for (int i : aiIndices) startHexes.push_back(s.model().state.units[size_t(i)].hexId);
+    const int enemyStartMen = s.model().state.units[size_t(enemyIdx)].men;
+
+    // Generous N: up to 20 halves (the fixture's own 10-turn schedule), but
+    // this stops the moment both the displacement and the attack are
+    // observed -- a real fix closes and attacks well before the budget
+    // runs out.
+    bool closed = false, attacked = false;
+    for (int half = 0; half < 20 && !s.overlayOpen() && !(closed && attacked); ++half) {
+        const int side = s.model().state.currentSide;
+        if (s.aiControlled(side)) {
+            pumpAiHalf(s, h.ctx);
+        } else {
+            humanNoopHalf(s, h.ctx);
+        }
+        for (size_t k = 0; k < aiIndices.size(); ++k) {
+            if (s.model().state.units[size_t(aiIndices[k])].hexId != startHexes[k]) closed = true;
+        }
+        if (s.model().state.units[size_t(enemyIdx)].men < enemyStartMen) attacked = true;
+    }
+    CHECK(closed);    // the AI actually moved -- not permanently passive
+    CHECK(attacked);  // and landed at least one attack (enemy losses > 0)
 }
 
 // --- Test 2: one AI seat + a human-noop opponent -- both flag-pick assignments ---

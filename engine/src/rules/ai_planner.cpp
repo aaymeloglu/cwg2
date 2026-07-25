@@ -296,7 +296,10 @@ void assignGroupOrders(std::vector<AiGroup>& groups, int strategy, const AiPrefs
 
 // ai_AssignDefensiveGroupOrder (0043bbb0), reduced scope: only the
 // deterministic posture==kNaval -> Retreat assignment. The order==8 -> 9/10
-// escalation (FUN_00435210/00436fc0/00437020, all unopened) and the
+// escalation (FUN_00435210/00436fc0/00437020, all unopened, OR'd at
+// 0043bbb0:38 with a now-PINNED FUN_0043bb30<0x32 half -- see
+// applyClosingClamp's own citation below for that pin; the escalation as a
+// WHOLE stays unported because its other operand doesn't) and the
 // posture==kMajorityEngineer fallback-hex reuse (FUN_004375f0, unopened) are
 // APPROXIMATED OUT: ai.md's own fix round PROVED the kMajorityEngineer
 // branch's own "already found a fallback hex" test reads genuinely
@@ -315,21 +318,54 @@ void assignDefensiveGroupOrder(AiGroup& g) {
     if (g.posture == AiPosture::kNaval) g.order = AiGroupOrder::kRetreat;  // [RE ai.md]
 }
 
-// Closing clamp [RE ai.md]: "if the group's posture isn't 0x7d5 and a
-// reachability count (FUN_0043bb30) is <0x32, forces +0x28=8 (Defend)
-// regardless of the above." APPROXIMATION (owner-ruled, ai.md "Strategy ->
-// group order propagation"): FUN_0043bb30 is unopened; this port
-// substitutes countEnemiesWithinRange (this file's own pinned primitive,
-// see its header citation) around the group's first unit, radius chosen
-// generously (20 hexes) as a stand-in for "how much resistance is out
-// there" -- the real function's own radius/mechanism was never traced.
+// Closing clamp [RE FUN_0043bb30 (re/export/decomp/0043bb30_FUN_0043bb30.c),
+// PINNED this pass -- both callers: ai_AssignGroupOrders (0043b420:109) and
+// ai_AssignDefensiveGroupOrder (0043bbb0:37-38), same predicate at each
+// site]: "if the group's posture isn't 0x7d5 (kOrgEchelon) and
+// FUN_0043bb30(group) < 0x32, forces +0x28=8 (Defend)." FUN_0043bb30 is NOT
+// a "reachability count" (ai.md's prior label, WRONG -- corrected at its
+// citation sites this pass): it walks the group's own +0x30/+0x34 phase-0
+// unit array (AiGroup::phase0, the exact same list this port already
+// threads) and returns the ROUNDED AVERAGE of each unit's absolute roster
+// +0x7c -- BattleUnit::stat9, the fire-readiness estimate, [1,99] -- not
+// any measure of nearby enemies. Rounding via FUN_00475250 ==
+// combat_DrlRoundToInt: combat.md's own raw-disasm pin (00475250-004752a0,
+// a 0.5 bias add/sub before truncating) proves round-half-away-from-zero,
+// matching std::lround/roundHalfAway -- NOT truncation, despite Ghidra
+// decompiling it as a bare, oddly-duplicated __ftol() with no visible
+// rounding logic. Corpus anchor (battlefield.md ~:1324): BULL1 loads
+// stat9==90 for every sampled row, so a fresh battle's groups average ~90
+// and this clamp does NOT fire at battle start -- the prior substitute
+// (countEnemiesWithinRange >= 50 within 20 hexes, unsatisfiable for
+// ~15-unit armies) fired ALWAYS, forcing every group to Defend and making
+// the AI permanently passive. This is the single highest-impact fix in
+// this pass. NOTE: stat9 currently only changes via rest/dig-in
+// (orders.cpp:280) -- the per-attack CR-0x1c/0x1d refresh that would keep
+// it current after combat is owner-parked (GitHub issue #16), so this
+// clamp stays nearly inert (relies on the initial/rested value) until #16
+// lands. That is still faithful-at-load and strictly better than the old
+// always-on substitute.
+//
+// Second caller (ai_AssignDefensiveGroupOrder, 0043bbb0:37-38): its own
+// FUN_0043bb30<0x32 check is OR'd into the order==8 escalation-to-10
+// branch (0043bbb0:16-49), which this port's assignDefensiveGroupOrder
+// (above) never implements -- that branch's OTHER operand (a float
+// comparison over FUN_00434fb0/e10/db0) and the escalation's own
+// FUN_00435210/00436fc0/00437020 stay genuinely unopened (ai.md "Residual
+// walls"), so porting only the stat9 half would invent a mechanic this
+// port can't prove matches the original's OR-shape. Honestly unported,
+// not silently dropped: this single applyClosingClamp -- called once per
+// group after both assignGroupOrders and assignDefensiveGroupOrder (see
+// planAiTurn below) -- already covers the FIRST caller's identical
+// predicate, which is the one this port's group-order pipeline actually
+// reaches.
 void applyClosingClamp(const BattleState& state, AiGroup& g) {
     if (g.phase0.empty() || g.order == AiGroupOrder::kIdle) return;
     if (g.posture == AiPosture::kOrgEchelon) return;
-    const int firstUnit = g.phase0.front();
-    const int reach =
-        countEnemiesWithinRange(state, firstUnit, state.units[size_t(firstUnit)].hexId, 20);
-    if (reach < 0x32) g.order = AiGroupOrder::kDefend;
+    int sum = 0;
+    for (int unitIdx : g.phase0) sum += state.units[size_t(unitIdx)].stat9;
+    const int avg = roundHalfAway(double(sum) / double(g.phase0.size()));
+    if (avg < 0x32) g.order = AiGroupOrder::kDefend;
 }
 
 // Objective hex (+0xc/+0x14, folded into AiGroup::objectiveHex).
