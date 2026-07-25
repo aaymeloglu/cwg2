@@ -223,6 +223,62 @@ OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int tar
                               const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                               const TransFxTable& transFx);
 
+// Pure half of checkAttackMpCost (Wave 6 Task C, attack-eligibility
+// centralization): the SAME "Attack" terrainEffectSum resolution
+// checkAttackMpCost itself gates on above (read at `targetHexId`, the
+// attacker's formation/class -- see checkAttackMpCost's own citation on why
+// the terrain read targets the DEFENDER's hex, never the attacker's launch
+// hex), keyed off HYPOTHETICAL fields (formation/mpRemaining/unitTypeIdx)
+// rather than a live state.units[idx] -- lets a caller preview "would the
+// Attack-MP gate pass for an attacker in THIS formation, with THIS much MP
+// left" without a live unit whose mp/formation have already been mutated by
+// a real reform (attackEligibilityFrom below is why this exists).
+// checkAttackMpCost is now a thin wrapper: reads the attacker's LIVE
+// (already-reformed, if prepareAttackFormation just ran) state and forwards
+// here -- byte-identical behavior.
+struct AttackMpPreview {
+    bool ok = true;
+    std::string reason;
+};
+AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int mpRemaining, int unitTypeIdx,
+                                           const SpreadTable& unitTypes, const ScenarioMap& map,
+                                           const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                           const TransFxTable& transFx);
+
+// Wave 6 Task C -- the ONE eligibility predicate the map's attackable
+// shading (battle_screen_input.cpp's recomputeMoveRange) and the click lane
+// (attackWouldExecute, and transitively resolveAttack's own preamble) now
+// BOTH compose through. Owner-screenshot bug this closes: recomputeMoveRange
+// previously shaded an enemy attackable off REACH alone (withinWeaponReach
+// over the unit's own move-flood), while the click lane's real preamble
+// (canAttackHex + prepareAttackFormation + checkAttackMpCost, resolveAttack's
+// own three-call sequence) ALSO gates on the reform-to-line MP cost, the
+// terrain Attack-MP cost, and the unlimber gate -- an enemy could render
+// UNSHADED (reach-only said "attackable") and then have the click REJECT it
+// (the full three-gate preamble disagreed once MP ran low). Reproduces
+// canAttackHex's own whole-set gates (side/fired/supply/enemy-occupied-
+// target) and unlimber check VERBATIM -- not a second copy that could drift,
+// this IS the only copy left; canAttackHex itself still exists for
+// resolveAttack's own live/mutating call, unchanged, but shares no logic
+// with this beyond calling the same withinWeaponReach. Then withinWeaponReach
+// FROM `fromHexId` (not necessarily the attacker's live hexId -- a
+// hypothetical move-flood destination), then composes
+// computeAttackFormationPreview (orders.h)/computeAttackMpCostPreview (above)
+// in the EXACT order resolveAttack's own preamble runs
+// prepareAttackFormation/checkAttackMpCost (so a melee reformer's post-reform
+// formation and post-reform MP feed the Attack-cost read, same as the live
+// path). `mpRemainingAtFrom` is the caller's own responsibility -- the
+// move-flood's own per-hex cumulative cost for a hypothetical firing
+// position, or simply the attacker's live `mp` for a current-hex query
+// (attackWouldExecute's own use) -- this function performs no movement math
+// of its own. Read-only: takes `state` by const&, mutates nothing, so a
+// caller (attackWouldExecute) no longer needs a throwaway BattleState copy
+// to probe it safely.
+OrderResult attackEligibilityFrom(const BattleState& state, int attackerIdx, int fromHexId, int mpRemainingAtFrom,
+                                  int targetHexId, const SpreadTable& unitTypes, const SpreadTable& weapons,
+                                  const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                  const TransFxTable& transFx);
+
 // Wave 5 Task M -- the combat-choice modal. Both real-game dialogs this
 // enum answers (Arm A "fish in a barrel" / Arm B the Specialist target
 // picker, stackChoiceRequired's own citation below) share ONE underlying

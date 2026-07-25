@@ -212,19 +212,94 @@ OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHe
     return {true, ""};
 }
 
+// Wave 6 Task C: the pure half of checkAttackMpCost, keyed off HYPOTHETICAL
+// fields rather than a live BattleUnit -- see combat.h's own citation. Builds
+// a scratch unit carrying only what terrainEffectSum's own class/formation
+// resolution needs; the "Attack" column is read at `targetHexId` (NOT the
+// scratch unit's own hexId field, which stays default -- checkAttackMpCost's
+// own citation on why the terrain read targets the DEFENDER's hex).
+AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int mpRemaining, int unitTypeIdx,
+                                           const SpreadTable& unitTypes, const ScenarioMap& map,
+                                           const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                           const TransFxTable& transFx) {
+    BattleUnit scratch;
+    scratch.formation = formation;
+    scratch.unitTypeIdx = unitTypeIdx;
+    const TerrainEffectSum cost =
+        terrainEffectSum(scratch, unitTypes, map, tileInfo, terrFx, transFx, targetHexId, &TerrFxRow::attack);
+    // combat.h's own citation: unresolved terrain ALLOWS here (unlike this
+    // codebase's other terrainEffectSum-gated cost checks), so a synthetic
+    // fixture missing the attacker's class row never soft-locks an attack.
+    if (!cost.resolved) return {true, ""};
+    if (cost.total > mpRemaining) return {false, "Sir, there is no chance of attacking that enemy at this range."};
+    return {true, ""};
+}
+
 OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int targetHexId,
                               const SpreadTable& unitTypes, const ScenarioMap& map,
                               const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                               const TransFxTable& transFx) {
     if (!attackerIndexValid(state, attackerIdx)) return {false, ""};
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
-    const TerrainEffectSum cost =
-        terrainEffectSum(attacker, unitTypes, map, tileInfo, terrFx, transFx, targetHexId, &TerrFxRow::attack);
-    // combat.h's own citation: unresolved terrain ALLOWS here (unlike this
-    // codebase's other terrainEffectSum-gated cost checks), so a synthetic
-    // fixture missing the attacker's class row never soft-locks an attack.
-    if (!cost.resolved) return {true, ""};
-    if (cost.total > attacker.mp) return {false, "Sir, there is no chance of attacking that enemy at this range."};
+    const AttackMpPreview preview = computeAttackMpCostPreview(targetHexId, attacker.formation, attacker.mp,
+                                                                attacker.unitTypeIdx, unitTypes, map, tileInfo,
+                                                                terrFx, transFx);
+    return {preview.ok, preview.reason};
+}
+
+// Wave 6 Task C: the composed attack-eligibility predicate -- combat.h's own
+// citation has the full rationale (the owner-screenshot bug this closes, and
+// the exact three-gate composition order it mirrors from resolveAttack's own
+// preamble below). Reproduces canAttackHex's whole-set gates and unlimber
+// check verbatim (own body, not a call into canAttackHex itself: canAttackHex
+// reads the attacker's LIVE hexId for its own reach test, but this predicate
+// must probe a HYPOTHETICAL `fromHexId` instead -- everything BEFORE that
+// reach test is identical, so it's copied here rather than threading a
+// fromHexId parameter through canAttackHex's own signature and disturbing
+// every other call site).
+OrderResult attackEligibilityFrom(const BattleState& state, int attackerIdx, int fromHexId, int mpRemainingAtFrom,
+                                  int targetHexId, const SpreadTable& unitTypes, const SpreadTable& weapons,
+                                  const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                  const TransFxTable& transFx) {
+    if (!attackerIndexValid(state, attackerIdx)) return {false, ""};
+    const BattleUnit& attacker = state.units[size_t(attackerIdx)];
+    if (attacker.side != state.currentSide) return {false, ""};
+    if (attacker.fired) return {false, "This unit has already fired"};
+    if (attacker.supply <= 0) return {false, "Out of supply"};
+
+    const std::vector<int>& occupants = state.unitsAt(targetHexId);
+    if (occupants.empty()) return {false, ""};
+    if (state.units[size_t(occupants[0])].side == attacker.side) return {false, ""};
+
+    const int range = weaponIntCol(attacker, weapons, "Range", 0);
+
+    // Unlimber gate (Wave 5 Task U), verbatim from canAttackHex -- see that
+    // function's own citation for the full RE pin.
+    if (range > 1 && attacker.formation == 0 && unitCanChangeFormation(attacker, unitTypes))
+        return {false, "This unit must be deployed before it can fire.", /*beepOnly=*/true};
+
+    if (!withinWeaponReach(fromHexId, targetHexId, range))
+        return {false, "Sir, there is no chance of attacking that enemy at this range."};
+
+    // Reform preview (orders.h): formation-0, non-cavalry, Range<=1, can-
+    // reform attackers only -- computeAttackFormationPreview's own exemption
+    // ladder decides. `needsReform==false` means exempt/already-settled (cost
+    // 0, formation unchanged) -- no rejection possible from this step.
+    const AttackFormationPreview formPreview = computeAttackFormationPreview(
+        fromHexId, attacker.formation, mpRemainingAtFrom, attacker.unitTypeIdx, attacker.weaponIdx, unitTypes,
+        weapons, map, tileInfo, terrFx, transFx);
+    if (formPreview.needsReform && !formPreview.ok) return {false, formPreview.reason};
+
+    // Attack-MP preview: the reformer's POST-reform formation and POST-reform
+    // MP feed this read (formPreview.resultFormation/`mpRemainingAtFrom -
+    // formPreview.cost`) -- matching resolveAttack's own live ordering
+    // (checkAttackMpCost runs AFTER prepareAttackFormation has already
+    // mutated formation/mp, combat.cpp's own citation on that call site).
+    const AttackMpPreview mpPreview = computeAttackMpCostPreview(
+        targetHexId, formPreview.resultFormation, mpRemainingAtFrom - formPreview.cost, attacker.unitTypeIdx,
+        unitTypes, map, tileInfo, terrFx, transFx);
+    if (!mpPreview.ok) return {false, mpPreview.reason};
+
     return {true, ""};
 }
 

@@ -597,6 +597,135 @@ TEST_CASE("checkAttackMpCost: a RANGED (Range>1) attacker below the Attack cost 
     CHECK(checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, map, tileInfo, terrFx, transFx).ok);
 }
 
+// ---------------------------------------------------------------------------
+// Wave 6 Task C -- attackEligibilityFrom, the ONE composed predicate the
+// shading overlay and the click lane now both go through. Reuses this file's
+// own Wave 5 Task T fixture (makeAttackCost*, immediately above): Grass
+// Form0=3 + Attack1=7 = 10 combined; Swamp/City/Trees give the same shape at
+// different magnitudes (that block's own worked-numbers citation).
+// ---------------------------------------------------------------------------
+
+TEST_CASE("attackEligibilityFrom [Wave 6 Task C]: adjacent + affordable succeeds; adjacent + "
+          "can't-afford-the-reform fails -- pre-fix-fail (the predicate is new this task)") {
+    const SpreadTable unitTypes = makeAttackCostUnitTypes();
+    const SpreadTable weapons = makeAttackCostWeapons();
+    const TileInfoTable tileInfo = makeAttackCostTileInfo();
+    const TerrFxTable terrFx = makeAttackCostTerrFx();
+    const TransFxTable transFx = makeAttackCostTransFx();
+    const ScenarioMap map = makeAttackCostMap(/*Grass=*/1);
+
+    // Adjacent + affordable: Grass combined cost (Form0=3 + Attack1=7 = 10)
+    // exactly at the attacker's own live hex (fromHexId == attacker.hexId),
+    // mp=13.
+    {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, /*hex*/0, 0, 9001, /*movePoints=*/13, /*men=*/100, /*origMen=*/100),
+             makeUnit(2000, 1, /*hex*/1, 0, 9001, /*movePoints=*/13, /*men=*/100, /*origMen=*/100)},
+            unitTypes, weapons);
+        for (auto& u : set.roster.units) u.weaponId = 501;  // melee
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].supply = 8;
+
+        const OrderResult r =
+            attackEligibilityFrom(st, 0, /*fromHexId=*/0, /*mpRemainingAtFrom=*/13, /*targetHexId=*/1, unitTypes,
+                                  weapons, map, tileInfo, terrFx, transFx);
+        CHECK(r.ok);
+    }
+    // Adjacent + can't-afford the reform itself (mp=2 < Form0's own 3):
+    // refused before the attack-cost term is even reached.
+    {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, /*hex*/0, 0, 9001, /*movePoints=*/2, /*men=*/100, /*origMen=*/100),
+             makeUnit(2000, 1, /*hex*/1, 0, 9001, /*movePoints=*/2, /*men=*/100, /*origMen=*/100)},
+            unitTypes, weapons);
+        for (auto& u : set.roster.units) u.weaponId = 501;
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].supply = 8;
+
+        const OrderResult r =
+            attackEligibilityFrom(st, 0, /*fromHexId=*/0, /*mpRemainingAtFrom=*/2, /*targetHexId=*/1, unitTypes,
+                                  weapons, map, tileInfo, terrFx, transFx);
+        CHECK_FALSE(r.ok);
+        CHECK(r.reason == "Sir, there is no chance of attacking that enemy at this range.");
+    }
+}
+
+TEST_CASE("attackEligibilityFrom [Wave 6 Task C, the owner's screenshot bug]: move-required with "
+          "the FULL move+reform+attack combo affordable succeeds; move-OK-but-reform/attack-not "
+          "affordable fails -- pre-fix-fail (this is the exact shape the shading overlay used to "
+          "get wrong: reach alone said yes, the combined MP cost says no)") {
+    const SpreadTable unitTypes = makeAttackCostUnitTypes();
+    const SpreadTable weapons = makeAttackCostWeapons();
+    const TileInfoTable tileInfo = makeAttackCostTileInfo();
+    const TerrFxTable terrFx = makeAttackCostTerrFx();
+    const TransFxTable transFx = makeAttackCostTransFx();
+    const ScenarioMap map = makeAttackCostMap(/*Grass=*/1);
+
+    // Attacker's LIVE hex (0) is NOT adjacent to the defender (hex 2, two
+    // rows down); hex 1 (adjacent to both) is the hypothetical firing
+    // position a move-flood would have reached -- attackEligibilityFrom
+    // takes it directly as `fromHexId`, with `mpRemainingAtFrom` standing in
+    // for "however much MP the flood says is left once the unit reaches
+    // hex 1" (battle_screen_input.cpp's own recomputeMoveRange citation).
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hex*/0, 0, 9001, /*movePoints=*/18, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, /*hex*/2, 0, 9001, /*movePoints=*/18, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+
+    // Grass combined cost is 10 (Form0=3 + Attack1=7, this file's own Wave 5
+    // Task T citation) -- affordable at 10 MP left, refused at 9.
+    const OrderResult ok =
+        attackEligibilityFrom(st, 0, /*fromHexId=*/1, /*mpRemainingAtFrom=*/10, /*targetHexId=*/2, unitTypes,
+                              weapons, map, tileInfo, terrFx, transFx);
+    CHECK(ok.ok);
+
+    const OrderResult refused =
+        attackEligibilityFrom(st, 0, /*fromHexId=*/1, /*mpRemainingAtFrom=*/9, /*targetHexId=*/2, unitTypes,
+                              weapons, map, tileInfo, terrFx, transFx);
+    CHECK_FALSE(refused.ok);
+    CHECK(refused.reason == "Sir, there is no chance of attacking that enemy at this range.");
+}
+
+TEST_CASE("attackEligibilityFrom [Wave 6 Task C, the unlimber shading gap]: a LIMBERED (formation "
+          "0) Range>1 attacker is refused by the unlimber gate regardless of MP; the SAME attacker "
+          "DEPLOYED (formation 1) is governed only by the Attack-MP cost -- pre-fix-fail") {
+    const SpreadTable unitTypes = makeAttackCostUnitTypes();
+    const SpreadTable weapons = makeAttackCostWeapons();  // 505: Range 5
+    const TileInfoTable tileInfo = makeAttackCostTileInfo();
+    const TerrFxTable terrFx = makeAttackCostTerrFx();
+    const TransFxTable transFx = makeAttackCostTransFx();
+    const ScenarioMap map = makeAttackCostMap(/*Grass=*/1);
+
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hex*/0, 0, 9001, /*movePoints=*/18, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, /*hex*/1, 0, 9001, /*movePoints=*/18, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 505;  // Range 5 -- unlimber gate applies
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    REQUIRE(st.units[0].formation == 0);  // limbered
+
+    const OrderResult limbered =
+        attackEligibilityFrom(st, 0, /*fromHexId=*/0, /*mpRemainingAtFrom=*/18, /*targetHexId=*/1, unitTypes,
+                              weapons, map, tileInfo, terrFx, transFx);
+    CHECK_FALSE(limbered.ok);
+    CHECK(limbered.reason == "This unit must be deployed before it can fire.");
+    CHECK(limbered.beepOnly);
+
+    st.units[0].formation = 1;  // deployed
+    const OrderResult deployed =
+        attackEligibilityFrom(st, 0, /*fromHexId=*/0, /*mpRemainingAtFrom=*/18, /*targetHexId=*/1, unitTypes,
+                              weapons, map, tileInfo, terrFx, transFx);
+    CHECK(deployed.ok);  // Grass Attack(formation1)==7 <= 18
+}
+
 TEST_CASE("stackChoiceRequired: Range>=2 attacker + live 2-occupant hex -> kFishInBarrel; class==3 "
           "(Specialist) attacker + live 2-occupant hex -> kSpecialistTarget; a single defender or a "
           "melee non-Specialist attacker -> kNone [RE FUN_00490430:139-144, combat_DrlCanWeAttack "

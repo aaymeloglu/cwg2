@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <string>
 
 #include "gamedata/game_set.h"
 #include "gamedata/spread.h"
@@ -66,6 +67,26 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTa
                                  const ScenarioMap& map, const TileInfoTable& tileInfo,
                                  const TerrFxTable& terrFx, const TransFxTable& transFx, UndoStack* undo);
 
+// Pure cost half of applyFormationToggle (Wave 6 Task C, attack-eligibility
+// centralization): the SAME "Form" terrainEffectSum resolution
+// applyFormationToggle itself gates on above, keyed off HYPOTHETICAL fields
+// (hexId/formation/unitTypeIdx) rather than a live state.units[idx] -- lets a
+// caller ask "what would reforming cost a unit of this type, in this
+// formation, standing on this hex" without a live BattleUnit to read (e.g. a
+// move-flood probe hex the unit hasn't actually moved to -- combat.h's own
+// attackEligibilityFrom citation is the reason this exists). applyFormationToggle
+// is now a thin wrapper over this: reads the SAME resolved/total<1/total>mp
+// gates it always has, then performs the actual mutation on success -- byte-
+// identical behavior, the cost math just no longer lives inline there.
+struct FormationToggleCost {
+    bool resolved = false;
+    int total = 0;
+};
+FormationToggleCost computeFormationToggleCost(int hexId, int formation, int unitTypeIdx,
+                                               const SpreadTable& unitTypes, const ScenarioMap& map,
+                                               const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                               const TransFxTable& transFx);
+
 // Capability predicate: whether this unit's TYPE may change formation at all --
 // UNITTYPE.TXT's own "Form Change" column (record +0x4c, orders.md §3b). Shared
 // by applyFormationToggle's own capability gate and prepareAttackFormation below
@@ -99,6 +120,32 @@ OrderResult prepareAttackFormation(BattleState& state, int attackerIdx, const Sp
                                    const SpreadTable& weapons, const ScenarioMap& map,
                                    const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                                    const TransFxTable& transFx);
+
+// Pure half of prepareAttackFormation (Wave 6 Task C): the SAME exemption
+// ladder (Range>1 / cavalry / already-formation-1-or-can't-reform) and the
+// SAME reform-affordability gate (via computeFormationToggleCost above), but
+// over HYPOTHETICAL fields, so a caller can preview "would this attacker,
+// standing at hexId with mp MP left, need to reform here, and can it afford
+// to" for a hex it hasn't actually moved to yet -- combat.h's own
+// attackEligibilityFrom citation is the reason this exists (the attackable-
+// shading overlay's per-move-flood-hex probe). `needsReform` distinguishes
+// "exempt, or already settled -- cost 0, resultFormation unchanged" from "a
+// reform is genuinely due here"; prepareAttackFormation itself only invokes
+// the mutating applyFormationToggle when needsReform is true, so ITS OWN
+// behavior (including the single collapsed failure reason string it has
+// always returned) is unchanged by this split.
+struct AttackFormationPreview {
+    bool ok = true;
+    bool needsReform = false;
+    std::string reason;
+    int cost = 0;
+    int resultFormation = 0;
+};
+AttackFormationPreview computeAttackFormationPreview(int hexId, int formation, int mp, int unitTypeIdx,
+                                                      int weaponIdx, const SpreadTable& unitTypes,
+                                                      const SpreadTable& weapons, const ScenarioMap& map,
+                                                      const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                                      const TransFxTable& transFx);
 
 // ---- Supply ----
 
