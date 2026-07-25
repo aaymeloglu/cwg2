@@ -75,19 +75,21 @@ void NoticeBox::layoutTable(AppContext& ctx) {
     // Label column width = widest row label (main rows AND footnote rows --
     // "Leaders Killed" is wider than every main-row label). Each numeric
     // column's width = the widest of its header and every row's cell,
-    // footnote rows included since they share the same columns.
-    int labelW = 0;
-    for (const auto& r : t.rows) labelW = std::max(labelW, font.textWidth(r.label));
-    for (const auto& r : t.footnotes) labelW = std::max(labelW, font.textWidth(r.label));
+    // footnote rows included since they share the same columns. One lambda
+    // widens both, since footnote rows are sized identically to main rows.
     const size_t nCols = t.headers.size();
+    int labelW = 0;
     std::vector<int> colW(nCols, 0);
-    for (size_t c = 0; c < nCols; ++c) {
-        colW[c] = font.textWidth(t.headers[c]);
-        for (const auto& r : t.rows)
-            if (c < r.cells.size()) colW[c] = std::max(colW[c], font.textWidth(r.cells[c]));
-        for (const auto& r : t.footnotes)
-            if (c < r.cells.size()) colW[c] = std::max(colW[c], font.textWidth(r.cells[c]));
-    }
+    for (size_t c = 0; c < nCols; ++c) colW[c] = font.textWidth(t.headers[c]);
+    auto widenFor = [&](const std::vector<ModalTable::Row>& rowsList) {
+        for (const auto& r : rowsList) {
+            labelW = std::max(labelW, font.textWidth(r.label));
+            for (size_t c = 0; c < r.cells.size() && c < nCols; ++c)
+                colW[c] = std::max(colW[c], font.textWidth(r.cells[c]));
+        }
+    };
+    widenFor(t.rows);
+    widenFor(t.footnotes);
 
     // Lay the columns left-to-right after the label column, each separated by a
     // fixed gap. colRight_[c] is the x every cell in column c is right-aligned to.
@@ -159,26 +161,29 @@ void NoticeBox::renderTable(IndexedFramebuffer& fb, const FontAtlas& font, uint8
         font.drawText(fb, right - font.textWidth(s), y, s, ink);  // report_screen drawRightAligned idiom
     };
 
+    // Label at the left, each cell right-aligned under its header -- shared by
+    // the main rows and the footnote rows below, which are laid out identically.
+    auto renderRow = [&](const ModalTable::Row& r, int y) {
+        font.drawText(fb, labelX_, y, r.label, ink);
+        for (size_t c = 0; c < r.cells.size() && c < colRight_.size(); ++c)
+            rightAt(colRight_[c], y, r.cells[c]);
+    };
+
     int ty = panel_.y + kPad;
     // Header row: each header right-aligned over its column (no label cell).
     for (size_t c = 0; c < t.headers.size(); ++c) rightAt(colRight_[c], ty, t.headers[c]);
     ty += lineH;
-    // Data rows: label at the left, each cell right-aligned under its header.
+    // Data rows.
     for (const auto& r : t.rows) {
-        font.drawText(fb, labelX_, ty, r.label, ink);
-        for (size_t c = 0; c < r.cells.size() && c < colRight_.size(); ++c)
-            rightAt(colRight_[c], ty, r.cells[c]);
+        renderRow(r, ty);
         ty += lineH;
     }
-    // Footnote rows (e.g. "Leaders Killed") below a blank separator line --
-    // same label-left / cells-right-aligned-under-header layout as the main
-    // rows above, just set apart by the blank line (gameplay.md §2).
+    // Footnote rows (e.g. "Leaders Killed") below a blank separator line
+    // (gameplay.md §2) -- the only thing that sets them apart from data rows.
     if (!t.footnotes.empty()) {
         ty += lineH;  // the blank separator
         for (const auto& r : t.footnotes) {
-            font.drawText(fb, labelX_, ty, r.label, ink);
-            for (size_t c = 0; c < r.cells.size() && c < colRight_.size(); ++c)
-                rightAt(colRight_[c], ty, r.cells[c]);
+            renderRow(r, ty);
             ty += lineH;
         }
     }

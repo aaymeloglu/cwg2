@@ -856,21 +856,21 @@ std::string BattleScreen::formatAttackResultModal(const AttackResult& result) {
         return std::string(size_t(std::max(0, w - int(s.size()))), ' ') + s;
     };
     const ModalTable t = buildAttackResultModal(result);
+    // Appends one row's line, shared by the main rows and the footnote rows
+    // below -- both are the same label + right-justified-cells shape.
+    auto appendRow = [&](std::string& out, const ModalTable::Row& r) {
+        out += "\n" + ljust(r.label, kLabelW);
+        for (const auto& c : r.cells) out += rjust(c, kColW);
+    };
     std::string msg = ljust("", kLabelW);
     for (const auto& h : t.headers) msg += rjust(h, kColW);
-    for (const auto& r : t.rows) {
-        msg += "\n" + ljust(r.label, kLabelW);
-        for (const auto& c : r.cells) msg += rjust(c, kColW);
-    }
+    for (const auto& r : t.rows) appendRow(msg, r);
     // The Leaders Killed row, when present, is a REAL row (label + per-side
     // right-aligned cells under the same columns) set apart by a blank line --
     // gameplay.md §2's "carries an EXTRA ROW below a blank line", oracle 55.
     if (!t.footnotes.empty()) {
         msg += "\n";  // the blank separator
-        for (const auto& r : t.footnotes) {
-            msg += "\n" + ljust(r.label, kLabelW);
-            for (const auto& c : r.cells) msg += rjust(c, kColW);
-        }
+        for (const auto& r : t.footnotes) appendRow(msg, r);
     }
     return msg;
 }
