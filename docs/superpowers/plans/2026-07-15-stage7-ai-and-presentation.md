@@ -456,6 +456,16 @@ NEXT task that touches the named file; none blocks a PR on its own.
    5 roster-join sites) got a real body touch (classThresholds) without
    the resolveUnitRecord fold — technically fired, low priority, no 6th
    copy added.
+19. Item 17 TIMING ESCALATION [W6 quality]: combat_test.cpp is now
+   3168 lines / 76 cases. Task 16 (in progress) IS the fidelity pass
+   the split was deferred to — do the by-topic split during Task 16's
+   self-audit, do not re-ledger a third time.
+20. `engine/tests/battle_screen_test.cpp` fixture boilerplate: the
+   confedOrg/unionOrg + roster + buildPlacement + supply-loop shape
+   repeats 12x (predates Wave 6; the two Wave-6 siblings are instances,
+   not the cause). Fold into a shared org/roster-builder helper on the
+   next broad pass over this file's fixtures (Task 16 or later).
+   [W6 quality]
 
 ## Backlog interactions (do not silently absorb)
 
