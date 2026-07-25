@@ -171,39 +171,55 @@ namespace cwg2 {
 // action default is loud the same way (stderr, not a silent no-op) -- see
 // its own citation.
 //
-// ================================ str-656 (SUPERSEDED -- Wave 8 Task S) ================================
+// ================================ str-656 (NEVER SHOWN -- Wave 8 Task S) ================================
 // "Enemy troop movements detected! Please wait while we gather
 // intelligence." (STRINGTABLE id 656, re/export-resources/string_42.txt) is
-// NO LONGER queued here at all. The section this replaces (below, for the
-// record) judged it a real modal queued at the top of EVERY AI half; that
-// call is now OVERRULED by composite evidence gameplay.md's own live
-// AI-session capture (lines ~243-252) supplies directly: that capture
-// records the human->AI handover in explicit detail (turn-modal suppression,
-// casualty-report modals mid-half, strip behavior) and never once sees this
-// notice appear, despite multiple AI halves running in-session. Read
-// together with the string's own fog-of-war "gather intelligence" framing
-// (a briefing about NOT knowing what the enemy is doing yet, which only
-// makes sense once, at first contact) and the owner's own memory of the
-// original, this pins str-656 as a ONCE-PER-BATTLE-START notice instead --
-// still a real, human-dismissed `NoticeBox` (the coordinator's own
-// shipped-modal requirement stands), just relocated to
-// `BattleScreen::enter()`'s own `beginHalfModalSequence` call (see that
-// function's own citation, battle_screen.cpp), gated on the battle actually
-// having an AI seat, and NEVER re-queued at any later half transition
-// (`finishEndTurn()`'s own `beginHalfModalSequence` call passes the
-// argument's default `false`). The exact original trigger site/audience
-// class remains unpinned either way (ai.md's own "bounded dead end") --
-// this is still a JUDGED placement, just a different one, cited honestly
-// rather than left contradicting the capture it was checked against.
+// NEVER shown by this port, in ANY form -- not a per-AI-half modal, not a
+// once-per-battle modal either. This driver's own `planHalf()` doesn't
+// reference it at all; neither does `BattleScreen::enter()`/
+// `beginHalfModalSequence`. This is a spec-review ruling (two fix rounds
+// deep) on composite evidence, all pointing the same direction:
+//   - `battlefield.md`'s own live capture of the battle-OPEN moment itself
+//     (12-battle-open-turn-modal.png, a vs-AI BULL1 session -- "Union-side
+//     start would run the Confederate AI turn first") shows ONLY the
+//     "Confederate Commander: Prepare to issue orders. / Turn 1 out of 48"
+//     modal. No str-656, at the exact moment a once-per-battle placement
+//     would need it to appear.
+//   - `gameplay.md`'s own separate live AI-session capture (lines ~243-252)
+//     records the human->AI handover in explicit detail across MULTIPLE AI
+//     halves (turn-modal suppression, casualty-report modals mid-half,
+//     strip behavior) and never once sees this notice, at battle start OR
+//     mid-battle.
+//   - `ai.md` (lines ~401-422) independently pins str-656 into
+//     `g_ResourceStringCache` slot `0x1e7` -- a DIFFERENT slot than the
+//     confirmed AI status-bar family this header's own "MESSAGE-BAR AI
+//     STATUS" section below documents (`FUN_00434b70`'s own per-tick
+//     consumer reads slot `0x1ee`, 662/663/664's shared family). No
+//     consumer of slot `0x1e7` was found among any of the six functions
+//     that reference the cache array; `ai.md`'s own best inference, given
+//     the string's fog-of-war framing and that it isn't reached from any
+//     `ai_Drl*`/turn-advance function, is a **human** turn-start recon
+//     delay -- i.e. NOT the AI half at all, contradicting every placement
+//     this driver has tried so far (per-AI-half, then once-per-battle).
+// The owner's own memory of the original noted seeing a message along
+// these lines during play; that memory is NOTED HERE, UNRECONCILED with
+// the above -- neither confirmed nor explained by any capture or decompiled
+// call site found to date. Given three independent placements have now
+// each been captured-contradicted in turn, showing it at ALL is
+// unsupported; this is the reopening condition: only re-add str-656
+// anywhere in the port once its real trigger site is actually traced
+// (`ai.md`'s own citation on what tracing slot `0x1e7`'s consumer would
+// take -- computing the slot dynamically, or a caller outside the
+// six-function set already checked).
 //
-// This driver's own `planHalf()` no longer touches str-656 in any way --
-// see its own body. What follows, for the historical record of the call
-// this supersedes: the FIRST fix-round pass queued it via
-// `BattleScreen::devQueueNotice` at the top of EVERY `planHalf()`, right
-// after `dismissIncomingHandoverModal` cleared whatever the incoming
-// transition opened. That per-half placement is the "pre-fix-fail" shape
-// the Wave 8 Task S regression test (`ai_turn_test.cpp`) exists to catch a
-// reintroduction of.
+// For the historical record: two prior placements were tried and
+// superseded in turn -- first a per-AI-half modal (queued at the top of
+// EVERY `planHalf()`, via a now-removed `BattleScreen::devQueueNotice` dev
+// seam that existed solely for this), then a once-per-battle modal (queued
+// once from `BattleScreen::enter()`, gated on the battle having an AI
+// seat). Both are gone; this driver's own regression tests
+// (`ai_turn_test.cpp`) now assert str-656 is NEVER queued, at battle start,
+// at any AI half, or at any later half transition.
 //
 // ================================ MESSAGE-BAR AI STATUS (Wave 8 Task S) ================================
 // The REAL per-half indicator, distinct from str-656 above: non-blocking
@@ -216,7 +232,17 @@ namespace cwg2 {
 //   - 662 "Opponent Planning Strategy" -- `ai_DrlSetupTurnOrders`
 //     (004a6e70:18, `FUN_00434b70(0x1ec)`), unconditional at the top of
 //     per-side turn setup. Ported as `planHalf()`'s own `devSetAiStatusHint`
-//     call, right where that setup happens.
+//     call, right where that setup happens. NOT independently observable
+//     through this driver's own PUBLIC `tick()` surface, by design of this
+//     driver's pre-existing (Task 14) control flow, not something Task S
+//     changed: `tick()` fuses "plan a fresh half" and "dispatch its first
+//     order" into ONE call whenever a half starts (planHalf() runs, then
+//     falls straight through to the first `dispatchOrder()`, which
+//     immediately overwrites this with 664 before `tick()` ever returns) --
+//     so 662 is real (the call genuinely executes) but momentarily
+//     superseded within that same call, never externally visible as its own
+//     value. Confirmed by direct code reading, not by an externally
+//     observable regression test.
 //   - 664 "Opponent Issuing Orders" -- `ai_DrlProcessTurn` (00475740:12,
 //     `FUN_00434b70(0x1ee)`), unconditional before EVERY dispatched order
 //     while autoplay is live, regardless of that order's own type. Ported as

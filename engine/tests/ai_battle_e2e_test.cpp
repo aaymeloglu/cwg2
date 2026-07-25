@@ -37,9 +37,9 @@ namespace {
 
 // Drives BattleScreen::update() until the CURRENT side's half ends
 // (currentSide flips) or the battle itself ends (overlayOpen(), the endgame
-// report) -- draining any modal that opens along the way (str-656,
-// attack-result, handover) with Enter, exactly as a human watching a vs-AI
-// battle would. A large dt on each update() call collapses the WHOLE of any
+// report) -- draining any modal that opens along the way (attack-result,
+// handover) with Enter, exactly as a human watching a vs-AI battle would.
+// A large dt on each update() call collapses the WHOLE of any
 // in-flight move-camera animation in a single step (update()'s own
 // moveAnim_ while-loop consumes dt eagerly until the path is exhausted), so
 // this pumps an entire AI half in a handful of real calls rather than
@@ -58,8 +58,8 @@ void pumpAiHalf(BattleScreen& s, AppContext& ctx, int guardTicks = 20000) {
 }
 
 // humanNoopHalf: shell_test_util.h's own shared helper now (Wave 8 Task S
-// quality fold -- ai_turn_test.cpp's own str-656 placement tests need the
-// SAME "drive a vs-AI battle past a human half" behavior this file's tests
+// quality fold -- ai_turn_test.cpp's own str-656 tests need the SAME
+// "drive a vs-AI battle past a human half" behavior this file's tests
 // already used, so it moved rather than growing a second copy).
 
 // --- Synthetic short-schedule fixture (ai_turn_test.cpp's own Harness/

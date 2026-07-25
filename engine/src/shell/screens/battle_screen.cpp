@@ -538,24 +538,14 @@ std::string BattleScreen::buildArrivalMessage(const std::vector<ArrivalInfo>& ar
     return msg;
 }
 
-void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& result,
-                                          bool queueBattleStartNotice) {
+void BattleScreen::beginHalfModalSequence(AppContext& ctx, const EndHalfResult& result) {
     modalQueue_.clear();
     modalQueuePurpose_ = ModalQueuePurpose::kHalfTransition;
 
-    // str-656 re-placement (Wave 8 Task S -- see ai_turn_driver.h's own
-    // superseded "str-656" citation for the full evidence trail): queued
-    // FIRST, ahead of even the handover modal below, since it reads as a
-    // pre-battle fog-of-war briefing rather than part of any specific side's
-    // own handover. `queueBattleStartNotice` is true ONLY from enter()'s own
-    // call, and only for a battle with an AI seat -- never from this
-    // function's OTHER caller (finishEndTurn(), every later half
-    // transition), so this notice shows at most once per battle.
-    if (queueBattleStartNotice) {
-        battleStartNoticeMessage_ =
-            "Enemy troop movements detected!\nPlease wait while we gather intelligence.";
-        modalQueue_.push_back(battleStartNoticeMessage_);
-    }
+    // str-656 is deliberately NEVER queued here -- see ai_turn_driver.h's
+    // own "str-656" citation for the full evidence trail (an earlier fix
+    // round briefly placed it here as a once-per-battle notice; that too is
+    // overruled, not just the original per-AI-half placement).
 
     // (1) the ENDING side's own same-half retry pass -- round-3 spec
     // review: genuinely modal-worthy (rules/turn.h's own citation refutes
@@ -595,10 +585,8 @@ void BattleScreen::openNextModal() {
     // turnModalMessage_ already tracks the handover text on its own (set at
     // beginHalfModalSequence's build time, independent of queue position,
     // per its own documented "before AND after dismiss" contract) -- this
-    // only needs to catch the arrival-modal case. battleStartNoticeMessage_
-    // is ALSO excluded (Wave 8 Task S) -- it's neither the handover nor an
-    // arrival, and it's already tracked on its own the same eager way.
-    if (msg != turnModalMessage_ && msg != battleStartNoticeMessage_) arrivalModalMessage_ = msg;
+    // only needs to catch the arrival-modal case.
+    if (msg != turnModalMessage_) arrivalModalMessage_ = msg;
     turnModal_ = std::make_unique<NoticeBox>(msg);
     // Task 13 fidelity fix (live-session finding #3): the real modal is
     // wood-styled, not Win95 plain gray -- see wood_style.h's citation.
@@ -951,7 +939,6 @@ void BattleScreen::updateCursor(AppContext& ctx, bool overChrome) const {
 void BattleScreen::enter(AppContext& ctx) {
     turnModal_.reset();
     turnModalMessage_.clear();
-    battleStartNoticeMessage_.clear();
     modalQueue_.clear();
     camera_.reset();
     renderer_.reset();
@@ -1155,14 +1142,7 @@ void BattleScreen::enter(AppContext& ctx) {
     // at-start unit on the board, so turn 1's opening half can't have any
     // reinforcement arrivals to announce -- only endTurn()'s own
     // TurnController::endHalf() calls ever produce a nonempty one.
-    // Wave 8 Task S: `queueBattleStartNotice` true here iff the battle has an
-    // AI seat (model_.aiControlled -- the SAME condition enter() checks just
-    // above to decide whether to build aiDriver_ at all) -- str-656's own
-    // fog-of-war framing has no meaning in a fully-hotseat battle, and this
-    // is the ONLY call site that ever passes true (beginHalfModalSequence()'s
-    // own citation).
-    if (assetsLoaded_)
-        beginHalfModalSequence(ctx, EndHalfResult{}, model_.aiControlled[0] || model_.aiControlled[1]);
+    if (assetsLoaded_) beginHalfModalSequence(ctx, EndHalfResult{});
 
     // Cursor split (battlefield.md "Scrolling & cursor"): sword over the map,
     // hand over the bottom bar. BattleHud::bottomBarRect() now has the real

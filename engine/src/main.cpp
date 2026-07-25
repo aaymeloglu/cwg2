@@ -253,10 +253,7 @@ int resolveEndTurnArg(int argc, char** argv) {
 // mechanism). Lets a fidelity pass capture an AI half mid-flight (units
 // visibly moved, the "Opponent Issuing Orders"/"Enemy Troops Moving"
 // message-bar text live, ...) rather than only ever the settled-after-
-// the-whole-half state. str-656 itself is battle-START-only now (Wave 8
-// Task S) -- already dismissed by the drain loop above before any
-// --ai-ticks pumping begins, so it's never one of the things this
-// captures mid-flight. 0 if not given.
+// the-whole-half state. 0 if not given.
 int resolveAiTicksArg(int argc, char** argv) {
     for (int i = 1; i < argc; ++i)
         if (std::strcmp(argv[i], "--ai-ticks") == 0 && i + 1 < argc) return std::atoi(argv[i + 1]);
@@ -392,17 +389,10 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
     screens.requestPhase(GamePhase::Battle);
     screens.applyPending(ctx);  // BattleScreen::enter() -- opens the turn modal
 
-    // Dismiss the turn-open modal(s) exactly like a real Enter keypress
+    // Dismiss the turn-open modal exactly like a real Enter keypress
     // (notice.h: "Escape/Enter/Space close the box") -- this is what selects
     // the player's first at-start unit and fills the HUD panel/minimap dots.
-    // Bounded loop, not a single press (Wave 8 Task S): an --ai-side battle
-    // now queues the once-per-battle str-656 notice ahead of the handover
-    // modal too (BattleScreen::beginHalfModalSequence's own citation).
-    for (int guard = 0; guard < 4; ++guard) {
-        auto* battle = dynamic_cast<BattleScreen*>(screens.current());
-        if (!battle || !battle->turnModalOpen()) break;
-        screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
-    }
+    screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
 
     // --end-turn dev override (Stage 6 Task 7): the SAME Cmd/Ctrl-T
     // accelerator path a real keypress drives, then drain any modal chain
@@ -435,11 +425,10 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
 
     // --ai-ticks N (Stage 7 Task 15): pumps up to N of BattleScreen::
     // update()'s own AI-driving frames, dismissing any modal that opens
-    // along the way (attack-result, handover -- str-656 is battle-START-only
-    // now, Wave 8 Task S, so it's already gone by this point) with Enter
-    // exactly like a human watching a vs-AI battle would --
-    // resolveAiTicksArg's own citation. A no-op if the current side isn't
-    // AI-controlled (update()'s own aiControlled(currentSide) gate).
+    // along the way (attack-result, handover) with Enter exactly like a
+    // human watching a vs-AI battle would -- resolveAiTicksArg's own
+    // citation. A no-op if the current side isn't AI-controlled (update()'s
+    // own aiControlled(currentSide) gate).
     for (int i = 0; i < aiTicks; ++i) {
         auto* battle = dynamic_cast<BattleScreen*>(screens.current());
         if (!battle) break;

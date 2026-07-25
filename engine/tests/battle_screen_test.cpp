@@ -1512,12 +1512,7 @@ TEST_CASE("Wave 8 Task R: the SAME out-of-range/no-supply attack rejection is a 
     m.aiControlled[0] = true;                   // AI plays Confederate (side 0) -- opens first
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    // Wave 8 Task S: an AI-seat battle now queues the once-per-battle
-    // str-656 notice too, ahead of the handover modal -- drain both.
-    {
-        int guard = 0;
-        while (s.turnModalOpen() && guard++ < 8) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    }
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
     REQUIRE(*s.model().selectedUnit == 0);
     REQUIRE(s.aiControlled(0));
 
@@ -3210,12 +3205,7 @@ TEST_CASE("Task 15 fix round wave 2: the menu bar's End Turn command is greyed "
     m.aiControlled[0] = true;                   // AI plays Confederate (side 0) -- opens first
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    // Wave 8 Task S: an AI-seat battle now queues the once-per-battle
-    // str-656 notice too, ahead of the handover modal -- drain both.
-    {
-        int guard = 0;
-        while (s.turnModalOpen() && guard++ < 8) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-    }
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
     REQUIRE(s.model().state.currentSide == 0);
     REQUIRE(s.aiControlled(0));
 
@@ -3350,12 +3340,7 @@ TEST_CASE("Wave 5 Task M: an AI-controlled Range>=2 attacker's artillery-on-2-st
         m.aiControlled[0] = true;  // the attacker's own side -- AI never opens a modal
         BattleScreen s(std::move(m), /*rngSeed=*/seed);
         s.enter(h.ctx);
-        // Wave 8 Task S: an AI-seat battle now queues the once-per-battle
-        // str-656 notice too, ahead of the handover modal -- drain both.
-        {
-            int guard = 0;
-            while (s.turnModalOpen() && guard++ < 8) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
-        }
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
         REQUIRE(s.aiControlled(0));
 
         REQUIRE(s.devSelectHex(505));

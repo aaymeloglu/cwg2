@@ -58,10 +58,10 @@ bool AiTurnDriver::tick(AppContext& ctx) {
         capped_ = false;
         planHalf(ctx);
         // Defensive, not expected: planHalf() itself never opens a modal
-        // anymore (str-656 moved to BattleScreen::enter(), a once-per-battle
-        // concern -- this header's own superseded "str-656" citation).
-        // dismissIncomingHandoverModal()'s own bounded guard (32 Enters)
-        // could in principle still leave something open if a widget were
+        // (str-656 is never shown by this port at all -- this header's own
+        // "str-656 (NEVER SHOWN)" citation). dismissIncomingHandoverModal()'s
+        // own bounded guard (32 Enters) could in principle still leave
+        // something open if a widget were
         // genuinely stuck; pausing here rather than dispatching orders into
         // a modal-owned input state costs nothing in the expected case.
         if (screen_.turnModalOpen()) return true;
@@ -120,9 +120,9 @@ void AiTurnDriver::planHalf(AppContext& ctx) {
 
     // str-662 "Opponent Planning Strategy" -- this header's own
     // "MESSAGE-BAR AI STATUS" citation (ai_DrlSetupTurnOrders 004a6e70:18):
-    // non-blocking message-bar text, NOT a modal (str-656, formerly queued
-    // here, moved to BattleScreen::enter() -- see this header's own
-    // superseded "str-656" section).
+    // non-blocking message-bar text, NOT a modal. str-656 is deliberately
+    // NOT queued anywhere in this function (or anywhere else in this port)
+    // -- see this header's own "str-656 (NEVER SHOWN)" section.
     screen_.devSetAiStatusHint("Opponent Planning Strategy");
 
     const BattleState& state = screen_.model().state;

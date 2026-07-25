@@ -210,24 +210,17 @@ inline void writeTextFile(const std::filesystem::path& path, const std::string& 
 // check (ai_turn_driver.h's own "MODALS (FIX ROUND)" citation) finds it
 // still open and refuses to dispatch anything.
 inline void dismissEnterModal(BattleScreen& s, AppContext& ctx) {
-    // Wave 8 Task S: enter() can now queue MORE than one pre-existing modal
-    // for a vs-AI battle -- the once-per-battle str-656 fog-of-war notice
-    // (BattleScreen::beginHalfModalSequence's own `queueBattleStartNotice`
-    // citation) ahead of the turn-1 handover modal. Bounded the same way
-    // AiTurnDriver::dismissIncomingHandoverModal() itself is -- a genuinely
-    // stuck widget still can't hang a test.
-    int guard = 0;
-    while (s.turnModalOpen() && guard++ < 8) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    if (s.turnModalOpen()) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
 }
 
 // Runs tick() until the half ends, simulating a human who promptly clicks
-// OK on every modal that opens along the way -- str-656 at half start, or a
-// genuine attack-result modal mid-half (ai_turn_driver.h's own "MODALS (FIX
-// ROUND)" citation: the driver itself never auto-dismisses either of those
-// anymore; only the ONE incoming-handover modal is auto-answered, silently,
-// inside planHalf()). This loop lives entirely in the CALLER -- it is
-// explicitly playing the human's own role, not a hidden drain the driver
-// performs on its own behalf.
+// OK on every modal that opens along the way -- a genuine attack-result
+// modal mid-half (ai_turn_driver.h's own "MODALS (FIX ROUND)" citation: the
+// driver itself never auto-dismisses one of those; only the ONE
+// incoming-handover modal is auto-answered, silently, inside planHalf()).
+// This loop lives entirely in the CALLER -- it is explicitly playing the
+// human's own role, not a hidden drain the driver performs on its own
+// behalf.
 inline int runFullHalfSimulatingHuman(AiTurnDriver& driver, BattleScreen& s, AppContext& ctx) {
     int ticks = 0;
     bool more = true;
