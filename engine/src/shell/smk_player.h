@@ -80,6 +80,17 @@ SmkPlayResult playSmk(const std::filesystem::path& file, SDL_Renderer* renderer,
 // ui/widget.h's own fitRectDownscale. `outW`/`outH` is the destination
 // surface size (real renderer output pixels); `vw`/`vh` the clip's own
 // stored size; `scale` multiplies vw/vh before centering.
+//
+// OWNER RULING (binding, documented deviation, Wave 6 Task A): Andy
+// playtested the Wave 4 native-size combat clip and ruled it still too
+// small on screen — "make it maybe 50% larger." This deviates from the
+// original's own true native-size draw [RE 00403d50, av.md:476-481] on
+// purpose: the .cpp's own kCombatClipScaleNum/Den apply an ADDITIONAL 3/2
+// factor on top of `scale` (the window's own integer scale), still
+// centered — SDL stretches the streaming texture into whatever dest rect
+// this returns, so a non-integer effective size is fine. ONLY this
+// nativeSize combat-clip path changes; the intro's own letterbox-fit path
+// (nativeSize=false) is untouched.
 Rect centeredNativeRect(int outW, int outH, int vw, int vh, int scale);
 
 }  // namespace cwg2

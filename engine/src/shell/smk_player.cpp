@@ -62,9 +62,17 @@ SDL_Rect centeredNative(SDL_Renderer* renderer, int vw, int vh, int scale) {
 
 }  // namespace
 
+// Wave 6 Task A owner ruling (smk_player.h's own centeredNativeRect citation
+// has the full rationale): an ADDITIONAL 3/2 factor on the combat-clip dest
+// size, on top of `scale`. Named/explicit (not folded into a literal `* 3 /
+// 2` inline) so the deviation reads as one deliberate constant, not a stray
+// magic ratio.
+constexpr int kCombatClipScaleNum = 3;
+constexpr int kCombatClipScaleDen = 2;
+
 Rect centeredNativeRect(int outW, int outH, int vw, int vh, int scale) {
-    const int dw = vw * scale;
-    const int dh = vh * scale;
+    const int dw = vw * scale * kCombatClipScaleNum / kCombatClipScaleDen;
+    const int dh = vh * scale * kCombatClipScaleNum / kCombatClipScaleDen;
     return Rect{(outW - dw) / 2, (outH - dh) / 2, dw, dh};
 }
 
