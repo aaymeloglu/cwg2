@@ -171,21 +171,88 @@ namespace cwg2 {
 // action default is loud the same way (stderr, not a silent no-op) -- see
 // its own citation.
 //
-// ================================ str-656 (FIX ROUND) ================================
+// ================================ str-656 (SUPERSEDED -- Wave 8 Task S) ================================
 // "Enemy troop movements detected! Please wait while we gather
-// intelligence." (STRINGTABLE id 656, re/export-resources/string_42.txt).
-// Now queued as a REAL `NoticeBox` (`BattleScreen::devQueueNotice`, the SAME
-// widget/queue/drain machinery every other modal here uses) at the top of
-// every AI half, right after `dismissIncomingHandoverModal` clears whatever
-// the incoming transition opened -- per the coordinator's own shipped-modal
-// requirement (spec §M3). `lastHalfStartNotice()` still mirrors the text as
-// a plain test seam. Placement-at-half-start remains a JUDGED call (ai.md's
-// own "bounded dead end": the string's real runtime consumer/trigger site
-// was never traced) -- distinguish this from the handover modal's own
-// verdict above: str-656's audience class was never pinned either way, so
-// this driver takes the coordinator's explicit instruction (a real, human-
-// dismissed modal) rather than inferring silence from the unrelated
-// handover-modal finding.
+// intelligence." (STRINGTABLE id 656, re/export-resources/string_42.txt) is
+// NO LONGER queued here at all. The section this replaces (below, for the
+// record) judged it a real modal queued at the top of EVERY AI half; that
+// call is now OVERRULED by composite evidence gameplay.md's own live
+// AI-session capture (lines ~243-252) supplies directly: that capture
+// records the human->AI handover in explicit detail (turn-modal suppression,
+// casualty-report modals mid-half, strip behavior) and never once sees this
+// notice appear, despite multiple AI halves running in-session. Read
+// together with the string's own fog-of-war "gather intelligence" framing
+// (a briefing about NOT knowing what the enemy is doing yet, which only
+// makes sense once, at first contact) and the owner's own memory of the
+// original, this pins str-656 as a ONCE-PER-BATTLE-START notice instead --
+// still a real, human-dismissed `NoticeBox` (the coordinator's own
+// shipped-modal requirement stands), just relocated to
+// `BattleScreen::enter()`'s own `beginHalfModalSequence` call (see that
+// function's own citation, battle_screen.cpp), gated on the battle actually
+// having an AI seat, and NEVER re-queued at any later half transition
+// (`finishEndTurn()`'s own `beginHalfModalSequence` call passes the
+// argument's default `false`). The exact original trigger site/audience
+// class remains unpinned either way (ai.md's own "bounded dead end") --
+// this is still a JUDGED placement, just a different one, cited honestly
+// rather than left contradicting the capture it was checked against.
+//
+// This driver's own `planHalf()` no longer touches str-656 in any way --
+// see its own body. What follows, for the historical record of the call
+// this supersedes: the FIRST fix-round pass queued it via
+// `BattleScreen::devQueueNotice` at the top of EVERY `planHalf()`, right
+// after `dismissIncomingHandoverModal` cleared whatever the incoming
+// transition opened. That per-half placement is the "pre-fix-fail" shape
+// the Wave 8 Task S regression test (`ai_turn_test.cpp`) exists to catch a
+// reintroduction of.
+//
+// ================================ MESSAGE-BAR AI STATUS (Wave 8 Task S) ================================
+// The REAL per-half indicator, distinct from str-656 above: non-blocking
+// MESSAGE-BAR text (`input_DrawMsgBarText`'s own port -- `BattleHud::
+// setMapHint`/`messageText()`, the SAME lane `BattleScreenInput::
+// mapHint`/`rejectHint` already use for the human's own mouse-hover hint and
+// order-rejection hint), never a modal. Three strings, each pinned to a
+// specific decompiled call site (`FUN_00434b70(idx)`'s own string-pointer-
+// table read, confirmed by tracing `DAT_005e0ab0[idx]` -> `input_DrawMsgBarText`):
+//   - 662 "Opponent Planning Strategy" -- `ai_DrlSetupTurnOrders`
+//     (004a6e70:18, `FUN_00434b70(0x1ec)`), unconditional at the top of
+//     per-side turn setup. Ported as `planHalf()`'s own `devSetAiStatusHint`
+//     call, right where that setup happens.
+//   - 664 "Opponent Issuing Orders" -- `ai_DrlProcessTurn` (00475740:12,
+//     `FUN_00434b70(0x1ee)`), unconditional before EVERY dispatched order
+//     while autoplay is live, regardless of that order's own type. Ported as
+//     `tick()`'s own `devSetAiStatusHint` call, right before every
+//     `dispatchOrder()` (including the terminator -- the original's own
+//     call site has no type-based gate either).
+//   - 663 "Enemy Troops Moving" -- `input_ApplyMoveCommand` (0044d4e0:14,
+//     `FUN_00434b70(0x1ed)`), gated only on `ai_IsAutoPlayEnabled()`, at the
+//     top of the SAME move-execution routine both a human's and the AI's own
+//     move orders funnel through. Ported as this driver's own private
+//     `issueMove()` wrapper (see below), the single call point every
+//     `devIssueMove` call site in this file now goes through, so the hint
+//     fires for free wherever a move is actually attempted -- matching the
+//     original's own "one call site inside the shared executor" shape
+//     rather than repeating the hint-set at each of this driver's own three
+//     `devIssueMove` sites. JUDGED: the original writes this UNCONDITIONALLY
+//     at entry, not gated on the move actually succeeding; this port does
+//     the same (before knowing `OrderResult::ok`), so a move attempt that
+//     ultimately falls through to a dig-in fallback can leave a stale
+//     "Enemy Troops Moving" showing through that fallback's own dispatch --
+//     a cosmetic mismatch inherent in the message bar's own last-write-wins
+//     nature (the SAME nature that lets 664 simply overwrite 662, and would
+//     let a genuine 665 overwrite either, had it been wired), not something
+//     this port invents.
+// String 665 "Enemy Attack Imminent" is explicitly NOT wired -- its trigger
+// site was never traced (coordinator's own note); wiring it would be
+// invention, not porting.
+// `BattleScreen::devSetAiStatusHint()` is the dev seam both call sites use.
+// This driver never CLEARS it directly mid-half (the message bar's own
+// last-write-wins semantics do that for free, exactly like the original);
+// it DOES clear it once, in `endHalf()`, right before `devFinishEndTurn`
+// hands control to the next side -- otherwise stale AI status text would
+// sit on the human's own message bar until their first mouse move over the
+// map recomputes it (handleEvent's own MouseMove branch, battle_screen.cpp,
+// is itself gated on `!aiControlsCurrentSide()` so it never stomps this
+// hint back mid-half in the other direction).
 class AiTurnDriver {
 public:
     // MAX_AI_ORDERS, ai.md line ~41/74 ("assert num_of_ai_orders <=
@@ -244,7 +311,6 @@ public:
     // ---- Test seams ----
     int ordersProcessedThisHalf() const { return ordersProcessed_; }
     bool cappedThisHalf() const { return capped_; }
-    const std::string& lastHalfStartNotice() const { return halfStartNotice_; }
     // Injects a plan directly, bypassing planAiTurn -- the cap/dispatch
     // mutation-teeth tests need to manufacture order sequences (a synthetic
     // runaway past kMaxAiOrders; a hand-picked rejection to exercise one
@@ -283,6 +349,13 @@ private:
     // The closest devMoveRangePtr() hex to `targetHex` -- this port's "walk
     // toward the target" fallback. nullopt if nothing's selected/reachable.
     std::optional<int> closestReachableHexToward(int targetHex) const;
+    // str-663 pin (this header's own "MESSAGE-BAR AI STATUS" section): the
+    // ONE call point every devIssueMove() call site in this file goes
+    // through, so "Enemy Troops Moving" fires wherever a move is actually
+    // attempted, matching input_ApplyMoveCommand's own single shared call
+    // site rather than repeating the hint-set at each of this file's own
+    // three devIssueMove() sites.
+    OrderResult issueMove(int col, int row);
     // Auto-dismisses ONLY the incoming half-transition handover/arrival
     // modal at the top of planHalf() -- see this header's own "MODALS (FIX
     // ROUND)" section for why this is NOT called anywhere else (attack-
@@ -302,7 +375,6 @@ private:
     int ordersProcessed_ = 0;
     bool capped_ = false;
     bool halfEnded_ = true;  // true until the first tick() plans a half
-    std::string halfStartNotice_;
     // Per-side plan history (array index = BattleState::currentSide),
     // threaded into planAiTurn's own `previous` parameter (ai_planner.h's
     // cross-turn persistence -- sticky groups/strategy).

@@ -28,6 +28,7 @@ namespace fs = std::filesystem;
 using namespace cwg2;
 using cwg2::harness::assertStateInvariants;
 using cwg2::test::dismissEnterModal;
+using cwg2::test::humanNoopHalf;
 using cwg2::test::runFullHalfSimulatingHuman;
 using cwg2::test::TempDir;
 using cwg2::test::writeMinimalLbm;
@@ -278,8 +279,12 @@ TEST_CASE("terminator ends the half via exactly one finishEndTurn (currentSide f
 
     const int sideBefore = s.model().state.currentSide;
     REQUIRE(sideBefore == 0);
-    runFullHalfSimulatingHuman(driver, s, h.ctx);  // real planAiTurn -- str-656 (+ possibly an
-                                                    // attack modal) genuinely pauses tick() now
+    runFullHalfSimulatingHuman(driver, s, h.ctx);  // real planAiTurn -- planHalf()'s own
+                                                    // dismissIncomingHandoverModal() drains
+                                                    // whatever enter() left open (now includes
+                                                    // str-656, Wave 8 Task S) before planning; a
+                                                    // genuine attack-result modal mid-half can
+                                                    // still pause tick().
     // One finishEndTurn -> one endHalf -> currentSide flips 0->1 exactly
     // once. Two calls would flip it back to 0.
     CHECK(s.model().state.currentSide == 1);
@@ -653,7 +658,13 @@ TEST_CASE("rejection follow-up: a limbered artillery unit's ranged attack order 
     // ever calling devIssueAttack here too -- either gate alone would
     // already make this pass).
     CHECK_FALSE(s.turnModalOpen());
-    CHECK(s.hud().messageText().empty());
+    // Wave 8 Task S: the dispatch-tick hint (str-664 "Opponent Issuing
+    // Orders") now fires unconditionally for EVERY dispatched order,
+    // including this rejected one -- distinct from Wave 8 Task R's own
+    // guarantee above, which is specifically that no REJECTION-hint text
+    // ("Sir, there is no chance of attacking...") ever reaches the human
+    // here, not that the message bar stays silent altogether.
+    CHECK(s.hud().messageText() == "Opponent Issuing Orders");
 
     int ticks = 1;
     CHECK_NOTHROW(ticks += runFullHalfSimulatingHuman(driver, s, h.ctx));
@@ -721,7 +732,17 @@ TEST_CASE("rejection follow-up: an attack refused by the NEW Attack MP cost gate
     // test above.
     CHECK(driver.tick(h.ctx));
     CHECK_FALSE(s.turnModalOpen());
-    CHECK(s.hud().messageText().empty());
+    // Wave 8 Task S: the dispatch-tick hint (str-664 "Opponent Issuing
+    // Orders") fires unconditionally at the top of this SAME tick, but this
+    // fixture's own fallback chain goes on to actually relocate (tryRelocate
+    // -- unlike the unlimber-gate test above, this unit has a legal move-
+    // range hex to ring outward to), so str-663 "Enemy Troops Moving"
+    // (this driver's own issueMove() wrapper) overwrites it before the tick
+    // returns -- distinct from Wave 8 Task R's own guarantee above, which is
+    // specifically that no REJECTION-hint text ("Sir, there is no chance of
+    // attacking...") ever reaches the human here, not that the message bar
+    // stays silent altogether.
+    CHECK(s.hud().messageText() == "Enemy Troops Moving");
 
     int ticks = 1;
     CHECK_NOTHROW(ticks += runFullHalfSimulatingHuman(driver, s, h.ctx));
@@ -815,18 +836,122 @@ TEST_CASE("Wave 8 Task R: the AI driver's pre-filter skips a doomed reform-then-
     CHECK(s.model().state.units[0].formation == 0);
 }
 
-TEST_CASE("str-656 half-start notice is set once an AI half begins planning "
-          "[RE ai.md string id 656, judged half-start placement]") {
+// --- Wave 8 Task S: str-656 re-placement + the real per-half message-bar
+// indicator (ai_turn_driver.h's own superseded "str-656" / "MESSAGE-BAR AI
+// STATUS" citations) -----------------------------------------------------
+
+TEST_CASE("Wave 8 Task S: str-656 queues ONCE at battle start for a vs-AI battle, and a "
+          "hotseat battle never shows it at all [RE gameplay.md:243-252 -- the live capture "
+          "never sees this modal during an AI half; judged battle-start placement instead]") {
+    const std::string kExpected =
+        "Enemy troop movements detected!\nPlease wait while we gather intelligence.";
+
+    // vs-AI: makeCombatModel() gives side 0 the AI seat.
+    {
+        Harness h;
+        BattleScreen s(makeCombatModel());
+        s.enter(h.ctx);
+        CHECK(s.turnModalOpen());
+        CHECK(s.battleStartNoticeMessage() == kExpected);
+    }
+
+    // Hotseat: no AI seat at all -- str-656's own fog-of-war framing has no
+    // meaning here, and beginHalfModalSequence()'s own gate (enter()'s
+    // `model_.aiControlled[0] || model_.aiControlled[1]` citation) must
+    // never queue it.
+    {
+        Harness h;
+        BattleModel hotseat = makeCombatModel();
+        hotseat.aiControlled[0] = false;  // makeCombatModel(aiSide=0) sets this true by default
+        BattleScreen s(std::move(hotseat));
+        s.enter(h.ctx);
+        CHECK(s.turnModalOpen());  // the ordinary handover modal still shows
+        CHECK(s.battleStartNoticeMessage().empty());
+    }
+}
+
+TEST_CASE("Wave 8 Task S: an AI half itself never opens the str-656 modal -- only battle start "
+          "does, and a LATER AI half doesn't repeat it [pre-fix-fail: the OLD per-half "
+          "devQueueNotice(str-656) call this superseded, ai_turn_driver.h's own citation]") {
+    const std::string kExpected =
+        "Enemy troop movements detected!\nPlease wait while we gather intelligence.";
     Harness h;
     BattleScreen s(makeCombatModel());
     s.enter(h.ctx);
+    REQUIRE(s.battleStartNoticeMessage() == kExpected);  // the battle-start placement holds
+
     Deps deps(h.ctx.paths);
     AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
 
-    CHECK(driver.lastHalfStartNotice().empty());
-    driver.tick(h.ctx);  // lazily plans on the first tick
-    CHECK(driver.lastHalfStartNotice() ==
-          "Enemy troop movements detected!\nPlease wait while we gather intelligence.");
+    // First AI half (side 0): planHalf()'s own dismissIncomingHandoverModal()
+    // drains whatever enter() left open (str-656 + the handover, both) before
+    // planning -- runFullHalfSimulatingHuman's own generic drain loop handles
+    // this exactly like any other modal, no special-casing needed here.
+    runFullHalfSimulatingHuman(driver, s, h.ctx);
+    REQUIRE(s.model().state.currentSide == 1);  // now the human's own turn
+
+    // The human's own do-nothing half -- finishEndTurn()'s own
+    // beginHalfModalSequence() call ALWAYS passes the default
+    // queueBattleStartNotice=false, so this transition queues only the
+    // ordinary handover modal, never str-656 again.
+    humanNoopHalf(s, h.ctx);
+    REQUIRE(s.model().state.currentSide == 0);  // the AI's SECOND half is current
+    CHECK_FALSE(s.turnModalOpen());              // humanNoopHalf's own drain already emptied it
+
+    // THE TOOTH: planHalf() itself must not (re-)queue anything for this
+    // second half. If the OLD per-half devQueueNotice(str-656) call were
+    // reintroduced, this tick() (which triggers planHalf()) would open it,
+    // and turnModalOpen() would flip back to true right here.
+    driver.tick(h.ctx);
+    CHECK_FALSE(s.turnModalOpen());
+    CHECK(s.battleStartNoticeMessage() == kExpected);  // unchanged from battle start -- proving
+                                                        // it wasn't re-set either, not just that
+                                                        // no modal happened to be open
+}
+
+TEST_CASE("Wave 8 Task S: the message-bar AI status hint shows str-664 'Opponent Issuing "
+          "Orders' per dispatch tick, str-663 'Enemy Troops Moving' when the driver actually "
+          "executes a move order, and clears before the human's own half begins "
+          "[RE ai_DrlProcessTurn 00475740:12 / input_ApplyMoveCommand 0044d4e0:14]") {
+    Harness h;
+    BattleScreen s(makeCombatModel());
+    s.enter(h.ctx);
+    dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
+    Deps deps(h.ctx.paths);
+    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
+
+    CHECK(s.hud().messageText().empty());  // nothing set yet
+
+    AiPlan plan;
+    AiOrder rest;
+    rest.unitNum = 0;
+    rest.action = AiAction::kRest;  // dispatch-only -- never reaches devIssueMove
+    AiOrder move;
+    move.unitNum = 1;
+    move.action = AiAction::kMoveToCombatLine;
+    move.groupIndex = -1;            // skip the group lookup -- use targetHex directly
+    move.targetHex = 5 * 100 + 10;   // empty hex, distinct from unit 1's own (506), no enemy there
+    AiOrder term;
+    term.action = AiAction::kTerminator;
+    plan.orders = {rest, move, term};
+    driver.setPlanForTest(plan);  // bypasses planHalf() entirely -- str-662 isn't this test's own
+                                   // concern (it's covered by the battle-start tests above)
+
+    driver.tick(h.ctx);  // dispatches `rest`
+    CHECK(s.hud().messageText() == "Opponent Issuing Orders");  // str-664, no move happened
+
+    driver.tick(h.ctx);  // dispatches `move`
+    CHECK(s.hud().messageText() == "Enemy Troops Moving");  // str-663 overwrote str-664 -- a move
+                                                             // was actually ATTEMPTED via this
+                                                             // driver's own issueMove() wrapper,
+                                                             // regardless of whether it ultimately
+                                                             // lands (ai_turn_driver.h's own
+                                                             // "unconditional at entry" citation)
+
+    CHECK_FALSE(driver.tick(h.ctx));  // dispatches the terminator -- the half ends
+    // THE TOOTH: the human's own half must not inherit stale AI status text
+    // (mutation: drop endHalf()'s own devSetAiStatusHint("") clear -> this fails).
+    CHECK(s.hud().messageText().empty());
 }
 
 // --- Corpus: a real AI half on BULL1, both sides, without throwing ---------

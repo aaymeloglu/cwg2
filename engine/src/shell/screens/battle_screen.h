@@ -120,6 +120,16 @@ public:
     // §6b), cached the same way turnModalMessage_ is -- readable before AND
     // after that modal dismisses. Empty until the first one ever shows.
     const std::string& arrivalModalMessage() const { return arrivalModalMessage_; }
+    // The once-per-battle str-656 notice's own text (Wave 8 Task S), set ONLY
+    // by enter()'s own beginHalfModalSequence() call (when the battle has an
+    // AI seat) and never touched again afterward -- every LATER
+    // beginHalfModalSequence() call (finishEndTurn(), every subsequent half)
+    // passes queueBattleStartNotice's default false, so this stays exactly
+    // what it was at battle start for the rest of the battle, the same
+    // "persists, doesn't reset per-call" contract turnModalMessage_/
+    // arrivalModalMessage_ already have. Empty for a battle that never
+    // queues it at all (no AI seat -- a fully-hotseat battle).
+    const std::string& battleStartNoticeMessage() const { return battleStartNoticeMessage_; }
     // The combat-result modal BODY, as an aligned ModalTable (Pass-4 item 3 /
     // oracle 33): headers Attacker|Defender, rows Firepower / Casualties /
     // Morale-VPs / Supply, + a per-side "Leaders Killed A/D" footnote when a
@@ -389,6 +399,18 @@ public:
         modalQueuePurpose_ = ModalQueuePurpose::kAttackResult;
         openNextModal();
     }
+    // AI-half message-bar status text (Wave 8 Task S: strings 662/663/664 --
+    // NOT str-656, a genuine once-per-battle modal handled separately, see
+    // beginHalfModalSequence()). Reuses the SAME hud_.setMapHint()/
+    // messageText() lane the human's own mouse-hover map hint and
+    // rejectHint()'s own rejection hint already share
+    // (BattleScreenInput's own citations) -- non-blocking, pure text, no
+    // modal. AiTurnDriver is the only caller. handleEvent's own MouseMove
+    // branch skips recomputing the hover hint from mapHint() while
+    // aiControlsCurrentSide() is true (this method's own sibling gate,
+    // right there), so nothing here gets stomped mid-half by the human's
+    // own idle mouse movement while just watching the AI's half play out.
+    void devSetAiStatusHint(const std::string& text) { hud_.setMapHint(text); }
     // Stage 7 Task 15: whether enter() built this screen's own internally-
     // owned AiTurnDriver (update()'s own citation) -- a test seam for
     // asserting the WIRING exists (item 2's own remit), independent of the
@@ -512,7 +534,17 @@ private:
     // EndHalfResult{} default -- no arrivals possible before any half has
     // run, so the queue is just the one handover message) and endTurn()
     // (every subsequent half).
-    void beginHalfModalSequence(AppContext& ctx, const EndHalfResult& result);
+    // `queueBattleStartNotice` (Wave 8 Task S): when true, queues str-656
+    // ("Enemy troop movements detected!...", the once-per-battle fog-of-war
+    // notice -- ai_turn_driver.h's own superseded "str-656" citation for why
+    // this replaced the earlier per-AI-half placement) FIRST, ahead of even
+    // the handover modal. Defaults false; enter() is the ONLY caller that
+    // ever passes true (and only for a battle with an AI seat -- the
+    // string's own fog-of-war framing has no meaning in a fully-hotseat
+    // battle); finishEndTurn()'s own call always takes the default, since
+    // this notice must never repeat at a later half transition.
+    void beginHalfModalSequence(AppContext& ctx, const EndHalfResult& result,
+                                bool queueBattleStartNotice = false);
     // gameplay.md §6b: "<name> (<org>), <type> has arrived." per formation,
     // joined one-per-line into ONE combined modal (orders.md §5c's own
     // note: Ghidra-ambiguous whether the original shows one modal per
@@ -736,6 +768,15 @@ private:
     // is checked right when it becomes current, matching the existing
     // per-modal-step assertion pattern this file's tests already use).
     std::string arrivalModalMessage_;
+    // Wave 8 Task S: the once-per-battle str-656 notice's own text -- set (by
+    // beginHalfModalSequence(), when `queueBattleStartNotice` is true)
+    // independent of queue-drain order, the same way turnModalMessage_ is,
+    // rather than relying on openNextModal()'s generic "not the handover
+    // text" arrival-message capture (which this string is deliberately
+    // EXCLUDED from -- see openNextModal()'s own citation -- since it isn't
+    // an arrival, and reusing arrivalModalMessage_ for it would silently
+    // repurpose that seam's own documented meaning).
+    std::string battleStartNoticeMessage_;
 
     // Stage 6 Task 8.5: the shared supply-ladder modal (rest order + end-
     // turn bulk pass, orders.h's own "same ladder widget, build it once"

@@ -26,6 +26,7 @@
 namespace fs = std::filesystem;
 using namespace cwg2;
 using cwg2::harness::assertStateInvariants;
+using cwg2::test::humanNoopHalf;
 using cwg2::test::TempDir;
 using cwg2::test::writeMinimalLbm;
 using cwg2::test::writeTextFile;
@@ -56,25 +57,10 @@ void pumpAiHalf(BattleScreen& s, AppContext& ctx, int guardTicks = 20000) {
     REQUIRE(i < guardTicks);  // a hung half is a real bug, not something to shrug off as flaky
 }
 
-// Simulates a HUMAN half that does nothing but immediately end its turn --
-// battle_screen_test.cpp's own established Ctrl+T-then-Enter pattern
-// generalized into a drain loop. FIRST dismisses whatever the PRECEDING
-// half's own transition left open (the incoming handover modal, possibly
-// chained with an arrival notice -- beginHalfModalSequence's own "up to 3
-// entries" citation): handleEvent's own turnModal_ guard swallows every
-// OTHER event, T included, while a modal owns input, so pressing T before
-// this drain would silently no-op. Only once no modal is left open does T
-// open the bulk-resupply modal, confirmed (at its default Full tier) by an
-// Enter; further Enters drain whatever handover/arrival chain that end-turn
-// itself queues for the NEXT side.
-void humanNoopHalf(BattleScreen& s, AppContext& ctx, int guardTicks = 8) {
-    int i = 0;
-    while (s.turnModalOpen() && i++ < guardTicks) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
-    s.handleEvent(ctx, UiEvent::key(UiKey::T));
-    while ((s.turnModalOpen() || s.resupplyModalOpen()) && i++ < guardTicks) {
-        s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
-    }
-}
+// humanNoopHalf: shell_test_util.h's own shared helper now (Wave 8 Task S
+// quality fold -- ai_turn_test.cpp's own str-656 placement tests need the
+// SAME "drive a vs-AI battle past a human half" behavior this file's tests
+// already used, so it moved rather than growing a second copy).
 
 // --- Synthetic short-schedule fixture (ai_turn_test.cpp's own Harness/
 // makeAiUnit/makeCorpsOrg shape -- each shell-screen test file owns its own

@@ -210,7 +210,14 @@ inline void writeTextFile(const std::filesystem::path& path, const std::string& 
 // check (ai_turn_driver.h's own "MODALS (FIX ROUND)" citation) finds it
 // still open and refuses to dispatch anything.
 inline void dismissEnterModal(BattleScreen& s, AppContext& ctx) {
-    if (s.turnModalOpen()) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    // Wave 8 Task S: enter() can now queue MORE than one pre-existing modal
+    // for a vs-AI battle -- the once-per-battle str-656 fog-of-war notice
+    // (BattleScreen::beginHalfModalSequence's own `queueBattleStartNotice`
+    // citation) ahead of the turn-1 handover modal. Bounded the same way
+    // AiTurnDriver::dismissIncomingHandoverModal() itself is -- a genuinely
+    // stuck widget still can't hang a test.
+    int guard = 0;
+    while (s.turnModalOpen() && guard++ < 8) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
 }
 
 // Runs tick() until the half ends, simulating a human who promptly clicks
@@ -230,6 +237,30 @@ inline int runFullHalfSimulatingHuman(AiTurnDriver& driver, BattleScreen& s, App
         if (more && s.turnModalOpen()) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
     }
     return ticks;
+}
+
+// Simulates a HUMAN half that does nothing but immediately end its turn --
+// battle_screen_test.cpp's own established Ctrl+T-then-Enter pattern
+// generalized into a drain loop. [Quality fold: hoisted from
+// ai_battle_e2e_test.cpp (was the single copy) so ai_turn_test.cpp's own
+// Wave 8 Task S tests -- which need to drive a vs-AI battle past a human
+// half to reach the AI's SECOND half -- can reuse the identical helper
+// rather than growing a second copy.] FIRST dismisses whatever the
+// PRECEDING half's own transition left open (the incoming handover modal,
+// possibly chained with an arrival notice -- beginHalfModalSequence's own
+// "up to 3 entries" citation): handleEvent's own turnModal_ guard swallows
+// every OTHER event, T included, while a modal owns input, so pressing T
+// before this drain would silently no-op. Only once no modal is left open
+// does T open the bulk-resupply modal, confirmed (at its default Full tier)
+// by an Enter; further Enters drain whatever handover/arrival chain that
+// end-turn itself queues for the NEXT side.
+inline void humanNoopHalf(BattleScreen& s, AppContext& ctx, int guardTicks = 8) {
+    int i = 0;
+    while (s.turnModalOpen() && i++ < guardTicks) s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    s.handleEvent(ctx, UiEvent::key(UiKey::T));
+    while ((s.turnModalOpen() || s.resupplyModalOpen()) && i++ < guardTicks) {
+        s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    }
 }
 
 }  // namespace cwg2::test

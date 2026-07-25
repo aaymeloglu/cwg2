@@ -57,9 +57,13 @@ bool AiTurnDriver::tick(AppContext& ctx) {
         ordersProcessed_ = 0;
         capped_ = false;
         planHalf(ctx);
-        // planHalf() just queued str-656 as a real modal (after silently
-        // clearing the incoming handover) -- pause until the human dismisses
-        // THAT one too, same as any other genuine modal.
+        // Defensive, not expected: planHalf() itself never opens a modal
+        // anymore (str-656 moved to BattleScreen::enter(), a once-per-battle
+        // concern -- this header's own superseded "str-656" citation).
+        // dismissIncomingHandoverModal()'s own bounded guard (32 Enters)
+        // could in principle still leave something open if a widget were
+        // genuinely stuck; pausing here rather than dispatching orders into
+        // a modal-owned input state costs nothing in the expected case.
         if (screen_.turnModalOpen()) return true;
     }
 
@@ -83,6 +87,11 @@ bool AiTurnDriver::tick(AppContext& ctx) {
     }
 
     const AiOrder order = currentPlan_->orders[orderIndex_++];
+    // str-664 "Opponent Issuing Orders" -- ai_turn_driver.h's own
+    // "MESSAGE-BAR AI STATUS" citation (ai_DrlProcessTurn 00475740:12):
+    // unconditional before EVERY dispatched order, including the terminator
+    // -- the original's own call site has no type-based gate either.
+    screen_.devSetAiStatusHint("Opponent Issuing Orders");
     dispatchOrder(ctx, order);
     return !halfEnded_;
 }
@@ -109,12 +118,12 @@ void AiTurnDriver::planHalf(AppContext& ctx) {
     // header's own "UNDO" citation for the half-END clear too).
     screen_.devClearUndo();
 
-    // str-656: a REAL modal now (fix round, spec §M3) -- queued AFTER the
-    // handover dismissal above, so it's the only thing open when this
-    // returns. See this header's own "str-656 (FIX ROUND)" citation.
-    halfStartNotice_ =
-        "Enemy troop movements detected!\nPlease wait while we gather intelligence.";
-    screen_.devQueueNotice(halfStartNotice_);
+    // str-662 "Opponent Planning Strategy" -- this header's own
+    // "MESSAGE-BAR AI STATUS" citation (ai_DrlSetupTurnOrders 004a6e70:18):
+    // non-blocking message-bar text, NOT a modal (str-656, formerly queued
+    // here, moved to BattleScreen::enter() -- see this header's own
+    // superseded "str-656" section).
+    screen_.devSetAiStatusHint("Opponent Planning Strategy");
 
     const BattleState& state = screen_.model().state;
     const int side = state.currentSide;
@@ -139,6 +148,12 @@ void AiTurnDriver::endHalf(AppContext& ctx) {
     // this half's own AI-authored move/attack undo entries survive into the
     // human's next intervening turn.
     screen_.devClearUndo();
+    // ai_turn_driver.h's own "MESSAGE-BAR AI STATUS" citation: the human's
+    // own next half must not inherit stale "Opponent Issuing Orders"/"Enemy
+    // Troops Moving" text -- cleared here, right before control actually
+    // passes, rather than left to whichever mouse move the human happens to
+    // make first over the map.
+    screen_.devSetAiStatusHint("");
     screen_.devFinishEndTurn(ctx);
     halfEnded_ = true;
 }
@@ -295,9 +310,9 @@ void AiTurnDriver::dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, i
 
     // Not an attack target -- move toward it (the "shared move/attack tail"'s
     // OTHER half, ai.md's own "walk toward the target" framing).
-    if (screen_.devIssueMove(targetHex / 100, targetHex % 100).ok) return;
+    if (issueMove(targetHex / 100, targetHex % 100).ok) return;
     if (const std::optional<int> step = closestReachableHexToward(targetHex))
-        if (screen_.devIssueMove(*step / 100, *step % 100).ok) return;
+        if (issueMove(*step / 100, *step % 100).ok) return;
     if (screen_.aiSelectUnit(unitIdx)) screen_.devIssueDigIn();
 }
 
@@ -350,9 +365,19 @@ bool AiTurnDriver::tryRelocate(AppContext& ctx, int unitIdx) {
                 best = hex;
             }
         }
-        if (best >= 0) return screen_.devIssueMove(best / 100, best % 100).ok;
+        if (best >= 0) return issueMove(best / 100, best % 100).ok;
     }
     return false;
+}
+
+OrderResult AiTurnDriver::issueMove(int col, int row) {
+    // str-663 pin (ai_turn_driver.h's own "MESSAGE-BAR AI STATUS" citation):
+    // set unconditionally at entry, matching input_ApplyMoveCommand's own
+    // unconditional-before-execution write -- not gated on the move actually
+    // succeeding (see that citation's own note on the resulting cosmetic
+    // edge case).
+    screen_.devSetAiStatusHint("Enemy Troops Moving");
+    return screen_.devIssueMove(col, row);
 }
 
 int AiTurnDriver::resolveMoveAdjacentTarget(int unitIdx, int targetHex) const {
