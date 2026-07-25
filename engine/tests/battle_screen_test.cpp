@@ -1502,6 +1502,44 @@ TEST_CASE("Task 12/Stage 6 Task 8/10: left-click on an out-of-range ENEMY hex at
     CHECK(s.turnModalOpen());  // presentAttackResult's own rejection modal
 }
 
+TEST_CASE("Wave 8 Task R: the SAME out-of-range/no-supply attack rejection is a COMPLETE "
+         "presentation no-op when the acting side is AI-controlled -- no modal, no hint/beep "
+         "[owner playtest bug: the AI's own rejected attacks were surfacing the human's "
+         "\"Sir, there is no chance of attacking\" modal repeatedly during its half] -- "
+         "pre-fix-fail (the modal/hint assertions below)") {
+    Harness h;
+    BattleModel m = makeTestModel(/*side=*/1);  // human plays Union (side 1)
+    m.aiControlled[0] = true;                   // AI plays Confederate (side 0) -- opens first
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.aiControlled(0));
+
+    // Bypasses AiTurnDriver entirely (devIssueAttack is the SAME seam
+    // devIssueMove/devIssueDigIn use, and the exact call ai_turn_driver.cpp's
+    // own dispatchMoveOrAttack makes) -- isolates the PRESENTATION gate
+    // (finalizeAttack/presentAttackResult) from the driver's own separate
+    // pre-filter (devAttackRangePtr(), ai_turn_driver.cpp), which never even
+    // gets a chance to run here since nothing calls it. The SAME rejection
+    // (no supply -- makeTestModel()'s own confed unit, "Out of supply") the
+    // human test just above hits.
+    const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/10, /*row=*/10);
+    CHECK_FALSE(result.ok);
+    CHECK(*s.model().selectedUnit == 0);           // selection unchanged
+    CHECK(s.model().state.units[0].hexId == 505);  // and the unit never moved
+    CHECK_FALSE(s.model().state.units[0].fired);   // canAttackHex's own no-mutation-on-rejection contract
+
+    // THE TOOTH: neither the rejection modal nor the hint/beep hint-strip
+    // text fires for the AI -- both halves of "modal + hint + beep" the
+    // owner's bug report covers. Pre-fix, these both fail: presentAttackResult
+    // opens the SAME "Sir, there is no chance of attacking..." modal a human
+    // would see (turnModalOpen() true), and finalizeAttack's rejectHint sets
+    // the SAME "Out of supply" hint the human test above asserts.
+    CHECK_FALSE(s.turnModalOpen());
+    CHECK(s.hud().messageText().empty());
+}
+
 TEST_CASE("Stage 6 Task 10 Commit D: a legal attack on an adjacent enemy reduces its strength, "
          "marks fired, clears undo, and opens the result modal") {
     Harness h;

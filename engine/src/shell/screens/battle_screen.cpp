@@ -709,7 +709,21 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
         // driver from pausing on `turnModalOpen()` for a rejection it can
         // still route around (tryAdjacentAttack/tryRelocate/devIssueDigIn,
         // ai_turn_driver.cpp) within the same tick.
-        if (!result.beepOnly) {
+        //
+        // Wave 8 Task R fix: also gated on the acting side being HUMAN
+        // (aiControlsCurrentSide()'s own established fresh-per-frame
+        // pattern -- read model_.aiControlled[currentSide] every call, not a
+        // cached flag). An AI-issued rejection was surfacing this SAME modal
+        // to the human mid-enemy-turn ("Sir, there is no chance of
+        // attacking..." repeatedly) -- the owner's playtest report. Unlike
+        // the genuine attack-RESULT modals (retreat/leader-death/casualty
+        // table), which this port deliberately keeps blocking even during
+        // the AI's own half (this file's own "MODALS (FIX ROUND)" citation
+        // on ai_turn_driver.h), a REJECTION never reached the original's own
+        // human dialog either way -- FUN_00483e50's own auto-answer branch
+        // covers it (ai_turn_driver.h's own citation) -- so this one modal
+        // stays a complete no-op for the AI, not merely deferred.
+        if (!result.beepOnly && !aiControlsCurrentSide()) {
             modalQueue_.push_back(result.reason.empty()
                                       ? "Sir, there is no chance of attacking that enemy at this range."
                                       : result.reason);

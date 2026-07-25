@@ -24,6 +24,22 @@ void BattleScreenInput::playRow(size_t rowIndex) {
 }
 
 void BattleScreenInput::rejectHint(const std::string& reason, const std::string& fallback) {
+    // Wave 8 Task R fix: a complete no-op when the acting side is
+    // AI-controlled (model_.state.currentSide, read fresh every call --
+    // every caller here already only runs for the current side's own unit,
+    // matching issueAttackOrder/issueMoveOrder/etc.'s own currentSide gate).
+    // This is the ONE centralized funnel every order-rejection lane already
+    // uses (this function's own header comment: move/formation/dig-in/attack,
+    // 4 call sites), so gating it HERE covers all four at once rather than
+    // repeating the check at each call site -- the owner's playtest bug was
+    // reported against the attack lane specifically, but the AI driver's own
+    // fallback chain (ai_turn_driver.cpp's tryRelocate/devIssueDigIn) can
+    // reach a REJECTED move or dig-in too when every fallback in turn comes
+    // up empty, and that rejection funnels through this SAME function --
+    // caught by a mutation-teeth regression run on the attack-lane fix
+    // (an AI-half unlimber-gate rejection test's own dig-in fallback left a
+    // stray "Cannot dig in here" hint visible before this widened gate).
+    if (model_.aiControlled[size_t(model_.state.currentSide)]) return;
     hud_.setMapHint(reason.empty() ? fallback : reason);
     playRow(kSoundFxNoSirRow);
 }
@@ -321,6 +337,11 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, StackTa
         // resolveAttack's own reason when it has one). Set here rather than at each
         // caller: the map hint is neither read nor invalidated by the move-and-attack
         // rollback, so that branch just does its undo housekeeping afterwards.
+        // rejectHint itself is a no-op for an AI-controlled acting side (Wave 8
+        // Task R fix, its own citation) -- an AI-issued rejection must be a
+        // complete no-op presentation-wise, matching presentAttackResult's own
+        // sibling gate on the modal (battle_screen.cpp) -- both halves of
+        // "modal + hint + beep" the owner's playtest bug report covers.
         rejectHint(result.reason, "Sir, there is no chance of attacking that enemy at this range.");
     }
     return result;

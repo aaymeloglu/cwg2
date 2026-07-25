@@ -236,20 +236,57 @@ void AiTurnDriver::dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, i
     if (!screen_.aiSelectUnit(unitIdx)) return;
 
     if (hexHasLiveEnemy(state, targetHex, unit->side)) {
-        // No auto-dismiss here (fix round -- this header's own "MODALS (FIX
-        // ROUND)" citation): whatever presentAttackResult just opened
-        // (result table, or the plain rejection modal) is a genuine
-        // attack-result modal and stays open; tick()'s own pause check
-        // stops the driver from doing anything further until the human
-        // dismisses it. If it WAS a rejection (r.ok false), the fallback
-        // attempts below still run in this SAME tick (ai.md's own follow-up
-        // semantics are inline retries within one executor pass, not
-        // separate ticks) -- each one's own presentAttackResult call simply
-        // REPLACES whatever modal the previous attempt queued (openNextModal
-        // always overwrites turnModal_), so only the LAST attempt's outcome
-        // is what the human actually sees and must dismiss.
-        const AttackResult r = screen_.devIssueAttack(ctx, targetHex / 100, targetHex % 100);
-        if (r.ok) return;
+        // Wave 8 Task R pre-filter: skip a doomed attack instead of issuing
+        // it and getting rejected. devAttackRangePtr() -- the SAME
+        // move-and-attack-AWARE attackable-enemy-hex set the map's own
+        // shading overlay computes (recomputeMoveRange's citation,
+        // battle_screen_input.cpp: "current hex OR any move destination" for
+        // Range<=1 attackers via a per-candidate-hex attackEligibilityFrom
+        // probe, current-position-only for Range>1) -- is the right
+        // predicate here, NOT a bare current-hex/current-MP
+        // attackEligibilityFrom probe: this driver's own devIssueAttack call
+        // below composes issueAttackOrderWithChoice's move-and-attack path
+        // (battle_screen_input.cpp) for melee orders whose target is out of
+        // CURRENT reach but reachable by moving first -- a naive
+        // current-position-only probe would reject those before ever
+        // trying, wrongly, which a fix-round regression tooth caught
+        // (ai_battle_e2e_test.cpp's own Wave 7 Task K test: an AI group
+        // closing distance on a stationary enemy stopped landing its attack
+        // once genuinely adjacent-by-move, because the naive probe judged
+        // "not eligible from here" every single order despite the unit
+        // having ample MP to close and fire in one composed click, exactly
+        // as issueAttackOrderWithChoice allows a human to). This is
+        // belt-and-suspenders with presentAttackResult/finalizeAttack's own
+        // AI-controlled suppression (battle_screen.cpp/
+        // battle_screen_input.cpp) -- that gate alone would keep a rejection
+        // silent, but a doomed melee attack that needs a reform first would
+        // still PARTIALLY COMMIT (prepareAttackFormation flips formation and
+        // charges MP before the later Attack-MP-cost gate rejects it --
+        // resolveAttack's own "not rolled back" citation, combat.cpp) if
+        // actually attempted; skipping the attempt entirely keeps the
+        // unit's state genuinely untouched, not merely silent.
+        // resolveAttack's own rejection stays the fallback safety net below,
+        // unchanged, for the cases this predicate and resolveAttack could
+        // still disagree on -- this is a pre-filter, not a replacement.
+        const auto* attackable = screen_.devAttackRangePtr();
+        if (attackable && attackable->count(targetHex)) {
+            // No auto-dismiss here (fix round -- this header's own "MODALS
+            // (FIX ROUND)" citation): whatever presentAttackResult just
+            // opened (result table, or -- an eligibility/resolveAttack
+            // disagreement -- the plain rejection modal, now suppressed for
+            // AI anyway) is a genuine attack-result modal and stays open;
+            // tick()'s own pause check stops the driver from doing anything
+            // further until the human dismisses it. If it WAS a rejection
+            // (r.ok false), the fallback attempts below still run in this
+            // SAME tick (ai.md's own follow-up semantics are inline retries
+            // within one executor pass, not separate ticks) -- each one's
+            // own presentAttackResult call simply REPLACES whatever modal
+            // the previous attempt queued (openNextModal always overwrites
+            // turnModal_), so only the LAST attempt's outcome is what the
+            // human actually sees and must dismiss.
+            const AttackResult r = screen_.devIssueAttack(ctx, targetHex / 100, targetHex % 100);
+            if (r.ok) return;
+        }
         if (tryAdjacentAttack(ctx, unitIdx, targetHex)) return;
         if (tryRelocate(ctx, unitIdx)) return;
         if (screen_.aiSelectUnit(unitIdx)) screen_.devIssueDigIn();
@@ -276,6 +313,12 @@ bool AiTurnDriver::tryAdjacentAttack(AppContext& ctx, int unitIdx, int targetHex
         if (hex == targetHex) continue;
         if (!hexHasLiveEnemy(state, hex, side)) continue;
         if (!screen_.aiSelectUnit(unitIdx)) continue;
+        // Wave 8 Task R pre-filter -- same devAttackRangePtr() predicate,
+        // same rationale as dispatchMoveOrAttack's own citation just above:
+        // skip a neighbor this move-and-attack-aware set already knows is
+        // unreachable this turn rather than attempting it.
+        const auto* attackable = screen_.devAttackRangePtr();
+        if (!attackable || !attackable->count(hex)) continue;
         // No auto-dismiss here either -- see dispatchMoveOrAttack's own
         // citation just above; this attempt's own modal (or its overwrite of
         // a prior failed attempt's modal) is left for the human.

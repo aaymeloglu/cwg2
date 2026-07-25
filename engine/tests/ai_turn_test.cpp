@@ -639,8 +639,24 @@ TEST_CASE("rejection follow-up: a limbered artillery unit's ranged attack order 
     driver.setPlanForTest(plan);
 
     const BattleState before = s.model().state;
-    int ticks = 0;
-    CHECK_NOTHROW(ticks = runFullHalfSimulatingHuman(driver, s, h.ctx));
+    // Wave 8 Task R: dispatch the attack order ALONE first (one manual
+    // tick(), same as the pause-vs-drain tooth above) so the no-modal/
+    // no-hint assertions land BEFORE runFullHalfSimulatingHuman's own
+    // dismiss loop would otherwise absorb either a real modal or a
+    // suppressed one indistinguishably.
+    CHECK(driver.tick(h.ctx));
+    // Neither the rejection modal nor the hint/beep fires for this
+    // AI-issued rejection -- battle_screen.cpp/battle_screen_input.cpp's own
+    // AI-controlled presentation gate keeps it a complete no-op (this
+    // predicate's own unlimber-gate refusal doesn't depend on POSITION, so
+    // the driver's OWN pre-filter, devAttackRangePtr(), independently skips
+    // ever calling devIssueAttack here too -- either gate alone would
+    // already make this pass).
+    CHECK_FALSE(s.turnModalOpen());
+    CHECK(s.hud().messageText().empty());
+
+    int ticks = 1;
+    CHECK_NOTHROW(ticks += runFullHalfSimulatingHuman(driver, s, h.ctx));
     // Well under kMaxAiOrders (5200) -- a genuine "no hang", not merely
     // "eventually rescued by the defensive cap" (Test #849's own citation).
     // This 2-order plan (attack, terminator) plus a small fallback-chain
@@ -701,8 +717,14 @@ TEST_CASE("rejection follow-up: an attack refused by the NEW Attack MP cost gate
     driver.setPlanForTest(plan);
 
     const BattleState before = s.model().state;
-    int ticks = 0;
-    CHECK_NOTHROW(ticks = runFullHalfSimulatingHuman(driver, s, h.ctx));
+    // Wave 8 Task R: same isolated-first-tick shape as the unlimber-gate
+    // test above.
+    CHECK(driver.tick(h.ctx));
+    CHECK_FALSE(s.turnModalOpen());
+    CHECK(s.hud().messageText().empty());
+
+    int ticks = 1;
+    CHECK_NOTHROW(ticks += runFullHalfSimulatingHuman(driver, s, h.ctx));
     // Same "genuine no-hang" bound as the unlimber-gate test above -- the
     // driver's own fallback chain (tryAdjacentAttack/tryRelocate/devIssueDigIn)
     // resolves within one tick, never retries the same rejected order.
@@ -714,6 +736,83 @@ TEST_CASE("rejection follow-up: an attack refused by the NEW Attack MP cost gate
     // adjacent, in supply, correct side).
     CHECK_FALSE(s.model().state.units[0].fired);
     CHECK(s.model().state.units[1].men == 100);
+}
+
+TEST_CASE("Wave 8 Task R: the AI driver's pre-filter skips a doomed reform-then-attack BEFORE "
+          "ever issuing it -- distinguishable from presentation-suppression-alone because the "
+          "reform itself is never committed (prepareAttackFormation's own MP/formation mutation, "
+          "which resolveAttack does NOT roll back on a later Attack-MP-cost rejection, combat.cpp's "
+          "own citation) -- pre-fix-fail on the formation assertion (dropping the pre-filter still "
+          "leaves the presentation gate suppressing the modal/hint, but the attempted attack "
+          "reforms the unit to formation 1 anyway before rejecting)") {
+    Harness h{kTerrFxTextHighAttackCost};  // Grass Attack==7 at formation 1
+    ScenarioSet set = makeBareMap();
+
+    const int confedHex = 10 * 100 + 10;
+    const auto neighborsOfConfed = hexNeighbors(10, 10);
+    const int unionHex = neighborsOfConfed[0].first * 100 + neighborsOfConfed[0].second;  // adjacent
+
+    std::vector<UnitRecord> units = {
+        makeAiUnit(1001, /*side=*/0, confedHex, /*orgNodeId=*/100),  // index 0: the reform-then-attack case
+        makeAiUnit(2001, /*side=*/1, unionHex, /*orgNodeId=*/200),   // index 1: adjacent target
+    };
+    // MP 5: affords the melee reform alone (kTerrFxText's own "Form"==3 at
+    // formation 0) but NOT reform (3) plus the formation-1 Attack cost (7) --
+    // 5-3=2 < 7. Unlike the test just above (which starts already deployed,
+    // isolating the Attack-cost gate from the reform gate), this unit starts
+    // LIMBERED/march (formation 0, UnitRecord's own default) so a real
+    // devIssueAttack attempt would run prepareAttackFormation FIRST -- and
+    // commit its reform (formation 0->1, mp 5->2) -- before checkAttackMpCost
+    // rejects. The driver's own pre-filter (devAttackRangePtr()) uses
+    // computeAttackFormationPreview/computeAttackMpCostPreview instead
+    // (attackEligibilityFrom's own READ-ONLY preview pair, combat.cpp), so it
+    // predicts the SAME rejection WITHOUT that mutation and skips the
+    // attempt outright.
+    units[0].movePoints = 5;
+    set.roster = resolveTestRoster(units, {makeCorpsOrg(100, 0), makeCorpsOrg(200, 1)});
+    set.placement = buildPlacement(set.roster.units);
+
+    BattleModel m(set);
+    m.playerSide = 1;
+    m.aiControlled[0] = true;
+    seedSupply(m.state);
+    REQUIRE(m.state.units[0].formation == 0);  // limbered/march -- the default, unset above
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
+    Deps deps(h.ctx.paths);
+    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng);
+
+    AiPlan plan;
+    AiOrder atk;
+    atk.unitNum = 0;
+    atk.action = AiAction::kAttack;
+    atk.targetHex = unionHex;
+    atk.groupIndex = 0;
+    plan.orders = {atk};
+    AiOrder term;
+    term.action = AiAction::kTerminator;
+    plan.orders.push_back(term);
+    driver.setPlanForTest(plan);
+
+    const BattleState before = s.model().state;
+    int ticks = 0;
+    CHECK_NOTHROW(ticks = runFullHalfSimulatingHuman(driver, s, h.ctx));
+    CHECK(ticks < 20);
+    assertStateInvariants(before, s.model().state);
+    CHECK_FALSE(s.model().state.units[0].fired);
+    CHECK(s.model().state.units[1].men == 100);  // the attack never landed
+
+    // THE TOOTH: the unit's formation is untouched -- proving the attack was
+    // never ATTEMPTED at all (a real devIssueAttack attempt commits the
+    // reform before the Attack-MP-cost gate rejects it, per this test's own
+    // citation above; only skipping the attempt outright keeps formation at
+    // its pre-attack value). Distinguishable from the presentation gate
+    // alone: that gate only silences the modal/hint, it does not touch
+    // resolveAttack's own reform mutation, so dropping JUST the pre-filter
+    // (keeping the presentation gate) would still let formation flip to 1
+    // here even though nothing is ever shown to the human.
+    CHECK(s.model().state.units[0].formation == 0);
 }
 
 TEST_CASE("str-656 half-start notice is set once an AI half begins planning "
