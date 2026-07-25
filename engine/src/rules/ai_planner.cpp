@@ -376,10 +376,16 @@ int computeObjectiveHex(const BattleState& state, const AiGroup& g) {
     const int side = state.units[size_t(firstUnit)].side;
 
     if (g.order == AiGroupOrder::kAttack || g.order == AiGroupOrder::kAggressiveAttack) {
-        // APPROXIMATION (owner-ruled, ai.md "Group table: g_AiGroupTable
-        // (DAT_005df2c0)"): FUN_00435120, the combat-line objective pick, is
-        // unopened; nearest enemy-occupied hex substitutes for the real
-        // combat-line target.
+        // CORRECTED citation (Wave 8 Task H): FUN_0043b8b0 [re/export/decomp/
+        // 0043b8b0_FUN_0043b8b0.c] is the +0xc OWNER/GATE -- it decides WHEN
+        // a recompute happens at all (only order==6/0xe; see planAiTurn's
+        // own applyObjectiveHysteresis, below, which ports THAT gate).
+        // FUN_00435120/FUN_00435300 are the still-unopened RECOMPUTE
+        // INTERIOR FUN_0043b8b0 calls once its gate passes -- this
+        // function's own APPROXIMATION (owner-ruled, ai.md "Group table:
+        // g_AiGroupTable (DAT_005df2c0)") stands in for THAT interior only:
+        // nearest enemy-occupied hex substitutes for the real combat-line
+        // target FUN_00435120/FUN_00435300 would compute.
         int best = -1, bestDist = INT_MAX;
         for (const auto& u : state.units) {
             if (u.side == side || u.men <= 0) continue;
@@ -409,6 +415,45 @@ int computeObjectiveHex(const BattleState& state, const AiGroup& g) {
         }
     }
     return best != -1 ? best : fromHex;
+}
+
+// FUN_0043b8b0 [RE re/export/decomp/0043b8b0_FUN_0043b8b0.c, PINNED]: the
+// sole caller of FUN_00435120 (called from ai_DrlPlanGroupOrders step 4).
+// Byte-exact structure of the decompiled body: `iVar1 = group.order (+0x28);
+// if (iVar1==6 || iVar1==0xe) { +0xc = FUN_00435120(group); +0x14 = +0xc; }
+// if (group.order==8) { +0x14 = +0xc; }` -- i.e. ONLY Attack(6)/
+// AggressiveAttack(0xe) ever recompute the objective; Defend(8) re-syncs its
+// own staging copy (+0x14) from the CURRENT +0xc WITHOUT recomputing (a
+// byte-identical no-op once +0xc/+0x14 are folded into one `objectiveHex`
+// field, AiGroup's own citation); every other order (Idle/Retreat/
+// DefendFallback/DefendRelocate) touches NEITHER field -- the objective
+// stays whatever it last was, indefinitely. Fixes visible AI wandering: the
+// pre-fix code recomputed every group's objective every call regardless of
+// order, so a Defend/Idle/Retreat group's target chased whatever the
+// nearest-enemy substitute currently read, drifting turn to turn instead of
+// holding a fixed post.
+//
+// `previous`: the CARRIED-FORWARD copy of this exact group from last call
+// (nullptr for a group that has no prior-plan counterpart -- either the
+// side's very first half, or a group `formGroups` just created this call).
+// First-ever assignment (no previous objective to carry, AiGroup::
+// objectiveHex's own -1 default) falls back to computing once here,
+// mirroring the original's 99999 sentinel start (ai_DrlFormGroups seeds a
+// fresh group's +0xc to NAI_GLOBAL_NONE; the FIRST call that reaches this
+// gate for it is the one that actually resolves a real hex, exactly like
+// every other order's "first assignment" case below).
+void applyObjectiveHysteresis(const BattleState& state, AiGroup& g) {
+    if (g.order == AiGroupOrder::kAttack || g.order == AiGroupOrder::kAggressiveAttack) {
+        g.objectiveHex = computeObjectiveHex(state, g);
+    } else if (g.objectiveHex < 0) {
+        // Defend(8)'s own re-sync is a no-op here (nothing to sync FROM on
+        // a fresh group either); every order takes this same first-
+        // assignment fallback when there is no standing objective yet.
+        g.objectiveHex = computeObjectiveHex(state, g);
+    }
+    // else: standing objective carried forward unchanged -- Defend/Idle/
+    // Retreat/DefendFallback/DefendRelocate never recompute once a group has
+    // one, matching FUN_0043b8b0's own byte-exact gate.
 }
 
 // ---- Emission: ai_DrlEmitGroupOrders (004a7bb0) ---------------------------
@@ -691,7 +736,11 @@ AiPlan planAiTurn(const BattleState& state, const Roster& roster, const SpreadTa
     assignGroupOrders(plan.groups, plan.globalStrategy, prefs, chanceRng);
     for (auto& g : plan.groups) assignDefensiveGroupOrder(g);
     for (auto& g : plan.groups) applyClosingClamp(state, g);
-    for (auto& g : plan.groups) g.objectiveHex = computeObjectiveHex(state, g);
+    // FUN_0043b8b0's own hysteresis gate [RE, PINNED] -- NOT an unconditional
+    // recompute (applyObjectiveHysteresis's own citation): only Attack/
+    // AggressiveAttack groups ever get a new objective; everyone else keeps
+    // theirs.
+    for (auto& g : plan.groups) applyObjectiveHysteresis(state, g);
 
     for (size_t i = 0; i < plan.groups.size(); ++i) {
         emitForGroup(state, plan.groups[i], static_cast<int>(i), unitTypes, weapons, plan.globalStrategy,

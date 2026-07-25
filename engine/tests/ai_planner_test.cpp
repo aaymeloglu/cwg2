@@ -593,6 +593,98 @@ TEST_CASE("planAiTurn threading a previous plan is deterministic given the "
 }
 
 // ---------------------------------------------------------------------
+// Objective hysteresis gate [RE FUN_0043b8b0, PINNED -- Wave 8 Task H]:
+// ai_planner.cpp's own applyObjectiveHysteresis citation. Only Attack(6)/
+// AggressiveAttack(0xe) groups ever recompute +0xc; every other order keeps
+// its standing objective indefinitely (Defend's own +0x14 re-sync is a
+// byte-identical no-op once the two fields are folded).
+// ---------------------------------------------------------------------
+
+TEST_CASE("hysteresis: a Defend-ordered group's objectiveHex stays IDENTICAL "
+          "across 3 planned halves even as which owned hex is nearest keeps "
+          "changing -- pre-fix-fail: the old unconditional-recompute code "
+          "tracked whichever owned hex was closest every single call "
+          "[RE FUN_0043b8b0, mutation tooth: dropping the gate makes this "
+          "fail]") {
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 1, 50, 50, 90),  // stat9=90 clears the closing clamp
+         makeAiUnit(2000, 1, 9999, 9001, 501, 2)},
+        {makeOrg(1, 1), makeOrg(2, 2)});
+    AiPrefs prefs = neutralPrefs();
+    prefs.attackThreshold = 1e9f;  // Defend(1) baseline candidate
+    // vpHexRatio>1.0 so the fallback's OR doesn't force Attack regardless of
+    // attackThreshold (computeStrategyCandidate's own tie-break).
+    f.state.vpOwner[9998] = 0;
+    f.state.vpOwner[150] = 0;  // the nearest owned hex to 101 at turn 1
+    StdRng rng(31);
+    AiPlan turn1 = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng);
+    REQUIRE(turn1.groups.size() == 1);
+    REQUIRE(turn1.globalStrategy == 1);
+    REQUIRE(turn1.groups[0].order == AiGroupOrder::kDefend);
+    const int objective1 = turn1.groups[0].objectiveHex;
+    REQUIRE(objective1 == 150);  // sanity: resolves via computeObjectiveHex's own Defend/nearest-owned-hex branch
+
+    // Turn 2: a NEW owned hex appears adjacent to the unit's own hex (101) --
+    // far closer than 150. If this were recomputed every call (the pre-fix
+    // bug), objectiveHex would jump to 102.
+    BattleState state2 = f.state;
+    state2.vpOwner[102] = 0;
+    AiPlan turn2 = planAiTurn(state2, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng, &turn1);
+    REQUIRE(turn2.groups.size() == 1);
+    REQUIRE(turn2.groups[0].order == AiGroupOrder::kDefend);
+    CHECK(turn2.groups[0].objectiveHex == objective1);  // unchanged despite a much closer candidate
+
+    // Turn 3: the ORIGINAL nearest hex (150) is no longer even owned -- only
+    // the far-away 9998 remains reachable via a recompute. Still unchanged.
+    BattleState state3 = state2;
+    state3.vpOwner.erase(150);
+    state3.vpOwner.erase(102);
+    AiPlan turn3 = planAiTurn(state3, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng, &turn2);
+    REQUIRE(turn3.groups.size() == 1);
+    CHECK(turn3.groups[0].objectiveHex == objective1);
+}
+
+TEST_CASE("hysteresis: an Attack-ordered group still recomputes its objective "
+          "every call [RE FUN_0043b8b0]") {
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 1, 50, 50, 90),
+         makeAiUnit(2000, 1, 9999, 9001, 501, 2)},
+        {makeOrg(1, 1), makeOrg(2, 2)});
+    AiPrefs prefs = neutralPrefs();
+    prefs.attackThreshold = -1e9f;  // Attack(0) baseline candidate
+    StdRng rng(32);
+    AiPlan turn1 = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng);
+    REQUIRE(turn1.groups.size() == 1);
+    REQUIRE(turn1.groups[0].order == AiGroupOrder::kAttack);
+    CHECK(turn1.groups[0].objectiveHex == 9999);  // the only enemy's hex
+
+    BattleState state2 = f.state;
+    state2.units[1].hexId = 4040;  // move the enemy
+    AiPlan turn2 = planAiTurn(state2, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng, &turn1);
+    REQUIRE(turn2.groups.size() == 1);
+    REQUIRE(turn2.groups[0].order == AiGroupOrder::kAttack);
+    CHECK(turn2.groups[0].objectiveHex == 4040);  // recomputed to the enemy's new hex, NOT stuck at 9999
+}
+
+TEST_CASE("hysteresis: first assignment still resolves a real objective for a "
+          "non-Attack order when there is no previous plan to carry forward "
+          "[RE FUN_0043b8b0's own 99999-sentinel-start parity]") {
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 1, 50, 50, 90),
+         makeAiUnit(2000, 1, 9999, 9001, 501, 2)},
+        {makeOrg(1, 1), makeOrg(2, 2)});
+    AiPrefs prefs = neutralPrefs();
+    prefs.attackThreshold = 1e9f;  // Defend(1) baseline
+    f.state.vpOwner[9998] = 0;
+    f.state.vpOwner[150] = 0;
+    StdRng rng(33);
+    AiPlan turn1 = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng);
+    REQUIRE(turn1.groups.size() == 1);
+    REQUIRE(turn1.groups[0].order == AiGroupOrder::kDefend);
+    CHECK(turn1.groups[0].objectiveHex == 150);  // fallback fired on first assignment despite order != Attack
+}
+
+// ---------------------------------------------------------------------
 // Emission table arm dispatch -- mutation tooth: decision-value 9 -> action 0xa
 // ---------------------------------------------------------------------
 
