@@ -109,8 +109,31 @@ const std::string kWeaponText = "ID\tFull Supply\tSupply Cost\tRange\r\n501\t8\t
 // OTHER test's weaponPowerTerm fallback reads 0) would floor every attack's
 // casualties to the SAME "at least 1" minimum regardless of which choice
 // resolved, defeating both assertions.
+//
+// "0".."5" columns on 505 (Wave 6 Task B fix round [RE FUN_00466350]): once
+// firePowerCore's ranged term3 started indexing WEAPON.TXT's own per-distance
+// column instead of a flat Power*0.01, this row's Power=900 with NO distance
+// columns fell back to rangedWeaponPowerTerm's own "column unresolved -> raw
+// Power" reading -- 900 RAW instead of the old 9.0 flat -- and saturated
+// attackFirePowerTotal's own 9900 clamp for BOTH defenders under EITHER Arm A
+// choice (makeArtilleryStackTestModel's own attacker/defenderArty sit at hex
+// 505/507, hexDistance==2 always -- both stacked defenders share hex 507).
+// Reviewer-caught: this silently killed the AI-default screen test's own
+// discriminating bound below (artyLoss/infLoss read the SAME saturated 39/21
+// regardless of which Arm A branch actually ran). Column "2" (the ONLY
+// distance this fixture's own attacker/defender geometry ever reaches) is
+// tuned to 18 -- small enough that infLoss stays comfortably under
+// attackSeverity's own 0.5 cap across the FULL x0.25..x0.75 Arm A multiplier
+// range (so the split stays visible), large enough that artyLoss still
+// reliably saturates its OWN cap regardless of choice (the SAME "both
+// long-range" `severity*=1.5` bonus the AI-default test's own citation
+// already explains, unaffected by this task). The other distance columns are
+// filled with a decreasing-with-range curve for fixture completeness -- only
+// "2" is ever actually read by any test against this row.
 const std::string kArtilleryStackWeaponText =
-    "ID\tFull Supply\tSupply Cost\tRange\tPower\r\n501\t8\t5\t0\t50\r\n505\t8\t5\t5\t900\r\n";
+    "ID\tFull Supply\tSupply Cost\tRange\tPower\t0\t1\t2\t3\t4\t5\r\n"
+    "501\t8\t5\t0\t50\t\t\t\t\t\t\r\n"
+    "505\t8\t5\t5\t900\t35\t26\t18\t12\t7\t4\r\n";
 
 // TERRFX.TXT (Stage 6 Task 8): BattleScreen::enter() now loads this
 // unconditionally (rules::moveCost/legalMoves' own data source, gamedata/
@@ -2932,22 +2955,30 @@ TEST_CASE("Wave 5 Task M: an AI-controlled Range>=2 attacker's artillery-on-2-st
     // bonus (`attackerRange>1 && defenderRange>1 -> severity*=1.5`, plus a
     // different `scale` branch) that this fixture's own artillery defender
     // (Range=5, same column Arm A reads) ALSO triggers regardless of which
-    // choice resolves. Empirically (10 fixed seeds probed while deriving
-    // this bound: 1,2,3,7,42,100,999,12345,777,555) that bonus pushes the
-    // artillery defender's OWN severity straight into attackSeverity's cap
-    // (`severity = min(severity, 0.5)`) either way -- artyLoss reads a
-    // constant 39 (== round(organizationStrength(...) * 0.5) for this
-    // fixture's stats) regardless of choice, carrying NO discriminating
-    // signal on its own. The signal is entirely in infLoss (the Range<2
-    // defender, whose severity stays well under the cap): the CORRECT
-    // (kBothUnits) implementation gave infLoss in [12,14] at every one of
+    // choice resolves. That bonus pushes the artillery defender's OWN
+    // severity straight into attackSeverity's cap (`severity = min(severity,
+    // 0.5)`) either way -- artyLoss reads a constant 39 (== round
+    // (organizationStrength(...) * 0.5) for this fixture's stats) regardless
+    // of choice, carrying NO discriminating signal on its own. The signal is
+    // entirely in infLoss (the Range<2 defender, whose severity stays well
+    // under the cap).
+    //
+    // RE-DERIVED (Wave 6 Task B fix round [RE FUN_00466350], reviewer-caught
+    // regression -- kArtilleryStackWeaponText's own citation has the root
+    // cause: this test's OWN prior bound/populations were measured against
+    // the retired flat term3, and silently stopped discriminating once
+    // firePowerCore switched to the real per-distance column, because the
+    // fixture had no "2" column and saturated on the raw-Power fallback
+    // instead). 10 fixed seeds probed while re-deriving this bound against
+    // the NEW fixture (1,2,3,7,42,100,999,12345,777,555): the CORRECT
+    // (kBothUnits) implementation gives infLoss in [17,19] at every one of
     // those 10 seeds; the INVERTED-default mutation (AI's own Arm A branch
     // swapped to kJustArtillery, i.e. behaving as though the "stays 1"
-    // default were "Just Artillery" instead of "Both Units") gave infLoss
-    // in [6,7] at every one of the SAME 10 seeds -- a clean, non-overlapping
-    // gap. `infLoss * 9 > artyLoss * 2` (infLoss > ~8.67) sits squarely in
-    // that gap: true for every correct-implementation seed sampled
-    // (12*9=108 > 39*2=78), false for every mutated one (7*9=63 < 78).
+    // default were "Just Artillery" instead of "Both Units") gives infLoss
+    // in [9,12] at every one of the SAME 10 seeds -- a clean, non-overlapping
+    // gap (min 17 vs max 12). `infLoss * 3 > artyLoss` (infLoss > 13) sits
+    // squarely in that gap: true for every correct-implementation seed
+    // sampled (17*3=51 > 39), false for every mutated one (12*3=36 < 39).
     //
     // Three FIXED seeds (not std::random_device) -- the loose prior bound's
     // own failure mode was relying on ~5x-apart-vs-uniform being "obviously"
@@ -2980,7 +3011,7 @@ TEST_CASE("Wave 5 Task M: an AI-controlled Range>=2 attacker's artillery-on-2-st
         CAPTURE(artyLoss, infLoss);
         CHECK(artyLoss > 0);
         CHECK(infLoss > 0);
-        CHECK(infLoss * 9 > artyLoss * 2);  // the discriminating bound -- see this test's own citation
+        CHECK(infLoss * 3 > artyLoss);  // the re-derived discriminating bound -- see this test's own citation
     }
 }
 
