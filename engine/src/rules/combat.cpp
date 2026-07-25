@@ -165,49 +165,83 @@ bool withinWeaponReach(int fromHexId, int targetHexId, int weaponRange) {
     return hexDistance(fromHexId, targetHexId) <= weaponRange;
 }
 
+namespace {
+
+// Wave 6 Task C fold (Wave 6 combined quality-pass fold-now item): the
+// whole-set gates (attacker index/side/already-fired/supply, target-hex
+// occupancy/side) plus the unlimber gate -- the ~15 lines canAttackHex and
+// attackEligibilityFrom used to carry as two byte-identical textual copies,
+// now the ONE shared body both call. `result.ok == false` on the first
+// failing gate, in this order: attacker index -> side -> fired -> supply ->
+// target occupied -> target is an enemy -> unlimber. `range` is the
+// attacker's own resolved WEAPON.TXT "Range" column, valid whether or not
+// `result.ok` (a caller that returns early on `!ok` never reads it; the
+// reach test past this helper, DIFFERENT between the two callers --
+// attacker.hexId for canAttackHex, a hypothetical fromHexId for
+// attackEligibilityFrom -- is why the fold stops here rather than absorbing
+// withinWeaponReach too).
+//
+// combat_DrlCanWeAttack's/FUN_00490430's own adjacency/range probes are real
+// reachability walks/distance gates (withinWeaponReach's own citation, Stage
+// 7 Task 9 Wave 2 fix) -- this port substitutes a hex-distance bound keyed
+// off the attacker's own WEAPON.TXT "Range" column (the SAME named column
+// the dispatch-key/severity/firepower-total functions all read): Range<=1
+// requires exact adjacency, Range>1 requires hex-distance <= Range. The
+// reach test itself is withinWeaponReach (extracted Stage 6 playtest pass 4
+// so the move-and-attack shading overlay reuses it from hypothetical hexes)
+// -- left to each caller, past this helper's own `range` result.
+//
+// Unlimber gate (Wave 5 Task U) [RE FUN_00490430:50-54, own raw-disasm-
+// verified this pass -- the ranged-attack branch of
+// input_HandleAttackClick, asserted `Range>=2` at entry (line 36-38, `if
+// (iVar2 < 2) AssertFail(...)`)]: BEFORE the range/reach check, reject with
+// `if (unit.formation==0 && unitType["Form Change"]!=0)`
+// (`unk_0x9c+0x14`==formation, roster +0xb0; `unitType[+0x4c]`=="Form
+// Change", the SAME column `unitCanChangeFormation`/orders.cpp already reads
+// for the melee auto-reform mechanic) -> reject code `0xa`. A limbered
+// (formation 0) gun with a real limber/deploy toggle can't fire at range
+// until deployed; `unitCanChangeFormation` returning false for Heavy
+// Artillery (class 9, UNITTYPE.TXT "Form Change"=0, corpus-verified -- it
+// has no limber/deploy toggle at all) is the EXEMPTION, data-driven, not a
+// hand-rolled class check. `beepOnly=true`: this rejection's own
+// presentation citation (OrderResult::beepOnly) has the modal-vs-beep trail.
+struct AttackGatesResult {
+    OrderResult result;
+    int range = 0;
+};
+
+AttackGatesResult attackGates(const BattleState& state, int attackerIdx, int targetHexId,
+                              const SpreadTable& unitTypes, const SpreadTable& weapons) {
+    if (!attackerIndexValid(state, attackerIdx)) return {{false, ""}, 0};
+    const BattleUnit& attacker = state.units[size_t(attackerIdx)];
+    if (attacker.side != state.currentSide) return {{false, ""}, 0};
+    if (attacker.fired) return {{false, "This unit has already fired"}, 0};
+    if (attacker.supply <= 0) return {{false, "Out of supply"}, 0};
+
+    const std::vector<int>& occupants = state.unitsAt(targetHexId);
+    if (occupants.empty()) return {{false, ""}, 0};
+    if (state.units[size_t(occupants[0])].side == attacker.side) return {{false, ""}, 0};
+
+    const int range = weaponIntCol(attacker, weapons, "Range", 0);
+
+    if (range > 1 && attacker.formation == 0 && unitCanChangeFormation(attacker, unitTypes))
+        return {{false, "This unit must be deployed before it can fire.", /*beepOnly=*/true}, range};
+
+    return {{true, ""}, range};
+}
+
+}  // namespace
+
 OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHexId,
                          const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map) {
     (void)map;
-    if (!attackerIndexValid(state, attackerIdx)) return {false, ""};
+    const AttackGatesResult gates = attackGates(state, attackerIdx, targetHexId, unitTypes, weapons);
+    if (!gates.result.ok) return gates.result;
+
+    // gates.result.ok guarantees attackerIdx is valid (attackGates' own
+    // first check) -- safe to index directly.
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
-    if (attacker.side != state.currentSide) return {false, ""};
-    if (attacker.fired) return {false, "This unit has already fired"};
-    if (attacker.supply <= 0) return {false, "Out of supply"};
-
-    const std::vector<int>& occupants = state.unitsAt(targetHexId);
-    if (occupants.empty()) return {false, ""};
-    if (state.units[size_t(occupants[0])].side == attacker.side) return {false, ""};
-
-    // combat_DrlCanWeAttack's/FUN_00490430's own adjacency/range probes are
-    // real reachability walks/distance gates (withinWeaponReach's own
-    // citation, Stage 7 Task 9 Wave 2 fix) -- this port substitutes a
-    // hex-distance bound keyed off the attacker's own WEAPON.TXT "Range"
-    // column (the SAME named column the dispatch-key/severity/firepower-
-    // total functions all read): Range<=1 requires exact adjacency, Range>1
-    // requires hex-distance <= Range. The reach test itself is
-    // withinWeaponReach (extracted Stage 6 playtest pass 4 so the
-    // move-and-attack shading overlay reuses it from hypothetical hexes).
-    const int range = weaponIntCol(attacker, weapons, "Range", 0);
-
-    // Unlimber gate (Wave 5 Task U) [RE FUN_00490430:50-54, own raw-disasm-
-    // verified this pass -- the ranged-attack branch of
-    // input_HandleAttackClick, asserted `Range>=2` at entry (line 36-38,
-    // `if (iVar2 < 2) AssertFail(...)`)]: BEFORE the range/reach check,
-    // reject with `if (unit.formation==0 && unitType["Form Change"]!=0)`
-    // (`unk_0x9c+0x14`==formation, roster +0xb0; `unitType[+0x4c]`=="Form
-    // Change", the SAME column `unitCanChangeFormation`/orders.cpp already
-    // reads for the melee auto-reform mechanic) -> reject code `0xa`. A
-    // limbered (formation 0) gun with a real limber/deploy toggle can't fire
-    // at range until deployed; `unitCanChangeFormation` returning false for
-    // Heavy Artillery (class 9, UNITTYPE.TXT "Form Change"=0, corpus-
-    // verified -- it has no limber/deploy toggle at all) is the EXEMPTION,
-    // data-driven, not a hand-rolled class check. `beepOnly=true`: this
-    // rejection's own presentation citation (OrderResult::beepOnly) has the
-    // modal-vs-beep trail.
-    if (range > 1 && attacker.formation == 0 && unitCanChangeFormation(attacker, unitTypes))
-        return {false, "This unit must be deployed before it can fire.", /*beepOnly=*/true};
-
-    if (!withinWeaponReach(attacker.hexId, targetHexId, range))
+    if (!withinWeaponReach(attacker.hexId, targetHexId, gates.range))
         return {false, "Sir, there is no chance of attacking that enemy at this range."};
     return {true, ""};
 }
@@ -250,35 +284,25 @@ OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int tar
 // Wave 6 Task C: the composed attack-eligibility predicate -- combat.h's own
 // citation has the full rationale (the owner-screenshot bug this closes, and
 // the exact three-gate composition order it mirrors from resolveAttack's own
-// preamble below). Reproduces canAttackHex's whole-set gates and unlimber
-// check verbatim (own body, not a call into canAttackHex itself: canAttackHex
-// reads the attacker's LIVE hexId for its own reach test, but this predicate
-// must probe a HYPOTHETICAL `fromHexId` instead -- everything BEFORE that
-// reach test is identical, so it's copied here rather than threading a
-// fromHexId parameter through canAttackHex's own signature and disturbing
-// every other call site).
+// preamble below). Shares canAttackHex's own whole-set gates and unlimber
+// check via attackGates above (Wave 6 combined quality-pass fold-now item --
+// no longer a second textual copy): canAttackHex reads the attacker's LIVE
+// hexId for its own reach test, but this predicate must probe a
+// HYPOTHETICAL `fromHexId` instead, so the reach test itself (and
+// everything after it) stays local to each caller; only the gates that
+// don't depend on which hex is being probed are shared.
 OrderResult attackEligibilityFrom(const BattleState& state, int attackerIdx, int fromHexId, int mpRemainingAtFrom,
                                   int targetHexId, const SpreadTable& unitTypes, const SpreadTable& weapons,
                                   const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                                   const TransFxTable& transFx) {
-    if (!attackerIndexValid(state, attackerIdx)) return {false, ""};
+    const AttackGatesResult gates = attackGates(state, attackerIdx, targetHexId, unitTypes, weapons);
+    if (!gates.result.ok) return gates.result;
+
+    // gates.result.ok guarantees attackerIdx is valid (attackGates' own
+    // first check) -- safe to index directly.
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
-    if (attacker.side != state.currentSide) return {false, ""};
-    if (attacker.fired) return {false, "This unit has already fired"};
-    if (attacker.supply <= 0) return {false, "Out of supply"};
 
-    const std::vector<int>& occupants = state.unitsAt(targetHexId);
-    if (occupants.empty()) return {false, ""};
-    if (state.units[size_t(occupants[0])].side == attacker.side) return {false, ""};
-
-    const int range = weaponIntCol(attacker, weapons, "Range", 0);
-
-    // Unlimber gate (Wave 5 Task U), verbatim from canAttackHex -- see that
-    // function's own citation for the full RE pin.
-    if (range > 1 && attacker.formation == 0 && unitCanChangeFormation(attacker, unitTypes))
-        return {false, "This unit must be deployed before it can fire.", /*beepOnly=*/true};
-
-    if (!withinWeaponReach(fromHexId, targetHexId, range))
+    if (!withinWeaponReach(fromHexId, targetHexId, gates.range))
         return {false, "Sir, there is no chance of attacking that enemy at this range."};
 
     // Reform preview (orders.h): formation-0, non-cavalry, Range<=1, can-
