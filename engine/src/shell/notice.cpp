@@ -72,15 +72,20 @@ void NoticeBox::layoutTable(AppContext& ctx) {
     const FontAtlas& font = *ctx.menuFont;
     const ModalTable& t = *table_;
 
-    // Label column width = widest row label. Each numeric column's width = the
-    // widest of its header and its cells.
+    // Label column width = widest row label (main rows AND footnote rows --
+    // "Leaders Killed" is wider than every main-row label). Each numeric
+    // column's width = the widest of its header and every row's cell,
+    // footnote rows included since they share the same columns.
     int labelW = 0;
     for (const auto& r : t.rows) labelW = std::max(labelW, font.textWidth(r.label));
+    for (const auto& r : t.footnotes) labelW = std::max(labelW, font.textWidth(r.label));
     const size_t nCols = t.headers.size();
     std::vector<int> colW(nCols, 0);
     for (size_t c = 0; c < nCols; ++c) {
         colW[c] = font.textWidth(t.headers[c]);
         for (const auto& r : t.rows)
+            if (c < r.cells.size()) colW[c] = std::max(colW[c], font.textWidth(r.cells[c]));
+        for (const auto& r : t.footnotes)
             if (c < r.cells.size()) colW[c] = std::max(colW[c], font.textWidth(r.cells[c]));
     }
 
@@ -95,12 +100,11 @@ void NoticeBox::layoutTable(AppContext& ctx) {
         colRight_[c] = x;
     }
 
-    // Interior content width = the wider of the table's right edge and the
-    // widest footnote line; panel width has a floor so the OK button fits.
-    int contentW = x;
-    for (const auto& fn : t.footnotes) contentW = std::max(contentW, labelX_ + font.textWidth(fn));
+    // Interior content width = the table's right edge (footnote rows already
+    // widened colW/x above, since they share the same columns); panel width
+    // has a floor so the OK button fits.
     constexpr int kBtnW = 72, kBtnH = 22, kGap = 12;
-    const int panelW = std::max(contentW + kPad, kBtnW + 4 * kPad);
+    const int panelW = std::max(x + kPad, kBtnW + 4 * kPad);
 
     // Body height: header row + data rows + (a blank line + footnotes) when any.
     const int lineH = linePitch(font);
@@ -166,11 +170,15 @@ void NoticeBox::renderTable(IndexedFramebuffer& fb, const FontAtlas& font, uint8
             rightAt(colRight_[c], ty, r.cells[c]);
         ty += lineH;
     }
-    // Footnotes below a blank separator line (e.g. "Leaders Killed N").
+    // Footnote rows (e.g. "Leaders Killed") below a blank separator line --
+    // same label-left / cells-right-aligned-under-header layout as the main
+    // rows above, just set apart by the blank line (gameplay.md §2).
     if (!t.footnotes.empty()) {
         ty += lineH;  // the blank separator
-        for (const auto& fn : t.footnotes) {
-            font.drawText(fb, labelX_, ty, fn, ink);
+        for (const auto& r : t.footnotes) {
+            font.drawText(fb, labelX_, ty, r.label, ink);
+            for (size_t c = 0; c < r.cells.size() && c < colRight_.size(); ++c)
+                rightAt(colRight_[c], ty, r.cells[c]);
             ty += lineH;
         }
     }

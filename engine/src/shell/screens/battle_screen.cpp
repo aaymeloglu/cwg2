@@ -793,12 +793,17 @@ ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {
     // columns line up under the proportional shell font -- superseding the old
     // wrapText-space-collapse deferral (combat.md item 13).
     //
-    // "Leaders Killed" footnote -- Wave 3 fix (owner bugs #5/#7, combat.md's
+    // "Leaders Killed" row -- Wave 3 fix (owner bugs #5/#7, combat.md's
     // "Leaders Killed N footnote... single-count + label caveat" backlog item,
-    // now closed). gameplay.md's own oracle capture (54/55:
-    // "Leader casualties in combat") pins this row's TRUE source: it shows the
-    // mortal-wound REPLACEMENT modal firing in lockstep with a nonzero, PER-SIDE
-    // "(0/1)" row -- the row counts REPLACEMENTS, not every landed wound roll.
+    // now closed) + Wave 7 fix (this row is a REAL 5th table row, not a joined
+    // footnote string -- gameplay.md §2: "the battle-result modal then carries
+    // an EXTRA ROW below a blank line", oracle capture 33 shows it absent with
+    // no leader event, oracle 55 shows it present as a right-aligned "(0/1)"
+    // Attacker/Defender pair, same as every other row). gameplay.md's own
+    // oracle capture (54/55: "Leader casualties in combat") pins this row's
+    // TRUE source: it shows the mortal-wound REPLACEMENT modal firing in
+    // lockstep with a nonzero, PER-SIDE "(0/1)" row -- the row counts
+    // REPLACEMENTS, not every landed wound roll.
     // The prior code sourced this from `leadersCasualty` (combat.cpp: incremented
     // for EVERY landed roll, including the 61-100 "no effect, no notice" band --
     // combat.md's own leader-replacement section) as a single combined number.
@@ -830,17 +835,19 @@ ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {
     t.rows.push_back({"Morale/VPs", {signedStr(result.moraleVpDelta), signedStr(result.moraleVpDelta)}});
     t.rows.push_back({"Supply", {signedStr(-result.supplyCost), signedStr(0)}});
     if (result.leadersReplaced > 0)
-        t.footnotes.push_back("Leaders Killed " + std::to_string(result.attackerLeaderReplaced ? 1 : 0) + "/" +
-                              std::to_string(result.defenderLeaderReplaced ? 1 : 0));
+        t.footnotes.push_back({"Leaders Killed",
+                               {std::to_string(result.attackerLeaderReplaced ? 1 : 0),
+                                std::to_string(result.defenderLeaderReplaced ? 1 : 0)}});
     return t;
 }
 
 std::string BattleScreen::formatAttackResultModal(const AttackResult& result) {
     // Render buildAttackResultModal's table to the padded, newline-joined string
-    // (byte-identical to the pre-item-3 output): the queue fallback text and the
-    // parse target for combat_invariants.h A4 / battle_screen_test. Deriving it
-    // from the same ModalTable keeps the text and the on-screen table in lockstep.
-    constexpr int kLabelW = 10;  // widest label ("Casualties"/"Morale/VPs")
+    // (byte-identical to the pre-item-3 output for the four main rows): the
+    // queue fallback text and the parse target for combat_invariants.h A4 /
+    // battle_screen_test. Deriving it from the same ModalTable keeps the text
+    // and the on-screen table in lockstep.
+    constexpr int kLabelW = 14;  // widest label ("Leaders Killed")
     constexpr int kColW = 9;     // widest header ("Attacker"/"Defender") + a lead space
     auto ljust = [](const std::string& s, int w) {
         return s + std::string(size_t(std::max(0, w - int(s.size()))), ' ');
@@ -855,7 +862,16 @@ std::string BattleScreen::formatAttackResultModal(const AttackResult& result) {
         msg += "\n" + ljust(r.label, kLabelW);
         for (const auto& c : r.cells) msg += rjust(c, kColW);
     }
-    for (const auto& fn : t.footnotes) msg += "\n" + fn;
+    // The Leaders Killed row, when present, is a REAL row (label + per-side
+    // right-aligned cells under the same columns) set apart by a blank line --
+    // gameplay.md §2's "carries an EXTRA ROW below a blank line", oracle 55.
+    if (!t.footnotes.empty()) {
+        msg += "\n";  // the blank separator
+        for (const auto& r : t.footnotes) {
+            msg += "\n" + ljust(r.label, kLabelW);
+            for (const auto& c : r.cells) msg += rjust(c, kColW);
+        }
+    }
     return msg;
 }
 

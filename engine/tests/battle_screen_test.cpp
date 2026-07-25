@@ -1729,9 +1729,9 @@ TEST_CASE("Stage 6 combat-result modal is two-column with BOTH sides' casualties
     CHECK(supplyRow.find("-2") != std::string::npos);
 }
 
-TEST_CASE("Pass-4 item 3 / Wave 3 fix: buildAttackResultModal is an aligned ModalTable -- headers, "
-          "four rows whose cells mirror their AttackResult source, and a per-side Leaders Killed "
-          "footnote") {
+TEST_CASE("Pass-4 item 3 / Wave 3 fix / Wave 7 fix: buildAttackResultModal is an aligned ModalTable "
+          "-- headers, four rows whose cells mirror their AttackResult source, and a conditional "
+          "per-side Leaders Killed ROW below a blank line") {
     // The table is the SINGLE SOURCE of the modal quantities (NoticeBox::setTable
     // right-aligns each cell for real column alignment). Distinct values per cell
     // so each assertion isolates one cell; a column swap or a mis-sourced cell
@@ -1774,20 +1774,52 @@ TEST_CASE("Pass-4 item 3 / Wave 3 fix: buildAttackResultModal is an aligned Moda
     CHECK(supply.cells[1] == "0");   // defender supply delta is a documented port gap (unsigned 0)
     CHECK(!rowByLabel("Morale/VPs").cells.empty());
 
-    // The Leaders Killed footnote appears (below a blank line at render) iff a
-    // REPLACEMENT actually landed (leadersReplaced), formatted as the SAME
-    // per-side Attacker/Defender split as every other row -- gameplay.md's
-    // oracle capture (54/55) shows this row as a "(0/1)" pair alongside the
-    // mortal-wound modal, one nonzero side. defenderLeaderReplaced=true above
-    // -> Attacker column 0, Defender column 1.
+    // The Leaders Killed row appears (below a blank line at render -- notice.h's
+    // ModalTable::footnotes, gameplay.md §2's "EXTRA ROW below a blank line")
+    // iff a REPLACEMENT actually landed (leadersReplaced), as a REAL Row --
+    // label + the SAME per-side Attacker/Defender cell pair as every other row
+    // (not a joined string) -- gameplay.md's oracle capture (33 absent / 55
+    // present) shows this row as a "(0/1)" pair alongside the mortal-wound
+    // modal, one nonzero side. defenderLeaderReplaced=true above -> Attacker
+    // cell "0", Defender cell "1".
     REQUIRE(t.footnotes.size() == 1);
-    CHECK(t.footnotes[0] == "Leaders Killed 0/1");
+    CHECK(t.footnotes[0].label == "Leaders Killed");
+    REQUIRE(t.footnotes[0].cells.size() == 2);
+    CHECK(t.footnotes[0].cells[0] == "0");
+    CHECK(t.footnotes[0].cells[1] == "1");
 
-    // Attacker-side replacement flips which column is nonzero.
+    // Attacker-side replacement flips which cell is nonzero.
     AttackResult atkReplaced = result;
     atkReplaced.defenderLeaderReplaced = false;
     atkReplaced.attackerLeaderReplaced = true;
-    CHECK(BattleScreen::buildAttackResultModal(atkReplaced).footnotes[0] == "Leaders Killed 1/0");
+    const ModalTable atkTable = BattleScreen::buildAttackResultModal(atkReplaced);
+    REQUIRE(atkTable.footnotes.size() == 1);
+    CHECK(atkTable.footnotes[0].cells[0] == "1");
+    CHECK(atkTable.footnotes[0].cells[1] == "0");
+
+    // formatAttackResultModal (the text mirror of the same table) carries the
+    // row too: a blank line, then a "Leaders Killed" line with both cells
+    // present -- same source, so a mutation that reverts to the old joined
+    // "Leaders Killed N/M" single-string push (rather than a real Row) fails
+    // the ModalTable assertions above but this catches it independently at
+    // the text layer too.
+    const std::string msg = BattleScreen::formatAttackResultModal(result);
+    const size_t blankPos = msg.find("\n\n");
+    REQUIRE(blankPos != std::string::npos);  // the blank separator line precedes the row
+    const size_t leadersPos = msg.find("Leaders Killed", blankPos);
+    REQUIRE(leadersPos != std::string::npos);
+    REQUIRE(leadersPos > blankPos);
+    const std::string leadersLine = msg.substr(leadersPos, msg.find('\n', leadersPos) - leadersPos);
+    REQUIRE(leadersLine.find('0') != std::string::npos);
+    REQUIRE(leadersLine.find('1') != std::string::npos);
+    CHECK(leadersLine.find('0') < leadersLine.find('1'));  // attacker "0" left of defender "1"
+
+    // No leader event -> no row at all, in either representation [RE oracle 33].
+    AttackResult noLeaderEvent = result;
+    noLeaderEvent.leadersCasualty = 0;
+    noLeaderEvent.leadersReplaced = 0;
+    noLeaderEvent.defenderLeaderReplaced = false;
+    CHECK(BattleScreen::formatAttackResultModal(noLeaderEvent).find("Leaders Killed") == std::string::npos);
 
     // Wave 3 fix (owner bug #5): a roll that LANDED but hit the 61-100
     // "no effect, no notice" band (combat.md's leader-replacement section) --
