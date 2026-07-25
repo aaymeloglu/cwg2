@@ -324,19 +324,47 @@ private:
     // happens, upstream of every finalizeAttack call site.
     AttackResult finalizeAttack(int unitIdx, int toHexId, StackTargetChoice choice);
 
+    // Wave 6 Task A (owner repro: a LIMBERED artillery piece attacking a live
+    // 2-stack got the "fish in a barrel" choice modal, and only THEN, after
+    // the human answered, was the attack rejected by the unlimber gate) [RE
+    // FUN_00490430:47-63 -- busy/unlimber/MP/range/supply eligibility runs
+    // BEFORE its own :139-144 modal trigger; the melee/Specialist arm's own
+    // trigger sits inside combat_DrlCanWeAttack (00491260) the SAME way,
+    // after that function's own early gates]: whether resolveAttack (this
+    // header's own function, immediately below) would actually EXECUTE this
+    // attack, i.e. whether canAttackHex/prepareAttackFormation/
+    // checkAttackMpCost would ALL pass. Probes the EXACT three calls, in the
+    // EXACT order, resolveAttack's own preamble makes -- not a second copy of
+    // that eligibility logic, so it cannot silently drift from resolveAttack:
+    // a future reordering/extension of resolveAttack's preamble is a
+    // same-file, same-review-pass change to this probe too. Runs them on a
+    // throwaway COPY of model_.state (prepareAttackFormation charges MP and
+    // flips formation when a melee attacker auto-reforms -- a probe must
+    // never commit that side effect to the real battle before the human has
+    // even answered the modal). Read-only from the caller's own point of
+    // view: model_.state itself is never touched.
+    bool attackWouldExecute(int attackerIdx, int targetHexId) const;
+
     // Wave 5 Task M: the SAME trigger the screen must ask a human about
     // (rules::stackChoiceRequired) resolved to a concrete answer -- kNone
     // when no modal applies (the overwhelming common case, every
-    // pre-existing attack), the AI's own pinned constant when the attacker's
-    // side is AI-controlled (model_.aiControlled, no modal), or nullopt when
-    // a HUMAN attacker needs to answer first (this call stashes
-    // pendingStackChoiceAttack_ and the caller must stop -- BattleScreen
-    // notices the pending state and opens the modal). Checked at the TOP of
-    // issueAttackOrderWithChoice's own dispatch -- i.e. BEFORE any
-    // move-and-attack repositioning -- matching the original's own
+    // pre-existing attack, OR -- Wave 6 Task A -- an attack that would be
+    // rejected on eligibility grounds before ever reaching the modal, see
+    // attackWouldExecute's own citation), the AI's own pinned constant when
+    // the attacker's side is AI-controlled (model_.aiControlled, no modal),
+    // or nullopt when a HUMAN attacker needs to answer first (this call
+    // stashes pendingStackChoiceAttack_ and the caller must stop --
+    // BattleScreen notices the pending state and opens the modal). Checked
+    // at the TOP of issueAttackOrderWithChoice's own dispatch -- i.e. BEFORE
+    // any move-and-attack repositioning -- matching the original's own
     // architecture: combat_DrlCanWeAttack (Arm B)/FUN_00490430 (Arm A) both
     // run as part of the LEGALITY check, upstream of any move-up command
-    // input_HandleAttackClick would otherwise insert.
+    // input_HandleAttackClick would otherwise insert. A kNone returned here
+    // because attackWouldExecute failed falls straight through to the
+    // ordinary finalizeAttack/resolveAttack call below, which independently
+    // re-derives and surfaces the SAME rejection reason/beepOnly -- the
+    // rejection presentation is byte-identical to any other illegal target,
+    // never a special case.
     std::optional<StackTargetChoice> resolveOrDeferStackChoice(int unitIdx, int toHexId);
 
     // The shared body of issueAttackOrder/resolvePendingStackChoiceAttack --

@@ -343,7 +343,12 @@ BattleModel makeStackedTestModel(int side = 0) {
 // "artillery" occupant (weaponId 505, Range>=2 -- the field Arm A's own
 // per-defender multiplier reads), index 2 is the "non-artillery" occupant
 // (weaponId 501, Range=0).
-BattleModel makeArtilleryStackTestModel() {
+//
+// `attackerFormation` (Wave 6 Task A, default 1 -- every pre-existing call
+// site stays deployed/byte-identical): 0 puts the attacker in the LIMBERED
+// state canAttackHex's own unlimber gate [RE FUN_00490430:50-54] rejects a
+// Range>1 attacker in, for the doomed-attack/no-modal regression test.
+BattleModel makeArtilleryStackTestModel(int attackerFormation = 1) {
     ScenarioSet set = makeBareMap();
 
     OrgRecord confedOrg;
@@ -377,10 +382,12 @@ BattleModel makeArtilleryStackTestModel() {
     attacker.men = 2000;
     attacker.u7 = 82;
     attacker.u8 = 85;
-    // formation=1 (deployed): canAttackHex's own unlimber gate rejects a
-    // Range>1 attacker in formation 0 that CAN change formation (kUnitTypeText's
-    // "Form Change"=1 for 9001) -- see canAttackHex's own citation.
-    attacker.formation = 1;
+    // formation=1 (deployed) by default: canAttackHex's own unlimber gate
+    // rejects a Range>1 attacker in formation 0 that CAN change formation
+    // (kUnitTypeText's "Form Change"=1 for 9001) -- see canAttackHex's own
+    // citation. `attackerFormation` (this function's own citation) lets a
+    // caller opt INTO that rejection instead.
+    attacker.formation = attackerFormation;
 
     // Both defenders share the SAME unitTypeId (9001) -- Arm A's own
     // multiplier gate reads ONLY the defender's WEAPON Range column, never
@@ -2896,4 +2903,72 @@ TEST_CASE("Wave 5 Task M: an AI-controlled Range>=2 attacker's artillery-on-2-st
         CHECK(infLoss > 0);
         CHECK(infLoss * 9 > artyLoss * 2);  // the discriminating bound -- see this test's own citation
     }
+}
+
+// --- Wave 6 Task A: the choice modal must not fire ahead of eligibility ---
+
+TEST_CASE("Wave 6 Task A: a LIMBERED (formation 0) Range>=2 attacker on a live 2-stack does NOT "
+          "open the \"fish in a barrel\" choice modal -- the unlimber gate rejects the attack "
+          "directly, same beep-only presentation as any other illegal target [RE "
+          "FUN_00490430:47-63 eligibility gates BEFORE its own :139-144 modal trigger] -- "
+          "pre-fix-fail (resolveOrDeferStackChoice used to run before any eligibility probe, so "
+          "the modal opened first and only THEN got rejected once the human answered)") {
+    Harness h(kArtilleryStackWeaponText);
+    BattleScreen s(makeArtilleryStackTestModel(/*attackerFormation=*/0));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    REQUIRE(s.devSelectHex(505));
+    CHECK_FALSE(s.stackChoiceModalOpen());
+
+    const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/7);
+    CHECK_FALSE(s.stackChoiceModalOpen());  // never offered -- the attack was already doomed
+    CHECK_FALSE(result.ok);
+    CHECK(result.reason == "This unit must be deployed before it can fire.");
+    // beepOnly rejection (canAttackHex's own unlimber-gate citation) skips
+    // the rejection modal entirely -- battle_screen.cpp's own Wave 5 Task U
+    // citation -- so this is hint+beep only, not a second modal type.
+    CHECK_FALSE(s.turnModalOpen());
+    CHECK(s.hud().messageText() == "This unit must be deployed before it can fire.");
+    CHECK_FALSE(s.model().state.units[0].fired);  // nothing committed
+}
+
+TEST_CASE("Wave 6 Task A guard: a DEPLOYED (formation 1) Range>=2 attacker on a live 2-stack "
+          "still opens the \"fish in a barrel\" modal -- the new eligibility probe must not "
+          "over-suppress a genuinely legal attack") {
+    Harness h(kArtilleryStackWeaponText);
+    BattleScreen s(makeArtilleryStackTestModel());  // default attackerFormation=1 (deployed)
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    REQUIRE(s.devSelectHex(505));
+    const AttackResult pending = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/7);
+    CHECK_FALSE(pending.ok);  // synthetic placeholder -- deferred to the modal, not a real rejection
+    CHECK(s.stackChoiceModalOpen());
+}
+
+TEST_CASE("Wave 6 Task A: a DEPLOYED Range>=2 attacker that cannot afford the attack's own "
+          "terrain MP cost does NOT open the choice modal either -- checkAttackMpCost runs in "
+          "the SAME pre-modal probe as the unlimber gate [RE FUN_00490430:55-57 MP gate, part of "
+          "the same :47-63-before-:139-144 ordering] -- pre-fix-fail") {
+    Harness h(kArtilleryStackWeaponText);
+    BattleModel m = makeArtilleryStackTestModel();  // formation=1 (deployed) -- no unlimber rejection
+    // kTerrFxText's own "Attack" column is 0 on every row (this shared
+    // fixture's own citation), so checkAttackMpCost's cost.total is always
+    // 0 here -- forcing it over budget needs a negative mp directly, the
+    // SAME boundary-poke technique combat_test.cpp's own checkAttackMpCost
+    // tests already use (e.g. `st.units[0].mp = 7` there).
+    m.state.units[0].mp = -1;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    REQUIRE(s.devSelectHex(505));
+    const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/7);
+
+    CHECK_FALSE(s.stackChoiceModalOpen());
+    CHECK_FALSE(result.ok);
+    CHECK(result.reason == "Sir, there is no chance of attacking that enemy at this range.");
+    CHECK(s.turnModalOpen());  // NOT beepOnly -- the ordinary out-of-range rejection modal
+    CHECK_FALSE(s.model().state.units[0].fired);
 }

@@ -339,7 +339,25 @@ std::optional<int> BattleScreenInput::selectApproachHex(int unitIdx, int targetH
     return best;
 }
 
+bool BattleScreenInput::attackWouldExecute(int attackerIdx, int targetHexId) const {
+    BattleState probe = model_.state;  // scratch copy -- battle_screen_input.h's own citation
+    if (!canAttackHex(probe, attackerIdx, targetHexId, unitTypes_, weapons_, model_.set.map).ok) return false;
+    if (!prepareAttackFormation(probe, attackerIdx, unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_,
+                                transFx_).ok)
+        return false;
+    return checkAttackMpCost(probe, attackerIdx, targetHexId, unitTypes_, model_.set.map, tileInfo_, terrFx_,
+                             transFx_).ok;
+}
+
 std::optional<StackTargetChoice> BattleScreenInput::resolveOrDeferStackChoice(int unitIdx, int toHexId) {
+    // Wave 6 Task A: the modal may only be offered for an attack that will
+    // actually EXECUTE -- see attackWouldExecute's own citation. A doomed
+    // attack (e.g. a limbered artillery piece, unlimber-gate-rejected) skips
+    // straight to kNone below, same as "no modal applies at all" -- the
+    // caller's own finalizeAttack/resolveAttack call re-derives and surfaces
+    // the real rejection.
+    if (!attackWouldExecute(unitIdx, toHexId)) return StackTargetChoice::kNone;
+
     const StackChoiceModal which = stackChoiceRequired(model_.state, unitIdx, toHexId, unitTypes_, weapons_);
     if (which == StackChoiceModal::kNone) return StackTargetChoice::kNone;
 
