@@ -95,15 +95,23 @@ void BattleScreenInput::recomputeMoveRange() {
         // DIVERGENCE note.
         std::unordered_set<int> atk;
         const BattleUnit& sel = model_.state.units[size_t(selIdx)];
-        // KNOWN EDGE (Stage 6 pass 4, prepareAttackFormation): the attack-time
-        // auto-formation-change charges MP, so a non-cavalry melee unit that has
-        // moved down below the reform cost technically can't attack from here --
-        // resolveAttack rejects it with the "no chance" reason. The shading does
-        // NOT model that MP interaction (canAttackHex has no terrain-table access
-        // to price the reform), so such a unit still un-shades as attackable; the
-        // attack itself then rejects correctly. Left as-is per the pass-4 scope
-        // (the mispaint is the rare moved-almost-out-of-MP case, not the norm).
-        if (!sel.fired && sel.supply > 0) {  // canAttackHex's own whole-set gates
+        // Wave 6 Task C (attack-eligibility centralization): the shading now
+        // composes the EXACT SAME predicate the click lane's resolveAttack
+        // preamble does -- rules::attackEligibilityFrom, which chains
+        // canAttackHex's whole-set gates + the unlimber gate + withinWeaponReach
+        // + the reform-to-line MP-cost preview + the terrain Attack-MP-cost
+        // preview, all in the live path's own order (combat.h's own citation
+        // has the full composition). PRIOR STATE (closed by this task): this
+        // loop used to probe reach alone (withinWeaponReach over moveRange_),
+        // so a unit that had moved down below its own reform/attack MP cost
+        // still un-shaded a target the click then rejected -- the owner's
+        // screenshot report. Every candidate firing hex now gets the FULL
+        // eligibility check, not just a reach test, so "un-hatched" and
+        // "the click on it succeeds" are the same predicate, not two.
+        if (!sel.fired && sel.supply > 0) {  // canAttackHex's own whole-set gates -- re-checked per-hex
+                                              // inside attackEligibilityFrom too; kept here only as an
+                                              // outer early-exit so a fired/out-of-supply unit never
+                                              // enters the per-enemy loop below at all.
             const int selRange = weaponIntCol(sel, weapons_, "Range", 0);
             // Move-and-attack applies ONLY to Range<=1 units (Stage 7 Task 9
             // Wave 2, owner bug #6, combat.h/withinWeaponReach's own citation):
@@ -124,17 +132,25 @@ void BattleScreenInput::recomputeMoveRange() {
                 bool reachable = false;
                 if (canMoveAndAttack) {
                     // Origin ∈ moveRange_ always (seeded above), so one loop
-                    // covers "fire from the current hex OR after a move".
+                    // covers "fire from the current hex OR after a move". `cost`
+                    // is the move-flood's own cumulative MP spent reaching `h`
+                    // (movement.h's floodFillMoveRange) -- `sel.mp - cost` is
+                    // exactly the MP left to pay the reform/attack combo from
+                    // there, the SAME "mpRemainingAtFrom" attackEligibilityFrom
+                    // asks for.
                     for (const auto& [h, cost] : *moveRange_) {
-                        (void)cost;
-                        if (withinWeaponReach(h, u.hexId, selRange)) {
+                        if (attackEligibilityFrom(model_.state, selIdx, h, sel.mp - cost, u.hexId, unitTypes_,
+                                                  weapons_, model_.set.map, tileInfo_, terrFx_, transFx_)
+                                .ok) {
                             reachable = true;
                             break;
                         }
                     }
                 } else {
                     // Long-range: current position only, no move-up.
-                    reachable = withinWeaponReach(sel.hexId, u.hexId, selRange);
+                    reachable = attackEligibilityFrom(model_.state, selIdx, sel.hexId, sel.mp, u.hexId, unitTypes_,
+                                                       weapons_, model_.set.map, tileInfo_, terrFx_, transFx_)
+                                    .ok;
                 }
                 if (reachable) atk.insert(u.hexId);
             }
@@ -340,13 +356,21 @@ std::optional<int> BattleScreenInput::selectApproachHex(int unitIdx, int targetH
 }
 
 bool BattleScreenInput::attackWouldExecute(int attackerIdx, int targetHexId) const {
-    BattleState probe = model_.state;  // scratch copy -- battle_screen_input.h's own citation
-    if (!canAttackHex(probe, attackerIdx, targetHexId, unitTypes_, weapons_, model_.set.map).ok) return false;
-    if (!prepareAttackFormation(probe, attackerIdx, unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_,
-                                transFx_).ok)
-        return false;
-    return checkAttackMpCost(probe, attackerIdx, targetHexId, unitTypes_, model_.set.map, tileInfo_, terrFx_,
-                             transFx_).ok;
+    // Wave 6 Task C: now a thin caller of the SAME attackEligibilityFrom
+    // predicate the shading overlay uses (recomputeMoveRange's own citation),
+    // probed at the attacker's CURRENT hex/MP -- battle_screen_input.h's own
+    // citation on why this stays current-hex-only (move-and-attack is a
+    // caller-level decision, upstream of this probe). attackEligibilityFrom
+    // is READ-ONLY (composes computeAttackFormationPreview/
+    // computeAttackMpCostPreview, neither of which mutates), so the scratch
+    // BattleState copy this function used to need (to keep
+    // prepareAttackFormation's real reform-MP mutation from leaking into
+    // model_.state before a human answers the stack-choice modal) is gone --
+    // there is no mutation left to protect against.
+    const BattleUnit& atk = model_.state.units[size_t(attackerIdx)];
+    return attackEligibilityFrom(model_.state, attackerIdx, atk.hexId, atk.mp, targetHexId, unitTypes_, weapons_,
+                                 model_.set.map, tileInfo_, terrFx_, transFx_)
+        .ok;
 }
 
 std::optional<StackTargetChoice> BattleScreenInput::resolveOrDeferStackChoice(int unitIdx, int toHexId) {

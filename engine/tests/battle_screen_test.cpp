@@ -1031,6 +1031,14 @@ TEST_CASE("Stage 7 Task 9 Wave 2 (owner bug #6): a long-range (Range>1) unit's a
     confedA.orgNodeId = confedOrg.id;
     confedA.weaponId = 505;  // Range=5, long-range/artillery
     confedA.men = 100;
+    // Deployed (formation 1): this test is about the Range CAP, not the
+    // unlimber gate (Wave 6 Task C fix round -- attackEligibilityFrom now
+    // reproduces canAttackHex's own unlimber gate for the SHADING overlay
+    // too, not just the click lane, so a LIMBERED Range>1 attacker left at
+    // the roster's default formation 0 would shade EVERY enemy here
+    // regardless of Range; see the dedicated unlimber-shading test just
+    // below this one for that case).
+    confedA.formation = 1;
 
     auto unionAt = [&](int id, int hexId) {
         UnitRecord u;
@@ -1066,6 +1074,253 @@ TEST_CASE("Stage 7 Task 9 Wave 2 (owner bug #6): a long-range (Range>1) unit's a
     REQUIRE(atk != nullptr);
     CHECK(atk->count(509) == 1);  // G: within Range=5 from the CURRENT hex -> UNSHADED
     CHECK(atk->count(513) == 0);  // H: beyond Range=5 -- move-and-attack must NOT rescue this
+}
+
+TEST_CASE("Wave 6 Task C [RE FUN_00490430:50-54, Wave 5 Task U]: a LIMBERED (formation 0) Range>1 "
+          "attacker shades EVERY enemy, including one genuinely within its weapon Range -- the "
+          "unlimber gate now governs the shading overlay, not just the click lane -- pre-fix-fail "
+          "(the shading loop used to skip canAttackHex's unlimber check entirely)",
+          "[battle_screen]") {
+    // SAME fixture shape as the Range-cap test just above, but Confed A is
+    // left at its roster default formation (0, limbered) -- kUnitTypeText's
+    // "Form Change"=1 means it CAN deploy, so canAttackHex's own unlimber
+    // gate (combat.cpp) refuses it "This unit must be deployed before it can
+    // fire" regardless of range. Before this task, the shading overlay never
+    // ran that gate at all (it only probed withinWeaponReach), so G (well
+    // within Range=5) rendered UNSHADED even though a real click on it was
+    // always going to be refused -- exactly the shading/click-lane
+    // disagreement this task closes.
+    ScenarioSet set = makeBareMap();
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord confedA;
+    confedA.id = 1;
+    confedA.side = 0;
+    confedA.hexId = 505;
+    confedA.arrivalTurn = 0;
+    confedA.movePoints = 20;
+    confedA.unitTypeId = 9001;
+    confedA.orgNodeId = confedOrg.id;
+    confedA.weaponId = 505;  // Range=5, long-range/artillery
+    confedA.men = 100;
+    // confedA.formation left at its default 0 -- limbered.
+
+    UnitRecord enemyG;
+    enemyG.id = 2;
+    enemyG.side = 1;
+    enemyG.hexId = 509;  // distance 4 -- within Range=5
+    enemyG.arrivalTurn = 0;
+    enemyG.movePoints = 5;
+    enemyG.unitTypeId = 9001;
+    enemyG.orgNodeId = unionOrg.id;
+    enemyG.weaponId = 501;
+    enemyG.men = 100;
+
+    set.roster = resolveTestRoster({confedA, enemyG}, {confedOrg, unionOrg});
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
+    m.playerSide = 0;
+
+    Harness h;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal
+
+    s.modelForTest().state.units[0].supply = 8;
+    REQUIRE(s.devSelectHex(505));
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.model().state.units[0].formation == 0);  // fixture precondition: limbered
+
+    const std::unordered_set<int>* atk = s.devAttackRangePtr();
+    REQUIRE(atk != nullptr);
+    CHECK(atk->count(509) == 0);  // G: within Range, but limbered -- SHADED (matches the click's own refusal)
+
+    // Matching click lane: a real attack click on G is refused the SAME way.
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 9);
+    CHECK_FALSE(r.ok);
+    CHECK(s.model().state.units[1].men == 100);  // untouched
+}
+
+// ---------------------------------------------------------------------------
+// Wave 6 Task C -- the [INV] centerpiece: a grid-of-fixtures consistency
+// check between the shading overlay (devAttackRangePtr) and the click lane
+// (devIssueAttack), driven through the REAL production APIs (BattleScreen,
+// same as every test above -- not a second, hand-rolled copy of
+// attackEligibilityFrom's own logic). Own real-corpus-shaped TERRFX (Move=1,
+// Form=3, Attack=2, both formations, class 4 -- deliberately DIFFERENT
+// magnitudes than the shared kTerrFxText's Attack=0 so the Attack-MP gate is
+// never inert here) so both the reform cost AND the terrain Attack cost
+// genuinely bind across the MP grid below, exercising every rung of the
+// combined move+reform+attack budget, not just the reform term the
+// pre-existing move-and-attack tests already cover.
+// ---------------------------------------------------------------------------
+namespace {
+const std::string kEligibilityUnitTypeText =
+    "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\r\n"
+    "9001\t1\t4\t1\t0\tInfantry\t1\r\n";
+const std::string kEligibilityWeaponText =
+    "ID\tFull Supply\tSupply Cost\tRange\r\n501\t8\t5\t0\r\n505\t8\t5\t5\r\n";
+const std::string kEligibilityTerrFxText =
+    " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
+    "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
+    "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n"
+    "1\tGrass\t4\t0\tTest\t0\t1\t3\t2\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t4\t1\tTest\t0\t1\t3\t2\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
+
+struct EligibilityHarness {
+    TempDir dir{"eligibility_grid"};
+    AppContext ctx{};
+
+    EligibilityHarness() {
+        fs::create_directories(dir / "PICS");
+        fs::create_directories(dir / "SPREAD");
+        for (const char* name : {"MAINSCRN.LBM", "NMAINSCR.LBM", "HEX1.LBM", "NHEX1.LBM",
+                                  "SOUTH1.LBM", "SOUTH2.LBM", "SOUTH3.LBM", "SOUTH4.LBM",
+                                  "NORTH1.LBM", "NORTH2.LBM", "NORTH3.LBM", "NORTH4.LBM",
+                                  "MAPBITS.LBM", "NMAPBITS.LBM", "MODIFIER.LBM", "NMODIFIR.LBM"})
+            writeMinimalLbm(dir / "PICS" / name, 70, 60, /*fillIndex=*/5);
+        writeTextFile(dir / "SPREAD" / "TILEINFO.TXT", kTileInfoText);
+        writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", kEligibilityUnitTypeText);
+        writeTextFile(dir / "SPREAD" / "WEAPON.TXT", kEligibilityWeaponText);
+        writeTextFile(dir / "SPREAD" / "TERRFX.TXT", kEligibilityTerrFxText);
+        writeTextFile(dir / "SPREAD" / "TRANSFX.TXT", kTransFxText);
+        writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);
+        writeTextFile(dir / "SPREAD" / "SOUNDFX.TXT", kSoundFxText);
+        writeTextFile(dir / "SPREAD" / "VIDEO.TXT", kVideoText);
+        ctx.paths = GameDataPaths{dir.path()};
+    }
+};
+
+// One attacker (side 0, hex 505) + one enemy (side 1, hex `enemyHex`) --
+// `weaponId` selects melee (501, Range0) or ranged (505, Range5); `formation`/
+// `mp` are the attacker's own starting fields (kEligibilityUnitTypeText's
+// class 4/"Form Change"=1 unit type, reused by resolveTestRoster's own
+// kUnitTypeText-keyed helper -- NOT applicable here, this fixture builds its
+// own roster directly against kEligibilityUnitTypeText/kEligibilityWeaponText
+// instead).
+BattleModel makeEligibilityModel(int weaponId, int formation, int mp, int enemyHex) {
+    ScenarioSet set = makeBareMap();
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord attacker;
+    attacker.id = 1;
+    attacker.side = 0;
+    attacker.hexId = 505;
+    attacker.arrivalTurn = 0;
+    attacker.movePoints = mp;
+    attacker.unitTypeId = 9001;
+    attacker.orgNodeId = confedOrg.id;
+    attacker.weaponId = weaponId;
+    attacker.men = 100;
+    attacker.formation = formation;
+
+    UnitRecord enemy;
+    enemy.id = 2;
+    enemy.side = 1;
+    enemy.hexId = enemyHex;
+    enemy.arrivalTurn = 0;
+    enemy.movePoints = 5;
+    enemy.unitTypeId = 9001;
+    enemy.orgNodeId = unionOrg.id;
+    enemy.weaponId = 501;
+    enemy.men = 100;
+
+    const SpreadTable unitTypes = parseSpreadTable(
+        reinterpret_cast<const uint8_t*>(kEligibilityUnitTypeText.data()), kEligibilityUnitTypeText.size(),
+        "UNITTYPE.TXT");
+    const SpreadTable weapons = parseSpreadTable(
+        reinterpret_cast<const uint8_t*>(kEligibilityWeaponText.data()), kEligibilityWeaponText.size(),
+        "WEAPON.TXT");
+    set.roster = resolveRoster({attacker, enemy}, {}, {confedOrg, unionOrg}, unitTypes, weapons);
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
+    m.playerSide = 0;
+    return m;
+}
+}  // namespace
+
+TEST_CASE("Wave 6 Task C [INV]: attackable shading and the click lane AGREE, over a grid of "
+          "melee/ranged x formation x MP x distance fixtures -- an enemy is UNSHADED if and only "
+          "if the SAME click actually succeeds, driven through the real BattleScreen APIs "
+          "(devAttackRangePtr / devIssueAttack), not a second copy of attackEligibilityFrom's own "
+          "logic",
+          "[battle_screen]") {
+    // weaponId 501 (melee, Range 0): move-and-attack applies. Distance 1
+    // (hex 506, adjacent -- no move needed) and distance 2 (hex 507 -- one
+    // hex-hop via 506 needed). weaponId 505 (ranged, Range 5): no move-and-
+    // attack; distance 3 (hex 508, within Range) and distance 8 (hex 513,
+    // beyond Range -- always refused regardless of MP/formation, a fixed
+    // control point in the grid).
+    struct Axis {
+        int weaponId;
+        int enemyHex;
+    };
+    const std::vector<Axis> axes = {
+        {501, 506}, {501, 507},  // melee: adjacent, move-required
+        {505, 508}, {505, 513},  // ranged: in range, out of range
+    };
+    const std::vector<int> formations = {0, 1};
+    const std::vector<int> mpLevels = {0, 1, 2, 3, 4, 5, 6, 7};
+
+    int sawUnshadedSuccess = 0;
+    int sawShadedFailure = 0;
+
+    for (const Axis& axis : axes) {
+        for (const int formation : formations) {
+            for (const int mp : mpLevels) {
+                CAPTURE(axis.weaponId);
+                CAPTURE(axis.enemyHex);
+                CAPTURE(formation);
+                CAPTURE(mp);
+
+                EligibilityHarness h;
+                BattleScreen s(makeEligibilityModel(axis.weaponId, formation, mp, axis.enemyHex));
+                s.enter(h.ctx);
+                s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
+                s.modelForTest().state.units[0].supply = 8;        // canAttackHex's supply gate
+                REQUIRE(s.devSelectHex(505));
+                REQUIRE(*s.model().selectedUnit == 0);
+
+                const std::unordered_set<int>* atk = s.devAttackRangePtr();
+                REQUIRE(atk != nullptr);
+                const bool unshaded = atk->count(axis.enemyHex) == 1;
+
+                const AttackResult r =
+                    s.devIssueAttack(h.ctx, axis.enemyHex / 100, axis.enemyHex % 100);
+
+                // [INV] the centerpiece property: un-hatched (shading says
+                // attackable) if and only if the real click succeeds.
+                CHECK(unshaded == r.ok);
+
+                if (unshaded && r.ok) ++sawUnshadedSuccess;
+                if (!unshaded && !r.ok) ++sawShadedFailure;
+            }
+        }
+    }
+
+    // Sanity floor: the grid must exercise BOTH sides of the invariant, or
+    // it would trivially pass by every case landing on the same side (e.g.
+    // a fixture bug that refuses everything).
+    CHECK(sawUnshadedSuccess > 0);
+    CHECK(sawShadedFailure > 0);
 }
 
 // Shared fixture for the move-and-attack (pass 5 item 2) cases: Confed A at 505
@@ -1127,6 +1382,14 @@ TEST_CASE("Stage 6 pass 5 item 2: attack-clicking a DISTANT reachable enemy move
     REQUIRE(s.model().state.units[0].hexId == 505);
     REQUIRE(s.model().state.units[1].men == 100);
 
+    // Wave 6 Task C pinned case: move-required, and the full move+reform+
+    // attack combo IS affordable here (5 MP: Move=1 to 506, Form=3 to
+    // reform, Attack=0 per kTerrFxText) -- E must render UNSHADED, matching
+    // the click that's about to succeed below.
+    const std::unordered_set<int>* atkBefore = s.devAttackRangePtr();
+    REQUIRE(atkBefore != nullptr);
+    CHECK(atkBefore->count(507) == 1);  // E: move-and-attack fully affordable -- UNSHADED
+
     // Left-click enemy E's distant hex (507 = col 5, row 7).
     const ScreenXY sxy = hexToScreen(*s.camera(), 5, 7);
     s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
@@ -1155,6 +1418,17 @@ TEST_CASE("Stage 6 pass 5 item 2: a move-and-attack whose reform is UNAFFORDABLE
     s.modelForTest().state.units[0].dugIn = true;  // entrenched, so the rollback must restore dug-in
     REQUIRE(s.devSelectHex(505));
     REQUIRE(*s.model().selectedUnit == 0);
+
+    // Wave 6 Task C -- the owner's own screenshot case: move-required, the
+    // MOVE itself is affordable (Move=1 to reach 506), but the combined
+    // reform+attack from there is NOT (Form=3 alone already exceeds the 1 MP
+    // left after the move) -- E must render SHADED, matching the click's own
+    // upcoming refusal below. Pre-fix, the shading loop only probed
+    // withinWeaponReach over the move-flood and un-shaded E regardless of
+    // this MP shortfall.
+    const std::unordered_set<int>* atkBefore = s.devAttackRangePtr();
+    REQUIRE(atkBefore != nullptr);
+    CHECK(atkBefore->count(507) == 0);  // E: move-OK, reform/attack-not -- SHADED
 
     const ScreenXY sxy = hexToScreen(*s.camera(), 5, 7);
     s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));

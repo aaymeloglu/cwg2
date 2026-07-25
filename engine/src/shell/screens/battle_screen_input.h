@@ -330,17 +330,23 @@ private:
     // FUN_00490430:47-63 -- busy/unlimber/MP/range/supply eligibility runs
     // BEFORE its own :139-144 modal trigger]: whether resolveAttack (this
     // header's own function, immediately below) would actually EXECUTE this
-    // attack, i.e. whether canAttackHex/prepareAttackFormation/
-    // checkAttackMpCost would ALL pass. Probes the EXACT three calls, in the
-    // EXACT order, resolveAttack's own preamble makes -- not a second copy of
-    // that eligibility logic, so it cannot silently drift from resolveAttack:
-    // a future reordering/extension of resolveAttack's preamble is a
-    // same-file, same-review-pass change to this probe too. Runs them on a
-    // throwaway COPY of model_.state (prepareAttackFormation charges MP and
-    // flips formation when a melee attacker auto-reforms -- a probe must
-    // never commit that side effect to the real battle before the human has
-    // even answered the modal). Read-only from the caller's own point of
-    // view: model_.state itself is never touched.
+    // attack from the attacker's CURRENT hex/MP. Wave 6 Task C (attack-
+    // eligibility centralization): now a thin caller of
+    // rules::attackEligibilityFrom (combat.h) -- the SAME predicate
+    // recomputeMoveRange's own shading overlay probes per candidate firing
+    // hex, here queried at the attacker's live hexId/mp. attackEligibilityFrom
+    // composes the EXACT SAME three-gate sequence (canAttackHex's whole-set
+    // gates + unlimber gate + withinWeaponReach, then
+    // computeAttackFormationPreview/computeAttackMpCostPreview) resolveAttack's
+    // own preamble runs, in the same order -- one shared implementation, not a
+    // second copy that could drift. It is READ-ONLY (touches no BattleUnit
+    // field, unlike the old canAttackHex/prepareAttackFormation/
+    // checkAttackMpCost trio this function used to call directly, where
+    // prepareAttackFormation charges MP and flips formation on a real
+    // BattleState& -- this probe used to run that trio on a throwaway COPY of
+    // model_.state for exactly that reason). No copy is needed anymore:
+    // model_.state itself is never touched, by construction, not by
+    // discipline.
     //
     // DELIBERATE ARM-B DIVERGENCE (spec-review catch, Wave 6 Task A fix
     // round; re/notes/combat.md's own "Wave 6 Task A" section has the full
