@@ -328,9 +328,7 @@ private:
     // 2-stack got the "fish in a barrel" choice modal, and only THEN, after
     // the human answered, was the attack rejected by the unlimber gate) [RE
     // FUN_00490430:47-63 -- busy/unlimber/MP/range/supply eligibility runs
-    // BEFORE its own :139-144 modal trigger; the melee/Specialist arm's own
-    // trigger sits inside combat_DrlCanWeAttack (00491260) the SAME way,
-    // after that function's own early gates]: whether resolveAttack (this
+    // BEFORE its own :139-144 modal trigger]: whether resolveAttack (this
     // header's own function, immediately below) would actually EXECUTE this
     // attack, i.e. whether canAttackHex/prepareAttackFormation/
     // checkAttackMpCost would ALL pass. Probes the EXACT three calls, in the
@@ -343,6 +341,21 @@ private:
     // never commit that side effect to the real battle before the human has
     // even answered the modal). Read-only from the caller's own point of
     // view: model_.state itself is never touched.
+    //
+    // DELIBERATE ARM-B DIVERGENCE (spec-review catch, Wave 6 Task A fix
+    // round; re/notes/combat.md's own "Wave 6 Task A" section has the full
+    // writeup): Arm A's own source (FUN_00490430) is genuinely gate-order-
+    // faithful -- this probe just reproduces its early-return-before-modal
+    // shape. Arm B's source (combat_DrlCanWeAttack, 00491260:78-98) is NOT:
+    // its own Specialist-picker trigger at :91-98 fires UNCONDITIONALLY on
+    // class==3 && occupancy==2 -- only the "busy"/"no move-path" cases
+    // early-return before it, while an MP-shortfall or move-up-reachability
+    // failure still shows the picker and rejects AFTER the human answers.
+    // This function suppresses the modal uniformly for BOTH arms anyway,
+    // on the owner's own stated principle ("clearly I shouldn't [see the
+    // modal] since no attack is possible") -- a documented port-side
+    // improvement over 00491260's own control flow, not a fidelity claim
+    // about it. Do not "fix" this back into decomp-symmetry with 00491260.
     bool attackWouldExecute(int attackerIdx, int targetHexId) const;
 
     // Wave 5 Task M: the SAME trigger the screen must ask a human about

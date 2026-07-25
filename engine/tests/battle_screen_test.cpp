@@ -75,11 +75,16 @@ const std::string kTileInfoText =
 // Stack 2) is a THIRD row added the same round, used only by the "legal
 // 2-unit stack" move test below, which needs a partner Stack value that
 // differs from a land arm's 1 (1 vs 2 -- the one pairing the gate allows).
+// 9004 (Specialist, class 3, Wave 6 Task A fix round): used only by the
+// Arm-B deliberate-divergence regression test below (stackChoiceRequired's
+// own class==3 gate) -- otherwise identical shape to 9001 so it needs no
+// special-casing anywhere else.
 const std::string kUnitTypeText =
     "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\r\n"
     "9001\t1\t4\t1\t0\tInfantry\t1\r\n"
     "9002\t1\t1\t1\t0\tCavalry\t1\r\n"
-    "9003\t1\t7\t2\t0\tArtillery\t1\r\n";
+    "9003\t1\t7\t2\t0\tArtillery\t1\r\n"
+    "9004\t1\t3\t1\t0\tSpecialist\t1\r\n";
 
 // WEAPON.TXT (Stage 6 Task 8.5): one data row (id 501, "Full Supply"=8,
 // "Supply Cost"=5 -- Boone's Sharpshooters' own real corpus values,
@@ -117,7 +122,12 @@ const std::string kArtilleryStackWeaponText =
 // cover BOTH kUnitTypeText classes (4 and 1) x both formations, move cost 1
 // (a uniform, easy-to-assert cost), Form cost 3 (Task 8.5's formation-
 // toggle button/hotkey tests), Dig In?/Rest both 1 (Task 8.5's dig-in/rest
-// button/hotkey tests -- legal everywhere in this fixture).
+// button/hotkey tests -- legal everywhere in this fixture). Class 3 rows
+// (Wave 6 Task A fix round) are byte-identical to class 4's own -- added
+// only so a class-3 (Specialist) attacker's checkAttackMpCost lookup
+// RESOLVES (an unresolved lookup allows the attack unconditionally,
+// combat.cpp's own citation, defeating the Arm-B MP-failure regression
+// test below).
 const std::string kTerrFxText =
     " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
     "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
@@ -125,7 +135,9 @@ const std::string kTerrFxText =
     "1\tGrass\t4\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
     "1\tGrass\t4\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
     "1\tGrass\t1\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
-    "1\tGrass\t1\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
+    "1\tGrass\t1\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t3\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t3\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
 
 // TRANSFX.TXT (spec-review fix round): the real bitmask->TERRFX-id join
 // BattleScreen::enter() now also loads unconditionally -- bit 1 -> id 1
@@ -421,6 +433,73 @@ BattleModel makeArtilleryStackTestModel(int attackerFormation = 1) {
     // (no .raw blob) never populates -- defaults to 0, which canAttackHex's
     // own supply gate rejects outright. Set directly on the built state,
     // same workaround combat_test.cpp's own fixtures use.
+    for (BattleUnit& u : m.state.units) u.supply = 8;
+    return m;
+}
+
+// Wave 6 Task A fix round: a class-3 (Specialist) attacker ADJACENT to a
+// live 2-stack, for the Arm-B deliberate-divergence regression test below
+// (stackChoiceRequired's own class==3 gate needs occupancy==2 -- Arm A's
+// own makeArtilleryStackTestModel fixture is Range>=2/kUnitTypeText's
+// class 4, wrong shape for this). unitTypeId 9004 (Specialist, class 3,
+// this file's own kUnitTypeText citation), weaponId 501 (melee, Range=0 in
+// kWeaponText -- withinWeaponReach treats Range<=1 identically, exact
+// adjacency required, same as the real corpus's own Range=1 Specialist
+// weapon). Attacker at hex 505, defenders at hex 506 (col5,row6 --
+// hexNeighbors(5,5)'s own entry, the SAME adjacent pairing the Task 10
+// Commit D legal-attack test above uses). formation=1 (deployed): no
+// reform needed, isolating whatever gate a caller wants to test.
+BattleModel makeSpecialistStackTestModel() {
+    ScenarioSet set = makeBareMap();
+
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.name = "Test Confederate Corps";
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.name = "Test Union Corps";
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord attacker;
+    attacker.id = 1;
+    attacker.side = 0;
+    attacker.hexId = 505;
+    attacker.arrivalTurn = 0;
+    attacker.movePoints = 5;
+    attacker.unitTypeId = 9004;
+    attacker.orgNodeId = confedOrg.id;
+    attacker.weaponId = 501;
+    attacker.origMen = 100;
+    attacker.men = 100;
+    attacker.u7 = 82;
+    attacker.u8 = 85;
+    attacker.formation = 1;
+
+    UnitRecord defenderA;
+    defenderA.id = 2;
+    defenderA.side = 1;
+    defenderA.hexId = 506;
+    defenderA.arrivalTurn = 0;
+    defenderA.movePoints = 5;
+    defenderA.unitTypeId = 9001;
+    defenderA.orgNodeId = unionOrg.id;
+    defenderA.weaponId = 501;
+    defenderA.origMen = 100;
+    defenderA.men = 100;
+    defenderA.u7 = 82;
+    defenderA.u8 = 85;
+
+    UnitRecord defenderB = defenderA;
+    defenderB.id = 3;
+
+    set.roster = resolveTestRoster({attacker, defenderA, defenderB}, {confedOrg, unionOrg});
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
     for (BattleUnit& u : m.state.units) u.supply = 8;
     return m;
 }
@@ -2967,6 +3046,32 @@ TEST_CASE("Wave 6 Task A: a DEPLOYED Range>=2 attacker that cannot afford the at
     const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/7);
 
     CHECK_FALSE(s.stackChoiceModalOpen());
+    CHECK_FALSE(result.ok);
+    CHECK(result.reason == "Sir, there is no chance of attacking that enemy at this range.");
+    CHECK(s.turnModalOpen());  // NOT beepOnly -- the ordinary out-of-range rejection modal
+    CHECK_FALSE(s.model().state.units[0].fired);
+}
+
+TEST_CASE("Wave 6 Task A fix round: a class-3 (Specialist) attacker on a live 2-stack whose "
+          "attack fails on MP (not busy/no-path) does NOT open the Specialist picker either -- "
+          "a DELIBERATE port divergence from combat_DrlCanWeAttack's own unconditional trigger "
+          "[RE 00491260:78-98 -- the picker fires regardless of the function's own MP/reachability "
+          "result, rejecting only AFTER the human answers; re/notes/combat.md's own 'Wave 6 Task "
+          "A' section has the full writeup] -- pre-fix-fail (mutation: dropping "
+          "attackWouldExecute's gate from resolveOrDeferStackChoice reopens the modal here)") {
+    Harness h;
+    BattleModel m = makeSpecialistStackTestModel();  // formation=1 (deployed) -- no reform, isolates MP
+    // Same boundary-poke technique the Arm A MP-failure test above uses
+    // (kTerrFxText's own class-3 rows, just added, still carry Attack=0).
+    m.state.units[0].mp = -1;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    REQUIRE(s.devSelectHex(505));
+    const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/6);  // hex 506 -- adjacent
+
+    CHECK_FALSE(s.stackChoiceModalOpen());  // suppressed -- the owner's no-modal-for-doomed principle
     CHECK_FALSE(result.ok);
     CHECK(result.reason == "Sir, there is no chance of attacking that enemy at this range.");
     CHECK(s.turnModalOpen());  // NOT beepOnly -- the ordinary out-of-range rejection modal

@@ -3660,3 +3660,51 @@ that function's own inline citation for the exact port-side gate; tested
 in `combat_test.cpp`'s "Arm A stack-target-choice split" case (hand-computed
 exact values, mutation teeth on both the 1.25/0.25 swap and a Both-Units-
 vs-Just-Artillery inversion).
+
+## Wave 6 Task A (2026-07-25) — the choice modal must not fire ahead of
+## eligibility; Arm A is decomp-faithful, Arm B is a DELIBERATE divergence
+
+Owner repro: a LIMBERED artillery piece attacking a live 2-stack got the
+Arm A "fish in a barrel" modal, and only THEN, after the human answered, was
+the attack rejected by the unlimber gate (Wave 5 Task U) — a doomed attack
+still showed the choice. Port bug: `resolveOrDeferStackChoice`
+(`battle_screen_input.cpp`) called `stackChoiceRequired` with no eligibility
+check at all. Fixed via `BattleScreenInput::attackWouldExecute`: probes
+`canAttackHex`/`prepareAttackFormation`/`checkAttackMpCost` — the exact three
+calls `resolveAttack` itself makes, in the exact same order — on a throwaway
+copy of the battle state, and only offers the modal when all three pass.
+
+**Arm A (`FUN_00490430`) — decomp-faithful.** The function's own gate order
+is busy/unlimber/MP/range/supply (`:47-63`) → an early `return` on any
+failure (`:131-134`, `iVar1` set, no dialog) → the modal trigger only at
+`:139-144`. The ORIGINAL never shows Arm A's picker for a doomed Range>=2
+attack either — `attackWouldExecute`'s probe just makes the port match that.
+
+**Arm B (`combat_DrlCanWeAttack`, `00491260`) — DELIBERATE divergence,
+corrected after a spec-review catch on this task.** A direct decomp read of
+`00491260:78-98` (reviewer, this task) shows the Specialist modal trigger at
+`:91-98` fires UNCONDITIONALLY on `class==3 && occupancy==2` — only the
+"busy" and "no move-path" early rejections run before it. An MP-shortfall or
+move-up-reachability failure sets the function's own `iVar1` result but does
+NOT skip the modal: the picker still shows, and the attack rejects
+AFTERWARD, once the human has already answered. So the ORIGINAL genuinely
+does show a doomed Specialist picker in the MP-short/move-blocked cases —
+this port's `attackWouldExecute` probe is *more restrictive* there, not
+decomp-symmetric with Arm A.
+
+**Coordinator ruling (owner-principle, binding):** keep the uniform
+suppression for BOTH arms anyway. The owner's own stated principle behind
+this task ("clearly I shouldn't [see the modal] since no attack is
+possible") covers Arm B exactly as much as Arm A, even though Arm B's own
+source function doesn't structurally enforce it. This is a documented,
+deliberate port-side simplification/improvement, not a fidelity claim about
+`00491260`'s own control flow — flagged here so a future RE pass doesn't
+"fix" `attackWouldExecute` back into decomp-symmetry with `00491260` and
+reintroduce the doomed-picker UX the owner explicitly rejected.
+
+Regression test: `battle_screen_test.cpp`'s Wave 6 Task A section, "a
+class-3 Specialist attacker on a live 2-stack whose attack fails on MP
+(not busy/no-path) does NOT open the Specialist picker either -- deliberate
+port divergence from 00491260:78-98's own unconditional trigger" — mutation:
+removing `attackWouldExecute`'s gate from `resolveOrDeferStackChoice`
+reopens the modal, failing the test.
