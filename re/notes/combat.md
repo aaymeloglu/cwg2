@@ -2340,11 +2340,16 @@ Grepped all four wrapper bodies for `combat_DrlLeaderDeathCheck` (`00492e90`),
 `combat_DrlCheckAndReplaceLeader` (`004931f0`), and any literal reference to
 the leader-table offset pattern (`+0x6c`, the `leaderIdx` field every other
 DRL formula in this file reads) — **zero matches in any of the four wrapper
-bodies**, direct or via the `FUN_00496e00` defender-loop helper (whose own
-13 call sites are now ALL instruction-resolved to rule `0x1d` only, per the
-"Independent cross-check" section above — no leader-death rule number hides
-there either). This grep result stands (it's correct as far as it went) —
-what it missed is documented in the follow-up section below.
+bodies**, direct or via the `FUN_00496e00` defender-loop helper (whose
+**11 wrapper-side call sites** are instruction-resolved to rule `0x1d` only,
+per the CORRECTED "Independent cross-check" section above; NOTE the caveat
+from that correction — of the helper's 2 remaining corpus-wide sites, both
+in the dead `combat_DrlTakeEffectOfBeingShot` `00493a80:155-156`, one pushes
+`0x17` = `CR_DEFENDER_LEADER_DEATH_CHECK`, so a leader-death rule genuinely
+DOES route through this helper there — but only from dead code, so the
+no-live-wrapper-leader-death conclusion stands). This grep result stands
+(it's correct as far as it went) — what it missed is documented in the
+follow-up section below.
 
 ### `FUN_00498be0` — RESOLVED below (was: a SECOND morale-adjacent function, relationship to `FUN_00463df0`/`FUN_00463f20` NOT reconciled, OPEN, Task 9b)
 
@@ -3397,12 +3402,13 @@ interleaves the attacker's own CR 0x1c per round (before that round's own
 rout/retreat checks, as originally written), but `0048dee0` does not: its
 ONLY attacker CR-0x1c call (`0048dee0:193`) sits in the final
 post-resolution cleanup pass, strictly AFTER both the rout-check loop
-(:136-155) and the retreat-check loop (:156-185) have already resolved.**
+(:136-155) and the retreat-check loop (:159-185; :156-158 are its
+immediate prep statements) have already resolved.**
 This is harmless, not a live bug: both `combat_DrlRoutCheck` and
 `combat_DrlRetreatCheck` take `(defenderUnit, attackerUnit)` and read the
 stat8/stat7/stat9`<2` escape-hatch off `param_1` ONLY (`00463df0`'s own
 `combat_DrlBuildLeaderInfluenceBlock(param_1)`/stat reads;
-`00463f20:19-22`'s own three-stat compare) -- neither check ever reads the
+`00463f20:22-24`'s own three-stat compare) -- neither check ever reads the
 attacker's own `stat9`, so the attacker's CR-0x1c timing genuinely does not
 affect any live outcome in the original. One earlier CR-0x1d-via-loop-helper
 call in `0048aba0` (line 76) fires BEFORE that round's own casualties are
