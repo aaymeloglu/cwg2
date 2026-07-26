@@ -7,10 +7,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
-#include <cstdlib>
 #include <string>
 
 #include "combat_invariants.h"
+#include "corpus_util.h"
 #include "gamedata/aiprefs.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
@@ -30,6 +30,7 @@
 namespace fs = std::filesystem;
 using namespace cwg2;
 using cwg2::harness::assertStateInvariants;
+using cwg2::test::corpusDataRoot;
 using cwg2::test::dismissEnterModal;
 using cwg2::test::humanNoopHalf;
 using cwg2::test::runFullHalfSimulatingHuman;
@@ -1012,20 +1013,13 @@ TEST_CASE("Wave 8 Task S: the message-bar AI status hint shows str-664 'Opponent
 
 // --- Corpus: a real AI half on BULL1, both sides, without throwing ---------
 
-namespace {
-fs::path corpusDataRoot() {
-    if (const char* env = std::getenv("CWG2_DATA")) return fs::path(env);
-    return fs::path(CWG2_REPO_ROOT) / "iso" / "CWG2DATA";
-}
-}  // namespace
-
 TEST_CASE("corpus: an AI half runs on BULL1 for BOTH sides without throwing, state stays legal",
          "[corpus]") {
     const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
 
     AppContext ctx;
-    const GameDataPaths paths{root};
+    const GameDataPaths paths{root / "CWG2DATA"};
     ctx.paths = paths;
     BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
     m.playerSide = 0;

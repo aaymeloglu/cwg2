@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
-#include <cstdlib>
 #include <filesystem>
 #include <set>
 #include <sstream>
@@ -15,6 +14,7 @@
 #include "assets/file_bytes.h"
 #include "assets/ini.h"
 #include "assets/lbm.h"
+#include "corpus_util.h"
 #include "gamedata/campaign.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
@@ -26,13 +26,9 @@
 
 namespace fs = std::filesystem;
 using namespace cwg2;
+using cwg2::test::corpusDataRoot;
 
 namespace {
-
-fs::path dataRoot() {
-    if (const char* env = std::getenv("CWG2_DATA")) return fs::path(env);
-    return fs::path(CWG2_REPO_ROOT) / "iso";
-}
 
 std::vector<fs::path> collect(const fs::path& root, const std::string& wantExt) {
     std::vector<fs::path> out;
@@ -65,7 +61,7 @@ std::set<int> idColumn(const SpreadTable& t) {
 }  // namespace
 
 TEST_CASE("corpus: every NSC manifest parses and its targets exist", "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const auto files = collect(root, ".nsc");
     CHECK(files.size() == 213);
@@ -83,7 +79,7 @@ TEST_CASE("corpus: every NSC manifest parses and its targets exist", "[corpus]")
 }
 
 TEST_CASE("corpus: every SCF parses", "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const auto files = collect(root, ".scf");
     CHECK(files.size() == 213);
@@ -105,7 +101,7 @@ TEST_CASE("corpus: every SCF parses", "[corpus]") {
 }
 
 TEST_CASE("corpus: every MPF parses with sane dimensions", "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const auto files = collect(root, ".mpf");
     CHECK(files.size() == 213);
@@ -123,7 +119,7 @@ TEST_CASE("corpus: every MPF parses with sane dimensions", "[corpus]") {
 
 TEST_CASE("corpus: every MHX parses; scenario maps cross-validate via loadScenarioSet",
           "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     CHECK(collect(root, ".mhx").size() == 215);  // 213 scenarios + 2 saves
     const GameDataPaths paths{root / "CWG2DATA"};
@@ -178,7 +174,7 @@ TEST_CASE("corpus: BULL1's own terrain-flags word (MapHex::u2) partitions into V
           "Grass/Woods/Fort buckets plausibly -- fort rare, woods common, grass majority "
           "[RE av.md/mhx.md field-2 pin, Stage 7 Task 9]",
           "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const fs::path bull1 = root / "CWG2DATA" / "SCENARIO" / "BULL1.MHX";
     if (!fs::exists(bull1)) SKIP("no BULL1.MHX at " + bull1.string());
@@ -209,7 +205,7 @@ TEST_CASE("corpus: BULL1's own terrain-flags word (MapHex::u2) partitions into V
 }
 
 TEST_CASE("corpus: every TMD and MLB parses", "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const auto tmds = collect(root, ".tmd");
     CHECK(tmds.size() == 213);
@@ -226,7 +222,7 @@ TEST_CASE("corpus: every TMD and MLB parses", "[corpus]") {
 }
 
 TEST_CASE("corpus: UDT/LDR/ORG parse; unit references resolve", "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const auto udts = collect(root, ".udt");
     const auto ldrs = collect(root, ".ldr");
@@ -323,7 +319,7 @@ TEST_CASE("corpus: UDT/LDR/ORG parse; unit references resolve", "[corpus]") {
 TEST_CASE("corpus: LDR field 11 -> portraitGfxId, range + SCF cross-check (battlefield.md "
          "\"Leader portrait graphic id\")",
          "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root / "CWG2DATA"};
 
@@ -361,7 +357,7 @@ TEST_CASE("corpus: LDR field 11 -> portraitGfxId, range + SCF cross-check (battl
 }
 
 TEST_CASE("corpus: campaigns — CMP, BTL, MRT-as-PBM, empty TXT", "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const auto cmps = collect(root, ".cmp");
     CHECK(cmps.size() == 17);
@@ -428,7 +424,7 @@ TEST_CASE("corpus: campaigns — CMP, BTL, MRT-as-PBM, empty TXT", "[corpus]") {
 }
 
 TEST_CASE("corpus: all 13 SPREAD tables parse with their measured shapes", "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const fs::path dir = paths.spreadDir();
@@ -456,7 +452,7 @@ TEST_CASE("corpus: all 13 SPREAD tables parse with their measured shapes", "[cor
 }
 
 TEST_CASE("corpus: saves and Data.dat parse", "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     // SAV manifests: NSC keys + savegame/campsum.
     const auto savs = collect(root, ".sav");
@@ -495,7 +491,7 @@ TEST_CASE("corpus: saves and Data.dat parse", "[corpus]") {
 }
 
 TEST_CASE("corpus: every FTD is a readable blob", "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const auto ftds = collect(root, ".ftd");
     CHECK(ftds.size() == 230);

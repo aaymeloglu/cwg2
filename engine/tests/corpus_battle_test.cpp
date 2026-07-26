@@ -5,12 +5,12 @@
 
 #include <algorithm>
 #include <climits>
-#include <cstdlib>
 #include <filesystem>
 #include <set>
 #include <vector>
 
 #include "battle/tile_set.h"
+#include "corpus_util.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/spread.h"
@@ -26,18 +26,10 @@
 
 namespace fs = std::filesystem;
 using namespace cwg2;
-
-namespace {
-
-fs::path dataRoot() {
-    if (const char* env = std::getenv("CWG2_DATA")) return fs::path(env);
-    return fs::path(CWG2_REPO_ROOT) / "iso";
-}
-
-}  // namespace
+using cwg2::test::corpusDataRoot;
 
 TEST_CASE("corpus: TILEINFO loads with the documented shape", "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const TileInfoTable t = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
@@ -62,7 +54,7 @@ TEST_CASE("corpus: TILEINFO loads with the documented shape", "[corpus]") {
 }
 
 TEST_CASE("corpus: TileSet resolves the pixel-verified tileinfo.md rows to real sprites", "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
@@ -93,7 +85,7 @@ TEST_CASE("corpus: TileSet resolves the pixel-verified tileinfo.md rows to real 
 }
 
 TEST_CASE("corpus: every scenario full-loads with roster, placement, and tiles", "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const auto list = listScenarios(paths);
@@ -143,7 +135,7 @@ TEST_CASE("corpus: every scenario full-loads with roster, placement, and tiles",
 
 TEST_CASE("corpus: buildBattleState over every scenario -- no throw, counts, stat ranges (Stage 6 Task 5)",
          "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const auto list = listScenarios(paths);
@@ -218,7 +210,7 @@ TEST_CASE("corpus: buildBattleState over every scenario -- no throw, counts, sta
 
 TEST_CASE("corpus: BULL1's seeded formation vector matches the dyntrace-pinned facts "
          "(Stage 7 Task 2)", "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
@@ -253,7 +245,7 @@ TEST_CASE("corpus: BULL1's seeded formation vector matches the dyntrace-pinned f
 
 TEST_CASE("corpus: BULL1's supplyPool matches its own .SCF supply key exactly (10000/40000)",
          "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
@@ -487,7 +479,7 @@ TEST_CASE("corpus: BULL1 scripted battle is DETERMINISTIC -- same seed+script ->
     // other's expected value (spec A5). If any RNG draw, order, or table read
     // diverged run-to-run, snapshot(a) == snapshot(b) fails. This is what a
     // regression harness SHOULD pin: reproducibility, not a frozen magnitude.
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
@@ -516,7 +508,7 @@ TEST_CASE("corpus: BULL1 scripted battle satisfies combat INVARIANTS after every
     // assertions live inside runBull1Script and are [INV]/[RE]-tagged; a green
     // run here means real BULL1 combat obeyed every logical invariant, with no
     // magnitude asserted anywhere.
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");

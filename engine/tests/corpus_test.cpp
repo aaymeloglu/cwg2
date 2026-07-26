@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cstdlib>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -13,16 +12,13 @@
 #include "assets/pcx.h"
 #include "assets/smk_video.h"
 #include "assets/wav.h"
+#include "corpus_util.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
+using cwg2::test::corpusDataRoot;
 
 namespace {
-
-fs::path dataRoot() {
-    if (const char* env = std::getenv("CWG2_DATA")) return fs::path(env);
-    return fs::path(CWG2_REPO_ROOT) / "iso";
-}
 
 std::vector<fs::path> collect(const fs::path& root, const std::string& wantExt) {
     std::vector<fs::path> out;
@@ -40,7 +36,7 @@ std::vector<fs::path> collect(const fs::path& root, const std::string& wantExt) 
 }  // namespace
 
 TEST_CASE("corpus: every shipped LBM decodes", "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const auto files = collect(root, ".lbm");
     CHECK(files.size() == 173);
@@ -55,7 +51,7 @@ TEST_CASE("corpus: every shipped LBM decodes", "[corpus]") {
 }
 
 TEST_CASE("corpus: every shipped WAV parses", "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const auto files = collect(root, ".wav");
     CHECK(files.size() == 113);
@@ -68,7 +64,7 @@ TEST_CASE("corpus: every shipped WAV parses", "[corpus]") {
 }
 
 TEST_CASE("corpus: every shipped SMK opens and decodes 10 frames", "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const auto files = collect(root, ".smk");
     CHECK(files.size() == 141);
@@ -86,7 +82,7 @@ TEST_CASE("corpus: every shipped SMK opens and decodes 10 frames", "[corpus]") {
 
 TEST_CASE("corpus: the intro movies report the right Y-scale display height",
           "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     // INTRO2.SMK is stored 400×148 with the Smacker Y-DOUBLE flag, so it must
     // present at twice the stored height (400×296) — ignoring the flag renders
@@ -117,7 +113,7 @@ TEST_CASE("corpus: the intro movies report the right Y-scale display height",
 }
 
 TEST_CASE("corpus: every shipped OVW decodes as PCX", "[corpus]") {
-    const fs::path root = dataRoot();
+    const fs::path root = corpusDataRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const auto files = collect(root, ".ovw");
     CHECK(files.size() == 215);
