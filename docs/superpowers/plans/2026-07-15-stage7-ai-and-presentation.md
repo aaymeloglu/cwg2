@@ -466,6 +466,20 @@ NEXT task that touches the named file; none blocks a PR on its own.
    not the cause). Fold into a shared org/roster-builder helper on the
    next broad pass over this file's fixtures (Task 16 or later).
    [W6 quality]
+21. DONE-if-folded [W8 quality fold-now dispatched]: AiTurnDriver ctor
+   11 params → one AiMapContext value member; ai_turn_test.cpp's 16x
+   construction sites → makeDriver() helper.
+22. `ai_planner.cpp` has 3 inline "nearest living opposing unit" loops
+   (computeObjectiveHex ~389-397; bestAdjacentAttackHex lambda
+   ~529-536; scoreFriendlyHex's FUN_0043aac0 computation ~640-644) —
+   different reference points/returns, each citation-tied; below fold
+   bar at 3. TRIGGER: a 4th copy (e.g. redirect-tree port) folds them.
+   [W8 quality]
+23. CWG2_DATA path-convention split across corpus-gated test files:
+   ai_turn_test/ai_battle_e2e default `iso/CWG2DATA`; corpus_test/
+   corpus_gamedata_test/corpus_battle_test default `iso` (pre-existing,
+   Task 14/15 era). Unify the corpusRoot() helpers at Task 16.
+   [W8 spec-review incidental + quality confirm]
 
 ## Backlog interactions (do not silently absorb)
 
