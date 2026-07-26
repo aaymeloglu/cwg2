@@ -49,6 +49,11 @@ namespace cwg2 {
 // is declared here and DEFINED out-of-line in battle_screen.cpp, which does
 // include ai_turn_driver.h.
 class AiTurnDriver;
+// Stage 8 W1-C: same forward-declare-only rationale as AiTurnDriver above --
+// this screen only ever holds a borrowed CombatLog* (ctx.combatLog, screen.h),
+// never a value or a unique_ptr, so the full definition (shell/combat_log.h)
+// is only needed in battle_screen.cpp.
+class CombatLog;
 
 // GamePhase::Battle (Stage 5 Task 10): the scrollable, keyboard-navigable
 // battlefield. enter() builds the terrain/unit rendering stack (TileSet,
@@ -678,6 +683,16 @@ private:
     // tracks both sides internally) -- ONE instance serves the whole
     // battle, whichever side(s) end up AI-controlled.
     std::unique_ptr<AiTurnDriver> aiDriver_;
+
+    // Stage 8 W1-C: late-bound in enter() from ctx.combatLog (screen.h), the
+    // SAME "ctx isn't available at construction time" reason input_'s own
+    // sfx_/combatLog_ members are late-bound via setSfx/setCombatLog. nullptr
+    // unless main.cpp's --combat-log flag was given. presentAttackResult and
+    // finishEndTurn are this screen's own two log call sites (the move funnel
+    // lives on input_ instead, since BattleScreenInput::issueMoveOrder is
+    // where BOTH a real click and devIssueMove/AiTurnDriver actually resolve
+    // a move -- see that class's own combatLog_ citation).
+    CombatLog* combatLog_ = nullptr;
 
     // Task 11: the real HUD (dual unit panels, button strip + hints, minimap
     // window) -- see battle_hud.h for the geometry citations. Needs a live

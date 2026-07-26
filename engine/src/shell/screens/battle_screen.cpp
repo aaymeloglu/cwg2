@@ -12,6 +12,7 @@
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
 #include "rules/battle_state.h"
+#include "shell/combat_log.h"
 #include "shell/music_player.h"
 #include "shell/prefs.h"
 #include "shell/screen_manager.h"
@@ -269,7 +270,16 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
         openEndgameReport(ctx, end, totalTurns);
         return;
     }
+    // Stage 8 W1-C: turn/half stamp for the half that just ENDED -- captured
+    // BEFORE endHalf's own flip (this function's own citation, just above,
+    // on why checkBattleEnd already reads state at this same point).
+    const int endingTurn = model_.state.turn;
+    const int endingHalf = model_.state.currentSide;
     const EndHalfResult result = TurnController::endHalf(model_.state, unitTypes_);
+    if (combatLog_) {
+        combatLog_->logTurnTransition(endingTurn, endingHalf, result.turnAdvanced,
+                                      combatLogSideSummaryFor(model_, 0), combatLogSideSummaryFor(model_, 1));
+    }
     hud_.setCurrentSide(model_.state.currentSide);
     // Stage 7 Task 15 fix round wave 2: mirror the flip into the menu bar's
     // own End Turn item -- greyed for the incoming half iff it's now the
@@ -737,6 +747,16 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
         return;
     }
 
+    // Stage 8 W1-C: logged here -- the ONE choke point every resolved attack
+    // (a real click, devIssueAttack, AiTurnDriver's own devIssueAttack calls,
+    // and the resumed stack-choice-modal path below) funnels through, per
+    // this screen's own module-level citation on why the move funnel differs.
+    if (combatLog_) {
+        combatLog_->logAttack(model_.state.turn, model_.state.currentSide,
+                              combatLogUnitLabel(model_, result.attackerIdx),
+                              combatLogUnitLabel(model_, result.defenderIdx), result);
+    }
+
     // Stage 7 Task 9: combat SMK clips play HERE -- sound already fired in
     // finalizeAttack (battle_screen_input.cpp, BEFORE this call), and this
     // runs before any modal is queued below (av.md's own sound-then-clips-
@@ -1037,6 +1057,10 @@ void BattleScreen::enter(AppContext& ctx) {
         // same way every OTHER ctx-derived dependency here is refreshed.
         soundFx_ = loadSoundFx(ctx.paths.spreadDir() / "SOUNDFX.TXT");
         input_.setSfx(ctx.sfx);
+        // Stage 8 W1-C: the --combat-log writer, late-bound the same way/
+        // place as ctx.sfx just above.
+        combatLog_ = ctx.combatLog;
+        input_.setCombatLog(ctx.combatLog);
         // Stage 7 Task 9: the combat-clip table (gamedata/videotable.h),
         // loaded the same way/place as soundFx_ just above.
         videoTable_ = loadVideoTable(ctx.paths.spreadDir() / "VIDEO.TXT");

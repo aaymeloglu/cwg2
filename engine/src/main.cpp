@@ -26,6 +26,7 @@
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
 #include "platform/sdl_raii.h"
+#include "shell/combat_log.h"
 #include "shell/input_util.h"
 #include "shell/music_player.h"
 #include "shell/prefs.h"
@@ -52,6 +53,7 @@ using cwg2::BattleScreen;
 using cwg2::BriefingScreen;
 using cwg2::Camera;
 using cwg2::Color;
+using cwg2::CombatLog;
 using cwg2::FontAtlas;
 using cwg2::GameDataPaths;
 using cwg2::GamePhase;
@@ -232,6 +234,19 @@ std::string resolveScreenshotArg(int argc, char** argv) {
     return {};
 }
 
+// --combat-log <path> (Stage 8 W1-C): a dev/diagnostic session log (attacks,
+// moves, turn/half transitions, morale breaks -- shell/combat_log.h) the
+// owner asked for after a playtest he couldn't capture evidence from.
+// Composes with EVERY other dev flag here (--scenario/--screenshot/--ai-side/
+// --ai-ticks/--attack/--move/...) and with a normal windowed launch alike --
+// same class of flag as --screenshot, just not mutually exclusive with the
+// non-headless path. Empty if not given (logging stays off, zero overhead).
+std::string resolveCombatLogArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--combat-log") == 0 && i + 1 < argc) return argv[i + 1];
+    return {};
+}
+
 // --end-turn N: dev-only override for --screenshot mode (Stage 6 Task 7's
 // own self-verification need, same class of flag as --scroll) -- drives
 // TurnController::endHalf() N times via the SAME Cmd/Ctrl-T accelerator path
@@ -352,8 +367,13 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
                       bool digin = false, bool rest = false,
                       std::optional<std::pair<int, int>> attack = std::nullopt, uint32_t rngSeed = 1,
                       bool tent = false, bool casualty = false, bool endgame = false,
-                      int menuBarCol = -2, bool briefing = false, int aiTicks = 0) {
+                      int menuBarCol = -2, bool briefing = false, int aiTicks = 0,
+                      CombatLog* combatLog = nullptr) {
     AppContext ctx;
+    // Stage 8 W1-C: threaded straight onto ctx, same borrowed-pointer
+    // contract as ctx.sfx/ctx.music (main()'s own combatLogPtr citation on
+    // why this may be nullptr).
+    ctx.combatLog = combatLog;
     // execDir defaults to `root`: this shell has one user-configured data
     // directory, not the original's separate exe-adjacent/CD-root split
     // (gamedata_paths.h's own citation) -- Task 15 (entry split) revisits
@@ -672,6 +692,34 @@ int main(int argc, char** argv) {
     }
 
     const std::string screenshotPath = resolveScreenshotArg(argc, argv);
+
+    // --combat-log (Stage 8 W1-C): opened here, once, regardless of which
+    // path below actually runs (headless --screenshot dev mode or the real
+    // windowed session) -- resolveCombatLogArg's own citation. The header
+    // states whatever launch-time facts are already known at this point:
+    // the scenario/sides if --scenario was given (a plain windowed launch
+    // with no --scenario boots to the main menu with nothing chosen yet, so
+    // the log just says so), and the fixed seed runScreenshotMode always
+    // uses (main.cpp's own "/*rngSeed=*/1" literal below) when this IS a
+    // --screenshot run -- the real windowed path's own BattleScreen seed is
+    // a genuine std::random_device draw main() never captures, so it's
+    // omitted rather than guessed (this function's own "do not invent" norm).
+    CombatLog combatLog;
+    const std::string combatLogPath = resolveCombatLogArg(argc, argv);
+    if (!combatLogPath.empty()) {
+        std::string header = "# combat-log opened";
+        if (pendingBattle) {
+            header += " scenario=\"" + pendingBattle->set.info.fullName + "\"" +
+                      " side0=" + (pendingBattle->aiControlled[0] ? "ai" : "human") +
+                      " side1=" + (pendingBattle->aiControlled[1] ? "ai" : "human");
+            if (!screenshotPath.empty()) header += " seed=1";
+        } else {
+            header += " (no scenario preloaded yet -- interactive main-menu flow)";
+        }
+        combatLog.open(combatLogPath, header);
+    }
+    CombatLog* combatLogPtr = combatLog.isOpen() ? &combatLog : nullptr;
+
     if (!screenshotPath.empty()) {
         if (!pendingBattle) {
             std::fprintf(stderr, "cwg2: --screenshot requires --scenario <stem>\n");
@@ -687,7 +735,7 @@ int main(int argc, char** argv) {
                                      /*rngSeed=*/1, hasFlag(argc, argv, "--tent"),
                                      hasFlag(argc, argv, "--casualty"), hasFlag(argc, argv, "--endgame"),
                                      resolveMenuBarArg(argc, argv), hasFlag(argc, argv, "--briefing"),
-                                     resolveAiTicksArg(argc, argv));
+                                     resolveAiTicksArg(argc, argv), combatLogPtr);
         } catch (const std::exception& e) {
             logFatalException(e.what());
             return 1;
@@ -732,6 +780,10 @@ int main(int argc, char** argv) {
         // this if aiprefs.txt ever ships from a genuinely separate location.
         ctx.paths = GameDataPaths{root, root};
         ctx.renderer = renderer.get();  // IntroScreen plays movies straight to it
+        // Stage 8 W1-C: threaded onto ctx the same way as the --screenshot
+        // path above -- this IS the "owner plays for real" path the flag
+        // exists for, not just the headless fidelity-check one.
+        ctx.combatLog = combatLogPtr;
         if (pendingBattle) ctx.pendingBattle = std::make_unique<BattleModel>(std::move(*pendingBattle));
 
         // A neutral grayscale ramp so the shell has a visible palette before any

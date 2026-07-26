@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <fstream>
 #include <string>
 
 #include "assets/indexed_image.h"
@@ -22,6 +23,7 @@
 #include "platform/framebuffer.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "shell/combat_log.h"
 #include "shell/prefs.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/command_tent_screen.h"
@@ -3435,4 +3437,185 @@ TEST_CASE("Wave 6 Task A fix round: a class-3 (Specialist) attacker on a live 2-
     CHECK(result.reason == "Sir, there is no chance of attacking that enemy at this range.");
     CHECK(s.turnModalOpen());  // NOT beepOnly -- the ordinary out-of-range rejection modal
     CHECK_FALSE(s.model().state.units[0].fired);
+}
+
+// ---- Stage 8 W1-C: --combat-log session diagnostics -----------------------
+// A dev/diagnostic feature (shell/combat_log.h), not a gameplay change --
+// the owner asked for it after a playtest he couldn't capture evidence from.
+// Reuses this file's own attack/move fixtures (makeAdjacentAttackModel/
+// makeTestModel) rather than inventing new ones; readLines() below is the
+// one small local helper the four tests share.
+
+std::vector<std::string> readLines(const fs::path& path) {
+    std::vector<std::string> lines;
+    std::ifstream in(path);
+    std::string line;
+    while (std::getline(in, line)) lines.push_back(line);
+    return lines;
+}
+
+std::vector<std::string> linesWithPrefix(const std::vector<std::string>& lines, const std::string& prefix) {
+    std::vector<std::string> out;
+    for (const std::string& l : lines)
+        if (l.rfind(prefix, 0) == 0) out.push_back(l);
+    return out;
+}
+
+TEST_CASE("Stage 8 W1-C [INV]: a resolved attack with --combat-log enabled writes exactly one "
+          "ATK line naming the real attacker/defender ids and casualty fields") {
+    TempDir dir("combat_log_atk");
+    const fs::path logPath = dir / "combat.log";
+    CombatLog log;
+    REQUIRE(log.open(logPath, "# header"));
+
+    Harness h;
+    h.ctx.combatLog = &log;
+    BattleModel m = makeAdjacentAttackModel();
+    // makeSet()'s own UnitRecords never set `.name` -- stamped here so the
+    // label assertions below have real text to match, not just "0()".
+    m.set.roster.units[0].name = "Radford's Cavalry";
+    m.set.roster.units[1].name = "Hall's Brigade";
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal, auto-selects unit 0
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/6);  // hex 506 -- adjacent
+    REQUIRE(result.ok);
+
+    const std::vector<std::string> lines = readLines(logPath);
+    const std::vector<std::string> atk = linesWithPrefix(lines, "ATK|");
+    REQUIRE(atk.size() == 1);
+    // Field-content, not a recorded string: derived from the SAME result the
+    // attack just returned, positional enough that swapping the attacker/
+    // defender argument order at the call site changes what these find.
+    CHECK(atk[0].find("att=0(Radford's Cavalry)") != std::string::npos);
+    CHECK(atk[0].find("def=1(Hall's Brigade)") != std::string::npos);
+    CHECK(atk[0].find("cas=att:" + std::to_string(result.attackerCasualties) +
+                      "/def:" + std::to_string(result.defenderCasualties)) != std::string::npos);
+    CHECK(result.defenderCasualties > 0);  // sanity: this fixture's attack really did resolve
+}
+
+TEST_CASE("Stage 8 W1-C [INV]: an executed move order writes exactly one MOV line naming the "
+          "real unit id, from/to hexes, and mp") {
+    TempDir dir("combat_log_mov");
+    const fs::path logPath = dir / "combat.log";
+    CombatLog log;
+    REQUIRE(log.open(logPath, "# header"));
+
+    Harness h;
+    h.ctx.combatLog = &log;
+    BattleModel m = makeTestModel();
+    m.set.roster.units[0].name = "Boone's Sharpshooters";
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.model().state.units[0].hexId == 505);
+
+    const OrderResult r = s.devIssueMove(5, 6);  // (5,5) -> (5,6), cost 1
+    REQUIRE(r.ok);
+    REQUIRE(s.model().state.units[0].hexId == 506);
+
+    const std::vector<std::string> lines = readLines(logPath);
+    const std::vector<std::string> mov = linesWithPrefix(lines, "MOV|");
+    REQUIRE(mov.size() == 1);
+    CHECK(mov[0].find("unit=0(Boone's Sharpshooters)") != std::string::npos);
+    CHECK(mov[0].find("from=505 to=506") != std::string::npos);
+    CHECK(mov[0].find("mp=" + std::to_string(s.model().state.units[0].mp)) != std::string::npos);
+}
+
+TEST_CASE("Stage 8 W1-C [INV]: with --combat-log absent (ctx.combatLog left nullptr, the "
+          "default), a real attack+move session never creates any log file") {
+    TempDir dir("combat_log_absent");
+    const fs::path logPath = dir / "would_be.log";  // never opened -- this path is never touched
+
+    Harness h;  // h.ctx.combatLog defaults to nullptr
+    BattleModel m = makeAdjacentAttackModel();
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+    s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/6);
+    s.devIssueMove(0, 0);  // rejected (occupied/no MP left), exercised anyway for belt-and-suspenders
+
+    CHECK_FALSE(fs::exists(logPath));
+}
+
+TEST_CASE("Stage 8 W1-C [INV]: an unopenable --combat-log path (e.g. a directory) disables "
+          "logging without crashing -- the game proceeds normally") {
+    TempDir dir("combat_log_badpath");
+    CombatLog log;
+    CHECK_FALSE(log.open(dir.path(), "# header"));  // dir.path() IS a directory, not a file
+    CHECK_FALSE(log.isOpen());
+
+    Harness h;
+    h.ctx.combatLog = &log;  // wired anyway -- BattleScreen must tolerate a never-opened log
+    BattleModel m = makeAdjacentAttackModel();
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/6);
+    CHECK(result.ok);  // the attack itself is entirely unaffected by the dead log
+}
+
+TEST_CASE("Stage 8 W1-C [INV]: an end-turn transition writes one TURN line stamped with the "
+          "half that just ended, before the handover modal opens") {
+    TempDir dir("combat_log_turn");
+    const fs::path logPath = dir / "combat.log";
+    CombatLog log;
+    REQUIRE(log.open(logPath, "# header"));
+
+    Harness h;
+    h.ctx.combatLog = &log;
+    BattleScreen s(makeTestModel(/*side=*/0));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss turn-1's Confederate modal
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    REQUIRE(s.resupplyModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirms bulk resupply -> finishEndTurn()
+    REQUIRE(s.turnModalOpen());  // the handover modal -- TURN must already be written by now
+
+    const std::vector<std::string> lines = readLines(logPath);
+    const std::vector<std::string> turn = linesWithPrefix(lines, "TURN|");
+    REQUIRE(turn.size() == 1);
+    CHECK(turn[0].find("t1h0") != std::string::npos);  // turn 1, the side-0 half that just ended
+    CHECK(turn[0].find("turnAdvanced=0") != std::string::npos);  // still turn 1 -- only side 0's half ended
+}
+
+TEST_CASE("Stage 8 W1-C [INV]: a morale-break outcome writes a BRK line per side that broke, "
+          "in addition to the ATK line -- reuses the synthetic-AttackResult presentAttackResult "
+          "seam the Stage 7 Task 10 attacker-rout test above already establishes") {
+    TempDir dir("combat_log_brk");
+    const fs::path logPath = dir / "combat.log";
+    CombatLog log;
+    REQUIRE(log.open(logPath, "# header"));
+
+    Harness h;
+    h.ctx.combatLog = &log;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    AttackResult result;
+    result.ok = true;
+    result.attackerIdx = 0;
+    result.defenderIdx = 1;
+    result.defenderCasualties = 30;
+    result.defenderOutcomeKind = CombatOutcomeKind::kRetreat;
+    result.defenderRetreatHexId = 606;
+    s.presentAttackResult(h.ctx, result);
+
+    const std::vector<std::string> lines = readLines(logPath);
+    REQUIRE(linesWithPrefix(lines, "ATK|").size() == 1);
+    const std::vector<std::string> brk = linesWithPrefix(lines, "BRK|");
+    REQUIRE(brk.size() == 1);  // ONLY the defender broke -- attackerOutcomeKind stayed kNone
+    CHECK(brk[0].find("side=def") != std::string::npos);
+    CHECK(brk[0].find("unit=1(") != std::string::npos);
+    CHECK(brk[0].find("outcome=retreat") != std::string::npos);
+    CHECK(brk[0].find("toHex=606") != std::string::npos);
 }

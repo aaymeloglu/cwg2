@@ -26,6 +26,7 @@ namespace cwg2 {
 class ScreenManager;
 class MusicPlayer;
 class SfxPlayer;
+class CombatLog;  // Stage 8 W1-C
 struct Prefs;  // Task 20
 
 // Everything a screen may touch. Owned by main(); screens borrow (raw pointers/
@@ -50,6 +51,14 @@ struct AppContext {
     ScreenManager* screens = nullptr;
     MusicPlayer* music = nullptr;
     SfxPlayer* sfx = nullptr;  // Stage 7 Task 4; no callers until Task 6 wires them
+    // Stage 8 W1-C: the --combat-log dev/diagnostic writer (shell/combat_log.h).
+    // nullptr unless main.cpp's --combat-log flag was given -- every call site
+    // downstream (BattleScreen/BattleScreenInput) is unconditional and must
+    // stay a no-op when unset, the same nullptr-safety convention `sfx`/`music`
+    // above already establish. main() owns the CombatLog object (on its own
+    // stack, outliving every screen it hands this pointer to); nothing here
+    // ever deletes it.
+    CombatLog* combatLog = nullptr;
     Prefs* prefs = nullptr;  // Task 20; nullptr until then
     // Where OptionsScreen::confirm writes prefs. main() sets it to
     // Prefs::defaultPath(); tests point it at a temp file so a Confirm never

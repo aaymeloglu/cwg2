@@ -1,0 +1,121 @@
+#include "shell/combat_log.h"
+
+#include <cstdio>
+
+namespace cwg2 {
+
+std::string combatLogUnitLabel(const BattleModel& model, int stateIdx) {
+    if (stateIdx < 0 || size_t(stateIdx) >= model.state.units.size()) return "?";
+    const BattleUnit& bu = model.state.units[size_t(stateIdx)];
+    if (bu.rosterIndex < 0 || size_t(bu.rosterIndex) >= model.set.roster.units.size()) return "?";
+    return model.set.roster.units[size_t(bu.rosterIndex)].name;
+}
+
+CombatLogSideSummary combatLogSideSummaryFor(const BattleModel& model, int side) {
+    CombatLogSideSummary s;
+    for (const BattleUnit& bu : model.state.units) {
+        if (bu.side != side || bu.men <= 0) continue;
+        ++s.units;
+        s.men += bu.men;
+    }
+    s.supply = (side == 0 || side == 1) ? model.state.supplyPool[size_t(side)] : 0;
+    s.vp = (side == 0 || side == 1) ? model.state.vpAccrued[size_t(side)] : 0;
+    return s;
+}
+
+namespace {
+
+std::string signedField(int v) { return (v > 0 ? "+" : "") + std::to_string(v); }
+
+const char* outcomeKindStr(CombatOutcomeKind k) {
+    switch (k) {
+        case CombatOutcomeKind::kNone: return "none";
+        case CombatOutcomeKind::kRout: return "rout";
+        case CombatOutcomeKind::kRetreat: return "retreat";
+        case CombatOutcomeKind::kSurrenderDestroy: return "destroy";
+    }
+    return "?";
+}
+
+const char* dispatchStr(CombatDispatch d) {
+    switch (d) {
+        case CombatDispatch::kMelee: return "melee";
+        case CombatDispatch::kRearAttack: return "rearAttack";
+        case CombatDispatch::kShortNoReturn: return "shortNoReturn";
+        case CombatDispatch::kRangedMutual: return "rangedMutual";
+    }
+    return "?";
+}
+
+std::string turnHalfStamp(int turn, int half) { return "t" + std::to_string(turn) + "h" + std::to_string(half); }
+
+}  // namespace
+
+bool CombatLog::open(const std::filesystem::path& path, const std::string& headerLine) {
+    out_.open(path, std::ios::out | std::ios::trunc);
+    if (!out_.is_open()) {
+        std::fprintf(stderr, "combat-log: cannot open %s -- combat logging disabled\n", path.string().c_str());
+        return false;
+    }
+    writeLine(headerLine);
+    return true;
+}
+
+void CombatLog::writeLine(const std::string& line) {
+    if (!out_.is_open()) return;
+    out_ << line << "\n";
+    out_.flush();
+}
+
+void CombatLog::logAttack(int turn, int half, const std::string& attackerLabel,
+                          const std::string& defenderLabel, const AttackResult& result) {
+    if (!out_.is_open()) return;
+    const std::string stamp = turnHalfStamp(turn, half);
+    writeLine("ATK|" + stamp + "|att=" + std::to_string(result.attackerIdx) + "(" + attackerLabel +
+              ") def=" + std::to_string(result.defenderIdx) + "(" + defenderLabel + ")" +
+              "|kind=" + dispatchStr(result.dispatch) +
+              "|cas=att:" + std::to_string(result.attackerCasualties) +
+              "/def:" + std::to_string(result.defenderCasualties) +
+              "|fp=att:" + signedField(result.attackerFirePowerDelta) +
+              "/def:" + signedField(result.defenderFirePowerDelta) +
+              "|morale=att:" + signedField(result.attackerMoraleChange) +
+              "/def:" + signedField(result.defenderMoraleChange) +
+              "|supply=" + std::to_string(result.supplyCost) +
+              "|leaders=att:" + (result.attackerLeaderReplaced ? "1" : "0") +
+              "/def:" + (result.defenderLeaderReplaced ? "1" : "0") +
+              "|out=att:" + outcomeKindStr(result.attackerOutcomeKind) +
+              "/def:" + outcomeKindStr(result.defenderOutcomeKind));
+
+    if (result.attackerOutcomeKind != CombatOutcomeKind::kNone) {
+        writeLine("BRK|" + stamp + "|side=att|unit=" + std::to_string(result.attackerIdx) + "(" +
+                  attackerLabel + ")|outcome=" + outcomeKindStr(result.attackerOutcomeKind) +
+                  "|toHex=" + std::to_string(result.attackerRetreatHexId));
+    }
+    if (result.defenderOutcomeKind != CombatOutcomeKind::kNone) {
+        writeLine("BRK|" + stamp + "|side=def|unit=" + std::to_string(result.defenderIdx) + "(" +
+                  defenderLabel + ")|outcome=" + outcomeKindStr(result.defenderOutcomeKind) +
+                  "|toHex=" + std::to_string(result.defenderRetreatHexId));
+    }
+}
+
+void CombatLog::logMove(int turn, int half, int unitIdx, const std::string& unitLabel, int fromHex, int toHex,
+                        int mpAfter, int outcomeCodeBefore, int outcomeCodeAfter) {
+    if (!out_.is_open()) return;
+    writeLine("MOV|" + turnHalfStamp(turn, half) + "|unit=" + std::to_string(unitIdx) + "(" + unitLabel + ")" +
+              "|from=" + std::to_string(fromHex) + " to=" + std::to_string(toHex) +
+              "|mp=" + std::to_string(mpAfter) + "|outcomeCode=" + std::to_string(outcomeCodeBefore) + "->" +
+              std::to_string(outcomeCodeAfter));
+}
+
+void CombatLog::logTurnTransition(int turn, int half, bool turnAdvanced, const CombatLogSideSummary& side0Summary,
+                                  const CombatLogSideSummary& side1Summary) {
+    if (!out_.is_open()) return;
+    auto sideField = [](const CombatLogSideSummary& s) {
+        return "units:" + std::to_string(s.units) + ",men:" + std::to_string(s.men) +
+               ",supply:" + std::to_string(s.supply) + ",vp:" + std::to_string(s.vp);
+    };
+    writeLine("TURN|" + turnHalfStamp(turn, half) + "|turnAdvanced=" + (turnAdvanced ? "1" : "0") +
+              "|side0=" + sideField(side0Summary) + "|side1=" + sideField(side1Summary));
+}
+
+}  // namespace cwg2
