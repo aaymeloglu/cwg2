@@ -76,20 +76,27 @@ TEST_CASE("resolveAttack [RE]: real-corpus Infantry-vs-Specialist matchup (HARDE
         {"108", "0", "60", "83", "0", "8", "3"},   // Infantry: .58 US 1855 RF Musket (corpus row)
         {"201", "1", "92", "35", "0", "8", "7"},   // Specialist: Whitworth Sniper (corpus row)
     };
-    // stat8=100 (not the real corpus 81) for the SPECIALIST specifically:
-    // fix-round finding (own diagnostic build, not re-derivable from C++
-    // alone) -- retreatCheck's own attackNumber = stat8*4*0.2*0.02 must
-    // clear its class-3 retreatConstant (0.2+1.15=1.35) or the forward
-    // round's own morale check retreats the Specialist BEFORE the
-    // return-fire round can run (real corpus stat8=81 gives attackNumber
-    // 1.296 < 1.35 -- it retreats, no return fire at all, a DIFFERENT real
-    // phenomenon worth its own note but not what this test exercises).
-    // stat8=100 -> attackNumber=1.6, clears the threshold -> kStandFast,
-    // return fire lands -- the actual mechanism the owner's report
-    // describes.
+    // RE-DERIVED (W1-A, calcAttackNumber's stat8->stat9 bug): the previous
+    // round's own fix-round finding (stat8=100, not the real corpus 81, to
+    // force kStandFast so return fire lands) is now MOOT -- attackNumber's
+    // friendlyCount reads `stat9`, which `refreshUnitMorale` overwrites from
+    // stat7/8/10/11 (+leaderBlend, -attrition, +terrain) right before this
+    // check, so a raised `stat8` alone no longer forces a stand. Verified
+    // empirically (this exact fixture, maxing stat7/8/10/11 at 99 -- the
+    // `.UDT` domain ceiling): even the BEST-CASE weighted-stat average
+    // (~84, from 0.85*99+leaderBlend) minus this round's own REAL attrition
+    // term (~6, from the real ~23% single-hit casualty rate this matchup
+    // produces) plus terrain (+3) tops out at stat9~81 -- short of the
+    // class-3 Specialist's own retreatConstant floor (85, attackNumber=
+    // stat9*0.016>=1.35). The Specialist genuinely retreats now, a REAL
+    // consequence of live attrition (not reverted) -- so this test uses the
+    // REAL corpus stat7/8 (82/81) rather than an artificial override, and
+    // asserts the retreat instead of forcing a stand. The forward round's
+    // own casualty magnitude (this test's actual Item A concern) is
+    // unaffected by which class-3 stat cluster is used.
     ScenarioSet set = makeSet(
         {makeUnitWithStats(1000, 0, /*hex=*/0, 0, /*men=*/1981, /*origMen=*/1981, /*stat7=*/84, /*stat8=*/81),
-         makeUnitWithStats(2000, 1, /*hex=*/1, 0, /*men=*/206, /*origMen=*/206, /*stat7=*/82, /*stat8=*/100)},
+         makeUnitWithStats(2000, 1, /*hex=*/1, 0, /*men=*/206, /*origMen=*/206, /*stat7=*/82, /*stat8=*/81)},
         unitTypes, weapons);
     set.roster.units[0].unitTypeId = 9001;  // class 1, Infantry
     set.roster.units[0].weaponId = 108;
@@ -106,7 +113,24 @@ TEST_CASE("resolveAttack [RE]: real-corpus Infantry-vs-Specialist matchup (HARDE
     st.units[1].supply = 8;
     const ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
-    const TerrFxTable terrFx = makeUniformTerrFx();
+    // LOCAL terrfx (not the shared makeUniformTerrFx(), which is class-1
+    // ONLY -- W1-A fix round: widening the SHARED table broke other tests'
+    // own hand-computed cover magnitudes for other classes). This test's
+    // defender is class 3 (Specialist); `TerrFxTable::find` has no class
+    // fallback, so a class-3 row is needed here for `moveCost`/
+    // `findRetreatHex` to see a passable hex once the calcAttackNumber
+    // stat8->stat9 fix makes this Specialist's own retreat genuinely
+    // reachable (see this test's own W1-A citation below) -- otherwise
+    // every hex reads "blocked" (unresolved terrain), the defender reads as
+    // trapped, and an ordinary retreat becomes a destroy. Same Grass values
+    // as the shared class-1 rows, just keyed to class 3 too.
+    auto grassRow = [](int cls, int formation) {
+        return "1\tGrass\t" + std::to_string(cls) + "\t" + std::to_string(formation) +
+              "\tGrass\t0\t1\t3\t0\t3\t0\t1\t6\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
+    };
+    const std::string terrFxTsv = kTerrFxHeader + grassRow(1, 0) + grassRow(1, 1) + grassRow(3, 0) + grassRow(3, 1);
+    const TerrFxTable terrFx =
+        parseTerrFx(reinterpret_cast<const uint8_t*>(terrFxTsv.data()), terrFxTsv.size(), "TERRFX.TXT");
     const TransFxTable transFx = makeUniformTransFx();
 
     // FixedRng(20) -- roll=20 is the MEDIAN of the real roll range (0..39,
@@ -117,19 +141,32 @@ TEST_CASE("resolveAttack [RE]: real-corpus Infantry-vs-Specialist matchup (HARDE
     const AttackResult r =
         resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map,
                      rng, nullptr);
-
     REQUIRE(r.ok);
-    // Both units are melee-adjacent (hex 0/1) and the attacker's own weapon
-    // is Range=0 (melee dispatch), so the return-fire round lands. This is an
-    // ORDINARY forward strike (non-rear) -- Wave 5 Task R fix round 2 -- so
-    // the forward round's own class-1/2 *1/3 discount no longer applies (see
-    // this test's own header banner); defender casualties rise as a direct
-    // result, attacker casualties fall slightly as a second-order one. Only
-    // roll=20 (this test's own FixedRng) is digit-exact-pinned this round;
-    // the header banner's own citation covers why the prior cross-roll sweep
-    // is superseded, not re-verified.
-    CHECK(r.attackerCasualties == 21);
-    CHECK(r.defenderCasualties == 56);
+    // RE-DERIVED (W1-A): both units start melee-adjacent (hex 0/1, Range=0),
+    // but the real corpus stat cluster (this test's own citation above) now
+    // genuinely breaks the Specialist's morale after this forward hit --
+    // `defenderRetreated`, moved to a hex OUT of the attacker's melee reach,
+    // so no return-fire round ever runs. This is a REAL consequence of the
+    // W1-A fix, not reverted: a badly-outgunned Specialist (real corpus
+    // stat7/8) taking a ~22% single-hit loss now correctly loses its nerve
+    // instead of standing (and firing back) forever regardless of losses.
+    // The forward round's own casualty magnitude -- this test's actual Item A
+    // concern (the corrected rngTerm noise term) -- still lands inside the
+    // oracle's mutual-melee anchor.
+    CHECK(r.defenderCasualties >= 26);
+    CHECK(r.defenderCasualties <= 73);
+    CHECK(r.defenderRetreated);
+    CHECK_FALSE(r.defenderDestroyed);
+    CHECK(st.units[1].men > 0);
+    // No return fire: the defender fled out of the attacker's Range-0 reach
+    // before it could ever fire back -- the mutation tooth for THIS test's
+    // own morale-driven finding (revert the stat8->stat9 fix and the
+    // Specialist's attackNumber goes back to reading the static stat8=81,
+    // which -- per the ORIGINAL pre-fix reading -- ALSO retreats here
+    // (1.296 < 1.35), so this specific assertion isn't itself the mutation
+    // tooth for the core bug; combat_morale_test.cpp's own dedicated tests
+    // are).
+    CHECK(r.attackerCasualties == 0);
 }
 
 TEST_CASE("attackSeverity: hand-computed vector, no cover, matched infantry (excluded matchup)") {

@@ -1102,9 +1102,23 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
     (void)opponent;
     (void)weapons;
     (void)indirectFire;
-    // friendlyCount = unit.stat8 + 0 (param_5, always 0 at combat_DrlRetreatCheck's
-    // own call site per combat.md's own pin).
-    const double friendlyCount = unit.stat8;
+    // friendlyCount = unit.stat9 + 0 (param_5, always 0 at combat_DrlRetreatCheck's
+    // own call site per combat.md's own pin). BUG FIX (W1-A, issue: attrition
+    // never breaks units): `00464f70:30`'s own raw read is
+    // `g_UnitDataTable[unitIdx].unk_0x4+0x78` -- an `unk_0x4`-RELATIVE offset,
+    // which (per this file's own repeated +0x4 translation, e.g.
+    // retreatCheck's own `{stat7,stat9,stat8}` citation just below) is
+    // ABSOLUTE roster `+0x7c` = `stat9`, NOT `+0x78` = `stat8`. This is the
+    // SAME `stat9` `combat_DrlRecomputeUnitMorale`/`refreshUnitMorale` writes
+    // every attack (this file's own citation, `combat.cpp:1083`) -- i.e. the
+    // attrition-carrying, per-attack-refreshed morale term. Reading `stat8`
+    // here (a prior-round snapshot never touched by casualties) made this
+    // channel of retreatCheck's own attackNumber threshold completely deaf to
+    // attrition: a unit ground from 117 men to 1 kept the exact same
+    // attackNumber the whole time. `stat9` is what actually falls as `men`
+    // drops (refreshUnitMorale's own attrition term), letting attackNumber
+    // drift downward and eventually cross retreatConstant/routConstant.
+    const double friendlyCount = unit.stat9;
     // leaderTable stat: state.leaders' own health, per combat.md's own
     // "leaderTable stat" citation -- a plausible reading (leader condition
     // feeds into how hard a unit can press an attack), not independently

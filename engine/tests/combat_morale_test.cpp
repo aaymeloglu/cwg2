@@ -86,12 +86,22 @@ TEST_CASE("resolveAttack: a fresh defender attacked by a strong attacker STANDS,
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
-    // Fresh defender: healthy org stats so retreatCheck stands (attackNumber
-    // = (stat8*4)*0.004 = 1.28 >= retreatConstant 1.15) rather than low-stat
-    // routing (its stat7/stat8/stat9 must each be >= 2).
-    st.units[1].stat7 = 10;
-    st.units[1].stat8 = 80;
-    st.units[1].stat9 = 10;
+    // Fresh defender: healthy org stats so retreatCheck stands. FIX (W1-A,
+    // calcAttackNumber's stat8->stat9 bug): attackNumber's friendlyCount now
+    // reads `stat9`, which `refreshUnitMorale` OVERWRITES from stat7/8/10/11
+    // (+leaderBlend, -attrition, +terrain) right before this check runs --
+    // setting `stat9` directly here no longer has any effect (combat.cpp's
+    // own refreshUnitMorale citation). All four feeder stats are maxed at 99
+    // (the `.UDT` domain ceiling): this defender is badly outnumbered
+    // (100 men vs a 2000-man attacker), the same shape combat_harness_test.cpp's
+    // T5 needed maxed stats for (that file's own kHealthy citation has the
+    // empirical margin trace) -- a lower value left the post-refresh stat9
+    // below retreatConstant's own 72-point floor (attackNumber=stat9*0.016
+    // >= 1.15).
+    st.units[1].stat7 = 99;
+    st.units[1].stat8 = 99;
+    st.units[1].stat10 = 99;
+    st.units[1].stat11 = 99;
     st.units[1].supply = 8;
 
     FixedRng rng(32767);
@@ -329,13 +339,20 @@ TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRou
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
-    // calcAttackNumber (combat.cpp:582-618): attackNumber = stat8*4*0.2*0.02
-    // = stat8*0.016 (no leader -> leaderStat=0; terrain/elevation are both
-    // hardcoded 0.0 stubs). Class-1 infantry vs class-1 infantry carries no
-    // routMod/retreatMod bias (combat.cpp:660-679's class-keyed table), and
-    // supply>=1 skips the +0.05 constant bump (combat.cpp:692-695) -- so
-    // routConstant==0.85, retreatConstant==1.15 exactly (combat.cpp:686-687).
-    auto runOnce = [&](int stat8) {
+    // calcAttackNumber (combat.cpp:1087-1123): attackNumber = stat9*4*0.2*0.02
+    // = stat9*0.016 (no leader -> leaderStat=0; terrain/elevation are both
+    // hardcoded 0.0 stubs) -- FIX (W1-A, calcAttackNumber's stat8->stat9 bug):
+    // friendlyCount reads `stat9`, not `stat8` (this file's own citation on
+    // the fresh-defender-STANDS test above has the full RE trail). This test
+    // calls `resolveMoraleOutcome` DIRECTLY, bypassing resolveAttack's own
+    // defender loop -- `refreshUnitMorale` (which normally overwrites `stat9`
+    // from stat7/8/10/11 right before this check) never runs here, so a
+    // directly-set `stat9` is NOT clobbered and drives attackNumber exactly
+    // as intended. Class-1 infantry vs class-1 infantry carries no
+    // routMod/retreatMod bias (combat.cpp's own class-keyed table), and
+    // supply>=1 skips the +0.05 constant bump -- so routConstant==0.85,
+    // retreatConstant==1.15 exactly.
+    auto runOnce = [&](int stat9) {
         ScenarioSet set = makeSet(
             {makeUnit(1000, 0, /*hexId=*/202, 0, 9001), makeUnit(2000, 1, /*hexId=*/203, 0, 9002)},
             unitTypes, weapons);
@@ -343,23 +360,23 @@ TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRou
         set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
         BattleState st = buildBattleState(set);
         st.units[0].supply = 8;    // clears the supply<1 constant bump -- keeps the constants at their bare 0.85/1.15
-        st.units[0].stat7 = 100;   // clears retreatCheck's own stat<2 low-org-stat escape hatch (combat.cpp:656)
-        st.units[0].stat9 = 100;   // (this unit's OWN stats -- the opponent's are never read by that gate)
-        st.units[0].stat8 = stat8;  // the ONLY term calcAttackNumber's friendlyCount reads
+        st.units[0].stat7 = 100;   // clears retreatCheck's own stat<2 low-org-stat escape hatch (combat.cpp:1161)
+        st.units[0].stat8 = 100;   // (this unit's OWN stats -- the opponent's are never read by that gate)
+        st.units[0].stat9 = stat9;  // the ONLY term calcAttackNumber's friendlyCount reads (post-fix)
         return resolveMoraleOutcome(st, /*unitIdx=*/0, /*opponentIdx=*/1, /*awayFromHex=*/st.units[1].hexId,
                                     unitTypes, weapons, terrFx, transFx, tileInfo, map);
     };
 
-    // stat8=60 -> attackNumber=0.96, in [routConstant 0.85, retreatConstant
+    // stat9=60 -> attackNumber=0.96, in [routConstant 0.85, retreatConstant
     // 1.15) -> retreatCheck's own "stand fast" test fails but the rout test
-    // passes -> kRetreat (combat.cpp:698,704).
+    // passes -> kRetreat.
     const MoraleOutcomeResult retreatCase = runOnce(60);
     REQUIRE(retreatCase.retreat.retreated);  // a legal hex existed on the open 5x5 board -- not trapped
     CHECK(retreatCase.kind == CombatOutcomeKind::kRetreat);
 
-    // stat8=20 -> attackNumber=0.32, below routConstant 0.85 -> the genuine
-    // threshold kRout branch (combat.cpp:705), NOT the stat<2 escape hatch
-    // (stat7/stat9 stay healthy at 100 above).
+    // stat9=20 -> attackNumber=0.32, below routConstant 0.85 -> the genuine
+    // threshold kRout branch, NOT the stat<2 escape hatch (stat7/stat8 stay
+    // healthy at 100 above).
     const MoraleOutcomeResult routCase = runOnce(20);
     REQUIRE(routCase.retreat.retreated);
     CHECK(routCase.kind == CombatOutcomeKind::kRout);
@@ -385,7 +402,11 @@ TEST_CASE("resolveRetreatOrDestroy: BattleUnit::outcomeCode is stamped 2 on a le
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
-    auto runOnce = [&](int stat8) {
+    // FIX (W1-A, calcAttackNumber's stat8->stat9 bug): friendlyCount now
+    // reads `stat9` (this file's own citation on the kRout-vs-kRetreat test
+    // above has the full trail); `resolveMoraleOutcome` is called directly
+    // here too, so a directly-set `stat9` isn't clobbered by refreshUnitMorale.
+    auto runOnce = [&](int stat9) {
         ScenarioSet set = makeSet(
             {makeUnit(1000, 0, /*hexId=*/202, 0, 9001), makeUnit(2000, 1, /*hexId=*/203, 0, 9002)},
             unitTypes, weapons);
@@ -394,20 +415,20 @@ TEST_CASE("resolveRetreatOrDestroy: BattleUnit::outcomeCode is stamped 2 on a le
         BattleState st = buildBattleState(set);
         st.units[0].supply = 8;
         st.units[0].stat7 = 100;
-        st.units[0].stat9 = 100;
-        st.units[0].stat8 = stat8;
+        st.units[0].stat8 = 100;
+        st.units[0].stat9 = stat9;
         const MoraleOutcomeResult out = resolveMoraleOutcome(st, 0, 1, st.units[1].hexId, unitTypes, weapons,
                                                               terrFx, transFx, tileInfo, map);
         return std::make_pair(out, st.units[0].outcomeCode);
     };
 
-    // kRetreat (stat8=60): outcomeCode stays at its build-time default (0) --
+    // kRetreat (stat9=60): outcomeCode stays at its build-time default (0) --
     // the wrapper's own "else" arm never writes it.
     const auto [retreatOutcome, retreatCode] = runOnce(60);
     REQUIRE(retreatOutcome.kind == CombatOutcomeKind::kRetreat);
     CHECK(retreatCode == 0);
 
-    // kRout (stat8=20): outcomeCode becomes 2 -- the exact field
+    // kRout (stat9=20): outcomeCode becomes 2 -- the exact field
     // map_renderer.cpp's sprite-cell facing override reads.
     const auto [routOutcome, routCode] = runOnce(20);
     REQUIRE(routOutcome.kind == CombatOutcomeKind::kRout);
@@ -555,12 +576,17 @@ TEST_CASE("resolveAttack: kRangedMutual attacker rout/retreat -- a standing long
     // kRout once checked (the same gate the F2/retreat fixtures above rely
     // on), so the attacker's own second check, once reached, is guaranteed
     // to produce a rout/retreat, not a coin flip. The DEFENDER needs the
-    // OPPOSITE: real org stats so it clears the `stat<2` floor AND its own
-    // attackNumber (calcAttackNumber's own friendlyCount=stat8 term) clears
-    // retreatCheck's retreatConstant (~1.15 for class-1 infantry) --
-    // stat7=stat8=stat9=100 gives attackNumber=(100*4)*0.2*0.02=1.6, safely
-    // above -- so it reliably STANDS FAST, satisfying this mechanism's own
-    // "primary defender's outcome resolved to kNone" gate.
+    // OPPOSITE: real org stats so it clears the `stat<2` floor AND stands
+    // fast. FIX (W1-A, calcAttackNumber's stat8->stat9 bug): attackNumber's
+    // friendlyCount now reads `stat9`, which `refreshUnitMorale` overwrites
+    // from stat7/8/10/11 (+leaderBlend, -attrition, +terrain) right before
+    // this check -- a directly-set `stat9` alone is NOT enough anymore (this
+    // file's own refreshUnitMorale citation). All four feeder stats at 100
+    // gives a post-refresh stat9 in the mid-to-high 80s (weightedAvg
+    // 0.85*100+0.15=85.15, minimal attrition off this weak weapon, +3
+    // terrain) -> attackNumber~1.4, safely above retreatConstant 1.15 -- so
+    // it reliably STANDS FAST, satisfying this mechanism's own "primary
+    // defender's outcome resolved to kNone" gate.
     ScenarioSet set = makeSet(
         {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/200, /*origMen=*/200),
          makeUnit(2000, 1, /*hex*/104, 0, 9002, 5, /*men=*/200, /*origMen=*/200)},
@@ -570,9 +596,11 @@ TEST_CASE("resolveAttack: kRangedMutual attacker rout/retreat -- a standing long
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
     st.units[1].supply = 8;
-    st.units[1].stat7 = 100;  // defender: clears retreatCheck's floor AND stands fast (see citation above)
+    st.units[1].stat7 = 100;  // defender: clears retreatCheck's floor AND (post-refresh) stands fast
     st.units[1].stat8 = 100;
-    st.units[1].stat9 = 100;
+    st.units[1].stat9 = 100;  // pre-attack value only -- overwritten by the forward round's own refresh
+    st.units[1].stat10 = 100;
+    st.units[1].stat11 = 100;
 
     FixedRng rng(40);  // clean rngTerm; weak weapon keeps severity/casualties modest either way
     const AttackResult r = resolveAttack(st, 0, /*targetHex=*/104, unitTypes, rangedWeapons, terrFx, transFx,
@@ -698,9 +726,12 @@ TEST_CASE("refreshUnitMorale: the attacker is refreshed too, and the [1,99] clam
     }
 }
 
-TEST_CASE("resolveAttack: repeated attrition eventually drives defender stat9 below 2, tripping "
-          "retreatCheck's own escape hatch into a rout -- attrition can finally rout a unit "
-          "(issue #16 fix, mutation-sensitive) [RE combat.cpp retreatCheck's `unit.stat9 < 2` gate]") {
+TEST_CASE("resolveAttack: repeated attrition eventually crosses retreatCheck's own attackNumber "
+          "threshold, breaking a previously-standing unit -- W1-A RE-DERIVATION: the fix couples "
+          "attackNumber to the SAME attrition-driven stat9 the low-stat escape hatch always read, so "
+          "the THRESHOLD path (not just the stat9<2 escape hatch) now answers to attrition (issue #16 "
+          "fix, mutation-sensitive) [RE combat.cpp calcAttackNumber's friendlyCount=stat9, "
+          "retreatCheck's threshold compare]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(4, 5);
@@ -708,26 +739,35 @@ TEST_CASE("resolveAttack: repeated attrition eventually drives defender stat9 be
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
+    // RE-DERIVED (W1-A): this test's ORIGINAL premise -- that attrition could
+    // only ever break a unit via retreatCheck's `stat7<2||stat8<2||stat9<2`
+    // escape hatch, because the pre-fix `calcAttackNumber` read the static,
+    // attrition-immune `stat8` -- no longer holds once `friendlyCount` reads
+    // `stat9` (this file's own fresh-defender-STANDS test has the RE trail).
+    // `stat9` is now the SAME value both the escape hatch AND the threshold
+    // compare read, and the threshold's own floor (stat9>=71.875 to clear
+    // retreatConstant 1.15) is far ABOVE the escape hatch's own floor
+    // (stat9<2) -- so a declining stat9 crosses the threshold and
+    // retreats/routs the unit LONG before it could ever reach <2. Empirically
+    // verified (a throwaway instrumented run of this exact fixture, printing
+    // stat9 every round): with a healthy stat7/8/10/11=90 cluster (weighted-
+    // stat average ~80, +3 terrain, initial stat9=90 before the first
+    // refresh overwrites it), stat9 grinds down roughly 1 point per ~30-40
+    // rounds as `men` slides, crossing retreatConstant's own 72-point floor
+    // at round 339 (stat9 71 -> defenderRetreated) -- nowhere near the
+    // escape hatch's own <2 floor. The escape hatch is not "gone" (a unit
+    // with catastrophic org stats to begin with can still reach it), but
+    // attrition-driven decline alone now defeats a unit via the ordinary
+    // threshold, which is the actually load-bearing behavior issue #16 asked
+    // for ("attrition eventually breaks a unit") and a stronger fix outcome
+    // than the pre-fix escape-hatch-only path.
+    //
     // A large, weak-firepower attacker chips away at a huge defender over many
     // attacks (weapon 501 melee, Power=50 -> modest severity per hit) so `men`
     // slides gradually below `origMen` without ever wiping the defender
     // outright -- the attrition term climbs attack over attack instead of the
-    // unit dying in one hit. stat8=72 keeps retreatCheck's OWN threshold path
-    // (calcAttackNumber's friendlyCount=stat8 term, attackNumber=stat8*0.016
-    // here since leaderStat/terrain/elevation are all 0 in this fixture)
-    // PERMANENTLY at 1.152 >= retreatConstant 1.15 -- attackNumber never
-    // changes round to round (stat8 itself is never touched by casualties),
-    // so if the threshold path alone decided every check, EVERY round would
-    // stand fast, forever. stat7=3 (safely >=2, avoiding its OWN direct
-    // escape-hatch component) and stat10=stat11=0 (unconstrained by
-    // retreatCheck, kept low so the weighted-stat average has little to
-    // spare) are chosen so that stat9's OWN independent trajectory (driven
-    // purely by the attrition term as `men` falls) is what eventually trips
-    // the `stat9<2` OR-gate FIRST, short-circuiting retreatCheck before its
-    // threshold logic ever runs -- the escape hatch, not the pre-existing
-    // threshold mechanism, is what this test proves. Hexes 101/102 -- the
-    // SAME adjacent pair the F2 regression guard above uses on this same 4x5
-    // map.
+    // unit dying in one hit. Hexes 101/102 -- the SAME adjacent pair the F2
+    // regression guard above uses on this same 4x5 map.
     ScenarioSet set = makeSet(
         {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/50, /*origMen=*/50),
          makeUnit(2000, 1, /*hex*/102, 0, 9002, 5, /*men=*/1000, /*origMen=*/1000)},
@@ -737,17 +777,17 @@ TEST_CASE("resolveAttack: repeated attrition eventually drives defender stat9 be
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
     st.units[1].supply = 8;
-    st.units[1].stat7 = 3;
-    st.units[1].stat8 = 72;
+    st.units[1].stat7 = 90;
+    st.units[1].stat8 = 90;
     st.units[1].stat9 = 90;  // initial value -- overwritten by the FIRST attack's own refresh before ever being read
-    st.units[1].stat10 = 0;
-    st.units[1].stat11 = 0;
+    st.units[1].stat10 = 90;
+    st.units[1].stat11 = 90;
 
     FixedRng rng(777);
     bool stoodFastAtLeastOnce = false;
-    bool escapeHatchTripped = false;
+    bool attritionBrokeTheUnit = false;
     int lastStat9BeforeGate = 100;
-    for (int i = 0; i < 2000 && !escapeHatchTripped; ++i) {
+    for (int i = 0; i < 2000 && !attritionBrokeTheUnit; ++i) {
         // Fully heal/reset the attacker each round so casualties keep landing
         // -- isolates the defender's OWN morale grind from the attacker ever
         // being destroyed/retreating (or blocked by the `fired` gate) itself
@@ -763,38 +803,47 @@ TEST_CASE("resolveAttack: repeated attrition eventually drives defender stat9 be
         REQUIRE(r.ok);
         // `defenderRetreated` (a genuine kRetreat, or a kRout with a legal
         // escape hex -- both go THROUGH resolveMoraleOutcome, i.e. through
-        // retreatCheck's own decision) is the unambiguous signal that the
-        // escape hatch fired -- unlike `defenderDestroyed`, which could ALSO
-        // mean "casualties alone zeroed the defender" (the per-defender
-        // loop's own `else` branch, which never calls retreatCheck at all).
-        // This open 4x5 board with only these two units always has a legal
-        // retreat hex once retreatCheck decides non-kStandFast, so
-        // `defenderRetreated` is the expected shape here, not a trapped
-        // destroy.
+        // retreatCheck's own decision) is the unambiguous signal that
+        // attrition broke the unit's morale -- unlike `defenderDestroyed`,
+        // which could ALSO mean "casualties alone zeroed the defender" (the
+        // per-defender loop's own `else` branch, which never calls
+        // retreatCheck at all). This open 4x5 board with only these two
+        // units always has a legal retreat hex once retreatCheck decides
+        // non-kStandFast, so `defenderRetreated` is the expected shape here,
+        // not a trapped destroy.
         if (r.defenderRetreated) {
-            escapeHatchTripped = true;
+            attritionBrokeTheUnit = true;
         } else {
             REQUIRE_FALSE(r.defenderDestroyed);  // would mean casualties alone killed it -- not this test's mechanism
             stoodFastAtLeastOnce = true;
         }
     }
     // Sudden-collapse shape: the unit stood fast on earlier attacks (attrition
-    // takes several hits to grind stat9 under 2), NOT routed from the very
-    // first attack.
+    // takes several hundred hits to grind stat9 down to the threshold), NOT
+    // routed from the very first attack.
     CHECK(stoodFastAtLeastOnce);
-    // The escape hatch actually tripped -- attrition alone (retreatCheck's own
-    // threshold path stays permanently satisfied via stat8, this test's own
-    // citation above) eventually retreated/routed the defender.
-    CHECK(escapeHatchTripped);
+    // Attrition alone eventually broke the unit -- the mutation tooth: revert
+    // the stat8->stat9 fix and `friendlyCount` goes back to the static,
+    // attrition-immune stat8 (permanently >=71.875 here), so the threshold
+    // path never fires; with these healthy stats the escape hatch (stat9<2)
+    // is unreachable within the max attrition term's own -25 floor either --
+    // `attritionBrokeTheUnit` would stay false for all 2000 rounds, failing
+    // this check.
+    CHECK(attritionBrokeTheUnit);
     // The trend was already well underway heading into the deciding attack
-    // (not a coincidence of the very first refresh already being <2) --
-    // `lastStat9BeforeGate` is the value the PRIOR round's own refresh left
-    // in place, read before the deciding round's resolveAttack call runs.
+    // (not a coincidence of the very first refresh already being below
+    // threshold) -- `lastStat9BeforeGate` is the value the PRIOR round's own
+    // refresh left in place, read before the deciding round's resolveAttack
+    // call runs.
     CHECK(lastStat9BeforeGate < 90);  // moved meaningfully off its healthy starting value
-    // The gate's own precondition, precisely: stat9 sits below 2 in the FINAL
-    // state, refreshed by the deciding attack's own defender-loop call
-    // immediately before retreatCheck read it.
-    CHECK(st.units[1].stat9 < 2);
+    // The deciding round's own refresh crossed BELOW retreatConstant's own
+    // 72-point floor (stat9>=72 -> attackNumber=stat9*0.016>=1.152>=1.15
+    // stands) -- demonstrably the ordinary threshold path, not a coincidence
+    // -- while staying FAR above the old escape hatch's own <2 floor,
+    // proving this is genuinely the threshold mechanism and not a
+    // mislabeled escape-hatch trip.
+    CHECK(st.units[1].stat9 < 72);
+    CHECK(st.units[1].stat9 > 2);
 }
 
 TEST_CASE("refreshUnitMorale: term-level checks for the non-approximated terms "

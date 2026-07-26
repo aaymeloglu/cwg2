@@ -555,9 +555,9 @@ TEST_CASE("corpus: BULL1 scripted battle satisfies combat INVARIANTS after every
     runBull1Script(st, unitTypes, weapons, tileInfo, terrFx, transFx, set.map, rng);
 }
 
-TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender eventually rout it "
-          "by ATTRITION (stat9<2 escape hatch), stat9 never leaves [1,99] across the whole run "
-          "(Stage 8 Task 3, issue #16, combat_DrlRecomputeUnitMorale)",
+TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender eventually break it "
+          "by ATTRITION via retreatCheck's own threshold, stat9 never leaves [1,99] across the whole "
+          "run (Stage 8 Task 3/W1-A, issue #16, combat_DrlRecomputeUnitMorale)",
           "[corpus]") {
     const fs::path root = corpusDataRoot();
     // The exists() guard checks the CWG2DATA level, not just iso/ -- this
@@ -598,47 +598,58 @@ TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender e
     REQUIRE(moveResult.ok);  // [INV] the known-legal marquee move (runBull1Script's own citation)
     st.units[size_t(radford)].formation = 1;  // isolates the attack math, matching runBull1Script's own rationale
 
-    // Boone's REAL stat cluster (dumped this task: stat7=82/stat8=85/
-    // stat10=83/stat11=79, a healthy veteran unit) sits FAR too high for
-    // attrition alone to ever cross the `stat9<2` gate -- refreshUnitMorale's
-    // own attrition term tops out at 25 (men->0), and EVERY real BULL1 unit
-    // this pass surveyed carries a weighted-stat-average baseline around
-    // 75-90, so a floor of baseline-25 never approaches 2 for any unit this
-    // scenario actually authors. To exercise the (rare, extreme) attrition-
-    // rout mechanism within a bounded round count, Boone's own stat cluster
-    // and leader assignment are overridden to a documented low band here --
-    // the SAME kind of "isolate the mechanism being tested, override the
-    // confound" fixture choice runBull1Script's own MP-override already
-    // establishes as precedented in this file ("a deliberate test-fixture
-    // choice, not a claim about the scenario's own authored data"). The real
-    // map, real hex-7030 terrain (TerrFxRow::morale resolves to 0 there,
-    // corpus-verified this task), real WEAPON.TXT (Radford's real melee
-    // weapon, Range 0), and real adjacency all stay genuine.
-    //   - stat7=3 (safely >=2, avoiding retreatCheck's OWN direct
-    //     stat7<2 escape-hatch component)
-    //   - stat8=88, leaderIdx=-1 (no leader -> calcAttackNumber's leaderStat
-    //     folds to 0): keeps retreatCheck's ORDINARY threshold path
-    //     (attackNumber = stat8*4*0.2*0.02 = 1.408) PERMANENTLY above
-    //     Boone's own real class-3 (Specialist) retreatConstant (1.15+0.2
-    //     bias = 1.35, combat.cpp's own class-keyed table) -- attackNumber
-    //     never changes round to round (stat8/leaderStat aren't touched by
-    //     casualties), so the ONLY way this defender ever routs is the
-    //     `stat9<2` OR-gate, which retreatCheck evaluates BEFORE the
-    //     threshold logic ever runs.
-    //   - stat10=stat11=0 (unconstrained by retreatCheck, kept low so the
-    //     weighted-stat average has little to spare beyond the stat8 floor
-    //     the threshold margin above requires).
+    // RE-DERIVED (W1-A, calcAttackNumber's stat8->stat9 bug). The ORIGINAL
+    // fixture here overrode Boone to {stat7=3, stat8=88, stat10=stat11=0,
+    // leaderIdx=-1} specifically so the pre-fix `calcAttackNumber` (reading
+    // the static `stat8`) held attackNumber PERMANENTLY above retreatConstant
+    // -- making the `stat9<2` escape hatch the ONLY way this fixture could
+    // ever break the defender. Post-fix, `calcAttackNumber` reads `stat9`
+    // (this file's own combat_morale_test.cpp sibling has the full RE
+    // trail), so that override no longer isolates anything -- stat9 (via
+    // refreshUnitMorale) now drives BOTH the escape hatch AND the ordinary
+    // threshold, and the threshold's own floor (~72-85 depending on leader/
+    // stat cluster) is crossed LONG before stat9 could ever reach <2.
+    //
+    // Two real-stat extremes were checked empirically (this exact fixture,
+    // instrumented) before choosing this fixture's own reduced override:
+    //   - Boone's REAL leader (id 186, health 100) makes calcAttackNumber's
+    //     own UNCLAMPED `leaderStat` term so large ((stat9*4+100)*0.004) that
+    //     attackNumber never drops below retreatConstant even with `men`
+    //     floored at 1 (500-round sweep, never broke) -- the real leader
+    //     swamps the mechanism entirely.
+    //   - Boone's REAL org stats WITHOUT a leader (stat7=82/stat8=85/
+    //     stat10=83/stat11=79, leaderBlend clamped to 1) give a weighted-stat
+    //     average (~70) already BELOW retreatConstant (needs stat9>=85 for a
+    //     class-3 Specialist) on the very first round, before any attrition
+    //     -- no "stood fast, then broke" shape to observe at all.
+    // This fixture's own real hex-7030 terrain contributes 0 to
+    // refreshUnitMorale's own morale term (TerrFxRow::morale, corpus-verified
+    // this task) -- unlike the synthetic +3 combat_morale_test.cpp's own
+    // sibling test enjoys -- so even MAXING stat7/8/10/11 at 99 (weighted
+    // average ceiling 84.3->84) falls 1 point short of the 85 a leaderless
+    // class-3 Specialist needs to clear retreatConstant on round 0. A SMALL,
+    // explicit leader-health override (50, not the real 100) closes that gap
+    // -- large enough to lift the weighted average safely above threshold at
+    // the start (round 0: stat9=90, attackNumber~1.68), small enough that
+    // attritional decline (men grinding down from 107 toward the men->0
+    // floor over the real casualty-per-hit rate this real matchup produces)
+    // still crosses retreatConstant's own floor within a bounded round count
+    // (empirically: round 14, stat9=71, attackNumber~1.31<1.35) -- a
+    // documented, honest "reduced override," not the drastic isolation the
+    // pre-fix version needed. stat7/8/10/11 maxed at 99 (the `.UDT` domain
+    // ceiling) buys the margin the leader override alone doesn't fully cover.
     BattleUnit& defender = st.units[size_t(boone)];
-    defender.stat7 = 3;
-    defender.stat8 = 88;
-    defender.stat10 = 0;
-    defender.stat11 = 0;
-    defender.leaderIdx = -1;
+    defender.stat7 = 99;
+    defender.stat8 = 99;
+    defender.stat10 = 99;
+    defender.stat11 = 99;
+    st.leaders[size_t(defender.leaderIdx)].health = 50;
 
     StdRng rng(777);
     bool stoodFastAtLeastOnce = false;
-    bool escapeHatchTripped = false;
-    for (int i = 0; i < 500 && !escapeHatchTripped; ++i) {
+    bool attritionBrokeTheUnit = false;
+    int lastStat9BeforeGate = 100;
+    for (int i = 0; i < 500 && !attritionBrokeTheUnit; ++i) {
         // Fully heal/reset the attacker each round (matches combat_morale_
         // test.cpp's own direct-fixture sibling test's technique) so
         // casualties keep landing -- isolates the defender's OWN morale grind
@@ -652,6 +663,7 @@ TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender e
         st.units[size_t(radford)].fired = false;
         st.units[size_t(radford)].supply = 10;
         REQUIRE(defender.men > 0);  // defensive: should not happen (attrition, not annihilation)
+        lastStat9BeforeGate = defender.stat9;
 
         const AttackResult r = resolveAttack(st, radford, 7030, unitTypes, weapons, terrFx, transFx, tileInfo,
                                              set.map, rng, nullptr);
@@ -662,7 +674,7 @@ TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender e
         CHECK(defender.stat9 >= 1);
         CHECK(defender.stat9 <= 99);
         if (r.defenderRetreated) {
-            escapeHatchTripped = true;
+            attritionBrokeTheUnit = true;
         } else {
             // `defenderDestroyed` here (casualties alone zeroing Boone,
             // bypassing retreatCheck entirely) would mean this fixture's
@@ -671,7 +683,25 @@ TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender e
             stoodFastAtLeastOnce = true;
         }
     }
-    CHECK(stoodFastAtLeastOnce);   // sudden-collapse shape: stood fast on earlier rounds
-    CHECK(escapeHatchTripped);     // attrition alone eventually routed/retreated the real defender
-    CHECK(defender.stat9 < 2);     // the escape hatch's own precondition, in the final state
+    CHECK(stoodFastAtLeastOnce);       // sudden-collapse shape: stood fast on earlier rounds
+    // Attrition alone eventually broke the real defender -- the mutation
+    // tooth: revert the stat8->stat9 fix and attackNumber goes back to
+    // reading the static stat8=99 (permanently ~1.6, per this fixture's own
+    // override), never crossing retreatConstant regardless of how far `men`
+    // grinds down; this check would fail for all 500 rounds.
+    CHECK(attritionBrokeTheUnit);
+    // The trend was already well underway heading into the deciding attack
+    // (empirically round 14, stat9 71 -- see this fixture's own citation
+    // above), not a coincidence of the very first refresh already being
+    // below threshold.
+    CHECK(lastStat9BeforeGate < 90);
+    // RE-DERIVED (W1-A): the deciding round's own refresh crossed BELOW the
+    // ordinary threshold (a leaderStat=50-boosted class-3 Specialist's own
+    // retreatConstant floor, ~72 for this fixture's stat cluster) while
+    // staying FAR above the OLD stat9<2 escape hatch floor -- proving this
+    // real-corpus grind now breaks the unit via the ordinary threshold path,
+    // the same mechanism combat_morale_test.cpp's own synthetic sibling test
+    // demonstrates in a fully controlled fixture.
+    CHECK(defender.stat9 < 72);
+    CHECK(defender.stat9 > 2);
 }

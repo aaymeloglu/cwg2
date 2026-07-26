@@ -104,7 +104,15 @@ inline const std::string kTransFxHeader = "TerrFX ID\tIndex\tGraphic id\tLOS Blo
 
 // Grass, class 1, both formations: Move=1 (cheap so units can be positioned
 // adjacently within a small MP budget), Prepared=6, Natural=2 (distinct,
-// nonzero cover values so the cover math is testable).
+// nonzero cover values so the cover math is testable). DELIBERATELY class-1
+// ONLY -- several existing tests key a non-infantry unit's cover/fire-power
+// math on `terrainEffectSum` staying UNRESOLVED (falling back to 0) for
+// classes this table doesn't cover (W1-A fix round: an earlier attempt to
+// extend this table to classes 3/4/5/7 broke those tests' own hand-computed
+// magnitudes -- reverted). A test that needs a class other than 1 to
+// actually RESOLVE terrain (e.g. so `moveCost`/`findRetreatHex` sees a
+// passable hex instead of "blocked") should build its OWN local TerrFxTable
+// rather than widen this shared one.
 inline TerrFxTable makeUniformTerrFx() {
     const std::string row0 =
         "1\tGrass\t1\t0\tGrass\t0\t1\t3\t0\t3\t0\t1\t6\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";

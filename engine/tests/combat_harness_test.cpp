@@ -74,6 +74,7 @@ struct UnitSpec {
     int supply = 8;
     bool dugIn = false;
     int formation = 0;
+    int stat10 = 0, stat11 = 0;
 };
 
 // Build a BattleState from specs. units[i] corresponds to specs[i] (all specs
@@ -91,6 +92,8 @@ BattleState buildState(const Fixture& fx, const std::vector<UnitSpec>& specs) {
         st.units[i].stat7 = specs[i].stat7;
         st.units[i].stat8 = specs[i].stat8;
         st.units[i].stat9 = specs[i].stat9;
+        st.units[i].stat10 = specs[i].stat10;
+        st.units[i].stat11 = specs[i].stat11;
         st.units[i].dugIn = specs[i].dugIn;
         st.units[i].formation = specs[i].formation;
     }
@@ -98,11 +101,28 @@ BattleState buildState(const Fixture& fx, const std::vector<UnitSpec>& specs) {
 }
 
 // "Healthy" org stats: high enough that retreatCheck's attackNumber clears
-// retreatConstant, so the unit STANDS rather than retreats/routs (combat.cpp:606
-// low-org gate needs each stat >= 2; combat.cpp:648 stands when
-// attackNumber = stat8*0.016 >= 1.15). Used wherever a defender must hold its
-// ground for the fact under test to be observable.
-constexpr int kHealthy7 = 10, kHealthy8 = 80, kHealthy9 = 10;
+// retreatConstant, so the unit STANDS rather than retreats/routs. FIX (W1-A,
+// calcAttackNumber's stat8->stat9 bug): attackNumber's own friendlyCount now
+// reads `stat9` -- the value `refreshUnitMorale`/`combat_DrlRecomputeUnitMorale`
+// OVERWRITES from the unit's OWN stat7/8/10/11 cluster (+leaderBlend,
+// -attrition, +terrain) right before every rout/retreat check, per this
+// file's own refreshUnitMorale citation (combat.cpp:1033-1084). A pre-set
+// `stat9` is therefore NOT what retreatCheck ends up reading -- only
+// stat7/8/10/11 (which feed the refresh) matter now. `kHealthy9` is kept
+// (inert) only so existing brace-init call sites that still list 9 fields
+// don't need reshaping. Maxing all four terms (99 each, `.UDT`'s own [1,99]
+// domain ceiling) was verified empirically (a throwaway probe harness run
+// against each of T1/T2/T5's own real fixture shapes, seed-for-seed) to
+// clear retreatConstant (1.15, attackNumber=stat9*0.016>=1.15 => stat9>=72)
+// with real margin even after a single round's own attrition term: T1-shape
+// (2000v2000) refreshes to stat9 in the high 70s/low 80s, T2-shape
+// (2000v2000, artillery) to 82, and the worst case, T5-shape's badly
+// outnumbered 100-man defender against a 2000-man attacker, to 75 -- thin
+// but still clearing 72. A lower "healthy" value (90) left T5's own
+// heavily-outnumbered defender at stat9=70, BELOW the gate -- it retreated
+// instead of standing, which is why this constant is maxed, not merely
+// "high."
+constexpr int kHealthy7 = 99, kHealthy8 = 99, kHealthy9 = 99, kHealthy10 = 99, kHealthy11 = 99;
 
 }  // namespace
 
@@ -112,8 +132,10 @@ constexpr int kHealthy7 = 10, kHealthy8 = 80, kHealthy9 = 10;
 TEST_CASE("harness T1: adjacent melee infantry inflict MUTUAL casualties") {
     Fixture fx;
     BattleState st = buildState(fx, {
-        {1000, 0, /*hex*/0, /*type*/9001, /*wpn*/501, /*men*/2000, kHealthy7, kHealthy8, kHealthy9},  // attacker
-        {2000, 1, /*hex*/1, /*type*/9001, /*wpn*/501, /*men*/2000, kHealthy7, kHealthy8, kHealthy9},  // defender
+        {1000, 0, /*hex*/0, /*type*/9001, /*wpn*/501, /*men*/2000, kHealthy7, kHealthy8, kHealthy9, 8, false, 0,
+         kHealthy10, kHealthy11},  // attacker
+        {2000, 1, /*hex*/1, /*type*/9001, /*wpn*/501, /*men*/2000, kHealthy7, kHealthy8, kHealthy9, 8, false, 0,
+         kHealthy10, kHealthy11},  // defender
     });
 
     const BattleState before = st;
@@ -138,8 +160,10 @@ TEST_CASE("harness T2: artillery is one-sided out of reach, mutual when adjacent
 
     auto runVsDefenderAt = [&](int defenderHexId) {
         BattleState st = buildState(fx, {
-            {1000, 0, /*hex*/0, /*type*/9007, /*wpn*/505, /*men*/2000, kHealthy7, kHealthy8, kHealthy9},  // artillery R5
-            {2000, 1, defenderHexId, /*type*/9001, /*wpn*/502, /*men*/2000, kHealthy7, kHealthy8, kHealthy9},  // inf R1
+            {1000, 0, /*hex*/0, /*type*/9007, /*wpn*/505, /*men*/2000, kHealthy7, kHealthy8, kHealthy9, 8, false, 0,
+             kHealthy10, kHealthy11},  // artillery R5
+            {2000, 1, defenderHexId, /*type*/9001, /*wpn*/502, /*men*/2000, kHealthy7, kHealthy8, kHealthy9, 8, false,
+             0, kHealthy10, kHealthy11},  // inf R1
         });
         const BattleState before = st;
         FixedRng rng(32767);  // never lands a leader roll -- keeps the one-sidedness clean
@@ -222,8 +246,10 @@ TEST_CASE("harness T4: mounted cavalry fires weaker than dismounted (the 0.8 mou
 TEST_CASE("harness T5: a fresh healthy defender STANDS on a single hit (never routs on first contact)") {
     Fixture fx;
     BattleState st = buildState(fx, {
-        {1000, 0, /*hex*/0, /*type*/9001, /*wpn*/501, /*men*/2000, kHealthy7, kHealthy8, kHealthy9},  // strong attacker
-        {2000, 1, /*hex*/1, /*type*/9001, /*wpn*/501, /*men*/100, kHealthy7, kHealthy8, kHealthy9},   // fresh defender
+        {1000, 0, /*hex*/0, /*type*/9001, /*wpn*/501, /*men*/2000, kHealthy7, kHealthy8, kHealthy9, 8, false, 0,
+         kHealthy10, kHealthy11},  // strong attacker
+        {2000, 1, /*hex*/1, /*type*/9001, /*wpn*/501, /*men*/100, kHealthy7, kHealthy8, kHealthy9, 8, false, 0,
+         kHealthy10, kHealthy11},  // fresh defender (badly outnumbered -- see kHealthy's own margin citation)
     });
 
     const BattleState before = st;

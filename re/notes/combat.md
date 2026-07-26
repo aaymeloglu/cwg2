@@ -2297,6 +2297,25 @@ elevation penalty for that mode) and folded through a bit-trick abs()
 Both constants raw-PE-verified this task. Feeds `combat_DrlRetreatCheck`'s
 threshold compare above.
 
+**BUG FIX (Stage 8 W1-A, issue: attrition never breaks units).** The
+"+0x78" above is `unk_0x4`-RELATIVE (raw decompile: `00464f70:30`'s own
+`g_UnitDataTable[unitIdx].unk_0x4 + 0x78`) — the SAME `unk_0x4`-relative
+translation trap `combat_DrlRetreatCheck`'s own "Field identity VERIFIED"
+note (above, this file's `FUN_00463df0`/`FUN_00463f20` section) already
+flags for ITS OWN triple. Translated the same way here: an ABSOLUTE roster
+offset (+the `unk_0x4` base itself), `+0x78` relative = `+0x7c` absolute =
+**`stat9`**, NOT `stat8` (`+0x78` absolute). `rules/combat.cpp`'s own
+`calcAttackNumber` read `unit.stat8` here — the port's own in-code comment
+carried a stale, uncorrected `+0x4` translation (never independently
+re-verified against this section once the SIBLING function's own escape-
+hatch triple got its translation fix) — `stat8` is a static roster column
+casualties never touch, while `stat9` is the exact value
+`combat_DrlRecomputeUnitMorale`/`refreshUnitMorale` overwrites every attack
+from the unit's own attrition term. Reading `stat8` made retreatCheck's
+threshold path permanently deaf to attrition (a unit ground from 117 men to
+1 kept the same attackNumber the whole battle) — the actual reported bug.
+Fixed to `unit.stat9`.
+
 ### `0048c510` vs `0048aba0`/`0048dee0`/`0048e740` — independently verified (Task 9b)
 
 Per this task's own brief ("four do_the_combat wrappers... not yet

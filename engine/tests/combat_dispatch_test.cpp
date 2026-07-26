@@ -1090,16 +1090,22 @@ TEST_CASE("resolveAttack: a kRangedMutual return round uses the FORWARD firepowe
         {"505", "5", "50", "50", "0", "8", "1"},    // attacker: Range=5 -> kRangedMutual dispatch
         {"501", "1", "999", "1", "0", "8", "1"},    // defender/shooter: Range=1 (in reach, no /9 discount)
     };
-    // makeUnitWithStats -- the DEFENDER needs a high stat8 (not the 20
-    // default): retreatCheck's own attackNumber = stat8*4*0.2*0.02 must clear
-    // its retreatConstant (~1.15 for class-1 infantry) or the forward round's
-    // own morale check routs/retreats it BEFORE the return-fire round can
-    // run, breaking the hex-adjacency reach gate this test depends on.
-    // stat8=100 -> attackNumber=1.6, safely above 1.15 -> kStandFast.
+    // makeUnitWithStats -- the DEFENDER needs a high stat7/8/10/11 cluster
+    // (not the defaults): FIX (W1-A, calcAttackNumber's stat8->stat9 bug):
+    // retreatCheck's own attackNumber now reads `stat9`, which
+    // `refreshUnitMorale` overwrites from stat7/8/10/11 (+leaderBlend,
+    // -attrition, +terrain) right before the forward round's own morale
+    // check -- a directly-set `stat9` alone no longer works (this file's own
+    // W1-A citation trail lives in combat_morale_test.cpp's fresh-defender-
+    // STANDS test). All four feeder stats at 99 (the `.UDT` domain ceiling)
+    // clears retreatConstant with real margin, so the defender stands
+    // through the forward round instead of routing/retreating BEFORE the
+    // return-fire round can run, which would break the hex-adjacency reach
+    // gate this test depends on.
     ScenarioSet set = makeSet(
         {makeUnitWithStats(1000, 0, /*hex=*/0, 0, /*men=*/2000, /*origMen=*/2000),
-         makeUnitWithStats(2000, 1, /*hex=*/1, 0, /*men=*/2000, /*origMen=*/2000, /*stat7=*/50, /*stat8=*/100,
-                           /*stat9=*/50)},
+         makeUnitWithStats(2000, 1, /*hex=*/1, 0, /*men=*/2000, /*origMen=*/2000, /*stat7=*/99, /*stat8=*/99,
+                           /*stat9=*/99, /*stat10=*/99, /*stat11=*/99)},
         unitTypes, weapons);
     set.roster.units[0].unitTypeId = 9001;
     set.roster.units[0].weaponId = 505;
@@ -1258,10 +1264,17 @@ TEST_CASE("resolveAttack: a long-range attack out of the defender's return-reach
         // Healthy org stats so the defender STANDS rather than retreats -- this
         // test isolates the return-fire REACH gate, and after the bug-11 fix a
         // routing defender would flee to a farther hex (out of melee reach),
-        // which is a different mechanic than the one under test here.
-        st.units[1].stat7 = 10;
-        st.units[1].stat8 = 80;
-        st.units[1].stat9 = 10;
+        // which is a different mechanic than the one under test here. FIX
+        // (W1-A, calcAttackNumber's stat8->stat9 bug): attackNumber's own
+        // friendlyCount now reads `stat9`, which `refreshUnitMorale`
+        // overwrites from stat7/8/10/11 right before this check -- all four
+        // feeder stats maxed at 99 (combat_morale_test.cpp's own W1-A
+        // citation has the margin trail) clears retreatConstant reliably.
+        st.units[1].stat7 = 99;
+        st.units[1].stat8 = 99;
+        st.units[1].stat9 = 99;
+        st.units[1].stat10 = 99;
+        st.units[1].stat11 = 99;
         FixedRng rng(32767);     // never wins a leader-death roll
         return resolveAttack(st, 0, defenderHexId, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng,
                              nullptr);
