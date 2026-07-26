@@ -9,6 +9,7 @@
 #include "battle/battle_model.h"
 #include "battle/camera.h"
 #include "battle/hex_geometry.h"
+#include "gamedata/soundfx.h"
 #include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
@@ -19,6 +20,8 @@
 #include "shell/screens/battle_hud.h"
 
 namespace cwg2 {
+
+class SfxPlayer;
 
 // Stage 6 Task 8's own move-order camera animation state (BattleScreen::
 // update() drives it -- see that method's own citation on why the unit
@@ -71,8 +74,8 @@ class BattleScreenInput {
 public:
     BattleScreenInput(BattleModel& model, UndoStack& undo, BattleHud& hud, const SpreadTable& unitTypes,
                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                      const SpreadTable& weapons, const std::optional<Camera>& camera,
-                      std::optional<MoveAnimation>& moveAnim, Rng& rng)
+                      const SpreadTable& weapons, const SoundFxTable& soundFx,
+                      const std::optional<Camera>& camera, std::optional<MoveAnimation>& moveAnim, Rng& rng)
         : model_(model),
           undo_(undo),
           hud_(hud),
@@ -81,9 +84,19 @@ public:
           terrFx_(terrFx),
           transFx_(transFx),
           weapons_(weapons),
+          soundFx_(soundFx),
           camera_(camera),
           moveAnim_(moveAnim),
           rng_(rng) {}
+
+    // Late-bound (BattleScreen's own constructor runs before AppContext
+    // exists -- see battle_screen.h's own ctx.sfx citation): BattleScreen::
+    // enter(ctx) calls this once, mirroring UnitChromeSet's own "default-
+    // constructed here, replaced once the live dependency is known" idiom.
+    // nullptr-safe throughout (playUnitVoice/playRow no-op when unset,
+    // matching every other ctx.sfx call site in this codebase, e.g.
+    // battle_screen.cpp's `if (ctx.music)` guard).
+    void setSfx(SfxPlayer* sfx) { sfx_ = sfx; }
 
     // Task 12 (battlefield.md "Selection model"): right MouseDown -> hex hit-
     // test -> occupant selection, cycling the stack on a repeat right-click.
@@ -140,6 +153,35 @@ public:
     // issueMoveOrder's own "No, sir" citation already documents) -- instant
     // resolution + the result modal is this port's own documented
     // substitute, per the plan's own contingency for this exact gap.
+    // Wave 5 Task M: when `stackChoiceRequired` (rules/combat.h) flags a
+    // combat-choice modal for a HUMAN attacker, issueAttackOrder does NOT
+    // resolve the attack -- it stashes the pending request here and returns
+    // a synthetic no-op AttackResult (ok=false, empty reason) so the caller
+    // never mistakes it for a real rejection (check pendingStackChoiceAttack()
+    // first, same "query before trusting an empty-looking result" idiom
+    // prepareRestModal's own nullopt already establishes). BattleScreen owns
+    // the actual modal widget (matching the resupply-modal split: this class
+    // exposes the query/resolve pair, never the widget itself) -- see its
+    // own citation for the open/dismiss wiring. An AI-controlled attacker
+    // never stashes: the trigger's own pinned constant (kBothUnits/
+    // kJustCombat) is resolved and passed straight through, matching
+    // ai_turn_driver.cpp's own "never opens a modal" gating pattern used
+    // elsewhere (bulk resupply, etc.).
+    struct PendingStackChoiceAttack {
+        int unitIdx;
+        int toHexId;
+        StackChoiceModal which;
+    };
+    const std::optional<PendingStackChoiceAttack>& pendingStackChoiceAttack() const {
+        return pendingStackChoiceAttack_;
+    }
+    // Resumes a stashed pending attack with the human's modal answer,
+    // clearing the pending state first (so a re-entrant call -- there
+    // shouldn't be one, but see issueAttackOrder's own "no cancel" citation
+    // -- can never replay the same attack twice). No-op (empty AttackResult)
+    // if nothing is pending.
+    AttackResult resolvePendingStackChoiceAttack(StackTargetChoice choice);
+
     AttackResult issueAttackOrder(int toHexId);
 
     // Stage 6 Task 8.5: buttons 1-3 (dig-in/formation) + the F hotkey. No-op
@@ -207,6 +249,54 @@ public:
         return attackRange_ ? &*attackRange_ : nullptr;
     }
 
+    // Stage 7 Task 6: the unit-action/combat voice lane (re/notes/av.md's
+    // `audio_PlayUnitSfx` 004aeff0 caller census). `unitIdx`'s own
+    // UnitTypeID (rules::unitTypeIdOf, NOT unitTypeIdx) and LIVE formation
+    // (read fresh from model_.state, so a formation-changing action -- e.g.
+    // the attack path's own auto-reform -- picks the POST-change voice, av.md
+    // §"caller census"'s own read-live-state framing) key the SOUNDFX.TXT
+    // scan. No-op (never throws, never crashes) when sfx_ is unset (headless/
+    // test contexts, matching every other ctx.sfx call site) or the table has
+    // no matching row for this (unitType, formation, action) triple -- e.g.
+    // SoundFxAction::kArtyShellImpact on a non-artillery unit type, which the
+    // TABLE ITSELF gates (no row exists) rather than a separate class/
+    // weapon-range check this port would otherwise have to invent (see
+    // finalizeAttack's own citation). Public so battle_screen.cpp's Rest
+    // confirm-handler (a different translation unit -- the Rest order's own
+    // resolution lives on BattleScreen, not here, orders.h's own "same
+    // ladder widget" framing) reuses the SAME lookup rather than a second
+    // copy.
+    void playUnitVoice(int unitIdx, SoundFxAction action);
+    // The SAME lookup playUnitVoice performs (unitTypeIdOf + selectVoice),
+    // minus the play() side effect -- the testable "decision" seam this
+    // class's SFX wiring reduces to (SfxPlayer::play is fire-and-forget and
+    // not itself observable headless): a test can assert exactly which wav,
+    // if any, a given (real unitIdx, action) pair resolves to via a real
+    // BattleScreen's own roster/state, without needing an SfxPlayer at all.
+    // Exposed via BattleScreen::devVoiceForUnit, the same dev/test-seam
+    // pattern devIssueMove etc. already establish.
+    std::optional<std::string> voiceForUnit(int unitIdx, SoundFxAction action) const;
+    // The misc/system-bucket UI sounds, resolved by direct row index
+    // (SoundFxTable::rowFilename, av.md's own citation) rather than the
+    // UnitTypeID/Formation/Action scan -- Butpress.wav (button-strip clicks,
+    // battle_screen.cpp's own MouseDown dispatch) and No_sir.wav (order
+    // rejections, via rejectHint below). Same nullptr-safety as
+    // playUnitVoice.
+    void playRow(size_t rowIndex);
+    // The centralized rejection path every order-issuing method here (and
+    // battle_screen.cpp's own Rest confirm-handler) already funnels through:
+    // sets the message-strip hint (hud_.setMapHint, unchanged behavior) AND
+    // plays the No_sir.wav rejection voice (av.md: "the actually-audible
+    // reject/feedback sound is... audio_PlaySfx(4,1)" -- row 4, NOT the dead
+    // 0x41b reject-bark constant ~34 call sites in the original push, per
+    // that same citation's own dead-code finding). Reusing THIS port's own
+    // already-centralized reject-hint call sites (4 here + Rest's own in
+    // battle_screen.cpp) is what "don't scatter 34 call sites" means for a
+    // port that never had 34 scattered call sites to begin with -- the
+    // centralization the original never had is this port's own answer to
+    // the same problem.
+    void rejectHint(const std::string& reason, const std::string& fallback);
+
 private:
     BattleModel& model_;
     UndoStack& undo_;
@@ -216,16 +306,92 @@ private:
     const TerrFxTable& terrFx_;
     const TransFxTable& transFx_;
     const SpreadTable& weapons_;
+    const SoundFxTable& soundFx_;
     const std::optional<Camera>& camera_;
     std::optional<MoveAnimation>& moveAnim_;
     Rng& rng_;
+    // Late-bound via setSfx (above); nullptr until BattleScreen::enter()
+    // runs (and in every headless/test construction that never calls it).
+    SfxPlayer* sfx_ = nullptr;
 
     // resolveAttack + its bookkeeping, shared by issueAttackOrder's direct and
     // move-and-attack paths: on success the undo button + shading refresh; on
     // rejection the out-of-range map hint (the map hint is neither read nor
     // invalidated by the move-and-attack rollback, so that branch does its undo
-    // housekeeping after this returns). Returns the raw AttackResult.
-    AttackResult finalizeAttack(int unitIdx, int toHexId);
+    // housekeeping after this returns). Returns the raw AttackResult. `choice`
+    // (Wave 5 Task M) is always already resolved by the time this runs --
+    // resolveOrDeferStackChoice's own citation is where the modal decision
+    // happens, upstream of every finalizeAttack call site.
+    AttackResult finalizeAttack(int unitIdx, int toHexId, StackTargetChoice choice);
+
+    // Wave 6 Task A (owner repro: a LIMBERED artillery piece attacking a live
+    // 2-stack got the "fish in a barrel" choice modal, and only THEN, after
+    // the human answered, was the attack rejected by the unlimber gate) [RE
+    // FUN_00490430:47-63 -- busy/unlimber/MP/range/supply eligibility runs
+    // BEFORE its own :139-144 modal trigger]: whether resolveAttack (this
+    // header's own function, immediately below) would actually EXECUTE this
+    // attack from the attacker's CURRENT hex/MP. Wave 6 Task C (attack-
+    // eligibility centralization): now a thin caller of
+    // rules::attackEligibilityFrom (combat.h) -- the SAME predicate
+    // recomputeMoveRange's own shading overlay probes per candidate firing
+    // hex, here queried at the attacker's live hexId/mp. attackEligibilityFrom
+    // composes the EXACT SAME three-gate sequence (canAttackHex's whole-set
+    // gates + unlimber gate + withinWeaponReach, then
+    // computeAttackFormationPreview/computeAttackMpCostPreview) resolveAttack's
+    // own preamble runs, in the same order -- one shared implementation, not a
+    // second copy that could drift. It is READ-ONLY (touches no BattleUnit
+    // field, unlike the old canAttackHex/prepareAttackFormation/
+    // checkAttackMpCost trio this function used to call directly, where
+    // prepareAttackFormation charges MP and flips formation on a real
+    // BattleState& -- this probe used to run that trio on a throwaway COPY of
+    // model_.state for exactly that reason). No copy is needed anymore:
+    // model_.state itself is never touched, by construction, not by
+    // discipline.
+    //
+    // DELIBERATE ARM-B DIVERGENCE (spec-review catch, Wave 6 Task A fix
+    // round; re/notes/combat.md's own "Wave 6 Task A" section has the full
+    // writeup): Arm A's own source (FUN_00490430) is genuinely gate-order-
+    // faithful -- this probe just reproduces its early-return-before-modal
+    // shape. Arm B's source (combat_DrlCanWeAttack, 00491260:78-98) is NOT:
+    // its own Specialist-picker trigger at :91-98 fires UNCONDITIONALLY on
+    // class==3 && occupancy==2 -- only the "busy"/"no move-path" cases
+    // early-return before it, while an MP-shortfall or move-up-reachability
+    // failure still shows the picker and rejects AFTER the human answers.
+    // This function suppresses the modal uniformly for BOTH arms anyway,
+    // on the owner's own stated principle ("clearly I shouldn't [see the
+    // modal] since no attack is possible") -- a documented port-side
+    // improvement over 00491260's own control flow, not a fidelity claim
+    // about it. Do not "fix" this back into decomp-symmetry with 00491260.
+    bool attackWouldExecute(int attackerIdx, int targetHexId) const;
+
+    // Wave 5 Task M: the SAME trigger the screen must ask a human about
+    // (rules::stackChoiceRequired) resolved to a concrete answer -- kNone
+    // when no modal applies (the overwhelming common case, every
+    // pre-existing attack, OR -- Wave 6 Task A -- an attack that would be
+    // rejected on eligibility grounds before ever reaching the modal, see
+    // attackWouldExecute's own citation), the AI's own pinned constant when
+    // the attacker's side is AI-controlled (model_.aiControlled, no modal),
+    // or nullopt when a HUMAN attacker needs to answer first (this call
+    // stashes pendingStackChoiceAttack_ and the caller must stop --
+    // BattleScreen notices the pending state and opens the modal). Checked
+    // at the TOP of issueAttackOrderWithChoice's own dispatch -- i.e. BEFORE
+    // any move-and-attack repositioning -- matching the original's own
+    // architecture: combat_DrlCanWeAttack (Arm B)/FUN_00490430 (Arm A) both
+    // run as part of the LEGALITY check, upstream of any move-up command
+    // input_HandleAttackClick would otherwise insert. A kNone returned here
+    // because attackWouldExecute failed falls straight through to the
+    // ordinary finalizeAttack/resolveAttack call below, which independently
+    // re-derives and surfaces the SAME rejection reason/beepOnly -- the
+    // rejection presentation is byte-identical to any other illegal target,
+    // never a special case.
+    std::optional<StackTargetChoice> resolveOrDeferStackChoice(int unitIdx, int toHexId);
+
+    // The shared body of issueAttackOrder/resolvePendingStackChoiceAttack --
+    // the move-and-attack branch + both finalizeAttack call sites, now
+    // parameterized on an ALREADY-RESOLVED `choice` so both the synchronous
+    // (no modal needed) and resumed-after-modal paths share one
+    // implementation.
+    AttackResult issueAttackOrderWithChoice(int unitIdx, int toHexId, StackTargetChoice choice);
 
     // The approach hex for a move-and-attack (Stage 6 pass 5 item 2): the
     // cheapest-to-reach hex in moveRange_ that is itself within `weaponRange` of
@@ -233,6 +399,8 @@ private:
     // none is reachable. See the .cpp for the flagged divergence from the pin's
     // exact penultimate-of-path choice (00416c10:106).
     std::optional<int> selectApproachHex(int unitIdx, int targetHexId, int weaponRange) const;
+
+    std::optional<PendingStackChoiceAttack> pendingStackChoiceAttack_;
 
     std::optional<std::unordered_map<int, int>> moveRange_;
     std::optional<std::unordered_set<int>> attackRange_;

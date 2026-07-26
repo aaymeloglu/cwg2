@@ -2,7 +2,47 @@
 
 #include <algorithm>
 
+#include "rules/battle_state.h"
+#include "shell/sfx_player.h"
+
 namespace cwg2 {
+
+std::optional<std::string> BattleScreenInput::voiceForUnit(int unitIdx, SoundFxAction action) const {
+    const BattleUnit& unit = model_.state.units[size_t(unitIdx)];
+    const int unitTypeId = unitTypeIdOf(unit, model_.set.roster);
+    return soundFx_.selectVoice(unitTypeId, unit.formation, action);
+}
+
+void BattleScreenInput::playUnitVoice(int unitIdx, SoundFxAction action) {
+    if (!sfx_) return;
+    if (const auto wav = voiceForUnit(unitIdx, action)) sfx_->play(*wav);
+}
+
+void BattleScreenInput::playRow(size_t rowIndex) {
+    if (!sfx_) return;
+    if (const std::string* wav = soundFx_.rowFilename(rowIndex)) sfx_->play(*wav);
+}
+
+void BattleScreenInput::rejectHint(const std::string& reason, const std::string& fallback) {
+    // Wave 8 Task R fix: a complete no-op when the acting side is
+    // AI-controlled (model_.state.currentSide, read fresh every call --
+    // every caller here already only runs for the current side's own unit,
+    // matching issueAttackOrder/issueMoveOrder/etc.'s own currentSide gate).
+    // This is the ONE centralized funnel every order-rejection lane already
+    // uses (this function's own header comment: move/formation/dig-in/attack,
+    // 4 call sites), so gating it HERE covers all four at once rather than
+    // repeating the check at each call site -- the owner's playtest bug was
+    // reported against the attack lane specifically, but the AI driver's own
+    // fallback chain (ai_turn_driver.cpp's tryRelocate/devIssueDigIn) can
+    // reach a REJECTED move or dig-in too when every fallback in turn comes
+    // up empty, and that rejection funnels through this SAME function --
+    // caught by a mutation-teeth regression run on the attack-lane fix
+    // (an AI-half unlimber-gate rejection test's own dig-in fallback left a
+    // stray "Cannot dig in here" hint visible before this widened gate).
+    if (model_.aiControlled[size_t(model_.state.currentSide)]) return;
+    hud_.setMapHint(reason.empty() ? fallback : reason);
+    playRow(kSoundFxNoSirRow);
+}
 
 void BattleScreenInput::handleMapRightClick(int x, int y) {
     if (!camera_) return;
@@ -71,29 +111,62 @@ void BattleScreenInput::recomputeMoveRange() {
         // DIVERGENCE note.
         std::unordered_set<int> atk;
         const BattleUnit& sel = model_.state.units[size_t(selIdx)];
-        // KNOWN EDGE (Stage 6 pass 4, prepareAttackFormation): the attack-time
-        // auto-formation-change charges MP, so a non-cavalry melee unit that has
-        // moved down below the reform cost technically can't attack from here --
-        // resolveAttack rejects it with the "no chance" reason. The shading does
-        // NOT model that MP interaction (canAttackHex has no terrain-table access
-        // to price the reform), so such a unit still un-shades as attackable; the
-        // attack itself then rejects correctly. Left as-is per the pass-4 scope
-        // (the mispaint is the rare moved-almost-out-of-MP case, not the norm).
-        if (!sel.fired && sel.supply > 0) {  // canAttackHex's own whole-set gates
+        // Wave 6 Task C (attack-eligibility centralization): the shading now
+        // composes the EXACT SAME predicate the click lane's resolveAttack
+        // preamble does -- rules::attackEligibilityFrom, which chains
+        // canAttackHex's whole-set gates + the unlimber gate + withinWeaponReach
+        // + the reform-to-line MP-cost preview + the terrain Attack-MP-cost
+        // preview, all in the live path's own order (combat.h's own citation
+        // has the full composition). PRIOR STATE (closed by this task): this
+        // loop used to probe reach alone (withinWeaponReach over moveRange_),
+        // so a unit that had moved down below its own reform/attack MP cost
+        // still un-shaded a target the click then rejected -- the owner's
+        // screenshot report. Every candidate firing hex now gets the FULL
+        // eligibility check, not just a reach test, so "un-hatched" and
+        // "the click on it succeeds" are the same predicate, not two.
+        if (!sel.fired && sel.supply > 0) {  // canAttackHex's own whole-set gates -- re-checked per-hex
+                                              // inside attackEligibilityFrom too; kept here only as an
+                                              // outer early-exit so a fired/out-of-supply unit never
+                                              // enters the per-enemy loop below at all.
             const int selRange = weaponIntCol(sel, weapons_, "Range", 0);
+            // Move-and-attack applies ONLY to Range<=1 units (Stage 7 Task 9
+            // Wave 2, owner bug #6, combat.h/withinWeaponReach's own citation):
+            // Range<=1 dispatches through combat_DrlCanWeAttack (00491260),
+            // which computes a real move-up path before firing -- Range>1
+            // (true long-range/artillery) dispatches through FUN_00490430
+            // instead, which has NO state_ComputeMovePath call at all and
+            // tests reach from the unit's CURRENT hex only. Probing every hex
+            // in moveRange_ for a long-range unit was the actual source of the
+            // owner's "artillery appear to have actual infinite range" report
+            // -- an artillery piece's own move range (many hexes) combined
+            // with its own weapon Range around each of THOSE hexes balloons
+            // the attackable set far beyond the weapon's real standoff cap.
+            const bool canMoveAndAttack = selRange <= 1;
             for (const BattleUnit& u : model_.state.units) {
                 if (u.side == model_.state.currentSide || u.men <= 0) continue;
                 if (atk.count(u.hexId)) continue;  // one probe per occupied enemy hex
-                // Origin ∈ moveRange_ always (seeded above), so one loop covers
-                // "fire from the current hex OR after a move"; moveRange_ is
-                // always engaged here (just assigned from legalMoves).
                 bool reachable = false;
-                for (const auto& [h, cost] : *moveRange_) {
-                    (void)cost;
-                    if (withinWeaponReach(h, u.hexId, selRange)) {
-                        reachable = true;
-                        break;
+                if (canMoveAndAttack) {
+                    // Origin ∈ moveRange_ always (seeded above), so one loop
+                    // covers "fire from the current hex OR after a move". `cost`
+                    // is the move-flood's own cumulative MP spent reaching `h`
+                    // (movement.h's floodFillMoveRange) -- `sel.mp - cost` is
+                    // exactly the MP left to pay the reform/attack combo from
+                    // there, the SAME "mpRemainingAtFrom" attackEligibilityFrom
+                    // asks for.
+                    for (const auto& [h, cost] : *moveRange_) {
+                        if (attackEligibilityFrom(model_.state, selIdx, h, sel.mp - cost, u.hexId, unitTypes_,
+                                                  weapons_, model_.set.map, tileInfo_, terrFx_, transFx_)
+                                .ok) {
+                            reachable = true;
+                            break;
+                        }
                     }
+                } else {
+                    // Long-range: current position only, no move-up.
+                    reachable = attackEligibilityFrom(model_.state, selIdx, sel.hexId, sel.mp, u.hexId, unitTypes_,
+                                                       weapons_, model_.set.map, tileInfo_, terrFx_, transFx_)
+                                    .ok;
                 }
                 if (reachable) atk.insert(u.hexId);
             }
@@ -137,9 +210,9 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId) {
                                            tileInfo_, terrFx_, transFx_, &undo_);
     if (!result.ok) {
         // orders.md "Legality": state_ValidateMoveOrder plays the "No, sir"
-        // rejection voice on ANY failure. No SFX plumbing exists in this
-        // port yet (movement.cpp's own executeMove citation covers the
-        // research) -- silent, message-strip text only.
+        // rejection voice on ANY failure -- now wired (Stage 7 Task 6:
+        // SfxPlayer/SoundFxTable exist), via the same centralized path every
+        // other rejection here uses.
         //
         // DEFERRED, not silently dropped: orders.md's own "Exception" (§3
         // Legality) -- on the no-path-found branch specifically, a ranged
@@ -148,20 +221,29 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId) {
         // port doesn't distinguish it: movement.cpp's rules layer has no
         // WEAPON.TXT plumbing (out of Task 8's own scope -- weapon range is
         // a combat-lane concept, Task 9/10's), and both this port's
-        // rejection paths currently degrade to the SAME "silent + message
-        // hint" outcome anyway (no SFX infra either way), so the visible
-        // difference this exception is really about doesn't exist here
-        // yet. Left for whoever wires WEAPON.TXT range into rules/ (Task 9
-        // or a fidelity pass) to add the modal branch; the exact modal
-        // wording is itself unresolved in the RE notes (orders.md: "not
-        // decoded text").
-        hud_.setMapHint(result.reason.empty() ? "No, sir" : result.reason);
+        // rejection paths currently degrade to the SAME "hint + No_sir.wav"
+        // outcome anyway, so the visible difference this exception is really
+        // about doesn't exist here yet. Left for whoever wires WEAPON.TXT
+        // range into rules/ (Task 9 or a fidelity pass) to add the modal
+        // branch; the exact modal wording is itself unresolved in the RE
+        // notes (orders.md: "not decoded text").
+        rejectHint(result.reason, "No, sir");
         return result;
     }
 
     hud_.setUndoEnabled(!undo_.empty());
     recomputeMoveRange();  // Stage 6 Task 8: MP just spent -> shading shrinks
     if (!path.empty()) moveAnim_ = MoveAnimation{path, 0, 0.0, unitIdx, originHex};
+    // state_ExecuteMoveOrder (0045c1e0, av.md's own caller-census entry):
+    // Action 0=Movement, or 2=Rout when the moving unit's own `fleeing_unit`
+    // param is set. This port's own persistent multi-turn flee driver was
+    // never located (battle_state.h's own BattleUnit::fleeing citation:
+    // "written by nothing... this field stays permanently false" until a
+    // future RE pass finds it) -- reading it here rather than hardcoding
+    // Movement keeps the seam open for that future driver (and Task 14's AI
+    // executor) without this port inventing a trigger that doesn't exist
+    // yet; today it always resolves to Movement in practice.
+    playUnitVoice(unitIdx, sel.fleeing ? SoundFxAction::kRout : SoundFxAction::kMovement);
     return result;
 }
 
@@ -173,7 +255,7 @@ OrderResult BattleScreenInput::issueFormationToggle() {
     const OrderResult result = applyFormationToggle(model_.state, unitIdx, unitTypes_, model_.set.map,
                                                      tileInfo_, terrFx_, transFx_, &undo_);
     if (!result.ok) {
-        hud_.setMapHint(result.reason);
+        rejectHint(result.reason, "");
         return result;
     }
 
@@ -181,6 +263,10 @@ OrderResult BattleScreenInput::issueFormationToggle() {
     // orders.md §3b: formation shifts the terrain-cost table's own lookup
     // axis -- the shading overlay must recompute, same as after a move.
     recomputeMoveRange();
+    // input_ApplyFormationCommand (0044cee0, av.md): Action 1=FormationChange.
+    // Read AFTER applyFormationToggle -- the voice matches the unit's NEW
+    // (post-toggle) formation, the state a live player just switched into.
+    playUnitVoice(unitIdx, SoundFxAction::kFormationChange);
     return result;
 }
 
@@ -197,12 +283,14 @@ OrderResult BattleScreenInput::issueDigIn() {
     const OrderResult result = applyDigIn(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_,
                                           terrFx_, transFx_, weapons_, rng_, RestDigInStatParams{}, &undo_);
     if (!result.ok) {
-        hud_.setMapHint(result.reason);
+        rejectHint(result.reason, "");
         return result;
     }
 
     hud_.setUndoEnabled(!undo_.empty());  // orders.h: applyDigIn CLEARS undo_ on success
     recomputeMoveRange();  // MP just zeroed -> everything shades
+    // input_ApplyDigInCommand (0044cda0, av.md): Action 5=Digin.
+    playUnitVoice(unitIdx, SoundFxAction::kDigin);
     return result;
 }
 
@@ -217,19 +305,44 @@ std::optional<BattleScreenInput::RestModalRequest> BattleScreenInput::prepareRes
     return RestModalRequest{model_.state.supplyPool[size_t(unit.side)], ladder};
 }
 
-AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId) {
+AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, StackTargetChoice choice) {
     const AttackResult result = resolveAttack(model_.state, unitIdx, toHexId, unitTypes_, weapons_, terrFx_,
-                                              transFx_, tileInfo_, model_.set.map, rng_, &undo_);
+                                              transFx_, tileInfo_, model_.set.map, rng_, &undo_, choice);
     if (result.ok) {
         hud_.setUndoEnabled(!undo_.empty());  // resolveAttack CLEARS undo_ on success (gameplay.md §5)
         recomputeMoveRange();  // the attacker's MP/fired state changed -- shading follows
+        // av.md's combat-sound-timing citation: sound plays BEFORE the result
+        // modal (gameplay.md §2's own pin) -- resolveAttack has already run
+        // (this port resolves the whole attack synchronously, unlike the
+        // original's own casualties-after-sound sequencing), so "before the
+        // modal" is this port's own faithful equivalent: play here, in
+        // finalizeAttack, before returning to the caller that opens
+        // presentAttackResult's modal.
+        //
+        // Action 3=Attack (0048aba0/c510/dee0, the three live ordinary
+        // wrappers, av.md's caller census) always plays. Action
+        // 7=ArtyShellImpact is the FUN_00490430/00496490 3-then-7 pairing --
+        // exclusive to the long-range/artillery-duel path in the original,
+        // which this port has no separate code path for (one unified
+        // resolveAttack). Attempting the lookup unconditionally and relying
+        // on SoundFxTable::selectVoice's own miss (no row) is DATA-gated
+        // instead: SOUNDFX.TXT only defines Action 7 rows for the artillery/
+        // naval unit-type ids (1006-1012, corpus-verified, soundfx_test.cpp)
+        // -- equivalent to, and more precise than, inventing a separate
+        // weapon-range/class heuristic this port would otherwise need.
+        playUnitVoice(unitIdx, SoundFxAction::kAttack);
+        playUnitVoice(unitIdx, SoundFxAction::kArtyShellImpact);
     } else {
         // The out-of-range rejection hint (gameplay.md §2's verbatim string, or
         // resolveAttack's own reason when it has one). Set here rather than at each
         // caller: the map hint is neither read nor invalidated by the move-and-attack
         // rollback, so that branch just does its undo housekeeping afterwards.
-        hud_.setMapHint(result.reason.empty() ? "Sir, there is no chance of attacking that enemy at this range."
-                                              : result.reason);
+        // rejectHint itself is a no-op for an AI-controlled acting side (Wave 8
+        // Task R fix, its own citation) -- an AI-issued rejection must be a
+        // complete no-op presentation-wise, matching presentAttackResult's own
+        // sibling gate on the modal (battle_screen.cpp) -- both halves of
+        // "modal + hint + beep" the owner's playtest bug report covers.
+        rejectHint(result.reason, "Sir, there is no chance of attacking that enemy at this range.");
     }
     return result;
 }
@@ -263,6 +376,60 @@ std::optional<int> BattleScreenInput::selectApproachHex(int unitIdx, int targetH
     return best;
 }
 
+bool BattleScreenInput::attackWouldExecute(int attackerIdx, int targetHexId) const {
+    // Wave 6 Task C: now a thin caller of the SAME attackEligibilityFrom
+    // predicate the shading overlay uses (recomputeMoveRange's own citation),
+    // probed at the attacker's CURRENT hex/MP -- battle_screen_input.h's own
+    // citation on why this stays current-hex-only (move-and-attack is a
+    // caller-level decision, upstream of this probe). attackEligibilityFrom
+    // is READ-ONLY (composes computeAttackFormationPreview/
+    // computeAttackMpCostPreview, neither of which mutates), so the scratch
+    // BattleState copy this function used to need (to keep
+    // prepareAttackFormation's real reform-MP mutation from leaking into
+    // model_.state before a human answers the stack-choice modal) is gone --
+    // there is no mutation left to protect against.
+    const BattleUnit& atk = model_.state.units[size_t(attackerIdx)];
+    return attackEligibilityFrom(model_.state, attackerIdx, atk.hexId, atk.mp, targetHexId, unitTypes_, weapons_,
+                                 model_.set.map, tileInfo_, terrFx_, transFx_)
+        .ok;
+}
+
+std::optional<StackTargetChoice> BattleScreenInput::resolveOrDeferStackChoice(int unitIdx, int toHexId) {
+    // Wave 6 Task A: the modal may only be offered for an attack that will
+    // actually EXECUTE -- see attackWouldExecute's own citation. A doomed
+    // attack (e.g. a limbered artillery piece, unlimber-gate-rejected) skips
+    // straight to kNone below, same as "no modal applies at all" -- the
+    // caller's own finalizeAttack/resolveAttack call re-derives and surfaces
+    // the real rejection.
+    if (!attackWouldExecute(unitIdx, toHexId)) return StackTargetChoice::kNone;
+
+    const StackChoiceModal which = stackChoiceRequired(model_.state, unitIdx, toHexId, unitTypes_, weapons_);
+    if (which == StackChoiceModal::kNone) return StackTargetChoice::kNone;
+
+    const int side = model_.state.units[size_t(unitIdx)].side;
+    if (model_.aiControlled[size_t(side)]) {
+        // AI never opens a modal (same gating pattern ai_turn_driver.cpp
+        // already uses elsewhere, e.g. bulk resupply) -- passes the pinned
+        // constant explicitly [RE FUN_00477660 case 0x69->kBothUnits /
+        // 0x68->kJustCombat] rather than relying on kNone's own identical
+        // fallback, for clarity/testability at the call site.
+        return which == StackChoiceModal::kFishInBarrel ? StackTargetChoice::kBothUnits
+                                                          : StackTargetChoice::kJustCombat;
+    }
+    // Human: stash and defer -- BattleScreen notices pendingStackChoiceAttack()
+    // and opens the matching modal; resolvePendingStackChoiceAttack replays
+    // this same attack once the human answers.
+    pendingStackChoiceAttack_ = PendingStackChoiceAttack{unitIdx, toHexId, which};
+    return std::nullopt;
+}
+
+AttackResult BattleScreenInput::resolvePendingStackChoiceAttack(StackTargetChoice choice) {
+    if (!pendingStackChoiceAttack_) return {};
+    const PendingStackChoiceAttack pending = *pendingStackChoiceAttack_;
+    pendingStackChoiceAttack_.reset();
+    return issueAttackOrderWithChoice(pending.unitIdx, pending.toHexId, choice);
+}
+
 AttackResult BattleScreenInput::issueAttackOrder(int toHexId) {
     if (!model_.selectedUnit) return {};
     const int unitIdx = *model_.selectedUnit;
@@ -272,6 +439,18 @@ AttackResult BattleScreenInput::issueAttackOrder(int toHexId) {
     // citations).
     if (sel.side != model_.state.currentSide) return {};
 
+    // Wave 5 Task M: checked BEFORE any move-and-attack repositioning,
+    // matching the original's own architecture -- combat_DrlCanWeAttack/
+    // FUN_00490430 both run as part of the LEGALITY check, upstream of any
+    // move-up command. nullopt means a human must answer a modal first;
+    // stashed already, this click is done.
+    const std::optional<StackTargetChoice> choice = resolveOrDeferStackChoice(unitIdx, toHexId);
+    if (!choice) return {};
+    return issueAttackOrderWithChoice(unitIdx, toHexId, *choice);
+}
+
+AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHexId, StackTargetChoice choice) {
+    const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
     // MOVE-AND-ATTACK in one click (Stage 6 playtest pass 5 item 2,
     // input_HandleAttackClick 00416c10:103-153). When the target is NOT within
     // weapon reach of the unit's CURRENT hex but the unit can MOVE to a firing
@@ -290,13 +469,19 @@ AttackResult BattleScreenInput::issueAttackOrder(int toHexId) {
     const std::vector<int>& occupants = model_.state.unitsAt(toHexId);
     const bool enemyTarget =
         !occupants.empty() && model_.state.units[size_t(occupants[0])].side != model_.state.currentSide;
-    if (enemyTarget && !sel.fired && sel.supply > 0 && !withinWeaponReach(sel.hexId, toHexId, range)) {
+    // Move-and-attack is Range<=1 only (Stage 7 Task 9 Wave 2, owner bug #6):
+    // combat_DrlCanWeAttack (Range<=1) computes a real move-up path before
+    // firing; FUN_00490430 (Range>1, true long-range/artillery) has no
+    // movement step at all -- see recomputeMoveRange's own citation for the
+    // full RE trail. A Range>1 unit out of current reach just falls through
+    // to the direct resolveAttack call below, which correctly rejects it.
+    if (range <= 1 && enemyTarget && !sel.fired && sel.supply > 0 && !withinWeaponReach(sel.hexId, toHexId, range)) {
         if (const std::optional<int> approach = selectApproachHex(unitIdx, toHexId, range)) {
             // issueMoveOrder charges the move MP, clears dug-in, starts the walk
             // animation (moveAnim_), and pushes the move onto undo_.
             const OrderResult moved = issueMoveOrder(*approach);
             if (moved.ok) {
-                const AttackResult atk = finalizeAttack(unitIdx, toHexId);
+                const AttackResult atk = finalizeAttack(unitIdx, toHexId, choice);
                 if (!atk.ok) {
                     // The reform/attack was unaffordable from the approach hex.
                     // 00416c10 budgets move+form+attack TOGETHER and only commits
@@ -319,7 +504,7 @@ AttackResult BattleScreenInput::issueAttackOrder(int toHexId) {
 
     // Direct attack (already in reach) OR no reachable firing position: resolve /
     // reject from the current hex (finalizeAttack sets the rejection hint itself).
-    return finalizeAttack(unitIdx, toHexId);
+    return finalizeAttack(unitIdx, toHexId, choice);
 }
 
 std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) {

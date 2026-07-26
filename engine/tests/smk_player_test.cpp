@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "shell/smk_player.h"
+#include "ui/widget.h"
 
 using namespace cwg2;
 
@@ -16,6 +17,36 @@ TEST_CASE("videoFrameDeadline paces off the wall clock when there is no audio") 
     // bytesPerSec <= 0 -> startTick + framesShown*msPerFrame, ignoring now/played.
     REQUIRE(videoFrameDeadline(0, 40.0, 1000, 999999, 0, 0) == 1000);
     REQUIRE(videoFrameDeadline(3, 40.0, 1000, 999999, 0, 0) == 1120);
+}
+
+TEST_CASE("centeredNativeRect centers at scale=1, applying the Wave 6 Task A owner-ruled 3/2 "
+          "factor on top of the (here, identity) window scale [RE 00403d50/av.md:476-481 base "
+          "size; owner ruling, smk_player.h's own citation, for the 3/2]") {
+    // 272x204: a combat clip's own stored size (SMK2 header, av.md's own
+    // corpus note). Exact integers so a dropped 3/2 factor (mutation: back
+    // to plain center, no stretch) fails this -- 272*3/2=408, 204*3/2=306.
+    const Rect r = centeredNativeRect(640, 480, 272, 204, 1);
+    CHECK(r.w == 408);
+    CHECK(r.h == 306);
+    CHECK(r.x == (640 - 408) / 2);
+    CHECK(r.y == (480 - 306) / 2);
+}
+
+TEST_CASE("centeredNativeRect scales the dest by `scale` AND the owner-ruled 3/2 factor before "
+          "centering, staying centered on the output [INV]") {
+    // Wave 4 fix: the port upscales its whole 640x480 logical content by an
+    // integer `scale` to fill the real window (main.cpp's integerScaleFactor,
+    // no SDL logical size set) -- "native size" for a combat clip must mean
+    // native to that LOGICAL content, so the dest must grow by the SAME
+    // factor as everything else on screen, not stay pinned to raw output
+    // pixels. Wave 6 Task A then stacks its own 3/2 factor on top (owner
+    // ruling, smk_player.h's own citation): 272*2*3/2=816, 204*2*3/2=612.
+    constexpr int kScale = 2;
+    const Rect r = centeredNativeRect(1280, 960, 272, 204, kScale);
+    CHECK(r.w == 816);
+    CHECK(r.h == 612);
+    CHECK(r.x == (1280 - r.w) / 2);
+    CHECK(r.y == (960 - r.h) / 2);
 }
 
 TEST_CASE("videoFrameDeadline slaves to the audio drain when a track exists") {

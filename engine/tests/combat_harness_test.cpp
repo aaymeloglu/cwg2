@@ -97,16 +97,6 @@ BattleState buildState(const Fixture& fx, const std::vector<UnitSpec>& specs) {
     return st;
 }
 
-// Hex distance on the staggered col*100+row grid, mirroring combat.cpp:29-33
-// (that helper lives in combat.cpp's anonymous namespace, not exported) -- used
-// only by T6 to state the "retreat away, not toward" invariant in the same
-// metric the engine's own findRetreatHex uses.
-int hexDistanceLike(int a, int b) {
-    const int cd = std::abs(a / 100 - b / 100);
-    const int rd = std::abs(a % 100 - b % 100);
-    return std::max(cd, rd + cd / 2);
-}
-
 // "Healthy" org stats: high enough that retreatCheck's attackNumber clears
 // retreatConstant, so the unit STANDS rather than retreats/routs (combat.cpp:606
 // low-org gate needs each stat >= 2; combat.cpp:648 stands when
@@ -257,12 +247,15 @@ TEST_CASE("harness T5: a fresh healthy defender STANDS on a single hit (never ro
 // ===========================================================================
 TEST_CASE("harness T6: a retreat lands no closer to the attacker than the defender started") {
     Fixture fx;
-    // Defender at (2,2)=202 (even col); attacker NE at (3,1)=301, adjacent for a
-    // melee attack. Moderate defender org (stat8=60) puts retreatCheck's
-    // attackNumber (0.96) between routConstant (0.85) and retreatConstant (1.15)
-    // -> a clean RETREAT (not a stand, not a rout).
+    // Defender at (2,2)=202 (even col); attacker E at (3,2)=302 -- a REAL
+    // hexNeighbors neighbour under the corrected parity (Stage 7 Task 9;
+    // rules/movement.cpp's hexNeighbors even-column branch idx1 =
+    // (col+1,row)) -- adjacent for a melee attack. Moderate defender org
+    // (stat8=60) puts retreatCheck's attackNumber (0.96) between
+    // routConstant (0.85) and retreatConstant (1.15) -> a clean RETREAT
+    // (not a stand, not a rout).
     BattleState st = buildState(fx, {
-        {1000, 0, /*hex*/301, /*type*/9001, /*wpn*/501, /*men*/2000, kHealthy7, kHealthy8, kHealthy9},  // attacker
+        {1000, 0, /*hex*/302, /*type*/9001, /*wpn*/501, /*men*/2000, kHealthy7, kHealthy8, kHealthy9},  // attacker
         {2000, 1, /*hex*/202, /*type*/9001, /*wpn*/501, /*men*/2000, /*stat7*/10, /*stat8*/60, /*stat9*/10},  // defender
     });
 
@@ -277,14 +270,24 @@ TEST_CASE("harness T6: a retreat lands no closer to the attacker than the defend
     const int endHex = st.units[1].hexId;
 
     // [RE combat.cpp:683-701] findRetreatHex orders neighbours by away-distance
-    // and takes the FARTHEST open one. This open map guarantees a strictly-
-    // farther neighbour exists (S=(2,3), distance 2 vs the start's distance 1),
-    // so the away-max fix MUST reach it -- a strict `>`. The bug-11 fixed compass
-    // order instead returns N=(2,1), distance 1 == the start (never strictly
-    // closer -- a single step can't beat the occupied attacker's distance-0 hex --
-    // but NOT farther either), so the strict inequality is the mutation-sensitive
-    // form here; a `>=` would pass the buggy equal-distance retreat too.
-    CHECK(hexDistanceLike(endHex, attackerHex) > hexDistanceLike(startHex, attackerHex));
+    // and takes the FARTHEST open one -- via the engine's own hexDistance
+    // (combat.h, exported), not a parallel test-local copy (Wave 5 Task D
+    // fix round: this test previously duplicated the metric in a local
+    // `hexDistanceLike` that carried the SAME pre-fix hex-distance bug the
+    // real function had; calling the real one directly is the DRY fix and
+    // stays correct if the formula ever changes again). Of defender 202's
+    // non-facing neighbours, three (203/103/102) now tie at the true
+    // distance 2 from the attacker (302) under the corrected axial/cube
+    // metric (Wave 5 Task D) -- strictly farther than the start's own
+    // distance-1 -- so whichever the stable away-sort lands on, this open
+    // map guarantees a strictly-farther neighbour exists and the away-max
+    // fix MUST reach it, a strict `>`. The bug-11 fixed compass order
+    // instead returns the first empty hex in raw hexNeighbors order (a
+    // distance-1 tie, never strictly closer -- a single step can't beat the
+    // occupied attacker's distance-0 hex -- but NOT farther either), so the
+    // strict inequality is the mutation-sensitive form here; a `>=` would
+    // pass the buggy equal-distance retreat too.
+    CHECK(hexDistance(endHex, attackerHex) > hexDistance(startHex, attackerHex));
     assertAttackInvariants(before, st, r, 0, 202);
 }
 

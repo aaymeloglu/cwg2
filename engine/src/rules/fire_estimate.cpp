@@ -15,7 +15,15 @@ namespace {
 // re/export/decomp's own two files this task, term-by-term:
 //
 //   base = fireEstimateBaseTerm(unit)          // FUN_00466190, step 2
-//   weaponTerm = weaponPowerTerm(unit, weapons) // FUN_00466350, step 4
+//   weaponTerm = weaponPowerTerm(unit, weapons) // FUN_00466350, step 4 -- the
+//     FLAT Power*0.01 reading ONLY (combat.h's own citation): neither
+//     fireEstimateForOwnUnit nor fireEstimateForEnemyUnit carries a live
+//     target/distance to index FUN_00466350's own per-distance accuracy
+//     array by (fire_estimate.h's own "no target parameter at all" citation
+//     on the Own variant) -- combat.cpp's firePowerCore ported that array
+//     for its OWN term3 (Wave 6 Task B, `rangedWeaponPowerTerm`), this
+//     wrapper deliberately keeps the older flat simplification since it has
+//     nothing to index by.
 //   elevFactor = 1.0                            // combat_FireEstimateElevationFactor,
 //                                                // step 5 -- see below
 //   strength = organizationStrength(unit)       // FUN_00475180, `LAB_00465d1e`+

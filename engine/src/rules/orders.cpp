@@ -287,6 +287,56 @@ bool unitCanChangeFormation(const BattleUnit& unit, const SpreadTable& unitTypes
     return unit.unitTypeIdx >= 0 && cellIntAt(unitTypes, unit.unitTypeIdx, formChangeCol, 0) != 0;
 }
 
+// Wave 6 Task C: the pure decision half of prepareAttackFormation, keyed off
+// HYPOTHETICAL fields rather than a live BattleUnit -- see orders.h's own
+// citation (attackEligibilityFrom's per-move-flood-hex probe is why this
+// exists). Mirrors prepareAttackFormation's own exemption ladder EXACTLY, via
+// a scratch unit carrying only what weaponIntCol/unitClassOf/
+// unitCanChangeFormation need to resolve (unitTypeIdx, weaponIdx, formation).
+AttackFormationPreview computeAttackFormationPreview(int hexId, int formation, int mp, int unitTypeIdx,
+                                                      int weaponIdx, const SpreadTable& unitTypes,
+                                                      const SpreadTable& weapons, const ScenarioMap& map,
+                                                      const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                                      const TransFxTable& transFx) {
+    AttackFormationPreview out;
+    out.resultFormation = formation;
+
+    BattleUnit scratch;
+    scratch.hexId = hexId;
+    scratch.formation = formation;
+    scratch.unitTypeIdx = unitTypeIdx;
+    scratch.weaponIdx = weaponIdx;
+
+    // Ranged/artillery (weapon Range > 1) take input_HandleAttackClick's OTHER
+    // branch (FUN_00490430) -- no auto-formation-change there. Exempt.
+    if (weaponIntCol(scratch, weapons, "Range", 0) > 1) return out;
+    // Cavalry (class 5) attacks mounted OR dismounted -- input_HandleAttackClick's
+    // own `class != 5` gate. Exempt.
+    if (unitClassOf(scratch, unitTypes) == 5) return out;
+    // Already in formation 1 (line/deployed), or the type simply can't reform:
+    // nothing to change, attack proceeds as-is (the original's gate is
+    // `formation != 1 && canChangeFormation`).
+    if (formation == 1 || !unitCanChangeFormation(scratch, unitTypes)) return out;
+
+    out.needsReform = true;
+    const FormationToggleCost cost =
+        computeFormationToggleCost(hexId, formation, unitTypeIdx, unitTypes, map, tileInfo, terrFx, transFx);
+    // Mirrors applyFormationToggle's own three gates (resolved / total<1 /
+    // total>mp) but collapses them to the ONE rejection reason
+    // prepareAttackFormation has always surfaced for an unaffordable reform
+    // -- "the original's only formation-driven attack block" (this
+    // function's own prior citation), never River's own distinct "cannot
+    // change formation here" wording.
+    if (!cost.resolved || cost.total < 1 || cost.total > mp) {
+        out.ok = false;
+        out.reason = "Sir, there is no chance of attacking that enemy at this range.";
+        return out;
+    }
+    out.cost = cost.total;
+    out.resultFormation = formation == 0 ? 1 : 0;
+    return out;
+}
+
 OrderResult prepareAttackFormation(BattleState& state, int attackerIdx, const SpreadTable& unitTypes,
                                    const SpreadTable& weapons, const ScenarioMap& map,
                                    const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
@@ -294,27 +344,39 @@ OrderResult prepareAttackFormation(BattleState& state, int attackerIdx, const Sp
     if (attackerIdx < 0 || size_t(attackerIdx) >= state.units.size()) return {true, ""};
     const BattleUnit& atk = state.units[size_t(attackerIdx)];
 
-    // Ranged/artillery (weapon Range > 1) take input_HandleAttackClick's OTHER
-    // branch (FUN_00490430) -- no auto-formation-change there. Exempt.
-    if (weaponIntCol(atk, weapons, "Range", 0) > 1) return {true, ""};
-    // Cavalry (class 5) attacks mounted OR dismounted -- input_HandleAttackClick's
-    // own `class != 5` gate. Exempt.
-    if (unitClassOf(atk, unitTypes) == 5) return {true, ""};
-    // Already in formation 1 (line/deployed), or the type simply can't reform:
-    // nothing to change, attack proceeds as-is (the original's gate is
-    // `formation != 1 && canChangeFormation`).
-    if (atk.formation == 1 || !unitCanChangeFormation(atk, unitTypes)) return {true, ""};
+    const AttackFormationPreview preview = computeAttackFormationPreview(
+        atk.hexId, atk.formation, atk.mp, atk.unitTypeIdx, atk.weaponIdx, unitTypes, weapons, map, tileInfo,
+        terrFx, transFx);
+    if (!preview.needsReform) return {true, ""};
+    if (!preview.ok) return {false, preview.reason};
 
-    // Charge the "Form" MP cost and flip to formation 1, reusing the Task 8.5
-    // machinery. undo == nullptr: an attack is non-undoable, so this doesn't
-    // stack its own undo entry (resolveAttack clears the stack regardless).
-    // applyFormationToggle rejects (without mutating) when the cost exceeds MP --
-    // the original's only formation-driven attack block, surfaced by the caller
-    // as the ordinary "no chance of attacking at this range" rejection.
-    const OrderResult toggle =
-        applyFormationToggle(state, attackerIdx, unitTypes, map, tileInfo, terrFx, transFx, nullptr);
-    if (!toggle.ok) return {false, "Sir, there is no chance of attacking that enemy at this range."};
-    return {true, ""};
+    // Guaranteed affordable (the preview above just confirmed it) -- charge
+    // the "Form" MP cost and flip to formation 1 via the SAME Task 8.5
+    // machinery applyFormationToggle already provides. undo == nullptr: an
+    // attack is non-undoable, so this doesn't stack its own undo entry
+    // (resolveAttack clears the stack regardless).
+    return applyFormationToggle(state, attackerIdx, unitTypes, map, tileInfo, terrFx, transFx, nullptr);
+}
+
+// Wave 6 Task C: the pure cost half of applyFormationToggle, keyed off
+// HYPOTHETICAL fields rather than a live BattleUnit -- see orders.h's own
+// citation. Builds a scratch unit carrying only what terrainEffectSum's own
+// class/formation resolution needs (unitTypeIdx -> class, formation); the
+// "Form" column is read at `hexId` (the SAME hex the scratch unit's own
+// `hexId` field carries -- terrainEffectSum's `hexId` parameter and the
+// passed-in unit's own field always agree here, unlike checkAttackMpCost's
+// own target-hex read).
+FormationToggleCost computeFormationToggleCost(int hexId, int formation, int unitTypeIdx,
+                                               const SpreadTable& unitTypes, const ScenarioMap& map,
+                                               const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                               const TransFxTable& transFx) {
+    BattleUnit scratch;
+    scratch.hexId = hexId;
+    scratch.formation = formation;
+    scratch.unitTypeIdx = unitTypeIdx;
+    const TerrainEffectSum sum =
+        terrainEffectSum(scratch, unitTypes, map, tileInfo, terrFx, transFx, hexId, &TerrFxRow::form);
+    return {sum.resolved, sum.total};
 }
 
 OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTable& unitTypes,
@@ -327,18 +389,25 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTa
     // record +0x4c, orders.md §3b's citation) must be nonzero.
     if (!unitCanChangeFormation(unit, unitTypes)) return {false, "This unit cannot change formation"};
 
-    const TerrainEffectSum cost =
-        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::form);
+    const FormationToggleCost cost = computeFormationToggleCost(unit.hexId, unit.formation, unit.unitTypeIdx,
+                                                                 unitTypes, map, tileInfo, terrFx, transFx);
     if (!cost.resolved) return {false, "Cannot change formation here"};
-    const int mpCost = cost.total > 0 ? cost.total : 0;
-    if (mpCost > unit.mp) return {false, "Not enough movement points"};
+    // Sentinel: a resolved Form total < 1 (0 = "no formation change defined
+    // here" per state_ApplyFormationChange's own `iVar2==0` refuse,
+    // 0045dc00:33; negative -- e.g. River's -50 -- per FUN_00491760:67's own
+    // `if (Form < 1) iVar6 = -1` forced-refuse, Wave 5 Task T pin) is a HARD
+    // block, NOT a free toggle. The port previously clamped a non-positive
+    // total to a 0 (free) cost here -- wrong on both readings above; fixed
+    // this pass.
+    if (cost.total < 1) return {false, "Cannot change formation here"};
+    if (cost.total > unit.mp) return {false, "Not enough movement points"};
 
     UndoEntry entry;
     entry.unitIdx = unitIdx;
     entry.before = unit;  // snapshot BEFORE any mutation -- restores formation, mp, AND dugIn on undo
 
     unit.formation = unit.formation == 0 ? 1 : 0;
-    unit.mp -= mpCost;
+    unit.mp -= cost.total;
     // A formation change clears dug-in (Stage 6 playtest pass 5 item 4):
     // state_ApplyFormationChange (0045dc00:90) writes `dugInFlags = 0` on the
     // reforming unit -- re-forming breaks entrenchment. Captured in `entry.before`

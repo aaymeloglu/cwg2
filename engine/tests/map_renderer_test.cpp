@@ -101,6 +101,11 @@ SpreadTable blankUnitTypesTable() {
 // Type 5: ordinary (class 3), Gfx id# 4 (for the stacked-hex test's second
 // unit — any distinct Gfx id# works there since night==false already forces
 // the figure branch regardless of class).
+// Type 6 (Wave 5 Task G): a SECOND unit type sharing type 2's class (2), tier
+// art enabled, DIFFERENT Gfx id# (1, sheet 0 still since fileIndex=1/4=0) --
+// proves classStrengthThreshold() groups by the "class" column across
+// distinct unit TYPES, not by unitTypeId (map_renderer.cpp's own citation on
+// why this must be class-wide, not per-type).
 SpreadTable miniUnitTypes() {
     static const std::string text =
         "ID\tGfx id#\tclass\tStack\t3Sizes?\r\n"
@@ -108,7 +113,8 @@ SpreadTable miniUnitTypes() {
         "2\t0\t2\t0\t1\r\n"
         "3\t5\t11\t0\t0\r\n"
         "4\t11\t1\t0\t0\r\n"
-        "5\t4\t3\t0\t0\r\n";
+        "5\t4\t3\t0\t0\r\n"
+        "6\t1\t2\t0\t1\r\n";
     return parseSpreadTable(reinterpret_cast<const uint8_t*>(text.data()), text.size(), "UNITTYPE.TXT");
 }
 
@@ -163,9 +169,13 @@ ScenarioSet makeRosterSet(std::vector<UnitRecord> units, int cols = 3, int rows 
 
 TEST_CASE("terrain compose: base tile pixels land at the hex's screen position") {
     IndexedImage sheet = blankSheet(640, 480);
-    // id 5 -> rect (280,0,70,60); mark local (3,3) (checked at hex (1,0),
+    // id 5 -> rect (280,0,70,60); mark local (3,3) (checked at hex (1,1),
     // matching the plan's worked example) and local (10,10) (checked at hex
-    // (0,0), whose screen origin is (-5,-5) — (3,3) there would be off-frame).
+    // (0,0), whose screen origin is (-5,25) — (3,3) there would be off-frame
+    // in x). Stage 7 Task 9 hex-parity fix: (1,0) is no longer safe -- EVEN
+    // columns now carry the +30 y-offset (hex_geometry.h's own citation), so
+    // (1,0) (odd column) sits at y=-5; (1,1) keeps the same x and pushes y
+    // safely positive via its own row term.
     sheet.pixels[3 * 640 + (280 + 3)] = 42;
     sheet.pixels[10 * 640 + (280 + 10)] = 42;
     TileSet tiles = TileSet::forTest(miniTileInfo(), {std::move(sheet)});
@@ -186,13 +196,13 @@ TEST_CASE("terrain compose: base tile pixels land at the hex's screen position")
     MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
     renderer.renderTerrain(fb, cam, model, nullptr);
 
-    // Hex (1,0): odd column, kCenter==0 -> screen (53-5, 30-5) = (48, 25).
-    const ScreenXY pos = hexToScreen(cam, 1, 0);
+    // Hex (1,1): odd column (no y-offset), kCenter==0 -> screen (53-5, 60-5) = (48, 55).
+    const ScreenXY pos = hexToScreen(cam, 1, 1);
     REQUIRE(pos.x == 48);
-    REQUIRE(pos.y == 25);
+    REQUIRE(pos.y == 55);
     REQUIRE(fb.pixel(pos.x + 3, pos.y + 3) == 42);
     // Hex (0,0) shares the same tile id but a different screen cell; its copy
-    // of the marker lands at its own position, not hex (1,0)'s.
+    // of the marker lands at its own position, not hex (1,1)'s.
     const ScreenXY pos00 = hexToScreen(cam, 0, 0);
     REQUIRE(fb.pixel(pos00.x + 10, pos00.y + 10) == 42);
 }
@@ -207,11 +217,12 @@ TEST_CASE("terrain compose: overlay tiles draw after the base tile") {
     TileSet tiles = TileSet::forTest(miniTileInfo(), {std::move(sheet)});
     ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
 
-    // Column-major storage (index = col*ysize + row, mhx.md field 0): index 2
-    // is hex (col=1, row=0), whose screen origin (48,25) is on-frame — hex
-    // (0,0) sits at (-5,-5), where a local offset as small as (2,2) would
-    // read off the framebuffer's edge.
-    ScenarioSet set = makeSet({makeHex(5), makeHex(5), makeHex(5, {6, 99999, 99999, 99999}), makeHex(5)});
+    // Column-major storage (index = col*ysize + row, mhx.md field 0): index 3
+    // is hex (col=1, row=1), whose screen origin (48,55) is on-frame — hex
+    // (1,0) sits at (48,-5) since Stage 7 Task 9's hex-parity fix moved the
+    // y-offset to EVEN columns (hex_geometry.h's own citation), where a
+    // local offset as small as (2,2) would read off the framebuffer's edge.
+    ScenarioSet set = makeSet({makeHex(5), makeHex(5), makeHex(5), makeHex(5, {6, 99999, 99999, 99999})});
     BattleModel model{std::move(set)};
 
     Camera cam(2, 2);
@@ -226,7 +237,7 @@ TEST_CASE("terrain compose: overlay tiles draw after the base tile") {
     MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
     renderer.renderTerrain(fb, cam, model, nullptr);
 
-    const ScreenXY pos = hexToScreen(cam, 1, 0);
+    const ScreenXY pos = hexToScreen(cam, 1, 1);
     REQUIRE(fb.pixel(pos.x + 2, pos.y + 2) == 20);  // overlay overwrote base
 }
 
@@ -242,10 +253,11 @@ TEST_CASE("terrain compose: the terrain-mod cell draws after overlays") {
     modSheet.pixels[2 * 70 + 2] = 30;
     ModifierCells mods = ModifierCells::forTest(std::move(modSheet));
 
-    // Index 2 == hex (col=1, row=0) — see the previous test's comment on why
-    // (0,0)'s (-5,-5) origin is unsafe for a (2,2) local offset.
+    // Index 3 == hex (col=1, row=1) — see the previous test's comment on why
+    // (1,0)'s (48,-5) origin is unsafe for a (2,2) local offset (Stage 7
+    // Task 9 hex-parity fix).
     ScenarioSet set = makeSet(
-        {makeHex(5), makeHex(5), makeHex(5, {6, 99999, 99999, 99999}, /*terrModIdx=*/0), makeHex(5)});
+        {makeHex(5), makeHex(5), makeHex(5), makeHex(5, {6, 99999, 99999, 99999}, /*terrModIdx=*/0)});
     BattleModel model{std::move(set)};
 
     Camera cam(2, 2);
@@ -260,7 +272,7 @@ TEST_CASE("terrain compose: the terrain-mod cell draws after overlays") {
     MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
     renderer.renderTerrain(fb, cam, model, nullptr);
 
-    const ScreenXY pos = hexToScreen(cam, 1, 0);
+    const ScreenXY pos = hexToScreen(cam, 1, 1);
     REQUIRE(fb.pixel(pos.x + 2, pos.y + 2) == 30);  // mod cell overwrote the overlay
 }
 
@@ -407,8 +419,13 @@ TEST_CASE("renderUnits: unit figure draws at its hex; markers stack in original 
     // side0, unitTypeId1 (gfxClass0), attachedOrgId=555 (org marker gate),
     // dugIn=1 (dug-in gate); a single occupant, so pips (gated on a stacked
     // hex) never fire.
+    // row=1, not 0 (Stage 7 Task 9 hex-parity fix): odd column 1 no longer
+    // carries the +30 y-offset (hex_geometry.h's own citation), so (1,0)'s
+    // own screen y goes negative -- row=1 keeps this test's own hex safely
+    // on-frame via its own row term, unrelated to the parity question this
+    // test isn't about.
     ScenarioSet set = makeRosterSet(
-        {makeUnit(1, /*side=*/0, /*col=*/1, /*row=*/0, /*unitTypeId=*/1, 50, 50,
+        {makeUnit(1, /*side=*/0, /*col=*/1, /*row=*/1, /*unitTypeId=*/1, 50, 50,
                  /*attachedOrgId=*/555, /*dugIn=*/1)});
     BattleModel model{std::move(set)};
     model.night = false;  // daytime: figure branch regardless of selection/stacking
@@ -425,7 +442,7 @@ TEST_CASE("renderUnits: unit figure draws at its hex; markers stack in original 
     MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
     renderer.renderUnits(fb, cam, model);
 
-    const ScreenXY pos = hexToScreen(cam, 1, 0);
+    const ScreenXY pos = hexToScreen(cam, 1, 1);
     REQUIRE(fb.pixel(pos.x, pos.y) == 5);
 }
 
@@ -451,8 +468,12 @@ TEST_CASE("renderUnits: a mid-move unit draws at its slide hex, not its committe
     ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
     MapBitsSet mapBits = blankMapBits();
 
-    // One unit, COMMITTED at (1,1) -- as if executeMove already landed it there.
-    ScenarioSet set = makeRosterSet({makeUnit(1, /*side=*/0, /*col=*/1, /*row=*/1, /*unitTypeId=*/1)});
+    // One unit, COMMITTED at (1,2) -- as if executeMove already landed it
+    // there. (Stage 7 Task 9 hex-parity fix: shifted from (1,1) so the SLIDE
+    // hex below, one row "north"/lower, still lands at a safely-positive
+    // screen y -- (1,0) would go negative now that odd columns carry no
+    // y-offset, hex_geometry.h's own citation. Map is 3x3, row 2 valid.)
+    ScenarioSet set = makeRosterSet({makeUnit(1, /*side=*/0, /*col=*/1, /*row=*/2, /*unitTypeId=*/1)});
     BattleModel model{std::move(set)};
     model.night = false;
 
@@ -462,13 +483,13 @@ TEST_CASE("renderUnits: a mid-move unit draws at its slide hex, not its committe
     fb.clear(0);
 
     MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
-    // The unit is mid-slide, currently occupying (1,0) -- one hex north of its
-    // committed (1,1) destination.
-    const MoveAnimSprite anim{/*unitIdx=*/0, /*hexId=*/1 * 100 + 0};
+    // The unit is mid-slide, currently occupying (1,1) -- one hex north of its
+    // committed (1,2) destination.
+    const MoveAnimSprite anim{/*unitIdx=*/0, /*hexId=*/1 * 100 + 1};
     renderer.renderUnits(fb, cam, model, nullptr, nullptr, true, &anim);
 
-    const ScreenXY committed = hexToScreen(cam, 1, 1);
-    const ScreenXY slide = hexToScreen(cam, 1, 0);
+    const ScreenXY committed = hexToScreen(cam, 1, 2);
+    const ScreenXY slide = hexToScreen(cam, 1, 1);
     CHECK(fb.pixel(committed.x, committed.y) == 0);  // NOT drawn at the destination
     CHECK(fb.pixel(slide.x, slide.y) == 5);          // drawn at the hex it's passing through
 }
@@ -532,41 +553,46 @@ TEST_CASE("renderUnits: hex outlines — blue at-rest friendly, white selected f
     TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
     ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
 
+    // Rows shifted +1 throughout (Stage 7 Task 9 hex-parity fix): row=0 for
+    // an odd column (1) now lands at a negative screen y (hex_geometry.h's
+    // own citation) -- (1,1)/(1,2)/(1,3)/(2,2) preserve every ORIGINAL
+    // relative relationship (idx0 still one row "north" of idx1, etc.) while
+    // staying safely on-frame. Map grown to 3x4 (Camera(3,4)) for the extra row.
     ScenarioSet set = makeRosterSet({
-        makeUnit(1, /*side=*/0, 1, 0, /*unitTypeId=*/1),  // idx0: friendly, at rest
-        makeUnit(2, /*side=*/0, 1, 1, /*unitTypeId=*/1),  // idx1: friendly, will be selected
-        makeUnit(3, /*side=*/1, 1, 2, /*unitTypeId=*/1),  // idx2: enemy, will be selected
-        makeUnit(4, /*side=*/1, 2, 1, /*unitTypeId=*/1),  // idx3: enemy, stays unselected
-    });
+        makeUnit(1, /*side=*/0, 1, 1, /*unitTypeId=*/1),  // idx0: friendly, at rest
+        makeUnit(2, /*side=*/0, 1, 2, /*unitTypeId=*/1),  // idx1: friendly, will be selected
+        makeUnit(3, /*side=*/1, 1, 3, /*unitTypeId=*/1),  // idx2: enemy, will be selected
+        makeUnit(4, /*side=*/1, 2, 2, /*unitTypeId=*/1),  // idx3: enemy, stays unselected
+    }, /*cols=*/3, /*rows=*/4);
     BattleModel model{std::move(set)};
     model.night = false;
     // state.currentSide defaults to 0, matching this fixture's "friendly"
     // side-0 units (Stage 6 Task 7: the outline gate reads currentSide, not
     // playerSide -- see map_renderer.cpp's own citation).
 
-    Camera cam(3, 3);
+    Camera cam(3, 4);
     cam.scrollTo(0, 0);
     MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
 
-    // Pass 1: the friendly unit at hex(1,1) (idx1) is selected -> blue at
-    // hex(1,0) (idx0, unselected friendly), white at hex(1,1).
+    // Pass 1: the friendly unit at hex(1,2) (idx1) is selected -> blue at
+    // hex(1,1) (idx0, unselected friendly), white at hex(1,2).
     model.selectedUnit = 1;
     IndexedFramebuffer fb1;
     fb1.clear(0);
     renderer.renderUnits(fb1, cam, model);
-    const ScreenXY p10 = hexToScreen(cam, 1, 0);
-    const ScreenXY p11 = hexToScreen(cam, 1, 1);
+    const ScreenXY p10 = hexToScreen(cam, 1, 1);
+    const ScreenXY p11 = hexToScreen(cam, 1, 2);
     REQUIRE(fb1.pixel(p10.x + 2, p10.y + 2) == 1);
     REQUIRE(fb1.pixel(p11.x + 2, p11.y + 2) == 2);
 
-    // Pass 2: the enemy unit at hex(1,2) (idx2) is selected -> red; the
-    // enemy at hex(2,1) (idx3) stays unselected -> no outline drawn there.
+    // Pass 2: the enemy unit at hex(1,3) (idx2) is selected -> red; the
+    // enemy at hex(2,2) (idx3) stays unselected -> no outline drawn there.
     model.selectedUnit = 2;
     IndexedFramebuffer fb2;
     fb2.clear(0);
     renderer.renderUnits(fb2, cam, model);
-    const ScreenXY p12 = hexToScreen(cam, 1, 2);
-    const ScreenXY p21 = hexToScreen(cam, 2, 1);
+    const ScreenXY p12 = hexToScreen(cam, 1, 3);
+    const ScreenXY p21 = hexToScreen(cam, 2, 2);
     REQUIRE(fb2.pixel(p12.x + 2, p12.y + 2) == 3);
     REQUIRE(fb2.pixel(p21.x + 2, p21.y + 2) == 0);
 }
@@ -586,29 +612,31 @@ TEST_CASE("renderUnits: the blue at-rest outline only draws for a friendly unit 
     TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
     ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
 
+    // Rows shifted +1 throughout (Stage 7 Task 9 hex-parity fix, same
+    // reasoning as the hex-outlines test above); map grown to 3x4.
     ScenarioSet set = makeRosterSet({
         // idx0: friendly, at rest, NO movement left -> must NOT get a blue box.
-        makeUnit(1, /*side=*/0, 1, 0, /*unitTypeId=*/1, 50, 50, 99999, 0, /*movePoints=*/0),
+        makeUnit(1, /*side=*/0, 1, 1, /*unitTypeId=*/1, 50, 50, 99999, 0, /*movePoints=*/0),
         // idx1: friendly, at rest, HAS movement left -> blue box (the control).
-        makeUnit(2, /*side=*/0, 1, 1, /*unitTypeId=*/1, 50, 50, 99999, 0, /*movePoints=*/12),
+        makeUnit(2, /*side=*/0, 1, 2, /*unitTypeId=*/1, 50, 50, 99999, 0, /*movePoints=*/12),
         // idx2: friendly, SELECTED, NO movement left -> white box draws anyway
         // (the selected outline is unconditional, mp-independent).
-        makeUnit(3, /*side=*/0, 1, 2, /*unitTypeId=*/1, 50, 50, 99999, 0, /*movePoints=*/0),
-    });
+        makeUnit(3, /*side=*/0, 1, 3, /*unitTypeId=*/1, 50, 50, 99999, 0, /*movePoints=*/0),
+    }, /*cols=*/3, /*rows=*/4);
     BattleModel model{std::move(set)};
     model.night = false;
     model.selectedUnit = 2;  // idx2
 
-    Camera cam(3, 3);
+    Camera cam(3, 4);
     cam.scrollTo(0, 0);
     MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
     IndexedFramebuffer fb;
     fb.clear(0);
     renderer.renderUnits(fb, cam, model);
 
-    const ScreenXY p10 = hexToScreen(cam, 1, 0);
-    const ScreenXY p11 = hexToScreen(cam, 1, 1);
-    const ScreenXY p12 = hexToScreen(cam, 1, 2);
+    const ScreenXY p10 = hexToScreen(cam, 1, 1);
+    const ScreenXY p11 = hexToScreen(cam, 1, 2);
+    const ScreenXY p12 = hexToScreen(cam, 1, 3);
     REQUIRE(fb.pixel(p10.x + 2, p10.y + 2) == 0);  // mp==0 at-rest -> no blue box
     REQUIRE(fb.pixel(p11.x + 2, p11.y + 2) == 1);  // mp>0 at-rest -> blue box
     REQUIRE(fb.pixel(p12.x + 2, p12.y + 2) == 2);  // selected -> white box despite mp==0
@@ -637,13 +665,20 @@ TEST_CASE("renderUnits: strength-tier figure cell rises WITH strength (full-stre
     TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
     ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
 
-    // Same type (2), same origMen; only current men differs. As men falls the
-    // drawn tier must be MONOTONICALLY NON-INCREASING (fewer figures), never
-    // more — the inversion this test guards against.
+    // Wave 5 Task G: values RE-DERIVED for the class-wide denominator fix
+    // (map_renderer.cpp's classStrengthThreshold citation) — the polarity
+    // direction this test guards is unchanged, only the numbers that produce
+    // each tier. All three units share type 2 (one class), processed in this
+    // roster-file order: unit1 (men=90) sets the class threshold to
+    // round(90*0.8)=72 (the largest men seen, so later units don't raise it
+    // further); oneThird=72/3=24, twoThird=48. unit1: 90>48 -> tier2. unit2
+    // (men=40): 24<40<=48 (and 40!=48) -> tier1. unit3 (men=10): 10<=24 ->
+    // tier0. origMen no longer feeds strengthTier at all (kept ==men here,
+    // cosmetic only).
     ScenarioSet set = makeRosterSet({
-        makeUnit(1, /*side=*/0, 1, 0, /*unitTypeId=*/2, /*men=*/90, /*origMen=*/90),  // full  -> tier 2
-        makeUnit(2, /*side=*/0, 1, 1, /*unitTypeId=*/2, /*men=*/50, /*origMen=*/90),  // ~55%  -> tier 1
-        makeUnit(3, /*side=*/0, 1, 2, /*unitTypeId=*/2, /*men=*/10, /*origMen=*/90),  // ~11%  -> tier 0
+        makeUnit(1, /*side=*/0, 1, 0, /*unitTypeId=*/2, /*men=*/90, /*origMen=*/90),  // -> tier 2
+        makeUnit(2, /*side=*/0, 1, 1, /*unitTypeId=*/2, /*men=*/40, /*origMen=*/40),  // -> tier 1
+        makeUnit(3, /*side=*/0, 1, 2, /*unitTypeId=*/2, /*men=*/10, /*origMen=*/10),  // -> tier 0
     });
     BattleModel model{std::move(set)};
     model.night = false;  // force the figure branch regardless of selection
@@ -685,8 +720,10 @@ TEST_CASE("renderUnits: a selected unit with an attached org draws the SAME plai
     TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
     ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
 
+    // row=1, not 0 (Stage 7 Task 9 hex-parity fix: (1,0)'s own screen y is
+    // now negative, hex_geometry.h's own citation).
     ScenarioSet set = makeRosterSet(
-        {makeUnit(1, /*side=*/0, 1, 0, /*unitTypeId=*/1, 50, 50, /*attachedOrgId=*/555)});
+        {makeUnit(1, /*side=*/0, 1, 1, /*unitTypeId=*/1, 50, 50, /*attachedOrgId=*/555)});
     BattleModel model{std::move(set)};
     model.night = false;
     // state.currentSide defaults to 0, matching this fixture's unit's own
@@ -702,7 +739,7 @@ TEST_CASE("renderUnits: a selected unit with an attached org draws the SAME plai
     MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
     renderer.renderUnits(fb, cam, model);
 
-    const ScreenXY pos = hexToScreen(cam, 1, 0);
+    const ScreenXY pos = hexToScreen(cam, 1, 1);
     REQUIRE(fb.pixel(pos.x, pos.y) == 2);  // the plain marker drew, not the selected variant
 }
 
@@ -732,9 +769,10 @@ TEST_CASE("renderUnits: org marker is gated on the unit's side matching model.st
     ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
 
     // Enemy unit (side1), org-attached, SELECTED -- the case oracle 16/live
-    // session directly observed showing no star at all.
+    // session directly observed showing no star at all. row=1, not 0 (Stage 7
+    // Task 9 hex-parity fix: (1,0)'s own screen y is now negative).
     ScenarioSet set = makeRosterSet(
-        {makeUnit(1, /*side=*/1, 1, 0, /*unitTypeId=*/1, 50, 50, /*attachedOrgId=*/555)});
+        {makeUnit(1, /*side=*/1, 1, 1, /*unitTypeId=*/1, 50, 50, /*attachedOrgId=*/555)});
     BattleModel model{std::move(set)};
     model.night = false;
     // state.currentSide defaults to 0 (Confederate's own half); the unit
@@ -749,7 +787,7 @@ TEST_CASE("renderUnits: org marker is gated on the unit's side matching model.st
     MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
     renderer.renderUnits(fb, cam, model);
 
-    const ScreenXY pos = hexToScreen(cam, 1, 0);
+    const ScreenXY pos = hexToScreen(cam, 1, 1);
     REQUIRE(fb.pixel(pos.x, pos.y) == 0);  // no marker at all -- gated out
 }
 
@@ -772,8 +810,10 @@ TEST_CASE("renderUnits: outline and org-star gates follow state.currentSide, "
 
     // A single side-1 (Union) unit, org-attached, left UNselected so the
     // outline check exercises kBlueAtRest (friendly-at-rest) specifically.
+    // row=1, not 0 (Stage 7 Task 9 hex-parity fix: (1,0)'s own screen y is
+    // now negative).
     ScenarioSet set = makeRosterSet(
-        {makeUnit(1, /*side=*/1, 1, 0, /*unitTypeId=*/1, 50, 50, /*attachedOrgId=*/555)});
+        {makeUnit(1, /*side=*/1, 1, 1, /*unitTypeId=*/1, 50, 50, /*attachedOrgId=*/555)});
     BattleModel model{std::move(set)};
     model.night = false;
     model.playerSide = 0;         // human picked Confederate...
@@ -787,7 +827,7 @@ TEST_CASE("renderUnits: outline and org-star gates follow state.currentSide, "
     MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
     renderer.renderUnits(fb, cam, model);
 
-    const ScreenXY pos = hexToScreen(cam, 1, 0);
+    const ScreenXY pos = hexToScreen(cam, 1, 1);
     // The side-1 unit reads as FRIENDLY (currentSide==1, not playerSide==0):
     // blue at-rest outline, and the org marker draws (side matches).
     REQUIRE(fb.pixel(pos.x + 2, pos.y + 2) == 1);
@@ -805,8 +845,11 @@ TEST_CASE("renderUnits: dug-in unit draws the entrenchment (shovel) marker") {
     TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
     ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
 
+    // idx0 moved from (1,0) to (1,2) (Stage 7 Task 9 hex-parity fix: (1,0)'s
+    // own screen y is now negative, hex_geometry.h's own citation); idx1
+    // stays at (1,1), already safe.
     ScenarioSet set = makeRosterSet({
-        makeUnit(1, 0, 1, 0, /*unitTypeId=*/1, 50, 50, /*attachedOrgId=*/99999, /*dugIn=*/1),
+        makeUnit(1, 0, 1, 2, /*unitTypeId=*/1, 50, 50, /*attachedOrgId=*/99999, /*dugIn=*/1),
         makeUnit(2, 0, 1, 1, /*unitTypeId=*/1, 50, 50, /*attachedOrgId=*/99999, /*dugIn=*/0),
     });
     BattleModel model{std::move(set)};
@@ -820,7 +863,7 @@ TEST_CASE("renderUnits: dug-in unit draws the entrenchment (shovel) marker") {
     MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
     renderer.renderUnits(fb, cam, model);
 
-    const ScreenXY p10 = hexToScreen(cam, 1, 0);
+    const ScreenXY p10 = hexToScreen(cam, 1, 2);
     REQUIRE(fb.pixel(p10.x + 3, p10.y + 3) == 9);
     const ScreenXY p11 = hexToScreen(cam, 1, 1);
     REQUIRE(fb.pixel(p11.x + 3, p11.y + 3) == 0);  // not dug in: no marker
@@ -838,10 +881,12 @@ TEST_CASE("renderUnits: VP flag marker draws at its hex in the owning side's art
     TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
     ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
 
+    // hexes shifted from (1,0)/(1,1) to (1,1)/(1,2) (Stage 7 Task 9
+    // hex-parity fix: (1,0)'s own screen y is now negative).
     ScenarioSet set = makeRosterSet({});  // no units needed
     BattleModel model{std::move(set)};
-    model.state.vpOwner[1 * 100 + 0] = 0;  // hex(1,0) captured by side0
-    model.state.vpOwner[1 * 100 + 1] = 1;  // hex(1,1) captured by side1
+    model.state.vpOwner[1 * 100 + 1] = 0;  // hex(1,1) captured by side0
+    model.state.vpOwner[1 * 100 + 2] = 1;  // hex(1,2) captured by side1
 
     Camera cam(3, 3);
     cam.scrollTo(0, 0);
@@ -851,8 +896,8 @@ TEST_CASE("renderUnits: VP flag marker draws at its hex in the owning side's art
     MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
     renderer.renderUnits(fb, cam, model);
 
-    const ScreenXY p10 = hexToScreen(cam, 1, 0);
-    const ScreenXY p11 = hexToScreen(cam, 1, 1);
+    const ScreenXY p10 = hexToScreen(cam, 1, 1);
+    const ScreenXY p11 = hexToScreen(cam, 1, 2);
     REQUIRE(fb.pixel(p10.x + 4, p10.y + 4) == 7);
     REQUIRE(fb.pixel(p11.x + 4, p11.y + 4) == 8);
 }
@@ -876,16 +921,16 @@ TEST_CASE("renderUnits: movement-range shading draws over hexes absent from reac
 
     MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
 
-    // Hexes (1,0)/(1,1) -- the same pair the VP-flag test above uses,
-    // proven to land on-screen (avoiding hex(0,0)'s off-screen kOriginBias
-    // clip at this camera/scroll setup).
-    const std::unordered_map<int, int> reachable = {{1 * 100 + 0, 0}};  // only hex(1,0) reachable
+    // Hexes (1,1)/(1,2) -- the same pair the VP-flag test above uses (Stage 7
+    // Task 9 hex-parity fix: (1,0) now clips off-screen, hex_geometry.h's
+    // own citation, so it's no longer the safe on-screen choice it once was).
+    const std::unordered_map<int, int> reachable = {{1 * 100 + 1, 0}};  // only hex(1,1) reachable
     IndexedFramebuffer fbShaded;
     fbShaded.clear(0);
     renderer.renderUnits(fbShaded, cam, model, &reachable);
 
-    const ScreenXY p10 = hexToScreen(cam, 1, 0);  // reachable -- no shade
-    const ScreenXY p11 = hexToScreen(cam, 1, 1);  // not reachable -- shaded
+    const ScreenXY p10 = hexToScreen(cam, 1, 1);  // reachable -- no shade
+    const ScreenXY p11 = hexToScreen(cam, 1, 2);  // not reachable -- shaded
     CHECK(fbShaded.pixel(p10.x + 4, p10.y + 4) == 0);
     CHECK(fbShaded.pixel(p11.x + 4, p11.y + 4) == 9);
 
@@ -917,15 +962,17 @@ TEST_CASE("renderUnits: an attackable enemy hex is excluded from the move-range 
     cam.scrollTo(0, 0);
     MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
 
-    // Nothing reachable; hex(1,1) is attackable, hex(1,0) is neither.
+    // Nothing reachable; hex(1,2) is attackable, hex(1,1) is neither (Stage 7
+    // Task 9 hex-parity fix: shifted from (1,0)/(1,1), see the sibling test
+    // above).
     const std::unordered_map<int, int> reachable = {};
-    const std::unordered_set<int> attackable = {1 * 100 + 1};
+    const std::unordered_set<int> attackable = {1 * 100 + 2};
     IndexedFramebuffer fb;
     fb.clear(0);
     renderer.renderUnits(fb, cam, model, &reachable, &attackable);
 
-    const ScreenXY p10 = hexToScreen(cam, 1, 0);  // unreachable + not attackable -> shaded
-    const ScreenXY p11 = hexToScreen(cam, 1, 1);  // attackable -> NOT shaded
+    const ScreenXY p10 = hexToScreen(cam, 1, 1);  // unreachable + not attackable -> shaded
+    const ScreenXY p11 = hexToScreen(cam, 1, 2);  // attackable -> NOT shaded
     CHECK(fb.pixel(p10.x + 4, p10.y + 4) == 9);
     CHECK(fb.pixel(p11.x + 4, p11.y + 4) == 0);
 }
@@ -944,12 +991,21 @@ TEST_CASE("renderUnits: strength tier — a depleted unit picks the tier-0 (fewe
     TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
     ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
 
-    // men=20, origMen=90: men*3=60 <= origMen(90) -> tier0 (<=1/3 strength ->
-    // FEWEST figures; Item 5 corrected polarity — the original maps LOW
-    // strength to tier 0, not tier 2, see map_renderer.cpp strengthTier()).
-    // The real DAT_005073e0 threshold table wasn't recovered; this is a
-    // documented men/origMen-ratio proxy with the pinned men->tier direction.
-    ScenarioSet set = makeRosterSet({makeUnit(1, 0, 1, 0, /*unitTypeId=*/2, /*men=*/20, /*origMen=*/90)});
+    // Wave 5 Task G: re-derived for the class-wide denominator fix
+    // (map_renderer.cpp's classStrengthThreshold citation). The tier is
+    // relative to the whole CLASS's threshold, not this unit's own origMen
+    // -- so a second, much larger same-class (type 2) sibling is needed to
+    // give the class a real ceiling to be depleted RELATIVE TO; without one,
+    // a lone unit's own men always sets its own class's threshold and lands
+    // at tier 2 regardless of size (the "single-unit class" continuity guard
+    // this file's own dedicated test below covers). Sibling men=200 sets the
+    // class threshold to round(200*0.8)=160 (oneThird=53, twoThird=106); the
+    // unit under test (men=20) is well under oneThird -> tier0. Placed off
+    // at hex(2,2), far from the checked hex and never itself pixel-checked.
+    ScenarioSet set = makeRosterSet({
+        makeUnit(1, 0, 1, 1, /*unitTypeId=*/2, /*men=*/20, /*origMen=*/90),
+        makeUnit(2, 0, 2, 2, /*unitTypeId=*/2, /*men=*/200, /*origMen=*/200),
+    });
     BattleModel model{std::move(set)};
     model.night = false;
 
@@ -961,8 +1017,133 @@ TEST_CASE("renderUnits: strength tier — a depleted unit picks the tier-0 (fewe
     MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
     renderer.renderUnits(fb, cam, model);
 
-    const ScreenXY pos = hexToScreen(cam, 1, 0);
+    const ScreenXY pos = hexToScreen(cam, 1, 1);
     REQUIRE(fb.pixel(pos.x, pos.y) == 33);
+}
+
+TEST_CASE("renderUnits: strength-tier class threshold is computed across unit TYPES sharing a class, "
+         "not per-type") {
+    // Wave 5 Task G item (a): classStrengthThreshold() must group by
+    // UNITTYPE.TXT's "class" column (record +0x2c), not by unitTypeId --
+    // miniUnitTypes()'s type 6 shares type 2's class (2) but is a DIFFERENT
+    // type. A small type-2 unit (men=30) sharing its class with a much
+    // bigger type-6 sibling (men=90) must be judged against the SIBLING's
+    // threshold: round(90*0.8)=72, oneThird=24, twoThird=48; 24<30<=48 ->
+    // tier1. A wrongly type-scoped implementation would instead see the
+    // small unit as the max of ITS OWN type (30), giving threshold
+    // round(30*0.8)=24, oneThird=8, twoThird=16, and 30>16 -> tier2 --
+    // distinguishable from tier1 by the sprite cell actually drawn.
+    std::vector<IndexedImage> sheets;
+    for (int i = 0; i < 8; ++i) sheets.push_back(blankSheet(640, 480));
+    sheets[0].pixels[0 * 640 + 0] = 11;    // tier0 cell, local(0,0)
+    sheets[0].pixels[0 * 640 + 70] = 12;   // tier1 cell
+    sheets[0].pixels[0 * 640 + 140] = 13;  // tier2 cell
+    UnitSpriteSet sprites = UnitSpriteSet::forTest(std::move(sheets));
+    MapBitsSet mapBits = blankMapBits();
+    UnitChromeSet chrome = blankChrome();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    // type2 unit (checked) at hex(1,1); type6 sibling (bigger, same class,
+    // never itself checked) at hex(2,2).
+    ScenarioSet set = makeRosterSet({
+        makeUnit(1, 0, 1, 1, /*unitTypeId=*/2, /*men=*/30, /*origMen=*/30),
+        makeUnit(2, 0, 2, 2, /*unitTypeId=*/6, /*men=*/90, /*origMen=*/90),
+    });
+    BattleModel model{std::move(set)};
+    model.night = false;
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY pos = hexToScreen(cam, 1, 1);
+    REQUIRE(fb.pixel(pos.x, pos.y) == 12);  // tier1, judged against the CLASS's threshold
+}
+
+TEST_CASE("renderUnits: strength tier — an undamaged unit well below its class's max is NOT tier 2 "
+         "(the muzzle-flash regression)") {
+    // Wave 5 Task G item (c), THE reported defect: the port drew the
+    // muzzle-flash sprite (tier 2's deployed-pose cell) for a small,
+    // UNDAMAGED artillery unit next to a much bigger sibling of the same
+    // class, because the old code compared `men` against 1/3 and 2/3 of the
+    // SAME unit's own `origMen` -- for ANY undamaged unit (men==origMen>0),
+    // `men*3 <= origMen*2` reduces to `3 <= 2`, always false, so the old code
+    // ALWAYS returned tier2, no matter how small that unit is next to its
+    // class. Pre-fix-fail: `strengthTier(sizesGate, /*men=*/30, /*origMen=*/30)`
+    // returns 2 under the old signature. Fixed: the sibling (men=200) sets
+    // the class threshold to round(200*0.8)=160 (oneThird=53, twoThird=106);
+    // the undamaged unit under test (men=origMen=30) is well under oneThird
+    // -> tier0.
+    std::vector<IndexedImage> sheets;
+    for (int i = 0; i < 8; ++i) sheets.push_back(blankSheet(640, 480));
+    sheets[0].pixels[0 * 640 + 0] = 11;    // tier0 cell, local(0,0)
+    sheets[0].pixels[0 * 640 + 140] = 13;  // tier2 cell -- the muzzle-flash regression's own cell
+    UnitSpriteSet sprites = UnitSpriteSet::forTest(std::move(sheets));
+    MapBitsSet mapBits = blankMapBits();
+    UnitChromeSet chrome = blankChrome();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    ScenarioSet set = makeRosterSet({
+        makeUnit(1, 0, 1, 1, /*unitTypeId=*/2, /*men=*/30, /*origMen=*/30),   // undamaged, checked
+        makeUnit(2, 0, 2, 2, /*unitTypeId=*/2, /*men=*/200, /*origMen=*/200),  // bigger sibling, same class
+    });
+    BattleModel model{std::move(set)};
+    model.night = false;
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY pos = hexToScreen(cam, 1, 1);
+    REQUIRE(fb.pixel(pos.x, pos.y) == 11);  // tier0, NOT the tier2 muzzle-flash cell (== 13)
+}
+
+TEST_CASE("renderUnits: strength tier — a single-unit class always draws full strength (continuity guard)") {
+    // Wave 5 Task G item (d): when a unit is the ONLY member of its class in
+    // the scenario, its own men value IS the class max -- classStrengthThreshold
+    // sets threshold=round(men*0.8), and for any men>0 that's always
+    // comfortably above 2/3 of ITSELF (round(x*0.8) < x, and dividing by 3
+    // then doubling shrinks it further), so a lone, fully healthy unit must
+    // still draw tier2 -- this is NOT a special case in the implementation,
+    // just a consequence of the general formula, guarded here so a future
+    // change can't silently break the common "only one artillery unit in
+    // this scenario" case.
+    std::vector<IndexedImage> sheets;
+    for (int i = 0; i < 8; ++i) sheets.push_back(blankSheet(640, 480));
+    sheets[0].pixels[0 * 640 + 140] = 13;  // tier2 cell, local(0,0)
+    UnitSpriteSet sprites = UnitSpriteSet::forTest(std::move(sheets));
+    MapBitsSet mapBits = blankMapBits();
+    UnitChromeSet chrome = blankChrome();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    ScenarioSet set = makeRosterSet({makeUnit(1, 0, 1, 1, /*unitTypeId=*/2, /*men=*/50, /*origMen=*/50)});
+    BattleModel model{std::move(set)};
+    model.night = false;
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY pos = hexToScreen(cam, 1, 1);
+    REQUIRE(fb.pixel(pos.x, pos.y) == 13);
 }
 
 TEST_CASE("renderUnits: class 0xb/0xc (naval) forces the figure even at night, regardless of Gfx id#") {
@@ -987,7 +1168,7 @@ TEST_CASE("renderUnits: class 0xb/0xc (naval) forces the figure even at night, r
     TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
     ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
 
-    ScenarioSet set = makeRosterSet({makeUnit(1, 0, 1, 0, /*unitTypeId=*/3)});
+    ScenarioSet set = makeRosterSet({makeUnit(1, 0, 1, 1, /*unitTypeId=*/3)});
     BattleModel model{std::move(set)};
     model.night = true;  // night would normally force the box/counter fallback
 
@@ -999,7 +1180,7 @@ TEST_CASE("renderUnits: class 0xb/0xc (naval) forces the figure even at night, r
     MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
     renderer.renderUnits(fb, cam, model);
 
-    const ScreenXY pos = hexToScreen(cam, 1, 0);
+    const ScreenXY pos = hexToScreen(cam, 1, 1);
     REQUIRE(fb.pixel(pos.x, pos.y) == 44);  // the figure drew, not the counter
 }
 
@@ -1024,7 +1205,7 @@ TEST_CASE("renderUnits: a Gfx id# of 0xb/0xc alone does NOT force the figure —
     TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
     ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
 
-    ScenarioSet set = makeRosterSet({makeUnit(1, 0, 1, 0, /*unitTypeId=*/4)});
+    ScenarioSet set = makeRosterSet({makeUnit(1, 0, 1, 1, /*unitTypeId=*/4)});
     BattleModel model{std::move(set)};
     model.night = true;
 
@@ -1036,7 +1217,7 @@ TEST_CASE("renderUnits: a Gfx id# of 0xb/0xc alone does NOT force the figure —
     MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
     renderer.renderUnits(fb, cam, model);
 
-    const ScreenXY pos = hexToScreen(cam, 1, 0);
+    const ScreenXY pos = hexToScreen(cam, 1, 1);
     REQUIRE(fb.pixel(pos.x, pos.y) == 55);  // the counter drew, not the figure
 }
 

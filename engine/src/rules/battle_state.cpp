@@ -50,9 +50,13 @@ BattleUnit makeBattleUnit(const UnitRecord& u, const Roster& roster, int rosterI
     bu.origMen = u.origMen;
     bu.men = u.men;
     bu.dugIn = rawIntAt(u.raw, kDugInFlagsField, 0) != 0;
-    // formation/fleeing/fired: no build-time source (see battle_state.h's
-    // per-field citations) -- left at their zero/false default-member
-    // initializers.
+    // .UDT col 18 -> roster +0xb0 (roster.h's UnitRecord::formation citation,
+    // pinned Stage 7 Task 2 -- corpus-diff 43/43 against the dyntrace
+    // pristine-turn-1 vector, cross-verified against the loader's own
+    // field-18 write site). Replaces the old always-0 default.
+    bu.formation = u.formation;
+    // fleeing/fired: no build-time source (see battle_state.h's per-field
+    // citations) -- left at their false default-member initializers.
     bu.weaponIdx = roster.weaponIndex(u);
     bu.leaderIdx = roster.leaderIndex(u);
     bu.unitTypeIdx = roster.unitTypeIndex(u);
@@ -75,6 +79,11 @@ BattleUnit makeBattleUnit(const UnitRecord& u, const Roster& roster, int rosterI
 }
 
 }  // namespace
+
+int unitTypeIdOf(const BattleUnit& unit, const Roster& roster) {
+    if (unit.rosterIndex < 0 || size_t(unit.rosterIndex) >= roster.units.size()) return -1;
+    return roster.units[size_t(unit.rosterIndex)].unitTypeId;
+}
 
 const std::vector<int>& BattleState::unitsAt(int hexId) const {
     static const std::vector<int> kEmpty;
@@ -102,6 +111,12 @@ void BattleState::moveUnit(int unitIdx, int toHexId) {
     fromList.erase(std::remove(fromList.begin(), fromList.end(), unitIdx), fromList.end());
     unit.hexId = toHexId;
     unitsByHex_[toHexId].push_back(unitIdx);
+}
+
+void BattleState::evictUnit(int unitIdx) {
+    const BattleUnit& unit = units[size_t(unitIdx)];
+    std::vector<int>& list = unitsByHex_[unit.hexId];
+    list.erase(std::remove(list.begin(), list.end(), unitIdx), list.end());
 }
 
 BattleState buildBattleState(const ScenarioSet& set) {

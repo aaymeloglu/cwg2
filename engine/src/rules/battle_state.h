@@ -70,13 +70,15 @@ struct BattleUnit {
     // discount, combat.cpp firePowerCore) -- both consistent with 0 = march,
     // NOT 0 = line. (Cavalry is exempt from the auto-change: dismounted (0) is
     // already its fighting stance, so 1 = mounted carries the *0.8 fire scale.)
-    // No .UDT source column is pinned for the INITIAL value (orders.md traces
-    // the ORDER WRITER, not a load-time source); the one dyntrace dump pair
-    // that observed this field only ever recorded 0->1 transitions during play,
-    // never a nonzero baseline, so buildBattleState defaults every unit to 0
-    // (infantry march / cavalry dismounted) at battle start. Flagged, not
-    // guessed — a future corpus/oracle pass should confirm no scenario ships a
-    // pre-toggled unit.
+    // INITIAL value pinned Stage 7 Task 2: .UDT field 18 (roster.h's
+    // UnitRecord::formation), corpus-diffed against
+    // re/extracted/dyntrace-2026-07-11/roster.bin's pristine BULL1 turn-1
+    // +0xb0 vector (43/43 exact), cross-verified against the loader's own
+    // write site (00405ff0's field-18 case). buildBattleState now seeds this
+    // from the scenario data instead of defaulting every unit to 0 -- the old
+    // default silently poisoned turn-1 march-penalty MP math (this struct's
+    // own gTerrFX 3-axis citation above) for any scenario shipping a
+    // pre-deployed (formation-1) unit.
     int formation = 0;
 
     // +0xb8/+0xbc (udt.md's "Runtime offset note", combat.md's Dyntrace
@@ -192,6 +194,20 @@ struct BattleUnit {
     // battle has no combat history yet).
     std::array<bool, 6> attackedFromDir{};
 };
+
+// The unit's own UNITTYPE.TXT id (roster.h's UnitRecord::unitTypeId, udt.md
+// field 4 -- domain 1001-1012/2001-2004) -- NOT `unitTypeIdx`, which is an
+// INDEX into the loaded SPREAD/UNITTYPE.TXT SpreadTable, not the id itself
+// (game_set.h's Roster::unitTypeIndex). Needed wherever a consumer must
+// match against an ID-keyed table row rather than a resolved row pointer --
+// Stage 7 Task 6's own SOUNDFX.TXT UnitTypeID column (spread.md/av.md) is
+// the first such consumer; going through `roster.units[rosterIndex]` here
+// (rather than re-reading `unitTypeIdx`'s own UNITTYPE.TXT row) is the
+// simpler of the two equally-correct paths, and this port's roster already
+// carries the raw id as a typed field. -1 if `unit.rosterIndex` doesn't
+// resolve to a real roster slot (never invent an id -- every other
+// resolution in this file shares this same tolerance).
+int unitTypeIdOf(const BattleUnit& unit, const Roster& roster);
 
 // Runtime leader state (Stage 6 Task 10): health/assignment are NOT `.LDR`
 // columns (roster.h's LeaderRecord has no health field -- purely a
@@ -450,6 +466,32 @@ struct BattleState {
     // movement.cpp's legalMoves/executeMove are the ones that check before
     // calling this.
     void moveUnit(int unitIdx, int toHexId);
+
+    // The destroyed/surrendered counterpart to moveUnit's own erase-half —
+    // removes `units[unitIdx]` from `unitsByHex_` at its CURRENT hex WITHOUT
+    // relocating it anywhere (there is no destination; the unit is gone).
+    // Wave 5 Task C (corpse-eviction fix): combat.md's own
+    // combat_DrlResolveRetreatOrDestroy pseudocode ends its trapped-destroy
+    // branch with "remove the unit from the board" — a destroyed unit
+    // disappears from the original's map entirely, it doesn't linger as a
+    // hex occupant. combat.cpp's resolveRetreatOrDestroy (trapped branch) and
+    // applyCasualtySeverity (casualties-alone-zero-men branch) are the two
+    // real sites that set a unit's `men` to 0 as a kill rather than a
+    // retreat/rout move; both now call this so `unitsAt()` stops returning a
+    // 0-men "corpse" the instant it dies — before this fix a dead unit stayed
+    // a hex occupant forever: still counted by the 2-unit stacking cap, still
+    // `canAttackHex`-targetable, still sortable into the attack's defender
+    // set by the Stack==2 ordering, and (since the per-defender loop already
+    // skips `men<=0`) capable of silently absorbing an attack that resolves
+    // to 0 casualties while still spending the attacker's supply — the exact
+    // Specialist-vs-(dead artillery + live infantry) repro this fix closes
+    // (combat_test.cpp). `unit.hexId` itself is left UNCHANGED (same
+    // "old hex" half moveUnit leaves alone once it erases from it) — nothing
+    // downstream reads a destroyed unit's hexId as "still occupying it",
+    // every occupancy question goes through `unitsAt()`. Idempotent: erasing
+    // an index already absent from the hex's occupant list is a no-op, so
+    // calling this more than once for the same unit is harmless.
+    void evictUnit(int unitIdx);
 
 private:
     friend BattleState buildBattleState(const ScenarioSet& set);

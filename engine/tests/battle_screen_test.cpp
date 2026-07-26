@@ -8,6 +8,7 @@
 // test.cpp's pattern) so no .SCF/.MHX/.UDT parsing is needed for the model.
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cstdlib>
 #include <string>
 
@@ -15,10 +16,13 @@
 #include "battle/battle_model.h"
 #include "battle/hex_geometry.h"
 #include "gamedata/game_set.h"
+#include "gamedata/resolve_sibling.h"
+#include "gamedata/soundfx.h"
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "shell/prefs.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/command_tent_screen.h"
 #include "shell_test_util.h"
@@ -60,11 +64,27 @@ const std::string kTileInfoText =
 // "Form Change" (Stage 6 Task 8.5, applyFormationToggle's own capability
 // gate): both test unit types can change formation (value 1) so the
 // formation-toggle button/hotkey tests below have something to succeed
-// against.
+// against. Stack (Stage 7 Wave 5 Task S fix round): both rows corrected
+// from a placeholder 0 to 1 -- corpus-verified UNITTYPE.TXT value for an
+// Infantry HQ (9001's own class 4) and any land arm (9002) alike, and the
+// value the new movement stack-pair gate (movement.h) actually needs to be
+// realistic for -- a bare 0 reads as Heavy-Artillery/naval-exclusive
+// (unitStackOf's own corpus citation) and made every friendly-hex move in
+// this file's fixtures illegal by that gate's own "Stack==0 never pairs"
+// rule, not just the intended same-type case. 9003 (Artillery, class 7,
+// Stack 2) is a THIRD row added the same round, used only by the "legal
+// 2-unit stack" move test below, which needs a partner Stack value that
+// differs from a land arm's 1 (1 vs 2 -- the one pairing the gate allows).
+// 9004 (Specialist, class 3, Wave 6 Task A fix round): used only by the
+// Arm-B deliberate-divergence regression test below (stackChoiceRequired's
+// own class==3 gate) -- otherwise identical shape to 9001 so it needs no
+// special-casing anywhere else.
 const std::string kUnitTypeText =
     "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\r\n"
-    "9001\t1\t4\t0\t0\tInfantry\t1\r\n"
-    "9002\t1\t1\t0\t0\tCavalry\t1\r\n";
+    "9001\t1\t4\t1\t0\tInfantry\t1\r\n"
+    "9002\t1\t1\t1\t0\tCavalry\t1\r\n"
+    "9003\t1\t7\t2\t0\tArtillery\t1\r\n"
+    "9004\t1\t3\t1\t0\tSpecialist\t1\r\n";
 
 // WEAPON.TXT (Stage 6 Task 8.5): one data row (id 501, "Full Supply"=8,
 // "Supply Cost"=5 -- Boone's Sharpshooters' own real corpus values,
@@ -74,7 +94,46 @@ const std::string kUnitTypeText =
 // unconditionally (rules::weaponSupplyInfo's own data source) -- same "must
 // ship one, or a missing file throws inside enter()'s try block" reasoning
 // kTerrFxText's own citation already documents for TERRFX.TXT.
-const std::string kWeaponText = "ID\tFull Supply\tSupply Cost\r\n501\t8\t5\r\n";
+// "Range" column added (Stage 7 Task 9 Wave 2, item C6's own shell-layer
+// regression test below): row 501 stays Range=0 (melee, same effective
+// value the prior "no Range column -> fallback 0" reading already gave
+// every other test in this file); row 505 is a long-range/artillery weapon
+// (Range=5) used ONLY by that new test.
+const std::string kWeaponText = "ID\tFull Supply\tSupply Cost\tRange\r\n501\t8\t5\t0\r\n505\t8\t5\t5\r\n";
+
+// Wave 5 Task M: kWeaponText plus a "Power" column (both rows 50, matching
+// combat_test.cpp's own hand-computed-vector fixtures) -- the combat-choice
+// modal's screen-level tests need a real, nonzero firepower magnitude to
+// distinguish "casualties landed roughly equal" (Both Units) from "landed
+// 5x apart" (Just Artillery); kWeaponText's own missing Power column (every
+// OTHER test's weaponPowerTerm fallback reads 0) would floor every attack's
+// casualties to the SAME "at least 1" minimum regardless of which choice
+// resolved, defeating both assertions.
+//
+// "0".."5" columns on 505 (Wave 6 Task B fix round [RE FUN_00466350]): once
+// firePowerCore's ranged term3 started indexing WEAPON.TXT's own per-distance
+// column instead of a flat Power*0.01, this row's Power=900 with NO distance
+// columns fell back to rangedWeaponPowerTerm's own "column unresolved -> raw
+// Power" reading -- 900 RAW instead of the old 9.0 flat -- and saturated
+// attackFirePowerTotal's own 9900 clamp for BOTH defenders under EITHER Arm A
+// choice (makeArtilleryStackTestModel's own attacker/defenderArty sit at hex
+// 505/507, hexDistance==2 always -- both stacked defenders share hex 507).
+// Reviewer-caught: this silently killed the AI-default screen test's own
+// discriminating bound below (artyLoss/infLoss read the SAME saturated 39/21
+// regardless of which Arm A branch actually ran). Column "2" (the ONLY
+// distance this fixture's own attacker/defender geometry ever reaches) is
+// tuned to 18 -- small enough that infLoss stays comfortably under
+// attackSeverity's own 0.5 cap across the FULL x0.25..x0.75 Arm A multiplier
+// range (so the split stays visible), large enough that artyLoss still
+// reliably saturates its OWN cap regardless of choice (the SAME "both
+// long-range" `severity*=1.5` bonus the AI-default test's own citation
+// already explains, unaffected by this task). The other distance columns are
+// filled with a decreasing-with-range curve for fixture completeness -- only
+// "2" is ever actually read by any test against this row.
+const std::string kArtilleryStackWeaponText =
+    "ID\tFull Supply\tSupply Cost\tRange\tPower\t0\t1\t2\t3\t4\t5\r\n"
+    "501\t8\t5\t0\t50\t\t\t\t\t\t\r\n"
+    "505\t8\t5\t5\t900\t35\t26\t18\t12\t7\t4\r\n";
 
 // TERRFX.TXT (Stage 6 Task 8): BattleScreen::enter() now loads this
 // unconditionally (rules::moveCost/legalMoves' own data source, gamedata/
@@ -86,7 +145,12 @@ const std::string kWeaponText = "ID\tFull Supply\tSupply Cost\r\n501\t8\t5\r\n";
 // cover BOTH kUnitTypeText classes (4 and 1) x both formations, move cost 1
 // (a uniform, easy-to-assert cost), Form cost 3 (Task 8.5's formation-
 // toggle button/hotkey tests), Dig In?/Rest both 1 (Task 8.5's dig-in/rest
-// button/hotkey tests -- legal everywhere in this fixture).
+// button/hotkey tests -- legal everywhere in this fixture). Class 3 rows
+// (Wave 6 Task A fix round) are byte-identical to class 4's own -- added
+// only so a class-3 (Specialist) attacker's checkAttackMpCost lookup
+// RESOLVES (an unresolved lookup allows the attack unconditionally,
+// combat.cpp's own citation, defeating the Arm-B MP-failure regression
+// test below).
 const std::string kTerrFxText =
     " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
     "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
@@ -94,7 +158,9 @@ const std::string kTerrFxText =
     "1\tGrass\t4\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
     "1\tGrass\t4\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
     "1\tGrass\t1\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
-    "1\tGrass\t1\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
+    "1\tGrass\t1\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t3\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t3\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
 
 // TRANSFX.TXT (spec-review fix round): the real bitmask->TERRFX-id join
 // BattleScreen::enter() now also loads unconditionally -- bit 1 -> id 1
@@ -109,11 +175,47 @@ const std::string kTransFxText =
 // daySpan=0 -> turn count (1-0) + 0*3 + 1 = 2.
 const std::string kTurnTimeText = "7:00\t0\r\n10:00\t0\r\n20:00\t1\r\n";
 
+// SOUNDFX.TXT (Stage 7 Task 6): BattleScreen::enter() now also loads this
+// unconditionally (gamedata/soundfx.h's own citation) -- same "must ship
+// one, or a missing file throws inside enter()'s try block" reasoning
+// kTerrFxText's own citation documents. This fixture's actual content is
+// inert for every test in this file: none of them set ctx.sfx, so
+// BattleScreenInput::playUnitVoice/playRow are no-ops regardless of what
+// SoundFxTable::selectVoice would return -- only the FILE'S PRESENCE
+// matters here. One legend row + one real data row (Infantry, both
+// kUnitTypeText formations, Movement) is enough to parse cleanly.
+const std::string kSoundFxText =
+    "Infantry = 9001\t\t\r\n"
+    "9001\t0\t0\tInf_Mv_N.wav\tInfantry, movement mode\r\n"
+    "9001\t1\t0\tInf_Mv_C.wav\tInfantry, combat mode\r\n";
+
+// VIDEO.TXT (Stage 7 Task 9): BattleScreen::enter() now also loads this
+// unconditionally (gamedata/videotable.h's own citation) -- same "must ship
+// one, or a missing file throws inside enter()'s try block" reasoning
+// kSoundFxText's own citation documents. This fixture's content is inert for
+// every test in this file that doesn't set ctx.playClip -- only the FILE'S
+// PRESENCE matters there. Two data rows (Confederate, UNITTYPE wildcard 9 --
+// makeSet()'s own units are class 4/HQ per kUnitTypeText below, not worth
+// coupling this fixture to that exact value -- Attacker-fires, Grass or
+// Woods) give the clip-playback tests below a real, single-clip match on
+// EITHER terrain bucket, so the terrain-bridge test (Stage 7 Task 9 fix
+// round) can prove the Woods row -- not the Grass one -- gets selected.
+const std::string kVideoText =
+    "1\t0\t9\t0\t0\tTest.smk\r\n"
+    "1\t0\t9\t0\t1\tWoods.smk\r\n";
+
 struct Harness {
     TempDir dir{"battle_screen"};
     AppContext ctx{};
 
-    Harness() {
+    // `weaponText` (Wave 5 Task M): defaults to kWeaponText so every
+    // pre-existing call site (`Harness h;`) is unaffected. kWeaponText has
+    // no "Power" column at all (weaponPowerTerm's own fallback reads 0 for
+    // both rows), which is fine for every test that never needs a nonzero
+    // firepower magnitude -- but the combat-choice modal's own screen-level
+    // tests DO (they compare relative casualty magnitudes between two
+    // defenders), so those pass kArtilleryStackWeaponText instead.
+    explicit Harness(const std::string& weaponText = kWeaponText) {
         fs::create_directories(dir / "PICS");
         fs::create_directories(dir / "SPREAD");
         for (const char* name : {"MAINSCRN.LBM", "NMAINSCR.LBM", "HEX1.LBM", "NHEX1.LBM",
@@ -123,10 +225,12 @@ struct Harness {
             writeMinimalLbm(dir / "PICS" / name, 70, 60, /*fillIndex=*/5);
         writeTextFile(dir / "SPREAD" / "TILEINFO.TXT", kTileInfoText);
         writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", kUnitTypeText);
-        writeTextFile(dir / "SPREAD" / "WEAPON.TXT", kWeaponText);
+        writeTextFile(dir / "SPREAD" / "WEAPON.TXT", weaponText);
         writeTextFile(dir / "SPREAD" / "TERRFX.TXT", kTerrFxText);
         writeTextFile(dir / "SPREAD" / "TRANSFX.TXT", kTransFxText);
         writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);
+        writeTextFile(dir / "SPREAD" / "SOUNDFX.TXT", kSoundFxText);
+        writeTextFile(dir / "SPREAD" / "VIDEO.TXT", kVideoText);
         ctx.paths = GameDataPaths{dir.path()};
     }
 };
@@ -264,6 +368,165 @@ BattleModel makeStackedTestModel(int side = 0) {
     return m;
 }
 
+// Wave 5 Task M: a fresh 3-unit fixture (not built off makeSet(), which has
+// no Range>1 attacker) for the combat-choice modal's screen-level tests.
+// state index 0 is the CONFEDERATE attacker (hex 505, weaponId 505 --
+// kWeaponText's own Range=5 row, kFishInBarrel-eligible). State indices 1/2
+// are a UNION 2-stack at hex 507 (col5,row7 -- 2 rows down the SAME column
+// as the attacker, comfortably within Range 5), both unitTypeId 9001 (SAME
+// class -- see the fixture body's own citation on why): index 1 is the
+// "artillery" occupant (weaponId 505, Range>=2 -- the field Arm A's own
+// per-defender multiplier reads), index 2 is the "non-artillery" occupant
+// (weaponId 501, Range=0).
+//
+// `attackerFormation` (Wave 6 Task A, default 1 -- every pre-existing call
+// site stays deployed/byte-identical): 0 puts the attacker in the LIMBERED
+// state canAttackHex's own unlimber gate [RE FUN_00490430:50-54] rejects a
+// Range>1 attacker in, for the doomed-attack/no-modal regression test.
+BattleModel makeArtilleryStackTestModel(int attackerFormation = 1) {
+    ScenarioSet set = makeBareMap();
+
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.name = "Test Confederate Corps";
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.name = "Test Union Corps";
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord attacker;
+    attacker.id = 1;
+    attacker.side = 0;
+    attacker.hexId = 505;
+    attacker.arrivalTurn = 0;
+    attacker.movePoints = 5;
+    attacker.unitTypeId = 9001;
+    attacker.orgNodeId = confedOrg.id;
+    attacker.weaponId = 505;
+    // men=2000 (not the usual 100): the attacker's own weapon Range=5 (>1)
+    // triggers the /9 long-range strength discount (applyMountedLongRangeScale),
+    // and this fixture needs enough headroom left AFTER that discount for
+    // Arm A's own x1.25/x0.25 split to produce a clearly distinguishable
+    // casualty gap between the two defenders below.
+    attacker.origMen = 2000;
+    attacker.men = 2000;
+    attacker.u7 = 82;
+    attacker.u8 = 85;
+    // formation=1 (deployed) by default: canAttackHex's own unlimber gate
+    // rejects a Range>1 attacker in formation 0 that CAN change formation
+    // (kUnitTypeText's "Form Change"=1 for 9001) -- see canAttackHex's own
+    // citation. `attackerFormation` (this function's own citation) lets a
+    // caller opt INTO that rejection instead.
+    attacker.formation = attackerFormation;
+
+    // Both defenders share the SAME unitTypeId (9001) -- Arm A's own
+    // multiplier gate reads ONLY the defender's WEAPON Range column, never
+    // UNITTYPE class/Stack (firePowerCore's own citation); keeping the class
+    // identical isolates the Arm A effect from attackSeverity's own
+    // class-dependent terms, which would otherwise confound the "roughly
+    // equal under Both Units" / "5x apart under Just Artillery" assertions
+    // below with an unrelated class difference.
+    UnitRecord defenderArty;
+    defenderArty.id = 2;
+    defenderArty.side = 1;
+    defenderArty.hexId = 507;
+    defenderArty.arrivalTurn = 0;
+    defenderArty.movePoints = 5;
+    defenderArty.unitTypeId = 9001;
+    defenderArty.orgNodeId = unionOrg.id;
+    defenderArty.weaponId = 505;  // Range=5 -- the "artillery" occupant for this fixture's own purposes
+    defenderArty.origMen = 100;
+    defenderArty.men = 100;
+    defenderArty.u7 = 82;
+    defenderArty.u8 = 85;
+
+    UnitRecord defenderInf = defenderArty;
+    defenderInf.id = 3;
+    defenderInf.weaponId = 501;  // Range=0 -- the "non-artillery" occupant
+
+    set.roster = resolveTestRoster({attacker, defenderArty, defenderInf}, {confedOrg, unionOrg});
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
+    // BattleState::supply reads a raw UDT field this synthetic UnitRecord
+    // (no .raw blob) never populates -- defaults to 0, which canAttackHex's
+    // own supply gate rejects outright. Set directly on the built state,
+    // same workaround combat_test.cpp's own fixtures use.
+    for (BattleUnit& u : m.state.units) u.supply = 8;
+    return m;
+}
+
+// Wave 6 Task A fix round: a class-3 (Specialist) attacker ADJACENT to a
+// live 2-stack, for the Arm-B deliberate-divergence regression test below
+// (stackChoiceRequired's own class==3 gate needs occupancy==2 -- Arm A's
+// own makeArtilleryStackTestModel fixture is Range>=2/kUnitTypeText's
+// class 4, wrong shape for this). unitTypeId 9004 (Specialist, class 3,
+// this file's own kUnitTypeText citation), weaponId 501 (melee, Range=0 in
+// kWeaponText -- withinWeaponReach treats Range<=1 identically, exact
+// adjacency required, same as the real corpus's own Range=1 Specialist
+// weapon). Attacker at hex 505, defenders at hex 506 (col5,row6 --
+// hexNeighbors(5,5)'s own entry, the SAME adjacent pairing the Task 10
+// Commit D legal-attack test above uses). formation=1 (deployed): no
+// reform needed, isolating whatever gate a caller wants to test.
+BattleModel makeSpecialistStackTestModel() {
+    ScenarioSet set = makeBareMap();
+
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.name = "Test Confederate Corps";
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.name = "Test Union Corps";
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord attacker;
+    attacker.id = 1;
+    attacker.side = 0;
+    attacker.hexId = 505;
+    attacker.arrivalTurn = 0;
+    attacker.movePoints = 5;
+    attacker.unitTypeId = 9004;
+    attacker.orgNodeId = confedOrg.id;
+    attacker.weaponId = 501;
+    attacker.origMen = 100;
+    attacker.men = 100;
+    attacker.u7 = 82;
+    attacker.u8 = 85;
+    attacker.formation = 1;
+
+    UnitRecord defenderA;
+    defenderA.id = 2;
+    defenderA.side = 1;
+    defenderA.hexId = 506;
+    defenderA.arrivalTurn = 0;
+    defenderA.movePoints = 5;
+    defenderA.unitTypeId = 9001;
+    defenderA.orgNodeId = unionOrg.id;
+    defenderA.weaponId = 501;
+    defenderA.origMen = 100;
+    defenderA.men = 100;
+    defenderA.u7 = 82;
+    defenderA.u8 = 85;
+
+    UnitRecord defenderB = defenderA;
+    defenderB.id = 3;
+
+    set.roster = resolveTestRoster({attacker, defenderA, defenderB}, {confedOrg, unionOrg});
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
+    for (BattleUnit& u : m.state.units) u.supply = 8;
+    return m;
+}
+
 // Right-click / hover a hex's center pixel, given a live camera -- Task 12's
 // pixelToHex is exercised through BattleScreen::handleEvent exactly as the
 // app loop would call it, not invoked directly.
@@ -313,6 +576,43 @@ TEST_CASE("enter() installs the battle palette and composes a frame") {
         }
     }
     CHECK(sawDifference);  // terrain drew something, not a uniform frame
+}
+
+TEST_CASE("Stage 7 Task 6: devVoiceForUnit resolves a real unit's voice via the actual "
+         "unitTypeIdOf + SoundFxTable::selectVoice composition") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    REQUIRE_NOTHROW(s.enter(h.ctx));
+
+    // makeSet()'s confed (state index 0) and union (state index 1) units both
+    // carry unitTypeId 9001, formation 0 -- kSoundFxText's own "9001\t0\t0\t
+    // Inf_Mv_N.wav" row. This exercises the REAL rosterIndex->UnitRecord
+    // lookup (unitTypeIdOf), not a synthetic SoundFxTable in isolation
+    // (soundfx_test.cpp already covers that pure layer).
+    const auto confedMove = s.devVoiceForUnit(0, SoundFxAction::kMovement);
+    REQUIRE(confedMove.has_value());
+    CHECK(*confedMove == "Inf_Mv_N.wav");
+    const auto unionMove = s.devVoiceForUnit(1, SoundFxAction::kMovement);
+    REQUIRE(unionMove.has_value());
+    CHECK(*unionMove == "Inf_Mv_N.wav");
+
+    // No ArtyShellImpact row exists for unit type 9001 in kSoundFxText --
+    // never invents a fallback.
+    CHECK(s.devVoiceForUnit(0, SoundFxAction::kArtyShellImpact) == std::nullopt);
+}
+
+TEST_CASE("MUTATION: devVoiceForUnit reads the unit's LIVE formation, not a stale snapshot") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    REQUIRE_NOTHROW(s.enter(h.ctx));
+
+    // kSoundFxText carries BOTH formations for Movement: 0 -> Inf_Mv_N.wav,
+    // 1 -> Inf_Mv_C.wav. Flipping the unit's own formation must flip which
+    // row wins -- proving the lookup re-reads model_.state on every call
+    // rather than caching the answer from some earlier point.
+    CHECK(*s.devVoiceForUnit(0, SoundFxAction::kMovement) == "Inf_Mv_N.wav");
+    s.modelForTest().state.units[0].formation = 1;
+    CHECK(*s.devVoiceForUnit(0, SoundFxAction::kMovement) == "Inf_Mv_C.wav");
 }
 
 TEST_CASE("opens with the turn modal; OK dismisses and selects the first player unit") {
@@ -523,10 +823,18 @@ TEST_CASE("Stage 6 pass 4: left-click onto an in-range friendly unit MOVES onto 
     // Owner's pass-4 rule: with a unit selected, left-clicking a hex occupied by
     // ONLY a friendly unit should MOVE the selection onto it when that hex is a
     // legal move destination -- a legal 2-unit stack (orders.md §3's pinned
-    // "cap 2" stacking gate, class-agnostic). The pass-3 fix that made ALL
-    // friendly-occupied hexes inert was too blunt; this proves the stack move
-    // works again. Same fixture as the OUT-OF-RANGE test above, but A keeps a
-    // full 5 MP so the 2-hex-distant B (cost 2) is reachable.
+    // "cap 2" stacking gate). The pass-3 fix that made ALL friendly-occupied
+    // hexes inert was too blunt; this proves the stack move works again. Same
+    // fixture as the OUT-OF-RANGE test above, but A keeps a full 5 MP so the
+    // 2-hex-distant B (cost 2) is reachable.
+    //
+    // FIX ROUND (Stage 7 Wave 5 Task S): B is now unitTypeId 9003 (Artillery,
+    // Stack 2), not a second 9001 (Stack 1) -- the new movement stack-pair
+    // gate (movement.h) refuses two Stack==1 land arms from sharing a hex
+    // (the SAME "two infantry cannot stack" rule Andy's own playtest flagged,
+    // orders.md's Stage 7 Task 1 citation), so this "legal 2-unit stack"
+    // fixture needs a genuinely COMPATIBLE pairing (1 vs 2) to still be legal
+    // under the new, owner-ruled gate; a same-type stack is no longer one.
     ScenarioSet set = makeBareMap();
     OrgRecord confedOrg;
     confedOrg.id = 100;
@@ -551,6 +859,7 @@ TEST_CASE("Stage 6 pass 4: left-click onto an in-range friendly unit MOVES onto 
     UnitRecord confedB = confedA;
     confedB.id = 3;
     confedB.hexId = 507;  // col 5, row 7 -- a SEPARATE friendly unit (ONE occupant)
+    confedB.unitTypeId = 9003;  // Artillery (Stack 2) -- see this test's own fix-round citation above
     UnitRecord unionUnit;
     unionUnit.id = 2;
     unionUnit.side = 1;
@@ -686,6 +995,334 @@ TEST_CASE("Stage 6 pass 4: attackable-shading reflects MOVE-AND-ATTACK reachabil
     CHECK(atk2->empty());  // fired -> every enemy SHADED
 }
 
+TEST_CASE("Stage 7 Task 9 Wave 2 (owner bug #6): a long-range (Range>1) unit's attackable-shading "
+          "is NOT move-and-attack -- it stays capped by its weapon's own Range from its CURRENT "
+          "hex, unlike a melee/short-range unit's shading which correctly extends over its full "
+          "move range [RE combat_DrlCanWeAttack 00491260 vs FUN_00490430]",
+          "[battle_screen]") {
+    // Confed A at 505, an artillery-family unit (weapon 505, Range=5) with a
+    // huge move budget (20 MP, Move cost 1/hex per kTerrFxText -- reaches
+    // hexes far beyond its own Range=5 firing radius). Enemy H sits 8 hexes
+    // from A's CURRENT hex (505->513, distance 8) -- OUT of A's Range=5, but
+    // well within reach of "any hex A's own move range covers, +5 more" --
+    // exactly the combination that produced the owner's "artillery appear to
+    // have actual infinite range" report before this fix. Enemy G sits at
+    // 509 (distance 4, inside Range=5 from A's CURRENT hex) -- genuinely
+    // attackable without moving.
+    ScenarioSet set = makeBareMap();
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord confedA;
+    confedA.id = 1;
+    confedA.side = 0;
+    confedA.hexId = 505;
+    confedA.arrivalTurn = 0;
+    confedA.movePoints = 20;
+    confedA.unitTypeId = 9001;
+    confedA.orgNodeId = confedOrg.id;
+    confedA.weaponId = 505;  // Range=5, long-range/artillery
+    confedA.men = 100;
+    // Deployed (formation 1): this test is about the Range CAP, not the
+    // unlimber gate (Wave 6 Task C fix round -- attackEligibilityFrom now
+    // reproduces canAttackHex's own unlimber gate for the SHADING overlay
+    // too, not just the click lane, so a LIMBERED Range>1 attacker left at
+    // the roster's default formation 0 would shade EVERY enemy here
+    // regardless of Range; see the dedicated unlimber-shading test just
+    // below this one for that case).
+    confedA.formation = 1;
+
+    auto unionAt = [&](int id, int hexId) {
+        UnitRecord u;
+        u.id = id;
+        u.side = 1;
+        u.hexId = hexId;
+        u.arrivalTurn = 0;
+        u.movePoints = 5;
+        u.unitTypeId = 9001;
+        u.orgNodeId = unionOrg.id;
+        u.weaponId = 501;
+        u.men = 100;
+        return u;
+    };
+    const UnitRecord enemyG = unionAt(2, 509);  // distance 4 from 505 -- within Range=5, no move needed
+    const UnitRecord enemyH = unionAt(3, 513);  // distance 8 -- out of Range=5, reachable only via the bug
+
+    set.roster = resolveTestRoster({confedA, enemyG, enemyH}, {confedOrg, unionOrg});
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
+    m.playerSide = 0;
+
+    Harness h;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal
+
+    s.modelForTest().state.units[0].supply = 8;
+    REQUIRE(s.devSelectHex(505));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    const std::unordered_set<int>* atk = s.devAttackRangePtr();
+    REQUIRE(atk != nullptr);
+    CHECK(atk->count(509) == 1);  // G: within Range=5 from the CURRENT hex -> UNSHADED
+    CHECK(atk->count(513) == 0);  // H: beyond Range=5 -- move-and-attack must NOT rescue this
+}
+
+TEST_CASE("Wave 6 Task C [RE FUN_00490430:50-54, Wave 5 Task U]: a LIMBERED (formation 0) Range>1 "
+          "attacker shades EVERY enemy, including one genuinely within its weapon Range -- the "
+          "unlimber gate now governs the shading overlay, not just the click lane -- pre-fix-fail "
+          "(the shading loop used to skip canAttackHex's unlimber check entirely)",
+          "[battle_screen]") {
+    // SAME fixture shape as the Range-cap test just above, but Confed A is
+    // left at its roster default formation (0, limbered) -- kUnitTypeText's
+    // "Form Change"=1 means it CAN deploy, so canAttackHex's own unlimber
+    // gate (combat.cpp) refuses it "This unit must be deployed before it can
+    // fire" regardless of range. Before this task, the shading overlay never
+    // ran that gate at all (it only probed withinWeaponReach), so G (well
+    // within Range=5) rendered UNSHADED even though a real click on it was
+    // always going to be refused -- exactly the shading/click-lane
+    // disagreement this task closes.
+    ScenarioSet set = makeBareMap();
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord confedA;
+    confedA.id = 1;
+    confedA.side = 0;
+    confedA.hexId = 505;
+    confedA.arrivalTurn = 0;
+    confedA.movePoints = 20;
+    confedA.unitTypeId = 9001;
+    confedA.orgNodeId = confedOrg.id;
+    confedA.weaponId = 505;  // Range=5, long-range/artillery
+    confedA.men = 100;
+    // confedA.formation left at its default 0 -- limbered.
+
+    UnitRecord enemyG;
+    enemyG.id = 2;
+    enemyG.side = 1;
+    enemyG.hexId = 509;  // distance 4 -- within Range=5
+    enemyG.arrivalTurn = 0;
+    enemyG.movePoints = 5;
+    enemyG.unitTypeId = 9001;
+    enemyG.orgNodeId = unionOrg.id;
+    enemyG.weaponId = 501;
+    enemyG.men = 100;
+
+    set.roster = resolveTestRoster({confedA, enemyG}, {confedOrg, unionOrg});
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
+    m.playerSide = 0;
+
+    Harness h;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss modal
+
+    s.modelForTest().state.units[0].supply = 8;
+    REQUIRE(s.devSelectHex(505));
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.model().state.units[0].formation == 0);  // fixture precondition: limbered
+
+    const std::unordered_set<int>* atk = s.devAttackRangePtr();
+    REQUIRE(atk != nullptr);
+    CHECK(atk->count(509) == 0);  // G: within Range, but limbered -- SHADED (matches the click's own refusal)
+
+    // Matching click lane: a real attack click on G is refused the SAME way.
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 9);
+    CHECK_FALSE(r.ok);
+    CHECK(s.model().state.units[1].men == 100);  // untouched
+}
+
+// ---------------------------------------------------------------------------
+// Wave 6 Task C -- the [INV] centerpiece: a grid-of-fixtures consistency
+// check between the shading overlay (devAttackRangePtr) and the click lane
+// (devIssueAttack), driven through the REAL production APIs (BattleScreen,
+// same as every test above -- not a second, hand-rolled copy of
+// attackEligibilityFrom's own logic). Own real-corpus-shaped TERRFX (Move=1,
+// Form=3, Attack=2, both formations, class 4 -- deliberately DIFFERENT
+// magnitudes than the shared kTerrFxText's Attack=0 so the Attack-MP gate is
+// never inert here) so both the reform cost AND the terrain Attack cost
+// genuinely bind across the MP grid below, exercising every rung of the
+// combined move+reform+attack budget, not just the reform term the
+// pre-existing move-and-attack tests already cover.
+// ---------------------------------------------------------------------------
+namespace {
+const std::string kEligibilityUnitTypeText =
+    "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\r\n"
+    "9001\t1\t4\t1\t0\tInfantry\t1\r\n";
+const std::string kEligibilityWeaponText =
+    "ID\tFull Supply\tSupply Cost\tRange\r\n501\t8\t5\t0\r\n505\t8\t5\t5\r\n";
+const std::string kEligibilityTerrFxText =
+    " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
+    "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
+    "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n"
+    "1\tGrass\t4\t0\tTest\t0\t1\t3\t2\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t4\t1\tTest\t0\t1\t3\t2\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
+
+struct EligibilityHarness {
+    TempDir dir{"eligibility_grid"};
+    AppContext ctx{};
+
+    EligibilityHarness() {
+        fs::create_directories(dir / "PICS");
+        fs::create_directories(dir / "SPREAD");
+        for (const char* name : {"MAINSCRN.LBM", "NMAINSCR.LBM", "HEX1.LBM", "NHEX1.LBM",
+                                  "SOUTH1.LBM", "SOUTH2.LBM", "SOUTH3.LBM", "SOUTH4.LBM",
+                                  "NORTH1.LBM", "NORTH2.LBM", "NORTH3.LBM", "NORTH4.LBM",
+                                  "MAPBITS.LBM", "NMAPBITS.LBM", "MODIFIER.LBM", "NMODIFIR.LBM"})
+            writeMinimalLbm(dir / "PICS" / name, 70, 60, /*fillIndex=*/5);
+        writeTextFile(dir / "SPREAD" / "TILEINFO.TXT", kTileInfoText);
+        writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", kEligibilityUnitTypeText);
+        writeTextFile(dir / "SPREAD" / "WEAPON.TXT", kEligibilityWeaponText);
+        writeTextFile(dir / "SPREAD" / "TERRFX.TXT", kEligibilityTerrFxText);
+        writeTextFile(dir / "SPREAD" / "TRANSFX.TXT", kTransFxText);
+        writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);
+        writeTextFile(dir / "SPREAD" / "SOUNDFX.TXT", kSoundFxText);
+        writeTextFile(dir / "SPREAD" / "VIDEO.TXT", kVideoText);
+        ctx.paths = GameDataPaths{dir.path()};
+    }
+};
+
+// One attacker (side 0, hex 505) + one enemy (side 1, hex `enemyHex`) --
+// `weaponId` selects melee (501, Range0) or ranged (505, Range5); `formation`/
+// `mp` are the attacker's own starting fields (kEligibilityUnitTypeText's
+// class 4/"Form Change"=1 unit type, reused by resolveTestRoster's own
+// kUnitTypeText-keyed helper -- NOT applicable here, this fixture builds its
+// own roster directly against kEligibilityUnitTypeText/kEligibilityWeaponText
+// instead).
+BattleModel makeEligibilityModel(int weaponId, int formation, int mp, int enemyHex) {
+    ScenarioSet set = makeBareMap();
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord attacker;
+    attacker.id = 1;
+    attacker.side = 0;
+    attacker.hexId = 505;
+    attacker.arrivalTurn = 0;
+    attacker.movePoints = mp;
+    attacker.unitTypeId = 9001;
+    attacker.orgNodeId = confedOrg.id;
+    attacker.weaponId = weaponId;
+    attacker.men = 100;
+    attacker.formation = formation;
+
+    UnitRecord enemy;
+    enemy.id = 2;
+    enemy.side = 1;
+    enemy.hexId = enemyHex;
+    enemy.arrivalTurn = 0;
+    enemy.movePoints = 5;
+    enemy.unitTypeId = 9001;
+    enemy.orgNodeId = unionOrg.id;
+    enemy.weaponId = 501;
+    enemy.men = 100;
+
+    const SpreadTable unitTypes = parseSpreadTable(
+        reinterpret_cast<const uint8_t*>(kEligibilityUnitTypeText.data()), kEligibilityUnitTypeText.size(),
+        "UNITTYPE.TXT");
+    const SpreadTable weapons = parseSpreadTable(
+        reinterpret_cast<const uint8_t*>(kEligibilityWeaponText.data()), kEligibilityWeaponText.size(),
+        "WEAPON.TXT");
+    set.roster = resolveRoster({attacker, enemy}, {}, {confedOrg, unionOrg}, unitTypes, weapons);
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
+    m.playerSide = 0;
+    return m;
+}
+}  // namespace
+
+TEST_CASE("Wave 6 Task C [INV]: attackable shading and the click lane AGREE, over a grid of "
+          "melee/ranged x formation x MP x distance fixtures -- an enemy is UNSHADED if and only "
+          "if the SAME click actually succeeds, driven through the real BattleScreen APIs "
+          "(devAttackRangePtr / devIssueAttack), not a second copy of attackEligibilityFrom's own "
+          "logic",
+          "[battle_screen]") {
+    // weaponId 501 (melee, Range 0): move-and-attack applies. Distance 1
+    // (hex 506, adjacent -- no move needed) and distance 2 (hex 507 -- one
+    // hex-hop via 506 needed). weaponId 505 (ranged, Range 5): no move-and-
+    // attack; distance 3 (hex 508, within Range) and distance 8 (hex 513,
+    // beyond Range -- always refused regardless of MP/formation, a fixed
+    // control point in the grid).
+    struct Axis {
+        int weaponId;
+        int enemyHex;
+    };
+    const std::vector<Axis> axes = {
+        {501, 506}, {501, 507},  // melee: adjacent, move-required
+        {505, 508}, {505, 513},  // ranged: in range, out of range
+    };
+    const std::vector<int> formations = {0, 1};
+    const std::vector<int> mpLevels = {0, 1, 2, 3, 4, 5, 6, 7};
+
+    int sawUnshadedSuccess = 0;
+    int sawShadedFailure = 0;
+
+    for (const Axis& axis : axes) {
+        for (const int formation : formations) {
+            for (const int mp : mpLevels) {
+                CAPTURE(axis.weaponId);
+                CAPTURE(axis.enemyHex);
+                CAPTURE(formation);
+                CAPTURE(mp);
+
+                EligibilityHarness h;
+                BattleScreen s(makeEligibilityModel(axis.weaponId, formation, mp, axis.enemyHex));
+                s.enter(h.ctx);
+                s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
+                s.modelForTest().state.units[0].supply = 8;        // canAttackHex's supply gate
+                REQUIRE(s.devSelectHex(505));
+                REQUIRE(*s.model().selectedUnit == 0);
+
+                const std::unordered_set<int>* atk = s.devAttackRangePtr();
+                REQUIRE(atk != nullptr);
+                const bool unshaded = atk->count(axis.enemyHex) == 1;
+
+                const AttackResult r =
+                    s.devIssueAttack(h.ctx, axis.enemyHex / 100, axis.enemyHex % 100);
+
+                // [INV] the centerpiece property: un-hatched (shading says
+                // attackable) if and only if the real click succeeds.
+                CHECK(unshaded == r.ok);
+
+                if (unshaded && r.ok) ++sawUnshadedSuccess;
+                if (!unshaded && !r.ok) ++sawShadedFailure;
+            }
+        }
+    }
+
+    // Sanity floor: the grid must exercise BOTH sides of the invariant, or
+    // it would trivially pass by every case landing on the same side (e.g.
+    // a fixture bug that refuses everything).
+    CHECK(sawUnshadedSuccess > 0);
+    CHECK(sawShadedFailure > 0);
+}
+
 // Shared fixture for the move-and-attack (pass 5 item 2) cases: Confed A at 505
 // (melee, class-4 infantry that CAN reform), enemy E two hexes away at 507 --
 // out of current reach, but reachable by stepping to 506 (adjacent to 507) and
@@ -745,6 +1382,14 @@ TEST_CASE("Stage 6 pass 5 item 2: attack-clicking a DISTANT reachable enemy move
     REQUIRE(s.model().state.units[0].hexId == 505);
     REQUIRE(s.model().state.units[1].men == 100);
 
+    // Wave 6 Task C pinned case: move-required, and the full move+reform+
+    // attack combo IS affordable here (5 MP: Move=1 to 506, Form=3 to
+    // reform, Attack=0 per kTerrFxText) -- E must render UNSHADED, matching
+    // the click that's about to succeed below.
+    const std::unordered_set<int>* atkBefore = s.devAttackRangePtr();
+    REQUIRE(atkBefore != nullptr);
+    CHECK(atkBefore->count(507) == 1);  // E: move-and-attack fully affordable -- UNSHADED
+
     // Left-click enemy E's distant hex (507 = col 5, row 7).
     const ScreenXY sxy = hexToScreen(*s.camera(), 5, 7);
     s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
@@ -773,6 +1418,17 @@ TEST_CASE("Stage 6 pass 5 item 2: a move-and-attack whose reform is UNAFFORDABLE
     s.modelForTest().state.units[0].dugIn = true;  // entrenched, so the rollback must restore dug-in
     REQUIRE(s.devSelectHex(505));
     REQUIRE(*s.model().selectedUnit == 0);
+
+    // Wave 6 Task C -- the owner's own screenshot case: move-required, the
+    // MOVE itself is affordable (Move=1 to reach 506), but the combined
+    // reform+attack from there is NOT (Form=3 alone already exceeds the 1 MP
+    // left after the move) -- E must render SHADED, matching the click's own
+    // upcoming refusal below. Pre-fix, the shading loop only probed
+    // withinWeaponReach over the move-flood and un-shaded E regardless of
+    // this MP shortfall.
+    const std::unordered_set<int>* atkBefore = s.devAttackRangePtr();
+    REQUIRE(atkBefore != nullptr);
+    CHECK(atkBefore->count(507) == 0);  // E: move-OK, reform/attack-not -- SHADED
 
     const ScreenXY sxy = hexToScreen(*s.camera(), 5, 7);
     s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
@@ -846,6 +1502,44 @@ TEST_CASE("Task 12/Stage 6 Task 8/10: left-click on an out-of-range ENEMY hex at
     CHECK(s.turnModalOpen());  // presentAttackResult's own rejection modal
 }
 
+TEST_CASE("Wave 8 Task R: the SAME out-of-range/no-supply attack rejection is a COMPLETE "
+         "presentation no-op when the acting side is AI-controlled -- no modal, no hint/beep "
+         "[owner playtest bug: the AI's own rejected attacks were surfacing the human's "
+         "\"Sir, there is no chance of attacking\" modal repeatedly during its half] -- "
+         "pre-fix-fail (the modal/hint assertions below)") {
+    Harness h;
+    BattleModel m = makeTestModel(/*side=*/1);  // human plays Union (side 1)
+    m.aiControlled[0] = true;                   // AI plays Confederate (side 0) -- opens first
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.aiControlled(0));
+
+    // Bypasses AiTurnDriver entirely (devIssueAttack is the SAME seam
+    // devIssueMove/devIssueDigIn use, and the exact call ai_turn_driver.cpp's
+    // own dispatchMoveOrAttack makes) -- isolates the PRESENTATION gate
+    // (finalizeAttack/presentAttackResult) from the driver's own separate
+    // pre-filter (devAttackRangePtr(), ai_turn_driver.cpp), which never even
+    // gets a chance to run here since nothing calls it. The SAME rejection
+    // (no supply -- makeTestModel()'s own confed unit, "Out of supply") the
+    // human test just above hits.
+    const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/10, /*row=*/10);
+    CHECK_FALSE(result.ok);
+    CHECK(*s.model().selectedUnit == 0);           // selection unchanged
+    CHECK(s.model().state.units[0].hexId == 505);  // and the unit never moved
+    CHECK_FALSE(s.model().state.units[0].fired);   // canAttackHex's own no-mutation-on-rejection contract
+
+    // THE TOOTH: neither the rejection modal nor the hint/beep hint-strip
+    // text fires for the AI -- both halves of "modal + hint + beep" the
+    // owner's bug report covers. Pre-fix, these both fail: presentAttackResult
+    // opens the SAME "Sir, there is no chance of attacking..." modal a human
+    // would see (turnModalOpen() true), and finalizeAttack's rejectHint sets
+    // the SAME "Out of supply" hint the human test above asserts.
+    CHECK_FALSE(s.turnModalOpen());
+    CHECK(s.hud().messageText().empty());
+}
+
 TEST_CASE("Stage 6 Task 10 Commit D: a legal attack on an adjacent enemy reduces its strength, "
          "marks fired, clears undo, and opens the result modal") {
     Harness h;
@@ -887,6 +1581,121 @@ TEST_CASE("Stage 6 Task 10 Commit D: a legal attack on an adjacent enemy reduces
     CHECK(s.model().state.units[0].fired);
     CHECK(s.undoEmpty());  // attacks clear undo (was already empty; stays empty, not re-populated)
     CHECK(s.turnModalOpen());  // presentAttackResult's own result modal (or retreat-notice first)
+}
+
+// Shared setup for the Stage 7 Task 9 clip-playback tests below: the SAME
+// adjacent-attack fixture the Commit D test above uses (Confederate unit 0 at
+// 505 attacks Union unit 1, moved adjacent to 506), factored out since three
+// tests need the identical click-driven attack, differing only in ctx.playClip/
+// ctx.prefs wiring.
+BattleModel makeAdjacentAttackModel() {
+    ScenarioSet set = makeSet();
+    set.roster.units[1].hexId = 506;
+    set.roster.units[0].men = 100;
+    set.roster.units[1].men = 100;
+    std::vector<std::string> raw(35, "0");
+    raw[14] = "8";
+    set.roster.units[0].raw = raw;
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
+    m.playerSide = 0;
+    return m;
+}
+
+TEST_CASE("Stage 7 Task 9: a real attack click plays the bridge-matched combat clip through "
+          "ctx.playClip, before the result modal opens") {
+    Harness h;
+    std::vector<std::string> played;
+    h.ctx.playClip = [&](const std::string& name) { played.push_back(name); };
+
+    BattleScreen s(makeAdjacentAttackModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));  // left click, the adjacent enemy hex
+
+    CHECK(s.model().state.units[1].men < s.model().state.units[1].origMen);  // the attack really resolved
+    // kMelee's own sequence (presentation.cpp buildMelee): Defender-fires (no
+    // row -- kVideoText only has a SIDE=0/Confederate row) -> Attacker-fires
+    // (attackerSide=Confederate, matches) -> HandToHand (no row) -> Charge (no
+    // row, kVideoText's only row is ACTION=0) -- exactly ONE clip queued.
+    REQUIRE(played.size() == 1);
+    CHECK(played[0] == "Test.smk");
+    CHECK(s.turnModalOpen());  // the clip callback returned BEFORE this modal opened (presentAttackResult's own order)
+}
+
+TEST_CASE("Stage 7 Task 9: Prefs::videoClips==false suppresses every clip -- sounds+modal only "
+          "[RE av.md g_VideoClipsEnabled toggle]") {
+    Harness h;
+    Prefs prefs;
+    prefs.videoClips = false;
+    h.ctx.prefs = &prefs;
+    std::vector<std::string> played;
+    h.ctx.playClip = [&](const std::string& name) { played.push_back(name); };
+
+    BattleScreen s(makeAdjacentAttackModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));
+
+    CHECK(s.model().state.units[1].men < s.model().state.units[1].origMen);  // the attack still resolved
+    CHECK(played.empty());              // no clip -- buildCombatPresentation(enabled=false) queues none
+    CHECK(s.turnModalOpen());           // the modal still opens (toggle only gates clips, not the modal)
+}
+
+TEST_CASE("Stage 7 Task 9: with ctx.playClip unset (headless, every OTHER test in this file), a "
+          "real attack click still resolves and opens the modal -- the seam's own null-safe contract") {
+    Harness h;  // h.ctx.playClip left default-constructed (empty std::function)
+    BattleScreen s(makeAdjacentAttackModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));  // must not crash with playClip unset
+
+    CHECK(s.model().state.units[1].men < s.model().state.units[1].origMen);
+    CHECK(s.turnModalOpen());
+}
+
+TEST_CASE("Stage 7 Task 9 FIX ROUND: the terrain bridge selects the WOODS clip, not Grass, when "
+          "the defender's own hex carries the terrain bit-flag "
+          "[RE av.md video_QueueCombatClip step 2 / mhx.md field-2 pin -- mutation tooth for "
+          "battle_screen.cpp's terrainAt()]") {
+    Harness h;
+    std::vector<std::string> played;
+    h.ctx.playClip = [&](const std::string& name) { played.push_back(name); };
+
+    BattleModel m = makeAdjacentAttackModel();
+    // The DEFENDER's own hex (506 = col5,row6) carries bit 0x8000 -- the
+    // pinned Woods flag (docs/formats/mhx.md field 2 / gamedata::MapHex::u2,
+    // Stage 7 Task 9's own RE pin) -- buildMelee's own hex convention (av.md's
+    // "unreconciled asymmetry": kMelee's Attacker-fires clip is terrain-
+    // classified by the DEFENDER's hex, not the attacker's) means THIS hex,
+    // not the attacker's own start hex, decides which clip queues.
+    m.set.map.hexes[size_t(5) * size_t(m.set.map.info.ysize) + size_t(6)].u2 = 0x8000;
+
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    const ScreenXY sxy = hexToScreen(*s.camera(), 5, 6);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(sxy.x + 35, sxy.y + 30));  // left click, the adjacent enemy hex
+
+    CHECK(s.model().state.units[1].men < s.model().state.units[1].origMen);  // the attack really resolved
+    REQUIRE(played.size() == 1);
+    // The mutation tooth: if battle_screen.cpp's terrainAt() always read
+    // Grass (e.g. a dropped hexAt()/u2 lookup, or a hardcoded kGrass), this
+    // would read "Test.smk" (the Grass row) instead -- proving the bridge
+    // actually threads the hex's own flags through, not just the file's
+    // presence.
+    CHECK(played[0] == "Woods.smk");
 }
 
 TEST_CASE("Stage 6 combat-result modal is two-column with BOTH sides' casualties and a small "
@@ -958,8 +1767,9 @@ TEST_CASE("Stage 6 combat-result modal is two-column with BOTH sides' casualties
     CHECK(supplyRow.find("-2") != std::string::npos);
 }
 
-TEST_CASE("Pass-4 item 3: buildAttackResultModal is an aligned ModalTable -- headers, four "
-          "rows whose cells mirror their AttackResult source, and a Leaders Killed footnote") {
+TEST_CASE("Pass-4 item 3 / Wave 3 fix / Wave 7 fix: buildAttackResultModal is an aligned ModalTable "
+          "-- headers, four rows whose cells mirror their AttackResult source, and a conditional "
+          "per-side Leaders Killed ROW below a blank line") {
     // The table is the SINGLE SOURCE of the modal quantities (NoticeBox::setTable
     // right-aligns each cell for real column alignment). Distinct values per cell
     // so each assertion isolates one cell; a column swap or a mis-sourced cell
@@ -972,6 +1782,8 @@ TEST_CASE("Pass-4 item 3: buildAttackResultModal is an aligned ModalTable -- hea
     result.defenderCasualties = 26;
     result.supplyCost = 2;
     result.leadersCasualty = 1;
+    result.leadersReplaced = 1;
+    result.defenderLeaderReplaced = true;
 
     const ModalTable t = BattleScreen::buildAttackResultModal(result);
 
@@ -1000,13 +1812,70 @@ TEST_CASE("Pass-4 item 3: buildAttackResultModal is an aligned ModalTable -- hea
     CHECK(supply.cells[1] == "0");   // defender supply delta is a documented port gap (unsigned 0)
     CHECK(!rowByLabel("Morale/VPs").cells.empty());
 
-    // The Leaders Killed footnote appears (below a blank line at render) iff a
-    // leader casualty occurred.
+    // The Leaders Killed row appears (below a blank line at render -- notice.h's
+    // ModalTable::footnotes, gameplay.md §2's "EXTRA ROW below a blank line")
+    // iff a REPLACEMENT actually landed (leadersReplaced), as a REAL Row --
+    // label + the SAME per-side Attacker/Defender cell pair as every other row
+    // (not a joined string) -- gameplay.md's oracle capture (33 absent / 55
+    // present) shows this row as a "(0/1)" pair alongside the mortal-wound
+    // modal, one nonzero side. defenderLeaderReplaced=true above -> Attacker
+    // cell "0", Defender cell "1".
     REQUIRE(t.footnotes.size() == 1);
-    CHECK(t.footnotes[0] == "Leaders Killed 1");
+    CHECK(t.footnotes[0].label == "Leaders Killed");
+    REQUIRE(t.footnotes[0].cells.size() == 2);
+    CHECK(t.footnotes[0].cells[0] == "0");
+    CHECK(t.footnotes[0].cells[1] == "1");
+
+    // Attacker-side replacement flips which cell is nonzero.
+    AttackResult atkReplaced = result;
+    atkReplaced.defenderLeaderReplaced = false;
+    atkReplaced.attackerLeaderReplaced = true;
+    const ModalTable atkTable = BattleScreen::buildAttackResultModal(atkReplaced);
+    REQUIRE(atkTable.footnotes.size() == 1);
+    CHECK(atkTable.footnotes[0].cells[0] == "1");
+    CHECK(atkTable.footnotes[0].cells[1] == "0");
+
+    // formatAttackResultModal (the text mirror of the same table) carries the
+    // row too: a blank line, then a "Leaders Killed" line with both cells
+    // present -- same source, so a mutation that reverts to the old joined
+    // "Leaders Killed N/M" single-string push (rather than a real Row) fails
+    // the ModalTable assertions above but this catches it independently at
+    // the text layer too.
+    const std::string msg = BattleScreen::formatAttackResultModal(result);
+    const size_t blankPos = msg.find("\n\n");
+    REQUIRE(blankPos != std::string::npos);  // the blank separator line precedes the row
+    const size_t leadersPos = msg.find("Leaders Killed", blankPos);
+    REQUIRE(leadersPos != std::string::npos);
+    REQUIRE(leadersPos > blankPos);
+    const std::string leadersLine = msg.substr(leadersPos, msg.find('\n', leadersPos) - leadersPos);
+    REQUIRE(leadersLine.find('0') != std::string::npos);
+    REQUIRE(leadersLine.find('1') != std::string::npos);
+    CHECK(leadersLine.find('0') < leadersLine.find('1'));  // attacker "0" left of defender "1"
+
+    // No leader event -> no row at all, in either representation [RE oracle 33].
+    AttackResult noLeaderEvent = result;
+    noLeaderEvent.leadersCasualty = 0;
+    noLeaderEvent.leadersReplaced = 0;
+    noLeaderEvent.defenderLeaderReplaced = false;
+    CHECK(BattleScreen::formatAttackResultModal(noLeaderEvent).find("Leaders Killed") == std::string::npos);
+
+    // Wave 3 fix (owner bug #5): a roll that LANDED but hit the 61-100
+    // "no effect, no notice" band (combat.md's leader-replacement section) --
+    // leadersCasualty>0 but leadersReplaced==0 and no side flag set -- must NOT
+    // produce a footnote. The prior code sourced the footnote from
+    // leadersCasualty directly and showed a misleading "Leaders Killed 1" here
+    // with no way to tell which side and no accompanying modal; gating on
+    // leadersReplaced (and the per-side bools) fixes it.
+    AttackResult noEffectBand = result;
+    noEffectBand.leadersCasualty = 1;
+    noEffectBand.leadersReplaced = 0;
+    noEffectBand.defenderLeaderReplaced = false;
+    CHECK(BattleScreen::buildAttackResultModal(noEffectBand).footnotes.empty());
 
     AttackResult noLeader = result;
     noLeader.leadersCasualty = 0;
+    noLeader.leadersReplaced = 0;
+    noLeader.defenderLeaderReplaced = false;
     CHECK(BattleScreen::buildAttackResultModal(noLeader).footnotes.empty());
 }
 
@@ -1030,7 +1899,7 @@ TEST_CASE("Pass-4 item 4: a leader-replacing attack queues the side-specific mor
     defResult.leadersCasualty = 1;
     defResult.leadersReplaced = 1;
     defResult.defenderLeaderReplaced = true;
-    s.presentAttackResult(defResult);
+    s.presentAttackResult(h.ctx, defResult);
     REQUIRE(s.turnModalOpen());
     CHECK(s.arrivalModalMessage() == kDefenderModal);  // leader modal opens first
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss it -> next modal
@@ -1044,7 +1913,7 @@ TEST_CASE("Pass-4 item 4: a leader-replacing attack queues the side-specific mor
     atkResult.leadersCasualty = 1;
     atkResult.leadersReplaced = 1;
     atkResult.attackerLeaderReplaced = true;
-    s.presentAttackResult(atkResult);
+    s.presentAttackResult(h.ctx, atkResult);
     REQUIRE(s.turnModalOpen());
     CHECK(s.arrivalModalMessage() == kAttackerModal);
 
@@ -1052,12 +1921,88 @@ TEST_CASE("Pass-4 item 4: a leader-replacing attack queues the side-specific mor
     AttackResult plainResult;
     plainResult.ok = true;
     plainResult.defenderCasualties = 5;
-    s.presentAttackResult(plainResult);
+    s.presentAttackResult(h.ctx, plainResult);
     REQUIRE(s.turnModalOpen());
     const std::string opened = s.arrivalModalMessage();
     CHECK(opened == BattleScreen::formatAttackResultModal(plainResult));
     CHECK(opened.find("mortal wound") == std::string::npos);
     CHECK(opened.find("lucky shot") == std::string::npos);
+}
+
+TEST_CASE("Stage 7 Task 10 [RE]: an ATTACKER rout/retreat (0048e740's own second morale-check, "
+         "kRangedMutual-only) shows the SAME defender-worded retreat notice -- the original's "
+         "underlying morale machinery has one hardcoded string, no attacker-specific variant") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    const std::string kRetreatNotice = "Sir, the defender's men have given up their ground.";
+
+    AttackResult attackerRetreat;
+    attackerRetreat.ok = true;
+    attackerRetreat.attackerCasualties = 4;
+    attackerRetreat.attackerOutcomeKind = CombatOutcomeKind::kRetreat;
+    s.presentAttackResult(h.ctx, attackerRetreat);
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == kRetreatNotice);  // fires even though defenderRetreated is false
+
+    AttackResult attackerRout = attackerRetreat;
+    attackerRout.attackerOutcomeKind = CombatOutcomeKind::kRout;
+    s.presentAttackResult(h.ctx, attackerRout);
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == kRetreatNotice);
+
+    // kSurrenderDestroy (the attacker was wiped out outright, not routed/retreated)
+    // must NOT trigger this notice -- only kRout/kRetreat count as "given up
+    // their ground" (mutation tooth: a bare `!= kNone` gate would wrongly fire here).
+    AttackResult attackerDestroyed = attackerRetreat;
+    attackerDestroyed.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    s.presentAttackResult(h.ctx, attackerDestroyed);
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() != kRetreatNotice);
+}
+
+TEST_CASE("Stage 7 Task 10 [RE]: endgameSmkName maps side x outcome to video_PlayEndgameSmk's "
+         "(00458ec0) pinned SIDE half; win/lose sourced from the port's own BattleGrade") {
+    BattleGrade win;
+    win.category = OutcomeCategory::kVictory;
+    BattleGrade draw;
+    draw.category = OutcomeCategory::kDraw;
+    BattleGrade lose;
+    lose.category = OutcomeCategory::kDefeat;
+
+    CHECK(BattleScreen::endgameSmkName(0, win) == "winc.smk");
+    CHECK(BattleScreen::endgameSmkName(0, draw) == "losec.smk");  // no draw asset -- original's own
+                                                                   // selector is a bare boolean
+    CHECK(BattleScreen::endgameSmkName(0, lose) == "losec.smk");
+    CHECK(BattleScreen::endgameSmkName(1, win) == "winu.smk");
+    CHECK(BattleScreen::endgameSmkName(1, draw) == "loseu.smk");
+    CHECK(BattleScreen::endgameSmkName(1, lose) == "loseu.smk");
+}
+
+TEST_CASE("Stage 7 Task 10 [RE]: the endgame result movie plays via ctx.playClip BEFORE the report "
+         "overlay is installed [RE state.md 'Battle end, victory grading...' flow]") {
+    Harness h;
+    BattleModel m = makeTestModel();
+    m.state.vpAccrued = {5, 1};  // Confederate 5/1 = 5.0 > the tier-1 threshold (4.0) -> kVictory
+    BattleScreen s(std::move(m));
+
+    std::vector<std::string> played;
+    bool overlayOpenDuringPlay = false;
+    h.ctx.playClip = [&](const std::string& name) {
+        played.push_back(name);
+        overlayOpenDuringPlay = s.overlayOpen();  // proves the movie step precedes the report
+    };
+    s.enter(h.ctx);
+    REQUIRE_FALSE(s.overlayOpen());
+
+    s.devOpenEndgameReport(h.ctx);
+
+    REQUIRE(played.size() == 1);
+    CHECK(played[0] == "winc.smk");     // side 0 (Confederate), kVictory
+    CHECK_FALSE(overlayOpenDuringPlay);  // the report wasn't installed yet when the clip callback ran
+    CHECK(s.overlayOpen());              // ...but it is now, right after
 }
 
 TEST_CASE("Stage 6 Task 8: left-click on a reachable empty hex moves the selected unit, "
@@ -1792,6 +2737,25 @@ TEST_CASE("turnScheduleIsNight reads the TURNTIME.TXT second column") {
     CHECK_FALSE(turnScheduleIsNight(h.ctx.paths, 99));
 }
 
+TEST_CASE("turnScheduleCueRow maps TURNTIME.TXT's column-2 value to the SOUNDFX.TXT ambience row "
+         "[RE av.md Stage 7 Task 10 -- state_AdvanceTurnCampaign's 004bf710 own audio_StartSample "
+         "cue, raw-disasm-recovered args at 004bfd0e-004bfd23]") {
+    TempDir dir{"turn_schedule_cue"};
+    fs::create_directories(dir / "SPREAD");
+    writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", "7:00\t0\r\n3:00\t1\r\n6:00\t2\r\n19:00\t3\r\n");
+    const GameDataPaths paths{dir.path()};
+
+    CHECK_FALSE(turnScheduleCueRow(paths, 0).has_value());     // column 0 -- no cue, the common case
+    REQUIRE(turnScheduleCueRow(paths, 1).has_value());
+    CHECK(*turnScheduleCueRow(paths, 1) == kSoundFxNightRow);  // column 1 -> Night.wav
+    REQUIRE(turnScheduleCueRow(paths, 2).has_value());
+    CHECK(*turnScheduleCueRow(paths, 2) == kSoundFxDawnRow);   // column 2 -> Dawn.wav
+    REQUIRE(turnScheduleCueRow(paths, 3).has_value());
+    CHECK(*turnScheduleCueRow(paths, 3) == kSoundFxDuskRow);   // column 3 -> Dusk.wav
+    CHECK_FALSE(turnScheduleCueRow(paths, -1).has_value());    // out of range -> nullopt, no throw
+    CHECK_FALSE(turnScheduleCueRow(paths, 99).has_value());
+}
+
 TEST_CASE("battleTurnCount applies the scf.md formula") {
     Harness h;
     ScenarioInfo info;
@@ -1826,6 +2790,66 @@ TEST_CASE("corpus: BULL1's real ftime/ltime/dates produce battlefield.md's captu
     // BULL1's ftime=8 row ("10:00") is daytime — matches battlefield.md's
     // "This session was daytime" (unitgfx.md Q2).
     CHECK_FALSE(turnScheduleIsNight(paths, info.firstTurn.hour));
+}
+
+TEST_CASE("corpus: the real TURNTIME.TXT/SOUNDFX.TXT rows produce the pinned Dawn/Dusk/Night cue, "
+         "and all three WAVs actually ship [RE av.md Stage 7 Task 10]", "[corpus]") {
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root};
+
+    // Row 0 ("3:00", col2=1) -> Night; row 1 ("6:00", col2=2) -> Dawn; row 26
+    // ("19:00", col2=3) -> Dusk -- the shipped TURNTIME.TXT's own real data
+    // (re/notes/av.md's Task 10 corpus citation), independent of the
+    // synthetic fixture the pure-mapping test above uses.
+    REQUIRE(turnScheduleCueRow(paths, 0).has_value());
+    CHECK(*turnScheduleCueRow(paths, 0) == kSoundFxNightRow);
+    REQUIRE(turnScheduleCueRow(paths, 1).has_value());
+    CHECK(*turnScheduleCueRow(paths, 1) == kSoundFxDawnRow);
+    REQUIRE(turnScheduleCueRow(paths, 26).has_value());
+    CHECK(*turnScheduleCueRow(paths, 26) == kSoundFxDuskRow);
+
+    // The row INDEX -> FILENAME join, straight off the shipped SOUNDFX.TXT
+    // (its own first three data rows, in file order): confirms
+    // kSoundFxDawnRow/DuskRow/NightRow actually resolve to Dawn.wav/Dusk.wav/
+    // Night.wav, not just some other row.
+    const SoundFxTable soundFx = loadSoundFx(paths.spreadDir() / "SOUNDFX.TXT");
+    REQUIRE(soundFx.rowFilename(kSoundFxDawnRow) != nullptr);
+    CHECK(*soundFx.rowFilename(kSoundFxDawnRow) == "Dawn.wav");
+    REQUIRE(soundFx.rowFilename(kSoundFxDuskRow) != nullptr);
+    CHECK(*soundFx.rowFilename(kSoundFxDuskRow) == "Dusk.wav");
+    REQUIRE(soundFx.rowFilename(kSoundFxNightRow) != nullptr);
+    CHECK(*soundFx.rowFilename(kSoundFxNightRow) == "Night.wav");
+
+    // And the files themselves ship (unlike the streamed-speech event WAVs /
+    // endgame SMKs av.md's Task 10 micro-pins document as ABSENT from this
+    // corpus -- checked against a fresh mount of the actual retail ISO too,
+    // not just this extraction -- this trio is the real, live, asset-backed
+    // mechanism, deliberately the only one this test asserts existence for).
+    // Case-insensitive resolve (gamedata/resolve_sibling.h), same tolerance
+    // ctx.sfx->play()'s own SfxPlayer::play() uses -- the shipped corpus is
+    // uppercase (DAWN.WAV) while SOUNDFX.TXT's own filename token is mixed
+    // case (Dawn.wav); a plain fs::exists() would be case-sensitive-filesystem-
+    // dependent (CI-fragile) where this helper is not.
+    CHECK_NOTHROW(resolveSiblingCaseInsensitive(paths.soundDir(), "Dawn.wav"));
+    CHECK_NOTHROW(resolveSiblingCaseInsensitive(paths.soundDir(), "Dusk.wav"));
+    CHECK_NOTHROW(resolveSiblingCaseInsensitive(paths.soundDir(), "Night.wav"));
+}
+
+TEST_CASE("corpus: the four endgame result movies are ABSENT from the shipped product -- the "
+         "PINNED FACT (av.md's Task 10 corpus note, checked against both this extraction and a "
+         "fresh mount of the actual retail ISO), not a bug. If a future asset drop ever adds "
+         "them, THIS test tells us so -- flip it to CHECK_NOTHROW at that point, which is also "
+         "the signal that BattleScreen::openEndgameReport's ctx.playClip call starts actually "
+         "playing something instead of silently skipping", "[corpus]") {
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const GameDataPaths paths{root};
+
+    for (const char* name : {"winc.smk", "losec.smk", "winu.smk", "loseu.smk"}) {
+        INFO("clip " << name);
+        CHECK_THROWS(resolveSiblingCaseInsensitive(paths.videoDir(), name));
+    }
 }
 
 TEST_CASE("corpus: BULL1/Confederate auto-selects unit 1003 (Potomac Army) and centres per "
@@ -2163,4 +3187,268 @@ TEST_CASE("Task 14: the VP-locations menu item toggles the display flag and its 
     s.handleEvent(h.ctx, clickHeaderOf(s.menuBar(), 2));
     s.handleEvent(h.ctx, clickEntryOf(s.menuBar(), 2, vpRow));
     CHECK_FALSE(s.menuBar().checked(menu_cmd::kShowVpLocations));  // toggled off
+}
+
+// --- Stage 7 Task 15 fix round wave 2: review-caught census gap -------------
+// The menu bar's own "Game Controls > End Turn" command reaches endTurn()
+// through dispatchMenuCommand(), a code path entirely separate from the HUD
+// End Turn button/Ctrl-T accelerator this file's own aiControlsCurrentSide()
+// guard was fitted to (battle_screen.h's own citation) -- it was the one
+// order-issuing input left ungated, AND the one item still unconditionally
+// setEnabled(true) at enter() regardless of who the opening side is.
+TEST_CASE("Task 15 fix round wave 2: the menu bar's End Turn command is greyed "
+         "and inert during an AI-controlled half, live again on the human's "
+         "own") {
+    Harness h;
+    installMenuFont(h.ctx);
+    BattleModel m = makeTestModel(/*side=*/1);  // human plays Union (side 1)
+    m.aiControlled[0] = true;                   // AI plays Confederate (side 0) -- opens first
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
+    REQUIRE(s.model().state.currentSide == 0);
+    REQUIRE(s.aiControlled(0));
+
+    s.handleEvent(h.ctx, clickMenuButton());  // show the bar
+    CHECK_FALSE(s.menuBar().enabled(menu_cmd::kEndTurn));  // greyed for the AI's own half
+
+    s.handleEvent(h.ctx, clickHeaderOf(s.menuBar(), 1));  // "Game Controls"
+    const int entry = entryIndexOf(s.menuBar(), 1, menu_cmd::kEndTurn);
+    REQUIRE(entry >= 0);
+    s.handleEvent(h.ctx, clickEntryOf(s.menuBar(), 1, entry));  // the exploit click
+
+    // Inert: MenuBar itself refuses to dispatch a greyed entry ("Greyed item
+    // ... consume, stay open" -- menu_bar.cpp's own handleEvent citation),
+    // and dispatchMenuCommand's own kEndTurn case is ALSO gated as a second
+    // line of defense. Either way: no resupply modal, no half advance.
+    CHECK(s.menuBar().menuOpen());            // the dropdown stayed open (inert click)
+    CHECK_FALSE(s.resupplyModalOpen());
+    CHECK(s.model().state.currentSide == 0);  // still the AI's half
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // close the dropdown (menu_bar.cpp's own Escape branch)
+    REQUIRE_FALSE(s.menuBar().menuOpen());
+
+    // --- Positive control: end the AI's half through its own real tail
+    // (devFinishEndTurn -- the driver's own half-end path; no order needs to
+    // succeed for this), reach the human's own half, and confirm the
+    // IDENTICAL menu click now genuinely opens the resupply modal -- proving
+    // the guard is specific to the AI's own half, not a general regression
+    // in the menu End Turn command.
+    s.devFinishEndTurn(h.ctx);
+    int guard = 0;
+    while (s.turnModalOpen() && guard++ < 8) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.model().state.currentSide == 1);
+    REQUIRE_FALSE(s.aiControlled(1));
+    CHECK(s.menuBar().enabled(menu_cmd::kEndTurn));  // live again
+
+    s.handleEvent(h.ctx, clickHeaderOf(s.menuBar(), 1));
+    const int entry2 = entryIndexOf(s.menuBar(), 1, menu_cmd::kEndTurn);
+    REQUIRE(entry2 >= 0);
+    s.handleEvent(h.ctx, clickEntryOf(s.menuBar(), 1, entry2));
+    CHECK(s.resupplyModalOpen());  // the SAME click genuinely worked this time
+}
+
+// --- Wave 5 Task M: the combat-choice modal -------------------------------
+
+TEST_CASE("Wave 5 Task M: a HUMAN Range>=2 attacker on a live 2-occupant hex opens the \"fish in "
+          "a barrel\" modal with the pinned text/buttons -- the RIGHT (\"Just Artillery\") button "
+          "dispatches StackTargetChoice::kJustArtillery through to the attack, concentrating "
+          "casualties on the artillery occupant [RE string_2 entry 23, string_16 247/248]") {
+    Harness h(kArtilleryStackWeaponText);
+    BattleScreen s(makeArtilleryStackTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    REQUIRE(s.devSelectHex(505));  // the attacker
+    CHECK_FALSE(s.stackChoiceModalOpen());
+
+    const AttackResult pending = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/7);
+    CHECK_FALSE(pending.ok);  // synthetic placeholder -- the real attack hasn't resolved yet
+    CHECK(s.model().state.units[0].men == 2000);  // nothing committed yet -- state untouched
+    REQUIRE(s.stackChoiceModalOpen());
+    CHECK(s.stackChoiceModal()->message() ==
+          "General, should we target the enemy battery?\nOr blast 'em all, like fish in a barrel?");
+    CHECK(s.stackChoiceModal()->leftLabel() == "Both Units");
+    CHECK(s.stackChoiceModal()->rightLabel() == "Just Artillery");
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // RIGHT button -- "Just Artillery"
+    CHECK_FALSE(s.stackChoiceModalOpen());             // resolved, no longer pending
+    CHECK(s.model().state.units[0].fired);              // the attack actually ran
+
+    // kJustArtillery: the Range>=2 defender (state idx 1) is scaled x1.25,
+    // the Range<2 defender (state idx 2) x0.25 -- a 5x systematic gap that
+    // dwarfs the formula's own +-20% RNG jitter (rngTerm's own range), so
+    // the artillery occupant's own casualties should read CLEARLY higher
+    // than the non-artillery occupant's, proving the RIGHT button's answer
+    // reached resolveAttack (a kBothUnits/kJustCombat fallback would give
+    // both an EQUAL 0.75x split instead).
+    const int artyLoss = 100 - s.model().state.units[1].men;
+    const int infLoss = 100 - s.model().state.units[2].men;
+    CAPTURE(artyLoss, infLoss);
+    CHECK(artyLoss > infLoss);
+}
+
+TEST_CASE("Wave 5 Task M: an AI-controlled Range>=2 attacker's artillery-on-2-stack attack "
+          "completes with NO combat-choice modal, and \"Both Units\" weighting (a UNIFORM x0.75, "
+          "not the ~5x-apart Just-Artillery split) applies [RE FUN_00477660 case 0x69 -> "
+          "kBothUnits] -- fix round: PINNED rng seeds + a hand-derived discriminating bound "
+          "(the prior std::random_device-seeded loose bound let an inverted-AI-default mutation "
+          "squeak through ~2/30 runs, reviewer-caught)") {
+    // kBothUnits scales BOTH defenders' fp x0.75 UNIFORMLY at the FIREPOWER
+    // stage (firePowerCore's own gate) -- but attackSeverity has its OWN,
+    // INDEPENDENT (and correctly-pinned, pre-existing) "both long-range"
+    // bonus (`attackerRange>1 && defenderRange>1 -> severity*=1.5`, plus a
+    // different `scale` branch) that this fixture's own artillery defender
+    // (Range=5, same column Arm A reads) ALSO triggers regardless of which
+    // choice resolves. That bonus pushes the artillery defender's OWN
+    // severity straight into attackSeverity's cap (`severity = min(severity,
+    // 0.5)`) either way -- artyLoss reads a constant 39 (== round
+    // (organizationStrength(...) * 0.5) for this fixture's stats) regardless
+    // of choice, carrying NO discriminating signal on its own. The signal is
+    // entirely in infLoss (the Range<2 defender, whose severity stays well
+    // under the cap).
+    //
+    // RE-DERIVED (Wave 6 Task B fix round [RE FUN_00466350], reviewer-caught
+    // regression -- kArtilleryStackWeaponText's own citation has the root
+    // cause: this test's OWN prior bound/populations were measured against
+    // the retired flat term3, and silently stopped discriminating once
+    // firePowerCore switched to the real per-distance column, because the
+    // fixture had no "2" column and saturated on the raw-Power fallback
+    // instead). 10 fixed seeds probed while re-deriving this bound against
+    // the NEW fixture (1,2,3,7,42,100,999,12345,777,555): the CORRECT
+    // (kBothUnits) implementation gives infLoss in [17,19] at every one of
+    // those 10 seeds; the INVERTED-default mutation (AI's own Arm A branch
+    // swapped to kJustArtillery, i.e. behaving as though the "stays 1"
+    // default were "Just Artillery" instead of "Both Units") gives infLoss
+    // in [9,12] at every one of the SAME 10 seeds -- a clean, non-overlapping
+    // gap (min 17 vs max 12). `infLoss * 3 > artyLoss` (infLoss > 13) sits
+    // squarely in that gap: true for every correct-implementation seed
+    // sampled (17*3=51 > 39), false for every mutated one (12*3=36 < 39).
+    //
+    // Three FIXED seeds (not std::random_device) -- the loose prior bound's
+    // own failure mode was relying on ~5x-apart-vs-uniform being "obviously"
+    // distinguishable under RANDOM per-run noise; a mutation whose average
+    // effect is still large can still occasionally land close enough to
+    // slip past a loose bound on an unlucky roll. Asserting the SAME tight
+    // bound at 3 different fixed seeds (not just 1) demonstrates the gap
+    // holds generally, not as a coincidence of one lucky draw -- and being
+    // fully deterministic, if it holds at these 3 seeds it holds on EVERY
+    // run, not just "most" runs.
+    for (const uint32_t seed : {1u, 7u, 12345u}) {
+        CAPTURE(seed);
+        Harness h(kArtilleryStackWeaponText);
+        BattleModel m = makeArtilleryStackTestModel();
+        m.aiControlled[0] = true;  // the attacker's own side -- AI never opens a modal
+        BattleScreen s(std::move(m), /*rngSeed=*/seed);
+        s.enter(h.ctx);
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+        REQUIRE(s.aiControlled(0));
+
+        REQUIRE(s.devSelectHex(505));
+        const AttackResult r = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/7);
+
+        CHECK_FALSE(s.stackChoiceModalOpen());  // never opened for an AI-controlled attacker
+        REQUIRE(r.ok);                          // the attack resolved synchronously, no defer
+        CHECK(s.model().state.units[0].fired);
+
+        const int artyLoss = 100 - s.model().state.units[1].men;
+        const int infLoss = 100 - s.model().state.units[2].men;
+        CAPTURE(artyLoss, infLoss);
+        CHECK(artyLoss > 0);
+        CHECK(infLoss > 0);
+        CHECK(infLoss * 3 > artyLoss);  // the re-derived discriminating bound -- see this test's own citation
+    }
+}
+
+// --- Wave 6 Task A: the choice modal must not fire ahead of eligibility ---
+
+TEST_CASE("Wave 6 Task A: a LIMBERED (formation 0) Range>=2 attacker on a live 2-stack does NOT "
+          "open the \"fish in a barrel\" choice modal -- the unlimber gate rejects the attack "
+          "directly, same beep-only presentation as any other illegal target [RE "
+          "FUN_00490430:47-63 eligibility gates BEFORE its own :139-144 modal trigger] -- "
+          "pre-fix-fail (resolveOrDeferStackChoice used to run before any eligibility probe, so "
+          "the modal opened first and only THEN got rejected once the human answered)") {
+    Harness h(kArtilleryStackWeaponText);
+    BattleScreen s(makeArtilleryStackTestModel(/*attackerFormation=*/0));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    REQUIRE(s.devSelectHex(505));
+    CHECK_FALSE(s.stackChoiceModalOpen());
+
+    const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/7);
+    CHECK_FALSE(s.stackChoiceModalOpen());  // never offered -- the attack was already doomed
+    CHECK_FALSE(result.ok);
+    CHECK(result.reason == "This unit must be deployed before it can fire.");
+    // beepOnly rejection (canAttackHex's own unlimber-gate citation) skips
+    // the rejection modal entirely -- battle_screen.cpp's own Wave 5 Task U
+    // citation -- so this is hint+beep only, not a second modal type.
+    CHECK_FALSE(s.turnModalOpen());
+    CHECK(s.hud().messageText() == "This unit must be deployed before it can fire.");
+    CHECK_FALSE(s.model().state.units[0].fired);  // nothing committed
+}
+
+TEST_CASE("Wave 6 Task A guard: a DEPLOYED (formation 1) Range>=2 attacker on a live 2-stack "
+          "still opens the \"fish in a barrel\" modal -- the new eligibility probe must not "
+          "over-suppress a genuinely legal attack") {
+    Harness h(kArtilleryStackWeaponText);
+    BattleScreen s(makeArtilleryStackTestModel());  // default attackerFormation=1 (deployed)
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    REQUIRE(s.devSelectHex(505));
+    const AttackResult pending = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/7);
+    CHECK_FALSE(pending.ok);  // synthetic placeholder -- deferred to the modal, not a real rejection
+    CHECK(s.stackChoiceModalOpen());
+}
+
+TEST_CASE("Wave 6 Task A: a DEPLOYED Range>=2 attacker that cannot afford the attack's own "
+          "terrain MP cost does NOT open the choice modal either -- checkAttackMpCost runs in "
+          "the SAME pre-modal probe as the unlimber gate [RE FUN_00490430:55-57 MP gate, part of "
+          "the same :47-63-before-:139-144 ordering] -- pre-fix-fail") {
+    Harness h(kArtilleryStackWeaponText);
+    BattleModel m = makeArtilleryStackTestModel();  // formation=1 (deployed) -- no unlimber rejection
+    // kTerrFxText's own "Attack" column is 0 on every row (this shared
+    // fixture's own citation), so checkAttackMpCost's cost.total is always
+    // 0 here -- forcing it over budget needs a negative mp directly, the
+    // SAME boundary-poke technique combat_test.cpp's own checkAttackMpCost
+    // tests already use (e.g. `st.units[0].mp = 7` there).
+    m.state.units[0].mp = -1;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    REQUIRE(s.devSelectHex(505));
+    const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/7);
+
+    CHECK_FALSE(s.stackChoiceModalOpen());
+    CHECK_FALSE(result.ok);
+    CHECK(result.reason == "Sir, there is no chance of attacking that enemy at this range.");
+    CHECK(s.turnModalOpen());  // NOT beepOnly -- the ordinary out-of-range rejection modal
+    CHECK_FALSE(s.model().state.units[0].fired);
+}
+
+TEST_CASE("Wave 6 Task A fix round: a class-3 (Specialist) attacker on a live 2-stack whose "
+          "attack fails on MP (not busy/no-path) does NOT open the Specialist picker either -- "
+          "a DELIBERATE port divergence from combat_DrlCanWeAttack's own unconditional trigger "
+          "[RE 00491260:78-98 -- the picker fires regardless of the function's own MP/reachability "
+          "result, rejecting only AFTER the human answers; re/notes/combat.md's own 'Wave 6 Task "
+          "A' section has the full writeup] -- pre-fix-fail (mutation: dropping "
+          "attackWouldExecute's gate from resolveOrDeferStackChoice reopens the modal here)") {
+    Harness h;
+    BattleModel m = makeSpecialistStackTestModel();  // formation=1 (deployed) -- no reform, isolates MP
+    // Same boundary-poke technique the Arm A MP-failure test above uses
+    // (kTerrFxText's own class-3 rows, just added, still carry Attack=0).
+    m.state.units[0].mp = -1;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    REQUIRE(s.devSelectHex(505));
+    const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/6);  // hex 506 -- adjacent
+
+    CHECK_FALSE(s.stackChoiceModalOpen());  // suppressed -- the owner's no-modal-for-doomed principle
+    CHECK_FALSE(result.ok);
+    CHECK(result.reason == "Sir, there is no chance of attacking that enemy at this range.");
+    CHECK(s.turnModalOpen());  // NOT beepOnly -- the ordinary out-of-range rejection modal
+    CHECK_FALSE(s.model().state.units[0].fired);
 }

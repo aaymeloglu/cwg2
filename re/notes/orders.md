@@ -174,6 +174,291 @@ excepts it; there is no separate "too many units" runtime rejection message.
 (The `"Too many units per hex"` string `00405ff0` remains a **load-time**
 scenario-authoring check only, per Stage 5's own citation — unchanged.)
 
+**Stage 7 Task 1 full re-read — no infantry/mover-vs-occupant CLASS gate
+exists; ground-truth conflict flagged, not implemented.** Andy's playtest
+report ("two infantry cannot stack") sent this task back into
+`state_MoveStepLegalCost`'s full body looking for a second, class-keyed
+clause on top of the occupancy>1 cap above. A fresh read of the WHOLE
+function (not just the previously-extracted clause) finds exactly one
+class-conditioned branch, and it is NOT an infantry gate:
+
+- **The clause**: before the already-pinned `occupancy>1 && !enemy` check,
+  the function reads the MOVER's own UNITTYPE class (`+0x2c`, the same
+  column combat.md's legend pins) and, iff (a global mode flag,
+  `DAT_004f40f8`, is nonzero) OR (the mover's class is `0xb`/`0xc` —
+  **Frigate/Gunboat**, combat.md's own class-legend identities, i.e. the two
+  NAVAL classes) AND the candidate hex already has ANY occupant
+  (`occupancy>0`, not `>1`) AND that occupant is friendly (same side) —
+  returns blocked. This is a real, code-exact class rule, but its class set
+  is `{11,12}` (naval/fixed), it keys on the MOVER's own class only (never
+  compares against the occupant's class), and land classes — infantry
+  (class 1) included — never trip it while `DAT_004f40f8==0`.
+- **`DAT_004f40f8` traced to ground — CORRECTED (fix round)**: three writer
+  sites read this pass, but only TWO are set/probe/reset sites: `FUN_
+  0043a810` (an alternate-positioning/retreat-hex chooser) and `combat_
+  DrlCanWeAttack` (`00491260`, the attack-approach reachability probe) each
+  set it to 1, run a single `state_ComputeMovePath`/path-probe call, then
+  reset it to 0 immediately after — a "strict stacking" MODE flag scoped to
+  attack-approach path-probing. The THIRD site, `FUN_00498be0` (`DRL_
+  combat_rule_check_morale_for...`, the morale-break retreat lane), is NOT
+  a set/probe/reset site — its one `DAT_004f40f8` reference
+  (`00498be0.c:84`) is a RESET to 0 only, guarding the call immediately
+  after it (`FUN_0044d710`, line 86) — a defensive "make sure the flag is
+  down" before that call, not a probe of its own. `FUN_0044d710` itself is
+  the REAL retreat-move executor (confirmed reading its body fresh:
+  clears `dugInFlags`, applies a class-conditioned formation-state clear
+  for classes `{2,4,7,8}`, then calls `state_ExecuteMoveOrder` directly at
+  line 22) — i.e. the morale-break retreat lane's `DAT_004f40f8=0` exists
+  to guarantee the flag is off before the ACTUAL move executes (defensive,
+  not exploratory), not a second path-probing use of the flag.
+  `input_ApplyMoveCommand`'s (`0044d4e0`) own call chain into `state_
+  ExecuteMoveOrder` never touches this global, so an ordinary click-to-move
+  gesture always evaluates the clause above with `DAT_004f40f8==0` — only
+  the mover-is-naval branch can ever fire for a real player move.
+- **Widened per this task's Step 2 bounded list** — all read fresh this
+  pass, none reads the OCCUPANT's class anywhere: `state_ExecuteMoveOrder`
+  (`0045c1e0`, the move-order write path — applies MP/ZOC/viewport-recenter
+  logic, no stacking-class read at all), `input_ApplyMoveCommand`
+  (`0044d4e0`), `FUN_00415960` (the friendly-neighbor-count supply-pool
+  gate — a hex tri-state classification loop, no class read),
+  `loader_ReadUdtUnits`'s "Too many units per hex" load-time check
+  (`00405ff0` — a flat `occupancy>1` scenario-authoring gate, class-
+  agnostic, confirmed unchanged), and `FUN_004752d0` (the click tri-state
+  empty/attackable/friendly-reselect classifier — side-only, no class read).
+  The ONLY class read anywhere in the whole movement/validation lane is the
+  MOVER's own class in the one clause above.
+- **Verdict**: no mover-vs-occupant class-pair gate is findable in the
+  movement/validation lanes. The single class-conditioned stacking rule
+  that DOES exist (naval/fixed exclusivity, `{11,12}`) doesn't touch
+  infantry and isn't an artillery pairing rule either — it contradicts, not
+  confirms, the "two infantry cannot stack" ground truth this task set out
+  to encode. gameplay.md's own §12 capture (a class-agnostic 2-cap, no
+  per-class variation noted) is consistent with what this re-read finds for
+  ordinary movement, and matches the port's current Stage 6 behavior
+  unchanged. Per this task's own STOP condition ("the pinned gate
+  contradicts Andy's ground truth... report, don't ship"): **not
+  implemented** — flagged back to Andy/the coordinator rather than guessed
+  at. If Andy's observation stands, the likely next move is either (a) a
+  live-session re-check of exactly which unit types/scenario produced the
+  "two infantry can't stack" observation (possibly two DIFFERENT classes
+  were involved, or a naval/fixed unit was misidentified as infantry), or
+  (b) a fresh RE pass at a currently-unread site outside this task's bounded
+  list.
+
+**Round 2 — click-classification lane swept too; still no occupant-class
+read anywhere. Context found for the "arty+non-arty" phrase (it's an
+EXAMPLE, not a whitelist), but the underlying "two infantry can't stack"
+oracle observation remains unexplained by any code path read so far.** The
+coordinator pointed this task at `input_HandleMapClick`/click-dispatch (§2
+above) on the theory that the original might decide "issue a move" vs.
+"open unit data / stay inert" for a friendly-occupied hex based on the
+mover/occupant CLASS PAIR, upstream of `state_MoveStepLegalCost` entirely
+(which would explain why the flood-fill's own cost function is
+class-agnostic — the illegal gesture would never reach it). Read fresh, in
+full, this round: `input_HandleMapClick` (`004161e0`), `input_
+PickUnitAtPixel` (`00417870`, the hint-string picker), `input_
+ResolveClickTarget` (`00417010`, right-click/selection lane),
+`input_BuildMoveCommand` (`0044c130`), `FUN_00416c10` (the attack/approach
+click handler), and — not previously read as raw disassembly, only
+paraphrased via this file's own §3 summary — `state_ValidateMoveOrder`
+(`0045bd70`) itself.
+
+- **`input_HandleMapClick`**: the tri-state classifier `FUN_004752d0`
+  (re-read this round too) returns EMPTY(0)/FRIENDLY(1)/ENEMY(2) purely by
+  SIDE comparison — no class read anywhere in that function. The dispatch
+  on its result (`iVar7==1` → build+submit an `'M'` move command via
+  `state_ValidateMoveOrder`+`input_BuildMoveCommand`; `iVar7==2` with a
+  living occupant → `FUN_00416c10`, the attack path) never reads either
+  unit's class before choosing move-vs-attack-vs-inert. A friendly hex
+  ALWAYS attempts a move (subject to `state_ValidateMoveOrder`'s legality,
+  which bottoms out in the already-fully-read `state_MoveStepLegalCost`) —
+  there is no separate "class pair says redirect to data panel" branch. The
+  one non-move outcome for a friendly hex is a same-hex-marker check
+  (`g_MapHexGrid[hex].unk_0x0 == DAT_005e0644`) that posts a Windows UI
+  message instead of building a command — this is a distinct special hex
+  marker (looks like an org/HQ-panel trigger, not a class-pair gate) and
+  fires on hex identity, not on what's occupying it.
+- **`input_PickUnitAtPixel`** (the hint-string/cursor-text picker, not a
+  gesture handler — confirmed again): DOES read the CURRENTLY-SELECTED
+  unit's own class, but only to flag it naval/fixed (`class==0xb||0xc`,
+  the SAME set as the movement-lane clause above) for a ranged-weapon hint
+  variant, and separately switches the hint from "Move" (`0x206`) to
+  "Data/select-stacked" (`0x207`) when a friendly hex already has 2
+  occupants AND (the selected unit is one of them OR the hex's LOS/attack
+  flag is set). That occupancy-2 condition is class-agnostic and is fully
+  explained by the ALREADY-PINNED cap-2 rule: once a hex hits 2 occupants
+  it's unreachable for a third unit of ANY class, so the hint naturally
+  stops offering "Move" there — this is a downstream consequence of the
+  existing gate, not an independent class-based one. This is also almost
+  certainly the real mechanism behind the "LC for Data, RC Select stacked
+  unit" hover string (`strings.txt` `00821274`) — a full-stack friendly hex
+  reads as "Data" because the flood-fill already excludes it from
+  `moveRange_`, not because of any per-unit-pair class test.
+- **`input_ResolveClickTarget`** (right-click/selection lane): handles
+  cycling through a hex's occupants (both friendly and enemy) via the
+  hex's `+0x24` alternate-occupant-index field; reads SIDE via
+  `FUN_004752d0` for its own branch dispatch, never class. This is the
+  "RC Select stacked unit" mechanism — again, occupant-count based, not
+  class-based.
+- **`input_BuildMoveCommand`**: a pure 25-dword record writer (tag byte,
+  target hex, mode flags) — no legality logic of any kind, class or
+  otherwise; legality is already resolved by its caller before this runs.
+- **`FUN_00416c10` — trigger condition CORRECTED (fix round)**: this
+  function's own body has TWO attacker-self unit-type-table reads gating
+  its post-attack formation follow-up (`00416c10:128-132`), not one — the
+  class column (`+0x2c != 5`, not-Cavalry, as before) AND a `+0x4c` column
+  read (`!= 0`) on the same selected unit, ANDed with the formation-state
+  check. `+0x4c` is the SAME offset this file's own §3b already identifies
+  as the "can change formation" capability column (from `state_
+  ApplyFormationChange`'s independent gate) and the same offset `FUN_
+  00415420` reads in an unrelated terrain-blend context — plausible same
+  identity by column-offset correlation, but NOT independently re-derived
+  in `FUN_00416c10`'s own context this pass, so flagged as an open
+  cross-reference, not a confirmed re-read. Both reads are self-referential
+  (the SAME selected/attacking unit, `pppppuVar5`/`DAT_005e1730` — never
+  the target), so the "no occupant-class comparison" conclusion is
+  unchanged; only the count/description of the attacker-self reads was
+  incomplete.
+
+  **The dispatch condition that reaches this function from `input_
+  HandleMapClick` was also wrong and is the more significant fix.** Re-
+  deriving the `LAB_00416b7a` guard (`004161e0:301-306`) directly: it
+  reads `if (((iVar7!=2) || occupant-alive) && ((iVar7==1) || (weapon-
+  range-field==0))) return 0; FUN_00416c10();`. Evaluating this for each
+  hex-classification value `iVar7` retains from the earlier `FUN_
+  004752d0` call: when `iVar7==1` (**FRIENDLY hex**), BOTH conjuncts are
+  unconditionally true (`iVar7!=2` is true, and `iVar7==1` is true) —
+  the whole guard is always true, so the function ALWAYS returns 0 first.
+  **A friendly-hex move failure can NEVER reach `FUN_00416c10`** — the
+  previous "reached when a friendly-hex move fails and the mover has a
+  ranged weapon" characterization was wrong on the friendly-hex premise
+  itself. The two cases that DO reach it via this fallback (tracing the
+  `joined_r0x00416b1a` gotos back to their own branches, where `iVar7`
+  keeps whatever value the earlier classification gave it): (a) `iVar7==0`
+  (an EMPTY target hex) with a failed move, reaching `FUN_00416c10` only
+  when the selected unit's weapon-range field (`+0x90`, the same
+  weapon-table offset the hint picker reads) is nonzero — a ranged unit's
+  failed empty-hex move is retried as an attack-approach; (b) `iVar7==2`
+  (an enemy-occupied hex) whose occupant tests DEAD at the guard's own
+  fresh `FUN_004b79b0` re-check — that case falls through to `FUN_
+  00416c10` unconditionally, independent of weapon range, since the first
+  conjunct alone is already false. Net: `FUN_00416c10` is an
+  empty-hex/dead-occupant attack-approach fallback, never a friendly-
+  occupied-hex one — reinforcing, not weakening, the "no stacking-class
+  gate here" verdict (a friendly hex's move failure has NO fallback path
+  into this function at all, ranged weapon or not).
+- **`state_ValidateMoveOrder`** (`0045bd70`, read fresh as raw decompile
+  this round, not just paraphrased): computes the path via
+  `state_ComputeMovePath`, walks it summing `state_ComputeHexMoveCost`
+  against remaining MP, applies ZOC, and plays the rejection sound on
+  failure — exactly matching this file's existing §3 "Legality" summary.
+  Confirmed no DIRECT `DAT_004f40f8` token anywhere in its own body.
+  **CORRECTED (fix round) — the "never touches that flag" isolation claim
+  was overstated.** At `0045bd70:58`, `state_ValidateMoveOrder`
+  conditionally calls `combat_DrlCanWeAttack` — itself one of the two
+  confirmed set/probe/reset `DAT_004f40f8` writers above — when `param_4
+  ==0` (ordinary, non-attack-approach move mode) AND `param_3!=0`, where
+  `param_3` was reassigned earlier in the function (`0045bd70:52-54`) to
+  `state_BuildTerrainEffects(...)+0x18`, an "attack-approach required for
+  this terrain" flag read off the destination hex. So an ORDINARY move
+  validation CAN indirectly exercise the flag via this nested call when
+  the target terrain demands an attack-approach path. Net behavior is
+  still unchanged from the earlier claim's bottom line — `combat_
+  DrlCanWeAttack` always resets the flag to 0 before returning, so it is
+  reliably back at 0 before any actual move step executes — but the
+  mechanism is "indirect exercise via a nested call, always cleaned up
+  before use" rather than "never touched." The coordinator's specific
+  "does the click-time path builder run the flood with the strict
+  naval-exclusivity flag SET (left on) for the move itself" question is
+  still answered NO: the flag is never left set across an actual move.
+- **On the "arty+non-arty" phrase's real origin** (traced to the Stage 6
+  pass-4/commit `556a67e` history, not this file previously): it was the
+  IMPLEMENTER's own paraphrase of Andy's verbal description of one EXAMPLE
+  of a legal stack while fixing an over-blocking pass-3 "friendly hex is
+  always inert" input bug — the commit message explicitly says "no
+  class-pair rule is pinned" at that time. The later, separate "(c1) Two
+  infantry CANNOT stack" finding (Stage 6 PR carryover, an oracle answer
+  from Andy testing the ACTUAL original executable) is the real ground
+  truth this task chases; it was never itself tied to a specific
+  artillery-pairing claim — "likely arty↔non-arty pairs only" was this
+  project's own speculation about WHAT the gate might be, not something
+  Andy stated the gate must be. That speculation is not supported by
+  anything read in either lane so far.
+- **Verdict, Round 2**: the click-classification lane is now exhausted the
+  same way the movement lane was — every function in the click→dispatch
+  chain was read in full and NONE of them compares the mover's class
+  against the occupant's class. The only class reads anywhere in either
+  lane remain: (a) the mover's own naval/fixed-class check (`state_
+  MoveStepLegalCost`, `input_PickUnitAtPixel`'s hint variant), and (b) the
+  attacker's own not-Cavalry formation check (`FUN_00416c10`). No
+  code-inspectable site produces "two same-class (or two infantry
+  specifically) units cannot stack." Per Andy's own "oracle sessions are
+  ONLY for what code inspection can't settle" rule (this file's own
+  standing directive), this has now crossed that line: two full lanes are
+  code-inspected and empty. **STOP, second time, with the full trail above**
+  — the next move needs Andy's input, either (a) a controlled live retest
+  in the original (exact unit classes, formations, MP, and hex/ZOC state
+  recorded, to rule out a misattributed rejection — e.g. an out-of-range
+  hex, a ZOC block, or a third unit already on the hex, any of which would
+  look like "can't stack" without being a class gate), or (b) pointing this
+  dig at a specific site outside both bounded lists above (e.g. combat-side
+  retreat/displacement code, campaign/org-level restrictions, or scenario
+  `.MHX`-level per-hex stacking rules) if Andy is confident the observation
+  was clean.
+
+**STATUS (Stage 7 Task 1, end of this dig round).**
+
+- **Pinned positives**: `state_MoveStepLegalCost` (`0045e900`) has a real,
+  code-exact mover-class-conditioned rule — the mover's own class in
+  `{0xb,0xc}` (Frigate/Gunboat, the naval/fixed classes) requires the
+  candidate hex to have ZERO friendly occupants, stricter than the general
+  cap-2. That rule's own bypass, the mode flag `DAT_004f40f8`, is now fully
+  pinned across all three writer sites, correctly distinguished by role:
+  two genuine set/probe/reset sites (`FUN_0043a810`'s alternate-hex/retreat
+  chooser and `combat_DrlCanWeAttack`'s `00491260` attack-approach probe,
+  each setting it to 1 only transiently around a single path-probe call
+  before resetting to 0) plus one defensive reset-only site
+  (`FUN_00498be0`'s morale-break retreat lane, which merely zeroes the
+  flag as a guard immediately before `FUN_0044d710` — the real retreat-move
+  executor, which calls `state_ExecuteMoveOrder` directly — never itself
+  setting or probing it). Net effect unchanged: a "strict stacking" mode
+  scoped to attack-approach path-probing, never left set across an actual
+  move (ordinary OR retreat), whether reached directly by an original
+  writer or indirectly — `state_ValidateMoveOrder` (`0045bd70:58`) can
+  itself trigger `combat_DrlCanWeAttack`'s set/probe/reset cycle when an
+  ordinary move's destination terrain demands an attack-approach path, but
+  that nested call always cleans the flag back to 0 before returning.
+- **Two exhaustive negatives**: (1) the movement/validation lane —
+  `state_MoveStepLegalCost`, `state_FloodFillMoveRange` (`0045e520`),
+  `state_ExecuteMoveOrder` (`0045c1e0`), `input_ApplyMoveCommand`
+  (`0044d4e0`), `FUN_00415960`, `loader_ReadUdtUnits`'s load-time check
+  (`00405ff0`), `FUN_004752d0`, `state_IsEnemyOccupiedHex` (`0045d950`),
+  `FUN_00415420`; (2) the click-classification lane —
+  `input_HandleMapClick` (`004161e0`), `input_PickUnitAtPixel` (`00417870`),
+  `input_ResolveClickTarget` (`00417010`), `input_BuildMoveCommand`
+  (`0044c130`), `FUN_00416c10`, `state_ValidateMoveOrder` (`0045bd70`). Every
+  function in both lists was read in full this pass; none of them ever
+  compares the MOVER's class against the OCCUPANT's class.
+- **Three corroborations that the original's runtime rule is
+  class-agnostic cap-2**: (a) `state_MoveStepLegalCost`'s own
+  already-pinned second clause (`occupancy>1 && !enemy` → blocked, no class
+  term); (b) gameplay.md §12's live oracle capture, itself already
+  class-agnostic (no per-class variation observed); (c) `input_
+  PickUnitAtPixel`'s "Move"→"Data" hint switch at `occupancy==2`, which is
+  fully explained as a downstream consequence of (a) — a full hex is
+  unreachable for a third unit of ANY class, so the hint naturally stops
+  offering "Move" there, with no separate class test of its own.
+- **556a67e provenance note**: the "arty+non-arty pairs" phrasing traces to
+  commit `556a67e`'s message (Stage 6 pass-4 item 1), where it was the
+  implementer's paraphrase of ONE EXAMPLE Andy gave while describing an
+  unrelated over-blocking input bug — that commit explicitly states "no
+  class-pair rule is pinned" at the time. The later, separate "(c1) two
+  infantry cannot stack" oracle finding never itself specified a
+  unit-pairing shape; "likely arty↔non-arty pairs only" was this project's
+  own speculation, not an owner assertion, and nothing read in either lane
+  supports that specific shape.
+- **ORACLE-PENDING (Stage 7 Task 1): Andy retest — see stage7 batch.**
+
 ### 3a. Movement-range shading — MECHANISM RESOLVED (corrects the MASK*.LBM hypothesis)
 
 **The plan's MASK0-4/HMASK/NMASK/NHMASK hypothesis is WRONG** — cross-checked
@@ -301,6 +586,23 @@ plays on any of its three rejection branches below).
   is cosmetic wiring RE-prep C already owns.
 - **Side effects**: clears `dugInFlags`, recomputes the move range
   (`state_RecomputeMoveRange`, §3a).
+- **Initial value — pinned Stage 7 Task 2.** This section previously traced
+  only the ORDER WRITER (the runtime toggle above), leaving the load-time
+  SOURCE of `unit.unk_0x9c+0x14` (roster `+0xb0`) unpinned; Stage 6's
+  `battle_state.h` flagged this as an open item and defaulted every unit to
+  0 (march/dismounted) at battle start. Resolved by a corpus-diff +
+  shard-writer pair: `.UDT` field 18 (`docs/formats/udt.md`'s own field-18
+  row) matches `re/extracted/dyntrace-2026-07-11/roster.bin`'s pristine
+  BULL1 turn-1 `+0xb0` vector **43/43 exact** (6 of 43 units start
+  deployed/mounted, the rest march/dismounted — no other `.UDT` column
+  matches), and independently, `loader_ReadUdtUnits` (`00405ff0`)'s own
+  field-18 case (`case 0x12`) writes `piVar6[8]` — `piVar6` is
+  `record_base+0x90` as an `int*`, so `piVar6[8]` = `+0x90 + 8*4` = `+0xb0`,
+  the SAME offset the dyntrace dump reads. Both legs agree, zero
+  discrepancy. The port's `buildBattleState` now seeds `BattleUnit::formation`
+  from this column instead of hardcoding 0 — the old default silently
+  poisoned turn-1 `gTerrFX[...][formation]` MP math (§3 above) for any
+  scenario shipping a pre-deployed unit.
 
 ### 3c. SUPPLY system
 

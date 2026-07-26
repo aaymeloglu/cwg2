@@ -77,6 +77,11 @@ public:
     }
     // Whether the selected battle's .OVW thumbnail (S2) decoded successfully.
     bool ovwPreviewLoaded() const { return ovwPreviewLoaded_; }
+    // Stage 7 Task 15: which lane this visit came from (screen.h's
+    // AppContext::vsAiEntry citation), cached at enter() -- test seam so a
+    // test can assert the seat-assignment decision without reaching into
+    // the built BattleModel.
+    bool vsAiForTest() const { return vsAi_; }
 
 private:
     void updateStatus();
@@ -124,6 +129,11 @@ private:
     bool selectedHistorical_ = true;  // which list the selection lives in
     ArmySide side_ = ArmySide::None;
     std::string status_;
+    // Stage 7 Task 15: latched from ctx.vsAiEntry at enter() (screen.h's own
+    // citation) -- read once here rather than re-reading ctx on every click,
+    // matching this screen's existing pattern of caching enter()-time state
+    // (scenarioDir_, artLoaded_, ...) into members.
+    bool vsAi_ = false;
 };
 
 }  // namespace cwg2

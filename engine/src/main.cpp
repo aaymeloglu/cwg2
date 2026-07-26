@@ -22,13 +22,17 @@
 #include "battle/battle_model.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
+#include "gamedata/resolve_sibling.h"
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
 #include "platform/sdl_raii.h"
+#include "shell/input_util.h"
 #include "shell/music_player.h"
 #include "shell/prefs.h"
+#include "shell/sfx_player.h"
 #include "shell/screen.h"
 #include "shell/screen_manager.h"
+#include "shell/smk_player.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/briefing_screen.h"
 #include "shell/screens/campaign_select_screen.h"
@@ -57,6 +61,7 @@ using cwg2::OrderResult;
 using cwg2::ScenarioSet;
 using cwg2::Screen;
 using cwg2::ScreenManager;
+using cwg2::SfxPlayer;
 using cwg2::SpriteCursor;
 using cwg2::UiEvent;
 using cwg2::UiKey;
@@ -204,6 +209,20 @@ int resolveSideArg(int argc, char** argv) {
     return 0;
 }
 
+// --ai-side 0|1 (Stage 7 Task 15): dev-only headless AI seat, composing with
+// --scenario/--side/--screenshot -- sets BattleModel::aiControlled[N]=true
+// directly, the SAME field ScenarioSelectScreen's real vs-AI entry lane
+// writes, so a --scenario run can exercise the exact same AiTurnDriver
+// wiring (battle_screen.h's own aiDriver_ citation) without going through
+// any menu at all. Independent of --side (the HUMAN's chosen side); a
+// second --ai-side seat (CvC) is out of scope per the owner's own decision,
+// so this flag only ever takes one value. nullopt if not given.
+std::optional<int> resolveAiSideArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--ai-side") == 0 && i + 1 < argc) return std::atoi(argv[i + 1]);
+    return std::nullopt;
+}
+
 // --screenshot <path.ppm>: the standard self-verification tool for battle-
 // rendering fidelity work (composes with --scenario/--side). Empty if not
 // given.
@@ -222,6 +241,22 @@ std::string resolveScreenshotArg(int argc, char** argv) {
 int resolveEndTurnArg(int argc, char** argv) {
     for (int i = 1; i < argc; ++i)
         if (std::strcmp(argv[i], "--end-turn") == 0 && i + 1 < argc) return std::atoi(argv[i + 1]);
+    return 0;
+}
+
+// --ai-ticks N (Stage 7 Task 15): dev-only override for --screenshot mode,
+// same class of flag as --end-turn -- pumps up to N of BattleScreen::
+// update()'s own AI-driving frames (composing with --ai-side/--end-turn),
+// dismissing any modal that opens along the way with Enter exactly like a
+// human watching a vs-AI battle would (ai_battle_e2e_test.cpp's own
+// pumpAiHalf citation -- the SAME production wiring, not a parallel
+// mechanism). Lets a fidelity pass capture an AI half mid-flight (units
+// visibly moved, the "Opponent Issuing Orders"/"Enemy Troops Moving"
+// message-bar text live, ...) rather than only ever the settled-after-
+// the-whole-half state. 0 if not given.
+int resolveAiTicksArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--ai-ticks") == 0 && i + 1 < argc) return std::atoi(argv[i + 1]);
     return 0;
 }
 
@@ -317,13 +352,19 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
                       bool digin = false, bool rest = false,
                       std::optional<std::pair<int, int>> attack = std::nullopt, uint32_t rngSeed = 1,
                       bool tent = false, bool casualty = false, bool endgame = false,
-                      int menuBarCol = -2, bool briefing = false) {
+                      int menuBarCol = -2, bool briefing = false, int aiTicks = 0) {
     AppContext ctx;
-    ctx.paths = GameDataPaths{root};
+    // execDir defaults to `root`: this shell has one user-configured data
+    // directory, not the original's separate exe-adjacent/CD-root split
+    // (gamedata_paths.h's own citation) -- Task 15 (entry split) revisits
+    // this if aiprefs.txt ever ships from a genuinely separate location.
+    ctx.paths = GameDataPaths{root, root};
 
     auto fontSheet = cwg2::loadLbm(ctx.paths.picsDir() / "FONTS.LBM");
     ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, cwg2::kMenuFontSpec));
     ctx.smallFont = std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, cwg2::kSmallFontSpec));
+    ctx.nameplateFont =
+        std::make_unique<FontAtlas>(FontAtlas::carve(fontSheet, cwg2::kNameplateFontSpec));
     // No cursor, no renderer, no music, no prefs — none of BattleScreen's own
     // render/update path dereferences these unconditionally (they're all
     // guarded the same way the real main loop's absence-tolerant paths are).
@@ -336,8 +377,11 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
             ctx.pendingBattle.reset();
             // Stage 6 Task 10 Commit D: a FIXED seed (not the interactive
             // main loop's own true-random default) -- headless screenshot
-            // runs must be reproducible, not flaky.
-            return std::make_unique<BattleScreen>(std::move(m), rngSeed);
+            // runs must be reproducible, not flaky. Stage 7 Task 15: the SAME
+            // fixed value seeds aiChanceRng_ too (BattleScreen's own
+            // constructor citation) -- a --ai-side screenshot run needs the
+            // AI's own stream reproducible for the identical reason.
+            return std::make_unique<BattleScreen>(std::move(m), rngSeed, rngSeed);
         }
         return nullptr;
     });
@@ -355,13 +399,43 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
     // (the turn-start modal, and a possible combined reinforcement-arrival
     // modal after it -- battle_screen.cpp's own citation) exactly like a
     // player pressing Enter repeatedly would, before moving to the next
-    // requested half.
+    // requested half. FIX (Stage 7 Task 15 smoke-testing find): T itself
+    // opens the BULK-RESUPPLY modal FIRST (endTurn(), Stage 6 Task 8.5), not
+    // turnModal_ -- the guard below now also drains resupplyModalOpen(), and
+    // drains whatever the PREVIOUS iteration's own end-of-half transition
+    // left open BEFORE pressing T again (handleEvent's own turnModal_ guard
+    // swallows every other event, T included, while a modal owns input --
+    // ai_battle_e2e_test.cpp's own humanNoopHalf hit this same bug first).
+    // Previously this loop's guard checked ONLY turnModalOpen(), so it broke
+    // immediately without ever confirming the resupply modal -- every
+    // --end-turn call past the first silently no-op'd.
     for (int i = 0; i < endTurns; ++i) {
-        screens.handleEvent(ctx, UiEvent::key(UiKey::T));
         for (int guard = 0; guard < 4; ++guard) {
             auto* battle = dynamic_cast<BattleScreen*>(screens.current());
             if (!battle || !battle->turnModalOpen()) break;
             screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+        }
+        screens.handleEvent(ctx, UiEvent::key(UiKey::T));
+        for (int guard = 0; guard < 4; ++guard) {
+            auto* battle = dynamic_cast<BattleScreen*>(screens.current());
+            if (!battle || (!battle->turnModalOpen() && !battle->resupplyModalOpen())) break;
+            screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+        }
+    }
+
+    // --ai-ticks N (Stage 7 Task 15): pumps up to N of BattleScreen::
+    // update()'s own AI-driving frames, dismissing any modal that opens
+    // along the way (attack-result, handover) with Enter exactly like a
+    // human watching a vs-AI battle would -- resolveAiTicksArg's own
+    // citation. A no-op if the current side isn't AI-controlled (update()'s
+    // own aiControlled(currentSide) gate).
+    for (int i = 0; i < aiTicks; ++i) {
+        auto* battle = dynamic_cast<BattleScreen*>(screens.current());
+        if (!battle) break;
+        if (battle->turnModalOpen() || battle->resupplyModalOpen()) {
+            screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+        } else {
+            screens.update(ctx, 1.0 / 30.0);
         }
     }
 
@@ -391,7 +465,7 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
     // in the settle-frame screenshot too, not just the state mutation).
     if (attack) {
         if (auto* battle = dynamic_cast<BattleScreen*>(screens.current())) {
-            const AttackResult r = battle->devIssueAttack(attack->first, attack->second);
+            const AttackResult r = battle->devIssueAttack(ctx, attack->first, attack->second);
             std::fprintf(stderr, "--attack %d,%d: %s%s%s\n", attack->first, attack->second,
                         r.ok ? "ok" : "rejected", r.reason.empty() ? "" : " -- ", r.reason.c_str());
         }
@@ -570,7 +644,7 @@ int main(int argc, char** argv) {
     const std::string scenarioArg = resolveScenarioArg(argc, argv);
     std::optional<BattleModel> pendingBattle;
     if (!scenarioArg.empty()) {
-        const GameDataPaths paths{root};
+        const GameDataPaths paths{root, root};  // execDir defaults to root -- see the other GameDataPaths{root, root} citation above
         const fs::path manifest = findScenarioManifest(paths, scenarioArg);
         if (manifest.empty()) {
             std::fprintf(stderr, "cwg2: no scenario named '%s' in %s\n", scenarioArg.c_str(),
@@ -584,6 +658,12 @@ int main(int argc, char** argv) {
             BattleModel model(std::move(set));
             model.playerSide = side;
             model.night = night;
+            // --ai-side (Stage 7 Task 15): headlessly composes with the
+            // --scenario dev path -- see resolveAiSideArg's own citation.
+            if (const std::optional<int> aiSide = resolveAiSideArg(argc, argv);
+                aiSide && (*aiSide == 0 || *aiSide == 1)) {
+                model.aiControlled[static_cast<size_t>(*aiSide)] = true;
+            }
             pendingBattle = std::move(model);
         } catch (const std::exception& e) {
             std::fprintf(stderr, "cwg2: %s\n", e.what());
@@ -606,7 +686,8 @@ int main(int argc, char** argv) {
                                      hasFlag(argc, argv, "--rest"), resolveColRowArg(argc, argv, "--attack"),
                                      /*rngSeed=*/1, hasFlag(argc, argv, "--tent"),
                                      hasFlag(argc, argv, "--casualty"), hasFlag(argc, argv, "--endgame"),
-                                     resolveMenuBarArg(argc, argv), hasFlag(argc, argv, "--briefing"));
+                                     resolveMenuBarArg(argc, argv), hasFlag(argc, argv, "--briefing"),
+                                     resolveAiTicksArg(argc, argv));
         } catch (const std::exception& e) {
             logFatalException(e.what());
             return 1;
@@ -645,7 +726,11 @@ int main(int argc, char** argv) {
         SDL_ShowCursor(SDL_DISABLE);  // the game draws its own sprite cursor
 
         AppContext ctx;
-        ctx.paths = GameDataPaths{root};
+        // execDir defaults to `root`: this shell has one user-configured data
+        // directory, not the original's separate exe-adjacent/CD-root split
+        // (gamedata_paths.h's own citation) -- Task 15 (entry split) revisits
+        // this if aiprefs.txt ever ships from a genuinely separate location.
+        ctx.paths = GameDataPaths{root, root};
         ctx.renderer = renderer.get();  // IntroScreen plays movies straight to it
         if (pendingBattle) ctx.pendingBattle = std::make_unique<BattleModel>(std::move(*pendingBattle));
 
@@ -665,10 +750,84 @@ int main(int argc, char** argv) {
             FontAtlas::carve(fontSheet, cwg2::kMenuFontSpec));
         ctx.smallFont = std::make_unique<FontAtlas>(
             FontAtlas::carve(fontSheet, cwg2::kSmallFontSpec));
+        ctx.nameplateFont = std::make_unique<FontAtlas>(
+            FontAtlas::carve(fontSheet, cwg2::kNameplateFontSpec));
         ctx.cursor = SpriteCursor::load(ctx.paths.picsDir());
 
         MusicPlayer music(ctx.paths.musicDir());
         ctx.music = &music;
+
+        SfxPlayer sfx(ctx.paths.soundDir());
+        ctx.sfx = &sfx;
+
+        // Stage 7 Task 9: the combat-clip playback seam (screen.h's own
+        // AppContext::playClip citation) -- av.md's video_EnterVideoMode/
+        // video_PlaySmkFile/video_ExitVideoMode contract, the smallest
+        // faithful port of it:
+        //   - pause music: stop() before, resume the SAME track (restarted,
+        //     not position-preserving -- MusicPlayer has no pause/seek API,
+        //     and this is a cosmetic combat-clip interruption, not a
+        //     save/load boundary) after.
+        //   - SFX quiet: no explicit stop-all call exists (SfxPlayer's own
+        //     interface is play()/setEnabled(), no "stop every active
+        //     voice"). playSmk blocks the WHOLE app loop for the clip's
+        //     duration (this function's own header citation), so neither
+        //     ctx.music->pump() nor ctx.sfx->pump() runs while it plays --
+        //     already-queued bytes drain from the device and go quiet on
+        //     their own within one refill window (~250ms, music_player.h),
+        //     without this seam needing to invent a new stop-all primitive.
+        //   - palette snapshot/grayscale/bezel-composite: NOT replicated.
+        //     The original paints its video window over a live 8bpp indexed
+        //     framebuffer it must snapshot, grayscale, and restore
+        //     (av.md). This port's playSmk draws the clip straight to the
+        //     SDL renderer via its own true-color streaming texture,
+        //     touching neither ctx.palette nor the IndexedFramebuffer at
+        //     all -- there is nothing to snapshot, and the very next real
+        //     frame (rendered normally once playSmk returns) naturally
+        //     replaces the clip's last frame on screen. Documented
+        //     simplification, not a fidelity gap this draw-over approach
+        //     could close by trying harder.
+        //   - centered at native size (smk_player.h's own nativeSize=true),
+        //     scaled by this same `scale` (Wave 4 fix, smk_player.h's own
+        //     `scale` citation -- the clip is native to the 640x480 LOGICAL
+        //     content, which this renderer displays at `scale`x since no SDL
+        //     logical size is set), per-clip click-skip (the SAME pollSkip
+        //     shape IntroScreen uses).
+        //   - missing-file defense: resolveSiblingCaseInsensitive (gamedata/
+        //     resolve_sibling.h, the SAME resolver videotable_test.cpp's own
+        //     corpus test already uses for VIDEO.TXT's mixed-case filenames
+        //     -- reused, not reinvented) throws on no match; caught here and
+        //     treated as a skip, so a bad/absent clip just doesn't play
+        //     rather than crashing or aborting the queue (av.md's corpus
+        //     note: the ORIGINAL abandons the WHOLE remaining queue on a
+        //     resolve failure -- this port's skip-and-continue is a
+        //     deliberate, documented divergence, general robustness rather
+        //     than bug-for-bug parity). A resolved-but-corrupt file is
+        //     playSmk's own {.fileMissing=true} path, handled the same way.
+        ctx.playClip = [&ctx, scale](const std::string& clipFilename) {
+            std::filesystem::path resolved;
+            try {
+                resolved = cwg2::resolveSiblingCaseInsensitive(ctx.paths.videoDir(), clipFilename);
+            } catch (const std::exception& e) {
+                std::fprintf(stderr, "playClip: %s -- skipping\n", e.what());
+                return;
+            }
+
+            std::string wasPlaying;
+            if (ctx.music) {
+                wasPlaying = ctx.music->playing();
+                if (!wasPlaying.empty()) ctx.music->stop();
+            }
+
+            // Shared with IntroScreen's own movie skip-poll (input_util.h's
+            // pollSkipEvents, Stage 7 Task 10 DRY fold -- this lambda used to
+            // duplicate that one byte-for-byte).
+            auto pollSkip = [&ctx]() -> bool { return cwg2::pollSkipEvents(ctx.quitRequested); };
+
+            cwg2::playSmk(resolved, ctx.renderer, pollSkip, /*nativeSize=*/true, scale);
+
+            if (!wasPlaying.empty() && ctx.music) ctx.music->play(wasPlaying);
+        };
 
         // Load persisted options (missing/malformed -> captured defaults); the
         // Options screen edits a copy and writes back here on Confirm.
@@ -849,6 +1008,7 @@ int main(int argc, char** argv) {
             SDL_RenderPresent(renderer.get());
 
             music.pump();
+            sfx.pump();
         }
         return 0;
     } catch (const std::exception& e) {

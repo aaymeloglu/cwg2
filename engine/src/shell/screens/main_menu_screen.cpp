@@ -4,6 +4,7 @@
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -78,12 +79,24 @@ void MainMenuScreen::exit(AppContext& ctx) {
 void MainMenuScreen::buildButtons() {
     // enter() runs once per instance (ScreenManager builds a fresh screen per
     // transition), so buttons_ starts empty — no reset needed.
-    auto add = [&](int id, GamePhase route, bool quit, bool enabled) {
+    // `vsAi`: Stage 7 Task 15 -- when set, the click also stamps
+    // ctx_->vsAiEntry (screen.h's own citation: the only channel available
+    // to tell a freshly-built ScenarioSelectScreen which button sent it,
+    // since both BATTLES and MULTI PLAYER route to the identical
+    // GamePhase::ScenarioSelect). nullopt for every OTHER button (Campaigns,
+    // Load, Quit) -- they never touch the field, so a stale value from a
+    // previous ScenarioSelect visit is simply left alone (harmless: nothing
+    // downstream reads it outside that one screen's own enter()).
+    auto add = [&](int id, GamePhase route, bool quit, bool enabled,
+                   std::optional<bool> vsAi = std::nullopt) {
         std::function<void()> onClick;
         if (quit)
             onClick = [this] { ctx_->quitRequested = true; };
         else
-            onClick = [this, route] { ctx_->screens->requestPhase(route); };
+            onClick = [this, route, vsAi] {
+                if (vsAi) ctx_->vsAiEntry = *vsAi;
+                ctx_->screens->requestPhase(route);
+            };
         Button* b = buttons_.add(std::make_unique<Button>(
             buttonRect(id), kLabels[id - 1], std::move(onClick)));
         b->id = id;
@@ -92,7 +105,13 @@ void MainMenuScreen::buildButtons() {
     };
     add(kBtnLoadSavedGame, GamePhase::LoadSaveShell, false, true);
     add(kBtnCampaigns, GamePhase::CampaignSelect, false, true);
-    add(kBtnBattles, GamePhase::ScenarioSelect, false, true);
+    // BATTLES: the single-player lane (owner decision, spec §Decisions 2 --
+    // this task's own binding ruling) -- vs-AI on the flag the player does
+    // NOT pick, matching the original's seat-assignment site (ai.md "Seat
+    // encoding": state_ProcessMenuCommand's 0x9cac/0x9cad handlers, the
+    // human-plays-side-0/1 commands that also set g_GameType). Stamps
+    // vsAiEntry=true.
+    add(kBtnBattles, GamePhase::ScenarioSelect, false, true, /*vsAi=*/true);
     // MULTI PLAYER: Stage 6 Task 7 (gameplay.md §14 -- Andy's own live-
     // session ruling): the original's Multiplayer button opens a "Select a
     // Session" dialog (Hotseat/Email/SIGS/IPX-Modem-Serial) before the
@@ -101,11 +120,12 @@ void MainMenuScreen::buildButtons() {
     // entirely and routes straight to the SAME battle-select flow the
     // BATTLES button uses -- hotseat needs no different UI (both halves are
     // human regardless; nothing downstream visibly differs, per gameplay.md
-    // §14's own observation of the original). Until Stage 7's AI, the
-    // BATTLES path is ALSO effectively hotseat -- this button exists
-    // separately only because the original has two labeled entry points to
-    // the same place.
-    add(kBtnMultiPlayer, GamePhase::ScenarioSelect, false, true);
+    // §14's own observation of the original). Stage 7 Task 15 (owner
+    // decision, spec §Decisions 2): this lane stays both-human hotseat
+    // exactly as before AI existed -- stamps vsAiEntry=false, the one
+    // visible difference from the BATTLES button's otherwise-identical
+    // route.
+    add(kBtnMultiPlayer, GamePhase::ScenarioSelect, false, true, /*vsAi=*/false);
     // EDITOR stays out of scope for this port (the plan's out-of-scope
     // list) -- shown but disabled, so it draws grey and never fires.
     add(kBtnEditor, GamePhase::MainMenu, false, false);

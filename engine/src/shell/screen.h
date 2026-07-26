@@ -1,8 +1,10 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 
 #include "battle/battle_model.h"
 #include "gamedata/game_set.h"
@@ -23,6 +25,7 @@ namespace cwg2 {
 
 class ScreenManager;
 class MusicPlayer;
+class SfxPlayer;
 struct Prefs;  // Task 20
 
 // Everything a screen may touch. Owned by main(); screens borrow (raw pointers/
@@ -38,8 +41,15 @@ struct AppContext {
     std::optional<SpriteCursor> cursor;
     std::unique_ptr<FontAtlas> menuFont;
     std::unique_ptr<FontAtlas> smallFont;
+    // The briefing nameplate title's own font (Wave 5 fix; font_atlas.h's
+    // kNameplateFontSpec citation). Optional like the other two -- screens
+    // that draw the nameplate (BriefingScreen) skip that draw if unset,
+    // rather than falling back to menuFont, so a missing carve fails loud in
+    // the oracle instead of silently drawing the wrong glyphs.
+    std::unique_ptr<FontAtlas> nameplateFont;
     ScreenManager* screens = nullptr;
     MusicPlayer* music = nullptr;
+    SfxPlayer* sfx = nullptr;  // Stage 7 Task 4; no callers until Task 6 wires them
     Prefs* prefs = nullptr;  // Task 20; nullptr until then
     // Where OptionsScreen::confirm writes prefs. main() sets it to
     // Prefs::defaultPath(); tests point it at a temp file so a Confirm never
@@ -52,6 +62,18 @@ struct AppContext {
     SDL_Renderer* renderer = nullptr;
     bool quitRequested = false;
 
+    // Stage 7 Task 9: the combat-clip playback seam (av.md's Video section --
+    // video_EnterVideoMode/video_PlaySmkFile/video_ExitVideoMode's contract).
+    // main() binds a playSmk-backed implementation after SDL init (pause
+    // music, letterbox-native-size, click-skip, missing-file-skips-and-
+    // continues); tests and any headless path leave it null. Every call site
+    // MUST guard on this being set — battle_screen.cpp's own citation covers
+    // the null-safe call pattern. Takes a clip's bare filename (e.g.
+    // "Ci_ag_1n.smk", VideoTable::selectClip's own return shape) and resolves
+    // it under ctx.paths.videoDir() itself, so callers never touch a
+    // filesystem path directly.
+    std::function<void(const std::string& clipFilename)> playClip;
+
     // Stage 5 Task 10: a fully-loaded battle set, staged here by whichever
     // screen loads it (ScenarioSelectScreen's START, main's --scenario)
     // BEFORE calling ctx.screens->requestPhase(GamePhase::Battle) — loading
@@ -62,6 +84,22 @@ struct AppContext {
     // other channel to pass per-instance construction data to it). nullptr
     // outside that handoff window.
     std::unique_ptr<BattleModel> pendingBattle;
+
+    // Stage 7 Task 15: which lane the upcoming GamePhase::ScenarioSelect
+    // entry is (MainMenuScreen's own BATTLES vs MULTI PLAYER routing
+    // citation) — the SAME "no other channel" problem pendingBattle's own
+    // comment names, one level earlier: both buttons route to the identical
+    // ScenarioSelectScreen/GamePhase pair (main_menu_screen.cpp), so this is
+    // the only way to tell the freshly-built screen which one sent it.
+    // MainMenuScreen sets it immediately before requestPhase(); nothing
+    // clears it afterward (ScenarioSelectScreen::enter() reads it fresh on
+    // every entry, so a stale value from a previous visit is always
+    // overwritten before it could matter). Owner-decision binding (spec
+    // §Decisions 2): true = BATTLES (single-player, vs-AI on the unchosen
+    // flag), false = MULTI PLAYER (hotseat, both sides human) or any other
+    // route that never touches this field. Defaults false so a headless
+    // test/tool that never sets it gets the faithful hotseat behavior.
+    bool vsAiEntry = false;
 };
 
 // One shell screen (title, main menu, scenario select, ...). Screens set the

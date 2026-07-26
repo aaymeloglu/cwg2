@@ -1,0 +1,427 @@
+// Stage 7 Task 15 fix round (owner playtest bug, wave 1): "I chose
+// confederacy, did some stuff, now it's the union's turn... and I'm still
+// controlling the union." Every AI test that existed before this file drove
+// BattleScreen DIRECTLY (ai_turn_test.cpp) or via a hand-built BattleScreen
+// bypassing the real menu chain (ai_battle_e2e_test.cpp's own Harness) --
+// none of them ever walked main.cpp's ACTUAL screen graph the way the owner
+// did (MainMenuScreen -> ScenarioSelectScreen -> BriefingScreen ->
+// BattleScreen, each one built by the SAME ScreenManager::Factory shape
+// main.cpp itself uses, consuming ctx.pendingBattle the same way). This file
+// is that walk. It reproduces two independent, compounding root causes:
+//
+//   1) THE DEADLOCK (battle_screen.cpp's update(), fixed alongside this
+//      file): beginHalfModalSequence() unconditionally opens the incoming
+//      side's handover modal as turnModal_ -- including when the incoming
+//      side is AI-controlled, where ai_turn_driver.h's own
+//      dismissIncomingHandoverModal() exists specifically to clear it
+//      SILENTLY. That dismissal only runs from inside AiTurnDriver::tick(),
+//      which was only ever reached AFTER a `turnModal_` gate in update() --
+//      so the ONE modal the driver exists to silently clear was, by
+//      construction, always open at the one moment tick() needed to run.
+//      Every prior e2e test masked this: their own pump helpers dismiss
+//      turnModal_ via handleEvent(Enter) BEFORE calling update(), exactly
+//      standing in for what only a human's own keypress could do in the
+//      real interactive loop -- see pumpAiHalf's own citation in
+//      ai_battle_e2e_test.cpp. Section B below drives update() ALONE, with
+//      no handleEvent call in between, to prove the driver's own silent
+//      dismissal is what runs -- not a test-side workaround.
+//
+//   2) THE SIBLING GAP (aiControlsCurrentSide(), also fixed alongside this
+//      file): once the AI seat is genuinely engaged, nothing stopped a
+//      human's own map click from issuing a move/attack order on the AI's
+//      behalf -- the exact "I'm still controlling the union" experience.
+//      Section C proves the guard.
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstdlib>
+#include <filesystem>
+#include <memory>
+#include <string>
+
+#include "battle/hex_geometry.h"
+#include "gamedata/game_set.h"
+#include "gamedata/gamedata_paths.h"
+#include "gamedata/roster.h"
+#include "gamedata/spread.h"
+#include "shell/screen_manager.h"
+#include "shell/screens/battle_screen.h"
+#include "shell/screens/briefing_screen.h"
+#include "shell/screens/list_skins.h"
+#include "shell/screens/main_menu_screen.h"
+#include "shell/screens/scenario_select_screen.h"
+#include "shell_test_util.h"
+
+namespace fs = std::filesystem;
+using namespace cwg2;
+
+namespace {
+
+fs::path corpusRoot() {
+    if (const char* env = std::getenv("CWG2_DATA")) return fs::path(env);
+    return fs::path(CWG2_REPO_ROOT) / "iso" / "CWG2DATA";
+}
+
+bool haveCorpus() {
+    return fs::exists(corpusRoot() / "PICS" / "BACKDRP5.LBM") && fs::exists(corpusRoot() / "SCENARIO");
+}
+
+// The SAME factory shape main.cpp wires (main.cpp's own ScreenManager
+// lambda): Battle/Briefing consume ctx.pendingBattle exactly as the real
+// shell does, so this test walk can never silently diverge from production
+// by rebuilding a fresh BattleModel/ScenarioSet somewhere along the way (the
+// coordinator's own "prime suspect" hypothesis for wave 1 -- ruled out here
+// by construction, not by inspection).
+std::unique_ptr<Screen> makeScreen(AppContext& ctx, GamePhase p) {
+    switch (p) {
+        case GamePhase::MainMenu:
+            return std::make_unique<MainMenuScreen>();
+        case GamePhase::ScenarioSelect:
+            return std::make_unique<ScenarioSelectScreen>();
+        case GamePhase::Briefing:
+            if (ctx.pendingBattle) {
+                BattleModel m = std::move(*ctx.pendingBattle);
+                ctx.pendingBattle.reset();
+                return std::make_unique<BriefingScreen>(std::move(m));
+            }
+            return nullptr;
+        case GamePhase::Battle:
+            if (ctx.pendingBattle) {
+                BattleModel m = std::move(*ctx.pendingBattle);
+                ctx.pendingBattle.reset();
+                return std::make_unique<BattleScreen>(std::move(m));
+            }
+            return nullptr;
+        default:
+            return nullptr;
+    }
+}
+
+void clickCenter(ScreenManager& s, AppContext& ctx, const Rect& r) {
+    s.handleEvent(ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2));
+    s.handleEvent(ctx, UiEvent::mouseUp(r.x + r.w / 2, r.y + r.h / 2));
+}
+
+// scenario_select_test.cpp's own clickAt: ScenarioSelectScreen fires its
+// buttons/flags/rows on MouseDown, not MouseUp (its own documented
+// deviation) -- a MouseUp here would be a second, harmless no-op click.
+void pressAt(ScreenManager& s, AppContext& ctx, const Rect& r) {
+    s.handleEvent(ctx, UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2));
+}
+
+// scenario_select_test.cpp's own clickFirstRow, reproduced verbatim (that
+// file's own helper lives in an anonymous namespace, unreachable from here):
+// the row content starts below the recessed frame top / up-arrow box
+// (ParchmentListSkin::kContentTop), not the well's own outer y.
+void clickFirstHistoricalRow(ScreenManager& s, AppContext& ctx) {
+    const Rect w = ScenarioSelectScreen::wellRect(/*historical=*/true);
+    s.handleEvent(ctx, UiEvent::mouseDown(w.x + 30, w.y + ParchmentListSkin::kContentTop + 3));
+}
+
+// Walks MainMenu -> (BATTLES) -> ScenarioSelect -> (Confederate flag, first
+// historical row, START) -> Briefing -> (START) -> Battle, driven entirely
+// through ScreenManager::handleEvent/applyPending -- the SAME public surface
+// main.cpp's own event loop uses, never touching a screen's internals
+// directly. Returns the live BattleScreen*, still owned by `screens`.
+BattleScreen* walkToRealBattle(ScreenManager& screens, AppContext& ctx) {
+    screens.requestPhase(GamePhase::MainMenu);
+    screens.applyPending(ctx);
+    REQUIRE(screens.current() != nullptr);
+
+    clickCenter(screens, ctx, MainMenuScreen::buttonRect(kBtnBattles));
+    screens.applyPending(ctx);
+    REQUIRE(dynamic_cast<ScenarioSelectScreen*>(screens.current()) != nullptr);
+    CHECK(ctx.vsAiEntry);  // main_menu_screen.cpp: BATTLES stamps this true
+
+    pressAt(screens, ctx, ScenarioSelectScreen::flagRectConfederate());
+    clickFirstHistoricalRow(screens, ctx);
+    pressAt(screens, ctx, ScenarioSelectScreen::buttonRect(kBtnStart));
+    screens.applyPending(ctx);
+    REQUIRE(dynamic_cast<BriefingScreen*>(screens.current()) != nullptr);
+
+    screens.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // BriefingScreen::start()
+    screens.applyPending(ctx);
+    auto* battle = dynamic_cast<BattleScreen*>(screens.current());
+    REQUIRE(battle != nullptr);
+    return battle;
+}
+
+}  // namespace
+
+// --- Section A: the walk itself -- does the AI seat survive it? ------------
+
+TEST_CASE("Stage 7 Task 15 fix round: the REAL BATTLES menu walk (main menu -> "
+         "scenario select -> Confederate flag -> briefing -> battle) seats the "
+         "AI on the Union side inside the LIVE BattleScreen [INV]",
+         "[corpus]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{corpusRoot()};
+    ScreenManager screens([&ctx](GamePhase p) { return makeScreen(ctx, p); });
+    ctx.screens = &screens;
+
+    BattleScreen* battle = walkToRealBattle(screens, ctx);
+
+    // The walk's own deliverable: this is what the coordinator's "prime
+    // suspect" (a factory rebuilding a fresh BattleModel/ScenarioSet,
+    // dropping aiControlled) would break. It doesn't -- main.cpp's own
+    // Battle/Briefing factory arms both just move ctx.pendingBattle through
+    // unchanged, and this test's makeScreen() mirrors that exactly.
+    CHECK(battle->model().playerSide == 0);          // Confederate, the flag clicked
+    CHECK_FALSE(battle->aiControlled(0));             // the human's own side stays human
+    CHECK(battle->aiControlled(1));                   // the UNCHOSEN side (Union) is the AI's
+    CHECK(battle->hasAiDriverForTest());              // aiDriver_ actually got built
+}
+
+// --- Section B: the deadlock -- update() ALONE must engage the driver ------
+
+TEST_CASE("Stage 7 Task 15 fix round: the AI driver silently clears its own "
+         "incoming handover modal through update() alone -- no handleEvent "
+         "dismiss from the caller, matching the real interactive loop's own "
+         "event-then-update ordering [INV]",
+         "[corpus]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+
+    AppContext ctx{};
+    ctx.paths = GameDataPaths{corpusRoot()};
+    ScreenManager screens([&ctx](GamePhase p) { return makeScreen(ctx, p); });
+    ctx.screens = &screens;
+
+    BattleScreen* battle = walkToRealBattle(screens, ctx);
+    REQUIRE(battle->aiControlled(1));
+
+    // enter() already ran beginHalfModalSequence() for turn 1's opening half
+    // (battle_screen.cpp's own citation) -- whichever side is first, a
+    // handover modal is open right now. If the human's own side (0) opened
+    // first, end that human half through the REAL T-then-Enter event path
+    // (gameplay.md's own accelerator, battle_screen_test.cpp's established
+    // pattern) -- NOT a dev seam -- to reach the AI's own incoming half.
+    if (battle->model().state.currentSide == 0) {
+        int guard = 0;
+        while (battle->turnModalOpen() && guard++ < 8)
+            battle->handleEvent(ctx, UiEvent::key(UiKey::Enter));
+        battle->handleEvent(ctx, UiEvent::key(UiKey::T));
+        guard = 0;
+        while (battle->resupplyModalOpen() && guard++ < 8)
+            battle->handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    }
+    REQUIRE(battle->model().state.currentSide == 1);
+    REQUIRE(battle->aiControlled(battle->model().state.currentSide));
+    REQUIRE(battle->turnModalOpen());  // the incoming AI handover, freshly queued
+
+    // The DECISIVE step: no handleEvent call anywhere below. Before the fix,
+    // update()'s own top-of-function gate returned immediately every single
+    // call because turnModal_ was open -- aiDriver_->tick() (and therefore
+    // dismissIncomingHandoverModal()) was UNREACHABLE, so turnModal_ would
+    // stay open, and model().selectedUnit would stay whatever the human's
+    // OWN last half left it as, forever. After the fix, the relaxed gate
+    // lets tick() run; planHalf() calls dismissIncomingHandoverModal()
+    // (screen_.handleEvent(Enter) called FROM INSIDE this same update()
+    // call), which drains the handover, and openNextModal()'s own
+    // kHalfTransition tail (selectFirstPlayerUnit/centerCameraOnFirstPlayer-
+    // Unit) then selects a UNION unit -- side 1, never reachable any other
+    // way at this point since no human input drove it.
+    const std::optional<int> beforeSel = battle->model().selectedUnit;
+    if (beforeSel) CHECK(battle->model().state.units[size_t(*beforeSel)].side != 1);
+
+    bool sawUnionSelected = false;
+    for (int i = 0; i < 8 && !sawUnionSelected; ++i) {
+        screens.update(ctx, 1000.0);  // pumpAiHalf's own large-dt convention
+        if (const std::optional<int> sel = battle->model().selectedUnit) {
+            if (*sel >= 0 && size_t(*sel) < battle->model().state.units.size() &&
+                battle->model().state.units[size_t(*sel)].side == 1) {
+                sawUnionSelected = true;
+            }
+        }
+    }
+    CHECK(sawUnionSelected);
+}
+
+// --- Section C: the sibling gap -- human clicks must not command AI units --
+
+namespace {
+
+// A tiny, deterministic 2-unit fixture (ai_battle_e2e_test.cpp's own
+// makeShortSchedule() shape, trimmed further): ONE Confederate unit at
+// (5,5), ONE Union unit at (6,5) -- adjacent, so a left-click move/attack
+// gesture on the Union unit is unambiguous. firstPlayer=1 (Union) so the
+// battle opens with the AI's own half already current -- no end-turn dance
+// needed to reach it.
+const std::string kUnitTypeText =
+    "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\r\n9001\t1\t1\t0\t0\tInfantry\t1\r\n";
+const std::string kWeaponText = "ID\tRange\tPower\tFull Supply\tSupply Cost\r\n501\t0\t50\t8\t5\r\n";
+const std::string kTileInfoText =
+    "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+    "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+    "1\t1\tTest\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+const std::string kTerrFxText =
+    " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
+    "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
+    "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n"
+    "1\tGrass\t1\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t1\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
+const std::string kTransFxText =
+    "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n"
+    "1\t1\t0\t0\tGrass\t\t\"(Base terrain, can accept overlays)\"\r\n";
+const std::string kTurnTimeText = "10:00\t0\r\n";
+const std::string kSoundFxText = "Infantry = 9001\t\t\r\n9001\t0\t0\tInf_Mv_N.wav\tInfantry, movement mode\r\n";
+const std::string kVideoText = "1\t0\t9\t0\t0\tTest.smk\r\n";
+
+struct InputGuardHarness {
+    cwg2::test::TempDir dir{"menu_flow_input_guard"};
+    AppContext ctx{};
+
+    InputGuardHarness() {
+        fs::create_directories(dir / "PICS");
+        fs::create_directories(dir / "SPREAD");
+        for (const char* name : {"MAINSCRN.LBM", "NMAINSCR.LBM", "HEX1.LBM", "NHEX1.LBM",
+                                  "SOUTH1.LBM", "SOUTH2.LBM", "SOUTH3.LBM", "SOUTH4.LBM",
+                                  "NORTH1.LBM", "NORTH2.LBM", "NORTH3.LBM", "NORTH4.LBM",
+                                  "MAPBITS.LBM", "NMAPBITS.LBM", "MODIFIER.LBM", "NMODIFIR.LBM"})
+            cwg2::test::writeMinimalLbm(dir / "PICS" / name, 70, 60, /*fillIndex=*/5);
+        cwg2::test::writeTextFile(dir / "SPREAD" / "TILEINFO.TXT", kTileInfoText);
+        cwg2::test::writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", kUnitTypeText);
+        cwg2::test::writeTextFile(dir / "SPREAD" / "WEAPON.TXT", kWeaponText);
+        cwg2::test::writeTextFile(dir / "SPREAD" / "TERRFX.TXT", kTerrFxText);
+        cwg2::test::writeTextFile(dir / "SPREAD" / "TRANSFX.TXT", kTransFxText);
+        cwg2::test::writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);
+        cwg2::test::writeTextFile(dir / "SPREAD" / "SOUNDFX.TXT", kSoundFxText);
+        cwg2::test::writeTextFile(dir / "SPREAD" / "VIDEO.TXT", kVideoText);
+        ctx.paths = GameDataPaths{dir.path()};
+    }
+};
+
+UnitRecord makeUnit(int id, int side, int hexId, int orgNodeId) {
+    UnitRecord u;
+    u.id = id;
+    u.side = side;
+    u.hexId = hexId;
+    u.arrivalTurn = 0;
+    u.movePoints = 5;
+    u.unitTypeId = 9001;
+    u.weaponId = 501;
+    u.orgNodeId = orgNodeId;
+    u.origMen = 100;
+    u.men = 100;
+    u.u7 = 82;
+    u.u8 = 85;
+    return u;
+}
+
+OrgRecord makeCorpsOrg(int id, int side) {
+    OrgRecord o;
+    o.id = id;
+    o.side = side;
+    o.orgLevel = 0;
+    o.corpsOrgId = id;
+    return o;
+}
+
+ScenarioSet makeAdjacentPairScenario(int firstPlayer) {
+    ScenarioSet set;
+    set.info.fullName = "menu_flow_e2e: input-guard fixture";
+    set.info.firstTurn = GameDate{1, 1, 2000, 0};
+    set.info.lastTurn = GameDate{1, 1, 2000, 0};
+    set.info.firstPlayer = firstPlayer;
+    set.map.info.xsize = 12;
+    set.map.info.ysize = 12;
+    set.map.hexes.assign(12 * 12, MapHex{});
+    for (MapHex& h : set.map.hexes) {
+        h.tileId = 1;
+        h.terrModIdx = 99999;
+        h.labelId = 99999;
+    }
+    set.labels = buildMapLabels({});
+
+    const int confedHex = 5 * 100 + 5;
+    const int unionHex = 6 * 100 + 5;
+    std::vector<UnitRecord> units = {
+        makeUnit(1001, /*side=*/0, confedHex, /*orgNodeId=*/100),
+        makeUnit(2001, /*side=*/1, unionHex, /*orgNodeId=*/200),
+    };
+    const SpreadTable unitTypes = parseSpreadTable(
+        reinterpret_cast<const uint8_t*>(kUnitTypeText.data()), kUnitTypeText.size(), "UNITTYPE.TXT");
+    const SpreadTable weapons = parseSpreadTable(
+        reinterpret_cast<const uint8_t*>(kWeaponText.data()), kWeaponText.size(), "WEAPON.TXT");
+    set.roster =
+        resolveRoster(std::move(units), {}, {makeCorpsOrg(100, 0), makeCorpsOrg(200, 1)}, unitTypes, weapons);
+    set.placement = buildPlacement(set.roster.units);
+    return set;
+}
+
+}  // namespace
+
+TEST_CASE("Stage 7 Task 15 fix round: a human map click issuing a move order "
+         "against an AI-controlled unit is inert during the AI's own half, "
+         "but the SAME click works once it's genuinely the human's half [INV]") {
+    InputGuardHarness h;
+
+    BattleModel m(makeAdjacentPairScenario(/*firstPlayer=*/1));  // Union (AI) opens
+    m.playerSide = 0;
+    m.aiControlled[1] = true;
+    for (BattleUnit& u : m.state.units) u.supply = 8;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    REQUIRE(s.hasAiDriverForTest());
+    REQUIRE(s.model().state.currentSide == 1);
+    REQUIRE(s.aiControlled(1));
+
+    // Drain whatever modal enter()'s own beginHalfModalSequence(EndHalfResult{})
+    // just queued for turn 1's opening half -- via ordinary handleEvent, same
+    // as any modal dismiss; update() is deliberately never called in this
+    // section, so the driver never gets a chance to plan or dispatch
+    // anything of its own. This isolates the CLICK's own effect from any AI
+    // action -- exactly what's needed to pin the guard, not the driver.
+    int guard = 0;
+    while (s.turnModalOpen() && guard++ < 8) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE_FALSE(s.turnModalOpen());
+    REQUIRE(s.model().state.currentSide == 1);  // still the AI's half -- no update() ran
+
+    const int unionStateIdx = *s.model().state.stateIndexForRoster(1);  // roster idx 1 == unit 2001
+    const BattleUnit before = s.model().state.units[size_t(unionStateIdx)];
+    REQUIRE(before.side == 1);
+    REQUIRE(before.hexId == 6 * 100 + 5);
+
+    // The exact gesture the owner's report describes: a left-click on the
+    // AI-controlled unit's own map hex, attempting to move it one hex east
+    // to an empty, in-range, reachable tile (7,5) -- devIssueMove's own dev
+    // seam is NOT used here on purpose; this goes through the REAL
+    // handleEvent(MouseDown) path, camera_ and all, the same one main.cpp's
+    // SDL_MOUSEBUTTONDOWN case reaches.
+    REQUIRE(s.camera() != nullptr);
+    const ScreenXY unionScreen = hexToScreen(*s.camera(), 6, 5);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(unionScreen.x + 35, unionScreen.y + 30));
+    // Right-click (selection) stays live -- selecting the AI's unit to LOOK
+    // at it is fine; only order issuance is guarded. Confirms the click
+    // coordinates are actually landing on the right hex.
+    s.handleEvent(h.ctx, UiEvent::mouseDown(unionScreen.x + 35, unionScreen.y + 30, /*right=*/true));
+    CHECK(s.model().selectedUnit == unionStateIdx);
+
+    const ScreenXY targetScreen = hexToScreen(*s.camera(), 7, 5);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(targetScreen.x + 35, targetScreen.y + 30));  // the move attempt
+
+    const BattleUnit afterAiHalf = s.model().state.units[size_t(unionStateIdx)];
+    CHECK(afterAiHalf.hexId == before.hexId);  // UNCHANGED -- the click issued no order
+    CHECK(s.undoEmpty());                      // no order was pushed onto the undo stack either
+
+    // --- Positive control: end the AI's half (via devFinishEndTurn, the
+    // driver's own half-end tail, so no order needs to actually succeed) and
+    // confirm the IDENTICAL click sequence, now on the human's OWN half
+    // (side 0, Confederate, never AI-controlled here), genuinely selects and
+    // moves the unit -- proving the guard blocks specifically because it's
+    // an AI half, not because the click coordinates are wrong or move is
+    // unconditionally broken in this fixture.
+    s.devFinishEndTurn(h.ctx);
+    guard = 0;
+    while (s.turnModalOpen() && guard++ < 8) s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.model().state.currentSide == 0);
+    REQUIRE_FALSE(s.aiControlled(0));
+
+    const int confedStateIdx = *s.model().state.stateIndexForRoster(0);
+    const ScreenXY confedScreen = hexToScreen(*s.camera(), 5, 5);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(confedScreen.x + 35, confedScreen.y + 30));
+    CHECK(s.model().selectedUnit == confedStateIdx);
+    const ScreenXY emptyScreen = hexToScreen(*s.camera(), 5, 6);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(emptyScreen.x + 35, emptyScreen.y + 30));
+    CHECK(s.model().state.units[size_t(confedStateIdx)].hexId == 5 * 100 + 6);  // the move DID happen
+}

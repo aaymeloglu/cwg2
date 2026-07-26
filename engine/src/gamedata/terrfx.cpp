@@ -39,10 +39,12 @@ TerrFxTable parseTerrFx(const uint8_t* data, size_t size, const std::string& nam
     // siblings ("O-Form"/"H-Form" etc contain "Form" as a substring but are
     // NOT equal to it), so no extra disambiguation is needed here.
     const int formCol = findColumn(t, "Form");
+    const int attackCol = findColumn(t, "Attack");
     const int digInCol = findColumn(t, "Dig In?");
     const int restCol = findColumn(t, "Rest");
     const int coverPreparedCol = findColumn(t, "Prepared");
     const int coverNaturalCol = findColumn(t, "Natural");
+    const int moraleCol = findColumn(t, "Morale");  // col 16 (terrfx.h's own +0x38 citation)
     // Rest/dig-in stat-recovery columns (terrfx.h's own citation on the
     // +0x44/+0x48/+0x4c/+0x50 struct offsets): exact header names, so
     // findColumn's exact-name match distinguishes "O-digin"/"O-Rest" etc from
@@ -63,10 +65,12 @@ TerrFxTable parseTerrFx(const uint8_t* data, size_t size, const std::string& nam
         row.formation = cellIntAt(t, int(r), formationCol, 0);
         row.move = cellIntAt(t, int(r), moveCol, 0);
         row.form = cellIntAt(t, int(r), formCol, 0);
+        row.attack = cellIntAt(t, int(r), attackCol, 0);
         row.digIn = cellIntAt(t, int(r), digInCol, 0);
         row.rest = cellIntAt(t, int(r), restCol, 0);
         row.coverPrepared = cellIntAt(t, int(r), coverPreparedCol, 0);
         row.coverNatural = cellIntAt(t, int(r), coverNaturalCol, 0);
+        row.morale = cellIntAt(t, int(r), moraleCol, 0);
         row.digInRecover7 = cellIntAt(t, int(r), digInRecover7Col, 0);
         row.digInRecover8 = cellIntAt(t, int(r), digInRecover8Col, 0);
         row.restRecover7 = cellIntAt(t, int(r), restRecover7Col, 0);

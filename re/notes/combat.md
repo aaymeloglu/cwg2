@@ -1507,9 +1507,13 @@ what was open above:
   `firePowerCore` already calls for its own term1 — `(stat8 + 210.0) *
   0.01`, raw-PE-verified there. NOT a different, untraced function.
 - Step 4's `FUN_00466350` is likewise the SAME address as `firePowerCore`'s
-  own term3 — every branch collapses to the weapon's flat "Power" column
-  reading in this port (the per-distance-band accuracy array stays unported
-  in both places, one open item not two).
+  own term3. STALE as of Stage 7 Wave 6 Task B: `firePowerCore`'s own term3
+  now ports the per-distance accuracy array (`rangedWeaponPowerTerm`,
+  combat.cpp) — see this file's own "RESOLVED (Stage 7 Wave 6 Task B)" note
+  a few hundred lines below. `fire_estimate.cpp`'s two wrappers still keep
+  the flat "Power" column reading — they have no live target/distance to
+  index the array by at all, a genuinely different (and still bounded)
+  simplification, not the same open item anymore.
 - Step 3's "isolated" adjacency scan and step 5's conditional gating around
   the elevation-factor CALL have NO numeric effect on this port: the
   elevation factor itself needs a per-hex elevation grid (`00636378`) that
@@ -1647,6 +1651,24 @@ future session lands one).
 
 ## Combat animations & attack sound — PINNED, cross-referenced (Stage 6 Task 3)
 
+> **Attack-sound bullet SUPERSEDED (Stage 7 Task 5, av.md's SOUNDFX.TXT
+> semantics section).** `audio_PlayCombatVoice` is DEAD in the shipped
+> build, twice over: its computed ids (`0x41c`-`0x41f` = 1052-1055) all
+> exceed `g_SoundDescRowCount` (111), so `audio_StartSample`'s own bounds
+> guard (raw-disasm-verified) silently rejects every call it makes; and its
+> only caller, `combat_DoTheCombat`/Combat.c `00421200`, is itself the dead
+> Combat.c engine per this file's own Dyntrace 2026-07-11 verdict below —
+> never reached by a real battle. The LIVE attack sound is
+> `audio_PlayUnitSfx(g_AttackingUnitNum, 3, 1)` (SOUNDFX.TXT Action 3,
+> Attack), called directly from the four live `do_the_combat` wrappers
+> (`0048aba0`/`0048c510`/`0048dee0` confirmed; `0048e740` does not call it —
+> asymmetry noted, not yet explained) at the same point in the sequence this
+> bullet originally described — right before the CR/animation sequence, and
+> before `video_QueueCombatClip`. See av.md for the full per-Action-code
+> caller census (every SOUNDFX.TXT action 0-7 has a confirmed live
+> `audio_PlayUnitSfx` call site somewhere in the exe) and the raw-byte
+> bounds-check citation. The animation-source bullet below is unaffected.
+
 **Not a dead end** — both halves of gameplay.md §2's presentation sequence
 were already fully pinned by prior stages; this pass's job is to confirm
 and cross-link, not re-derive. [av.md](av.md) owns the addresses and
@@ -1659,10 +1681,12 @@ mechanism detail; the two facts that matter for Task 10:
   `do_the_combat` display wrappers, played via `video_PlayQueuedClips` —
   see av.md's Video section for the full call chain and clip-table source
   (`video_LoadClipTable`, backed by `VIDEO.TXT`, spread.md).
-- **Attack sound selection**: `audio_PlayCombatVoice`, unit-class-keyed,
+- **Attack sound selection — SUPERSEDED, see banner above.** ~~`audio_PlayCombatVoice`, unit-class-keyed,
   called from `combat_DoTheCombat` right before the animation/CR sequence —
   matches gameplay.md's "a SOUND plays first, unit-type-flavored" (av.md's
-  Audio section, `Unit voice acknowledgments` paragraph).
+  Audio section, `Unit voice acknowledgments` paragraph).~~ Live mechanism is
+  `audio_PlayUnitSfx(unit, 3, 1)` from the four live wrappers — same timing
+  (sound before animation/CR sequence), different function.
 
 Given both the art source and the sound-selection mechanism are pinned,
 **Stage 6 Task 10 does NOT need to fall back to instant-resolution-only**
@@ -2335,9 +2359,16 @@ the LIVE surrender/desertion/retreat-resolution consolidation point — i.e.
 the live replacement for CR 8/9/0xa/0x21/0x23's whole dead-engine family,
 not just morale — its exact relationship to `FUN_00463df0`/`FUN_00463f20`
 (consumes their return value as its own third argument, per the RESOLVED
-banner above) is now pinned; `FUN_00498be0`'s own callers (`00497760`/
-`00498990`, read only for their debug-string identity, not traced into this
-function this pass) remain a minor, non-blocking loose end.
+banner above) is now pinned. **CORRECTED (Stage 7 Task 7 review,
+2026-07-16): `00497760`/`00498990` are NOT callers of `FUN_00498be0`** —
+callgraph.txt has no edge from either into `00498be0`; all three are called
+independently and directly by the four `do_the_combat` display wrappers
+(the only edge among the trio is `00498990`→`00497760`, a sibling call).
+This section's earlier "own callers" framing predated that sweep. Their
+video-queueing roles (combat clips actions 7/8) and per-wrapper call
+positions are pinned in av.md's Video section (Stage 7 Task 7); their
+full behavioral characterization beyond that remains this lane's open
+loose end.
 
 ## Salvage map — what Task 9's `formula.{h,cpp}` port is actually worth (Stage 6 Task 9b)
 
@@ -2631,6 +2662,24 @@ term3 = FUN_00466350(attacker, defender, 0, 99999, 99999)   // weapon-power/rang
                                      // direct-fire guns/rifled cannon (12# Gun, 3" Ordnance
                                      // Rifle, James Rifle) Indirect?=0 -- the real-world direct/
                                      // indirect split these weapon TYPES have.
+                                     //
+                                     // RESOLVED (Stage 7 Wave 6 Task B, raw objdump 0x466350-0x466490):
+                                     // the "still unported" 16-column array above IS now ported, for
+                                     // firePowerCore's own term3 (combat.cpp's `rangedWeaponPowerTerm`,
+                                     // combat.h's own citation has the full pin). The distance-to-band-
+                                     // index mapping this note called an "open gap" turns out to be
+                                     // trivial -- the array is indexed by the RAW hex distance (`d`),
+                                     // NOT a band/bucket of it: `weapon[+0x9c + d*4]` when `d<=Range`,
+                                     // read UNSCALED (no `*0.01`, unlike the short-range flat branch).
+                                     // `d>Range` falls back to the flat Power column, also unscaled --
+                                     // likely unreachable via any live call (canAttackHex's own
+                                     // distance<=Range legality gate already forbids it) but ported
+                                     // faithfully since FUN_00466350 itself has no such precondition.
+                                     // fire_estimate.cpp's OWN two wrappers (00465b50/00465df0) still
+                                     // keep the flat simplification -- they have no live target/distance
+                                     // to index by at all (fire_estimate.h's own citation) -- so this
+                                     // resolution is scoped to firePowerCore's term3 specifically, not
+                                     // FUN_00466350 in general.
 elevFactor = combat_FireEstimateElevationFactor(attacker, attackerHex, defenderHex)   // already pinned above
 supportTerm = FUN_00466590(attacker)   // "defenses this turn" fatigue discount, clamped [0,3],
                                      // scaled + biased (own constant per autoplay branch,
@@ -2660,14 +2709,43 @@ strength = organizationStrength(attacker)   // FUN_00475180, ALREADY PORTED (sal
                                      // 10 below is the CODE FIX, not just this note.
 if weaponRangeFlag > 1: strength = round(strength * _DAT_004ea340)          // 1/9, raw-PE-verified
 if attackerClass==5 && attacker.formation==1: strength = round(strength * _DAT_004ea348)  // 0.8
-rngTerm = rng_RandCrt() / 40          // FUN_00466490 -- CRT stream, NOT rng_RandGame.
-                                     // CONDITIONAL on the caller's own elevGate flag at the
-                                     // real call site (still untraced to a concrete trigger
-                                     // this round -- Task 10's own port always evaluates this
-                                     // roll rather than assume the gate is off, team-lead's
-                                     // "do not assume determinism" guardrail) -- corrects the
-                                     // salvage map's blanket "the live formulas are RNG-free"
-                                     // claim, which never traced this function
+rngTerm = ((rng_RandCrt() % 40) + 1 + 79) * 0.01   // FUN_00466490 -- CRT stream, NOT rng_RandGame.
+                                     // CORRECTED (Stage 7 Task 9 Wave 2 fix round, item #8): the
+                                     // line above superseded a WRONG reading (`rng_RandCrt()/40`,
+                                     // an unbounded-feeling 0..819.175 multiplicative swing) that
+                                     // this file itself carried for the whole Stage 6/7 port --
+                                     // ⚠ DO NOT TRUST FUN_00466490's DECOMPILED C
+                                     // (`iVar1 = rng_RandCrt(); return iVar1 / 0x28;`). Ghidra
+                                     // elided the function's entire FPU tail and rendered the
+                                     // `idiv`'s REMAINDER (edx) as if the quotient (eax) fed a
+                                     // plain C `/` -- the SAME class of x87-stack elision this
+                                     // file's own "double k1" precedent already warned about, just
+                                     // not caught here until a fix round independently re-disasmed
+                                     // it. Raw instruction bytes (own verification, `objdump -d -M
+                                     // intel --start-address=0x466490 --stop-address=0x4664b8`,
+                                     // cross-checked at both of the function's own real call sites,
+                                     // 0x465659 inside FUN_004654d0 and 0x465952 inside
+                                     // FUN_00465830, both gated on the confirmed-always-1 elevGate):
+                                     //   call 0x4df000 (rng_RandCrt)     ; eax = rand()
+                                     //   cdq ; mov ecx,0x28 ; idiv ecx   ; edx = rand()%40 (the
+                                     //                                     REMAINDER, not eax)
+                                     //   inc edx                         ; edx = (rand()%40)+1
+                                     //   fild dword ptr [esp]            ; load as float
+                                     //   fadd qword ptr [0x4ea370]       ; += 79.0 (raw-PE-verified
+                                     //                                     this round, sanity-
+                                     //                                     checked against 3
+                                     //                                     already-known constants)
+                                     //   fmul qword ptr [0x4ea200]       ; *= 0.01 (already-known k1)
+                                     // Real range [0.80, 1.19], mean ~0.995 -- a MILD ~±20% jitter
+                                     // around 1.0, not a wild 0-819x swing. CONDITIONAL on the
+                                     // caller's own elevGate flag at the real call site -- THAT part
+                                     // of the old reading was correct: elevGate is CONFIRMED always
+                                     // 1 at all 8 real call sites across the four `do_the_combat`
+                                     // wrappers (Stage 7 Task 9 Wave 2's own audit, no exceptions),
+                                     // so "always evaluated" stands as a CONFIRMED reading now, not
+                                     // a guess -- corrects the salvage map's blanket "the live
+                                     // formulas are RNG-free" claim, which never traced this
+                                     // function, in the term-SHAPE direction, not the gate direction
 firePower = strength * supportTerm * rngTerm * elevFactor * term2 * term3 * term1
 if weaponRangeFlag != 0:
     if weaponRangeClass>1 && attacker.formation==0: firePower *= g_FireEstimateElevScale   // 0.1, confirmed above
@@ -2753,6 +2831,179 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    original in EITHER direction depending on which gate is actually live.
    Needs: a raw-disasm pass over 2-3 real call sites to pin the true trigger
    conditions, not just the formula shape.
+   **REFRAME (Stage 7 Task 9 Wave 2 fix round, item #8's own resolution):**
+   `elevGate` is now CLOSED -- raw disasm at all 8 real call sites across the
+   four `do_the_combat` wrappers (0x465659/0x465952 and the six more sites the
+   Wave 2 report's own call-site table lists) shows a literal `1`, no
+   exceptions, so "always evaluated" is a CONFIRMED reading for that one gate,
+   not a guess. What was actually wrong turned out NOT to be a gate-condition
+   question at all -- it was the NOISE TERM'S OWN SHAPE (`rng_RandCrt()/40`,
+   an unbounded-feeling 0..819.175 swing) being misread from a decompiler bug
+   in `FUN_00466490` itself (see this section's own corrected `rngTerm` line
+   and its DO-NOT-TRUST banner, above) -- the actual term is a mild
+   `((rand()%40)+80)*0.01` jitter in [0.80,1.19]. That was the real root cause
+   of the "casualties seem whacked" owner report (#8), now fixed in
+   `rules/combat.cpp`. `weaponRangeFlag`/`coverGate` threading STAYS open (not
+   resolved by this fix round) but is confirmed a non-factor for the
+   casualty-magnitude complaint specifically -- checked directly against the
+   real Radford/Boone dyntrace reconciliation (see this section's own
+   reconciliation table, below) using the CORRECTED rngTerm: neither of
+   `weaponRangeFlag`'s own two gated conditions (`weaponRange>1`,
+   `attackerClass in {1,2}`) fire for either Radford (class 5, weapon Range 0)
+   or Boone (class 3, weapon Range 1) regardless of the gate's true value, so
+   this specific reconciliation doesn't move whether or not the gate is
+   threaded correctly. A future pass should still thread it properly for
+   other matchups where it WOULD matter (e.g. a dismounted-formation
+   infantry/engineer attacker).
+
+   **Reconciliation, honest framing (corrected, spec-review fix round -- an
+   earlier draft of this note overclaimed a digit-exact Radford/Boone
+   reproduction that does not hold; see below).** The LOAD-BEARING proof for
+   item #8 is the corrected term's own full-roll-range sweep against a
+   synthetic Infantry-vs-Specialist matchup (`combat_test.cpp`'s own [RE]
+   integration test): casualties land at oracle order-of-magnitude (21-31,
+   inside gameplay.md Part 2's 26-73 mutual-melee anchor) across the ENTIRE
+   corrected-term roll range (0-39), independently reproduced by the
+   reviewer. A DIGIT-EXACT reproduction of the real captured Radford/Boone
+   attack (CavBde id 1013 vs Sharpshooters id 2006, result modal Attacker
+   Cas 15 / Defender Cas 5) is **NOT derivable from the committed corpus
+   alone** -- a first attempt at hand-computing it landed close (14-15 /
+   6, depending on the exact roll) using a SUBSTITUTE hex the port's own
+   `hexNeighbors` considers adjacent, but that substitution was WRONG (see
+   the adjacency-table finding immediately below) and the reviewer's own
+   independent sweep with the real captured hex and synthetic terrain
+   readings gave 6-9, not 14-15 -- the two attempts don't agree closely
+   enough to call this "reproduced," only "same order of magnitude." The
+   exact roll/terrain state of that one historical attack isn't recoverable
+   from what's committed; treat any specific digit-match claim for THAT
+   attack as unverified, not as additional evidence for #8 -- the roll-range
+   sweep already carries the burden of proof on its own.
+
+   **THE 6931 ADJACENCY FINDING -- CONFIRMED, Wave-2-blocking, not yet
+   fixed (spec-review fix round, bounded check).** Radford's OWN raw
+   post-combat roster record (`re/extracted/dyntrace-2026-07-11/
+   roster_post.bin`, re-parsed directly this pass: `+0x8c`=6931, AND the
+   independent col/row mirror fields `+0x90`/`+0x94` = 69/31, agreeing with
+   each other -- not a parse artifact) places it at hex 6931 after its move,
+   immediately before the successful melee attack on Boone at hex 7030
+   (which stayed put, `+0x8c` unchanged 7030→7030 both dumps). **This port's
+   own `hexNeighbors` (`rules/movement.cpp:36-43`) does NOT consider
+   (69,31)/(70,30) adjacent** -- but the attack happened for real, so the
+   ORIGINAL's own neighbor definition must. Pinned the original's own
+   neighbor-computation function, `FUN_004747e0` (`004747e0`), directly --
+   a plain 18-int lookup table (`local_48[0..17] = {0,1,1,0,-1,-1, -1,0,1,
+   1,1,0, -1,-1,0,1,0,-1}`, no FPU involved, no decompiler-ambiguity risk):
+   col-delta = `local_48[dir]` (direction 0-5, parity-independent); row-delta
+   = `local_48[dir + (col&1)*6 + 6]` (parity-DEPENDENT, the low bit of the
+   COLUMN selecting a different 6-entry sub-table). Reconstructing both
+   parities' full 6-direction delta sets and diffing against the port's own
+   `hexNeighbors`:
+
+   | | original (FUN_004747e0) | this port's `hexNeighbors` |
+   |---|---|---|
+   | even col | {(0,-1),(1,0),(1,1),(0,1),(-1,1),(-1,0)} | {(0,-1),(0,1),(1,-1),(1,0),(-1,-1),(-1,0)} |
+   | odd col | {(0,-1),(1,-1),(1,0),(0,1),(-1,0),(-1,-1)} | {(0,-1),(0,1),(1,0),(1,1),(-1,0),(-1,1)} |
+
+   The port's EVEN-column delta SET is byte-for-byte the original's ODD-
+   column set, and vice versa -- **the port's parity branch is inverted**
+   (uses the "odd" formula when col is even and vice versa), which is
+   exactly consistent with what put Radford's real, captured, successful
+   attack outside the port's own adjacency test: (70,30) is even, and the
+   port's own even-column neighbor set is missing the (-1,+1) delta the
+   ORIGINAL's even-column set has (the delta that produces (69,31)).
+   **Caveat, not yet resolved**: the SET match is confirmed; the per-index
+   ORDERING within each 6-slot return (which direction is "slot 0" etc.) has
+   NOT been independently verified to swap the same clean way -- anything
+   downstream that depends on `hexNeighbors`' own return-index meaning (e.g.
+   `combat.h`'s `kOppositeDir` table, the rear-attack facing-history log,
+   `findRetreatHex`'s away-from-attacker ordering) needs its own check
+   before any fix lands, not just a parity-condition flip. **STOP, not
+   fixed this pass** -- this is a foundational hex-topology bug with a
+   blast radius far beyond combat (movement, ZOC, LOS, retreat-hex search,
+   the AI planner's own neighbor-based helpers all route through the SAME
+   `hexNeighbors`) and needs its own scoped task, not a fold-in here. The
+   84d3906 exact-adjacency reach fix (Stage 7 Task 9 Wave 2, item C) is
+   itself unaffected in its OWN correctness (Range<=1 legitimately needs
+   exact adjacency per `combat_DrlCanWeAttack`'s own pinned behavior) but
+   inherits whatever wrong/right adjacency `hexNeighbors` produces -- once
+   this is fixed, that reach fix's own behavior changes (correctly) with it,
+   no code change needed there.
+
+   **NOW FIXED (Stage 7 Task 9, scoped follow-up fix round).** Reconciled all
+   three anchors as ONE consistent system rather than flipping a parity
+   condition on a guess:
+   - **Anchor 1 (rendering, Stage 5 pixel test)**: real. Its OWN conclusion
+     ("some fixed half of the columns get the +30 offset") was never in
+     doubt; what was wrong was that throwaway, never-committed test
+     harness's own uncross-checked LABEL of which physical columns it had
+     just observed as "odd" -- a labeling slip, not a rendering bug.
+   - **Anchor 2 (this port's game-logic read)**: real and, on this pass,
+     DOUBLY confirmed -- `FUN_004747e0` (rear-attack direction, retreat-hex
+     search, artillery scatter) AND `FUN_00474650` (the movement pathfinding
+     flood-fill `state_ComputeMovePath`/`combat_DrlCanWeAttack` actually
+     route combat-reach legality through) share a BYTE-IDENTICAL 18-int
+     lookup table. Two independently decompiled call sites, zero FPU/
+     decompiler-elision risk, one answer.
+   - **Anchor 3 (the real captured attack)**: real, and the SUBSTITUTION
+     flagged last pass (asserting 6930 instead of trusting the captured
+     6931) is now understood as unnecessary -- 6931 was always the right
+     hex, this port's own table just had the wrong parity.
+   - **The resolution**: transcribed `FUN_004747e0`'s `local_48` table
+     PER-DIRECTION (not just as a set) into `hexNeighbors`
+     (`rules/movement.cpp`) and `HexGeometry::absY` (`battle/hex_geometry.h`,
+     EVEN columns now get the +30, matching the game-logic table); re-derived
+     `kOppositeDir` (`rules/combat.cpp`) as the clean `(d+3)%6` rotation the
+     corrected per-index ordering implies, replacing the old non-uniform
+     `{1,0,5,4,3,2}` (itself a symptom of having been tuned against the
+     wrong table). A NEW permanent `[INV]` test
+     (`hex_geometry_test.cpp`, "hexNeighbors and HexGeometry agree on visual
+     adjacency") pins the two systems against each other directly --
+     mutation-verified: reverting EITHER `HexGeometry::absY`'s parity OR
+     `hexNeighbors`' parity branch independently trips 288 of its 1728
+     assertions. This is the missing tooth that let the mismatch ship
+     undetected through three stages; it's permanent so it can't happen again.
+   - **Fallout swept**: every test whose fixture encoded a specific hex
+     under the old parity was re-derived against the corrected table (not
+     patched to force the old numbers) -- movement flood/shading
+     (`movement_test.cpp`, `map_renderer_test.cpp`), retreat-away ordering
+     (`combat_test.cpp`'s `findRetreatHex` guard, `combat_harness_test.cpp`
+     T6), rear-attack facing (the F2 regression guard), adjacency-based
+     reach (the Wave 2 fix's own tests), camera/geometry pins
+     (`hex_geometry_test.cpp`, `camera_test.cpp`), and the resupply
+     congestion-count fixture (`orders_test.cpp`). The AI planner's
+     neighbor-based helpers (`countEnemiesWithinRange`, `bestAdjacentAttackHex`)
+     were checked and don't encode parity-sensitive fixtures, so they needed
+     no change. Full plain `ctest`: 849/849 passing, zero build warnings.
+   - **A second, independent bug surfaced during the fallout sweep and is
+     now also fixed**: the BULL1 corpus determinism test
+     (`corpus_battle_test.cpp`) bound its "radford" local to whoever occupies
+     hex 6834 -- which, per direct re-parse of `BULL1.UDT`, is a DIFFERENT
+     unit (id 1004, "Early's Brigade"). Radford's CavBde (id 1013) actually
+     starts at hex 6938; its real `.UDT` `movePoints` column is 18, matching
+     the dyntrace's own pre-move MP exactly. This mix-up predates this fix
+     round and was masked by both units looking similar enough to the old
+     (wrong-parity) fixture's needs. Corrected the binding; the real 7-hex,
+     straight-down-column-69 path from 6938 to 6931 now matches this file's
+     own "Radford's 7-hex move" citation exactly (own re-derivation this
+     pass) -- strong independent corroboration that the corrected
+     `hexNeighbors` table is right.
+   - **Newly surfaced, OPEN, and explicitly OUT OF SCOPE for this fix**: this
+     port's own terrain move-cost model (`moveCost`/`terrainEffectSum`,
+     `rules/movement.cpp`) sums Radford's real 7-hex path to 24 MP, not the
+     dyntrace's real spend of 10 (18->8). This is a hex-topology-INDEPENDENT
+     gap in the terrain Move-field combination rule -- already flagged above
+     this file's own "T15 DEFERRED ITEM" comment
+     (`rules/movement.cpp`'s own citation, the `FUN_004149e0`/`FUN_00414b30`
+     Move-field-is-not-a-plain-sum finding) -- not a parity issue. The
+     corrected `hexNeighbors` gets Radford onto the RIGHT path; it doesn't
+     fix what each step of that path costs. `corpus_battle_test.cpp`'s
+     fixture grants Radford enough MP to complete the real captured move
+     (cited in the test itself) so the topology fix can be exercised against
+     the real captured hex without being blocked by this separate, still-open
+     gap. Named follow-up for whoever picks up the Move-cost item: BULL1's
+     real 6938->6931 path is now a second concrete before/after data point
+     (real spend 10, this port's spend 24) to check a future fix against,
+     alongside the register-level disassembly pass already called for above.
    **`attackSeverity`'s own `param_5`/`param_6` cover gate -- RESOLVED (Stage 6
    Task 15 Batch C2, see item 3).** The `weaponRangeFlag`/`elevGate`/`coverGate`
    firepower gates above remain open.
@@ -2776,6 +3027,175 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    INTENTIONALLY unreconciled rather than forcing a matching `+1` onto the
    return gate on a guess -- flagged so a future accuracy-model pass reconciles
    both against the real per-distance-band data together, not piecemeal.
+
+   **`weaponRangeFlag` (`param_4`) gate -- RESOLVED (Wave 5 Task R, 2026-07-23),
+   supersedes "remain open" above for THIS gate specifically** (`coverGate`/
+   `param_6` is still untouched, still open). Owner playtest: ranged attacks
+   (weapon Range>1, e.g. artillery) produced 0-1 casualties while melee stayed
+   healthy. Root cause: `rules/combat.cpp`'s prior gate on this block was
+   `attacker.formation == 0` alone (no `param_4`/`isReturnFire` reading at
+   all) — since `prepareAttackFormation` (`orders.cpp`) faithfully exempts
+   Range>1 attackers from auto-reform, EVERY ranged attack sat at formation 0
+   forever and took the block's `*0.1` on top of the already-applied `/9`
+   mounted-scale (`applyMountedLongRangeScale`) — roughly a 1/90 total
+   discount.
+
+   `FUN_004654d0`'s block (`decomp/004654d0_FUN_004654d0.c:51-59`) is only
+   ENTERED when `param_4 != 0`. Raw-disasm read of every real call site —
+   SIX total, widening the pre-fix five-site table by one that surfaced
+   mid-task and forced a retraction (see below):
+
+   | call site | `param_4` | weapon Range at the firer |
+   |---|---|---|
+   | `0048aba0:70` (defender return-shot onto the attacker) | 1 | 0 (melee wrapper) |
+   | `0048aba0:144` (attacker's own forward strike) | 0 | 0 |
+   | `0048c510:90` | 1 | 0 (rear-attack wrapper, melee only) |
+   | `0048c510:173` | 1 | 0 |
+   | `0048dee0:75` (the Range==1 wrapper's only call) | 0 | 1 |
+   | `0048e740:76`/`93` (the Range>1 wrapper's two MAIN calls) | 0 | >1 |
+   | `0048e740:204` (NESTED duel/counter-fire call, inside the Range>1 wrapper) | **1** | **>1** |
+
+   The first six rows are the originally-tabled set and are exactly what an
+   earlier draft of this note (mid-task, now retracted) generalized into
+   "`param_4=1` implies Range==0, so the block's `weaponRangeClass>1 -> *0.1`
+   sub-branch is provably dead in the original." **That generalization is
+   FALSE** — the seventh row, `0048e740:204`, is a real counterexample:
+
+   ```
+   if (((DAT_004f9ee4 != 0) &&
+       (1 < *(int *)(*(int *)(g_UnitDataTable[*piVar9].unk_0x4 + 100) * 0xdc + 0x8c + g_WeaponTable)))
+       && (DAT_004f9ee0 == 0)) {
+       ...
+       iVar7 = FUN_004654d0(*piVar9,DAT_00519e38,DAT_004f9ee4,1,1);
+   ```
+
+   The outer guard reads `*piVar9`'s OWN weapon Range (`+0x8c`, the same
+   column this section's own `FUN_004654d0` pin already confirms) and
+   requires it `>1`; `*piVar9` is then passed as `param_1` (the firer) of
+   this very call with `param_4=1`. So `param_4=1` and firer-Range>1 hold
+   SIMULTANEOUSLY here — a real, reachable case in the original where the
+   `*0.1` sub-branch WOULD fire (if that Range>1 firer is also at
+   formation 0), inside what looks like a nested artillery-duel/counter-fire
+   structure (`0048e740_FUN_0048e740.c:196-291`) that is **UNANALYZED**:
+   `DAT_004f9ee4`/`DAT_004f9ee0`/`DAT_00519e38`'s exact roles in this block
+   were not traced this pass, and are NOT guessed at here — see the
+   backlog item below.
+
+   **Fix landed anyway, correctly scoped (SUPERSEDED — see fix round 2
+   immediately below):** the "matches the SIX originally-tabled rows exactly"
+   framing above, the `!isReturnFire && attackerWeaponRange==0 &&
+   attacker.formation==0` gate, and the "*0.1 sub-branch is dead in this port"
+   conclusion were all WRONG — spec review caught a real role-assignment
+   error (the fix conflated "the defender's return shot" with "not
+   `isReturnFire`") before this landed on `main`. Left in place for the RE
+   trail rather than deleted; do not port against this paragraph.
+
+   **weaponRangeFlag gate — FIX ROUND 2 (Wave 5 Task R, 2026-07-23, same
+   day): the role assignment above was BACKWARDS, re-derived from raw
+   objdump disasm, now cross-validated 10/10 with zero exceptions.**
+   Spec review traced `DAT_00519e38 = g_AttackingUnitNum` (the OVERALL
+   attacker) and the `DAT_00519e30` array (the defender(s)) directly from
+   `combat_DrlSetupCombatVariables.c:53`/`26-51`, then cross-checked against
+   `FUN_004654d0`/`FUN_00465830`'s OWN bodies (`param_1`/each function's
+   first param is always the FIRER — its own weapon/class/supply are what's
+   read inside). That flips the fix-round-1 table's own labels: `0048aba0:70`
+   is the **DEFENDER's** shot (not "forward"), `0048aba0:144` is the
+   **ATTACKER's** own forward strike (not "return-fire"). Re-reading every
+   site with firer roles resolved this way, PLUS objdump raw disasm (own
+   verification, `objdump -d -M intel --start-address=<fn> --stop-address=
+   <next fn> gamefiles/WIN95/Cwg2.exe`, register-level since the decompiler
+   elides these functions' own call arguments) for a previously-unread
+   SECOND round each of `0048aba0`/`0048c510` run ONLY in HTHCF mode
+   (`g_HthcfMode`, set when the order's own subtype is 3 — a rare, still-
+   unmodeled attack-order variant) — this round calls `FUN_00465830`, NOT
+   `FUN_004654d0`, but `00465830_FUN_00465830.c:40-47` carries the
+   IDENTICAL `param_3`-gated block (own constants, own structure, same
+   `_g_FireEstimateElevScale`/`_DAT_004ea350`) — TWELVE real call sites
+   (eleven fit the rule with zero exceptions; `0048e740:204` is the one
+   documented deliberate exclusion), zero
+   exceptions to ONE rule:
+
+   | call site | role | context | gate value |
+   |---|---|---|---|
+   | `0048aba0:70` | defender's shot | round 1, non-rear | 1 |
+   | `0048aba0:144` | attacker's shot | round 1, non-rear | 0 |
+   | `0048c510:90` | attacker's shot | round 1, REAR | 1 |
+   | `0048c510:173` | defender's shot | round 1, REAR | 1 |
+   | `0048dee0:75` | attacker's shot | Range==1 wrapper, no return round | 0 |
+   | `0048e740:76` | defender's shot | Range>1 wrapper, ordinary return | 0 |
+   | `0048e740:93` | attacker's shot | Range>1 wrapper, main | 0 |
+   | `0048e740:204` | Range>1 defender's shot | NESTED duel call (excluded, see below) | 1 |
+   | `0048aba0` round 2 (objdump `0x48b94a`) | defender's shot | HTHCF, non-rear | 1 |
+   | `0048aba0` round 2 (objdump `0x48bbe4`) | attacker's shot | HTHCF, non-rear | 0 |
+   | `0048c510` round 2 (objdump `0x48d385`) | attacker's shot | HTHCF, REAR | 1 |
+   | `0048c510` round 2 (objdump `0x48d6a5`) | defender's shot | HTHCF, REAR | 1 |
+
+   (Twelve rows: the `0048e740:204` nested call is the one deliberate
+   exception, discussed on its own below — the OTHER eleven fit a single
+   rule perfectly.) Also grepped (Issue 1, spec review): FOUR more
+   `FUN_004654d0` callers outside the four wrappers — `FUN_00464760:52`,
+   `FUN_00463f20:73`, `FUN_00465420:18`, `FUN_00464330:79` — each a
+   morale/retreat-threshold ESTIMATE helper (not a casualty-applying round)
+   with a literal `param_4=0`, consistent with the rule below and not
+   independently traced further.
+
+   **The rule** (excluding the `0048e740:204` nested call): `param_4=1` iff
+   the OVERALL attacking unit's own weapon Range==0 AND (this shot is the
+   DEFENDER's return fire OR this shot happens during a REAR attack).
+   `rules/combat.cpp`'s corrected gate: `overallAttackerRange==0 &&
+   (isReturnFire || rearAttack)`. `overallAttackerRange` needs its own read
+   (not just `attackerWeaponRange`) because a return-fire call puts the
+   DEFENDER — now the shooter — in the `attacker` parameter slot;
+   `attackerWeaponRange` there is the defender's OWN weapon, not the
+   original attacker's. `defenderIdx` holds the original attacker's index
+   during a return-fire call (`resolveAttack`'s own real calling convention,
+   `attackFirePowerTotal(state, shooterIdx, attackerIdx, ...)`) — read via
+   `state.units[defenderIdx]` when `isReturnFire`. The ranged-side fix (a
+   Range>1 ATTACKER never eats this block) is UNCHANGED by fix round 2: for
+   a forward Range>1 attack, `overallAttackerRange` reads the real attacker's
+   own Range directly and is `>0`, so the gate is false regardless of
+   `rearAttack`.
+
+   **The `weaponRangeClass>1 -> *0.1` sub-branch is RESTORED** (fix round 1
+   deleted it as dead-in-the-port; that was wrong under the corrected gate).
+   It's genuinely reachable: a Range>1 unit (e.g. dug-in artillery) forced to
+   defend against a melee (Range==0) assault fires its return shot through
+   this SAME gate, with ITS OWN weapon Range and formation — the gate's
+   `overallAttackerRange==0` requirement is about the OVERALL attacker, not
+   the current firer, so a Range>1 DEFENDER can still trigger the `*0.1` on
+   its own return shot. `combat_test.cpp`'s own dedicated test proves this
+   (an artillery-class defender's return shot in a melee gets `*0.1`).
+
+   **Resolves the OLD note's "provably dead in the original" retraction
+   more precisely, and corrects Issue 3 (a separate, pre-existing
+   `combat.cpp` comment near `resolveAttack`'s own return-fire call site had
+   cited `0048e740:204` for kRangedMutual's ORDINARY return-fire round — that
+   citation was WRONG, now fixed to `0048e740:76`):** the port's
+   `firePowerCore` DOES model `0048e740`'s ordinary defender-return-shot call
+   (`0048e740:76`) — it's exactly the `kRangedMutual` return-fire call
+   `resolveAttack` already makes (`useReturnFireFormula=false` there, since
+   `0048e740` reuses `FUN_004654d0`'s shape even for its return round, unlike
+   `0048aba0`/`0048c510`). What the port does NOT model is the SEPARATE,
+   NESTED `0048e740:204` call — see backlog item 15 below, corrected to match.
+
+   Regression coverage (`combat_test.cpp`, Wave 5 Task R fix round 2): five
+   dedicated tests — an ordinary (non-rear) forward melee strike gets NO
+   discount; a rear-attack forward strike DOES; the defender's return shot
+   in a melee DOES (unconditionally); a defender's return shot against a
+   Range>1 overall attack does NOT (guards the `overallAttackerRange`
+   ternary); a Range>1 defender's return shot in a melee DOES get the
+   restored `*0.1`. Plus re-derived expected values in FIVE pre-existing
+   tests that had silently baked in one bug shape or another (the
+   hand-computed vector test, the HandtoHand-column test, the mounted-`/9`
+   counterfactual test — adjusted to keep isolating its OWN axis rather than
+   spuriously tripping this gate — the damaged-attacker test, and the
+   real-corpus Infantry-vs-Specialist integration test, whose own historical
+   cross-roll sweep claim is now flagged superseded rather than re-verified).
+   Mutation-tested: reverting to fix round 1's gate breaks 7 tests; dropping
+   the `rearAttack` disjunct breaks the rear-attack test; dropping the
+   `overallAttackerRange`/`defenderIdx` ternary breaks both the Range>1-
+   return-fire-no-discount test and the artillery-defender-`*0.1` test.
+
 2. **RESOLVED (Stage 6 Task 15 Batch C1) -- weaponTypeFlag was a FABRICATION;
    deleted.** The prior worry was that `attackSeverity`'s `param_4`-gated
    `*1.25`/`*1.5` multipliers might be INVERTED. A raw-disasm probe over the
@@ -2863,16 +3283,59 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    is low-risk for a fresh battle's first attacks (nothing has defended yet
    either way); the elevation gap is real on sloped terrain and will
    produce numbers that diverge from the shipped game there.
-7. **Which wrappers get a return-fire round is INFERRED, not spec-pinned.**
-   `rules/combat.cpp`'s own `resolveAttack` reads "the return-fire round
-   applies to every wrapper except the medium-range one (`0048dee0`, weapon
-   Range==1)" off the "dig" section's own per-wrapper BODY-LENGTH/SHAPE
-   read (0048aba0/0048c510/0048e740 each contain a visible second
-   severity/casualty loop with roles swapped; 0048dee0 does not) -- this is
-   a real, evidence-based reading, but it was never confirmed against each
-   wrapper's own explicit dispatch logic line-by-line the way the CR-rule
-   dispatch set was. Task 15 item: spot-check 0048e740's own return-fire
-   loop against a live artillery-duel attack to confirm the inference.
+7. **RESOLVED (Stage 7 Task 9 fix round, 2026-07-16) -- confirmed by a direct
+   full-body read of `0048e740`'s decompiled source (not just body-length/
+   shape), plus a NEW finding this same read surfaced.** The return-fire
+   dispatch inference stands: `0048aba0`/`0048c510`/`0048e740` each contain a
+   visible second severity/casualty loop with roles swapped (return fire);
+   `0048dee0` does not. Confirmed line-by-line this pass, closing the prior
+   Task 15 spot-check item.
+
+   **NEW finding, independently re-verified against all four wrappers'
+   decompiled bodies (grepped every `combat_DrlRoutCheck`/`RetreatCheck` call
+   site in each): `0048e740` uniquely carries a SECOND rout/retreat check,
+   run against the ATTACKER, that the other three wrappers structurally do
+   not have.** After the defender's own per-defender rout/retreat resolves
+   (a loop over `&DAT_00519e30`/`DAT_00519e78`, tracking `bVar2` = "does a
+   defender with weapon Range>1 remain in outcome-code 0, i.e. still
+   standing"), a SECOND loop over `&DAT_00519e38`/`DAT_00519e7c` (the
+   attacker-slot array, `DAT_00519e7c` set to exactly 1 unconditionally by
+   `combat_DrlSetupCombatVariables`/`00495ea0:57`) runs
+   `combat_DrlRoutCheck`/`RetreatCheck` against the ATTACKER, gated on
+   `!bVar2` -- i.e. only when a long-range (Range>1) defender held its
+   ground. A resolved retreat/rout is then applied via `FUN_00498990`
+   (structurally the attacker-side sibling of `combat_DrlResolveRetreatOrDestroy`/
+   `00498be0` -- own local 6-direction immediate-neighbor retreat-hex search,
+   not the same recursive friendly-hex-through search `00498be0`/
+   `combat_DrlFindRetreatHexSearch` uses, but the SAME category of behavior:
+   on retreat, find a hex, move, queue the Retreat clip; on rout/trapped,
+   destroy/surrender). The OTHER three wrappers (`0048aba0`/`0048c510`/
+   `0048dee0`) call `combat_DrlRoutCheck`/`RetreatCheck` ONLY with the
+   defender as the checked unit (`FUN_00463df0(*piVar10,DAT_00519e38)` --
+   defender=self, attacker=opponent) -- zero counter-examples found grepping
+   all three bodies. This also lines up with av.md's own VIDEO.TXT legend
+   comment ("Arty Duel = attacker fires, defender eats a shell, then
+   defender fires..., then original attacker eats a shell") -- the duel
+   narrative already hinted the attacker's own fate is in play, not just its
+   casualties.
+
+   **Port fix**: `rules/combat.cpp`'s `resolveAttack` now runs this second
+   check for `dispatch==kRangedMutual`, gated on the PRIMARY defender's own
+   weapon Range>1 AND `defenderOutcomeKind==kNone` (still standing) --
+   reusing the port's own `routCheck`/`retreatCheck`/`resolveRetreatOrDestroy`
+   pipeline for the attacker too (DRY reuse of the ALREADY-PORTED
+   `00498be0` formula family, rather than porting `FUN_00498990`'s own
+   distinct-but-structurally-similar retreat-hex search as a second,
+   near-duplicate resolver -- a documented, bounded simplification, not a
+   fabrication: this port already treats `00497760`/`00498990`/`00498be0` as
+   one "retreat-or-destroy" family per this file's own earlier salvage-map
+   framing). `AttackResult::attackerOutcomeKind` can now be `kRout`/
+   `kRetreat` (previously claimed impossible -- that claim was WRONG, this
+   is the correction); `AttackResult::attackerRetreatHexId` carries the
+   destination. See `combat.h`'s own citation on `attackerOutcomeKind` for
+   the full trail, and `combat_test.cpp`'s "kRangedMutual attacker
+   rout/retreat" test pair (with a verified mutation tooth) for the port
+   proof.
 8. **RESOLVED (Stage 6 Task 15 Batch A F2, 2026-07-12) -- outcome: the
    original IGNORES rear-attack on the return-fire round; the reuse was a
    real divergence, now matched by passing `false`.** Raw-disasm read of all
@@ -3062,6 +3525,48 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
     the new "renders as an aligned ModalTable" case; harness `combat_invariants.h`
     A4 unchanged (still parses the string form).
 
+14. **Attacker-retreat resolver quirk NOT replicated (Stage 7 Task 9 review
+    adjudication, 2026-07-16; low priority, oracle-checkable).** The original
+    resolves the ATTACKER's rout/retreat (ranged-mutual only, item 7) via
+    `FUN_00498990` — its own 6-immediate-neighbor fixed-compass search — and
+    on total local blockage UPGRADES a retreat outcome to critical(2) before
+    delegating to `FUN_00497760`'s broader legal-path check. The port reuses
+    its single `resolveRetreatOrDestroy` for both sides (documented at
+    `combat.h`). Reviewer ruling: survive-or-destroy verdicts converge in the
+    overwhelming majority of cases; the divergence is confined to
+    locally-crowded artillery duels where the INTERMEDIATE classification
+    (and thus which video clip plays, Rout vs Retreat) can differ. Oracle
+    check if ever cheap: crowded-battlefield artillery duel — does the
+    original show Rout where the port shows Retreat?
+
+15. **`0048e740:196-291` — a nested duel/counter-fire block, UNANALYZED,
+    UNPORTED (Wave 5 Task R, 2026-07-23; call-site citation CORRECTED fix
+    round 2, same day — a pre-existing, separate `combat.cpp` comment near
+    `resolveAttack`'s own return-fire call site had mis-cited this SAME
+    block's own `:204` line for `0048e740`'s ORDINARY return-fire round; that
+    citation now correctly points at `:76` instead, see item 1's own dated
+    subsection).** Surfaced while fixing item 1's `weaponRangeFlag` gate:
+    inside the Range>1 wrapper (`0048e740`), guarded by `DAT_004f9ee4 != 0 &&
+    DAT_004f9ee0 == 0` plus a per-defender check that THAT defender's own
+    weapon Range>1, the block issues a SECOND `FUN_004654d0` call
+    (`0048e740:204`) with the Range>1 defender as the firer and `param_4=1`.
+    Reads like an artillery-vs-artillery counter-battery mechanic (a Range>1
+    defender firing back within the same combat resolution, distinct from
+    the ORDINARY return-fire round `0048e740:76` already represents), but
+    this is a SHAPE READ, not a traced one: `DAT_004f9ee4`/`DAT_004f9ee0`/
+    `DAT_00519e38`'s exact roles were not resolved this pass and are NOT
+    guessed at here. **Fix round 2 correction:** this is NOT the only
+    reachable case for the `weaponRangeClass>1 -> *0.1` sub-branch anymore —
+    item 1's corrected gate restores that sub-branch as genuinely reachable
+    via the ORDINARY melee-return-fire path too (a Range>1 defender returning
+    fire against a Range==0 melee attacker, `0048aba0:70`/`0048c510:173`,
+    now ported and tested). What remains true: this port's `firePowerCore`
+    has no THIRD call context and does not model this SPECIFIC nested
+    `:204` sub-mechanic at all (it DOES model `0048e740:76`, the ordinary
+    return call, via the existing `isReturnFire` architecture) — whoever
+    ports the nested duel mechanic must carry the `*0.1` sub-branch (and its
+    own gate) with it separately.
+
 **Commit E's own determinism test (`corpus_battle_test.cpp`) is a
 PORT-INTERNAL replayability anchor -- fixed seed in, stable state out,
 genuinely valuable for catching Tasks 11-15's own regressions -- NOT an
@@ -3075,3 +3580,153 @@ MAGNITUDES themselves are not confirmed against the shipped game. Andy's
 Task 15 live oracle session is where that comparison happens; if the
 numbers move when items 1/2/3/6 get resolved, that is progress, not a
 regression.
+
+## Wave 5 Task M (2026-07-23) — the combat-choice modal: "fish in a barrel"
+## (Arm A) / Specialist target picker (Arm B), and a corrected effect table
+
+Two real, player-facing two-button dialogs, both gated on a live-occupancy==2
+target hex (`state.unitsAt`'s LIVE, corpse-evicted count — Wave 5 Task C),
+both answered through the SAME shared global, `DAT_004f9ee8`. Ported as
+`StackTargetChoice`/`StackChoiceModal` (`rules/combat.h`).
+
+**Arm A — the ranged "fish in a barrel" split** [RE `FUN_00490430:139-144`]:
+gated on the attacker's own weapon Range>=2 (the function's own entry asserts
+`Range>2` — `if (iVar2<2) AssertFail("range>2")` — so this whole call site is
+unreachable below Range 2). String `string_2` entry 23 ("General, should we
+target the enemy battery?\nOr blast 'em all, like fish in a barrel?"),
+buttons via `FUN_00483e50(0x69,3,0x276b,...)`.
+
+**Arm B — the Specialist target picker** [RE `combat_DrlCanWeAttack`
+`00491260:91-98`]: gated on the attacker's own UNITTYPE class==3
+(Specialist). String `string_2` entry 24 ("Which unit shall our
+sharpshooters harass, Sir?"), buttons via `FUN_00483e50(0x68,3,0x276a,...)`.
+Feeds the existing Specialist single-defender collapse (`00495ea0:79-89`,
+this file's "Stage 7 Task 9 Wave 2, owner bug #2" section above) — the
+collapse's OLD default (before this task) read `DAT_004f9ee8`'s raw,
+never-set `.data` rest-state byte (0, RVA 0xf9ee8) as if it were the modal's
+own intended default. It coincidentally matched the SWAP-to-artillery
+branch, but that was an artifact of the port never running the modal's own
+side-effect code, not the real default — see the paragraph below.
+
+**Shared flag semantics, both dialogs.** Both call sites write
+`DAT_004f9ee8 = 1` UNCONDITIONALLY first, then conditionally write it back
+to 0 — Arm A: `if (iVar2 != 0x92b) DAT_004f9ee8 = 0;` (0x92b = the SECOND/
+left-hand button); Arm B: `if (iVar2 == 0x929) DAT_004f9ee8 = 0;` (0x929 =
+the FIRST/right-hand button, shared control id across both dialogs' own
+tables). So a REAL click's baseline is always 1 ("stays 1" = the
+left-hand/default button in both dialogs), never the rest-state 0 the
+un-clicked global happens to hold — `StackTargetChoice::kNone` now
+reproduces that same "stays 1" baseline, not the old rest-state coincidence.
+
+**AI defaults** [RE `FUN_00477660`, the AI message-answer dispatcher]: case
+`0x69` (Arm A) returns `0x92b` — the SAME "stays 1" value, i.e. "Both
+Units". Case `0x68` (Arm B) returns `0x92a` — also "stays 1" for that
+dialog's own flag reading, i.e. "Just Combat" (the collapse's no-swap
+branch, targeting the non-artillery occupant). Both AI defaults are
+therefore the SAME code path a human's un-clicked baseline would take —
+deterministic, no RNG, no modal.
+
+**Button-table corroboration** [RE `FUN_0047d0b0`, the button-table
+dispatcher `FUN_00483e50` calls — cases `0x276a`/`0x276b`]: both tables
+declare their FIRST button at the shared control id `0x929` ("Just
+Artillery" in both dialogs' own string_16 rows, #247/#249) and their SECOND
+button at the dialog-specific id (`0x92a`/`0x92b`, "Just Combat"/"Both
+Units", #250/#248) — exactly the value `FUN_00477660` returns as the AI's
+own default in each case. The oracle screenshot places Arm A's slot-2
+("Both Units") on screen-LEFT; since Arm B's table declares the IDENTICAL
+slot-1/slot-2 pattern, its own slot-2 ("Just Combat") reads as screen-LEFT
+too by the same structural parity — i.e. BOTH dialogs lay out
+[default/AI-answer button] LEFT, ["Just Artillery"] RIGHT. Ported via
+`ConfirmModal`'s own `confirmed()==false` (LEFT) / `confirmed()==true`
+(RIGHT) convention, matching its pre-existing "No LEFT / Yes RIGHT" idiom.
+
+**The corrected Arm A effect table** [RE `FUN_0048e740:112-130`, the
+Range>1 wrapper's own forward per-defender loop]. First implementation pass
+(team-lead's own brief) read the table as: Just Artillery → Range>=2
+defender x1.25 / Range<2 defender x0.25; Both Units → Range>=2 defender
+x0.75 / Range<2 defender **x1.0 (untouched)**. That last cell is WRONG.
+Re-derived this task two independent ways — a goto-trace of the decompiled
+C, AND a raw x86 disassembly (capstone, `gamefiles/WIN95/Cwg2.exe`, VA
+`0x48eae9`-`0x48eb4c`) — both agree:
+
+```
+range>=2 (ebp>1, ebp = defender's own weapon Range):
+  if (numDef==2 && flag==0) fp *= 1.25            ; _DAT_004ea4a0
+  jmp 0x48eb31                                     ; straight to the shared tail below
+range<2 (ebp<=1):
+  if (numDef==2 && flag==0) fp *= 0.25            ; _DAT_004ea478
+  (falls through, no jump, into the SAME 0x48eb31 tail)
+0x48eb31 (the SHARED tail BOTH range arms reach when numDef==2):
+  if (flag != 0) fp *= 0.75                        ; _DAT_004ea4a8 -- UNCONDITIONAL on range
+```
+
+So the real table is:
+
+| choice | Range>=2 defender | Range<2 defender |
+|---|---|---|
+| Just Artillery (`flag==0`) | x1.25 | x0.25 |
+| Both Units (`flag!=0`, AI/no-click default) | x0.75 | **x0.75** |
+
+Both range arms converge on the IDENTICAL `flag!=0 -> x0.75` gate at
+`0x48eb31` — the Range<2 arm reaches it via an unconditional `jmp` (Arm A's
+own `if (numDef==2) { ...; goto LAB_0048eb31; }`), the Range>=2 arm reaches
+it by straight fallthrough (`cmp ebp,1 / jg 0x48eb31` skips the Range<2
+block entirely, landing directly in the tail). There is no code path where
+a Range<2 defender's fp escapes this gate while `flag!=0` — the x1.0
+reading has no basis in the actual jump targets. Constants raw-PE-verified
+(file offsets, `_DAT_004ea478`=0.25 @ 0xe8e78, `_DAT_004ea4a0`=1.25 @
+0xe8ea0, `_DAT_004ea4a8`=0.75 @ 0xe8ea8) — all three MATCH the original
+brief's own citations; only the CONTROL-FLOW reading of which cell the
+0.75 gate covers was wrong. Ported in `firePowerCore` (`combat.cpp`), see
+that function's own inline citation for the exact port-side gate; tested
+in `combat_test.cpp`'s "Arm A stack-target-choice split" case (hand-computed
+exact values, mutation teeth on both the 1.25/0.25 swap and a Both-Units-
+vs-Just-Artillery inversion).
+
+## Wave 6 Task A (2026-07-25) — the choice modal must not fire ahead of
+## eligibility; Arm A is decomp-faithful, Arm B is a DELIBERATE divergence
+
+Owner repro: a LIMBERED artillery piece attacking a live 2-stack got the
+Arm A "fish in a barrel" modal, and only THEN, after the human answered, was
+the attack rejected by the unlimber gate (Wave 5 Task U) — a doomed attack
+still showed the choice. Port bug: `resolveOrDeferStackChoice`
+(`battle_screen_input.cpp`) called `stackChoiceRequired` with no eligibility
+check at all. Fixed via `BattleScreenInput::attackWouldExecute`: probes
+`canAttackHex`/`prepareAttackFormation`/`checkAttackMpCost` — the exact three
+calls `resolveAttack` itself makes, in the exact same order — on a throwaway
+copy of the battle state, and only offers the modal when all three pass.
+
+**Arm A (`FUN_00490430`) — decomp-faithful.** The function's own gate order
+is busy/unlimber/MP/range/supply (`:47-63`) → an early `return` on any
+failure (`:131-134`, `iVar1` set, no dialog) → the modal trigger only at
+`:139-144`. The ORIGINAL never shows Arm A's picker for a doomed Range>=2
+attack either — `attackWouldExecute`'s probe just makes the port match that.
+
+**Arm B (`combat_DrlCanWeAttack`, `00491260`) — DELIBERATE divergence,
+corrected after a spec-review catch on this task.** A direct decomp read of
+`00491260:78-98` (reviewer, this task) shows the Specialist modal trigger at
+`:91-98` fires UNCONDITIONALLY on `class==3 && occupancy==2` — only the
+"busy" and "no move-path" early rejections run before it. An MP-shortfall or
+move-up-reachability failure sets the function's own `iVar1` result but does
+NOT skip the modal: the picker still shows, and the attack rejects
+AFTERWARD, once the human has already answered. So the ORIGINAL genuinely
+does show a doomed Specialist picker in the MP-short/move-blocked cases —
+this port's `attackWouldExecute` probe is *more restrictive* there, not
+decomp-symmetric with Arm A.
+
+**Coordinator ruling (owner-principle, binding):** keep the uniform
+suppression for BOTH arms anyway. The owner's own stated principle behind
+this task ("clearly I shouldn't [see the modal] since no attack is
+possible") covers Arm B exactly as much as Arm A, even though Arm B's own
+source function doesn't structurally enforce it. This is a documented,
+deliberate port-side simplification/improvement, not a fidelity claim about
+`00491260`'s own control flow — flagged here so a future RE pass doesn't
+"fix" `attackWouldExecute` back into decomp-symmetry with `00491260` and
+reintroduce the doomed-picker UX the owner explicitly rejected.
+
+Regression test: `battle_screen_test.cpp`'s Wave 6 Task A section, "a
+class-3 Specialist attacker on a live 2-stack whose attack fails on MP
+(not busy/no-path) does NOT open the Specialist picker either -- deliberate
+port divergence from 00491260:78-98's own unconditional trigger" — mutation:
+removing `attackWouldExecute`'s gate from `resolveOrDeferStackChoice`
+reopens the modal, failing the test.

@@ -41,6 +41,16 @@ struct UnitRecord {
     // battle_hud.cpp's displayedStrength() multiplies f(u7)*f(u8)*men.
     int u7 = 0;                    // field 7
     int u8 = 0;                    // field 8
+    // field 18: initial formation, 0 = march/dismounted, 1 = line/mounted
+    // (direction per rules/battle_state.h's own BattleUnit::formation
+    // citation). Pinned Stage 7 Task 2: corpus-diff of this column against
+    // re/extracted/dyntrace-2026-07-11/roster.bin's pristine BULL1 turn-1
+    // +0xb0 vector matches 43/43 exact; independently confirmed by the
+    // loader itself (00405ff0's field-18 case writes piVar6[8], i.e.
+    // record_base+0x90 + 8*4 = +0xb0 -- the same offset the dyntrace dump
+    // reads). udt.md's own field-18 row previously recorded only the value
+    // domain ({0,1}, unidentified) -- this is the semantic pin.
+    int formation = 0;             // field 18
     int side = 0;                  // field 19: 0 = Confederate, 1 = Union
     int men = 0;                   // field 20 ("Men" per Read_Arm.wri)
     int origMen = 0;               // field 21 ("Orig Men")
@@ -103,10 +113,22 @@ struct OrgRecord {
     // top org (id 1000, "Potomac Army") has field12==0; its Union
     // counterpart (id 2000, "Army of NE VA") has field12==1.
     int side = 0;
-    // field 15: this node's corps-level ancestor org id, self-inclusive at
-    // the node's own echelon if it IS the corps (org.md's corpsOrgId, raw
-    // @+0x90) -- e.g. BULL1.ORG id 1000 "Potomac Army" has corpsOrgId==1000.
+    // fields 15/16/17: the node's own command-chain ancestor ids, self-
+    // inclusive at the node's own echelon (org.md's corpsOrgId/
+    // divisionOrgId/brigadeOrgId, raw @+0x90/+0x98/+0xa0 -- SAME loader,
+    // `00408b70`) -- e.g. BULL1.ORG id 1000 "Potomac Army" has
+    // corpsOrgId==1000; org.md's own worked example (2FRED1.ORG "13th GA
+    // Reg", id 10077): f15->"2nd Corps", f16->"Early's Division",
+    // f17->"Gordon's Bde"; "Gordon's Bde" (id 10076) itself has f17==10076
+    // (self-inclusive at brigade level). `99999` = "no such ancestor" for
+    // divisionOrgId/brigadeOrgId (org.md: e.g. a corps-level node has no
+    // division ancestor) -- corpusre-join 2026-07-06 (org.md field rows):
+    // corpsOrgId 234,923/234,923 (100%), divisionOrgId 230,189/230,189
+    // non-sentinel (100%), brigadeOrgId 219,090/219,173 non-sentinel
+    // (99.96%, 83 corpus-wide exceptions -- the residue, not the rule).
     int corpsOrgId = 0;
+    int divisionOrgId = 0;
+    int brigadeOrgId = 0;
     // field 20: echelon level, 0=Corps/1=Division/2=Brigade/3=Regiment
     // (org.md's orgLevel, raw @+0xd4, BRIGADE==2 proven by assert).
     int orgLevel = 0;

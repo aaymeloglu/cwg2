@@ -9,6 +9,7 @@
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
 #include "rules/movement.h"
+#include "rules/presentation.h"
 #include "rules/rng.h"
 
 namespace cwg2 {
@@ -30,24 +31,56 @@ namespace cwg2 {
 // (combat.md's own per-step subsection headers), composed by resolveAttack.
 
 // Opposite-direction lookup for `hexNeighbors`' own fixed 6-slot ordering
-// (movement.h) -- NOT a claim about the original's own numeric direction
-// encoding (irrelevant externally; only "opposite" and "the other five" are
-// behaviorally load-bearing, both preserved by this port's own consistent
-// indexing). `hexNeighbors` always returns {N, S, NE-ish, SE-ish, NW-ish,
-// SW-ish} regardless of column parity, so the geometric opposite pairing
-// (N<->S, NE<->SW, SE<->NW) is column-parity-independent.
+// (movement.h) -- NOW INDEX-FAITHFUL to the ORIGINAL's own direction
+// numbering (Stage 7 Task 9 hex-parity reconciliation, spec-review fix
+// round; movement.h's own citation has the full byte trail). `hexNeighbors`
+// returns each direction 0-5 in the SAME order `FUN_004747e0`'s own
+// `local_48` table does; `kOppositeDir` (combat.cpp) is the clean rotation
+// `(d+3)%6`, own-verified programmatically for both column parities.
 int hexDirection(int fromCol, int fromRow, int toCol, int toRow);  // -1 if not adjacent
 int oppositeHexDirection(int direction);
 
+// Hex-distance on the staggered col*100+row grid (combat.cpp's own citation:
+// the SAME axial-ish delta canAttackHex's range check and the AI planner's
+// countEnemiesWithinRange/bestAdjacentAttackHex helpers all need).
+int hexDistance(int fromHexId, int toHexId);
+
 // The position-dependent half of canAttackHex's own reach test: whether an
 // attacker whose WEAPON.TXT "Range" value is `weaponRange`, standing on
-// `fromHexId`, has `targetHexId` within weapon reach -- melee (Range<=0)
-// requires exact adjacency (rules::hexDirection >= 0), ranged requires
-// hex-distance <= Range+1 (the SAME forward-gate bound canAttackHex uses).
-// Extracted (Stage 6 playtest pass 4) so the move-and-attack shading overlay
-// can test reach from HYPOTHETICAL move-destination hexes -- canAttackHex
-// itself can't be called for a hypothetical position (it reads the attacker's
-// live hexId) -- without duplicating the distance/adjacency rule.
+// `fromHexId`, has `targetHexId` within weapon reach.
+//
+// FIX (Stage 7 Task 9 Wave 2 item C, owner bugs #3/#4/#6, combat.md T15
+// backlog item 1's "canAttackHex hex-dist simplification"): re-derived from
+// TWO click-time legality functions, not one -- `combat_DrlCanWeAttack`
+// (00491260) and `FUN_00490430`, both raw-PE/decomp-read this pass:
+//
+// - Range<=1 (melee AND "medium"/short, e.g. a Specialist's Sharpshooter
+//   weapon -- WEAPON.TXT corpus-verified EVERY id-1003 weapon row carries
+//   Range=1) dispatches through `combat_DrlCanWeAttack` (00416c10's `else`
+//   branch, gated `weaponRangeClass<=1`; 00491260's own assert --
+//   `if(1<rangeClass) AssertFail("range<1")` -- proves this). That function
+//   computes a REAL `state_ComputeMovePath` walk whose last hex is the
+//   target and whose PENULTIMATE hex (`DAT_004f9ed4`, 00491260:47) is the
+//   "attack from" hex the unit moves to -- i.e. even a Range==1 unit must
+//   end up EXACTLY ADJACENT to fire, not 2 hexes out. Range==1 is "fires
+//   without closing to hand-to-hand", not a standoff distance. The prior
+//   `weaponRange+1` bound wrongly let a Specialist attack from 2 hexes away
+//   (owner #3) and, since the port's Euclidean bound has no path-blocking
+//   check, "through" an inaccessible intervening hex (owner #4) -- exact
+//   adjacency reuses the move-and-attack orchestration's own moveRange_
+//   (already path/terrain-aware), closing both.
+// - Range>1 (true long-range/artillery) dispatches through `FUN_00490430`
+//   instead (00416c10's own `if(1<rangeClass)` branch) -- a SEPARATE
+//   function with NO `state_ComputeMovePath` call at all: it reads the
+//   attacker's CURRENT hex only (no move-up) and gates legality on
+//   `if (weaponRangeClass < hexDistance) reject` (00490430:58) -- i.e. legal
+//   iff `distance <= Range`, no "+1" slack. This IS the actual cap on
+//   artillery range (owner #6) -- the port's own inflated "infinite range"
+//   symptom came from a DIFFERENT bug (move-and-attack wrongly generalized
+//   to long-range units in the shell layer, battle_screen_input.cpp; see
+//   that file's own citation), not from this bound being absent, but the
+//   prior `+1` slack here was still an unpinned generosity now corrected to
+//   the exact pinned cap.
 bool withinWeaponReach(int fromHexId, int targetHexId, int weaponRange);
 
 // Small shared readers, promoted out of this file's own anonymous namespace
@@ -61,6 +94,12 @@ bool withinWeaponReach(int fromHexId, int targetHexId, int weaponRange);
 // from-zero (combat.md: "matches std::lround" -- also `combat_DrlRoundToInt`/
 // `FUN_00475250`'s own confirmed behavior, combat.md's "Dyntrace" cross-check).
 int unitClassOf(const BattleUnit& u, const SpreadTable& unitTypes);
+// unitStackOf (UNITTYPE.TXT "Stack" column) moved to movement.h (Stage 7
+// Wave 5 Task S) -- movement.cpp's own stack-pair admission gate needs it
+// too, and this file already includes movement.h (`cwg2_rules`'s own
+// layering has combat.h depend on movement.h, not the reverse), so movement
+// is the only cycle-free shared home. Still reachable from here via that
+// include; resolveAttack's own defender-slot-ordering use is unchanged.
 int weaponIntCol(const BattleUnit& u, const SpreadTable& weapons, const char* header, int fallback);
 int roundHalfAway(double x);
 
@@ -72,16 +111,52 @@ int roundHalfAway(double x);
 // call 00466190 directly).
 double fireEstimateBaseTerm(const BattleUnit& u);
 
-// FUN_00466350's weapon-power term, THIS PORT'S OWN SIMPLIFICATION (shared,
-// not duplicated, by firePowerCore's term3 and fire_estimate.cpp): reads the
-// weapon's own "Power" column * 0.01 regardless of branch. The real function
-// branches on short/long range and a live target/distance to pick between
-// this flat reading and a per-distance-band accuracy lookup (WEAPON.TXT's
-// own unexplored +0x9c 16-column array) -- that array stays unported (one
-// open item, cited once here rather than at every call site), so every
-// branch this port takes collapses to the SAME flat reading firePowerCore
-// already established.
+// FUN_00466350's weapon-power term, param_3==0 branch, flat sub-case ONLY
+// (Range<=1): the weapon's own "Power" column * 0.01. fire_estimate.cpp's
+// own two wrappers (fireEstimateForOwnUnit/ForEnemyUnit) have no live
+// target/distance concept at all (fire_estimate.h's own citation --
+// `fireEstimateForOwnUnit` doesn't even take a target parameter), so THEIR
+// call keeps this flat reading regardless of the queried unit's own weapon
+// Range -- a documented, bounded simplification specific to that no-target
+// call site, not a claim that FUN_00466350 itself is flat for Range>1
+// (Wave 6 Task B closed that claim for firePowerCore's own term3, see
+// `rangedWeaponPowerTerm` below and combat.md's own backlog item 1
+// resolution note).
 double weaponPowerTerm(const BattleUnit& u, const SpreadTable& weapons);
+
+// FUN_00466350's weapon-power term, param_3==0 branch, FULL port (Wave 6
+// Task B [RE FUN_00466350 raw disasm 0x466350-0x466490, decomp/
+// 00466350_FUN_00466350.c] -- firePowerCore's own term3, forward round
+// only; the return-fire round's `param_3==1` branch is the separate,
+// unconditionally-flat "HandtoHand" reading firePowerCore already has
+// inline, see its own citation there):
+//   Range<=1 (melee AND "medium"/short) -> Power column * 0.01 (SAME
+//     reading as the flat `weaponPowerTerm` above -- both branches of the
+//     real function converge here at Range<=1, so no distance is needed).
+//   Range>1 (true long-range/artillery), `distance` <= Range -> the
+//     WEAPON.TXT "0".."15" per-distance column (named `std::to_string
+//     (distance)`, RAW column value, distance is NOT distance-1 -- own
+//     objdump read of FUN_00466350:26-27, the row-relative `+0x9c +
+//     distance*4` offset the decompiler renders as a flattened weaponIdx*
+//     0x37+distance multiply-add; corpus-verified against WEAPON.TXT's own
+//     real "0".."15" headers and three real weapon rows' worth of values,
+//     e.g. Napoleon SB id 303 Range 8 col "3"==12). UNSCALED -- no `*0.01`
+//     anywhere in this branch, unlike the Range<=1 case above.
+//   Range>1, `distance` > Range -> the Power column RAW/UNSCALED (the
+//     SAME no-`*0.01` reading, just the flat column instead of an indexed
+//     one) -- own disasm-verified reachable code in FUN_00466350 itself,
+//     but LIKELY UNREACHABLE via any live call this port makes: every real
+//     attack already passed `canAttackHex`/`withinWeaponReach`'s own
+//     `distance <= Range` legality gate before firePowerCore ever runs, so
+//     no live `distance` this function receives should ever exceed the
+//     firing unit's own Range. Implemented faithfully (not asserted away)
+//     because FUN_00466350 itself has no such precondition -- a future
+//     caller without that gate would still get the right number.
+//   `distance` is unused entirely at Range<=1 (the flat branch reads it
+//   never touches the caller-supplied value) -- callers may pass any
+//   placeholder (0, an unresolved hexDistance, etc.) for a melee/short
+//   attacker without consequence.
+double rangedWeaponPowerTerm(const BattleUnit& attacker, const SpreadTable& weapons, int distance);
 
 // The mounted/long-range strength scale-ups, shared (Stage 6 Task 11
 // quality-review fold-in -- combat.cpp's firePowerCore and
@@ -101,17 +176,153 @@ int applyMountedLongRangeScale(int strength, int weaponRange, int unitClass, int
 // side (never a friendly hex); adjacency/range per the attacker's own
 // WEAPON.TXT "Range" column (findColumn/cellIntAt -- the SAME named column
 // combat.md's dispatch-key section cites by raw offset, `g_WeaponTable
-// [+0x8c]`; melee (Range==0) requires exact adjacency (rules::hexDirection
-// resolves, -1 otherwise), any Range>0 uses a hex-distance bound scaled by
-// the range value -- see combat.cpp's own citation, a documented
+// [+0x8c]`) via withinWeaponReach -- Range<=1 (melee AND "medium"/short)
+// requires exact adjacency (rules::hexDirection resolves, -1 otherwise),
+// Range>1 (true long-range/artillery) requires hex-distance <= Range -- see
+// withinWeaponReach's own citation (Stage 7 Task 9 Wave 2 fix), a documented
 // simplification of `combat_DrlCanWeAttack`'s own `state_ComputeMovePath`-
-// based reachability probe, not a literal port of it).
+// based reachability probe, not a literal port of it.
 // NOT individually reproduced (bounded, combat_DrlCanWeAttack's own body):
 // the function's finer rejection codes (2/3/6/-1, retreat-hex/path-length
 // edge cases) -- this port collapses every non-supply/non-fired/non-range
 // failure to one generic "out of range" reason string.
 OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHexId,
                          const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap& map);
+
+// Attack MP cost gate (Wave 5 Task T [RE FUN_00491760/FUN_00490430]): the
+// original charges a per-attack MP requirement off TERRFX.TXT's "Attack"
+// column BEFORE letting an attack (melee OR ranged) through, completely
+// unported before this task. `terrainEffectSum` resolves `TerrFxRow::attack`
+// for the ATTACKER's class/CURRENT formation against the TARGET hex (own
+// read of state_BuildTerrainEffects's args at both call sites -- the target
+// hex's terrain, never the attacker's own launch hex, which is Form's job
+// via applyFormationToggle/prepareAttackFormation instead). Call AFTER
+// prepareAttackFormation: for a melee attacker that reforms, formation is
+// already forced to 1 by then (matching FUN_00491760's own transient
+// force-to-1 before its own identical read, so this needs no formation
+// override of its own); ranged/cavalry/already-deployed attackers
+// (prepareAttackFormation's own exemptions) read whatever formation they're
+// actually in, matching FUN_00490430's own unmodified-formation read.
+// Unresolved terrain (`!TerrainEffectSum::resolved`) does NOT refuse --
+// unlike moveCost/applyFormationToggle/applyDigIn/applyRest's own "never
+// invent a value, so refuse" precedent, this gate degrades to ALLOWING the
+// attack: the real TERRFX.TXT corpus always resolves for every unit
+// class/terrain/formation triple a live unit can actually occupy (state_
+// BuildTerrainEffects itself asserts on a miss, 00414c40's own util_
+// AssertFail calls -- an unresolved triple in the port only ever means an
+// INCOMPLETE synthetic test fixture, never a real in-game gap), and
+// refusing here would silently soft-lock an otherwise-legal attack
+// (already gated by canAttackHex's own adjacency/supply/fired checks) on a
+// missing DATA row rather than a real MP shortfall. This is FUN_00491760's own
+// combined eligibility gate for its FINAL "Attack" term (local_10=1 return,
+// the "Sir, there is no chance of attacking..." modal) -- not a real
+// deduction: a successful attack already zeroes the unit's mp afterward
+// (Stage 7 Task 3's own pin), so nothing is charged here on success.
+OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int targetHexId,
+                              const SpreadTable& unitTypes, const ScenarioMap& map,
+                              const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                              const TransFxTable& transFx);
+
+// Pure half of checkAttackMpCost (Wave 6 Task C, attack-eligibility
+// centralization): the SAME "Attack" terrainEffectSum resolution
+// checkAttackMpCost itself gates on above (read at `targetHexId`, the
+// attacker's formation/class -- see checkAttackMpCost's own citation on why
+// the terrain read targets the DEFENDER's hex, never the attacker's launch
+// hex), keyed off HYPOTHETICAL fields (formation/mpRemaining/unitTypeIdx)
+// rather than a live state.units[idx] -- lets a caller preview "would the
+// Attack-MP gate pass for an attacker in THIS formation, with THIS much MP
+// left" without a live unit whose mp/formation have already been mutated by
+// a real reform (attackEligibilityFrom below is why this exists).
+// checkAttackMpCost is now a thin wrapper: reads the attacker's LIVE
+// (already-reformed, if prepareAttackFormation just ran) state and forwards
+// here -- byte-identical behavior.
+struct AttackMpPreview {
+    bool ok = true;
+    std::string reason;
+};
+AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int mpRemaining, int unitTypeIdx,
+                                           const SpreadTable& unitTypes, const ScenarioMap& map,
+                                           const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                           const TransFxTable& transFx);
+
+// Wave 6 Task C -- the ONE eligibility predicate the map's attackable
+// shading (battle_screen_input.cpp's recomputeMoveRange) and the click lane
+// (attackWouldExecute, and transitively resolveAttack's own preamble) now
+// BOTH compose through. Owner-screenshot bug this closes: recomputeMoveRange
+// previously shaded an enemy attackable off REACH alone (withinWeaponReach
+// over the unit's own move-flood), while the click lane's real preamble
+// (canAttackHex + prepareAttackFormation + checkAttackMpCost, resolveAttack's
+// own three-call sequence) ALSO gates on the reform-to-line MP cost, the
+// terrain Attack-MP cost, and the unlimber gate -- an enemy could render
+// UNSHADED (reach-only said "attackable") and then have the click REJECT it
+// (the full three-gate preamble disagreed once MP ran low). Reproduces
+// canAttackHex's own whole-set gates (side/fired/supply/enemy-occupied-
+// target) and unlimber check VERBATIM -- not a second copy that could drift,
+// this IS the only copy left; canAttackHex itself still exists for
+// resolveAttack's own live/mutating call, unchanged, but shares no logic
+// with this beyond calling the same withinWeaponReach. Then withinWeaponReach
+// FROM `fromHexId` (not necessarily the attacker's live hexId -- a
+// hypothetical move-flood destination), then composes
+// computeAttackFormationPreview (orders.h)/computeAttackMpCostPreview (above)
+// in the EXACT order resolveAttack's own preamble runs
+// prepareAttackFormation/checkAttackMpCost (so a melee reformer's post-reform
+// formation and post-reform MP feed the Attack-cost read, same as the live
+// path). `mpRemainingAtFrom` is the caller's own responsibility -- the
+// move-flood's own per-hex cumulative cost for a hypothetical firing
+// position, or simply the attacker's live `mp` for a current-hex query
+// (attackWouldExecute's own use) -- this function performs no movement math
+// of its own. Read-only: takes `state` by const&, mutates nothing, so a
+// caller (attackWouldExecute) no longer needs a throwaway BattleState copy
+// to probe it safely.
+OrderResult attackEligibilityFrom(const BattleState& state, int attackerIdx, int fromHexId, int mpRemainingAtFrom,
+                                  int targetHexId, const SpreadTable& unitTypes, const SpreadTable& weapons,
+                                  const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                  const TransFxTable& transFx);
+
+// Wave 5 Task M -- the combat-choice modal. Both real-game dialogs this
+// enum answers (Arm A "fish in a barrel" / Arm B the Specialist target
+// picker, stackChoiceRequired's own citation below) share ONE underlying
+// global in the original, `DAT_004f9ee8` -- default 1 (own raw-PE-verified
+// rest state before the modal's own setup runs is 0, but combat_DrlCanWeAttack
+// 00491260:93-94/FUN_00490430:141 both write 1 FIRST, unconditionally, before
+// their own conditional write-back-to-0; a real click always sees that
+// unconditional 1 as its baseline), flipped to 0 ONLY by the FIRST/right-hand
+// button of either dialog's two-button table (FUN_0047d0b0's own case
+// 0x276a/0x276b bodies: both declare their first button at the SHARED
+// control id 0x929, string_16 #247/#249 "Just Artillery" in both dialogs) --
+// the SECOND/left-hand button (string_16 #248 "Both Units" for Arm A, #250
+// "Just Combat" for Arm B) is what FUN_00477660's own AI-message handler
+// returns for both topics (case 0x69->0x92b, case 0x68->0x92a), i.e. the
+// AI's answer is ALWAYS the flag-stays-1 button in both dialogs. kNone
+// (unresolved) collapses to the SAME "stays 1" reading a real modal's own
+// unclicked rest state produces -- see resolveAttack's own per-arm citations
+// for exactly where each value is consumed.
+enum class StackTargetChoice { kNone, kBothUnits, kJustArtillery, kJustCombat };
+
+// Which of the two combat-choice dialogs (if either) a HUMAN attacker must
+// answer before resolveAttack can run -- the query a UI calls BEFORE
+// resolving, so it can open the right modal (or none) first. Mirrors the two
+// real trigger gates exactly, both read off `state.unitsAt`'s LIVE (corpse-
+// evicted, Wave 5 Task C) occupancy of `targetHexId`, never a raw hex-slot
+// count:
+// - kFishInBarrel: attacker weapon Range>=2 AND live occupancy==2
+//   [RE FUN_00490430:139-144 -- `if (g_MapHexGrid[...].unitOccupancy==2)
+//   {FUN_00483e50(0x69,3,0x276b,...); ...}`, reached only after the
+//   function's own earlier `if (iVar2<2) AssertFail("range>2")`, i.e. this
+//   whole call site is unreachable below Range 2 -- Range>=2 is the real
+//   gate, matching this port's own withinWeaponReach Range<=1-vs->1 split].
+// - kSpecialistTarget: attacker UNITTYPE class==3 (Specialist) AND live
+//   occupancy==2 [RE combat_DrlCanWeAttack 00491260:91-92 -- `if (class==3
+//   && occupancy==2) {FUN_00483e50(0x68,3,0x276a,...); ...}`].
+// The two are mutually exclusive in real play (a Specialist's own weapon is
+// always Range 1, WEAPON.TXT corpus-verified every id-1003 row -- see
+// withinWeaponReach's own citation), so this checks class first purely
+// defensively; kNone when neither trigger fires (single defender, a
+// non-Specialist melee/short attacker, etc.) -- the caller resolves
+// normally, no modal.
+enum class StackChoiceModal { kNone, kFishInBarrel, kSpecialistTarget };
+StackChoiceModal stackChoiceRequired(const BattleState& state, int attackerIdx, int targetHexId,
+                                     const SpreadTable& unitTypes, const SpreadTable& weapons);
 
 // combat_DrlCheckRearAttack (00463840, combat.md "Task 10 dig" section):
 // mutates `state.units[...].attackedFromDir` for the target hex's own
@@ -128,25 +339,54 @@ bool checkRearAttack(BattleState& state, int attackerIdx, int targetHexId, const
 // combat_DrlAttackFirePowerTotal (`FUN_004654d0`, combat.md's own addition
 // pinning it at Task 10's own request -- every CONSTANT is now raw-PE-
 // byte-verified, and "Power"/"Range"/"Indirect?" are corpus-pinned real
-// WEAPON.TXT columns, team-lead's Commit B guardrails 2/3). What stays
-// OPEN (combat.md's "Task 15 fidelity backlog" item 1, NOT resolved): the
-// function's own `weaponRangeFlag`/`elevGate`/`coverGate` GATE CONDITIONS
-// -- this port evaluates every one of them unconditionally, which is an
-// explicit, flagged GUESS in the "assume on" direction, not a confirmed
-// reading (the opposite guess, "assume off," was the earlier, equally-
-// unconfirmed mistake). `rearAttack` gates the cover sub-term's own
+// WEAPON.TXT columns, team-lead's Commit B guardrails 2/3). `elevGate` (the
+// RNG-noise term's own gate) is CONFIRMED always-1 -- raw disasm at all 8
+// real call sites across the four `do_the_combat` wrappers, Stage 7 Task 9
+// Wave 2's own audit, no exceptions -- so "always consumed" below is a
+// CONFIRMED reading, not a guess (closes that half of combat.md's "Task 15
+// fidelity backlog" item 1). `weaponRangeFlag`/`coverGate` threading stays
+// OPEN (this port evaluates their gated blocks unconditionally) but is
+// confirmed a non-factor for the casualty-magnitude complaint Wave 2's fix
+// round resolved (checked directly against the real Radford/Boone
+// reconciliation). `rearAttack` gates the cover sub-term's own
 // Prepared/Natural selection (the SAME flag `combat_DrlCheckRearAttack`
 // produces, reused here per the pinned call-graph -- NOT `attackSeverity`'s
 // own separate param_5/param_6 gate, a documented THIRD cover condition).
-// `rng` supplies the conditional noise sub-term (rng_RandCrt-equivalent per
-// this port's own Rng seam -- the live combat path's only OTHER RNG
-// consumer besides leader-death, both on the CRT stream per combat.md's
-// own finding, not rng_RandGame) -- ALWAYS consumed now (team-lead's own
-// correction: the severity/casualty chain is not RNG-free).
+// `rng` supplies the noise sub-term -- `attackFirePowerTotal`'s own citation
+// has the full derivation; THE decompiler mangled this term's shape
+// entirely (rendered a remainder+FADD+FMUL x87 sequence as a plain integer
+// divide), the actual root cause of the owner's "casualties seem whacked"
+// report (Stage 7 Task 9 Wave 2 fix round, item #8) -- always consumed,
+// same confirmed-always-1 elevGate as above.
+//
+// `isReturnFire` (Stage 7 Task 9 Wave 2, Item A): the original does NOT use
+// the SAME firepower function for both rounds of an attack -- the forward
+// round calls `combat_DrlAttackFirePowerTotal` (FUN_004654d0), the
+// return-fire round calls a DIFFERENT, structurally-similar function
+// (FUN_00465830, raw-disasm-verified this pass at both its own real call
+// sites, 0x48b94a and 0x48bbe4) with THREE confirmed divergences: no
+// long-range/9 strength discount, the weapon-power term reads "HandtoHand"
+// instead of "Power" (a defender fighting back uses its close-combat rating,
+// not its firing power), and an out-of-supply shooter is scaled by 1/6
+// rather than hard-zeroed. `false` (the default) reproduces FUN_004654d0
+// (forward round); `true` reproduces FUN_00465830 (return-fire round) --
+// see firePowerCore's own per-divergence citations in combat.cpp.
+//
+// `twoDefenderStack`/`stackChoice` (Wave 5 Task M, Arm A "fish in a
+// barrel"): both default to the no-op reading (false/kNone) so every
+// pre-existing call site (melee, single-defender, return-fire) is
+// unaffected. resolveAttack's own kRangedMutual FORWARD per-defender loop is
+// the ONLY call site that ever passes `twoDefenderStack=true` -- the pinned
+// mechanic [RE FUN_0048e740:112-130] lives entirely inside that wrapper's
+// own forward loop, never its return-fire round (no `DAT_004f9ee8` read
+// anywhere in 0048e740's own return-fire block, lines 196-291). See
+// firePowerCore's own citation for the exact multiplier table and the raw
+// disasm this task re-derived it from.
 int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defenderIdx,
                          const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
                          const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
-                         bool rearAttack, Rng& rng);
+                         bool rearAttack, Rng& rng, bool isReturnFire = false, bool twoDefenderStack = false,
+                         StackTargetChoice stackChoice = StackTargetChoice::kNone);
 
 // Deterministic core of attackFirePowerTotal, with the SAME multiplication
 // chain minus the `rngTerm` sub-term (added Task 10 polish round -- team-
@@ -300,6 +540,21 @@ MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentId
 // order, skipping the direction facing `awayFromHex`, a reasonable
 // deterministic default per that same citation. nullopt = no legal hex
 // found within budget (trapped).
+//
+// KNOWN DISCREPANCY, NOT FIXED THIS TASK (Stage 7 Wave 5 Task S, own brief:
+// "do NOT change retreat behavior in this task"): a fresh raw-disassembly
+// read of `FUN_0048a490` (re/export/decomp/0048a490_FUN_0048a490.c) this
+// pass shows the ORIGINAL calling `FUN_004dca30` (movement.h's own
+// stack-pair gate) on EVERY candidate hex, including occupied ones, and
+// returning that hex IMMEDIATELY the moment the gate passes -- i.e. the
+// original CAN retreat a unit directly onto a Stack-COMPATIBLE friendly hex
+// (e.g. infantry retreating onto a hex already holding artillery), not only
+// an empty one; the occupancy==1-same-side check further down in
+// `FUN_0048a490`'s body only fires as a FALLBACK when the gate already
+// refused, queuing that hex as a deeper-ring search root instead. This
+// port's `findRetreatHex` below is empty-hex-only (`occ.empty() &&
+// passable`) -- stricter than the original in exactly this one case. Left
+// as a candidate follow-up per this task's own brief, not implemented here.
 std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awayFromHex,
                                   const SpreadTable& unitTypes, const ScenarioMap& map,
                                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
@@ -327,11 +582,50 @@ std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awa
 struct RetreatResolution {
     bool retreated = false;
     bool destroyed = false;
+    // The hex the unit actually moved to, whenever `retreated` is true (a
+    // legal hex existed, whether the underlying MoraleOutcome was kRetreat
+    // OR kRout-with-a-legal-hex -- resolveRetreatOrDestroy moves the unit
+    // either way, this file's own citation on the kRout branch). -1 when
+    // `retreated` is false (trapped/destroyed, or the unit stood fast).
+    // Stage 7 Task 9: the video-clip presentation layer needs this hex's own
+    // terrain for the Retreat clip (av.md: "0048be0's retreat clip uses...
+    // the freshly-computed retreat hex", as opposed to Rout/Surrender/
+    // Destroy, which use the unit's STATIC pre-combat hex instead).
+    int destinationHexId = -1;
 };
 RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int attackFromHex,
                                           MoraleOutcome outcome, const SpreadTable& unitTypes,
                                           const ScenarioMap& map, const TileInfoTable& tileInfo,
                                           const TerrFxTable& terrFx, const TransFxTable& transFx);
+
+// The full routCheck -> retreatCheck -> resolveRetreatOrDestroy -> outcome-
+// kind orchestration, shared by resolveAttack's defender-side per-defender
+// loop and its attacker-side kRangedMutual mirror (Stage 7 Quality fold
+// ledger item 1 -- the two call sites were a near-verbatim ~15-line dup).
+// `unitIdx` is the unit whose morale is being checked, `opponentIdx` the
+// unit it's checking morale AGAINST (routCheck/retreatCheck's own
+// `opponentIdx` param), `awayFromHex` the hex a legal retreat flees (the
+// opponent's own hex at the moment of the check -- resolveRetreatOrDestroy's
+// own `attackFromHex` param). kRetreat/kRout mirror the tri-state
+// MoraleOutcome the checks return; a legal-hex kRout still MOVES the unit
+// (resolveRetreatOrDestroy's own reading) but is a DIFFERENT VIDEO.TXT
+// action than kRetreat (av.md: action 3 Rout vs action 2 Retreat) -- kept
+// distinct via the tri-state `outcome` this function computes internally.
+// Safe to call unconditionally (never needs an `outcome != kStandFast`
+// guard at the call site): resolveRetreatOrDestroy's own kStandFast branch
+// is a no-op return, so kind stays kNone and retreatHexId stays -1.
+struct MoraleOutcomeResult {
+    CombatOutcomeKind kind = CombatOutcomeKind::kNone;
+    int retreatHexId = -1;
+    // The raw RetreatResolution, exposed so callers that also track the
+    // coarser retreated/destroyed booleans (AttackResult::defenderRetreated/
+    // defenderDestroyed) don't need a second resolveRetreatOrDestroy call.
+    RetreatResolution retreat;
+};
+MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int opponentIdx, int awayFromHex,
+                                         const SpreadTable& unitTypes, const SpreadTable& weapons,
+                                         const TerrFxTable& terrFx, const TransFxTable& transFx,
+                                         const TileInfoTable& tileInfo, const ScenarioMap& map);
 
 // Top-level: resolves ONE full attack order against every occupant of
 // `targetHexId` (combat.md's "Live per-attack call sequence", steps 1-6).
@@ -360,6 +654,11 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
 struct AttackResult {
     bool ok = false;
     std::string reason;
+    // Echo of canAttackHex's own OrderResult::beepOnly (Wave 5 Task U) --
+    // only meaningful when `ok==false`; see that field's own citation for
+    // the modal-vs-beep trail. Defaults false (unchanged for every
+    // pre-existing rejection reason).
+    bool beepOnly = false;
     bool rearAttack = false;
     // "Firepower" row (two-column modal): each side's OWN fire-estimate
     // (fireEstimateForOwnUnit) delta across the attack -- snapshotted before
@@ -375,7 +674,12 @@ struct AttackResult {
     int defenderFirePowerDelta = 0;
     int defenderCasualties = 0;  // "Casualties" row -- defender's own role total this attack
     int attackerCasualties = 0;  // return-fire role total (0 when no return-fire round ran)
-    int leadersCasualty = 0;     // count of leader-casualty rolls that actually wounded/killed
+    // count of leader-casualty rolls that landed at all, INCLUDING the 61-100
+    // "no effect, no notice" band (combat.md's leader-replacement section) --
+    // NOT a display source: the oracle's "Leaders Killed" row tracks REPLACEMENTS
+    // (leadersReplaced below), not every landed roll -- using this field for a
+    // UI count was owner bug #5 (Wave 3 fix, battle_screen.cpp's own citation).
+    int leadersCasualty = 0;
     int leadersReplaced = 0;     // Commit C: count of those that also forced/triggered a replacement
     // Pass-4 item 4: which SIDE's leader was replaced this attack, so the battle
     // screen can queue the correct oracle modal. The wording is side-specific:
@@ -391,6 +695,101 @@ struct AttackResult {
     bool attackerLeaderReplaced = false;
     bool defenderRetreated = false;
     bool defenderDestroyed = false;
+    // Stage 7 Task 9: presentation facts for rules/presentation.h's
+    // buildCombatPresentation -- everything it needs that combat already
+    // knows, so the battle screen bridge (Task 9's own shell piece) never
+    // has to re-derive dispatch/outcome from scratch. Populated only when
+    // `ok==true` (an unresolved/rejected attack has no presentation to
+    // build); every field below stays at its default on the rejection path.
+    //
+    // `dispatch`: which of the four live do_the_combat wrappers this attack
+    // maps to (presentation.h's own CombatDispatch, av.md's per-wrapper
+    // table) -- derived from the attacker's weapon Range column (the SAME
+    // named column canAttackHex/attackFirePowerTotal already read) plus
+    // `rearAttack` above: Range<=0 (melee) + !rearAttack -> kMelee; Range<=0
+    // + rearAttack -> kRearAttack; Range==1 -> kShortNoReturn; Range>1 ->
+    // kRangedMutual.
+    CombatDispatch dispatch = CombatDispatch::kMelee;
+    // Echo of the resolveAttack call's own attackerIdx, and the PRIMARY
+    // defender (defenders[0] -- the SAME single-defender convention
+    // attackerFirePowerDelta/defenderFirePowerDelta and the return-fire
+    // round's own shooter choice already use, combat.cpp's own citations).
+    // -1 when no legal defender existed (should not happen on the ok==true
+    // path -- canAttackHex already requires a non-empty, enemy-occupied
+    // target hex). Lets a caller (the video-clip bridge) re-index into
+    // BattleState AFTER resolveAttack returns for unit-type/side lookups --
+    // state.units is never erased (a destroyed unit keeps men==0 in place,
+    // combat_invariants.h's own A1a/A5 citation), so these indices stay
+    // valid post-resolution even through a retreat or a destroy.
+    int attackerIdx = -1;
+    int defenderIdx = -1;
+    // The attacker's and PRIMARY defender's own hex at the START of this
+    // attack resolution, before any Charge/retreat notionally moves either
+    // unit (av.md's "e74"/"e70" notation) -- snapshotted up front since a
+    // retreat/destroy mutates hexId (retreat) or removes hex occupancy
+    // (destroy) by the time this result is read. Rout/Surrender/Destroy
+    // clips use this STATIC pre-combat hex (av.md: "0048be0's retreat clip
+    // uses... the STATIC pre-combat hex e70"); only the Retreat clip itself
+    // uses the freshly-computed destination (defenderRetreatHexId, below).
+    int attackerHexIdAtStart = -1;
+    int defenderHexIdAtStart = -1;
+    // The primary defender's own post-combat resolution outcome, in
+    // presentation.h's own CombatOutcomeKind domain (kNone/kRout/kRetreat/
+    // kSurrenderDestroy) -- a finer-grained sibling of defenderRetreated/
+    // defenderDestroyed above (which those two booleans intentionally don't
+    // distinguish: "retreated" covers BOTH a kRetreat outcome and a
+    // kRout-with-a-legal-hex outcome, matching resolveRetreatOrDestroy's own
+    // reading that a legal-hex rout still moves the unit). The video clip
+    // table needs the finer distinction (Rout and Retreat are DIFFERENT
+    // VIDEO.TXT actions, 3 vs 2) -- this field carries it without changing
+    // defenderRetreated/defenderDestroyed's existing (modal-text-facing)
+    // semantics. kSurrenderDestroy covers BOTH destroy paths this port has
+    // (casualties alone zeroing the defender's men, and resolveRetreatOrDestroy's
+    // own trapped/no-legal-hex branch) -- av.md's clip table queues the same
+    // Surrender+DestroyEnemyUnit pair either way, so the two paths are
+    // presentation-equivalent even though this port reaches them differently.
+    CombatOutcomeKind defenderOutcomeKind = CombatOutcomeKind::kNone;
+    // Only meaningful when defenderOutcomeKind==kRetreat: the hex the
+    // defender actually retreated to (RetreatResolution::destinationHexId's
+    // own echo). -1 otherwise.
+    int defenderRetreatHexId = -1;
+    // The ATTACKER's own post-combat outcome. Stage 7 Task 9 FIX ROUND
+    // (spec-review correction -- the original Task 9 pass claimed no live
+    // attacker-side morale/retreat mechanic exists anywhere; that claim was
+    // WRONG, caught by reviewer disasm and independently re-verified against
+    // the decompiled bodies of all four do_the_combat wrappers this pass):
+    // `0048e740` (the ranged/artillery-mutual wrapper -- this port's own
+    // kRangedMutual dispatch, keyed off the SAME attacker-weapon-Range>1
+    // column) uniquely carries a SECOND rout/retreat check, run against the
+    // ATTACKER, that the other three wrappers structurally do not have (their
+    // own `combat_DrlRoutCheck`/`RetreatCheck` calls only ever take the
+    // DEFENDER as the unit being checked, attacker as the opponent arg --
+    // grepped all three decompiled bodies, zero counter-examples). In
+    // `0048e740`: after the defender's own rout/retreat resolves (this port's
+    // own per-defender loop, unchanged), a SECOND check runs against the
+    // attacker, gated on the PRIMARY DEFENDER's own weapon Range column being
+    // >1 AND that defender's own outcome having resolved to "still standing"
+    // (kNone) -- i.e. an artillery duel where the defending battery held its
+    // ground also risks breaking the attacking one. Matches av.md's own
+    // VIDEO.TXT legend comment ("Arty Duel = attacker fires, defender eats a
+    // shell, then defender fires..., then original attacker eats a shell") --
+    // that comment already hinted the duel narrative reaches the attacker's
+    // own fate, not just its casualties. Resolved via the SAME routCheck/
+    // retreatCheck/resolveRetreatOrDestroy pipeline the defender loop uses
+    // (DRY reuse -- `combat_DrlResolveRetreatOrDestroy`/00498be0's own
+    // formula family is what this port already ports; the original's own
+    // attacker-side resolver is the sibling `FUN_00498990`, structurally
+    // similar but not byte-identical to 00498be0's own retreat-hex search --
+    // reusing the port's existing resolveRetreatOrDestroy for both sides is a
+    // documented, bounded simplification, not a fabrication: see
+    // combat.cpp's own citation at the call site). So this field CAN be
+    // kRout/kRetreat now (previously claimed impossible), on top of the
+    // existing kNone/kSurrenderDestroy paths.
+    CombatOutcomeKind attackerOutcomeKind = CombatOutcomeKind::kNone;
+    // Only meaningful when attackerOutcomeKind==kRetreat: the hex the
+    // attacker actually retreated to (RetreatResolution::destinationHexId's
+    // own echo, symmetric with defenderRetreatHexId). -1 otherwise.
+    int attackerRetreatHexId = -1;
     // "Supply" row -- the dead pipeline's own CR 0xd (`unit.supply -= 1`)
     // ported literally onto the attacker (Task 9b's own live-family note:
     // `combat_DrlUpdateSupplyPools` is called from `combat_DrlApplyCasualty
@@ -418,8 +817,22 @@ struct AttackResult {
     // exposed. Always 0 -- a genuine, bounded "not found" placeholder.
     int moraleVpDelta = 0;
 };
+// `choice` (Wave 5 Task M): the combat-choice modal's answer, when
+// stackChoiceRequired flagged one is needed -- kNone otherwise (every
+// pre-existing call site). A trigger firing (Arm A's Range>=2/2-defenders
+// gate inside the per-defender loop below, or Arm B's class==3/2-defenders
+// collapse) with `choice==kNone` is NOT a rejection -- it collapses to the
+// SAME "stays 1" default a real modal's own unclicked rest state produces
+// (StackTargetChoice's own citation): kBothUnits for Arm A, kJustCombat for
+// Arm B. A real UI caller should always resolve a concrete choice via
+// stackChoiceRequired + its own modal before calling this for a HUMAN
+// attacker; the AI driver passes its pinned constant explicitly instead of
+// relying on the kNone fallback (clarity/testability, even though the
+// fallback would produce the identical value) -- see ai_turn_driver.cpp's
+// own citation.
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                           const TileInfoTable& tileInfo, const ScenarioMap& map, Rng& rng, UndoStack* undo);
+                           const TileInfoTable& tileInfo, const ScenarioMap& map, Rng& rng, UndoStack* undo,
+                           StackTargetChoice choice = StackTargetChoice::kNone);
 
 }  // namespace cwg2

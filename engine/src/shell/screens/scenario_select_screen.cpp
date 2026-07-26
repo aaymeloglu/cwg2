@@ -126,6 +126,11 @@ void ScenarioSelectScreen::enter(AppContext& ctx) {
     altList_ = ListBox(kWellRight);
     selectedHistorical_ = true;
     side_ = ArmySide::None;
+    // Stage 7 Task 15: latch which lane sent us here (screen.h's own
+    // AppContext::vsAiEntry citation) -- read once at enter(), not re-read
+    // on every click, so this visit's seat decision can't drift if the
+    // field's live value ever changes before START is pressed.
+    vsAi_ = ctx.vsAiEntry;
 
     // Resolve style against the live master BEFORE the art try (screens
     // invariant, mirrored from main_menu): the failure path's showNotice() needs
@@ -256,6 +261,17 @@ void ScenarioSelectScreen::onClick(AppContext& ctx, int x, int y) {
                 auto model = std::make_unique<BattleModel>(std::move(set));
                 model->playerSide = playerSide;
                 model->night = night;
+                // Stage 7 Task 15: the vs-AI lane seats the computer on the
+                // UNCHOSEN side -- the flag pick already doubles as the human's
+                // side choice in BOTH lanes (below); vsAi_ is the only extra
+                // bit the AI seat needs (ai.md "Seat encoding": the original's
+                // 0x9cac/0x9cad menu commands write g_GameType from exactly
+                // this same "which side did the human pick" choice). Hotseat
+                // (vsAi_ false) leaves aiControlled at BattleModel's own
+                // {false,false} default -- both sides human, unchanged.
+                if (vsAi_) {
+                    model->aiControlled[static_cast<size_t>(1 - playerSide)] = true;
+                }
                 ctx.pendingBattle = std::move(model);
                 // Task 10.5: START opens the pre-battle briefing, not the
                 // battlefield directly (battlefield.md "Flow" -- discovered

@@ -1,6 +1,6 @@
 #include "shell/input_util.h"
 
-#include <SDL_keycode.h>
+#include <SDL.h>
 
 namespace cwg2 {
 
@@ -21,6 +21,30 @@ bool isAdvanceKey(int sdlKeycode, bool isRepeat) {
         default:
             return true;
     }
+}
+
+bool pollSkipEvents(bool& quitRequested) {
+    bool skip = false;
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+        switch (e.type) {
+            case SDL_QUIT:
+                quitRequested = true;
+                skip = true;
+                break;
+            case SDL_KEYDOWN:
+                // A bare modifier or auto-repeat is not a real skip — a
+                // ⌘⇧4 screenshot chord must not cut the movie (isAdvanceKey).
+                if (isAdvanceKey(e.key.keysym.sym, e.key.repeat)) skip = true;
+                break;
+            case SDL_MOUSEBUTTONDOWN:
+                skip = true;
+                break;
+            default:
+                break;
+        }
+    }
+    return skip;
 }
 
 }  // namespace cwg2

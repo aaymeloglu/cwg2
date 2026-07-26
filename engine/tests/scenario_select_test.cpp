@@ -432,6 +432,77 @@ TEST_CASE("corpus: flags pick a side and START then hits the Stage 5 boundary",
     CHECK(ctx.pendingBattle->playerSide == 1);  // Union, the last flag clicked
 }
 
+TEST_CASE("Stage 7 Task 15: ctx.vsAiEntry seats the AI on the UNCHOSEN side; "
+         "hotseat leaves both sides human", "[corpus]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+
+    // vsAi_ is latched from ctx.vsAiEntry at enter() -- vsAiForTest() lets
+    // this test confirm the latch happened without reaching into the built
+    // BattleModel first.
+    {
+        AppContext ctx{};
+        ctx.paths = GameDataPaths{corpusRoot()};
+        ctx.vsAiEntry = true;  // the BATTLES route (main_menu_screen.cpp's citation)
+        RecordingScreenManager rec;
+        ctx.screens = &rec;
+        ScenarioSelectScreen s;
+        s.enter(ctx);
+        CHECK(s.vsAiForTest());
+
+        clickAt(s, ctx, ScenarioSelectScreen::flagRectConfederate());  // human plays side 0
+        clickFirstRow(s, ctx, /*historical=*/true);
+        clickAt(s, ctx, ScenarioSelectScreen::buttonRect(kBtnStart));
+        REQUIRE(ctx.pendingBattle != nullptr);
+        CHECK(ctx.pendingBattle->playerSide == 0);
+        // The seat assignment [RE ai.md "Seat encoding" -- mutation tooth:
+        // flip this to the CHOSEN side (index 0) and the assertion below
+        // fails, proving the test actually pins which side, not merely
+        // that SOME side got flagged].
+        CHECK_FALSE(ctx.pendingBattle->aiControlled[0]);  // the human's own side stays human
+        CHECK(ctx.pendingBattle->aiControlled[1]);        // the UNCHOSEN side is the AI's
+    }
+
+    // The same lane, but the human picks the OTHER flag -- the AI seat must
+    // follow (side 0 becomes AI), proving this isn't a hardcoded side.
+    {
+        AppContext ctx{};
+        ctx.paths = GameDataPaths{corpusRoot()};
+        ctx.vsAiEntry = true;
+        RecordingScreenManager rec;
+        ctx.screens = &rec;
+        ScenarioSelectScreen s;
+        s.enter(ctx);
+
+        clickAt(s, ctx, ScenarioSelectScreen::flagRectUnion());  // human plays side 1
+        clickFirstRow(s, ctx, /*historical=*/true);
+        clickAt(s, ctx, ScenarioSelectScreen::buttonRect(kBtnStart));
+        REQUIRE(ctx.pendingBattle != nullptr);
+        CHECK(ctx.pendingBattle->playerSide == 1);
+        CHECK(ctx.pendingBattle->aiControlled[0]);         // the UNCHOSEN side is the AI's
+        CHECK_FALSE(ctx.pendingBattle->aiControlled[1]);   // the human's own side stays human
+    }
+
+    // MULTI PLAYER (vsAiEntry=false): the SAME flag-pick/START flow leaves
+    // BOTH sides human -- hotseat, unchanged from before Stage 7's AI.
+    {
+        AppContext ctx{};
+        ctx.paths = GameDataPaths{corpusRoot()};
+        ctx.vsAiEntry = false;
+        RecordingScreenManager rec;
+        ctx.screens = &rec;
+        ScenarioSelectScreen s;
+        s.enter(ctx);
+        CHECK_FALSE(s.vsAiForTest());
+
+        clickAt(s, ctx, ScenarioSelectScreen::flagRectConfederate());
+        clickFirstRow(s, ctx, /*historical=*/true);
+        clickAt(s, ctx, ScenarioSelectScreen::buttonRect(kBtnStart));
+        REQUIRE(ctx.pendingBattle != nullptr);
+        CHECK_FALSE(ctx.pendingBattle->aiControlled[0]);
+        CHECK_FALSE(ctx.pendingBattle->aiControlled[1]);
+    }
+}
+
 TEST_CASE("corpus: selecting a battle loads its .OVW preview", "[corpus]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
 

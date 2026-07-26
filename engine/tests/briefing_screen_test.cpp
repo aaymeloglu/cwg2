@@ -54,6 +54,36 @@ void writeMinimalOvw(const fs::path& path) {
     f.write(reinterpret_cast<const char*>(v.data()), std::streamsize(v.size()));
 }
 
+// A solid-fill PCX of arbitrary size (writeMinimalOvw's pattern, generalized
+// -- literal-only encoding, so `fillIndex` must stay < 0xC0/192 to avoid the
+// RLE run-length interpretation). Used to synthesize an oversized .OVW (e.g.
+// Atlanta "Hardee's Attack"-scale, ~270x222 per scenario_select_screen.cpp's
+// own citation) for the Wave 3 "stays inside the box" invariant below.
+void writeSolidOvw(const fs::path& path, int width, int height, uint8_t fillIndex) {
+    std::vector<uint8_t> v(128, 0);
+    v[0] = 0x0A;
+    v[1] = 5;
+    v[2] = 1;
+    v[3] = 8;
+    v[8] = uint8_t(width - 1);
+    v[9] = uint8_t((width - 1) >> 8);
+    v[10] = uint8_t(height - 1);
+    v[11] = uint8_t((height - 1) >> 8);
+    v[65] = 1;
+    v[66] = uint8_t(width);
+    v[67] = uint8_t(width >> 8);
+    std::vector<uint8_t> body(size_t(width) * size_t(height), fillIndex);
+    v.insert(v.end(), body.begin(), body.end());
+    v.push_back(0x0C);
+    for (int i = 0; i < 256; ++i) {
+        v.push_back(uint8_t(i));
+        v.push_back(uint8_t(i));
+        v.push_back(uint8_t(i));
+    }
+    std::ofstream f(path, std::ios::binary);
+    f.write(reinterpret_cast<const char*>(v.data()), std::streamsize(v.size()));
+}
+
 // BULL2H.FTD's own line-ending pattern (ftd.md): title, two blank-line-
 // producing \r\r\r\n runs, a paragraph, one \r\r\r\n (no blank line), a
 // second paragraph.
@@ -89,17 +119,24 @@ struct Harness {
         ctx.paths = GameDataPaths{dir.path()};
         ctx.menuFont = std::make_unique<FontAtlas>(
             FontAtlas::carve(fontSheet(), kMenuFontSpec));
+        ctx.nameplateFont = std::make_unique<FontAtlas>(
+            FontAtlas::carve(fontSheet(), kNameplateFontSpec));
     }
 
     // A synthetic FONTS.LBM-shaped sheet: FontAtlas::carve asserts a 640px-
     // wide source (font_atlas.cpp's row-stride assumption), so this must
     // match exactly; solid ink gives every non-space glyph the same carved
-    // width (10px, kMenuFontSpec's cellWidth) -- deterministic and enough to
-    // exercise word-wrap without a real FONTS.LBM.
+    // width (10px, every shell CarveSpec's cellWidth) -- deterministic and
+    // enough to exercise word-wrap without a real FONTS.LBM. Full 480-row
+    // height (matching the real FONTS.LBM) so specs carving from deep rows
+    // -- kNameplateFontSpec starts at row 0xac=172 -- land in-bounds; a
+    // shorter sheet would read those rows as background (out-of-bounds =
+    // transparent, font_atlas.cpp's sheetAt) and carve degenerate 2px-wide
+    // "blank cell" glyphs instead.
     static IndexedImage fontSheet() {
         IndexedImage img;
         img.width = 640;
-        img.height = 32;
+        img.height = 480;
         img.pixels.assign(size_t(img.width) * img.height, 1);  // solid ink
         for (auto& c : img.palette) c = Color{200, 200, 200};
         return img;
@@ -200,6 +237,107 @@ TEST_CASE("enter() renders backdrop, portraits, and commander names", "[briefing
     };
     CHECK(rectHasInk(450, 126, 150, 14));
     CHECK(rectHasInk(450, 206, 150, 14));
+}
+
+TEST_CASE("Wave 3 fix [INV]: an oversized .OVW (Atlanta Hardee's Attack scale) scales to fit and "
+          "stays entirely inside its box -- owner bug #1, the preview no longer spills onto the "
+          "wood panel/start button",
+          "[briefing]") {
+    Harness h;
+    // Overwrite the harness's default tiny .OVW with a big one -- wider AND
+    // taller than kOvwRect's 150x150 box on both axes, like the real
+    // Atlanta corpus map that triggered the bug (~270x222).
+    constexpr int kFill = 111;  // distinct from every other fixture fill index
+    writeSolidOvw(h.dir / "SCENARIO" / "TEST.OVW", 270, 222, kFill);
+
+    BriefingScreen s(makeTestModel());
+    s.enter(h.ctx);
+    REQUIRE(s.model().set.info.fullDescription == "TEST.FTD");  // sanity: right model
+
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+
+    const Rect box = BriefingScreen::ovwRect();
+    bool sawAny = false;
+    for (int y = 0; y < IndexedFramebuffer::kHeight; ++y) {
+        for (int x = 0; x < IndexedFramebuffer::kWidth; ++x) {
+            if (fb.pixel(x, y) != kFill) continue;
+            sawAny = true;
+            // Every drawn OVW pixel must land inside the box -- the bug this
+            // closes was exactly pixels landing OUTSIDE it (onto the wood
+            // panel / over the start button).
+            CHECK(x >= box.x);
+            CHECK(x < box.x + box.w);
+            CHECK(y >= box.y);
+            CHECK(y < box.y + box.h);
+        }
+    }
+    CHECK(sawAny);  // the preview actually drew, not silently skipped
+}
+
+TEST_CASE("Wave 4 fix [RE FUN_00449750 -> DAT_004f2718 {453,33,597,45}, raw PE @0xf0b18 "
+          "WIN95/Cwg2.exe]: the nameplate title text box is code-exact, centered on x=525",
+          "[briefing]") {
+    const Rect box = BriefingScreen::nameplateTextRect();
+    CHECK(box.x == 453);
+    CHECK(box.y == 33);
+    CHECK(box.w == 144);
+    CHECK(box.h == 12);
+    // Right edge (597) is the pin's own bottom-right; this is the fact the
+    // owner bug traced to (title sat ~6px left of it): center-x must be 525,
+    // not the old asset-outline rect's 519.
+    CHECK(box.x + box.w / 2 == 525);
+}
+
+TEST_CASE("Wave 5 fix [RE 0049fa20:30 DAT_005e0618]: the nameplate title requires its own "
+          "font seam and draws nothing without it, rather than silently falling back to "
+          "menuFont",
+          "[briefing]") {
+    Harness h;
+    h.ctx.nameplateFont.reset();  // simulate the seam being unset
+    BriefingScreen s(makeTestModel());
+    s.enter(h.ctx);
+
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+
+    // kInkDark = 34 (briefing_screen.cpp) is the nameplate's only ink color;
+    // scan the title box plus a second line's worth of height (Wave 5's own
+    // 2-line cap) -- no pixel there should be ink if the font seam is unset.
+    const Rect box = BriefingScreen::nameplateTextRect();
+    bool sawInk = false;
+    for (int y = box.y; y < box.y + box.h + 9; ++y)
+        for (int x = box.x; x < box.x + box.w; ++x)
+            if (fb.pixel(x, y) == 34) sawInk = true;
+    CHECK_FALSE(sawInk);
+}
+
+TEST_CASE("Wave 5 fix [RE FUN_004d5cb0, owner ruling]: a too-long title wraps onto exactly "
+          "two centered lines and never draws a third",
+          "[briefing]") {
+    Harness h;
+    // 45 unbroken 'A's: Harness's synthetic font gives every non-space glyph
+    // a 10px advance, so this single run hard-cuts every 15 chars (150 > the
+    // 144px box) -- three lines' worth (15+15+15) if nothing capped it,
+    // exercising the owner's "never draw a 3rd+ line" deviation.
+    BattleModel m = makeTestModel();
+    m.set.info.fullName = std::string(45, 'A');
+    BriefingScreen s(std::move(m));
+    s.enter(h.ctx);
+
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+
+    const Rect box = BriefingScreen::nameplateTextRect();
+    auto rowHasInk = [&](int y0, int h_) {
+        for (int y = y0; y < y0 + h_; ++y)
+            for (int x = box.x; x < box.x + box.w; ++x)
+                if (fb.pixel(x, y) == 34) return true;
+        return false;
+    };
+    CHECK(rowHasInk(box.y, 9));        // line 1 at rect.top
+    CHECK(rowHasInk(box.y + 9, 9));    // line 2 at rect.top + lineAdv(9), the owner deviation
+    CHECK_FALSE(rowHasInk(box.y + 18, 9));  // no 3rd line, matching the original's own bail
 }
 
 TEST_CASE("scroll button advances one line per click; clamps at the end", "[briefing]") {

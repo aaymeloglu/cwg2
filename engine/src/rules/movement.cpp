@@ -9,13 +9,7 @@
 
 namespace cwg2 {
 
-namespace {
-
-// Safe hexId -> MapHex lookup (col*100+row encoding, map.cpp's own
-// column-major storage: index = col*ysize+row, matching every other reader
-// in this codebase -- map_renderer.cpp's renderTerrain/renderUnits use the
-// identical formula). nullptr on any out-of-bounds hexId rather than UB;
-// rules/ never throws during play.
+// Promoted to movement.h (Stage 7 Task 9) -- see that header's own citation.
 const MapHex* hexAt(const ScenarioMap& map, int hexId) {
     const int col = hexId / 100;
     const int row = hexId % 100;
@@ -25,29 +19,63 @@ const MapHex* hexAt(const ScenarioMap& map, int hexId) {
     return &map.hexes[idx];
 }
 
-}  // namespace
-
-// The six neighbors of (col,row) in this game's own staggered layout
-// (battle/hex_geometry.h's absX/absY: x=kXPitch*col, y=kYHalf*(row*2+
-// (col&1)) -- ODD columns sit half a cell lower, "odd-q offset" in the
-// standard hex-grid vocabulary). Duplicated here rather than included from
-// battle/hex_geometry.h: `cwg2_rules` links PUBLIC `cwg2_gamedata` ONLY
-// (the plan's own library-layering rule, engine/CMakeLists.txt) and cannot
-// depend on `cwg2_battle`. This is pure combinatorial geometry algebraically
-// derived from HexGeometry's own pinned absX/absY formulas (not a new
-// invented fact) -- see this function's own derivation, worked by hand,
-// in the Task 8 session notes; a future refactor could promote hex-topology
-// math into gamedata/ to remove this small duplication. Public (movement.h,
-// Task 8.5): orders.cpp's own friendly-neighbor-count supply gate needs this
-// SAME walk -- promoted from `legalMoves`' private helper rather than
-// re-duplicated a second time within this one library.
+// The six neighbors of (col,row), in the ORIGINAL's own direction-index
+// order 0-5, matching its OWN game-logic neighbor primitive directly (NOT
+// derived from the rendering geometry -- see below).
+//
+// FIX (Stage 7 Task 9 hex-parity reconciliation, spec-review fix round):
+// the prior version of this function derived its deltas from
+// `battle/hex_geometry.h`'s OWN (then-unverified) `absY` formula, on the
+// assumption that gameplay adjacency must equal rendering adjacency. It
+// does, but the PARITY was wrong on both sides (see hex_geometry.h's own
+// corrected citation for the full reconciliation) -- this port's
+// hexNeighbors used ODD-column offset; the confirmed original uses EVEN.
+// Re-derived directly from the ORIGINAL's own game-logic hex-neighbor
+// function instead of the rendering formula this time: `FUN_004747e0`
+// (used by the rear-attack-direction lookup, the retreat-hex search, and
+// artillery scatter) AND `FUN_00474650` (the movement/pathfinding
+// flood-fill's OWN neighbor step, `state_FloodFillMoveRange` -- the
+// function that gates canAttackHex/combat_DrlCanWeAttack's own reach test)
+// -- TWO independently decompiled functions sharing a byte-identical
+// 18-int lookup table (`{0,1,1,0,-1,-1, -1,0,1,1,1,0, -1,-1,0,1,0,-1}`), no
+// FPU/decompiler-elision risk anywhere in either. Column delta =
+// `table[dir]` (direction-index only, parity-independent); row delta =
+// `table[dir + (col&1)*6 + 6]` (parity-DEPENDENT sub-table select). This
+// port's own return order below is now INDEX-FAITHFUL to the original's
+// own direction numbering 0-5 (not just set-equal) -- `combat.cpp`'s
+// `kOppositeDir` depends on that exact ordering, corrected alongside this.
+// Cross-validated against a real captured attack (combat.md's "Dyntrace
+// 2026-07-11" / "6931 adjacency" sections): Radford's CavBde ends its move
+// at hex 6931, immediately melees Boone's Sharpshooters at hex 7030 -- only
+// legal under THIS (even-column) parity, not the prior (odd-column) one.
+// Duplicated here rather than included from battle/hex_geometry.h:
+// `cwg2_rules` links PUBLIC `cwg2_gamedata` ONLY (the plan's own
+// library-layering rule, engine/CMakeLists.txt) and cannot depend on
+// `cwg2_battle` -- kept in sync by citation, not by shared code, same as
+// before. Public (movement.h, Task 8.5): orders.cpp's own
+// friendly-neighbor-count supply gate needs this SAME walk.
 std::array<std::pair<int, int>, 6> hexNeighbors(int col, int row) {
     if ((col & 1) == 0) {
-        return {{{col, row - 1}, {col, row + 1}, {col + 1, row - 1}, {col + 1, row}, {col - 1, row - 1},
+        return {{{col, row - 1}, {col + 1, row}, {col + 1, row + 1}, {col, row + 1}, {col - 1, row + 1},
                 {col - 1, row}}};
     }
-    return {{{col, row - 1}, {col, row + 1}, {col + 1, row}, {col + 1, row + 1}, {col - 1, row},
-            {col - 1, row + 1}}};
+    return {{{col, row - 1}, {col + 1, row - 1}, {col + 1, row}, {col, row + 1}, {col - 1, row},
+            {col - 1, row - 1}}};
+}
+
+// See movement.h's own citation for both of these -- public linkage (not in
+// the anonymous namespace below) since combat.cpp (unitStackOf, the
+// defender-slot-ordering use it had first) and turn.cpp (both, the
+// reinforcement-arrival lane) need them too.
+int unitStackOf(const BattleUnit& u, const SpreadTable& unitTypes) {
+    const int stackCol = findColumn(unitTypes, "Stack");
+    return cellIntAt(unitTypes, u.unitTypeIdx, stackCol, -1);
+}
+
+bool stackPairAllowed(int moverStack, int occStack) {
+    if (moverStack < 0 || occStack < 0) return true;  // unresolved -- never gate, see movement.h
+    if (occStack == 0 || moverStack == 0) return false;
+    return moverStack != occStack;
 }
 
 namespace {
@@ -67,14 +95,21 @@ bool isEnemyOccupied(const BattleState& state, int hexId, int side) {
 // the untraced alternate-cost function ordinary (non-attack-approach) moves
 // route through before the ZOC/enemy checks; this port's simpler hard-block
 // may not be exactly what the original does near an enemy. A friendly hex
-// already at the 2-unit stacking cap is blocked regardless; otherwise the
-// real terrain cost applies. Returns kBlockedMoveCost for either blocking
-// case.
+// already at the 2-unit stacking cap is blocked regardless. A friendly hex
+// holding exactly one occupant is further gated by `stackPairAllowed`
+// (Stage 7 Wave 5 Task S, movement.h's own citation on the owner-ruled
+// uniform wiring). Otherwise the real terrain cost applies. Returns
+// kBlockedMoveCost for any blocking case.
 int stepCost(const BattleState& state, const BattleUnit& unit, const SpreadTable& unitTypes,
             const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
             const TransFxTable& transFx, int toHexId) {
     if (isEnemyOccupied(state, toHexId, unit.side)) return kBlockedMoveCost;
-    if (state.unitsAt(toHexId).size() >= 2) return kBlockedMoveCost;
+    const std::vector<int>& occ = state.unitsAt(toHexId);
+    if (occ.size() >= 2) return kBlockedMoveCost;
+    if (occ.size() == 1 && !stackPairAllowed(unitStackOf(unit, unitTypes),
+                                              unitStackOf(state.units[size_t(occ[0])], unitTypes))) {
+        return kBlockedMoveCost;
+    }
     return moveCost(unit, unitTypes, map, tileInfo, terrFx, transFx, toHexId);
 }
 

@@ -12,30 +12,54 @@ class Camera;
 // from state_SetMapScroll (004845f0); coordinate reader render_HexToScreen
 // (00484800).
 //
-// PARITY CONFIRMED (Stage 5 Task 7 Step 6, empirical settlement): the decomp
-// alone doesn't pin which column parity gets the +30 y-offset (render_HexToScreen
-// only *reads* a precomputed per-hex screenX/screenY, g_MapHexGrid +0x64/+0x68;
-// the writer that lays those out from (col,row) is unlocated — unitgfx.md Q5 /
-// render.md, both closed as non-blocking since the layout is recomputable from
-// these constants either way — and unitgfx.md's own prose is non-committal,
-// "odd/even columns offset 30px in y"). Settled empirically instead: rendered
-// BULL1's real corpus terrain (MapRenderer, throwaway harness, not committed)
-// with this ODD-column formula and, separately, with a locally flipped
-// EVEN-column formula, at identical camera positions. The odd-column render
-// shows roads and field-patch boundaries flowing as continuous, coherent
-// shapes across column boundaries (matching how the hex art is authored to
-// tile); the flipped even-column render shows a visible sharp kink/discontinuity
-// in an otherwise-smooth road curve at a column boundary, and shifted field-
-// patch edges — the classic wrong-parity sawtooth artifact. ODD columns
-// (col & 1 == 1) getting +30px lower is therefore CONFIRMED, not just kept
-// under ambiguity; no code change from the prior assumption.
+// PARITY CORRECTED (Stage 7 Task 9 hex-parity reconciliation, spec-review
+// fix round -- supersedes the Stage 5 Task 7 Step 6 "ODD columns confirmed"
+// pin below, kept for the record, NOT trusted anymore). The Stage 5 pin's
+// own empirical test (real BULL1 terrain, ODD- vs EVEN-column render
+// compared for road/field-patch seam continuity) is real and its OWN
+// conclusion -- SOME fixed half of the columns get the +30 offset -- is not
+// in doubt; what's now believed wrong is which physical columns that test's
+// own scratch code (never committed) LABELED "odd" vs "even" when writing
+// the finding back into `col & 1`. Two independent, code-level findings pin
+// the opposite parity decisively: (1) the ORIGINAL's own game-logic
+// hex-neighbor table (`FUN_004747e0` AND `FUN_00474650` -- TWO independently
+// decompiled functions sharing a byte-identical 18-int lookup table, zero
+// FPU/decompiler-elision risk) is algebraically consistent ONLY with EVEN
+// columns getting the offset (own derivation: `rules/movement.cpp`'s
+// `hexNeighbors` citation has the full byte trail); (2) a REAL captured
+// attack (the "Dyntrace 2026-07-11" section, combat.md) has a unit's
+// post-move hex only reachable/adjacent under that SAME even-column parity.
+// Decisive plausibility check for picking even-over-odd here (not just
+// picking the newer pin): if rendering (odd) and game-logic (even) parities
+// genuinely differed, the very move-range highlight the game draws every
+// turn would show 2 of every unit's 6 neighbor hexes almost DOUBLE the
+// normal hex-step pixel distance away (104px vs the correct ~60px, own
+// verification) -- an obviously broken, gapped highlight no shipped,
+// playtested wargame would ship with. That rules out "the original
+// genuinely has two independent, mismatched systems" and points instead at
+// a label/off-by-one slip in the Stage 5 test's own code-to-finding
+// translation. EVEN columns (`col & 1 == 0`) getting the +30 is therefore
+// the corrected reading.
+//
+// SUPERSEDED (Stage 5 Task 7 Step 6, kept for the record): "ODD columns
+// (col & 1 == 1) getting +30px lower is CONFIRMED" -- the decomp alone
+// doesn't pin which column parity gets the +30 y-offset (render_HexToScreen
+// only *reads* a precomputed per-hex screenX/screenY, g_MapHexGrid
+// +0x64/+0x68; the writer that lays those out from (col,row) is unlocated --
+// unitgfx.md Q5 / render.md). Settled empirically instead, at the time: the
+// odd-column render showed roads/field-patch boundaries flowing continuously
+// across column boundaries; the flipped even-column render showed a visible
+// kink -- the classic wrong-parity sawtooth artifact. That test's own
+// harness was a throwaway, uncommitted script; its col-indexing was never
+// independently cross-checked against the canonical `hexId/100` convention
+// before now.
 struct HexGeometry {
     static constexpr int kCellW = 70, kCellH = 60;
     static constexpr int kXPitch = 53, kYHalf = 30;
     static constexpr int kOriginBias = -5;
 
     static constexpr int absX(int col) { return kXPitch * col; }
-    static constexpr int absY(int col, int row) { return kYHalf * (row * 2 + (col & 1)); }
+    static constexpr int absY(int col, int row) { return kYHalf * (row * 2 + ((col & 1) ^ 1)); }
     // Precondition: hexId >= 0 (the game's hex ids are always col*100+row
     // with col,row >= 0; render_HexIdSplit 00484700 does the same plain
     // div/mod with no sign handling).

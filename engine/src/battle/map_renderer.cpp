@@ -5,6 +5,7 @@
 
 #include "assets/parse_util.h"
 #include "battle/hex_geometry.h"
+#include "gamedata/game_set.h"
 #include "render/blit.h"
 #include "render/palette.h"
 #include "rules/battle_state.h"
@@ -50,9 +51,9 @@ void blit(IndexedFramebuffer& fb, const CellRef& cell, int x, int y) {
 
 // sprite_UnitStrengthTier (004d9880): gated on UNITTYPE.TXT's "3Sizes?"
 // column (record +0x5c, spread.md) — 0 means the type has no tier art at
-// all, always tier 0. When gated in, the original scales a per-type
-// threshold (its "class" column, +0x2c, indexed into an unrecovered runtime
-// table DAT_005073e0) against a value from FUN_00475180.
+// all, always tier 0. When gated in, compares the unit's own strength
+// against 1/3 and 2/3 of a PER-CLASS threshold (UNITTYPE.TXT's "class"
+// column, record +0x2c, indexed into runtime table DAT_005073e0).
 //
 // POLARITY — CORRECTED (pass-5 Item 5, owner playtest bug: a defender that
 // took casualties APPEARED to gain soldiers, 3 figures -> 5). The prior port
@@ -69,23 +70,105 @@ void blit(IndexedFramebuffer& fb, const CellRef& cell, int x, int y) {
 // casualties (men down) pushed the tier UP toward 2, whose art is the MOST
 // figures — exactly the owner's "casualties added men" report.
 //
-// Simplified, documented proxy using fields this renderer has (men vs
-// origMen): tier 0 at <=1/3 strength (fewest figures), tier 1 at <=2/3, else
-// tier 2 (full, most figures) — the same three-bucket shape as the original,
-// now with the correct polarity. The exact absolute threshold table
-// (DAT_005073e0[class]) is still unrecovered; a ratio proxy against origMen
-// stands in for it (Task 13 fidelity-pass flag), but the men->tier DIRECTION
-// is now pinned, not guessed. `sizesGate` is the already-resolved "3Sizes?"
-// cell value (see cellIntAt/findColumn above) rather than a table + column-
-// name pair, so this needs no SpreadTable dependency at all. men/origMen:
-// BattleUnit's own fields as of Task 6 (mutable battle state, not the
-// immutable roster's — men is what casualties decrement once combat lands).
-int strengthTier(int sizesGate, int men, int origMen) {
+// DENOMINATOR — CORRECTED (Wave 5 Task G, owner playtest bug: the port drew
+// the muzzle-flash sprite — strength-TIER-2's deployed-pose cell, baked into
+// SOUTH/NORTH*.LBM's crew+flash art — for an UNDAMAGED but small-for-its-
+// class artillery unit, where the original drew the plain no-flash cell).
+// Root cause: this function used to compare `men` against 1/3 and 2/3 of the
+// SAME unit's own `origMen` — so any undamaged unit (men==origMen) always
+// landed at tier 2 no matter how small that unit actually is next to the
+// rest of its class. The original's real denominator is CLASS-WIDE, not
+// per-unit — see classStrengthThreshold() below (the DAT_005073e0[class]
+// builder, FUN_004d9920) for the exact formula this now uses instead.
+//
+// NUMERATOR stays the port's own `men` — a REMAINING APPROXIMATION, kept
+// only as a scope decision: this task's reported defect implicated the
+// denominator alone, and the numerator gap is separable. The original's
+// real numerator is FUN_00475180's quality-adjusted composite (004d9880:14),
+// which IS already recovered and ported (gamedata::organizationStrength;
+// combat.md "combat_DrlEffectiveStrength (00475180) IS gamedata::
+// organizationStrength — exact match confirmed"). NOTE the original itself
+// pairs that quality-adjusted numerator against this raw-men-scaled
+// class threshold — that pairing is the faithful design, not a scale
+// mismatch, so wiring organizationStrength() in here is a pure fidelity
+// IMPROVEMENT when picked up (tracked future work, spec review W5-G).
+int strengthTier(int sizesGate, int men, int classThreshold) {
     if (sizesGate == 0) return 0;
-    if (origMen <= 0) return 0;
-    if (men * 3 <= origMen) return 0;      // low strength -> fewest figures
-    if (men * 3 <= origMen * 2) return 1;  // reduced
-    return 2;                              // full strength -> most figures
+    // 004d9880:15-17: `classThreshold / 3` is truncating integer division,
+    // and `twoThird` doubles THAT truncated value — not
+    // `classThreshold * 2 / 3`, a different (larger-or-equal) number. At
+    // men==twoThird exactly, the original's own two `if`s both miss (neither
+    // the `!= 0` guard nor the plain `<` fires) and the default tier-0
+    // return stands — a genuine decompiled quirk, reproduced here rather
+    // than smoothed into a cleaner three-way split.
+    const int oneThird = classThreshold / 3;
+    const int twoThird = oneThird * 2;
+    if (oneThird < men && men != twoThird && men <= twoThird) return 1;
+    if (twoThird < men) return 2;
+    return 0;
+}
+
+// FUN_004d9920 (re/export/decomp/004d9920_FUN_004d9920.c): builds the
+// per-class threshold table strengthTier's caller divides by 3 (see
+// strengthTier's own citation for context). For every unit in the scenario,
+// in roster FILE order (this port's `units`, matching the original's
+// `g_UnitDataTable` construction order — ALL units, not just on-board
+// occupants, matching the original's unconditional `g_NumUnits` sweep: an
+// off-board or pending-reinforcement unit still counts toward "the biggest
+// unit of this class in the scenario"):
+//
+//   class = UNITTYPE.TXT[unit.unitTypeId].class          // record +0x2c
+//   if threshold[class] < unit.men:                      // see the +0xbc
+//     threshold[class] = round(unit.men * 0.8)            // note below
+//
+// `0.8` is `_DAT_004ea7e8`, raw-PE-verified this task (gamefiles/WIN95/
+// Cwg2.exe, .data file offset 0xe91e8, IEEE754 double bytes
+// `9a 99 99 99 99 99 e9 3f`; cross-checked against 6 already-pinned
+// combat.md constants at their own file offsets via the identical
+// RVA->file-offset PE section-table walk — 100.0/0.25/0.01/3.0/4.0/0.5, all
+// 6 exact). The round is FUN_00475250 (combat_DrlRoundToInt, combat.md
+// "Stage 6 Task 9b follow-up pass", disasm-verified round-half-away-from-
+// zero — std::lround, the SAME helper gamedata::organizationStrength uses).
+//
+// This is a SEQUENTIAL running max, not "find the true max then scale
+// once" — and those are NOT equivalent, because each comparison tests the
+// ALREADY-SCALED threshold-so-far against the NEXT unit's RAW men, not
+// against the running max itself. Since round(x*0.8) < x for any x>0, a
+// later unit with FEWER men than an earlier one can still exceed the
+// earlier unit's already-shrunk threshold and overwrite it with a SMALLER
+// value than the true class max would give (e.g. a 100-men unit sets the
+// threshold to round(100*0.8)=80; a later 90-men sibling of the same class
+// then overwrites it to round(90*0.8)=72, even though 100 > 90).
+// Order-dependent on roster file order — replicated literally below, not
+// "corrected" to a simpler max-then-scale, since that would NOT match the
+// decompiled behavior.
+//
+// Reads `men` (current, mutable strength), not `origMen` — the field this
+// function actually loads is roster record `+0xbc`, which this project's
+// own settled/dyntrace-corrected offset pin (battle_state.h's origMen/men
+// citation; combat.md's "Dyntrace 2026-07-11") maps to `men`, not `origMen`
+// (`+0xb8`) — the reverse of this task's own original brief, which assumed
+// the OLDER, since-corrected offset reading. Numerically indistinguishable
+// from `origMen` for a fresh scenario (men==origMen before any combat), so
+// this only matters for a campaign-carryover scenario whose .UDT ships
+// men < origMen at the very start — reading the literal `+0xbc` field is
+// the one that matches the original there.
+//
+// Unresolved unit types / unresolved "class" cells are skipped (never
+// invented), the same tolerance every other lookup in this file gets.
+std::unordered_map<int, int> classStrengthThreshold(const std::vector<UnitRecord>& units,
+                                                     const Roster& roster, const SpreadTable& unitTypes,
+                                                     int classCol) {
+    std::unordered_map<int, int> threshold;
+    for (const UnitRecord& u : units) {
+        const int typeIdx = roster.unitTypeIndex(u);
+        if (typeIdx < 0) continue;
+        const int cls = cellIntAt(unitTypes, typeIdx, classCol, -1);
+        if (cls < 0) continue;
+        int& slot = threshold[cls];  // value-initializes to 0 on first insert
+        if (slot < u.men) slot = static_cast<int>(std::lround(u.men * 0.8));
+    }
+    return threshold;
 }
 
 // Hex-outline ring cell size — the round-5b memory dump's own registered
@@ -323,6 +406,17 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
     const int mapRows = map.info.ysize;
     const VisibleHexRange range = cam.visibleHexRange(1);
 
+    // Wave 5 Task G: the strength-tier denominator is CLASS-WIDE, not
+    // per-unit (classStrengthThreshold's own citation) -- computed once per
+    // frame here, not per occupant, since it's a scan of the WHOLE roster
+    // (`set.roster.units` is immutable for the battle's lifetime, per
+    // BattleModel's own "set stays immutable" doc, so this is a pure
+    // function of data that never changes mid-battle; recomputing it once
+    // per frame rather than caching costs one O(units) pass, negligible next
+    // to the sprite blits this same frame already does).
+    const std::unordered_map<int, int> classThresholds =
+        classStrengthThreshold(model.set.roster.units, model.set.roster, *unitTypes_, unitClassCol_);
+
     // Same column-major sweep as renderTerrain (render_ComposeMapWindow's
     // second, unit-drawing pass walks the identical col-outer/row-inner
     // loop as its first, terrain pass — 0045d100 lines 85-123).
@@ -419,7 +513,7 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
                 // it here so it doesn't ALSO paint at the destination it has
                 // already (state-wise) reached while the animation replays.
                 if (animSprite && unitIdx == animSprite->unitIdx) continue;
-                drawOccupant(fb, model, unitIdx, occCount, state, pos);
+                drawOccupant(fb, model, unitIdx, occCount, state, pos, classThresholds);
             }
 
             // Stage 6 playtest bug 9: paint the sliding unit at the hex it's
@@ -428,13 +522,14 @@ void MapRenderer::renderUnits(IndexedFramebuffer& fb, const Camera& cam, const B
             // transit hex is empty — draw the unit alone (occCount 1 / state 0,
             // no stack pip), the brisk single-figure step the original shows.
             if (animSprite && hexId == animSprite->hexId)
-                drawOccupant(fb, model, animSprite->unitIdx, 1, 0, pos);
+                drawOccupant(fb, model, animSprite->unitIdx, 1, 0, pos, classThresholds);
         }
     }
 }
 
 void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model, int unitIdx,
-                               int occCount, int state, ScreenXY pos) const {
+                               int occCount, int state, ScreenXY pos,
+                               const std::unordered_map<int, int>& classThresholds) const {
     // `unitIdx` indexes model.state.units (Task 6) -- position/men/side/stat
     // fields read off the BattleUnit; `u` (the roster record it was built
     // from, via rosterIndex) stays for display-only/authored-only reads
@@ -493,7 +588,14 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
         // unk_0x9c+0x10, not silently claimed complete.
         const int facing = bu.formation;
         const int sizesGate = cellIntAt(*unitTypes_, typeIdx, sizesGateCol_, 0);
-        const int tier = strengthTier(sizesGate, bu.men, bu.origMen);
+        // classThresholds has no entry for a class no unit in the WHOLE
+        // scenario resolved to -- can't happen for THIS unit's own class
+        // (it's a member of the scenario itself, so it fed the same scan),
+        // but the 0 fallback keeps this a graceful "-> tier 0" rather than a
+        // crash if unitClass itself is the -1 "unresolved" sentinel.
+        const auto thresholdIt = classThresholds.find(unitClass);
+        const int classThreshold = thresholdIt != classThresholds.end() ? thresholdIt->second : 0;
+        const int tier = strengthTier(sizesGate, bu.men, classThreshold);
         mainCell = sprites_->cell(gfxId, bu.side, state, facing, tier);
     } else {
         mainCell = mapBits_->counter(bu.side);

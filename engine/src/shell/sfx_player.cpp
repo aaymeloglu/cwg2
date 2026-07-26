@@ -1,0 +1,181 @@
+#include "shell/sfx_player.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <exception>
+
+#include "gamedata/resolve_sibling.h"
+#include "platform/audio_output.h"
+
+namespace cwg2 {
+
+SfxPlayer::SfxPlayer(std::filesystem::path soundDir) : dir_(std::move(soundDir)) {}
+
+SfxPlayer::~SfxPlayer() = default;  // AudioOutput complete here
+
+std::vector<uint8_t> SfxPlayer::mixChunk(std::size_t chunkBytes,
+                                         const std::vector<std::vector<uint8_t>>& voiceChunks) {
+    std::vector<int> acc(chunkBytes, 0);  // signed domain, centered at 0 (byte-128)
+    for (const auto& v : voiceChunks) {
+        const std::size_t n = std::min(chunkBytes, v.size());
+        for (std::size_t i = 0; i < n; ++i) acc[i] += static_cast<int>(v[i]) - 128;
+        // bytes beyond n: a voice that finished mid-chunk contributes silence (+0)
+    }
+    std::vector<uint8_t> out(chunkBytes);
+    for (std::size_t i = 0; i < chunkBytes; ++i)
+        out[i] = static_cast<uint8_t>(std::clamp(acc[i] + 128, 0, 255));
+    return out;
+}
+
+std::size_t SfxPlayer::chooseSlot(const std::array<bool, kVoiceSlots>& busy,
+                                  const std::array<std::uint64_t, kVoiceSlots>& age) {
+    for (std::size_t i = 0; i < kVoiceSlots; ++i)
+        if (!busy[i]) return i;
+    std::size_t oldest = 0;
+    for (std::size_t i = 1; i < kVoiceSlots; ++i)
+        if (age[i] < age[oldest]) oldest = i;
+    return oldest;
+}
+
+std::vector<uint8_t> SfxPlayer::resample(const std::vector<uint8_t>& samples, int fromRate,
+                                         int toRate) {
+    if (fromRate == toRate) return samples;
+    if (fromRate <= 0 || toRate <= 0)
+        throw std::runtime_error("resample: non-positive rate " + std::to_string(fromRate) +
+                                 "->" + std::to_string(toRate));
+
+    if (fromRate > toRate) {
+        if (fromRate % toRate != 0)
+            throw std::runtime_error("resample: non-integer downsample ratio " +
+                                     std::to_string(fromRate) + "/" + std::to_string(toRate));
+        const std::size_t factor = static_cast<std::size_t>(fromRate / toRate);
+        std::vector<uint8_t> out;
+        out.reserve(samples.size() / factor + 1);
+        for (std::size_t i = 0; i < samples.size(); i += factor) out.push_back(samples[i]);
+        return out;
+    }
+
+    if (toRate % fromRate != 0)
+        throw std::runtime_error("resample: non-integer upsample ratio " +
+                                 std::to_string(toRate) + "/" + std::to_string(fromRate));
+    const std::size_t factor = static_cast<std::size_t>(toRate / fromRate);
+    std::vector<uint8_t> out;
+    out.reserve(samples.size() * factor);
+    for (const uint8_t s : samples)
+        for (std::size_t i = 0; i < factor; ++i) out.push_back(s);
+    return out;
+}
+
+void SfxPlayer::setEnabled(bool on) {
+    // Clear failedNames_ only on the off->on edge, not on every call with
+    // on==true: a prefs-apply path may call setEnabled(true) unconditionally
+    // on every Confirm (even when already enabled), and an unconditional
+    // clear would re-arm stderr logging for every already-known-bad name on
+    // each such call.
+    if (on && !enabled_) failedNames_.clear();
+    enabled_ = on;
+    if (!on) {
+        out_.reset();
+        for (auto& v : voices_) v = Voice{};
+    }
+}
+
+void SfxPlayer::skipFile(const std::string& wavName, const std::string& reason) {
+    // play() checks failedNames_ before ever calling this, so each name logs
+    // exactly once per enable cycle.
+    std::fprintf(stderr, "sfx: %s: %s — skipped\n", wavName.c_str(), reason.c_str());
+    failedNames_.insert(wavName);
+}
+
+void SfxPlayer::play(const std::string& wavName) {
+    if (!enabled_) return;
+    if (failedNames_.count(wavName)) return;  // already logged; stay quiet on repeats
+
+    WavSound sound;
+    try {
+        sound = loadWav(resolveSiblingCaseInsensitive(dir_, wavName));
+    } catch (const std::exception& e) {
+        skipFile(wavName, e.what());
+        return;
+    }
+
+    // The corpus (iso/CWG2DATA/SOUND/*.wav) is entirely mono 8-bit unsigned
+    // PCM; mixChunk's signed-domain math assumes an 8-bit center and one byte
+    // per sample. Nothing shipped needs more, so reject rather than mix
+    // garbage if that ever changes.
+    if (sound.bitsPerSample != 8 || sound.channels != 1) {
+        skipFile(wavName, std::to_string(sound.bitsPerSample) + "-bit/" +
+                              std::to_string(sound.channels) +
+                              "-channel (only 8-bit mono supported)");
+        return;
+    }
+
+    if (sound.sampleRate != kDeviceSampleRate) {
+        try {
+            sound.samples = resample(sound.samples, sound.sampleRate, kDeviceSampleRate);
+        } catch (const std::exception& e) {
+            skipFile(wavName, e.what());
+            return;
+        }
+        sound.sampleRate = kDeviceSampleRate;
+    }
+
+    // Device failure, unlike everything above, is not this file's fault and
+    // no other file would fare any better — self-disable the whole player
+    // (MusicPlayer's contract) rather than skip just this one play().
+    if (!out_) {
+        try {
+            out_ = std::make_unique<sdl::AudioOutput>(kDeviceSampleRate, /*channels=*/1,
+                                                      /*bitsPerSample=*/8);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "sfx: cannot open audio device: %s — sfx disabled\n", e.what());
+            setEnabled(false);
+            return;
+        }
+        out_->pause(false);
+    }
+
+    std::array<bool, kVoiceSlots> busy{};
+    std::array<std::uint64_t, kVoiceSlots> age{};
+    for (std::size_t i = 0; i < kVoiceSlots; ++i) {
+        busy[i] = voices_[i].active();
+        age[i] = voices_[i].age;
+    }
+    const std::size_t slot = chooseSlot(busy, age);
+    voices_[slot].sound = std::move(sound);
+    voices_[slot].cursorBytes = 0;
+    voices_[slot].age = nextAge_++;
+}
+
+void SfxPlayer::pump() {
+    if (!enabled_ || !out_) return;
+
+    // Unlike MusicPlayer's ~1s loop-ahead buffer (fine for a continuous
+    // stream), a freshly play()'d voice only becomes audible once whatever is
+    // already queued finishes draining — so this keeps a much shorter
+    // ~100ms window queued, refilled in ~50ms chunks, to keep one-shot SFX
+    // responsive.
+    const std::size_t target = kDeviceSampleRate / 10;  // 1 byte/sample, 8-bit mono
+    std::size_t chunk = target / 2;
+    if (chunk == 0) chunk = 1;
+
+    while (out_->queuedBytes() < target) {
+        std::vector<std::vector<uint8_t>> voiceChunks;
+        bool anyActive = false;
+        for (auto& v : voices_) {
+            if (!v.active()) continue;
+            anyActive = true;
+            const std::size_t total = v.sound.samples.size();
+            const std::size_t span = std::min(chunk, total - v.cursorBytes);
+            voiceChunks.emplace_back(v.sound.samples.begin() + static_cast<std::ptrdiff_t>(v.cursorBytes),
+                                     v.sound.samples.begin() +
+                                         static_cast<std::ptrdiff_t>(v.cursorBytes + span));
+            v.cursorBytes += span;
+        }
+        if (!anyActive) break;  // nothing left to play; don't queue silence forever
+        const auto mixed = mixChunk(chunk, voiceChunks);
+        out_->queue(mixed.data(), mixed.size());
+    }
+}
+
+}  // namespace cwg2

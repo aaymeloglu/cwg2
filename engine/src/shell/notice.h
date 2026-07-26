@@ -28,10 +28,13 @@ struct ModalTable {
     };
     std::vector<std::string> headers;    // column headers, right-aligned over the cells
     std::vector<Row> rows;
-    // Full-width lines below a blank separator (e.g. the oracle's "Leaders
-    // Killed N" row, gameplay.md §2). Rendered as plain left-aligned text, not
-    // part of the numeric columns.
-    std::vector<std::string> footnotes;
+    // Extra numeric row(s) below a blank separator (the oracle's conditional
+    // "Leaders Killed" row, gameplay.md §2: "carries an EXTRA ROW below a
+    // blank line" -- absent when no leader event [oracle 33], a right-aligned
+    // Attacker/Defender cell pair like the other four rows when one landed
+    // [oracle 55, "(0/1)"]). Same Row shape and same right-aligned columns as
+    // `rows`; the blank line above is the only thing that sets it apart.
+    std::vector<Row> footnotes;
 };
 
 // The in-engine modal message box (the shell's error/boundary dialog — spec

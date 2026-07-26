@@ -24,14 +24,17 @@ namespace {
 // FULL_A.LBM is the briefing backdrop (game_phase.h's Briefing comment has
 // the RE trail for how it was found: FUN_004493b0 loads
 // s_full_a_lbm_004f2738 "full_a.lbm" whenever ScenarioSelect's overlay
-// window is created). Panel/nameplate/portrait-slot rects below are measured
-// directly off the decoded asset (connected-component scan by hand, the
-// same method scenario_select_screen.cpp used for STARTJ.LBM); the two
-// portrait draw ORIGINS and both leader-name rects are copied verbatim from
-// FUN_004498b0/FUN_00449950's own literal constants (code-exact, not
-// measured). The scroll and start button rects are measured off
-// re/oracle/11-briefing-screen.png (FULL_A.LBM itself has no arrow/button
-// art baked in -- those sprites come from an unpinned atlas, Task 13 flag).
+// window is created). Panel/nameplate-outline/portrait-slot rects below are
+// measured directly off the decoded asset (connected-component scan by hand,
+// the same method scenario_select_screen.cpp used for STARTJ.LBM); the two
+// portrait draw ORIGINS, both leader-name rects, AND the nameplate TEXT-
+// centering box (kNameplateTextRect, Wave 4 fix, its own citation below) are
+// copied/derived from the original's own literal constants (code-exact, not
+// measured) -- the asset scan gives the plaque's painted outline, not the
+// RECT the original actually centers the title inside. The scroll and start
+// button rects are measured off re/oracle/11-briefing-screen.png (FULL_A.LBM
+// itself has no arrow/button art baked in -- those sprites come from an
+// unpinned atlas, Task 13 flag).
 
 // Left wood panel: the scrollable .FTD text. Outer frame measured off
 // FULL_A.LBM {19,11,388,414}; the painted near-black inner border rule sits at
@@ -62,8 +65,28 @@ namespace {
 constexpr Rect kTextRect{67, 37, 316, 365};
 
 // Right wood panel: gold nameplate, two commander portraits + names, the
-// .OVW thumbnail, start button. Panel outer frame {429,11,192,414}.
-constexpr Rect kNameplateRect{442, 27, 155, 20};
+// .OVW thumbnail, start button. Panel outer frame {429,11,192,414}; the
+// plaque's own painted outline (asset scan) is {442,27,155,20} -- kept here
+// only as panel-geometry context, not used to draw (the title centers
+// inside its own smaller code-exact box, below).
+//
+// kNameplateTextRect is CODE-EXACT (Wave 4 fix, owner bug: title rendered
+// ~6px too far left). FUN_00449750 (nameplate draw, prints
+// ScenarioInfo::fullName -- battlefield.md's own citation) calls
+// FUN_004d5c80(...,&DAT_004f2718,1); FUN_004d5c80 is a thin wrapper forcing
+// FUN_004d5cb0's own trailing mode param to 0, so the literal `1` here is
+// FUN_004d5cb0's SIXTH arg (param_6), its center-align mode. DAT_004f2718 is
+// the RECT centered into -- read straight from the raw PE bytes
+// (WIN95/Cwg2.exe, file offset 0xf0b18): `c5 01 00 00 21 00 00 00 55 02 00
+// 00 2d 00 00 00` = {left=453, top=33, right=597, bottom=45}. Cross-checked
+// against the already-trusted kOvwRect pin (below): DAT_004f2728/2c sit
+// +0x10 later in the same struct/offset scheme, and file offset 0xf0b28
+// reads `c2 01 00 00 e3 00 00 00 ...` = 450/227, reproducing that pin
+// byte-for-byte -- same read method, independently corroborated. The rect
+// deliberately excludes the plaque art's left bezel: its right edge (597)
+// coincides with the asset outline's right edge (442+155=597), its left
+// edge sits 11px inside the outline (453 vs 442).
+constexpr Rect kNameplateTextRect{453, 33, 144, 12};
 
 // Portrait draw origins -- CODE-EXACT, FUN_004498b0's own literal args to
 // render_DrawTileCell: (0x1f7,0x3f)=(503,63) for the struct's +0x8e4 slot
@@ -86,15 +109,47 @@ constexpr int kUnionPortraitY = 144;
 constexpr Rect kNameTopRect{450, 126, 150, 14};
 constexpr Rect kNameBottomRect{450, 206, 150, 14};
 
-// .OVW map thumbnail. Measured off re/oracle/11-briefing-screen.png (the
-// exact blit-position globals FUN_004497e0 passes to FUN_004329c0 weren't
-// resolved in the decompile) -- the image is centered inside this rect
-// rather than blitted at native size, since BULL2H.OVW alone is 240x165,
-// wider than this rect (~148px): the original likely scales the thumbnail to
-// fit, which this port does not yet do (Task 13 flag; blitImage's own
-// clipping keeps an oversized source from spilling onto neighboring chrome
-// in the meantime).
-constexpr Rect kOvwRect{452, 244, 148, 160};
+// .OVW map thumbnail. CODE-EXACT (Stage 7 Wave 3 fix, owner bug #1: the
+// preview overflowed the wood panel on big maps, e.g. Atlanta "Hardee's
+// Attack") -- resolves battlefield.md's own "position visually estimated,
+// not code-pinned" residual (Stage 5 Task 10.5) and the Task 13 "two position
+// globals weren't resolved from the decompile" flag. Read directly off
+// FUN_004497e0's own call `FUN_004329c0(ovwHandle, DAT_004f2728, DAT_004f272c,
+// &DAT_005024e0, 0)`: DAT_004f2728/DAT_004f272c are plain data globals, read
+// straight from the PE file (re/export/decomp/004329c0_FUN_004329c0.c's own
+// param_2/param_3) = 450/227 (raw PE bytes, `.data` RVA 0x4f728/0x4f72c,
+// image base 0x400000) -- no raw disasm needed, unlike the FORMULA.C float
+// constants, since these are plain ints the decompiler already renders
+// correctly.
+//
+// FUN_004329c0's OWN body (read in full this pass) reveals the real
+// algorithm, and it is NOT a scale: it centers the source image within a
+// FIXED 150x150 (0x96) box anchored at (param_2,param_3) -- `local_18 = 0x4b
+// - width/2` (0x4b=75, half of 150) with a symmetric height term -- and when
+// the source exceeds 150 in either axis, it CENTER-CROPS (clips the source
+// offset by the overflow, clamps the copied span to 150) rather than scaling
+// it down. There is no scaling instruction anywhere in the function -- a
+// straight per-row pixel copy loop, `g_OverviewImageBuf` -> `g_FrameBuffer`.
+// This CONTRADICTS the earlier "the original likely scales the thumbnail
+// down" guess (battlefield.md, Stage 5) -- corrected here. The resulting box
+// {450,227,150,150} lands almost exactly where the old oracle-measured rect
+// guessed ({452,244,148,160} -- within a few px on x, size within 2px),
+// corroborating this read independently.
+//
+// The PORT deliberately does NOT replicate center-crop: per the identical
+// fix already landed for ScenarioSelectScreen's own .OVW preview (S2 comment
+// there, playtest bug 4 -- the ORIGINAL stretch-fills that box, distorting
+// aspect, and the port deviates to aspect-preserving downscale, no upscale,
+// centered, as the owner's stated aesthetic preference: "small maps stay
+// small, no distortion" / never let the preview overflow its frame). A
+// center-crop would satisfy "never overflow" too, but throws away the edges
+// of the map instead of shrinking the whole picture -- the SAME owner-
+// approved policy (fitRectDownscale + blitImageScaled, not a re-derived
+// scaling scheme) is reused here for visual consistency between the two
+// screens and because it keeps the whole overview visible, matching the
+// select screen's own resolved fidelity/aesthetic tradeoff rather than
+// re-opening it. Documented deviation, not a fidelity claim.
+constexpr Rect kOvwRect{450, 227, 150, 150};
 
 // Scroll (down-arrow) and start buttons. FULL_A.LBM has no button/arrow art
 // of its own (Task 13 flag -- the port draws a plain procedural triangle for
@@ -162,6 +217,8 @@ std::vector<std::string> wrapFtd(const FontAtlas& font, const std::string& raw, 
 
 Rect BriefingScreen::scrollButtonRect() { return kScrollRect; }
 Rect BriefingScreen::startButtonRect() { return kStartRect; }
+Rect BriefingScreen::ovwRect() { return kOvwRect; }
+Rect BriefingScreen::nameplateTextRect() { return kNameplateTextRect; }
 
 BriefingScreen::BriefingScreen(BattleModel model) : model_(std::move(model)) {}
 
@@ -328,9 +385,13 @@ void BriefingScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
                           kUnionPortraitY);
 
     if (ovwLoaded_) {
-        const int dx = kOvwRect.x + std::max(0, (kOvwRect.w - ovw_.width) / 2);
-        const int dy = kOvwRect.y + std::max(0, (kOvwRect.h - ovw_.height) / 2);
-        blitImage(fb, ovw_, dx, dy);
+        // Scale-to-fit, aspect-preserving, no upscale, centered -- the SAME
+        // helper pair and owner-approved policy scenario_select_screen.cpp
+        // already uses for its own .OVW preview (kOvwRect's own citation
+        // above explains why this is a deliberate deviation from the
+        // original's real center-crop algorithm, not a fidelity claim).
+        const Rect dst = fitRectDownscale(ovw_.width, ovw_.height, kOvwRect);
+        blitImageScaled(fb, ovw_, dst.x, dst.y, dst.w, dst.h);
     }
 
     // Procedural down-arrow (Task 13 flag: the original's own sprite is
@@ -359,10 +420,36 @@ void BriefingScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         ty += pitch;
     }
 
-    // Nameplate (right panel).
-    parchment::drawCentered(fb, f, kNameplateRect.x + kNameplateRect.w / 2,
-                            kNameplateRect.y + kNameplateRect.h / 2 - f.height() / 2,
-                            model_.set.info.fullName, kInkDark);
+    // Nameplate (right panel): wrapped and centered exactly per
+    // FUN_004d5cb0's scan loop (wrapCentered's own citation, font_atlas.h),
+    // drawn with the nameplate's OWN font (kNameplateFontSpec, DAT_005e0618)
+    // rather than the shell's menu font -- Wave 5 fix, owner bug: the
+    // nameplate previously drew unwrapped in the wrong font, silently
+    // losing every line past the first ("Atlanta, Hardee's Attack" rendered
+    // as just "Atlanta, Hardee's", oracle-confirmed). kNameplateTextRect
+    // (its own Wave 4 citation above) stays the wrap-width/centering box.
+    //
+    // OWNER RULING (binding, documented deviation): the original bails and
+    // drops every line past the first (its own text rect is only 12px tall,
+    // room for one 9px line -- FUN_004d5cb0's `param_5[3] < ... + local_8`
+    // bail, param_7==0 mode). The port instead DRAWS a second line -- the
+    // plaque ART is 20px tall, room for two 9px lines -- and, matching the
+    // spirit of that same bail, never draws a 3rd+ line for a pathological
+    // title.
+    if (ctx.nameplateFont) {
+        const FontAtlas& nf = *ctx.nameplateFont;
+        const std::vector<CenteredLine> npLines =
+            wrapCentered(nf, model_.set.info.fullName, kNameplateTextRect.w);
+        constexpr int kMaxNameplateLines = 2;  // owner deviation, see above
+        const int shown = std::min<int>(kMaxNameplateLines, static_cast<int>(npLines.size()));
+        int ny = kNameplateTextRect.y;
+        for (int i = 0; i < shown; ++i) {
+            const CenteredLine& ln = npLines[static_cast<size_t>(i)];
+            const int nx = (kNameplateTextRect.w - ln.width) / 2 + kNameplateTextRect.x;
+            nf.drawText(fb, nx, ny, ln.text, kInkDark);
+            ny += nf.height();  // cellHeight == lineAdvance == 9 for this spec
+        }
+    }
 
     // Leader names, below their portrait slots.
     parchment::drawCentered(fb, f, kNameTopRect.x + kNameTopRect.w / 2, kNameTopRect.y,

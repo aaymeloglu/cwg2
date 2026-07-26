@@ -103,7 +103,7 @@ inline std::vector<std::string> makeRawStats(int stat9, int stat10, int stat11, 
 inline UnitRecord makeUnitWithStats(int id, int side, int hexId, int arrivalTurn, int men,
                                     int origMen, int stat7 = 10, int stat8 = 20, int stat9 = 30,
                                     int stat10 = 60, int stat11 = 65, int supply = 8,
-                                    bool dugIn = false, int movePoints = 18) {
+                                    bool dugIn = false, int movePoints = 18, int formation = 0) {
     UnitRecord u;
     u.id = id;
     u.side = side;
@@ -114,6 +114,7 @@ inline UnitRecord makeUnitWithStats(int id, int side, int hexId, int arrivalTurn
     u.origMen = origMen;
     u.u7 = stat7;
     u.u8 = stat8;
+    u.formation = formation;
     u.raw = makeRawStats(stat9, stat10, stat11, supply, dugIn);
     return u;
 }
@@ -125,7 +126,7 @@ inline UnitRecord makeUnitWithStats(int id, int side, int hexId, int arrivalTurn
 // strength, just that the unit exists and is alive. No stat-cluster fields
 // (these fixtures never read them).
 inline UnitRecord makeUnit(int id, int side, int hexId, int arrivalTurn, int unitTypeId,
-                           int movePoints = 3, int men = 50, int origMen = 50) {
+                           int movePoints = 3, int men = 50, int origMen = 50, int formation = 0) {
     UnitRecord u;
     u.id = id;
     u.side = side;
@@ -135,6 +136,7 @@ inline UnitRecord makeUnit(int id, int side, int hexId, int arrivalTurn, int uni
     u.movePoints = movePoints;
     u.men = men;
     u.origMen = origMen;
+    u.formation = formation;
     return u;
 }
 

@@ -149,12 +149,38 @@ reading which descriptor those states' paint paths pass.
 - **`DAT_005e0660`** — the list/panel-row font, 16 call sites. Built by
   `render_BuildFont(g_FontSheetMain, 0, 0x23, 300, 0x2c, cellW=10, cellH=9,
   lineAdv=9)` (0049fa20:21). → **`kSmallFontSpec`**.
+- **`DAT_005e0618`** — the briefing nameplate title's font (Wave 5 fix). Built
+  by `render_BuildFont(g_FontSheetMain, 0, 0xac, 300, 0xb5, cellW=10, cellH=9,
+  lineAdv=9)` (0049fa20:30), drawn by `FUN_00449750` (the nameplate paint,
+  `battlefield.md`'s own citation) via `FUN_004d5c80(...,DAT_005e0618,...,
+  &DAT_004f2718,1)` — center-align mode, `DAT_004f2718` the same
+  `kNameplateTextRect` `briefing_screen.cpp` already pins. → **`kNameplateFontSpec`**.
+  Row `0xac`'s glyphs verified pixel-identical to row `0x7d`'s (`DAT_005e05c8`,
+  0/95 glyphs differ) — a straight recolor of the same art, same as the
+  cellH-9 family below — but it is its own carve (own row), not a reuse of
+  `kSmallFontSpec` (row `0x23`, a *different* glyph family, see the correction
+  just below). `DAT_005e0618` is also read at ~10 other decomp sites (unit/
+  leader label lanes: `FUN_00449750`, `FUN_004d89b0`, `FUN_004b22d0`,
+  `FUN_0047cb40`, `FUN_004a0300`, `FUN_004a0490`, `FUN_0047cbd0`,
+  `FUN_004d4240`, `FUN_00448210`, `FUN_004d7d20`, `FUN_0045a460`,
+  `FUN_004b2360`, `FUN_004487b0`) — the port currently substitutes
+  `kMenuFontSpec` at those (unaudited) sites; carving `kNameplateFontSpec`
+  there too is a deferred follow-up, not done this pass.
 
-The remaining main-sheet `BuildFont` descriptors are same-size color variants of
-these (the sheet bakes the color and the preserve-ink path copies it). **Big
-fonts live on both sheets**, not just the alt: the main sheet builds cellH 14
-(line 28), 15 (lines 32, 33); the alt sheet builds cellH 15–17 (lines 35–41).
-Task 12/17+ can add specs for those heading fonts as needs arise. Note neither
+The remaining main-sheet `BuildFont` descriptors are **not all safely assumed
+same-size color variants of these** — that was too broad a claim. **Two
+different same-cell-size (10×9) glyph families exist on the main sheet**:
+{row `0x7d` (`DAT_005e05c8`), row `0xac` (`DAT_005e0618`)} are pixel-identical
+recolors of each other (0/95 glyphs differ), but {row `0x23`
+(`DAT_005e0660`/`kSmallFontSpec`) vs. row `0xd4` (`DAT_005f4144`)} are **not**
+— 93 of 95 glyphs differ (verified by direct pixel comparison against the
+shipped `FONTS.LBM`), i.e. two distinct h9 glyph designs, not one design in
+two colors. **Matching cell dimensions do not imply matching glyph art** —
+don't assume identity (or reuse a spec) across rows without checking pixels,
+the way `kNameplateFontSpec` was confirmed against `0x7d` above. **Big fonts
+live on both sheets**, not just the alt: the main sheet builds cellH 14 (line
+28), 15 (lines 32, 33); the alt sheet builds cellH 15–17 (lines 35–41). Task
+12/17+ can add specs for those heading fonts as needs arise. Note neither
 shell pick is dramatically "smaller" than the other — the names are the plan's
 placeholders; `kMenuFontSpec` is the h8 body font and `kSmallFontSpec` the h9
 row font.

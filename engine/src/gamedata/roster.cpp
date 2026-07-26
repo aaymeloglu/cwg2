@@ -59,6 +59,7 @@ std::vector<UnitRecord> parseUnits(const uint8_t* data, size_t size, const std::
         u.leaderId = fieldInt(t, r, 6);
         u.u7 = fieldInt(t, r, 7);
         u.u8 = fieldInt(t, r, 8);
+        u.formation = fieldInt(t, r, 18);
         u.hexId = fieldInt(t, r, 12);
         u.arrivalTurn = fieldInt(t, r, 13);
         u.movePoints = fieldInt(t, r, 15);
@@ -116,6 +117,8 @@ std::vector<OrgRecord> parseOrgs(const uint8_t* data, size_t size, const std::st
         o.leaderId = fieldInt(t, r, 5);
         o.side = fieldInt(t, r, 12);
         o.corpsOrgId = fieldInt(t, r, 15);
+        o.divisionOrgId = fieldInt(t, r, 16);
+        o.brigadeOrgId = fieldInt(t, r, 17);
         o.orgLevel = fieldInt(t, r, 20);
         o.leaderPool = parseLeaderPool(t, r, 19);
         o.raw = t.rows[r];

@@ -26,26 +26,47 @@
 namespace cwg2::rules_test {
 
 // UNITTYPE.TXT "class" legend (combat.md corpus-verified): 1=Infantry, 4=HQ,
-// 5=Cavalry, 7=Artillery. Superset table -- a test references only the ids it
-// authors a unit for; the rest are never joined.
+// 5=Cavalry, 7=Artillery, 3=Specialist. "Stack" (Stage 7 Task 9 Wave 2, item B
+// citation): corpus-verified 2 for Artillery/Horse Artillery/Heavy Mortar, 1
+// for everything else -- 9007 (class 7, Artillery) carries Stack=2 to match;
+// every other row keeps the corpus's own default (1). Superset table -- a
+// test references only the ids it authors a unit for; the rest are never
+// joined.
 inline SpreadTable makeUnitTypes() {
     SpreadTable t;
-    t.header = {"ID", "MP", "class"};
-    t.rows = {{"9001", "5", "1"}, {"9002", "5", "1"}, {"9003", "5", "4"},
-              {"9005", "5", "5"}, {"9007", "5", "7"}};
+    t.header = {"ID", "MP", "class", "Stack"};
+    t.rows = {{"9001", "5", "1", "1"}, {"9002", "5", "1", "1"}, {"9003", "5", "4", "1"},
+              {"9005", "5", "5", "1"}, {"9007", "5", "7", "2"}, {"9008", "5", "3", "1"}};
     return t;
 }
 
 // Weapon 501 melee (Range 0), 502 medium (Range 1), 505 artillery (Range 5).
 // "Power" is this port's own reading of the raw g_WeaponTable +0x5c column
-// (combat.cpp's own citation -- not independently confirmed).
+// (combat.cpp's own citation -- not independently confirmed). "HandtoHand"
+// (+0x60, immediately after "Power" in WEAPON.TXT's own header order) is the
+// return-fire round's own weapon-power term source (Stage 7 Task 9 Wave 2,
+// Item A citation) -- set equal to "Power" here so pre-existing return-fire
+// tests keep their prior magnitudes; combat_test.cpp's own Item-A test uses a
+// deliberately DIFFERENT value to prove the column split.
+//
+// 505's own "0".."5" columns (Wave 6 Task B [RE FUN_00466350]): the real
+// WEAPON.TXT per-distance accuracy row a Range>1 attacker's FORWARD term3
+// now indexes by hex distance (combat.cpp's own `rangedWeaponPowerTerm`
+// citation) -- only defined out to Range (5), matching every real corpus
+// row's own "no data past Range" shape. Deliberately a DIFFERENT magnitude
+// than the retired flat Power(200)*0.01==2.0 reading (a simple decreasing
+// curve, RAW/unscaled per the pin) so a test exercising this column proves
+// the real per-distance lookup ran, not a coincidence that happens to match
+// the old simplification -- combat_test.cpp's own "Wave 5 Task R" test is
+// the one this specific shape was chosen for (distance 1 -> 24).
 inline SpreadTable makeWeapons() {
     SpreadTable t;
-    t.header = {"ID", "Range", "Power", "Indirect?", "Full Supply", "Supply Cost"};
+    t.header = {"ID",  "Range", "Power", "HandtoHand", "Indirect?", "Full Supply", "Supply Cost",
+               "0",   "1",     "2",     "3",          "4",         "5"};
     t.rows = {
-        {"501", "0", "50", "0", "8", "1"},
-        {"502", "1", "50", "0", "8", "1"},
-        {"505", "5", "200", "0", "8", "1"},
+        {"501", "0", "50", "50", "0", "8", "1", "", "", "", "", "", ""},
+        {"502", "1", "50", "50", "0", "8", "1", "", "", "", "", "", ""},
+        {"505", "5", "200", "200", "0", "8", "1", "30", "24", "18", "12", "6", "3"},
     };
     return t;
 }

@@ -25,3 +25,17 @@ TEST_CASE("rawIntAt degrades out-of-range/junk columns to the fallback, in-range
     CHECK(rawIntAt(raw, 3, -1) == -1);   // out of range -> fallback
     CHECK(rawIntAt({}, 0, 7) == 7);      // empty row -> fallback
 }
+
+TEST_CASE("legendGatedRowKey qualifies iff the row's first token lands in (0, maxExclusive), "
+          "shared by SOUNDFX.TXT and VIDEO.TXT's legend-skip parsers") {
+    CHECK(legendGatedRowKey({"1001", "0", "1", "inf.wav"}) == std::optional<int>(1001));
+    CHECK(legendGatedRowKey({"5", "1", "2", "a", "b"}) == std::optional<int>(5));  // VIDEO.TXT's #Clips shape
+    CHECK(legendGatedRowKey({"0", "x"}) == std::nullopt);           // 0 excluded (the lower bound is exclusive)
+    CHECK(legendGatedRowKey({"10000"}) == std::nullopt);            // == maxExclusive excluded (upper bound exclusive)
+    CHECK(legendGatedRowKey({"-5"}) == std::nullopt);                // negative -> outside (0, max)
+    CHECK(legendGatedRowKey({"Infantry = 1001"}) == std::nullopt);   // legend row: non-numeric first token -> 0
+    CHECK(legendGatedRowKey({";comment"}) == std::nullopt);          // comment row: non-numeric -> 0
+    CHECK(legendGatedRowKey({}) == std::nullopt);                    // empty row -> parseIntLenient("") -> 0
+    CHECK(legendGatedRowKey({"50"}, /*maxExclusive=*/10) == std::nullopt);  // custom ceiling respected
+    CHECK(legendGatedRowKey({"5"}, /*maxExclusive=*/10) == std::optional<int>(5));
+}

@@ -22,6 +22,7 @@
 #include "gamedata/roster.h"
 #include "gamedata/scenario.h"
 #include "gamedata/spread.h"
+#include "gamedata/videotable.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
@@ -171,6 +172,40 @@ TEST_CASE("corpus: every MHX parses; scenario maps cross-validate via loadScenar
         ++saveMhx;
     }
     CHECK(saveMhx == 2);  // 215 total MHX − 213 scenario MHX
+}
+
+TEST_CASE("corpus: BULL1's own terrain-flags word (MapHex::u2) partitions into VIDEO.TXT's "
+          "Grass/Woods/Fort buckets plausibly -- fort rare, woods common, grass majority "
+          "[RE av.md/mhx.md field-2 pin, Stage 7 Task 9]",
+          "[corpus]") {
+    const fs::path root = dataRoot();
+    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const fs::path bull1 = root / "CWG2DATA" / "SCENARIO" / "BULL1.MHX";
+    if (!fs::exists(bull1)) SKIP("no BULL1.MHX at " + bull1.string());
+
+    const std::vector<MapHex> hexes = loadMapHexes(bull1);
+    REQUIRE(hexes.size() == 4400);  // this file's own xsize*ysize total
+    int grass = 0, woods = 0, fort = 0;
+    for (const MapHex& h : hexes) {
+        switch (videoTerrainBucket(h.u2)) {
+            case VideoTerrain::kGrass: ++grass; break;
+            case VideoTerrain::kWoods: ++woods; break;
+            case VideoTerrain::kFort: ++fort; break;
+        }
+    }
+    // Pinned EXACT counts for this one file (docs/formats/mhx.md field-2 row,
+    // Stage 7 Task 9's own corpus check -- computed directly off the shipped
+    // BULL1.MHX, not a recorded/replayed blob: any regression in either the
+    // u2 load path or videoTerrainBucket's own bit tests trips this). BULL1
+    // itself has zero fort hexes -- unsurprising for a single battlefield (74
+    // of the corpus's 213 scenario files carry any at all, docs/formats/
+    // mhx.md's own full-corpus citation: 27.1%/0.2%/72.6% Woods/Fort/Grass) --
+    // "fort rare" is a corpus-wide fact, not a per-file guarantee, so this
+    // file's own 0 is the correct, cited expectation here, not a red flag.
+    CHECK(grass == 3119);
+    CHECK(woods == 1281);
+    CHECK(fort == 0);
+    CHECK(grass + woods + fort == 4400);
 }
 
 TEST_CASE("corpus: every TMD and MLB parses", "[corpus]") {

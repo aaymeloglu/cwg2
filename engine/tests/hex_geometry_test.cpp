@@ -1,7 +1,10 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstdlib>
+
 #include "battle/camera.h"
 #include "battle/hex_geometry.h"
+#include "rules/movement.h"
 
 using namespace cwg2;
 
@@ -9,12 +12,60 @@ TEST_CASE("hex absolute coordinates follow the 53/30 stagger") {
     REQUIRE(HexGeometry::absX(0) == 0);
     REQUIRE(HexGeometry::absX(1) == 53);
     REQUIRE(HexGeometry::absX(10) == 530);
-    // row pitch 60; odd columns offset by 30 (PARITY CONFIRMED empirically,
-    // Stage 5 Task 7 Step 6 — see hex_geometry.h).
-    REQUIRE(HexGeometry::absY(0, 0) == 0);
-    REQUIRE(HexGeometry::absY(0, 1) == 60);
-    REQUIRE(HexGeometry::absY(1, 0) == 30);
-    REQUIRE(HexGeometry::absY(1, 1) == 90);
+    // row pitch 60; EVEN columns offset by 30 (PARITY CORRECTED, Stage 7
+    // Task 9 hex-parity reconciliation — supersedes the Stage 5 Task 7 Step
+    // 6 "ODD columns" pin; see hex_geometry.h's full derivation).
+    REQUIRE(HexGeometry::absY(0, 0) == 30);
+    REQUIRE(HexGeometry::absY(0, 1) == 90);
+    REQUIRE(HexGeometry::absY(1, 0) == 0);
+    REQUIRE(HexGeometry::absY(1, 1) == 60);
+}
+
+// PERMANENT [INV], added Stage 7 Task 9 (hex-parity reconciliation): the
+// game-logic neighbor table (rules/movement.cpp's hexNeighbors) and the
+// rendering stagger (HexGeometry::absX/absY) are two INDEPENDENTLY derived
+// systems that must agree on which hexes are visually adjacent -- exactly
+// the invariant that silently broke for the length of Stage 5-7 (hexNeighbors
+// and HexGeometry disagreed on column parity; every "neighbor" two columns
+// apart in the wrong direction actually rendered a full extra half-row away,
+// and one direction's diagonal neighbor rendered at the SAME pixel row as its
+// origin). Nothing in the old suite tied the two systems together, so the
+// mismatch shipped through three stages undetected until a real captured
+// attack (combat.md "THE 6931 ADJACENCY FINDING") exposed it structurally.
+// This test would have caught it on day one: for every hex in a sweep and
+// every one of its 6 hexNeighbors, the screen-pixel delta (via the SAME
+// absX/absY formula hexToScreen itself uses) must be exactly one of the six
+// legal staggered-hex step vectors -- never 0 (an accidental same-pixel
+// overlap) and never a doubled step (the two-parities-disagree symptom).
+TEST_CASE("[INV] hexNeighbors and HexGeometry agree on visual adjacency: every "
+          "neighbor hex renders exactly one hex-step away, never overlapping "
+          "or double-stepped") {
+    constexpr int kXPitch = HexGeometry::kXPitch;  // 53
+    constexpr int kYHalf = HexGeometry::kYHalf;    // 30
+    for (int col = 0; col < 12; ++col) {
+        for (int row = 0; row < 12; ++row) {
+            const int ox = HexGeometry::absX(col), oy = HexGeometry::absY(col, row);
+            for (const auto& [ncol, nrow] : hexNeighbors(col, row)) {
+                const int nx = HexGeometry::absX(ncol), ny = HexGeometry::absY(ncol, nrow);
+                const int dx = nx - ox, dy = ny - oy;
+                INFO("hex (" << col << "," << row << ") -> neighbor (" << ncol << "," << nrow
+                              << "): screen delta (" << dx << "," << dy << ")");
+                if (ncol == col) {
+                    // Same-column neighbor: a full row-step vertically, no
+                    // horizontal shift, parity-independent by construction.
+                    CHECK(dx == 0);
+                    CHECK(std::abs(dy) == 2 * kYHalf);
+                } else {
+                    // Diagonal neighbor (adjacent column): exactly one
+                    // column-pitch horizontally, and exactly a HALF row-step
+                    // vertically -- never 0 (overlap) and never a full/double
+                    // row-step (the parity-mismatch symptom this test guards).
+                    CHECK(std::abs(dx) == kXPitch);
+                    CHECK(std::abs(dy) == kYHalf);
+                }
+            }
+        }
+    }
 }
 
 TEST_CASE("hexId split matches col*100+row") {
@@ -31,14 +82,17 @@ TEST_CASE("hexToScreen applies the camera pixel offset and the -5 origin bias") 
     cam.scrollTo(0, 0);
     auto origin = hexToScreen(cam, 0, 0);
     REQUIRE(origin.x == -5);
-    REQUIRE(origin.y == -5);
+    // col 0 is even: gets the +30 stagger under the corrected parity, so the
+    // origin hex is NOT flush with y=-5 the way col 1 (odd) would be.
+    REQUIRE(origin.y == 30 - 5);
 
     cam.scrollTo(10, 10);
     auto s = hexToScreen(cam, 12, 9);
     // absX(12) - pixelOffsetX() - 5 = 636 - 530 - 5
     REQUIRE(s.x == 636 - 530 - 5);
-    // absY(12,9) - pixelOffsetY() - 5 = 540 - 600 - 5 (col 12 is even: no +30)
-    REQUIRE(s.y == 540 - 600 - 5);
+    // absY(12,9) - pixelOffsetY() - 5 = 570 - 600 - 5 (col 12 is even: +30
+    // applies under the corrected parity — HexGeometry::absY).
+    REQUIRE(s.y == 570 - 600 - 5);
 }
 
 TEST_CASE("pixelToHex inverts hexToScreen inside the cell body") {
@@ -146,42 +200,45 @@ TEST_CASE("pixelToHex: west and north virtual-edge candidates never both apply t
     // 004748d0's own edge-fallback processes its col=-1 (WEST) table BEFORE
     // its row=-1 (NORTH) one (re-derived directly from the shard during Task
     // 12's spec review, correcting an earlier version of this port that had
-    // the two swapped — see hex_geometry.h's own citation). This test can't
-    // pin that order with a same-pixel scan-order TIE, because no such tie
-    // is constructible: under this port's pinned geometry, a west
-    // candidate's slack body and a north candidate's slack body are
-    // ALWAYS disjoint. At their closest possible approach (col=-1,row=0 vs
-    // row=-1,col=0 — every other index pair is farther apart, verified by
-    // sweeping scrollCol/scrollRow x0..7 and the row/col index x0..19
-    // during review), the two slack-inflated y-ranges are exactly
-    // (10,95) and (-80,5) relative to the same origin — a fixed, unbridgeable
-    // 5px gap (95's near-neighbour would need to start below 5, but starts
-    // at 10). This test pins that gap directly: the pixel sitting in it
-    // resolves to NEITHER virtual candidate.
+    // the two swapped — see hex_geometry.h's own citation).
+    //
+    // REDERIVED (Stage 7 Task 9 hex-parity reconciliation): under the
+    // now-superseded parity, west's and north's slack-inflated bodies sat in
+    // a fixed, disjoint 5px y-gap, so no pixel could ever reach both and the
+    // west-before-north scan order was provably inert. Under the CORRECTED
+    // parity that gap closes — west (col=-1, now the "no +30" side) and
+    // north (col=0/row=-1, now the "+30" side) genuinely overlap for a range
+    // of pixels near the map's top-left corner (own re-derivation, confirmed
+    // by an exhaustive integer sweep of both slack rects). The scan order
+    // remains behaviorally inert regardless, but for a DIFFERENT reason now:
+    // resolution is nearest-cell-CENTER (input_HitTestUnitsAtPixel,
+    // hex_geometry.h), and no pixel in the overlap is an exact tie between
+    // the two centers, so order (which only ever breaks exact ties) never
+    // gets a chance to matter. This test now pins that overlap-but-still-
+    // deterministic behavior directly instead of a disjointness claim.
     Camera cam(5, 5);
     cam.scrollTo(0, 0);
     const ScreenXY west = hexToScreen(cam, -1, 0);
     const ScreenXY north = hexToScreen(cam, 0, -1);
+    const ScreenXY westCenter{west.x + HexGeometry::kCellW / 2, west.y + HexGeometry::kCellH / 2};
+    const ScreenXY northCenter{north.x + HexGeometry::kCellW / 2,
+                                north.y + HexGeometry::kCellH / 2};
 
-    // West's own near-edge slack boundary (y = west.y - 15, exclusive) and
-    // north's own far-edge slack boundary (y = north.y + kCellH + 10,
-    // exclusive) are respectively 10 and 5 relative to a shared origin here
-    // — the pixel at y=7, squarely in the 5px gap between them, must miss
-    // both (and, on this isolated 5x5 map far from any other geometry, miss
-    // entirely).
-    REQUIRE(west.y - 15 == 10);   // pins the 5px-gap derivation itself
-    REQUIRE(north.y + HexGeometry::kCellH + 10 == 5);
-    CHECK_FALSE(pixelToHex(cam, west.x + 35, 7).has_value());  // in the gap: no candidate at all
+    // A pixel at the shared map-origin corner sits inside BOTH candidates'
+    // slack bodies now (own re-derivation) but resolves unambiguously to
+    // whichever CENTER it's actually closer to — here, north's.
+    auto hitNearOrigin = pixelToHex(cam, 0, 0);
+    REQUIRE(hitNearOrigin.has_value());
+    CHECK(hitNearOrigin->col == 0);
+    CHECK(hitNearOrigin->row == -1);
 
-    // Each side of the gap, taken alone, DOES resolve — to its own virtual
-    // cell, confirming the fallback logic itself (not just the gap) works.
-    auto hitWest = pixelToHex(cam, west.x + 35, west.y + 30);
-    REQUIRE(hitWest.has_value());
-    CHECK(hitWest->col == -1);
-    CHECK(hitWest->row == 0);
-
-    auto hitNorth = pixelToHex(cam, north.x + 35, north.y + 30);
-    REQUIRE(hitNorth.has_value());
-    CHECK(hitNorth->col == 0);
-    CHECK(hitNorth->row == -1);
+    // A pixel offset toward west's own center, while still inside both
+    // slack bodies, resolves to west instead — proving both candidates are
+    // live contenders and nearest-center (not scan order) is what decides.
+    const int biasedX = (westCenter.x + northCenter.x) / 2 - 10;
+    const int biasedY = (westCenter.y + northCenter.y) / 2;
+    auto hitWestSide = pixelToHex(cam, biasedX, biasedY);
+    REQUIRE(hitWestSide.has_value());
+    CHECK(hitWestSide->col == -1);
+    CHECK(hitWestSide->row == 0);
 }

@@ -17,12 +17,16 @@
 #include "battle/modifier_cells.h"
 #include "battle/tile_set.h"
 #include "battle/unit_sprites.h"
+#include "gamedata/aiprefs.h"
 #include "gamedata/gamedata_paths.h"
+#include "gamedata/soundfx.h"
 #include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
+#include "gamedata/videotable.h"
 #include "rules/movement.h"
 #include "rules/orders.h"
+#include "rules/presentation.h"
 #include "rules/rng.h"
 #include "rules/turn.h"
 #include "shell/confirm_modal.h"
@@ -36,6 +40,15 @@
 #include "ui/wood_style.h"
 
 namespace cwg2 {
+
+// Forward-declared only (Stage 7 Task 15): ai_turn_driver.h itself includes
+// THIS header (its own constructor takes a BattleScreen&), so a full
+// #include here would cycle. BattleScreen owns its driver behind
+// std::unique_ptr<AiTurnDriver> -- legal with an incomplete type as long as
+// the destructor (which needs AiTurnDriver's full definition to delete it)
+// is declared here and DEFINED out-of-line in battle_screen.cpp, which does
+// include ai_turn_driver.h.
+class AiTurnDriver;
 
 // GamePhase::Battle (Stage 5 Task 10): the scrollable, keyboard-navigable
 // battlefield. enter() builds the terrain/unit rendering stack (TileSet,
@@ -61,7 +74,23 @@ public:
     // concrete StdRng (not a swappable pointer) precisely so `input_`'s own
     // `Rng&` reference, bound once at construction, never dangles -- there
     // is no post-construction reseed seam by design.
-    explicit BattleScreen(BattleModel model, uint32_t rngSeed = std::random_device{}());
+    //
+    // Stage 7 Task 15: `aiRngSeed` seeds `aiChanceRng_` -- the AI planner's
+    // OWN stream (rng.md stream 2, rng_RandCrt/004df000: ai_AssignGroupOrders'
+    // change-chance gates, ai_CalculateGlobalStrategy's flip roll), kept
+    // SEPARATE from `rngSeed`/`rng_` (stream 1, the combat/game stream) --
+    // rng.md's own stream-separation citation, av.md's independent
+    // confirmation. A genuinely random default like rngSeed's own; callers
+    // wanting a reproducible AI battle (tests, --screenshot) pass both
+    // explicitly.
+    explicit BattleScreen(BattleModel model, uint32_t rngSeed = std::random_device{}(),
+                          uint32_t aiRngSeed = std::random_device{}());
+    // Out-of-line (battle_screen.cpp, where ai_turn_driver.h's full
+    // definition is visible) -- required because aiDriver_ is a
+    // std::unique_ptr<AiTurnDriver> over the forward-declared type above; an
+    // implicit/inline destructor here couldn't call AiTurnDriver's own
+    // destructor.
+    ~BattleScreen() override;
 
     GamePhase phase() const override { return GamePhase::Battle; }
     void enter(AppContext&) override;
@@ -93,9 +122,12 @@ public:
     const std::string& arrivalModalMessage() const { return arrivalModalMessage_; }
     // The combat-result modal BODY, as an aligned ModalTable (Pass-4 item 3 /
     // oracle 33): headers Attacker|Defender, rows Firepower / Casualties /
-    // Morale-VPs / Supply, + a "Leaders Killed N" footnote when nonzero. The
-    // SINGLE SOURCE of the modal's quantities. presentAttackResult feeds this
-    // straight to NoticeBox::setTable for true right-aligned columns.
+    // Morale-VPs / Supply, + a per-side "Leaders Killed A/D" footnote when a
+    // replacement actually landed (Wave 3 fix, owner bugs #5/#7 -- gated on
+    // `leadersReplaced`, not every landed wound roll; see buildAttackResultModal's
+    // own citation). The SINGLE SOURCE of the modal's quantities.
+    // presentAttackResult feeds this straight to NoticeBox::setTable for true
+    // right-aligned columns.
     static ModalTable buildAttackResultModal(const AttackResult& result);
     // The same body rendered to the padded, newline-joined STRING form (byte-
     // identical to the pre-item-3 output). Kept as the queue fallback and the
@@ -103,6 +135,20 @@ public:
     // battle_screen_test; derived from buildAttackResultModal so the two never
     // drift. Exposed static so a test can assert quantities without a full attack.
     static std::string formatAttackResultModal(const AttackResult& result);
+    // Stage 7 Task 10 [RE]: the endgame result movie's bare filename, side x
+    // outcome. av.md's Task 10 micro-pin: `video_PlayEndgameSmk` (00458ec0)
+    // cleanly pins the SIDE half in code (g_LocalPlayerSide==0 selects the
+    // confederate pair winc.smk/losec.smk, else the union pair winu.smk/
+    // loseu.smk); the WIN-vs-LOSE half reads a stack local the function's
+    // own prologue never initializes (raw-disasm-confirmed UB in the
+    // shipped binary) -- NOT replicated. This ports the SIDE half verbatim
+    // and sources win/lose from the port's own perspective-correct
+    // `BattleGrade` instead (turn.h), per Task 7's own recommendation. The
+    // original's own win/lose selector is a bare boolean (no third state);
+    // a Draw grade maps to the LOSE filename, preserving that binary shape
+    // rather than inventing a draw-specific asset family the corpus doesn't
+    // have.
+    static std::string endgameSmkName(int side, const BattleGrade& grade);
     // Stage 6 Task 10 Commit D: turns one resolved attack (issued via
     // input_.handleMapLeftClick's own attack-gesture branch) into the modal
     // sequence gameplay.md §2 pins: a rejection modal (out-of-range/illegal,
@@ -113,15 +159,20 @@ public:
     // Replaced` / `attackerLeaderReplaced` -- string_1 entries 14/15, the
     // "during the animation phase" step; THEN the result modal itself, an
     // aligned two-column table (buildAttackResultModal / NoticeBox::setTable,
-    // item 3) with a "Leaders Killed" footnote when `result.leadersCasualty>0`.
+    // item 3) with a per-side "Leaders Killed A/D" footnote when
+    // `result.leadersReplaced>0` (Wave 3 fix).
     // Reuses turnModal_/modalQueue_ (the SAME wood-styled widget beginHalfModal
     // Sequence drives) rather than a second modal type -- sets
     // `modalQueuePurpose_` to `kAttackResult` so openNextModal's drain tail
     // skips the half-start-only auto-select/recenter step. Public as a test
-    // seam (same rationale as formatAttackResultModal). Combat clip/sound
-    // playback is Stage-7 deferred (combat.md) -- this is the textual
-    // presentation gameplay.md §2 pins.
-    void presentAttackResult(const AttackResult& result);
+    // seam (same rationale as formatAttackResultModal). Sound already played
+    // in finalizeAttack, BEFORE this call (battle_screen_input.cpp's own
+    // citation); Stage 7 Task 9: combat SMK clip playback (playCombatClips)
+    // now runs HERE, first thing, before any modal is queued -- av.md's own
+    // sound-then-clips-then-modal ordering. Takes AppContext now (Task 9:
+    // the clip seam needs it) -- every other call here stayed value-only
+    // before this.
+    void presentAttackResult(AppContext& ctx, const AttackResult& result);
     const Camera* camera() const { return camera_ ? &*camera_ : nullptr; }
     const BattleHud& hud() const { return hud_; }
     // Dev/debug seam (Round-3 Item 3, rail render-debug): lets main.cpp's
@@ -142,10 +193,20 @@ public:
     // attack-gesture branch uses (issueAttackOrder), by hex (col,row), and
     // presents the result through the SAME modal sequence a real click
     // would -- so main.cpp's --attack flag can screenshot the result modal
-    // headlessly, not just assert on the returned AttackResult.
-    AttackResult devIssueAttack(int toCol, int toRow) {
+    // headlessly, not just assert on the returned AttackResult. Wave 5 Task
+    // M: mirrors handleMapLeftClick's own real-click branch -- a triggering
+    // click for a HUMAN attacker stashes instead of resolving (`result` is
+    // then a synthetic ok=false placeholder, not a real rejection), so this
+    // opens the combat-choice modal instead of presenting it as a result.
+    // ai_turn_driver.cpp's own calls through this seam never hit that branch
+    // (AI never stashes, resolveOrDeferStackChoice's own citation).
+    AttackResult devIssueAttack(AppContext& ctx, int toCol, int toRow) {
         const AttackResult result = input_.issueAttackOrder(toCol * 100 + toRow);
-        presentAttackResult(result);
+        if (input_.pendingStackChoiceAttack()) {
+            openStackChoiceModal();
+        } else {
+            presentAttackResult(ctx, result);
+        }
         return result;
     }
     bool moveAnimating() const { return moveAnim_.has_value(); }
@@ -160,6 +221,14 @@ public:
     // Stage 6 Task 8.5 dev/test seams, same class of flag as devIssueMove.
     OrderResult devIssueFormationToggle() { return input_.issueFormationToggle(); }
     OrderResult devIssueDigIn() { return input_.issueDigIn(); }
+    // Stage 7 Task 6 test seam: the SFX wiring's own testable "decision"
+    // layer (battle_screen_input.h's voiceForUnit citation) -- which wav, if
+    // any, model_.state.units[stateUnitIdx] would play for `action`, via the
+    // SAME unitTypeIdOf + SoundFxTable::selectVoice composition
+    // playUnitVoice uses, without needing an SfxPlayer.
+    std::optional<std::string> devVoiceForUnit(int stateUnitIdx, SoundFxAction action) const {
+        return input_.voiceForUnit(stateUnitIdx, action);
+    }
     void devOpenRestModal() { openRestModal(); }
     // Selects `hexId`'s first occupant directly (bypassing pixelToHex) --
     // main.cpp's --select dev flag has hex coordinates, not screen pixels,
@@ -183,6 +252,10 @@ public:
     MenuBar& menuBarForTest() { return menuBar_; }
     bool confirmModalOpen() const { return confirmModal_ != nullptr; }
     const ConfirmModal* confirmModal() const { return confirmModal_.get(); }
+    // Wave 5 Task M test/dev seams, same class as confirmModalOpen()/
+    // confirmModal() above.
+    bool stackChoiceModalOpen() const { return stackChoiceModal_ != nullptr; }
+    const ConfirmModal* stackChoiceModal() const { return stackChoiceModal_.get(); }
     // Stage 6 Task 13 dev/screenshot seams (same class as devIssueMove/
     // devOpenRestModal): open each overlay headlessly so main.cpp's
     // --tent/--casualty/--endgame can dump it for an oracle eyeball.
@@ -205,6 +278,120 @@ public:
         resupplyModal_->selectTier(tier);
         handleEvent(ctx, UiEvent::key(UiKey::Enter));
     }
+
+    // ---- Stage 7 Task 14/15: AI turn driver seams --------------------------
+    // Which side(s) the computer plays. `setAiSide` remains a dev/test-only
+    // affordance for AiTurnDriver's OWN direct unit tests (which construct
+    // their own driver and never touch this screen's internal aiDriver_ at
+    // all); the REAL vs-AI entry point is ScenarioSelectScreen's START
+    // handler (Task 15), which sets model_.aiControlled BEFORE this screen
+    // is even constructed -- enter() reads it once, below, to decide whether
+    // to build aiDriver_ at all. ai.md "Seat encoding": the per-half
+    // g_AiAutoPlay recompute this array replaces is mirrored not by caching
+    // a boolean, but by update() reading `model_.aiControlled[currentSide]`
+    // FRESH every frame (see update()'s own citation) -- currentSide already
+    // flips at half boundaries via the existing turn machinery, so indexing
+    // this fixed per-side array by the live currentSide reproduces the
+    // original's per-half recompute for free, for the one-AI-seat case the
+    // owner scoped this task to (CvC, aiControlled=={true,true}, is
+    // unreachable from any wired entry point today).
+    bool aiControlled(int side) const {
+        return (side == 0 || side == 1) && model_.aiControlled[size_t(side)];
+    }
+    void setAiSide(int side, bool ai) {
+        if (side == 0 || side == 1) model_.aiControlled[size_t(side)] = ai;
+    }
+    // Selects `stateUnitIdx` DIRECTLY (unlike devSelectHex's "first occupant
+    // of a hex") -- AiTurnDriver's own orders name an exact unit (a stacked
+    // hex may hold more than one), so it needs the precise-index analogue of
+    // devSelectHex/right-click-select rather than a hex-based lookup. false
+    // (no selection change) on an invalid index or a dead (men<=0) unit.
+    bool aiSelectUnit(int stateUnitIdx) {
+        if (stateUnitIdx < 0 || size_t(stateUnitIdx) >= model_.state.units.size()) return false;
+        if (model_.state.units[size_t(stateUnitIdx)].men <= 0) return false;
+        model_.selectedUnit = stateUnitIdx;
+        hud_.noteSelection(model_.state.units[size_t(stateUnitIdx)].side, stateUnitIdx);
+        input_.recomputeMoveRange();
+        return true;
+    }
+    // The move-range cache (hexId -> MP cost) for whatever's currently
+    // selected -- devAttackRangePtr's own sibling, same narrow-dev-seam
+    // rationale, needed by AiTurnDriver's own "closest reachable hex toward
+    // an out-of-range target" fallback (the port's own stand-in for
+    // ai_DrlProcessOrderMessage's state_RecomputeMoveRange/ExtractMovePath
+    // "walk toward the target" machinery, ai.md's own citation).
+    const std::unordered_map<int, int>* devMoveRangePtr() const { return input_.moveRangePtr(); }
+    // Rest, applied DIRECTLY (bypasses the resupply-ladder MODAL openRestModal
+    // builds) -- reuses the EXACT SAME applyRest call + bookkeeping the
+    // modal's own confirm-handler runs (handleEvent's resupplyModal_ branch),
+    // just triggered without a widget in between. ai.md's own "AI halves
+    // never block on modals" verdict (FUN_00483e50's silent auto-answer)
+    // means AiTurnDriver must never open a REAL resupply ladder and wait on
+    // it; this is that silent path, not a parallel apply mechanism -- same
+    // rules::applyRest call, same undo_/hud_/recomputeMoveRange/voice
+    // bookkeeping, only the widget is skipped. `tier` is caller-chosen
+    // (AiTurnDriver cites its own SupplyTier::kFull default, ai.md's "0x411
+    // literal" pin for the Rest arm).
+    OrderResult devIssueRest(AppContext& ctx, SupplyTier tier) {
+        if (!model_.selectedUnit) return OrderResult{false, ""};
+        const int unitIdx = *model_.selectedUnit;
+        const bool night = TurnController::isNight(ctx.paths, model_.set.info, model_.state);
+        const RestDigInStatParams stat{/*difficulty=*/0, /*timeOfDayBonus=*/night ? 4 : 0};
+        const OrderResult r = applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
+                                        transFx_, weapons_, tier, rng_, stat, &undo_);
+        if (r.ok) {
+            hud_.setUndoEnabled(!undo_.empty());
+            input_.recomputeMoveRange();
+            input_.playUnitVoice(unitIdx, SoundFxAction::kRest);
+        }
+        return r;
+    }
+    // The bulk end-turn resupply pass, applied DIRECTLY -- the SAME
+    // endTurnBulkResupply call endTurn()'s own modal confirm-handler makes,
+    // without ever building/showing that modal. AiTurnDriver's own
+    // finishEndTurn-not-endTurn citation: "bulk-resupply at AI end-turn
+    // resolves silently" -- this is the "resolves" half (the effect still
+    // happens), devFinishEndTurn below is the "silently" half (no modal
+    // wrapper, no bulk-resupply PREVIEW dialog).
+    BulkResupplyResult devApplyBulkResupply(SupplyTier tier) {
+        return endTurnBulkResupply(model_.state, model_.state.currentSide, model_.set.map, weapons_, tier);
+    }
+    // Clears the undo stack without touching anything else -- AiTurnDriver's
+    // own "undo must not span the AI half" seam (Stage 6's existing
+    // undo-clearing convention: attack/dig-in/rest are barrier orders that
+    // already CLEAR undo_ on success, movement.h's own UndoStack citation;
+    // enter() clears it at battle start the same way). Public because
+    // AiTurnDriver -- not a BattleScreen method -- is the caller.
+    void devClearUndo() {
+        undo_.clear();
+        hud_.setUndoEnabled(false);
+    }
+    // finishEndTurn(), exposed directly -- AiTurnDriver's own "call
+    // finishEndTurn() directly, NOT endTurn()" design: endTurn() ALWAYS opens
+    // the bulk-resupply PREVIEW modal (ai.md: AI halves never block on a
+    // modal), so the AI's own half-end skips that wrapper and goes straight
+    // to the checkBattleEnd + endHalf + handover-modal-sequence tail
+    // finishEndTurn() already implements -- the Dawn/Dusk/Night ambience cue
+    // (Stage 7 Task 10) lives there too, so this preserves it for free.
+    void devFinishEndTurn(AppContext& ctx) { finishEndTurn(ctx); }
+    // AI-half message-bar status text (Wave 8 Task S: strings 662/663/664 --
+    // NOT str-656, which the port never shows at all, see
+    // ai_turn_driver.h's own "str-656" citation). Reuses the SAME
+    // hud_.setMapHint()/messageText() lane the human's own mouse-hover map
+    // hint and rejectHint()'s own rejection hint already share
+    // (BattleScreenInput's own citations) -- non-blocking, pure text, no
+    // modal. AiTurnDriver is the only caller. handleEvent's own MouseMove
+    // branch skips recomputing the hover hint from mapHint() while
+    // aiControlsCurrentSide() is true (this method's own sibling gate,
+    // right there), so nothing here gets stomped mid-half by the human's
+    // own idle mouse movement while just watching the AI's half play out.
+    void devSetAiStatusHint(const std::string& text) { hud_.setMapHint(text); }
+    // Stage 7 Task 15: whether enter() built this screen's own internally-
+    // owned AiTurnDriver (update()'s own citation) -- a test seam for
+    // asserting the WIRING exists (item 2's own remit), independent of the
+    // AI-vs-human battle-outcome tests that drive a separately-constructed
+    // AiTurnDriver directly (ai_turn_test.cpp's own established pattern).
+    bool hasAiDriverForTest() const { return aiDriver_ != nullptr; }
 
 private:
     // Index into model_.set.roster.units (a ROSTER index, NOT a
@@ -232,6 +419,21 @@ private:
     void centerCameraOnFirstPlayerUnit();
     void selectFirstPlayerUnit();
 
+    // Stage 7 Task 15 fix round (owner playtest bug: "I chose confederacy...
+    // now it's the union's turn... and I'm still controlling the union"):
+    // true while the CURRENTLY ACTIVE side is AI-controlled. Order-issuing
+    // human input -- map clicks that move/attack, and the formation/dig-in/
+    // rest/undo/end-turn hotkeys and buttons -- must be inert during this
+    // window; handleEvent's own call sites gate on this. Selection
+    // (right-click) and camera pan/scroll are NOT order-issuing and stay
+    // live, so a human watching a vs-AI battle can still look around --
+    // ai.md/gameplay.md's own AI-half capture never shows the human
+    // intervening, but says nothing about mere observation either. JUDGED,
+    // cited here rather than silently narrowed.
+    bool aiControlsCurrentSide() const {
+        return model_.aiControlled[size_t(model_.state.currentSide)];
+    }
+
     // Stage 6 Task 7: end-turn (button click or the Cmd/Ctrl-T accelerator)
     // -> TurnController::endHalf() -> a modal sequence of up to three
     // messages (beginHalfModalSequence, below) -> auto-select + camera-
@@ -257,6 +459,12 @@ private:
     // endTurn() when there's nothing to preview (defensive: camera_ unset)
     // and from handleEvent's resupplyModal_ dismiss branch on confirm.
     void finishEndTurn(AppContext& ctx);
+
+    // Stage 7 Task 10 [RE]: fires the per-turn day/night/dawn/dusk ambience
+    // cue on the ONE half-end per full turn that actually advances the
+    // schedule index (finishEndTurn's own EndHalfResult::turnAdvanced) --
+    // see the .cpp definition for the full citation.
+    void playTurnScheduleCue(AppContext& ctx, const EndHalfResult& result);
 
     // Stage 6 Task 13: the mid-battle / endgame overlay screens (Command Tent,
     // casualty report, endgame report, objectives briefing). Owned here rather
@@ -329,6 +537,15 @@ private:
     // resupply path builds the SAME widget type). No-op (no modal opened) if
     // prepareRestModal() returns nullopt (no own-side unit selected).
     void openRestModal();
+    // Wave 5 Task M: builds stackChoiceModal_ from input_.pendingStackChoiceAttack()
+    // (no-op if unset). string_2 entries 23/24 (verbatim, re/export-resources/
+    // string_2.txt) and string_16 entries 247-250 (button labels) -- the
+    // oracle screenshot's own pinned layout for Arm A ("Both Units" LEFT,
+    // "Just Artillery" RIGHT); Arm B mirrors it (own citation, corroborated
+    // by FUN_0047d0b0's own button-table declaration parity, both dialogs
+    // sharing the SAME first-button-is-"Just Artillery" shape). Wood-styled
+    // via turnModalStyle_, same borrowed-pointer contract as confirmModal_.
+    void openStackChoiceModal();
     // Sword over the map, hand over HUD chrome -- battlefield.md "Scrolling &
     // cursor". Takes the caller's already-computed hudConsumed (hud_.
     // handleEvent's own bottomBarRect()/minimap-rect containment check,
@@ -344,6 +561,25 @@ private:
     // the last, not a separate MP-exhaustion-specific or final-step-
     // specific event.
     void recenterCameraIfHexOutsideViewport(int hexId);
+
+    // Stage 7 Task 9: the AttackResult -> CombatPresentationInput bridge
+    // (rules/presentation.h's own citation on why this conversion lives in
+    // the shell, not rules/ -- "rules links gamedata only," VIDEO.TXT-domain
+    // bucketing is a shell-layer concern here). Reads model_.state (unit
+    // side/type via result.attacker/defenderIdx, still valid post-resolution
+    // since state.units is never erased) and model_.set.map (hex terrain via
+    // rules::hexAt + gamedata::videoTerrainBucket, Task 9's own RE pin --
+    // mhx.md field 2 / MapHex::u2). `ctx.prefs` (nullable) drives `enabled`;
+    // defaults true when unset (headless/tests), matching the original's own
+    // default-ON toggle (av.md).
+    CombatPresentationInput buildCombatPresentationInput(AppContext& ctx, const AttackResult& result) const;
+    // Builds the clip sequence (buildCombatPresentationInput + rules::
+    // buildCombatPresentation) and plays every kClip step through
+    // ctx.playClip, in queue order. No-op when ctx.playClip is unset
+    // (headless/tests -- the seam's own null-safe contract, screen.h's
+    // citation) -- every call site must still be reachable without a
+    // renderer for the existing headless test suite to stay green.
+    void playCombatClips(AppContext& ctx, const AttackResult& result);
 
     BattleModel model_;
 
@@ -379,6 +615,19 @@ private:
     // (gamedata/terrfx.h's own citation) -- TRANSFX.TXT, replacing the
     // earlier name-matching heuristic.
     TransFxTable transFx_;
+    // Stage 7 Task 6: the unit-action/combat voice table (gamedata/
+    // soundfx.h's own citation) -- loaded in enter() alongside unitTypes_/
+    // weapons_, passed by reference into input_'s constructor the SAME way
+    // every other gamedata table member here already is.
+    SoundFxTable soundFx_;
+    // Stage 7 Task 9: the combat-clip table (gamedata/videotable.h's own
+    // citation) -- loaded in enter() alongside soundFx_, the same "own
+    // dedicated-parser gamedata table" pattern. variantRng_ is VideoTable's
+    // OWN seam (VariantRng, deliberately NOT rules::Rng -- videotable.h's
+    // own citation on why a clip's cosmetic variant pick must never drain
+    // the replay-relevant gameplay stream), seeded independently of rng_.
+    VideoTable videoTable_;
+    StdVariantRng variantRng_;
     std::optional<Camera> camera_;
     std::optional<MapRenderer> renderer_;
     bool assetsLoaded_ = false;
@@ -402,6 +651,33 @@ private:
     // not a swappable pointer). Declared here (before hud_/input_) so it's
     // already alive when input_'s own constructor binds a reference to it.
     StdRng rng_;
+
+    // Stage 7 Task 15: the AI planner's OWN stream (this class's own
+    // constructor citation on stream separation from rng_) -- declared
+    // right after rng_, matching the constructor's own init-list order.
+    StdRng aiChanceRng_;
+    // aiprefs.txt, loaded in enter() alongside unitTypes_/weapons_ (gamedata/
+    // aiprefs.h's own loadAiPrefs citation) -- only actually read if
+    // aiDriver_ gets built (a fully-human battle never needs it, but loading
+    // it unconditionally is cheap and keeps enter()'s load sequence
+    // uniform).
+    AiPrefs aiPrefs_;
+    // battleTurnCount(ctx.paths, model_.set.info)'s own result, cached at
+    // enter() -- planAiTurn's own `totalTurns` parameter (ai_planner.h's
+    // citation), same value finishEndTurn() computes fresh from ctx.paths
+    // each call; aiDriver_ needs it at CONSTRUCTION time, before any
+    // finishEndTurn() call has happened yet.
+    int aiTotalTurns_ = 0;
+    // Built in enter() ONLY when model_.aiControlled has an AI seat
+    // (nullptr for a fully-human/hotseat battle -- no wasted allocation).
+    // update() ticks it once per frame whenever this screen's OWN
+    // aiControlled(currentSide) reads true; see update()'s and
+    // aiControlled()'s own citations for why this per-frame currentSide
+    // read is the faithful per-half mirror, not a cache. Side-agnostic by
+    // construction (AiTurnDriver's own per-side plan-history array already
+    // tracks both sides internally) -- ONE instance serves the whole
+    // battle, whichever side(s) end up AI-controlled.
+    std::unique_ptr<AiTurnDriver> aiDriver_;
 
     // Task 11: the real HUD (dual unit panels, button strip + hints, minimap
     // window) -- see battle_hud.h for the geometry citations. Needs a live
@@ -515,6 +791,13 @@ private:
     // Which menu command (menu_cmd::kNew or kExit) opened confirmModal_, so the
     // Yes branch can route New->menu vs Exit->quit.
     int confirmModalCommand_ = 0;
+
+    // Wave 5 Task M: the combat-choice modal (Arm A/B, openStackChoiceModal's
+    // own citation). Wood-styled via turnModalStyle_, same borrowed-pointer
+    // lifetime contract as confirmModal_ above -- input_.pendingStackChoiceAttack()
+    // is the single source of truth for WHICH dialog/pending attack this
+    // answers; this widget only carries the two-button UI state.
+    std::unique_ptr<ConfirmModal> stackChoiceModal_;
 };
 
 }  // namespace cwg2

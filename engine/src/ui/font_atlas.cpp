@@ -181,6 +181,69 @@ std::vector<std::string> wrapText(const FontAtlas& font, const std::string& text
     return lines;
 }
 
+std::vector<CenteredLine> wrapCentered(const FontAtlas& font, const std::string& text,
+                                       int maxWidth) {
+    std::vector<CenteredLine> lines;
+    const size_t n = text.size();
+    size_t pos = 0;
+    while (pos < n) {
+        const size_t lineStart = pos;
+        int runWidth = 0;             // iVar7: width since the last breakpoint
+        int lineWidth = 0;            // local_1c: width of the whole line so far
+        int committedWidth = 0;       // local_18: the centering-width snapshot
+        size_t breakPos = pos;        // local_14: cut point at the last breakpoint
+        size_t textEnd = n;           // exclusive end of THIS line's text
+        size_t nextStart = n;         // where the next line resumes scanning
+        bool skipLeadingSpaces = false;  // bVar3: only set on the breakpoint-cut path
+
+        size_t i = pos;
+        for (; i < n; ++i) {
+            const char c = text[i];
+            if (c == '\n') {
+                // A hard newline break: the newline itself is consumed but
+                // not drawn (unlike the decomp's raw pointer arithmetic,
+                // which leaves it in the draw range as a harmless 0-width
+                // glyph -- excluding it here keeps returned text clean).
+                committedWidth = lineWidth;
+                textEnd = i;
+                nextStart = i + 1;
+                break;
+            }
+            const int w = font.glyphWidth(static_cast<unsigned char>(c));
+            runWidth += w;
+            lineWidth += w;
+            if (maxWidth < runWidth) {
+                // Hard mid-word cut: committedWidth is intentionally left
+                // alone here (see wrapCentered's own doc).
+                textEnd = nextStart = i + 1;
+                break;
+            }
+            if (maxWidth < lineWidth) {
+                // Break at the last recorded space/hyphen; committedWidth
+                // already holds that breakpoint's width.
+                textEnd = nextStart = breakPos;
+                skipLeadingSpaces = true;
+                break;
+            }
+            if (c == ' ' || c == '-') {
+                runWidth = 0;
+                committedWidth = lineWidth;
+                breakPos = i + 1;
+            }
+        }
+        if (i == n) {
+            committedWidth = lineWidth;
+            textEnd = nextStart = n;
+        }
+
+        lines.push_back({text.substr(lineStart, textEnd - lineStart), committedWidth});
+        pos = nextStart;
+        if (skipLeadingSpaces)
+            while (pos < n && text[pos] == ' ') ++pos;
+    }
+    return lines;
+}
+
 // render_LoadFonts (0049fa20) call sites; see re/notes/fonts.md.
 const FontAtlas::CarveSpec kMenuFontSpec{
     /*primaryCol=*/0,  /*primaryRow=*/0,   /*extCol=*/300, /*extRow=*/8,
@@ -191,5 +254,10 @@ const FontAtlas::CarveSpec kSmallFontSpec{
     /*primaryCol=*/0,  /*primaryRow=*/0x23, /*extCol=*/300, /*extRow=*/0x2c,
     /*cellWidth=*/10,  /*cellHeight=*/9,    /*lineAdvance=*/9,
     /*name=*/"list-row (DAT_005e0660)"};
+
+const FontAtlas::CarveSpec kNameplateFontSpec{
+    /*primaryCol=*/0,  /*primaryRow=*/0xac, /*extCol=*/300, /*extRow=*/0xb5,
+    /*cellWidth=*/10,  /*cellHeight=*/9,    /*lineAdvance=*/9,
+    /*name=*/"nameplate-title (DAT_005e0618)"};
 
 }  // namespace cwg2

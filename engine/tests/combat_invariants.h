@@ -262,6 +262,55 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     CHECK(result.leadersReplaced <= result.leadersCasualty);  // [INV] a replacement can't outnumber the rolls that landed
     CHECK(result.moraleVpDelta == 0);                      // [RE combat.h:380-396] KNOWN CURRENT GAP: no live VP write path found
 
+    // ---- A6 presentation fields (Stage 7 Task 9) ----
+    // [INV] the echoed indices/hex snapshots match what the caller passed in
+    // and what `before` (the state immediately pre-attack) actually held --
+    // a blanked/stale field here can't survive this check.
+    CHECK(result.attackerIdx == attackerIdx);
+    const std::vector<int>& beforeDefenders = before.unitsAt(targetHexId);
+    if (!beforeDefenders.empty()) {
+        CHECK(result.defenderIdx == beforeDefenders[0]);
+        CHECK(result.defenderHexIdAtStart == before.units[size_t(beforeDefenders[0])].hexId);
+    }
+    if (attackerIdx >= 0 && size_t(attackerIdx) < before.units.size())
+        CHECK(result.attackerHexIdAtStart == before.units[size_t(attackerIdx)].hexId);
+    // [INV] dispatch->rearAttack: kRearAttack is ONLY ever assigned when
+    // rearAttack is true (combat.cpp's own dispatch-derivation block) -- the
+    // converse doesn't hold (rearAttack can be true with a non-melee weapon,
+    // whose dispatch is kShortNoReturn/kRangedMutual instead), so only this
+    // one-way implication is asserted.
+    if (result.dispatch == CombatDispatch::kRearAttack) CHECK(result.rearAttack);
+    // [INV] outcome-kind -> the existing retreated/destroyed booleans, ONE-WAY
+    // only: defenderOutcomeKind models the PRIMARY defender alone, while
+    // defenderRetreated/defenderDestroyed OR across every occupant of a
+    // multi-unit stack -- a secondary defender's own destroy/retreat can set
+    // the bool true while the primary's own kind stays kNone, so only the
+    // "kind implies its own bool" direction is a true invariant, not the
+    // reverse.
+    if (result.defenderOutcomeKind == CombatOutcomeKind::kSurrenderDestroy) CHECK(result.defenderDestroyed);
+    if (result.defenderOutcomeKind == CombatOutcomeKind::kRetreat ||
+        result.defenderOutcomeKind == CombatOutcomeKind::kRout)
+        CHECK(result.defenderRetreated);
+    // [INV] a retreat clip needs a real destination -- kRetreat always carries
+    // a resolved hex (resolveRetreatOrDestroy only reports retreated==true
+    // with a legal `hex`, echoed verbatim as defenderRetreatHexId).
+    if (result.defenderOutcomeKind == CombatOutcomeKind::kRetreat) CHECK(result.defenderRetreatHexId >= 0);
+    // [INV] AttackResult::attackerOutcomeKind's own citation (Stage 7 Task 9
+    // FIX ROUND -- kRout/kRetreat ARE reachable now, `0048e740`'s own second
+    // morale-check loop, corrected from this pass's own earlier wrong claim
+    // that no live attacker-side mechanic exists at all): a kRout/kRetreat
+    // attacker outcome is only ever possible on the kRangedMutual dispatch
+    // (the mechanism's own dispatch gate), and only when the attacker
+    // actually moved (resolveRetreatOrDestroy's own "retreated" contract).
+    if (result.attackerOutcomeKind == CombatOutcomeKind::kRout ||
+        result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) {
+        CHECK(result.dispatch == CombatDispatch::kRangedMutual);
+        CHECK(after.units[size_t(attackerIdx)].hexId != before.units[size_t(attackerIdx)].hexId);
+    }
+    if (result.attackerOutcomeKind == CombatOutcomeKind::kRetreat) CHECK(result.attackerRetreatHexId >= 0);
+    if (result.attackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy)
+        CHECK(after.units[size_t(attackerIdx)].men == 0);  // one of the two paths that sets it: casualties or a trapped retreat both zero the attacker
+
     // ---- A4 modal ----
     assertModalWellFormed(result);
 }

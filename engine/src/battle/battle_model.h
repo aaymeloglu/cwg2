@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <optional>
 
 #include "gamedata/game_set.h"
@@ -39,6 +40,19 @@ struct BattleModel {
     int playerSide = 0;                    // chosen army (0=Confederate)
     bool night = false;                    // first-turn schedule night flag
     std::optional<int> selectedUnit;       // index into state.units
+
+    // Stage 7 Tasks 14/15: which side(s) the computer plays. The original
+    // recomputes g_AiAutoPlay every half from g_GameType x g_CurrentPhase
+    // (ai.md "Seat encoding"); this port stores the static per-battle seat
+    // and BattleScreen::update() reads aiControlled[state.currentSide]
+    // FRESH each frame -- equivalent for the one-AI-seat scope (see
+    // battle_screen.h's equivalence note). LIVE writers: the vs-AI entry
+    // split (scenario_select_screen.cpp seats the unchosen side when the
+    // single-player lane launched the battle) and main.cpp's --ai-side dev
+    // flag; {true,true} (computer-vs-computer) is deliberately unreachable
+    // from every wired entry point (owner-descoped). Default {false,false}
+    // = fully human hotseat.
+    std::array<bool, 2> aiControlled{false, false};
 };
 
 }  // namespace cwg2

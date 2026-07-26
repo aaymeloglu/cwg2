@@ -35,6 +35,19 @@ SpreadTable makeUnitTypes() {
     return t;
 }
 
+// UNITTYPE.TXT with a real "Stack" column too (Stage 7 Wave 5 Task S,
+// movement.h's own unitStackOf/stackPairAllowed citation): id 9001
+// (Infantry, Stack 1), 9002 (Cavalry, Stack 1, this file's existing Union
+// type -- reused here rather than adding a THIRD land-arm row), 9006
+// (Artillery, Stack 2). Real corpus ids/values (this task's own UNITTYPE.TXT
+// read), same rationale as movement_test.cpp's makeStackUnitTypes().
+SpreadTable makeStackUnitTypes() {
+    SpreadTable t;
+    t.header = {"ID", "MP", "Stack"};
+    t.rows = {{"9001", "12", "1"}, {"9002", "7", "1"}, {"9006", "12", "2"}};
+    return t;
+}
+
 }  // namespace
 
 TEST_CASE("endHalf flips currentSide without advancing the turn on the first half's end") {
@@ -288,6 +301,47 @@ TEST_CASE("endHalf defers a due reinforcement whose stored hex is already full")
     TurnController::endHalf(st, unitTypes);  // Union's half starts, turn 1
     CHECK(st.units.size() == 2);                 // still just the two at-start occupants
     CHECK(st.pendingReinforcements.size() == 1);  // deferred, not dropped
+}
+
+TEST_CASE("endHalf defers a due reinforcement whose stored hex holds a Stack-incompatible "
+          "friendly occupant, even though occupancy is only 1 -- [RE FUN_004dca30] + owner "
+          "ruling, orders.md §5c's own citation that state_ArriveReinforcements calls "
+          "FUN_004dca30 directly") {
+    const SpreadTable unitTypes = makeStackUnitTypes();
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(2000, /*side=*/1, 707, /*arrivalTurn=*/0, /*unitTypeId=*/9002),  // Cavalry, at-start (Stack 1)
+            makeUnit(2001, /*side=*/1, 707, /*arrivalTurn=*/1, /*unitTypeId=*/9001),  // Infantry, due turn 1 (Stack 1)
+        },
+        unitTypes);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.units.size() == 1);
+    REQUIRE(st.pendingReinforcements.size() == 1);
+
+    TurnController::endHalf(st, unitTypes);  // Union's half starts, turn 1
+    CHECK(st.units.size() == 1);                 // NOT placed -- Stack 1==1 refuses
+    CHECK(st.pendingReinforcements.size() == 1);  // deferred, not dropped
+}
+
+TEST_CASE("endHalf places a due reinforcement onto a hex holding a Stack-COMPATIBLE friendly "
+          "occupant (1 vs 2), even though occupancy is already 1 -- [RE FUN_004dca30]") {
+    const SpreadTable unitTypes = makeStackUnitTypes();
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(2000, /*side=*/1, 707, /*arrivalTurn=*/0, /*unitTypeId=*/9002),  // Cavalry, at-start (Stack 1)
+            makeUnit(2001, /*side=*/1, 707, /*arrivalTurn=*/1, /*unitTypeId=*/9006),  // Artillery, due turn 1 (Stack 2)
+        },
+        unitTypes);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.units.size() == 1);
+    REQUIRE(st.pendingReinforcements.size() == 1);
+
+    const EndHalfResult r = TurnController::endHalf(st, unitTypes);  // Union's half starts, turn 1
+    CHECK(st.pendingReinforcements.empty());
+    REQUIRE(st.units.size() == 2);
+    REQUIRE(r.arrivals.size() == 1);
+    CHECK(st.units[size_t(r.arrivals[0].stateIndex)].hexId == 707);
+    CHECK(st.unitsAt(707).size() == 2);
 }
 
 TEST_CASE("BattleState::addUnit keeps units and unitsAt in lockstep") {

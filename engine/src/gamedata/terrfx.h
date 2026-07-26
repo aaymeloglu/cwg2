@@ -31,13 +31,18 @@ namespace cwg2 {
 // formation-toggle's own MP cost) lines up EXACTLY with column 8 "Form" at
 // the same 4-byte stride as Move's own `+0x10`/col 7 (0x10,0x14,0x18,0x1c,
 // 0x20,0x24 -> Move,Form,Attack,Flee,"Dig In?",Rest, one dword per column in
-// header order -- Attack/Flee's own +0x18/+0x1c positions are POSITIONALLY
-// INFERRED from this same pattern only, NOT independently confirmed by any
-// consumer the way Move/Form/DigIn/Rest are, and +0x1c specifically has an
-// unresolved tension with orders.md's own earlier "attack-approach/
-// alternate-mode cost" reading of a DIFFERENT struct's own +0x1c field --
-// spread.md's own TERRFX.TXT row carries the full caveat, not repeated
-// here) -- confirmed by BULL1's own TERRFX.TXT data: "Dig In?"/
+// header order -- Attack's own +0x18 position is NOW CONFIRMED (Wave 5 Task
+// T, own read of FUN_00491760:81-83/FUN_00490430:43-56 and
+// state_BuildTerrainEffects/00414c40 directly): both live eligibility checks
+// read this SAME struct offset off a `state_BuildTerrainEffects` call keyed
+// on the ATTACKER's class and CURRENT formation against the TARGET hex
+// (never the attacker's own hex -- that's Form's job, above), and the
+// resolved value matches TERRFX.TXT's "Attack" column exactly (corpus:
+// Grass/class1/formation1 Attack=7, matching `state_BuildTerrainEffects`'s
+// own formation-1-row read after a march-formation melee attacker's
+// transient reform). Flee's own +0x1c position remains POSITIONALLY
+// INFERRED only, unconfirmed by any consumer, with an unresolved tension
+// noted in spread.md's own TERRFX.TXT row caveat -- confirmed by BULL1's own TERRFX.TXT data: "Dig In?"/
 // "Rest" are boolean-shaped (0/1) matching orders.md §3c's own
 // `state_BuildTerrainEffects`'s `+0x20` (dig-in)/`+0x24` (rest) "assert
 // move_cost==1" LEGALITY-GATE framing (not a cost), while "Form" carries
@@ -61,6 +66,13 @@ struct TerrFxRow {
     int formation = 0;    // col 3 "Formation", 0/1
     int move = 0;          // col 6 "Move", the movement-cost reading above
     int form = 0;           // col 7 "Form" -- formation-toggle MP cost (Task 8.5)
+    // col 8 "Attack" -- per-attack MP cost (Wave 5 Task T): resolved for the
+    // ATTACKER's class/CURRENT formation against the TARGET hex (rules/
+    // combat.h's checkAttackMpCost), separate from Form's own attacker-hex
+    // reform cost above. A melee attacker that reforms (formation 0->1) via
+    // prepareAttackFormation pays THIS row's formation-1 value, matching
+    // FUN_00491760's own transient formation force-to-1 before the read.
+    int attack = 0;
     int digIn = 0;           // col 10 "Dig In?" -- dig-in legality gate, 0/1 (Task 8.5)
     int rest = 0;             // col 11 "Rest" -- rest legality gate, 0/1 (Task 8.5)
     // col 12 "Prepared" / col 13 "Natural" -- the `cover` operand BOTH the
@@ -89,6 +101,22 @@ struct TerrFxRow {
     // exact conditions -- do not re-derive a `dugIn`-only shortcut here.
     int coverPrepared = 0;  // col 12 "Prepared"
     int coverNatural = 0;   // col 13 "Natural"
+
+    // col 16 "Morale" [RE +0x38, Stage 7 Wave 8 Task H]: the AI defensive-
+    // value scorers (`FUN_004369e0`/`FUN_00436e90`, re/export/decomp) read a
+    // `state_BuildTerrainEffects` result dword at `+0x38`, weighted by
+    // `AiPrefs::defensiveMoraleWeight`. Offset math against the ALREADY-
+    // pinned run above (`+0x28`=Prepared/col12, `+0x2c`=Natural/col13, one
+    // dword per column, same stride terrfx.h's own citation establishes for
+    // the whole record): `+0x30`=O-Move/col14, `+0x34`=H-Move/col15,
+    // `+0x38`=col16 -- confirmed TWO ways, not just the offset arithmetic:
+    // (1) TERRFX.TXT's own shipped header row (`iso/CWG2DATA/SPREAD/
+    // TERRFX.TXT`) names column 16 literally "Morale"; (2) terrfx_test.cpp's
+    // own corpus test re-reads that SAME live file directly (Swamp/class1,
+    // both formations) and confirms the parsed column matches column 16's
+    // values exactly. Not previously promoted (no `rules/` consumer needed
+    // it before this task).
+    int morale = 0;  // col 16 "Morale"
 
     // The rest/dig-in per-point stat-recovery amounts (Stage 6 Task 15
     // fidelity fix -- orders.md §9's "Per-unit dig-in/rest stat effects"

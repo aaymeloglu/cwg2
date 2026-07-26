@@ -18,9 +18,26 @@ namespace cwg2 {
 // and did nothing; `reason` is a message-strip/rejection-modal string (may
 // be empty -- some rejections have no captured verbatim text yet, matching
 // battle_screen.cpp's own "" fallback convention for uncaptured hints).
+//
+// `beepOnly` (Wave 5 Task U): most rejections get BOTH the hint-strip beep
+// (battle_screen_input.cpp's own rejectHint, fired unconditionally for every
+// `!ok`, unaffected by this flag) AND a modal (battle_screen.cpp's
+// presentAttackResult, which queues `reason` as a NoticeBox for every
+// `!ok`) -- but the original's own `FUN_00490330` rejection-code dispatcher
+// does NOT show a modal for every code: its numbered cases (1-4/6-9/0xd)
+// each call the modal helper `FUN_004b55a0`; the unlimber-gate code this
+// flag exists for (`0xa`/10) has its OWN case that just `break`s out of the
+// switch with NEITHER a modal NOR an `audio_PlaySfx` call (`00490330.c:39-
+// 40`, raw-disasm-verified this pass) -- narrower than code 5's `default`
+// branch (uncased codes, confirmed beep-only via `audio_PlaySfx(4,1)`).
+// `beepOnly=true` marks a rejection whose original shows no modal, letting
+// the presentation layer suppress its own; the existing unconditional
+// hint+beep already covers the "beep" half either way, so this flag doesn't
+// need to distinguish "silent" from "beep-only" -- both agree on "no modal".
 struct OrderResult {
     bool ok = false;
     std::string reason;
+    bool beepOnly = false;
 };
 
 // state_MoveStepLegalCost's own "infinite/blocked" sentinel (0045e900,
@@ -102,6 +119,49 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
                                   const TerrFxTable& terrFx, const TransFxTable& transFx, int hexId,
                                   int TerrFxRow::*field);
 
+// UNITTYPE.TXT "Stack" column. Originally combat.cpp's own reader (Stage 7
+// Task 9 Wave 2, resolveAttack's defender-slot-ordering citation: corpus-
+// verified 2 for Artillery/Horse Artillery/Heavy Mortar (classes 7/8/10), 0
+// for Heavy Artillery (class 9) and the two naval classes (11/12), 1 for
+// every land arm (classes 1-6)) -- HOISTED here (Stage 7 Wave 5 Task S):
+// movement.cpp's own stack-pair admission gate below needs the identical
+// accessor, and `cwg2_rules`'s layering (combat.h includes THIS header, not
+// the reverse) means this is the only cycle-free shared home. combat.cpp
+// keeps using it via that include.
+int unitStackOf(const BattleUnit& u, const SpreadTable& unitTypes);
+
+// FUN_004dca30's occupancy==1 branch (Stage 7 Wave 5 Task S, [RE
+// FUN_004dca30] + owner ruling -- see stepCost's own citation for the full
+// wiring story): whether a unit whose UNITTYPE "Stack" value is
+// `moverStack` may enter a hex that already holds exactly ONE FRIENDLY unit
+// whose Stack value is `occStack` (the caller has already separately
+// resolved the occupancy==2 cap and the enemy-occupant/same-unit cases --
+// FUN_004dca30's own earlier branches, both already ported before this
+// predicate runs). The original: occStack==0 -> refuse; moverStack==0 ->
+// refuse; moverStack==occStack -> refuse; else allow. Net, from
+// unitStackOf's own corpus values: infantry+cavalry blocked (1==1),
+// artillery+artillery blocked (2==2), infantry+artillery allowed (1 vs 2),
+// Heavy Artillery/naval never pair with anything (Stack==0 always refuses,
+// on either side of the pair). A negative Stack reading (unitStackOf's own
+// -1 "column/row unresolved" sentinel) never gates -- a fixture/scenario
+// that doesn't model the Stack column isn't evidence the original found the
+// pair incompatible, and the real corpus always resolves.
+//
+// NAVAL-CLAUSE CHECK (Task S's own brief asked this be verified before
+// wiring the gate in): orders.md's "Stage 7 Task 1 full re-read" separately
+// documents a DIFFERENT class-conditioned clause in the original
+// (state_MoveStepLegalCost, keyed on the MOVER's own class==0xb/0xc under a
+// mode flag never live for an ordinary move) that blocks naval movers from
+// ANY occupied friendly hex. This port's stepCost never ported that clause
+// -- grepped, confirmed absent -- so there was nothing to fold here; the
+// Stack==0 rule above SUBSUMES its effect for an ordinary move regardless
+// (a naval mover's own Stack is always 0, so `moverStack == 0` alone refuses
+// it against ANY friendly occupant, matching-and-then-some what the
+// unported clause did) and additionally reaches the occupant-is-naval
+// direction the original clause never modeled (occStack==0), which the
+// owner's "apply uniformly" ruling above already sanctions.
+bool stackPairAllowed(int moverStack, int occStack);
+
 // state_FloodFillMoveRange (0045e520, orders.md §3a): a Dijkstra flood-fill
 // from the unit's own hex, budget = its CURRENT `mp`. Returns hexId -> the
 // cheapest total cost to reach it (the origin hex is always included, cost
@@ -111,7 +171,19 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
 // Step legality per hex entered (orders.md "Stacking gate" + this task's
 // own brief): a hex already at the 2-unit stacking cap (state.unitsAt().
 // size() >= 2, all-friendly since occupants of one hex are always the same
-// side -- map_renderer.cpp's own comment) is blocked; otherwise the real
+// side -- map_renderer.cpp's own comment) is blocked. A hex holding exactly
+// ONE friendly occupant is gated further by `stackPairAllowed` above (Stage
+// 7 Wave 5 Task S, [RE FUN_004dca30] + owner ruling): the original wires
+// this predicate only into AI movement, combat displacement, reinforcement
+// arrival, and the editor -- CONFIRMED not reached from the human click-move
+// chain (orders.md's "Stage 7 Task 1 full re-read": state_MoveStepLegalCost,
+// the function this port's stepCost is actually modeled on, has no
+// occupant-class read anywhere, only the class-agnostic cap-2 above). The
+// owner separately play-verified the SHIPPED game refuses these pairings in
+// ordinary play and ruled this port applies the rule UNIFORMLY as the
+// movement-admission gate rather than reproducing the original's narrower,
+// uneven wiring -- a deliberate owner-ruled generalization, not a fidelity
+// claim about state_MoveStepLegalCost's own code. Otherwise the real
 // terrain cost from `moveCost` applies, and a step is only taken if the
 // running total still fits the unit's `mp` budget.
 //
@@ -143,6 +215,18 @@ std::unordered_map<int, int> legalMoves(const BattleState& state, int unitIdx,
 // map.info.xsize/ysize bounds check, matching floodFillMoveRange's own
 // pattern) -- this is pure hex-grid arithmetic, no map awareness.
 std::array<std::pair<int, int>, 6> hexNeighbors(int col, int row);
+
+// Safe hexId -> MapHex lookup (col*100+row encoding, map.cpp's own
+// column-major storage: index = col*ysize+row, matching every other reader
+// in this codebase -- map_renderer.cpp's renderTerrain/renderUnits use the
+// identical formula). nullptr on any out-of-bounds hexId rather than UB;
+// rules/ never throws during play. Promoted out of movement.cpp's own
+// anonymous namespace (Stage 7 Task 9): combat.cpp's AttackResult
+// presentation-field population and the battle screen's video-clip bridge
+// both need the SAME hexId->MapHex lookup movement.cpp's own flood-fill
+// already had privately -- duplicating it a third time would violate the
+// project's DRY directive for no reason.
+const MapHex* hexAt(const ScenarioMap& map, int hexId);
 
 // The cheapest hex-by-hex path from the unit's current hex to `toHexId`
 // within its current MP budget (Dijkstra, sharing legalMoves' own flood-
