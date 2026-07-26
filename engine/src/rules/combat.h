@@ -504,6 +504,66 @@ struct LeaderCasualtyOutcome {
 LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double severity, bool rearAttack,
                                          const SpreadTable& unitTypes, Rng& rng);
 
+// combat_DrlRecomputeUnitMorale (`FUN_00467860`, combat.md's Stage 8 Task 2
+// "CR 0x1c/0x1d dispatch topology + FUN_00467860 full unpack" section --
+// read that section's own PORT-RULE before touching this function). This is
+// the REAL per-unit morale/readiness refresh the original dispatches (CR
+// 0x1c/0x1d) after EVERY attack round's casualty application, for the
+// attacker once and each defender once -- NOT `fireEstimateForOwnUnit`
+// (00465b50), which orders.md/combat.md both flag as a PRIOR "==" claim that
+// does not survive contact with the bytes (that function is opponent-
+// DEPENDENT and reads a live elevation term; this one is opponent-
+// INDEPENDENT and reads none). Making this call live is issue #16's whole
+// fix: `retreatCheck`'s existing `stat9<2` escape hatch (this file's own
+// citation) was dead code until stat9 could actually move from repeated
+// attrition.
+//
+// Formula (every constant raw-PE-verified, combat.md's own term table):
+//   weightedAvg = round(0.20*stat11 + 0.15*stat10 + 0.25*stat8 +
+//                        0.15*leaderBlend + 0.25*stat7)
+//   attritionTerm = round((1.0 - men/origMen) * 25.0)   -- the load-bearing
+//     term for issue #16: repeated casualties shrink `men` below `origMen`,
+//     driving this term up and the final score down over time.
+//   terrainMorale = TerrFxRow::morale (TERRFX.TXT col 16 "Morale") at the
+//     unit's OWN hex -- already-ported gamedata (Stage 7 Wave 8 Task H),
+//     read via the SAME terrainEffectSum walk moveCost/
+//     applyRestDigInStatBuff already use.
+//   historyTerm = round(historyStat * 0.2)
+//   weaponTerm = g_WeaponTable[weaponId].+0x64 (RAW/UNSCALED)
+//   result = clamp(1, 99, weightedAvg - attritionTerm + terrainMorale +
+//                   historyTerm + weaponTerm)
+// Written to `stat9`; also returned, so a caller/test can read the computed
+// value without a second roster lookup.
+//
+// TWO terms are honestly-labeled APPROXIMATIONS (combat.md's own PORT-RULE
+// permits both, rather than inventing an unverified mapping):
+// - `leaderBlend` (the real `combat_DrlBuildLeaderInfluenceBlock`'s own
+//   `+0x68` slot, a 40-dword multi-leader blend whose SOURCE g_LeaderTable
+//   column is unpinned and whose blend logic is unported): this port reuses
+//   the SAME "leader condition" stand-in `calcAttackNumber`'s own
+//   `leaderStat` term already uses -- `state.leaders[unit.leaderIdx].health`,
+//   this port's one tracked leader-quality scalar -- clamped to the same
+//   `[1,99]` the real `+0x68` slot itself is clamped to (combat.md's own
+//   "clamping three parallel output slots to [1,99] each" citation). 0.0
+//   (clamped to 1) when the unit's leader doesn't resolve.
+// - `weaponTerm` (`g_WeaponTable[weaponId].+0x64`): NOT corpus-named against
+//   WEAPON.TXT's own header this pass (combat.md's own bookkept caveat) --
+//   omitted (0) rather than read via an invented column-name/offset mapping.
+//   TODO: wire the real column once a future pass corpus-names it.
+// `historyStat` is ALSO an approximation, but for a different reason: this
+// port has never implemented the CR 0x18/0x19 (`CR_*_UPDATE_HISTORY_STAT`)
+// accumulator anywhere (no `BattleUnit`/roster field carries roster
+// `unk_0xd4+4`) -- treated as 0 (a fresh unit's own real reading, "no combat
+// history yet"), not invented. TODO: wire a real `historyStat` field once
+// CR 0x18/0x19 lands.
+//
+// `origMen<=0` is a defensive fixture guard only (never happens for a real
+// unit -- `origMen` is always > 0 in real data): the attrition ratio
+// defaults to 1.0 (no attrition) rather than dividing by zero.
+int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
+                      const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
+                      const ScenarioMap& map);
+
 // combat_DrlCalcAttackNumber (`FUN_00464f70`): the "how hard is this unit
 // being pressed" scalar `retreatCheck`'s own threshold compares against.
 // `indirectFire` zeroes the elevation-delta term (the weapon's own

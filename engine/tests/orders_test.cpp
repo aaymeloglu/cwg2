@@ -18,7 +18,7 @@
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
-#include "rules/fire_estimate.h"
+#include "rules/combat.h"
 #include "rules/orders.h"
 #include "rules/rng.h"
 #include "rules_test_util.h"
@@ -1010,8 +1010,10 @@ TEST_CASE("applyRest: difficulty 1 lowers P from 65 to 50 -- a mid-range fixed r
     CHECK(hard.units[0].stat7 == 82);  // 55 >= 50 -> none land
 }
 
-TEST_CASE("applyRest: stat9 is RECOMPUTED by the fire estimate (clamped [1,99]), not carried over "
-          "or binomially rolled") {
+TEST_CASE("applyRest: stat9 is RECOMPUTED by refreshUnitMorale (clamped [1,99]), not carried over "
+          "or binomially rolled [RE combat_DrlRecomputeUnitMorale/FUN_00467860, Stage 8 Task 3 "
+          "reconciliation -- this call site previously read fireEstimateForOwnUnit under the SAME "
+          "now-corrected '==' claim orders.md's Task 2 RE-verify disproved]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(3, 3);
@@ -1028,10 +1030,20 @@ TEST_CASE("applyRest: stat9 is RECOMPUTED by the fire estimate (clamped [1,99]),
     const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
                                     SupplyTier::kFull, rng, RestDigInStatParams{}, nullptr);
     REQUIRE(r.ok);
-    // stat9 now holds the fresh fire estimate for the buffed unit, clamped to
-    // [1,99]. Recomputing it independently on the final state must match (the
-    // estimate does not read stat9), and it must have left the initial 0.
-    const int expected = std::clamp(fireEstimateForOwnUnit(st, 0, unitTypes, weapons), 1, 99);
+    // stat9 now holds refreshUnitMorale's own result for the freshly-buffed
+    // unit (stat7/stat8 already rolled by applyRest above), clamped to
+    // [1,99]. Recomputing it independently on the FINAL post-buff state must
+    // match (the formula reads stat7/8/10/11, not stat9 itself), and it must
+    // have left the initial 0.
+    const BattleUnit& u = st.units[0];
+    const int weightedAvg = roundHalfAway(0.20 * u.stat11 + 0.15 * u.stat10 + 0.25 * u.stat8 +
+                                          0.15 * 1.0 /*leaderBlend, no leader resolves -> clamps to 1*/ +
+                                          0.25 * u.stat7);
+    const int attritionTerm = roundHalfAway((1.0 - double(u.men) / double(u.origMen)) * 25.0);
+    const TerrainEffectSum terrainSum =
+        terrainEffectSum(u, unitTypes, map, tileInfo, terrFx, transFx, u.hexId, &TerrFxRow::morale);
+    const int terrainMorale = terrainSum.resolved ? terrainSum.total : 0;
+    const int expected = std::clamp(weightedAvg - attritionTerm + terrainMorale, 1, 99);
     CHECK(st.units[0].stat9 == expected);
     CHECK(st.units[0].stat9 >= 1);
 }

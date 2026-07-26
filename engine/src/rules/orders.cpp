@@ -4,8 +4,7 @@
 #include <cstdlib>
 
 #include "gamedata/roster.h"
-#include "rules/combat.h"  // weaponIntCol / unitClassOf -- prepareAttackFormation's gate reads
-#include "rules/fire_estimate.h"
+#include "rules/combat.h"  // weaponIntCol / unitClassOf -- prepareAttackFormation's gate reads; refreshUnitMorale
 
 namespace cwg2 {
 
@@ -243,11 +242,19 @@ int statFieldRecovery(const BattleUnit& unit, const SpreadTable& unitTypes, cons
 // stat9 (+0x7c, col 9) -- rest and dig-in differ ONLY in which TERRFX column
 // feeds each (terrfx.h's O-Rest/H-Rest vs O-digin/H-digin citation) and in
 // dig-in also setting dugIn (the caller's job). stat9 is NOT binomial: it is
-// fully recomputed by the SAME fire/readiness estimate the panel shows
-// (FUN_00467860 == fireEstimateForOwnUnit, Task 11 -- the "FP-estimate 26->29"
-// panel number), from the freshly-buffed stat7/stat8 + weapon power, clamped
-// [1,99]. The leader/strength cap (FUN_00466640) that clamps BOTH fields DOWN
-// afterward is DEFERRED -- see the TODO below.
+// fully recomputed by `FUN_00467860` (`combat_DrlRecomputeUnitMorale`,
+// `rules::refreshUnitMorale` -- combat.h's own citation has the full RE
+// trail/formula/approximation labels), from the freshly-buffed stat7/stat8 +
+// stat10/stat11 + terrain/history/weapon terms, minus attrition, clamped
+// [1,99]. **CORRECTED (Stage 8 Task 2/3): this call site previously read
+// `fireEstimateForOwnUnit` here, under the SAME now-corrected "FUN_00467860
+// == fireEstimateForOwnUnit" claim combat.md's Task 2 RE-verify disproved
+// (that function is opponent-DEPENDENT and calls a real elevation function;
+// this recompute is opponent-INDEPENDENT and does neither) -- reconciled to
+// call the SAME `refreshUnitMorale` the per-attack CR 0x1c/0x1d refresh now
+// uses (Task 3), one home for the formula, not a second copy that could
+// drift.** The leader/strength cap (FUN_00466640) that clamps BOTH fields
+// DOWN afterward is DEFERRED -- see the TODO below.
 void applyRestDigInStatBuff(BattleState& state, int unitIdx, bool digIn, const SpreadTable& unitTypes,
                             const ScenarioMap& map, const TileInfoTable& tileInfo,
                             const TerrFxTable& terrFx, const TransFxTable& transFx,
@@ -277,7 +284,7 @@ void applyRestDigInStatBuff(BattleState& state, int unitIdx, bool digIn, const S
     // cases (only already-very-high-stat units hit it). Wire it once the
     // leader-offset + constants are raw-PE-verified.
 
-    unit.stat9 = std::clamp(fireEstimateForOwnUnit(state, unitIdx, unitTypes, weapons), 1, 99);
+    refreshUnitMorale(state, unitIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map);
 }
 
 }  // namespace

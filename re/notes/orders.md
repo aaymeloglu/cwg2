@@ -1287,6 +1287,17 @@ attack. See `combat.md`'s "CR 0x1c/0x1d dispatch topology +
 `FUN_00467860` full unpack" section for the full term table, the raw-PE-
 verified coefficients, and the PORT-RULE for Task 3.
 
+**RECONCILED (Stage 8 Task 3):** `rules/orders.cpp`'s `applyRestDigInStatBuff`
+own stat9 write (this section's own `+0x7c` recompute) previously called
+`fireEstimateForOwnUnit` here -- the SAME now-corrected "==" claim this
+section's own CORRECTION paragraph above disproved. Task 3 reconciled the two
+call sites: `applyRestDigInStatBuff` now calls the SAME `rules::
+refreshUnitMorale` (combat.h/combat.cpp, the CR 0x1c/0x1d port-side home)
+the per-attack morale refresh uses -- one function backs both the rest/dig-in
+recompute and the per-attack refresh, matching this file's own "stat9 is
+fully RECOMPUTED by FUN_00467860" reading for BOTH call sites, not just the
+per-attack one.
+
 **Still deferred (documented TODOs at the call site):** (1) the leader/
 strength cap `FUN_00466640` that clamps BOTH fields DOWN afterward
 (`ceil = clamp(round(leader.stat[+0x6c] * strengthFactor * K), 1, 99)`) — the

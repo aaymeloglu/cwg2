@@ -554,3 +554,124 @@ TEST_CASE("corpus: BULL1 scripted battle satisfies combat INVARIANTS after every
     StdRng rng(12345);
     runBull1Script(st, unitTypes, weapons, tileInfo, terrFx, transFx, set.map, rng);
 }
+
+TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender eventually rout it "
+          "by ATTRITION (stat9<2 escape hatch), stat9 never leaves [1,99] across the whole run "
+          "(Stage 8 Task 3, issue #16, combat_DrlRecomputeUnitMorale)",
+          "[corpus]") {
+    const fs::path root = corpusDataRoot();
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (below) always reads at that
+    // level, so a partial iso/ (present but no CWG2DATA/ subfolder) SKIPs
+    // cleanly here instead of sailing past the guard and failing messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
+    const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
+    const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
+    const TerrFxTable terrFx = loadTerrFx(paths.spreadDir() / "TERRFX.TXT");
+    const TransFxTable transFx = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
+
+    BattleState st = buildBattleState(set);
+    UndoStack undo;
+
+    // The SAME marquee Radford (id 1013, real hex 6938) / Boone (real hex
+    // 7030) pair runBull1Script above already exercises and validates as a
+    // real, legal, adjacent-after-move attack (this file's own "6931
+    // ADJACENCY FINDING" citation) -- reused here as the real corpus
+    // attacker/defender for this grind, rather than a synthetic pair, so the
+    // map/terrain/weapon-table/leader-table reads are all genuine BULL1 data.
+    auto findByHex = [&](int hexId) {
+        for (size_t i = 0; i < st.units.size(); ++i)
+            if (st.units[i].hexId == hexId) return int(i);
+        return -1;
+    };
+    const int radford = findByHex(6938);
+    const int boone = findByHex(7030);
+    REQUIRE(radford >= 0);  // [INV] fixture precondition
+    REQUIRE(boone >= 0);    // [INV]
+
+    st.units[size_t(radford)].mp = 30;
+    const OrderResult moveResult =
+        executeMove(st, radford, 6931, unitTypes, set.map, tileInfo, terrFx, transFx, &undo);
+    REQUIRE(moveResult.ok);  // [INV] the known-legal marquee move (runBull1Script's own citation)
+    st.units[size_t(radford)].formation = 1;  // isolates the attack math, matching runBull1Script's own rationale
+
+    // Boone's REAL stat cluster (dumped this task: stat7=82/stat8=85/
+    // stat10=83/stat11=79, a healthy veteran unit) sits FAR too high for
+    // attrition alone to ever cross the `stat9<2` gate -- refreshUnitMorale's
+    // own attrition term tops out at 25 (men->0), and EVERY real BULL1 unit
+    // this pass surveyed carries a weighted-stat-average baseline around
+    // 75-90, so a floor of baseline-25 never approaches 2 for any unit this
+    // scenario actually authors. To exercise the (rare, extreme) attrition-
+    // rout mechanism within a bounded round count, Boone's own stat cluster
+    // and leader assignment are overridden to a documented low band here --
+    // the SAME kind of "isolate the mechanism being tested, override the
+    // confound" fixture choice runBull1Script's own MP-override already
+    // establishes as precedented in this file ("a deliberate test-fixture
+    // choice, not a claim about the scenario's own authored data"). The real
+    // map, real hex-7030 terrain (TerrFxRow::morale resolves to 0 there,
+    // corpus-verified this task), real WEAPON.TXT (Radford's real melee
+    // weapon, Range 0), and real adjacency all stay genuine.
+    //   - stat7=3 (safely >=2, avoiding retreatCheck's OWN direct
+    //     stat7<2 escape-hatch component)
+    //   - stat8=88, leaderIdx=-1 (no leader -> calcAttackNumber's leaderStat
+    //     folds to 0): keeps retreatCheck's ORDINARY threshold path
+    //     (attackNumber = stat8*4*0.2*0.02 = 1.408) PERMANENTLY above
+    //     Boone's own real class-3 (Specialist) retreatConstant (1.15+0.2
+    //     bias = 1.35, combat.cpp's own class-keyed table) -- attackNumber
+    //     never changes round to round (stat8/leaderStat aren't touched by
+    //     casualties), so the ONLY way this defender ever routs is the
+    //     `stat9<2` OR-gate, which retreatCheck evaluates BEFORE the
+    //     threshold logic ever runs.
+    //   - stat10=stat11=0 (unconstrained by retreatCheck, kept low so the
+    //     weighted-stat average has little to spare beyond the stat8 floor
+    //     the threshold margin above requires).
+    BattleUnit& defender = st.units[size_t(boone)];
+    defender.stat7 = 3;
+    defender.stat8 = 88;
+    defender.stat10 = 0;
+    defender.stat11 = 0;
+    defender.leaderIdx = -1;
+
+    StdRng rng(777);
+    bool stoodFastAtLeastOnce = false;
+    bool escapeHatchTripped = false;
+    for (int i = 0; i < 500 && !escapeHatchTripped; ++i) {
+        // Fully heal/reset the attacker each round (matches combat_morale_
+        // test.cpp's own direct-fixture sibling test's technique) so
+        // casualties keep landing -- isolates the defender's OWN morale grind
+        // from the attacker's own state; the attacker's real MP cost for this
+        // hex/terrain triple was already established as affordable by the
+        // marquee move+attack above, topped up here only to survive many
+        // repeated rounds.
+        st.units[size_t(radford)].men = st.units[size_t(radford)].origMen;
+        st.units[size_t(radford)].hexId = 6931;
+        st.units[size_t(radford)].mp = 30;
+        st.units[size_t(radford)].fired = false;
+        st.units[size_t(radford)].supply = 10;
+        REQUIRE(defender.men > 0);  // defensive: should not happen (attrition, not annihilation)
+
+        const AttackResult r = resolveAttack(st, radford, 7030, unitTypes, weapons, terrFx, transFx, tileInfo,
+                                             set.map, rng, nullptr);
+        REQUIRE(r.ok);
+        // [INV] the whole point of this sweep: stat9 is a CLAMPED [1,99]
+        // scalar at every single refresh, real corpus data included -- never
+        // observed outside that range across the entire grind.
+        CHECK(defender.stat9 >= 1);
+        CHECK(defender.stat9 <= 99);
+        if (r.defenderRetreated) {
+            escapeHatchTripped = true;
+        } else {
+            // `defenderDestroyed` here (casualties alone zeroing Boone,
+            // bypassing retreatCheck entirely) would mean this fixture's
+            // sizing was wrong for the mechanism this test targets.
+            REQUIRE_FALSE(r.defenderDestroyed);
+            stoodFastAtLeastOnce = true;
+        }
+    }
+    CHECK(stoodFastAtLeastOnce);   // sudden-collapse shape: stood fast on earlier rounds
+    CHECK(escapeHatchTripped);     // attrition alone eventually routed/retreated the real defender
+    CHECK(defender.stat9 < 2);     // the escape hatch's own precondition, in the final state
+}

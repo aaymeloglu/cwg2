@@ -7,6 +7,8 @@
 // title changes relative to the original.
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+
 #include "combat_test_util.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
@@ -427,6 +429,247 @@ TEST_CASE("resolveAttack: kRangedMutual attacker rout/retreat -- a standing long
     // its escape hex -- resolveRetreatOrDestroy's own "legal-hex rout still
     // moves" reading) away from its start hex.
     CHECK(st.units[0].hexId != 101);
+}
+
+// ---------------------------------------------------------------------------
+// Stage 8 Task 3: per-attack morale refresh (combat_DrlRecomputeUnitMorale,
+// issue #16) -- refreshUnitMorale itself, plus the resolveAttack/orders.cpp
+// call sites that make attrition able to rout a unit at all (combat.h's own
+// citation has the full RE trail).
+// ---------------------------------------------------------------------------
+
+TEST_CASE("refreshUnitMorale: defender stat9 is refreshed after taking casualties, to the formula's "
+          "OWN result -- not left at its pre-attack value [RE combat_DrlRecomputeUnitMorale/FUN_00467860]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/2000, /*origMen=*/2000),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;  // melee
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[1].supply = 8;
+    // Healthy org stats so the defender clears retreatCheck's `stat<2` gate
+    // and stands fast (isolates THIS test's own concern -- the refresh
+    // itself -- from the rout/retreat mechanics test 3 below exercises).
+    st.units[1].stat7 = 50;
+    st.units[1].stat8 = 50;
+    st.units[1].stat9 = 77;  // an arbitrary PRE-attack value the refresh must overwrite
+    st.units[1].stat10 = 50;
+    st.units[1].stat11 = 50;
+
+    FixedRng rng(32767);
+    const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx,
+                                         transFx, tileInfo, map, rng, nullptr);
+    REQUIRE(r.ok);
+    REQUIRE(st.units[1].men < 100);  // casualties actually landed -- the attrition term has real input to move
+    REQUIRE(st.units[1].men > 0);    // still alive -- stood fast, not destroyed (isolates the refresh from destroy)
+
+    // Independently recompute the formula's expected result from the SAME
+    // post-casualty state, matching refreshUnitMorale's own citation.
+    const BattleUnit& def = st.units[1];
+    const int weightedAvg = roundHalfAway(0.20 * def.stat11 + 0.15 * def.stat10 + 0.25 * def.stat8 +
+                                          0.15 * 1.0 /*leaderBlend, no leader resolves -> clamps to 1*/ +
+                                          0.25 * def.stat7);
+    const int attritionTerm = roundHalfAway((1.0 - double(def.men) / double(def.origMen)) * 25.0);
+    const TerrainEffectSum terrainSum =
+        terrainEffectSum(def, unitTypes, map, tileInfo, terrFx, transFx, def.hexId, &TerrFxRow::morale);
+    const int terrainMorale = terrainSum.resolved ? terrainSum.total : 0;
+    const int expected = std::clamp(weightedAvg - attritionTerm + terrainMorale, 1, 99);
+
+    CHECK(def.stat9 == expected);
+    CHECK(def.stat9 != 77);  // the pre-attack value was NOT left in place
+}
+
+TEST_CASE("refreshUnitMorale: the attacker is refreshed too, and the [1,99] clamp bounds hold at "
+          "both extremes [RE combat_DrlRecomputeUnitMorale/FUN_00467860's own tail clamp]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Low extreme: every stat at its floor and heavy attrition (men << origMen)
+    // drives the raw sum deep negative -- the clamp must still floor at 1.
+    {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/1, /*origMen=*/10000),
+             makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/1, /*origMen=*/1)},
+            unitTypes, weapons);
+        for (auto& u : set.roster.units) u.weaponId = 501;
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].stat7 = st.units[0].stat8 = st.units[0].stat10 = st.units[0].stat11 = 0;
+        const int stat9 = refreshUnitMorale(st, /*unitIdx=*/0, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+        CHECK(stat9 == 1);
+        CHECK(st.units[0].stat9 == 1);
+    }
+    // High extreme: an (unrealistically, deliberately) huge stat cluster and
+    // NO attrition (men==origMen) drives the raw pre-clamp sum far past 99 --
+    // the clamp must still ceiling at 99. Deliberately past the real
+    // [1,99] UDT column domain (rather than merely 99 each, which this
+    // formula's own coefficients -- summing to 0.85, not 1.0, once
+    // leaderBlend's own unresolved-fallback of 1 is folded in -- would NOT
+    // by itself clear past 99 for; this proves the clamp itself fires, not a
+    // coincidence of realistic inputs).
+    {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/500, /*origMen=*/500),
+             makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/1, /*origMen=*/1)},
+            unitTypes, weapons);
+        for (auto& u : set.roster.units) u.weaponId = 501;
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].stat7 = st.units[0].stat8 = st.units[0].stat10 = st.units[0].stat11 = 9999;
+        const int stat9 = refreshUnitMorale(st, /*unitIdx=*/0, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+        CHECK(stat9 == 99);
+        CHECK(st.units[0].stat9 == 99);
+    }
+}
+
+TEST_CASE("resolveAttack: repeated attrition eventually drives defender stat9 below 2, tripping "
+          "retreatCheck's own escape hatch into a rout -- attrition can finally rout a unit "
+          "(issue #16 fix, mutation-sensitive) [RE combat.cpp retreatCheck's `unit.stat9 < 2` gate]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(4, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // A large, weak-firepower attacker chips away at a huge defender over many
+    // attacks (weapon 501 melee, Power=50 -> modest severity per hit) so `men`
+    // slides gradually below `origMen` without ever wiping the defender
+    // outright -- the attrition term climbs attack over attack instead of the
+    // unit dying in one hit. stat8=72 keeps retreatCheck's OWN threshold path
+    // (calcAttackNumber's friendlyCount=stat8 term, attackNumber=stat8*0.016
+    // here since leaderStat/terrain/elevation are all 0 in this fixture)
+    // PERMANENTLY at 1.152 >= retreatConstant 1.15 -- attackNumber never
+    // changes round to round (stat8 itself is never touched by casualties),
+    // so if the threshold path alone decided every check, EVERY round would
+    // stand fast, forever. stat7=3 (safely >=2, avoiding its OWN direct
+    // escape-hatch component) and stat10=stat11=0 (unconstrained by
+    // retreatCheck, kept low so the weighted-stat average has little to
+    // spare) are chosen so that stat9's OWN independent trajectory (driven
+    // purely by the attrition term as `men` falls) is what eventually trips
+    // the `stat9<2` OR-gate FIRST, short-circuiting retreatCheck before its
+    // threshold logic ever runs -- the escape hatch, not the pre-existing
+    // threshold mechanism, is what this test proves. Hexes 101/102 -- the
+    // SAME adjacent pair the F2 regression guard above uses on this same 4x5
+    // map.
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/50, /*origMen=*/50),
+         makeUnit(2000, 1, /*hex*/102, 0, 9002, 5, /*men=*/1000, /*origMen=*/1000)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[1].supply = 8;
+    st.units[1].stat7 = 3;
+    st.units[1].stat8 = 72;
+    st.units[1].stat9 = 90;  // initial value -- overwritten by the FIRST attack's own refresh before ever being read
+    st.units[1].stat10 = 0;
+    st.units[1].stat11 = 0;
+
+    FixedRng rng(777);
+    bool stoodFastAtLeastOnce = false;
+    bool escapeHatchTripped = false;
+    int lastStat9BeforeGate = 100;
+    for (int i = 0; i < 2000 && !escapeHatchTripped; ++i) {
+        // Fully heal/reset the attacker each round so casualties keep landing
+        // -- isolates the defender's OWN morale grind from the attacker ever
+        // being destroyed/retreating (or blocked by the `fired` gate) itself
+        // (this test's only concern is the defender's stat9 trajectory).
+        st.units[0].men = st.units[0].origMen;
+        st.units[0].hexId = 101;
+        st.units[0].fired = false;
+        st.units[0].supply = 8;
+        REQUIRE(st.units[1].men > 0);  // defensive: should not happen (attrition, not annihilation)
+        lastStat9BeforeGate = st.units[1].stat9;
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/st.units[1].hexId, unitTypes,
+                                             weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+        REQUIRE(r.ok);
+        // `defenderRetreated` (a genuine kRetreat, or a kRout with a legal
+        // escape hex -- both go THROUGH resolveMoraleOutcome, i.e. through
+        // retreatCheck's own decision) is the unambiguous signal that the
+        // escape hatch fired -- unlike `defenderDestroyed`, which could ALSO
+        // mean "casualties alone zeroed the defender" (the per-defender
+        // loop's own `else` branch, which never calls retreatCheck at all).
+        // This open 4x5 board with only these two units always has a legal
+        // retreat hex once retreatCheck decides non-kStandFast, so
+        // `defenderRetreated` is the expected shape here, not a trapped
+        // destroy.
+        if (r.defenderRetreated) {
+            escapeHatchTripped = true;
+        } else {
+            REQUIRE_FALSE(r.defenderDestroyed);  // would mean casualties alone killed it -- not this test's mechanism
+            stoodFastAtLeastOnce = true;
+        }
+    }
+    // Sudden-collapse shape: the unit stood fast on earlier attacks (attrition
+    // takes several hits to grind stat9 under 2), NOT routed from the very
+    // first attack.
+    CHECK(stoodFastAtLeastOnce);
+    // The escape hatch actually tripped -- attrition alone (retreatCheck's own
+    // threshold path stays permanently satisfied via stat8, this test's own
+    // citation above) eventually retreated/routed the defender.
+    CHECK(escapeHatchTripped);
+    // The trend was already well underway heading into the deciding attack
+    // (not a coincidence of the very first refresh already being <2) --
+    // `lastStat9BeforeGate` is the value the PRIOR round's own refresh left
+    // in place, read before the deciding round's resolveAttack call runs.
+    CHECK(lastStat9BeforeGate < 90);  // moved meaningfully off its healthy starting value
+    // The gate's own precondition, precisely: stat9 sits below 2 in the FINAL
+    // state, refreshed by the deciding attack's own defender-loop call
+    // immediately before retreatCheck read it.
+    CHECK(st.units[1].stat9 < 2);
+}
+
+TEST_CASE("refreshUnitMorale: term-level checks for the non-approximated terms "
+          "[RE combat.md's own term table -- attrition arithmetic, TERRFX morale, weighted-stat average]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(2, 2);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/60, /*origMen=*/100),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/1, /*origMen=*/1)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat7 = 40;
+    st.units[0].stat8 = 20;
+    st.units[0].stat10 = 60;
+    st.units[0].stat11 = 80;
+
+    const int stat9 = refreshUnitMorale(st, 0, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+
+    // Weighted-stat average, pinned coefficients (combat.md's own term
+    // table): 0.20*stat11 + 0.15*stat10 + 0.25*stat8 + 0.15*leaderBlend(=1,
+    // no leader resolves) + 0.25*stat7, round-half-away.
+    const int weightedAvg = roundHalfAway(0.20 * 80 + 0.15 * 60 + 0.25 * 20 + 0.15 * 1.0 + 0.25 * 40);
+    // Attrition term: round((1.0 - men/origMen) * 25.0) = round((1-0.6)*25) = round(10.0) = 10.
+    const int attritionTerm = roundHalfAway((1.0 - 0.6) * 25.0);
+    CHECK(attritionTerm == 10);
+    // TERRFX morale term: the fixture's own Grass row, col 16 "Morale".
+    const TerrainEffectSum terrainSum = terrainEffectSum(st.units[0], unitTypes, map, tileInfo, terrFx, transFx,
+                                                         st.units[0].hexId, &TerrFxRow::morale);
+    REQUIRE(terrainSum.resolved);
+    const int expected = std::clamp(weightedAvg - attritionTerm + terrainSum.total, 1, 99);
+    CHECK(stat9 == expected);
 }
 
 TEST_CASE("resolveAttack: kRangedMutual attacker morale check is SKIPPED when the primary "

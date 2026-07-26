@@ -1030,6 +1030,60 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
     return outcome;
 }
 
+int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
+                      const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
+                      const ScenarioMap& map) {
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+
+    // Leader-blend term -- APPROXIMATION (combat.h's own citation has the
+    // full trail): reuses calcAttackNumber's own "leader condition" stand-in
+    // (state.leaders[...].health), clamped to the SAME [1,99] the real
+    // +0x68 slot itself is clamped to before this function ever reads it.
+    const double leaderRaw = (unit.leaderIdx >= 0 && size_t(unit.leaderIdx) < state.leaders.size())
+                                  ? double(state.leaders[size_t(unit.leaderIdx)].health)
+                                  : 0.0;
+    const double leaderBlend = std::clamp(leaderRaw, 1.0, 99.0);
+
+    // Weighted stat-cluster average, pinned coefficients summing to 10.0
+    // (combat.md's own term table).
+    const int weightedAvg = roundHalfAway(0.20 * unit.stat11 + 0.15 * unit.stat10 + 0.25 * unit.stat8 +
+                                          0.15 * leaderBlend + 0.25 * unit.stat7);
+
+    // Attrition term -- the load-bearing piece for issue #16: as `men` falls
+    // below `origMen`, this subtracts more from the final score, eventually
+    // driving stat9 under retreatCheck's own `<2` escape hatch.
+    // `origMen<=0` is a defensive fixture guard only (never happens for a
+    // real unit): the ratio defaults to 1.0 (no attrition) rather than
+    // dividing by zero.
+    const double ratio = unit.origMen > 0 ? double(unit.men) / double(unit.origMen) : 1.0;
+    const int attritionTerm = roundHalfAway((1.0 - ratio) * 25.0);
+
+    // Terrain support: TerrFxRow::morale (TERRFX.TXT col 16 "Morale") at the
+    // unit's OWN hex -- already-ported gamedata (Stage 7 Wave 8 Task H), read
+    // via the SAME terrainEffectSum walk moveCost/applyRestDigInStatBuff
+    // already use. Unresolved terrain contributes 0 (never invent a value).
+    const TerrainEffectSum terrainSum =
+        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::morale);
+    const int terrainMorale = terrainSum.resolved ? terrainSum.total : 0;
+
+    // historyStat term -- APPROXIMATION (combat.h's own citation): this port
+    // has never implemented the CR 0x18/0x19 history-stat accumulator, so
+    // there is no live field to read here. 0, not invented.
+    const double historyStat = 0.0;
+    const int historyTerm = roundHalfAway(historyStat * 0.2);
+
+    // Weapon-table +0x64 term -- APPROXIMATION (combat.h's own citation):
+    // not corpus-named against WEAPON.TXT's own header this pass, omitted
+    // (0) rather than read via an invented column mapping.
+    (void)weapons;
+    const int weaponTerm = 0;
+
+    const int result =
+        std::clamp(weightedAvg - attritionTerm + terrainMorale + historyTerm + weaponTerm, 1, 99);
+    unit.stat9 = result;
+    return result;
+}
+
 double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                         const SpreadTable& weapons, const TerrFxTable& terrFx, bool indirectFire) {
     // Fidelity stub (Task 10 polish round, one-line flag per team-lead's
@@ -1489,6 +1543,17 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             result.defenderLeaderReplaced = true;  // forward round -> the DEFENDER's leader (item 4)
         }
 
+        // Per-attack morale refresh (combat_DrlRecomputeUnitMorale/
+        // FUN_00467860, CR 0x1c/0x1d, issue #16 -- combat.h's own
+        // refreshUnitMorale citation has the full RE trail): refresh THIS
+        // defender's stat9 off its own just-applied casualties, BEFORE the
+        // rout/retreat check below reads it -- this ordering is what makes
+        // retreatCheck's existing `stat9<2` escape hatch live. Skipped for a
+        // dead unit (men<=0), mirroring this loop's own existing guard on
+        // the resolveMoraleOutcome call just below.
+        if (state.units[size_t(defenderIdx)].men > 0)
+            refreshUnitMorale(state, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+
         // Intentional deviation: rout/retreat resolution runs INSIDE this
         // per-defender loop (immediately after each defender's own
         // casualties), not after the whole loop the way combat.md's own
@@ -1612,6 +1677,24 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             result.leadersReplaced++;
             result.attackerLeaderReplaced = true;  // return-fire round -> the ATTACKER's leader (item 4)
         }
+
+        // Per-attack morale refresh, attacker role (combat.h's own
+        // refreshUnitMorale citation -- the SAME CR 0x1c mechanic as the
+        // defender-loop refresh above, "a single 'refresh unit X's stat9'
+        // call suffices for both the attacker-role and defender-role
+        // dispatch"). Placed here (immediately after the ONLY round that
+        // ever applies casualties to the attacker) rather than
+        // unconditionally once per resolveAttack call: this is a documented
+        // SAFE SIMPLIFICATION (combat.h's own PORT-RULE citation) -- the
+        // original's own attacker-refresh timing is wrapper-inconsistent and
+        // provably inconsequential (neither routCheck nor retreatCheck ever
+        // reads the ATTACKER's own stat9), so refreshing it exactly when its
+        // own inputs (men, via this round's casualties) can have moved is
+        // sufficient; do NOT chase 0048dee0's own late-attacker timing.
+        // Skipped for a dead unit, mirroring the defender loop's own guard.
+        if (state.units[size_t(attackerIdx)].men > 0)
+            refreshUnitMorale(state, attackerIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+
         // Presentation outcome (AttackResult::attackerOutcomeKind's own
         // citation): the SAME "casualties alone destroyed the unit outright"
         // reading the per-defender loop above already applies (its own
