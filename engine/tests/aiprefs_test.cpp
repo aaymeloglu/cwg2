@@ -43,13 +43,16 @@ TEST_CASE("a default-constructed AiPrefs matches the missing-file baseline") {
 }
 
 TEST_CASE("the shipped gamefiles/WIN95/aiprefs.txt parses to its documented "
-          "values [RE ai.md aiprefs table]") {
+          "values [RE ai.md aiprefs table]",
+          "[corpus]") {
     // [RE ai.md]: "global attack threshold=1.0 / global change chance=50 /
     // hq order from global change chance=50 / group order from hq change
     // chance=50 / defensive VP weight=10 / defensive morale weight=15" --
     // the shipped file's own verbatim contents, gamefiles/WIN95/aiprefs.txt.
-    GameDataPaths paths{std::filesystem::path(CWG2_REPO_ROOT) / "gamefiles" / "WIN95",
-                       std::filesystem::path(CWG2_REPO_ROOT) / "gamefiles" / "WIN95"};
+    const std::filesystem::path dir = std::filesystem::path(CWG2_REPO_ROOT) / "gamefiles" / "WIN95";
+    if (!std::filesystem::exists(dir / "aiprefs.txt"))
+        SKIP("game data not present at " + (dir / "aiprefs.txt").string());
+    GameDataPaths paths{dir, dir};
     const AiPrefs p = loadAiPrefs(paths);
     CHECK(p.attackThreshold == 1.0f);
     CHECK(p.changeChance == 50);
