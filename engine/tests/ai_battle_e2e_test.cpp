@@ -416,7 +416,11 @@ TEST_CASE("Stage 7 Task 15: corpus -- BULL1 alternates human-noop and AI "
          "half boundary [INV]",
          "[corpus]") {
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- the
+    // GameDataPaths construction below always reads at that level, so a
+    // partial iso/ (present but no CWG2DATA/ subfolder) SKIPs cleanly here
+    // instead of sailing past the guard and failing messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
 
     for (const int aiSide : {0, 1}) {
         AppContext ctx;

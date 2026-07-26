@@ -1016,7 +1016,11 @@ TEST_CASE("Wave 8 Task S: the message-bar AI status hint shows str-664 'Opponent
 TEST_CASE("corpus: an AI half runs on BULL1 for BOTH sides without throwing, state stays legal",
          "[corpus]") {
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- the
+    // GameDataPaths construction below always reads at that level, so a
+    // partial iso/ (present but no CWG2DATA/ subfolder) SKIPs cleanly here
+    // instead of sailing past the guard and failing messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
 
     AppContext ctx;
     const GameDataPaths paths{root / "CWG2DATA"};

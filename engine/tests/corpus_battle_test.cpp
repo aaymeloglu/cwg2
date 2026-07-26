@@ -30,7 +30,11 @@ using cwg2::test::corpusDataRoot;
 
 TEST_CASE("corpus: TILEINFO loads with the documented shape", "[corpus]") {
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (below) always reads at that
+    // level, so a partial iso/ (present but no CWG2DATA/ subfolder) SKIPs
+    // cleanly here instead of sailing past the guard and failing messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const TileInfoTable t = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
     std::set<int> ids;
@@ -55,7 +59,11 @@ TEST_CASE("corpus: TILEINFO loads with the documented shape", "[corpus]") {
 
 TEST_CASE("corpus: TileSet resolves the pixel-verified tileinfo.md rows to real sprites", "[corpus]") {
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (below) always reads at that
+    // level, so a partial iso/ (present but no CWG2DATA/ subfolder) SKIPs
+    // cleanly here instead of sailing past the guard and failing messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
     TileSet tiles = TileSet::load(paths, tileInfo, /*night=*/false);
@@ -86,7 +94,11 @@ TEST_CASE("corpus: TileSet resolves the pixel-verified tileinfo.md rows to real 
 
 TEST_CASE("corpus: every scenario full-loads with roster, placement, and tiles", "[corpus]") {
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (below) always reads at that
+    // level, so a partial iso/ (present but no CWG2DATA/ subfolder) SKIPs
+    // cleanly here instead of sailing past the guard and failing messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const auto list = listScenarios(paths);
     REQUIRE(list.entries.size() == 213);
@@ -136,7 +148,11 @@ TEST_CASE("corpus: every scenario full-loads with roster, placement, and tiles",
 TEST_CASE("corpus: buildBattleState over every scenario -- no throw, counts, stat ranges (Stage 6 Task 5)",
          "[corpus]") {
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (below) always reads at that
+    // level, so a partial iso/ (present but no CWG2DATA/ subfolder) SKIPs
+    // cleanly here instead of sailing past the guard and failing messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const auto list = listScenarios(paths);
     REQUIRE(list.entries.size() == 213);
@@ -211,7 +227,11 @@ TEST_CASE("corpus: buildBattleState over every scenario -- no throw, counts, sta
 TEST_CASE("corpus: BULL1's seeded formation vector matches the dyntrace-pinned facts "
          "(Stage 7 Task 2)", "[corpus]") {
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (below) always reads at that
+    // level, so a partial iso/ (present but no CWG2DATA/ subfolder) SKIPs
+    // cleanly here instead of sailing past the guard and failing messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
     const BattleState st = buildBattleState(set);
@@ -246,7 +266,11 @@ TEST_CASE("corpus: BULL1's seeded formation vector matches the dyntrace-pinned f
 TEST_CASE("corpus: BULL1's supplyPool matches its own .SCF supply key exactly (10000/40000)",
          "[corpus]") {
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (below) always reads at that
+    // level, so a partial iso/ (present but no CWG2DATA/ subfolder) SKIPs
+    // cleanly here instead of sailing past the guard and failing messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
     const BattleState st = buildBattleState(set);
@@ -480,7 +504,11 @@ TEST_CASE("corpus: BULL1 scripted battle is DETERMINISTIC -- same seed+script ->
     // diverged run-to-run, snapshot(a) == snapshot(b) fails. This is what a
     // regression harness SHOULD pin: reproducibility, not a frozen magnitude.
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (below) always reads at that
+    // level, so a partial iso/ (present but no CWG2DATA/ subfolder) SKIPs
+    // cleanly here instead of sailing past the guard and failing messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
     const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
@@ -509,7 +537,11 @@ TEST_CASE("corpus: BULL1 scripted battle satisfies combat INVARIANTS after every
     // run here means real BULL1 combat obeyed every logical invariant, with no
     // magnitude asserted anywhere.
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (below) always reads at that
+    // level, so a partial iso/ (present but no CWG2DATA/ subfolder) SKIPs
+    // cleanly here instead of sailing past the guard and failing messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
     const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");

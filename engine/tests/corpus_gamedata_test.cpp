@@ -62,7 +62,12 @@ std::set<int> idColumn(const SpreadTable& t) {
 
 TEST_CASE("corpus: every NSC manifest parses and its targets exist", "[corpus]") {
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (where present) always reads at
+    // that level, so a partial iso/ (present but no CWG2DATA/ subfolder)
+    // SKIPs cleanly here instead of sailing past the guard and failing
+    // messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const auto files = collect(root, ".nsc");
     CHECK(files.size() == 213);
     for (const auto& f : files) {
@@ -80,7 +85,12 @@ TEST_CASE("corpus: every NSC manifest parses and its targets exist", "[corpus]")
 
 TEST_CASE("corpus: every SCF parses", "[corpus]") {
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (where present) always reads at
+    // that level, so a partial iso/ (present but no CWG2DATA/ subfolder)
+    // SKIPs cleanly here instead of sailing past the guard and failing
+    // messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const auto files = collect(root, ".scf");
     CHECK(files.size() == 213);
     for (const auto& f : files) {
@@ -102,7 +112,12 @@ TEST_CASE("corpus: every SCF parses", "[corpus]") {
 
 TEST_CASE("corpus: every MPF parses with sane dimensions", "[corpus]") {
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (where present) always reads at
+    // that level, so a partial iso/ (present but no CWG2DATA/ subfolder)
+    // SKIPs cleanly here instead of sailing past the guard and failing
+    // messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const auto files = collect(root, ".mpf");
     CHECK(files.size() == 213);
     for (const auto& f : files) {
@@ -120,7 +135,12 @@ TEST_CASE("corpus: every MPF parses with sane dimensions", "[corpus]") {
 TEST_CASE("corpus: every MHX parses; scenario maps cross-validate via loadScenarioSet",
           "[corpus]") {
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (where present) always reads at
+    // that level, so a partial iso/ (present but no CWG2DATA/ subfolder)
+    // SKIPs cleanly here instead of sailing past the guard and failing
+    // messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     CHECK(collect(root, ".mhx").size() == 215);  // 213 scenarios + 2 saves
     const GameDataPaths paths{root / "CWG2DATA"};
     // tileId (field 1) ⊆ SPREAD/TILEINFO.TXT's id column — verified
@@ -175,7 +195,12 @@ TEST_CASE("corpus: BULL1's own terrain-flags word (MapHex::u2) partitions into V
           "[RE av.md/mhx.md field-2 pin, Stage 7 Task 9]",
           "[corpus]") {
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (where present) always reads at
+    // that level, so a partial iso/ (present but no CWG2DATA/ subfolder)
+    // SKIPs cleanly here instead of sailing past the guard and failing
+    // messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const fs::path bull1 = root / "CWG2DATA" / "SCENARIO" / "BULL1.MHX";
     if (!fs::exists(bull1)) SKIP("no BULL1.MHX at " + bull1.string());
 
@@ -206,7 +231,12 @@ TEST_CASE("corpus: BULL1's own terrain-flags word (MapHex::u2) partitions into V
 
 TEST_CASE("corpus: every TMD and MLB parses", "[corpus]") {
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (where present) always reads at
+    // that level, so a partial iso/ (present but no CWG2DATA/ subfolder)
+    // SKIPs cleanly here instead of sailing past the guard and failing
+    // messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const auto tmds = collect(root, ".tmd");
     CHECK(tmds.size() == 213);
     for (const auto& f : tmds) {
@@ -223,7 +253,12 @@ TEST_CASE("corpus: every TMD and MLB parses", "[corpus]") {
 
 TEST_CASE("corpus: UDT/LDR/ORG parse; unit references resolve", "[corpus]") {
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (where present) always reads at
+    // that level, so a partial iso/ (present but no CWG2DATA/ subfolder)
+    // SKIPs cleanly here instead of sailing past the guard and failing
+    // messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const auto udts = collect(root, ".udt");
     const auto ldrs = collect(root, ".ldr");
     const auto orgs = collect(root, ".org");
@@ -320,7 +355,12 @@ TEST_CASE("corpus: LDR field 11 -> portraitGfxId, range + SCF cross-check (battl
          "\"Leader portrait graphic id\")",
          "[corpus]") {
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (where present) always reads at
+    // that level, so a partial iso/ (present but no CWG2DATA/ subfolder)
+    // SKIPs cleanly here instead of sailing past the guard and failing
+    // messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
 
     // Corpus-wide range check: docs/formats/ldr.md's own pin (0-46, 47
@@ -358,7 +398,12 @@ TEST_CASE("corpus: LDR field 11 -> portraitGfxId, range + SCF cross-check (battl
 
 TEST_CASE("corpus: campaigns — CMP, BTL, MRT-as-PBM, empty TXT", "[corpus]") {
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (where present) always reads at
+    // that level, so a partial iso/ (present but no CWG2DATA/ subfolder)
+    // SKIPs cleanly here instead of sailing past the guard and failing
+    // messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const auto cmps = collect(root, ".cmp");
     CHECK(cmps.size() == 17);
     for (const auto& f : cmps) {
@@ -425,7 +470,12 @@ TEST_CASE("corpus: campaigns — CMP, BTL, MRT-as-PBM, empty TXT", "[corpus]") {
 
 TEST_CASE("corpus: all 13 SPREAD tables parse with their measured shapes", "[corpus]") {
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (where present) always reads at
+    // that level, so a partial iso/ (present but no CWG2DATA/ subfolder)
+    // SKIPs cleanly here instead of sailing past the guard and failing
+    // messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const fs::path dir = paths.spreadDir();
     if (!fs::exists(dir)) SKIP("no SPREAD dir at " + dir.string());
@@ -453,7 +503,12 @@ TEST_CASE("corpus: all 13 SPREAD tables parse with their measured shapes", "[cor
 
 TEST_CASE("corpus: saves and Data.dat parse", "[corpus]") {
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (where present) always reads at
+    // that level, so a partial iso/ (present but no CWG2DATA/ subfolder)
+    // SKIPs cleanly here instead of sailing past the guard and failing
+    // messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     // SAV manifests: NSC keys + savegame/campsum.
     const auto savs = collect(root, ".sav");
     CHECK(savs.size() == 2);
@@ -492,7 +547,12 @@ TEST_CASE("corpus: saves and Data.dat parse", "[corpus]") {
 
 TEST_CASE("corpus: every FTD is a readable blob", "[corpus]") {
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (where present) always reads at
+    // that level, so a partial iso/ (present but no CWG2DATA/ subfolder)
+    // SKIPs cleanly here instead of sailing past the guard and failing
+    // messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const auto ftds = collect(root, ".ftd");
     CHECK(ftds.size() == 230);
     for (const auto& f : ftds) {
