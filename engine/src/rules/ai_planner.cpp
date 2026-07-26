@@ -647,15 +647,40 @@ int scoreFriendlyHex(const BattleState& state, int unitIdx, int hexId, const Spr
         for (const auto& v : state.units) {
             if (v.side == u.side || v.men <= 0) continue;
             if (hexDistance(hexId, v.hexId) <= range) {
-                // FUN_004333f0, the box/LOS filter FUN_00437f10 also applies,
-                // is itself an unopened multi-function tree (ai.md/task's own
-                // citation) -- APPROXIMATION: always-true.
+                // FUN_004333f0, the box/LOS filter FUN_00437f10 also applies --
+                // CORRECTED citation (spec-review fix round): this is NOT one
+                // of ai.md's own "unopened multi-function tree" walls (grep
+                // confirms ai.md has no citation on FUN_004333f0/FUN_00433440/
+                // FUN_004337d0 at all; that framing was wrong). The body IS
+                // readable [re/export/decomp's 004333f0/00433440/004337d0]:
+                // FUN_004337d0 (literally drllos.c -- "DRL Line Of Sight")
+                // builds the hex line between the two points, and FUN_00433440
+                // walks it checking each intervening hex's ELEVATION
+                // (`g_MapHexGrid[...].unk_0x30+8`, plus a +1 "blocking terrain"
+                // bump via a separate hex-flag test) against the two endpoints'
+                // own elevations, returning 0 (blocked) if any hex along the
+                // line exceeds the interpolated bound. The reason this can't be
+                // ported faithfully isn't that the logic is opaque -- it's that
+                // BOTH functions' entire job is reading `unk_0x30+8`, the SAME
+                // field already flagged as UNPINNED two lines below (no ai.md
+                // citation, no corpus source, no port equivalent) -- an
+                // elevation/LOS-block check with no elevation data to check
+                // against degrades to "always visible." APPROXIMATION:
+                // always-true.
                 ++firingRichness;
             }
         }
         // `g_MapHexGrid[...].unk_0x30+8`: UNPINNED anywhere in ai.md (unlike
-        // its neighbors +0xc/+0x10/+0x14) -- APPROXIMATION: omitted (0)
-        // rather than a guessed semantic.
+        // its neighbors +0xc/+0x10/+0x14) -- STILL no ai.md citation, no
+        // corpus source, no port equivalent, so still APPROXIMATED as 0
+        // rather than a guessed semantic; but its OWN shape is a bit better
+        // understood now (spec-review fix round, this scorer's own
+        // FUN_004333f0 citation above): FUN_00433440's LOS-block walk reads
+        // this SAME field as an ELEVATION value at each intervening hex.
+        // That's consistent with, not a substitute for, an independent pin
+        // -- no corpus/TERRFX/TERRMOD source for a per-hex elevation number
+        // was found this pass, so "elevation-shaped" doesn't unblock porting
+        // it, it just explains what the number probably means.
         constexpr int kUnpinnedField8 = 0;
         const int coverPrepared = terrainFieldAt(u, unitTypes, mapCtx, hexId, &TerrFxRow::coverPrepared).value_or(0);
         const int coverNatural = terrainFieldAt(u, unitTypes, mapCtx, hexId, &TerrFxRow::coverNatural).value_or(0);

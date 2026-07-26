@@ -1374,34 +1374,58 @@ TEST_CASE("emitArmForUnit: decision-value 8, a ranged unit's real candidate "
 }
 
 TEST_CASE("emitArmForUnit: decision-value 0xc targets a rich-but-WEAKLY-held "
-          "enemy objective over an equally-rich but heavily-held one [RE "
-          "FUN_00436910's own divide-by-nearby-enemy-count property, wired "
-          "through bestScoredWeakEnemyObjectiveHex]") {
+          "enemy objective over a RICHER but heavily-held one, purely on the "
+          "risk-division term [RE FUN_00436910's own divide-by-nearby-enemy-"
+          "count property, wired through bestScoredWeakEnemyObjectiveHex; "
+          "spec-review fix round: an earlier draft used two candidates at "
+          "DIFFERENT distances from the unit (2 vs 5), so the plain 100/"
+          "(dist+1) distance term alone -- with no division at all --  "
+          "already favored the same candidate the test asserted, and a "
+          "dropped-division mutation survived. Both candidates here sit at "
+          "the SAME hex distance (2) from the unit, and the heavily-held one "
+          "is given a HIGHER own-VP so its pre-division score is the larger "
+          "of the two -- only the division flips the winner, which is what "
+          "this test needs to actually prove]") {
     ScenarioMap map = makeAiMap();
-    findHex(map, 301)->list8 = {0, 10};  // rich, weakly held (no nearby enemies once placed below)
-    findHex(map, 305)->list8 = {0, 10};  // EQUALLY rich, but heavily held
+    // hex103: distance 2 from unit@101 (col1,row3 -- same-column offset,
+    // combat.cpp's own axial formula reduces same-column distance to a
+    // plain row difference). hex301: ALSO distance 2 from unit@101 (verified
+    // via the SAME hexDistance function, not assumed -- see the CHECK below).
+    REQUIRE(hexDistance(101, 103) == 2);
+    REQUIRE(hexDistance(101, 301) == 2);
+    findHex(map, 301)->list8 = {0, 10};  // weakly held: pre-division score 10*3+100/3=63
+    findHex(map, 103)->list8 = {0, 20};  // heavily held: pre-division score 20*3+100/3=93 (HIGHER than 301's)
     const AiMapContext ctx{&map, nullptr, nullptr, nullptr};
 
     Fixture f = makeFixture(
         {makeAiUnit(1000, 0, 101, 9001, 501, 1),
-         // Several enemy units clustered around 305 (within 3 hexes) to
-         // depress its score via the risk-division term; none near 301.
-         makeAiUnit(2000, 1, 306, 9001, 501, 2), makeAiUnit(2001, 1, 304, 9001, 501, 2),
-         makeAiUnit(2002, 1, 307, 9001, 501, 2)},
+         // Two enemies adjacent to hex103 (within radius 3) depress ITS
+         // score via the ÷2 risk term; both are well outside radius 3 of
+         // hex301 (verified below), which stays undivided.
+         makeAiUnit(2000, 1, 104, 9001, 501, 2), makeAiUnit(2001, 1, 105, 9001, 501, 2)},
         {makeOrg(1, 1), makeOrg(2, 2)});
+    REQUIRE(hexDistance(301, 104) > 3);
+    REQUIRE(hexDistance(301, 105) > 3);
     f.state.vpOwner[301] = 1;
-    f.state.vpOwner[305] = 1;
+    f.state.vpOwner[103] = 1;
 
     AiGroup g;
     g.active = true;
     g.phase0 = {0};
     g.objectiveHex = -1;
     AiTargetUsage usage;
+    // Direct scorer check (hand-computable): 301 scores 63 undivided; 103
+    // scores 93 undivided but 93/2=46 once its 2 nearby enemies apply --
+    // 301(63) > 103(46) only because of the division. Removing the
+    // division would make 103(93) beat 301(63) instead -- the mutation
+    // this test exists to catch.
+    CHECK(scoreAttackTargetHex(f.state, 0, 301, ctx) == 63);
+    CHECK(scoreAttackTargetHex(f.state, 0, 103, ctx) == 46);
     auto order = emitArmForUnit(f.state, 0, 0, g, /*decisionValue=*/0xc, makeUnitTypes(), makeWeapons(),
                                 AiPrefs{}, ctx, /*globalStrategy=*/0, &usage);
     REQUIRE(order.has_value());
     CHECK(order->action == AiAction::kAttack);
-    CHECK(order->targetHex == 301);  // the weakly-held one wins despite EQUAL raw VP richness
+    CHECK(order->targetHex == 301);  // the weakly-held hex wins despite a LOWER pre-division score
 }
 
 TEST_CASE("emitArmForUnit: decision-value 6 does not re-target an enemy "
