@@ -363,10 +363,7 @@ BattleModel makeStackedTestModel(int side = 0) {
     confed2.hexId = 505;
     confed2.arrivalTurn = 0;
     set.roster.units.push_back(confed2);
-    set.placement = buildPlacement(set.roster.units);
-    BattleModel m(std::move(set));
-    m.playerSide = side;
-    return m;
+    return buildFixtureModel(std::move(set), side);
 }
 
 // Wave 5 Task M: a fresh 3-unit fixture (not built off makeSet(), which has
@@ -1236,10 +1233,7 @@ BattleModel makeEligibilityModel(int weaponId, int formation, int mp, int enemyH
         reinterpret_cast<const uint8_t*>(kEligibilityWeaponText.data()), kEligibilityWeaponText.size(),
         "WEAPON.TXT");
     set.roster = resolveRoster({attacker, enemy}, {}, {confedOrg, unionOrg}, unitTypes, weapons);
-    set.placement = buildPlacement(set.roster.units);
-    BattleModel m(std::move(set));
-    m.playerSide = 0;
-    return m;
+    return buildFixtureModel(std::move(set));
 }
 }  // namespace
 
@@ -1436,9 +1430,8 @@ TEST_CASE("Stage 6 pass 5 item 2: attack-clicking an ALREADY-adjacent enemy does
     // a firing position, so the move-and-attack branch must NOT engage.
     ScenarioSet set = makeMoveAndAttackSet(/*moveP=*/5);
     set.roster.units[1].hexId = 506;  // adjacent to A at 505
-    set.placement = buildPlacement(set.roster.units);
     Harness h;
-    BattleScreen s(BattleModel(std::move(set)));
+    BattleScreen s(buildFixtureModel(std::move(set)));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     s.modelForTest().state.units[0].supply = 8;
