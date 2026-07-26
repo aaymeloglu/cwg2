@@ -1049,8 +1049,15 @@ void BattleScreen::enter(AppContext& ctx) {
         if (model_.aiControlled[0] || model_.aiControlled[1]) {
             aiPrefs_ = loadAiPrefs(ctx.paths);
             aiTotalTurns_ = battleTurnCount(ctx.paths, model_.set.info);
+            // Wave 8 Task H fix round: thread the REAL map/terrain tables
+            // this screen already owns (tileInfo_/terrFx_/transFx_, loaded
+            // just above) so the AI's own real per-arm scorers actually fire
+            // in a live battle -- AiTurnDriver's own constructor citation on
+            // why the previous no-mapCtx call silently degraded every scored
+            // arm back to the old placeholder.
             aiDriver_ = std::make_unique<AiTurnDriver>(*this, model_.set.roster, unitTypes_, weapons_, aiPrefs_,
-                                                        aiTotalTurns_, aiChanceRng_);
+                                                        aiTotalTurns_, aiChanceRng_, model_.set.map, tileInfo_,
+                                                        terrFx_, transFx_);
         }
 
         camera_.emplace(model_.set.map.info.xsize, model_.set.map.info.ysize);
