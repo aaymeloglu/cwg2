@@ -145,24 +145,30 @@ struct OrgRecord {
 // battle HUD's boxed strength badge (shell/battle_hud.cpp's
 // displayedStrength()) and the resupply-ladder cost formula (rules/
 // orders.cpp's own citation, Stage 6 Task 8.5) both evaluate this SAME
-// computation -- round(f(stat7)*f(stat8)*origMen), f(x)=(x+(100-x)*0.25)*0.01
+// computation -- round(f(stat7)*f(stat8)*men), f(x)=(x+(100-x)*0.25)*0.01
 // (f(100)==1.0, so a "full quality" unit reduces the whole expression to
-// plain origMen), ROUND-TO-NEAREST (x87 FISTP default, not truncate -- the
+// plain men), ROUND-TO-NEAREST (x87 FISTP default, not truncate -- the
 // naive truncate reading matches only 2 of 5 corpus pairs), floored to 1
-// when origMen>0 but the rounded product lands at/below 0
-// (FUN_00475180:21-23) -- origMen==0 (no unit ever authorized, not merely
+// when men>0 but the rounded product lands at/below 0
+// (FUN_00475180:21-23) -- men==0 (no unit ever authorized, not merely
 // destroyed) is NOT floored and still returns 0.
 //
-// The multiplicand is `origMen` (.UDT field 21, STARTING strength), NOT
-// `men` (field 20, current/casualty-adjusted strength) -- confirmed by
-// literal instruction displacement (+0xbc, both the multiplicand load
-// 004751fe `MOV ECX,[ECX+0xbc]` and the min-1 floor guard 00475232), which
-// loader_ReadUdtUnits (00405ff0.c) maps to field 21 "origMen", not field 20
-// "men" (+0xb8). Whether the battle HUD's own badge SHOULD instead track
-// live `men` (a casualty-adjusted reading) stays an open question specific
-// to that ONE consumer (Task 11 Step 3b's own flag) -- not a question about
-// this formula itself, which is disassembly-exact regardless of which field
-// either caller passes in.
+// CORRECTED (Stage 8 Task 5 fix round, comment-only): the multiplicand is
+// CURRENT `men` (+0xbc, roster.h's own UnitRecord::men, casualty-adjusted),
+// NOT `origMen` (+0xb8, UnitRecord::origMen, static starting TOE strength)
+// -- this paragraph previously claimed the reverse (a stale field-identity
+// reading), since corrected and confirmed live by battle_hud.cpp's own
+// "REVERTED (Stage 6 Task 11 Step 3b)" citation: combat.md's "Dyntrace
+// 2026-07-11" section proved the +0xbc read tracks live casualties (Boone's
+// Sharpshooters 1->0 across a successful attack), not the static TOE. The
+// instruction-level fact itself never changed (a single fixed +0xbc load,
+// 004751fe `MOV ECX,[ECX+0xbc]`, and the min-1 floor guard 00475232) --
+// only which roster field NAME that offset resolves to did. Every live
+// caller passes current men accordingly: combat.cpp's severity/firepower
+// math, battle_hud.cpp's displayedStrength(), and map_renderer.cpp's
+// strength-tier numerator (issue #14, Stage 8 Task 5). The parameter below
+// is still spelled `origMen` -- a pre-existing naming artifact this
+// comment-only fix does not rename, to keep the change scoped to prose.
 //
 // Hoisted here (Stage 6 Task 8.5 quality-review fold-in) from
 // shell/battle_hud.cpp's own displayedStrength(): both `cwg2_rules` and

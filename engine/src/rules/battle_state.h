@@ -205,13 +205,24 @@ struct BattleUnit {
     // 5=killed/destroyed (combat.cpp's own +0xac citation).
     //
     // WRITE, raw-disasm confirmed (all four do_the_combat wrappers --
-    // 0048aba0:298-303, 0048c510:303/613/663, 0048dee0:171, 0048e740:363/393
-    // -- uniformly gate `if (outcome==2) {write +0xac=2} else {no write}`):
-    // this fires ONLY on a MoraleOutcome::kRout resolution, never on a plain
-    // kRetreat. resolveRetreatOrDestroy's kRout branch (below) is the exact
-    // hook -- this CLOSES that branch's former "isn't fully walked this
-    // pass" citation. 3/5 are not written by this port (dead units are
-    // evicted, never rendered -- see resolveRetreatOrDestroy's own citation).
+    // 0048aba0:252,298-303, 0048c510:256,303,615,663, 0048dee0:171,
+    // 0048e740:363,393 -- uniformly gate `if (outcome==2) {write +0xac=2}
+    // else {no write}`): this fires ONLY on a MoraleOutcome::kRout
+    // resolution, never on a plain kRetreat. The melee-family wrappers
+    // (0048aba0/0048c510) each carry the write TWICE -- once for the
+    // DEFENDER's own outcome (the defender-loop sites, 298-303/303,663) and
+    // once for the ATTACKER's own second rout check (252/256) -- both roles
+    // are exercised by this port's resolveMoraleOutcome (combat.cpp's
+    // defender-side call ~:1616 and the kRangedMutual attacker-side call
+    // ~:1771). CORRECTION (Stage 8 Task 5 fix round): the attacker-side
+    // sites 252/256/615 were omitted from the original enumeration; 615 is
+    // the actual write, a prior draft of this citation mis-cited the
+    // if-gate line 613 instead. 0048dee0/0048e740 have only the
+    // defender-loop write, no attacker-side duplicate. resolveRetreatOrDestroy's
+    // kRout branch (below) is the exact hook -- this CLOSES that branch's
+    // former "isn't fully walked this pass" citation. 3/5 are not written by
+    // this port (dead units are evicted, never rendered -- see
+    // resolveRetreatOrDestroy's own citation).
     //
     // RESET, raw-disasm confirmed: the ONLY writer of +0xac==0 anywhere in
     // the corpus is input_ApplyRallyCommand (0044c850, tag 'Y'), reached

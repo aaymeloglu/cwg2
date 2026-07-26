@@ -1313,13 +1313,22 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
         // A legal hex exists but the outcome is a full rout: this port's
         // own reading treats it the same as a retreat (move to the hex) --
         // CLOSED (issue #13's Stage 8 Task 5 A1 pass, raw disasm of all
-        // four do_the_combat wrappers -- 0048aba0:298-303, 0048c510:303/
-        // 613/663, 0048dee0:171, 0048e740:363/393): every wrapper moves a
-        // legal-hex kRout exactly like a kRetreat, and additionally stamps
+        // four do_the_combat wrappers -- 0048aba0:252,298-303, 0048c510:256,
+        // 303,615,663, 0048dee0:171, 0048e740:363,393): every wrapper moves
+        // a legal-hex kRout exactly like a kRetreat, and additionally stamps
         // the unit's own outcome code (BattleUnit::outcomeCode, roster
-        // +0xac) to 2 -- ONLY on this kRout branch, never on kRetreat.
-        // That's the field the sprite-cell facing override (unitgfx.md,
-        // map_renderer.cpp) reads to render the routed/fleeing pose.
+        // +0xac) to 2 -- ONLY on this kRout branch, never on kRetreat. The
+        // melee-family wrappers (0048aba0/0048c510) carry this write twice
+        // -- once for the DEFENDER (the defender-loop sites this port's
+        // per-defender call below exercises) and once for the ATTACKER's
+        // own second rout check (252/256, exercised by the kRangedMutual
+        // attacker-side call further down this file) -- battle_state.h's
+        // own outcomeCode citation has the full corrected enumeration
+        // (Stage 8 Task 5 fix round: the attacker-side sites and the
+        // correct 615 write line, not the 613 if-gate, were missing from
+        // the original pass). That's the field the sprite-cell facing
+        // override (unitgfx.md, map_renderer.cpp) reads to render the
+        // routed/fleeing pose.
         unit.attackedFromDir = {};
         unit.outcomeCode = 2;
         state.moveUnit(unitIdx, *hex);
