@@ -1953,6 +1953,24 @@ STOP:
    complete, instruction-verified set of CR_* rules the four live wrappers
    ever dispatch — direct or via the loop helper — is exactly `{1, 2, 3
    (stub, one wrapper), 0x18, 0x1c, 0x1d}`. No indirect dispatch anywhere.
+
+   > **SUMMARY CORRECTED (Stage 8 Task 2 fix round, spec review) — "all 13
+   > push 0x1d" overclaimed; the instruction-level spot checks behind it
+   > were sound, only this rollup was wrong.** Of the 13 real call sites to
+   > `FUN_00496e00`/`combat_DrlLoopThroughDefendersWithRule`, only **11**
+   > sit inside the four live `do_the_combat` wrappers (`0048aba0`x4,
+   > `0048c510`x4, `0048dee0`x2, `0048e740`x1) — objdump-reconfirmed this
+   > round, every one pushes `0x1d`. The other **2** sites are inside
+   > `combat_DrlTakeEffectOfBeingShot` (`00493a80:155-156`, file offsets
+   > `0x494003`/`0x494019`) and push `0x15`/`0x17`
+   > (`CR_DEFENDER_ORG_HEALTH_UPDATE_FR`/`CR_DEFENDER_LEADER_DEATH_CHECK`,
+   > not `0x1d`) — NOT part of the "all 13 push 0x1d" claim.
+   > Net conclusion is UNCHANGED and still correct: `combat_DrlTakeEffectOf
+   > BeingShot` is dead on the live path (its only caller is
+   > `combat_DrlDoCombatRule` via CR 7/0xc, neither in the live-dispatched
+   > set), so its own 2 misfiled call sites don't affect the live
+   > `{1,2,3,0x18,0x1c,0x1d}` set above, which stands as originally stated —
+   > just not because "all 13 push 0x1d."
 2. **Which casualty accumulators does a live, reachable consumer actually
    read?** Grepped every reference to both candidate accumulator pairs.
    The OLD (Task-3-pinned) `_DAT_005e1754`/`005f413c`/`005e1758`/`005f4140`
@@ -3324,15 +3342,22 @@ all four `do_the_combat` wrappers plus objdump verification:
   decompiled corpus: `combat_DrlLoopThroughDefendersWithRule` (`FUN_00496e00`,
   now named/promoted -- see its own `combat.tsv` row), which loops the SAME
   per-hex `g_ComboDefenderUnits[]` array and dispatches whatever CR number
-  the caller gave it once per defender. All 13 real call sites to this
-  helper render as a bare zero-visible-arg call in the decompile (dropped
-  args) -- Stage 6 Task 10's own instruction-verified/reference-manager
-  cross-check (this file's "Independent cross-check" section, above)
-  established all 13 push rule `0x1d`. So CR 0x1d, wherever it fires, ALSO
+  the caller gave it once per defender. **CORRECTED (Stage 8 Task 2 fix
+  round, spec review): NOT all 13 real call sites to this helper push
+  `0x1d`.** 13 total call sites exist; **11** of them sit inside the four
+  live `do_the_combat` wrappers (`0048aba0`x4, `0048c510`x4, `0048dee0`x2,
+  `0048e740`x1) and render as bare zero-visible-arg calls in the decompile
+  (dropped args) -- objdump-reconfirmed this round, all 11 push `0x1d`. The
+  other **2** sites are inside `combat_DrlTakeEffectOfBeingShot`
+  (`00493a80:155-156`) and push `0x15`/`0x17` instead, NOT `0x1d` (see the
+  "Independent cross-check" section's own corrected banner, above) -- but
+  those 2 sites don't matter for THIS section's own conclusion, since
+  `combat_DrlTakeEffectOfBeingShot` is dead on the live path regardless (see
+  the bullet below). So CR 0x1d, on every path that can actually fire, still
   only ever targets a defender, never the attacker.
 - There IS one direct, fully-visible `combat_DrlDoCombatRule(0x1d, param_2,
   ...)` call elsewhere, inside `combat_DrlTakeEffectOfBeingShot`
-  (`00493a80:170`) -- but that function is itself DEAD on the live attack
+  (`00493a80:165`) -- but that function is itself DEAD on the live attack
   path (this file's own "Independent cross-check" section already
   established none of the four live wrappers ever call it; it's only
   reachable via CR 7/0xc, which are not in the dispatched `{1,2,3,0x18,
@@ -3356,21 +3381,44 @@ all four `do_the_combat` wrappers plus objdump verification:
   mechanic; modeling CR 0x1c and 0x1d as textually distinct rules is not
   necessary and would be over-fitting the debug-label names.
 
-**(c) Ordering relative to casualties and the rout/retreat check.** The
-CR-0x1c pattern that matters for the port is unambiguous: each wrapper
-computes that round's casualties first (the `combat_DrlAttackSeverity`/
+**(c) Ordering relative to casualties and the rout/retreat check --
+CORRECTED to be wrapper-accurate (Stage 8 Task 2 fix round, spec review).**
+The DEFENDER half of the pattern is as originally stated and holds in every
+wrapper: casualties are computed first (the `combat_DrlAttackSeverity`/
 `combat_DrlApplyCasualtySeverity` pair, this file's "Live combat formula
-family" section), THEN dispatches CR 0x1c for the attacker and each
-defender, THEN runs that round's rout/retreat checks
-(`combat_DrlRoutCheck`/`combat_DrlRetreatCheck`, `FUN_00463df0`/
-`FUN_00463f20`) -- which read the JUST-REFRESHED `stat9` directly (their own
-"any of unit's own `+0x74`/`+0x70`/`+0x78`" trivially-broken gate translates
-to roster `+0x78`/`+0x74`/`+0x7c` = stat8/stat7/**stat9**, this file's
-existing citation). One earlier CR-0x1d-via-loop-helper call in `0048aba0`
-(line 76) fires BEFORE that round's own casualties are applied -- a stale
-pre-casualty echo whose result gets overwritten by the later post-casualty
-CR-0x1c calls before any rout check reads it, so it does not change the
-port-relevant ordering.
+family" section), THEN CR 0x1c is dispatched once per defender, THEN that
+round's rout/retreat checks run (`combat_DrlRoutCheck`/
+`combat_DrlRetreatCheck`, `FUN_00463df0`/`FUN_00463f20`) reading the
+JUST-REFRESHED defender `stat9` directly (their own "any of unit's own
+`+0x74`/`+0x70`/`+0x78`" trivially-broken gate translates to roster
+`+0x78`/`+0x74`/`+0x7c` = stat8/stat7/**stat9**, this file's existing
+citation). **The ATTACKER half does NOT hold in every wrapper -- `0048aba0`
+interleaves the attacker's own CR 0x1c per round (before that round's own
+rout/retreat checks, as originally written), but `0048dee0` does not: its
+ONLY attacker CR-0x1c call (`0048dee0:193`) sits in the final
+post-resolution cleanup pass, strictly AFTER both the rout-check loop
+(:136-155) and the retreat-check loop (:156-185) have already resolved.**
+This is harmless, not a live bug: both `combat_DrlRoutCheck` and
+`combat_DrlRetreatCheck` take `(defenderUnit, attackerUnit)` and read the
+stat8/stat7/stat9`<2` escape-hatch off `param_1` ONLY (`00463df0`'s own
+`combat_DrlBuildLeaderInfluenceBlock(param_1)`/stat reads;
+`00463f20:19-22`'s own three-stat compare) -- neither check ever reads the
+attacker's own `stat9`, so the attacker's CR-0x1c timing genuinely does not
+affect any live outcome in the original. One earlier CR-0x1d-via-loop-helper
+call in `0048aba0` (line 76) fires BEFORE that round's own casualties are
+applied -- a stale pre-casualty echo whose result gets overwritten by the
+later post-casualty CR-0x1c calls before any rout check reads it, so it does
+not change the port-relevant ordering either.
+
+**Port implication:** the port's own "refresh attacker stat9 once per round,
+before that round's outcome check" placement (PORT-RULE below) is a SAFE
+SIMPLIFICATION, not a literal port of any one wrapper's own attacker timing
+-- the original's own timing for the attacker is inconsistent across
+wrappers and provably inconsequential (nothing ever gates on the attacker's
+own `stat9` in that window). Do not later "correct" the port toward
+`0048dee0`'s own late-attacker-refresh timing on the theory that it's more
+faithful -- there is no attacker-stat9-reading gate in the original for it
+to be faithful TO.
 
 **(d) All four live wrappers dispatch CR 0x1c** (`0048aba0`/`0048c510`/
 `0048dee0`/`0048e740` all contain explicit `combat_DrlDoCombatRule(0x1c,
@@ -3493,7 +3541,14 @@ check (`resolveMoraleOutcome`/`retreatCheck`) -- this ordering is what makes
 the escape-hatch gate see fresh post-casualty `stat9` values. A single
 "refresh unit X's stat9" call suffices for both the attacker-role and
 defender-role dispatch; there is no need to model CR 0x1c and CR 0x1d as
-textually distinct operations (see (b) above).
+textually distinct operations (see (b) above). **The attacker-refresh-
+before-outcome-check placement above is a safe simplification, not a
+literal port of any one wrapper's own attacker timing** (see (c)'s own
+`0048dee0` counterexample) -- do not later "correct" the port toward a
+late-attacker-refresh timing on the theory that it's more faithful; no
+attacker-stat9-reading gate exists in the original for it to be faithful
+to, so refreshing the attacker early (alongside the defenders, before the
+outcome check) is strictly simpler and behaviorally equivalent.
 
 **Free-ride check (not chased further, per Task 2's own scope-fence):**
 this pass's read of `combat_DrlRoutCheck`/`combat_DrlRetreatCheck` did not
