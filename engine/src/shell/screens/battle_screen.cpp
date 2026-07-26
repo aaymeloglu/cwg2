@@ -818,6 +818,22 @@ std::vector<std::string> BattleScreen::battleMusicList(bool night, int playerSid
     // Silence.wav entries are ordinary list entries (real WAV files -- the
     // pause between tunes IS a track), passed through unchanged to
     // MusicPlayer::playList.
+    //
+    // Stage 8 W1-D fix round: MusicMode::None means TOTAL SILENCE, night
+    // included -- audio_PlayMusicFile (004b0060:0x93) gates on
+    // `DAT_005f3e02=='\0'` and returns before streaming ANYTHING,
+    // unconditionally; both audio_PlayMusicId(0xe) (night) and the
+    // sentinel-0x13 remap (state_ChangePhase, 0043cce0:30-35) route through
+    // that SAME call, so "No Music" silences night turns too, not just the
+    // day scroll tunes. (The remap's own arithmetic incidentally sends
+    // None(0) and Random(3) both to id 18 internally -- `0x12 -
+    // (DAT_005f3e02==2)`, 004aff50:34 -- but that's moot once the file-level
+    // gate is closed; nothing downstream of it ever streams.) An empty list
+    // here is the port's own stand-in for that gate: enter()'s call site
+    // turns it into an explicit stop(), not a playList({}) no-op (which
+    // would leave whatever WAS already playing running).
+    if (music == MusicMode::None) return {};
+
     if (night) return {"NIGHT.WAV"};  // MUSIC.TXT row 37, id 14: 1 tune
 
     switch (music) {
@@ -834,8 +850,8 @@ std::vector<std::string> BattleScreen::battleMusicList(bool night, int playerSid
                     "JOHNY.WAV",    "SILENCE.WAV", "DIXIE.WAV",    "SILENCE.WAV",
                     "TRAMPALT.WAV", "SILENCE.WAV", "BONIEALT.WAV", "SILENCE.WAV",
                     "DIXIEALT.WAV", "SILENCE.WAV"};
-        case MusicMode::None:
         case MusicMode::Historical:
+        case MusicMode::None:  // unreachable (handled above); keeps the switch exhaustive
         default:
             // MUSIC.TXT rows 38/39, ids 15/16 (Union/Rebel Scroll Tunes): 6
             // tunes each. playerSide==1 is Union (scf.md's own 0/1 =
@@ -1192,7 +1208,17 @@ void BattleScreen::enter(AppContext& ctx) {
         if (ctx.music) {
             const MusicMode music = ctx.prefs ? ctx.prefs->music : MusicMode::Historical;
             const std::vector<std::string> list = battleMusicList(model_.night, model_.playerSide, music);
-            if (ctx.music->playlist() != list) ctx.music->playList(list);
+            // battleMusicList's own empty-list case (MusicMode::None) means
+            // TOTAL SILENCE, per audio_PlayMusicFile's (004b0060) own gate --
+            // an explicit stop(), not a playList({}) call: playList() treats
+            // an empty list as a defensive no-op (nothing to queue), which
+            // would leave whatever music was ALREADY playing (e.g. carried
+            // over from the briefing screen) running right into the battle.
+            if (list.empty()) {
+                ctx.music->stop();
+            } else if (ctx.music->playlist() != list) {
+                ctx.music->playList(list);
+            }
         }
 
         assetsLoaded_ = true;

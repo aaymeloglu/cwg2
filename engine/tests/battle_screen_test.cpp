@@ -1982,8 +1982,9 @@ TEST_CASE("Stage 7 Task 10 [RE]: endgameSmkName maps side x outcome to video_Pla
 
 TEST_CASE("Stage 8 W1-D [RE MUSIC.TXT + av.md]: battleMusicList queues the FULL tune list for "
          "each arm audio_PlayMusicId's (004aff50) sentinel-0x13 remap would choose") {
-    // Night overrides both sides and every music-mode pref (state_ChangePhase
-    // always dispatches id 14 for a night turn, bypassing the remap entirely).
+    // Night overrides both sides for every OTHER music-mode pref
+    // (state_ChangePhase dispatches id 14 for a night turn, bypassing the
+    // scroll-tune remap entirely) -- but NOT MusicMode::None, checked below.
     CHECK(BattleScreen::battleMusicList(/*night=*/true, /*playerSide=*/0, MusicMode::Historical) ==
           std::vector<std::string>{"NIGHT.WAV"});
     CHECK(BattleScreen::battleMusicList(/*night=*/true, /*playerSide=*/1, MusicMode::Random) ==
@@ -2013,11 +2014,15 @@ TEST_CASE("Stage 8 W1-D [RE MUSIC.TXT + av.md]: battleMusicList queues the FULL 
                                     "TRAMPALT.WAV", "SILENCE.WAV", "BONIEALT.WAV", "SILENCE.WAV",
                                     "DIXIEALT.WAV", "SILENCE.WAV"});
 
-    // MusicMode::None folds into Historical here (this function's own
-    // pre-existing behavior, unchanged by this task -- see its header
-    // citation on why "mute battle music" is a separate, out-of-scope gap).
-    CHECK(BattleScreen::battleMusicList(false, 1, MusicMode::None) ==
-          BattleScreen::battleMusicList(false, 1, MusicMode::Historical));
+    // [RE 004b0060] MusicMode::None means TOTAL SILENCE -- an empty list --
+    // night included, per audio_PlayMusicFile's own DAT_005f3e02=='\0' gate
+    // (returns before streaming anything, unconditionally, for every call
+    // through the id-14/sentinel-0x13 family alike). NOT a fallback to
+    // Historical (this test's own fix-round mutation target: a regression
+    // back to that WRONG first-pass behavior must fail here).
+    CHECK(BattleScreen::battleMusicList(false, 1, MusicMode::None).empty());
+    CHECK(BattleScreen::battleMusicList(false, 0, MusicMode::None).empty());
+    CHECK(BattleScreen::battleMusicList(/*night=*/true, 1, MusicMode::None).empty());
 }
 
 TEST_CASE("Stage 8 W1-D: enter() actually calls ctx.music->playList(), not just play()") {
@@ -2045,6 +2050,30 @@ TEST_CASE("Stage 8 W1-D: enter() actually calls ctx.music->playList(), not just 
     s.enter(h.ctx);
     CHECK_FALSE(music.enabled());
     CHECK(music.playlist().empty());  // self-disable clears it, same as play()'s own contract
+}
+
+TEST_CASE("Stage 8 W1-D fix round: enter() calls stop(), not playList(), for MusicMode::None") {
+    // Distinguishes "battleMusicList returned empty and enter() called
+    // stop()" from "enter() called playList() anyway" WITHOUT needing an
+    // SDL device: this fixture's MusicPlayer points at a directory with no
+    // music files at all, so if the call site mistakenly called playList()
+    // with a non-empty list, every entry would fail at file load and
+    // self-disable it (exactly like the Historical-mode wiring test right
+    // above). stop() does neither -- the player stays enabled(), just
+    // silent -- so this is a real, observable pass/fail on the fix.
+    Harness h;
+    Prefs prefs;
+    prefs.music = MusicMode::None;
+    h.ctx.prefs = &prefs;
+    MusicPlayer music(h.dir.path() / "no-such-music-subdir");
+    h.ctx.music = &music;
+
+    BattleScreen s(makeTestModel(/*side=*/1, /*night=*/false));
+    REQUIRE(music.enabled());
+    s.enter(h.ctx);
+    CHECK(music.enabled());  // stop(), not a failed playList() -- nothing to disable it
+    CHECK(music.playing().empty());
+    CHECK(music.playlist().empty());
 }
 
 TEST_CASE("Stage 7 Task 10 [RE]: the endgame result movie plays via ctx.playClip BEFORE the report "

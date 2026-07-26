@@ -156,10 +156,7 @@ public:
     // have.
     static std::string endgameSmkName(int side, const BattleGrade& grade);
     // Stage 8 W1-D [RE MUSIC.TXT + av.md]: the FULL tune list `enter()`
-    // queues for the battle-turn scroll-tune slot -- `state_ChangePhase`
-    // (0043cce0) always plays id 14 (Night.wav, a length-1 list) on a night
-    // turn regardless of `music`, matching this port's own existing
-    // night-overrides-both-sides comment; otherwise `audio_PlayMusicId`
+    // queues for the battle-turn scroll-tune slot. `audio_PlayMusicId`
     // (004aff50)'s own sentinel-0x13 remap picks among MUSIC.TXT's four
     // scroll-tune ids by TWO independent axes this port had conflated into
     // one until this task's own re-read of the decompile: the OUTER pick
@@ -175,13 +172,25 @@ public:
     // unchanged. `MusicMode::Alternate`/`::Random` therefore need no
     // vsAI/hotseat/game-type distinction at all -- they're reachable today
     // via the Options screen alone, so no "unreachable in port" fallback
-    // was needed for Task W1-D's 17/18 arm. `MusicMode::None` (the
-    // original's own value 0) is folded into the Historical arm here,
-    // preserving this function's pre-existing behavior of always choosing
-    // the historical side tune regardless of `music`, rather than
-    // introducing a new "mute battle music" feature this task doesn't
-    // cover -- phaseMusic() (screen_manager.cpp) has that identical,
-    // already-existing gap for the menu/select tracks.
+    // was needed for Task W1-D's 17/18 arm.
+    //
+    // FIX ROUND: `MusicMode::None` returns an EMPTY list, meaning total
+    // silence -- night included. CORRECTED from this function's first pass,
+    // which folded None into the Historical arm on the (wrong) theory that
+    // the port had a pre-existing "always plays the historical side tune"
+    // behavior to preserve; there was no such behavior to preserve --
+    // `audio_PlayMusicFile` (004b0060) gates on `DAT_005f3e02=='\0'` and
+    // returns BEFORE STREAMING ANYTHING, unconditionally, for every call
+    // through this whole family (night's id-14 call included, since
+    // `state_ChangePhase`'s 0043cce0:30-35 night/day branch both funnel into
+    // the SAME `audio_PlayMusicId` -> `audio_PlayMusicFile` chain) -- "No
+    // Music" is total silence in the original, not "play the historical
+    // tune anyway." (The remap's own arithmetic incidentally sends None(0)
+    // and Random(3) both to id 18 internally, `0x12 - (DAT_005f3e02==2)`,
+    // 004aff50:34 -- irrelevant once the file-level gate is closed.) The
+    // pre-existing, still out-of-scope gap this task does NOT fix is a
+    // DIFFERENT surface: `phaseMusic()` (screen_manager.cpp) ignores `music`
+    // entirely for the menu/select-screen tracks, regardless of pref value.
     static std::vector<std::string> battleMusicList(bool night, int playerSide, MusicMode music);
     // Stage 6 Task 10 Commit D: turns one resolved attack (issued via
     // input_.handleMapLeftClick's own attack-gesture branch) into the modal
