@@ -1353,6 +1353,80 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
     return out;
 }
 
+namespace {
+// resolveAttack's own defender-set-fixup step, extracted (Stage 8 Task 3
+// ledger item 16 -- fires because this task already touches resolveAttack):
+// the choice-driven collapse region, pulled out of resolveAttack's own body
+// verbatim (behavior-neutral, no logic change) so the top-level function
+// reads as "snapshot occupants -> fix up the set -> resolve" rather than
+// interleaving the fixup's own ~50-line citation block into the middle of
+// the per-attack orchestration. Returns the (possibly reordered/collapsed)
+// defender set resolveAttack's own per-defender loop, return-fire round, and
+// primaryDefenderIdx selection all key off.
+//
+// Defender-set fixups (Stage 7 Task 9 Wave 2, owner bug #2, read in full
+// this pass off combat_DrlSetupCombatVariables, 00495ea0:26-89):
+//
+// 1. Slot ordering: a UNITTYPE "Stack"==2 occupant (Artillery/Horse
+//    Artillery/Heavy Mortar, corpus-verified) is always sorted to the
+//    SECOND slot when the hex holds exactly 2 occupants (00495ea0:37-42),
+//    so the FIRST/"primary" defender (this port's own defenders[0] --
+//    the return-fire shooter and the result-modal's displayed unit) is
+//    the NON-artillery occupant whenever the two are stacked together.
+//    This port's occupant order was arbitrary insertion order; sorted
+//    here to match, since defenders[0] is behaviorally load-bearing
+//    (return-fire shooter selection above, result-modal display).
+// 2. Single-defender collapse: when the ATTACKER's own class==3
+//    (Specialist), the original ALWAYS resolves against exactly ONE
+//    defender (00495ea0:79-89, `DAT_00519e78 = 1` unconditionally), even
+//    on a 2-occupant hex -- picking which one via a player-choice modal
+//    when it does (combat_DrlCanWeAttack, 00491260:91-98,
+//    `FUN_00483e50(0x68,3,0x276a,...)`, gated on `DAT_004f9ee8`). Wave 5
+//    Task M wires that modal's own answer through as `choice`:
+//    `choice==kJustArtillery` reproduces `DAT_004f9ee8==0`
+//    (00495ea0:81's SWAP branch, `DAT_00519e30 = DAT_00519e34` --
+//    targets the post-sort SECOND slot, the artillery occupant per
+//    fixup 1 above); anything else (kJustCombat/kBothUnits/kNone)
+//    reproduces 00495ea0:79-89's own no-swap branch (`DAT_00519e78 = 1`,
+//    keeping slot0 -- the NON-artillery occupant), matching
+//    `DAT_004f9ee8`'s own default-1 rest state (StackTargetChoice's own
+//    citation, combat.h).
+//
+//    HISTORY (pre-Task-M rest-state note, kept for why the OLD default
+//    targeted artillery): before this task, `canAttackHex` didn't
+//    implement the modal-answer side effect at all, so the value this
+//    port's own control flow actually saw was `DAT_004f9ee8`'s global's
+//    RAW, never-touched .data image byte (RVA 0xf9ee8, raw-PE-verified):
+//    0x00000000 -- which reads as `==0`, i.e. the SWAP-to-artillery
+//    branch, purely by coincidence of that byte being zero in the
+//    on-disk image, NOT because 0 is the real modal's own intended
+//    default (combat_DrlCanWeAttack's own code always writes 1 FIRST,
+//    unconditionally, before conditionally writing back to 0 -- a real
+//    click's baseline is 1, matching kJustCombat/kBothUnits's own
+//    "stays 1" default, not kJustArtillery). The modal now sets the
+//    answer for humans (screen layer) and the AI passes kJustCombat
+//    explicitly (ai_turn_driver.cpp) -- this UI-scope gap is closed.
+//    Non-Specialist attackers keep hitting every occupant, which
+//    00495ea0's own fill loop confirms is faithful for them (the owner's
+//    "artillery" framing notwithstanding: the setup function gates this
+//    collapse on the ATTACKER's class, not the defender's -- see this
+//    file's own report for the full trail).
+std::vector<int> fixupDefenderSet(const BattleState& state, int attackerIdx, int targetHexId,
+                                  const SpreadTable& unitTypes, StackTargetChoice choice) {
+    std::vector<int> defenders = state.unitsAt(targetHexId);  // snapshot -- unitsAt may mutate underneath
+
+    if (defenders.size() == 2 && unitStackOf(state.units[size_t(defenders[0])], unitTypes) == 2 &&
+        unitStackOf(state.units[size_t(defenders[1])], unitTypes) != 2) {
+        std::swap(defenders[0], defenders[1]);
+    }
+    if (unitClassOf(state.units[size_t(attackerIdx)], unitTypes) == 3 && defenders.size() > 1) {
+        if (choice == StackTargetChoice::kJustArtillery) defenders[0] = defenders[1];
+        defenders.resize(1);
+    }
+    return defenders;
+}
+}  // namespace
+
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                            const TileInfoTable& tileInfo, const ScenarioMap& map, Rng& rng, UndoStack* undo,
@@ -1447,63 +1521,10 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             result.dispatch = CombatDispatch::kRangedMutual;
     }
 
-    std::vector<int> defenders = state.unitsAt(targetHexId);  // snapshot -- unitsAt may mutate underneath
-
-    // Defender-set fixups (Stage 7 Task 9 Wave 2, owner bug #2, read in full
-    // this pass off combat_DrlSetupCombatVariables, 00495ea0:26-89):
-    //
-    // 1. Slot ordering: a UNITTYPE "Stack"==2 occupant (Artillery/Horse
-    //    Artillery/Heavy Mortar, corpus-verified) is always sorted to the
-    //    SECOND slot when the hex holds exactly 2 occupants (00495ea0:37-42),
-    //    so the FIRST/"primary" defender (this port's own defenders[0] --
-    //    the return-fire shooter and the result-modal's displayed unit) is
-    //    the NON-artillery occupant whenever the two are stacked together.
-    //    This port's occupant order was arbitrary insertion order; sorted
-    //    here to match, since defenders[0] is behaviorally load-bearing
-    //    (return-fire shooter selection above, result-modal display).
-    // 2. Single-defender collapse: when the ATTACKER's own class==3
-    //    (Specialist), the original ALWAYS resolves against exactly ONE
-    //    defender (00495ea0:79-89, `DAT_00519e78 = 1` unconditionally), even
-    //    on a 2-occupant hex -- picking which one via a player-choice modal
-    //    when it does (combat_DrlCanWeAttack, 00491260:91-98,
-    //    `FUN_00483e50(0x68,3,0x276a,...)`, gated on `DAT_004f9ee8`). Wave 5
-    //    Task M wires that modal's own answer through as `choice`:
-    //    `choice==kJustArtillery` reproduces `DAT_004f9ee8==0`
-    //    (00495ea0:81's SWAP branch, `DAT_00519e30 = DAT_00519e34` --
-    //    targets the post-sort SECOND slot, the artillery occupant per
-    //    fixup 1 above); anything else (kJustCombat/kBothUnits/kNone)
-    //    reproduces 00495ea0:79-89's own no-swap branch (`DAT_00519e78 = 1`,
-    //    keeping slot0 -- the NON-artillery occupant), matching
-    //    `DAT_004f9ee8`'s own default-1 rest state (StackTargetChoice's own
-    //    citation, combat.h).
-    //
-    //    HISTORY (pre-Task-M rest-state note, kept for why the OLD default
-    //    targeted artillery): before this task, `canAttackHex` didn't
-    //    implement the modal-answer side effect at all, so the value this
-    //    port's own control flow actually saw was `DAT_004f9ee8`'s global's
-    //    RAW, never-touched .data image byte (RVA 0xf9ee8, raw-PE-verified):
-    //    0x00000000 -- which reads as `==0`, i.e. the SWAP-to-artillery
-    //    branch, purely by coincidence of that byte being zero in the
-    //    on-disk image, NOT because 0 is the real modal's own intended
-    //    default (combat_DrlCanWeAttack's own code always writes 1 FIRST,
-    //    unconditionally, before conditionally writing back to 0 -- a real
-    //    click's baseline is 1, matching kJustCombat/kBothUnits's own
-    //    "stays 1" default, not kJustArtillery). The modal now sets the
-    //    answer for humans (screen layer) and the AI passes kJustCombat
-    //    explicitly (ai_turn_driver.cpp) -- this UI-scope gap is closed.
-    //    Non-Specialist attackers keep hitting every occupant, which
-    //    00495ea0's own fill loop confirms is faithful for them (the owner's
-    //    "artillery" framing notwithstanding: the setup function gates this
-    //    collapse on the ATTACKER's class, not the defender's -- see this
-    //    file's own report for the full trail).
-    if (defenders.size() == 2 && unitStackOf(state.units[size_t(defenders[0])], unitTypes) == 2 &&
-        unitStackOf(state.units[size_t(defenders[1])], unitTypes) != 2) {
-        std::swap(defenders[0], defenders[1]);
-    }
-    if (unitClassOf(state.units[size_t(attackerIdx)], unitTypes) == 3 && defenders.size() > 1) {
-        if (choice == StackTargetChoice::kJustArtillery) defenders[0] = defenders[1];
-        defenders.resize(1);
-    }
+    // Defender-set fixups (slot ordering + Specialist single-defender
+    // collapse): extracted to fixupDefenderSet, above (ledger item 16) -- see
+    // that function's own citation for the full RE trail.
+    std::vector<int> defenders = fixupDefenderSet(state, attackerIdx, targetHexId, unitTypes, choice);
 
     // "Firepower" row snapshot (AttackResult::attackerFirePowerDelta citation):
     // each side's OWN fire-estimate BEFORE any casualties. The primary defender
