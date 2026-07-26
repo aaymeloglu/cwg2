@@ -211,6 +211,12 @@ Run → FAIL (stat9 never changes on being attacked today; only orders.cpp:280 w
    touch of EACH (T1's partial-tree probe showed credits_test/ai_planner_test
    FAIL rather than SKIP on a partial data tree — same failure mode T1's
    polish fixed in the five). [T1 quality review; count grep-verified]
+   UPDATE [W1-B spec review]: this family BITES in practice — 7 corpus
+   tests (534/535/537/538/585/586/840: BULL1.SCF, TURNTIME.TXT, BULL1.NSC
+   ×3, MOUSE02.LBM, BULL1.UDT) fail on data-present runs because their
+   ad hoc resolution omits the CWG2DATA path segment; root-caused as
+   env-layout mismatch, pre-existing (reproduced at base 3c7648b in an
+   isolated worktree). Raises this item's priority for the Task 11 audit.
 3. Three copies of refreshUnitMorale's expected-value recompute exist in test
    code (orders_test.cpp:1039, combat_morale_test.cpp:478/:663) — AT the
    fold-at-3rd-copy bar; extract a shared `expectedRefreshedMorale(...)`
