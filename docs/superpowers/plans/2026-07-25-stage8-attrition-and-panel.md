@@ -211,3 +211,14 @@ Run → FAIL (stat9 never changes on being attacked today; only orders.cpp:280 w
    touch of EACH (T1's partial-tree probe showed credits_test/ai_planner_test
    FAIL rather than SKIP on a partial data tree — same failure mode T1's
    polish fixed in the five). [T1 quality review; count grep-verified]
+3. Three copies of refreshUnitMorale's expected-value recompute exist in test
+   code (orders_test.cpp:1039, combat_morale_test.cpp:478/:663) — AT the
+   fold-at-3rd-copy bar; extract a shared `expectedRefreshedMorale(...)`
+   helper (home: combat_test_util.h) on the next touch of any, or on a 4th
+   copy. [T3 quality]
+4. leaderBlend (refreshUnitMorale, clamped [1,99]) and leaderStat
+   (calcAttackNumber, unclamped) are two INTENTIONAL reuses of
+   state.leaders[...].health as a stand-in for two different unpinned
+   original terms (each cited at its site) — below fold bar; a 3rd
+   leader-health stand-in site prompts a `leaderHealthStandIn` helper with
+   per-caller clamping. [T3 quality]
