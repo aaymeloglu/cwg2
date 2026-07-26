@@ -51,7 +51,7 @@ re/annotations/*.d/*.tsv                      MOD  Tasks 2,4,6,8,9
 
 **Task order & dependencies:** 1→2→3→4→5 (M1, Andy playtest checkpoint) → 6→7→8 (M2, checkpoint) → 9→10→11. Task 3 needs 2; Task 7 needs 6; Task 10 needs 9 (and descopes if 9 walls). If an RE step fails to pin a load-bearing mechanism, the task STOPs and the plan amends — it does not stall.
 
-**Quality fold ledger — carried from Stage 7 (plan doc `2026-07-15-stage7-ai-and-presentation.md`, bottom) with Stage 8 fire points:** item 16 (extract resolveAttack's defender-set-fixup block) FIRES IN TASK 3 — resolveAttack is touched; item 6 (resolveUnitRecord 5-site roster join) FIRES IN TASK 7 — battle_hud.cpp:~681 is one of the five; item 2 (endgameSmkName → rules/presentation.h) + item 9 (BattleScreenTestApi) re-checked at Task 11; items 3/4 (audio players) fire only if audio files are touched (not planned); items 13/14/15/22 remain standing triggers — Task 3/4 reviewers watch 22 (a 4th nearest-enemy loop copy). New fold items append below at wave closes.
+**Quality fold ledger — carried from Stage 7 (plan doc `2026-07-15-stage7-ai-and-presentation.md`, bottom) with Stage 8 fire points:** item 16 (extract resolveAttack's defender-set-fixup block) FIRES IN TASK 3 — resolveAttack is touched; item 6 (resolveUnitRecord roster join — now SIX sites: W1-C's combat_log.cpp::combatLogUnitLabel joined the family, per the wave-1 quality review) FIRES IN TASK 7 — convert ALL SIX; item 2 (endgameSmkName → rules/presentation.h) + item 9 (BattleScreenTestApi) re-checked at Task 11; items 3/4 (audio players) fire only if audio files are touched (not planned); items 13/14/15/22 remain standing triggers — Task 3/4 reviewers watch 22 (a 4th nearest-enemy loop copy). New fold items append below at wave closes.
 
 ---
 
@@ -222,9 +222,20 @@ Run → FAIL (stat9 never changes on being attacked today; only orders.cpp:280 w
    fold-at-3rd-copy bar; extract a shared `expectedRefreshedMorale(...)`
    helper (home: combat_test_util.h) on the next touch of any, or on a 4th
    copy. [T3 quality]
-4. leaderBlend (refreshUnitMorale, clamped [1,99]) and leaderStat
-   (calcAttackNumber, unclamped) are two INTENTIONAL reuses of
-   state.leaders[...].health as a stand-in for two different unpinned
-   original terms (each cited at its site) — below fold bar; a 3rd
-   leader-health stand-in site prompts a `leaderHealthStandIn` helper with
-   per-caller clamping. [T3 quality]
+4. DONE (W1-A f815517): leaderHealthStandIn extracted at the 3rd site
+   (routCheck), all three call sites converted with per-caller transforms.
+   [T3 quality; fired W1-A]
+5. `main.cpp::runScreenshotMode` is at 19 positional params (W1-C added
+   combatLog). Single declaration, single call site, dev-only — but the
+   trigger is now TIGHTENED: the NEXT param added to this function must
+   land as a ScreenshotModeOptions struct instead; no further deferrals.
+   [W1 quality]
+6. `engine/tests/combat_morale_test.cpp` doubled to 1746 lines / 39 cases
+   in wave 1 (absorbed most new morale coverage). Well-bannered, under the
+   historical ~2800-3200 split threshold — WATCH: recheck size at the next
+   wave that touches it. [W1 quality]
+7. retreatCheck's and predictBreakOutcome's "well-supported ratio" shapes
+   are structurally similar but verified genuinely distinct (OPPOSITE
+   shooter/target binding — two different original functions, two RE
+   citations). Not a fold. If a 3rd caller of this shape appears, extract
+   a shared helper with a direction flag then. [W1 quality]
