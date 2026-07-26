@@ -732,6 +732,15 @@ MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentId
 // or kRetreat (at/above it), never kStandFast via the ratio path. Ported
 // faithfully anyway (a future param_6 fix restores the real behavior
 // without touching this function again) rather than stripped out.
+//
+// ATTACKER CASUALTY-TIMING NOTE (non-blocking; distinct from the
+// calcAttackNumber stat9-refresh timing note at combat.md:3480-3511): the
+// port's predictBreakOutcome always evaluates a PRE-return-fire-casualty
+// attacker, while the original 0048aba0's own first call site can already
+// be post-return-fire in some rounds -- inherited from the port's
+// forward-then-return-fire round ordering (an earlier stage's choice), not
+// introduced by this function. See combat.md's FUN_00464760/
+// predictBreakOutcome section for the fuller derivation.
 MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int defenderIdx,
                                   const SpreadTable& unitTypes, const SpreadTable& weapons,
                                   const TerrFxTable& terrFx, const TransFxTable& transFx,

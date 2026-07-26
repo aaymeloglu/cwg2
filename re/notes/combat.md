@@ -4180,6 +4180,21 @@ and set `1` only when `attacker.side == defender.side` at `0048e740:51`
 (a friendly-fire/self-combo guard for that wrapper's own combo setup, not
 a per-round escalation toggle).
 
+**Port-side attacker casualty-timing note (non-blocking; combat.h's own
+predictBreakOutcome citation carries the short version of this).** The
+port's `predictBreakOutcome` always evaluates a PRE-return-fire-casualty
+attacker, while the original `0048aba0`'s own first call site can already
+be post-return-fire in some rounds — inherited from the port's
+forward-then-return-fire round ordering (an earlier stage's choice), not
+introduced by this function. This is distinct from the calcAttackNumber
+stat9-refresh timing note above (this file's own "Ordering relative to
+casualties and the rout/retreat check" section, §3480-3511) — that note is
+about WHEN the attacker's own `stat9` gets refreshed relative to the
+rout/retreat checks within a single wrapper's round, while this note is
+about WHICH casualty state (pre- vs post-return-fire) the attacker is in
+when `predictBreakOutcome`/`FUN_00464760` itself runs. Two separate timing
+questions about two separate functions, not a restatement of the same one.
+
 **The "ratio-sum" half of the formula is DEAD CODE in practice.** The
 per-unit "base value" arrays the ratio loops read (`DAT_00519e50`/`58`) are
 written to `0` by `combat_DrlSetupCombatVariables` (`00495ea0:46,54`) and

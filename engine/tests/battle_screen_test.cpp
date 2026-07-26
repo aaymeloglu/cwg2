@@ -3558,14 +3558,32 @@ std::vector<std::string> linesWithPrefix(const std::vector<std::string>& lines, 
     return out;
 }
 
+// The SAME "+"-prefix formatting shell/combat_log.cpp's own (private,
+// anonymous-namespace) signedField uses -- duplicated here rather than
+// exported so the test derives its expectation from the log's ACTUAL format
+// contract, not a hardcoded recorded string (matching the file's existing
+// "derive expected values from the same fixture, not recorded strings"
+// convention).
+std::string signedFieldForTest(int v) { return (v > 0 ? "+" : "") + std::to_string(v); }
+
 TEST_CASE("Stage 8 W1-C [INV]: a resolved attack with --combat-log enabled writes exactly one "
-          "ATK line naming the real attacker/defender ids and casualty fields") {
+          "ATK line naming the real attacker/defender ids, casualty, firepower, and morale "
+          "fields") {
     TempDir dir("combat_log_atk");
     const fs::path logPath = dir / "combat.log";
     CombatLog log;
     REQUIRE(log.open(logPath, "# header"));
 
-    Harness h;
+    // kArtilleryStackWeaponText (not the file-default kWeaponText, which has
+    // NO Power column at all -- every weaponPowerTerm read floors to 0,
+    // flooring attackerFirePowerDelta/defenderFirePowerDelta to 0 on every
+    // attack regardless of casualties): row 501 (both units' weaponId here)
+    // carries Power=50, so fireEstimateForOwnUnit's own men-scaled term
+    // actually MOVES once the defender takes casualties -- see this
+    // constant's own citation, above, for the fuller Wave 5 Task M
+    // derivation (same fixture, reused here for the same "need a real
+    // nonzero magnitude" reason).
+    Harness h(kArtilleryStackWeaponText);
     h.ctx.combatLog = &log;
     BattleModel m = makeAdjacentAttackModel();
     // makeSet()'s own UnitRecords never set `.name` -- stamped here so the
@@ -3579,6 +3597,11 @@ TEST_CASE("Stage 8 W1-C [INV]: a resolved attack with --combat-log enabled write
 
     const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/6);  // hex 506 -- adjacent
     REQUIRE(result.ok);
+    // Sanity: the assertions below would be vacuous (signedField's "+"
+    // branch never exercised) if every one of these four fields floored to
+    // 0 -- this fixture is specifically tuned so that doesn't happen.
+    REQUIRE((result.attackerFirePowerDelta != 0 || result.defenderFirePowerDelta != 0 ||
+             result.attackerMoraleChange != 0 || result.defenderMoraleChange != 0));
 
     const std::vector<std::string> lines = readLines(logPath);
     const std::vector<std::string> atk = linesWithPrefix(lines, "ATK|");
@@ -3590,6 +3613,10 @@ TEST_CASE("Stage 8 W1-C [INV]: a resolved attack with --combat-log enabled write
     CHECK(atk[0].find("def=1(Hall's Brigade)") != std::string::npos);
     CHECK(atk[0].find("cas=att:" + std::to_string(result.attackerCasualties) +
                       "/def:" + std::to_string(result.defenderCasualties)) != std::string::npos);
+    CHECK(atk[0].find("fp=att:" + signedFieldForTest(result.attackerFirePowerDelta) +
+                      "/def:" + signedFieldForTest(result.defenderFirePowerDelta)) != std::string::npos);
+    CHECK(atk[0].find("morale=att:" + signedFieldForTest(result.attackerMoraleChange) +
+                      "/def:" + signedFieldForTest(result.defenderMoraleChange)) != std::string::npos);
     CHECK(result.defenderCasualties > 0);  // sanity: this fixture's attack really did resolve
 }
 
@@ -3609,10 +3636,18 @@ TEST_CASE("Stage 8 W1-C [INV]: an executed move order writes exactly one MOV lin
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(*s.model().selectedUnit == 0);
     REQUIRE(s.model().state.units[0].hexId == 505);
+    // Stage 8 W1-C wave-1 polish: a routed unit's own outcomeCode (battle_
+    // state.h's citation: "0 = normal, 2 = routed/fleeing render pose"),
+    // stamped here to real 2 -- movement.cpp's executeMove clears this to 0
+    // on the unit's next COMPLETED move (movement.cpp's own citation), so
+    // the move below should show a REAL 2->0 transition, not the vacuous
+    // 0->0 every OTHER fixture in this file (never routed) would produce.
+    s.modelForTest().state.units[0].outcomeCode = 2;
 
     const OrderResult r = s.devIssueMove(5, 6);  // (5,5) -> (5,6), cost 1
     REQUIRE(r.ok);
     REQUIRE(s.model().state.units[0].hexId == 506);
+    REQUIRE(s.model().state.units[0].outcomeCode == 0);  // sanity: the clear really happened
 
     const std::vector<std::string> lines = readLines(logPath);
     const std::vector<std::string> mov = linesWithPrefix(lines, "MOV|");
@@ -3620,6 +3655,7 @@ TEST_CASE("Stage 8 W1-C [INV]: an executed move order writes exactly one MOV lin
     CHECK(mov[0].find("unit=0(Boone's Sharpshooters)") != std::string::npos);
     CHECK(mov[0].find("from=505 to=506") != std::string::npos);
     CHECK(mov[0].find("mp=" + std::to_string(s.model().state.units[0].mp)) != std::string::npos);
+    CHECK(mov[0].find("outcomeCode=2->0") != std::string::npos);
 }
 
 TEST_CASE("Stage 8 W1-C [INV]: with --combat-log absent (ctx.combatLog left nullptr, the "
