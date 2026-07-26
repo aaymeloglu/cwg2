@@ -81,30 +81,32 @@ void blit(IndexedFramebuffer& fb, const CellRef& cell, int x, int y) {
 // per-unit — see classStrengthThreshold() below (the DAT_005073e0[class]
 // builder, FUN_004d9920) for the exact formula this now uses instead.
 //
-// NUMERATOR stays the port's own `men` — a REMAINING APPROXIMATION, kept
-// only as a scope decision: this task's reported defect implicated the
-// denominator alone, and the numerator gap is separable. The original's
-// real numerator is FUN_00475180's quality-adjusted composite (004d9880:14),
-// which IS already recovered and ported (gamedata::organizationStrength;
-// combat.md "combat_DrlEffectiveStrength (00475180) IS gamedata::
-// organizationStrength — exact match confirmed"). NOTE the original itself
-// pairs that quality-adjusted numerator against this raw-men-scaled
-// class threshold — that pairing is the faithful design, not a scale
-// mismatch, so wiring organizationStrength() in here is a pure fidelity
-// IMPROVEMENT when picked up (tracked future work, spec review W5-G).
-int strengthTier(int sizesGate, int men, int classThreshold) {
+// NUMERATOR — CLOSED (issue #14, Stage 8 Task 5 Part B). Was the port's own
+// raw `men`, kept only as a scope decision (Wave 5 Task G's own defect was
+// denominator-only, numerator gap left separable). The original's real
+// numerator is FUN_00475180's quality-adjusted composite (004d9880:14),
+// already recovered and ported as gamedata::organizationStrength
+// (combat.md "combat_DrlEffectiveStrength (00475180) IS gamedata::
+// organizationStrength — exact match confirmed"). The original genuinely
+// pairs that quality-adjusted numerator against THIS raw-men-scaled class
+// threshold — an intentional asymmetric design, not a scale mismatch — so
+// the caller now passes organizationStrength(bu.stat7, bu.stat8, bu.men) as
+// `strength` below, reusing the same helper combat.cpp's severity/firepower
+// math already calls (DRY — no reimplementation). Parameter renamed from
+// `men` to `strength` since it's no longer literally the men count.
+int strengthTier(int sizesGate, int strength, int classThreshold) {
     if (sizesGate == 0) return 0;
     // 004d9880:15-17: `classThreshold / 3` is truncating integer division,
     // and `twoThird` doubles THAT truncated value — not
     // `classThreshold * 2 / 3`, a different (larger-or-equal) number. At
-    // men==twoThird exactly, the original's own two `if`s both miss (neither
-    // the `!= 0` guard nor the plain `<` fires) and the default tier-0
-    // return stands — a genuine decompiled quirk, reproduced here rather
-    // than smoothed into a cleaner three-way split.
+    // strength==twoThird exactly, the original's own two `if`s both miss
+    // (neither the `!= 0` guard nor the plain `<` fires) and the default
+    // tier-0 return stands — a genuine decompiled quirk, reproduced here
+    // rather than smoothed into a cleaner three-way split.
     const int oneThird = classThreshold / 3;
     const int twoThird = oneThird * 2;
-    if (oneThird < men && men != twoThird && men <= twoThird) return 1;
-    if (twoThird < men) return 2;
+    if (oneThird < strength && strength != twoThird && strength <= twoThird) return 1;
+    if (twoThird < strength) return 2;
     return 0;
 }
 
@@ -595,7 +597,15 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
         // crash if unitClass itself is the -1 "unresolved" sentinel.
         const auto thresholdIt = classThresholds.find(unitClass);
         const int classThreshold = thresholdIt != classThresholds.end() ? thresholdIt->second : 0;
-        const int tier = strengthTier(sizesGate, bu.men, classThreshold);
+        // organizationStrength (gamedata/roster.h:172) is the SAME
+        // quality-adjusted composite combat.cpp's severity/firepower math
+        // already calls on {stat7, stat8, men} (its own "CURRENT men, not
+        // origMen" citation) -- reused verbatim here (issue #14). BattleUnit
+        // carries stat7/stat8 live (combat.cpp mutates them as morale
+        // refreshes per-attack), so a unit's tier now moves with attrition,
+        // not just casualties to `men` alone.
+        const int strength = organizationStrength(bu.stat7, bu.stat8, bu.men);
+        const int tier = strengthTier(sizesGate, strength, classThreshold);
         mainCell = sprites_->cell(gfxId, bu.side, state, facing, tier);
     } else {
         mainCell = mapBits_->counter(bu.side);
