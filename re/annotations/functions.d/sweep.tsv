@@ -308,7 +308,6 @@ address	name	subsystem	confidence	evidence
 004674e0		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00467640		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004677a0		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-00467860		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00467a60		combat	tentative	drlform.c module span (between drlform.c assert pins 00467860/004685c0); combat cluster tag, not individually characterized
 00467bb0		combat	tentative	drlform.c module span (between drlform.c assert pins 00467860/004685c0); combat cluster tag, not individually characterized
 00467bf0		combat	tentative	drlform.c module span (between drlform.c assert pins 00467860/004685c0); combat cluster tag, not individually characterized
@@ -399,7 +398,6 @@ address	name	subsystem	confidence	evidence
 00495a90		combat	tentative	combatrl.c module span (between combatrl.c assert pins 00495300/00495ac0); combat cluster tag, not individually characterized
 00495ac0		combat	probable	combatrl.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00495c90		combat	probable	combatrl.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-00496e00		combat	probable	combatrl.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00496f20		combat	probable	combatrl.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00497040		combat	probable	combatrl.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004971a0		combat	probable	combatrl.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
@@ -495,7 +493,6 @@ address	name	subsystem	confidence	evidence
 004ae830		loader	tentative	database.c module span (between database.c assert pins 004ae460/004aea40); loader cluster tag, not individually characterized
 004ae940		loader	tentative	database.c module span (between database.c assert pins 004ae460/004aea40); loader cluster tag, not individually characterized
 004ae9f0		loader	tentative	database.c module span (between database.c assert pins 004ae460/004aea40); loader cluster tag, not individually characterized
-004aea40		loader	probable	database.c module assert (__FILE__ string ref in decomp); loader cluster tag, not individually characterized
 004aeb70		loader	probable	database.c module assert (__FILE__ string ref in decomp); loader cluster tag, not individually characterized
 004b0da0		ui	tentative	boundary zone between audio_ResumeMusic (004b0d80) and DG_CORP.C assert pin 004b1320; one-hop callee/caller of ui_MsgBoxNewCreate (004b1760); inherited ui tentative
 004b0df0		ui	tentative	leader/corps tail 004b0da0-004b1080 of the old Sound.c span estimate (av.md content read: Dg_corp.c-ish leader/corps logic, not audio); shard confirmed (Task 21 review): counts the current player's unmoved units whose leader has g_CombatLeaderTable+0x2f flag set - no audio calls; re-tagged audio->ui from preceding-module fallback, matching the zone's one-hop rows 004b0da0/004b1040/004b1080

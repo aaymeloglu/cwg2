@@ -1270,9 +1270,22 @@ session Bonham Org 80→86 / Hlth 79→85, a binomial(8, 0.65) sample). N is
 threaded through the port's existing Rng seam (`rules/rng.h`), NOT `std::rand`.
 
 The third field, roster `+0x7c` (.UDT col 9 = `stat9`), is NOT binomial: it
-is fully RECOMPUTED by `FUN_00467860` == the Task 11 fire/readiness estimate
-(`fireEstimateForOwnUnit`, the "FP-estimate 26→29" panel number) from the
-freshly-buffed stat7/stat8 + weapon power, clamped [1,99].
+is fully RECOMPUTED by `FUN_00467860` (named `combat_DrlRecomputeUnitMorale`,
+Stage 8 Task 2 morale RE-verify, issue #16) from the freshly-buffed
+stat7/stat8/stat10/stat11 + a leader-quality term + terrain support
+(`TerrFxRow::morale`) + combat-history + a weapon-table term, minus a
+strength-attrition term, clamped [1,99]. **CORRECTION (Stage 8 Task 2): this
+is NOT the same function as the Task 11 fire/readiness estimate
+(`fireEstimateForOwnUnit`/`combat_FireEstimateForOwnUnit`, `00465b50`, the
+"FP-estimate 26→29" panel number)** -- the prior "==" claim in this slot was
+wrong. `00465b50` is opponent-dependent (reads the global defending unit,
+calls the real elevation-factor function against that enemy's hex) and
+produces an on-demand UI estimate; `FUN_00467860` takes a single unit index,
+never reads a defender, never calls the elevation-factor function, and
+produces the PERSISTED per-unit morale scalar CR 0x1c/0x1d write on every
+attack. See `combat.md`'s "CR 0x1c/0x1d dispatch topology +
+`FUN_00467860` full unpack" section for the full term table, the raw-PE-
+verified coefficients, and the PORT-RULE for Task 3.
 
 **Still deferred (documented TODOs at the call site):** (1) the leader/
 strength cap `FUN_00466640` that clamps BOTH fields DOWN afterward

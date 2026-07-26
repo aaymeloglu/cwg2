@@ -3274,6 +3274,233 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    previously scoped, distinct from the dead-pipeline's own morale
    handling) -- Task 12/13 (whichever surfaces per-unit morale in the UI
    first) or a follow-up RE pass owns pinning `FUN_00467860`'s own formula.
+
+### CR 0x1c/0x1d dispatch topology + `FUN_00467860` full unpack (Stage 8 Task 2, issue #16 RE-verify)
+
+Issue #16's investigated root cause (a unit attacked repeatedly shrinks
+forever but never routs, modal Morale row 0/0) named CR 0x1c/0x1d as an
+attacker/defender PAIR dispatched "after every attack," equated
+`FUN_00467860` with `fireEstimateForOwnUnit`/`00465b50`, and left the
+write-back clamp, the unitIdx-selection semantics, the dispatch ordering,
+and `FUN_00467860`'s own terms (elevation, weapon-table, strength-ratio) as
+unverified. This pass raw-read the dispatcher, both wrapper-side dispatch
+mechanisms, and `FUN_00467860`'s full body, and raw-PE-verified every
+numeric constant it touches. Two of the issue's own claims do not survive
+contact with the bytes -- both corrections below, not silently blended in.
+
+**(a) CR 0x1c and CR 0x1d are the IDENTICAL operation -- there is no
+attacker/defender distinction in the dispatcher itself.** Read directly off
+`combat_DrlDoCombatRule`'s switch body (`00492130:242-264`): both cases run
+`uVar5 = FUN_00467860(param_2); *(undefined4*)(g_UnitDataTable[param_2]
+.unk_0x4+0x78) = uVar5;` -- byte-identical code, only the enter-trace debug
+string differs. The write-back is an UNCONDITIONAL plain store at the CR
+dispatch site (no clamp there); the `[1,99]` clamp lives entirely inside
+`combat_DrlRecomputeUnitMorale` (`FUN_00467860`)'s own tail (two compares,
+`00467860:58-63`). `unk_0x4+0x78` is the same `+4` `unk_0x4`-relative
+translation this file already established (item 5 above, and the "Roster
+live-field map" section) -- absolute roster `+0x7c`, `.UDT` col 9, `stat9`.
+So "which unit gets refreshed" is determined ENTIRELY by which unitIdx the
+CALLER happens to pass as `param_2` -- the `CR_ATTACKER_UPDATE_UNIT_MORALE`/
+`CR_DEFENDER_UPDATE_UNIT_MORALE` names are debug-log labels for two
+call-sites, not two behaviors.
+
+**(b) In practice, CR 0x1c and CR 0x1d are NOT a matched pair -- 0x1c
+refreshes BOTH the attacker and every defender directly; 0x1d's only
+live-reachable path ALSO only ever targets defenders.** Full-body reads of
+all four `do_the_combat` wrappers plus objdump verification:
+
+- **CR 0x1c** is dispatched EXPLICITLY, with full visible args, at multiple
+  points in every wrapper: once for the single attacker
+  (`combat_DrlDoCombatRule(0x1c, g_ComboAttackerUnit, ...)`, e.g.
+  `0048aba0:121/354/478/714`) and once per defender in an explicit loop over
+  `g_ComboDefenderUnits[]` (`combat_DrlDoCombatRule(0x1c, *piVar10, ...)`,
+  e.g. `0048aba0:213/576`). Both the attacker-call and the defender-loop
+  recur at multiple points per wrapper invocation (after the main round's
+  casualty application, again after the return-fire/second round's, and
+  again in the final post-resolution cleanup pass right before
+  `input_SelectUnitAndSync` hands off to the result UI -- this LAST call is
+  the one most likely feeding the combat-result modal's Morale row).
+- **CR 0x1d** is reached from exactly ONE class of call site in the entire
+  decompiled corpus: `combat_DrlLoopThroughDefendersWithRule` (`FUN_00496e00`,
+  now named/promoted -- see its own `combat.tsv` row), which loops the SAME
+  per-hex `g_ComboDefenderUnits[]` array and dispatches whatever CR number
+  the caller gave it once per defender. All 13 real call sites to this
+  helper render as a bare zero-visible-arg call in the decompile (dropped
+  args) -- Stage 6 Task 10's own instruction-verified/reference-manager
+  cross-check (this file's "Independent cross-check" section, above)
+  established all 13 push rule `0x1d`. So CR 0x1d, wherever it fires, ALSO
+  only ever targets a defender, never the attacker.
+- There IS one direct, fully-visible `combat_DrlDoCombatRule(0x1d, param_2,
+  ...)` call elsewhere, inside `combat_DrlTakeEffectOfBeingShot`
+  (`00493a80:170`) -- but that function is itself DEAD on the live attack
+  path (this file's own "Independent cross-check" section already
+  established none of the four live wrappers ever call it; it's only
+  reachable via CR 7/0xc, which are not in the dispatched `{1,2,3,0x18,
+  0x1c,0x1d}` set). Even setting reachability aside, that call site is
+  gated behind `DAT_004f9eac!=0 && FUN_00494320(param_2)==7` (the shot
+  unit's own UNITTYPE class == 7, Artillery, per this file's own
+  class-number legend) and sits inside an artillery-specific forced-retreat
+  block (clears `unk_0x9c+0x14..0x17`, dispatches CR 0x19, then 0x1d, then
+  immediately calls `combat_DrlGetRetreatHex` and relocates/destroys the
+  unit) -- i.e. even if it WERE live, it would not be a general "defender
+  morale refresh," it would be one step inside an artillery-only
+  redeployment routine.
+
+  **Net correction to issue #16's premise:** the real "refresh morale after
+  every attack" mechanic is carried entirely by CR 0x1c's own explicit
+  attacker + per-defender dispatch (and echoed, redundantly but harmlessly
+  since the operation is idempotent, by CR 0x1d's per-defender dispatch via
+  the loop helper) -- NOT by a matched attacker/defender CR-0x1c/0x1d pair.
+  For the port, a single "refresh this unit's stat9" call, invoked once for
+  the attacker and once per defender per round, reproduces the real
+  mechanic; modeling CR 0x1c and 0x1d as textually distinct rules is not
+  necessary and would be over-fitting the debug-label names.
+
+**(c) Ordering relative to casualties and the rout/retreat check.** The
+CR-0x1c pattern that matters for the port is unambiguous: each wrapper
+computes that round's casualties first (the `combat_DrlAttackSeverity`/
+`combat_DrlApplyCasualtySeverity` pair, this file's "Live combat formula
+family" section), THEN dispatches CR 0x1c for the attacker and each
+defender, THEN runs that round's rout/retreat checks
+(`combat_DrlRoutCheck`/`combat_DrlRetreatCheck`, `FUN_00463df0`/
+`FUN_00463f20`) -- which read the JUST-REFRESHED `stat9` directly (their own
+"any of unit's own `+0x74`/`+0x70`/`+0x78`" trivially-broken gate translates
+to roster `+0x78`/`+0x74`/`+0x7c` = stat8/stat7/**stat9**, this file's
+existing citation). One earlier CR-0x1d-via-loop-helper call in `0048aba0`
+(line 76) fires BEFORE that round's own casualties are applied -- a stale
+pre-casualty echo whose result gets overwritten by the later post-casualty
+CR-0x1c calls before any rout check reads it, so it does not change the
+port-relevant ordering.
+
+**(d) All four live wrappers dispatch CR 0x1c** (`0048aba0`/`0048c510`/
+`0048dee0`/`0048e740` all contain explicit `combat_DrlDoCombatRule(0x1c,
+...)` call sites) -- the mechanic is not melee/rear/ranged-specific.
+
+**(e) `FUN_00467860` is NOT `fireEstimateForOwnUnit`/`00465b50` -- corrects
+orders.md's prior "==" claim.** Full side-by-side read: `00465b50`
+(`combat_FireEstimateForOwnUnit`) is opponent-DEPENDENT -- it reads the
+global `g_DefendingUnitNum`, calls `combat_FireEstimateElevationFactor`
+against that REAL enemy's hex, dispatches on weapon range-class to a
+melee-vs-ranged firepower core (`FUN_00466350`), and applies mount/HQ-escort
+bonuses; it takes no defender parameter because it reads the global
+directly, and it produces the UI's on-demand "FP-estimate" panel number.
+`FUN_00467860` (renamed `combat_DrlRecomputeUnitMorale`, single `unitIdx`
+param, no defender argument anywhere in its body, no call to
+`combat_FireEstimateElevationFactor` or any other elevation function) is
+opponent-INDEPENDENT: it recomputes a persisted per-unit morale/readiness
+scalar from the unit's OWN stat cluster, terrain support, combat history,
+and leader quality. These are two distinct, unrelated formulas that happen
+to share a `[[0 or 1],99]`-ish clamp shape -- not the same function, not a
+wrapper, not a twin. `orders.md`'s `+0x7c` row is corrected to point here.
+
+**`combat_DrlRecomputeUnitMorale` (`FUN_00467860`) full term table** (every
+numeric constant raw-PE-verified this pass, one-off PE section-table
+reader, `re/scripts`, not committed per convention):
+
+| term | source | coefficient (raw-PE) |
+|---|---|---|
+| stat11 | roster `+0x88` (`.UDT` col 11) | `2.0` (`004ea1c0`) |
+| stat10 | roster `+0x84` (`.UDT` col 10) | `1.5` (`004ea258`) |
+| stat8 | roster `+0x78` (`.UDT` col 8) | `2.5` (`004ea398`) |
+| leader-blend | `combat_DrlBuildLeaderInfluenceBlock(unitIdx)`'s own `+0x68` slot | `1.5` (`004ea258`, reused) |
+| stat7 | roster `+0x74` (`.UDT` col 7) | `2.5` (`004ea398`, reused) |
+
+The five terms above are summed, multiplied by the weighted-average
+constant `0.1` (`004ea1c8`), and rounded -- **the five coefficients sum to
+exactly `10.0`**, i.e. this term is a clean weighted average
+(`0.20*stat11 + 0.15*stat10 + 0.25*stat8 + 0.15*leaderBlend + 0.25*stat7`),
+not a coincidental sum. That weighted average then has three more terms
+applied:
+
+- **minus** `round((1.0 - strength/origMen) * 25.0)` (`004ea208`=`1.0`,
+  `004ea3a8`=`25.0`) -- the attrition term: as a unit's current `strength`
+  falls below its `origMen` baseline, this SUBTRACTS more from the final
+  score. This is the mechanism issue #16 needs -- repeated casualties drive
+  `stat9` down over time, exactly as the escape-hatch rout gate
+  (`stat9<2`) requires.
+- **plus** `state_BuildTerrainEffects(unit)`'s own `+0x38` field -- this is
+  **`TerrFxRow::morale`, TERRFX.TXT column 16 "Morale"**
+  (`gamedata/terrfx.h`, already pinned and ALREADY PORTED by Stage 7 Wave 8
+  Task H for the AI's defensive-value scorers) -- no new RE or new gamedata
+  needed for this term; the port can read the same `TerrFxRow` it already
+  loads.
+- **plus** `round(historyStat * 0.2)` (`004ea1d8`=`0.2`, the SAME constant
+  the "Live combat formula family" section's `combat_DrlCalcAttackNumber`
+  already reuses) where `historyStat` is roster `unk_0xd4+4`, the same
+  accumulator CR 0x18/0x19 (`CR_*_UPDATE_HISTORY_STAT`) increment -- a live,
+  already-tracked roster field, no gap.
+- **plus** `g_WeaponTable[weaponId].+0x64` (100 decimal, NOT the `+0x8c`
+  range-class column) -- a genuinely NEW weapon-table column, added
+  UNSCALED. Not corpus-named against `WEAPON.TXT`'s own header this pass
+  (bounded, bookkept below); its org-level twin (next paragraph) uses the
+  SAME column the SAME way, corroborating it's a real, intentional term and
+  not a decompiler artifact.
+
+Final: `clamp(1, 99, weightedAvg - attritionTerm + terrainMorale +
+historyTerm + weaponTerm)`.
+
+**The two symbol names Ghidra shows inside this function --
+`g_FireEstimateElevScale` (`004ea1c8`=`0.1`) and `g_FireEstimateElevBias`
+(`004ea208`=`1.0`) -- are a Ghidra symbol-overlap artifact, NOT an elevation
+dependency.** This function calls no elevation function and reads no
+hex/map elevation field anywhere in its body; the values are simply the
+SAME `0.1`/`1.0` doubles `combat_FireEstimateElevationFactor` (`004664c0`)
+uses for an unrelated purpose, reused here as a generic weighted-average
+scale and a generic `(1.0 - ratio)` bias. **STOP-condition resolved: no
+elevation-grid dependency exists in this formula.** (Confirmed twice over --
+see the org-level twin's identical `0.1` scale at a wholly separate address,
+next.)
+
+**Org-level twin, `combat_DrlRecomputeOrgMorale` (`FUN_004aea40`,
+database.c) -- independent corroboration of the whole formula shape.**
+Same 5-coefficient structure, raw-PE-confirmed IDENTICAL constants at
+different addresses (`2.0`/`1.5`/`2.5`/`1.5`/`2.5` scaled by `0.1`, at
+`004ea5c0`/`b8`/`b0`/`b8`/`b0`/`c8`), reading `g_OrgTable`'s own
+`+0x78`/`+0x7c`/`+0x70`/`+0x6c` stat quad and `g_LeaderTable[org's own
+leaderId at +0x68]`'s own `+0x68`, plus the SAME `g_WeaponTable[+0x64]`
+column (indexed via the org's own weaponId at `+0x60`) -- but its attrition
+term is a hardcoded `round(0,0)=0` no-op (orgs have no strength/origMen
+pair). No live caller chased this pass (org-level morale display/
+consumption is out of Task 2's scope) -- flagged for whoever surfaces
+org-level morale next.
+
+**Leader-blend term (`combat_DrlBuildLeaderInfluenceBlock`, `FUN_0044aed0`,
+unitsel.c, RETAGGED input->combat and promoted this pass) -- open residual,
+bounded, not a data gap.** Builds a 40-dword blended leader-stat snapshot
+(base-copy of `g_LeaderTable[unit's own leaderIdx]`, optionally overwritten
+by the unit's org's own designated leader, optionally further blended with
+one or two adjacent units' own leaders per an echelon-neighbor count),
+clamping three parallel output slots (`+0x68`/`+0x6c`/`+0x70`) to `[1,99]`
+each. `combat_DrlRecomputeUnitMorale` reads the `+0x68` slot; the rest/
+dig-in cap `FUN_00466640` (orders.md's own citation) separately reads the
+`+0x6c` slot. Which `g_LeaderTable` column each of the three corresponds to
+(before blending) is NOT individually named this pass -- `g_LeaderTable` is
+fully loaded gamedata already (no missing subsystem), this is a bounded
+"which column" naming gap, safe to defer past Task 3.
+
+**PORT-RULE for Task 3:** call a NEW port-side function (NOT
+`fireEstimateForOwnUnit` -- see the correction above) that replicates
+`combat_DrlRecomputeUnitMorale`'s own terms -- weighted stat7/8/10/11
+average + leader-blend term (may start as a documented approximation until
+the leader-blend port lands) + `TerrFxRow::morale` (already available) +
+historyStat term (already tracked) + the still-unnamed weapon-table `+0x64`
+term (may start as a documented `0`-omitted TODO) - attrition term (the
+load-bearing piece for issue #16), clamp `[1,99]`, and write the result to
+`stat9`. Call it ONCE for the attacker and ONCE per defender, in each
+round, immediately AFTER that round's casualty application
+(`applyCasualtySeverity`) and BEFORE that round's rout/retreat-outcome
+check (`resolveMoraleOutcome`/`retreatCheck`) -- this ordering is what makes
+the escape-hatch gate see fresh post-casualty `stat9` values. A single
+"refresh unit X's stat9" call suffices for both the attacker-role and
+defender-role dispatch; there is no need to model CR 0x1c and CR 0x1d as
+textually distinct operations (see (b) above).
+
+**Free-ride check (not chased further, per Task 2's own scope-fence):**
+this pass's read of `combat_DrlRoutCheck`/`combat_DrlRetreatCheck` did not
+touch the routCheck denominator question (port `combat.cpp:1081-1096`,
+"Stage 6 bug 8a") -- no incidental settlement to record; that item stays
+exactly where the Stage 6 backlog left it.
+
 6. **Data-source gaps in `attackFirePowerTotal`** (both already cited at
    their own call sites, consolidated here for Task 15's grep): no per-hex
    ELEVATION grid exists in `gamedata/` yet (term4 stays the 1.0 no-op --
@@ -3508,8 +3735,10 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
     -- this is the DOCUMENTED Task 3/10 hypothesis for what that row shows, NOT
     a pinned reading; **Casualties** = per-side men lost (attacker = return-fire
     role total, defender = forward role total, both already in `AttackResult`);
-    **Morale/VPs** = `moraleVpDelta`, always 0 (per-unit morale CR `0x1c` /
-    `FUN_00467860` UNPORTED, item 5) shown both sides; **Supply** = attacker's
+    **Morale/VPs** = `moraleVpDelta`, always 0 (per-unit morale CR `0x1c`/
+    `combat_DrlRecomputeUnitMorale` UNPORTED, item 5 and its own "CR 0x1c/0x1d
+    dispatch topology" follow-up section, Stage 8 Task 2 -- fully unpacked,
+    still unwired pending Task 3) shown both sides; **Supply** = attacker's
     flat per-attack ammo cost (defender's own supply delta not modeled --
     `UpdateSupplyPools` `param_6` internals unopened, item 4-adjacent). Layout
     Layout: **RESOLVED (Pass-4 item 3, 2026-07-15).** The modal is now a genuine
