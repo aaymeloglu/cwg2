@@ -268,8 +268,19 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     // citation has the corrected cross-term derivation -- an earlier pass
     // here wrongly asserted `attackerMoraleChange == -defenderMoraleChange`
     // always, caught before merge by a fuller raw-disasm cross-check).
+    // EXCLUDES kMelee/kRearAttack (combat.h's own predictBreakOutcome
+    // citation, fix round 2): those two dispatches feed an
+    // AGGREGATE-ONLY escalate-only predictor result into the attacker's
+    // own comboMoraleAndVp input, which can be nonzero even when the
+    // persisted `attackerOutcomeKind` correctly stays kNone (the predictor
+    // never touches that field) -- so "both real outcomes kNone" no
+    // longer implies "both deltas zero" for those two dispatches
+    // specifically; it still does for kShortNoReturn/kRangedMutual, which
+    // the predictor never runs for (confirmed absent by grep over the
+    // whole decompiled corpus).
     if (result.attackerOutcomeKind == CombatOutcomeKind::kNone &&
-        result.defenderOutcomeKind == CombatOutcomeKind::kNone) {
+        result.defenderOutcomeKind == CombatOutcomeKind::kNone &&
+        result.dispatch != CombatDispatch::kMelee && result.dispatch != CombatDispatch::kRearAttack) {
         CHECK(result.attackerMoraleChange == 0);
         CHECK(result.defenderMoraleChange == 0);
     }

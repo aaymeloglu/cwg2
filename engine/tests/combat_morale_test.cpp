@@ -1266,6 +1266,185 @@ TEST_CASE("sumTroopsInHex: sums organizationStrength across every occupant of a 
 }
 
 // ---------------------------------------------------------------------------
+// Stage 8 W1-B fix round 2: predictBreakOutcome (combat_DrlPredictBreakOutcome,
+// `00464760`, combat.h's own full unpack citation) -- the escalate-only
+// predictor comboMoraleAndVp's attacker-outcome input reads for kMelee/
+// kRearAttack dispatch. Threshold math derived inline from literal
+// constants and calcAttackNumber's own already-pinned formula, not by
+// calling comboMoraleAndVp/resolveAttack back.
+// ---------------------------------------------------------------------------
+
+namespace {
+// attackNumber = (stat9*4 + leaderStat) * 0.2 * 0.02, per calcAttackNumber's
+// own already-pinned formula (leaderStat=0, no leader assigned, throughout
+// this section's fixtures).
+double expectedAttackNumber(int stat9) { return double(stat9) * 4.0 * 0.2 * 0.02; }
+}  // namespace
+
+TEST_CASE("predictBreakOutcome: attacker's own escape hatch (stat7/8/9 < 2) -> kRout "
+          "immediately, even with a strong attackNumber that would otherwise stand fast "
+          "[RE 00464760:35-40 -- the SAME {stat7,stat8,stat9}<2 triple retreatCheck's own "
+          "unit-side check uses, applied here to the ATTACKER]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 200, 200), makeUnit(2000, 1, 1, 0, 9002, 5, 200, 200)},
+                              unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat8 = 20;
+    st.units[0].stat9 = 100;  // would otherwise give attackNumber=1.6 >= retreatConstant(1.2) -> kStandFast
+    st.units[0].stat7 = 1;    // escape hatch: stat7 < 2
+
+    CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) == MoraleOutcome::kRout);
+}
+
+TEST_CASE("predictBreakOutcome: attackNumber >= retreatConstant(0.9 default) -> kStandFast, "
+          "bypassing the ratio checks entirely [RE 00464760:100-117]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 200, 200), makeUnit(2000, 1, 1, 0, 9002, 5, 200, 200)},
+                              unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    // makeUnit (unlike makeUnitWithStats) leaves stat7/8/9 at 0 -- clear of
+    // the escape hatch (>=2) is required on every fixture in this section
+    // that isn't specifically testing the escape hatch itself.
+    st.units[0].stat7 = 10;
+    st.units[0].stat8 = 20;
+    st.units[0].stat9 = 100;  // attackNumber = 100*4*0.2*0.02 = 1.6
+
+    REQUIRE(expectedAttackNumber(100) >= 1.2);
+    CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) ==
+         MoraleOutcome::kStandFast);
+    // Mutation guard: dropping this early return (falling through to the
+    // ratio checks unconditionally) would hit the ratio1-always->=1.0
+    // consequence (this file's own citation below) and return kRout
+    // instead.
+}
+
+TEST_CASE("predictBreakOutcome: a non-trivial attacker (stat7/8=10/20, stat9=30, "
+          "attackNumber=0.48) against a single-occupant defender hex -> kRout, below "
+          "routConstant(0.9) and NOT well-supported [RE 00464760:151-191 -- ratio1 is "
+          "structurally >= 1.0 here (combat.h's own inherited-consequence citation: the port's "
+          "firePowerDeterministic has no param_6 toggle, so the sum-over-one-occupant term is "
+          "identical to the single-target term), always failing its own 0.5 cap]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 200, 200), makeUnit(2000, 1, 1, 0, 9002, 5, 200, 200)},
+                              unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat7 = 10;
+    st.units[0].stat8 = 20;
+    st.units[0].stat9 = 30;
+
+    REQUIRE(expectedAttackNumber(30) < 0.9);
+    CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) == MoraleOutcome::kRout);
+}
+
+TEST_CASE("predictBreakOutcome: attackNumber in [routConstant, retreatConstant) and not "
+          "well-supported -> kRetreat, not kRout [RE 00464760:192-223 -- the routConstant-band "
+          "gate is skipped entirely in this range, converging straight to the wellSupported/"
+          "kRetreat tail]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 200, 200), makeUnit(2000, 1, 1, 0, 9002, 5, 200, 200)},
+                              unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat7 = 10;
+    st.units[0].stat8 = 20;
+    st.units[0].stat9 = 60;  // attackNumber = 60*4*0.2*0.02 = 0.96
+
+    REQUIRE(expectedAttackNumber(60) >= 0.9);
+    REQUIRE(expectedAttackNumber(60) < 1.2);
+    CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) ==
+         MoraleOutcome::kRetreat);
+}
+
+TEST_CASE("predictBreakOutcome: the override constants (routConstant/retreatConstant -> 0.1/0.2) "
+          "fire when the defender is a LONE Specialist and the attacker's own class is not in "
+          "{2,3,4,6} -- an attackNumber that would otherwise kRout now clears the LOWERED "
+          "retreatConstant and stands fast instead [RE 00464760:66-133, raw-immediate constants "
+          "0x9999999a/0x3fb99999 (0.1) and 0x9999999a/0x3fc99999 (0.2), byte-verified]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Attacker unitTypeId 9001 (class 1, Infantry -- not in the {2,3,4,6}
+    // exclusion set); defender unitTypeId 9008 (class 3, Specialist), the
+    // ONLY occupant of its own hex.
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 200, 200), makeUnit(2000, 1, 1, 0, 9008, 5, 200, 200)},
+                              unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat7 = 10;
+    st.units[0].stat8 = 20;
+    st.units[0].stat9 = 30;  // attackNumber=0.48
+
+    REQUIRE(expectedAttackNumber(30) < 0.9);   // fails the DEFAULT routConstant band
+    REQUIRE(expectedAttackNumber(30) >= 0.2);  // clears the OVERRIDDEN retreatConstant
+    // Mutation guard: reverting the override (leaving routConstant/
+    // retreatConstant at their 0.9/1.2 defaults for this exact fixture)
+    // reproduces the sibling test above's own kRout verdict instead --
+    // proving this assertion is sensitive to the override actually firing,
+    // not a coincidence of the fixture's own numbers.
+    CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) ==
+         MoraleOutcome::kStandFast);
+}
+
+TEST_CASE("predictBreakOutcome: the override does NOT fire when the attacker's own class IS in "
+          "the {2,3,4,6} exclusion set, even against a lone Specialist defender [RE 00464760:96-101]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Attacker unitTypeId 9008 is class 3 (Specialist) -- IN the exclusion
+    // set -- against the SAME lone-Specialist-defender fixture as above.
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9008, 5, 200, 200), makeUnit(2000, 1, 1, 0, 9008, 5, 200, 200)},
+                              unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat7 = 10;
+    st.units[0].stat8 = 20;
+    st.units[0].stat9 = 30;
+
+    CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) == MoraleOutcome::kRout);
+}
+
+// ---------------------------------------------------------------------------
 // Stage 8 W1-B: comboMoraleAndVp (combat_DrlAccumulateComboMoraleAndVp,
 // `00462190`, combat.md's own full unpack section) -- the live source behind
 // the attack-result modal's "Morale/VPs" row. Term math first (pure function,
@@ -1351,7 +1530,14 @@ TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are wired fr
          makeUnit(2002, 1, /*hex*/202, 0, 9002, 5, 200, 200),
          makeUnit(2003, 1, /*hex*/2, 0, 9002, 5, 200, 200)},
         unitTypes, weapons);
-    for (auto& u : set.roster.units) u.weaponId = 501;  // melee
+    // Weapon 502 (Range=1, kShortNoReturn), NOT 501/melee -- fix round 2
+    // (predictBreakOutcome citation): kShortNoReturn is one of the two
+    // dispatches the predictor is confirmed absent from, keeping this
+    // test's own "isolate the DEFENDER-side wiring, attacker stays
+    // genuinely inert" claim clean of that separate mechanism (see the
+    // kSurrenderDestroy sibling test above for why 501/kMelee stopped
+    // being inert here).
+    for (auto& u : set.roster.units) u.weaponId = 502;
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
@@ -1406,7 +1592,18 @@ TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange both land at
         {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100000, /*origMen=*/100000),
          makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/1, /*origMen=*/200)},
         unitTypes, weapons);
-    for (auto& u : set.roster.units) u.weaponId = 501;
+    // Weapon 502 (Range=1, kShortNoReturn dispatch), NOT 501/melee -- fix
+    // round 2 (predictBreakOutcome citation): predictBreakOutcome now runs
+    // for kMelee/kRearAttack (a REAL, separate mechanism this test isn't
+    // about, demonstrated by its own dedicated tests above). kShortNoReturn
+    // is one of the two dispatches the predictor is confirmed absent from
+    // (grep over the whole decompiled corpus), so it keeps this test's own
+    // narrow claim (the men==0 destroyed-side approximation) isolated from
+    // that other mechanism regardless of the attacker's own stat7/8/9
+    // (left at makeUnit's own defaults here, unlike the predictor's own
+    // dedicated tests, since they don't matter for a dispatch it never
+    // runs on).
+    for (auto& u : set.roster.units) u.weaponId = 502;
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
@@ -1420,4 +1617,130 @@ TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange both land at
 
     CHECK(r.attackerMoraleChange == 0);
     CHECK(r.defenderMoraleChange == 0);
+}
+
+TEST_CASE("resolveAttack: a kMelee attack where predictBreakOutcome fires changes the aggregate "
+          "deltas, even though attackerOutcomeKind correctly stays kNone -- fix round 2's own "
+          "wiring [RE combat.cpp's own aggregateAttackerOutcome citation; mutation: pinning the "
+          "predictor's own local to kNone unconditionally reproduces the pre-fix-round-2 numbers "
+          "and fails this test]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Same overwhelming-attacker-vs-1-man-defender shape as the
+    // kSurrenderDestroy fixture above, but weapon 501 (melee, kMelee
+    // dispatch) this time -- the SAME fixture that first surfaced this
+    // mechanism (fix round 1's own kMelee attempt at that test).
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100000, /*origMen=*/100000),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/1, /*origMen=*/200)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;  // melee -- kMelee dispatch
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    // makeUnit leaves stat7/8/9 at 0 (unlike makeUnitWithStats) -- explicit
+    // non-escape-hatch values here so this test exercises the SAME ratio1
+    // mechanism this file's own dedicated predictBreakOutcome test proves
+    // in isolation, not the (also-real, but separately tested) escape
+    // hatch. No return-fire round runs in this fixture (the 1-man defender
+    // dies outright in the forward round), so nothing overwrites these
+    // before comboMoraleAndVp reads the attacker's outcome.
+    st.units[0].stat7 = 10;
+    st.units[0].stat8 = 20;
+    st.units[0].stat9 = 30;
+
+    FixedRng rng(32767);
+    const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    REQUIRE(r.ok);
+    REQUIRE(r.dispatch == CombatDispatch::kMelee);
+    REQUIRE(st.units[1].men == 0);
+    REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kSurrenderDestroy);
+    // The REAL outcome stays kNone -- the predictor's own escalation is
+    // aggregate-input-only and must never touch this field.
+    REQUIRE(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
+
+    // Independently re-derive: predictBreakOutcome(attacker=100000 men,
+    // stat9=30 -> attackNumber=0.48 < routConstant(0.9), single-occupant
+    // defender hex -> not well-supported, this file's own
+    // predictBreakOutcome test above) returns kRout, so
+    // aggregateAttackerOutcome escalates from kNone to kRout for THIS
+    // call's own comboMoraleAndVp input. defenderMen is 0 (destroyed) by
+    // the time comboMoraleAndVp reads it, so the defender's own terms are
+    // both 0 regardless.
+    //   attackerMoraleChange = round(0*high(kSurrenderDestroy)) -
+    //                          round(100000*low(kRout)=0.15) = 0 - 15000 = -15000
+    //   defenderMoraleChange = round(100000*high(kRout)=0.3) -
+    //                          round(0*low(kSurrenderDestroy)) = 30000 - 0 = 30000
+    CHECK(r.attackerMoraleChange == -15000);
+    CHECK(r.defenderMoraleChange == 30000);
+}
+
+TEST_CASE("resolveAttack: the kRangedMutual dispatch never runs predictBreakOutcome -- the real "
+          "rout/retreat ladder outcome (kRout via routCheck's own 4:1 overwhelming-force gate) "
+          "keeps precedence, unaffected by the predictor [RE 0048e740 confirmed absent of any "
+          "FUN_00464760 call site by grep over the whole decompiled corpus]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Weapon 505 (Range=5) on BOTH sides -> kRangedMutual dispatch. Weak
+    // attacker's own stat7/8=10 (below routCheck's own no-leader
+    // breakPoint=30, W1-A's own fixture idiom) so routCheck's overwhelming-
+    // force ratio gate is actually reachable for the ATTACKER's own
+    // post-return-fire rout/retreat check.
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/1000, /*origMen=*/1000)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 505;  // Range 5 -- kRangedMutual
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[1].supply = 8;
+    st.units[0].stat7 = 10;
+    st.units[0].stat8 = 10;
+
+    FixedRng rng(1);
+    const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    REQUIRE(r.ok);
+    REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
+    // Whatever the real ladder decides for the attacker (kNone if the
+    // defender's own Range<=1 or the defender didn't stay kNone; kRout/
+    // kRetreat via the attacker-side check above otherwise), comboMoraleAndVp's
+    // own attacker input must match `result.attackerOutcomeKind` EXACTLY --
+    // no predictor escalation ever applies here. Re-derive independently
+    // from literal weight constants + the real outcome kinds/men, exactly
+    // like the dispatch-agnostic wiring test above.
+    const auto lowOf = [](CombatOutcomeKind k) {
+        switch (k) {
+            case CombatOutcomeKind::kRetreat: return 0.1;
+            case CombatOutcomeKind::kRout: return 0.15;
+            case CombatOutcomeKind::kSurrenderDestroy: return 0.2;
+            case CombatOutcomeKind::kNone: return 0.0;
+        }
+        return 0.0;
+    };
+    const auto highOf = [](CombatOutcomeKind k) {
+        switch (k) {
+            case CombatOutcomeKind::kRetreat: return 0.2;
+            case CombatOutcomeKind::kRout: return 0.3;
+            case CombatOutcomeKind::kSurrenderDestroy: return 0.4;
+            case CombatOutcomeKind::kNone: return 0.0;
+        }
+        return 0.0;
+    };
+    const int expectedAttackerDelta = int(std::lround(double(st.units[1].men) * highOf(r.defenderOutcomeKind))) -
+                                      int(std::lround(double(st.units[0].men) * lowOf(r.attackerOutcomeKind)));
+    const int expectedDefenderDelta = int(std::lround(double(st.units[0].men) * highOf(r.attackerOutcomeKind))) -
+                                      int(std::lround(double(st.units[1].men) * lowOf(r.defenderOutcomeKind)));
+    CHECK(r.attackerMoraleChange == expectedAttackerDelta);
+    CHECK(r.defenderMoraleChange == expectedDefenderDelta);
 }

@@ -1412,6 +1412,56 @@ MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentId
     return MoraleOutcome::kRout;
 }
 
+MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int defenderIdx,
+                                  const SpreadTable& unitTypes, const SpreadTable& weapons,
+                                  const TerrFxTable& terrFx, const TransFxTable& transFx,
+                                  const TileInfoTable& tileInfo, const ScenarioMap& map) {
+    const BattleUnit& attacker = state.units[size_t(attackerIdx)];
+    // Escape hatch, attacker's OWN stats (combat.h's own citation -- the
+    // SAME {stat7,stat8,stat9}<2 triple retreatCheck already uses, applied
+    // to the attacker here instead of "the unit being checked").
+    if (attacker.stat8 < 2 || attacker.stat7 < 2 || attacker.stat9 < 2) return MoraleOutcome::kRout;
+
+    const BattleUnit& defender = state.units[size_t(defenderIdx)];
+    const int attackerClass = unitClassOf(attacker, unitTypes);
+    const int defenderClass = unitClassOf(defender, unitTypes);
+    double routConstant = 0.9, retreatConstant = 1.2;
+    if (defenderClass == 3 && state.unitsAt(defender.hexId).size() == 1 && attackerClass != 2 &&
+        attackerClass != 3 && attackerClass != 4 && attackerClass != 6) {
+        routConstant = 0.1;
+        retreatConstant = 0.2;
+    }
+
+    const double attackNumber =
+        calcAttackNumber(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, /*indirectFire=*/false);
+    if (attackNumber >= retreatConstant) return MoraleOutcome::kStandFast;
+
+    // Same "well-supported" ratio pair as retreatCheck's own gate 2, but
+    // from the ATTACKER's own perspective: ratio1 is the attacker's own
+    // firepower spread thin across the WHOLE defender hex vs its firepower
+    // against the primary defender alone; ratio2 is the defender hex's own
+    // aggregate support vs the attacker's own strength.
+    const auto roundedFp = [&](int targetIdx) {
+        return std::clamp(roundHalfAway(firePowerDeterministic(state, attackerIdx, targetIdx, unitTypes, weapons,
+                                                               terrFx, transFx, tileInfo, map,
+                                                               /*rearAttack=*/false)),
+                          0, 0x26ac);
+    };
+    const int fpSingle = roundedFp(defenderIdx);
+    int fpHexTotal = 0;
+    for (int occIdx : state.unitsAt(defender.hexId)) fpHexTotal += roundedFp(occIdx);
+    const double ratio1 = double(fpHexTotal) / double(fpSingle);
+
+    const int strengthAttacker = organizationStrength(attacker.stat7, attacker.stat8, attacker.men);
+    const int hexSupport = sumTroopsInHex(state, defender.hexId);
+    const double ratio2 = double(hexSupport) / double(strengthAttacker);
+
+    const bool wellSupported = ratio1 <= 0.5 && ratio2 <= 0.75;
+    if (attackNumber < routConstant && !wellSupported) return MoraleOutcome::kRout;
+    if (wellSupported) return MoraleOutcome::kStandFast;
+    return MoraleOutcome::kRetreat;
+}
+
 std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awayFromHex,
                                   const SpreadTable& unitTypes, const ScenarioMap& map,
                                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
@@ -1772,6 +1822,28 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     const int defenderFireBefore =
         primaryDefenderIdx >= 0 ? fireEstimateForOwnUnit(state, primaryDefenderIdx, unitTypes, weapons) : 0;
 
+    // predictBreakOutcome (combat.h's own citation, W1-B fix round 2):
+    // evaluated HERE, before the per-defender casualty loop can zero out
+    // and evict the primary defender, matching the original's own earliest
+    // (and, whenever the defender doesn't survive to a return-fire round,
+    // ONLY) call site -- `0048aba0`/`0048c510` call `FUN_00464760` before
+    // that round's own severity/firepower calc, reading the defender's
+    // then-current hex occupancy. Calling this at the TAIL of resolveAttack
+    // instead (where comboMoraleAndVp itself is called) would read a
+    // just-evicted defender's hex as EMPTY rather than single-occupant,
+    // changing ratio1 to 0 and silently making `wellSupported` reachable --
+    // an artifact of this port's own eviction timing, not a real
+    // possibility in the original at its own call site. kMelee/kRearAttack
+    // dispatch only (predictBreakOutcome is confirmed absent from the other
+    // two wrappers).
+    MoraleOutcome earlyPredictedOutcome = MoraleOutcome::kStandFast;
+    if (primaryDefenderIdx >= 0 &&
+        (result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack)) {
+        earlyPredictedOutcome =
+            predictBreakOutcome(state, attackerIdx, primaryDefenderIdx, unitTypes, weapons, terrFx, transFx,
+                                tileInfo, map);
+    }
+
     // Wave 5 Task M, Arm A gate: `DAT_00519e78==2`'s own port-side echo --
     // true only for the kRangedMutual FORWARD loop below with a genuine
     // 2-occupant target hex (never true for a Specialist attack, which has
@@ -2049,7 +2121,41 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // comboMoraleAndVp's own citation). No primary defender (empty target
     // hex) -> both deltas stay 0 (comboMoraleAndVp(0, kNone, 0, kNone)).
     if (primaryDefenderIdx >= 0) {
-        const MoraleDelta morale = comboMoraleAndVp(attacker.men, result.attackerOutcomeKind,
+        // predictBreakOutcome's OWN evaluation already ran above, before the
+        // per-defender loop could evict the primary defender (that call
+        // site's own citation has the full timing rationale) -- this feeds
+        // an ESCALATE-ONLY estimate into the aggregate's own attacker
+        // input, kMelee/kRearAttack dispatch ONLY (confirmed absent from the
+        // other two wrappers by grep over the whole decompiled corpus). A
+        // DISTINCT local -- `aggregateAttackerOutcome` -- carries this;
+        // `result.attackerOutcomeKind` is NEVER touched (it correctly stays
+        // kNone for a real melee attacker, or kSurrenderDestroy if
+        // return-fire casualties actually killed it -- Stage 7's own pin).
+        // "Escalate-only" mirrors the original's own `DAT_00519e48 <=
+        // predictorResult` ratchet: keep whichever of the real outcome and
+        // the predictor's own guess is WORSE. The predictor never returns
+        // worse than kRout, so an already-kSurrenderDestroy attacker (a
+        // strictly worse outcome) is never downgraded by it.
+        CombatOutcomeKind aggregateAttackerOutcome = result.attackerOutcomeKind;
+        if (result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack) {
+            const CombatOutcomeKind predictedKind = earlyPredictedOutcome == MoraleOutcome::kRout
+                                                        ? CombatOutcomeKind::kRout
+                                                    : earlyPredictedOutcome == MoraleOutcome::kRetreat
+                                                        ? CombatOutcomeKind::kRetreat
+                                                        : CombatOutcomeKind::kNone;
+            const auto severityRank = [](CombatOutcomeKind k) {
+                switch (k) {
+                    case CombatOutcomeKind::kNone: return 0;
+                    case CombatOutcomeKind::kRetreat: return 1;
+                    case CombatOutcomeKind::kRout: return 2;
+                    case CombatOutcomeKind::kSurrenderDestroy: return 3;
+                }
+                return 0;
+            };
+            if (severityRank(predictedKind) > severityRank(aggregateAttackerOutcome))
+                aggregateAttackerOutcome = predictedKind;
+        }
+        const MoraleDelta morale = comboMoraleAndVp(attacker.men, aggregateAttackerOutcome,
                                                     state.units[size_t(primaryDefenderIdx)].men,
                                                     result.defenderOutcomeKind);
         result.attackerMoraleChange = morale.attackerDelta;

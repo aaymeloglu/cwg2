@@ -673,6 +673,70 @@ MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentId
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                            const TileInfoTable& tileInfo, const ScenarioMap& map);
 
+// combat_DrlPredictBreakOutcome (`00464760`, combat.md's own W1-B fix-round
+// full unpack -- raw-disasm byte-verified end to end after an earlier pass's
+// polarity worry, cross-validated structurally against `retreatCheck`'s own
+// already-proven shape). A cheap, escalate-only sibling of `retreatCheck`,
+// called from the kMelee/kRearAttack wrappers ONLY (`0048aba0`/`0048c510` --
+// confirmed absent from `0048dee0`/`0048e740` by grep over the whole
+// decompiled corpus) to feed a scratch outcome-class slot that
+// `comboMoraleAndVp` reads for the ATTACKER's own input -- this predictor's
+// result is AGGREGATE-INPUT ONLY, never persisted to the roster's own
+// `+0xac` field (that write only ever happens for the literal value `2`,
+// from a DIFFERENT, unrelated call site -- see combat.md's own corrected
+// persistence note) and never touches `AttackResult::attackerOutcomeKind`
+// (which correctly stays kNone for a real melee attacker -- Stage 7's own
+// pin that the original never routs one for real).
+//
+// Algorithm (attacker plays the "unit being evaluated" role, defender the
+// "opponent" role -- opposite of retreatCheck's own unitIdx/opponentIdx
+// framing, since this predicts the ATTACKER's own risk from initiating the
+// attack): attacker.stat7/8/9 < 2 (any) -> kRout immediately (the SAME
+// escape hatch retreatCheck's own unit-side check uses, applied here to the
+// attacker). Two raw-immediate constant pairs (compiled directly into the
+// function, not `.rdata` reads -- confirmed via the literal `mov`
+// instructions' own hex operands): routConstant/retreatConstant default to
+// 0.9/1.2, OVERRIDDEN to 0.1/0.2 when defender.class==3 (Specialist) AND
+// the defender's hex holds exactly one occupant AND attacker.class is NOT
+// IN {2 (Engineer), 3 (Specialist), 4 (HQ), 6 (Scout)}. attackNumber =
+// calcAttackNumber(attacker, defender, ..., indirectFire=false) (param_4=4
+// at the real call site vs retreatCheck's own param_4=3 -- currently a
+// no-op distinction, since neither caller's own terrain/elevation term is
+// wired yet). attackNumber >= retreatConstant -> kStandFast. Otherwise: the
+// SAME "well-supported" ratio pair retreatCheck already computes (ratio1 =
+// [sum of the attacker's own firePowerDeterministic against every occupant
+// of the defender's hex] / [attacker's own firePowerDeterministic against
+// the defender alone], vs g_FormulaSeverityCap 0.5; ratio2 =
+// [combat_DrlSumTroopsInHex(defenderHex)] / [organizationStrength(attacker)],
+// vs g_FormulaSeverityDampenFactor 0.75) -- attackNumber < routConstant AND
+// NOT well-supported -> kRout; well-supported (any band) -> kStandFast;
+// otherwise -> kRetreat. (The original re-checks "attackNumber >=
+// retreatConstant" and the well-supported ratios a second time on its own
+// convergence path -- confirmed dead/redundant by the same raw-disasm pass,
+// not a second real gate; this port doesn't reproduce the redundancy.)
+//
+// INHERITED CONSEQUENCE (pre-existing gap, not newly introduced): ratio1's
+// numerator (the sum over the defender hex) always includes the SAME
+// firePowerDeterministic term the denominator computes for that one
+// defender -- in the original the two differ because `FUN_004654d0`'s own
+// `param_6` (a cavalry-in-the-open cover adjustment) is 1 for the
+// denominator and 0 for each summed term, so they can genuinely diverge.
+// `firePowerDeterministic` has no `param_6` toggle (already an open item,
+// `combat_DrlSumTroopsInHex`'s own citation above), so in THIS port the two
+// terms are computed identically -- ratio1 is therefore always >= 1.0 (a
+// sum that includes its own denominator as one addend can't be smaller),
+// permanently failing the 0.5 cap. Net effect: `wellSupported` can never be
+// true in this port's own predictBreakOutcome, so the ratio2 term and the
+// "well-supported at any band" escape are currently dead weight -- every
+// attackNumber below retreatConstant resolves to kRout (below routConstant)
+// or kRetreat (at/above it), never kStandFast via the ratio path. Ported
+// faithfully anyway (a future param_6 fix restores the real behavior
+// without touching this function again) rather than stripped out.
+MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int defenderIdx,
+                                  const SpreadTable& unitTypes, const SpreadTable& weapons,
+                                  const TerrFxTable& terrFx, const TransFxTable& transFx,
+                                  const TileInfoTable& tileInfo, const ScenarioMap& map);
+
 // combat_DrlFindRetreatHexSearch (`0048a490`, resolved by combat.md's Task
 // 9b follow-up pass): a small flood-fill for a legal retreat hex -- the 5
 // hex directions other than the one facing `awayFromHex`, first legal hex
