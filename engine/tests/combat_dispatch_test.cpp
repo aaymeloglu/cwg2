@@ -1158,10 +1158,15 @@ TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack 
     //     round at all, which would make this guard vacuous.
     //   * C2 gives a standing dug-in defender Prepared cover.
     // These fixture units carry makeUnit's default org stats (stat7/8/9 == 0),
-    // so after the bug-8a fix (routCheck is now a no-op) the defender routs via
-    // retreatCheck's own low-org-stat gate (stat < 2) -- rout is not gone, only
-    // rout-on-overwhelming-force moved out of routCheck. The bug-11 away-order
-    // then sends the fleeing melee defender to the FARTHEST open hex.
+    // so the defender routs regardless of which live mechanism fires first:
+    // routCheck (W1-A gap 3, now live) never escapes its own pre-checks with
+    // stat7=stat8=0 (well below any leader-derived breakpoint), and even if
+    // its own ratio happened to stay under 4.0, retreatCheck's own low-org-
+    // stat gate (stat < 2) fires unconditionally regardless -- this test's
+    // own point (return fire ignores the rear-attack flag) doesn't depend on
+    // WHICH mechanism routs the defender, only that it does. The bug-11
+    // away-order then sends the fleeing melee defender to the FARTHEST open
+    // hex.
     //
     // RE-DERIVED for the Stage 7 Task 9 hex-parity fix: melee reach
     // (withinWeaponReach, Range<=1) is gated on hexDirection (exact

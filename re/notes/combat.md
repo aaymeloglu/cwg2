@@ -3851,41 +3851,78 @@ exactly where the Stage 6 backlog left it.
     survives). Re-recorded #340: Boone now STANDS (retreatCheck) instead of
     routing -> attacker men 2049->2065, killed[0] 190->185, wounded[0] 381->370.
 
-    **GAP 3 PARTLY CLOSED (Stage 8 W1-A).** `FUN_004694d0` (this file's own
-    `combat_DrlSumTroopsInHex`) is now ported (`sumTroopsInHex`, introduced by
-    the W1-A gap-2 fix above, since `retreatCheck`'s own org/strength ratio
-    gate needed the identical denominator first) -- the class-exclusion
-    (`0xb`/`0xc`) and the 4:1 ratio compare are now LIVE:
-    `organizationStrength(opponent.stat7,stat8,men) / sumTroopsInHex(unit.hex)
-    > 4.0 -> kRout`. **The `FUN_004677a0` high-water-mark pre-checks (the
-    two calls at `00463df0:15-24` and the combined bound at `:31-34`) remain
-    a documented no-op** -- raw-disasm-verified this pass, `FUN_004677a0`'s
-    own 2nd parameter (a "unit stat," stat7 for one call site and stat8 for
-    the other) is used ONLY in a debug trace call, never in the actual
-    arithmetic (`round((_DAT_004ea3a0 - leaderInfluenceBlock(unit).+0x70) *
-    0.2 - _DAT_004ea1f8)`) -- so BOTH calls are identical, and the real
-    behavior depends entirely on a THIRD, still-unnamed leader-influence-
-    block column (`+0x70`), distinct from the already-pinned `+0x68`
-    (`refreshUnitMorale`'s own leaderBlend) and `+0x6c` (`leaderIdx`,
-    `combat_DrlRollLeaderCasualty`'s own citation). No port source exists for
-    it (`BattleUnit`/`LeaderState` carry no such field) -- per this task's
-    own "do NOT invent the column" instruction, these pre-checks are left
-    PERMISSIVE (never trigger their own early "no rout" return), so control
-    always reaches the now-live ratio compare. **Known, documented
-    divergence**: the real game's high-water-mark pre-checks can ALSO
-    independently save a unit from rout (e.g. a strong leader) even when the
-    ratio alone would rout it -- this port cannot detect that protection, so
-    it may rout in some real-game "stands" cases. The alternative (treating
-    the pre-checks as always-blocking, i.e. leaving the whole function a
-    no-op forever) would leave bug 8a's own core mechanism dark permanently;
-    this is the more useful of the two honest choices. Guard: three new
-    `combat_morale_test.cpp` tests (a genuinely-overwhelming 10:1 ratio routs,
-    mutation-sensitive; a comparable ~1.5:1 ratio stands; a class-11 unit
-    stands despite an overwhelming ratio) plus the BULL1 corpus grind test
-    (`corpus_battle_test.cpp`), which now breaks its real defender via THIS
-    ratio for that specific matchup (Radford's real men vastly outweighing
-    Boone's, once tuned to avoid an immediate first-contact rout that would
-    leave no rounds to observe standing fast first).
+    **GAP 3 CLOSED (Stage 8 W1-A, fix-round spec-review correction).** The
+    FIRST W1-A pass got the gate topology backwards -- it read the
+    `FUN_004677a0` high-water-mark pre-checks as an unmodeled REFINEMENT
+    layered after the ratio and defaulted them permissive (always falling
+    through to the ratio). Spec review raw-PE-verified the real structure
+    and found this wrong: **the pre-checks are the PRIMARY gate** -- control
+    reaches the 4:1 ratio ONLY once a unit's own `stat7` AND `stat8` have
+    BOTH already fallen below a leader-derived `breakPoint`, AND a combined
+    leader+stat9+deficit score stays `<= 89`. The permissive-default reading
+    measurably over-routed: against real BULL1 cross-side pairs it routed
+    ~25.7% that the real pre-checks would have protected (34% of lone units
+    majority-exposed). Full corrected structure (`00463df0`'s own raw
+    disasm):
+    ```
+    breakPoint = FUN_004677a0(unit) = round((200.0 - leaderHealthStandIn) * 0.2 - 10.0)
+                                                                    // _DAT_004ea3a0=200.0,
+                                                                    // g_FormulaAttackNumberFriendlyScale=0.2 (reused),
+                                                                    // _DAT_004ea1f8=10.0 -- all raw-PE-verified
+    if stat7 >= breakPoint: return kStandFast                      // 00463df0:15,25-27
+    if stat8 >= breakPoint: return kStandFast                      // 00463df0:16,28-30
+    combinedScore = leaderHealthStandIn + stat9 + min(stat8-breakPoint,0) + min(stat7-breakPoint,0)
+    if combinedScore > 89: return kStandFast                       // 00463df0:17-24,31-34
+    if unitType class in {0xb, 0xc}: return kStandFast             // naval/fixed, excluded
+    if organizationStrength(opponent) / sumTroopsInHex(unit.hex) > 4.0: return kRout
+    return kStandFast
+    ```
+    `FUN_004677a0`'s own 2nd parameter (a "unit stat," stat7 for one call
+    site and stat8 for the other) is confirmed dead -- used ONLY in a debug
+    trace call, never in the arithmetic -- so both calls return the
+    IDENTICAL `breakPoint`. The `min(...,0)` clamps on the combined-score
+    terms are provably no-ops on the only path that reaches that line (both
+    pre-checks above already established `stat7`/`stat8 < breakPoint`, so
+    each delta is already negative) -- kept for a literal read against the
+    decompile, not because they still branch anything.
+
+    **`leaderInfluenceBlock.+0x70`** (the raw input `breakPoint`'s own
+    formula subtracts from 200, and the combined score adds directly) is a
+    THIRD parallel output slot of `combat_DrlBuildLeaderInfluenceBlock`'s own
+    40-dword blend -- distinct from that SAME block's own `+0x68`
+    (`refreshUnitMorale`'s leaderBlend) and `+0x6c` (a rest/dig-in-cap input,
+    `FUN_00466640`'s own citation, this file's "Leader-blend term" section
+    above) -- **NEITHER of which is the ROSTER's own unrelated `leaderIdx`
+    field** (a different structure entirely; a Task-3/W1-A-era draft of this
+    section's own port comment wrongly conflated the leader-influence
+    block's `+0x6c` with the roster's `leaderIdx`, now corrected). `ldr.md`'s
+    own "influence/organization/loyalty/body cluster" section: `.LDR`
+    columns 6/7/8 are STATISTICALLY IDENTICAL (same range 4-99, same
+    distinct count 45) and plausibly this exact influence/organization/
+    loyalty triad, but "which of the three is which was not established"
+    there either, with no rule table to join against -- so this section's
+    own `+0x68`/`+0x6c`/`+0x70` slots cannot be mapped to specific `.LDR`
+    columns beyond "one of the three," a bounded, still-open naming gap, not
+    a missing subsystem. This port's `leaderHealthStandIn(state, unit)`
+    (combat.h's own citation, ledger item 4) reuses the SAME tracked scalar
+    (`state.leaders[unit.leaderIdx].health`) for all three call sites
+    (`+0x68`/`calcAttackNumber`'s own leaderStat/`+0x70`) -- the best-
+    evidenced choice available, not a claim that all three ARE the same
+    column; stays an approximation until new evidence narrows it.
+
+    Guard: six `combat_morale_test.cpp` tests, each independently mutation-
+    verified (a degraded unit below its own breakpoint routs at a genuinely
+    overwhelming 10:1 ratio; a degraded unit facing a comparable ~1.5:1
+    ratio stands; a class-11 unit stands despite an overwhelming ratio; a
+    healthy unit escapes via stat7's own pre-check alone; a healthy unit
+    escapes via stat8's own pre-check alone; a healthier leader lowers the
+    breakpoint enough to flip a fixed-stat unit from routing to standing;
+    the combined-score gate alone can save a unit the ratio would otherwise
+    rout) plus the BULL1 corpus grind test (`corpus_battle_test.cpp`), which
+    -- once re-verified against the corrected topology -- breaks its real
+    defender via `retreatCheck`'s own threshold, not routCheck's ratio
+    (Boone's real `stat7`/`stat8=99` override clears the breakpoint
+    permanently, so routCheck stands fast throughout that whole grind).
 12. **`findRetreatHex` now prefers the FARTHER hex from the attacker (Stage 6
     playtest bug 11).** `combat_DrlFindRetreatHexSearch` (`0048a490`) is a small
     flood-fill; the prior port returned the FIRST empty passable neighbour in a

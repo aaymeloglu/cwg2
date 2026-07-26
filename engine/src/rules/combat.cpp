@@ -1030,19 +1030,21 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
     return outcome;
 }
 
+double leaderHealthStandIn(const BattleState& state, const BattleUnit& unit) {
+    return (unit.leaderIdx >= 0 && size_t(unit.leaderIdx) < state.leaders.size())
+              ? double(state.leaders[size_t(unit.leaderIdx)].health)
+              : 0.0;
+}
+
 int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
                       const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
                       const ScenarioMap& map) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
 
-    // Leader-blend term -- APPROXIMATION (combat.h's own citation has the
-    // full trail): reuses calcAttackNumber's own "leader condition" stand-in
-    // (state.leaders[...].health), clamped to the SAME [1,99] the real
+    // Leader-blend term -- APPROXIMATION (combat.h's own leaderHealthStandIn
+    // citation has the full trail): clamped to the SAME [1,99] the real
     // +0x68 slot itself is clamped to before this function ever reads it.
-    const double leaderRaw = (unit.leaderIdx >= 0 && size_t(unit.leaderIdx) < state.leaders.size())
-                                  ? double(state.leaders[size_t(unit.leaderIdx)].health)
-                                  : 0.0;
-    const double leaderBlend = std::clamp(leaderRaw, 1.0, 99.0);
+    const double leaderBlend = std::clamp(leaderHealthStandIn(state, unit), 1.0, 99.0);
 
     // Weighted stat-cluster average, pinned coefficients summing to 10.0
     // (combat.md's own term table).
@@ -1119,13 +1121,10 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
     // drops (refreshUnitMorale's own attrition term), letting attackNumber
     // drift downward and eventually cross retreatConstant/routConstant.
     const double friendlyCount = unit.stat9;
-    // leaderTable stat: state.leaders' own health, per combat.md's own
-    // "leaderTable stat" citation -- a plausible reading (leader condition
-    // feeds into how hard a unit can press an attack), not independently
-    // confirmed which g_LeaderTable column this pass means.
-    const double leaderStat = (unit.leaderIdx >= 0 && size_t(unit.leaderIdx) < state.leaders.size())
-                                  ? state.leaders[size_t(unit.leaderIdx)].health
-                                  : 0.0;
+    // leaderTable stat -- APPROXIMATION (combat.h's own leaderHealthStandIn
+    // citation has the full trail): unclamped, matching the real formula's
+    // own direct arithmetic use.
+    const double leaderStat = leaderHealthStandIn(state, unit);
     // terrainEffects.+0x38 and the elevation delta: no per-hex height source
     // exists in gamedata/ yet (the SAME gap formula.h's moraleCheckValue
     // documents) -- both default to 0, and indirectFire's own zeroing is
@@ -1137,48 +1136,70 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
 }
 
 MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes) {
-    // GAP 3 PARTLY CLOSED (Stage 8 W1-A, bug 8a, combat.md Task 15 backlog).
-    // 00463df0's own full raw-disasm (re-read this pass) has THREE gated
-    // parts, in order:
-    //   (1) two `FUN_004677a0`-based "high-water" pre-checks against stat7
-    //       and stat8 (00463df0:15-24) -- STILL UNMODELED, see below.
-    //   (2) a combined-fatigue-plus-terrain bound: `leaderInfluenceBlock.
-    //       +0x70 + stat8 + two clamped deltas > 0x59 (89)` -> no rout
-    //       (00463df0:31-34) -- STILL UNMODELED, same root cause as (1).
-    //   (3) class-exclusion (unitType 0xb/0xc, naval/fixed, excluded) +
-    //       the 4:1 overwhelming-force ratio gate: `combat_DrlEffective
-    //       Strength(opponent) / combat_DrlSumTroopsInHex(unit.currentHex)
-    //       > 4.0` -> kRout (00463df0:35-50) -- NOW PORTABLE: `retreatCheck`'s
-    //       own W1-A gap-2 fix already introduced `sumTroopsInHex`
-    //       (`combat_DrlSumTroopsInHex`'s own port), and `organizationStrength`
-    //       (`combat_DrlEffectiveStrength`'s own port) is already used
-    //       throughout this file.
+    // GAP 3 CLOSED (Stage 8 W1-A fix round, spec-review correction, bug 8a,
+    // combat.md Task 15 backlog). 00463df0's own full raw-disasm has THREE
+    // gated parts, in order -- and (spec-review correction, raw-PE-verified)
+    // parts (1)/(2) are the PRIMARY gate, not an unmodeled refinement layered
+    // on top of (3): control reaches the 4:1 ratio ONLY once a unit's own
+    // org stats have ALREADY fallen below a leader-derived breakpoint. A
+    // healthy unit (stat7 or stat8 at/above that breakpoint) escapes via (1)
+    // regardless of how outmatched it is. This commit's own first pass had
+    // this backwards -- treating (1)/(2) as an unmodeled REFINEMENT and
+    // defaulting them permissive, which let the ratio alone decide far too
+    // often (measured against real BULL1 data: routed ~25.7% of cross-side
+    // pairs a healthy unit's own real pre-checks would have protected).
     //
-    // (1)/(2) both read `combat_DrlBuildLeaderInfluenceBlock(unit).+0x70` --
-    // a THIRD, still-unnamed leader-influence-block column, distinct from
-    // the already-pinned `+0x68` (leaderBlend, `refreshUnitMorale`'s own
-    // citation) and `+0x6c` (`leaderIdx`, `combat_DrlRollLeaderCasualty`'s
-    // own citation). Raw-disasm-verified this pass (`FUN_004677a0`'s own
-    // body): its 2nd parameter (a "unit stat" value BOTH call sites below
-    // pass — stat7 for one call, stat8 for the other) is used ONLY in a
-    // debug trace call, never in the actual arithmetic -- the two calls are
-    // therefore IDENTICAL (same function, same effective input), and the
-    // real computation depends entirely on the unmodeled `+0x70` slot. No
-    // port source exists for it (BattleUnit/LeaderState carry no such
-    // field) -- per this task's own "do NOT invent the column" instruction,
-    // (1) and (2) stay a documented no-op: neither ever returns early here,
-    // so control always reaches (3).
+    //   (1) breakPoint = FUN_004677a0(unit) = round((200.0 -
+    //       leaderHealthStandIn) * 0.2 - 10.0) -- `combat_DrlOrgHealthBreak
+    //       Point`'s own debug string ("OrgHealthBreakPoint_unit") confirms
+    //       the framing: a per-unit "how low can your org stats fall before
+    //       this matters" line, LOWER for a healthier leader (raw-PE:
+    //       _DAT_004ea3a0=200.0, _g_FormulaAttackNumberFriendlyScale=0.2
+    //       (reused), _DAT_004ea1f8=10.0). `FUN_004677a0`'s OWN 2nd
+    //       parameter (stat7 for one call site below, stat8 for the other)
+    //       is used ONLY in a debug trace call, never in the arithmetic --
+    //       both calls return the IDENTICAL breakPoint (00463df0:15-16).
+    //       if stat7 >= breakPoint: return kStandFast   (00463df0:25-27)
+    //       if stat8 >= breakPoint: return kStandFast   (00463df0:28-30)
+    //   (2) combinedScore = leaderHealthStandIn (the SAME raw input
+    //       breakPoint's own formula subtracts from 200) + stat9 +
+    //       min(stat8-breakPoint,0) + min(stat7-breakPoint,0); if
+    //       combinedScore > 89: return kStandFast (00463df0:17-24,31-34).
+    //       BUG FIX (this pass): a prior reading mis-transcribed this term's
+    //       own roster read as `stat8` -- `unk_0x4+0x78` is `stat9` (the SAME
+    //       `+0x4` translation this file's own retreatCheck citation already
+    //       establishes), not `stat8`. The two `min(...,0)` clamps are
+    //       provably no-ops on the only path that reaches this line (both
+    //       checks above already established stat7/stat8 < breakPoint, so
+    //       each delta is already negative) -- kept for a literal read
+    //       against the decompile, not because they still branch anything.
+    //   (3) class-exclusion (unitType 0xb/0xc, naval/fixed) + the 4:1
+    //       overwhelming-force ratio: organizationStrength(opponent) /
+    //       sumTroopsInHex(unit.hex) > 4.0 -> kRout (00463df0:35-50).
     //
-    // KNOWN DIVERGENCE from this choice: the real game's (1)/(2) can ALSO
-    // independently save a unit from rout (e.g. a strong org stat or a
-    // healthy leader clearing the high-water mark) even when (3)'s ratio
-    // would otherwise rout it -- this port cannot detect that protection,
-    // so it may rout in some real-game "stands" cases. This is the honest
-    // cost of leaving an unmodeled precondition permissive rather than
-    // inventing a specific +0x70 reading; the alternative (treating (1)/(2)
-    // as always-blocking, i.e. this function staying a complete no-op)
-    // would leave bug 8a's own overwhelming-force mechanism dark forever.
+    // `leaderHealthStandIn` (combat.h's own citation has the full trail)
+    // APPROXIMATES `combat_DrlBuildLeaderInfluenceBlock`'s own `+0x70` slot
+    // -- a THIRD parallel output of that function's 40-dword blend, distinct
+    // from the block's own `+0x68` (refreshUnitMorale's leaderBlend) and the
+    // block's OWN `+0x6c` (a rest/dig-in-cap input, `FUN_00466640`'s own
+    // citation, combat.md's "Leader-blend term" section) -- NEITHER of which
+    // is the ROSTER's unrelated `leaderIdx` field (a different structure
+    // entirely; a prior draft of this comment wrongly conflated the two).
+    // `ldr.md` cannot distinguish which real `g_LeaderTable` column feeds
+    // each of the block's three slots before blending -- reusing the same
+    // tracked scalar for all three is this port's best-evidenced choice, not
+    // a claim that all three ARE the same column.
     const BattleUnit& unit = state.units[size_t(unitIdx)];
+    const double leaderRaw = leaderHealthStandIn(state, unit);
+    const int breakPoint = roundHalfAway((200.0 - leaderRaw) * 0.2 - 10.0);
+    if (unit.stat7 >= breakPoint) return MoraleOutcome::kStandFast;
+    if (unit.stat8 >= breakPoint) return MoraleOutcome::kStandFast;
+
+    const int deltaStat7 = std::min(unit.stat7 - breakPoint, 0);
+    const int deltaStat8 = std::min(unit.stat8 - breakPoint, 0);
+    const int combinedScore = int(leaderRaw) + unit.stat9 + deltaStat8 + deltaStat7;
+    if (combinedScore > 89) return MoraleOutcome::kStandFast;
+
     const int unitClass = unitClassOf(unit, unitTypes);
     if (unitClass == 11 || unitClass == 12) return MoraleOutcome::kStandFast;  // naval/fixed, excluded (0xb/0xc)
 

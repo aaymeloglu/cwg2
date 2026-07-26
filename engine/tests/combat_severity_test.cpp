@@ -142,17 +142,25 @@ TEST_CASE("resolveAttack [RE]: real-corpus Infantry-vs-Specialist matchup (HARDE
         resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo, map,
                      rng, nullptr);
     REQUIRE(r.ok);
-    // RE-DERIVED (W1-A): both units start melee-adjacent (hex 0/1, Range=0),
-    // but the real corpus stat cluster (this test's own citation above) now
-    // genuinely breaks the Specialist's morale after this forward hit --
-    // `defenderRetreated`, moved to a hex OUT of the attacker's melee reach,
-    // so no return-fire round ever runs. This is a REAL consequence of the
-    // W1-A fix, not reverted: a badly-outgunned Specialist (real corpus
-    // stat7/8) taking a ~22% single-hit loss now correctly loses its nerve
-    // instead of standing (and firing back) forever regardless of losses.
-    // The forward round's own casualty magnitude -- this test's actual Item A
-    // concern (the corrected rngTerm noise term) -- still lands inside the
-    // oracle's mutual-melee anchor.
+    // RE-DERIVED (W1-A gap 3 fix round, spec-review correction): re-verified
+    // which mechanism actually executes now that routCheck's own pre-checks
+    // are live. routCheck stands fast here -- the Specialist's REAL corpus
+    // stat7=82 clears the no-leader breakpoint (30), so it escapes routCheck
+    // ENTIRELY (this file's own routCheck citation) -- and retreatCheck
+    // alone decides: the post-casualty refresh lands stat9 at 60
+    // (weightedAvg~63 off the real stat7/8/10/11 cluster, minus this round's
+    // own ~6-point attrition term from the ~22% single-hit loss, plus +3
+    // terrain), giving attackNumber=0.96 -- below the class-3 Specialist's
+    // own routConstant (1.05), landing in the genuine kRout branch (a badly-
+    // outgunned Infantry-vs-1981-men attacker easily defeats retreatCheck's
+    // own "well-supported" ratio gates too). Both units start melee-adjacent
+    // (hex 0/1, Range=0); the Specialist moves to a hex OUT of the
+    // attacker's melee reach, so no return-fire round ever runs. This is a
+    // REAL consequence of the W1-A fix, not reverted: a badly-outgunned
+    // Specialist genuinely loses its nerve instead of standing (and firing
+    // back) forever regardless of losses. The forward round's own casualty
+    // magnitude -- this test's actual Item A concern (the corrected rngTerm
+    // noise term) -- still lands inside the oracle's mutual-melee anchor.
     CHECK(r.defenderCasualties >= 26);
     CHECK(r.defenderCasualties <= 73);
     CHECK(r.defenderRetreated);

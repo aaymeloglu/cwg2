@@ -27,21 +27,36 @@ using namespace cwg2::rules_test;  // makeSet/makeUnit + the shared synthetic fi
 // different Range/Power/Indirect? combination than the shared table carries.
 
 
-TEST_CASE("routCheck: a genuinely overwhelming opponent (4:1+ org-strength ratio) now routs the "
-          "defender -- bug 8a gap 3 closed (W1-A), mutation-sensitive "
-          "[RE 00463df0:35-50 -- combat_DrlEffectiveStrength(opponent)/combat_DrlSumTroopsInHex(unit.hex) "
-          "vs _g_FormulaOutnumberedRoutRatio(4.0)]") {
+// ---------------------------------------------------------------------------
+// Stage 8 W1-A gap 3 fix round (spec-review correction): routCheck's own
+// FUN_004677a0-based pre-checks are the PRIMARY gate, not an unmodeled
+// refinement layered after the ratio -- control reaches the 4:1
+// overwhelming-force ratio ONLY once a unit's own stat7 AND stat8 have
+// BOTH already fallen below a leader-derived `breakPoint` AND a combined
+// leader+stat9+deficit score stays <= 89 (combat.cpp's own routCheck
+// citation has the full derivation). No leader (leaderHealthStandIn=0.0)
+// gives breakPoint=round((200-0)*0.2-10)=30 -- every test below that needs
+// to actually REACH the ratio keeps the checked unit's stat7/stat8 at 10
+// (comfortably under 30) unless the test is specifically about the
+// pre-checks themselves.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("routCheck: a degraded unit (org stats below its own leader-derived breakpoint) with an "
+          "overwhelming opponent (4:1+ org-strength ratio) routs at the ratio gate -- bug 8a gap 3 "
+          "closed (W1-A), mutation-sensitive [RE 00463df0:35-50 -- combat_DrlEffectiveStrength(opponent)/"
+          "combat_DrlSumTroopsInHex(unit.hex) vs _g_FormulaOutnumberedRoutRatio(4.0)]") {
     // RE-DERIVED (W1-A gap 3): the PRIOR no-op reading (this test's own
     // former title) was correct that the OLD placeholder `support=1.0` made
     // every attack a false rout -- but the FIX isn't "the gate never fires,"
     // it's "the gate fires on its own REAL 4:1 threshold" now that
     // `sumTroopsInHex` (W1-A gap 2's own introduction) provides a genuine
-    // denominator. Both units share the SAME stat7/8=50 cluster so
-    // organizationStrength scales cleanly with `men` alone -- the ratio is
-    // then just each side's own troop count (rearranged): opponent
-    // men=1000 vs this unit's own hex men=100 is a genuine 10:1 mismatch
-    // (organizationStrength(50,50,1000)=391 vs organizationStrength(50,50,
-    // 100)=39, ratio~10.0 > 4.0) -> kRout. Mutation guard: reverting the
+    // denominator. `stat7=stat8=10` (no leader, breakPoint=30) keeps this
+    // unit BELOW the pre-checks' own escape threshold, so control reaches
+    // the ratio: opponent men=1000 vs this unit's own hex men=100 is a
+    // genuine 10:1 mismatch (organizationStrength(50,50,1000)=391 vs
+    // organizationStrength(50,50,100)=39 -- OPPONENT's own stat7/8=50 is
+    // unrelated to the pre-checks, which only read the CHECKED unit's own
+    // stats -- ratio~10.0 > 4.0) -> kRout. Mutation guard: reverting the
     // ratio compare (`> 4.0` -> always false, the old no-op) flips this back
     // to kStandFast.
     const SpreadTable unitTypes = makeUnitTypes();
@@ -53,16 +68,20 @@ TEST_CASE("routCheck: a genuinely overwhelming opponent (4:1+ org-strength ratio
     for (auto& u : set.roster.units) u.weaponId = 501;
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
-    st.units[0].stat7 = 50;
-    st.units[0].stat8 = 50;
+    st.units[0].stat7 = 10;
+    st.units[0].stat8 = 10;
     st.units[1].stat7 = 50;
     st.units[1].stat8 = 50;
 
     CHECK(routCheck(st, /*unitIdx=*/0, /*opponentIdx=*/1, unitTypes) == MoraleOutcome::kRout);
 }
 
-TEST_CASE("routCheck: a COMPARABLE opponent (ratio within 4:1) does NOT rout "
+TEST_CASE("routCheck: a degraded unit facing a COMPARABLE opponent (ratio within 4:1) does NOT rout "
           "[RE 00463df0:46-49 -- same ratio gate, below its own cap]") {
+    // Opponent shares the SAME low stat7/8=10 cluster as the checked unit
+    // (both below the pre-checks' own breakpoint, so this test isolates the
+    // ratio specifically): organizationStrength(10,10,150)=16 vs this unit's
+    // own hex support organizationStrength(10,10,100)=11, ratio~1.45 <= 4.0.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     ScenarioSet set = makeSet(
@@ -72,10 +91,10 @@ TEST_CASE("routCheck: a COMPARABLE opponent (ratio within 4:1) does NOT rout "
     for (auto& u : set.roster.units) u.weaponId = 501;
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
-    st.units[0].stat7 = 50;
-    st.units[0].stat8 = 50;
-    st.units[1].stat7 = 50;
-    st.units[1].stat8 = 50;
+    st.units[0].stat7 = 10;
+    st.units[0].stat8 = 10;
+    st.units[1].stat7 = 10;
+    st.units[1].stat8 = 10;
 
     CHECK(routCheck(st, /*unitIdx=*/0, /*opponentIdx=*/1, unitTypes) == MoraleOutcome::kStandFast);
 }
@@ -92,12 +111,140 @@ TEST_CASE("routCheck: naval/fixed unit classes (0xb/0xc) are excluded from the r
     for (auto& u : set.roster.units) u.weaponId = 501;
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
-    st.units[0].stat7 = 50;
-    st.units[0].stat8 = 50;
+    st.units[0].stat7 = 10;  // below the pre-checks' own breakpoint -- reaches the class check
+    st.units[0].stat8 = 10;
     st.units[1].stat7 = 50;
     st.units[1].stat8 = 50;
 
     CHECK(routCheck(st, /*unitIdx=*/0, /*opponentIdx=*/1, unitTypes) == MoraleOutcome::kStandFast);
+}
+
+TEST_CASE("routCheck: a healthy unit escapes via stat7's OWN pre-check alone, standing fast even "
+          "against an overwhelming opponent -- mutation-sensitive [RE 00463df0:15,25-27 -- the "
+          "FUN_004677a0-based breakPoint compare against stat7]") {
+    // With no leader (breakPoint=30, this file's own header citation),
+    // stat7=99 alone (stat8 stays at the default 0, deliberately -- only
+    // ONE of the two needs to clear the breakpoint, per the real OR-shape:
+    // `if stat7>=breakPoint return standFast; if stat8>=breakPoint return
+    // standFast`) escapes routCheck ENTIRELY -- the SAME overwhelming
+    // opponent (men=1000 vs this unit's own men=100, ratio~10:1) that routs
+    // the degraded sibling test above never even reaches the ratio here.
+    // Mutation guard: deleting the `stat7 >= breakPoint` early return would
+    // let this fall through to the ratio and rout instead.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/1000, /*origMen=*/1000)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat7 = 99;
+    st.units[1].stat7 = 50;  // opponent: strong enough that the ratio is genuinely overwhelming
+    st.units[1].stat8 = 50;  // (this unit's OWN stat8 stays at makeUnit's default 0 -- deliberately
+                              // below the breakpoint too, so ONLY stat7's own check is exercised)
+
+    CHECK(routCheck(st, /*unitIdx=*/0, /*opponentIdx=*/1, unitTypes) == MoraleOutcome::kStandFast);
+}
+
+TEST_CASE("routCheck: a healthy unit escapes via stat8's OWN pre-check alone (stat7 stays below the "
+          "breakpoint), standing fast even against an overwhelming opponent -- mutation-sensitive "
+          "[RE 00463df0:16,28-30 -- the FUN_004677a0-based breakPoint compare against stat8]") {
+    // Mirror of the stat7 sibling test above, with the roles swapped --
+    // pins the SECOND pre-check independently (stat7=0, below the
+    // breakpoint, so ONLY stat8's own check can save this unit). Mutation
+    // guard: deleting the `stat8 >= breakPoint` early return would let this
+    // fall through to the ratio and rout instead (the stat7 sibling test's
+    // own mutation guard doesn't catch this -- stat7 alone escapes there,
+    // this line is never reached).
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/1000, /*origMen=*/1000)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat8 = 99;
+    st.units[1].stat7 = 50;
+    st.units[1].stat8 = 50;
+
+    CHECK(routCheck(st, /*unitIdx=*/0, /*opponentIdx=*/1, unitTypes) == MoraleOutcome::kStandFast);
+}
+
+TEST_CASE("routCheck: a healthier leader LOWERS the breakpoint, making the SAME fixed org-stat "
+          "cluster escape via the pre-check where a leaderless unit would not "
+          "[RE 00463df0:15-16 + FUN_004677a0's own breakPoint formula, leaderHealthStandIn "
+          "approximation]") {
+    // stat7=stat8=25 held FIXED; only the leader's own health changes.
+    // No leader: breakPoint=round((200-0)*0.2-10)=30 -- 25<30, does NOT
+    // escape via the pre-check, falls through to the overwhelming ratio ->
+    // kRout. Healthy leader (health=99): breakPoint=round((200-99)*0.2-10)=
+    // round(20.2-10)=10 -- 25>=10, escapes -> kStandFast. A LOWER breakpoint
+    // is easier to clear, so a healthier leader protects the unit more, not
+    // less -- matching the intuitive reading (good leadership steadies a
+    // unit's nerve).
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    auto runOnce = [&](int leaderHealth) {
+        LeaderRecord commander;
+        commander.id = 5000;
+        UnitRecord def = makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100);
+        def.weaponId = 501;
+        def.leaderId = 5000;
+        UnitRecord opp = makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/1000, /*origMen=*/1000);
+        opp.weaponId = 501;
+
+        ScenarioSet set;
+        set.roster = resolveRoster({def, opp}, {commander}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].stat7 = 25;
+        st.units[0].stat8 = 25;
+        st.units[1].stat7 = 50;  // opponent: strong enough that the ratio is genuinely overwhelming
+        st.units[1].stat8 = 50;
+        REQUIRE(st.units[0].leaderIdx == 0);  // [INV] fixture wired: commander assigned
+        st.leaders[0].health = leaderHealth;
+        return routCheck(st, /*unitIdx=*/0, /*opponentIdx=*/1, unitTypes);
+    };
+
+    CHECK(runOnce(0) == MoraleOutcome::kRout);        // no protection, falls through to the ratio
+    CHECK(runOnce(99) == MoraleOutcome::kStandFast);  // healthy leader lowers the breakpoint below 25
+}
+
+TEST_CASE("routCheck: the combined-score gate can ALSO save a unit from an overwhelming ratio even "
+          "when stat7/stat8 both stay below the breakpoint -- mutation-sensitive "
+          "[RE 00463df0:17-24,31-34 -- leaderHealthStandIn + stat9 + two clamped deltas vs 89]") {
+    // stat7=stat8=29 (no leader, breakPoint=30 -- both just under, so
+    // neither pre-check fires on its own). combinedScore = leaderRaw(0) +
+    // stat9 + min(29-30,0) + min(29-30,0) = stat9 - 2. A high stat9 (95)
+    // pushes combinedScore to 93 > 89 -> escapes via the combined-score gate
+    // despite the same overwhelming opponent (men=1000 vs 100) the sibling
+    // tests above use. A low stat9 (10) keeps combinedScore at 8 <= 89 ->
+    // falls through to the ratio -> kRout. Mutation guard: deleting the
+    // `combinedScore > 89` early return collapses the high-stat9 case to
+    // kRout too.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    auto runOnce = [&](int stat9) {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
+             makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/1000, /*origMen=*/1000)},
+            unitTypes, weapons);
+        for (auto& u : set.roster.units) u.weaponId = 501;
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].stat7 = 29;
+        st.units[0].stat8 = 29;
+        st.units[0].stat9 = stat9;
+        st.units[1].stat7 = 50;  // opponent: strong enough that the ratio is genuinely overwhelming
+        st.units[1].stat8 = 50;
+        return routCheck(st, /*unitIdx=*/0, /*opponentIdx=*/1, unitTypes);
+    };
+
+    CHECK(runOnce(95) == MoraleOutcome::kStandFast);  // combinedScore 93 > 89
+    CHECK(runOnce(10) == MoraleOutcome::kRout);       // combinedScore 8 <= 89, falls through to the ratio
 }
 
 TEST_CASE("resolveAttack: a fresh defender attacked by a strong attacker STANDS, is NOT routed to "
@@ -378,9 +525,8 @@ TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRou
     // OUTCOME-KIND mapping itself (the `outcome == kRout ? kRout : kRetreat`
     // line) was NOT -- every existing resolveAttack-level test only asserts
     // "kRout OR kRetreat", never which one. This test drives retreatCheck's
-    // own attackNumber threshold directly (routCheck is a documented no-op,
-    // combat.cpp:620-644, so retreatCheck alone decides) to pin one case of
-    // each, closing that gap.
+    // own attackNumber threshold directly to pin one case of each, closing
+    // that gap.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(5, 5);
@@ -413,15 +559,18 @@ TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRou
     // "well-supported" against unit0's own artificially-high stat7/8=100,
     // masking the attackNumber band this test isolates.
     //
-    // RE-DERIVED (W1-A gap 3): `resolveMoraleOutcome` calls `routCheck`
-    // FIRST, which is now ALSO live (this file's own routCheck citation) and
-    // shares the SAME opponent-strength/hex-support ratio, just against a
-    // DIFFERENT cap (4.0, not 0.75). The opponent must be strong enough to
-    // clear retreatCheck's 0.75 ratio2 cap but NOT so overwhelming it trips
-    // routCheck's own 4:1 gate first (which doesn't look at stat9 at all,
-    // masking the very threshold band this test isolates) -- men=100 against
-    // unit0's own hex support (organizationStrength(100,100,50)=50) gives
-    // ratio=2.0, comfortably inside (0.75, 4.0].
+    // RE-DERIVED (W1-A gap 3, spec-review correction): `resolveMoraleOutcome`
+    // calls `routCheck` FIRST -- but routCheck's own FUN_004677a0-based
+    // pre-checks (this file's own routCheck citation has the full trail) are
+    // gated on THIS unit's OWN stat7/stat8 vs a leader-derived breakpoint
+    // (30 with no leader here), NOT the opponent's strength. unit0's own
+    // stat7=stat8=100 (below, needed to clear retreatCheck's OWN direct
+    // `stat<2` escape hatch too) ALSO clears routCheck's breakpoint, so
+    // routCheck stands fast for BOTH cases below regardless of the
+    // opponent's own men/stats -- retreatCheck alone decides, exactly as
+    // this test isolates. The opponent's men=100 (not makeUnit's default 50)
+    // is still needed for retreatCheck's OWN gap-2 ratio2 gate (immediately
+    // above), unrelated to routCheck.
     auto runOnce = [&](int stat9) {
         ScenarioSet set = makeSet(
             {makeUnit(1000, 0, /*hexId=*/202, 0, 9001),
@@ -465,9 +614,12 @@ TEST_CASE("resolveRetreatOrDestroy: BattleUnit::outcomeCode is stamped 2 on a le
           "0048dee0:171/0048e740:363,393 -- every do_the_combat wrapper gates the roster +0xac write on "
           "outcome==2 (kRout) specifically, with an explicit no-write else arm for outcome==1 (kRetreat)]") {
     // Same fixture/threshold shape as the kRout-vs-kRetreat test directly
-    // above (retreatCheck alone decides here, routCheck is a documented
-    // no-op) -- reused rather than re-derived, this test's own focus is the
-    // outcomeCode side effect, not re-proving the threshold split.
+    // above (retreatCheck alone decides here -- unit0's own stat7=stat8=100
+    // clears routCheck's own leader-derived breakpoint, so routCheck stands
+    // fast regardless of stat9, that sibling test's own W1-A gap-3 citation
+    // has the full trail) -- reused rather than re-derived, this test's own
+    // focus is the outcomeCode side effect, not re-proving the threshold
+    // split.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(5, 5);
@@ -481,11 +633,7 @@ TEST_CASE("resolveRetreatOrDestroy: BattleUnit::outcomeCode is stamped 2 on a le
     // here too, so a directly-set `stat9` isn't clobbered by refreshUnitMorale.
     // Opponent needs comparably-strong stats too (the sibling test's own
     // W1-A gap-2 citation) so retreatCheck's "well-supported" ratio gates
-    // don't override the attackNumber band this test isolates -- but NOT so
-    // strong that `routCheck` (W1-A gap 3, now also live, sharing the SAME
-    // ratio against a DIFFERENT 4.0 cap) short-circuits ahead of retreatCheck
-    // regardless of stat9 (the sibling test's own citation has the exact
-    // men=100 derivation).
+    // don't override the attackNumber band this test isolates.
     auto runOnce = [&](int stat9) {
         ScenarioSet set = makeSet(
             {makeUnit(1000, 0, /*hexId=*/202, 0, 9001),

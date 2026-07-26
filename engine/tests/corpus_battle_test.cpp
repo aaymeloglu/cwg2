@@ -556,9 +556,9 @@ TEST_CASE("corpus: BULL1 scripted battle satisfies combat INVARIANTS after every
 }
 
 TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender eventually break it "
-          "by ATTRITION (via a live morale mechanism, not the old stat9<2 escape hatch), stat9 never "
-          "leaves [1,99] across the whole run (Stage 8 Task 3/W1-A, issue #16, "
-          "combat_DrlRecomputeUnitMorale/combat_DrlRoutCheck)",
+          "via retreatCheck's own threshold (not the old stat9<2 escape hatch), stat9 never leaves "
+          "[1,99] across the whole run (Stage 8 Task 3/W1-A, issue #16, "
+          "combat_DrlRecomputeUnitMorale/combat_DrlRetreatCheck)",
           "[corpus]") {
     const fs::path root = corpusDataRoot();
     // The exists() guard checks the CWG2DATA level, not just iso/ -- this
@@ -645,21 +645,18 @@ TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender e
     defender.stat10 = 99;
     defender.stat11 = 99;
     st.leaders[size_t(defender.leaderIdx)].health = 50;
-    // RE-DERIVED (W1-A gap 3): routCheck's own 4:1 overwhelming-force ratio
-    // is now ALSO live and shares the SAME opponent-strength/hex-support
-    // ratio retreatCheck's own gap-2 gate reads (just against a different
-    // cap, 4.0 not 0.75). Radford's REAL men (676) against Boone's real
-    // men (117) is itself a 4.55:1 mismatch -- routCheck alone would rout
-    // Boone on the FIRST attack, before attrition ever has a chance to grind
-    // anything down. Radford's own per-round men reset is overridden to 200
-    // (real stat7/8 kept) -- comfortably below the 4:1 cap against Boone's
-    // OWN starting hex support (~115), leaving room for several rounds to
-    // stand before either live mechanism (retreatCheck's threshold OR
-    // routCheck's own ratio, which necessarily RISES as Boone's hex support
-    // shrinks with attrition) eventually breaks it -- this grind's own point
-    // is that SOME live mechanism now answers to attrition, not specifically
-    // which one.
-    st.units[size_t(radford)].origMen = 200;
+    // RE-DERIVED (W1-A gap 3 fix round, spec-review correction): routCheck's
+    // own 4:1 ratio is gated BEHIND its two FUN_004677a0-based pre-checks,
+    // not a refinement layered after them -- a healthy stat7/8 (>= the
+    // leader-derived breakPoint) escapes routCheck ENTIRELY regardless of
+    // the ratio. Boone's own stat7/8=99 here always clears that breakpoint
+    // (no-leader breakPoint is 30; with this fixture's own leader-health=50
+    // override it's 20) -- so routCheck stands fast for Boone throughout
+    // this entire grind, REGARDLESS of Radford's own men count. Radford's
+    // real men (676) is restored (the earlier reduced-to-200 override was
+    // specifically to defeat routCheck's OLD, incorrectly-permissive
+    // reading -- moot now that routCheck's own pre-checks protect Boone
+    // directly).
 
     StdRng rng(777);
     bool stoodFastAtLeastOnce = false;
@@ -700,38 +697,29 @@ TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender e
         }
     }
     CHECK(stoodFastAtLeastOnce);       // sudden-collapse shape: stood fast on earlier rounds
-    // Attrition alone eventually broke the real defender. The mutation tooth
-    // HERE is routCheck's own ratio compare (`> 4.0`), not the stat8->stat9
-    // fix -- Boone breaks via routCheck's overwhelming-force ratio for THIS
-    // real matchup (see this fixture's own W1-A gap-3 citation below), which
-    // doesn't read stat9/calcAttackNumber at all, so reverting commit 1's
-    // fix alone would NOT flip this specific assertion (mutation-verified);
-    // combat_morale_test.cpp's own synthetic sibling tests are the
-    // mutation-sensitive guards for commit 1/2's own fixes specifically.
-    // Reverting THIS commit's own routCheck ratio compare (`> 4.0` ->
-    // effectively never) DOES flip it: `attritionBrokeTheUnit` would stay
-    // false for all 500 rounds, since retreatCheck's own threshold, per this
-    // fixture's stat cluster, would take far longer than 500 rounds to cross
-    // (Boone's `men` asymptotically approaches a small floor rather than
-    // reaching 0, so the attrition term itself plateaus).
+    // RE-DERIVED (W1-A gap-3 fix round, spec-review correction): routCheck's
+    // own pre-checks (breakPoint = round((200-leaderRaw)*0.2-10) = 20 for
+    // this fixture's leader-health=50 override) are cleared PERMANENTLY by
+    // Boone's own stat7/8=99 (>= breakPoint, regardless of attrition -- those
+    // stats are never touched by casualties) -- so routCheck stands fast for
+    // Boone throughout this ENTIRE grind, and retreatCheck alone decides,
+    // exactly as this test's own title says. The mutation tooth is
+    // retreatCheck's own threshold compare (`attackNumber >= retreatConstant`)
+    // and, transitively, the stat8->stat9 fix that makes attackNumber track
+    // real attrition at all -- reverting either would leave attackNumber
+    // permanently satisfied (stat8 is never touched by casualties), and
+    // `attritionBrokeTheUnit` would stay false for all 500 rounds.
     CHECK(attritionBrokeTheUnit);
     // The trend was already well underway heading into the deciding attack,
     // not a coincidence of the very first refresh already being below
     // threshold.
     CHECK(lastStat9BeforeGate < 90);
-    // RE-DERIVED (W1-A gap 3): stat9 stays FAR above the OLD stat9<2 escape
-    // hatch floor at the deciding round (empirically ~80s) -- this real-
-    // corpus grind's own defender is NOT trapped by the old escape hatch
-    // either. Unlike the fully-isolated synthetic sibling test in
-    // combat_morale_test.cpp (which demonstrates retreatCheck's own
-    // threshold specifically), THIS real matchup breaks via routCheck's own
-    // 4:1 overwhelming-force ratio instead -- Boone's shrinking hex support
-    // (organizationStrength falling alongside `men`) eventually pushes
-    // Radford's OWN comparably-fixed strength over that ratio's 4.0 cap,
-    // independent of stat9's own value. Both are genuinely live, real
-    // consequences of the W1-A fix (not the old escape hatch); which one
-    // fires first for a given real matchup depends on the two units' own
-    // relative strength trajectories, not a coincidence this test needs to
-    // force.
+    // The deciding round's own refresh crossed BELOW retreatConstant's own
+    // floor (empirically stat9=71 at round 14, class-3 Specialist threshold
+    // ~72 for this fixture's stat cluster) while staying FAR above the OLD
+    // stat9<2 escape hatch floor -- the SAME real mechanism
+    // combat_morale_test.cpp's own synthetic sibling test demonstrates in a
+    // fully controlled fixture, now confirmed for a real BULL1 matchup too.
+    CHECK(defender.stat9 < 72);
     CHECK(defender.stat9 > 2);
 }

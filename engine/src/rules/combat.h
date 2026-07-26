@@ -560,6 +560,28 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
 // `origMen<=0` is a defensive fixture guard only (never happens for a real
 // unit -- `origMen` is always > 0 in real data): the attrition ratio
 // defaults to 1.0 (no attrition) rather than dividing by zero.
+// Shared "leader condition" stand-in (Stage 8 W1-A fix round, ledger item 4):
+// `combat_DrlBuildLeaderInfluenceBlock`'s own 40-dword blended-leader-stat
+// snapshot has THREE parallel output slots (`+0x68`/`+0x6c`/`+0x70`, each
+// clamped to `[1,99]` by that function itself) that this port has never
+// built (the real blend logic -- base leader, optional org-designated
+// leader, optional echelon-neighbor blending -- is unported). `ldr.md`
+// cannot distinguish which `g_LeaderTable` column feeds each of the three
+// slots before blending (a bounded, still-open naming gap, not a missing
+// subsystem) -- so this port reuses ONE tracked scalar,
+// `state.leaders[unit.leaderIdx].health`, as an approximation for ALL
+// THREE call sites that need a "how healthy/capable is this unit's leader"
+// input: `refreshUnitMorale`'s own `+0x68` (leaderBlend), `calcAttackNumber`'s
+// own `+0x70`-adjacent "leaderTable stat" (leaderStat), and `routCheck`'s
+// own `+0x70` (the `FUN_004677a0`-based org-health-breakpoint input). This
+// returns the RAW, UNCLAMPED value (0.0 when the unit's leader doesn't
+// resolve) -- each caller applies its OWN clamp/transform, matching how the
+// real `+0x68`/`+0x70` slots differ in how they're subsequently used
+// (`refreshUnitMorale` clamps to `[1,99]`; `calcAttackNumber`/`routCheck`
+// feed it straight into their own arithmetic, unclamped, per the real
+// decompile's own shape).
+double leaderHealthStandIn(const BattleState& state, const BattleUnit& unit);
+
 int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
                       const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
                       const ScenarioMap& map);
