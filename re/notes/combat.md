@@ -4034,17 +4034,26 @@ and its four sibling blocks) — there is no branch anywhere in this function
 that inspects `unitOccupancy` BEFORE calling `FUN_004dca30`. `FUN_004dca30`
 (`re/export/decomp/004dca30_FUN_004dca30.c`) is itself the general
 "can-enter" gate: passability (`FUN_00475620`), then occupancy-count
-(`state_CountHexUnitMatches`) — 2 occupants (cap) -> false; 1 occupant that
-ISN'T the mover's own unit -> compare Stack columns (`param_3[0x18]` mover
-vs the occupant's), same-Stack -> false, different-Stack -> falls through;
-0 occupants trivially clears this stage — then a final terrain check
-(`FUN_00415680`). So an EMPTY hex and a STACK-COMPATIBLE occupied hex pass
-this exact same gate and are indistinguishable to
-`combat_DrlFindRetreatHexSearch`'s caller — **there is no empty-first
-preference**. The only ordering that exists is the fixed direction-table
-order per ring (this port's away-distance sort, Stage 7 Wave 5 Task S, is
-the port's own tie-break policy for THAT — still an open item per that
-task's citation, unrelated to this one).
+(`state_CountHexUnitMatches`) — 2 occupants (cap) -> false; for exactly 1
+occupant, first a self-hex check (`:25-28`, the occupant IS the mover's own
+unit -> trivially `true`), THEN a side/faction compare (`:29-31`,
+`if (param_3[0x2d] != local_44) return false;` — CONFIRMED, not just
+structural: `param_3` is `int*` so `param_3[0x2d]` reads dword-index 0x2d =
+byte offset 0xb4 into the mover's roster record, and `re/types.h:142` already
+pins `Cwg2UnitRosterRec::side` at exactly `@0xb4` from independent evidence
+(loader.md/combat.md's own DRL data-plumbing offset table) — so this branch
+is the mover-vs-occupant SIDE check, mismatched sides reject outright, and
+mirrors this port's external `side==mover.side` condition exactly, per the
+Stage 7 movement.h:133-139 factoring precedent), THEN the Stack-column
+compare (`:32-42`, `param_3[0x18]` mover vs the occupant's `local_98`),
+same-Stack -> false, different-Stack -> falls through; 0 occupants trivially
+clears this whole stage — then a final terrain check (`FUN_00415680`). So an
+EMPTY hex and a STACK-COMPATIBLE same-side occupied hex pass this exact same
+gate and are indistinguishable to `combat_DrlFindRetreatHexSearch`'s caller
+— **there is no empty-first preference**. The only ordering that exists is
+the fixed direction-table order per ring (see the SEPARATE port-side
+away-distance-sort note below — a deliberate replacement, not a tie-break
+*for* this same open item).
 
 The `unitOccupancy==1 && side==mover.side` check further down in each
 direction's block (`:64-69` etc.) only runs as a FALLBACK, and only reaches
@@ -4062,6 +4071,24 @@ already full) is an unconditional `false` inside `FUN_004dca30` regardless
 of Stack — matches this port's existing cap-2 handling elsewhere
 (`movement.cpp`'s `stepCost`). No different cap-2 arithmetic appears in this
 function; the Stack-pair compare only runs in the 1-occupant case.
+
+**Two DISTINCT ordering deviations, not one** (fix-round clarification —
+these were previously conflated in this same section): (1) `0048a490`'s own
+fixed 5-direction permutation table (`local_78`'s hand-built index sets,
+`:19-49`) has an ambiguous exact tie-break shape within the ORIGINAL's own
+algorithm — combat.md's own OPEN item, "bounded, shape-read, not walked
+branch-by-branch," unrelated to this task and NOT resolved here. (2) This
+port's `findRetreatHex` does not implement that permutation table at all; it
+walks `hexNeighbors`' fixed order re-sorted by AWAY-DISTANCE from the
+attacker, a DELIBERATE, playtest-driven divergence from the original's own
+direction scheme (Stage 6 playtest bug 11, documented in full at
+`combat.cpp:1238-1246` — without it, a diagonal attacker could retreat a
+defender CLOSER to itself). Item (2) is a wholesale replacement of the
+original's ordering, not a "tie-break policy" answering item (1)'s
+ambiguity — the two are independent questions and this task's own
+admission-gate finding (no empty-vs-occupied preference) holds regardless of
+which of the two orderings is in effect, since neither empty nor
+Stack-compatible-occupied candidates get special-cased by either scheme.
 
 **Port fix (`findRetreatHex`, `combat.cpp`):** admit an occupied candidate
 directly (return it, same priority as an empty hex — the away-distance sort
