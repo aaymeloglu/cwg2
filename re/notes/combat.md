@@ -4141,25 +4141,44 @@ tri-state/escalated code this file already has fully pinned elsewhere**
 to `5`=destroyed by `combat_DrlResolveRetreatOrDestroy` when no legal
 retreat hex exists — this file's own "CR 0x1c/0x1d dispatch topology"
 section and the `combat_DrlResolveRetreatOrDestroy` row already document
-this enum). `combat_DrlAccumulateComboMoraleAndVp` reads it via
-`DAT_00519e48` (attacker slot)/`DAT_00519e40` (defender slots, one int per
-stacked defender) — a mirrored COPY of that same roster field, refreshed
-mid-wrapper by a THIRD writer, `FUN_00464760` (full body read this pass;
-own debug strings `rout_constant_is`/`retreat_constant_is`/
-`attack_number_is`, `004f4990`/`97c`/`968` — the SAME three strings
-`combat_DrlRetreatCheck` uses, confirming it's a sibling pre-check in the
-same family, not an unrelated function). **Correction to this file's own
-prior claim** ("Nothing writes `+0xac==1`" in the `weaponTypeFlag`
-fabrication writeup): `FUN_00464760` can and does return `1`, and the
-wrapper bodies write that value straight back into `unit.unk_0xa4+8`
-(`= roster+0xac`) — e.g. `0048c510:256`/`615`. The claim was true for
-`combat_DrlAttackSeverity`'s own `param_4` consumer at the time it was
-written; it does not hold globally for the `+0xac` field itself. Proposed
-name for `FUN_00464760`, added to `functions.d/combat.tsv` this pass:
-`combat_DrlPredictBreakOutcome` (a cheap pre-check, run before the full
-`combat_DrlRetreatCheck`, that can shortcut to a 0/1/2 verdict without the
-full threshold ladder — bounded, not fully walked branch-by-branch this
-pass; not this task's scope).
+this enum). **CORRECTED (Stage 8 W1-B fix round, spec review):** the prior
+version of this passage claimed `FUN_00464760` "refreshes" BOTH
+`DAT_00519e48` (attacker scratch) AND `DAT_00519e40` (defender scratch, one
+int per stacked defender) as "a mirrored copy of that same roster field."
+That is wrong for the defender half — every real call site
+(`0048aba0:144-145`/`494-495` etc.) passes `FUN_00464760`'s result to
+`DAT_00519e48` ONLY; `DAT_00519e40` is refreshed by the FULL
+`combat_DrlRoutCheck`/`combat_DrlRetreatCheck` ladder instead (their own
+already-pinned per-defender dispatch), never by this predictor. Own debug
+strings `rout_constant_is`/`retreat_constant_is`/`attack_number_is`
+(`004f4990`/`97c`/`968` — the SAME three strings `combat_DrlRetreatCheck`
+uses, confirming it's a sibling pre-check in the same family, not an
+unrelated function).
+**Also corrected:** the prior version claimed `FUN_00464760`'s `1` return
+value gets "written straight back into `unit.unk_0xa4+8` (roster `+0xac`)"
+at `0048c510:256`/`615` etc., framing it as a correction to this file's own
+"nothing writes `+0xac==1`" claim (from the `weaponTypeFlag` fabrication
+writeup). Re-read directly against those three sites (`0048c510:256`/`615`,
+`0048aba0:607`): the persist-to-roster write at every one of them sits
+INSIDE an `if (DAT_00519e48 == 2)` guard — only the value `2` (rout) is
+EVER persisted to `+0xac` from this site; `1` (retreat) never is. The
+"nothing writes `+0xac==1`" claim stands UNCORRECTED and UNTOUCHED — this
+was a genuine over-claim on this pass's own part, not a real second data
+point against it. What DOES stand from this investigation: `FUN_00464760`
+writes its own result to `DAT_00519e48` UNCONDITIONALLY (the escalate-only
+ratchet, `DAT_00519e48 <= predictorResult`) — that scratch slot is what
+feeds `combat_DrlAccumulateComboMoraleAndVp`'s own attacker-outcome input,
+regardless of whether the value ever reaches the persisted roster field.
+Proposed name for `FUN_00464760`, added to `functions.d/combat.tsv` this
+pass: `combat_DrlPredictBreakOutcome` (a cheap pre-check, run before the
+full `combat_DrlRetreatCheck`, that can shortcut to a 0/1/2 verdict without
+the full threshold ladder — bounded, not fully walked branch-by-branch
+this pass; not this task's scope). Also pinned this round: the 6th call
+site's own `param_1` (`0048e740`'s `DAT_004f9ef8`, previously untraced) is
+a same-side/friendly-combo edge flag — initialized `0` at `0048e740:40`
+and set `1` only when `attacker.side == defender.side` at `0048e740:51`
+(a friendly-fire/self-combo guard for that wrapper's own combo setup, not
+a per-round escalation toggle).
 
 **The "ratio-sum" half of the formula is DEAD CODE in practice.** The
 per-unit "base value" arrays the ratio loops read (`DAT_00519e50`/`58`) are
