@@ -4098,16 +4098,41 @@ global, reused as-is):
 | `g_FormulaSeverityDampenFactor` ✓ | dampens the attacker-side ratio-sum | `0.75` | `004ea1f0` |
 | `g_FormulaSeverityCoverScale` ✓ | final VP scale (paired below) | `0.01` | `004ea200` |
 | new: VP raw-scale | final VP scale (paired above, `0.01*10.0=0.1` net) | `10.0` | `004ea1f8` |
-| `g_FireEstimateElevScale` ✓ | attacker outcome-class 1 (Retreat) weight | `0.1` | `004ea1c8` |
-| new | attacker outcome-class 2 (Rout) weight | `0.15` | `004ea1d0` |
-| `g_FormulaAttackNumberFriendlyScale` ✓ | attacker outcome-class 5 (Destroyed) weight | `0.2` | `004ea1d8` |
-| `g_FormulaAttackNumberFriendlyScale` ✓ (reused) | defender outcome-class 1 (Retreat) weight | `0.2` | `004ea1d8` |
-| new | defender outcome-class 2 (Rout) weight | `0.3` | `004ea1e0` |
-| new | defender outcome-class 5 (Destroyed) weight | `0.4` | `004ea1e8` |
+| `g_FireEstimateElevScale` ✓ | `low` outcome-class 1 (Retreat) weight | `0.1` | `004ea1c8` |
+| new | `low` outcome-class 2 (Rout) weight | `0.15` | `004ea1d0` |
+| `g_FormulaAttackNumberFriendlyScale` ✓ | `low` outcome-class 5 (Destroyed) weight | `0.2` | `004ea1d8` |
+| `g_FormulaAttackNumberFriendlyScale` ✓ (reused) | `high` outcome-class 1 (Retreat) weight | `0.2` | `004ea1d8` |
+| new | `high` outcome-class 2 (Rout) weight | `0.3` | `004ea1e0` |
+| new | `high` outcome-class 5 (Destroyed) weight | `0.4` | `004ea1e8` |
 
-The defender-side table is EXACTLY 2x the attacker-side table
-(`0.1/0.15/0.2` vs `0.2/0.3/0.4`) — a clean, evidenced weighting, not a
-coincidence.
+The `high` table is EXACTLY 2x the `low` table (`0.1/0.15/0.2` vs
+`0.2/0.3/0.4`) — a clean, evidenced relationship, not a coincidence. **This
+is NOT a fixed "attacker table" vs "defender table" split** (an earlier
+version of this section claimed exactly that, and got corrected during this
+same pass — see the "Cross-term assignment, self-corrected" note below):
+which table applies to which side's OWN data depends on which global is
+being WRITTEN, not on attacker/defender identity.
+
+**Cross-term assignment, self-corrected before this section shipped.** The
+first read of this function's control flow raw-disassembled only the FIRST
+half (the block feeding `g_AttackerGlobalMoraleChange`) and, seeing
+attacker-data weighted by the low table (subtracted) and defender-data
+weighted by the high table (added), assumed the SECOND half (feeding
+`g_DefenderGlobalMoraleChange`) mirrored that SAME table-per-data-source
+pairing with the sides swapped — i.e. that the two writes were a strict
+negation of each other. A follow-up raw-disasm pass over the SECOND half
+specifically (`0x462566`-`0x462666`, prompted by a test assertion that
+didn't match) found the pairing is actually per WRITE TARGET, not per data
+source: **the SECOND half applies the LOW table to the DEFENDER's own data
+(subtracted) and the HIGH table to the ATTACKER's own data (added)** —
+i.e. the opposite of a naive "same tables, sides swapped" mirror. Confirmed
+at `0x462582`-`0x4625d6` (defender data, `DAT_00519e40`/`local_134`,
+constants `004ea1c8`/`d0`/`d8` = the LOW table, `sub edi,eax`) and
+`0x4625f9`-`46265e` (attacker data, `DAT_00519e48`/`local_324`, constants
+`004ea1d8`/`e0`/`e8` = the HIGH table, `add edi,eax`). This is exactly the
+kind of thing this wave's own house habit (double-check a polarity/pairing
+assumption against raw bytes rather than pattern-matching from one half)
+exists to catch — caught here before any code shipped, not after.
 
 **The "outcome-class" driving the weight table is the SAME per-unit
 tri-state/escalated code this file already has fully pinned elsewhere**
@@ -4151,18 +4176,32 @@ path (the same "confirmed real, never live" pattern this file already
 documents for the CR `0x1a` pipeline and several other functions).
 
 **Full confirmed formula** (attacker = the single combo attacker unit,
-defenders = the `g_ComboDefenderCount`-many stacked defenders; `classWeight`
-keyed off each unit's own outcome-class {1,2,5} → 0 for classes {0,3}):
+defenders = the `g_ComboDefenderCount`-many stacked defenders; `low`/`high`
+keyed off each unit's own outcome-class {1,2,5} → 0 for classes {0,3};
+`sumHigh`/`sumLow` below sum over the `g_ComboDefenderCount`-many
+defenders):
 
 ```
-attackerClassAdj = round(attacker.strength * attackerWeight[attacker.outcomeClass])
-defenderClassAdj = sum_over_defenders( round(defender_i.strength * defenderWeight[defender_i.outcomeClass]) )
-  where attackerWeight = {1: 0.1, 2: 0.15, 5: 0.2}, defenderWeight = {1: 0.2, 2: 0.3, 5: 0.4}
+low  = {1: 0.1, 2: 0.15, 5: 0.2}
+high = {1: 0.2, 2: 0.3, 5: 0.4}
 
-attackerDelta = defenderClassAdj - attackerClassAdj   // ratio-sum terms are always 0, see above
-defenderDelta = attackerClassAdj - defenderClassAdj   // == -attackerDelta, always (perfect zero-sum transfer)
+// g_AttackerGlobalMoraleChange += this:
+attackerDelta = sum_over_defenders(round(defender_i.strength * high[defender_i.outcomeClass]))
+               - round(attacker.strength * low[attacker.outcomeClass])
+               // ratio-sum term is always 0, see above
 
-vp = round(attackerDelta * 0.1)   // same for the defender side, using defenderDelta
+// g_DefenderGlobalMoraleChange += this:
+defenderDelta = round(attacker.strength * high[attacker.outcomeClass])
+               - sum_over_defenders(round(defender_i.strength * low[defender_i.outcomeClass]))
+               // NOT -attackerDelta -- the two writes are NOT a zero-sum
+               // pair (see the "Cross-term assignment, self-corrected" note
+               // above). Both can be positive simultaneously, e.g. a
+               // mutual engagement where both sides carry a nonzero
+               // outcome class -- this is the shape that actually explains
+               // the oracle screenshot's Attacker +22 / Defender +24 (a
+               // strict negation could never show both sides positive).
+
+vp_attacker = round(attackerDelta * 0.1); vp_defender = round(defenderDelta * 0.1)
 ```
 
 Both sides also unconditionally bump a still-unnamed side-indexed pair at
@@ -4199,7 +4238,10 @@ no arithmetic (git blame of the WM_PAINT msg-0x503 branch, `:108-109`/
 `:116-117`) — the modal shows the RAW signed accumulator value. The oracle's
 positive `22`/`24` alongside a negative Firepower row is simply what a raw
 signed value happened to be for that attack, not evidence of a builder-side
-negate/abs transform. Both globals are RESET to `0` at each attack's setup
+negate/abs transform — and per the corrected cross-term formula above, both
+sides landing positive simultaneously is the EXPECTED shape for a mutual
+engagement (both sides carrying a nonzero outcome class), not a coincidence
+or a sign-convention question. Both globals are RESET to `0` at each attack's setup
 (`combat_DrlSetupCombatVariables`'s bulk-zero of the `0x6026a0`-`dc` block,
 already pinned) and accumulate across however many times this function runs
 during that one attack's resolution — given the near-universal
