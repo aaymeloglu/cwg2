@@ -370,6 +370,50 @@ TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRou
     CHECK(retreatCase.kind != routCase.kind);
 }
 
+TEST_CASE("resolveRetreatOrDestroy: BattleUnit::outcomeCode is stamped 2 on a legal-hex kRout, and "
+          "NEVER on a plain kRetreat [RE issue #13 A1 pin: 0048aba0:298-303/0048c510:303,613,663/"
+          "0048dee0:171/0048e740:363,393 -- every do_the_combat wrapper gates the roster +0xac write on "
+          "outcome==2 (kRout) specifically, with an explicit no-write else arm for outcome==1 (kRetreat)]") {
+    // Same fixture/threshold shape as the kRout-vs-kRetreat test directly
+    // above (retreatCheck alone decides here, routCheck is a documented
+    // no-op) -- reused rather than re-derived, this test's own focus is the
+    // outcomeCode side effect, not re-proving the threshold split.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(5, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    auto runOnce = [&](int stat8) {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, /*hexId=*/202, 0, 9001), makeUnit(2000, 1, /*hexId=*/203, 0, 9002)},
+            unitTypes, weapons);
+        for (auto& u : set.roster.units) u.weaponId = 501;
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].supply = 8;
+        st.units[0].stat7 = 100;
+        st.units[0].stat9 = 100;
+        st.units[0].stat8 = stat8;
+        const MoraleOutcomeResult out = resolveMoraleOutcome(st, 0, 1, st.units[1].hexId, unitTypes, weapons,
+                                                              terrFx, transFx, tileInfo, map);
+        return std::make_pair(out, st.units[0].outcomeCode);
+    };
+
+    // kRetreat (stat8=60): outcomeCode stays at its build-time default (0) --
+    // the wrapper's own "else" arm never writes it.
+    const auto [retreatOutcome, retreatCode] = runOnce(60);
+    REQUIRE(retreatOutcome.kind == CombatOutcomeKind::kRetreat);
+    CHECK(retreatCode == 0);
+
+    // kRout (stat8=20): outcomeCode becomes 2 -- the exact field
+    // map_renderer.cpp's sprite-cell facing override reads.
+    const auto [routOutcome, routCode] = runOnce(20);
+    REQUIRE(routOutcome.kind == CombatOutcomeKind::kRout);
+    CHECK(routCode == 2);
+}
+
 TEST_CASE("resolveAttack: defenderOutcomeKind is kSurrenderDestroy when casualties alone zero the "
           "defender's men (no retreat/rout check ever runs) "
           "[RE combat.h AttackResult::defenderOutcomeKind citation]") {

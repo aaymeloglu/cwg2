@@ -193,6 +193,47 @@ struct BattleUnit {
     // history", combat.md's own citation). All-false at build time (a fresh
     // battle has no combat history yet).
     std::array<bool, 6> attackedFromDir{};
+
+    // Roster +0xac (unk_0x9c+0x10 in unitgfx.md/map_renderer.cpp's own
+    // notation -- unk_0x9c is Ghidra's name for the field starting at raw
+    // record offset +0x9c, so +0x10 more lands at the identical +0xac this
+    // struct's other fields are cited against; already cross-documented at
+    // combat.md:2262/ai.md:1061, just never linked to map_renderer.cpp's own
+    // formerly-"UNRESOLVED" facing-override comment before issue #13's Stage
+    // 8 Task 5 A1 pass). A per-unit STATE code: 0=active, 2=routed,
+    // 3=unresolved third writer (00497040, not opened this pass),
+    // 5=killed/destroyed (combat.cpp's own +0xac citation).
+    //
+    // WRITE, raw-disasm confirmed (all four do_the_combat wrappers --
+    // 0048aba0:298-303, 0048c510:303/613/663, 0048dee0:171, 0048e740:363/393
+    // -- uniformly gate `if (outcome==2) {write +0xac=2} else {no write}`):
+    // this fires ONLY on a MoraleOutcome::kRout resolution, never on a plain
+    // kRetreat. resolveRetreatOrDestroy's kRout branch (below) is the exact
+    // hook -- this CLOSES that branch's former "isn't fully walked this
+    // pass" citation. 3/5 are not written by this port (dead units are
+    // evicted, never rendered -- see resolveRetreatOrDestroy's own citation).
+    //
+    // RESET, raw-disasm confirmed: the ONLY writer of +0xac==0 anywhere in
+    // the corpus is input_ApplyRallyCommand (0044c850, tag 'Y'), reached
+    // exclusively via a PLAYER-INITIATED Rally UI action on a routed unit
+    // (input_HandleUnitActionClick 00417d20 -> combat_DrlAttemptRally
+    // 00463b40's success roll) -- NOT an automatic per-turn or per-move
+    // clear. state_ResetUnitsForNewTurn (004c0970) does NOT touch it (only
+    // the adjacent +0xa4..+0xa9 attackedFromDir log and the +0xa0 MP field).
+    // While +0xac==2, the original also hard-BLOCKS movement outright
+    // (state_ValidateMoveOrder 0045bd70:30) -- neither that block nor the
+    // Rally action/command pair is ported (GH issue #20, filed this pass).
+    //
+    // PORT DEVIATION (labeled, not a guess about 'Y'): this port has no
+    // functional consequence tied to outcomeCode other than the render pose,
+    // and no Rally action to clear it -- with NO reset at all, a routed unit
+    // would render the fleeing pose while marching normally, a visual state
+    // the ORIGINAL could never produce (its own move-block prevents a
+    // routed unit from moving while posed). To keep the port's visuals a
+    // strict subset of what the original could show, `resolveAttack`'s
+    // caller-visible move path clears this to 0 on the routed unit's next
+    // COMPLETED move -- see movement.cpp's own citation at that write site.
+    int outcomeCode = 0;
 };
 
 // The unit's own UNITTYPE.TXT id (roster.h's UnitRecord::unitTypeId, udt.md

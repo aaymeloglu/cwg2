@@ -571,22 +571,22 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
 
     std::optional<CellRef> mainCell;
     if (figureBranch) {
-        // facing: PARTIALLY resolved (Stage 6 Task 8.5) -- do NOT read this
-        // as the full formula. `sprite_SelectUnitCell`'s (004d9740) own
-        // cellIndex expression is `(unk_0x9c+0x10==2) ? 2 :
-        // unk_0x9c+0x14` -- a facing-OVERRIDE branch (unk_0x9c+0x10, forcing
-        // facing to the literal value 2) gated ahead of the formation
-        // fallback. Only the FALLBACK half is wired here: orders.md §3b's
-        // resolution of the Stage 5 Task 9 vs live-capture contradiction
-        // confirms `unk_0x9c+0x14` IS `BattleUnit::formation` (the roster's
-        // +0xb0 mirror) as the cellIndex's facing input when the override
-        // doesn't fire. `unk_0x9c+0x10` itself is UNRESOLVED -- no BattleUnit
-        // field mirrors it (unitgfx.md's own open candidate: an
-        // "artillery-limbered?" state, not corpus-confirmed) -- so this port
-        // can never produce facing==2; every unit renders via the
-        // formation-only fallback. Flagged for whoever next chases
-        // unk_0x9c+0x10, not silently claimed complete.
-        const int facing = bu.formation;
+        // facing: RESOLVED (issue #13, Stage 8 Task 5 A1/A2 -- was "Stage 6
+        // Task 8.5, PARTIALLY resolved"). `sprite_SelectUnitCell`'s
+        // (004d9740) own cellIndex expression is `(unk_0x9c+0x10==2) ? 2 :
+        // unk_0x9c+0x14` -- a facing-OVERRIDE branch gated ahead of the
+        // formation fallback. `unk_0x9c+0x14` IS `BattleUnit::formation`
+        // (orders.md §3b, unchanged). `unk_0x9c+0x10` -- previously flagged
+        // UNRESOLVED here -- IS `BattleUnit::outcomeCode` (roster +0xac):
+        // `unk_0x9c` is Ghidra's name for the field starting at raw record
+        // offset +0x9c, so +0x10 more lands at the SAME +0xac combat.cpp's
+        // severity call already reads (already cross-documented at
+        // combat.md:2262/ai.md:1061 -- this comment was simply never linked
+        // to those). outcomeCode==2 (routed) forces facing to the literal
+        // pose 2 ("fleeing"); facing==3 (a broken-gun pose per unitgfx.md)
+        // is dead content in the original (no writer produces it) --
+        // document-only, never emitted here.
+        const int facing = bu.outcomeCode == 2 ? 2 : bu.formation;
         const int sizesGate = cellIntAt(*unitTypes_, typeIdx, sizesGateCol_, 0);
         // classThresholds has no entry for a class no unit in the WHOLE
         // scenario resolved to -- can't happen for THIS unit's own class

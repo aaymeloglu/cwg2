@@ -1312,9 +1312,16 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
     if (!trapped && outcome == MoraleOutcome::kRout) {
         // A legal hex exists but the outcome is a full rout: this port's
         // own reading treats it the same as a retreat (move to the hex) --
-        // combat.md's own note that this specific branch "isn't fully
-        // walked this pass" leaves the exact original behavior open.
+        // CLOSED (issue #13's Stage 8 Task 5 A1 pass, raw disasm of all
+        // four do_the_combat wrappers -- 0048aba0:298-303, 0048c510:303/
+        // 613/663, 0048dee0:171, 0048e740:363/393): every wrapper moves a
+        // legal-hex kRout exactly like a kRetreat, and additionally stamps
+        // the unit's own outcome code (BattleUnit::outcomeCode, roster
+        // +0xac) to 2 -- ONLY on this kRout branch, never on kRetreat.
+        // That's the field the sprite-cell facing override (unitgfx.md,
+        // map_renderer.cpp) reads to render the routed/fleeing pose.
         unit.attackedFromDir = {};
+        unit.outcomeCode = 2;
         state.moveUnit(unitIdx, *hex);
         result.retreated = true;
         result.destinationHexId = *hex;

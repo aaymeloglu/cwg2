@@ -698,6 +698,55 @@ TEST_CASE("renderUnits: strength-tier figure cell rises WITH strength (full-stre
     REQUIRE(fb.pixel(pLow.x + 5, pLow.y + 5) == 11);    // depleted      -> tier 0 (fewest figures)
 }
 
+TEST_CASE("renderUnits: a routed unit (outcomeCode==2) renders the facing-2 fleeing pose, "
+          "OVERRIDING its own formation [RE issue #13: sprite_SelectUnitCell 004d9740's "
+          "`(unk_0x9c+0x10==2) ? 2 : unk_0x9c+0x14` -- unk_0x9c+0x10 IS BattleUnit::outcomeCode "
+          "(roster +0xac)]") {
+    // Both units share type 2 (3Sizes?=1, Gfx id# 0 -> sheet 0) and equal
+    // `men`, so classStrengthThreshold gives them the SAME tier (2, per the
+    // "single-unit class always draws full strength" reasoning generalized
+    // to two equal siblings) -- isolating facing as the only variable the
+    // drawn column can differ on. Both also get a non-zero formation (1)
+    // post-construction, so the routed unit's facing==2 can only be coming
+    // from the override, never from a formation value that happens to equal
+    // 2 already.
+    IndexedImage sheet0 = blankSheet(640, 480);
+    sheet0.pixels[5 * 640 + (5 * 70 + 5)] = 21;  // col=5 (facing1*3+tier2): the NORMAL unit's cell
+    sheet0.pixels[5 * 640 + (8 * 70 + 5)] = 22;  // col=8 (facing2*3+tier2): the ROUTED unit's cell
+    std::vector<IndexedImage> sheets;
+    sheets.reserve(8);
+    sheets.push_back(std::move(sheet0));
+    for (int i = 1; i < 8; ++i) sheets.push_back(blankSheet(640, 480));
+    UnitSpriteSet sprites = UnitSpriteSet::forTest(std::move(sheets));
+    MapBitsSet mapBits = blankMapBits();
+    UnitChromeSet chrome = blankChrome();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    ScenarioSet set = makeRosterSet({
+        makeUnit(1, /*side=*/0, 1, 0, /*unitTypeId=*/2, /*men=*/90, /*origMen=*/90),  // normal, checked
+        makeUnit(2, /*side=*/0, 1, 1, /*unitTypeId=*/2, /*men=*/90, /*origMen=*/90),  // routed, checked
+    });
+    BattleModel model{std::move(set)};
+    model.night = false;
+    model.state.units[0].formation = 1;
+    model.state.units[1].formation = 1;
+    model.state.units[1].outcomeCode = 2;  // routed
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY pNormal = hexToScreen(cam, 1, 0);
+    const ScreenXY pRouted = hexToScreen(cam, 1, 1);
+    REQUIRE(fb.pixel(pNormal.x + 5, pNormal.y + 5) == 21);  // formation-driven facing, unchanged
+    REQUIRE(fb.pixel(pRouted.x + 5, pRouted.y + 5) == 22);  // override wins despite formation==1 too
+}
+
 TEST_CASE("renderUnits: a selected unit with an attached org draws the SAME plain org marker, not a giant selected variant") {
     // EMPIRICALLY PINNED (live Wine oracle, this session — see
     // map_renderer.cpp's drawOccupant() citation and battlefield.md):

@@ -375,6 +375,16 @@ OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const Spre
     // here un-digs the mover for both. The pre-move value is preserved in
     // `entry.before` above, so an undo restores dug-in along with the position.
     state.units[size_t(unitIdx)].dugIn = false;
+    // BattleUnit::outcomeCode's own citation (battle_state.h): the original
+    // never lets a routed (outcomeCode==2) unit reach here at all --
+    // state_ValidateMoveOrder (0045bd70:30) hard-blocks the move outright,
+    // and the only clear is a separate, unported player Rally action (GH
+    // issue #20). This port has neither the block nor the Rally command, so
+    // a completed move is this port's own compensating signal that the unit
+    // is no longer fleeing -- clearing it here keeps the render pose (which
+    // reads this field) a strict subset of what the original could ever
+    // show: a unit the port lets march is never also drawn routed.
+    state.units[size_t(unitIdx)].outcomeCode = 0;
 
     if (undo) undo->push(std::move(entry));
     return {true, ""};

@@ -26,7 +26,7 @@ switch **is** the order-type inventory:
 | tag | builder | handler | order |
 |---|---|---|---|
 | `'A'` 0x41 | `input_BuildAttackCommand` `0044c0f0` (called from `input_HandleAttackClick` `00416c10`, §2) | `input_ApplyAttackCommand` `0044d2b0` | attack — dispatches to the three live `do_the_combat` DRL wrappers (combat.md; the ONLY combat engine reachable in a real battle, Task 4.6 dyntrace) |
-| `'B'` 0x42 | (inline) | `FUN_0044ca90` | unpinned — VP/morale-penalty command, not dig-in/rest (bounded dead end, see below) |
+| `'B'` 0x42 | `input_BuildRallyFailCommand` `0044c430` | `input_ApplyRallyFailCommand` `0044ca90` | **RESOLVED (Stage 8 Task 5 A1 probe)** — failed-Rally consequence: ends the unit's MP and applies a side-indexed VP/morale delta, but does NOT clear the unit's own `+0xac` outcome code (see `'Y'` row) |
 | `'C'` 0x43 | `input_BuildLeaderAssignCommand` `0044c720` | `input_ApplyLeaderAssignCommand` `0044d610` | assign/drag a leader onto a unit — sets the big-star mode flag (§7) |
 | `'D'` 0x44 | (inline) | `input_ApplyDigInCommand` `0044cda0` | dig-in-and-resupply (§3c) |
 | `'E'` 0x45 | `input_BuildOrgCaptureCommand` `0044c260` | `input_ApplyOrgCaptureCommand` `0044cfa0` | org/HQ-hex VP transfer on entry — **ANSWERED (Stage 6 Task 4)**: confirmed as the VP-hex-capture-value award, its per-side value pair sourced from `.MHX` field 8 (`docs/formats/mhx.md`); see `state.md`'s "Battle end, victory grading, VP accrual" section and this row's own `comments.d/av.tsv` plate |
@@ -38,16 +38,32 @@ switch **is** the order-type inventory:
 | `'R'` 0x52 | (inline) | `input_ApplyRestCommand` `0044cbf0` | rest-and-resupply (§3c) |
 | `'T'` 0x54 | `FUN_0044c1a0` | `input_ApplyEndTurnCommand` `0044d0e0` | end turn (§5) |
 | `'X'` 0x58 | — | `FUN_0044cd50` | unpinned, not traced this pass |
-| `'Y'` 0x59 | — | `FUN_0044c850` | unpinned, not traced this pass |
+| `'Y'` 0x59 | `input_BuildRallyCommand` `0044c3d0` | `input_ApplyRallyCommand` `0044c850` | **RESOLVED (Stage 8 Task 5 A1 probe)** — successful-Rally consequence: same VP/morale delta as `'B'`, PLUS clears the unit's own `+0xac` outcome code to 0 (roster field `combat.cpp`/`map_renderer.cpp` pin as 0=active/2=routed/3=killed/5=destroyed) — this is the ONLY writer of `+0xac==0` in the whole corpus |
 
-`'B'`/`'G'`/`'X'`/`'Y'` are **bounded dead ends**: identified as real order
-tags with real handlers, but their exact semantics weren't chased this pass
-(scope was the gameplay.md-surfaced mechanics — dig-in, rest, formation,
-move, attack, end-turn, undo). `'B'`'s handler ends the unit's MP and applies
-a side-indexed VP/morale delta but never sets `dugInFlags` or calls either
-stat-effect applier §3c pins, so it is confidently NOT dig-in or rest; next
-step for whoever picks this up is a fresh read of `FUN_0044ca90`/`0044d9b0`/
-`0044cd50`/`0044c850`.
+`'G'`/`'X'` remain **bounded dead ends**: identified as real order tags with
+real handlers, but their exact semantics weren't chased this pass (scope was
+the gameplay.md-surfaced mechanics — dig-in, rest, formation, move, attack,
+end-turn, undo). Next step for whoever picks these up is a fresh read of
+`FUN_0044d9b0`/`0044cd50`.
+
+**`'B'`/`'Y'` RESOLVED, Stage 8 Task 5 A1 probe** (issue #13's reset-semantics
+question): both are reached from `input_HandleUnitActionClick` (`00417d20`,
+`av.tsv`'s own citation) via `combat_DrlAttemptRally` (`00463b40`) — a
+routed-unit UI action (Rally cursor, `input_GetSelectedUnitMode`
+`00417bc0`/`input_GetChargeRallyCursorCmd` `0042aef0`'s mode 1), NOT an
+automatic per-turn or per-move reset. `combat_DrlAttemptRally` loops up to 5
+attempts comparing `combat_DrlCalcAttackNumber()` against a per-call
+threshold; the first attempt clearing it breaks out (SUCCESS →
+`input_BuildRallyCommand`/`'Y'`/`input_ApplyRallyCommand`, which clears
+`+0xac`); exhausting all 5 (FAILURE → `input_BuildRallyFailCommand`/`'B'`/
+`input_ApplyRallyFailCommand`, which does NOT clear `+0xac`). Confirmed
+`state_ResetUnitsForNewTurn` (`004c0970`) does NOT clear `+0xac` either — it
+only clears the adjacent `+0xa4..+0xa9` `attackedFromDir` log and the `+0xa0`
+MP field, one byte short of `+0xac`. So in the original, a routed unit stays
+posed/marked until the player successfully Rallies it — there is no
+automatic clear. This port implements neither the Rally UI action nor the
+`state_ValidateMoveOrder` (`0045bd70:30`) move-block the outcome code also
+gates — see the new GH deferral issue for that pair.
 
 ## 2. Move gesture — click → dispatch chain
 
