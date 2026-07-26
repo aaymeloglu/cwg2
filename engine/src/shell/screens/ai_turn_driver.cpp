@@ -128,12 +128,11 @@ void AiTurnDriver::planHalf(AppContext& ctx) {
     const BattleState& state = screen_.model().state;
     const int side = state.currentSide;
     const AiPlan* prev = previousPlan_[size_t(side)] ? &*previousPlan_[size_t(side)] : nullptr;
-    // Wave 8 Task H fix round: a REAL AiMapContext, not the all-null default
-    // -- this constructor's own citation on why that default silently killed
-    // every scored arm in production.
-    const AiMapContext mapCtx{&map_, &tileInfo_, &terrFx_, &transFx_};
+    // Wave 8 Task H fix round: the REAL AiMapContext the constructor was
+    // given, not the all-null default -- see the constructor's own citation
+    // on why that default silently killed every scored arm in production.
     currentPlan_ =
-        planAiTurn(state, roster_, unitTypes_, weapons_, prefs_, totalTurns_, chanceRng_, prev, mapCtx);
+        planAiTurn(state, roster_, unitTypes_, weapons_, prefs_, totalTurns_, chanceRng_, prev, mapCtx_);
     orderIndex_ = 0;
 }
 

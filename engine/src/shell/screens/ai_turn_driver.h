@@ -300,29 +300,31 @@ public:
     // should be (a fixed seed for deterministic tests, matching rng.h's own
     // FixedRng/StdRng seam).
     //
-    // `map`/`tileInfo`/`terrFx`/`transFx` (Wave 8 Task H fix round): the
-    // SAME map/terrain gamedata `BattleScreen` already owns as plain members
-    // for its own movement/orders lanes (`model().set.map`, `tileInfo_`/
-    // `terrFx_`/`transFx_`) -- threaded here by reference (same borrowing
-    // convention as `roster`/`unitTypes`/`weapons` above, not a copy) so
-    // `planHalf()` can build a REAL `AiMapContext` every call instead of the
-    // all-null default. FIXES A REAL BUG (spec-review Issue 1, MAJOR): before
-    // this fix, `planHalf()`'s own `planAiTurn` call omitted `mapCtx`
+    // `mapCtx` (Wave 8 Task H fix round, folded to one param per quality-pass
+    // review): the SAME map/terrain gamedata `BattleScreen` already owns as
+    // plain members for its own movement/orders lanes (`model().set.map`,
+    // `tileInfo_`/`terrFx_`/`transFx_`) -- the caller assembles the SAME
+    // `AiMapContext{&map, &tileInfo, &terrFx, &transFx}` shape `planHalf()`
+    // itself used to reconstruct fresh every call, now passed once at
+    // construction and stored by VALUE (the struct is 4 pointers, cheap to
+    // copy, and this way `planHalf()` doesn't need to name a live
+    // `BattleScreen` member set of its own -- it just reads `mapCtx_`).
+    // FIXES A REAL BUG (spec-review Issue 1, MAJOR, pre-fold): before the
+    // ORIGINAL fix, `planHalf()`'s own `planAiTurn` call omitted `mapCtx`
     // entirely, so it defaulted to `{}` (all null) -- the Wave 8 Task H
     // scorers/gatherers this driver exists to exercise NEVER fired in any
     // real battle (vs-AI or corpus), silently degrading every one of
     // decision-values 6/8/10/0xb-else/0xc back to the old uniform
     // Move-to-Combat-Line placeholder despite the scorer code itself being
-    // correct and unit-tested. Lifetime: all four are borrowed from
-    // `BattleScreen`'s own plain (non-pointer, non-reallocating) members,
-    // which live exactly as long as `screen` itself, which owns THIS driver
-    // too (`aiDriver_`, a `unique_ptr` member) -- so these references are
-    // valid for this object's entire lifetime, matching `roster`/
-    // `unitTypes`/`weapons`'s own existing borrowing contract.
+    // correct and unit-tested. Lifetime: the four pointers `mapCtx` carries
+    // point into `BattleScreen`'s own plain (non-pointer, non-reallocating)
+    // members, which live exactly as long as `screen` itself, which owns
+    // THIS driver too (`aiDriver_`, a `unique_ptr` member) -- so a COPY of
+    // those pointers is exactly as valid, for exactly as long, as the
+    // references this constructor used to hold directly.
     AiTurnDriver(BattleScreen& screen, const Roster& roster, const SpreadTable& unitTypes,
                 const SpreadTable& weapons, const AiPrefs& prefs, int totalTurns, Rng& chanceRng,
-                const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                const TransFxTable& transFx)
+                const AiMapContext& mapCtx)
         : screen_(screen),
           roster_(roster),
           unitTypes_(unitTypes),
@@ -330,10 +332,7 @@ public:
           prefs_(prefs),
           totalTurns_(totalTurns),
           chanceRng_(chanceRng),
-          map_(map),
-          tileInfo_(tileInfo),
-          terrFx_(terrFx),
-          transFx_(transFx) {}
+          mapCtx_(mapCtx) {}
 
     // Advances exactly ONE order (ai.md "Half-turn pacing": "ONE order per
     // idle tick"), planning a fresh half first if none is in progress
@@ -421,11 +420,9 @@ private:
     const AiPrefs& prefs_;
     int totalTurns_;
     Rng& chanceRng_;
-    // Wave 8 Task H fix round -- see the constructor's own citation.
-    const ScenarioMap& map_;
-    const TileInfoTable& tileInfo_;
-    const TerrFxTable& terrFx_;
-    const TransFxTable& transFx_;
+    // Wave 8 Task H fix round -- see the constructor's own citation. A value
+    // member (4 pointers, cheap to copy) rather than 4 separate references.
+    AiMapContext mapCtx_;
 
     std::optional<AiPlan> currentPlan_;
     size_t orderIndex_ = 0;

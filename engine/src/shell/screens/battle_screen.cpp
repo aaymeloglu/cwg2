@@ -1055,9 +1055,9 @@ void BattleScreen::enter(AppContext& ctx) {
             // in a live battle -- AiTurnDriver's own constructor citation on
             // why the previous no-mapCtx call silently degraded every scored
             // arm back to the old placeholder.
+            const AiMapContext aiMapCtx{&model_.set.map, &tileInfo_, &terrFx_, &transFx_};
             aiDriver_ = std::make_unique<AiTurnDriver>(*this, model_.set.roster, unitTypes_, weapons_, aiPrefs_,
-                                                        aiTotalTurns_, aiChanceRng_, model_.set.map, tileInfo_,
-                                                        terrFx_, transFx_);
+                                                        aiTotalTurns_, aiChanceRng_, aiMapCtx);
         }
 
         camera_.emplace(model_.set.map.info.xsize, model_.set.map.info.ysize);

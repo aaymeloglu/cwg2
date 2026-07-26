@@ -260,6 +260,21 @@ struct Deps {
           transFx(loadTransFx(paths.spreadDir() / "TRANSFX.TXT")) {}
 };
 
+// Quality-pass fold: the ~16 call sites in this file that build an
+// AiTurnDriver over a `Deps` fixture all constructed it identically modulo
+// `totalTurns` -- collapsed to one helper. `deps` is taken by reference
+// (not const): AiTurnDriver's own constructor borrows `deps.unitTypes`/
+// `deps.weapons`/`deps.prefs`/`deps.chanceRng` by reference too, so `deps`
+// must outlive the returned driver exactly like it did at every inlined
+// call site this replaces. Relies on C++17's mandatory copy elision for the
+// `return` below -- AiTurnDriver holds reference members, so it has no
+// usable copy/move assignment, only direct-construction-in-place.
+AiTurnDriver makeDriver(BattleScreen& s, Deps& deps, int totalTurns = 48) {
+    const AiMapContext mapCtx{&s.model().set.map, &deps.tileInfo, &deps.terrFx, &deps.transFx};
+    return AiTurnDriver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, totalTurns,
+                        deps.chanceRng, mapCtx);
+}
+
 }  // namespace
 
 TEST_CASE("tick() advances exactly one order per call [RE ai.md: 'ONE order per idle tick']") {
@@ -268,8 +283,7 @@ TEST_CASE("tick() advances exactly one order per call [RE ai.md: 'ONE order per 
     s.enter(h.ctx);
     dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
     Deps deps(h.ctx.paths);
-    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng,
-                        s.model().set.map, deps.tileInfo, deps.terrFx, deps.transFx);
+    AiTurnDriver driver = makeDriver(s, deps);
 
     AiPlan plan;
     AiOrder noop1;
@@ -296,8 +310,7 @@ TEST_CASE("terminator ends the half via exactly one finishEndTurn (currentSide f
     BattleScreen s(makeCombatModel());
     s.enter(h.ctx);
     Deps deps(h.ctx.paths);
-    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng,
-                        s.model().set.map, deps.tileInfo, deps.terrFx, deps.transFx);
+    AiTurnDriver driver = makeDriver(s, deps);
 
     const int sideBefore = s.model().state.currentSide;
     REQUIRE(sideBefore == 0);
@@ -317,8 +330,7 @@ TEST_CASE("a full AI half on a small live scenario preserves ALL per-order state
     BattleScreen s(makeCombatModel());
     s.enter(h.ctx);
     Deps deps(h.ctx.paths);
-    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng,
-                        s.model().set.map, deps.tileInfo, deps.terrFx, deps.transFx);
+    AiTurnDriver driver = makeDriver(s, deps);
 
     const BattleState before = s.model().state;
     CHECK_NOTHROW(runFullHalfSimulatingHuman(driver, s, h.ctx));
@@ -331,8 +343,7 @@ TEST_CASE("undo is cleared at AI-half end -- no AI-authored move/attack entry su
     BattleScreen s(makeCombatModel());
     s.enter(h.ctx);
     Deps deps(h.ctx.paths);
-    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng,
-                        s.model().set.map, deps.tileInfo, deps.terrFx, deps.transFx);
+    AiTurnDriver driver = makeDriver(s, deps);
     // The AI's own orders go through devIssueMove/devIssueAttack -- the SAME
     // lanes that push onto the shared undo_ stack a human click does -- so a
     // real half genuinely has something to clear, not an already-empty stack.
@@ -350,8 +361,7 @@ TEST_CASE("the REQUIRED defensive cap: runFullHalf stops at exactly kMaxAiOrders
     s.enter(h.ctx);
     dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
     Deps deps(h.ctx.paths);
-    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng,
-                        s.model().set.map, deps.tileInfo, deps.terrFx, deps.transFx);
+    AiTurnDriver driver = makeDriver(s, deps);
 
     AiPlan plan;
     AiOrder noop;
@@ -376,8 +386,7 @@ TEST_CASE("plan-history threading: a side's second half sees its first half's pl
     s.setAiSide(1, true);  // both sides AI-controlled -- drive the whole battle through the driver
     s.enter(h.ctx);
     Deps deps(h.ctx.paths);
-    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng,
-                        s.model().set.map, deps.tileInfo, deps.terrFx, deps.transFx);
+    AiTurnDriver driver = makeDriver(s, deps);
 
     REQUIRE_FALSE(driver.previousPlanForTest(0).has_value());
     runFullHalfSimulatingHuman(driver, s, h.ctx);  // side 0's first half
@@ -413,8 +422,7 @@ TEST_CASE("pause-vs-drain regression tooth: a dispatched attack leaves its resul
     s.enter(h.ctx);
     dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
     Deps deps(h.ctx.paths);
-    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng,
-                        s.model().set.map, deps.tileInfo, deps.terrFx, deps.transFx);
+    AiTurnDriver driver = makeDriver(s, deps);
 
     // unit 0 (confed) and unit 2 (union) are hex-adjacent by construction
     // (makeCombatSet's own hexNeighbors-derived placement, weapon 501's
@@ -536,8 +544,7 @@ TEST_CASE("rejection follow-up: 0x72 adjacent-retry attacks a neighbor of an out
     s.enter(h.ctx);
     dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
     Deps deps(h.ctx.paths);
-    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng,
-                        s.model().set.map, deps.tileInfo, deps.terrFx, deps.transFx);
+    AiTurnDriver driver = makeDriver(s, deps);
 
     AiPlan plan;
     AiOrder atk;
@@ -574,8 +581,7 @@ TEST_CASE("rejection follow-up: an attack with no reachable target relocates or 
     s.enter(h.ctx);
     dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
     Deps deps(h.ctx.paths);
-    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng,
-                        s.model().set.map, deps.tileInfo, deps.terrFx, deps.transFx);
+    AiTurnDriver driver = makeDriver(s, deps);
 
     const int confedUnit = 1;  // the OTHER confed unit -- not adjacent to any enemy
     const int isolatedTarget = 19 * 100 + 19;  // far corner, no unit there at all
@@ -612,8 +618,7 @@ TEST_CASE("rejection follow-up: a Dig-In rejection is handled without corrupting
     s.enter(h.ctx);
     dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
     Deps deps(h.ctx.paths);
-    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng,
-                        s.model().set.map, deps.tileInfo, deps.terrFx, deps.transFx);
+    AiTurnDriver driver = makeDriver(s, deps);
 
     AiPlan plan;
     AiOrder digIn;
@@ -658,8 +663,7 @@ TEST_CASE("rejection follow-up: a limbered artillery unit's ranged attack order 
     s.enter(h.ctx);
     dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
     Deps deps(h.ctx.paths);
-    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng,
-                        s.model().set.map, deps.tileInfo, deps.terrFx, deps.transFx);
+    AiTurnDriver driver = makeDriver(s, deps);
 
     AiPlan plan;
     AiOrder atk;
@@ -757,8 +761,7 @@ TEST_CASE("rejection follow-up: an attack refused by the NEW Attack MP cost gate
     s.enter(h.ctx);
     dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
     Deps deps(h.ctx.paths);
-    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng,
-                        s.model().set.map, deps.tileInfo, deps.terrFx, deps.transFx);
+    AiTurnDriver driver = makeDriver(s, deps);
 
     AiPlan plan;
     AiOrder atk;
@@ -856,8 +859,7 @@ TEST_CASE("Wave 8 Task R: the AI driver's pre-filter skips a doomed reform-then-
     s.enter(h.ctx);
     dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
     Deps deps(h.ctx.paths);
-    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng,
-                        s.model().set.map, deps.tileInfo, deps.terrFx, deps.transFx);
+    AiTurnDriver driver = makeDriver(s, deps);
 
     AiPlan plan;
     AiOrder atk;
@@ -939,8 +941,7 @@ TEST_CASE("Wave 8 Task S: str-656 is NEVER shown -- not at battle start (vs-AI o
     BattleScreen s(makeCombatModel());
     s.enter(h2.ctx);
     Deps deps(h2.ctx.paths);
-    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng,
-                        s.model().set.map, deps.tileInfo, deps.terrFx, deps.transFx);
+    AiTurnDriver driver = makeDriver(s, deps);
 
     // planHalf()'s own dismissIncomingHandoverModal() drains the one modal
     // enter() left open before planning -- runFullHalfSimulatingHuman's own
@@ -971,8 +972,7 @@ TEST_CASE("Wave 8 Task S: the message-bar AI status hint shows str-664 'Opponent
     s.enter(h.ctx);
     dismissEnterModal(s, h.ctx);  // setPlanForTest below bypasses planHalf()'s own dismissal
     Deps deps(h.ctx.paths);
-    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, 48, deps.chanceRng,
-                        s.model().set.map, deps.tileInfo, deps.terrFx, deps.transFx);
+    AiTurnDriver driver = makeDriver(s, deps);
 
     CHECK(s.hud().messageText().empty());  // nothing set yet
 
@@ -1042,8 +1042,8 @@ TEST_CASE("corpus: an AI half runs on BULL1 for BOTH sides without throwing, sta
     const TerrFxTable terrFx = loadTerrFx(paths.spreadDir() / "TERRFX.TXT");
     const TransFxTable transFx = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
     StdRng chanceRng(99);
-    AiTurnDriver driver(s, s.model().set.roster, unitTypes, weapons, prefs, totalTurns, chanceRng,
-                        s.model().set.map, tileInfo, terrFx, transFx);
+    const AiMapContext mapCtx{&s.model().set.map, &tileInfo, &terrFx, &transFx};
+    AiTurnDriver driver(s, s.model().set.roster, unitTypes, weapons, prefs, totalTurns, chanceRng, mapCtx);
 
     // NOT combat_invariants.h's assertStateInvariants here: its own citation
     // flags it "not used across TurnController::endHalf, which may append
@@ -1149,8 +1149,7 @@ TEST_CASE("production wiring: AiTurnDriver threads a REAL AiMapContext into "
     // takes its deterministic "skip the roll" branch (Attack + last turn)
     // instead of the hardcoded 20%-chance one -- no RNG dependency for
     // whether decision-value 0xc is even reached.
-    AiTurnDriver driver(s, s.model().set.roster, deps.unitTypes, deps.weapons, deps.prefs, /*totalTurns=*/1,
-                        deps.chanceRng, s.model().set.map, deps.tileInfo, deps.terrFx, deps.transFx);
+    AiTurnDriver driver = makeDriver(s, deps, /*totalTurns=*/1);
 
     CHECK_NOTHROW(runFullHalfSimulatingHuman(driver, s, h.ctx));
 
