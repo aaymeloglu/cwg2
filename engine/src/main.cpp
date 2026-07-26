@@ -819,7 +819,19 @@ int main(int argc, char** argv) {
         //   - pause music: stop() before, resume the SAME track (restarted,
         //     not position-preserving -- MusicPlayer has no pause/seek API,
         //     and this is a cosmetic combat-clip interruption, not a
-        //     save/load boundary) after.
+        //     save/load boundary) after. Stage 8 W1-D fix: a battle in
+        //     progress is commonly running playList() (Historical/Alternate/
+        //     Random are all multi-tune), and playCombatClips (Task 9) fires
+        //     this same seam before EVERY combat-clip attack -- capturing
+        //     only playing() and resuming via play() would silently drop
+        //     out of playlist mode on the very first attack of the battle
+        //     (play()'s own contract clears playlist_), collapsing a
+        //     rotating scroll tune down to one looped file for the rest of
+        //     the half. Captures playlist() too and resumes via playList()
+        //     when it was non-empty, restarting the LIST from its own first
+        //     entry -- same "not position-preserving" cosmetic-interruption
+        //     tradeoff as the single-track case above, just applied to
+        //     whichever mode was actually running.
         //   - SFX quiet: no explicit stop-all call exists (SfxPlayer's own
         //     interface is play()/setEnabled(), no "stop every active
         //     voice"). playSmk blocks the WHOLE app loop for the clip's
@@ -866,8 +878,10 @@ int main(int argc, char** argv) {
             }
 
             std::string wasPlaying;
+            std::vector<std::string> wasPlaylist;
             if (ctx.music) {
                 wasPlaying = ctx.music->playing();
+                wasPlaylist = ctx.music->playlist();
                 if (!wasPlaying.empty()) ctx.music->stop();
             }
 
@@ -878,7 +892,10 @@ int main(int argc, char** argv) {
 
             cwg2::playSmk(resolved, ctx.renderer, pollSkip, /*nativeSize=*/true, scale);
 
-            if (!wasPlaying.empty() && ctx.music) ctx.music->play(wasPlaying);
+            if (ctx.music) {
+                if (!wasPlaylist.empty()) ctx.music->playList(wasPlaylist);
+                else if (!wasPlaying.empty()) ctx.music->play(wasPlaying);
+            }
         };
 
         // Load persisted options (missing/malformed -> captured defaults); the

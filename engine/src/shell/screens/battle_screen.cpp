@@ -810,6 +810,47 @@ std::string BattleScreen::endgameSmkName(int side, const BattleGrade& grade) {
     return win ? "winu.smk" : "loseu.smk";
 }
 
+std::vector<std::string> BattleScreen::battleMusicList(bool night, int playerSide, MusicMode music) {
+    // Hardcoded from SPREAD/MUSIC.TXT's own rows -- the same
+    // corpus-data-is-hardcodable precedent phaseMusic() (screen_manager.cpp)
+    // already follows, not a runtime parse. Filenames verbatim (uppercase,
+    // matching the actual case of every file under iso/CWG2DATA/MUSIC/).
+    // Silence.wav entries are ordinary list entries (real WAV files -- the
+    // pause between tunes IS a track), passed through unchanged to
+    // MusicPlayer::playList.
+    if (night) return {"NIGHT.WAV"};  // MUSIC.TXT row 37, id 14: 1 tune
+
+    switch (music) {
+        case MusicMode::Alternate:
+            // MUSIC.TXT row 40, id 17 (Alternate Scroll Tunes): 10 tunes.
+            return {"JOHNYALT.WAV", "SILENCE.WAV", "BATCYALT.WAV", "SILENCE.WAV",
+                    "TRAMPALT.WAV", "SILENCE.WAV", "BONIEALT.WAV", "SILENCE.WAV",
+                    "DIXIEALT.WAV", "SILENCE.WAV"};
+        case MusicMode::Random:
+            // MUSIC.TXT row 41, id 18 (Random Scroll Tunes): 22 tunes.
+            return {"BATLCRY.WAV",  "SILENCE.WAV", "BONN.WAV",     "SILENCE.WAV",
+                    "TRAMP.WAV",    "SILENCE.WAV", "JOHNYALT.WAV", "SILENCE.WAV",
+                    "BATCYALT.WAV", "SILENCE.WAV", "BATLHYMN.WAV", "SILENCE.WAV",
+                    "JOHNY.WAV",    "SILENCE.WAV", "DIXIE.WAV",    "SILENCE.WAV",
+                    "TRAMPALT.WAV", "SILENCE.WAV", "BONIEALT.WAV", "SILENCE.WAV",
+                    "DIXIEALT.WAV", "SILENCE.WAV"};
+        case MusicMode::None:
+        case MusicMode::Historical:
+        default:
+            // MUSIC.TXT rows 38/39, ids 15/16 (Union/Rebel Scroll Tunes): 6
+            // tunes each. playerSide==1 is Union (scf.md's own 0/1 =
+            // Confederate/Union mapping, scenario_select_screen.cpp's own
+            // citation) -- the SAME side test enter()'s pre-existing
+            // (unrevisited) playerSide-keyed pick already used.
+            if (playerSide == 1) {
+                return {"BATLHYMN.WAV", "SILENCE.WAV", "BATLCRY.WAV",
+                        "SILENCE.WAV",  "JOHNY.WAV",   "SILENCE.WAV"};
+            }
+            return {"DIXIE.WAV", "SILENCE.WAV", "BONN.WAV",
+                    "SILENCE.WAV", "TRAMP.WAV",  "SILENCE.WAV"};
+    }
+}
+
 ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {
     // Two-column (Attacker | Defender) modal, grounded on the owner's oracle
     // captures (oracle 33: two columns, right-aligned values). This is the
@@ -1125,18 +1166,20 @@ void BattleScreen::enter(AppContext& ctx) {
         // phaseMusic reads the same file the same way -- a compile-time-read,
         // hardcoded table with a citation, not a runtime parse). The battle
         // screen has no single "screen" row of its own; it has per-side/
-        // per-night SCROLL TUNE rows the original cycles randomly (14 =
-        // night, overrides both sides; 15 = Union; 16 = Rebel) -- this port
-        // plays each row's FIRST listed tune deterministically (Night.wav /
-        // Batlhymm.wav / Dixie.wav), matching the same "pick one, ear-check
-        // later" simplification screen_manager.cpp already applies to the
-        // menu/select tracks. GamePhase::Battle has no case in phaseMusic
-        // (screen_manager.cpp) precisely because this choice needs
-        // side/night, not just the phase. Placed here (only reached once
-        // every risky load above has succeeded) rather than at the top of
-        // enter(): starting the track before the try block would leave
-        // battle music playing over a screen that failed to load and shows
-        // only a notice -- "never half-enters" applies to audio too.
+        // per-night SCROLL TUNE rows the original ROUND-ROBINS through (14 =
+        // night, overrides both sides; 15 = Union; 16 = Rebel; 17/18 =
+        // Alternate/Random per the Options "Music" pref -- battleMusicList's
+        // own citation). Stage 8 W1-D: plays the FULL list via playList(),
+        // superseding the previous first-tune-only simplification
+        // ("pick one, ear-check later") this file used to share with
+        // screen_manager.cpp's menu/select tracks -- those single-tune ids
+        // are unaffected and still use play(). GamePhase::Battle has no case
+        // in phaseMusic (screen_manager.cpp) precisely because this choice
+        // needs side/night/music-pref, not just the phase. Placed here (only
+        // reached once every risky load above has succeeded) rather than at
+        // the top of enter(): starting the track before the try block would
+        // leave battle music playing over a screen that failed to load and
+        // shows only a notice -- "never half-enters" applies to audio too.
         // Deliberately playerSide, NOT currentSide (the proxy-sweep judgment
         // call this file's other currentSide fixes all flag -- see
         // centerCameraOnFirstPlayerUnit's own citation): this runs ONCE, in
@@ -1145,12 +1188,11 @@ void BattleScreen::enter(AppContext& ctx) {
         // currentSide would tie the cue to whoever opens rather than to the
         // human's own army, silently playing the wrong side's music. The tune
         // keys on the HUMAN's chosen army, an enter()-time-only concept
-        // playerSide still owns.
+        // playerSide still owns. Unrevisited by this task.
         if (ctx.music) {
-            const char* track = model_.night          ? "NIGHT.WAV"
-                                : model_.playerSide == 1 ? "BATLHYMN.WAV"
-                                                         : "DIXIE.WAV";
-            if (ctx.music->playing() != track) ctx.music->play(track);
+            const MusicMode music = ctx.prefs ? ctx.prefs->music : MusicMode::Historical;
+            const std::vector<std::string> list = battleMusicList(model_.night, model_.playerSide, music);
+            if (ctx.music->playlist() != list) ctx.music->playList(list);
         }
 
         assetsLoaded_ = true;

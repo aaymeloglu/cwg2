@@ -31,6 +31,7 @@
 #include "rules/turn.h"
 #include "shell/confirm_modal.h"
 #include "shell/notice.h"
+#include "shell/prefs.h"  // MusicMode -- battleMusicList's own arm selector
 #include "shell/resupply_modal.h"
 #include "shell/screen.h"
 #include "shell/screens/battle_hud.h"
@@ -154,6 +155,34 @@ public:
     // rather than inventing a draw-specific asset family the corpus doesn't
     // have.
     static std::string endgameSmkName(int side, const BattleGrade& grade);
+    // Stage 8 W1-D [RE MUSIC.TXT + av.md]: the FULL tune list `enter()`
+    // queues for the battle-turn scroll-tune slot -- `state_ChangePhase`
+    // (0043cce0) always plays id 14 (Night.wav, a length-1 list) on a night
+    // turn regardless of `music`, matching this port's own existing
+    // night-overrides-both-sides comment; otherwise `audio_PlayMusicId`
+    // (004aff50)'s own sentinel-0x13 remap picks among MUSIC.TXT's four
+    // scroll-tune ids by TWO independent axes this port had conflated into
+    // one until this task's own re-read of the decompile: the OUTER pick
+    // (which id-FAMILY) is `DAT_005f3e02`, the Options dialog's "Music"
+    // radio (No Music/Historical/Alternate/Random, ui.md's own citation) --
+    // already ported verbatim as `MusicMode` (prefs.h) -- NOT `g_GameType`;
+    // only WITHIN the Historical family does an inner pick (`g_GameType==3`
+    // ? `g_CurrentPlayer` : `g_CampaignSideFlag`) choose Union(15) vs
+    // Rebel(16) by whichever side is CURRENTLY at turn -- both of which
+    // just mean "the active side," so this port's existing, deliberate
+    // playerSide-keyed choice (enter()'s own "Deliberately playerSide, NOT
+    // currentSide" citation, unrevisited by this task) stands in for it
+    // unchanged. `MusicMode::Alternate`/`::Random` therefore need no
+    // vsAI/hotseat/game-type distinction at all -- they're reachable today
+    // via the Options screen alone, so no "unreachable in port" fallback
+    // was needed for Task W1-D's 17/18 arm. `MusicMode::None` (the
+    // original's own value 0) is folded into the Historical arm here,
+    // preserving this function's pre-existing behavior of always choosing
+    // the historical side tune regardless of `music`, rather than
+    // introducing a new "mute battle music" feature this task doesn't
+    // cover -- phaseMusic() (screen_manager.cpp) has that identical,
+    // already-existing gap for the menu/select tracks.
+    static std::vector<std::string> battleMusicList(bool night, int playerSide, MusicMode music);
     // Stage 6 Task 10 Commit D: turns one resolved attack (issued via
     // input_.handleMapLeftClick's own attack-gesture branch) into the modal
     // sequence gameplay.md §2 pins: a rejection modal (out-of-range/illegal,

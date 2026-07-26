@@ -24,6 +24,7 @@
 #include "rules/battle_state.h"
 #include "rules/combat.h"
 #include "shell/combat_log.h"
+#include "shell/music_player.h"
 #include "shell/prefs.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/command_tent_screen.h"
@@ -1977,6 +1978,73 @@ TEST_CASE("Stage 7 Task 10 [RE]: endgameSmkName maps side x outcome to video_Pla
     CHECK(BattleScreen::endgameSmkName(1, win) == "winu.smk");
     CHECK(BattleScreen::endgameSmkName(1, draw) == "loseu.smk");
     CHECK(BattleScreen::endgameSmkName(1, lose) == "loseu.smk");
+}
+
+TEST_CASE("Stage 8 W1-D [RE MUSIC.TXT + av.md]: battleMusicList queues the FULL tune list for "
+         "each arm audio_PlayMusicId's (004aff50) sentinel-0x13 remap would choose") {
+    // Night overrides both sides and every music-mode pref (state_ChangePhase
+    // always dispatches id 14 for a night turn, bypassing the remap entirely).
+    CHECK(BattleScreen::battleMusicList(/*night=*/true, /*playerSide=*/0, MusicMode::Historical) ==
+          std::vector<std::string>{"NIGHT.WAV"});
+    CHECK(BattleScreen::battleMusicList(/*night=*/true, /*playerSide=*/1, MusicMode::Random) ==
+          std::vector<std::string>{"NIGHT.WAV"});
+
+    // Historical (id 15/16): playerSide-keyed Union/Rebel scroll, ALL 6 tunes
+    // each -- not just the first, superseding the old first-tune-only pick.
+    CHECK(BattleScreen::battleMusicList(false, /*playerSide=*/1, MusicMode::Historical) ==
+          std::vector<std::string>{"BATLHYMN.WAV", "SILENCE.WAV", "BATLCRY.WAV", "SILENCE.WAV",
+                                    "JOHNY.WAV", "SILENCE.WAV"});
+    CHECK(BattleScreen::battleMusicList(false, /*playerSide=*/0, MusicMode::Historical) ==
+          std::vector<std::string>{"DIXIE.WAV", "SILENCE.WAV", "BONN.WAV", "SILENCE.WAV",
+                                    "TRAMP.WAV", "SILENCE.WAV"});
+
+    // Alternate (id 17) and Random (id 18) key on the Options "Music" pref
+    // alone (MusicMode, already ported from DAT_005f3e02) -- NOT on side or
+    // game type, so both arms are reachable regardless of playerSide.
+    CHECK(BattleScreen::battleMusicList(false, 0, MusicMode::Alternate) ==
+          std::vector<std::string>{"JOHNYALT.WAV", "SILENCE.WAV", "BATCYALT.WAV", "SILENCE.WAV",
+                                    "TRAMPALT.WAV", "SILENCE.WAV", "BONIEALT.WAV", "SILENCE.WAV",
+                                    "DIXIEALT.WAV", "SILENCE.WAV"});
+    CHECK(BattleScreen::battleMusicList(false, 1, MusicMode::Random) ==
+          std::vector<std::string>{"BATLCRY.WAV", "SILENCE.WAV", "BONN.WAV", "SILENCE.WAV",
+                                    "TRAMP.WAV", "SILENCE.WAV", "JOHNYALT.WAV", "SILENCE.WAV",
+                                    "BATCYALT.WAV", "SILENCE.WAV", "BATLHYMN.WAV", "SILENCE.WAV",
+                                    "JOHNY.WAV", "SILENCE.WAV", "DIXIE.WAV", "SILENCE.WAV",
+                                    "TRAMPALT.WAV", "SILENCE.WAV", "BONIEALT.WAV", "SILENCE.WAV",
+                                    "DIXIEALT.WAV", "SILENCE.WAV"});
+
+    // MusicMode::None folds into Historical here (this function's own
+    // pre-existing behavior, unchanged by this task -- see its header
+    // citation on why "mute battle music" is a separate, out-of-scope gap).
+    CHECK(BattleScreen::battleMusicList(false, 1, MusicMode::None) ==
+          BattleScreen::battleMusicList(false, 1, MusicMode::Historical));
+}
+
+TEST_CASE("Stage 8 W1-D: enter() actually calls ctx.music->playList(), not just play()") {
+    // Most enter() tests leave ctx.music null (battle_screen.cpp only calls
+    // it once every risky load succeeds, and this screen's own missing-PICS
+    // test above notes that a real MusicPlayer can't distinguish "never
+    // called" from "called but no SDL device" via playing() alone once a
+    // file EXISTS and only the device open fails). This test sidesteps that:
+    // it points MusicPlayer at a directory with NO music files at all, so
+    // every playList() entry fails at file load -- guaranteed, deterministic,
+    // and reached before any audio device (no SDL_INIT_AUDIO dependency).
+    // That failure IS distinguishing here: if enter() never touched
+    // ctx.music, it stays enabled(); if enter() called playList() (even with
+    // a list that's entirely unplayable in this fixture), every entry
+    // exhausts and it self-disables -- proof the call site fired.
+    Harness h;
+    Prefs prefs;
+    prefs.music = MusicMode::Historical;
+    h.ctx.prefs = &prefs;
+    MusicPlayer music(h.dir.path() / "no-such-music-subdir");
+    h.ctx.music = &music;
+
+    BattleScreen s(makeTestModel(/*side=*/1, /*night=*/false));
+    REQUIRE(music.enabled());
+    s.enter(h.ctx);
+    CHECK_FALSE(music.enabled());
+    CHECK(music.playlist().empty());  // self-disable clears it, same as play()'s own contract
 }
 
 TEST_CASE("Stage 7 Task 10 [RE]: the endgame result movie plays via ctx.playClip BEFORE the report "

@@ -24,18 +24,13 @@ std::size_t MusicPlayer::chunkSpan(std::size_t total, std::size_t cursor,
     return std::min(maxChunk, total - cursor);
 }
 
-void MusicPlayer::play(const std::string& wavName) {
-    if (!enabled_) return;
-    if (out_ && wavName == playing_) return;  // already playing it
-
+MusicPlayer::LoadResult MusicPlayer::loadAndOpen(const std::string& wavName) {
     WavSound sound;
     try {
         sound = loadWav(dir_ / wavName);
     } catch (const std::exception& e) {
-        std::fprintf(stderr, "music: cannot load %s: %s — music disabled\n",
-                     wavName.c_str(), e.what());
-        setEnabled(false);
-        return;
+        std::fprintf(stderr, "music: cannot load %s: %s\n", wavName.c_str(), e.what());
+        return LoadResult::kFileError;
     }
 
     std::unique_ptr<sdl::AudioOutput> out;
@@ -43,11 +38,9 @@ void MusicPlayer::play(const std::string& wavName) {
         out = std::make_unique<sdl::AudioOutput>(sound.sampleRate, sound.channels,
                                                  sound.bitsPerSample);
     } catch (const std::exception& e) {
-        std::fprintf(stderr, "music: cannot open audio device for %s: %s — "
-                             "music disabled\n",
+        std::fprintf(stderr, "music: cannot open audio device for %s: %s\n",
                      wavName.c_str(), e.what());
-        setEnabled(false);
-        return;
+        return LoadResult::kDeviceError;
     }
 
     sound_ = std::move(sound);
@@ -55,13 +48,74 @@ void MusicPlayer::play(const std::string& wavName) {
     playing_ = wavName;
     cursorBytes_ = 0;
     out_->pause(false);
+    return LoadResult::kOk;
+}
+
+void MusicPlayer::play(const std::string& wavName) {
+    if (!enabled_) return;
+    // "Already playing it" only applies when NOT mid-playlist -- switching
+    // from playlist mode to single-track play() of a name that happens to
+    // match the currently-loaded entry is still a real mode change.
+    if (out_ && playlist_.empty() && wavName == playing_) return;
+    playlist_.clear();
+    playlistIndex_ = 0;
+
+    if (loadAndOpen(wavName) != LoadResult::kOk) {
+        std::fprintf(stderr, "music: disabling after failure to play %s\n", wavName.c_str());
+        setEnabled(false);
+        return;
+    }
     pump();  // prime the queue so playback starts without a gap
+}
+
+std::optional<std::size_t> MusicPlayer::nextPlaylistIndex(
+    const std::vector<std::string>& list, std::optional<std::size_t> currentIndex,
+    const std::function<LoadResult(const std::string&)>& tryLoad) {
+    if (list.empty()) return std::nullopt;
+    std::size_t idx = currentIndex ? (*currentIndex + 1) % list.size() : 0;
+    for (std::size_t tries = 0; tries < list.size(); ++tries) {
+        const LoadResult r = tryLoad(list[idx]);
+        if (r == LoadResult::kOk) return idx;
+        if (r == LoadResult::kDeviceError) return std::nullopt;
+        idx = (idx + 1) % list.size();  // kFileError: skip to the next entry
+    }
+    return std::nullopt;  // every entry failed to load
+}
+
+void MusicPlayer::advancePlaylist() {
+    const auto next = nextPlaylistIndex(playlist_, playlistIndex_,
+                                        [this](const std::string& name) { return loadAndOpen(name); });
+    if (!next) {
+        std::fprintf(stderr, "music: disabling -- playlist exhausted or device failed mid-list\n");
+        setEnabled(false);
+        return;
+    }
+    playlistIndex_ = *next;
+}
+
+void MusicPlayer::playList(const std::vector<std::string>& tracks) {
+    if (!enabled_) return;
+    if (tracks.empty()) return;  // nothing to play; defensive no-op
+    if (!playlist_.empty() && tracks == playlist_) return;  // already running this list
+
+    playlist_ = tracks;
+    const auto first = nextPlaylistIndex(playlist_, std::nullopt,
+                                         [this](const std::string& name) { return loadAndOpen(name); });
+    if (!first) {
+        std::fprintf(stderr, "music: disabling -- no entry in the playlist could be played\n");
+        setEnabled(false);
+        return;
+    }
+    playlistIndex_ = *first;
+    if (out_) pump();  // prime the queue, same as play()
 }
 
 void MusicPlayer::stop() {
     out_.reset();
     playing_.clear();
     cursorBytes_ = 0;
+    playlist_.clear();
+    playlistIndex_ = 0;
 }
 
 void MusicPlayer::setEnabled(bool on) {
@@ -72,18 +126,33 @@ void MusicPlayer::setEnabled(bool on) {
 void MusicPlayer::pump() {
     if (!enabled_ || !out_ || sound_.samples.empty()) return;
 
-    const std::size_t total = sound_.samples.size();
-    const std::size_t frame =
-        std::max<std::size_t>(1, static_cast<std::size_t>(sound_.channels) *
-                                     (sound_.bitsPerSample / 8));
-    const std::size_t target = bytesPerSecond(sound_);  // keep ~1s queued
-    // ~250ms refills, rounded down to a whole sample frame so a queue never
-    // splits a sample (which would click at the loop wrap).
-    std::size_t chunk = (target / 4 / frame) * frame;
-    if (chunk == 0) chunk = frame;
+    // Recomputes total/frame/chunk every iteration rather than once up
+    // front: a playlist advance (below) swaps sound_ out from under this
+    // loop mid-call, and a single pump() (target ~1s queued) can walk
+    // through several short entries -- e.g. MUSIC.TXT's own Silence.wav
+    // pauses -- in one call.
+    for (;;) {
+        const std::size_t target = bytesPerSecond(sound_);  // keep ~1s queued
+        if (out_->queuedBytes() >= target) return;
 
-    while (out_->queuedBytes() < target) {
-        if (cursorBytes_ >= total) cursorBytes_ = 0;  // loop back to the start
+        const std::size_t total = sound_.samples.size();
+        if (cursorBytes_ >= total) {
+            if (!playlist_.empty()) {
+                advancePlaylist();
+                if (!enabled_ || !out_ || sound_.samples.empty()) return;
+                continue;  // sound_/total/out_ all changed; re-check from the top
+            }
+            cursorBytes_ = 0;  // single-track: loop back to the start
+        }
+
+        const std::size_t frame =
+            std::max<std::size_t>(1, static_cast<std::size_t>(sound_.channels) *
+                                         (sound_.bitsPerSample / 8));
+        // ~250ms refills, rounded down to a whole sample frame so a queue
+        // never splits a sample (which would click at the loop/track wrap).
+        std::size_t chunk = (target / 4 / frame) * frame;
+        if (chunk == 0) chunk = frame;
+
         const std::size_t span = chunkSpan(total, cursorBytes_, chunk);
         out_->queue(sound_.samples.data() + cursorBytes_, span);
         cursorBytes_ += span;
