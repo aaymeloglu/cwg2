@@ -39,8 +39,20 @@ namespace cwg2 {
 // aiprefs chance gates, the corrected Rest-gate polarity, the 13-arm
 // emission table's action/target mapping) is faithful; the UNOPENED SCALAR
 // INPUTS to a handful of gates (viability, HQ lookup, defensive-score
-// escalation, two scorer functions) are replaced with the smallest
-// defensible substitute ai.md's own text suggests, each cited individually.
+// escalation) are replaced with the smallest defensible substitute ai.md's
+// own text suggests, each cited individually. UPDATED (Wave 8 Task H): the
+// four hex/target SCORER functions (FUN_004369e0/FUN_00436e90/FUN_00436c90/
+// FUN_00436910) that were unopened when this note was first written are now
+// PORTED, faithfully, for decision-values 6/8/10/0xb-else/0xc -- see
+// `scoreFriendlyHex`/`scoreEngineerHex`/`scoreAttackTargetHex` below. What
+// stays approximated in that specific slice is narrower now: not the
+// scorers' own arithmetic (real), but the three Assign*/combine-and-pick
+// WRAPPER functions around them, which ai.md's own "REFUTED" section
+// confirms were never traced at all (a DIFFERENT, still-genuinely-unopened
+// wall) -- each combinator below cites that distinction individually.
+// `bestAdjacentAttackHex` (decision-value 9, outside this task's scope)
+// still uses its own older nearest-enemy-distance placeholder; its own
+// citation flags this as a residual fidelity gap, not a fresh guess.
 // ==============================================================================
 
 // g_AiGroupTable posture codes (+0x20, ai.md's fully-enumerated predicate
@@ -243,16 +255,29 @@ bool shouldDigInInstead(const BattleState& state, int unitIdx);
 // best-scoring PASSABLE one not already in direct-attack range, starting
 // from the unit's own current-hex score as baseline; the unit's own hex if
 // no neighbor beats that baseline (never returns an unreachable/blocked
-// hex). // APPROXIMATION (owner-ruled, ai.md's own scorer FUN_004369e0 is
-// UNOPENED): this port's own scorer is "distance to the nearest enemy unit,
-// lower is better" (closing the gap toward a fight) -- a defensible stand-in
-// matching the function's own documented ROLE ("picks a target hex" for an
-// attack-postured unit that isn't yet in range), not a guess at
-// FUN_004369e0's actual arithmetic. "Passable"/"not already in range" are
-// approximated as "on-board and not currently occupied by a friendly unit at
-// the 2-stacking cap" -- movement legality/terrain cost isn't threaded
-// through this pure helper (no SpreadTable/ScenarioMap dependency, matching
-// this file's own gamedata-only-via-Roster/weapons footprint).
+// hex). // APPROXIMATION (owner-ruled, decision-value 9 -- OUT of Wave 8
+// Task H's own scope, unlike 6/8/10/0xb-else/0xc): this port's own scorer
+// is "distance to the nearest enemy unit, lower is better" (closing the gap
+// toward a fight) -- a defensible stand-in matching the function's own
+// documented ROLE ("picks a target hex" for an attack-postured unit that
+// isn't yet in range), not a guess at FUN_004369e0's actual arithmetic.
+// SUPERSEDED CLAIM, corrected: an earlier pass of this citation called
+// FUN_004369e0 itself "UNOPENED" -- it no longer is (Wave 8 Task H opened
+// it as `scoreFriendlyHex`, below) -- but THIS helper was deliberately left
+// on its own older placeholder rather than switched to the real scorer,
+// since decision-value 9 wasn't in that task's own named scope; a future
+// pass reusing `scoreFriendlyHex` here instead would be a legitimate
+// fidelity upgrade, not a correction of a wrong claim. "Passable"/"not
+// already in range" are approximated as "on-board and not currently
+// occupied by a friendly unit at the 2-stacking cap" -- movement legality/
+// terrain cost isn't threaded through THIS pure helper specifically (no
+// SpreadTable/ScenarioMap dependency here) -- NOT a claim about the file as
+// a whole any more: `scoreFriendlyHex`/`scoreEngineerHex`/
+// `scoreAttackTargetHex` below (Wave 8 Task H) DO take `AiMapContext`, so
+// "this file is gamedata-only, no ScenarioMap" is no longer true file-wide,
+// only of the three PRE-EXISTING approximations that predate that task
+// (this one, `computeObjectiveHex`, `repositionTargetForClass` -- each
+// still cited individually where it applies).
 int bestAdjacentAttackHex(const BattleState& state, int unitIdx, const SpreadTable& weapons);
 
 // ai_DrlRepositionTargetForClass (decision-value 0xb's own direct-branch

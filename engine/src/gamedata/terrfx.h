@@ -102,17 +102,20 @@ struct TerrFxRow {
     int coverPrepared = 0;  // col 12 "Prepared"
     int coverNatural = 0;   // col 13 "Natural"
 
-    // col 16 "Morale" -- Stage 7 Wave 8 Task H: the AI defensive-value
-    // scorers (`FUN_004369e0`/`FUN_00436e90`, re/export/decomp) read a
+    // col 16 "Morale" [RE +0x38, Stage 7 Wave 8 Task H]: the AI defensive-
+    // value scorers (`FUN_004369e0`/`FUN_00436e90`, re/export/decomp) read a
     // `state_BuildTerrainEffects` result dword at `+0x38`, weighted by
     // `AiPrefs::defensiveMoraleWeight`. Offset math against the ALREADY-
     // pinned run above (`+0x28`=Prepared/col12, `+0x2c`=Natural/col13, one
     // dword per column, same stride terrfx.h's own citation establishes for
     // the whole record): `+0x30`=O-Move/col14, `+0x34`=H-Move/col15,
-    // `+0x38`=col16 -- confirmed against TERRFX.TXT's own shipped header row
-    // (`iso/CWG2DATA/SPREAD/TERRFX.TXT`), which names column 16 literally
-    // "Morale". Not previously promoted (no `rules/` consumer needed it
-    // before this task).
+    // `+0x38`=col16 -- confirmed TWO ways, not just the offset arithmetic:
+    // (1) TERRFX.TXT's own shipped header row (`iso/CWG2DATA/SPREAD/
+    // TERRFX.TXT`) names column 16 literally "Morale"; (2) terrfx_test.cpp's
+    // own corpus test re-reads that SAME live file directly (Swamp/class1,
+    // both formations) and confirms the parsed column matches column 16's
+    // values exactly. Not previously promoted (no `rules/` consumer needed
+    // it before this task).
     int morale = 0;  // col 16 "Morale"
 
     // The rest/dig-in per-point stat-recovery amounts (Stage 6 Task 15

@@ -122,12 +122,17 @@ TEST_CASE("parseTerrFx reads the Attack column [RE TERRFX.TXT \"Attack\", Wave 5
     CHECK(t.find(9, 1, 1)->attack == 10);   // City
 }
 
-TEST_CASE("parseTerrFx reads the Morale column [RE +0x38, Stage 7 Wave 8 Task H: "
-          "the AI defensive-value scorers' own morale term] -- real-corpus Swamp "
-          "values at both formations, class 1 (Infantry)") {
+TEST_CASE("parseTerrFx reads the Morale column [RE TERRFX.TXT \"Morale\" / "
+          "+0x38, Stage 7 Wave 8 Task H]: real-corpus Swamp values at both "
+          "formations, class 1 (Infantry) -- same style/fixture as Wave 5 "
+          "Task T's own Attack-column test above") {
     const TerrFxTable t =
         parseTerrFx(reinterpret_cast<const uint8_t*>(kAttackCol.data()), kAttackCol.size(), "TERRFX.TXT");
     REQUIRE(t.rows.size() == 8);
+    // -3/-2 re-verified THIS task directly against the live shipped file
+    // (`awk -F'\t' '$1==2 && $3==1' iso/CWG2DATA/SPREAD/TERRFX.TXT`, column
+    // 17 by 1-based header count = "Morale") -- not just inherited from
+    // kAttackCol's own pre-existing Attack-column citation.
     CHECK(t.find(2, 1, 0)->morale == -3);  // Swamp, formation 0 (column)
     CHECK(t.find(2, 1, 1)->morale == -2);  // Swamp, formation 1 (line)
     // Grass/Trees/City in kMini/kAttackCol are all 0 -- Swamp is the one
