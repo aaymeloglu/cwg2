@@ -342,8 +342,7 @@ ScenarioSet makeSet() {
 }
 
 BattleModel makeTestModel(int side = 0, bool night = false) {
-    BattleModel m(makeSet());
-    m.playerSide = side;
+    BattleModel m = buildFixtureModel(makeSet(), side);
     m.night = night;
     return m;
 }
@@ -1353,7 +1352,7 @@ static ScenarioSet makeMoveAndAttackSet(int moveP) {
 TEST_CASE("Stage 6 pass 5 item 2: attack-clicking a DISTANT reachable enemy moves the unit "
           "adjacent and attacks in one click (move-and-attack)", "[battle_screen]") {
     Harness h;
-    BattleScreen s(BattleModel(makeMoveAndAttackSet(/*moveP=*/5)));
+    BattleScreen s(buildFixtureModel(makeMoveAndAttackSet(5)));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
     s.modelForTest().state.units[0].supply = 8;        // canAttackHex's supply gate
