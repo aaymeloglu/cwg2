@@ -454,6 +454,54 @@ CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double sev
                                      int arrivalHexOrSentinel, bool rearAttack, const SpreadTable& unitTypes,
                                      Rng& rng);
 
+// combat_DrlAccumulateComboMoraleAndVp (`00462190`, combat.md's own full
+// unpack section, Stage 8 W1-B): the aggregate feeding the attack-result
+// modal's "Morale/VPs" row (`FUN_00429a10` reads `g_AttackerGlobalMoraleChange`/
+// `g_DefenderGlobalMoraleChange` directly, no arithmetic -- the modal shows
+// this RAW signed pair). The original sums TWO sub-terms per side -- an
+// outcome-class-weighted CURRENT-STRENGTH term, and a casualty-fraction
+// "ratio-sum" term -- but the ratio-sum term's own per-unit base-value
+// arrays (`DAT_00519e50`/`58`) are zeroed at setup and written by nothing
+// else anywhere in the decompiled corpus, so that half is CONFIRMED DEAD on
+// the live path (combat.md's own citation, raw-PE + full-corpus grep). This
+// only ports the LIVE half: each side's outcome-class -- the SAME
+// `CombatOutcomeKind` this port already resolves per attack
+// (kNone/kRetreat/kRout/kSurrenderDestroy map onto the original's roster
+// `+0xac` 0/1/2/5 tri-state-plus-escalation exactly, one-to-one) -- weights
+// that side's current strength (`men`). Two raw-PE-verified weight tables
+// exist, `low` {kRetreat:0.1, kRout:0.15, kSurrenderDestroy:0.2} and `high`
+// {kRetreat:0.2, kRout:0.3, kSurrenderDestroy:0.4} (exactly 2x `low` per
+// class) -- but which table applies to which SIDE'S data depends on which
+// global is being written, not on attacker-vs-defender fixedly: each write
+// target applies `low` to THAT side's own data (subtracted) and `high` to
+// the OTHER side's own data (added). So `attackerDelta = round(defenderMen
+// * high(defenderOutcome)) - round(attackerMen * low(attackerOutcome))`,
+// and `defenderDelta = round(attackerMen * high(attackerOutcome)) -
+// round(defenderMen * low(defenderOutcome))` -- NOT `-attackerDelta` (an
+// earlier pass here claimed a "perfect zero-sum transfer"; that reading
+// only checked the first half's raw bytes and assumed the second half
+// mirrored it with the SAME table-per-data-source pairing -- it doesn't. A
+// full raw-disasm cross-check of the second half caught the mistake before
+// any code shipped: the table pairing is per WRITE TARGET, and both deltas
+// can land positive simultaneously -- matching the oracle screenshot's own
+// Attacker +22 / Defender +24, which a strict negation could never
+// produce). `men` is read at whatever moment the caller passes in;
+// `resolveAttack` reads it at the SAME "after everything this attack does"
+// moment `attackerFirePowerDelta`/`defenderFirePowerDelta` already use --
+// for a side whose outcome is kSurrenderDestroy, `men` is already 0 by then
+// (`resolveRetreatOrDestroy`'s own zero-out), so a destroyed unit
+// contributes 0 to the OPPOSITE side's term. The original's own exact
+// per-call-site timing (whether its roster `+0xbc` read happens before or
+// after that same zero-out varies by wrapper and is not fully pinned this
+// pass) makes this a disclosed, bounded APPROXIMATION, not a fabrication --
+// see combat.md's own citation.
+struct MoraleDelta {
+    int attackerDelta = 0;
+    int defenderDelta = 0;
+};
+MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome, int defenderMen,
+                            CombatOutcomeKind defenderOutcome);
+
 // combat_DrlLeaderHealthBandCheck's own three health bands (combat.md's
 // "Leader replacement" section -- Task 9b's follow-up pass confirms the
 // LIVE engine shares them): <=0 (dead) or 1-40 (badly wounded) force a
@@ -899,23 +947,25 @@ struct AttackResult {
     // guess the unopened cases 1/2/3. Always 1 when the attack resolves
     // (`ok==true`), 0 otherwise.
     int supplyCost = 0;
-    // "Morale/VPs" row -- CORRECTED again (Task 10 polish round; the
-    // previous Commit-D-review correction here had the CR number AND the
-    // address backwards, caught by reading `combat_DrlDoCombatRule`'s own
-    // decompiled switch body directly). The VP-coupled write really is CR
-    // `0x1a` (`CR_ATTACKER_UPDATE_GLOBAL_MORALE`, `FUN_0046a660`,
-    // `g_AttackerGlobalMoraleChange` + the two VP-scaled globals) -- but
-    // `0x1a` is NOT among the six CR rules the live wrappers actually
-    // dispatch (`{1,2,3,0x18,0x1c,0x1d}`, combat.md's "Task 10 dig"
-    // section). The rule that IS dispatched, `0x1c`, is
-    // `CR_ATTACKER_UPDATE_UNIT_MORALE` -- a DIFFERENT function
-    // (`FUN_00467860`) writing only a per-unit morale scalar, no VP
-    // relationship at all. Net: no live VP-accumulator write path has
-    // actually been found reachable from a real attack -- see combat.md's
-    // "Task 15 fidelity backlog" item 5 for the full citation and the
-    // (separate, newly surfaced) per-unit-morale gap this correction
-    // exposed. Always 0 -- a genuine, bounded "not found" placeholder.
-    int moraleVpDelta = 0;
+    // "Morale/VPs" row -- SUPERSEDED (Stage 8 W1-B, 2026-07-26): the prior
+    // note here ("no live VP-accumulator write path has actually been found
+    // reachable from a real attack") was correct about the function it was
+    // looking at (CR `0x1a`'s own `FUN_0046a660`, confirmed dead) but
+    // incomplete -- a DIFFERENT function, `combat_DrlAccumulateComboMoraleAndVp`
+    // (`FUN_00462190`), is called UNCONDITIONALLY by all four `do_the_combat`
+    // wrappers (no CR-dispatch gate at all) and IS the modal's real source
+    // (`FUN_00429a10` reads `g_AttackerGlobalMoraleChange`/
+    // `g_DefenderGlobalMoraleChange` directly). See `comboMoraleAndVp`'s own
+    // citation, above, for the full term table and the DIVERGENCE CHECK
+    // against the port's existing VP accounting (verdict: not a
+    // double-count; the VP-side writes are left as a separate, still-unported
+    // follow-up since the modal row itself never reads them). Split into
+    // per-side fields (mirrors `attackerFirePowerDelta`/`defenderFirePowerDelta`)
+    // now that the source is known to be per-side, not one shared scalar --
+    // NOT a zero-sum pair (`comboMoraleAndVp`'s own citation has the
+    // corrected cross-term derivation); both can land positive at once.
+    int attackerMoraleChange = 0;
+    int defenderMoraleChange = 0;
 };
 // `choice` (Wave 5 Task M): the combat-choice modal's answer, when
 // stackChoiceRequired flagged one is needed -- kNone otherwise (every

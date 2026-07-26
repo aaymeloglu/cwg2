@@ -800,10 +800,14 @@ ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {
     //    HYPOTHESIS -- small signed values, not the old saturated raw total).
     //  * Casualties -- men lost per side (attacker = return-fire casualties,
     //    defender = forward-round casualties). Unsigned counts.
-    //  * Morale/VPs -- AttackResult::moraleVpDelta, always 0 for now: per-unit
-    //    morale (CR 0x1c) is UNPORTED (combat.md backlog item 5), NOT a claim
-    //    real attacks have no morale/VP effect. Shown for both sides (the
-    //    single scalar can't split per-side until that gap closes).
+    //  * Morale/VPs -- AttackResult::attackerMoraleChange/defenderMoraleChange
+    //    (Stage 8 W1-B, supersedes the old "single scalar can't split
+    //    per-side" note -- that investigation found the real source,
+    //    combat_DrlAccumulateComboMoraleAndVp (00462190), IS per-side; see
+    //    combat.h's own comboMoraleAndVp citation for the full RE trail).
+    //    The modal reads these raw, matching the original's own
+    //    no-arithmetic direct read of g_AttackerGlobalMoraleChange/
+    //    g_DefenderGlobalMoraleChange.
     //  * Supply     -- attacker's flat per-attack ammo cost; the defender's own
     //    supply delta is not modeled (combat.md backlog: UpdateSupplyPools'
     //    param_6 internals unopened), shown 0.
@@ -851,7 +855,7 @@ ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {
                       {signedStr(result.attackerFirePowerDelta), signedStr(result.defenderFirePowerDelta)}});
     t.rows.push_back({"Casualties",
                       {std::to_string(result.attackerCasualties), std::to_string(result.defenderCasualties)}});
-    t.rows.push_back({"Morale/VPs", {signedStr(result.moraleVpDelta), signedStr(result.moraleVpDelta)}});
+    t.rows.push_back({"Morale/VPs", {signedStr(result.attackerMoraleChange), signedStr(result.defenderMoraleChange)}});
     t.rows.push_back({"Supply", {signedStr(-result.supplyCost), signedStr(0)}});
     if (result.leadersReplaced > 0)
         t.footnotes.push_back({"Leaders Killed",

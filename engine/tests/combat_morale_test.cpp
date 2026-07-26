@@ -8,6 +8,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 
 #include "combat_test_util.h"
 #include "rules/battle_state.h"
@@ -1261,4 +1263,161 @@ TEST_CASE("sumTroopsInHex: sums organizationStrength across every occupant of a 
                                                                    st.units[2].men));
     // An empty hex sums to 0, not an invented floor.
     CHECK(sumTroopsInHex(st, 999) == 0);
+}
+
+// ---------------------------------------------------------------------------
+// Stage 8 W1-B: comboMoraleAndVp (combat_DrlAccumulateComboMoraleAndVp,
+// `00462190`, combat.md's own full unpack section) -- the live source behind
+// the attack-result modal's "Morale/VPs" row. Term math first (pure function,
+// literal weights independently re-derived here, NOT by calling the
+// production weight table back), then one resolveAttack-level wiring test.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("comboMoraleAndVp: cross-term math -- attackerDelta = round(defenderMen*high(defenderOutcome)) "
+          "- round(attackerMen*low(attackerOutcome)), NOT a zero-sum pair with defenderDelta "
+          "[RE 00462190 -- low {kRetreat:0.1,kRout:0.15,kSurrenderDestroy:0.2} (004ea1c8/d0/d8), "
+          "high {kRetreat:0.2,kRout:0.3,kSurrenderDestroy:0.4} (004ea1d8/e0/e8), raw-PE-verified; "
+          "an EARLIER pass here had the low/high table assignment backwards (claimed a strict "
+          "zero-sum), caught by a full raw-disasm cross-check of the second half of the function]") {
+    // attackerDelta = round(200 * high(kSurrenderDestroy)=0.4) - round(100 * low(kRout)=0.15)
+    //               = round(80) - round(15) = 80 - 15 = 65
+    // defenderDelta = round(100 * high(kRout)=0.3) - round(200 * low(kSurrenderDestroy)=0.2)
+    //               = round(30) - round(40) = 30 - 40 = -10
+    // Mutation guard: a (wrong) strict-negation implementation would print
+    // defenderDelta == -65 here instead of the correct -10.
+    const MoraleDelta d = comboMoraleAndVp(/*attackerMen=*/100, CombatOutcomeKind::kRout,
+                                          /*defenderMen=*/200, CombatOutcomeKind::kSurrenderDestroy);
+    CHECK(d.attackerDelta == 65);
+    CHECK(d.defenderDelta == -10);
+}
+
+TEST_CASE("comboMoraleAndVp: kNone contributes ZERO weight (both low and high) regardless of "
+          "strength -- a steady unit doesn't feed the term [RE 00462190's own class-compare skips "
+          "class 0/3]") {
+    // attackerDelta = round(defenderMen=10 * high(kRetreat)=0.2) - round(attackerMen=500 * low(kNone)=0)
+    //               = 2 - 0 = 2
+    // defenderDelta = round(attackerMen=500 * high(kNone)=0) - round(defenderMen=10 * low(kRetreat)=0.1)
+    //               = 0 - 1 = -1
+    // Mutation guard: if kNone fell through to a nonzero default weight
+    // (e.g. reusing kRetreat's own 0.1/0.2), attackerDelta would read
+    // 2-round(500*0.1)=2-50=-48 instead of the expected +2, and defenderDelta
+    // would read round(500*0.2)-1=99 instead of -1.
+    const MoraleDelta d = comboMoraleAndVp(/*attackerMen=*/500, CombatOutcomeKind::kNone,
+                                          /*defenderMen=*/10, CombatOutcomeKind::kRetreat);
+    CHECK(d.attackerDelta == 2);
+    CHECK(d.defenderDelta == -1);
+}
+
+TEST_CASE("comboMoraleAndVp: same outcome, same strength on BOTH sides yields EQUAL, BOTH-POSITIVE "
+          "deltas -- matching the oracle screenshot's own Attacker +22 / Defender +24 shape, which "
+          "a strict zero-sum pair could never produce [RE 00462190's own low/high cross-term pairing]") {
+    // Both sides kRetreat, both men=100: each side's own delta is
+    // round(100*high(kRetreat)=0.2) - round(100*low(kRetreat)=0.1) = 20-10 = 10,
+    // by the SAME symmetric formula on both sides -- so BOTH deltas are +10,
+    // not a negated pair. Mutation guard: a (wrong) strict-negation
+    // implementation would print defenderDelta == -10 here.
+    const MoraleDelta d = comboMoraleAndVp(/*attackerMen=*/100, CombatOutcomeKind::kRetreat,
+                                          /*defenderMen=*/100, CombatOutcomeKind::kRetreat);
+    CHECK(d.attackerDelta == 10);
+    CHECK(d.defenderDelta == 10);
+}
+
+TEST_CASE("comboMoraleAndVp: both sides kNone (a fully steady attack) -- both deltas land at "
+          "exactly 0, for every strength pairing [RE 00462190 -- both weight tables map kNone to "
+          "0.0, combat_invariants.h's own A3 invariant mirrors this]") {
+    const MoraleDelta d1 = comboMoraleAndVp(137, CombatOutcomeKind::kNone, 251, CombatOutcomeKind::kNone);
+    CHECK(d1.attackerDelta == 0);
+    CHECK(d1.defenderDelta == 0);
+    const MoraleDelta d2 = comboMoraleAndVp(0, CombatOutcomeKind::kNone, 0, CombatOutcomeKind::kNone);
+    CHECK(d2.attackerDelta == 0);
+    CHECK(d2.defenderDelta == 0);
+}
+
+TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are wired from the SAME "
+          "resolved outcome kind and post-attack men resolveAttack already tracks -- Stage 8 W1-B, "
+          "reusing the F2/hex-parity forced-retreat fixture above (deterministic hex, "
+          "outcome kind itself is the one still-open branch this test derives from, not asserts)") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(4, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/200, /*origMen=*/200),
+         makeUnit(2000, 1, /*hex*/102, 0, 9002, 5, /*men=*/200, /*origMen=*/200),
+         makeUnit(2001, 1, /*hex*/103, 0, 9002, 5, 200, 200),
+         makeUnit(2002, 1, /*hex*/202, 0, 9002, 5, 200, 200),
+         makeUnit(2003, 1, /*hex*/2, 0, 9002, 5, 200, 200)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;  // melee
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[1].supply = 8;
+
+    FixedRng rng(32767);
+    const AttackResult r = resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo,
+                                         map, rng, nullptr);
+    REQUIRE(r.ok);
+    REQUIRE(r.defenderRetreated);  // same F2 fixture as above -- kRout or kRetreat, never destroyed
+    // No return-fire round landed casualties on the attacker here (the
+    // defender fled instead of exchanging fire) -- attacker stays kNone.
+    REQUIRE(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
+
+    // Independently re-derive the expected deltas from LITERAL weight
+    // constants (not by calling comboMoraleAndVp back) and the test's own
+    // reads of the resolved outcome kind + actual post-attack men -- this is
+    // what makes the assertion a genuine wiring check rather than a
+    // tautology. attackerOutcome==kNone -> attacker's own `low` term is 0,
+    // so attackerMoraleChange is PURELY the defender's `high` term;
+    // defenderMoraleChange is PURELY the negated defender's own `low` term
+    // (the attacker's `high` term is also 0, same kNone reason).
+    const double defenderHigh = r.defenderOutcomeKind == CombatOutcomeKind::kRout ? 0.3 : 0.2;
+    const double defenderLow = r.defenderOutcomeKind == CombatOutcomeKind::kRout ? 0.15 : 0.1;
+    const int expectedAttackerDelta = int(std::lround(double(st.units[1].men) * defenderHigh));
+    const int expectedDefenderDelta = -int(std::lround(double(st.units[1].men) * defenderLow));
+
+    CHECK(r.attackerMoraleChange == expectedAttackerDelta);
+    CHECK(r.defenderMoraleChange == expectedDefenderDelta);
+    // Mutation guard: the fixture's men==200 with either weight pair
+    // (0.2/0.1 or 0.3/0.15) rounds to genuinely nonzero values (40/20 or
+    // 60/30) -- a dropped/zeroed wiring (e.g. passing origMen or the wrong
+    // side's outcome) would not silently match by coincidence. Also NOT a
+    // negated pair (expectedAttackerDelta == -2*expectedDefenderDelta here,
+    // not -expectedDefenderDelta) -- catches a reintroduced zero-sum bug.
+    CHECK(expectedAttackerDelta != 0);
+    CHECK(expectedAttackerDelta != -expectedDefenderDelta);
+}
+
+TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange both land at 0 when casualties "
+          "alone destroy the defender -- current strength is already zeroed by the time this port "
+          "reads it (the documented, disclosed approximation; combat.h's own comboMoraleAndVp "
+          "citation) [RE combat.h AttackResult citation, reusing the kSurrenderDestroy fixture above]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100000, /*origMen=*/100000),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/1, /*origMen=*/200)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+
+    FixedRng rng(32767);
+    const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    REQUIRE(r.ok);
+    REQUIRE(st.units[1].men == 0);
+    REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kSurrenderDestroy);
+    REQUIRE(r.attackerOutcomeKind == CombatOutcomeKind::kNone);  // untouched -- no return-fire round ran
+
+    CHECK(r.attackerMoraleChange == 0);
+    CHECK(r.defenderMoraleChange == 0);
 }

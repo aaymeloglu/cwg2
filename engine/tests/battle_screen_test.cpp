@@ -1694,6 +1694,11 @@ TEST_CASE("Stage 6 combat-result modal is two-column with BOTH sides' casualties
     result.attackerCasualties = 37;
     result.defenderCasualties = 26;
     result.supplyCost = 2;
+    // Stage 8 W1-B: the owner's oracle screenshot values (Attacker 22 /
+    // Defender 24) -- distinct from every other cell above, isolating this
+    // row's own assertions below.
+    result.attackerMoraleChange = 22;
+    result.defenderMoraleChange = 24;
 
     const std::string msg = BattleScreen::formatAttackResultModal(result);
 
@@ -1739,6 +1744,14 @@ TEST_CASE("Stage 6 combat-result modal is two-column with BOTH sides' casualties
     CHECK(fpRow.find("-1") < fpRow.find("-3"));
     CHECK(msg.find("9900") == std::string::npos);
 
+    // Morale/VPs: per-side values (Stage 8 W1-B -- the row used to show the
+    // SAME shared scalar in both cells; now it's genuinely per-side, and
+    // positional like every other row -- a column swap (22<->24) fails here.
+    const std::string moraleRow = lineWith("Morale/VPs");
+    REQUIRE(moraleRow.find("22") != std::string::npos);
+    REQUIRE(moraleRow.find("24") != std::string::npos);
+    CHECK(moraleRow.find("22") < moraleRow.find("24"));
+
     // Supply: attacker's per-attack ammo cost as a negative delta, isolated to
     // its own row (supplyCost=2 -> "-2", distinct from every other cell).
     const std::string supplyRow = lineWith("Supply");
@@ -1762,6 +1775,8 @@ TEST_CASE("Pass-4 item 3 / Wave 3 fix / Wave 7 fix: buildAttackResultModal is an
     result.leadersCasualty = 1;
     result.leadersReplaced = 1;
     result.defenderLeaderReplaced = true;
+    result.attackerMoraleChange = 22;   // Stage 8 W1-B: the owner's oracle screenshot values
+    result.defenderMoraleChange = 24;
 
     const ModalTable t = BattleScreen::buildAttackResultModal(result);
 
@@ -1788,7 +1803,10 @@ TEST_CASE("Pass-4 item 3 / Wave 3 fix / Wave 7 fix: buildAttackResultModal is an
     const ModalTable::Row& supply = rowByLabel("Supply");
     CHECK(supply.cells[0] == "-2");  // attacker ammo cost, negated
     CHECK(supply.cells[1] == "0");   // defender supply delta is a documented port gap (unsigned 0)
-    CHECK(!rowByLabel("Morale/VPs").cells.empty());
+    const ModalTable::Row& morale = rowByLabel("Morale/VPs");
+    REQUIRE(morale.cells.size() == 2);
+    CHECK(morale.cells[0] == "+22");  // attacker source (Stage 8 W1-B: genuinely per-side now)
+    CHECK(morale.cells[1] == "+24");  // defender source
 
     // The Leaders Killed row appears (below a blank line at render -- notice.h's
     // ModalTable::footnotes, gameplay.md §2's "EXTRA ROW below a blank line")

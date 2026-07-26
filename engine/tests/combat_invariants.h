@@ -161,9 +161,9 @@ inline void assertModalWellFormed(const AttackResult& result) {
     CHECK(cas[1] >= 0);  // [INV]
 
     const std::vector<int> morale = rowInts("Morale/VPs");
-    REQUIRE(morale.size() == 2);              // [RE gameplay.md:79-85]
-    CHECK(morale[0] == result.moraleVpDelta);  // [INV] cell mirrors source
-    CHECK(morale[1] == result.moraleVpDelta);  // [INV]
+    REQUIRE(morale.size() == 2);                          // [RE gameplay.md:79-85]
+    CHECK(morale[0] == result.attackerMoraleChange);       // [INV] cell mirrors its own per-side AttackResult source
+    CHECK(morale[1] == result.defenderMoraleChange);       // [INV]
 
     const std::vector<int> supply = rowInts("Supply");
     REQUIRE(supply.size() == 2);            // [RE gameplay.md:79-85]
@@ -260,7 +260,19 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     CHECK(result.attackerCasualties >= 0);                 // [INV]
     CHECK(result.supplyCost == 1);                         // [RE combat.cpp:897-900] a resolved attack always spends 1
     CHECK(result.leadersReplaced <= result.leadersCasualty);  // [INV] a replacement can't outnumber the rolls that landed
-    CHECK(result.moraleVpDelta == 0);                      // [RE combat.h:380-396] KNOWN CURRENT GAP: no live VP write path found
+    // [RE combat.cpp -- comboMoraleAndVp] a steady attack (neither side
+    // routed, retreated, or was destroyed) contributes NOTHING to either
+    // side's morale term -- both the `low` and `high` weight tables map
+    // kNone to 0.0, so this holds regardless of either unit's strength.
+    // NOT a zero-sum pair in general (combat.h's own comboMoraleAndVp
+    // citation has the corrected cross-term derivation -- an earlier pass
+    // here wrongly asserted `attackerMoraleChange == -defenderMoraleChange`
+    // always, caught before merge by a fuller raw-disasm cross-check).
+    if (result.attackerOutcomeKind == CombatOutcomeKind::kNone &&
+        result.defenderOutcomeKind == CombatOutcomeKind::kNone) {
+        CHECK(result.attackerMoraleChange == 0);
+        CHECK(result.defenderMoraleChange == 0);
+    }
 
     // ---- A6 presentation fields (Stage 7 Task 9) ----
     // [INV] the echoed indices/hex snapshots match what the caller passed in

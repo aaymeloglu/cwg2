@@ -920,6 +920,60 @@ CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double sev
     return result;
 }
 
+namespace {
+// combat_DrlAccumulateComboMoraleAndVp's (`00462190`) outcome-class weight
+// tables (combat.h's own `comboMoraleAndVp` citation has the full RE trail
+// and the raw-PE constant addresses). `high` is exactly 2x `low` for the
+// same outcome class -- not which SIDE the unit is on: the raw bytes show
+// each write target (attacker's own global vs defender's own global)
+// applies the LOW table to THAT SIDE's own data (subtracted) and the HIGH
+// table to the OTHER side's own data (added) -- re-verified this pass at
+// BOTH function halves after an initial (wrong) "defender table is always
+// 2x attacker table" reading didn't survive a full raw-disasm cross-check
+// of the second half (house habit: don't stop at one half when a
+// SUBTRACT/ADD-vs-side assumption is this load-bearing).
+double moraleWeightLow(CombatOutcomeKind outcome) {
+    switch (outcome) {
+        case CombatOutcomeKind::kRetreat: return 0.1;
+        case CombatOutcomeKind::kRout: return 0.15;
+        case CombatOutcomeKind::kSurrenderDestroy: return 0.2;
+        case CombatOutcomeKind::kNone: return 0.0;
+    }
+    return 0.0;
+}
+double moraleWeightHigh(CombatOutcomeKind outcome) {
+    switch (outcome) {
+        case CombatOutcomeKind::kRetreat: return 0.2;
+        case CombatOutcomeKind::kRout: return 0.3;
+        case CombatOutcomeKind::kSurrenderDestroy: return 0.4;
+        case CombatOutcomeKind::kNone: return 0.0;
+    }
+    return 0.0;
+}
+}  // namespace
+
+MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome, int defenderMen,
+                            CombatOutcomeKind defenderOutcome) {
+    // attackerDelta feeds g_AttackerGlobalMoraleChange: the OPPONENT's
+    // (defender's) own data at the HIGH weight, minus the attacker's OWN
+    // data at the LOW weight.
+    const int attackerClassAdj = roundHalfAway(defenderMen * moraleWeightHigh(defenderOutcome)) -
+                                 roundHalfAway(attackerMen * moraleWeightLow(attackerOutcome));
+    // defenderDelta feeds g_DefenderGlobalMoraleChange: the mirror -- the
+    // ATTACKER's own data at HIGH, minus the defender's OWN data at LOW.
+    // NOT `-attackerDelta` -- the two halves are not a zero-sum pair (an
+    // earlier pass here mistakenly claimed they were; both terms can be
+    // positive simultaneously, e.g. a mutual engagement where both sides
+    // carry a nonzero outcome class -- matching the oracle screenshot's own
+    // Attacker +22 / Defender +24, not a signed opposite pair).
+    const int defenderClassAdj = roundHalfAway(attackerMen * moraleWeightHigh(attackerOutcome)) -
+                                 roundHalfAway(defenderMen * moraleWeightLow(defenderOutcome));
+    MoraleDelta out;
+    out.attackerDelta = attackerClassAdj;
+    out.defenderDelta = defenderClassAdj;
+    return out;
+}
+
 LeaderHealthBand leaderHealthBand(int health) {
     if (health <= 40) return LeaderHealthBand::kForcedReplacement;  // <=0 dead or 1-40 badly wounded
     if (health <= 60) return LeaderHealthBand::kMortallyWounded;
@@ -1986,6 +2040,21 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         primaryDefenderIdx >= 0
             ? fireEstimateForOwnUnit(state, primaryDefenderIdx, unitTypes, weapons) - defenderFireBefore
             : 0;
+
+    // "Morale/VPs" row (combat.h's own comboMoraleAndVp citation): the SAME
+    // "captured after everything, before returning" moment as the Firepower
+    // deltas just above -- a primary defender destroyed this attack already
+    // has `men==0` here (resolveRetreatOrDestroy's own zero-out), so it
+    // contributes 0 to the attacker's term (a disclosed approximation, see
+    // comboMoraleAndVp's own citation). No primary defender (empty target
+    // hex) -> both deltas stay 0 (comboMoraleAndVp(0, kNone, 0, kNone)).
+    if (primaryDefenderIdx >= 0) {
+        const MoraleDelta morale = comboMoraleAndVp(attacker.men, result.attackerOutcomeKind,
+                                                    state.units[size_t(primaryDefenderIdx)].men,
+                                                    result.defenderOutcomeKind);
+        result.attackerMoraleChange = morale.attackerDelta;
+        result.defenderMoraleChange = morale.defenderDelta;
+    }
 
     result.ok = true;
     return result;
