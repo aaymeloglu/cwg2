@@ -166,16 +166,16 @@ struct OrgRecord {
 // only which roster field NAME that offset resolves to did. Every live
 // caller passes current men accordingly: combat.cpp's severity/firepower
 // math, battle_hud.cpp's displayedStrength(), and map_renderer.cpp's
-// strength-tier numerator (issue #14, Stage 8 Task 5). The parameter below
-// is still spelled `origMen` -- a pre-existing naming artifact this
-// comment-only fix does not rename, to keep the change scoped to prose.
+// strength-tier numerator (issue #14, Stage 8 Task 5). The parameter is
+// named `men` accordingly (renamed from the stale `origMen` at the T4+T5
+// quality review; no call site used a named-argument comment, zero fallout).
 //
 // Hoisted here (Stage 6 Task 8.5 quality-review fold-in) from
 // shell/battle_hud.cpp's own displayedStrength(): both `cwg2_rules` and
 // `cwg2_shell` already link `cwg2_gamedata` PUBLIC, and the formula touches
 // only three primitives (no BattleUnit/UnitRecord needed) -- a single
 // canonical home replaces two duplicated ~40-line citation blocks.
-int organizationStrength(int stat7, int stat8, int origMen);
+int organizationStrength(int stat7, int stat8, int men);
 
 std::vector<UnitRecord> parseUnits(const uint8_t* data, size_t size, const std::string& name);
 std::vector<UnitRecord> loadUnits(const std::filesystem::path& path);

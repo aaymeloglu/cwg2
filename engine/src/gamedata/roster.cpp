@@ -10,10 +10,10 @@
 namespace cwg2 {
 
 // See roster.h's own citation for the full derivation.
-int organizationStrength(int stat7, int stat8, int origMen) {
+int organizationStrength(int stat7, int stat8, int men) {
     const auto f = [](int x) { return (x + (100.0 - x) * 0.25) * 0.01; };
-    const int result = static_cast<int>(std::lround(f(stat7) * f(stat8) * origMen));
-    return (origMen > 0 && result < 1) ? 1 : result;
+    const int result = static_cast<int>(std::lround(f(stat7) * f(stat8) * men));
+    return (men > 0 && result < 1) ? 1 : result;
 }
 
 namespace {
