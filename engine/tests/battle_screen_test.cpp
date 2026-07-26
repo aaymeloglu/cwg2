@@ -31,6 +31,7 @@
 
 namespace fs = std::filesystem;
 using namespace cwg2;
+using cwg2::test::buildFixtureModel;
 using cwg2::test::RecordingScreenManager;
 using cwg2::test::TempDir;
 using cwg2::test::writeMinimalLbm;
@@ -450,14 +451,12 @@ BattleModel makeArtilleryStackTestModel(int attackerFormation = 1) {
     defenderInf.weaponId = 501;  // Range=0 -- the "non-artillery" occupant
 
     set.roster = resolveTestRoster({attacker, defenderArty, defenderInf}, {confedOrg, unionOrg});
-    set.placement = buildPlacement(set.roster.units);
-    BattleModel m(std::move(set));
     // BattleState::supply reads a raw UDT field this synthetic UnitRecord
     // (no .raw blob) never populates -- defaults to 0, which canAttackHex's
-    // own supply gate rejects outright. Set directly on the built state,
-    // same workaround combat_test.cpp's own fixtures use.
-    for (BattleUnit& u : m.state.units) u.supply = 8;
-    return m;
+    // own supply gate rejects outright. buildFixtureModel's own supply
+    // param stamps it directly on the built state, same workaround
+    // combat_test.cpp's own fixtures use.
+    return buildFixtureModel(std::move(set), /*playerSide=*/0, /*supply=*/8);
 }
 
 // Wave 6 Task A fix round: a class-3 (Specialist) attacker ADJACENT to a
@@ -521,10 +520,7 @@ BattleModel makeSpecialistStackTestModel() {
     defenderB.id = 3;
 
     set.roster = resolveTestRoster({attacker, defenderA, defenderB}, {confedOrg, unionOrg});
-    set.placement = buildPlacement(set.roster.units);
-    BattleModel m(std::move(set));
-    for (BattleUnit& u : m.state.units) u.supply = 8;
-    return m;
+    return buildFixtureModel(std::move(set), /*playerSide=*/0, /*supply=*/8);
 }
 
 // Right-click / hover a hex's center pixel, given a live camera -- Task 12's
@@ -794,9 +790,7 @@ TEST_CASE("Stage 6 BUG 3b: left-click on an OUT-OF-RANGE friendly unit is INERT 
 
     // Roster order [A, union, B] -> B is state index 2.
     set.roster = resolveTestRoster({confedA, unionUnit, confedB}, {confedOrg, unionOrg});
-    set.placement = buildPlacement(set.roster.units);
-    BattleModel m(std::move(set));
-    m.playerSide = 0;
+    BattleModel m = buildFixtureModel(std::move(set));
 
     Harness h;
     BattleScreen s(std::move(m));
@@ -872,9 +866,7 @@ TEST_CASE("Stage 6 pass 4: left-click onto an in-range friendly unit MOVES onto 
 
     // Roster order [A, union, B] -> B is state index 2.
     set.roster = resolveTestRoster({confedA, unionUnit, confedB}, {confedOrg, unionOrg});
-    set.placement = buildPlacement(set.roster.units);
-    BattleModel m(std::move(set));
-    m.playerSide = 0;
+    BattleModel m = buildFixtureModel(std::move(set));
 
     Harness h;
     BattleScreen s(std::move(m));
@@ -965,9 +957,7 @@ TEST_CASE("Stage 6 pass 4: attackable-shading reflects MOVE-AND-ATTACK reachabil
     const UnitRecord enemyF = unionAt(4, 520);   // 15 hexes -- out of move+reach
 
     set.roster = resolveTestRoster({confedA, enemyE, enemyG, enemyF}, {confedOrg, unionOrg});
-    set.placement = buildPlacement(set.roster.units);
-    BattleModel m(std::move(set));
-    m.playerSide = 0;
+    BattleModel m = buildFixtureModel(std::move(set));
 
     Harness h;
     BattleScreen s(std::move(m));
@@ -1057,9 +1047,7 @@ TEST_CASE("Stage 7 Task 9 Wave 2 (owner bug #6): a long-range (Range>1) unit's a
     const UnitRecord enemyH = unionAt(3, 513);  // distance 8 -- out of Range=5, reachable only via the bug
 
     set.roster = resolveTestRoster({confedA, enemyG, enemyH}, {confedOrg, unionOrg});
-    set.placement = buildPlacement(set.roster.units);
-    BattleModel m(std::move(set));
-    m.playerSide = 0;
+    BattleModel m = buildFixtureModel(std::move(set));
 
     Harness h;
     BattleScreen s(std::move(m));
@@ -1126,9 +1114,7 @@ TEST_CASE("Wave 6 Task C [RE FUN_00490430:50-54, Wave 5 Task U]: a LIMBERED (for
     enemyG.men = 100;
 
     set.roster = resolveTestRoster({confedA, enemyG}, {confedOrg, unionOrg});
-    set.placement = buildPlacement(set.roster.units);
-    BattleModel m(std::move(set));
-    m.playerSide = 0;
+    BattleModel m = buildFixtureModel(std::move(set));
 
     Harness h;
     BattleScreen s(std::move(m));
@@ -2234,10 +2220,7 @@ TEST_CASE("Task 7: a due reinforcement arrives with a combined modal chained aft
     reinforcement.men = 100;  // living: a pending reinforcement keeps side 1 in the battle (Task 13)
 
     set.roster = resolveTestRoster({confed, reinforcement}, {confedOrg, unionOrg});
-    set.placement = buildPlacement(set.roster.units);
-
-    BattleModel m(std::move(set));
-    m.playerSide = 0;
+    BattleModel m = buildFixtureModel(std::move(set));
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     REQUIRE(s.model().state.pendingReinforcements.size() == 1);
@@ -2319,10 +2302,7 @@ TEST_CASE("Task 7 round 3: a reinforcement due at the ENDING side's own half-end
     reinforcement.men = 100;  // living (Task 13)
 
     set.roster = resolveTestRoster({confed, unionUnit, reinforcement}, {confedOrg, unionOrg});
-    set.placement = buildPlacement(set.roster.units);
-
-    BattleModel m(std::move(set));
-    m.playerSide = 0;
+    BattleModel m = buildFixtureModel(std::move(set));
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     REQUIRE(s.model().state.pendingReinforcements.size() == 1);
@@ -2520,10 +2500,7 @@ TEST_CASE("Task 13: auto-select honors class priority over roster order", "[batt
     hiPriority.orgNodeId = org.id;
 
     set.roster = resolveTestRoster({loPriority, hiPriority}, {org});
-    set.placement = buildPlacement(set.roster.units);
-
-    BattleModel m(std::move(set));
-    m.playerSide = 0;
+    BattleModel m = buildFixtureModel(std::move(set));
 
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
@@ -2584,10 +2561,7 @@ TEST_CASE("Task 13: auto-select skips reinforcements, spent units, and units out
     eligible.orgNodeId = org.id;
 
     set.roster = resolveTestRoster({reinforcement, spent, outsideOrg, eligible}, {org});
-    set.placement = buildPlacement(set.roster.units);
-
-    BattleModel m(std::move(set));
-    m.playerSide = 0;
+    BattleModel m = buildFixtureModel(std::move(set));
 
     BattleScreen s(std::move(m));
     s.enter(h.ctx);

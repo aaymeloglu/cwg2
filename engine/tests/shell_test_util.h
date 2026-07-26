@@ -12,6 +12,8 @@
 #include <system_error>
 #include <vector>
 
+#include "gamedata/game_set.h"  // ScenarioSet, buildPlacement -- buildFixtureModel's own direct uses
+#include "rules/battle_state.h"  // BattleUnit -- buildFixtureModel's own supply-stamp loop
 #include "shell/screen_manager.h"
 #include "shell/screens/ai_turn_driver.h"
 #include "shell/screens/battle_screen.h"
@@ -254,6 +256,29 @@ inline void humanNoopHalf(BattleScreen& s, AppContext& ctx, int guardTicks = 8) 
     while ((s.turnModalOpen() || s.resupplyModalOpen()) && i++ < guardTicks) {
         s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
     }
+}
+
+// --- Battle fixture model builder ---------------------------------------
+// [Stage 8 Task 1, ledger 20]: hoisted from battle_screen_test.cpp, whose
+// screen-level fixtures repeated this exact tail (buildPlacement, then wrap
+// in a BattleModel, set playerSide, and -- since a synthetic UnitRecord
+// carries no raw UDT blob, so BattleState::supply defaults to 0, which
+// canAttackHex's own supply gate rejects outright -- optionally stamp every
+// unit's supply directly) roughly a dozen times, varying only in playerSide
+// (always 0 in practice, but left open) and whether/what supply value the
+// test needs. The org/roster construction itself stays at the call site:
+// battle_screen_test.cpp's own resolveTestRoster() closes over that file's
+// local kUnitTypeText/kWeaponText fixtures, so it can't be hoisted here
+// without dragging file-local text blobs along -- only the placement+model
+// tail is genuinely shared shape.
+inline BattleModel buildFixtureModel(ScenarioSet set, int playerSide = 0, int supply = 0) {
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m(std::move(set));
+    m.playerSide = playerSide;
+    if (supply > 0) {
+        for (BattleUnit& u : m.state.units) u.supply = supply;
+    }
+    return m;
 }
 
 }  // namespace cwg2::test
