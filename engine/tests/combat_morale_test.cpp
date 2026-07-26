@@ -99,24 +99,41 @@ TEST_CASE("routCheck: a degraded unit facing a COMPARABLE opponent (ratio within
     CHECK(routCheck(st, /*unitIdx=*/0, /*opponentIdx=*/1, unitTypes) == MoraleOutcome::kStandFast);
 }
 
-TEST_CASE("routCheck: naval/fixed unit classes (0xb/0xc) are excluded from the ratio gate even "
-          "against an overwhelming opponent [RE 00463df0:35-37 -- unitType class != 0xb && != 0xc]") {
+TEST_CASE("routCheck: naval/fixed unit classes (0xb/0xc) are excluded from the ratio's own ESCAPE, "
+          "not from routing -- they rout UNCONDITIONALLY once past the pre-checks, even against a "
+          "merely COMPARABLE opponent -- mutation-sensitive "
+          "[RE 00463df0:35-50 -- the ratio-based `return 0` escape is reachable ONLY inside the "
+          "`class != 0xc && class != 0xb` branch; a naval/fixed unit skips that whole branch and "
+          "falls straight through to the unconditional `return 2`]") {
+    // BUG FIX (W1-A round 3, spec-review correction): a naive read of
+    // `if (class != 0xb && class != 0xc) { ratio; if (ratio<=cap) return
+    // standFast; } return rout;` looks like naval/fixed classes are
+    // EXEMPTED from routing -- the opposite is true: they're exempted from
+    // the ratio's own REPRIEVE. Every other class gets a chance to escape
+    // via a favorable ratio; a naval/fixed unit never does, once past the
+    // pre-checks. This test uses the SAME fixture as the sibling "COMPARABLE
+    // opponent does NOT rout" test directly above (men=150 vs 100, ratio
+    // ~1.45, well under the 4:1 cap) -- a normal class would stand fast
+    // there (see that test), but a class-11 unit routs anyway despite the
+    // IDENTICAL non-overwhelming ratio, proving the exclusion is a routing
+    // trap, not a routing exemption. Mutation guard: restoring the OLD
+    // (inverted) `return kStandFast` here would flip this back to standing.
     SpreadTable unitTypes = makeUnitTypes();
-    unitTypes.rows.push_back({"9099", "5", "11", "1"});  // class 11 (0xb) -- excluded
+    unitTypes.rows.push_back({"9099", "5", "11", "1"});  // class 11 (0xb) -- excluded from the ratio's escape
     const SpreadTable weapons = makeWeapons();
     ScenarioSet set = makeSet(
         {makeUnit(1000, 0, 0, 0, 9099, 5, /*men=*/100, /*origMen=*/100),  // class-11 defender
-         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/1000, /*origMen=*/1000)},  // same overwhelming opponent as above
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/150, /*origMen=*/150)},  // only 1.5x -- NOT overwhelming
         unitTypes, weapons);
     for (auto& u : set.roster.units) u.weaponId = 501;
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].stat7 = 10;  // below the pre-checks' own breakpoint -- reaches the class check
     st.units[0].stat8 = 10;
-    st.units[1].stat7 = 50;
-    st.units[1].stat8 = 50;
+    st.units[1].stat7 = 10;
+    st.units[1].stat8 = 10;
 
-    CHECK(routCheck(st, /*unitIdx=*/0, /*opponentIdx=*/1, unitTypes) == MoraleOutcome::kStandFast);
+    CHECK(routCheck(st, /*unitIdx=*/0, /*opponentIdx=*/1, unitTypes) == MoraleOutcome::kRout);
 }
 
 TEST_CASE("routCheck: a healthy unit escapes via stat7's OWN pre-check alone, standing fast even "

@@ -3873,9 +3873,9 @@ exactly where the Stage 6 backlog left it.
     if stat8 >= breakPoint: return kStandFast                      // 00463df0:16,28-30
     combinedScore = leaderHealthStandIn + stat9 + min(stat8-breakPoint,0) + min(stat7-breakPoint,0)
     if combinedScore > 89: return kStandFast                       // 00463df0:17-24,31-34
-    if unitType class in {0xb, 0xc}: return kStandFast             // naval/fixed, excluded
-    if organizationStrength(opponent) / sumTroopsInHex(unit.hex) > 4.0: return kRout
-    return kStandFast
+    if unitType class in {0xb, 0xc}: return kRout                  // naval/fixed -- NO ratio-based escape at all
+    if organizationStrength(opponent) / sumTroopsInHex(unit.hex) <= 4.0: return kStandFast
+    return kRout
     ```
     `FUN_004677a0`'s own 2nd parameter (a "unit stat," stat7 for one call
     site and stat8 for the other) is confirmed dead -- used ONLY in a debug
@@ -3885,6 +3885,30 @@ exactly where the Stage 6 backlog left it.
     pre-checks above already established `stat7`/`stat8 < breakPoint`, so
     each delta is already negative) -- kept for a literal read against the
     decompile, not because they still branch anything.
+
+    **BUG FIX (W1-A round 3, spec-review correction -- missed on the FIRST
+    two passes over this exact function).** The class-exclusion's own
+    POLARITY is inverted from a naive read of `00463df0:35-50`:
+    ```
+    if ((class != 0xc) && (class != 0xb)) {
+        ratio = combat_DrlEffectiveStrength(opponent) / combat_DrlSumTroopsInHex(unit.currentHex);
+        if (ratio <= 4.0) return 0;    // kStandFast
+    }
+    return 2;                          // kRout
+    ```
+    The ratio-based ESCAPE (`return 0`) is reachable ONLY inside the
+    `class != 0xb && class != 0xc` branch -- a naval/fixed unit SKIPS that
+    whole branch (the ratio is never even computed for it) and falls
+    straight through to the unconditional `return 2`. Naval/fixed classes
+    are excluded from the ratio's own REPRIEVE, not from routing -- the
+    opposite of what the pseudocode's earlier "excluded" phrasing implied,
+    and what this port's own code read TWICE (both the initial gap-3 commit
+    and its own re-guard fix round) before a third spec-review pass caught
+    it. Fixed to the fall-through shape above; the dedicated
+    `combat_morale_test.cpp` test demonstrates a class-11 unit routing
+    UNCONDITIONALLY against a merely comparable (non-overwhelming) opponent
+    -- the same opponent a normal class would stand fast against -- proving
+    the exclusion is a routing trap, not an exemption.
 
     **`leaderInfluenceBlock.+0x70`** (the raw input `breakPoint`'s own
     formula subtracts from 200, and the combined score adds directly) is a

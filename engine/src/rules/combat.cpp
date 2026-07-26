@@ -1174,8 +1174,14 @@ MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, 
     //       each delta is already negative) -- kept for a literal read
     //       against the decompile, not because they still branch anything.
     //   (3) class-exclusion (unitType 0xb/0xc, naval/fixed) + the 4:1
-    //       overwhelming-force ratio: organizationStrength(opponent) /
-    //       sumTroopsInHex(unit.hex) > 4.0 -> kRout (00463df0:35-50).
+    //       overwhelming-force ratio (00463df0:35-50). BUG FIX (W1-A round
+    //       3, spec-review correction -- missed twice before this): the
+    //       class-exclusion's own POLARITY is inverted from a naive read.
+    //       The ratio-based ESCAPE (`if (ratio<=4.0) return kStandFast`) is
+    //       reachable ONLY for classes OTHER than 0xb/0xc (:37-49); a
+    //       naval/fixed unit skips that whole branch and falls straight
+    //       through to an UNCONDITIONAL `kRout` (:50) -- excluded from the
+    //       REPRIEVE, not from routing.
     //
     // `leaderHealthStandIn` (combat.h's own citation has the full trail)
     // APPROXIMATES `combat_DrlBuildLeaderInfluenceBlock`'s own `+0x70` slot
@@ -1200,15 +1206,25 @@ MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, 
     const int combinedScore = int(leaderRaw) + unit.stat9 + deltaStat8 + deltaStat7;
     if (combinedScore > 89) return MoraleOutcome::kStandFast;
 
+    // BUG FIX (Stage 8 W1-A round 3, spec-review correction -- inherited
+    // from this function's own first pass and missed twice before catching
+    // it here): 00463df0's own polarity is the OPPOSITE of what a naive
+    // read suggests. The ratio-based ESCAPE (`if (ratio<=cap) return 0`) is
+    // ONLY reachable inside the `class != 0xc && class != 0xb` branch
+    // (:37-49) -- naval/fixed classes skip that whole branch and fall
+    // straight through to the unconditional `return 2` (:50). They are
+    // EXCLUDED FROM THE REPRIEVE, not excluded from routing: once past the
+    // pre-checks above, a naval/fixed unit routs unconditionally, while
+    // every OTHER class gets a chance to escape via the ratio.
     const int unitClass = unitClassOf(unit, unitTypes);
-    if (unitClass == 11 || unitClass == 12) return MoraleOutcome::kStandFast;  // naval/fixed, excluded (0xb/0xc)
+    if (unitClass == 11 || unitClass == 12) return MoraleOutcome::kRout;  // naval/fixed (0xb/0xc): no escape at all
 
     const BattleUnit& opponent = state.units[size_t(opponentIdx)];
     const int strengthOpponent = organizationStrength(opponent.stat7, opponent.stat8, opponent.men);
     const int hexSupport = sumTroopsInHex(state, unit.hexId);
     const double ratio = double(strengthOpponent) / double(hexSupport);
-    if (ratio > 4.0) return MoraleOutcome::kRout;  // _g_FormulaOutnumberedRoutRatio, combat.md's own raw-PE pin
-    return MoraleOutcome::kStandFast;
+    if (ratio <= 4.0) return MoraleOutcome::kStandFast;  // _g_FormulaOutnumberedRoutRatio, combat.md's own raw-PE pin
+    return MoraleOutcome::kRout;
 }
 
 // combat_DrlSumTroopsInHex (`004694d0`): trivially = the sum of
