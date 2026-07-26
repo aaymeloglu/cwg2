@@ -195,4 +195,19 @@ Run → FAIL (stat9 never changes on being attacked today; only orders.cpp:280 w
 
 ## Quality fold ledger (Stage 8 — new items append here at wave closes)
 
-(none yet)
+1. `engine/tests/combat_dispatch_test.cpp:596` — the "Wave 6 Task C --
+   attackEligibilityFrom" banner actually covers :596-1346 (17 of the file's
+   40 cases), including 13 resolveAttack-orchestration tests with no sub-banner.
+   On next touch: add a "resolveAttack orchestration" sub-banner at ~:789, or
+   split orchestration into its own file (it is the largest topic in the T1
+   split). [T1 quality review]
+2. 16 test files still do their own ad hoc CWG2_DATA/iso resolution instead of
+   `corpus_util.h::corpusDataRoot()` (T1 unified only the 5 ledger-23 files —
+   5 of ~21 total): iso-level defaulters ai_planner_test, credits_test,
+   cursor_test, font_atlas_test, game_set_test, soundfx_test, videotable_test,
+   button_test; CWG2DATA-level defaulters battle_hud_test, battle_screen_test,
+   campaign_select_test, fire_estimate_test, load_save_screen_test,
+   main_menu_test, menu_flow_e2e_test, scenario_select_test. Convert on next
+   touch of EACH (T1's partial-tree probe showed credits_test/ai_planner_test
+   FAIL rather than SKIP on a partial data tree — same failure mode T1's
+   polish fixed in the five). [T1 quality review; count grep-verified]
