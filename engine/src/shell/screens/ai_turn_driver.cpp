@@ -193,6 +193,16 @@ void AiTurnDriver::dispatchOrder(AppContext& ctx, const AiOrder& order) {
         case AiAction::kAttack:
         case AiAction::kAttackVariant:
         case AiAction::kAttackAtScoredHex:
+        // Wave 8 Task H: kMoveToScoredHex (cases 8/10/0xb-else's real
+        // best-scored-hex targeting) / kAttackNearbyTarget (case 6/0xc's
+        // nearest-unused-enemy targeting) -- both carry a REAL, already-
+        // resolved per-unit `targetHex` from the planner's own scorers
+        // (unlike kMoveToCombatLine above, which deliberately overrides
+        // `targetHex` from `groupIndex` instead), so they dispatch exactly
+        // like kAttack/kAttackVariant/kAttackAtScoredHex: trust the order's
+        // own target verbatim.
+        case AiAction::kMoveToScoredHex:
+        case AiAction::kAttackNearbyTarget:
             dispatchMoveOrAttack(ctx, order, order.targetHex);
             return;
         case AiAction::kMoveAdjacent: {

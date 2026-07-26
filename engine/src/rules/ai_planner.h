@@ -1,10 +1,13 @@
 #pragma once
 
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 #include "gamedata/aiprefs.h"
 #include "gamedata/game_set.h"
+#include "gamedata/terrfx.h"
+#include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
 #include "rules/rng.h"
 
@@ -134,7 +137,61 @@ inline constexpr int kAttackVariant = 0x4b;
 inline constexpr int kMoveAdjacent = 0x4c;
 inline constexpr int kAttackAtScoredHex = 0xa;  // decision-value 9's own queued action (ai.md: "unconditional 0xa (10)")
 inline constexpr int kTerminator = 0x49;
+// Wave 8 Task H: decision-values 8/10/0xb-else's real redirect landing
+// (ai.md: "ai_DrlAssignBestScoredHex ... re-queues action 9") -- now that
+// this planner computes a REAL per-unit scored target for these arms
+// (bestScoredFriendlyHex, below) instead of the "smallest approximation"
+// combat-line alias, it queues the SAME numeric action the original does.
+// Driver-dispatched identically to kAttack/kAttackVariant/
+// kAttackAtScoredHex (plain move-toward-or-attack `targetHex`, no
+// groupIndex override -- unlike kMoveToCombatLine, which the driver
+// deliberately overrides from `groupIndex` instead of trusting `targetHex`,
+// this action's targetHex IS the real, per-unit answer and must survive).
+inline constexpr int kMoveToScoredHex = 9;
+// Decision-value 6's real redirect landing (ai.md: "ai_DrlAssignNearestUnusedTarget
+// re-queues action 6") -- also case 0xc's own `<1` sub-branch pairing,
+// per ai.md's own citation ("the SAME pairing decision-value 6 uses").
+// Same driver dispatch shape as kMoveToScoredHex above.
+inline constexpr int kAttackNearbyTarget = 6;
 }  // namespace AiAction
+
+// Wave 8 Task H: the map-derived inputs the real per-arm scorers need (a
+// per-hex, per-side VP value -- MapHex::list8[side] -- and terrain effects
+// via the SAME state_BuildTerrainEffects-family machinery movement.h/
+// combat.h already use) that this file is otherwise deliberately
+// ScenarioMap-free about (see planAiTurn's own citation below). Bundled
+// into one optional struct, all-null by default, rather than 4 separate
+// mandatory parameters: a caller that doesn't have a ScenarioMap yet (every
+// existing test call site) keeps compiling unchanged and gets the SAME
+// graceful-unresolved-terrain tolerance `rules::terrainEffectSum` already
+// has (a null member degrades a scorer term to its "no data" value, never a
+// crash) -- mirrors this header's own established `previous=nullptr`
+// convention for "the caller doesn't have this input yet."
+struct AiMapContext {
+    const ScenarioMap* map = nullptr;
+    const TileInfoTable* tileInfo = nullptr;
+    const TerrFxTable* terrFx = nullptr;
+    const TransFxTable* transFx = nullptr;
+};
+
+// Per-PLAN "already used" tracking the real ai_DrlAssignBestScoredHex/
+// ai_DrlAssignBestScoredAttackHex/ai_DrlAssignNearestUnusedTarget interiors
+// imply (ai.md's own table: all three redirects pick an "unused candidate")
+// but whose own bodies are UNOPENED (ai.md's "REFUTED" section -- these 3
+// wrapper functions were never traced this pass, unlike the gatherers/
+// scorers they compose). APPROXIMATION: a usage CAP of 2 per candidate
+// (hex or enemy-unit index), applied uniformly across all three combinators
+// below -- ai.md's own text only names the cap explicitly for the
+// enemy-unit case ("usage-cap 2"), so extending the SAME cap to the two
+// hex-target combinators is this port's own choice, not independently
+// pinned for those two. Lives for exactly one planAiTurn call (constructed
+// fresh each call, never persisted across halves -- ai.md gives no
+// evidence the original's own usage tracking survives past one emission
+// pass either).
+struct AiTargetUsage {
+    std::unordered_map<int, int> hexCount;         // candidate hexId -> times chosen
+    std::unordered_map<int, int> enemyUnitIndexCount;  // candidate unit index -> times chosen
+};
 
 // ai_DrlBuildCombatLine's own irrelevant-placeholder targetHex (ai.md: "0x1f9
 // (505, unused sentinel)... irrelevant -- ai_DrlBuildCombatLine recomputes
@@ -211,6 +268,128 @@ int bestAdjacentAttackHex(const BattleState& state, int unitIdx, const SpreadTab
 // arbitrary guess.
 int repositionTargetForClass(const BattleState& state, int unitIdx, const SpreadTable& unitTypes);
 
+// ---- Wave 8 Task H: the real per-arm hex/target scorers -----------------
+// re/export/decomp bodies: FUN_004369e0 (melee/short-range), FUN_00436e90
+// (ranged sibling FUN_004369e0 itself delegates to when the scoring UNIT's
+// own weapon Range>1 -- NOT a caller-side class switch: opening
+// FUN_004369e0's body shows it dispatches internally), FUN_00436c90
+// (Engineer sibling), FUN_00436910 (attack-target score). All four
+// terrain-dependent terms (Move/Prepared/Natural/Morale) resolve through
+// `mapCtx`; a null member degrades that term to its documented "unresolved"
+// value (see each function's own .cpp citation) rather than inventing one.
+
+// FUN_004369e0/FUN_00436e90 combined: scores a FRIENDLY-or-empty hex for a
+// melee/short-range unit (delegates to the ranged formula internally when
+// the unit's own weapon Range>1, matching the decompiled body's own
+// dispatch -- this is NOT a caller-side "pick scorer by class" switch).
+int scoreFriendlyHex(const BattleState& state, int unitIdx, int hexId, const SpreadTable& unitTypes,
+                     const SpreadTable& weapons, const AiPrefs& prefs, const AiMapContext& mapCtx);
+
+// FUN_00436c90: the Engineer-class sibling of scoreFriendlyHex, strategy-
+// keyed (ai_DrlEmitGroupOrders' own `plan.globalStrategy`, 0=Attack/
+// 1=Defend). APPROXIMATION (owner-ruled, ai.md): FUN_00437750, the
+// structure-target probe both call sites test only zero/nonzero, is itself
+// UNOPENED past its own boolean role -- its five class-keyed value
+// delegates are NOT ported (task's own explicit instruction). Substituted
+// with the SAME "hex carries one of {0x100,0x4000,0x200} directly" test the
+// formula's own `local_8` computes independently, since no better proxy is
+// available without those delegates.
+int scoreEngineerHex(const BattleState& state, int unitIdx, int hexId, int globalStrategy,
+                     const AiMapContext& mapCtx);
+
+// FUN_00436910: scores a candidate ENEMY-owned objective hex for an
+// attack-postured unit -- VP terms (x3 opposing-side, x5 own-side) plus a
+// distance term, divided by the count of enemy units within 3 hexes of the
+// candidate (risk discount) when that count is positive. No AiPrefs weight
+// anywhere in this formula (unlike scoreFriendlyHex/scoreEngineerHex) --
+// re-derived and confirmed directly against the decompiled body, not an
+// oversight.
+int scoreAttackTargetHex(const BattleState& state, int unitIdx, int hexId, const AiMapContext& mapCtx);
+
+// ---- Wave 8 Task H: the three candidate gatherers ------------------------
+// re/export/decomp bodies, pinned (radii/filters/caps read directly off
+// each function): FUN_00437bb0, FUN_00437520, FUN_00437e60.
+
+// ai_DrlFindNearbyFriendlyHexes: every on-board hex within `radius` of
+// `centerHex` that is either empty or occupied by a `unitIdx`-side unit
+// (first occupant only, matching the decompiled body's own single-occupant
+// read). "On-board" APPROXIMATED as non-negative col/row -- the SAME
+// convention bestAdjacentAttackHex's own citation already uses (no
+// ScenarioMap threaded into this specific check; unlike the scorers above,
+// the gatherers' own board-bound test doesn't need per-hex DATA, just an
+// upper/lower bound this port doesn't have without a map). Capped at 2000
+// (the decompiled body's own cap, unreachable for any real board+radius
+// this port exercises).
+std::vector<int> findNearbyFriendlyHexes(const BattleState& state, int unitIdx, int centerHex, int radius);
+
+// ai_DrlFindWeakEnemyObjectiveHexes: EVERY hex with a KNOWN owner
+// (`state.vpOwner`, this port's own available ownership data -- the
+// original scans the WHOLE board via a raw per-hex owner array this port
+// doesn't parse, so an uncaptured-but-VP-bearing hex is invisible here,
+// a divergence from the literal original) that isn't `unitIdx`'s own side,
+// carries positive combined VP value (`MapHex::list8[0]+list8[1]`, via
+// `mapCtx`), and is APPROXIMATED "weakly defended" as currently unoccupied
+// (ai.md: the real +0x5c/+0x60 fields "not independently pinned" -- no
+// substitute better than emptiness is available). Capped at 2000.
+std::vector<int> findWeakEnemyObjectiveHexes(const BattleState& state, int unitIdx,
+                                             const AiMapContext& mapCtx);
+
+// ai_DrlFindNearbyEnemyUnits: up to 20 living enemy-side unit indices within
+// `radius` hexes of `centerHex`.
+std::vector<int> findNearbyEnemyUnits(const BattleState& state, int unitIdx, int centerHex, int radius);
+
+// ---- Wave 8 Task H: the three combinators --------------------------------
+// APPROXIMATION (owner-ruled): ai_DrlAssignBestScoredHex/
+// ai_DrlAssignBestScoredAttackHex/ai_DrlAssignNearestUnusedTarget -- the
+// functions that COMBINE a gatherer with its scorer and pick a winner --
+// are UNOPENED interiors (ai.md's "REFUTED" section: never traced this
+// pass, not merely approximated). These three are this port's own smallest
+// defensible combinator over the pinned gatherers+scorers above: gather,
+// score every non-capped-out candidate, keep the max, mark it used. Not a
+// port of a read function body, because none exists in the export set.
+
+// Cases 8/10/0xb-else's own combinator: best-scoring candidate from
+// findNearbyFriendlyHexes(unitIdx, unit's own hex, radius 3 [APPROXIMATION:
+// borrowed from FUN_00435480's own radius-3 call to this SAME gatherer --
+// FUN_00435480 is a DIFFERENT function on a DIFFERENT call path per ai.md's
+// own "REFUTED" section (ai_AssignDefensiveGroupOrder's still-unported
+// order==8 escalation, not this redirect), so its radius is a borrowed
+// data point, not a proven one]), scored via scoreEngineerHex for a
+// class-2 unit or scoreFriendlyHex otherwise. `excludeOwnHex` is the
+// literal 0/1 toggle ai.md's table cites (case 8 passes false, case 10
+// true; 0xb-else follows case 8's shape per ai.md: "matching value 8/10's
+// shape"). `usage` may be null (no cap enforced -- standalone-arm tests).
+std::optional<int> bestScoredFriendlyHex(const BattleState& state, int unitIdx,
+                                         const SpreadTable& unitTypes, const SpreadTable& weapons,
+                                         const AiPrefs& prefs, const AiMapContext& mapCtx,
+                                         int globalStrategy, bool excludeOwnHex, AiTargetUsage* usage);
+
+// Case 0xc's own `>=1` branch combinator: best-scoring candidate from
+// findWeakEnemyObjectiveHexes, scored via scoreAttackTargetHex.
+std::optional<int> bestScoredWeakEnemyObjectiveHex(const BattleState& state, int unitIdx,
+                                                   const AiMapContext& mapCtx, AiTargetUsage* usage);
+
+// Case 6's own combinator (and case 0xc's `<1` middle sub-branch, ai.md:
+// "the SAME pairing decision-value 6 uses"): nearest (by hex distance from
+// the scoring unit's own current hex) unused candidate from
+// findNearbyEnemyUnits(unitIdx, centerHex, radius), returning that enemy's
+// OWN current hex. `centerHex` is the group's own objectiveHex (ai.md:
+// "args include group's +0xc"); `radius` 10 is case 0xc's own pinned value,
+// reused here too since decision-value 6's own direct call site pins no
+// radius of its own (APPROXIMATION).
+std::optional<int> nearestUnusedEnemyTarget(const BattleState& state, int unitIdx, int centerHex,
+                                            int radius, AiTargetUsage* usage);
+
+// FUN_00437120/FUN_00437190, PINNED: true if ANY of `hexId`'s 6 neighbors
+// carries the gate flags (0x20 OR 0x40) AND one of the structure flags
+// (0x100/0x200/0x400/0x800/0x2000), read via the SAME effectiveTerrFxMask
+// bitmask movement.h/terrfx.h already resolve terrain through (this port's
+// own equivalent of the runtime's per-hex `unk_0xc` bitfield -- the task's
+// own "check whether the port's map/terrain data already exposes these
+// flag bits" question, answered yes). Feeds scoreFriendlyHex's own +100
+// bonus term.
+bool hexHasNeighborStructure(const AiMapContext& mapCtx, int hexId);
+
 // ai_DrlEmitGroupOrders' own 13-arm per-unit dispatch (ai.md's table),
 // ISOLATED from the phase/posture/Rest-gate machinery that decides WHICH
 // `decisionValue` (1..0xd) applies to a given unit -- that selection stays
@@ -223,9 +402,19 @@ int repositionTargetForClass(const BattleState& state, int unitIdx, const Spread
 // order outside the normal planning pass. nullopt for a decision value with
 // no arm (ai.md: NAI_GLOBAL_NONE/99999, phase-1's always-empty default in
 // this port -- "no arm, no order").
+// `prefs`/`mapCtx`/`usage`/`globalStrategy` (Wave 8 Task H, all defaulted so
+// every existing arm-level test keeps compiling): feed the real per-arm
+// scorers cases 8/10/0xb-else/0xc/6 now use instead of the uniform
+// "combat-line alias" placeholder. Defaulted `prefs=AiPrefs{}`/
+// `mapCtx={}`/`usage=nullptr` degrade those five arms to their OLD
+// unconditional-Move-to-Combat-Line shape whenever no real candidate scores
+// (empty gather, e.g. no map threaded) -- never a crash, matching this
+// file's own graceful-degradation convention throughout.
 std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int groupIndex,
                                       const AiGroup& group, int decisionValue,
-                                      const SpreadTable& unitTypes, const SpreadTable& weapons);
+                                      const SpreadTable& unitTypes, const SpreadTable& weapons,
+                                      const AiPrefs& prefs = AiPrefs{}, const AiMapContext& mapCtx = {},
+                                      int globalStrategy = 0, AiTargetUsage* usage = nullptr);
 
 // ---- The planner itself -------------------------------------------------
 
@@ -329,8 +518,20 @@ std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int
 // call to call -- this seam is plain value semantics (AiPlan is copyable),
 // no ownership/lifetime contract beyond "valid for the duration of this
 // call."
+//
+// `mapCtx` (Wave 8 Task H, defaulted `{}` -- every pre-existing call site
+// keeps compiling unchanged): threaded down into the real per-arm scorers
+// (cases 8/10/0xb-else/0xc/6, emitArmForUnit's own citation) for their VP-
+// per-hex/terrain terms. A default-constructed (all-null) `mapCtx` degrades
+// those five arms to their old uniform Move-to-Combat-Line shape -- this
+// file's `computeObjectiveHex`/`bestAdjacentAttackHex`/
+// `repositionTargetForClass` stay genuinely ScenarioMap-free as before
+// (ai.md's own citations on those three, unchanged); only the NEW scorers
+// this task adds read `mapCtx`, since their own pinned formulas are
+// unavoidably terrain/VP-dependent (state_BuildTerrainEffects, MapHex::
+// list8) in a way the three pre-existing approximations aren't.
 AiPlan planAiTurn(const BattleState& state, const Roster& roster, const SpreadTable& unitTypes,
                   const SpreadTable& weapons, const AiPrefs& prefs, int totalTurns, Rng& chanceRng,
-                  const AiPlan* previous = nullptr);
+                  const AiPlan* previous = nullptr, const AiMapContext& mapCtx = {});
 
 }  // namespace cwg2

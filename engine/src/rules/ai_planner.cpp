@@ -459,7 +459,8 @@ void applyObjectiveHysteresis(const BattleState& state, AiGroup& g) {
 // ---- Emission: ai_DrlEmitGroupOrders (004a7bb0) ---------------------------
 
 void emitForGroup(const BattleState& state, AiGroup& g, int groupIndex, const SpreadTable& unitTypes,
-                  const SpreadTable& weapons, int strategy, int totalTurns, Rng& chanceRng,
+                  const SpreadTable& weapons, const AiPrefs& prefs, const AiMapContext& mapCtx,
+                  int strategy, int totalTurns, Rng& chanceRng, AiTargetUsage& usage,
                   std::vector<AiOrder>& orders) {
     if (!g.active || g.phase0.empty()) return;
 
@@ -493,7 +494,8 @@ void emitForGroup(const BattleState& state, AiGroup& g, int groupIndex, const Sp
     }
 
     for (int unitIdx : g.phase0) {
-        if (auto order = emitArmForUnit(state, unitIdx, groupIndex, g, decision, unitTypes, weapons))
+        if (auto order = emitArmForUnit(state, unitIdx, groupIndex, g, decision, unitTypes, weapons, prefs,
+                                        mapCtx, strategy, &usage))
             orders.push_back(*order);
     }
 }
@@ -575,9 +577,293 @@ int repositionTargetForClass(const BattleState& state, int unitIdx, const Spread
     return u.hexId;
 }
 
+namespace {
+
+// ---- Wave 8 Task H: map-context accessors ---------------------------------
+
+// MapHex::list8[side] (mhx.md field 8, the per-side victory-hex VP value --
+// battle_state.h's own citation on the SAME field, there for the capture-
+// event award; here for the AI scorers' own VP terms). 0 when `mapCtx` has
+// no map, the hex doesn't resolve, or `side` is out of `list8`'s own range
+// -- never invents a value.
+int vpAt(const AiMapContext& mapCtx, int hexId, int side) {
+    if (!mapCtx.map || side < 0) return 0;
+    const MapHex* hex = hexAt(*mapCtx.map, hexId);
+    if (!hex || size_t(side) >= hex->list8.size()) return 0;
+    return hex->list8[size_t(side)];
+}
+
+// Thin wrapper over rules::terrainEffectSum (movement.h) -- nullopt when
+// `mapCtx` is incomplete or the field doesn't resolve, matching
+// terrainEffectSum's own "never invent a missing row's value" contract.
+std::optional<int> terrainFieldAt(const BattleUnit& unit, const SpreadTable& unitTypes,
+                                  const AiMapContext& mapCtx, int hexId, int TerrFxRow::*field) {
+    if (!mapCtx.map || !mapCtx.tileInfo || !mapCtx.terrFx || !mapCtx.transFx) return std::nullopt;
+    const TerrainEffectSum s =
+        terrainEffectSum(unit, unitTypes, *mapCtx.map, *mapCtx.tileInfo, *mapCtx.terrFx, *mapCtx.transFx,
+                         hexId, field);
+    if (!s.resolved) return std::nullopt;
+    return s.total;
+}
+
+}  // namespace
+
+// ---- Wave 8 Task H: the real per-arm scorers ------------------------------
+
+bool hexHasNeighborStructure(const AiMapContext& mapCtx, int hexId) {
+    if (!mapCtx.map || !mapCtx.tileInfo) return false;
+    const int col = hexId / 100, row = hexId % 100;
+    // FUN_00437120's own 6-neighbor loop [RE, PINNED].
+    for (const auto& [nc, nr] : hexNeighbors(col, row)) {
+        if (nc < 0 || nr < 0) continue;  // on-board sanity filter, this file's own established convention
+        const MapHex* nh = hexAt(*mapCtx.map, nc * 100 + nr);
+        if (!nh) continue;
+        const auto mask = effectiveTerrFxMask(*nh, *mapCtx.tileInfo);
+        if (!mask) continue;
+        // FUN_00437190's own two-tier bitmask test [RE, PINNED]: gate flags
+        // (0x20|0x40) AND one of the structure flags.
+        constexpr uint32_t kGateBits = 0x20 | 0x40;
+        constexpr uint32_t kStructBits = 0x100 | 0x200 | 0x400 | 0x800 | 0x2000;
+        if ((*mask & kGateBits) != 0 && (*mask & kStructBits) != 0) return true;
+    }
+    return false;
+}
+
+int scoreFriendlyHex(const BattleState& state, int unitIdx, int hexId, const SpreadTable& unitTypes,
+                     const SpreadTable& weapons, const AiPrefs& prefs, const AiMapContext& mapCtx) {
+    const auto& u = state.units[size_t(unitIdx)];
+    // FUN_004369e0's own internal dispatch [RE, PINNED]: NOT a caller-side
+    // class switch -- the melee scorer's own body delegates to the ranged
+    // one whenever the unit's weapon Range>1.
+    if (weaponIntCol(u, weapons, "Range", 0) > 1) {
+        const int dist = hexDistance(u.hexId, hexId);
+        int nearestEnemyDist = INT_MAX;  // FUN_0043aac0: nearest enemy UNIT, distance from the unit's OWN current hex
+        for (const auto& v : state.units) {
+            if (v.side == u.side || v.men <= 0) continue;
+            nearestEnemyDist = std::min(nearestEnemyDist, hexDistance(u.hexId, v.hexId));
+        }
+        int firingRichness = 0;  // FUN_00437f10: enemies within weapon range of `hexId`
+        const int range = weaponIntCol(u, weapons, "Range", 0);
+        for (const auto& v : state.units) {
+            if (v.side == u.side || v.men <= 0) continue;
+            if (hexDistance(hexId, v.hexId) <= range) {
+                // FUN_004333f0, the box/LOS filter FUN_00437f10 also applies,
+                // is itself an unopened multi-function tree (ai.md/task's own
+                // citation) -- APPROXIMATION: always-true.
+                ++firingRichness;
+            }
+        }
+        // `g_MapHexGrid[...].unk_0x30+8`: UNPINNED anywhere in ai.md (unlike
+        // its neighbors +0xc/+0x10/+0x14) -- APPROXIMATION: omitted (0)
+        // rather than a guessed semantic.
+        constexpr int kUnpinnedField8 = 0;
+        const int coverPrepared = terrainFieldAt(u, unitTypes, mapCtx, hexId, &TerrFxRow::coverPrepared).value_or(0);
+        const int coverNatural = terrainFieldAt(u, unitTypes, mapCtx, hexId, &TerrFxRow::coverNatural).value_or(0);
+        const int morale = terrainFieldAt(u, unitTypes, mapCtx, hexId, &TerrFxRow::morale).value_or(0);
+        int score = ((kUnpinnedField8 + firingRichness * 5) * 2 + coverPrepared) * 5 +
+                    morale * prefs.defensiveMoraleWeight + coverNatural * 6 + (5 / (dist + 1));
+        if (nearestEnemyDist > 2 && nearestEnemyDist < 7) score += 100 / nearestEnemyDist;
+        return score;
+    }
+
+    const int dist = hexDistance(u.hexId, hexId);
+    // Original's own gate ORDER [RE, PINNED]: Morale<0 first, then Move<1.
+    const auto moraleOpt = terrainFieldAt(u, unitTypes, mapCtx, hexId, &TerrFxRow::morale);
+    if (!moraleOpt || *moraleOpt < 0) return 0;
+    const auto moveOpt = terrainFieldAt(u, unitTypes, mapCtx, hexId, &TerrFxRow::move);
+    if (!moveOpt || *moveOpt < 1) return 0;
+
+    int score = (10 / (dist + 1)) + prefs.defensiveMoraleWeight * (*moraleOpt);
+    // "Both per-side ownership markers zero" [RE, PINNED] -- ported via
+    // state.vpOwner (hex absent == unclaimed), computeObjectiveHex's own
+    // already-established equivalence for this exact per-side marker array.
+    if (state.vpOwner.find(hexId) == state.vpOwner.end()) {
+        const int other = 1 - u.side;
+        score += vpAt(mapCtx, hexId, other) * (prefs.defensiveVpWeight / 2) +
+                vpAt(mapCtx, hexId, u.side) * prefs.defensiveVpWeight;
+    }
+    const int coverNatural = terrainFieldAt(u, unitTypes, mapCtx, hexId, &TerrFxRow::coverNatural).value_or(0);
+    // The guard above already proves weapon Range<=1 on this path, so the
+    // original's own `local_4<2 ? ...*3 : ...*20` branch always takes its
+    // *3 arm here -- the *20 arm is dead code under that guard, not
+    // modeled. The *3 operand itself is the SAME unpinned `unk_0x30+8`
+    // field as the ranged scorer above -- APPROXIMATION: omitted (0).
+    score += coverNatural * 6;
+    if (hexHasNeighborStructure(mapCtx, hexId)) score += 100;
+    return score;
+}
+
+int scoreEngineerHex(const BattleState& state, int unitIdx, int hexId, int globalStrategy,
+                     const AiMapContext& mapCtx) {
+    const auto& u = state.units[size_t(unitIdx)];
+    if (!mapCtx.map || !mapCtx.tileInfo) return 0;
+    const MapHex* hex = hexAt(*mapCtx.map, hexId);
+    if (!hex) return 0;
+    const uint32_t mask = effectiveTerrFxMask(*hex, *mapCtx.tileInfo).value_or(0);
+
+    // `local_8` [RE, PINNED]: hex carries one of these three flags directly.
+    constexpr uint32_t kDirectStructBits = 0x100 | 0x4000 | 0x200;
+    const bool hasDirectStruct = (mask & kDirectStructBits) != 0;
+    // FUN_00437750: APPROXIMATION (owner-ruled, task's own instruction) --
+    // both call sites only test zero/nonzero, so this stands in as a
+    // boolean "structure target present" proxy; its own five class-keyed
+    // value delegates are NOT ported. No independent signal is available
+    // without them, so this substitutes the SAME direct-flag test above.
+    const bool structureTargetPresent = hasDirectStruct;  // APPROXIMATION
+    const bool hexEmpty = state.unitsAt(hexId).empty();
+
+    const int dist = hexDistance(u.hexId, hexId);
+    int score = 10 / (dist + 1);
+    if (globalStrategy == 0) {  // Attack [RE, PINNED polarity]
+        if (structureTargetPresent && hasDirectStruct && (mask & 0x80000) != 0 && hexEmpty) score += 0x96;
+        if (structureTargetPresent && (mask & 0x40) != 0 && hexEmpty) return score + 300;
+    } else {  // Defend
+        if (structureTargetPresent && hasDirectStruct && (mask & 0x80000) == 0 && hexEmpty) score += 0x96;
+    }
+    return score;
+}
+
+int scoreAttackTargetHex(const BattleState& state, int unitIdx, int hexId, const AiMapContext& mapCtx) {
+    const auto& u = state.units[size_t(unitIdx)];
+    const int dist = hexDistance(u.hexId, hexId);
+    const int other = 1 - u.side;
+    int score = vpAt(mapCtx, hexId, other) * 3 + vpAt(mapCtx, hexId, u.side) * 5 + (100 / (dist + 1));
+    const int nearbyEnemies = countEnemiesWithinRange(state, unitIdx, hexId, 3);
+    if (nearbyEnemies > 0) score /= nearbyEnemies;
+    return score;
+}
+
+// ---- Wave 8 Task H: the three candidate gatherers -------------------------
+
+std::vector<int> findNearbyFriendlyHexes(const BattleState& state, int unitIdx, int centerHex, int radius) {
+    std::vector<int> out;
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return out;
+    const auto& u = state.units[size_t(unitIdx)];
+    const int col0 = centerHex / 100, row0 = centerHex % 100;
+    for (int c = col0 - radius; c <= col0 + radius; ++c) {
+        for (int r = row0 - radius; r <= row0 + radius; ++r) {
+            if (c < 0 || r < 0) continue;  // on-board sanity filter (this file's own established convention)
+            const int hex = c * 100 + r;
+            if (hexDistance(centerHex, hex) > radius) continue;
+            const auto& occ = state.unitsAt(hex);
+            const bool friendlyOrEmpty = occ.empty() || state.units[size_t(occ.front())].side == u.side;
+            if (!friendlyOrEmpty) continue;
+            out.push_back(hex);
+            if (out.size() >= 2000) return out;  // FUN_00437bb0's own cap [RE, PINNED]
+        }
+    }
+    return out;
+}
+
+std::vector<int> findWeakEnemyObjectiveHexes(const BattleState& state, int unitIdx,
+                                             const AiMapContext& mapCtx) {
+    std::vector<int> out;
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return out;
+    const auto& u = state.units[size_t(unitIdx)];
+    for (const auto& [hexId, owner] : state.vpOwner) {
+        if (owner == u.side) continue;
+        if (vpAt(mapCtx, hexId, 0) + vpAt(mapCtx, hexId, 1) <= 0) continue;
+        if (!state.unitsAt(hexId).empty()) continue;  // "weakly defended" APPROXIMATION -- see header citation
+        out.push_back(hexId);
+        if (out.size() >= 2000) break;  // FUN_00437520's own cap [RE, PINNED]
+    }
+    return out;
+}
+
+std::vector<int> findNearbyEnemyUnits(const BattleState& state, int unitIdx, int centerHex, int radius) {
+    std::vector<int> out;
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return out;
+    const auto& u = state.units[size_t(unitIdx)];
+    for (size_t i = 0; i < state.units.size(); ++i) {
+        const auto& v = state.units[i];
+        if (v.side == u.side || v.men <= 0) continue;
+        if (hexDistance(centerHex, v.hexId) <= radius) {
+            out.push_back(int(i));
+            if (out.size() >= 20) break;  // FUN_00437e60's own cap [RE, PINNED]
+        }
+    }
+    return out;
+}
+
+// ---- Wave 8 Task H: the three combinators (APPROXIMATION -- see header) ---
+
+std::optional<int> bestScoredFriendlyHex(const BattleState& state, int unitIdx,
+                                         const SpreadTable& unitTypes, const SpreadTable& weapons,
+                                         const AiPrefs& prefs, const AiMapContext& mapCtx,
+                                         int globalStrategy, bool excludeOwnHex, AiTargetUsage* usage) {
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return std::nullopt;
+    const auto& u = state.units[size_t(unitIdx)];
+    const std::vector<int> candidates = findNearbyFriendlyHexes(state, unitIdx, u.hexId, 3);
+    const bool isEngineer = unitClassOf(u, unitTypes) == 2;
+
+    int bestHex = -1;
+    int bestScore = INT_MIN;
+    for (int hex : candidates) {
+        if (excludeOwnHex && hex == u.hexId) continue;
+        if (usage) {
+            const auto it = usage->hexCount.find(hex);
+            if (it != usage->hexCount.end() && it->second >= 2) continue;  // usage cap
+        }
+        const int score = isEngineer ? scoreEngineerHex(state, unitIdx, hex, globalStrategy, mapCtx)
+                                     : scoreFriendlyHex(state, unitIdx, hex, unitTypes, weapons, prefs, mapCtx);
+        if (score > bestScore) {
+            bestScore = score;
+            bestHex = hex;
+        }
+    }
+    if (bestHex < 0) return std::nullopt;
+    if (usage) ++usage->hexCount[bestHex];
+    return bestHex;
+}
+
+std::optional<int> bestScoredWeakEnemyObjectiveHex(const BattleState& state, int unitIdx,
+                                                   const AiMapContext& mapCtx, AiTargetUsage* usage) {
+    const std::vector<int> candidates = findWeakEnemyObjectiveHexes(state, unitIdx, mapCtx);
+    int bestHex = -1;
+    int bestScore = INT_MIN;
+    for (int hex : candidates) {
+        if (usage) {
+            const auto it = usage->hexCount.find(hex);
+            if (it != usage->hexCount.end() && it->second >= 2) continue;
+        }
+        const int score = scoreAttackTargetHex(state, unitIdx, hex, mapCtx);
+        if (score > bestScore) {
+            bestScore = score;
+            bestHex = hex;
+        }
+    }
+    if (bestHex < 0) return std::nullopt;
+    if (usage) ++usage->hexCount[bestHex];
+    return bestHex;
+}
+
+std::optional<int> nearestUnusedEnemyTarget(const BattleState& state, int unitIdx, int centerHex,
+                                            int radius, AiTargetUsage* usage) {
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return std::nullopt;
+    const auto& u = state.units[size_t(unitIdx)];
+    const std::vector<int> candidates = findNearbyEnemyUnits(state, unitIdx, centerHex, radius);
+    int bestUnit = -1;
+    int bestDist = INT_MAX;
+    for (int idx : candidates) {
+        if (usage) {
+            const auto it = usage->enemyUnitIndexCount.find(idx);
+            if (it != usage->enemyUnitIndexCount.end() && it->second >= 2) continue;
+        }
+        const int d = hexDistance(u.hexId, state.units[size_t(idx)].hexId);
+        if (d < bestDist) {
+            bestDist = d;
+            bestUnit = idx;
+        }
+    }
+    if (bestUnit < 0) return std::nullopt;
+    if (usage) ++usage->enemyUnitIndexCount[bestUnit];
+    return state.units[size_t(bestUnit)].hexId;
+}
+
 std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int groupIndex,
                                       const AiGroup& g, int decisionValue, const SpreadTable& unitTypes,
-                                      const SpreadTable& weapons) {
+                                      const SpreadTable& weapons, const AiPrefs& prefs,
+                                      const AiMapContext& mapCtx, int globalStrategy, AiTargetUsage* usage) {
     const int ownHex = state.units[size_t(unitIdx)].hexId;
     AiOrder o;
     o.unitNum = unitIdx;
@@ -615,6 +901,36 @@ std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int
         o.auxTarget = ownHex;  // "unit's own cached hex id (+0x8c)" [RE ai.md]
     };
 
+    // Cases 8/10/0xb-else's own real combinator (Wave 8 Task H, supersedes
+    // the moveToCombatLineUnconditional placeholder those three used to
+    // share): best-scored friendly/empty hex within radius 3, falling back
+    // to the OLD combat-line placeholder only if no candidate scores at all
+    // (empty gather -- e.g. no map threaded, this file's own graceful-
+    // degradation convention).
+    auto moveToScoredHexOr = [&](bool excludeOwnHex) {
+        if (auto hex = bestScoredFriendlyHex(state, unitIdx, unitTypes, weapons, prefs, mapCtx,
+                                             globalStrategy, excludeOwnHex, usage)) {
+            o.action = AiAction::kMoveToScoredHex;
+            o.targetHex = *hex;
+            o.auxTarget = ownHex;
+        } else {
+            moveToCombatLineUnconditional();
+        }
+    };
+
+    // Case 6's own real combinator (and case 0xc's `<1` middle sub-branch):
+    // nearest unused enemy unit within radius 10 of `centerHex`, falling
+    // back to the OLD combat-line placeholder if none found.
+    auto attackNearbyTargetOr = [&](int centerHex) {
+        if (auto hex = nearestUnusedEnemyTarget(state, unitIdx, centerHex, /*radius=*/10, usage)) {
+            o.action = AiAction::kAttackNearbyTarget;
+            o.targetHex = *hex;
+            o.auxTarget = ownHex;
+        } else {
+            moveToCombatLineUnconditional();
+        }
+    };
+
     switch (decisionValue) {
         case 1:  // group-0 placeholder arm -- dead in this port (no group ever carries order==1)
             o.action = AiAction::kNoop;
@@ -635,42 +951,56 @@ std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int
         case 5:
             digInOr(AiAction::kRest, -1);
             break;
-        case 6:  // APPROXIMATION (owner-ruled, ai.md "smallest approximation") -- Move-to-Combat-Line,
-                 // UNGATED [RE ai.md Task 12 fix round: "never Rest or Dig-In"]
-            moveToCombatLineUnconditional();
+        case 6:  // ai_DrlFindNearbyEnemyUnits -> ai_DrlAssignNearestUnusedTarget [RE ai.md, "args
+                 // include group's +0xc" -- centerHex is the group's own objectiveHex]
+            attackNearbyTargetOr(g.objectiveHex);
             break;
         case 7:
             digInOr(AiAction::kMoveAdjacent, g.objectiveHex);
             break;
-        case 8:  // APPROXIMATION (owner-ruled, ai.md "smallest approximation") -- Move-to-Combat-Line,
-                 // UNGATED [RE ai.md Task 12 fix round: "never Rest or Dig-In"]
-            moveToCombatLineUnconditional();
+        case 8:  // ai_DrlFindNearbyFriendlyHexes -> ai_DrlAssignBestScoredHex, literal 0
+                 // (don't exclude the unit's own hex) [RE ai.md]
+            moveToScoredHexOr(/*excludeOwnHex=*/false);
             break;
         case 9:  // direct -- ai_DrlBestAdjacentAttackHex, unconditional (no dig-in gate) [RE ai.md]
             o.action = AiAction::kAttackAtScoredHex;  // == 0xa/10 -- coincides numerically with decision-value 10 below, unrelated
             o.targetHex = bestAdjacentAttackHex(state, unitIdx, weapons);
             o.auxTarget = ownHex;
             break;
-        case 10:  // APPROXIMATION (owner-ruled, ai.md "smallest approximation") -- Move-to-Combat-Line,
-                  // UNGATED (ai.md's own decision-value 10, decimal == 0xa)
-                  // [RE ai.md Task 12 fix round: "never Rest or Dig-In"]
-            moveToCombatLineUnconditional();
+        case 10:  // ai_DrlFindNearbyFriendlyHexes -> ai_DrlAssignBestScoredHex, literal 1
+                  // (DO exclude the unit's own hex) -- sibling of value 8 [RE ai.md]
+            moveToScoredHexOr(/*excludeOwnHex=*/true);
             break;
         case 0xb:
             if (g.posture == AiPosture::kOrgEchelon) {
                 o.action = AiAction::kAttack;
                 o.targetHex = repositionTargetForClass(state, unitIdx, unitTypes);
                 o.auxTarget = ownHex;
-            } else {  // APPROXIMATION (owner-ruled, ai.md "smallest approximation") -- Move-to-Combat-Line,
-                      // UNGATED (posture==kMajorityEngineer, the only other way here)
-                      // [RE ai.md Task 12 fix round: "never Rest or Dig-In"]
-                moveToCombatLineUnconditional();
+            } else {  // posture==kMajorityEngineer, the only other way here -- "matching value
+                      // 8/10's shape" [RE ai.md]
+                moveToScoredHexOr(/*excludeOwnHex=*/false);
             }
             break;
-        case 0xc:  // APPROXIMATION (owner-ruled, ai.md "smallest approximation") -- Move-to-Combat-Line,
-                   // UNGATED, all three sub-branches collapsed
-                   // [RE ai.md Task 12 fix round: "never Rest or Dig-In"]
-            moveToCombatLineUnconditional();
+        case 0xc:  // Nested, PINNED structure [RE ai.md]: >=1 weak-enemy-objective candidate ->
+                   // best-scored one, action 3; else >=1 nearby enemy (radius 10) -> nearest
+                   // unused, action 6 (the SAME pairing decision-value 6 uses); else direct
+                   // action 6 targeting the group's own cached objective (FUN_00435c80,
+                   // APPROXIMATION: this port's nearest substitute is the group's objectiveHex,
+                   // the same "group-cached target" role FUN_00435c80 fills elsewhere).
+            if (auto weak = bestScoredWeakEnemyObjectiveHex(state, unitIdx, mapCtx, usage)) {
+                o.action = AiAction::kAttack;
+                o.targetHex = *weak;
+                o.auxTarget = ownHex;
+            } else if (auto nearby = nearestUnusedEnemyTarget(state, unitIdx, g.objectiveHex,
+                                                              /*radius=*/10, usage)) {
+                o.action = AiAction::kAttackNearbyTarget;
+                o.targetHex = *nearby;
+                o.auxTarget = ownHex;
+            } else {
+                o.action = AiAction::kAttackNearbyTarget;
+                o.targetHex = g.objectiveHex;  // APPROXIMATION (FUN_00435c80 stand-in)
+                o.auxTarget = ownHex;
+            }
             break;
         case 0xd:
             o.action = AiAction::kAttack;
@@ -687,9 +1017,13 @@ std::optional<AiOrder> emitArmForUnit(const BattleState& state, int unitIdx, int
 
 AiPlan planAiTurn(const BattleState& state, const Roster& roster, const SpreadTable& unitTypes,
                   const SpreadTable& weapons, const AiPrefs& prefs, int totalTurns, Rng& chanceRng,
-                  const AiPlan* previous) {
+                  const AiPlan* previous, const AiMapContext& mapCtx) {
     AiPlan plan;
     const int side = state.currentSide;
+    // Per-PLAN "already used" tracking for the real scorer combinators
+    // (Wave 8 Task H, AiTargetUsage's own citation) -- fresh every call,
+    // shared across every group's emission this call.
+    AiTargetUsage usage;
 
     // Carry forward persisted groups [RE ai.md fix round]: `active` is never
     // cleared once a group forms, and membership is stable multi-turn --
@@ -743,8 +1077,8 @@ AiPlan planAiTurn(const BattleState& state, const Roster& roster, const SpreadTa
     for (auto& g : plan.groups) applyObjectiveHysteresis(state, g);
 
     for (size_t i = 0; i < plan.groups.size(); ++i) {
-        emitForGroup(state, plan.groups[i], static_cast<int>(i), unitTypes, weapons, plan.globalStrategy,
-                    totalTurns, chanceRng, plan.orders);
+        emitForGroup(state, plan.groups[i], static_cast<int>(i), unitTypes, weapons, prefs, mapCtx,
+                    plan.globalStrategy, totalTurns, chanceRng, usage, plan.orders);
     }
 
     // Queue terminator [RE ai.md "Half-turn pacing": "append terminating

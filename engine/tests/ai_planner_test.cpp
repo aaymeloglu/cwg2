@@ -17,6 +17,8 @@
 #include "gamedata/roster.h"
 #include "rules/ai_planner.h"
 #include "rules/battle_state.h"
+#include "rules/combat.h"    // hexDistance
+#include "rules/movement.h"  // hexNeighbors
 #include "rules/rng.h"
 #include "rules_test_util.h"
 
@@ -128,6 +130,75 @@ AiPrefs neutralPrefs() {
     return p;
 }
 
+// ---------------------------------------------------------------------
+// Wave 8 Task H: minimal map/terrain fixtures for the real per-arm scorers
+// (scoreFriendlyHex/scoreEngineerHex/scoreAttackTargetHex, all `mapCtx`-
+// dependent). Mirrors movement_test.cpp's own makeUniformMap/TileInfo/
+// TerrFx/TransFx pattern.
+// ---------------------------------------------------------------------
+
+const std::string kAiTerrFxHeader =
+    " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
+    "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
+    "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n";
+const std::string kAiTransFxHeader = "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n";
+
+// A uniform 9x9 battlefield (cols/rows 0..8, plenty of room for radius-3/
+// radius-10 gathers without going negative), tile id 1 everywhere -- plain
+// "Grass"-like terrain, TerrFx bit 1, no VP/structure content (each test
+// overlays what it needs onto specific hexes via the returned map).
+ScenarioMap makeAiMap(int size = 9) {
+    ScenarioMap map;
+    map.info.xsize = size;
+    map.info.ysize = size;
+    map.hexes.assign(size_t(size) * size_t(size), MapHex{});
+    for (int c = 0; c < size; ++c) {
+        for (int r = 0; r < size; ++r) {
+            MapHex hex;
+            hex.hexId = c * 100 + r;
+            hex.tileId = 1;
+            hex.list3 = {99999, 99999, 99999, 99999};
+            hex.list8 = {0, 0};
+            map.hexes[size_t(c) * size_t(size) + size_t(r)] = hex;
+        }
+    }
+    return map;
+}
+
+TileInfoTable makeAiTileInfo() {
+    static const std::string kTsv =
+        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+        "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+    return parseTileInfo(reinterpret_cast<const uint8_t*>(kTsv.data()), kTsv.size(), "TILEINFO.TXT");
+}
+
+TransFxTable makeAiTransFx() {
+    const std::string tsv =
+        kAiTransFxHeader + "1\t1\t0\t0\tGrass\t\t\"(Base terrain, can accept overlays)\"\r\n";
+    return parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
+}
+
+// TERRFX.TXT stand-in: terrain id 1, class `cls`, both formations, hand-
+// chosen Move/Prepared/Natural/Morale values a test can verify its own
+// formula term against directly. Other columns are inert filler.
+TerrFxTable makeAiTerrFx(int cls, int move, int prepared, int natural, int morale) {
+    auto row = [&](int formation) {
+        return "1\tGrass\t" + std::to_string(cls) + "\t" + std::to_string(formation) + "\tGrass\t0\t" +
+               std::to_string(move) + "\t3\t0\t3\t0\t1\t" + std::to_string(prepared) + "\t" +
+               std::to_string(natural) + "\t0\t0\t" + std::to_string(morale) +
+               "\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\tGrass\tGrass\r\n";
+    };
+    const std::string tsv = kAiTerrFxHeader + row(0) + row(1);
+    return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
+}
+
+MapHex* findHex(ScenarioMap& map, int hexId) {
+    for (auto& h : map.hexes)
+        if (h.hexId == hexId) return &h;
+    return nullptr;
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------
@@ -176,7 +247,8 @@ TEST_CASE("every planned order carries a known action code and a resolvable unit
     static const std::vector<int> kKnownActions = {
         AiAction::kNoop,     AiAction::kMoveToCombatLine, AiAction::kAttack,     AiAction::kDigIn,
         AiAction::kRest,     AiAction::kAttackVariant,    AiAction::kMoveAdjacent,
-        AiAction::kAttackAtScoredHex, AiAction::kTerminator,
+        AiAction::kAttackAtScoredHex, AiAction::kMoveToScoredHex, AiAction::kAttackNearbyTarget,
+        AiAction::kTerminator,
     };
     for (const auto& o : plan.orders) {
         CHECK(std::find(kKnownActions.begin(), kKnownActions.end(), o.action) != kKnownActions.end());
@@ -706,9 +778,11 @@ TEST_CASE("emitArmForUnit: decision-value 9 queues action 0xa unconditionally "
     CHECK(order->groupIndex == 0);
 }
 
-TEST_CASE("emitArmForUnit: decision-value 10 queues kMoveToCombatLine "
-          "unconditionally, NOT action 0xa and NOT gated by shouldDigInInstead "
-          "[RE ai.md Task 12 fix round: 'never Rest or Dig-In', mutation tooth]") {
+TEST_CASE("emitArmForUnit: decision-value 10 queues kMoveToScoredHex (Wave 8 "
+          "Task H's real best-scored-hex targeting, superseding the old "
+          "combat-line placeholder), NOT action 0xa and NOT gated by "
+          "shouldDigInInstead [RE ai.md Task 12 fix round: 'never Rest or "
+          "Dig-In', mutation tooth]") {
     Fixture f = makeFixture(
         {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(2000, 1, 9999, 9001, 501, 2)},
         {makeOrg(1, 1), makeOrg(2, 2)});
@@ -719,7 +793,8 @@ TEST_CASE("emitArmForUnit: decision-value 10 queues kMoveToCombatLine "
     auto order = emitArmForUnit(f.state, 0, 0, g, /*decisionValue=*/10, makeUnitTypes(), makeWeapons());
     REQUIRE(order.has_value());
     CHECK(order->action != AiAction::kAttackAtScoredHex);
-    CHECK(order->action == AiAction::kMoveToCombatLine);
+    CHECK(order->action == AiAction::kMoveToScoredHex);
+    CHECK(order->action != AiAction::kDigIn);
 }
 
 // ---------------------------------------------------------------------
@@ -730,11 +805,15 @@ TEST_CASE("emitArmForUnit: decision-value 10 queues kMoveToCombatLine "
 // within 2 hexes must NOT degrade these arms to Dig-In the way it correctly
 // does for case 2. assignGroupOrders defaults to kAttack(6)/kDefend(8), so
 // these two are the arms that were actually causing the playtest's
-// dig-in-along-the-whole-front regression.
+// dig-in-along-the-whole-front regression. Wave 8 Task H superseded the old
+// uniform combat-line placeholder these two used to share with a real
+// scored target (kAttackNearbyTarget for 6, kMoveToScoredHex for 8) -- the
+// "never Dig-In" invariant these tests exist to guard is unchanged, only
+// the specific action queued when the gate correctly does NOT fire.
 // ---------------------------------------------------------------------
 
 TEST_CASE("emitArmForUnit: decision-value 6 (kAttack) with an enemy within 2 "
-          "hexes still queues kMoveToCombatLine, never Dig-In "
+          "hexes still queues kAttackNearbyTarget, never Dig-In "
           "[RE ai.md Task 12 fix round: 'never Rest or Dig-In']") {
     Fixture f = makeFixture(
         {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(2000, 1, 101, 9001, 501, 2)},
@@ -747,12 +826,12 @@ TEST_CASE("emitArmForUnit: decision-value 6 (kAttack) with an enemy within 2 "
     auto order = emitArmForUnit(f.state, 0, 0, g, /*decisionValue=*/AiGroupOrder::kAttack,
                                 makeUnitTypes(), makeWeapons());
     REQUIRE(order.has_value());
-    CHECK(order->action == AiAction::kMoveToCombatLine);
+    CHECK(order->action == AiAction::kAttackNearbyTarget);
     CHECK(order->action != AiAction::kDigIn);
 }
 
 TEST_CASE("emitArmForUnit: decision-value 8 (kDefend) with an enemy within 2 "
-          "hexes still queues kMoveToCombatLine, never Dig-In "
+          "hexes still queues kMoveToScoredHex, never Dig-In "
           "[RE ai.md Task 12 fix round: 'never Rest or Dig-In']") {
     Fixture f = makeFixture(
         {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(2000, 1, 101, 9001, 501, 2)},
@@ -765,7 +844,7 @@ TEST_CASE("emitArmForUnit: decision-value 8 (kDefend) with an enemy within 2 "
     auto order = emitArmForUnit(f.state, 0, 0, g, /*decisionValue=*/AiGroupOrder::kDefend,
                                 makeUnitTypes(), makeWeapons());
     REQUIRE(order.has_value());
-    CHECK(order->action == AiAction::kMoveToCombatLine);
+    CHECK(order->action == AiAction::kMoveToScoredHex);
     CHECK(order->action != AiAction::kDigIn);
 }
 
@@ -821,6 +900,544 @@ TEST_CASE("repositionTargetForClass's pinned default returns the unit's own "
           "current hex [RE ai.md, non-HQ/Engineer default]") {
     Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9001, 501, 1)}, {makeOrg(1, 1)});
     CHECK(repositionTargetForClass(f.state, 0, makeUnitTypes()) == 101);
+}
+
+// ---------------------------------------------------------------------
+// Wave 8 Task H: the real per-arm scorers [RE FUN_004369e0/FUN_00436e90/
+// FUN_00436c90/FUN_00436910]. Every score below is HAND-COMPUTED against
+// the exact ported formula (ai_planner.cpp's own citations) -- a wrong
+// coefficient, sign, or gate anywhere in the term produces a different
+// exact number, so these are their own mutation teeth without a separate
+// flip/drop pass.
+// ---------------------------------------------------------------------
+
+TEST_CASE("scoreFriendlyHex (melee): distance + morale*weight + VP terms "
+          "(unowned gate) + natural*6, hand-computed [RE FUN_004369e0]") {
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9001, 501, 1)}, {makeOrg(1, 1)});
+    ScenarioMap map = makeAiMap();
+    findHex(map, 101)->list8 = {4, 6};  // side0=4 (own), side1=6 (other)
+    const TileInfoTable tileInfo = makeAiTileInfo();
+    const TerrFxTable terrFx = makeAiTerrFx(/*cls=*/1, /*move=*/5, /*prepared=*/9, /*natural=*/3, /*morale=*/2);
+    const TransFxTable transFx = makeAiTransFx();
+    AiMapContext ctx{&map, &tileInfo, &terrFx, &transFx};
+    AiPrefs prefs;
+    prefs.defensiveMoraleWeight = 15;
+    prefs.defensiveVpWeight = 10;
+
+    // hex101 unowned (not in vpOwner) -> VP gate fires. dist=0 (candidate ==
+    // own hex): 10/(0+1)=10; +15*2=30 -> 40; +VP(other=6)*5 + VP(own=4)*10 =
+    // 30+40=70 -> 110; +natural*6=18 -> 128. No neighbor structure (uniform
+    // grass map) -> +0.
+    CHECK(scoreFriendlyHex(f.state, 0, 101, makeUnitTypes(), makeWeapons(), prefs, ctx) == 128);
+}
+
+TEST_CASE("scoreFriendlyHex (melee): an OWNED hex skips the VP term entirely "
+          "[RE FUN_004369e0's own per-side-marker-zero gate, mutation tooth]") {
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9001, 501, 1)}, {makeOrg(1, 1)});
+    f.state.vpOwner[101] = 0;  // owned -- the SAME hex the unit stands on
+    ScenarioMap map = makeAiMap();
+    findHex(map, 101)->list8 = {4, 6};
+    const TileInfoTable tileInfo = makeAiTileInfo();
+    const TerrFxTable terrFx = makeAiTerrFx(1, 5, 9, 3, 2);
+    const TransFxTable transFx = makeAiTransFx();
+    AiMapContext ctx{&map, &tileInfo, &terrFx, &transFx};
+    AiPrefs prefs;
+    prefs.defensiveMoraleWeight = 15;
+    prefs.defensiveVpWeight = 10;
+
+    // Same as above MINUS the 70-point VP term: 10 + 30 + 18 = 58.
+    CHECK(scoreFriendlyHex(f.state, 0, 101, makeUnitTypes(), makeWeapons(), prefs, ctx) == 58);
+}
+
+TEST_CASE("scoreFriendlyHex (melee): Morale<0 gates to 0 [RE FUN_004369e0, "
+          "mutation tooth]") {
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9001, 501, 1)}, {makeOrg(1, 1)});
+    ScenarioMap map = makeAiMap();
+    const TileInfoTable tileInfo = makeAiTileInfo();
+    const TerrFxTable terrFx = makeAiTerrFx(1, /*move=*/5, 0, 0, /*morale=*/-1);
+    const TransFxTable transFx = makeAiTransFx();
+    AiMapContext ctx{&map, &tileInfo, &terrFx, &transFx};
+    CHECK(scoreFriendlyHex(f.state, 0, 101, makeUnitTypes(), makeWeapons(), AiPrefs{}, ctx) == 0);
+}
+
+TEST_CASE("scoreFriendlyHex (melee): Move<1 gates to 0 [RE FUN_004369e0, "
+          "mutation tooth]") {
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9001, 501, 1)}, {makeOrg(1, 1)});
+    ScenarioMap map = makeAiMap();
+    const TileInfoTable tileInfo = makeAiTileInfo();
+    const TerrFxTable terrFx = makeAiTerrFx(1, /*move=*/0, 0, 0, /*morale=*/0);
+    const TransFxTable transFx = makeAiTransFx();
+    AiMapContext ctx{&map, &tileInfo, &terrFx, &transFx};
+    CHECK(scoreFriendlyHex(f.state, 0, 101, makeUnitTypes(), makeWeapons(), AiPrefs{}, ctx) == 0);
+}
+
+TEST_CASE("hexHasNeighborStructure: requires BOTH a gate bit (0x20|0x40) AND "
+          "a structure bit on the SAME neighbor -- either alone is false "
+          "[RE FUN_00437120/FUN_00437190, mutation tooth]") {
+    ScenarioMap map = makeAiMap();
+    const TileInfoTable tileInfo = makeAiTileInfo();
+    const int center = 404;  // col4,row4 -- interior hex, all 6 neighbors on-board
+    const auto [nc, nr] = hexNeighbors(4, 4)[0];
+    const int neighborHex = nc * 100 + nr;
+
+    // Neither bit: false.
+    CHECK_FALSE(hexHasNeighborStructure({&map, &tileInfo, nullptr, nullptr}, center));
+
+    // Gate bit only (0x20), no structure bit: still false.
+    findHex(map, neighborHex)->tileId = 2;
+    {
+        std::string tsv =
+            "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+            "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+            "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
+            "2\t32\tGateOnly\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+        const TileInfoTable ti2 =
+            parseTileInfo(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TILEINFO.TXT");
+        CHECK_FALSE(hexHasNeighborStructure({&map, &ti2, nullptr, nullptr}, center));
+
+        // Structure bit only (0x100), no gate bit: still false.
+        std::string tsv2 =
+            "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+            "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+            "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
+            "2\t256\tStructOnly\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+        const TileInfoTable ti3 =
+            parseTileInfo(reinterpret_cast<const uint8_t*>(tsv2.data()), tsv2.size(), "TILEINFO.TXT");
+        CHECK_FALSE(hexHasNeighborStructure({&map, &ti3, nullptr, nullptr}, center));
+
+        // BOTH bits (0x20|0x100=288) on the SAME neighbor: true.
+        std::string tsv3 =
+            "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+            "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+            "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
+            "2\t288\tBoth\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+        const TileInfoTable ti4 =
+            parseTileInfo(reinterpret_cast<const uint8_t*>(tsv3.data()), tsv3.size(), "TILEINFO.TXT");
+        CHECK(hexHasNeighborStructure({&map, &ti4, nullptr, nullptr}, center));
+    }
+}
+
+TEST_CASE("scoreFriendlyHex delegates to the ranged formula when weapon "
+          "Range>1 [RE FUN_004369e0's own internal dispatch, NOT a caller-"
+          "side class switch]") {
+    // Artillery (class 7), weapon 505 (Range 5).
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9007, 505, 1), makeAiUnit(2000, 1, 102, 9001, 501, 2),
+         makeAiUnit(2001, 1, 100, 9001, 501, 2)},
+        {makeOrg(1, 1), makeOrg(2, 2)});
+    ScenarioMap map = makeAiMap();
+    const TileInfoTable tileInfo = makeAiTileInfo();
+    const TerrFxTable terrFx = makeAiTerrFx(/*cls=*/7, /*move=*/9, /*prepared=*/7, /*natural=*/2, /*morale=*/1);
+    const TransFxTable transFx = makeAiTransFx();
+    AiMapContext ctx{&map, &tileInfo, &terrFx, &transFx};
+    AiPrefs prefs;
+    prefs.defensiveMoraleWeight = 15;
+
+    // 2 enemies at hex distance 1 from the candidate (== the unit's own hex,
+    // dist=0) -- within weapon range 5 (firing richness=2), NOT within the
+    // (2,7) standoff band (nearestEnemyDist=1). ((0+2*5)*2+7)*5 = (20+7)*5=
+    // 135... wait: (0+2*5)*2=20; +prepared(7)=27; *5=135; +morale*W=1*15=15
+    // ->150; +natural*6=12 ->162; +5/(0+1)=5 ->167. No standoff bonus.
+    CHECK(scoreFriendlyHex(f.state, 0, 101, makeUnitTypes(), makeWeapons(), prefs, ctx) == 167);
+}
+
+TEST_CASE("scoreFriendlyHex ranged: the +100/dist stand-off bonus fires only "
+          "when the unit's OWN current hex sits 3-6 hexes from the nearest "
+          "enemy [RE FUN_00436e90]") {
+    // Enemy at hex 105 -- same column as the unit's hex 101, hex distance
+    // |5-1|=4 (combat.cpp's own axial formula: same-column moves are a
+    // plain row difference), inside the (2,7) band.
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9007, 505, 1), makeAiUnit(2000, 1, 105, 9001, 501, 2)},
+                            {makeOrg(1, 1), makeOrg(2, 2)});
+    ScenarioMap map = makeAiMap();
+    const TileInfoTable tileInfo = makeAiTileInfo();
+    const TerrFxTable terrFx = makeAiTerrFx(7, 9, 7, 2, 1);
+    const TransFxTable transFx = makeAiTransFx();
+    AiMapContext ctx{&map, &tileInfo, &terrFx, &transFx};
+    AiPrefs prefs;
+    prefs.defensiveMoraleWeight = 15;
+
+    // Candidate hex 601 (col6,row1): distance from the enemy (105) is 6 (out
+    // of weapon range 5 -- firing richness=0), distance from the unit's own
+    // hex (101) is 5. ((0+0)*2+7)*5=35; +15 (morale) ->50; +12 (natural)
+    // ->62; +5/(5+1)=0 ->62. Standoff: nearestEnemyDist-from-OWN-hex=4, in
+    // (2,7) -> +100/4=25. Total 87.
+    CHECK(scoreFriendlyHex(f.state, 0, 601, makeUnitTypes(), makeWeapons(), prefs, ctx) == 87);
+}
+
+TEST_CASE("scoreFriendlyHex ranged: stand-off band boundary, all four edges "
+          "hand-computed [RE FUN_00436e90, mutation tooth on the 2<d<7 "
+          "boundary]. Scored at the unit's own hex (dist=0 to the candidate) "
+          "so the ONLY things that vary between sub-cases are firing "
+          "richness (enemy within weapon range 5 of the candidate) and the "
+          "stand-off bonus (enemy 2<d<7 from the unit's own hex) -- both "
+          "measured off the SAME enemy placement here, since candidate == "
+          "own hex.") {
+    ScenarioMap map = makeAiMap();
+    const TileInfoTable tileInfo = makeAiTileInfo();
+    const TerrFxTable terrFx = makeAiTerrFx(7, 9, 0, 0, 0);  // move=9, prepared=natural=morale=0
+    const TransFxTable transFx = makeAiTransFx();
+    const AiMapContext ctx{&map, &tileInfo, &terrFx, &transFx};
+
+    auto scoreAtDistance = [&](int enemyHex) {
+        Fixture f = makeFixture(
+            {makeAiUnit(1000, 0, 101, 9007, 505, 1), makeAiUnit(2000, 1, enemyHex, 9001, 501, 2)},
+            {makeOrg(1, 1), makeOrg(2, 2)});
+        return scoreFriendlyHex(f.state, 0, 101, makeUnitTypes(), makeWeapons(), AiPrefs{}, ctx);
+    };
+
+    // dist=2 (hex103, just below the band): firingRichness=1 (2<=range 5),
+    // ((0+5)*2+0)*5=50; +5/(0+1)=5 -> 55. No stand-off bonus (2 is NOT >2).
+    CHECK(scoreAtDistance(103) == 55);
+    // dist=3 (hex104, just inside): same firingRichness/base=55; stand-off
+    // bonus 100/3=33 -> 88.
+    CHECK(scoreAtDistance(104) == 88);
+    // dist=6 (hex107, just inside): firingRichness=0 (6>range 5),
+    // (0+0)*5=0; +5 -> 5; stand-off bonus 100/6=16 -> 21.
+    CHECK(scoreAtDistance(107) == 21);
+    // dist=7 (hex108, just above): firingRichness=0, base=5. No stand-off
+    // bonus (7 is NOT <7).
+    CHECK(scoreAtDistance(108) == 5);
+}
+
+TEST_CASE("scoreEngineerHex: Attack strategy, the two independent flag "
+          "checks (0x80000 own-flag test, 0x40 structure-complete test) "
+          "[RE FUN_00436c90]") {
+    // Candidate is hex 102 (dist=1 from the unit's own hex 101), NOT the
+    // unit's own hex -- scoring the unit's own occupied hex would always
+    // read `hexEmpty=false` (it's occupied by the SCORING unit itself),
+    // masking every bonus this test exists to exercise.
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9002, 501, 1)}, {makeOrg(1, 1)});
+    const TileInfoTable tileInfo = makeAiTileInfo();
+
+    // hasDirectStruct(0x100) + 0x80000 set, hex empty, Attack(0):
+    // base 10/(1+1)=5, + 0x96(150) = 155. No 0x40 -> the return-early +300
+    // branch does not fire.
+    {
+        ScenarioMap map = makeAiMap();
+        findHex(map, 102)->tileId = 2;
+        std::string tsv =
+            "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+            "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+            "2\t" + std::to_string(0x100 | 0x80000) +
+            "\tX\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+        const TileInfoTable ti =
+            parseTileInfo(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TILEINFO.TXT");
+        CHECK(scoreEngineerHex(f.state, 0, 102, /*globalStrategy=*/0, {&map, &ti, nullptr, nullptr}) == 155);
+    }
+    // hasDirectStruct(0x100) + 0x40 set (no 0x80000), hex empty, Attack(0):
+    // the structure-complete branch returns base(5)+300=305 -- the 0x80000
+    // branch never contributes (condition false).
+    {
+        ScenarioMap map = makeAiMap();
+        findHex(map, 102)->tileId = 2;
+        std::string tsv =
+            "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+            "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+            "2\t" + std::to_string(0x100 | 0x40) +
+            "\tX\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+        const TileInfoTable ti =
+            parseTileInfo(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TILEINFO.TXT");
+        CHECK(scoreEngineerHex(f.state, 0, 102, /*globalStrategy=*/0, {&map, &ti, nullptr, nullptr}) == 305);
+    }
+}
+
+TEST_CASE("scoreEngineerHex: Defend strategy inverts the 0x80000 test versus "
+          "Attack [RE FUN_00436c90, mutation tooth: the two strategy arms "
+          "test OPPOSITE polarities on the SAME flag]") {
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9002, 501, 1)}, {makeOrg(1, 1)});
+    ScenarioMap map = makeAiMap();
+    findHex(map, 102)->tileId = 2;
+    // hasDirectStruct(0x100) only -- no 0x80000, no 0x40.
+    std::string tsv =
+        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+        "2\t256\tX\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+    const TileInfoTable ti =
+        parseTileInfo(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TILEINFO.TXT");
+    const AiMapContext ctx{&map, &ti, nullptr, nullptr};
+
+    // Defend(1): 0x80000 is CLEAR -> condition (mask&0x80000==0) is TRUE ->
+    // base(5)+150=155.
+    CHECK(scoreEngineerHex(f.state, 0, 102, /*globalStrategy=*/1, ctx) == 155);
+    // Attack(0): the SAME clear 0x80000 makes the Attack condition
+    // (mask&0x80000!=0) FALSE -> no bonus, no 0x40 either -> base(5) only.
+    CHECK(scoreEngineerHex(f.state, 0, 102, /*globalStrategy=*/0, ctx) == 5);
+}
+
+TEST_CASE("scoreEngineerHex: no direct structure flag at all -> base score "
+          "only, regardless of the other flags [RE FUN_00436c90, mutation "
+          "tooth on the hasDirectStruct gate]") {
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9002, 501, 1)}, {makeOrg(1, 1)});
+    ScenarioMap map = makeAiMap();
+    findHex(map, 102)->tileId = 2;
+    std::string tsv =
+        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+        "2\t" + std::to_string(0x80000 | 0x40) +
+        "\tX\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+    const TileInfoTable ti =
+        parseTileInfo(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TILEINFO.TXT");
+    const AiMapContext ctx{&map, &ti, nullptr, nullptr};
+    CHECK(scoreEngineerHex(f.state, 0, 102, 0, ctx) == 5);
+    CHECK(scoreEngineerHex(f.state, 0, 102, 1, ctx) == 5);
+}
+
+TEST_CASE("scoreAttackTargetHex: VP terms (x3 opposing/x5 own) + distance, "
+          "divided by nearby-enemy count when positive [RE FUN_00436910]") {
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9001, 501, 1)}, {makeOrg(1, 1)});
+    ScenarioMap map = makeAiMap();
+    findHex(map, 101)->list8 = {4, 6};  // side0(own)=4, side1(other)=6
+    const TileInfoTable tileInfo = makeAiTileInfo();
+    const AiMapContext ctx{&map, &tileInfo, nullptr, nullptr};
+
+    // No nearby enemies: 6*3 + 4*5 + 100/(0+1) = 18+20+100 = 138.
+    CHECK(scoreAttackTargetHex(f.state, 0, 101, ctx) == 138);
+}
+
+TEST_CASE("scoreAttackTargetHex: the risk division property -- a rich hex "
+          "surrounded by MORE nearby enemies scores LOWER than the SAME rich "
+          "hex surrounded by fewer, all else equal [RE FUN_00436910's own "
+          "divide-by-nearby-enemy-count, the property case 0xc's combinator "
+          "relies on to prefer weakly- over heavily-held rich hexes]") {
+    ScenarioMap map = makeAiMap();
+    findHex(map, 101)->list8 = {4, 6};
+    const TileInfoTable tileInfo = makeAiTileInfo();
+    const AiMapContext ctx{&map, &tileInfo, nullptr, nullptr};
+
+    Fixture lightlyHeld = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(2000, 1, 102, 9001, 501, 2)},
+        {makeOrg(1, 1), makeOrg(2, 2)});
+    Fixture heavilyHeld = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(2000, 1, 102, 9001, 501, 2),
+         makeAiUnit(2001, 1, 100, 9001, 501, 2)},
+        {makeOrg(1, 1), makeOrg(2, 2)});
+
+    const int lightScore = scoreAttackTargetHex(lightlyHeld.state, 0, 101, ctx);
+    const int heavyScore = scoreAttackTargetHex(heavilyHeld.state, 0, 101, ctx);
+    CHECK(lightScore == 138 / 1);   // 1 nearby enemy
+    CHECK(heavyScore == 138 / 2);   // 2 nearby enemies
+    CHECK(heavyScore < lightScore);
+}
+
+// ---------------------------------------------------------------------
+// Wave 8 Task H: the three candidate gatherers [RE FUN_00437bb0/00437520/
+// 00437e60] -- radii, filters, caps read directly off each body.
+// ---------------------------------------------------------------------
+
+TEST_CASE("findNearbyFriendlyHexes: within radius, friendly-or-empty only "
+          "-- excludes enemy-occupied, excludes out-of-radius [RE FUN_00437bb0]") {
+    // Real neighbors of hex101 (col1,row1) -- combat.cpp's own hexDistance
+    // formula means a "same column +2 rows" hex is NOT actually adjacent
+    // (distance 2, not 1), so this uses the genuine 6-neighbor set rather
+    // than an assumed offset.
+    const auto neighbors = hexNeighbors(1, 1);
+    const int enemyHex = neighbors[0].first * 100 + neighbors[0].second;
+    const int friendlyHex = neighbors[1].first * 100 + neighbors[1].second;
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(2000, 1, enemyHex, 9001, 501, 2),
+         makeAiUnit(1001, 0, friendlyHex, 9001, 501, 1)},
+        {makeOrg(1, 1), makeOrg(2, 2)});
+    const auto hexes = findNearbyFriendlyHexes(f.state, 0, 101, /*radius=*/1);
+    CHECK(std::find(hexes.begin(), hexes.end(), friendlyHex) != hexes.end());  // friendly-occupied: included
+    CHECK(std::find(hexes.begin(), hexes.end(), enemyHex) == hexes.end());     // enemy-occupied: excluded
+    CHECK(std::find(hexes.begin(), hexes.end(), 101) != hexes.end());  // own (empty of OTHER units): included
+    CHECK(std::find(hexes.begin(), hexes.end(), 108) == hexes.end());  // hex distance 7: well out of radius 1
+}
+
+TEST_CASE("findWeakEnemyObjectiveHexes: enemy-owned + positive VP + "
+          "unoccupied only [RE FUN_00437520]") {
+    ScenarioMap map = makeAiMap();
+    findHex(map, 201)->list8 = {3, 2};  // VP-bearing
+    findHex(map, 202)->list8 = {3, 2};  // VP-bearing but occupied
+    findHex(map, 203)->list8 = {0, 0};  // zero VP
+    const AiMapContext ctx{&map, nullptr, nullptr, nullptr};
+
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(2000, 1, 202, 9001, 501, 2)},
+        {makeOrg(1, 1), makeOrg(2, 2)});
+    f.state.vpOwner[201] = 1;  // enemy-owned, VP>0, empty -- a real candidate
+    f.state.vpOwner[202] = 1;  // enemy-owned, VP>0, but OCCUPIED -- excluded
+    f.state.vpOwner[203] = 1;  // enemy-owned, but VP==0 -- excluded
+    f.state.vpOwner[204] = 0;  // OWNED BY ME -- excluded regardless of VP
+
+    const auto hexes = findWeakEnemyObjectiveHexes(f.state, 0, ctx);
+    CHECK(std::find(hexes.begin(), hexes.end(), 201) != hexes.end());
+    CHECK(std::find(hexes.begin(), hexes.end(), 202) == hexes.end());
+    CHECK(std::find(hexes.begin(), hexes.end(), 203) == hexes.end());
+    CHECK(std::find(hexes.begin(), hexes.end(), 204) == hexes.end());
+}
+
+TEST_CASE("findNearbyEnemyUnits: within radius, enemy side, alive only "
+          "[RE FUN_00437e60]") {
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(2000, 1, 102, 9001, 501, 2),  // alive enemy, near
+         makeAiUnit(2001, 1, 108, 9001, 501, 2, /*men=*/0),  // dead enemy, near -- excluded
+         makeAiUnit(2002, 1, 900, 9001, 501, 2),             // far enemy -- out of radius
+         makeAiUnit(1001, 0, 103, 9001, 501, 1)},            // friendly, near -- wrong side
+        {makeOrg(1, 1), makeOrg(2, 2)});
+    const auto idx = findNearbyEnemyUnits(f.state, 0, 101, /*radius=*/2);
+    REQUIRE(idx.size() == 1);
+    CHECK(f.state.units[size_t(idx[0])].hexId == 102);
+}
+
+// ---------------------------------------------------------------------
+// Wave 8 Task H: arm-level wiring -- the emission table's real targeting
+// (supersedes the old "smallest approximation" uniform combat-line alias).
+// ---------------------------------------------------------------------
+
+TEST_CASE("emitArmForUnit: decision-value 8 (Engineer, class 2) routes "
+          "through scoreEngineerHex and seeks a structure-flagged hex over a "
+          "plain one [RE ai.md: 'ai_DrlAssignBestScoredHex ... or "
+          "FUN_00436c90 for class-2/Engineer']") {
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9002, 501, 1)}, {makeOrg(1, 1)});
+    ScenarioMap map = makeAiMap();
+    findHex(map, 102)->tileId = 2;  // the one structure-flagged candidate hex within radius 3
+    std::string tsv =
+        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+        "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
+        "2\t" + std::to_string(0x100 | 0x40) +
+        "\tStruct\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+    const TileInfoTable tileInfo =
+        parseTileInfo(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TILEINFO.TXT");
+    const AiMapContext ctx{&map, &tileInfo, nullptr, nullptr};
+
+    AiGroup g;
+    g.active = true;
+    g.phase0 = {0};
+    g.objectiveHex = -1;
+    AiTargetUsage usage;
+    // globalStrategy=0 (Attack): hex 102's own 0x40 bit returns score+300,
+    // dwarfing every plain grass candidate's own base-only score.
+    auto order = emitArmForUnit(f.state, 0, 0, g, /*decisionValue=*/8, makeUnitTypes(), makeWeapons(),
+                                AiPrefs{}, ctx, /*globalStrategy=*/0, &usage);
+    REQUIRE(order.has_value());
+    CHECK(order->action == AiAction::kMoveToScoredHex);
+    CHECK(order->targetHex == 102);
+}
+
+// NOTE on a property this port's own re-derivation DISPROVED (worth
+// recording, not just silently dropping): the stand-off bonus (+100/d) is
+// computed from the SCORING UNIT's OWN current hex vs. the nearest enemy's
+// current hex [RE FUN_00436e90: `FUN_00434080(currentHex, nearestEnemy.
+// currentHex)`] -- it does NOT vary by candidate hex at all. It is therefore
+// a CONSTANT added identically to every one of a unit's own candidates this
+// call, and can never influence WHICH candidate wins (adding the same
+// constant to every option never changes the argmax) -- only whether the
+// unit's own CURRENT score (compared across separate calls/units) is higher
+// or lower. The scorer-level test above ("the +100/dist stand-off bonus
+// fires only when...") already covers that real, per-unit-absolute-score
+// property directly; testing for "the chosen candidate sits in the band" at
+// the arm/combinator level, as an earlier draft of this test did, asserts
+// something the real formula cannot produce and was replaced.
+
+TEST_CASE("emitArmForUnit: decision-value 8, a ranged unit's real candidate "
+          "selection is driven by firing richness (enemies within weapon "
+          "range of the CANDIDATE), not the stand-off bonus [RE "
+          "FUN_00436e90 wired through the real combinator]") {
+    // Artillery (class 7, Range 5) at hex710 on a 15x15 board -- enough room
+    // that the unit's OWN hex and both radius-3 candidates (707 toward the
+    // enemies, 713 away from them) can each be placed OUT of weapon range of
+    // the enemy cluster except the one candidate this test picks out (707,
+    // distance 3/4/5 from the enemies vs. the unit's own hex at 7/8 and the
+    // opposite candidate at 10/11 -- both cleanly beyond range 5).
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 710, 9007, 505, 1), makeAiUnit(2000, 1, 703, 9001, 501, 2),
+         makeAiUnit(2001, 1, 702, 9001, 501, 2)},
+        {makeOrg(1, 1), makeOrg(2, 2)});
+    ScenarioMap map = makeAiMap(15);
+    const TileInfoTable tileInfo = makeAiTileInfo();
+    const TerrFxTable terrFx = makeAiTerrFx(7, 9, 0, 0, 0);  // flat terrain, no cover/morale noise
+    const TransFxTable transFx = makeAiTransFx();
+    const AiMapContext ctx{&map, &tileInfo, &terrFx, &transFx};
+
+    // Direct scorer check first (the hand-computable half of this property):
+    // candidate 707 sees both enemies within range 5 (firing richness 2);
+    // neither the unit's own hex (710) nor the opposite candidate (713)
+    // sees either (both enemies are 7+ hexes from both).
+    CHECK(scoreFriendlyHex(f.state, 0, 707, makeUnitTypes(), makeWeapons(), AiPrefs{}, ctx) >
+          scoreFriendlyHex(f.state, 0, 710, makeUnitTypes(), makeWeapons(), AiPrefs{}, ctx));
+    CHECK(scoreFriendlyHex(f.state, 0, 707, makeUnitTypes(), makeWeapons(), AiPrefs{}, ctx) >
+          scoreFriendlyHex(f.state, 0, 713, makeUnitTypes(), makeWeapons(), AiPrefs{}, ctx));
+
+    AiGroup g;
+    g.active = true;
+    g.phase0 = {0};
+    g.objectiveHex = -1;
+    AiTargetUsage usage;
+    auto order = emitArmForUnit(f.state, 0, 0, g, /*decisionValue=*/8, makeUnitTypes(), makeWeapons(),
+                                AiPrefs{}, ctx, 0, &usage);
+    REQUIRE(order.has_value());
+    CHECK(order->action == AiAction::kMoveToScoredHex);
+    CHECK(order->targetHex == 707);  // the high-firing-richness candidate wins the combinator's own max
+}
+
+TEST_CASE("emitArmForUnit: decision-value 0xc targets a rich-but-WEAKLY-held "
+          "enemy objective over an equally-rich but heavily-held one [RE "
+          "FUN_00436910's own divide-by-nearby-enemy-count property, wired "
+          "through bestScoredWeakEnemyObjectiveHex]") {
+    ScenarioMap map = makeAiMap();
+    findHex(map, 301)->list8 = {0, 10};  // rich, weakly held (no nearby enemies once placed below)
+    findHex(map, 305)->list8 = {0, 10};  // EQUALLY rich, but heavily held
+    const AiMapContext ctx{&map, nullptr, nullptr, nullptr};
+
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 1),
+         // Several enemy units clustered around 305 (within 3 hexes) to
+         // depress its score via the risk-division term; none near 301.
+         makeAiUnit(2000, 1, 306, 9001, 501, 2), makeAiUnit(2001, 1, 304, 9001, 501, 2),
+         makeAiUnit(2002, 1, 307, 9001, 501, 2)},
+        {makeOrg(1, 1), makeOrg(2, 2)});
+    f.state.vpOwner[301] = 1;
+    f.state.vpOwner[305] = 1;
+
+    AiGroup g;
+    g.active = true;
+    g.phase0 = {0};
+    g.objectiveHex = -1;
+    AiTargetUsage usage;
+    auto order = emitArmForUnit(f.state, 0, 0, g, /*decisionValue=*/0xc, makeUnitTypes(), makeWeapons(),
+                                AiPrefs{}, ctx, /*globalStrategy=*/0, &usage);
+    REQUIRE(order.has_value());
+    CHECK(order->action == AiAction::kAttack);
+    CHECK(order->targetHex == 301);  // the weakly-held one wins despite EQUAL raw VP richness
+}
+
+TEST_CASE("emitArmForUnit: decision-value 6 does not re-target an enemy "
+          "already used twice this plan -- a THIRD unit gets redirected to a "
+          "DIFFERENT nearby enemy once the usage cap hits [RE ai.md "
+          "'usage-cap 2', AiTargetUsage]") {
+    // Three friendly units on three DISTINCT hexes (buildBattleState's own
+    // "no more than 2 units per hex at scenario start" load cap -- distinct
+    // from the runtime reachability gate -- rejects 3 units sharing one
+    // hex), each close enough that hex102 is its own nearest candidate
+    // while available.
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, 1), makeAiUnit(1001, 0, 103, 9001, 501, 1),
+         makeAiUnit(1002, 0, 104, 9001, 501, 1),
+         makeAiUnit(2000, 1, 102, 9001, 501, 2),   // the ONLY close enemy -- would be picked every time without a cap
+         makeAiUnit(2001, 1, 900, 9001, 501, 2)},  // a far-away second enemy, still within radius 10 of hex101
+        {makeOrg(1, 1), makeOrg(2, 2)});
+    AiGroup g;
+    g.active = true;
+    g.phase0 = {0, 1, 2};
+    g.objectiveHex = 101;
+    AiTargetUsage usage;
+
+    auto o1 = emitArmForUnit(f.state, 0, 0, g, /*decisionValue=*/6, makeUnitTypes(), makeWeapons(), AiPrefs{},
+                             {}, 0, &usage);
+    auto o2 = emitArmForUnit(f.state, 1, 0, g, 6, makeUnitTypes(), makeWeapons(), AiPrefs{}, {}, 0, &usage);
+    auto o3 = emitArmForUnit(f.state, 2, 0, g, 6, makeUnitTypes(), makeWeapons(), AiPrefs{}, {}, 0, &usage);
+    REQUIRE(o1.has_value());
+    REQUIRE(o2.has_value());
+    REQUIRE(o3.has_value());
+    CHECK(o1->action == AiAction::kAttackNearbyTarget);
+    CHECK(o2->action == AiAction::kAttackNearbyTarget);
+    CHECK(o3->action == AiAction::kAttackNearbyTarget);
+    CHECK(o1->targetHex == 102);
+    CHECK(o2->targetHex == 102);  // usage count now 2 -- at the cap, not yet over it
+    CHECK(o3->targetHex != 102);  // 3rd unit redirected -- the cap-2 enemy is skipped this time
 }
 
 // ---------------------------------------------------------------------
