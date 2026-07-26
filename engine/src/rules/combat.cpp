@@ -1265,12 +1265,24 @@ std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awa
             const std::vector<int>& occ = state.unitsAt(nhex);
             const int cost = moveCost(unit, unitTypes, map, tileInfo, terrFx, transFx, nhex);
             const bool passable = cost < kBlockedMoveCost;
-            // KNOWN DISCREPANCY (findRetreatHex's own header citation,
-            // Stage 7 Wave 5 Task S): empty-hex-only, stricter than the
-            // original's own FUN_004dca30-gated search (which can land
-            // directly on a Stack-compatible friendly hex). Not changed
-            // this task -- flagged as a candidate follow-up.
-            if (occ.empty() && passable) return nhex;
+            // RESOLVED (issue #9, Stage 8 Task 4; findRetreatHex's own
+            // header citation): `0048a490`'s admission gate (`FUN_004dca30`)
+            // is called uniformly on EVERY candidate hex and makes no
+            // empty-vs-occupied distinction -- an empty hex and a hex
+            // holding exactly one Stack-COMPATIBLE friendly occupant (e.g.
+            // infantry retreating onto an artillery hex) pass the same
+            // check and are admitted at the same priority, ordered only by
+            // the direction/away-distance walk above (combat.md's Stage 8
+            // Task 4 note has the full decomp citation). A same-side hex
+            // that fails this (cap-2 full, or same-Stack incompatible) still
+            // falls through to the ring-deeper fallback below, matching
+            // `0048a490`'s own occupancy==1-same-side fallback shape.
+            if (passable &&
+                (occ.empty() ||
+                 (occ.size() == 1 && state.units[size_t(occ[0])].side == unit.side &&
+                  stackPairAllowed(unitStackOf(unit, unitTypes),
+                                    unitStackOf(state.units[size_t(occ[0])], unitTypes)))))
+                return nhex;
             if (!occ.empty() && state.units[size_t(occ[0])].side == unit.side && item.ring < kMaxRings)
                 frontier.push_back({ncol, nrow, item.ring + 1});
         }

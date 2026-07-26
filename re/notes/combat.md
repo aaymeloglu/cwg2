@@ -4020,3 +4020,55 @@ class-3 Specialist attacker on a live 2-stack whose attack fails on MP
 port divergence from 00491260:78-98's own unconditional trigger" — mutation:
 removing `attackWouldExecute`'s gate from `resolveOrDeferStackChoice`
 reopens the modal, failing the test.
+
+## Stage 8 Task 4 (2026-07-26) — `0048a490`'s retreat-hex admission is a
+## SINGLE UNIFORM gate, not an empty-first / stack-fallback split (issue #9)
+
+Re-read of `re/export/decomp/0048a490_combat_DrlFindRetreatHexSearch.c` (the
+`param_4==0` search-mode branch, `:56-138`) to settle the ordering question
+this task's own brief raised. Per candidate direction, in the fixed 5-
+direction table order (skipping the direction back toward `param_3`, the
+away-from hex): `FUN_004dca30(candCol, candRow, pCVar7, 1)` is called and,
+if it returns nonzero, the function returns THAT hex IMMEDIATELY (`:60-63`
+and its four sibling blocks) — there is no branch anywhere in this function
+that inspects `unitOccupancy` BEFORE calling `FUN_004dca30`. `FUN_004dca30`
+(`re/export/decomp/004dca30_FUN_004dca30.c`) is itself the general
+"can-enter" gate: passability (`FUN_00475620`), then occupancy-count
+(`state_CountHexUnitMatches`) — 2 occupants (cap) -> false; 1 occupant that
+ISN'T the mover's own unit -> compare Stack columns (`param_3[0x18]` mover
+vs the occupant's), same-Stack -> false, different-Stack -> falls through;
+0 occupants trivially clears this stage — then a final terrain check
+(`FUN_00415680`). So an EMPTY hex and a STACK-COMPATIBLE occupied hex pass
+this exact same gate and are indistinguishable to
+`combat_DrlFindRetreatHexSearch`'s caller — **there is no empty-first
+preference**. The only ordering that exists is the fixed direction-table
+order per ring (this port's away-distance sort, Stage 7 Wave 5 Task S, is
+the port's own tie-break policy for THAT — still an open item per that
+task's citation, unrelated to this one).
+
+The `unitOccupancy==1 && side==mover.side` check further down in each
+direction's block (`:64-69` etc.) only runs as a FALLBACK, and only reaches
+there at all when `FUN_004dca30` already returned false (i.e., the hex is
+occupied but Stack-INCOMPATIBLE, or blocked by terrain/cap) — it queues that
+hex as a root for one more ring of recursive search
+(`combat_DrlFindRetreatHexSearch(unit, thatHex, currentHex, 0, depth-1)`,
+`:127-138`), it does NOT admit the hex directly. Confirms the existing pin
+(combat.h ~:604-617, combat.cpp ~:1268-1272): `FUN_004dca30` is exactly
+`stackPairAllowed`+cap-2+passability, called uniformly on every hex offered
+by the direction table, whether currently empty or occupied.
+
+**Occupancy admitted:** `state_CountHexUnitMatches` returning 2 (cap
+already full) is an unconditional `false` inside `FUN_004dca30` regardless
+of Stack — matches this port's existing cap-2 handling elsewhere
+(`movement.cpp`'s `stepCost`). No different cap-2 arithmetic appears in this
+function; the Stack-pair compare only runs in the 1-occupant case.
+
+**Port fix (`findRetreatHex`, `combat.cpp`):** admit an occupied candidate
+directly (return it, same priority as an empty hex — the away-distance sort
+is the only ordering) when `occ.size()==1 && side==mover.side &&
+stackPairAllowed(unitStackOf(mover), unitStackOf(occupant)) && passable`.
+The existing "same-side occupied -> queue as a deeper-ring frontier root"
+fallback is UNCHANGED (still fires when the direct-admission test fails —
+matches `0048a490`'s own fallback shape) and untouched by this task; a
+`occ.size()==2` (or incompatible-Stack) same-side hex still only gets the
+one-ring-deeper fallback treatment, never direct admission.

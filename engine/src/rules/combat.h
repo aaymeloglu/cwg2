@@ -592,29 +592,34 @@ MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentId
 
 // combat_DrlFindRetreatHexSearch (`0048a490`, resolved by combat.md's Task
 // 9b follow-up pass): a small flood-fill for a legal retreat hex -- the 5
-// hex directions other than the one facing `awayFromHex`, first legal EMPTY
-// hex wins immediately, a FRIENDLY-occupied hex is a fallback root for one
-// more ring's search (up to a 10-ring budget). The exact 5-direction
-// tie-break order is combat.md's own OPEN item (bounded, "shape-read, not
-// walked branch-by-branch") -- this port iterates `hexNeighbors`' own fixed
-// order, skipping the direction facing `awayFromHex`, a reasonable
-// deterministic default per that same citation. nullopt = no legal hex
-// found within budget (trapped).
+// hex directions other than the one facing `awayFromHex`, first legal hex
+// wins immediately (an EMPTY hex or a Stack-COMPATIBLE friendly-occupied hex
+// -- see the RESOLVED note below, they are admitted at the same priority),
+// a friendly hex that fails that admission (cap-2 full, or same-Stack
+// incompatible) is a fallback root for one more ring's search (up to a
+// 10-ring budget). The exact 5-direction tie-break order is combat.md's own
+// OPEN item (bounded, "shape-read, not walked branch-by-branch") -- this
+// port iterates `hexNeighbors`' own fixed order, skipping the direction
+// facing `awayFromHex`, a reasonable deterministic default per that same
+// citation. nullopt = no legal hex found within budget (trapped).
 //
-// KNOWN DISCREPANCY, NOT FIXED THIS TASK (Stage 7 Wave 5 Task S, own brief:
-// "do NOT change retreat behavior in this task"): a fresh raw-disassembly
-// read of `FUN_0048a490` (re/export/decomp/0048a490_FUN_0048a490.c) this
-// pass shows the ORIGINAL calling `FUN_004dca30` (movement.h's own
-// stack-pair gate) on EVERY candidate hex, including occupied ones, and
-// returning that hex IMMEDIATELY the moment the gate passes -- i.e. the
-// original CAN retreat a unit directly onto a Stack-COMPATIBLE friendly hex
-// (e.g. infantry retreating onto a hex already holding artillery), not only
-// an empty one; the occupancy==1-same-side check further down in
-// `FUN_0048a490`'s body only fires as a FALLBACK when the gate already
-// refused, queuing that hex as a deeper-ring search root instead. This
-// port's `findRetreatHex` below is empty-hex-only (`occ.empty() &&
-// passable`) -- stricter than the original in exactly this one case. Left
-// as a candidate follow-up per this task's own brief, not implemented here.
+// RESOLVED (issue #9, Stage 8 Task 4 -- was "KNOWN DISCREPANCY, NOT FIXED
+// THIS TASK", Stage 7 Wave 5 Task S): that task's own raw-disassembly read
+// of `FUN_0048a490` (re/export/decomp/0048a490_combat_DrlFindRetreatHex
+// Search.c) found the ORIGINAL calling `FUN_004dca30` (movement.h's own
+// stack-pair gate, `re/export/decomp/004dca30_FUN_004dca30.c`) on EVERY
+// candidate hex uniformly, empty or occupied, and returning that hex
+// IMMEDIATELY the moment the gate passes -- i.e. the original CAN retreat a
+// unit directly onto a Stack-COMPATIBLE friendly hex (e.g. infantry
+// retreating onto a hex already holding artillery), not only an empty one;
+// the occupancy==1-same-side check further down in `FUN_0048a490`'s body
+// only fires as a FALLBACK when the gate already refused, queuing that hex
+// as a deeper-ring search root instead. This port's `findRetreatHex` below
+// now admits `occ.size()==1 && side==unit.side &&
+// stackPairAllowed(unitStackOf(mover), unitStackOf(occupant))` at the same
+// priority as an empty hex (combat.md's Stage 8 Task 4 note has the full
+// citation, including confirmation there is no separate empty-first
+// preference -- direction/away-distance order is the only tie-break).
 std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awayFromHex,
                                   const SpreadTable& unitTypes, const ScenarioMap& map,
                                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx,

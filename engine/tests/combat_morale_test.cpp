@@ -148,6 +148,125 @@ TEST_CASE("findRetreatHex: retreats to a hex FARTHER from the attacker, not the 
     CHECK(*hex == 203);  // the away hex (dist 2), NOT the fixed-order-first idx0=201 (dist 1)
 }
 
+TEST_CASE("findRetreatHex: an escape hex holding ONE Stack-compatible friendly (infantry retreating "
+          "onto an artillery occupant) is a legal retreat destination, not a hard block (issue #9 fix, "
+          "mutation-sensitive) [RE 0048a490 + 004dca30]") {
+    // Mover (infantry, Stack=1) at (1,1)=101; awayFromHex=(1,0)=100 (the
+    // attacker's direction, the facing dir, skipped). hexNeighbors(1,1)
+    // (odd column) gives the other five directions as 200, 201, 102, 1, 0.
+    // Four are enemy-side hard blocks (200, 201, 1, 0); the fifth (102)
+    // holds a FRIENDLY artillery occupant (Stack=2, mover's Stack=1 --
+    // different, so stackPairAllowed admits it). Before this fix,
+    // findRetreatHex is empty-hex-only (combat.h/combat.cpp's own KNOWN
+    // DISCREPANCY note), so 102 only qualifies for the one-ring-deeper
+    // fallback queue -- and that next ring is fully sealed too: 102's own
+    // neighbours are 101/201/1 (already visited from ring 0), 103 (off this
+    // 3x3 map), and 202/2 (additional enemy blocks below). So the OLD code
+    // returns nullopt (trapped -> destroyed by resolveRetreatOrDestroy). The
+    // FIX admits 102 directly at ring 0, same priority as an empty hex --
+    // `0048a490`'s own `FUN_004dca30` gate makes no empty-vs-occupied
+    // distinction (combat.md's Stage 8 Task 4 note).
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/100, /*origMen=*/100),  // mover: infantry
+         makeUnit(2000, 0, /*hex*/102, 0, 9007, 5, /*men=*/100, /*origMen=*/100),  // friendly artillery (Stack=2)
+         makeUnit(3000, 1, /*hex*/200, 0, 9001, 5, /*men=*/50, /*origMen=*/50),    // enemy hard blocks (ring 0)
+         makeUnit(3001, 1, /*hex*/201, 0, 9001, 5, /*men=*/50, /*origMen=*/50),
+         makeUnit(3002, 1, /*hex*/1, 0, 9001, 5, /*men=*/50, /*origMen=*/50),
+         makeUnit(3003, 1, /*hex*/0, 0, 9001, 5, /*men=*/50, /*origMen=*/50),
+         makeUnit(3004, 1, /*hex*/202, 0, 9001, 5, /*men=*/50, /*origMen=*/50),    // seals 102's own ring-1
+         makeUnit(3005, 1, /*hex*/2, 0, 9001, 5, /*men=*/50, /*origMen=*/50)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+
+    const std::optional<int> hex =
+        findRetreatHex(st, /*unitIdx=*/0, /*awayFromHex=*/100, unitTypes, map, tileInfo, terrFx, transFx);
+    REQUIRE(hex.has_value());
+    CHECK(*hex == 102);
+}
+
+TEST_CASE("findRetreatHex: negative twin -- a same-Stack friendly occupant (infantry onto infantry) "
+          "still traps, only a Stack-compatible occupant is admitted (issue #9 negative guard) "
+          "[RE 0048a490 + 004dca30]") {
+    // Identical geometry/blockers to the positive test above, but hex 102
+    // holds a friendly INFANTRY unit (Stack=1, same as the mover) instead of
+    // artillery. stackPairAllowed(1,1) is false (same Stack never mixes),
+    // so 102 does NOT qualify for direct admission even under the fix; it
+    // only queues as 0048a490's own occupancy==1-same-side fallback ring
+    // root, and that next ring is fully sealed by the same blockers -- so
+    // findRetreatHex still returns nullopt (trapped -> destroyed).
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/100, /*origMen=*/100),  // mover: infantry
+         makeUnit(2000, 0, /*hex*/102, 0, 9001, 5, /*men=*/100, /*origMen=*/100),  // friendly infantry (Stack=1, same)
+         makeUnit(3000, 1, /*hex*/200, 0, 9001, 5, /*men=*/50, /*origMen=*/50),
+         makeUnit(3001, 1, /*hex*/201, 0, 9001, 5, /*men=*/50, /*origMen=*/50),
+         makeUnit(3002, 1, /*hex*/1, 0, 9001, 5, /*men=*/50, /*origMen=*/50),
+         makeUnit(3003, 1, /*hex*/0, 0, 9001, 5, /*men=*/50, /*origMen=*/50),
+         makeUnit(3004, 1, /*hex*/202, 0, 9001, 5, /*men=*/50, /*origMen=*/50),
+         makeUnit(3005, 1, /*hex*/2, 0, 9001, 5, /*men=*/50, /*origMen=*/50)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+
+    const std::optional<int> hex =
+        findRetreatHex(st, /*unitIdx=*/0, /*awayFromHex=*/100, unitTypes, map, tileInfo, terrFx, transFx);
+    CHECK_FALSE(hex.has_value());
+}
+
+TEST_CASE("findRetreatHex: a Stack-compatible occupied hex is not deprioritized behind an empty hex at "
+          "the same away-distance -- 0048a490's admission gate treats them identically, direction order "
+          "is the only tie-break (issue #9 ordering pin) [RE 0048a490 + 004dca30]") {
+    // Same base geometry as the "retreats to a hex FARTHER..." test above:
+    // defender @ 202 (even col), awayFromHex=302. Away-distances: 201->1,
+    // 303->1, 203->2, 103->2, 102->2 -- a three-way tie for farthest, tie-
+    // broken by hexNeighbors' own fixed index order: 203 (idx3) before 103
+    // (idx4) before 102 (idx5). Hard-block 203 (enemy side) to remove the
+    // otherwise-winning tied hex; put a Stack-compatible friendly artillery
+    // at 103 (checked SECOND in tie order) and leave 102 (checked THIRD)
+    // empty. 0048a490's own admission gate (`FUN_004dca30`) makes no empty-
+    // vs-occupied distinction (combat.md's Stage 8 Task 4 note) -- so 103
+    // wins here purely because it is reached first in the tie order, NOT
+    // because 102 is skipped for being empty. If the port instead preferred
+    // empty hexes ahead of stack-compatible ones, 102 would win; it does
+    // not.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(4, 4);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet(
+        {makeUnit(2000, 1, /*hex*/202, 0, 9002, 5, /*men=*/100, /*origMen=*/100),  // mover
+         makeUnit(2001, 0, /*hex*/203, 0, 9001, 5, /*men=*/50, /*origMen=*/50),    // enemy hard block (removes the tie leader)
+         makeUnit(2002, 1, /*hex*/103, 0, 9007, 5, /*men=*/50, /*origMen=*/50)},   // friendly artillery, tied 2nd in order
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+
+    const std::optional<int> hex =
+        findRetreatHex(st, /*unitIdx=*/0, /*awayFromHex=*/302, unitTypes, map, tileInfo, terrFx, transFx);
+    REQUIRE(hex.has_value());
+    CHECK(*hex == 103);
+}
+
 TEST_CASE("resolveAttack: defenderOutcomeKind/defenderRetreatHexId populate on a forced retreat "
           "[RE combat.h AttackResult::defenderOutcomeKind citation]") {
     // Shape borrowed from the F2 regression guard above (a weak melee defender
