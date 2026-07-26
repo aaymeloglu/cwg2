@@ -260,7 +260,6 @@ address	name	subsystem	confidence	evidence
 00461270		ui	tentative	boundary zone between PC_MAINW.C assert pin 00460550 and ui_ChatWndProc (004613d0); one-hop callee/caller of ui_ChatWndProc (004613d0); inherited ui tentative
 00461380		ui	tentative	boundary zone between PC_MAINW.C assert pin 00460550 and ui_ChatWndProc (004613d0); one-hop callee/caller of ui_ChatWndProc (004613d0); inherited ui tentative
 00461fd0		combat	tentative	drlform.c module span (between drlform.c assert pins 00461ed0/00462f90); combat cluster tag, not individually characterized
-00462190		combat	tentative	drlform.c module span (between drlform.c assert pins 00461ed0/00462f90); combat cluster tag, not individually characterized
 00462f90		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004631d0		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 004632a0		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
@@ -274,7 +273,6 @@ address	name	subsystem	confidence	evidence
 00463aa0		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 00463b40	combat_DrlAttemptRally	combat	confirmed	drlform.c; the Rally roll gating input_HandleUnitActionClick's routed-unit UI action (called with param_2==0): loops up to 5 attempts comparing combat_DrlCalcAttackNumber() against a per-call threshold (FUN_00463a00); the first attempt clearing the threshold breaks out (SUCCESS) -> confirm modal -> input_BuildRallyCommand ('Y', input_BuildRallyCommand) via input_SubmitCommand; exhausting all 5 without clearing (FAILURE) -> a different confirm modal -> input_BuildRallyFailCommand ('B', input_BuildRallyFailCommand). The param_2!=0 branch (lines 83-107) is a single-roll variant reaching the same 'Y' success builder with no failure branch of its own; its caller is NOT input_HandleUnitActionClick (not found in that function's body) -- left open. Resolves orders.md's 'Y'/'B' bounded dead ends (Stage 8 Task 5 A1 probe).
 00464330		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
-00464760		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 00464a70		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 00464ca0		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized
 00464d50		combat	tentative	drlform.c module span (between drlform.c assert pins 00462f90/00465df0); combat cluster tag, not individually characterized

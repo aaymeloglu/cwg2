@@ -4052,6 +4052,178 @@ Task 15 live oracle session is where that comparison happens; if the
 numbers move when items 1/2/3/6 get resolved, that is progress, not a
 regression.
 
+### `combat_DrlAccumulateComboMoraleAndVp` (`FUN_00462190`) full unpack — the REAL live Morale/VPs modal source (Stage 8 W1-B, 2026-07-26)
+
+**SUPERSEDES this file's own "Task 15 fidelity backlog" item 5** ("no live
+VP-accumulator write path has actually been found reachable from a real
+attack"). That verdict was correct about the function it was looking at
+(CR `0x1a`'s own `FUN_0046a660`, confirmed dead) but incomplete: a
+*different* function, unconditionally called by all four `do_the_combat`
+wrappers (`0048aba0:346/700`, `0048c510:347/710`, `0048dee0:188`,
+`0048e740:441` — all six raw call sites confirmed by `objdump`, none of
+them behind a CR-dispatch gate), aggregates a per-side morale swing AND
+bumps the VP globals in the same breath. This is the function the
+combat-result modal's Morale/VPs row actually reads
+(`g_AttackerGlobalMoraleChange`/`g_DefenderGlobalMoraleChange`, direct
+reads, no arithmetic, per `FUN_00429a10`'s own body). Named
+`combat_DrlAccumulateComboMoraleAndVp`; only reached with `g_ComboDefenderCount
+> 0` (its own entry gate, `0462198`-`04621a2`).
+
+**Method note (house habit from the routCheck polarity bug):** the whole
+function's control flow was cross-checked byte-for-byte against
+`objdump -d -M intel gamefiles/WIN95/Cwg2.exe` (`0x462190`-`0x462480`+),
+not just read off the decompile. Every numeric constant below was also
+independently read straight off the PE file's `.rdata` section bytes (a
+one-off Python struct-unpack over `gamefiles/WIN95/Cwg2.exe`, RVA→file-offset
+via the section table, not committed per the repo's raw-PE convention), not
+trusted from Ghidra's decompiled `_DAT_*` labels.
+
+**Struct-copy decompiler artifact, resolved:** the function opens with what
+the decompile renders as a 62-hop `pCVar8 = pCVar8->unk_0x4` linked-list
+chase, once for the attacker unit and once per defender. The raw bytes show
+this is really a single `rep movsd` (`ecx=0x3e`) — a flat 0xf8-byte memcpy
+of the unit's WHOLE `Cwg2UnitRosterRec` (sizeof `0xf8`, `re/types.h`) into
+local stack scratch. So every "chased" field the function reads is just
+`roster[unitId] + 4*index` — cross-checked against this repo's own already-
+pinned roster offsets: index 45 (`0xb4`) = `side` (0=Confederate), index 46
+(`0xb8`) = `origMen`, index 47 (`0xbc`) = `strength` (current men) — all
+three EXACT matches against `re/types.h`'s existing `Cwg2UnitRosterRec` pins,
+not fresh guesses.
+
+**Term table** (constants raw-PE-verified this pass; ✓ = already a named
+global, reused as-is):
+
+| term | meaning | value | address |
+|---|---|---|---|
+| `g_FormulaSeverityDampenFactor` ✓ | dampens the attacker-side ratio-sum | `0.75` | `004ea1f0` |
+| `g_FormulaSeverityCoverScale` ✓ | final VP scale (paired below) | `0.01` | `004ea200` |
+| new: VP raw-scale | final VP scale (paired above, `0.01*10.0=0.1` net) | `10.0` | `004ea1f8` |
+| `g_FireEstimateElevScale` ✓ | attacker outcome-class 1 (Retreat) weight | `0.1` | `004ea1c8` |
+| new | attacker outcome-class 2 (Rout) weight | `0.15` | `004ea1d0` |
+| `g_FormulaAttackNumberFriendlyScale` ✓ | attacker outcome-class 5 (Destroyed) weight | `0.2` | `004ea1d8` |
+| `g_FormulaAttackNumberFriendlyScale` ✓ (reused) | defender outcome-class 1 (Retreat) weight | `0.2` | `004ea1d8` |
+| new | defender outcome-class 2 (Rout) weight | `0.3` | `004ea1e0` |
+| new | defender outcome-class 5 (Destroyed) weight | `0.4` | `004ea1e8` |
+
+The defender-side table is EXACTLY 2x the attacker-side table
+(`0.1/0.15/0.2` vs `0.2/0.3/0.4`) — a clean, evidenced weighting, not a
+coincidence.
+
+**The "outcome-class" driving the weight table is the SAME per-unit
+tri-state/escalated code this file already has fully pinned elsewhere**
+(`combat_DrlRoutCheck`/`combat_DrlRetreatCheck`'s `0`=steady/`1`=retreat/
+`2`=rout result, written to roster `+0xac` a.k.a. `unk_0x9c+0x10`, escalated
+to `5`=destroyed by `combat_DrlResolveRetreatOrDestroy` when no legal
+retreat hex exists — this file's own "CR 0x1c/0x1d dispatch topology"
+section and the `combat_DrlResolveRetreatOrDestroy` row already document
+this enum). `combat_DrlAccumulateComboMoraleAndVp` reads it via
+`DAT_00519e48` (attacker slot)/`DAT_00519e40` (defender slots, one int per
+stacked defender) — a mirrored COPY of that same roster field, refreshed
+mid-wrapper by a THIRD writer, `FUN_00464760` (full body read this pass;
+own debug strings `rout_constant_is`/`retreat_constant_is`/
+`attack_number_is`, `004f4990`/`97c`/`968` — the SAME three strings
+`combat_DrlRetreatCheck` uses, confirming it's a sibling pre-check in the
+same family, not an unrelated function). **Correction to this file's own
+prior claim** ("Nothing writes `+0xac==1`" in the `weaponTypeFlag`
+fabrication writeup): `FUN_00464760` can and does return `1`, and the
+wrapper bodies write that value straight back into `unit.unk_0xa4+8`
+(`= roster+0xac`) — e.g. `0048c510:256`/`615`. The claim was true for
+`combat_DrlAttackSeverity`'s own `param_4` consumer at the time it was
+written; it does not hold globally for the `+0xac` field itself. Proposed
+name for `FUN_00464760`, added to `functions.d/combat.tsv` this pass:
+`combat_DrlPredictBreakOutcome` (a cheap pre-check, run before the full
+`combat_DrlRetreatCheck`, that can shortcut to a 0/1/2 verdict without the
+full threshold ladder — bounded, not fully walked branch-by-branch this
+pass; not this task's scope).
+
+**The "ratio-sum" half of the formula is DEAD CODE in practice.** The
+per-unit "base value" arrays the ratio loops read (`DAT_00519e50`/`58`) are
+written to `0` by `combat_DrlSetupCombatVariables` (`00495ea0:46,54`) and
+by NOTHING ELSE anywhere in the decompiled corpus (grepped the full
+`re/export/decomp/` tree) — no other writer exists. Since the ratio term is
+`round(casualtyFraction * baseVal) + baseVal` and `baseVal` is always `0`,
+every unit's ratio-loop contribution is identically `0`. **Net: the live,
+observable morale/VP swing is carried ENTIRELY by the outcome-class-weighted
+strength term** — the dampen factor, the ratio ("ratioSum") ordering, and
+the whole `combat_DrlAttackSeverity`-shaped casualty-fraction sub-computation
+are real, carefully-coded, and completely inert on the shipped game's live
+path (the same "confirmed real, never live" pattern this file already
+documents for the CR `0x1a` pipeline and several other functions).
+
+**Full confirmed formula** (attacker = the single combo attacker unit,
+defenders = the `g_ComboDefenderCount`-many stacked defenders; `classWeight`
+keyed off each unit's own outcome-class {1,2,5} → 0 for classes {0,3}):
+
+```
+attackerClassAdj = round(attacker.strength * attackerWeight[attacker.outcomeClass])
+defenderClassAdj = sum_over_defenders( round(defender_i.strength * defenderWeight[defender_i.outcomeClass]) )
+  where attackerWeight = {1: 0.1, 2: 0.15, 5: 0.2}, defenderWeight = {1: 0.2, 2: 0.3, 5: 0.4}
+
+attackerDelta = defenderClassAdj - attackerClassAdj   // ratio-sum terms are always 0, see above
+defenderDelta = attackerClassAdj - defenderClassAdj   // == -attackerDelta, always (perfect zero-sum transfer)
+
+vp = round(attackerDelta * 0.1)   // same for the defender side, using defenderDelta
+```
+
+Both sides also unconditionally bump a still-unnamed side-indexed pair at
+`004ec19c` (`(&DAT_004ec19c)[side] += delta`, raw, unscaled) — confirmed by
+`objdump` to receive the SAME `delta` value with no further transform.
+Nothing in the decompiled corpus reads this pair back; flagged as an
+un-consumed side effect, not pursued further this pass (out of W1-B's
+scope — it doesn't feed the modal).
+
+**Write-gate polarity, double-checked against raw bytes per this wave's
+house habit (`0x46242e`-`0x462432`):** `add esi,edi` (esi = the computed
+attacker delta) then `js` (jump-if-negative) straight to the write block;
+the fall-through path is `cmp param_1,0 / jne <skip>`. So the write fires
+when **`delta<0 OR param_1==0`** — exactly matching the decompile's `if
+((iVar4 < 0) || (param_1 == 0))`, confirmed correct, no polarity bug.
+**The defender-side write has NO such guard at all** (`00462264`-`462271`
+region, unconditional) — a genuine, confirmed asymmetry, not a decompiler
+omission (re-read the raw bytes at the second half's own write site,
+`0x462442`-`0x46247e`, to confirm: no test/jcc gates it). At the 6 real call
+sites, `param_1` is a raw immediate `0` at 5 of 6 (`0048aba0` both,
+`0048c510` both — confirmed `xor ebx,ebx` immediately precedes the second
+call's `push ebx` in both `0048c510` and `0048dee0` — and `0048dee0`'s
+sole call); only `0048e740`'s single call site pushes a global
+(`DAT_004f9ef8`, not traced this pass) instead of a literal. **So on the
+overwhelming majority of the live path (5/6 call sites, 3 of the 4
+wrappers unconditionally), BOTH sides write unconditionally** — the
+`iVar4<0` clause only has a chance to matter for `0048e740`'s
+ranged-mutual/artillery-duel dispatch, and only when that global happens to
+be nonzero.
+
+**Display convention.** `FUN_00429a10` reads
+`g_AttackerGlobalMoraleChange`/`g_DefenderGlobalMoraleChange` directly with
+no arithmetic (git blame of the WM_PAINT msg-0x503 branch, `:108-109`/
+`:116-117`) — the modal shows the RAW signed accumulator value. The oracle's
+positive `22`/`24` alongside a negative Firepower row is simply what a raw
+signed value happened to be for that attack, not evidence of a builder-side
+negate/abs transform. Both globals are RESET to `0` at each attack's setup
+(`combat_DrlSetupCombatVariables`'s bulk-zero of the `0x6026a0`-`dc` block,
+already pinned) and accumulate across however many times this function runs
+during that one attack's resolution — given the near-universal
+`param_1==0`/unconditional-write finding above, this collapses to "one net
+value per side per resolved attack" for the port's purposes.
+
+**VP double-count DIVERGENCE CHECK — verdict: NOT a double-count, can be
+left for a follow-up.** The port's existing VP accounting
+(`rules/movement.cpp`'s Stage 6 Task 12 hex-capture award, `battle_state.h`'s
+`vpAccrued`/`vpOwner`) already mirrors the ORIGINAL's `input_
+ApplyOrgCaptureCommand` (`0044cfa0`) writer — a hex/org-CAPTURE-triggered
+award into `g_VpHexValueBySide`/`g_BattleVpBySide`. `combat_
+DrlAccumulateComboMoraleAndVp`'s own VP writes hit the SAME TWO globals but
+from a COMPLETELY DIFFERENT trigger (per-attack combat severity, no hex
+capture involved) — in the original, these are two genuinely independent,
+additive sources feeding one pair of accumulators, not two paths computing
+the same event twice. Porting this function's VP writes would therefore be
+adding a currently-missing, real revenue source to the port's existing
+`vpAccrued`, not duplicating the hex-capture one — but it is OUT OF SCOPE
+for W1-B, because the modal row itself never reads the VP globals at all
+(`FUN_00429a10` only reads the two `GlobalMoraleChange` scalars, confirmed
+above). Left as an explicit follow-up backlog item (combat-severity VP
+accrual, not yet ported) rather than bundled into this task.
+
 ## Wave 5 Task M (2026-07-23) — the combat-choice modal: "fish in a barrel"
 ## (Arm A) / Specialist target picker (Arm B), and a corrected effect table
 
