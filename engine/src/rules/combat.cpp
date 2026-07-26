@@ -1163,8 +1163,29 @@ MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, 
     return MoraleOutcome::kStandFast;
 }
 
+// combat_DrlSumTroopsInHex (`004694d0`): trivially = the sum of
+// combat_DrlEffectiveStrength(occupant) over every unit at `hexId`
+// (004694d0's own decompile, raw-read this pass: a do-while over
+// g_MapHexGrid[...].unitOccupancy, summing combat_DrlEffectiveStrength for
+// each). combat_DrlEffectiveStrength (`00475180`) is this port's existing
+// pinned `organizationStrength(stat7, stat8, men)` (already reused
+// verbatim across this file -- attackFirePowerTotal/attackSeverity/
+// applyCasualtySeverity/refreshUnitMorale's own citations). Shared by BOTH
+// `retreatCheck`'s own org/strength ratio gate (Stage 8 W1-A gap 2) and
+// `routCheck`'s own overwhelming-force ratio gate (Stage 8 W1-A gap 3,
+// bug 8a) -- introduced here since gap 2 needed it first.
+int sumTroopsInHex(const BattleState& state, int hexId) {
+    int total = 0;
+    for (int idx : state.unitsAt(hexId)) {
+        const BattleUnit& u = state.units[size_t(idx)];
+        total += organizationStrength(u.stat7, u.stat8, u.men);
+    }
+    return total;
+}
+
 MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
-                           const SpreadTable& weapons, const TerrFxTable& terrFx) {
+                           const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                           const TileInfoTable& tileInfo, const ScenarioMap& map) {
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     // Field identity VERIFIED (Task 10 fix round, team-lead's own review
     // item): 00463f20's own raw reads are `unk_0x4+0x74/0x70/0x78`, which
@@ -1216,10 +1237,59 @@ MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentId
     const double attackNumber = calcAttackNumber(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, false);
     if (attackNumber >= retreatConstant) return MoraleOutcome::kStandFast;
 
-    // The further FP-ratio/org-strength-ratio threshold checks against
-    // routConstant are shape-read, not walked branch-by-branch (combat.md's
-    // own citation) -- this port's own reading: below retreatConstant but
-    // at/above routConstant retreats, further below routs.
+    // GAP 2 CLOSED (Stage 8 W1-A, 00463f20:74-121 raw-disasm-derived --
+    // combat.md's own "further FP-ratio/org-strength-ratio threshold
+    // checks... shape-read, not walked branch-by-branch" note is now
+    // resolved). Below retreatConstant, the original does NOT simply fall
+    // through to a routConstant compare -- it ALSO requires BOTH of two
+    // "how outmatched is this unit, really" ratios to clear their own caps
+    // before it will retreat/rout at all:
+    //   ratio1 = attacker's own firepower estimate against this unit
+    //            (FUN_004654d0(opponent, unit, 0,0,0,1), no RNG/rear/return-
+    //            fire term -- this port's `firePowerDeterministic`, rounded
+    //            +clamped to [0,0x26ac] exactly like the real int-returning
+    //            FUN_004654d0) over this unit's own hex's aggregate
+    //            firepower potential (FUN_00465420: the SAME firepower
+    //            estimate, summed over every occupant of this unit's hex,
+    //            each one likewise rounded+clamped) -- vs
+    //            `_g_FormulaSeverityCap` (0.5, combat.md's own raw-PE pin).
+    //   ratio2 = opponent's own org-strength (`combat_DrlEffectiveStrength`,
+    //            this port's `organizationStrength`) over this unit's own
+    //            hex's aggregate org-strength (`combat_DrlSumTroopsInHex`,
+    //            this port's `sumTroopsInHex` just above) -- vs
+    //            `_g_FormulaSeverityDampenFactor` (0.75, combat.md's own
+    //            raw-PE pin).
+    // If BOTH ratios stay within their own caps ("well-supported"), the
+    // unit stands fast REGARDLESS of attackNumber's own band (even below
+    // routConstant) -- raw-disasm-verified (00463f20:100-121): this second
+    // pass runs unconditionally after the routConstant-band check, not
+    // inside an else. Conversely EITHER ratio exceeding its cap defeats
+    // "well-supported"; a sub-routConstant attackNumber with a not-well-
+    // supported unit routs, at/above routConstant it retreats instead. A
+    // unit whose hex holds only itself (the overwhelming single-occupant
+    // case) has ratio1/ratio2 denominators equal to its own firepower/
+    // strength estimate against itself -- not a divide-by-zero in practice,
+    // matching the original's own unguarded float divide (IEEE754 handles a
+    // genuine zero-strength denominator the same way the original's x87
+    // divide would: inf/NaN, neither of which passes a `<=` cap compare).
+    const BattleUnit& opp = state.units[size_t(opponentIdx)];
+    const auto roundedFp = [&](int shooterIdx) {
+        return std::clamp(roundHalfAway(firePowerDeterministic(state, shooterIdx, unitIdx, unitTypes, weapons,
+                                                               terrFx, transFx, tileInfo, map,
+                                                               /*rearAttack=*/false)),
+                          0, 0x26ac);
+    };
+    const int fpAttacker = roundedFp(opponentIdx);
+    int fpHexTotal = 0;
+    for (int occIdx : state.unitsAt(unit.hexId)) fpHexTotal += roundedFp(occIdx);
+    const double ratio1 = double(fpAttacker) / double(fpHexTotal);
+
+    const int strengthOpponent = organizationStrength(opp.stat7, opp.stat8, opp.men);
+    const int hexSupport = sumTroopsInHex(state, unit.hexId);
+    const double ratio2 = double(strengthOpponent) / double(hexSupport);
+
+    const bool wellSupported = ratio1 <= 0.5 && ratio2 <= 0.75;
+    if (wellSupported) return MoraleOutcome::kStandFast;
     if (attackNumber >= routConstant) return MoraleOutcome::kRetreat;
     return MoraleOutcome::kRout;
 }
@@ -1374,9 +1444,10 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
                                          const TerrFxTable& terrFx, const TransFxTable& transFx,
                                          const TileInfoTable& tileInfo, const ScenarioMap& map) {
     const MoraleOutcome rout = routCheck(state, unitIdx, opponentIdx, unitTypes);
-    const MoraleOutcome outcome =
-        rout == MoraleOutcome::kStandFast ? retreatCheck(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx)
-                                          : rout;
+    const MoraleOutcome outcome = rout == MoraleOutcome::kStandFast
+                                      ? retreatCheck(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx,
+                                                    transFx, tileInfo, map)
+                                      : rout;
     const RetreatResolution retreat =
         resolveRetreatOrDestroy(state, unitIdx, awayFromHex, outcome, unitTypes, map, tileInfo, terrFx, transFx);
 

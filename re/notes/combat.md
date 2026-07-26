@@ -2279,6 +2279,71 @@ Reuses `_DAT_004ea268`(0.5)/`_DAT_004ea1f0`(0.75) from the severity cluster
 above — the same constant POOL, corroborating these four functions as one
 cohesive, previously-unRE'd family rather than four unrelated one-offs.
 
+**GAP 2 CLOSED (Stage 8 W1-A) — the "shape read, not walked branch-by-
+branch" ratio-gate structure above, now fully raw-disasm-derived
+(`00463f20:74-121`).** The port's own prior reading ("below retreatConstant
+but at/above routConstant retreats, further below routs") was a
+SIMPLIFICATION — the real structure gates retreat/rout behind an ADDITIONAL
+"is this unit actually outmatched" pair of ratio checks, not attackNumber
+alone:
+
+```
+if attackNumber >= retreatConstant: return kStandFast
+fpNumerator   = round(clamp(FUN_004654d0(opponent, unit, 0,0,0,1)))      // no RNG/rear/return-fire term
+fpDenominator = sum over occupants o of unit's own hex:
+                  round(clamp(FUN_004654d0(o, unit, 0,0,0,0)))            // FUN_00465420's own body
+ratio1 = fpNumerator / fpDenominator                                     // vs _g_FormulaSeverityCap (0.5)
+strengthOpponent = combat_DrlEffectiveStrength(opponent)
+hexSupport       = combat_DrlSumTroopsInHex(unit.currentHex)
+ratio2 = strengthOpponent / hexSupport                                   // vs _g_FormulaSeverityDampenFactor (0.75)
+if ratio1 <= 0.5 and ratio2 <= 0.75: return kStandFast                   // "well-supported" -- ANY band
+if attackNumber < routConstant: return kRout
+return kRetreat
+```
+
+The `wellSupported` check runs UNCONDITIONALLY once attackNumber is below
+retreatConstant (`00463f20:100-121`, a second pass after the rout-band
+short-circuit at `:78-99`) — a unit whose own hex is well-supported stands
+fast even in the ROUT band, not just the retreat band. Either ratio alone
+exceeding its cap is sufficient to defeat "well-supported" (the rout-band
+branch, `:86-98`, returns `kRout` the moment EITHER ratio fails, without
+requiring both).
+
+**`FUN_00465420` (bounded dig, previously unpinned) is now resolved: a pure
+firepower-summation helper**, byte-identical role to `combat_DrlSumTroopsInHex`
+but for firepower instead of org-strength — it calls `FUN_004654d0` (`combat_
+DrlAttackFirePowerTotal`) once per occupant of the hex passed as its own
+`param_2`, always with `param_6=0` (forward-round formula, no cavalry-cover
+adjustment per FUN_004654d0's own `param_6`-gated block), and sums the
+already-rounded-and-clamped per-occupant results — mechanically identical to
+`combat_DrlSumTroopsInHex`'s own do-while shape, just substituting the
+firepower function for `combat_DrlEffectiveStrength`. Ported as an inline sum
+of `firePowerDeterministic` calls (`retreatCheck`'s own citation) rather than
+a standalone port function, since its only two callers in the whole corpus
+(`FUN_00463f20`/this gate, and the four already-excluded FUN_004654d0 callers
+this file's own "Also confirmed via plain grep" note lists) are both morale-
+threshold estimate helpers, not a general-purpose API. **Known approximation
+carried forward**: `firePowerDeterministic`/`firePowerCore` has no toggle for
+FUN_004654d0's own `param_6` (the "cavalry-in-the-open cover adjustment" gate,
+already an OPEN item per this file's "Task 15 fidelity backlog" — the port
+always evaluates that block regardless of the caller's real `param_6`), so a
+cavalry occupant's contribution to `fpDenominator` may be slightly off from
+the real `param_6=0` reading; a pre-existing gap, not newly introduced.
+
+`FUN_004677a0` (bounded dig, referenced by `combat_DrlRoutCheck`'s own
+high-water-mark checks, NOT `retreatCheck`) was also raw-disassembled this
+pass while tracing the same constant pool: its own 2nd parameter (`param_2`,
+a "unit stat" value the caller passes) is used ONLY in a debug trace call
+(`FUN_00473cf0`) — the real computation
+(`round((_DAT_004ea3a0 - leaderInfluenceBlock(unit).+0x70) *
+_g_FormulaAttackNumberFriendlyScale - _DAT_004ea1f8)`) never reads it. This
+means the 2nd parameter is provably DEAD, and the function's real behavior
+depends entirely on a THIRD, still-unnamed leader-influence-block column
+(`+0x70`, distinct from the already-pinned `+0x68` leader-blend slot
+`refreshUnitMorale` reads and the `+0x6c` `leaderIdx` field
+`combat_DrlRollLeaderCasualty` reads) — this column is `routCheck`'s own
+concern (Stage 8 W1-A gap 3), not gap 2's; not otherwise chased further here.
+
 ### `FUN_00464f70` — the "attack number" `combat_DrlRetreatCheck` compares against (named `combat_DrlCalcAttackNumber`, quality-review addition — was tsv-only, now in prose)
 
 ```

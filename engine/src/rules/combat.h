@@ -578,17 +578,30 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
 // formula.h's dead-pipeline one).
 enum class MoraleOutcome { kStandFast = 0, kRetreat = 1, kRout = 2 };
 
+// combat_DrlSumTroopsInHex (`004694d0`): the sum of `organizationStrength`
+// (this port's own `combat_DrlEffectiveStrength`) over every unit occupying
+// `hexId` -- the "how much org-strength/support does this hex have" scalar
+// both `retreatCheck`'s own org/strength ratio gate and `routCheck`'s own
+// overwhelming-force ratio gate divide by (Stage 8 W1-A gaps 2/3).
+int sumTroopsInHex(const BattleState& state, int hexId);
+
 // combat_DrlRoutCheck (`00463df0`): the simpler pre-check, a pure integer/
 // threshold gate (no float formula of its own beyond one ratio compare).
 MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes);
 
 // combat_DrlRetreatCheck (`00463f20`): the fuller class-keyed rout/retreat
-// bias check against calcAttackNumber's own threshold. Class-number legend
-// per combat.md's own corpus-verified table (1=Infantry 2=Engineer
+// bias check against calcAttackNumber's own threshold, PLUS (Stage 8 W1-A
+// gap 2) the two "how outmatched is this unit, really" ratio gates below
+// retreatConstant -- both must clear their own caps (0.5/0.75) for a
+// sub-threshold attackNumber to actually retreat/rout the unit; otherwise it
+// stands fast anyway. Needs `transFx`/`tileInfo`/`map` (new params, W1-A) to
+// compute the ratio gates' own `firePowerDeterministic` term. Class-number
+// legend per combat.md's own corpus-verified table (1=Infantry 2=Engineer
 // 3=Specialist 4=HQ 5=Cavalry 6=Scout 7=Artillery 9/10=Heavy Artillery/
 // Mortar).
 MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
-                           const SpreadTable& weapons, const TerrFxTable& terrFx);
+                           const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                           const TileInfoTable& tileInfo, const ScenarioMap& map);
 
 // combat_DrlFindRetreatHexSearch (`0048a490`, resolved by combat.md's Task
 // 9b follow-up pass): a small flood-fill for a legal retreat hex -- the 5

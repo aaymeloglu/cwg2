@@ -352,9 +352,22 @@ TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRou
     // routMod/retreatMod bias (combat.cpp's own class-keyed table), and
     // supply>=1 skips the +0.05 constant bump -- so routConstant==0.85,
     // retreatConstant==1.15 exactly.
+    //
+    // RE-DERIVED (W1-A gap 2): retreatCheck's own two "well-supported" ratio
+    // gates (this file's own citation on retreatCheck's own W1-A gap-2
+    // comment) must ALSO fail for a sub-retreatConstant attackNumber to
+    // actually retreat/rout -- otherwise the unit stands fast regardless of
+    // the band. The opponent needs its OWN comparably-strong stat7/8/men (not
+    // makeUnit's default men=50/stat7=8=0) so both ratio1 (opponent firepower
+    // vs this unit's own hex firepower) and ratio2 (opponent org-strength vs
+    // this unit's own hex support) clear their 0.5/0.75 caps -- otherwise a
+    // heavily-outmatched default-stat opponent trivially reads as
+    // "well-supported" against unit0's own artificially-high stat7/8=100,
+    // masking the attackNumber band this test isolates.
     auto runOnce = [&](int stat9) {
         ScenarioSet set = makeSet(
-            {makeUnit(1000, 0, /*hexId=*/202, 0, 9001), makeUnit(2000, 1, /*hexId=*/203, 0, 9002)},
+            {makeUnit(1000, 0, /*hexId=*/202, 0, 9001),
+             makeUnit(2000, 1, /*hexId=*/203, 0, 9002, /*movePoints=*/5, /*men=*/500, /*origMen=*/500)},
             unitTypes, weapons);
         for (auto& u : set.roster.units) u.weaponId = 501;  // melee -- irrelevant to retreatCheck's own math here
         set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
@@ -363,6 +376,8 @@ TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRou
         st.units[0].stat7 = 100;   // clears retreatCheck's own stat<2 low-org-stat escape hatch (combat.cpp:1161)
         st.units[0].stat8 = 100;   // (this unit's OWN stats -- the opponent's are never read by that gate)
         st.units[0].stat9 = stat9;  // the ONLY term calcAttackNumber's friendlyCount reads (post-fix)
+        st.units[1].stat7 = 100;   // opponent: comparably strong (W1-A gap-2 citation above) -- defeats
+        st.units[1].stat8 = 100;   // "well-supported" so the attackNumber band actually decides
         return resolveMoraleOutcome(st, /*unitIdx=*/0, /*opponentIdx=*/1, /*awayFromHex=*/st.units[1].hexId,
                                     unitTypes, weapons, terrFx, transFx, tileInfo, map);
     };
@@ -406,9 +421,13 @@ TEST_CASE("resolveRetreatOrDestroy: BattleUnit::outcomeCode is stamped 2 on a le
     // reads `stat9` (this file's own citation on the kRout-vs-kRetreat test
     // above has the full trail); `resolveMoraleOutcome` is called directly
     // here too, so a directly-set `stat9` isn't clobbered by refreshUnitMorale.
+    // Opponent needs comparably-strong stats too (the sibling test's own
+    // W1-A gap-2 citation) so retreatCheck's "well-supported" ratio gates
+    // don't override the attackNumber band this test isolates.
     auto runOnce = [&](int stat9) {
         ScenarioSet set = makeSet(
-            {makeUnit(1000, 0, /*hexId=*/202, 0, 9001), makeUnit(2000, 1, /*hexId=*/203, 0, 9002)},
+            {makeUnit(1000, 0, /*hexId=*/202, 0, 9001),
+             makeUnit(2000, 1, /*hexId=*/203, 0, 9002, /*movePoints=*/5, /*men=*/500, /*origMen=*/500)},
             unitTypes, weapons);
         for (auto& u : set.roster.units) u.weaponId = 501;
         set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
@@ -417,6 +436,8 @@ TEST_CASE("resolveRetreatOrDestroy: BattleUnit::outcomeCode is stamped 2 on a le
         st.units[0].stat7 = 100;
         st.units[0].stat8 = 100;
         st.units[0].stat9 = stat9;
+        st.units[1].stat7 = 100;
+        st.units[1].stat8 = 100;
         const MoraleOutcomeResult out = resolveMoraleOutcome(st, 0, 1, st.units[1].hexId, unitTypes, weapons,
                                                               terrFx, transFx, tileInfo, map);
         return std::make_pair(out, st.units[0].outcomeCode);
@@ -924,4 +945,93 @@ TEST_CASE("resolveAttack: kRangedMutual attacker morale check is SKIPPED when th
     CHECK(r.attackerCasualties == 0);
     CHECK(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
     CHECK(r.attackerRetreatHexId == -1);
+}
+
+// ---------------------------------------------------------------------------
+// Stage 8 W1-A gap 2: retreatCheck's two "well-supported" ratio gates
+// (00463f20:74-121 raw-disasm-derived, combat.cpp's own retreatCheck
+// citation has the full pin). Below retreatConstant, the real function does
+// NOT simply fall through to a routConstant-band decision -- it ALSO checks
+// (a) the opponent's own firepower estimate against this unit vs this unit's
+// own hex's aggregate firepower (cap 0.5), and (b) the opponent's own
+// org-strength vs this unit's own hex's aggregate org-strength/support (cap
+// 0.75). BOTH must clear their cap for the unit to retreat/rout at all --
+// otherwise it stands fast regardless of which band attackNumber lands in.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("retreatCheck: well-supported ratio gates override a sub-retreatConstant attackNumber -- "
+          "stands fast in BOTH the retreat and rout bands when the opponent can't back up the threat "
+          "(gap 2 fix, mutation-sensitive) [RE 00463f20:74-121 -- FUN_004654d0/FUN_00465420 firepower "
+          "ratio vs _g_FormulaSeverityCap(0.5), combat_DrlEffectiveStrength/SumTroopsInHex ratio vs "
+          "_g_FormulaSeverityDampenFactor(0.75)]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(5, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Same shape as the kRout-vs-kRetreat threshold test above (stat9=60 ->
+    // attackNumber 0.96, the retreat band; stat9=20 -> attackNumber 0.32,
+    // the rout band) -- but the opponent here keeps makeUnit's own DEFAULT
+    // stats (stat7=stat8=0, men=50), a genuinely weak threat. Both ratio
+    // gates clear their caps against unit0's own strong stat7/8=100 hex
+    // (empirically verified: a throwaway instrumented probe of this exact
+    // fixture at both stat9 values, both resolving to kStandFast/kNone).
+    auto runOnce = [&](int stat9) {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, /*hexId=*/202, 0, 9001), makeUnit(2000, 1, /*hexId=*/203, 0, 9002)},
+            unitTypes, weapons);
+        for (auto& u : set.roster.units) u.weaponId = 501;
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].supply = 8;
+        st.units[0].stat7 = 100;
+        st.units[0].stat8 = 100;
+        st.units[0].stat9 = stat9;
+        // opponent: makeUnit's own defaults (stat7=stat8=0, men=50) -- weak
+        return resolveMoraleOutcome(st, 0, 1, st.units[1].hexId, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+    };
+
+    // Mutation tooth: the pre-gap-2 simplified port (attackNumber>=retreatConstant
+    // ? kStandFast : attackNumber>=routConstant ? kRetreat : kRout) would give
+    // kRetreat/kRetreated here for BOTH calls below -- reverting gap 2 (deleting
+    // the wellSupported check, restoring the plain band fall-through) flips
+    // both of these from kNone/not-retreated to kRetreat|kRout/retreated.
+    const MoraleOutcomeResult retreatBand = runOnce(60);
+    CHECK(retreatBand.kind == CombatOutcomeKind::kNone);
+    CHECK_FALSE(retreatBand.retreat.retreated);
+
+    const MoraleOutcomeResult routBand = runOnce(20);
+    CHECK(routBand.kind == CombatOutcomeKind::kNone);
+    CHECK_FALSE(routBand.retreat.retreated);
+}
+
+TEST_CASE("sumTroopsInHex: sums organizationStrength across every occupant of a hex "
+          "[RE combat_DrlSumTroopsInHex/004694d0 -- trivially combat_DrlEffectiveStrength summed]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hexId=*/0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
+         makeUnit(1001, 0, /*hexId=*/0, 0, 9007, 5, /*men=*/50, /*origMen=*/50),   // same hex, friendly (Stack=2)
+         makeUnit(2000, 1, /*hexId=*/1, 0, 9002, 5, /*men=*/200, /*origMen=*/200)},  // different hex -- excluded
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat7 = 40;
+    st.units[0].stat8 = 60;
+    st.units[1].stat7 = 20;
+    st.units[1].stat8 = 30;
+
+    const int expected = organizationStrength(st.units[0].stat7, st.units[0].stat8, st.units[0].men) +
+                        organizationStrength(st.units[1].stat7, st.units[1].stat8, st.units[1].men);
+    CHECK(sumTroopsInHex(st, 0) == expected);
+    // The excluded-hex unit's own strength must NOT leak in -- mutation
+    // guard: summing over ALL units instead of just `unitsAt(hexId)` would
+    // inflate this.
+    CHECK(sumTroopsInHex(st, 0) != expected + organizationStrength(st.units[2].stat7, st.units[2].stat8,
+                                                                   st.units[2].men));
+    // An empty hex sums to 0, not an invented floor.
+    CHECK(sumTroopsInHex(st, 999) == 0);
 }
