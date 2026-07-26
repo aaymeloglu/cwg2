@@ -245,11 +245,26 @@ TEST_CASE("harness T4: mounted cavalry fires weaker than dismounted (the 0.8 mou
 // ===========================================================================
 TEST_CASE("harness T5: a fresh healthy defender STANDS on a single hit (never routs on first contact)") {
     Fixture fx;
+    // RE-DERIVED (W1-A gap 3): routCheck's own 4:1 overwhelming-force ratio
+    // gate is now LIVE (this file's own routCheck citation, combat.md's
+    // "GAP 3 PARTLY CLOSED" section) -- the ORIGINAL 2000-vs-100-men
+    // disparity (20:1) is a genuine overwhelming-force mismatch that
+    // routCheck now correctly routs REGARDLESS of the defender's own healthy
+    // org stats (that mechanism doesn't care about stat7-11 at all). This
+    // test's own THEME is "a healthy defender isn't automatically routed
+    // just because it's attacked," not "no force disparity can ever rout a
+    // healthy defender" -- so the attacker's own men is reduced to 200. The
+    // ratio routCheck evaluates uses the defender's POST-casualty men (this
+    // round's own hit brings it from 100 down to ~74), not its pre-attack
+    // count -- organizationStrength(kHealthy,200)~197 vs organizationStrength
+    // (kHealthy,~74)~73, ratio~2.7, safely inside routCheck's own 4.0 cap
+    // even after the hit (a 300-men attacker left only ~4.05, RIGHT at the
+    // cap -- too thin, empirically caught).
     BattleState st = buildState(fx, {
-        {1000, 0, /*hex*/0, /*type*/9001, /*wpn*/501, /*men*/2000, kHealthy7, kHealthy8, kHealthy9, 8, false, 0,
+        {1000, 0, /*hex*/0, /*type*/9001, /*wpn*/501, /*men*/200, kHealthy7, kHealthy8, kHealthy9, 8, false, 0,
          kHealthy10, kHealthy11},  // strong attacker
         {2000, 1, /*hex*/1, /*type*/9001, /*wpn*/501, /*men*/100, kHealthy7, kHealthy8, kHealthy9, 8, false, 0,
-         kHealthy10, kHealthy11},  // fresh defender (badly outnumbered -- see kHealthy's own margin citation)
+         kHealthy10, kHealthy11},  // fresh defender (outnumbered, but not overwhelmingly so)
     });
 
     const BattleState before = st;
@@ -258,9 +273,10 @@ TEST_CASE("harness T5: a fresh healthy defender STANDS on a single hit (never ro
         resolveAttack(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr);
     REQUIRE(r.ok);  // [INV] a legal attack must resolve (canAttackHex passed)
 
-    // [RE combat.cpp:570-595,648] routCheck is a no-op and a healthy defender's
-    // retreatCheck stands -- restoring the always-rout gate flips every one of
-    // these (the defender would retreat, or, if trapped, be destroyed).
+    // [RE combat.cpp's own routCheck/retreatCheck citations] routCheck's 4:1
+    // ratio stays clear and a healthy defender's retreatCheck stands --
+    // restoring the always-rout gate (the pre-Stage-6 bug) flips every one
+    // of these (the defender would retreat, or, if trapped, be destroyed).
     CHECK_FALSE(r.defenderDestroyed);
     CHECK_FALSE(r.defenderRetreated);
     CHECK(st.units[1].men > 0);

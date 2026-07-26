@@ -27,26 +27,75 @@ using namespace cwg2::rules_test;  // makeSet/makeUnit + the shared synthetic fi
 // different Range/Power/Indirect? combination than the shared table carries.
 
 
-TEST_CASE("routCheck: an overwhelming opponent does NOT rout -- the gate is a documented no-op "
-          "until FUN_004694d0's support denominator is ported (bug 8a fix)") {
-    // routCheck's `strengthOpponent / support <= 4.0` is a 4:1 overwhelming-
-    // force RATIO gate whose denominator (FUN_004694d0, the defender's own
-    // org-density/support read) is UNPORTED. With the old placeholder
-    // `support = 1.0`, strengthOpponent (org-strength, hundreds-thousands)
-    // over 1.0 is ALWAYS > 4 -> EVERY attacked defender routed on first
-    // contact, and a routCheck rout short-circuited the (sane) retreatCheck.
-    // The fix makes the gate a no-op: routCheck returns kStandFast so
-    // retreatCheck decides. This is mutation-sensitive -- restoring the
-    // ratio gate flips this back to kRout.
+TEST_CASE("routCheck: a genuinely overwhelming opponent (4:1+ org-strength ratio) now routs the "
+          "defender -- bug 8a gap 3 closed (W1-A), mutation-sensitive "
+          "[RE 00463df0:35-50 -- combat_DrlEffectiveStrength(opponent)/combat_DrlSumTroopsInHex(unit.hex) "
+          "vs _g_FormulaOutnumberedRoutRatio(4.0)]") {
+    // RE-DERIVED (W1-A gap 3): the PRIOR no-op reading (this test's own
+    // former title) was correct that the OLD placeholder `support=1.0` made
+    // every attack a false rout -- but the FIX isn't "the gate never fires,"
+    // it's "the gate fires on its own REAL 4:1 threshold" now that
+    // `sumTroopsInHex` (W1-A gap 2's own introduction) provides a genuine
+    // denominator. Both units share the SAME stat7/8=50 cluster so
+    // organizationStrength scales cleanly with `men` alone -- the ratio is
+    // then just each side's own troop count (rearranged): opponent
+    // men=1000 vs this unit's own hex men=100 is a genuine 10:1 mismatch
+    // (organizationStrength(50,50,1000)=391 vs organizationStrength(50,50,
+    // 100)=39, ratio~10.0 > 4.0) -> kRout. Mutation guard: reverting the
+    // ratio compare (`> 4.0` -> always false, the old no-op) flips this back
+    // to kStandFast.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     ScenarioSet set = makeSet(
-        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/10, /*origMen=*/10),
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
          makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/1000, /*origMen=*/1000)},  // overwhelming opponent
         unitTypes, weapons);
     for (auto& u : set.roster.units) u.weaponId = 501;
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
+    st.units[0].stat7 = 50;
+    st.units[0].stat8 = 50;
+    st.units[1].stat7 = 50;
+    st.units[1].stat8 = 50;
+
+    CHECK(routCheck(st, /*unitIdx=*/0, /*opponentIdx=*/1, unitTypes) == MoraleOutcome::kRout);
+}
+
+TEST_CASE("routCheck: a COMPARABLE opponent (ratio within 4:1) does NOT rout "
+          "[RE 00463df0:46-49 -- same ratio gate, below its own cap]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/150, /*origMen=*/150)},  // only 1.5x, not overwhelming
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat7 = 50;
+    st.units[0].stat8 = 50;
+    st.units[1].stat7 = 50;
+    st.units[1].stat8 = 50;
+
+    CHECK(routCheck(st, /*unitIdx=*/0, /*opponentIdx=*/1, unitTypes) == MoraleOutcome::kStandFast);
+}
+
+TEST_CASE("routCheck: naval/fixed unit classes (0xb/0xc) are excluded from the ratio gate even "
+          "against an overwhelming opponent [RE 00463df0:35-37 -- unitType class != 0xb && != 0xc]") {
+    SpreadTable unitTypes = makeUnitTypes();
+    unitTypes.rows.push_back({"9099", "5", "11", "1"});  // class 11 (0xb) -- excluded
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9099, 5, /*men=*/100, /*origMen=*/100),  // class-11 defender
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/1000, /*origMen=*/1000)},  // same overwhelming opponent as above
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat7 = 50;
+    st.units[0].stat8 = 50;
+    st.units[1].stat7 = 50;
+    st.units[1].stat8 = 50;
 
     CHECK(routCheck(st, /*unitIdx=*/0, /*opponentIdx=*/1, unitTypes) == MoraleOutcome::kStandFast);
 }
@@ -358,16 +407,25 @@ TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRou
     // comment) must ALSO fail for a sub-retreatConstant attackNumber to
     // actually retreat/rout -- otherwise the unit stands fast regardless of
     // the band. The opponent needs its OWN comparably-strong stat7/8/men (not
-    // makeUnit's default men=50/stat7=8=0) so both ratio1 (opponent firepower
-    // vs this unit's own hex firepower) and ratio2 (opponent org-strength vs
-    // this unit's own hex support) clear their 0.5/0.75 caps -- otherwise a
+    // makeUnit's default men=50/stat7=8=0) so ratio2 (opponent org-strength
+    // vs this unit's own hex support) clears its 0.75 cap -- otherwise a
     // heavily-outmatched default-stat opponent trivially reads as
     // "well-supported" against unit0's own artificially-high stat7/8=100,
     // masking the attackNumber band this test isolates.
+    //
+    // RE-DERIVED (W1-A gap 3): `resolveMoraleOutcome` calls `routCheck`
+    // FIRST, which is now ALSO live (this file's own routCheck citation) and
+    // shares the SAME opponent-strength/hex-support ratio, just against a
+    // DIFFERENT cap (4.0, not 0.75). The opponent must be strong enough to
+    // clear retreatCheck's 0.75 ratio2 cap but NOT so overwhelming it trips
+    // routCheck's own 4:1 gate first (which doesn't look at stat9 at all,
+    // masking the very threshold band this test isolates) -- men=100 against
+    // unit0's own hex support (organizationStrength(100,100,50)=50) gives
+    // ratio=2.0, comfortably inside (0.75, 4.0].
     auto runOnce = [&](int stat9) {
         ScenarioSet set = makeSet(
             {makeUnit(1000, 0, /*hexId=*/202, 0, 9001),
-             makeUnit(2000, 1, /*hexId=*/203, 0, 9002, /*movePoints=*/5, /*men=*/500, /*origMen=*/500)},
+             makeUnit(2000, 1, /*hexId=*/203, 0, 9002, /*movePoints=*/5, /*men=*/100, /*origMen=*/100)},
             unitTypes, weapons);
         for (auto& u : set.roster.units) u.weaponId = 501;  // melee -- irrelevant to retreatCheck's own math here
         set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
@@ -423,11 +481,15 @@ TEST_CASE("resolveRetreatOrDestroy: BattleUnit::outcomeCode is stamped 2 on a le
     // here too, so a directly-set `stat9` isn't clobbered by refreshUnitMorale.
     // Opponent needs comparably-strong stats too (the sibling test's own
     // W1-A gap-2 citation) so retreatCheck's "well-supported" ratio gates
-    // don't override the attackNumber band this test isolates.
+    // don't override the attackNumber band this test isolates -- but NOT so
+    // strong that `routCheck` (W1-A gap 3, now also live, sharing the SAME
+    // ratio against a DIFFERENT 4.0 cap) short-circuits ahead of retreatCheck
+    // regardless of stat9 (the sibling test's own citation has the exact
+    // men=100 derivation).
     auto runOnce = [&](int stat9) {
         ScenarioSet set = makeSet(
             {makeUnit(1000, 0, /*hexId=*/202, 0, 9001),
-             makeUnit(2000, 1, /*hexId=*/203, 0, 9002, /*movePoints=*/5, /*men=*/500, /*origMen=*/500)},
+             makeUnit(2000, 1, /*hexId=*/203, 0, 9002, /*movePoints=*/5, /*men=*/100, /*origMen=*/100)},
             unitTypes, weapons);
         for (auto& u : set.roster.units) u.weaponId = 501;
         set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);

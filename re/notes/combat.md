@@ -3850,6 +3850,42 @@ exactly where the Stage 6 backlog left it.
     is NOT routed to destruction" (boxed-in defender with healthy stats
     survives). Re-recorded #340: Boone now STANDS (retreatCheck) instead of
     routing -> attacker men 2049->2065, killed[0] 190->185, wounded[0] 381->370.
+
+    **GAP 3 PARTLY CLOSED (Stage 8 W1-A).** `FUN_004694d0` (this file's own
+    `combat_DrlSumTroopsInHex`) is now ported (`sumTroopsInHex`, introduced by
+    the W1-A gap-2 fix above, since `retreatCheck`'s own org/strength ratio
+    gate needed the identical denominator first) -- the class-exclusion
+    (`0xb`/`0xc`) and the 4:1 ratio compare are now LIVE:
+    `organizationStrength(opponent.stat7,stat8,men) / sumTroopsInHex(unit.hex)
+    > 4.0 -> kRout`. **The `FUN_004677a0` high-water-mark pre-checks (the
+    two calls at `00463df0:15-24` and the combined bound at `:31-34`) remain
+    a documented no-op** -- raw-disasm-verified this pass, `FUN_004677a0`'s
+    own 2nd parameter (a "unit stat," stat7 for one call site and stat8 for
+    the other) is used ONLY in a debug trace call, never in the actual
+    arithmetic (`round((_DAT_004ea3a0 - leaderInfluenceBlock(unit).+0x70) *
+    0.2 - _DAT_004ea1f8)`) -- so BOTH calls are identical, and the real
+    behavior depends entirely on a THIRD, still-unnamed leader-influence-
+    block column (`+0x70`), distinct from the already-pinned `+0x68`
+    (`refreshUnitMorale`'s own leaderBlend) and `+0x6c` (`leaderIdx`,
+    `combat_DrlRollLeaderCasualty`'s own citation). No port source exists for
+    it (`BattleUnit`/`LeaderState` carry no such field) -- per this task's
+    own "do NOT invent the column" instruction, these pre-checks are left
+    PERMISSIVE (never trigger their own early "no rout" return), so control
+    always reaches the now-live ratio compare. **Known, documented
+    divergence**: the real game's high-water-mark pre-checks can ALSO
+    independently save a unit from rout (e.g. a strong leader) even when the
+    ratio alone would rout it -- this port cannot detect that protection, so
+    it may rout in some real-game "stands" cases. The alternative (treating
+    the pre-checks as always-blocking, i.e. leaving the whole function a
+    no-op forever) would leave bug 8a's own core mechanism dark permanently;
+    this is the more useful of the two honest choices. Guard: three new
+    `combat_morale_test.cpp` tests (a genuinely-overwhelming 10:1 ratio routs,
+    mutation-sensitive; a comparable ~1.5:1 ratio stands; a class-11 unit
+    stands despite an overwhelming ratio) plus the BULL1 corpus grind test
+    (`corpus_battle_test.cpp`), which now breaks its real defender via THIS
+    ratio for that specific matchup (Radford's real men vastly outweighing
+    Boone's, once tuned to avoid an immediate first-contact rout that would
+    leave no rounds to observe standing fast first).
 12. **`findRetreatHex` now prefers the FARTHER hex from the attacker (Stage 6
     playtest bug 11).** `combat_DrlFindRetreatHexSearch` (`0048a490`) is a small
     flood-fill; the prior port returned the FIRST empty passable neighbour in a
