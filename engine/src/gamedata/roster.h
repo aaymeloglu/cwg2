@@ -81,6 +81,23 @@ struct LeaderRecord {
     // .SCF's independently-sourced supreme-commander gfx ids (docs/formats/
     // ldr.md, battlefield.md "Leader portrait graphic id -- ANSWERED").
     int portraitGfxId = 0;
+    // fields 6/7/8: the "influence/organization/loyalty" stat-cluster triad
+    // Read_Arm.wri names (docs/formats/ldr.md "The influence/organization/
+    // loyalty/'body' cluster") -- statistically identical (same range 4-99,
+    // same 45-distinct-value count), so WHICH of the three is influence vs.
+    // organization vs. loyalty is still open; kept at ldr.md's own
+    // placeholder names, not guessed semantic ones. Stage 8 W2-D pin: these
+    // are the SAME three raw columns `combat_DrlBuildLeaderInfluenceBlock`
+    // (`0044aed0`) copies (as part of a straight positional 40-dword record
+    // copy, no reordering) into its own `+0x68`/`+0x6c`/`+0x70` output slots
+    // before any org/adjacency blending -- combat.h's own leaderHealthStandIn
+    // citation has the full disasm trail. `u7` (the `+0x6c` slot's own
+    // column) has no port-side consumer yet (its sole reader,
+    // `FUN_00466640`'s rest/dig-in cap, stays unported -- orders.cpp's own
+    // TODO); parsed anyway since the loader reads all three as one group.
+    int u6 = 0;  // field 6 -- feeds +0x68 (refreshUnitMorale's leaderBlend)
+    int u7 = 0;  // field 7 -- feeds +0x6c (unconsumed this pass)
+    int u8 = 0;  // field 8 -- feeds +0x70 (calcAttackNumber/routCheck's breakPoint input)
     std::vector<std::string> raw;  // all 19 fields
 };
 

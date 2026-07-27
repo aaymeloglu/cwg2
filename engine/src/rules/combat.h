@@ -611,17 +611,8 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
 // Written to `stat9`; also returned, so a caller/test can read the computed
 // value without a second roster lookup.
 //
-// TWO terms are honestly-labeled APPROXIMATIONS (combat.md's own PORT-RULE
-// permits both, rather than inventing an unverified mapping):
-// - `leaderBlend` (the real `combat_DrlBuildLeaderInfluenceBlock`'s own
-//   `+0x68` slot, a 40-dword multi-leader blend whose SOURCE g_LeaderTable
-//   column is unpinned and whose blend logic is unported): this port reuses
-//   the SAME "leader condition" stand-in `calcAttackNumber`'s own
-//   `leaderStat` term already uses -- `state.leaders[unit.leaderIdx].health`,
-//   this port's one tracked leader-quality scalar -- clamped to the same
-//   `[1,99]` the real `+0x68` slot itself is clamped to (combat.md's own
-//   "clamping three parallel output slots to [1,99] each" citation). 0.0
-//   (clamped to 1) when the unit's leader doesn't resolve.
+// ONE term is an honestly-labeled APPROXIMATION (combat.md's own PORT-RULE
+// permits this, rather than inventing an unverified mapping):
 // - `weaponTerm` (`g_WeaponTable[weaponId].+0x64`): NOT corpus-named against
 //   WEAPON.TXT's own header this pass (combat.md's own bookkept caveat) --
 //   omitted (0) rather than read via an invented column-name/offset mapping.
@@ -636,27 +627,67 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
 // `origMen<=0` is a defensive fixture guard only (never happens for a real
 // unit -- `origMen` is always > 0 in real data): the attrition ratio
 // defaults to 1.0 (no attrition) rather than dividing by zero.
-// Shared "leader condition" stand-in (Stage 8 W1-A fix round, ledger item 4):
-// `combat_DrlBuildLeaderInfluenceBlock`'s own 40-dword blended-leader-stat
-// snapshot has THREE parallel output slots (`+0x68`/`+0x6c`/`+0x70`, each
-// clamped to `[1,99]` by that function itself) that this port has never
-// built (the real blend logic -- base leader, optional org-designated
-// leader, optional echelon-neighbor blending -- is unported). `ldr.md`
-// cannot distinguish which `g_LeaderTable` column feeds each of the three
-// slots before blending (a bounded, still-open naming gap, not a missing
-// subsystem) -- so this port reuses ONE tracked scalar,
-// `state.leaders[unit.leaderIdx].health`, as an approximation for ALL
-// THREE call sites that need a "how healthy/capable is this unit's leader"
-// input: `refreshUnitMorale`'s own `+0x68` (leaderBlend), `calcAttackNumber`'s
-// own `+0x70`-adjacent "leaderTable stat" (leaderStat), and `routCheck`'s
-// own `+0x70` (the `FUN_004677a0`-based org-health-breakpoint input). This
-// returns the RAW, UNCLAMPED value (0.0 when the unit's leader doesn't
-// resolve) -- each caller applies its OWN clamp/transform, matching how the
-// real `+0x68`/`+0x70` slots differ in how they're subsequently used
-// (`refreshUnitMorale` clamps to `[1,99]`; `calcAttackNumber`/`routCheck`
-// feed it straight into their own arithmetic, unclamped, per the real
-// decompile's own shape).
-double leaderHealthStandIn(const BattleState& state, const BattleUnit& unit);
+// `leaderBlend` (Stage 8 W2-D, replaces the prior health-based stand-in):
+// `combat_DrlBuildLeaderInfluenceBlock` (`0044aed0`) builds a 40-dword
+// (0xa0-byte) scratch copy of ONE `g_LeaderTable` record and returns three
+// parallel output slots from it (`+0x68`/`+0x6c`/`+0x70`, each clamped to
+// `[1,99]` by that function itself). Direct read of `0044aed0`'s own body
+// (`re/export/decomp/0044aed0_combat_DrlBuildLeaderInfluenceBlock.c`):
+// the function's FIRST step is a straight positional loop-copy of the
+// unit's own leader record (indexed by roster `unk_0x4+0x6c`, i.e. absolute
+// roster `+0x70` -- inside `re/types.h`'s still-unnamed `unk_0x4[0x88]`
+// blob; this is the roster's OWN per-unit leader-index slot, the same value
+// this port's `UnitRecord::leaderId`/`BattleUnit::leaderIdx` already carry,
+// NOT the same offset as the leader RECORD's own internal `+0x6c` slot
+// below -- combat.md's own prior draft conflated the two, corrected there)
+// into that 40-dword scratch, so
+// `+0x68`/`+0x6c`/`+0x70` (dword indices 26/27/28) land on whichever raw
+// `.LDR` columns the loader placed there -- confirmed by
+// `combat_DrlCalcAttackNumber` (`00464f70:29-31`) itself reading
+// `combat_DrlBuildLeaderInfluenceBlock(unitIdx)+0x70` directly, matching
+// `ldr.md`'s own triad columns 6/7/8 by position (fields 0-5 -- id, the two
+// variable-length name/unitName strings, `u3`, `branchId`, `rankId` --
+// occupy dwords 0-25 given the record's fixed 0xa0-byte size, landing the
+// triad at exactly 26/27/28): `+0x68`->`u6` (field 6), `+0x6c`->`u7` (field
+// 7), `+0x70`->`u8` (field 8). This resolves ldr.md's own "which of the
+// three is which" ambiguity for STRUCTURAL slot assignment (which raw
+// column feeds which +offset) even though the three columns' own semantic
+// identity (influence vs. organization vs. loyalty) stays unpinned -- the
+// slot mapping and the semantic naming are different questions, and only
+// the first was needed to port this.
+//
+// PORTED (real data, not an approximation): this port's `leaderHealthStandIn`
+// now reads the unit's OWN leader's real `u6`/`u8` (`LeaderState`, copied
+// from `LeaderRecord` at `buildBattleState` time) for the `+0x68`/`+0x70`
+// slots respectively -- `LeaderInfluenceSlot` selects which. `+0x6c`/`u7`
+// has no port-side consumer (its sole reader, the rest/dig-in cap
+// `FUN_00466640`, stays unported -- `orders.cpp`'s own TODO), so it isn't
+// exposed here.
+//
+// APPROXIMATION (NOT ported, labeled rather than fabricated): `0044aed0`'s
+// own SECOND step -- when the unit's roster `unk_0xc0` field (`re/types.h`'s
+// `unk_0xc0[0x10]`, an unnamed 16-byte blob whose own "attached org id"
+// semantics have never been RE'd or given a port-side field) names an
+// attached org whose own `g_OrgTable+0x68`-indexed designated leader isn't
+// `99999`, the WHOLE 40-dword block is overwritten with THAT leader's
+// record instead of the unit's own -- and the THIRD step, an
+// echelon-neighbor blend with one or two adjacent units' own leaders
+// (gated on roster `unk_0xd4+8`/`+0xc` neighbor counts this port doesn't
+// track, running average /2 for one neighbor, a rounded /4-weighted average
+// for two). Porting either would mean inventing an unverified bridge from
+// this port's own `orgNodeId`/org membership to the original's specific
+// `unk_0xc0` runtime semantics, or a new echelon-adjacency hex scan (the
+// brief's own `sumTroopsInHex`-shaped suggestion) neither of which this pass
+// RE'd to the same address-level standard as the slot mapping above -- left
+// as a disclosed gap, not silently dropped: a unit attached to an org with a
+// notably better/worse designated leader, or fighting adjacent to a
+// friendly unit with a very different leader, reads its OWN leader's
+// unblended value here instead of the real blended one.
+enum class LeaderInfluenceSlot {
+    kMoraleBlend,  // +0x68 / u6 -- refreshUnitMorale's leaderBlend
+    kBreakpoint,   // +0x70 / u8 -- calcAttackNumber's leaderStat, routCheck's breakPoint input
+};
+double leaderHealthStandIn(const BattleState& state, const BattleUnit& unit, LeaderInfluenceSlot slot);
 
 int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
                       const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,

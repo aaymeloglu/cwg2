@@ -1112,10 +1112,15 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
     return outcome;
 }
 
-double leaderHealthStandIn(const BattleState& state, const BattleUnit& unit) {
-    return (unit.leaderIdx >= 0 && size_t(unit.leaderIdx) < state.leaders.size())
-              ? double(state.leaders[size_t(unit.leaderIdx)].health)
-              : 0.0;
+double leaderHealthStandIn(const BattleState& state, const BattleUnit& unit, LeaderInfluenceSlot slot) {
+    if (unit.leaderIdx < 0 || size_t(unit.leaderIdx) >= state.leaders.size()) return 0.0;
+    const LeaderState& leader = state.leaders[size_t(unit.leaderIdx)];
+    // Real leader-quality data (Stage 8 W2-D, combat.h's own citation has
+    // the full disasm trail mapping slot->column): u6 feeds +0x68, u8 feeds
+    // +0x70. Does NOT model the attached-org override or the adjacency
+    // blend (disclosed APPROXIMATION, same citation) -- this returns the
+    // unit's OWN leader's real value only.
+    return double(slot == LeaderInfluenceSlot::kMoraleBlend ? leader.u6 : leader.u8);
 }
 
 int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
@@ -1123,10 +1128,13 @@ int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTy
                       const ScenarioMap& map) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
 
-    // Leader-blend term -- APPROXIMATION (combat.h's own leaderHealthStandIn
-    // citation has the full trail): clamped to the SAME [1,99] the real
-    // +0x68 slot itself is clamped to before this function ever reads it.
-    const double leaderBlend = std::clamp(leaderHealthStandIn(state, unit), 1.0, 99.0);
+    // Leader-blend term (Stage 8 W2-D: real u6 data, own-leader only -- the
+    // attached-org/adjacency blend stays an APPROXIMATION, combat.h's own
+    // leaderHealthStandIn citation has the full trail): clamped to the SAME
+    // [1,99] the real +0x68 slot itself is clamped to before this function
+    // ever reads it.
+    const double leaderBlend =
+        std::clamp(leaderHealthStandIn(state, unit, LeaderInfluenceSlot::kMoraleBlend), 1.0, 99.0);
 
     // Weighted stat-cluster average, pinned coefficients summing to 10.0
     // (combat.md's own term table).
@@ -1203,10 +1211,10 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
     // drops (refreshUnitMorale's own attrition term), letting attackNumber
     // drift downward and eventually cross retreatConstant/routConstant.
     const double friendlyCount = unit.stat9;
-    // leaderTable stat -- APPROXIMATION (combat.h's own leaderHealthStandIn
-    // citation has the full trail): unclamped, matching the real formula's
-    // own direct arithmetic use.
-    const double leaderStat = leaderHealthStandIn(state, unit);
+    // leaderTable stat (Stage 8 W2-D: real u8 data, own-leader only --
+    // combat.h's own leaderHealthStandIn citation has the full trail):
+    // unclamped, matching the real formula's own direct arithmetic use.
+    const double leaderStat = leaderHealthStandIn(state, unit, LeaderInfluenceSlot::kBreakpoint);
     // terrainEffects.+0x38 and the elevation delta: no per-hex height source
     // exists in gamedata/ yet (the SAME gap formula.h's moraleCheckValue
     // documents) -- both default to 0, and indirectFire's own zeroing is
@@ -1265,20 +1273,21 @@ MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, 
     //       through to an UNCONDITIONAL `kRout` (:50) -- excluded from the
     //       REPRIEVE, not from routing.
     //
-    // `leaderHealthStandIn` (combat.h's own citation has the full trail)
-    // APPROXIMATES `combat_DrlBuildLeaderInfluenceBlock`'s own `+0x70` slot
-    // -- a THIRD parallel output of that function's 40-dword blend, distinct
-    // from the block's own `+0x68` (refreshUnitMorale's leaderBlend) and the
-    // block's OWN `+0x6c` (a rest/dig-in-cap input, `FUN_00466640`'s own
-    // citation, combat.md's "Leader-blend term" section) -- NEITHER of which
-    // is the ROSTER's unrelated `leaderIdx` field (a different structure
-    // entirely; a prior draft of this comment wrongly conflated the two).
-    // `ldr.md` cannot distinguish which real `g_LeaderTable` column feeds
-    // each of the block's three slots before blending -- reusing the same
-    // tracked scalar for all three is this port's best-evidenced choice, not
-    // a claim that all three ARE the same column.
+    // `leaderHealthStandIn` (Stage 8 W2-D, combat.h's own citation has the
+    // full trail) now reads the unit's OWN leader's real `u8` column for
+    // `combat_DrlBuildLeaderInfluenceBlock`'s own `+0x70` slot -- a THIRD
+    // parallel output of that function's 40-dword blend, distinct from the
+    // block's own `+0x68` (refreshUnitMorale's leaderBlend) and the block's
+    // OWN `+0x6c` (a rest/dig-in-cap input, `FUN_00466640`'s own citation,
+    // combat.md's "Leader-blend term" section, still unported) -- NEITHER
+    // of which is the ROSTER's unrelated `leaderIdx` field (a different
+    // structure entirely; a prior draft of this comment wrongly conflated
+    // the two). The attached-org override and adjacency blend those real
+    // slots also incorporate in the original stay an APPROXIMATION
+    // (unported, combat.h's own citation has the full disclosure) -- this
+    // reads the unit's OWN leader's value only.
     const BattleUnit& unit = state.units[size_t(unitIdx)];
-    const double leaderRaw = leaderHealthStandIn(state, unit);
+    const double leaderRaw = leaderHealthStandIn(state, unit, LeaderInfluenceSlot::kBreakpoint);
     const int breakPoint = roundHalfAway((200.0 - leaderRaw) * 0.2 - 10.0);
     if (unit.stat7 >= breakPoint) return MoraleOutcome::kStandFast;
     if (unit.stat8 >= breakPoint) return MoraleOutcome::kStandFast;

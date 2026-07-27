@@ -290,6 +290,16 @@ struct LeaderState {
     // Tier B same-side database scan (combat.cpp). A leader referenced by no
     // unit keeps the default 0 (Confederate) -- a rare orphan, flagged.
     int side = 0;
+    // Copied verbatim from LeaderRecord::u6/u7/u8 at buildBattleState time
+    // (roster.h's own citation -- the .LDR influence/organization/loyalty
+    // triad). Stage 8 W2-D: combat.h's own leaderHealthStandIn citation
+    // reads u6/u8 as the REAL replacement for the health stand-in (u7 has no
+    // port-side consumer yet). Kept on LeaderState rather than requiring
+    // every caller to thread the Roster/LeaderRecord back in -- the same
+    // reasoning `health`/`assigned`/`side` already follow.
+    int u6 = 0;
+    int u7 = 0;
+    int u8 = 0;
 };
 
 // Per-side (0=Confederate, 1=Union) cumulative battle-loss accumulators.

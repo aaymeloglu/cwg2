@@ -194,23 +194,25 @@ TEST_CASE("routCheck: a healthy unit escapes via stat8's OWN pre-check alone (st
     CHECK(routCheck(st, /*unitIdx=*/0, /*opponentIdx=*/1, unitTypes) == MoraleOutcome::kStandFast);
 }
 
-TEST_CASE("routCheck: a healthier leader LOWERS the breakpoint, making the SAME fixed org-stat "
-          "cluster escape via the pre-check where a leaderless unit would not "
-          "[RE 00463df0:15-16 + FUN_004677a0's own breakPoint formula, leaderHealthStandIn "
-          "approximation]") {
-    // stat7=stat8=25 held FIXED; only the leader's own health changes.
-    // No leader: breakPoint=round((200-0)*0.2-10)=30 -- 25<30, does NOT
-    // escape via the pre-check, falls through to the overwhelming ratio ->
-    // kRout. Healthy leader (health=99): breakPoint=round((200-99)*0.2-10)=
+TEST_CASE("routCheck: a higher-quality leader (real .LDR u8 column, Stage 8 W2-D) LOWERS the "
+          "breakpoint, making the SAME fixed org-stat cluster escape via the pre-check where a "
+          "leaderless unit would not [RE 00463df0:15-16 + FUN_004677a0's own breakPoint formula; "
+          "leaderHealthStandIn now reads real u8 data, combat.h's own citation has the full trail -- "
+          "supersedes this test's prior leader-HEALTH-based fixture]") {
+    // stat7=stat8=25 held FIXED; only the leader's own real u8 column
+    // changes. No leader: breakPoint=round((200-0)*0.2-10)=30 -- 25<30, does
+    // NOT escape via the pre-check, falls through to the overwhelming ratio
+    // -> kRout. High-u8 leader (u8=99): breakPoint=round((200-99)*0.2-10)=
     // round(20.2-10)=10 -- 25>=10, escapes -> kStandFast. A LOWER breakpoint
-    // is easier to clear, so a healthier leader protects the unit more, not
-    // less -- matching the intuitive reading (good leadership steadies a
+    // is easier to clear, so a higher-quality leader protects the unit more,
+    // not less -- matching the intuitive reading (good leadership steadies a
     // unit's nerve).
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    auto runOnce = [&](int leaderHealth) {
+    auto runOnce = [&](int leaderU8) {
         LeaderRecord commander;
         commander.id = 5000;
+        commander.u8 = leaderU8;
         UnitRecord def = makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100);
         def.weaponId = 501;
         def.leaderId = 5000;
@@ -224,13 +226,13 @@ TEST_CASE("routCheck: a healthier leader LOWERS the breakpoint, making the SAME 
         st.units[0].stat8 = 25;
         st.units[1].stat7 = 50;  // opponent: strong enough that the ratio is genuinely overwhelming
         st.units[1].stat8 = 50;
-        REQUIRE(st.units[0].leaderIdx == 0);  // [INV] fixture wired: commander assigned
-        st.leaders[0].health = leaderHealth;
+        REQUIRE(st.units[0].leaderIdx == 0);      // [INV] fixture wired: commander assigned
+        REQUIRE(st.leaders[0].u8 == leaderU8);    // [INV] buildBattleState copied LeaderRecord::u8 through
         return routCheck(st, /*unitIdx=*/0, /*opponentIdx=*/1, unitTypes);
     };
 
     CHECK(runOnce(0) == MoraleOutcome::kRout);        // no protection, falls through to the ratio
-    CHECK(runOnce(99) == MoraleOutcome::kStandFast);  // healthy leader lowers the breakpoint below 25
+    CHECK(runOnce(99) == MoraleOutcome::kStandFast);  // high-u8 leader lowers the breakpoint below 25
 }
 
 TEST_CASE("routCheck: the combined-score gate can ALSO save a unit from an overwhelming ratio even "
@@ -1133,6 +1135,56 @@ TEST_CASE("refreshUnitMorale: term-level checks for the non-approximated terms "
     REQUIRE(terrainSum.resolved);
     const int expected = std::clamp(weightedAvg - attritionTerm + terrainSum.total, 1, 99);
     CHECK(stat9 == expected);
+}
+
+TEST_CASE("refreshUnitMorale: leaderBlend reads the unit's OWN leader's real u6 column (Stage 8 "
+          "W2-D), NOT LeaderState::health -- mutation-sensitive [RE combat.h's own leaderHealthStandIn "
+          "citation, the +0x68 slot -> u6 mapping traced from combat_DrlBuildLeaderInfluenceBlock "
+          "(0044aed0)'s own straight positional record copy]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(2, 2);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // u6=40, deliberately far from LeaderState::health's own default (100)
+    // -- if leaderHealthStandIn regressed to reading .health instead of u6,
+    // this test's own independent re-derivation (using u6=40) would NOT
+    // match the production result (which would then use 100).
+    LeaderRecord commander;
+    commander.id = 5000;
+    commander.u6 = 40;
+    UnitRecord def = makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100);
+    def.weaponId = 501;
+    def.leaderId = 5000;
+
+    ScenarioSet set;
+    set.roster = resolveRoster({def}, {commander}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat7 = 40;
+    st.units[0].stat8 = 20;
+    st.units[0].stat10 = 60;
+    st.units[0].stat11 = 80;
+    REQUIRE(st.units[0].leaderIdx == 0);  // [INV] fixture wired: commander assigned
+    REQUIRE(st.leaders[0].u6 == 40);      // [INV] buildBattleState copied LeaderRecord::u6 through
+
+    const int stat9 = refreshUnitMorale(st, 0, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+
+    // Same weighted-average shape as the term-level test above, but with
+    // leaderBlend=40 (real u6) instead of 1.0 (no-leader default).
+    const int weightedAvg = roundHalfAway(0.20 * 80 + 0.15 * 60 + 0.25 * 20 + 0.15 * 40.0 + 0.25 * 40);
+    // origMen==men here (fresh unit, no casualties in this test) -> attritionTerm==0.
+    const TerrainEffectSum terrainSum = terrainEffectSum(st.units[0], unitTypes, map, tileInfo, terrFx, transFx,
+                                                         st.units[0].hexId, &TerrFxRow::morale);
+    REQUIRE(terrainSum.resolved);
+    const int expected = std::clamp(weightedAvg + terrainSum.total, 1, 99);
+    CHECK(stat9 == expected);
+    // Mutation guard: if leaderBlend read `.health` (default 100) instead of
+    // u6=40, weightedAvg would be round(...+0.15*100+...) -- 9 points higher
+    // than the u6=40 reading, landing on a DIFFERENT stat9 than `expected`.
+    const int weightedAvgWithHealthMutant = roundHalfAway(0.20 * 80 + 0.15 * 60 + 0.25 * 20 + 0.15 * 100.0 + 0.25 * 40);
+    CHECK(weightedAvg != weightedAvgWithHealthMutant);
 }
 
 TEST_CASE("resolveAttack: kRangedMutual attacker morale check is SKIPPED when the primary "

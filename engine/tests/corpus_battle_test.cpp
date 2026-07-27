@@ -612,51 +612,56 @@ TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender e
     // stat cluster) is crossed LONG before stat9 could ever reach <2.
     //
     // Two real-stat extremes were checked empirically (this exact fixture,
-    // instrumented) before choosing this fixture's own reduced override:
-    //   - Boone's REAL leader (id 186, health 100) makes calcAttackNumber's
-    //     own UNCLAMPED `leaderStat` term so large ((stat9*4+100)*0.004) that
-    //     attackNumber never drops below retreatConstant even with `men`
-    //     floored at 1 (500-round sweep, never broke) -- the real leader
-    //     swamps the mechanism entirely.
+    // instrumented) before choosing this fixture's own reduced override,
+    // back when this port's only tracked leader-quality scalar was
+    // `LeaderState::health` (pre-Stage-8-W2-D):
+    //   - Boone's REAL leader (id 2090, "R. Boone", health 100) made
+    //     calcAttackNumber's own UNCLAMPED `leaderStat` term so large
+    //     ((stat9*4+100)*0.004) that attackNumber never dropped below
+    //     retreatConstant even with `men` floored at 1 (500-round sweep,
+    //     never broke) -- the health-based stand-in swamped the mechanism
+    //     entirely at its own default value.
     //   - Boone's REAL org stats WITHOUT a leader (stat7=82/stat8=85/
     //     stat10=83/stat11=79, leaderBlend clamped to 1) give a weighted-stat
     //     average (~70) already BELOW retreatConstant (needs stat9>=85 for a
     //     class-3 Specialist) on the very first round, before any attrition
     //     -- no "stood fast, then broke" shape to observe at all.
-    // This fixture's own real hex-7030 terrain contributes 0 to
-    // refreshUnitMorale's own morale term (TerrFxRow::morale, corpus-verified
-    // this task) -- unlike the synthetic +3 combat_morale_test.cpp's own
-    // sibling test enjoys -- so even MAXING stat7/8/10/11 at 99 (weighted
-    // average ceiling 84.3->84) falls 1 point short of the 85 a leaderless
-    // class-3 Specialist needs to clear retreatConstant on round 0. A SMALL,
-    // explicit leader-health override (50, not the real 100) closes that gap
-    // -- large enough to lift the weighted average safely above threshold at
-    // the start (round 0: stat9=90, attackNumber~1.68), small enough that
-    // attritional decline (men grinding down from 107 toward the men->0
-    // floor over the real casualty-per-hit rate this real matchup produces)
-    // still crosses retreatConstant's own floor within a bounded round count
-    // (empirically: round 14, stat9=71, attackNumber~1.31<1.35) -- a
-    // documented, honest "reduced override," not the drastic isolation the
-    // pre-fix version needed. stat7/8/10/11 maxed at 99 (the `.UDT` domain
-    // ceiling) buys the margin the leader override alone doesn't fully cover.
+    // RE-DERIVED (Stage 8 W2-D): `leaderHealthStandIn` no longer reads
+    // `.health` at all -- `refreshUnitMorale`'s leaderBlend and
+    // `calcAttackNumber`'s leaderStat now read Boone's own REAL `.LDR`
+    // columns (id 2090's own row: `u6=68`, `u8=75` -- combat.h's own
+    // leaderHealthStandIn citation has the slot->column mapping), copied
+    // through automatically by `buildBattleState` from the real BULL1.LDR
+    // data already loaded for this fixture. No manual override needed
+    // anymore: `u8=75` is far below the old `health=100` that swamped
+    // calcAttackNumber's own term, and `u6=68` clamped straight through
+    // (already inside `[1,99]`) sits comfortably between the two
+    // previously-tested extremes (the old 50-override and the real 100)
+    // -- large enough, combined with maxing stat7/8/10/11 at 99 (the
+    // `.UDT` domain ceiling), to lift the weighted average above
+    // retreatConstant's own floor at the start, small enough that
+    // attritional decline still crosses that floor within the loop's own
+    // 500-round bound. This fixture's own real hex-7030 terrain still
+    // contributes 0 to refreshUnitMorale's own morale term
+    // (TerrFxRow::morale, corpus-verified), unlike the synthetic +3
+    // combat_morale_test.cpp sibling test.
     BattleUnit& defender = st.units[size_t(boone)];
     defender.stat7 = 99;
     defender.stat8 = 99;
     defender.stat10 = 99;
     defender.stat11 = 99;
-    st.leaders[size_t(defender.leaderIdx)].health = 50;
     // RE-DERIVED (W1-A gap 3 fix round, spec-review correction): routCheck's
     // own 4:1 ratio is gated BEHIND its two FUN_004677a0-based pre-checks,
     // not a refinement layered after them -- a healthy stat7/8 (>= the
     // leader-derived breakPoint) escapes routCheck ENTIRELY regardless of
     // the ratio. Boone's own stat7/8=99 here always clears that breakpoint
-    // (no-leader breakPoint is 30; with this fixture's own leader-health=50
-    // override it's 20) -- so routCheck stands fast for Boone throughout
-    // this entire grind, REGARDLESS of Radford's own men count. Radford's
-    // real men (676) is restored (the earlier reduced-to-200 override was
-    // specifically to defeat routCheck's OLD, incorrectly-permissive
-    // reading -- moot now that routCheck's own pre-checks protect Boone
-    // directly).
+    // (no-leader breakPoint is 30; with Boone's real u8=75 leader-quality
+    // column it's round((200-75)*0.2-10)=15) -- so routCheck stands fast for
+    // Boone throughout this entire grind, REGARDLESS of Radford's own men
+    // count. Radford's real men (676) is restored (the earlier reduced-to-
+    // 200 override was specifically to defeat routCheck's OLD, incorrectly-
+    // permissive reading -- moot now that routCheck's own pre-checks protect
+    // Boone directly).
 
     StdRng rng(777);
     bool stoodFastAtLeastOnce = false;
@@ -714,12 +719,16 @@ TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender e
     // not a coincidence of the very first refresh already being below
     // threshold.
     CHECK(lastStat9BeforeGate < 90);
-    // The deciding round's own refresh crossed BELOW retreatConstant's own
-    // floor (empirically stat9=71 at round 14, class-3 Specialist threshold
-    // ~72 for this fixture's stat cluster) while staying FAR above the OLD
-    // stat9<2 escape hatch floor -- the SAME real mechanism
-    // combat_morale_test.cpp's own synthetic sibling test demonstrates in a
-    // fully controlled fixture, now confirmed for a real BULL1 matchup too.
+    // RE-DERIVED (Stage 8 W2-D, real leader data instead of the old health
+    // override): the deciding round's own refresh crossed BELOW
+    // retreatConstant's own floor at round 15 (0-indexed; stat9=73 going in,
+    // per `lastStat9BeforeGate` above, dropping to 63 after that round's own
+    // refresh -- class-3 Specialist threshold ~72 for this fixture's stat
+    // cluster) while staying FAR above the OLD stat9<2 escape hatch floor --
+    // the SAME real mechanism combat_morale_test.cpp's own synthetic sibling
+    // test demonstrates in a fully controlled fixture, now confirmed for a
+    // real BULL1 matchup with REAL leader data (Boone's own u6=68/u8=75,
+    // .LDR id 2090), not an artificial override.
     CHECK(defender.stat9 < 72);
     CHECK(defender.stat9 > 2);
 }

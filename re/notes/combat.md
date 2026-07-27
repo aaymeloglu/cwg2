@@ -3616,6 +3616,48 @@ dig-in cap `FUN_00466640` (orders.md's own citation) separately reads the
 fully loaded gamedata already (no missing subsystem), this is a bounded
 "which column" naming gap, safe to defer past Task 3.
 
+> **UPDATE (Stage 8 W2-D, 2026-07-26): the slot->column naming gap is
+> RESOLVED for structural purposes (the semantic identity of each column --
+> influence vs. organization vs. loyalty -- stays open).** Direct read of
+> `0044aed0`'s own body (`re/export/decomp/
+> 0044aed0_combat_DrlBuildLeaderInfluenceBlock.c`): the base-copy is a
+> straight 0x28-dword (40-dword) positional loop copy of ONE
+> `g_LeaderTable` record (indexed by the roster's own per-unit leader-index
+> field, `unk_0x4+0x6c` = absolute roster `+0x70`, inside `re/types.h`'s
+> still-unnamed `unk_0x4[0x88]` blob -- the same value this port's
+> `UnitRecord::leaderId`/`BattleUnit::leaderIdx` already carry, NOT the
+> leader RECORD's own internal `+0x6c` slot two paragraphs up) into a
+> 40-dword scratch buffer -- no reordering. `combat_DrlCalcAttackNumber`
+> (`00464f70:29-31`) independently corroborates this by reading
+> `combat_DrlBuildLeaderInfluenceBlock(unitIdx)+0x70` directly. Since
+> `ldr.md`'s own 19-field `.LDR` schema has `id` (1 dword) + two
+> variable-length strings (`name`/`unitName`) + `u3`/`branchId`/`rankId` (3
+> dwords) BEFORE the triad (fields 0-5), and those fields must occupy
+> exactly dwords 0-25 of the 0xa0-byte in-memory record for the triad
+> (fields 6/7/8) to land at dwords 26/27/28 (`+0x68`/`+0x6c`/`+0x70`) as
+> observed, the slot mapping is: `+0x68`->`u6` (field 6), `+0x6c`->`u7`
+> (field 7), `+0x70`->`u8` (field 8) -- by POSITION, not by re-deriving
+> which physical attribute each column represents. `gamedata::LeaderRecord`
+> now carries `u6`/`u7`/`u8` (roster.h/.cpp); `LeaderState` copies them
+> through at `buildBattleState` time (battle_state.h/.cpp). `combat.cpp`'s
+> `leaderHealthStandIn` reads `u6` for `refreshUnitMorale`'s `+0x68`
+> consumer and `u8` for `calcAttackNumber`/`routCheck`'s `+0x70` consumer
+> (`LeaderInfluenceSlot` parameter, combat.h's own citation has the full
+> trail) -- REAL data, replacing the prior `LeaderState::health`-based
+> stand-in. `u7`'s own `+0x6c` slot has no port-side consumer yet
+> (`FUN_00466640` stays unported).
+>
+> **Still APPROXIMATED, not fabricated:** the attached-org wholesale
+> override (gated on roster `unk_0xc0`, `re/types.h`'s unnamed
+> `unk_0xc0[0x10]` blob -- its own "attached org id" semantics have never
+> been RE'd to an address-level standard, and bridging it to this port's
+> `UnitRecord::orgNodeId` would be an unverified guess, not a citation) and
+> the echelon-neighbor blend (gated on roster `unk_0xd4+8`/`+0xc` counts
+> this port doesn't track, needing a new adjacency hex scan). Both are
+> real, confirmed mechanisms in `0044aed0`'s own body (this section's first
+> paragraph) -- left unported and explicitly disclosed here rather than
+> silently dropped or guessed at.
+
 **PORT-RULE for Task 3:** call a NEW port-side function (NOT
 `fireEstimateForOwnUnit` -- see the correction above) that replicates
 `combat_DrlRecomputeUnitMorale`'s own terms -- weighted stat7/8/10/11
@@ -3923,16 +3965,23 @@ exactly where the Stage 6 backlog left it.
     own "influence/organization/loyalty/body cluster" section: `.LDR`
     columns 6/7/8 are STATISTICALLY IDENTICAL (same range 4-99, same
     distinct count 45) and plausibly this exact influence/organization/
-    loyalty triad, but "which of the three is which was not established"
-    there either, with no rule table to join against -- so this section's
-    own `+0x68`/`+0x6c`/`+0x70` slots cannot be mapped to specific `.LDR`
-    columns beyond "one of the three," a bounded, still-open naming gap, not
-    a missing subsystem. This port's `leaderHealthStandIn(state, unit)`
-    (combat.h's own citation, ledger item 4) reuses the SAME tracked scalar
-    (`state.leaders[unit.leaderIdx].health`) for all three call sites
-    (`+0x68`/`calcAttackNumber`'s own leaderStat/`+0x70`) -- the best-
-    evidenced choice available, not a claim that all three ARE the same
-    column; stays an approximation until new evidence narrows it.
+    loyalty triad -- **RESOLVED for slot mapping (Stage 8 W2-D, this file's
+    own "Leader-blend term" section above has the full disasm trail):**
+    `0044aed0`'s own straight positional 40-dword record copy places
+    `+0x68`->`u6`, `+0x6c`->`u7`, `+0x70`->`u8` by dword position (not a
+    re-derivation of which physical attribute each column represents --
+    "which of the three is influence/organization/loyalty" stays open, a
+    SEPARATE question from "which column feeds which +offset slot," which
+    this pass answered). This port's `leaderHealthStandIn(state, unit,
+    LeaderInfluenceSlot)` (combat.h's own citation) now reads the unit's OWN
+    leader's real `u8` for `+0x70` (this `routCheck` breakPoint input and
+    `calcAttackNumber`'s own leaderStat) and real `u6` for `+0x68`
+    (`refreshUnitMorale`'s leaderBlend) -- replacing the prior
+    `state.leaders[unit.leaderIdx].health`-based stand-in with real `.LDR`
+    data. The attached-org override and echelon-neighbor blend those real
+    slots also incorporate in the original stay an APPROXIMATION (unported
+    -- combat.h's own citation has the full disclosure): this reads the
+    unit's OWN leader's value only, never the attached-org/blended one.
 
     Guard: six `combat_morale_test.cpp` tests, each independently mutation-
     verified (a degraded unit below its own breakpoint routs at a genuinely
