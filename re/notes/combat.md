@@ -3574,6 +3574,27 @@ applied:
   SAME column the SAME way, corroborating it's a real, intentional term and
   not a decompiler artifact.
 
+> **NAMED (Stage 8 W2-E, 2026-07-26): this is `WEAPON.TXT` column 8, "Morale
+> effect"** (`iso/CWG2DATA/SPREAD/WEAPON.TXT:1`'s own header row).
+> `loader_ReadWeaponTable`'s (`00406960`) own token-walk case 7 writes it to
+> weapon record `+0x64` (`param_1[0x19]`, confirmed against this function's
+> own `param_1 = param_1 + 0x37` row-advance = the same `0xdc`-byte/`0x37`-
+> dword stride already pinned above) -- independently corroborated by
+> `combat_DrlRecomputeUnitMorale`'s (`00467860`) own read at that exact
+> offset (raw-disasm: `*(int*)(*(int*)(roster.unk_0x4+0x64)*0xdc+100+
+> g_WeaponTable)` -- the roster's OWN `weaponId` field happens to also sit
+> at a `+0x64`-relative offset in a DIFFERENT struct, dereferenced first to
+> reach `g_WeaponTable`, an offset-number coincidence between two unrelated
+> structs, not a self-reference). Corpus distribution: -4..+4, median 0;
+> common/obsolete infantry small arms reliably -1..-4 (the Farmer Musket's
+> own -4, the US1822/1842/Palmetto "Common" tier's own -3); standard rifles
+> 0; rare late-war upgrades +1..+4. Ported via `rules::weaponIntCol` (this
+> file's own existing `WEAPON.TXT`-by-header-name reader, already used by
+> every other weapon-table read in `combat.cpp`) -- `weaponTerm =
+> weaponIntCol(unit, weapons, "Morale effect", 0)`, RAW/UNSCALED, matching
+> the original's own direct add with no round/gate. No longer an
+> approximation.
+
 Final: `clamp(1, 99, weightedAvg - attritionTerm + terrainMorale +
 historyTerm + weaponTerm)`.
 

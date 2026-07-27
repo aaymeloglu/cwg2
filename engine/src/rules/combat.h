@@ -605,19 +605,29 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
 //     read via the SAME terrainEffectSum walk moveCost/
 //     applyRestDigInStatBuff already use.
 //   historyTerm = round(historyStat * 0.2)
-//   weaponTerm = g_WeaponTable[weaponId].+0x64 (RAW/UNSCALED)
+//   weaponTerm = weaponIntCol(unit, weapons, "Morale effect", 0) (RAW/UNSCALED)
 //   result = clamp(1, 99, weightedAvg - attritionTerm + terrainMorale +
 //                   historyTerm + weaponTerm)
 // Written to `stat9`; also returned, so a caller/test can read the computed
 // value without a second roster lookup.
 //
-// ONE term is an honestly-labeled APPROXIMATION (combat.md's own PORT-RULE
-// permits this, rather than inventing an unverified mapping):
-// - `weaponTerm` (`g_WeaponTable[weaponId].+0x64`): NOT corpus-named against
-//   WEAPON.TXT's own header this pass (combat.md's own bookkept caveat) --
-//   omitted (0) rather than read via an invented column-name/offset mapping.
-//   TODO: wire the real column once a future pass corpus-names it.
-// `historyStat` is ALSO an approximation, but for a different reason: this
+// `weaponTerm` (Stage 8 W2-E, replaces the prior TODO/0 placeholder):
+// WEAPON.TXT column 8 "Morale effect" (`iso/CWG2DATA/SPREAD/WEAPON.TXT:1`'s
+// own header row), corpus range -4..+4 median 0 (common/obsolete infantry
+// small arms -1..-4, e.g. the Farmer Musket's own -4; standard rifles 0;
+// rare late-war upgrades +1..+4). `loader_ReadWeaponTable`'s (`00406960`)
+// own case 7 writes this to the weapon record's `+0x64` (`param_1[0x19]`,
+// `*4`); `combat_DrlRecomputeUnitMorale`'s (`00467860`) own read (NOT the
+// SAME `+0x64` as the ROSTER's own `weaponId` field it dereferences to get
+// there -- two different structs sharing a numeric coincidence, kept
+// straight here on purpose) adds this raw int DIRECTLY into the final sum,
+// no scale, no round, no gate. Ported via `weaponIntCol` (this file's own
+// existing WEAPON.TXT-by-header-name reader, already used by every other
+// weapon-table read in this file) rather than a hardcoded offset.
+//
+// ONE term is STILL an honestly-labeled APPROXIMATION (combat.md's own
+// PORT-RULE permits this, rather than inventing an unverified mapping):
+// `historyStat`, for a different reason than the weapon term above: this
 // port has never implemented the CR 0x18/0x19 (`CR_*_UPDATE_HISTORY_STAT`)
 // accumulator anywhere (no `BattleUnit`/roster field carries roster
 // `unk_0xd4+4`) -- treated as 0 (a fresh unit's own real reading, "no combat

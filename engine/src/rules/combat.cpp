@@ -1164,11 +1164,19 @@ int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTy
     const double historyStat = 0.0;
     const int historyTerm = roundHalfAway(historyStat * 0.2);
 
-    // Weapon-table +0x64 term -- APPROXIMATION (combat.h's own citation):
-    // not corpus-named against WEAPON.TXT's own header this pass, omitted
-    // (0) rather than read via an invented column mapping.
-    (void)weapons;
-    const int weaponTerm = 0;
+    // Weapon "Morale effect" term (Stage 8 W2-E, corpus-named): WEAPON.TXT
+    // column 8 "Morale effect" (header row -- iso/CWG2DATA/SPREAD/WEAPON.TXT:1),
+    // loader_ReadWeaponTable's (00406960) own case 7 writes it to weapon
+    // record +0x64 (param_1[0x19]*4). 00467860's own read
+    // (`*(int*)(*(int*)(roster.unk_0x4+0x64 [[the roster's OWN weaponId
+    // field, NOT this same-numbered weapon-table offset]) * 0xdc + 100 +
+    // g_WeaponTable)`) adds this raw int DIRECTLY into the final sum -- no
+    // scale, no round, no gate -- so `weaponIntCol` (this file's own
+    // existing WEAPON.TXT-by-header-name reader, used everywhere else in
+    // this file) is used unscaled here too. Corpus range -4..+4, median 0
+    // (common/obsolete infantry small arms -1..-4, e.g. the Farmer Musket's
+    // own -4; standard rifles 0; rare late-war upgrades +1..+4).
+    const int weaponTerm = weaponIntCol(unit, weapons, "Morale effect", 0);
 
     const int result =
         std::clamp(weightedAvg - attritionTerm + terrainMorale + historyTerm + weaponTerm, 1, 99);

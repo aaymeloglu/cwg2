@@ -645,6 +645,19 @@ TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender e
     // contributes 0 to refreshUnitMorale's own morale term
     // (TerrFxRow::morale, corpus-verified), unlike the synthetic +3
     // combat_morale_test.cpp sibling test.
+    // RE-DERIVED AGAIN (Stage 8 W2-E, stacked on the W2-D re-derivation
+    // above): Boone's own weapon (id 601, "Sharps 2 Trigger") carries a
+    // REAL WEAPON.TXT "Morale effect" value of `+1` (iso/CWG2DATA/SPREAD/
+    // WEAPON.TXT's own row for id 601, field 7) -- refreshUnitMorale's
+    // weaponTerm is no longer the 0 stub, so every refreshUnitMorale call
+    // from here on lands 1 point higher than the W2-D-only reading (the
+    // loop's own round-0 `lastStat9BeforeGate` print is the PRE-loop
+    // initial stat9, never yet touched by a refresh, so it reads the same
+    // 90 either way -- the +1 shift is visible starting at round 1's own
+    // print, the first value refreshUnitMorale has actually written). The
+    // crossing round itself does NOT move (still round 15, 0-indexed)
+    // since the weapon term is a per-round CONSTANT offset, not a
+    // rate-of-decline change.
     BattleUnit& defender = st.units[size_t(boone)];
     defender.stat7 = 99;
     defender.stat8 = 99;
@@ -720,15 +733,19 @@ TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender e
     // threshold.
     CHECK(lastStat9BeforeGate < 90);
     // RE-DERIVED (Stage 8 W2-D, real leader data instead of the old health
-    // override): the deciding round's own refresh crossed BELOW
-    // retreatConstant's own floor at round 15 (0-indexed; stat9=73 going in,
-    // per `lastStat9BeforeGate` above, dropping to 63 after that round's own
-    // refresh -- class-3 Specialist threshold ~72 for this fixture's stat
-    // cluster) while staying FAR above the OLD stat9<2 escape hatch floor --
-    // the SAME real mechanism combat_morale_test.cpp's own synthetic sibling
+    // override; RE-DERIVED AGAIN Stage 8 W2-E, real weapon "Morale effect"
+    // term stacked on top): the deciding round's own refresh crossed BELOW
+    // retreatConstant's own floor at round 15 (0-indexed; stat9=74 going in,
+    // per `lastStat9BeforeGate` above -- 73 under W2-D alone, +1 from
+    // Boone's own weapon's real Morale-effect column -- dropping to 64
+    // after that round's own refresh, likewise +1 over W2-D-alone's 63 --
+    // class-3 Specialist threshold ~72 for this fixture's stat cluster)
+    // while staying FAR above the OLD stat9<2 escape hatch floor -- the
+    // SAME real mechanism combat_morale_test.cpp's own synthetic sibling
     // test demonstrates in a fully controlled fixture, now confirmed for a
     // real BULL1 matchup with REAL leader data (Boone's own u6=68/u8=75,
-    // .LDR id 2090), not an artificial override.
+    // .LDR id 2090) AND real weapon data (id 601 "Sharps 2 Trigger",
+    // Morale effect=+1), not artificial overrides for either.
     CHECK(defender.stat9 < 72);
     CHECK(defender.stat9 > 2);
 }

@@ -1100,9 +1100,19 @@ TEST_CASE("resolveAttack: repeated attrition eventually crosses retreatCheck's o
 }
 
 TEST_CASE("refreshUnitMorale: term-level checks for the non-approximated terms "
-          "[RE combat.md's own term table -- attrition arithmetic, TERRFX morale, weighted-stat average]") {
+          "[RE combat.md's own term table -- attrition arithmetic, TERRFX morale, weighted-stat "
+          "average, weapon 'Morale effect' column (Stage 8 W2-E extension)]") {
     const SpreadTable unitTypes = makeUnitTypes();
-    const SpreadTable weapons = makeWeapons();
+    // Stage 8 W2-E: extend a LOCAL copy of the shared weapon table with a
+    // real "Morale effect" value (WEAPON.TXT column 8) on weapon 501 --
+    // scoped to this test only (every other test in this file still uses
+    // makeWeapons() as-is; findColumn/cellIntAt fall back to 0 when the
+    // column is absent, so this mutation doesn't touch any other test's own
+    // expected stat9).
+    SpreadTable weapons = makeWeapons();
+    weapons.header.push_back("Morale effect");
+    for (auto& row : weapons.rows) row.push_back("0");
+    weapons.rows[0].back() = "-3";  // weapon 501 (this test's attacker) -- e.g. the Farmer Musket tier
     const ScenarioMap map = makeUniformMap(2, 2);
     const TileInfoTable tileInfo = makeUniformTileInfo();
     const TerrFxTable terrFx = makeUniformTerrFx();
@@ -1133,8 +1143,51 @@ TEST_CASE("refreshUnitMorale: term-level checks for the non-approximated terms "
     const TerrainEffectSum terrainSum = terrainEffectSum(st.units[0], unitTypes, map, tileInfo, terrFx, transFx,
                                                          st.units[0].hexId, &TerrFxRow::morale);
     REQUIRE(terrainSum.resolved);
-    const int expected = std::clamp(weightedAvg - attritionTerm + terrainSum.total, 1, 99);
+    // weaponTerm = -3 (RAW/UNSCALED, no round -- an already-int table value).
+    const int weaponTerm = -3;
+    const int expected = std::clamp(weightedAvg - attritionTerm + terrainSum.total + weaponTerm, 1, 99);
     CHECK(stat9 == expected);
+    // Mutation guard: dropping the weapon term entirely would land 3 higher.
+    CHECK(stat9 != std::clamp(weightedAvg - attritionTerm + terrainSum.total, 1, 99));
+}
+
+TEST_CASE("refreshUnitMorale: weaponTerm reads WEAPON.TXT's real 'Morale effect' column by header "
+          "name, unscaled and unrounded -- a -3 weapon lands stat9 exactly 3 lower than an "
+          "otherwise-identical 0 weapon (Stage 8 W2-E) [RE loader_ReadWeaponTable (00406960) case 7 "
+          "-> weapon record +0x64; combat_DrlRecomputeUnitMorale (00467860)'s own direct add, no "
+          "scale/round/gate]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const ScenarioMap map = makeUniformMap(2, 2);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    auto runOnce = [&](int moraleEffect) {
+        SpreadTable weapons = makeWeapons();
+        weapons.header.push_back("Morale effect");
+        for (auto& row : weapons.rows) row.push_back(std::to_string(moraleEffect));
+
+        ScenarioSet set =
+            makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100)}, unitTypes, weapons);
+        set.roster.units[0].weaponId = 501;
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].stat7 = 50;
+        st.units[0].stat8 = 50;
+        st.units[0].stat10 = 50;
+        st.units[0].stat11 = 50;
+        return refreshUnitMorale(st, 0, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+    };
+
+    const int baseline = runOnce(0);
+    const int withNegativeThree = runOnce(-3);
+    // Same unit, same stats, ONLY the weapon's own "Morale effect" column
+    // differs -- the delta must be EXACTLY -3, unscaled and unrounded (a
+    // scaled/rounded reading, e.g. round(-3*0.2), would land -1, not -3).
+    CHECK(withNegativeThree == baseline - 3);
+    // Mutation guard: zeroing the weapon term (reverting to the old TODO/0
+    // stub) would make both calls return the SAME value.
+    CHECK(withNegativeThree != baseline);
 }
 
 TEST_CASE("refreshUnitMorale: leaderBlend reads the unit's OWN leader's real u6 column (Stage 8 "
