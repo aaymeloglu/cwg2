@@ -67,6 +67,29 @@ public:
     // playing() before calling play().
     void playList(const std::vector<std::string>& tracks);
     void stop();
+
+    // Pauses playback in place -- no-op if nothing is playing (playing_
+    // empty). Halts the device (out_->pause(true), when a device is open)
+    // and sets paused_; does NOT touch cursorBytes_/playlistIndex_/sound_/
+    // playing_/playlist_ -- SDL_PauseAudioDevice (audio_output.h's own
+    // pause()) stops the device from DRAINING its queue at all, so the
+    // already-buffered audio simply idles rather than needing to "finish
+    // draining" first. pump() itself also skips queueing more while
+    // paused_ (music_player.cpp), so the queue neither grows nor shrinks
+    // while paused. This is the Stage 8 W2-C fix for main.cpp's ctx.playClip
+    // seam: the ORIGINAL's video mode (av.md's video_EnterVideoMode/
+    // audio_PauseMusic pin) pauses music instantly and resumes mid-track --
+    // the previous stop()-then-replay dance here restarted the track/list
+    // from byte 0/entry 0 on every combat clip, which (combat clips firing
+    // on most attacks) meant the first playlist track looped forever.
+    void pause();
+    // Resumes a paused player from the EXACT byte/track/list-entry it
+    // paused at -- no reload, no restart. No-op if not currently paused
+    // (pause() was never called, or a stop()/play()/playList() already
+    // cleared it -- see below).
+    void resume();
+    bool paused() const { return paused_; }
+
     void setEnabled(bool on);  // Prefs toggle; false stops current
     bool enabled() const { return enabled_; }
     const std::string& playing() const { return playing_; }  // empty = none
@@ -110,6 +133,26 @@ public:
         const std::vector<std::string>& list, std::optional<std::size_t> currentIndex,
         const std::function<LoadResult(const std::string&)>& tryLoad);
 
+    // ---- Test seams (Stage 8 W2-C) --------------------------------------
+    // pause()/resume()'s whole job is to leave cursorBytes_/playlistIndex_
+    // untouched, but this test binary never calls SDL_Init(SDL_INIT_AUDIO)
+    // (this header's own citation on loadAndOpen/nextPlaylistIndex above), so
+    // no real play()/playList() call here ever reaches a successfully-opened
+    // device to DRIVE those fields to a nonzero value first. Seeds them
+    // directly instead -- the same "ForTest" direct-seed idiom as
+    // ai_turn_driver.h's setPlanForTest / battle_screen.h's
+    // setSupplyPoolForTest, bypassing loadAndOpen entirely rather than
+    // reinventing it as a parallel fake.
+    void seedPlaybackStateForTest(std::string playing, std::vector<std::string> playlist,
+                                  std::size_t playlistIndex, std::size_t cursorBytes) {
+        playing_ = std::move(playing);
+        playlist_ = std::move(playlist);
+        playlistIndex_ = playlistIndex;
+        cursorBytes_ = cursorBytes;
+    }
+    std::size_t cursorBytesForTest() const { return cursorBytes_; }
+    std::size_t playlistIndexForTest() const { return playlistIndex_; }
+
 private:
     // Shared load-and-open core of play()/playList(): loads `wavName` under
     // dir_, opens a fresh AudioOutput matching its format, and on success
@@ -118,6 +161,11 @@ private:
     // means for their own mode.
     LoadResult loadAndOpen(const std::string& wavName);
     void advancePlaylist();  // nextPlaylistIndex from playlistIndex_, real IO
+    // Un-pauses the device (if one is open) and clears paused_ -- shared by
+    // play()/playList(), both of which are a deliberate mode change that
+    // must never leave a stale device-level pause behind (stop() doesn't
+    // need this: out_.reset() destroys the device outright).
+    void clearPaused();
 
     std::filesystem::path dir_;
     std::string playing_;
@@ -127,6 +175,7 @@ private:
     bool enabled_ = true;
     std::vector<std::string> playlist_;   // empty when not in playlist mode
     std::size_t playlistIndex_ = 0;
+    bool paused_ = false;
 };
 
 }  // namespace cwg2

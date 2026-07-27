@@ -816,30 +816,31 @@ int main(int argc, char** argv) {
         // AppContext::playClip citation) -- av.md's video_EnterVideoMode/
         // video_PlaySmkFile/video_ExitVideoMode contract, the smallest
         // faithful port of it:
-        //   - pause music: stop() before, resume the SAME track (restarted,
-        //     not position-preserving -- MusicPlayer has no pause/seek API,
-        //     and this is a cosmetic combat-clip interruption, not a
-        //     save/load boundary) after. Stage 8 W1-D fix: a battle in
-        //     progress is commonly running playList() (Historical/Alternate/
-        //     Random are all multi-tune), and playCombatClips (Task 9) fires
-        //     this same seam before EVERY combat-clip attack -- capturing
-        //     only playing() and resuming via play() would silently drop
-        //     out of playlist mode on the very first attack of the battle
-        //     (play()'s own contract clears playlist_), collapsing a
-        //     rotating scroll tune down to one looped file for the rest of
-        //     the half. Captures playlist() too and resumes via playList()
-        //     when it was non-empty, restarting the LIST from its own first
-        //     entry -- same "not position-preserving" cosmetic-interruption
-        //     tradeoff as the single-track case above, just applied to
-        //     whichever mode was actually running.
+        //   - pause music: MusicPlayer::pause() before the clip, resume()
+        //     after (Stage 8 W2-C fix -- music_player.h's own pause()/
+        //     resume() citation has the full contract). Replaces an earlier
+        //     stop()-then-replay dance that RESTARTED the track at byte 0
+        //     (play()) or the list at entry 0 (playList()) on every combat
+        //     clip: with clips firing on most attacks and every battle music
+        //     list a multi-tune playList() (Historical/Alternate/Random are
+        //     all multi-tune, Stage 8 W1-D), that meant the first track in
+        //     the list looped forever for the rest of the half -- the
+        //     owner's own root-cause report ("you loop DIXIE forever
+        //     because there are always battles happening"). pause()/
+        //     resume() preserve the exact track, list position, AND byte
+        //     cursor across the clip, matching the original's instant
+        //     audio_PauseMusic/audio_ResumeMusic bracket (av.md's
+        //     video-mode contract) instead of merely approximating it.
         //   - SFX quiet: no explicit stop-all call exists (SfxPlayer's own
         //     interface is play()/setEnabled(), no "stop every active
         //     voice"). playSmk blocks the WHOLE app loop for the clip's
-        //     duration (this function's own header citation), so neither
-        //     ctx.music->pump() nor ctx.sfx->pump() runs while it plays --
-        //     already-queued bytes drain from the device and go quiet on
-        //     their own within one refill window (~250ms, music_player.h),
-        //     without this seam needing to invent a new stop-all primitive.
+        //     duration (this function's own header citation), so
+        //     ctx.sfx->pump() never runs while it plays -- already-queued
+        //     SFX bytes drain from the device and go quiet on their own
+        //     within one refill window (~250ms, music_player.h), without
+        //     this seam needing to invent a new stop-all primitive. Music
+        //     itself no longer relies on this drain -- pause() halts its
+        //     device outright (music_player.h's own citation).
         //   - palette snapshot/grayscale/bezel-composite: NOT replicated.
         //     The original paints its video window over a live 8bpp indexed
         //     framebuffer it must snapshot, grayscale, and restore
@@ -877,13 +878,7 @@ int main(int argc, char** argv) {
                 return;
             }
 
-            std::string wasPlaying;
-            std::vector<std::string> wasPlaylist;
-            if (ctx.music) {
-                wasPlaying = ctx.music->playing();
-                wasPlaylist = ctx.music->playlist();
-                if (!wasPlaying.empty()) ctx.music->stop();
-            }
+            if (ctx.music) ctx.music->pause();
 
             // Shared with IntroScreen's own movie skip-poll (input_util.h's
             // pollSkipEvents, Stage 7 Task 10 DRY fold -- this lambda used to
@@ -892,10 +887,7 @@ int main(int argc, char** argv) {
 
             cwg2::playSmk(resolved, ctx.renderer, pollSkip, /*nativeSize=*/true, scale);
 
-            if (ctx.music) {
-                if (!wasPlaylist.empty()) ctx.music->playList(wasPlaylist);
-                else if (!wasPlaying.empty()) ctx.music->play(wasPlaying);
-            }
+            if (ctx.music) ctx.music->resume();
         };
 
         // Load persisted options (missing/malformed -> captured defaults); the

@@ -53,6 +53,7 @@ MusicPlayer::LoadResult MusicPlayer::loadAndOpen(const std::string& wavName) {
 
 void MusicPlayer::play(const std::string& wavName) {
     if (!enabled_) return;
+    clearPaused();
     // "Already playing it" only applies when NOT mid-playlist -- switching
     // from playlist mode to single-track play() of a name that happens to
     // match the currently-loaded entry is still a real mode change.
@@ -95,6 +96,7 @@ void MusicPlayer::advancePlaylist() {
 
 void MusicPlayer::playList(const std::vector<std::string>& tracks) {
     if (!enabled_) return;
+    clearPaused();
     if (tracks.empty()) return;  // nothing to play; defensive no-op
     if (!playlist_.empty() && tracks == playlist_) return;  // already running this list
 
@@ -111,11 +113,12 @@ void MusicPlayer::playList(const std::vector<std::string>& tracks) {
 }
 
 void MusicPlayer::stop() {
-    out_.reset();
+    out_.reset();  // destroys the device outright -- no need to un-pause it first
     playing_.clear();
     cursorBytes_ = 0;
     playlist_.clear();
     playlistIndex_ = 0;
+    paused_ = false;
 }
 
 void MusicPlayer::setEnabled(bool on) {
@@ -123,8 +126,26 @@ void MusicPlayer::setEnabled(bool on) {
     if (!on) stop();
 }
 
+void MusicPlayer::pause() {
+    if (playing_.empty()) return;  // nothing to pause -- no-op
+    paused_ = true;
+    if (out_) out_->pause(true);
+}
+
+void MusicPlayer::resume() {
+    if (!paused_) return;  // no-op: nothing was paused
+    paused_ = false;
+    if (out_) out_->pause(false);
+}
+
+void MusicPlayer::clearPaused() {
+    if (!paused_) return;
+    paused_ = false;
+    if (out_) out_->pause(false);
+}
+
 void MusicPlayer::pump() {
-    if (!enabled_ || !out_ || sound_.samples.empty()) return;
+    if (!enabled_ || !out_ || paused_ || sound_.samples.empty()) return;
 
     // Recomputes total/frame/chunk every iteration rather than once up
     // front: a playlist advance (below) swaps sound_ out from under this
