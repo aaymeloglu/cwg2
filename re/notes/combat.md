@@ -4238,6 +4238,90 @@ defenderDelta = round(attacker.strength * high[attacker.outcomeClass])
 vp_attacker = round(attackerDelta * 0.1); vp_defender = round(defenderDelta * 0.1)
 ```
 
+> **SUPERSEDED (Stage 8 W2-A, 2026-07-26).** The "ratio-sum half is DEAD
+> CODE" verdict two paragraphs up, and the "ratio-sum term is always 0"
+> comments inside the formula block just above, are WRONG. The grep that
+> produced that verdict searched for writers of `DAT_00519e50`/`58` by
+> literal name and found none besides the setup-time zero -- but it missed
+> `combat_DrlApplyCasualtySeverity`'s (`00462a60`) own 7th argument: an
+> `int*` accumulator Ghidra DROPS from every printed call site's argument
+> list (a genuine decompiler artifact, not a code-reading mistake -- the
+> function's own decompiled signature shows 7 params and `*param_7 =
+> *param_7 + iVar4`, but all 11 real call sites in the corpus print only 5-6
+> args). Raw-disasm-verified this pass (`objdump -d -M intel
+> gamefiles/WIN95/Cwg2.exe`) at all 11 call sites (VAs `48aee1`/`48b1f1`/
+> `48ba7a`/`48bdd3`/`48c958`/`48cb64`/`48d574`/`48d78b`/`48e278`/`48ec66`/
+> `48f044`): 4 push the literal address `0x519e58` directly (the
+> `combat_DrlApplyCasualtySeverity(g_ComboAttackerUnit,...)` call sites --
+> return-fire-round casualties applied to the single combo attacker), and
+> the other 7 `lea eax,[<defender-slot-ptr>+0x20]` off the CURRENT
+> per-defender loop pointer into `g_ComboDefenderUnits` (base `0x519e30`),
+> landing on `DAT_00519e50[i]` (`+0x20` = 8 ints past that defender's own
+> slot) -- the per-defender-loop casualty-application call sites. So
+> `DAT_00519e58`/`DAT_00519e50[i]` DO accumulate each unit's own this-attack
+> men-lost, live, on every real attack. The ratio-sum half is NOT dead.
+>
+> **Corrected formula** (replaces the "ratio-sum term is always 0" comments
+> above; `thisAttackCas(u)` = the SAME per-unit accumulation
+> `combat_DrlApplyCasualtySeverity`'s own 7th arg performs;
+> `origMen(u)`/`men(u)` = roster `+0xb8`/`+0xbc`, `men(u)` read POST this
+> attack's own casualty application):
+>
+> ```
+> ratioTerm(u)  = round(lifetimeRatio(u) * thisAttackCas(u)) + thisAttackCas(u)
+>   where lifetimeRatio(u) = (origMen(u) - men(u)) / origMen(u)
+> atkRatioSum   = ratioTerm(attacker)                     // DAT_00519e7c-many units, ==1 on the modeled path
+> defRatioSum   = sum_over_defenders(ratioTerm(defender_i))  // g_ComboDefenderCount-many
+>
+> // g_AttackerGlobalMoraleChange += this (00462190.c:164-165):
+> attackerDelta = defRatioSum - round(atkRatioSum * 0.75)   // g_FormulaSeverityDampenFactor, 004ea1f0
+>               + sum_over_defenders(round(defender_i.strength * high[defender_i.outcomeClass]))
+>               - round(attacker.strength * low[attacker.outcomeClass])
+>
+> // g_DefenderGlobalMoraleChange += this (00462190.c:263-264):
+> defenderDelta = atkRatioSum - round(defRatioSum * 0.75)
+>               + round(attacker.strength * high[attacker.outcomeClass])
+>               - sum_over_defenders(round(defender_i.strength * low[defender_i.outcomeClass]))
+> ```
+>
+> The `0.75` dampen is ALWAYS applied to the WRITING side's own ratioSum
+> (attacker's own ratioSum when writing `g_AttackerGlobalMoraleChange`,
+> defender's own when writing `g_DefenderGlobalMoraleChange`), never the
+> opponent's -- confirmed by tracing which local (`local_3e4` vs `local_3e8`)
+> each of the two nearly-identical loop blocks feeds into the `0.75`-scaled
+> term at `:164`/`:263` respectively (the SAME loop-block shape is reused
+> twice with the roles of `DAT_00519e50`/`58` swapped between the two
+> passes). This mirrors the outcome-class half's own own-side/opponent-side
+> asymmetry (own data at `low`, opponent's at `high`) with a structurally
+> parallel own-side/opponent-side split for the ratio half (own ratioSum
+> dampened, opponent's ratioSum full weight).
+>
+> Ported in `rules::comboMoraleAndVp` (combat.h/combat.cpp, `CasualtyRatioInput`
+> struct); `resolveAttack` threads the attacker's own
+> `(origMen, men, result.attackerCasualties)` plus one `CasualtyRatioInput`
+> per REAL defender its own per-defender loop processed (summed, matching
+> `defRatioSum`'s own sum-over-defenders shape) -- never a fabricated
+> per-unit split of an aggregate total. `g_ComboAttackerCount`'s own
+> annotation (`00519e7c`) documents a friendly-combo edge case (two units
+> both acting as "attacker") this port's single-attacker model doesn't
+> represent; out of scope, not fabricated. See `re/annotations/functions.d/
+> combat.tsv`'s own `00462190` entry and `re/annotations/globals.d/
+> combat.tsv`'s `00519e50`/`58`/`7c` entries for the annotation-DB side of
+> this correction.
+>
+> **Decompiler-hazard method note (this pass's own contribution to house
+> habits):** Ghidra can drop an `int*`/by-address out-parameter from a
+> function's call sites' PRINTED argument list while still showing the full
+> parameter count in the callee's OWN decompiled signature -- the mismatch
+> (7 params in the signature, 5-6 printed at every call site) is itself the
+> tell. A "no writers found" verdict from grepping a global's name is only
+> as good as the grep's ability to see every writer; an out-param a
+> decompiler drops from call-site text is invisible to that grep even
+> though the write is real. When a "confirmed dead" claim rests on a
+> corpus-wide grep for writers of a specific global, cross-check the
+> READING function's own callees for a signature/call-site argument-count
+> mismatch before trusting the grep.
+
 Both sides also unconditionally bump a still-unnamed side-indexed pair at
 `004ec19c` (`(&DAT_004ec19c)[side] += delta`, raw, unscaled) — confirmed by
 `objdump` to receive the SAME `delta` value with no further transform.

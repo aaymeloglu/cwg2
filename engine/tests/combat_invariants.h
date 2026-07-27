@@ -262,12 +262,13 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     CHECK(result.leadersReplaced <= result.leadersCasualty);  // [INV] a replacement can't outnumber the rolls that landed
     // [RE combat.cpp -- comboMoraleAndVp] a steady attack (neither side
     // routed, retreated, or was destroyed) contributes NOTHING to either
-    // side's morale term -- both the `low` and `high` weight tables map
-    // kNone to 0.0, so this holds regardless of either unit's strength.
-    // NOT a zero-sum pair in general (combat.h's own comboMoraleAndVp
-    // citation has the corrected cross-term derivation -- an earlier pass
-    // here wrongly asserted `attackerMoraleChange == -defenderMoraleChange`
-    // always, caught before merge by a fuller raw-disasm cross-check).
+    // side's OUTCOME-CLASS term -- both the `low` and `high` weight tables
+    // map kNone to 0.0, so that half holds regardless of either unit's
+    // strength. NOT a zero-sum pair in general (combat.h's own
+    // comboMoraleAndVp citation has the corrected cross-term derivation --
+    // an earlier pass here wrongly asserted `attackerMoraleChange ==
+    // -defenderMoraleChange` always, caught before merge by a fuller
+    // raw-disasm cross-check).
     // EXCLUDES kMelee/kRearAttack (combat.h's own predictBreakOutcome
     // citation, fix round 2): those two dispatches feed an
     // AGGREGATE-ONLY escalate-only predictor result into the attacker's
@@ -278,9 +279,21 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     // specifically; it still does for kShortNoReturn/kRangedMutual, which
     // the predictor never runs for (confirmed absent by grep over the
     // whole decompiled corpus).
+    // ALSO REQUIRES zero real casualties on both sides (Stage 8 W2-A): the
+    // casualty-ratio half (combat.h's own comboMoraleAndVp citation, the
+    // corrected pin superseding W1-B's "confirmed dead" verdict) is additive
+    // to the outcome-class term and depends on `result.attackerCasualties`/
+    // `defenderCasualties`, NOT on the outcome kind -- a "steady" kNone/kNone
+    // attack that still inflicted real casualties this round (e.g. a
+    // kShortNoReturn hit that didn't push the defender into rout/retreat)
+    // now carries a genuinely nonzero ratio-half swing even though the
+    // outcome-class half alone stays 0. Zero casualties on both sides is
+    // exactly the condition under which the ratio half's own per-unit
+    // `thisAttackCas` terms are all 0 too.
     if (result.attackerOutcomeKind == CombatOutcomeKind::kNone &&
         result.defenderOutcomeKind == CombatOutcomeKind::kNone &&
-        result.dispatch != CombatDispatch::kMelee && result.dispatch != CombatDispatch::kRearAttack) {
+        result.dispatch != CombatDispatch::kMelee && result.dispatch != CombatDispatch::kRearAttack &&
+        result.attackerCasualties == 0 && result.defenderCasualties == 0) {
         CHECK(result.attackerMoraleChange == 0);
         CHECK(result.defenderMoraleChange == 0);
     }

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <vector>
 
 #include "combat_test_util.h"
 #include "rules/battle_state.h"
@@ -1445,11 +1446,17 @@ TEST_CASE("predictBreakOutcome: the override does NOT fire when the attacker's o
 }
 
 // ---------------------------------------------------------------------------
-// Stage 8 W1-B: comboMoraleAndVp (combat_DrlAccumulateComboMoraleAndVp,
+// Stage 8 W1-B/W2-A: comboMoraleAndVp (combat_DrlAccumulateComboMoraleAndVp,
 // `00462190`, combat.md's own full unpack section) -- the live source behind
 // the attack-result modal's "Morale/VPs" row. Term math first (pure function,
 // literal weights independently re-derived here, NOT by calling the
-// production weight table back), then one resolveAttack-level wiring test.
+// production weight table back), then resolveAttack-level wiring tests.
+//
+// The four outcome-class-only tests below pass an all-zero casualty-ratio
+// input (attackerCasualtyRatio all-0, defenderCasualtyRatios empty) so the
+// W2-A ratio half contributes exactly 0 -- these tests stay isolated to the
+// outcome-class half's own math, unchanged from W1-B. The ratio half itself
+// gets its own dedicated test just below.
 // ---------------------------------------------------------------------------
 
 TEST_CASE("comboMoraleAndVp: cross-term math -- attackerDelta = round(defenderMen*high(defenderOutcome)) "
@@ -1465,7 +1472,8 @@ TEST_CASE("comboMoraleAndVp: cross-term math -- attackerDelta = round(defenderMe
     // Mutation guard: a (wrong) strict-negation implementation would print
     // defenderDelta == -65 here instead of the correct -10.
     const MoraleDelta d = comboMoraleAndVp(/*attackerMen=*/100, CombatOutcomeKind::kRout,
-                                          /*defenderMen=*/200, CombatOutcomeKind::kSurrenderDestroy);
+                                          /*defenderMen=*/200, CombatOutcomeKind::kSurrenderDestroy,
+                                          CasualtyRatioInput{}, {});
     CHECK(d.attackerDelta == 65);
     CHECK(d.defenderDelta == -10);
 }
@@ -1482,7 +1490,8 @@ TEST_CASE("comboMoraleAndVp: kNone contributes ZERO weight (both low and high) r
     // 2-round(500*0.1)=2-50=-48 instead of the expected +2, and defenderDelta
     // would read round(500*0.2)-1=99 instead of -1.
     const MoraleDelta d = comboMoraleAndVp(/*attackerMen=*/500, CombatOutcomeKind::kNone,
-                                          /*defenderMen=*/10, CombatOutcomeKind::kRetreat);
+                                          /*defenderMen=*/10, CombatOutcomeKind::kRetreat,
+                                          CasualtyRatioInput{}, {});
     CHECK(d.attackerDelta == 2);
     CHECK(d.defenderDelta == -1);
 }
@@ -1496,7 +1505,8 @@ TEST_CASE("comboMoraleAndVp: same outcome, same strength on BOTH sides yields EQ
     // not a negated pair. Mutation guard: a (wrong) strict-negation
     // implementation would print defenderDelta == -10 here.
     const MoraleDelta d = comboMoraleAndVp(/*attackerMen=*/100, CombatOutcomeKind::kRetreat,
-                                          /*defenderMen=*/100, CombatOutcomeKind::kRetreat);
+                                          /*defenderMen=*/100, CombatOutcomeKind::kRetreat,
+                                          CasualtyRatioInput{}, {});
     CHECK(d.attackerDelta == 10);
     CHECK(d.defenderDelta == 10);
 }
@@ -1504,12 +1514,41 @@ TEST_CASE("comboMoraleAndVp: same outcome, same strength on BOTH sides yields EQ
 TEST_CASE("comboMoraleAndVp: both sides kNone (a fully steady attack) -- both deltas land at "
           "exactly 0, for every strength pairing [RE 00462190 -- both weight tables map kNone to "
           "0.0, combat_invariants.h's own A3 invariant mirrors this]") {
-    const MoraleDelta d1 = comboMoraleAndVp(137, CombatOutcomeKind::kNone, 251, CombatOutcomeKind::kNone);
+    const MoraleDelta d1 = comboMoraleAndVp(137, CombatOutcomeKind::kNone, 251, CombatOutcomeKind::kNone,
+                                            CasualtyRatioInput{}, {});
     CHECK(d1.attackerDelta == 0);
     CHECK(d1.defenderDelta == 0);
-    const MoraleDelta d2 = comboMoraleAndVp(0, CombatOutcomeKind::kNone, 0, CombatOutcomeKind::kNone);
+    const MoraleDelta d2 =
+        comboMoraleAndVp(0, CombatOutcomeKind::kNone, 0, CombatOutcomeKind::kNone, CasualtyRatioInput{}, {});
     CHECK(d2.attackerDelta == 0);
     CHECK(d2.defenderDelta == 0);
+}
+
+TEST_CASE("comboMoraleAndVp: casualty-ratio half (W2-A corrected pin) -- ratioTerm(u) = "
+          "round(lifetimeRatio(u)*thisAttackCas(u)) + thisAttackCas(u), each side's OWN ratioSum "
+          "dampened by 0.75 while the OPPONENT's is added undampened [RE 00462190.c:164-165 "
+          "(attacker write) / :263-264 (defender write); W1-B wrongly declared this half dead -- "
+          "combat_DrlApplyCasualtySeverity's (00462a60) own 7th argument, an int* out-param Ghidra "
+          "drops from every printed call site, is the writer that grep missed]") {
+    // Both outcomes kNone so the (unchanged) outcome-class half contributes
+    // exactly 0 -- isolates the ratio half's own arithmetic.
+    // attacker: origMen=100, men=80, thisAttackCas=20 -> lifetimeRatio=0.2,
+    //           ratioTerm = round(0.2*20)+20 = 4+20 = 24 = atkRatioSum
+    // defender: origMen=200, men=160, thisAttackCas=40 -> lifetimeRatio=0.2,
+    //           ratioTerm = round(0.2*40)+40 = 8+40 = 48 = defRatioSum
+    // attackerDelta = defRatioSum - round(atkRatioSum*0.75) = 48 - round(18) = 48-18 = 30
+    // defenderDelta = atkRatioSum - round(defRatioSum*0.75) = 24 - round(36) = 24-36 = -12
+    // Mutation guards, both exact (no rounding coincidences at these values):
+    //   (a) zeroing the ratio half entirely -> 0/0 instead of 30/-12.
+    //   (b) dropping the 0.75 dampen (using ratioSum undampened) ->
+    //       attackerDelta = 48-24=24 (not 30), defenderDelta = 24-48=-24 (not -12).
+    const CasualtyRatioInput attackerRatio{/*origMen=*/100, /*men=*/80, /*thisAttackCasualties=*/20};
+    const std::vector<CasualtyRatioInput> defenderRatios = {{/*origMen=*/200, /*men=*/160, /*thisAttackCasualties=*/40}};
+    const MoraleDelta d = comboMoraleAndVp(/*attackerMen=*/999, CombatOutcomeKind::kNone,
+                                          /*defenderMen=*/999, CombatOutcomeKind::kNone, attackerRatio,
+                                          defenderRatios);
+    CHECK(d.attackerDelta == 30);
+    CHECK(d.defenderDelta == -12);
 }
 
 TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are wired from the SAME "
@@ -1562,8 +1601,19 @@ TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are wired fr
     // (the attacker's `high` term is also 0, same kNone reason).
     const double defenderHigh = r.defenderOutcomeKind == CombatOutcomeKind::kRout ? 0.3 : 0.2;
     const double defenderLow = r.defenderOutcomeKind == CombatOutcomeKind::kRout ? 0.15 : 0.1;
-    const int expectedAttackerDelta = int(std::lround(double(st.units[1].men) * defenderHigh));
-    const int expectedDefenderDelta = -int(std::lround(double(st.units[1].men) * defenderLow));
+    // Casualty-ratio half (W2-A, combat.h's own comboMoraleAndVp citation):
+    // the attacker took no casualties this attack (comment above -- the
+    // defender fled instead of exchanging fire), so its own thisAttackCas is
+    // 0 and atkRatioSum == 0 unconditionally. The defender started fresh at
+    // origMen==200==its pre-attack men (this test's only attack on it), so
+    // its thisAttackCas == 200-st.units[1].men exactly.
+    const int defenderOrigMen = 200;
+    const int defenderCasualties = defenderOrigMen - st.units[1].men;
+    const double defenderLifetimeRatio = double(defenderCasualties) / double(defenderOrigMen);
+    const int defRatioSum = int(std::lround(defenderLifetimeRatio * double(defenderCasualties))) + defenderCasualties;
+    const int expectedAttackerDelta = int(std::lround(double(st.units[1].men) * defenderHigh)) + defRatioSum;
+    const int expectedDefenderDelta =
+        -int(std::lround(double(st.units[1].men) * defenderLow)) - int(std::lround(defRatioSum * 0.75));
 
     CHECK(r.attackerMoraleChange == expectedAttackerDelta);
     CHECK(r.defenderMoraleChange == expectedDefenderDelta);
@@ -1573,14 +1623,20 @@ TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are wired fr
     // side's outcome) would not silently match by coincidence. Also NOT a
     // negated pair (expectedAttackerDelta == -2*expectedDefenderDelta here,
     // not -expectedDefenderDelta) -- catches a reintroduced zero-sum bug.
+    // defenderCasualties itself must be nonzero here too -- a forced
+    // retreat with zero real casualties would make defRatioSum==0 and
+    // silently pass even with the ratio half's own wiring dropped.
     CHECK(expectedAttackerDelta != 0);
     CHECK(expectedAttackerDelta != -expectedDefenderDelta);
+    CHECK(defenderCasualties != 0);
 }
 
-TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange both land at 0 when casualties "
-          "alone destroy the defender -- current strength is already zeroed by the time this port "
-          "reads it (the documented, disclosed approximation; combat.h's own comboMoraleAndVp "
-          "citation) [RE combat.h AttackResult citation, reusing the kSurrenderDestroy fixture above]") {
+TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are NONZERO (W2-A) even though "
+          "current strength is already zeroed by the time the outcome-class half reads it -- casualties "
+          "alone destroying the defender now feeds the ratio half's own thisAttackCas=1 (the owner's "
+          "oracle case: a previously-silent break/destroy attack now carries a real Morale/VPs swing) "
+          "[RE combat.h AttackResult citation, reusing the kSurrenderDestroy fixture above; W1-B's own "
+          "version of this test asserted 0/0 here -- superseded by the W2-A ratio-half correction]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(3, 3);
@@ -1615,8 +1671,27 @@ TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange both land at
     REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kSurrenderDestroy);
     REQUIRE(r.attackerOutcomeKind == CombatOutcomeKind::kNone);  // untouched -- no return-fire round ran
 
-    CHECK(r.attackerMoraleChange == 0);
-    CHECK(r.defenderMoraleChange == 0);
+    // Outcome-class half stays 0 both ways (defenderMen==0 by the time it's
+    // read, attackerOutcome==kNone) -- exactly W1-B's own original claim.
+    // Casualty-ratio half (W2-A): the attacker took no casualties
+    // (untouched, atkRatioSum==0). The defender started this attack at
+    // men==1 (origMen==200, a pre-existing 199 losses from before this
+    // test's own single attack) and was finished off by exactly 1 man this
+    // attack (men 1->0) -- thisAttackCas==1, lifetimeRatio==(200-0)/200==1.0,
+    // ratioTerm == round(1.0*1)+1 == 2 == defRatioSum.
+    const int defRatioSum = 2;
+    const int expectedAttackerDelta = defRatioSum;                             // - round(0*0.75) + 0(outcome)
+    const int expectedDefenderDelta = -int(std::lround(double(defRatioSum) * 0.75));  // 0(atkRatioSum) - round(1.5) + 0
+    CHECK(r.attackerMoraleChange == expectedAttackerDelta);
+    CHECK(r.defenderMoraleChange == expectedDefenderDelta);
+    CHECK(r.attackerMoraleChange == 2);
+    CHECK(r.defenderMoraleChange == -2);
+    // Mutation guard: zeroing the ratio half (the W1-B bug) reproduces the
+    // old 0/0 numbers exactly -- this test would silently pass under that
+    // regression only if BOTH deltas coincidentally landed at 0 again, which
+    // they don't here.
+    CHECK(r.attackerMoraleChange != 0);
+    CHECK(r.defenderMoraleChange != 0);
 }
 
 TEST_CASE("resolveAttack: a kMelee attack where predictBreakOutcome fires changes the aggregate "
@@ -1670,14 +1745,23 @@ TEST_CASE("resolveAttack: a kMelee attack where predictBreakOutcome fires change
     // predictBreakOutcome test above) returns kRout, so
     // aggregateAttackerOutcome escalates from kNone to kRout for THIS
     // call's own comboMoraleAndVp input. defenderMen is 0 (destroyed) by
-    // the time comboMoraleAndVp reads it, so the defender's own terms are
-    // both 0 regardless.
-    //   attackerMoraleChange = round(0*high(kSurrenderDestroy)) -
-    //                          round(100000*low(kRout)=0.15) = 0 - 15000 = -15000
-    //   defenderMoraleChange = round(100000*high(kRout)=0.3) -
-    //                          round(0*low(kSurrenderDestroy)) = 30000 - 0 = 30000
-    CHECK(r.attackerMoraleChange == -15000);
-    CHECK(r.defenderMoraleChange == 30000);
+    // the time comboMoraleAndVp reads it, so the outcome-class half's own
+    // defender-data terms are both 0 regardless (unchanged from W1-B):
+    //   attackerClassAdj = round(0*high(kSurrenderDestroy)) -
+    //                       round(100000*low(kRout)=0.15) = 0 - 15000 = -15000
+    //   defenderClassAdj = round(100000*high(kRout)=0.3) -
+    //                       round(0*low(kSurrenderDestroy)) = 30000 - 0 = 30000
+    // Casualty-ratio half (W2-A): attacker untouched (no return-fire round
+    // ran) -> atkRatioSum==0. Defender: same fixture shape as the destroy
+    // test above (men 1->0, origMen=200) -> thisAttackCas==1,
+    // lifetimeRatio==1.0, ratioTerm==round(1.0*1)+1==2==defRatioSum.
+    const int defRatioSum = 2;
+    const int expectedAttackerDelta = defRatioSum + (-15000);                          // defRatioSum - round(0*0.75) + attackerClassAdj
+    const int expectedDefenderDelta = -int(std::lround(double(defRatioSum) * 0.75)) + 30000;  // 0 - round(1.5) + defenderClassAdj
+    CHECK(r.attackerMoraleChange == expectedAttackerDelta);
+    CHECK(r.defenderMoraleChange == expectedDefenderDelta);
+    CHECK(r.attackerMoraleChange == -14998);
+    CHECK(r.defenderMoraleChange == 29998);
 }
 
 TEST_CASE("resolveAttack: the kRangedMutual dispatch never runs predictBreakOutcome -- the real "
@@ -1737,10 +1821,29 @@ TEST_CASE("resolveAttack: the kRangedMutual dispatch never runs predictBreakOutc
         }
         return 0.0;
     };
-    const int expectedAttackerDelta = int(std::lround(double(st.units[1].men) * highOf(r.defenderOutcomeKind))) -
-                                      int(std::lround(double(st.units[0].men) * lowOf(r.attackerOutcomeKind)));
-    const int expectedDefenderDelta = int(std::lround(double(st.units[0].men) * highOf(r.attackerOutcomeKind))) -
-                                      int(std::lround(double(st.units[1].men) * lowOf(r.defenderOutcomeKind)));
+    const int attackerClassAdj =
+        int(std::lround(double(st.units[1].men) * highOf(r.defenderOutcomeKind))) -
+        int(std::lround(double(st.units[0].men) * lowOf(r.attackerOutcomeKind)));
+    const int defenderClassAdj =
+        int(std::lround(double(st.units[0].men) * highOf(r.attackerOutcomeKind))) -
+        int(std::lround(double(st.units[1].men) * lowOf(r.defenderOutcomeKind)));
+    // Casualty-ratio half (W2-A): both units started this test fresh at
+    // origMen==pre-attack men (100/1000, this test's only attack on either),
+    // so each side's own thisAttackCas == origMen - post-attack men exactly
+    // -- whether or not the return-fire round actually landed on the
+    // attacker falls out of this automatically (0 casualties -> 0 ratioSum).
+    const int attackerOrigMen = 100;
+    const int defenderOrigMen = 1000;
+    const int attackerCasualties = attackerOrigMen - st.units[0].men;
+    const int defenderCasualties = defenderOrigMen - st.units[1].men;
+    const double attackerLifetimeRatio = double(attackerCasualties) / double(attackerOrigMen);
+    const double defenderLifetimeRatio = double(defenderCasualties) / double(defenderOrigMen);
+    const int atkRatioSum =
+        int(std::lround(attackerLifetimeRatio * double(attackerCasualties))) + attackerCasualties;
+    const int defRatioSum =
+        int(std::lround(defenderLifetimeRatio * double(defenderCasualties))) + defenderCasualties;
+    const int expectedAttackerDelta = defRatioSum - int(std::lround(double(atkRatioSum) * 0.75)) + attackerClassAdj;
+    const int expectedDefenderDelta = atkRatioSum - int(std::lround(double(defRatioSum) * 0.75)) + defenderClassAdj;
     CHECK(r.attackerMoraleChange == expectedAttackerDelta);
     CHECK(r.defenderMoraleChange == expectedDefenderDelta);
 }

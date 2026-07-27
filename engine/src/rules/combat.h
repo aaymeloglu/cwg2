@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "gamedata/game_set.h"
 #include "gamedata/spread.h"
@@ -455,17 +456,24 @@ CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double sev
                                      Rng& rng);
 
 // combat_DrlAccumulateComboMoraleAndVp (`00462190`, combat.md's own full
-// unpack section, Stage 8 W1-B): the aggregate feeding the attack-result
+// unpack section, Stage 8 W1-B/W2-A): the aggregate feeding the attack-result
 // modal's "Morale/VPs" row (`FUN_00429a10` reads `g_AttackerGlobalMoraleChange`/
 // `g_DefenderGlobalMoraleChange` directly, no arithmetic -- the modal shows
-// this RAW signed pair). The original sums TWO sub-terms per side -- an
-// outcome-class-weighted CURRENT-STRENGTH term, and a casualty-fraction
-// "ratio-sum" term -- but the ratio-sum term's own per-unit base-value
-// arrays (`DAT_00519e50`/`58`) are zeroed at setup and written by nothing
-// else anywhere in the decompiled corpus, so that half is CONFIRMED DEAD on
-// the live path (combat.md's own citation, raw-PE + full-corpus grep). This
-// only ports the LIVE half: each side's outcome-class -- the SAME
-// `CombatOutcomeKind` this port already resolves per attack
+// this RAW signed pair). The original sums TWO ADDITIVE sub-terms per side:
+//
+// (1) Casualty-ratio half (W2-A corrected pin -- W1-B wrongly declared this
+// half dead; combat_DrlApplyCasualtySeverity's (`00462a60`) own 7th argument
+// is an `int*` out-param Ghidra drops from every printed call site, and it IS
+// the writer W1-B's grep missed). For each unit `u` on a side: `ratioTerm(u)
+// = round(lifetimeRatio(u) * thisAttackCas(u)) + thisAttackCas(u)`, where
+// `lifetimeRatio(u) = (origMen(u) - men(u)) / origMen(u)` read POST this
+// attack's own casualty application, and `thisAttackCas(u)` is this attack's
+// own men-lost for that unit (the SAME value `applyCasualtySeverity`'s own
+// `roleCasualties` out-param accumulates). `ratioSum_side = sum_u
+// ratioTerm(u)` over that side's real participating units this attack.
+//
+// (2) Outcome-class half (W1-B, unchanged): each side's outcome-class -- the
+// SAME `CombatOutcomeKind` this port already resolves per attack
 // (kNone/kRetreat/kRout/kSurrenderDestroy map onto the original's roster
 // `+0xac` 0/1/2/5 tri-state-plus-escalation exactly, one-to-one) -- weights
 // that side's current strength (`men`). Two raw-PE-verified weight tables
@@ -474,33 +482,53 @@ CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double sev
 // class) -- but which table applies to which SIDE'S data depends on which
 // global is being written, not on attacker-vs-defender fixedly: each write
 // target applies `low` to THAT side's own data (subtracted) and `high` to
-// the OTHER side's own data (added). So `attackerDelta = round(defenderMen
-// * high(defenderOutcome)) - round(attackerMen * low(attackerOutcome))`,
-// and `defenderDelta = round(attackerMen * high(attackerOutcome)) -
-// round(defenderMen * low(defenderOutcome))` -- NOT `-attackerDelta` (an
-// earlier pass here claimed a "perfect zero-sum transfer"; that reading
-// only checked the first half's raw bytes and assumed the second half
-// mirrored it with the SAME table-per-data-source pairing -- it doesn't. A
-// full raw-disasm cross-check of the second half caught the mistake before
-// any code shipped: the table pairing is per WRITE TARGET, and both deltas
-// can land positive simultaneously -- matching the oracle screenshot's own
-// Attacker +22 / Defender +24, which a strict negation could never
-// produce). `men` is read at whatever moment the caller passes in;
-// `resolveAttack` reads it at the SAME "after everything this attack does"
-// moment `attackerFirePowerDelta`/`defenderFirePowerDelta` already use --
-// for a side whose outcome is kSurrenderDestroy, `men` is already 0 by then
-// (`resolveRetreatOrDestroy`'s own zero-out), so a destroyed unit
-// contributes 0 to the OPPOSITE side's term. The original's own exact
-// per-call-site timing (whether its roster `+0xbc` read happens before or
-// after that same zero-out varies by wrapper and is not fully pinned this
-// pass) makes this a disclosed, bounded APPROXIMATION, not a fabrication --
-// see combat.md's own citation.
+// the OTHER side's own data (added).
+//
+// Combined (`00462190.c:164-165` for the attacker write, `:263-264` for the
+// defender write; the `0.75` dampen -- `g_FormulaSeverityDampenFactor`,
+// `004ea1f0` -- is ALWAYS applied to the WRITING side's own ratioSum, never
+// the opponent's, mirroring the outcome-class half's own own-side/opponent-
+// side asymmetry):
+//   attackerDelta = defRatioSum - round(atkRatioSum * 0.75)
+//                  + [round(defenderMen*high(defenderOutcome)) - round(attackerMen*low(attackerOutcome))]
+//   defenderDelta = atkRatioSum - round(defRatioSum * 0.75)
+//                  + [round(attackerMen*high(attackerOutcome)) - round(defenderMen*low(defenderOutcome))]
+// NOT `-attackerDelta` for the defenderDelta (an earlier pass here claimed a
+// "perfect zero-sum transfer"; that reading only checked the first half's
+// raw bytes and assumed the second half mirrored it with the SAME table-per-
+// data-source pairing -- it doesn't. A full raw-disasm cross-check of the
+// second half caught the mistake before any code shipped: the table pairing
+// is per WRITE TARGET, and both deltas can land positive simultaneously --
+// matching the oracle screenshot's own Attacker +22 / Defender +24, which a
+// strict negation could never produce).
+//
+// `men`/`origMen`/`thisAttackCas` are read at whatever moment the caller
+// passes in; `resolveAttack` reads them at the SAME "after everything this
+// attack does" moment `attackerFirePowerDelta`/`defenderFirePowerDelta`
+// already use -- for a side whose outcome is kSurrenderDestroy, `men` is
+// already 0 by then (`resolveRetreatOrDestroy`'s own zero-out), so a
+// destroyed unit contributes 0 to the OPPOSITE side's outcome-class term
+// (unchanged from W1-B) but its own real `thisAttackCas` still feeds the
+// ratio half. The original's own `g_ComboDefenderUnits`/`g_ComboAttackerUnit`
+// arrays can in principle hold more than one unit per side (a friendly-combo
+// edge case, `g_ComboAttackerCount`'s own annotation) that this port's
+// single-attacker/small-defender-stack model doesn't represent -- the
+// `defenderCasualtyRatios` vector below sums over whatever REAL defenders
+// this port's own per-defender loop actually processed (never a fabricated
+// per-unit split), a disclosed, bounded APPROXIMATION for that edge case
+// only, not a fabrication -- see combat.md's own citation.
+struct CasualtyRatioInput {
+    int origMen = 0;               // roster +0xb8, this unit's starting TOE
+    int men = 0;                   // roster +0xbc, POST this attack's own casualties
+    int thisAttackCasualties = 0;  // applyCasualtySeverity's own roleCasualties accumulation, this unit only
+};
 struct MoraleDelta {
     int attackerDelta = 0;
     int defenderDelta = 0;
 };
 MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome, int defenderMen,
-                            CombatOutcomeKind defenderOutcome);
+                            CombatOutcomeKind defenderOutcome, const CasualtyRatioInput& attackerCasualtyRatio,
+                            const std::vector<CasualtyRatioInput>& defenderCasualtyRatios);
 
 // combat_DrlLeaderHealthBandCheck's own three health bands (combat.md's
 // "Leader replacement" section -- Task 9b's follow-up pass confirms the

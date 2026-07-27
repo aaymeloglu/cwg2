@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
+#include <vector>
 
 #include "gamedata/roster.h"
 #include "rules/fire_estimate.h"
@@ -950,18 +952,44 @@ double moraleWeightHigh(CombatOutcomeKind outcome) {
     }
     return 0.0;
 }
+
+// combat_DrlAccumulateComboMoraleAndVp's own casualty-ratio half (W2-A
+// corrected pin, combat.h's own comboMoraleAndVp citation has the full
+// raw-disasm trail for why this is live, not dead as W1-B concluded):
+// per-unit `round(lifetimeRatio * thisAttackCas) + thisAttackCas`, summed
+// over a side's real participating units.
+double moraleRatioLifetimeRatio(const CasualtyRatioInput& u) {
+    return u.origMen > 0 ? double(u.origMen - u.men) / double(u.origMen) : 0.0;
+}
+int moraleRatioTerm(const CasualtyRatioInput& u) {
+    return roundHalfAway(moraleRatioLifetimeRatio(u) * u.thisAttackCasualties) + u.thisAttackCasualties;
+}
+int moraleRatioSum(const std::vector<CasualtyRatioInput>& units) {
+    int sum = 0;
+    for (const CasualtyRatioInput& u : units) sum += moraleRatioTerm(u);
+    return sum;
+}
+// g_FormulaSeverityDampenFactor (`004ea1f0`), the SAME raw-PE-verified 0.75
+// constant `predictBreakOutcome`'s own `ratio2<=0.75` well-supported gate
+// cites -- reused here for the ratio-sum half's own dampen, per
+// `00462190.c:164`/`:263`.
+constexpr double kMoraleRatioDampenFactor = 0.75;
 }  // namespace
 
 MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome, int defenderMen,
-                            CombatOutcomeKind defenderOutcome) {
-    // attackerDelta feeds g_AttackerGlobalMoraleChange: the OPPONENT's
-    // (defender's) own data at the HIGH weight, minus the attacker's OWN
-    // data at the LOW weight.
+                            CombatOutcomeKind defenderOutcome, const CasualtyRatioInput& attackerCasualtyRatio,
+                            const std::vector<CasualtyRatioInput>& defenderCasualtyRatios) {
+    // Casualty-ratio half (W2-A): each side's OWN ratioSum dampened by 0.75,
+    // the OPPONENT's ratioSum added undampened -- `00462190.c:164-165`
+    // (attacker write) / `:263-264` (defender write).
+    const int atkRatioSum = moraleRatioTerm(attackerCasualtyRatio);
+    const int defRatioSum = moraleRatioSum(defenderCasualtyRatios);
+
+    // Outcome-class half (W1-B, unchanged): the OPPONENT's own data at the
+    // HIGH weight, minus this side's OWN data at the LOW weight.
     const int attackerClassAdj = roundHalfAway(defenderMen * moraleWeightHigh(defenderOutcome)) -
                                  roundHalfAway(attackerMen * moraleWeightLow(attackerOutcome));
-    // defenderDelta feeds g_DefenderGlobalMoraleChange: the mirror -- the
-    // ATTACKER's own data at HIGH, minus the defender's OWN data at LOW.
-    // NOT `-attackerDelta` -- the two halves are not a zero-sum pair (an
+    // NOT `-attackerClassAdj` -- the two halves are not a zero-sum pair (an
     // earlier pass here mistakenly claimed they were; both terms can be
     // positive simultaneously, e.g. a mutual engagement where both sides
     // carry a nonzero outcome class -- matching the oracle screenshot's own
@@ -969,8 +997,8 @@ MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
     const int defenderClassAdj = roundHalfAway(attackerMen * moraleWeightHigh(attackerOutcome)) -
                                  roundHalfAway(defenderMen * moraleWeightLow(defenderOutcome));
     MoraleDelta out;
-    out.attackerDelta = attackerClassAdj;
-    out.defenderDelta = defenderClassAdj;
+    out.attackerDelta = defRatioSum - roundHalfAway(atkRatioSum * kMoraleRatioDampenFactor) + attackerClassAdj;
+    out.defenderDelta = atkRatioSum - roundHalfAway(defRatioSum * kMoraleRatioDampenFactor) + defenderClassAdj;
     return out;
 }
 
@@ -1850,6 +1878,13 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // already collapsed `defenders` to size 1 above; Arm A/B are mutually
     // exclusive in real play, see stackChoiceRequired's own citation).
     const bool twoDefenderStack = result.dispatch == CombatDispatch::kRangedMutual && defenders.size() == 2;
+    // comboMoraleAndVp's own casualty-ratio half (W2-A, combat.h's own
+    // citation): needs EACH real defender's own this-attack casualties, not
+    // just `result.defenderCasualties`'s aggregate total -- captured here,
+    // per defender, alongside the existing loop's own per-unit `cas` read
+    // (`applyCasualtySeverity` already returns it; this just also keeps it
+    // instead of discarding it into the aggregate only).
+    std::vector<std::pair<int, int>> defenderCasualtiesByIdx;  // (defenderIdx, thisAttackCasualties)
     for (int defenderIdx : defenders) {
         if (state.units[size_t(defenderIdx)].men <= 0) continue;
         const int fp =
@@ -1861,6 +1896,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
                                                transFx, tileInfo, map, /*preparedCoverEligible=*/true);
         const CasualtyResult cas = applyCasualtySeverity(state, defenderIdx, severity, &result.defenderCasualties, 0,
                                                          result.rearAttack, unitTypes, rng);
+        defenderCasualtiesByIdx.emplace_back(defenderIdx, cas.menKilled);
         if (cas.leaderRolled) result.leadersCasualty++;
         if (cas.leaderReplaced) {
             result.leadersReplaced++;
@@ -2155,9 +2191,24 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             if (severityRank(predictedKind) > severityRank(aggregateAttackerOutcome))
                 aggregateAttackerOutcome = predictedKind;
         }
+        // Casualty-ratio half's own real inputs (W2-A, combat.h's own
+        // citation): the attacker's post-attack (origMen, men,
+        // thisAttackCas=result.attackerCasualties -- the SAME single
+        // return-fire-round accumulation captured above, matching
+        // DAT_00519e58's own single-attacker accumulation) plus one entry
+        // per REAL defender this loop actually processed (never a
+        // fabricated per-unit split of the aggregate total).
+        const CasualtyRatioInput attackerCasualtyRatio{attacker.origMen, attacker.men, result.attackerCasualties};
+        std::vector<CasualtyRatioInput> defenderCasualtyRatios;
+        defenderCasualtyRatios.reserve(defenderCasualtiesByIdx.size());
+        for (const auto& [defIdx, defCas] : defenderCasualtiesByIdx) {
+            const BattleUnit& d = state.units[size_t(defIdx)];
+            defenderCasualtyRatios.push_back({d.origMen, d.men, defCas});
+        }
         const MoraleDelta morale = comboMoraleAndVp(attacker.men, aggregateAttackerOutcome,
                                                     state.units[size_t(primaryDefenderIdx)].men,
-                                                    result.defenderOutcomeKind);
+                                                    result.defenderOutcomeKind, attackerCasualtyRatio,
+                                                    defenderCasualtyRatios);
         result.attackerMoraleChange = morale.attackerDelta;
         result.defenderMoraleChange = morale.defenderDelta;
     }
