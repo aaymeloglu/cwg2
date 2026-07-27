@@ -28,8 +28,6 @@ CombatLogSideSummary combatLogSideSummaryFor(const BattleModel& model, int side)
     return s;
 }
 
-namespace {
-
 std::string signedField(int v) { return (v > 0 ? "+" : "") + std::to_string(v); }
 
 const char* outcomeKindStr(CombatOutcomeKind k) {
@@ -41,6 +39,8 @@ const char* outcomeKindStr(CombatOutcomeKind k) {
     }
     return "?";
 }
+
+namespace {
 
 const char* dispatchStr(CombatDispatch d) {
     switch (d) {

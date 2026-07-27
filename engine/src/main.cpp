@@ -23,9 +23,12 @@
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/resolve_sibling.h"
+#include "gamedata/terrfx.h"
+#include "gamedata/tileinfo.h"
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
 #include "platform/sdl_raii.h"
+#include "shell/attack_grind.h"
 #include "shell/combat_log.h"
 #include "shell/input_util.h"
 #include "shell/music_player.h"
@@ -57,6 +60,7 @@ using cwg2::CombatLog;
 using cwg2::FontAtlas;
 using cwg2::GameDataPaths;
 using cwg2::GamePhase;
+using cwg2::GrindRunResult;
 using cwg2::IndexedFramebuffer;
 using cwg2::MusicPlayer;
 using cwg2::OrderResult;
@@ -245,6 +249,50 @@ std::string resolveCombatLogArg(int argc, char** argv) {
     for (int i = 1; i < argc; ++i)
         if (std::strcmp(argv[i], "--combat-log") == 0 && i + 1 < argc) return argv[i + 1];
     return {};
+}
+
+// --grind-unit <unitId>: main.cpp's own standing dev harness (Stage 8,
+// shell/attack_grind.h) -- an autonomous attack-grind driver with a
+// per-attack trajectory printout, the process-improvement the owner
+// approved after four gameplay-visible bugs this stage were invisible to
+// shard-review and obvious the moment anyone printed a real trajectory.
+// `unitId` is the ROSTER id (the .UDT id column, the id the owner sees on
+// the panel), NOT a state.units index. nullopt if not given (every other
+// --grind-* flag below is then inert). Composes with --data/--scenario the
+// SAME way --screenshot does (a dev flag needing a loaded battle); does NOT
+// compose with --screenshot itself -- see main()'s own dispatch citation.
+std::optional<int> resolveGrindUnitArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--grind-unit") == 0 && i + 1 < argc) return std::atoi(argv[i + 1]);
+    return std::nullopt;
+}
+
+// --grind-attacker <unitId>: the ROSTER id of the attacker; nullopt (the
+// default) lets runAttackGrind pick the nearest living enemy unit itself
+// (attack_grind.h's own nearestLivingEnemy citation).
+std::optional<int> resolveGrindAttackerArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--grind-attacker") == 0 && i + 1 < argc) return std::atoi(argv[i + 1]);
+    return std::nullopt;
+}
+
+// --grind-attacks N: how many attacks to run, default 1 (matching --ai-
+// ticks/--end-turn's own "0/1 if not given" precedent -- a bare
+// --grind-unit with no count still does SOMETHING useful, one real attack).
+int resolveGrindAttacksArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--grind-attacks") == 0 && i + 1 < argc) return std::atoi(argv[i + 1]);
+    return 1;
+}
+
+// --grind-seed N: default 1 (the SAME fixed-not-random default every other
+// headless dev flag in this file uses, --screenshot's own rngSeed=1
+// citation) -- deterministic unless the caller asks for a different stream.
+uint32_t resolveGrindSeedArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--grind-seed") == 0 && i + 1 < argc)
+            return static_cast<uint32_t>(std::strtoul(argv[i + 1], nullptr, 10));
+    return 1;
 }
 
 // --end-turn N: dev-only override for --screenshot mode (Stage 6 Task 7's
@@ -719,6 +767,44 @@ int main(int argc, char** argv) {
         combatLog.open(combatLogPath, header);
     }
     CombatLog* combatLogPtr = combatLog.isOpen() ? &combatLog : nullptr;
+
+    // --grind-unit (Stage 8, shell/attack_grind.h): the standing autonomous
+    // attack-grind dev harness. Checked BEFORE --screenshot -- the two are
+    // both "headless dev entry point given a loaded --scenario" but grind
+    // never renders a frame, so if both are somehow given, grind wins and
+    // returns without ever reaching the screenshot path (documented
+    // ordering, not expected to matter in practice -- no real workflow
+    // passes both). Loads its own gamedata tables straight from `root`
+    // (the SAME loader calls BattleScreen::enter() uses) since
+    // runAttackGrind itself does no file I/O (attack_grind.h's own
+    // citation -- keeps it testable purely in-memory).
+    if (const std::optional<int> grindUnitId = resolveGrindUnitArg(argc, argv)) {
+        if (!pendingBattle) {
+            std::fprintf(stderr, "cwg2: --grind-unit requires --scenario <stem>\n");
+            return 2;
+        }
+        try {
+            const GameDataPaths gdPaths{root, root};
+            const cwg2::SpreadTable unitTypes = cwg2::loadSpreadTable(gdPaths.spreadDir() / "UNITTYPE.TXT");
+            const cwg2::SpreadTable weapons = cwg2::loadSpreadTable(gdPaths.spreadDir() / "WEAPON.TXT");
+            const cwg2::TerrFxTable terrFx = cwg2::loadTerrFx(gdPaths.spreadDir() / "TERRFX.TXT");
+            const cwg2::TransFxTable transFx = cwg2::loadTransFx(gdPaths.spreadDir() / "TRANSFX.TXT");
+            const cwg2::TileInfoTable tileInfo = cwg2::loadTileInfo(gdPaths.spreadDir() / "TILEINFO.TXT");
+            const GrindRunResult gr = runAttackGrind(
+                std::move(*pendingBattle), unitTypes, weapons, terrFx, transFx, tileInfo, *grindUnitId,
+                resolveGrindAttackerArg(argc, argv), resolveGrindAttacksArg(argc, argv),
+                resolveGrindSeedArg(argc, argv));
+            if (!gr.ok) {
+                std::fprintf(stderr, "%s\n", gr.error.c_str());
+                return 2;
+            }
+            for (const std::string& line : gr.lines) std::fprintf(stdout, "%s\n", line.c_str());
+            return 0;
+        } catch (const std::exception& e) {
+            logFatalException(e.what());
+            return 1;
+        }
+    }
 
     if (!screenshotPath.empty()) {
         if (!pendingBattle) {

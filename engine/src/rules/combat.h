@@ -710,6 +710,29 @@ int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTy
 double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                         const SpreadTable& weapons, const TerrFxTable& terrFx, bool indirectFire);
 
+// The three numbers `retreatCheck`'s own attackNumber-vs-threshold band
+// compares (00463f20:1-73's own class/opponent-keyed routMod/retreatMod
+// selection, the supply<1 +0.05 bump, then calcAttackNumber itself) --
+// split out of retreatCheck (Stage 8, main.cpp's own --grind-unit dev
+// harness) so a caller that wants to WATCH this band across repeated
+// attacks (the "how hard is this unit being pressed, and against what
+// threshold" trajectory) doesn't have to re-derive the class-modifier table
+// as a second copy; retreatCheck below now calls this and only adds its own
+// ratio1/ratio2 well-supported gate on top of `attackNumber`/`routConstant`/
+// `retreatConstant` -- byte-identical behavior, no duplicated logic. Does
+// NOT reproduce retreatCheck's own leading `{stat7,stat9,stat8}<2` escape
+// hatch (that's a full-outcome short-circuit, not part of the threshold
+// band itself) -- callers that need the escape hatch's own kRout verdict
+// still call retreatCheck, not this.
+struct AttackNumberThresholds {
+    double attackNumber = 0.0;
+    double routConstant = 0.0;
+    double retreatConstant = 0.0;
+};
+AttackNumberThresholds calcAttackNumberThresholds(const BattleState& state, int unitIdx, int opponentIdx,
+                                                  const SpreadTable& unitTypes, const SpreadTable& weapons,
+                                                  const TerrFxTable& terrFx);
+
 // Tri-state rout/retreat outcome, the shared shape combat_DrlRoutCheck/
 // RetreatCheck/ResolveRetreatOrDestroy all pass around (combat.md: "tri-
 // state, shape-similar to Task 9's moraleOutcome but a DIFFERENT function/

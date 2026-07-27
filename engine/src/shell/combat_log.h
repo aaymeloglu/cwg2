@@ -44,6 +44,14 @@ struct CombatLogSideSummary {
 };
 CombatLogSideSummary combatLogSideSummaryFor(const BattleModel& model, int side);
 
+// Shared formatting helpers (Stage 8, hoisted out of combat_log.cpp's own
+// anonymous namespace so main.cpp's --grind-unit trajectory printer
+// (shell/attack_grind.cpp) can print the SAME "+N"/"none"/"rout"/... text
+// CombatLog's own ATK/BRK lines already use, rather than a second copy of
+// either one-line mapping).
+std::string signedField(int v);
+const char* outcomeKindStr(CombatOutcomeKind k);
+
 // A tiny, append-only diagnostic writer (Stage 8 W1-C): a dev/support tool
 // the owner asked for after a playtest he couldn't capture evidence from
 // ("I don't know if you can see/take logs, but you should probably have

@@ -1346,18 +1346,10 @@ int sumTroopsInHex(const BattleState& state, int hexId) {
     return total;
 }
 
-MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
-                           const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                           const TileInfoTable& tileInfo, const ScenarioMap& map) {
+AttackNumberThresholds calcAttackNumberThresholds(const BattleState& state, int unitIdx, int opponentIdx,
+                                                  const SpreadTable& unitTypes, const SpreadTable& weapons,
+                                                  const TerrFxTable& terrFx) {
     const BattleUnit& unit = state.units[size_t(unitIdx)];
-    // Field identity VERIFIED (Task 10 fix round, team-lead's own review
-    // item): 00463f20's own raw reads are `unk_0x4+0x74/0x70/0x78`, which
-    // translate to ABSOLUTE roster +0x78/+0x74/+0x7c -- stat8/stat7/stat9
-    // (combat.md's own citation was written unk_0x4-relative, corrected
-    // there too). {stat7, stat9, stat8} below is exactly that set; OR-chain
-    // order doesn't matter for correctness.
-    if (unit.stat7 < 2 || unit.stat9 < 2 || unit.stat8 < 2) return MoraleOutcome::kRout;
-
     const int unitClass = unitClassOf(unit, unitTypes);
     double routMod = 0.0, retreatMod = 0.0;
     if (unitClass == 5) {  // Cavalry
@@ -1386,18 +1378,41 @@ MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentId
         retreatMod = 1.0;
     }
 
-    double routConstant = routMod + 0.85;
-    double retreatConstant = retreatMod + 1.15;
+    AttackNumberThresholds out;
+    out.routConstant = routMod + 0.85;
+    out.retreatConstant = retreatMod + 1.15;
     // outcome code (+0xac) != 2 check: this port reads it as "not already
     // marked rout" via a state this port doesn't track per-unit yet
     // (bounded, same class of gap as routCheck's own high-water-mark note)
     // -- treated as true (not already rout) unconditionally.
     if (unit.supply < 1) {
-        routConstant += 0.05;
-        retreatConstant += 0.05;
+        out.routConstant += 0.05;
+        out.retreatConstant += 0.05;
     }
+    out.attackNumber = calcAttackNumber(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, false);
+    return out;
+}
 
-    const double attackNumber = calcAttackNumber(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, false);
+MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
+                           const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                           const TileInfoTable& tileInfo, const ScenarioMap& map) {
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    // Field identity VERIFIED (Task 10 fix round, team-lead's own review
+    // item): 00463f20's own raw reads are `unk_0x4+0x74/0x70/0x78`, which
+    // translate to ABSOLUTE roster +0x78/+0x74/+0x7c -- stat8/stat7/stat9
+    // (combat.md's own citation was written unk_0x4-relative, corrected
+    // there too). {stat7, stat9, stat8} below is exactly that set; OR-chain
+    // order doesn't matter for correctness.
+    if (unit.stat7 < 2 || unit.stat9 < 2 || unit.stat8 < 2) return MoraleOutcome::kRout;
+
+    // Class/opponent-keyed routConstant/retreatConstant + attackNumber
+    // (Stage 8, combat.h's own calcAttackNumberThresholds citation): pulled
+    // out of this function so main.cpp's --grind-unit harness can read the
+    // SAME threshold band without a second copy of the class-modifier table.
+    const AttackNumberThresholds th = calcAttackNumberThresholds(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx);
+    const double routConstant = th.routConstant;
+    const double retreatConstant = th.retreatConstant;
+    const double attackNumber = th.attackNumber;
     if (attackNumber >= retreatConstant) return MoraleOutcome::kStandFast;
 
     // GAP 2 CLOSED (Stage 8 W1-A, 00463f20:74-121 raw-disasm-derived --
