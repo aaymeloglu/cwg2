@@ -918,15 +918,12 @@ TEST_CASE("refreshUnitMorale: defender stat9 is refreshed after taking casualtie
 
     // Independently recompute the formula's expected result from the SAME
     // post-casualty state, matching refreshUnitMorale's own citation.
+    // Stage 8 W2 quality review, ledger item 3: shared re-derivation helper
+    // (combat_test_util.h) -- no leader resolves here (leaderBlend defaults
+    // to 1.0) and this test's weapon table carries no "Morale effect"
+    // column (weaponTerm defaults to 0).
     const BattleUnit& def = st.units[1];
-    const int weightedAvg = roundHalfAway(0.20 * def.stat11 + 0.15 * def.stat10 + 0.25 * def.stat8 +
-                                          0.15 * 1.0 /*leaderBlend, no leader resolves -> clamps to 1*/ +
-                                          0.25 * def.stat7);
-    const int attritionTerm = roundHalfAway((1.0 - double(def.men) / double(def.origMen)) * 25.0);
-    const TerrainEffectSum terrainSum =
-        terrainEffectSum(def, unitTypes, map, tileInfo, terrFx, transFx, def.hexId, &TerrFxRow::morale);
-    const int terrainMorale = terrainSum.resolved ? terrainSum.total : 0;
-    const int expected = std::clamp(weightedAvg - attritionTerm + terrainMorale, 1, 99);
+    const int expected = expectedRefreshedMorale(def, unitTypes, map, tileInfo, terrFx, transFx);
 
     CHECK(def.stat9 == expected);
     CHECK(def.stat9 != 77);  // the pre-attack value was NOT left in place
@@ -1132,23 +1129,24 @@ TEST_CASE("refreshUnitMorale: term-level checks for the non-approximated terms "
 
     const int stat9 = refreshUnitMorale(st, 0, unitTypes, weapons, terrFx, transFx, tileInfo, map);
 
-    // Weighted-stat average, pinned coefficients (combat.md's own term
-    // table): 0.20*stat11 + 0.15*stat10 + 0.25*stat8 + 0.15*leaderBlend(=1,
-    // no leader resolves) + 0.25*stat7, round-half-away.
-    const int weightedAvg = roundHalfAway(0.20 * 80 + 0.15 * 60 + 0.25 * 20 + 0.15 * 1.0 + 0.25 * 40);
-    // Attrition term: round((1.0 - men/origMen) * 25.0) = round((1-0.6)*25) = round(10.0) = 10.
-    const int attritionTerm = roundHalfAway((1.0 - 0.6) * 25.0);
-    CHECK(attritionTerm == 10);
-    // TERRFX morale term: the fixture's own Grass row, col 16 "Morale".
+    // Attrition term sanity check (this test's own fixture arithmetic, not
+    // the shared helper's concern): round((1.0 - men/origMen) * 25.0) =
+    // round((1-0.6)*25) = round(10.0) = 10.
+    CHECK(roundHalfAway((1.0 - 0.6) * 25.0) == 10);
+    // TERRFX morale term sanity check: the fixture's own Grass row resolves.
     const TerrainEffectSum terrainSum = terrainEffectSum(st.units[0], unitTypes, map, tileInfo, terrFx, transFx,
                                                          st.units[0].hexId, &TerrFxRow::morale);
     REQUIRE(terrainSum.resolved);
-    // weaponTerm = -3 (RAW/UNSCALED, no round -- an already-int table value).
-    const int weaponTerm = -3;
-    const int expected = std::clamp(weightedAvg - attritionTerm + terrainSum.total + weaponTerm, 1, 99);
+
+    // Stage 8 W2 quality review, ledger item 3: shared re-derivation helper
+    // (combat_test_util.h). weaponTerm=-3 (RAW/UNSCALED, no round -- an
+    // already-int table value); leaderBlend defaults to 1.0 (no leader
+    // resolves).
+    const int expected = expectedRefreshedMorale(st.units[0], unitTypes, map, tileInfo, terrFx, transFx,
+                                                 /*leaderBlend=*/1.0, /*weaponTerm=*/-3);
     CHECK(stat9 == expected);
     // Mutation guard: dropping the weapon term entirely would land 3 higher.
-    CHECK(stat9 != std::clamp(weightedAvg - attritionTerm + terrainSum.total, 1, 99));
+    CHECK(stat9 != expectedRefreshedMorale(st.units[0], unitTypes, map, tileInfo, terrFx, transFx));
 }
 
 TEST_CASE("refreshUnitMorale: weaponTerm reads WEAPON.TXT's real 'Morale effect' column by header "
@@ -1224,20 +1222,26 @@ TEST_CASE("refreshUnitMorale: leaderBlend reads the unit's OWN leader's real u6 
 
     const int stat9 = refreshUnitMorale(st, 0, unitTypes, weapons, terrFx, transFx, tileInfo, map);
 
-    // Same weighted-average shape as the term-level test above, but with
-    // leaderBlend=40 (real u6) instead of 1.0 (no-leader default).
-    const int weightedAvg = roundHalfAway(0.20 * 80 + 0.15 * 60 + 0.25 * 20 + 0.15 * 40.0 + 0.25 * 40);
-    // origMen==men here (fresh unit, no casualties in this test) -> attritionTerm==0.
+    // origMen==men here (fresh unit, no casualties in this test) ->
+    // attritionTerm==0 inside the shared helper below -- sanity-checked via
+    // the TerrainEffectSum resolving (the helper's own attrition math is
+    // exercised directly by the other three call sites' own fixtures).
+    // Stage 8 W2 quality review, ledger item 3: shared re-derivation helper
+    // (combat_test_util.h), leaderBlend=40 (real u6) instead of 1.0
+    // (no-leader default).
     const TerrainEffectSum terrainSum = terrainEffectSum(st.units[0], unitTypes, map, tileInfo, terrFx, transFx,
                                                          st.units[0].hexId, &TerrFxRow::morale);
     REQUIRE(terrainSum.resolved);
-    const int expected = std::clamp(weightedAvg + terrainSum.total, 1, 99);
+    const int expected = expectedRefreshedMorale(st.units[0], unitTypes, map, tileInfo, terrFx, transFx,
+                                                 /*leaderBlend=*/40.0);
     CHECK(stat9 == expected);
     // Mutation guard: if leaderBlend read `.health` (default 100) instead of
-    // u6=40, weightedAvg would be round(...+0.15*100+...) -- 9 points higher
-    // than the u6=40 reading, landing on a DIFFERENT stat9 than `expected`.
-    const int weightedAvgWithHealthMutant = roundHalfAway(0.20 * 80 + 0.15 * 60 + 0.25 * 20 + 0.15 * 100.0 + 0.25 * 40);
-    CHECK(weightedAvg != weightedAvgWithHealthMutant);
+    // u6=40, the helper's own result would land 9 weighted-average points
+    // higher (0.15*(100-40)=9, pre-clamp) -- a DIFFERENT final stat9 than
+    // `expected`, not just a different intermediate.
+    const int expectedWithHealthMutant =
+        expectedRefreshedMorale(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*leaderBlend=*/100.0);
+    CHECK(expected != expectedWithHealthMutant);
 }
 
 TEST_CASE("resolveAttack: kRangedMutual attacker morale check is SKIPPED when the primary "

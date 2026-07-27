@@ -11,6 +11,7 @@
 #include <cmath>
 #include <vector>
 
+#include "combat_test_util.h"
 #include "gamedata/game_set.h"
 #include "gamedata/map.h"
 #include "gamedata/roster.h"
@@ -1036,14 +1037,12 @@ TEST_CASE("applyRest: stat9 is RECOMPUTED by refreshUnitMorale (clamped [1,99]),
     // match (the formula reads stat7/8/10/11, not stat9 itself), and it must
     // have left the initial 0.
     const BattleUnit& u = st.units[0];
-    const int weightedAvg = roundHalfAway(0.20 * u.stat11 + 0.15 * u.stat10 + 0.25 * u.stat8 +
-                                          0.15 * 1.0 /*leaderBlend, no leader resolves -> clamps to 1*/ +
-                                          0.25 * u.stat7);
-    const int attritionTerm = roundHalfAway((1.0 - double(u.men) / double(u.origMen)) * 25.0);
-    const TerrainEffectSum terrainSum =
-        terrainEffectSum(u, unitTypes, map, tileInfo, terrFx, transFx, u.hexId, &TerrFxRow::morale);
-    const int terrainMorale = terrainSum.resolved ? terrainSum.total : 0;
-    const int expected = std::clamp(weightedAvg - attritionTerm + terrainMorale, 1, 99);
+    // Stage 8 W2 quality review, ledger item 3: shared re-derivation helper
+    // (combat_test_util.h) -- no leader resolves here (leaderBlend defaults
+    // to 1.0) and this test's own weapon table carries no "Morale effect"
+    // column (weaponTerm defaults to 0), matching this site's prior inline
+    // computation exactly.
+    const int expected = rules_test::expectedRefreshedMorale(u, unitTypes, map, tileInfo, terrFx, transFx);
     CHECK(st.units[0].stat9 == expected);
     CHECK(st.units[0].stat9 >= 1);
 }
