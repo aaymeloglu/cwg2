@@ -217,11 +217,10 @@ Run → FAIL (stat9 never changes on being attacked today; only orders.cpp:280 w
    ad hoc resolution omits the CWG2DATA path segment; root-caused as
    env-layout mismatch, pre-existing (reproduced at base 3c7648b in an
    isolated worktree). Raises this item's priority for the Task 11 audit.
-3. Three copies of refreshUnitMorale's expected-value recompute exist in test
-   code (orders_test.cpp:1039, combat_morale_test.cpp:478/:663) — AT the
-   fold-at-3rd-copy bar; extract a shared `expectedRefreshedMorale(...)`
-   helper (home: combat_test_util.h) on the next touch of any, or on a 4th
-   copy. [T3 quality]
+3. DONE (W2 polish bc63603): `expectedRefreshedMorale(...)` extracted into
+   combat_test_util.h at the 4th/5th copy (trigger fired in wave 2), all
+   four sites converted, assertion count byte-identical. [T3 quality;
+   fired+fixed W2]
 4. DONE (W1-A f815517): leaderHealthStandIn extracted at the 3rd site
    (routCheck), all three call sites converted with per-caller transforms.
    [T3 quality; fired W1-A]
@@ -239,3 +238,15 @@ Run → FAIL (stat9 never changes on being attacked today; only orders.cpp:280 w
    shooter/target binding — two different original functions, two RE
    citations). Not a fold. If a 3rd caller of this shape appears, extract
    a shared helper with a direction flag then. [W1 quality]
+8. `leaderHealthStandIn` is misnamed post-W2-D (reads LeaderState u6/u8,
+   never health; u6/u8 are PORTED real data, not stand-ins) — rename to
+   `leaderInfluenceValue` (pairs with LeaderInfluenceSlot) at next touch
+   of the region; churn spans 24 refs / 9 files incl. 3 RE-doc prose
+   sites. [W2 quality]
+9. `music_player.h:143` test-seam comment cites ai_turn_driver.h without
+   its shell/screens/ path (every other cross-directory cite in the file
+   is full-path) — one-liner at next touch. [W2 quality]
+10. `corpus_battle_test.cpp`'s BULL1 grind comment stacks three
+   generations of re-derived numbers (health-stub → W2-D real leader →
+   W2-E real weapon) — consolidate to the current derivation + one
+   footnote at next touch. [W2 quality]
