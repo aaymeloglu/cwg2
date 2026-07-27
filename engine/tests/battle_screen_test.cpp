@@ -3618,6 +3618,21 @@ TEST_CASE("Stage 8 W1-C [INV]: a resolved attack with --combat-log enabled write
     CHECK(atk[0].find("morale=att:" + signedFieldForTest(result.attackerMoraleChange) +
                       "/def:" + signedFieldForTest(result.defenderMoraleChange)) != std::string::npos);
     CHECK(result.defenderCasualties > 0);  // sanity: this fixture's attack really did resolve
+
+    // Stage 8 W2-C [INV]: the owner's playtest showed `morale=att:0/def:0`
+    // on most lines (morale is a per-attack DELTA, often zero) with no
+    // visibility into the underlying stat9 trajectory -- the ATK line now
+    // also carries each side's POST-attack stat9 (combat_log.h's own
+    // combatLogStat9For citation), read straight from the SAME
+    // s.model().state.units this attack just resolved into -- exact value,
+    // not a recorded string, derived the same "same fixture" way this
+    // file's other field assertions above are (this fixture's units.raw
+    // never populates the .UDT stat9 column, so the field's own [1,99]
+    // "normal play" domain -- ai_planner.cpp's own citation -- doesn't hold
+    // here; the exact-match below is the meaningful assertion). Mutation
+    // target: dropping the field entirely fails this `find`.
+    REQUIRE(atk[0].find("|stat9=att:" + std::to_string(s.model().state.units[0].stat9) +
+                       "/def:" + std::to_string(s.model().state.units[1].stat9)) != std::string::npos);
 }
 
 TEST_CASE("Stage 8 W1-C [INV]: an executed move order writes exactly one MOV line naming the "

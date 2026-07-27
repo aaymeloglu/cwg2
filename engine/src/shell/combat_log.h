@@ -20,6 +20,15 @@ namespace cwg2 {
 // lookup miss.
 std::string combatLogUnitLabel(const BattleModel& model, int stateIdx);
 
+// Same "never crash on a lookup miss" posture as combatLogUnitLabel above,
+// applied to the CURRENT (post-attack, at log time) stat9 of a
+// BattleState::units index -- 0 when out of range. stat9 is formula.h's own
+// "health" cluster field, [1,99] under normal play (ai_planner.cpp's own
+// citation); logAttack (Stage 8 W2-C) reads it AFTER resolveAttack has
+// already applied the attack's casualties/morale, so this is the
+// post-attack trajectory the owner asked for, not the pre-attack snapshot.
+int combatLogStat9For(const BattleModel& model, int stateIdx);
+
 // One side's turn-end summary, scanned straight from BattleState::units
 // (buildBattleState's already-placed-only subset -- pendingReinforcements
 // are deliberately excluded, matching every other on-board-only scan in this
@@ -69,8 +78,14 @@ public:
     // per side whose AttackResult::{attacker,defender}OutcomeKind != kNone --
     // the shared rout/retreat/destroy outcome domain, presentation.h's own
     // CombatOutcomeKind). No-op (not even a partial write) when !isOpen().
+    // `attackerStat9`/`defenderStat9` (Stage 8 W2-C): the POST-attack stat9
+    // of each side (combatLogStat9For above, read by the caller AFTER
+    // resolveAttack) -- the owner's playtest showed `morale=att:0/def:0` on
+    // most lines (morale is a per-attack DELTA, often zero) with no way to
+    // see the underlying stat9 trajectory across a battle; this surfaces
+    // the absolute value alongside it.
     void logAttack(int turn, int half, const std::string& attackerLabel, const std::string& defenderLabel,
-                   const AttackResult& result);
+                   const AttackResult& result, int attackerStat9, int defenderStat9);
     // One MOV line for a SUCCESSFUL move order (BattleScreenInput::
     // issueMoveOrder only calls this on `result.ok` -- an executed order, not
     // every attempt). `outcomeCodeBefore`/`outcomeCodeAfter` surface

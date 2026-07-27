@@ -11,6 +11,11 @@ std::string combatLogUnitLabel(const BattleModel& model, int stateIdx) {
     return model.set.roster.units[size_t(bu.rosterIndex)].name;
 }
 
+int combatLogStat9For(const BattleModel& model, int stateIdx) {
+    if (stateIdx < 0 || size_t(stateIdx) >= model.state.units.size()) return 0;
+    return model.state.units[size_t(stateIdx)].stat9;
+}
+
 CombatLogSideSummary combatLogSideSummaryFor(const BattleModel& model, int side) {
     CombatLogSideSummary s;
     for (const BattleUnit& bu : model.state.units) {
@@ -68,7 +73,8 @@ void CombatLog::writeLine(const std::string& line) {
 }
 
 void CombatLog::logAttack(int turn, int half, const std::string& attackerLabel,
-                          const std::string& defenderLabel, const AttackResult& result) {
+                          const std::string& defenderLabel, const AttackResult& result,
+                          int attackerStat9, int defenderStat9) {
     if (!out_.is_open()) return;
     const std::string stamp = turnHalfStamp(turn, half);
     writeLine("ATK|" + stamp + "|att=" + std::to_string(result.attackerIdx) + "(" + attackerLabel +
@@ -84,7 +90,9 @@ void CombatLog::logAttack(int turn, int half, const std::string& attackerLabel,
               "|leaders=att:" + (result.attackerLeaderReplaced ? "1" : "0") +
               "/def:" + (result.defenderLeaderReplaced ? "1" : "0") +
               "|out=att:" + outcomeKindStr(result.attackerOutcomeKind) +
-              "/def:" + outcomeKindStr(result.defenderOutcomeKind));
+              "/def:" + outcomeKindStr(result.defenderOutcomeKind) +
+              "|stat9=att:" + std::to_string(attackerStat9) +
+              "/def:" + std::to_string(defenderStat9));
 
     if (result.attackerOutcomeKind != CombatOutcomeKind::kNone) {
         writeLine("BRK|" + stamp + "|side=att|unit=" + std::to_string(result.attackerIdx) + "(" +

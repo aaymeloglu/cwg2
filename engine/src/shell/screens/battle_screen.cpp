@@ -752,9 +752,15 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // and the resumed stack-choice-modal path below) funnels through, per
     // this screen's own module-level citation on why the move funnel differs.
     if (combatLog_) {
+        // Stage 8 W2-C: stat9 read HERE, after resolveAttack has already
+        // applied this attack's casualties/morale -- the POST-attack value
+        // (combat_log.h's own combatLogStat9For citation), not a pre-attack
+        // snapshot.
         combatLog_->logAttack(model_.state.turn, model_.state.currentSide,
                               combatLogUnitLabel(model_, result.attackerIdx),
-                              combatLogUnitLabel(model_, result.defenderIdx), result);
+                              combatLogUnitLabel(model_, result.defenderIdx), result,
+                              combatLogStat9For(model_, result.attackerIdx),
+                              combatLogStat9For(model_, result.defenderIdx));
     }
 
     // Stage 7 Task 9: combat SMK clips play HERE -- sound already fired in
