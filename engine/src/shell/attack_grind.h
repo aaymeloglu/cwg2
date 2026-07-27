@@ -53,14 +53,23 @@ struct GrindRunResult {
 // Stops early (one line short of `attacks`) the instant EITHER side's
 // outcome (AttackResult::attackerOutcomeKind/defenderOutcomeKind) resolves
 // to non-kNone, or either unit is already dead before an attack would run --
-// the summary line names which side broke and, where distinguishable from
-// the result, whether routCheck's own ratio gate or retreatCheck's own
-// attackNumber/well-supported-ratio threshold decided it (a post-hoc
-// inference off the SAME calcAttackNumberThresholds reading the trajectory
-// column already prints -- calcAttackNumber has no hexId/order dependency,
-// so recomputing it immediately after resolveAttack returns reproduces the
-// EXACT value retreatCheck's own internal call used, whether or not the
-// unit's own outcome just moved it).
+// the summary line names which side broke. For a kRout/kRetreat outcome (a
+// REAL routCheck-then-retreatCheck morale check ran, combat.cpp's own
+// citation), it also names, where distinguishable from the result, whether
+// routCheck's own ratio gate or retreatCheck's own attackNumber/well-
+// supported-ratio threshold decided it (a post-hoc inference off the SAME
+// calcAttackNumberThresholds reading the trajectory column already prints --
+// calcAttackNumber has no hexId/order dependency, so recomputing it
+// immediately after resolveAttack returns reproduces the EXACT value
+// retreatCheck's own internal call used, whether or not the unit's own
+// outcome just moved it). Fix round (spec review): a kSurrenderDestroy
+// outcome does NOT get this attribution -- resolveAttack's own men<=0
+// short-circuit (both sides) sets that outcome DIRECTLY off a dead unit
+// without ever calling resolveMoraleOutcome, so blaming a morale-check
+// mechanism on it would be a fabricated claim (attack_grind.cpp's own
+// citation caught this reasoning a post-hoc attackNumber on an already-dead
+// unit); it prints an honest "destroyed by casualties -- no morale check
+// ran" label instead.
 //
 // Deterministic: `seed` feeds a fresh StdRng, echoed in the header line.
 // `unitTypes`/`weapons`/`terrFx`/`transFx`/`tileInfo` are the SAME loaded

@@ -197,6 +197,49 @@ TEST_CASE("[INV] --grind-unit stops early and prints a summary the moment the de
     CHECK(result.lines.back().find("mechanism=") != std::string::npos);
 }
 
+TEST_CASE("[INV] --grind-unit fix round: a defender wiped to 0 by plain CASUALTIES (no morale check "
+          "ever ran) prints an honest 'no morale check ran' label, NOT a fabricated routCheck/"
+          "retreatCheck attribution") {
+    Fixture fx;
+    // A 1-man defender with HEALTHY stats (99s) -- if a real morale check
+    // somehow ran on it, healthy stats would almost certainly clear
+    // retreatConstant and stand it fast (combat_harness_test.cpp's own
+    // kHealthy* precedent). Against a massively larger attacker (5000 men,
+    // also healthy), applyCasualtySeverity's own severity formula clamps to
+    // its 0.5 cap (combat.cpp's own citation: overwhelming strengthAttacker/
+    // strengthDefender ratio saturates `scale` at 3.0, firepower saturates
+    // near its own 0x26ac clamp) -- round-half-away(1 man * 0.5 severity) ==
+    // 1, wiping the defender's own single man to 0 in ONE hit, DIRECTLY via
+    // resolveAttack's own men<=0 short-circuit (combat.cpp:~1975-1978) --
+    // this never reaches resolveMoraleOutcome, so routCheck/retreatCheck
+    // never run at all. Reproduces the bug spec review caught: the prior
+    // version blamed "via routCheck" on this exact case.
+    BattleModel model = buildGrindModel(fx, {
+                                                 {/*id=*/9, /*side=*/0, /*hex=*/0, /*men=*/5000},
+                                                 {/*id=*/38, /*side=*/1, /*hex=*/1, /*men=*/1},
+                                             });
+
+    const GrindRunResult result =
+        runAttackGrind(std::move(model), fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo,
+                       /*defenderRosterId=*/38, /*attackerRosterId=*/9, /*attacks=*/5, /*seed=*/1);
+    REQUIRE(result.ok);
+
+    const std::vector<std::string> grind = grindLinesOf(result);
+    REQUIRE(grind.size() == 1);  // wiped on the first attack
+    const std::string seg = defSegment(grind[0]);
+    CHECK(intAfter(seg, "men=") == 0);
+    CHECK(seg.find("outcome=destroy") != std::string::npos);
+
+    const std::string& summary = result.lines.back();
+    REQUIRE(summary.rfind("GRIND-SUMMARY|", 0) == 0);
+    CHECK(summary.find("destroyed by casualties -- no morale check ran") != std::string::npos);
+    // MUTATION target: removing the kSurrenderDestroy gate (fix round) would
+    // instead run the routCheck/retreatCheck attribution's attackNumber
+    // compare against a unit at men=0 and print one of these two strings.
+    CHECK(summary.find("via routCheck") == std::string::npos);
+    CHECK(summary.find("retreatCheck-or-routCheck") == std::string::npos);
+}
+
 TEST_CASE("[INV] --grind-unit with an unknown defender roster id errors cleanly, naming real ids") {
     Fixture fx;
     BattleModel model = buildGrindModel(fx, {

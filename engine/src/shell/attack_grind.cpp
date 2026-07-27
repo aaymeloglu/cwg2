@@ -208,29 +208,57 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
         const bool defenderBroke = result.defenderOutcomeKind != CombatOutcomeKind::kNone;
         const bool attackerBroke = result.attackerOutcomeKind != CombatOutcomeKind::kNone;
         if (defenderBroke || attackerBroke) {
-            // Which mechanism decided it, where distinguishable: routCheck
-            // ONLY ever returns kRout (never kRetreat, combat.h's own
-            // MoraleOutcome citation), and retreatCheck's own kRout/kRetreat
-            // path is UNREACHABLE once attackNumber has already cleared its
-            // own retreatConstant (retreatCheck returns kStandFast
-            // immediately in that band, combat.cpp's own citation) -- so an
-            // outcome alongside attackNumber>=retreatConstant can only have
-            // come from routCheck. Below that band, retreatCheck's own
-            // attackNumber/well-supported-ratio gate is at least equally
-            // plausible as routCheck's own breakpoint/ratio gates -- this
-            // reads honestly as "ambiguous" rather than guessing.
             const bool brokeSideIsDefender = defenderBroke;
-            const AttackNumberThresholds brokeTh = brokeSideIsDefender
-                ? th
-                : calcAttackNumberThresholds(model.state, *attackerIdx, *defenderIdx, unitTypes, weapons, terrFx);
-            const std::string via = brokeTh.attackNumber >= brokeTh.retreatConstant
-                                        ? "routCheck (attackNumber already cleared retreatCheck's own retreat "
-                                          "threshold -- retreatCheck itself would have stood the unit fast)"
-                                        : "retreatCheck-or-routCheck (attackNumber below the retreat threshold -- "
-                                          "not distinguishable from the result alone)";
-            mechanism = (brokeSideIsDefender ? "defender " : "attacker ") +
-                        std::string(outcomeKindStr(brokeSideIsDefender ? result.defenderOutcomeKind
-                                                                       : result.attackerOutcomeKind)) +
+            const CombatOutcomeKind brokeKind =
+                brokeSideIsDefender ? result.defenderOutcomeKind : result.attackerOutcomeKind;
+
+            std::string via;
+            if (brokeKind == CombatOutcomeKind::kSurrenderDestroy) {
+                // Fix round (team-lead spec review): resolveAttack's own
+                // men<=0 short-circuit -- BOTH sides, defender loop
+                // combat.cpp:~1975-1978, attacker side combat.cpp:~2095-2096
+                // -- sets kSurrenderDestroy DIRECTLY off a dead unit WITHOUT
+                // ever calling resolveMoraleOutcome; routCheck/retreatCheck
+                // never ran. The prior version blamed a morale-check
+                // mechanism on EVERY non-kNone outcome including this one --
+                // a real BULL1 grind proved a 1-man defender wiped by plain
+                // casualties printed a false "via routCheck" claim, reasoned
+                // from a post-hoc attackNumber computed on an ALREADY-DEAD
+                // unit. Honest instead of guessed: it's ALSO possible (not
+                // distinguished here) for kSurrenderDestroy to arise from a
+                // REAL routCheck/retreatCheck outcome that then found no
+                // legal retreat hex (resolveRetreatOrDestroy's own "trapped"
+                // branch) -- AttackResult carries no field that would let
+                // this harness tell the two apart, a documented, bounded
+                // simplification, not a fabrication.
+                via = "destroyed by casualties -- no morale check ran";
+            } else {
+                // kRout/kRetreat only ever come from resolveMoraleOutcome's
+                // own routCheck-then-retreatCheck pipeline (combat.cpp's own
+                // citation) -- a real morale check DID run here, so the
+                // routCheck-vs-retreatCheck attribution below is meaningful.
+                // routCheck ONLY ever returns kRout (never kRetreat, combat.h's
+                // own MoraleOutcome citation), and retreatCheck's own kRout/
+                // kRetreat path is UNREACHABLE once attackNumber has already
+                // cleared its own retreatConstant (retreatCheck returns
+                // kStandFast immediately in that band, combat.cpp's own
+                // citation) -- so an outcome alongside
+                // attackNumber>=retreatConstant can only have come from
+                // routCheck. Below that band, retreatCheck's own attackNumber/
+                // well-supported-ratio gate is at least equally plausible as
+                // routCheck's own breakpoint/ratio gates -- this reads
+                // honestly as "ambiguous" rather than guessing.
+                const AttackNumberThresholds brokeTh =
+                    brokeSideIsDefender ? th
+                                       : calcAttackNumberThresholds(model.state, *attackerIdx, *defenderIdx,
+                                                                    unitTypes, weapons, terrFx);
+                via = brokeTh.attackNumber >= brokeTh.retreatConstant
+                          ? "routCheck (attackNumber already cleared retreatCheck's own retreat "
+                            "threshold -- retreatCheck itself would have stood the unit fast)"
+                          : "retreatCheck-or-routCheck (attackNumber below the retreat threshold -- "
+                            "not distinguishable from the result alone)";
+            }
+            mechanism = (brokeSideIsDefender ? "defender " : "attacker ") + std::string(outcomeKindStr(brokeKind)) +
                         " via " + via;
             stopReason = "defender=" + std::string(outcomeKindStr(result.defenderOutcomeKind)) +
                         " attacker=" + std::string(outcomeKindStr(result.attackerOutcomeKind));
