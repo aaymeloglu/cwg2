@@ -302,3 +302,61 @@ TEST_CASE("[corpus] --grind-unit grinds a real BULL1 unit for 5 attacks -- stat9
     // anyone printed the trajectory (team-lead's own citation).
     CHECK(stat9Seen.size() > 1);
 }
+
+TEST_CASE("[corpus] Stage 8 W3 ACCEPTANCE: HARDEE1's Hall's Bde (2021) breaks in a HANDFUL of "
+          "attacks, not the pre-W3 ~29 -- the per-attack org/health decrement package's own "
+          "headline fidelity fix, re/notes/combat.md's Stage 8 W3 section",
+          "[corpus]") {
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+
+    // HARDEE1 (the owner's own oracle-dyntrace scenario, re/extracted/
+    // dyntrace-oracle-w3/): unit 2021 "Hall's Bde" (999 men, defender, hex
+    // 6959) is the SAME unit the 5-real-attack oracle capture broke on its
+    // 5th attack. Before this Stage 8 W3 package (the per-attack stat7/8
+    // decrement was dead code -- combat.md's own "GAP CLOSED" framing), a
+    // direct re-run of this EXACT grind against the pre-W3 tip (commit
+    // e2e0016, verified by hand this pass, not asserted here to keep this
+    // test independent of git history) broke Hall's Bde on attack 29, not
+    // 5 -- a ~6x-too-durable defender, the whole reason this package
+    // exists. `--grind-attacks 60` (well past either break point) with the
+    // SAME seed=1 the CLI defaults to.
+    ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "HARDEE1.NSC");
+    BattleModel model(std::move(set));
+    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
+    const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
+    const TerrFxTable terrFx = loadTerrFx(paths.spreadDir() / "TERRFX.TXT");
+    const TransFxTable transFx = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
+    const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
+
+    const GrindRunResult result =
+        runAttackGrind(std::move(model), unitTypes, weapons, terrFx, transFx, tileInfo, /*defenderRosterId=*/2021,
+                       /*attackerRosterId=*/std::nullopt, /*attacks=*/60, /*seed=*/1);
+    REQUIRE(result.ok);
+
+    const std::vector<std::string> grind = grindLinesOf(result);
+    // Bounded band, not the exact recorded round (combat.md's own
+    // component-2 numeric-closure open item means the precise break attack
+    // can legitimately shift a little as the port's own severity-ratio
+    // feed evolves) -- the oracle's own target is "~attack 5"; this asserts
+    // the break lands well within a single-digit handful of attacks, and
+    // FAR short of the pre-W3 ~29, without pinning an exact round.
+    CHECK(grind.size() >= 3);   // did not break instantly (component magnitudes are real, not a hard kill)
+    CHECK(grind.size() <= 10);  // broke in a handful of attacks, matching the oracle's own trajectory shape
+    REQUIRE(result.lines.back().rfind("GRIND-SUMMARY|", 0) == 0);
+    CHECK(result.lines.back().find("stopped=defender=") != std::string::npos);  // the DEFENDER broke, not the attacker
+
+    // stat7/stat8 (org/health) actually moved across the run -- THE
+    // decrement package's own direct evidence, distinct from stat9's
+    // already-covered anti-flatline check (stat9 is a derived recompute;
+    // stat7/8 are what this package writes directly).
+    std::set<int> stat7Seen, stat8Seen;
+    for (const std::string& line : grind) {
+        const std::string def = defSegment(line);
+        stat7Seen.insert(intAfter(def, "stat7="));
+        stat8Seen.insert(intAfter(def, "stat8="));
+    }
+    CHECK(stat7Seen.size() > 1);
+    CHECK(stat8Seen.size() > 1);
+}

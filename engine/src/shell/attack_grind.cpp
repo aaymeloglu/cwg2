@@ -191,13 +191,21 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
         const AttackNumberThresholds th = calcAttackNumberThresholds(
             model.state, *defenderIdx, *attackerIdx, unitTypes, weapons, terrFx, transFx, tileInfo, model.set.map);
 
+        // Stage 8 W3: stat7/stat8 (org/health) added alongside the
+        // pre-existing stat9 anti-flatline column -- the per-attack
+        // decrement package's own direct evidence column, needed by
+        // attack_grind_test.cpp's own HARDEE1 acceptance test to confirm
+        // the two stats actually erode across repeated attacks (not just
+        // stat9's own derived recompute).
         out.lines.push_back(
             "GRIND|i=" + std::to_string(i) +
             "|def=" + rosterIdLabel(model, *defenderIdx) + " men=" + std::to_string(defUnit.men) + "/" +
-            std::to_string(defUnit.origMen) + " stat9=" + std::to_string(defUnit.stat9) +
+            std::to_string(defUnit.origMen) + " stat7=" + std::to_string(defUnit.stat7) +
+            " stat8=" + std::to_string(defUnit.stat8) + " stat9=" + std::to_string(defUnit.stat9) +
             " outcome=" + outcomeKindStr(result.defenderOutcomeKind) +
             "|att=" + rosterIdLabel(model, *attackerIdx) + " men=" + std::to_string(atkUnit.men) + "/" +
-            std::to_string(atkUnit.origMen) + " stat9=" + std::to_string(atkUnit.stat9) +
+            std::to_string(atkUnit.origMen) + " stat7=" + std::to_string(atkUnit.stat7) +
+            " stat8=" + std::to_string(atkUnit.stat8) + " stat9=" + std::to_string(atkUnit.stat9) +
             " outcome=" + outcomeKindStr(result.attackerOutcomeKind) +
             "|cas=att:" + std::to_string(result.attackerCasualties) +
             "/def:" + std::to_string(result.defenderCasualties) + "|attackNumber=" + fmt2(th.attackNumber) +

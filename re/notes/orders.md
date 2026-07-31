@@ -1157,6 +1157,25 @@ O/H-Defend, the per-attack decrement components) are NEW this Stage 8 W3
 pass and still need adding to `TerrFxRow` — see `combat.md`'s Stage 8 W3
 section for their exact column identities and the build task's own note.
 
+**BUILD TASK LANDED (Stage 8 W3, 2026-07-31 — port-status update).** Both
+sweeps are ported: `rules::sweepIdleUnitsForAutoRest` and
+`rules::sweepRoutedUnitsForRally` (`engine/src/rules/orders.h`/`orders.cpp`),
+wired into `BattleScreen::devApplyBulkResupply` (idle sweep, ending side,
+shared by the human bulk-modal-confirm path and `AiTurnDriver`) and
+`BattleScreen::finishEndTurn` (routed sweep, incoming side, right after
+`TurnController::endHalf`'s own flip) — standalone functions called around
+`TurnController::endHalf` rather than folded into its own signature, so
+none of that function's 8+ pre-existing call sites needed touching. The
+automatic rally roll is `rules::attemptRally` (`combat.h`/`combat.cpp`);
+GH #20 is now PARTIALLY landed (comment posted on the issue) — the
+automatic single-roll path works, the player-driven 5-attempt manual Rally
+UI action/command pair and the rout move-block both remain unported. One
+disclosed approximation: `attemptRally`'s own `calcAttackNumber` call has
+no live opponent to supply at half-start (the original's own call-site
+arguments were dropped by the decompiler here) — this port passes the
+unit's own index as the opponent, degrading the terrain term to the unit's
+own hex rather than inventing an unverified reference.
+
 ## 6. Stat-block writer (unit panel numeric layout)
 
 Matches gameplay.md §6's captured layout ("Org 99 Qual 81 Exp 64 / Hlth 99

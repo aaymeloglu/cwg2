@@ -5095,3 +5095,49 @@ build task. `engine/src/gamedata/roster.h`'s `LeaderRecord::u7` comment
 needs a one-line update noting `combat_DrlRollStatDamage` as a second live
 reader (build task's touch, not this investigation's — notes-only this
 pass).
+
+**BUILD TASK LANDED (Stage 8 W3, 2026-07-31 — port-status update).** All of
+the above is now ported (`engine/src/rules/combat.h`/`combat.cpp`,
+`gamedata/terrfx.h`/`terrfx.cpp`), with two corrections the build task's own
+first-code-contact against the raw decompiles caught, superseding this
+section's own prior text:
+
+1. **The firing-count table's "2 hot-lead-pair calls" reading is WRONG for
+   `0048dee0`/`0048e740`'s ordinary exchange** — a direct grep of all four
+   wrapper decompiles for the hot-lead pair's own attacker-indexed call
+   (`g_ComboAttackerUnit` as the unitIdx argument) found it ZERO times in
+   either file outside `0048e740`'s own separately-gated counter-battery
+   duel block (already correctly scoped to GH #11, unaffected). Only
+   `0048aba0`/`0048c510` (melee/rear) fire BOTH roles' hot-lead pair every
+   exchange; `0048dee0`/`0048e740`'s own ordinary exchange fires the
+   DEFENDER-role pair only. The terrain component (component 1) is
+   unaffected — both roles fire unconditionally in every wrapper as this
+   section already said.
+2. **The "VariantRng precedent... isolated CRT stream" plan above was NOT
+   followed** — `combat_DrlRollStatDamage` is the SAME original function
+   `orders.cpp`'s pre-existing `applyRestDigInStatBuff` already calls
+   through the port's single `rules::Rng` seam (the one already threaded
+   through `resolveAttack` for firepower/casualty/leader rolls); giving the
+   new decrement callers a SEPARATE stream would fork one original function
+   into two inconsistent port-side representations, and (unlike
+   `VariantRng`'s own cosmetic-only carve-out) this roll is genuinely
+   gameplay-affecting, so it belongs on the replay-critical stream, not a
+   cosmetic-isolated one. Reuses the existing seam instead; `rng.md`'s own
+   "one deliberate generator deviation" project-wide simplification already
+   covers not bit-replicating the original's per-call CRT reseed.
+
+Melee's conditional second exchange (the `local_14` gate) is ported as: both
+roles' terrain re-fires unconditionally when the gate opens (matching the
+bytes exactly); both roles' hot-lead re-fires REUSING each role's own
+already-computed forward/return-fire severity rather than running a second,
+unmodeled firepower/casualty round (this port's resolveAttack has never had
+a "run the whole exchange twice" concept — building one was judged out of
+scope for the decrement package specifically; a disclosed, bounded
+approximation, not a fabrication).
+
+**Acceptance result — the headline**: `--grind-unit 2021 --grind-attacks 60`
+against HARDEE1 (Hall's Bde, the SAME unit this section's own oracle
+capture used), seed=1: pre-W3 tip (`e2e0016`) breaks the defender at attack
+29; post-W3 (this build task) breaks it at attack 5 — matching the oracle's
+own "~5" target exactly. See `engine/tests/attack_grind_test.cpp`'s own
+`[corpus]` acceptance test (a bounded band, not this exact recorded round).
