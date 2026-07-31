@@ -5126,18 +5126,58 @@ section's own prior text:
    "one deliberate generator deviation" project-wide simplification already
    covers not bit-replicating the original's per-call CRT reseed.
 
-Melee's conditional second exchange (the `local_14` gate) is ported as: both
-roles' terrain re-fires unconditionally when the gate opens (matching the
-bytes exactly); both roles' hot-lead re-fires REUSING each role's own
-already-computed forward/return-fire severity rather than running a second,
-unmodeled firepower/casualty round (this port's resolveAttack has never had
-a "run the whole exchange twice" concept — building one was judged out of
-scope for the decrement package specifically; a disclosed, bounded
-approximation, not a fabrication).
+3. **FIX ROUND, mandatory reconciliation (2026-07-31, team-lead-flagged
+   polarity contradiction between this build task's own first reading and a
+   notes reviewer's independent read of the SAME bytes) — "melee's
+   CONDITIONAL second exchange" is corrected to "melee/rear-attack's second
+   exchange fires UNCONDITIONALLY, for this port specifically."** A
+   line-by-line re-read of BOTH gate sites settles it:
+   - `0048aba0` (melee): `if ((DAT_00519e48 != 0) || (local_14 == 0 &&
+     g_HthcfMode == 0)) goto <force local_14 = 2>`, reached only inside the
+     `DAT_00519e48 == 0` (defender standing) branch. This build task's OWN
+     first draft of this section read the skip condition as "outcome==0 AND
+     occupied AND `g_HthcfMode==0`" — backwards on the LAST conjunct only:
+     the bytes show the goto (which FORCES the exchange to fire) triggers
+     specifically when `g_HthcfMode == 0`, not when it's nonzero. Skip is
+     reachable only in the single remaining case: defender stands fast, hex
+     still occupied, AND `g_HthcfMode != 0`.
+   - `0048c510` (rear-attack): `if ((DAT_00519e48 != 0) || (local_10 == 0))
+     goto <force local_10 = 2>` — NO `g_HthcfMode` conjunct at all (matching
+     the reviewer's own independent nit that this wrapper's second gate point
+     omits it). `local_10 == 0` is true whenever hex-capture hasn't already
+     set it to 1, making this OR unconditionally true whenever local_10
+     hasn't already gone nonzero — i.e. the rear-attack wrapper's second
+     exchange ALWAYS fires, no real gate at all.
+   - `g_HthcfMode` traces to `DAT_004f4924`
+     (`combat_DrlSetupCombatVariables`'s `g_HthcfMode = DAT_004f4924`
+     assignment; `0048aba0`'s own `g_HthcfMode = (param_4==3)` reading of the
+     SAME flag via `input_ApplyAttackCommand`'s dispatch, `param_1[2]`
+     sourced from whichever of `input_HandleAttackClick`'s 4
+     `input_BuildAttackCommand` call sites fired) — a PLAYER-TOGGLED
+     per-unit action-panel UI state (`input_HandleUnitActionClick`
+     00417d20:35-41, gated on a UNITTYPE capability column, plays its own
+     confirm SFX when engaged) that `input_ResetSelectionUiState` (0042af20)
+     zeroes on every fresh unit selection. An ORDINARY, un-toggled attack
+     therefore has `g_HthcfMode == 0` at attack time — sufficient BY ITSELF
+     to force `0048aba0`'s own second exchange via its OR-clause, regardless
+     of the defender's outcome. This port models no UI/BattleUnit field for
+     this toggle at all (a genuine, disclosed gap) — treating it as
+     always-false (the honest "no special mode engaged" default every
+     ordinary attack this port resolves actually has) collapses BOTH
+     wrappers' gates to "always fires." This reconciles the oracle exactly:
+     Hall's Bde stood fast (outcome kNone) on an ordinary, un-toggled attack
+     sequence, and the 2-exchange branch fired anyway — the outcome was
+     never the real gate; the (unmodeled, honestly-defaulted-false) toggle
+     was. Ported as `secondExchangeFires = (dispatch==kMelee ||
+     dispatch==kRearAttack)`, unconditional — see `engine/tests/
+     attrition_test.cpp`'s own updated tests for the byte-derived assertion
+     and the kShortNoReturn/kRangedMutual asymmetry's own mutation tooth.
 
 **Acceptance result — the headline**: `--grind-unit 2021 --grind-attacks 60`
 against HARDEE1 (Hall's Bde, the SAME unit this section's own oracle
 capture used), seed=1: pre-W3 tip (`e2e0016`) breaks the defender at attack
-29; post-W3 (this build task) breaks it at attack 5 — matching the oracle's
-own "~5" target exactly. See `engine/tests/attack_grind_test.cpp`'s own
-`[corpus]` acceptance test (a bounded band, not this exact recorded round).
+29; post-W3 (this build task, after the fix round above) breaks it at
+attack 3 — comfortably inside the oracle's own "~5" target and the bounded
+band `engine/tests/attack_grind_test.cpp`'s own `[corpus]` acceptance test
+asserts (a bounded band, not this exact recorded round, precisely because
+this fix round moved the exact number once already).

@@ -2165,23 +2165,64 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         }
     }
 
-    // Stage 8 W3 -- melee/rear-attack's own CONDITIONAL second exchange
-    // (`local_14` in 0048aba0/0048c510's own decompiles, re/notes/combat.md's
-    // Stage 8 W3 firing-count table, spec-review-corrected): the whole
-    // second exchange is skipped ONLY when the primary defender's own
-    // outcome is still kNone (stood fast, hex still occupied) AND
-    // `g_HthcfMode==0`. `g_HthcfMode` is set from a caller-supplied
-    // do_the_combat wrapper-mode argument BEFORE combat even starts (not
-    // computed from this attack's own outcome) and has no port-side data
-    // source this pass identified -- treated as always-false (an honest
-    // unmodeled gate, never invented), so this port's own gate reduces to
-    // "the primary defender's outcome resolved to anything other than
-    // kNone." Melee/rear-attack dispatch only (0048dee0/0048e740 have no
-    // such second-exchange concept at all, confirmed absent by direct
-    // decompile read).
+    // Stage 8 W3 -- melee/rear-attack's own second exchange (`local_14` in
+    // 0048aba0, `local_10` in 0048c510). FIX ROUND (mandatory reconciliation,
+    // team-lead-flagged polarity contradiction between this build task's own
+    // first reading and a notes reviewer's independent read of the SAME
+    // bytes): a direct line-by-line re-read of BOTH gate sites (0048aba0:
+    // 317-340, 0048c510:679-700) shows the earlier "fires only when the
+    // defender's outcome is nonzero" reading was BACKWARDS on the
+    // `g_HthcfMode` conjunct specifically (the outcome conjunct itself was
+    // read correctly, just folded into the wrong overall polarity). The real
+    // gate, raw-disasm-verified this pass:
+    //
+    //   0048aba0 (melee): `if ((DAT_00519e48 != 0) || (local_14 == 0 &&
+    //   g_HthcfMode == 0)) goto <force local_14 = 2>` -- reached only inside
+    //   the `DAT_00519e48 == 0` (defender still standing) branch, with
+    //   `local_14` already 0 unless a hex-capture sub-branch just set it to 1
+    //   (in which case the `local_14 == 0` conjunct is false and the whole
+    //   OR can only still fire via `DAT_00519e48 != 0`, which is false here
+    //   by construction -- local_14 stays 1, itself nonzero, exchange 2
+    //   STILL fires). So exchange 2 (the `if (local_14 != 0)` gate this
+    //   whole block feeds) is SKIPPED only in the single remaining case:
+    //   defender stood fast, hex still occupied (no capture), AND
+    //   `g_HthcfMode != 0` -- the OPPOSITE polarity on that last conjunct
+    //   from this section's own prior text (which said "AND g_HthcfMode==0"
+    //   for the skip condition).
+    //
+    //   0048c510 (rear-attack): `if ((DAT_00519e48 != 0) || (local_10 == 0))
+    //   goto <force local_10 = 2>` -- NO `g_HthcfMode` conjunct at all
+    //   (confirmed absent by direct read, matching the reviewer's own nit
+    //   that this wrapper's second gate point omits it) -- `local_10 == 0`
+    //   is true exactly whenever hex-capture didn't already set it to 1, so
+    //   this OR is UNCONDITIONALLY true whenever local_10 hasn't already
+    //   become nonzero: local_10 can never remain 0, exchange 2 for the
+    //   rear-attack wrapper ALWAYS fires, no real gate at all.
+    //
+    //   `g_HthcfMode` itself (`combat_DrlSetupCombatVariables`'s own
+    //   `g_HthcfMode = DAT_004f4924` assignment, and 0048aba0's own
+    //   `param_4==3` reading of the SAME flag threaded through
+    //   `input_ApplyAttackCommand`'s dispatch): traced to `DAT_004f4924`, a
+    //   PLAYER-TOGGLED per-unit UI state (`input_HandleUnitActionClick`
+    //   00417d20:35-41, an action-panel button distinct from the ordinary
+    //   Attack click, gated on a UNITTYPE capability column -- plays its own
+    //   confirm SFX when engaged) that `input_ResetSelectionUiState`
+    //   (0042af20) zeroes on every fresh unit selection. An ORDINARY attack
+    //   (no special toggle engaged) therefore has `g_HthcfMode == 0` at
+    //   attack time -- which the melee gate's own OR-clause
+    //   (`g_HthcfMode == 0`) makes SUFFICIENT to force exchange 2 on ITS OWN,
+    //   regardless of the defender's outcome. This port has no UI/BattleUnit
+    //   field for this toggle at all (a genuine, disclosed gap, not
+    //   invented) -- treating it as always-false (the honest "no special
+    //   mode engaged" default every ordinary attack this port resolves
+    //   actually has) means BOTH wrappers' own gates reduce to "always
+    //   fires" for this port specifically. This reconciles the owner's own
+    //   oracle exactly: Hall's Bde stood fast (outcome kNone) on attacks 1-4
+    //   of an ordinary, un-toggled attack sequence, and all 4 land in the
+    //   2-exchange branch -- the OUTCOME was never the gate at all; the
+    //   (unmodeled, honestly-defaulted-false) toggle was.
     const bool secondExchangeFires =
-        (result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack) &&
-        result.defenderOutcomeKind != CombatOutcomeKind::kNone;
+        result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack;
 
     // Return-fire round: every wrapper EXCEPT the medium-range one
     // (0048dee0, weapon Range==1) per this file's own header citation. Which

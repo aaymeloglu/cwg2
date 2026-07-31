@@ -318,10 +318,17 @@ TEST_CASE("[corpus] Stage 8 W3 ACCEPTANCE: HARDEE1's Hall's Bde (2021) breaks in
     // decrement was dead code -- combat.md's own "GAP CLOSED" framing), a
     // direct re-run of this EXACT grind against the pre-W3 tip (commit
     // e2e0016, verified by hand this pass, not asserted here to keep this
-    // test independent of git history) broke Hall's Bde on attack 29, not
-    // 5 -- a ~6x-too-durable defender, the whole reason this package
-    // exists. `--grind-attacks 60` (well past either break point) with the
-    // SAME seed=1 the CLI defaults to.
+    // test independent of git history) broke Hall's Bde on attack 29 --
+    // a ~6-10x-too-durable defender, the whole reason this package exists.
+    // Post-package this grind breaks it at attack 3-5 depending on the exact
+    // second-exchange gate reading (this file's own fix-round history: the
+    // gate's real byte-derived polarity, combat.cpp's own secondExchangeFires
+    // citation, moved the break from 5 to 3 when corrected from "fires only
+    // when the defender breaks" to "fires unconditionally for this port,
+    // since g_HthcfMode has no toggle to model") -- either lands comfortably
+    // inside the bounded band below, which is the actual assertion.
+    // `--grind-attacks 60` (well past either break point) with the SAME
+    // seed=1 the CLI defaults to.
     ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "HARDEE1.NSC");
     BattleModel model(std::move(set));
     const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");

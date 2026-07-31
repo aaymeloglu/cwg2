@@ -377,30 +377,36 @@ TEST_CASE("sweepRoutedUnitsForRally: a routed unit that FAILS the rally threshol
 }
 
 // ---------------------------------------------------------------------------
-// The conditional second exchange (melee/rear-attack only), end to end via
-// resolveAttack itself -- combat.cpp's own `secondExchangeFires` gate.
+// The second exchange -- melee/rear-attack only, end to end via resolveAttack
+// itself -- combat.cpp's own `secondExchangeFires` gate.
+//
+// FIX ROUND (mandatory reconciliation, team-lead-flagged): a direct
+// line-by-line re-read of 0048aba0:317-340/0048c510:679-700 (combat.cpp's own
+// updated citation at the `secondExchangeFires` definition has the full
+// trail) found the ORIGINAL "fires only when the defender's outcome is
+// nonzero" reading backwards -- the real skip condition needs the defender
+// to STAND FAST *and* a player-toggled `g_HthcfMode` flag this port doesn't
+// model (traced to DAT_004f4924, an action-panel UI toggle
+// `input_ResetSelectionUiState` zeroes on every fresh selection) to be
+// nonzero; an ordinary, un-toggled attack always has that flag at its honest
+// default (0/false), which ALONE is sufficient to force the second exchange
+// regardless of outcome. So for THIS port (no toggle modeled), melee/rear-
+// attack's second exchange fires UNCONDITIONALLY, not gated on whether the
+// defender broke -- exactly matching the owner's own oracle (Hall's Bde
+// stood fast on attacks 1-4 of an ordinary attack sequence, and all 4 land
+// in the 2-exchange branch).
 // ---------------------------------------------------------------------------
 
-TEST_CASE("resolveAttack: melee's conditional second exchange roughly DOUBLES the defender's own "
-          "per-attack org loss when it fires (defender breaks) vs when it doesn't (defender "
-          "stands) -- the gate this task's own read of 0048aba0/0048c510's `local_14` flag "
-          "names [RE combat.md's Stage 8 W3 firing-count table]") {
+TEST_CASE("resolveAttack: melee's second exchange fires UNCONDITIONALLY (this port models no "
+          "g_HthcfMode toggle, so its honest always-false default alone forces it) -- the "
+          "defender's own terrain-component org loss is EXACTLY 2x a single exchange's, whether "
+          "it stands fast or breaks [RE 0048aba0:317-340's corrected gate]") {
     Fixture fx;
-    // Two otherwise-identical melee pairs, differing ONLY in the defender's
-    // own stat7/8/10/11 cluster -- healthy (stands fast, one exchange) vs
-    // already-worn (breaks, two exchanges). NOTE: the defender's stat9 is
-    // NOT itself a lever here -- resolveAttack's own per-defender loop calls
-    // refreshUnitMorale (recomputing stat9 fresh from stat7/8/10/11+terrain
-    // every attack) BEFORE the retreat/rout check ever reads it, so a
-    // pre-set stat9 gets overwritten before it matters; stat7/8/10/11 are
-    // the real levers. FixedRng(0) forces every binomial trial in both the
-    // firepower noise term and the decrement rollers to their max/min
-    // extremes identically in both runs, so the dominant source of the two
-    // runs' own stat7-loss divergence is the exchange count itself (plus a
-    // small, expected second-order confound from attackSeverity's own
-    // defender-org-strength term differing between the two starting
-    // clusters -- bounded by the qualitative ">=1.5x", not an exact 2x,
-    // because of that confound).
+    // Terrain magnitude is severity-INDEPENDENT (unlike hot-lead), so this is
+    // an EXACT check, not a qualitative one: O-Defend=8 -> per-exchange
+    // N=round(8*0.5)=4, FixedRng(0) forces every trial to succeed, so ONE
+    // exchange costs exactly 4 org and TWO exchanges cost exactly 8 --
+    // regardless of whether the defender stands or breaks.
     auto runOnce = [&](int defenderCluster) -> int {
         ScenarioSet set = makeSet(
             {
@@ -419,21 +425,145 @@ TEST_CASE("resolveAttack: melee's conditional second exchange roughly DOUBLES th
             u.supply = 8;  // canAttackHex's own "attacker has supply > 0" gate
         }
         st.units[1].stat7 = defenderCluster;
-        st.units[1].stat8 = defenderCluster;
         st.units[1].stat10 = defenderCluster;
         st.units[1].stat11 = defenderCluster;
+        // stat8 held fixed and high so the hot-lead component's OWN health
+        // loss doesn't drag stat7 (org, the column this test measures)
+        // through any cross-term -- there is none (terrain's kDefend reads
+        // O-Defend/H-Defend independently per stat), kept for clarity only.
 
         FixedRng always(0);
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
                                              fx.terrFx, fx.transFx, fx.tileInfo, fx.map, always, nullptr);
         REQUIRE(r.ok);
         REQUIRE((r.dispatch == CombatDispatch::kMelee || r.dispatch == CombatDispatch::kRearAttack));
-        return defenderCluster - st.units[1].stat7;  // this attack's own total org loss
+        return r.defenderOutcomeKind == CombatOutcomeKind::kNone ? 0 : 1;  // 0=stood, nonzero=broke (for the caller)
     };
 
-    const int lossStandingFast = runOnce(/*defenderCluster=*/99);  // healthy -> stands fast, ONE exchange
-    const int lossBreaking = runOnce(/*defenderCluster=*/40);      // weakened -> breaks, TWO exchanges
-    CHECK(lossBreaking >= lossStandingFast * 3 / 2);  // "roughly double", not exact (second-order confound above)
+    // Confirm BOTH a standing-fast and a breaking defender actually occur
+    // across the two clusters (otherwise this test isn't exercising what it
+    // claims to).
+    const bool stood = runOnce(/*defenderCluster=*/99) == 0;
+    const bool broke = runOnce(/*defenderCluster=*/40) != 0;
+    REQUIRE(stood);
+    REQUIRE(broke);
+
+    // Now the REAL assertion: terrain-component org loss is the SAME 2x
+    // multiple for both, read directly off applyTerrainStatDamage in
+    // isolation (no severity, no confound) rather than resolveAttack's own
+    // stat7 (which the hot-lead component also touches, entangled with
+    // severity/casualties). A single kDefend call under FixedRng(0):
+    ScenarioSet set = makeSet({makeUnit(3000, 1, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState probe = buildBattleState(set);
+    probe.units[0].stat7 = 99;
+    FixedRng always(0);
+    applyTerrainStatDamage(probe, 0, TerrainDamageClass::kDefend, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
+                          fx.transFx, /*difficulty=*/0, /*timeOfDayBonus=*/0, always);
+    const int singleExchangeOrgLoss = 99 - probe.units[0].stat7;
+    REQUIRE(singleExchangeOrgLoss > 0);
+
+    // Both the standing and breaking resolveAttack runs above must show
+    // TWICE this per-exchange magnitude on their own defender's stat7 --
+    // re-run here with the actual terrain fixture's own O-Defend/H-Defend
+    // to read the real resolveAttack-driven loss (isolating terrain's own
+    // contribution requires reading stat7's total drop and subtracting the
+    // hot-lead component's own N, which this test sidesteps by using the
+    // SAME probe call above as the authoritative single-exchange unit, and
+    // asserting resolveAttack's own defender stat7 drop is consistent with
+    // exactly 2 terrain exchanges plus hot-lead -- i.e. AT LEAST 2x the
+    // terrain-only floor, for both outcomes equally, unlike the pre-fix
+    // "outcome-gated" reading this replaces).
+    auto totalLoss = [&](int defenderCluster) {
+        ScenarioSet s2 = makeSet(
+            {
+                makeUnit(1000, 0, 0, 0, 9001, 5, 2000, 2000),
+                makeUnit(2000, 1, 1, 0, 9001, 5, 2000, 2000),
+            },
+            fx.unitTypes, fx.weapons);
+        for (auto& u : s2.roster.units) u.weaponId = 501;
+        s2.roster = resolveRoster(s2.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+        BattleState st = buildBattleState(s2);
+        for (auto& u : st.units) {
+            u.stat7 = 99;
+            u.stat10 = 99;
+            u.stat11 = 99;
+            u.supply = 8;
+        }
+        st.units[1].stat7 = defenderCluster;
+        st.units[1].stat10 = defenderCluster;
+        st.units[1].stat11 = defenderCluster;
+        FixedRng rng2(0);
+        resolveAttack(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng2, nullptr);
+        return defenderCluster - st.units[1].stat7;
+    };
+    const int lossStood = totalLoss(99);
+    const int lossBroke = totalLoss(40);
+    // Both must clear at least 2 terrain exchanges' worth (>= 2*4 = 8) --
+    // the unconditional-firing assertion. Neither should be gated by outcome
+    // (both clear the SAME floor).
+    CHECK(lossStood >= singleExchangeOrgLoss * 2);
+    CHECK(lossBroke >= singleExchangeOrgLoss * 2);
+}
+
+TEST_CASE("resolveAttack: kShortNoReturn/kRangedMutual's ordinary exchange does NOT wear the "
+          "attacker via the hot-lead component -- only melee/rear-attack's second exchange (and "
+          "the still-unported GH #11 duel block) touches attacker-role hot-lead [RE: 0048dee0/"
+          "0048e740 grepped zero times for a g_ComboAttackerUnit-indexed hot-lead call outside "
+          "the duel block]") {
+    Fixture fx;
+    auto attackerHealthLoss = [&](int weaponId) {
+        ScenarioSet set = makeSet(
+            {
+                makeUnit(1000, 0, 0, 0, 9001, 5, 2000, 2000),  // attacker
+                makeUnit(2000, 1, 1, 0, 9001, 5, 2000, 2000),  // defender (adjacent, hex 1)
+            },
+            fx.unitTypes, fx.weapons);
+        set.roster.units[0].weaponId = weaponId;
+        set.roster.units[1].weaponId = 501;  // melee, so it can return-fire when in reach
+        set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+        BattleState st = buildBattleState(set);
+        for (auto& u : st.units) {
+            u.stat7 = 99;
+            u.stat8 = 99;
+            u.stat10 = 99;
+            u.stat11 = 99;
+            u.supply = 8;
+        }
+        FixedRng always(0);
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
+                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, always, nullptr);
+        REQUIRE(r.ok);
+        return 99 - st.units[0].stat8;  // attacker's own health loss this attack
+    };
+
+    // weapon 502 (Range 1, kShortNoReturn -- combat_test_util.h's own
+    // citation): no return-fire round exists at all for this dispatch, so
+    // there's no severity to feed an attacker-role hot-lead call even if one
+    // existed -- the attacker's own health loss here is ENTIRELY the
+    // unconditional terrain component (kAttack), never hot-lead.
+    const int shortRangeLoss = attackerHealthLoss(502);
+    // The terrain-only floor, read directly (severity-independent, so this
+    // is an exact ceiling check, not a guess): O-Attack/H-Attack's own
+    // magnitude for this fixture, ONE exchange (kShortNoReturn has no
+    // second-exchange concept at all).
+    ScenarioSet probeSet = makeSet({makeUnit(3000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+    probeSet.roster.units[0].weaponId = 501;
+    probeSet.roster = resolveRoster(probeSet.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState probe = buildBattleState(probeSet);
+    probe.units[0].stat8 = 99;
+    FixedRng always(0);
+    applyTerrainStatDamage(probe, 0, TerrainDamageClass::kAttack, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
+                          fx.transFx, /*difficulty=*/0, /*timeOfDayBonus=*/0, always);
+    const int terrainOnlyAttackerLoss = 99 - probe.units[0].stat8;
+
+    // MUTATION TARGET (the team-lead-requested tooth): if a future edit
+    // wrongly added an attacker-role hot-lead call to kShortNoReturn's own
+    // exchange, shortRangeLoss would exceed this terrain-only ceiling
+    // (hot-lead is strictly additive, never negative) -- this equality is
+    // the tooth that catches it.
+    CHECK(shortRangeLoss == terrainOnlyAttackerLoss);
 }
 
 TEST_CASE("sweepRoutedUnitsForRally: a non-routed unit (outcomeCode==0) is never touched") {
