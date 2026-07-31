@@ -694,6 +694,86 @@ TEST_CASE("calcAttackNumberThresholds [RE]: a resolved TerrFxRow::morale value a
     CHECK(baseline.retreatConstant == penalized.retreatConstant);
 }
 
+TEST_CASE("calcAttackNumberThresholds [RE] fix round (spec-review correction): the terrain term "
+          "resolves at the OPPONENT's hex, NOT the unit's own [RE 00464f70:16-28 -- param_3 (unit's "
+          "own hex) resolves into local_14/local_8, param_2 (opponent's hex) into local_10/local_c, "
+          "and state_BuildTerrainEffects is called with local_10/local_c; both call sites "
+          "(00463f20:66-68 retreatCheck, 00464760:45-47 predictBreakOutcome) pass (unitIdx, "
+          "opponent's currentHex, unit's own currentHex, ...) in that param order]") {
+    // The uniform-terrain test above CAN'T catch a unit-hex/opponent-hex
+    // mixup -- every hex on a uniform map resolves to the SAME TerrFxRow, so
+    // swapping which unit's hex gets read is invisible there (exactly why
+    // this bug survived: every existing fixture before this test was either
+    // a uniform synthetic map or a real corpus hex that happened to be
+    // Morale=0). This fixture is genuinely NON-uniform: two distinct tile
+    // ids, two distinct TerrFxTable rows, two distinct Morale values -- tile
+    // 1 (hex 0, the ATTACKER's own hex) resolves Morale=5; tile 2 (hex 100,
+    // the OPPONENT's hex) resolves Morale=40. If the code reads the wrong
+    // hex, the observed attackNumber matches the WRONG candidate below.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+
+    ScenarioMap map;
+    map.info.xsize = 2;
+    map.info.ysize = 1;
+    map.hexes.resize(2);
+    map.hexes[0].hexId = 0;    // col 0, row 0 -- the ATTACKER's own hex
+    map.hexes[0].tileId = 1;
+    map.hexes[0].list3 = {99999, 99999, 99999, 99999};
+    map.hexes[1].hexId = 100;  // col 1, row 0 -- the OPPONENT's hex
+    map.hexes[1].tileId = 2;
+    map.hexes[1].list3 = {99999, 99999, 99999, 99999};
+
+    const std::string tileInfoTsv =
+        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+        "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
+        "2\t2\tHills\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+    const TileInfoTable tileInfo =
+        parseTileInfo(reinterpret_cast<const uint8_t*>(tileInfoTsv.data()), tileInfoTsv.size(), "TILEINFO.TXT");
+
+    // TRANSFX.TXT: bitmask 1 -> TerrFx id 1 (Grass), bitmask 2 -> TerrFx id 2
+    // (Hills) -- direct, single-bit, tier-1 resolution (terrFxIdsForMask's
+    // own citation), same shape makeUniformTransFx() uses for id 1 alone.
+    const std::string transFxTsv = kTransFxHeader +
+                                  "1\t1\t0\t0\tGrass\t\t\"(Base terrain)\"\r\n"
+                                  "2\t2\t0\t0\tHills\t\t\"(Base terrain)\"\r\n";
+    const TransFxTable transFx =
+        parseTransFx(reinterpret_cast<const uint8_t*>(transFxTsv.data()), transFxTsv.size(), "TRANSFX.TXT");
+
+    auto terrRow = [](int id, int morale) {
+        return std::to_string(id) + "\tT" + std::to_string(id) + "\t1\t0\tT" + std::to_string(id) +
+              "\t0\t1\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t" + std::to_string(morale) +
+              "\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tT" + std::to_string(id) + "\tT" + std::to_string(id) + "\r\n" +
+              std::to_string(id) + "\tT" + std::to_string(id) + "\t1\t1\tT" + std::to_string(id) +
+              "\t0\t1\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t" + std::to_string(morale) +
+              "\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tT" + std::to_string(id) + "\tT" + std::to_string(id) + "\r\n";
+    };
+    const std::string terrFxTsv = kTerrFxHeader + terrRow(1, 5) + terrRow(2, 40);
+    const TerrFxTable terrFx =
+        parseTerrFx(reinterpret_cast<const uint8_t*>(terrFxTsv.data()), terrFxTsv.size(), "TERRFX.TXT");
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hex=*/0, 0, 9001), makeUnit(2000, 1, /*hex=*/100, 0, 9002)},
+                              unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat9 = 60;  // arbitrary, healthy, non-escape-hatch value
+
+    const AttackNumberThresholds actual =
+        calcAttackNumberThresholds(st, /*unitIdx=*/0, /*opponentIdx=*/1, unitTypes, weapons, terrFx, transFx,
+                                   tileInfo, map);
+
+    // [RE] both candidates derived inline from the SAME pinned formula
+    // (combat.md's FUN_00464f70 pin), differing ONLY in which hex's Morale
+    // value feeds the terrain term.
+    const double usingUnitOwnHex = ((60.0 * 4.0 + 0.0) * 0.2 - 5.0) * 0.02;    // WRONG (the reverted bug)
+    const double usingOpponentHex = ((60.0 * 4.0 + 0.0) * 0.2 - 40.0) * 0.02;  // CORRECT (this fix)
+    REQUIRE(usingUnitOwnHex != Catch::Approx(usingOpponentHex));  // sanity: the two candidates must differ
+    CHECK(actual.attackNumber == Catch::Approx(usingOpponentHex));
+    CHECK(actual.attackNumber != Catch::Approx(usingUnitOwnHex));
+}
+
 TEST_CASE("resolveRetreatOrDestroy: BattleUnit::outcomeCode is stamped 2 on a legal-hex kRout, and "
           "NEVER on a plain kRetreat [RE issue #13 A1 pin: 0048aba0:298-303/0048c510:303,613,663/"
           "0048dee0:171/0048e740:363,393 -- every do_the_combat wrapper gates the roster +0xac write on "

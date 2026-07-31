@@ -714,17 +714,33 @@ int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTy
 // carries these three in scope, so this is a pure signature-widening, no
 // new state.
 //
-// Terrain term (raw disasm `00464f70:27-32`, combat.md's own
-// `combat_DrlCalcAttackNumber` formula pin): `state_BuildTerrainEffects
-// (unit, unit's own hex)`'s `+0x38` field, SUBTRACTED before the final 0.02
-// scale. `+0x38` is the SAME accumulator slot `combat_DrlRecomputeUnitMorale`
-// (`refreshUnitMorale`) reads at that exact offset -- **`TerrFxRow::morale`,
-// TERRFX.TXT column 16 "Morale"** (combat.md's own citation on
-// `refreshUnitMorale`'s terrainMorale term) -- already-ported gamedata, no
-// new RE needed. Unresolved terrain contributes 0 (never invent a value,
-// same convention as every other `terrainEffectSum` caller). The elevation
-// half (`abs(elevationDelta)`) stays a hardcoded 0.0 stub -- no per-hex
-// height source exists yet in gamedata/ (parked with issue #17).
+// Terrain term (raw disasm `00464f70:16-28`, combat.md's own
+// `combat_DrlCalcAttackNumber` formula pin; Wave 3 FIX ROUND, spec-review
+// correction): `state_BuildTerrainEffects(unit, OPPONENT's hex)`'s `+0x38`
+// field, SUBTRACTED before the final 0.02 scale -- **the OPPONENT's hex,
+// NOT the unit's own**. `00464f70`'s own raw reads resolve `param_3` (the
+// unit's own hex) into `local_14/local_8` and `param_2` (the opponent's hex)
+// into `local_10/local_c`, then call `state_BuildTerrainEffects` with
+// `local_10/local_c` -- the opponent's hex -- while the acting unit
+// (`param_1`) still supplies the class/formation context. Both call sites
+// (`00463f20:66-68` retreatCheck, `00464760:45-47` predictBreakOutcome) pass
+// `(unitIdx, opponent's currentHex, unit's own currentHex, ...)` in that
+// param order, independently confirming the convention. The elevation term
+// just below correctly differences BOTH hexes (opponent's minus unit's
+// own) -- this is a local-variable mixup isolated to the terrain term
+// specifically in the ORIGINAL, not a call-site ambiguity, and the bytes
+// are the behavior this port reproduces. DIFFERENT from
+// `refreshUnitMorale`'s own terrain term, which resolves at the unit's OWN
+// hex -- two distinct formulas, two distinct hexes, both cited, by
+// design-or-bug in the original. `+0x38` is the SAME accumulator slot
+// `combat_DrlRecomputeUnitMorale` (`refreshUnitMorale`) reads at that exact
+// offset -- **`TerrFxRow::morale`, TERRFX.TXT column 16 "Morale"**
+// (combat.md's own citation on `refreshUnitMorale`'s terrainMorale term) --
+// already-ported gamedata, no new RE needed. Unresolved terrain contributes
+// 0 (never invent a value, same convention as every other
+// `terrainEffectSum` caller). The elevation half (`abs(elevationDelta)`)
+// stays a hardcoded 0.0 stub -- no per-hex height source exists yet in
+// gamedata/ (parked with issue #17).
 double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                         const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                         const TileInfoTable& tileInfo, const ScenarioMap& map, bool indirectFire);

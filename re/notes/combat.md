@@ -2389,17 +2389,37 @@ through Stage 8 W1-A/W2 — this pass ports it for real. `+0x38` is the SAME
 file's "Live combat formula family" section) as **`TerrFxRow::morale`,
 TERRFX.TXT column 16 "Morale"** — already-ported gamedata (Stage 7 Wave 8
 Task H), read here via the SAME `terrainEffectSum` walk
-`refreshUnitMorale`/`moveCost`/`applyRestDigInStatBuff` already use, at the
-unit's own current hex. Same raw column, opposite sign from
-`refreshUnitMorale`'s own use of it (there it's ADDED into `stat9`; here it's
-SUBTRACTED from `attackNumber`) — a genuinely dual-signed use of one
-TERRFX.TXT column across two distinct formulas, confirmed by two independent
-raw-disasm reads (`00464f70:27-32` here, `00467860`'s own citation above),
-not an inconsistency to "fix". Unresolved terrain still contributes 0 (never
-invent a value, the same convention every other `terrainEffectSum` caller
-uses). `elevationDelta` (`abs(elevationDelta)` above) stays a hardcoded `0.0`
-stub — no per-hex height source exists yet in gamedata/ — parked with issue
-#17, unaffected by this pass.
+`refreshUnitMorale`/`moveCost`/`applyRestDigInStatBuff` already use.
+
+**FIX ROUND (spec-review correction): resolved at the OPPONENT's hex, NOT
+the unit's own.** `00464f70:16-28`'s own raw reads: `param_3` (the unit's
+own hex) resolves into `local_14/local_8`; `param_2` (the OPPONENT's hex)
+resolves into `local_10/local_c`; `state_BuildTerrainEffects` is then called
+with `local_10/local_c` — the opponent's hex — while `param_1` (the acting
+unit) still supplies the class/formation context. Both call sites
+(`00463f20:66-68` `combat_DrlRetreatCheck`, `00464760:45-47`
+`combat_DrlPredictBreakOutcome`) pass `combat_DrlCalcAttackNumber(unitIdx,
+opponent's currentHex, unit's own currentHex, ...)` in that param order,
+independently confirming the convention — not a single-site ambiguity. The
+`elevationDelta` term two lines below correctly differences BOTH hexes
+(opponent's minus unit's own), so this is a local-variable mixup isolated to
+the terrain term specifically inside the ORIGINAL function, between two
+separate accumulator/grid reads — not a bug to "fix straight"; the bytes are
+the behavior this port reproduces. This makes the term genuinely DIFFERENT
+from `refreshUnitMorale`'s own use of the SAME column, which resolves at the
+unit's OWN hex — two distinct formulas reading the same TERRFX.TXT column at
+two distinct hexes, by design-or-bug in the original, both cited here.
+
+Same raw column, opposite sign from `refreshUnitMorale`'s own use of it
+(there it's ADDED into `stat9`; here it's SUBTRACTED from `attackNumber`) —
+a genuinely dual-signed use of one TERRFX.TXT column across two distinct
+formulas, confirmed by two independent raw-disasm reads (`00464f70:27-32`
+here, `00467860`'s own citation above), not an inconsistency to "fix".
+Unresolved terrain still contributes 0 (never invent a value, the same
+convention every other `terrainEffectSum` caller uses). `elevationDelta`
+(`abs(elevationDelta)` above) stays a hardcoded `0.0` stub — no per-hex
+height source exists yet in gamedata/ — parked with issue #17, unaffected
+by this pass.
 
 ### `0048c510` vs `0048aba0`/`0048dee0`/`0048e740` — independently verified (Task 9b)
 

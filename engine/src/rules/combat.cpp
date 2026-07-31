@@ -1194,7 +1194,6 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
     // zeroing has nothing to zero (parked with issue #17).
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const BattleUnit& opponent = state.units[size_t(opponentIdx)];
-    (void)opponent;
     (void)weapons;
     (void)indirectFire;
     // friendlyCount = unit.stat9 + 0 (param_5, always 0 at combat_DrlRetreatCheck's
@@ -1218,15 +1217,34 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
     // combat.h's own leaderHealthStandIn citation has the full trail):
     // unclamped, matching the real formula's own direct arithmetic use.
     const double leaderStat = leaderHealthStandIn(state, unit, LeaderInfluenceSlot::kBreakpoint);
-    // Terrain term (Wave 3 fix, issue #23 terrain half, combat.h's own
-    // citation has the full RE trail): `state_BuildTerrainEffects(unit,
-    // unit's own hex)`'s `+0x38` field == TerrFxRow::morale (TERRFX.TXT col
+    // Terrain term (Wave 3 fix, issue #23 terrain half; Wave 3 FIX ROUND,
+    // spec-review correction: reads the OPPONENT's hex, not the unit's own
+    // -- combat.h's own citation has the full RE trail). `00464f70:16-28`'s
+    // own raw reads: `util_HexIdToColRow(param_3, ...)` resolves the UNIT's
+    // own hex (param_3) into `local_14/local_8`, `util_HexIdToColRow(param_2,
+    // ...)` resolves the OPPONENT's hex (param_2) into `local_10/local_c` --
+    // and `state_BuildTerrainEffects(g_UnitDataTable+param_1, g_MapHexGrid +
+    // local_10*100+local_c)` uses `local_10/local_c`, i.e. the OPPONENT's
+    // hex, not `local_14/local_8`. Both call sites (`00463f20:66-68`
+    // retreatCheck, `00464760:45-47` predictBreakOutcome) independently
+    // confirm the same param_2==opponent's-currentHex/param_3==unit's-own-
+    // currentHex convention, so this isn't an ambiguous call-site read -- the
+    // ORIGINAL genuinely resolves this term off the OPPONENT's ground the
+    // ACTING unit is fighting on, not its own. (The elevation term just below
+    // correctly uses BOTH hexes -- opponent's minus unit's own -- so this is
+    // a local-variable mixup isolated to the terrain term specifically,
+    // between two different accumulator/grid reads in the same function; the
+    // bytes are the behavior this port reproduces, not a bug to "fix
+    // straight".) This is DIFFERENT from `refreshUnitMorale`'s own terrain
+    // term (combat.h's own citation), which resolves at the unit's OWN hex --
+    // two distinct formulas, two distinct hexes, by design-or-bug in the
+    // original, both cited. `+0x38` is `TerrFxRow::morale` (TERRFX.TXT col
     // 16 "Morale") -- the SAME already-ported column and SAME
     // terrainEffectSum walk refreshUnitMorale's own terrainMorale term uses,
-    // just SUBTRACTED here instead of added (a different formula, same raw
-    // field). Unresolved terrain contributes 0 (never invent a value).
+    // just SUBTRACTED here instead of added, and now at the OPPONENT's hex.
+    // Unresolved terrain contributes 0 (never invent a value).
     const TerrainEffectSum terrainSum =
-        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::morale);
+        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, opponent.hexId, &TerrFxRow::morale);
     const double terrainTerm = terrainSum.resolved ? double(terrainSum.total) : 0.0;
     // elevationDelta: no per-hex height source exists yet (issue #17, still
     // parked) -- 0, and indirectFire's own zeroing is therefore already the
