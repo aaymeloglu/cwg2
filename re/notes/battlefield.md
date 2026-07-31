@@ -3243,10 +3243,21 @@ on which panel view is active:**
    both of which call `FUN_00464e00`/`FUN_004650b0` (float10 formulas built
    from `combat_DrlBuildLeaderInfluenceBlock` plus the unported
    `_g_FormulaAttackNumberFriendlyScale`/`FinalScale` constants) — a
-   mount/weapon-readiness predicate keyed off unit/mount state, genuinely
-   walled behind unmodeled leader-influence/weapon-range state (bounded dig,
-   this pass; `re/export/decomp/00464e00_FUN_00464e00.c`/`004650b0_FUN_004650b0.c`
-   confirm the wall). So: **the ORIGINAL's morale bar is value-proportional
+   mount/weapon-readiness predicate keyed off unit/mount state.
+   **PARTIAL wall, precisely (review-round correction — an earlier draft
+   said "genuinely walled", which overstated it, the same failure mode as
+   the tier-cutoff claim this review round also corrected):**
+   `ui_MoraleBarColorSelect` ALWAYS calls `FUN_00464d50`, which needs only
+   the leader-influence block's `+0x70` slot — **already ported** (see
+   combat.h's own `leaderHealthStandIn` citation). It then branches on
+   `UNITTYPE.TXT` col12 (`+0x58`): the `== 0` branch reuses that same
+   already-ported path, so it IS reproducible today; only the ELSE branch
+   (`FUN_00464ca0` → `FUN_004650b0`) needs the block's `+0x6c` slot, which
+   is genuinely unported. The port keeps ONE fixed colour as a deliberate
+   call: a branch-inconsistent partial reproduction (real colours for some
+   unit types, invented for others) is worse than one honest fixed colour,
+   and doing it properly first needs two currently-unnamed UNITTYPE columns
+   characterised rather than blind index reads. So: **the ORIGINAL's morale bar is value-proportional
    in HEIGHT but its COLOR encodes unit/mount state, not stat9** — the port
    (`engine/src/shell/screens/battle_hud.cpp`) accordingly uses a single
    fixed color for the morale bar's fill (height stays value-proportional,
