@@ -3182,8 +3182,8 @@ panel) — `battlefield.md`'s own Task 11 geometry pin, unchanged:
 | FP (fire estimate) | `combat_FireEstimateForOwnUnit`/`ForEnemyUnit` | plain decimal text | `x+10,y+0x2f` |
 | #Men (strength badge) | `combat_DrlEffectiveStrength` | plain decimal text, boxed | `x+0x73,y+0x30` |
 | 4 figurine icons | unit-type + `stat7`/`stat8`/`stat9`-ish tier buckets (`FUN_0049da50`/`daf0`/`dc70`/`dbb0`, unnamed, tentative) | pictogram sprite, NOT digits | `x+0x20/0x3c/0x58/0x73,y+4` |
-| **Morale bar** | `stat9` (roster `+0x7c`) | **color-coded VERTICAL BAR**, `ui_DrawVerticalBarMeter` stamps ⌈stat9/2⌉ 1px rows — height ∝ value, color via `ui_MoraleBarColorSelect` | `x+0x73,y+0x37`-ish (`ui_DrawStatBarTriad`, `0049c3f0`) |
-| Organization bar | `stat7` (roster `+0x74`) | color-coded vertical bar (3-tier color, `ui_StatBarColorTier`) | `x+0x35,y+0x37`-ish |
+| **Morale bar** | `stat9` (roster `+0x7c`) | **color-coded VERTICAL BAR**, `ui_DrawVerticalBarMeter` stamps ⌈stat9/2⌉ 1px rows — height ∝ value; color via `ui_MoraleBarColorSelect` is NOT value-based (unit/mount-state gated instead — see "The morale answer" section below, fix round finding) | `x+0x73,y+0x37`-ish (`ui_DrawStatBarTriad`, `0049c3f0`) |
+| Organization bar | `stat7` (roster `+0x74`) | color-coded vertical bar (3-tier color, `ui_StatBarColorTier`, REAL cutoffs `<40`/`40-59`/`>=60`, confirmed) | `x+0x35,y+0x37`-ish |
 | Health bar | `stat8` (roster `+0x78`) | color-coded vertical bar (same 3-tier helper) | `x+0x51,y+0x37`-ish |
 | Supply pips | `unit.supply` (roster `+0x9c`) | pip-icon meter: `supply/5` full-group pips + `supply%5` remainder pips (`ui_DrawSupplyPips`, `0049dd30`) | `x+7..,y+0x1a` |
 | Strength fill bar | `strength/origMen` and `effectiveStrength/origMen`, both ×84 | 2-layer horizontal progress bar (`ui_DrawStrengthFillBar`, `0049c310`) | `x+0x88,y+0x2e` |
@@ -3236,9 +3236,29 @@ on which panel view is active:**
    `ui_DrawStatBarTriad` (`0049c3f0`) reads `stat9` directly and feeds it to
    `ui_DrawVerticalBarMeter` (`00479fd0`), which stamps ⌈stat9/2⌉ single-pixel
    rows of one palette-index sprite, i.e. a solid bar roughly `stat9/2`
-   pixels tall, colored via `ui_MoraleBarColorSelect` (`0047a030`, a
-   mount/weapon-state-gated 3-way palette pick — exact thresholds not fully
-   chased, bounded).
+   pixels tall, colored via `ui_MoraleBarColorSelect` (`0047a030`). **Fix
+   round (issue #8 review, 2026-07-31): opened.** `ui_MoraleBarColorSelect`
+   does NOT read `stat9`/morale at all — it branches on the unit's own
+   `UNITTYPE.TXT` class + formation state via `FUN_00464d50`/`FUN_00464ca0`,
+   both of which call `FUN_00464e00`/`FUN_004650b0` (float10 formulas built
+   from `combat_DrlBuildLeaderInfluenceBlock` plus the unported
+   `_g_FormulaAttackNumberFriendlyScale`/`FinalScale` constants) — a
+   mount/weapon-readiness predicate keyed off unit/mount state, genuinely
+   walled behind unmodeled leader-influence/weapon-range state (bounded dig,
+   this pass; `re/export/decomp/00464e00_FUN_00464e00.c`/`004650b0_FUN_004650b0.c`
+   confirm the wall). So: **the ORIGINAL's morale bar is value-proportional
+   in HEIGHT but its COLOR encodes unit/mount state, not stat9** — the port
+   (`engine/src/shell/screens/battle_hud.cpp`) accordingly uses a single
+   fixed color for the morale bar's fill (height stays value-proportional,
+   which IS faithful) rather than a value-based traffic light, which would
+   have been invented. Org/Health's own tier colors (`ui_StatBarColorTier`,
+   `0047a0c0`) are a SEPARATE, unrelated function with real, CODE-EXACT
+   cutoffs — see the field table above and its own citation
+   (`re/annotations/functions.d/ui.tsv:277`, confidence=confirmed): `<0x28`
+   (40) low, `0x28-0x3b` (40–59) mid, `>=0x3c` (60) high. An earlier pass's
+   "cutoffs unchased" framing on the port side was wrong — `ui_StatBarColorTier`
+   had already been opened and confirmed in the same annotations pass that
+   wrote that wording; corrected this fix round.
 2. **"Toggle Unit Data" expanded view: a plain raw NUMBER**, `"Mor" + stat9`
    (0–99), drawn with the exact same decimal-text machinery as MP/SP/FP/#Men
    — see the expanded-view table above. This is the format the oracle

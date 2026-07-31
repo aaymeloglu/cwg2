@@ -132,9 +132,17 @@ constexpr uint8_t kInkGold = 126;  // battle_hud.cpp's own literal (Task 13 re-p
 constexpr uint8_t kRedDot = 135;
 constexpr uint8_t kBlueDot = 149;
 // Stage 8 (issue #8): battle_hud.cpp's own kBarGoodIndex literal (the
-// stat-bar "good" tier) -- kInkGold/kRedDot above double as the "fair"/"poor"
-// tiers there, so no separate literal is needed for those two.
+// Org/Health "high" tier, real cutoff >=60 -- FUN_0047a0c0, fix round) --
+// kInkGold/kRedDot above double as the "mid"/"low" tiers there (cutoffs
+// 40-59/<40), so no separate literal is needed for those two.
 constexpr uint8_t kBarGood = 80;
+// Stage 8 (issue #8 review, fix round): battle_hud.cpp's own
+// kMoraleBarFixedIndex literal -- the morale bar's color is a SINGLE fixed
+// value regardless of stat9 (FUN_0047a030 doesn't encode morale at all; see
+// that constant's own citation in battle_hud.cpp). Named separately from
+// kInkGold here so assertions below read as "the fixed morale color," not
+// coincidentally "the mid tier" (which morale does NOT have).
+constexpr uint8_t kMoraleBarFixed = kInkGold;
 
 bool rectHasIndex(const IndexedFramebuffer& fb, int x0, int y0, int w, int h, uint8_t index) {
     for (int y = y0; y < y0 + h; ++y)
@@ -1169,12 +1177,15 @@ TEST_CASE("Stage 8: Organization/Health/Morale draw as three color-coded, propor
 
     UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
     BattleModel m = makeModel(0, {u});
-    // stat7 (Org) = 90 -> "good" tier (>=66), full-height fill (fillH capped
-    // at the 42px interior). stat8 (Health) = 50 -> "fair" tier (>=33),
-    // partial fill (~25/42). stat9 (Morale) = 10 -> "poor" tier (<33), a
-    // short fill (~5/42) -- battlefield.md's own "no band/word conversion --
-    // always the raw stat9 value" finding means this port's tiers are a
-    // presentation-only bucketing of that same raw number, not a new field.
+    // stat7 (Org) = 90 -> "high" tier (>=60, the REAL FUN_0047a0c0 cutoff --
+    // fix round, issue #8 review), full-height fill (fillH capped at the
+    // 42px interior). stat8 (Health) = 50 -> "mid" tier (40-59), partial fill
+    // (~25/42). stat9 (Morale) = 10 -> the SINGLE fixed color regardless of
+    // value (FUN_0047a030 doesn't encode morale -- see battle_hud.cpp's
+    // kMoraleBarFixedIndex citation), a short fill (~5/42) -- battlefield.md's
+    // own "no band/word conversion -- always the raw stat9 value" finding
+    // means Org/Health's tiers are a presentation-only bucketing of that same
+    // raw number, not a new field; Morale's color is NOT such a bucketing.
     m.state.units[0].stat7 = 90;
     m.state.units[0].stat8 = 50;
     m.state.units[0].stat9 = 10;
@@ -1188,22 +1199,78 @@ TEST_CASE("Stage 8: Organization/Health/Morale draw as three color-coded, propor
 
     // Bottom-interior row (y=413, one row above each bar's own bottom
     // border) is filled for ANY value>=1 (drawStatBar's bottom-anchored
-    // fill) -- confirms each bar shows its OWN, distinct tier color there.
-    CHECK(fb.pixel(117, 413) == kBarGood);   // Org: good
-    CHECK(fb.pixel(133, 413) == kInkGold);   // Health: fair
-    CHECK(fb.pixel(149, 413) == kRedDot);    // Morale: poor
+    // fill) -- confirms each bar shows its OWN color there.
+    CHECK(fb.pixel(117, 413) == kBarGood);       // Org: high tier
+    CHECK(fb.pixel(133, 413) == kInkGold);       // Health: mid tier
+    CHECK(fb.pixel(149, 413) == kMoraleBarFixed);  // Morale: fixed color
 
     // Top-interior row (y=372, one row below each bar's own top border):
-    // Org (fully filled) still shows its tier color there; Health and
-    // Morale (partial fills, anchored at the BOTTOM) do not -- proving the
-    // fill height is genuinely proportional, not "always full."
+    // Org (fully filled) still shows its color there; Health and Morale
+    // (partial fills, anchored at the BOTTOM) do not -- proving the fill
+    // height is genuinely proportional, not "always full."
     CHECK(fb.pixel(117, 372) == kBarGood);
     CHECK(fb.pixel(133, 372) != kInkGold);
-    CHECK(fb.pixel(149, 372) != kRedDot);
+    CHECK(fb.pixel(149, 372) != kMoraleBarFixed);
 
-    // Morale's own short bar never shows the OTHER two tiers' colors either
-    // (statBarTierColor picks exactly one).
+    // Morale's own short bar never shows the Org "high" tier color (it isn't
+    // value-tiered at all).
     CHECK_FALSE(rectHasIndex(fb, 143, 371, 12, 44, kBarGood));
+}
+
+TEST_CASE("Stage 8 fix round (issue #8 review): Org/Health bars use the REAL FUN_0047a0c0 cutoffs "
+         "(<40 low, 40-59 mid, >=60 high), not the old invented 66/33 split",
+         "[battle_hud]") {
+    // 39 and 60 are the discriminating boundary values: the old invented
+    // split (>=66 good, >=33 fair) would have called 39 "fair" (kInkGold, it
+    // is >=33) and 60 "fair" too (60<66) -- both WRONG under the real
+    // cutoffs, which put 39 in "low" (kRedDot) and 60 in "high" (kBarGood).
+    // 40/59 additionally pin the mid band's own inclusive edges.
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
+    Camera cam(10, 10);
+
+    auto orgBarColorFor = [&](int statValue) {
+        BattleModel m = makeModel(0, {u});
+        m.state.units[0].stat7 = statValue;
+        hud.noteSelection(0, 0);
+        IndexedFramebuffer fb;
+        hud.render(h.ctx, fb, m, cam);
+        return fb.pixel(117, 413);  // Org bar's bottom-interior row (this file's own rect derivation)
+    };
+
+    CHECK(orgBarColorFor(39) == kRedDot);   // just below the real low/mid cutoff
+    CHECK(orgBarColorFor(40) == kInkGold);  // the real low/mid cutoff, inclusive
+    CHECK(orgBarColorFor(59) == kInkGold);  // just below the real mid/high cutoff
+    CHECK(orgBarColorFor(60) == kBarGood);  // the real mid/high cutoff, inclusive
+}
+
+TEST_CASE("Stage 8 fix round (issue #8 review): Morale's bar color stays fixed across the full "
+         "value range -- it is NOT a value-based traffic light",
+         "[battle_hud]") {
+    // A pre-fix build (the invented value-based traffic light this review
+    // round removed) would have painted stat9=90 kBarGood and stat9=5
+    // kRedDot; the real FUN_0047a030 colors by unit/mount state, not value,
+    // so both must land on the SAME fixed color here.
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
+    Camera cam(10, 10);
+
+    auto moraleBarColorFor = [&](int statValue) {
+        BattleModel m = makeModel(0, {u});
+        m.state.units[0].stat9 = statValue;
+        hud.noteSelection(0, 0);
+        IndexedFramebuffer fb;
+        hud.render(h.ctx, fb, m, cam);
+        return fb.pixel(149, 413);  // Morale bar's bottom-interior row (this file's own rect derivation)
+    };
+
+    CHECK(moraleBarColorFor(90) == kMoraleBarFixed);
+    CHECK(moraleBarColorFor(50) == kMoraleBarFixed);
+    CHECK(moraleBarColorFor(5) == kMoraleBarFixed);
 }
 
 TEST_CASE("Stage 8: a left click on a panel's stat sub-rect toggles that side's expanded view; "

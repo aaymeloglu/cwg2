@@ -270,21 +270,42 @@ constexpr uint8_t kViewportInk = 255;      // white
 constexpr uint8_t kInkGold = 126;
 
 // --- Stat-bar tiers (Stage 8, issue #8: Morale/Org/Health bars) ---------
-// battlefield.md's Stage 8 section: the original color-codes these three
-// bars (ui_MoraleBarColorSelect/ui_StatBarColorTier) but its exact cutoffs
-// weren't chased ("bounded" -- not code-derived). This port picks a plain
-// 3-tier traffic-light split (>=66 good, >=33 fair, else poor) as a
-// documented approximation, NOT a citation -- a future dyntrace pass could
-// still pin the real thresholds. Every index below is a genuine SCRNPART.LBM
-// palette entry (a scratch palette dump, this task, same method every other
-// literal in this file cites), not an invented RGB: 80 (99,147,35, olive
-// green) is the SAME real pixel kTerrainFillIndex above already samples, just
-// under its own name for this unrelated use; the poor/fair tiers reuse
-// kRedDotIndex/kInkGold outright (already-cited real indices) rather than
-// mint redundant new names for the same colors.
-constexpr uint8_t kBarGoodIndex = 80;   // (99,147,35) -- good (>=66)
-// kInkGold (126) doubles as the fair tier (33-65); kRedDotIndex (135) as the
-// poor tier (<33) -- see their own citations above.
+// Org/Health: `re/export/decomp/0047a0c0_FUN_0047a0c0.c` (ui_StatBarColorTier,
+// re/annotations/functions.d/ui.tsv:277, confidence=confirmed) is CODE-EXACT
+// -- a monotonic 3-band threshold on the raw stat value: <0x28 (40) low,
+// 0x28-0x3b (40-59) mid, >=0x3c (60) high. These are the REAL cutoffs, not a
+// guess (a prior pass's "cutoffs unchased" framing here was wrong -- the
+// function had already been opened and confirmed in the very same
+// annotations pass that wrote that wording; corrected this fix round, issue
+// #8 review). Every index below is a genuine SCRNPART.LBM palette entry (a
+// scratch palette dump, this task, same method every other literal in this
+// file cites), not an invented RGB: 80 (99,147,35, olive green) is the SAME
+// real pixel kTerrainFillIndex above already samples, just under its own
+// name for this unrelated use; the low/mid tiers reuse kRedDotIndex/kInkGold
+// outright (already-cited real indices) rather than mint redundant new names
+// for the same colors.
+constexpr uint8_t kBarGoodIndex = 80;   // (99,147,35) -- high tier (>=60)
+// kInkGold (126) doubles as the mid tier (40-59); kRedDotIndex (135) as the
+// low tier (<40) -- see their own citations above.
+//
+// Morale is DIFFERENT: `re/export/decomp/0047a030_FUN_0047a030.c`
+// (ui_MoraleBarColorSelect, ui.tsv:276) does not read stat9 (morale) at all
+// -- it branches on the unit's own UNITTYPE.TXT class + formation state via
+// FUN_00464d50/FUN_00464ca0, both of which call FUN_00464e00/FUN_004650b0:
+// float10 formulas built from combat_DrlBuildLeaderInfluenceBlock plus two
+// unported scale constants (_g_FormulaAttackNumberFriendlyScale/
+// FinalScale). None of that leader-influence/weapon-range state exists on
+// this port's BattleUnit (stat7-11/supply only) -- a bounded dig this fix
+// round (issue #8 review) confirms a genuine wall, not a shortcut skipped
+// for time. Per the review's own fallback: the morale bar's fill uses a
+// SINGLE fixed color (kInkGold, reusing this file's own neutral/
+// deferred-state tone -- the same role it already plays for the portrait/
+// terrain-thumb/mode-icon placeholder frames above) rather than an invented
+// value-based traffic light. Height still tracks stat9 proportionally
+// (ui_DrawVerticalBarMeter's own stamp-count rule, untouched by this
+// predicate) -- that part IS faithful; only the original's colour-encodes-
+// unit/mount-state behavior is left unported.
+constexpr uint8_t kMoraleBarFixedIndex = kInkGold;
 
 // --- Terrain thumbnail (Round-3 Item 2) ---------------------------------
 // terrain.lbm/nterrain.lbm's grid, CODE-EXACT (FUN_0049b760, unitbox.c
@@ -433,11 +454,13 @@ void drawDisabledStipple(IndexedFramebuffer& fb, const Rect& r) {
     }
 }
 
-// kBarGoodIndex's own citation covers the tier-color sourcing; this just
-// picks among the three by value.
+// kBarGoodIndex's own citation covers the tier-color sourcing (the REAL
+// FUN_0047a0c0 cutoffs: <40 low, 40-59 mid, >=60 high); this just picks
+// among the three by value. Org/Health only -- Morale does not use this
+// (see kMoraleBarFixedIndex's own citation).
 uint8_t statBarTierColor(int value) {
-    if (value >= 66) return kBarGoodIndex;
-    if (value >= 33) return kInkGold;
+    if (value >= 60) return kBarGoodIndex;
+    if (value >= 40) return kInkGold;
     return kRedDotIndex;
 }
 
@@ -452,13 +475,17 @@ uint8_t statBarTierColor(int value) {
 // the track's own interior height so an oversized rect never overflows its
 // frame. An empty (0-value) bar still draws its frame, matching the
 // strength-box/portrait/terrain-thumb "always show the frame" convention
-// this file already uses for deferred/absent content.
-void drawStatBar(IndexedFramebuffer& fb, int x, int y, int w, int h, int value) {
+// this file already uses for deferred/absent content. `fillColor` is the
+// caller's choice, not computed in here -- Org/Health pass statBarTierColor
+// (value)'s per-value tier; Morale (fix round, issue #8 review) passes the
+// SINGLE fixed kMoraleBarFixedIndex instead, since its color isn't
+// value-derived in the original (see that constant's own citation).
+void drawStatBar(IndexedFramebuffer& fb, int x, int y, int w, int h, int value, uint8_t fillColor) {
     drawFrame(fb, x, y, w, h, kInkGold);
     const int clamped = std::clamp(value, 0, 99);
     const int interior = h - 2;
     const int fillH = std::min(interior, (clamped + 1) / 2);
-    if (fillH > 0) fillRect(fb, x + 1, y + h - 1 - fillH, w - 2, fillH, statBarTierColor(clamped));
+    if (fillH > 0) fillRect(fb, x + 1, y + h - 1 - fillH, w - 2, fillH, fillColor);
 }
 
 }  // namespace
@@ -850,17 +877,23 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
         static constexpr int kBarW = 12, kBarGap = 16, kBarH = 44;
         const int barX0 = statRect.x + 34;
         const int barY = statRect.y + 3;
-        const struct { int stat; const char* label; } kBars[3] = {
-            {bu.stat7, "O"}, {bu.stat8, "H"}, {bu.stat9, "M"}};
+        // Org/Health use the real value-tiered color (statBarTierColor);
+        // Morale uses the single fixed color instead (kMoraleBarFixedIndex's
+        // own citation) -- see drawStatBar's own citation on why the color
+        // is now a caller-supplied argument rather than computed inside it.
+        const struct { int stat; const char* label; uint8_t color; } kBars[3] = {
+            {bu.stat7, "O", statBarTierColor(bu.stat7)},
+            {bu.stat8, "H", statBarTierColor(bu.stat8)},
+            {bu.stat9, "M", kMoraleBarFixedIndex}};
         for (int i = 0; i < 3; ++i) {
             const int x = barX0 + i * kBarGap;
-            drawStatBar(fb, x, barY, kBarW, kBarH, kBars[i].stat);
+            drawStatBar(fb, x, barY, kBarW, kBarH, kBars[i].stat, kBars[i].color);
             font->drawTextPreserve(fb, x + 2, barY + kBarH + 2, kBars[i].label);
         }
     } else {
         // "Toggle Unit Data" view: the same six NEW fields as plain decimal
         // text -- Org/Hlth/Mor (stat7/stat8/stat9, code-confirmed identity,
-        // battlefield.md's Stage 8 section) and Sup/Qual/Exp (bu.supply/
+        // battlefield.md's Stage 8 section) and SP/Qual/Exp (bu.supply/
         // stat10/stat11). NOT a byte-exact reproduction of the original's own
         // 3-row/4-column expanded grid (which also re-draws MP/#Men/FP at yet
         // other positions inside the same sub-rect) -- this port's MP/FP/
@@ -882,6 +915,10 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
         // (statRect.x+115) with room to spare. Supply values stay small in
         // practice (u14/initial-supply's own corpus range is 0-14, docs/
         // formats/udt.md) so this budget holds in the real game too.
+        // Supply's own label is "SP" (NOT "Su") -- battlefield.md's Stage 8
+        // field table (row `+0x2f`) pins the original's oracle-verified label
+        // verbatim as "SP" (2 chars either way, so there was no width reason
+        // to diverge); corrected this fix round, issue #8 review.
         const int col0 = statRect.x + 32;
         const int col1 = statRect.x + 74;
         const int rowY0 = statRect.y + 2;
@@ -889,7 +926,7 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
         font->drawTextPreserve(fb, col0, rowY0, "Or" + std::to_string(bu.stat7));
         font->drawTextPreserve(fb, col1, rowY0, "Hl" + std::to_string(bu.stat8));
         font->drawTextPreserve(fb, col0, rowY0 + kRowH, "Mo" + std::to_string(bu.stat9));
-        font->drawTextPreserve(fb, col1, rowY0 + kRowH, "Su" + std::to_string(bu.supply));
+        font->drawTextPreserve(fb, col1, rowY0 + kRowH, "SP" + std::to_string(bu.supply));
         font->drawTextPreserve(fb, col0, rowY0 + 2 * kRowH, "Ql" + std::to_string(bu.stat10));
         font->drawTextPreserve(fb, col1, rowY0 + 2 * kRowH, "Ex" + std::to_string(bu.stat11));
     }
