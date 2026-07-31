@@ -17,10 +17,14 @@
 #include "battle/battle_model.h"
 #include "battle/camera.h"
 #include "battle/tile_set.h"
+#include "combat_test_util.h"
 #include "gamedata/game_set.h"
 #include "gamedata/roster.h"
 #include "gamedata/tileinfo.h"
 #include "platform/framebuffer.h"
+#include "rules/combat.h"
+#include "rules/rng.h"
+#include "rules_test_util.h"
 #include "shell/screens/battle_hud.h"
 #include "shell_test_util.h"
 #include "ui/font_atlas.h"
@@ -127,6 +131,10 @@ constexpr uint8_t kFontInk = 1;
 constexpr uint8_t kInkGold = 126;  // battle_hud.cpp's own literal (Task 13 re-pin)
 constexpr uint8_t kRedDot = 135;
 constexpr uint8_t kBlueDot = 149;
+// Stage 8 (issue #8): battle_hud.cpp's own kBarGoodIndex literal (the
+// stat-bar "good" tier) -- kInkGold/kRedDot above double as the "fair"/"poor"
+// tiers there, so no separate literal is needed for those two.
+constexpr uint8_t kBarGood = 80;
 
 bool rectHasIndex(const IndexedFramebuffer& fb, int x0, int y0, int w, int h, uint8_t index) {
     for (int y = y0; y < y0 + h; ++y)
@@ -1138,4 +1146,223 @@ TEST_CASE("corpus: selected Beauregard (BULL1 unit 1003) draws CLEADER.LBM's rea
     // Left panel's portrait rect abs origin (6,369) -- see the synthetic
     // "resolved leader + loaded sheet" test above for the same rect derivation.
     CHECK(fb.pixel(6 + 5, 369 + 5) == expected);
+}
+
+// --- Stage 8 (issue #8): Morale/Organization/Health bars + "Toggle Unit
+// Data" expanded view -----------------------------------------------------
+//
+// Rect derivation, reused by every test below: left panel's statRect =
+// panelRect(0){0,365,320,74} + kLeftLayout.stat{77,3,145,60} -> abs
+// {77,368,145,60}. The three bars sit at statRect.x+34/+50/+66 (Org/Health/
+// Morale, drawUnitPanel's own kBars table), y=statRect.y+3, 12 wide, 44
+// tall (drawStatBar's own citation) -- so Org={111,371,12,44},
+// Health={127,371,12,44}, Morale={143,371,12,44}. Right panel's statRect is
+// {410,368,145,60} (kRightLayout.stat{90,3,145,60} + panelRect(1){320,365}),
+// giving Org/Health/Morale bars at {444,371,...}/{460,371,...}/{476,371,...}.
+
+TEST_CASE("Stage 8: Organization/Health/Morale draw as three color-coded, proportionally-filled "
+         "bars in the compact (default) view -- high/mid/low stats land in different tiers",
+         "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+
+    UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
+    BattleModel m = makeModel(0, {u});
+    // stat7 (Org) = 90 -> "good" tier (>=66), full-height fill (fillH capped
+    // at the 42px interior). stat8 (Health) = 50 -> "fair" tier (>=33),
+    // partial fill (~25/42). stat9 (Morale) = 10 -> "poor" tier (<33), a
+    // short fill (~5/42) -- battlefield.md's own "no band/word conversion --
+    // always the raw stat9 value" finding means this port's tiers are a
+    // presentation-only bucketing of that same raw number, not a new field.
+    m.state.units[0].stat7 = 90;
+    m.state.units[0].stat8 = 50;
+    m.state.units[0].stat9 = 10;
+    hud.noteSelection(0, 0);
+
+    CHECK_FALSE(hud.expandedView(0));  // compact is the default, matching the original
+
+    IndexedFramebuffer fb;
+    Camera cam(10, 10);
+    hud.render(h.ctx, fb, m, cam);
+
+    // Bottom-interior row (y=413, one row above each bar's own bottom
+    // border) is filled for ANY value>=1 (drawStatBar's bottom-anchored
+    // fill) -- confirms each bar shows its OWN, distinct tier color there.
+    CHECK(fb.pixel(117, 413) == kBarGood);   // Org: good
+    CHECK(fb.pixel(133, 413) == kInkGold);   // Health: fair
+    CHECK(fb.pixel(149, 413) == kRedDot);    // Morale: poor
+
+    // Top-interior row (y=372, one row below each bar's own top border):
+    // Org (fully filled) still shows its tier color there; Health and
+    // Morale (partial fills, anchored at the BOTTOM) do not -- proving the
+    // fill height is genuinely proportional, not "always full."
+    CHECK(fb.pixel(117, 372) == kBarGood);
+    CHECK(fb.pixel(133, 372) != kInkGold);
+    CHECK(fb.pixel(149, 372) != kRedDot);
+
+    // Morale's own short bar never shows the OTHER two tiers' colors either
+    // (statBarTierColor picks exactly one).
+    CHECK_FALSE(rectHasIndex(fb, 143, 371, 12, 44, kBarGood));
+}
+
+TEST_CASE("Stage 8: a left click on a panel's stat sub-rect toggles that side's expanded view; "
+         "right-click and off-target clicks don't; each side toggles independently",
+         "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+    Camera cam(10, 10);
+
+    CHECK_FALSE(hud.expandedView(0));
+    CHECK_FALSE(hud.expandedView(1));
+
+    // Left panel's statRect center: (77+222)/2=149, (368+428)/2=398.
+    CHECK(hud.handleEvent(UiEvent::mouseDown(149, 398), cam));
+    CHECK(hud.expandedView(0));
+    CHECK_FALSE(hud.expandedView(1));  // the OTHER side is untouched
+
+    CHECK(hud.handleEvent(UiEvent::mouseDown(149, 398), cam));  // clicking again flips it back
+    CHECK_FALSE(hud.expandedView(0));
+
+    // Right-click: NOT a toggle gesture (right-click is reserved for unit
+    // selection everywhere else in this HUD/map -- battlefield.md's
+    // "Selection model" -- so the stat rect must not double as both).
+    hud.handleEvent(UiEvent::mouseDown(149, 398, /*right=*/true), cam);
+    CHECK_FALSE(hud.expandedView(0));
+
+    // A click on the bottom bar but OUTSIDE either stat sub-rect (left
+    // panel's own body, x=10 -- well clear of statRect's x=77..222) doesn't
+    // toggle anything.
+    hud.handleEvent(UiEvent::mouseDown(10, 436), cam);
+    CHECK_FALSE(hud.expandedView(0));
+    CHECK_FALSE(hud.expandedView(1));
+
+    // Right panel's statRect center: (410+555)/2=482, same y=398.
+    CHECK(hud.handleEvent(UiEvent::mouseDown(482, 398), cam));
+    CHECK(hud.expandedView(1));
+    CHECK_FALSE(hud.expandedView(0));
+}
+
+TEST_CASE("Stage 8: expanded view swaps the compact bars for Org/Hlt/Mor/Sup/Ql/Ex text; "
+         "toggling back restores the bars",
+         "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+
+    UnitRecord u = makeUnit(1, 0, 99999, 99999, 0, 18, 31);
+    BattleModel m = makeModel(0, {u});
+    m.state.units[0].stat7 = 90;   // Org -- "good" tier, so its bar is unambiguous
+    m.state.units[0].stat8 = 50;
+    m.state.units[0].stat9 = 10;
+    m.state.units[0].stat10 = 44;
+    m.state.units[0].stat11 = 33;
+    m.state.units[0].supply = 8;
+    hud.noteSelection(0, 0);
+
+    Camera cam(10, 10);
+
+    // Compact (default): Org's bar (kBarGood) fills the bar footprint.
+    IndexedFramebuffer compact;
+    hud.render(h.ctx, compact, m, cam);
+    CHECK(rectHasIndex(compact, 111, 371, 12, 44, kBarGood));
+
+    // Toggle on via the left panel's own stat rect.
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(149, 398), cam));
+    REQUIRE(hud.expandedView(0));
+
+    IndexedFramebuffer expanded;
+    hud.render(h.ctx, expanded, m, cam);
+    // The bars are GONE (this port's toggle is mutually exclusive, matching
+    // the original's own two-separate-functions dispatch) -- no tier color
+    // anywhere in their old footprint.
+    CHECK_FALSE(rectHasIndex(expanded, 109, 371, 90, 44, kBarGood));
+    CHECK_FALSE(rectHasIndex(expanded, 109, 371, 90, 44, kRedDot));
+    // The six new fields draw as plain text instead (col0=statRect.x+32=109,
+    // col1=statRect.x+74=151; 3 rows from statRect.y+2=370) -- this
+    // synthetic harness's font paints every glyph at ink index 1 (kFontInk),
+    // so "some ink landed in the text region" is the same probe this file's
+    // other font-drawing tests already use (no MP/FP digit draws land this
+    // far right -- those sit at statRect.x+2=79).
+    CHECK(rectHasIndex(expanded, 109, 370, 90, 40, kFontInk));
+
+    // Toggle back off: the bars reappear, unchanged.
+    REQUIRE(hud.handleEvent(UiEvent::mouseDown(149, 398), cam));
+    CHECK_FALSE(hud.expandedView(0));
+    IndexedFramebuffer backToCompact;
+    hud.render(h.ctx, backToCompact, m, cam);
+    CHECK(rectHasIndex(backToCompact, 111, 371, 12, 44, kBarGood));
+}
+
+TEST_CASE("[INV] a real attack through resolveAttack (the rules API, not a hand-set stub) changes "
+         "the defender's live stat9, and the SAME BattleHud re-render reflects the new value",
+         "[battle_hud]") {
+    Harness h;
+    BattleHud hud;
+    hud.load(h.ctx.paths);
+
+    // Same adjacent-melee recipe attrition_test.cpp's own "melee second
+    // exchange" test already proves legal (hex 0 -> hex 1, unitType 9001,
+    // weapon 501/melee, FixedRng(0) forcing every roll to succeed) -- reused
+    // rather than re-derived, since this test's own point is BattleHud's
+    // wiring to live state, not combat's legality rules (already covered
+    // by attrition_test.cpp/combat_morale_test.cpp).
+    const SpreadTable unitTypes = rules_test::makeUnitTypes();
+    const SpreadTable weapons = rules_test::makeWeapons();
+    const ScenarioMap map = rules_test::makeUniformMap(6, 6);
+    const TileInfoTable tileInfo = rules_test::makeUniformTileInfo();
+    const TerrFxTable terrFx = rules_test::makeUniformTerrFx();
+    const TransFxTable transFx = rules_test::makeUniformTransFx();
+
+    ScenarioSet set = rules_test::makeSet(
+        {
+            rules_test::makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500),  // attacker (Confederate), hex 0
+            rules_test::makeUnit(2000, 1, 1, 0, 9001, 5, 500, 500),  // defender (Union), hex 1
+        },
+        unitTypes, weapons);
+    for (auto& ur : set.roster.units) ur.weaponId = 501;  // melee, Range 0
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+
+    BattleModel m(std::move(set));
+    m.playerSide = 0;
+    for (auto& bu : m.state.units) {
+        bu.stat7 = bu.stat8 = bu.stat10 = bu.stat11 = 80;
+        bu.supply = 8;
+    }
+    m.state.units[1].stat9 = 60;  // defender's starting morale, mid-range (no clamp edge)
+    hud.noteSelection(1, 1);      // right panel shows the defender (state index 1)
+
+    Camera cam(6, 6);
+    IndexedFramebuffer before;
+    hud.render(h.ctx, before, m, cam);
+    const int moraleBefore = m.state.units[1].stat9;
+
+    FixedRng rng(0);
+    const AttackResult r = resolveAttack(m.state, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons,
+                                         terrFx, transFx, tileInfo, map, rng, nullptr);
+    REQUIRE(r.ok);
+    const int moraleAfter = m.state.units[1].stat9;
+    // The core [INV] claim: a real rules-API call changed the live field the
+    // panel reads -- not a hand-set stub, and refreshUnitMorale (the same
+    // function this stage's attrition work wired up) is what wrote it.
+    CHECK(moraleAfter != moraleBefore);
+
+    IndexedFramebuffer after;
+    hud.render(h.ctx, after, m, cam);
+
+    // Right panel's morale bar rect (this test file's own citation above):
+    // {476,371,12,44}. A changed stat9 must move the bottom-anchored fill's
+    // own top edge -- there's no cached copy anywhere in BattleHud, so a
+    // stale render would be pixel-IDENTICAL to `before` here.
+    bool differs = false;
+    for (int y = 371; y < 371 + 44 && !differs; ++y) {
+        for (int x = 476; x < 476 + 12; ++x) {
+            if (before.pixel(x, y) != after.pixel(x, y)) {
+                differs = true;
+                break;
+            }
+        }
+    }
+    CHECK(differs);
 }

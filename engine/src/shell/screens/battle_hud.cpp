@@ -269,6 +269,23 @@ constexpr uint8_t kViewportInk = 255;      // white
 // a frame outline against) moves to the corrected value with it.
 constexpr uint8_t kInkGold = 126;
 
+// --- Stat-bar tiers (Stage 8, issue #8: Morale/Org/Health bars) ---------
+// battlefield.md's Stage 8 section: the original color-codes these three
+// bars (ui_MoraleBarColorSelect/ui_StatBarColorTier) but its exact cutoffs
+// weren't chased ("bounded" -- not code-derived). This port picks a plain
+// 3-tier traffic-light split (>=66 good, >=33 fair, else poor) as a
+// documented approximation, NOT a citation -- a future dyntrace pass could
+// still pin the real thresholds. Every index below is a genuine SCRNPART.LBM
+// palette entry (a scratch palette dump, this task, same method every other
+// literal in this file cites), not an invented RGB: 80 (99,147,35, olive
+// green) is the SAME real pixel kTerrainFillIndex above already samples, just
+// under its own name for this unrelated use; the poor/fair tiers reuse
+// kRedDotIndex/kInkGold outright (already-cited real indices) rather than
+// mint redundant new names for the same colors.
+constexpr uint8_t kBarGoodIndex = 80;   // (99,147,35) -- good (>=66)
+// kInkGold (126) doubles as the fair tier (33-65); kRedDotIndex (135) as the
+// poor tier (<33) -- see their own citations above.
+
 // --- Terrain thumbnail (Round-3 Item 2) ---------------------------------
 // terrain.lbm/nterrain.lbm's grid, CODE-EXACT (FUN_0049b760, unitbox.c
 // "Unable to allocate terrain portrait buffer"): 71x30 cells (0x47x0x1e), 9
@@ -414,6 +431,34 @@ void drawDisabledStipple(IndexedFramebuffer& fb, const Rect& r) {
     for (int y = y0; y < y1; ++y) {
         for (int x = x0 + ((x0 + y) & 1); x < x1; x += 2) fb.putPixel(x, y, 0);
     }
+}
+
+// kBarGoodIndex's own citation covers the tier-color sourcing; this just
+// picks among the three by value.
+uint8_t statBarTierColor(int value) {
+    if (value >= 66) return kBarGoodIndex;
+    if (value >= 33) return kInkGold;
+    return kRedDotIndex;
+}
+
+// Stage 8 (issue #8): a simple color-coded vertical bar meter, built from
+// this file's own fillRect/drawFrame primitives -- the PORT-RULE's "port a
+// simple bar using the port's existing rect/fill primitives (preferred if
+// cheap)" option, since no dedicated bar widget exists anywhere in this
+// codebase (a fresh grep at this task's start found none). `value` is a
+// clamped 1-99 roster stat (stat7/stat8/stat9); the fill height mirrors
+// ui_DrawVerticalBarMeter's own rule (battlefield.md: "stamps ceil(stat9/2)
+// 1px rows") -- ceil(value/2), bottom-anchored inside the track, capped to
+// the track's own interior height so an oversized rect never overflows its
+// frame. An empty (0-value) bar still draws its frame, matching the
+// strength-box/portrait/terrain-thumb "always show the frame" convention
+// this file already uses for deferred/absent content.
+void drawStatBar(IndexedFramebuffer& fb, int x, int y, int w, int h, int value) {
+    drawFrame(fb, x, y, w, h, kInkGold);
+    const int clamped = std::clamp(value, 0, 99);
+    const int interior = h - 2;
+    const int fillH = std::min(interior, (clamped + 1) / 2);
+    if (fillH > 0) fillRect(fb, x + 1, y + h - 1 - fillH, w - 2, fillH, statBarTierColor(clamped));
 }
 
 }  // namespace
@@ -573,6 +618,26 @@ bool BattleHud::handleEvent(const UiEvent& e, Camera& cam) {
         // battlefield.md: "reverts on clicking the main map" -- any click
         // outside the whole minimap window (title bar or content) drops focus.
         if (!minimapRect_.contains(e.x, e.y)) minimapFocused_ = false;
+
+        // Stage 8 (issue #8): a left click over either panel's own stat
+        // sub-rect toggles that side's compact-bars/expanded-text view --
+        // battlefield.md's Stage 8 section: the original reaches
+        // ui_DrawUnitStatBlockExpanded via "message-bar hint id 103, 'Toggle
+        // Unit Data'... clicking the stat-block area." Right-click is
+        // reserved for unit selection everywhere else in this HUD/map
+        // (battlefield.md's "Selection model"), so this gates on left only,
+        // matching every other button in this file (buttonClicked's own
+        // !e.rightButton gate).
+        if (!e.rightButton) {
+            for (int side = 0; side < 2; ++side) {
+                const PanelLayout& layout = side == 0 ? kLeftLayout : kRightLayout;
+                const Rect panel = panelRect(side);
+                if (offsetBy(layout.stat, panel.x, panel.y).contains(e.x, e.y)) {
+                    expandedView_[size_t(side)] = !expandedView_[size_t(side)];
+                    return true;
+                }
+            }
+        }
         return bottomBarRect().contains(e.x, e.y);
     }
 
@@ -765,6 +830,69 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     const int strengthW = font->textWidthPreserve(strengthText);
     font->drawTextPreserve(fb, strengthBox.x + strengthBox.w / 2 - strengthW / 2,
                            strengthBox.y + strengthBox.h / 2 - font->height() / 2, strengthText);
+
+    // Stage 8 (issue #8): Morale/Organization/Health, in whichever of the two
+    // views this side is currently toggled to (expandedView() -- see its own
+    // citation). Placed in the middle of statRect, between the boot/FP column
+    // (x+2..~30) and the strengthBox above (x+w-30..w) -- this port's own
+    // figurine-slot region, currently blank (the 4 figurine icons and mode/
+    // tier art are a separate, still-deferred art gap, unrelated to these
+    // data-backed fields).
+    if (!expandedView_[size_t(side)]) {
+        // Compact/default view: three color-coded vertical bars (bar meter's
+        // own citation covers height/color) -- Org/Health/Morale, matching
+        // the original's own left-to-right bar order (battlefield.md's field
+        // table: Mor at x+0x73-ish, Org at x+0x35-ish, Health at x+0x51-ish,
+        // i.e. Org, Health, Morale left to right). Single-letter labels below
+        // each bar are this port's OWN addition (not in the original, which
+        // identifies these by fixed position/icon context alone) -- this
+        // port has no icon sheet here, so a letter substitutes for legibility.
+        static constexpr int kBarW = 12, kBarGap = 16, kBarH = 44;
+        const int barX0 = statRect.x + 34;
+        const int barY = statRect.y + 3;
+        const struct { int stat; const char* label; } kBars[3] = {
+            {bu.stat7, "O"}, {bu.stat8, "H"}, {bu.stat9, "M"}};
+        for (int i = 0; i < 3; ++i) {
+            const int x = barX0 + i * kBarGap;
+            drawStatBar(fb, x, barY, kBarW, kBarH, kBars[i].stat);
+            font->drawTextPreserve(fb, x + 2, barY + kBarH + 2, kBars[i].label);
+        }
+    } else {
+        // "Toggle Unit Data" view: the same six NEW fields as plain decimal
+        // text -- Org/Hlth/Mor (stat7/stat8/stat9, code-confirmed identity,
+        // battlefield.md's Stage 8 section) and Sup/Qual/Exp (bu.supply/
+        // stat10/stat11). NOT a byte-exact reproduction of the original's own
+        // 3-row/4-column expanded grid (which also re-draws MP/#Men/FP at yet
+        // other positions inside the same sub-rect) -- this port's MP/FP/
+        // #Men are already always visible at their own compact-view positions
+        // above, so this block only needs to add the fields THIS toggle
+        // exists to reveal, in a simple 3-row/2-column grid that fits the
+        // same freed-up space the bars use. stat10-vs-stat11 Qual/Exp
+        // identity is an OPEN, low-stakes either-way call (battlefield.md:
+        // "two candidates, two slots, not corpus-distinguishable... harmless
+        // either way") -- labeled stat10=Qual/stat11=Exp here, arbitrarily
+        // but consistently with their declared field order.
+        //
+        // Labels are 2-letter, no separator space (e.g. "Or99") -- the
+        // preserve-ink path draws every glyph at its own carved width up to a
+        // fixed cellWidth=10px ceiling (font_atlas.cpp's scanGlyphWidth), so
+        // a 4-char label+value pair never exceeds 40px even in the
+        // synthetic-test worst case (a solid-ink sheet, every glyph at the
+        // full 10px); col1 (below) still clears strengthBox's left edge
+        // (statRect.x+115) with room to spare. Supply values stay small in
+        // practice (u14/initial-supply's own corpus range is 0-14, docs/
+        // formats/udt.md) so this budget holds in the real game too.
+        const int col0 = statRect.x + 32;
+        const int col1 = statRect.x + 74;
+        const int rowY0 = statRect.y + 2;
+        constexpr int kRowH = 14;
+        font->drawTextPreserve(fb, col0, rowY0, "Or" + std::to_string(bu.stat7));
+        font->drawTextPreserve(fb, col1, rowY0, "Hl" + std::to_string(bu.stat8));
+        font->drawTextPreserve(fb, col0, rowY0 + kRowH, "Mo" + std::to_string(bu.stat9));
+        font->drawTextPreserve(fb, col1, rowY0 + kRowH, "Su" + std::to_string(bu.supply));
+        font->drawTextPreserve(fb, col0, rowY0 + 2 * kRowH, "Ql" + std::to_string(bu.stat10));
+        font->drawTextPreserve(fb, col1, rowY0 + 2 * kRowH, "Ex" + std::to_string(bu.stat11));
+    }
 
     // Leader portrait (Round-3 Item 1): real blit when the unit's leader
     // resolves (bu.leaderIdx, Task 6 -- see the name-draw citation above)
