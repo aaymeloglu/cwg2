@@ -25,6 +25,7 @@
 - Layering: `cwg2_rules` links PUBLIC `cwg2_gamedata` ONLY (no render/SDL/ui). `BattleScreen` stays SDL-free/headless.
 - Workflow per task: fresh implementer, TWO-STAGE review (spec reviewer independently re-derives every shard/data claim; then quality review for DRY/simplification), polish until APPROVE, commit per task with **explicit `git add <paths>`, never `git commit -a`**.
 - Empirical trajectory check: run `./engine/build/cwg2 --data iso/CWG2DATA --scenario BULL1 --grind-unit <id> --grind-attacks 5` before and after any rules-behavior task and eyeball the printed trajectory — four gameplay-visible bugs this stage were invisible to shard-review and obvious the moment someone printed one. Reviews of rules-behavior tasks include one grind run alongside the two-stage review above.
+- Bounded-band test lesson (W3 gate-polarity fix): a bounded band is for genuine, expected VARIANCE (RNG, corpus data drift) — never a way to absorb an unresolved derivation disagreement between two readings of the same bytes. State the band's own justification in its comment every time (what varies, and why the band's width is the right size for that variance), so a reviewer can tell "band because of X" apart from "band because we weren't sure."
 
 ## File structure (what Stage 8 creates/modifies)
 

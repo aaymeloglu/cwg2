@@ -2562,6 +2562,37 @@ TEST_CASE("Task 8.5: end-turn's bulk-resupply modal actually debits the pool and
     REQUIRE(s.turnModalOpen());                    // finishEndTurn() still ran afterward
 }
 
+TEST_CASE("Stage 8 W3 fix round (quality review CRITICAL catch): the HUMAN end-turn path -- "
+         "pressing 'T', confirming the bulk-resupply modal -- ALSO runs the idle-unit "
+         "auto-rest sweep, not just the AI path. This drives the real handleEvent()/modal "
+         "flow, NOT devApplyBulkResupply directly, so it would have caught the pre-fix bug "
+         "where battle_screen.cpp's own confirm handler called endTurnBulkResupply "
+         "straight, bypassing the sweep entirely for a human player") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
+    s.setSupplyPoolForTest(0, 10000);
+
+    const int mpBefore = s.model().state.units[0].mp;
+    REQUIRE(mpBefore > 0);  // idle -- never moved, still at its full allotment (the sweep's own gate)
+    const int stat7Before = s.model().state.units[0].stat7;
+    const int stat8Before = s.model().state.units[0].stat8;
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // the SAME menu/hotkey path a human player uses
+    REQUIRE(s.resupplyModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm Full -- the human's own modal confirm
+    CHECK_FALSE(s.resupplyModalOpen());
+
+    // The idle-unit auto-rest sweep's own direct evidence: stat7/stat8 rose
+    // (kTerrFxText's own O-Rest/H-Rest=-8/-8 for every row, FixedRng-free real
+    // StdRng here, so a nonzero binomial gain is near-certain, not merely
+    // possible). Before the fix, this unit's stat7/8 stayed FLAT -- the sweep
+    // never ran on this path at all.
+    CHECK(s.model().state.units[0].stat7 > stat7Before);
+    CHECK(s.model().state.units[0].stat8 > stat8Before);
+}
+
 TEST_CASE("Task 8.5: cancelling the end-turn bulk modal (Escape) does NOT advance the turn") {
     Harness h;
     BattleScreen s(makeTestModel());

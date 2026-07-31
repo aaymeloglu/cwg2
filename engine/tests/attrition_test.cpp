@@ -9,6 +9,8 @@
 // magnitude.
 #include <catch2/catch_test_macros.hpp>
 
+#include <tuple>
+
 #include "combat_test_util.h"
 #include "gamedata/roster.h"
 #include "rules/battle_state.h"
@@ -507,21 +509,28 @@ TEST_CASE("resolveAttack: melee's second exchange fires UNCONDITIONALLY (this po
     CHECK(lossBroke >= singleExchangeOrgLoss * 2);
 }
 
-TEST_CASE("resolveAttack: kShortNoReturn/kRangedMutual's ordinary exchange does NOT wear the "
-          "attacker via the hot-lead component -- only melee/rear-attack's second exchange (and "
-          "the still-unported GH #11 duel block) touches attacker-role hot-lead [RE: 0048dee0/"
-          "0048e740 grepped zero times for a g_ComboAttackerUnit-indexed hot-lead call outside "
-          "the duel block]") {
+TEST_CASE("resolveAttack: NEITHER kShortNoReturn NOR kRangedMutual's ordinary exchange wears "
+          "the attacker via the hot-lead component -- only melee/rear-attack's second exchange "
+          "(and the still-unported GH #11 duel block) touches attacker-role hot-lead [RE: "
+          "0048dee0/0048e740 grepped zero times for a g_ComboAttackerUnit-indexed hot-lead call "
+          "outside the duel block]") {
     Fixture fx;
-    auto attackerHealthLoss = [&](int weaponId) {
+    // `defenderWeaponId` lets the kRangedMutual case give the defender its
+    // OWN Range>1 weapon (505) so a genuine return-fire round actually runs
+    // (mutual fire is this dispatch's whole point) and produces real,
+    // nonzero severity -- unlike a Range-0 defender, which would leave the
+    // duel-block/return-fire path structurally unexercised and this test
+    // blind to a real regression there, same as the short-range case below
+    // was blind to kRangedMutual specifically before this fix round.
+    auto attackerHealthLoss = [&](int attackerWeaponId, int defenderWeaponId) {
         ScenarioSet set = makeSet(
             {
                 makeUnit(1000, 0, 0, 0, 9001, 5, 2000, 2000),  // attacker
                 makeUnit(2000, 1, 1, 0, 9001, 5, 2000, 2000),  // defender (adjacent, hex 1)
             },
             fx.unitTypes, fx.weapons);
-        set.roster.units[0].weaponId = weaponId;
-        set.roster.units[1].weaponId = 501;  // melee, so it can return-fire when in reach
+        set.roster.units[0].weaponId = attackerWeaponId;
+        set.roster.units[1].weaponId = defenderWeaponId;
         set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
         BattleState st = buildBattleState(set);
         for (auto& u : st.units) {
@@ -535,19 +544,18 @@ TEST_CASE("resolveAttack: kShortNoReturn/kRangedMutual's ordinary exchange does 
         const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
                                              fx.terrFx, fx.transFx, fx.tileInfo, fx.map, always, nullptr);
         REQUIRE(r.ok);
-        return 99 - st.units[0].stat8;  // attacker's own health loss this attack
+        // dispatch + attacker's own health loss + this attack's own return-
+        // fire casualty count (so the ranged-mutual call site below can
+        // confirm real, nonzero severity actually fed the return-fire round
+        // rather than silently probing a structurally-blind zero-severity
+        // case).
+        return std::tuple{r.dispatch, 99 - st.units[0].stat8, r.attackerCasualties};
     };
 
-    // weapon 502 (Range 1, kShortNoReturn -- combat_test_util.h's own
-    // citation): no return-fire round exists at all for this dispatch, so
-    // there's no severity to feed an attacker-role hot-lead call even if one
-    // existed -- the attacker's own health loss here is ENTIRELY the
-    // unconditional terrain component (kAttack), never hot-lead.
-    const int shortRangeLoss = attackerHealthLoss(502);
     // The terrain-only floor, read directly (severity-independent, so this
     // is an exact ceiling check, not a guess): O-Attack/H-Attack's own
-    // magnitude for this fixture, ONE exchange (kShortNoReturn has no
-    // second-exchange concept at all).
+    // magnitude for this fixture, ONE exchange (neither dispatch has a
+    // second-exchange concept).
     ScenarioSet probeSet = makeSet({makeUnit(3000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
     probeSet.roster.units[0].weaponId = 501;
     probeSet.roster = resolveRoster(probeSet.roster.units, {}, {}, fx.unitTypes, fx.weapons);
@@ -558,12 +566,31 @@ TEST_CASE("resolveAttack: kShortNoReturn/kRangedMutual's ordinary exchange does 
                           fx.transFx, /*difficulty=*/0, /*timeOfDayBonus=*/0, always);
     const int terrainOnlyAttackerLoss = 99 - probe.units[0].stat8;
 
-    // MUTATION TARGET (the team-lead-requested tooth): if a future edit
-    // wrongly added an attacker-role hot-lead call to kShortNoReturn's own
-    // exchange, shortRangeLoss would exceed this terrain-only ceiling
-    // (hot-lead is strictly additive, never negative) -- this equality is
-    // the tooth that catches it.
+    // weapon 502 (Range 1, kShortNoReturn -- combat_test_util.h's own
+    // citation): no return-fire round exists at all for this dispatch, so
+    // there's no severity to feed an attacker-role hot-lead call even if one
+    // existed.
+    const auto [shortDispatch, shortRangeLoss, shortCasualties] = attackerHealthLoss(502, 501);
+    REQUIRE(shortDispatch == CombatDispatch::kShortNoReturn);
+    (void)shortCasualties;  // kShortNoReturn has no return-fire round, so this is always 0 -- not asserted
     CHECK(shortRangeLoss == terrainOnlyAttackerLoss);
+
+    // weapon 505 (Range 5, kRangedMutual) attacking, defender ALSO weapon
+    // 505 (Range 5) so return fire genuinely runs (mutual fire, this
+    // dispatch's whole point). REQUIRE nonzero attackerCasualties confirms
+    // real severity actually fed the return-fire round, so this isn't a
+    // structurally-blind probe the way a Range-0 defender would be.
+    const auto [rangedDispatch, rangedLoss, rangedCasualties] = attackerHealthLoss(505, 505);
+    REQUIRE(rangedDispatch == CombatDispatch::kRangedMutual);
+    REQUIRE(rangedCasualties > 0);
+
+    // MUTATION TARGET (the team-lead-requested tooth, now covering BOTH
+    // dispatch kinds): if a future edit wrongly added an attacker-role
+    // hot-lead call to either wrapper's own ordinary exchange, the
+    // corresponding loss would exceed this terrain-only ceiling (hot-lead
+    // is strictly additive, never negative) -- these equalities are the
+    // teeth that catch it.
+    CHECK(rangedLoss == terrainOnlyAttackerLoss);
 }
 
 TEST_CASE("sweepRoutedUnitsForRally: a non-routed unit (outcomeCode==0) is never touched") {
