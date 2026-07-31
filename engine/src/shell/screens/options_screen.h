@@ -12,6 +12,8 @@
 
 namespace cwg2 {
 
+class FontAtlas;
+
 // GamePhase::Options — the one genuine Win95-chrome screen in the shell
 // (re/notes/shellflow.md row 7; ui_OptionsDlgProc 004d3150, template 0xbe). A
 // centered gray Win32 dialog laid out from the template's dialog-unit
@@ -56,6 +58,10 @@ private:
     void build(AppContext&);
     void commit(AppContext&);   // read widgets -> work_ -> ctx.prefs + save
     void drawChrome(AppContext&, IndexedFramebuffer&) const;
+    // The font this screen draws its own text with -- menuFont first (see
+    // its own citation in options_screen.cpp: kSmallFontSpec's 'c' glyph is a
+    // baked original-asset defect on this screen's font row).
+    static const FontAtlas* chromeFont(AppContext&);
 
     AppContext* ctx_ = nullptr;  // for the Confirm-button callback (main_menu pattern)
     Prefs work_;                 // local working copy; committed only on Confirm

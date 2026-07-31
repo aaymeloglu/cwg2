@@ -242,8 +242,23 @@ void OptionsScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     }
 }
 
+// GH #24 / re/notes/fonts.md: kSmallFontSpec's carved 'c' (row 0x23) is
+// pixel-identical to its 'o' -- verified against the shipped FONTS.LBM
+// (ink-mask compare) AND against a real in-game screenshot
+// (re/oracle/47-armory-weapons-report.png's "Purchase:" label renders the
+// same closed 'c'), so this is a baked ORIGINAL-asset defect, not a port
+// carve bug -- the original never exposed it because this dialog is a real
+// Win32 GDI dialog there (MS Sans Serif), not this bitmap font. kMenuFontSpec
+// (row 0)'s 'c' IS distinct from 'o' (font_atlas_test.cpp pins both), so this
+// screen deliberately prefers menuFont over the shell's usual smallFont-first
+// choice -- every other font metric (height, textWidth) is generic, so the
+// rest of this screen's layout is unaffected by the swap.
+const FontAtlas* OptionsScreen::chromeFont(AppContext& ctx) {
+    return ctx.menuFont ? ctx.menuFont.get() : ctx.smallFont.get();
+}
+
 void OptionsScreen::drawChrome(AppContext& ctx, IndexedFramebuffer& fb) const {
-    const FontAtlas* f = ctx.smallFont ? ctx.smallFont.get() : ctx.menuFont.get();
+    const FontAtlas* f = chromeFont(ctx);
 
     // Group-box frames: gap the top border for the caption (only if we can
     // measure it; without a font, draw a solid frame).
@@ -295,7 +310,7 @@ void OptionsScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
 
     drawChrome(ctx, fb);
 
-    const FontAtlas* f = ctx.smallFont ? ctx.smallFont.get() : ctx.menuFont.get();
+    const FontAtlas* f = chromeFont(ctx);
     if (f) {
         f->drawText(fb, originX_ + 6, originY_ - kCaptionH + 4, "Options",
                     ctx.style.selectedTextColor());

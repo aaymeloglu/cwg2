@@ -227,3 +227,53 @@ pins** — an off-by-one row/column shift would change them.
 - **`primaryCol` wrap quirk.** On row wrap the budget resets to a full `0x280`
   rather than `0x280 - primaryCol`; harmless because every shipped BuildFont
   call passes `primaryCol == 0`. Replicated faithfully.
+
+## GH #24: the carved 'c' glyph is pixel-identical to 'o' (a shipped-asset defect, not a carve bug)
+
+Owner playtest of the Options screen reported every lowercase 'c' rendering as
+'o' ("Diffloulty", "Musio", "Sorolling Speed", "Auto-Resolution Switohing").
+Investigation (ink-mask pixel comparison directly against the shipped
+`FONTS.LBM`, bypassing `FontAtlas::carve` entirely so the carve arithmetic
+itself is not in the loop):
+
+- **`kSmallFontSpec` (row `0x23`) and `kNameplateFontSpec` (row `0xac`, and by
+  the recolor-twin pin above, row `0x7d`) all carve 'c' as byte-for-byte the
+  same ink mask as their own 'o'** — a fully closed ring, no right-side
+  opening. **`kMenuFontSpec` (row `0`, h8) does NOT have this problem** — its
+  'c' is a distinct, correctly open shape (confirmed both by direct pixel
+  dump and by `font_atlas_test.cpp`'s pinned regression test).
+- **This is not a carve-arithmetic bug.** The full a-through-t alphabet strip
+  was dumped and hand-checked glyph-by-glyph for `kSmallFontSpec`'s wrapped
+  row: every other letter (`a,b,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t`) carves a
+  distinct, correct letterform (`b`/`d`/`h` all show the expected ascender
+  stem, `e` shows its crossbar distinct from `o`, etc.) — only `c` is
+  anomalous. A wrong row/column offset or an off-by-one in the cell walk
+  would garble neighboring glyphs too, not just one; it doesn't, so the
+  carve is faithfully copying whatever the sheet actually contains at that
+  cell.
+- **Corroborated by a real screenshot of the original game**:
+  `re/oracle/47-armory-weapons-report.png`'s "Purchase:" label — this exact
+  UI-text font, in actual 1997 gameplay, not a synthetic test — shows the
+  same closed 'c'. The original ships this art as-is.
+- **Why the original never exposed it**: the Options dialog itself
+  (`dialog_190`, this issue's screen) is a genuine Win32 GDI dialog (`DS_SETFONT`,
+  8pt MS Sans Serif — see `resources.md`) in the original — it never routes
+  through this bitmap font system at all. Only the port's (reasonable) choice
+  to substitute a bitmap font for that GDI dialog's text exposes a glyph
+  defect that was always latent in `FONTS.LBM` but invisible in 1997.
+- **Fix applied**: `OptionsScreen` now prefers `ctx.menuFont` (`kMenuFontSpec`)
+  over `ctx.smallFont` (`kSmallFontSpec`) for its own chrome/widget text
+  (`OptionsScreen::chromeFont`, `options_screen.cpp`) — a font-choice swap, not
+  a pixel patch to the shipped asset. Every other font metric this screen uses
+  (`height()`, `textWidth()`) is generic, so the swap doesn't otherwise change
+  layout. `kNameplateFontSpec`'s copy of the same defect is untouched (out of
+  this issue's scope — GH #7, below — and no scenario title in the shipped
+  set is known to need a lowercase 'c'; flagged here for whoever eventually
+  audits the ~10 `DAT_005e0618` label-lane call sites this file already notes
+  as deferred).
+- **Tests**: `font_atlas_test.cpp` pins both halves — `kMenuFontSpec`'s 'c' is
+  asserted distinct from 'o' (regression guard for the screens that now rely
+  on it), and `kSmallFontSpec`/`kNameplateFontSpec`'s 'c' == 'o' is asserted
+  too (an `[INV]` pin, so this known original-asset defect isn't later
+  mistaken for "already fixed" or silently reintroduced as a regression
+  target).

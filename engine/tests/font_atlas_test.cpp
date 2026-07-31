@@ -387,3 +387,53 @@ TEST_CASE("fonts.md correction [INV, verified against the real FONTS.LBM]: row 0
     CHECK(diff7dac == 0);    // 0x7d (DAT_005e05c8) and 0xac (kNameplateFontSpec) match exactly
     CHECK(diff23d4 == 93);  // 0x23 (kSmallFontSpec) and 0xd4 (DAT_005f4144) are a different design
 }
+
+// --- GH #24 'c' vs 'o' glyph investigation ----------------------------------
+//
+// Ink-mask compare of one font's own 'c' against its own 'o' (same technique
+// as the row-0x7d/0xac recolor-twin test above -- ink presence, not raw index,
+// since a preserve-ink draw keeps each row's own baked color).
+namespace {
+bool cMatchesO(const FontAtlas& f, int cellW) {
+    IndexedFramebuffer cFb, oFb;
+    cFb.clear(0);
+    oFb.clear(0);
+    f.drawTextPreserve(cFb, 0, 0, "c");
+    f.drawTextPreserve(oFb, 0, 0, "o");
+    for (int y = 0; y < f.height(); ++y)
+        for (int x = 0; x < cellW; ++x)
+            if ((cFb.pixel(x, y) != 0) != (oFb.pixel(x, y) != 0)) return false;
+    return true;
+}
+}  // namespace
+
+TEST_CASE("[RE] kMenuFontSpec's 'c' is visually distinct from its 'o' -- the font "
+          "options_screen.cpp now prefers for its own chrome text (GH #24 fix)") {
+    auto sheet = loadLbm(corpusFontsLbmOrSkip());
+    FontAtlas f = FontAtlas::carve(sheet, kMenuFontSpec);
+    CHECK_FALSE(cMatchesO(f, kMenuFontSpec.cellWidth));
+}
+
+TEST_CASE("[INV, verified against the real FONTS.LBM] kSmallFontSpec's and "
+          "kNameplateFontSpec's carved 'c' IS pixel-identical to their 'o' -- a baked "
+          "ORIGINAL-ASSET defect (not a port carve bug), corroborated by a real in-game "
+          "screenshot; pinned so it isn't mistaken for regressed/fixed later") {
+    auto sheet = loadLbm(corpusFontsLbmOrSkip());
+    // Every OTHER letter in these rows (a,b,d,e,f,g,h,i,j,k,l,m,n,p,q,r,s,t --
+    // hand-checked against the shipped art) carves a distinct, sensible
+    // letterform; only 'c' duplicates 'o' verbatim. That rules out a carve-
+    // arithmetic bug (a wrong row/column offset would garble neighbors too),
+    // leaving the shipped bitmap art itself as the source: 'c' and 'o' are
+    // baked identically in this row of FONTS.LBM. re/oracle/
+    // 47-armory-weapons-report.png's "Purchase:" label (a REAL screenshot of
+    // the original 1997 game, this exact UI-text font in actual play) shows
+    // the same closed 'c', so the original ships this, invisibly, because its
+    // OWN Options dialog is a native Win32 GDI dialog (MS Sans Serif) that
+    // never routes through this bitmap font at all -- only the port's
+    // decision to substitute a bitmap font for that GDI dialog's text
+    // surfaces it. See re/notes/fonts.md.
+    FontAtlas small = FontAtlas::carve(sheet, kSmallFontSpec);
+    FontAtlas nameplate = FontAtlas::carve(sheet, kNameplateFontSpec);
+    CHECK(cMatchesO(small, kSmallFontSpec.cellWidth));
+    CHECK(cMatchesO(nameplate, kNameplateFontSpec.cellWidth));
+}
