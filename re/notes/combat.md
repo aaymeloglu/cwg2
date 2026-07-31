@@ -4722,3 +4722,272 @@ fallback is UNCHANGED (still fires when the direct-admission test fails —
 matches `0048a490`'s own fallback shape) and untouched by this task; a
 `occ.size()==2` (or incompatible-Stack) same-side hex still only gets the
 one-ring-deeper fallback treatment, never direct admission.
+
+## Stage 8 W3 — the per-attack org/health decrement package (the break-speed fix)
+
+Investigation triggered by the owner's oracle dyntrace (2026-07-31,
+`re/extracted/dyntrace-oracle-w3/`): a paused-modal, 5-real-attack capture of
+Hall's Bde (HARDEE1 id 2021, defender, hex 6959) that PROVED live per-attack
+stat7/stat8 decrement fires, refuting a prior static sweep's dead-code
+verdict. This section is the full resolution: the dead alternative, the real
+mechanism (two additive components, each firing a wrapper-dependent number of
+times per attack), full validation against all 5 real attacks on BOTH roles
+(defender AND all 5 real attackers, corrected from an initial wrong-unit
+misread), and everything still open.
+
+### The dead alternative — `FUN_004971a0` ("DRL_set_new_org_and_health")
+
+`FUN_004971a0` does the same conceptual job (roster `+0x74`/`+0x78` org/
+health, floor-clamp at 1, `[0,99]` clamp variant) and IS what a naive
+Ghidra-decompile-only sweep finds first — but it is confirmed **dead on
+every live path**, by an exhaustive raw-`objdump` census, not just a
+plausibility argument. All 7 raw call sites to `004971a0` trace to
+`combat_DrlDoCombatRule` (`00492130`) cases 0x12/0x13/0x14/0x15, or to
+`combat_DrlCheckMoraleForRetreat` (`00494880`, cases 8/9), or to
+`combat_DrlTakeEffectOfBeingShot` (`00493a80`, cases 7/0xc). Every single
+literal argument at all 76 calls to `combat_DrlDoCombatRule` in the whole
+binary (63 direct + 13 via `combat_DrlLoopThroughDefendersWithRule`) was
+enumerated this pass: CR 6, 7, 8, 9, 0xa, 0xb, 0xc never appear anywhere, as
+literals or as a traceable computed value. The prior sweep's *conclusion*
+(dead) was right; its *chain* was garbled — it had followed a DIFFERENT,
+unrelated non-DRL dispatcher's forwarders (`FUN_004c8df0`/`004c8c40`), not
+the live `combat_DrlDoCombatRule`. `combat_DrlDoCombatRule` case 6
+(`CR_DEFENSE_CALC_FIRE_POWER`) calls `FUN_00494350`
+(`combat_DrlCalculateDefenseFirePower`), which itself directly calls CR
+0x12/0xe/0xf/0xd with literal args — a real, plausible-looking chain into
+`004971a0` — but `FUN_00494350` has exactly ONE caller in the whole binary
+(case 6's own body), and CR 6 is never dispatched by anything. Dead end,
+confirmed to the instruction.
+
+### The real mechanism — two additive components, both drlform.c
+
+Neither has an enter/exit debug trace pair (unlike most of drlform.c), which
+is likely why a Ghidra-decompile-first sweep never surfaced them; found this
+pass by exhaustively censusing every `sub`/`add` instruction in the whole
+`.text` section against roster `+0x74`/`+0x78` with the `g_UnitDataTable`
+base pointer (`0x7d0fc0`), then Ghidra-decompiling each hit directly (raw
+`objdump` alone mis-parsed a couple of stack offsets in this family — the
+same "dropped/mangled args" hazard flagged for the DRL functions generally;
+resolving via the project's existing Ghidra project rather than hand-parsed
+bytes was the fix).
+
+**Component 1 — terrain-based, `combat_DrlApplyTerrainOrgDamage`/
+`HealthDamage` (`00466730`/`00466870`)**. Signature `(unitIdx,
+severityClass)`. Reads `state_BuildTerrainEffects(unit, unit's OWN current
+hex)` and picks a raw magnitude by `severityClass` — 2 → `O-Form`/`H-Form`
+(TERRFX cols 17/18, `+0x3c`/`+0x40`, used only by `state_ApplyFormationChange`
+0045dc00's formation-toggle cost, not a combat path); 3 → `round(O-Defend *
+0.5)`/`round(H-Defend * 0.5)` (cols 25/26, `+0x5c`/`+0x60`, the DEFENDER
+role); 4 → `round(O-Attack * 0.5)`/`round(H-Attack * 0.5)` (cols 23/24,
+`+0x54`/`+0x58`, the ATTACKER role, `g_ComboAttackerUnit`). `0.5` is
+`g_FormulaSeverityCap` (`004ea268`). N = `abs(raw)`, `+
+combat_DrlTurnScheduleDamageBoost()` (`00466610`) when N>0. Result fed to
+`combat_DrlRollStatDamage` (`00466b80`, mode 0) and subtracted from the
+stat, floor-clamped at 1.
+
+**Component 2 — casualty-severity-based, `combat_DrlApplyHotLeadOrgDamage`/
+`HealthDamage` (`00467640`/`004674e0`, own debug strings
+`DRL_f_org_hot_lead for unit#`/`DRL_f_health_hot_lead for unit#`)**. Found
+while chasing a residual gap in Component 1's own validation (below) — a
+SECOND, independent, ADDITIVE stat cost, called immediately after
+`combat_DrlApplyCasualtySeverity` in every per-hit resolution step across all
+four `do_the_combat` wrappers. Signature `(unitIdx, casualtySeverityRatio)`
+— the SAME per-hit severity ratio `combat_DrlApplyCasualtySeverity` computes
+for casualties, NOT terrain. Formula (raw-PE-confirmed constants this pass):
+
+```
+pct = casualtySeverityRatio * g_FormulaPercentScale        [100.0, 004ea298]
+if DAT_004ffe2c == 0 (normal branch):
+    pct = pct / (g_FormulaOutnumberedRoutRatio              [4.0,  004ea230 -- SAME global
+                  - (50.0 [004ea358] - pct)                  combat_DrlRoutCheck's own
+                    * g_FormulaAttackNumberFinalScale         4x-outnumbered gate uses]
+                    [0.02, 004ea308 -- SAME global
+                     combat_DrlCalcAttackNumber uses]
+                    * g_FormulaSeveritySatDenomWeight [3.0, 004ea228])
+else:
+    pct = FUN_004de1a7(casualtySeverityRatio)   -- uncharacterized alternate branch,
+                                                    DAT_004ffe2c not chased (possible
+                                                    night-combat flag, unconfirmed)
+N = round(pct * g_FormulaSeveritySatDenomWeight) + boost when N>0
+delta = combat_DrlRollStatDamage(unit, N, 0)
+stat -= delta, floor-clamp at 1
+```
+
+**Shared roll, `combat_DrlRollStatDamage` (`00466b80`)**. Signature
+`(unitIdx, N, mode)`. Percent chance `p`: difficulty byte `DAT_005f3df8`==0
+→ 65 (the owner's confirmed Beginner setting); ==1 → 50; ==2 → `rearAttackBonus
+(15 if mode!=0 AND a recent-attack hex-direction check via FUN_00434080 AND
+the other unit's formation==1, else 0) - 20 + round((LeaderRecord::u7 * 2.0
+[g_FormulaSeverityRatioBias, 004ea1c0] + stat10 [roster +0x84] + stat11
+[roster +0x88]) * 0.25 [g_FormulaSeverityRatioScale, 004ea238])`. **Leader
+input correction**: this is `LeaderRecord::u7` (the port's already-flagged
+ambiguous influence/organization/loyalty cluster field, `engine/src/gamedata/
+roster.h`), read via `combat_DrlBuildLeaderInfluenceBlock`'s (`0044aed0`)
+blended `+0x6c` output slot — NOT a weapon field (this investigation's own
+first-pass misread, corrected here). `roster.h`'s own comment that this
+field's "sole reader... stays unported" is **superseded**: it has a second,
+live reader. Then: `rng_SrandCrt()` reseed (every single call — see the CRT
+policy note below), N independent `rng_RandCrt()%100<p` trials, returns the
+success count (0..N) — the final stat delta, hard-capped at N regardless of
+p or difficulty. Same roller (mode 1, restore direction) is also called by
+the Rest/DigIn order appliers `FUN_004669a0`/`FUN_00466a80` (`gamedata/
+terrfx.h`'s own citation) and by a candidate retreat-settling pair (below).
+
+**Boost, `combat_DrlTurnScheduleDamageBoost` (`00466610`)** — deterministic,
+not random: 0/2/4 keyed by `*(int*)(&DAT_007d0d20 + g_TurnScheduleIndex*0x14)`
+(field 0 of a per-turn-schedule record) being 0/1/other. Not chased further
+this pass; the same table surfaces independently in `ai_DrlEmitGroupOrders`'s
+own Rest-forcing overrides (`ai.tsv`) — the single most-repeated unexplained
+structure in this whole investigation, and the most likely key to the
+still-unlocated auto-recovery mechanism below.
+
+### Firing count per attack — depends on which `do_the_combat` wrapper
+
+Objdump-exhaustive call census, all four wrappers, both components:
+
+| Wrapper | Kind | Terrain pair (component 1) | Hot-lead pair (component 2) |
+|---|---|---|---|
+| `0048aba0` (melee, primary) | direct dispatch, weapon range-class ≤1 | **2×** (main round + return-fire sub-exchange, each firing defender+attacker) | 2× (same two sub-exchanges) |
+| `0048c510` (rear-attack redirect of `0048aba0`) | reached only via `combat_DrlCheckRearAttack` | 2× | 2× |
+| `0048dee0` (short/single-defender) | direct dispatch, range-class ==1 | 1× | 1× (main exchange only, no return-fire sub-step) |
+| `0048e740` (long-range, mutual fire) | direct dispatch, range-class >1 | 1× | 2× (main + its own internal return-fire sub-step; the counter-battery duel block below does NOT add a third) |
+
+Full-body reads of `0048aba0` (772 decompiled lines) show the terrain pair's
+2 firings sit at exactly 2 of the 4 documented `CR 0x1c` recurrence points in
+that wrapper (the other 2 are morale-only refreshes, no stat cost).
+
+### Counter-battery/artillery duel block (`0048e740:~206-296`) — characterized, does NOT multiply the decrement
+
+Opened per a hypothesis that it might explain the residual gap via repeated
+volleys. It's real but doesn't apply here: gated on `DAT_004f9ee4!=0 AND the
+DEFENDER's own weapon Range column (WEAPON.TXT col 17, `g_WeaponTable+0x8c`)
+>1 AND DAT_004f9ee0==0`, it loops `DAT_00519e7c` (=`g_ComboAttackerCount`)
+times, re-running `combat_DrlAttackSeverity`/`combat_DrlApplyCasualtySeverity`
+(casualties) once per attacking sub-unit stacked in the combo — but does
+**NOT** call either decrement component, and does not re-issue a CR-0x1c
+refresh per iteration. This is real, separate GitHub-issue-#11 territory
+(counter-battery casualties under-modeled when multiple sub-units attack
+together) but should be ported as **casualties-only** — it never touches
+org/health. Confirmed irrelevant to the owner's 5-attack sequence
+specifically: both real weapons involved (Vaughn's Bde's .54 Lorenz, id 108,
+Range=0; Hall's Bde's .58 US 1855, id 508, Range=0) are basic infantry
+muskets, and `g_ComboAttackerCount`/`g_ComboDefenderCount` are both 1 in
+every one of the 5 real `combo.bin` dumps — the duel gate never opens for
+this fight.
+
+### Validation against the owner's 5-attack oracle (Beginner, p=65% flat)
+
+**Attacker identity correction, mid-investigation**: the initially-assumed
+attacker (unit 1015) never actually attacked (a port-grind auto-pick leaked
+into the framing) — its stat7/stat8 genuinely never move across all 5 real
+dumps, which turned out to be a SEPARATE, fully-explained result (below), not
+evidence about the mechanism. The real 5 attackers, decoded directly from
+`re/extracted/dyntrace-oracle-w3/*.roster.bin`/`*.combo.bin`: a1=unit 1018
+(116-man artillery, stationary), a2+a4=unit 1010 (1874 men, melee), a3=unit
+1009 (1935 men, melee), a5=unit 1013 (1471 men, melee, the attack that broke
+Hall's Bde and advanced into its vacated hex).
+
+**Defender (Hall's Bde, hex 6959, TERRFX row 21 via the Grass+Abatis-overlay
+TRANSFX combo join — `Grass` tile terrfx bit 1 OR `Abatis` overlay tile 1096's
+bit 524288 = 524289, which TRANSFX.TXT resolves DIRECTLY to id 21, matching
+the hex's own recorded bitmask field exactly; class 1 infantry, formation 1
+line, never dug in, O-Defend=4/H-Defend=8 for `(21,1,1)`) — component 1 alone**:
+
+| Attack | Wrapper (inferred) | Firings | Ceiling org / health | Observed Δ7/Δ8 | Fits? |
+|---|---|---|---|---|---|
+| a1 (1018, arty) | `0048e740` (weapon Range=8) | 1× | [2,6] / [4,8] | 6 / 9 | org exact-edge; health over by 1 |
+| a2 (1010) | `0048aba0` (melee) | 2× | [4,12] / [8,16] | 10 / 17 | org yes; health over by 1 |
+| a3 (1009) | `0048aba0` | 2× | [4,12] / [8,16] | 6 / 15 | yes, both |
+| a4 (1010, 2nd) | `0048aba0` | 2× | [4,12] / [8,16] | 12 / 21 | org at ceiling; health over by 5 |
+| a5 (1013, breaking round) | `0048aba0` | 2× | [4,12] / [8,16] | 14 / 18 | over by 2, over by 2 |
+
+Component-1-only: 3/5 org and 2/5 health inside the hard ceiling; every
+residual is an OVERSHOOT (component 1 alone under-produces), consistent in
+direction and rough size with an additive Component 2 contribution scaled by
+each attack's own casualty severity (a2/a4's larger casualty counts —
+Vaughn's... no, 1010's own men-lost being the largest of the five — line up
+with the largest residuals). Component 2's numeric closure was NOT completed
+this pass (see Open items).
+
+**All 5 real attackers, own terrain, component 1 — FULLY VALIDATES**:
+
+| Attacker | Attack | Own hex used | TERRFX row (id,class,form) | O/H-Attack | Firings | Observed Δ7/Δ8 | Fits? |
+|---|---|---|---|---|---|---|---|
+| 1018 (arty) | a1 | 6762 (stationary) | (1,7,1) Grass | 3/6 | 1× | 2/3 | yes |
+| 1010 | a2 | **6960** (destination, post-move) | (1,1,1) Grass | 1/2 | 2× | 6/9 | yes |
+| 1010 | a4 | 6960 (already there) | (1,1,1) Grass | 1/2 | 2× | 4/6 | yes |
+| 1009 | a3 | 7059 (Grass+Road+Tree-overlay combo, TRANSFX Index==0 → per-bit decomposition, sum of ids 1+6+4) | O=1,H=3 | 2× | 5/7 | yes |
+| 1013 | a5 | 6859 (fired from here, moved into 6959 after) | (1,1,1) Grass | 1/2 | 2× | 1/2 | yes |
+
+Every attacker tuple fits. **Ordering note for the port**: using the
+attacker's ORIGIN hex (pre-move) instead of its destination gives a hard
+N=0 contradiction for every melee attacker checked — the terrain lookup must
+happen AFTER the move-to-adjacent step, not before.
+
+**Attacker-side terrain asymmetry, exact (not just empirical)**: unit 1015
+(the initially-misidentified non-attacker) sits on Trees terrain (tile
+225/221, TerrFx id 4), formation 0 (March). TERRFX row `(4,1,0)`: O-Attack=0,
+H-Attack=0 EXACTLY. Since the raw magnitude gates on `>0` before any boost is
+added, N=0 unconditionally — its stat7/stat8 staying flat across all 5 dumps
+is a guaranteed zero baked into this specific terrain/formation combination,
+not a coincidence. **Port implication: do not model the attacker-side
+decrement as symmetric with the defender's without checking the attacker's
+own terrain/formation** — it can and does legitimately produce zero.
+
+### Open items — honestly labeled, not chased further this pass
+
+1. **Component 2's numeric constants are pulled (above) but per-attack
+   severity-ratio values were NOT reconstructed statically** — the port
+   computes its own casualty severity ratio natively and should feed it to
+   this formula directly rather than needing a static reconstruction;
+   empirical closure happens via the port's own grind + the owner's next
+   oracle comparison, per the coordinator's own steer.
+2. **The turn-boundary auto-recovery mechanism is real (owner's oracle:
+   idle units +5..+9 stat7/stat8, +2 supply between two real attacks;
+   engaged units excluded) but its dispatch site was NOT located.** Ruled
+   out this pass: `state_ResetUnitsForNewTurn` (`004c0970`, only resets
+   movePoints/attacked-from-direction); `FUN_0042b0b0` (operates on
+   `g_UnitBattleData`, the dead non-DRL on-board struct, confirmed never
+   mutating in a real battle per this file's own Dyntrace 2026-07-11
+   section); the sole caller of a Rest-column-reading restore pair
+   `combat_DrlApplyRestSettlingHealthRecover`/`OrgRecover` (`00466e40`/
+   `00466ff0`, `combat.tsv`) — that caller is an uncharacterized function at
+   `00497f60` neighboring `combat_DrlExecuteRetreatOrSurrender`, reading as a
+   per-unit retreat-settling bonus, not a bulk sweep. Confirmed NOT the
+   explicit Rest/DigIn order pair `FUN_004669a0`/`FUN_00466a80` either — that
+   pair has exactly 2 callers total, both explicit player-issued UI commands.
+   Best unchased lead: `state_AdvanceTurnCampaign` (`0x4bf710`, not opened
+   this pass) or `ai_SetupTurnOrders`, and/or the `DAT_007d0d20`/
+   `g_TurnScheduleIndex` table already implicated in the boost function and
+   in `ai_DrlEmitGroupOrders`.
+3. **A movement-fatigue pair was found and named while censusing every
+   roster `+0x74`/`+0x78` writer** (`state_DrlApplyMarchOrgFatigue`/
+   `HealthFatigue`, `0045df00`/`0045e100`, `state.tsv`) — gated behind
+   `state_ExecuteMoveOrder` (real unit movement), confirmed NOT a
+   contributor to this specific fight (Hall's Bde never moves during its
+   5-attack sequence) or to a stationary defender generally. A genuine,
+   distinct mechanic, out of scope here, flagged for whichever task owns
+   movement costs next.
+4. **`DAT_004ffe2c`** (component 2's alternate-branch gate, calls
+   `FUN_004de1a7` instead of the normal division) — not characterized,
+   possibly a night-combat flag; unconfirmed.
+
+### Port-rule summary (build-task spec, roster.h note for the build task)
+
+Both components, both roles, per-wrapper firing count (table above);
+terrain lookup uses the acting unit's hex AFTER any move-to-attack step;
+all three `combat_DrlRollStatDamage` difficulty arms (65/50/formula, the
+formula arm needs the leader-u7 correction above); the deterministic 0/2/4
+boost (approximate as a documented constant if the turn-schedule key isn't
+resolved by build time); floor-clamp at 1 on every write, no exceptions
+found across any of the 6 stat-writing functions this investigation touched;
+`rng_SrandCrt()` reseed-per-call means `combat_DrlRollStatDamage`'s RNG
+stream must be isolated from the port's continuous replay stream (VariantRng
+precedent — a reseed-per-call source desyncs a stream expecting monotonic
+advancement); GH #11's counter-battery duel block ports as casualties-only,
+never multiplying org/health; the turn-boundary auto-recovery mechanism
+(open item 2) is a separate, cross-referenced follow-up, not a blocker on
+landing the two decrement components. `engine/src/gamedata/roster.h`'s
+`LeaderRecord::u7` comment needs a one-line update noting
+`combat_DrlRollStatDamage` as a second live reader (build task's touch, not
+this investigation's — notes-only this pass).

@@ -233,8 +233,6 @@ address	name	subsystem	confidence	evidence
 0045d950	state_IsEnemyOccupiedHex	state	confirmed	drlmove.c module span (between drlmove.c assert pins 0045d650/0045dc00); returns 1 iff the hex is occupied and its occupant's side differs from the tested side AND the occupant is alive (FUN_004b79b0); the STACKING-CAP exemption test state_MoveStepLegalCost (0045e900) and state_ComputeHexMoveCost both gate on -- a full (2-unit) hex blocks further entry unless this predicate is true, matching gameplay.md's `stacking enforced inside reachability` finding (Stage 6 orders.md)
 0045d9c0		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045d650/0045dc00); state cluster tag, not individually characterized
 0045db30		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045d650/0045dc00); state cluster tag, not individually characterized
-0045df00		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045dc00/0045e4d0); state cluster tag, not individually characterized
-0045e100		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045dc00/0045e4d0); state cluster tag, not individually characterized
 0045e300		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045dc00/0045e4d0); state cluster tag, not individually characterized
 0045e340		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045dc00/0045e4d0); state cluster tag, not individually characterized
 0045e3f0		state	tentative	drlmove.c module span (between drlmove.c assert pins 0045dc00/0045e4d0); state cluster tag, not individually characterized
@@ -291,20 +289,12 @@ address	name	subsystem	confidence	evidence
 00466350		combat	tentative	drlform.c module span (between drlform.c assert pins 00465df0/00466730); combat cluster tag, not individually characterized
 00466490		combat	tentative	drlform.c module span (between drlform.c assert pins 00465df0/00466730); combat cluster tag, not individually characterized
 00466590		combat	tentative	drlform.c module span (between drlform.c assert pins 00465df0/00466730); combat cluster tag, not individually characterized
-00466610		combat	tentative	drlform.c module span (between drlform.c assert pins 00465df0/00466730); combat cluster tag, not individually characterized
 00466640		combat	tentative	drlform.c module span (between drlform.c assert pins 00465df0/00466730); combat cluster tag, not individually characterized
-00466730		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-00466870		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004669a0		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00466a80		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-00466b80		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00466cf0		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-00466e40		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-00466ff0		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004671a0		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00467340		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-004674e0		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
-00467640		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 004677a0		combat	probable	drlform.c module assert (__FILE__ string ref in decomp); combat cluster tag, not individually characterized
 00467a60		combat	tentative	drlform.c module span (between drlform.c assert pins 00467860/004685c0); combat cluster tag, not individually characterized
 00467bb0		combat	tentative	drlform.c module span (between drlform.c assert pins 00467860/004685c0); combat cluster tag, not individually characterized
