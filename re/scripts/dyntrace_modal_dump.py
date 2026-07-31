@@ -83,33 +83,41 @@ ADDR_COMBO_HI = 0x00519E80
 ADDR_HEX_BEING_ATTACKED = 0x00602694
 
 
-def build_lldb_script(out_prefix):
-    """Return the lldb batch-command text for one dump. Every command is a
-    read-only `memory read`; the only other commands are `detach`/`quit`."""
-    cmds = []
-
-    def read(name, lo, hi):
-        cmds.append(
-            "memory read --outfile %s.%s.bin --binary --force -- 0x%x 0x%x"
-            % (out_prefix, name, lo, hi)
-        )
-
-    read("udt_ptr", ADDR_UDT_PTR, ADDR_UDT_PTR + 4)
-    read("udt_count", ADDR_UDT_COUNT, ADDR_UDT_COUNT + 4)
-    # Roster table: address is the DEREFERENCED pointer, evaluated in-process
-    # by lldb's expression parser (a pointer-dereference read, not a JIT call
-    # into the target -- still read-only in every sense that matters here).
-    cmds.append(
-        "memory read --outfile %s.roster.bin --binary --force -- "
-        "`*(void **)0x%x` `*(void **)0x%x + %d*0x%x`"
-        % (out_prefix, ADDR_UDT_PTR, ADDR_UDT_PTR, ROSTER_MAX_RECORDS, ROSTER_STRIDE)
+def _read_cmd(out_prefix, name, lo, hi):
+    return (
+        "memory read --outfile %s.%s.bin --binary --force -- 0x%x 0x%x"
+        % (out_prefix, name, lo, hi)
     )
-    read("scratch", ADDR_SCRATCH_LO, ADDR_SCRATCH_HI)
-    read("combo", ADDR_COMBO_LO, ADDR_COMBO_HI)
-    read("hexattacked", ADDR_HEX_BEING_ATTACKED, ADDR_HEX_BEING_ATTACKED + 4)
 
-    cmds.append("detach")
-    cmds.append("quit")
+
+def build_phase1_script(out_prefix):
+    """Phase 1: read ONLY the two 4-byte globals (pointer + count), detach.
+    Every address is a literal -- lldb's expression evaluator is never
+    involved (its backtick pointer-arithmetic syntax rejects `void* + N`
+    against this Wine target: "invalid end address expression", observed
+    2026-07-31 baseline run -- hence the two-phase design)."""
+    cmds = [
+        _read_cmd(out_prefix, "udt_ptr", ADDR_UDT_PTR, ADDR_UDT_PTR + 4),
+        _read_cmd(out_prefix, "udt_count", ADDR_UDT_COUNT, ADDR_UDT_COUNT + 4),
+        "detach",
+        "quit",
+    ]
+    return "\n".join(cmds) + "\n"
+
+
+def build_phase2_script(out_prefix, roster_base):
+    """Phase 2: re-attach and read everything at LITERAL addresses, the
+    roster base having been parsed host-side from phase 1's udt_ptr dump."""
+    cmds = [
+        _read_cmd(out_prefix, "roster", roster_base,
+                  roster_base + ROSTER_MAX_RECORDS * ROSTER_STRIDE),
+        _read_cmd(out_prefix, "scratch", ADDR_SCRATCH_LO, ADDR_SCRATCH_HI),
+        _read_cmd(out_prefix, "combo", ADDR_COMBO_LO, ADDR_COMBO_HI),
+        _read_cmd(out_prefix, "hexattacked", ADDR_HEX_BEING_ATTACKED,
+                  ADDR_HEX_BEING_ATTACKED + 4),
+        "detach",
+        "quit",
+    ]
     return "\n".join(cmds) + "\n"
 
 
@@ -134,44 +142,50 @@ def main():
     prefix = "%s_%s" % (timestamp, safe_label)
     out_prefix = os.path.join(outdir, prefix)
 
-    script_text = build_lldb_script(out_prefix)
-    script_path = out_prefix + ".lldb_cmds.txt"
-    with open(script_path, "w") as f:
-        f.write(script_text)
-
-    lldb_cmd = [args.lldb, "--batch", "-p", str(args.pid), "-s", script_path]
-    print("Attaching lldb to PID %d (read-only, bounded) ..." % args.pid)
-    proc = subprocess.run(lldb_cmd, capture_output=True, text=True, timeout=60)
-
     log_path = out_prefix + ".lldb_stdout.log"
-    with open(log_path, "w") as f:
-        f.write("$ %s\n\n--- stdout ---\n" % " ".join(lldb_cmd))
-        f.write(proc.stdout)
-        f.write("\n--- stderr ---\n")
-        f.write(proc.stderr)
 
-    expected = [
-        out_prefix + ".udt_ptr.bin",
-        out_prefix + ".udt_count.bin",
-        out_prefix + ".roster.bin",
-        out_prefix + ".scratch.bin",
-        out_prefix + ".combo.bin",
-        out_prefix + ".hexattacked.bin",
-    ]
-    missing = [p for p in expected if not os.path.exists(p) or os.path.getsize(p) == 0]
-    if missing:
-        print("ERROR: lldb did not produce all expected files. See %s" % log_path,
-              file=sys.stderr)
-        for p in missing:
-            print("  missing/empty: %s" % p, file=sys.stderr)
-        sys.exit(1)
+    def run_lldb(phase_name, script_text):
+        script_path = "%s.lldb_cmds_%s.txt" % (out_prefix, phase_name)
+        with open(script_path, "w") as f:
+            f.write(script_text)
+        lldb_cmd = [args.lldb, "--batch", "-p", str(args.pid), "-s", script_path]
+        print("Attaching lldb to PID %d (%s, read-only, bounded) ..."
+              % (args.pid, phase_name))
+        proc = subprocess.run(lldb_cmd, capture_output=True, text=True, timeout=60)
+        with open(log_path, "a") as f:
+            f.write("$ %s\n\n--- stdout (%s) ---\n" % (" ".join(lldb_cmd), phase_name))
+            f.write(proc.stdout)
+            f.write("\n--- stderr (%s) ---\n" % phase_name)
+            f.write(proc.stderr)
 
-    roster_base = None
-    unit_count = None
+    def check_files(names):
+        expected = ["%s.%s.bin" % (out_prefix, n) for n in names]
+        missing = [p for p in expected
+                   if not os.path.exists(p) or os.path.getsize(p) == 0]
+        if missing:
+            print("ERROR: lldb did not produce all expected files. See %s"
+                  % log_path, file=sys.stderr)
+            for p in missing:
+                print("  missing/empty: %s" % p, file=sys.stderr)
+            sys.exit(1)
+
+    # Phase 1: pointer + count only (literal addresses).
+    run_lldb("phase1", build_phase1_script(out_prefix))
+    check_files(["udt_ptr", "udt_count"])
+
     with open(out_prefix + ".udt_ptr.bin", "rb") as f:
         roster_base = struct.unpack("<I", f.read(4))[0]
     with open(out_prefix + ".udt_count.bin", "rb") as f:
         unit_count = struct.unpack("<i", f.read(4))[0]
+
+    if roster_base == 0:
+        print("ERROR: g_UnitDataTable is NULL -- no scenario loaded yet? "
+              "Load the battle first, then dump.", file=sys.stderr)
+        sys.exit(1)
+
+    # Phase 2: everything else, at literal addresses computed host-side.
+    run_lldb("phase2", build_phase2_script(out_prefix, roster_base))
+    check_files(["roster", "scratch", "combo", "hexattacked"])
 
     meta = {
         "pid": args.pid,
