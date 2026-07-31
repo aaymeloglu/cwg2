@@ -41,6 +41,13 @@ public:
     bool lineOfSightEnabled() const;
     bool timeLimitEnabled() const;
     bool turnSeparatorsEnabled() const;
+    // Raw radio-group views (GH #24 regression guard: options_screen_test.cpp
+    // asserts every option in every group carries real label text, not the ""
+    // every addRadio call used to pass).
+    const RadioGroup* difficultyGroup() const { return difficulty_; }
+    const RadioGroup* timeLimitGroup() const { return timeLimit_; }
+    const RadioGroup* musicGroup() const { return music_; }
+    const RadioGroup* combatGroup() const { return combat_; }
 
 private:
     // Screen rect of a control given its template dialog-unit rect. Adds the

@@ -22,19 +22,36 @@ constexpr int kCaptionH = 18;
 // are listed in the order the Prefs enums expect (so index == enum value).
 struct DuRect { int x, y, w, h; };
 
+// A radio option's template rect + its dialog-resource label text (GH #24:
+// options_screen used to build every RadioGroup option with a "" label --
+// the glyph/box drew fine but the text never did, unlike Checkbox which was
+// always constructed with its real label string). Labels are the literal
+// `text:` fields off re/export-resources/dialog_190.txt, one struct per
+// control, same source CHECKBOX labels below already use.
+struct RadioOption { DuRect r; const char* label; };
+
 // Difficulty radios (ids 0x4e7..0x4e9): Beginner / Intermediate / Advanced.
-constexpr DuRect kDifficulty[] = {
-    {22, 44, 44, 10}, {22, 57, 55, 10}, {22, 70, 49, 10}};
+constexpr RadioOption kDifficulty[] = {
+    {{22, 44, 44, 10}, "Beginner"},
+    {{22, 57, 55, 10}, "Intermediate"},
+    {{22, 70, 49, 10}, "Advanced"}};
 // Time-limit radios (ids 0x4e1..0x4e6): none/5/10/15/20/30, two columns.
-constexpr DuRect kTimeLimit[] = {{21, 148, 33, 10}, {21, 161, 35, 10},
-                                 {21, 174, 39, 10}, {60, 148, 39, 10},
-                                 {60, 161, 39, 10}, {60, 174, 39, 10}};
+constexpr RadioOption kTimeLimit[] = {
+    {{21, 148, 33, 10}, "none"},    {{21, 161, 35, 10}, "5 Min."},
+    {{21, 174, 39, 10}, "10 min."}, {{60, 148, 39, 10}, "15 min."},
+    {{60, 161, 39, 10}, "20 min."}, {{60, 174, 39, 10}, "30 min."}};
 // Music radios (ids 0x4ee..0x4f2): No Music / Historical / Alternate / Random.
-constexpr DuRect kMusic[] = {
-    {123, 42, 46, 10}, {123, 55, 57, 10}, {183, 42, 79, 10}, {183, 55, 77, 10}};
+constexpr RadioOption kMusic[] = {
+    {{123, 42, 46, 10}, "No Music"},
+    {{123, 55, 57, 10}, "Historical"},
+    {{183, 42, 79, 10}, "Alternate Renditions"},
+    {{183, 55, 77, 10}, "Random Selections"}};
 // Combat-report radios: Always / Never / Only Attack / Only Defend.
-constexpr DuRect kCombat[] = {
-    {124, 98, 38, 10}, {124, 113, 35, 10}, {169, 98, 78, 10}, {169, 113, 81, 10}};
+constexpr RadioOption kCombat[] = {
+    {{124, 98, 38, 10}, "Always"},
+    {{124, 113, 35, 10}, "Never"},
+    {{169, 98, 78, 10}, "Only When I Attack"},
+    {{169, 113, 81, 10}, "Only When I Defend"}};
 
 constexpr DuRect kFullVis{23, 96, 53, 10};
 constexpr DuRect kLineOfSight{23, 110, 55, 10};
@@ -118,10 +135,11 @@ void OptionsScreen::enter(AppContext& ctx) {
 }
 
 void OptionsScreen::build(AppContext&) {
-    auto addRadio = [&](const DuRect* opts, int n, int selected, bool enabled) {
+    auto addRadio = [&](const RadioOption* opts, int n, int selected, bool enabled) {
         auto* g = widgets_.add(std::make_unique<RadioGroup>());
         for (int i = 0; i < n; ++i)
-            g->addOption(du(opts[i].x, opts[i].y, opts[i].w, opts[i].h), "");
+            g->addOption(du(opts[i].r.x, opts[i].r.y, opts[i].r.w, opts[i].r.h),
+                         opts[i].label);
         g->setSelected(selected);
         g->enabled = enabled;
         return g;

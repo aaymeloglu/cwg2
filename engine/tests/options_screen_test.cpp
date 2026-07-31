@@ -66,6 +66,34 @@ TEST_CASE("enter builds the full row-7 control set at captured defaults") {
     CHECK(w.autoResolutionSwitching);
 }
 
+TEST_CASE("GH #24 fix: every radio group option carries real, non-empty label text") {
+    // Every addRadio call used to pass "" for each option's label (the glyph
+    // box drew, the text never did -- CHECKBOX labels were unaffected since
+    // Checkbox's ctor always took a real label string). Assert against the
+    // dialog resource's own text (re/export-resources/dialog_190.txt) so a
+    // future edit can't silently reintroduce a blank one.
+    Harness h;
+    OptionsScreen s;
+    s.enter(h.ctx);
+
+    auto checkLabels = [](const RadioGroup* g, std::vector<std::string> expected) {
+        REQUIRE(g != nullptr);
+        REQUIRE(g->optionCount() == static_cast<int>(expected.size()));
+        for (int i = 0; i < g->optionCount(); ++i) {
+            CHECK_FALSE(g->label(i).empty());
+            CHECK(g->label(i) == expected[static_cast<size_t>(i)]);
+        }
+    };
+
+    checkLabels(s.difficultyGroup(), {"Beginner", "Intermediate", "Advanced"});
+    checkLabels(s.timeLimitGroup(),
+                {"none", "5 Min.", "10 min.", "15 min.", "20 min.", "30 min."});
+    checkLabels(s.musicGroup(),
+                {"No Music", "Historical", "Alternate Renditions", "Random Selections"});
+    checkLabels(s.combatGroup(), {"Always", "Never", "Only When I Attack",
+                                  "Only When I Defend"});
+}
+
 TEST_CASE("pre-battle groups are constructed greyed") {
     Harness h;
     OptionsScreen s;
