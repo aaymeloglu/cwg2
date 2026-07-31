@@ -252,3 +252,14 @@ Run → FAIL (stat9 never changes on being attacked today; only orders.cpp:280 w
    generations of re-derived numbers (health-stub → W2-D real leader →
    W2-E real weapon) — consolidate to the current derivation + one
    footnote at next touch. [W2 quality]
+11. `rules/combat.cpp::resolveAttack` is 631 lines after W3 (was ~480);
+   the "applyTerrainStatDamage then applyHotLeadStatDamage" pair is
+   written out inline 4× (~:2087/:2185/:2193/:2318, role/idx/severity
+   varying) — extract a local applyDecrement lambda inside resolveAttack
+   at next touch (citation comments stay at the call sites). [W3 quality]
+12. Item 8 append: `leaderU7For` (W3) is a second copy of
+   leaderHealthStandIn's bounds-check idiom (2 of the 3-copy threshold) —
+   when item 8's rename lands, consider folding leaderU7For into the same
+   LeaderInfluenceSlot-keyed scheme. [W3 quality]
+13. Item 6 baseline refresh: combat_morale_test.cpp is 2128 lines after
+   W3 (was 1746 at the W1 close; watch threshold ~2800-3200). [W3 quality]
