@@ -294,17 +294,27 @@ constexpr uint8_t kBarGoodIndex = 80;   // (99,147,35) -- high tier (>=60)
 // FUN_00464d50/FUN_00464ca0, both of which call FUN_00464e00/FUN_004650b0:
 // float10 formulas built from combat_DrlBuildLeaderInfluenceBlock plus two
 // unported scale constants (_g_FormulaAttackNumberFriendlyScale/
-// FinalScale). None of that leader-influence/weapon-range state exists on
-// this port's BattleUnit (stat7-11/supply only) -- a bounded dig this fix
-// round (issue #8 review) confirms a genuine wall, not a shortcut skipped
-// for time. Per the review's own fallback: the morale bar's fill uses a
-// SINGLE fixed color (kInkGold, reusing this file's own neutral/
-// deferred-state tone -- the same role it already plays for the portrait/
-// terrain-thumb/mode-icon placeholder frames above) rather than an invented
-// value-based traffic light. Height still tracks stat9 proportionally
-// (ui_DrawVerticalBarMeter's own stamp-count rule, untouched by this
-// predicate) -- that part IS faithful; only the original's colour-encodes-
-// unit/mount-state behavior is left unported.
+// FinalScale). **PARTIAL wall, precisely (battlefield.md's own "panel
+// review precision" correction -- an earlier draft of this comment said
+// "genuine wall", which overstated it the same way the tier-cutoff claim
+// above once did): FUN_00464d50 always runs first and only needs the
+// leader-influence block's own `+0x70` slot -- already ported
+// (leaderHealthStandIn, combat.h's own citation) -- so its `==0` branch
+// (UNITTYPE.TXT col12/`+0x58`) IS reproducible today; only the ELSE branch
+// (FUN_00464ca0 -> FUN_004650b0, the `+0x6c` slot) is genuinely unported.**
+// This port keeps ONE fixed color anyway -- a deliberate call, not a missed
+// shortcut: a branch-inconsistent partial reproduction (real colors for
+// some unit types, invented for others) is worse than one honest fixed
+// color, and doing it properly first needs two currently-unnamed
+// UNITTYPE.TXT columns characterized rather than blind index reads. Per
+// that fallback: the morale bar's fill uses a SINGLE fixed color (kInkGold,
+// reusing this file's own neutral/deferred-state tone -- the same role it
+// already plays for the portrait/terrain-thumb/mode-icon placeholder
+// frames above) rather than an invented value-based traffic light. Height
+// still tracks stat9 proportionally (ui_DrawVerticalBarMeter's own
+// stamp-count rule, untouched by this predicate) -- that part IS faithful;
+// only the original's colour-encodes-unit/mount-state behavior is left
+// unported.
 constexpr uint8_t kMoraleBarFixedIndex = kInkGold;
 
 // --- Terrain thumbnail (Round-3 Item 2) ---------------------------------

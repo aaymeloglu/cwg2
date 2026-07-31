@@ -4984,8 +4984,13 @@ decompile, initialized 0) then gates the SECOND exchange (`0048aba0:458-577`
 `DAT_00519e48==0` (defender still standing) AND the hex is still occupied
 (no capture) AND `g_HthcfMode==0` — i.e. skipped specifically when the fight
 resolved with the defender steady, in place, and hand-to-hand-combat-factor
-mode off. `0048c510` has the identical gate shape (`:611-703`, same
-`local_14` pattern). **All 4 real melee attacks in the owner's oracle
+mode off. **STALE POLARITY, CORRECTED below (Stage 8 W3 fix round, "Build
+task landed" section): this paragraph's own `g_HthcfMode` conjunct is
+backwards — the skip is actually gated on `g_HthcfMode!=0`, not `==0`; see
+that section for the raw-disasm re-read and the resulting port rule
+(`secondExchangeFires` unconditional).** `0048c510` has the identical gate
+shape (`:611-703`, same `local_14` pattern). **All 4 real melee attacks in
+the owner's oracle
 (a2/a3/a4/a5) happen to land in the 2-exchange branch** — confirmed by their
 tuples fitting the 2× ceiling below, not by re-reading `local_14`'s runtime
 value directly — so the oracle validates the 2× case; the 1× (skipped
