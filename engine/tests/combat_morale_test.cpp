@@ -1627,10 +1627,14 @@ TEST_CASE("predictBreakOutcome: a non-trivial attacker (stat7/8=10/20, stat9=30,
     CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) == MoraleOutcome::kRout);
 }
 
-TEST_CASE("predictBreakOutcome: attackNumber in [routConstant, retreatConstant) and not "
-          "well-supported -> kRetreat, not kRout [RE 00464760:192-223 -- the routConstant-band "
-          "gate is skipped entirely in this range, converging straight to the wellSupported/"
-          "kRetreat tail]") {
+// RE 00464760:192-223 -- the routConstant-band gate is skipped entirely in the
+// [routConstant, retreatConstant) range, converging straight to the
+// wellSupported/kRetreat tail. (Note: the CMake test-discovery description above
+// intentionally avoids an unmatched '[' in the TEST_CASE name itself -- Catch2's
+// catch_discover_tests silently welds all subsequent test names into one bogus
+// CTest entry once the cumulative --list-tests output goes bracket-unbalanced.)
+TEST_CASE("predictBreakOutcome: attackNumber in the rout..retreat band, "
+          "unsupported -> kRetreat not kRout") {
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(3, 3);

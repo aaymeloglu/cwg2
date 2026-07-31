@@ -114,3 +114,18 @@ list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
 include(CTest)
 include(Catch)
 catch_discover_tests(cwg2_tests)
+
+# Guard: catch_discover_tests's hand-rolled string escaping (in Catch2's
+# CatchAddTests.cmake) can silently weld multiple test names into one bogus
+# CTest entry if a TEST_CASE/SECTION name ever goes bracket-unbalanced. Fail
+# the build immediately if ctest's discovered count ever stops matching the
+# binary's own count, instead of letting CI quietly run fewer tests than exist.
+# See cmake/CheckTestDiscoveryCount.cmake for the full mechanism.
+add_custom_command(TARGET cwg2_tests POST_BUILD
+  COMMAND ${CMAKE_COMMAND}
+          -DTEST_EXECUTABLE=$<TARGET_FILE:cwg2_tests>
+          -DBUILD_DIR=${CMAKE_BINARY_DIR}
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckTestDiscoveryCount.cmake
+  COMMENT "Verifying ctest's discovered test count matches cwg2_tests' own count"
+  VERBATIM
+)
