@@ -4959,7 +4959,14 @@ own terrain/formation** — it can and does legitimately produce zero.
    Best unchased lead: `state_AdvanceTurnCampaign` (`0x4bf710`, not opened
    this pass) or `ai_SetupTurnOrders`, and/or the `DAT_007d0d20`/
    `g_TurnScheduleIndex` table already implicated in the boost function and
-   in `ai_DrlEmitGroupOrders`.
+   in `ai_DrlEmitGroupOrders` — this table's independent double-appearance
+   (once in `combat_DrlTurnScheduleDamageBoost`'s own boost lookup, once in
+   `ai_DrlEmitGroupOrders`'s Rest-forcing overrides) is the note motivating
+   `state_AdvanceTurnCampaign` as the best lead: a per-turn schedule keyed
+   the same way is exactly what a bulk idle-unit sweep would need to consult.
+   **A parallel investigation is chasing this dispatch site directly as of
+   this writing — do not duplicate, cross-reference its findings when it
+   lands rather than re-opening `state_AdvanceTurnCampaign` from scratch.**
 3. **A movement-fatigue pair was found and named while censusing every
    roster `+0x74`/`+0x78` writer** (`state_DrlApplyMarchOrgFatigue`/
    `HealthFatigue`, `0045df00`/`0045e100`, `state.tsv`) — gated behind
