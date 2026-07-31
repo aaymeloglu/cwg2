@@ -144,6 +144,32 @@ struct TerrFxRow {
     int digInRecover8 = 0;  // col 20 "H-digin" -> stat8 on dig-in
     int restRecover7 = 0;   // col 21 "O-Rest"  -> stat7 on rest
     int restRecover8 = 0;   // col 22 "H-Rest"  -> stat8 on rest
+
+    // Six more columns pinned, Stage 8 W3 (the per-attack org/health
+    // decrement package, re/notes/combat.md's own "Stage 8 W3" section):
+    // continuing the SAME +0x10-stride dword-per-column pattern past
+    // Morale's own +0x38 (col 16), at +0x3c/+0x40 (cols 17/18) then, past
+    // H-Rest's own +0x50 (col 22), at +0x54/+0x58/+0x5c/+0x60 (cols 23-26).
+    // All six feed `combat_DrlApplyTerrainOrgDamage`/`HealthDamage`
+    // (00466730/00466870, rules/combat.cpp's own per-attack decrement
+    // component 1), keyed by that function's own `severityClass` argument:
+    // 2 -> O-Form/H-Form (formation-toggle fatigue, state_ApplyFormationChange
+    // 0045dc00 -- NOT a combat path, wired into rules::applyFormationToggle
+    // instead); 3 -> O-Defend/H-Defend (the DEFENDER role); 4 -> O-Attack/
+    // H-Attack (the ATTACKER role, read at the attacker's DESTINATION hex,
+    // i.e. after any move-to-attack step -- combat.md's own "ordering note
+    // for the port" citation: using the attacker's origin hex gives a hard
+    // N=0 contradiction against the oracle). Each raw magnitude is scaled by
+    // `g_FormulaSeverityCap` (0.5) before N = abs(raw) feeds the shared
+    // binomial roller -- see rules/combat.cpp's own citation on
+    // applyTerrainStatDamage, not repeated here (this struct only carries
+    // the raw TERRFX.TXT values, unscaled).
+    int formFatigue7 = 0;    // col 17 "O-Form"   -> stat7 fatigue on formation change (severityClass 2)
+    int formFatigue8 = 0;    // col 18 "H-Form"   -> stat8 fatigue on formation change (severityClass 2)
+    int attackDamage7 = 0;   // col 23 "O-Attack" -> stat7 damage, attacker role (severityClass 4)
+    int attackDamage8 = 0;   // col 24 "H-Attack" -> stat8 damage, attacker role (severityClass 4)
+    int defendDamage7 = 0;   // col 25 "O-Defend" -> stat7 damage, defender role (severityClass 3)
+    int defendDamage8 = 0;   // col 26 "H-Defend" -> stat8 damage, defender role (severityClass 3)
 };
 
 class TerrFxTable {

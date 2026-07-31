@@ -101,6 +101,30 @@ TEST_CASE("parseTerrFx reads O-digin/H-digin/O-Rest/H-Rest -- Task 15's rest/dig
     CHECK(t.rows[1].restRecover8 == -7);
 }
 
+TEST_CASE("parseTerrFx reads O-Form/H-Form/O-Attack/H-Attack/O-Defend/H-Defend -- Stage 8 W3's "
+          "per-attack decrement columns (struct +0x3c/+0x40/+0x54/+0x58/+0x5c/+0x60)") {
+    const TerrFxTable t =
+        parseTerrFx(reinterpret_cast<const uint8_t*>(kMini.data()), kMini.size(), "TERRFX.TXT");
+    REQUIRE(t.rows.size() == 3);
+    // Grass, class 1, formation 0 (Infantry, Column): O-Form=3/H-Form=1,
+    // O-Attack=0/H-Attack=0, O-Defend=8/H-Defend=14.
+    CHECK(t.rows[0].formFatigue7 == 3);
+    CHECK(t.rows[0].formFatigue8 == 1);
+    CHECK(t.rows[0].attackDamage7 == 0);
+    CHECK(t.rows[0].attackDamage8 == 0);
+    CHECK(t.rows[0].defendDamage7 == 8);
+    CHECK(t.rows[0].defendDamage8 == 14);
+    // Grass, class 1, formation 1 (Infantry, Line): all six distinct from
+    // formation 0's row, and distinct from the dig-in/rest columns already
+    // covered above on the SAME row.
+    CHECK(t.rows[1].formFatigue7 == 2);
+    CHECK(t.rows[1].formFatigue8 == 0);
+    CHECK(t.rows[1].attackDamage7 == 1);
+    CHECK(t.rows[1].attackDamage8 == 2);
+    CHECK(t.rows[1].defendDamage7 == 4);
+    CHECK(t.rows[1].defendDamage8 == 7);
+}
+
 TEST_CASE("parseTerrFx reads the Attack column [RE TERRFX.TXT \"Attack\", Wave 5 Task T]: real-corpus "
           "Grass/Swamp/Trees/City values at both formations, class 1 (Infantry)") {
     const TerrFxTable t =
