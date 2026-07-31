@@ -23,9 +23,13 @@
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/resolve_sibling.h"
+#include "gamedata/terrfx.h"
+#include "gamedata/tileinfo.h"
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
 #include "platform/sdl_raii.h"
+#include "shell/attack_grind.h"
+#include "shell/combat_log.h"
 #include "shell/input_util.h"
 #include "shell/music_player.h"
 #include "shell/prefs.h"
@@ -52,9 +56,11 @@ using cwg2::BattleScreen;
 using cwg2::BriefingScreen;
 using cwg2::Camera;
 using cwg2::Color;
+using cwg2::CombatLog;
 using cwg2::FontAtlas;
 using cwg2::GameDataPaths;
 using cwg2::GamePhase;
+using cwg2::GrindRunResult;
 using cwg2::IndexedFramebuffer;
 using cwg2::MusicPlayer;
 using cwg2::OrderResult;
@@ -232,6 +238,63 @@ std::string resolveScreenshotArg(int argc, char** argv) {
     return {};
 }
 
+// --combat-log <path> (Stage 8 W1-C): a dev/diagnostic session log (attacks,
+// moves, turn/half transitions, morale breaks -- shell/combat_log.h) the
+// owner asked for after a playtest he couldn't capture evidence from.
+// Composes with EVERY other dev flag here (--scenario/--screenshot/--ai-side/
+// --ai-ticks/--attack/--move/...) and with a normal windowed launch alike --
+// same class of flag as --screenshot, just not mutually exclusive with the
+// non-headless path. Empty if not given (logging stays off, zero overhead).
+std::string resolveCombatLogArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--combat-log") == 0 && i + 1 < argc) return argv[i + 1];
+    return {};
+}
+
+// --grind-unit <unitId>: main.cpp's own standing dev harness (Stage 8,
+// shell/attack_grind.h) -- an autonomous attack-grind driver with a
+// per-attack trajectory printout, the process-improvement the owner
+// approved after four gameplay-visible bugs this stage were invisible to
+// shard-review and obvious the moment anyone printed a real trajectory.
+// `unitId` is the ROSTER id (the .UDT id column, the id the owner sees on
+// the panel), NOT a state.units index. nullopt if not given (every other
+// --grind-* flag below is then inert). Composes with --data/--scenario the
+// SAME way --screenshot does (a dev flag needing a loaded battle); does NOT
+// compose with --screenshot itself -- see main()'s own dispatch citation.
+std::optional<int> resolveGrindUnitArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--grind-unit") == 0 && i + 1 < argc) return std::atoi(argv[i + 1]);
+    return std::nullopt;
+}
+
+// --grind-attacker <unitId>: the ROSTER id of the attacker; nullopt (the
+// default) lets runAttackGrind pick the nearest living enemy unit itself
+// (attack_grind.h's own nearestLivingEnemy citation).
+std::optional<int> resolveGrindAttackerArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--grind-attacker") == 0 && i + 1 < argc) return std::atoi(argv[i + 1]);
+    return std::nullopt;
+}
+
+// --grind-attacks N: how many attacks to run, default 1 (matching --ai-
+// ticks/--end-turn's own "0/1 if not given" precedent -- a bare
+// --grind-unit with no count still does SOMETHING useful, one real attack).
+int resolveGrindAttacksArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--grind-attacks") == 0 && i + 1 < argc) return std::atoi(argv[i + 1]);
+    return 1;
+}
+
+// --grind-seed N: default 1 (the SAME fixed-not-random default every other
+// headless dev flag in this file uses, --screenshot's own rngSeed=1
+// citation) -- deterministic unless the caller asks for a different stream.
+uint32_t resolveGrindSeedArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--grind-seed") == 0 && i + 1 < argc)
+            return static_cast<uint32_t>(std::strtoul(argv[i + 1], nullptr, 10));
+    return 1;
+}
+
 // --end-turn N: dev-only override for --screenshot mode (Stage 6 Task 7's
 // own self-verification need, same class of flag as --scroll) -- drives
 // TurnController::endHalf() N times via the SAME Cmd/Ctrl-T accelerator path
@@ -352,8 +415,13 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
                       bool digin = false, bool rest = false,
                       std::optional<std::pair<int, int>> attack = std::nullopt, uint32_t rngSeed = 1,
                       bool tent = false, bool casualty = false, bool endgame = false,
-                      int menuBarCol = -2, bool briefing = false, int aiTicks = 0) {
+                      int menuBarCol = -2, bool briefing = false, int aiTicks = 0,
+                      CombatLog* combatLog = nullptr) {
     AppContext ctx;
+    // Stage 8 W1-C: threaded straight onto ctx, same borrowed-pointer
+    // contract as ctx.sfx/ctx.music (main()'s own combatLogPtr citation on
+    // why this may be nullptr).
+    ctx.combatLog = combatLog;
     // execDir defaults to `root`: this shell has one user-configured data
     // directory, not the original's separate exe-adjacent/CD-root split
     // (gamedata_paths.h's own citation) -- Task 15 (entry split) revisits
@@ -672,6 +740,72 @@ int main(int argc, char** argv) {
     }
 
     const std::string screenshotPath = resolveScreenshotArg(argc, argv);
+
+    // --combat-log (Stage 8 W1-C): opened here, once, regardless of which
+    // path below actually runs (headless --screenshot dev mode or the real
+    // windowed session) -- resolveCombatLogArg's own citation. The header
+    // states whatever launch-time facts are already known at this point:
+    // the scenario/sides if --scenario was given (a plain windowed launch
+    // with no --scenario boots to the main menu with nothing chosen yet, so
+    // the log just says so), and the fixed seed runScreenshotMode always
+    // uses (main.cpp's own "/*rngSeed=*/1" literal below) when this IS a
+    // --screenshot run -- the real windowed path's own BattleScreen seed is
+    // a genuine std::random_device draw main() never captures, so it's
+    // omitted rather than guessed (this function's own "do not invent" norm).
+    CombatLog combatLog;
+    const std::string combatLogPath = resolveCombatLogArg(argc, argv);
+    if (!combatLogPath.empty()) {
+        std::string header = "# combat-log opened";
+        if (pendingBattle) {
+            header += " scenario=\"" + pendingBattle->set.info.fullName + "\"" +
+                      " side0=" + (pendingBattle->aiControlled[0] ? "ai" : "human") +
+                      " side1=" + (pendingBattle->aiControlled[1] ? "ai" : "human");
+            if (!screenshotPath.empty()) header += " seed=1";
+        } else {
+            header += " (no scenario preloaded yet -- interactive main-menu flow)";
+        }
+        combatLog.open(combatLogPath, header);
+    }
+    CombatLog* combatLogPtr = combatLog.isOpen() ? &combatLog : nullptr;
+
+    // --grind-unit (Stage 8, shell/attack_grind.h): the standing autonomous
+    // attack-grind dev harness. Checked BEFORE --screenshot -- the two are
+    // both "headless dev entry point given a loaded --scenario" but grind
+    // never renders a frame, so if both are somehow given, grind wins and
+    // returns without ever reaching the screenshot path (documented
+    // ordering, not expected to matter in practice -- no real workflow
+    // passes both). Loads its own gamedata tables straight from `root`
+    // (the SAME loader calls BattleScreen::enter() uses) since
+    // runAttackGrind itself does no file I/O (attack_grind.h's own
+    // citation -- keeps it testable purely in-memory).
+    if (const std::optional<int> grindUnitId = resolveGrindUnitArg(argc, argv)) {
+        if (!pendingBattle) {
+            std::fprintf(stderr, "cwg2: --grind-unit requires --scenario <stem>\n");
+            return 2;
+        }
+        try {
+            const GameDataPaths gdPaths{root, root};
+            const cwg2::SpreadTable unitTypes = cwg2::loadSpreadTable(gdPaths.spreadDir() / "UNITTYPE.TXT");
+            const cwg2::SpreadTable weapons = cwg2::loadSpreadTable(gdPaths.spreadDir() / "WEAPON.TXT");
+            const cwg2::TerrFxTable terrFx = cwg2::loadTerrFx(gdPaths.spreadDir() / "TERRFX.TXT");
+            const cwg2::TransFxTable transFx = cwg2::loadTransFx(gdPaths.spreadDir() / "TRANSFX.TXT");
+            const cwg2::TileInfoTable tileInfo = cwg2::loadTileInfo(gdPaths.spreadDir() / "TILEINFO.TXT");
+            const GrindRunResult gr = runAttackGrind(
+                std::move(*pendingBattle), unitTypes, weapons, terrFx, transFx, tileInfo, *grindUnitId,
+                resolveGrindAttackerArg(argc, argv), resolveGrindAttacksArg(argc, argv),
+                resolveGrindSeedArg(argc, argv));
+            if (!gr.ok) {
+                std::fprintf(stderr, "%s\n", gr.error.c_str());
+                return 2;
+            }
+            for (const std::string& line : gr.lines) std::fprintf(stdout, "%s\n", line.c_str());
+            return 0;
+        } catch (const std::exception& e) {
+            logFatalException(e.what());
+            return 1;
+        }
+    }
+
     if (!screenshotPath.empty()) {
         if (!pendingBattle) {
             std::fprintf(stderr, "cwg2: --screenshot requires --scenario <stem>\n");
@@ -687,7 +821,7 @@ int main(int argc, char** argv) {
                                      /*rngSeed=*/1, hasFlag(argc, argv, "--tent"),
                                      hasFlag(argc, argv, "--casualty"), hasFlag(argc, argv, "--endgame"),
                                      resolveMenuBarArg(argc, argv), hasFlag(argc, argv, "--briefing"),
-                                     resolveAiTicksArg(argc, argv));
+                                     resolveAiTicksArg(argc, argv), combatLogPtr);
         } catch (const std::exception& e) {
             logFatalException(e.what());
             return 1;
@@ -732,6 +866,10 @@ int main(int argc, char** argv) {
         // this if aiprefs.txt ever ships from a genuinely separate location.
         ctx.paths = GameDataPaths{root, root};
         ctx.renderer = renderer.get();  // IntroScreen plays movies straight to it
+        // Stage 8 W1-C: threaded onto ctx the same way as the --screenshot
+        // path above -- this IS the "owner plays for real" path the flag
+        // exists for, not just the headless fidelity-check one.
+        ctx.combatLog = combatLogPtr;
         if (pendingBattle) ctx.pendingBattle = std::make_unique<BattleModel>(std::move(*pendingBattle));
 
         // A neutral grayscale ramp so the shell has a visible palette before any
@@ -764,18 +902,31 @@ int main(int argc, char** argv) {
         // AppContext::playClip citation) -- av.md's video_EnterVideoMode/
         // video_PlaySmkFile/video_ExitVideoMode contract, the smallest
         // faithful port of it:
-        //   - pause music: stop() before, resume the SAME track (restarted,
-        //     not position-preserving -- MusicPlayer has no pause/seek API,
-        //     and this is a cosmetic combat-clip interruption, not a
-        //     save/load boundary) after.
+        //   - pause music: MusicPlayer::pause() before the clip, resume()
+        //     after (Stage 8 W2-C fix -- music_player.h's own pause()/
+        //     resume() citation has the full contract). Replaces an earlier
+        //     stop()-then-replay dance that RESTARTED the track at byte 0
+        //     (play()) or the list at entry 0 (playList()) on every combat
+        //     clip: with clips firing on most attacks and every battle music
+        //     list a multi-tune playList() (Historical/Alternate/Random are
+        //     all multi-tune, Stage 8 W1-D), that meant the first track in
+        //     the list looped forever for the rest of the half -- the
+        //     owner's own root-cause report ("you loop DIXIE forever
+        //     because there are always battles happening"). pause()/
+        //     resume() preserve the exact track, list position, AND byte
+        //     cursor across the clip, matching the original's instant
+        //     audio_PauseMusic/audio_ResumeMusic bracket (av.md's
+        //     video-mode contract) instead of merely approximating it.
         //   - SFX quiet: no explicit stop-all call exists (SfxPlayer's own
         //     interface is play()/setEnabled(), no "stop every active
         //     voice"). playSmk blocks the WHOLE app loop for the clip's
-        //     duration (this function's own header citation), so neither
-        //     ctx.music->pump() nor ctx.sfx->pump() runs while it plays --
-        //     already-queued bytes drain from the device and go quiet on
-        //     their own within one refill window (~250ms, music_player.h),
-        //     without this seam needing to invent a new stop-all primitive.
+        //     duration (this function's own header citation), so
+        //     ctx.sfx->pump() never runs while it plays -- already-queued
+        //     SFX bytes drain from the device and go quiet on their own
+        //     within one refill window (~250ms, music_player.h), without
+        //     this seam needing to invent a new stop-all primitive. Music
+        //     itself no longer relies on this drain -- pause() halts its
+        //     device outright (music_player.h's own citation).
         //   - palette snapshot/grayscale/bezel-composite: NOT replicated.
         //     The original paints its video window over a live 8bpp indexed
         //     framebuffer it must snapshot, grayscale, and restore
@@ -813,11 +964,7 @@ int main(int argc, char** argv) {
                 return;
             }
 
-            std::string wasPlaying;
-            if (ctx.music) {
-                wasPlaying = ctx.music->playing();
-                if (!wasPlaying.empty()) ctx.music->stop();
-            }
+            if (ctx.music) ctx.music->pause();
 
             // Shared with IntroScreen's own movie skip-poll (input_util.h's
             // pollSkipEvents, Stage 7 Task 10 DRY fold -- this lambda used to
@@ -826,7 +973,7 @@ int main(int argc, char** argv) {
 
             cwg2::playSmk(resolved, ctx.renderer, pollSkip, /*nativeSize=*/true, scale);
 
-            if (!wasPlaying.empty() && ctx.music) ctx.music->play(wasPlaying);
+            if (ctx.music) ctx.music->resume();
         };
 
         // Load persisted options (missing/malformed -> captured defaults); the

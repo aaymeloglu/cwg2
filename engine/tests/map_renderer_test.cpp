@@ -134,8 +134,15 @@ std::vector<std::string> makeRaw(int attachedOrgId = 99999, int dugIn = 0) {
 // (Item 1: the blue at-rest outline gates on mp > 0 — a unit at battle start
 // has a full MP pool, so a positive default is the realistic baseline; only
 // the mp==0 "spent its movement" tests set it to 0 explicitly).
+// u7/u8 default to 100 (full quality): organizationStrength's own f(x)
+// formula (gamedata/roster.h) gives f(100)==1.0 exactly, so
+// organizationStrength(100,100,men)==men -- i.e. every strength-tier test
+// that predates issue #14's quality-adjusted-numerator wiring keeps its
+// existing "numerator == men" arithmetic unchanged unless a test
+// deliberately passes degraded stats to exercise the new behavior.
 UnitRecord makeUnit(int id, int side, int col, int row, int unitTypeId, int men = 50, int origMen = 50,
-                    int attachedOrgId = 99999, int dugIn = 0, int movePoints = 50) {
+                    int attachedOrgId = 99999, int dugIn = 0, int movePoints = 50, int u7 = 100,
+                    int u8 = 100) {
     UnitRecord u;
     u.id = id;
     u.side = side;
@@ -145,6 +152,8 @@ UnitRecord makeUnit(int id, int side, int col, int row, int unitTypeId, int men 
     u.men = men;
     u.origMen = origMen;
     u.movePoints = movePoints;
+    u.u7 = u7;
+    u.u8 = u8;
     u.raw = makeRaw(attachedOrgId, dugIn);
     return u;
 }
@@ -698,6 +707,55 @@ TEST_CASE("renderUnits: strength-tier figure cell rises WITH strength (full-stre
     REQUIRE(fb.pixel(pLow.x + 5, pLow.y + 5) == 11);    // depleted      -> tier 0 (fewest figures)
 }
 
+TEST_CASE("renderUnits: a routed unit (outcomeCode==2) renders the facing-2 fleeing pose, "
+          "OVERRIDING its own formation [RE issue #13: sprite_SelectUnitCell 004d9740's "
+          "`(unk_0x9c+0x10==2) ? 2 : unk_0x9c+0x14` -- unk_0x9c+0x10 IS BattleUnit::outcomeCode "
+          "(roster +0xac)]") {
+    // Both units share type 2 (3Sizes?=1, Gfx id# 0 -> sheet 0) and equal
+    // `men`, so classStrengthThreshold gives them the SAME tier (2, per the
+    // "single-unit class always draws full strength" reasoning generalized
+    // to two equal siblings) -- isolating facing as the only variable the
+    // drawn column can differ on. Both also get a non-zero formation (1)
+    // post-construction, so the routed unit's facing==2 can only be coming
+    // from the override, never from a formation value that happens to equal
+    // 2 already.
+    IndexedImage sheet0 = blankSheet(640, 480);
+    sheet0.pixels[5 * 640 + (5 * 70 + 5)] = 21;  // col=5 (facing1*3+tier2): the NORMAL unit's cell
+    sheet0.pixels[5 * 640 + (8 * 70 + 5)] = 22;  // col=8 (facing2*3+tier2): the ROUTED unit's cell
+    std::vector<IndexedImage> sheets;
+    sheets.reserve(8);
+    sheets.push_back(std::move(sheet0));
+    for (int i = 1; i < 8; ++i) sheets.push_back(blankSheet(640, 480));
+    UnitSpriteSet sprites = UnitSpriteSet::forTest(std::move(sheets));
+    MapBitsSet mapBits = blankMapBits();
+    UnitChromeSet chrome = blankChrome();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    ScenarioSet set = makeRosterSet({
+        makeUnit(1, /*side=*/0, 1, 0, /*unitTypeId=*/2, /*men=*/90, /*origMen=*/90),  // normal, checked
+        makeUnit(2, /*side=*/0, 1, 1, /*unitTypeId=*/2, /*men=*/90, /*origMen=*/90),  // routed, checked
+    });
+    BattleModel model{std::move(set)};
+    model.night = false;
+    model.state.units[0].formation = 1;
+    model.state.units[1].formation = 1;
+    model.state.units[1].outcomeCode = 2;  // routed
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY pNormal = hexToScreen(cam, 1, 0);
+    const ScreenXY pRouted = hexToScreen(cam, 1, 1);
+    REQUIRE(fb.pixel(pNormal.x + 5, pNormal.y + 5) == 21);  // formation-driven facing, unchanged
+    REQUIRE(fb.pixel(pRouted.x + 5, pRouted.y + 5) == 22);  // override wins despite formation==1 too
+}
+
 TEST_CASE("renderUnits: a selected unit with an attached org draws the SAME plain org marker, not a giant selected variant") {
     // EMPIRICALLY PINNED (live Wine oracle, this session — see
     // map_renderer.cpp's drawOccupant() citation and battlefield.md):
@@ -1144,6 +1202,54 @@ TEST_CASE("renderUnits: strength tier — a single-unit class always draws full 
 
     const ScreenXY pos = hexToScreen(cam, 1, 1);
     REQUIRE(fb.pixel(pos.x, pos.y) == 13);
+}
+
+TEST_CASE("renderUnits: strength tier — degraded stat7/stat8 lands a LOWER tier than raw men alone "
+          "would give [RE issue #14: the numerator is organizationStrength(stat7,stat8,men), not "
+          "bare men -- combat.cpp's own already-ported quality-adjusted composite]") {
+    // Two type-2 (class 2) siblings with EQUAL men=90 -- classStrengthThreshold's
+    // raw-men-scaled denominator is therefore IDENTICAL for both:
+    // threshold=round(90*0.8)=72, oneThird=24, twoThird=48. The only
+    // difference is quality: unit1 is full-quality (u7=u8=100, makeUnit's own
+    // default), unit2 is degraded (u7=u8=50).
+    //   unit1 numerator = organizationStrength(100,100,90) = 90 (f(100)==1.0
+    //     exactly) -> 90>48 -> tier2.
+    //   unit2 numerator: f(50) = (50 + (100-50)*0.25)*0.01 = 0.625;
+    //     organizationStrength = round(0.625*0.625*90) = round(35.15625) = 35
+    //     -> 24<35<=48 (and 35!=48) -> tier1.
+    // Bare `men` (90 for both) would put BOTH at tier2 -- the tier split
+    // here is only possible because the numerator reads stat7/stat8.
+    std::vector<IndexedImage> sheets;
+    for (int i = 0; i < 8; ++i) sheets.push_back(blankSheet(640, 480));
+    sheets[0].pixels[0 * 640 + 70] = 12;   // tier1 cell, local(0,0)
+    sheets[0].pixels[0 * 640 + 140] = 13;  // tier2 cell, local(0,0)
+    UnitSpriteSet sprites = UnitSpriteSet::forTest(std::move(sheets));
+    MapBitsSet mapBits = blankMapBits();
+    UnitChromeSet chrome = blankChrome();
+    SpreadTable unitTypes = miniUnitTypes();
+    TileSet tiles = TileSet::forTest(miniTileInfo(), {blankSheet(640, 480)});
+    ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
+
+    ScenarioSet set = makeRosterSet({
+        makeUnit(1, 0, 1, 1, /*unitTypeId=*/2, /*men=*/90, /*origMen=*/90),  // full quality, checked
+        makeUnit(2, 0, 2, 2, /*unitTypeId=*/2, /*men=*/90, /*origMen=*/90, /*attachedOrgId=*/99999,
+                 /*dugIn=*/0, /*movePoints=*/50, /*u7=*/50, /*u8=*/50),  // degraded, checked
+    });
+    BattleModel model{std::move(set)};
+    model.night = false;
+
+    Camera cam(3, 3);
+    cam.scrollTo(0, 0);
+    IndexedFramebuffer fb;
+    fb.clear(0);
+
+    MapRenderer renderer(tiles, mods, sprites, mapBits, chrome, unitTypes);
+    renderer.renderUnits(fb, cam, model);
+
+    const ScreenXY pFull = hexToScreen(cam, 1, 1);
+    const ScreenXY pDegraded = hexToScreen(cam, 2, 2);
+    REQUIRE(fb.pixel(pFull.x, pFull.y) == 13);          // equal men, full quality -> tier2
+    REQUIRE(fb.pixel(pDegraded.x, pDegraded.y) == 12);  // SAME men, degraded quality -> tier1
 }
 
 TEST_CASE("renderUnits: class 0xb/0xc (naval) forces the figure even at night, regardless of Gfx id#") {

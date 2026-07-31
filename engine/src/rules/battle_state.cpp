@@ -150,6 +150,16 @@ BattleState buildBattleState(const ScenarioSet& set) {
     // Stage 6 Task 10: one default LeaderState per .LDR row, same index
     // space Roster::leaderIndex/BattleUnit::leaderIdx already use.
     st.leaders.assign(set.roster.leaders.size(), LeaderState{});
+    // Stage 8 W2-D: copy the influence/organization/loyalty triad in from
+    // LeaderRecord (battle_state.h's own LeaderState::u6/u7/u8 citation) --
+    // health/assigned/side stay runtime-only, but the triad is static .LDR
+    // data, copied once here rather than threading the Roster back through
+    // every combat.cpp call site.
+    for (size_t i = 0; i < set.roster.leaders.size(); ++i) {
+        st.leaders[i].u6 = set.roster.leaders[i].u6;
+        st.leaders[i].u7 = set.roster.leaders[i].u7;
+        st.leaders[i].u8 = set.roster.leaders[i].u8;
+    }
     const std::vector<UnitRecord>& units = set.roster.units;
     for (size_t i = 0; i < units.size(); ++i) {
         const UnitRecord& u = units[i];

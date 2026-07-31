@@ -681,6 +681,32 @@ TEST_CASE("executeMove clears the moved unit's dug-in state (Stage 6 pass 5 item
     CHECK(st.units[0].dugIn);
 }
 
+TEST_CASE("executeMove clears a routed unit's outcomeCode on a completed move (port deviation, "
+          "issue #13 A1 -- the original has no per-move clear at all, it BLOCKS the move outright "
+          "while outcomeCode==2; this port has neither the block nor the Rally command that clears "
+          "it upstream, so a completed move is this port's own compensating signal that the fleeing "
+          "pose no longer applies -- see battle_state.h's outcomeCode citation and GH issue #20)") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const ScenarioMap map = makeUniformMap(5, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/202, 0, 9001, /*movePoints=*/3)}, unitTypes);
+    BattleState st = buildBattleState(set);
+    st.units[0].outcomeCode = 2;  // routed, showing the fleeing pose
+    UndoStack undo;
+
+    REQUIRE(executeMove(st, 0, /*toHexId=*/3, unitTypes, map, tileInfo, terrFx, transFx, &undo).ok);
+    CHECK(st.units[0].outcomeCode == 0);
+
+    // And undo restores the routed marker along with the position -- the
+    // same "before" snapshot dugIn's own undo test relies on.
+    REQUIRE(undo.undoLast(st));
+    CHECK(st.units[0].hexId == 202);
+    CHECK(st.units[0].outcomeCode == 2);
+}
+
 TEST_CASE("executeMove rejects an unreachable destination without mutating state") {
     const SpreadTable unitTypes = makeUnitTypes();
     const ScenarioMap map = makeUniformMap(5, 5);

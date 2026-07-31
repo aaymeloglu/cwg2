@@ -46,3 +46,190 @@ TEST_CASE("pump on an idle (never-played) player is a harmless no-op") {
     m.pump();  // no device, no sound — must not crash
     REQUIRE(m.playing().empty());
 }
+
+// --- nextPlaylistIndex (Stage 8 W1-D) --------------------------------------
+// This test binary never calls SDL_Init(SDL_INIT_AUDIO) (sfx_player_test.cpp's
+// own "no SDL_INIT_AUDIO" tests establish this), so a real AudioOutput always
+// throws here — pump()'s actual advance path (which only runs once out_ is a
+// successfully-opened device) can't be exercised end to end. nextPlaylistIndex
+// is the exact search production uses (advancePlaylist()/playList() call it
+// with the real loadAndOpen); these tests script LoadResult directly instead,
+// with no real file and no device.
+
+using LoadResult = MusicPlayer::LoadResult;
+
+TEST_CASE("nextPlaylistIndex advances to the NEXT entry, not a re-loop of the same") {
+    // [INV] Mutation target: an advance implementation that re-tries the
+    // CURRENT index (a "re-loop" bug, exactly today's single-WAV wrap
+    // behavior) would return 0 here instead of 1.
+    const std::vector<std::string> list{"a.wav", "b.wav"};
+    auto allOk = [](const std::string&) { return LoadResult::kOk; };
+    const auto next = MusicPlayer::nextPlaylistIndex(list, /*currentIndex=*/0, allOk);
+    REQUIRE(next.has_value());
+    CHECK(*next == 1u);
+}
+
+TEST_CASE("nextPlaylistIndex wraps the list after the last entry") {
+    // [INV] The last index (2 of 3) finishing must land back on entry 0, not
+    // run off the end or return nullopt.
+    const std::vector<std::string> list{"a.wav", "b.wav", "c.wav"};
+    auto allOk = [](const std::string&) { return LoadResult::kOk; };
+    const auto next = MusicPlayer::nextPlaylistIndex(list, /*currentIndex=*/2, allOk);
+    REQUIRE(next.has_value());
+    CHECK(*next == 0u);
+}
+
+TEST_CASE("nextPlaylistIndex starts at entry 0 on a fresh start (nullopt)") {
+    const std::vector<std::string> list{"a.wav", "b.wav"};
+    auto allOk = [](const std::string&) { return LoadResult::kOk; };
+    const auto first = MusicPlayer::nextPlaylistIndex(list, std::nullopt, allOk);
+    REQUIRE(first.has_value());
+    CHECK(*first == 0u);
+}
+
+TEST_CASE("nextPlaylistIndex skips a missing entry in the list (resilience)") {
+    // [INV resilience] A bad/missing file is an ordinary, recoverable event
+    // for a LIST (unlike play()'s single stream) -- it's skipped in favor of
+    // the next entry, not fatal to the whole player.
+    const std::vector<std::string> list{"a.wav", "missing.wav", "c.wav"};
+    auto tryLoad = [](const std::string& name) {
+        return name == "missing.wav" ? LoadResult::kFileError : LoadResult::kOk;
+    };
+    // Entry 0 just finished -> search starts at 1 ("missing.wav", skipped),
+    // lands on 2 ("c.wav").
+    const auto next = MusicPlayer::nextPlaylistIndex(list, /*currentIndex=*/0, tryLoad);
+    REQUIRE(next.has_value());
+    CHECK(*next == 2u);
+}
+
+TEST_CASE("nextPlaylistIndex returns nullopt once every entry has failed to load") {
+    const std::vector<std::string> list{"a.wav", "b.wav"};
+    auto allMissing = [](const std::string&) { return LoadResult::kFileError; };
+    CHECK_FALSE(MusicPlayer::nextPlaylistIndex(list, /*currentIndex=*/0, allMissing).has_value());
+}
+
+TEST_CASE("nextPlaylistIndex stops immediately on a device error, without trying later entries") {
+    // A device failure isn't list-recoverable -- every entry shares the one
+    // output device, so there's no point trying "b.wav" too. Fresh start
+    // (nullopt) so the FIRST candidate tried is index 0 ("a.wav").
+    const std::vector<std::string> list{"a.wav", "b.wav"};
+    bool triedB = false;
+    auto tryLoad = [&](const std::string& name) {
+        if (name == "b.wav") triedB = true;
+        return LoadResult::kDeviceError;
+    };
+    CHECK_FALSE(MusicPlayer::nextPlaylistIndex(list, std::nullopt, tryLoad).has_value());
+    CHECK_FALSE(triedB);
+}
+
+// --- playList()/pump() integration (real loadAndOpen, no scripted results) --
+
+TEST_CASE("playList with an empty list is a harmless no-op") {
+    MusicPlayer m(std::filesystem::temp_directory_path());
+    m.playList({});
+    REQUIRE(m.enabled());
+    REQUIRE(m.playlist().empty());
+}
+
+// --- pause()/resume() (Stage 8 W2-C) ---------------------------------------
+// Fixes the clip-seam bug where main.cpp's ctx.playClip used to stop() then
+// replay via play()/playList(), which RESTARTS the track at byte 0 (play())
+// or the list at entry 0 (playList()) -- with combat clips firing on most
+// attacks and every battle music list a multi-tune playList(), that collapsed
+// the first track into an infinite loop for the rest of the half (the
+// owner's own root-cause report). pause()/resume() must leave
+// cursorBytes_/playlistIndex_ untouched instead. This test binary never
+// calls SDL_Init(SDL_INIT_AUDIO) (this file's own citation above), so no real
+// play()/playList() call here ever reaches a successfully-opened device --
+// seedPlaybackStateForTest (music_player.h) drives cursorBytes_/
+// playlistIndex_ to a nonzero value directly, the same "ForTest" seed idiom
+// nextPlaylistIndex's own sibling tests use for LoadResult scripting.
+
+TEST_CASE("pause() preserves the playlist index and byte cursor; resume() continues the "
+          "SAME track at the SAME cursor") {
+    MusicPlayer m(std::filesystem::temp_directory_path());
+    m.seedPlaybackStateForTest("b.wav", {"a.wav", "b.wav", "c.wav"}, /*playlistIndex=*/1,
+                               /*cursorBytes=*/777);
+
+    m.pause();
+    CHECK(m.paused());
+    CHECK(m.playing() == "b.wav");            // unchanged while paused
+    CHECK(m.playlistIndexForTest() == 1u);    // unchanged while paused
+    CHECK(m.cursorBytesForTest() == 777u);    // unchanged while paused
+
+    m.resume();
+    CHECK_FALSE(m.paused());
+    // [INV] Mutation target (a): a resume() that restarts the cursor at 0
+    // instead of continuing from the saved byte would fail this line.
+    CHECK(m.cursorBytesForTest() == 777u);
+    // [INV] Mutation target (b): a resume() that restarts the LIST at entry
+    // 0 instead of continuing from the saved index would fail this line.
+    CHECK(m.playlistIndexForTest() == 1u);
+    CHECK(m.playing() == "b.wav");
+}
+
+TEST_CASE("pause()/resume() around a playlist's LAST entry doesn't skip or repeat an entry") {
+    // [INV] Entry 2 of 3 is the boundary where an ADVANCE would normally
+    // wrap back to 0 (nextPlaylistIndex's own wrap test above) -- pausing
+    // and resuming here must land back on entry 2 unchanged, neither
+    // performing that wrap early nor skipping ahead to a different entry.
+    MusicPlayer m(std::filesystem::temp_directory_path());
+    m.seedPlaybackStateForTest("c.wav", {"a.wav", "b.wav", "c.wav"}, /*playlistIndex=*/2,
+                               /*cursorBytes=*/42);
+    m.pause();
+    m.resume();
+    CHECK(m.playlistIndexForTest() == 2u);
+    CHECK(m.cursorBytesForTest() == 42u);
+    CHECK(m.playing() == "c.wav");
+}
+
+TEST_CASE("pause()/resume() on a single-track (non-playlist) play preserves the cursor") {
+    MusicPlayer m(std::filesystem::temp_directory_path());
+    m.seedPlaybackStateForTest("solo.wav", /*playlist=*/{}, /*playlistIndex=*/0,
+                               /*cursorBytes=*/12345);
+    m.pause();
+    CHECK(m.paused());
+    m.resume();
+    CHECK_FALSE(m.paused());
+    CHECK(m.cursorBytesForTest() == 12345u);
+    CHECK(m.playing() == "solo.wav");
+    CHECK(m.playlist().empty());
+}
+
+TEST_CASE("pause() on an idle player (nothing playing) is a no-op") {
+    MusicPlayer m(std::filesystem::temp_directory_path());
+    REQUIRE(m.playing().empty());
+    m.pause();
+    CHECK_FALSE(m.paused());
+}
+
+TEST_CASE("resume() without a prior pause() is a no-op") {
+    MusicPlayer m(std::filesystem::temp_directory_path());
+    m.seedPlaybackStateForTest("a.wav", {}, 0, /*cursorBytes=*/55);
+    m.resume();  // never paused
+    CHECK_FALSE(m.paused());
+    CHECK(m.cursorBytesForTest() == 55u);  // untouched
+}
+
+TEST_CASE("stop() clears paused state") {
+    MusicPlayer m(std::filesystem::temp_directory_path());
+    m.seedPlaybackStateForTest("a.wav", {}, 0, /*cursorBytes=*/100);
+    m.pause();
+    REQUIRE(m.paused());
+    m.stop();
+    CHECK_FALSE(m.paused());
+    CHECK(m.playing().empty());
+}
+
+TEST_CASE("playList self-disables when every entry in the list fails to load (no SDL)") {
+    // Integration-level, through the REAL playList()/loadAndOpen (not the
+    // scripted nextPlaylistIndex above): a directory with no WAVs fails
+    // every entry at file load, before any audio device is ever attempted --
+    // the same "before any device" property the single-track test above
+    // relies on to stay deterministic with no SDL_INIT_AUDIO.
+    MusicPlayer m(std::filesystem::temp_directory_path() / "cwg2-no-such-dir");
+    REQUIRE(m.enabled());
+    m.playList({"a.wav", "b.wav"});
+    REQUIRE_FALSE(m.enabled());
+    REQUIRE(m.playlist().empty());
+}

@@ -28,6 +28,15 @@ public:
     void addOption(Rect r, std::string label);
     int selectedIndex() const { return selected_; }
     void setSelected(int i);            // clamps; silent
+    int optionCount() const { return static_cast<int>(options_.size()); }
+    // The label text of option i (empty Rect/string if out of range) -- lets
+    // a caller (e.g. options_screen_test.cpp) assert every option actually
+    // carries real text, since a caller passing "" for every addOption
+    // compiles fine but silently renders bare boxes (GH #24).
+    const std::string& label(int i) const {
+        static const std::string kEmpty;
+        return (i >= 0 && i < static_cast<int>(options_.size())) ? options_[static_cast<size_t>(i)].label : kEmpty;
+    }
 
     // Overrides the label ink, bypassing style.textColor(). Same two-ink
     // problem NoticeBox/ResupplyModal already document: a wood-styled dialog's

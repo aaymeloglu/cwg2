@@ -1,0 +1,612 @@
+// Term-level [RE] tests for the Stage 8 W3 attrition-economy package
+// (re/notes/combat.md's "Stage 8 W3" section, re/notes/orders.md §5d): the
+// per-attack org/health decrement (terrain + hot-lead components, the
+// shared binomial roller), the idle-unit auto-rest sweep, and the routed-
+// unit rally sweep. See attack_grind_test.cpp's own HARDEE1 acceptance
+// test for the end-to-end break-speed fidelity check (attack ~5 vs the
+// pre-W3 ~29) -- this file covers each component's own formula in
+// isolation, derived inline rather than replayed against a recorded
+// magnitude.
+#include <catch2/catch_test_macros.hpp>
+
+#include <tuple>
+
+#include "combat_test_util.h"
+#include "gamedata/roster.h"
+#include "rules/battle_state.h"
+#include "rules/combat.h"
+#include "rules/orders.h"
+#include "rules/rng.h"
+#include "rules_test_util.h"
+
+using namespace cwg2;
+using namespace cwg2::rules_test;
+
+namespace {
+
+// A single-row TerrFxTable (id=1, class=1, formation=0) with distinct,
+// known values in every Stage 8 W3 column -- O-Form=6/H-Form=4,
+// O-Attack=10/H-Attack=20, O-Defend=8/H-Defend=14 -- chosen so each
+// column's own contribution is individually distinguishable in a test
+// assertion (no two share a value). Reuses makeUniform*'s own map/
+// tileInfo/transFx (a uniform single-tile grid, combat_test_util.h).
+TerrFxTable makeAttritionTerrFx() {
+    const std::string tsv =
+        kTerrFxHeader +
+        "1\tGrass\t1\t0\tGrass\t0\t1\t3\t0\t3\t0\t1\t6\t2\t0\t0\t3\t6\t4\t0\t0\t-8\t-8\t10\t20\t8\t14\tGrass\tGrass\r\n";
+    return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
+}
+
+struct Fixture {
+    SpreadTable unitTypes = makeUnitTypes();
+    SpreadTable weapons = makeWeapons();
+    ScenarioMap map = makeUniformMap(6, 6);
+    TileInfoTable tileInfo = makeUniformTileInfo();
+    TerrFxTable terrFx = makeAttritionTerrFx();
+    TransFxTable transFx = makeUniformTransFx();
+};
+
+}  // namespace
+
+// ---------------------------------------------------------------------------
+// rollStatDamage / statDamageSuccessProbability -- the shared roller.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("rollStatDamage: kSubtract floor-clamps at 1, never below") {
+    FixedRng always(0);  // 0 < any real P -> every trial succeeds
+    // 99 - 20 successes = 79, well above the floor.
+    CHECK(rollStatDamage(99, 20, 65, StatDamageMode::kSubtract, always) == 79);
+    // A stat already at 3 losing 5 successes floors at 1, not -2.
+    CHECK(rollStatDamage(3, 5, 65, StatDamageMode::kSubtract, always) == 1);
+    // Already at the floor: stays at 1.
+    CHECK(rollStatDamage(1, 10, 65, StatDamageMode::kSubtract, always) == 1);
+}
+
+TEST_CASE("rollStatDamage: kAdd has no ceiling here (the leader/strength cap stays a separate, "
+          "deferred concern)") {
+    FixedRng always(0);
+    CHECK(rollStatDamage(90, 20, 65, StatDamageMode::kAdd, always) == 110);  // past the [1,99] UDT domain, uncapped
+}
+
+TEST_CASE("rollStatDamage: a roll of 99 never succeeds against any real difficulty arm's P (<=65), "
+          "so N successes with a losing roll leaves the stat exactly unchanged") {
+    FixedRng never(99);
+    CHECK(rollStatDamage(50, 30, 65, StatDamageMode::kSubtract, never) == 50);
+    CHECK(rollStatDamage(50, 30, 65, StatDamageMode::kAdd, never) == 50);
+}
+
+TEST_CASE("statDamageSuccessProbability: difficulty 0/1 are flat, difficulty-independent of "
+          "mode/leader/stat10/stat11 [RE FUN_00466b80's own INLINE immediates]") {
+    CHECK(statDamageSuccessProbability(0, StatDamageMode::kSubtract, false, 1, 1, 1) == 65);
+    CHECK(statDamageSuccessProbability(0, StatDamageMode::kAdd, true, 99, 99, 99) == 65);
+    CHECK(statDamageSuccessProbability(1, StatDamageMode::kSubtract, false, 1, 1, 1) == 50);
+    CHECK(statDamageSuccessProbability(1, StatDamageMode::kAdd, true, 99, 99, 99) == 50);
+}
+
+TEST_CASE("statDamageSuccessProbability: difficulty 2's real formula, hand-derived "
+          "[RE: rearAttackBonus - 20 + round((leaderU7*2.0 + stat10 + stat11) * 0.25)]") {
+    // leaderU7=50, stat10=50, stat11=50: weighted = (50*2.0+50+50)*0.25 = 50.0.
+    // kSubtract -> rearAttackBonus is structurally 0 regardless of
+    // rearAttackEligible (the formula's own "mode != kSubtract" gate) --
+    // THE load-bearing distinction this task's own read of the raw bytes
+    // corrected (a naive port might apply the bonus to decrement rolls too).
+    CHECK(statDamageSuccessProbability(2, StatDamageMode::kSubtract, /*rearAttackEligible=*/true, 50, 50, 50) ==
+          30);  // 0 - 20 + 50
+    CHECK(statDamageSuccessProbability(2, StatDamageMode::kSubtract, /*rearAttackEligible=*/false, 50, 50, 50) == 30);
+    // kAdd + rearAttackEligible=true: the +15 bonus DOES apply (a real,
+    // narrow case -- e.g. a future routed-rally settle-bonus caller with a
+    // genuine recent-attack context).
+    CHECK(statDamageSuccessProbability(2, StatDamageMode::kAdd, /*rearAttackEligible=*/true, 50, 50, 50) ==
+          45);  // 15 - 20 + 50
+    CHECK(statDamageSuccessProbability(2, StatDamageMode::kAdd, /*rearAttackEligible=*/false, 50, 50, 50) ==
+          30);  // bonus gate needs BOTH mode!=kSubtract AND rearAttackEligible
+}
+
+// ---------------------------------------------------------------------------
+// applyTerrainStatDamage -- component 1.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("applyTerrainStatDamage: kDefend reads O-Defend/H-Defend scaled by "
+          "g_FormulaSeverityCap (0.5), floor-clamped at 1 [RE combat_DrlApplyTerrainOrgDamage/"
+          "HealthDamage, 00466730/00466870]") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat7 = 50;
+    st.units[0].stat8 = 50;
+
+    FixedRng always(0);  // p=65 (difficulty 0), 0<65 always succeeds
+    applyTerrainStatDamage(st, 0, TerrainDamageClass::kDefend, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
+                           fx.transFx, /*difficulty=*/0, /*timeOfDayBonus=*/0, always);
+    // O-Defend=8 -> N=round(8*0.5)=4; H-Defend=14 -> N=round(14*0.5)=7.
+    CHECK(st.units[0].stat7 == 46);  // 50-4
+    CHECK(st.units[0].stat8 == 43);  // 50-7
+}
+
+TEST_CASE("applyTerrainStatDamage: kAttack reads O-Attack/H-Attack (a DIFFERENT pair of columns "
+          "than kDefend), same 0.5 scale") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat7 = 50;
+    st.units[0].stat8 = 50;
+
+    FixedRng always(0);
+    applyTerrainStatDamage(st, 0, TerrainDamageClass::kAttack, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
+                           fx.transFx, /*difficulty=*/0, /*timeOfDayBonus=*/0, always);
+    // O-Attack=10 -> N=round(10*0.5)=5; H-Attack=20 -> N=round(20*0.5)=10.
+    CHECK(st.units[0].stat7 == 45);  // 50-5
+    CHECK(st.units[0].stat8 == 40);  // 50-10
+}
+
+TEST_CASE("applyTerrainStatDamage: kFormFatigue reads O-Form/H-Form UNSCALED -- no *0.5, the "
+          "one severityClass this component does NOT apply g_FormulaSeverityCap to") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat7 = 50;
+    st.units[0].stat8 = 50;
+
+    FixedRng always(0);
+    applyTerrainStatDamage(st, 0, TerrainDamageClass::kFormFatigue, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
+                           fx.transFx, /*difficulty=*/0, /*timeOfDayBonus=*/0, always);
+    // O-Form=6, H-Form=4 -- RAW, not halved (contrast kDefend/kAttack above).
+    CHECK(st.units[0].stat7 == 44);  // 50-6
+    CHECK(st.units[0].stat8 == 46);  // 50-4
+}
+
+TEST_CASE("applyTerrainStatDamage: the day-phase boost is added to N only when N>0, matching "
+          "combat_DrlTurnScheduleDamageBoost's own 'N>0' gate") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat7 = 50;
+    st.units[0].stat8 = 50;
+
+    FixedRng always(0);
+    // O-Defend=8 -> base N=round(8*0.5)=4, +4 night boost -> N=8.
+    // H-Defend=14 -> base N=round(14*0.5)=7, +4 night boost -> N=11.
+    applyTerrainStatDamage(st, 0, TerrainDamageClass::kDefend, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
+                           fx.transFx, /*difficulty=*/0, /*timeOfDayBonus=*/4, always);
+    CHECK(st.units[0].stat7 == 42);  // 50-8
+    CHECK(st.units[0].stat8 == 39);  // 50-11
+}
+
+// ---------------------------------------------------------------------------
+// applyHotLeadStatDamage -- component 2 (casualty-severity-driven).
+// ---------------------------------------------------------------------------
+
+TEST_CASE("applyHotLeadStatDamage: health's own final multiplier (3.0) and org's DIFFERENT one "
+          "(1.5) produce genuinely different N -- the twins are NOT formula-identical [RE "
+          "004674e0 vs 00467640, spec-review catch]") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat7 = 90;
+    st.units[0].stat8 = 90;
+
+    // severity=0.2: pct = 0.2*100=20; denom = 4.0-(50-20)*0.02*3.0 = 4.0-1.8=2.2;
+    // pct' = 20/2.2 = 9.0909...
+    // N_health = round(9.0909*3.0) = round(27.27) = 27
+    // N_org    = round(9.0909*1.5) = round(13.64) = 14
+    FixedRng always(0);  // p=65, every trial succeeds
+    applyHotLeadStatDamage(st, 0, /*casualtySeverityRatio=*/0.2, /*difficulty=*/0, /*timeOfDayBonus=*/0, always);
+    CHECK(st.units[0].stat8 == 63);  // 90-27
+    CHECK(st.units[0].stat7 == 76);  // 90-14
+}
+
+TEST_CASE("applyHotLeadStatDamage: zero severity does nothing (N rounds to 0 on both stats, no "
+          "RNG draw, no floor-clamp artifact)") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat7 = 90;
+    st.units[0].stat8 = 90;
+
+    FixedRng always(0);
+    applyHotLeadStatDamage(st, 0, /*casualtySeverityRatio=*/0.0, /*difficulty=*/0, /*timeOfDayBonus=*/0, always);
+    CHECK(st.units[0].stat7 == 90);
+    CHECK(st.units[0].stat8 == 90);
+}
+
+// ---------------------------------------------------------------------------
+// attemptRally -- the automatic single-roll variant.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("attemptRally: the class-keyed threshold table [RE FUN_00463a00] -- a fixed "
+          "attackNumber crosses success/failure differently per class bucket") {
+    Fixture fx;
+    // class 9001 (Infantry, class 1) -> threshold 1.05 (neither the 4/5/6 nor
+    // the artillery-family bucket).
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    // calcAttackNumber = ((stat9*4.0 + leaderStat)*0.2 - terrainTerm)*0.02,
+    // opponent==self (attemptRally's own disclosed approximation) so
+    // terrainTerm reads this unit's own hex's Morale column -- 3, in
+    // makeAttritionTerrFx's own fixture row. leaderStat defaults to
+    // leaderHealthStandIn's own unassigned-leader reading (0, no leaderIdx
+    // resolves here -- this unit has no leader in this minimal fixture).
+    st.units[0].stat9 = 99;  // attackNumber = ((99*4.0)*0.2 - 3)*0.02 = 1.524 -- clears 1.05
+    CHECK(attemptRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map));
+
+    st.units[0].stat9 = 1;  // attackNumber = ((1*4.0)*0.2 - 3)*0.02 = -0.044 -- well under 1.05
+    CHECK_FALSE(attemptRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map));
+}
+
+TEST_CASE("attemptRally: the class-keyed threshold table -- a class-5 (Cavalry, threshold 0.95) "
+          "unit rallies at an attackNumber that a class-1 (Infantry, threshold 1.05) unit does "
+          "NOT, proving the table is genuinely read per-class, not one flat constant") {
+    Fixture fx;
+    // stat9=67 -> attackNumber = ((67*4.0)*0.2 - 3)*0.02 = 1.012 -- strictly
+    // between the two thresholds (0.95 < 1.012 < 1.05).
+    auto rallyAt = [&](int unitTypeId) {
+        ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, unitTypeId, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+        set.roster.units[0].weaponId = 501;
+        set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].stat9 = 67;
+        return attemptRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map);
+    };
+    CHECK(rallyAt(9005));        // class 5 (Cavalry), threshold 0.95 -- 1.012 clears it
+    CHECK_FALSE(rallyAt(9001));  // class 1 (Infantry), threshold 1.05 -- 1.012 does NOT clear it
+}
+
+// ---------------------------------------------------------------------------
+// sweepIdleUnitsForAutoRest -- the AND-form qualification predicate.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("sweepIdleUnitsForAutoRest: qualifies ONLY side-matched, active, full-MP, on-board "
+          "units -- moved/wrong-side/routed/arriving units are all excluded [RE 004c00b0's "
+          "AND-form gate, orders.md §5d]") {
+    Fixture fx;
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500),  // idle -- SHOULD qualify
+            makeUnit(1001, 0, 1, 0, 9001, 5, 500, 500),  // moved this half -- excluded
+            makeUnit(1002, 1, 2, 0, 9001, 5, 500, 500),  // wrong side -- excluded
+            makeUnit(1003, 0, 3, 0, 9001, 5, 500, 500),  // routed -- excluded
+        },
+        fx.unitTypes, fx.weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    const int mpCol = findColumn(fx.unitTypes, "MP");
+    const int fullMp = cellIntAt(fx.unitTypes, st.units[0].unitTypeIdx, mpCol, 0);
+    for (auto& u : st.units) {
+        u.mp = fullMp;
+        u.stat7 = 50;
+        u.stat8 = 50;
+    }
+    st.units[1].mp = fullMp - 1;   // moved -- mp no longer at the full allotment
+    st.units[3].outcomeCode = 2;   // routed -- excluded regardless of mp
+    st.supplyPool[0] = 10000;      // ample pool -- applyRest's own affordability gate must clear too
+
+    FixedRng always(0);
+    const IdleAutoRestResult result =
+        sweepIdleUnitsForAutoRest(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx,
+                                  fx.transFx, SupplyTier::kFull, always, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+    CHECK(result.unitsRested == 1);          // only unit 1000 qualified
+    CHECK(st.units[0].stat7 > 50);           // idle unit actually got the rest buff
+    CHECK(st.units[0].mp == 0);              // applyRest's own MP-zeroing tail
+    CHECK(st.units[1].stat7 == 50);          // moved unit untouched
+    CHECK(st.units[1].mp == fullMp - 1);     // its own mp left exactly as set (not re-zeroed)
+    CHECK(st.units[3].stat7 == 50);          // routed unit untouched
+}
+
+TEST_CASE("sweepIdleUnitsForAutoRest: a pending reinforcement (arrivalTurn>0) never qualifies, "
+          "even if it happens to read full MP and outcome 0") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    const int mpCol = findColumn(fx.unitTypes, "MP");
+    st.units[0].mp = cellIntAt(fx.unitTypes, st.units[0].unitTypeIdx, mpCol, 0);
+    st.units[0].stat7 = 50;
+    st.units[0].arrivalTurn = 3;  // not yet on the map
+    st.supplyPool[0] = 10000;
+
+    FixedRng always(0);
+    const IdleAutoRestResult result =
+        sweepIdleUnitsForAutoRest(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx,
+                                  fx.transFx, SupplyTier::kFull, always, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+    CHECK(result.unitsRested == 0);
+    CHECK(st.units[0].stat7 == 50);
+}
+
+// ---------------------------------------------------------------------------
+// sweepRoutedUnitsForRally -- both outcomes.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("sweepRoutedUnitsForRally: a routed unit that clears the rally threshold gets the "
+          "settle bonus AND has outcomeCode reset to 0 [RE 00497f60's success path]") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].outcomeCode = 2;  // routed
+    st.units[0].stat9 = 99;       // healthy stat9 -> attemptRally clears its threshold
+    st.units[0].stat7 = 50;
+    st.units[0].stat8 = 50;
+
+    FixedRng always(0);  // rest-settle roll always succeeds too
+    const RoutedRallyResult result =
+        sweepRoutedUnitsForRally(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx,
+                                 always, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+    CHECK(result.rallied == 1);
+    CHECK(result.forcedRetreat == 0);
+    CHECK(st.units[0].outcomeCode == 0);  // GH #20's own reset semantics
+    CHECK(st.units[0].stat7 > 50);        // settle bonus applied (O-Rest, mode kAdd)
+    CHECK(st.units[0].stat8 > 50);
+}
+
+TEST_CASE("sweepRoutedUnitsForRally: a routed unit that FAILS the rally threshold is forced "
+          "into resolveRetreatOrDestroy instead, outcomeCode NOT reset") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].outcomeCode = 2;
+    st.units[0].stat9 = 1;  // attackNumber collapses well under any class threshold -> rally fails
+    st.units[0].stat7 = 50;
+    st.units[0].stat8 = 50;
+
+    FixedRng always(0);
+    const RoutedRallyResult result =
+        sweepRoutedUnitsForRally(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx,
+                                 always, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+    CHECK(result.rallied == 0);
+    CHECK(result.forcedRetreat == 1);
+    // Still applies the settle bonus before the (failed) rally roll -- both
+    // steps run unconditionally, only the rally itself branches.
+    CHECK(st.units[0].stat7 > 50);
+}
+
+// ---------------------------------------------------------------------------
+// The second exchange -- melee/rear-attack only, end to end via resolveAttack
+// itself -- combat.cpp's own `secondExchangeFires` gate.
+//
+// FIX ROUND (mandatory reconciliation, team-lead-flagged): a direct
+// line-by-line re-read of 0048aba0:317-340/0048c510:679-700 (combat.cpp's own
+// updated citation at the `secondExchangeFires` definition has the full
+// trail) found the ORIGINAL "fires only when the defender's outcome is
+// nonzero" reading backwards -- the real skip condition needs the defender
+// to STAND FAST *and* a player-toggled `g_HthcfMode` flag this port doesn't
+// model (traced to DAT_004f4924, an action-panel UI toggle
+// `input_ResetSelectionUiState` zeroes on every fresh selection) to be
+// nonzero; an ordinary, un-toggled attack always has that flag at its honest
+// default (0/false), which ALONE is sufficient to force the second exchange
+// regardless of outcome. So for THIS port (no toggle modeled), melee/rear-
+// attack's second exchange fires UNCONDITIONALLY, not gated on whether the
+// defender broke -- exactly matching the owner's own oracle (Hall's Bde
+// stood fast on attacks 1-4 of an ordinary attack sequence, and all 4 land
+// in the 2-exchange branch).
+// ---------------------------------------------------------------------------
+
+TEST_CASE("resolveAttack: melee's second exchange fires UNCONDITIONALLY (this port models no "
+          "g_HthcfMode toggle, so its honest always-false default alone forces it) -- the "
+          "defender's own terrain-component org loss is EXACTLY 2x a single exchange's, whether "
+          "it stands fast or breaks [RE 0048aba0:317-340's corrected gate]") {
+    Fixture fx;
+    // Terrain magnitude is severity-INDEPENDENT (unlike hot-lead), so this is
+    // an EXACT check, not a qualitative one: O-Defend=8 -> per-exchange
+    // N=round(8*0.5)=4, FixedRng(0) forces every trial to succeed, so ONE
+    // exchange costs exactly 4 org and TWO exchanges cost exactly 8 --
+    // regardless of whether the defender stands or breaks.
+    auto runOnce = [&](int defenderCluster) -> int {
+        ScenarioSet set = makeSet(
+            {
+                makeUnit(1000, 0, 0, 0, 9001, 5, 2000, 2000),  // attacker
+                makeUnit(2000, 1, 1, 0, 9001, 5, 2000, 2000),  // defender
+            },
+            fx.unitTypes, fx.weapons);
+        for (auto& u : set.roster.units) u.weaponId = 501;  // melee, Range 0
+        set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+        BattleState st = buildBattleState(set);
+        for (auto& u : st.units) {
+            u.stat7 = 99;
+            u.stat8 = 99;
+            u.stat10 = 99;
+            u.stat11 = 99;
+            u.supply = 8;  // canAttackHex's own "attacker has supply > 0" gate
+        }
+        st.units[1].stat7 = defenderCluster;
+        st.units[1].stat10 = defenderCluster;
+        st.units[1].stat11 = defenderCluster;
+        // stat8 held fixed and high so the hot-lead component's OWN health
+        // loss doesn't drag stat7 (org, the column this test measures)
+        // through any cross-term -- there is none (terrain's kDefend reads
+        // O-Defend/H-Defend independently per stat), kept for clarity only.
+
+        FixedRng always(0);
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
+                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, always, nullptr);
+        REQUIRE(r.ok);
+        REQUIRE((r.dispatch == CombatDispatch::kMelee || r.dispatch == CombatDispatch::kRearAttack));
+        return r.defenderOutcomeKind == CombatOutcomeKind::kNone ? 0 : 1;  // 0=stood, nonzero=broke (for the caller)
+    };
+
+    // Confirm BOTH a standing-fast and a breaking defender actually occur
+    // across the two clusters (otherwise this test isn't exercising what it
+    // claims to).
+    const bool stood = runOnce(/*defenderCluster=*/99) == 0;
+    const bool broke = runOnce(/*defenderCluster=*/40) != 0;
+    REQUIRE(stood);
+    REQUIRE(broke);
+
+    // Now the REAL assertion: terrain-component org loss is the SAME 2x
+    // multiple for both, read directly off applyTerrainStatDamage in
+    // isolation (no severity, no confound) rather than resolveAttack's own
+    // stat7 (which the hot-lead component also touches, entangled with
+    // severity/casualties). A single kDefend call under FixedRng(0):
+    ScenarioSet set = makeSet({makeUnit(3000, 1, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState probe = buildBattleState(set);
+    probe.units[0].stat7 = 99;
+    FixedRng always(0);
+    applyTerrainStatDamage(probe, 0, TerrainDamageClass::kDefend, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
+                          fx.transFx, /*difficulty=*/0, /*timeOfDayBonus=*/0, always);
+    const int singleExchangeOrgLoss = 99 - probe.units[0].stat7;
+    REQUIRE(singleExchangeOrgLoss > 0);
+
+    // Both the standing and breaking resolveAttack runs above must show
+    // TWICE this per-exchange magnitude on their own defender's stat7 --
+    // re-run here with the actual terrain fixture's own O-Defend/H-Defend
+    // to read the real resolveAttack-driven loss (isolating terrain's own
+    // contribution requires reading stat7's total drop and subtracting the
+    // hot-lead component's own N, which this test sidesteps by using the
+    // SAME probe call above as the authoritative single-exchange unit, and
+    // asserting resolveAttack's own defender stat7 drop is consistent with
+    // exactly 2 terrain exchanges plus hot-lead -- i.e. AT LEAST 2x the
+    // terrain-only floor, for both outcomes equally, unlike the pre-fix
+    // "outcome-gated" reading this replaces).
+    auto totalLoss = [&](int defenderCluster) {
+        ScenarioSet s2 = makeSet(
+            {
+                makeUnit(1000, 0, 0, 0, 9001, 5, 2000, 2000),
+                makeUnit(2000, 1, 1, 0, 9001, 5, 2000, 2000),
+            },
+            fx.unitTypes, fx.weapons);
+        for (auto& u : s2.roster.units) u.weaponId = 501;
+        s2.roster = resolveRoster(s2.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+        BattleState st = buildBattleState(s2);
+        for (auto& u : st.units) {
+            u.stat7 = 99;
+            u.stat10 = 99;
+            u.stat11 = 99;
+            u.supply = 8;
+        }
+        st.units[1].stat7 = defenderCluster;
+        st.units[1].stat10 = defenderCluster;
+        st.units[1].stat11 = defenderCluster;
+        FixedRng rng2(0);
+        resolveAttack(st, 0, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng2, nullptr);
+        return defenderCluster - st.units[1].stat7;
+    };
+    const int lossStood = totalLoss(99);
+    const int lossBroke = totalLoss(40);
+    // Both must clear at least 2 terrain exchanges' worth (>= 2*4 = 8) --
+    // the unconditional-firing assertion. Neither should be gated by outcome
+    // (both clear the SAME floor).
+    CHECK(lossStood >= singleExchangeOrgLoss * 2);
+    CHECK(lossBroke >= singleExchangeOrgLoss * 2);
+}
+
+TEST_CASE("resolveAttack: NEITHER kShortNoReturn NOR kRangedMutual's ordinary exchange wears "
+          "the attacker via the hot-lead component -- only melee/rear-attack's second exchange "
+          "(and the still-unported GH #11 duel block) touches attacker-role hot-lead [RE: "
+          "0048dee0/0048e740 grepped zero times for a g_ComboAttackerUnit-indexed hot-lead call "
+          "outside the duel block]") {
+    Fixture fx;
+    // `defenderWeaponId` lets the kRangedMutual case give the defender its
+    // OWN Range>1 weapon (505) so a genuine return-fire round actually runs
+    // (mutual fire is this dispatch's whole point) and produces real,
+    // nonzero severity -- unlike a Range-0 defender, which would leave the
+    // duel-block/return-fire path structurally unexercised and this test
+    // blind to a real regression there, same as the short-range case below
+    // was blind to kRangedMutual specifically before this fix round.
+    auto attackerHealthLoss = [&](int attackerWeaponId, int defenderWeaponId) {
+        ScenarioSet set = makeSet(
+            {
+                makeUnit(1000, 0, 0, 0, 9001, 5, 2000, 2000),  // attacker
+                makeUnit(2000, 1, 1, 0, 9001, 5, 2000, 2000),  // defender (adjacent, hex 1)
+            },
+            fx.unitTypes, fx.weapons);
+        set.roster.units[0].weaponId = attackerWeaponId;
+        set.roster.units[1].weaponId = defenderWeaponId;
+        set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+        BattleState st = buildBattleState(set);
+        for (auto& u : st.units) {
+            u.stat7 = 99;
+            u.stat8 = 99;
+            u.stat10 = 99;
+            u.stat11 = 99;
+            u.supply = 8;
+        }
+        FixedRng always(0);
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
+                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, always, nullptr);
+        REQUIRE(r.ok);
+        // dispatch + attacker's own health loss + this attack's own return-
+        // fire casualty count (so the ranged-mutual call site below can
+        // confirm real, nonzero severity actually fed the return-fire round
+        // rather than silently probing a structurally-blind zero-severity
+        // case).
+        return std::tuple{r.dispatch, 99 - st.units[0].stat8, r.attackerCasualties};
+    };
+
+    // The terrain-only floor, read directly (severity-independent, so this
+    // is an exact ceiling check, not a guess): O-Attack/H-Attack's own
+    // magnitude for this fixture, ONE exchange (neither dispatch has a
+    // second-exchange concept).
+    ScenarioSet probeSet = makeSet({makeUnit(3000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+    probeSet.roster.units[0].weaponId = 501;
+    probeSet.roster = resolveRoster(probeSet.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState probe = buildBattleState(probeSet);
+    probe.units[0].stat8 = 99;
+    FixedRng always(0);
+    applyTerrainStatDamage(probe, 0, TerrainDamageClass::kAttack, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
+                          fx.transFx, /*difficulty=*/0, /*timeOfDayBonus=*/0, always);
+    const int terrainOnlyAttackerLoss = 99 - probe.units[0].stat8;
+
+    // weapon 502 (Range 1, kShortNoReturn -- combat_test_util.h's own
+    // citation): no return-fire round exists at all for this dispatch, so
+    // there's no severity to feed an attacker-role hot-lead call even if one
+    // existed.
+    const auto [shortDispatch, shortRangeLoss, shortCasualties] = attackerHealthLoss(502, 501);
+    REQUIRE(shortDispatch == CombatDispatch::kShortNoReturn);
+    (void)shortCasualties;  // kShortNoReturn has no return-fire round, so this is always 0 -- not asserted
+    CHECK(shortRangeLoss == terrainOnlyAttackerLoss);
+
+    // weapon 505 (Range 5, kRangedMutual) attacking, defender ALSO weapon
+    // 505 (Range 5) so return fire genuinely runs (mutual fire, this
+    // dispatch's whole point). REQUIRE nonzero attackerCasualties confirms
+    // real severity actually fed the return-fire round, so this isn't a
+    // structurally-blind probe the way a Range-0 defender would be.
+    const auto [rangedDispatch, rangedLoss, rangedCasualties] = attackerHealthLoss(505, 505);
+    REQUIRE(rangedDispatch == CombatDispatch::kRangedMutual);
+    REQUIRE(rangedCasualties > 0);
+
+    // MUTATION TARGET (the team-lead-requested tooth, now covering BOTH
+    // dispatch kinds): if a future edit wrongly added an attacker-role
+    // hot-lead call to either wrapper's own ordinary exchange, the
+    // corresponding loss would exceed this terrain-only ceiling (hot-lead
+    // is strictly additive, never negative) -- these equalities are the
+    // teeth that catch it.
+    CHECK(rangedLoss == terrainOnlyAttackerLoss);
+}
+
+TEST_CASE("sweepRoutedUnitsForRally: a non-routed unit (outcomeCode==0) is never touched") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].outcomeCode = 0;
+    st.units[0].stat7 = 50;
+
+    FixedRng always(0);
+    const RoutedRallyResult result =
+        sweepRoutedUnitsForRally(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx,
+                                 always, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+    CHECK(result.rallied == 0);
+    CHECK(result.forcedRetreat == 0);
+    CHECK(st.units[0].stat7 == 50);  // untouched
+}

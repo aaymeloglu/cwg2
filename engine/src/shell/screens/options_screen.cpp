@@ -22,19 +22,36 @@ constexpr int kCaptionH = 18;
 // are listed in the order the Prefs enums expect (so index == enum value).
 struct DuRect { int x, y, w, h; };
 
+// A radio option's template rect + its dialog-resource label text (GH #24:
+// options_screen used to build every RadioGroup option with a "" label --
+// the glyph/box drew fine but the text never did, unlike Checkbox which was
+// always constructed with its real label string). Labels are the literal
+// `text:` fields off re/export-resources/dialog_190.txt, one struct per
+// control, same source CHECKBOX labels below already use.
+struct RadioOption { DuRect r; const char* label; };
+
 // Difficulty radios (ids 0x4e7..0x4e9): Beginner / Intermediate / Advanced.
-constexpr DuRect kDifficulty[] = {
-    {22, 44, 44, 10}, {22, 57, 55, 10}, {22, 70, 49, 10}};
+constexpr RadioOption kDifficulty[] = {
+    {{22, 44, 44, 10}, "Beginner"},
+    {{22, 57, 55, 10}, "Intermediate"},
+    {{22, 70, 49, 10}, "Advanced"}};
 // Time-limit radios (ids 0x4e1..0x4e6): none/5/10/15/20/30, two columns.
-constexpr DuRect kTimeLimit[] = {{21, 148, 33, 10}, {21, 161, 35, 10},
-                                 {21, 174, 39, 10}, {60, 148, 39, 10},
-                                 {60, 161, 39, 10}, {60, 174, 39, 10}};
+constexpr RadioOption kTimeLimit[] = {
+    {{21, 148, 33, 10}, "none"},    {{21, 161, 35, 10}, "5 Min."},
+    {{21, 174, 39, 10}, "10 min."}, {{60, 148, 39, 10}, "15 min."},
+    {{60, 161, 39, 10}, "20 min."}, {{60, 174, 39, 10}, "30 min."}};
 // Music radios (ids 0x4ee..0x4f2): No Music / Historical / Alternate / Random.
-constexpr DuRect kMusic[] = {
-    {123, 42, 46, 10}, {123, 55, 57, 10}, {183, 42, 79, 10}, {183, 55, 77, 10}};
+constexpr RadioOption kMusic[] = {
+    {{123, 42, 46, 10}, "No Music"},
+    {{123, 55, 57, 10}, "Historical"},
+    {{183, 42, 79, 10}, "Alternate Renditions"},
+    {{183, 55, 77, 10}, "Random Selections"}};
 // Combat-report radios: Always / Never / Only Attack / Only Defend.
-constexpr DuRect kCombat[] = {
-    {124, 98, 38, 10}, {124, 113, 35, 10}, {169, 98, 78, 10}, {169, 113, 81, 10}};
+constexpr RadioOption kCombat[] = {
+    {{124, 98, 38, 10}, "Always"},
+    {{124, 113, 35, 10}, "Never"},
+    {{169, 98, 78, 10}, "Only When I Attack"},
+    {{169, 113, 81, 10}, "Only When I Defend"}};
 
 constexpr DuRect kFullVis{23, 96, 53, 10};
 constexpr DuRect kLineOfSight{23, 110, 55, 10};
@@ -118,10 +135,11 @@ void OptionsScreen::enter(AppContext& ctx) {
 }
 
 void OptionsScreen::build(AppContext&) {
-    auto addRadio = [&](const DuRect* opts, int n, int selected, bool enabled) {
+    auto addRadio = [&](const RadioOption* opts, int n, int selected, bool enabled) {
         auto* g = widgets_.add(std::make_unique<RadioGroup>());
         for (int i = 0; i < n; ++i)
-            g->addOption(du(opts[i].x, opts[i].y, opts[i].w, opts[i].h), "");
+            g->addOption(du(opts[i].r.x, opts[i].r.y, opts[i].r.w, opts[i].r.h),
+                         opts[i].label);
         g->setSelected(selected);
         g->enabled = enabled;
         return g;
@@ -224,8 +242,26 @@ void OptionsScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
     }
 }
 
+// GH #24 / re/notes/fonts.md: kSmallFontSpec's carved 'c' (row 0x23) is
+// pixel-identical to its 'o' -- verified against the shipped FONTS.LBM
+// (ink-mask compare) AND against a real in-game screenshot
+// (re/oracle/47-armory-weapons-report.png's "Purchase:" label renders the
+// same closed 'c'), so this is a baked ORIGINAL-asset defect, not a port
+// carve bug -- the original never exposed it because this dialog is a real
+// Win32 GDI dialog there (MS Sans Serif), not this bitmap font. kMenuFontSpec
+// (row 0)'s 'c' IS distinct from 'o' (font_atlas_test.cpp pins both), so this
+// screen deliberately prefers menuFont over the shell's usual smallFont-first
+// choice -- every other font metric (height, textWidth) is generic, so the
+// rest of this screen's layout is unaffected by the swap. The preference
+// itself now lives in screen.h's preferMenuFont (a second call site,
+// LoadSaveShellScreen's save-name field, needed the identical swap for the
+// GH #7 review round), so this is a thin forward, not a second copy.
+const FontAtlas* OptionsScreen::chromeFont(AppContext& ctx) {
+    return preferMenuFont(ctx);
+}
+
 void OptionsScreen::drawChrome(AppContext& ctx, IndexedFramebuffer& fb) const {
-    const FontAtlas* f = ctx.smallFont ? ctx.smallFont.get() : ctx.menuFont.get();
+    const FontAtlas* f = chromeFont(ctx);
 
     // Group-box frames: gap the top border for the caption (only if we can
     // measure it; without a font, draw a solid frame).
@@ -277,7 +313,7 @@ void OptionsScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
 
     drawChrome(ctx, fb);
 
-    const FontAtlas* f = ctx.smallFont ? ctx.smallFont.get() : ctx.menuFont.get();
+    const FontAtlas* f = chromeFont(ctx);
     if (f) {
         f->drawText(fb, originX_ + 6, originY_ - kCaptionH + 4, "Options",
                     ctx.style.selectedTextColor());

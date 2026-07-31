@@ -53,6 +53,15 @@ TerrFxTable parseTerrFx(const uint8_t* data, size_t size, const std::string& nam
     const int digInRecover8Col = findColumn(t, "H-digin");
     const int restRecover7Col = findColumn(t, "O-Rest");
     const int restRecover8Col = findColumn(t, "H-Rest");
+    // Stage 8 W3 columns (terrfx.h's own citation on the formFatigue7/8 +
+    // attackDamage7/8 + defendDamage7/8 fields): exact header names, same
+    // findColumn convention as the rest/dig-in columns above.
+    const int formFatigue7Col = findColumn(t, "O-Form");
+    const int formFatigue8Col = findColumn(t, "H-Form");
+    const int attackDamage7Col = findColumn(t, "O-Attack");
+    const int attackDamage8Col = findColumn(t, "H-Attack");
+    const int defendDamage7Col = findColumn(t, "O-Defend");
+    const int defendDamage8Col = findColumn(t, "H-Defend");
 
     TerrFxTable out;
     for (size_t r = 0; r < t.rows.size(); ++r) {
@@ -75,6 +84,12 @@ TerrFxTable parseTerrFx(const uint8_t* data, size_t size, const std::string& nam
         row.digInRecover8 = cellIntAt(t, int(r), digInRecover8Col, 0);
         row.restRecover7 = cellIntAt(t, int(r), restRecover7Col, 0);
         row.restRecover8 = cellIntAt(t, int(r), restRecover8Col, 0);
+        row.formFatigue7 = cellIntAt(t, int(r), formFatigue7Col, 0);
+        row.formFatigue8 = cellIntAt(t, int(r), formFatigue8Col, 0);
+        row.attackDamage7 = cellIntAt(t, int(r), attackDamage7Col, 0);
+        row.attackDamage8 = cellIntAt(t, int(r), attackDamage8Col, 0);
+        row.defendDamage7 = cellIntAt(t, int(r), defendDamage7Col, 0);
+        row.defendDamage8 = cellIntAt(t, int(r), defendDamage8Col, 0);
 
         const int64_t key = packKey(row.id, row.unitClass, row.formation);
         // First row wins on a duplicate triple (tileinfo.cpp's own

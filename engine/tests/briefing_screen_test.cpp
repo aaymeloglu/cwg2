@@ -107,8 +107,11 @@ struct Harness {
     Harness() {
         fs::create_directories(dir / "PICS");
         fs::create_directories(dir / "SCENARIO");
-        // Distinct fill indices from kInkGold(224)/kInkDark(34) so a test can
-        // tell "text drew here" from "backdrop shows through".
+        // Distinct fill indices from kInkGold(224) and the synthetic font
+        // sheet's own baked ink (1, fontSheet()'s solid fill -- the nameplate
+        // now draws PRESERVE-ink, GH #7 fix, so its test ink is whatever the
+        // sheet bakes, not a hardcoded override color) so a test can tell
+        // "text drew here" from "backdrop shows through".
         writeMinimalLbm(dir / "PICS" / "FULL_A.LBM", 640, 480, /*fillIndex=*/60);
         // gfxId 0 -> col 0, row 0: falls inside a 70x60 sheet (43x54 cell).
         writeMinimalLbm(dir / "PICS" / "CLEADER.LBM", 70, 60, /*fillIndex=*/70);
@@ -301,14 +304,16 @@ TEST_CASE("Wave 5 fix [RE 0049fa20:30 DAT_005e0618]: the nameplate title require
     IndexedFramebuffer fb;
     s.render(h.ctx, fb);
 
-    // kInkDark = 34 (briefing_screen.cpp) is the nameplate's only ink color;
-    // scan the title box plus a second line's worth of height (Wave 5's own
-    // 2-line cap) -- no pixel there should be ink if the font seam is unset.
+    // GH #7 fix: the nameplate now draws PRESERVE-ink (drawTextPreserve), so
+    // its ink is whatever the font sheet bakes -- fontSheet()'s solid fill,
+    // index 1 -- not a hardcoded override color. Scan the title box plus a
+    // second line's worth of height (Wave 5's own 2-line cap) -- no pixel
+    // there should be ink if the font seam is unset.
     const Rect box = BriefingScreen::nameplateTextRect();
     bool sawInk = false;
     for (int y = box.y; y < box.y + box.h + 9; ++y)
         for (int x = box.x; x < box.x + box.w; ++x)
-            if (fb.pixel(x, y) == 34) sawInk = true;
+            if (fb.pixel(x, y) == 1) sawInk = true;
     CHECK_FALSE(sawInk);
 }
 
@@ -329,15 +334,52 @@ TEST_CASE("Wave 5 fix [RE FUN_004d5cb0, owner ruling]: a too-long title wraps on
     s.render(h.ctx, fb);
 
     const Rect box = BriefingScreen::nameplateTextRect();
+    // GH #7 fix: preserve-ink draw -> ink is the sheet's own baked index (1
+    // here, fontSheet()'s solid fill), not a hardcoded override color.
     auto rowHasInk = [&](int y0, int h_) {
         for (int y = y0; y < y0 + h_; ++y)
             for (int x = box.x; x < box.x + box.w; ++x)
-                if (fb.pixel(x, y) == 34) return true;
+                if (fb.pixel(x, y) == 1) return true;
         return false;
     };
     CHECK(rowHasInk(box.y, 9));        // line 1 at rect.top
     CHECK(rowHasInk(box.y + 9, 9));    // line 2 at rect.top + lineAdv(9), the owner deviation
     CHECK_FALSE(rowHasInk(box.y + 18, 9));  // no 3rd line, matching the original's own bail
+}
+
+TEST_CASE("GH #7 fix [RE FUN_00449750 -> FUN_004d5c80(0xffffffff, ...)]: the nameplate "
+          "draws PRESERVE-ink -- it keeps the font's OWN baked color, not a hardcoded "
+          "override -- matching the original's literal 0xffffffff color argument",
+          "[briefing]") {
+    Harness h;
+    // A second synthetic sheet baked with a DIFFERENT solid ink (77, distinct
+    // from fontSheet()'s 1, kInkGold's 224, and the old hardcoded override
+    // 34) wired in as the nameplate's own font only. If the draw call still
+    // forced a hardcoded ink (the pre-fix bug), the box would show that fixed
+    // color regardless of which font is bound here; preserve-ink instead
+    // paints whatever THIS font bakes.
+    IndexedImage distinct;
+    distinct.width = 640;
+    distinct.height = 480;
+    distinct.pixels.assign(size_t(distinct.width) * distinct.height, 77);
+    for (auto& c : distinct.palette) c = Color{100, 100, 100};
+    h.ctx.nameplateFont =
+        std::make_unique<FontAtlas>(FontAtlas::carve(distinct, kNameplateFontSpec));
+
+    BriefingScreen s(makeTestModel());
+    s.enter(h.ctx);
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+
+    const Rect box = BriefingScreen::nameplateTextRect();
+    bool sawBakedInk = false, sawOldOverrideInk = false;
+    for (int y = box.y; y < box.y + box.h + 9; ++y)
+        for (int x = box.x; x < box.x + box.w; ++x) {
+            if (fb.pixel(x, y) == 77) sawBakedInk = true;
+            if (fb.pixel(x, y) == 34) sawOldOverrideInk = true;
+        }
+    CHECK(sawBakedInk);            // this font's own baked ink shows through
+    CHECK_FALSE(sawOldOverrideInk);  // the old hardcoded override ink does NOT
 }
 
 TEST_CASE("scroll button advances one line per click; clamps at the end", "[briefing]") {

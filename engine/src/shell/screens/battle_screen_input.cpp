@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "rules/battle_state.h"
+#include "shell/combat_log.h"
 #include "shell/sfx_player.h"
 
 namespace cwg2 {
@@ -205,6 +206,12 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId) {
     // Captured BEFORE executeMove moves the unit -- the animation's start hex
     // (path excludes the origin; the sprite sits here for the first dwell).
     const int originHex = sel.hexId;
+    // Stage 8 W1-C: copied (not a reference) BEFORE executeMove -- `sel`
+    // itself is a reference into model_.state.units, so reading
+    // sel.outcomeCode AFTER the call below would already see the post-move
+    // value (movement.cpp's own "cleared on a routed unit's next completed
+    // move" write).
+    const int outcomeCodeBefore = sel.outcomeCode;
 
     const OrderResult result = executeMove(model_.state, unitIdx, toHexId, unitTypes_, model_.set.map,
                                            tileInfo_, terrFx_, transFx_, &undo_);
@@ -244,6 +251,15 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId) {
     // executor) without this port inventing a trigger that doesn't exist
     // yet; today it always resolves to Movement in practice.
     playUnitVoice(unitIdx, sel.fleeing ? SoundFxAction::kRout : SoundFxAction::kMovement);
+    // Stage 8 W1-C: logged AFTER the move fully resolves (sel.hexId/mp/
+    // outcomeCode above already read the post-move values, sel being a live
+    // reference into model_.state.units) -- only executed orders reach here,
+    // matching logAttack's own "resolved, not merely attempted" posture.
+    if (combatLog_) {
+        combatLog_->logMove(model_.state.turn, model_.state.currentSide, unitIdx,
+                            combatLogUnitLabel(model_, unitIdx), originHex, sel.hexId, sel.mp,
+                            outcomeCodeBefore, sel.outcomeCode);
+    }
     return result;
 }
 

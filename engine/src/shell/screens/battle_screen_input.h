@@ -22,6 +22,7 @@
 namespace cwg2 {
 
 class SfxPlayer;
+class CombatLog;  // Stage 8 W1-C
 
 // Stage 6 Task 8's own move-order camera animation state (BattleScreen::
 // update() drives it -- see that method's own citation on why the unit
@@ -97,6 +98,12 @@ public:
     // matching every other ctx.sfx call site in this codebase, e.g.
     // battle_screen.cpp's `if (ctx.music)` guard).
     void setSfx(SfxPlayer* sfx) { sfx_ = sfx; }
+    // Stage 8 W1-C: same late-bound pattern as setSfx above, same reason
+    // (ctx.combatLog isn't available at this object's own construction time
+    // -- BattleScreen::enter(ctx) sets both together). nullptr-safe: every
+    // logMove call below is unconditional, CombatLog itself no-ops when
+    // unset/unopened.
+    void setCombatLog(CombatLog* combatLog) { combatLog_ = combatLog; }
 
     // Task 12 (battlefield.md "Selection model"): right MouseDown -> hex hit-
     // test -> occupant selection, cycling the stack on a repeat right-click.
@@ -313,6 +320,9 @@ private:
     // Late-bound via setSfx (above); nullptr until BattleScreen::enter()
     // runs (and in every headless/test construction that never calls it).
     SfxPlayer* sfx_ = nullptr;
+    // Stage 8 W1-C: late-bound via setCombatLog (above), same lifetime as
+    // sfx_ -- nullptr unless main.cpp's --combat-log flag was given.
+    CombatLog* combatLog_ = nullptr;
 
     // resolveAttack + its bookkeeping, shared by issueAttackOrder's direct and
     // move-and-attack paths: on success the undo button + shading refresh; on

@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
+#include <vector>
 
 #include "gamedata/roster.h"
 #include "rules/fire_estimate.h"
@@ -111,6 +113,120 @@ int weaponIntCol(const BattleUnit& u, const SpreadTable& weapons, const char* he
 
 // round-half-away-from-zero (combat.md: "matches std::lround").
 int roundHalfAway(double x) { return int(std::lround(x)); }
+
+int leaderU7For(const BattleState& state, const BattleUnit& unit) {
+    if (unit.leaderIdx < 0 || size_t(unit.leaderIdx) >= state.leaders.size()) return 0;
+    return state.leaders[size_t(unit.leaderIdx)].u7;
+}
+
+// combat.h's own citation has the full derivation. difficulty 2's own
+// rearAttackBonus term is a `mode != kSubtract` (add/restore-direction-only)
+// gate in the real bytes -- structurally 0 for every kSubtract caller
+// (this task's own decrement package) regardless of `rearAttackEligible`.
+int statDamageSuccessProbability(int difficulty, StatDamageMode mode, bool rearAttackEligible, int stat10,
+                                 int stat11, int leaderU7) {
+    switch (difficulty) {
+        case 1:
+            return 50;
+        case 2: {
+            const int rearAttackBonus = (mode != StatDamageMode::kSubtract && rearAttackEligible) ? 15 : 0;
+            constexpr double kSeverityRatioBias = 2.0;   // g_FormulaSeverityRatioBias, 004ea1c0
+            constexpr double kSeverityRatioScale = 0.25;  // g_FormulaSeverityRatioScale, 004ea238
+            const double weighted = (double(leaderU7) * kSeverityRatioBias + stat10 + stat11) * kSeverityRatioScale;
+            return rearAttackBonus - 20 + roundHalfAway(weighted);
+        }
+        default:
+            return 65;  // difficulty 0 (Beginner, the owner's own confirmed setting)
+    }
+}
+
+int rollStatDamage(int currentValue, int n, int p, StatDamageMode mode, Rng& rng) {
+    int gain = 0;
+    for (int i = 0; i < n; ++i)
+        if (rng.roll(0, 99) < p) ++gain;
+    if (mode == StatDamageMode::kSubtract) {
+        const int result = currentValue - gain;
+        return result < 1 ? 1 : result;  // floor-clamp 1, combat.md's own port-rule
+    }
+    return currentValue + gain;
+}
+
+namespace {
+// Terrain-column selector for applyTerrainStatDamage's own severityClass
+// (combat.h's own TerrainDamageClass citation).
+int TerrFxRow::*terrainDamageColumn(TerrainDamageClass cls, bool healthField) {
+    switch (cls) {
+        case TerrainDamageClass::kFormFatigue:
+            return healthField ? &TerrFxRow::formFatigue8 : &TerrFxRow::formFatigue7;
+        case TerrainDamageClass::kAttack:
+            return healthField ? &TerrFxRow::attackDamage8 : &TerrFxRow::attackDamage7;
+        case TerrainDamageClass::kDefend:
+        default:
+            return healthField ? &TerrFxRow::defendDamage8 : &TerrFxRow::defendDamage7;
+    }
+}
+}  // namespace
+
+void applyTerrainStatDamage(BattleState& state, int unitIdx, TerrainDamageClass cls, const SpreadTable& unitTypes,
+                            const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                            const TransFxTable& transFx, int difficulty, int timeOfDayBonus, Rng& rng) {
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+    const int p = statDamageSuccessProbability(difficulty, StatDamageMode::kSubtract, /*rearAttackEligible=*/false,
+                                               unit.stat10, unit.stat11, leaderU7For(state, unit));
+    // g_FormulaSeverityCap (0.5) scales the Defend/Attack raw magnitude
+    // (combat.md's own citation); the Form-fatigue class reads its column
+    // UNSCALED -- neither is documented with the *0.5 term.
+    constexpr double kFormulaSeverityCap = 0.5;
+    const bool scaled = cls != TerrainDamageClass::kFormFatigue;
+
+    for (const bool healthField : {false, true}) {
+        int TerrFxRow::*col = terrainDamageColumn(cls, healthField);
+        const TerrainEffectSum sum = terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx,
+                                                      unit.hexId, col);
+        if (!sum.resolved) continue;
+        const int raw = scaled ? roundHalfAway(double(sum.total) * kFormulaSeverityCap) : sum.total;
+        int n = std::abs(raw);
+        if (n <= 0) continue;
+        n += timeOfDayBonus;
+        int& stat = healthField ? unit.stat8 : unit.stat7;
+        stat = rollStatDamage(stat, n, p, StatDamageMode::kSubtract, rng);
+    }
+}
+
+void applyHotLeadStatDamage(BattleState& state, int unitIdx, double casualtySeverityRatio, int difficulty,
+                            int timeOfDayBonus, Rng& rng) {
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+    const int p = statDamageSuccessProbability(difficulty, StatDamageMode::kSubtract, /*rearAttackEligible=*/false,
+                                               unit.stat10, unit.stat11, leaderU7For(state, unit));
+
+    // Shared pct computation (combat.md's own citation, both twins byte-
+    // identical up to this point). DAT_004ffe2c's alternate branch
+    // (FUN_004de1a7) is uncharacterized (open item 4) -- this port always
+    // takes the normal division branch.
+    constexpr double kPercentScale = 100.0;             // g_FormulaPercentScale, 004ea298
+    constexpr double kOutnumberedRoutRatio = 4.0;       // g_FormulaOutnumberedRoutRatio, 004ea230
+    constexpr double kFiftyConstant = 50.0;             // 004ea358
+    constexpr double kAttackNumberFinalScale = 0.02;    // g_FormulaAttackNumberFinalScale, 004ea308
+    constexpr double kSeveritySatDenomWeight = 3.0;     // g_FormulaSeveritySatDenomWeight, 004ea228
+    constexpr double kSeverityLongRangeBonus = 1.5;     // g_FormulaSeverityLongRangeBonus, 004ea258
+
+    double pct = casualtySeverityRatio * kPercentScale;
+    pct = pct / (kOutnumberedRoutRatio - (kFiftyConstant - pct) * kAttackNumberFinalScale * kSeveritySatDenomWeight);
+
+    // Health's own final multiplier (3.0) vs org's DIFFERENT one (1.5) --
+    // NOT formula-identical, the spec-review catch combat.md's own citation
+    // documents byte-for-byte (004674e0 vs 00467640).
+    int nHealth = roundHalfAway(pct * kSeveritySatDenomWeight);
+    if (nHealth > 0) {
+        nHealth += timeOfDayBonus;
+        unit.stat8 = rollStatDamage(unit.stat8, nHealth, p, StatDamageMode::kSubtract, rng);
+    }
+    int nOrg = roundHalfAway(pct * kSeverityLongRangeBonus);
+    if (nOrg > 0) {
+        nOrg += timeOfDayBonus;
+        unit.stat7 = rollStatDamage(unit.stat7, nOrg, p, StatDamageMode::kSubtract, rng);
+    }
+}
 
 double fireEstimateBaseTerm(const BattleUnit& u) { return (u.stat8 + 210.0) * 0.01; }
 
@@ -920,6 +1036,86 @@ CasualtyResult applyCasualtySeverity(BattleState& state, int unitIdx, double sev
     return result;
 }
 
+namespace {
+// combat_DrlAccumulateComboMoraleAndVp's (`00462190`) outcome-class weight
+// tables (combat.h's own `comboMoraleAndVp` citation has the full RE trail
+// and the raw-PE constant addresses). `high` is exactly 2x `low` for the
+// same outcome class -- not which SIDE the unit is on: the raw bytes show
+// each write target (attacker's own global vs defender's own global)
+// applies the LOW table to THAT SIDE's own data (subtracted) and the HIGH
+// table to the OTHER side's own data (added) -- re-verified this pass at
+// BOTH function halves after an initial (wrong) "defender table is always
+// 2x attacker table" reading didn't survive a full raw-disasm cross-check
+// of the second half (house habit: don't stop at one half when a
+// SUBTRACT/ADD-vs-side assumption is this load-bearing).
+double moraleWeightLow(CombatOutcomeKind outcome) {
+    switch (outcome) {
+        case CombatOutcomeKind::kRetreat: return 0.1;
+        case CombatOutcomeKind::kRout: return 0.15;
+        case CombatOutcomeKind::kSurrenderDestroy: return 0.2;
+        case CombatOutcomeKind::kNone: return 0.0;
+    }
+    return 0.0;
+}
+double moraleWeightHigh(CombatOutcomeKind outcome) {
+    switch (outcome) {
+        case CombatOutcomeKind::kRetreat: return 0.2;
+        case CombatOutcomeKind::kRout: return 0.3;
+        case CombatOutcomeKind::kSurrenderDestroy: return 0.4;
+        case CombatOutcomeKind::kNone: return 0.0;
+    }
+    return 0.0;
+}
+
+// combat_DrlAccumulateComboMoraleAndVp's own casualty-ratio half (W2-A
+// corrected pin, combat.h's own comboMoraleAndVp citation has the full
+// raw-disasm trail for why this is live, not dead as W1-B concluded):
+// per-unit `round(lifetimeRatio * thisAttackCas) + thisAttackCas`, summed
+// over a side's real participating units.
+double moraleRatioLifetimeRatio(const CasualtyRatioInput& u) {
+    return u.origMen > 0 ? double(u.origMen - u.men) / double(u.origMen) : 0.0;
+}
+int moraleRatioTerm(const CasualtyRatioInput& u) {
+    return roundHalfAway(moraleRatioLifetimeRatio(u) * u.thisAttackCasualties) + u.thisAttackCasualties;
+}
+int moraleRatioSum(const std::vector<CasualtyRatioInput>& units) {
+    int sum = 0;
+    for (const CasualtyRatioInput& u : units) sum += moraleRatioTerm(u);
+    return sum;
+}
+// g_FormulaSeverityDampenFactor (`004ea1f0`), the SAME raw-PE-verified 0.75
+// constant `predictBreakOutcome`'s own `ratio2<=0.75` well-supported gate
+// cites -- reused here for the ratio-sum half's own dampen, per
+// `00462190.c:164`/`:263`.
+constexpr double kMoraleRatioDampenFactor = 0.75;
+}  // namespace
+
+MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome, int defenderMen,
+                            CombatOutcomeKind defenderOutcome, const CasualtyRatioInput& attackerCasualtyRatio,
+                            const std::vector<CasualtyRatioInput>& defenderCasualtyRatios) {
+    // Casualty-ratio half (W2-A): each side's OWN ratioSum dampened by 0.75,
+    // the OPPONENT's ratioSum added undampened -- `00462190.c:164-165`
+    // (attacker write) / `:263-264` (defender write).
+    const int atkRatioSum = moraleRatioTerm(attackerCasualtyRatio);
+    const int defRatioSum = moraleRatioSum(defenderCasualtyRatios);
+
+    // Outcome-class half (W1-B, unchanged): the OPPONENT's own data at the
+    // HIGH weight, minus this side's OWN data at the LOW weight.
+    const int attackerClassAdj = roundHalfAway(defenderMen * moraleWeightHigh(defenderOutcome)) -
+                                 roundHalfAway(attackerMen * moraleWeightLow(attackerOutcome));
+    // NOT `-attackerClassAdj` -- the two halves are not a zero-sum pair (an
+    // earlier pass here mistakenly claimed they were; both terms can be
+    // positive simultaneously, e.g. a mutual engagement where both sides
+    // carry a nonzero outcome class -- matching the oracle screenshot's own
+    // Attacker +22 / Defender +24, not a signed opposite pair).
+    const int defenderClassAdj = roundHalfAway(attackerMen * moraleWeightHigh(attackerOutcome)) -
+                                 roundHalfAway(defenderMen * moraleWeightLow(defenderOutcome));
+    MoraleDelta out;
+    out.attackerDelta = defRatioSum - roundHalfAway(atkRatioSum * kMoraleRatioDampenFactor) + attackerClassAdj;
+    out.defenderDelta = atkRatioSum - roundHalfAway(defRatioSum * kMoraleRatioDampenFactor) + defenderClassAdj;
+    return out;
+}
+
 LeaderHealthBand leaderHealthBand(int health) {
     if (health <= 40) return LeaderHealthBand::kForcedReplacement;  // <=0 dead or 1-40 badly wounded
     if (health <= 60) return LeaderHealthBand::kMortallyWounded;
@@ -1030,82 +1226,284 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
     return outcome;
 }
 
+double leaderHealthStandIn(const BattleState& state, const BattleUnit& unit, LeaderInfluenceSlot slot) {
+    if (unit.leaderIdx < 0 || size_t(unit.leaderIdx) >= state.leaders.size()) return 0.0;
+    const LeaderState& leader = state.leaders[size_t(unit.leaderIdx)];
+    // Real leader-quality data (Stage 8 W2-D, combat.h's own citation has
+    // the full disasm trail mapping slot->column): u6 feeds +0x68, u8 feeds
+    // +0x70. Does NOT model the attached-org override or the adjacency
+    // blend (disclosed APPROXIMATION, same citation) -- this returns the
+    // unit's OWN leader's real value only.
+    return double(slot == LeaderInfluenceSlot::kMoraleBlend ? leader.u6 : leader.u8);
+}
+
+int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
+                      const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
+                      const ScenarioMap& map) {
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+
+    // Leader-blend term (Stage 8 W2-D: real u6 data, own-leader only -- the
+    // attached-org/adjacency blend stays an APPROXIMATION, combat.h's own
+    // leaderHealthStandIn citation has the full trail): clamped to the SAME
+    // [1,99] the real +0x68 slot itself is clamped to before this function
+    // ever reads it.
+    const double leaderBlend =
+        std::clamp(leaderHealthStandIn(state, unit, LeaderInfluenceSlot::kMoraleBlend), 1.0, 99.0);
+
+    // Weighted stat-cluster average, pinned coefficients summing to 10.0
+    // (combat.md's own term table).
+    const int weightedAvg = roundHalfAway(0.20 * unit.stat11 + 0.15 * unit.stat10 + 0.25 * unit.stat8 +
+                                          0.15 * leaderBlend + 0.25 * unit.stat7);
+
+    // Attrition term -- the load-bearing piece for issue #16: as `men` falls
+    // below `origMen`, this subtracts more from the final score, eventually
+    // driving stat9 under retreatCheck's own `<2` escape hatch.
+    // `origMen<=0` is a defensive fixture guard only (never happens for a
+    // real unit): the ratio defaults to 1.0 (no attrition) rather than
+    // dividing by zero.
+    const double ratio = unit.origMen > 0 ? double(unit.men) / double(unit.origMen) : 1.0;
+    const int attritionTerm = roundHalfAway((1.0 - ratio) * 25.0);
+
+    // Terrain support: TerrFxRow::morale (TERRFX.TXT col 16 "Morale") at the
+    // unit's OWN hex -- already-ported gamedata (Stage 7 Wave 8 Task H), read
+    // via the SAME terrainEffectSum walk moveCost/applyRestDigInStatBuff
+    // already use. Unresolved terrain contributes 0 (never invent a value).
+    const TerrainEffectSum terrainSum =
+        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::morale);
+    const int terrainMorale = terrainSum.resolved ? terrainSum.total : 0;
+
+    // historyStat term -- APPROXIMATION (combat.h's own citation): this port
+    // has never implemented the CR 0x18/0x19 history-stat accumulator, so
+    // there is no live field to read here. 0, not invented.
+    const double historyStat = 0.0;
+    const int historyTerm = roundHalfAway(historyStat * 0.2);
+
+    // Weapon "Morale effect" term (Stage 8 W2-E, corpus-named): WEAPON.TXT
+    // column 8 "Morale effect" (header row -- iso/CWG2DATA/SPREAD/WEAPON.TXT:1),
+    // loader_ReadWeaponTable's (00406960) own case 7 writes it to weapon
+    // record +0x64 (param_1[0x19]*4). 00467860's own read
+    // (`*(int*)(*(int*)(roster.unk_0x4+0x64 [[the roster's OWN weaponId
+    // field, NOT this same-numbered weapon-table offset]) * 0xdc + 100 +
+    // g_WeaponTable)`) adds this raw int DIRECTLY into the final sum -- no
+    // scale, no round, no gate -- so `weaponIntCol` (this file's own
+    // existing WEAPON.TXT-by-header-name reader, used everywhere else in
+    // this file) is used unscaled here too. Corpus range -4..+4, median 0
+    // (common/obsolete infantry small arms -1..-4, e.g. the Farmer Musket's
+    // own -4; standard rifles 0; rare late-war upgrades +1..+4).
+    const int weaponTerm = weaponIntCol(unit, weapons, "Morale effect", 0);
+
+    const int result =
+        std::clamp(weightedAvg - attritionTerm + terrainMorale + historyTerm + weaponTerm, 1, 99);
+    unit.stat9 = result;
+    return result;
+}
+
 double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
-                        const SpreadTable& weapons, const TerrFxTable& terrFx, bool indirectFire) {
-    // Fidelity stub (Task 10 polish round, one-line flag per team-lead's
-    // review item): `terrFx`/`unitTypes`/`weapons`/`opponent`/`indirectFire`
-    // are all kept in the signature (matching combat_DrlCalcAttackNumber's
-    // own real params) but do NOT currently influence the result -- the
-    // terrain/elevation term below is a hardcoded 0.0 no-op (no per-hex
-    // height source exists yet, same gap formula.h's moraleCheckValue
-    // documents), so `indirectFire`'s own zeroing has nothing to zero.
-    // Task 12/13 should NOT assume these inputs are live until that gap
-    // closes.
-    (void)terrFx;
-    (void)unitTypes;
+                        const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                        const TileInfoTable& tileInfo, const ScenarioMap& map, bool indirectFire) {
+    // Elevation fidelity stub REMAINS (Task 10 polish round note, narrowed to
+    // just this term, Wave 3 fix: the terrain half below is now live --
+    // issue #23): no per-hex height source exists yet in gamedata/ (the SAME
+    // gap formula.h's moraleCheckValue documents), so `indirectFire`'s own
+    // zeroing has nothing to zero (parked with issue #17).
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const BattleUnit& opponent = state.units[size_t(opponentIdx)];
-    (void)opponent;
     (void)weapons;
     (void)indirectFire;
-    // friendlyCount = unit.stat8 + 0 (param_5, always 0 at combat_DrlRetreatCheck's
-    // own call site per combat.md's own pin).
-    const double friendlyCount = unit.stat8;
-    // leaderTable stat: state.leaders' own health, per combat.md's own
-    // "leaderTable stat" citation -- a plausible reading (leader condition
-    // feeds into how hard a unit can press an attack), not independently
-    // confirmed which g_LeaderTable column this pass means.
-    const double leaderStat = (unit.leaderIdx >= 0 && size_t(unit.leaderIdx) < state.leaders.size())
-                                  ? state.leaders[size_t(unit.leaderIdx)].health
-                                  : 0.0;
-    // terrainEffects.+0x38 and the elevation delta: no per-hex height source
-    // exists in gamedata/ yet (the SAME gap formula.h's moraleCheckValue
-    // documents) -- both default to 0, and indirectFire's own zeroing is
-    // therefore already the no-op case.
-    const double terrainTerm = 0.0;
+    // friendlyCount = unit.stat9 + 0 (param_5, always 0 at combat_DrlRetreatCheck's
+    // own call site per combat.md's own pin). BUG FIX (W1-A, issue: attrition
+    // never breaks units): `00464f70:30`'s own raw read is
+    // `g_UnitDataTable[unitIdx].unk_0x4+0x78` -- an `unk_0x4`-RELATIVE offset,
+    // which (per this file's own repeated +0x4 translation, e.g.
+    // retreatCheck's own `{stat7,stat9,stat8}` citation just below) is
+    // ABSOLUTE roster `+0x7c` = `stat9`, NOT `+0x78` = `stat8`. This is the
+    // SAME `stat9` `combat_DrlRecomputeUnitMorale`/`refreshUnitMorale` writes
+    // every attack (this file's own citation, `combat.cpp:1083`) -- i.e. the
+    // attrition-carrying, per-attack-refreshed morale term. Reading `stat8`
+    // here (a prior-round snapshot never touched by casualties) made this
+    // channel of retreatCheck's own attackNumber threshold completely deaf to
+    // attrition: a unit ground from 117 men to 1 kept the exact same
+    // attackNumber the whole time. `stat9` is what actually falls as `men`
+    // drops (refreshUnitMorale's own attrition term), letting attackNumber
+    // drift downward and eventually cross retreatConstant/routConstant.
+    const double friendlyCount = unit.stat9;
+    // leaderTable stat (Stage 8 W2-D: real u8 data, own-leader only --
+    // combat.h's own leaderHealthStandIn citation has the full trail):
+    // unclamped, matching the real formula's own direct arithmetic use.
+    const double leaderStat = leaderHealthStandIn(state, unit, LeaderInfluenceSlot::kBreakpoint);
+    // Terrain term (Wave 3 fix, issue #23 terrain half; Wave 3 FIX ROUND,
+    // spec-review correction: reads the OPPONENT's hex, not the unit's own
+    // -- combat.h's own citation has the full RE trail). `00464f70:16-28`'s
+    // own raw reads: `util_HexIdToColRow(param_3, ...)` resolves the UNIT's
+    // own hex (param_3) into `local_14/local_8`, `util_HexIdToColRow(param_2,
+    // ...)` resolves the OPPONENT's hex (param_2) into `local_10/local_c` --
+    // and `state_BuildTerrainEffects(g_UnitDataTable+param_1, g_MapHexGrid +
+    // local_10*100+local_c)` uses `local_10/local_c`, i.e. the OPPONENT's
+    // hex, not `local_14/local_8`. Both call sites (`00463f20:66-68`
+    // retreatCheck, `00464760:45-47` predictBreakOutcome) independently
+    // confirm the same param_2==opponent's-currentHex/param_3==unit's-own-
+    // currentHex convention, so this isn't an ambiguous call-site read -- the
+    // ORIGINAL genuinely resolves this term off the OPPONENT's ground the
+    // ACTING unit is fighting on, not its own. (The elevation term just below
+    // correctly uses BOTH hexes -- opponent's minus unit's own -- so this is
+    // a local-variable mixup isolated to the terrain term specifically,
+    // between two different accumulator/grid reads in the same function; the
+    // bytes are the behavior this port reproduces, not a bug to "fix
+    // straight".) This is DIFFERENT from `refreshUnitMorale`'s own terrain
+    // term (combat.h's own citation), which resolves at the unit's OWN hex --
+    // two distinct formulas, two distinct hexes, by design-or-bug in the
+    // original, both cited. `+0x38` is `TerrFxRow::morale` (TERRFX.TXT col
+    // 16 "Morale") -- the SAME already-ported column and SAME
+    // terrainEffectSum walk refreshUnitMorale's own terrainMorale term uses,
+    // just SUBTRACTED here instead of added, and now at the OPPONENT's hex.
+    // Unresolved terrain contributes 0 (never invent a value).
+    const TerrainEffectSum terrainSum =
+        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, opponent.hexId, &TerrFxRow::morale);
+    const double terrainTerm = terrainSum.resolved ? double(terrainSum.total) : 0.0;
+    // elevationDelta: no per-hex height source exists yet (issue #17, still
+    // parked) -- 0, and indirectFire's own zeroing is therefore already the
+    // no-op case for this term specifically.
     const double elevationDelta = 0.0;
     double attackNumber = ((friendlyCount * 4.0 + leaderStat) * 0.2 - terrainTerm - std::abs(elevationDelta)) * 0.02;
     return attackNumber;
 }
 
-MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes) {
-    // Gate DEFERRED (Stage 6 playtest bug 8a, combat.md Task 15 backlog): the
-    // original's `strengthOpponent / support <= 4.0` is a 4:1 OVERWHELMING-
-    // FORCE ratio gate -- strengthOpponent is the attacker's org-strength
-    // (hundreds-thousands) and `support` is the DEFENDER's own comparable-
-    // magnitude org-density/support denominator, read by FUN_004694d0
-    // (unit.currentHex), which this port has no ported source for.
-    //
-    // The prior port placeholdered `support = 1.0`, which made the ratio
-    // ALWAYS > 4 -> kRout for EVERY attacked defender on first contact, and a
-    // routCheck rout SHORT-CIRCUITS the (sane, nuanced) retreatCheck below.
-    // Rather than INVENT the missing denominator, the gate is a no-op:
-    // routCheck returns kStandFast so retreatCheck alone decides morale.
-    // retreatCheck still produces rout paths of its own (its low-org-stat
-    // gate and its below-routConstant branch), so rout is not gone -- only
-    // rout-on-overwhelming-FORCE is deferred until FUN_004694d0 is RE'd.
-    //
-    // The excluded-class check (unitClass 0xb/0xc) and the high-water-mark
-    // read are moot while the whole function is a no-op; they return here
-    // alongside the ported denominator when it lands.
-    (void)state;
-    (void)unitIdx;
-    (void)opponentIdx;
-    (void)unitTypes;
-    return MoraleOutcome::kStandFast;
+bool attemptRally(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
+                  const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
+                  const ScenarioMap& map) {
+    const int cls = unitClassOf(state.units[size_t(unitIdx)], unitTypes);
+    // FUN_00463a00's own class-keyed threshold table (combat.h's own
+    // citation): {4,5,6} -> 0.95, the artillery family {7,8,9,10,11,12} ->
+    // 1.1, everything else -> 1.05.
+    double threshold = 1.05;
+    if (cls == 4 || cls == 5 || cls == 6)
+        threshold = 0.95;
+    else if (cls == 7 || cls == 8 || cls == 9 || cls == 10 || cls == 11 || cls == 12)
+        threshold = 1.1;
+
+    const double attackNumber = calcAttackNumber(state, unitIdx, /*opponentIdx=*/unitIdx, unitTypes, weapons, terrFx,
+                                                 transFx, tileInfo, map, /*indirectFire=*/false);
+    return attackNumber > threshold;
 }
 
-MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
-                           const SpreadTable& weapons, const TerrFxTable& terrFx) {
+MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes) {
+    // GAP 3 CLOSED (Stage 8 W1-A fix round, spec-review correction, bug 8a,
+    // combat.md Task 15 backlog). 00463df0's own full raw-disasm has THREE
+    // gated parts, in order -- and (spec-review correction, raw-PE-verified)
+    // parts (1)/(2) are the PRIMARY gate, not an unmodeled refinement layered
+    // on top of (3): control reaches the 4:1 ratio ONLY once a unit's own
+    // org stats have ALREADY fallen below a leader-derived breakpoint. A
+    // healthy unit (stat7 or stat8 at/above that breakpoint) escapes via (1)
+    // regardless of how outmatched it is. This commit's own first pass had
+    // this backwards -- treating (1)/(2) as an unmodeled REFINEMENT and
+    // defaulting them permissive, which let the ratio alone decide far too
+    // often (measured against real BULL1 data: routed ~25.7% of cross-side
+    // pairs a healthy unit's own real pre-checks would have protected).
+    //
+    //   (1) breakPoint = FUN_004677a0(unit) = round((200.0 -
+    //       leaderHealthStandIn) * 0.2 - 10.0) -- `combat_DrlOrgHealthBreak
+    //       Point`'s own debug string ("OrgHealthBreakPoint_unit") confirms
+    //       the framing: a per-unit "how low can your org stats fall before
+    //       this matters" line, LOWER for a healthier leader (raw-PE:
+    //       _DAT_004ea3a0=200.0, _g_FormulaAttackNumberFriendlyScale=0.2
+    //       (reused), _DAT_004ea1f8=10.0). `FUN_004677a0`'s OWN 2nd
+    //       parameter (stat7 for one call site below, stat8 for the other)
+    //       is used ONLY in a debug trace call, never in the arithmetic --
+    //       both calls return the IDENTICAL breakPoint (00463df0:15-16).
+    //       if stat7 >= breakPoint: return kStandFast   (00463df0:25-27)
+    //       if stat8 >= breakPoint: return kStandFast   (00463df0:28-30)
+    //   (2) combinedScore = leaderHealthStandIn (the SAME raw input
+    //       breakPoint's own formula subtracts from 200) + stat9 +
+    //       min(stat8-breakPoint,0) + min(stat7-breakPoint,0); if
+    //       combinedScore > 89: return kStandFast (00463df0:17-24,31-34).
+    //       BUG FIX (this pass): a prior reading mis-transcribed this term's
+    //       own roster read as `stat8` -- `unk_0x4+0x78` is `stat9` (the SAME
+    //       `+0x4` translation this file's own retreatCheck citation already
+    //       establishes), not `stat8`. The two `min(...,0)` clamps are
+    //       provably no-ops on the only path that reaches this line (both
+    //       checks above already established stat7/stat8 < breakPoint, so
+    //       each delta is already negative) -- kept for a literal read
+    //       against the decompile, not because they still branch anything.
+    //   (3) class-exclusion (unitType 0xb/0xc, naval/fixed) + the 4:1
+    //       overwhelming-force ratio (00463df0:35-50). BUG FIX (W1-A round
+    //       3, spec-review correction -- missed twice before this): the
+    //       class-exclusion's own POLARITY is inverted from a naive read.
+    //       The ratio-based ESCAPE (`if (ratio<=4.0) return kStandFast`) is
+    //       reachable ONLY for classes OTHER than 0xb/0xc (:37-49); a
+    //       naval/fixed unit skips that whole branch and falls straight
+    //       through to an UNCONDITIONAL `kRout` (:50) -- excluded from the
+    //       REPRIEVE, not from routing.
+    //
+    // `leaderHealthStandIn` (Stage 8 W2-D, combat.h's own citation has the
+    // full trail) now reads the unit's OWN leader's real `u8` column for
+    // `combat_DrlBuildLeaderInfluenceBlock`'s own `+0x70` slot -- a THIRD
+    // parallel output of that function's 40-dword blend, distinct from the
+    // block's own `+0x68` (refreshUnitMorale's leaderBlend) and the block's
+    // OWN `+0x6c` (a rest/dig-in-cap input, `FUN_00466640`'s own citation,
+    // combat.md's "Leader-blend term" section, still unported) -- NEITHER
+    // of which is the ROSTER's unrelated `leaderIdx` field (a different
+    // structure entirely; a prior draft of this comment wrongly conflated
+    // the two). The attached-org override and adjacency blend those real
+    // slots also incorporate in the original stay an APPROXIMATION
+    // (unported, combat.h's own citation has the full disclosure) -- this
+    // reads the unit's OWN leader's value only.
     const BattleUnit& unit = state.units[size_t(unitIdx)];
-    // Field identity VERIFIED (Task 10 fix round, team-lead's own review
-    // item): 00463f20's own raw reads are `unk_0x4+0x74/0x70/0x78`, which
-    // translate to ABSOLUTE roster +0x78/+0x74/+0x7c -- stat8/stat7/stat9
-    // (combat.md's own citation was written unk_0x4-relative, corrected
-    // there too). {stat7, stat9, stat8} below is exactly that set; OR-chain
-    // order doesn't matter for correctness.
-    if (unit.stat7 < 2 || unit.stat9 < 2 || unit.stat8 < 2) return MoraleOutcome::kRout;
+    const double leaderRaw = leaderHealthStandIn(state, unit, LeaderInfluenceSlot::kBreakpoint);
+    const int breakPoint = roundHalfAway((200.0 - leaderRaw) * 0.2 - 10.0);
+    if (unit.stat7 >= breakPoint) return MoraleOutcome::kStandFast;
+    if (unit.stat8 >= breakPoint) return MoraleOutcome::kStandFast;
 
+    const int deltaStat7 = std::min(unit.stat7 - breakPoint, 0);
+    const int deltaStat8 = std::min(unit.stat8 - breakPoint, 0);
+    const int combinedScore = int(leaderRaw) + unit.stat9 + deltaStat8 + deltaStat7;
+    if (combinedScore > 89) return MoraleOutcome::kStandFast;
+
+    // BUG FIX (Stage 8 W1-A round 3, spec-review correction -- inherited
+    // from this function's own first pass and missed twice before catching
+    // it here): 00463df0's own polarity is the OPPOSITE of what a naive
+    // read suggests. The ratio-based ESCAPE (`if (ratio<=cap) return 0`) is
+    // ONLY reachable inside the `class != 0xc && class != 0xb` branch
+    // (:37-49) -- naval/fixed classes skip that whole branch and fall
+    // straight through to the unconditional `return 2` (:50). They are
+    // EXCLUDED FROM THE REPRIEVE, not excluded from routing: once past the
+    // pre-checks above, a naval/fixed unit routs unconditionally, while
+    // every OTHER class gets a chance to escape via the ratio.
+    const int unitClass = unitClassOf(unit, unitTypes);
+    if (unitClass == 11 || unitClass == 12) return MoraleOutcome::kRout;  // naval/fixed (0xb/0xc): no escape at all
+
+    const BattleUnit& opponent = state.units[size_t(opponentIdx)];
+    const int strengthOpponent = organizationStrength(opponent.stat7, opponent.stat8, opponent.men);
+    const int hexSupport = sumTroopsInHex(state, unit.hexId);
+    const double ratio = double(strengthOpponent) / double(hexSupport);
+    if (ratio <= 4.0) return MoraleOutcome::kStandFast;  // _g_FormulaOutnumberedRoutRatio, combat.md's own raw-PE pin
+    return MoraleOutcome::kRout;
+}
+
+// combat_DrlSumTroopsInHex (`004694d0`): trivially = the sum of
+// combat_DrlEffectiveStrength(occupant) over every unit at `hexId`
+// (004694d0's own decompile, raw-read this pass: a do-while over
+// g_MapHexGrid[...].unitOccupancy, summing combat_DrlEffectiveStrength for
+// each). combat_DrlEffectiveStrength (`00475180`) is this port's existing
+// pinned `organizationStrength(stat7, stat8, men)` (already reused
+// verbatim across this file -- attackFirePowerTotal/attackSeverity/
+// applyCasualtySeverity/refreshUnitMorale's own citations). Shared by BOTH
+// `retreatCheck`'s own org/strength ratio gate (Stage 8 W1-A gap 2) and
+// `routCheck`'s own overwhelming-force ratio gate (Stage 8 W1-A gap 3,
+// bug 8a) -- introduced here since gap 2 needed it first.
+int sumTroopsInHex(const BattleState& state, int hexId) {
+    int total = 0;
+    for (int idx : state.unitsAt(hexId)) {
+        const BattleUnit& u = state.units[size_t(idx)];
+        total += organizationStrength(u.stat7, u.stat8, u.men);
+    }
+    return total;
+}
+
+AttackNumberThresholds calcAttackNumberThresholds(const BattleState& state, int unitIdx, int opponentIdx,
+                                                  const SpreadTable& unitTypes, const SpreadTable& weapons,
+                                                  const TerrFxTable& terrFx, const TransFxTable& transFx,
+                                                  const TileInfoTable& tileInfo, const ScenarioMap& map) {
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
     const int unitClass = unitClassOf(unit, unitTypes);
     double routMod = 0.0, retreatMod = 0.0;
     if (unitClass == 5) {  // Cavalry
@@ -1134,26 +1532,151 @@ MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentId
         retreatMod = 1.0;
     }
 
-    double routConstant = routMod + 0.85;
-    double retreatConstant = retreatMod + 1.15;
+    AttackNumberThresholds out;
+    out.routConstant = routMod + 0.85;
+    out.retreatConstant = retreatMod + 1.15;
     // outcome code (+0xac) != 2 check: this port reads it as "not already
     // marked rout" via a state this port doesn't track per-unit yet
     // (bounded, same class of gap as routCheck's own high-water-mark note)
     // -- treated as true (not already rout) unconditionally.
     if (unit.supply < 1) {
-        routConstant += 0.05;
-        retreatConstant += 0.05;
+        out.routConstant += 0.05;
+        out.retreatConstant += 0.05;
     }
+    out.attackNumber = calcAttackNumber(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, transFx, tileInfo,
+                                        map, false);
+    return out;
+}
 
-    const double attackNumber = calcAttackNumber(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, false);
+MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
+                           const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                           const TileInfoTable& tileInfo, const ScenarioMap& map) {
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    // Field identity VERIFIED (Task 10 fix round, team-lead's own review
+    // item): 00463f20's own raw reads are `unk_0x4+0x74/0x70/0x78`, which
+    // translate to ABSOLUTE roster +0x78/+0x74/+0x7c -- stat8/stat7/stat9
+    // (combat.md's own citation was written unk_0x4-relative, corrected
+    // there too). {stat7, stat9, stat8} below is exactly that set; OR-chain
+    // order doesn't matter for correctness.
+    if (unit.stat7 < 2 || unit.stat9 < 2 || unit.stat8 < 2) return MoraleOutcome::kRout;
+
+    // Class/opponent-keyed routConstant/retreatConstant + attackNumber
+    // (Stage 8, combat.h's own calcAttackNumberThresholds citation): pulled
+    // out of this function so main.cpp's --grind-unit harness can read the
+    // SAME threshold band without a second copy of the class-modifier table.
+    const AttackNumberThresholds th =
+        calcAttackNumberThresholds(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+    const double routConstant = th.routConstant;
+    const double retreatConstant = th.retreatConstant;
+    const double attackNumber = th.attackNumber;
     if (attackNumber >= retreatConstant) return MoraleOutcome::kStandFast;
 
-    // The further FP-ratio/org-strength-ratio threshold checks against
-    // routConstant are shape-read, not walked branch-by-branch (combat.md's
-    // own citation) -- this port's own reading: below retreatConstant but
-    // at/above routConstant retreats, further below routs.
+    // GAP 2 CLOSED (Stage 8 W1-A, 00463f20:74-121 raw-disasm-derived --
+    // combat.md's own "further FP-ratio/org-strength-ratio threshold
+    // checks... shape-read, not walked branch-by-branch" note is now
+    // resolved). Below retreatConstant, the original does NOT simply fall
+    // through to a routConstant compare -- it ALSO requires BOTH of two
+    // "how outmatched is this unit, really" ratios to clear their own caps
+    // before it will retreat/rout at all:
+    //   ratio1 = attacker's own firepower estimate against this unit
+    //            (FUN_004654d0(opponent, unit, 0,0,0,1), no RNG/rear/return-
+    //            fire term -- this port's `firePowerDeterministic`, rounded
+    //            +clamped to [0,0x26ac] exactly like the real int-returning
+    //            FUN_004654d0) over this unit's own hex's aggregate
+    //            firepower potential (FUN_00465420: the SAME firepower
+    //            estimate, summed over every occupant of this unit's hex,
+    //            each one likewise rounded+clamped) -- vs
+    //            `_g_FormulaSeverityCap` (0.5, combat.md's own raw-PE pin).
+    //   ratio2 = opponent's own org-strength (`combat_DrlEffectiveStrength`,
+    //            this port's `organizationStrength`) over this unit's own
+    //            hex's aggregate org-strength (`combat_DrlSumTroopsInHex`,
+    //            this port's `sumTroopsInHex` just above) -- vs
+    //            `_g_FormulaSeverityDampenFactor` (0.75, combat.md's own
+    //            raw-PE pin).
+    // If BOTH ratios stay within their own caps ("well-supported"), the
+    // unit stands fast REGARDLESS of attackNumber's own band (even below
+    // routConstant) -- raw-disasm-verified (00463f20:100-121): this second
+    // pass runs unconditionally after the routConstant-band check, not
+    // inside an else. Conversely EITHER ratio exceeding its cap defeats
+    // "well-supported"; a sub-routConstant attackNumber with a not-well-
+    // supported unit routs, at/above routConstant it retreats instead. A
+    // unit whose hex holds only itself (the overwhelming single-occupant
+    // case) has ratio1/ratio2 denominators equal to its own firepower/
+    // strength estimate against itself -- not a divide-by-zero in practice,
+    // matching the original's own unguarded float divide (IEEE754 handles a
+    // genuine zero-strength denominator the same way the original's x87
+    // divide would: inf/NaN, neither of which passes a `<=` cap compare).
+    const BattleUnit& opp = state.units[size_t(opponentIdx)];
+    const auto roundedFp = [&](int shooterIdx) {
+        return std::clamp(roundHalfAway(firePowerDeterministic(state, shooterIdx, unitIdx, unitTypes, weapons,
+                                                               terrFx, transFx, tileInfo, map,
+                                                               /*rearAttack=*/false)),
+                          0, 0x26ac);
+    };
+    const int fpAttacker = roundedFp(opponentIdx);
+    int fpHexTotal = 0;
+    for (int occIdx : state.unitsAt(unit.hexId)) fpHexTotal += roundedFp(occIdx);
+    const double ratio1 = double(fpAttacker) / double(fpHexTotal);
+
+    const int strengthOpponent = organizationStrength(opp.stat7, opp.stat8, opp.men);
+    const int hexSupport = sumTroopsInHex(state, unit.hexId);
+    const double ratio2 = double(strengthOpponent) / double(hexSupport);
+
+    const bool wellSupported = ratio1 <= 0.5 && ratio2 <= 0.75;
+    if (wellSupported) return MoraleOutcome::kStandFast;
     if (attackNumber >= routConstant) return MoraleOutcome::kRetreat;
     return MoraleOutcome::kRout;
+}
+
+MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int defenderIdx,
+                                  const SpreadTable& unitTypes, const SpreadTable& weapons,
+                                  const TerrFxTable& terrFx, const TransFxTable& transFx,
+                                  const TileInfoTable& tileInfo, const ScenarioMap& map) {
+    const BattleUnit& attacker = state.units[size_t(attackerIdx)];
+    // Escape hatch, attacker's OWN stats (combat.h's own citation -- the
+    // SAME {stat7,stat8,stat9}<2 triple retreatCheck already uses, applied
+    // to the attacker here instead of "the unit being checked").
+    if (attacker.stat8 < 2 || attacker.stat7 < 2 || attacker.stat9 < 2) return MoraleOutcome::kRout;
+
+    const BattleUnit& defender = state.units[size_t(defenderIdx)];
+    const int attackerClass = unitClassOf(attacker, unitTypes);
+    const int defenderClass = unitClassOf(defender, unitTypes);
+    double routConstant = 0.9, retreatConstant = 1.2;
+    if (defenderClass == 3 && state.unitsAt(defender.hexId).size() == 1 && attackerClass != 2 &&
+        attackerClass != 3 && attackerClass != 4 && attackerClass != 6) {
+        routConstant = 0.1;
+        retreatConstant = 0.2;
+    }
+
+    const double attackNumber =
+        calcAttackNumber(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+                         /*indirectFire=*/false);
+    if (attackNumber >= retreatConstant) return MoraleOutcome::kStandFast;
+
+    // Same "well-supported" ratio pair as retreatCheck's own gate 2, but
+    // from the ATTACKER's own perspective: ratio1 is the attacker's own
+    // firepower spread thin across the WHOLE defender hex vs its firepower
+    // against the primary defender alone; ratio2 is the defender hex's own
+    // aggregate support vs the attacker's own strength.
+    const auto roundedFp = [&](int targetIdx) {
+        return std::clamp(roundHalfAway(firePowerDeterministic(state, attackerIdx, targetIdx, unitTypes, weapons,
+                                                               terrFx, transFx, tileInfo, map,
+                                                               /*rearAttack=*/false)),
+                          0, 0x26ac);
+    };
+    const int fpSingle = roundedFp(defenderIdx);
+    int fpHexTotal = 0;
+    for (int occIdx : state.unitsAt(defender.hexId)) fpHexTotal += roundedFp(occIdx);
+    const double ratio1 = double(fpHexTotal) / double(fpSingle);
+
+    const int strengthAttacker = organizationStrength(attacker.stat7, attacker.stat8, attacker.men);
+    const int hexSupport = sumTroopsInHex(state, defender.hexId);
+    const double ratio2 = double(hexSupport) / double(strengthAttacker);
+
+    const bool wellSupported = ratio1 <= 0.5 && ratio2 <= 0.75;
+    if (attackNumber < routConstant && !wellSupported) return MoraleOutcome::kRout;
+    if (wellSupported) return MoraleOutcome::kStandFast;
+    return MoraleOutcome::kRetreat;
 }
 
 std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awayFromHex,
@@ -1211,12 +1734,24 @@ std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awa
             const std::vector<int>& occ = state.unitsAt(nhex);
             const int cost = moveCost(unit, unitTypes, map, tileInfo, terrFx, transFx, nhex);
             const bool passable = cost < kBlockedMoveCost;
-            // KNOWN DISCREPANCY (findRetreatHex's own header citation,
-            // Stage 7 Wave 5 Task S): empty-hex-only, stricter than the
-            // original's own FUN_004dca30-gated search (which can land
-            // directly on a Stack-compatible friendly hex). Not changed
-            // this task -- flagged as a candidate follow-up.
-            if (occ.empty() && passable) return nhex;
+            // RESOLVED (issue #9, Stage 8 Task 4; findRetreatHex's own
+            // header citation): `0048a490`'s admission gate (`FUN_004dca30`)
+            // is called uniformly on EVERY candidate hex and makes no
+            // empty-vs-occupied distinction -- an empty hex and a hex
+            // holding exactly one Stack-COMPATIBLE friendly occupant (e.g.
+            // infantry retreating onto an artillery hex) pass the same
+            // check and are admitted at the same priority, ordered only by
+            // the direction/away-distance walk above (combat.md's Stage 8
+            // Task 4 note has the full decomp citation). A same-side hex
+            // that fails this (cap-2 full, or same-Stack incompatible) still
+            // falls through to the ring-deeper fallback below, matching
+            // `0048a490`'s own occupancy==1-same-side fallback shape.
+            if (passable &&
+                (occ.empty() ||
+                 (occ.size() == 1 && state.units[size_t(occ[0])].side == unit.side &&
+                  stackPairAllowed(unitStackOf(unit, unitTypes),
+                                    unitStackOf(state.units[size_t(occ[0])], unitTypes)))))
+                return nhex;
             if (!occ.empty() && state.units[size_t(occ[0])].side == unit.side && item.ring < kMaxRings)
                 frontier.push_back({ncol, nrow, item.ring + 1});
         }
@@ -1246,9 +1781,25 @@ RetreatResolution resolveRetreatOrDestroy(BattleState& state, int unitIdx, int a
     if (!trapped && outcome == MoraleOutcome::kRout) {
         // A legal hex exists but the outcome is a full rout: this port's
         // own reading treats it the same as a retreat (move to the hex) --
-        // combat.md's own note that this specific branch "isn't fully
-        // walked this pass" leaves the exact original behavior open.
+        // CLOSED (issue #13's Stage 8 Task 5 A1 pass, raw disasm of all
+        // four do_the_combat wrappers -- 0048aba0:252,298-303, 0048c510:256,
+        // 303,615,663, 0048dee0:171, 0048e740:363,393): every wrapper moves
+        // a legal-hex kRout exactly like a kRetreat, and additionally stamps
+        // the unit's own outcome code (BattleUnit::outcomeCode, roster
+        // +0xac) to 2 -- ONLY on this kRout branch, never on kRetreat. The
+        // melee-family wrappers (0048aba0/0048c510) carry this write twice
+        // -- once for the DEFENDER (the defender-loop sites this port's
+        // per-defender call below exercises) and once for the ATTACKER's
+        // own second rout check (252/256, exercised by the kRangedMutual
+        // attacker-side call further down this file) -- battle_state.h's
+        // own outcomeCode citation has the full corrected enumeration
+        // (Stage 8 Task 5 fix round: the attacker-side sites and the
+        // correct 615 write line, not the 613 if-gate, were missing from
+        // the original pass). That's the field the sprite-cell facing
+        // override (unitgfx.md, map_renderer.cpp) reads to render the
+        // routed/fleeing pose.
         unit.attackedFromDir = {};
+        unit.outcomeCode = 2;
         state.moveUnit(unitIdx, *hex);
         result.retreated = true;
         result.destinationHexId = *hex;
@@ -1278,9 +1829,10 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
                                          const TerrFxTable& terrFx, const TransFxTable& transFx,
                                          const TileInfoTable& tileInfo, const ScenarioMap& map) {
     const MoraleOutcome rout = routCheck(state, unitIdx, opponentIdx, unitTypes);
-    const MoraleOutcome outcome =
-        rout == MoraleOutcome::kStandFast ? retreatCheck(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx)
-                                          : rout;
+    const MoraleOutcome outcome = rout == MoraleOutcome::kStandFast
+                                      ? retreatCheck(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx,
+                                                    transFx, tileInfo, map)
+                                      : rout;
     const RetreatResolution retreat =
         resolveRetreatOrDestroy(state, unitIdx, awayFromHex, outcome, unitTypes, map, tileInfo, terrFx, transFx);
 
@@ -1299,10 +1851,84 @@ MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int op
     return out;
 }
 
+namespace {
+// resolveAttack's own defender-set-fixup step, extracted (Stage 8 Task 3
+// ledger item 16 -- fires because this task already touches resolveAttack):
+// the choice-driven collapse region, pulled out of resolveAttack's own body
+// verbatim (behavior-neutral, no logic change) so the top-level function
+// reads as "snapshot occupants -> fix up the set -> resolve" rather than
+// interleaving the fixup's own ~50-line citation block into the middle of
+// the per-attack orchestration. Returns the (possibly reordered/collapsed)
+// defender set resolveAttack's own per-defender loop, return-fire round, and
+// primaryDefenderIdx selection all key off.
+//
+// Defender-set fixups (Stage 7 Task 9 Wave 2, owner bug #2, read in full
+// this pass off combat_DrlSetupCombatVariables, 00495ea0:26-89):
+//
+// 1. Slot ordering: a UNITTYPE "Stack"==2 occupant (Artillery/Horse
+//    Artillery/Heavy Mortar, corpus-verified) is always sorted to the
+//    SECOND slot when the hex holds exactly 2 occupants (00495ea0:37-42),
+//    so the FIRST/"primary" defender (this port's own defenders[0] --
+//    the return-fire shooter and the result-modal's displayed unit) is
+//    the NON-artillery occupant whenever the two are stacked together.
+//    This port's occupant order was arbitrary insertion order; sorted
+//    here to match, since defenders[0] is behaviorally load-bearing
+//    (return-fire shooter selection above, result-modal display).
+// 2. Single-defender collapse: when the ATTACKER's own class==3
+//    (Specialist), the original ALWAYS resolves against exactly ONE
+//    defender (00495ea0:79-89, `DAT_00519e78 = 1` unconditionally), even
+//    on a 2-occupant hex -- picking which one via a player-choice modal
+//    when it does (combat_DrlCanWeAttack, 00491260:91-98,
+//    `FUN_00483e50(0x68,3,0x276a,...)`, gated on `DAT_004f9ee8`). Wave 5
+//    Task M wires that modal's own answer through as `choice`:
+//    `choice==kJustArtillery` reproduces `DAT_004f9ee8==0`
+//    (00495ea0:81's SWAP branch, `DAT_00519e30 = DAT_00519e34` --
+//    targets the post-sort SECOND slot, the artillery occupant per
+//    fixup 1 above); anything else (kJustCombat/kBothUnits/kNone)
+//    reproduces 00495ea0:79-89's own no-swap branch (`DAT_00519e78 = 1`,
+//    keeping slot0 -- the NON-artillery occupant), matching
+//    `DAT_004f9ee8`'s own default-1 rest state (StackTargetChoice's own
+//    citation, combat.h).
+//
+//    HISTORY (pre-Task-M rest-state note, kept for why the OLD default
+//    targeted artillery): before this task, `canAttackHex` didn't
+//    implement the modal-answer side effect at all, so the value this
+//    port's own control flow actually saw was `DAT_004f9ee8`'s global's
+//    RAW, never-touched .data image byte (RVA 0xf9ee8, raw-PE-verified):
+//    0x00000000 -- which reads as `==0`, i.e. the SWAP-to-artillery
+//    branch, purely by coincidence of that byte being zero in the
+//    on-disk image, NOT because 0 is the real modal's own intended
+//    default (combat_DrlCanWeAttack's own code always writes 1 FIRST,
+//    unconditionally, before conditionally writing back to 0 -- a real
+//    click's baseline is 1, matching kJustCombat/kBothUnits's own
+//    "stays 1" default, not kJustArtillery). The modal now sets the
+//    answer for humans (screen layer) and the AI passes kJustCombat
+//    explicitly (ai_turn_driver.cpp) -- this UI-scope gap is closed.
+//    Non-Specialist attackers keep hitting every occupant, which
+//    00495ea0's own fill loop confirms is faithful for them (the owner's
+//    "artillery" framing notwithstanding: the setup function gates this
+//    collapse on the ATTACKER's class, not the defender's -- see this
+//    file's own report for the full trail).
+std::vector<int> fixupDefenderSet(const BattleState& state, int attackerIdx, int targetHexId,
+                                  const SpreadTable& unitTypes, StackTargetChoice choice) {
+    std::vector<int> defenders = state.unitsAt(targetHexId);  // snapshot -- unitsAt may mutate underneath
+
+    if (defenders.size() == 2 && unitStackOf(state.units[size_t(defenders[0])], unitTypes) == 2 &&
+        unitStackOf(state.units[size_t(defenders[1])], unitTypes) != 2) {
+        std::swap(defenders[0], defenders[1]);
+    }
+    if (unitClassOf(state.units[size_t(attackerIdx)], unitTypes) == 3 && defenders.size() > 1) {
+        if (choice == StackTargetChoice::kJustArtillery) defenders[0] = defenders[1];
+        defenders.resize(1);
+    }
+    return defenders;
+}
+}  // namespace
+
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                            const TileInfoTable& tileInfo, const ScenarioMap& map, Rng& rng, UndoStack* undo,
-                           StackTargetChoice choice) {
+                           StackTargetChoice choice, int difficulty, int timeOfDayBonus) {
     AttackResult result;
     const OrderResult legality = canAttackHex(state, attackerIdx, targetHexId, unitTypes, weapons, map);
     if (!legality.ok) {
@@ -1323,8 +1949,8 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // so an out-of-supply/fired/unreachable unit never reforms) and BEFORE the
     // undo clear below (an unaffordable-reform rejection leaves the prior
     // move-undo intact -- nothing was committed).
-    const OrderResult prep =
-        prepareAttackFormation(state, attackerIdx, unitTypes, weapons, map, tileInfo, terrFx, transFx);
+    const OrderResult prep = prepareAttackFormation(state, attackerIdx, unitTypes, weapons, map, tileInfo, terrFx,
+                                                    transFx, &rng, difficulty, timeOfDayBonus);
     if (!prep.ok) {
         result.reason = prep.reason;
         return result;
@@ -1393,63 +2019,10 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             result.dispatch = CombatDispatch::kRangedMutual;
     }
 
-    std::vector<int> defenders = state.unitsAt(targetHexId);  // snapshot -- unitsAt may mutate underneath
-
-    // Defender-set fixups (Stage 7 Task 9 Wave 2, owner bug #2, read in full
-    // this pass off combat_DrlSetupCombatVariables, 00495ea0:26-89):
-    //
-    // 1. Slot ordering: a UNITTYPE "Stack"==2 occupant (Artillery/Horse
-    //    Artillery/Heavy Mortar, corpus-verified) is always sorted to the
-    //    SECOND slot when the hex holds exactly 2 occupants (00495ea0:37-42),
-    //    so the FIRST/"primary" defender (this port's own defenders[0] --
-    //    the return-fire shooter and the result-modal's displayed unit) is
-    //    the NON-artillery occupant whenever the two are stacked together.
-    //    This port's occupant order was arbitrary insertion order; sorted
-    //    here to match, since defenders[0] is behaviorally load-bearing
-    //    (return-fire shooter selection above, result-modal display).
-    // 2. Single-defender collapse: when the ATTACKER's own class==3
-    //    (Specialist), the original ALWAYS resolves against exactly ONE
-    //    defender (00495ea0:79-89, `DAT_00519e78 = 1` unconditionally), even
-    //    on a 2-occupant hex -- picking which one via a player-choice modal
-    //    when it does (combat_DrlCanWeAttack, 00491260:91-98,
-    //    `FUN_00483e50(0x68,3,0x276a,...)`, gated on `DAT_004f9ee8`). Wave 5
-    //    Task M wires that modal's own answer through as `choice`:
-    //    `choice==kJustArtillery` reproduces `DAT_004f9ee8==0`
-    //    (00495ea0:81's SWAP branch, `DAT_00519e30 = DAT_00519e34` --
-    //    targets the post-sort SECOND slot, the artillery occupant per
-    //    fixup 1 above); anything else (kJustCombat/kBothUnits/kNone)
-    //    reproduces 00495ea0:79-89's own no-swap branch (`DAT_00519e78 = 1`,
-    //    keeping slot0 -- the NON-artillery occupant), matching
-    //    `DAT_004f9ee8`'s own default-1 rest state (StackTargetChoice's own
-    //    citation, combat.h).
-    //
-    //    HISTORY (pre-Task-M rest-state note, kept for why the OLD default
-    //    targeted artillery): before this task, `canAttackHex` didn't
-    //    implement the modal-answer side effect at all, so the value this
-    //    port's own control flow actually saw was `DAT_004f9ee8`'s global's
-    //    RAW, never-touched .data image byte (RVA 0xf9ee8, raw-PE-verified):
-    //    0x00000000 -- which reads as `==0`, i.e. the SWAP-to-artillery
-    //    branch, purely by coincidence of that byte being zero in the
-    //    on-disk image, NOT because 0 is the real modal's own intended
-    //    default (combat_DrlCanWeAttack's own code always writes 1 FIRST,
-    //    unconditionally, before conditionally writing back to 0 -- a real
-    //    click's baseline is 1, matching kJustCombat/kBothUnits's own
-    //    "stays 1" default, not kJustArtillery). The modal now sets the
-    //    answer for humans (screen layer) and the AI passes kJustCombat
-    //    explicitly (ai_turn_driver.cpp) -- this UI-scope gap is closed.
-    //    Non-Specialist attackers keep hitting every occupant, which
-    //    00495ea0's own fill loop confirms is faithful for them (the owner's
-    //    "artillery" framing notwithstanding: the setup function gates this
-    //    collapse on the ATTACKER's class, not the defender's -- see this
-    //    file's own report for the full trail).
-    if (defenders.size() == 2 && unitStackOf(state.units[size_t(defenders[0])], unitTypes) == 2 &&
-        unitStackOf(state.units[size_t(defenders[1])], unitTypes) != 2) {
-        std::swap(defenders[0], defenders[1]);
-    }
-    if (unitClassOf(state.units[size_t(attackerIdx)], unitTypes) == 3 && defenders.size() > 1) {
-        if (choice == StackTargetChoice::kJustArtillery) defenders[0] = defenders[1];
-        defenders.resize(1);
-    }
+    // Defender-set fixups (slot ordering + Specialist single-defender
+    // collapse): extracted to fixupDefenderSet, above (ledger item 16) -- see
+    // that function's own citation for the full RE trail.
+    std::vector<int> defenders = fixupDefenderSet(state, attackerIdx, targetHexId, unitTypes, choice);
 
     // "Firepower" row snapshot (AttackResult::attackerFirePowerDelta citation):
     // each side's OWN fire-estimate BEFORE any casualties. The primary defender
@@ -1466,12 +2039,49 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     const int defenderFireBefore =
         primaryDefenderIdx >= 0 ? fireEstimateForOwnUnit(state, primaryDefenderIdx, unitTypes, weapons) : 0;
 
+    // predictBreakOutcome (combat.h's own citation, W1-B fix round 2):
+    // evaluated HERE, before the per-defender casualty loop can zero out
+    // and evict the primary defender, matching the original's own earliest
+    // (and, whenever the defender doesn't survive to a return-fire round,
+    // ONLY) call site -- `0048aba0`/`0048c510` call `FUN_00464760` before
+    // that round's own severity/firepower calc, reading the defender's
+    // then-current hex occupancy. Calling this at the TAIL of resolveAttack
+    // instead (where comboMoraleAndVp itself is called) would read a
+    // just-evicted defender's hex as EMPTY rather than single-occupant,
+    // changing ratio1 to 0 and silently making `wellSupported` reachable --
+    // an artifact of this port's own eviction timing, not a real
+    // possibility in the original at its own call site. kMelee/kRearAttack
+    // dispatch only (predictBreakOutcome is confirmed absent from the other
+    // two wrappers).
+    MoraleOutcome earlyPredictedOutcome = MoraleOutcome::kStandFast;
+    if (primaryDefenderIdx >= 0 &&
+        (result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack)) {
+        earlyPredictedOutcome =
+            predictBreakOutcome(state, attackerIdx, primaryDefenderIdx, unitTypes, weapons, terrFx, transFx,
+                                tileInfo, map);
+    }
+
     // Wave 5 Task M, Arm A gate: `DAT_00519e78==2`'s own port-side echo --
     // true only for the kRangedMutual FORWARD loop below with a genuine
     // 2-occupant target hex (never true for a Specialist attack, which has
     // already collapsed `defenders` to size 1 above; Arm A/B are mutually
     // exclusive in real play, see stackChoiceRequired's own citation).
     const bool twoDefenderStack = result.dispatch == CombatDispatch::kRangedMutual && defenders.size() == 2;
+    // comboMoraleAndVp's own casualty-ratio half (W2-A, combat.h's own
+    // citation): needs EACH real defender's own this-attack casualties, not
+    // just `result.defenderCasualties`'s aggregate total -- captured here,
+    // per defender, alongside the existing loop's own per-unit `cas` read
+    // (`applyCasualtySeverity` already returns it; this just also keeps it
+    // instead of discarding it into the aggregate only).
+    std::vector<std::pair<int, int>> defenderCasualtiesByIdx;  // (defenderIdx, thisAttackCasualties)
+    // Stage 8 W3: the primary defender's own forward-round severity, kept
+    // outside the loop so the melee/rear-attack "exchange 2" doubling below
+    // (the gate that reopens when the defender didn't stand fast) can reuse
+    // it rather than needing a second, unmodeled casualty computation --
+    // combat.md's own citation on why this port can't run a genuine second
+    // firepower/casualty round (a disclosed, bounded approximation).
+    double primaryDefenderSeverity = 0.0;
+    bool havePrimaryDefenderSeverity = false;
     for (int defenderIdx : defenders) {
         if (state.units[size_t(defenderIdx)].men <= 0) continue;
         const int fp =
@@ -1483,11 +2093,41 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
                                                transFx, tileInfo, map, /*preparedCoverEligible=*/true);
         const CasualtyResult cas = applyCasualtySeverity(state, defenderIdx, severity, &result.defenderCasualties, 0,
                                                          result.rearAttack, unitTypes, rng);
+        defenderCasualtiesByIdx.emplace_back(defenderIdx, cas.menKilled);
         if (cas.leaderRolled) result.leadersCasualty++;
         if (cas.leaderReplaced) {
             result.leadersReplaced++;
             result.defenderLeaderReplaced = true;  // forward round -> the DEFENDER's leader (item 4)
         }
+        if (defenderIdx == primaryDefenderIdx) {
+            primaryDefenderSeverity = severity;
+            havePrimaryDefenderSeverity = true;
+        }
+
+        // Stage 8 W3 -- per-attack org/health decrement, DEFENDER role
+        // (severityClass 3, combat.md's own Stage 8 W3 section): fires once
+        // per real defender in every dispatch (0048aba0/0048c510/0048dee0/
+        // 0048e740 ALL carry this defender-role pair in their forward/main-
+        // fire step, confirmed by direct decompile read across all four
+        // wrappers this task's own investigation performed). Terrain first
+        // (magnitude independent of severity), then hot-lead (this
+        // defender's own just-computed casualty severity ratio).
+        if (state.units[size_t(defenderIdx)].men > 0) {
+            applyTerrainStatDamage(state, defenderIdx, TerrainDamageClass::kDefend, unitTypes, map, tileInfo, terrFx,
+                                   transFx, difficulty, timeOfDayBonus, rng);
+            applyHotLeadStatDamage(state, defenderIdx, severity, difficulty, timeOfDayBonus, rng);
+        }
+
+        // Per-attack morale refresh (combat_DrlRecomputeUnitMorale/
+        // FUN_00467860, CR 0x1c/0x1d, issue #16 -- combat.h's own
+        // refreshUnitMorale citation has the full RE trail): refresh THIS
+        // defender's stat9 off its own just-applied casualties, BEFORE the
+        // rout/retreat check below reads it -- this ordering is what makes
+        // retreatCheck's existing `stat9<2` escape hatch live. Skipped for a
+        // dead unit (men<=0), mirroring this loop's own existing guard on
+        // the resolveMoraleOutcome call just below.
+        if (state.units[size_t(defenderIdx)].men > 0)
+            refreshUnitMorale(state, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map);
 
         // Intentional deviation: rout/retreat resolution runs INSIDE this
         // per-defender loop (immediately after each defender's own
@@ -1507,6 +2147,12 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // other primary-defender-keyed field this function already has).
         CombatOutcomeKind thisOutcomeKind = CombatOutcomeKind::kNone;
         int thisRetreatHex = -1;
+        // Stage 8 (review narrowing): tracks whether THIS defender's
+        // kSurrenderDestroy (if any) came from resolveRetreatOrDestroy's own
+        // trapped branch specifically -- AttackResult::defenderTrappedDestroyed's
+        // own citation has the full rationale (the men<=0 short-circuit below
+        // never sets this true).
+        bool thisTrappedDestroyed = false;
         if (state.units[size_t(defenderIdx)].men > 0) {
             const MoraleOutcomeResult morale = resolveMoraleOutcome(state, defenderIdx, attackerIdx,
                                                                      attackerHexAtStart, unitTypes, weapons, terrFx,
@@ -1515,6 +2161,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             result.defenderDestroyed = result.defenderDestroyed || morale.retreat.destroyed;
             thisOutcomeKind = morale.kind;
             thisRetreatHex = morale.retreatHexId;
+            thisTrappedDestroyed = morale.retreat.destroyed;
         } else {
             result.defenderDestroyed = true;
             thisOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
@@ -1522,8 +2169,68 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         if (defenderIdx == primaryDefenderIdx) {
             result.defenderOutcomeKind = thisOutcomeKind;
             result.defenderRetreatHexId = thisRetreatHex;
+            result.defenderTrappedDestroyed = thisTrappedDestroyed;
         }
     }
+
+    // Stage 8 W3 -- melee/rear-attack's own second exchange (`local_14` in
+    // 0048aba0, `local_10` in 0048c510). FIX ROUND (mandatory reconciliation,
+    // team-lead-flagged polarity contradiction between this build task's own
+    // first reading and a notes reviewer's independent read of the SAME
+    // bytes): a direct line-by-line re-read of BOTH gate sites (0048aba0:
+    // 317-340, 0048c510:679-700) shows the earlier "fires only when the
+    // defender's outcome is nonzero" reading was BACKWARDS on the
+    // `g_HthcfMode` conjunct specifically (the outcome conjunct itself was
+    // read correctly, just folded into the wrong overall polarity). The real
+    // gate, raw-disasm-verified this pass:
+    //
+    //   0048aba0 (melee): `if ((DAT_00519e48 != 0) || (local_14 == 0 &&
+    //   g_HthcfMode == 0)) goto <force local_14 = 2>` -- reached only inside
+    //   the `DAT_00519e48 == 0` (defender still standing) branch, with
+    //   `local_14` already 0 unless a hex-capture sub-branch just set it to 1
+    //   (in which case the `local_14 == 0` conjunct is false and the whole
+    //   OR can only still fire via `DAT_00519e48 != 0`, which is false here
+    //   by construction -- local_14 stays 1, itself nonzero, exchange 2
+    //   STILL fires). So exchange 2 (the `if (local_14 != 0)` gate this
+    //   whole block feeds) is SKIPPED only in the single remaining case:
+    //   defender stood fast, hex still occupied (no capture), AND
+    //   `g_HthcfMode != 0` -- the OPPOSITE polarity on that last conjunct
+    //   from this section's own prior text (which said "AND g_HthcfMode==0"
+    //   for the skip condition).
+    //
+    //   0048c510 (rear-attack): `if ((DAT_00519e48 != 0) || (local_10 == 0))
+    //   goto <force local_10 = 2>` -- NO `g_HthcfMode` conjunct at all
+    //   (confirmed absent by direct read, matching the reviewer's own nit
+    //   that this wrapper's second gate point omits it) -- `local_10 == 0`
+    //   is true exactly whenever hex-capture didn't already set it to 1, so
+    //   this OR is UNCONDITIONALLY true whenever local_10 hasn't already
+    //   become nonzero: local_10 can never remain 0, exchange 2 for the
+    //   rear-attack wrapper ALWAYS fires, no real gate at all.
+    //
+    //   `g_HthcfMode` itself (`combat_DrlSetupCombatVariables`'s own
+    //   `g_HthcfMode = DAT_004f4924` assignment, and 0048aba0's own
+    //   `param_4==3` reading of the SAME flag threaded through
+    //   `input_ApplyAttackCommand`'s dispatch): traced to `DAT_004f4924`, a
+    //   PLAYER-TOGGLED per-unit UI state (`input_HandleUnitActionClick`
+    //   00417d20:35-41, an action-panel button distinct from the ordinary
+    //   Attack click, gated on a UNITTYPE capability column -- plays its own
+    //   confirm SFX when engaged) that `input_ResetSelectionUiState`
+    //   (0042af20) zeroes on every fresh unit selection. An ORDINARY attack
+    //   (no special toggle engaged) therefore has `g_HthcfMode == 0` at
+    //   attack time -- which the melee gate's own OR-clause
+    //   (`g_HthcfMode == 0`) makes SUFFICIENT to force exchange 2 on ITS OWN,
+    //   regardless of the defender's outcome. This port has no UI/BattleUnit
+    //   field for this toggle at all (a genuine, disclosed gap, not
+    //   invented) -- treating it as always-false (the honest "no special
+    //   mode engaged" default every ordinary attack this port resolves
+    //   actually has) means BOTH wrappers' own gates reduce to "always
+    //   fires" for this port specifically. This reconciles the owner's own
+    //   oracle exactly: Hall's Bde stood fast (outcome kNone) on attacks 1-4
+    //   of an ordinary, un-toggled attack sequence, and all 4 land in the
+    //   2-exchange branch -- the OUTCOME was never the gate at all; the
+    //   (unmodeled, honestly-defaulted-false) toggle was.
+    const bool secondExchangeFires =
+        result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack;
 
     // Return-fire round: every wrapper EXCEPT the medium-range one
     // (0048dee0, weapon Range==1) per this file's own header citation. Which
@@ -1545,6 +2252,13 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     const int attackerRange = weaponIntCol(state.units[size_t(attackerIdx)], weapons, "Range", 0);
     const bool returnFireWrapper =
         attackerRange != 1 && !defenders.empty() && state.units[size_t(defenders[0])].men > 0;
+    // Stage 8 W3: the return-fire round's own severity, kept outside the
+    // block below so the exchange-2 doubling further down can reuse it for
+    // the attacker-role hot-lead component (combat.md's own citation --
+    // there is no second real return-fire round to compute a fresh value
+    // from).
+    double returnFireSeverity = 0.0;
+    bool haveReturnFireSeverity = false;
     bool defenderInReach = false;
     if (returnFireWrapper) {
         const BattleUnit& shooter = state.units[size_t(defenders[0])];
@@ -1612,6 +2326,45 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             result.leadersReplaced++;
             result.attackerLeaderReplaced = true;  // return-fire round -> the ATTACKER's leader (item 4)
         }
+        returnFireSeverity = severity;
+        haveReturnFireSeverity = true;
+
+        // Stage 8 W3 -- per-attack org/health decrement, ATTACKER role, hot-
+        // lead component (severityClass 4's own hot-lead pair) ONLY:
+        // confirmed present in the melee/rear-attack wrappers' own
+        // return-fire pre-step (0048aba0/0048c510, both hot-lead pairs fire
+        // every exchange) but ABSENT from 0048dee0 (no return-fire round at
+        // all) and from 0048e740's own ORDINARY return-fire round (its only
+        // attacker-role hot-lead call lives inside the separately-gated
+        // counter-battery duel block, GH #11, left unported per that block's
+        // own citation) -- a direct decompile-read correction to an earlier
+        // draft of this section's own firing-count table (both twin
+        // functions grepped zero times against g_ComboAttackerUnit outside
+        // the melee wrappers and the duel block). The terrain component's
+        // attacker-role call is NOT here -- it fires unconditionally once
+        // per resolveAttack call regardless of return fire, below.
+        if (state.units[size_t(attackerIdx)].men > 0 &&
+            (result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack)) {
+            applyHotLeadStatDamage(state, attackerIdx, severity, difficulty, timeOfDayBonus, rng);
+        }
+
+        // Per-attack morale refresh, attacker role (combat.h's own
+        // refreshUnitMorale citation -- the SAME CR 0x1c mechanic as the
+        // defender-loop refresh above, "a single 'refresh unit X's stat9'
+        // call suffices for both the attacker-role and defender-role
+        // dispatch"). Placed here (immediately after the ONLY round that
+        // ever applies casualties to the attacker) rather than
+        // unconditionally once per resolveAttack call: this is a documented
+        // SAFE SIMPLIFICATION (combat.h's own PORT-RULE citation) -- the
+        // original's own attacker-refresh timing is wrapper-inconsistent and
+        // provably inconsequential (neither routCheck nor retreatCheck ever
+        // reads the ATTACKER's own stat9), so refreshing it exactly when its
+        // own inputs (men, via this round's casualties) can have moved is
+        // sufficient; do NOT chase 0048dee0's own late-attacker timing.
+        // Skipped for a dead unit, mirroring the defender loop's own guard.
+        if (state.units[size_t(attackerIdx)].men > 0)
+            refreshUnitMorale(state, attackerIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+
         // Presentation outcome (AttackResult::attackerOutcomeKind's own
         // citation): the SAME "casualties alone destroyed the unit outright"
         // reading the per-defender loop above already applies (its own
@@ -1619,6 +2372,45 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // the attacker side.
         if (state.units[size_t(attackerIdx)].men <= 0)
             result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    }
+
+    // Stage 8 W3 -- per-attack org/health decrement, ATTACKER role, terrain
+    // component ONLY: confirmed unconditional in EVERY wrapper (0048dee0's
+    // and 0048e740's own tail `FUN_00466870(g_ComboAttackerUnit,4)` calls
+    // fire regardless of whether a return-fire round happened at all), so
+    // this runs once per resolveAttack call, all four dispatch kinds, gated
+    // only on the attacker still being alive.
+    if (state.units[size_t(attackerIdx)].men > 0) {
+        applyTerrainStatDamage(state, attackerIdx, TerrainDamageClass::kAttack, unitTypes, map, tileInfo, terrFx,
+                              transFx, difficulty, timeOfDayBonus, rng);
+    }
+
+    // Stage 8 W3 -- melee/rear-attack's second exchange (secondExchangeFires,
+    // above): re-applies BOTH roles' decrement a second time. Terrain is a
+    // fresh, severity-independent re-roll (matching the original's own
+    // literal second terrain-pair call); hot-lead REUSES each role's own
+    // forward/return-fire severity already computed above rather than
+    // running a second, unmodeled casualty round -- a disclosed, bounded
+    // approximation (this port has no second real firepower/severity/
+    // casualty pass to draw from; see this function's own secondExchangeFires
+    // citation). Defender-role always has a severity to reuse (the forward
+    // loop always ran); attacker-role's hot-lead re-application is skipped
+    // if no return-fire severity exists to reuse (defender destroyed/out of
+    // reach before firing back).
+    if (secondExchangeFires) {
+        if (primaryDefenderIdx >= 0 && state.units[size_t(primaryDefenderIdx)].men > 0) {
+            applyTerrainStatDamage(state, primaryDefenderIdx, TerrainDamageClass::kDefend, unitTypes, map, tileInfo,
+                                   terrFx, transFx, difficulty, timeOfDayBonus, rng);
+            if (havePrimaryDefenderSeverity)
+                applyHotLeadStatDamage(state, primaryDefenderIdx, primaryDefenderSeverity, difficulty,
+                                       timeOfDayBonus, rng);
+        }
+        if (state.units[size_t(attackerIdx)].men > 0) {
+            applyTerrainStatDamage(state, attackerIdx, TerrainDamageClass::kAttack, unitTypes, map, tileInfo, terrFx,
+                                   transFx, difficulty, timeOfDayBonus, rng);
+            if (haveReturnFireSeverity)
+                applyHotLeadStatDamage(state, attackerIdx, returnFireSeverity, difficulty, timeOfDayBonus, rng);
+        }
     }
 
     // Attacker-side rout/retreat -- Stage 7 Task 9 FIX ROUND, `0048e740`'s
@@ -1650,6 +2442,11 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
                                                                      terrFx, transFx, tileInfo, map);
             result.attackerOutcomeKind = morale.kind;
             result.attackerRetreatHexId = morale.retreatHexId;
+            // AttackResult::attackerTrappedDestroyed's own citation: this
+            // path (unlike the return-fire round's own men<=0 short-circuit
+            // above) always runs through resolveRetreatOrDestroy, so a
+            // kSurrenderDestroy outcome here is always the trapped branch.
+            result.attackerTrappedDestroyed = morale.retreat.destroyed;
         }
     }
 
@@ -1705,6 +2502,70 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         primaryDefenderIdx >= 0
             ? fireEstimateForOwnUnit(state, primaryDefenderIdx, unitTypes, weapons) - defenderFireBefore
             : 0;
+
+    // "Morale/VPs" row (combat.h's own comboMoraleAndVp citation): the SAME
+    // "captured after everything, before returning" moment as the Firepower
+    // deltas just above -- a primary defender destroyed this attack already
+    // has `men==0` here (resolveRetreatOrDestroy's own zero-out), so it
+    // contributes 0 to the attacker's term (a disclosed approximation, see
+    // comboMoraleAndVp's own citation). No primary defender (empty target
+    // hex) -> both deltas stay 0 (comboMoraleAndVp(0, kNone, 0, kNone)).
+    if (primaryDefenderIdx >= 0) {
+        // predictBreakOutcome's OWN evaluation already ran above, before the
+        // per-defender loop could evict the primary defender (that call
+        // site's own citation has the full timing rationale) -- this feeds
+        // an ESCALATE-ONLY estimate into the aggregate's own attacker
+        // input, kMelee/kRearAttack dispatch ONLY (confirmed absent from the
+        // other two wrappers by grep over the whole decompiled corpus). A
+        // DISTINCT local -- `aggregateAttackerOutcome` -- carries this;
+        // `result.attackerOutcomeKind` is NEVER touched (it correctly stays
+        // kNone for a real melee attacker, or kSurrenderDestroy if
+        // return-fire casualties actually killed it -- Stage 7's own pin).
+        // "Escalate-only" mirrors the original's own `DAT_00519e48 <=
+        // predictorResult` ratchet: keep whichever of the real outcome and
+        // the predictor's own guess is WORSE. The predictor never returns
+        // worse than kRout, so an already-kSurrenderDestroy attacker (a
+        // strictly worse outcome) is never downgraded by it.
+        CombatOutcomeKind aggregateAttackerOutcome = result.attackerOutcomeKind;
+        if (result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack) {
+            const CombatOutcomeKind predictedKind = earlyPredictedOutcome == MoraleOutcome::kRout
+                                                        ? CombatOutcomeKind::kRout
+                                                    : earlyPredictedOutcome == MoraleOutcome::kRetreat
+                                                        ? CombatOutcomeKind::kRetreat
+                                                        : CombatOutcomeKind::kNone;
+            const auto severityRank = [](CombatOutcomeKind k) {
+                switch (k) {
+                    case CombatOutcomeKind::kNone: return 0;
+                    case CombatOutcomeKind::kRetreat: return 1;
+                    case CombatOutcomeKind::kRout: return 2;
+                    case CombatOutcomeKind::kSurrenderDestroy: return 3;
+                }
+                return 0;
+            };
+            if (severityRank(predictedKind) > severityRank(aggregateAttackerOutcome))
+                aggregateAttackerOutcome = predictedKind;
+        }
+        // Casualty-ratio half's own real inputs (W2-A, combat.h's own
+        // citation): the attacker's post-attack (origMen, men,
+        // thisAttackCas=result.attackerCasualties -- the SAME single
+        // return-fire-round accumulation captured above, matching
+        // DAT_00519e58's own single-attacker accumulation) plus one entry
+        // per REAL defender this loop actually processed (never a
+        // fabricated per-unit split of the aggregate total).
+        const CasualtyRatioInput attackerCasualtyRatio{attacker.origMen, attacker.men, result.attackerCasualties};
+        std::vector<CasualtyRatioInput> defenderCasualtyRatios;
+        defenderCasualtyRatios.reserve(defenderCasualtiesByIdx.size());
+        for (const auto& [defIdx, defCas] : defenderCasualtiesByIdx) {
+            const BattleUnit& d = state.units[size_t(defIdx)];
+            defenderCasualtyRatios.push_back({d.origMen, d.men, defCas});
+        }
+        const MoraleDelta morale = comboMoraleAndVp(attacker.men, aggregateAttackerOutcome,
+                                                    state.units[size_t(primaryDefenderIdx)].men,
+                                                    result.defenderOutcomeKind, attackerCasualtyRatio,
+                                                    defenderCasualtyRatios);
+        result.attackerMoraleChange = morale.attackerDelta;
+        result.defenderMoraleChange = morale.defenderDelta;
+    }
 
     result.ok = true;
     return result;

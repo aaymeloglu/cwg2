@@ -5,12 +5,12 @@
 
 #include <algorithm>
 #include <climits>
-#include <cstdlib>
 #include <filesystem>
 #include <set>
 #include <vector>
 
 #include "battle/tile_set.h"
+#include "corpus_util.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/spread.h"
@@ -26,19 +26,15 @@
 
 namespace fs = std::filesystem;
 using namespace cwg2;
-
-namespace {
-
-fs::path dataRoot() {
-    if (const char* env = std::getenv("CWG2_DATA")) return fs::path(env);
-    return fs::path(CWG2_REPO_ROOT) / "iso";
-}
-
-}  // namespace
+using cwg2::test::corpusDataRoot;
 
 TEST_CASE("corpus: TILEINFO loads with the documented shape", "[corpus]") {
-    const fs::path root = dataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const fs::path root = corpusDataRoot();
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (below) always reads at that
+    // level, so a partial iso/ (present but no CWG2DATA/ subfolder) SKIPs
+    // cleanly here instead of sailing past the guard and failing messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const TileInfoTable t = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
     std::set<int> ids;
@@ -62,8 +58,12 @@ TEST_CASE("corpus: TILEINFO loads with the documented shape", "[corpus]") {
 }
 
 TEST_CASE("corpus: TileSet resolves the pixel-verified tileinfo.md rows to real sprites", "[corpus]") {
-    const fs::path root = dataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const fs::path root = corpusDataRoot();
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (below) always reads at that
+    // level, so a partial iso/ (present but no CWG2DATA/ subfolder) SKIPs
+    // cleanly here instead of sailing past the guard and failing messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
     TileSet tiles = TileSet::load(paths, tileInfo, /*night=*/false);
@@ -93,8 +93,12 @@ TEST_CASE("corpus: TileSet resolves the pixel-verified tileinfo.md rows to real 
 }
 
 TEST_CASE("corpus: every scenario full-loads with roster, placement, and tiles", "[corpus]") {
-    const fs::path root = dataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const fs::path root = corpusDataRoot();
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (below) always reads at that
+    // level, so a partial iso/ (present but no CWG2DATA/ subfolder) SKIPs
+    // cleanly here instead of sailing past the guard and failing messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const auto list = listScenarios(paths);
     REQUIRE(list.entries.size() == 213);
@@ -143,8 +147,12 @@ TEST_CASE("corpus: every scenario full-loads with roster, placement, and tiles",
 
 TEST_CASE("corpus: buildBattleState over every scenario -- no throw, counts, stat ranges (Stage 6 Task 5)",
          "[corpus]") {
-    const fs::path root = dataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const fs::path root = corpusDataRoot();
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (below) always reads at that
+    // level, so a partial iso/ (present but no CWG2DATA/ subfolder) SKIPs
+    // cleanly here instead of sailing past the guard and failing messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const auto list = listScenarios(paths);
     REQUIRE(list.entries.size() == 213);
@@ -218,8 +226,12 @@ TEST_CASE("corpus: buildBattleState over every scenario -- no throw, counts, sta
 
 TEST_CASE("corpus: BULL1's seeded formation vector matches the dyntrace-pinned facts "
          "(Stage 7 Task 2)", "[corpus]") {
-    const fs::path root = dataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const fs::path root = corpusDataRoot();
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (below) always reads at that
+    // level, so a partial iso/ (present but no CWG2DATA/ subfolder) SKIPs
+    // cleanly here instead of sailing past the guard and failing messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
     const BattleState st = buildBattleState(set);
@@ -253,8 +265,12 @@ TEST_CASE("corpus: BULL1's seeded formation vector matches the dyntrace-pinned f
 
 TEST_CASE("corpus: BULL1's supplyPool matches its own .SCF supply key exactly (10000/40000)",
          "[corpus]") {
-    const fs::path root = dataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const fs::path root = corpusDataRoot();
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (below) always reads at that
+    // level, so a partial iso/ (present but no CWG2DATA/ subfolder) SKIPs
+    // cleanly here instead of sailing past the guard and failing messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
     const BattleState st = buildBattleState(set);
@@ -487,8 +503,12 @@ TEST_CASE("corpus: BULL1 scripted battle is DETERMINISTIC -- same seed+script ->
     // other's expected value (spec A5). If any RNG draw, order, or table read
     // diverged run-to-run, snapshot(a) == snapshot(b) fails. This is what a
     // regression harness SHOULD pin: reproducibility, not a frozen magnitude.
-    const fs::path root = dataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const fs::path root = corpusDataRoot();
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (below) always reads at that
+    // level, so a partial iso/ (present but no CWG2DATA/ subfolder) SKIPs
+    // cleanly here instead of sailing past the guard and failing messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
     const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
@@ -516,8 +536,12 @@ TEST_CASE("corpus: BULL1 scripted battle satisfies combat INVARIANTS after every
     // assertions live inside runBull1Script and are [INV]/[RE]-tagged; a green
     // run here means real BULL1 combat obeyed every logical invariant, with no
     // magnitude asserted anywhere.
-    const fs::path root = dataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const fs::path root = corpusDataRoot();
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (below) always reads at that
+    // level, so a partial iso/ (present but no CWG2DATA/ subfolder) SKIPs
+    // cleanly here instead of sailing past the guard and failing messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
     const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
@@ -529,4 +553,199 @@ TEST_CASE("corpus: BULL1 scripted battle satisfies combat INVARIANTS after every
     BattleState st = buildBattleState(set);
     StdRng rng(12345);
     runBull1Script(st, unitTypes, weapons, tileInfo, terrFx, transFx, set.map, rng);
+}
+
+TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender eventually break it "
+          "via retreatCheck's own threshold (not the old stat9<2 escape hatch), stat9 never leaves "
+          "[1,99] across the whole run (Stage 8 Task 3/W1-A, issue #16, "
+          "combat_DrlRecomputeUnitMorale/combat_DrlRetreatCheck)",
+          "[corpus]") {
+    const fs::path root = corpusDataRoot();
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- this
+    // file's own GameDataPaths construction (below) always reads at that
+    // level, so a partial iso/ (present but no CWG2DATA/ subfolder) SKIPs
+    // cleanly here instead of sailing past the guard and failing messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
+    const SpreadTable weapons = loadSpreadTable(paths.spreadDir() / "WEAPON.TXT");
+    const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
+    const TerrFxTable terrFx = loadTerrFx(paths.spreadDir() / "TERRFX.TXT");
+    const TransFxTable transFx = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
+
+    BattleState st = buildBattleState(set);
+    UndoStack undo;
+
+    // The SAME marquee Radford (id 1013, real hex 6938) / Boone (real hex
+    // 7030) pair runBull1Script above already exercises and validates as a
+    // real, legal, adjacent-after-move attack (this file's own "6931
+    // ADJACENCY FINDING" citation) -- reused here as the real corpus
+    // attacker/defender for this grind, rather than a synthetic pair, so the
+    // map/terrain/weapon-table/leader-table reads are all genuine BULL1 data.
+    auto findByHex = [&](int hexId) {
+        for (size_t i = 0; i < st.units.size(); ++i)
+            if (st.units[i].hexId == hexId) return int(i);
+        return -1;
+    };
+    const int radford = findByHex(6938);
+    const int boone = findByHex(7030);
+    REQUIRE(radford >= 0);  // [INV] fixture precondition
+    REQUIRE(boone >= 0);    // [INV]
+
+    st.units[size_t(radford)].mp = 30;
+    const OrderResult moveResult =
+        executeMove(st, radford, 6931, unitTypes, set.map, tileInfo, terrFx, transFx, &undo);
+    REQUIRE(moveResult.ok);  // [INV] the known-legal marquee move (runBull1Script's own citation)
+    st.units[size_t(radford)].formation = 1;  // isolates the attack math, matching runBull1Script's own rationale
+
+    // RE-DERIVED (W1-A, calcAttackNumber's stat8->stat9 bug). The ORIGINAL
+    // fixture here overrode Boone to {stat7=3, stat8=88, stat10=stat11=0,
+    // leaderIdx=-1} specifically so the pre-fix `calcAttackNumber` (reading
+    // the static `stat8`) held attackNumber PERMANENTLY above retreatConstant
+    // -- making the `stat9<2` escape hatch the ONLY way this fixture could
+    // ever break the defender. Post-fix, `calcAttackNumber` reads `stat9`
+    // (this file's own combat_morale_test.cpp sibling has the full RE
+    // trail), so that override no longer isolates anything -- stat9 (via
+    // refreshUnitMorale) now drives BOTH the escape hatch AND the ordinary
+    // threshold, and the threshold's own floor (~72-85 depending on leader/
+    // stat cluster) is crossed LONG before stat9 could ever reach <2.
+    //
+    // Two real-stat extremes were checked empirically (this exact fixture,
+    // instrumented) before choosing this fixture's own reduced override,
+    // back when this port's only tracked leader-quality scalar was
+    // `LeaderState::health` (pre-Stage-8-W2-D):
+    //   - Boone's REAL leader (id 2090, "R. Boone", health 100) made
+    //     calcAttackNumber's own UNCLAMPED `leaderStat` term so large
+    //     ((stat9*4+100)*0.004) that attackNumber never dropped below
+    //     retreatConstant even with `men` floored at 1 (500-round sweep,
+    //     never broke) -- the health-based stand-in swamped the mechanism
+    //     entirely at its own default value.
+    //   - Boone's REAL org stats WITHOUT a leader (stat7=82/stat8=85/
+    //     stat10=83/stat11=79, leaderBlend clamped to 1) give a weighted-stat
+    //     average (~70) already BELOW retreatConstant (needs stat9>=85 for a
+    //     class-3 Specialist) on the very first round, before any attrition
+    //     -- no "stood fast, then broke" shape to observe at all.
+    // RE-DERIVED (Stage 8 W2-D): `leaderHealthStandIn` no longer reads
+    // `.health` at all -- `refreshUnitMorale`'s leaderBlend and
+    // `calcAttackNumber`'s leaderStat now read Boone's own REAL `.LDR`
+    // columns (id 2090's own row: `u6=68`, `u8=75` -- combat.h's own
+    // leaderHealthStandIn citation has the slot->column mapping), copied
+    // through automatically by `buildBattleState` from the real BULL1.LDR
+    // data already loaded for this fixture. No manual override needed
+    // anymore: `u8=75` is far below the old `health=100` that swamped
+    // calcAttackNumber's own term, and `u6=68` clamped straight through
+    // (already inside `[1,99]`) sits comfortably between the two
+    // previously-tested extremes (the old 50-override and the real 100)
+    // -- large enough, combined with maxing stat7/8/10/11 at 99 (the
+    // `.UDT` domain ceiling), to lift the weighted average above
+    // retreatConstant's own floor at the start, small enough that
+    // attritional decline still crosses that floor within the loop's own
+    // 500-round bound. This fixture's own real hex-7030 terrain still
+    // contributes 0 to refreshUnitMorale's own morale term
+    // (TerrFxRow::morale, corpus-verified), unlike the synthetic +3
+    // combat_morale_test.cpp sibling test.
+    // RE-DERIVED AGAIN (Stage 8 W2-E, stacked on the W2-D re-derivation
+    // above): Boone's own weapon (id 601, "Sharps 2 Trigger") carries a
+    // REAL WEAPON.TXT "Morale effect" value of `+1` (iso/CWG2DATA/SPREAD/
+    // WEAPON.TXT's own row for id 601, field 7) -- refreshUnitMorale's
+    // weaponTerm is no longer the 0 stub, so every refreshUnitMorale call
+    // from here on lands 1 point higher than the W2-D-only reading (the
+    // loop's own round-0 `lastStat9BeforeGate` print is the PRE-loop
+    // initial stat9, never yet touched by a refresh, so it reads the same
+    // 90 either way -- the +1 shift is visible starting at round 1's own
+    // print, the first value refreshUnitMorale has actually written). The
+    // crossing round itself does NOT move (still round 15, 0-indexed)
+    // since the weapon term is a per-round CONSTANT offset, not a
+    // rate-of-decline change.
+    BattleUnit& defender = st.units[size_t(boone)];
+    defender.stat7 = 99;
+    defender.stat8 = 99;
+    defender.stat10 = 99;
+    defender.stat11 = 99;
+    // RE-DERIVED (W1-A gap 3 fix round, spec-review correction): routCheck's
+    // own 4:1 ratio is gated BEHIND its two FUN_004677a0-based pre-checks,
+    // not a refinement layered after them -- a healthy stat7/8 (>= the
+    // leader-derived breakPoint) escapes routCheck ENTIRELY regardless of
+    // the ratio. Boone's own stat7/8=99 here always clears that breakpoint
+    // (no-leader breakPoint is 30; with Boone's real u8=75 leader-quality
+    // column it's round((200-75)*0.2-10)=15) -- so routCheck stands fast for
+    // Boone throughout this entire grind, REGARDLESS of Radford's own men
+    // count. Radford's real men (676) is restored (the earlier reduced-to-
+    // 200 override was specifically to defeat routCheck's OLD, incorrectly-
+    // permissive reading -- moot now that routCheck's own pre-checks protect
+    // Boone directly).
+
+    StdRng rng(777);
+    bool stoodFastAtLeastOnce = false;
+    bool attritionBrokeTheUnit = false;
+    int lastStat9BeforeGate = 100;
+    for (int i = 0; i < 500 && !attritionBrokeTheUnit; ++i) {
+        // Fully heal/reset the attacker each round (matches combat_morale_
+        // test.cpp's own direct-fixture sibling test's technique) so
+        // casualties keep landing -- isolates the defender's OWN morale grind
+        // from the attacker's own state; the attacker's real MP cost for this
+        // hex/terrain triple was already established as affordable by the
+        // marquee move+attack above, topped up here only to survive many
+        // repeated rounds.
+        st.units[size_t(radford)].men = st.units[size_t(radford)].origMen;
+        st.units[size_t(radford)].hexId = 6931;
+        st.units[size_t(radford)].mp = 30;
+        st.units[size_t(radford)].fired = false;
+        st.units[size_t(radford)].supply = 10;
+        REQUIRE(defender.men > 0);  // defensive: should not happen (attrition, not annihilation)
+        lastStat9BeforeGate = defender.stat9;
+
+        const AttackResult r = resolveAttack(st, radford, 7030, unitTypes, weapons, terrFx, transFx, tileInfo,
+                                             set.map, rng, nullptr);
+        REQUIRE(r.ok);
+        // [INV] the whole point of this sweep: stat9 is a CLAMPED [1,99]
+        // scalar at every single refresh, real corpus data included -- never
+        // observed outside that range across the entire grind.
+        CHECK(defender.stat9 >= 1);
+        CHECK(defender.stat9 <= 99);
+        if (r.defenderRetreated) {
+            attritionBrokeTheUnit = true;
+        } else {
+            // `defenderDestroyed` here (casualties alone zeroing Boone,
+            // bypassing retreatCheck entirely) would mean this fixture's
+            // sizing was wrong for the mechanism this test targets.
+            REQUIRE_FALSE(r.defenderDestroyed);
+            stoodFastAtLeastOnce = true;
+        }
+    }
+    CHECK(stoodFastAtLeastOnce);       // sudden-collapse shape: stood fast on earlier rounds
+    // RE-DERIVED (W1-A gap-3 fix round, spec-review correction): routCheck's
+    // own pre-checks (breakPoint = round((200-leaderRaw)*0.2-10) = 20 for
+    // this fixture's leader-health=50 override) are cleared PERMANENTLY by
+    // Boone's own stat7/8=99 (>= breakPoint, regardless of attrition -- those
+    // stats are never touched by casualties) -- so routCheck stands fast for
+    // Boone throughout this ENTIRE grind, and retreatCheck alone decides,
+    // exactly as this test's own title says. The mutation tooth is
+    // retreatCheck's own threshold compare (`attackNumber >= retreatConstant`)
+    // and, transitively, the stat8->stat9 fix that makes attackNumber track
+    // real attrition at all -- reverting either would leave attackNumber
+    // permanently satisfied (stat8 is never touched by casualties), and
+    // `attritionBrokeTheUnit` would stay false for all 500 rounds.
+    CHECK(attritionBrokeTheUnit);
+    // The trend was already well underway heading into the deciding attack,
+    // not a coincidence of the very first refresh already being below
+    // threshold.
+    CHECK(lastStat9BeforeGate < 90);
+    // RE-DERIVED (Stage 8 W2-D, real leader data instead of the old health
+    // override; RE-DERIVED AGAIN Stage 8 W2-E, real weapon "Morale effect"
+    // term stacked on top): the deciding round's own refresh crossed BELOW
+    // retreatConstant's own floor at round 15 (0-indexed; stat9=74 going in,
+    // per `lastStat9BeforeGate` above -- 73 under W2-D alone, +1 from
+    // Boone's own weapon's real Morale-effect column -- dropping to 64
+    // after that round's own refresh, likewise +1 over W2-D-alone's 63 --
+    // class-3 Specialist threshold ~72 for this fixture's stat cluster)
+    // while staying FAR above the OLD stat9<2 escape hatch floor -- the
+    // SAME real mechanism combat_morale_test.cpp's own synthetic sibling
+    // test demonstrates in a fully controlled fixture, now confirmed for a
+    // real BULL1 matchup with REAL leader data (Boone's own u6=68/u8=75,
+    // .LDR id 2090) AND real weapon data (id 601 "Sharps 2 Trigger",
+    // Morale effect=+1), not artificial overrides for either.
+    CHECK(defender.stat9 < 72);
+    CHECK(defender.stat9 > 2);
 }

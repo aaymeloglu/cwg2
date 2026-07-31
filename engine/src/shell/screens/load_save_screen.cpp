@@ -263,8 +263,15 @@ void LoadSaveShellScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
 
     // All text is guarded on the fonts (present in the real app, absent in some
     // headless tests). Title/labels and the list rows use the menu font (the
-    // rows via the skin, below); only the name field uses the denser small font.
-    const FontAtlas* listFont = ctx.smallFont ? ctx.smallFont.get() : ctx.menuFont.get();
+    // rows via the skin, below). The name field prefers the menu font too (GH
+    // #7 review round, following GH #24's fix): ctx.smallFont's carved 'c' is
+    // pixel-identical to its 'o' in the shipped FONTS.LBM asset itself
+    // (re/notes/fonts.md; OptionsScreen::chromeFont was the original fix
+    // site), and this field renders arbitrary PLAYER-TYPED save names -- a
+    // save named "Chancellorsville" would silently render its 'c' as a closed
+    // ring indistinguishable from 'o'. Same swap, same shared helper
+    // (screen.h's preferMenuFont) OptionsScreen already uses.
+    const FontAtlas* nameFieldFont = preferMenuFont(ctx);
 
     if (ctx.menuFont) {
         const FontAtlas& f = *ctx.menuFont;
@@ -274,16 +281,16 @@ void LoadSaveShellScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
                                     p.enabled ? cInk_ : cWoodDark_);
     }
 
-    if (listFont) {
+    if (nameFieldFont) {
         // Name field text + caret (the field is always focused).
         const Rect nin{kNameField.x + 3, kNameField.y + 3, kNameField.w - 6,
                        kNameField.h - 6};
         const std::string shown =
-            parchment::fitWidth(*listFont, nameField_.text(), nin.w);
-        listFont->drawText(fb, nin.x, nin.y, shown, cInk_);
-        int cx = nin.x + listFont->textWidth(shown.substr(
+            parchment::fitWidth(*nameFieldFont, nameField_.text(), nin.w);
+        nameFieldFont->drawText(fb, nin.x, nin.y, shown, cInk_);
+        int cx = nin.x + nameFieldFont->textWidth(shown.substr(
                              0, std::min<size_t>(nameField_.caret(), shown.size())));
-        vLine(fb, cx, nin.y, listFont->height(), cInk_);
+        vLine(fb, cx, nin.y, nameFieldFont->height(), cInk_);
     }
 
     // The save list: the wood-skinned ListBox draws its rows (menu font), the

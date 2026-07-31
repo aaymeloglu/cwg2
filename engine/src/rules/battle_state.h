@@ -193,6 +193,69 @@ struct BattleUnit {
     // history", combat.md's own citation). All-false at build time (a fresh
     // battle has no combat history yet).
     std::array<bool, 6> attackedFromDir{};
+
+    // Roster +0xac (unk_0x9c+0x10 in unitgfx.md/map_renderer.cpp's own
+    // notation -- unk_0x9c is Ghidra's name for the field starting at raw
+    // record offset +0x9c, so +0x10 more lands at the identical +0xac this
+    // struct's other fields are cited against; already cross-documented at
+    // combat.md:2262/ai.md:1061, just never linked to map_renderer.cpp's own
+    // formerly-"UNRESOLVED" facing-override comment before issue #13's Stage
+    // 8 Task 5 A1 pass). A per-unit STATE code: 0=active, 2=routed,
+    // 3=unresolved third writer (00497040, not opened this pass),
+    // 5=killed/destroyed (combat.cpp's own +0xac citation).
+    //
+    // WRITE, raw-disasm confirmed (all four do_the_combat wrappers --
+    // 0048aba0:252,298-303, 0048c510:256,303,615,663, 0048dee0:171,
+    // 0048e740:363,393 -- uniformly gate `if (outcome==2) {write +0xac=2}
+    // else {no write}`): this fires ONLY on a MoraleOutcome::kRout
+    // resolution, never on a plain kRetreat. The melee-family wrappers
+    // (0048aba0/0048c510) each carry the write TWICE -- once for the
+    // DEFENDER's own outcome (the defender-loop sites, 298-303/303,663) and
+    // once for the ATTACKER's own second rout check (252/256) -- both roles
+    // are exercised by this port's resolveMoraleOutcome (combat.cpp's
+    // defender-side call ~:1616 and the kRangedMutual attacker-side call
+    // ~:1771). CORRECTION (Stage 8 Task 5 fix round): the attacker-side
+    // sites 252/256/615 were omitted from the original enumeration; 615 is
+    // the actual write, a prior draft of this citation mis-cited the
+    // if-gate line 613 instead. 0048dee0/0048e740 have only the
+    // defender-loop write, no attacker-side duplicate. resolveRetreatOrDestroy's
+    // kRout branch (below) is the exact hook -- this CLOSES that branch's
+    // former "isn't fully walked this pass" citation. 3/5 are not written by
+    // this port (dead units are evicted, never rendered -- see
+    // resolveRetreatOrDestroy's own citation).
+    //
+    // RESET, raw-disasm confirmed: the ONLY writer of +0xac==0 anywhere in
+    // the corpus is input_ApplyRallyCommand (0044c850, tag 'Y'), reached
+    // exclusively via a PLAYER-INITIATED Rally UI action on a routed unit
+    // (input_HandleUnitActionClick 00417d20 -> combat_DrlAttemptRally
+    // 00463b40's success roll) -- NOT an automatic per-turn or per-move
+    // clear. state_ResetUnitsForNewTurn (004c0970) does NOT touch it (only
+    // the adjacent +0xa4..+0xa9 attackedFromDir log and the +0xa0 MP field).
+    // While +0xac==2, the original also hard-BLOCKS movement outright
+    // (state_ValidateMoveOrder 0045bd70:30) -- that block stays unported
+    // (GH issue #20's own move-block half); the PLAYER-driven Rally UI
+    // action/command pair (the 5-attempt `param_2==0` variant) also stays
+    // unported -- but GH #20 is PARTIALLY landed (Stage 8 W3): the
+    // AUTOMATIC single-roll variant (`combat_DrlAttemptRally`'s own
+    // `param_2!=0` branch, `rules::attemptRally`) now runs every half-start
+    // via `orders::sweepRoutedUnitsForRally` (orders.md §5d), which DOES
+    // reset outcomeCode to 0 on success -- a second, real writer of
+    // +0xac==0 alongside the still-unported manual 'Y' command, both
+    // reachable in this port now.
+    //
+    // PORT DEVIATION (labeled, not a guess about 'Y'): before the automatic
+    // rally sweep above landed, this port had no functional consequence
+    // tied to outcomeCode other than the render pose -- with no reset at
+    // all, a routed unit would render the fleeing pose while marching
+    // normally, a visual state the ORIGINAL could never produce (its own
+    // move-block prevents a routed unit from moving while posed). To keep
+    // the port's visuals a strict subset of what the original could show,
+    // `resolveAttack`'s caller-visible move path ALSO clears this to 0 on
+    // the routed unit's next COMPLETED move -- see movement.cpp's own
+    // citation at that write site (unchanged by the sweep above, a THIRD
+    // writer of +0xac==0 this port carries that the original does not, for
+    // the same visual-consistency reason).
+    int outcomeCode = 0;
 };
 
 // The unit's own UNITTYPE.TXT id (roster.h's UnitRecord::unitTypeId, udt.md
@@ -238,6 +301,16 @@ struct LeaderState {
     // Tier B same-side database scan (combat.cpp). A leader referenced by no
     // unit keeps the default 0 (Confederate) -- a rare orphan, flagged.
     int side = 0;
+    // Copied verbatim from LeaderRecord::u6/u7/u8 at buildBattleState time
+    // (roster.h's own citation -- the .LDR influence/organization/loyalty
+    // triad). Stage 8 W2-D: combat.h's own leaderHealthStandIn citation
+    // reads u6/u8 as the REAL replacement for the health stand-in (u7 has no
+    // port-side consumer yet). Kept on LeaderState rather than requiring
+    // every caller to thread the Roster/LeaderRecord back in -- the same
+    // reasoning `health`/`assigned`/`side` already follow.
+    int u6 = 0;
+    int u7 = 0;
+    int u8 = 0;
 };
 
 // Per-side (0=Confederate, 1=Union) cumulative battle-loss accumulators.

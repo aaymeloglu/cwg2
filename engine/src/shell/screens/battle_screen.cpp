@@ -12,6 +12,7 @@
 #include "gamedata/turn_schedule.h"
 #include "platform/framebuffer.h"
 #include "rules/battle_state.h"
+#include "shell/combat_log.h"
 #include "shell/music_player.h"
 #include "shell/prefs.h"
 #include "shell/screen_manager.h"
@@ -269,7 +270,25 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
         openEndgameReport(ctx, end, totalTurns);
         return;
     }
+    // Stage 8 W1-C: turn/half stamp for the half that just ENDED -- captured
+    // BEFORE endHalf's own flip (this function's own citation, just above,
+    // on why checkBattleEnd already reads state at this same point).
+    const int endingTurn = model_.state.turn;
+    const int endingHalf = model_.state.currentSide;
     const EndHalfResult result = TurnController::endHalf(model_.state, unitTypes_);
+    // Stage 8 W3 -- the routed-unit rally/settle sweep (orders.md §5d,
+    // combat_DrlSweepRoutedUnitsForRally 00497f60): runs for the NEW
+    // (incoming) `model_.state.currentSide` immediately after endHalf's own
+    // flip -- matching the original's own "immediately before FUN_004c02d0"
+    // ordering (endHalf's own arrival/reset pass, above, is order-
+    // independent of this sweep: neither reads mp/fired/movedThisHalf, the
+    // only fields endHalf's own tail touches).
+    sweepRoutedUnitsForRally(model_.state, model_.state.currentSide, unitTypes_, weapons_, model_.set.map, tileInfo_,
+                            terrFx_, transFx_, rng_, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+    if (combatLog_) {
+        combatLog_->logTurnTransition(endingTurn, endingHalf, result.turnAdvanced,
+                                      combatLogSideSummaryFor(model_, 0), combatLogSideSummaryFor(model_, 1));
+    }
     hud_.setCurrentSide(model_.state.currentSide);
     // Stage 7 Task 15 fix round wave 2: mirror the flip into the menu bar's
     // own End Turn item -- greyed for the incoming half iff it's now the
@@ -737,6 +756,22 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
         return;
     }
 
+    // Stage 8 W1-C: logged here -- the ONE choke point every resolved attack
+    // (a real click, devIssueAttack, AiTurnDriver's own devIssueAttack calls,
+    // and the resumed stack-choice-modal path below) funnels through, per
+    // this screen's own module-level citation on why the move funnel differs.
+    if (combatLog_) {
+        // Stage 8 W2-C: stat9 read HERE, after resolveAttack has already
+        // applied this attack's casualties/morale -- the POST-attack value
+        // (combat_log.h's own combatLogStat9For citation), not a pre-attack
+        // snapshot.
+        combatLog_->logAttack(model_.state.turn, model_.state.currentSide,
+                              combatLogUnitLabel(model_, result.attackerIdx),
+                              combatLogUnitLabel(model_, result.defenderIdx), result,
+                              combatLogStat9For(model_, result.attackerIdx),
+                              combatLogStat9For(model_, result.defenderIdx));
+    }
+
     // Stage 7 Task 9: combat SMK clips play HERE -- sound already fired in
     // finalizeAttack (battle_screen_input.cpp, BEFORE this call), and this
     // runs before any modal is queued below (av.md's own sound-then-clips-
@@ -758,6 +793,62 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     if (result.defenderRetreated || result.attackerOutcomeKind == CombatOutcomeKind::kRout ||
         result.attackerOutcomeKind == CombatOutcomeKind::kRetreat)
         modalQueue_.push_back("Sir, the defender's men have given up their ground.");
+
+    // Trapped-destroy notice (owner report: a surrounded unit forced to
+    // retreat/rout just vanished off the board with no message at all).
+    // RE pin: `combat_DrlResolveRetreatOrDestroy` (`00498be0`) is the SAME
+    // function/step that produces the retreat notice just above -- on the
+    // MUTUALLY EXCLUSIVE "no legal retreat hex" branch (`combat.cpp`'s
+    // `resolveRetreatOrDestroy`'s own `trapped` outcome) it ALWAYS shows a
+    // modal too (`FUN_00483e50(0x66, class, 0, "NOTICE"/DAT_005e10ac,
+    // <one of two strings>)`), never a silent removal. There is no separate
+    // live "surrender mechanic" here (the CR-family surrender rules,
+    // 0x1e-0x23, are confirmed dead, dispatched only from the dead
+    // `combat_DoTheCombat` family) -- this IS the trapped-destroy case,
+    // just narrated with one of two flavor strings picked by an adjacency
+    // check on the attacker/defender hex pair (`FUN_004748a0`, confirmed by
+    // direct decompile to be a plain 6-neighbor membership test) -- this
+    // RESOLVES combat.md's own previously-open "destroyed-vs-surrendered
+    // branch selector" item: an ADJACENT (melee) attack takes the
+    // `g_BattleSurrenderedBySide` branch, `string_2.txt` id 31 ("The
+    // brigade had no choice but to surrender."); a NON-adjacent (ranged)
+    // attack takes the `g_BattleDestroyedBySide` branch, `string_3.txt` id
+    // 33 ("That unit's men could not take any more. They have all
+    // deserted."). Both branches show the modal unconditionally in the
+    // original; this port fires it unconditionally too, matching the
+    // retreat-notice/leader-modal treatment above -- NOT gated on
+    // `aiControlsCurrentSide()` (genuine attack-RESULT modals stay visible
+    // even during the AI's own half, per this file's own "MODALS (FIX
+    // ROUND)" citation; only outright rejections are silenced for the AI).
+    //
+    // NARROWED (review round, spec-review catch): gated on
+    // `defenderTrappedDestroyed`/`attackerTrappedDestroyed`, NOT on the
+    // coarser `kSurrenderDestroy` outcome kind. That kind ALSO covers the
+    // port's OTHER destroy site -- casualties alone zeroing a unit's men,
+    // `applyCasualtySeverity`'s own `evictUnit` call, which goes through
+    // `combat_DrlApplyCasualtySeverity` (`00462a60`, read in full) --
+    // decrements strength and tallies casualties, no modal, no board
+    // removal of its own. `combat_DrlResolveRetreatOrDestroy` is reached
+    // ONLY when a real rout/retreat morale check trips (the wrappers' own
+    // `piVar10[4]!=0` gate); nothing in the RE trail shows the original
+    // announcing a unit that simply ran out of men mid-attack. Announce-
+    // where-proven: this notice fires only for the morale-driven trapped
+    // path; the casualties-alone case stays silent (matching the original,
+    // as far as this pass traced it) -- revisit if evidence of an
+    // announcement there ever turns up. `AttackResult::defenderOutcomeKind`'s
+    // own citation still holds for the VIDEO-CLIP queue (both destroy
+    // origins ARE presentation-equivalent there, per av.md) -- only this
+    // notice needed the finer split.
+    {
+        const bool adjacentAttack =
+            hexDistance(result.attackerHexIdAtStart, result.defenderHexIdAtStart) == 1;
+        const std::string kSurrenderText = "The brigade had no choice but to surrender.";
+        const std::string kDesertedText =
+            "That unit's men could not take any more. They have all deserted.";
+        const std::string& destroyText = adjacentAttack ? kSurrenderText : kDesertedText;
+        if (result.defenderTrappedDestroyed) modalQueue_.push_back(destroyText);
+        if (result.attackerTrappedDestroyed) modalQueue_.push_back(destroyText);
+    }
 
     // Pass-4 item 4: the leader mortal-wound + replacement modal. gameplay.md §2
     // pins it appearing DURING the battle-animation phase -- i.e. AFTER the
@@ -790,6 +881,63 @@ std::string BattleScreen::endgameSmkName(int side, const BattleGrade& grade) {
     return win ? "winu.smk" : "loseu.smk";
 }
 
+std::vector<std::string> BattleScreen::battleMusicList(bool night, int playerSide, MusicMode music) {
+    // Hardcoded from SPREAD/MUSIC.TXT's own rows -- the same
+    // corpus-data-is-hardcodable precedent phaseMusic() (screen_manager.cpp)
+    // already follows, not a runtime parse. Filenames verbatim (uppercase,
+    // matching the actual case of every file under iso/CWG2DATA/MUSIC/).
+    // Silence.wav entries are ordinary list entries (real WAV files -- the
+    // pause between tunes IS a track), passed through unchanged to
+    // MusicPlayer::playList.
+    //
+    // Stage 8 W1-D fix round: MusicMode::None means TOTAL SILENCE, night
+    // included -- audio_PlayMusicFile (004b0060:0x93) gates on
+    // `DAT_005f3e02=='\0'` and returns before streaming ANYTHING,
+    // unconditionally; both audio_PlayMusicId(0xe) (night) and the
+    // sentinel-0x13 remap (state_ChangePhase, 0043cce0:30-35) route through
+    // that SAME call, so "No Music" silences night turns too, not just the
+    // day scroll tunes. (The remap's own arithmetic incidentally sends
+    // None(0) and Random(3) both to id 18 internally -- `0x12 -
+    // (DAT_005f3e02==2)`, 004aff50:34 -- but that's moot once the file-level
+    // gate is closed; nothing downstream of it ever streams.) An empty list
+    // here is the port's own stand-in for that gate: enter()'s call site
+    // turns it into an explicit stop(), not a playList({}) no-op (which
+    // would leave whatever WAS already playing running).
+    if (music == MusicMode::None) return {};
+
+    if (night) return {"NIGHT.WAV"};  // MUSIC.TXT row 37, id 14: 1 tune
+
+    switch (music) {
+        case MusicMode::Alternate:
+            // MUSIC.TXT row 40, id 17 (Alternate Scroll Tunes): 10 tunes.
+            return {"JOHNYALT.WAV", "SILENCE.WAV", "BATCYALT.WAV", "SILENCE.WAV",
+                    "TRAMPALT.WAV", "SILENCE.WAV", "BONIEALT.WAV", "SILENCE.WAV",
+                    "DIXIEALT.WAV", "SILENCE.WAV"};
+        case MusicMode::Random:
+            // MUSIC.TXT row 41, id 18 (Random Scroll Tunes): 22 tunes.
+            return {"BATLCRY.WAV",  "SILENCE.WAV", "BONN.WAV",     "SILENCE.WAV",
+                    "TRAMP.WAV",    "SILENCE.WAV", "JOHNYALT.WAV", "SILENCE.WAV",
+                    "BATCYALT.WAV", "SILENCE.WAV", "BATLHYMN.WAV", "SILENCE.WAV",
+                    "JOHNY.WAV",    "SILENCE.WAV", "DIXIE.WAV",    "SILENCE.WAV",
+                    "TRAMPALT.WAV", "SILENCE.WAV", "BONIEALT.WAV", "SILENCE.WAV",
+                    "DIXIEALT.WAV", "SILENCE.WAV"};
+        case MusicMode::Historical:
+        case MusicMode::None:  // unreachable (handled above); keeps the switch exhaustive
+        default:
+            // MUSIC.TXT rows 38/39, ids 15/16 (Union/Rebel Scroll Tunes): 6
+            // tunes each. playerSide==1 is Union (scf.md's own 0/1 =
+            // Confederate/Union mapping, scenario_select_screen.cpp's own
+            // citation) -- the SAME side test enter()'s pre-existing
+            // (unrevisited) playerSide-keyed pick already used.
+            if (playerSide == 1) {
+                return {"BATLHYMN.WAV", "SILENCE.WAV", "BATLCRY.WAV",
+                        "SILENCE.WAV",  "JOHNY.WAV",   "SILENCE.WAV"};
+            }
+            return {"DIXIE.WAV", "SILENCE.WAV", "BONN.WAV",
+                    "SILENCE.WAV", "TRAMP.WAV",  "SILENCE.WAV"};
+    }
+}
+
 ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {
     // Two-column (Attacker | Defender) modal, grounded on the owner's oracle
     // captures (oracle 33: two columns, right-aligned values). This is the
@@ -800,10 +948,14 @@ ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {
     //    HYPOTHESIS -- small signed values, not the old saturated raw total).
     //  * Casualties -- men lost per side (attacker = return-fire casualties,
     //    defender = forward-round casualties). Unsigned counts.
-    //  * Morale/VPs -- AttackResult::moraleVpDelta, always 0 for now: per-unit
-    //    morale (CR 0x1c) is UNPORTED (combat.md backlog item 5), NOT a claim
-    //    real attacks have no morale/VP effect. Shown for both sides (the
-    //    single scalar can't split per-side until that gap closes).
+    //  * Morale/VPs -- AttackResult::attackerMoraleChange/defenderMoraleChange
+    //    (Stage 8 W1-B, supersedes the old "single scalar can't split
+    //    per-side" note -- that investigation found the real source,
+    //    combat_DrlAccumulateComboMoraleAndVp (00462190), IS per-side; see
+    //    combat.h's own comboMoraleAndVp citation for the full RE trail).
+    //    The modal reads these raw, matching the original's own
+    //    no-arithmetic direct read of g_AttackerGlobalMoraleChange/
+    //    g_DefenderGlobalMoraleChange.
     //  * Supply     -- attacker's flat per-attack ammo cost; the defender's own
     //    supply delta is not modeled (combat.md backlog: UpdateSupplyPools'
     //    param_6 internals unopened), shown 0.
@@ -844,15 +996,18 @@ ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {
     // combat.md backlog item ("Leader-modal band→string mapping") -- its exact
     // band cutoffs are inferred from string wording, not oracle-band-confirmed,
     // so it is NOT invented here; not what either owner bug reported.
-    auto signedStr = [](int v) { return (v > 0 ? "+" : "") + std::to_string(v); };
+    // signedField (shell/combat_log.h): the MODAL-facing formatter -- bare
+    // positives, signed negatives, matching the owner's oracle screenshot
+    // exactly (Wave 3 fix; this row used to render "+22"/"+24" via a local
+    // duplicate of combat_log.cpp's own formatter that always prefixed "+").
     ModalTable t;
     t.headers = {"Attacker", "Defender"};
     t.rows.push_back({"Firepower",
-                      {signedStr(result.attackerFirePowerDelta), signedStr(result.defenderFirePowerDelta)}});
+                      {signedField(result.attackerFirePowerDelta), signedField(result.defenderFirePowerDelta)}});
     t.rows.push_back({"Casualties",
                       {std::to_string(result.attackerCasualties), std::to_string(result.defenderCasualties)}});
-    t.rows.push_back({"Morale/VPs", {signedStr(result.moraleVpDelta), signedStr(result.moraleVpDelta)}});
-    t.rows.push_back({"Supply", {signedStr(-result.supplyCost), signedStr(0)}});
+    t.rows.push_back({"Morale/VPs", {signedField(result.attackerMoraleChange), signedField(result.defenderMoraleChange)}});
+    t.rows.push_back({"Supply", {signedField(-result.supplyCost), signedField(0)}});
     if (result.leadersReplaced > 0)
         t.footnotes.push_back({"Leaders Killed",
                                {std::to_string(result.attackerLeaderReplaced ? 1 : 0),
@@ -1033,6 +1188,10 @@ void BattleScreen::enter(AppContext& ctx) {
         // same way every OTHER ctx-derived dependency here is refreshed.
         soundFx_ = loadSoundFx(ctx.paths.spreadDir() / "SOUNDFX.TXT");
         input_.setSfx(ctx.sfx);
+        // Stage 8 W1-C: the --combat-log writer, late-bound the same way/
+        // place as ctx.sfx just above.
+        combatLog_ = ctx.combatLog;
+        input_.setCombatLog(ctx.combatLog);
         // Stage 7 Task 9: the combat-clip table (gamedata/videotable.h),
         // loaded the same way/place as soundFx_ just above.
         videoTable_ = loadVideoTable(ctx.paths.spreadDir() / "VIDEO.TXT");
@@ -1097,18 +1256,20 @@ void BattleScreen::enter(AppContext& ctx) {
         // phaseMusic reads the same file the same way -- a compile-time-read,
         // hardcoded table with a citation, not a runtime parse). The battle
         // screen has no single "screen" row of its own; it has per-side/
-        // per-night SCROLL TUNE rows the original cycles randomly (14 =
-        // night, overrides both sides; 15 = Union; 16 = Rebel) -- this port
-        // plays each row's FIRST listed tune deterministically (Night.wav /
-        // Batlhymm.wav / Dixie.wav), matching the same "pick one, ear-check
-        // later" simplification screen_manager.cpp already applies to the
-        // menu/select tracks. GamePhase::Battle has no case in phaseMusic
-        // (screen_manager.cpp) precisely because this choice needs
-        // side/night, not just the phase. Placed here (only reached once
-        // every risky load above has succeeded) rather than at the top of
-        // enter(): starting the track before the try block would leave
-        // battle music playing over a screen that failed to load and shows
-        // only a notice -- "never half-enters" applies to audio too.
+        // per-night SCROLL TUNE rows the original ROUND-ROBINS through (14 =
+        // night, overrides both sides; 15 = Union; 16 = Rebel; 17/18 =
+        // Alternate/Random per the Options "Music" pref -- battleMusicList's
+        // own citation). Stage 8 W1-D: plays the FULL list via playList(),
+        // superseding the previous first-tune-only simplification
+        // ("pick one, ear-check later") this file used to share with
+        // screen_manager.cpp's menu/select tracks -- those single-tune ids
+        // are unaffected and still use play(). GamePhase::Battle has no case
+        // in phaseMusic (screen_manager.cpp) precisely because this choice
+        // needs side/night/music-pref, not just the phase. Placed here (only
+        // reached once every risky load above has succeeded) rather than at
+        // the top of enter(): starting the track before the try block would
+        // leave battle music playing over a screen that failed to load and
+        // shows only a notice -- "never half-enters" applies to audio too.
         // Deliberately playerSide, NOT currentSide (the proxy-sweep judgment
         // call this file's other currentSide fixes all flag -- see
         // centerCameraOnFirstPlayerUnit's own citation): this runs ONCE, in
@@ -1117,12 +1278,21 @@ void BattleScreen::enter(AppContext& ctx) {
         // currentSide would tie the cue to whoever opens rather than to the
         // human's own army, silently playing the wrong side's music. The tune
         // keys on the HUMAN's chosen army, an enter()-time-only concept
-        // playerSide still owns.
+        // playerSide still owns. Unrevisited by this task.
         if (ctx.music) {
-            const char* track = model_.night          ? "NIGHT.WAV"
-                                : model_.playerSide == 1 ? "BATLHYMN.WAV"
-                                                         : "DIXIE.WAV";
-            if (ctx.music->playing() != track) ctx.music->play(track);
+            const MusicMode music = ctx.prefs ? ctx.prefs->music : MusicMode::Historical;
+            const std::vector<std::string> list = battleMusicList(model_.night, model_.playerSide, music);
+            // battleMusicList's own empty-list case (MusicMode::None) means
+            // TOTAL SILENCE, per audio_PlayMusicFile's (004b0060) own gate --
+            // an explicit stop(), not a playList({}) call: playList() treats
+            // an empty list as a defensive no-op (nothing to queue), which
+            // would leave whatever music was ALREADY playing (e.g. carried
+            // over from the briefing screen) running right into the battle.
+            if (list.empty()) {
+                ctx.music->stop();
+            } else if (ctx.music->playlist() != list) {
+                ctx.music->playList(list);
+            }
         }
 
         assetsLoaded_ = true;
@@ -1278,7 +1448,17 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
                     input_.playUnitVoice(unitIdx, SoundFxAction::kRest);
                 }
             } else if (confirmed && pending == PendingResupply::kBulk) {
-                endTurnBulkResupply(model_.state, model_.state.currentSide, model_.set.map, weapons_, tier);
+                // Stage 8 W3 fix round (quality review CRITICAL catch): this
+                // used to call endTurnBulkResupply directly, bypassing
+                // devApplyBulkResupply's own idle-unit auto-rest sweep
+                // (sweepIdleUnitsForAutoRest) -- only the AI path (which DOES
+                // go through devApplyBulkResupply, ai_turn_driver.cpp's own
+                // citation) got the sweep; a HUMAN end-turn never did.
+                // Routing through the same dev seam both collapses the
+                // duplicated endTurnBulkResupply call pair into one and
+                // closes that hole -- human and AI end-turns now share
+                // identical bulk-resupply + idle-rest-sweep behavior.
+                devApplyBulkResupply(tier);
                 finishEndTurn(ctx);
             }
             // Escape-cancelled: no order applied (rest) / no turn advance

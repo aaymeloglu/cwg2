@@ -31,6 +31,7 @@
 #include "rules/turn.h"
 #include "shell/confirm_modal.h"
 #include "shell/notice.h"
+#include "shell/prefs.h"  // MusicMode -- battleMusicList's own arm selector
 #include "shell/resupply_modal.h"
 #include "shell/screen.h"
 #include "shell/screens/battle_hud.h"
@@ -49,6 +50,11 @@ namespace cwg2 {
 // is declared here and DEFINED out-of-line in battle_screen.cpp, which does
 // include ai_turn_driver.h.
 class AiTurnDriver;
+// Stage 8 W1-C: same forward-declare-only rationale as AiTurnDriver above --
+// this screen only ever holds a borrowed CombatLog* (ctx.combatLog, screen.h),
+// never a value or a unique_ptr, so the full definition (shell/combat_log.h)
+// is only needed in battle_screen.cpp.
+class CombatLog;
 
 // GamePhase::Battle (Stage 5 Task 10): the scrollable, keyboard-navigable
 // battlefield. enter() builds the terrain/unit rendering stack (TileSet,
@@ -149,6 +155,43 @@ public:
     // rather than inventing a draw-specific asset family the corpus doesn't
     // have.
     static std::string endgameSmkName(int side, const BattleGrade& grade);
+    // Stage 8 W1-D [RE MUSIC.TXT + av.md]: the FULL tune list `enter()`
+    // queues for the battle-turn scroll-tune slot. `audio_PlayMusicId`
+    // (004aff50)'s own sentinel-0x13 remap picks among MUSIC.TXT's four
+    // scroll-tune ids by TWO independent axes this port had conflated into
+    // one until this task's own re-read of the decompile: the OUTER pick
+    // (which id-FAMILY) is `DAT_005f3e02`, the Options dialog's "Music"
+    // radio (No Music/Historical/Alternate/Random, ui.md's own citation) --
+    // already ported verbatim as `MusicMode` (prefs.h) -- NOT `g_GameType`;
+    // only WITHIN the Historical family does an inner pick (`g_GameType==3`
+    // ? `g_CurrentPlayer` : `g_CampaignSideFlag`) choose Union(15) vs
+    // Rebel(16) by whichever side is CURRENTLY at turn -- both of which
+    // just mean "the active side," so this port's existing, deliberate
+    // playerSide-keyed choice (enter()'s own "Deliberately playerSide, NOT
+    // currentSide" citation, unrevisited by this task) stands in for it
+    // unchanged. `MusicMode::Alternate`/`::Random` therefore need no
+    // vsAI/hotseat/game-type distinction at all -- they're reachable today
+    // via the Options screen alone, so no "unreachable in port" fallback
+    // was needed for Task W1-D's 17/18 arm.
+    //
+    // FIX ROUND: `MusicMode::None` returns an EMPTY list, meaning total
+    // silence -- night included. CORRECTED from this function's first pass,
+    // which folded None into the Historical arm on the (wrong) theory that
+    // the port had a pre-existing "always plays the historical side tune"
+    // behavior to preserve; there was no such behavior to preserve --
+    // `audio_PlayMusicFile` (004b0060) gates on `DAT_005f3e02=='\0'` and
+    // returns BEFORE STREAMING ANYTHING, unconditionally, for every call
+    // through this whole family (night's id-14 call included, since
+    // `state_ChangePhase`'s 0043cce0:30-35 night/day branch both funnel into
+    // the SAME `audio_PlayMusicId` -> `audio_PlayMusicFile` chain) -- "No
+    // Music" is total silence in the original, not "play the historical
+    // tune anyway." (The remap's own arithmetic incidentally sends None(0)
+    // and Random(3) both to id 18 internally, `0x12 - (DAT_005f3e02==2)`,
+    // 004aff50:34 -- irrelevant once the file-level gate is closed.) The
+    // pre-existing, still out-of-scope gap this task does NOT fix is a
+    // DIFFERENT surface: `phaseMusic()` (screen_manager.cpp) ignores `music`
+    // entirely for the menu/select-screen tracks, regardless of pref value.
+    static std::vector<std::string> battleMusicList(bool night, int playerSide, MusicMode music);
     // Stage 6 Task 10 Commit D: turns one resolved attack (issued via
     // input_.handleMapLeftClick's own attack-gesture branch) into the modal
     // sequence gameplay.md §2 pins: a rejection modal (out-of-range/illegal,
@@ -354,7 +397,23 @@ public:
     // happens), devFinishEndTurn below is the "silently" half (no modal
     // wrapper, no bulk-resupply PREVIEW dialog).
     BulkResupplyResult devApplyBulkResupply(SupplyTier tier) {
-        return endTurnBulkResupply(model_.state, model_.state.currentSide, model_.set.map, weapons_, tier);
+        const BulkResupplyResult result =
+            endTurnBulkResupply(model_.state, model_.state.currentSide, model_.set.map, weapons_, tier);
+        // Stage 8 W3 -- the idle-unit auto-rest sweep (orders.md §5d,
+        // ui_SweepIdleUnitsForAutoRest 004c00b0): runs alongside the bulk
+        // resupply pass above (both are the ENDING side's own pre-flip
+        // work, state_AdvanceTurnCampaign's own 004c0070 wrapper), at the
+        // SAME `tier` the bulk pass just used -- orders.md's own citation:
+        // "DAT_005154d4... the player's OWN choice in the... end-turn
+        // resupply modal" is this exact tier for a human side; AI sides
+        // reuse whatever `devApplyBulkResupply` was called with
+        // (AiTurnDriver's own SupplyTier::kFull default). difficulty/
+        // day-phase bonus stay at the same 0/0 default the dig-in call site
+        // already accepts (battle_screen_input.cpp's own "no GameDataPaths
+        // handle" TODO) -- a pre-existing gap, not new to this sweep.
+        sweepIdleUnitsForAutoRest(model_.state, model_.state.currentSide, unitTypes_, weapons_, model_.set.map,
+                                  tileInfo_, terrFx_, transFx_, tier, rng_, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+        return result;
     }
     // Clears the undo stack without touching anything else -- AiTurnDriver's
     // own "undo must not span the AI half" seam (Stage 6's existing
@@ -678,6 +737,16 @@ private:
     // tracks both sides internally) -- ONE instance serves the whole
     // battle, whichever side(s) end up AI-controlled.
     std::unique_ptr<AiTurnDriver> aiDriver_;
+
+    // Stage 8 W1-C: late-bound in enter() from ctx.combatLog (screen.h), the
+    // SAME "ctx isn't available at construction time" reason input_'s own
+    // sfx_/combatLog_ members are late-bound via setSfx/setCombatLog. nullptr
+    // unless main.cpp's --combat-log flag was given. presentAttackResult and
+    // finishEndTurn are this screen's own two log call sites (the move funnel
+    // lives on input_ instead, since BattleScreenInput::issueMoveOrder is
+    // where BOTH a real click and devIssueMove/AiTurnDriver actually resolve
+    // a move -- see that class's own combatLog_ citation).
+    CombatLog* combatLog_ = nullptr;
 
     // Task 11: the real HUD (dual unit panels, button strip + hints, minimap
     // window) -- see battle_hud.h for the geometry citations. Needs a live

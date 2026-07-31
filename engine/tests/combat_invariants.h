@@ -161,9 +161,9 @@ inline void assertModalWellFormed(const AttackResult& result) {
     CHECK(cas[1] >= 0);  // [INV]
 
     const std::vector<int> morale = rowInts("Morale/VPs");
-    REQUIRE(morale.size() == 2);              // [RE gameplay.md:79-85]
-    CHECK(morale[0] == result.moraleVpDelta);  // [INV] cell mirrors source
-    CHECK(morale[1] == result.moraleVpDelta);  // [INV]
+    REQUIRE(morale.size() == 2);                          // [RE gameplay.md:79-85]
+    CHECK(morale[0] == result.attackerMoraleChange);       // [INV] cell mirrors its own per-side AttackResult source
+    CHECK(morale[1] == result.defenderMoraleChange);       // [INV]
 
     const std::vector<int> supply = rowInts("Supply");
     REQUIRE(supply.size() == 2);            // [RE gameplay.md:79-85]
@@ -260,7 +260,43 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     CHECK(result.attackerCasualties >= 0);                 // [INV]
     CHECK(result.supplyCost == 1);                         // [RE combat.cpp:897-900] a resolved attack always spends 1
     CHECK(result.leadersReplaced <= result.leadersCasualty);  // [INV] a replacement can't outnumber the rolls that landed
-    CHECK(result.moraleVpDelta == 0);                      // [RE combat.h:380-396] KNOWN CURRENT GAP: no live VP write path found
+    // [RE combat.cpp -- comboMoraleAndVp] a steady attack (neither side
+    // routed, retreated, or was destroyed) contributes NOTHING to either
+    // side's OUTCOME-CLASS term -- both the `low` and `high` weight tables
+    // map kNone to 0.0, so that half holds regardless of either unit's
+    // strength. NOT a zero-sum pair in general (combat.h's own
+    // comboMoraleAndVp citation has the corrected cross-term derivation --
+    // an earlier pass here wrongly asserted `attackerMoraleChange ==
+    // -defenderMoraleChange` always, caught before merge by a fuller
+    // raw-disasm cross-check).
+    // EXCLUDES kMelee/kRearAttack (combat.h's own predictBreakOutcome
+    // citation, fix round 2): those two dispatches feed an
+    // AGGREGATE-ONLY escalate-only predictor result into the attacker's
+    // own comboMoraleAndVp input, which can be nonzero even when the
+    // persisted `attackerOutcomeKind` correctly stays kNone (the predictor
+    // never touches that field) -- so "both real outcomes kNone" no
+    // longer implies "both deltas zero" for those two dispatches
+    // specifically; it still does for kShortNoReturn/kRangedMutual, which
+    // the predictor never runs for (confirmed absent by grep over the
+    // whole decompiled corpus).
+    // ALSO REQUIRES zero real casualties on both sides (Stage 8 W2-A): the
+    // casualty-ratio half (combat.h's own comboMoraleAndVp citation, the
+    // corrected pin superseding W1-B's "confirmed dead" verdict) is additive
+    // to the outcome-class term and depends on `result.attackerCasualties`/
+    // `defenderCasualties`, NOT on the outcome kind -- a "steady" kNone/kNone
+    // attack that still inflicted real casualties this round (e.g. a
+    // kShortNoReturn hit that didn't push the defender into rout/retreat)
+    // now carries a genuinely nonzero ratio-half swing even though the
+    // outcome-class half alone stays 0. Zero casualties on both sides is
+    // exactly the condition under which the ratio half's own per-unit
+    // `thisAttackCas` terms are all 0 too.
+    if (result.attackerOutcomeKind == CombatOutcomeKind::kNone &&
+        result.defenderOutcomeKind == CombatOutcomeKind::kNone &&
+        result.dispatch != CombatDispatch::kMelee && result.dispatch != CombatDispatch::kRearAttack &&
+        result.attackerCasualties == 0 && result.defenderCasualties == 0) {
+        CHECK(result.attackerMoraleChange == 0);
+        CHECK(result.defenderMoraleChange == 0);
+    }
 
     // ---- A6 presentation fields (Stage 7 Task 9) ----
     // [INV] the echoed indices/hex snapshots match what the caller passed in

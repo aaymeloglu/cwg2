@@ -3136,3 +3136,237 @@ case of under-trying. The strength-badge gold plate (round-4 Item 2's own
 verdict: "NOT an ink bug... the badge's remaining wrongness is the
 pre-existing missing box-art gap") is unchanged for the same reason — it's
 part of the same card art family.
+
+## Stage 8 — unit detail panel field enumeration + port diff (issue #8, 2026-07-31)
+
+**Scope note**: a prior attempt at this investigation stalled chasing a
+global's writers. This pass used the string-table shortcut instead (find the
+panel's label strings by id, then find the function reading those cache
+slots), which cracked it in one sitting — see combat.md's Stage 8 W1-B
+section for the method's first outing (the attack-result modal).
+
+### The two panel views, and why they matter
+
+The unit panel has **two distinct display modes**, toggled per-panel by a
+byte flag (`DAT_005286c8` for the "Unit Data" half, `DAT_005286d4` for a
+separate "Leader Data" half — `ui_DrawStatBlockElement`, `0047a5c0`):
+
+- **value `!=2` (the default): `ui_DrawUnitStatBlock`** (`0049d120`) — a
+  compact icon/bar view.
+- **value `==2`: `ui_DrawUnitStatBlockExpanded`** (`0049c5e0`, renamed this
+  pass from a bare `FUN_` tag) — a dense all-text numeric data sheet. This
+  is reached by clicking the stat-block area (message-bar hint id 103,
+  "Toggle Unit Data" — `re/export-resources/string_7.txt`).
+
+**Both views were previously attributed to the same function** (the prior
+Stage 6 pass's `ui_DrawUnitStatBlock` annotation cited gameplay.md's
+`Org 99 Qual 81 Exp 64 / Hlth 99 #Men 43 -> 43 / Mor 91 MP18 SP 8 FP 0`
+screenshot pin as *that* function's output). It isn't: matching the
+screenshot's field-by-field layout against each function's own draw-call
+sequence shows the citation belongs to `ui_DrawUnitStatBlockExpanded`
+instead — `ui_DrawUnitStatBlock` draws no text for Org/Qual/Exp/Hlth/Mor/SP
+at all (see field table below). Corrected in `re/annotations/functions.d/ui.tsv`
+this pass (both rows' evidence updated, no fabrication — the mix-up is
+disclosed, not silently fixed).
+
+### Field table
+
+**Compact view (`ui_DrawUnitStatBlock`, `0049d120` — the default, always
+shown unless the player has toggled "Unit Data")**, drawn inside the
+stat-block sub-rect `{77,3,145,60}` (left panel) / `{90,3,145,60}` (right
+panel) — `battlefield.md`'s own Task 11 geometry pin, unchanged:
+
+| field | value source | format | position (rel. sub-rect origin) |
+|---|---|---|---|
+| MP (movement) | `unit.movePoints` (roster `+0xa0`) | plain decimal text (`FUN_004d6520`) | `x+0,y+7` |
+| FP (fire estimate) | `combat_FireEstimateForOwnUnit`/`ForEnemyUnit` | plain decimal text | `x+10,y+0x2f` |
+| #Men (strength badge) | `combat_DrlEffectiveStrength` | plain decimal text, boxed | `x+0x73,y+0x30` |
+| 4 figurine icons | unit-type + `stat7`/`stat8`/`stat9`-ish tier buckets (`FUN_0049da50`/`daf0`/`dc70`/`dbb0`, unnamed, tentative) | pictogram sprite, NOT digits | `x+0x20/0x3c/0x58/0x73,y+4` |
+| **Morale bar** | `stat9` (roster `+0x7c`) | **color-coded VERTICAL BAR**, `ui_DrawVerticalBarMeter` stamps ⌈stat9/2⌉ 1px rows — height ∝ value; color via `ui_MoraleBarColorSelect` is NOT value-based (unit/mount-state gated instead — see "The morale answer" section below, fix round finding) | `x+0x73,y+0x37`-ish (`ui_DrawStatBarTriad`, `0049c3f0`) |
+| Organization bar | `stat7` (roster `+0x74`) | color-coded vertical bar (3-tier color, `ui_StatBarColorTier`, REAL cutoffs `<40`/`40-59`/`>=60`, confirmed) | `x+0x35,y+0x37`-ish |
+| Health bar | `stat8` (roster `+0x78`) | color-coded vertical bar (same 3-tier helper) | `x+0x51,y+0x37`-ish |
+| Supply pips | `unit.supply` (roster `+0x9c`) | pip-icon meter: `supply/5` full-group pips + `supply%5` remainder pips (`ui_DrawSupplyPips`, `0049dd30`) | `x+7..,y+0x1a` |
+| Strength fill bar | `strength/origMen` and `effectiveStrength/origMen`, both ×84 | 2-layer horizontal progress bar (`ui_DrawStrengthFillBar`, `0049c310`) | `x+0x88,y+0x2e` |
+| Leader name | `roster.leaders[leaderIdx].name` | gold text (`FUN_0049aa30`) | panel-relative, Task 11's own pin |
+| Org name | `roster.orgs[orgIndex].name` | gold text (`FUN_0049aa30`) | panel-relative, Task 11's own pin |
+| Portrait | leader portrait art | blit | Task 11's own pin |
+| Terrain thumbnail | unit's own hex | blit | Task 11's own pin |
+| Leader mini-panel (Infl/Org/Loyl/Hlth) | leader stats | **NOT traced** (bounded, prior + this pass) | portrait sub-element, unconfirmed |
+
+**Expanded view (`ui_DrawUnitStatBlockExpanded`, `0049c5e0` — "Toggle Unit
+Data")**, same sub-rect, ALL plain decimal text (`FUN_004d6520`/`FUN_004d5bc0`,
+the SAME text-sprite machinery MP/FP/#Men already use in the compact view —
+no bars, no pips, no pictograms in this view):
+
+| row (y) | field 1 | field 2 | field 3 | field 4 |
+|---|---|---|---|---|
+| `+0x1b` (27) | **Org** = `stat7` (roster `+0x74`), label+value at `x+6`/`x+0x1e` | **Qual** label `x+0x2e`/value `x+0x49` | **Exp** label `x+0x61`/value `x+0x77` | — |
+| `+0x25` (37) | **Hlth** = `stat8` (roster `+0x78`), label+value at `x+6`/`x+0x1e` | **#Men**: label `x+0x2e`, TWO values `x+0x4f` (current) and `x+0x73` (`combat_DrlEffectiveStrength`) | — | — |
+| `+0x2f` (47) | **Mor** = `stat9` (roster `+0x7c`), label+value at `x+6`/`x+0x1e` | **MP** label `x+0x2e`/value `x+0x3f` | **SP** label `x+0x51`/value `x+0x5f` | **FP** (fire estimate) label `x+0x71`/value `x+0x7f` |
+
+This is exactly the layout `orders.md` §6/`gameplay.md` §6 already had pinned
+from a real oracle screenshot (`Org 99 Qual 81 Exp 64 / Hlth 99 #Men 43 -> 43
+/ Mor 91 MP18 SP 8 FP 0`) — this pass supplies the missing draw-chain
+citation (it's `0049c5e0`, not `0049d120`) and the per-field roster offsets.
+Every value draw in this function is a `_sprintf(&scratch, "%d")` whose
+3rd (value) argument Ghidra drops from the printed call (this stage's known
+by-address-arg hazard) — Org/Hlth/Mor's arguments are recovered by position
+(the same `unk_0x4+0x70/+0x74/+0x78` reads `ui_DrawStatBarTriad` performs
+immediately before each pair, in the compact view's own morale/org/health
+bars); Qual/Exp/#Men's-2nd-value were not traced past the drop this pass
+(bounded — `stat10`/`stat11` in some order for Qual/Exp, by elimination).
+Labels are real STRINGTABLE strings: `re/export-resources/string_27.txt`
+id 425 "Org", id 427 "Hlth", id 428 "Mor", id 429 "Qual", id 430 "Exp", id
+431 "#Men"; `string_28.txt` id 432 "MP", id 433 "SP", id 434 "FP" —
+`g_ResourceStringCache` slots 416/418/419/420/421/422/423/424/425
+respectively. **Caution for future string-cache lookups past id ~405**: the
+simple `slot = id − 1` rule this stage's fast route otherwise relies on
+(confirmed for ids 1–~405 by reading `FUN_0041a570`'s literal call list)
+stops holding once the loader's own id list starts skipping/reordering
+ids — slot is really "the Nth `FUN_0041cb10` call in literal source order",
+which only equals `id−1` while the id list has no gaps. Recompute by
+counting calls for any id beyond that range, as done here.
+
+### The morale answer
+
+**The original displays morale TWICE, in two different formats, depending
+on which panel view is active:**
+
+1. **Default/compact view: a color-coded vertical BAR**, not a number.
+   `ui_DrawStatBarTriad` (`0049c3f0`) reads `stat9` directly and feeds it to
+   `ui_DrawVerticalBarMeter` (`00479fd0`), which stamps ⌈stat9/2⌉ single-pixel
+   rows of one palette-index sprite, i.e. a solid bar roughly `stat9/2`
+   pixels tall, colored via `ui_MoraleBarColorSelect` (`0047a030`). **Fix
+   round (issue #8 review, 2026-07-31): opened.** `ui_MoraleBarColorSelect`
+   does NOT read `stat9`/morale at all — it branches on the unit's own
+   `UNITTYPE.TXT` class + formation state via `FUN_00464d50`/`FUN_00464ca0`,
+   both of which call `FUN_00464e00`/`FUN_004650b0` (float10 formulas built
+   from `combat_DrlBuildLeaderInfluenceBlock` plus the unported
+   `_g_FormulaAttackNumberFriendlyScale`/`FinalScale` constants) — a
+   mount/weapon-readiness predicate keyed off unit/mount state.
+   **PARTIAL wall, precisely (review-round correction — an earlier draft
+   said "genuinely walled", which overstated it, the same failure mode as
+   the tier-cutoff claim this review round also corrected):**
+   `ui_MoraleBarColorSelect` ALWAYS calls `FUN_00464d50`, which needs only
+   the leader-influence block's `+0x70` slot — **already ported** (see
+   combat.h's own `leaderHealthStandIn` citation). It then branches on
+   `UNITTYPE.TXT` col12 (`+0x58`): the `== 0` branch reuses that same
+   already-ported path, so it IS reproducible today; only the ELSE branch
+   (`FUN_00464ca0` → `FUN_004650b0`) needs the block's `+0x6c` slot, which
+   is genuinely unported. The port keeps ONE fixed colour as a deliberate
+   call: a branch-inconsistent partial reproduction (real colours for some
+   unit types, invented for others) is worse than one honest fixed colour,
+   and doing it properly first needs two currently-unnamed UNITTYPE columns
+   characterised rather than blind index reads. So: **the ORIGINAL's morale bar is value-proportional
+   in HEIGHT but its COLOR encodes unit/mount state, not stat9** — the port
+   (`engine/src/shell/screens/battle_hud.cpp`) accordingly uses a single
+   fixed color for the morale bar's fill (height stays value-proportional,
+   which IS faithful) rather than a value-based traffic light, which would
+   have been invented. Org/Health's own tier colors (`ui_StatBarColorTier`,
+   `0047a0c0`) are a SEPARATE, unrelated function with real, CODE-EXACT
+   cutoffs — see the field table above and its own citation
+   (`re/annotations/functions.d/ui.tsv:277`, confidence=confirmed): `<0x28`
+   (40) low, `0x28-0x3b` (40–59) mid, `>=0x3c` (60) high. An earlier pass's
+   "cutoffs unchased" framing on the port side was wrong — `ui_StatBarColorTier`
+   had already been opened and confirmed in the same annotations pass that
+   wrote that wording; corrected this fix round.
+2. **"Toggle Unit Data" expanded view: a plain raw NUMBER**, `"Mor" + stat9`
+   (0–99), drawn with the exact same decimal-text machinery as MP/SP/FP/#Men
+   — see the expanded-view table above. This is the format the oracle
+   screenshot pin (`orders.md`/`gameplay.md`) actually shows.
+
+**So: no band/word conversion exists anywhere — morale is always the raw
+`stat9` value (1–99, clamped), either as a bar's height or as literal
+digits.** Both views read/write the exact same field: `stat9` is the SAME
+absolute roster `+0x7c` slot `combat_DrlRecomputeUnitMorale` (Stage 8 Task 2
+pin, `combat.tsv`) writes on every CR 0x1c/0x1d dispatch, and which the
+port's own `rules::refreshUnitMorale` (`combat.cpp:1240-1298`) already
+writes to `BattleUnit::stat9` this stage's attrition work. **The port
+already has the live data the panel needs — it's a pure presentation gap,
+not a data gap.**
+
+**Correction to `docs/formats/udt.md`'s standing hypothesis.** That file's
+"Hypothesis: cols 7-11 are the org/health/quality/exp/morale stat cluster"
+section guesses the column ORDER as *experience, quality, health,
+organization, morale* (cols 7→11) — derived from the OLD `Combat.c`
+on-board-struct read order, which Stage 6's own Dyntrace section separately
+found to be dead code on the real (DRL) combat path. This pass's direct
+trace of `ui_DrawStatBarTriad`/`ui_DrawUnitStatBlockExpanded` — LIVE code,
+reading the SAME field `combat_DrlRecomputeUnitMorale`'s CR-dispatched
+write targets — gives a DIFFERENT, code-confirmed assignment for three of
+the five: **`stat7` = Organization, `stat8` = Health, `stat9` = Morale**
+(matching each field's own on-panel LABEL, not just its position). Qual and
+Exp are `stat10`/`stat11` in an unresolved order (two candidates, two
+slots, not corpus-distinguishable without a further disassembly pass —
+bounded, flagged for whoever next touches `udt.md`). Recommend `udt.md`'s
+hypothesis section get a follow-up correction pass; not done here (out of
+this notes-only pass's remit — a `docs/formats/` edit wasn't requested and
+risks scope creep past the panel question).
+
+### Port diff — `engine/src/shell/screens/battle_hud.cpp`'s `drawUnitPanel` (~:674)
+
+| field | original has it? | port has it? |
+|---|---|---|
+| Leader name | yes (both views' shared header) | **yes** (`nameFont->drawTextPreserve`, `:711`) |
+| Org name | yes | **yes** (`:715`) |
+| MP (movement) | yes, both views | **yes** (`:728`) |
+| FP (fire estimate) | yes, both views | **yes** (`:753`) |
+| #Men (strength) | yes, both views | **yes** (`displayedStrength()`, `:764`) |
+| Leader portrait | yes | **yes** (blit, `:782`) |
+| Terrain thumbnail | yes | **yes** (blit, `:813`) |
+| 4 figurine/tier icons | yes (compact view) | **no** — frame-only placeholder (pre-existing, documented deferral) |
+| **Morale** (bar in compact view, number in expanded view) | **yes, in both views** | **no — absent entirely.** No bar, no number, no toggle |
+| Organization stat | yes (bar + expanded number) | **no** |
+| Health stat | yes (bar + expanded number) | **no** |
+| Quality stat | yes (expanded view only, per this pass's trace) | **no** |
+| Experience stat | yes (expanded view only) | **no** |
+| Supply (SP) | yes (pip meter, compact; number, expanded) | **no** |
+| Strength fill bar | yes (compact) | **no** (the boxed `#Men` number substitutes for this today) |
+| "Toggle Unit Data" interaction | yes (a click zone over the stat block) | **no** — no second view exists to toggle to |
+| Leader mini-panel (Infl/Org/Loyl/Hlth) | yes (separate sub-element, not traced this pass) | **no** |
+
+This confirms GH issue #8 exactly: the port's stat block is MP/FP/#Men only
+— every other stat-block field the original shows (Morale foremost, but also
+Organization/Health/Quality/Experience/Supply) is missing, in either format.
+
+### PORT-RULE — what to add
+
+**Minimum fix for issue #8 (morale specifically)**: add a `"Mor"` label +
+`bu.stat9` decimal readout to `drawUnitPanel`, in the SAME visual language
+already used for MP/FP/#Men (`font->drawTextPreserve`, black digit ink,
+`kSmallFontSpec`) — this is a one-line, zero-new-data change; `stat9` is
+already live on `BattleUnit` (`rules::refreshUnitMorale` keeps it current
+every attack, this stage's own attrition work). Suggested placement: a new
+row below the existing MP/FP column, inside `statRect` — the port's rects
+are already a port-specific layout (not byte-exact throughout, per this
+file's own Task 11 "HUD LAYER" note), so exact pixel placement is a judgment
+call, not a citation.
+
+**Fuller fix (matches the original's "Toggle Unit Data" expanded view)**:
+add all nine fields — Org(`stat7`)/Qual(`stat10` or `stat11`)/Exp(the
+other one)/Hlth(`stat8`)/#Men(current + effective, already computed)/
+Mor(`stat9`)/MP/SP(`bu.supply`)/FP — as plain decimal text in the 3-row
+grid the expanded-view table above lays out. All data already exists on
+`BattleUnit`/`UnitRecord` except Qual/Exp's exact stat10-vs-stat11
+assignment (open, harmless either way for a first cut — both are unlabeled
+numbers today regardless of which is which).
+
+**Honest opens, not invented**:
+- Whether to replicate the original's TWO-VIEW toggle (compact bars vs.
+  expanded numbers) or just ship one merged view showing everything as
+  numbers (simpler, arguably more readable, loses the original's "quick
+  glance" bar/pip aesthetic) is a design call for the build task, not
+  settled here.
+- The compact view's color-coded bar rendering (`ui_DrawVerticalBarMeter`)
+  and the strength fill bar (`ui_DrawStrengthFillBar`) are real, cited,
+  low-priority nice-to-haves — not required to close issue #8, which is
+  specifically about morale being unreadable/absent.
+- Qual/Exp's stat10-vs-stat11 identity: unresolved, would need a further
+  disassembly pass past `ui_DrawUnitStatBlockExpanded`'s dropped sprintf
+  args (bounded out this pass).
+- Leader mini-panel (Infl/Org/Loyl/Hlth): still completely untraced (two
+  passes now); out of scope for the morale-focused ask, flagged again for
+  whoever picks up the leader-data half of the panel.
+
+No STOPs this pass — the string-table route resolved the whole
+investigation in one sitting, per the brief's own time-box steer.

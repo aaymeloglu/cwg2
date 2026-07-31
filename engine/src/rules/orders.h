@@ -63,9 +63,23 @@ namespace cwg2 {
 // §4's own citation: the toggle clears the SAME undo-bit the move order
 // does) -- pushes an UndoEntry when `undo` is non-null, exactly like
 // executeMove. Does NOT clear the undo stack (only dig-in/rest do that).
+// `rng`/`difficulty`/`timeOfDayBonus` (Stage 8 W3, all trailing-defaulted so
+// every pre-existing call site keeps compiling unchanged): when `rng` is
+// non-null, applies the formation-change fatigue decrement
+// (`combat::applyTerrainStatDamage`, `TerrainDamageClass::kFormFatigue` --
+// TERRFX O-Form/H-Form, UNSCALED, `state_ApplyFormationChange`'s own
+// severityClass 2, re/notes/combat.md's Stage 8 W3 section) to the unit
+// AFTER the formation flip/MP charge succeed, before the undo snapshot is
+// pushed (the snapshot itself was already taken from the PRE-fatigue `unit`,
+// so an undo restores stat7/8 along with formation/mp/dugIn, no extra
+// bookkeeping needed). `rng == nullptr` (every pre-existing call site) skips
+// the fatigue entirely -- a real, disclosed no-fatigue reading for callers
+// that haven't been updated to supply one yet, not a silent behavior change
+// for them.
 OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTable& unitTypes,
                                  const ScenarioMap& map, const TileInfoTable& tileInfo,
-                                 const TerrFxTable& terrFx, const TransFxTable& transFx, UndoStack* undo);
+                                 const TerrFxTable& terrFx, const TransFxTable& transFx, UndoStack* undo,
+                                 Rng* rng = nullptr, int difficulty = 0, int timeOfDayBonus = 0);
 
 // Pure cost half of applyFormationToggle (Wave 6 Task C, attack-eligibility
 // centralization): the SAME "Form" terrainEffectSum resolution
@@ -116,10 +130,14 @@ bool unitCanChangeFormation(const BattleUnit& unit, const SpreadTable& unitTypes
 // but unaffordable -- the caller must then refuse the attack. `undo` is
 // intentionally omitted: an attack is non-undoable (gameplay.md §5, resolveAttack
 // clears the stack), so the auto-change never stacks its own undo entry.
+// `rng`/`difficulty`/`timeOfDayBonus` (Stage 8 W3): forwarded to
+// applyFormationToggle's own new trailing params, unchanged defaults for
+// every pre-existing call site (see that function's own citation).
 OrderResult prepareAttackFormation(BattleState& state, int attackerIdx, const SpreadTable& unitTypes,
                                    const SpreadTable& weapons, const ScenarioMap& map,
                                    const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                   const TransFxTable& transFx);
+                                   const TransFxTable& transFx, Rng* rng = nullptr, int difficulty = 0,
+                                   int timeOfDayBonus = 0);
 
 // Pure half of prepareAttackFormation (Wave 6 Task C): the SAME exemption
 // ladder (Range>1 / cavalry / already-formation-1-or-can't-reform) and the
@@ -220,13 +238,22 @@ std::array<SupplyTierOption, 5> resupplyLadder(const BattleState& state, const B
 struct RestDigInStatParams {
     // Per-point success probability P, difficulty-driven (FUN_00466b80's own
     // INLINE immediates, orders.md §9): difficulty 0 (default) -> P=65,
-    // 1 -> P=50. Difficulty 2 takes a leader-quality FPU branch (.rdata
-    // constants) this pass did NOT ground -- DEFERRED, falls back to P=65.
+    // 1 -> P=50. Difficulty 2 -- RESOLVED (Stage 8 W3, combat.h's own
+    // statDamageSuccessProbability) -- takes the real leader-u7/stat10/
+    // stat11 formula, superseding the prior "DEFERRED, falls back to P=65"
+    // reading; neither shell call site currently threads the real Prefs
+    // difficulty value in (both still construct this struct with the
+    // default 0 -- a pre-existing gap, unchanged by this task).
     int difficulty = 0;
-    // Added to N when N>0 (FUN_00466610): +0 day / +4 night / +2 twilight.
-    // The port's turn-schedule night flag (TurnController::isNight) is binary,
-    // so callers pass 4 at night, 0 by day; twilight (+2) stays a TODO. The
-    // rest order's shell call site wires the real flag; the dig-in call site
+    // Added to N when N>0 (FUN_00466610, now cross-referenced as
+    // `combat_DrlTurnScheduleDamageBoost` -- combat.md's Stage 8 W3 section:
+    // the SAME table this bonus, the per-attack decrement's own boost, AND
+    // the Night/Dawn/Dusk turn-cue audio all read): +0 day / +4 night / +2
+    // twilight. The port's turn-schedule night flag (TurnController::isNight)
+    // is binary, so callers pass 4 at night, 0 by day; twilight (+2) stays a
+    // TODO (a real `turnScheduleDamageBoost`-style lookup exists now, but no
+    // call site has been switched over from the binary flag yet). The rest
+    // order's shell call site wires the real flag; the dig-in call site
     // (BattleScreenInput, no GameDataPaths handle) defaults to 0 -- TODO.
     int timeOfDayBonus = 0;
 };
@@ -321,5 +348,75 @@ BulkResupplyResult endTurnBulkResupply(BattleState& state, int side, const Scena
 // aggregate (no single unit) and left at 0.
 std::array<SupplyTierOption, 5> aggregateResupplyLadder(const BattleState& state, int side,
                                                          const ScenarioMap& map, const SpreadTable& weapons);
+
+// ---- Half-boundary sweeps (Stage 8 W3, orders.md §5d) ----
+
+// `ui_SweepIdleUnitsForAutoRest` (`004c00b0`): the idle-unit auto-rest sweep,
+// called by `state_AdvanceTurnCampaign` BEFORE the phase flip, for the
+// ENDING side. NOT a separate bulk formula -- the game auto-issues each
+// qualifying idle unit's own manual Rest-and-Resupply command
+// (`applyRest`'s existing binomial stat-buff + supply-pool chain, reused
+// here UNCHANGED), so the only new logic is the qualification predicate,
+// an AND of ALL of (orders.md §5d, raw-disasm-verified conjunct order,
+// spec-review fix round -- an earlier draft wrongly rendered the last two
+// as OR):
+//   - `side` matches the ending side (the caller's own `side` param).
+//   - `outcomeCode == 0` (active -- not routed/killed/destroyed).
+//   - `mp == UNITTYPE[unitTypeIdx].MP` (the unit's own full move allotment,
+//     the SAME "MP" column `turn.cpp`'s own `resetUnitsForNewTurn` reads --
+//     untouched this half, i.e. it neither moved, attacked, rested, nor dug
+//     in: each of those order appliers zeroes `mp` at its own tail).
+//   - `arrivalTurn == 0` (already on-board, not a pending reinforcement).
+// The original ANDs this last conjunct with `(g_NetPlayerCount<2 ||
+// g_AiAutoPlay==0)` -- a networked-game-only gate this port never models
+// (no network play exists here), so that disjunct is always true in every
+// game this port can represent and is correctly omitted rather than
+// silently dropped (it would never evaluate false anyway).
+// `tier` is the ladder amount to apply (orders.md §5d: `DAT_005154d4`, the
+// player's own choice in the end-turn bulk-resupply modal for a human side;
+// the caller's own citation covers the AI-autoplay default). `difficulty`/
+// `timeOfDayBonus` thread straight to the reused `applyRest`/
+// `applyRestDigInStatBuff` stat-buff chain.
+struct IdleAutoRestResult {
+    int unitsRested = 0;
+};
+IdleAutoRestResult sweepIdleUnitsForAutoRest(BattleState& state, int side, const SpreadTable& unitTypes,
+                                            const SpreadTable& weapons, const ScenarioMap& map,
+                                            const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                            const TransFxTable& transFx, SupplyTier tier, Rng& rng, int difficulty,
+                                            int timeOfDayBonus);
+
+// `combat_DrlSweepRoutedUnitsForRally` (`00497f60`): the routed-unit rally/
+// settle sweep, called by `state_AdvanceTurnCampaign` AFTER the phase flip,
+// for the NEW (incoming) side, immediately before that side's own
+// arrival/reset pass. Walks every unit of `side` with `outcomeCode == 2`
+// (routed) and, for each: applies the terrain settle bonus
+// (`combat_DrlApplyRestSettlingHealthRecover`/`OrgRecover`, 00466e40/
+// 00466ff0 -- the SAME O-Rest/H-Rest TERRFX columns/shared roller `applyRest`
+// uses, mode kAdd, but a DIFFERENT, smaller mechanism scoped to routed units
+// only, no supply-pool/legality-gate/mp-zero side effects), THEN attempts
+// ONE rally roll via `rules::attemptRally` (combat.h) -- success clears
+// `outcomeCode` to 0 (GH issue #20's own manual-Rally-mechanism reset,
+// auto-fired here instead of player-clicked); failure forces
+// `resolveRetreatOrDestroy(..., MoraleOutcome::kRout, ...)` (this sweep's
+// own real target, `combat_DrlExecuteRetreatOrSurrender`, is a still-
+// unported sibling of the already-ported `combat_DrlResolveRetreatOrDestroy`
+// -- reusing the existing port function is the disclosed, bounded
+// approximation the team's own steer called for, not a fabrication).
+// `awayFromHex` for that retreat-hex search is the unit's OWN current hex
+// (no live attacker/opponent exists at half-start to derive a real "away
+// from" direction from -- an honest no-directional-bias reading, not an
+// invented one, since `hexDirection(hex, hex)` never excludes any of the 6
+// neighbors).
+struct RoutedRallyResult {
+    int rallied = 0;
+    int forcedRetreat = 0;
+    int destroyed = 0;
+};
+RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const SpreadTable& unitTypes,
+                                           const SpreadTable& weapons, const ScenarioMap& map,
+                                           const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                           const TransFxTable& transFx, Rng& rng, int difficulty,
+                                           int timeOfDayBonus);
 
 }  // namespace cwg2

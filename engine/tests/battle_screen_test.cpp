@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <fstream>
 #include <string>
 
 #include "assets/indexed_image.h"
@@ -22,6 +23,8 @@
 #include "platform/framebuffer.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
+#include "shell/combat_log.h"
+#include "shell/music_player.h"
 #include "shell/prefs.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/command_tent_screen.h"
@@ -31,6 +34,7 @@
 
 namespace fs = std::filesystem;
 using namespace cwg2;
+using cwg2::test::buildFixtureModel;
 using cwg2::test::RecordingScreenManager;
 using cwg2::test::TempDir;
 using cwg2::test::writeMinimalLbm;
@@ -341,8 +345,7 @@ ScenarioSet makeSet() {
 }
 
 BattleModel makeTestModel(int side = 0, bool night = false) {
-    BattleModel m(makeSet());
-    m.playerSide = side;
+    BattleModel m = buildFixtureModel(makeSet(), side);
     m.night = night;
     return m;
 }
@@ -362,10 +365,7 @@ BattleModel makeStackedTestModel(int side = 0) {
     confed2.hexId = 505;
     confed2.arrivalTurn = 0;
     set.roster.units.push_back(confed2);
-    set.placement = buildPlacement(set.roster.units);
-    BattleModel m(std::move(set));
-    m.playerSide = side;
-    return m;
+    return buildFixtureModel(std::move(set), side);
 }
 
 // Wave 5 Task M: a fresh 3-unit fixture (not built off makeSet(), which has
@@ -450,14 +450,12 @@ BattleModel makeArtilleryStackTestModel(int attackerFormation = 1) {
     defenderInf.weaponId = 501;  // Range=0 -- the "non-artillery" occupant
 
     set.roster = resolveTestRoster({attacker, defenderArty, defenderInf}, {confedOrg, unionOrg});
-    set.placement = buildPlacement(set.roster.units);
-    BattleModel m(std::move(set));
     // BattleState::supply reads a raw UDT field this synthetic UnitRecord
     // (no .raw blob) never populates -- defaults to 0, which canAttackHex's
-    // own supply gate rejects outright. Set directly on the built state,
-    // same workaround combat_test.cpp's own fixtures use.
-    for (BattleUnit& u : m.state.units) u.supply = 8;
-    return m;
+    // own supply gate rejects outright. buildFixtureModel's own supply
+    // param stamps it directly on the built state, same workaround
+    // combat_test.cpp's own fixtures use.
+    return buildFixtureModel(std::move(set), /*playerSide=*/0, /*supply=*/8);
 }
 
 // Wave 6 Task A fix round: a class-3 (Specialist) attacker ADJACENT to a
@@ -521,10 +519,7 @@ BattleModel makeSpecialistStackTestModel() {
     defenderB.id = 3;
 
     set.roster = resolveTestRoster({attacker, defenderA, defenderB}, {confedOrg, unionOrg});
-    set.placement = buildPlacement(set.roster.units);
-    BattleModel m(std::move(set));
-    for (BattleUnit& u : m.state.units) u.supply = 8;
-    return m;
+    return buildFixtureModel(std::move(set), /*playerSide=*/0, /*supply=*/8);
 }
 
 // Right-click / hover a hex's center pixel, given a live camera -- Task 12's
@@ -794,9 +789,7 @@ TEST_CASE("Stage 6 BUG 3b: left-click on an OUT-OF-RANGE friendly unit is INERT 
 
     // Roster order [A, union, B] -> B is state index 2.
     set.roster = resolveTestRoster({confedA, unionUnit, confedB}, {confedOrg, unionOrg});
-    set.placement = buildPlacement(set.roster.units);
-    BattleModel m(std::move(set));
-    m.playerSide = 0;
+    BattleModel m = buildFixtureModel(std::move(set));
 
     Harness h;
     BattleScreen s(std::move(m));
@@ -872,9 +865,7 @@ TEST_CASE("Stage 6 pass 4: left-click onto an in-range friendly unit MOVES onto 
 
     // Roster order [A, union, B] -> B is state index 2.
     set.roster = resolveTestRoster({confedA, unionUnit, confedB}, {confedOrg, unionOrg});
-    set.placement = buildPlacement(set.roster.units);
-    BattleModel m(std::move(set));
-    m.playerSide = 0;
+    BattleModel m = buildFixtureModel(std::move(set));
 
     Harness h;
     BattleScreen s(std::move(m));
@@ -965,9 +956,7 @@ TEST_CASE("Stage 6 pass 4: attackable-shading reflects MOVE-AND-ATTACK reachabil
     const UnitRecord enemyF = unionAt(4, 520);   // 15 hexes -- out of move+reach
 
     set.roster = resolveTestRoster({confedA, enemyE, enemyG, enemyF}, {confedOrg, unionOrg});
-    set.placement = buildPlacement(set.roster.units);
-    BattleModel m(std::move(set));
-    m.playerSide = 0;
+    BattleModel m = buildFixtureModel(std::move(set));
 
     Harness h;
     BattleScreen s(std::move(m));
@@ -1057,9 +1046,7 @@ TEST_CASE("Stage 7 Task 9 Wave 2 (owner bug #6): a long-range (Range>1) unit's a
     const UnitRecord enemyH = unionAt(3, 513);  // distance 8 -- out of Range=5, reachable only via the bug
 
     set.roster = resolveTestRoster({confedA, enemyG, enemyH}, {confedOrg, unionOrg});
-    set.placement = buildPlacement(set.roster.units);
-    BattleModel m(std::move(set));
-    m.playerSide = 0;
+    BattleModel m = buildFixtureModel(std::move(set));
 
     Harness h;
     BattleScreen s(std::move(m));
@@ -1126,9 +1113,7 @@ TEST_CASE("Wave 6 Task C [RE FUN_00490430:50-54, Wave 5 Task U]: a LIMBERED (for
     enemyG.men = 100;
 
     set.roster = resolveTestRoster({confedA, enemyG}, {confedOrg, unionOrg});
-    set.placement = buildPlacement(set.roster.units);
-    BattleModel m(std::move(set));
-    m.playerSide = 0;
+    BattleModel m = buildFixtureModel(std::move(set));
 
     Harness h;
     BattleScreen s(std::move(m));
@@ -1250,10 +1235,7 @@ BattleModel makeEligibilityModel(int weaponId, int formation, int mp, int enemyH
         reinterpret_cast<const uint8_t*>(kEligibilityWeaponText.data()), kEligibilityWeaponText.size(),
         "WEAPON.TXT");
     set.roster = resolveRoster({attacker, enemy}, {}, {confedOrg, unionOrg}, unitTypes, weapons);
-    set.placement = buildPlacement(set.roster.units);
-    BattleModel m(std::move(set));
-    m.playerSide = 0;
-    return m;
+    return buildFixtureModel(std::move(set));
 }
 }  // namespace
 
@@ -1373,7 +1355,7 @@ static ScenarioSet makeMoveAndAttackSet(int moveP) {
 TEST_CASE("Stage 6 pass 5 item 2: attack-clicking a DISTANT reachable enemy moves the unit "
           "adjacent and attacks in one click (move-and-attack)", "[battle_screen]") {
     Harness h;
-    BattleScreen s(BattleModel(makeMoveAndAttackSet(/*moveP=*/5)));
+    BattleScreen s(buildFixtureModel(makeMoveAndAttackSet(5)));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the turn modal
     s.modelForTest().state.units[0].supply = 8;        // canAttackHex's supply gate
@@ -1450,9 +1432,8 @@ TEST_CASE("Stage 6 pass 5 item 2: attack-clicking an ALREADY-adjacent enemy does
     // a firing position, so the move-and-attack branch must NOT engage.
     ScenarioSet set = makeMoveAndAttackSet(/*moveP=*/5);
     set.roster.units[1].hexId = 506;  // adjacent to A at 505
-    set.placement = buildPlacement(set.roster.units);
     Harness h;
-    BattleScreen s(BattleModel(std::move(set)));
+    BattleScreen s(buildFixtureModel(std::move(set)));
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     s.modelForTest().state.units[0].supply = 8;
@@ -1716,6 +1697,11 @@ TEST_CASE("Stage 6 combat-result modal is two-column with BOTH sides' casualties
     result.attackerCasualties = 37;
     result.defenderCasualties = 26;
     result.supplyCost = 2;
+    // Stage 8 W1-B: the owner's oracle screenshot values (Attacker 22 /
+    // Defender 24) -- distinct from every other cell above, isolating this
+    // row's own assertions below.
+    result.attackerMoraleChange = 22;
+    result.defenderMoraleChange = 24;
 
     const std::string msg = BattleScreen::formatAttackResultModal(result);
 
@@ -1761,6 +1747,14 @@ TEST_CASE("Stage 6 combat-result modal is two-column with BOTH sides' casualties
     CHECK(fpRow.find("-1") < fpRow.find("-3"));
     CHECK(msg.find("9900") == std::string::npos);
 
+    // Morale/VPs: per-side values (Stage 8 W1-B -- the row used to show the
+    // SAME shared scalar in both cells; now it's genuinely per-side, and
+    // positional like every other row -- a column swap (22<->24) fails here.
+    const std::string moraleRow = lineWith("Morale/VPs");
+    REQUIRE(moraleRow.find("22") != std::string::npos);
+    REQUIRE(moraleRow.find("24") != std::string::npos);
+    CHECK(moraleRow.find("22") < moraleRow.find("24"));
+
     // Supply: attacker's per-attack ammo cost as a negative delta, isolated to
     // its own row (supplyCost=2 -> "-2", distinct from every other cell).
     const std::string supplyRow = lineWith("Supply");
@@ -1784,6 +1778,8 @@ TEST_CASE("Pass-4 item 3 / Wave 3 fix / Wave 7 fix: buildAttackResultModal is an
     result.leadersCasualty = 1;
     result.leadersReplaced = 1;
     result.defenderLeaderReplaced = true;
+    result.attackerMoraleChange = 22;   // Stage 8 W1-B: the owner's oracle screenshot values
+    result.defenderMoraleChange = 24;
 
     const ModalTable t = BattleScreen::buildAttackResultModal(result);
 
@@ -1810,7 +1806,13 @@ TEST_CASE("Pass-4 item 3 / Wave 3 fix / Wave 7 fix: buildAttackResultModal is an
     const ModalTable::Row& supply = rowByLabel("Supply");
     CHECK(supply.cells[0] == "-2");  // attacker ammo cost, negated
     CHECK(supply.cells[1] == "0");   // defender supply delta is a documented port gap (unsigned 0)
-    CHECK(!rowByLabel("Morale/VPs").cells.empty());
+    const ModalTable::Row& morale = rowByLabel("Morale/VPs");
+    REQUIRE(morale.cells.size() == 2);
+    // Wave 3 fix: bare positives, matching the owner's oracle screenshot of
+    // the ORIGINAL (positives unsigned, only negatives signed) -- not "+22"/
+    // "+24" as the modal used to render via its own local "+"-prefix duplicate.
+    CHECK(morale.cells[0] == "22");  // attacker source (Stage 8 W1-B: genuinely per-side now)
+    CHECK(morale.cells[1] == "24");  // defender source
 
     // The Leaders Killed row appears (below a blank line at render -- notice.h's
     // ModalTable::footnotes, gameplay.md §2's "EXTRA ROW below a blank line")
@@ -1963,6 +1965,153 @@ TEST_CASE("Stage 7 Task 10 [RE]: an ATTACKER rout/retreat (0048e740's own second
     CHECK(s.arrivalModalMessage() != kRetreatNotice);
 }
 
+namespace {
+// Drains every remaining queued modal (dismissing via Enter), returning
+// EVERY message shown along the way (the currently-open one first). Guard-
+// bounded the same way the pre-existing AI-half drain loop in this file is
+// (`while (s.turnModalOpen() && guard++ < 8) ...`) -- a real presentAttackResult
+// sequence never queues more than a handful of modals.
+std::vector<std::string> drainAllModals(Harness& h, BattleScreen& s) {
+    std::vector<std::string> seen;
+    int guard = 0;
+    while (s.turnModalOpen() && guard++ < 8) {
+        seen.push_back(s.arrivalModalMessage());
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    }
+    return seen;
+}
+}  // namespace
+
+TEST_CASE("Stage 8 [RE combat_DrlResolveRetreatOrDestroy/00498be0]: a trapped, no-legal-hex "
+          "destroy shows a modal instead of silently vanishing off the board -- text picked by "
+          "melee-vs-ranged hex adjacency (FUN_004748a0), matching the original's own "
+          "destroyed-vs-surrendered branch split (owner report: a surrounded unit just vanished)") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    const std::string kSurrenderText = "The brigade had no choice but to surrender.";
+    const std::string kDesertedText = "That unit's men could not take any more. They have all deserted.";
+
+    // Non-adjacent (ranged/artillery) trapped destroy -> the "deserted"
+    // flavor (string_3.txt id 33), the g_BattleDestroyedBySide branch.
+    // defenderTrappedDestroyed=true is the review-round narrowing signal --
+    // resolveMoraleOutcome's own resolveRetreatOrDestroy call actually fired
+    // (not just the coarser kSurrenderDestroy outcome kind, which the
+    // casualties-alone site below ALSO sets).
+    AttackResult ranged;
+    ranged.ok = true;
+    ranged.defenderCasualties = 40;
+    ranged.defenderOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    ranged.defenderTrappedDestroyed = true;
+    ranged.attackerHexIdAtStart = 1010;
+    ranged.defenderHexIdAtStart = 2020;  // hexDistance == 15, not adjacent
+    s.presentAttackResult(h.ctx, ranged);
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == kDesertedText);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss -> the result modal next
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == BattleScreen::formatAttackResultModal(ranged));
+
+    // Adjacent (melee) trapped destroy -> the "surrender" flavor (string_2.txt
+    // id 31), the g_BattleSurrenderedBySide branch.
+    AttackResult melee = ranged;
+    melee.attackerHexIdAtStart = 1010;
+    melee.defenderHexIdAtStart = 1011;  // hexDistance == 1, adjacent
+    s.presentAttackResult(h.ctx, melee);
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == kSurrenderText);
+
+    // The ATTACKER's own trapped destroy (kRangedMutual's second morale
+    // check, which reuses this same resolveRetreatOrDestroy path per
+    // AttackResult::attackerOutcomeKind's own citation) shows the same
+    // notice family, keyed off attackerTrappedDestroyed instead of
+    // defenderTrappedDestroyed.
+    AttackResult attackerDestroyed;
+    attackerDestroyed.ok = true;
+    attackerDestroyed.attackerCasualties = 40;
+    attackerDestroyed.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    attackerDestroyed.attackerTrappedDestroyed = true;
+    attackerDestroyed.attackerHexIdAtStart = 1010;
+    attackerDestroyed.defenderHexIdAtStart = 2020;  // not adjacent
+    s.presentAttackResult(h.ctx, attackerDestroyed);
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == kDesertedText);
+}
+
+TEST_CASE("Stage 8 [INV]: the trapped-destroy notice does NOT fire on an ordinary retreat/rout, a "
+          "plain survivable attack, or a casualties-alone destroy -- real queue-depth mutation "
+          "tooth (review round: the FIRST-modal-only check let a bare `!=kNone`/`kSurrenderDestroy` "
+          "gate slip a spurious SECOND modal past the suite)") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    const std::string kSurrenderText = "The brigade had no choice but to surrender.";
+    const std::string kDesertedText = "That unit's men could not take any more. They have all deserted.";
+    const std::string kRetreatNotice = "Sir, the defender's men have given up their ground.";
+
+    // Ordinary retreat (a legal hex existed) -- the pre-existing retreat
+    // notice fires as modal #1; drain the WHOLE queue (not just modal #1)
+    // and confirm the destroy text never shows up as a second, spurious
+    // modal either -- a bare `outcomeKind != kNone` (or `== kSurrenderDestroy`
+    // without the trapped check) gate would queue it as modal #2, right
+    // behind the retreat notice, and a first-modal-only assertion would
+    // never catch that.
+    AttackResult retreat;
+    retreat.ok = true;
+    retreat.defenderCasualties = 5;
+    retreat.defenderRetreated = true;
+    retreat.defenderOutcomeKind = CombatOutcomeKind::kRetreat;
+    retreat.attackerHexIdAtStart = 1010;
+    retreat.defenderHexIdAtStart = 1011;  // adjacent -- would pick kSurrenderText if the gate leaked
+    s.presentAttackResult(h.ctx, retreat);
+    REQUIRE(s.turnModalOpen());
+    const std::vector<std::string> retreatModals = drainAllModals(h, s);
+    REQUIRE(retreatModals.size() == 2);  // retreat notice, then the result table -- nothing else
+    CHECK(retreatModals[0] == kRetreatNotice);
+    CHECK(retreatModals[1] == BattleScreen::formatAttackResultModal(retreat));
+    CHECK(std::find(retreatModals.begin(), retreatModals.end(), kSurrenderText) == retreatModals.end());
+    CHECK(std::find(retreatModals.begin(), retreatModals.end(), kDesertedText) == retreatModals.end());
+
+    // A plain survivable attack with no morale break at all -- the result
+    // modal opens directly, no destroy text anywhere in the queue.
+    AttackResult plain;
+    plain.ok = true;
+    plain.defenderCasualties = 3;
+    plain.attackerHexIdAtStart = 1010;
+    plain.defenderHexIdAtStart = 1011;
+    s.presentAttackResult(h.ctx, plain);
+    REQUIRE(s.turnModalOpen());
+    const std::vector<std::string> plainModals = drainAllModals(h, s);
+    REQUIRE(plainModals.size() == 1);
+    CHECK(plainModals[0] == BattleScreen::formatAttackResultModal(plain));
+
+    // Narrowing tooth (review round): a defender wiped to 0 men by
+    // casualties ALONE (kSurrenderDestroy set, but defenderTrappedDestroyed
+    // left at its default false -- resolveRetreatOrDestroy never ran, per
+    // combat.cpp's own men<=0 short-circuit) stays SILENT -- no RE evidence
+    // the original announces that case (combat_DrlApplyCasualtySeverity has
+    // no modal/removal of its own). Only the morale-driven trapped path
+    // announces.
+    AttackResult casualtiesAlone;
+    casualtiesAlone.ok = true;
+    casualtiesAlone.defenderCasualties = 40;
+    casualtiesAlone.defenderOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    // defenderTrappedDestroyed left false (default) -- deliberate.
+    casualtiesAlone.attackerHexIdAtStart = 1010;
+    casualtiesAlone.defenderHexIdAtStart = 1011;
+    s.presentAttackResult(h.ctx, casualtiesAlone);
+    REQUIRE(s.turnModalOpen());
+    const std::vector<std::string> silentModals = drainAllModals(h, s);
+    REQUIRE(silentModals.size() == 1);  // the result table only -- no destroy notice at all
+    CHECK(silentModals[0] == BattleScreen::formatAttackResultModal(casualtiesAlone));
+    CHECK(std::find(silentModals.begin(), silentModals.end(), kSurrenderText) == silentModals.end());
+    CHECK(std::find(silentModals.begin(), silentModals.end(), kDesertedText) == silentModals.end());
+}
+
 TEST_CASE("Stage 7 Task 10 [RE]: endgameSmkName maps side x outcome to video_PlayEndgameSmk's "
          "(00458ec0) pinned SIDE half; win/lose sourced from the port's own BattleGrade") {
     BattleGrade win;
@@ -1979,6 +2128,102 @@ TEST_CASE("Stage 7 Task 10 [RE]: endgameSmkName maps side x outcome to video_Pla
     CHECK(BattleScreen::endgameSmkName(1, win) == "winu.smk");
     CHECK(BattleScreen::endgameSmkName(1, draw) == "loseu.smk");
     CHECK(BattleScreen::endgameSmkName(1, lose) == "loseu.smk");
+}
+
+TEST_CASE("Stage 8 W1-D [RE MUSIC.TXT + av.md]: battleMusicList queues the FULL tune list for "
+         "each arm audio_PlayMusicId's (004aff50) sentinel-0x13 remap would choose") {
+    // Night overrides both sides for every OTHER music-mode pref
+    // (state_ChangePhase dispatches id 14 for a night turn, bypassing the
+    // scroll-tune remap entirely) -- but NOT MusicMode::None, checked below.
+    CHECK(BattleScreen::battleMusicList(/*night=*/true, /*playerSide=*/0, MusicMode::Historical) ==
+          std::vector<std::string>{"NIGHT.WAV"});
+    CHECK(BattleScreen::battleMusicList(/*night=*/true, /*playerSide=*/1, MusicMode::Random) ==
+          std::vector<std::string>{"NIGHT.WAV"});
+
+    // Historical (id 15/16): playerSide-keyed Union/Rebel scroll, ALL 6 tunes
+    // each -- not just the first, superseding the old first-tune-only pick.
+    CHECK(BattleScreen::battleMusicList(false, /*playerSide=*/1, MusicMode::Historical) ==
+          std::vector<std::string>{"BATLHYMN.WAV", "SILENCE.WAV", "BATLCRY.WAV", "SILENCE.WAV",
+                                    "JOHNY.WAV", "SILENCE.WAV"});
+    CHECK(BattleScreen::battleMusicList(false, /*playerSide=*/0, MusicMode::Historical) ==
+          std::vector<std::string>{"DIXIE.WAV", "SILENCE.WAV", "BONN.WAV", "SILENCE.WAV",
+                                    "TRAMP.WAV", "SILENCE.WAV"});
+
+    // Alternate (id 17) and Random (id 18) key on the Options "Music" pref
+    // alone (MusicMode, already ported from DAT_005f3e02) -- NOT on side or
+    // game type, so both arms are reachable regardless of playerSide.
+    CHECK(BattleScreen::battleMusicList(false, 0, MusicMode::Alternate) ==
+          std::vector<std::string>{"JOHNYALT.WAV", "SILENCE.WAV", "BATCYALT.WAV", "SILENCE.WAV",
+                                    "TRAMPALT.WAV", "SILENCE.WAV", "BONIEALT.WAV", "SILENCE.WAV",
+                                    "DIXIEALT.WAV", "SILENCE.WAV"});
+    CHECK(BattleScreen::battleMusicList(false, 1, MusicMode::Random) ==
+          std::vector<std::string>{"BATLCRY.WAV", "SILENCE.WAV", "BONN.WAV", "SILENCE.WAV",
+                                    "TRAMP.WAV", "SILENCE.WAV", "JOHNYALT.WAV", "SILENCE.WAV",
+                                    "BATCYALT.WAV", "SILENCE.WAV", "BATLHYMN.WAV", "SILENCE.WAV",
+                                    "JOHNY.WAV", "SILENCE.WAV", "DIXIE.WAV", "SILENCE.WAV",
+                                    "TRAMPALT.WAV", "SILENCE.WAV", "BONIEALT.WAV", "SILENCE.WAV",
+                                    "DIXIEALT.WAV", "SILENCE.WAV"});
+
+    // [RE 004b0060] MusicMode::None means TOTAL SILENCE -- an empty list --
+    // night included, per audio_PlayMusicFile's own DAT_005f3e02=='\0' gate
+    // (returns before streaming anything, unconditionally, for every call
+    // through the id-14/sentinel-0x13 family alike). NOT a fallback to
+    // Historical (this test's own fix-round mutation target: a regression
+    // back to that WRONG first-pass behavior must fail here).
+    CHECK(BattleScreen::battleMusicList(false, 1, MusicMode::None).empty());
+    CHECK(BattleScreen::battleMusicList(false, 0, MusicMode::None).empty());
+    CHECK(BattleScreen::battleMusicList(/*night=*/true, 1, MusicMode::None).empty());
+}
+
+TEST_CASE("Stage 8 W1-D: enter() actually calls ctx.music->playList(), not just play()") {
+    // Most enter() tests leave ctx.music null (battle_screen.cpp only calls
+    // it once every risky load succeeds, and this screen's own missing-PICS
+    // test above notes that a real MusicPlayer can't distinguish "never
+    // called" from "called but no SDL device" via playing() alone once a
+    // file EXISTS and only the device open fails). This test sidesteps that:
+    // it points MusicPlayer at a directory with NO music files at all, so
+    // every playList() entry fails at file load -- guaranteed, deterministic,
+    // and reached before any audio device (no SDL_INIT_AUDIO dependency).
+    // That failure IS distinguishing here: if enter() never touched
+    // ctx.music, it stays enabled(); if enter() called playList() (even with
+    // a list that's entirely unplayable in this fixture), every entry
+    // exhausts and it self-disables -- proof the call site fired.
+    Harness h;
+    Prefs prefs;
+    prefs.music = MusicMode::Historical;
+    h.ctx.prefs = &prefs;
+    MusicPlayer music(h.dir.path() / "no-such-music-subdir");
+    h.ctx.music = &music;
+
+    BattleScreen s(makeTestModel(/*side=*/1, /*night=*/false));
+    REQUIRE(music.enabled());
+    s.enter(h.ctx);
+    CHECK_FALSE(music.enabled());
+    CHECK(music.playlist().empty());  // self-disable clears it, same as play()'s own contract
+}
+
+TEST_CASE("Stage 8 W1-D fix round: enter() calls stop(), not playList(), for MusicMode::None") {
+    // Distinguishes "battleMusicList returned empty and enter() called
+    // stop()" from "enter() called playList() anyway" WITHOUT needing an
+    // SDL device: this fixture's MusicPlayer points at a directory with no
+    // music files at all, so if the call site mistakenly called playList()
+    // with a non-empty list, every entry would fail at file load and
+    // self-disable it (exactly like the Historical-mode wiring test right
+    // above). stop() does neither -- the player stays enabled(), just
+    // silent -- so this is a real, observable pass/fail on the fix.
+    Harness h;
+    Prefs prefs;
+    prefs.music = MusicMode::None;
+    h.ctx.prefs = &prefs;
+    MusicPlayer music(h.dir.path() / "no-such-music-subdir");
+    h.ctx.music = &music;
+
+    BattleScreen s(makeTestModel(/*side=*/1, /*night=*/false));
+    REQUIRE(music.enabled());
+    s.enter(h.ctx);
+    CHECK(music.enabled());  // stop(), not a failed playList() -- nothing to disable it
+    CHECK(music.playing().empty());
+    CHECK(music.playlist().empty());
 }
 
 TEST_CASE("Stage 7 Task 10 [RE]: the endgame result movie plays via ctx.playClip BEFORE the report "
@@ -2234,10 +2479,7 @@ TEST_CASE("Task 7: a due reinforcement arrives with a combined modal chained aft
     reinforcement.men = 100;  // living: a pending reinforcement keeps side 1 in the battle (Task 13)
 
     set.roster = resolveTestRoster({confed, reinforcement}, {confedOrg, unionOrg});
-    set.placement = buildPlacement(set.roster.units);
-
-    BattleModel m(std::move(set));
-    m.playerSide = 0;
+    BattleModel m = buildFixtureModel(std::move(set));
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     REQUIRE(s.model().state.pendingReinforcements.size() == 1);
@@ -2319,10 +2561,7 @@ TEST_CASE("Task 7 round 3: a reinforcement due at the ENDING side's own half-end
     reinforcement.men = 100;  // living (Task 13)
 
     set.roster = resolveTestRoster({confed, unionUnit, reinforcement}, {confedOrg, unionOrg});
-    set.placement = buildPlacement(set.roster.units);
-
-    BattleModel m(std::move(set));
-    m.playerSide = 0;
+    BattleModel m = buildFixtureModel(std::move(set));
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
     REQUIRE(s.model().state.pendingReinforcements.size() == 1);
@@ -2470,6 +2709,37 @@ TEST_CASE("Task 8.5: end-turn's bulk-resupply modal actually debits the pool and
     REQUIRE(s.turnModalOpen());                    // finishEndTurn() still ran afterward
 }
 
+TEST_CASE("Stage 8 W3 fix round (quality review CRITICAL catch): the HUMAN end-turn path -- "
+         "pressing 'T', confirming the bulk-resupply modal -- ALSO runs the idle-unit "
+         "auto-rest sweep, not just the AI path. This drives the real handleEvent()/modal "
+         "flow, NOT devApplyBulkResupply directly, so it would have caught the pre-fix bug "
+         "where battle_screen.cpp's own confirm handler called endTurnBulkResupply "
+         "straight, bypassing the sweep entirely for a human player") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
+    s.setSupplyPoolForTest(0, 10000);
+
+    const int mpBefore = s.model().state.units[0].mp;
+    REQUIRE(mpBefore > 0);  // idle -- never moved, still at its full allotment (the sweep's own gate)
+    const int stat7Before = s.model().state.units[0].stat7;
+    const int stat8Before = s.model().state.units[0].stat8;
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // the SAME menu/hotkey path a human player uses
+    REQUIRE(s.resupplyModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm Full -- the human's own modal confirm
+    CHECK_FALSE(s.resupplyModalOpen());
+
+    // The idle-unit auto-rest sweep's own direct evidence: stat7/stat8 rose
+    // (kTerrFxText's own O-Rest/H-Rest=-8/-8 for every row, FixedRng-free real
+    // StdRng here, so a nonzero binomial gain is near-certain, not merely
+    // possible). Before the fix, this unit's stat7/8 stayed FLAT -- the sweep
+    // never ran on this path at all.
+    CHECK(s.model().state.units[0].stat7 > stat7Before);
+    CHECK(s.model().state.units[0].stat8 > stat8Before);
+}
+
 TEST_CASE("Task 8.5: cancelling the end-turn bulk modal (Escape) does NOT advance the turn") {
     Harness h;
     BattleScreen s(makeTestModel());
@@ -2520,10 +2790,7 @@ TEST_CASE("Task 13: auto-select honors class priority over roster order", "[batt
     hiPriority.orgNodeId = org.id;
 
     set.roster = resolveTestRoster({loPriority, hiPriority}, {org});
-    set.placement = buildPlacement(set.roster.units);
-
-    BattleModel m(std::move(set));
-    m.playerSide = 0;
+    BattleModel m = buildFixtureModel(std::move(set));
 
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
@@ -2584,10 +2851,7 @@ TEST_CASE("Task 13: auto-select skips reinforcements, spent units, and units out
     eligible.orgNodeId = org.id;
 
     set.roster = resolveTestRoster({reinforcement, spent, outsideOrg, eligible}, {org});
-    set.placement = buildPlacement(set.roster.units);
-
-    BattleModel m(std::move(set));
-    m.playerSide = 0;
+    BattleModel m = buildFixtureModel(std::move(set));
 
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
@@ -3451,4 +3715,237 @@ TEST_CASE("Wave 6 Task A fix round: a class-3 (Specialist) attacker on a live 2-
     CHECK(result.reason == "Sir, there is no chance of attacking that enemy at this range.");
     CHECK(s.turnModalOpen());  // NOT beepOnly -- the ordinary out-of-range rejection modal
     CHECK_FALSE(s.model().state.units[0].fired);
+}
+
+// ---- Stage 8 W1-C: --combat-log session diagnostics -----------------------
+// A dev/diagnostic feature (shell/combat_log.h), not a gameplay change --
+// the owner asked for it after a playtest he couldn't capture evidence from.
+// Reuses this file's own attack/move fixtures (makeAdjacentAttackModel/
+// makeTestModel) rather than inventing new ones; readLines() below is the
+// one small local helper the four tests share.
+
+std::vector<std::string> readLines(const fs::path& path) {
+    std::vector<std::string> lines;
+    std::ifstream in(path);
+    std::string line;
+    while (std::getline(in, line)) lines.push_back(line);
+    return lines;
+}
+
+std::vector<std::string> linesWithPrefix(const std::vector<std::string>& lines, const std::string& prefix) {
+    std::vector<std::string> out;
+    for (const std::string& l : lines)
+        if (l.rfind(prefix, 0) == 0) out.push_back(l);
+    return out;
+}
+
+// The SAME "+"-prefix formatting shell/combat_log.h's own signedFieldDiagnostic
+// (the LOG/GRIND-facing formatter, distinct from signedField's bare-positive
+// MODAL form as of the Wave 3 sign-display fix) uses -- duplicated here
+// rather than reused so the test derives its expectation from the log's
+// ACTUAL format contract, not a hardcoded recorded string (matching the
+// file's existing "derive expected values from the same fixture, not
+// recorded strings" convention).
+std::string signedFieldForTest(int v) { return (v > 0 ? "+" : "") + std::to_string(v); }
+
+TEST_CASE("Stage 8 W1-C [INV]: a resolved attack with --combat-log enabled writes exactly one "
+          "ATK line naming the real attacker/defender ids, casualty, firepower, and morale "
+          "fields") {
+    TempDir dir("combat_log_atk");
+    const fs::path logPath = dir / "combat.log";
+    CombatLog log;
+    REQUIRE(log.open(logPath, "# header"));
+
+    // kArtilleryStackWeaponText (not the file-default kWeaponText, which has
+    // NO Power column at all -- every weaponPowerTerm read floors to 0,
+    // flooring attackerFirePowerDelta/defenderFirePowerDelta to 0 on every
+    // attack regardless of casualties): row 501 (both units' weaponId here)
+    // carries Power=50, so fireEstimateForOwnUnit's own men-scaled term
+    // actually MOVES once the defender takes casualties -- see this
+    // constant's own citation, above, for the fuller Wave 5 Task M
+    // derivation (same fixture, reused here for the same "need a real
+    // nonzero magnitude" reason).
+    Harness h(kArtilleryStackWeaponText);
+    h.ctx.combatLog = &log;
+    BattleModel m = makeAdjacentAttackModel();
+    // makeSet()'s own UnitRecords never set `.name` -- stamped here so the
+    // label assertions below have real text to match, not just "0()".
+    m.set.roster.units[0].name = "Radford's Cavalry";
+    m.set.roster.units[1].name = "Hall's Brigade";
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal, auto-selects unit 0
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/6);  // hex 506 -- adjacent
+    REQUIRE(result.ok);
+    // Sanity: the assertions below would be vacuous (signedFieldForTest's "+"
+    // branch never exercised) if every one of these four fields floored to
+    // 0 -- this fixture is specifically tuned so that doesn't happen.
+    REQUIRE((result.attackerFirePowerDelta != 0 || result.defenderFirePowerDelta != 0 ||
+             result.attackerMoraleChange != 0 || result.defenderMoraleChange != 0));
+
+    const std::vector<std::string> lines = readLines(logPath);
+    const std::vector<std::string> atk = linesWithPrefix(lines, "ATK|");
+    REQUIRE(atk.size() == 1);
+    // Field-content, not a recorded string: derived from the SAME result the
+    // attack just returned, positional enough that swapping the attacker/
+    // defender argument order at the call site changes what these find.
+    CHECK(atk[0].find("att=0(Radford's Cavalry)") != std::string::npos);
+    CHECK(atk[0].find("def=1(Hall's Brigade)") != std::string::npos);
+    CHECK(atk[0].find("cas=att:" + std::to_string(result.attackerCasualties) +
+                      "/def:" + std::to_string(result.defenderCasualties)) != std::string::npos);
+    CHECK(atk[0].find("fp=att:" + signedFieldForTest(result.attackerFirePowerDelta) +
+                      "/def:" + signedFieldForTest(result.defenderFirePowerDelta)) != std::string::npos);
+    CHECK(atk[0].find("morale=att:" + signedFieldForTest(result.attackerMoraleChange) +
+                      "/def:" + signedFieldForTest(result.defenderMoraleChange)) != std::string::npos);
+    CHECK(result.defenderCasualties > 0);  // sanity: this fixture's attack really did resolve
+
+    // Stage 8 W2-C [INV]: the owner's playtest showed `morale=att:0/def:0`
+    // on most lines (morale is a per-attack DELTA, often zero) with no
+    // visibility into the underlying stat9 trajectory -- the ATK line now
+    // also carries each side's POST-attack stat9 (combat_log.h's own
+    // combatLogStat9For citation), read straight from the SAME
+    // s.model().state.units this attack just resolved into -- exact value,
+    // not a recorded string, derived the same "same fixture" way this
+    // file's other field assertions above are (this fixture's units.raw
+    // never populates the .UDT stat9 column, so the field's own [1,99]
+    // "normal play" domain -- ai_planner.cpp's own citation -- doesn't hold
+    // here; the exact-match below is the meaningful assertion). Mutation
+    // target: dropping the field entirely fails this `find`.
+    REQUIRE(atk[0].find("|stat9=att:" + std::to_string(s.model().state.units[0].stat9) +
+                       "/def:" + std::to_string(s.model().state.units[1].stat9)) != std::string::npos);
+}
+
+TEST_CASE("Stage 8 W1-C [INV]: an executed move order writes exactly one MOV line naming the "
+          "real unit id, from/to hexes, and mp") {
+    TempDir dir("combat_log_mov");
+    const fs::path logPath = dir / "combat.log";
+    CombatLog log;
+    REQUIRE(log.open(logPath, "# header"));
+
+    Harness h;
+    h.ctx.combatLog = &log;
+    BattleModel m = makeTestModel();
+    m.set.roster.units[0].name = "Boone's Sharpshooters";
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.model().state.units[0].hexId == 505);
+    // Stage 8 W1-C wave-1 polish: a routed unit's own outcomeCode (battle_
+    // state.h's citation: "0 = normal, 2 = routed/fleeing render pose"),
+    // stamped here to real 2 -- movement.cpp's executeMove clears this to 0
+    // on the unit's next COMPLETED move (movement.cpp's own citation), so
+    // the move below should show a REAL 2->0 transition, not the vacuous
+    // 0->0 every OTHER fixture in this file (never routed) would produce.
+    s.modelForTest().state.units[0].outcomeCode = 2;
+
+    const OrderResult r = s.devIssueMove(5, 6);  // (5,5) -> (5,6), cost 1
+    REQUIRE(r.ok);
+    REQUIRE(s.model().state.units[0].hexId == 506);
+    REQUIRE(s.model().state.units[0].outcomeCode == 0);  // sanity: the clear really happened
+
+    const std::vector<std::string> lines = readLines(logPath);
+    const std::vector<std::string> mov = linesWithPrefix(lines, "MOV|");
+    REQUIRE(mov.size() == 1);
+    CHECK(mov[0].find("unit=0(Boone's Sharpshooters)") != std::string::npos);
+    CHECK(mov[0].find("from=505 to=506") != std::string::npos);
+    CHECK(mov[0].find("mp=" + std::to_string(s.model().state.units[0].mp)) != std::string::npos);
+    CHECK(mov[0].find("outcomeCode=2->0") != std::string::npos);
+}
+
+TEST_CASE("Stage 8 W1-C [INV]: with --combat-log absent (ctx.combatLog left nullptr, the "
+          "default), a real attack+move session never creates any log file") {
+    TempDir dir("combat_log_absent");
+    const fs::path logPath = dir / "would_be.log";  // never opened -- this path is never touched
+
+    Harness h;  // h.ctx.combatLog defaults to nullptr
+    BattleModel m = makeAdjacentAttackModel();
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+    s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/6);
+    s.devIssueMove(0, 0);  // rejected (occupied/no MP left), exercised anyway for belt-and-suspenders
+
+    CHECK_FALSE(fs::exists(logPath));
+}
+
+TEST_CASE("Stage 8 W1-C [INV]: an unopenable --combat-log path (e.g. a directory) disables "
+          "logging without crashing -- the game proceeds normally") {
+    TempDir dir("combat_log_badpath");
+    CombatLog log;
+    CHECK_FALSE(log.open(dir.path(), "# header"));  // dir.path() IS a directory, not a file
+    CHECK_FALSE(log.isOpen());
+
+    Harness h;
+    h.ctx.combatLog = &log;  // wired anyway -- BattleScreen must tolerate a never-opened log
+    BattleModel m = makeAdjacentAttackModel();
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/6);
+    CHECK(result.ok);  // the attack itself is entirely unaffected by the dead log
+}
+
+TEST_CASE("Stage 8 W1-C [INV]: an end-turn transition writes one TURN line stamped with the "
+          "half that just ended, before the handover modal opens") {
+    TempDir dir("combat_log_turn");
+    const fs::path logPath = dir / "combat.log";
+    CombatLog log;
+    REQUIRE(log.open(logPath, "# header"));
+
+    Harness h;
+    h.ctx.combatLog = &log;
+    BattleScreen s(makeTestModel(/*side=*/0));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss turn-1's Confederate modal
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    REQUIRE(s.resupplyModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirms bulk resupply -> finishEndTurn()
+    REQUIRE(s.turnModalOpen());  // the handover modal -- TURN must already be written by now
+
+    const std::vector<std::string> lines = readLines(logPath);
+    const std::vector<std::string> turn = linesWithPrefix(lines, "TURN|");
+    REQUIRE(turn.size() == 1);
+    CHECK(turn[0].find("t1h0") != std::string::npos);  // turn 1, the side-0 half that just ended
+    CHECK(turn[0].find("turnAdvanced=0") != std::string::npos);  // still turn 1 -- only side 0's half ended
+}
+
+TEST_CASE("Stage 8 W1-C [INV]: a morale-break outcome writes a BRK line per side that broke, "
+          "in addition to the ATK line -- reuses the synthetic-AttackResult presentAttackResult "
+          "seam the Stage 7 Task 10 attacker-rout test above already establishes") {
+    TempDir dir("combat_log_brk");
+    const fs::path logPath = dir / "combat.log";
+    CombatLog log;
+    REQUIRE(log.open(logPath, "# header"));
+
+    Harness h;
+    h.ctx.combatLog = &log;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    AttackResult result;
+    result.ok = true;
+    result.attackerIdx = 0;
+    result.defenderIdx = 1;
+    result.defenderCasualties = 30;
+    result.defenderOutcomeKind = CombatOutcomeKind::kRetreat;
+    result.defenderRetreatHexId = 606;
+    s.presentAttackResult(h.ctx, result);
+
+    const std::vector<std::string> lines = readLines(logPath);
+    REQUIRE(linesWithPrefix(lines, "ATK|").size() == 1);
+    const std::vector<std::string> brk = linesWithPrefix(lines, "BRK|");
+    REQUIRE(brk.size() == 1);  // ONLY the defender broke -- attackerOutcomeKind stayed kNone
+    CHECK(brk[0].find("side=def") != std::string::npos);
+    CHECK(brk[0].find("unit=1(") != std::string::npos);
+    CHECK(brk[0].find("outcome=retreat") != std::string::npos);
+    CHECK(brk[0].find("toHex=606") != std::string::npos);
 }

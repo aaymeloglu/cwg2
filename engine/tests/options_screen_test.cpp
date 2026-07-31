@@ -4,11 +4,14 @@
 // Escape — returning to whichever select screen opened it (previousPhase()).
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
+
 #include "platform/framebuffer.h"
 #include "shell/prefs.h"
 #include "shell/screens/options_screen.h"
 #include "shell_test_util.h"
 #include "ui/dialog_units.h"
+#include "ui/font_atlas.h"
 #include "ui/widget.h"
 
 using namespace cwg2;
@@ -64,6 +67,96 @@ TEST_CASE("enter builds the full row-7 control set at captured defaults") {
     CHECK(w.combatReport == CombatReport::Always);
     CHECK(w.fullVisibility);
     CHECK(w.autoResolutionSwitching);
+}
+
+TEST_CASE("GH #24 fix: every radio group option carries real, non-empty label text") {
+    // Every addRadio call used to pass "" for each option's label (the glyph
+    // box drew, the text never did -- CHECKBOX labels were unaffected since
+    // Checkbox's ctor always took a real label string). Assert against the
+    // dialog resource's own text (re/export-resources/dialog_190.txt) so a
+    // future edit can't silently reintroduce a blank one.
+    Harness h;
+    OptionsScreen s;
+    s.enter(h.ctx);
+
+    auto checkLabels = [](const RadioGroup* g, std::vector<std::string> expected) {
+        REQUIRE(g != nullptr);
+        REQUIRE(g->optionCount() == static_cast<int>(expected.size()));
+        for (int i = 0; i < g->optionCount(); ++i) {
+            CHECK_FALSE(g->label(i).empty());
+            CHECK(g->label(i) == expected[static_cast<size_t>(i)]);
+        }
+    };
+
+    checkLabels(s.difficultyGroup(), {"Beginner", "Intermediate", "Advanced"});
+    checkLabels(s.timeLimitGroup(),
+                {"none", "5 Min.", "10 min.", "15 min.", "20 min.", "30 min."});
+    checkLabels(s.musicGroup(),
+                {"No Music", "Historical", "Alternate Renditions", "Random Selections"});
+    checkLabels(s.combatGroup(), {"Always", "Never", "Only When I Attack",
+                                  "Only When I Defend"});
+}
+
+// wideSyntheticFont/narrowSyntheticFont live in shell_test_util.h now
+// (hoisted once load_save_screen_test.cpp needed the identical pair) --
+// neither exposes OptionsScreen::chromeFont() itself.
+using cwg2::test::narrowSyntheticFont;
+using cwg2::test::wideSyntheticFont;
+
+TEST_CASE("GH #24/#7 fix: OptionsScreen draws its own chrome with menuFont, not smallFont") {
+    // ctx.menuFont gets the WIDE font, ctx.smallFont the NARROW one -- the
+    // opposite of which one options_screen.cpp used to prefer. If the screen
+    // still picked smallFont (the pre-fix order), the "Options" caption would
+    // render at the NARROW font's width; this asserts it renders at the WIDE
+    // one's instead.
+    Harness h;
+    // A real gray ramp -- resolve() needs distinct palette entries to give
+    // caption text and its background different indices; PaletteManager's
+    // default master is all-black, which would collapse every style role to
+    // the same nearest index and make ink undetectable regardless of font.
+    std::array<Color, 256> gray{};
+    for (int i = 0; i < 256; ++i) gray[i] = {uint8_t(i), uint8_t(i), uint8_t(i)};
+    h.ctx.palette.setMaster(gray);
+    h.ctx.menuFont = std::make_unique<FontAtlas>(wideSyntheticFont());
+    h.ctx.smallFont = std::make_unique<FontAtlas>(narrowSyntheticFont());
+
+    OptionsScreen s;
+    s.enter(h.ctx);
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+
+    // "Options" (7 chars, no spaces) -- expected ink span under EACH font,
+    // per FontAtlas::drawText's plain glyphWidth sum (color-override path,
+    // no kerning).
+    const int wideWidth = h.ctx.menuFont->textWidth("Options");
+    const int narrowWidth = h.ctx.smallFont->textWidth("Options");
+    REQUIRE(wideWidth > narrowWidth);  // the two synthetic fonts really do differ
+
+    // Scan the caption strip (same geometry clickDu's own citation uses) for
+    // the leftmost/rightmost inked column -- the caption text's own drawn span.
+    DialogUnits u;
+    const int clientW = u.toPixelsX(280);
+    const int clientH = u.toPixelsY(263);
+    const int caption = 18;
+    const int ox = (IndexedFramebuffer::kWidth - clientW) / 2;
+    const int oy = (IndexedFramebuffer::kHeight - (clientH + caption)) / 2 + caption;
+    const int textX = ox + 6;
+    const int textY = oy - caption + 4;
+    int leftInk = -1, rightInk = -1;
+    for (int x = textX; x < textX + wideWidth + 10; ++x) {
+        bool inkHere = false;
+        for (int y = textY; y < textY + 8; ++y)
+            if (fb.pixel(x, y) != fb.pixel(textX - 2, textY)) inkHere = true;  // != caption bg
+        if (inkHere) {
+            if (leftInk < 0) leftInk = x;
+            rightInk = x;
+        }
+    }
+    REQUIRE(leftInk >= 0);  // the caption actually drew something
+    const int renderedSpan = rightInk - leftInk + 1;
+    // Within a few px of the WIDE font's width, and clearly NOT the narrow one's.
+    CHECK(renderedSpan > narrowWidth + 5);
+    CHECK(std::abs(renderedSpan - wideWidth) <= 3);
 }
 
 TEST_CASE("pre-battle groups are constructed greyed") {

@@ -26,7 +26,7 @@ switch **is** the order-type inventory:
 | tag | builder | handler | order |
 |---|---|---|---|
 | `'A'` 0x41 | `input_BuildAttackCommand` `0044c0f0` (called from `input_HandleAttackClick` `00416c10`, §2) | `input_ApplyAttackCommand` `0044d2b0` | attack — dispatches to the three live `do_the_combat` DRL wrappers (combat.md; the ONLY combat engine reachable in a real battle, Task 4.6 dyntrace) |
-| `'B'` 0x42 | (inline) | `FUN_0044ca90` | unpinned — VP/morale-penalty command, not dig-in/rest (bounded dead end, see below) |
+| `'B'` 0x42 | `input_BuildRallyFailCommand` `0044c430` | `input_ApplyRallyFailCommand` `0044ca90` | **RESOLVED (Stage 8 Task 5 A1 probe)** — failed-Rally consequence: ends the unit's MP and applies a side-indexed VP/morale delta, but does NOT clear the unit's own `+0xac` outcome code (see `'Y'` row) |
 | `'C'` 0x43 | `input_BuildLeaderAssignCommand` `0044c720` | `input_ApplyLeaderAssignCommand` `0044d610` | assign/drag a leader onto a unit — sets the big-star mode flag (§7) |
 | `'D'` 0x44 | (inline) | `input_ApplyDigInCommand` `0044cda0` | dig-in-and-resupply (§3c) |
 | `'E'` 0x45 | `input_BuildOrgCaptureCommand` `0044c260` | `input_ApplyOrgCaptureCommand` `0044cfa0` | org/HQ-hex VP transfer on entry — **ANSWERED (Stage 6 Task 4)**: confirmed as the VP-hex-capture-value award, its per-side value pair sourced from `.MHX` field 8 (`docs/formats/mhx.md`); see `state.md`'s "Battle end, victory grading, VP accrual" section and this row's own `comments.d/av.tsv` plate |
@@ -38,16 +38,32 @@ switch **is** the order-type inventory:
 | `'R'` 0x52 | (inline) | `input_ApplyRestCommand` `0044cbf0` | rest-and-resupply (§3c) |
 | `'T'` 0x54 | `FUN_0044c1a0` | `input_ApplyEndTurnCommand` `0044d0e0` | end turn (§5) |
 | `'X'` 0x58 | — | `FUN_0044cd50` | unpinned, not traced this pass |
-| `'Y'` 0x59 | — | `FUN_0044c850` | unpinned, not traced this pass |
+| `'Y'` 0x59 | `input_BuildRallyCommand` `0044c3d0` | `input_ApplyRallyCommand` `0044c850` | **RESOLVED (Stage 8 Task 5 A1 probe)** — successful-Rally consequence: same VP/morale delta as `'B'`, PLUS clears the unit's own `+0xac` outcome code to 0 (roster field `combat.cpp`/`map_renderer.cpp` pin as 0=active/2=routed/3=killed/5=destroyed) — this is the ONLY writer of `+0xac==0` in the whole corpus |
 
-`'B'`/`'G'`/`'X'`/`'Y'` are **bounded dead ends**: identified as real order
-tags with real handlers, but their exact semantics weren't chased this pass
-(scope was the gameplay.md-surfaced mechanics — dig-in, rest, formation,
-move, attack, end-turn, undo). `'B'`'s handler ends the unit's MP and applies
-a side-indexed VP/morale delta but never sets `dugInFlags` or calls either
-stat-effect applier §3c pins, so it is confidently NOT dig-in or rest; next
-step for whoever picks this up is a fresh read of `FUN_0044ca90`/`0044d9b0`/
-`0044cd50`/`0044c850`.
+`'G'`/`'X'` remain **bounded dead ends**: identified as real order tags with
+real handlers, but their exact semantics weren't chased this pass (scope was
+the gameplay.md-surfaced mechanics — dig-in, rest, formation, move, attack,
+end-turn, undo). Next step for whoever picks these up is a fresh read of
+`FUN_0044d9b0`/`0044cd50`.
+
+**`'B'`/`'Y'` RESOLVED, Stage 8 Task 5 A1 probe** (issue #13's reset-semantics
+question): both are reached from `input_HandleUnitActionClick` (`00417d20`,
+`av.tsv`'s own citation) via `combat_DrlAttemptRally` (`00463b40`) — a
+routed-unit UI action (Rally cursor, `input_GetSelectedUnitMode`
+`00417bc0`/`input_GetChargeRallyCursorCmd` `0042aef0`'s mode 1), NOT an
+automatic per-turn or per-move reset. `combat_DrlAttemptRally` loops up to 5
+attempts comparing `combat_DrlCalcAttackNumber()` against a per-call
+threshold; the first attempt clearing it breaks out (SUCCESS →
+`input_BuildRallyCommand`/`'Y'`/`input_ApplyRallyCommand`, which clears
+`+0xac`); exhausting all 5 (FAILURE → `input_BuildRallyFailCommand`/`'B'`/
+`input_ApplyRallyFailCommand`, which does NOT clear `+0xac`). Confirmed
+`state_ResetUnitsForNewTurn` (`004c0970`) does NOT clear `+0xac` either — it
+only clears the adjacent `+0xa4..+0xa9` `attackedFromDir` log and the `+0xa0`
+MP field, one byte short of `+0xac`. So in the original, a routed unit stays
+posed/marked until the player successfully Rallies it — there is no
+automatic clear. This port implements neither the Rally UI action nor the
+`state_ValidateMoveOrder` (`0045bd70:30`) move-block the outcome code also
+gates — see the new GH deferral issue for that pair.
 
 ## 2. Move gesture — click → dispatch chain
 
@@ -667,12 +683,14 @@ instead reflect the separate per-turn decay combat.md's Dyntrace section
 documents, uncompensated). Union (the side NOT ending its turn) records
 show smaller, inconsistent deltas and no `+0x9c`/`+0xd8` change at all —
 confirming this is a per-SIDE end-turn action, not a blanket per-unit one.
-The exact iterating loop over `g_MoveOrderQueue` is still not isolated in
-Ghidra — that part of this note stays a bounded dead end — but "resupply
-targets exactly the units that didn't move/attack this turn, granting a
-fixed stat+supply bundle" is no longer inference. See combat.md's
-"Dyntrace 2026-07-11" section (`End-turn bulk resupply` subsection) for
-the full per-record table.
+**RESOLVED (Stage 8 W3, 2026-07-31 oracle dyntrace)** — it is not a loop
+over `g_MoveOrderQueue` at all. See §5d below: `FUN_004c00b0`, dispatched
+from `state_AdvanceTurnCampaign` at half-end, walks the roster directly
+and auto-issues a synthetic tag-`'R'` Rest-and-Resupply command (the same
+command a player's manual Rest order builds) for every unit whose
+movePoints still equal its full type allotment — i.e. every unit that
+took no MP-costing action this half. See combat.md's Stage 8 W3 section
+for the full per-record oracle validation.
 
 ## 4. Undo
 
@@ -1009,6 +1027,155 @@ gameplay.md §10): `state_ShowReinforcementsReport` (`00447650`) — a
 separate, on-demand list/browser of units due to arrive for the current
 player, distinct from the automatic per-half placement above.
 
+### 5d. Half-boundary automatic sweeps — RESOLVED (Stage 8 W3, closes the
+###     §3c "exact iterating loop" bounded dead end and combat.md's Stage 8
+###     W3 open item 2)
+
+`state_AdvanceTurnCampaign` (`004bf710`) runs TWO per-side, roster-wide
+sweeps at every half boundary, one on each side of the phase/player flip
+(the flip itself is `state.md`/§5a's already-pinned `g_CurrentPhase`
+0x3a0↔0x3a1 branch):
+
+**Before the flip, for the ENDING `g_CurrentPlayer`**: `FUN_004c0070`
+(`ui.tsv`, already characterized) calls `state_ArriveReinforcements(...,
+mode=0)` then **`FUN_004c00b0`** — named this pass **the idle-unit
+auto-rest/resupply sweep**. Its own sole caller is `FUN_004c0070`; its own
+body (`re/export/decomp/004c00b0_FUN_004c00b0.c`) is a straight-line
+per-unit roster walk (`for i in 0..g_NumUnits`, stride `0xf8`) qualifying
+each unit on ALL of:
+
+- `side (+0xb4) == g_CurrentPlayer`
+- `outcome (+0xac) == 0` (active — not routed/killed/destroyed)
+- **`movePoints (+0xa0) == UNITTYPE[unitTypeId].fullMP (g_UnitTypeTable+0x30)`**
+  — the discriminator: the unit's move allotment is untouched, i.e. it
+  neither moved, attacked, rested, nor dug in this half (each of those
+  order appliers ends the unit's half by zeroing `movePoints`, confirmed
+  read directly in `input_ApplyAttackCommand`/`0044d2b0`:53 and
+  `input_ApplyRestCommand`/`0044cbf0`:36, the identical tail pattern)
+- **`(g_NetPlayerCount<2 || g_AiAutoPlay==0) && arrivalTurn/+0x98 == 0`** —
+  ANDed, not ORed (`004c00b0`:69-74 raw-disasm-verified this fix round):
+  `arrivalTurn==0` (already arrived on-board, not a pending off-board
+  reinforcement) is required in EVERY game; the leading disjunction only
+  matters in a networked game where this side is currently on AI-autoplay,
+  in which case it evaluates false and the WHOLE clause is false — no unit
+  of that side qualifies for the sweep at all that half. (An earlier draft
+  of this note rendered the two conjuncts as OR, which would incorrectly
+  let not-yet-arrived reinforcements into auto-rest in any normal,
+  non-networked game — corrected, spec review issue 4.)
+
+On qualify: builds (`FUN_0044c330`, which writes `DAT_00502cc0._0_1_ =
+0x52` — ASCII `'R'`, the exact `input_ApplyRestCommand` tag) and submits
+(`input_SubmitCommand`) a synthetic Rest-and-Resupply order for that unit,
+at a ladder-tier amount (`local_d8`, the same `0x410..0x414` magic tiers
+this file's §3c already documented from `ui_ConsumeSupplyPool`) taken from
+**`DAT_005154d4`** — which `input_ApplyEndTurnCommand` (`0044d0e0`:19)
+stashes directly from the player's OWN choice in the "Enter amount to
+resupply all units that did not move this turn" end-turn modal
+(gameplay.md §6). For AI-autoplay non-network sides only, `FUN_004c00b0`
+instead probes `FUN_004bd870` at escalating tiers to pick the richest one
+the side's supply pool can afford. After the per-unit loop, one
+unconditional tag-`'X'` (`0x58`, `FUN_0044c3a0`) command is submitted —
+an unrelated end-of-pass signal, not itself part of recovery (not chased
+further).
+
+**Net effect**: this is not a separate bulk formula. It is the game
+auto-issuing each idle unit's own manual Rest order, so the stat7/stat8/
+supply write-side is IDENTICAL to §9's already-validated `ui_ApplyRestEffects`
+→ `FUN_004669a0`/`FUN_00466a80` → `combat_DrlRollStatDamage` (mode=1)
+binomial chain — no new formula for the build task to implement, only the
+auto-trigger condition above.
+
+**After the flip, for the NEW `g_CurrentPlayer`** (about to begin its
+half): **`FUN_00497f60(sideParam)`** — named this pass **the routed-unit
+rally/settle sweep** — walks the roster for units of `side==param_1` with
+`outcome (+0xac) == 2` (routed), and for each: calls the retreat-settling
+pair `combat_DrlApplyRestSettlingHealthRecover`/`OrgRecover` (`00466e40`/
+`00466ff0`, `combat.tsv`, already named — reads the SAME O-Rest/H-Rest
+TERRFX columns as the rest sweep above but is a DIFFERENT, smaller
+mechanism scoped only to routed units, not idle ones), then attempts one
+rally roll via **`combat_DrlAttemptRally(unitIdx, 1)`** — this resolves
+that function's own previously-open item (`sweep.tsv:272`: "the param_2!=0
+branch... its caller is NOT input_HandleUnitActionClick... left open" —
+it is `FUN_00497f60`), and on rally failure forces the retreat/surrender
+resolution (`combat_DrlExecuteRetreatOrSurrender(unitIdx, 0)`), with a
+final `FUN_0046c670` cleanup if the unit ends up off-board
+(`currentHex==-1`). Called immediately before `FUN_004c02d0` (the
+arrival-modal + `state_ResetUnitsForNewTurn` + AI-order-setup wrapper for
+the incoming side) — i.e. a routed unit gets one automatic rally chance
+right before its own side's half properly starts.
+
+**Validated against the owner's oracle** (`re/extracted/dyntrace-oracle-w3/`,
+after-attack-2 → after-attack-3 roster dumps, `re/scripts/
+dyntrace_decode_morale.py`): idle units (1003/1005/1016/1017/1019-1021)
+show `movePoints` unchanged (already full) across the boundary and picked
+up the stat7/stat8/supply bump; units that acted this half (1018, 1010)
+show `movePoints` at 0 during the SAME window (spent by firing/attacking,
+per `input_ApplyAttackCommand`'s own MP-zeroing tail) with stat7/stat8/
+supply completely flat — correctly excluded — and only pick up a FRESH
+full `movePoints` value from the following `state_ResetUnitsForNewTurn`
+call, with no stat change at all (matches "1018 stayed 82/76" exactly).
+Unit 1009's own decline (`movePoints 5→0`, stat7/8/9/supply falling) is
+the SEPARATE, additive per-attack organization/health wear mechanic
+(`combat.md`'s Stage 8 W3 per-attack decrement section) — 1009/1010 are
+independently identified as the attacking Confederate melee units in that
+SAME oracle session, not evidence against this sweep.
+
+**`DAT_004ed160`** gates both `FUN_004c0070`'s call site and (per
+`ui.tsv:406`'s existing row) `FUN_004c02d0`'s — its own condition is left
+HONESTLY OPEN, unpinned this pass (no existing global annotation; likely
+an editor/replay-suppress flag given its other known gate sites).
+
+**Day/night coupling — `combat_DrlTurnScheduleDamageBoost` (`00466610`) is
+now FULLY PINNED, not just this section's own rest/dig-in reader.** The
+SAME `DAT_007d0d20` field-0 code this function reads (0=day→+0, 1=night→+4,
+else=dawn/dusk→+2 — this section's own timeOfDayBonus citation above) is
+read a THIRD time, independently, inside `state_AdvanceTurnCampaign` itself
+(`004bf710`:206: `if (field∈{1,2,3}) audio_StartSample()`) — the
+already-documented Night/Dawn/Dusk turn-cue trigger (av.md/unitgfx.md,
+Stage 7 Task 10). All three consumers (this rest/dig-in bonus, the
+per-attack damage boost in `combat.md`'s Stage 8 W3 section, and the audio
+cue) read the identical table the identical way: a single day-phase state
+code, not three separate unrelated structures. The port already carries
+this data (`turn_schedule.h`, Stage 6) — the boost is portable as a real
+lookup, not an approximated constant.
+
+**Port-rule**: at half-end, before the MP-replenish reset, for every unit
+on the ending side that is active, on-board, and still at full movePoints
+this half, auto-apply the existing rest-variant stat buff
+(`applyRestDigInStatBuff`/`refreshUnitMorale`, discriminant 0) at the
+ladder-tier amount the player chose in the end-turn resupply modal
+(fixed default, e.g. "Full Supply," for AI/auto-play sides — the AI's own
+tier-affordability search is a nice-to-have, not required for fidelity).
+Separately, for every routed unit on the side about to begin its half,
+auto-apply the terrain settle bonus then one `combat_DrlAttemptRally`
+single-roll attempt before forcing retreat/surrender — this reuses the
+existing manual Rally mechanism (GH #20), auto-fired once per routed unit
+per half-start rather than player-clicked. TERRFX columns needed: 21/22
+(O-Rest/H-Rest) are ALREADY ported (`gamedata/terrfx.h`'s
+`restRecover7`/`restRecover8`, this file's §9); 23-26 (O/H-Attack,
+O/H-Defend, the per-attack decrement components) are NEW this Stage 8 W3
+pass and still need adding to `TerrFxRow` — see `combat.md`'s Stage 8 W3
+section for their exact column identities and the build task's own note.
+
+**BUILD TASK LANDED (Stage 8 W3, 2026-07-31 — port-status update).** Both
+sweeps are ported: `rules::sweepIdleUnitsForAutoRest` and
+`rules::sweepRoutedUnitsForRally` (`engine/src/rules/orders.h`/`orders.cpp`),
+wired into `BattleScreen::devApplyBulkResupply` (idle sweep, ending side,
+shared by the human bulk-modal-confirm path and `AiTurnDriver`) and
+`BattleScreen::finishEndTurn` (routed sweep, incoming side, right after
+`TurnController::endHalf`'s own flip) — standalone functions called around
+`TurnController::endHalf` rather than folded into its own signature, so
+none of that function's 8+ pre-existing call sites needed touching. The
+automatic rally roll is `rules::attemptRally` (`combat.h`/`combat.cpp`);
+GH #20 is now PARTIALLY landed (comment posted on the issue) — the
+automatic single-roll path works, the player-driven 5-attempt manual Rally
+UI action/command pair and the rout move-block both remain unported. One
+disclosed approximation: `attemptRally`'s own `calcAttackNumber` call has
+no live opponent to supply at half-start (the original's own call-site
+arguments were dropped by the decompiler here) — this port passes the
+unit's own index as the opponent, degrading the terrain term to the unit's
+own hex rather than inventing an unverified reference.
+
 ## 6. Stat-block writer (unit panel numeric layout)
 
 Matches gameplay.md §6's captured layout ("Org 99 Qual 81 Exp 64 / Hlth 99
@@ -1270,9 +1437,33 @@ session Bonham Org 80→86 / Hlth 79→85, a binomial(8, 0.65) sample). N is
 threaded through the port's existing Rng seam (`rules/rng.h`), NOT `std::rand`.
 
 The third field, roster `+0x7c` (.UDT col 9 = `stat9`), is NOT binomial: it
-is fully RECOMPUTED by `FUN_00467860` == the Task 11 fire/readiness estimate
-(`fireEstimateForOwnUnit`, the "FP-estimate 26→29" panel number) from the
-freshly-buffed stat7/stat8 + weapon power, clamped [1,99].
+is fully RECOMPUTED by `FUN_00467860` (named `combat_DrlRecomputeUnitMorale`,
+Stage 8 Task 2 morale RE-verify, issue #16) from the freshly-buffed
+stat7/stat8/stat10/stat11 + a leader-quality term + terrain support
+(`TerrFxRow::morale`) + combat-history + a weapon-table term, minus a
+strength-attrition term, clamped [1,99]. **CORRECTION (Stage 8 Task 2): this
+is NOT the same function as the Task 11 fire/readiness estimate
+(`fireEstimateForOwnUnit`/`combat_FireEstimateForOwnUnit`, `00465b50`, the
+"FP-estimate 26→29" panel number)** -- the prior "==" claim in this slot was
+wrong. `00465b50` is opponent-dependent (reads the global defending unit,
+calls the real elevation-factor function against that enemy's hex) and
+produces an on-demand UI estimate; `FUN_00467860` takes a single unit index,
+never reads a defender, never calls the elevation-factor function, and
+produces the PERSISTED per-unit morale scalar CR 0x1c/0x1d write on every
+attack. See `combat.md`'s "CR 0x1c/0x1d dispatch topology +
+`FUN_00467860` full unpack" section for the full term table, the raw-PE-
+verified coefficients, and the PORT-RULE for Task 3.
+
+**RECONCILED (Stage 8 Task 3):** `rules/orders.cpp`'s `applyRestDigInStatBuff`
+own stat9 write (this section's own `+0x7c` recompute) previously called
+`fireEstimateForOwnUnit` here -- the SAME now-corrected "==" claim this
+section's own CORRECTION paragraph above disproved. Task 3 reconciled the two
+call sites: `applyRestDigInStatBuff` now calls the SAME `rules::
+refreshUnitMorale` (combat.h/combat.cpp, the CR 0x1c/0x1d port-side home)
+the per-attack morale refresh uses -- one function backs both the rest/dig-in
+recompute and the per-attack refresh, matching this file's own "stat9 is
+fully RECOMPUTED by FUN_00467860" reading for BOTH call sites, not just the
+per-attack one.
 
 **Still deferred (documented TODOs at the call site):** (1) the leader/
 strength cap `FUN_00466640` that clamps BOTH fields DOWN afterward
@@ -1284,3 +1475,102 @@ difficulty-2 FPU P branch; (3) twilight (+2) time-of-day, since the port's
 `TurnController::isNight` schedule flag is binary (the rest order's shell
 call site wires night=+4 from that real flag; the dig-in call site defaults
 to +0 as `BattleScreenInput` has no `GameDataPaths` handle).
+
+## Movement cost model gap — Move/Flee use conditional overwrite, not summation (GH #12, Stage 8 dig)
+
+`state_ComputeHexMoveCost` (00414e30) resolves the destination hex's terrain
+id(s) via the SAME TRANSFX join the port already has right, then calls
+`FUN_00414b30` (00414b30) ONCE PER RESOLVED ID -- **including the single-id
+case, not just multi-bit combos** -- threading a running 25-dword
+terrain-effects accumulator (`DAT_005020f0`; offsets match terrfx.h's
+established Move+0x10 / Form+0x14 / ... / H-Move+0x34 map).
+
+Inside `FUN_00414b30`, **Move (+0x10) is WRITTEN as `newRow.Move + X` -- an
+overwrite, not `+=`** -- gated on a two-value equality test plus a nonzero
+check, with a flat `+2` fallback when the value equals `0x378` (888 -- the
+same value already flagged as coinciding with TERRFX's Abatis "Contig?"
+column). Flee (+0x1c) uses the SAME X but genuinely accumulates. Every other
+field does plain `+=`, so Move is uniquely special.
+
+**Why this matters:** the port's `terrainEffectSum`/`moveCost`
+(rules/movement.cpp) treats a single resolved id as safe ("no accumulation
+needed, just read the row"), but every resolved id -- single or combo --
+passes through this call in the original. Anchor arithmetic (Radford's
+col-69 path 6938->6931, BULL1, dyntrace-captured at 10 MP): the port's model
+gives 6 plain-Grass hexes (TERRFX id 1, class 5/Cavalry, formation 0,
+Move=3) = 18, plus the destination combo hex (Grass+Major Road+Trees, ids
+1/7/4, summed 3+0+3 = 6) = **24** -- matching the port's own current output
+exactly. But **18 alone already exceeds the real 10**, so the gap can NOT be
+confined to combo-hex decomposition: the single-id path must also diverge,
+which only this `FUN_00414b30` finding explains.
+
+**RULED OUT this dig.** (a) ROAD/PIKE for this anchor path: BULL1.MHX +
+TILEINFO/TRANSFX confirm only the two path ENDPOINTS (6938, 6931) carry a
+Major Road overlay; the five intermediate hexes (6932-6937) are plain Grass
+with no road bit -- cross-checked two ways (TILEINFO's TerrFx column and
+MHX's own redundant `u2` bitmask, which agree with the port's
+effectiveTerrFxMask for all 8 hexes). A road-corridor bonus is not the
+mechanism here, whatever it explains elsewhere. (b) FORMATION LOOKUP:
+`state_ComputeHexMoveCost` keys the row lookup on the unit's formation
+exactly as the port's `TerrFxTable::find` does -- no missing discount.
+(c) Incidental: `state_MoveStepLegalCost` (0045e900) reads the **Flee**
+column (+0x1c) instead of Move (+0x10) when the mover is in retreat/flee
+mode -- irrelevant to ordinary moves, but relevant to the rally/retreat
+mechanic (GH #20).
+
+**REGISTER-LEVEL FOLLOW-UP** (`objdump -d -M intel` pass). `FUN_00414b30`
+takes exactly ONE argument (a scratch output-buffer pointer) -- the
+`in_stack_XXXXXXXX` reads Ghidra's decompiler invents are NOT separate call
+arguments; they are raw physical-stack-address peeks into the CALLER's frame,
+exploiting a fixed relationship between `FUN_00414b30`'s entry ESP and two
+temp buffers `state_ComputeHexMoveCost` allocates immediately before the call
+(a fresh copy of the resolved TerrFxRow, then a copy of the running
+accumulator). **This is a fragile, non-reentrant calling convention -- a
+distinct decompiler hazard class from the by-address out-params this stage
+already documented, and worth checking for elsewhere in this codebase.**
+Register-traced: `in_stack_00000018` = the resolved row's own Move field;
+`in_stack_0000006c` = the RUNNING ACCUMULATOR's own ID field (never written
+by this function, so it is whatever seeded the accumulator).
+
+CORRECTION to an earlier reading: `state_BuildTerrainEffects()`, which
+appears to take zero args where it seeds the accumulator, actually receives
+**(unit pointer, DESTINATION hex pointer)** -- traced from the real pushes,
+not the printed call. So the seed is a terrain-effects computation for the
+destination hex via a simpler/single-tile path, and the per-id decomposition
+loop only refines Move/Flee/O-Move/H-Move on top of it.
+
+**STILL OPEN (the reason the anchor number is not yet reproducible).**
+`in_stack_00000078` (X, the Move/Flee adjustment term) lands by offset math
+at accumulator dword-index 3; IF the runtime record's leading four dwords
+mirror TERRFX.TXT's own numeric column order (ID/Class/Formation/Contig? --
+the only four numeric columns before "Move"), then X is the seeded
+destination-hex **Contig?** value. That is a structural inference from offset
+arithmetic, NOT a verified read -- medium confidence, explicitly not pinned.
+The other gate operand (`in_stack_000000d0`, compared against the
+accumulator's ID) is `FUN_00415680`'s return value -- called once before the
+per-id loop with the accumulator pointer, the attack/mode flag, the unit
+pointer, and the destination hex's col/row; its own argument trace reached
+hand-arithmetic depth where transcription error became a real risk, and the
+dig stopped there rather than report a number it could not stand behind.
+
+**NEXT STEP (concrete, bounded, needs a tool this project's read-only oracle
+policy currently forbids):** a live breakpoint at the `FUN_00414b30` call
+site (0x415056) dumping both temp buffers plus the two gate values for (a) a
+plain-Grass destination hex and (b) hex 6931 (the Grass+Major-Road+Trees
+combo on the anchor path), compared against the known real MP costs, would
+settle X and the gate in one session. Static disassembly has reached
+diminishing returns. NOTE the house rule: read-only attach/dump only, never
+watchpoints or continue-under-debugger (the Stage 6 freeze precedent) -- so
+this needs either a policy exception with the owner's supervision, or a
+different instrument (e.g. an instrumented replay of the move in a scratch
+harness once X's candidate identity can be tested against several captured
+moves at once).
+
+**BLAST RADIUS once pinned:** rules/movement.cpp's `moveCost`/
+`terrainEffectSum`, `stepCost`, `legalMoves`, `computeMovePath`,
+`executeMove`'s per-step spend; the two compensating MP overrides in
+`engine/tests/corpus_battle_test.cpp` (the 18-vs-24 citations); ai_planner's
+reachability shading; and combat.h's `checkAttackMpCost` (tuned around the
+inflated leftover-MP assumption) -- expect previously-unaffordable
+move+attack combinations to become affordable, requiring fixture
+re-derivation.

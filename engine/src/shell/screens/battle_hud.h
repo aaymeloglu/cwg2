@@ -99,6 +99,27 @@ int displayedStrength(const BattleUnit& u);
 // extraction mechanism DRLOverviewWindowClass's own CreateWindow record
 // (sizing itself from the map's hex count, mapCols*3+2 x mapRows*3+12)
 // already pointed at.
+//
+// RESOLVED (Stage 8, issue #8): the panel's missing stats -- battlefield.md's
+// Stage 8 "unit detail panel field enumeration" section traces the original's
+// TWO stat-block views (ui_DrawUnitStatBlock, the compact default: MP/FP/
+// #Men as text + Morale/Org/Health as color-coded vertical bars + a supply
+// pip meter; ui_DrawUnitStatBlockExpanded, the "Toggle Unit Data" view: all
+// nine stats as plain decimal text) and confirms live field identity
+// stat7=Organization, stat8=Health, stat9=Morale (correcting docs/formats/
+// udt.md's older cols-7-11 hypothesis). drawUnitPanel() now draws Org/Health/
+// Morale as simple color-coded bars (this port's own fillRect/drawFrame-based
+// meter -- no dedicated bar widget existed, and the PORT-RULE's own "prefer a
+// cheap bar over a citation-only deviation" steer applies) in the panel's
+// previously-blank figurine-slot region, plus a per-side toggle (see
+// expandedView() above) that swaps those bars for a compact Org/Hlth/Mor/Sup/
+// Qual/Exp text block -- NOT a byte-exact reproduction of the original's own
+// 3-row/4-column expanded grid (this port's rects are already
+// port-specific, per every other citation in this file), but the same data,
+// toggle-gated the same way. Deferred, per battlefield.md's own "Honest
+// opens" list: the 4 figurine/tier icons, the strength fill bar (the boxed
+// #Men number substitutes), and the leader mini-panel (Infl/Org/Loyl/Hlth,
+// still completely untraced) -- art-only or untraced, not data gaps.
 class BattleHud {
 public:
     BattleHud() = default;
@@ -304,6 +325,20 @@ public:
     // once the pointer leaves the map.
     void setMapHint(std::string hint) { mapHint_ = std::move(hint); }
 
+    // Stage 8 (issue #8): the original's stat sub-rect toggles between TWO
+    // views on a click -- ui_DrawUnitStatBlock (compact bars, the default)
+    // and ui_DrawUnitStatBlockExpanded ("Toggle Unit Data", all nine stats as
+    // plain text) -- battlefield.md's Stage 8 unit-detail-panel section,
+    // reached in the original via message-bar hint id 103 over the stat
+    // sub-rect. handleEvent() flips this per side on a left MouseDown inside
+    // that side's own stat rect (kLeftLayout.stat/kRightLayout.stat, offset
+    // by panelRect(side)); drawUnitPanel() reads it to pick which of the two
+    // renders. Test seam, same shape as lastSelected().
+    bool expandedView(int side) const {
+        if (side < 0 || side > 1) return false;
+        return expandedView_[size_t(side)];
+    }
+
 private:
     // render()'s three layers, extract-method split (behavior-neutral --
     // quality review flagged render() as a single long function; each
@@ -341,6 +376,9 @@ private:
     IndexedImage terrainSheet_;     // terrain.lbm / nterrain.lbm
 
     std::array<std::optional<int>, 2> lastSelected_{};
+    // See expandedView()'s own citation. Defaults to false (compact/bars) per
+    // side, matching the original's own default (DAT_005286c8/d4 != 2).
+    std::array<bool, 2> expandedView_{};
     std::string mapHint_;
 
     int mapCols_ = 0, mapRows_ = 0;

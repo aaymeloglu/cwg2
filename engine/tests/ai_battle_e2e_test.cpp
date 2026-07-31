@@ -10,11 +10,11 @@
 // interactive battle actually reaches it.
 #include <catch2/catch_test_macros.hpp>
 
-#include <cstdlib>
 #include <filesystem>
 #include <string>
 
 #include "combat_invariants.h"
+#include "corpus_util.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/roster.h"
@@ -26,6 +26,7 @@
 namespace fs = std::filesystem;
 using namespace cwg2;
 using cwg2::harness::assertStateInvariants;
+using cwg2::test::corpusDataRoot;
 using cwg2::test::humanNoopHalf;
 using cwg2::test::TempDir;
 using cwg2::test::writeMinimalLbm;
@@ -409,24 +410,21 @@ TEST_CASE("Stage 7 Task 15: a short vs-AI battle (human plays one side, "
 
 // --- Test 3: corpus -- BULL1, 4+ real turns, human-noop vs AI, both seats ---
 
-namespace {
-fs::path corpusRoot() {
-    if (const char* env = std::getenv("CWG2_DATA")) return fs::path(env);
-    return fs::path(CWG2_REPO_ROOT) / "iso" / "CWG2DATA";
-}
-}  // namespace
-
 TEST_CASE("Stage 7 Task 15: corpus -- BULL1 alternates human-noop and AI "
          "halves for 4+ turns, both AI-side assignments; invariants hold "
          "every half, the turn counter advances, and undo never spans a "
          "half boundary [INV]",
          "[corpus]") {
-    const fs::path root = corpusRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const fs::path root = corpusDataRoot();
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- the
+    // GameDataPaths construction below always reads at that level, so a
+    // partial iso/ (present but no CWG2DATA/ subfolder) SKIPs cleanly here
+    // instead of sailing past the guard and failing messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
 
     for (const int aiSide : {0, 1}) {
         AppContext ctx;
-        const GameDataPaths paths{root};
+        const GameDataPaths paths{root / "CWG2DATA"};
         ctx.paths = paths;
         BattleModel m(loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC"));
         m.playerSide = 1 - aiSide;

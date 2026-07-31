@@ -14,6 +14,7 @@
 // cwg2::rules_test alongside makeSet/makeUnit; combat tests pull it in with
 // `using namespace cwg2::rules_test;`.
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 
@@ -22,6 +23,8 @@
 #include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
+#include "rules/battle_state.h"  // BattleUnit
+#include "rules/combat.h"        // roundHalfAway, terrainEffectSum
 
 namespace cwg2::rules_test {
 
@@ -104,7 +107,15 @@ inline const std::string kTransFxHeader = "TerrFX ID\tIndex\tGraphic id\tLOS Blo
 
 // Grass, class 1, both formations: Move=1 (cheap so units can be positioned
 // adjacently within a small MP budget), Prepared=6, Natural=2 (distinct,
-// nonzero cover values so the cover math is testable).
+// nonzero cover values so the cover math is testable). DELIBERATELY class-1
+// ONLY -- several existing tests key a non-infantry unit's cover/fire-power
+// math on `terrainEffectSum` staying UNRESOLVED (falling back to 0) for
+// classes this table doesn't cover (W1-A fix round: an earlier attempt to
+// extend this table to classes 3/4/5/7 broke those tests' own hand-computed
+// magnitudes -- reverted). A test that needs a class other than 1 to
+// actually RESOLVE terrain (e.g. so `moveCost`/`findRetreatHex` sees a
+// passable hex instead of "blocked") should build its OWN local TerrFxTable
+// rather than widen this shared one.
 inline TerrFxTable makeUniformTerrFx() {
     const std::string row0 =
         "1\tGrass\t1\t0\tGrass\t0\t1\t3\t0\t3\t0\t1\t6\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
@@ -118,6 +129,34 @@ inline TransFxTable makeUniformTransFx() {
     const std::string tsv =
         kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\"(Base terrain, can accept overlays)\"\r\n";
     return parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
+}
+
+// Independently re-derives `refreshUnitMorale`'s own expected result
+// (combat.md's own term table) WITHOUT calling `refreshUnitMorale` back --
+// keeps these tests genuine formula checks, not tautologies. Extracted
+// (Stage 8 W2 quality review, ledger item 3 -- the identical weightedAvg/
+// attritionTerm/clamp(1,99) core had grown to FOUR copies: orders_test.cpp's
+// applyRest test, and three combat_morale_test.cpp tests, two of them new
+// this wave each adding one extra term) from the shape those sites already
+// shared. `leaderBlend` defaults to `1.0` (combat.h's own "no leader
+// resolves -> clamps to 1" citation, `leaderHealthStandIn`'s own no-leader
+// return of `0.0` clamped up by the caller); `weaponTerm` defaults to `0`
+// (WEAPON.TXT's own "Morale effect" column, RAW/UNSCALED, Stage 8 W2-E --
+// `0` when a test's own weapon table carries no such column, matching
+// `weaponIntCol`'s own fallback). `historyStat`/`historyTerm` stay the
+// permanent `0.0` approximation (combat.h's own citation -- CR 0x18/0x19
+// unported) and aren't parameterized here; no test needs a nonzero one yet.
+inline int expectedRefreshedMorale(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
+                                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                   const TransFxTable& transFx, double leaderBlend = 1.0, int weaponTerm = 0) {
+    const int weightedAvg = roundHalfAway(0.20 * unit.stat11 + 0.15 * unit.stat10 + 0.25 * unit.stat8 +
+                                          0.15 * leaderBlend + 0.25 * unit.stat7);
+    const double ratio = unit.origMen > 0 ? double(unit.men) / double(unit.origMen) : 1.0;
+    const int attritionTerm = roundHalfAway((1.0 - ratio) * 25.0);
+    const TerrainEffectSum terrainSum =
+        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::morale);
+    const int terrainMorale = terrainSum.resolved ? terrainSum.total : 0;
+    return std::clamp(weightedAvg - attritionTerm + terrainMorale + weaponTerm, 1, 99);
 }
 
 }  // namespace cwg2::rules_test
