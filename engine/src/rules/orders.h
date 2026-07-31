@@ -349,4 +349,74 @@ BulkResupplyResult endTurnBulkResupply(BattleState& state, int side, const Scena
 std::array<SupplyTierOption, 5> aggregateResupplyLadder(const BattleState& state, int side,
                                                          const ScenarioMap& map, const SpreadTable& weapons);
 
+// ---- Half-boundary sweeps (Stage 8 W3, orders.md §5d) ----
+
+// `ui_SweepIdleUnitsForAutoRest` (`004c00b0`): the idle-unit auto-rest sweep,
+// called by `state_AdvanceTurnCampaign` BEFORE the phase flip, for the
+// ENDING side. NOT a separate bulk formula -- the game auto-issues each
+// qualifying idle unit's own manual Rest-and-Resupply command
+// (`applyRest`'s existing binomial stat-buff + supply-pool chain, reused
+// here UNCHANGED), so the only new logic is the qualification predicate,
+// an AND of ALL of (orders.md §5d, raw-disasm-verified conjunct order,
+// spec-review fix round -- an earlier draft wrongly rendered the last two
+// as OR):
+//   - `side` matches the ending side (the caller's own `side` param).
+//   - `outcomeCode == 0` (active -- not routed/killed/destroyed).
+//   - `mp == UNITTYPE[unitTypeIdx].MP` (the unit's own full move allotment,
+//     the SAME "MP" column `turn.cpp`'s own `resetUnitsForNewTurn` reads --
+//     untouched this half, i.e. it neither moved, attacked, rested, nor dug
+//     in: each of those order appliers zeroes `mp` at its own tail).
+//   - `arrivalTurn == 0` (already on-board, not a pending reinforcement).
+// The original ANDs this last conjunct with `(g_NetPlayerCount<2 ||
+// g_AiAutoPlay==0)` -- a networked-game-only gate this port never models
+// (no network play exists here), so that disjunct is always true in every
+// game this port can represent and is correctly omitted rather than
+// silently dropped (it would never evaluate false anyway).
+// `tier` is the ladder amount to apply (orders.md §5d: `DAT_005154d4`, the
+// player's own choice in the end-turn bulk-resupply modal for a human side;
+// the caller's own citation covers the AI-autoplay default). `difficulty`/
+// `timeOfDayBonus` thread straight to the reused `applyRest`/
+// `applyRestDigInStatBuff` stat-buff chain.
+struct IdleAutoRestResult {
+    int unitsRested = 0;
+};
+IdleAutoRestResult sweepIdleUnitsForAutoRest(BattleState& state, int side, const SpreadTable& unitTypes,
+                                            const SpreadTable& weapons, const ScenarioMap& map,
+                                            const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                            const TransFxTable& transFx, SupplyTier tier, Rng& rng, int difficulty,
+                                            int timeOfDayBonus);
+
+// `combat_DrlSweepRoutedUnitsForRally` (`00497f60`): the routed-unit rally/
+// settle sweep, called by `state_AdvanceTurnCampaign` AFTER the phase flip,
+// for the NEW (incoming) side, immediately before that side's own
+// arrival/reset pass. Walks every unit of `side` with `outcomeCode == 2`
+// (routed) and, for each: applies the terrain settle bonus
+// (`combat_DrlApplyRestSettlingHealthRecover`/`OrgRecover`, 00466e40/
+// 00466ff0 -- the SAME O-Rest/H-Rest TERRFX columns/shared roller `applyRest`
+// uses, mode kAdd, but a DIFFERENT, smaller mechanism scoped to routed units
+// only, no supply-pool/legality-gate/mp-zero side effects), THEN attempts
+// ONE rally roll via `rules::attemptRally` (combat.h) -- success clears
+// `outcomeCode` to 0 (GH issue #20's own manual-Rally-mechanism reset,
+// auto-fired here instead of player-clicked); failure forces
+// `resolveRetreatOrDestroy(..., MoraleOutcome::kRout, ...)` (this sweep's
+// own real target, `combat_DrlExecuteRetreatOrSurrender`, is a still-
+// unported sibling of the already-ported `combat_DrlResolveRetreatOrDestroy`
+// -- reusing the existing port function is the disclosed, bounded
+// approximation the team's own steer called for, not a fabrication).
+// `awayFromHex` for that retreat-hex search is the unit's OWN current hex
+// (no live attacker/opponent exists at half-start to derive a real "away
+// from" direction from -- an honest no-directional-bias reading, not an
+// invented one, since `hexDirection(hex, hex)` never excludes any of the 6
+// neighbors).
+struct RoutedRallyResult {
+    int rallied = 0;
+    int forcedRetreat = 0;
+    int destroyed = 0;
+};
+RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const SpreadTable& unitTypes,
+                                           const SpreadTable& weapons, const ScenarioMap& map,
+                                           const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                           const TransFxTable& transFx, Rng& rng, int difficulty,
+                                           int timeOfDayBonus);
+
 }  // namespace cwg2

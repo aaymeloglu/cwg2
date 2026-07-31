@@ -567,4 +567,84 @@ std::array<SupplyTierOption, 5> aggregateResupplyLadder(const BattleState& state
     return totals;
 }
 
+IdleAutoRestResult sweepIdleUnitsForAutoRest(BattleState& state, int side, const SpreadTable& unitTypes,
+                                             const SpreadTable& weapons, const ScenarioMap& map,
+                                             const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                             const TransFxTable& transFx, SupplyTier tier, Rng& rng, int difficulty,
+                                             int timeOfDayBonus) {
+    IdleAutoRestResult result;
+    // The SAME "MP" column turn.cpp's own resetUnitsForNewTurn reads --
+    // orders.h's own citation on why this is the real discriminator, not
+    // BattleUnit::movedThisHalf (a coarser, separately-approximated flag
+    // the pre-existing endTurnBulkResupply pass uses).
+    const int mpCol = findColumn(unitTypes, "MP");
+    for (size_t i = 0; i < state.units.size(); ++i) {
+        BattleUnit& unit = state.units[i];
+        if (unit.side != side) continue;
+        if (unit.outcomeCode != 0) continue;              // active only
+        if (unit.arrivalTurn != 0) continue;               // already on-board
+        const int fullMp = cellIntAt(unitTypes, unit.unitTypeIdx, mpCol, unit.mp);
+        if (unit.mp != fullMp) continue;                   // untouched this half
+
+        const OrderResult r = applyRest(state, int(i), unitTypes, map, tileInfo, terrFx, transFx, weapons, tier, rng,
+                                        RestDigInStatParams{difficulty, timeOfDayBonus}, nullptr);
+        if (r.ok) ++result.unitsRested;
+        // An unaffordable/illegal-terrain unit is SKIPPED (applyRest's own
+        // refusal leaves it untouched), not an abort of the whole sweep --
+        // same "later units may still qualify" posture as endTurnBulkResupply.
+    }
+    return result;
+}
+
+RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const SpreadTable& unitTypes,
+                                           const SpreadTable& weapons, const ScenarioMap& map,
+                                           const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                                           const TransFxTable& transFx, Rng& rng, int difficulty,
+                                           int timeOfDayBonus) {
+    RoutedRallyResult result;
+    // combat_DrlRollStatDamage mode=1 (restore), difficulty/leader-formula
+    // shared with the rest of this file's own reader (combat.h's own
+    // citation) -- rearAttackEligible=false, the SAME honest reading
+    // applyRestDigInStatBuff already uses for a non-combat context.
+    for (size_t i = 0; i < state.units.size(); ++i) {
+        if (state.units[i].side != side || state.units[i].outcomeCode != 2) continue;
+        const int unitIdx = int(i);
+
+        // Settle bonus (combat_DrlApplyRestSettlingHealthRecover/OrgRecover,
+        // 00466e40/00466ff0): the SAME O-Rest/H-Rest columns/shared roller
+        // applyRest's own stat buff uses, reused via statFieldRecovery
+        // directly (no supply-pool/legality-gate/mp-zero side effects --
+        // this is a DIFFERENT, smaller mechanism than applyRest, orders.h's
+        // own citation).
+        {
+            BattleUnit& unit = state.units[i];
+            const int p = statDamageSuccessProbability(difficulty, StatDamageMode::kAdd,
+                                                       /*rearAttackEligible=*/false, unit.stat10, unit.stat11,
+                                                       leaderU7For(state, unit));
+            unit.stat7 = statFieldRecovery(unit, unitTypes, map, tileInfo, terrFx, transFx, &TerrFxRow::restRecover7,
+                                          unit.stat7, p, timeOfDayBonus, rng);
+            unit.stat8 = statFieldRecovery(unit, unitTypes, map, tileInfo, terrFx, transFx, &TerrFxRow::restRecover8,
+                                          unit.stat8, p, timeOfDayBonus, rng);
+        }
+
+        if (attemptRally(state, unitIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map)) {
+            state.units[i].outcomeCode = 0;  // GH #20's own reset semantics -- the ONLY writer of outcomeCode==0
+            ++result.rallied;
+        } else {
+            // Forced retreat/surrender -- 00497f60's own real target
+            // (combat_DrlExecuteRetreatOrSurrender) is a still-unported
+            // sibling of the already-ported combat_DrlResolveRetreatOrDestroy;
+            // reusing the latter here is the disclosed, bounded
+            // approximation orders.h's own citation names. `awayFromHex` is
+            // the unit's own hex (no live opponent to derive a real
+            // direction from at half-start -- an honest no-bias reading).
+            const RetreatResolution retreat = resolveRetreatOrDestroy(
+                state, unitIdx, state.units[i].hexId, MoraleOutcome::kRout, unitTypes, map, tileInfo, terrFx, transFx);
+            ++result.forcedRetreat;
+            if (retreat.destroyed) ++result.destroyed;
+        }
+    }
+    return result;
+}
+
 }  // namespace cwg2

@@ -397,7 +397,23 @@ public:
     // happens), devFinishEndTurn below is the "silently" half (no modal
     // wrapper, no bulk-resupply PREVIEW dialog).
     BulkResupplyResult devApplyBulkResupply(SupplyTier tier) {
-        return endTurnBulkResupply(model_.state, model_.state.currentSide, model_.set.map, weapons_, tier);
+        const BulkResupplyResult result =
+            endTurnBulkResupply(model_.state, model_.state.currentSide, model_.set.map, weapons_, tier);
+        // Stage 8 W3 -- the idle-unit auto-rest sweep (orders.md §5d,
+        // ui_SweepIdleUnitsForAutoRest 004c00b0): runs alongside the bulk
+        // resupply pass above (both are the ENDING side's own pre-flip
+        // work, state_AdvanceTurnCampaign's own 004c0070 wrapper), at the
+        // SAME `tier` the bulk pass just used -- orders.md's own citation:
+        // "DAT_005154d4... the player's OWN choice in the... end-turn
+        // resupply modal" is this exact tier for a human side; AI sides
+        // reuse whatever `devApplyBulkResupply` was called with
+        // (AiTurnDriver's own SupplyTier::kFull default). difficulty/
+        // day-phase bonus stay at the same 0/0 default the dig-in call site
+        // already accepts (battle_screen_input.cpp's own "no GameDataPaths
+        // handle" TODO) -- a pre-existing gap, not new to this sweep.
+        sweepIdleUnitsForAutoRest(model_.state, model_.state.currentSide, unitTypes_, weapons_, model_.set.map,
+                                  tileInfo_, terrFx_, transFx_, tier, rng_, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+        return result;
     }
     // Clears the undo stack without touching anything else -- AiTurnDriver's
     // own "undo must not span the AI half" seam (Stage 6's existing

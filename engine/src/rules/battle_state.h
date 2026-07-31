@@ -232,18 +232,29 @@ struct BattleUnit {
     // clear. state_ResetUnitsForNewTurn (004c0970) does NOT touch it (only
     // the adjacent +0xa4..+0xa9 attackedFromDir log and the +0xa0 MP field).
     // While +0xac==2, the original also hard-BLOCKS movement outright
-    // (state_ValidateMoveOrder 0045bd70:30) -- neither that block nor the
-    // Rally action/command pair is ported (GH issue #20, filed this pass).
+    // (state_ValidateMoveOrder 0045bd70:30) -- that block stays unported
+    // (GH issue #20's own move-block half); the PLAYER-driven Rally UI
+    // action/command pair (the 5-attempt `param_2==0` variant) also stays
+    // unported -- but GH #20 is PARTIALLY landed (Stage 8 W3): the
+    // AUTOMATIC single-roll variant (`combat_DrlAttemptRally`'s own
+    // `param_2!=0` branch, `rules::attemptRally`) now runs every half-start
+    // via `orders::sweepRoutedUnitsForRally` (orders.md §5d), which DOES
+    // reset outcomeCode to 0 on success -- a second, real writer of
+    // +0xac==0 alongside the still-unported manual 'Y' command, both
+    // reachable in this port now.
     //
-    // PORT DEVIATION (labeled, not a guess about 'Y'): this port has no
-    // functional consequence tied to outcomeCode other than the render pose,
-    // and no Rally action to clear it -- with NO reset at all, a routed unit
-    // would render the fleeing pose while marching normally, a visual state
-    // the ORIGINAL could never produce (its own move-block prevents a
-    // routed unit from moving while posed). To keep the port's visuals a
-    // strict subset of what the original could show, `resolveAttack`'s
-    // caller-visible move path clears this to 0 on the routed unit's next
-    // COMPLETED move -- see movement.cpp's own citation at that write site.
+    // PORT DEVIATION (labeled, not a guess about 'Y'): before the automatic
+    // rally sweep above landed, this port had no functional consequence
+    // tied to outcomeCode other than the render pose -- with no reset at
+    // all, a routed unit would render the fleeing pose while marching
+    // normally, a visual state the ORIGINAL could never produce (its own
+    // move-block prevents a routed unit from moving while posed). To keep
+    // the port's visuals a strict subset of what the original could show,
+    // `resolveAttack`'s caller-visible move path ALSO clears this to 0 on
+    // the routed unit's next COMPLETED move -- see movement.cpp's own
+    // citation at that write site (unchanged by the sweep above, a THIRD
+    // writer of +0xac==0 this port carries that the original does not, for
+    // the same visual-consistency reason).
     int outcomeCode = 0;
 };
 

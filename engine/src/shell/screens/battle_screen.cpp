@@ -276,6 +276,15 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     const int endingTurn = model_.state.turn;
     const int endingHalf = model_.state.currentSide;
     const EndHalfResult result = TurnController::endHalf(model_.state, unitTypes_);
+    // Stage 8 W3 -- the routed-unit rally/settle sweep (orders.md §5d,
+    // combat_DrlSweepRoutedUnitsForRally 00497f60): runs for the NEW
+    // (incoming) `model_.state.currentSide` immediately after endHalf's own
+    // flip -- matching the original's own "immediately before FUN_004c02d0"
+    // ordering (endHalf's own arrival/reset pass, above, is order-
+    // independent of this sweep: neither reads mp/fired/movedThisHalf, the
+    // only fields endHalf's own tail touches).
+    sweepRoutedUnitsForRally(model_.state, model_.state.currentSide, unitTypes_, weapons_, model_.set.map, tileInfo_,
+                            terrFx_, transFx_, rng_, /*difficulty=*/0, /*timeOfDayBonus=*/0);
     if (combatLog_) {
         combatLog_->logTurnTransition(endingTurn, endingHalf, result.turnAdvanced,
                                       combatLogSideSummaryFor(model_, 0), combatLogSideSummaryFor(model_, 1));

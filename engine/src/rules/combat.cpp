@@ -1368,6 +1368,24 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
     return attackNumber;
 }
 
+bool attemptRally(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
+                  const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
+                  const ScenarioMap& map) {
+    const int cls = unitClassOf(state.units[size_t(unitIdx)], unitTypes);
+    // FUN_00463a00's own class-keyed threshold table (combat.h's own
+    // citation): {4,5,6} -> 0.95, the artillery family {7,8,9,10,11,12} ->
+    // 1.1, everything else -> 1.05.
+    double threshold = 1.05;
+    if (cls == 4 || cls == 5 || cls == 6)
+        threshold = 0.95;
+    else if (cls == 7 || cls == 8 || cls == 9 || cls == 10 || cls == 11 || cls == 12)
+        threshold = 1.1;
+
+    const double attackNumber = calcAttackNumber(state, unitIdx, /*opponentIdx=*/unitIdx, unitTypes, weapons, terrFx,
+                                                 transFx, tileInfo, map, /*indirectFire=*/false);
+    return attackNumber > threshold;
+}
+
 MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes) {
     // GAP 3 CLOSED (Stage 8 W1-A fix round, spec-review correction, bug 8a,
     // combat.md Task 15 backlog). 00463df0's own full raw-disasm has THREE

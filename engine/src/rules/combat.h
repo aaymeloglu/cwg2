@@ -802,6 +802,30 @@ int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTy
                       const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
                       const ScenarioMap& map);
 
+// combat_DrlAttemptRally (`00463b40`), single-roll variant (`param_2 != 0`,
+// re/annotations/functions.d/sweep.tsv's own citation): the automatic
+// per-half-start rally attempt `orders::sweepRoutedUnitsForRally` uses, NOT
+// the player-driven 5-attempt loop (`param_2 == 0`, the manual Rally UI
+// action -- GH issue #20, still unported, a separate follow-up). Success
+// iff `calcAttackNumber(...) > threshold`, `threshold` from
+// `FUN_00463a00`'s own class-keyed table (raw-PE-verified immediates): 0.95
+// for class 4/5/6 (HQ/Cavalry/Scout), 1.1 for the artillery family (7/8/9/
+// 10/11/12), 1.05 otherwise.
+//
+// `opponentIdx` (disclosed approximation): `00463b40`'s own call to
+// `combat_DrlCalcAttackNumber` has its arguments dropped by the decompiler
+// at this specific site (the same "dropped args" hazard flagged for this
+// whole function family) -- there is no live combat opponent for a routed
+// unit rallying at half-start to derive a real value from, so this passes
+// the unit's OWN index as `calcAttackNumber`'s `opponentIdx`, degrading
+// that formula's terrain term to read the unit's own hex rather than
+// inventing an unverified opponent reference (its elevation term is
+// already a hardcoded 0.0 stub project-wide, issue #17, so this choice
+// only affects the terrain sub-term).
+bool attemptRally(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
+                  const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
+                  const ScenarioMap& map);
+
 // combat_DrlCalcAttackNumber (`FUN_00464f70`): the "how hard is this unit
 // being pressed" scalar `retreatCheck`'s own threshold compares against.
 // `indirectFire` zeroes the elevation-delta term (the weapon's own
