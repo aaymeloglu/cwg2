@@ -683,12 +683,14 @@ instead reflect the separate per-turn decay combat.md's Dyntrace section
 documents, uncompensated). Union (the side NOT ending its turn) records
 show smaller, inconsistent deltas and no `+0x9c`/`+0xd8` change at all —
 confirming this is a per-SIDE end-turn action, not a blanket per-unit one.
-The exact iterating loop over `g_MoveOrderQueue` is still not isolated in
-Ghidra — that part of this note stays a bounded dead end — but "resupply
-targets exactly the units that didn't move/attack this turn, granting a
-fixed stat+supply bundle" is no longer inference. See combat.md's
-"Dyntrace 2026-07-11" section (`End-turn bulk resupply` subsection) for
-the full per-record table.
+**RESOLVED (Stage 8 W3, 2026-07-31 oracle dyntrace)** — it is not a loop
+over `g_MoveOrderQueue` at all. See §5d below: `FUN_004c00b0`, dispatched
+from `state_AdvanceTurnCampaign` at half-end, walks the roster directly
+and auto-issues a synthetic tag-`'R'` Rest-and-Resupply command (the same
+command a player's manual Rest order builds) for every unit whose
+movePoints still equal its full type allotment — i.e. every unit that
+took no MP-costing action this half. See combat.md's Stage 8 W3 section
+for the full per-record oracle validation.
 
 ## 4. Undo
 
@@ -1024,6 +1026,128 @@ to look.
 gameplay.md §10): `state_ShowReinforcementsReport` (`00447650`) — a
 separate, on-demand list/browser of units due to arrive for the current
 player, distinct from the automatic per-half placement above.
+
+### 5d. Half-boundary automatic sweeps — RESOLVED (Stage 8 W3, closes the
+###     §3c "exact iterating loop" bounded dead end and combat.md's Stage 8
+###     W3 open item 2)
+
+`state_AdvanceTurnCampaign` (`004bf710`) runs TWO per-side, roster-wide
+sweeps at every half boundary, one on each side of the phase/player flip
+(the flip itself is `state.md`/§5a's already-pinned `g_CurrentPhase`
+0x3a0↔0x3a1 branch):
+
+**Before the flip, for the ENDING `g_CurrentPlayer`**: `FUN_004c0070`
+(`ui.tsv`, already characterized) calls `state_ArriveReinforcements(...,
+mode=0)` then **`FUN_004c00b0`** — named this pass **the idle-unit
+auto-rest/resupply sweep**. Its own sole caller is `FUN_004c0070`; its own
+body (`re/export/decomp/004c00b0_FUN_004c00b0.c`) is a straight-line
+per-unit roster walk (`for i in 0..g_NumUnits`, stride `0xf8`) qualifying
+each unit on ALL of:
+
+- `side (+0xb4) == g_CurrentPlayer`
+- `outcome (+0xac) == 0` (active — not routed/killed/destroyed)
+- **`movePoints (+0xa0) == UNITTYPE[unitTypeId].fullMP (g_UnitTypeTable+0x30)`**
+  — the discriminator: the unit's move allotment is untouched, i.e. it
+  neither moved, attacked, rested, nor dug in this half (each of those
+  order appliers ends the unit's half by zeroing `movePoints`, confirmed
+  read directly in `input_ApplyAttackCommand`/`0044d2b0`:53 and
+  `input_ApplyRestCommand`/`0044cbf0`:36, the identical tail pattern)
+- `(not AI-autoplay net game) || arrivalTurn/+0x98 == 0` (already arrived
+  on-board, not a pending off-board reinforcement)
+
+On qualify: builds (`FUN_0044c330`, which writes `DAT_00502cc0._0_1_ =
+0x52` — ASCII `'R'`, the exact `input_ApplyRestCommand` tag) and submits
+(`input_SubmitCommand`) a synthetic Rest-and-Resupply order for that unit,
+at a ladder-tier amount (`local_d8`, the same `0x410..0x414` magic tiers
+this file's §3c already documented from `ui_ConsumeSupplyPool`) taken from
+**`DAT_005154d4`** — which `input_ApplyEndTurnCommand` (`0044d0e0`:19)
+stashes directly from the player's OWN choice in the "Enter amount to
+resupply all units that did not move this turn" end-turn modal
+(gameplay.md §6). For AI-autoplay non-network sides only, `FUN_004c00b0`
+instead probes `FUN_004bd870` at escalating tiers to pick the richest one
+the side's supply pool can afford. After the per-unit loop, one
+unconditional tag-`'X'` (`0x58`, `FUN_0044c3a0`) command is submitted —
+an unrelated end-of-pass signal, not itself part of recovery (not chased
+further).
+
+**Net effect**: this is not a separate bulk formula. It is the game
+auto-issuing each idle unit's own manual Rest order, so the stat7/stat8/
+supply write-side is IDENTICAL to §9's already-validated `ui_ApplyRestEffects`
+→ `FUN_004669a0`/`FUN_00466a80` → `combat_DrlRollStatDamage` (mode=1)
+binomial chain — no new formula for the build task to implement, only the
+auto-trigger condition above.
+
+**After the flip, for the NEW `g_CurrentPlayer`** (about to begin its
+half): **`FUN_00497f60(sideParam)`** — named this pass **the routed-unit
+rally/settle sweep** — walks the roster for units of `side==param_1` with
+`outcome (+0xac) == 2` (routed), and for each: calls the retreat-settling
+pair `combat_DrlApplyRestSettlingHealthRecover`/`OrgRecover` (`00466e40`/
+`00466ff0`, `combat.tsv`, already named — reads the SAME O-Rest/H-Rest
+TERRFX columns as the rest sweep above but is a DIFFERENT, smaller
+mechanism scoped only to routed units, not idle ones), then attempts one
+rally roll via **`combat_DrlAttemptRally(unitIdx, 1)`** — this resolves
+that function's own previously-open item (`sweep.tsv:272`: "the param_2!=0
+branch... its caller is NOT input_HandleUnitActionClick... left open" —
+it is `FUN_00497f60`), and on rally failure forces the retreat/surrender
+resolution (`combat_DrlExecuteRetreatOrSurrender(unitIdx, 0)`), with a
+final `FUN_0046c670` cleanup if the unit ends up off-board
+(`currentHex==-1`). Called immediately before `FUN_004c02d0` (the
+arrival-modal + `state_ResetUnitsForNewTurn` + AI-order-setup wrapper for
+the incoming side) — i.e. a routed unit gets one automatic rally chance
+right before its own side's half properly starts.
+
+**Validated against the owner's oracle** (`re/extracted/dyntrace-oracle-w3/`,
+after-attack-2 → after-attack-3 roster dumps, `re/scripts/
+dyntrace_decode_morale.py`): idle units (1003/1005/1016/1017/1019-1021)
+show `movePoints` unchanged (already full) across the boundary and picked
+up the stat7/stat8/supply bump; units that acted this half (1018, 1010)
+show `movePoints` at 0 during the SAME window (spent by firing/attacking,
+per `input_ApplyAttackCommand`'s own MP-zeroing tail) with stat7/stat8/
+supply completely flat — correctly excluded — and only pick up a FRESH
+full `movePoints` value from the following `state_ResetUnitsForNewTurn`
+call, with no stat change at all (matches "1018 stayed 82/76" exactly).
+Unit 1009's own decline (`movePoints 5→0`, stat7/8/9/supply falling) is
+the SEPARATE, additive per-attack organization/health wear mechanic
+(`combat.md`'s Stage 8 W3 per-attack decrement section) — 1009/1010 are
+independently identified as the attacking Confederate melee units in that
+SAME oracle session, not evidence against this sweep.
+
+**`DAT_004ed160`** gates both `FUN_004c0070`'s call site and (per
+`ui.tsv:406`'s existing row) `FUN_004c02d0`'s — its own condition is left
+HONESTLY OPEN, unpinned this pass (no existing global annotation; likely
+an editor/replay-suppress flag given its other known gate sites).
+
+**Day/night coupling — `combat_DrlTurnScheduleDamageBoost` (`00466610`) is
+now FULLY PINNED, not just this section's own rest/dig-in reader.** The
+SAME `DAT_007d0d20` field-0 code this function reads (0=day→+0, 1=night→+4,
+else=dawn/dusk→+2 — this section's own timeOfDayBonus citation above) is
+read a THIRD time, independently, inside `state_AdvanceTurnCampaign` itself
+(`004bf710`:206: `if (field∈{1,2,3}) audio_StartSample()`) — the
+already-documented Night/Dawn/Dusk turn-cue trigger (av.md/unitgfx.md,
+Stage 7 Task 10). All three consumers (this rest/dig-in bonus, the
+per-attack damage boost in `combat.md`'s Stage 8 W3 section, and the audio
+cue) read the identical table the identical way: a single day-phase state
+code, not three separate unrelated structures. The port already carries
+this data (`turn_schedule.h`, Stage 6) — the boost is portable as a real
+lookup, not an approximated constant.
+
+**Port-rule**: at half-end, before the MP-replenish reset, for every unit
+on the ending side that is active, on-board, and still at full movePoints
+this half, auto-apply the existing rest-variant stat buff
+(`applyRestDigInStatBuff`/`refreshUnitMorale`, discriminant 0) at the
+ladder-tier amount the player chose in the end-turn resupply modal
+(fixed default, e.g. "Full Supply," for AI/auto-play sides — the AI's own
+tier-affordability search is a nice-to-have, not required for fidelity).
+Separately, for every routed unit on the side about to begin its half,
+auto-apply the terrain settle bonus then one `combat_DrlAttemptRally`
+single-roll attempt before forcing retreat/surrender — this reuses the
+existing manual Rally mechanism (GH #20), auto-fired once per routed unit
+per half-start rather than player-clicked. TERRFX columns needed: 21/22
+(O-Rest/H-Rest) are ALREADY ported (`gamedata/terrfx.h`'s
+`restRecover7`/`restRecover8`, this file's §9); 23-26 (O/H-Attack,
+O/H-Defend, the per-attack decrement components) are NEW this Stage 8 W3
+pass and still need adding to `TerrFxRow` — see `combat.md`'s Stage 8 W3
+section for their exact column identities and the build task's own note.
 
 ## 6. Stat-block writer (unit panel numeric layout)
 

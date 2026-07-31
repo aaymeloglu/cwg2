@@ -4834,12 +4834,25 @@ the Rest/DigIn order appliers `FUN_004669a0`/`FUN_00466a80` (`gamedata/
 terrfx.h`'s own citation) and by a candidate retreat-settling pair (below).
 
 **Boost, `combat_DrlTurnScheduleDamageBoost` (`00466610`)** — deterministic,
-not random: 0/2/4 keyed by `*(int*)(&DAT_007d0d20 + g_TurnScheduleIndex*0x14)`
-(field 0 of a per-turn-schedule record) being 0/1/other. Not chased further
-this pass; the same table surfaces independently in `ai_DrlEmitGroupOrders`'s
-own Rest-forcing overrides (`ai.tsv`) — the single most-repeated unexplained
-structure in this whole investigation, and the most likely key to the
-still-unlocated auto-recovery mechanism below.
+not random: 0/4/2 keyed by `*(int*)(&DAT_007d0d20 + g_TurnScheduleIndex*0x14)`
+(field 0 of a per-turn-schedule record) being 0/1/other. **FULLY PINNED
+(Stage 8 W3 follow-up, 2026-07-31)**: this is the SAME day-phase code
+`orders.md` §9 already reads as its own rest/dig-in `timeOfDayBonus` (0
+day / 4 night / 2 twilight — identical numbers, identical field), and the
+SAME field `state_AdvanceTurnCampaign` (`004bf710`:206) reads a third time
+to gate the Night/Dawn/Dusk audio cue (`if (field∈{1,2,3})
+audio_StartSample()`, av.md/unitgfx.md's already-documented Stage 7 Task
+10 turn-cue pin). Three independent consumers, one table, one semantics —
+not three separate unrelated structures as this row previously framed it,
+and NOT the key to a separate unresolved mechanism: the turn-boundary
+auto-recovery dispatch (below) does not read this table at all — its own
+dispatch site was found directly (`orders.md` §5d). Upgraded from "unchased
+table key, approximate as constant" to **fully portable**: the port
+already carries this data (`turn_schedule.h`, Stage 6), so this boost can
+be a real lookup rather than an approximated constant. The same table
+ALSO surfaces in `ai_DrlEmitGroupOrders`'s own Rest-forcing overrides
+(`ai.tsv`) — a fourth, AI-side consumer of the identical day-phase code,
+left uncross-referenced in detail here (out of this section's own scope).
 
 ### Firing count per attack — depends on which `do_the_combat` wrapper
 
@@ -4942,31 +4955,33 @@ own terrain/formation** — it can and does legitimately produce zero.
    this formula directly rather than needing a static reconstruction;
    empirical closure happens via the port's own grind + the owner's next
    oracle comparison, per the coordinator's own steer.
-2. **The turn-boundary auto-recovery mechanism is real (owner's oracle:
-   idle units +5..+9 stat7/stat8, +2 supply between two real attacks;
-   engaged units excluded) but its dispatch site was NOT located.** Ruled
-   out this pass: `state_ResetUnitsForNewTurn` (`004c0970`, only resets
-   movePoints/attacked-from-direction); `FUN_0042b0b0` (operates on
-   `g_UnitBattleData`, the dead non-DRL on-board struct, confirmed never
-   mutating in a real battle per this file's own Dyntrace 2026-07-11
-   section); the sole caller of a Rest-column-reading restore pair
+2. **RESOLVED (Stage 8 W3 follow-up, 2026-07-31 oracle dyntrace) — the
+   turn-boundary auto-recovery mechanism's dispatch site is `FUN_004c00b0`,
+   called from `state_AdvanceTurnCampaign` (`004bf710`, confirmed the best
+   lead this section named) via `FUN_004c0070` (before the phase flip, for
+   the ending side).** It is NOT a bulk formula distinct from the Rest
+   order — it is the game auto-issuing each idle unit's own manual
+   Rest-and-Resupply command (tag `'R'`, same builder `input_ApplyRestCommand`
+   uses), qualified on `movePoints == UNITTYPE.fullMP` (untouched this half)
+   plus active/on-board/side checks. The retreat-settling pair
    `combat_DrlApplyRestSettlingHealthRecover`/`OrgRecover` (`00466e40`/
-   `00466ff0`, `combat.tsv`) — that caller is an uncharacterized function at
-   `00497f60` neighboring `combat_DrlExecuteRetreatOrSurrender`, reading as a
-   per-unit retreat-settling bonus, not a bulk sweep. Confirmed NOT the
-   explicit Rest/DigIn order pair `FUN_004669a0`/`FUN_00466a80` either — that
-   pair has exactly 2 callers total, both explicit player-issued UI commands.
-   Best unchased lead: `state_AdvanceTurnCampaign` (`0x4bf710`, not opened
-   this pass) or `ai_SetupTurnOrders`, and/or the `DAT_007d0d20`/
-   `g_TurnScheduleIndex` table already implicated in the boost function and
-   in `ai_DrlEmitGroupOrders` — this table's independent double-appearance
-   (once in `combat_DrlTurnScheduleDamageBoost`'s own boost lookup, once in
-   `ai_DrlEmitGroupOrders`'s Rest-forcing overrides) is the note motivating
-   `state_AdvanceTurnCampaign` as the best lead: a per-turn schedule keyed
-   the same way is exactly what a bulk idle-unit sweep would need to consult.
-   **A parallel investigation is chasing this dispatch site directly as of
-   this writing — do not duplicate, cross-reference its findings when it
-   lands rather than re-opening `state_AdvanceTurnCampaign` from scratch.**
+   `00466ff0`) remain correctly characterized as their OWN, separate,
+   smaller mechanism — their sole caller `FUN_00497f60` is a per-SIDE sweep
+   over ROUTED units specifically (not "a per-unit... not a bulk sweep" as
+   this section previously read; it IS a bulk (per-side) sweep, just
+   scoped to routed units rather than idle ones), called from the SAME
+   `state_AdvanceTurnCampaign`, AFTER the phase flip, for the incoming
+   side, immediately before the arrival/reset wrapper `FUN_004c02d0`. It
+   was NOT `ai_SetupTurnOrders` (a red herring, downstream of
+   `FUN_004c02d0`, unrelated to either sweep) and it does NOT read
+   `DAT_007d0d20`/`g_TurnScheduleIndex` at all — that table's own triple
+   appearance (boost function, `ai_DrlEmitGroupOrders`, and now also the
+   Night/Dawn/Dusk audio cue inside this same `state_AdvanceTurnCampaign`)
+   is fully resolved above as three/four unrelated day-phase consumers, not
+   a clue toward this dispatch. Full mechanism, qualification rule, and
+   oracle cross-validation: `orders.md` §5d. `combat_DrlRollStatDamage`
+   (`00466b80`) needs no new characterization here — the auto-issued Rest
+   command reuses its already-pinned mode=1 restore path unchanged.
 3. **A movement-fatigue pair was found and named while censusing every
    roster `+0x74`/`+0x78` writer** (`state_DrlApplyMarchOrgFatigue`/
    `HealthFatigue`, `0045df00`/`0045e100`, `state.tsv`) — gated behind
@@ -4984,17 +4999,22 @@ own terrain/formation** — it can and does legitimately produce zero.
 Both components, both roles, per-wrapper firing count (table above);
 terrain lookup uses the acting unit's hex AFTER any move-to-attack step;
 all three `combat_DrlRollStatDamage` difficulty arms (65/50/formula, the
-formula arm needs the leader-u7 correction above); the deterministic 0/2/4
-boost (approximate as a documented constant if the turn-schedule key isn't
-resolved by build time); floor-clamp at 1 on every write, no exceptions
-found across any of the 6 stat-writing functions this investigation touched;
-`rng_SrandCrt()` reseed-per-call means `combat_DrlRollStatDamage`'s RNG
-stream must be isolated from the port's continuous replay stream (VariantRng
-precedent — a reseed-per-call source desyncs a stream expecting monotonic
-advancement); GH #11's counter-battery duel block ports as casualties-only,
-never multiplying org/health; the turn-boundary auto-recovery mechanism
-(open item 2) is a separate, cross-referenced follow-up, not a blocker on
-landing the two decrement components. `engine/src/gamedata/roster.h`'s
-`LeaderRecord::u7` comment needs a one-line update noting
-`combat_DrlRollStatDamage` as a second live reader (build task's touch, not
-this investigation's — notes-only this pass).
+formula arm needs the leader-u7 correction above); the deterministic 0/4/2
+boost is now FULLY PINNED AND PORTABLE (Stage 8 W3 follow-up, above) — a
+real `turn_schedule.h` lookup, not an approximated constant; floor-clamp at
+1 on every write, no exceptions found across any of the 6 stat-writing
+functions this investigation touched; `rng_SrandCrt()` reseed-per-call means
+`combat_DrlRollStatDamage`'s RNG stream must be isolated from the port's
+continuous replay stream (VariantRng precedent — a reseed-per-call source
+desyncs a stream expecting monotonic advancement); GH #11's counter-battery
+duel block ports as casualties-only, never multiplying org/health; the
+turn-boundary auto-recovery mechanism (open item 2) is RESOLVED — see
+`orders.md` §5d for its own port-rule (auto-trigger condition only, reusing
+the existing Rest-order stat formula, no new formula to build). TERRFX
+columns: 21/22 (O-Rest/H-Rest) are ALREADY ported (`gamedata/terrfx.h`,
+`orders.md` §9); 23-26 (O/H-Attack, O/H-Defend, this section's own
+decrement components) are NEW and still need adding to `TerrFxRow` for the
+build task. `engine/src/gamedata/roster.h`'s `LeaderRecord::u7` comment
+needs a one-line update noting `combat_DrlRollStatDamage` as a second live
+reader (build task's touch, not this investigation's — notes-only this
+pass).
