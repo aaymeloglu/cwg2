@@ -931,15 +931,18 @@ ModalTable BattleScreen::buildAttackResultModal(const AttackResult& result) {
     // combat.md backlog item ("Leader-modal band→string mapping") -- its exact
     // band cutoffs are inferred from string wording, not oracle-band-confirmed,
     // so it is NOT invented here; not what either owner bug reported.
-    auto signedStr = [](int v) { return (v > 0 ? "+" : "") + std::to_string(v); };
+    // signedField (shell/combat_log.h): the MODAL-facing formatter -- bare
+    // positives, signed negatives, matching the owner's oracle screenshot
+    // exactly (Wave 3 fix; this row used to render "+22"/"+24" via a local
+    // duplicate of combat_log.cpp's own formatter that always prefixed "+").
     ModalTable t;
     t.headers = {"Attacker", "Defender"};
     t.rows.push_back({"Firepower",
-                      {signedStr(result.attackerFirePowerDelta), signedStr(result.defenderFirePowerDelta)}});
+                      {signedField(result.attackerFirePowerDelta), signedField(result.defenderFirePowerDelta)}});
     t.rows.push_back({"Casualties",
                       {std::to_string(result.attackerCasualties), std::to_string(result.defenderCasualties)}});
-    t.rows.push_back({"Morale/VPs", {signedStr(result.attackerMoraleChange), signedStr(result.defenderMoraleChange)}});
-    t.rows.push_back({"Supply", {signedStr(-result.supplyCost), signedStr(0)}});
+    t.rows.push_back({"Morale/VPs", {signedField(result.attackerMoraleChange), signedField(result.defenderMoraleChange)}});
+    t.rows.push_back({"Supply", {signedField(-result.supplyCost), signedField(0)}});
     if (result.leadersReplaced > 0)
         t.footnotes.push_back({"Leaders Killed",
                                {std::to_string(result.attackerLeaderReplaced ? 1 : 0),

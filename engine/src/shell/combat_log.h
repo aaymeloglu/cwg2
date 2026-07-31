@@ -46,10 +46,23 @@ CombatLogSideSummary combatLogSideSummaryFor(const BattleModel& model, int side)
 
 // Shared formatting helpers (Stage 8, hoisted out of combat_log.cpp's own
 // anonymous namespace so main.cpp's --grind-unit trajectory printer
-// (shell/attack_grind.cpp) can print the SAME "+N"/"none"/"rout"/... text
+// (shell/attack_grind.cpp) can print the SAME "none"/"rout"/... text
 // CombatLog's own ATK/BRK lines already use, rather than a second copy of
 // either one-line mapping).
+//
+// Two signed-int formatters, split on audience (Wave 3 fix, owner bug: the
+// modal was rendering "+22"/"+24" where the owner's oracle screenshot of the
+// ORIGINAL shows positives UNSIGNED and only negatives signed):
+//  * signedField -- the MODAL-facing form (battle_screen.cpp's
+//    buildAttackResultModal): bare positives, signed negatives, matching the
+//    oracle exactly ("22", "-5").
+//  * signedFieldDiagnostic -- the LOG/GRIND-facing form (combat_log.cpp's own
+//    ATK line, attack_grind.cpp's own GRIND line): explicit "+" on positives
+//    kept on purpose -- these are machine-readable diagnostics, not the
+//    user-facing modal, and the sign makes a delta's direction scannable at a
+//    glance in a raw text log.
 std::string signedField(int v);
+std::string signedFieldDiagnostic(int v);
 const char* outcomeKindStr(CombatOutcomeKind k);
 
 // A tiny, append-only diagnostic writer (Stage 8 W1-C): a dev/support tool

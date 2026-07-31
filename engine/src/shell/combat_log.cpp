@@ -28,7 +28,8 @@ CombatLogSideSummary combatLogSideSummaryFor(const BattleModel& model, int side)
     return s;
 }
 
-std::string signedField(int v) { return (v > 0 ? "+" : "") + std::to_string(v); }
+std::string signedField(int v) { return std::to_string(v); }
+std::string signedFieldDiagnostic(int v) { return (v > 0 ? "+" : "") + std::to_string(v); }
 
 const char* outcomeKindStr(CombatOutcomeKind k) {
     switch (k) {
@@ -82,10 +83,10 @@ void CombatLog::logAttack(int turn, int half, const std::string& attackerLabel,
               "|kind=" + dispatchStr(result.dispatch) +
               "|cas=att:" + std::to_string(result.attackerCasualties) +
               "/def:" + std::to_string(result.defenderCasualties) +
-              "|fp=att:" + signedField(result.attackerFirePowerDelta) +
-              "/def:" + signedField(result.defenderFirePowerDelta) +
-              "|morale=att:" + signedField(result.attackerMoraleChange) +
-              "/def:" + signedField(result.defenderMoraleChange) +
+              "|fp=att:" + signedFieldDiagnostic(result.attackerFirePowerDelta) +
+              "/def:" + signedFieldDiagnostic(result.defenderFirePowerDelta) +
+              "|morale=att:" + signedFieldDiagnostic(result.attackerMoraleChange) +
+              "/def:" + signedFieldDiagnostic(result.defenderMoraleChange) +
               "|supply=" + std::to_string(result.supplyCost) +
               "|leaders=att:" + (result.attackerLeaderReplaced ? "1" : "0") +
               "/def:" + (result.defenderLeaderReplaced ? "1" : "0") +

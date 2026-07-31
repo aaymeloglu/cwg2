@@ -202,8 +202,8 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
             "|cas=att:" + std::to_string(result.attackerCasualties) +
             "/def:" + std::to_string(result.defenderCasualties) + "|attackNumber=" + fmt2(th.attackNumber) +
             " vs retreat=" + fmt2(th.retreatConstant) + " rout=" + fmt2(th.routConstant) +
-            "|morale=att:" + signedField(result.attackerMoraleChange) +
-            "/def:" + signedField(result.defenderMoraleChange));
+            "|morale=att:" + signedFieldDiagnostic(result.attackerMoraleChange) +
+            "/def:" + signedFieldDiagnostic(result.defenderMoraleChange));
 
         const bool defenderBroke = result.defenderOutcomeKind != CombatOutcomeKind::kNone;
         const bool attackerBroke = result.attackerOutcomeKind != CombatOutcomeKind::kNone;

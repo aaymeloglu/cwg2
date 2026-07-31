@@ -1808,8 +1808,11 @@ TEST_CASE("Pass-4 item 3 / Wave 3 fix / Wave 7 fix: buildAttackResultModal is an
     CHECK(supply.cells[1] == "0");   // defender supply delta is a documented port gap (unsigned 0)
     const ModalTable::Row& morale = rowByLabel("Morale/VPs");
     REQUIRE(morale.cells.size() == 2);
-    CHECK(morale.cells[0] == "+22");  // attacker source (Stage 8 W1-B: genuinely per-side now)
-    CHECK(morale.cells[1] == "+24");  // defender source
+    // Wave 3 fix: bare positives, matching the owner's oracle screenshot of
+    // the ORIGINAL (positives unsigned, only negatives signed) -- not "+22"/
+    // "+24" as the modal used to render via its own local "+"-prefix duplicate.
+    CHECK(morale.cells[0] == "22");  // attacker source (Stage 8 W1-B: genuinely per-side now)
+    CHECK(morale.cells[1] == "24");  // defender source
 
     // The Leaders Killed row appears (below a blank line at render -- notice.h's
     // ModalTable::footnotes, gameplay.md §2's "EXTRA ROW below a blank line")
@@ -3558,12 +3561,13 @@ std::vector<std::string> linesWithPrefix(const std::vector<std::string>& lines, 
     return out;
 }
 
-// The SAME "+"-prefix formatting shell/combat_log.cpp's own (private,
-// anonymous-namespace) signedField uses -- duplicated here rather than
-// exported so the test derives its expectation from the log's ACTUAL format
-// contract, not a hardcoded recorded string (matching the file's existing
-// "derive expected values from the same fixture, not recorded strings"
-// convention).
+// The SAME "+"-prefix formatting shell/combat_log.h's own signedFieldDiagnostic
+// (the LOG/GRIND-facing formatter, distinct from signedField's bare-positive
+// MODAL form as of the Wave 3 sign-display fix) uses -- duplicated here
+// rather than reused so the test derives its expectation from the log's
+// ACTUAL format contract, not a hardcoded recorded string (matching the
+// file's existing "derive expected values from the same fixture, not
+// recorded strings" convention).
 std::string signedFieldForTest(int v) { return (v > 0 ? "+" : "") + std::to_string(v); }
 
 TEST_CASE("Stage 8 W1-C [INV]: a resolved attack with --combat-log enabled writes exactly one "
@@ -3597,7 +3601,7 @@ TEST_CASE("Stage 8 W1-C [INV]: a resolved attack with --combat-log enabled write
 
     const AttackResult result = s.devIssueAttack(h.ctx, /*col=*/5, /*row=*/6);  // hex 506 -- adjacent
     REQUIRE(result.ok);
-    // Sanity: the assertions below would be vacuous (signedField's "+"
+    // Sanity: the assertions below would be vacuous (signedFieldForTest's "+"
     // branch never exercised) if every one of these four fields floored to
     // 0 -- this fixture is specifically tuned so that doesn't happen.
     REQUIRE((result.attackerFirePowerDelta != 0 || result.defenderFirePowerDelta != 0 ||
