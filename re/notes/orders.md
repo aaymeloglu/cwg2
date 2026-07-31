@@ -1475,3 +1475,102 @@ difficulty-2 FPU P branch; (3) twilight (+2) time-of-day, since the port's
 `TurnController::isNight` schedule flag is binary (the rest order's shell
 call site wires night=+4 from that real flag; the dig-in call site defaults
 to +0 as `BattleScreenInput` has no `GameDataPaths` handle).
+
+## Movement cost model gap — Move/Flee use conditional overwrite, not summation (GH #12, Stage 8 dig)
+
+`state_ComputeHexMoveCost` (00414e30) resolves the destination hex's terrain
+id(s) via the SAME TRANSFX join the port already has right, then calls
+`FUN_00414b30` (00414b30) ONCE PER RESOLVED ID -- **including the single-id
+case, not just multi-bit combos** -- threading a running 25-dword
+terrain-effects accumulator (`DAT_005020f0`; offsets match terrfx.h's
+established Move+0x10 / Form+0x14 / ... / H-Move+0x34 map).
+
+Inside `FUN_00414b30`, **Move (+0x10) is WRITTEN as `newRow.Move + X` -- an
+overwrite, not `+=`** -- gated on a two-value equality test plus a nonzero
+check, with a flat `+2` fallback when the value equals `0x378` (888 -- the
+same value already flagged as coinciding with TERRFX's Abatis "Contig?"
+column). Flee (+0x1c) uses the SAME X but genuinely accumulates. Every other
+field does plain `+=`, so Move is uniquely special.
+
+**Why this matters:** the port's `terrainEffectSum`/`moveCost`
+(rules/movement.cpp) treats a single resolved id as safe ("no accumulation
+needed, just read the row"), but every resolved id -- single or combo --
+passes through this call in the original. Anchor arithmetic (Radford's
+col-69 path 6938->6931, BULL1, dyntrace-captured at 10 MP): the port's model
+gives 6 plain-Grass hexes (TERRFX id 1, class 5/Cavalry, formation 0,
+Move=3) = 18, plus the destination combo hex (Grass+Major Road+Trees, ids
+1/7/4, summed 3+0+3 = 6) = **24** -- matching the port's own current output
+exactly. But **18 alone already exceeds the real 10**, so the gap can NOT be
+confined to combo-hex decomposition: the single-id path must also diverge,
+which only this `FUN_00414b30` finding explains.
+
+**RULED OUT this dig.** (a) ROAD/PIKE for this anchor path: BULL1.MHX +
+TILEINFO/TRANSFX confirm only the two path ENDPOINTS (6938, 6931) carry a
+Major Road overlay; the five intermediate hexes (6932-6937) are plain Grass
+with no road bit -- cross-checked two ways (TILEINFO's TerrFx column and
+MHX's own redundant `u2` bitmask, which agree with the port's
+effectiveTerrFxMask for all 8 hexes). A road-corridor bonus is not the
+mechanism here, whatever it explains elsewhere. (b) FORMATION LOOKUP:
+`state_ComputeHexMoveCost` keys the row lookup on the unit's formation
+exactly as the port's `TerrFxTable::find` does -- no missing discount.
+(c) Incidental: `state_MoveStepLegalCost` (0045e900) reads the **Flee**
+column (+0x1c) instead of Move (+0x10) when the mover is in retreat/flee
+mode -- irrelevant to ordinary moves, but relevant to the rally/retreat
+mechanic (GH #20).
+
+**REGISTER-LEVEL FOLLOW-UP** (`objdump -d -M intel` pass). `FUN_00414b30`
+takes exactly ONE argument (a scratch output-buffer pointer) -- the
+`in_stack_XXXXXXXX` reads Ghidra's decompiler invents are NOT separate call
+arguments; they are raw physical-stack-address peeks into the CALLER's frame,
+exploiting a fixed relationship between `FUN_00414b30`'s entry ESP and two
+temp buffers `state_ComputeHexMoveCost` allocates immediately before the call
+(a fresh copy of the resolved TerrFxRow, then a copy of the running
+accumulator). **This is a fragile, non-reentrant calling convention -- a
+distinct decompiler hazard class from the by-address out-params this stage
+already documented, and worth checking for elsewhere in this codebase.**
+Register-traced: `in_stack_00000018` = the resolved row's own Move field;
+`in_stack_0000006c` = the RUNNING ACCUMULATOR's own ID field (never written
+by this function, so it is whatever seeded the accumulator).
+
+CORRECTION to an earlier reading: `state_BuildTerrainEffects()`, which
+appears to take zero args where it seeds the accumulator, actually receives
+**(unit pointer, DESTINATION hex pointer)** -- traced from the real pushes,
+not the printed call. So the seed is a terrain-effects computation for the
+destination hex via a simpler/single-tile path, and the per-id decomposition
+loop only refines Move/Flee/O-Move/H-Move on top of it.
+
+**STILL OPEN (the reason the anchor number is not yet reproducible).**
+`in_stack_00000078` (X, the Move/Flee adjustment term) lands by offset math
+at accumulator dword-index 3; IF the runtime record's leading four dwords
+mirror TERRFX.TXT's own numeric column order (ID/Class/Formation/Contig? --
+the only four numeric columns before "Move"), then X is the seeded
+destination-hex **Contig?** value. That is a structural inference from offset
+arithmetic, NOT a verified read -- medium confidence, explicitly not pinned.
+The other gate operand (`in_stack_000000d0`, compared against the
+accumulator's ID) is `FUN_00415680`'s return value -- called once before the
+per-id loop with the accumulator pointer, the attack/mode flag, the unit
+pointer, and the destination hex's col/row; its own argument trace reached
+hand-arithmetic depth where transcription error became a real risk, and the
+dig stopped there rather than report a number it could not stand behind.
+
+**NEXT STEP (concrete, bounded, needs a tool this project's read-only oracle
+policy currently forbids):** a live breakpoint at the `FUN_00414b30` call
+site (0x415056) dumping both temp buffers plus the two gate values for (a) a
+plain-Grass destination hex and (b) hex 6931 (the Grass+Major-Road+Trees
+combo on the anchor path), compared against the known real MP costs, would
+settle X and the gate in one session. Static disassembly has reached
+diminishing returns. NOTE the house rule: read-only attach/dump only, never
+watchpoints or continue-under-debugger (the Stage 6 freeze precedent) -- so
+this needs either a policy exception with the owner's supervision, or a
+different instrument (e.g. an instrumented replay of the move in a scratch
+harness once X's candidate identity can be tested against several captured
+moves at once).
+
+**BLAST RADIUS once pinned:** rules/movement.cpp's `moveCost`/
+`terrainEffectSum`, `stepCost`, `legalMoves`, `computeMovePath`,
+`executeMove`'s per-step spend; the two compensating MP overrides in
+`engine/tests/corpus_battle_test.cpp` (the 18-vs-24 citations); ai_planner's
+reachability shading; and combat.h's `checkAttackMpCost` (tuned around the
+inflated leftover-MP assumption) -- expect previously-unaffordable
+move+attack combinations to become affordable, requiring fixture
+re-derivation.
