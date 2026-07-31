@@ -114,6 +114,120 @@ int weaponIntCol(const BattleUnit& u, const SpreadTable& weapons, const char* he
 // round-half-away-from-zero (combat.md: "matches std::lround").
 int roundHalfAway(double x) { return int(std::lround(x)); }
 
+int leaderU7For(const BattleState& state, const BattleUnit& unit) {
+    if (unit.leaderIdx < 0 || size_t(unit.leaderIdx) >= state.leaders.size()) return 0;
+    return state.leaders[size_t(unit.leaderIdx)].u7;
+}
+
+// combat.h's own citation has the full derivation. difficulty 2's own
+// rearAttackBonus term is a `mode != kSubtract` (add/restore-direction-only)
+// gate in the real bytes -- structurally 0 for every kSubtract caller
+// (this task's own decrement package) regardless of `rearAttackEligible`.
+int statDamageSuccessProbability(int difficulty, StatDamageMode mode, bool rearAttackEligible, int stat10,
+                                 int stat11, int leaderU7) {
+    switch (difficulty) {
+        case 1:
+            return 50;
+        case 2: {
+            const int rearAttackBonus = (mode != StatDamageMode::kSubtract && rearAttackEligible) ? 15 : 0;
+            constexpr double kSeverityRatioBias = 2.0;   // g_FormulaSeverityRatioBias, 004ea1c0
+            constexpr double kSeverityRatioScale = 0.25;  // g_FormulaSeverityRatioScale, 004ea238
+            const double weighted = (double(leaderU7) * kSeverityRatioBias + stat10 + stat11) * kSeverityRatioScale;
+            return rearAttackBonus - 20 + roundHalfAway(weighted);
+        }
+        default:
+            return 65;  // difficulty 0 (Beginner, the owner's own confirmed setting)
+    }
+}
+
+int rollStatDamage(int currentValue, int n, int p, StatDamageMode mode, Rng& rng) {
+    int gain = 0;
+    for (int i = 0; i < n; ++i)
+        if (rng.roll(0, 99) < p) ++gain;
+    if (mode == StatDamageMode::kSubtract) {
+        const int result = currentValue - gain;
+        return result < 1 ? 1 : result;  // floor-clamp 1, combat.md's own port-rule
+    }
+    return currentValue + gain;
+}
+
+namespace {
+// Terrain-column selector for applyTerrainStatDamage's own severityClass
+// (combat.h's own TerrainDamageClass citation).
+int TerrFxRow::*terrainDamageColumn(TerrainDamageClass cls, bool healthField) {
+    switch (cls) {
+        case TerrainDamageClass::kFormFatigue:
+            return healthField ? &TerrFxRow::formFatigue8 : &TerrFxRow::formFatigue7;
+        case TerrainDamageClass::kAttack:
+            return healthField ? &TerrFxRow::attackDamage8 : &TerrFxRow::attackDamage7;
+        case TerrainDamageClass::kDefend:
+        default:
+            return healthField ? &TerrFxRow::defendDamage8 : &TerrFxRow::defendDamage7;
+    }
+}
+}  // namespace
+
+void applyTerrainStatDamage(BattleState& state, int unitIdx, TerrainDamageClass cls, const SpreadTable& unitTypes,
+                            const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                            const TransFxTable& transFx, int difficulty, int timeOfDayBonus, Rng& rng) {
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+    const int p = statDamageSuccessProbability(difficulty, StatDamageMode::kSubtract, /*rearAttackEligible=*/false,
+                                               unit.stat10, unit.stat11, leaderU7For(state, unit));
+    // g_FormulaSeverityCap (0.5) scales the Defend/Attack raw magnitude
+    // (combat.md's own citation); the Form-fatigue class reads its column
+    // UNSCALED -- neither is documented with the *0.5 term.
+    constexpr double kFormulaSeverityCap = 0.5;
+    const bool scaled = cls != TerrainDamageClass::kFormFatigue;
+
+    for (const bool healthField : {false, true}) {
+        int TerrFxRow::*col = terrainDamageColumn(cls, healthField);
+        const TerrainEffectSum sum = terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx,
+                                                      unit.hexId, col);
+        if (!sum.resolved) continue;
+        const int raw = scaled ? roundHalfAway(double(sum.total) * kFormulaSeverityCap) : sum.total;
+        int n = std::abs(raw);
+        if (n <= 0) continue;
+        n += timeOfDayBonus;
+        int& stat = healthField ? unit.stat8 : unit.stat7;
+        stat = rollStatDamage(stat, n, p, StatDamageMode::kSubtract, rng);
+    }
+}
+
+void applyHotLeadStatDamage(BattleState& state, int unitIdx, double casualtySeverityRatio, int difficulty,
+                            int timeOfDayBonus, Rng& rng) {
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+    const int p = statDamageSuccessProbability(difficulty, StatDamageMode::kSubtract, /*rearAttackEligible=*/false,
+                                               unit.stat10, unit.stat11, leaderU7For(state, unit));
+
+    // Shared pct computation (combat.md's own citation, both twins byte-
+    // identical up to this point). DAT_004ffe2c's alternate branch
+    // (FUN_004de1a7) is uncharacterized (open item 4) -- this port always
+    // takes the normal division branch.
+    constexpr double kPercentScale = 100.0;             // g_FormulaPercentScale, 004ea298
+    constexpr double kOutnumberedRoutRatio = 4.0;       // g_FormulaOutnumberedRoutRatio, 004ea230
+    constexpr double kFiftyConstant = 50.0;             // 004ea358
+    constexpr double kAttackNumberFinalScale = 0.02;    // g_FormulaAttackNumberFinalScale, 004ea308
+    constexpr double kSeveritySatDenomWeight = 3.0;     // g_FormulaSeveritySatDenomWeight, 004ea228
+    constexpr double kSeverityLongRangeBonus = 1.5;     // g_FormulaSeverityLongRangeBonus, 004ea258
+
+    double pct = casualtySeverityRatio * kPercentScale;
+    pct = pct / (kOutnumberedRoutRatio - (kFiftyConstant - pct) * kAttackNumberFinalScale * kSeveritySatDenomWeight);
+
+    // Health's own final multiplier (3.0) vs org's DIFFERENT one (1.5) --
+    // NOT formula-identical, the spec-review catch combat.md's own citation
+    // documents byte-for-byte (004674e0 vs 00467640).
+    int nHealth = roundHalfAway(pct * kSeveritySatDenomWeight);
+    if (nHealth > 0) {
+        nHealth += timeOfDayBonus;
+        unit.stat8 = rollStatDamage(unit.stat8, nHealth, p, StatDamageMode::kSubtract, rng);
+    }
+    int nOrg = roundHalfAway(pct * kSeverityLongRangeBonus);
+    if (nOrg > 0) {
+        nOrg += timeOfDayBonus;
+        unit.stat7 = rollStatDamage(unit.stat7, nOrg, p, StatDamageMode::kSubtract, rng);
+    }
+}
+
 double fireEstimateBaseTerm(const BattleUnit& u) { return (u.stat8 + 210.0) * 0.01; }
 
 double weaponPowerTerm(const BattleUnit& u, const SpreadTable& weapons) {
@@ -1796,7 +1910,7 @@ std::vector<int> fixupDefenderSet(const BattleState& state, int attackerIdx, int
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                            const TileInfoTable& tileInfo, const ScenarioMap& map, Rng& rng, UndoStack* undo,
-                           StackTargetChoice choice) {
+                           StackTargetChoice choice, int difficulty, int timeOfDayBonus) {
     AttackResult result;
     const OrderResult legality = canAttackHex(state, attackerIdx, targetHexId, unitTypes, weapons, map);
     if (!legality.ok) {
@@ -1817,8 +1931,8 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // so an out-of-supply/fired/unreachable unit never reforms) and BEFORE the
     // undo clear below (an unaffordable-reform rejection leaves the prior
     // move-undo intact -- nothing was committed).
-    const OrderResult prep =
-        prepareAttackFormation(state, attackerIdx, unitTypes, weapons, map, tileInfo, terrFx, transFx);
+    const OrderResult prep = prepareAttackFormation(state, attackerIdx, unitTypes, weapons, map, tileInfo, terrFx,
+                                                    transFx, &rng, difficulty, timeOfDayBonus);
     if (!prep.ok) {
         result.reason = prep.reason;
         return result;
@@ -1942,6 +2056,14 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // (`applyCasualtySeverity` already returns it; this just also keeps it
     // instead of discarding it into the aggregate only).
     std::vector<std::pair<int, int>> defenderCasualtiesByIdx;  // (defenderIdx, thisAttackCasualties)
+    // Stage 8 W3: the primary defender's own forward-round severity, kept
+    // outside the loop so the melee/rear-attack "exchange 2" doubling below
+    // (the gate that reopens when the defender didn't stand fast) can reuse
+    // it rather than needing a second, unmodeled casualty computation --
+    // combat.md's own citation on why this port can't run a genuine second
+    // firepower/casualty round (a disclosed, bounded approximation).
+    double primaryDefenderSeverity = 0.0;
+    bool havePrimaryDefenderSeverity = false;
     for (int defenderIdx : defenders) {
         if (state.units[size_t(defenderIdx)].men <= 0) continue;
         const int fp =
@@ -1958,6 +2080,24 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         if (cas.leaderReplaced) {
             result.leadersReplaced++;
             result.defenderLeaderReplaced = true;  // forward round -> the DEFENDER's leader (item 4)
+        }
+        if (defenderIdx == primaryDefenderIdx) {
+            primaryDefenderSeverity = severity;
+            havePrimaryDefenderSeverity = true;
+        }
+
+        // Stage 8 W3 -- per-attack org/health decrement, DEFENDER role
+        // (severityClass 3, combat.md's own Stage 8 W3 section): fires once
+        // per real defender in every dispatch (0048aba0/0048c510/0048dee0/
+        // 0048e740 ALL carry this defender-role pair in their forward/main-
+        // fire step, confirmed by direct decompile read across all four
+        // wrappers this task's own investigation performed). Terrain first
+        // (magnitude independent of severity), then hot-lead (this
+        // defender's own just-computed casualty severity ratio).
+        if (state.units[size_t(defenderIdx)].men > 0) {
+            applyTerrainStatDamage(state, defenderIdx, TerrainDamageClass::kDefend, unitTypes, map, tileInfo, terrFx,
+                                   transFx, difficulty, timeOfDayBonus, rng);
+            applyHotLeadStatDamage(state, defenderIdx, severity, difficulty, timeOfDayBonus, rng);
         }
 
         // Per-attack morale refresh (combat_DrlRecomputeUnitMorale/
@@ -2007,6 +2147,24 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         }
     }
 
+    // Stage 8 W3 -- melee/rear-attack's own CONDITIONAL second exchange
+    // (`local_14` in 0048aba0/0048c510's own decompiles, re/notes/combat.md's
+    // Stage 8 W3 firing-count table, spec-review-corrected): the whole
+    // second exchange is skipped ONLY when the primary defender's own
+    // outcome is still kNone (stood fast, hex still occupied) AND
+    // `g_HthcfMode==0`. `g_HthcfMode` is set from a caller-supplied
+    // do_the_combat wrapper-mode argument BEFORE combat even starts (not
+    // computed from this attack's own outcome) and has no port-side data
+    // source this pass identified -- treated as always-false (an honest
+    // unmodeled gate, never invented), so this port's own gate reduces to
+    // "the primary defender's outcome resolved to anything other than
+    // kNone." Melee/rear-attack dispatch only (0048dee0/0048e740 have no
+    // such second-exchange concept at all, confirmed absent by direct
+    // decompile read).
+    const bool secondExchangeFires =
+        (result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack) &&
+        result.defenderOutcomeKind != CombatOutcomeKind::kNone;
+
     // Return-fire round: every wrapper EXCEPT the medium-range one
     // (0048dee0, weapon Range==1) per this file's own header citation. Which
     // wrappers actually get a return-fire round is INFERRED from each
@@ -2027,6 +2185,13 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     const int attackerRange = weaponIntCol(state.units[size_t(attackerIdx)], weapons, "Range", 0);
     const bool returnFireWrapper =
         attackerRange != 1 && !defenders.empty() && state.units[size_t(defenders[0])].men > 0;
+    // Stage 8 W3: the return-fire round's own severity, kept outside the
+    // block below so the exchange-2 doubling further down can reuse it for
+    // the attacker-role hot-lead component (combat.md's own citation --
+    // there is no second real return-fire round to compute a fresh value
+    // from).
+    double returnFireSeverity = 0.0;
+    bool haveReturnFireSeverity = false;
     bool defenderInReach = false;
     if (returnFireWrapper) {
         const BattleUnit& shooter = state.units[size_t(defenders[0])];
@@ -2094,6 +2259,27 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             result.leadersReplaced++;
             result.attackerLeaderReplaced = true;  // return-fire round -> the ATTACKER's leader (item 4)
         }
+        returnFireSeverity = severity;
+        haveReturnFireSeverity = true;
+
+        // Stage 8 W3 -- per-attack org/health decrement, ATTACKER role, hot-
+        // lead component (severityClass 4's own hot-lead pair) ONLY:
+        // confirmed present in the melee/rear-attack wrappers' own
+        // return-fire pre-step (0048aba0/0048c510, both hot-lead pairs fire
+        // every exchange) but ABSENT from 0048dee0 (no return-fire round at
+        // all) and from 0048e740's own ORDINARY return-fire round (its only
+        // attacker-role hot-lead call lives inside the separately-gated
+        // counter-battery duel block, GH #11, left unported per that block's
+        // own citation) -- a direct decompile-read correction to an earlier
+        // draft of this section's own firing-count table (both twin
+        // functions grepped zero times against g_ComboAttackerUnit outside
+        // the melee wrappers and the duel block). The terrain component's
+        // attacker-role call is NOT here -- it fires unconditionally once
+        // per resolveAttack call regardless of return fire, below.
+        if (state.units[size_t(attackerIdx)].men > 0 &&
+            (result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack)) {
+            applyHotLeadStatDamage(state, attackerIdx, severity, difficulty, timeOfDayBonus, rng);
+        }
 
         // Per-attack morale refresh, attacker role (combat.h's own
         // refreshUnitMorale citation -- the SAME CR 0x1c mechanic as the
@@ -2119,6 +2305,45 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // the attacker side.
         if (state.units[size_t(attackerIdx)].men <= 0)
             result.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    }
+
+    // Stage 8 W3 -- per-attack org/health decrement, ATTACKER role, terrain
+    // component ONLY: confirmed unconditional in EVERY wrapper (0048dee0's
+    // and 0048e740's own tail `FUN_00466870(g_ComboAttackerUnit,4)` calls
+    // fire regardless of whether a return-fire round happened at all), so
+    // this runs once per resolveAttack call, all four dispatch kinds, gated
+    // only on the attacker still being alive.
+    if (state.units[size_t(attackerIdx)].men > 0) {
+        applyTerrainStatDamage(state, attackerIdx, TerrainDamageClass::kAttack, unitTypes, map, tileInfo, terrFx,
+                              transFx, difficulty, timeOfDayBonus, rng);
+    }
+
+    // Stage 8 W3 -- melee/rear-attack's second exchange (secondExchangeFires,
+    // above): re-applies BOTH roles' decrement a second time. Terrain is a
+    // fresh, severity-independent re-roll (matching the original's own
+    // literal second terrain-pair call); hot-lead REUSES each role's own
+    // forward/return-fire severity already computed above rather than
+    // running a second, unmodeled casualty round -- a disclosed, bounded
+    // approximation (this port has no second real firepower/severity/
+    // casualty pass to draw from; see this function's own secondExchangeFires
+    // citation). Defender-role always has a severity to reuse (the forward
+    // loop always ran); attacker-role's hot-lead re-application is skipped
+    // if no return-fire severity exists to reuse (defender destroyed/out of
+    // reach before firing back).
+    if (secondExchangeFires) {
+        if (primaryDefenderIdx >= 0 && state.units[size_t(primaryDefenderIdx)].men > 0) {
+            applyTerrainStatDamage(state, primaryDefenderIdx, TerrainDamageClass::kDefend, unitTypes, map, tileInfo,
+                                   terrFx, transFx, difficulty, timeOfDayBonus, rng);
+            if (havePrimaryDefenderSeverity)
+                applyHotLeadStatDamage(state, primaryDefenderIdx, primaryDefenderSeverity, difficulty,
+                                       timeOfDayBonus, rng);
+        }
+        if (state.units[size_t(attackerIdx)].men > 0) {
+            applyTerrainStatDamage(state, attackerIdx, TerrainDamageClass::kAttack, unitTypes, map, tileInfo, terrFx,
+                                   transFx, difficulty, timeOfDayBonus, rng);
+            if (haveReturnFireSeverity)
+                applyHotLeadStatDamage(state, attackerIdx, returnFireSeverity, difficulty, timeOfDayBonus, rng);
+        }
     }
 
     // Attacker-side rout/retreat -- Stage 7 Task 9 FIX ROUND, `0048e740`'s

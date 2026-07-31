@@ -104,6 +104,97 @@ int unitClassOf(const BattleUnit& u, const SpreadTable& unitTypes);
 int weaponIntCol(const BattleUnit& u, const SpreadTable& weapons, const char* header, int fallback);
 int roundHalfAway(double x);
 
+// Stage 8 W3 -- combat_DrlRollStatDamage (`00466b80`)'s own two directions:
+// mode 0 (`kSubtract`) is the per-attack org/health DECREMENT package below
+// (`applyTerrainStatDamage`/`applyHotLeadStatDamage`); mode 1 (`kAdd`) is the
+// pre-existing Rest/DigIn stat buff's own "restore" direction
+// (`orders.cpp`'s `applyRestDigInStatBuff`, hoisted to share this SAME
+// roller rather than keeping a second private copy -- combat.md's own
+// citation on this function names both callers). Kept as the original's own
+// numeric encoding (0/1), not an arbitrary enum ordering, since
+// `statDamageSuccessProbability`'s own difficulty-2 arm branches on the
+// LITERAL `mode != 0` test below (raw-PE-verified) -- renaming/reordering
+// the values would silently change that branch's meaning.
+enum class StatDamageMode {
+    kSubtract = 0,
+    kAdd = 1,
+};
+
+// combat_DrlRollStatDamage's own difficulty-keyed per-point success
+// probability P (combat.md's Stage 8 W3 section): difficulty 0 (Beginner,
+// the owner's own confirmed setting) -> 65; 1 -> 50; 2 takes a real formula
+// this pass grounds (raw-PE-confirmed constants), superseding the prior
+// "DEFERRED, falls back to 65" reading (orders.cpp's own now-stale comment,
+// updated alongside this): `rearAttackBonus - 20 +
+// round((leaderU7 * g_FormulaSeverityRatioBias[2.0, 004ea1c0] + stat10 +
+// stat11) * g_FormulaSeverityRatioScale[0.25, 004ea238])`.
+// `rearAttackBonus` is 15 when ALL of: `mode != kSubtract` (the bonus is a
+// mode==kAdd/restore-direction-only term in the real bytes -- it structurally
+// never fires for this task's own decrement-package callers, which always
+// pass kSubtract; kept faithful rather than special-cased away, since a
+// future kAdd caller, e.g. the routed-rally settle bonus, legitimately needs
+// it), `rearAttackEligible` (the caller's own pre-resolved "recent-attack
+// hex-direction check via FUN_00434080" -- this port reuses the SAME
+// `rearAttack` flag `combat_DrlCheckRearAttack`/`checkRearAttack` already
+// produces elsewhere, not a fresh hex-direction recomputation), and the
+// OTHER unit's formation==1 (also caller-resolved, since this function has
+// no opponent handle of its own) -- else 0. `leaderU7` is
+// `LeaderRecord::u7`/`LeaderState::u7` (roster.h's own citation: this
+// function is u7's SECOND live reader, superseding the "sole reader...
+// stays unported" note there), read via `combat_DrlBuildLeaderInfluenceBlock`
+// the SAME way `leaderHealthStandIn` reads u6/u8 for its own slots. `stat10`/
+// `stat11` are the unit's own roster +0x84/+0x88 fields.
+int statDamageSuccessProbability(int difficulty, StatDamageMode mode, bool rearAttackEligible, int stat10,
+                                 int stat11, int leaderU7);
+
+// The shared per-point binomial itself (combat_DrlRollStatDamage's own
+// Bernoulli loop, reused from orders.cpp's pre-existing binomialSuccesses):
+// `n` independent `rng.roll(0,99) < p` trials, direction per `mode`.
+// `kSubtract` floor-clamps the result at 1 (combat.md's own "floor-clamp 1
+// on every write, no exceptions found across any of the 6 stat-writing
+// functions" port-rule); `kAdd` has no ceiling here (the leader/strength cap
+// `FUN_00466640` stays a separate, still-deferred concern, orders.cpp's own
+// TODO -- unchanged by this hoist).
+int rollStatDamage(int currentValue, int n, int p, StatDamageMode mode, Rng& rng);
+
+// Stage 8 W3 component 1 -- combat_DrlApplyTerrainOrgDamage/HealthDamage
+// (`00466730`/`00466870`), keyed by the original's own `severityClass`
+// argument (combat.md's own citation): `kFormFatigue` (2) reads TERRFX
+// O-Form/H-Form UNSCALED (state_ApplyFormationChange's own formation-toggle
+// cost, wired into `applyFormationToggle`, NOT a combat path); `kDefend` (3)
+// reads O-Defend/H-Defend, `kAttack` (4) reads O-Attack/H-Attack, BOTH scaled
+// by `g_FormulaSeverityCap` (0.5) before rounding. Terrain is read at
+// `unit`'s own CURRENT hex in every case -- by the time any caller in this
+// port runs (resolveAttack, always after any move-to-attack step;
+// applyFormationToggle, in place), an attacker's `hexId` is already its
+// post-move destination, matching combat.md's own "ordering note for the
+// port" (the origin hex gives a hard N=0 contradiction against the oracle).
+enum class TerrainDamageClass {
+    kFormFatigue = 2,
+    kDefend = 3,
+    kAttack = 4,
+};
+void applyTerrainStatDamage(BattleState& state, int unitIdx, TerrainDamageClass cls, const SpreadTable& unitTypes,
+                            const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
+                            const TransFxTable& transFx, int difficulty, int timeOfDayBonus, Rng& rng);
+
+// Stage 8 W3 component 2 -- combat_DrlApplyHotLeadOrgDamage/HealthDamage
+// (`00467640`/`004674e0`, own debug strings `DRL_f_org_hot_lead for unit#`/
+// `DRL_f_health_hot_lead for unit#`). `casualtySeverityRatio` is the SAME
+// per-hit ratio `attackSeverity`/`applyCasualtySeverity` already compute for
+// casualties (0..0.5), fed here directly rather than reconstructed --
+// combat.md's own open item 1. NOT formula-identical between stats
+// (spec-review catch, byte-verified both decompiles side by side): health's
+// own final multiplier is `g_FormulaSeveritySatDenomWeight` (3.0,
+// `004ea228`), org's is a DIFFERENT constant,
+// `g_FormulaSeverityLongRangeBonus` (1.5, `004ea258`) -- a shared multiplier
+// would double the org decrement relative to the real bytes. The
+// alternate-branch gate (`DAT_004ffe2c`, combat.md's own open item 4,
+// possibly a night-combat flag) is UNCHARACTERIZED -- this port always takes
+// the normal division branch, never inventing the unpinned alternate.
+void applyHotLeadStatDamage(BattleState& state, int unitIdx, double casualtySeverityRatio, int difficulty,
+                            int timeOfDayBonus, Rng& rng);
+
 // FUN_00466190 ("morale-ish" term, non-autoplay branch -- the only one
 // relevant to human hotseat play): `(stat8 + 210.0) * 0.01`, bias raw-PE-
 // verified (`_DAT_004ea368`). Shared between firePowerCore's own term1 and
@@ -699,6 +790,14 @@ enum class LeaderInfluenceSlot {
 };
 double leaderHealthStandIn(const BattleState& state, const BattleUnit& unit, LeaderInfluenceSlot slot);
 
+// Small shared reader (Stage 8 W3): `unit`'s own commanding leader's
+// `LeaderState::u7` (roster.h's own `LeaderRecord::u7` citation --
+// `statDamageSuccessProbability`'s difficulty-2 arm is this field's SECOND
+// live reader), 0 when `unit.leaderIdx` doesn't resolve to a real
+// `state.leaders` slot -- the SAME bounds-check shape `leaderHealthStandIn`
+// already uses for u6/u8.
+int leaderU7For(const BattleState& state, const BattleUnit& unit);
+
 int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
                       const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
                       const ScenarioMap& map);
@@ -1181,9 +1280,22 @@ struct AttackResult {
 // relying on the kNone fallback (clarity/testability, even though the
 // fallback would produce the identical value) -- see ai_turn_driver.cpp's
 // own citation.
+// `difficulty`/`timeOfDayBonus` (Stage 8 W3, trailing defaults so every
+// pre-existing call site keeps compiling unchanged): thread straight through
+// to the new per-attack org/health decrement package's own
+// `statDamageSuccessProbability`/`applyTerrainStatDamage`/
+// `applyHotLeadStatDamage` calls below. Matches `RestDigInStatParams`'s own
+// established convention (orders.h) of a caller-supplied difficulty/day-
+// phase pair rather than resolveAttack reaching into `Prefs`/
+// `GameDataPaths` itself -- no shell call site currently has both in scope
+// at its own resolveAttack call (the SAME pre-existing gap
+// `BattleScreenInput::issueDigIn`'s own citation already discloses for
+// Rest/DigIn); real wiring is a follow-up at whichever call site gains that
+// data, not invented here.
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                            const TileInfoTable& tileInfo, const ScenarioMap& map, Rng& rng, UndoStack* undo,
-                           StackTargetChoice choice = StackTargetChoice::kNone);
+                           StackTargetChoice choice = StackTargetChoice::kNone, int difficulty = 0,
+                           int timeOfDayBonus = 0);
 
 }  // namespace cwg2

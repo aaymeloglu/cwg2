@@ -59,4 +59,15 @@ int turnScheduleIndex(const GameDataPaths& paths, const ScenarioInfo& info, int 
 // cue -- an ordinary daytime turn) or an out-of-range scheduleIndex.
 std::optional<std::size_t> turnScheduleCueRow(const GameDataPaths& paths, int scheduleIndex);
 
+// combat_DrlTurnScheduleDamageBoost (`00466610`, re/notes/combat.md's Stage 8
+// W3 section): the SAME TURNTIME.TXT column-2 field `turnScheduleIsNight`/
+// `turnScheduleCueRow` already read, translated into the deterministic N
+// bonus the rest/dig-in stat buff AND the per-attack org/health decrement
+// package both add when their own N>0: 0 (day) -> +0, 1 (night) -> +4,
+// else/2-3 (dawn/dusk) -> +2. Three independent consumers of one table, not
+// three separate structures -- combat.md's own "fully pinned and portable"
+// resolution. 0 for an out-of-range scheduleIndex (degrades to "no bonus",
+// same tolerance turnScheduleIsNight/turnScheduleCueRow already have).
+int turnScheduleDamageBoost(const GameDataPaths& paths, int scheduleIndex);
+
 }  // namespace cwg2

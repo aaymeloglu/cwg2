@@ -62,4 +62,15 @@ std::optional<std::size_t> turnScheduleCueRow(const GameDataPaths& paths, int sc
     }
 }
 
+int turnScheduleDamageBoost(const GameDataPaths& paths, int scheduleIndex) {
+    const Table t = loadTurnTimeTable(paths);
+    if (scheduleIndex < 0 || static_cast<size_t>(scheduleIndex) >= t.rows.size()) return 0;
+    switch (fieldInt(t, static_cast<size_t>(scheduleIndex), 1)) {
+        case 1: return 4;   // night
+        case 2:
+        case 3: return 2;   // dawn / dusk
+        default: return 0;  // day (column value 0)
+    }
+}
+
 }  // namespace cwg2

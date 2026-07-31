@@ -63,9 +63,23 @@ namespace cwg2 {
 // §4's own citation: the toggle clears the SAME undo-bit the move order
 // does) -- pushes an UndoEntry when `undo` is non-null, exactly like
 // executeMove. Does NOT clear the undo stack (only dig-in/rest do that).
+// `rng`/`difficulty`/`timeOfDayBonus` (Stage 8 W3, all trailing-defaulted so
+// every pre-existing call site keeps compiling unchanged): when `rng` is
+// non-null, applies the formation-change fatigue decrement
+// (`combat::applyTerrainStatDamage`, `TerrainDamageClass::kFormFatigue` --
+// TERRFX O-Form/H-Form, UNSCALED, `state_ApplyFormationChange`'s own
+// severityClass 2, re/notes/combat.md's Stage 8 W3 section) to the unit
+// AFTER the formation flip/MP charge succeed, before the undo snapshot is
+// pushed (the snapshot itself was already taken from the PRE-fatigue `unit`,
+// so an undo restores stat7/8 along with formation/mp/dugIn, no extra
+// bookkeeping needed). `rng == nullptr` (every pre-existing call site) skips
+// the fatigue entirely -- a real, disclosed no-fatigue reading for callers
+// that haven't been updated to supply one yet, not a silent behavior change
+// for them.
 OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTable& unitTypes,
                                  const ScenarioMap& map, const TileInfoTable& tileInfo,
-                                 const TerrFxTable& terrFx, const TransFxTable& transFx, UndoStack* undo);
+                                 const TerrFxTable& terrFx, const TransFxTable& transFx, UndoStack* undo,
+                                 Rng* rng = nullptr, int difficulty = 0, int timeOfDayBonus = 0);
 
 // Pure cost half of applyFormationToggle (Wave 6 Task C, attack-eligibility
 // centralization): the SAME "Form" terrainEffectSum resolution
@@ -116,10 +130,14 @@ bool unitCanChangeFormation(const BattleUnit& unit, const SpreadTable& unitTypes
 // but unaffordable -- the caller must then refuse the attack. `undo` is
 // intentionally omitted: an attack is non-undoable (gameplay.md §5, resolveAttack
 // clears the stack), so the auto-change never stacks its own undo entry.
+// `rng`/`difficulty`/`timeOfDayBonus` (Stage 8 W3): forwarded to
+// applyFormationToggle's own new trailing params, unchanged defaults for
+// every pre-existing call site (see that function's own citation).
 OrderResult prepareAttackFormation(BattleState& state, int attackerIdx, const SpreadTable& unitTypes,
                                    const SpreadTable& weapons, const ScenarioMap& map,
                                    const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                   const TransFxTable& transFx);
+                                   const TransFxTable& transFx, Rng* rng = nullptr, int difficulty = 0,
+                                   int timeOfDayBonus = 0);
 
 // Pure half of prepareAttackFormation (Wave 6 Task C): the SAME exemption
 // ladder (Range>1 / cavalry / already-formation-1-or-can't-reform) and the
@@ -220,13 +238,22 @@ std::array<SupplyTierOption, 5> resupplyLadder(const BattleState& state, const B
 struct RestDigInStatParams {
     // Per-point success probability P, difficulty-driven (FUN_00466b80's own
     // INLINE immediates, orders.md §9): difficulty 0 (default) -> P=65,
-    // 1 -> P=50. Difficulty 2 takes a leader-quality FPU branch (.rdata
-    // constants) this pass did NOT ground -- DEFERRED, falls back to P=65.
+    // 1 -> P=50. Difficulty 2 -- RESOLVED (Stage 8 W3, combat.h's own
+    // statDamageSuccessProbability) -- takes the real leader-u7/stat10/
+    // stat11 formula, superseding the prior "DEFERRED, falls back to P=65"
+    // reading; neither shell call site currently threads the real Prefs
+    // difficulty value in (both still construct this struct with the
+    // default 0 -- a pre-existing gap, unchanged by this task).
     int difficulty = 0;
-    // Added to N when N>0 (FUN_00466610): +0 day / +4 night / +2 twilight.
-    // The port's turn-schedule night flag (TurnController::isNight) is binary,
-    // so callers pass 4 at night, 0 by day; twilight (+2) stays a TODO. The
-    // rest order's shell call site wires the real flag; the dig-in call site
+    // Added to N when N>0 (FUN_00466610, now cross-referenced as
+    // `combat_DrlTurnScheduleDamageBoost` -- combat.md's Stage 8 W3 section:
+    // the SAME table this bonus, the per-attack decrement's own boost, AND
+    // the Night/Dawn/Dusk turn-cue audio all read): +0 day / +4 night / +2
+    // twilight. The port's turn-schedule night flag (TurnController::isNight)
+    // is binary, so callers pass 4 at night, 0 by day; twilight (+2) stays a
+    // TODO (a real `turnScheduleDamageBoost`-style lookup exists now, but no
+    // call site has been switched over from the binary flag yet). The rest
+    // order's shell call site wires the real flag; the dig-in call site
     // (BattleScreenInput, no GameDataPaths handle) defaults to 0 -- TODO.
     int timeOfDayBonus = 0;
 };

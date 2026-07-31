@@ -191,47 +191,31 @@ ApplyResupplyResult applyResupplyToUnit(BattleState& state, int unitIdx, const W
     return {true, cost};
 }
 
-// FUN_00466b80's own per-point binomial: for each of N points roll `rng()%100`
-// and count a success when it lands under P. Threaded through this port's Rng
-// seam (rng.h) rather than std::rand -- faithful in SITE and SEMANTICS, the
-// port's one deliberate generator deviation (spec §Decisions 4). roll(0,99)
-// reproduces `%100`'s 0..99 domain exactly: P=100 -> every point lands,
-// P=0 -> none, matching the original's own inclusive `< P` compare.
-int binomialSuccesses(int n, int p, Rng& rng) {
-    int gain = 0;
-    for (int i = 0; i < n; ++i)
-        if (rng.roll(0, 99) < p) ++gain;
-    return gain;
-}
-
-// P (per-point success probability) by difficulty (FUN_00466b80's own INLINE
-// immediates, orders.md §9): difficulty 0 (default) -> 65, 1 -> 50.
-// Difficulty 2 takes a leader-quality FPU branch (.rdata constants) the RE
-// probe did NOT ground -- DEFERRED here, falling back to the difficulty-0
-// value rather than inventing a number.
-int restDigInSuccessProbability(int difficulty) {
-    switch (difficulty) {
-        case 1: return 50;
-        default: return 65;  // 0 (default) and the deferred difficulty-2 branch
-    }
-}
-
 // One stat field's binomial per-point recovery (FUN_004669a0/FUN_00466a80's
 // shared shape): N = abs(the resolved TERRFX recovery amount for `field` at
 // the unit's own hex/class/formation, via the SAME terrainEffectSum walk
 // moveCost/applyFormationToggle use); if N>0 add the time-of-day bonus
-// (FUN_00466610); roll binomial(N, P) and return the gain to add. 0 when the
-// terrain doesn't resolve or the amount is 0 -- never an invented recovery.
+// (FUN_00466610); roll binomial(N, P) via the SHARED roller (Stage 8 W3
+// hoist -- combat.h's own `rollStatDamage`/`statDamageSuccessProbability`,
+// replacing this file's former private `binomialSuccesses`/
+// `restDigInSuccessProbability` copies, DRY directive: combat.cpp's new
+// per-attack decrement components need the SAME roller/probability
+// formula, and the difficulty-2 arm combat.md now grounds needs the SAME
+// leader-u7/stat10/stat11 inputs regardless of caller) and return the NEW
+// stat value (mode kAdd, no ceiling here -- the leader/strength cap
+// FUN_00466640 stays a separate, still-deferred concern, this file's own
+// TODO below). `currentValue` unchanged when the terrain doesn't resolve or
+// the amount is 0 -- never an invented recovery.
 int statFieldRecovery(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                      int TerrFxRow::*field, int p, int timeOfDayBonus, Rng& rng) {
+                      int TerrFxRow::*field, int currentValue, int p, int timeOfDayBonus, Rng& rng) {
     const TerrainEffectSum sum =
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, field);
-    if (!sum.resolved) return 0;
+    if (!sum.resolved) return currentValue;
     int n = std::abs(sum.total);
-    if (n <= 0) return 0;
+    if (n <= 0) return currentValue;
     n += timeOfDayBonus;
-    return binomialSuccesses(n, p, rng);
+    return rollStatDamage(currentValue, n, p, StatDamageMode::kAdd, rng);
 }
 
 // The shared rest/dig-in stat buff (ui_ApplyRestEffects 004bb760 /
@@ -260,7 +244,16 @@ void applyRestDigInStatBuff(BattleState& state, int unitIdx, bool digIn, const S
                             const TerrFxTable& terrFx, const TransFxTable& transFx,
                             const SpreadTable& weapons, const RestDigInStatParams& params, Rng& rng) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
-    const int p = restDigInSuccessProbability(params.difficulty);
+    // Stage 8 W3: the difficulty-2 arm is now a real formula (combat.h's own
+    // statDamageSuccessProbability citation), superseding the prior
+    // "DEFERRED, falls back to 65" reading. Rest/DigIn has no live combat
+    // opponent, so `rearAttackEligible` is always false here -- the
+    // formula's own rearAttackBonus term is a mode==kAdd-only path in
+    // principle, but this port passes the honest false rather than relying
+    // on that internal gate alone.
+    const int p = statDamageSuccessProbability(params.difficulty, StatDamageMode::kAdd,
+                                               /*rearAttackEligible=*/false, unit.stat10, unit.stat11,
+                                               leaderU7For(state, unit));
     int TerrFxRow::*col7 = digIn ? &TerrFxRow::digInRecover7 : &TerrFxRow::restRecover7;
     int TerrFxRow::*col8 = digIn ? &TerrFxRow::digInRecover8 : &TerrFxRow::restRecover8;
 
@@ -270,10 +263,10 @@ void applyRestDigInStatBuff(BattleState& state, int unitIdx, bool digIn, const S
     // per-point binomial off its own RNG draws, so the field order is
     // immaterial. terrainEffectSum reads terrain (hex/class/formation), never
     // the stats, so buffing stat7 between the two rolls is safe.
-    unit.stat7 += statFieldRecovery(unit, unitTypes, map, tileInfo, terrFx, transFx, col7, p,
-                                    params.timeOfDayBonus, rng);
-    unit.stat8 += statFieldRecovery(unit, unitTypes, map, tileInfo, terrFx, transFx, col8, p,
-                                    params.timeOfDayBonus, rng);
+    unit.stat7 = statFieldRecovery(unit, unitTypes, map, tileInfo, terrFx, transFx, col7, unit.stat7, p,
+                                   params.timeOfDayBonus, rng);
+    unit.stat8 = statFieldRecovery(unit, unitTypes, map, tileInfo, terrFx, transFx, col8, unit.stat8, p,
+                                   params.timeOfDayBonus, rng);
 
     // TODO(Task 15+): the leader/strength cap FUN_00466640 clamps BOTH fields
     // DOWN afterward -- ceil = clamp(round(leader.stat[+0x6c] * strengthFactor
@@ -347,7 +340,7 @@ AttackFormationPreview computeAttackFormationPreview(int hexId, int formation, i
 OrderResult prepareAttackFormation(BattleState& state, int attackerIdx, const SpreadTable& unitTypes,
                                    const SpreadTable& weapons, const ScenarioMap& map,
                                    const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                   const TransFxTable& transFx) {
+                                   const TransFxTable& transFx, Rng* rng, int difficulty, int timeOfDayBonus) {
     if (attackerIdx < 0 || size_t(attackerIdx) >= state.units.size()) return {true, ""};
     const BattleUnit& atk = state.units[size_t(attackerIdx)];
 
@@ -361,8 +354,11 @@ OrderResult prepareAttackFormation(BattleState& state, int attackerIdx, const Sp
     // the "Form" MP cost and flip to formation 1 via the SAME Task 8.5
     // machinery applyFormationToggle already provides. undo == nullptr: an
     // attack is non-undoable, so this doesn't stack its own undo entry
-    // (resolveAttack clears the stack regardless).
-    return applyFormationToggle(state, attackerIdx, unitTypes, map, tileInfo, terrFx, transFx, nullptr);
+    // (resolveAttack clears the stack regardless). `rng`/`difficulty`/
+    // `timeOfDayBonus` forwarded (Stage 8 W3) for the SAME formation-fatigue
+    // decrement applyFormationToggle's own citation describes.
+    return applyFormationToggle(state, attackerIdx, unitTypes, map, tileInfo, terrFx, transFx, nullptr, rng,
+                                difficulty, timeOfDayBonus);
 }
 
 // Wave 6 Task C: the pure cost half of applyFormationToggle, keyed off
@@ -388,7 +384,8 @@ FormationToggleCost computeFormationToggleCost(int hexId, int formation, int uni
 
 OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTable& unitTypes,
                                  const ScenarioMap& map, const TileInfoTable& tileInfo,
-                                 const TerrFxTable& terrFx, const TransFxTable& transFx, UndoStack* undo) {
+                                 const TerrFxTable& terrFx, const TransFxTable& transFx, UndoStack* undo,
+                                 Rng* rng, int difficulty, int timeOfDayBonus) {
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {false, ""};
     BattleUnit& unit = state.units[size_t(unitIdx)];
 
@@ -422,6 +419,17 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTa
     // (The attack-time reform routes through here too, but those non-arty classes
     // already clear dugIn in resolveAttack's own entry clear -- consistent.)
     unit.dugIn = false;
+
+    // Stage 8 W3: state_ApplyFormationChange's own severityClass-2 stat
+    // fatigue (combat.h's own TerrainDamageClass::kFormFatigue citation) --
+    // `rng == nullptr` (every pre-existing call site) skips this, a
+    // disclosed no-fatigue reading rather than a silent behavior change for
+    // callers not yet updated to supply one. `entry.before` above already
+    // snapshotted stat7/8 pre-fatigue, so undo restores them correctly.
+    if (rng) {
+        applyTerrainStatDamage(state, unitIdx, TerrainDamageClass::kFormFatigue, unitTypes, map, tileInfo, terrFx,
+                               transFx, difficulty, timeOfDayBonus, *rng);
+    }
 
     if (undo) undo->push(std::move(entry));
     return {true, ""};
