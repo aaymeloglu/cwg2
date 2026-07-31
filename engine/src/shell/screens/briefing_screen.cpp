@@ -163,7 +163,6 @@ constexpr Rect kScrollRect{35, 402, 28, 29};
 constexpr Rect kStartRect{560, 392, 40, 17};
 
 constexpr uint8_t kInkGold = 224;   // cream/gold body text (parchment::kInkLight kin)
-constexpr uint8_t kInkDark = 34;    // nameplate ink (parchment::kInkDark kin)
 constexpr uint8_t kArrowInk = 200;  // procedural scroll-arrow fill
 
 // Word-wraps the raw .FTD blob (ftd.md) into display lines. The engine's own
@@ -436,6 +435,18 @@ void BriefingScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     // plaque ART is 20px tall, room for two 9px lines -- and, matching the
     // spirit of that same bail, never draws a 3rd+ line for a pathological
     // title.
+    //
+    // GH #7 fix: draw PRESERVE-INK, not color-override. FUN_00449750's own
+    // call is `FUN_004d5c80(0xffffffff, ..., DAT_005e0618, g_FrameBuffer,
+    // &DAT_004f2718, 1)` -- param_1 (the color arg FUN_00484e80 dispatches
+    // on) is the literal 0xffffffff sentinel, i.e. the ORIGINAL draws this
+    // title preserve-ink (fonts.md's FUN_004d5760 path), keeping row 0xac's
+    // own BAKED color, not an override. The port used to force a hardcoded
+    // override ink (kInkDark=34) here -- readable on nothing else, and the
+    // reported "dark/heavy, hard to read on the gold plaque" bug, since it
+    // discarded the whole point of row 0xac being its own recolor twin of
+    // row 0x7d (fonts.md's recolor-twin note) instead of reusing kSmallFontSpec's
+    // color. drawTextPreserve reproduces the original's own call exactly.
     if (ctx.nameplateFont) {
         const FontAtlas& nf = *ctx.nameplateFont;
         const std::vector<CenteredLine> npLines =
@@ -446,7 +457,7 @@ void BriefingScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
         for (int i = 0; i < shown; ++i) {
             const CenteredLine& ln = npLines[static_cast<size_t>(i)];
             const int nx = (kNameplateTextRect.w - ln.width) / 2 + kNameplateTextRect.x;
-            nf.drawText(fb, nx, ny, ln.text, kInkDark);
+            nf.drawTextPreserve(fb, nx, ny, ln.text);
             ny += nf.height();  // cellHeight == lineAdvance == 9 for this spec
         }
     }

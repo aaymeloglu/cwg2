@@ -277,3 +277,26 @@ itself is not in the loop):
   too (an `[INV]` pin, so this known original-asset defect isn't later
   mistaken for "already fixed" or silently reintroduced as a regression
   target).
+
+## GH #7: the nameplate title's ink color (dark/heavy on the gold plaque)
+
+`FUN_00449750` (the nameplate paint) calls `FUN_004d5c80(0xffffffff, ...,
+DAT_005e0618, g_FrameBuffer, &DAT_004f2718, 1)`. `FUN_004d5c80` is a thin
+wrapper that forwards straight to `FUN_004d5cb0` (the wrap-and-draw the
+`wrapCentered` doc already cites) with a fixed trailing mode arg; the **first**
+argument, `0xffffffff`, is `FUN_00484e80`'s own color dispatch value — `color <
+0` (i.e. the literal `0xffffffff`/`-1` sentinel) selects the **preserve-ink**
+path (`FUN_004d5760`), not color-override. So **the original draws the
+nameplate title preserve-ink**, keeping row `0xac`'s own baked color (its whole
+reason for being a recolor twin of row `0x7d` rather than a reuse of the same
+row) — it does **not** paint a fixed override color.
+
+The port's `briefing_screen.cpp` used to call
+`nf.drawText(fb, nx, ny, ln.text, kInkDark)` — the color-OVERRIDE path with a
+hardcoded ink (34) — which discards row `0xac`'s whole point (being its own
+recolor) and forces the same dark ink onto the gold plaque regardless of what
+color that row was actually baked with. That is the reported "dark/heavy, hard
+to read" bug. **Fix**: `nf.drawTextPreserve(fb, nx, ny, ln.text)`, matching
+the original's own `0xffffffff` call exactly — no row/twin change needed, the
+existing `kNameplateFontSpec` carve (row `0xac`) is already correct; only the
+draw PATH was wrong.
