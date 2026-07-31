@@ -282,14 +282,19 @@ itself is not in the loop):
 
 `FUN_00449750` (the nameplate paint) calls `FUN_004d5c80(0xffffffff, ...,
 DAT_005e0618, g_FrameBuffer, &DAT_004f2718, 1)`. `FUN_004d5c80` is a thin
-wrapper that forwards straight to `FUN_004d5cb0` (the wrap-and-draw the
+3-line wrapper that forwards straight to `FUN_004d5cb0` (the wrap-and-draw the
 `wrapCentered` doc already cites) with a fixed trailing mode arg; the **first**
-argument, `0xffffffff`, is `FUN_00484e80`'s own color dispatch value — `color <
-0` (i.e. the literal `0xffffffff`/`-1` sentinel) selects the **preserve-ink**
-path (`FUN_004d5760`), not color-override. So **the original draws the
-nameplate title preserve-ink**, keeping row `0xac`'s own baked color (its whole
-reason for being a recolor twin of row `0x7d` rather than a reuse of the same
-row) — it does **not** paint a fixed override color.
+argument, `0xffffffff`, is `FUN_004d5cb0`'s **own** color dispatch value —
+its line 96 `if (param_1 == -1) { ... }` check — **not** `FUN_00484e80`'s (a
+correction: `FUN_00484e80` is a *different*, unrelated window-relative text
+entry — `GetWindowRect`/`MapWindowPoints` then its own separate color
+dispatch, per this doc's "Draw paths" section above — that never appears in
+this call chain; a prior draft of this note mis-attributed the sentinel check
+to it). `color < 0` (i.e. the literal `0xffffffff`/`-1` sentinel) selects the
+**preserve-ink** path (`FUN_004d5760`), not color-override. So **the original
+draws the nameplate title preserve-ink**, keeping row `0xac`'s own baked color
+(its whole reason for being a recolor twin of row `0x7d` rather than a reuse
+of the same row) — it does **not** paint a fixed override color.
 
 The port's `briefing_screen.cpp` used to call
 `nf.drawText(fb, nx, ny, ln.text, kInkDark)` — the color-OVERRIDE path with a

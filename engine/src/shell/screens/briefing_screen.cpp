@@ -438,9 +438,13 @@ void BriefingScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     //
     // GH #7 fix: draw PRESERVE-INK, not color-override. FUN_00449750's own
     // call is `FUN_004d5c80(0xffffffff, ..., DAT_005e0618, g_FrameBuffer,
-    // &DAT_004f2718, 1)` -- param_1 (the color arg FUN_00484e80 dispatches
-    // on) is the literal 0xffffffff sentinel, i.e. the ORIGINAL draws this
-    // title preserve-ink (fonts.md's FUN_004d5760 path), keeping row 0xac's
+    // &DAT_004f2718, 1)` -- FUN_004d5c80 is a 3-line wrapper straight into
+    // FUN_004d5cb0, whose OWN line 96 (`if (param_1 == -1)`) is the color
+    // dispatch param_1 hits (NOT FUN_00484e80 -- an unrelated GetWindowRect/
+    // MapWindowPoints routine never in this call chain; a prior draft of
+    // this comment mis-cited it). param_1 is the literal 0xffffffff
+    // sentinel, i.e. the ORIGINAL draws this title preserve-ink (fonts.md's
+    // FUN_004d5760 path), keeping row 0xac's
     // own BAKED color, not an override. The port used to force a hardcoded
     // override ink (kInkDark=34) here -- readable on nothing else, and the
     // reported "dark/heavy, hard to read on the gold plaque" bug, since it

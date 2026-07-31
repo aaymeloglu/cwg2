@@ -252,9 +252,12 @@ void OptionsScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
 // (row 0)'s 'c' IS distinct from 'o' (font_atlas_test.cpp pins both), so this
 // screen deliberately prefers menuFont over the shell's usual smallFont-first
 // choice -- every other font metric (height, textWidth) is generic, so the
-// rest of this screen's layout is unaffected by the swap.
+// rest of this screen's layout is unaffected by the swap. The preference
+// itself now lives in screen.h's preferMenuFont (a second call site,
+// LoadSaveShellScreen's save-name field, needed the identical swap for the
+// GH #7 review round), so this is a thin forward, not a second copy.
 const FontAtlas* OptionsScreen::chromeFont(AppContext& ctx) {
-    return ctx.menuFont ? ctx.menuFont.get() : ctx.smallFont.get();
+    return preferMenuFont(ctx);
 }
 
 void OptionsScreen::drawChrome(AppContext& ctx, IndexedFramebuffer& fb) const {

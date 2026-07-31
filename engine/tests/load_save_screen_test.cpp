@@ -5,21 +5,27 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 
 #include "platform/framebuffer.h"
 #include "shell/screens/list_skins.h"  // WellListSkin geometry for row clicks
 #include "shell/screens/load_save_screen.h"
 #include "shell_test_util.h"
+#include "ui/font_atlas.h"
 #include "ui/widget.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
+using cwg2::test::narrowSyntheticFont;
 using cwg2::test::RecordingScreenManager;
 using cwg2::test::TempDir;
+using cwg2::test::wideSyntheticFont;
 
 namespace {
 
@@ -281,6 +287,81 @@ TEST_CASE("typing in the name field appends printable characters") {
     s.handleEvent(h.ctx, UiEvent::text('E'));
     s.handleEvent(h.ctx, UiEvent::text('W'));
     CHECK(s.nameText() == "NEW");
+}
+
+// --- Name field font (GH #7 review round, following GH #24's Options fix) --
+
+TEST_CASE("GH #7 fix: the save-name field draws with menuFont, not smallFont") {
+    // Same swap OptionsScreen::chromeFont already made for GH #24: ctx.menuFont
+    // gets the WIDE synthetic font, ctx.smallFont the NARROW one -- the
+    // opposite of what load_save_screen.cpp used to prefer for this field
+    // (ctx.smallFont ?: ctx.menuFont). If the screen still picked smallFont
+    // (the pre-fix order), the typed name would render at the NARROW font's
+    // width; this asserts it renders at the WIDE one's instead -- the same
+    // "which font actually drew this" technique options_screen_test.cpp's own
+    // GH #24/#7 regression test uses.
+    Harness h;
+    TempDir dir("loadsave_font");
+    h.ctx.paths = GameDataPaths{dir.path()};  // no PICS/TITLE.LBM -> art load
+                                               // fails, degrading to a plain
+                                               // clear + the notice (never a
+                                               // crash); resolveColors() then
+                                               // runs against the palette we
+                                               // set below, not a failed load.
+    // A real gray ramp -- resolveColors() needs distinct palette entries to
+    // give the field's ink and gold background different indices; the
+    // default all-black master would collapse both to the same nearest
+    // index and make ink undetectable regardless of font.
+    std::array<Color, 256> gray{};
+    for (int i = 0; i < 256; ++i) gray[i] = {uint8_t(i), uint8_t(i), uint8_t(i)};
+    h.ctx.palette.setMaster(gray);
+    h.ctx.menuFont = std::make_unique<FontAtlas>(wideSyntheticFont());
+    h.ctx.smallFont = std::make_unique<FontAtlas>(narrowSyntheticFont());
+
+    LoadSaveShellScreen s;
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::text('N'));
+    s.handleEvent(h.ctx, UiEvent::text('E'));
+    s.handleEvent(h.ctx, UiEvent::text('W'));
+    REQUIRE(s.nameText() == "NEW");
+
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+
+    // "NEW" (3 chars, no spaces) -- expected ink span under EACH font, per
+    // FontAtlas::drawText's plain glyphWidth sum (color-override path, no
+    // kerning -- the name field draws with drawText, not drawTextPreserve).
+    const int wideWidth = h.ctx.menuFont->textWidth("NEW");
+    const int narrowWidth = h.ctx.smallFont->textWidth("NEW");
+    REQUIRE(wideWidth > narrowWidth);  // the two synthetic fonts really do differ
+
+    // Scan the name field's interior (render()'s own 3px inset, load_save_
+    // screen.cpp's `nin` rect) for the leftmost/rightmost inked column -- the
+    // typed name's own drawn span (the caret's 1px tail sits right at the
+    // text's own right edge, within tolerance below). The background sample
+    // is taken 1px left of the text origin (field.x + 2): the field's sunken
+    // bevel occupies exactly the first/last 2px of kNameField (drawSunkenBevel
+    // in load_save_screen.cpp), so field.x + 1 (2px in) would read the bevel's
+    // own dark line, not the plain gold interior, and falsely register every
+    // column as "ink".
+    const Rect field = LoadSaveShellScreen::nameFieldRect();
+    const int textX = field.x + 3, textY = field.y + 3;
+    const int bg = fb.pixel(field.x + 2, textY);
+    int leftInk = -1, rightInk = -1;
+    for (int x = textX; x < textX + wideWidth + 10; ++x) {
+        bool inkHere = false;
+        for (int y = textY; y < textY + field.h - 6; ++y)
+            if (fb.pixel(x, y) != bg) inkHere = true;
+        if (inkHere) {
+            if (leftInk < 0) leftInk = x;
+            rightInk = x;
+        }
+    }
+    REQUIRE(leftInk >= 0);  // the field actually drew something
+    const int renderedSpan = rightInk - leftInk + 1;
+    // Within a few px of the WIDE font's width, and clearly NOT the narrow one's.
+    CHECK(renderedSpan > narrowWidth + 5);
+    CHECK(std::abs(renderedSpan - wideWidth) <= 3);
 }
 
 // --- Corpus: the shipped tutorial saves appear -----------------------------

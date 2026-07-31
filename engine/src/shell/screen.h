@@ -111,6 +111,19 @@ struct AppContext {
     bool vsAiEntry = false;
 };
 
+// GH #24 (re/notes/fonts.md): kSmallFontSpec's carved 'c' is pixel-identical to
+// its 'o' in the shipped FONTS.LBM asset itself -- a baked original-asset
+// defect, not a carve bug (kMenuFontSpec's 'c' IS a distinct, correct shape).
+// Any screen that would otherwise reach for ctx.smallFont to draw its OWN text
+// should go through this instead, so the closed-'c' defect isn't reintroduced
+// one call site at a time. OptionsScreen::chromeFont (options_screen.cpp, the
+// original GH #24 fix site) forwards here; LoadSaveShellScreen's save-name
+// field (GH #7 review-round follow-up, load_save_screen.cpp) is the second
+// caller.
+inline const FontAtlas* preferMenuFont(const AppContext& ctx) {
+    return ctx.menuFont ? ctx.menuFont.get() : ctx.smallFont.get();
+}
+
 // One shell screen (title, main menu, scenario select, ...). Screens set the
 // cursor shape by raw frame index for now (ctx.cursor->setShape); the id->frame
 // semantic layer (g_CursorShapeDefs) becomes a Task 17+ need only if a screen
