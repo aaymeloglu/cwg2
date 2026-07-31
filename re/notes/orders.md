@@ -1052,8 +1052,16 @@ each unit on ALL of:
   order appliers ends the unit's half by zeroing `movePoints`, confirmed
   read directly in `input_ApplyAttackCommand`/`0044d2b0`:53 and
   `input_ApplyRestCommand`/`0044cbf0`:36, the identical tail pattern)
-- `(not AI-autoplay net game) || arrivalTurn/+0x98 == 0` (already arrived
-  on-board, not a pending off-board reinforcement)
+- **`(g_NetPlayerCount<2 || g_AiAutoPlay==0) && arrivalTurn/+0x98 == 0`** —
+  ANDed, not ORed (`004c00b0`:69-74 raw-disasm-verified this fix round):
+  `arrivalTurn==0` (already arrived on-board, not a pending off-board
+  reinforcement) is required in EVERY game; the leading disjunction only
+  matters in a networked game where this side is currently on AI-autoplay,
+  in which case it evaluates false and the WHOLE clause is false — no unit
+  of that side qualifies for the sweep at all that half. (An earlier draft
+  of this note rendered the two conjuncts as OR, which would incorrectly
+  let not-yet-arrived reinforcements into auto-rest in any normal,
+  non-networked game — corrected, spec review issue 4.)
 
 On qualify: builds (`FUN_0044c330`, which writes `DAT_00502cc0._0_1_ =
 0x52` — ASCII `'R'`, the exact `input_ApplyRestCommand` tag) and submits
