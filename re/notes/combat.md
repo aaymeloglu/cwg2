@@ -5180,4 +5180,11 @@ capture used), seed=1: pre-W3 tip (`e2e0016`) breaks the defender at attack
 attack 3 — comfortably inside the oracle's own "~5" target and the bounded
 band `engine/tests/attack_grind_test.cpp`'s own `[corpus]` acceptance test
 asserts (a bounded band, not this exact recorded round, precisely because
-this fix round moved the exact number once already).
+this fix round moved the exact number once already). **Forward-looking
+note**: the second-exchange gate's own polarity is now considered SETTLED
+(raw-disasm-verified both gate sites end to end, this section's own fix-
+round citation) — if a future pass observes the break-round number shift
+again, the first suspect should be open item 4 (`DAT_004ffe2c`, component
+2's own uncharacterized alternate branch, a SEPARATE severity-model axis
+from the exchange-count gate), not a re-litigation of the gate polarity
+settled here.
