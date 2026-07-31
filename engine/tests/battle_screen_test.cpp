@@ -1965,6 +1965,23 @@ TEST_CASE("Stage 7 Task 10 [RE]: an ATTACKER rout/retreat (0048e740's own second
     CHECK(s.arrivalModalMessage() != kRetreatNotice);
 }
 
+namespace {
+// Drains every remaining queued modal (dismissing via Enter), returning
+// EVERY message shown along the way (the currently-open one first). Guard-
+// bounded the same way the pre-existing AI-half drain loop in this file is
+// (`while (s.turnModalOpen() && guard++ < 8) ...`) -- a real presentAttackResult
+// sequence never queues more than a handful of modals.
+std::vector<std::string> drainAllModals(Harness& h, BattleScreen& s) {
+    std::vector<std::string> seen;
+    int guard = 0;
+    while (s.turnModalOpen() && guard++ < 8) {
+        seen.push_back(s.arrivalModalMessage());
+        s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    }
+    return seen;
+}
+}  // namespace
+
 TEST_CASE("Stage 8 [RE combat_DrlResolveRetreatOrDestroy/00498be0]: a trapped, no-legal-hex "
           "destroy shows a modal instead of silently vanishing off the board -- text picked by "
           "melee-vs-ranged hex adjacency (FUN_004748a0), matching the original's own "
@@ -1979,10 +1996,15 @@ TEST_CASE("Stage 8 [RE combat_DrlResolveRetreatOrDestroy/00498be0]: a trapped, n
 
     // Non-adjacent (ranged/artillery) trapped destroy -> the "deserted"
     // flavor (string_3.txt id 33), the g_BattleDestroyedBySide branch.
+    // defenderTrappedDestroyed=true is the review-round narrowing signal --
+    // resolveMoraleOutcome's own resolveRetreatOrDestroy call actually fired
+    // (not just the coarser kSurrenderDestroy outcome kind, which the
+    // casualties-alone site below ALSO sets).
     AttackResult ranged;
     ranged.ok = true;
     ranged.defenderCasualties = 40;
     ranged.defenderOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    ranged.defenderTrappedDestroyed = true;
     ranged.attackerHexIdAtStart = 1010;
     ranged.defenderHexIdAtStart = 2020;  // hexDistance == 15, not adjacent
     s.presentAttackResult(h.ctx, ranged);
@@ -2004,11 +2026,13 @@ TEST_CASE("Stage 8 [RE combat_DrlResolveRetreatOrDestroy/00498be0]: a trapped, n
     // The ATTACKER's own trapped destroy (kRangedMutual's second morale
     // check, which reuses this same resolveRetreatOrDestroy path per
     // AttackResult::attackerOutcomeKind's own citation) shows the same
-    // notice family, keyed off attackerOutcomeKind instead of defenderOutcomeKind.
+    // notice family, keyed off attackerTrappedDestroyed instead of
+    // defenderTrappedDestroyed.
     AttackResult attackerDestroyed;
     attackerDestroyed.ok = true;
     attackerDestroyed.attackerCasualties = 40;
     attackerDestroyed.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    attackerDestroyed.attackerTrappedDestroyed = true;
     attackerDestroyed.attackerHexIdAtStart = 1010;
     attackerDestroyed.defenderHexIdAtStart = 2020;  // not adjacent
     s.presentAttackResult(h.ctx, attackerDestroyed);
@@ -2016,8 +2040,10 @@ TEST_CASE("Stage 8 [RE combat_DrlResolveRetreatOrDestroy/00498be0]: a trapped, n
     CHECK(s.arrivalModalMessage() == kDesertedText);
 }
 
-TEST_CASE("Stage 8 [INV]: the trapped-destroy notice does NOT fire on an ordinary retreat/rout "
-          "or a plain survivable attack -- mutation tooth for a bare defenderDestroyed/!=kNone gate") {
+TEST_CASE("Stage 8 [INV]: the trapped-destroy notice does NOT fire on an ordinary retreat/rout, a "
+          "plain survivable attack, or a casualties-alone destroy -- real queue-depth mutation "
+          "tooth (review round: the FIRST-modal-only check let a bare `!=kNone`/`kSurrenderDestroy` "
+          "gate slip a spurious SECOND modal past the suite)") {
     Harness h;
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);
@@ -2025,21 +2051,30 @@ TEST_CASE("Stage 8 [INV]: the trapped-destroy notice does NOT fire on an ordinar
 
     const std::string kSurrenderText = "The brigade had no choice but to surrender.";
     const std::string kDesertedText = "That unit's men could not take any more. They have all deserted.";
+    const std::string kRetreatNotice = "Sir, the defender's men have given up their ground.";
 
     // Ordinary retreat (a legal hex existed) -- the pre-existing retreat
-    // notice fires instead; the destroy text must never appear alongside it.
+    // notice fires as modal #1; drain the WHOLE queue (not just modal #1)
+    // and confirm the destroy text never shows up as a second, spurious
+    // modal either -- a bare `outcomeKind != kNone` (or `== kSurrenderDestroy`
+    // without the trapped check) gate would queue it as modal #2, right
+    // behind the retreat notice, and a first-modal-only assertion would
+    // never catch that.
     AttackResult retreat;
     retreat.ok = true;
     retreat.defenderCasualties = 5;
     retreat.defenderRetreated = true;
     retreat.defenderOutcomeKind = CombatOutcomeKind::kRetreat;
     retreat.attackerHexIdAtStart = 1010;
-    retreat.defenderHexIdAtStart = 1011;
+    retreat.defenderHexIdAtStart = 1011;  // adjacent -- would pick kSurrenderText if the gate leaked
     s.presentAttackResult(h.ctx, retreat);
     REQUIRE(s.turnModalOpen());
-    CHECK(s.arrivalModalMessage() == "Sir, the defender's men have given up their ground.");
-    CHECK(s.arrivalModalMessage() != kSurrenderText);
-    CHECK(s.arrivalModalMessage() != kDesertedText);
+    const std::vector<std::string> retreatModals = drainAllModals(h, s);
+    REQUIRE(retreatModals.size() == 2);  // retreat notice, then the result table -- nothing else
+    CHECK(retreatModals[0] == kRetreatNotice);
+    CHECK(retreatModals[1] == BattleScreen::formatAttackResultModal(retreat));
+    CHECK(std::find(retreatModals.begin(), retreatModals.end(), kSurrenderText) == retreatModals.end());
+    CHECK(std::find(retreatModals.begin(), retreatModals.end(), kDesertedText) == retreatModals.end());
 
     // A plain survivable attack with no morale break at all -- the result
     // modal opens directly, no destroy text anywhere in the queue.
@@ -2050,10 +2085,31 @@ TEST_CASE("Stage 8 [INV]: the trapped-destroy notice does NOT fire on an ordinar
     plain.defenderHexIdAtStart = 1011;
     s.presentAttackResult(h.ctx, plain);
     REQUIRE(s.turnModalOpen());
-    const std::string opened = s.arrivalModalMessage();
-    CHECK(opened == BattleScreen::formatAttackResultModal(plain));
-    CHECK(opened != kSurrenderText);
-    CHECK(opened != kDesertedText);
+    const std::vector<std::string> plainModals = drainAllModals(h, s);
+    REQUIRE(plainModals.size() == 1);
+    CHECK(plainModals[0] == BattleScreen::formatAttackResultModal(plain));
+
+    // Narrowing tooth (review round): a defender wiped to 0 men by
+    // casualties ALONE (kSurrenderDestroy set, but defenderTrappedDestroyed
+    // left at its default false -- resolveRetreatOrDestroy never ran, per
+    // combat.cpp's own men<=0 short-circuit) stays SILENT -- no RE evidence
+    // the original announces that case (combat_DrlApplyCasualtySeverity has
+    // no modal/removal of its own). Only the morale-driven trapped path
+    // announces.
+    AttackResult casualtiesAlone;
+    casualtiesAlone.ok = true;
+    casualtiesAlone.defenderCasualties = 40;
+    casualtiesAlone.defenderOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    // defenderTrappedDestroyed left false (default) -- deliberate.
+    casualtiesAlone.attackerHexIdAtStart = 1010;
+    casualtiesAlone.defenderHexIdAtStart = 1011;
+    s.presentAttackResult(h.ctx, casualtiesAlone);
+    REQUIRE(s.turnModalOpen());
+    const std::vector<std::string> silentModals = drainAllModals(h, s);
+    REQUIRE(silentModals.size() == 1);  // the result table only -- no destroy notice at all
+    CHECK(silentModals[0] == BattleScreen::formatAttackResultModal(casualtiesAlone));
+    CHECK(std::find(silentModals.begin(), silentModals.end(), kSurrenderText) == silentModals.end());
+    CHECK(std::find(silentModals.begin(), silentModals.end(), kDesertedText) == silentModals.end());
 }
 
 TEST_CASE("Stage 7 Task 10 [RE]: endgameSmkName maps side x outcome to video_PlayEndgameSmk's "

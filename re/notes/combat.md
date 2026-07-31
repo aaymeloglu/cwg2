@@ -2963,27 +2963,54 @@ them:
    to resolve them to an array index).
    **Port wiring**: `engine/src/shell/screens/battle_screen.cpp`'s
    `presentAttackResult` now queues one of the two strings (selected by
-   `hexDistance(attackerHexIdAtStart, defenderHexIdAtStart) == 1`) whenever
-   `defenderOutcomeKind`/`attackerOutcomeKind == kSurrenderDestroy`, in the
+   `hexDistance(attackerHexIdAtStart, defenderHexIdAtStart) == 1`), in the
    same modal-queue slot as the pre-existing retreat notice (same original
    function/step, mutually exclusive outcomes) — unconditional, matching
    the retreat-notice/leader-modal treatment (NOT gated on
    `aiControlsCurrentSide()`; only outright rejections are silenced for the
-   AI, per this file's own citation). `kSurrenderDestroy` also covers the
-   port's OTHER destroy site (`applyCasualtySeverity`'s own `evictUnit`
-   call, casualties alone zeroing a unit's men) — `AttackResult::
-   defenderOutcomeKind`'s own citation already treats the two paths as
-   presentation-equivalent for the video-clip queue (same Surrender+
-   DestroyEnemyUnit pair either way); the new notice follows that same
-   established equivalence rather than re-deriving a fresh distinction.
-   Tests: `engine/tests/battle_screen_test.cpp`, the two `TEST_CASE`s
-   right before "Stage 7 Task 10 [RE]: endgameSmkName..." ([RE]: adjacent
-   vs non-adjacent text selection, both defender- and attacker-side;
-   [INV]: an ordinary retreat/rout or a plain survivable attack never
-   shows either destroy string). Mutation-verified by hand (temporarily
-   no-op'ing both `modalQueue_.push_back(destroyText)` call sites failed
-   exactly the new [RE] test, 2 of 1365877 assertions, cleanly restored
-   after). **Still open, not re-derived**: the destroyed-branch's own
+   AI, per this file's own citation).
+   **NARROWED (review round)**: gated on two NEW fields,
+   `AttackResult::defenderTrappedDestroyed`/`attackerTrappedDestroyed`
+   (`combat.h`, set in `combat.cpp` at the two `resolveMoraleOutcome` call
+   sites from `RetreatResolution::destroyed`), NOT on the coarser
+   `defenderOutcomeKind`/`attackerOutcomeKind == kSurrenderDestroy`. That
+   outcome kind ALSO covers the port's OTHER destroy site
+   (`applyCasualtySeverity`'s own `evictUnit` call, casualties alone
+   zeroing a unit's men) — reading `combat_DrlApplyCasualtySeverity`
+   (`00462a60`) directly shows it only decrements strength/tallies
+   casualties, no modal, no board removal of its own, and
+   `combat_DrlResolveRetreatOrDestroy` is reached ONLY when a real
+   rout/retreat morale check trips (the wrappers' own `piVar10[4]!=0`
+   gate) — so there is no RE evidence the original announces a unit
+   reduced to 0 men by casualties alone, only the morale-driven trapped
+   case. `AttackResult::defenderOutcomeKind`'s own citation is UNCHANGED
+   and still correct for the video-clip queue (both destroy origins ARE
+   presentation-equivalent there, per av.md's clip table) — only this NEW
+   notice needed the finer split, hence the two new dedicated fields
+   rather than overloading the existing outcome-kind enum.
+   Tests: `engine/tests/battle_screen_test.cpp`, the `[RE
+   combat_DrlResolveRetreatOrDestroy/00498be0]` TEST_CASE (adjacent vs
+   non-adjacent text selection, both defender- and attacker-side, via the
+   new trapped-only fields) and the `[INV]` TEST_CASE right after it
+   (ordinary retreat/rout, a plain survivable attack, AND a
+   casualties-alone destroy — the third scenario added this round — all
+   stay free of the destroy text; the retreat scenario now drains the
+   WHOLE modal queue via a small `drainAllModals` helper and asserts an
+   exact queue depth, not just the first modal, per the mutation-tooth fix
+   below). Mutation-verified by hand, TWICE this round:
+   (1) reverting the gate to a bare `defenderOutcomeKind/
+   attackerOutcomeKind != CombatOutcomeKind::kNone` (the review's own
+   catch — the FIRST-modal-only version of the `[INV]` test let this
+   escape, since the spurious destroy text queued BEHIND the retreat
+   notice as modal #2) now correctly fails 1 test case / 1 assertion
+   (`retreatModals.size()` 3 vs the expected 2);
+   (2) reverting the gate to the coarser `== kSurrenderDestroy` (undoing
+   this round's narrowing) now correctly fails 1 test case / 1 assertion
+   (`silentModals.size()` 2 vs the expected 1, the casualties-alone
+   scenario). Both reverts were applied by hand, confirmed to fail
+   exactly the intended assertion with the rest of the suite green, then
+   restored and confirmed byte-identical before committing.
+   **Still open, not re-derived**: the destroyed-branch's own
    class-2-vs-3 selector (`side==g_CampaignSideFlag &&
    g_CampaignSideFlag!=g_CurrentPlayer`) is a campaign-mode concept this
    port's standalone `BattleState` has no equivalent for — the port fires

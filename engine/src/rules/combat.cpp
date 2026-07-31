@@ -2147,6 +2147,12 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // other primary-defender-keyed field this function already has).
         CombatOutcomeKind thisOutcomeKind = CombatOutcomeKind::kNone;
         int thisRetreatHex = -1;
+        // Stage 8 (review narrowing): tracks whether THIS defender's
+        // kSurrenderDestroy (if any) came from resolveRetreatOrDestroy's own
+        // trapped branch specifically -- AttackResult::defenderTrappedDestroyed's
+        // own citation has the full rationale (the men<=0 short-circuit below
+        // never sets this true).
+        bool thisTrappedDestroyed = false;
         if (state.units[size_t(defenderIdx)].men > 0) {
             const MoraleOutcomeResult morale = resolveMoraleOutcome(state, defenderIdx, attackerIdx,
                                                                      attackerHexAtStart, unitTypes, weapons, terrFx,
@@ -2155,6 +2161,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             result.defenderDestroyed = result.defenderDestroyed || morale.retreat.destroyed;
             thisOutcomeKind = morale.kind;
             thisRetreatHex = morale.retreatHexId;
+            thisTrappedDestroyed = morale.retreat.destroyed;
         } else {
             result.defenderDestroyed = true;
             thisOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
@@ -2162,6 +2169,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         if (defenderIdx == primaryDefenderIdx) {
             result.defenderOutcomeKind = thisOutcomeKind;
             result.defenderRetreatHexId = thisRetreatHex;
+            result.defenderTrappedDestroyed = thisTrappedDestroyed;
         }
     }
 
@@ -2434,6 +2442,11 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
                                                                      terrFx, transFx, tileInfo, map);
             result.attackerOutcomeKind = morale.kind;
             result.attackerRetreatHexId = morale.retreatHexId;
+            // AttackResult::attackerTrappedDestroyed's own citation: this
+            // path (unlike the return-fire round's own men<=0 short-circuit
+            // above) always runs through resolveRetreatOrDestroy, so a
+            // kSurrenderDestroy outcome here is always the trapped branch.
+            result.attackerTrappedDestroyed = morale.retreat.destroyed;
         }
     }
 

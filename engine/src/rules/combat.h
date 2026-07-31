@@ -1225,6 +1225,23 @@ struct AttackResult {
     // defender actually retreated to (RetreatResolution::destinationHexId's
     // own echo). -1 otherwise.
     int defenderRetreatHexId = -1;
+    // Stage 8 (owner report fix round, review narrowing): distinguishes
+    // defenderOutcomeKind==kSurrenderDestroy's TWO origins -- true only when
+    // it came from resolveMoraleOutcome's own resolveRetreatOrDestroy call
+    // (RetreatResolution::destroyed, the morale-broke-then-trapped branch,
+    // combat_DrlResolveRetreatOrDestroy/00498be0), false when it came from
+    // the men<=0 short-circuit just above (casualties alone zeroing the
+    // defender, no morale check ever ran). combat_DrlApplyCasualtySeverity
+    // (00462a60, read directly this pass) only decrements strength/tallies
+    // casualties -- no modal, no board removal -- so there is no RE evidence
+    // the original announces THAT case; only the trapped-retreat case is
+    // proven to show a modal (battle_screen.cpp's own citation). Kept
+    // separate from defenderOutcomeKind rather than overloading it, since
+    // the video-clip queue's own existing "presentation-equivalent either
+    // way" reading (this struct's defenderOutcomeKind citation, above)
+    // stays correct and unchanged for clips -- only the NEW notice cares
+    // about this finer distinction.
+    bool defenderTrappedDestroyed = false;
     // The ATTACKER's own post-combat outcome. Stage 7 Task 9 FIX ROUND
     // (spec-review correction -- the original Task 9 pass claimed no live
     // attacker-side morale/retreat mechanic exists anywhere; that claim was
@@ -1262,6 +1279,11 @@ struct AttackResult {
     // attacker actually retreated to (RetreatResolution::destinationHexId's
     // own echo, symmetric with defenderRetreatHexId). -1 otherwise.
     int attackerRetreatHexId = -1;
+    // Symmetric with defenderTrappedDestroyed above, for the attacker's own
+    // kSurrenderDestroy (either the return-fire round's men<=0 short-circuit,
+    // or kRangedMutual's second morale check reaching resolveRetreatOrDestroy's
+    // trapped branch) -- same distinction, same rationale.
+    bool attackerTrappedDestroyed = false;
     // "Supply" row -- the dead pipeline's own CR 0xd (`unit.supply -= 1`)
     // ported literally onto the attacker (Task 9b's own live-family note:
     // `combat_DrlUpdateSupplyPools` is called from `combat_DrlApplyCasualty

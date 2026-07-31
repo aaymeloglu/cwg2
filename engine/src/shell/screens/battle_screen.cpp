@@ -821,13 +821,24 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
     // even during the AI's own half, per this file's own "MODALS (FIX
     // ROUND)" citation; only outright rejections are silenced for the AI).
     //
-    // `kSurrenderDestroy` also covers the port's OTHER destroy site
-    // (casualties alone zeroing a unit's men, `applyCasualtySeverity`'s own
-    // `evictUnit` call) -- `AttackResult::defenderOutcomeKind`'s own
-    // citation already treats the two paths as presentation-equivalent for
-    // the video-clip queue (the same Surrender+DestroyEnemyUnit clip pair
-    // either way); this notice follows that same established equivalence
-    // rather than trying to re-derive a fresh distinction.
+    // NARROWED (review round, spec-review catch): gated on
+    // `defenderTrappedDestroyed`/`attackerTrappedDestroyed`, NOT on the
+    // coarser `kSurrenderDestroy` outcome kind. That kind ALSO covers the
+    // port's OTHER destroy site -- casualties alone zeroing a unit's men,
+    // `applyCasualtySeverity`'s own `evictUnit` call, which goes through
+    // `combat_DrlApplyCasualtySeverity` (`00462a60`, read in full) --
+    // decrements strength and tallies casualties, no modal, no board
+    // removal of its own. `combat_DrlResolveRetreatOrDestroy` is reached
+    // ONLY when a real rout/retreat morale check trips (the wrappers' own
+    // `piVar10[4]!=0` gate); nothing in the RE trail shows the original
+    // announcing a unit that simply ran out of men mid-attack. Announce-
+    // where-proven: this notice fires only for the morale-driven trapped
+    // path; the casualties-alone case stays silent (matching the original,
+    // as far as this pass traced it) -- revisit if evidence of an
+    // announcement there ever turns up. `AttackResult::defenderOutcomeKind`'s
+    // own citation still holds for the VIDEO-CLIP queue (both destroy
+    // origins ARE presentation-equivalent there, per av.md) -- only this
+    // notice needed the finer split.
     {
         const bool adjacentAttack =
             hexDistance(result.attackerHexIdAtStart, result.defenderHexIdAtStart) == 1;
@@ -835,10 +846,8 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
         const std::string kDesertedText =
             "That unit's men could not take any more. They have all deserted.";
         const std::string& destroyText = adjacentAttack ? kSurrenderText : kDesertedText;
-        if (result.defenderOutcomeKind == CombatOutcomeKind::kSurrenderDestroy)
-            modalQueue_.push_back(destroyText);
-        if (result.attackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy)
-            modalQueue_.push_back(destroyText);
+        if (result.defenderTrappedDestroyed) modalQueue_.push_back(destroyText);
+        if (result.attackerTrappedDestroyed) modalQueue_.push_back(destroyText);
     }
 
     // Pass-4 item 4: the leader mortal-wound + replacement modal. gameplay.md §2
