@@ -707,8 +707,27 @@ int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTy
 // being pressed" scalar `retreatCheck`'s own threshold compares against.
 // `indirectFire` zeroes the elevation-delta term (the weapon's own
 // "Indirect?" WEAPON.TXT column, per the pinned `param_4==7` gate's shape).
+// `transFx`/`tileInfo`/`map` (Wave 3 fix, issue #23 terrain half): needed to
+// resolve the terrain-penalty term below via the SAME `terrainEffectSum`
+// walk `refreshUnitMorale`/`retreatCheck` already use -- every existing
+// caller (`retreatCheck`, `predictBreakOutcome`, `--grind-unit`) already
+// carries these three in scope, so this is a pure signature-widening, no
+// new state.
+//
+// Terrain term (raw disasm `00464f70:27-32`, combat.md's own
+// `combat_DrlCalcAttackNumber` formula pin): `state_BuildTerrainEffects
+// (unit, unit's own hex)`'s `+0x38` field, SUBTRACTED before the final 0.02
+// scale. `+0x38` is the SAME accumulator slot `combat_DrlRecomputeUnitMorale`
+// (`refreshUnitMorale`) reads at that exact offset -- **`TerrFxRow::morale`,
+// TERRFX.TXT column 16 "Morale"** (combat.md's own citation on
+// `refreshUnitMorale`'s terrainMorale term) -- already-ported gamedata, no
+// new RE needed. Unresolved terrain contributes 0 (never invent a value,
+// same convention as every other `terrainEffectSum` caller). The elevation
+// half (`abs(elevationDelta)`) stays a hardcoded 0.0 stub -- no per-hex
+// height source exists yet in gamedata/ (parked with issue #17).
 double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
-                        const SpreadTable& weapons, const TerrFxTable& terrFx, bool indirectFire);
+                        const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                        const TileInfoTable& tileInfo, const ScenarioMap& map, bool indirectFire);
 
 // The three numbers `retreatCheck`'s own attackNumber-vs-threshold band
 // compares (00463f20:1-73's own class/opponent-keyed routMod/retreatMod
@@ -731,7 +750,8 @@ struct AttackNumberThresholds {
 };
 AttackNumberThresholds calcAttackNumberThresholds(const BattleState& state, int unitIdx, int opponentIdx,
                                                   const SpreadTable& unitTypes, const SpreadTable& weapons,
-                                                  const TerrFxTable& terrFx);
+                                                  const TerrFxTable& terrFx, const TransFxTable& transFx,
+                                                  const TileInfoTable& tileInfo, const ScenarioMap& map);
 
 // Tri-state rout/retreat outcome, the shared shape combat_DrlRoutCheck/
 // RetreatCheck/ResolveRetreatOrDestroy all pass around (combat.md: "tri-

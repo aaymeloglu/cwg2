@@ -150,8 +150,13 @@ TEST_CASE("resolveAttack [RE]: real-corpus Infantry-vs-Specialist matchup (HARDE
     // alone decides: the post-casualty refresh lands stat9 at 60
     // (weightedAvg~63 off the real stat7/8/10/11 cluster, minus this round's
     // own ~6-point attrition term from the ~22% single-hit loss, plus +3
-    // terrain), giving attackNumber=0.96 -- below the class-3 Specialist's
-    // own routConstant (1.05), landing in the genuine kRout branch (a badly-
+    // terrain -- refreshUnitMorale's own already-ported terrainMorale term),
+    // giving attackNumber=(60*4*0.2-3)*0.02=0.9 (Wave 3 fix: calcAttackNumber's
+    // OWN separate terrain subtraction is now also live, SAME +3 TerrFxRow::
+    // morale value this test's local class-3 terrfx row resolves -- was 0.96
+    // pre-terrain-fix; still well below the class-3 Specialist's own
+    // routConstant (1.05), so the categorical outcome doesn't move) --
+    // landing in the genuine kRout branch (a badly-
     // outgunned Infantry-vs-1981-men attacker easily defeats retreatCheck's
     // own "well-supported" ratio gates too). Both units start melee-adjacent
     // (hex 0/1, Range=0); the Specialist moves to a hex OUT of the

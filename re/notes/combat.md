@@ -2381,6 +2381,26 @@ threshold path permanently deaf to attrition (a unit ground from 117 men to
 1 kept the same attackNumber the whole battle) — the actual reported bug.
 Fixed to `unit.stat9`.
 
+**PORTED (Stage 8 Wave 3, issue #23 terrain half).** `terrainEffects.+0x38`
+above was a hardcoded `0.0` stub in `rules/combat.cpp`'s `calcAttackNumber`
+through Stage 8 W1-A/W2 — this pass ports it for real. `+0x38` is the SAME
+`state_BuildTerrainEffects` accumulator slot `combat_DrlRecomputeUnitMorale`
+(`FUN_00467860`) reads at that exact offset, already identified above (this
+file's "Live combat formula family" section) as **`TerrFxRow::morale`,
+TERRFX.TXT column 16 "Morale"** — already-ported gamedata (Stage 7 Wave 8
+Task H), read here via the SAME `terrainEffectSum` walk
+`refreshUnitMorale`/`moveCost`/`applyRestDigInStatBuff` already use, at the
+unit's own current hex. Same raw column, opposite sign from
+`refreshUnitMorale`'s own use of it (there it's ADDED into `stat9`; here it's
+SUBTRACTED from `attackNumber`) — a genuinely dual-signed use of one
+TERRFX.TXT column across two distinct formulas, confirmed by two independent
+raw-disasm reads (`00464f70:27-32` here, `00467860`'s own citation above),
+not an inconsistency to "fix". Unresolved terrain still contributes 0 (never
+invent a value, the same convention every other `terrainEffectSum` caller
+uses). `elevationDelta` (`abs(elevationDelta)` above) stays a hardcoded `0.0`
+stub — no per-hex height source exists yet in gamedata/ — parked with issue
+#17, unaffected by this pass.
+
 ### `0048c510` vs `0048aba0`/`0048dee0`/`0048e740` — independently verified (Task 9b)
 
 Per this task's own brief ("four do_the_combat wrappers... not yet

@@ -188,8 +188,8 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
         // reproduces the EXACT band retreatCheck's own internal call used a
         // moment ago inside resolveAttack, whether or not the defender's
         // own outcome just moved/destroyed it.
-        const AttackNumberThresholds th =
-            calcAttackNumberThresholds(model.state, *defenderIdx, *attackerIdx, unitTypes, weapons, terrFx);
+        const AttackNumberThresholds th = calcAttackNumberThresholds(
+            model.state, *defenderIdx, *attackerIdx, unitTypes, weapons, terrFx, transFx, tileInfo, model.set.map);
 
         out.lines.push_back(
             "GRIND|i=" + std::to_string(i) +
@@ -251,7 +251,8 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
                 const AttackNumberThresholds brokeTh =
                     brokeSideIsDefender ? th
                                        : calcAttackNumberThresholds(model.state, *attackerIdx, *defenderIdx,
-                                                                    unitTypes, weapons, terrFx);
+                                                                    unitTypes, weapons, terrFx, transFx, tileInfo,
+                                                                    model.set.map);
                 via = brokeTh.attackNumber >= brokeTh.retreatConstant
                           ? "routCheck (attackNumber already cleared retreatCheck's own retreat "
                             "threshold -- retreatCheck itself would have stood the unit fast)"

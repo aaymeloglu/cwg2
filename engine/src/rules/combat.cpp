@@ -1185,18 +1185,13 @@ int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTy
 }
 
 double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
-                        const SpreadTable& weapons, const TerrFxTable& terrFx, bool indirectFire) {
-    // Fidelity stub (Task 10 polish round, one-line flag per team-lead's
-    // review item): `terrFx`/`unitTypes`/`weapons`/`opponent`/`indirectFire`
-    // are all kept in the signature (matching combat_DrlCalcAttackNumber's
-    // own real params) but do NOT currently influence the result -- the
-    // terrain/elevation term below is a hardcoded 0.0 no-op (no per-hex
-    // height source exists yet, same gap formula.h's moraleCheckValue
-    // documents), so `indirectFire`'s own zeroing has nothing to zero.
-    // Task 12/13 should NOT assume these inputs are live until that gap
-    // closes.
-    (void)terrFx;
-    (void)unitTypes;
+                        const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                        const TileInfoTable& tileInfo, const ScenarioMap& map, bool indirectFire) {
+    // Elevation fidelity stub REMAINS (Task 10 polish round note, narrowed to
+    // just this term, Wave 3 fix: the terrain half below is now live --
+    // issue #23): no per-hex height source exists yet in gamedata/ (the SAME
+    // gap formula.h's moraleCheckValue documents), so `indirectFire`'s own
+    // zeroing has nothing to zero (parked with issue #17).
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const BattleUnit& opponent = state.units[size_t(opponentIdx)];
     (void)opponent;
@@ -1223,11 +1218,19 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
     // combat.h's own leaderHealthStandIn citation has the full trail):
     // unclamped, matching the real formula's own direct arithmetic use.
     const double leaderStat = leaderHealthStandIn(state, unit, LeaderInfluenceSlot::kBreakpoint);
-    // terrainEffects.+0x38 and the elevation delta: no per-hex height source
-    // exists in gamedata/ yet (the SAME gap formula.h's moraleCheckValue
-    // documents) -- both default to 0, and indirectFire's own zeroing is
-    // therefore already the no-op case.
-    const double terrainTerm = 0.0;
+    // Terrain term (Wave 3 fix, issue #23 terrain half, combat.h's own
+    // citation has the full RE trail): `state_BuildTerrainEffects(unit,
+    // unit's own hex)`'s `+0x38` field == TerrFxRow::morale (TERRFX.TXT col
+    // 16 "Morale") -- the SAME already-ported column and SAME
+    // terrainEffectSum walk refreshUnitMorale's own terrainMorale term uses,
+    // just SUBTRACTED here instead of added (a different formula, same raw
+    // field). Unresolved terrain contributes 0 (never invent a value).
+    const TerrainEffectSum terrainSum =
+        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::morale);
+    const double terrainTerm = terrainSum.resolved ? double(terrainSum.total) : 0.0;
+    // elevationDelta: no per-hex height source exists yet (issue #17, still
+    // parked) -- 0, and indirectFire's own zeroing is therefore already the
+    // no-op case for this term specifically.
     const double elevationDelta = 0.0;
     double attackNumber = ((friendlyCount * 4.0 + leaderStat) * 0.2 - terrainTerm - std::abs(elevationDelta)) * 0.02;
     return attackNumber;
@@ -1348,7 +1351,8 @@ int sumTroopsInHex(const BattleState& state, int hexId) {
 
 AttackNumberThresholds calcAttackNumberThresholds(const BattleState& state, int unitIdx, int opponentIdx,
                                                   const SpreadTable& unitTypes, const SpreadTable& weapons,
-                                                  const TerrFxTable& terrFx) {
+                                                  const TerrFxTable& terrFx, const TransFxTable& transFx,
+                                                  const TileInfoTable& tileInfo, const ScenarioMap& map) {
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const int unitClass = unitClassOf(unit, unitTypes);
     double routMod = 0.0, retreatMod = 0.0;
@@ -1389,7 +1393,8 @@ AttackNumberThresholds calcAttackNumberThresholds(const BattleState& state, int 
         out.routConstant += 0.05;
         out.retreatConstant += 0.05;
     }
-    out.attackNumber = calcAttackNumber(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, false);
+    out.attackNumber = calcAttackNumber(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, transFx, tileInfo,
+                                        map, false);
     return out;
 }
 
@@ -1409,7 +1414,8 @@ MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentId
     // (Stage 8, combat.h's own calcAttackNumberThresholds citation): pulled
     // out of this function so main.cpp's --grind-unit harness can read the
     // SAME threshold band without a second copy of the class-modifier table.
-    const AttackNumberThresholds th = calcAttackNumberThresholds(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx);
+    const AttackNumberThresholds th =
+        calcAttackNumberThresholds(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map);
     const double routConstant = th.routConstant;
     const double retreatConstant = th.retreatConstant;
     const double attackNumber = th.attackNumber;
@@ -1493,7 +1499,8 @@ MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int
     }
 
     const double attackNumber =
-        calcAttackNumber(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, /*indirectFire=*/false);
+        calcAttackNumber(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map,
+                         /*indirectFire=*/false);
     if (attackNumber >= retreatConstant) return MoraleOutcome::kStandFast;
 
     // Same "well-supported" ratio pair as retreatCheck's own gate 2, but

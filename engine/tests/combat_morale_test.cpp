@@ -5,6 +5,7 @@
 // Split from the original combat_test.cpp (Stage 8 Task 1, ledger 19) by
 // topic -- routCheck/resolveMoraleOutcome/findRetreatHex's own rout, retreat, and surrender-destroy outcomes. Pure file-placement move: no assertion or
 // title changes relative to the original.
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -314,8 +315,12 @@ TEST_CASE("resolveAttack: a fresh defender attacked by a strong attacker STANDS,
     // (100 men vs a 2000-man attacker), the same shape combat_harness_test.cpp's
     // T5 needed maxed stats for (that file's own kHealthy citation has the
     // empirical margin trace) -- a lower value left the post-refresh stat9
-    // below retreatConstant's own 72-point floor (attackNumber=stat9*0.016
-    // >= 1.15).
+    // below retreatConstant's own floor (Wave 3 fix: calcAttackNumber's
+    // terrain term is now live too -- attackNumber=(stat9*0.8-terrainTerm)*0.02
+    // >= 1.15, a stricter floor than the pre-fix stat9*0.016>=1.15 alone).
+    // This fixture's own casualty count (~17%, far lighter than T5's ~50% --
+    // the five extra blocker units here change the RNG draw sequence)
+    // clears either floor with margin regardless.
     st.units[1].stat7 = 99;
     st.units[1].stat8 = 99;
     st.units[1].stat10 = 99;
@@ -556,10 +561,13 @@ TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRou
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
-    // calcAttackNumber (combat.cpp:1087-1123): attackNumber = stat9*4*0.2*0.02
-    // = stat9*0.016 (no leader -> leaderStat=0; terrain/elevation are both
-    // hardcoded 0.0 stubs) -- FIX (W1-A, calcAttackNumber's stat8->stat9 bug):
-    // friendlyCount reads `stat9`, not `stat8` (this file's own citation on
+    // calcAttackNumber (combat.cpp:1087-1123): attackNumber =
+    // (stat9*4*0.2 - terrainTerm)*0.02 = stat9*0.016 - terrainTerm*0.02 (no
+    // leader -> leaderStat=0; elevation stays a hardcoded 0.0 stub, issue #17
+    // -- terrain is LIVE as of Wave 3: this fixture's makeUniformTerrFx()
+    // class-1 grass row resolves TerrFxRow::morale=+3 at this unit's own
+    // hexId 202, so terrainTerm=3 below) -- FIX (W1-A, calcAttackNumber's
+    // stat8->stat9 bug): friendlyCount reads `stat9`, not `stat8` (this file's own citation on
     // the fresh-defender-STANDS test above has the full RE trail). This test
     // calls `resolveMoraleOutcome` DIRECTLY, bypassing resolveAttack's own
     // defender loop -- `refreshUnitMorale` (which normally overwrites `stat9`
@@ -611,16 +619,18 @@ TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRou
                                     unitTypes, weapons, terrFx, transFx, tileInfo, map);
     };
 
-    // stat9=60 -> attackNumber=0.96, in [routConstant 0.85, retreatConstant
-    // 1.15) -> retreatCheck's own "stand fast" test fails but the rout test
-    // passes -> kRetreat.
+    // stat9=60 -> attackNumber=(60*0.8-3)*0.02=0.9, in [routConstant 0.85,
+    // retreatConstant 1.15) -> retreatCheck's own "stand fast" test fails but
+    // the rout test passes -> kRetreat. (Wave 3 fix: 0.9, was 0.96 pre-terrain
+    // -- same band either way, so the outcome doesn't move, just the number.)
     const MoraleOutcomeResult retreatCase = runOnce(60);
     REQUIRE(retreatCase.retreat.retreated);  // a legal hex existed on the open 5x5 board -- not trapped
     CHECK(retreatCase.kind == CombatOutcomeKind::kRetreat);
 
-    // stat9=20 -> attackNumber=0.32, below routConstant 0.85 -> the genuine
-    // threshold kRout branch, NOT the stat<2 escape hatch (stat7/stat8 stay
-    // healthy at 100 above).
+    // stat9=20 -> attackNumber=(20*0.8-3)*0.02=0.26, below routConstant 0.85
+    // -> the genuine threshold kRout branch, NOT the stat<2 escape hatch
+    // (stat7/stat8 stay healthy at 100 above). (Wave 3 fix: 0.26, was 0.32
+    // pre-terrain -- same band either way.)
     const MoraleOutcomeResult routCase = runOnce(20);
     REQUIRE(routCase.retreat.retreated);
     CHECK(routCase.kind == CombatOutcomeKind::kRout);
@@ -629,6 +639,59 @@ TEST_CASE("resolveMoraleOutcome: retreatCheck's own threshold distinguishes kRou
     // outcome-to-clip mapping, this test's own header citation) -- collapsing
     // them would silently queue the wrong combat clip.
     CHECK(retreatCase.kind != routCase.kind);
+}
+
+TEST_CASE("calcAttackNumberThresholds [RE]: a resolved TerrFxRow::morale value at the unit's own "
+          "hex SUBTRACTS from attackNumber (Wave 3 fix, issue #23 terrain half) -- derived inline "
+          "from the pinned combat_DrlCalcAttackNumber formula (combat.md: attackNumber = "
+          "((friendlyCount*4+leaderStat)*0.2 - terrainEffects.+0x38 - elevDelta)*0.02), NOT the "
+          "hardcoded-0.0 stub it used to be") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Two otherwise-IDENTICAL terrain tables for the SAME class-1 unit at the
+    // SAME hex -- the only difference is the Morale column (index 16,
+    // TERRFX.TXT header) value: 0 (baseline, mirrors an unresolved-terrain
+    // hex's own 0-contribution fallback) vs a distinct, nonzero +17 (picked
+    // so the expected shift is unambiguous and not confusable with any other
+    // fixture in this file).
+    auto grassRowWithMorale = [](int morale) {
+        return "1\tGrass\t1\t0\tGrass\t0\t1\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t" + std::to_string(morale) +
+              "\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
+    };
+    const std::string zeroTsv = kTerrFxHeader + grassRowWithMorale(0) + grassRowWithMorale(0);
+    const std::string penalizedTsv = kTerrFxHeader + grassRowWithMorale(17) + grassRowWithMorale(17);
+    const TerrFxTable terrFxZero =
+        parseTerrFx(reinterpret_cast<const uint8_t*>(zeroTsv.data()), zeroTsv.size(), "TERRFX.TXT");
+    const TerrFxTable terrFxPenalized =
+        parseTerrFx(reinterpret_cast<const uint8_t*>(penalizedTsv.data()), penalizedTsv.size(), "TERRFX.TXT");
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hex=*/0, 0, 9001), makeUnit(2000, 1, /*hex=*/1, 0, 9002)},
+                              unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat9 = 60;  // arbitrary, healthy, non-escape-hatch value -- shared by both computations
+
+    const AttackNumberThresholds baseline =
+        calcAttackNumberThresholds(st, 0, 1, unitTypes, weapons, terrFxZero, transFx, tileInfo, map);
+    const AttackNumberThresholds penalized =
+        calcAttackNumberThresholds(st, 0, 1, unitTypes, weapons, terrFxPenalized, transFx, tileInfo, map);
+
+    // [RE] derived inline from the pinned formula: the ONLY difference
+    // between the two terrain tables is Morale=17 vs 0, SUBTRACTED then
+    // scaled by 0.02 -- attackNumber must drop by EXACTLY 17*0.02=0.34, no
+    // more, no less (isolates this one term from the rest of the formula,
+    // which is identical in both calls).
+    CHECK(penalized.attackNumber < baseline.attackNumber);
+    CHECK(baseline.attackNumber - penalized.attackNumber == Catch::Approx(17.0 * 0.02));
+    // routConstant/retreatConstant are class/opponent-keyed, not terrain-keyed
+    // -- unaffected by which terrain table was used.
+    CHECK(baseline.routConstant == penalized.routConstant);
+    CHECK(baseline.retreatConstant == penalized.retreatConstant);
 }
 
 TEST_CASE("resolveRetreatOrDestroy: BattleUnit::outcomeCode is stamped 2 on a legal-hex kRout, and "
@@ -995,8 +1058,12 @@ TEST_CASE("resolveAttack: repeated attrition eventually crosses retreatCheck's o
     // attrition-immune `stat8` -- no longer holds once `friendlyCount` reads
     // `stat9` (this file's own fresh-defender-STANDS test has the RE trail).
     // `stat9` is now the SAME value both the escape hatch AND the threshold
-    // compare read, and the threshold's own floor (stat9>=71.875 to clear
-    // retreatConstant 1.15) is far ABOVE the escape hatch's own floor
+    // compare read, and the threshold's own floor (RE-DERIVED AGAIN, Wave 3
+    // fix: calcAttackNumber's terrain term went live -- this fixture's
+    // makeUniformTerrFx() class-1 grass row carries TerrFxRow::morale=+3,
+    // SUBTRACTED here, so the floor moved from stat9>=71.875 to
+    // stat9>=75.625, i.e. integer stat9>=76 to clear retreatConstant 1.15)
+    // is still far ABOVE the escape hatch's own floor
     // (stat9<2) -- so a declining stat9 crosses the threshold and
     // retreats/routs the unit LONG before it could ever reach <2. Empirically
     // verified (a throwaway instrumented run of this exact fixture, printing
@@ -1087,12 +1154,13 @@ TEST_CASE("resolveAttack: repeated attrition eventually crosses retreatCheck's o
     // call runs.
     CHECK(lastStat9BeforeGate < 90);  // moved meaningfully off its healthy starting value
     // The deciding round's own refresh crossed BELOW retreatConstant's own
-    // 72-point floor (stat9>=72 -> attackNumber=stat9*0.016>=1.152>=1.15
-    // stands) -- demonstrably the ordinary threshold path, not a coincidence
-    // -- while staying FAR above the old escape hatch's own <2 floor,
-    // proving this is genuinely the threshold mechanism and not a
+    // 76-point floor (Wave 3 fix, terrain term now live -- stat9>=76 ->
+    // attackNumber=(stat9*0.8-3)*0.02>=1.15 stands; see the terrain-floor
+    // re-derivation above) -- demonstrably the ordinary threshold path, not
+    // a coincidence -- while staying FAR above the old escape hatch's own <2
+    // floor, proving this is genuinely the threshold mechanism and not a
     // mislabeled escape-hatch trip.
-    CHECK(st.units[1].stat9 < 72);
+    CHECK(st.units[1].stat9 < 76);  // below the Wave-3-corrected floor (was 72 pre-terrain-fix)
     CHECK(st.units[1].stat9 > 2);
 }
 
@@ -1385,10 +1453,18 @@ TEST_CASE("sumTroopsInHex: sums organizationStrength across every occupant of a 
 // ---------------------------------------------------------------------------
 
 namespace {
-// attackNumber = (stat9*4 + leaderStat) * 0.2 * 0.02, per calcAttackNumber's
-// own already-pinned formula (leaderStat=0, no leader assigned, throughout
-// this section's fixtures).
-double expectedAttackNumber(int stat9) { return double(stat9) * 4.0 * 0.2 * 0.02; }
+// attackNumber = ((stat9*4 + leaderStat) * 0.2 - terrainTerm) * 0.02, per
+// calcAttackNumber's own already-pinned formula (leaderStat=0, no leader
+// assigned, throughout this section's fixtures). `terrainTerm` defaults to
+// 3.0 (Wave 3 fix: TerrFxRow::morale, this section's shared
+// makeUniformTerrFx() class-1 grass row, resolved at the ATTACKER's own hex
+// 0) -- every fixture below whose attacker is unitTypeId 9001 (class 1)
+// picks this up; the one exception (the "override does NOT fire" test,
+// attacker unitTypeId 9008/class 3, a class this shared TerrFx table has no
+// row for) never calls this helper, so it needs no override.
+double expectedAttackNumber(int stat9, double terrainTerm = 3.0) {
+    return (double(stat9) * 4.0 * 0.2 - terrainTerm) * 0.02;
+}
 }  // namespace
 
 TEST_CASE("predictBreakOutcome: attacker's own escape hatch (stat7/8/9 < 2) -> kRout "
@@ -1408,7 +1484,8 @@ TEST_CASE("predictBreakOutcome: attacker's own escape hatch (stat7/8/9 < 2) -> k
     set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.units[0].stat8 = 20;
-    st.units[0].stat9 = 100;  // would otherwise give attackNumber=1.6 >= retreatConstant(1.2) -> kStandFast
+    st.units[0].stat9 = 100;  // would otherwise give attackNumber=1.54 (Wave 3: terrain-inclusive;
+                              // was 1.6 pre-terrain-fix) >= retreatConstant(1.2) -> kStandFast
     st.units[0].stat7 = 1;    // escape hatch: stat7 < 2
 
     CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) == MoraleOutcome::kRout);
@@ -1433,7 +1510,7 @@ TEST_CASE("predictBreakOutcome: attackNumber >= retreatConstant(0.9 default) -> 
     // that isn't specifically testing the escape hatch itself.
     st.units[0].stat7 = 10;
     st.units[0].stat8 = 20;
-    st.units[0].stat9 = 100;  // attackNumber = 100*4*0.2*0.02 = 1.6
+    st.units[0].stat9 = 100;  // attackNumber = (100*4*0.2-3)*0.02 = 1.54 (Wave 3, terrain-inclusive)
 
     REQUIRE(expectedAttackNumber(100) >= 1.2);
     CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) ==
@@ -1445,7 +1522,7 @@ TEST_CASE("predictBreakOutcome: attackNumber >= retreatConstant(0.9 default) -> 
 }
 
 TEST_CASE("predictBreakOutcome: a non-trivial attacker (stat7/8=10/20, stat9=30, "
-          "attackNumber=0.48) against a single-occupant defender hex -> kRout, below "
+          "attackNumber=0.42) against a single-occupant defender hex -> kRout, below "
           "routConstant(0.9) and NOT well-supported [RE 00464760:151-191 -- ratio1 is "
           "structurally >= 1.0 here (combat.h's own inherited-consequence citation: the port's "
           "firePowerDeterministic has no param_6 toggle, so the sum-over-one-occupant term is "
@@ -1488,10 +1565,22 @@ TEST_CASE("predictBreakOutcome: attackNumber in [routConstant, retreatConstant) 
     BattleState st = buildBattleState(set);
     st.units[0].stat7 = 10;
     st.units[0].stat8 = 20;
-    st.units[0].stat9 = 60;  // attackNumber = 60*4*0.2*0.02 = 0.96
+    // RE-DERIVED (Wave 3 fix, issue #23 terrain half): stat9=60 gave
+    // attackNumber=0.96 pre-terrain-fix -- a comfortable 0.06 margin above
+    // routConstant(0.9). Once calcAttackNumber's terrain term went live
+    // (this fixture's attacker sits on this section's shared
+    // makeUniformTerrFx() class-1 grass row, TerrFxRow::morale=+3,
+    // SUBTRACTED), that exact 0.06 margin is what the terrain term now
+    // consumes (3*0.02=0.06), landing EXACTLY on the routConstant boundary --
+    // too fragile a fixture to keep (a hairline floating-point rounding
+    // difference between this file's own arithmetic and calcAttackNumber's
+    // could tip either way). stat9=70 restores a real margin: attackNumber =
+    // (70*4*0.2-3)*0.02 = 1.06, comfortably inside [routConstant 0.9,
+    // retreatConstant 1.2).
+    st.units[0].stat9 = 70;
 
-    REQUIRE(expectedAttackNumber(60) >= 0.9);
-    REQUIRE(expectedAttackNumber(60) < 1.2);
+    REQUIRE(expectedAttackNumber(70) >= 0.9);
+    REQUIRE(expectedAttackNumber(70) < 1.2);
     CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) ==
          MoraleOutcome::kRetreat);
 }
@@ -1518,7 +1607,7 @@ TEST_CASE("predictBreakOutcome: the override constants (routConstant/retreatCons
     BattleState st = buildBattleState(set);
     st.units[0].stat7 = 10;
     st.units[0].stat8 = 20;
-    st.units[0].stat9 = 30;  // attackNumber=0.48
+    st.units[0].stat9 = 30;  // attackNumber=0.42 (Wave 3, terrain-inclusive; was 0.48 pre-terrain-fix)
 
     REQUIRE(expectedAttackNumber(30) < 0.9);   // fails the DEFAULT routConstant band
     REQUIRE(expectedAttackNumber(30) >= 0.2);  // clears the OVERRIDDEN retreatConstant
@@ -1849,7 +1938,8 @@ TEST_CASE("resolveAttack: a kMelee attack where predictBreakOutcome fires change
     REQUIRE(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
 
     // Independently re-derive: predictBreakOutcome(attacker=100000 men,
-    // stat9=30 -> attackNumber=0.48 < routConstant(0.9), single-occupant
+    // stat9=30 -> attackNumber=0.42 (Wave 3, terrain-inclusive; was 0.48
+    // pre-terrain-fix) < routConstant(0.9), single-occupant
     // defender hex -> not well-supported, this file's own
     // predictBreakOutcome test above) returns kRout, so
     // aggregateAttackerOutcome escalates from kNone to kRout for THIS
