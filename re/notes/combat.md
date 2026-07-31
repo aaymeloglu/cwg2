@@ -4795,7 +4795,21 @@ four `do_the_combat` wrappers. Signature `(unitIdx, casualtySeverityRatio)`
 — the SAME per-hit severity ratio `combat_DrlApplyCasualtySeverity` computes
 for casualties, NOT terrain. Formula (raw-PE-confirmed constants this pass):
 
+**The two twins are NOT formula-identical** — spec-review catch, reviewer
+read both decompiles side by side (`004674e0:31` vs `00467640:32`): the
+DENOMINATOR computation (the `pct /= (...)` step, when `DAT_004ffe2c==0`) is
+byte-identical between the two, both using `g_FormulaSeveritySatDenomWeight`
+(3.0). But the FINAL scaling multiply differs — health's own final term
+uses `g_FormulaSeveritySatDenomWeight` again (3.0, `004ea228`), while org's
+own final term uses a DIFFERENT constant, `g_FormulaSeverityLongRangeBonus`
+(1.5, `004ea258`, raw-PE-confirmed this pass) — objdump-confirmed at
+`004674e0:0x4675ae` (`fmul qword ptr [0x4ea228]`) vs `00467640:0x46770e`
+(`fmul qword ptr [0x4ea258]`). Using one shared pseudocode with a single
+final multiplier (this section's own prior text) would DOUBLE the org
+decrement relative to the real bytes. Per-stat forms:
+
 ```
+# shared by both (identical):
 pct = casualtySeverityRatio * g_FormulaPercentScale        [100.0, 004ea298]
 if DAT_004ffe2c == 0 (normal branch):
     pct = pct / (g_FormulaOutnumberedRoutRatio              [4.0,  004ea230 -- SAME global
@@ -4808,7 +4822,13 @@ else:
     pct = FUN_004de1a7(casualtySeverityRatio)   -- uncharacterized alternate branch,
                                                     DAT_004ffe2c not chased (possible
                                                     night-combat flag, unconfirmed)
-N = round(pct * g_FormulaSeveritySatDenomWeight) + boost when N>0
+
+# HEALTH (004674e0) final multiplier:
+N_health = round(pct * g_FormulaSeveritySatDenomWeight [3.0, 004ea228]) + boost when N>0
+
+# ORG (00467640) final multiplier -- DIFFERENT constant:
+N_org = round(pct * g_FormulaSeverityLongRangeBonus [1.5, 004ea258]) + boost when N>0
+
 delta = combat_DrlRollStatDamage(unit, N, 0)
 stat -= delta, floor-clamp at 1
 ```
@@ -4854,39 +4874,88 @@ ALSO surfaces in `ai_DrlEmitGroupOrders`'s own Rest-forcing overrides
 (`ai.tsv`) — a fourth, AI-side consumer of the identical day-phase code,
 left uncross-referenced in detail here (out of this section's own scope).
 
-### Firing count per attack — depends on which `do_the_combat` wrapper
+### Firing count per attack — depends on wrapper AND outcome; per-EXCHANGE, not per-role
 
-Objdump-exhaustive call census, all four wrappers, both components:
+Terminology fix (spec-review catch): "1×"/"2×" below counts EXCHANGES (a
+resolved attacker-vs-defender fire event), not individual function calls —
+every exchange fires BOTH a defender-role call and an attacker-role call
+(one terrain-pair call + one hot-lead-pair call each), so a "1× exchange"
+wrapper still makes 2 terrain-pair calls and 2 hot-lead-pair calls total
+(one per role), and a "2× exchange" wrapper makes 4 of each.
 
-| Wrapper | Kind | Terrain pair (component 1) | Hot-lead pair (component 2) |
-|---|---|---|---|
-| `0048aba0` (melee, primary) | direct dispatch, weapon range-class ≤1 | **2×** (main round + return-fire sub-exchange, each firing defender+attacker) | 2× (same two sub-exchanges) |
-| `0048c510` (rear-attack redirect of `0048aba0`) | reached only via `combat_DrlCheckRearAttack` | 2× | 2× |
-| `0048dee0` (short/single-defender) | direct dispatch, range-class ==1 | 1× | 1× (main exchange only, no return-fire sub-step) |
-| `0048e740` (long-range, mutual fire) | direct dispatch, range-class >1 | 1× | 2× (main + its own internal return-fire sub-step; the counter-battery duel block below does NOT add a third) |
+**Melee (`0048aba0`, and its rear-attack redirect `0048c510`, structurally
+identical) is CONDITIONAL, not a flat 2×.** Full-body read: the first
+exchange (defender return-fire pre-step + attacker's main fire, both roles'
+terrain+hot-lead pairs) always runs. A local outcome flag (`local_14` in the
+decompile, initialized 0) then gates the SECOND exchange (`0048aba0:458-577`
+— another defender return-fire step + attacker main fire, both roles again):
+`local_14` is set to 1 on a successful hex-capture move-in, or forced to 2
+(`LAB_0048b6a3`) when the defender's retreat/rout/destroy outcome code
+(`DAT_00519e48`) is nonzero; the whole second-exchange block
+(`if (local_14 != 0) { ... }`, `:343-347`) is **skipped** only when
+`DAT_00519e48==0` (defender still standing) AND the hex is still occupied
+(no capture) AND `g_HthcfMode==0` — i.e. skipped specifically when the fight
+resolved with the defender steady, in place, and hand-to-hand-combat-factor
+mode off. `0048c510` has the identical gate shape (`:611-703`, same
+`local_14` pattern). **All 4 real melee attacks in the owner's oracle
+(a2/a3/a4/a5) happen to land in the 2-exchange branch** — confirmed by their
+tuples fitting the 2× ceiling below, not by re-reading `local_14`'s runtime
+value directly — so the oracle validates the 2× case; the 1× (skipped
+second exchange) case is a real code path this table must still name.
+
+**`0048dee0` (short/single-defender) and `0048e740` (long-range, mutual
+fire) are flat, unconditional 1× exchange** — no `local_14`-style outcome
+gate found in either body (confirmed by a full-body read of both this
+round). `0048e740` additionally runs its own internal return-fire sub-step
+within that single exchange (both roles' pairs still fire only once each).
+
+| Wrapper | Kind | Exchange count | Terrain-pair calls (component 1) | Hot-lead-pair calls (component 2) |
+|---|---|---|---|---|
+| `0048aba0` (melee, primary) | direct dispatch, weapon range-class ≤1 | **1× or 2×**, conditional on `local_14` (above) | 2 or 4 (1 defender-role + 1 attacker-role call per exchange) | 2 or 4, same gating |
+| `0048c510` (rear-attack redirect of `0048aba0`) | reached only via `combat_DrlCheckRearAttack` | 1× or 2×, same `local_14` gate | 2 or 4 | 2 or 4 |
+| `0048dee0` (short/single-defender) | direct dispatch, range-class ==1 | 1×, unconditional | 2 (1 defender-role + 1 attacker-role) | 2 |
+| `0048e740` (long-range, mutual fire) | direct dispatch, range-class >1 | 1×, unconditional | 2 | 2, **PLUS the duel block below when its own gate opens** |
 
 Full-body reads of `0048aba0` (772 decompiled lines) show the terrain pair's
-2 firings sit at exactly 2 of the 4 documented `CR 0x1c` recurrence points in
-that wrapper (the other 2 are morale-only refreshes, no stat cost).
+calls sit at 2 of the 4 documented `CR 0x1c` recurrence points in that
+wrapper (the other 2 are morale-only refreshes, no stat cost) — one pair of
+recurrence points per exchange, matching the conditional-2× structure above.
 
-### Counter-battery/artillery duel block (`0048e740:~206-296`) — characterized, does NOT multiply the decrement
+**Validated-vs-general-rule framing**: the table above states the general
+control-flow shape, instruction-verified; the owner's 5-attack oracle
+validates the 2×-melee and 1×-arty rows specifically (below) — it does not
+independently exercise the 1×-melee (`local_14==0`) branch or the duel
+block's own repeat-fire path.
 
-Opened per a hypothesis that it might explain the residual gap via repeated
-volleys. It's real but doesn't apply here: gated on `DAT_004f9ee4!=0 AND the
-DEFENDER's own weapon Range column (WEAPON.TXT col 17, `g_WeaponTable+0x8c`)
->1 AND DAT_004f9ee0==0`, it loops `DAT_00519e7c` (=`g_ComboAttackerCount`)
-times, re-running `combat_DrlAttackSeverity`/`combat_DrlApplyCasualtySeverity`
-(casualties) once per attacking sub-unit stacked in the combo — but does
-**NOT** call either decrement component, and does not re-issue a CR-0x1c
-refresh per iteration. This is real, separate GitHub-issue-#11 territory
-(counter-battery casualties under-modeled when multiple sub-units attack
-together) but should be ported as **casualties-only** — it never touches
-org/health. Confirmed irrelevant to the owner's 5-attack sequence
-specifically: both real weapons involved (Vaughn's Bde's .54 Lorenz, id 108,
-Range=0; Hall's Bde's .58 US 1855, id 508, Range=0) are basic infantry
-muskets, and `g_ComboAttackerCount`/`g_ComboDefenderCount` are both 1 in
-every one of the 5 real `combo.bin` dumps — the duel gate never opens for
-this fight.
+### Counter-battery/artillery duel block (`0048e740:~206-296`) — DOES decrement stats, corrected
+
+**Prior text here was WRONG** (spec-review catch) — it claimed the duel
+block "does NOT call either decrement component." Re-reading the inner loop
+directly (`:269-271` in the decompile, bounded by `DAT_00519e7c` =
+`g_ComboAttackerCount`): after `combat_DrlAttackSeverity`/
+`combat_DrlApplyCasualtySeverity` resolve casualties for that iteration, the
+SAME loop body calls `FUN_004674e0(*piVar10,...)` /
+`FUN_00467640(*piVar10,...)` — the HOT-LEAD pair (component 2), once per
+attacking sub-unit stacked in the combo. **Corrected scope**: the duel loop
+replays casualties AND the hot-lead (component 2) decrement per stacked
+sub-unit — it does NOT replay the terrain pair (component 1, confirmed
+absent from this loop body). GH issue #11's text and comments were checked
+(`gh issue view 11/21/22/23 --comments`) — the wrong "casualties-only" scope
+note was never posted there (it only existed in this file's prior draft and
+in chat), so no GitHub correction was needed.
+
+Gated on `DAT_004f9ee4!=0 AND the DEFENDER's own weapon Range column
+(WEAPON.TXT col 17, `g_WeaponTable+0x8c`) >1 AND DAT_004f9ee0==0`. **Still
+confirmed irrelevant to the owner's 5-attack sequence specifically**: both
+real weapons involved (Vaughn's Bde's .54 Lorenz, id 108, Range=0; Hall's
+Bde's .58 US 1855, id 508, Range=0) are basic infantry muskets — the
+Range>1 gate never opens for this fight — and `g_ComboAttackerCount`/
+`g_ComboDefenderCount` are both 1 in every one of the 5 real `combo.bin`
+dumps, so even if the gate DID open there'd be no multi-unit repeat. Real,
+separate GH #11 territory when it eventually gets ported: model it as
+casualties AND hot-lead-component org/health, repeated per stacked
+attacking sub-unit — NOT terrain-component org/health, which this loop
+never touches.
 
 ### Validation against the owner's 5-attack oracle (Beginner, p=65% flat)
 
@@ -4906,7 +4975,7 @@ bit 524288 = 524289, which TRANSFX.TXT resolves DIRECTLY to id 21, matching
 the hex's own recorded bitmask field exactly; class 1 infantry, formation 1
 line, never dug in, O-Defend=4/H-Defend=8 for `(21,1,1)`) — component 1 alone**:
 
-| Attack | Wrapper (inferred) | Firings | Ceiling org / health | Observed Δ7/Δ8 | Fits? |
+| Attack | Wrapper (inferred) | Exchanges (defender-role terrain-pair calls) | Ceiling org / health | Observed Δ7/Δ8 | Fits? |
 |---|---|---|---|---|---|
 | a1 (1018, arty) | `0048e740` (weapon Range=8) | 1× | [2,6] / [4,8] | 6 / 9 | org exact-edge; health over by 1 |
 | a2 (1010) | `0048aba0` (melee) | 2× | [4,12] / [8,16] | 10 / 17 | org yes; health over by 1 |
@@ -4924,7 +4993,7 @@ this pass (see Open items).
 
 **All 5 real attackers, own terrain, component 1 — FULLY VALIDATES**:
 
-| Attacker | Attack | Own hex used | TERRFX row (id,class,form) | O/H-Attack | Firings | Observed Δ7/Δ8 | Fits? |
+| Attacker | Attack | Own hex used | TERRFX row (id,class,form) | O/H-Attack | Exchanges (attacker-role terrain-pair calls) | Observed Δ7/Δ8 | Fits? |
 |---|---|---|---|---|---|---|---|
 | 1018 (arty) | a1 | 6762 (stationary) | (1,7,1) Grass | 3/6 | 1× | 2/3 | yes |
 | 1010 | a2 | **6960** (destination, post-move) | (1,1,1) Grass | 1/2 | 2× | 6/9 | yes |
@@ -4996,18 +5065,26 @@ own terrain/formation** — it can and does legitimately produce zero.
 
 ### Port-rule summary (build-task spec, roster.h note for the build task)
 
-Both components, both roles, per-wrapper firing count (table above);
-terrain lookup uses the acting unit's hex AFTER any move-to-attack step;
-all three `combat_DrlRollStatDamage` difficulty arms (65/50/formula, the
-formula arm needs the leader-u7 correction above); the deterministic 0/4/2
-boost is now FULLY PINNED AND PORTABLE (Stage 8 W3 follow-up, above) — a
-real `turn_schedule.h` lookup, not an approximated constant; floor-clamp at
-1 on every write, no exceptions found across any of the 6 stat-writing
-functions this investigation touched; `rng_SrandCrt()` reseed-per-call means
-`combat_DrlRollStatDamage`'s RNG stream must be isolated from the port's
-continuous replay stream (VariantRng precedent — a reseed-per-call source
-desyncs a stream expecting monotonic advancement); GH #11's counter-battery
-duel block ports as casualties-only, never multiplying org/health; the
+Both components, both roles, per-stat final-multiplier distinction
+(health uses `g_FormulaSeveritySatDenomWeight` 3.0, org uses
+`g_FormulaSeverityLongRangeBonus` 1.5 — NOT one shared multiplier, above);
+exchange count per wrapper per the corrected table above — melee
+(`0048aba0`/`0048c510`) is CONDITIONAL (1 or 2 exchanges, gated on the
+`local_14` outcome flag), short/long-range (`0048dee0`/`0048e740`) are flat
+1-exchange; terrain lookup uses the acting unit's hex AFTER any
+move-to-attack step; all three `combat_DrlRollStatDamage` difficulty arms
+(65/50/formula, the formula arm needs the leader-u7 correction above); the
+deterministic 0/4/2 boost is now FULLY PINNED AND PORTABLE (Stage 8 W3
+follow-up, above) — a real `turn_schedule.h` lookup, not an approximated
+constant; floor-clamp at 1 on every write, no exceptions found across any
+of the 6 stat-writing functions this investigation touched;
+`rng_SrandCrt()` reseed-per-call means `combat_DrlRollStatDamage`'s RNG
+stream must be isolated from the port's continuous replay stream
+(VariantRng precedent — a reseed-per-call source desyncs a stream expecting
+monotonic advancement); GH #11's counter-battery duel block ports as
+casualties PLUS the hot-lead (component 2) decrement per stacked attacking
+sub-unit — it does NOT touch the terrain (component 1) decrement, and its
+Range>1 gate never opens for the owner's 5-attack oracle; the
 turn-boundary auto-recovery mechanism (open item 2) is RESOLVED — see
 `orders.md` §5d for its own port-rule (auto-trigger condition only, reusing
 the existing Rest-order stat formula, no new formula to build). TERRFX
