@@ -794,6 +794,53 @@ void BattleScreen::presentAttackResult(AppContext& ctx, const AttackResult& resu
         result.attackerOutcomeKind == CombatOutcomeKind::kRetreat)
         modalQueue_.push_back("Sir, the defender's men have given up their ground.");
 
+    // Trapped-destroy notice (owner report: a surrounded unit forced to
+    // retreat/rout just vanished off the board with no message at all).
+    // RE pin: `combat_DrlResolveRetreatOrDestroy` (`00498be0`) is the SAME
+    // function/step that produces the retreat notice just above -- on the
+    // MUTUALLY EXCLUSIVE "no legal retreat hex" branch (`combat.cpp`'s
+    // `resolveRetreatOrDestroy`'s own `trapped` outcome) it ALWAYS shows a
+    // modal too (`FUN_00483e50(0x66, class, 0, "NOTICE"/DAT_005e10ac,
+    // <one of two strings>)`), never a silent removal. There is no separate
+    // live "surrender mechanic" here (the CR-family surrender rules,
+    // 0x1e-0x23, are confirmed dead, dispatched only from the dead
+    // `combat_DoTheCombat` family) -- this IS the trapped-destroy case,
+    // just narrated with one of two flavor strings picked by an adjacency
+    // check on the attacker/defender hex pair (`FUN_004748a0`, confirmed by
+    // direct decompile to be a plain 6-neighbor membership test) -- this
+    // RESOLVES combat.md's own previously-open "destroyed-vs-surrendered
+    // branch selector" item: an ADJACENT (melee) attack takes the
+    // `g_BattleSurrenderedBySide` branch, `string_2.txt` id 31 ("The
+    // brigade had no choice but to surrender."); a NON-adjacent (ranged)
+    // attack takes the `g_BattleDestroyedBySide` branch, `string_3.txt` id
+    // 33 ("That unit's men could not take any more. They have all
+    // deserted."). Both branches show the modal unconditionally in the
+    // original; this port fires it unconditionally too, matching the
+    // retreat-notice/leader-modal treatment above -- NOT gated on
+    // `aiControlsCurrentSide()` (genuine attack-RESULT modals stay visible
+    // even during the AI's own half, per this file's own "MODALS (FIX
+    // ROUND)" citation; only outright rejections are silenced for the AI).
+    //
+    // `kSurrenderDestroy` also covers the port's OTHER destroy site
+    // (casualties alone zeroing a unit's men, `applyCasualtySeverity`'s own
+    // `evictUnit` call) -- `AttackResult::defenderOutcomeKind`'s own
+    // citation already treats the two paths as presentation-equivalent for
+    // the video-clip queue (the same Surrender+DestroyEnemyUnit clip pair
+    // either way); this notice follows that same established equivalence
+    // rather than trying to re-derive a fresh distinction.
+    {
+        const bool adjacentAttack =
+            hexDistance(result.attackerHexIdAtStart, result.defenderHexIdAtStart) == 1;
+        const std::string kSurrenderText = "The brigade had no choice but to surrender.";
+        const std::string kDesertedText =
+            "That unit's men could not take any more. They have all deserted.";
+        const std::string& destroyText = adjacentAttack ? kSurrenderText : kDesertedText;
+        if (result.defenderOutcomeKind == CombatOutcomeKind::kSurrenderDestroy)
+            modalQueue_.push_back(destroyText);
+        if (result.attackerOutcomeKind == CombatOutcomeKind::kSurrenderDestroy)
+            modalQueue_.push_back(destroyText);
+    }
+
     // Pass-4 item 4: the leader mortal-wound + replacement modal. gameplay.md §2
     // pins it appearing DURING the battle-animation phase -- i.e. AFTER the
     // retreat notice (which precedes the animations) and BEFORE the result modal

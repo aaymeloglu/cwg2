@@ -1965,6 +1965,97 @@ TEST_CASE("Stage 7 Task 10 [RE]: an ATTACKER rout/retreat (0048e740's own second
     CHECK(s.arrivalModalMessage() != kRetreatNotice);
 }
 
+TEST_CASE("Stage 8 [RE combat_DrlResolveRetreatOrDestroy/00498be0]: a trapped, no-legal-hex "
+          "destroy shows a modal instead of silently vanishing off the board -- text picked by "
+          "melee-vs-ranged hex adjacency (FUN_004748a0), matching the original's own "
+          "destroyed-vs-surrendered branch split (owner report: a surrounded unit just vanished)") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    const std::string kSurrenderText = "The brigade had no choice but to surrender.";
+    const std::string kDesertedText = "That unit's men could not take any more. They have all deserted.";
+
+    // Non-adjacent (ranged/artillery) trapped destroy -> the "deserted"
+    // flavor (string_3.txt id 33), the g_BattleDestroyedBySide branch.
+    AttackResult ranged;
+    ranged.ok = true;
+    ranged.defenderCasualties = 40;
+    ranged.defenderOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    ranged.attackerHexIdAtStart = 1010;
+    ranged.defenderHexIdAtStart = 2020;  // hexDistance == 15, not adjacent
+    s.presentAttackResult(h.ctx, ranged);
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == kDesertedText);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss -> the result modal next
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == BattleScreen::formatAttackResultModal(ranged));
+
+    // Adjacent (melee) trapped destroy -> the "surrender" flavor (string_2.txt
+    // id 31), the g_BattleSurrenderedBySide branch.
+    AttackResult melee = ranged;
+    melee.attackerHexIdAtStart = 1010;
+    melee.defenderHexIdAtStart = 1011;  // hexDistance == 1, adjacent
+    s.presentAttackResult(h.ctx, melee);
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == kSurrenderText);
+
+    // The ATTACKER's own trapped destroy (kRangedMutual's second morale
+    // check, which reuses this same resolveRetreatOrDestroy path per
+    // AttackResult::attackerOutcomeKind's own citation) shows the same
+    // notice family, keyed off attackerOutcomeKind instead of defenderOutcomeKind.
+    AttackResult attackerDestroyed;
+    attackerDestroyed.ok = true;
+    attackerDestroyed.attackerCasualties = 40;
+    attackerDestroyed.attackerOutcomeKind = CombatOutcomeKind::kSurrenderDestroy;
+    attackerDestroyed.attackerHexIdAtStart = 1010;
+    attackerDestroyed.defenderHexIdAtStart = 2020;  // not adjacent
+    s.presentAttackResult(h.ctx, attackerDestroyed);
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == kDesertedText);
+}
+
+TEST_CASE("Stage 8 [INV]: the trapped-destroy notice does NOT fire on an ordinary retreat/rout "
+          "or a plain survivable attack -- mutation tooth for a bare defenderDestroyed/!=kNone gate") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal
+
+    const std::string kSurrenderText = "The brigade had no choice but to surrender.";
+    const std::string kDesertedText = "That unit's men could not take any more. They have all deserted.";
+
+    // Ordinary retreat (a legal hex existed) -- the pre-existing retreat
+    // notice fires instead; the destroy text must never appear alongside it.
+    AttackResult retreat;
+    retreat.ok = true;
+    retreat.defenderCasualties = 5;
+    retreat.defenderRetreated = true;
+    retreat.defenderOutcomeKind = CombatOutcomeKind::kRetreat;
+    retreat.attackerHexIdAtStart = 1010;
+    retreat.defenderHexIdAtStart = 1011;
+    s.presentAttackResult(h.ctx, retreat);
+    REQUIRE(s.turnModalOpen());
+    CHECK(s.arrivalModalMessage() == "Sir, the defender's men have given up their ground.");
+    CHECK(s.arrivalModalMessage() != kSurrenderText);
+    CHECK(s.arrivalModalMessage() != kDesertedText);
+
+    // A plain survivable attack with no morale break at all -- the result
+    // modal opens directly, no destroy text anywhere in the queue.
+    AttackResult plain;
+    plain.ok = true;
+    plain.defenderCasualties = 3;
+    plain.attackerHexIdAtStart = 1010;
+    plain.defenderHexIdAtStart = 1011;
+    s.presentAttackResult(h.ctx, plain);
+    REQUIRE(s.turnModalOpen());
+    const std::string opened = s.arrivalModalMessage();
+    CHECK(opened == BattleScreen::formatAttackResultModal(plain));
+    CHECK(opened != kSurrenderText);
+    CHECK(opened != kDesertedText);
+}
+
 TEST_CASE("Stage 7 Task 10 [RE]: endgameSmkName maps side x outcome to video_PlayEndgameSmk's "
          "(00458ec0) pinned SIDE half; win/lose sourced from the port's own BattleGrade") {
     BattleGrade win;

@@ -2935,12 +2935,73 @@ them:
    over 2-3 call sites is needed before trusting the exact Prepared-vs-
    Natural condition on that specific round.
 2. **`combat_DrlResolveRetreatOrDestroy`'s destroyed-vs-surrendered
-   branch selector** — the trapped-unit path writes either
-   `g_BattleDestroyedBySide` or `g_BattleSurrenderedBySide` depending on
-   an occupancy check on the attack-from hex; which real-world condition
-   selects which was not walked to a concrete trigger this pass (both
-   branches ARE pinned individually — the SELECTOR between them is the
-   open piece).
+   branch selector — RESOLVED (Stage 8, owner report: a surrounded unit
+   forced to retreat vanished with no message).** The "occupancy check on
+   the attack-from hex" is `FUN_004748a0(g_ComboDefenderHex,
+   g_ComboAttackerHex)`, read directly this pass (`re/export/decomp/
+   004748a0_FUN_004748a0.c`): a trivial 6-neighbor membership loop over
+   `FUN_004747e0` (the same directional-neighbor helper `combat_Drl
+   CheckRearAttack`/`combat_DrlFindRetreatHexSearch` already use) — i.e. a
+   plain hex-ADJACENCY test, not an occupancy check. `iVar2==1` (adjacent
+   — a melee/rear-attack) takes the `g_BattleSurrenderedBySide` branch,
+   string_2.txt id 31 ("The brigade had no choice but to surrender."),
+   ALWAYS class 3. `iVar2==0` (not adjacent — a ranged/artillery attack)
+   takes the `g_BattleDestroyedBySide` branch, string_3.txt id 33 ("That
+   unit's men could not take any more. They have all deserted."), class 2
+   or 3 by a `side==g_CampaignSideFlag && g_CampaignSideFlag!=g_CurrentPlayer`
+   check (not re-derived for the port — see below). Both branches call
+   `FUN_00483e50` unconditionally; there is no silent trapped-destroy path
+   in the original at all. The two message-id/title lookups (`DAT_005e0b28`
+   → slot `0x1e` → resource id `0x1f`(31); `DAT_005e0b30` → slot `0x20` →
+   resource id `0x21`(33); both against `DAT_005e10ac`/title resource id
+   `0x17e`(382) "NOTICE") were resolved via `0041a570`'s own
+   `FUN_0041cb10(resourceId, slot)` remap table and the RT_STRING blocks
+   `id = resourceId/16 + 1` (`string_2.txt`/`string_3.txt`), the same
+   `g_ResourceStringCache` (`005e0ab0`) slot-indexing scheme `av.md`'s
+   "str-656" section already established (`DAT_005exxxx` symbols in this
+   family are cache SLOTS, not the string data itself — Ghidra just failed
+   to resolve them to an array index).
+   **Port wiring**: `engine/src/shell/screens/battle_screen.cpp`'s
+   `presentAttackResult` now queues one of the two strings (selected by
+   `hexDistance(attackerHexIdAtStart, defenderHexIdAtStart) == 1`) whenever
+   `defenderOutcomeKind`/`attackerOutcomeKind == kSurrenderDestroy`, in the
+   same modal-queue slot as the pre-existing retreat notice (same original
+   function/step, mutually exclusive outcomes) — unconditional, matching
+   the retreat-notice/leader-modal treatment (NOT gated on
+   `aiControlsCurrentSide()`; only outright rejections are silenced for the
+   AI, per this file's own citation). `kSurrenderDestroy` also covers the
+   port's OTHER destroy site (`applyCasualtySeverity`'s own `evictUnit`
+   call, casualties alone zeroing a unit's men) — `AttackResult::
+   defenderOutcomeKind`'s own citation already treats the two paths as
+   presentation-equivalent for the video-clip queue (same Surrender+
+   DestroyEnemyUnit pair either way); the new notice follows that same
+   established equivalence rather than re-deriving a fresh distinction.
+   Tests: `engine/tests/battle_screen_test.cpp`, the two `TEST_CASE`s
+   right before "Stage 7 Task 10 [RE]: endgameSmkName..." ([RE]: adjacent
+   vs non-adjacent text selection, both defender- and attacker-side;
+   [INV]: an ordinary retreat/rout or a plain survivable attack never
+   shows either destroy string). Mutation-verified by hand (temporarily
+   no-op'ing both `modalQueue_.push_back(destroyText)` call sites failed
+   exactly the new [RE] test, 2 of 1365877 assertions, cleanly restored
+   after). **Still open, not re-derived**: the destroyed-branch's own
+   class-2-vs-3 selector (`side==g_CampaignSideFlag &&
+   g_CampaignSideFlag!=g_CurrentPlayer`) is a campaign-mode concept this
+   port's standalone `BattleState` has no equivalent for — the port fires
+   the notice unconditionally instead, matching the existing retreat-notice
+   precedent rather than attempting that gate.
+   **Empirical**: `--grind-unit` (BULL1, defender 2000 "Hunt's Battalion",
+   attacker 1015 "Holmes' Brigade", seed 42) reaches a real morale break
+   (retreat) on attack 2 in practice, confirming the rules pipeline this
+   notice sits downstream of is genuinely live — but the harness halts at
+   the FIRST non-`kNone` outcome by design (`attack_grind.cpp`'s own
+   `if (defenderBroke || attackerBroke) { ...; break; }`), so it cannot be
+   driven on to a genuinely-TRAPPED destroy without hand-placed board
+   positions; not cheaply stageable via that CLI. The shell-level notice
+   itself is verified at the same tier the pre-existing retreat-notice/
+   leader-modal tests already use for this same function (a constructed
+   `AttackResult` through `BattleScreen::presentAttackResult` directly),
+   since `--grind-unit` never reaches the shell layer at all (it calls
+   `resolveAttack` directly, bypassing `BattleScreen` entirely).
 3. **`combat_DrlFindRetreatHexSearch`'s 5-direction tie-break order** —
    the recursive retreat-hex search's candidate-direction iteration order
    is shape-read, not verified arm-by-arm. Low risk (ties are rare on a
