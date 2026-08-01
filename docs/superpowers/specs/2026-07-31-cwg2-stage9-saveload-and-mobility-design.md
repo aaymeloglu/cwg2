@@ -109,8 +109,13 @@ only.
   - `[ai]` — per-side `AiPlan` when present (Decision 6).
 - **Load path.** Parse save → `loadScenarioSet(ctx.paths, manifest)` →
   construct `BattleModel` with the saved `BattleState` spliced in place of the
-  fresh `buildBattleState` result (the private `unitsByHex_` index is
-  REBUILT, never persisted) → `ctx.pendingBattle` →
+  fresh `buildBattleState` result (the private `unitsByHex_` index:
+  MEMBERSHIP is rebuilt from `units[i].hexId`; per-hex occupant ORDER for
+  multi-occupant hexes is PERSISTED in a `[stacks]` section and re-applied —
+  order is arrival-dependent and combat-consequential [return-fire shooter =
+  `defenders[0]`, rear-attack check reads `occupants[0]`], so rebuild-only
+  would silently normalize it; T3 spec-review catch, coordinator-ruled,
+  owner veto open at Checkpoint 1) → `ctx.pendingBattle` →
   `requestPhase(GamePhase::Battle)` — the exact seam `ScenarioSelectScreen`
   and `--scenario` already use.
 - **UI wiring.** The battle menu's existing unwired items get `menu_cmd`
