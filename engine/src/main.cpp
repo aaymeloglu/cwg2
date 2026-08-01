@@ -981,6 +981,10 @@ int main(int argc, char** argv) {
         cwg2::Prefs prefs = cwg2::Prefs::load(cwg2::Prefs::defaultPath());
         ctx.prefs = &prefs;
         ctx.prefsPath = cwg2::Prefs::defaultPath();
+        // Stage 9 Task 4: same idiom as prefsPath above -- resolved once here,
+        // never called by a screen directly (screen.h's AppContext::
+        // userSaveDir citation).
+        ctx.userSaveDir = cwg2::userSaveDir();
 
         // Intro, Credits, MainMenu, and Battle are real now (Task 16/16b/17/
         // Stage 5 Task 10); every other phase is still a BlankScreen until

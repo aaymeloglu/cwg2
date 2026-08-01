@@ -1,7 +1,11 @@
 // LoadSaveShellScreen (shell/screens/load_save_screen.h): the in-engine "Load a
-// Game" wood panel over the menu art. Lists saveDir()'s *.SAV stems, fills the
-// name field on selection, and routes Back/Escape to previousPhase(); Load and
-// Delete only raise a Stage 8 boundary notice and touch no files (Stage 4 shell).
+// Game"/"Save a Game" wood panel over the menu art. Lists ctx.userSaveDir's
+// *.SAV stems (Stage 9 T4 -- NOT the corpus ctx.paths.saveDir(), spec Decision
+// 8), fills the name field on selection, and (Load mode) routes Back/Escape to
+// previousPhase() by default or a caller's setOnDismiss() override (the
+// battle-menu overlay usage). Delete gates on a real confirm modal; Load
+// parses for real (sniffing an original-format .SAV first); Save mode writes
+// a caller-supplied SaveGame for real.
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -64,14 +68,23 @@ UiEvent btnClick(int id) {
 }
 
 // A temp save dir seeded with two dummy .SAV files (+ a non-save sibling that
-// must be ignored). Points ctx.paths.root at it. Art will be absent, so enter()
-// raises an (incidental) notice; tests that assert on notices clear rec first.
+// must be ignored). Points ctx.paths.root AND ctx.userSaveDir at it (Stage 9
+// T4: listSaves() reads userSaveDir now, but ctx.paths still drives the
+// TITLE.LBM art load) -- ctx.paths.root and userSaveDir happen to share a
+// SAVEGAME subdirectory here for convenience, not because the production code
+// ties them together (it deliberately doesn't, spec Decision 8). Art will be
+// absent, so enter() raises an (incidental) notice; tests that assert on
+// notices clear rec first. The two dummy files' content ("x") is deliberately
+// NOT a valid save -- any test that actually LOADS one exercises the
+// parse-failure path; dedicated tests below cover a genuinely valid save and
+// an original-format sniff hit.
 void seedSaves(Harness& h, const TempDir& dir) {
     fs::create_directories(dir.path() / "SAVEGAME");
     for (const char* name : {"ALPHA.SAV", "BRAVO.SAV", "ALPHA.SAF"}) {
         std::ofstream(dir.path() / "SAVEGAME" / name) << "x";
     }
     h.ctx.paths = GameDataPaths{dir.path()};
+    h.ctx.userSaveDir = dir.path() / "SAVEGAME";
 }
 
 }  // namespace
@@ -169,53 +182,143 @@ TEST_CASE("keyboard navigation lands on the top row then clamps at both ends") {
     CHECK(s.selectedRow() == 1);
 }
 
-// --- Stage 8 boundaries: Load/Delete notify, never touch files --------------
+// --- Load mode: real parsing, sniffing, and degrade paths -------------------
 
-TEST_CASE("Load with a selection raises the Stage 8 notice and changes no phase") {
+TEST_CASE("Load: an unparseable save notifies and changes no phase (never crashes)") {
     Harness h;
     TempDir dir("loadsave_load");
-    seedSaves(h, dir);
+    seedSaves(h, dir);  // ALPHA.SAV's content is "x" -- not valid save text
     LoadSaveShellScreen s;
     s.enter(h.ctx);
     s.handleEvent(h.ctx, rowClick(0));
 
     h.rec.noticeShown = false;
     h.rec.lastRequested.reset();
-    s.handleEvent(h.ctx, btnClick(kLoadButton));
+    REQUIRE_NOTHROW(s.handleEvent(h.ctx, btnClick(kLoadButton)));
     CHECK(h.rec.noticeShown);
     CHECK_FALSE(h.rec.lastRequested.has_value());  // stays on the load screen
 }
 
-TEST_CASE("Delete with a selection notifies and deletes no file") {
+TEST_CASE("Load: an original-format .SAV is sniffed and refused with a notice") {
     Harness h;
-    TempDir dir("loadsave_delete");
+    TempDir dir("loadsave_sniff");
     seedSaves(h, dir);
+    // Overwrite ALPHA.SAV with genuine original-.SAV-shaped content (sav.md's
+    // own 9-key flat manifest, no [save]/version marker) -- looksLikeOriginalSav's
+    // own detection rule (shell/save_file.h).
+    std::ofstream(dir.path() / "SAVEGAME" / "ALPHA.SAV") << "savegame=tutor1.saf\nmaphex=tutor1.mhx\n";
     LoadSaveShellScreen s;
     s.enter(h.ctx);
     s.handleEvent(h.ctx, rowClick(0));
 
     h.rec.noticeShown = false;
-    s.handleEvent(h.ctx, btnClick(kDeleteButton));
+    REQUIRE_NOTHROW(s.handleEvent(h.ctx, btnClick(kLoadButton)));
     CHECK(h.rec.noticeShown);
-    // The save file (and its siblings) are untouched — deletion is Stage 8.
-    CHECK(fs::exists(dir.path() / "SAVEGAME" / "ALPHA.SAV"));
-    CHECK(fs::exists(dir.path() / "SAVEGAME" / "ALPHA.SAF"));
-    CHECK(s.saveCount() == 2);
+    // The SPECIFIC sniff wording, not just "some notice fired" -- a mutation
+    // that disabled the sniff check outright would still show a notice (the
+    // fallback parse of the same original-format text also fails to parse,
+    // "Could not read that save"), so the generic noticeShown check alone
+    // can't tell the two failure modes apart; the wording can.
+    CHECK(h.rec.noticeText.find("riginal-format") != std::string::npos);
+    CHECK_FALSE(h.rec.lastRequested.has_value());
 }
 
-TEST_CASE("a held Enter's auto-repeat does not re-raise the Stage 8 notice") {
+TEST_CASE("Load: a genuinely valid save parses cleanly and shows the T5 hand-off stub, never crashes") {
     Harness h;
-    TempDir dir("loadsave_enter_repeat");
+    TempDir dir("loadsave_valid_parse");
+    fs::create_directories(dir.path() / "SAVEGAME");
+    SaveGame sg;
+    sg.scenarioStem = "BULL1";
+    sg.displayName = "GOODSAVE";
+    REQUIRE(writeSaveFile(dir.path() / "SAVEGAME" / "GOODSAVE.sav", sg));
+    h.ctx.paths = GameDataPaths{dir.path()};
+    h.ctx.userSaveDir = dir.path() / "SAVEGAME";
+    LoadSaveShellScreen s;
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, rowClick(0));
+    REQUIRE(s.nameText() == "GOODSAVE");
+
+    h.rec.noticeShown = false;
+    // T4 stops at parse success -- T5 wires the real ctx.pendingBattle hand-off
+    // (load_save_screen.cpp's own TODO citation). Proving this path is REACHED
+    // and doesn't crash is exactly what's in scope here.
+    REQUIRE_NOTHROW(s.handleEvent(h.ctx, btnClick(kLoadButton)));
+    CHECK(h.rec.noticeShown);
+    // Distinct from BOTH the sniff wording and the generic parse-failure
+    // wording -- a genuinely valid save must not be mistaken for either.
+    CHECK(h.rec.noticeText.find("riginal-format") == std::string::npos);
+    CHECK(h.rec.noticeText.find("Could not read") == std::string::npos);
+    CHECK_FALSE(h.rec.lastRequested.has_value());
+}
+
+// --- Delete: gated on a real confirm modal ----------------------------------
+
+TEST_CASE("Delete opens a confirm modal naming the save; files untouched until answered") {
+    Harness h;
+    TempDir dir("loadsave_delete_open");
     seedSaves(h, dir);
     LoadSaveShellScreen s;
     s.enter(h.ctx);
-    s.handleEvent(h.ctx, rowClick(0));  // a selection makes Load live
+    s.handleEvent(h.ctx, rowClick(0));  // ALPHA
 
-    h.rec.noticeShown = false;
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter, /*shift=*/false, /*isRepeat=*/true));
-    CHECK_FALSE(h.rec.noticeShown);  // repeat is inert
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter, /*shift=*/false, /*isRepeat=*/false));
-    CHECK(h.rec.noticeShown);        // genuine press raises the boundary notice
+    s.handleEvent(h.ctx, btnClick(kDeleteButton));
+    REQUIRE(s.deleteConfirmOpen());
+    CHECK(s.deleteConfirm()->message().find("ALPHA") != std::string::npos);
+    CHECK(fs::exists(dir.path() / "SAVEGAME" / "ALPHA.SAV"));
+    CHECK(s.saveCount() == 2);
+}
+
+TEST_CASE("Delete: No/Escape cancels -- nothing is removed") {
+    Harness h;
+    TempDir dir("loadsave_delete_cancel");
+    seedSaves(h, dir);
+    LoadSaveShellScreen s;
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, rowClick(0));
+    s.handleEvent(h.ctx, btnClick(kDeleteButton));
+    REQUIRE(s.deleteConfirmOpen());
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
+    CHECK_FALSE(s.deleteConfirmOpen());
+    CHECK(fs::exists(dir.path() / "SAVEGAME" / "ALPHA.SAV"));
+    CHECK(fs::exists(dir.path() / "SAVEGAME" / "ALPHA.SAF"));  // sibling untouched too
+    CHECK(s.saveCount() == 2);
+}
+
+TEST_CASE("Delete: Yes removes the .sav file and refreshes the list") {
+    Harness h;
+    TempDir dir("loadsave_delete_confirm");
+    seedSaves(h, dir);
+    LoadSaveShellScreen s;
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, rowClick(0));  // ALPHA
+    REQUIRE(s.nameText() == "ALPHA");
+
+    s.handleEvent(h.ctx, btnClick(kDeleteButton));
+    REQUIRE(s.deleteConfirmOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
+    CHECK_FALSE(s.deleteConfirmOpen());
+
+    CHECK_FALSE(fs::exists(dir.path() / "SAVEGAME" / "ALPHA.SAV"));
+    CHECK(fs::exists(dir.path() / "SAVEGAME" / "BRAVO.SAV"));  // the other save survives
+    REQUIRE(s.saveCount() == 1);
+    CHECK(s.saves()[0] == "BRAVO");
+    CHECK(s.selectedRow() == -1);  // ListBox::setItems reset it -- nothing points at the gone row
+    CHECK(s.nameText().empty());   // the field named the JUST-deleted save; cleared
+}
+
+TEST_CASE("Delete's confirm swallows other input while open") {
+    Harness h;
+    TempDir dir("loadsave_delete_swallow");
+    seedSaves(h, dir);
+    LoadSaveShellScreen s;
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, rowClick(0));
+    s.handleEvent(h.ctx, btnClick(kDeleteButton));
+    REQUIRE(s.deleteConfirmOpen());
+
+    s.handleEvent(h.ctx, UiEvent::text('Z'));  // must NOT reach the name field
+    CHECK(s.nameText() == "ALPHA");
 }
 
 TEST_CASE("Load/Delete with no selection do nothing") {
@@ -229,7 +332,111 @@ TEST_CASE("Load/Delete with no selection do nothing") {
     s.handleEvent(h.ctx, btnClick(kLoadButton));
     s.handleEvent(h.ctx, btnClick(kDeleteButton));
     CHECK_FALSE(h.rec.noticeShown);
+    CHECK_FALSE(s.deleteConfirmOpen());
     CHECK_FALSE(h.rec.lastRequested.has_value());
+}
+
+TEST_CASE("a held Enter's auto-repeat does not re-trigger Load") {
+    Harness h;
+    TempDir dir("loadsave_enter_repeat");
+    seedSaves(h, dir);
+    LoadSaveShellScreen s;
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, rowClick(0));  // a selection makes Load live
+
+    h.rec.noticeShown = false;
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter, /*shift=*/false, /*isRepeat=*/true));
+    CHECK_FALSE(h.rec.noticeShown);  // repeat is inert
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter, /*shift=*/false, /*isRepeat=*/false));
+    CHECK(h.rec.noticeShown);        // genuine press actually attempts the load
+}
+
+// --- Save mode (Stage 9 T4: entered from the battle menu) -------------------
+
+TEST_CASE("Load mode is the default when ctx.pendingLoadSaveMode is left unset") {
+    Harness h;
+    TempDir dir("loadsave_loadmode_default");
+    h.ctx.paths = GameDataPaths{dir.path()};
+    LoadSaveShellScreen s;
+    s.enter(h.ctx);
+    CHECK(s.mode() == LoadSaveShellMode::kLoad);
+}
+
+TEST_CASE("Save mode: enter() reads ctx.pendingLoadSaveMode/pendingSaveName") {
+    Harness h;
+    TempDir dir("loadsave_savemode");
+    h.ctx.paths = GameDataPaths{dir.path()};
+    h.ctx.userSaveDir = dir.path() / "SAVEGAME";
+    h.ctx.pendingLoadSaveMode = LoadSaveShellMode::kSave;
+    h.ctx.pendingSaveName = "EXISTING";
+    LoadSaveShellScreen s;
+    s.enter(h.ctx);
+
+    CHECK(s.mode() == LoadSaveShellMode::kSave);
+    CHECK(s.nameText() == "EXISTING");
+    CHECK_FALSE(s.loadEnabled());  // Load's own accessor is false outside Load mode
+    CHECK(s.saveEnabled());        // non-empty pre-filled name
+}
+
+TEST_CASE("Save mode: an empty name field disables Save; Enter is a no-op") {
+    Harness h;
+    TempDir dir("loadsave_save_empty");
+    h.ctx.paths = GameDataPaths{dir.path()};
+    h.ctx.userSaveDir = dir.path() / "SAVEGAME";
+    h.ctx.pendingLoadSaveMode = LoadSaveShellMode::kSave;
+    LoadSaveShellScreen s;
+    s.setPendingSaveGame(SaveGame{});
+    s.enter(h.ctx);
+
+    CHECK_FALSE(s.saveEnabled());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    CHECK_FALSE(fs::exists(dir.path() / "SAVEGAME"));  // never even created
+}
+
+TEST_CASE("Save mode: Save with no pending SaveGame refuses with a notice, writes nothing") {
+    Harness h;
+    TempDir dir("loadsave_save_nopending");
+    h.ctx.paths = GameDataPaths{dir.path()};
+    h.ctx.userSaveDir = dir.path() / "SAVEGAME";
+    h.ctx.pendingLoadSaveMode = LoadSaveShellMode::kSave;
+    LoadSaveShellScreen s;
+    s.enter(h.ctx);  // no setPendingSaveGame() -- the "reached Save mode wrong" case
+    s.handleEvent(h.ctx, UiEvent::text('X'));
+
+    h.rec.noticeShown = false;
+    s.handleEvent(h.ctx, btnClick(kLoadButton));  // this button is Save in this mode
+    CHECK(h.rec.noticeShown);
+    CHECK_FALSE(fs::exists(dir.path() / "SAVEGAME"));
+}
+
+TEST_CASE("Save mode: Save writes a real file, sets lastSavedName(), and calls onDismiss") {
+    Harness h;
+    TempDir dir("loadsave_save_write");
+    h.ctx.paths = GameDataPaths{dir.path()};
+    h.ctx.userSaveDir = dir.path() / "SAVEGAME";
+    h.ctx.pendingLoadSaveMode = LoadSaveShellMode::kSave;
+    LoadSaveShellScreen s;
+    SaveGame sg;
+    sg.scenarioStem = "BULL1";
+    sg.playerSide = 1;
+    s.setPendingSaveGame(sg);
+    bool dismissed = false;
+    s.setOnDismiss([&](AppContext&) { dismissed = true; });
+    s.enter(h.ctx);
+
+    for (char c : std::string("MYSAVE")) s.handleEvent(h.ctx, UiEvent::text(c));
+    s.handleEvent(h.ctx, btnClick(kLoadButton));
+
+    CHECK(dismissed);
+    CHECK(s.lastSavedName() == "MYSAVE");
+    REQUIRE(fs::exists(dir.path() / "SAVEGAME" / "MYSAVE.sav"));
+
+    std::string err;
+    const std::optional<SaveGame> loaded = loadSaveFile(dir.path() / "SAVEGAME" / "MYSAVE.sav", &err);
+    REQUIRE(loaded.has_value());
+    CHECK(loaded->scenarioStem == "BULL1");
+    CHECK(loaded->displayName == "MYSAVE");
+    CHECK(loaded->playerSide == 1);
 }
 
 // --- Back / Escape return to the caller -------------------------------------
@@ -366,19 +573,23 @@ TEST_CASE("GH #7 fix: the save-name field draws with menuFont, not smallFont") {
     CHECK(std::abs(renderedSpan - wideWidth) <= 3);
 }
 
-// --- Corpus: the shipped tutorial saves appear -----------------------------
+// --- Corpus: the shipped tutorial saves must NOT appear (spec Decision 8) --
 
-TEST_CASE("corpus: the SAVEGAME dir lists the two tutorial saves", "[corpus]") {
+TEST_CASE("corpus: the CORPUS SAVEGAME dir (TUTOR1/2) is never listed", "[corpus]") {
     if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
     Harness h;
-    h.ctx.paths = GameDataPaths{corpusRoot()};
+    h.ctx.paths = GameDataPaths{corpusRoot()};  // TITLE.LBM art still loads from here
+    // ctx.userSaveDir is deliberately LEFT UNSET -- the regression this proves:
+    // listSaves() must read userSaveDir, NOT ctx.paths.saveDir() (which WOULD
+    // resolve to corpusRoot()/SAVEGAME, TUTOR1/2's actual home in the
+    // gitignored corpus tree). Reverting listSaves() back to ctx.paths.saveDir()
+    // would make this fail.
     LoadSaveShellScreen s;
     REQUIRE_NOTHROW(s.enter(h.ctx));
 
-    CHECK_FALSE(h.rec.noticeShown);  // TITLE.LBM loaded, clean list -> no notice
-    REQUIRE(s.saveCount() >= 2);
-    CHECK(std::find(s.saves().begin(), s.saves().end(), "TUTOR1") != s.saves().end());
-    CHECK(std::find(s.saves().begin(), s.saves().end(), "TUTOR2") != s.saves().end());
+    CHECK(s.saveCount() == 0);
+    CHECK(std::find(s.saves().begin(), s.saves().end(), "TUTOR1") == s.saves().end());
+    CHECK(std::find(s.saves().begin(), s.saves().end(), "TUTOR2") == s.saves().end());
 }
 
 TEST_CASE("corpus: enter renders without throwing", "[corpus]") {

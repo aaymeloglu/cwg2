@@ -62,4 +62,19 @@ struct Prefs {
     bool save(const std::filesystem::path& path) const;
 };
 
+// Stage 9 Task 4: where a real save game lives --
+// `~/Library/Application Support/CWG2/SAVEGAME/` (beside `Prefs::defaultPath`'s
+// own `prefs.ini`, same $HOME-unset fallback idiom: `SAVEGAME/` in the cwd for
+// a stripped test env). Deliberately NOT the corpus `iso/CWG2DATA/SAVEGAME/`
+// tree (`GameDataPaths::saveDir()`) -- spec Decision 8: user data stays out of
+// the game-files tree, and the corpus's own `TUTOR1`/`TUTOR2` samples must
+// never show up in a real player's save list. A free function, not a member,
+// since (unlike Prefs) there's no struct to hang it off -- callers needing a
+// test-injectable override follow `AppContext::prefsPath`'s own idiom
+// (`screen.h`): `AppContext::userSaveDir` holds the RESOLVED path a screen
+// actually reads/writes through, set once by main() to this function's
+// result; a test sets it directly to a temp dir and never calls this function
+// at all, so nothing here ever needs its own override parameter.
+std::filesystem::path userSaveDir();
+
 }  // namespace cwg2
