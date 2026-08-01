@@ -211,12 +211,15 @@ S9-1. save_file.cpp's numbered-section loops (units/reinforcements/leaders)
    is already factored via writeAiPlan/parseAiPlan's prefix param). WATCH:
    promote a shared writeNumberedSection/parseNumberedSection helper if a
    4th independent numbered section appears. [T2 quality]
-S9-2. Save-format field additions have FIVE non-compiler-enforced touch
-   points: struct + writeUnit + parseUnit + fixture (non-default value!) +
-   unitsEqual. The fixpoint test only catches write-without-parse; parse-
-   without-write and missing-equality-coverage are silent. Task 9's
-   historystat addition MUST touch all five (its brief already says so —
-   this note is the why). [T2 quality]
+S9-2. Save-format field additions have SIX non-compiler-enforced touch
+   points: struct + writer + parser + fixture (non-default value!) +
+   equality helper + **BattleScreen::buildSaveGame() population** (the
+   sixth was found the hard way: T3's hexOrders landed in the format with
+   full rules plumbing but buildSaveGame never captured it — real saves
+   would have shipped the bug the format fix existed to close; T3 quality
+   review catch). The fixpoint test only catches write-without-parse;
+   everything else is silent. Task 9's historystat addition MUST touch all
+   six. [T2 quality; amended T3 quality]
 S9-3. Blanket CHECK(saveGamesEqual(...)) failures print bare `false` (no
    differing-field name) — documented tradeoff; revisit with INFO/CAPTURE
    field-diff helpers only if an opaque failure bites in practice.
