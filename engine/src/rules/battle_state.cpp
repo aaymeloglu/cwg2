@@ -119,6 +119,11 @@ void BattleState::evictUnit(int unitIdx) {
     list.erase(std::remove(list.begin(), list.end(), unitIdx), list.end());
 }
 
+void BattleState::rebuildUnitIndex() {
+    unitsByHex_.clear();
+    for (size_t i = 0; i < units.size(); ++i) unitsByHex_[units[i].hexId].push_back(int(i));
+}
+
 BattleState buildBattleState(const ScenarioSet& set) {
     BattleState st;
     // Seed the opening side from the scenario's `first_player` (.SCF) rather

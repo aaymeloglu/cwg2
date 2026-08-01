@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "gamedata/game_set.h"
@@ -124,4 +125,84 @@ TEST_CASE("StdRng stays within the requested inclusive range") {
         CHECK(v >= 3);
         CHECK(v <= 9);
     }
+}
+
+// Stage 9 save/load Task 3 [INV]: continuation equality's own foundation --
+// serializing a stream's STATE (not its seed) lets a FRESH, differently-
+// seeded engine reproduce the exact future roll sequence of the engine that
+// was serialized. Mutation-verified below (swapping deserializeState for a
+// fresh reseed must fail this).
+TEST_CASE("StdRng::serializeState/deserializeState round-trip: a fresh, "
+          "differently-seeded engine reproduces the serialized engine's "
+          "exact next 100 rolls") {
+    StdRng source(777);
+    for (int i = 0; i < 37; ++i) source.roll(0, 32767);  // advance the stream some
+    const std::string state = source.serializeState();
+
+    std::vector<int> expected;
+    for (int i = 0; i < 100; ++i) expected.push_back(source.roll(1, 6000));
+
+    StdRng restored(999999);  // deliberately a DIFFERENT seed than source's
+    REQUIRE(restored.deserializeState(state));
+    std::vector<int> actual;
+    for (int i = 0; i < 100; ++i) actual.push_back(restored.roll(1, 6000));
+
+    CHECK(actual == expected);
+}
+
+TEST_CASE("StdRng::deserializeState on garbage text fails and leaves the "
+          "engine unchanged") {
+    StdRng rng(42);
+    for (int i = 0; i < 10; ++i) rng.roll(0, 100);
+    const std::string before = [&] {
+        StdRng probe(42);
+        for (int i = 0; i < 10; ++i) probe.roll(0, 100);
+        return probe.serializeState();
+    }();
+    // `before` matches rng's own current state exactly (same seed, same
+    // roll count) -- captured via a SEPARATE probe engine rather than
+    // reading rng's own state before the failed deserialize, so this
+    // assertion can't accidentally pass just because deserializeState
+    // happened to leave eng_ untouched by construction alone.
+    CHECK(rng.serializeState() == before);
+
+    REQUIRE_FALSE(rng.deserializeState("not a valid mt19937 state at all"));
+    CHECK(rng.serializeState() == before);  // untouched by the failed parse
+}
+
+// Stage 9 save/load Task 3 [INV]: BattleState::rebuildUnitIndex() -- the
+// seam a bulk-populated (not addUnit-populated) BattleState needs to make
+// unitsAt() consistent again, e.g. save_file.cpp's parseSaveText, which
+// fills `units` via plain push_back (this test's own `scrambled` state
+// mirrors that shape directly rather than depending on save_file.h).
+// Mutation-verified: skip the rebuild call and this test fails (unitsAt
+// would stay empty for every hex).
+TEST_CASE("rebuildUnitIndex reconstructs unitsAt from units[i].hexId alone, "
+          "matching a from-scratch buildBattleState equivalent") {
+    ScenarioSet set = makeSet({
+        makeUnitWithStats(1000, 0, /*hexId=*/707, 0, 50, 50),
+        makeUnitWithStats(1001, 0, /*hexId=*/808, 0, 50, 50),
+        makeUnitWithStats(1002, 0, /*hexId=*/707, 0, 50, 50),
+    });
+    const BattleState reference = buildBattleState(set);  // the ground truth
+
+    // A bulk-populated state: `units` filled directly (parseSaveText's own
+    // shape), `unitsByHex_` never touched -- so unitsAt() is stale/empty
+    // for every hex until rebuildUnitIndex() runs.
+    BattleState scrambled;
+    scrambled.units = reference.units;
+    REQUIRE(scrambled.unitsAt(707).empty());  // stale before the rebuild
+
+    scrambled.rebuildUnitIndex();
+
+    CHECK(scrambled.unitsAt(707) == reference.unitsAt(707));
+    CHECK(scrambled.unitsAt(808) == reference.unitsAt(808));
+    CHECK(scrambled.unitsAt(99999).empty());
+
+    // moveUnit's own lockstep bookkeeping keeps working post-rebuild --
+    // proving the rebuilt index isn't a one-shot snapshot but the SAME live
+    // unitsByHex_ addUnit/moveUnit/evictUnit maintain thereafter.
+    scrambled.moveUnit(0, 909);
+    CHECK(scrambled.unitsAt(707) == std::vector<int>{2});
+    CHECK(scrambled.unitsAt(909) == std::vector<int>{0});
 }

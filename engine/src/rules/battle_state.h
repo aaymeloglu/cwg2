@@ -566,6 +566,25 @@ struct BattleState {
     // calling this more than once for the same unit is harmless.
     void evictUnit(int unitIdx);
 
+    // Stage 9 save/load Task 3: rebuilds `unitsByHex_` from scratch, purely
+    // from `units[i].hexId` -- the index is DEFINITIONALLY reconstructible
+    // from that field alone (its own invariant, kept by addUnit/moveUnit/
+    // evictUnit above: `unitsByHex_[h]` is exactly "which `units` slots have
+    // hexId==h", nothing else ever feeds it). Exists for a BattleState that
+    // was bulk-populated OUTSIDE those three mutators -- `save_file.cpp`'s
+    // `parseSaveText` fills `units` via a plain loop of `push_back` calls
+    // (the save format stores each unit's own hexId directly, the same
+    // field this rebuild reads), the same "bulk-construct, then fix the
+    // index" shape `buildBattleState`'s own loop uses internally before its
+    // very first unit exists to index. `BattleModel`'s restore constructor
+    // (`battle/battle_model.h`) is the caller for the load path; call sites
+    // elsewhere are free to use it too. Idempotent and cheap (clears then
+    // rebuilds) -- safe to call on an already-consistent state (e.g. one
+    // built the normal `buildBattleState` way) as a defensive no-op.
+    // `pendingReinforcements` is NOT indexed here, matching `unitsByHex_`'s
+    // existing contract: only on-board `units` ever occupy a hex.
+    void rebuildUnitIndex();
+
 private:
     friend BattleState buildBattleState(const ScenarioSet& set);
 
