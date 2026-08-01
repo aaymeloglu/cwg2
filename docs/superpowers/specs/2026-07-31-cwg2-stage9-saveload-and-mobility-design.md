@@ -128,6 +128,13 @@ only.
   notice text dies. Save is gated on no-modal-open. Menu accelerator labels
   (Ctrl-S/A/L) are wired only if a keyboard-dispatch mechanism already
   exists; no new accelerator machinery in scope.
+- **Presentation (T4 spec-review corroboration):** in-battle Save/Save
+  As/Load run as a BattleScreen OVERLAY (Command Tent pattern), not a phase
+  transition — a transition destroys the live battle before it could be
+  saved, and menu.md's decompiled command table shows the original likewise
+  never routes 0x9c45/0x9ccf/0x9c46 through `state_ChangePhase` (they hit
+  `save_CanSaveNow`-gated direct writes / `save_ReadGameIniSet`), unlike
+  every genuine screen-changing item in that table.
 - **Failure posture.** Failed save → notice, battle continues untouched.
   Corrupt/missing-file/missing-scenario load → notice, stay on the shell
   screen. Never crash, never half-apply a load.
