@@ -3793,8 +3793,12 @@ fully loaded gamedata already (no missing subsystem), this is a bounded
 > consumer and `u8` for `calcAttackNumber`/`routCheck`'s `+0x70` consumer
 > (`LeaderInfluenceSlot` parameter, combat.h's own citation has the full
 > trail) -- REAL data, replacing the prior `LeaderState::health`-based
-> stand-in. `u7`'s own `+0x6c` slot has no port-side consumer yet
-> (`FUN_00466640` stays unported).
+> stand-in. `u7`'s own `+0x6c` slot now has TWO live port-side consumers:
+> `statDamageSuccessProbability`'s difficulty-2 arm (Stage 8 W3) and, as of
+> Stage 9 Task 10, the rest/dig-in cap `FUN_00466640`
+> (`combat_DrlRestDigInLeaderStrengthCap`, `orders::applyRestDigInCap` --
+> orders.md's own citation has the full pin), its ORIGINAL, first-in-the-
+> binary reader, now ported too.
 >
 > **Still APPROXIMATED, not fabricated:** the attached-org wholesale
 > override (gated on roster `unk_0xc0`, `re/types.h`'s unnamed

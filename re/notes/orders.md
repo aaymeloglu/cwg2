@@ -1465,13 +1465,39 @@ recompute and the per-attack refresh, matching this file's own "stat9 is
 fully RECOMPUTED by FUN_00467860" reading for BOTH call sites, not just the
 per-attack one.
 
-**Still deferred (documented TODOs at the call site):** (1) the leader/
-strength cap `FUN_00466640` that clamps BOTH fields DOWN afterward
-(`ceil = clamp(round(leader.stat[+0x6c] * strengthFactor * K), 1, 99)`) — the
-leader `+0x6c` offset identity and the two cap constants
-(`_DAT_004ea268`/`_DAT_004ea300`) were left unpinned by the RE probe, and it
-rarely binds (did NOT bind in the empirical ~79-85-stat cases); (2) the
-difficulty-2 FPU P branch; (3) twilight (+2) time-of-day, since the port's
+**RESOLVED (Stage 9 Task 10): the leader/strength cap `FUN_00466640`
+(`combat_DrlRestDigInLeaderStrengthCap`, annotations' own citation has the
+full disasm trail) that clamps BOTH fields DOWN afterward is now fully
+pinned and ported.** Formula: `cap = clamp(combat_DrlRoundToInt(leaderU7 *
+strengthFactor * K), 1, 99)`, `strengthFactor = ((origMen - men) * 0.5 +
+men) / men`, then `if stat7 > cap: stat7 = cap` and `if stat8 > cap: stat8 =
+cap`, INDEPENDENTLY. **Correction to the prior "unpinned" framing:** of the
+two cap constants this section previously called unpinned, `_DAT_004ea268`
+(the `0.5` in `strengthFactor`) turned out to ALREADY be pinned elsewhere —
+it is `g_FormulaSeverityCap`, the SAME global the Stage 8 W3 terrain-
+decrement component (`combat.cpp`'s own `kFormulaSeverityCap`) already
+raw-PE-verified as `0.5` — not a second unknown constant at all. Only `K`
+(`_DAT_004ea300`) needed a fresh raw-PE read this pass: `1.4` (one-off PE
+section-table reader, `re/scripts`, not committed per convention; file
+offset `0xe8d00`). The leader `+0x6c` offset identity resolves to
+`LeaderRecord::u7` (the SAME slot `statDamageSuccessProbability`'s
+difficulty-2 arm already reads via `leaderU7For`) — objdump confirms
+`combat_DrlBuildLeaderInfluenceBlock` IS called with `unitIdx` (the
+"dropped call arg" Ghidra's decompile shows as empty parens is real in the
+bytes: `push esi(=unitIdx); call 0x44aed0`). The `DAT_004ffe2c`-gated
+alternate branch (`FUN_004de1a7`) is confirmed this pass to be a shared
+FPU-emulation-library trampoline (switches on `in_EAX & 0x3f` into
+ST0-7/`swi(6)` trap handlers, ~10 unrelated callers project-wide) — not
+gameplay logic, so the port takes the normal branch always, matching the
+SAME `DAT_004ffe2c`/`FUN_004de1a7` pair already on record at
+`applyHotLeadStatDamage`. Ported: `rules::applyRestDigInCap` (`orders.cpp`),
+called from `applyRestDigInStatBuff` AND `sweepRoutedUnitsForRally`'s
+settle-bonus pair (`FUN_00466e40`/`FUN_00466ff0` are real
+`FUN_00466640` callers too, per the callgraph — not just
+`FUN_004669a0`/`FUN_00466a80`). The "rarely binds" empirical read stands
+(only already-very-high-stat units hit it) and is now backed by a live
+formula rather than an absent one. **Still deferred:** (2) the difficulty-2
+FPU P branch; (3) twilight (+2) time-of-day, since the port's
 `TurnController::isNight` schedule flag is binary (the rest order's shell
 call site wires night=+4 from that real flag; the dig-in call site defaults
 to +0 as `BattleScreenInput` has no `GameDataPaths` handle).
