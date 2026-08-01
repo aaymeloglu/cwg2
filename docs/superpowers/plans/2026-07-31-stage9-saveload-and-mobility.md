@@ -241,6 +241,12 @@ S9-5. SaveGame vs BattleScreenRestore share field shape (rngState/
    sets it — harmless (no stacks) but confusing; align at next touch.
    [T5 quality]
 
+S9-6. The "cap-binds" test leader (LeaderRecord id 9000, u7=50) is
+   hand-rolled 3× (orders_test.cpp:1087-1089/:1121-1123,
+   attrition_test.cpp:406-408) beside the promoted
+   makeCapNeverBindsLeader() sibling. WATCH: promote a
+   makeCapBindingLeader(u7) helper at the 4th site. [T10 quality]
+
 Ledger-2 closure record (T1 spec review, for the durable record): the "7
 data-present failures" were REAL and reproducible — via `CWG2_DATA=<iso
 path> ctest` (the README-documented invocation) with the FULL corpus
