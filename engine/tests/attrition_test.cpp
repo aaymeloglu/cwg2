@@ -62,8 +62,9 @@ TEST_CASE("rollStatDamage: kSubtract floor-clamps at 1, never below") {
     CHECK(rollStatDamage(1, 10, 65, StatDamageMode::kSubtract, always) == 1);
 }
 
-TEST_CASE("rollStatDamage: kAdd has no ceiling here (the leader/strength cap stays a separate, "
-          "deferred concern)") {
+TEST_CASE("rollStatDamage: kAdd has no ceiling here -- the leader/strength cap (FUN_00466640, "
+          "Stage 9 Task 10) is a separate post-processing step callers apply AFTER this roll, "
+          "not something rollStatDamage itself does") {
     FixedRng always(0);
     CHECK(rollStatDamage(90, 20, 65, StatDamageMode::kAdd, always) == 110);  // past the [1,99] UDT domain, uncapped
 }
@@ -281,8 +282,15 @@ TEST_CASE("sweepIdleUnitsForAutoRest: qualifies ONLY side-matched, active, full-
             makeUnit(1003, 0, 3, 0, 9001, 5, 500, 500),  // routed -- excluded
         },
         fx.unitTypes, fx.weapons);
-    for (auto& u : set.roster.units) u.weaponId = 501;
-    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    // A high-u7 leader so the FUN_00466640 rest/dig-in cap (Stage 9 Task 10)
+    // never binds against unit 1000's own stat7 assertion below -- this test
+    // is about the qualification gate, not the cap.
+    const LeaderRecord commander = rules_test::makeCapNeverBindsLeader();
+    for (auto& u : set.roster.units) {
+        u.weaponId = 501;
+        u.leaderId = commander.id;
+    }
+    set.roster = resolveRoster(set.roster.units, {commander}, {}, fx.unitTypes, fx.weapons);
     BattleState st = buildBattleState(set);
     const int mpCol = findColumn(fx.unitTypes, "MP");
     const int fullMp = cellIntAt(fx.unitTypes, st.units[0].unitTypeIdx, mpCol, 0);
@@ -337,7 +345,14 @@ TEST_CASE("sweepRoutedUnitsForRally: a routed unit that clears the rally thresho
     Fixture fx;
     ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
     set.roster.units[0].weaponId = 501;
-    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    // A high-u7 leader so the FUN_00466640 rest/dig-in cap (Stage 9 Task 10 --
+    // the settle bonus is ALSO a real cap caller, 00466e40/00466ff0) never
+    // binds against this test's own stat7/8 assertions below (below-99 by
+    // construction) -- this test is about the settle bonus/rally outcome, not
+    // the cap, which has its own dedicated tests.
+    const LeaderRecord commander = rules_test::makeCapNeverBindsLeader();
+    set.roster.units[0].leaderId = commander.id;
+    set.roster = resolveRoster(set.roster.units, {commander}, {}, fx.unitTypes, fx.weapons);
     BattleState st = buildBattleState(set);
     st.units[0].outcomeCode = 2;  // routed
     st.units[0].stat9 = 99;       // healthy stat9 -> attemptRally clears its threshold
@@ -360,7 +375,10 @@ TEST_CASE("sweepRoutedUnitsForRally: a routed unit that FAILS the rally threshol
     Fixture fx;
     ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
     set.roster.units[0].weaponId = 501;
-    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    // Same cap-never-binds leader as the success-path test above.
+    const LeaderRecord commander = rules_test::makeCapNeverBindsLeader();
+    set.roster.units[0].leaderId = commander.id;
+    set.roster = resolveRoster(set.roster.units, {commander}, {}, fx.unitTypes, fx.weapons);
     BattleState st = buildBattleState(set);
     st.units[0].outcomeCode = 2;
     st.units[0].stat9 = 1;  // attackNumber collapses well under any class threshold -> rally fails
@@ -376,6 +394,34 @@ TEST_CASE("sweepRoutedUnitsForRally: a routed unit that FAILS the rally threshol
     // Still applies the settle bonus before the (failed) rally roll -- both
     // steps run unconditionally, only the rally itself branches.
     CHECK(st.units[0].stat7 > 50);
+}
+
+TEST_CASE("sweepRoutedUnitsForRally: the settle bonus is ALSO capped by FUN_00466640 -- "
+          "00466e40/00466ff0 are real callers too (Stage 9 Task 10), not just applyRest's own "
+          "004669a0/00466a80 pair [RE 466640:37-42's two independent ceiling clamps]") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100)}, fx.unitTypes,
+                              fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    LeaderRecord commander;
+    commander.id = 9000;
+    commander.u7 = 50;  // +0x6c severity-bias slot
+    set.roster.units[0].leaderId = commander.id;
+    set.roster = resolveRoster(set.roster.units, {commander}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].outcomeCode = 2;  // routed -- qualifies for the sweep
+    st.units[0].stat9 = 1;        // rally fails; irrelevant to the settle bonus/cap, which run first
+    // strengthFactor = ((100-100)*0.5+100)/100 = 1.0; cap =
+    // round(50*1.0*1.4) = 70. O-Rest/H-Rest = -8 (makeAttritionTerrFx) -> N=8
+    // each, FixedRng(0) lands every point.
+    st.units[0].stat7 = 65;  // 65+8=73 > cap(70) -> clamped DOWN
+    st.units[0].stat8 = 60;  // 60+8=68 <= cap(70) -> NOT clamped, rolled value stands
+
+    FixedRng always(0);
+    sweepRoutedUnitsForRally(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx,
+                             always, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+    CHECK(st.units[0].stat7 == 70);
+    CHECK(st.units[0].stat8 == 68);
 }
 
 // ---------------------------------------------------------------------------

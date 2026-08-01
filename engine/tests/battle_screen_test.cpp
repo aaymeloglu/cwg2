@@ -2723,6 +2723,19 @@ TEST_CASE("Stage 8 W3 fix round (quality review CRITICAL catch): the HUMAN end-t
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
     s.setSupplyPoolForTest(0, 10000);
 
+    // A high-u7 leader wired directly onto unit 0's state so the FUN_00466640
+    // rest/dig-in cap (Stage 9 Task 10) doesn't crush the stat7/8 rise this
+    // test's own point is to observe -- makeTestModel()'s own roster carries
+    // no leaders (shared by many other tests, left untouched here), so this
+    // one test adds a LeaderState directly rather than widening that fixture.
+    {
+        BattleState& st = s.modelForTest().state;
+        LeaderState commander;
+        commander.u7 = 99;
+        st.leaders.push_back(commander);
+        st.units[0].leaderIdx = int(st.leaders.size()) - 1;
+    }
+
     const int mpBefore = s.model().state.units[0].mp;
     REQUIRE(mpBefore > 0);  // idle -- never moved, still at its full allotment (the sweep's own gate)
     const int stat7Before = s.model().state.units[0].stat7;

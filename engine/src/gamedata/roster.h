@@ -92,14 +92,15 @@ struct LeaderRecord {
     // copy, no reordering) into its own `+0x68`/`+0x6c`/`+0x70` output slots
     // before any org/adjacency blending -- combat.h's own leaderInfluenceValue
     // citation has the full disasm trail. `u7` (the `+0x6c` slot's own
-    // column): its FIRST reader, `FUN_00466640`'s rest/dig-in cap, stays
-    // unported (orders.cpp's own TODO) -- but it has a SECOND, live reader
-    // now (Stage 8 W3): `combat_DrlRollStatDamage`'s own difficulty-2
-    // success-probability arm (`rules::statDamageSuccessProbability`,
-    // combat.h/cpp) reads it via `leaderU7For`, so the "unconsumed this
-    // pass" framing this comment previously carried is superseded.
+    // column) now has TWO live port-side readers: `combat_DrlRollStatDamage`'s
+    // own difficulty-2 success-probability arm (`rules::
+    // statDamageSuccessProbability`, combat.h/cpp, Stage 8 W3) via
+    // `leaderU7For`, and `FUN_00466640`'s rest/dig-in leader/strength cap
+    // (`orders::applyRestDigInCap`, Stage 9 Task 10 -- orders.cpp's own
+    // citation has the full disasm trail), its ORIGINAL, first-in-the-binary
+    // reader, now ported too.
     int u6 = 0;  // field 6 -- feeds +0x68 (refreshUnitMorale's leaderBlend)
-    int u7 = 0;  // field 7 -- feeds +0x6c (statDamageSuccessProbability's difficulty-2 arm, Stage 8 W3)
+    int u7 = 0;  // field 7 -- feeds +0x6c (statDamageSuccessProbability's difficulty-2 arm; applyRestDigInCap)
     int u8 = 0;  // field 8 -- feeds +0x70 (calcAttackNumber/routCheck's breakPoint input)
     std::vector<std::string> raw;  // all 19 fields
 };

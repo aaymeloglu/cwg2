@@ -20,6 +20,7 @@
 
 #include "gamedata/game_set.h"  // ScenarioMap
 #include "gamedata/map.h"        // MapHex
+#include "gamedata/roster.h"     // LeaderRecord
 #include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
@@ -129,6 +130,21 @@ inline TransFxTable makeUniformTransFx() {
     const std::string tsv =
         kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\"(Base terrain, can accept overlays)\"\r\n";
     return parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
+}
+
+// A leader whose own `u7` (the `+0x6c` severity-bias slot the FUN_00466640
+// rest/dig-in cap reads, Stage 9 Task 10) sits at its max value. Wired into a
+// fixture so that cap -- `clamp(round(leaderU7 * strengthFactor * 1.4), 1,
+// 99)`, `strengthFactor` >= ~1 for any unit at or below its starting strength
+// -- resolves to 99 and never binds against a baseline stat7/8 a test wants
+// to observe in isolation (the cap's own dedicated tests build a LOW-u7
+// leader on purpose instead). id 9000 stays clear of every unit id (1000s/
+// 2000s) this header's own callers use.
+inline LeaderRecord makeCapNeverBindsLeader() {
+    LeaderRecord l;
+    l.id = 9000;
+    l.u7 = 99;
+    return l;
 }
 
 // Independently re-derives `refreshUnitMorale`'s own expected result

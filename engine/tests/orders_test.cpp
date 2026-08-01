@@ -157,6 +157,22 @@ TerrFxTable makeTerrFxRecovery(int oDigin, int hDigin, int oRest, int hRest) {
     return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
 }
 
+// Like `rules_test::makeSet`, but wires every unit to a leader whose u7 never
+// lets the FUN_00466640 rest/dig-in cap (Stage 9 Task 10, `orders::
+// applyRestDigInCap`) bind -- the Rest/dig-in stat-buff tests below exercise
+// the binomial recovery roll itself and predate the cap; without a leader
+// (`rules_test::makeSet`'s own `{}`), `leaderU7For` reads 0 and the cap would
+// crush every one of them to 1. The cap's own dedicated tests build a LOW-u7
+// leader on purpose instead (see "The leader/strength cap" section below).
+ScenarioSet makeSetWithLeader(std::vector<UnitRecord> units, const SpreadTable& unitTypes,
+                              const SpreadTable& weapons) {
+    const LeaderRecord leader = rules_test::makeCapNeverBindsLeader();
+    for (UnitRecord& u : units) u.leaderId = leader.id;
+    ScenarioSet set;
+    set.roster = resolveRoster(std::move(units), {leader}, {}, unitTypes, weapons);
+    return set;
+}
+
 }  // namespace
 
 // ---- Formation ----
@@ -879,7 +895,7 @@ TEST_CASE("applyRest: every point lands (FixedRng 0 < P) -> stat7/stat8 each ris
     const TerrFxTable terrFx = makeTerrFxRecovery(/*oDigin=*/-3, /*hDigin=*/-3, /*oRest=*/-8, /*hRest=*/-8);
     const TransFxTable transFx = makeUniformTransFx();
 
-    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/8)}, unitTypes, weapons);
+    ScenarioSet set = makeSetWithLeader({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/8)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.supplyPool[0] = 10000;
 
@@ -899,7 +915,7 @@ TEST_CASE("applyRest: no point lands (FixedRng 99 >= P) -> stat7/stat8 unchanged
     const TerrFxTable terrFx = makeTerrFxRecovery(-3, -3, -8, -8);
     const TransFxTable transFx = makeUniformTransFx();
 
-    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/8)}, unitTypes, weapons);
+    ScenarioSet set = makeSetWithLeader({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/8)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.supplyPool[0] = 10000;
 
@@ -920,7 +936,7 @@ TEST_CASE("applyRest: a scripted RNG pins an EXACT per-field binomial gain -- st
     const TerrFxTable terrFx = makeTerrFxRecovery(-3, -3, /*oRest=*/-8, /*hRest=*/-8);  // N=8 each
     const TransFxTable transFx = makeUniformTransFx();
 
-    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/8)}, unitTypes, weapons);
+    ScenarioSet set = makeSetWithLeader({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/8)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.supplyPool[0] = 10000;
 
@@ -947,7 +963,7 @@ TEST_CASE("applyDigIn: buffs stat7/stat8 from the O-digin/H-digin columns -- a D
     const TerrFxTable terrFx = makeTerrFxRecovery(/*oDigin=*/-3, /*hDigin=*/-3, /*oRest=*/-8, /*hRest=*/-8);
     const TransFxTable transFx = makeUniformTransFx();
 
-    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/8)}, unitTypes, weapons);
+    ScenarioSet set = makeSetWithLeader({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/8)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.supplyPool[0] = 10000;
 
@@ -970,7 +986,7 @@ TEST_CASE("applyRest: the night time-of-day bonus adds 4 to N before the roll") 
     const TerrFxTable terrFx = makeTerrFxRecovery(-3, -3, /*oRest=*/-8, /*hRest=*/-8);  // base N=8
     const TransFxTable transFx = makeUniformTransFx();
 
-    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/8)}, unitTypes, weapons);
+    ScenarioSet set = makeSetWithLeader({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/8)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.supplyPool[0] = 10000;
 
@@ -994,7 +1010,7 @@ TEST_CASE("applyRest: difficulty 1 lowers P from 65 to 50 -- a mid-range fixed r
 
     // A fixed roll of 55: 55 < 65 (P at difficulty 0) but 55 >= 50 (P at
     // difficulty 1). Same seed, opposite result -> pins the P mapping.
-    ScenarioSet setEasy = makeSet({makeUnit(1000, 0, 0, 9001, 501, 8)}, unitTypes, weapons);
+    ScenarioSet setEasy = makeSetWithLeader({makeUnit(1000, 0, 0, 9001, 501, 8)}, unitTypes, weapons);
     BattleState easy = buildBattleState(setEasy);
     easy.supplyPool[0] = 10000;
     FixedRng rngEasy(55);
@@ -1002,7 +1018,7 @@ TEST_CASE("applyRest: difficulty 1 lowers P from 65 to 50 -- a mid-range fixed r
                       rngEasy, RestDigInStatParams{/*difficulty=*/0, 0}, nullptr).ok);
     CHECK(easy.units[0].stat7 == 82 + 8);  // 55 < 65 -> all land
 
-    ScenarioSet setHard = makeSet({makeUnit(1000, 0, 0, 9001, 501, 8)}, unitTypes, weapons);
+    ScenarioSet setHard = makeSetWithLeader({makeUnit(1000, 0, 0, 9001, 501, 8)}, unitTypes, weapons);
     BattleState hard = buildBattleState(setHard);
     hard.supplyPool[0] = 10000;
     FixedRng rngHard(55);
@@ -1022,7 +1038,7 @@ TEST_CASE("applyRest: stat9 is RECOMPUTED by refreshUnitMorale (clamped [1,99]),
     const TerrFxTable terrFx = makeTerrFxRecovery(-3, -3, -8, -8);
     const TransFxTable transFx = makeUniformTransFx();
 
-    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/8)}, unitTypes, weapons);
+    ScenarioSet set = makeSetWithLeader({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/8)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
     st.supplyPool[0] = 10000;
     REQUIRE(st.units[0].stat9 == 0);  // makeUnit's raw[9] == "0" -> initial stat9 0
@@ -1038,11 +1054,93 @@ TEST_CASE("applyRest: stat9 is RECOMPUTED by refreshUnitMorale (clamped [1,99]),
     // have left the initial 0.
     const BattleUnit& u = st.units[0];
     // Stage 8 W2 quality review, ledger item 3: shared re-derivation helper
-    // (combat_test_util.h) -- no leader resolves here (leaderBlend defaults
-    // to 1.0) and this test's own weapon table carries no "Morale effect"
-    // column (weaponTerm defaults to 0), matching this site's prior inline
-    // computation exactly.
+    // (combat_test_util.h) -- `makeSetWithLeader`'s leader (Stage 9 Task 10,
+    // wired only to keep the new FUN_00466640 cap from binding here) leaves
+    // u6 at its own default (0), so `leaderBlend` still clamps to 1.0
+    // exactly as the prior "no leader" fixture did; this test's own weapon
+    // table carries no "Morale effect" column (weaponTerm defaults to 0),
+    // matching this site's prior inline computation exactly.
     const int expected = rules_test::expectedRefreshedMorale(u, unitTypes, map, tileInfo, terrFx, transFx);
     CHECK(st.units[0].stat9 == expected);
     CHECK(st.units[0].stat9 >= 1);
+}
+
+// ---- The leader/strength cap (FUN_00466640, Stage 9 Task 10 pin) ----
+//
+// `applyRestDigInCap` (orders.cpp's own citation has the full RE trail):
+// cap = clamp(round(leaderU7 * strengthFactor * 1.4), 1, 99), strengthFactor
+// = ((origMen-men)*0.5+men)/men, applied as an INDEPENDENT ceiling to each of
+// stat7/stat8 after the binomial recovery rolls above, before refreshUnitMorale
+// reads them. The tests above all use `makeSetWithLeader` (u7=99) so the cap
+// stays a no-op there; these tests deliberately pick a LOW u7 so it binds.
+
+TEST_CASE("applyRest: the FUN_00466640 leader/strength cap clamps a stat DOWN when its binomial "
+          "gain would push it past the cap, but leaves a field that stays under the cap alone "
+          "[RE 466704-466718's two independent ceiling clamps]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeTerrFxRecovery(-3, -3, /*oRest=*/-8, /*hRest=*/-8);  // N=8 each
+    const TransFxTable transFx = makeUniformTransFx();
+
+    LeaderRecord commander;
+    commander.id = 9000;
+    commander.u7 = 50;  // +0x6c severity-bias slot
+    UnitRecord unit = makeUnit(1000, 0, 0, 9001, 501, /*supply=*/8);  // men=origMen=100 (default)
+    unit.leaderId = commander.id;
+    ScenarioSet set;
+    set.roster = resolveRoster({unit}, {commander}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.supplyPool[0] = 10000;
+    // strengthFactor = ((100-100)*0.5+100)/100 = 1.0; cap = round(50*1.0*1.4)
+    // = round(70.0) = 70.
+    st.units[0].stat7 = 65;  // below the cap before the roll
+    st.units[0].stat8 = 60;  // below the cap before the roll
+
+    FixedRng rng(0);  // every point of N=8 lands
+    const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
+                                    SupplyTier::kFull, rng, RestDigInStatParams{}, nullptr);
+    REQUIRE(r.ok);
+    CHECK(st.units[0].stat7 == 70);  // 65+8=73 > cap(70) -> clamped DOWN to the cap
+    CHECK(st.units[0].stat8 == 68);  // 60+8=68 <= cap(70) -> NOT clamped, rolled value stands
+}
+
+TEST_CASE("applyRest: a damaged unit's strengthFactor > 1 raises the cap -- the SAME leader u7 "
+          "and the SAME roll bind at a LOWER ceiling for a full-strength unit than for a damaged "
+          "one [RE 466663-46668c's strengthFactor term, mutation-sensitive: dropping it collapses "
+          "both cases to the SAME leaderU7*K cap]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeTerrFxRecovery(-3, -3, /*oRest=*/-8, /*hRest=*/-8);  // N=8 each
+    const TransFxTable transFx = makeUniformTransFx();
+
+    auto runOnce = [&](int men, int origMen) {
+        LeaderRecord commander;
+        commander.id = 9000;
+        commander.u7 = 50;  // the SAME leader in both runs
+        UnitRecord unit =
+            makeUnit(1000, 0, 0, 9001, 501, /*supply=*/8, /*movePoints=*/18, men, origMen);
+        unit.leaderId = commander.id;
+        ScenarioSet set;
+        set.roster = resolveRoster({unit}, {commander}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.supplyPool[0] = 10000;
+        st.units[0].stat7 = 90;  // the SAME baseline and roll (N=8, all land) in both runs
+
+        FixedRng rng(0);
+        REQUIRE(applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons, SupplyTier::kFull, rng,
+                          RestDigInStatParams{}, nullptr).ok);
+        return st.units[0].stat7;
+    };
+
+    // Full strength (men=origMen=100): strengthFactor = ((100-100)*0.5+100)/100
+    // = 1.0; cap = round(50*1.0*1.4) = 70. 90+8=98 > cap(70) -> clamped DOWN.
+    CHECK(runOnce(/*men=*/100, /*origMen=*/100) == 70);
+    // Half strength (men=50, origMen=100): strengthFactor = ((100-50)*0.5+50)/50
+    // = (25+50)/50 = 1.5; cap = round(50*1.5*1.4) = round(105.0) = 105, clamped
+    // to 99. 90+8=98 <= cap(99) -> NOT clamped, the SAME roll now stands.
+    CHECK(runOnce(/*men=*/50, /*origMen=*/100) == 98);
 }

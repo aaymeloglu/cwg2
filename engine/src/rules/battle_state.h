@@ -316,10 +316,13 @@ struct LeaderState {
     // Copied verbatim from LeaderRecord::u6/u7/u8 at buildBattleState time
     // (roster.h's own citation -- the .LDR influence/organization/loyalty
     // triad). Stage 8 W2-D: combat.h's own leaderInfluenceValue citation
-    // reads u6/u8 as the REAL replacement for the health stand-in (u7 has no
-    // port-side consumer yet). Kept on LeaderState rather than requiring
-    // every caller to thread the Roster/LeaderRecord back in -- the same
-    // reasoning `health`/`assigned`/`side` already follow.
+    // reads u6/u8 as the REAL replacement for the health stand-in; u7 has TWO
+    // live port-side consumers as of Stage 9 Task 10 (statDamageSuccessProbability's
+    // difficulty-2 arm AND the FUN_00466640 rest/dig-in cap, both via
+    // `leaderU7For` -- combat.h/orders.cpp's own citations). Kept on
+    // LeaderState rather than requiring every caller to thread the
+    // Roster/LeaderRecord back in -- the same reasoning `health`/`assigned`/
+    // `side` already follow.
     int u6 = 0;
     int u7 = 0;
     int u8 = 0;
