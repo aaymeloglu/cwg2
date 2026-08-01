@@ -90,7 +90,7 @@ struct LeaderRecord {
     // are the SAME three raw columns `combat_DrlBuildLeaderInfluenceBlock`
     // (`0044aed0`) copies (as part of a straight positional 40-dword record
     // copy, no reordering) into its own `+0x68`/`+0x6c`/`+0x70` output slots
-    // before any org/adjacency blending -- combat.h's own leaderHealthStandIn
+    // before any org/adjacency blending -- combat.h's own leaderInfluenceValue
     // citation has the full disasm trail. `u7` (the `+0x6c` slot's own
     // column): its FIRST reader, `FUN_00466640`'s rest/dig-in cap, stays
     // unported (orders.cpp's own TODO) -- but it has a SECOND, live reader

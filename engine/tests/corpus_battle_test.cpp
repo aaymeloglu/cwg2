@@ -627,11 +627,11 @@ TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender e
     //     average (~70) already BELOW retreatConstant (needs stat9>=85 for a
     //     class-3 Specialist) on the very first round, before any attrition
     //     -- no "stood fast, then broke" shape to observe at all.
-    // RE-DERIVED (Stage 8 W2-D): `leaderHealthStandIn` no longer reads
+    // RE-DERIVED (Stage 8 W2-D): `leaderInfluenceValue` no longer reads
     // `.health` at all -- `refreshUnitMorale`'s leaderBlend and
     // `calcAttackNumber`'s leaderStat now read Boone's own REAL `.LDR`
     // columns (id 2090's own row: `u6=68`, `u8=75` -- combat.h's own
-    // leaderHealthStandIn citation has the slot->column mapping), copied
+    // leaderInfluenceValue citation has the slot->column mapping), copied
     // through automatically by `buildBattleState` from the real BULL1.LDR
     // data already loaded for this fixture. No manual override needed
     // anymore: `u8=75` is far below the old `health=100` that swamped

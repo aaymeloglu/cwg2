@@ -139,7 +139,7 @@ inline TransFxTable makeUniformTransFx() {
 // applyRest test, and three combat_morale_test.cpp tests, two of them new
 // this wave each adding one extra term) from the shape those sites already
 // shared. `leaderBlend` defaults to `1.0` (combat.h's own "no leader
-// resolves -> clamps to 1" citation, `leaderHealthStandIn`'s own no-leader
+// resolves -> clamps to 1" citation, `leaderInfluenceValue`'s own no-leader
 // return of `0.0` clamped up by the caller); `weaponTerm` defaults to `0`
 // (WEAPON.TXT's own "Morale effect" column, RAW/UNSCALED, Stage 8 W2-E --
 // `0` when a test's own weapon table carries no such column, matching

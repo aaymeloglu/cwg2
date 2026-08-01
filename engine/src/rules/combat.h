@@ -142,7 +142,7 @@ enum class StatDamageMode {
 // `LeaderRecord::u7`/`LeaderState::u7` (roster.h's own citation: this
 // function is u7's SECOND live reader, superseding the "sole reader...
 // stays unported" note there), read via `combat_DrlBuildLeaderInfluenceBlock`
-// the SAME way `leaderHealthStandIn` reads u6/u8 for its own slots. `stat10`/
+// the SAME way `leaderInfluenceValue` reads u6/u8 for its own slots. `stat10`/
 // `stat11` are the unit's own roster +0x84/+0x88 fields.
 int statDamageSuccessProbability(int difficulty, StatDamageMode mode, bool rearAttackEligible, int stat10,
                                  int stat11, int leaderU7);
@@ -757,7 +757,7 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
 // slot mapping and the semantic naming are different questions, and only
 // the first was needed to port this.
 //
-// PORTED (real data, not an approximation): this port's `leaderHealthStandIn`
+// PORTED (real data, not an approximation): this port's `leaderInfluenceValue`
 // now reads the unit's OWN leader's real `u6`/`u8` (`LeaderState`, copied
 // from `LeaderRecord` at `buildBattleState` time) for the `+0x68`/`+0x70`
 // slots respectively -- `LeaderInfluenceSlot` selects which. `+0x6c`/`u7`
@@ -785,17 +785,19 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
 // friendly unit with a very different leader, reads its OWN leader's
 // unblended value here instead of the real blended one.
 enum class LeaderInfluenceSlot {
-    kMoraleBlend,  // +0x68 / u6 -- refreshUnitMorale's leaderBlend
-    kBreakpoint,   // +0x70 / u8 -- calcAttackNumber's leaderStat, routCheck's breakPoint input
+    kMoraleBlend,   // +0x68 / u6 -- refreshUnitMorale's leaderBlend
+    kSeverityBias,  // +0x6c / u7 -- statDamageSuccessProbability's difficulty-2 arm (via leaderU7For)
+    kBreakpoint,    // +0x70 / u8 -- calcAttackNumber's leaderStat, routCheck's breakPoint input
 };
-double leaderHealthStandIn(const BattleState& state, const BattleUnit& unit, LeaderInfluenceSlot slot);
+double leaderInfluenceValue(const BattleState& state, const BattleUnit& unit, LeaderInfluenceSlot slot);
 
-// Small shared reader (Stage 8 W3): `unit`'s own commanding leader's
-// `LeaderState::u7` (roster.h's own `LeaderRecord::u7` citation --
-// `statDamageSuccessProbability`'s difficulty-2 arm is this field's SECOND
-// live reader), 0 when `unit.leaderIdx` doesn't resolve to a real
-// `state.leaders` slot -- the SAME bounds-check shape `leaderHealthStandIn`
-// already uses for u6/u8.
+// Small shared reader (Stage 8 W3; Stage 9 ledger 8+12 fold): `unit`'s own
+// commanding leader's `LeaderState::u7` (roster.h's own `LeaderRecord::u7`
+// citation -- `statDamageSuccessProbability`'s difficulty-2 arm is this
+// field's SECOND live reader), 0 when `unit.leaderIdx` doesn't resolve to a
+// real `state.leaders` slot. Thin `int` wrapper over `leaderInfluenceValue`'s
+// `kSeverityBias` slot -- the bounds check itself now lives in exactly ONE
+// place (`leaderInfluenceValue`'s own body), not duplicated here.
 int leaderU7For(const BattleState& state, const BattleUnit& unit);
 
 int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,

@@ -38,7 +38,7 @@ using namespace cwg2::rules_test;  // makeSet/makeUnit + the shared synthetic fi
 // overwhelming-force ratio ONLY once a unit's own stat7 AND stat8 have
 // BOTH already fallen below a leader-derived `breakPoint` AND a combined
 // leader+stat9+deficit score stays <= 89 (combat.cpp's own routCheck
-// citation has the full derivation). No leader (leaderHealthStandIn=0.0)
+// citation has the full derivation). No leader (leaderInfluenceValue=0.0)
 // gives breakPoint=round((200-0)*0.2-10)=30 -- every test below that needs
 // to actually REACH the ratio keeps the checked unit's stat7/stat8 at 10
 // (comfortably under 30) unless the test is specifically about the
@@ -198,7 +198,7 @@ TEST_CASE("routCheck: a healthy unit escapes via stat8's OWN pre-check alone (st
 TEST_CASE("routCheck: a higher-quality leader (real .LDR u8 column, Stage 8 W2-D) LOWERS the "
           "breakpoint, making the SAME fixed org-stat cluster escape via the pre-check where a "
           "leaderless unit would not [RE 00463df0:15-16 + FUN_004677a0's own breakPoint formula; "
-          "leaderHealthStandIn now reads real u8 data, combat.h's own citation has the full trail -- "
+          "leaderInfluenceValue now reads real u8 data, combat.h's own citation has the full trail -- "
           "supersedes this test's prior leader-HEALTH-based fixture]") {
     // stat7=stat8=25 held FIXED; only the leader's own real u8 column
     // changes. No leader: breakPoint=round((200-0)*0.2-10)=30 -- 25<30, does
@@ -238,7 +238,7 @@ TEST_CASE("routCheck: a higher-quality leader (real .LDR u8 column, Stage 8 W2-D
 
 TEST_CASE("routCheck: the combined-score gate can ALSO save a unit from an overwhelming ratio even "
           "when stat7/stat8 both stay below the breakpoint -- mutation-sensitive "
-          "[RE 00463df0:17-24,31-34 -- leaderHealthStandIn + stat9 + two clamped deltas vs 89]") {
+          "[RE 00463df0:17-24,31-34 -- leaderInfluenceValue + stat9 + two clamped deltas vs 89]") {
     // stat7=stat8=29 (no leader, breakPoint=30 -- both just under, so
     // neither pre-check fires on its own). combinedScore = leaderRaw(0) +
     // stat9 + min(29-30,0) + min(29-30,0) = stat9 - 2. A high stat9 (95)
@@ -1337,7 +1337,7 @@ TEST_CASE("refreshUnitMorale: weaponTerm reads WEAPON.TXT's real 'Morale effect'
 }
 
 TEST_CASE("refreshUnitMorale: leaderBlend reads the unit's OWN leader's real u6 column (Stage 8 "
-          "W2-D), NOT LeaderState::health -- mutation-sensitive [RE combat.h's own leaderHealthStandIn "
+          "W2-D), NOT LeaderState::health -- mutation-sensitive [RE combat.h's own leaderInfluenceValue "
           "citation, the +0x68 slot -> u6 mapping traced from combat_DrlBuildLeaderInfluenceBlock "
           "(0044aed0)'s own straight positional record copy]") {
     const SpreadTable unitTypes = makeUnitTypes();
@@ -1348,7 +1348,7 @@ TEST_CASE("refreshUnitMorale: leaderBlend reads the unit's OWN leader's real u6 
     const TransFxTable transFx = makeUniformTransFx();
 
     // u6=40, deliberately far from LeaderState::health's own default (100)
-    // -- if leaderHealthStandIn regressed to reading .health instead of u6,
+    // -- if leaderInfluenceValue regressed to reading .health instead of u6,
     // this test's own independent re-derivation (using u6=40) would NOT
     // match the production result (which would then use 100).
     LeaderRecord commander;

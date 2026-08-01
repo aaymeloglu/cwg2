@@ -3789,7 +3789,7 @@ fully loaded gamedata already (no missing subsystem), this is a bounded
 > which physical attribute each column represents. `gamedata::LeaderRecord`
 > now carries `u6`/`u7`/`u8` (roster.h/.cpp); `LeaderState` copies them
 > through at `buildBattleState` time (battle_state.h/.cpp). `combat.cpp`'s
-> `leaderHealthStandIn` reads `u6` for `refreshUnitMorale`'s `+0x68`
+> `leaderInfluenceValue` reads `u6` for `refreshUnitMorale`'s `+0x68`
 > consumer and `u8` for `calcAttackNumber`/`routCheck`'s `+0x70` consumer
 > (`LeaderInfluenceSlot` parameter, combat.h's own citation has the full
 > trail) -- REAL data, replacing the prior `LeaderState::health`-based
@@ -4056,13 +4056,13 @@ exactly where the Stage 6 backlog left it.
     majority-exposed). Full corrected structure (`00463df0`'s own raw
     disasm):
     ```
-    breakPoint = FUN_004677a0(unit) = round((200.0 - leaderHealthStandIn) * 0.2 - 10.0)
+    breakPoint = FUN_004677a0(unit) = round((200.0 - leaderInfluenceValue) * 0.2 - 10.0)
                                                                     // _DAT_004ea3a0=200.0,
                                                                     // g_FormulaAttackNumberFriendlyScale=0.2 (reused),
                                                                     // _DAT_004ea1f8=10.0 -- all raw-PE-verified
     if stat7 >= breakPoint: return kStandFast                      // 00463df0:15,25-27
     if stat8 >= breakPoint: return kStandFast                      // 00463df0:16,28-30
-    combinedScore = leaderHealthStandIn + stat9 + min(stat8-breakPoint,0) + min(stat7-breakPoint,0)
+    combinedScore = leaderInfluenceValue + stat9 + min(stat8-breakPoint,0) + min(stat7-breakPoint,0)
     if combinedScore > 89: return kStandFast                       // 00463df0:17-24,31-34
     if unitType class in {0xb, 0xc}: return kRout                  // naval/fixed -- NO ratio-based escape at all
     if organizationStrength(opponent) / sumTroopsInHex(unit.hex) <= 4.0: return kStandFast
@@ -4121,7 +4121,7 @@ exactly where the Stage 6 backlog left it.
     re-derivation of which physical attribute each column represents --
     "which of the three is influence/organization/loyalty" stays open, a
     SEPARATE question from "which column feeds which +offset slot," which
-    this pass answered). This port's `leaderHealthStandIn(state, unit,
+    this pass answered). This port's `leaderInfluenceValue(state, unit,
     LeaderInfluenceSlot)` (combat.h's own citation) now reads the unit's OWN
     leader's real `u8` for `+0x70` (this `routCheck` breakPoint input and
     `calcAttackNumber`'s own leaderStat) and real `u6` for `+0x68`

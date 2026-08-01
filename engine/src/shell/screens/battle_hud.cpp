@@ -299,7 +299,7 @@ constexpr uint8_t kBarGoodIndex = 80;   // (99,147,35) -- high tier (>=60)
 // "genuine wall", which overstated it the same way the tier-cutoff claim
 // above once did): FUN_00464d50 always runs first and only needs the
 // leader-influence block's own `+0x70` slot -- already ported
-// (leaderHealthStandIn, combat.h's own citation) -- so its `==0` branch
+// (leaderInfluenceValue, combat.h's own citation) -- so its `==0` branch
 // (UNITTYPE.TXT col12/`+0x58`) IS reproducible today; only the ELSE branch
 // (FUN_00464ca0 -> FUN_004650b0, the `+0x6c` slot) is genuinely unported.**
 // This port keeps ONE fixed color anyway -- a deliberate call, not a missed

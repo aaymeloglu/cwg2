@@ -238,7 +238,7 @@ TEST_CASE("attemptRally: the class-keyed threshold table [RE FUN_00463a00] -- a 
     // opponent==self (attemptRally's own disclosed approximation) so
     // terrainTerm reads this unit's own hex's Morale column -- 3, in
     // makeAttritionTerrFx's own fixture row. leaderStat defaults to
-    // leaderHealthStandIn's own unassigned-leader reading (0, no leaderIdx
+    // leaderInfluenceValue's own unassigned-leader reading (0, no leaderIdx
     // resolves here -- this unit has no leader in this minimal fixture).
     st.units[0].stat9 = 99;  // attackNumber = ((99*4.0)*0.2 - 3)*0.02 = 1.524 -- clears 1.05
     CHECK(attemptRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map));
