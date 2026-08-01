@@ -205,3 +205,13 @@ Sections per spec: `[save]` (version/scenario/name), `[session]` with `.SAF`-ali
 ## Quality fold ledger (Stage 9 — new items append here at wave closes)
 
 Carried from Stage 8 (plan `2026-07-25`, bottom): item 1 (dispatch-file banner — fires on touch), item 5 (runScreenshotMode 19-param — NEXT param added must land as an options struct, no further deferrals; Task 5's `--load-save` flag does NOT go through runScreenshotMode, but if an implementer finds it must, the struct fires), items 6/13 (combat_morale_test size watch, baseline 2128 — Task 9 rechecks). Items 2, 8, 9, 10, 11, 12 are PAID by Tasks 1 and 8 this stage.
+
+Ledger-2 closure record (T1 spec review, for the durable record): the "7
+data-present failures" were REAL and reproducible — via `CWG2_DATA=<iso
+path> ctest` (the README-documented invocation) with the FULL corpus
+present, at base 3c7648b (IDs 534/535/537/538/585/586 + fire_estimate's
+BULL1 case). Root cause: several ad hoc resolvers appended CWG2DATA only
+on their unset-default branch, not their env-set branch. A plain unset-env
+run never failed, which is why baselines showed 1058/1058. Fixed by
+610dbea (verified: same env-set run now 0 failures). Do not re-investigate
+as unreproduced.
