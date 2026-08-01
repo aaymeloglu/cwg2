@@ -173,6 +173,22 @@ GrindRunResult runAttackGrind(BattleModel model, const SpreadTable& unitTypes, c
         // reading a real modal's own unclicked rest state produces
         // (combat.h's own StackTargetChoice citation), so a defender hex
         // holding 2 occupants never needs a live modal to answer here.
+        // Stage 9 Task 11 calibration note: difficulty/timeOfDayBonus are
+        // NOT threaded here -- this call keeps its literal-0/0 defaults ON
+        // PURPOSE, unlike every real shell call site (BattleScreenInput's
+        // own setPaths/setPrefs citation, finalizeAttack). Grind runs are
+        // fixed-condition comparisons (same seed, same scenario, before/
+        // after a rules change) -- a real Prefs::difficulty/turn-schedule
+        // read would make this tool's own trajectory depend on ambient
+        // ctx.prefs/GameDataPaths state a `--grind-unit` invocation doesn't
+        // otherwise carry, defeating that repeatability. Consequence: this
+        // harness's own trajectory is calibrated to Beginner difficulty (P=
+        // 65) and day-phase (+0) ONLY -- it diverges from what a real
+        // Intermediate/Advanced player, or a night/dawn-dusk turn, actually
+        // experiences (Task 11's own shell wiring). Grind-vs-oracle
+        // comparisons (attack_grind_test.cpp's acceptance test, playtest
+        // notes) stay Beginner/day-calibrated; do not read a grind
+        // trajectory as evidence for a non-Beginner or non-day battle.
         const AttackResult result = resolveAttack(model.state, *attackerIdx, defUnit.hexId, unitTypes, weapons,
                                                   terrFx, transFx, tileInfo, model.set.map, rng, /*undo=*/nullptr);
         ++ran;

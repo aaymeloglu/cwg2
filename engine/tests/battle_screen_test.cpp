@@ -168,6 +168,27 @@ const std::string kTerrFxText =
     "1\tGrass\t3\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
     "1\tGrass\t3\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
 
+// Stage 9 Task 11 spec-review fix round: kTerrFxText's own O-digin/H-digin
+// columns are BOTH 0 (see kTerrFxText's own column layout above), so the
+// dig-in stat buff's N is ALWAYS 0 there regardless of P -- no observable
+// stat7/8 signal, which is why the T11 devIssueRest wiring test uses the
+// Rest order (O-Rest/H-Rest=-8/-8) instead. This is the SAME table with
+// O-digin/H-digin changed to 8/6 (the only columns touched -- "Dig In?"
+// stays 1, so the order's own legality gate is unaffected), written over a
+// Harness's own TERRFX.TXT file (BEFORE enter(), which reads it fresh) by
+// the issueDigIn wiring test below, giving THAT order the same kind of
+// observable N>0 signal devIssueRest already had.
+const std::string kDigInRecoveryTerrFxText =
+    " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
+    "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
+    "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n"
+    "1\tGrass\t4\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t8\t6\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t4\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t8\t6\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t1\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t8\t6\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t1\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t8\t6\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t3\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t8\t6\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t3\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t8\t6\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
+
 // TRANSFX.TXT (spec-review fix round): the real bitmask->TERRFX-id join
 // BattleScreen::enter() now also loads unconditionally -- bit 1 -> id 1
 // (Grass), matching kTileInfoText's sole tile row and kTerrFxText's id-1
@@ -2743,7 +2764,15 @@ TEST_CASE("Stage 9 Task 11 [RE]: devIssueRest threads the real Prefs::difficulty
           "impossible P, leaving stat7/stat8 EXACTLY unchanged, while Beginner's P=65 raises them "
           "with the SAME real StdRng, terrain fixture, and cap-never-binds leader") {
     Harness h;
-    BattleScreen sBeginner(makeTestModel());
+    // Spec-review fix round: FIXED rngSeed (not the ctor's own random_device
+    // default) -- the Beginner leg's "near-certain" P=65/N=8 rise is near-
+    // certain, not certain, so a random_device-seeded run was a ~1/2200-ish
+    // flake (0.35^8 all-fail chance across 8 trials, times two stat fields).
+    // Seed 1 verified (empirically, this fix round) to roll at least one
+    // success on both stat7/stat8 -- the Advanced leg doesn't need seed
+    // stability at all (P is mathematically impossible regardless of roll
+    // value), so both legs use the SAME fixed seed for symmetry.
+    BattleScreen sBeginner(makeTestModel(), /*rngSeed=*/1);
     sBeginner.enter(h.ctx);  // ctx.prefs unset -> devDifficultyForRules degrades to 0 (Beginner)
     sBeginner.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
     sBeginner.setSupplyPoolForTest(0, 10000);
@@ -2763,7 +2792,7 @@ TEST_CASE("Stage 9 Task 11 [RE]: devIssueRest threads the real Prefs::difficulty
     Prefs prefs;
     prefs.difficulty = Difficulty::Advanced;
     h.ctx.prefs = &prefs;
-    BattleScreen sAdvanced(makeTestModel());
+    BattleScreen sAdvanced(makeTestModel(), /*rngSeed=*/1);
     sAdvanced.enter(h.ctx);
     sAdvanced.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     sAdvanced.setSupplyPoolForTest(0, 10000);
@@ -2781,6 +2810,130 @@ TEST_CASE("Stage 9 Task 11 [RE]: devIssueRest threads the real Prefs::difficulty
     REQUIRE(sAdvanced.devIssueRest(h.ctx, SupplyTier::kFull).ok);
     CHECK(sAdvanced.model().state.units[0].stat7 == stat7Before2);
     CHECK(sAdvanced.model().state.units[0].stat8 == stat8Before2);
+}
+
+// Spec-review fix round (MEDIUM): the seam tests above only prove
+// BattleScreenInput's difficultyForRules()/dayPhaseBonusForRules() (the
+// HELPERS) resolve correctly -- reverting issueDigIn's own
+// `RestDigInStatParams{difficultyForRules(), dayPhaseBonusForRules()}` back
+// to a literal `RestDigInStatParams{}` left the full 1118-test suite GREEN,
+// because nothing exercised the CALL SITE end to end. This is devIssueRest's
+// own test, retargeted at devIssueDigIn: SAME cap-never-binds leader (u7=99)
+// + extreme-negative stat10/stat11 trick for the impossible-P Advanced leg
+// (applyRestDigInCap, Stage 9 Task 10, is a real caller of the SAME
+// leaderU7-keyed cap for dig-in too -- orders.cpp's own applyRestDigInStatBuff
+// citation: digIn=true shares the identical stat-buff/cap function rest
+// uses). The ONE new ingredient: kTerrFxText's own O-digin/H-digin are BOTH
+// 0 (this file's own kDigInRecoveryTerrFxText citation above), so this test
+// overwrites the Harness's own TERRFX.TXT file with that 8/6-digin variant
+// BEFORE enter() (enter() reads the file fresh each call) to get an N>0
+// signal on dig-in specifically, matching devIssueRest's own reliance on
+// kTerrFxText's nonzero O-Rest/H-Rest.
+TEST_CASE("Stage 9 Task 11 [RE]: devIssueDigIn threads the real Prefs::difficulty end to end into "
+          "the dig-in stat buff's actual roll -- Advanced's formula arm computes a mathematically-"
+          "impossible P, leaving stat7/stat8 EXACTLY unchanged, while Beginner's P=65 raises them "
+          "with the SAME real StdRng and cap-never-binds leader") {
+    Harness h;
+    writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT", kDigInRecoveryTerrFxText);
+    BattleScreen sBeginner(makeTestModel(), /*rngSeed=*/1);  // seed choice: this test's own citation above
+    sBeginner.enter(h.ctx);  // ctx.prefs unset -> Beginner; reads the overwritten TERRFX.TXT fresh
+    sBeginner.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
+    sBeginner.setSupplyPoolForTest(0, 10000);
+    {
+        BattleState& st = sBeginner.modelForTest().state;
+        LeaderState commander;
+        commander.u7 = 99;
+        st.leaders.push_back(commander);
+        st.units[0].leaderIdx = int(st.leaders.size()) - 1;
+    }
+    const int stat7Before = sBeginner.model().state.units[0].stat7;
+    const int stat8Before = sBeginner.model().state.units[0].stat8;
+    REQUIRE(sBeginner.devIssueDigIn().ok);
+    CHECK(sBeginner.model().state.units[0].stat7 > stat7Before);
+    CHECK(sBeginner.model().state.units[0].stat8 > stat8Before);
+
+    Prefs prefs;
+    prefs.difficulty = Difficulty::Advanced;
+    h.ctx.prefs = &prefs;
+    BattleScreen sAdvanced(makeTestModel(), /*rngSeed=*/1);
+    sAdvanced.enter(h.ctx);
+    sAdvanced.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    sAdvanced.setSupplyPoolForTest(0, 10000);
+    {
+        BattleState& st = sAdvanced.modelForTest().state;
+        LeaderState commander;
+        commander.u7 = 99;
+        st.leaders.push_back(commander);
+        st.units[0].leaderIdx = int(st.leaders.size()) - 1;
+        st.units[0].stat10 = -1000;
+        st.units[0].stat11 = -1000;
+    }
+    const int stat7Before2 = sAdvanced.model().state.units[0].stat7;
+    const int stat8Before2 = sAdvanced.model().state.units[0].stat8;
+    REQUIRE(sAdvanced.devIssueDigIn().ok);
+    CHECK(sAdvanced.model().state.units[0].stat7 == stat7Before2);
+    CHECK(sAdvanced.model().state.units[0].stat8 == stat8Before2);
+}
+
+// Spec-review fix round (MEDIUM): the reviewer's second uncaught mutation --
+// reverting finalizeAttack's own resolveAttack call back to its pre-T11
+// (defaulted difficulty=0/timeOfDayBonus=0) form -- also left the full
+// suite green. This drives finalizeAttack (via devIssueAttack, the SAME
+// entry point a real attack click AND every AI attack reach, this file's
+// own devIssueAttack citation) end to end to an observable stat outcome on
+// the DEFENDER: resolveAttack's own per-defender decrement package
+// (combat.cpp's own applyDecrement citation) fires an UNCONDITIONAL
+// TerrainDamageClass::kDefend terrain decrement AND a hot-lead decrement on
+// every real defender, both keyed off THAT unit's own stat10/stat11/
+// leaderU7For -- the SAME statDamageSuccessProbability difficulty arm
+// devIssueRest's own test exercises. No leader/cap trick needed here
+// (applyRestDigInCap is a rest/dig-in-only post-step, never called from the
+// attack path) -- the defender's own stat10/stat11 alone, set extreme
+// negative, drive P deeply negative with NO leader at all (leaderU7For's
+// own no-leader-fallback reads 0, which only helps here since it doesn't
+// need to be canceled out). makeAdjacentAttackModel() (this file's own
+// Stage 7 Task 9 fixture) puts a live, single (unstacked) defender exactly
+// one hex away, so a single devIssueAttack click resolves immediately, no
+// stack-choice modal.
+TEST_CASE("Stage 9 Task 11 [RE]: devIssueAttack (via finalizeAttack/resolveAttack) threads the "
+          "real Prefs::difficulty end to end into the defender's per-attack org/health decrement "
+          "-- Advanced's formula arm computes a mathematically-impossible P, leaving the "
+          "defender's stat7/stat8 EXACTLY unchanged, while Beginner's P=65 lowers them with the "
+          "SAME real StdRng and attack fixture") {
+    Harness h;
+    // Seed choice: verified (this fix round) to roll at least one Beginner-
+    // leg success on the defender's kDefend terrain component (O-Defend=8/
+    // H-Defend=14 -> N=4/N=7, kTerrFxText's own citation) across this
+    // fixture's single attack.
+    BattleScreen sBeginner(makeAdjacentAttackModel(), /*rngSeed=*/1);
+    sBeginner.enter(h.ctx);  // ctx.prefs unset -> Beginner
+    sBeginner.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
+    REQUIRE(*sBeginner.model().selectedUnit == 0);
+    const int stat7Before = sBeginner.model().state.units[1].stat7;  // the DEFENDER (Union, unit 1)
+    const int stat8Before = sBeginner.model().state.units[1].stat8;
+    const AttackResult rBeginner = sBeginner.devIssueAttack(h.ctx, /*toCol=*/5, /*toRow=*/6);  // hex 506
+    REQUIRE(rBeginner.ok);
+    CHECK(sBeginner.model().state.units[1].stat7 < stat7Before);
+    CHECK(sBeginner.model().state.units[1].stat8 < stat8Before);
+
+    Prefs prefs;
+    prefs.difficulty = Difficulty::Advanced;
+    h.ctx.prefs = &prefs;
+    BattleScreen sAdvanced(makeAdjacentAttackModel(), /*rngSeed=*/1);
+    sAdvanced.enter(h.ctx);
+    sAdvanced.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*sAdvanced.model().selectedUnit == 0);
+    // The DEFENDER's own stat10/stat11 (not the attacker's) -- kDefend/hot-
+    // lead both key off the unit ROLE they're decrementing, resolveAttack's
+    // own applyDecrement(defenderIdx, ...) citation.
+    sAdvanced.modelForTest().state.units[1].stat10 = -1000;
+    sAdvanced.modelForTest().state.units[1].stat11 = -1000;
+    const int stat7Before2 = sAdvanced.model().state.units[1].stat7;
+    const int stat8Before2 = sAdvanced.model().state.units[1].stat8;
+    const AttackResult rAdvanced = sAdvanced.devIssueAttack(h.ctx, /*toCol=*/5, /*toRow=*/6);
+    REQUIRE(rAdvanced.ok);
+    CHECK(sAdvanced.model().state.units[1].stat7 == stat7Before2);
+    CHECK(sAdvanced.model().state.units[1].stat8 == stat8Before2);
 }
 
 TEST_CASE("Task 8.5: the 'R' hotkey opens the rest-and-resupply ladder modal") {
