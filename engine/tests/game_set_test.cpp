@@ -110,6 +110,11 @@ TEST_CASE("loadScenarioSet cross-validates MHX against MPF dimensions") {
         REQUIRE(set.map.info.ysize > 0);
         REQUIRE(set.map.hexes.size() ==
                 size_t(set.map.info.xsize) * set.map.info.ysize);
+        // Stage 9 T4: the .NSC path this set was loaded from, stashed for
+        // save/load's own scenario identity (game_set.h's manifestPath
+        // citation) -- must be the EXACT path passed in, not merely
+        // non-empty.
+        CHECK(set.manifestPath == list.entries[i].manifestPath);
     }
 }
 

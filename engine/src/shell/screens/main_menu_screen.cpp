@@ -95,6 +95,19 @@ void MainMenuScreen::buildButtons() {
         else
             onClick = [this, route, vsAi] {
                 if (vsAi) ctx_->vsAiEntry = *vsAi;
+                // Stage 9 Task 4: LOAD SAVED GAME must always land in Load
+                // mode, regardless of whatever pendingLoadSaveMode a
+                // PREVIOUS battle's Save As left behind -- AppContext is one
+                // long-lived object for the whole session (unlike
+                // vsAiEntry's own "harmless if stale" reasoning just above,
+                // pendingLoadSaveMode is read by the SAME screen from TWO
+                // different routes -- this one and BattleScreen's overlay
+                // opens -- so this route must reset it explicitly rather
+                // than relying on it having been freshly set already).
+                if (route == GamePhase::LoadSaveShell) {
+                    ctx_->pendingLoadSaveMode = LoadSaveShellMode::kLoad;
+                    ctx_->pendingSaveName.clear();
+                }
                 ctx_->screens->requestPhase(route);
             };
         Button* b = buttons_.add(std::make_unique<Button>(

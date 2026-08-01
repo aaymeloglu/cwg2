@@ -139,6 +139,22 @@ struct ScenarioSet {
     Roster roster;
     Placement placement;
     MapLabels labels;  // .MLB (manifest.maplabel)
+    // Stage 9 T4: the .NSC path this set was loaded from (loadScenarioSet's
+    // own `manifestPath` argument, stashed here) -- ScenarioManifest itself
+    // only names its SIBLING files (scenario=.scf, maphex=.mhx, ...), never
+    // its own path, and nothing downstream of loadScenarioSet (BattleModel,
+    // BattleScreen) carried it either until this field closed that gap.
+    // Needed for save/load's own scenario identity: `shell/save_file.h`'s
+    // `SaveGame::scenarioStem` is this path's stem (e.g. "BULL1"), not the
+    // full path -- a save must stay portable across data-dir relocations, so
+    // the load path (Stage 9 Task 5) re-resolves stem -> manifest path via
+    // `ctx.paths` the same way `listScenarios` enumerates .NSC files, rather
+    // than trusting a stored absolute path. Empty for a `ScenarioSet` a test
+    // fixture builds by hand rather than through `loadScenarioSet` (the same
+    // "never learned it" degrade `BattleScreen::buildSaveGame`'s own
+    // citation documents) -- callers must treat empty as "no scenario
+    // identity", not a scenario literally named "".
+    std::filesystem::path manifestPath;
 };
 
 // Enumerate scenarioDir() for .NSC manifests, loading each one's sibling .SCF.

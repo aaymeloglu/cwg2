@@ -98,6 +98,30 @@ TEST_CASE("each enabled button routes to its phase") {
     }
 }
 
+// Stage 9 T4: LOAD SAVED GAME must always land in Load mode, even if a
+// PREVIOUS battle's Save As left ctx.pendingLoadSaveMode/pendingSaveName
+// dirty (AppContext is one long-lived object for the whole session --
+// main_menu_screen.cpp's own citation on why this route resets rather than
+// relying on it having been freshly set already, unlike vsAiEntry's
+// "harmless if stale" reasoning right below).
+TEST_CASE("Stage 9 T4: LOAD SAVED GAME resets pendingLoadSaveMode to Load, "
+         "clearing a stale Save mode/name from an earlier battle") {
+    AppContext ctx{};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    // Simulate the dirty leftover a battle's Save As would leave behind.
+    ctx.pendingLoadSaveMode = LoadSaveShellMode::kSave;
+    ctx.pendingSaveName = "STALE";
+
+    MainMenuScreen screen;
+    screen.enter(ctx);
+    clickButton(screen, ctx, kBtnLoadSavedGame);
+
+    CHECK(rec.lastRequested == GamePhase::LoadSaveShell);
+    CHECK(ctx.pendingLoadSaveMode == LoadSaveShellMode::kLoad);
+    CHECK(ctx.pendingSaveName.empty());
+}
+
 TEST_CASE("Stage 7 Task 15: BATTLES stamps vsAiEntry=true, MULTI PLAYER stamps "
          "false -- the only visible difference between the two otherwise-"
          "identical routes") {

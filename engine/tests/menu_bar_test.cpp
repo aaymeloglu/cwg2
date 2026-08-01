@@ -63,6 +63,24 @@ TEST_CASE("menu 102 tree is the pinned six-column bar, verbatim") {
     CHECK(exit.accel == "Ctrl-X");
     CHECK(exit.command == menu_cmd::kExit);
 
+    // File > Save Game / Save As / Load Saved Game (Stage 9 T4) -- pinned
+    // label<->command PAIRS, not just "the command exists somewhere": a
+    // transposed hex literal (kSaveGame's id accidentally landing on the
+    // Load row, say) would pass a self-referential lookup that just greps
+    // for menu_cmd::kSaveGame wherever it happens to sit, but fails HERE.
+    const MenuEntry& saveGame = m[0].entries[2];
+    CHECK(saveGame.label == "Save Game");
+    CHECK(saveGame.accel == "Ctrl-S");
+    CHECK(saveGame.command == menu_cmd::kSaveGame);
+    const MenuEntry& saveAs = m[0].entries[3];
+    CHECK(saveAs.label == "Save As");
+    CHECK(saveAs.accel == "Ctrl-A");
+    CHECK(saveAs.command == menu_cmd::kSaveAs);
+    const MenuEntry& loadGame = m[0].entries[4];
+    CHECK(loadGame.label == "Load Saved Game");
+    CHECK(loadGame.accel == "Ctrl-L");
+    CHECK(loadGame.command == menu_cmd::kLoadGame);
+
     // Game Controls > End Turn; Display's checkable "Show Victory Point
     // Locations"; Officer's Reports > Casualty/Objectives.
     CHECK(m[1].entries[0].label == "End Turn");

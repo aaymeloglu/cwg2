@@ -20,6 +20,7 @@
 #include "shell/screens/ai_turn_driver.h"
 #include "shell/screens/briefing_screen.h"
 #include "shell/screens/command_tent_screen.h"
+#include "shell/screens/load_save_screen.h"
 
 namespace cwg2 {
 
@@ -446,6 +447,53 @@ void BattleScreen::openObjectivesReport(AppContext& ctx, OverlayTransition retur
     overlay_ = std::move(brief);
 }
 
+std::optional<std::string> BattleScreen::requireScenarioStem(AppContext& ctx) const {
+    std::string stem = model_.set.manifestPath.stem().string();
+    if (stem.empty()) {
+        // game_set.h's own citation: empty means a hand-built fixture never
+        // routed through loadScenarioSet, not a scenario literally named "".
+        if (ctx.screens)
+            ctx.screens->showNotice(ctx, "This battle has no scenario identity to save (dev fixture?).");
+        return std::nullopt;
+    }
+    return stem;
+}
+
+void BattleScreen::openSaveAs(AppContext& ctx) {
+    const std::optional<std::string> stem = requireScenarioStem(ctx);
+    if (!stem) return;
+
+    SaveGame sg = buildSaveGame();
+    sg.scenarioStem = *stem;
+    // displayName is left at buildSaveGame()'s own default -- the shell
+    // screen fills it from whatever the player types/picks (doSave()'s own
+    // citation).
+
+    ctx.pendingLoadSaveMode = LoadSaveShellMode::kSave;
+    ctx.pendingSaveName = currentSaveName_;  // "" pre-fills nothing (a new save)
+
+    auto shell = std::make_unique<LoadSaveShellScreen>();
+    shell->setPendingSaveGame(std::move(sg));
+    LoadSaveShellScreen* raw = shell.get();
+    shell->setOnDismiss([this, raw](AppContext&) {
+        // raw stays valid until pendingOverlay_ actually applies (handleEvent's
+        // own "overlay is never freed mid-method" ordering, above) -- read its
+        // result BEFORE requesting the close.
+        if (!raw->lastSavedName().empty()) currentSaveName_ = raw->lastSavedName();
+        pendingOverlay_ = OverlayTransition::kClose;
+    });
+    shell->enter(ctx);
+    overlay_ = std::move(shell);
+}
+
+void BattleScreen::openLoadShell(AppContext& ctx) {
+    ctx.pendingLoadSaveMode = LoadSaveShellMode::kLoad;
+    auto shell = std::make_unique<LoadSaveShellScreen>();
+    shell->setOnDismiss([this](AppContext&) { pendingOverlay_ = OverlayTransition::kClose; });
+    shell->enter(ctx);
+    overlay_ = std::move(shell);
+}
+
 void BattleScreen::toggleMenuBar() {
     const bool show = !menuBar_.barVisible();
     menuBar_.setVisible(show);
@@ -513,6 +561,48 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
             break;
         case menu_cmd::kObjectivesReport:
             openObjectivesReport(ctx, OverlayTransition::kClose);
+            break;
+        case menu_cmd::kSaveGame:
+            // spec M1: quick-save to the battle's current name; falls into
+            // Save As (openSaveAs) when the battle has never been named yet.
+            // Coordinator ruling: showNotice(), not rejectHint() -- the
+            // latter's plumbing (hud_ map-hint text) is themed for map-click
+            // ORDER rejection, not a File-menu action.
+            if (anyModalOpen()) {
+                if (ctx.screens) ctx.screens->showNotice(ctx, "Sir, we cannot save a game right now.");
+                break;
+            }
+            if (currentSaveName_.empty()) {
+                openSaveAs(ctx);
+                break;
+            }
+            if (const std::optional<std::string> stem = requireScenarioStem(ctx)) {
+                SaveGame sg = buildSaveGame();
+                sg.scenarioStem = *stem;
+                sg.displayName = currentSaveName_;
+                if (!writeSaveFile(ctx.userSaveDir / (currentSaveName_ + ".sav"), sg))
+                    if (ctx.screens) ctx.screens->showNotice(ctx, "Could not save the game.");
+            }
+            break;
+        case menu_cmd::kSaveAs:
+            if (anyModalOpen()) {
+                if (ctx.screens) ctx.screens->showNotice(ctx, "Sir, we cannot save a game right now.");
+                break;
+            }
+            openSaveAs(ctx);
+            break;
+        case menu_cmd::kLoadGame:
+            if (anyModalOpen()) {
+                if (ctx.screens) ctx.screens->showNotice(ctx, "Sir, we cannot load a game right now.");
+                break;
+            }
+            // menu.md: gates on the SAME abandon-game confirm as New/Exit
+            // (string id 214) -- the Yes branch (handleEvent's confirmModal_
+            // block, above) opens the Load-mode overlay.
+            confirmModalCommand_ = command;
+            confirmModal_ =
+                std::make_unique<ConfirmModal>("Do you wish to abort the game in progress?");
+            confirmModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
             break;
         default:
             // Not wired: nothing to do (MenuBar shouldn't have dispatched it).
@@ -1161,7 +1251,9 @@ void BattleScreen::enter(AppContext& ctx) {
     if (ctx.menuFont) menuBar_.layout(*ctx.menuFont);
     for (int cmd : {menu_cmd::kNew, menu_cmd::kExit, menu_cmd::kEndTurn,
                     menu_cmd::kShowVpLocations, menu_cmd::kCommandTent,
-                    menu_cmd::kCasualtyReport, menu_cmd::kObjectivesReport})
+                    menu_cmd::kCasualtyReport, menu_cmd::kObjectivesReport,
+                    // Stage 9 Task 4: Save Game / Save As / Load Saved Game.
+                    menu_cmd::kSaveGame, menu_cmd::kSaveAs, menu_cmd::kLoadGame})
         menuBar_.setEnabled(cmd, true);
     menuBar_.setChecked(menu_cmd::kShowVpLocations, showVpLocations_);
 
@@ -1415,8 +1507,18 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             const int cmd = confirmModalCommand_;
             confirmModal_.reset();
             if (yes) {
-                if (cmd == menu_cmd::kExit) ctx.quitRequested = true;
-                else if (ctx.screens) ctx.screens->requestPhase(GamePhase::MainMenu);
+                if (cmd == menu_cmd::kExit) {
+                    ctx.quitRequested = true;
+                } else if (cmd == menu_cmd::kNew) {
+                    if (ctx.screens) ctx.screens->requestPhase(GamePhase::MainMenu);
+                } else if (cmd == menu_cmd::kLoadGame) {
+                    // Stage 9 Task 4: the SAME abandon-game confirm (menu.md's
+                    // "Load Saved Game... with an abandon-battle confirm"),
+                    // but Yes routes into the Load-mode overlay instead of
+                    // MainMenu/quit -- openLoadShell's own citation on why
+                    // this is an overlay(_) and not a phase transition.
+                    openLoadShell(ctx);
+                }
             }
         }
         return;

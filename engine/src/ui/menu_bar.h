@@ -37,6 +37,9 @@ class FontAtlas;
 // (greyed) -- named here only for the wired dispatch switch in BattleScreen.
 namespace menu_cmd {
 constexpr int kNew = 0x9c47;                  // File > New (40007)
+constexpr int kSaveGame = 0x9c45;             // File > Save Game (40005) -- Stage 9 T4
+constexpr int kSaveAs = 0x9ccf;               // File > Save As (40143) -- Stage 9 T4
+constexpr int kLoadGame = 0x9c46;             // File > Load Saved Game (40006) -- Stage 9 T4
 constexpr int kExit = 0x9c41;                 // File > Exit (40001)
 constexpr int kEndTurn = 0x9c96;              // Game Controls > End Turn (40086)
 constexpr int kShowVpLocations = 0x9cda;      // Display > Show Victory Point Locations (40154)

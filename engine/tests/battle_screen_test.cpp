@@ -28,6 +28,7 @@
 #include "shell/prefs.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/command_tent_screen.h"
+#include "shell/screens/load_save_screen.h"
 #include "shell_test_util.h"
 #include "ui/cursor.h"
 #include "ui/font_atlas.h"
@@ -3946,4 +3947,252 @@ TEST_CASE("Stage 8 W1-C [INV]: a morale-break outcome writes a BRK line per side
     CHECK(brk[0].find("unit=1(") != std::string::npos);
     CHECK(brk[0].find("outcome=retreat") != std::string::npos);
     CHECK(brk[0].find("toHex=606") != std::string::npos);
+}
+
+// --- Stage 9 Task 4: battle-menu save/save-as/load wiring -------------------
+
+namespace {
+// makeTestModel()'s own makeSet() fixture, but with ScenarioSet::manifestPath
+// set -- the save lanes' own requireScenarioStem() gate (battle_screen.cpp)
+// refuses a fixture with no scenario identity, which is exactly what plain
+// makeTestModel() has (game_set.h's own citation: a hand-built ScenarioSet
+// never routed through loadScenarioSet is empty by construction). Tests that
+// specifically exercise THAT refusal use makeTestModel() directly instead.
+BattleModel makeSaveableTestModel(int side = 0) {
+    ScenarioSet set = makeSet();
+    set.manifestPath = "SCENARIO/TESTBTL.NSC";
+    return buildFixtureModel(std::move(set), side);
+}
+
+// Opens the File menu and clicks the entry whose command is `cmd` -- the
+// generic sibling of openAbortConfirm() above (that one also asserts a
+// confirm modal opened; kSaveGame/kSaveAs don't always open one, so this
+// stops right after the click and leaves assertions to the caller).
+// `showBar`: false when the caller already showed the bar itself (the
+// modal-open gate tests below need the bar SHOWN BEFORE the blocking modal
+// opens -- the "Toggle the Menu Bar" HUD button click is itself an ordinary
+// event that a later-opened resupplyModal_ would swallow the same as any
+// other, so toggling it on AFTER can never reach the bar at all).
+void clickFileMenuEntry(BattleScreen& s, AppContext& ctx, int cmd, bool showBar = true) {
+    if (showBar) s.handleEvent(ctx, clickMenuButton());  // show the bar
+    s.handleEvent(ctx, clickHeaderOf(s.menuBar(), 0));   // File (column 0)
+    const int entry = entryIndexOf(s.menuBar(), 0, cmd);
+    REQUIRE(entry >= 0);
+    s.handleEvent(ctx, clickEntryOf(s.menuBar(), 0, entry));
+}
+}  // namespace
+
+TEST_CASE("Task 4: Save Game with no scenario identity refuses with a notice, never writes") {
+    Harness h;
+    installMenuFont(h.ctx);
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.userSaveDir = h.dir / "SAVEGAME";
+    BattleScreen s(makeTestModel());  // manifestPath empty -- the dev-fixture case
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening modal
+
+    clickFileMenuEntry(s, h.ctx, menu_cmd::kSaveGame);
+    CHECK(rec.noticeShown);
+    CHECK_FALSE(s.overlayOpen());       // never even opens Save As
+    CHECK(s.currentSaveNameForTest().empty());
+    REQUIRE_FALSE(fs::exists(h.ctx.userSaveDir));  // nothing written, dir never created
+}
+
+TEST_CASE("Task 4: quick-save with no name yet opens Save As instead of writing directly") {
+    Harness h;
+    installMenuFont(h.ctx);
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.userSaveDir = h.dir / "SAVEGAME";
+    BattleScreen s(makeSaveableTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+
+    REQUIRE(s.currentSaveNameForTest().empty());  // never named yet
+    clickFileMenuEntry(s, h.ctx, menu_cmd::kSaveGame);
+
+    CHECK(s.overlayOpen());  // fell into Save As, not a direct write
+    CHECK(h.ctx.pendingLoadSaveMode == LoadSaveShellMode::kSave);
+    CHECK(h.ctx.pendingSaveName.empty());
+}
+
+TEST_CASE("Task 4: Save As writes a real file, closes the overlay, and remembers the name") {
+    Harness h;
+    installMenuFont(h.ctx);
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.userSaveDir = h.dir / "SAVEGAME";
+    BattleScreen s(makeSaveableTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+
+    clickFileMenuEntry(s, h.ctx, menu_cmd::kSaveAs);
+    REQUIRE(s.overlayOpen());
+    CHECK(h.ctx.pendingLoadSaveMode == LoadSaveShellMode::kSave);
+
+    // Type a name then click the (now-labeled) Save button -- events forward
+    // straight into the overlay (battle_screen.cpp's own "overlay_ swallows
+    // every event" citation), using the shell screen's OWN public geometry,
+    // exactly like load_save_screen_test.cpp drives it standalone.
+    for (char c : std::string("TESTSAV")) s.handleEvent(h.ctx, UiEvent::text(c));
+    const Rect btn = LoadSaveShellScreen::buttonRect(kLoadButton);  // doubles as Save in this mode
+    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+
+    CHECK_FALSE(s.overlayOpen());  // closed itself on a successful save
+    CHECK(s.currentSaveNameForTest() == "TESTSAV");
+    REQUIRE(fs::exists(h.ctx.userSaveDir / "TESTSAV.sav"));
+
+    std::string err;
+    const std::optional<SaveGame> loaded = loadSaveFile(h.ctx.userSaveDir / "TESTSAV.sav", &err);
+    REQUIRE(loaded.has_value());
+    CHECK(loaded->scenarioStem == "TESTBTL");
+    CHECK(loaded->displayName == "TESTSAV");
+}
+
+TEST_CASE("Task 4: a named quick-save writes straight to the current name, no overlay") {
+    Harness h;
+    installMenuFont(h.ctx);
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.userSaveDir = h.dir / "SAVEGAME";
+    BattleScreen s(makeSaveableTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+
+    // Name it via Save As first (the flow the previous test already proves).
+    clickFileMenuEntry(s, h.ctx, menu_cmd::kSaveAs);
+    for (char c : std::string("MYBTL")) s.handleEvent(h.ctx, UiEvent::text(c));
+    const Rect saveBtn = LoadSaveShellScreen::buttonRect(kLoadButton);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(saveBtn.x + saveBtn.w / 2, saveBtn.y + saveBtn.h / 2));
+    REQUIRE(s.currentSaveNameForTest() == "MYBTL");
+
+    std::string err;
+    const std::optional<SaveGame> firstWrite = loadSaveFile(h.ctx.userSaveDir / "MYBTL.sav", &err);
+    REQUIRE(firstWrite.has_value());
+    CHECK(firstWrite->state.currentSide == 0);  // side 0 opens turn 1 (makeSaveableTestModel's default)
+
+    // Advance the half (currentSide flips 0->1 -- turn ITSELF doesn't advance
+    // until BOTH sides have gone, but currentSide is enough to prove the
+    // SECOND write below is a genuinely fresh snapshot, not a no-op reread of
+    // the first file) so the two writes are provably distinguishable, then
+    // quick-save. The bar is ALREADY visible from the clickFileMenuEntry()
+    // call above and nothing hid it -- showBar=false here for the same
+    // reason the modal-open gate tests need it (clickFileMenuEntry's own
+    // citation): a second unconditional toggle would turn the bar back OFF,
+    // silently making the click below a no-op that this test's own weaker
+    // first draft (T4 quality pass) failed to catch.
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    REQUIRE(s.resupplyModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm bulk resupply -> endHalf
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the handover modal
+    REQUIRE(s.model().state.currentSide == 1);
+
+    clickFileMenuEntry(s, h.ctx, menu_cmd::kSaveGame, /*showBar=*/false);
+    CHECK_FALSE(s.overlayOpen());  // direct write -- no shell screen involved
+    CHECK(s.currentSaveNameForTest() == "MYBTL");
+    REQUIRE(fs::exists(h.ctx.userSaveDir / "MYBTL.sav"));
+
+    const std::optional<SaveGame> secondWrite = loadSaveFile(h.ctx.userSaveDir / "MYBTL.sav", &err);
+    REQUIRE(secondWrite.has_value());
+    CHECK(secondWrite->state.currentSide == 1);  // the SECOND write's own state -- a real re-save happened
+}
+
+TEST_CASE("Task 4 [INV]: Save/Save As are refused with a notice while a modal is open") {
+    Harness h;
+    installMenuFont(h.ctx);
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.userSaveDir = h.dir / "SAVEGAME";
+    BattleScreen s(makeSaveableTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+
+    // Show the bar BEFORE opening the resupply modal -- the "Toggle the Menu
+    // Bar" HUD button click is itself an ordinary event a subsequently-open
+    // resupplyModal_ would swallow just like any other (clickFileMenuEntry's
+    // own citation on showBar).
+    s.handleEvent(h.ctx, clickMenuButton());
+
+    // The bulk-resupply modal (Task 8.5's own end-turn-opens-it-first
+    // behavior) is the ONE modal that does NOT structurally block a menu-bar
+    // click from reaching dispatchMenuCommand (checked AFTER menuBar_ in
+    // handleEvent, unlike turnModal_/confirmModal_/stackChoiceModal_/
+    // overlay_, which all swallow-and-return earlier) -- the case
+    // anyModalOpen()'s own citation calls out as load-bearing, not merely
+    // defensive.
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    REQUIRE(s.resupplyModalOpen());
+
+    clickFileMenuEntry(s, h.ctx, menu_cmd::kSaveAs, /*showBar=*/false);
+    CHECK(rec.noticeShown);
+    CHECK_FALSE(s.overlayOpen());
+    CHECK(s.resupplyModalOpen());  // untouched -- the click never disturbed it
+    REQUIRE_FALSE(fs::exists(h.ctx.userSaveDir));
+}
+
+TEST_CASE("Task 4: Load Saved Game routes through the abort confirm; Yes opens Load mode, No cancels") {
+    Harness h;
+    installMenuFont(h.ctx);
+    RecordingScreenManager rec;
+    rec.cannedPrevious = GamePhase::ScenarioSelect;  // never consulted -- overlay path, not a phase change
+    h.ctx.screens = &rec;
+    h.ctx.userSaveDir = h.dir / "SAVEGAME";
+    BattleScreen s(makeSaveableTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+
+    clickFileMenuEntry(s, h.ctx, menu_cmd::kLoadGame);
+    REQUIRE(s.confirmModalOpen());
+    CHECK(s.confirmModal()->message() == "Do you wish to abort the game in progress?");
+    CHECK_FALSE(s.overlayOpen());
+    CHECK_FALSE(rec.lastRequested.has_value());  // never a real phase transition
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No -- battle unaffected
+    CHECK_FALSE(s.confirmModalOpen());
+    CHECK_FALSE(s.overlayOpen());
+    CHECK_FALSE(rec.lastRequested.has_value());
+
+    // The bar is already visible from the first clickFileMenuEntry() above and
+    // nothing hid it in between -- a second unconditional toggle would turn it
+    // back OFF (clickFileMenuEntry's own showBar citation).
+    clickFileMenuEntry(s, h.ctx, menu_cmd::kLoadGame, /*showBar=*/false);
+    REQUIRE(s.confirmModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
+    CHECK_FALSE(s.confirmModalOpen());
+    CHECK(s.overlayOpen());
+    CHECK(h.ctx.pendingLoadSaveMode == LoadSaveShellMode::kLoad);
+    CHECK_FALSE(rec.lastRequested.has_value());  // STILL no real phase change (T5's own seam)
+
+    // Backing out of the Load overlay is harmless -- the battle is still
+    // alive underneath (openLoadShell's own citation on why this differs
+    // from kNew/kExit's irreversible abandon).
+    const Rect back = LoadSaveShellScreen::buttonRect(kBackButton);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(back.x + back.w / 2, back.y + back.h / 2));
+    CHECK_FALSE(s.overlayOpen());
+    CHECK(s.model().state.units.size() == 2);  // the battle is still right here
+}
+
+TEST_CASE("Task 4 [INV]: Load Saved Game is refused with a notice while a modal is open") {
+    Harness h;
+    installMenuFont(h.ctx);
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.userSaveDir = h.dir / "SAVEGAME";
+    BattleScreen s(makeSaveableTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+
+    // Show the bar BEFORE opening the resupply modal -- same ordering
+    // requirement as the Save/Save As gate test above (clickFileMenuEntry's
+    // own showBar citation).
+    s.handleEvent(h.ctx, clickMenuButton());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    REQUIRE(s.resupplyModalOpen());
+
+    clickFileMenuEntry(s, h.ctx, menu_cmd::kLoadGame, /*showBar=*/false);
+    CHECK(rec.noticeShown);
+    CHECK_FALSE(s.confirmModalOpen());  // never even reaches the abort confirm
+    CHECK_FALSE(s.overlayOpen());
+    CHECK(s.resupplyModalOpen());
 }

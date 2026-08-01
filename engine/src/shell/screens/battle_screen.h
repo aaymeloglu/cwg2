@@ -501,14 +501,27 @@ public:
     // spot that warning didn't originally name).
     //
     // ASYMMETRY, deliberate: `scenarioStem`/`displayName` are left at
-    // SaveGame's own empty-string defaults -- this screen never learned
-    // either (it only ever sees an already-loaded ScenarioSet, not the
-    // manifest path/stem that produced it, and has no opinion on what the
-    // user names their save file). The Save/Save As UI (Task 4) fills both
-    // in AFTER calling this -- buildSaveGame()'s result ALONE is not yet a
-    // loadable save; a caller that skips that fill-in and writes this
-    // straight to disk gets a save with no scenario reference.
+    // SaveGame's own empty-string defaults. Stage 9 T4 added
+    // `ScenarioSet::manifestPath` (game_set.h), so this screen COULD read
+    // `model_.set.manifestPath.stem()` directly -- but doesn't, since
+    // `displayName` has no candidate here regardless (only the player/UI
+    // knows what name to save under), and filling one of the pair but not
+    // the other would be worse than filling neither (a half-identified
+    // `SaveGame` is exactly as unloadable as a fully-unidentified one, but
+    // looks less obviously incomplete). The Save/Save As call sites
+    // (dispatchMenuCommand's kSaveGame/kSaveAs cases, battle_screen.cpp)
+    // fill BOTH together, from `model_.set.manifestPath.stem().string()`
+    // and the chosen name, AFTER calling this -- buildSaveGame()'s result
+    // ALONE is not yet a loadable save; a caller that skips that fill-in
+    // and writes this straight to disk gets a save with no scenario
+    // reference.
     SaveGame buildSaveGame() const;
+    // Stage 9 Task 4 test seam: the battle's own quick-save target name --
+    // "" until the first successful Save/Save As write (or, Task 5, a
+    // successful Load). menu_cmd::kSaveGame writes straight to this name
+    // when non-empty; empty routes to Save As instead (spec M1's own
+    // "quick-save to current name or falls into Save As when unnamed").
+    const std::string& currentSaveNameForTest() const { return currentSaveName_; }
 
 private:
     // Index into model_.set.roster.units (a ROSTER index, NOT a
@@ -568,6 +581,45 @@ private:
     // dispatch switch stays out of handleEvent's already-long body.
     void toggleMenuBar();
     void dispatchMenuCommand(AppContext& ctx, int command);
+    // Stage 9 Task 4: true while ANY modal/overlay owns input -- the belt-
+    // and-suspenders gate save/save-as/load's own dispatch cases check
+    // before acting. Most of these (turnModal_/confirmModal_/
+    // stackChoiceModal_/overlay_) already structurally block a menu-bar
+    // click from ever reaching dispatchMenuCommand (handleEvent's own
+    // early-return-and-swallow blocks, all checked BEFORE the menuBar_
+    // branch) -- but resupplyModal_ is checked AFTER menuBar_, so a
+    // resupply ladder being open does NOT stop a save/load click from
+    // reaching here; this is the one case where the check is load-bearing,
+    // not merely defensive.
+    bool anyModalOpen() const {
+        return turnModal_ != nullptr || confirmModal_ != nullptr || stackChoiceModal_ != nullptr ||
+               resupplyModal_ != nullptr || overlay_ != nullptr;
+    }
+    // Stage 9 Task 4: model_.set.manifestPath's stem, or nullopt + a shown
+    // notice if empty -- a hand-built test/dev fixture ScenarioSet (never
+    // routed through loadScenarioSet, game_set.h's own citation) has no
+    // scenario identity to save against; refusing here (coordinator ruling)
+    // keeps an unloadable, unidentified save from ever reaching disk.
+    std::optional<std::string> requireScenarioStem(AppContext& ctx) const;
+    // Stage 9 Task 4: Save As AND the unnamed-quick-save fallback both land
+    // here -- builds the live SaveGame snapshot (buildSaveGame() +
+    // scenarioStem), then opens LoadSaveShellScreen in Save mode as this
+    // screen's own overlay_ (NOT a phase transition -- ctx.screens->
+    // requestPhase(GamePhase::LoadSaveShell) would destroy model_/rng_/
+    // undo_ before the shell screen could ever read them; overlay_ is the
+    // established "keep the battle alive underneath" seam, battle_screen.h's
+    // own Task 13 citation on Command Tent/Report). No-op (refuses via
+    // requireScenarioStem's own notice) if the scenario has no identity.
+    void openSaveAs(AppContext& ctx);
+    // Stage 9 Task 4: opens LoadSaveShellScreen in Load mode as this
+    // screen's own overlay_ -- same "can't be a phase transition" reasoning
+    // as openSaveAs, EXCEPT here backing out is always safe (Load mode's
+    // own dismiss just closes the overlay; nothing about entering it
+    // destroys the battle -- only an actual successful Load, wired in Task
+    // 5, ever replaces this screen for real, via a genuine ctx.pendingBattle
+    // + requestPhase(Battle) that legitimately tears everything down).
+    // Called from the abort-confirm's Yes branch for menu_cmd::kLoadGame.
+    void openLoadShell(AppContext& ctx);
     // The second half of endTurn() -- TurnController::endHalf() + the modal
     // sequence -- split out so it can run either immediately (no resupply
     // pool to spend, kept simple) or, per Task 8.5's own brief ("end-turn
@@ -699,6 +751,13 @@ private:
     void playCombatClips(AppContext& ctx, const AttackResult& result);
 
     BattleModel model_;
+    // Stage 9 Task 4: see currentSaveNameForTest()'s own citation above --
+    // set on a successful Save/Save As write (openSaveAs's onDismiss
+    // callback reads LoadSaveShellScreen::lastSavedName()); Task 5's own
+    // load path will set it too, once a battle can actually START from a
+    // loaded save (a freshly-constructed BattleScreen has no other way to
+    // learn "this battle already has a name").
+    std::string currentSaveName_;
 
     // Built in enter(); all borrowed by renderer_, which must not outlive
     // them (map_renderer.h's lifetime contract) — hence plain members here,
