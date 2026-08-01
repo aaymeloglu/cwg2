@@ -2688,13 +2688,13 @@ TEST_CASE("Stage 9 Task 11 [RE]: BattleScreenInput's own difficulty/day-phase se
     Harness h;
     BattleScreen s(makeTestModel());
     s.enter(h.ctx);  // ctx.prefs unset -- BattleScreenInput's own nullptr-safe degrade
-    CHECK(s.devIssueDigInDifficultyForTest() == 0);
+    CHECK(s.devDifficultyForRulesForTest() == 0);
 
     Prefs prefs;
     prefs.difficulty = Difficulty::Advanced;
     h.ctx.prefs = &prefs;
     s.enter(h.ctx);  // re-enter: setPrefs is late-bound, refreshed every enter() (this file's own citation)
-    CHECK(s.devIssueDigInDifficultyForTest() == 2);  // Difficulty::Advanced's int value, not 0
+    CHECK(s.devDifficultyForRulesForTest() == 2);  // Difficulty::Advanced's int value, not 0
 }
 
 TEST_CASE("Stage 9 Task 11 [RE]: BattleScreenInput's own difficulty/day-phase seam "
@@ -2709,9 +2709,9 @@ TEST_CASE("Stage 9 Task 11 [RE]: BattleScreenInput's own difficulty/day-phase se
     // turn 3 -> index (0+2)%3=2 (night), matching the isNight test's own
     // rotation math (turn_test.cpp).
     CHECK(s.model().state.turn == 1);
-    CHECK(s.devIssueDigInDayPhaseBonusForTest() == 0);  // day
+    CHECK(s.devDayPhaseBonusForRulesForTest() == 0);  // day
     s.modelForTest().state.turn = 3;
-    CHECK(s.devIssueDigInDayPhaseBonusForTest() == 4);  // night
+    CHECK(s.devDayPhaseBonusForRulesForTest() == 4);  // night
 }
 
 TEST_CASE("Stage 9 Task 11 [RE]: BattleScreen's own four independent call sites "

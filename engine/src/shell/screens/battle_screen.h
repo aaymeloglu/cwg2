@@ -302,8 +302,8 @@ public:
     // difficultyForRules()/dayPhaseBonusForRules() (issueDigIn/
     // finalizeAttack, battle_screen_input.h's own citation) -- a late-bound
     // seam, not ctx-parameterized like the pair above, so it needs no ctx arg.
-    int devIssueDigInDifficultyForTest() const { return input_.difficultyForRulesForTest(); }
-    int devIssueDigInDayPhaseBonusForTest() const { return input_.dayPhaseBonusForRulesForTest(); }
+    int devDifficultyForRulesForTest() const { return input_.difficultyForRulesForTest(); }
+    int devDayPhaseBonusForRulesForTest() const { return input_.dayPhaseBonusForRulesForTest(); }
     void devOpenRestModal() { openRestModal(); }
     // Selects `hexId`'s first occupant directly (bypassing pixelToHex) --
     // main.cpp's --select dev flag has hex coordinates, not screen pixels,

@@ -305,7 +305,7 @@ public:
     // actually pass to the rules layer (difficultyForRules/
     // dayPhaseBonusForRules, private below), without needing a real RNG roll
     // to observe them indirectly. Exposed via BattleScreen::
-    // devIssueDigInDifficultyForTest/devIssueDigInDayPhaseBonusForTest.
+    // devDifficultyForRulesForTest/devDayPhaseBonusForRulesForTest.
     int difficultyForRulesForTest() const { return difficultyForRules(); }
     int dayPhaseBonusForRulesForTest() const { return dayPhaseBonusForRules(); }
     // The misc/system-bucket UI sounds, resolved by direct row index
