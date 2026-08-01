@@ -5386,7 +5386,9 @@ out-param hazard this stage's house rules call out):
 - `input_ApplyAttackCommand` (`0044d2b0:29-30`) adds `param_1[8]` directly
   to `g_UnitDataTable[DAT_005f3168].unk_0xd4+4`, gated on attack-command
   subtype `param_1[2]==3` (the HTHCF/charge melee subtype,
-  `g_HthcfMode`'s own trigger -- orders.md's own citation). This is the
+  `g_HthcfMode`'s own trigger -- this file's own §"close-assault toggle"
+  pin, ~:3343-3344 set-when-subtype-3 + ~:5244-5254 DAT_004f4924 trace;
+  the toggle itself is GH #25's tracked unported surface). This is the
   CENTRAL live attack dispatcher, unambiguously live -- but
   `input_BuildAttackCommand` (`0044c0f0`) just bulk-copies the caller's
   stack args into the command struct without revealing what populates
