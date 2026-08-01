@@ -13,6 +13,7 @@
 #include <sstream>
 #include <string>
 
+#include "battle/battle_model.h"
 #include "corpus_util.h"
 #include "gamedata/roster.h"
 #include "rules/ai_planner.h"
@@ -38,7 +39,15 @@ namespace {
 // pending reinforcement (arrivalTurn=1) -- enough surface to exercise
 // every BattleState/BattleUnit/LeaderState field family this file's
 // writer/parser touch.
-BattleState makeFixtureState() {
+// Stage 9 Task 5: split out of `makeFixtureState()` so the "movement-formed
+// stack survives the full load path" invariant below can build a
+// `BattleModel(set, state, hexOrders)` -- the REAL restore constructor's own
+// call shape -- against a `ScenarioSet` whose roster matches the fixture's
+// `BattleState`, not just the `BattleState` alone. Pure/deterministic (no
+// randomness, no file I/O): calling this twice yields structurally identical
+// `ScenarioSet`s, so a caller building `set` here and a caller going through
+// `makeFixtureState()`'s own internal call below always agree.
+ScenarioSet makeFixtureScenarioSet() {
     LeaderRecord commander;
     commander.id = 5000;
     commander.u6 = 11;
@@ -83,8 +92,10 @@ BattleState makeFixtureState() {
     ScenarioSet set;
     set.roster = resolveRoster({confed, unionUnit, reinforcement, confed2}, {commander, reserve},
                                 {confedOrg, unionOrg}, idOnlyTable(), idOnlyTable());
-    return buildBattleState(set);
+    return set;
 }
+
+BattleState makeFixtureState() { return buildBattleState(makeFixtureScenarioSet()); }
 
 // Hand-mutates a spread of fields across every section family
 // (`writeSaveText`'s own section list) so the round-trip below actually
@@ -430,6 +441,51 @@ TEST_CASE("writeSaveFile/loadSaveFile round-trip through the filesystem, Prefs::
     REQUIRE(loaded.has_value());
     CHECK(err.empty());
     CHECK(writeSaveText(*loaded) == writeSaveText(sg));
+}
+
+// --- Stage 9 Task 5: anchor invariant B -------------------------------------
+// [INV] a movement-formed (non-ascending) stack survives the FULL load path.
+//
+// `makeFixtureSave()`'s own fixture already forms one via `moveUnit` (a
+// second unit arrives at slot 2's own hex 606 AFTER slot 2 was already
+// there -- lived order [2, 0], REQUIRE'd there). `parseSaveText` itself
+// already re-applies that order onto `SaveGame::state` internally
+// (`save_file.cpp`'s own `[stacks]` parsing citation), so a test that only
+// checked `parsed->state.unitsAt(606)` right after parsing would NOT
+// exercise the trap this test exists to catch: `BattleModel`'s restore
+// constructor calls `state.rebuildUnitIndex()` UNCONDITIONALLY at its own
+// top (battle_model.h's own citation) -- which flattens the stack back to
+// ascending order regardless of what `parseSaveText` had already
+// established -- and only re-applies the real order from its OWN third
+// parameter, `hexOrders`. This test therefore drives the SAME two-step
+// sequence `LoadSaveShellScreen::doLoad()` performs (parseSaveText ->
+// BattleModel(set, state, hexOrders)), exactly as the T5 brief specifies,
+// so it's the tooth that actually catches a caller forgetting to thread
+// `hexOrders` through.
+//
+// MUTATION-VERIFIED (manual, per the Stage 8 scoping amendment -- wiring is
+// silently-wrongable, no exemption): constructing `BattleModel(std::move(
+// set), parsed->state)` here instead (dropping the third argument, letting
+// the constructor's own default `{}` bite) makes the CHECK below fail --
+// `unitsAt(606)` reads back `[0, 2]` (rebuildUnitIndex's own ascending-index
+// order) instead of the lived `[2, 0]`. Reverted after confirming the
+// failure.
+TEST_CASE("save/load: a movement-formed (non-ascending) stack survives the FULL load path -- "
+          "parseSaveText -> BattleModel(set, state, hexOrders), exactly as doLoad() performs it [INV]") {
+    const SaveGame sg = makeFixtureSave();
+    REQUIRE(sg.state.unitsAt(606) == std::vector<int>{2, 0});  // [INV] fixture precondition
+
+    const std::string text = writeSaveText(sg);
+    std::string err;
+    const std::optional<SaveGame> parsed = parseSaveText(text, &err);
+    REQUIRE(parsed.has_value());
+
+    // A fresh, structurally-matching ScenarioSet -- makeFixtureScenarioSet()'s
+    // own citation on why calling it a second time (independent of
+    // makeFixtureSave()'s internal call) is safe.
+    ScenarioSet set = makeFixtureScenarioSet();
+    const BattleModel restored(std::move(set), parsed->state, parsed->hexOrders);
+    CHECK(restored.state.unitsAt(606) == std::vector<int>{2, 0});
 }
 
 TEST_CASE("loadSaveFile on a missing path fails without throwing") {
