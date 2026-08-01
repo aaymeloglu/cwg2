@@ -2103,7 +2103,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // means "terrain only" (matches the attacker's unconditional
     // post-return-fire terrain call below, which has no hot-lead call
     // adjacent to it at that site). NOT used for the attacker's hot-lead
-    // call inside the return-fire loop further below: that call's own
+    // call inside the return-fire round further below: that call's own
     // terrain sibling is this same lambda's terrain-only use after the
     // loop, non-adjacent and in the OPPOSITE order (hot-lead first, inside
     // the loop; terrain after) -- folding those two into one call would
