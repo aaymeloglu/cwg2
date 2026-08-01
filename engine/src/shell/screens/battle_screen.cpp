@@ -88,7 +88,8 @@ std::string sideName(int side) {
 
 }  // namespace
 
-BattleScreen::BattleScreen(BattleModel model, uint32_t rngSeed, uint32_t aiRngSeed)
+BattleScreen::BattleScreen(BattleModel model, uint32_t rngSeed, uint32_t aiRngSeed,
+                          const BattleScreenRestore* restore)
     : model_(std::move(model)),
       // videotable.h's own citation: the clip variant pick is a cosmetic
       // side channel, deliberately NOT sourced from rng_ (which must stay
@@ -103,13 +104,45 @@ BattleScreen::BattleScreen(BattleModel model, uint32_t rngSeed, uint32_t aiRngSe
       // variantRng_ above.
       aiChanceRng_(aiRngSeed),
       input_(model_, undo_, hud_, unitTypes_, tileInfo_, terrFx_, transFx_, weapons_, soundFx_, camera_, moveAnim_,
-             rng_) {}
+             rng_) {
+    // Stage 9 Task 3: the restore path (this constructor's own header
+    // citation) -- ALL-OR-NOTHING across both streams. Parsed into scratch
+    // engines first so a failure on EITHER side leaves rng_/aiChanceRng_
+    // exactly as the fresh-seed init-list above left them, never a mix of
+    // one restored and one fresh.
+    if (restore) {
+        StdRng candidateRng(rngSeed);
+        StdRng candidateAiRng(aiRngSeed);
+        const bool rngOk = candidateRng.deserializeState(restore->rngState);
+        const bool aiRngOk = candidateAiRng.deserializeState(restore->aiRngState);
+        if (rngOk && aiRngOk) {
+            rng_ = candidateRng;
+            aiChanceRng_ = candidateAiRng;
+        }
+        pendingRestorePlans_ = restore->aiPlans;
+    }
+}
 
 // Out-of-line: aiDriver_ is std::unique_ptr<AiTurnDriver> over the
 // forward-declared type (battle_screen.h's own citation) -- this
 // translation unit includes ai_turn_driver.h above, so AiTurnDriver's
 // destructor is visible here for the implicit member teardown to call.
 BattleScreen::~BattleScreen() = default;
+
+// Stage 9 save/load Task 3 (see this method's own header citation for the
+// scenarioStem/displayName asymmetry).
+SaveGame BattleScreen::buildSaveGame() const {
+    SaveGame save;
+    save.state = model_.state;
+    save.playerSide = model_.playerSide;
+    save.night = model_.night;
+    save.selectedUnit = model_.selectedUnit;
+    save.aiControlled = model_.aiControlled;
+    save.rngState = rng_.serializeState();
+    save.aiRngState = aiChanceRng_.serializeState();
+    if (aiDriver_) save.aiPlans = aiDriver_->previousPlans();
+    return save;
+}
 
 std::optional<int> BattleScreen::findFirstPlayerUnit(int side) const {
     const Roster& roster = model_.set.roster;
@@ -1217,6 +1250,14 @@ void BattleScreen::enter(AppContext& ctx) {
             const AiMapContext aiMapCtx{&model_.set.map, &tileInfo_, &terrFx_, &transFx_};
             aiDriver_ = std::make_unique<AiTurnDriver>(*this, model_.set.roster, unitTypes_, weapons_, aiPrefs_,
                                                         aiTotalTurns_, aiChanceRng_, aiMapCtx);
+            // Stage 9 Task 3: apply the constructor's stashed restore
+            // bundle now that aiDriver_ finally exists (BattleScreenRestore
+            // ::aiPlans, battle_screen.h's own pendingRestorePlans_
+            // citation on why this couldn't happen at construction time).
+            if (pendingRestorePlans_) {
+                aiDriver_->restorePreviousPlans(*pendingRestorePlans_);
+                pendingRestorePlans_.reset();
+            }
         }
 
         camera_.emplace(model_.set.map.info.xsize, model_.set.map.info.ysize);

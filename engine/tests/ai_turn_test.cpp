@@ -408,6 +408,52 @@ TEST_CASE("plan-history threading: a side's second half sees its first half's pl
     CHECK(driver.previousPlanForTest(0)->groups[0].phase0 == membersHalf1);
 }
 
+TEST_CASE("Stage 9 save/load seam: previousPlans()/restorePreviousPlans() round-trip "
+          "the whole per-side history, independent of previousPlanForTest's own indexing") {
+    Harness h;
+    BattleScreen s(makeCombatModel());
+    s.enter(h.ctx);
+    Deps deps(h.ctx.paths);
+    AiTurnDriver driver = makeDriver(s, deps);
+
+    // Fresh driver: both sides empty.
+    CHECK_FALSE(driver.previousPlans()[0].has_value());
+    CHECK_FALSE(driver.previousPlans()[1].has_value());
+
+    AiPlan side0Plan;
+    side0Plan.globalStrategy = 1;
+    AiGroup g;
+    g.active = true;
+    g.objectiveHex = 42;
+    g.phase0 = {3, 5, 7};
+    side0Plan.groups.push_back(g);
+
+    AiPlan side1Plan;
+    side1Plan.globalStrategy = 0;
+
+    driver.restorePreviousPlans({std::optional<AiPlan>(side0Plan), std::optional<AiPlan>(side1Plan)});
+
+    const auto& restored = driver.previousPlans();
+    REQUIRE(restored[0].has_value());
+    REQUIRE(restored[1].has_value());
+    CHECK(restored[0]->globalStrategy == 1);
+    REQUIRE(restored[0]->groups.size() == 1);
+    CHECK(restored[0]->groups[0].objectiveHex == 42);
+    CHECK(restored[0]->groups[0].phase0 == std::vector<int>{3, 5, 7});
+    CHECK(restored[1]->globalStrategy == 0);
+    CHECK(restored[1]->groups.empty());
+
+    // previousPlanForTest reads the SAME array (battle_screen.h's own
+    // "delegates to previousPlans()" citation) -- not a separate copy.
+    CHECK(driver.previousPlanForTest(0)->globalStrategy == 1);
+
+    // Restoring an all-nullopt bundle clears both sides again -- proves
+    // this is a plain assignment, not a merge/accumulate.
+    driver.restorePreviousPlans({std::nullopt, std::nullopt});
+    CHECK_FALSE(driver.previousPlans()[0].has_value());
+    CHECK_FALSE(driver.previousPlans()[1].has_value());
+}
+
 TEST_CASE("pause-vs-drain regression tooth: a dispatched attack leaves its result modal OPEN, "
           "and a further tick() is a genuine no-op until the human dismisses it "
           "[REQUIRED -- ai_turn_driver.h's own 'MODALS (FIX ROUND)' policy]") {

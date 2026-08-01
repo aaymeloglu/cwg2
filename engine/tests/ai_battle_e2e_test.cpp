@@ -476,3 +476,97 @@ TEST_CASE("Stage 7 Task 15: corpus -- BULL1 alternates human-noop and AI "
         CHECK(turnsCompleted >= 4);
     }
 }
+
+// --- Stage 9 save/load Task 3: BattleScreen::buildSaveGame()'s aiPlans field ---
+
+TEST_CASE("BattleScreen::buildSaveGame() populates aiPlans from the screen's OWN "
+          "internal aiDriver_ (not a hand-built one), matching per-side plan/no-plan "
+          "state exactly") {
+    Harness h;
+    BattleModel m(makeShortSchedule());
+    m.aiControlled = {true, false};  // side 0 only -- side 1 never plans in this test
+    seedSupply(m.state);
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    REQUIRE(s.hasAiDriverForTest());
+
+    // Before side 0's half has run: buildSaveGame() must not invent a plan.
+    SaveGame beforeSave = s.buildSaveGame();
+    CHECK_FALSE(beforeSave.aiPlans[0].has_value());
+    CHECK_FALSE(beforeSave.aiPlans[1].has_value());
+
+    pumpAiHalf(s, h.ctx);  // side 0's first half -- plans and ends via the terminator
+
+    const SaveGame save = s.buildSaveGame();
+    REQUIRE(save.aiPlans[0].has_value());   // side 0 planned this half
+    CHECK_FALSE(save.aiPlans[1].has_value());  // side 1 is hotseat, never plans
+
+    // The rest of buildSaveGame()'s population, checked against the live
+    // model it was built from (state.h's own "buildSaveGame collects state
+    // copy + rng/aiRng serialized state + plans + playerSide/night/
+    // selectedUnit/aiControlled" brief).
+    CHECK(save.playerSide == s.model().playerSide);
+    CHECK(save.night == s.model().night);
+    CHECK(save.selectedUnit == s.model().selectedUnit);
+    CHECK(save.aiControlled == s.model().aiControlled);
+    CHECK(save.state.turn == s.model().state.turn);
+    CHECK_FALSE(save.rngState.empty());
+    CHECK_FALSE(save.aiRngState.empty());
+    // scenarioStem/displayName are the caller's job (battle_screen.h's own
+    // asymmetry note) -- buildSaveGame() alone leaves them at SaveGame's
+    // struct defaults.
+    CHECK(save.scenarioStem.empty());
+    CHECK(save.displayName.empty());
+}
+
+// Stage 9 save/load Task 3 [INV]: BattleScreen's restore-bundle constructor
+// threads BOTH RNG streams atomically. Tested via the public API only --
+// buildSaveGame()'s own rngState/aiRngState output is the sole observable,
+// compared IMMEDIATELY after construction (before any roll has advanced
+// either stream), so "restored" and "fresh-seeded" states stay perfectly
+// distinguishable without a dedicated stream-peek seam.
+TEST_CASE("BattleScreen's restore-bundle constructor restores both RNG streams "
+          "when both parse, and neither when either fails to parse "
+          "[REQUIRED -- header's own ALL-OR-NOTHING contract]") {
+    Harness h;
+
+    BattleScreen original(BattleModel(makeShortSchedule()), /*rngSeed=*/111, /*aiRngSeed=*/222);
+    const SaveGame originalSave = original.buildSaveGame();
+    REQUIRE_FALSE(originalSave.rngState.empty());
+    REQUIRE_FALSE(originalSave.aiRngState.empty());
+
+    // A screen freshly seeded with the SAME seeds `restoredOk` below uses --
+    // the "what fresh-seeded (not restored) looks like" baseline for the
+    // failure-case assertions.
+    BattleScreen freshAtSameSeeds(BattleModel(makeShortSchedule()), /*rngSeed=*/999, /*aiRngSeed=*/888);
+    const SaveGame freshSave = freshAtSameSeeds.buildSaveGame();
+
+    // Both fields valid -> both streams restored, DIFFERENT seeds notwithstanding.
+    {
+        const BattleScreenRestore bundle{originalSave.rngState, originalSave.aiRngState, {}};
+        BattleScreen restoredOk(BattleModel(makeShortSchedule()), /*rngSeed=*/999, /*aiRngSeed=*/888, &bundle);
+        const SaveGame restoredSave = restoredOk.buildSaveGame();
+        CHECK(restoredSave.rngState == originalSave.rngState);
+        CHECK(restoredSave.aiRngState == originalSave.aiRngState);
+    }
+
+    // aiRngState garbage -> NEITHER stream restored (not just the bad one) --
+    // both fall back to the fresh-seed values, matching freshAtSameSeeds
+    // exactly.
+    {
+        const BattleScreenRestore bundle{originalSave.rngState, "not a valid mt19937 state", {}};
+        BattleScreen restoredBad(BattleModel(makeShortSchedule()), /*rngSeed=*/999, /*aiRngSeed=*/888, &bundle);
+        const SaveGame gotSave = restoredBad.buildSaveGame();
+        CHECK(gotSave.rngState == freshSave.rngState);      // NOT originalSave's -- the valid field was still rejected
+        CHECK(gotSave.aiRngState == freshSave.aiRngState);
+    }
+
+    // rngState garbage -> same all-or-nothing fallback, mirrored.
+    {
+        const BattleScreenRestore bundle{"also not valid", originalSave.aiRngState, {}};
+        BattleScreen restoredBad2(BattleModel(makeShortSchedule()), /*rngSeed=*/999, /*aiRngSeed=*/888, &bundle);
+        const SaveGame gotSave = restoredBad2.buildSaveGame();
+        CHECK(gotSave.rngState == freshSave.rngState);
+        CHECK(gotSave.aiRngState == freshSave.aiRngState);
+    }
+}

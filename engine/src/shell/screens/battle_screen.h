@@ -33,6 +33,7 @@
 #include "shell/notice.h"
 #include "shell/prefs.h"  // MusicMode -- battleMusicList's own arm selector
 #include "shell/resupply_modal.h"
+#include "shell/save_file.h"  // SaveGame, AiPlan -- buildSaveGame()/BattleScreenRestore (Stage 9 Task 3)
 #include "shell/screen.h"
 #include "shell/screens/battle_hud.h"
 #include "shell/screens/report_screen.h"
@@ -65,6 +66,19 @@ class CombatLog;
 // strip + hints, minimap window); Task 12 adds right-click selection, which
 // will drive BattleHud::noteSelection the same way the post-modal auto-select
 // already does.
+// Stage 9 save/load Task 3: the load path's own bundle of state
+// BattleScreen's constructor can't derive from `model` alone -- the two RNG
+// STREAM states (rng.h's own "why state, not seed" citation: continuation
+// equality, spec Decision 5) and the AI's per-side plan history (Decision
+// 6). A single struct, not individual constructor params, so "restore" is
+// one atomic all-or-nothing choice at the call site rather than three
+// separately-optional ones -- see the constructor's own body for what
+// happens if the bundle's RNG text fails to parse.
+struct BattleScreenRestore {
+    std::string rngState, aiRngState;
+    std::array<std::optional<AiPlan>, 2> aiPlans;
+};
+
 class BattleScreen : public Screen {
 public:
     // model must already be fully loaded (ScenarioSet parsed, playerSide and
@@ -89,8 +103,24 @@ public:
     // confirmation. A genuinely random default like rngSeed's own; callers
     // wanting a reproducible AI battle (tests, --screenshot) pass both
     // explicitly.
+    //
+    // Stage 9 Task 3: `restore` (nullptr = the ordinary fresh-battle path,
+    // the only case before this stage) threads the load path's own
+    // BattleScreenRestore bundle in at construction -- rng_/aiChanceRng_
+    // still get constructed from `rngSeed`/`aiRngSeed` above (StdRng has no
+    // default constructor), then this constructor's body attempts to
+    // deserialize BOTH streams from the bundle's text. ALL-OR-NOTHING: if
+    // EITHER stream's text fails to parse, NEITHER is applied -- both stay
+    // on their fresh-seeded values rather than leaving the combat and AI
+    // streams desynced from each other by a partial restore (a bundle only
+    // ever reaches here already validated by loadSaveFile/parseSaveText,
+    // Task 5's own load path, so a failure here means a hand-crafted or
+    // since-corrupted bundle). `restore->aiPlans` is stashed and applied to
+    // aiDriver_ once enter() builds it (aiDriver_ doesn't exist yet at
+    // construction time -- see enter()'s own citation).
     explicit BattleScreen(BattleModel model, uint32_t rngSeed = std::random_device{}(),
-                          uint32_t aiRngSeed = std::random_device{}());
+                          uint32_t aiRngSeed = std::random_device{}(),
+                          const BattleScreenRestore* restore = nullptr);
     // Out-of-line (battle_screen.cpp, where ai_turn_driver.h's full
     // definition is visible) -- required because aiDriver_ is a
     // std::unique_ptr<AiTurnDriver> over the forward-declared type above; an
@@ -452,6 +482,25 @@ public:
     // AiTurnDriver directly (ai_turn_test.cpp's own established pattern).
     bool hasAiDriverForTest() const { return aiDriver_ != nullptr; }
 
+    // ---- Stage 9 save/load Task 3: the save-side bundle ---------------
+    // Snapshots everything a save needs THAT THIS SCREEN OWNS: a copy of
+    // the live state, the human's side/night/selection/AI-seat choices, and
+    // both RNG streams' serialized text (rng.h's own StdRng::
+    // serializeState citation). `aiPlans` comes from aiDriver_'s own
+    // previousPlans() when this battle has one, empty optionals otherwise
+    // (matching SaveGame::aiPlans' own "hasn't planned yet / isn't
+    // AI-controlled" nullopt contract, shell/save_file.h).
+    //
+    // ASYMMETRY, deliberate: `scenarioStem`/`displayName` are left at
+    // SaveGame's own empty-string defaults -- this screen never learned
+    // either (it only ever sees an already-loaded ScenarioSet, not the
+    // manifest path/stem that produced it, and has no opinion on what the
+    // user names their save file). The Save/Save As UI (Task 4) fills both
+    // in AFTER calling this -- buildSaveGame()'s result ALONE is not yet a
+    // loadable save; a caller that skips that fill-in and writes this
+    // straight to disk gets a save with no scenario reference.
+    SaveGame buildSaveGame() const;
+
 private:
     // Index into model_.set.roster.units (a ROSTER index, NOT a
     // model_.state.units index -- this scan needs org-table membership,
@@ -737,6 +786,16 @@ private:
     // tracks both sides internally) -- ONE instance serves the whole
     // battle, whichever side(s) end up AI-controlled.
     std::unique_ptr<AiTurnDriver> aiDriver_;
+    // Stage 9 Task 3: the load path's own AiPlan bundle (BattleScreenRestore
+    // ::aiPlans), stashed at construction until enter() builds aiDriver_ --
+    // aiDriver_ doesn't exist yet at construction time (it needs ctx.paths
+    // for aiprefs.txt, only available once enter() runs). Applied via
+    // AiTurnDriver::restorePreviousPlans() right after aiDriver_'s own
+    // construction (see enter()'s citation there), then cleared. nullopt =
+    // no restore was requested, or the restore bundle carried no plans --
+    // both are the same "nothing to apply" shape a fresh vs-AI battle
+    // already has.
+    std::optional<std::array<std::optional<AiPlan>, 2>> pendingRestorePlans_;
 
     // Stage 8 W1-C: late-bound in enter() from ctx.combatLog (screen.h), the
     // SAME "ctx isn't available at construction time" reason input_'s own

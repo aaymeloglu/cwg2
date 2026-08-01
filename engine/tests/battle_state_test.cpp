@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "battle/battle_model.h"
 #include "gamedata/game_set.h"
 #include "gamedata/roster.h"
 #include "rules/battle_state.h"
@@ -205,4 +206,43 @@ TEST_CASE("rebuildUnitIndex reconstructs unitsAt from units[i].hexId alone, "
     scrambled.moveUnit(0, 909);
     CHECK(scrambled.unitsAt(707) == std::vector<int>{2});
     CHECK(scrambled.unitsAt(909) == std::vector<int>{0});
+}
+
+// Stage 9 save/load Task 3 [INV]: BattleModel's restore constructor
+// (battle/battle_model.h) -- splices an already-final BattleState in
+// (skipping buildBattleState entirely, provably: `turn`/`currentSide` below
+// are values buildBattleState could never produce from this fixture's
+// ScenarioSet on its own) and rebuilds the unit-hex index for it, matching
+// the same from-scratch-buildBattleState comparison the rebuildUnitIndex
+// test above uses. Mutation-verified: drop the state.rebuildUnitIndex()
+// call from BattleModel's restore constructor and this test's unitsAt()
+// checks fail (both would read empty).
+TEST_CASE("BattleModel's restore constructor splices a BattleState in place of "
+          "buildBattleState AND leaves unitsAt() consistent") {
+    ScenarioSet set = makeSet({
+        makeUnitWithStats(1000, 0, /*hexId=*/707, 0, 50, 50),
+        makeUnitWithStats(1001, 0, /*hexId=*/808, 0, 50, 50),
+        makeUnitWithStats(1002, 0, /*hexId=*/707, 0, 50, 50),
+    });
+    BattleState restored = buildBattleState(set);
+    // Values a fresh buildBattleState(set) could never produce (turn always
+    // starts at 1, currentSide seeds from firstPlayer==0 here) -- proves the
+    // constructor below genuinely SPLICES this state rather than quietly
+    // rebuilding a fresh one from `set` and discarding it.
+    restored.turn = 9;
+    restored.currentSide = 1;
+    // Bulk-populate a SEPARATE units vector the way save_file.cpp's
+    // parseSaveText does (plain push_back, no addUnit) -- so unitsByHex_ is
+    // stale/empty going INTO the constructor, same as the real load path.
+    BattleState bulkRestored;
+    bulkRestored.turn = restored.turn;
+    bulkRestored.currentSide = restored.currentSide;
+    bulkRestored.units = restored.units;
+
+    BattleModel m(set, std::move(bulkRestored));
+
+    CHECK(m.state.turn == 9);
+    CHECK(m.state.currentSide == 1);
+    CHECK(m.state.unitsAt(707) == restored.unitsAt(707));
+    CHECK(m.state.unitsAt(808) == restored.unitsAt(808));
 }

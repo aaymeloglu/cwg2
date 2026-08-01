@@ -35,6 +35,27 @@ struct BattleModel {
     // here instead.
     explicit BattleModel(ScenarioSet s) : set(std::move(s)), state(buildBattleState(set)) {}
 
+    // Stage 9 save/load Task 3: the RESTORE path -- splices an
+    // already-final `BattleState` in place of a fresh `buildBattleState`
+    // result, for the load path (`shell/save_file.h`'s `SaveGame::state`,
+    // sourced from a previously-live battle, not a fresh scenario parse).
+    // Does NOT call `buildBattleState` -- `restored` already IS a final
+    // state. The constructor-above's own foot-gun note (default-then-assign
+    // strands `state` built from nothing) does NOT apply here: there is no
+    // half-built intermediate to strand, `restored` is complete by the time
+    // it arrives.
+    //
+    // Rebuilds the unit-hex index unconditionally via `state.
+    // rebuildUnitIndex()` (`rules/battle_state.h`'s own citation on why
+    // that's always safe/idempotent) -- `save_file.cpp`'s `parseSaveText`
+    // fills `restored.units` by plain `push_back`, the same bulk-
+    // construction shape that leaves the private index stale, so this
+    // constructor is the ONE place that invariant gets re-established
+    // rather than requiring every caller to remember to call it themselves.
+    BattleModel(ScenarioSet s, BattleState restored) : set(std::move(s)), state(std::move(restored)) {
+        state.rebuildUnitIndex();
+    }
+
     ScenarioSet set;
     BattleState state;
     int playerSide = 0;                    // chosen army (0=Confederate)
