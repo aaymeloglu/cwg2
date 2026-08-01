@@ -259,7 +259,11 @@ int statFieldRecovery(const BattleUnit& unit, const SpreadTable& unitTypes, cons
 //     SAME absolute stat7/stat8 offsets this file already uses].
 // `men <= 0` never happens for a live unit (a 0-men unit is evicted --
 // combat.cpp's own citation); guarded defensively only, matching this
-// file's own origMen<=0 guard precedent elsewhere.
+// file's own origMen<=0 guard precedent elsewhere. `leaderU7For` can
+// legitimately return 0 here for a unit under a MINTED replacement leader
+// (`combat.cpp`'s own `selectAndReplaceLeader` Tier C citation has the
+// disclosure, GH #27) -- a load-time-leaderless unit is NOT the
+// reachable case (combat.h's own no-leader-fallback citation).
 void applyRestDigInCap(BattleState& state, int unitIdx) {
     BattleUnit& unit = state.units[size_t(unitIdx)];
     if (unit.men <= 0) return;

@@ -759,12 +759,31 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
 // the first was needed to port this.
 //
 // PORTED (real data, not an approximation): this port's `leaderInfluenceValue`
-// now reads the unit's OWN leader's real `u6`/`u8` (`LeaderState`, copied
-// from `LeaderRecord` at `buildBattleState` time) for the `+0x68`/`+0x70`
-// slots respectively -- `LeaderInfluenceSlot` selects which. `+0x6c`/`u7`
-// has no port-side consumer (its sole reader, the rest/dig-in cap
-// `FUN_00466640`, stays unported -- `orders.cpp`'s own TODO), so it isn't
-// exposed here.
+// reads the unit's OWN leader's real `u6`/`u7`/`u8` (`LeaderState`, copied
+// from `LeaderRecord` at `buildBattleState` time) for the `+0x68`/`+0x6c`/
+// `+0x70` slots respectively -- `LeaderInfluenceSlot` selects which. `+0x6c`/
+// `u7` has TWO live port-side consumers as of Stage 9 Task 10:
+// `statDamageSuccessProbability`'s difficulty-2 arm (Stage 8 W3) and the
+// rest/dig-in leader/strength cap (`orders::applyRestDigInCap`,
+// `combat_DrlRestDigInLeaderStrengthCap`/`FUN_00466640` -- orders.cpp's own
+// citation has the full disasm trail), its ORIGINAL, first-in-the-binary
+// reader.
+//
+// NO-LEADER FALLBACK, framing correction (Stage 9 Task 10 spec review): the
+// original's `0044aed0` itself CANNOT return a raw 0 for any of its three
+// slots -- its own tail (this section's own citation above, decompile lines
+// ~90-107) unconditionally clamps ALL THREE output dwords to `[1,99]`
+// before returning, regardless of which `g_LeaderTable` record got copied.
+// This port's `leaderInfluenceValue` returning `0.0` when `unit.leaderIdx <
+// 0` is therefore a PORT-SIDE SIMPLIFICATION, not a model of any real
+// original fallback -- and it is INERT for real corpus data: a
+// load-time-leaderless unit is structurally unreachable in shipped data
+// (corpus census: 0 of 15,943 units carry the `99999` "no leader"
+// sentinel), and even a naive zero/default leader-index would resolve to
+// `g_LeaderTable[0]`, a REAL leader record, in the original -- not an empty
+// one. The one REACHABLE route to a genuine live `u7 == 0` in this port is
+// `selectAndReplaceLeader`'s own Tier C mint (`combat.cpp`'s own citation
+// there has the disclosure).
 //
 // APPROXIMATION (NOT ported, labeled rather than fabricated): `0044aed0`'s
 // own SECOND step -- when the unit's roster `unk_0xc0` field (`re/types.h`'s
@@ -785,9 +804,25 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
 // notably better/worse designated leader, or fighting adjacent to a
 // friendly unit with a very different leader, reads its OWN leader's
 // unblended value here instead of the real blended one.
+// Clamp asymmetry, NOTED NOT FIXED (Stage 9 Task 10 spec review): kMoraleBlend's
+// own consumer (`refreshUnitMorale`) clamps this function's raw return to
+// `[1,99]` at the CALL SITE before use. kSeverityBias's two consumers
+// (`statDamageSuccessProbability`'s difficulty-2 arm; `applyRestDigInCap`)
+// do NOT -- a raw `u7` (e.g. `0`, from a minted replacement leader --
+// `combat.cpp`'s own `selectAndReplaceLeader` citation) flows through
+// uncapped on both. In the ORIGINAL, this never matters: `u7`'s SOURCE
+// (`0044aed0`) always pre-floors it to `[1,99]` before any reader sees it
+// (this section's own citation above), so neither real consumer needed its
+// own floor. This port's `u7` does NOT carry that same guarantee (a minted
+// `LeaderState` can genuinely hold `u7 == 0`, this file's own
+// `selectAndReplaceLeader` citation), so the two consumers here inherit a
+// gap the original never had to close -- disclosed, not silently patched;
+// whether to floor `leaderInfluenceValue` itself at the source (matching
+// the original's own guarantee) or leave each consumer as-is is an open
+// question for whoever picks up the tracking issue, not resolved here.
 enum class LeaderInfluenceSlot {
     kMoraleBlend,   // +0x68 / u6 -- refreshUnitMorale's leaderBlend
-    kSeverityBias,  // +0x6c / u7 -- statDamageSuccessProbability's difficulty-2 arm (via leaderU7For)
+    kSeverityBias,  // +0x6c / u7 -- statDamageSuccessProbability's difficulty-2 arm (via leaderU7For); applyRestDigInCap
     kBreakpoint,    // +0x70 / u8 -- calcAttackNumber's leaderStat, routCheck's breakPoint input
 };
 double leaderInfluenceValue(const BattleState& state, const BattleUnit& unit, LeaderInfluenceSlot slot);

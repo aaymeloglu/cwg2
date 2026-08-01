@@ -1496,7 +1496,29 @@ settle-bonus pair (`FUN_00466e40`/`FUN_00466ff0` are real
 `FUN_00466640` callers too, per the callgraph — not just
 `FUN_004669a0`/`FUN_00466a80`). The "rarely binds" empirical read stands
 (only already-very-high-stat units hit it) and is now backed by a live
-formula rather than an absent one. **Still deferred:** (2) the difficulty-2
+formula rather than an absent one.
+
+**Leaderless-case framing, corrected (spec review, this pass):** the leaderU7
+input can NEVER be a raw 0 from the real source in the original —
+`combat_DrlBuildLeaderInfluenceBlock` (`0044aed0`)'s own tail unconditionally
+clamps all three of its output slots to `[1,99]` before returning, and a
+load-time-leaderless unit is structurally unreachable in shipped data (corpus
+census: 0 of 15,943 units carry the `99999` sentinel; even a default/unset
+leader-index resolves to `g_LeaderTable[0]`, a real record, not an empty
+one). This port's `leaderInfluenceValue` returning `0.0` when
+`unit.leaderIdx < 0` (combat.h's own citation) is a PORT-SIDE
+SIMPLIFICATION, not a model of any real original fallback — and inert for
+real data. The one REACHABLE route to a genuine live `u7 == 0` this port
+does have is `selectAndReplaceLeader`'s Tier C mint (`combat.cpp`'s own
+citation), which defaults a fresh `LeaderState`'s `u6`/`u7`/`u8` to 0: `u6`
+floors harmlessly (its consumer clamps `[1,99]` at the call site), but `u7`
+does not (neither of its two consumers applies a floor — combat.h's own
+clamp-asymmetry citation) — so a unit under a minted leader that
+rests/digs-in/settles now gets stat7/stat8 clamped DOWN to 1 by this cap, a
+real, disclosed, reachable gameplay consequence of the mint's own default,
+not a port bug in the cap itself.
+
+**Still deferred:** (2) the difficulty-2
 FPU P branch; (3) twilight (+2) time-of-day, since the port's
 `TurnController::isNight` schedule flag is binary (the rest order's shell
 call site wires night=+4 from that real flag; the dig-in call site defaults

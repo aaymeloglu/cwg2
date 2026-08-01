@@ -1178,6 +1178,20 @@ bool selectAndReplaceLeader(BattleState& state, int unitIdx) {
     // inventing, not this pinned mint. Name/portrait for a minted leader are
     // unpinned; the HUD renders it with a minimal default (battle_hud.cpp guards
     // leaderIdx past the roster). The new leader parallels no roster.leaders row.
+    //
+    // DISCLOSED APPROXIMATION (Stage 9 Task 10 spec review): `minted` leaves
+    // u6/u7/u8 at their own default (0) -- the original's own mint step is
+    // unpinned past health=99 (this section's own citation), so this port
+    // does not invent LDR-column values for a leader that exists nowhere in
+    // the roster. This is INERT for u6 (its sole consumer, refreshUnitMorale's
+    // leaderBlend, clamps to [1,99] at the CALL SITE -- combat.h's own
+    // LeaderInfluenceSlot citation), but NOT for u7: its two consumers
+    // (statDamageSuccessProbability's difficulty-2 arm; orders::
+    // applyRestDigInCap, the rest/dig-in cap) apply no floor of their own
+    // (combat.h's own clamp-asymmetry citation), so a unit under a minted
+    // leader that rests/digs-in/settles gets stat7/stat8 clamped DOWN to 1
+    // -- a real, reachable, disclosed gameplay consequence of this mint's
+    // own u7=0 default, not a bug in the cap itself. Tracking: GH #27.
     LeaderState minted;
     minted.health = 99;
     minted.side = unit.side;
