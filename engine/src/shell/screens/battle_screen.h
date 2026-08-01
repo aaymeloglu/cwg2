@@ -484,12 +484,21 @@ public:
 
     // ---- Stage 9 save/load Task 3: the save-side bundle ---------------
     // Snapshots everything a save needs THAT THIS SCREEN OWNS: a copy of
-    // the live state, the human's side/night/selection/AI-seat choices, and
+    // the live state, the human's side/night/selection/AI-seat choices,
     // both RNG streams' serialized text (rng.h's own StdRng::
-    // serializeState citation). `aiPlans` comes from aiDriver_'s own
-    // previousPlans() when this battle has one, empty optionals otherwise
-    // (matching SaveGame::aiPlans' own "hasn't planned yet / isn't
-    // AI-controlled" nullopt contract, shell/save_file.h).
+    // serializeState citation), and (T3 quality round, coordinator-ruled)
+    // `hexOrders` via `model_.state.multiOccupantHexOrders()` -- WITHOUT
+    // this, every real save renormalizes movement-formed stacks on load
+    // (`rules/battle_state.h`'s own `rebuildUnitIndex` correction), the
+    // exact bug the `[stacks]`/`applyHexOrder` seam exists to close, moved
+    // one layer up by simply forgetting to call the capture here. `aiPlans`
+    // comes from aiDriver_'s own previousPlans() when this battle has one,
+    // empty optionals otherwise (matching SaveGame::aiPlans' own "hasn't
+    // planned yet / isn't AI-controlled" nullopt contract, shell/
+    // save_file.h). REMINDER for the next `SaveGame` field addition: it
+    // needs a line HERE too, not just in the struct/writer/parser/fixture
+    // (ledger S9-2's own five-touch-point warning -- this file is a sixth
+    // spot that warning didn't originally name).
     //
     // ASYMMETRY, deliberate: `scenarioStem`/`displayName` are left at
     // SaveGame's own empty-string defaults -- this screen never learned

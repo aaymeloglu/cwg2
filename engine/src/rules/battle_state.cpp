@@ -124,20 +124,24 @@ void BattleState::rebuildUnitIndex() {
     for (size_t i = 0; i < units.size(); ++i) unitsByHex_[units[i].hexId].push_back(int(i));
 }
 
-bool BattleState::applyHexOrder(int hexId, const std::vector<int>& order) {
-    // Permutation check: same multiset of indices as unitsAt(hexId)
-    // currently holds, any order. Compared as sorted copies rather than
-    // std::is_permutation so a duplicate entry in `order` (e.g. the same
-    // index listed twice) is caught too -- sorted-equal fails on a
-    // duplicate the way is_permutation alone would not if `order` also
-    // happened to be missing a different index (both wrong, but
-    // is_permutation only checks against ONE fixed multiset, this way
-    // both sides are normalized identically).
+bool BattleState::isValidHexOrder(int hexId, const std::vector<int>& order) const {
+    // Same multiset of indices as unitsAt(hexId) currently holds, any
+    // order. Compared as sorted copies rather than std::is_permutation so
+    // a duplicate entry in `order` (e.g. the same index listed twice) is
+    // caught too -- sorted-equal fails on a duplicate the way
+    // is_permutation alone would not if `order` also happened to be
+    // missing a different index (both wrong, but is_permutation only
+    // checks against ONE fixed multiset, this way both sides are
+    // normalized identically).
     std::vector<int> current = unitsAt(hexId);
     std::sort(current.begin(), current.end());
     std::vector<int> sortedOrder = order;
     std::sort(sortedOrder.begin(), sortedOrder.end());
-    if (current != sortedOrder) return false;
+    return current == sortedOrder;
+}
+
+bool BattleState::applyHexOrder(int hexId, const std::vector<int>& order) {
+    if (!isValidHexOrder(hexId, order)) return false;
     unitsByHex_[hexId] = order;
     return true;
 }

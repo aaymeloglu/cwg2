@@ -141,6 +141,11 @@ SaveGame BattleScreen::buildSaveGame() const {
     save.rngState = rng_.serializeState();
     save.aiRngState = aiChanceRng_.serializeState();
     if (aiDriver_) save.aiPlans = aiDriver_->previousPlans();
+    // T3 quality round (coordinator-ruled): per-hex occupant ORDER, the
+    // seam this header's own doc comment cites -- without this capture,
+    // buildSaveGame() silently returns an empty hexOrders, and the load
+    // path's applyHexOrder/[stacks] machinery has nothing to restore.
+    save.hexOrders = model_.state.multiOccupantHexOrders();
     return save;
 }
 

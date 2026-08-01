@@ -1,6 +1,5 @@
 #pragma once
 
-#include <algorithm>
 #include <array>
 #include <optional>
 #include <utility>
@@ -84,13 +83,15 @@ struct BattleModel {
                const std::vector<std::pair<int, std::vector<int>>>& hexOrders = {})
         : set(std::move(s)), state(std::move(restored)) {
         state.rebuildUnitIndex();
+        // Stage 9 T3 quality round (dedup): reuses BattleState's own
+        // isValidHexOrder rather than re-deriving the same sorted-copy
+        // permutation check here -- applyHexOrder below re-validates
+        // internally too (cheap, and keeps it safe to call standalone),
+        // this pass exists purely to decide allValid BEFORE committing any
+        // entry.
         bool allValid = true;
         for (const auto& [hexId, order] : hexOrders) {
-            std::vector<int> current = state.unitsAt(hexId);
-            std::sort(current.begin(), current.end());
-            std::vector<int> sortedOrder = order;
-            std::sort(sortedOrder.begin(), sortedOrder.end());
-            if (current != sortedOrder) {
+            if (!state.isValidHexOrder(hexId, order)) {
                 allValid = false;
                 break;
             }

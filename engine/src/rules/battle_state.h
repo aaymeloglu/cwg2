@@ -601,19 +601,27 @@ struct BattleState {
     // order separately from this membership-only rebuild.
     void rebuildUnitIndex();
 
+    // Stage 9 save/load Task 3 quality round (dedup): the pure permutation
+    // check `applyHexOrder` below applies, split out so a caller validating
+    // a WHOLE BATCH of hexOrders entries before committing any of them
+    // (`BattleModel`'s restore constructor's own ALL-OR-NOTHING loop) can
+    // reuse the exact same check rather than re-deriving its own
+    // sorted-copy comparison. True iff `order` is a permutation of
+    // `unitsAt(hexId)`'s CURRENT membership (same multiset, any order) --
+    // no mutation either way.
+    bool isValidHexOrder(int hexId, const std::vector<int>& order) const;
+
     // Stage 9 save/load Task 3 fix round (coordinator-ruled 76781e4):
     // overwrites hex `hexId`'s occupant order to `order`, but ONLY if
-    // `order` is a permutation of that hex's CURRENT membership (as
-    // `unitsAt(hexId)` reports it, in whatever order the map already
-    // holds) -- returns false and leaves `unitsByHex_` untouched
-    // otherwise. The permutation check is the load-bearing safety net: a
-    // caller (the load path) restoring order data for a hex whose
-    // membership doesn't actually match anymore (corrupt/hand-edited
-    // save, or a BattleState that has since diverged) would otherwise
-    // silently install a bogus occupant list -- `unitsAt` returning
-    // indices that don't belong to that hex, or dropping ones that do,
-    // is exactly the kind of silently-wrong state this file's other
-    // mutators (addUnit/moveUnit/evictUnit) are structured to make
+    // `isValidHexOrder(hexId, order)` holds -- returns false and leaves
+    // `unitsByHex_` untouched otherwise. The permutation check is the
+    // load-bearing safety net: a caller (the load path) restoring order
+    // data for a hex whose membership doesn't actually match anymore
+    // (corrupt/hand-edited save, or a BattleState that has since diverged)
+    // would otherwise silently install a bogus occupant list -- `unitsAt`
+    // returning indices that don't belong to that hex, or dropping ones
+    // that do, is exactly the kind of silently-wrong state this file's
+    // other mutators (addUnit/moveUnit/evictUnit) are structured to make
     // impossible by construction; this is the same guarantee for the
     // one mutator that takes caller-supplied data rather than deriving
     // its own. `save_file.cpp`'s `parseSaveText` is the intended caller

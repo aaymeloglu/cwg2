@@ -519,6 +519,47 @@ TEST_CASE("BattleScreen::buildSaveGame() populates aiPlans from the screen's OWN
     CHECK(save.displayName.empty());
 }
 
+// Stage 9 T3 quality round [INV] (coordinator-ruled): buildSaveGame() must
+// actually CAPTURE hexOrders, not just leave SaveGame's own default-empty
+// vector -- without this, the save/load [stacks] machinery (battle_state.h/
+// save_file.h/battle_model.h, the T3 fix round) has nothing to persist and
+// every real save silently renormalizes a movement-formed stack on load,
+// the exact bug that fix round exists to close, moved one layer up.
+// Exercised through buildSaveGame() itself (NOT multiOccupantHexOrders()
+// directly, which the earlier fix-round tests already cover at the
+// BattleState layer) -- forms the stack via modelForTest(), the same
+// "author a field the synthetic fixture doesn't set" seam this file's
+// other model-mutating tests already use (battle_screen.h's own citation
+// on that seam's purpose), since routing a move through the real
+// map/movement/legality pipeline is unrelated surface this test doesn't
+// need. Mutation-verified: comment out buildSaveGame()'s own
+// `save.hexOrders = model_.state.multiOccupantHexOrders();` line -> the
+// REQUIRE below fails (hexOrders comes back empty).
+TEST_CASE("BattleScreen::buildSaveGame() captures a movement-formed (non-ascending) "
+          "stack's occupant order via multiOccupantHexOrders()") {
+    BattleModel m(makeShortSchedule());
+    seedSupply(m.state);
+    BattleScreen s(std::move(m));
+
+    // Two Confederate units built at DISTINCT hexes (makeShortSchedule's own
+    // confedHexA/confedHexB) -- slot 0 arrives at slot 1's hex, so lived
+    // order there is [1, 0] (the higher-index unit, already resident,
+    // first), NOT the ascending [0, 1] buildBattleState alone would ever
+    // produce. No enter()/AppContext needed -- buildSaveGame() reads
+    // model_/rng_/aiChanceRng_ only, none of which depend on enter()
+    // having run.
+    BattleModel& model = s.modelForTest();
+    REQUIRE(model.state.units.size() >= 2);
+    const int targetHex = model.state.units[1].hexId;
+    model.state.moveUnit(0, targetHex);
+    REQUIRE(model.state.unitsAt(targetHex) == std::vector<int>{1, 0});
+
+    const SaveGame save = s.buildSaveGame();
+    REQUIRE(save.hexOrders.size() == 1);
+    CHECK(save.hexOrders[0].first == targetHex);
+    CHECK(save.hexOrders[0].second == std::vector<int>{1, 0});
+}
+
 // Stage 9 save/load Task 3 [INV]: BattleScreen's restore-bundle constructor
 // threads BOTH RNG streams atomically. Tested via the public API only --
 // buildSaveGame()'s own rngState/aiRngState output is the sole observable,
