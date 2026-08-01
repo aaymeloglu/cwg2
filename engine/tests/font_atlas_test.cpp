@@ -5,7 +5,6 @@
 // render_BuildFont 004d55c0 and the width scanner FUN_004d5550).
 #include <catch2/catch_test_macros.hpp>
 
-#include <cstdlib>
 #include <filesystem>
 
 #include "assets/indexed_image.h"

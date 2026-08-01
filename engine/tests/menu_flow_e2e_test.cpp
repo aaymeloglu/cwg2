@@ -33,7 +33,6 @@
 //      Section C proves the guard.
 #include <catch2/catch_test_macros.hpp>
 
-#include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <string>
