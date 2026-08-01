@@ -219,7 +219,7 @@ TEST_CASE("Load: an original-format .SAV is sniffed and refused with a notice") 
     // fallback parse of the same original-format text also fails to parse,
     // "Could not read that save"), so the generic noticeShown check alone
     // can't tell the two failure modes apart; the wording can.
-    CHECK(h.rec.noticeText.find("riginal-format") != std::string::npos);
+    CHECK(h.rec.noticeText.find("original-format") != std::string::npos);
     CHECK_FALSE(h.rec.lastRequested.has_value());
 }
 
@@ -246,7 +246,7 @@ TEST_CASE("Load: a genuinely valid save parses cleanly and shows the T5 hand-off
     CHECK(h.rec.noticeShown);
     // Distinct from BOTH the sniff wording and the generic parse-failure
     // wording -- a genuinely valid save must not be mistaken for either.
-    CHECK(h.rec.noticeText.find("riginal-format") == std::string::npos);
+    CHECK(h.rec.noticeText.find("original-format") == std::string::npos);
     CHECK(h.rec.noticeText.find("Could not read") == std::string::npos);
     CHECK_FALSE(h.rec.lastRequested.has_value());
 }

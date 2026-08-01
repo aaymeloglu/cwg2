@@ -508,13 +508,16 @@ public:
     // knows what name to save under), and filling one of the pair but not
     // the other would be worse than filling neither (a half-identified
     // `SaveGame` is exactly as unloadable as a fully-unidentified one, but
-    // looks less obviously incomplete). The Save/Save As call sites
-    // (dispatchMenuCommand's kSaveGame/kSaveAs cases, battle_screen.cpp)
-    // fill BOTH together, from `model_.set.manifestPath.stem().string()`
-    // and the chosen name, AFTER calling this -- buildSaveGame()'s result
-    // ALONE is not yet a loadable save; a caller that skips that fill-in
-    // and writes this straight to disk gets a save with no scenario
-    // reference.
+    // looks less obviously incomplete). Filled AFTER calling this, but not
+    // always by the SAME call site: the named quick-save path
+    // (dispatchMenuCommand's kSaveGame case) fills both together, right
+    // there, since it already has the chosen name in `currentSaveName_`.
+    // Save As (`openSaveAs`) only fills `scenarioStem` -- `displayName` has
+    // no value to fill in yet at that point (the player hasn't typed/picked
+    // a name), so `LoadSaveShellScreen::doSave` fills it later, once they
+    // have. Either way, buildSaveGame()'s result ALONE is not yet a
+    // loadable save; a caller that skips both fill-ins and writes this
+    // straight to disk gets a save with no scenario reference.
     SaveGame buildSaveGame() const;
     // Stage 9 Task 4 test seam: the battle's own quick-save target name --
     // "" until the first successful Save/Save As write (or, Task 5, a

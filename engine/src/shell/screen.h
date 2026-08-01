@@ -132,9 +132,13 @@ struct AppContext {
     // Stage 9 Task 4: which mode the upcoming GamePhase::LoadSaveShell entry
     // is -- same "no other channel" pattern as vsAiEntry above (the
     // Factory is keyed on GamePhase alone). MainMenuScreen's LOAD SAVED GAME
-    // button sets nothing (Load is the default, the only route that existed
-    // before this task); `BattleScreen`'s Save As / unnamed-quick-save /
-    // Load routes set both fields immediately before opening
+    // button explicitly RESETS both fields to Load/"" on every click
+    // (main_menu_screen.cpp's own citation) -- unlike vsAiEntry's "harmless
+    // if stale" reasoning, a stale Save mode left behind by an earlier
+    // battle's Save As would otherwise leak into this route, since AppContext
+    // is one long-lived object for the whole session and this field is read
+    // by TWO different routes, not just one. `BattleScreen`'s Save As /
+    // unnamed-quick-save / Load routes set both fields immediately before opening
     // `LoadSaveShellScreen` -- as a real phase transition for the main-menu
     // route, or directly constructed as this screen's OWN `overlay_` for the
     // battle-menu routes (battle_screen.cpp's own citation on why Save/Save
