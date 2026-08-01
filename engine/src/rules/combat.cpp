@@ -2093,6 +2093,27 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // firepower/casualty round (a disclosed, bounded approximation).
     double primaryDefenderSeverity = 0.0;
     bool havePrimaryDefenderSeverity = false;
+
+    // Stage 9 ledger 11 fold: the repeated "terrain component, then --
+    // if a severity is available -- the hot-lead component" per-attack
+    // decrement shape (Stage 8 W3; the individual applyTerrainStatDamage/
+    // applyHotLeadStatDamage declarations above carry the RE citations,
+    // which stay there, not here). `cls` distinguishes defender-role
+    // (kDefend) from attacker-role (kAttack) decrements; `severity` absent
+    // means "terrain only" (matches the attacker's unconditional
+    // post-return-fire terrain call below, which has no hot-lead call
+    // adjacent to it at that site). NOT used for the attacker's hot-lead
+    // call inside the return-fire loop further below: that call's own
+    // terrain sibling is this same lambda's terrain-only use after the
+    // loop, non-adjacent and in the OPPOSITE order (hot-lead first, inside
+    // the loop; terrain after) -- folding those two into one call would
+    // silently reorder that site's RNG draws relative to today's behavior.
+    auto applyDecrement = [&](int idx, TerrainDamageClass cls, std::optional<double> severity) {
+        applyTerrainStatDamage(state, idx, cls, unitTypes, map, tileInfo, terrFx, transFx, difficulty,
+                               timeOfDayBonus, rng);
+        if (severity) applyHotLeadStatDamage(state, idx, *severity, difficulty, timeOfDayBonus, rng);
+    };
+
     for (int defenderIdx : defenders) {
         if (state.units[size_t(defenderIdx)].men <= 0) continue;
         const int fp =
@@ -2124,9 +2145,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         // (magnitude independent of severity), then hot-lead (this
         // defender's own just-computed casualty severity ratio).
         if (state.units[size_t(defenderIdx)].men > 0) {
-            applyTerrainStatDamage(state, defenderIdx, TerrainDamageClass::kDefend, unitTypes, map, tileInfo, terrFx,
-                                   transFx, difficulty, timeOfDayBonus, rng);
-            applyHotLeadStatDamage(state, defenderIdx, severity, difficulty, timeOfDayBonus, rng);
+            applyDecrement(defenderIdx, TerrainDamageClass::kDefend, severity);
         }
 
         // Per-attack morale refresh (combat_DrlRecomputeUnitMorale/
@@ -2392,8 +2411,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // this runs once per resolveAttack call, all four dispatch kinds, gated
     // only on the attacker still being alive.
     if (state.units[size_t(attackerIdx)].men > 0) {
-        applyTerrainStatDamage(state, attackerIdx, TerrainDamageClass::kAttack, unitTypes, map, tileInfo, terrFx,
-                              transFx, difficulty, timeOfDayBonus, rng);
+        applyDecrement(attackerIdx, TerrainDamageClass::kAttack, std::nullopt);
     }
 
     // Stage 8 W3 -- melee/rear-attack's second exchange (secondExchangeFires,
@@ -2410,17 +2428,13 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // reach before firing back).
     if (secondExchangeFires) {
         if (primaryDefenderIdx >= 0 && state.units[size_t(primaryDefenderIdx)].men > 0) {
-            applyTerrainStatDamage(state, primaryDefenderIdx, TerrainDamageClass::kDefend, unitTypes, map, tileInfo,
-                                   terrFx, transFx, difficulty, timeOfDayBonus, rng);
-            if (havePrimaryDefenderSeverity)
-                applyHotLeadStatDamage(state, primaryDefenderIdx, primaryDefenderSeverity, difficulty,
-                                       timeOfDayBonus, rng);
+            applyDecrement(primaryDefenderIdx, TerrainDamageClass::kDefend,
+                          havePrimaryDefenderSeverity ? std::optional<double>(primaryDefenderSeverity)
+                                                       : std::nullopt);
         }
         if (state.units[size_t(attackerIdx)].men > 0) {
-            applyTerrainStatDamage(state, attackerIdx, TerrainDamageClass::kAttack, unitTypes, map, tileInfo, terrFx,
-                                   transFx, difficulty, timeOfDayBonus, rng);
-            if (haveReturnFireSeverity)
-                applyHotLeadStatDamage(state, attackerIdx, returnFireSeverity, difficulty, timeOfDayBonus, rng);
+            applyDecrement(attackerIdx, TerrainDamageClass::kAttack,
+                          haveReturnFireSeverity ? std::optional<double>(returnFireSeverity) : std::nullopt);
         }
     }
 
