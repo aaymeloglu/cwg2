@@ -16,6 +16,7 @@
 #include "assets/indexed_image.h"
 #include "battle/battle_model.h"
 #include "battle/hex_geometry.h"
+#include "corpus_util.h"
 #include "gamedata/game_set.h"
 #include "gamedata/resolve_sibling.h"
 #include "gamedata/soundfx.h"
@@ -35,6 +36,7 @@
 namespace fs = std::filesystem;
 using namespace cwg2;
 using cwg2::test::buildFixtureModel;
+using cwg2::test::corpusDataRoot;
 using cwg2::test::RecordingScreenManager;
 using cwg2::test::TempDir;
 using cwg2::test::writeMinimalLbm;
@@ -3031,16 +3033,9 @@ TEST_CASE("battleTurnCount applies the scf.md formula") {
 
 // --- Corpus: real BULL1 ground truth (battlefield.md "Turn 1 out of 48") --
 
-namespace {
-fs::path corpusDataRoot() {
-    if (const char* env = std::getenv("CWG2_DATA")) return fs::path(env);
-    return fs::path(CWG2_REPO_ROOT) / "iso" / "CWG2DATA";
-}
-}  // namespace
-
 TEST_CASE("corpus: BULL1's real ftime/ltime/dates produce battlefield.md's captured turn count",
          "[corpus]") {
-    const fs::path root = corpusDataRoot();
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
 
     const GameDataPaths paths{root};
@@ -3058,7 +3053,7 @@ TEST_CASE("corpus: BULL1's real ftime/ltime/dates produce battlefield.md's captu
 
 TEST_CASE("corpus: the real TURNTIME.TXT/SOUNDFX.TXT rows produce the pinned Dawn/Dusk/Night cue, "
          "and all three WAVs actually ship [RE av.md Stage 7 Task 10]", "[corpus]") {
-    const fs::path root = corpusDataRoot();
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root};
 
@@ -3106,7 +3101,7 @@ TEST_CASE("corpus: the four endgame result movies are ABSENT from the shipped pr
          "them, THIS test tells us so -- flip it to CHECK_NOTHROW at that point, which is also "
          "the signal that BattleScreen::openEndgameReport's ctx.playClip call starts actually "
          "playing something instead of silently skipping", "[corpus]") {
-    const fs::path root = corpusDataRoot();
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root};
 
@@ -3119,7 +3114,7 @@ TEST_CASE("corpus: the four endgame result movies are ABSENT from the shipped pr
 TEST_CASE("corpus: BULL1/Confederate auto-selects unit 1003 (Potomac Army) and centres per "
          "FUN_004b7660 (battlefield.md SELECTION LOGIC / CAMERA CENTRING)",
          "[corpus]") {
-    const fs::path root = corpusDataRoot();
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
 
     AppContext ctx;
@@ -3160,7 +3155,7 @@ TEST_CASE("corpus: cursor is the sword over the map, the hand over the bottom "
     // straight from the corpus path here, independent of the Harness's own
     // (synthetic) ctx.paths that BattleScreen::enter() reads everything else
     // from.
-    const fs::path root = corpusDataRoot();
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
 
     Harness h;

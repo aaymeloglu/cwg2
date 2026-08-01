@@ -4,19 +4,16 @@
 #include <filesystem>
 #include <string>
 
+#include "corpus_util.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/resolve_sibling.h"
 #include "gamedata/soundfx.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
+using cwg2::test::corpusDataRoot;
 
 namespace {
-
-fs::path dataRoot() {
-    if (const char* env = std::getenv("CWG2_DATA")) return fs::path(env);
-    return fs::path(CWG2_REPO_ROOT) / "iso";
-}
 
 // A hand-built mini SOUNDFX.TXT: the 17-row legend (some rows with the
 // file's own genuine double-trailing-tab, spread.md's "double trailing tab
@@ -165,8 +162,8 @@ TEST_CASE("MUTATION: a formation-exact row beats a later wildcard-formation row 
 }
 
 TEST_CASE("corpus: SOUNDFX.TXT parses to exactly 111 rows", "[corpus]") {
-    const fs::path root = dataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const fs::path file = paths.spreadDir() / "SOUNDFX.TXT";
     if (!fs::exists(file)) SKIP("no SOUNDFX.TXT at " + file.string());
@@ -178,8 +175,8 @@ TEST_CASE("corpus: SOUNDFX.TXT parses to exactly 111 rows", "[corpus]") {
 }
 
 TEST_CASE("corpus: rows 3/4 are Butpress.wav/No_sir.wav [RE av.md]", "[corpus]") {
-    const fs::path root = dataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const fs::path file = paths.spreadDir() / "SOUNDFX.TXT";
     if (!fs::exists(file)) SKIP("no SOUNDFX.TXT at " + file.string());
@@ -192,8 +189,8 @@ TEST_CASE("corpus: rows 3/4 are Butpress.wav/No_sir.wav [RE av.md]", "[corpus]")
 }
 
 TEST_CASE("corpus: every SOUNDFX.TXT filename resolves case-insensitively in SOUND/", "[corpus]") {
-    const fs::path root = dataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const fs::path file = paths.spreadDir() / "SOUNDFX.TXT";
     if (!fs::exists(file)) SKIP("no SOUNDFX.TXT at " + file.string());
@@ -227,8 +224,8 @@ TEST_CASE("corpus: every SOUNDFX.TXT filename resolves case-insensitively in SOU
 
 TEST_CASE("corpus: selectVoice resolves a real infantry Movement row [RE spread.md/av.md]",
          "[corpus]") {
-    const fs::path root = dataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const fs::path file = paths.spreadDir() / "SOUNDFX.TXT";
     if (!fs::exists(file)) SKIP("no SOUNDFX.TXT at " + file.string());
@@ -244,8 +241,8 @@ TEST_CASE("corpus: selectVoice resolves a real infantry Movement row [RE spread.
 TEST_CASE("corpus: selectVoice resolves a real Rout row via the Formation wildcard "
          "[RE spread.md/av.md]",
          "[corpus]") {
-    const fs::path root = dataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const fs::path file = paths.spreadDir() / "SOUNDFX.TXT";
     if (!fs::exists(file)) SKIP("no SOUNDFX.TXT at " + file.string());
@@ -264,8 +261,8 @@ TEST_CASE("corpus: selectVoice resolves a real Rout row via the Formation wildca
 TEST_CASE("corpus: selectVoice returns nullopt for a non-artillery unit's ArtyShellImpact "
          "[RE av.md's data-gated pairing]",
          "[corpus]") {
-    const fs::path root = dataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const fs::path file = paths.spreadDir() / "SOUNDFX.TXT";
     if (!fs::exists(file)) SKIP("no SOUNDFX.TXT at " + file.string());

@@ -18,6 +18,7 @@
 #include "battle/camera.h"
 #include "battle/tile_set.h"
 #include "combat_test_util.h"
+#include "corpus_util.h"
 #include "gamedata/game_set.h"
 #include "gamedata/roster.h"
 #include "gamedata/tileinfo.h"
@@ -31,6 +32,7 @@
 
 namespace fs = std::filesystem;
 using namespace cwg2;
+using cwg2::test::corpusDataRoot;
 using cwg2::test::TempDir;
 
 namespace {
@@ -1066,8 +1068,7 @@ TEST_CASE("displayedStrength: floors a unit with authorized strength at 1, but l
 TEST_CASE("corpus: strength-display formula matches all 5 BULL1 oracle pairs "
          "(battlefield.md STRENGTH NUMBER)",
          "[corpus]") {
-    const fs::path root = std::getenv("CWG2_DATA") ? fs::path(std::getenv("CWG2_DATA"))
-                                                    : fs::path(CWG2_REPO_ROOT) / "iso" / "CWG2DATA";
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
 
     const std::vector<UnitRecord> units = loadUnits(root / "SCENARIO" / "BULL1.UDT");
@@ -1105,8 +1106,7 @@ TEST_CASE("corpus: strength-display formula matches all 5 BULL1 oracle pairs "
 TEST_CASE("corpus: selected Beauregard (BULL1 unit 1003) draws CLEADER.LBM's real gfx-21 cell "
          "at the pinned portrait rect (Round-3 Item 1)",
          "[corpus]") {
-    const fs::path root = std::getenv("CWG2_DATA") ? fs::path(std::getenv("CWG2_DATA"))
-                                                    : fs::path(CWG2_REPO_ROOT) / "iso" / "CWG2DATA";
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root};
 

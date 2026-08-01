@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "assets/lbm.h"
+#include "corpus_util.h"
 #include "gamedata/gamedata_paths.h"
 #include "platform/framebuffer.h"
 #include "shell/screens/main_menu_screen.h"
@@ -14,6 +15,7 @@
 
 namespace fs = std::filesystem;
 using namespace cwg2;
+using cwg2::test::corpusDataRoot;
 using cwg2::test::RecordingScreenManager;
 
 namespace {
@@ -30,10 +32,7 @@ void clickButton(MainMenuScreen& s, AppContext& ctx, int id) {
 
 // The CWG2DATA root for corpus-gated cases (same convention as the other corpus
 // tests): CWG2_DATA if set, else the repo's iso/CWG2DATA.
-fs::path corpusRoot() {
-    if (const char* env = std::getenv("CWG2_DATA")) return fs::path(env);
-    return fs::path(CWG2_REPO_ROOT) / "iso" / "CWG2DATA";
-}
+fs::path corpusRoot() { return corpusDataRoot() / "CWG2DATA"; }
 
 }  // namespace
 

@@ -10,10 +10,12 @@
 
 #include "assets/indexed_image.h"
 #include "assets/lbm.h"
+#include "corpus_util.h"
 #include "ui/font_atlas.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
+using cwg2::test::corpusDataRoot;
 
 namespace {
 
@@ -31,12 +33,7 @@ FontAtlas syntheticFont() {
 
 // FONTS.LBM lives at <root>/CWG2DATA/PICS/FONTS.LBM.
 fs::path corpusFontsLbmOrSkip() {
-    fs::path root;
-    if (const char* env = std::getenv("CWG2_DATA"))
-        root = fs::path(env);
-    else
-        root = fs::path(CWG2_REPO_ROOT) / "iso";
-    fs::path lbm = root / "CWG2DATA" / "PICS" / "FONTS.LBM";
+    fs::path lbm = corpusDataRoot() / "CWG2DATA" / "PICS" / "FONTS.LBM";
     if (!fs::exists(lbm)) SKIP("font sheet not present at " + lbm.string());
     return lbm;
 }

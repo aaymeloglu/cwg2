@@ -10,21 +10,18 @@
 #include <filesystem>
 #include <stdexcept>
 
+#include "corpus_util.h"
 #include "ui/cursor.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
+using cwg2::test::corpusDataRoot;
 
 namespace {
 
 // The cursor art lives at <root>/CWG2DATA/PICS/MOUSE02.LBM.
 fs::path corpusPicsDirOrSkip() {
-    fs::path root;
-    if (const char* env = std::getenv("CWG2_DATA"))
-        root = fs::path(env);
-    else
-        root = fs::path(CWG2_REPO_ROOT) / "iso";
-    fs::path pics = root / "CWG2DATA" / "PICS";
+    fs::path pics = corpusDataRoot() / "CWG2DATA" / "PICS";
     if (!fs::exists(pics / "MOUSE02.LBM"))
         SKIP("cursor art not present at " + (pics / "MOUSE02.LBM").string());
     return pics;

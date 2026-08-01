@@ -13,6 +13,7 @@
 #include <memory>
 #include <string>
 
+#include "corpus_util.h"
 #include "platform/framebuffer.h"
 #include "shell/screens/list_skins.h"  // WellListSkin geometry for row clicks
 #include "shell/screens/load_save_screen.h"
@@ -22,6 +23,7 @@
 
 namespace fs = std::filesystem;
 using namespace cwg2;
+using cwg2::test::corpusDataRoot;
 using cwg2::test::narrowSyntheticFont;
 using cwg2::test::RecordingScreenManager;
 using cwg2::test::TempDir;
@@ -29,7 +31,7 @@ using cwg2::test::wideSyntheticFont;
 
 namespace {
 
-fs::path corpusRoot() { return fs::path(CWG2_REPO_ROOT) / "iso" / "CWG2DATA"; }
+fs::path corpusRoot() { return corpusDataRoot() / "CWG2DATA"; }
 bool haveCorpus() {
     return fs::exists(corpusRoot() / "PICS" / "TITLE.LBM") &&
            fs::is_directory(corpusRoot() / "SAVEGAME");
