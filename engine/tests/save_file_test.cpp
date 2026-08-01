@@ -1,0 +1,312 @@
+// Tests for shell/save_file.h (Stage 9 Task 2): the pure text
+// serializer/parser + file I/O + original-.SAV sniff. No BattleModel/
+// BattleScreen needed here -- `SaveGame::state` is a plain `BattleState`,
+// so fixtures build one directly via `rules_test_util.h`'s
+// `resolveRoster`+`buildBattleState` (the pure rules-layer path
+// combat_morale_test.cpp/turn_test.cpp already use), not
+// `shell_test_util.h`'s heavier `buildFixtureModel` (which wraps a full
+// `BattleModel` this file's own `SaveGame` never needs).
+#include <catch2/catch_test_macros.hpp>
+
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+#include "corpus_util.h"
+#include "gamedata/roster.h"
+#include "rules/ai_planner.h"
+#include "rules/battle_state.h"
+#include "rules_test_util.h"
+#include "shell/save_file.h"
+
+using namespace cwg2;
+using cwg2::rules_test::idOnlyTable;
+using cwg2::rules_test::makeUnit;
+using cwg2::test::corpusDataRoot;
+
+namespace {
+
+// One org per side (a 2-entry `leaderPool` on the Confederate org so
+// `BattleUnit::leaderPoolIdx` has something real to round-trip -- Stage 6
+// Task 10's own "resolved once at build time to state.leaders indices"
+// mechanism, battle_state.h's own citation), one leader assigned to the
+// Confederate unit, one unassigned "reserve" leader, one on-board unit per
+// side, and one pending reinforcement (arrivalTurn=1) -- enough surface to
+// exercise every BattleState/BattleUnit/LeaderState field family this
+// file's writer/parser touch.
+BattleState makeFixtureState() {
+    LeaderRecord commander;
+    commander.id = 5000;
+    commander.u6 = 11;
+    commander.u7 = 22;
+    commander.u8 = 33;
+    LeaderRecord reserve;
+    reserve.id = 6000;
+
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    confedOrg.leaderPool = {5000, 6000};
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord confed = makeUnit(/*id=*/1, /*side=*/0, /*hexId=*/505, /*arrivalTurn=*/0,
+                                  /*unitTypeId=*/9001, /*movePoints=*/6, /*men=*/100, /*origMen=*/100);
+    confed.orgNodeId = confedOrg.id;
+    confed.leaderId = 5000;
+
+    UnitRecord unionUnit = makeUnit(/*id=*/2, /*side=*/1, /*hexId=*/1010, /*arrivalTurn=*/0,
+                                     /*unitTypeId=*/9001, /*movePoints=*/6, /*men=*/100, /*origMen=*/100);
+    unionUnit.orgNodeId = unionOrg.id;
+
+    UnitRecord reinforcement = makeUnit(/*id=*/3, /*side=*/1, /*hexId=*/1010, /*arrivalTurn=*/1,
+                                         /*unitTypeId=*/9001, /*movePoints=*/6, /*men=*/50, /*origMen=*/50);
+    reinforcement.orgNodeId = unionOrg.id;
+
+    ScenarioSet set;
+    set.roster = resolveRoster({confed, unionUnit, reinforcement}, {commander, reserve},
+                                {confedOrg, unionOrg}, idOnlyTable(), idOnlyTable());
+    return buildBattleState(set);
+}
+
+// Hand-mutates a spread of fields across every section family
+// (`writeSaveText`'s own section list) so the round-trip below actually
+// exercises them, rather than round-tripping a battle that never diverges
+// from `buildBattleState`'s own fresh-battle defaults.
+SaveGame makeFixtureSave() {
+    SaveGame sg;
+    sg.scenarioStem = "BULL1";
+    sg.displayName = "MYSAVE1";
+    sg.state = makeFixtureState();
+
+    BattleUnit& confedUnit = sg.state.units[0];
+    confedUnit.stat9 = 77;
+    confedUnit.mp = 3;
+    confedUnit.dugIn = true;
+    confedUnit.fleeing = true;
+    confedUnit.fired = true;
+    confedUnit.outcomeCode = 2;
+    confedUnit.attackedFromDir = {true, false, true, false, false, true};
+    confedUnit.leaderPoolIdx = {1, 0};  // deliberately swapped vs. build order
+
+    sg.state.pendingReinforcements[0].men = 37;
+    sg.state.pendingReinforcements[0].mp = 4;
+
+    LossTotals& loss = sg.state.losses;
+    loss.killed = {5, 3};
+    loss.wounded = {2, 1};
+    loss.eliminated = {1, 0};
+    loss.deserted = {4, 2};
+    loss.leadersLost = {1, 0};
+    loss.supplyCaptured = {100, 50};
+    loss.weaponCostCaptured = {200, 75};
+    loss.leadersKilled = {1, 0};
+    loss.leadersWounded = {0, 1};
+
+    sg.state.turn = 3;
+    sg.state.currentSide = 1;
+    sg.state.firstPlayer = 1;
+    sg.state.vpOwner[505] = 0;
+    sg.state.vpOwner[1010] = 1;
+    sg.state.vpAccrued = {40, 25};
+    sg.state.vpHexValue = {40, 25};
+    sg.state.supplyPool = {9000, 3800};
+    sg.state.leaders[0].health = 42;
+    sg.state.leaders[1].health = 77;
+
+    sg.playerSide = 1;
+    sg.night = true;
+    sg.selectedUnit = 0;
+    sg.aiControlled = {false, true};
+    sg.rngState = "12345 67890 111";
+    sg.aiRngState = "";  // deliberately unset -- must round-trip as empty, not a parse failure
+
+    AiPlan plan;
+    plan.globalStrategy = 1;
+    AiOrder order1;
+    order1.unitNum = 1;
+    order1.action = AiAction::kAttack;
+    order1.targetHex = 505;
+    order1.groupIndex = 0;
+    AiOrder order2;
+    order2.unitNum = -1;
+    order2.action = AiAction::kTerminator;
+    order2.skipFlag = true;
+    plan.orders = {order1, order2};
+    AiGroup group;
+    group.active = true;
+    group.objectiveHex = 1010;
+    group.posture = AiPosture::kRanged;
+    group.order = AiGroupOrder::kAttack;
+    group.phase0 = {1};
+    plan.groups = {group};
+    sg.aiPlans[1] = plan;  // side 0's plan stays nullopt -- exercises the optional path too
+
+    return sg;
+}
+
+}  // namespace
+
+TEST_CASE("round-trip fixpoint: write(parse(write(sg))) == write(sg) [INV]") {
+    const SaveGame sg = makeFixtureSave();
+    const std::string text1 = writeSaveText(sg);
+
+    std::string err;
+    const std::optional<SaveGame> parsed = parseSaveText(text1, &err);
+    REQUIRE(parsed.has_value());
+    CHECK(err.empty());
+
+    const std::string text2 = writeSaveText(*parsed);
+    CHECK(text1 == text2);  // [INV] the fixpoint tooth
+
+    // Field-level spot checks -- catch a fixpoint-preserving-but-wrong bug
+    // (e.g. two fields silently swapped) the text-equality check alone
+    // wouldn't.
+    CHECK(parsed->scenarioStem == "BULL1");
+    CHECK(parsed->displayName == "MYSAVE1");
+    CHECK(parsed->state.units.size() == 2);
+    CHECK(parsed->state.pendingReinforcements.size() == 1);
+    CHECK(parsed->state.leaders.size() == 2);
+    CHECK(parsed->state.units[0].stat9 == 77);
+    CHECK(parsed->state.units[0].mp == 3);
+    CHECK(parsed->state.units[0].dugIn);
+    CHECK(parsed->state.units[0].fleeing);
+    CHECK(parsed->state.units[0].fired);
+    CHECK(parsed->state.units[0].outcomeCode == 2);
+    CHECK(parsed->state.units[0].attackedFromDir == std::array<bool, 6>{true, false, true, false, false, true});
+    CHECK(parsed->state.units[0].leaderPoolIdx == std::vector<int>{1, 0});
+    CHECK(parsed->state.pendingReinforcements[0].men == 37);
+    CHECK(parsed->state.losses.killed == std::array<int, 2>{5, 3});
+    CHECK(parsed->state.losses.leadersKilled == std::array<int, 2>{1, 0});
+    CHECK(parsed->state.losses.leadersLost == std::array<int, 2>{1, 0});
+    CHECK(parsed->state.turn == 3);
+    CHECK(parsed->state.currentSide == 1);
+    CHECK(parsed->state.firstPlayer == 1);
+    CHECK(parsed->state.vpOwner.at(505) == 0);
+    CHECK(parsed->state.vpOwner.at(1010) == 1);
+    CHECK(parsed->state.vpAccrued == std::array<int, 2>{40, 25});
+    CHECK(parsed->state.supplyPool == std::array<int, 2>{9000, 3800});
+    CHECK(parsed->state.leaders[0].health == 42);
+    CHECK(parsed->playerSide == 1);
+    CHECK(parsed->night);
+    CHECK(parsed->selectedUnit == 0);
+    CHECK(parsed->aiControlled == std::array<bool, 2>{false, true});
+    CHECK(parsed->rngState == "12345 67890 111");
+    CHECK(parsed->aiRngState.empty());
+    REQUIRE_FALSE(parsed->aiPlans[0].has_value());
+    REQUIRE(parsed->aiPlans[1].has_value());
+    CHECK(parsed->aiPlans[1]->globalStrategy == 1);
+    CHECK(parsed->aiPlans[1]->orders.size() == 2);
+    CHECK(parsed->aiPlans[1]->orders[0].targetHex == 505);
+    CHECK(parsed->aiPlans[1]->orders[1].skipFlag);
+    CHECK(parsed->aiPlans[1]->groups.size() == 1);
+    CHECK(parsed->aiPlans[1]->groups[0].posture == AiPosture::kRanged);
+    CHECK(parsed->aiPlans[1]->groups[0].phase0 == std::vector<int>{1});
+}
+
+TEST_CASE("a selectedUnit of nullopt round-trips as unset, not 0 [INV]") {
+    SaveGame sg = makeFixtureSave();
+    sg.selectedUnit = std::nullopt;
+    const std::string text = writeSaveText(sg);
+    std::string err;
+    const std::optional<SaveGame> parsed = parseSaveText(text, &err);
+    REQUIRE(parsed.has_value());
+    CHECK_FALSE(parsed->selectedUnit.has_value());
+}
+
+TEST_CASE("truncated save text fails to parse with a non-empty error [INV]") {
+    const SaveGame sg = makeFixtureSave();
+    const std::string full = writeSaveText(sg);
+    // Cut well before the end -- `[session]` declares `units=2`, so chopping
+    // the text before the second `[unit N]` section removes a section the
+    // declared count promises, the structural-truncation signal this file's
+    // header documents as a hard failure (not a lenient missing-key default).
+    const size_t cut = full.find("[unit 1]");
+    REQUIRE(cut != std::string::npos);
+    const std::string truncated = full.substr(0, cut);
+
+    std::string err;
+    const std::optional<SaveGame> parsed = parseSaveText(truncated, &err);
+    CHECK_FALSE(parsed.has_value());
+    CHECK_FALSE(err.empty());
+}
+
+TEST_CASE("an unknown key inside an existing section is tolerated (forward-compat) [INV]") {
+    const SaveGame sg = makeFixtureSave();
+    std::string text = writeSaveText(sg);
+    const std::string marker = "\n[save]\n";
+    const size_t pos = text.find(marker);
+    REQUIRE(pos != std::string::npos);
+    text.insert(pos + marker.size(), "afutureaddedkey=some value\n");
+
+    std::string err;
+    const std::optional<SaveGame> parsed = parseSaveText(text, &err);
+    REQUIRE(parsed.has_value());
+    CHECK(err.empty());
+    CHECK(parsed->scenarioStem == sg.scenarioStem);
+    CHECK(parsed->version == sg.version);
+}
+
+TEST_CASE("missing [save] section fails to parse [INV]") {
+    const std::string text = "[session]\ncurrentturn=1\n";
+    std::string err;
+    const std::optional<SaveGame> parsed = parseSaveText(text, &err);
+    CHECK_FALSE(parsed.has_value());
+    CHECK_FALSE(err.empty());
+}
+
+TEST_CASE("looksLikeOriginalSav") {
+    // Synthetic body matching the ORIGINAL's own flat 9-key .SAV shape
+    // [format doc: docs/formats/sav.md's ".SAV -- manifest" table].
+    CHECK(looksLikeOriginalSav("savegame=tutor1.saf\nmaphex=tutor1.mhx\n"));
+    // This port's own writer output never matches (has `[save]`, no
+    // top-level `savegame=` key).
+    CHECK_FALSE(looksLikeOriginalSav(writeSaveText(makeFixtureSave())));
+    // Neither an original save nor ours.
+    CHECK_FALSE(looksLikeOriginalSav("not even valid ini = this line has two equals = signs\n"));
+    CHECK_FALSE(looksLikeOriginalSav(""));
+}
+
+TEST_CASE("[corpus] the real TUTOR1.SAV is recognized as an original save") {
+    const std::filesystem::path root = corpusDataRoot();
+    if (!std::filesystem::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const std::filesystem::path savPath = root / "CWG2DATA" / "SAVEGAME" / "TUTOR1.SAV";
+    if (!std::filesystem::exists(savPath)) SKIP("no TUTOR1.SAV at " + savPath.string());
+
+    std::ifstream in(savPath, std::ios::binary);
+    REQUIRE(in.good());
+    std::ostringstream buf;
+    buf << in.rdbuf();
+
+    CHECK(looksLikeOriginalSav(buf.str()));
+}
+
+TEST_CASE("writeSaveFile/loadSaveFile round-trip through the filesystem, Prefs::save's idiom") {
+    const rules_test::TempDir tmp{"save_file"};
+    const std::filesystem::path path = tmp / "sub" / "MYSAVE1.sav";  // exercises create_directories
+    const SaveGame sg = makeFixtureSave();
+
+    REQUIRE(writeSaveFile(path, sg));
+    REQUIRE(std::filesystem::exists(path));
+
+    std::string err;
+    const std::optional<SaveGame> loaded = loadSaveFile(path, &err);
+    REQUIRE(loaded.has_value());
+    CHECK(err.empty());
+    CHECK(writeSaveText(*loaded) == writeSaveText(sg));
+}
+
+TEST_CASE("loadSaveFile on a missing path fails without throwing") {
+    const rules_test::TempDir tmp{"save_file_missing"};
+    std::string err;
+    std::optional<SaveGame> loaded;
+    REQUIRE_NOTHROW(loaded = loadSaveFile(tmp / "does_not_exist.sav", &err));
+    CHECK_FALSE(loaded.has_value());
+    CHECK_FALSE(err.empty());
+}
