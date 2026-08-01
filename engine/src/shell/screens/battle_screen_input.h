@@ -9,6 +9,7 @@
 #include "battle/battle_model.h"
 #include "battle/camera.h"
 #include "battle/hex_geometry.h"
+#include "gamedata/gamedata_paths.h"
 #include "gamedata/soundfx.h"
 #include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
@@ -17,6 +18,8 @@
 #include "rules/movement.h"
 #include "rules/orders.h"
 #include "rules/rng.h"
+#include "rules/turn.h"
+#include "shell/prefs.h"
 #include "shell/screens/battle_hud.h"
 
 namespace cwg2 {
@@ -104,6 +107,20 @@ public:
     // logMove call below is unconditional, CombatLog itself no-ops when
     // unset/unopened.
     void setCombatLog(CombatLog* combatLog) { combatLog_ = combatLog; }
+    // Stage 9 Task 11: same late-bound pattern as setSfx/setCombatLog above,
+    // same reason (ctx.paths/ctx.prefs aren't available at this object's own
+    // construction time) -- BattleScreen::enter(ctx) sets both together. Pays
+    // off the "no GameDataPaths handle" gap this class's own issueDigIn/
+    // finalizeAttack previously disclosed (orders.h's own RestDigInStatParams
+    // citation, combat.h's own resolveAttack citation): both now resolve the
+    // REAL Prefs::difficulty and the real turn-schedule day-phase boost via
+    // difficultyForRules()/dayPhaseBonusForRules() below instead of the
+    // literal-0 defaults. nullptr-safe (headless/test constructions that
+    // never call this) -- degrades to the SAME difficulty-0/day-phase-0
+    // reading every pre-existing caller already had, not a silent behavior
+    // change for them.
+    void setPaths(const GameDataPaths* paths) { paths_ = paths; }
+    void setPrefs(const Prefs* prefs) { prefs_ = prefs; }
 
     // Task 12 (battlefield.md "Selection model"): right MouseDown -> hex hit-
     // test -> occupant selection, cycling the stack on a repeat right-click.
@@ -283,6 +300,14 @@ public:
     // Exposed via BattleScreen::devVoiceForUnit, the same dev/test-seam
     // pattern devIssueMove etc. already establish.
     std::optional<std::string> voiceForUnit(int unitIdx, SoundFxAction action) const;
+    // Stage 9 Task 11 test seam, same class as voiceForUnit just above: the
+    // resolved difficulty/day-phase values issueDigIn/finalizeAttack
+    // actually pass to the rules layer (difficultyForRules/
+    // dayPhaseBonusForRules, private below), without needing a real RNG roll
+    // to observe them indirectly. Exposed via BattleScreen::
+    // devIssueDigInDifficultyForTest/devIssueDigInDayPhaseBonusForTest.
+    int difficultyForRulesForTest() const { return difficultyForRules(); }
+    int dayPhaseBonusForRulesForTest() const { return dayPhaseBonusForRules(); }
     // The misc/system-bucket UI sounds, resolved by direct row index
     // (SoundFxTable::rowFilename, av.md's own citation) rather than the
     // UnitTypeID/Formation/Action scan -- Butpress.wav (button-strip clicks,
@@ -323,6 +348,25 @@ private:
     // Stage 8 W1-C: late-bound via setCombatLog (above), same lifetime as
     // sfx_ -- nullptr unless main.cpp's --combat-log flag was given.
     CombatLog* combatLog_ = nullptr;
+    // Stage 9 Task 11: late-bound via setPaths/setPrefs (above), same
+    // lifetime/nullptr-safety class as sfx_/combatLog_.
+    const GameDataPaths* paths_ = nullptr;
+    const Prefs* prefs_ = nullptr;
+
+    // Stage 9 Task 11: `Prefs::difficulty`'s int value (`FUN_00466b80`'s own
+    // arm selector -- combat.h's own statDamageSuccessProbability citation),
+    // 0 (Beginner) when prefs_ is unset -- the SAME degrade every
+    // difficulty-blind caller already had.
+    int difficultyForRules() const { return prefs_ ? static_cast<int>(prefs_->difficulty) : 0; }
+    // Stage 9 Task 11: the real turn-schedule day-phase boost (0/4/2 --
+    // TurnController::dayPhaseBonus, this file's own setPaths citation),
+    // reusing model_'s own set.info/state -- the SAME schedule-index
+    // resolution TurnController::isNight (battle_screen.h's devIssueRest)
+    // already reads, just the full 3-way boost instead of the binary flag. 0
+    // (day) when paths_ is unset.
+    int dayPhaseBonusForRules() const {
+        return paths_ ? TurnController::dayPhaseBonus(*paths_, model_.set.info, model_.state) : 0;
+    }
 
     // resolveAttack + its bookkeeping, shared by issueAttackOrder's direct and
     // move-and-attack paths: on success the undo button + shading refresh; on

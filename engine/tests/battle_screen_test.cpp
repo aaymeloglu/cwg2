@@ -2646,6 +2646,143 @@ TEST_CASE("Task 8.5: the Dig-in button sets dugIn, zeroes MP, and clears undo") 
     CHECK(s.undoEmpty());  // applyDigIn CLEARS undo, never pushes
 }
 
+// --- Stage 9 Task 11: difficulty/day-phase shell wiring -------------------
+//
+// The rules-layer consumers (statDamageSuccessProbability's difficulty arms,
+// combat_DrlTurnScheduleDamageBoost's 0/4/2 day-phase boost) are already
+// exhaustively formula-tested in attrition_test.cpp with hand-picked ints;
+// what THOSE tests can't see is whether the shell actually supplies the
+// real Prefs::difficulty/turn-schedule values instead of the literal-0
+// defaults every call site used to hand RestDigInStatParams/resolveAttack
+// (orders.h's own RestDigInStatParams citation, combat.h's own resolveAttack
+// citation). rng_ is a concrete StdRng (not FixedRng-injectable through
+// BattleScreen, this class's own constructor citation), so a value-boundary
+// test through a real RNG roll would be non-deterministic; these tests
+// instead check the RESOLVED values devDifficultyForRules/
+// devDayPhaseBonusForRules actually feed the rules layer -- the same
+// "testable decision, not side-effect" seam class as devVoiceForUnit.
+TEST_CASE("Stage 9 Task 11 [RE]: BattleScreenInput's own difficulty/day-phase seam "
+          "(issueDigIn/finalizeAttack) reads the real Prefs::difficulty, not the literal-0 "
+          "default -- proven by flipping ctx.prefs between Beginner and Advanced") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);  // ctx.prefs unset -- BattleScreenInput's own nullptr-safe degrade
+    CHECK(s.devIssueDigInDifficultyForTest() == 0);
+
+    Prefs prefs;
+    prefs.difficulty = Difficulty::Advanced;
+    h.ctx.prefs = &prefs;
+    s.enter(h.ctx);  // re-enter: setPrefs is late-bound, refreshed every enter() (this file's own citation)
+    CHECK(s.devIssueDigInDifficultyForTest() == 2);  // Difficulty::Advanced's int value, not 0
+}
+
+TEST_CASE("Stage 9 Task 11 [RE]: BattleScreenInput's own difficulty/day-phase seam "
+          "(issueDigIn/finalizeAttack) reads the real turn-schedule day-phase boost, not the "
+          "literal-0 default -- proven by advancing state.turn across kTurnTimeText's own "
+          "day/day/night rows") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    // kTurnTimeText: 3 rows, index 0/1 day (col1=0), index 2 night (col1=1);
+    // makeBareMap's own info.firstTurn.hour=0 -- turn 1 -> index 0 (day),
+    // turn 3 -> index (0+2)%3=2 (night), matching the isNight test's own
+    // rotation math (turn_test.cpp).
+    CHECK(s.model().state.turn == 1);
+    CHECK(s.devIssueDigInDayPhaseBonusForTest() == 0);  // day
+    s.modelForTest().state.turn = 3;
+    CHECK(s.devIssueDigInDayPhaseBonusForTest() == 4);  // night
+}
+
+TEST_CASE("Stage 9 Task 11 [RE]: BattleScreen's own four independent call sites "
+          "(devIssueRest/devApplyBulkResupply/finishEndTurn/the rest-modal confirm handler) "
+          "read the SAME real Prefs::difficulty and turn-schedule day-phase boost through "
+          "difficultyForRules/dayPhaseBonusForRules, not a literal-0 default") {
+    Harness h;
+    Prefs prefs;
+    prefs.difficulty = Difficulty::Intermediate;
+    h.ctx.prefs = &prefs;
+
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    CHECK(s.devDifficultyForRules(h.ctx) == 1);  // Difficulty::Intermediate's int value
+    CHECK(s.devDayPhaseBonusForRules(h.ctx) == 0);  // turn 1 -> index 0 -> day
+
+    s.modelForTest().state.turn = 3;  // -> index 2 -> night (this file's own rotation citation above)
+    CHECK(s.devDayPhaseBonusForRules(h.ctx) == 4);
+}
+
+// The seam tests above prove difficultyForRules()/dayPhaseBonusForRules()
+// (the HELPERS) resolve correctly; they can't catch a call site that stops
+// USING the helper (e.g. a revert back to a literal RestDigInStatParams{}).
+// This test drives the real devIssueRest() call site end to end through a
+// real StdRng (rng_ is a concrete StdRng, not FixedRng-injectable, this
+// class's own constructor citation) to an OBSERVABLE stat outcome. Both runs
+// add the SAME high-u7 leader (u7=99, rules_test::makeCapNeverBindsLeader's
+// own u7 value, added by hand here the same way the Stage 8 W3 fix-round
+// test above does -- combat_test_util.h isn't included in this file) so
+// FUN_00466640's rest/dig-in cap (Stage 9 Task 10) never crushes either
+// run's observation, isolating the comparison to P alone. The Advanced run
+// ALSO sets stat10/stat11 to a deliberately extreme negative pair (-1000
+// each, a contrived probe value, not a realistic in-game stat -- the SAME
+// class of hand-picked value attrition_test.cpp's own difficulty-2 formula
+// tests already use) so difficulty 2's own formula (combat.h's own
+// statDamageSuccessProbability citation) computes P = 0 - 20 +
+// round((99*2.0-1000-1000)*0.25) = deeply negative, mathematically BELOW
+// rng.roll(0,99)'s own [0,99] floor -- the rest buff can NEVER succeed a
+// single roll, so stat7/stat8 stay EXACTLY at their starting value.
+// Difficulty 0 (Beginner, ctx.prefs unset) uses the SAME leader but default
+// stat10/stat11 (irrelevant to a flat P=65) -- near-certain (not merely
+// possible, matching this file's own established "FixedRng-free real
+// StdRng... near-certain" precedent above) to succeed at least once across
+// kTerrFxText's own nonzero O-Rest/H-Rest columns, raising stat7/stat8. If
+// devIssueRest silently reverted to the literal difficulty-0 default, the
+// Advanced run would ALSO show P=65's near-certain rise instead of staying
+// flat -- exactly the mutation this test exists to catch.
+TEST_CASE("Stage 9 Task 11 [RE]: devIssueRest threads the real Prefs::difficulty end to end into "
+          "the rest stat buff's actual roll -- Advanced's formula arm computes a mathematically-"
+          "impossible P, leaving stat7/stat8 EXACTLY unchanged, while Beginner's P=65 raises them "
+          "with the SAME real StdRng, terrain fixture, and cap-never-binds leader") {
+    Harness h;
+    BattleScreen sBeginner(makeTestModel());
+    sBeginner.enter(h.ctx);  // ctx.prefs unset -> devDifficultyForRules degrades to 0 (Beginner)
+    sBeginner.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
+    sBeginner.setSupplyPoolForTest(0, 10000);
+    {
+        BattleState& st = sBeginner.modelForTest().state;
+        LeaderState commander;
+        commander.u7 = 99;
+        st.leaders.push_back(commander);
+        st.units[0].leaderIdx = int(st.leaders.size()) - 1;
+    }
+    const int stat7Before = sBeginner.model().state.units[0].stat7;
+    const int stat8Before = sBeginner.model().state.units[0].stat8;
+    REQUIRE(sBeginner.devIssueRest(h.ctx, SupplyTier::kFull).ok);
+    CHECK(sBeginner.model().state.units[0].stat7 > stat7Before);
+    CHECK(sBeginner.model().state.units[0].stat8 > stat8Before);
+
+    Prefs prefs;
+    prefs.difficulty = Difficulty::Advanced;
+    h.ctx.prefs = &prefs;
+    BattleScreen sAdvanced(makeTestModel());
+    sAdvanced.enter(h.ctx);
+    sAdvanced.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    sAdvanced.setSupplyPoolForTest(0, 10000);
+    {
+        BattleState& st = sAdvanced.modelForTest().state;
+        LeaderState commander;
+        commander.u7 = 99;
+        st.leaders.push_back(commander);
+        st.units[0].leaderIdx = int(st.leaders.size()) - 1;
+        st.units[0].stat10 = -1000;
+        st.units[0].stat11 = -1000;
+    }
+    const int stat7Before2 = sAdvanced.model().state.units[0].stat7;
+    const int stat8Before2 = sAdvanced.model().state.units[0].stat8;
+    REQUIRE(sAdvanced.devIssueRest(h.ctx, SupplyTier::kFull).ok);
+    CHECK(sAdvanced.model().state.units[0].stat7 == stat7Before2);
+    CHECK(sAdvanced.model().state.units[0].stat8 == stat8Before2);
+}
+
 TEST_CASE("Task 8.5: the 'R' hotkey opens the rest-and-resupply ladder modal") {
     Harness h;
     BattleScreen s(makeTestModel());

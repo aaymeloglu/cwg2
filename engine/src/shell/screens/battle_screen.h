@@ -290,6 +290,20 @@ public:
     std::optional<std::string> devVoiceForUnit(int stateUnitIdx, SoundFxAction action) const {
         return input_.voiceForUnit(stateUnitIdx, action);
     }
+    // Stage 9 Task 11 test seam, same "testable decision, not side-effect"
+    // class as devVoiceForUnit just above: the difficulty/day-phase values
+    // difficultyForRules()/dayPhaseBonusForRules() (private, below) actually
+    // resolve for devIssueRest/devApplyBulkResupply/finishEndTurn/the
+    // rest-modal confirm handler, without needing a real RNG roll (rng_ is a
+    // concrete StdRng, not FixedRng-injectable) to observe them indirectly.
+    int devDifficultyForRules(const AppContext& ctx) const { return difficultyForRules(ctx); }
+    int devDayPhaseBonusForRules(const AppContext& ctx) const { return dayPhaseBonusForRules(ctx); }
+    // Same seam class, for BattleScreenInput's OWN independent
+    // difficultyForRules()/dayPhaseBonusForRules() (issueDigIn/
+    // finalizeAttack, battle_screen_input.h's own citation) -- a late-bound
+    // seam, not ctx-parameterized like the pair above, so it needs no ctx arg.
+    int devIssueDigInDifficultyForTest() const { return input_.difficultyForRulesForTest(); }
+    int devIssueDigInDayPhaseBonusForTest() const { return input_.dayPhaseBonusForRulesForTest(); }
     void devOpenRestModal() { openRestModal(); }
     // Selects `hexId`'s first occupant directly (bypassing pixelToHex) --
     // main.cpp's --select dev flag has hex coordinates, not screen pixels,
@@ -396,8 +410,11 @@ public:
     OrderResult devIssueRest(AppContext& ctx, SupplyTier tier) {
         if (!model_.selectedUnit) return OrderResult{false, ""};
         const int unitIdx = *model_.selectedUnit;
-        const bool night = TurnController::isNight(ctx.paths, model_.set.info, model_.state);
-        const RestDigInStatParams stat{/*difficulty=*/0, /*timeOfDayBonus=*/night ? 4 : 0};
+        // Stage 9 Task 11: real Prefs::difficulty + the full turn-schedule
+        // day-phase boost (difficultyForRules/dayPhaseBonusForRules, below),
+        // superseding the prior difficulty-0/binary-night reading
+        // (RestDigInStatParams's own citation).
+        const RestDigInStatParams stat{difficultyForRules(ctx), dayPhaseBonusForRules(ctx)};
         const OrderResult r = applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
                                         transFx_, weapons_, tier, rng_, stat, &undo_);
         if (r.ok) {
@@ -414,7 +431,7 @@ public:
     // resolves silently" -- this is the "resolves" half (the effect still
     // happens), devFinishEndTurn below is the "silently" half (no modal
     // wrapper, no bulk-resupply PREVIEW dialog).
-    BulkResupplyResult devApplyBulkResupply(SupplyTier tier) {
+    BulkResupplyResult devApplyBulkResupply(AppContext& ctx, SupplyTier tier) {
         const BulkResupplyResult result =
             endTurnBulkResupply(model_.state, model_.state.currentSide, model_.set.map, weapons_, tier);
         // Stage 8 W3 -- the idle-unit auto-rest sweep (orders.md §5d,
@@ -425,12 +442,15 @@ public:
         // "DAT_005154d4... the player's OWN choice in the... end-turn
         // resupply modal" is this exact tier for a human side; AI sides
         // reuse whatever `devApplyBulkResupply` was called with
-        // (AiTurnDriver's own SupplyTier::kFull default). difficulty/
-        // day-phase bonus stay at the same 0/0 default the dig-in call site
-        // already accepts (battle_screen_input.cpp's own "no GameDataPaths
-        // handle" TODO) -- a pre-existing gap, not new to this sweep.
+        // (AiTurnDriver's own SupplyTier::kFull default). Stage 9 Task 11:
+        // difficulty/day-phase bonus now thread the real Prefs::difficulty +
+        // turn-schedule boost (difficultyForRules/dayPhaseBonusForRules,
+        // below -- same read devIssueRest above shares) instead of the
+        // literal-0 default this sweep used to share with the dig-in call
+        // site's own pre-existing gap.
         sweepIdleUnitsForAutoRest(model_.state, model_.state.currentSide, unitTypes_, weapons_, model_.set.map,
-                                  tileInfo_, terrFx_, transFx_, tier, rng_, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+                                  tileInfo_, terrFx_, transFx_, tier, rng_, difficultyForRules(ctx),
+                                  dayPhaseBonusForRules(ctx));
         return result;
     }
     // Clears the undo stack without touching anything else -- AiTurnDriver's
@@ -688,6 +708,24 @@ private:
     // arrivalModalMessage_ (the test seam) whenever the popped message is an
     // arrival one rather than the cached handover text.
     void openNextModal();
+
+    // Stage 9 Task 11: `Prefs::difficulty`'s int value / the real turn-
+    // schedule day-phase boost (`TurnController::dayPhaseBonus`, reusing the
+    // SAME schedule-index resolution `TurnController::isNight` already
+    // used), shared by this class's own four call sites (devIssueRest,
+    // devApplyBulkResupply, finishEndTurn, the rest-modal confirm handler in
+    // handleEvent) so the read lives in exactly one place per value rather
+    // than four independent copies -- `ctx` is already in scope at every one
+    // of those call sites, so (unlike `BattleScreenInput`, which needs a
+    // late-bound seam) this stays a plain private helper taking `ctx`
+    // directly. Exposed read-only via devDifficultyForRules/
+    // devDayPhaseBonusForRules above for the wiring test.
+    int difficultyForRules(const AppContext& ctx) const {
+        return ctx.prefs ? static_cast<int>(ctx.prefs->difficulty) : 0;
+    }
+    int dayPhaseBonusForRules(const AppContext& ctx) const {
+        return TurnController::dayPhaseBonus(ctx.paths, model_.set.info, model_.state);
+    }
 
     // Stage 6 Task 8.5: the actual modal-BUILDING half of the rest order --
     // input_.prepareRestModal() (Task 10 Step 0's extraction) validates the

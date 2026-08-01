@@ -113,6 +113,18 @@ public:
     static bool isNight(const GameDataPaths& paths, const ScenarioInfo& info,
                         const BattleState& state);
 
+    // Stage 9 Task 11: the SAME table `isNight` just above reads, but the
+    // full 0/4/2 day/night/dawn-dusk boost (gamedata/turn_schedule.h's own
+    // `turnScheduleDamageBoost` -- combat_DrlTurnScheduleDamageBoost,
+    // 00466610, re/notes/combat.md's Stage 8 W3 section) rather than the
+    // binary night flag `RestDigInStatParams`'s own callers had been reduced
+    // to (`orders.h`'s own "twilight stays a TODO" citation, now paid off).
+    // Reuses `turnScheduleIndex` exactly like `isNight` does -- one
+    // schedule-index resolution, two independent readers of it -- rather
+    // than re-deriving the turn->index rotation a second time.
+    static int dayPhaseBonus(const GameDataPaths& paths, const ScenarioInfo& info,
+                             const BattleState& state);
+
     // Ports state_CheckBattleEnd (004c0750) -- the end-check on the path the
     // player-facing END TURN command actually reaches (state.md's "End-check
     // lane": input_ApplyEndTurnCommand -> state_AdvanceTurnCampaign, gated by

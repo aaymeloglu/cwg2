@@ -331,8 +331,11 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // ordering (endHalf's own arrival/reset pass, above, is order-
     // independent of this sweep: neither reads mp/fired/movedThisHalf, the
     // only fields endHalf's own tail touches).
+    // Stage 9 Task 11: real Prefs::difficulty + turn-schedule day-phase boost
+    // (difficultyForRules/dayPhaseBonusForRules, battle_screen.h) -- was the
+    // same literal-0 default the idle-rest sweep shared.
     sweepRoutedUnitsForRally(model_.state, model_.state.currentSide, unitTypes_, weapons_, model_.set.map, tileInfo_,
-                            terrFx_, transFx_, rng_, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+                            terrFx_, transFx_, rng_, difficultyForRules(ctx), dayPhaseBonusForRules(ctx));
     if (combatLog_) {
         combatLog_->logTurnTransition(endingTurn, endingHalf, result.turnAdvanced,
                                       combatLogSideSummaryFor(model_, 0), combatLogSideSummaryFor(model_, 1));
@@ -1331,6 +1334,12 @@ void BattleScreen::enter(AppContext& ctx) {
         // place as ctx.sfx just above.
         combatLog_ = ctx.combatLog;
         input_.setCombatLog(ctx.combatLog);
+        // Stage 9 Task 11: same late-bound pattern as setSfx/setCombatLog just
+        // above -- ctx.paths/ctx.prefs aren't available at BattleScreenInput's
+        // own construction time either. ctx.prefs stays nullable (headless/
+        // tests, the SAME convention ctx.prefs->videoClips below follows).
+        input_.setPaths(&ctx.paths);
+        input_.setPrefs(ctx.prefs);
         // Stage 7 Task 9: the combat-clip table (gamedata/videotable.h),
         // loaded the same way/place as soundFx_ just above.
         videoTable_ = loadVideoTable(ctx.paths.spreadDir() / "VIDEO.TXT");
@@ -1588,11 +1597,12 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             pendingResupply_ = PendingResupply::kNone;
             if (confirmed && pending == PendingResupply::kRest && model_.selectedUnit) {
                 const int unitIdx = *model_.selectedUnit;
-                // Task 15 stat buff: wire the real turn-schedule night flag
-                // into the time-of-day bonus (+4 night / +0 day; twilight +2
-                // stays a TODO -- the port's schedule flag is binary).
-                const bool night = TurnController::isNight(ctx.paths, model_.set.info, model_.state);
-                const RestDigInStatParams stat{/*difficulty=*/0, /*timeOfDayBonus=*/night ? 4 : 0};
+                // Task 15 stat buff, Stage 9 Task 11: the real turn-schedule
+                // day-phase boost (dayPhaseBonusForRules -- the full 0/4/2
+                // day/night/dawn-dusk reading, paying off the prior binary-
+                // night approximation) AND the real Prefs::difficulty
+                // (difficultyForRules, battle_screen.h).
+                const RestDigInStatParams stat{difficultyForRules(ctx), dayPhaseBonusForRules(ctx)};
                 const OrderResult r =
                     applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
                              transFx_, weapons_, tier, rng_, stat, &undo_);
@@ -1615,7 +1625,7 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
                 // duplicated endTurnBulkResupply call pair into one and
                 // closes that hole -- human and AI end-turns now share
                 // identical bulk-resupply + idle-rest-sweep behavior.
-                devApplyBulkResupply(tier);
+                devApplyBulkResupply(ctx, tier);
                 finishEndTurn(ctx);
             }
             // Escape-cancelled: no order applied (rest) / no turn advance

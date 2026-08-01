@@ -103,6 +103,80 @@ TEST_CASE("statDamageSuccessProbability: difficulty 2's real formula, hand-deriv
           30);  // bonus gate needs BOTH mode!=kSubtract AND rearAttackEligible
 }
 
+// T8 spec-review input (Stage 9 Task 11's own citation): the difficulty-2
+// formula tests just above call statDamageSuccessProbability directly with
+// hand-picked ints for leaderU7/stat10/stat11 -- they can't see a bounds/
+// transform regression in the REAL leaderU7For/leaderInfluenceValue(
+// kSeverityBias) chain (combat.h's own citation: leaderU7For is a thin
+// `int(...)` wrapper over a `double` read off a real LeaderState, copied from
+// LeaderRecord at buildBattleState time -- an uncapped, unclamped chain
+// unlike kMoraleBlend's own [1,99] clamp at its call site). This test drives
+// applyTerrainStatDamage's difficulty-2 arm through a REAL unit + a REAL
+// leader (u7=40, resolved via resolveRoster/buildBattleState, NOT constructed
+// by hand-calling the pure formula function) so a regression in that chain
+// -- e.g. leaderU7For silently returning 0, or truncating instead of
+// rounding -- would flip this test's own pass/fail boundary, not just shift
+// a directly-supplied int.
+TEST_CASE("applyTerrainStatDamage: difficulty 2's formula through the REAL leaderU7For/"
+          "leaderInfluenceValue(kSeverityBias) chain, not a hand-picked int [RE: rearAttackBonus - "
+          "20 + round((leaderU7*2.0 + stat10 + stat11) * 0.25), leaderU7 from a real leader]") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    LeaderRecord commander;
+    commander.id = 9100;  // distinct from combat_test_util.h's own id 9000 (makeCapNeverBindsLeader)
+    commander.u7 = 40;
+    set.roster.units[0].leaderId = commander.id;
+    set.roster = resolveRoster(set.roster.units, {commander}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.units[0].leaderIdx >= 0);  // the leader actually resolved, not the no-leader fallback
+    st.units[0].stat10 = 30;
+    st.units[0].stat11 = 20;
+    st.units[0].stat7 = 50;
+    st.units[0].stat8 = 50;
+    // leaderU7For(st, unit) reads leaderInfluenceValue(kSeverityBias) ->
+    // LeaderState::u7 (copied from LeaderRecord::u7=40 above) -> int(40.0) --
+    // the REAL chain, not a hand-picked int passed straight to the formula.
+    REQUIRE(leaderU7For(st, st.units[0]) == 40);
+    // weighted = (40*2.0+30+20)*0.25 = 32.5 -> roundHalfAway = 33 (half away
+    // from zero); kSubtract -> rearAttackBonus structurally 0; P = 0-20+33 =
+    // 13.
+
+    FixedRng succeeds(12);  // 12 < 13 -- every trial succeeds
+    applyTerrainStatDamage(st, 0, TerrainDamageClass::kDefend, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
+                           fx.transFx, /*difficulty=*/2, /*timeOfDayBonus=*/0, succeeds);
+    // O-Defend=8 -> N=round(8*0.5)=4; H-Defend=14 -> N=round(14*0.5)=7
+    // (makeAttritionTerrFx's own fixture, this file's own kDefend citation).
+    CHECK(st.units[0].stat7 == 46);  // 50-4
+    CHECK(st.units[0].stat8 == 43);  // 50-7
+}
+
+TEST_CASE("applyTerrainStatDamage: difficulty 2's formula through the REAL leader chain -- the "
+          "SAME P=13 boundary, roll==13 (not < 13) fails every trial, proving this is a genuine "
+          "P-threshold test and not merely 'any nonzero roll succeeds'") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    LeaderRecord commander;
+    commander.id = 9100;
+    commander.u7 = 40;
+    set.roster.units[0].leaderId = commander.id;
+    set.roster = resolveRoster(set.roster.units, {commander}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.units[0].leaderIdx >= 0);
+    st.units[0].stat10 = 30;
+    st.units[0].stat11 = 20;
+    st.units[0].stat7 = 50;
+    st.units[0].stat8 = 50;
+    REQUIRE(leaderU7For(st, st.units[0]) == 40);
+
+    FixedRng fails(13);  // 13 < 13 is false -- every trial fails
+    applyTerrainStatDamage(st, 0, TerrainDamageClass::kDefend, fx.unitTypes, fx.map, fx.tileInfo, fx.terrFx,
+                           fx.transFx, /*difficulty=*/2, /*timeOfDayBonus=*/0, fails);
+    CHECK(st.units[0].stat7 == 50);  // unchanged
+    CHECK(st.units[0].stat8 == 50);
+}
+
 // ---------------------------------------------------------------------------
 // applyTerrainStatDamage -- component 1.
 // ---------------------------------------------------------------------------

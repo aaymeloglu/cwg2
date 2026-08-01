@@ -196,6 +196,11 @@ bool TurnController::isNight(const GameDataPaths& paths, const ScenarioInfo& inf
     return turnScheduleIsNight(paths, turnScheduleIndex(paths, info, state.turn));
 }
 
+int TurnController::dayPhaseBonus(const GameDataPaths& paths, const ScenarioInfo& info,
+                                  const BattleState& state) {
+    return turnScheduleDamageBoost(paths, turnScheduleIndex(paths, info, state.turn));
+}
+
 bool sideHasLivingUnits(const BattleState& state, int side) {
     for (const BattleUnit& bu : state.units)
         if (bu.side == side && bu.men > 0) return true;

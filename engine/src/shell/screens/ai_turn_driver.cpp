@@ -147,7 +147,7 @@ void AiTurnDriver::endHalf(AppContext& ctx) {
     // Bulk-resupply "resolves silently" (ai.md) -- apply the SAME
     // endTurnBulkResupply effect a human's confirmed bulk modal would, with
     // no widget ever shown.
-    screen_.devApplyBulkResupply(SupplyTier::kFull);
+    screen_.devApplyBulkResupply(ctx, SupplyTier::kFull);
     // See this header's own "UNDO" citation: cleared again here so none of
     // this half's own AI-authored move/attack undo entries survive into the
     // human's next intervening turn.

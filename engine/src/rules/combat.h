@@ -1368,14 +1368,17 @@ struct AttackResult {
 // pre-existing call site keeps compiling unchanged): thread straight through
 // to the new per-attack org/health decrement package's own
 // `statDamageSuccessProbability`/`applyTerrainStatDamage`/
-// `applyHotLeadStatDamage` calls below. Matches `RestDigInStatParams`'s own
-// established convention (orders.h) of a caller-supplied difficulty/day-
-// phase pair rather than resolveAttack reaching into `Prefs`/
-// `GameDataPaths` itself -- no shell call site currently has both in scope
-// at its own resolveAttack call (the SAME pre-existing gap
-// `BattleScreenInput::issueDigIn`'s own citation already discloses for
-// Rest/DigIn); real wiring is a follow-up at whichever call site gains that
-// data, not invented here.
+// `applyHotLeadStatDamage` calls below, AND (via this function's own internal
+// `prepareAttackFormation` call) the melee-reform formation-fatigue
+// decrement. Matches `RestDigInStatParams`'s own established convention
+// (orders.h) of a caller-supplied difficulty/day-phase pair rather than
+// resolveAttack reaching into `Prefs`/`GameDataPaths` itself. WIRED (Stage 9
+// Task 11): `BattleScreenInput::finalizeAttack` -- the one shell call site,
+// covering every human/AI attack path via `issueAttackOrder`/`devIssueAttack`
+// -- now threads the real `Prefs::difficulty` + turn-schedule day-phase
+// boost through (setPaths/setPrefs's own citation); the dev grind harness
+// (`shell/attack_grind.cpp`) deliberately keeps the literal-0 defaults --
+// a fixed-condition test tool, not a real player-facing surface.
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                            const TileInfoTable& tileInfo, const ScenarioMap& map, Rng& rng, UndoStack* undo,

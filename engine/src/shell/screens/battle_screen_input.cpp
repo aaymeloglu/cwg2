@@ -291,13 +291,13 @@ OrderResult BattleScreenInput::issueDigIn() {
     const int unitIdx = *model_.selectedUnit;
     if (model_.state.units[size_t(unitIdx)].side != model_.state.currentSide) return {false, ""};
 
-    // RestDigInStatParams{}: default difficulty (P=65) and day-time (+0) --
-    // BattleScreenInput has no GameDataPaths handle to read TurnController::
-    // isNight, so the dig-in stat buff's time-of-day bonus stays 0 here (TODO:
-    // thread paths/info in to wire the real night flag, as the rest call site
-    // in battle_screen.cpp already does).
+    // Stage 9 Task 11: the real Prefs::difficulty + turn-schedule day-phase
+    // boost (setPaths/setPrefs's own citation) -- was RestDigInStatParams{}'s
+    // literal difficulty-0/day-phase-0 defaults, a disclosed pre-existing gap
+    // (orders.h's own RestDigInStatParams citation) this task pays off.
+    const RestDigInStatParams stat{difficultyForRules(), dayPhaseBonusForRules()};
     const OrderResult result = applyDigIn(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_,
-                                          terrFx_, transFx_, weapons_, rng_, RestDigInStatParams{}, &undo_);
+                                          terrFx_, transFx_, weapons_, rng_, stat, &undo_);
     if (!result.ok) {
         rejectHint(result.reason, "");
         return result;
@@ -322,8 +322,16 @@ std::optional<BattleScreenInput::RestModalRequest> BattleScreenInput::prepareRes
 }
 
 AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, StackTargetChoice choice) {
-    const AttackResult result = resolveAttack(model_.state, unitIdx, toHexId, unitTypes_, weapons_, terrFx_,
-                                              transFx_, tileInfo_, model_.set.map, rng_, &undo_, choice);
+    // Stage 9 Task 11: the real Prefs::difficulty + turn-schedule day-phase
+    // boost (setPaths/setPrefs's own citation), threaded into resolveAttack's
+    // own per-attack org/health decrement package AND (transitively, via
+    // resolveAttack's internal prepareAttackFormation call, combat.cpp) the
+    // melee-reform formation-fatigue decrement -- was resolveAttack's own
+    // literal-0 defaults, combat.h's own resolveAttack citation's disclosed
+    // pre-existing gap, now paid off.
+    const AttackResult result =
+        resolveAttack(model_.state, unitIdx, toHexId, unitTypes_, weapons_, terrFx_, transFx_, tileInfo_,
+                      model_.set.map, rng_, &undo_, choice, difficultyForRules(), dayPhaseBonusForRules());
     if (result.ok) {
         hud_.setUndoEnabled(!undo_.empty());  // resolveAttack CLEARS undo_ on success (gameplay.md §5)
         recomputeMoveRange();  // the attacker's MP/fired state changed -- shading follows
