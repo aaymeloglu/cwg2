@@ -819,7 +819,7 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
 // gap the original never had to close -- disclosed, not silently patched;
 // whether to floor `leaderInfluenceValue` itself at the source (matching
 // the original's own guarantee) or leave each consumer as-is is an open
-// question for whoever picks up the tracking issue, not resolved here.
+// question for whoever picks up GH #27, not resolved here.
 enum class LeaderInfluenceSlot {
     kMoraleBlend,   // +0x68 / u6 -- refreshUnitMorale's leaderBlend
     kSeverityBias,  // +0x6c / u7 -- statDamageSuccessProbability's difficulty-2 arm (via leaderU7For); applyRestDigInCap
