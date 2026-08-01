@@ -1,7 +1,10 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <optional>
+#include <utility>
+#include <vector>
 
 #include "gamedata/game_set.h"
 #include "rules/battle_state.h"
@@ -52,8 +55,48 @@ struct BattleModel {
     // construction shape that leaves the private index stale, so this
     // constructor is the ONE place that invariant gets re-established
     // rather than requiring every caller to remember to call it themselves.
-    BattleModel(ScenarioSet s, BattleState restored) : set(std::move(s)), state(std::move(restored)) {
+    //
+    // Stage 9 T3 fix round (coordinator-ruled 76781e4): `rebuildUnitIndex`
+    // only re-establishes MEMBERSHIP -- it flattens every multi-occupant
+    // hex to ascending-index order (`rules/battle_state.h`'s own
+    // correction on that method). `hexOrders` is the plain-typed carrier
+    // for the load path's own `SaveGame::hexOrders` (this file stays
+    // rules+gamedata-only per the layering rule, so it can't take a
+    // `SaveGame`/include `shell/save_file.h` directly -- the caller,
+    // T5's loader, unpacks that field into this parameter). Order
+    // matters: `combat.cpp`'s `fixupDefenderSet` reads `unitsAt(hex)[0]`
+    // as the return-fire shooter (absent an artillery-sort tiebreak),
+    // and `checkRearAttack` reads `occupants[0]` directly -- silently
+    // renormalizing a movement-formed stack's arrival order would change
+    // which unit answers an attack.
+    //
+    // ALL-OR-NOTHING across the whole `hexOrders` batch (mirrors
+    // `BattleScreen`'s own RNG restore-bundle philosophy, Task 3 round
+    // 1): every entry is validated against the membership `rebuildUnitIndex`
+    // just established BEFORE any is applied, so a batch with one bad
+    // entry (a hex whose stored order doesn't match its own current
+    // occupants -- hand-crafted or corrupted; the real gate is
+    // `save_file.cpp`'s `parseSaveText`, which already rejects this at
+    // parse time) degrades to the SAME safe default for every hex
+    // (ascending index, `rebuildUnitIndex`'s own order) rather than a mix
+    // of some hexes restored and others not.
+    BattleModel(ScenarioSet s, BattleState restored,
+               const std::vector<std::pair<int, std::vector<int>>>& hexOrders = {})
+        : set(std::move(s)), state(std::move(restored)) {
         state.rebuildUnitIndex();
+        bool allValid = true;
+        for (const auto& [hexId, order] : hexOrders) {
+            std::vector<int> current = state.unitsAt(hexId);
+            std::sort(current.begin(), current.end());
+            std::vector<int> sortedOrder = order;
+            std::sort(sortedOrder.begin(), sortedOrder.end());
+            if (current != sortedOrder) {
+                allValid = false;
+                break;
+            }
+        }
+        if (allValid)
+            for (const auto& [hexId, order] : hexOrders) state.applyHexOrder(hexId, order);
     }
 
     ScenarioSet set;

@@ -208,6 +208,66 @@ TEST_CASE("rebuildUnitIndex reconstructs unitsAt from units[i].hexId alone, "
     CHECK(scrambled.unitsAt(909) == std::vector<int>{0});
 }
 
+// Stage 9 T3 fix round [INV] (coordinator-ruled 76781e4): applyHexOrder/
+// multiOccupantHexOrders -- the order-restoring seam rebuildUnitIndex
+// alone can't provide (it only reconstructs MEMBERSHIP, always ascending-
+// index -- see battle_state.h's own correction on that method). Builds a
+// MOVEMENT-FORMED stack where the HIGHER build-index unit (slot 2) arrives
+// at the hex FIRST and the lower-index unit (slot 0) arrives second --
+// lived order [2, 0], the non-ascending case that's the whole point of
+// this seam (an ascending-by-coincidence stack wouldn't distinguish
+// "order preserved" from "order silently rebuilt"). Captures it via
+// multiOccupantHexOrders(), scrambles the index back to
+// rebuildUnitIndex()'s ascending default (LOSING the lived order, same as
+// the load path's own unconditional rebuild), then restores it via
+// applyHexOrder(). Mutation-verified: skip the applyHexOrder call
+// (rebuild only) -> the final CHECK fails (order would read ascending
+// [0, 2], not the lived [2, 0]).
+TEST_CASE("applyHexOrder restores a movement-formed (non-ascending) stack's lived "
+          "order; multiOccupantHexOrders captures exactly the multi-occupant hexes") {
+    ScenarioSet set = makeSet({
+        makeUnitWithStats(1000, 0, /*hexId=*/707, 0, 50, 50),
+        makeUnitWithStats(1001, 0, /*hexId=*/808, 0, 50, 50),
+        makeUnitWithStats(1002, 0, /*hexId=*/909, 0, 50, 50),
+    });
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.units.size() == 3);
+    st.moveUnit(0, 909);  // slot 0 (built at 707) arrives at 909 AFTER slot 2 was already there
+    REQUIRE(st.unitsAt(909) == std::vector<int>{2, 0});  // lived order: 2 first, 0 second -- non-ascending
+
+    // multiOccupantHexOrders: exactly the one 2-occupant hex (808's single
+    // occupant, slot 1, is excluded -- nothing to order), sorted by hexId
+    // (trivially satisfied here with one entry, but matches the method's
+    // own documented contract).
+    const auto orders = st.multiOccupantHexOrders();
+    REQUIRE(orders.size() == 1);
+    CHECK(orders[0].first == 909);
+    CHECK(orders[0].second == std::vector<int>{2, 0});
+
+    st.rebuildUnitIndex();  // the load path's own membership-only rebuild -- LOSES the lived order
+    REQUIRE(st.unitsAt(909) == std::vector<int>{0, 2});  // now ascending, NOT the lived order anymore
+
+    REQUIRE(st.applyHexOrder(909, orders[0].second));  // restore the lived order
+    CHECK(st.unitsAt(909) == std::vector<int>{2, 0});  // back to non-ascending -- the mutation tooth
+}
+
+TEST_CASE("applyHexOrder rejects a non-permutation and leaves the hex untouched [INV]") {
+    ScenarioSet set = makeSet({
+        makeUnitWithStats(1000, 0, /*hexId=*/707, 0, 50, 50),
+        makeUnitWithStats(1001, 0, /*hexId=*/707, 0, 50, 50),
+    });
+    BattleState st = buildBattleState(set);
+    REQUIRE(st.unitsAt(707) == std::vector<int>{0, 1});
+
+    CHECK_FALSE(st.applyHexOrder(707, {0}));         // missing an occupant
+    CHECK_FALSE(st.applyHexOrder(707, {0, 1, 5}));   // extra/unknown index
+    CHECK_FALSE(st.applyHexOrder(707, {0, 0}));      // duplicate, not a real permutation
+    CHECK(st.unitsAt(707) == std::vector<int>{0, 1});  // untouched by every rejected call
+
+    CHECK(st.applyHexOrder(707, {1, 0}));  // a genuine permutation IS accepted
+    CHECK(st.unitsAt(707) == std::vector<int>{1, 0});
+}
+
 // Stage 9 save/load Task 3 [INV]: BattleModel's restore constructor
 // (battle/battle_model.h) -- splices an already-final BattleState in
 // (skipping buildBattleState entirely, provably: `turn`/`currentSide` below
@@ -245,4 +305,78 @@ TEST_CASE("BattleModel's restore constructor splices a BattleState in place of "
     CHECK(m.state.currentSide == 1);
     CHECK(m.state.unitsAt(707) == restored.unitsAt(707));
     CHECK(m.state.unitsAt(808) == restored.unitsAt(808));
+}
+
+namespace {
+// Shared by the two hexOrders tests below: two movement-formed
+// (non-ascending) stacks -- hex 303 gets [2, 0] (slot 2 arrived first),
+// hex 404 gets [3, 1] (slot 3 arrived first). A bulk-populated units-only
+// copy (parseSaveText's own shape) is what BattleModel's restore
+// constructor actually receives; `orders` is what a caller (the load
+// path) would thread in as the ctor's hexOrders param.
+struct TwoStackFixture {
+    ScenarioSet set;
+    BattleState bulk;  // units only, no order -- construction input
+    std::vector<std::pair<int, std::vector<int>>> orders;  // the correct, captured order
+};
+
+TwoStackFixture makeTwoStackFixture() {
+    ScenarioSet set = makeSet({
+        makeUnitWithStats(1000, 0, /*hexId=*/101, 0, 50, 50),  // slot 0
+        makeUnitWithStats(1001, 0, /*hexId=*/202, 0, 50, 50),  // slot 1
+        makeUnitWithStats(1002, 0, /*hexId=*/303, 0, 50, 50),  // slot 2
+        makeUnitWithStats(1003, 0, /*hexId=*/404, 0, 50, 50),  // slot 3
+    });
+    BattleState st = buildBattleState(set);
+    st.moveUnit(0, 303);  // slot 0 arrives at 303 AFTER slot 2 -- lived order [2, 0]
+    st.moveUnit(1, 404);  // slot 1 arrives at 404 AFTER slot 3 -- lived order [3, 1]
+    REQUIRE(st.unitsAt(303) == std::vector<int>{2, 0});
+    REQUIRE(st.unitsAt(404) == std::vector<int>{3, 1});
+
+    TwoStackFixture fx;
+    fx.set = set;
+    fx.orders = st.multiOccupantHexOrders();
+    fx.bulk.units = st.units;  // membership only -- the parseSaveText shape
+    return fx;
+}
+}  // namespace
+
+// Stage 9 T3 fix round [INV] (coordinator-ruled 76781e4): BattleModel's
+// restore constructor threads `hexOrders` through to `applyHexOrder` for
+// EVERY entry when all validate -- both movement-formed stacks come out
+// in their lived (non-ascending) order, not rebuildUnitIndex()'s
+// ascending default. Mutation-verified: comment out the `if (allValid)`
+// application loop in battle_model.h -> both CHECKs below fail (ascending
+// [0,2]/[1,3] instead of the lived [2,0]/[3,1]).
+TEST_CASE("BattleModel's restore constructor applies hexOrders: both movement-formed "
+          "stacks come out in their lived, non-ascending order") {
+    TwoStackFixture fx = makeTwoStackFixture();
+    BattleModel m(fx.set, std::move(fx.bulk), fx.orders);
+    CHECK(m.state.unitsAt(303) == std::vector<int>{2, 0});
+    CHECK(m.state.unitsAt(404) == std::vector<int>{3, 1});
+}
+
+// Stage 9 T3 fix round [INV] (coordinator-ruled 76781e4): ALL-OR-NOTHING --
+// one entry in the hexOrders batch naming a unit that isn't actually on
+// that hex (a corrupt/hand-crafted bundle; the real gate is save_file.cpp's
+// parseSaveText, which rejects this at parse time) must NOT let the OTHER,
+// perfectly valid entry apply either -- both hexes fall back to
+// rebuildUnitIndex()'s ascending default, never a mix of "one hex restored,
+// one hex not". Mutation-verified: change the ctor's two-phase validate-
+// then-apply to apply each entry independently (drop the `allValid` gate)
+// -> the hex-303 CHECK below flips to PASS on the WRONG basis (the valid
+// entry alone would apply), catching a regression back to per-entry
+// application.
+TEST_CASE("BattleModel's restore constructor hexOrders: one invalid entry blocks the "
+          "WHOLE batch, not just its own hex [REQUIRED -- all-or-nothing contract]") {
+    TwoStackFixture fx = makeTwoStackFixture();
+    std::vector<std::pair<int, std::vector<int>>> badOrders = fx.orders;
+    for (auto& [hexId, order] : badOrders)
+        if (hexId == 404) order = {3, 99};  // 99 isn't on this hex -- not a permutation
+
+    BattleModel m(fx.set, std::move(fx.bulk), badOrders);
+    // Hex 303's entry was VALID on its own, but must still be discarded --
+    // ascending [0, 2], not the lived [2, 0].
+    CHECK(m.state.unitsAt(303) == std::vector<int>{0, 2});
+    CHECK(m.state.unitsAt(404) == std::vector<int>{1, 3});
 }

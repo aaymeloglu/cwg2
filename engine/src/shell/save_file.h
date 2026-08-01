@@ -4,6 +4,8 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "rules/ai_planner.h"
 #include "rules/battle_state.h"
@@ -41,6 +43,22 @@ struct SaveGame {
     // of silently rebuilding from scratch). nullopt for a side that hasn't
     // planned yet this battle (or isn't AI-controlled).
     std::array<std::optional<AiPlan>, 2> aiPlans;
+    // Stage 9 T3 fix round (coordinator-ruled 76781e4, T3 spec-review
+    // catch): per-hex occupant ORDER, one (hexId, unit indices in LIVED
+    // order) pair for every hex `state` currently holds 2+ occupants on --
+    // a hex with 0-1 occupants has no entry. `state.unitsByHex_`'s own
+    // MEMBERSHIP is definitionally reconstructible from `units[i].hexId`
+    // (`BattleState::rebuildUnitIndex`), but WHICH occupant arrived first
+    // is arrival history, not a function of hexId, and it is combat-
+    // consequential: `combat.cpp`'s `fixupDefenderSet` reads
+    // `unitsAt(hex)[0]` as the return-fire shooter absent an
+    // artillery-sort tiebreak, and `checkRearAttack` reads `occupants[0]`
+    // directly -- a rebuild-only load would silently renormalize a
+    // movement-formed stack to ascending-index order. Populated via
+    // `BattleState::multiOccupantHexOrders()` (already sorted by hexId);
+    // applied via `BattleState::applyHexOrder`/`BattleModel`'s restore
+    // constructor.
+    std::vector<std::pair<int, std::vector<int>>> hexOrders;
 };
 
 // Pure text <-> SaveGame, no file I/O, never throws. `writeSaveText` is a
@@ -72,7 +90,14 @@ struct SaveGame {
 // numbered sections physically present than a count key promises (e.g. a
 // stray `[unit 5]` when `units=3`) -- is tolerated silently: only sections
 // `0..count-1` are ever read, extra content past the declared count is
-// unknown-content the same forward-compat rule above already covers.
+// unknown-content the same forward-compat rule above already covers; (5)
+// (Stage 9 T3 fix round) a `[stacks]` entry whose stored occupant order
+// isn't an exact permutation of that hex's own rebuilt `[unit N]`/
+// `[reinforcement N]` membership -- unlike an individual unit FIELD's
+// lenient default, a stack order that names a unit not actually on that
+// hex (or omits one that is) can't be silently degraded to SOME default
+// without risking a wrong return-fire shooter, so it's treated the same
+// as a truncated section: corruption, not a stray edit.
 std::string writeSaveText(const SaveGame& save);
 std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err);
 

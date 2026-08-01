@@ -3,6 +3,7 @@
 #include <array>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "gamedata/game_set.h"
@@ -583,7 +584,56 @@ struct BattleState {
     // built the normal `buildBattleState` way) as a defensive no-op.
     // `pendingReinforcements` is NOT indexed here, matching `unitsByHex_`'s
     // existing contract: only on-board `units` ever occupy a hex.
+    //
+    // CORRECTION (T3 spec review, coordinator-ruled 76781e4): the
+    // "definitionally reconstructible from hexId alone" claim above holds
+    // for MEMBERSHIP ONLY -- which `units` slots occupy a hex, as an
+    // unordered set. It does NOT hold for per-hex ORDER: this rebuild
+    // always produces ascending-index order for a multi-occupant hex,
+    // which silently DISCARDS the real arrival order whenever it wasn't
+    // already ascending (e.g. a higher-index unit that moved onto a hex
+    // a lower-index unit already held). Order is arrival HISTORY, not a
+    // function of hexId, and it is combat-consequential: `combat.cpp`'s
+    // `fixupDefenderSet` reads `unitsAt(hex)[0]` as the return-fire
+    // shooter absent an artillery-sort tiebreak, and `checkRearAttack`
+    // reads `occupants[0]` directly. `applyHexOrder`/
+    // `multiOccupantHexOrders` below are the seam that saves/restores
+    // order separately from this membership-only rebuild.
     void rebuildUnitIndex();
+
+    // Stage 9 save/load Task 3 fix round (coordinator-ruled 76781e4):
+    // overwrites hex `hexId`'s occupant order to `order`, but ONLY if
+    // `order` is a permutation of that hex's CURRENT membership (as
+    // `unitsAt(hexId)` reports it, in whatever order the map already
+    // holds) -- returns false and leaves `unitsByHex_` untouched
+    // otherwise. The permutation check is the load-bearing safety net: a
+    // caller (the load path) restoring order data for a hex whose
+    // membership doesn't actually match anymore (corrupt/hand-edited
+    // save, or a BattleState that has since diverged) would otherwise
+    // silently install a bogus occupant list -- `unitsAt` returning
+    // indices that don't belong to that hex, or dropping ones that do,
+    // is exactly the kind of silently-wrong state this file's other
+    // mutators (addUnit/moveUnit/evictUnit) are structured to make
+    // impossible by construction; this is the same guarantee for the
+    // one mutator that takes caller-supplied data rather than deriving
+    // its own. `save_file.cpp`'s `parseSaveText` is the intended caller
+    // (validating `[stacks]` entries against the membership its own
+    // `rebuildUnitIndex()` call just established); `BattleModel`'s
+    // restore constructor calls it a second time (from `SaveGame::
+    // hexOrders`, a plain-typed copy of the same data) since its own
+    // unconditional `rebuildUnitIndex()` call re-flattens order back to
+    // ascending first.
+    bool applyHexOrder(int hexId, const std::vector<int>& order);
+
+    // Stage 9 save/load Task 3 fix round: the save-side counterpart to
+    // `applyHexOrder` -- one (hexId, occupant order) pair per hex
+    // currently holding 2+ occupants (a single-occupant or empty hex has
+    // no order to lose, so no entry), sorted by hexId for a deterministic,
+    // fixpoint-stable output (the same rationale `vpOwner`'s own sorted
+    // save_file.cpp emission already documents -- `unitsByHex_` is an
+    // `unordered_map`, so its OWN bucket order is not itself meaningful or
+    // stable). `BattleScreen::buildSaveGame()` is the intended caller.
+    std::vector<std::pair<int, std::vector<int>>> multiOccupantHexOrders() const;
 
 private:
     friend BattleState buildBattleState(const ScenarioSet& set);

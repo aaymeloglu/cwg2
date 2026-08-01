@@ -1,6 +1,7 @@
 #include "shell/save_file.h"
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <sstream>
 
@@ -366,6 +367,20 @@ std::string writeSaveText(const SaveGame& save) {
     for (size_t i = 0; i < save.state.leaders.size(); ++i)
         writeLeader(out, static_cast<int>(i), save.state.leaders[i]);
 
+    // [stacks] -- per-hex occupant ORDER (Stage 9 T3 fix round, coordinator-
+    // ruled 76781e4 -- see save_file.h's own SaveGame::hexOrders citation
+    // for WHY this is separate from [unit N]'s own hexid field: membership
+    // is reconstructible from hexId, arrival ORDER is not). One `hex<id>=
+    // idx0,idx1,...` line per multi-occupant hex, `save.hexOrders` already
+    // sorted by hexId (BattleState::multiOccupantHexOrders()'s own
+    // contract) for a deterministic, fixpoint-stable text output. Omitted
+    // entirely when empty (no stacked hexes this battle).
+    if (!save.hexOrders.empty()) {
+        out << "\n[stacks]\n";
+        for (const auto& [hexId, order] : save.hexOrders)
+            out << "hex" << hexId << "=" << csvJoinInts(order) << "\n";
+    }
+
     // [vp] -- vpOwner pairs (sorted by hexId for a deterministic, fixpoint-
     // stable text output regardless of the source `unordered_map`'s own
     // bucket order) + the two victory-point accumulators + supplyPool.
@@ -467,6 +482,39 @@ std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err)
         save.state.leaders.reserve(static_cast<size_t>(std::max(leaderCount, 0)));
         for (int i = 0; i < leaderCount; ++i)
             save.state.leaders.push_back(parseLeader(root.section("leader " + std::to_string(i))));
+
+        // [stacks] -- optional; per-hex occupant ORDER (Stage 9 T3 fix
+        // round, save_file.h's own SaveGame::hexOrders citation). Rebuilds
+        // the membership index FIRST (units/reinforcements above are fully
+        // populated by this point, so `unitsAt()` reads real membership,
+        // not a stale/empty map) -- `applyHexOrder` then validates each
+        // stored entry against that membership and applies it in the same
+        // call, so `save.state` itself comes out of this function already
+        // order-consistent even for a caller that uses it directly without
+        // going through `BattleModel`'s own restore constructor (which
+        // re-derives the SAME order from `save.hexOrders` below, since its
+        // own unconditional `rebuildUnitIndex()` call flattens order back
+        // to ascending first -- see that constructor's own citation).
+        // A stored entry that ISN'T a permutation of its hex's real
+        // membership is hard failure (5) from this file's header comment
+        // -- unlike a lenient missing/garbage FIELD default, there is no
+        // safe default order to fall back to that doesn't risk silently
+        // picking the wrong return-fire shooter.
+        save.state.rebuildUnitIndex();
+        if (hasSection(root, "stacks")) {
+            const IniDoc& stacksSec = root.section("stacks");
+            for (const IniDoc::Entry& entry : stacksSec.entries) {
+                std::string key = entry.key;
+                for (char& c : key) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                if (key.rfind("hex", 0) != 0) continue;  // unknown key, tolerated (forward-compat)
+                const int hexId = parseIntLenient(key.substr(3));
+                const std::vector<int> order = csvSplitInts(entry.value);
+                if (!save.state.applyHexOrder(hexId, order))
+                    return fail("stacks: hex " + std::to_string(hexId) +
+                                " order doesn't match its own unit membership");
+                save.hexOrders.emplace_back(hexId, order);
+            }
+        }
 
         // [vp] -- optional; absent means every field keeps BattleState's
         // own fresh-battle defaults.

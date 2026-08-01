@@ -31,10 +31,13 @@ namespace {
 // `BattleUnit::leaderPoolIdx` has something real to round-trip -- Stage 6
 // Task 10's own "resolved once at build time to state.leaders indices"
 // mechanism, battle_state.h's own citation), one leader assigned to the
-// Confederate unit, one unassigned "reserve" leader, one on-board unit per
-// side, and one pending reinforcement (arrivalTurn=1) -- enough surface to
-// exercise every BattleState/BattleUnit/LeaderState field family this
-// file's writer/parser touch.
+// Confederate unit, one unassigned "reserve" leader, TWO on-board
+// Confederate units (the second, `confed2`, exists purely so
+// `makeFixtureSave` can form a movement-formed stack -- Stage 9 T3 fix
+// round, coordinator-ruled 76781e4), one on-board Union unit, and one
+// pending reinforcement (arrivalTurn=1) -- enough surface to exercise
+// every BattleState/BattleUnit/LeaderState field family this file's
+// writer/parser touch.
 BattleState makeFixtureState() {
     LeaderRecord commander;
     commander.id = 5000;
@@ -69,8 +72,16 @@ BattleState makeFixtureState() {
                                          /*unitTypeId=*/9001, /*movePoints=*/6, /*men=*/50, /*origMen=*/50);
     reinforcement.orgNodeId = unionOrg.id;
 
+    // Slot 3 (build order: confed=0, unionUnit=1, reinforcement is a
+    // pendingReinforcement not a `units` slot, confed2=2) -- starts at its
+    // OWN hex; `makeFixtureSave` moves `confed` (slot 0) onto it afterward
+    // to form the non-ascending stack.
+    UnitRecord confed2 = makeUnit(/*id=*/4, /*side=*/0, /*hexId=*/606, /*arrivalTurn=*/0,
+                                   /*unitTypeId=*/9001, /*movePoints=*/6, /*men=*/80, /*origMen=*/80);
+    confed2.orgNodeId = confedOrg.id;
+
     ScenarioSet set;
-    set.roster = resolveRoster({confed, unionUnit, reinforcement}, {commander, reserve},
+    set.roster = resolveRoster({confed, unionUnit, reinforcement, confed2}, {commander, reserve},
                                 {confedOrg, unionOrg}, idOnlyTable(), idOnlyTable());
     return buildBattleState(set);
 }
@@ -103,6 +114,21 @@ SaveGame makeFixtureSave() {
 
     sg.state.pendingReinforcements[0].men = 37;
     sg.state.pendingReinforcements[0].mp = 4;
+
+    // Movement-formed (non-ascending) stack, Stage 9 T3 fix round
+    // (coordinator-ruled 76781e4): `confedUnit` (slot 0) arrives at slot
+    // 2's hex (606) AFTER slot 2 was already there -- lived order [2, 0],
+    // not the ascending [0, 2] a fixture that only ever calls
+    // buildBattleState (never moveUnit) could otherwise produce. A stack
+    // that HAPPENED to already be ascending wouldn't distinguish "order
+    // preserved" from "order silently rebuilt" -- see battle_state.h's own
+    // rebuildUnitIndex correction for why this distinction is the whole
+    // point of the hexOrders seam. `confedUnit.hexId` is updated to 606 by
+    // this call (moveUnit's own contract), so the [unit 0] section's own
+    // `hexid` key round-trips the moved value, not the original 505.
+    sg.state.moveUnit(0, 606);
+    REQUIRE(sg.state.unitsAt(606) == std::vector<int>{2, 0});
+    sg.hexOrders = sg.state.multiOccupantHexOrders();
 
     LossTotals& loss = sg.state.losses;
     loss.killed = {5, 3};
@@ -234,6 +260,7 @@ bool saveGamesEqual(const SaveGame& a, const SaveGame& b) {
     if (a.playerSide != b.playerSide || a.night != b.night || a.selectedUnit != b.selectedUnit) return false;
     if (a.aiControlled != b.aiControlled) return false;
     if (a.rngState != b.rngState || a.aiRngState != b.aiRngState) return false;
+    if (a.hexOrders != b.hexOrders) return false;
     for (int side = 0; side < 2; ++side) {
         if (a.aiPlans[side].has_value() != b.aiPlans[side].has_value()) return false;
         if (a.aiPlans[side] && !aiPlansEqual(*a.aiPlans[side], *b.aiPlans[side])) return false;
@@ -266,7 +293,7 @@ TEST_CASE("round-trip fixpoint: write(parse(write(sg))) == write(sg) [INV]") {
     // A few individually-named spot checks kept alongside the blanket
     // comparison purely so a real regression's failure message names the
     // field directly rather than only "saveGamesEqual returned false".
-    REQUIRE(parsed->state.units.size() == 2);
+    REQUIRE(parsed->state.units.size() == 3);
     REQUIRE(parsed->state.pendingReinforcements.size() == 1);
     REQUIRE(parsed->state.leaders.size() == 2);
     CHECK(parsed->state.units[0].stat9 == 77);
@@ -274,6 +301,17 @@ TEST_CASE("round-trip fixpoint: write(parse(write(sg))) == write(sg) [INV]") {
     REQUIRE_FALSE(parsed->aiPlans[0].has_value());
     REQUIRE(parsed->aiPlans[1].has_value());
     CHECK(parsed->aiPlans[1]->groups[0].posture == AiPosture::kRanged);
+
+    // hexOrders spot check (Stage 9 T3 fix round): the movement-formed
+    // stack's lived, non-ascending order [2, 0] at hex 606 -- both the
+    // struct-level field AND unitsAt() itself (proving `[stacks]` was
+    // actually applied to `parsed->state`, not just carried as inert
+    // data -- `parseSaveText`'s own citation on why it applies via
+    // applyHexOrder rather than merely storing hexOrders).
+    REQUIRE(parsed->hexOrders.size() == 1);
+    CHECK(parsed->hexOrders[0].first == 606);
+    CHECK(parsed->hexOrders[0].second == std::vector<int>{2, 0});
+    CHECK(parsed->state.unitsAt(606) == std::vector<int>{2, 0});
 }
 
 TEST_CASE("a selectedUnit of nullopt round-trips as unset, not 0 [INV]") {
@@ -289,7 +327,7 @@ TEST_CASE("a selectedUnit of nullopt round-trips as unset, not 0 [INV]") {
 TEST_CASE("truncated save text fails to parse with a non-empty error [INV]") {
     const SaveGame sg = makeFixtureSave();
     const std::string full = writeSaveText(sg);
-    // Cut well before the end -- `[session]` declares `units=2`, so chopping
+    // Cut well before the end -- `[session]` declares `units=3`, so chopping
     // the text before the second `[unit N]` section removes a section the
     // declared count promises, the structural-truncation signal this file's
     // header documents as a hard failure (not a lenient missing-key default).
@@ -299,6 +337,32 @@ TEST_CASE("truncated save text fails to parse with a non-empty error [INV]") {
 
     std::string err;
     const std::optional<SaveGame> parsed = parseSaveText(truncated, &err);
+    CHECK_FALSE(parsed.has_value());
+    CHECK_FALSE(err.empty());
+}
+
+// Stage 9 T3 fix round [INV] (coordinator-ruled 76781e4): hard-failure case
+// (5) from save_file.h's own header comment -- a `[stacks]` entry whose
+// stored order ISN'T a permutation of its hex's real (rebuilt) membership
+// is corruption, not a stray edit, so it degrades the whole parse to
+// nullopt+err rather than silently falling back to some default order.
+TEST_CASE("a [stacks] entry naming a unit that isn't actually on that hex fails to "
+          "parse with a non-empty error [INV]") {
+    const SaveGame sg = makeFixtureSave();
+    std::string text = writeSaveText(sg);
+
+    // The fixture's own [stacks] section reads "hex606=2,0" -- corrupt it
+    // to name unit slot 5, which doesn't exist on hex 606 (or at all, in
+    // this 3-unit fixture) -- not a permutation of that hex's real
+    // 2-occupant membership.
+    const std::string original = "hex606=2,0";
+    const std::string corrupted = "hex606=2,5";
+    const size_t pos = text.find(original);
+    REQUIRE(pos != std::string::npos);
+    text.replace(pos, original.size(), corrupted);
+
+    std::string err;
+    const std::optional<SaveGame> parsed = parseSaveText(text, &err);
     CHECK_FALSE(parsed.has_value());
     CHECK_FALSE(err.empty());
 }

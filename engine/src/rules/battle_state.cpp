@@ -124,6 +124,33 @@ void BattleState::rebuildUnitIndex() {
     for (size_t i = 0; i < units.size(); ++i) unitsByHex_[units[i].hexId].push_back(int(i));
 }
 
+bool BattleState::applyHexOrder(int hexId, const std::vector<int>& order) {
+    // Permutation check: same multiset of indices as unitsAt(hexId)
+    // currently holds, any order. Compared as sorted copies rather than
+    // std::is_permutation so a duplicate entry in `order` (e.g. the same
+    // index listed twice) is caught too -- sorted-equal fails on a
+    // duplicate the way is_permutation alone would not if `order` also
+    // happened to be missing a different index (both wrong, but
+    // is_permutation only checks against ONE fixed multiset, this way
+    // both sides are normalized identically).
+    std::vector<int> current = unitsAt(hexId);
+    std::sort(current.begin(), current.end());
+    std::vector<int> sortedOrder = order;
+    std::sort(sortedOrder.begin(), sortedOrder.end());
+    if (current != sortedOrder) return false;
+    unitsByHex_[hexId] = order;
+    return true;
+}
+
+std::vector<std::pair<int, std::vector<int>>> BattleState::multiOccupantHexOrders() const {
+    std::vector<std::pair<int, std::vector<int>>> out;
+    for (const auto& [hexId, occupants] : unitsByHex_)
+        if (occupants.size() >= 2) out.emplace_back(hexId, occupants);
+    std::sort(out.begin(), out.end(),
+              [](const auto& a, const auto& b) { return a.first < b.first; });
+    return out;
+}
+
 BattleState buildBattleState(const ScenarioSet& set) {
     BattleState st;
     // Seed the opening side from the scenario's `first_player` (.SCF) rather
