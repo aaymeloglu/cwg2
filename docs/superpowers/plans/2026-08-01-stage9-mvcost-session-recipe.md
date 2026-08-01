@@ -150,60 +150,98 @@ the decomp's own `in_stack_XXXXXXXX` names (Ghidra normalizes those names
 to "offset from ESP at function entry"; verified instruction-by-instruction,
 see the citations):
 
-| Read at 0x414b30 | Meaning (orders.md's own naming) | Verified against |
-|---|---|---|
-| `memory read --size 4 --format d $esp+0x18` | **row.Move** — the resolved terrain row's own Move field | `mov ecx,[esp+0x20]` @414b61, `mov eax,[esp+0x20]` @414b83 (both post-push, +8) |
-| `memory read --size 4 --format d $esp+0x6c` | gate operand 1 — the RUNNING ACCUMULATOR's own ID field | `mov ecx,[esp+0x74]` @414b42 |
-| `memory read --size 4 --format d $esp+0x78` | **X** — the Move/Flee adjustment term (the whole unknown) | `mov eax,[esp+0x80]` @414b46 |
-| `memory read --size 4 --format d $esp+0xd0` | gate operand 2 — `FUN_00415680`'s return | `cmp [esp+0xd8],ecx` @414b4d |
-| `memory read --size 4 --format d $esp+0x9c` | context: an accumulator field that always += regardless of the gate | `mov eax,[esp+0xa4]` @414b8f |
-| `memory read --size 4 --format d $esp+0xa0` | context: same, adjacent field | `mov ecx,[esp+0xa8]` @414b96 |
+**Buffer identity (fix round correction — read before the table).** The
+caller allocates TWO temp buffers immediately before the call, and the six
+offsets split cleanly between them. Traced from the raw disassembly, not
+just the decomp: `state_ComputeHexMoveCost` sets `esi` to the master
+TERRFX table row for the CURRENT resolved id at 0x415005
+(`lea esi,[eax+4*eax+0x60f920]`), verified against that exact row's own id
+via the assert at 0x41500c (`cmp [esi],edi`), and copies it — call this
+**R1** — at `rep movsd` @0x41503c. It THEN sets `esi = 0x5020f0` (the
+persistent running accumulator) and copies a second buffer — **R2** — at
+`rep movsd` @0x41504d. Because R1 is allocated (and thus sits at a higher
+stack address, closer to the call) *before* R2, working out each
+`in_stack_` offset's home buffer relative to `FUN_00414b30`'s entry ESP
+gives: **R2 (accumulator copy) spans entry_esp+0x8..+0x6c; R1 (fresh
+resolved-row copy) spans entry_esp+0x6c..+0xd0.** `orders.md:1531-1533`'s
+original register-trace had R1 and R2 swapped for `in_stack_00000018`/
+`in_stack_0000006c` (right field name, wrong buffer) — corrected here and
+in orders.md itself (§9's transcription note).
 
-**Parallel cross-check, no breakpoint math needed.** X and gate operand 1
-are literally fields of the global running accumulator `DAT_005020f0`
-(orders.md: "`in_stack_0000006c` = the RUNNING ACCUMULATOR's own ID
-field"; "`in_stack_00000078`... lands... at accumulator dword-index 3").
-These are fixed addresses, readable at the SAME breakpoint as a sanity
-check that the stack read and the global read agree:
+| Read at 0x414b30 | Meaning | Verified against |
+|---|---|---|
+| `memory read --size 4 --format d $esp+0x18` | **R2 (accumulator)'s own, PRIOR Move field** — the running total this call adds to, not the current row's Move | `mov ecx,[esp+0x20]` @414b61, `mov eax,[esp+0x20]` @414b83 (both post-push, +8) |
+| `memory read --size 4 --format d $esp+0x6c` | gate operand 1 — **R1 (the current resolved TerrFxRow)'s own ID field** | `mov ecx,[esp+0x74]` @414b42 |
+| `memory read --size 4 --format d $esp+0x78` | **X** — **R1's own Contig? field** (dword-idx 3 of the current row, NOT the accumulator) — the Move/Flee adjustment term, the whole unknown | `mov eax,[esp+0x80]` @414b46 |
+| `memory read --size 4 --format d $esp+0xd0` | gate operand 2 — `FUN_00415680`'s return (outside both R1 and R2 — a stable slot from the outer function, unaffected by this correction) | `cmp [esp+0xd8],ecx` @414b4d |
+| `memory read --size 4 --format d $esp+0x9c` | context: **R1's own field** (dword-idx 12) that always += into the accumulator regardless of the gate | `mov eax,[esp+0xa4]` @414b8f |
+| `memory read --size 4 --format d $esp+0xa0` | context: **R1's own** adjacent field (dword-idx 13) | `mov ecx,[esp+0xa8]` @414b96 |
+
+**This reframes the mechanism itself, not just two labels.** Since
+`esp+0x18` is R2's own prior Move value (already cloned into the
+function's local scratch at entry, before the gate runs), the write
+`DAT_005021e8 = in_stack_00000018 + X` is arithmetically
+`accumulatorMove_new = accumulatorMove_old + X` — the SAME
+current-plus-X shape as Flee's neighboring `+=`, not a fresh-row value
+discarding history. `orders.md`'s "Move is uniquely OVERWRITTEN, unlike
+Flee which genuinely accumulates" framing may not hold under this
+corrected trace — Move and Flee both gate on the same condition and both
+add X to their OWN prior accumulator value when the gate fires. This is
+still a static re-derivation (same evidentiary standing as the rest of
+this section), not live-confirmed — treat it as a second thing this
+session can settle, alongside X's identity and the gate. Watch `0x502100`
+(§ below) across hits: if it only ever changes by `+X`/`+2` relative to
+its OWN prior value and never jumps to an unrelated row's Move column,
+that's confirmation live.
+
+**No global cross-check exists for X or gate operand 1 — this is a
+correction to an earlier draft of this recipe, not an omission.** R1 is a
+fresh PER-ITERATION copy from the master TERRFX table (`&DAT_0060f920 +
+id*0x19`), not a mirror of any persistent global — reading `0x5020f0`/
+`0x5020fc` (the accumulator's OWN dword-0/dword-3) at this breakpoint
+shows the accumulator's carryover from whatever the PREVIOUS iteration
+left there, not X or R1's ID, and comparing the two would produce a false
+contradiction at the keyboard. The one cross-check that DOES hold:
 
 ```
-(lldb) memory read --size 4 --format d 0x5020f0     # accumulator ID field  == $esp+0x6c
-(lldb) memory read --size 4 --format d 0x5020fc     # accumulator dword-idx 3 (X) == $esp+0x78
-(lldb) memory read --size 4 --format d 0x502100     # accumulator Move field (dword-idx 4, +0x10) — the OUTPUT slot
+(lldb) memory read --size 4 --format d 0x502100     # accumulator's own Move field (dword-idx 4, +0x10) — the OUTPUT slot
 ```
 
 `0x502100` (accumulator Move) is worth reading at EVERY hit even though
 it's not one of the six inputs: because the copy-back loop
 (`rep movsd` @41506e in the caller) writes this slot at the end of every
 call, the value you see here **at hit N+1's entry** is the just-computed
-"after" value from hit N. That's how to see whether a given call actually
-overwrote Move without single-stepping through the function.
+"after" value from hit N — which, per the buffer correction above, should
+equal hit N's own `esp+0x18` reading (its OWN prior value) plus X or 2, or
+be unchanged on skip. That's how to see whether a given call actually
+updated Move without single-stepping through the function.
 
-**What "the overwrite" looks like, for orientation (do not break here —
-read-only reference only).** The gate and both write paths, disassembled:
+**What "the write" looks like, for orientation (do not break here —
+read-only reference only).** The gate and both write paths, disassembled,
+with comments corrected for R1/R2 buffer identity:
 
 ```
-414b4d: cmp dword ptr [esp+0xd8], ecx      ; gate op2 == gate op1 ?
+414b4d: cmp dword ptr [esp+0xd8], ecx      ; gate op2 == gate op1 (R1's ID) ?
 414b54: jne 0x414b75
-414b56: test eax, eax                      ; X != 0 ?
+414b56: test eax, eax                      ; X (R1's Contig?) != 0 ?
 414b58: je  0x414b75
 414b5a: cmp eax, 0x378                     ; X == 888 (0x378) ?
 414b5f: je  0x414b7c
-414b61: mov ecx,[esp+0x20]                 ; ecx = row.Move
+414b61: mov ecx,[esp+0x20]                 ; ecx = accumulator's OWN prior Move (R2, not R1)
 414b65: add dword ptr [0x5021f4], eax      ; Flee accumulator += X
-414b6b: add ecx, eax                       ; ecx = row.Move + X
-414b6d: mov dword ptr [0x5021e8], ecx      ; Move = row.Move + X   <-- THE OVERWRITE
+414b6b: add ecx, eax                       ; ecx = accumulatorMove + X
+414b6d: mov dword ptr [0x5021e8], ecx      ; Move = accumulatorMove + X (an accumulation, same shape as Flee)
 414b73: jmp 0x414b8f
 414b75: cmp eax, 0x378
 414b7a: jne 0x414b8f                       ; neither branch --> NO WRITE, Move unchanged
 414b7c: add dword ptr [0x5021f4], 0x2      ; Flee accumulator += 2
-414b83: mov eax,[esp+0x20]                 ; eax = row.Move
+414b83: mov eax,[esp+0x20]                 ; eax = accumulator's OWN prior Move (R2)
 414b87: add eax, 0x2
-414b8a: mov dword ptr [0x5021e8], eax      ; Move = row.Move + 2  <-- the 0x378 fallback
+414b8a: mov dword ptr [0x5021e8], eax      ; Move = accumulatorMove + 2 (the 0x378 fallback)
 ```
 
-Three possible outcomes per call: (a) real overwrite `Move = row.Move + X`
-[gate op1==gate op2 AND X≠0 AND X≠0x378], (b) flat `+2` fallback [X==0x378,
+Three possible outcomes per call: (a) accumulate `Move += X` [gate
+op1==gate op2 AND X≠0 AND X≠0x378], (b) flat `+2` fallback [X==0x378,
 either path], (c) **no write at all** — Move keeps whatever the accumulator
 already held [gate mismatch, X≠0x378]. §6 predicts which of these fires
 for each hex on Radford's path.
@@ -234,8 +272,8 @@ To keep the walk legible:
    six of Radford's nine expected calls carry X=0 (plain Grass), and the
    destination combo hex contributes three more calls with X∈{0,0,2}
    (Grass, Tree, Major Road in some order). A hit with a wildly different
-   X or row.Move (e.g. a large Move value, a different-looking gate
-   operand pattern) is very likely a different unit's own reachability
+   X, or a `$esp+0x6c` (R1 ID) value outside the small set of terrain ids
+   this path touches, is very likely a different unit's own reachability
    scan or an AI action — not part of Radford's path — and can be logged
    and set aside rather than agonized over.
 4. Expect the *whole* pattern (both from hover-preview probing AND the
@@ -249,7 +287,7 @@ To keep the walk legible:
 
 Record every hit, in order, in a table like:
 
-| hit # | esp+0x18 (row.Move) | esp+0x6c (gate op1/ID) | esp+0x78 (X) | esp+0xd0 (gate op2) | 0x502100 AFTER (from next hit's pre-read, or single-step) | outcome (write / +2 / skip) |
+| hit # | esp+0x18 (accumulator's prior Move) | esp+0x6c (R1's ID) | esp+0x78 (X, R1's Contig?) | esp+0xd0 (gate op2) | 0x502100 AFTER (from next hit's pre-read, or single-step) | outcome (accumulate / +2 / skip) |
 |---|---|---|---|---|---|---|
 | 1 | | | | | | |
 | 2 | | | | | | |
@@ -275,7 +313,7 @@ formation=0):
 | 5 | 6933 | 1 (Grass) | 0 | 3 | skip |
 | 6 | 6932 | 1 (Grass) | 0 | 3 | skip |
 | 7 (combo, 3 calls) | 6931 | 1 (Grass) | 0 | 3 | skip |
-| | | 7 (Major Road) | **2** | 0 | **write OR skip — the one open unknown** (gate op1==op2 decides it; row.Move+X would be 0+2=2) |
+| | | 7 (Major Road) | **2** | 0 | **accumulate OR skip — the one open unknown** (gate op1==op2 decides it; if it fires, Move becomes the RUNNING ACCUMULATOR's own prior value + 2, NOT Major Road's own Move column (0) + 2 — see §4's buffer correction) |
 | | | 4 (Tree) | 0 | 3 | skip |
 
 **The whole open question in GH #12 collapses to ONE call**: the Major
@@ -290,11 +328,17 @@ X never equals 0x378 (888) anywhere on this path, so the flat "+2 fallback"
 branch is not expected to fire at all — if it does, that directly
 contradicts this table and should be recorded as-is (§8).
 
-If the Major Road call takes the **write** branch: Move becomes
-`row.Move + X = 0 + 2 = 2` for that resolved id. If it takes **skip**:
-Move stays at the combo hex's seed value. Neither easily sums to the real
-10 MP across 7 steps by itself — that's expected; this table predicts the
-*shape* of what fires, not the final port formula. Any mismatch between
+If the Major Road call takes the **accumulate** branch: Move becomes
+`accumulatorMove + X`, where `accumulatorMove` going into this call is
+whatever the combo hex's seed set it to (the Grass sub-call immediately
+before it is predicted to skip, per its own X=0, so the seed value should
+still be intact) — predicted `3 + 2 = 5` under the "seed = Grass's own
+Move column" assumption in the paragraph above, NOT `0 + 2` (Major Road's
+own row.Move is 0, but that field lives in R1 and this call never adds to
+it — see §4). If it takes **skip**: Move stays at the combo hex's seed
+value (predicted 3). Neither easily sums to the real 10 MP across 7 steps
+by itself — that's expected; this table predicts the *shape* of what
+fires, not the final port formula. Any mismatch between
 predicted and observed shape (e.g. a nonzero X on a plain-Grass hex, a
 gate outcome that contradicts the Contig?-column reading) is itself the
 finding — record it plainly, don't fit it.
@@ -339,6 +383,13 @@ have to re-derive it from this recipe.
   STOP and report; that would be a second correction beyond the one this
   doc already made, and needs the same sign-off treatment, not another
   silent substitution.
+- §4's "accumulate, not overwrite" reframing is itself a hypothesis from
+  this fix round's static re-trace, not a live-confirmed fact. If
+  `0x502100`'s observed deltas don't match `+X`/`+2`/unchanged relative to
+  its OWN prior value (e.g. it jumps to a value that only makes sense as
+  some OTHER row's raw Move field) — record that plainly too; it would
+  mean this correction needs another pass, not that the recipe's
+  read-offsets are wrong (those are independently disassembly-verified).
 
 ## 9. Coordinator's post-session checklist
 

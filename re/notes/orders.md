@@ -1492,6 +1492,24 @@ same value already flagged as coinciding with TERRFX's Abatis "Contig?"
 column). Flee (+0x1c) uses the SAME X but genuinely accumulates. Every other
 field does plain `+=`, so Move is uniquely special.
 
+**CORRECTION (Stage 9 Task 6 kit-writing fix round, static re-trace against
+raw disassembly, not yet live-verified) -- the "overwrite, unlike Flee"
+framing above does not survive a corrected buffer trace.** The
+REGISTER-LEVEL FOLLOW-UP paragraph below had the caller's two temp buffers
+swapped: `in_stack_00000018` (the operand added to X) is the RUNNING
+ACCUMULATOR's own prior Move field, not "newRow"'s. Since that accumulator
+value was already cloned into the function's local scratch before the gate
+runs, `DAT_005021e8 = in_stack_00000018 + X` is arithmetically
+`accumulatorMove_new = accumulatorMove_old + X` -- the SAME
+current-plus-X shape Flee uses, not a fresh value discarding history. Move
+and Flee both gate on the identical condition and both add X to their OWN
+prior accumulator value when it fires; the earlier "Move is uniquely
+special, overwritten not accumulated" reading is likely wrong, though this
+needs the live session (`docs/superpowers/plans/
+2026-08-01-stage9-mvcost-session-recipe.md`) to confirm by watching
+`DAT_005020f0+0x10` move by exactly `+X`/`+2` relative to its own prior
+value across hits, never jumping to an unrelated row's raw Move column.
+
 **Why this matters:** the port's `terrainEffectSum`/`moveCost`
 (rules/movement.cpp) treats a single resolved id as safe ("no accumulation
 needed, just read the row"), but every resolved id -- single or combo --
@@ -1528,9 +1546,37 @@ temp buffers `state_ComputeHexMoveCost` allocates immediately before the call
 accumulator). **This is a fragile, non-reentrant calling convention -- a
 distinct decompiler hazard class from the by-address out-params this stage
 already documented, and worth checking for elsewhere in this codebase.**
-Register-traced: `in_stack_00000018` = the resolved row's own Move field;
-`in_stack_0000006c` = the RUNNING ACCUMULATOR's own ID field (never written
-by this function, so it is whatever seeded the accumulator).
+Register-traced, ORIGINAL (SUPERSEDED, buffers swapped -- see the
+CORRECTION above and the fix-round evidence below): ~~`in_stack_00000018`
+= the resolved row's own Move field; `in_stack_0000006c` = the RUNNING
+ACCUMULATOR's own ID field (never written by this function, so it is
+whatever seeded the accumulator).~~
+
+**CORRECTED, with the buffer-identity evidence.** The caller
+(`state_ComputeHexMoveCost`) builds these two temp buffers back-to-back
+immediately before the call, and they land at different `in_stack_`
+ranges relative to `FUN_00414b30`'s entry ESP:
+- **R1** (the CURRENT resolved TerrFxRow, fresh from the master table)
+  is set up first: `esi` is pointed at `&DAT_0060f920 + id*0x19` at
+  `0x415005` (`lea esi,[eax+4*eax+0x60f920]`), verified against that
+  exact row's own id via the assert at `0x41500c` (`cmp [esi],edi`), and
+  copied via `rep movsd @0x41503c`. R1 occupies `entry_esp+0x6c ..
+  entry_esp+0xd0`.
+- **R2** (the RUNNING ACCUMULATOR, `DAT_005020f0`) is set up second
+  (`mov esi,0x5020f0 @0x415041`, copied via `rep movsd @0x41504d`), and
+  because it's allocated AFTER R1 it sits at the LOWER stack range: R2
+  occupies `entry_esp+0x8 .. entry_esp+0x6c`.
+
+So the correct attribution is the REVERSE of the original reading:
+`in_stack_00000018` (`entry_esp+0x18`, inside R2's range) = the RUNNING
+ACCUMULATOR's own, PRIOR Move field; `in_stack_0000006c`
+(`entry_esp+0x6c`, the FIRST byte of R1) = the CURRENT resolved
+TerrFxRow's own ID field. `FUN_00414b30`'s own initial self-copy
+(`lea esi,[esp+0xc]` at `0x414b36`, esp having had one push so far =
+`entry_esp+8` = R2's own start) corroborates: the function's local
+working copy is cloned from R2/the accumulator, not R1 -- consistent
+with the write later in the function updating the ALREADY-ACCUMULATOR-
+sourced Move slot, not a fresh row value.
 
 CORRECTION to an earlier reading: `state_BuildTerrainEffects()`, which
 appears to take zero args where it seeds the accumulator, actually receives
@@ -1541,17 +1587,38 @@ loop only refines Move/Flee/O-Move/H-Move on top of it.
 
 **STILL OPEN (the reason the anchor number is not yet reproducible).**
 `in_stack_00000078` (X, the Move/Flee adjustment term) lands by offset math
-at accumulator dword-index 3; IF the runtime record's leading four dwords
-mirror TERRFX.TXT's own numeric column order (ID/Class/Formation/Contig? --
-the only four numeric columns before "Move"), then X is the seeded
-destination-hex **Contig?** value. That is a structural inference from offset
-arithmetic, NOT a verified read -- medium confidence, explicitly not pinned.
+at **R1's** (the CURRENT resolved TerrFxRow's, NOT the accumulator's --
+see the buffer-identity correction above) dword-index 3; IF the runtime
+record's leading four dwords mirror TERRFX.TXT's own numeric column order
+(ID/Class/Formation/Contig? -- the only four numeric columns before
+"Move"), then X is the CURRENT RESOLVED ID's own **Contig?** value (for a
+single-id hex this coincides with "the destination hex's Contig?"; for a
+combo hex it's per-sub-id, matching each iteration's own resolved row --
+this is what the session recipe's §6 predicted-shape table actually looks
+up, per resolved id, and it is unaffected by the buffer-identity fix since
+it was always reading TERRFX.TXT's own Contig? column for the right row).
+That is a structural inference from offset arithmetic, NOT a verified
+read -- medium confidence, explicitly not pinned.
 The other gate operand (`in_stack_000000d0`, compared against the
 accumulator's ID) is `FUN_00415680`'s return value -- called once before the
 per-id loop with the accumulator pointer, the attack/mode flag, the unit
 pointer, and the destination hex's col/row; its own argument trace reached
 hand-arithmetic depth where transcription error became a real risk, and the
 dig stopped there rather than report a number it could not stand behind.
+
+**ADDRESS CORRECTION (Stage 9 Task 6 kit-writing pass):** the call site
+cited immediately below, 0x415056, disassembles to `mov edi, 0x5020f0` --
+staging a register for the POST-call copy-back, six bytes before the real
+`call 0x414b30` at 0x41505c -- inside the CALLER (`state_ComputeHexMoveCost`,
+spans 0x414e30-0x4151f8), not inside `FUN_00414b30` itself
+(0x414b30-0x414bbd, confirmed via `re/functions.txt`'s size column and a
+static objdump pass against the user's own `gamefiles/WIN95/Cwg2.exe`).
+The session actually used/planned (`docs/superpowers/plans/
+2026-08-01-stage9-mvcost-session-recipe.md`) breaks at `FUN_00414b30`'s
+TRUE ENTRY, **0x414b30**, where every value below is a bare
+`[esp+OFFSET]` read with no further arithmetic. Treat "0x415056" in the
+paragraph below as the historical citation that motivated the session,
+not the address actually used.
 
 **NEXT STEP (concrete, bounded, needs a tool this project's read-only oracle
 policy currently forbids):** a live breakpoint at the `FUN_00414b30` call
