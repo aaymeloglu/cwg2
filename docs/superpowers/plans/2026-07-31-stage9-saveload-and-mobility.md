@@ -206,6 +206,22 @@ Sections per spec: `[save]` (version/scenario/name), `[session]` with `.SAF`-ali
 
 Carried from Stage 8 (plan `2026-07-25`, bottom): item 1 (dispatch-file banner — fires on touch), item 5 (runScreenshotMode 19-param — NEXT param added must land as an options struct, no further deferrals; Task 5's `--load-save` flag does NOT go through runScreenshotMode, but if an implementer finds it must, the struct fires), items 6/13 (combat_morale_test size watch, baseline 2128 — Task 9 rechecks). Items 2, 8, 9, 10, 11, 12 are PAID by Tasks 1 and 8 this stage.
 
+S9-1. save_file.cpp's numbered-section loops (units/reinforcements/leaders)
+   are 3 independent copies of the write+parse loop shape (the AI-plan pair
+   is already factored via writeAiPlan/parseAiPlan's prefix param). WATCH:
+   promote a shared writeNumberedSection/parseNumberedSection helper if a
+   4th independent numbered section appears. [T2 quality]
+S9-2. Save-format field additions have FIVE non-compiler-enforced touch
+   points: struct + writeUnit + parseUnit + fixture (non-default value!) +
+   unitsEqual. The fixpoint test only catches write-without-parse; parse-
+   without-write and missing-equality-coverage are silent. Task 9's
+   historystat addition MUST touch all five (its brief already says so —
+   this note is the why). [T2 quality]
+S9-3. Blanket CHECK(saveGamesEqual(...)) failures print bare `false` (no
+   differing-field name) — documented tradeoff; revisit with INFO/CAPTURE
+   field-diff helpers only if an opaque failure bites in practice.
+   [T2 quality, ruled note-only]
+
 Ledger-2 closure record (T1 spec review, for the durable record): the "7
 data-present failures" were REAL and reproducible — via `CWG2_DATA=<iso
 path> ctest` (the README-documented invocation) with the FULL corpus
