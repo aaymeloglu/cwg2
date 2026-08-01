@@ -81,6 +81,12 @@ BattleState makeFixtureState() {
 // from `buildBattleState`'s own fresh-battle defaults.
 SaveGame makeFixtureSave() {
     SaveGame sg;
+    // Deliberately NOT `kSaveFormatVersion` (still 1) -- `version` is a
+    // plain parsed-not-validated field (save_file.h's own contract), so a
+    // fixture stuck at the default would let `saveGamesEqual`'s own
+    // `version` comparison pass vacuously (default vs. default) without
+    // ever exercising the round-trip.
+    sg.version = 2;
     sg.scenarioStem = "BULL1";
     sg.displayName = "MYSAVE1";
     sg.state = makeFixtureState();
@@ -222,6 +228,7 @@ bool aiPlansEqual(const AiPlan& a, const AiPlan& b) {
 // round-trip test's own "whole parsed struct vs. the fixture's mutated
 // original" assertion.
 bool saveGamesEqual(const SaveGame& a, const SaveGame& b) {
+    if (a.version != b.version) return false;
     if (a.scenarioStem != b.scenarioStem || a.displayName != b.displayName) return false;
     if (!battleStatesEqual(a.state, b.state)) return false;
     if (a.playerSide != b.playerSide || a.night != b.night || a.selectedUnit != b.selectedUnit) return false;
