@@ -286,7 +286,7 @@ TEST_CASE("corpus: Load drives the real hand-off -- a valid save resolves its sc
     sg.scenarioStem = "BULL1";
     sg.displayName = "MIDBATL";
     sg.state = buildBattleState(set);
-    REQUIRE(!sg.state.units.empty());
+    REQUIRE(sg.state.units.size() >= 2);  // [INV] fixture precondition (moveUnit below needs a second unit)
     sg.playerSide = 1;
     sg.night = true;
     sg.selectedUnit = 0;
@@ -296,6 +296,30 @@ TEST_CASE("corpus: Load drives the real hand-off -- a valid save resolves its sc
     AiPlan plan;
     plan.globalStrategy = 1;
     sg.aiPlans[1] = plan;
+
+    // Stage 9 T5 spec review (team-lead, post-88cb358/5be694c): this is the
+    // ONE test in the whole suite that drives the REAL production doLoad()
+    // (load_save_screen.cpp) end to end against a save with a movement-
+    // formed (non-ascending) stack -- the synthetic invariant-B test in
+    // save_file_test.cpp proves the CONCEPT (BattleModel(set, state,
+    // hexOrders) preserves order) but calls that constructor itself, not
+    // doLoad(); this test's own predecessor (before this fix round) used a
+    // fresh buildBattleState() with every unit on its own hex, so mutating
+    // doLoad() to drop the hexOrders argument back to the constructor's own
+    // default {} passed every test in the suite -- the exact trap this
+    // stage's own plan warns about, unprotected at the one real call site.
+    // `unit 0` (slot 0) arrives at `unit 1`'s own hex AFTER unit 1 was
+    // already there -- lived order [1, 0], same technique save_file_test.
+    // cpp's makeFixtureSave()/ai_battle_e2e_test.cpp's hexOrders test both
+    // already use (moveUnit, not executeMove -- a documented raw-teleport
+    // dev bypass, legality irrelevant to this test's own scope).
+    const int targetHex = sg.state.units[1].hexId;
+    sg.state.moveUnit(0, targetHex);
+    REQUIRE(sg.state.unitsAt(targetHex) == std::vector<int>{1, 0});
+    // buildSaveGame()'s own ledger S9-2 warning, restated here since this
+    // fixture builds a SaveGame by hand rather than through that method:
+    // hexOrders needs its OWN capture -- it is NOT implied by `state` alone.
+    sg.hexOrders = sg.state.multiOccupantHexOrders();
     REQUIRE(writeSaveFile(dir.path() / "SAVEGAME" / "MIDBATL.sav", sg));
 
     // ctx.paths must resolve the REAL corpus scenario dir (BULL1.NSC lives
@@ -322,6 +346,14 @@ TEST_CASE("corpus: Load drives the real hand-off -- a valid save resolves its sc
     CHECK(h.ctx.pendingBattle->night);
     CHECK(h.ctx.pendingBattle->selectedUnit == 0);
     CHECK(h.ctx.pendingBattle->aiControlled == std::array<bool, 2>{false, true});
+    // THE tooth: the movement-formed stack's lived order [1, 0], through
+    // the REAL doLoad() call site (not a test-local BattleModel
+    // construction) -- mutation-verified (manual, per this fix round):
+    // dropping the third argument at doLoad()'s own `std::make_unique<
+    // BattleModel>(std::move(set), sg->state, sg->hexOrders)` call makes
+    // this CHECK fail (order flattens to [0, 1]); reverted after
+    // confirming the failure.
+    CHECK(h.ctx.pendingBattle->state.unitsAt(targetHex) == std::vector<int>{1, 0});
 
     REQUIRE(h.ctx.pendingRestore.has_value());
     CHECK(h.ctx.pendingRestore->rngState == sg.rngState);
