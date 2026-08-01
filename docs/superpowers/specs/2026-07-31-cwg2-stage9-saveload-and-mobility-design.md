@@ -92,9 +92,12 @@ only.
   - `[session]` — `.SAF`-aligned key names where they correspond
     (`currentturn`, `currentplayer`, `first_player`, `humanside`, `gametype`,
     `men_killed`/`men_wounded`/`ldrs_killed`/`ldrs_wounded`/`men_deserted`/
-    `men_surrendered`/`supply_captured`/`weapons_captured` from `LossTotals`,
-    `victory_pts` family) plus port fields (`night`, `aiControlled`,
-    `selectedUnit`, `playerSide`).
+    `men_surrendered`/`supply_captured`/`weapons_captured` from `LossTotals`)
+    plus port fields (`night`, `aiControlled`, `selectedUnit`, `playerSide` —
+    serialized once as `humanside`). The `victory_pts` family lives in `[vp]`
+    (it names `vpAccrued`; writing it in both sections would invite drift —
+    T2 spec-review reconciliation of a self-contradiction in this doc's
+    first draft).
   - `[unit N]` / `[reinforcement N]` — every `BattleUnit` field (stats incl.
     stat9, men/origMen, mp, formation, dugIn, fleeing, fired, movedThisHalf,
     outcomeCode, attackedFromDir, leaderPoolIdx, supply, hexId, and the table
