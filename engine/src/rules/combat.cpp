@@ -1283,11 +1283,14 @@ int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTy
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::morale);
     const int terrainMorale = terrainSum.resolved ? terrainSum.total : 0;
 
-    // historyStat term -- APPROXIMATION (combat.h's own citation): this port
-    // has never implemented the CR 0x18/0x19 history-stat accumulator, so
-    // there is no live field to read here. 0, not invented.
-    const double historyStat = 0.0;
-    const int historyTerm = roundHalfAway(historyStat * 0.2);
+    // historyStat term -- LIVE (combat.h's own citation): CR 0x18 (the
+    // attacker-rout-in-melee accumulator, `resolveAttack`'s own citation)
+    // now writes `BattleUnit::historyStat`. Still a PARTIAL port -- the
+    // roster slot has other live writers this port doesn't reach yet
+    // (resolveAttack's own DISCLOSED GAP note) -- but no longer hardcoded.
+    // `004ea1d8` = 0.2, raw-PE verified (double, bytes
+    // `9a 99 99 99 99 99 c9 3f`).
+    const int historyTerm = roundHalfAway(unit.historyStat * 0.2);
 
     // Weapon "Morale effect" term (Stage 8 W2-E, corpus-named): WEAPON.TXT
     // column 8 "Morale effect" (header row -- iso/CWG2DATA/SPREAD/WEAPON.TXT:1),
@@ -2517,6 +2520,48 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     if (attacker.supply > 0) {
         attacker.supply -= 1;
         result.supplyCost = 1;
+    }
+    // historyStat accumulator -- CR 0x18 (CR_ATTACKER_UPDATE_HISTORY_STAT,
+    // combat_DrlDoCombatRule case 0x18, `00492130:174-188`). Roster
+    // `unk_0xd4+4` (BattleUnit::historyStat) += a small lookup-table
+    // return from `FUN_004685c0(unit, discriminant)` -- raw-disasm
+    // confirmed (0x4685c0-0x4687ef) that function reads only its two real
+    // stack args (unit, discriminant); the four extra doubles and the
+    // 0xffffffff/0xbff00000 the call site pushes are genuinely dead, not a
+    // dropped-args hazard. The ONLY live dispatch of CR 0x18 in the whole
+    // engine is `0048aba0:608` (discriminant 9 -> -3, raw-disasm confirmed
+    // at 0x46874d), gated on `DAT_00519e48==2` -- the SAME escalate-only
+    // attacker-rout predictor `earlyPredictedOutcome`/`predictBreakOutcome`
+    // already computed above, reused here rather than re-derived. kMelee
+    // dispatch only: confirmed ABSENT from `0048c510`/kRearAttack by grep
+    // over the whole decompiled corpus, even though `predictBreakOutcome`
+    // itself is shared by both wrappers (combat.h's own citation). This
+    // inherits that same call's own already-disclosed single-evaluation
+    // simplification (pre-return-fire-casualty `earlyPredictedOutcome`,
+    // vs the original's own two-round escalate-only ratchet into
+    // `DAT_00519e48`) -- not a new gap. CR 0x19 (the defender echo) has no
+    // live dispatch site anywhere (Stage 8 W2 census); not ported. After
+    // the write, the original clamps the field to [-20, 15] via
+    // `FUN_0048f760` (raw-verified: `< -0x14` -> -20, `> 0xf` -> 15).
+    //
+    // DISCLOSED GAP: roster `unk_0xd4+4` also has at least three more live
+    // writers outside the CR 0x18 mechanism entirely -- found by an
+    // address-extent xref on the field, not by grepping for
+    // `combat_DrlDoCombatRule(0x18`: `input_ApplyAttackCommand`
+    // (`0044d2b0:29-30`, attack-command subtype 3 / HTHCF melee, adds
+    // `param_1[8]` directly) and the manual Rally command pair
+    // (`input_ApplyRallyCommand`/`'Y'`/`0044c850` and
+    // `input_ApplyRallyFailCommand`/`'B'`/`0044ca90`, both add
+    // `param_1[1]*4`). `input_BuildAttackCommand`'s own bulk stack-copy
+    // body doesn't reveal what populates command field 8 (elided/
+    // unexported upstream -- a wall for this task's bounded scope); the
+    // manual 5-attempt Rally UI/command pair is already tracked as
+    // unported separately (GH #20, battle_state.h's own outcomeCode
+    // citation). historyStat is therefore a PARTIAL port (the CR 0x18
+    // term only) -- disclosed, not fabricated, same posture as the weapon
+    // term above before IT was named.
+    if (result.dispatch == CombatDispatch::kMelee && earlyPredictedOutcome == MoraleOutcome::kRout) {
+        attacker.historyStat = std::clamp(attacker.historyStat - 3, -20, 15);
     }
     // "Firepower" row delta: after-minus-before own fire-estimate per side (its
     // own AttackResult citation). Negative as each side's strength drops with

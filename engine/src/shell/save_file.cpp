@@ -147,7 +147,8 @@ void writeUnit(std::ostringstream& out, const std::string& header, const BattleU
         << "arrivalturn=" << u.arrivalTurn << "\n"
         << "leaderpoolidx=" << csvJoinInts(u.leaderPoolIdx) << "\n"
         << "attackedfromdir=" << maskToStr(u.attackedFromDir) << "\n"
-        << "outcomecode=" << u.outcomeCode << "\n";
+        << "outcomecode=" << u.outcomeCode << "\n"
+        << "historystat=" << u.historyStat << "\n";
 }
 
 // Every field defaults per the header's documented rule (missing key ->
@@ -180,6 +181,7 @@ BattleUnit parseUnit(const IniDoc& sec) {
     u.leaderPoolIdx = csvSplitInts(sec.optValue("leaderpoolidx", ""));
     u.attackedFromDir = maskFromStr(sec.optValue("attackedfromdir", ""));
     u.outcomeCode = readIntLenient(sec, "outcomecode", u.outcomeCode);
+    u.historyStat = readIntLenient(sec, "historystat", u.historyStat);
     return u;
 }
 

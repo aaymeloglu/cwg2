@@ -120,6 +120,7 @@ SaveGame makeFixtureSave() {
     confedUnit.fleeing = true;
     confedUnit.fired = true;
     confedUnit.outcomeCode = 2;
+    confedUnit.historyStat = -6;
     confedUnit.attackedFromDir = {true, false, true, false, false, true};
     confedUnit.leaderPoolIdx = {1, 0};  // deliberately swapped vs. build order
 
@@ -214,7 +215,7 @@ bool unitsEqual(const BattleUnit& a, const BattleUnit& b) {
            a.movedThisHalf == b.movedThisHalf && a.weaponIdx == b.weaponIdx && a.leaderIdx == b.leaderIdx &&
            a.unitTypeIdx == b.unitTypeIdx && a.arrivalTurn == b.arrivalTurn &&
            a.leaderPoolIdx == b.leaderPoolIdx && a.attackedFromDir == b.attackedFromDir &&
-           a.outcomeCode == b.outcomeCode;
+           a.outcomeCode == b.outcomeCode && a.historyStat == b.historyStat;
 }
 
 bool leadersEqual(const LeaderState& a, const LeaderState& b) {

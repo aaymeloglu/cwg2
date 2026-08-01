@@ -143,12 +143,16 @@ inline TransFxTable makeUniformTransFx() {
 // return of `0.0` clamped up by the caller); `weaponTerm` defaults to `0`
 // (WEAPON.TXT's own "Morale effect" column, RAW/UNSCALED, Stage 8 W2-E --
 // `0` when a test's own weapon table carries no such column, matching
-// `weaponIntCol`'s own fallback). `historyStat`/`historyTerm` stay the
-// permanent `0.0` approximation (combat.h's own citation -- CR 0x18/0x19
-// unported) and aren't parameterized here; no test needs a nonzero one yet.
+// `weaponIntCol`'s own fallback). `historyStat` (Stage 9 Task 9, CR 0x18
+// now live) defaults to `0.0` -- every pre-existing caller leaves a fresh
+// unit's `BattleUnit::historyStat` at ITS OWN default (0), so the default
+// here reproduces prior behavior exactly; a caller with a nonzero
+// `unit.historyStat` passes it explicitly, matching this helper's own
+// `unit.stat7`-style "read the real field" pattern for every other term.
 inline int expectedRefreshedMorale(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
                                    const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                   const TransFxTable& transFx, double leaderBlend = 1.0, int weaponTerm = 0) {
+                                   const TransFxTable& transFx, double leaderBlend = 1.0, int weaponTerm = 0,
+                                   double historyStat = 0.0) {
     const int weightedAvg = roundHalfAway(0.20 * unit.stat11 + 0.15 * unit.stat10 + 0.25 * unit.stat8 +
                                           0.15 * leaderBlend + 0.25 * unit.stat7);
     const double ratio = unit.origMen > 0 ? double(unit.men) / double(unit.origMen) : 1.0;
@@ -156,7 +160,8 @@ inline int expectedRefreshedMorale(const BattleUnit& unit, const SpreadTable& un
     const TerrainEffectSum terrainSum =
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::morale);
     const int terrainMorale = terrainSum.resolved ? terrainSum.total : 0;
-    return std::clamp(weightedAvg - attritionTerm + terrainMorale + weaponTerm, 1, 99);
+    const int historyTerm = roundHalfAway(historyStat * 0.2);
+    return std::clamp(weightedAvg - attritionTerm + terrainMorale + historyTerm + weaponTerm, 1, 99);
 }
 
 }  // namespace cwg2::rules_test

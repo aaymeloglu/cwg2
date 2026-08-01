@@ -716,14 +716,15 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
 // existing WEAPON.TXT-by-header-name reader, already used by every other
 // weapon-table read in this file) rather than a hardcoded offset.
 //
-// ONE term is STILL an honestly-labeled APPROXIMATION (combat.md's own
-// PORT-RULE permits this, rather than inventing an unverified mapping):
-// `historyStat`, for a different reason than the weapon term above: this
-// port has never implemented the CR 0x18/0x19 (`CR_*_UPDATE_HISTORY_STAT`)
-// accumulator anywhere (no `BattleUnit`/roster field carries roster
-// `unk_0xd4+4`) -- treated as 0 (a fresh unit's own real reading, "no combat
-// history yet"), not invented. TODO: wire a real `historyStat` field once
-// CR 0x18/0x19 lands.
+// `historyTerm` (Stage 9 Task 9, replaces the prior hardcoded-0/TODO):
+// `BattleUnit::historyStat` (roster `unk_0xd4+4`) is now written by
+// `resolveAttack`'s own CR 0x18 site (that function's own citation has the
+// full RE trail: the ONLY live dispatch, discriminant, clamp, and CR 0x19's
+// confirmed-dead status). STILL a PARTIAL, honestly-labeled port, same
+// posture the weapon term above used before it was named: the roster slot
+// also has other live writers (attack-command subtype 3, the manual Rally
+// command pair) this port doesn't reach yet -- resolveAttack's own
+// DISCLOSED GAP note has the trail. Not invented, not silently dropped.
 //
 // `origMen<=0` is a defensive fixture guard only (never happens for a real
 // unit -- `origMen` is always > 0 in real data): the attrition ratio

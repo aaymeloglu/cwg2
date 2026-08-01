@@ -257,6 +257,17 @@ struct BattleUnit {
     // writer of +0xac==0 this port carries that the original does not, for
     // the same visual-consistency reason).
     int outcomeCode = 0;
+
+    // Roster `unk_0xd4+4` (combat.md's own "historyStat accumulator"
+    // section) -- `refreshUnitMorale`'s (combat.cpp's own citation) own
+    // `round(historyStat * 0.2)` consumer term. Written by `resolveAttack`
+    // at the CR 0x18 (`CR_ATTACKER_UPDATE_HISTORY_STAT`) site, the ONLY
+    // live dispatch of that rule in the whole engine (`0048aba0:608`,
+    // kMelee dispatch only). PARTIAL port, disclosed at the write site:
+    // the same roster slot also has other live writers this port doesn't
+    // reach (attack-command subtype 3, the manual Rally command pair) --
+    // see resolveAttack's own citation for the full trail.
+    int historyStat = 0;
 };
 
 // The unit's own UNITTYPE.TXT id (roster.h's UnitRecord::unitTypeId, udt.md

@@ -937,6 +937,130 @@ TEST_CASE("resolveAttack: attackerOutcomeKind is kSurrenderDestroy when return-f
 }
 
 // ---------------------------------------------------------------------------
+// Stage 9 Task 9: historyStat accumulator, CR 0x18
+// (CR_ATTACKER_UPDATE_HISTORY_STAT). combat.cpp's own resolveAttack citation
+// has the full RE trail (raw-disasm-confirmed dead call args, discriminant
+// table, live-site census, clamp). CR 0x19 (the defender echo) has no live
+// dispatch site anywhere -- not ported, and guarded against below.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("resolveAttack: CR 0x18 fires for a kMelee attacker whose own predictBreakOutcome "
+          "resolves kRout, decrementing historyStat by exactly 3, and leaves the defender's own "
+          "slot untouched (CR 0x19 confirmed dead) [RE 00492130:174-188 (CR 0x18 dispatch), "
+          "0048aba0:608 (the ONLY live call site, discriminant 9), FUN_004685c0 case 9 raw-disasm "
+          "0x46874d = -3]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(2, 2);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // Attacker keeps makeUnit's own default org stats (stat7/8/9=0) --
+    // predictBreakOutcome's own stat<2 escape hatch (combat.h's own
+    // citation, the SAME one retreatCheck/routCheck rely on elsewhere in
+    // this file) always resolves kRout for it, regardless of the defender.
+    // Weapon 501 (Range=0) -> kMelee dispatch (no attackedFromDir log
+    // pre-set, so never kRearAttack).
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[1].supply = 8;
+    REQUIRE(st.units[0].historyStat == 0);
+    REQUIRE(st.units[1].historyStat == 0);
+
+    FixedRng rng(40);
+    const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    REQUIRE(r.ok);
+    REQUIRE(r.dispatch == CombatDispatch::kMelee);
+    CHECK(st.units[0].historyStat == -3);
+    // Mutation guard: CR 0x19 has no live dispatch site -- the defender's
+    // own slot must stay exactly 0, not also decrement.
+    CHECK(st.units[1].historyStat == 0);
+}
+
+TEST_CASE("resolveAttack: CR 0x18's own clamp only engages at the floor, -20 -- an attacker mid-range "
+          "decrements freely, one that would overshoot the floor lands exactly on it, not past it "
+          "[RE FUN_0048f760 raw-disasm: `< -0x14` -> exactly -20 (bytes ec ff ff ff), reproduced via "
+          "std::clamp]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(2, 2);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    auto runOnce = [&](int startingHistoryStat) {
+        ScenarioSet set = makeSet(
+            {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
+             makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+            unitTypes, weapons);
+        for (auto& u : set.roster.units) u.weaponId = 501;
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].supply = 8;
+        st.units[1].supply = 8;
+        // Stands in for "N-1 prior CR 0x18 events already accumulated" --
+        // the clamp's own boundary behavior doesn't depend on HOW the field
+        // got there, only on what the NEXT -3 does to it.
+        st.units[0].historyStat = startingHistoryStat;
+        FixedRng rng(40);
+        const AttackResult r =
+            resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kMelee);
+        return st.units[0].historyStat;
+    };
+
+    // -16 - 3 = -19, still within [-20, 15] -- no clamp.
+    CHECK(runOnce(-16) == -19);
+    // -19 - 3 = -22, floored to -20 -- mutation guard: removing the clamp
+    // would land this at -22.
+    CHECK(runOnce(-19) == -20);
+    // Already at the floor: -20 - 3 = -23, stays clamped at -20.
+    CHECK(runOnce(-20) == -20);
+}
+
+TEST_CASE("resolveAttack: CR 0x18 does NOT fire for kRearAttack, even though predictBreakOutcome "
+          "resolves kRout for the same default-stat attacker -- the live dispatch is 0048aba0/kMelee "
+          "ONLY, confirmed absent from 0048c510/kRearAttack by grepping every combat_DrlDoCombatRule "
+          "call site in the whole decompiled corpus [RE 00492130's own case-0x18 census; "
+          "predictBreakOutcome itself IS shared by both wrappers per combat.h's own citation -- this "
+          "guards against gating on that shared computation instead of the dispatch kind]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, 100, 100), makeUnit(2000, 1, 1, 0, 9002, 5, 100, 100)}, unitTypes,
+        weapons);
+    for (auto& u : set.roster.units) u.weaponId = 501;  // melee
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[1].supply = 8;
+    // Pre-mark the OPPOSITE direction into the defender's own log
+    // (checkRearAttack's own citation, same mechanism the dedicated
+    // kRearAttack dispatch test above uses) so this attack registers as a
+    // rear attack rather than plain kMelee.
+    st.units[1].attackedFromDir.fill(true);
+
+    FixedRng rng(40);
+    const AttackResult r = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map, rng, nullptr);
+    REQUIRE(r.ok);
+    REQUIRE(r.dispatch == CombatDispatch::kRearAttack);
+    CHECK(st.units[0].historyStat == 0);
+}
+
+// ---------------------------------------------------------------------------
 // Stage 7 Task 9 FIX ROUND: attacker-side rout/retreat, unique to 0048e740
 // (kRangedMutual). Reviewer-caught spec-review finding, independently
 // re-verified against the decompiled wrapper bodies (combat.h's own
@@ -1334,6 +1458,42 @@ TEST_CASE("refreshUnitMorale: weaponTerm reads WEAPON.TXT's real 'Morale effect'
     // Mutation guard: zeroing the weapon term (reverting to the old TODO/0
     // stub) would make both calls return the SAME value.
     CHECK(withNegativeThree != baseline);
+}
+
+TEST_CASE("refreshUnitMorale: historyTerm reads the real historyStat field, scaled by 0.2 and "
+          "rounded -- LIVE (Stage 9 Task 9), no longer the permanent 0.0 approximation "
+          "[RE combat.h's own historyTerm citation; 004ea1d8=0.2 raw-PE verified this pass, bytes "
+          "9a 99 99 99 99 99 c9 3f]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(2, 2);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    auto runOnce = [&](int historyStat) {
+        ScenarioSet set =
+            makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100)}, unitTypes, weapons);
+        set.roster.units[0].weaponId = 501;
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].stat7 = 50;
+        st.units[0].stat8 = 50;
+        st.units[0].stat10 = 50;
+        st.units[0].stat11 = 50;
+        st.units[0].historyStat = historyStat;
+        return refreshUnitMorale(st, 0, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+    };
+
+    const int baseline = runOnce(0);
+    const int withNegativeTen = runOnce(-10);
+    // round(-10*0.2) = round(-2.0) = -2 -- an EXACT delta (a raw/unscaled
+    // reading, like the weapon term above, would wrongly land -10).
+    CHECK(withNegativeTen == baseline - 2);
+    CHECK(roundHalfAway(-10 * 0.2) == -2);
+    // Mutation guard: reverting to the old hardcoded-0.0 stub would make
+    // both calls return the SAME value.
+    CHECK(withNegativeTen != baseline);
 }
 
 TEST_CASE("refreshUnitMorale: leaderBlend reads the unit's OWN leader's real u6 column (Stage 8 "
