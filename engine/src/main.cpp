@@ -53,6 +53,7 @@ using cwg2::AppContext;
 using cwg2::AttackResult;
 using cwg2::BattleModel;
 using cwg2::BattleScreen;
+using cwg2::BattleScreenRestore;
 using cwg2::BriefingScreen;
 using cwg2::Camera;
 using cwg2::Color;
@@ -64,6 +65,7 @@ using cwg2::GrindRunResult;
 using cwg2::IndexedFramebuffer;
 using cwg2::MusicPlayer;
 using cwg2::OrderResult;
+using cwg2::SaveGame;
 using cwg2::ScenarioSet;
 using cwg2::Screen;
 using cwg2::ScreenManager;
@@ -205,6 +207,17 @@ int validateDataDir(const fs::path& root) {
 std::string resolveScenarioArg(int argc, char** argv) {
     for (int i = 1; i < argc; ++i)
         if (std::strcmp(argv[i], "--scenario") == 0 && i + 1 < argc) return argv[i + 1];
+    return {};
+}
+
+// --load-save <path>: Stage 9 Task 5 dev flag, mirroring --scenario -- boots
+// straight into a RESTORED battle (LoadSaveShellScreen::doLoad()'s own
+// mechanism, headlessly) instead of a fresh scenario. Mutually exclusive
+// with --scenario (both populate the same `pendingBattle` local below; main()
+// rejects giving both rather than picking one silently). Empty if not given.
+std::string resolveLoadSaveArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--load-save") == 0 && i + 1 < argc) return argv[i + 1];
     return {};
 }
 
@@ -615,21 +628,6 @@ int runScreenshotMode(const fs::path& root, BattleModel model, const std::string
     return 0;
 }
 
-// Case-insensitive .NSC lookup by stem in scenarioDir() — the shipped files
-// are uppercase, but the flag value shouldn't have to match case exactly
-// (game_set.cpp's resolveSibling does the same tolerance for manifest
-// siblings). Empty path if no match.
-fs::path findScenarioManifest(const GameDataPaths& paths, const std::string& stem) {
-    std::error_code ec;
-    for (const auto& e : fs::directory_iterator(paths.scenarioDir(), ec)) {
-        if (!e.is_regular_file()) continue;
-        const fs::path& p = e.path();
-        if (!cwg2::equalsIgnoreCase(p.extension().string(), ".nsc")) continue;
-        if (cwg2::equalsIgnoreCase(p.stem().string(), stem)) return p;
-    }
-    return {};
-}
-
 // Placeholder screen for every phase until Tasks 16-21 land the real ones:
 // clears the framebuffer and quits on Escape. Proves the shell loop end to end.
 struct BlankScreen : Screen {
@@ -713,7 +711,7 @@ int main(int argc, char** argv) {
     std::optional<BattleModel> pendingBattle;
     if (!scenarioArg.empty()) {
         const GameDataPaths paths{root, root};  // execDir defaults to root -- see the other GameDataPaths{root, root} citation above
-        const fs::path manifest = findScenarioManifest(paths, scenarioArg);
+        const fs::path manifest = cwg2::findScenarioManifestByStem(paths, scenarioArg);
         if (manifest.empty()) {
             std::fprintf(stderr, "cwg2: no scenario named '%s' in %s\n", scenarioArg.c_str(),
                         paths.scenarioDir().string().c_str());
@@ -733,6 +731,67 @@ int main(int argc, char** argv) {
                 model.aiControlled[static_cast<size_t>(*aiSide)] = true;
             }
             pendingBattle = std::move(model);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "cwg2: %s\n", e.what());
+            return 2;
+        }
+    }
+
+    // --load-save <path>: the SAME headless-load-before-SDL-init posture as
+    // --scenario above, driving LoadSaveShellScreen::doLoad()'s own
+    // resolve-manifest -> loadScenarioSet -> BattleModel(set, state,
+    // hexOrders) sequence directly against a save file instead of a bare
+    // scenario stem. `pendingRestore` (declared here, threaded onto
+    // ctx.pendingRestore below the SAME way pendingBattle threads onto
+    // ctx.pendingBattle) carries the rng/AiPlan/name bundle into the real
+    // windowed session's own BattleScreen construction.
+    //
+    // Deliberately does NOT compose with --screenshot/--grind-unit's own
+    // headless paths (runScreenshotMod/runAttackGrind only ever consume the
+    // BattleModel out of `pendingBattle`, never a restore bundle -- both
+    // already run their own independently-seeded rng regardless of what a
+    // save's own streams held, runAttackGrind's `seed` param and
+    // runScreenshotMode's fixed rngSeed=1 default are both untouched by
+    // this flag) -- so a --load-save + --screenshot/--grind-unit run still
+    // works, it just starts the loaded battle's own PRESENTATION (roster/
+    // map/unit positions/side/night/selection) faithfully while replaying
+    // combat with a fresh stream, same as any other headless diagnostic
+    // run. Threading a restore bundle through runScreenshotMode's own
+    // signature is explicitly out of scope here -- Stage 9 ledger: "the
+    // NEXT param added must land as an options struct... this flag does
+    // NOT go through runScreenshotMode."
+    const std::string loadSaveArg = resolveLoadSaveArg(argc, argv);
+    std::optional<BattleScreenRestore> pendingRestore;
+    if (!loadSaveArg.empty()) {
+        if (!scenarioArg.empty()) {
+            std::fprintf(stderr, "cwg2: --load-save and --scenario are mutually exclusive\n");
+            return 2;
+        }
+        std::string err;
+        const std::optional<SaveGame> sg = cwg2::loadSaveFile(loadSaveArg, &err);
+        if (!sg) {
+            std::fprintf(stderr, "cwg2: --load-save: %s\n", err.c_str());
+            return 2;
+        }
+        const GameDataPaths paths{root, root};
+        const fs::path manifest = cwg2::findScenarioManifestByStem(paths, sg->scenarioStem);
+        if (manifest.empty()) {
+            std::fprintf(stderr, "cwg2: --load-save: no scenario named '%s' in %s\n",
+                        sg->scenarioStem.c_str(), paths.scenarioDir().string().c_str());
+            return 2;
+        }
+        try {
+            ScenarioSet set = cwg2::loadScenarioSet(paths, manifest);
+            // Same TRAP citation as LoadSaveShellScreen::doLoad(): hexOrders
+            // must be threaded through explicitly, never left at the
+            // constructor's own default {}.
+            BattleModel model(std::move(set), sg->state, sg->hexOrders);
+            model.playerSide = sg->playerSide;
+            model.night = sg->night;
+            model.selectedUnit = sg->selectedUnit;
+            model.aiControlled = sg->aiControlled;
+            pendingBattle = std::move(model);
+            pendingRestore = BattleScreenRestore{sg->rngState, sg->aiRngState, sg->aiPlans, sg->displayName};
         } catch (const std::exception& e) {
             std::fprintf(stderr, "cwg2: %s\n", e.what());
             return 2;
@@ -871,6 +930,10 @@ int main(int argc, char** argv) {
         // exists for, not just the headless fidelity-check one.
         ctx.combatLog = combatLogPtr;
         if (pendingBattle) ctx.pendingBattle = std::make_unique<BattleModel>(std::move(*pendingBattle));
+        // --load-save's own restore bundle (empty for --scenario/no-flag
+        // launches, ctx.pendingRestore's own "nullopt = ordinary fresh-
+        // battle path" default -- screen.h's citation).
+        if (pendingRestore) ctx.pendingRestore = std::move(pendingRestore);
 
         // A neutral grayscale ramp so the shell has a visible palette before any
         // screen installs its own (BlankScreen has no real art). Real screens
@@ -1025,7 +1088,19 @@ int main(int argc, char** argv) {
                     if (ctx.pendingBattle) {
                         BattleModel model = std::move(*ctx.pendingBattle);
                         ctx.pendingBattle.reset();
-                        return std::make_unique<BattleScreen>(std::move(model));
+                        // Stage 9 Task 5: ctx.pendingRestore is this slot's
+                        // own sibling channel (screen.h's own citation) --
+                        // set by a completed Load (LoadSaveShellScreen::
+                        // doLoad()) or --load-save above; nullopt for every
+                        // other route into Battle, which BattleScreen's own
+                        // restore==nullptr default already treats as an
+                        // ordinary fresh-seeded battle.
+                        const BattleScreenRestore* restore =
+                            ctx.pendingRestore ? &*ctx.pendingRestore : nullptr;
+                        auto screen = std::make_unique<BattleScreen>(
+                            std::move(model), std::random_device{}(), std::random_device{}(), restore);
+                        ctx.pendingRestore.reset();
+                        return screen;
                     }
                     return std::make_unique<BlankScreen>(p);  // defensive: should not happen
                 default:

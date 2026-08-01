@@ -121,6 +121,15 @@ BattleScreen::BattleScreen(BattleModel model, uint32_t rngSeed, uint32_t aiRngSe
             aiChanceRng_ = candidateAiRng;
         }
         pendingRestorePlans_ = restore->aiPlans;
+        // Stage 9 Task 5: so a quick-save right after Load writes straight
+        // back to the same save instead of falling into Save As
+        // (currentSaveNameForTest()'s own citation) -- unconditional on
+        // `restore` alone, independent of whether the rng text above
+        // happened to parse (a battle can be genuinely "this save's own
+        // battle" even if its RNG bundle were somehow corrupt, though
+        // save_file.cpp's own parse gate means that never actually reaches
+        // here in practice).
+        currentSaveName_ = restore->displayName;
     }
 }
 

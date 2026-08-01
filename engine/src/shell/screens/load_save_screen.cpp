@@ -6,13 +6,17 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <system_error>
 
 #include "assets/lbm.h"
+#include "battle/battle_model.h"
+#include "gamedata/game_set.h"
 #include "render/blit.h"
 #include "render/palette.h"  // nearestIndex
 #include "shell/screen_manager.h"
+#include "shell/screens/battle_screen_restore.h"  // BattleScreenRestore -- doLoad()'s hand-off (Stage 9 T5)
 #include "shell/screens/select_common.h"  // parchment:: well helpers
 #include "ui/font_atlas.h"
 
@@ -229,18 +233,57 @@ void LoadSaveShellScreen::doLoad(AppContext& ctx, const std::string& name) {
         if (ctx.screens) ctx.screens->showNotice(ctx, "Could not read that save (" + err + ").");
         return;
     }
-    // TODO(Stage 9 Task 5): the real hand-off -- resolve sg->scenarioStem to
-    // a manifest path via ctx.paths (the same enumeration listScenarios()
-    // already does), loadScenarioSet, construct BattleModel(set, sg->state,
-    // sg->hexOrders), thread rngState/aiRngState/aiPlans through
-    // BattleScreenRestore, stash the result in ctx.pendingBattle, and
-    // ctx.screens->requestPhase(GamePhase::Battle) -- legal to do FROM here
-    // even when this screen is running as a BattleScreen overlay, since that
-    // real phase transition tears down the BattleScreen (and this overlay
-    // riding on top of it) regardless. A successfully PARSED, non-original
-    // save has nowhere to go yet without that wiring, so T4 surfaces a plain
-    // notice rather than silently doing nothing.
-    if (ctx.screens) ctx.screens->showNotice(ctx, "That save is valid — loading arrives with a later task.");
+
+    // Stage 9 Task 5: the real hand-off. Every fallible step below runs
+    // BEFORE any ctx field is touched, so a failure anywhere here (an
+    // unresolvable scenario stem, or a scenario that resolves but fails to
+    // load) leaves ctx.pendingBattle/pendingRestore and the current phase
+    // completely untouched -- notice + stay, never a half-applied load,
+    // matching the "never half-enters" posture BattleScreen::enter() itself
+    // already follows for a fresh battle's own risky loads.
+    const std::filesystem::path manifest = findScenarioManifestByStem(ctx.paths, sg->scenarioStem);
+    if (manifest.empty()) {
+        if (ctx.screens)
+            ctx.screens->showNotice(ctx, "No scenario named \"" + sg->scenarioStem + "\" was found.");
+        return;
+    }
+    std::unique_ptr<BattleModel> model;
+    try {
+        ScenarioSet set = loadScenarioSet(ctx.paths, manifest);
+        // T3's own TRAP (BattleModel's restore ctor defaults `hexOrders` to
+        // `{}`): `sg->hexOrders` is threaded through explicitly here --
+        // dropping it compiles fine and silently flattens every
+        // movement-formed stack to ascending-index order (save_file_test.
+        // cpp's own "movement-formed stack survives the FULL load path"
+        // tooth exists to catch exactly that mistake at this exact call
+        // shape).
+        model = std::make_unique<BattleModel>(std::move(set), sg->state, sg->hexOrders);
+    } catch (const std::exception& e) {
+        if (ctx.screens) ctx.screens->showNotice(ctx, e.what());
+        return;
+    }
+    model->playerSide = sg->playerSide;
+    model->night = sg->night;
+    model->selectedUnit = sg->selectedUnit;
+    model->aiControlled = sg->aiControlled;
+
+    // Undo (spec Decision 7): NOT restored. A loaded battle starts with an
+    // EMPTY UndoStack by construction -- there is no undo field on
+    // SaveGame/BattleScreenRestore to carry one, and BattleScreen::enter()
+    // unconditionally clears undo_ on every entry into GamePhase::Battle,
+    // restore included. Nothing further to do at this seam; noted here so
+    // a future save-format addition doesn't "fix" what was never a gap.
+    ctx.pendingBattle = std::move(model);
+    ctx.pendingRestore = BattleScreenRestore{sg->rngState, sg->aiRngState, sg->aiPlans, sg->displayName};
+
+    if (ctx.screens) ctx.screens->requestPhase(GamePhase::Battle);
+    // Legal even when THIS screen is running as a BattleScreen overlay (the
+    // battle-menu Load route, openLoadShell's own citation): requestPhase
+    // (Battle) is a genuine phase transition that tears down the live
+    // BattleScreen underneath -- and this overlay riding on top of it --
+    // regardless of which route reached doLoad(), so the SAME call above
+    // serves the main-menu Load (phase) route too, with no route-specific
+    // branch needed here at all.
 }
 
 void LoadSaveShellScreen::doSave(AppContext& ctx) {

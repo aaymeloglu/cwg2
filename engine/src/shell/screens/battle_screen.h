@@ -36,6 +36,7 @@
 #include "shell/save_file.h"  // SaveGame, AiPlan -- buildSaveGame()/BattleScreenRestore (Stage 9 Task 3)
 #include "shell/screen.h"
 #include "shell/screens/battle_hud.h"
+#include "shell/screens/battle_screen_restore.h"  // BattleScreenRestore (Stage 9 T5: own header now)
 #include "shell/screens/report_screen.h"
 #include "shell/screens/battle_screen_input.h"
 #include "ui/menu_bar.h"
@@ -66,19 +67,6 @@ class CombatLog;
 // strip + hints, minimap window); Task 12 adds right-click selection, which
 // will drive BattleHud::noteSelection the same way the post-modal auto-select
 // already does.
-// Stage 9 save/load Task 3: the load path's own bundle of state
-// BattleScreen's constructor can't derive from `model` alone -- the two RNG
-// STREAM states (rng.h's own "why state, not seed" citation: continuation
-// equality, spec Decision 5) and the AI's per-side plan history (Decision
-// 6). A single struct, not individual constructor params, so "restore" is
-// one atomic all-or-nothing choice at the call site rather than three
-// separately-optional ones -- see the constructor's own body for what
-// happens if the bundle's RNG text fails to parse.
-struct BattleScreenRestore {
-    std::string rngState, aiRngState;
-    std::array<std::optional<AiPlan>, 2> aiPlans;
-};
-
 class BattleScreen : public Screen {
 public:
     // model must already be fully loaded (ScenarioSet parsed, playerSide and

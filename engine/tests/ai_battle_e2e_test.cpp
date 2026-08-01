@@ -611,3 +611,28 @@ TEST_CASE("BattleScreen's restore-bundle constructor restores both RNG streams "
         CHECK(gotSave.aiRngState == freshSave.aiRngState);
     }
 }
+
+// Stage 9 Task 5 [INV]: the restore bundle's own `displayName` field seeds
+// `currentSaveName_` at construction (so a quick-save right after Load
+// writes back to the same name, currentSaveNameForTest()'s own citation) --
+// UNCONDITIONAL on `restore` being non-null alone, independent of whether
+// the rng text happens to parse (battle_screen.cpp's own citation on this
+// exact point).
+TEST_CASE("BattleScreen's restore-bundle constructor seeds currentSaveName_ from "
+          "BattleScreenRestore::displayName, even when the rng text fails to parse "
+          "[Stage 9 Task 5]") {
+    BattleScreen fresh{BattleModel(makeShortSchedule())};
+    CHECK(fresh.currentSaveNameForTest().empty());  // no restore bundle at all -> unnamed
+
+    const BattleScreenRestore bundle{"1 2 3", "4 5 6", {}, "MYLOADED"};
+    BattleScreen restored(BattleModel(makeShortSchedule()), /*rngSeed=*/999, /*aiRngSeed=*/888, &bundle);
+    CHECK(restored.currentSaveNameForTest() == "MYLOADED");
+
+    // Garbage rng text (all-or-nothing fallback still applies to the rng
+    // streams) does NOT block the name from seeding -- a battle that fails
+    // to restore its rng continuation is still genuinely "this save's own
+    // battle" for naming purposes.
+    const BattleScreenRestore bundleBadRng{"not valid", "also not valid", {}, "STILLNAMED"};
+    BattleScreen restoredBadRng(BattleModel(makeShortSchedule()), /*rngSeed=*/999, /*aiRngSeed=*/888, &bundleBadRng);
+    CHECK(restoredBadRng.currentSaveNameForTest() == "STILLNAMED");
+}

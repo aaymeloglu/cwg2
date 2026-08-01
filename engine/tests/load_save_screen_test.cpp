@@ -17,8 +17,13 @@
 #include <memory>
 #include <string>
 
+#include "battle/battle_model.h"
 #include "corpus_util.h"
+#include "gamedata/game_set.h"
 #include "platform/framebuffer.h"
+#include "rules/ai_planner.h"
+#include "rules/battle_state.h"
+#include "rules/rng.h"
 #include "shell/screens/list_skins.h"  // WellListSkin geometry for row clicks
 #include "shell/screens/load_save_screen.h"
 #include "shell_test_util.h"
@@ -223,12 +228,13 @@ TEST_CASE("Load: an original-format .SAV is sniffed and refused with a notice") 
     CHECK_FALSE(h.rec.lastRequested.has_value());
 }
 
-TEST_CASE("Load: a genuinely valid save parses cleanly and shows the T5 hand-off stub, never crashes") {
+TEST_CASE("Load: a genuinely valid save naming an unresolvable scenario notices and stays "
+          "(never crashes, never half-applies) [Stage 9 T5 degrade]") {
     Harness h;
     TempDir dir("loadsave_valid_parse");
     fs::create_directories(dir.path() / "SAVEGAME");
     SaveGame sg;
-    sg.scenarioStem = "BULL1";
+    sg.scenarioStem = "BULL1";  // no SCENARIO dir exists under `dir` at all
     sg.displayName = "GOODSAVE";
     REQUIRE(writeSaveFile(dir.path() / "SAVEGAME" / "GOODSAVE.sav", sg));
     h.ctx.paths = GameDataPaths{dir.path()};
@@ -239,16 +245,112 @@ TEST_CASE("Load: a genuinely valid save parses cleanly and shows the T5 hand-off
     REQUIRE(s.nameText() == "GOODSAVE");
 
     h.rec.noticeShown = false;
-    // T4 stops at parse success -- T5 wires the real ctx.pendingBattle hand-off
-    // (load_save_screen.cpp's own TODO citation). Proving this path is REACHED
-    // and doesn't crash is exactly what's in scope here.
+    // The save text itself parses cleanly (proving parse success is NOT what's
+    // under test here) but its scenarioStem resolves to nothing under this
+    // temp dir -- findScenarioManifestByStem's own "empty = no match" contract
+    // (load_save_screen.cpp's doLoad()). Reaching this branch without crashing,
+    // never touching ctx.pendingBattle/pendingRestore, and never requesting a
+    // phase change is exactly what's in scope here.
     REQUIRE_NOTHROW(s.handleEvent(h.ctx, btnClick(kLoadButton)));
     CHECK(h.rec.noticeShown);
     // Distinct from BOTH the sniff wording and the generic parse-failure
-    // wording -- a genuinely valid save must not be mistaken for either.
+    // wording -- an unresolvable-scenario notice must not be mistaken for
+    // either.
     CHECK(h.rec.noticeText.find("original-format") == std::string::npos);
     CHECK(h.rec.noticeText.find("Could not read") == std::string::npos);
+    CHECK(h.rec.noticeText.find("BULL1") != std::string::npos);
+    CHECK_FALSE(h.rec.lastRequested.has_value());  // no phase change -- stays on the load screen
+    CHECK_FALSE(h.ctx.pendingBattle);               // no half-applied load
+    CHECK_FALSE(h.ctx.pendingRestore.has_value());
+}
+
+// --- Load mode: the full hand-off, real corpus scenario data -----------------
+
+TEST_CASE("corpus: Load drives the real hand-off -- a valid save resolves its scenario, builds a "
+          "restored BattleModel, populates the restore bundle, and requests GamePhase::Battle "
+          "[Stage 9 T5]",
+          "[corpus]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+    Harness h;
+    TempDir dir("loadsave_full_handoff");
+    fs::create_directories(dir.path() / "SAVEGAME");
+
+    // A real BULL1 battle state (buildBattleState alone, no attacks run) --
+    // this test's own scope is the HAND-OFF plumbing (manifest resolution,
+    // BattleModel construction, the restore bundle, the phase request), not
+    // combat correctness (corpus_battle_test.cpp's own anchor invariants own
+    // that).
+    const GameDataPaths corpusPaths{corpusRoot()};
+    const ScenarioSet set = loadScenarioSet(corpusPaths, corpusPaths.scenarioDir() / "BULL1.NSC");
+    SaveGame sg;
+    sg.scenarioStem = "BULL1";
+    sg.displayName = "MIDBATL";
+    sg.state = buildBattleState(set);
+    REQUIRE(!sg.state.units.empty());
+    sg.playerSide = 1;
+    sg.night = true;
+    sg.selectedUnit = 0;
+    sg.aiControlled = {false, true};
+    sg.rngState = StdRng(42).serializeState();
+    sg.aiRngState = StdRng(43).serializeState();
+    AiPlan plan;
+    plan.globalStrategy = 1;
+    sg.aiPlans[1] = plan;
+    REQUIRE(writeSaveFile(dir.path() / "SAVEGAME" / "MIDBATL.sav", sg));
+
+    // ctx.paths must resolve the REAL corpus scenario dir (BULL1.NSC lives
+    // there, not under the temp save dir) -- userSaveDir stays the temp dir,
+    // same "two independent roots" shape production wiring uses (main()'s own
+    // ctx.paths vs ctx.userSaveDir citation, screen.h).
+    h.ctx.paths = corpusPaths;
+    h.ctx.userSaveDir = dir.path() / "SAVEGAME";
+    LoadSaveShellScreen s;
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, rowClick(0));
+    REQUIRE(s.nameText() == "MIDBATL");
+
+    h.rec.noticeShown = false;
+    REQUIRE_NOTHROW(s.handleEvent(h.ctx, btnClick(kLoadButton)));
+    CHECK_FALSE(h.rec.noticeShown);  // a successful load shows no notice
+    REQUIRE(h.rec.lastRequested.has_value());
+    CHECK(*h.rec.lastRequested == GamePhase::Battle);
+
+    REQUIRE(h.ctx.pendingBattle);
+    CHECK(h.ctx.pendingBattle->set.manifestPath.stem().string() == "BULL1");
+    CHECK(h.ctx.pendingBattle->state.units.size() == sg.state.units.size());
+    CHECK(h.ctx.pendingBattle->playerSide == 1);
+    CHECK(h.ctx.pendingBattle->night);
+    CHECK(h.ctx.pendingBattle->selectedUnit == 0);
+    CHECK(h.ctx.pendingBattle->aiControlled == std::array<bool, 2>{false, true});
+
+    REQUIRE(h.ctx.pendingRestore.has_value());
+    CHECK(h.ctx.pendingRestore->rngState == sg.rngState);
+    CHECK(h.ctx.pendingRestore->aiRngState == sg.aiRngState);
+    CHECK(h.ctx.pendingRestore->displayName == "MIDBATL");
+    REQUIRE(h.ctx.pendingRestore->aiPlans[1].has_value());
+    CHECK(h.ctx.pendingRestore->aiPlans[1]->globalStrategy == 1);
+}
+
+TEST_CASE("corpus: Load with a corrupt/truncated file notices and stays -- no crash, no "
+          "half-applied state [Stage 9 T5 degrade]",
+          "[corpus]") {
+    if (!haveCorpus()) SKIP("game data not present at " + corpusRoot().string());
+    Harness h;
+    TempDir dir("loadsave_corrupt");
+    fs::create_directories(dir.path() / "SAVEGAME");
+    std::ofstream(dir.path() / "SAVEGAME" / "BROKEN.sav") << "[save]\nversion=not-a-number\n";
+    h.ctx.paths = GameDataPaths{corpusRoot()};
+    h.ctx.userSaveDir = dir.path() / "SAVEGAME";
+    LoadSaveShellScreen s;
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, rowClick(0));
+
+    h.rec.noticeShown = false;
+    REQUIRE_NOTHROW(s.handleEvent(h.ctx, btnClick(kLoadButton)));
+    CHECK(h.rec.noticeShown);
     CHECK_FALSE(h.rec.lastRequested.has_value());
+    CHECK_FALSE(h.ctx.pendingBattle);
+    CHECK_FALSE(h.ctx.pendingRestore.has_value());
 }
 
 // --- Delete: gated on a real confirm modal ----------------------------------

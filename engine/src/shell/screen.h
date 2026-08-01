@@ -12,6 +12,7 @@
 #include "platform/framebuffer.h"
 #include "render/palette.h"
 #include "shell/game_phase.h"
+#include "shell/screens/battle_screen_restore.h"  // BattleScreenRestore -- pendingRestore below (Stage 9 T5)
 #include "ui/cursor.h"
 #include "ui/font_atlas.h"
 #include "ui/widget.h"
@@ -100,6 +101,19 @@ struct AppContext {
     // other channel to pass per-instance construction data to it). nullptr
     // outside that handoff window.
     std::unique_ptr<BattleModel> pendingBattle;
+
+    // Stage 9 Task 5: the load path's own RNG/AiPlan/name bundle, staged
+    // alongside `pendingBattle` the SAME "no other channel" way (this
+    // field's own sibling citation just above) -- `LoadSaveShellScreen::
+    // doLoad()` sets BOTH together, atomically, right before requestPhase
+    // (Battle); the `GamePhase::Battle` factory case (main.cpp) threads
+    // this into `BattleScreen`'s `restore` constructor parameter and clears
+    // it, mirroring `pendingBattle`'s own move-then-reset. nullopt = the
+    // ordinary fresh-battle path (every route except a just-completed
+    // Load) -- `BattleScreen`'s own `restore == nullptr` default already
+    // means exactly that, so a factory that forgets to read this field
+    // degrades to a perfectly normal fresh-seeded battle, never a crash.
+    std::optional<BattleScreenRestore> pendingRestore;
 
     // Stage 7 Task 15: which lane the upcoming GamePhase::ScenarioSelect
     // entry is (MainMenuScreen's own BATTLES vs MULTI PLAYER routing

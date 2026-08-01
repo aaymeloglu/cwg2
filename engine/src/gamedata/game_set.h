@@ -161,6 +161,21 @@ struct ScenarioSet {
 // Per-entry failures become `problems`; survivors are sorted by fullName.
 Listing<ScenarioListEntry> listScenarios(const GameDataPaths& paths);
 
+// Stage 9 Task 5: resolves a save's own `SaveGame::scenarioStem` (the .NSC
+// stem, e.g. "BULL1") to its manifest path by scanning scenarioDir() --
+// this file's own `ScenarioSet::manifestPath` citation above ("the same
+// way listScenarios enumerates .NSC files"). Deliberately NOT `listScenarios`
+// itself: that function also loads each entry's sibling .SCF (needed for
+// `fullName`/sort order, irrelevant to a stem lookup), so a corrupt sibling
+// .SCF elsewhere in the directory would otherwise drop an unrelated,
+// perfectly-loadable stem out of the list. Case-insensitive match (shipped
+// filenames are uppercase on disk, `game_set.cpp`'s own `hasExtension`
+// convention). Empty path = no match -- never throws; degrading a "no such
+// scenario" result to a shell notice (or a CLI error line) is the caller's
+// job, not this function's (main.cpp's `--scenario`/`--load-save` flags and
+// `LoadSaveShellScreen::doLoad()` are its three callers).
+std::filesystem::path findScenarioManifestByStem(const GameDataPaths& paths, const std::string& stem);
+
 // Load one scenario's manifest + .SCF + map (.MPF and .MHX) + roster (.UDT,
 // .LDR, .ORG) + at-start placement, resolving the manifest's siblings
 // case-insensitively relative to its own directory (shipped files are
