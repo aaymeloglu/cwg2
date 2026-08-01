@@ -225,6 +225,22 @@ S9-3. Blanket CHECK(saveGamesEqual(...)) failures print bare `false` (no
    field-diff helpers only if an opaque failure bites in practice.
    [T2 quality, ruled note-only]
 
+S9-4. main.cpp's --load-save block and LoadSaveShellScreen::doLoad()
+   duplicate the resolve→loadScenarioSet→BattleModel(set,state,hexOrders)→
+   restore-bundle sequence (main.cpp:~782-798 vs load_save_screen.cpp:
+   ~250-268; only error surfaces differ, stderr vs notice). Consciously
+   deferred (a35afe4: no main() test harness; extraction = real refactor).
+   WATCH: fold into a shared helper if a 3rd call site appears or either
+   site changes again. [T5 quality]
+S9-5. SaveGame vs BattleScreenRestore share field shape (rngState/
+   aiRngState/aiPlans/displayName) with no cross-reference explaining the
+   split (SaveGame = full disk image; BattleScreenRestore = the narrowed
+   ctor bundle BattleModel doesn't already receive). One-line comment in
+   either header at next touch. Also: corpus_battle_test's continuation-
+   equality fixture omits sg.hexOrders while its adjacent fixpoint twin
+   sets it — harmless (no stacks) but confusing; align at next touch.
+   [T5 quality]
+
 Ledger-2 closure record (T1 spec review, for the durable record): the "7
 data-present failures" were REAL and reproducible — via `CWG2_DATA=<iso
 path> ctest` (the README-documented invocation) with the FULL corpus
