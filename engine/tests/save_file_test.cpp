@@ -151,6 +151,89 @@ SaveGame makeFixtureSave() {
     return sg;
 }
 
+// ---- Field-by-field equality helpers -------------------------------------
+// [spec review fix round]: the mutation-verification run on the original
+// commit showed the round-trip's text-fixpoint check alone can pass under a
+// mutation that CONSISTENTLY drops a field from both write passes -- only a
+// per-field check on the parsed struct actually catches that class of bug.
+// These give every `writeSaveText`-touched struct family one, so the
+// round-trip test below can assert on the WHOLE parsed `SaveGame` against
+// the fixture's own (mutated) original rather than a partial hand-picked
+// subset. Test-side only (no production code compares two `BattleUnit`s for
+// equality today) -- would move to `rules_test_util.h` if a second test file
+// ever needs the same comparison, matching this codebase's own "promote
+// once there's a second consumer" precedent (combat_test_util.h's header).
+bool unitsEqual(const BattleUnit& a, const BattleUnit& b) {
+    return a.rosterIndex == b.rosterIndex && a.side == b.side && a.stat7 == b.stat7 && a.stat8 == b.stat8 &&
+           a.stat9 == b.stat9 && a.stat10 == b.stat10 && a.stat11 == b.stat11 && a.hexId == b.hexId &&
+           a.supply == b.supply && a.mp == b.mp && a.formation == b.formation && a.origMen == b.origMen &&
+           a.men == b.men && a.dugIn == b.dugIn && a.fleeing == b.fleeing && a.fired == b.fired &&
+           a.movedThisHalf == b.movedThisHalf && a.weaponIdx == b.weaponIdx && a.leaderIdx == b.leaderIdx &&
+           a.unitTypeIdx == b.unitTypeIdx && a.arrivalTurn == b.arrivalTurn &&
+           a.leaderPoolIdx == b.leaderPoolIdx && a.attackedFromDir == b.attackedFromDir &&
+           a.outcomeCode == b.outcomeCode;
+}
+
+bool leadersEqual(const LeaderState& a, const LeaderState& b) {
+    return a.health == b.health && a.assigned == b.assigned && a.side == b.side && a.u6 == b.u6 &&
+           a.u7 == b.u7 && a.u8 == b.u8;
+}
+
+bool lossTotalsEqual(const LossTotals& a, const LossTotals& b) {
+    return a.killed == b.killed && a.wounded == b.wounded && a.eliminated == b.eliminated &&
+           a.deserted == b.deserted && a.leadersLost == b.leadersLost && a.supplyCaptured == b.supplyCaptured &&
+           a.weaponCostCaptured == b.weaponCostCaptured && a.leadersKilled == b.leadersKilled &&
+           a.leadersWounded == b.leadersWounded;
+}
+
+template <typename T>
+bool vectorsEqual(const std::vector<T>& a, const std::vector<T>& b, bool (*eq)(const T&, const T&)) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i)
+        if (!eq(a[i], b[i])) return false;
+    return true;
+}
+
+bool battleStatesEqual(const BattleState& a, const BattleState& b) {
+    return vectorsEqual(a.units, b.units, unitsEqual) &&
+           vectorsEqual(a.pendingReinforcements, b.pendingReinforcements, unitsEqual) &&
+           vectorsEqual(a.leaders, b.leaders, leadersEqual) && a.currentSide == b.currentSide &&
+           a.firstPlayer == b.firstPlayer && a.turn == b.turn && a.vpOwner == b.vpOwner &&
+           a.vpAccrued == b.vpAccrued && a.vpHexValue == b.vpHexValue && a.supplyPool == b.supplyPool &&
+           lossTotalsEqual(a.losses, b.losses);
+}
+
+bool aiOrdersEqual(const AiOrder& a, const AiOrder& b) {
+    return a.unitNum == b.unitNum && a.action == b.action && a.auxTarget == b.auxTarget &&
+           a.targetHex == b.targetHex && a.skipFlag == b.skipFlag && a.groupIndex == b.groupIndex;
+}
+
+bool aiGroupsEqual(const AiGroup& a, const AiGroup& b) {
+    return a.active == b.active && a.objectiveHex == b.objectiveHex && a.posture == b.posture &&
+           a.order == b.order && a.phase0 == b.phase0;
+}
+
+bool aiPlansEqual(const AiPlan& a, const AiPlan& b) {
+    return a.globalStrategy == b.globalStrategy && vectorsEqual(a.orders, b.orders, aiOrdersEqual) &&
+           vectorsEqual(a.groups, b.groups, aiGroupsEqual);
+}
+
+// Compares every `SaveGame` field this file's writer touches -- the
+// round-trip test's own "whole parsed struct vs. the fixture's mutated
+// original" assertion.
+bool saveGamesEqual(const SaveGame& a, const SaveGame& b) {
+    if (a.scenarioStem != b.scenarioStem || a.displayName != b.displayName) return false;
+    if (!battleStatesEqual(a.state, b.state)) return false;
+    if (a.playerSide != b.playerSide || a.night != b.night || a.selectedUnit != b.selectedUnit) return false;
+    if (a.aiControlled != b.aiControlled) return false;
+    if (a.rngState != b.rngState || a.aiRngState != b.aiRngState) return false;
+    for (int side = 0; side < 2; ++side) {
+        if (a.aiPlans[side].has_value() != b.aiPlans[side].has_value()) return false;
+        if (a.aiPlans[side] && !aiPlansEqual(*a.aiPlans[side], *b.aiPlans[side])) return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 TEST_CASE("round-trip fixpoint: write(parse(write(sg))) == write(sg) [INV]") {
@@ -165,49 +248,25 @@ TEST_CASE("round-trip fixpoint: write(parse(write(sg))) == write(sg) [INV]") {
     const std::string text2 = writeSaveText(*parsed);
     CHECK(text1 == text2);  // [INV] the fixpoint tooth
 
-    // Field-level spot checks -- catch a fixpoint-preserving-but-wrong bug
-    // (e.g. two fields silently swapped) the text-equality check alone
-    // wouldn't.
-    CHECK(parsed->scenarioStem == "BULL1");
-    CHECK(parsed->displayName == "MYSAVE1");
-    CHECK(parsed->state.units.size() == 2);
-    CHECK(parsed->state.pendingReinforcements.size() == 1);
-    CHECK(parsed->state.leaders.size() == 2);
+    // Full field-by-field comparison against the fixture's own (mutated)
+    // original `sg` -- catches both a fixpoint-preserving-but-wrong bug
+    // (e.g. two fields silently swapped) AND a field CONSISTENTLY dropped
+    // from both write passes (the mutation-verification round found the
+    // text-equality check above alone misses that second class -- see
+    // `saveGamesEqual`'s own citation).
+    CHECK(saveGamesEqual(*parsed, sg));
+
+    // A few individually-named spot checks kept alongside the blanket
+    // comparison purely so a real regression's failure message names the
+    // field directly rather than only "saveGamesEqual returned false".
+    REQUIRE(parsed->state.units.size() == 2);
+    REQUIRE(parsed->state.pendingReinforcements.size() == 1);
+    REQUIRE(parsed->state.leaders.size() == 2);
     CHECK(parsed->state.units[0].stat9 == 77);
-    CHECK(parsed->state.units[0].mp == 3);
-    CHECK(parsed->state.units[0].dugIn);
-    CHECK(parsed->state.units[0].fleeing);
-    CHECK(parsed->state.units[0].fired);
-    CHECK(parsed->state.units[0].outcomeCode == 2);
-    CHECK(parsed->state.units[0].attackedFromDir == std::array<bool, 6>{true, false, true, false, false, true});
     CHECK(parsed->state.units[0].leaderPoolIdx == std::vector<int>{1, 0});
-    CHECK(parsed->state.pendingReinforcements[0].men == 37);
-    CHECK(parsed->state.losses.killed == std::array<int, 2>{5, 3});
-    CHECK(parsed->state.losses.leadersKilled == std::array<int, 2>{1, 0});
-    CHECK(parsed->state.losses.leadersLost == std::array<int, 2>{1, 0});
-    CHECK(parsed->state.turn == 3);
-    CHECK(parsed->state.currentSide == 1);
-    CHECK(parsed->state.firstPlayer == 1);
-    CHECK(parsed->state.vpOwner.at(505) == 0);
-    CHECK(parsed->state.vpOwner.at(1010) == 1);
-    CHECK(parsed->state.vpAccrued == std::array<int, 2>{40, 25});
-    CHECK(parsed->state.supplyPool == std::array<int, 2>{9000, 3800});
-    CHECK(parsed->state.leaders[0].health == 42);
-    CHECK(parsed->playerSide == 1);
-    CHECK(parsed->night);
-    CHECK(parsed->selectedUnit == 0);
-    CHECK(parsed->aiControlled == std::array<bool, 2>{false, true});
-    CHECK(parsed->rngState == "12345 67890 111");
-    CHECK(parsed->aiRngState.empty());
     REQUIRE_FALSE(parsed->aiPlans[0].has_value());
     REQUIRE(parsed->aiPlans[1].has_value());
-    CHECK(parsed->aiPlans[1]->globalStrategy == 1);
-    CHECK(parsed->aiPlans[1]->orders.size() == 2);
-    CHECK(parsed->aiPlans[1]->orders[0].targetHex == 505);
-    CHECK(parsed->aiPlans[1]->orders[1].skipFlag);
-    CHECK(parsed->aiPlans[1]->groups.size() == 1);
     CHECK(parsed->aiPlans[1]->groups[0].posture == AiPosture::kRanged);
-    CHECK(parsed->aiPlans[1]->groups[0].phase0 == std::vector<int>{1});
 }
 
 TEST_CASE("a selectedUnit of nullopt round-trips as unset, not 0 [INV]") {

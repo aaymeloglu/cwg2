@@ -295,11 +295,22 @@ std::string writeSaveText(const SaveGame& save) {
 
     // [session] -- .SAF-aligned identity keys + LossTotals (all comma pairs
     // [confederate,union], per LossTotals's own per-side array shape) +
-    // port-only bookkeeping. `gametype` is deliberately OMITTED: no port
-    // field corresponds (a save is always a single mid-battle scenario
-    // snapshot, this port has no distinct campaign/scenario "game type"
-    // classification to round-trip) -- inventing a fixed marker with no
-    // reader would be dead weight, not fidelity.
+    // port-only bookkeeping. `gametype` is deliberately OMITTED as its own
+    // key: the original's g_GameType conflates TWO things (re/notes/ai.md's
+    // "Seat encoding" section, ~:424-448) -- (1) which side is human/AI/
+    // hotseat (standalone values 0/1/2/3: human plays side 0, human plays
+    // side 1, Computer-vs-Computer, two-human hotseat) and (2) a parallel
+    // campaign-mode value range (10/0xb/0xc, roughly 9-0x10) this port has
+    // no equivalent for (no campaign concept is ported). Part (1) -- the
+    // seat-encoding portion -- IS represented, via `aicontrolled`/
+    // `humanside` below: `aiControlled` is this port's own static
+    // per-battle equivalent of the SAME g_GameType x g_CurrentPhase
+    // recomputation g_AiAutoPlay performs every half (battle/battle_model.h
+    // :44-47's own citation: "equivalent for the one-AI-seat scope"). Only
+    // part (2), the campaign-only value range, has no port field to
+    // round-trip -- a fixed marker for it would be dead weight with no
+    // reader. Cited here so a future .SAV-export effort doesn't have to
+    // re-derive this split.
     const LossTotals& loss = save.state.losses;
     out << "\n[session]\n"
         << "units=" << save.state.units.size() << "\n"
@@ -308,12 +319,19 @@ std::string writeSaveText(const SaveGame& save) {
         << "currentturn=" << save.state.turn << "\n"                    // [format doc sav.md:23]
         << "currentplayer=" << save.state.currentSide << "\n"           // [format doc sav.md:23]
         << "first_player=" << save.state.firstPlayer << "\n"            // [format doc sav.md:23]
-        // .SAF's `humanside` -- also covers what the plan separately named
-        // `playerside`: both name the SAME field (`SaveGame::playerSide`),
-        // so this file writes it ONCE under the .SAF-aligned name rather
-        // than duplicating one value under two keys (DRY; a second key
-        // would only ever be able to drift from the first, never add
-        // information) -- flagged here for spec review.
+        // .SAF's `humanside` key, in the ORIGINAL, is written from
+        // g_CampaignSideFlag (campaign bookkeeping, save_WriteSafState.c
+        // :1121, tentative pin) -- a DIFFERENT global from the one that
+        // decides which side a human actually plays interactively
+        // (g_LocalPlayerSide, 005f3de4, re/notes/ai.md's "Seat encoding"
+        // section, ~:424-448). This port has no campaign concept, so there
+        // is only ONE port-side value for "which side does the human play"
+        // (`SaveGame::playerSide`, == `BattleModel::playerSide`) -- reusing
+        // the `humanside` key NAME for it (rather than also writing a
+        // second, always-identical `playerside` key, which could only ever
+        // drift from this one, never add information) is a deliberate
+        // port-side simplification, not a claim that the two original
+        // fields correspond.
         << "humanside=" << save.playerSide << "\n"                      // [format doc sav.md:23]
         << "night=" << boolStr(save.night) << "\n"
         << "selectedunit=" << save.selectedUnit.value_or(-1) << "\n"

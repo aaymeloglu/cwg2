@@ -59,11 +59,20 @@ struct SaveGame {
 // field's true struct default). The only hard failures (`nullopt`) are:
 // (1) the text isn't valid `key=value`/`[section]` INI at all; (2) the
 // `[save]` section or its `version`/`scenario`/`name` keys are missing;
-// (3) a `[unit N]`/`[reinforcement N]`/`[leader N]`/`[ai<side> order N]`/
+// (3) `[save]`'s `version` key is present but not a clean whole number
+// (`assets/parse_util.h`'s strict `parseInt`, unlike every OTHER numeric
+// key in this file, which uses the lenient reader above -- `version` is the
+// one field this file trusts enough to gate future format-compat decisions
+// on, so garbage there is treated as corruption, not a stray edit); (4) a
+// `[unit N]`/`[reinforcement N]`/`[leader N]`/`[ai<side> order N]`/
 // `[ai<side> group N]` section a declared count promises is physically
 // absent (a truncation signal -- individual FIELDS inside a section that
 // DOES exist default leniently, but a whole missing section means the file
-// was cut off mid-write, not merely hand-edited).
+// was cut off mid-write, not merely hand-edited). The reverse -- MORE
+// numbered sections physically present than a count key promises (e.g. a
+// stray `[unit 5]` when `units=3`) -- is tolerated silently: only sections
+// `0..count-1` are ever read, extra content past the declared count is
+// unknown-content the same forward-compat rule above already covers.
 std::string writeSaveText(const SaveGame& save);
 std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err);
 
