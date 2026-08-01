@@ -189,7 +189,7 @@ Sections per spec: `[save]` (version/scenario/name), `[session]` with `.SAF`-ali
 **Files:** Modify the two shell call sites (grep the Stage 8 "SHELL-GAP" note: sites passing difficulty=0/day-phase=0 into the rollStatDamage/decrement path), `battle_screen` or the call-site homes; tests.
 
 - [ ] **Step 1:** Locate both sites via the SHELL-GAP comment; confirm the consumers (difficulty selects the binomial p arm — 65 Beginner / 50 / formula; day-phase selects the 0/4/2 boost). The fix threads `Prefs::difficulty` and the REAL turn-schedule day phase instead of literal 0s.
-- [ ] **Step 2:** Failing [RE] tests: non-Beginner difficulty reaches the 50/formula arms; night/dawn-dusk phase reaches the 4/2 boosts (mutation-verified — wiring is silently-wrongable).
+- [ ] **Step 2:** Failing [RE] tests: non-Beginner difficulty reaches the 50/formula arms; night/dawn-dusk phase reaches the 4/2 boosts (mutation-verified — wiring is silently-wrongable). T8-SPEC-REVIEW INPUT: the difficulty-2 formula arm's leaderU7 input currently has NO test through the REAL `leaderU7For`/`leaderInfluenceValue(kSeverityBias)` helper (attrition_test passes hand-picked ints straight into statDamageSuccessProbability) — at least one new test must drive the arm through the real helper chain so a bounds/transform regression there becomes visible.
 - [ ] **Step 3:** Implement; green. Grind check: default prefs (Beginner) + day phase on HARDEE1 turn 1 — trajectory should be UNCHANGED if turn 1 is day (justify either way).
 - [ ] **Step 4:** Full gates + commit → `fix(shell): thread real difficulty and day-phase into the stat-damage path`.
 
