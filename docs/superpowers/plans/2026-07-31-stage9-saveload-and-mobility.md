@@ -142,16 +142,63 @@ Sections per spec: `[save]` (version/scenario/name), `[session]` with `.SAF`-ali
 - [ ] **Step 2:** Andy runs it supervised; transcribe observed values into `re/notes/orders.md` with dyntrace provenance markers (the Stage 8 dyntrace convention). If observations contradict the structural inference: record BOTH, STOP-and-report — the observation is ground truth, re-attack the inference method.
 - [ ] **Step 3:** Commit notes → `re(orders): #12 movement-cost session values (authorized supervised session)`.
 
+**SUPERSEDED 2026-09-08 (kit landed 9dbafd3; session RETIRED UNUSED).** A
+static re-read of the caller chain (`00414e30` / `00415200` / `00415680` /
+`00414c40` / `004149e0` / `0045c1e0` / `0048a330` / `00415420`) pinned every
+open operand without a live value, AND showed the "10 MP for 7 hexes"
+anchor was a turn-2 one-hex-move-plus-melee-attack delta, not a movement
+measurement. Full pin: `re/notes/orders.md` "STATIC PIN (Stage 9,
+2026-09-08)". Step 2/3 above do not run; the Decision-4 exception is
+closed without having been exercised.
+
 ### Task 7: Port the cost model; overrides become teeth
 
-**Files:** Modify the port's step-cost path (grep `state_ComputeHexMoveCost` / the movement-cost site in `rules/movement.cpp` — follow Task 6's pin), `engine/tests/corpus_battle_test.cpp` (remove the two compensating MP overrides), movement tests.
+**REWRITTEN 2026-09-08 against the static pin (`re/notes/orders.md`
+"STATIC PIN (Stage 9, 2026-09-08)") — the earlier "overwrite semantics /
+session-observed X" wording is void.**
 
-- [ ] **Step 1:** Grind BEFORE: the standard HARDEE1 grind + a BULL1 move-affordability probe (Stage 8 Task 3 noted NO BULL1 side-0 unit could afford move+attack under the inflated costs — expect that to FLIP; justify every AI-test flip against this mechanism).
-- [ ] **Step 2:** Failing test first: remove the two corpus MP overrides; add the Radford tooth `[RE orders.md:<session-pin>]`: 7-hex col-69 path 6938→6931 derives EXACTLY 10 MP. Run → FAIL at 24.
-- [ ] **Step 3:** Implement OVERWRITE semantics (`row.Move + X` REPLACES the accumulated cost per resolved id, per the pin) with the session-observed `X` source. No fitting: if the model can't reproduce 10 exactly, STOP-and-report.
-- [ ] **Step 4:** Green; grind AFTER + eyeball; sweep AI suites for flips (each flip explained by cheaper movement or STOP). Mutation-verify the Radford tooth (restore summing → fails).
-- [ ] **Step 5:** Full gates; rebuild `./build`; commit → `fix(rules): #12 movement-cost model — overwrite semantics, Radford tooth (closes #12)`.
-- [ ] **ANDY CHECKPOINT 2:** movement playtest — MP costs on familiar paths; AI mobility feel.
+**Files:** Modify `rules/movement.{h,cpp}` (`moveCost`/`stepCost`/
+`floodFillMoveRange`/`executeMove` — the step cost now needs the FROM hex),
+`gamedata/map.h` (pin `u11` = road 7-digit code, `u14` = rail code, `u6` =
+elevation — comments only, fields already parsed), `engine/tests/
+corpus_battle_test.cpp` (drop the two compensating MP overrides), movement
+tests; every `moveCost` caller (ai_planner reachability shading,
+`checkAttackMpCost` is unaffected — Attack column, not Move).
+
+- [ ] **Step 1:** Grind BEFORE: the standard HARDEE1 grind + a BULL1
+  move-affordability probe (Stage 8 Task 3 noted NO BULL1 side-0 unit could
+  afford move+attack under the inflated costs — expect flips along roads;
+  justify every AI-test flip against road-following or the climb term).
+- [ ] **Step 2:** Failing tests first, all `[RE orders.md: STATIC PIN]`:
+  (a) road-following step = the road row's `Contig?` (Radford, class 5 /
+  formation 0: 6938→6837 costs 2, not 3); (b) non-road step = summed
+  Move (6938→6937 costs 3; 6932→6931 costs 3+0+3 = 6 — 6931's road exits
+  N and SW, not S); (c) climb penalty: a step onto a higher `elevGrid`
+  adds the difference, descending adds nothing; (d) side/digit decoding
+  tooth: the direction index must match the original's 0..5 order
+  (`FUN_00474650`'s 18-int table — same as the port's `hexNeighbors`
+  parity table; add a test that 6837's code 2101010 opens sides toward
+  6836/6938/6738 exactly); (e) the corpus tooth: with Radford's REAL 18 MP
+  and no override, `computeMovePath(6938→6931)` is the 8-hex road route
+  costing 16, and the straight 24-cost column route is NOT in
+  `legalMoves`. Run → FAIL.
+- [ ] **Step 3:** Implement: `moveCost(unit, from, to)` = seed (existing
+  SUM) unless `roadIdBetween(to, from)` (field 11 / field 14 side digit
+  toward `from` > 0 and the matching road/rail bit in `to`'s mask, probe
+  order 0x100/0x200/0x4000/0x2 then 0x400/0x800) resolves — then cost =
+  that row's `Contig?` (Contig 0 → fall back to the seed, per the
+  original's `Move < 1 → restore`; Contig 888 → +2 flat); then the climb
+  term. Keep the strictly-positive gate. Do NOT port ZOC / the coast gate /
+  the DigIn fold difference this task (disclosed follow-ups in the pin).
+- [ ] **Step 4:** Green; grind AFTER + eyeball; sweep AI suites for flips
+  (each flip explained by road-following or climb, or STOP).
+  Mutation-verify: restore SUM on road steps → (a)/(e) fail; drop the
+  climb term → (c) fails; flip the digit order → (d) fails.
+- [ ] **Step 5:** Full gates; rebuild `./build`; commit → `fix(rules): #12
+  movement-cost model — road-following Contig? cost + climb penalty,
+  Radford road tooth (closes #12)`. Close-out text must say the anchor was
+  re-derived (turn-2 dump), not measured.
+- [ ] **ANDY CHECKPOINT 2:** movement playtest — MP costs on familiar paths (roads now cheaper, climbs dearer); AI mobility feel.
 
 ## Milestone 3 — Hygiene + close
 

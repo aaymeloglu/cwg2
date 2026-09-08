@@ -1,5 +1,14 @@
 # Stage 9 Task 6 — #12 movement-cost supervised session recipe
 
+> **RETIRED UNUSED (2026-09-08).** The static pin in `re/notes/orders.md`
+> ("STATIC PIN (Stage 9, 2026-09-08)") settled every operand this recipe
+> was written to observe, and showed the 10-MP anchor was never a movement
+> measurement. The Decision-4 exception is closed; do not run this. Kept
+> for the record of what was planned and why the address correction in §1
+> was right. Note §4/§6's assumption that the gate's second operand is
+> `FUN_00415680`'s return is WRONG — it is `FUN_00415200`'s (the
+> road/rail id of the step); see the pin.
+
 A step-by-step recipe for the ONE authorized live-breakpoint session that
 settles GH #12 (Radford's real 10 MP vs the port's 24 MP for the same
 7-hex move). Andy runs this at the keyboard; the coordinator reads along.

@@ -1689,3 +1689,126 @@ reachability shading; and combat.h's `checkAttackMpCost` (tuned around the
 inflated leftover-MP assumption) -- expect previously-unaffordable
 move+attack combinations to become affordable, requiring fixture
 re-derivation.
+
+### STATIC PIN (Stage 9, 2026-09-08) — the whole cost model, read from the shards; the supervised session is NOT needed
+
+**Headline 1 — the "10 MP for a 7-hex move" anchor was never a movement
+measurement.** The 18→8 MP delta comes from `roster.bin` (pristine turn 1)
+vs `roster_post.bin`, and the post dump was taken after a **TURN-2**
+attack (this file's own dyntrace README and combat.md's "Dyntrace
+2026-07-11" section both say: Radford "moved one hex and attacked" Boone at
+7030 on turn 2, after the Union AI's turn 1 and the end-of-turn resupply).
+MP resets to the type allotment (18) at each new turn
+(`state_ResetUnitsForNewTurn`, §above), so the post-dump 8 is
+`18 − (turn-2 one-hex move) − (melee attack charge)`, and the turn-1
+6938→6931 approach is invisible in it. The melee attack charge is the
+TERRFX **Attack** column at the DEFENDER's hex
+(`combat_MoveUnitUpIntoBattleHex` 0048a330 → `FUN_00415420` 00415420,
+whose returned record's Move slot is `BuildTerrainEffects(unit, hexBeingAttacked).Attack`;
+7030 is plain Grass, class 5/formation 0 Attack = **10**), which alone
+accounts for 18→8 — i.e. the one-hex turn-2 step cost 0 in the dump's
+arithmetic (consistent with the move-and-attack approach step being
+budget-checked by `FUN_00491760` but the visual walk not re-charging —
+worth its own pin when #20/move-and-attack is next touched; NOT a
+movement-cost fact). GH #12's premise ("real spend 10 vs port 24") is
+therefore VOID: there is no captured per-step cost for that path at all.
+`corpus_battle_test.cpp`'s two MP overrides are compensating for a number
+that was never real.
+
+**Headline 2 — the model is fully static-derivable (all four open
+questions closed from `re/export/decomp` + corpus, no live values).**
+`state_ComputeHexMoveCost(unit, D=dest hex rec, S=src hex rec, fleeFlag)`,
+for one step S→D:
+
+1. **Seed** = `state_BuildTerrainEffects(unit, D)` (00414c40): start from
+   the default record `DAT_004edb10`, then for every id resolved from D's
+   own mask (`D+0xc`, the same bitmask the port's `effectiveTerrFxMask`
+   reproduces; `FUN_004147a0` tries the whole mask as a direct TRANSFX id
+   first, else decomposes per bit — exactly `terrFxIdsForMask`), fold the
+   TERRFX row (id, class `UNITTYPE+0x2c`, formation `unit+0xb0`) via
+   `FUN_004149e0`: **Move/Form/Attack/Flee/Prepared/Natural/O-*/H-* all
+   `+=`** (the port's SUM is right for those); `Rest` (+0x24) is
+   zeroed if the row's Rest is 0; **`Dig In?` (+0x20) and `Morale` (+0x38)
+   are NEVER folded** (they keep the default record's value — the port's
+   Task 8.5 SUM for DigIn is a small disclosed divergence, see follow-ups).
+   Then the `.TMD` terrain-mod overlay (`FUN_00414bc0`) if `terrModIdx`
+   is valid, then `Move = max(Move, 0)`.
+2. **Legality** `FUN_00415680(col,row, unit, fleeFlag, seed)`: the seed's
+   Move (or Flee when fleeing) must be in **[1, 19]**, else blocked; then a
+   coast/water 7-digit-pattern rule (per-hex side record `unk_0x6c+0xc`,
+   digit-split by `FUN_00499de0`) that mainly gates naval classes 11/12
+   and returns 1 for ordinary land hexes. (Unported; note only.)
+3. **Road-following** (`FUN_00415200(D, S)` 00415200): find the direction
+   `dir` ∈ 0..5 such that `neighbor(D, dir) == S` (`FUN_00474650`, the
+   same 18-int parity table as `FUN_004747e0`). Split D's `.MHX` **field
+   11** (hex record `+0x74`, the road 7-digit code: LEADING digit = road
+   type — 1 Road, 2 Major Road as the BULL1 rows show — and the six
+   following digits are sides 0..5, side k = digit at 10^(5−k)) — if the
+   side-`dir` digit is > 0, return the TERRFX id of the road bit present
+   in D's mask (probe order 0x100 Road → 0x200 Major Road → 0x4000 Sunken
+   Road → 0x2 City, via `FUN_00414700` = TRANSFX bit→Index bsearch); else
+   split **field 14** (`+0x80`, the rail code) the same way and return the
+   rail id (0x400 Rail / 0x800 Un-Rail); else 0. Verified on the corpus:
+   6837's code 2101010 → sides 0/2/4 = N, SE(=6938), SW(=6738), and 6938's
+   own code has side 5 (NW = 6837) while 6738's has side 1 (NE = 6837) —
+   three hexes mutually consistent under this decoding.
+4. **The per-id loop runs ONLY when step 3 returned a road/rail id.** Save
+   Move/Flee, zero Move, Flee, O-Move, H-Move; strip Stream (0x20) and
+   River (0x40) from D's mask; for each remaining resolved id call
+   `FUN_00414b30` with R1 = that TERRFX row, R2 = the accumulator: if
+   `R1.ID == roadId && R1.Contig != 0`: `Move = R2.Move + Contig`,
+   `Flee += Contig` (Contig = row dword 3 = the TERRFX **"Contig?"**
+   column — the layout is ID/Class/Formation/Contig?/Move… 25 dwords, Move
+   at +0x10 as terrfx.h already had, so dword 3 is Contig? by
+   construction, not inference); Contig == 888 (Abatis) → flat +2 either
+   way; O-Move/H-Move `+=` unconditionally. After the loop: `if Move < 1:
+   Move = saved seed Move` (same for Flee). Net effect: **a step that
+   follows a road costs that road row's Contig? value INSTEAD of the
+   summed terrain Move** (Cavalry mounted: 2 on Road/Major Road/Sunken
+   Road, 3 on Rail, vs 3 on Grass); everything else costs the seed.
+   ("Overwrite vs accumulate" was a false dichotomy: the accumulator is
+   zeroed first, so `R2.Move + X` IS `X`.)
+5. **ZOC** (fleeFlag == 0 only): if both S and D are enemy-ZOC hexes
+   (`state_IsZocHex` twice) and (`unit.MP < UNITTYPE fullMP` or
+   `FUN_00434080(...) > 1`) → Move = 0 (blocked). Unported (movement.h's
+   "no ZOC exists" disclosure stands).
+6. **Enemy-occupied D** → Move = 0. `Move < 0 → 0`.
+7. **Climb penalty**: `if Move != 0 && D.elev > S.elev: Move += D.elev −
+   S.elev` (`+0x38` = `.MHX` field 6 `elevGrid`, mhx.md). Descending is
+   free. Unported.
+
+Per-step MP spend (`state_ExecuteMoveOrder` 0045c1e0) is exactly this
+record's Move (Flee when fleeing), with the quirk `MP == 1 → 0` after each
+step. The flood fill (`state_FloodFillMoveRange` 0045e520) sums the same
+per-step values against the MP budget.
+
+**Corpus check of what the port must now reproduce.** Radford (class 5,
+formation 0, 18 MP) at 6938 on BULL1: the straight column-69 path
+6938→6931 has NO road on the six intermediate hexes (`.MHX` field 11 = 0,
+masks = 1) and costs 6×3 + (3+0+3) = 24 > 18 — unaffordable in the
+original too. The Major Road runs 6938 →NW 6837 → N 6836…6832 → 6831 →NE
+6931 (codes 2001001 / 2101010 / 2100100×5 / 2010100 / 2100010, all
+mutually consistent), 8 road-following steps at Contig 2 = **16 ≤ 18**,
+no climbs (elev 6,6,6,6,6,5,5,5,5). So the original reaches 6931 on turn
+1 via the road at 16, which is the tooth Task 7 should pin (a
+`computeMovePath` over the real map yields the 8-hex road route at 16, and
+the six-hex column route is not reachable at 18). Independent qualitative
+corroboration: `re/oracle/31-move-range-shading.png`'s reachable region
+visibly extends as a corridor along the road.
+
+**Closed by this pin (the four "STILL OPEN" items above):** X = Contig?
+(by layout); the gate's other operand = `FUN_00415200`'s return (the
+`in_stack_000000d0` slot is the caller's `-0xb0` local, the dword
+immediately after R1, set from that call's result inside the loop — not
+`FUN_00415680`'s return as the session recipe assumed; `FUN_00415680`
+returns only 0/1 and is the legality gate); the buffer identities (R2 =
+accumulator at entry+0x8, R1 = row at entry+0x6c, cross-checked against
+the caller's own `auStack_178`/`aiStack_114` layout); and the "single-id
+path must diverge" inference (it doesn't — the anchor was wrong).
+**The Stage 9 Decision-4 supervised live-breakpoint session is therefore
+unnecessary and is retired unused; no live values were taken.**
+
+**Follow-ups (not #12):** (a) `Dig In?`/`Morale` never folded in the seed
+(port sums DigIn); (b) `FUN_00415680`'s coast-pattern legality and the
+[1,19] range gate; (c) the ZOC full-MP rule; (d) the move-and-attack
+approach-step charging asymmetry noted under Headline 1.
