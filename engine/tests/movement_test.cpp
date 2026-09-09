@@ -1173,6 +1173,17 @@ RoadContigFixture makeRoadContigFixture(int contig, int move = 3) {
     return f;
 }
 
+// Stage 10 Task 4 fixture: a `.TMD`-shaped 72-row table (docs/formats/tmd.md's
+// own fixed-72-row shape) with every row zeroed except `idx`, set to `cols`
+// (5 values) -- matches the synthetic-map convention every other fixture in
+// this file uses (a hand-built table, never loaded from disk).
+std::vector<TerrainMod> makeTerrainMods(int idx, std::vector<int> cols) {
+    std::vector<TerrainMod> mods(72);
+    for (auto& m : mods) m.raw = {0, 0, 0, 0, 0};
+    if (idx >= 0 && idx < 72) mods[size_t(idx)].raw = std::move(cols);
+    return mods;
+}
+
 }  // namespace
 
 TEST_CASE("moveCost: Contig==0 on a road row means 'no override' (the seed stands); Contig==888 "
@@ -1194,6 +1205,152 @@ TEST_CASE("moveCost: Contig==0 on a road row means 'no override' (the seed stand
         CHECK(moveCost(st.units[0], unitTypes, f.map, f.tileInfo, f.terrFx, f.transFx, /*fromHexId=*/0,
                       /*toHexId=*/1) == 5);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Stage 10 Task 4: the `.TMD` terrain-mod overlay inside terrainEffectSum
+// [RE 00414bc0 / 00414c40:99-121] -- see movement.h's own citation for the
+// six-column-to-field mapping this test suite exercises directly.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("terrainEffectSum applies the hex's `.TMD` terrain-mod row as a flat overlay on top of "
+         "the summed seed, per the six-column mapping [RE 00414bc0 / 00414c40:99-121]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/5);  // Move seed 5; Attack 0, Prepared 0,
+                                                                // Natural -1, Morale 0, DigIn 0, Rest
+                                                                // 1, Form 3 (kTerrFxHeader's own
+                                                                // literal columns, unaffected by cost)
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioMap map = makeUniformMap(1, 2);
+    map.hexes[1].terrModIdx = 3;
+    map.terrainMods = makeTerrainMods(3, {7, 1, 2, 3, 4});
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/0, 0, 9001, /*movePoints=*/10)}, unitTypes);
+    BattleState st = buildBattleState(set);
+    const BattleUnit& u = st.units[0];
+
+    // Move: col1, unconditional -- 5 + 1.
+    CHECK(terrainEffectSum(u, unitTypes, map, tileInfo, terrFx, transFx, 1, &TerrFxRow::move).total == 6);
+    // Attack: col2, ONLY when weaponRange == 0 -- 0 + 2.
+    CHECK(terrainEffectSum(u, unitTypes, map, tileInfo, terrFx, transFx, 1, &TerrFxRow::attack,
+                          TerrainModContext{0})
+             .total == 2);
+    // A real ranged weapon (Range >= 1) -- no Attack overlay, seed stands.
+    CHECK(terrainEffectSum(u, unitTypes, map, tileInfo, terrFx, transFx, 1, &TerrFxRow::attack,
+                          TerrainModContext{1})
+             .total == 0);
+    // Unknown range (-1, the default context) -- same as "no overlay",
+    // never invented for a caller with no weapon context.
+    CHECK(terrainEffectSum(u, unitTypes, map, tileInfo, terrFx, transFx, 1, &TerrFxRow::attack).total == 0);
+    // Prepared cover: col4, unconditional -- 0 + 4.
+    CHECK(terrainEffectSum(u, unitTypes, map, tileInfo, terrFx, transFx, 1, &TerrFxRow::coverPrepared).total ==
+         4);
+    // Natural cover: col3, unconditional -- -1 + 3.
+    CHECK(terrainEffectSum(u, unitTypes, map, tileInfo, terrFx, transFx, 1, &TerrFxRow::coverNatural).total ==
+         2);
+    // Morale: col0, unconditional -- 0 + 7.
+    CHECK(terrainEffectSum(u, unitTypes, map, tileInfo, terrFx, transFx, 1, &TerrFxRow::morale).total == 7);
+    // digIn/rest/form: FUN_00414bc0 never writes those record offsets --
+    // untouched by the overlay, seed stands exactly.
+    CHECK(terrainEffectSum(u, unitTypes, map, tileInfo, terrFx, transFx, 1, &TerrFxRow::digIn).total == 0);
+    CHECK(terrainEffectSum(u, unitTypes, map, tileInfo, terrFx, transFx, 1, &TerrFxRow::rest).total == 1);
+    CHECK(terrainEffectSum(u, unitTypes, map, tileInfo, terrFx, transFx, 1, &TerrFxRow::form).total == 3);
+}
+
+TEST_CASE("terrainEffectSum: terrModIdx==99999 (the 'no terrain mod' sentinel) and terrModIdx==72 "
+         "(one past the [0,71] range) both apply NO overlay, even when a row genuinely exists at "
+         "that index in the table [RE 00414c40:99-100's own `iVar5 < 0x48 && -1 < iVar5` check]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/5);
+    const TransFxTable transFx = makeUniformTransFx();
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/0, 0, 9001, /*movePoints=*/10)}, unitTypes);
+    BattleState st = buildBattleState(set);
+    const BattleUnit& u = st.units[0];
+
+    {
+        ScenarioMap map = makeUniformMap(1, 2);
+        map.hexes[1].terrModIdx = 99999;
+        map.terrainMods = makeTerrainMods(3, {7, 1, 2, 3, 4});  // present, but 99999 never indexes it
+        CHECK(terrainEffectSum(u, unitTypes, map, tileInfo, terrFx, transFx, 1, &TerrFxRow::move).total == 5);
+    }
+    {
+        ScenarioMap map = makeUniformMap(1, 2);
+        map.hexes[1].terrModIdx = 72;  // one past the [0,71] range check
+        std::vector<TerrainMod> mods(73);
+        for (auto& m : mods) m.raw = {0, 0, 0, 0, 0};
+        mods[72].raw = {7, 1, 2, 3, 4};  // a row genuinely present at index 72 in the table...
+        map.terrainMods = mods;
+        // ...but the original's own `[0, 0x48)` check rejects index 72
+        // regardless of the table's actual size.
+        CHECK(terrainEffectSum(u, unitTypes, map, tileInfo, terrFx, transFx, 1, &TerrFxRow::move).total == 5);
+    }
+}
+
+TEST_CASE("moveCost: a `.TMD` overlay that drives the seed negative still gets moveCost's own "
+         "max(0)/[1,19] legality gate applied on top -- never invents a negative cost "
+         "[RE orders.md STATIC PIN steps 1-2, movement.h's own terrainEffectSum overlay citation]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/1);  // seed 1
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioMap map = makeUniformMap(1, 2);
+    map.hexes[1].terrModIdx = 3;
+    map.terrainMods = makeTerrainMods(3, {0, -5, 0, 0, 0});  // col1 = -5: seed 1 + (-5) == -4
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/0, 0, 9001, /*movePoints=*/10)}, unitTypes);
+    BattleState st = buildBattleState(set);
+
+    CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*fromHexId=*/0, /*toHexId=*/1) ==
+         kBlockedMoveCost);
+}
+
+TEST_CASE("[corpus] BULL1 hex 2030's real `.TMD` row (terrModIdx 51, col1 == 1) adds exactly 1 to "
+         "Radford's Grass Move seed via moveCost, stepping from an adjacent hex whose road/rail "
+         "never faces 2030 [RE 00414bc0 / 00414c40:99-121]",
+         "[corpus]") {
+    namespace fs = std::filesystem;
+    using cwg2::test::corpusDataRoot;
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
+    const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
+    const TerrFxTable terrFx = loadTerrFx(paths.spreadDir() / "TERRFX.TXT");
+    const TransFxTable transFx = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
+    BattleState st = buildBattleState(set);
+
+    int radford = -1;
+    for (size_t i = 0; i < st.units.size(); ++i)
+        if (st.units[i].hexId == 6938) radford = int(i);
+    REQUIRE(radford >= 0);  // [INV] same fixture precondition as the sibling BULL1 corpus tests above
+
+    // Hex 2030's own real .TMD row (BULL1.TMD row 51, corpus-verified this
+    // pass): {0, 1, 0, 0, 0} -- col1 == 1. Its own roadCode/railCode are both
+    // 0 in the corpus, so no road-following ever applies into 2030 no matter
+    // which neighbor a step comes from.
+    const MapHex* h2030 = hexAt(set.map, 2030);
+    REQUIRE(h2030 != nullptr);
+    REQUIRE(h2030->terrModIdx == 51);
+    REQUIRE(h2030->roadCode == 0);
+    REQUIRE(set.map.terrainMods.size() > 51);
+    REQUIRE(set.map.terrainMods[51].raw == std::vector<int>{0, 1, 0, 0, 0});
+
+    // Hex 2029 (2030's (col,row-1) neighbor under the even-column table --
+    // 2030 == col20/row30) shares 2030's own elevation (5, corpus-verified),
+    // so the climb term is zero: the seed is plain Grass Move for Radford's
+    // real class/formation (5/Cavalry, 0/march -- 3, the SAME row the
+    // sibling BULL1 corpus test above reads) plus the overlay's col1 (1).
+    const MapHex* h2029 = hexAt(set.map, 2029);
+    REQUIRE(h2029 != nullptr);
+    CHECK(h2029->elevGrid == h2030->elevGrid);
+
+    CHECK(moveCost(st.units[size_t(radford)], unitTypes, set.map, tileInfo, terrFx, transFx,
+                  /*fromHexId=*/2029, /*toHexId=*/2030) == 4);
 }
 
 TEST_CASE("executeMove: the MP==1->0 quirk fires after every step, not a rounding artifact "

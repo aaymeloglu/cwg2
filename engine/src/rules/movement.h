@@ -123,6 +123,23 @@ struct TerrainEffectSum {
     bool resolved = false;
 };
 
+// Stage 10 Task 4: the extra context terrainEffectSum's own [RE 00414bc0]
+// `.TMD` overlay needs beyond what its other parameters already carry. Only
+// the Attack column's overlay term is conditional on it (`if (weaponRange ==
+// 0) Attack += col2`, FUN_00414bc0:27-29 -- the original's own sixth call
+// argument, state_BuildTerrainEffects's own attacker-weapon Range read at
+// `00414c40.c:44`); every other column applies unconditionally. Default
+// `-1` ("unknown range") means "no Attack overlay" -- matching the original
+// exactly for a caller that genuinely has no weapon context (e.g. the
+// dig-in/rest/formation-toggle/morale readers below, none of which ever
+// resolve `&TerrFxRow::attack`), and safe for combat.cpp's own Attack
+// reader to override with the attacker's REAL weapon Range (0 = melee, this
+// codebase's own established reading -- combat.cpp's `Melee weapons read
+// Range==0` citation, e.g. combat.cpp:2320).
+struct TerrainModContext {
+    int weaponRange = -1;
+};
+
 // Shared core of moveCost's own terrain-id resolution (effectiveTerrFxMask ->
 // terrFxIdsForMask -> per-id TerrFxTable::find, SUMMED across every resolved
 // id per terrFxIdsForMask's own tier-2 fallback contract), generalized to ANY
@@ -135,10 +152,37 @@ struct TerrainEffectSum {
 // (a >0 requirement doesn't make sense for a formation-change cost, where 0
 // is a perfectly legal "free to toggle here" reading); callers apply their
 // own field-specific interpretation of `resolved`/`total`.
+//
+// Stage 10 Task 4: AFTER the tier-2 sum above (and before ANY caller-side
+// gate, e.g. moveCost's own `max(seed, 0)`/[1,19] clamp), applies `hexId`'s
+// own `.TMD` terrain-mod row as a flat per-field overlay -- [RE 00414bc0]
+// (the caller-frame layout: the 25-dword effects record at frame +0x8, the
+// 5-column `.TMD` row at +0x6c..+0x7c, the weapon Range at +0x80) called
+// from [RE 00414c40:99-121] (the `terrModIdx` range check `[0, 0x48)` off
+// hex-record +0x94, i.e. MapHex::terrModIdx in [0,71]; 99999 and 72+ both
+// fail this check and get no overlay). `map.terrainMods[terrModIdx].raw`
+// columns 0-4 map to six struct fields (re-derived directly from
+// FUN_00414bc0's own `_DAT_0050203x = _DAT_0050203x + in_stack_xxx` stores
+// against the frame layout above):
+//   col 0 -> Morale               (+0x38 = _DAT_00502058 += col0)
+//   col 1 -> Move (unconditional) (+0x10 = _DAT_00502030 += col1)
+//   col 1 -> Flee (unconditional) (+0x1c = _DAT_0050203c += col1) -- NOT
+//     ported: TerrFxRow has no `flee` member (terrfx.h's own "positionally
+//     inferred, unconfirmed by any consumer" citation) and this port has no
+//     Flee-column consumer yet -- DISCLOSED, matching moveCost's own
+//     parallel Flee disclosure a few lines up in this header.
+//   col 2 -> Attack, ONLY when `ctx.weaponRange == 0` (+0x18 =
+//     _DAT_00502038 += col2, gated by `in_stack_00000080 == 0` -- the
+//     caller's sixth argument, the attacker's weapon Range)
+//   col 3 -> coverNatural          (+0x2c = _DAT_0050204c += col3)
+//   col 4 -> coverPrepared         (+0x28 = _DAT_00502048 += col4)
+// digIn/rest/form are untouched -- FUN_00414bc0 never writes those record
+// offsets. A row with fewer than 5 columns (a malformed/hand-built test
+// fixture) is treated the same as "no overlay", never invents a value.
 TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& unitTypes,
                                   const ScenarioMap& map, const TileInfoTable& tileInfo,
                                   const TerrFxTable& terrFx, const TransFxTable& transFx, int hexId,
-                                  int TerrFxRow::*field);
+                                  int TerrFxRow::*field, TerrainModContext ctx = {});
 
 // UNITTYPE.TXT "Stack" column. Originally combat.cpp's own reader (Stage 7
 // Task 9 Wave 2, resolveAttack's defender-slot-ordering citation: corpus-

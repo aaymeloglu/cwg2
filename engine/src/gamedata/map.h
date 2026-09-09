@@ -64,7 +64,11 @@ struct MapHex {
     std::vector<std::string> raw;           // all 21 fields, verbatim
 };
 
-// One .TMD row (5 canonical fields; semantics pending — raw ints kept).
+// One .TMD row (5 canonical fields; column semantics resolved Stage 10 Task
+// 4 -- see docs/formats/tmd.md and rules/movement.h's own TerrainModContext
+// citation for the [RE 00414bc0] overlay that reads `raw` by column index;
+// raw ints kept here rather than named fields since consumers outside
+// rules/movement.cpp have no reason to know the column layout).
 struct TerrainMod {
     std::vector<int> raw;
 };

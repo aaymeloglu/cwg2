@@ -298,10 +298,16 @@ OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHe
 // the "Sir, there is no chance of attacking..." modal) -- not a real
 // deduction: a successful attack already zeroes the unit's mp afterward
 // (Stage 7 Task 3's own pin), so nothing is charged here on success.
+//
+// `weapons` (Stage 10 Task 4): resolves the attacker's LIVE weapon Range
+// (`weaponIntCol(attacker, weapons, "Range", 0)`, this file's own established
+// accessor) to feed terrainEffectSum's TerrainModContext -- the `.TMD`
+// overlay's Attack-column term only applies when Range==0 (movement.h's own
+// citation), matching the original's sixth FUN_00414bc0 argument exactly.
 OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int targetHexId,
-                              const SpreadTable& unitTypes, const ScenarioMap& map,
-                              const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                              const TransFxTable& transFx);
+                              const SpreadTable& unitTypes, const SpreadTable& weapons,
+                              const ScenarioMap& map, const TileInfoTable& tileInfo,
+                              const TerrFxTable& terrFx, const TransFxTable& transFx);
 
 // Pure half of checkAttackMpCost (Wave 6 Task C, attack-eligibility
 // centralization): the SAME "Attack" terrainEffectSum resolution
@@ -320,10 +326,14 @@ struct AttackMpPreview {
     bool ok = true;
     std::string reason;
 };
+// `weaponRange` (Stage 10 Task 4, default -1/"unknown" -- see movement.h's
+// own TerrainModContext citation): the attacker's weapon Range, forwarded
+// into terrainEffectSum's `.TMD` overlay so the Attack column's
+// Range-gated term applies exactly like checkAttackMpCost's own live read.
 AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int mpRemaining, int unitTypeIdx,
                                            const SpreadTable& unitTypes, const ScenarioMap& map,
                                            const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                           const TransFxTable& transFx);
+                                           const TransFxTable& transFx, int weaponRange = -1);
 
 // Wave 6 Task C -- the ONE eligibility predicate the map's attackable
 // shading (battle_screen_input.cpp's recomputeMoveRange) and the click lane

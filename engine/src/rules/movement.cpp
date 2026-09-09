@@ -197,7 +197,7 @@ std::unordered_map<int, int> floodFillMoveRange(const BattleState& state, int un
 TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& unitTypes,
                                   const ScenarioMap& map, const TileInfoTable& tileInfo,
                                   const TerrFxTable& terrFx, const TransFxTable& transFx, int hexId,
-                                  int TerrFxRow::*field) {
+                                  int TerrFxRow::*field, TerrainModContext ctx) {
     const MapHex* hex = hexAt(map, hexId);
     if (!hex) return {};
 
@@ -244,6 +244,33 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
         out.total += row->*field;
     }
     out.resolved = true;
+
+    // Stage 10 Task 4: the `.TMD` terrain-mod overlay [RE 00414bc0 /
+    // 00414c40:99-121] -- see this function's own header citation for the
+    // six-column-to-field mapping and its re-derivation. Applied AFTER the
+    // sum above and BEFORE any caller-side gate (moveCost's own
+    // `max(seed, 0)`/[1,19] clamp runs on `out.total` after this returns).
+    if (hex->terrModIdx >= 0 && hex->terrModIdx < 72 &&
+        size_t(hex->terrModIdx) < map.terrainMods.size()) {
+        const std::vector<int>& row = map.terrainMods[size_t(hex->terrModIdx)].raw;
+        if (row.size() >= 5) {
+            if (field == &TerrFxRow::move) {
+                out.total += row[1];
+            } else if (field == &TerrFxRow::attack) {
+                if (ctx.weaponRange == 0) out.total += row[2];
+            } else if (field == &TerrFxRow::coverNatural) {
+                out.total += row[3];
+            } else if (field == &TerrFxRow::coverPrepared) {
+                out.total += row[4];
+            } else if (field == &TerrFxRow::morale) {
+                out.total += row[0];
+            }
+            // Flee (col 1, unconditional in the original) has no
+            // `TerrFxRow::flee` member to target -- DISCLOSED, not ported
+            // (this header's own citation); digIn/rest/form are untouched
+            // by FUN_00414bc0 itself, not a port gap.
+        }
+    }
     return out;
 }
 

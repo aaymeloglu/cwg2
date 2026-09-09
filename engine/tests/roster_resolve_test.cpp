@@ -153,6 +153,12 @@ fs::path buildFixture(const fs::path& root, const std::vector<TestUnit>& units,
     writeFile(root / "TEST.LDR", ldrRow(7));
     writeFile(root / "TEST.ORG", orgRow(900));
     writeFile(root / "TEST.MLB", "1\tTest Label\t\r\n");
+    // Stage 10 Task 4: loadScenarioSet now resolves the manifest's own
+    // terrmod= sibling unconditionally (game_set.cpp) -- a single all-zero
+    // row is enough (parseTerrainMods is row-count-agnostic; the shipped
+    // corpus's own 72-row shape is enforced by the ORIGINAL's reader, not
+    // this port's parser, docs/formats/tmd.md).
+    writeFile(root / "TEST.TMD", "0\t0\t0\t0\t0\t\r\n");
 
     const fs::path manifestPath = root / "TEST.NSC";
     std::ofstream f(manifestPath, std::ios::binary);

@@ -10,7 +10,7 @@ Status legend: **parsed ✓** = the loader handles every corpus file without err
 | `.SCF` | 213 | [scf.md](scf.md) | parsed ✓, semantics: full (22/22 keys; `ftime`/`ltime` resolved Stage 3 as 0-based `TURNTIME.TXT` row indices, `first_player` code-confirmed) |
 | `.MPF` | 213 | [mpf.md](mpf.md) | parsed ✓, semantics: full (3/3 keys) |
 | `.MHX` | 215 | [mhx.md](mhx.md) | parsed ✓, semantics: partial (5/21 fields; field 16 = `.TMD` row index, code-pinned Stage 3) |
-| `.TMD` | 213 | [tmd.md](tmd.md) | parsed ✓, semantics: partial (cols 0-1 mechanism-pinned Stage 3; per-hex reference = `.MHX` field 16; cols 2-4 located but unidentified) |
+| `.TMD` | 213 | [tmd.md](tmd.md) | parsed ✓, semantics: fully resolved (cols 0-1 mechanism-pinned Stage 3; per-hex reference = `.MHX` field 16; cols 0-4's role inside the terrain-effects bundle code-pinned Stage 10 Task 4, `FUN_00414bc0`) |
 | `.MLB` | 213 | [mlb.md](mlb.md) | parsed ✓, semantics: full (2/2 fields) |
 | `.UDT` | 215 | [udt.md](udt.md) | parsed ✓, semantics: partial (14/35 fields, code-evidenced Stage 3) |
 | `.LDR` | 215 | [ldr.md](ldr.md) | parsed ✓, semantics: partial (6/19 fields) |

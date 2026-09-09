@@ -373,12 +373,12 @@ OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHe
 AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int mpRemaining, int unitTypeIdx,
                                            const SpreadTable& unitTypes, const ScenarioMap& map,
                                            const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                           const TransFxTable& transFx) {
+                                           const TransFxTable& transFx, int weaponRange) {
     BattleUnit scratch;
     scratch.formation = formation;
     scratch.unitTypeIdx = unitTypeIdx;
-    const TerrainEffectSum cost =
-        terrainEffectSum(scratch, unitTypes, map, tileInfo, terrFx, transFx, targetHexId, &TerrFxRow::attack);
+    const TerrainEffectSum cost = terrainEffectSum(scratch, unitTypes, map, tileInfo, terrFx, transFx, targetHexId,
+                                                   &TerrFxRow::attack, TerrainModContext{weaponRange});
     // combat.h's own citation: unresolved terrain ALLOWS here (unlike this
     // codebase's other terrainEffectSum-gated cost checks), so a synthetic
     // fixture missing the attacker's class row never soft-locks an attack.
@@ -388,14 +388,15 @@ AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int m
 }
 
 OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int targetHexId,
-                              const SpreadTable& unitTypes, const ScenarioMap& map,
-                              const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                              const TransFxTable& transFx) {
+                              const SpreadTable& unitTypes, const SpreadTable& weapons,
+                              const ScenarioMap& map, const TileInfoTable& tileInfo,
+                              const TerrFxTable& terrFx, const TransFxTable& transFx) {
     if (!attackerIndexValid(state, attackerIdx)) return {false, ""};
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
+    const int weaponRange = weaponIntCol(attacker, weapons, "Range", 0);
     const AttackMpPreview preview = computeAttackMpCostPreview(targetHexId, attacker.formation, attacker.mp,
                                                                 attacker.unitTypeIdx, unitTypes, map, tileInfo,
-                                                                terrFx, transFx);
+                                                                terrFx, transFx, weaponRange);
     return {preview.ok, preview.reason};
 }
 
@@ -437,9 +438,12 @@ OrderResult attackEligibilityFrom(const BattleState& state, int attackerIdx, int
     // formPreview.cost`) -- matching resolveAttack's own live ordering
     // (checkAttackMpCost runs AFTER prepareAttackFormation has already
     // mutated formation/mp, combat.cpp's own citation on that call site).
+    // Stage 10 Task 4: same live weapon-Range read checkAttackMpCost's own
+    // wrapper uses -- this preview must match its real-eligibility twin
+    // exactly for the `.TMD` overlay's Attack-column term.
     const AttackMpPreview mpPreview = computeAttackMpCostPreview(
         targetHexId, formPreview.resultFormation, mpRemainingAtFrom - formPreview.cost, attacker.unitTypeIdx,
-        unitTypes, map, tileInfo, terrFx, transFx);
+        unitTypes, map, tileInfo, terrFx, transFx, weaponIntCol(attacker, weapons, "Range", 0));
     if (!mpPreview.ok) return {false, mpPreview.reason};
 
     return {true, ""};
@@ -2003,7 +2007,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // reform happens, matching prepareAttackFormation's own established
     // behavior.
     const OrderResult mpCheck =
-        checkAttackMpCost(state, attackerIdx, targetHexId, unitTypes, map, tileInfo, terrFx, transFx);
+        checkAttackMpCost(state, attackerIdx, targetHexId, unitTypes, weapons, map, tileInfo, terrFx, transFx);
     if (!mpCheck.ok) {
         result.reason = mpCheck.reason;
         result.beepOnly = mpCheck.beepOnly;
