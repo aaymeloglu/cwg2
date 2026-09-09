@@ -2354,16 +2354,27 @@ concern (Stage 8 W1-A gap 3), not gap 2's; not otherwise chased further here.
 ```
 friendlyCount = unit's own +0x78 stat + param_5 (a caller-supplied adjustment,
                 0 at combat_DrlRetreatCheck's call site)
+elevationDelta = opponent.elevGrid - unit's-own.elevGrid                    // 0 if param_4==7 (indirect fire)
+if weapon Range < 2: elevationDelta = abs(elevationDelta) * elevationDelta  // signed-magnitude SQUARE,
+                                                                              // NOT abs(elevationDelta) alone
+                                                                              // (Range>=2 leaves it a RAW
+                                                                              // signed delta, unmodified)
 attackNumber = ((friendlyCount * 4 + leaderTable stat) * 0.2                // g_FormulaAttackNumberFriendlyScale,
                                                                               // 004ea1d8
                - terrainEffects.+0x38
-               - abs(elevationDelta))                                       // zeroed for indirect/param_4==7
+               - elevationDelta)
               * 0.02                                                        // g_FormulaAttackNumberFinalScale,
                                                                               // 004ea308
 ```
 `elevationDelta` is zeroed when `param_4==7` (indirect fire — no facing/
-elevation penalty for that mode) and folded through a bit-trick abs()
-(`(x ^ (x>>31)) - (x>>31)`) when the attacker's weapon is short-range.
+elevation penalty for that mode). When the attacker's weapon is short-range
+(Range < 2) it is folded through a bit-trick abs() (`(x ^ (x>>31)) -
+(x>>31)`) and then multiplied BACK by the un-absoluted delta — `abs(x) * x`,
+a signed-magnitude square that keeps the delta's original sign, not a plain
+`abs(x)` (Stage 10 Task 6 correction: an earlier prose pass here wrote this
+term as a bare `abs(elevationDelta)`, which is wrong on two counts — it
+drops the sign for Range<2, and it wrongly applies to Range>=2 too, where
+the original applies no abs() at all and subtracts the raw signed delta).
 Both constants raw-PE-verified this task. Feeds `combat_DrlRetreatCheck`'s
 threshold compare above.
 
@@ -2421,10 +2432,45 @@ a genuinely dual-signed use of one TERRFX.TXT column across two distinct
 formulas, confirmed by two independent raw-disasm reads (`00464f70:27-32`
 here, `00467860`'s own citation above), not an inconsistency to "fix".
 Unresolved terrain still contributes 0 (never invent a value, the same
-convention every other `terrainEffectSum` caller uses). `elevationDelta`
-(`abs(elevationDelta)` above) stays a hardcoded `0.0` stub — no per-hex
-height source exists yet in gamedata/ — parked with issue #17, unaffected
-by this pass.
+convention every other `terrainEffectSum` caller uses).
+
+**PORTED (Stage 10 Task 6, closes issue #23's elevation half and issue
+#17).** `elevationDelta` was a hardcoded `0.0` stub through Stage 9 — no
+per-hex height source existed in `gamedata/` yet. `MapHex::elevGrid`
+(Stage 10 Task 1's static pin, the SAME hex-record `+0x38` this section's
+terrain term reads at a DIFFERENT offset within the same record —
+`elevGrid` is field 6 / record offset `+0x30+8`, `TerrFxRow::morale`'s
+accumulator is a wholly separate `+0x38` on the `state_BuildTerrainEffects`
+RESULT struct, not the hex record itself) now supplies it directly:
+`elevationDelta = opponent.elevGrid - unit's-own.elevGrid`, using the SAME
+opponent/own hex resolution the terrain term above already established
+(`param_2`/`local_10,local_c` = opponent, `param_3`/`local_14,local_8` =
+the unit's own) — just subtracted in the OTHER direction (opponent minus
+own, not own minus opponent). Zeroed under `indirectFire` (`param_4==7`),
+matching `attemptRally`'s pre-existing self-as-opponent disclosure
+(`combat.h`'s own citation): passing the unit's own index as `opponentIdx`
+there makes `opponent.hexId == unit.hexId`, so the term is 0 by
+construction, not by the indirect-fire gate.
+
+**Signed-square quirk (raw-disasm-confirmed, not a bug to "fix straight"):**
+the branchless-abs bit-trick at `00464f70:25` (`(x ^ (x>>31)) - (x>>31)`,
+`abs(x)`) is immediately multiplied back by the UN-absoluted `uVar3` on the
+SAME line — `abs(x) * x`, a signed-magnitude square, not a plain `abs(x)`.
+This only fires when the ACTING unit's own weapon (`param_1`, i.e. `unit`
+in the port, read via the pre-existing `weaponIntCol(unit, weapons,
+"Range", 0)`) has WEAPON.TXT "Range" < 2 — Range >= 2 skips the gate
+entirely and subtracts the raw signed delta, unmodified (no abs at all).
+Port: `rules/combat.cpp`'s `calcAttackNumber`, mutation-tested (plain
+`abs()` instead of the signed square, swapped opponent/own operands, and a
+dropped Range gate were each confirmed to break the corresponding new
+`combat_morale_test.cpp` fixture). `re/scripts` corpus grind
+(`--grind-unit 2021 --scenario HARDEE1 --grind-seed 1 --grind-attacks 8`,
+the defender/attacker pair Hall's Bde/Vaughn's Bde) produced a
+byte-identical before/after trace for this task: both units' LIVE battle
+hexes (6855/6856, not their `.UDT` starting hexes 6856/6658 — they had
+already moved by the time the grind loop's attacks begin) resolve to the
+SAME `elevGrid` (5), so the term is legitimately 0 for this specific pair,
+not a sign the port change had no effect.
 
 ### `0048c510` vs `0048aba0`/`0048dee0`/`0048e740` — independently verified (Task 9b)
 

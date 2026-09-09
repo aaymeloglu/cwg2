@@ -1331,12 +1331,8 @@ int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTy
 double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                         const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                         const TileInfoTable& tileInfo, const ScenarioMap& map, bool indirectFire) {
-    // Elevation remains unported: no height grid is loaded. indirectFire's
-    // height suppression therefore has no effect yet (combat.md, issue #17).
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const BattleUnit& opponent = state.units[size_t(opponentIdx)];
-    (void)weapons;
-    (void)indirectFire;
     // friendlyCount = unit.stat9 + 0 (param_5, always 0 at combat_DrlRetreatCheck's
     // own call site per combat.md's own pin). BUG FIX (W1-A, issue: attrition
     // never breaks units): `00464f70:30`'s own raw read is
@@ -1387,11 +1383,40 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
     const TerrainEffectSum terrainSum =
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, opponent.hexId, &TerrFxRow::morale);
     const double terrainTerm = terrainSum.resolved ? double(terrainSum.total) : 0.0;
-    // elevationDelta: no per-hex height source exists yet (issue #17, still
-    // parked) -- 0, and indirectFire's own zeroing is therefore already the
-    // no-op case for this term specifically.
-    const double elevationDelta = 0.0;
-    double attackNumber = ((friendlyCount * 4.0 + leaderStat) * 0.2 - terrainTerm - std::abs(elevationDelta)) * 0.02;
+    // elevationDelta (Stage 10 Task 6, issue #23 elevation half; closes the
+    // gap #17 tracked). `00464f70:16-22`'s own raw reads: `param_3` (the
+    // ACTING unit's own hex) resolves into `local_14/local_8`, `param_2`
+    // (the OPPONENT's hex) into `local_10/local_c`; `uVar3 = opponent.+0x38 -
+    // ownHex.+0x38` (SAME hex-record `+0x38` field as `MapHex::elevGrid`,
+    // Task 1's static pin -- `combat_FireEstimateElevationFactor`/
+    // `004664c0`'s own elevGrid[hex] read and the climb-penalty step 7 in
+    // `movement.cpp:379` both confirm this is the same field), zeroed when
+    // `param_4==7` (this port's `indirectFire` flag -- the indirect-fire
+    // mode gets no facing/elevation penalty). An unresolvable hex (should
+    // not happen for a live battle hex, but `hexAt` can return null for a
+    // synthetic/out-of-range fixture) is treated as elevation 0 for that
+    // side, matching every other `terrainEffectSum` caller's "never invent a
+    // value" convention -- DISCLOSED here since this is the one place in
+    // this function that reads `map` directly rather than through
+    // `terrainEffectSum`.
+    const MapHex* ownHex = indirectFire ? nullptr : hexAt(map, unit.hexId);
+    const MapHex* oppHex = indirectFire ? nullptr : hexAt(map, opponent.hexId);
+    double elevationDelta =
+        indirectFire ? 0.0 : double((oppHex ? oppHex->elevGrid : 0) - (ownHex ? ownHex->elevGrid : 0));
+    // `00464f70:23-26`'s own second gate: only when the ACTING unit's own
+    // weapon (`param_1`'s `unk_0x4+100` weapon index, i.e. THIS `unit`, not
+    // `opponent`) has WEAPON.TXT "Range" < 2 does the raw delta get run
+    // through the branchless-abs bit-trick (`(x ^ (x>>31)) - (x>>31)`) and
+    // multiplied back by the UNABSOLUTE `uVar3` -- `abs(x) * x`, a
+    // signed-magnitude SQUARE that preserves the delta's sign, NOT a plain
+    // `abs(x)` (a plain abs would erase the sign the raw bytes keep). Range
+    // >= 2 (this file's existing `weaponIntCol` reader, used everywhere else
+    // in this file for the SAME WEAPON.TXT column) skips this gate entirely
+    // and subtracts the raw signed delta below.
+    if (weaponIntCol(unit, weapons, "Range", 0) < 2) {
+        elevationDelta = std::abs(elevationDelta) * elevationDelta;
+    }
+    double attackNumber = ((friendlyCount * 4.0 + leaderStat) * 0.2 - terrainTerm - elevationDelta) * 0.02;
     return attackNumber;
 }
 

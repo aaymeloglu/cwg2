@@ -773,6 +773,184 @@ TEST_CASE("calcAttackNumberThresholds [RE] fix round (spec-review correction): t
     CHECK(actual.attackNumber != Catch::Approx(usingUnitOwnHex));
 }
 
+// ---------------------------------------------------------------------------
+// Stage 10 Task 6 (issue #23 elevation half) [RE 00464f70:16-26]: the
+// elevation term calcAttackNumber's own citation carried as a hardcoded 0.0
+// stub since Wave 3. Raw disasm: `uVar3 = opponent.elevGrid - unit's-own
+// .elevGrid` (0 when `param_4==7`, indirectFire); THEN, only if the acting
+// unit's weapon "Range" is < 2, `uVar3 = abs(uVar3) * uVar3` -- a
+// branchless-abs bit-trick (`(x ^ (x>>31)) - (x>>31)`) multiplied back by
+// the UNABSOLUTE `uVar3`, i.e. a signed-magnitude SQUARE, not a plain abs
+// (the abs() only ever surfaces multiplied by its own signed input). The
+// term is then SUBTRACTED in the existing bracket, same place `terrainTerm`
+// already sits. All five fixtures below share one attacker/opponent pair on
+// a 3x3 uniform map (hex 0 = the unit's own hex, hex 1 = the opponent's),
+// differing only in weapon Range and/or the map's `elevGrid` values -- the
+// SAME shared TerrFxRow::morale=3.0 terrain term (makeUniformTerrFx) is
+// present in every computation and cancels out of every delta assertion
+// below, so no fixture needs to zero it.
+namespace {
+SpreadTable makeElevationTestWeapons() {
+    // makeWeapons()'s existing 501 (Range 0)/502 (Range 1) cover the "short
+    // range" (<2) arm; this section's own 503 (Range 2) is the only addition
+    // needed to exercise the ">= 2" arm (Task 6's fixture (a)).
+    SpreadTable t = makeWeapons();
+    t.rows.push_back({"503", "2", "50", "50", "0", "8", "1", "", "", "", "", "", ""});
+    return t;
+}
+
+// hex 0 = the acting unit's own hex, hex 1 = the opponent's (same layout the
+// FIX ROUND test above uses) -- elevGrid defaults to 0 for both on a fresh
+// makeUniformMap(3, 3); ownElev/opponentElev override just those two hexes.
+ScenarioMap makeElevationTestMap(int ownElev, int opponentElev) {
+    ScenarioMap map = makeUniformMap(3, 3);
+    map.hexes[0].elevGrid = ownElev;    // hex 0
+    map.hexes[1].elevGrid = opponentElev;  // hex 1
+    return map;
+}
+
+BattleState makeElevationTestState(const SpreadTable& unitTypes, const SpreadTable& weapons, int weaponId) {
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hex=*/0, 0, 9001), makeUnit(2000, 1, /*hex=*/1, 0, 9002)},
+                              unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = weaponId;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat9 = 60;  // arbitrary, healthy, non-escape-hatch value -- shared by every fixture below
+    return st;
+}
+}  // namespace
+
+TEST_CASE("calcAttackNumber [RE 00464f70:16-26]: weapon Range >= 2 subtracts the RAW signed "
+          "elevation delta (opponent's elevGrid minus the unit's own), no abs applied -- opponent "
+          "higher lowers attackNumber") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeElevationTestWeapons();
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    const BattleState st = makeElevationTestState(unitTypes, weapons, /*weaponId=*/503);  // Range=2
+    const ScenarioMap flatMap = makeElevationTestMap(0, 0);
+    const ScenarioMap elevatedMap = makeElevationTestMap(0, 3);  // opponent 3 higher than own
+
+    const double flat =
+        calcAttackNumber(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, flatMap, /*indirectFire=*/false);
+    const double elevated = calcAttackNumber(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, elevatedMap,
+                                             /*indirectFire=*/false);
+
+    // [RE] delta = 3 - 0 = 3; Range>=2 skips the abs*self gate entirely, so
+    // the raw signed 3 is subtracted, scaled by the final 0.02 -- a drop of
+    // exactly 3*0.02, not 9*0.02 (which the Range<2 gate would give).
+    CHECK(flat - elevated == Catch::Approx(3.0 * 0.02));
+}
+
+TEST_CASE("calcAttackNumber [RE 00464f70:16-26]: weapon Range < 2 squares the elevation delta "
+          "(abs(delta)*delta, signed-magnitude square) before subtracting -- opponent 3 higher than "
+          "the unit's own hex drops attackNumber by (|3|*3)*0.02") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeElevationTestWeapons();
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    const BattleState st = makeElevationTestState(unitTypes, weapons, /*weaponId=*/502);  // Range=1
+    const ScenarioMap flatMap = makeElevationTestMap(0, 0);
+    const ScenarioMap elevatedMap = makeElevationTestMap(0, 3);  // opponent 3 higher than own
+
+    const double flat =
+        calcAttackNumber(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, flatMap, /*indirectFire=*/false);
+    const double elevated = calcAttackNumber(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, elevatedMap,
+                                             /*indirectFire=*/false);
+
+    // [RE] delta = 3 - 0 = 3; Range<2 -> abs(3)*3 = 9, subtracted, scaled by
+    // 0.02 -- a drop of (|3|*3)*0.02 = 0.18, three times steeper than the
+    // Range>=2 case above for the SAME raw delta.
+    CHECK(flat - elevated == Catch::Approx((3.0 * 3.0) * 0.02));
+}
+
+TEST_CASE("calcAttackNumber [RE 00464f70:16-26]: weapon Range < 2's signed square keeps the SIGN of "
+          "the delta -- the unit's own hex 3 higher than the opponent's (delta -3) RAISES "
+          "attackNumber, it does not drop it the same way as delta +3 above") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeElevationTestWeapons();
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    const BattleState st = makeElevationTestState(unitTypes, weapons, /*weaponId=*/502);  // Range=1
+    const ScenarioMap flatMap = makeElevationTestMap(0, 0);
+    const ScenarioMap elevatedMap = makeElevationTestMap(3, 0);  // the unit's OWN hex 3 higher
+
+    const double flat =
+        calcAttackNumber(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, flatMap, /*indirectFire=*/false);
+    const double elevated = calcAttackNumber(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, elevatedMap,
+                                             /*indirectFire=*/false);
+
+    // [RE] delta = opponent(0) - own(3) = -3; abs(-3)*(-3) = 3*-3 = -9,
+    // subtracted -> -(-9) = +9, scaled by 0.02 -- attackNumber RISES by
+    // 0.18 (the signed square preserves sign; a plain abs() would have
+    // given the SAME -0.18 drop as the +3 case above, which this
+    // distinguishes).
+    CHECK(elevated - flat == Catch::Approx((3.0 * 3.0) * 0.02));
+}
+
+TEST_CASE("calcAttackNumber [RE 00464f70:16-19]: indirectFire (param_4==7) zeroes the elevation "
+          "term outright -- a height difference that would otherwise shift attackNumber has NO "
+          "effect once indirectFire is set, regardless of weapon Range") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeElevationTestWeapons();
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    const BattleState st = makeElevationTestState(unitTypes, weapons, /*weaponId=*/502);  // Range=1 (would
+                                                                                          // square a real delta)
+    const ScenarioMap flatMap = makeElevationTestMap(0, 0);
+    const ScenarioMap elevatedMap = makeElevationTestMap(0, 3);  // same height difference as fixture (b)
+
+    const double flatIndirect =
+        calcAttackNumber(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, flatMap, /*indirectFire=*/true);
+    const double elevatedIndirect = calcAttackNumber(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo,
+                                                      elevatedMap, /*indirectFire=*/true);
+
+    // [RE] param_4==7 skips the elevGrid read/subtract entirely (uVar3 stays
+    // 0) -- the elevated and flat maps must agree exactly under indirectFire,
+    // even though fixture (b) above shows this SAME height difference is
+    // NOT a no-op once indirectFire is false.
+    CHECK(elevatedIndirect == Catch::Approx(flatIndirect));
+}
+
+TEST_CASE("attemptRally [INV]: the self-as-opponent call (combat.h's own disclosure: "
+          "attemptRally passes the unit's OWN index as calcAttackNumber's opponentIdx) makes the "
+          "elevation term 0 by construction -- a routed unit on a hill has the same rally "
+          "attackNumber as on flat ground, all else equal, because opponent.elevGrid and the "
+          "unit's own elevGrid are the SAME hex's value either way") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeElevationTestWeapons();
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hex=*/0, 0, 9001)}, unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 502;  // Range=1 -- would square a real, nonzero delta
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat9 = 60;
+
+    const ScenarioMap flatMap = makeElevationTestMap(0, 0);
+    ScenarioMap hillMap = makeElevationTestMap(0, 0);
+    hillMap.hexes[0].elevGrid = 7;  // the unit's own (and therefore also its self-as-opponent) hex
+
+    const double onFlat =
+        calcAttackNumber(st, 0, /*opponentIdx=*/0, unitTypes, weapons, terrFx, transFx, tileInfo, flatMap,
+                         /*indirectFire=*/false);
+    const double onHill =
+        calcAttackNumber(st, 0, /*opponentIdx=*/0, unitTypes, weapons, terrFx, transFx, tileInfo, hillMap,
+                         /*indirectFire=*/false);
+
+    CHECK(onHill == Catch::Approx(onFlat));
+}
+
 TEST_CASE("resolveRetreatOrDestroy: BattleUnit::outcomeCode is stamped 2 on a legal-hex kRout, and "
           "NEVER on a plain kRetreat [RE issue #13 A1 pin: 0048aba0:298-303/0048c510:303,613,663/"
           "0048dee0:171/0048e740:363,393 -- every do_the_combat wrapper gates the roster +0xac write on "

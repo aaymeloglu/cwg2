@@ -855,9 +855,13 @@ int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTy
 // unit rallying at half-start to derive a real value from, so this passes
 // the unit's OWN index as `calcAttackNumber`'s `opponentIdx`, degrading
 // that formula's terrain term to read the unit's own hex rather than
-// inventing an unverified opponent reference (its elevation term is
-// already a hardcoded 0.0 stub project-wide, issue #17, so this choice
-// only affects the terrain sub-term).
+// inventing an unverified opponent reference. Stage 10 Task 6 (issue #23
+// elevation half): now that the elevation term is live, this same
+// self-as-opponent substitution makes it contribute exactly 0 BY
+// CONSTRUCTION -- `opponent.hexId == unit.hexId` here, so
+// `opponent.elevGrid - unit.elevGrid` is always `0 - 0` regardless of the
+// unit's real hex height. So this choice still only affects the terrain
+// sub-term, unchanged from the original disclosure.
 bool attemptRally(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
                   const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
                   const ScenarioMap& map);
@@ -866,6 +870,8 @@ bool attemptRally(const BattleState& state, int unitIdx, const SpreadTable& unit
 // being pressed" scalar `retreatCheck`'s own threshold compares against.
 // `indirectFire` zeroes the elevation-delta term (the weapon's own
 // "Indirect?" WEAPON.TXT column, per the pinned `param_4==7` gate's shape).
+// `map`'s `MapHex::elevGrid` is now what that term actually reads (Stage 10
+// Task 6, closes issue #23/#17) -- see the elevation-term paragraph below.
 // `transFx`/`tileInfo`/`map` (Wave 3 fix, issue #23 terrain half): needed to
 // resolve the terrain-penalty term below via the SAME `terrainEffectSum`
 // walk `refreshUnitMorale`/`retreatCheck` already use -- every existing
@@ -897,9 +903,28 @@ bool attemptRally(const BattleState& state, int unitIdx, const SpreadTable& unit
 // (combat.md's own citation on `refreshUnitMorale`'s terrainMorale term) --
 // already-ported gamedata, no new RE needed. Unresolved terrain contributes
 // 0 (never invent a value, same convention as every other
-// `terrainEffectSum` caller). The elevation half (`abs(elevationDelta)`)
-// stays a hardcoded 0.0 stub -- no per-hex height source exists yet in
-// gamedata/ (parked with issue #17).
+// `terrainEffectSum` caller).
+//
+// Elevation term (Stage 10 Task 6, closes issue #23's elevation half and
+// issue #17 -- `MapHex::elevGrid`, Task 1's static pin, IS the per-hex
+// height source that was missing): raw disasm `00464f70:16-26`. `uVar3 =
+// opponent.elevGrid - unit's-own.elevGrid` (`local_10/local_c` = opponent
+// via `param_2`, `local_14/local_8` = the unit's own via `param_3` --
+// SAME resolution the terrain term above uses, just the OTHER direction of
+// subtraction), zeroed when `indirectFire` (`param_4==7`). THEN, only if
+// the ACTING unit's own weapon (`param_1`, i.e. `unit`, NOT `opponent`) has
+// WEAPON.TXT "Range" < 2 (this file's own `weaponIntCol` reader, same
+// column every other Range read in this file uses): `uVar3 = abs(uVar3) *
+// uVar3` -- a branchless-abs bit-trick (`(x ^ (x>>31)) - (x>>31)`)
+// multiplied back by the UNABSOLUTE `uVar3`, i.e. `abs(x) * x`, a
+// signed-magnitude SQUARE, NOT a plain `abs(x)` (a plain abs would erase
+// the delta's sign, which the raw bytes visibly keep -- see the port's own
+// mutation-tested unit tests). Weapon Range >= 2 skips this gate and
+// subtracts the RAW signed delta unmodified. Either way the term is then
+// SUBTRACTED in the same bracket as `terrainTerm` above, before the final
+// 0.02 scale. An unresolvable hex (shouldn't happen for a live battle hex)
+// contributes elevation 0 for that side -- same "never invent a value"
+// convention as the terrain term.
 double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                         const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                         const TileInfoTable& tileInfo, const ScenarioMap& map, bool indirectFire);
