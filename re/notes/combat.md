@@ -704,7 +704,8 @@ check; corrected in "UDT/UNITTYPE column findings" above and the "cover"
 paragraph of the Casualty formula section); (2) `applyCasualties`' `pct`
 clamp (added an uncited defensive LOWER bound the original doesn't have —
 only the upper bound is a real clamp, the lower-bound check is assert-only;
-corrected in `rules/formula.cpp`, unreachable with real corpus cover
+corrected in the since-removed `rules/formula.cpp` (PR #30; recoverable at
+tag `s6-formula-cr-pipeline-port`), unreachable with real corpus cover
 ranges). Both are reminders that a verified constant doesn't imply a
 verified CONDITION around it — the surrounding branch shape needs the same
 re-read-the-raw-decompile discipline as the float bytes do.
@@ -723,8 +724,8 @@ rendering); only the final `FSTP` to a memory double, and the subsequent
 `__ftol`-style truncation (`CALL 004df1c8`, truncate-toward-zero, standard
 `(int)` cast semantics), narrow the result. A modern SSE2/ARM double-only
 port will differ from the original at the low-order-bit level in rare
-cases; Andy-accepted deviation, not chased further (see formula.h's citation
-convention, Task 9).
+cases; Andy-accepted deviation, not chased further (the exact-bit-pattern
+citation convention the removed `formula.h` established, Task 9).
 
 | symbol | address | hex (LE bytes) | decimal | used by |
 |---|---|---|---|---|
@@ -1165,9 +1166,12 @@ load-time default source is likewise not re-derived this pass.
     strips prepared cover regardless of dug-in status.
 
   Ported as `rules/terrfx.h`'s `TerrFxRow::coverPrepared`/`coverNatural`
-  fields + `rules/formula.h`'s `coverForCasualty`/`coverForFirepower` (two
-  functions, not one — Task 9 fix round); see `docs/formats/spread.md`'s
-  TERRFX.TXT row for the corpus citation. Task 10 owns threading real
+  fields; the live selection gates are in `rules/combat.cpp`'s
+  `firePowerCore`/`attackSeverity`. The dead CR-pipeline pair
+  `coverForCasualty`/`coverForFirepower` (`rules/formula.h`, two functions,
+  not one — Task 9 fix round) was removed in PR #30 and is recoverable at tag
+  `s6-formula-cr-pipeline-port`; see `docs/formats/spread.md`'s TERRFX.TXT
+  row for the corpus citation. Task 10 owns threading real
   `param_3`/`g_CombatType`/rear-attack context through the CR pipeline to
   call these correctly — neither condition is derivable from `BattleUnit`
   alone.
@@ -1288,8 +1292,9 @@ to state 2):
 | `FUN_004c8010` | `f_defender_stand_fast_check` | `_DAT_004ea738` (1.15, NEW constant) | `FUN_004697b0` (structural match confirmed; own DAT_ address not extracted this pass) |
 
 `state = 0` if `val>threshold`; `state = 1` if `1.0<val<threshold`; else
-`state = 2`. Ported: `rules/formula.h`'s `moraleCheckValue`/`moraleOutcome`
-(Task 9). Two residual open items, explicitly NOT invented: (a) no `.TMD`
+`state = 2`. Formerly ported as `rules/formula.h`'s `moraleCheckValue`/
+`moraleOutcome` (Task 9; dead on the live path, removed in PR #30, tag
+`s6-formula-cr-pipeline-port`). Two residual open items, explicitly NOT invented: (a) no `.TMD`
 gamedata parser exists yet, so `termodMoraleBoost` is a caller-supplied
 scalar (0 by default) rather than internally resolved; (b) no per-hex
 terrain-HEIGHT source exists in `gamedata/` yet (`DAT_005e176b`'s own byte
@@ -3833,8 +3838,8 @@ exactly where the Stage 6 backlog left it.
 6. **Data-source gaps in `attackFirePowerTotal`** (both already cited at
    their own call sites, consolidated here for Task 15's grep): no per-hex
    ELEVATION grid exists in `gamedata/` yet (term4 stays the 1.0 no-op --
-   the SAME gap `formula.h`'s `moraleCheckValue` already carries for the
-   dead pipeline); no per-attack DEFENSE-COUNT tracking exists in
+   the SAME gap the dead pipeline's `moraleCheckValue` carried before its
+   removal in PR #30); no per-attack DEFENSE-COUNT tracking exists in
    `BattleState` yet (term5/supportTerm stays 1.0). The defense-count gap
    is low-risk for a fresh battle's first attacks (nothing has defended yet
    either way); the elevation gap is real on sloped terrain and will

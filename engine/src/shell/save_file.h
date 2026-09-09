@@ -35,6 +35,11 @@ struct SaveGame {
 std::string writeSaveText(const SaveGame& save);
 std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err);
 
+// Scenario-independent domain checks (version, sides, indices, occupancy
+// index). parseSaveText runs this before returning; restoreBattle runs it
+// again on a caller-built SaveGame. Throws std::runtime_error on failure.
+void validateSaveState(const SaveGame& save);
+
 bool writeSaveFile(const std::filesystem::path& path, const SaveGame& save);
 std::optional<SaveGame> loadSaveFile(const std::filesystem::path& path, std::string* err);
 
