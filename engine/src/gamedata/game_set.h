@@ -139,11 +139,42 @@ struct ScenarioSet {
     Roster roster;
     Placement placement;
     MapLabels labels;  // .MLB (manifest.maplabel)
+    // Stage 9 T4: the .NSC path this set was loaded from (loadScenarioSet's
+    // own `manifestPath` argument, stashed here) -- ScenarioManifest itself
+    // only names its SIBLING files (scenario=.scf, maphex=.mhx, ...), never
+    // its own path, and nothing downstream of loadScenarioSet (BattleModel,
+    // BattleScreen) carried it either until this field closed that gap.
+    // Needed for save/load's own scenario identity: `shell/save_file.h`'s
+    // `SaveGame::scenarioStem` is this path's stem (e.g. "BULL1"), not the
+    // full path -- a save must stay portable across data-dir relocations, so
+    // the load path (Stage 9 Task 5) re-resolves stem -> manifest path via
+    // `ctx.paths` the same way `listScenarios` enumerates .NSC files, rather
+    // than trusting a stored absolute path. Empty for a `ScenarioSet` a test
+    // fixture builds by hand rather than through `loadScenarioSet` (the same
+    // "never learned it" degrade `BattleScreen::buildSaveGame`'s own
+    // citation documents) -- callers must treat empty as "no scenario
+    // identity", not a scenario literally named "".
+    std::filesystem::path manifestPath;
 };
 
 // Enumerate scenarioDir() for .NSC manifests, loading each one's sibling .SCF.
 // Per-entry failures become `problems`; survivors are sorted by fullName.
 Listing<ScenarioListEntry> listScenarios(const GameDataPaths& paths);
+
+// Stage 9 Task 5: resolves a save's own `SaveGame::scenarioStem` (the .NSC
+// stem, e.g. "BULL1") to its manifest path by scanning scenarioDir() --
+// this file's own `ScenarioSet::manifestPath` citation above ("the same
+// way listScenarios enumerates .NSC files"). Deliberately NOT `listScenarios`
+// itself: that function also loads each entry's sibling .SCF (needed for
+// `fullName`/sort order, irrelevant to a stem lookup), so a corrupt sibling
+// .SCF elsewhere in the directory would otherwise drop an unrelated,
+// perfectly-loadable stem out of the list. Case-insensitive match (shipped
+// filenames are uppercase on disk, `game_set.cpp`'s own `hasExtension`
+// convention). Empty path = no match -- never throws; degrading a "no such
+// scenario" result to a shell notice (or a CLI error line) is the caller's
+// job, not this function's (main.cpp's `--scenario`/`--load-save` flags and
+// `LoadSaveShellScreen::doLoad()` are its three callers).
+std::filesystem::path findScenarioManifestByStem(const GameDataPaths& paths, const std::string& stem);
 
 // Load one scenario's manifest + .SCF + map (.MPF and .MHX) + roster (.UDT,
 // .LDR, .ORG) + at-start placement, resolving the manifest's siblings

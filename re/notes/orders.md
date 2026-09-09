@@ -1465,13 +1465,61 @@ recompute and the per-attack refresh, matching this file's own "stat9 is
 fully RECOMPUTED by FUN_00467860" reading for BOTH call sites, not just the
 per-attack one.
 
-**Still deferred (documented TODOs at the call site):** (1) the leader/
-strength cap `FUN_00466640` that clamps BOTH fields DOWN afterward
-(`ceil = clamp(round(leader.stat[+0x6c] * strengthFactor * K), 1, 99)`) — the
-leader `+0x6c` offset identity and the two cap constants
-(`_DAT_004ea268`/`_DAT_004ea300`) were left unpinned by the RE probe, and it
-rarely binds (did NOT bind in the empirical ~79-85-stat cases); (2) the
-difficulty-2 FPU P branch; (3) twilight (+2) time-of-day, since the port's
+**RESOLVED (Stage 9 Task 10): the leader/strength cap `FUN_00466640`
+(`combat_DrlRestDigInLeaderStrengthCap`, annotations' own citation has the
+full disasm trail) that clamps BOTH fields DOWN afterward is now fully
+pinned and ported.** Formula: `cap = clamp(combat_DrlRoundToInt(leaderU7 *
+strengthFactor * K), 1, 99)`, `strengthFactor = ((origMen - men) * 0.5 +
+men) / men`, then `if stat7 > cap: stat7 = cap` and `if stat8 > cap: stat8 =
+cap`, INDEPENDENTLY. **Correction to the prior "unpinned" framing:** of the
+two cap constants this section previously called unpinned, `_DAT_004ea268`
+(the `0.5` in `strengthFactor`) turned out to ALREADY be pinned elsewhere —
+it is `g_FormulaSeverityCap`, the SAME global the Stage 8 W3 terrain-
+decrement component (`combat.cpp`'s own `kFormulaSeverityCap`) already
+raw-PE-verified as `0.5` — not a second unknown constant at all. Only `K`
+(`_DAT_004ea300`) needed a fresh raw-PE read this pass: `1.4` (one-off PE
+section-table reader, `re/scripts`, not committed per convention; file
+offset `0xe8d00`). The leader `+0x6c` offset identity resolves to
+`LeaderRecord::u7` (the SAME slot `statDamageSuccessProbability`'s
+difficulty-2 arm already reads via `leaderU7For`) — objdump confirms
+`combat_DrlBuildLeaderInfluenceBlock` IS called with `unitIdx` (the
+"dropped call arg" Ghidra's decompile shows as empty parens is real in the
+bytes: `push esi(=unitIdx); call 0x44aed0`). The `DAT_004ffe2c`-gated
+alternate branch (`FUN_004de1a7`) is confirmed this pass to be a shared
+FPU-emulation-library trampoline (switches on `in_EAX & 0x3f` into
+ST0-7/`swi(6)` trap handlers, ~10 unrelated callers project-wide) — not
+gameplay logic, so the port takes the normal branch always, matching the
+SAME `DAT_004ffe2c`/`FUN_004de1a7` pair already on record at
+`applyHotLeadStatDamage`. Ported: `rules::applyRestDigInCap` (`orders.cpp`),
+called from `applyRestDigInStatBuff` AND `sweepRoutedUnitsForRally`'s
+settle-bonus pair (`FUN_00466e40`/`FUN_00466ff0` are real
+`FUN_00466640` callers too, per the callgraph — not just
+`FUN_004669a0`/`FUN_00466a80`). The "rarely binds" empirical read stands
+(only already-very-high-stat units hit it) and is now backed by a live
+formula rather than an absent one.
+
+**Leaderless-case framing, corrected (spec review, this pass):** the leaderU7
+input can NEVER be a raw 0 from the real source in the original —
+`combat_DrlBuildLeaderInfluenceBlock` (`0044aed0`)'s own tail unconditionally
+clamps all three of its output slots to `[1,99]` before returning, and a
+load-time-leaderless unit is structurally unreachable in shipped data (corpus
+census: 0 of 15,943 units carry the `99999` sentinel; even a default/unset
+leader-index resolves to `g_LeaderTable[0]`, a real record, not an empty
+one). This port's `leaderInfluenceValue` returning `0.0` when
+`unit.leaderIdx < 0` (combat.h's own citation) is a PORT-SIDE
+SIMPLIFICATION, not a model of any real original fallback — and inert for
+real data. The one REACHABLE route to a genuine live `u7 == 0` this port
+does have is `selectAndReplaceLeader`'s Tier C mint (`combat.cpp`'s own
+citation), which defaults a fresh `LeaderState`'s `u6`/`u7`/`u8` to 0: `u6`
+floors harmlessly (its consumer clamps `[1,99]` at the call site), but `u7`
+does not (neither of its two consumers applies a floor — combat.h's own
+clamp-asymmetry citation) — so a unit under a minted leader that
+rests/digs-in/settles now gets stat7/stat8 clamped DOWN to 1 by this cap, a
+real, disclosed, reachable gameplay consequence of the mint's own default,
+not a port bug in the cap itself.
+
+**Still deferred:** (2) the difficulty-2
+FPU P branch; (3) twilight (+2) time-of-day, since the port's
 `TurnController::isNight` schedule flag is binary (the rest order's shell
 call site wires night=+4 from that real flag; the dig-in call site defaults
 to +0 as `BattleScreenInput` has no `GameDataPaths` handle).
@@ -1491,6 +1539,24 @@ check, with a flat `+2` fallback when the value equals `0x378` (888 -- the
 same value already flagged as coinciding with TERRFX's Abatis "Contig?"
 column). Flee (+0x1c) uses the SAME X but genuinely accumulates. Every other
 field does plain `+=`, so Move is uniquely special.
+
+**CORRECTION (Stage 9 Task 6 kit-writing fix round, static re-trace against
+raw disassembly, not yet live-verified) -- the "overwrite, unlike Flee"
+framing above does not survive a corrected buffer trace.** The
+REGISTER-LEVEL FOLLOW-UP paragraph below had the caller's two temp buffers
+swapped: `in_stack_00000018` (the operand added to X) is the RUNNING
+ACCUMULATOR's own prior Move field, not "newRow"'s. Since that accumulator
+value was already cloned into the function's local scratch before the gate
+runs, `DAT_005021e8 = in_stack_00000018 + X` is arithmetically
+`accumulatorMove_new = accumulatorMove_old + X` -- the SAME
+current-plus-X shape Flee uses, not a fresh value discarding history. Move
+and Flee both gate on the identical condition and both add X to their OWN
+prior accumulator value when it fires; the earlier "Move is uniquely
+special, overwritten not accumulated" reading is likely wrong, though this
+needs the live session (`docs/superpowers/plans/
+2026-08-01-stage9-mvcost-session-recipe.md`) to confirm by watching
+`DAT_005020f0+0x10` move by exactly `+X`/`+2` relative to its own prior
+value across hits, never jumping to an unrelated row's raw Move column.
 
 **Why this matters:** the port's `terrainEffectSum`/`moveCost`
 (rules/movement.cpp) treats a single resolved id as safe ("no accumulation
@@ -1528,9 +1594,37 @@ temp buffers `state_ComputeHexMoveCost` allocates immediately before the call
 accumulator). **This is a fragile, non-reentrant calling convention -- a
 distinct decompiler hazard class from the by-address out-params this stage
 already documented, and worth checking for elsewhere in this codebase.**
-Register-traced: `in_stack_00000018` = the resolved row's own Move field;
-`in_stack_0000006c` = the RUNNING ACCUMULATOR's own ID field (never written
-by this function, so it is whatever seeded the accumulator).
+Register-traced, ORIGINAL (SUPERSEDED, buffers swapped -- see the
+CORRECTION above and the fix-round evidence below): ~~`in_stack_00000018`
+= the resolved row's own Move field; `in_stack_0000006c` = the RUNNING
+ACCUMULATOR's own ID field (never written by this function, so it is
+whatever seeded the accumulator).~~
+
+**CORRECTED, with the buffer-identity evidence.** The caller
+(`state_ComputeHexMoveCost`) builds these two temp buffers back-to-back
+immediately before the call, and they land at different `in_stack_`
+ranges relative to `FUN_00414b30`'s entry ESP:
+- **R1** (the CURRENT resolved TerrFxRow, fresh from the master table)
+  is set up first: `esi` is pointed at `&DAT_0060f920 + id*0x19` at
+  `0x415005` (`lea esi,[eax+4*eax+0x60f920]`), verified against that
+  exact row's own id via the assert at `0x41500c` (`cmp [esi],edi`), and
+  copied via `rep movsd @0x41503c`. R1 occupies `entry_esp+0x6c ..
+  entry_esp+0xd0`.
+- **R2** (the RUNNING ACCUMULATOR, `DAT_005020f0`) is set up second
+  (`mov esi,0x5020f0 @0x415041`, copied via `rep movsd @0x41504d`), and
+  because it's allocated AFTER R1 it sits at the LOWER stack range: R2
+  occupies `entry_esp+0x8 .. entry_esp+0x6c`.
+
+So the correct attribution is the REVERSE of the original reading:
+`in_stack_00000018` (`entry_esp+0x18`, inside R2's range) = the RUNNING
+ACCUMULATOR's own, PRIOR Move field; `in_stack_0000006c`
+(`entry_esp+0x6c`, the FIRST byte of R1) = the CURRENT resolved
+TerrFxRow's own ID field. `FUN_00414b30`'s own initial self-copy
+(`lea esi,[esp+0xc]` at `0x414b36`, esp having had one push so far =
+`entry_esp+8` = R2's own start) corroborates: the function's local
+working copy is cloned from R2/the accumulator, not R1 -- consistent
+with the write later in the function updating the ALREADY-ACCUMULATOR-
+sourced Move slot, not a fresh row value.
 
 CORRECTION to an earlier reading: `state_BuildTerrainEffects()`, which
 appears to take zero args where it seeds the accumulator, actually receives
@@ -1541,17 +1635,38 @@ loop only refines Move/Flee/O-Move/H-Move on top of it.
 
 **STILL OPEN (the reason the anchor number is not yet reproducible).**
 `in_stack_00000078` (X, the Move/Flee adjustment term) lands by offset math
-at accumulator dword-index 3; IF the runtime record's leading four dwords
-mirror TERRFX.TXT's own numeric column order (ID/Class/Formation/Contig? --
-the only four numeric columns before "Move"), then X is the seeded
-destination-hex **Contig?** value. That is a structural inference from offset
-arithmetic, NOT a verified read -- medium confidence, explicitly not pinned.
+at **R1's** (the CURRENT resolved TerrFxRow's, NOT the accumulator's --
+see the buffer-identity correction above) dword-index 3; IF the runtime
+record's leading four dwords mirror TERRFX.TXT's own numeric column order
+(ID/Class/Formation/Contig? -- the only four numeric columns before
+"Move"), then X is the CURRENT RESOLVED ID's own **Contig?** value (for a
+single-id hex this coincides with "the destination hex's Contig?"; for a
+combo hex it's per-sub-id, matching each iteration's own resolved row --
+this is what the session recipe's §6 predicted-shape table actually looks
+up, per resolved id, and it is unaffected by the buffer-identity fix since
+it was always reading TERRFX.TXT's own Contig? column for the right row).
+That is a structural inference from offset arithmetic, NOT a verified
+read -- medium confidence, explicitly not pinned.
 The other gate operand (`in_stack_000000d0`, compared against the
 accumulator's ID) is `FUN_00415680`'s return value -- called once before the
 per-id loop with the accumulator pointer, the attack/mode flag, the unit
 pointer, and the destination hex's col/row; its own argument trace reached
 hand-arithmetic depth where transcription error became a real risk, and the
 dig stopped there rather than report a number it could not stand behind.
+
+**ADDRESS CORRECTION (Stage 9 Task 6 kit-writing pass):** the call site
+cited immediately below, 0x415056, disassembles to `mov edi, 0x5020f0` --
+staging a register for the POST-call copy-back, six bytes before the real
+`call 0x414b30` at 0x41505c -- inside the CALLER (`state_ComputeHexMoveCost`,
+spans 0x414e30-0x4151f8), not inside `FUN_00414b30` itself
+(0x414b30-0x414bbd, confirmed via `re/functions.txt`'s size column and a
+static objdump pass against the user's own `gamefiles/WIN95/Cwg2.exe`).
+The session actually used/planned (`docs/superpowers/plans/
+2026-08-01-stage9-mvcost-session-recipe.md`) breaks at `FUN_00414b30`'s
+TRUE ENTRY, **0x414b30**, where every value below is a bare
+`[esp+OFFSET]` read with no further arithmetic. Treat "0x415056" in the
+paragraph below as the historical citation that motivated the session,
+not the address actually used.
 
 **NEXT STEP (concrete, bounded, needs a tool this project's read-only oracle
 policy currently forbids):** a live breakpoint at the `FUN_00414b30` call
@@ -1574,3 +1689,126 @@ reachability shading; and combat.h's `checkAttackMpCost` (tuned around the
 inflated leftover-MP assumption) -- expect previously-unaffordable
 move+attack combinations to become affordable, requiring fixture
 re-derivation.
+
+### STATIC PIN (Stage 9, 2026-09-08) — the whole cost model, read from the shards; the supervised session is NOT needed
+
+**Headline 1 — the "10 MP for a 7-hex move" anchor was never a movement
+measurement.** The 18→8 MP delta comes from `roster.bin` (pristine turn 1)
+vs `roster_post.bin`, and the post dump was taken after a **TURN-2**
+attack (this file's own dyntrace README and combat.md's "Dyntrace
+2026-07-11" section both say: Radford "moved one hex and attacked" Boone at
+7030 on turn 2, after the Union AI's turn 1 and the end-of-turn resupply).
+MP resets to the type allotment (18) at each new turn
+(`state_ResetUnitsForNewTurn`, §above), so the post-dump 8 is
+`18 − (turn-2 one-hex move) − (melee attack charge)`, and the turn-1
+6938→6931 approach is invisible in it. The melee attack charge is the
+TERRFX **Attack** column at the DEFENDER's hex
+(`combat_MoveUnitUpIntoBattleHex` 0048a330 → `FUN_00415420` 00415420,
+whose returned record's Move slot is `BuildTerrainEffects(unit, hexBeingAttacked).Attack`;
+7030 is plain Grass, class 5/formation 0 Attack = **10**), which alone
+accounts for 18→8 — i.e. the one-hex turn-2 step cost 0 in the dump's
+arithmetic (consistent with the move-and-attack approach step being
+budget-checked by `FUN_00491760` but the visual walk not re-charging —
+worth its own pin when #20/move-and-attack is next touched; NOT a
+movement-cost fact). GH #12's premise ("real spend 10 vs port 24") is
+therefore VOID: there is no captured per-step cost for that path at all.
+`corpus_battle_test.cpp`'s two MP overrides are compensating for a number
+that was never real.
+
+**Headline 2 — the model is fully static-derivable (all four open
+questions closed from `re/export/decomp` + corpus, no live values).**
+`state_ComputeHexMoveCost(unit, D=dest hex rec, S=src hex rec, fleeFlag)`,
+for one step S→D:
+
+1. **Seed** = `state_BuildTerrainEffects(unit, D)` (00414c40): start from
+   the default record `DAT_004edb10`, then for every id resolved from D's
+   own mask (`D+0xc`, the same bitmask the port's `effectiveTerrFxMask`
+   reproduces; `FUN_004147a0` tries the whole mask as a direct TRANSFX id
+   first, else decomposes per bit — exactly `terrFxIdsForMask`), fold the
+   TERRFX row (id, class `UNITTYPE+0x2c`, formation `unit+0xb0`) via
+   `FUN_004149e0`: **Move/Form/Attack/Flee/Prepared/Natural/O-*/H-* all
+   `+=`** (the port's SUM is right for those); `Rest` (+0x24) is
+   zeroed if the row's Rest is 0; **`Dig In?` (+0x20) and `Morale` (+0x38)
+   are NEVER folded** (they keep the default record's value — the port's
+   Task 8.5 SUM for DigIn is a small disclosed divergence, see follow-ups).
+   Then the `.TMD` terrain-mod overlay (`FUN_00414bc0`) if `terrModIdx`
+   is valid, then `Move = max(Move, 0)`.
+2. **Legality** `FUN_00415680(col,row, unit, fleeFlag, seed)`: the seed's
+   Move (or Flee when fleeing) must be in **[1, 19]**, else blocked; then a
+   coast/water 7-digit-pattern rule (per-hex side record `unk_0x6c+0xc`,
+   digit-split by `FUN_00499de0`) that mainly gates naval classes 11/12
+   and returns 1 for ordinary land hexes. (Unported; note only.)
+3. **Road-following** (`FUN_00415200(D, S)` 00415200): find the direction
+   `dir` ∈ 0..5 such that `neighbor(D, dir) == S` (`FUN_00474650`, the
+   same 18-int parity table as `FUN_004747e0`). Split D's `.MHX` **field
+   11** (hex record `+0x74`, the road 7-digit code: LEADING digit = road
+   type — 1 Road, 2 Major Road as the BULL1 rows show — and the six
+   following digits are sides 0..5, side k = digit at 10^(5−k)) — if the
+   side-`dir` digit is > 0, return the TERRFX id of the road bit present
+   in D's mask (probe order 0x100 Road → 0x200 Major Road → 0x4000 Sunken
+   Road → 0x2 City, via `FUN_00414700` = TRANSFX bit→Index bsearch); else
+   split **field 14** (`+0x80`, the rail code) the same way and return the
+   rail id (0x400 Rail / 0x800 Un-Rail); else 0. Verified on the corpus:
+   6837's code 2101010 → sides 0/2/4 = N, SE(=6938), SW(=6738), and 6938's
+   own code has side 5 (NW = 6837) while 6738's has side 1 (NE = 6837) —
+   three hexes mutually consistent under this decoding.
+4. **The per-id loop runs ONLY when step 3 returned a road/rail id.** Save
+   Move/Flee, zero Move, Flee, O-Move, H-Move; strip Stream (0x20) and
+   River (0x40) from D's mask; for each remaining resolved id call
+   `FUN_00414b30` with R1 = that TERRFX row, R2 = the accumulator: if
+   `R1.ID == roadId && R1.Contig != 0`: `Move = R2.Move + Contig`,
+   `Flee += Contig` (Contig = row dword 3 = the TERRFX **"Contig?"**
+   column — the layout is ID/Class/Formation/Contig?/Move… 25 dwords, Move
+   at +0x10 as terrfx.h already had, so dword 3 is Contig? by
+   construction, not inference); Contig == 888 (Abatis) → flat +2 either
+   way; O-Move/H-Move `+=` unconditionally. After the loop: `if Move < 1:
+   Move = saved seed Move` (same for Flee). Net effect: **a step that
+   follows a road costs that road row's Contig? value INSTEAD of the
+   summed terrain Move** (Cavalry mounted: 2 on Road/Major Road/Sunken
+   Road, 3 on Rail, vs 3 on Grass); everything else costs the seed.
+   ("Overwrite vs accumulate" was a false dichotomy: the accumulator is
+   zeroed first, so `R2.Move + X` IS `X`.)
+5. **ZOC** (fleeFlag == 0 only): if both S and D are enemy-ZOC hexes
+   (`state_IsZocHex` twice) and (`unit.MP < UNITTYPE fullMP` or
+   `FUN_00434080(...) > 1`) → Move = 0 (blocked). Unported (movement.h's
+   "no ZOC exists" disclosure stands).
+6. **Enemy-occupied D** → Move = 0. `Move < 0 → 0`.
+7. **Climb penalty**: `if Move != 0 && D.elev > S.elev: Move += D.elev −
+   S.elev` (`+0x38` = `.MHX` field 6 `elevGrid`, mhx.md). Descending is
+   free. Unported.
+
+Per-step MP spend (`state_ExecuteMoveOrder` 0045c1e0) is exactly this
+record's Move (Flee when fleeing), with the quirk `MP == 1 → 0` after each
+step. The flood fill (`state_FloodFillMoveRange` 0045e520) sums the same
+per-step values against the MP budget.
+
+**Corpus check of what the port must now reproduce.** Radford (class 5,
+formation 0, 18 MP) at 6938 on BULL1: the straight column-69 path
+6938→6931 has NO road on the six intermediate hexes (`.MHX` field 11 = 0,
+masks = 1) and costs 6×3 + (3+0+3) = 24 > 18 — unaffordable in the
+original too. The Major Road runs 6938 →NW 6837 → N 6836…6832 → 6831 →NE
+6931 (codes 2001001 / 2101010 / 2100100×5 / 2010100 / 2100010, all
+mutually consistent), 8 road-following steps at Contig 2 = **16 ≤ 18**,
+no climbs (elev 6,6,6,6,6,5,5,5,5). So the original reaches 6931 on turn
+1 via the road at 16, which is the tooth Task 7 should pin (a
+`computeMovePath` over the real map yields the 8-hex road route at 16, and
+the six-hex column route is not reachable at 18). Independent qualitative
+corroboration: `re/oracle/31-move-range-shading.png`'s reachable region
+visibly extends as a corridor along the road.
+
+**Closed by this pin (the four "STILL OPEN" items above):** X = Contig?
+(by layout); the gate's other operand = `FUN_00415200`'s return (the
+`in_stack_000000d0` slot is the caller's `-0xb0` local, the dword
+immediately after R1, set from that call's result inside the loop — not
+`FUN_00415680`'s return as the session recipe assumed; `FUN_00415680`
+returns only 0/1 and is the legality gate); the buffer identities (R2 =
+accumulator at entry+0x8, R1 = row at entry+0x6c, cross-checked against
+the caller's own `auStack_178`/`aiStack_114` layout); and the "single-id
+path must diverge" inference (it doesn't — the anchor was wrong).
+**The Stage 9 Decision-4 supervised live-breakpoint session is therefore
+unnecessary and is retired unused; no live values were taken.**
+
+**Follow-ups (not #12):** (a) `Dig In?`/`Morale` never folded in the seed
+(port sums DigIn); (b) `FUN_00415680`'s coast-pattern legality and the
+[1,19] range gate; (c) the ZOC full-MP rule; (d) the move-and-attack
+approach-step charging asymmetry noted under Headline 1.

@@ -152,10 +152,18 @@ Listing<ScenarioListEntry> listScenarios(const GameDataPaths& paths) {
     return out;
 }
 
+std::filesystem::path findScenarioManifestByStem(const GameDataPaths& paths, const std::string& stem) {
+    std::vector<std::string> problems;  // discarded -- see this function's own header citation
+    for (const auto& p : filesWithExtension(paths.scenarioDir(), ".nsc", "SCENARIO", problems))
+        if (equalsIgnoreCase(p.stem().string(), stem)) return p;
+    return {};
+}
+
 ScenarioSet loadScenarioSet(const GameDataPaths& paths,
                             const std::filesystem::path& manifestPath) {
     const std::filesystem::path dir = manifestPath.parent_path();
     ScenarioSet set;
+    set.manifestPath = manifestPath;  // Stage 9 T4: game_set.h's own citation
     set.manifest = loadScenarioManifest(manifestPath);
     const std::filesystem::path scenarioPath = resolveSiblingCaseInsensitive(dir, set.manifest.scenario);
     const std::filesystem::path mapdescPath = resolveSiblingCaseInsensitive(dir, set.manifest.mapdesc);

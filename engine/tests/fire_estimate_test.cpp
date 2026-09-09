@@ -9,6 +9,7 @@
 #include <cmath>
 #include <filesystem>
 
+#include "corpus_util.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/roster.h"
@@ -21,6 +22,7 @@ namespace fs = std::filesystem;
 using namespace cwg2;
 using cwg2::rules_test::makeSet;
 using cwg2::rules_test::makeUnit;
+using cwg2::test::corpusDataRoot;
 
 namespace {
 
@@ -301,8 +303,7 @@ TEST_CASE("fireEstimateForOwnUnit: attacking (a men drop from casualties) lowers
 TEST_CASE("corpus: BULL1 turn-1 fire estimates against the live-oracle 'ammo' table "
          "(battlefield.md's 'The ammo HUD number' section)",
          "[corpus]") {
-    const fs::path root = std::getenv("CWG2_DATA") ? fs::path(std::getenv("CWG2_DATA"))
-                                                    : fs::path(CWG2_REPO_ROOT) / "iso" / "CWG2DATA";
+    const fs::path root = corpusDataRoot() / "CWG2DATA";
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root};
     const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");

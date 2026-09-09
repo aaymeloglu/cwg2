@@ -3249,7 +3249,7 @@ on which panel view is active:**
    the tier-cutoff claim this review round also corrected):**
    `ui_MoraleBarColorSelect` ALWAYS calls `FUN_00464d50`, which needs only
    the leader-influence block's `+0x70` slot — **already ported** (see
-   combat.h's own `leaderHealthStandIn` citation). It then branches on
+   combat.h's own `leaderInfluenceValue` citation). It then branches on
    `UNITTYPE.TXT` col12 (`+0x58`): the `== 0` branch reuses that same
    already-ported path, so it IS reproducible today; only the ELSE branch
    (`FUN_00464ca0` → `FUN_004650b0`) needs the block's `+0x6c` slot, which

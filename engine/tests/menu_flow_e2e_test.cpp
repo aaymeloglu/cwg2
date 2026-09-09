@@ -33,12 +33,12 @@
 //      Section C proves the guard.
 #include <catch2/catch_test_macros.hpp>
 
-#include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <string>
 
 #include "battle/hex_geometry.h"
+#include "corpus_util.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/roster.h"
@@ -53,13 +53,11 @@
 
 namespace fs = std::filesystem;
 using namespace cwg2;
+using cwg2::test::corpusDataRoot;
 
 namespace {
 
-fs::path corpusRoot() {
-    if (const char* env = std::getenv("CWG2_DATA")) return fs::path(env);
-    return fs::path(CWG2_REPO_ROOT) / "iso" / "CWG2DATA";
-}
+fs::path corpusRoot() { return corpusDataRoot() / "CWG2DATA"; }
 
 bool haveCorpus() {
     return fs::exists(corpusRoot() / "PICS" / "BACKDRP5.LBM") && fs::exists(corpusRoot() / "SCENARIO");

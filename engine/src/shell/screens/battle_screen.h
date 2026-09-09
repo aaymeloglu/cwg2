@@ -33,8 +33,10 @@
 #include "shell/notice.h"
 #include "shell/prefs.h"  // MusicMode -- battleMusicList's own arm selector
 #include "shell/resupply_modal.h"
+#include "shell/save_file.h"  // SaveGame, AiPlan -- buildSaveGame()/BattleScreenRestore (Stage 9 Task 3)
 #include "shell/screen.h"
 #include "shell/screens/battle_hud.h"
+#include "shell/screens/battle_screen_restore.h"  // BattleScreenRestore (Stage 9 T5: own header now)
 #include "shell/screens/report_screen.h"
 #include "shell/screens/battle_screen_input.h"
 #include "ui/menu_bar.h"
@@ -89,8 +91,24 @@ public:
     // confirmation. A genuinely random default like rngSeed's own; callers
     // wanting a reproducible AI battle (tests, --screenshot) pass both
     // explicitly.
+    //
+    // Stage 9 Task 3: `restore` (nullptr = the ordinary fresh-battle path,
+    // the only case before this stage) threads the load path's own
+    // BattleScreenRestore bundle in at construction -- rng_/aiChanceRng_
+    // still get constructed from `rngSeed`/`aiRngSeed` above (StdRng has no
+    // default constructor), then this constructor's body attempts to
+    // deserialize BOTH streams from the bundle's text. ALL-OR-NOTHING: if
+    // EITHER stream's text fails to parse, NEITHER is applied -- both stay
+    // on their fresh-seeded values rather than leaving the combat and AI
+    // streams desynced from each other by a partial restore (a bundle only
+    // ever reaches here already validated by loadSaveFile/parseSaveText,
+    // Task 5's own load path, so a failure here means a hand-crafted or
+    // since-corrupted bundle). `restore->aiPlans` is stashed and applied to
+    // aiDriver_ once enter() builds it (aiDriver_ doesn't exist yet at
+    // construction time -- see enter()'s own citation).
     explicit BattleScreen(BattleModel model, uint32_t rngSeed = std::random_device{}(),
-                          uint32_t aiRngSeed = std::random_device{}());
+                          uint32_t aiRngSeed = std::random_device{}(),
+                          const BattleScreenRestore* restore = nullptr);
     // Out-of-line (battle_screen.cpp, where ai_turn_driver.h's full
     // definition is visible) -- required because aiDriver_ is a
     // std::unique_ptr<AiTurnDriver> over the forward-declared type above; an
@@ -272,6 +290,20 @@ public:
     std::optional<std::string> devVoiceForUnit(int stateUnitIdx, SoundFxAction action) const {
         return input_.voiceForUnit(stateUnitIdx, action);
     }
+    // Stage 9 Task 11 test seam, same "testable decision, not side-effect"
+    // class as devVoiceForUnit just above: the difficulty/day-phase values
+    // difficultyForRules()/dayPhaseBonusForRules() (private, below) actually
+    // resolve for devIssueRest/devApplyBulkResupply/finishEndTurn/the
+    // rest-modal confirm handler, without needing a real RNG roll (rng_ is a
+    // concrete StdRng, not FixedRng-injectable) to observe them indirectly.
+    int devDifficultyForRules(const AppContext& ctx) const { return difficultyForRules(ctx); }
+    int devDayPhaseBonusForRules(const AppContext& ctx) const { return dayPhaseBonusForRules(ctx); }
+    // Same seam class, for BattleScreenInput's OWN independent
+    // difficultyForRules()/dayPhaseBonusForRules() (issueDigIn/
+    // finalizeAttack, battle_screen_input.h's own citation) -- a late-bound
+    // seam, not ctx-parameterized like the pair above, so it needs no ctx arg.
+    int devDifficultyForRulesForTest() const { return input_.difficultyForRulesForTest(); }
+    int devDayPhaseBonusForRulesForTest() const { return input_.dayPhaseBonusForRulesForTest(); }
     void devOpenRestModal() { openRestModal(); }
     // Selects `hexId`'s first occupant directly (bypassing pixelToHex) --
     // main.cpp's --select dev flag has hex coordinates, not screen pixels,
@@ -378,8 +410,11 @@ public:
     OrderResult devIssueRest(AppContext& ctx, SupplyTier tier) {
         if (!model_.selectedUnit) return OrderResult{false, ""};
         const int unitIdx = *model_.selectedUnit;
-        const bool night = TurnController::isNight(ctx.paths, model_.set.info, model_.state);
-        const RestDigInStatParams stat{/*difficulty=*/0, /*timeOfDayBonus=*/night ? 4 : 0};
+        // Stage 9 Task 11: real Prefs::difficulty + the full turn-schedule
+        // day-phase boost (difficultyForRules/dayPhaseBonusForRules, below),
+        // superseding the prior difficulty-0/binary-night reading
+        // (RestDigInStatParams's own citation).
+        const RestDigInStatParams stat{difficultyForRules(ctx), dayPhaseBonusForRules(ctx)};
         const OrderResult r = applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
                                         transFx_, weapons_, tier, rng_, stat, &undo_);
         if (r.ok) {
@@ -396,7 +431,7 @@ public:
     // resolves silently" -- this is the "resolves" half (the effect still
     // happens), devFinishEndTurn below is the "silently" half (no modal
     // wrapper, no bulk-resupply PREVIEW dialog).
-    BulkResupplyResult devApplyBulkResupply(SupplyTier tier) {
+    BulkResupplyResult devApplyBulkResupply(AppContext& ctx, SupplyTier tier) {
         const BulkResupplyResult result =
             endTurnBulkResupply(model_.state, model_.state.currentSide, model_.set.map, weapons_, tier);
         // Stage 8 W3 -- the idle-unit auto-rest sweep (orders.md §5d,
@@ -407,12 +442,15 @@ public:
         // "DAT_005154d4... the player's OWN choice in the... end-turn
         // resupply modal" is this exact tier for a human side; AI sides
         // reuse whatever `devApplyBulkResupply` was called with
-        // (AiTurnDriver's own SupplyTier::kFull default). difficulty/
-        // day-phase bonus stay at the same 0/0 default the dig-in call site
-        // already accepts (battle_screen_input.cpp's own "no GameDataPaths
-        // handle" TODO) -- a pre-existing gap, not new to this sweep.
+        // (AiTurnDriver's own SupplyTier::kFull default). Stage 9 Task 11:
+        // difficulty/day-phase bonus now thread the real Prefs::difficulty +
+        // turn-schedule boost (difficultyForRules/dayPhaseBonusForRules,
+        // below -- same read devIssueRest above shares) instead of the
+        // literal-0 default this sweep used to share with the dig-in call
+        // site's own pre-existing gap.
         sweepIdleUnitsForAutoRest(model_.state, model_.state.currentSide, unitTypes_, weapons_, model_.set.map,
-                                  tileInfo_, terrFx_, transFx_, tier, rng_, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+                                  tileInfo_, terrFx_, transFx_, tier, rng_, difficultyForRules(ctx),
+                                  dayPhaseBonusForRules(ctx));
         return result;
     }
     // Clears the undo stack without touching anything else -- AiTurnDriver's
@@ -451,6 +489,50 @@ public:
     // AI-vs-human battle-outcome tests that drive a separately-constructed
     // AiTurnDriver directly (ai_turn_test.cpp's own established pattern).
     bool hasAiDriverForTest() const { return aiDriver_ != nullptr; }
+
+    // ---- Stage 9 save/load Task 3: the save-side bundle ---------------
+    // Snapshots everything a save needs THAT THIS SCREEN OWNS: a copy of
+    // the live state, the human's side/night/selection/AI-seat choices,
+    // both RNG streams' serialized text (rng.h's own StdRng::
+    // serializeState citation), and (T3 quality round, coordinator-ruled)
+    // `hexOrders` via `model_.state.multiOccupantHexOrders()` -- WITHOUT
+    // this, every real save renormalizes movement-formed stacks on load
+    // (`rules/battle_state.h`'s own `rebuildUnitIndex` correction), the
+    // exact bug the `[stacks]`/`applyHexOrder` seam exists to close, moved
+    // one layer up by simply forgetting to call the capture here. `aiPlans`
+    // comes from aiDriver_'s own previousPlans() when this battle has one,
+    // empty optionals otherwise (matching SaveGame::aiPlans' own "hasn't
+    // planned yet / isn't AI-controlled" nullopt contract, shell/
+    // save_file.h). REMINDER for the next `SaveGame` field addition: it
+    // needs a line HERE too, not just in the struct/writer/parser/fixture
+    // (ledger S9-2's own five-touch-point warning -- this file is a sixth
+    // spot that warning didn't originally name).
+    //
+    // ASYMMETRY, deliberate: `scenarioStem`/`displayName` are left at
+    // SaveGame's own empty-string defaults. Stage 9 T4 added
+    // `ScenarioSet::manifestPath` (game_set.h), so this screen COULD read
+    // `model_.set.manifestPath.stem()` directly -- but doesn't, since
+    // `displayName` has no candidate here regardless (only the player/UI
+    // knows what name to save under), and filling one of the pair but not
+    // the other would be worse than filling neither (a half-identified
+    // `SaveGame` is exactly as unloadable as a fully-unidentified one, but
+    // looks less obviously incomplete). Filled AFTER calling this, but not
+    // always by the SAME call site: the named quick-save path
+    // (dispatchMenuCommand's kSaveGame case) fills both together, right
+    // there, since it already has the chosen name in `currentSaveName_`.
+    // Save As (`openSaveAs`) only fills `scenarioStem` -- `displayName` has
+    // no value to fill in yet at that point (the player hasn't typed/picked
+    // a name), so `LoadSaveShellScreen::doSave` fills it later, once they
+    // have. Either way, buildSaveGame()'s result ALONE is not yet a
+    // loadable save; a caller that skips both fill-ins and writes this
+    // straight to disk gets a save with no scenario reference.
+    SaveGame buildSaveGame() const;
+    // Stage 9 Task 4 test seam: the battle's own quick-save target name --
+    // "" until the first successful Save/Save As write (or, Task 5, a
+    // successful Load). menu_cmd::kSaveGame writes straight to this name
+    // when non-empty; empty routes to Save As instead (spec M1's own
+    // "quick-save to current name or falls into Save As when unnamed").
+    const std::string& currentSaveNameForTest() const { return currentSaveName_; }
 
 private:
     // Index into model_.set.roster.units (a ROSTER index, NOT a
@@ -510,6 +592,45 @@ private:
     // dispatch switch stays out of handleEvent's already-long body.
     void toggleMenuBar();
     void dispatchMenuCommand(AppContext& ctx, int command);
+    // Stage 9 Task 4: true while ANY modal/overlay owns input -- the belt-
+    // and-suspenders gate save/save-as/load's own dispatch cases check
+    // before acting. Most of these (turnModal_/confirmModal_/
+    // stackChoiceModal_/overlay_) already structurally block a menu-bar
+    // click from ever reaching dispatchMenuCommand (handleEvent's own
+    // early-return-and-swallow blocks, all checked BEFORE the menuBar_
+    // branch) -- but resupplyModal_ is checked AFTER menuBar_, so a
+    // resupply ladder being open does NOT stop a save/load click from
+    // reaching here; this is the one case where the check is load-bearing,
+    // not merely defensive.
+    bool anyModalOpen() const {
+        return turnModal_ != nullptr || confirmModal_ != nullptr || stackChoiceModal_ != nullptr ||
+               resupplyModal_ != nullptr || overlay_ != nullptr;
+    }
+    // Stage 9 Task 4: model_.set.manifestPath's stem, or nullopt + a shown
+    // notice if empty -- a hand-built test/dev fixture ScenarioSet (never
+    // routed through loadScenarioSet, game_set.h's own citation) has no
+    // scenario identity to save against; refusing here (coordinator ruling)
+    // keeps an unloadable, unidentified save from ever reaching disk.
+    std::optional<std::string> requireScenarioStem(AppContext& ctx) const;
+    // Stage 9 Task 4: Save As AND the unnamed-quick-save fallback both land
+    // here -- builds the live SaveGame snapshot (buildSaveGame() +
+    // scenarioStem), then opens LoadSaveShellScreen in Save mode as this
+    // screen's own overlay_ (NOT a phase transition -- ctx.screens->
+    // requestPhase(GamePhase::LoadSaveShell) would destroy model_/rng_/
+    // undo_ before the shell screen could ever read them; overlay_ is the
+    // established "keep the battle alive underneath" seam, battle_screen.h's
+    // own Task 13 citation on Command Tent/Report). No-op (refuses via
+    // requireScenarioStem's own notice) if the scenario has no identity.
+    void openSaveAs(AppContext& ctx);
+    // Stage 9 Task 4: opens LoadSaveShellScreen in Load mode as this
+    // screen's own overlay_ -- same "can't be a phase transition" reasoning
+    // as openSaveAs, EXCEPT here backing out is always safe (Load mode's
+    // own dismiss just closes the overlay; nothing about entering it
+    // destroys the battle -- only an actual successful Load, wired in Task
+    // 5, ever replaces this screen for real, via a genuine ctx.pendingBattle
+    // + requestPhase(Battle) that legitimately tears everything down).
+    // Called from the abort-confirm's Yes branch for menu_cmd::kLoadGame.
+    void openLoadShell(AppContext& ctx);
     // The second half of endTurn() -- TurnController::endHalf() + the modal
     // sequence -- split out so it can run either immediately (no resupply
     // pool to spend, kept simple) or, per Task 8.5's own brief ("end-turn
@@ -588,6 +709,24 @@ private:
     // arrival one rather than the cached handover text.
     void openNextModal();
 
+    // Stage 9 Task 11: `Prefs::difficulty`'s int value / the real turn-
+    // schedule day-phase boost (`TurnController::dayPhaseBonus`, reusing the
+    // SAME schedule-index resolution `TurnController::isNight` already
+    // used), shared by this class's own four call sites (devIssueRest,
+    // devApplyBulkResupply, finishEndTurn, the rest-modal confirm handler in
+    // handleEvent) so the read lives in exactly one place per value rather
+    // than four independent copies -- `ctx` is already in scope at every one
+    // of those call sites, so (unlike `BattleScreenInput`, which needs a
+    // late-bound seam) this stays a plain private helper taking `ctx`
+    // directly. Exposed read-only via devDifficultyForRules/
+    // devDayPhaseBonusForRules above for the wiring test.
+    int difficultyForRules(const AppContext& ctx) const {
+        return ctx.prefs ? static_cast<int>(ctx.prefs->difficulty) : 0;
+    }
+    int dayPhaseBonusForRules(const AppContext& ctx) const {
+        return TurnController::dayPhaseBonus(ctx.paths, model_.set.info, model_.state);
+    }
+
     // Stage 6 Task 8.5: the actual modal-BUILDING half of the rest order --
     // input_.prepareRestModal() (Task 10 Step 0's extraction) validates the
     // selection and computes the pool/ladder; this wrapper turns that into
@@ -641,6 +780,13 @@ private:
     void playCombatClips(AppContext& ctx, const AttackResult& result);
 
     BattleModel model_;
+    // Stage 9 Task 4: see currentSaveNameForTest()'s own citation above --
+    // set on a successful Save/Save As write (openSaveAs's onDismiss
+    // callback reads LoadSaveShellScreen::lastSavedName()); Task 5's own
+    // load path will set it too, once a battle can actually START from a
+    // loaded save (a freshly-constructed BattleScreen has no other way to
+    // learn "this battle already has a name").
+    std::string currentSaveName_;
 
     // Built in enter(); all borrowed by renderer_, which must not outlive
     // them (map_renderer.h's lifetime contract) — hence plain members here,
@@ -737,6 +883,16 @@ private:
     // tracks both sides internally) -- ONE instance serves the whole
     // battle, whichever side(s) end up AI-controlled.
     std::unique_ptr<AiTurnDriver> aiDriver_;
+    // Stage 9 Task 3: the load path's own AiPlan bundle (BattleScreenRestore
+    // ::aiPlans), stashed at construction until enter() builds aiDriver_ --
+    // aiDriver_ doesn't exist yet at construction time (it needs ctx.paths
+    // for aiprefs.txt, only available once enter() runs). Applied via
+    // AiTurnDriver::restorePreviousPlans() right after aiDriver_'s own
+    // construction (see enter()'s citation there), then cleared. nullopt =
+    // no restore was requested, or the restore bundle carried no plans --
+    // both are the same "nothing to apply" shape a fresh vs-AI battle
+    // already has.
+    std::optional<std::array<std::optional<AiPlan>, 2>> pendingRestorePlans_;
 
     // Stage 8 W1-C: late-bound in enter() from ctx.combatLog (screen.h), the
     // SAME "ctx isn't available at construction time" reason input_'s own

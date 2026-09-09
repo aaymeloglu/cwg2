@@ -377,9 +377,29 @@ public:
     }
     // The per-side plan history (ai_planner.h's own `previous` cross-turn
     // persistence seam) -- readable so a test can confirm a side's SECOND
-    // half actually threads its first half's own plan in.
+    // half actually threads its first half's own plan in. Delegates to
+    // previousPlans() below (Stage 9's own whole-array export) rather than
+    // indexing previousPlan_ a second, separate way.
     const std::optional<AiPlan>& previousPlanForTest(int side) const {
-        return previousPlan_[size_t(side)];
+        return previousPlans()[size_t(side)];
+    }
+
+    // ---- Stage 9 save/load seams (Task 3) ----------------------------
+    // The whole per-side plan history, exported as a unit -- BattleScreen::
+    // buildSaveGame()'s own read path (spec Decision 6: the AI's sticky
+    // groups and persisted global strategy survive a reload instead of
+    // silently rebuilding from scratch on the next half).
+    const std::array<std::optional<AiPlan>, 2>& previousPlans() const { return previousPlan_; }
+    // Restores previousPlan_ wholesale -- the load path's own seam
+    // (BattleScreen's restore constructor threading). Deliberately does NOT
+    // touch currentPlan_/orderIndex_/ordersProcessed_/capped_/halfEnded_: a
+    // loaded battle always starts this driver fresh, mid-tick-cycle
+    // (`halfEnded_` keeps its own "true until the first tick() plans a
+    // half" default) -- only the CROSS-turn history needs to survive a
+    // reload, not an in-progress half (a save is never captured mid-AI-half
+    // in the first place; buildSaveGame() runs on the human's own turn).
+    void restorePreviousPlans(std::array<std::optional<AiPlan>, 2> plans) {
+        previousPlan_ = std::move(plans);
     }
 
 private:

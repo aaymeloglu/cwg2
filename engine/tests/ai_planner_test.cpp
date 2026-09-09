@@ -7,10 +7,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
-#include <cstdlib>
 #include <filesystem>
 #include <vector>
 
+#include "corpus_util.h"
 #include "gamedata/aiprefs.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
@@ -25,6 +25,7 @@
 namespace fs = std::filesystem;
 using namespace cwg2;
 using cwg2::rules_test::makeUnit;
+using cwg2::test::corpusDataRoot;
 
 namespace {
 
@@ -1469,19 +1470,16 @@ TEST_CASE("emitArmForUnit: decision-value 6 does not re-target an enemy "
 // scenario's opening state without throwing, and never exceed MAX_AI_ORDERS.
 // ---------------------------------------------------------------------
 
-namespace {
-fs::path corpusDataRoot() {
-    if (const char* env = std::getenv("CWG2_DATA")) return fs::path(env);
-    return fs::path(CWG2_REPO_ROOT) / "iso";
-}
-}  // namespace
-
 TEST_CASE("corpus: planAiTurn runs on every shipped scenario's opening state "
           "without throwing; order counts stay under MAX_AI_ORDERS 0x1450 "
           "[RE ai.md]",
          "[corpus]") {
     const fs::path root = corpusDataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    // The exists() guard checks the CWG2DATA level, not just iso/ -- the
+    // GameDataPaths construction below always reads at that level, so a
+    // partial iso/ (present but no CWG2DATA/ subfolder) SKIPs cleanly here
+    // instead of sailing past the guard and failing messily.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     GameDataPaths paths{root / "CWG2DATA"};
     const auto list = listScenarios(paths);
     REQUIRE(list.entries.size() == 213);

@@ -109,4 +109,12 @@ bool Prefs::save(const fs::path& path) const {
     return out.good();
 }
 
+fs::path userSaveDir() {
+    if (const char* home = std::getenv("HOME")) {
+        return fs::path(home) / "Library" / "Application Support" / "CWG2" /
+               "SAVEGAME";
+    }
+    return fs::path("SAVEGAME");  // $HOME unset (e.g. a stripped test env)
+}
+
 }  // namespace cwg2

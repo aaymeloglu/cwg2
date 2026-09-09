@@ -20,6 +20,7 @@
 
 #include "gamedata/game_set.h"  // ScenarioMap
 #include "gamedata/map.h"        // MapHex
+#include "gamedata/roster.h"     // LeaderRecord
 #include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
@@ -131,6 +132,21 @@ inline TransFxTable makeUniformTransFx() {
     return parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
 }
 
+// A leader whose own `u7` (the `+0x6c` severity-bias slot the FUN_00466640
+// rest/dig-in cap reads, Stage 9 Task 10) sits at its max value. Wired into a
+// fixture so that cap -- `clamp(round(leaderU7 * strengthFactor * 1.4), 1,
+// 99)`, `strengthFactor` >= ~1 for any unit at or below its starting strength
+// -- resolves to 99 and never binds against a baseline stat7/8 a test wants
+// to observe in isolation (the cap's own dedicated tests build a LOW-u7
+// leader on purpose instead). id 9000 stays clear of every unit id (1000s/
+// 2000s) this header's own callers use.
+inline LeaderRecord makeCapNeverBindsLeader() {
+    LeaderRecord l;
+    l.id = 9000;
+    l.u7 = 99;
+    return l;
+}
+
 // Independently re-derives `refreshUnitMorale`'s own expected result
 // (combat.md's own term table) WITHOUT calling `refreshUnitMorale` back --
 // keeps these tests genuine formula checks, not tautologies. Extracted
@@ -139,16 +155,20 @@ inline TransFxTable makeUniformTransFx() {
 // applyRest test, and three combat_morale_test.cpp tests, two of them new
 // this wave each adding one extra term) from the shape those sites already
 // shared. `leaderBlend` defaults to `1.0` (combat.h's own "no leader
-// resolves -> clamps to 1" citation, `leaderHealthStandIn`'s own no-leader
+// resolves -> clamps to 1" citation, `leaderInfluenceValue`'s own no-leader
 // return of `0.0` clamped up by the caller); `weaponTerm` defaults to `0`
 // (WEAPON.TXT's own "Morale effect" column, RAW/UNSCALED, Stage 8 W2-E --
 // `0` when a test's own weapon table carries no such column, matching
-// `weaponIntCol`'s own fallback). `historyStat`/`historyTerm` stay the
-// permanent `0.0` approximation (combat.h's own citation -- CR 0x18/0x19
-// unported) and aren't parameterized here; no test needs a nonzero one yet.
+// `weaponIntCol`'s own fallback). `historyStat` (Stage 9 Task 9, CR 0x18
+// now live) defaults to `0.0` -- every pre-existing caller leaves a fresh
+// unit's `BattleUnit::historyStat` at ITS OWN default (0), so the default
+// here reproduces prior behavior exactly; a caller with a nonzero
+// `unit.historyStat` passes it explicitly, matching this helper's own
+// `unit.stat7`-style "read the real field" pattern for every other term.
 inline int expectedRefreshedMorale(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
                                    const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                   const TransFxTable& transFx, double leaderBlend = 1.0, int weaponTerm = 0) {
+                                   const TransFxTable& transFx, double leaderBlend = 1.0, int weaponTerm = 0,
+                                   double historyStat = 0.0) {
     const int weightedAvg = roundHalfAway(0.20 * unit.stat11 + 0.15 * unit.stat10 + 0.25 * unit.stat8 +
                                           0.15 * leaderBlend + 0.25 * unit.stat7);
     const double ratio = unit.origMen > 0 ? double(unit.men) / double(unit.origMen) : 1.0;
@@ -156,7 +176,8 @@ inline int expectedRefreshedMorale(const BattleUnit& unit, const SpreadTable& un
     const TerrainEffectSum terrainSum =
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::morale);
     const int terrainMorale = terrainSum.resolved ? terrainSum.total : 0;
-    return std::clamp(weightedAvg - attritionTerm + terrainMorale + weaponTerm, 1, 99);
+    const int historyTerm = roundHalfAway(historyStat * 0.2);
+    return std::clamp(weightedAvg - attritionTerm + terrainMorale + historyTerm + weaponTerm, 1, 99);
 }
 
 }  // namespace cwg2::rules_test

@@ -386,6 +386,34 @@ TEST_CASE("TurnController::isNight reuses turn_schedule's turn->index rotation")
     CHECK_FALSE(TurnController::isNight(paths, info, st));  // index (1+2)%3=0: day, wraps
 }
 
+// --- dayPhaseBonus (Stage 9 Task 11) ------------------------------------
+
+TEST_CASE("TurnController::dayPhaseBonus reuses the SAME turn->index rotation isNight does, "
+          "but reads the full 0/4/2 day/night/dawn-dusk boost instead of the binary flag") {
+    TempDir dir{"turn_dayphasebonus"};
+    fs::create_directories(dir / "SPREAD");
+    // 4 rows: index 0 day (col1=0), index 1 night (col1=1), index 2 dawn
+    // (col1=2), index 3 dusk (col1=3) -- one row per turnScheduleDamageBoost
+    // arm (gamedata/turn_schedule.h/.cpp) so every branch is distinguished.
+    writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", "7:00\t0\r\n10:00\t1\r\n13:00\t2\r\n16:00\t3\r\n");
+    GameDataPaths paths{dir.path()};
+
+    ScenarioInfo info;
+    info.firstTurn.hour = 0;  // starts on the day row
+
+    BattleState st;
+    st.turn = 1;
+    CHECK(TurnController::dayPhaseBonus(paths, info, st) == 0);  // index 0: day
+    st.turn = 2;
+    CHECK(TurnController::dayPhaseBonus(paths, info, st) == 4);  // index 1: night
+    st.turn = 3;
+    CHECK(TurnController::dayPhaseBonus(paths, info, st) == 2);  // index 2: dawn
+    st.turn = 4;
+    CHECK(TurnController::dayPhaseBonus(paths, info, st) == 2);  // index 3: dusk
+    st.turn = 5;
+    CHECK(TurnController::dayPhaseBonus(paths, info, st) == 0);  // index (0+4)%4=0: day, wraps
+}
+
 // ---- Stage 6 Task 12: end conditions (state_CheckBattleEnd port) ----
 
 namespace {

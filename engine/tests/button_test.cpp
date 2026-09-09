@@ -1,9 +1,9 @@
 #include <catch2/catch_test_macros.hpp>
 
-#include <cstdlib>
 #include <filesystem>
 
 #include "assets/lbm.h"
+#include "corpus_util.h"
 #include "render/palette.h"
 #include "ui/button.h"
 #include "ui/font_atlas.h"
@@ -11,6 +11,7 @@
 
 namespace fs = std::filesystem;
 using namespace cwg2;
+using cwg2::test::corpusDataRoot;
 
 namespace {
 std::array<Color, 256> vgaPalette() {
@@ -24,9 +25,7 @@ std::array<Color, 256> vgaPalette() {
 
 // The menu font, or SKIP — mirrors font_atlas_test's corpus convention.
 FontAtlas menuFontOrSkip() {
-    fs::path root = std::getenv("CWG2_DATA") ? fs::path(std::getenv("CWG2_DATA"))
-                                             : fs::path(CWG2_REPO_ROOT) / "iso";
-    fs::path lbm = root / "CWG2DATA" / "PICS" / "FONTS.LBM";
+    fs::path lbm = corpusDataRoot() / "CWG2DATA" / "PICS" / "FONTS.LBM";
     if (!fs::exists(lbm)) SKIP("font sheet not present at " + lbm.string());
     return FontAtlas::carve(loadLbm(lbm), kMenuFontSpec);
 }

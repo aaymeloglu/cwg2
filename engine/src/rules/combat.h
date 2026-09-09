@@ -142,7 +142,7 @@ enum class StatDamageMode {
 // `LeaderRecord::u7`/`LeaderState::u7` (roster.h's own citation: this
 // function is u7's SECOND live reader, superseding the "sole reader...
 // stays unported" note there), read via `combat_DrlBuildLeaderInfluenceBlock`
-// the SAME way `leaderHealthStandIn` reads u6/u8 for its own slots. `stat10`/
+// the SAME way `leaderInfluenceValue` reads u6/u8 for its own slots. `stat10`/
 // `stat11` are the unit's own roster +0x84/+0x88 fields.
 int statDamageSuccessProbability(int difficulty, StatDamageMode mode, bool rearAttackEligible, int stat10,
                                  int stat11, int leaderU7);
@@ -716,14 +716,15 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
 // existing WEAPON.TXT-by-header-name reader, already used by every other
 // weapon-table read in this file) rather than a hardcoded offset.
 //
-// ONE term is STILL an honestly-labeled APPROXIMATION (combat.md's own
-// PORT-RULE permits this, rather than inventing an unverified mapping):
-// `historyStat`, for a different reason than the weapon term above: this
-// port has never implemented the CR 0x18/0x19 (`CR_*_UPDATE_HISTORY_STAT`)
-// accumulator anywhere (no `BattleUnit`/roster field carries roster
-// `unk_0xd4+4`) -- treated as 0 (a fresh unit's own real reading, "no combat
-// history yet"), not invented. TODO: wire a real `historyStat` field once
-// CR 0x18/0x19 lands.
+// `historyTerm` (Stage 9 Task 9, replaces the prior hardcoded-0/TODO):
+// `BattleUnit::historyStat` (roster `unk_0xd4+4`) is now written by
+// `resolveAttack`'s own CR 0x18 site (that function's own citation has the
+// full RE trail: the ONLY live dispatch, discriminant, clamp, and CR 0x19's
+// confirmed-dead status). STILL a PARTIAL, honestly-labeled port, same
+// posture the weapon term above used before it was named: the roster slot
+// also has other live writers (attack-command subtype 3, the manual Rally
+// command pair) this port doesn't reach yet -- resolveAttack's own
+// DISCLOSED GAP note has the trail. Not invented, not silently dropped.
 //
 // `origMen<=0` is a defensive fixture guard only (never happens for a real
 // unit -- `origMen` is always > 0 in real data): the attrition ratio
@@ -757,13 +758,32 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
 // slot mapping and the semantic naming are different questions, and only
 // the first was needed to port this.
 //
-// PORTED (real data, not an approximation): this port's `leaderHealthStandIn`
-// now reads the unit's OWN leader's real `u6`/`u8` (`LeaderState`, copied
-// from `LeaderRecord` at `buildBattleState` time) for the `+0x68`/`+0x70`
-// slots respectively -- `LeaderInfluenceSlot` selects which. `+0x6c`/`u7`
-// has no port-side consumer (its sole reader, the rest/dig-in cap
-// `FUN_00466640`, stays unported -- `orders.cpp`'s own TODO), so it isn't
-// exposed here.
+// PORTED (real data, not an approximation): this port's `leaderInfluenceValue`
+// reads the unit's OWN leader's real `u6`/`u7`/`u8` (`LeaderState`, copied
+// from `LeaderRecord` at `buildBattleState` time) for the `+0x68`/`+0x6c`/
+// `+0x70` slots respectively -- `LeaderInfluenceSlot` selects which. `+0x6c`/
+// `u7` has TWO live port-side consumers as of Stage 9 Task 10:
+// `statDamageSuccessProbability`'s difficulty-2 arm (Stage 8 W3) and the
+// rest/dig-in leader/strength cap (`orders::applyRestDigInCap`,
+// `combat_DrlRestDigInLeaderStrengthCap`/`FUN_00466640` -- orders.cpp's own
+// citation has the full disasm trail), its ORIGINAL, first-in-the-binary
+// reader.
+//
+// NO-LEADER FALLBACK, framing correction (Stage 9 Task 10 spec review): the
+// original's `0044aed0` itself CANNOT return a raw 0 for any of its three
+// slots -- its own tail (this section's own citation above, decompile lines
+// ~90-107) unconditionally clamps ALL THREE output dwords to `[1,99]`
+// before returning, regardless of which `g_LeaderTable` record got copied.
+// This port's `leaderInfluenceValue` returning `0.0` when `unit.leaderIdx <
+// 0` is therefore a PORT-SIDE SIMPLIFICATION, not a model of any real
+// original fallback -- and it is INERT for real corpus data: a
+// load-time-leaderless unit is structurally unreachable in shipped data
+// (corpus census: 0 of 15,943 units carry the `99999` "no leader"
+// sentinel), and even a naive zero/default leader-index would resolve to
+// `g_LeaderTable[0]`, a REAL leader record, in the original -- not an empty
+// one. The one REACHABLE route to a genuine live `u7 == 0` in this port is
+// `selectAndReplaceLeader`'s own Tier C mint (`combat.cpp`'s own citation
+// there has the disclosure).
 //
 // APPROXIMATION (NOT ported, labeled rather than fabricated): `0044aed0`'s
 // own SECOND step -- when the unit's roster `unk_0xc0` field (`re/types.h`'s
@@ -784,18 +804,36 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
 // notably better/worse designated leader, or fighting adjacent to a
 // friendly unit with a very different leader, reads its OWN leader's
 // unblended value here instead of the real blended one.
+// Clamp asymmetry, NOTED NOT FIXED (Stage 9 Task 10 spec review): kMoraleBlend's
+// own consumer (`refreshUnitMorale`) clamps this function's raw return to
+// `[1,99]` at the CALL SITE before use. kSeverityBias's two consumers
+// (`statDamageSuccessProbability`'s difficulty-2 arm; `applyRestDigInCap`)
+// do NOT -- a raw `u7` (e.g. `0`, from a minted replacement leader --
+// `combat.cpp`'s own `selectAndReplaceLeader` citation) flows through
+// uncapped on both. In the ORIGINAL, this never matters: `u7`'s SOURCE
+// (`0044aed0`) always pre-floors it to `[1,99]` before any reader sees it
+// (this section's own citation above), so neither real consumer needed its
+// own floor. This port's `u7` does NOT carry that same guarantee (a minted
+// `LeaderState` can genuinely hold `u7 == 0`, this file's own
+// `selectAndReplaceLeader` citation), so the two consumers here inherit a
+// gap the original never had to close -- disclosed, not silently patched;
+// whether to floor `leaderInfluenceValue` itself at the source (matching
+// the original's own guarantee) or leave each consumer as-is is an open
+// question for whoever picks up GH #27, not resolved here.
 enum class LeaderInfluenceSlot {
-    kMoraleBlend,  // +0x68 / u6 -- refreshUnitMorale's leaderBlend
-    kBreakpoint,   // +0x70 / u8 -- calcAttackNumber's leaderStat, routCheck's breakPoint input
+    kMoraleBlend,   // +0x68 / u6 -- refreshUnitMorale's leaderBlend
+    kSeverityBias,  // +0x6c / u7 -- statDamageSuccessProbability's difficulty-2 arm (via leaderU7For); applyRestDigInCap
+    kBreakpoint,    // +0x70 / u8 -- calcAttackNumber's leaderStat, routCheck's breakPoint input
 };
-double leaderHealthStandIn(const BattleState& state, const BattleUnit& unit, LeaderInfluenceSlot slot);
+double leaderInfluenceValue(const BattleState& state, const BattleUnit& unit, LeaderInfluenceSlot slot);
 
-// Small shared reader (Stage 8 W3): `unit`'s own commanding leader's
-// `LeaderState::u7` (roster.h's own `LeaderRecord::u7` citation --
-// `statDamageSuccessProbability`'s difficulty-2 arm is this field's SECOND
-// live reader), 0 when `unit.leaderIdx` doesn't resolve to a real
-// `state.leaders` slot -- the SAME bounds-check shape `leaderHealthStandIn`
-// already uses for u6/u8.
+// Small shared reader (Stage 8 W3; Stage 9 ledger 8+12 fold): `unit`'s own
+// commanding leader's `LeaderState::u7` (roster.h's own `LeaderRecord::u7`
+// citation -- `statDamageSuccessProbability`'s difficulty-2 arm is this
+// field's SECOND live reader), 0 when `unit.leaderIdx` doesn't resolve to a
+// real `state.leaders` slot. Thin `int` wrapper over `leaderInfluenceValue`'s
+// `kSeverityBias` slot -- the bounds check itself now lives in exactly ONE
+// place (`leaderInfluenceValue`'s own body), not duplicated here.
 int leaderU7For(const BattleState& state, const BattleUnit& unit);
 
 int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
@@ -1330,14 +1368,17 @@ struct AttackResult {
 // pre-existing call site keeps compiling unchanged): thread straight through
 // to the new per-attack org/health decrement package's own
 // `statDamageSuccessProbability`/`applyTerrainStatDamage`/
-// `applyHotLeadStatDamage` calls below. Matches `RestDigInStatParams`'s own
-// established convention (orders.h) of a caller-supplied difficulty/day-
-// phase pair rather than resolveAttack reaching into `Prefs`/
-// `GameDataPaths` itself -- no shell call site currently has both in scope
-// at its own resolveAttack call (the SAME pre-existing gap
-// `BattleScreenInput::issueDigIn`'s own citation already discloses for
-// Rest/DigIn); real wiring is a follow-up at whichever call site gains that
-// data, not invented here.
+// `applyHotLeadStatDamage` calls below, AND (via this function's own internal
+// `prepareAttackFormation` call) the melee-reform formation-fatigue
+// decrement. Matches `RestDigInStatParams`'s own established convention
+// (orders.h) of a caller-supplied difficulty/day-phase pair rather than
+// resolveAttack reaching into `Prefs`/`GameDataPaths` itself. WIRED (Stage 9
+// Task 11): `BattleScreenInput::finalizeAttack` -- the one shell call site,
+// covering every human/AI attack path via `issueAttackOrder`/`devIssueAttack`
+// -- now threads the real `Prefs::difficulty` + turn-schedule day-phase
+// boost through (setPaths/setPrefs's own citation); the dev grind harness
+// (`shell/attack_grind.cpp`) deliberately keeps the literal-0 defaults --
+// a fixed-condition test tool, not a real player-facing surface.
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                            const TileInfoTable& tileInfo, const ScenarioMap& map, Rng& rng, UndoStack* undo,

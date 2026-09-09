@@ -3,6 +3,7 @@
 #include <array>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "gamedata/game_set.h"
@@ -256,6 +257,17 @@ struct BattleUnit {
     // writer of +0xac==0 this port carries that the original does not, for
     // the same visual-consistency reason).
     int outcomeCode = 0;
+
+    // Roster `unk_0xd4+4` (combat.md's own "historyStat accumulator"
+    // section) -- `refreshUnitMorale`'s (combat.cpp's own citation) own
+    // `round(historyStat * 0.2)` consumer term. Written by `resolveAttack`
+    // at the CR 0x18 (`CR_ATTACKER_UPDATE_HISTORY_STAT`) site, the ONLY
+    // live dispatch of that rule in the whole engine (`0048aba0:608`,
+    // kMelee dispatch only). PARTIAL port, disclosed at the write site:
+    // the same roster slot also has other live writers this port doesn't
+    // reach (attack-command subtype 3, the manual Rally command pair) --
+    // see resolveAttack's own citation for the full trail.
+    int historyStat = 0;
 };
 
 // The unit's own UNITTYPE.TXT id (roster.h's UnitRecord::unitTypeId, udt.md
@@ -303,11 +315,14 @@ struct LeaderState {
     int side = 0;
     // Copied verbatim from LeaderRecord::u6/u7/u8 at buildBattleState time
     // (roster.h's own citation -- the .LDR influence/organization/loyalty
-    // triad). Stage 8 W2-D: combat.h's own leaderHealthStandIn citation
-    // reads u6/u8 as the REAL replacement for the health stand-in (u7 has no
-    // port-side consumer yet). Kept on LeaderState rather than requiring
-    // every caller to thread the Roster/LeaderRecord back in -- the same
-    // reasoning `health`/`assigned`/`side` already follow.
+    // triad). Stage 8 W2-D: combat.h's own leaderInfluenceValue citation
+    // reads u6/u8 as the REAL replacement for the health stand-in; u7 has TWO
+    // live port-side consumers as of Stage 9 Task 10 (statDamageSuccessProbability's
+    // difficulty-2 arm AND the FUN_00466640 rest/dig-in cap, both via
+    // `leaderU7For` -- combat.h/orders.cpp's own citations). Kept on
+    // LeaderState rather than requiring every caller to thread the
+    // Roster/LeaderRecord back in -- the same reasoning `health`/`assigned`/
+    // `side` already follow.
     int u6 = 0;
     int u7 = 0;
     int u8 = 0;
@@ -565,6 +580,82 @@ struct BattleState {
     // an index already absent from the hex's occupant list is a no-op, so
     // calling this more than once for the same unit is harmless.
     void evictUnit(int unitIdx);
+
+    // Stage 9 save/load Task 3: rebuilds `unitsByHex_` from scratch, purely
+    // from `units[i].hexId` -- the index is DEFINITIONALLY reconstructible
+    // from that field alone (its own invariant, kept by addUnit/moveUnit/
+    // evictUnit above: `unitsByHex_[h]` is exactly "which `units` slots have
+    // hexId==h", nothing else ever feeds it). Exists for a BattleState that
+    // was bulk-populated OUTSIDE those three mutators -- `save_file.cpp`'s
+    // `parseSaveText` fills `units` via a plain loop of `push_back` calls
+    // (the save format stores each unit's own hexId directly, the same
+    // field this rebuild reads), the same "bulk-construct, then fix the
+    // index" shape `buildBattleState`'s own loop uses internally before its
+    // very first unit exists to index. `BattleModel`'s restore constructor
+    // (`battle/battle_model.h`) is the caller for the load path; call sites
+    // elsewhere are free to use it too. Idempotent and cheap (clears then
+    // rebuilds) -- safe to call on an already-consistent state (e.g. one
+    // built the normal `buildBattleState` way) as a defensive no-op.
+    // `pendingReinforcements` is NOT indexed here, matching `unitsByHex_`'s
+    // existing contract: only on-board `units` ever occupy a hex.
+    //
+    // CORRECTION (T3 spec review, coordinator-ruled 76781e4): the
+    // "definitionally reconstructible from hexId alone" claim above holds
+    // for MEMBERSHIP ONLY -- which `units` slots occupy a hex, as an
+    // unordered set. It does NOT hold for per-hex ORDER: this rebuild
+    // always produces ascending-index order for a multi-occupant hex,
+    // which silently DISCARDS the real arrival order whenever it wasn't
+    // already ascending (e.g. a higher-index unit that moved onto a hex
+    // a lower-index unit already held). Order is arrival HISTORY, not a
+    // function of hexId, and it is combat-consequential: `combat.cpp`'s
+    // `fixupDefenderSet` reads `unitsAt(hex)[0]` as the return-fire
+    // shooter absent an artillery-sort tiebreak, and `checkRearAttack`
+    // reads `occupants[0]` directly. `applyHexOrder`/
+    // `multiOccupantHexOrders` below are the seam that saves/restores
+    // order separately from this membership-only rebuild.
+    void rebuildUnitIndex();
+
+    // Stage 9 save/load Task 3 quality round (dedup): the pure permutation
+    // check `applyHexOrder` below applies, split out so a caller validating
+    // a WHOLE BATCH of hexOrders entries before committing any of them
+    // (`BattleModel`'s restore constructor's own ALL-OR-NOTHING loop) can
+    // reuse the exact same check rather than re-deriving its own
+    // sorted-copy comparison. True iff `order` is a permutation of
+    // `unitsAt(hexId)`'s CURRENT membership (same multiset, any order) --
+    // no mutation either way.
+    bool isValidHexOrder(int hexId, const std::vector<int>& order) const;
+
+    // Stage 9 save/load Task 3 fix round (coordinator-ruled 76781e4):
+    // overwrites hex `hexId`'s occupant order to `order`, but ONLY if
+    // `isValidHexOrder(hexId, order)` holds -- returns false and leaves
+    // `unitsByHex_` untouched otherwise. The permutation check is the
+    // load-bearing safety net: a caller (the load path) restoring order
+    // data for a hex whose membership doesn't actually match anymore
+    // (corrupt/hand-edited save, or a BattleState that has since diverged)
+    // would otherwise silently install a bogus occupant list -- `unitsAt`
+    // returning indices that don't belong to that hex, or dropping ones
+    // that do, is exactly the kind of silently-wrong state this file's
+    // other mutators (addUnit/moveUnit/evictUnit) are structured to make
+    // impossible by construction; this is the same guarantee for the
+    // one mutator that takes caller-supplied data rather than deriving
+    // its own. `save_file.cpp`'s `parseSaveText` is the intended caller
+    // (validating `[stacks]` entries against the membership its own
+    // `rebuildUnitIndex()` call just established); `BattleModel`'s
+    // restore constructor calls it a second time (from `SaveGame::
+    // hexOrders`, a plain-typed copy of the same data) since its own
+    // unconditional `rebuildUnitIndex()` call re-flattens order back to
+    // ascending first.
+    bool applyHexOrder(int hexId, const std::vector<int>& order);
+
+    // Stage 9 save/load Task 3 fix round: the save-side counterpart to
+    // `applyHexOrder` -- one (hexId, occupant order) pair per hex
+    // currently holding 2+ occupants (a single-occupant or empty hex has
+    // no order to lose, so no entry), sorted by hexId for a deterministic,
+    // fixpoint-stable output (the same rationale `vpOwner`'s own sorted
+    // save_file.cpp emission already documents -- `unitsByHex_` is an
+    // `unordered_map`, so its OWN bucket order is not itself meaningful or
+    // stable). `BattleScreen::buildSaveGame()` is the intended caller.
+    std::vector<std::pair<int, std::vector<int>>> multiOccupantHexOrders() const;
 
 private:
     friend BattleState buildBattleState(const ScenarioSet& set);

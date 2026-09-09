@@ -23,6 +23,7 @@
 #include "rules/orders.h"
 #include "rules/rng.h"
 #include "rules/turn.h"
+#include "shell/save_file.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
@@ -599,65 +600,38 @@ TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender e
     REQUIRE(moveResult.ok);  // [INV] the known-legal marquee move (runBull1Script's own citation)
     st.units[size_t(radford)].formation = 1;  // isolates the attack math, matching runBull1Script's own rationale
 
-    // RE-DERIVED (W1-A, calcAttackNumber's stat8->stat9 bug). The ORIGINAL
-    // fixture here overrode Boone to {stat7=3, stat8=88, stat10=stat11=0,
-    // leaderIdx=-1} specifically so the pre-fix `calcAttackNumber` (reading
-    // the static `stat8`) held attackNumber PERMANENTLY above retreatConstant
-    // -- making the `stat9<2` escape hatch the ONLY way this fixture could
-    // ever break the defender. Post-fix, `calcAttackNumber` reads `stat9`
-    // (this file's own combat_morale_test.cpp sibling has the full RE
-    // trail), so that override no longer isolates anything -- stat9 (via
-    // refreshUnitMorale) now drives BOTH the escape hatch AND the ordinary
-    // threshold, and the threshold's own floor (~72-85 depending on leader/
-    // stat cluster) is crossed LONG before stat9 could ever reach <2.
+    // CURRENT DERIVATION (Stage 9 ledger-10 consolidation): stat7/8/10/11
+    // are maxed at 99 below (the `.UDT` domain ceiling) so routCheck's own
+    // leader-derived breakPoint pre-checks clear PERMANENTLY (this file's
+    // own citation further down has the routCheck trail), leaving
+    // retreatCheck's attackNumber/stat9 threshold as the ONLY way this
+    // fixture can break the defender -- calcAttackNumber reads `stat9`
+    // (combat_morale_test.cpp's own sibling has the full RE trail), which
+    // `refreshUnitMorale` drives down via real attrition. Boone's
+    // leader-quality and weapon inputs are BOTH Boone's own real corpus
+    // data, read automatically through `buildBattleState`/`refreshUnitMorale`
+    // with no manual override needed: real `.LDR` id 2090's row (`u6=68`,
+    // `u8=75` -- combat.h's own leaderInfluenceValue citation has the
+    // slot->column mapping) and real WEAPON.TXT id 601 "Sharps 2 Trigger"'s
+    // "Morale effect" column (`+1`). `u6=68` combined with the maxed org
+    // stats lifts the weighted-stat average above retreatConstant's own
+    // floor at the start; attritional decline still crosses that floor well
+    // inside the loop's own 500-round bound (see `CHECK(attritionBrokeThe
+    // Unit)` below for the observed crossing point, currently rounds 2-3).
+    // This fixture's own real hex-7030 terrain contributes 0 to
+    // refreshUnitMorale's own morale term (TerrFxRow::morale,
+    // corpus-verified), unlike the synthetic +3 combat_morale_test.cpp
+    // sibling test.
     //
-    // Two real-stat extremes were checked empirically (this exact fixture,
-    // instrumented) before choosing this fixture's own reduced override,
-    // back when this port's only tracked leader-quality scalar was
-    // `LeaderState::health` (pre-Stage-8-W2-D):
-    //   - Boone's REAL leader (id 2090, "R. Boone", health 100) made
-    //     calcAttackNumber's own UNCLAMPED `leaderStat` term so large
-    //     ((stat9*4+100)*0.004) that attackNumber never dropped below
-    //     retreatConstant even with `men` floored at 1 (500-round sweep,
-    //     never broke) -- the health-based stand-in swamped the mechanism
-    //     entirely at its own default value.
-    //   - Boone's REAL org stats WITHOUT a leader (stat7=82/stat8=85/
-    //     stat10=83/stat11=79, leaderBlend clamped to 1) give a weighted-stat
-    //     average (~70) already BELOW retreatConstant (needs stat9>=85 for a
-    //     class-3 Specialist) on the very first round, before any attrition
-    //     -- no "stood fast, then broke" shape to observe at all.
-    // RE-DERIVED (Stage 8 W2-D): `leaderHealthStandIn` no longer reads
-    // `.health` at all -- `refreshUnitMorale`'s leaderBlend and
-    // `calcAttackNumber`'s leaderStat now read Boone's own REAL `.LDR`
-    // columns (id 2090's own row: `u6=68`, `u8=75` -- combat.h's own
-    // leaderHealthStandIn citation has the slot->column mapping), copied
-    // through automatically by `buildBattleState` from the real BULL1.LDR
-    // data already loaded for this fixture. No manual override needed
-    // anymore: `u8=75` is far below the old `health=100` that swamped
-    // calcAttackNumber's own term, and `u6=68` clamped straight through
-    // (already inside `[1,99]`) sits comfortably between the two
-    // previously-tested extremes (the old 50-override and the real 100)
-    // -- large enough, combined with maxing stat7/8/10/11 at 99 (the
-    // `.UDT` domain ceiling), to lift the weighted average above
-    // retreatConstant's own floor at the start, small enough that
-    // attritional decline still crosses that floor within the loop's own
-    // 500-round bound. This fixture's own real hex-7030 terrain still
-    // contributes 0 to refreshUnitMorale's own morale term
-    // (TerrFxRow::morale, corpus-verified), unlike the synthetic +3
-    // combat_morale_test.cpp sibling test.
-    // RE-DERIVED AGAIN (Stage 8 W2-E, stacked on the W2-D re-derivation
-    // above): Boone's own weapon (id 601, "Sharps 2 Trigger") carries a
-    // REAL WEAPON.TXT "Morale effect" value of `+1` (iso/CWG2DATA/SPREAD/
-    // WEAPON.TXT's own row for id 601, field 7) -- refreshUnitMorale's
-    // weaponTerm is no longer the 0 stub, so every refreshUnitMorale call
-    // from here on lands 1 point higher than the W2-D-only reading (the
-    // loop's own round-0 `lastStat9BeforeGate` print is the PRE-loop
-    // initial stat9, never yet touched by a refresh, so it reads the same
-    // 90 either way -- the +1 shift is visible starting at round 1's own
-    // print, the first value refreshUnitMorale has actually written). The
-    // crossing round itself does NOT move (still round 15, 0-indexed)
-    // since the weapon term is a per-round CONSTANT offset, not a
-    // rate-of-decline change.
+    // HISTORY: these inputs were re-derived twice as the port replaced
+    // stand-ins with real data -- Stage 8 W2-D swapped a `LeaderState::
+    // health`-based override for Boone's real u6/u8 columns; W2-E swapped
+    // a 0 weapon-term stub for the real Morale-effect column above. An
+    // even earlier fixture (pre-Stage-8 W1-A) overrode stat7/stat8 outright
+    // to work around a since-fixed calcAttackNumber bug (it read the
+    // static stat8 rather than the attrition-tracking stat9). All three
+    // generations are superseded by the derivation above; see git history
+    // if the intermediate readings are ever needed.
     BattleUnit& defender = st.units[size_t(boone)];
     defender.stat7 = 99;
     defender.stat8 = 99;
@@ -732,20 +706,203 @@ TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender e
     // not a coincidence of the very first refresh already being below
     // threshold.
     CHECK(lastStat9BeforeGate < 90);
-    // RE-DERIVED (Stage 8 W2-D, real leader data instead of the old health
-    // override; RE-DERIVED AGAIN Stage 8 W2-E, real weapon "Morale effect"
-    // term stacked on top): the deciding round's own refresh crossed BELOW
-    // retreatConstant's own floor at round 15 (0-indexed; stat9=74 going in,
-    // per `lastStat9BeforeGate` above -- 73 under W2-D alone, +1 from
-    // Boone's own weapon's real Morale-effect column -- dropping to 64
-    // after that round's own refresh, likewise +1 over W2-D-alone's 63 --
-    // class-3 Specialist threshold ~72 for this fixture's stat cluster)
-    // while staying FAR above the OLD stat9<2 escape hatch floor -- the
-    // SAME real mechanism combat_morale_test.cpp's own synthetic sibling
-    // test demonstrates in a fully controlled fixture, now confirmed for a
-    // real BULL1 matchup with REAL leader data (Boone's own u6=68/u8=75,
-    // .LDR id 2090) AND real weapon data (id 601 "Sharps 2 Trigger",
-    // Morale effect=+1), not artificial overrides for either.
+    // RE-DERIVED (Stage 9 ledger-10 consolidation, T5 spec review, traced +
+    // instrumented -- NOT a regression): the deciding round's own refresh
+    // now crosses BELOW retreatConstant's own floor at rounds 2-3
+    // (0-indexed), not the round 15 this citation previously recorded.
+    // Cause: Stage 8 W3 added a per-attack defender stat7/stat8 decrement
+    // (combat.cpp:2139-2148's own applyDecrement call, landed AFTER this
+    // citation's round-15 reading was taken) that feeds refreshUnitMorale's
+    // own weighted average -- stat7 and stat8 together carry a combined
+    // 50% weight there (0.25 each, this file's own weightedAvg citation) --
+    // so stat9 now falls much faster per attack than when this test's
+    // numbers were first derived. The claimed mechanism is UNCHANGED, only
+    // the round moved: routCheck's own breakPoint pre-checks (Boone's
+    // stat7/8=99 clearing permanently, this file's own citation above)
+    // still never trip, so retreatCheck alone still decides, exactly as
+    // this test's own title says -- the SAME real mechanism combat_morale_
+    // test.cpp's own synthetic sibling test demonstrates in a fully
+    // controlled fixture, confirmed here for a real BULL1 matchup with
+    // REAL leader data (Boone's own u6=68/u8=75, .LDR id 2090) AND real
+    // weapon data (id 601 "Sharps 2 Trigger", Morale effect=+1).
     CHECK(defender.stat9 < 72);
     CHECK(defender.stat9 > 2);
+}
+
+// --- Stage 9 Task 5: save/load anchor invariants ----------------------------
+// Reuses the SAME real BULL1 Radford (attacker)/Boone (defender) matchup and
+// stat7/8/10/11=99 override the seeded-grind test above uses to isolate
+// routCheck (its own citation: those four stats clear Boone's breakpoint
+// permanently, so only retreatCheck's own attackNumber/stat9 threshold can
+// ever move the defender here). That test's own comment names rounds 2-3 as
+// the observed crossing point for its OWN loop (Stage 9 ledger-10
+// consolidation: Stage 8 W3's per-attack defender stat7/stat8 decrement is
+// the confirmed cause, landed after that test's numbers were first taken --
+// see that citation), which restores the attacker's real 676 men every
+// round. Rather than depend on an exact round number here too, this fixture
+// uses a DELIBERATELY WEAK, FIXED attacker `men` (50, not `origMen`'s 676)
+// -- empirically verified stable (defender never retreats) across the
+// K=3/N=6 = 6-attack window these two anchor tests need, which is all they
+// require: continuation equality doesn't need "no retreat," just "whatever
+// happens, happens identically in both branches" -- but a retreat also
+// MOVES the defender off the hardcoded target hex, which would make a
+// later attack in this fixture's own loop a legitimate rejection unrelated
+// to determinism, so avoiding it entirely keeps the fixture simple.
+namespace {
+
+struct BullGrindFixture {
+    GameDataPaths paths;
+    ScenarioSet set;
+    SpreadTable unitTypes, weapons;
+    TileInfoTable tileInfo;
+    TerrFxTable terrFx;
+    TransFxTable transFx;
+    BattleState state;
+    UndoStack undo;
+    int radford = -1, boone = -1;
+};
+
+BullGrindFixture buildBullGrindFixture(const fs::path& root) {
+    BullGrindFixture f;
+    f.paths = GameDataPaths{root / "CWG2DATA"};
+    f.set = loadScenarioSet(f.paths, f.paths.scenarioDir() / "BULL1.NSC");
+    f.unitTypes = loadSpreadTable(f.paths.spreadDir() / "UNITTYPE.TXT");
+    f.weapons = loadSpreadTable(f.paths.spreadDir() / "WEAPON.TXT");
+    f.tileInfo = loadTileInfo(f.paths.spreadDir() / "TILEINFO.TXT");
+    f.terrFx = loadTerrFx(f.paths.spreadDir() / "TERRFX.TXT");
+    f.transFx = loadTransFx(f.paths.spreadDir() / "TRANSFX.TXT");
+    f.state = buildBattleState(f.set);
+
+    for (size_t i = 0; i < f.state.units.size(); ++i) {
+        if (f.state.units[i].hexId == 6938) f.radford = int(i);
+        if (f.state.units[i].hexId == 7030) f.boone = int(i);
+    }
+    if (f.radford < 0 || f.boone < 0) return f;  // caller REQUIREs both >= 0
+
+    f.state.units[size_t(f.radford)].mp = 30;
+    executeMove(f.state, f.radford, 6931, f.unitTypes, f.set.map, f.tileInfo, f.terrFx, f.transFx, &f.undo);
+    f.state.units[size_t(f.radford)].formation = 1;
+
+    BattleUnit& defender = f.state.units[size_t(f.boone)];
+    defender.stat7 = 99;
+    defender.stat8 = 99;
+    defender.stat10 = 99;
+    defender.stat11 = 99;
+    return f;
+}
+
+// One attack's worth of the trajectory columns the T5 brief names: the
+// defender's men/stat9, the attack's own defenderCasualties, and
+// retreatCheck's own attackNumber band (recomputed straight off the
+// just-mutated state, calcAttackNumberThresholds's own citation on why that
+// reproduces the EXACT value resolveAttack's internal call used -- the SAME
+// technique shell/attack_grind.cpp's GRIND line uses).
+struct GrindSample {
+    int men = 0;
+    int stat9 = 0;
+    int casualties = 0;
+    double attackNumber = 0.0;
+    bool operator==(const GrindSample&) const = default;
+};
+
+GrindSample runOneGrindAttack(BullGrindFixture& f, Rng& rng) {
+    BattleUnit& attacker = f.state.units[size_t(f.radford)];
+    // 50, not `origMen` (676) -- this block's own header citation on why a
+    // weak, fixed attacker keeps the defender stable across the 6-attack
+    // window both anchor tests need.
+    attacker.men = 50;
+    attacker.hexId = 6931;
+    attacker.mp = 30;
+    attacker.fired = false;
+    attacker.supply = 10;
+    const AttackResult r = resolveAttack(f.state, f.radford, 7030, f.unitTypes, f.weapons, f.terrFx, f.transFx,
+                                         f.tileInfo, f.set.map, rng, nullptr);
+    REQUIRE(r.ok);  // [INV] defender never retreats/routs within N=6 (see this block's own header)
+    const AttackNumberThresholds th = calcAttackNumberThresholds(
+        f.state, f.boone, f.radford, f.unitTypes, f.weapons, f.terrFx, f.transFx, f.tileInfo, f.set.map);
+    const BattleUnit& defender = f.state.units[size_t(f.boone)];
+    return {defender.men, defender.stat9, r.defenderCasualties, th.attackNumber};
+}
+
+}  // namespace
+
+TEST_CASE("save/load: continuation equality -- restoring rng+state via the REAL save format text "
+          "continues the IDENTICAL future roll sequence a same-seed run continued straight through "
+          "would have produced [INV][corpus]",
+          "[corpus]") {
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    BullGrindFixture f = buildBullGrindFixture(root);
+    REQUIRE(f.radford >= 0);  // [INV] fixture precondition
+    REQUIRE(f.boone >= 0);
+
+    StdRng rng(777);
+    for (int i = 0; i < 3; ++i) runOneGrindAttack(f, rng);  // attacks 1..K (K=3)
+
+    // Snapshot via the REAL save format -- writeSaveText -> parseSaveText,
+    // not object copying (Decision 5's own "serialize both mt19937 stream
+    // states" -- this is the exact mechanism, not a proxy for it).
+    SaveGame sg;
+    sg.scenarioStem = "BULL1";
+    sg.displayName = "GRINDPT";
+    sg.state = f.state;
+    sg.rngState = rng.serializeState();
+    const std::string text = writeSaveText(sg);
+    std::string err;
+    const std::optional<SaveGame> parsed = parseSaveText(text, &err);
+    REQUIRE(parsed.has_value());
+
+    // Branch A: continue the ORIGINAL run (same state/rng objects), attacks
+    // K+1..N (N=6).
+    std::vector<GrindSample> continuedOriginal;
+    for (int i = 0; i < 3; ++i) continuedOriginal.push_back(runOneGrindAttack(f, rng));
+
+    // Branch B: restore from the PARSED SaveGame into a fresh state + a
+    // FRESH StdRng (deliberately reseeded with a DIFFERENT literal than 777,
+    // so a passing test can only mean deserializeState actually overrode the
+    // seed, not that the seeds happened to coincide), attacks K+1..N.
+    BullGrindFixture restored = f;      // reuse the same gamedata tables/indices
+    restored.state = parsed->state;
+    restored.state.rebuildUnitIndex();  // parseSaveText's own plain-push_back contract
+    StdRng freshRng(24601);
+    REQUIRE(freshRng.deserializeState(parsed->rngState));
+    std::vector<GrindSample> continuedRestored;
+    for (int i = 0; i < 3; ++i) continuedRestored.push_back(runOneGrindAttack(restored, freshRng));
+
+    // Exact equality -- no band. Decision 5's determinism guarantee is
+    // exactly what this proves; a tolerance band here would be the Stage 8
+    // band-lesson violation the plan explicitly warns against.
+    REQUIRE(continuedOriginal.size() == continuedRestored.size());
+    for (size_t i = 0; i < continuedOriginal.size(); ++i) {
+        INFO("attack " << (3 + i + 1));
+        CHECK(continuedOriginal[i] == continuedRestored[i]);
+    }
+}
+
+TEST_CASE("save/load: round-trip fixpoint on a real mid-battle BULL1 state (K=3 grind) [corpus]",
+          "[corpus]") {
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    BullGrindFixture f = buildBullGrindFixture(root);
+    REQUIRE(f.radford >= 0);  // [INV] fixture precondition
+    REQUIRE(f.boone >= 0);
+
+    StdRng rng(777);
+    for (int i = 0; i < 3; ++i) runOneGrindAttack(f, rng);
+
+    SaveGame sg;
+    sg.scenarioStem = "BULL1";
+    sg.displayName = "GRINDPT";
+    sg.state = f.state;
+    sg.rngState = rng.serializeState();
+    sg.hexOrders = f.state.multiOccupantHexOrders();
+
+    const std::string text1 = writeSaveText(sg);
+    std::string err;
+    const std::optional<SaveGame> parsed = parseSaveText(text1, &err);
+    REQUIRE(parsed.has_value());
+    CHECK(err.empty());
+
+    const std::string text2 = writeSaveText(*parsed);
+    CHECK(text1 == text2);  // [INV] the fixpoint tooth, real mid-battle data
 }

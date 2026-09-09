@@ -3789,12 +3789,16 @@ fully loaded gamedata already (no missing subsystem), this is a bounded
 > which physical attribute each column represents. `gamedata::LeaderRecord`
 > now carries `u6`/`u7`/`u8` (roster.h/.cpp); `LeaderState` copies them
 > through at `buildBattleState` time (battle_state.h/.cpp). `combat.cpp`'s
-> `leaderHealthStandIn` reads `u6` for `refreshUnitMorale`'s `+0x68`
+> `leaderInfluenceValue` reads `u6` for `refreshUnitMorale`'s `+0x68`
 > consumer and `u8` for `calcAttackNumber`/`routCheck`'s `+0x70` consumer
 > (`LeaderInfluenceSlot` parameter, combat.h's own citation has the full
 > trail) -- REAL data, replacing the prior `LeaderState::health`-based
-> stand-in. `u7`'s own `+0x6c` slot has no port-side consumer yet
-> (`FUN_00466640` stays unported).
+> stand-in. `u7`'s own `+0x6c` slot now has TWO live port-side consumers:
+> `statDamageSuccessProbability`'s difficulty-2 arm (Stage 8 W3) and, as of
+> Stage 9 Task 10, the rest/dig-in cap `FUN_00466640`
+> (`combat_DrlRestDigInLeaderStrengthCap`, `orders::applyRestDigInCap` --
+> orders.md's own citation has the full pin), its ORIGINAL, first-in-the-
+> binary reader, now ported too.
 >
 > **Still APPROXIMATED, not fabricated:** the attached-org wholesale
 > override (gated on roster `unk_0xc0`, `re/types.h`'s unnamed
@@ -4056,13 +4060,13 @@ exactly where the Stage 6 backlog left it.
     majority-exposed). Full corrected structure (`00463df0`'s own raw
     disasm):
     ```
-    breakPoint = FUN_004677a0(unit) = round((200.0 - leaderHealthStandIn) * 0.2 - 10.0)
+    breakPoint = FUN_004677a0(unit) = round((200.0 - leaderInfluenceValue) * 0.2 - 10.0)
                                                                     // _DAT_004ea3a0=200.0,
                                                                     // g_FormulaAttackNumberFriendlyScale=0.2 (reused),
                                                                     // _DAT_004ea1f8=10.0 -- all raw-PE-verified
     if stat7 >= breakPoint: return kStandFast                      // 00463df0:15,25-27
     if stat8 >= breakPoint: return kStandFast                      // 00463df0:16,28-30
-    combinedScore = leaderHealthStandIn + stat9 + min(stat8-breakPoint,0) + min(stat7-breakPoint,0)
+    combinedScore = leaderInfluenceValue + stat9 + min(stat8-breakPoint,0) + min(stat7-breakPoint,0)
     if combinedScore > 89: return kStandFast                       // 00463df0:17-24,31-34
     if unitType class in {0xb, 0xc}: return kRout                  // naval/fixed -- NO ratio-based escape at all
     if organizationStrength(opponent) / sumTroopsInHex(unit.hex) <= 4.0: return kStandFast
@@ -4121,7 +4125,7 @@ exactly where the Stage 6 backlog left it.
     re-derivation of which physical attribute each column represents --
     "which of the three is influence/organization/loyalty" stays open, a
     SEPARATE question from "which column feeds which +offset slot," which
-    this pass answered). This port's `leaderHealthStandIn(state, unit,
+    this pass answered). This port's `leaderInfluenceValue(state, unit,
     LeaderInfluenceSlot)` (combat.h's own citation) now reads the unit's OWN
     leader's real `u8` for `+0x70` (this `routCheck` breakPoint input and
     `calcAttackNumber`'s own leaderStat) and real `u6` for `+0x68`
@@ -5281,3 +5285,141 @@ again, the first suspect should be open item 4 (`DAT_004ffe2c`, component
 2's own uncharacterized alternate branch, a SEPARATE severity-model axis
 from the exchange-count gate), not a re-litigation of the gate polarity
 settled here.
+
+## Stage 9 Task 9: the historyStat accumulator (CR 0x18) -- PARTIAL pin, PORTED
+
+The Stage 8 close-out audit flagged `refreshUnitMorale`'s `round(historyStat
+* 0.2)` term as a hardcoded-0 disclosed approximation. This section pins CR
+0x18 (`CR_ATTACKER_UPDATE_HISTORY_STAT`) -- the accumulator that field is
+named after -- and ports it. It does NOT fully resolve `historyStat`: the
+roster slot turns out to have more live writers than CR 0x18 alone (see
+"DISCLOSED GAP" below), found by an address-extent xref on the field rather
+than a text grep for `combat_DrlDoCombatRule(0x18` call sites -- exactly the
+by-address out-param hazard this stage's own house rules warn about.
+
+**The write, `00492130:174-188` (`combat_DrlDoCombatRule` case 0x18):**
+
+```
+iVar4 = FUN_004685c0(param_2,param_3,param_4,DAT_004ee860,DAT_004ee864,DAT_004ee868,DAT_004ee86c);
+*(int *)(pCVar1[param_2].unk_0xd4 + 4) = *(int *)(pCVar1[param_2].unk_0xd4 + 4) + iVar4;
+FUN_0048f760(param_2);
+```
+
+`historyStat` = roster `unk_0xd4+4` (offset `+0xd8`, roster record `g_UnitDataTable`, `param_2` = the unit index). `FUN_004685c0` ("DRL history modifier") is a pure discriminant->constant lookup table, NOT a formula: `switch(discriminant) { case 1: -5; case 2: (side==g_CurrentPlayer)?1:0; case 3: (side!=g_CurrentPlayer)?-2:0; case 4: leader-derived; case 5,0xf: 5; case 6: 8; case 7: 3; case 8: -8; case 9: -3; case 10: -1; case 0xb: 1; case 0xc,0xd: 2; case 0xe: -1; }`.
+
+**Raw-disasm confirms the dead call args (dropped-args hazard check, this
+pass).** The call site pushes 7 arguments (`param_2` [unit], `param_3`
+[discriminant], `param_4` [0xffffffff], and two `.rdata` doubles split
+hi/lo, `DAT_004ee860/864`/`DAT_004ee868/86c`), but `FUN_004685c0`'s own
+decompiled signature shows only 2 params. Disassembly of `0x4685c0`-
+`0x4687ef` end to end (`objdump -d -M intel`, this pass) confirms it: the
+function reads exactly `[esp+0x10]` (discriminant, jump-table index) and
+`[esp+0x14]` (unit num, used only for the leader-derived case 4 and debug
+logging) -- no other stack offset is ever touched. The extra doubles and
+`0xffffffff` are genuinely dead at this call site, not lost/dropped
+information a careful read would need to recover.
+
+**The clamp, `FUN_0048f760` (called immediately after every CR 0x18/0x19
+write):**
+
+```
+if (*(int *)pbVar1 < -0x14) { *pbVar1 = -20; return; }   // pbVar1 = &historyStat
+if (0xf < *(int *)pbVar1) { *pbVar1 = 15; }
+```
+
+`historyStat` is clamped to `[-20, 15]` after every write. Ported via
+`std::clamp`.
+
+**The ONE live dispatch site in the whole engine: `0048aba0:594-609`**
+(kMelee wrapper only):
+
+```
+if (DAT_00519e48 != 0) {
+    local_14 = 2;
+    if (DAT_00519e48 == 2) {
+      g_UnitDataTable[g_ComboAttackerUnit].formation = 0;
+      *(int *)(g_UnitDataTable[g_ComboAttackerUnit].unk_0xa4 + 8) = DAT_00519e48;   // roster +0xac, BattleUnit::outcomeCode -- NOT ported by this task, see below
+      combat_DrlDoCombatRule(0x18,g_ComboAttackerUnit,9,0xffffffff,0,0xbff00000);
+      ...
+```
+
+`DAT_00519e48` is `FUN_00464760` (`predictBreakOutcome`, combat.h's own
+citation)'s own escalate-only scratch -- the SAME attacker-rout predictor
+`resolveAttack`'s own `earlyPredictedOutcome` already computes for the
+Morale/VPs aggregate row. `DAT_00519e48==2` == `MoraleOutcome::kRout`.
+Discriminant is the LITERAL constant `9` at this call site -> `case 9: -3`
+(raw-disasm-confirmed at `0x46874d`: `mov edi, 0xfffffffd`). So the live
+mechanism reduces to: **when a kMelee attacker's own `predictBreakOutcome`
+resolves `kRout`, `historyStat -= 3` (clamped to `[-20, 15]`)**.
+
+Grepping all four live `do_the_combat` wrappers (`0048aba0`/`0048c510`/
+`0048dee0`/`0048e740`) for every `combat_DrlDoCombatRule(0x18,...)` /
+`(0x19,...)` call site: exactly ONE `0x18` hit (`0048aba0:608`, above),
+ZERO `0x19` hits anywhere. CR 0x19 (the defender echo) is confirmed dead on
+the live path, matching the Stage 8 W2 census's `{1,2,3,0x18,0x1c,0x1d}`
+live rule set. Other `combat_DrlDoCombatRule(0x18/0x19,...)` call sites DO
+exist in the decompiled corpus (`00494880_combat_DrlCheckMoraleForRetreat`,
+`004931f0_combat_DrlCheckAndReplaceLeader`) but those two functions are
+themselves confirmed dead on the live path (grepped by name in all four
+wrapper bodies -- zero matches, the SAME census the "Independent
+cross-check" section above already ran for this exact function list).
+
+**Ported** (`rules/combat.cpp`'s `resolveAttack`, right after the CR 0xd
+supply-decrement block -- the same relative position the original's own
+instruction sequence has): `if (dispatch==kMelee && earlyPredictedOutcome
+== kRout) attacker.historyStat = clamp(attacker.historyStat - 3, -20, 15);`.
+This reuses `earlyPredictedOutcome`, so it inherits that computation's own
+already-disclosed simplification (single, pre-return-fire-casualty
+evaluation vs the original's two-round escalate-only ratchet into
+`DAT_00519e48`) -- not a new gap, the same one `comboMoraleAndVp`'s own
+consumer of `earlyPredictedOutcome` already carries.
+
+**Consumer (already documented, re-verified this pass):**
+`combat_DrlRecomputeUnitMorale` (`00467860`, `refreshUnitMorale`) reads
+`historyStat` and adds `round(historyStat * 0.2)`. `004ea1d8` = `0.2`
+RAW-PE VERIFIED this pass (one-off PE section-table reader, `.rdata`
+section, file offset `0xe8bd8`, bytes `9a 99 99 99 99 99 c9 3f` = IEEE754
+double `0.2` exactly).
+
+**DISCLOSED GAP -- roster `unk_0xd4+4` has other live writers this task
+does NOT port.** Found by grepping every `unk_0xd4 + 4` / `unk_0xd4[4]`
+xref in the decompiled corpus (not discoverable via a
+`combat_DrlDoCombatRule(0x18` text grep -- exactly the by-address
+out-param hazard this stage's house rules call out):
+
+- `input_ApplyAttackCommand` (`0044d2b0:29-30`) adds `param_1[8]` directly
+  to `g_UnitDataTable[DAT_005f3168].unk_0xd4+4`, gated on attack-command
+  subtype `param_1[2]==3` (the HTHCF/charge melee subtype,
+  `g_HthcfMode`'s own trigger -- this file's own §"close-assault toggle"
+  pin, ~:3343-3344 set-when-subtype-3 + ~:5244-5254 DAT_004f4924 trace;
+  the toggle itself is GH #25's tracked unported surface). This is the
+  CENTRAL live attack dispatcher, unambiguously live -- but
+  `input_BuildAttackCommand` (`0044c0f0`) just bulk-copies the caller's
+  stack args into the command struct without revealing what populates
+  field 8; tracing it further means walking `input_HandleAttackClick`'s UI
+  layer, unexported/elided from this dig's own bounded scope. A wall, not
+  silently dropped.
+- `input_ApplyRallyCommand` (`'Y'`, `0044c850:29-30`) and
+  `input_ApplyRallyFailCommand` (`'B'`, `0044ca90:17-18`) both add
+  `param_1[1]*4` to the SAME slot -- the manual, player-driven 5-attempt
+  Rally command pair (orders.md's own resolved `'Y'`/`'B'` rows). This pair
+  is ALREADY tracked as unported separately (GH #20, `battle_state.h`'s own
+  `outcomeCode` citation: "the player-driven 5-attempt manual Rally UI
+  action/command pair... stays unported"), distinct from the AUTOMATIC
+  half-start rally sweep (`rules::attemptRally`, Stage 8 W3) that IS
+  ported. Porting THIS write would mean porting the whole manual Rally
+  UI/command flow first -- out of this task's own bounded scope.
+
+`historyStat` is therefore a PARTIAL, honestly-labeled port (the CR 0x18
+term only) -- same disclosed-approximation posture the weapon term used
+before it was named (this file's own Stage 8 W2-E section). Whoever next
+touches the manual Rally UI/command pair (GH #20) or traces
+`input_HandleAttackClick`'s attack-subtype-3 field-8 origin should also
+wire that write into `historyStat` at the same time.
+
+**Also NOT ported by this task** (same `0048aba0:594-609` block, deliberately
+out of scope): `g_UnitDataTable[g_ComboAttackerUnit].formation = 0` and the
+roster `+0xac` write (`BattleUnit::outcomeCode`, already flagged unported
+"RE trivia" at `combat.cpp`'s own `attacker.mp = 0` citation, the
+`unk_0x9c+0x10`/`+0xac` coincidence note -- same absolute offset, different
+base-pointer arithmetic in the two decompiled functions that reach it).

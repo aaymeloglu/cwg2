@@ -203,9 +203,10 @@ ApplyResupplyResult applyResupplyToUnit(BattleState& state, int unitIdx, const W
 // formula, and the difficulty-2 arm combat.md now grounds needs the SAME
 // leader-u7/stat10/stat11 inputs regardless of caller) and return the NEW
 // stat value (mode kAdd, no ceiling here -- the leader/strength cap
-// FUN_00466640 stays a separate, still-deferred concern, this file's own
-// TODO below). `currentValue` unchanged when the terrain doesn't resolve or
-// the amount is 0 -- never an invented recovery.
+// FUN_00466640 is a separate post-processing step, applied by each caller
+// after BOTH fields have rolled -- see `applyRestDigInCap` below).
+// `currentValue` unchanged when the terrain doesn't resolve or the amount is
+// 0 -- never an invented recovery.
 int statFieldRecovery(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
                       const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
                       int TerrFxRow::*field, int currentValue, int p, int timeOfDayBonus, Rng& rng) {
@@ -218,27 +219,86 @@ int statFieldRecovery(const BattleUnit& unit, const SpreadTable& unitTypes, cons
     return rollStatDamage(currentValue, n, p, StatDamageMode::kAdd, rng);
 }
 
+// The leader/strength cap (`FUN_00466640`, orders.md's own TODO -- NOW
+// PORTED, Stage 9 Task 10 pin). Raw disassembly (466640-46671d, objdump):
+// called UNCONDITIONALLY at the end of EACH of the four real callers that
+// apply a rest/dig-in-family binomial recovery to stat7/stat8
+// (`FUN_004669a0`/`FUN_00466a80` -- `applyRestDigInStatBuff`'s own pair
+// below -- and `FUN_00466e40`/`FUN_00466ff0`, the routed-rally settle bonus
+// `sweepRoutedUnitsForRally` applies), no leader-presence guard. Formula:
+//   leaderU7 = combat_DrlBuildLeaderInfluenceBlock(unitIdx)->+0x6c  [RE
+//     466649-46664b: `push esi(=unitIdx); call 0x44aed0`, dropped-arg hazard
+//     RESOLVED by disasm -- the decompile's empty-parens call DOES pass
+//     unitIdx; 46669d: `fild [edi+0x6c]`] -- this port's `leaderU7For`.
+//   strengthFactor = ((origMen - men) * 0.5 + men) / men  [RE 466663-46668c;
+//     the `0.5` is `g_FormulaSeverityCap`/`004ea268`, ALREADY raw-PE-verified
+//     0.5 by the Stage 8 W3 terrain-decrement component (combat.cpp's own
+//     `kFormulaSeverityCap`) -- the SAME global, not a second unknown. The
+//     `DAT_004ffe2c == 0` gate at 466683 selects this branch; the `else`
+//     (466690: `call 0x4de1a7`) is the SAME `DAT_004ffe2c`/`FUN_004de1a7`
+//     pair already on record at `applyHotLeadStatDamage` (this file's own
+//     citation there) -- confirmed here (not just precedented) to be a
+//     shared FPU-emulation-library trampoline, not gameplay logic: its own
+//     decompile (`004de1a7`) switches on `in_EAX & 0x3f` into ST0-7/`swi(6)`
+//     trap handlers, and the callgraph shows ~10 wholly unrelated callers
+//     project-wide (`004231c0`, `00462190`, `00493a80`, ... -- a shared
+//     runtime stub, not per-site logic). This port takes the same,
+//     already-established call: always the normal division branch.
+//   cap = clamp(combat_DrlRoundToInt(leaderU7 * strengthFactor * K), 1, 99)
+//     [RE 46669d-4666e1; `combat_DrlRoundToInt` confirmed at `0x475250`
+//     itself (callgraph), not the unrelated `FUN_00475180`/`00475250`
+//     "panel strength-display" pair roster.h separately cites -- same
+//     address, different call site, no mixup]. `K` = `_DAT_004ea300` = 1.4,
+//     RAW-PE-verified this pass (one-off PE section-table reader, re/
+//     scripts, not committed per convention: file offset 0xe8d00, bytes
+//     `66 66 66 66 66 66 f6 3f` = 1.4). Computed once here; the real bytes
+//     recompute it twice (redundant, same inputs both times).
+//   if stat7 > cap: stat7 = cap; if stat8 > cap: stat8 = cap  [RE
+//     466704-466718 -- two INDEPENDENT ceiling clamps, record stride
+//     confirmed `g_UnitDataTable_base + unitIdx*248 + 0x74`/`+0x78`, the
+//     SAME absolute stat7/stat8 offsets this file already uses].
+// `men <= 0` never happens for a live unit (a 0-men unit is evicted --
+// combat.cpp's own citation); guarded defensively only, matching this
+// file's own origMen<=0 guard precedent elsewhere. `leaderU7For` can
+// legitimately return 0 here for a unit under a MINTED replacement leader
+// (`combat.cpp`'s own `selectAndReplaceLeader` Tier C citation has the
+// disclosure, GH #27) -- a load-time-leaderless unit is NOT the
+// reachable case (combat.h's own no-leader-fallback citation).
+void applyRestDigInCap(BattleState& state, int unitIdx) {
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+    if (unit.men <= 0) return;
+    constexpr double kFormulaSeverityCap = 0.5;  // g_FormulaSeverityCap, 004ea268 (raw-PE, shared global)
+    constexpr double kCapScale = 1.4;            // _DAT_004ea300, raw-PE-verified this pass
+    const double strengthFactor =
+        ((double(unit.origMen) - double(unit.men)) * kFormulaSeverityCap + double(unit.men)) / double(unit.men);
+    const int cap =
+        std::clamp(roundHalfAway(double(leaderU7For(state, unit)) * strengthFactor * kCapScale), 1, 99);
+    if (unit.stat7 > cap) unit.stat7 = cap;
+    if (unit.stat8 > cap) unit.stat8 = cap;
+}
+
 // The shared rest/dig-in stat buff (ui_ApplyRestEffects 004bb760 /
 // ui_ApplyDigInEffects 004bc690, discriminant rest=0/dig-in=1, orders.md §9's
 // now-RESOLVED "Per-unit dig-in/rest stat effects" dead-end): both apply the
 // SAME binomial per-point recovery to stat7 (roster +0x74, .UDT col 7 via
-// FUN_004669a0) and stat8 (+0x78, col 8 via FUN_00466a80), then RECOMPUTE
-// stat9 (+0x7c, col 9) -- rest and dig-in differ ONLY in which TERRFX column
-// feeds each (terrfx.h's O-Rest/H-Rest vs O-digin/H-digin citation) and in
-// dig-in also setting dugIn (the caller's job). stat9 is NOT binomial: it is
-// fully recomputed by `FUN_00467860` (`combat_DrlRecomputeUnitMorale`,
-// `rules::refreshUnitMorale` -- combat.h's own citation has the full RE
-// trail/formula/approximation labels), from the freshly-buffed stat7/stat8 +
-// stat10/stat11 + terrain/history/weapon terms, minus attrition, clamped
-// [1,99]. **CORRECTED (Stage 8 Task 2/3): this call site previously read
+// FUN_004669a0) and stat8 (+0x78, col 8 via FUN_00466a80), then apply the
+// leader/strength cap (FUN_00466640, `applyRestDigInCap` above) and
+// RECOMPUTE stat9 (+0x7c, col 9) -- rest and dig-in differ ONLY in which
+// TERRFX column feeds each (terrfx.h's O-Rest/H-Rest vs O-digin/H-digin
+// citation) and in dig-in also setting dugIn (the caller's job). stat9 is
+// NOT binomial: it is fully recomputed by `FUN_00467860`
+// (`combat_DrlRecomputeUnitMorale`, `rules::refreshUnitMorale` -- combat.h's
+// own citation has the full RE trail/formula/approximation labels), from the
+// freshly-buffed (and now capped) stat7/stat8 + stat10/stat11 +
+// terrain/history/weapon terms, minus attrition, clamped [1,99].
+// **CORRECTED (Stage 8 Task 2/3): this call site previously read
 // `fireEstimateForOwnUnit` here, under the SAME now-corrected "FUN_00467860
 // == fireEstimateForOwnUnit" claim combat.md's Task 2 RE-verify disproved
 // (that function is opponent-DEPENDENT and calls a real elevation function;
 // this recompute is opponent-INDEPENDENT and does neither) -- reconciled to
 // call the SAME `refreshUnitMorale` the per-attack CR 0x1c/0x1d refresh now
 // uses (Task 3), one home for the formula, not a second copy that could
-// drift.** The leader/strength cap (FUN_00466640) that clamps BOTH fields
-// DOWN afterward is DEFERRED -- see the TODO below.
+// drift.**
 void applyRestDigInStatBuff(BattleState& state, int unitIdx, bool digIn, const SpreadTable& unitTypes,
                             const ScenarioMap& map, const TileInfoTable& tileInfo,
                             const TerrFxTable& terrFx, const TransFxTable& transFx,
@@ -268,14 +328,7 @@ void applyRestDigInStatBuff(BattleState& state, int unitIdx, bool digIn, const S
     unit.stat8 = statFieldRecovery(unit, unitTypes, map, tileInfo, terrFx, transFx, col8, unit.stat8, p,
                                    params.timeOfDayBonus, rng);
 
-    // TODO(Task 15+): the leader/strength cap FUN_00466640 clamps BOTH fields
-    // DOWN afterward -- ceil = clamp(round(leader.stat[+0x6c] * strengthFactor
-    // * K), 1, 99); if ceil < field: field = ceil. DEFERRED: the RE probe left
-    // both the leader +0x6c offset identity AND the two cap constants
-    // (_DAT_004ea268/_DAT_004ea300, Ghidra-unreliable bit patterns) unpinned,
-    // and it rarely binds -- it did NOT bind in the empirical ~79-85-stat
-    // cases (only already-very-high-stat units hit it). Wire it once the
-    // leader-offset + constants are raw-PE-verified.
+    applyRestDigInCap(state, unitIdx);
 
     refreshUnitMorale(state, unitIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map);
 }
@@ -615,7 +668,10 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
         // applyRest's own stat buff uses, reused via statFieldRecovery
         // directly (no supply-pool/legality-gate/mp-zero side effects --
         // this is a DIFFERENT, smaller mechanism than applyRest, orders.h's
-        // own citation).
+        // own citation). 00466e40/00466ff0 are BOTH real `FUN_00466640`
+        // callers too (callgraph-confirmed, Stage 9 Task 10) -- the leader/
+        // strength cap applies here exactly as it does in
+        // `applyRestDigInStatBuff`.
         {
             BattleUnit& unit = state.units[i];
             const int p = statDamageSuccessProbability(difficulty, StatDamageMode::kAdd,
@@ -625,6 +681,7 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
                                           unit.stat7, p, timeOfDayBonus, rng);
             unit.stat8 = statFieldRecovery(unit, unitTypes, map, tileInfo, terrFx, transFx, &TerrFxRow::restRecover8,
                                           unit.stat8, p, timeOfDayBonus, rng);
+            applyRestDigInCap(state, unitIdx);
         }
 
         if (attemptRally(state, unitIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map)) {

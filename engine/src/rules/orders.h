@@ -241,20 +241,22 @@ struct RestDigInStatParams {
     // 1 -> P=50. Difficulty 2 -- RESOLVED (Stage 8 W3, combat.h's own
     // statDamageSuccessProbability) -- takes the real leader-u7/stat10/
     // stat11 formula, superseding the prior "DEFERRED, falls back to P=65"
-    // reading; neither shell call site currently threads the real Prefs
-    // difficulty value in (both still construct this struct with the
-    // default 0 -- a pre-existing gap, unchanged by this task).
+    // reading. WIRED (Stage 9 Task 11): every shell call site now threads the
+    // real `Prefs::difficulty` value in via BattleScreenInput's
+    // difficultyForRules()/BattleScreen's own equivalent ctx.prefs read
+    // (battle_screen_input.h's setPrefs citation) -- the default 0 here is
+    // only what a headless/test construction with no Prefs degrades to.
     int difficulty = 0;
     // Added to N when N>0 (FUN_00466610, now cross-referenced as
     // `combat_DrlTurnScheduleDamageBoost` -- combat.md's Stage 8 W3 section:
     // the SAME table this bonus, the per-attack decrement's own boost, AND
     // the Night/Dawn/Dusk turn-cue audio all read): +0 day / +4 night / +2
-    // twilight. The port's turn-schedule night flag (TurnController::isNight)
-    // is binary, so callers pass 4 at night, 0 by day; twilight (+2) stays a
-    // TODO (a real `turnScheduleDamageBoost`-style lookup exists now, but no
-    // call site has been switched over from the binary flag yet). The rest
-    // order's shell call site wires the real flag; the dig-in call site
-    // (BattleScreenInput, no GameDataPaths handle) defaults to 0 -- TODO.
+    // twilight. WIRED (Stage 9 Task 11): every shell call site now reads the
+    // real 3-way boost via `TurnController::dayPhaseBonus` (rules/turn.h --
+    // the same schedule-index resolution `TurnController::isNight` already
+    // used, just the full `turnScheduleDamageBoost` lookup instead of the
+    // binary night flag) -- the default 0 here is only what a headless/test
+    // construction with no `GameDataPaths` handle degrades to.
     int timeOfDayBonus = 0;
 };
 

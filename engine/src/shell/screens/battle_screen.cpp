@@ -20,6 +20,7 @@
 #include "shell/screens/ai_turn_driver.h"
 #include "shell/screens/briefing_screen.h"
 #include "shell/screens/command_tent_screen.h"
+#include "shell/screens/load_save_screen.h"
 
 namespace cwg2 {
 
@@ -88,7 +89,8 @@ std::string sideName(int side) {
 
 }  // namespace
 
-BattleScreen::BattleScreen(BattleModel model, uint32_t rngSeed, uint32_t aiRngSeed)
+BattleScreen::BattleScreen(BattleModel model, uint32_t rngSeed, uint32_t aiRngSeed,
+                          const BattleScreenRestore* restore)
     : model_(std::move(model)),
       // videotable.h's own citation: the clip variant pick is a cosmetic
       // side channel, deliberately NOT sourced from rng_ (which must stay
@@ -103,13 +105,59 @@ BattleScreen::BattleScreen(BattleModel model, uint32_t rngSeed, uint32_t aiRngSe
       // variantRng_ above.
       aiChanceRng_(aiRngSeed),
       input_(model_, undo_, hud_, unitTypes_, tileInfo_, terrFx_, transFx_, weapons_, soundFx_, camera_, moveAnim_,
-             rng_) {}
+             rng_) {
+    // Stage 9 Task 3: the restore path (this constructor's own header
+    // citation) -- ALL-OR-NOTHING across both streams. Parsed into scratch
+    // engines first so a failure on EITHER side leaves rng_/aiChanceRng_
+    // exactly as the fresh-seed init-list above left them, never a mix of
+    // one restored and one fresh.
+    if (restore) {
+        StdRng candidateRng(rngSeed);
+        StdRng candidateAiRng(aiRngSeed);
+        const bool rngOk = candidateRng.deserializeState(restore->rngState);
+        const bool aiRngOk = candidateAiRng.deserializeState(restore->aiRngState);
+        if (rngOk && aiRngOk) {
+            rng_ = candidateRng;
+            aiChanceRng_ = candidateAiRng;
+        }
+        pendingRestorePlans_ = restore->aiPlans;
+        // Stage 9 Task 5: so a quick-save right after Load writes straight
+        // back to the same save instead of falling into Save As
+        // (currentSaveNameForTest()'s own citation) -- unconditional on
+        // `restore` alone, independent of whether the rng text above
+        // happened to parse (a battle can be genuinely "this save's own
+        // battle" even if its RNG bundle were somehow corrupt, though
+        // save_file.cpp's own parse gate means that never actually reaches
+        // here in practice).
+        currentSaveName_ = restore->displayName;
+    }
+}
 
 // Out-of-line: aiDriver_ is std::unique_ptr<AiTurnDriver> over the
 // forward-declared type (battle_screen.h's own citation) -- this
 // translation unit includes ai_turn_driver.h above, so AiTurnDriver's
 // destructor is visible here for the implicit member teardown to call.
 BattleScreen::~BattleScreen() = default;
+
+// Stage 9 save/load Task 3 (see this method's own header citation for the
+// scenarioStem/displayName asymmetry).
+SaveGame BattleScreen::buildSaveGame() const {
+    SaveGame save;
+    save.state = model_.state;
+    save.playerSide = model_.playerSide;
+    save.night = model_.night;
+    save.selectedUnit = model_.selectedUnit;
+    save.aiControlled = model_.aiControlled;
+    save.rngState = rng_.serializeState();
+    save.aiRngState = aiChanceRng_.serializeState();
+    if (aiDriver_) save.aiPlans = aiDriver_->previousPlans();
+    // T3 quality round (coordinator-ruled): per-hex occupant ORDER, the
+    // seam this header's own doc comment cites -- without this capture,
+    // buildSaveGame() silently returns an empty hexOrders, and the load
+    // path's applyHexOrder/[stacks] machinery has nothing to restore.
+    save.hexOrders = model_.state.multiOccupantHexOrders();
+    return save;
+}
 
 std::optional<int> BattleScreen::findFirstPlayerUnit(int side) const {
     const Roster& roster = model_.set.roster;
@@ -283,8 +331,11 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // ordering (endHalf's own arrival/reset pass, above, is order-
     // independent of this sweep: neither reads mp/fired/movedThisHalf, the
     // only fields endHalf's own tail touches).
+    // Stage 9 Task 11: real Prefs::difficulty + turn-schedule day-phase boost
+    // (difficultyForRules/dayPhaseBonusForRules, battle_screen.h) -- was the
+    // same literal-0 default the idle-rest sweep shared.
     sweepRoutedUnitsForRally(model_.state, model_.state.currentSide, unitTypes_, weapons_, model_.set.map, tileInfo_,
-                            terrFx_, transFx_, rng_, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+                            terrFx_, transFx_, rng_, difficultyForRules(ctx), dayPhaseBonusForRules(ctx));
     if (combatLog_) {
         combatLog_->logTurnTransition(endingTurn, endingHalf, result.turnAdvanced,
                                       combatLogSideSummaryFor(model_, 0), combatLogSideSummaryFor(model_, 1));
@@ -408,6 +459,53 @@ void BattleScreen::openObjectivesReport(AppContext& ctx, OverlayTransition retur
     overlay_ = std::move(brief);
 }
 
+std::optional<std::string> BattleScreen::requireScenarioStem(AppContext& ctx) const {
+    std::string stem = model_.set.manifestPath.stem().string();
+    if (stem.empty()) {
+        // game_set.h's own citation: empty means a hand-built fixture never
+        // routed through loadScenarioSet, not a scenario literally named "".
+        if (ctx.screens)
+            ctx.screens->showNotice(ctx, "This battle has no scenario identity to save (dev fixture?).");
+        return std::nullopt;
+    }
+    return stem;
+}
+
+void BattleScreen::openSaveAs(AppContext& ctx) {
+    const std::optional<std::string> stem = requireScenarioStem(ctx);
+    if (!stem) return;
+
+    SaveGame sg = buildSaveGame();
+    sg.scenarioStem = *stem;
+    // displayName is left at buildSaveGame()'s own default -- the shell
+    // screen fills it from whatever the player types/picks (doSave()'s own
+    // citation).
+
+    ctx.pendingLoadSaveMode = LoadSaveShellMode::kSave;
+    ctx.pendingSaveName = currentSaveName_;  // "" pre-fills nothing (a new save)
+
+    auto shell = std::make_unique<LoadSaveShellScreen>();
+    shell->setPendingSaveGame(std::move(sg));
+    LoadSaveShellScreen* raw = shell.get();
+    shell->setOnDismiss([this, raw](AppContext&) {
+        // raw stays valid until pendingOverlay_ actually applies (handleEvent's
+        // own "overlay is never freed mid-method" ordering, above) -- read its
+        // result BEFORE requesting the close.
+        if (!raw->lastSavedName().empty()) currentSaveName_ = raw->lastSavedName();
+        pendingOverlay_ = OverlayTransition::kClose;
+    });
+    shell->enter(ctx);
+    overlay_ = std::move(shell);
+}
+
+void BattleScreen::openLoadShell(AppContext& ctx) {
+    ctx.pendingLoadSaveMode = LoadSaveShellMode::kLoad;
+    auto shell = std::make_unique<LoadSaveShellScreen>();
+    shell->setOnDismiss([this](AppContext&) { pendingOverlay_ = OverlayTransition::kClose; });
+    shell->enter(ctx);
+    overlay_ = std::move(shell);
+}
+
 void BattleScreen::toggleMenuBar() {
     const bool show = !menuBar_.barVisible();
     menuBar_.setVisible(show);
@@ -475,6 +573,48 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
             break;
         case menu_cmd::kObjectivesReport:
             openObjectivesReport(ctx, OverlayTransition::kClose);
+            break;
+        case menu_cmd::kSaveGame:
+            // spec M1: quick-save to the battle's current name; falls into
+            // Save As (openSaveAs) when the battle has never been named yet.
+            // Coordinator ruling: showNotice(), not rejectHint() -- the
+            // latter's plumbing (hud_ map-hint text) is themed for map-click
+            // ORDER rejection, not a File-menu action.
+            if (anyModalOpen()) {
+                if (ctx.screens) ctx.screens->showNotice(ctx, "Sir, we cannot save a game right now.");
+                break;
+            }
+            if (currentSaveName_.empty()) {
+                openSaveAs(ctx);
+                break;
+            }
+            if (const std::optional<std::string> stem = requireScenarioStem(ctx)) {
+                SaveGame sg = buildSaveGame();
+                sg.scenarioStem = *stem;
+                sg.displayName = currentSaveName_;
+                if (!writeSaveFile(ctx.userSaveDir / (currentSaveName_ + ".sav"), sg))
+                    if (ctx.screens) ctx.screens->showNotice(ctx, "Could not save the game.");
+            }
+            break;
+        case menu_cmd::kSaveAs:
+            if (anyModalOpen()) {
+                if (ctx.screens) ctx.screens->showNotice(ctx, "Sir, we cannot save a game right now.");
+                break;
+            }
+            openSaveAs(ctx);
+            break;
+        case menu_cmd::kLoadGame:
+            if (anyModalOpen()) {
+                if (ctx.screens) ctx.screens->showNotice(ctx, "Sir, we cannot load a game right now.");
+                break;
+            }
+            // menu.md: gates on the SAME abandon-game confirm as New/Exit
+            // (string id 214) -- the Yes branch (handleEvent's confirmModal_
+            // block, above) opens the Load-mode overlay.
+            confirmModalCommand_ = command;
+            confirmModal_ =
+                std::make_unique<ConfirmModal>("Do you wish to abort the game in progress?");
+            confirmModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
             break;
         default:
             // Not wired: nothing to do (MenuBar shouldn't have dispatched it).
@@ -1123,7 +1263,9 @@ void BattleScreen::enter(AppContext& ctx) {
     if (ctx.menuFont) menuBar_.layout(*ctx.menuFont);
     for (int cmd : {menu_cmd::kNew, menu_cmd::kExit, menu_cmd::kEndTurn,
                     menu_cmd::kShowVpLocations, menu_cmd::kCommandTent,
-                    menu_cmd::kCasualtyReport, menu_cmd::kObjectivesReport})
+                    menu_cmd::kCasualtyReport, menu_cmd::kObjectivesReport,
+                    // Stage 9 Task 4: Save Game / Save As / Load Saved Game.
+                    menu_cmd::kSaveGame, menu_cmd::kSaveAs, menu_cmd::kLoadGame})
         menuBar_.setEnabled(cmd, true);
     menuBar_.setChecked(menu_cmd::kShowVpLocations, showVpLocations_);
 
@@ -1192,6 +1334,12 @@ void BattleScreen::enter(AppContext& ctx) {
         // place as ctx.sfx just above.
         combatLog_ = ctx.combatLog;
         input_.setCombatLog(ctx.combatLog);
+        // Stage 9 Task 11: same late-bound pattern as setSfx/setCombatLog just
+        // above -- ctx.paths/ctx.prefs aren't available at BattleScreenInput's
+        // own construction time either. ctx.prefs stays nullable (headless/
+        // tests, the SAME convention ctx.prefs->videoClips below follows).
+        input_.setPaths(&ctx.paths);
+        input_.setPrefs(ctx.prefs);
         // Stage 7 Task 9: the combat-clip table (gamedata/videotable.h),
         // loaded the same way/place as soundFx_ just above.
         videoTable_ = loadVideoTable(ctx.paths.spreadDir() / "VIDEO.TXT");
@@ -1217,6 +1365,14 @@ void BattleScreen::enter(AppContext& ctx) {
             const AiMapContext aiMapCtx{&model_.set.map, &tileInfo_, &terrFx_, &transFx_};
             aiDriver_ = std::make_unique<AiTurnDriver>(*this, model_.set.roster, unitTypes_, weapons_, aiPrefs_,
                                                         aiTotalTurns_, aiChanceRng_, aiMapCtx);
+            // Stage 9 Task 3: apply the constructor's stashed restore
+            // bundle now that aiDriver_ finally exists (BattleScreenRestore
+            // ::aiPlans, battle_screen.h's own pendingRestorePlans_
+            // citation on why this couldn't happen at construction time).
+            if (pendingRestorePlans_) {
+                aiDriver_->restorePreviousPlans(*pendingRestorePlans_);
+                pendingRestorePlans_.reset();
+            }
         }
 
         camera_.emplace(model_.set.map.info.xsize, model_.set.map.info.ysize);
@@ -1369,8 +1525,18 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             const int cmd = confirmModalCommand_;
             confirmModal_.reset();
             if (yes) {
-                if (cmd == menu_cmd::kExit) ctx.quitRequested = true;
-                else if (ctx.screens) ctx.screens->requestPhase(GamePhase::MainMenu);
+                if (cmd == menu_cmd::kExit) {
+                    ctx.quitRequested = true;
+                } else if (cmd == menu_cmd::kNew) {
+                    if (ctx.screens) ctx.screens->requestPhase(GamePhase::MainMenu);
+                } else if (cmd == menu_cmd::kLoadGame) {
+                    // Stage 9 Task 4: the SAME abandon-game confirm (menu.md's
+                    // "Load Saved Game... with an abandon-battle confirm"),
+                    // but Yes routes into the Load-mode overlay instead of
+                    // MainMenu/quit -- openLoadShell's own citation on why
+                    // this is an overlay(_) and not a phase transition.
+                    openLoadShell(ctx);
+                }
             }
         }
         return;
@@ -1431,11 +1597,12 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             pendingResupply_ = PendingResupply::kNone;
             if (confirmed && pending == PendingResupply::kRest && model_.selectedUnit) {
                 const int unitIdx = *model_.selectedUnit;
-                // Task 15 stat buff: wire the real turn-schedule night flag
-                // into the time-of-day bonus (+4 night / +0 day; twilight +2
-                // stays a TODO -- the port's schedule flag is binary).
-                const bool night = TurnController::isNight(ctx.paths, model_.set.info, model_.state);
-                const RestDigInStatParams stat{/*difficulty=*/0, /*timeOfDayBonus=*/night ? 4 : 0};
+                // Task 15 stat buff, Stage 9 Task 11: the real turn-schedule
+                // day-phase boost (dayPhaseBonusForRules -- the full 0/4/2
+                // day/night/dawn-dusk reading, paying off the prior binary-
+                // night approximation) AND the real Prefs::difficulty
+                // (difficultyForRules, battle_screen.h).
+                const RestDigInStatParams stat{difficultyForRules(ctx), dayPhaseBonusForRules(ctx)};
                 const OrderResult r =
                     applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
                              transFx_, weapons_, tier, rng_, stat, &undo_);
@@ -1458,7 +1625,7 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
                 // duplicated endTurnBulkResupply call pair into one and
                 // closes that hole -- human and AI end-turns now share
                 // identical bulk-resupply + idle-rest-sweep behavior.
-                devApplyBulkResupply(tier);
+                devApplyBulkResupply(ctx, tier);
                 finishEndTurn(ctx);
             }
             // Escape-cancelled: no order applied (rest) / no turn advance

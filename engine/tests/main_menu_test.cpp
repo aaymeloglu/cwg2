@@ -1,10 +1,10 @@
 #include <catch2/catch_test_macros.hpp>
 
-#include <cstdlib>
 #include <filesystem>
 #include <memory>
 
 #include "assets/lbm.h"
+#include "corpus_util.h"
 #include "gamedata/gamedata_paths.h"
 #include "platform/framebuffer.h"
 #include "shell/screens/main_menu_screen.h"
@@ -14,6 +14,7 @@
 
 namespace fs = std::filesystem;
 using namespace cwg2;
+using cwg2::test::corpusDataRoot;
 using cwg2::test::RecordingScreenManager;
 
 namespace {
@@ -30,10 +31,7 @@ void clickButton(MainMenuScreen& s, AppContext& ctx, int id) {
 
 // The CWG2DATA root for corpus-gated cases (same convention as the other corpus
 // tests): CWG2_DATA if set, else the repo's iso/CWG2DATA.
-fs::path corpusRoot() {
-    if (const char* env = std::getenv("CWG2_DATA")) return fs::path(env);
-    return fs::path(CWG2_REPO_ROOT) / "iso" / "CWG2DATA";
-}
+fs::path corpusRoot() { return corpusDataRoot() / "CWG2DATA"; }
 
 }  // namespace
 
@@ -98,6 +96,30 @@ TEST_CASE("each enabled button routes to its phase") {
         CHECK(rec.lastRequested == c.phase);
         CHECK_FALSE(ctx.quitRequested);
     }
+}
+
+// Stage 9 T4: LOAD SAVED GAME must always land in Load mode, even if a
+// PREVIOUS battle's Save As left ctx.pendingLoadSaveMode/pendingSaveName
+// dirty (AppContext is one long-lived object for the whole session --
+// main_menu_screen.cpp's own citation on why this route resets rather than
+// relying on it having been freshly set already, unlike vsAiEntry's
+// "harmless if stale" reasoning right below).
+TEST_CASE("Stage 9 T4: LOAD SAVED GAME resets pendingLoadSaveMode to Load, "
+         "clearing a stale Save mode/name from an earlier battle") {
+    AppContext ctx{};
+    RecordingScreenManager rec;
+    ctx.screens = &rec;
+    // Simulate the dirty leftover a battle's Save As would leave behind.
+    ctx.pendingLoadSaveMode = LoadSaveShellMode::kSave;
+    ctx.pendingSaveName = "STALE";
+
+    MainMenuScreen screen;
+    screen.enter(ctx);
+    clickButton(screen, ctx, kBtnLoadSavedGame);
+
+    CHECK(rec.lastRequested == GamePhase::LoadSaveShell);
+    CHECK(ctx.pendingLoadSaveMode == LoadSaveShellMode::kLoad);
+    CHECK(ctx.pendingSaveName.empty());
 }
 
 TEST_CASE("Stage 7 Task 15: BATTLES stamps vsAiEntry=true, MULTI PLAYER stamps "

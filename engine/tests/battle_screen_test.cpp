@@ -9,13 +9,13 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
-#include <cstdlib>
 #include <fstream>
 #include <string>
 
 #include "assets/indexed_image.h"
 #include "battle/battle_model.h"
 #include "battle/hex_geometry.h"
+#include "corpus_util.h"
 #include "gamedata/game_set.h"
 #include "gamedata/resolve_sibling.h"
 #include "gamedata/soundfx.h"
@@ -28,6 +28,7 @@
 #include "shell/prefs.h"
 #include "shell/screens/battle_screen.h"
 #include "shell/screens/command_tent_screen.h"
+#include "shell/screens/load_save_screen.h"
 #include "shell_test_util.h"
 #include "ui/cursor.h"
 #include "ui/font_atlas.h"
@@ -35,6 +36,7 @@
 namespace fs = std::filesystem;
 using namespace cwg2;
 using cwg2::test::buildFixtureModel;
+using cwg2::test::corpusDataRoot;
 using cwg2::test::RecordingScreenManager;
 using cwg2::test::TempDir;
 using cwg2::test::writeMinimalLbm;
@@ -165,6 +167,27 @@ const std::string kTerrFxText =
     "1\tGrass\t1\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
     "1\tGrass\t3\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
     "1\tGrass\t3\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
+
+// Stage 9 Task 11 spec-review fix round: kTerrFxText's own O-digin/H-digin
+// columns are BOTH 0 (see kTerrFxText's own column layout above), so the
+// dig-in stat buff's N is ALWAYS 0 there regardless of P -- no observable
+// stat7/8 signal, which is why the T11 devIssueRest wiring test uses the
+// Rest order (O-Rest/H-Rest=-8/-8) instead. This is the SAME table with
+// O-digin/H-digin changed to 8/6 (the only columns touched -- "Dig In?"
+// stays 1, so the order's own legality gate is unaffected), written over a
+// Harness's own TERRFX.TXT file (BEFORE enter(), which reads it fresh) by
+// the issueDigIn wiring test below, giving THAT order the same kind of
+// observable N>0 signal devIssueRest already had.
+const std::string kDigInRecoveryTerrFxText =
+    " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
+    "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
+    "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n"
+    "1\tGrass\t4\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t8\t6\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t4\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t8\t6\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t1\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t8\t6\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t1\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t8\t6\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t3\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t8\t6\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
+    "1\tGrass\t3\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t8\t6\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
 
 // TRANSFX.TXT (spec-review fix round): the real bitmask->TERRFX-id join
 // BattleScreen::enter() now also loads unconditionally -- bit 1 -> id 1
@@ -2644,6 +2667,275 @@ TEST_CASE("Task 8.5: the Dig-in button sets dugIn, zeroes MP, and clears undo") 
     CHECK(s.undoEmpty());  // applyDigIn CLEARS undo, never pushes
 }
 
+// --- Stage 9 Task 11: difficulty/day-phase shell wiring -------------------
+//
+// The rules-layer consumers (statDamageSuccessProbability's difficulty arms,
+// combat_DrlTurnScheduleDamageBoost's 0/4/2 day-phase boost) are already
+// exhaustively formula-tested in attrition_test.cpp with hand-picked ints;
+// what THOSE tests can't see is whether the shell actually supplies the
+// real Prefs::difficulty/turn-schedule values instead of the literal-0
+// defaults every call site used to hand RestDigInStatParams/resolveAttack
+// (orders.h's own RestDigInStatParams citation, combat.h's own resolveAttack
+// citation). rng_ is a concrete StdRng (not FixedRng-injectable through
+// BattleScreen, this class's own constructor citation), so a value-boundary
+// test through a real RNG roll would be non-deterministic; these tests
+// instead check the RESOLVED values devDifficultyForRules/
+// devDayPhaseBonusForRules actually feed the rules layer -- the same
+// "testable decision, not side-effect" seam class as devVoiceForUnit.
+TEST_CASE("Stage 9 Task 11 [RE]: BattleScreenInput's own difficulty/day-phase seam "
+          "(issueDigIn/finalizeAttack) reads the real Prefs::difficulty, not the literal-0 "
+          "default -- proven by flipping ctx.prefs between Beginner and Advanced") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);  // ctx.prefs unset -- BattleScreenInput's own nullptr-safe degrade
+    CHECK(s.devDifficultyForRulesForTest() == 0);
+
+    Prefs prefs;
+    prefs.difficulty = Difficulty::Advanced;
+    h.ctx.prefs = &prefs;
+    s.enter(h.ctx);  // re-enter: setPrefs is late-bound, refreshed every enter() (this file's own citation)
+    CHECK(s.devDifficultyForRulesForTest() == 2);  // Difficulty::Advanced's int value, not 0
+}
+
+TEST_CASE("Stage 9 Task 11 [RE]: BattleScreenInput's own difficulty/day-phase seam "
+          "(issueDigIn/finalizeAttack) reads the real turn-schedule day-phase boost, not the "
+          "literal-0 default -- proven by advancing state.turn across kTurnTimeText's own "
+          "day/day/night rows") {
+    Harness h;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    // kTurnTimeText: 3 rows, index 0/1 day (col1=0), index 2 night (col1=1);
+    // makeBareMap's own info.firstTurn.hour=0 -- turn 1 -> index 0 (day),
+    // turn 3 -> index (0+2)%3=2 (night), matching the isNight test's own
+    // rotation math (turn_test.cpp).
+    CHECK(s.model().state.turn == 1);
+    CHECK(s.devDayPhaseBonusForRulesForTest() == 0);  // day
+    s.modelForTest().state.turn = 3;
+    CHECK(s.devDayPhaseBonusForRulesForTest() == 4);  // night
+}
+
+TEST_CASE("Stage 9 Task 11 [RE]: BattleScreen's own four independent call sites "
+          "(devIssueRest/devApplyBulkResupply/finishEndTurn/the rest-modal confirm handler) "
+          "read the SAME real Prefs::difficulty and turn-schedule day-phase boost through "
+          "difficultyForRules/dayPhaseBonusForRules, not a literal-0 default") {
+    Harness h;
+    Prefs prefs;
+    prefs.difficulty = Difficulty::Intermediate;
+    h.ctx.prefs = &prefs;
+
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    CHECK(s.devDifficultyForRules(h.ctx) == 1);  // Difficulty::Intermediate's int value
+    CHECK(s.devDayPhaseBonusForRules(h.ctx) == 0);  // turn 1 -> index 0 -> day
+
+    s.modelForTest().state.turn = 3;  // -> index 2 -> night (this file's own rotation citation above)
+    CHECK(s.devDayPhaseBonusForRules(h.ctx) == 4);
+}
+
+// The seam tests above prove difficultyForRules()/dayPhaseBonusForRules()
+// (the HELPERS) resolve correctly; they can't catch a call site that stops
+// USING the helper (e.g. a revert back to a literal RestDigInStatParams{}).
+// This test drives the real devIssueRest() call site end to end through a
+// real StdRng (rng_ is a concrete StdRng, not FixedRng-injectable, this
+// class's own constructor citation) to an OBSERVABLE stat outcome. Both runs
+// add the SAME high-u7 leader (u7=99, rules_test::makeCapNeverBindsLeader's
+// own u7 value, added by hand here the same way the Stage 8 W3 fix-round
+// test above does -- combat_test_util.h isn't included in this file) so
+// FUN_00466640's rest/dig-in cap (Stage 9 Task 10) never crushes either
+// run's observation, isolating the comparison to P alone. The Advanced run
+// ALSO sets stat10/stat11 to a deliberately extreme negative pair (-1000
+// each, a contrived probe value, not a realistic in-game stat -- the SAME
+// class of hand-picked value attrition_test.cpp's own difficulty-2 formula
+// tests already use) so difficulty 2's own formula (combat.h's own
+// statDamageSuccessProbability citation) computes P = 0 - 20 +
+// round((99*2.0-1000-1000)*0.25) = deeply negative, mathematically BELOW
+// rng.roll(0,99)'s own [0,99] floor -- the rest buff can NEVER succeed a
+// single roll, so stat7/stat8 stay EXACTLY at their starting value.
+// Difficulty 0 (Beginner, ctx.prefs unset) uses the SAME leader but default
+// stat10/stat11 (irrelevant to a flat P=65) -- near-certain (not merely
+// possible, matching this file's own established "FixedRng-free real
+// StdRng... near-certain" precedent above) to succeed at least once across
+// kTerrFxText's own nonzero O-Rest/H-Rest columns, raising stat7/stat8. If
+// devIssueRest silently reverted to the literal difficulty-0 default, the
+// Advanced run would ALSO show P=65's near-certain rise instead of staying
+// flat -- exactly the mutation this test exists to catch.
+TEST_CASE("Stage 9 Task 11 [RE]: devIssueRest threads the real Prefs::difficulty end to end into "
+          "the rest stat buff's actual roll -- Advanced's formula arm computes a mathematically-"
+          "impossible P, leaving stat7/stat8 EXACTLY unchanged, while Beginner's P=65 raises them "
+          "with the SAME real StdRng, terrain fixture, and cap-never-binds leader") {
+    Harness h;
+    // Spec-review fix round: FIXED rngSeed (not the ctor's own random_device
+    // default) -- the Beginner leg's "near-certain" P=65/N=8 rise is near-
+    // certain, not certain, so a random_device-seeded run was a ~1/2200-ish
+    // flake (0.35^8 all-fail chance across 8 trials, times two stat fields).
+    // Seed 1 verified (empirically, this fix round) to roll at least one
+    // success on both stat7/stat8 -- the Advanced leg doesn't need seed
+    // stability at all (P is mathematically impossible regardless of roll
+    // value), so both legs use the SAME fixed seed for symmetry.
+    BattleScreen sBeginner(makeTestModel(), /*rngSeed=*/1);
+    sBeginner.enter(h.ctx);  // ctx.prefs unset -> devDifficultyForRules degrades to 0 (Beginner)
+    sBeginner.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
+    sBeginner.setSupplyPoolForTest(0, 10000);
+    {
+        BattleState& st = sBeginner.modelForTest().state;
+        LeaderState commander;
+        commander.u7 = 99;
+        st.leaders.push_back(commander);
+        st.units[0].leaderIdx = int(st.leaders.size()) - 1;
+    }
+    const int stat7Before = sBeginner.model().state.units[0].stat7;
+    const int stat8Before = sBeginner.model().state.units[0].stat8;
+    REQUIRE(sBeginner.devIssueRest(h.ctx, SupplyTier::kFull).ok);
+    CHECK(sBeginner.model().state.units[0].stat7 > stat7Before);
+    CHECK(sBeginner.model().state.units[0].stat8 > stat8Before);
+
+    Prefs prefs;
+    prefs.difficulty = Difficulty::Advanced;
+    h.ctx.prefs = &prefs;
+    BattleScreen sAdvanced(makeTestModel(), /*rngSeed=*/1);
+    sAdvanced.enter(h.ctx);
+    sAdvanced.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    sAdvanced.setSupplyPoolForTest(0, 10000);
+    {
+        BattleState& st = sAdvanced.modelForTest().state;
+        LeaderState commander;
+        commander.u7 = 99;
+        st.leaders.push_back(commander);
+        st.units[0].leaderIdx = int(st.leaders.size()) - 1;
+        st.units[0].stat10 = -1000;
+        st.units[0].stat11 = -1000;
+    }
+    const int stat7Before2 = sAdvanced.model().state.units[0].stat7;
+    const int stat8Before2 = sAdvanced.model().state.units[0].stat8;
+    REQUIRE(sAdvanced.devIssueRest(h.ctx, SupplyTier::kFull).ok);
+    CHECK(sAdvanced.model().state.units[0].stat7 == stat7Before2);
+    CHECK(sAdvanced.model().state.units[0].stat8 == stat8Before2);
+}
+
+// Spec-review fix round (MEDIUM): the seam tests above only prove
+// BattleScreenInput's difficultyForRules()/dayPhaseBonusForRules() (the
+// HELPERS) resolve correctly -- reverting issueDigIn's own
+// `RestDigInStatParams{difficultyForRules(), dayPhaseBonusForRules()}` back
+// to a literal `RestDigInStatParams{}` left the full 1118-test suite GREEN,
+// because nothing exercised the CALL SITE end to end. This is devIssueRest's
+// own test, retargeted at devIssueDigIn: SAME cap-never-binds leader (u7=99)
+// + extreme-negative stat10/stat11 trick for the impossible-P Advanced leg
+// (applyRestDigInCap, Stage 9 Task 10, is a real caller of the SAME
+// leaderU7-keyed cap for dig-in too -- orders.cpp's own applyRestDigInStatBuff
+// citation: digIn=true shares the identical stat-buff/cap function rest
+// uses). The ONE new ingredient: kTerrFxText's own O-digin/H-digin are BOTH
+// 0 (this file's own kDigInRecoveryTerrFxText citation above), so this test
+// overwrites the Harness's own TERRFX.TXT file with that 8/6-digin variant
+// BEFORE enter() (enter() reads the file fresh each call) to get an N>0
+// signal on dig-in specifically, matching devIssueRest's own reliance on
+// kTerrFxText's nonzero O-Rest/H-Rest.
+TEST_CASE("Stage 9 Task 11 [RE]: devIssueDigIn threads the real Prefs::difficulty end to end into "
+          "the dig-in stat buff's actual roll -- Advanced's formula arm computes a mathematically-"
+          "impossible P, leaving stat7/stat8 EXACTLY unchanged, while Beginner's P=65 raises them "
+          "with the SAME real StdRng and cap-never-binds leader") {
+    Harness h;
+    writeTextFile(h.dir / "SPREAD" / "TERRFX.TXT", kDigInRecoveryTerrFxText);
+    BattleScreen sBeginner(makeTestModel(), /*rngSeed=*/1);  // seed choice: this test's own citation above
+    sBeginner.enter(h.ctx);  // ctx.prefs unset -> Beginner; reads the overwritten TERRFX.TXT fresh
+    sBeginner.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
+    sBeginner.setSupplyPoolForTest(0, 10000);
+    {
+        BattleState& st = sBeginner.modelForTest().state;
+        LeaderState commander;
+        commander.u7 = 99;
+        st.leaders.push_back(commander);
+        st.units[0].leaderIdx = int(st.leaders.size()) - 1;
+    }
+    const int stat7Before = sBeginner.model().state.units[0].stat7;
+    const int stat8Before = sBeginner.model().state.units[0].stat8;
+    REQUIRE(sBeginner.devIssueDigIn().ok);
+    CHECK(sBeginner.model().state.units[0].stat7 > stat7Before);
+    CHECK(sBeginner.model().state.units[0].stat8 > stat8Before);
+
+    Prefs prefs;
+    prefs.difficulty = Difficulty::Advanced;
+    h.ctx.prefs = &prefs;
+    BattleScreen sAdvanced(makeTestModel(), /*rngSeed=*/1);
+    sAdvanced.enter(h.ctx);
+    sAdvanced.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    sAdvanced.setSupplyPoolForTest(0, 10000);
+    {
+        BattleState& st = sAdvanced.modelForTest().state;
+        LeaderState commander;
+        commander.u7 = 99;
+        st.leaders.push_back(commander);
+        st.units[0].leaderIdx = int(st.leaders.size()) - 1;
+        st.units[0].stat10 = -1000;
+        st.units[0].stat11 = -1000;
+    }
+    const int stat7Before2 = sAdvanced.model().state.units[0].stat7;
+    const int stat8Before2 = sAdvanced.model().state.units[0].stat8;
+    REQUIRE(sAdvanced.devIssueDigIn().ok);
+    CHECK(sAdvanced.model().state.units[0].stat7 == stat7Before2);
+    CHECK(sAdvanced.model().state.units[0].stat8 == stat8Before2);
+}
+
+// Spec-review fix round (MEDIUM): the reviewer's second uncaught mutation --
+// reverting finalizeAttack's own resolveAttack call back to its pre-T11
+// (defaulted difficulty=0/timeOfDayBonus=0) form -- also left the full
+// suite green. This drives finalizeAttack (via devIssueAttack, the SAME
+// entry point a real attack click AND every AI attack reach, this file's
+// own devIssueAttack citation) end to end to an observable stat outcome on
+// the DEFENDER: resolveAttack's own per-defender decrement package
+// (combat.cpp's own applyDecrement citation) fires an UNCONDITIONAL
+// TerrainDamageClass::kDefend terrain decrement AND a hot-lead decrement on
+// every real defender, both keyed off THAT unit's own stat10/stat11/
+// leaderU7For -- the SAME statDamageSuccessProbability difficulty arm
+// devIssueRest's own test exercises. No leader/cap trick needed here
+// (applyRestDigInCap is a rest/dig-in-only post-step, never called from the
+// attack path) -- the defender's own stat10/stat11 alone, set extreme
+// negative, drive P deeply negative with NO leader at all (leaderU7For's
+// own no-leader-fallback reads 0, which only helps here since it doesn't
+// need to be canceled out). makeAdjacentAttackModel() (this file's own
+// Stage 7 Task 9 fixture) puts a live, single (unstacked) defender exactly
+// one hex away, so a single devIssueAttack click resolves immediately, no
+// stack-choice modal.
+TEST_CASE("Stage 9 Task 11 [RE]: devIssueAttack (via finalizeAttack/resolveAttack) threads the "
+          "real Prefs::difficulty end to end into the defender's per-attack org/health decrement "
+          "-- Advanced's formula arm computes a mathematically-impossible P, leaving the "
+          "defender's stat7/stat8 EXACTLY unchanged, while Beginner's P=65 lowers them with the "
+          "SAME real StdRng and attack fixture") {
+    Harness h;
+    // Seed choice: verified (this fix round) to roll at least one Beginner-
+    // leg success on the defender's kDefend terrain component (O-Defend=8/
+    // H-Defend=14 -> N=4/N=7, kTerrFxText's own citation) across this
+    // fixture's single attack.
+    BattleScreen sBeginner(makeAdjacentAttackModel(), /*rngSeed=*/1);
+    sBeginner.enter(h.ctx);  // ctx.prefs unset -> Beginner
+    sBeginner.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
+    REQUIRE(*sBeginner.model().selectedUnit == 0);
+    const int stat7Before = sBeginner.model().state.units[1].stat7;  // the DEFENDER (Union, unit 1)
+    const int stat8Before = sBeginner.model().state.units[1].stat8;
+    const AttackResult rBeginner = sBeginner.devIssueAttack(h.ctx, /*toCol=*/5, /*toRow=*/6);  // hex 506
+    REQUIRE(rBeginner.ok);
+    CHECK(sBeginner.model().state.units[1].stat7 < stat7Before);
+    CHECK(sBeginner.model().state.units[1].stat8 < stat8Before);
+
+    Prefs prefs;
+    prefs.difficulty = Difficulty::Advanced;
+    h.ctx.prefs = &prefs;
+    BattleScreen sAdvanced(makeAdjacentAttackModel(), /*rngSeed=*/1);
+    sAdvanced.enter(h.ctx);
+    sAdvanced.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*sAdvanced.model().selectedUnit == 0);
+    // The DEFENDER's own stat10/stat11 (not the attacker's) -- kDefend/hot-
+    // lead both key off the unit ROLE they're decrementing, resolveAttack's
+    // own applyDecrement(defenderIdx, ...) citation.
+    sAdvanced.modelForTest().state.units[1].stat10 = -1000;
+    sAdvanced.modelForTest().state.units[1].stat11 = -1000;
+    const int stat7Before2 = sAdvanced.model().state.units[1].stat7;
+    const int stat8Before2 = sAdvanced.model().state.units[1].stat8;
+    const AttackResult rAdvanced = sAdvanced.devIssueAttack(h.ctx, /*toCol=*/5, /*toRow=*/6);
+    REQUIRE(rAdvanced.ok);
+    CHECK(sAdvanced.model().state.units[1].stat7 == stat7Before2);
+    CHECK(sAdvanced.model().state.units[1].stat8 == stat8Before2);
+}
+
 TEST_CASE("Task 8.5: the 'R' hotkey opens the rest-and-resupply ladder modal") {
     Harness h;
     BattleScreen s(makeTestModel());
@@ -2720,6 +3012,19 @@ TEST_CASE("Stage 8 W3 fix round (quality review CRITICAL catch): the HUMAN end-t
     s.enter(h.ctx);
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening handover modal
     s.setSupplyPoolForTest(0, 10000);
+
+    // A high-u7 leader wired directly onto unit 0's state so the FUN_00466640
+    // rest/dig-in cap (Stage 9 Task 10) doesn't crush the stat7/8 rise this
+    // test's own point is to observe -- makeTestModel()'s own roster carries
+    // no leaders (shared by many other tests, left untouched here), so this
+    // one test adds a LeaderState directly rather than widening that fixture.
+    {
+        BattleState& st = s.modelForTest().state;
+        LeaderState commander;
+        commander.u7 = 99;
+        st.leaders.push_back(commander);
+        st.units[0].leaderIdx = int(st.leaders.size()) - 1;
+    }
 
     const int mpBefore = s.model().state.units[0].mp;
     REQUIRE(mpBefore > 0);  // idle -- never moved, still at its full allotment (the sweep's own gate)
@@ -3032,15 +3337,12 @@ TEST_CASE("battleTurnCount applies the scf.md formula") {
 // --- Corpus: real BULL1 ground truth (battlefield.md "Turn 1 out of 48") --
 
 namespace {
-fs::path corpusDataRoot() {
-    if (const char* env = std::getenv("CWG2_DATA")) return fs::path(env);
-    return fs::path(CWG2_REPO_ROOT) / "iso" / "CWG2DATA";
-}
+fs::path corpusRoot() { return corpusDataRoot() / "CWG2DATA"; }
 }  // namespace
 
 TEST_CASE("corpus: BULL1's real ftime/ltime/dates produce battlefield.md's captured turn count",
          "[corpus]") {
-    const fs::path root = corpusDataRoot();
+    const fs::path root = corpusRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
 
     const GameDataPaths paths{root};
@@ -3058,7 +3360,7 @@ TEST_CASE("corpus: BULL1's real ftime/ltime/dates produce battlefield.md's captu
 
 TEST_CASE("corpus: the real TURNTIME.TXT/SOUNDFX.TXT rows produce the pinned Dawn/Dusk/Night cue, "
          "and all three WAVs actually ship [RE av.md Stage 7 Task 10]", "[corpus]") {
-    const fs::path root = corpusDataRoot();
+    const fs::path root = corpusRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root};
 
@@ -3106,7 +3408,7 @@ TEST_CASE("corpus: the four endgame result movies are ABSENT from the shipped pr
          "them, THIS test tells us so -- flip it to CHECK_NOTHROW at that point, which is also "
          "the signal that BattleScreen::openEndgameReport's ctx.playClip call starts actually "
          "playing something instead of silently skipping", "[corpus]") {
-    const fs::path root = corpusDataRoot();
+    const fs::path root = corpusRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     const GameDataPaths paths{root};
 
@@ -3119,7 +3421,7 @@ TEST_CASE("corpus: the four endgame result movies are ABSENT from the shipped pr
 TEST_CASE("corpus: BULL1/Confederate auto-selects unit 1003 (Potomac Army) and centres per "
          "FUN_004b7660 (battlefield.md SELECTION LOGIC / CAMERA CENTRING)",
          "[corpus]") {
-    const fs::path root = corpusDataRoot();
+    const fs::path root = corpusRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
 
     AppContext ctx;
@@ -3160,7 +3462,7 @@ TEST_CASE("corpus: cursor is the sword over the map, the hand over the bottom "
     // straight from the corpus path here, independent of the Harness's own
     // (synthetic) ctx.paths that BattleScreen::enter() reads everything else
     // from.
-    const fs::path root = corpusDataRoot();
+    const fs::path root = corpusRoot();
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
 
     Harness h;
@@ -3948,4 +4250,252 @@ TEST_CASE("Stage 8 W1-C [INV]: a morale-break outcome writes a BRK line per side
     CHECK(brk[0].find("unit=1(") != std::string::npos);
     CHECK(brk[0].find("outcome=retreat") != std::string::npos);
     CHECK(brk[0].find("toHex=606") != std::string::npos);
+}
+
+// --- Stage 9 Task 4: battle-menu save/save-as/load wiring -------------------
+
+namespace {
+// makeTestModel()'s own makeSet() fixture, but with ScenarioSet::manifestPath
+// set -- the save lanes' own requireScenarioStem() gate (battle_screen.cpp)
+// refuses a fixture with no scenario identity, which is exactly what plain
+// makeTestModel() has (game_set.h's own citation: a hand-built ScenarioSet
+// never routed through loadScenarioSet is empty by construction). Tests that
+// specifically exercise THAT refusal use makeTestModel() directly instead.
+BattleModel makeSaveableTestModel(int side = 0) {
+    ScenarioSet set = makeSet();
+    set.manifestPath = "SCENARIO/TESTBTL.NSC";
+    return buildFixtureModel(std::move(set), side);
+}
+
+// Opens the File menu and clicks the entry whose command is `cmd` -- the
+// generic sibling of openAbortConfirm() above (that one also asserts a
+// confirm modal opened; kSaveGame/kSaveAs don't always open one, so this
+// stops right after the click and leaves assertions to the caller).
+// `showBar`: false when the caller already showed the bar itself (the
+// modal-open gate tests below need the bar SHOWN BEFORE the blocking modal
+// opens -- the "Toggle the Menu Bar" HUD button click is itself an ordinary
+// event that a later-opened resupplyModal_ would swallow the same as any
+// other, so toggling it on AFTER can never reach the bar at all).
+void clickFileMenuEntry(BattleScreen& s, AppContext& ctx, int cmd, bool showBar = true) {
+    if (showBar) s.handleEvent(ctx, clickMenuButton());  // show the bar
+    s.handleEvent(ctx, clickHeaderOf(s.menuBar(), 0));   // File (column 0)
+    const int entry = entryIndexOf(s.menuBar(), 0, cmd);
+    REQUIRE(entry >= 0);
+    s.handleEvent(ctx, clickEntryOf(s.menuBar(), 0, entry));
+}
+}  // namespace
+
+TEST_CASE("Task 4: Save Game with no scenario identity refuses with a notice, never writes") {
+    Harness h;
+    installMenuFont(h.ctx);
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.userSaveDir = h.dir / "SAVEGAME";
+    BattleScreen s(makeTestModel());  // manifestPath empty -- the dev-fixture case
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening modal
+
+    clickFileMenuEntry(s, h.ctx, menu_cmd::kSaveGame);
+    CHECK(rec.noticeShown);
+    CHECK_FALSE(s.overlayOpen());       // never even opens Save As
+    CHECK(s.currentSaveNameForTest().empty());
+    REQUIRE_FALSE(fs::exists(h.ctx.userSaveDir));  // nothing written, dir never created
+}
+
+TEST_CASE("Task 4: quick-save with no name yet opens Save As instead of writing directly") {
+    Harness h;
+    installMenuFont(h.ctx);
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.userSaveDir = h.dir / "SAVEGAME";
+    BattleScreen s(makeSaveableTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+
+    REQUIRE(s.currentSaveNameForTest().empty());  // never named yet
+    clickFileMenuEntry(s, h.ctx, menu_cmd::kSaveGame);
+
+    CHECK(s.overlayOpen());  // fell into Save As, not a direct write
+    CHECK(h.ctx.pendingLoadSaveMode == LoadSaveShellMode::kSave);
+    CHECK(h.ctx.pendingSaveName.empty());
+}
+
+TEST_CASE("Task 4: Save As writes a real file, closes the overlay, and remembers the name") {
+    Harness h;
+    installMenuFont(h.ctx);
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.userSaveDir = h.dir / "SAVEGAME";
+    BattleScreen s(makeSaveableTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+
+    clickFileMenuEntry(s, h.ctx, menu_cmd::kSaveAs);
+    REQUIRE(s.overlayOpen());
+    CHECK(h.ctx.pendingLoadSaveMode == LoadSaveShellMode::kSave);
+
+    // Type a name then click the (now-labeled) Save button -- events forward
+    // straight into the overlay (battle_screen.cpp's own "overlay_ swallows
+    // every event" citation), using the shell screen's OWN public geometry,
+    // exactly like load_save_screen_test.cpp drives it standalone.
+    for (char c : std::string("TESTSAV")) s.handleEvent(h.ctx, UiEvent::text(c));
+    const Rect btn = LoadSaveShellScreen::buttonRect(kLoadButton);  // doubles as Save in this mode
+    s.handleEvent(h.ctx, UiEvent::mouseDown(btn.x + btn.w / 2, btn.y + btn.h / 2));
+
+    CHECK_FALSE(s.overlayOpen());  // closed itself on a successful save
+    CHECK(s.currentSaveNameForTest() == "TESTSAV");
+    REQUIRE(fs::exists(h.ctx.userSaveDir / "TESTSAV.sav"));
+
+    std::string err;
+    const std::optional<SaveGame> loaded = loadSaveFile(h.ctx.userSaveDir / "TESTSAV.sav", &err);
+    REQUIRE(loaded.has_value());
+    CHECK(loaded->scenarioStem == "TESTBTL");
+    CHECK(loaded->displayName == "TESTSAV");
+}
+
+TEST_CASE("Task 4: a named quick-save writes straight to the current name, no overlay") {
+    Harness h;
+    installMenuFont(h.ctx);
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.userSaveDir = h.dir / "SAVEGAME";
+    BattleScreen s(makeSaveableTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+
+    // Name it via Save As first (the flow the previous test already proves).
+    clickFileMenuEntry(s, h.ctx, menu_cmd::kSaveAs);
+    for (char c : std::string("MYBTL")) s.handleEvent(h.ctx, UiEvent::text(c));
+    const Rect saveBtn = LoadSaveShellScreen::buttonRect(kLoadButton);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(saveBtn.x + saveBtn.w / 2, saveBtn.y + saveBtn.h / 2));
+    REQUIRE(s.currentSaveNameForTest() == "MYBTL");
+
+    std::string err;
+    const std::optional<SaveGame> firstWrite = loadSaveFile(h.ctx.userSaveDir / "MYBTL.sav", &err);
+    REQUIRE(firstWrite.has_value());
+    CHECK(firstWrite->state.currentSide == 0);  // side 0 opens turn 1 (makeSaveableTestModel's default)
+
+    // Advance the half (currentSide flips 0->1 -- turn ITSELF doesn't advance
+    // until BOTH sides have gone, but currentSide is enough to prove the
+    // SECOND write below is a genuinely fresh snapshot, not a no-op reread of
+    // the first file) so the two writes are provably distinguishable, then
+    // quick-save. The bar is ALREADY visible from the clickFileMenuEntry()
+    // call above and nothing hid it -- showBar=false here for the same
+    // reason the modal-open gate tests need it (clickFileMenuEntry's own
+    // citation): a second unconditional toggle would turn the bar back OFF,
+    // silently making the click below a no-op that this test's own weaker
+    // first draft (T4 quality pass) failed to catch.
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    REQUIRE(s.resupplyModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // confirm bulk resupply -> endHalf
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the handover modal
+    REQUIRE(s.model().state.currentSide == 1);
+
+    clickFileMenuEntry(s, h.ctx, menu_cmd::kSaveGame, /*showBar=*/false);
+    CHECK_FALSE(s.overlayOpen());  // direct write -- no shell screen involved
+    CHECK(s.currentSaveNameForTest() == "MYBTL");
+    REQUIRE(fs::exists(h.ctx.userSaveDir / "MYBTL.sav"));
+
+    const std::optional<SaveGame> secondWrite = loadSaveFile(h.ctx.userSaveDir / "MYBTL.sav", &err);
+    REQUIRE(secondWrite.has_value());
+    CHECK(secondWrite->state.currentSide == 1);  // the SECOND write's own state -- a real re-save happened
+}
+
+TEST_CASE("Task 4 [INV]: Save/Save As are refused with a notice while a modal is open") {
+    Harness h;
+    installMenuFont(h.ctx);
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.userSaveDir = h.dir / "SAVEGAME";
+    BattleScreen s(makeSaveableTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+
+    // Show the bar BEFORE opening the resupply modal -- the "Toggle the Menu
+    // Bar" HUD button click is itself an ordinary event a subsequently-open
+    // resupplyModal_ would swallow just like any other (clickFileMenuEntry's
+    // own citation on showBar).
+    s.handleEvent(h.ctx, clickMenuButton());
+
+    // The bulk-resupply modal (Task 8.5's own end-turn-opens-it-first
+    // behavior) is the ONE modal that does NOT structurally block a menu-bar
+    // click from reaching dispatchMenuCommand (checked AFTER menuBar_ in
+    // handleEvent, unlike turnModal_/confirmModal_/stackChoiceModal_/
+    // overlay_, which all swallow-and-return earlier) -- the case
+    // anyModalOpen()'s own citation calls out as load-bearing, not merely
+    // defensive.
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    REQUIRE(s.resupplyModalOpen());
+
+    clickFileMenuEntry(s, h.ctx, menu_cmd::kSaveAs, /*showBar=*/false);
+    CHECK(rec.noticeShown);
+    CHECK_FALSE(s.overlayOpen());
+    CHECK(s.resupplyModalOpen());  // untouched -- the click never disturbed it
+    REQUIRE_FALSE(fs::exists(h.ctx.userSaveDir));
+}
+
+TEST_CASE("Task 4: Load Saved Game routes through the abort confirm; Yes opens Load mode, No cancels") {
+    Harness h;
+    installMenuFont(h.ctx);
+    RecordingScreenManager rec;
+    rec.cannedPrevious = GamePhase::ScenarioSelect;  // never consulted -- overlay path, not a phase change
+    h.ctx.screens = &rec;
+    h.ctx.userSaveDir = h.dir / "SAVEGAME";
+    BattleScreen s(makeSaveableTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+
+    clickFileMenuEntry(s, h.ctx, menu_cmd::kLoadGame);
+    REQUIRE(s.confirmModalOpen());
+    CHECK(s.confirmModal()->message() == "Do you wish to abort the game in progress?");
+    CHECK_FALSE(s.overlayOpen());
+    CHECK_FALSE(rec.lastRequested.has_value());  // never a real phase transition
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No -- battle unaffected
+    CHECK_FALSE(s.confirmModalOpen());
+    CHECK_FALSE(s.overlayOpen());
+    CHECK_FALSE(rec.lastRequested.has_value());
+
+    // The bar is already visible from the first clickFileMenuEntry() above and
+    // nothing hid it in between -- a second unconditional toggle would turn it
+    // back OFF (clickFileMenuEntry's own showBar citation).
+    clickFileMenuEntry(s, h.ctx, menu_cmd::kLoadGame, /*showBar=*/false);
+    REQUIRE(s.confirmModalOpen());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
+    CHECK_FALSE(s.confirmModalOpen());
+    CHECK(s.overlayOpen());
+    CHECK(h.ctx.pendingLoadSaveMode == LoadSaveShellMode::kLoad);
+    CHECK_FALSE(rec.lastRequested.has_value());  // STILL no real phase change (T5's own seam)
+
+    // Backing out of the Load overlay is harmless -- the battle is still
+    // alive underneath (openLoadShell's own citation on why this differs
+    // from kNew/kExit's irreversible abandon).
+    const Rect back = LoadSaveShellScreen::buttonRect(kBackButton);
+    s.handleEvent(h.ctx, UiEvent::mouseDown(back.x + back.w / 2, back.y + back.h / 2));
+    CHECK_FALSE(s.overlayOpen());
+    CHECK(s.model().state.units.size() == 2);  // the battle is still right here
+}
+
+TEST_CASE("Task 4 [INV]: Load Saved Game is refused with a notice while a modal is open") {
+    Harness h;
+    installMenuFont(h.ctx);
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    h.ctx.userSaveDir = h.dir / "SAVEGAME";
+    BattleScreen s(makeSaveableTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+
+    // Show the bar BEFORE opening the resupply modal -- same ordering
+    // requirement as the Save/Save As gate test above (clickFileMenuEntry's
+    // own showBar citation).
+    s.handleEvent(h.ctx, clickMenuButton());
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));
+    REQUIRE(s.resupplyModalOpen());
+
+    clickFileMenuEntry(s, h.ctx, menu_cmd::kLoadGame, /*showBar=*/false);
+    CHECK(rec.noticeShown);
+    CHECK_FALSE(s.confirmModalOpen());  // never even reaches the abort confirm
+    CHECK_FALSE(s.overlayOpen());
+    CHECK(s.resupplyModalOpen());
 }

@@ -7,25 +7,21 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
-#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <string>
 #include <vector>
 
+#include "corpus_util.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/resolve_sibling.h"
 #include "gamedata/videotable.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
+using cwg2::test::corpusDataRoot;
 
 namespace {
-
-fs::path dataRoot() {
-    if (const char* env = std::getenv("CWG2_DATA")) return fs::path(env);
-    return fs::path(CWG2_REPO_ROOT) / "iso";
-}
 
 // A hand-built mini VIDEO.TXT: a legend line (non-numeric first token,
 // skipped) and a blank line, then real data rows -- one 1-clip row, one
@@ -186,8 +182,8 @@ TEST_CASE("MUTATION: videoTerrainBucket's Woods-before-Fort priority is order-se
 }
 
 TEST_CASE("corpus: VIDEO.TXT parses to exactly 306 rows [RE av.md/spread.md]", "[corpus]") {
-    const fs::path root = dataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const fs::path file = paths.spreadDir() / "VIDEO.TXT";
     if (!fs::exists(file)) SKIP("no VIDEO.TXT at " + file.string());
@@ -197,8 +193,8 @@ TEST_CASE("corpus: VIDEO.TXT parses to exactly 306 rows [RE av.md/spread.md]", "
 }
 
 TEST_CASE("corpus: every VIDEO.TXT row's #Clips matches its own filename-slot count", "[corpus]") {
-    const fs::path root = dataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const fs::path file = paths.spreadDir() / "VIDEO.TXT";
     if (!fs::exists(file)) SKIP("no VIDEO.TXT at " + file.string());
@@ -212,8 +208,8 @@ TEST_CASE("corpus: every VIDEO.TXT row's #Clips matches its own filename-slot co
 }
 
 TEST_CASE("corpus: TERRAIN is a perfectly even 102/102/102 split [RE spread.md]", "[corpus]") {
-    const fs::path root = dataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const fs::path file = paths.spreadDir() / "VIDEO.TXT";
     if (!fs::exists(file)) SKIP("no VIDEO.TXT at " + file.string());
@@ -234,8 +230,8 @@ TEST_CASE("corpus: TERRAIN is a perfectly even 102/102/102 split [RE spread.md]"
 TEST_CASE("corpus: every referenced VIDEO.TXT filename resolves case-insensitively in VIDEO/, "
          "except the pinned Us_eg_2o.smk exception [RE av.md]",
          "[corpus]") {
-    const fs::path root = dataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
     const GameDataPaths paths{root / "CWG2DATA"};
     const fs::path file = paths.spreadDir() / "VIDEO.TXT";
     if (!fs::exists(file)) SKIP("no VIDEO.TXT at " + file.string());

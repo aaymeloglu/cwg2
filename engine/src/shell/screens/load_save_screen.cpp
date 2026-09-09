@@ -4,13 +4,19 @@
 #include <cctype>
 #include <exception>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <memory>
 #include <string>
 #include <system_error>
 
 #include "assets/lbm.h"
+#include "battle/battle_model.h"
+#include "gamedata/game_set.h"
 #include "render/blit.h"
 #include "render/palette.h"  // nearestIndex
 #include "shell/screen_manager.h"
+#include "shell/screens/battle_screen_restore.h"  // BattleScreenRestore -- doLoad()'s hand-off (Stage 9 T5)
 #include "shell/screens/select_common.h"  // parchment:: well helpers
 #include "ui/font_atlas.h"
 
@@ -38,10 +44,6 @@ constexpr Rect kWell{112, 178, 231, 126};
 constexpr Rect kDeleteButtonRect{114, 316, 64, 24};
 constexpr Rect kBackButtonRect{198, 316, 64, 24};
 constexpr Rect kLoadButtonRect{282, 316, 64, 24};
-
-// Load/Delete arrive in Stage 8; the shell only navigates.
-constexpr const char* kStage8Notice =
-    "This is the Stage 4 shell — saving and loading arrive in Stage 8.";
 
 // A raised bevel (light top+left, dark bottom+right) 2px thick, over an already
 // filled rect. drawSunkenBevel is the same with the colours swapped.
@@ -90,12 +92,29 @@ Rect LoadSaveShellScreen::buttonRect(int id) {
 void LoadSaveShellScreen::enter(AppContext& ctx) {
     // A fresh screen per transition (ScreenManager rebuilds), but reset anyway so
     // enter() is a total reset and can't accumulate if the instance is reused.
+    // NOTE: the battle-menu overlay usage constructs a FRESH instance per open
+    // too (BattleScreen's openSaveAs/openLoadShell), so this reset is belt-
+    // and-suspenders there, not load-bearing -- but it's what makes a
+    // main-menu re-entry (Back out, come back in) safe, which IS load-bearing.
     artLoaded_ = false;
     saves_.clear();
     list_ = ListBox(kWell);
     nameField_ = EditBox{kNameField};
     nameField_.setMaxLength(kMaxNameLen);
     nameField_.focused = true;  // the field owns the caret; it is always focused
+    deleteConfirm_.reset();
+    pendingDeleteName_.clear();
+    lastSavedName_.clear();
+
+    // Stage 9 T4: pick up which mode this entry is (screen.h's own citation
+    // on why this is read fresh here rather than passed to a constructor --
+    // the Factory is keyed on GamePhase alone for the main-menu route, and
+    // the overlay route calls enter() directly but still goes through the
+    // SAME ctx fields for one shared code path instead of two). Save mode's
+    // name-field pre-fill: the battle's current save name, "" for a
+    // never-yet-named battle (falls through to whatever the player types).
+    mode_ = ctx.pendingLoadSaveMode;
+    if (mode_ == LoadSaveShellMode::kSave) nameField_.setText(ctx.pendingSaveName);
 
     // Resolve style against the live master BEFORE the art try (screens
     // invariant): the failure path's showNotice() needs a drawable style. The
@@ -142,18 +161,33 @@ void LoadSaveShellScreen::resolveColors(AppContext& ctx) {
 }
 
 void LoadSaveShellScreen::listSaves(AppContext& ctx) {
-    // Scan saveDir() for *.SAV files; the list shows their stems (the DOS-8.3
-    // save name). The WHOLE scan is wrapped, not just the constructor: a missing
-    // dir AND a mid-scan filesystem error (directory_iterator's operator++ is the
-    // throwing overload) must degrade to an empty list, never escape enter()
-    // during a phase transition — the never-crash invariant (mirrors the
-    // whole-loop try/catch in game_set.cpp's lister). An empty/absent save dir is
-    // not an error here — you simply have no saved games — so no notice, unlike a
-    // missing scenario corpus, which is a real misconfiguration. Load/delete is
-    // Stage 8.
+    // Scan ctx.userSaveDir for *.SAV files; the list shows their stems (the
+    // DOS-8.3 save name). Stage 9 T4: switched from ctx.paths.saveDir() (the
+    // gitignored CORPUS SAVEGAME dir, TUTOR1/2's home) to the user's own save
+    // location -- spec Decision 8: a real save is never written into, and a
+    // real player's list must never show, the game-files tree. The WHOLE scan
+    // is wrapped, not just the constructor: a missing dir AND a mid-scan
+    // filesystem error (directory_iterator's operator++ is the throwing
+    // overload) must degrade to an empty list, never escape enter() during a
+    // phase transition — the never-crash invariant (mirrors the whole-loop
+    // try/catch in game_set.cpp's lister). An empty/absent save dir is not an
+    // error here — you simply have no saved games — so no notice, unlike a
+    // missing scenario corpus, which is a real misconfiguration.
+    //
+    // Stage 9 T4 fix: `saves_.clear()` unconditionally, not just on the
+    // exception path -- this used to be called ONLY ONCE per instance (from
+    // enter(), which clears saves_ itself right before calling this), so the
+    // missing clear here was invisible. Task 4 added a SECOND caller
+    // (doSave()/doDelete(), refreshing the list mid-session without a fresh
+    // enter()) that exposed it: a re-scan without this clear APPENDS to the
+    // stale vector, so a just-deleted name that predates the last scan
+    // survives as a duplicate-turned-stale entry after std::unique (which
+    // only collapses ADJACENT duplicates, not a stale one sorted next to an
+    // unrelated name).
+    saves_.clear();
     try {
         for (const auto& entry :
-             std::filesystem::directory_iterator(ctx.paths.saveDir())) {
+             std::filesystem::directory_iterator(ctx.userSaveDir)) {
             if (isSaveFile(entry)) saves_.push_back(entry.path().stem().string());
         }
     } catch (const std::exception&) {
@@ -163,22 +197,145 @@ void LoadSaveShellScreen::listSaves(AppContext& ctx) {
     saves_.erase(std::unique(saves_.begin(), saves_.end()), saves_.end());
 }
 
-void LoadSaveShellScreen::boundaryNotice(AppContext& ctx) {
-    ctx.screens->showNotice(ctx, kStage8Notice);
+void LoadSaveShellScreen::dismiss(AppContext& ctx) {
+    if (onDismiss_) onDismiss_(ctx);
+    else if (ctx.screens) ctx.screens->requestPhase(ctx.screens->previousPhase());
+}
+
+void LoadSaveShellScreen::primaryAction(AppContext& ctx) {
+    if (mode_ == LoadSaveShellMode::kSave) {
+        if (saveEnabled()) doSave(ctx);
+    } else {
+        if (loadEnabled()) doLoad(ctx, saves_[size_t(list_.selected())]);
+    }
+}
+
+void LoadSaveShellScreen::doLoad(AppContext& ctx, const std::string& name) {
+    const std::filesystem::path path = ctx.userSaveDir / (name + ".sav");
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        if (ctx.screens) ctx.screens->showNotice(ctx, "Could not read that save file.");
+        return;
+    }
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (looksLikeOriginalSav(text)) {
+        // spec Decision 2: the ORIGINAL game's own .SAV format is detected by
+        // content (its `savegame=` key, no version marker) and refused with a
+        // clear notice rather than misparsed -- original-save import is a
+        // filed GitHub issue, not this task's scope.
+        if (ctx.screens)
+            ctx.screens->showNotice(ctx, "That is an original-format save — import is not yet supported.");
+        return;
+    }
+    std::string err;
+    const std::optional<SaveGame> sg = parseSaveText(text, &err);
+    if (!sg) {
+        if (ctx.screens) ctx.screens->showNotice(ctx, "Could not read that save (" + err + ").");
+        return;
+    }
+
+    // Stage 9 Task 5: the real hand-off. Every fallible step below runs
+    // BEFORE any ctx field is touched, so a failure anywhere here (an
+    // unresolvable scenario stem, or a scenario that resolves but fails to
+    // load) leaves ctx.pendingBattle/pendingRestore and the current phase
+    // completely untouched -- notice + stay, never a half-applied load,
+    // matching the "never half-enters" posture BattleScreen::enter() itself
+    // already follows for a fresh battle's own risky loads.
+    const std::filesystem::path manifest = findScenarioManifestByStem(ctx.paths, sg->scenarioStem);
+    if (manifest.empty()) {
+        if (ctx.screens)
+            ctx.screens->showNotice(ctx, "No scenario named \"" + sg->scenarioStem + "\" was found.");
+        return;
+    }
+    std::unique_ptr<BattleModel> model;
+    try {
+        ScenarioSet set = loadScenarioSet(ctx.paths, manifest);
+        // T3's own TRAP (BattleModel's restore ctor defaults `hexOrders` to
+        // `{}`): `sg->hexOrders` is threaded through explicitly here --
+        // dropping it compiles fine and silently flattens every
+        // movement-formed stack to ascending-index order (save_file_test.
+        // cpp's own "movement-formed stack survives the FULL load path"
+        // tooth exists to catch exactly that mistake at this exact call
+        // shape).
+        model = std::make_unique<BattleModel>(std::move(set), sg->state, sg->hexOrders);
+    } catch (const std::exception& e) {
+        if (ctx.screens) ctx.screens->showNotice(ctx, e.what());
+        return;
+    }
+    model->playerSide = sg->playerSide;
+    model->night = sg->night;
+    model->selectedUnit = sg->selectedUnit;
+    model->aiControlled = sg->aiControlled;
+
+    // Undo (spec Decision 7): NOT restored. A loaded battle starts with an
+    // EMPTY UndoStack by construction -- there is no undo field on
+    // SaveGame/BattleScreenRestore to carry one, and BattleScreen::enter()
+    // unconditionally clears undo_ on every entry into GamePhase::Battle,
+    // restore included. Nothing further to do at this seam; noted here so
+    // a future save-format addition doesn't "fix" what was never a gap.
+    ctx.pendingBattle = std::move(model);
+    ctx.pendingRestore = BattleScreenRestore{sg->rngState, sg->aiRngState, sg->aiPlans, sg->displayName};
+
+    if (ctx.screens) ctx.screens->requestPhase(GamePhase::Battle);
+    // Legal even when THIS screen is running as a BattleScreen overlay (the
+    // battle-menu Load route, openLoadShell's own citation): requestPhase
+    // (Battle) is a genuine phase transition that tears down the live
+    // BattleScreen underneath -- and this overlay riding on top of it --
+    // regardless of which route reached doLoad(), so the SAME call above
+    // serves the main-menu Load (phase) route too, with no route-specific
+    // branch needed here at all.
+}
+
+void LoadSaveShellScreen::doSave(AppContext& ctx) {
+    // The main-menu route never calls setPendingSaveGame() (there is no live
+    // battle to snapshot) -- Save mode is only ever entered from the battle
+    // menu, which always supplies one first. A missing bundle here would mean
+    // a caller reached Save mode some OTHER way; refuse rather than write a
+    // save with no scenario/state at all.
+    if (!pendingSave_) {
+        if (ctx.screens) ctx.screens->showNotice(ctx, "Nothing to save.");
+        return;
+    }
+    SaveGame sg = *pendingSave_;
+    sg.displayName = nameField_.text();
+    if (!writeSaveFile(ctx.userSaveDir / (sg.displayName + ".sav"), sg)) {
+        if (ctx.screens) ctx.screens->showNotice(ctx, "Could not save the game.");
+        return;
+    }
+    lastSavedName_ = sg.displayName;
+    listSaves(ctx);       // refresh so the new/overwritten name shows in the well
+    list_.setItems(saves_);
+    dismiss(ctx);          // battle-menu route: closes the overlay, back to play
+}
+
+void LoadSaveShellScreen::openDeleteConfirm(AppContext& ctx) {
+    if (!deleteEnabled()) return;
+    pendingDeleteName_ = saves_[size_t(list_.selected())];
+    deleteConfirm_ = std::make_unique<ConfirmModal>("Delete the saved game \"" + pendingDeleteName_ + "\"?");
+    (void)ctx;  // no wood style to lend -- defaults to ctx.style (see the header's own citation)
+}
+
+void LoadSaveShellScreen::doDelete(AppContext& ctx, const std::string& name) {
+    std::error_code ec;
+    std::filesystem::remove(ctx.userSaveDir / (name + ".sav"), ec);
+    if (nameField_.text() == name) nameField_.setText("");
+    listSaves(ctx);
+    list_.setItems(saves_);  // ListBox::setItems resets selection -- the deleted
+                              // row can't stay "selected" pointing at nothing.
 }
 
 void LoadSaveShellScreen::onClick(AppContext& ctx, int x, int y) {
     // Buttons first (they sit over the wood, clear of the well).
     if (kDeleteButtonRect.contains(x, y)) {
-        if (deleteEnabled()) boundaryNotice(ctx);  // no real deletion — Stage 8
+        openDeleteConfirm(ctx);
         return;
     }
     if (kBackButtonRect.contains(x, y)) {
-        ctx.screens->requestPhase(ctx.screens->previousPhase());
+        dismiss(ctx);
         return;
     }
     if (kLoadButtonRect.contains(x, y)) {
-        if (loadEnabled()) boundaryNotice(ctx);
+        primaryAction(ctx);
         return;
     }
 
@@ -189,16 +346,31 @@ void LoadSaveShellScreen::onClick(AppContext& ctx, int x, int y) {
 }
 
 void LoadSaveShellScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
+    // The delete confirm swallows every event while open (NoticeBox/
+    // ConfirmModal's own established "modal owns input" contract, same
+    // pattern BattleScreen::confirmModal_ uses).
+    if (deleteConfirm_) {
+        deleteConfirm_->handleEvent(ctx, e);
+        if (deleteConfirm_->dismissed()) {
+            const bool yes = deleteConfirm_->confirmed();
+            const std::string target = pendingDeleteName_;
+            deleteConfirm_.reset();
+            pendingDeleteName_.clear();
+            if (yes) doDelete(ctx, target);
+        }
+        return;
+    }
+
     if (e.type == UiEvent::KeyDown) {
         switch (e.keycode) {
             case UiKey::Escape:  // = BACK
-                ctx.screens->requestPhase(ctx.screens->previousPhase());
+                dismiss(ctx);
                 return;
-            case UiKey::Enter:  // = LOAD (Stage 8 boundary)
+            case UiKey::Enter:  // = LOAD or SAVE, per mode()
                 // Discrete activation: ignore a held Enter's auto-repeat. (The
                 // modal notice also swallows repeats once open, but guard here
                 // too, matching the Button/Checkbox/notice idiom.)
-                if (!e.isRepeat && loadEnabled()) boundaryNotice(ctx);
+                if (!e.isRepeat) primaryAction(ctx);
                 return;
             // Vertical keys drive the list — the ListBox owns the land-on-0 and
             // both-ends clamp; its onSelect fills the name field. Home/End are
@@ -251,10 +423,11 @@ void LoadSaveShellScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
 
     // --- Buttons: raised gold plates; dimmed to wood when disabled ---
     struct Plate { Rect r; const char* label; bool enabled; };
+    const bool saveMode = mode_ == LoadSaveShellMode::kSave;
     const Plate plates[] = {
         {kDeleteButtonRect, "Delete", deleteEnabled()},
         {kBackButtonRect, "Back", true},
-        {kLoadButtonRect, "Load", loadEnabled()},
+        {kLoadButtonRect, saveMode ? "Save" : "Load", saveMode ? saveEnabled() : loadEnabled()},
     };
     for (const Plate& p : plates) {
         fillRect(fb, p.r.x, p.r.y, p.r.w, p.r.h, p.enabled ? cGold_ : cWoodMid_);
@@ -275,7 +448,7 @@ void LoadSaveShellScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
 
     if (ctx.menuFont) {
         const FontAtlas& f = *ctx.menuFont;
-        f.drawText(fb, kPanel.x + 22, kPanel.y + 12, "Load a Game", cGoldLite_);
+        f.drawText(fb, kPanel.x + 22, kPanel.y + 12, saveMode ? "Save a Game" : "Load a Game", cGoldLite_);
         for (const Plate& p : plates)
             parchment::drawCentered(fb, f, p.r.x + p.r.w / 2, p.r.y + 8, p.label,
                                     p.enabled ? cInk_ : cWoodDark_);
@@ -297,6 +470,8 @@ void LoadSaveShellScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     // wood selection bar with cream ink, and the flat gold thumb over the gold
     // gutter. Guarded on the menu font (the skin's row font).
     if (ctx.menuFont) list_.render(fb, ctx.style, *ctx.menuFont);
+
+    if (deleteConfirm_) deleteConfirm_->render(ctx, fb);
 }
 
 }  // namespace cwg2

@@ -2,18 +2,19 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cstdlib>
 #include <filesystem>
 #include <set>
 #include <string>
 
 #include "assets/lbm.h"
+#include "corpus_util.h"
 #include "shell/screens/credits_screen.h"
 #include "shell_test_util.h"
 #include "ui/widget.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
+using cwg2::test::corpusDataRoot;
 using cwg2::test::RecordingScreenManager;
 
 // --- CreditsPager: pure timed page cursor (no art, no SDL) ---
@@ -81,17 +82,14 @@ TEST_CASE("a real keypress ends the credits early, but auto-repeat does not") {
 
 // --- Corpus-gated: the CREDIT art family loads and matches the page count ---
 
-namespace {
-fs::path dataRoot() {
-    if (const char* env = std::getenv("CWG2_DATA")) return fs::path(env);
-    return fs::path(CWG2_REPO_ROOT) / "iso";
-}
-}  // namespace
-
 TEST_CASE("corpus: the CREDIT*.LBM family matches kCreditsPageCount and decodes",
           "[corpus]") {
-    const fs::path root = dataRoot();
-    if (!fs::exists(root)) SKIP("game data not present at " + root.string());
+    const fs::path root = corpusDataRoot();
+    // The CREDIT*.LBM files live under the CWG2DATA level (PICS/), so guard
+    // on that -- not just the iso/ top level -- so a partial iso/ (present
+    // but no CWG2DATA/ subfolder) SKIPs cleanly here instead of scanning an
+    // empty tree and failing the page-count check below.
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
 
     std::set<int> pages;
     for (const auto& e : fs::recursive_directory_iterator(root)) {

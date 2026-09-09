@@ -140,9 +140,9 @@ public:
     // no real play()/playList() call here ever reaches a successfully-opened
     // device to DRIVE those fields to a nonzero value first. Seeds them
     // directly instead -- the same "ForTest" direct-seed idiom as
-    // ai_turn_driver.h's setPlanForTest / battle_screen.h's
-    // setSupplyPoolForTest, bypassing loadAndOpen entirely rather than
-    // reinventing it as a parallel fake.
+    // shell/screens/ai_turn_driver.h's setPlanForTest /
+    // shell/screens/battle_screen.h's setSupplyPoolForTest, bypassing
+    // loadAndOpen entirely rather than reinventing it as a parallel fake.
     void seedPlaybackStateForTest(std::string playing, std::vector<std::string> playlist,
                                   std::size_t playlistIndex, std::size_t cursorBytes) {
         playing_ = std::move(playing);

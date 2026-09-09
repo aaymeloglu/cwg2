@@ -8,17 +8,18 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
 
 #include "catch2/matchers/catch_matchers_string.hpp"
+#include "corpus_util.h"
 #include "gamedata/game_set.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
 using Catch::Matchers::ContainsSubstring;
+using cwg2::test::corpusDataRoot;
 
 namespace {
 
@@ -54,12 +55,7 @@ private:
 // The gamedata root is .../CWG2DATA (GameDataPaths::root), one level below the
 // iso image root the corpus tests walk.
 fs::path corpusRootOrSkip() {
-    fs::path root;
-    if (const char* env = std::getenv("CWG2_DATA"))
-        root = fs::path(env);
-    else
-        root = fs::path(CWG2_REPO_ROOT) / "iso";
-    root /= "CWG2DATA";
+    fs::path root = corpusDataRoot() / "CWG2DATA";
     if (!fs::exists(root)) SKIP("game data not present at " + root.string());
     return root;
 }
@@ -114,6 +110,11 @@ TEST_CASE("loadScenarioSet cross-validates MHX against MPF dimensions") {
         REQUIRE(set.map.info.ysize > 0);
         REQUIRE(set.map.hexes.size() ==
                 size_t(set.map.info.xsize) * set.map.info.ysize);
+        // Stage 9 T4: the .NSC path this set was loaded from, stashed for
+        // save/load's own scenario identity (game_set.h's manifestPath
+        // citation) -- must be the EXACT path passed in, not merely
+        // non-empty.
+        CHECK(set.manifestPath == list.entries[i].manifestPath);
     }
 }
 

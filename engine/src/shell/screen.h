@@ -12,6 +12,7 @@
 #include "platform/framebuffer.h"
 #include "render/palette.h"
 #include "shell/game_phase.h"
+#include "shell/screens/battle_screen_restore.h"  // BattleScreenRestore -- pendingRestore below (Stage 9 T5)
 #include "ui/cursor.h"
 #include "ui/font_atlas.h"
 #include "ui/widget.h"
@@ -28,6 +29,13 @@ class MusicPlayer;
 class SfxPlayer;
 class CombatLog;  // Stage 8 W1-C
 struct Prefs;  // Task 20
+
+// Stage 9 Task 4: see AppContext::pendingLoadSaveMode below for the full
+// citation on why this lives at namespace scope (free, like GamePhase)
+// rather than nested in AppContext or in load_save_screen.h -- screen.h is
+// included everywhere a Screen is, and load_save_screen.h already includes
+// screen.h, so a nested-there enum would need a forward declaration anyway.
+enum class LoadSaveShellMode { kLoad, kSave };
 
 // Everything a screen may touch. Owned by main(); screens borrow (raw pointers/
 // references, never owning). Default-constructible so tests can build an
@@ -94,6 +102,19 @@ struct AppContext {
     // outside that handoff window.
     std::unique_ptr<BattleModel> pendingBattle;
 
+    // Stage 9 Task 5: the load path's own RNG/AiPlan/name bundle, staged
+    // alongside `pendingBattle` the SAME "no other channel" way (this
+    // field's own sibling citation just above) -- `LoadSaveShellScreen::
+    // doLoad()` sets BOTH together, atomically, right before requestPhase
+    // (Battle); the `GamePhase::Battle` factory case (main.cpp) threads
+    // this into `BattleScreen`'s `restore` constructor parameter and clears
+    // it, mirroring `pendingBattle`'s own move-then-reset. nullopt = the
+    // ordinary fresh-battle path (every route except a just-completed
+    // Load) -- `BattleScreen`'s own `restore == nullptr` default already
+    // means exactly that, so a factory that forgets to read this field
+    // degrades to a perfectly normal fresh-seeded battle, never a crash.
+    std::optional<BattleScreenRestore> pendingRestore;
+
     // Stage 7 Task 15: which lane the upcoming GamePhase::ScenarioSelect
     // entry is (MainMenuScreen's own BATTLES vs MULTI PLAYER routing
     // citation) — the SAME "no other channel" problem pendingBattle's own
@@ -109,6 +130,39 @@ struct AppContext {
     // route that never touches this field. Defaults false so a headless
     // test/tool that never sets it gets the faithful hotseat behavior.
     bool vsAiEntry = false;
+
+    // Stage 9 Task 4: the RESOLVED save-game directory a screen actually
+    // reads/writes through (`LoadSaveShellScreen::listSaves`, `BattleScreen`'s
+    // Save/Save As/Load lanes) -- never `shell/prefs.h`'s `userSaveDir()`
+    // directly, so a test can redirect every save-file touch to a temp dir by
+    // setting this ONE field, the same seam `prefsPath` above already
+    // establishes for `Prefs::save`. main() sets it to `userSaveDir()`'s
+    // result once at startup; a default-constructed ctx (tests that never
+    // touch saves) leaves it empty, which every save-dir reader here degrades
+    // the same way an absent directory already does (an empty list / a
+    // failed write), never a crash.
+    std::filesystem::path userSaveDir;
+
+    // Stage 9 Task 4: which mode the upcoming GamePhase::LoadSaveShell entry
+    // is -- same "no other channel" pattern as vsAiEntry above (the
+    // Factory is keyed on GamePhase alone). MainMenuScreen's LOAD SAVED GAME
+    // button explicitly RESETS both fields to Load/"" on every click
+    // (main_menu_screen.cpp's own citation) -- unlike vsAiEntry's "harmless
+    // if stale" reasoning, a stale Save mode left behind by an earlier
+    // battle's Save As would otherwise leak into this route, since AppContext
+    // is one long-lived object for the whole session and this field is read
+    // by TWO different routes, not just one. `BattleScreen`'s Save As /
+    // unnamed-quick-save / Load routes set both fields immediately before opening
+    // `LoadSaveShellScreen` -- as a real phase transition for the main-menu
+    // route, or directly constructed as this screen's OWN `overlay_` for the
+    // battle-menu routes (battle_screen.cpp's own citation on why Save/Save
+    // As/Load-from-battle can't be a phase transition: it would destroy the
+    // live `BattleModel`/RNG streams a save needs to read). Either way,
+    // `LoadSaveShellScreen::enter()` reads these fresh on every entry, so a
+    // stale value from a previous visit can never leak (mirrors vsAiEntry's
+    // own "always overwritten before it could matter" contract).
+    LoadSaveShellMode pendingLoadSaveMode = LoadSaveShellMode::kLoad;
+    std::string pendingSaveName;  // Save mode's name-field pre-fill; "" = none
 };
 
 // GH #24 (re/notes/fonts.md): kSmallFontSpec's carved 'c' is pixel-identical to
