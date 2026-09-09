@@ -241,3 +241,10 @@ S10-1. `hexId → (col,row)` decode (`id/100`, `id%100`) is hand-rolled 3× in
    :66-77) with no shared helper anywhere in engine/. FOLD at the next
    movement.cpp touch = Task 2: promote `hexColRow(int id)` and use it at
    all three sites. [T1 quality]
+
+S10-2. Unit-class resolution now lives twice across the layering seam:
+   movement.cpp's file-local `resolveUnitClass` (T2 fold of a 2-copy) and
+   combat.h's `unitClassOf` (15+ sites). combat.h includes movement.h, so
+   movement.cpp cannot call the latter. WATCH: if a 3rd home appears, hoist
+   ONE accessor into movement.h (the cycle-free shared home, same story as
+   `unitStackOf`). [T2 quality]
