@@ -31,3 +31,28 @@ The session-state keys are largely self-describing (`currentturn`/`currenttime`/
 Both shipped `.CPS` files (`TUTOR1.CPS`, `TUTOR2.CPS`) are 0 bytes — an empty placeholder, matching the pattern also seen in `CAMPAIGN/*.TXT` (see cmp.md's one exception, `63_TENN.TXT`; no such exception exists among `.CPS` — both are unconditionally empty). No structure to parse; the corpus test asserts `fs::file_size(f) == 0`.
 
 **Status:** parsed ✓, semantics: full for `.SAV`'s 9 keys and `.CPS`; `.SAF` is full for the `.SCF`-shared subset and structurally enumerated (all keys named) but not exhaustively corpus-verified for the campaign/session-state keys given only 2 sample files.
+
+## Native port saves
+
+The engine currently writes a separate version-1 INI format. This is not an
+importer for original saves. `[save]` names the version, scenario stem and
+display name; `[session]`, numbered unit/reinforcement/leader sections,
+`[vp]`, `[rng]`, `[stacks]` and optional AI sections hold the resumed state.
+The native format reuses session key names where useful without claiming binary
+or semantic equivalence for every original field.
+
+Only version 1 is supported. Unknown keys are ignored and absent optional fields
+retain defaults; malformed known numbers, invalid sides/indices and inconsistent
+stack membership are errors. A future incompatible format needs an explicit
+migration. Existing valid version-1 files retain the same encoding.
+
+Stack membership excludes destroyed and off-board units. The ordered lists in
+`[stacks]` preserve which living unit arrived first; deriving them from unit
+positions alone would change return-fire selection. The serializer reads this
+order directly from the battle state, and the loader reconstructs it once.
+
+Before entering a loaded battle, the common UI/CLI restore boundary checks
+roster/map/table references and both complete RNG streams. Invalid restoration
+produces an error without replacing the current battle. The original oracle
+defines gameplay behavior; these version/error rules belong to the port's own
+file format.

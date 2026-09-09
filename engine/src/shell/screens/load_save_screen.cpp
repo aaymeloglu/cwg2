@@ -1,4 +1,5 @@
 #include "shell/screens/load_save_screen.h"
+#include "shell/battle_restore.h"
 
 #include <algorithm>
 #include <cctype>
@@ -247,34 +248,15 @@ void LoadSaveShellScreen::doLoad(AppContext& ctx, const std::string& name) {
             ctx.screens->showNotice(ctx, "No scenario named \"" + sg->scenarioStem + "\" was found.");
         return;
     }
-    std::unique_ptr<BattleModel> model;
     try {
-        ScenarioSet set = loadScenarioSet(ctx.paths, manifest);
-        // T3's own TRAP (BattleModel's restore ctor defaults `hexOrders` to
-        // `{}`): `sg->hexOrders` is threaded through explicitly here --
-        // dropping it compiles fine and silently flattens every
-        // movement-formed stack to ascending-index order (save_file_test.
-        // cpp's own "movement-formed stack survives the FULL load path"
-        // tooth exists to catch exactly that mistake at this exact call
-        // shape).
-        model = std::make_unique<BattleModel>(std::move(set), sg->state, sg->hexOrders);
+        auto restored = restoreBattle(*sg, loadScenarioSet(ctx.paths, manifest));
+        auto model = std::make_unique<BattleModel>(std::move(restored.model));
+        ctx.pendingRestore = std::move(restored.screen);
+        ctx.pendingBattle = std::move(model);
     } catch (const std::exception& e) {
         if (ctx.screens) ctx.screens->showNotice(ctx, e.what());
         return;
     }
-    model->playerSide = sg->playerSide;
-    model->night = sg->night;
-    model->selectedUnit = sg->selectedUnit;
-    model->aiControlled = sg->aiControlled;
-
-    // Undo (spec Decision 7): NOT restored. A loaded battle starts with an
-    // EMPTY UndoStack by construction -- there is no undo field on
-    // SaveGame/BattleScreenRestore to carry one, and BattleScreen::enter()
-    // unconditionally clears undo_ on every entry into GamePhase::Battle,
-    // restore included. Nothing further to do at this seam; noted here so
-    // a future save-format addition doesn't "fix" what was never a gap.
-    ctx.pendingBattle = std::move(model);
-    ctx.pendingRestore = BattleScreenRestore{sg->rngState, sg->aiRngState, sg->aiPlans, sg->displayName};
 
     if (ctx.screens) ctx.screens->requestPhase(GamePhase::Battle);
     // Legal even when THIS screen is running as a BattleScreen overlay (the

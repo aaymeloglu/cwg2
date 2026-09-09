@@ -519,35 +519,12 @@ TEST_CASE("BattleScreen::buildSaveGame() populates aiPlans from the screen's OWN
     CHECK(save.displayName.empty());
 }
 
-// Stage 9 T3 quality round [INV] (coordinator-ruled): buildSaveGame() must
-// actually CAPTURE hexOrders, not just leave SaveGame's own default-empty
-// vector -- without this, the save/load [stacks] machinery (battle_state.h/
-// save_file.h/battle_model.h, the T3 fix round) has nothing to persist and
-// every real save silently renormalizes a movement-formed stack on load,
-// the exact bug that fix round exists to close, moved one layer up.
-// Exercised through buildSaveGame() itself (NOT multiOccupantHexOrders()
-// directly, which the earlier fix-round tests already cover at the
-// BattleState layer) -- forms the stack via modelForTest(), the same
-// "author a field the synthetic fixture doesn't set" seam this file's
-// other model-mutating tests already use (battle_screen.h's own citation
-// on that seam's purpose), since routing a move through the real
-// map/movement/legality pipeline is unrelated surface this test doesn't
-// need. Mutation-verified: comment out buildSaveGame()'s own
-// `save.hexOrders = model_.state.multiOccupantHexOrders();` line -> the
-// REQUIRE below fails (hexOrders comes back empty).
 TEST_CASE("BattleScreen::buildSaveGame() captures a movement-formed (non-ascending) "
           "stack's occupant order via multiOccupantHexOrders()") {
     BattleModel m(makeShortSchedule());
     seedSupply(m.state);
     BattleScreen s(std::move(m));
 
-    // Two Confederate units built at DISTINCT hexes (makeShortSchedule's own
-    // confedHexA/confedHexB) -- slot 0 arrives at slot 1's hex, so lived
-    // order there is [1, 0] (the higher-index unit, already resident,
-    // first), NOT the ascending [0, 1] buildBattleState alone would ever
-    // produce. No enter()/AppContext needed -- buildSaveGame() reads
-    // model_/rng_/aiChanceRng_ only, none of which depend on enter()
-    // having run.
     BattleModel& model = s.modelForTest();
     REQUIRE(model.state.units.size() >= 2);
     const int targetHex = model.state.units[1].hexId;
@@ -555,84 +532,24 @@ TEST_CASE("BattleScreen::buildSaveGame() captures a movement-formed (non-ascendi
     REQUIRE(model.state.unitsAt(targetHex) == std::vector<int>{1, 0});
 
     const SaveGame save = s.buildSaveGame();
-    REQUIRE(save.hexOrders.size() == 1);
-    CHECK(save.hexOrders[0].first == targetHex);
-    CHECK(save.hexOrders[0].second == std::vector<int>{1, 0});
+    REQUIRE(save.state.multiOccupantHexOrders().size() == 1);
+    CHECK(save.state.multiOccupantHexOrders()[0].first == targetHex);
+    CHECK(save.state.multiOccupantHexOrders()[0].second == std::vector<int>{1, 0});
 }
 
-// Stage 9 save/load Task 3 [INV]: BattleScreen's restore-bundle constructor
-// threads BOTH RNG streams atomically. Tested via the public API only --
-// buildSaveGame()'s own rngState/aiRngState output is the sole observable,
-// compared IMMEDIATELY after construction (before any roll has advanced
-// either stream), so "restored" and "fresh-seeded" states stay perfectly
-// distinguishable without a dedicated stream-peek seam.
-TEST_CASE("BattleScreen's restore-bundle constructor restores both RNG streams "
-          "when both parse, and neither when either fails to parse "
-          "[REQUIRED -- header's own ALL-OR-NOTHING contract]") {
-    Harness h;
-
-    BattleScreen original(BattleModel(makeShortSchedule()), /*rngSeed=*/111, /*aiRngSeed=*/222);
-    const SaveGame originalSave = original.buildSaveGame();
-    REQUIRE_FALSE(originalSave.rngState.empty());
-    REQUIRE_FALSE(originalSave.aiRngState.empty());
-
-    // A screen freshly seeded with the SAME seeds `restoredOk` below uses --
-    // the "what fresh-seeded (not restored) looks like" baseline for the
-    // failure-case assertions.
-    BattleScreen freshAtSameSeeds(BattleModel(makeShortSchedule()), /*rngSeed=*/999, /*aiRngSeed=*/888);
-    const SaveGame freshSave = freshAtSameSeeds.buildSaveGame();
-
-    // Both fields valid -> both streams restored, DIFFERENT seeds notwithstanding.
-    {
-        const BattleScreenRestore bundle{originalSave.rngState, originalSave.aiRngState, {}};
-        BattleScreen restoredOk(BattleModel(makeShortSchedule()), /*rngSeed=*/999, /*aiRngSeed=*/888, &bundle);
-        const SaveGame restoredSave = restoredOk.buildSaveGame();
-        CHECK(restoredSave.rngState == originalSave.rngState);
-        CHECK(restoredSave.aiRngState == originalSave.aiRngState);
-    }
-
-    // aiRngState garbage -> NEITHER stream restored (not just the bad one) --
-    // both fall back to the fresh-seed values, matching freshAtSameSeeds
-    // exactly.
-    {
-        const BattleScreenRestore bundle{originalSave.rngState, "not a valid mt19937 state", {}};
-        BattleScreen restoredBad(BattleModel(makeShortSchedule()), /*rngSeed=*/999, /*aiRngSeed=*/888, &bundle);
-        const SaveGame gotSave = restoredBad.buildSaveGame();
-        CHECK(gotSave.rngState == freshSave.rngState);      // NOT originalSave's -- the valid field was still rejected
-        CHECK(gotSave.aiRngState == freshSave.aiRngState);
-    }
-
-    // rngState garbage -> same all-or-nothing fallback, mirrored.
-    {
-        const BattleScreenRestore bundle{"also not valid", originalSave.aiRngState, {}};
-        BattleScreen restoredBad2(BattleModel(makeShortSchedule()), /*rngSeed=*/999, /*aiRngSeed=*/888, &bundle);
-        const SaveGame gotSave = restoredBad2.buildSaveGame();
-        CHECK(gotSave.rngState == freshSave.rngState);
-        CHECK(gotSave.aiRngState == freshSave.aiRngState);
-    }
-}
-
-// Stage 9 Task 5 [INV]: the restore bundle's own `displayName` field seeds
-// `currentSaveName_` at construction (so a quick-save right after Load
-// writes back to the same name, currentSaveNameForTest()'s own citation) --
-// UNCONDITIONAL on `restore` being non-null alone, independent of whether
-// the rng text happens to parse (battle_screen.cpp's own citation on this
-// exact point).
-TEST_CASE("BattleScreen's restore-bundle constructor seeds currentSaveName_ from "
-          "BattleScreenRestore::displayName, even when the rng text fails to parse "
-          "[Stage 9 Task 5]") {
-    BattleScreen fresh{BattleModel(makeShortSchedule())};
-    CHECK(fresh.currentSaveNameForTest().empty());  // no restore bundle at all -> unnamed
-
-    const BattleScreenRestore bundle{"1 2 3", "4 5 6", {}, "MYLOADED"};
-    BattleScreen restored(BattleModel(makeShortSchedule()), /*rngSeed=*/999, /*aiRngSeed=*/888, &bundle);
+TEST_CASE("BattleScreen restores both RNG streams and rejects incomplete bundles") {
+    BattleScreen original(BattleModel(makeShortSchedule()), 111, 222);
+    const SaveGame saved = original.buildSaveGame();
+    const BattleScreenRestore valid{saved.rngState, saved.aiRngState, {}, "MYLOADED"};
+    BattleScreen restored(BattleModel(makeShortSchedule()), 999, 888, &valid);
+    CHECK(restored.buildSaveGame().rngState == saved.rngState);
+    CHECK(restored.buildSaveGame().aiRngState == saved.aiRngState);
     CHECK(restored.currentSaveNameForTest() == "MYLOADED");
-
-    // Garbage rng text (all-or-nothing fallback still applies to the rng
-    // streams) does NOT block the name from seeding -- a battle that fails
-    // to restore its rng continuation is still genuinely "this save's own
-    // battle" for naming purposes.
-    const BattleScreenRestore bundleBadRng{"not valid", "also not valid", {}, "STILLNAMED"};
-    BattleScreen restoredBadRng(BattleModel(makeShortSchedule()), /*rngSeed=*/999, /*aiRngSeed=*/888, &bundleBadRng);
-    CHECK(restoredBadRng.currentSaveNameForTest() == "STILLNAMED");
+    for (const auto& bad : {
+             BattleScreenRestore{saved.rngState, "invalid", {}, "BADAI"},
+             BattleScreenRestore{"invalid", saved.aiRngState, {}, "BADRNG"},
+             BattleScreenRestore{"", "", {}, "EMPTY"}}) {
+        REQUIRE_THROWS_AS(BattleScreen(BattleModel(makeShortSchedule()), 999, 888, &bad),
+                          std::runtime_error);
+    }
 }

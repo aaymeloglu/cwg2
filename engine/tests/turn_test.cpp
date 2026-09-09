@@ -351,6 +351,7 @@ TEST_CASE("BattleState::addUnit keeps units and unitsAt in lockstep") {
 
     BattleUnit u;
     u.hexId = 909;
+    u.men = 50;
     u.side = 0;
     const int idx = st.addUnit(u);
     CHECK(idx == 0);
@@ -360,6 +361,7 @@ TEST_CASE("BattleState::addUnit keeps units and unitsAt in lockstep") {
 
     BattleUnit u2;
     u2.hexId = 909;
+    u2.men = 50;
     const int idx2 = st.addUnit(u2);
     CHECK(idx2 == 1);
     CHECK(st.unitsAt(909) == (std::vector<int>{0, 1}));

@@ -115,6 +115,7 @@ struct AiGroup {
     AiPosture posture = AiPosture::kDefault;  // +0x20
     int order = AiGroupOrder::kNone;          // +0x28
     std::vector<int> phase0;       // +0x30/+0x34: BattleState::units indices
+    bool operator==(const AiGroup&) const = default;
 };
 
 // Cwg2AiOrderRec (ai.md's order-record table, Stage 7 Task 11's pinned
@@ -130,6 +131,7 @@ struct AiOrder {
     int targetHex = -1;    // +0x14 [RE ai.md: targetHex, CORRECTED pin]
     bool skipFlag = false; // +0x18 [RE ai.md: skipFlag -- always false out of the planner, "zeroed by ai_DrlAppendOrder at insertion"]
     int groupIndex = -1;   // +0x20 [RE ai.md: groupIndex -- index into AiPlan::groups]
+    bool operator==(const AiOrder&) const = default;
 };
 
 // Action codes this planner actually queues into AiOrder::action (ai.md's
@@ -228,6 +230,7 @@ struct AiPlan {
     // execution time (ai.md: ai_DrlRedirectEngineer's own strategy-keyed
     // mask checks) -- this is that value, frozen at plan time.
     int globalStrategy = 0;
+    bool operator==(const AiPlan&) const = default;
 };
 
 // ---- Pure per-unit tactics helpers -----------------------------------

@@ -106,29 +106,11 @@ BattleScreen::BattleScreen(BattleModel model, uint32_t rngSeed, uint32_t aiRngSe
       aiChanceRng_(aiRngSeed),
       input_(model_, undo_, hud_, unitTypes_, tileInfo_, terrFx_, transFx_, weapons_, soundFx_, camera_, moveAnim_,
              rng_) {
-    // Stage 9 Task 3: the restore path (this constructor's own header
-    // citation) -- ALL-OR-NOTHING across both streams. Parsed into scratch
-    // engines first so a failure on EITHER side leaves rng_/aiChanceRng_
-    // exactly as the fresh-seed init-list above left them, never a mix of
-    // one restored and one fresh.
     if (restore) {
-        StdRng candidateRng(rngSeed);
-        StdRng candidateAiRng(aiRngSeed);
-        const bool rngOk = candidateRng.deserializeState(restore->rngState);
-        const bool aiRngOk = candidateAiRng.deserializeState(restore->aiRngState);
-        if (rngOk && aiRngOk) {
-            rng_ = candidateRng;
-            aiChanceRng_ = candidateAiRng;
-        }
+        if (!rng_.deserializeState(restore->rngState) ||
+            !aiChanceRng_.deserializeState(restore->aiRngState))
+            throw std::runtime_error("save has missing or invalid random-generator state");
         pendingRestorePlans_ = restore->aiPlans;
-        // Stage 9 Task 5: so a quick-save right after Load writes straight
-        // back to the same save instead of falling into Save As
-        // (currentSaveNameForTest()'s own citation) -- unconditional on
-        // `restore` alone, independent of whether the rng text above
-        // happened to parse (a battle can be genuinely "this save's own
-        // battle" even if its RNG bundle were somehow corrupt, though
-        // save_file.cpp's own parse gate means that never actually reaches
-        // here in practice).
         currentSaveName_ = restore->displayName;
     }
 }
@@ -151,11 +133,6 @@ SaveGame BattleScreen::buildSaveGame() const {
     save.rngState = rng_.serializeState();
     save.aiRngState = aiChanceRng_.serializeState();
     if (aiDriver_) save.aiPlans = aiDriver_->previousPlans();
-    // T3 quality round (coordinator-ruled): per-hex occupant ORDER, the
-    // seam this header's own doc comment cites -- without this capture,
-    // buildSaveGame() silently returns an empty hexOrders, and the load
-    // path's applyHexOrder/[stacks] machinery has nothing to restore.
-    save.hexOrders = model_.state.multiOccupantHexOrders();
     return save;
 }
 

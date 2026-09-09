@@ -15,21 +15,9 @@
 
 namespace cwg2 {
 
-// Stage 6 Task 10 -- CombatResolver, ported against the LIVE combat formula
-// family (combat.md "Live combat formula family", Task 9b) NOT the CR_*
-// pipeline the plan originally assumed: the "Task 10 dig" section proved
-// the four live `do_the_combat` wrappers never dispatch the CR_*-numbered
-// firepower/casualty/morale/leader-death handlers, so Task 9's
-// `formula.{h,cpp}` (kept in-tree as dead-but-verified RE) is NOT what this
-// file ports. Every function below cites its own live address; see
-// combat.md's "Salvage map" for the full old-vs-new reconciliation.
-//
-// Free functions, matching movement.h/orders.h's own established shape
-// (BattleState& + gamedata tables passed explicitly) rather than a stateful
-// class -- the plan's original "CombatResolver: one method per CR_* step"
-// framing is moot now that there IS no CR_* step sequence to mirror one
-// method per; this file instead gives one function per PINNED LIVE formula
-// (combat.md's own per-step subsection headers), composed by resolveAttack.
+// Live DRL combat formulas, composed by resolveAttack. Original addresses
+// and current evidence are in re/notes/combat.md, "Live combat formula family".
+// BattleState, immutable game tables and RNG are explicit inputs.
 
 // Opposite-direction lookup for `hexNeighbors`' own fixed 6-slot ordering
 // (movement.h) -- NOW INDEX-FAITHFUL to the ORIGINAL's own direction
@@ -526,7 +514,7 @@ double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx
 // gamedata::effectiveMen's own floor), writes the deterministic 1/3-killed
 // (rounded) / 2/3-wounded (rounded) split into `state.losses.killed`/
 // `wounded` (the LIVE report-feeding accumulators per combat.md's own
-// "Independent cross-check" -- NOT `formula.h`'s dead-pipeline split),
+// "Independent cross-check"),
 // increments `*roleCasualties` (the caller-owned per-attack set-1 role
 // total, `g_AttackerCasualties`/`g_DefenderCasualties`'s live write path --
 // resolveAttack's own AttackResult fields are this port's CombatContext-
@@ -930,11 +918,7 @@ AttackNumberThresholds calcAttackNumberThresholds(const BattleState& state, int 
                                                   const TerrFxTable& terrFx, const TransFxTable& transFx,
                                                   const TileInfoTable& tileInfo, const ScenarioMap& map);
 
-// Tri-state rout/retreat outcome, the shared shape combat_DrlRoutCheck/
-// RetreatCheck/ResolveRetreatOrDestroy all pass around (combat.md: "tri-
-// state, shape-similar to Task 9's moraleOutcome but a DIFFERENT function/
-// constants" -- this enum is the LIVE family's own, not a reuse of
-// formula.h's dead-pipeline one).
+// Outcomes shared by the live rout, retreat and destruction functions (combat.md).
 enum class MoraleOutcome { kStandFast = 0, kRetreat = 1, kRout = 2 };
 
 // combat_DrlSumTroopsInHex (`004694d0`): the sum of `organizationStrength`

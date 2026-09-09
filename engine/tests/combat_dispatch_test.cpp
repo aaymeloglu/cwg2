@@ -1,6 +1,5 @@
 // Tests for rules/combat.h (Stage 6 Task 10, Commit B): the LIVE combat
 // formula family (combat.md "Live combat formula family", Task 9b) --
-// NOT the dead CR_*-pipeline formula.h ports. Fixed-RNG per function.
 //
 // Split from the original combat_test.cpp (Stage 8 Task 1, ledger 19) by
 // topic -- hexDistance/canAttackHex/checkAttackMpCost/attackEligibilityFrom's own pre-fire gating plus resolveAttack's own orchestration and presentation-field dispatch. Pure file-placement move: no assertion or

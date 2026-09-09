@@ -384,6 +384,7 @@ BattleModel makeStackedTestModel(int side = 0) {
     ScenarioSet set = makeSet();
     UnitRecord confed2;
     confed2.id = 3;
+    confed2.men = confed2.origMen = 50;
     confed2.side = 0;
     confed2.hexId = 505;
     confed2.arrivalTurn = 0;

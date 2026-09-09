@@ -54,6 +54,8 @@ public:
         std::mt19937 candidate;
         in >> candidate;
         if (!in) return false;
+        in >> std::ws;
+        if (!in.eof()) return false;
         eng_ = candidate;
         return true;
     }

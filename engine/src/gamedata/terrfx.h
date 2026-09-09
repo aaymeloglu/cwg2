@@ -75,30 +75,9 @@ struct TerrFxRow {
     int attack = 0;
     int digIn = 0;           // col 10 "Dig In?" -- dig-in legality gate, 0/1 (Task 8.5)
     int rest = 0;             // col 11 "Rest" -- rest legality gate, 0/1 (Task 8.5)
-    // col 12 "Prepared" / col 13 "Natural" -- the `cover` operand BOTH the
-    // casualty formula and the firepower-defend formula read (combat.md's
-    // Casualty formula section + The four firepower variants section): the
-    // SAME +0x10-stride dword-per-column pattern that placed Move/Form/
-    // DigIn/Rest continues past Rest's own +0x24 -- `state_
-    // BuildTerrainEffects`'s result struct reads +0x28 (Prepared)/+0x2c
-    // (Natural), confirmed by reading the DRL firepower-defend twin
-    // `FUN_00468eb0` AND the DRL casualty twin `00493a80` directly (Stage 6
-    // Task 9's own DRL-twin verification pass, fix round). SUPERSEDES
-    // combat.md's older Combat.c-side reading of cover via a
-    // `g_UnitDbTable`/UNITTYPE-record lookup (`FUN_00486870`+0x27/+0x2e) --
-    // that reading belongs to the dead Combat.c engine (combat.md's
-    // "Dyntrace 2026-07-11" verdict); the live DRL engine reads cover from
-    // TERRFX.TXT via this SAME terrain-effects machinery `moveCost`/
-    // `applyFormationToggle` already use, not from UNITTYPE.TXT at all.
-    //
-    // **The Prepared-vs-Natural SELECTION condition is call-site-specific,
-    // NOT a bare `dugIn` test** (an earlier pass of this port claimed a
-    // single `dugInFlags!=0` gate here -- WRONG, corrected Task 9 fix
-    // round): the casualty formula's own gate additionally depends on
-    // which side is being shot and `g_CombatType`; the firepower-defend
-    // formula's own gate additionally depends on rear-attack context. See
-    // `rules/formula.h`'s `coverForCasualty`/`coverForFirepower` for both
-    // exact conditions -- do not re-derive a `dugIn`-only shortcut here.
+    // Live cover values from TERRFX (+0x28/+0x2c in the effects record).
+    // Selection depends on the attack role and rear-attack context; see
+    // rules/combat.cpp's firePowerCore and attackSeverity (combat.md).
     int coverPrepared = 0;  // col 12 "Prepared"
     int coverNatural = 0;   // col 13 "Natural"
 
