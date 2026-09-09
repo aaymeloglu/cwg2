@@ -205,3 +205,9 @@ Get a unit routed; it cannot move but can attack; the panel click rallies it (or
 ## Quality fold ledger (Stage 10 — new items append here at task closes)
 
 Carried from Stage 9 (plan `2026-07-31`, bottom): S9-1 (numbered-section loop watch, n=3), S9-2 (SIX save-field touch points — T8 hits all six), S9-3 (bare `false` on `saveGamesEqual`), S9-4 (main/doLoad dup WATCH), S9-5 (SaveGame/Restore cross-ref comment — fires if T8 touches either header), S9-6 (cap-binds leader helper at the 4th site). Stage 8 carry: item 1 (dispatch-file banner on touch), item 5 (runScreenshotMode options struct at the next param), items 6/13 (combat_morale_test size watch — T6 rechecks).
+
+S10-1. `hexId → (col,row)` decode (`id/100`, `id%100`) is hand-rolled 3× in
+   movement.cpp (`hexAt` :14-15, `legalMoves` :153-154, `directionToward`
+   :66-77) with no shared helper anywhere in engine/. FOLD at the next
+   movement.cpp touch = Task 2: promote `hexColRow(int id)` and use it at
+   all three sites. [T1 quality]
