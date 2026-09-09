@@ -473,13 +473,9 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
     // affordable on the real 18 MP, no override needed (orders.md "Corpus
     // check").
     //
-    // ISOLATION (Task 2's own movement_test.cpp derivation, reused here):
-    // three real Confederate Infantry units sit ON three of this road's
-    // eight hexes at turn-1 placement and this port's uniform Stack-pair
-    // gate over-blocks transit through them -- a separate, already-tracked
-    // admission-gate bug (GH #15, plan Task 2b), not a cost-model issue.
-    // `evictRoadBlockers` (this file's own helper, above) removes them so
-    // this fixture isolates the cost-model claim from that gap.
+    // [RE orders.md: STATIC PIN corpus check] evictRoadBlockers (this file's
+    // own helper, above) isolates this move from GH #15's transit-blocking
+    // gap.
     evictRoadBlockers(st);
     {
         const BattleState beforeMove = st;
