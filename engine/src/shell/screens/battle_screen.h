@@ -69,43 +69,10 @@ class CombatLog;
 // already does.
 class BattleScreen : public Screen {
 public:
-    // model must already be fully loaded (ScenarioSet parsed, playerSide and
-    // night decided) — loading happens BEFORE the screen swap, in whichever
-    // screen builds it, so a bad scenario's error surfaces there and this
-    // screen is never asked to render a half-loaded set.
-    //
-    // Stage 6 Task 10 Commit D: `rngSeed` seeds `rng_` (the combat lane's
-    // own CRT-stream seam, rules::attackFirePowerTotal/rollLeaderCasualty's
-    // own citations) -- a real random seed by default (gameplay), or a
-    // caller-supplied fixed value for reproducible headless runs (main.cpp's
-    // own dev flags, Task 10 Commit E's determinism test). `rng_` is a
-    // concrete StdRng (not a swappable pointer) precisely so `input_`'s own
-    // `Rng&` reference, bound once at construction, never dangles -- there
-    // is no post-construction reseed seam by design.
-    //
-    // Stage 7 Task 15: `aiRngSeed` seeds `aiChanceRng_` -- the AI planner's
-    // OWN stream (rng.md stream 2, rng_RandCrt/004df000: ai_AssignGroupOrders'
-    // change-chance gates, ai_CalculateGlobalStrategy's flip roll), kept
-    // SEPARATE from `rngSeed`/`rng_` (stream 1, the combat/game stream) --
-    // rng.md's own stream-separation citation, av.md's independent
-    // confirmation. A genuinely random default like rngSeed's own; callers
-    // wanting a reproducible AI battle (tests, --screenshot) pass both
-    // explicitly.
-    //
-    // Stage 9 Task 3: `restore` (nullptr = the ordinary fresh-battle path,
-    // the only case before this stage) threads the load path's own
-    // BattleScreenRestore bundle in at construction -- rng_/aiChanceRng_
-    // still get constructed from `rngSeed`/`aiRngSeed` above (StdRng has no
-    // default constructor), then this constructor's body attempts to
-    // deserialize BOTH streams from the bundle's text. ALL-OR-NOTHING: if
-    // EITHER stream's text fails to parse, NEITHER is applied -- both stay
-    // on their fresh-seeded values rather than leaving the combat and AI
-    // streams desynced from each other by a partial restore (a bundle only
-    // ever reaches here already validated by loadSaveFile/parseSaveText,
-    // Task 5's own load path, so a failure here means a hand-crafted or
-    // since-corrupted bundle). `restore->aiPlans` is stashed and applied to
-    // aiDriver_ once enter() builds it (aiDriver_ doesn't exist yet at
-    // construction time -- see enter()'s own citation).
+    // The model is fully loaded before entry. Combat and AI have separate
+    // RNG streams (re/notes/rng.md); explicit seeds support reproducible runs.
+    // A restore bundle must contain both valid streams or construction throws.
+    // AI plan history is installed when enter() creates the driver.
     explicit BattleScreen(BattleModel model, uint32_t rngSeed = std::random_device{}(),
                           uint32_t aiRngSeed = std::random_device{}(),
                           const BattleScreenRestore* restore = nullptr);
@@ -490,42 +457,9 @@ public:
     // AiTurnDriver directly (ai_turn_test.cpp's own established pattern).
     bool hasAiDriverForTest() const { return aiDriver_ != nullptr; }
 
-    // ---- Stage 9 save/load Task 3: the save-side bundle ---------------
-    // Snapshots everything a save needs THAT THIS SCREEN OWNS: a copy of
-    // the live state, the human's side/night/selection/AI-seat choices,
-    // both RNG streams' serialized text (rng.h's own StdRng::
-    // serializeState citation), and (T3 quality round, coordinator-ruled)
-    // `hexOrders` via `model_.state.multiOccupantHexOrders()` -- WITHOUT
-    // this, every real save renormalizes movement-formed stacks on load
-    // (`rules/battle_state.h`'s own `rebuildUnitIndex` correction), the
-    // exact bug the `[stacks]`/`applyHexOrder` seam exists to close, moved
-    // one layer up by simply forgetting to call the capture here. `aiPlans`
-    // comes from aiDriver_'s own previousPlans() when this battle has one,
-    // empty optionals otherwise (matching SaveGame::aiPlans' own "hasn't
-    // planned yet / isn't AI-controlled" nullopt contract, shell/
-    // save_file.h). REMINDER for the next `SaveGame` field addition: it
-    // needs a line HERE too, not just in the struct/writer/parser/fixture
-    // (ledger S9-2's own five-touch-point warning -- this file is a sixth
-    // spot that warning didn't originally name).
-    //
-    // ASYMMETRY, deliberate: `scenarioStem`/`displayName` are left at
-    // SaveGame's own empty-string defaults. Stage 9 T4 added
-    // `ScenarioSet::manifestPath` (game_set.h), so this screen COULD read
-    // `model_.set.manifestPath.stem()` directly -- but doesn't, since
-    // `displayName` has no candidate here regardless (only the player/UI
-    // knows what name to save under), and filling one of the pair but not
-    // the other would be worse than filling neither (a half-identified
-    // `SaveGame` is exactly as unloadable as a fully-unidentified one, but
-    // looks less obviously incomplete). Filled AFTER calling this, but not
-    // always by the SAME call site: the named quick-save path
-    // (dispatchMenuCommand's kSaveGame case) fills both together, right
-    // there, since it already has the chosen name in `currentSaveName_`.
-    // Save As (`openSaveAs`) only fills `scenarioStem` -- `displayName` has
-    // no value to fill in yet at that point (the player hasn't typed/picked
-    // a name), so `LoadSaveShellScreen::doSave` fills it later, once they
-    // have. Either way, buildSaveGame()'s result ALONE is not yet a
-    // loadable save; a caller that skips both fill-ins and writes this
-    // straight to disk gets a save with no scenario reference.
+    // Captures state (including stack order), both RNG streams, AI history
+    // and seat/selection settings. The save UI supplies scenarioStem and
+    // displayName before writing; this snapshot alone is not a loadable file.
     SaveGame buildSaveGame() const;
     // Stage 9 Task 4 test seam: the battle's own quick-save target name --
     // "" until the first successful Save/Save As write (or, Task 5, a

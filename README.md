@@ -43,6 +43,8 @@ files) parses with documented, evidence-cited semantics (see
 
 Setup for running the original Windows build under Wine (as a behavior-comparison
 oracle) is documented in `docs/oracle/setup.md`.
+Current implementation boundaries and RE entry points are in
+[`re/notes/implementation.md`](re/notes/implementation.md).
 
 ## Documents
 

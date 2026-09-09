@@ -38,57 +38,6 @@ namespace cwg2::harness {
 inline bool ge2(const std::array<int, 2>& x, const std::array<int, 2>& y) { return x[0] >= y[0] && x[1] >= y[1]; }
 
 // ---------------------------------------------------------------------------
-// A5 determinism snapshot: exactly the BattleState fields the spec pins as the
-// observable resulting state. Two independent runs of the same seeded script
-// are each other's expected value -- so there is not a single hardcoded number
-// in an A5 comparison, only `snapshot(runA) == snapshot(runB)`.
-// ---------------------------------------------------------------------------
-struct UnitSnap {
-    int men = 0, hexId = 0, supply = 0;
-    bool fired = false, movedThisHalf = false, dugIn = false;
-    int formation = 0, leaderIdx = -1;
-    bool operator==(const UnitSnap&) const = default;
-};
-struct LeaderSnap {
-    int health = 0;
-    bool assigned = false;
-    bool operator==(const LeaderSnap&) const = default;
-};
-struct StateSnap {
-    std::vector<UnitSnap> units;
-    std::vector<LeaderSnap> leaders;
-    std::array<int, 2> killed{}, wounded{}, eliminated{}, deserted{}, leadersLost{}, leadersKilled{},
-        leadersWounded{}, supplyCaptured{}, weaponCostCaptured{};
-    std::array<int, 2> supplyPool{}, vpAccrued{}, vpHexValue{};
-    int currentSide = 0, turn = 0;
-    bool operator==(const StateSnap&) const = default;
-};
-
-inline StateSnap snapshot(const BattleState& st) {
-    StateSnap s;
-    s.units.reserve(st.units.size());
-    for (const auto& u : st.units)
-        s.units.push_back({u.men, u.hexId, u.supply, u.fired, u.movedThisHalf, u.dugIn, u.formation, u.leaderIdx});
-    s.leaders.reserve(st.leaders.size());
-    for (const auto& l : st.leaders) s.leaders.push_back({l.health, l.assigned});
-    s.killed = st.losses.killed;
-    s.wounded = st.losses.wounded;
-    s.eliminated = st.losses.eliminated;
-    s.deserted = st.losses.deserted;
-    s.leadersLost = st.losses.leadersLost;
-    s.leadersKilled = st.losses.leadersKilled;
-    s.leadersWounded = st.losses.leadersWounded;
-    s.supplyCaptured = st.losses.supplyCaptured;
-    s.weaponCostCaptured = st.losses.weaponCostCaptured;
-    s.supplyPool = st.supplyPool;
-    s.vpAccrued = st.vpAccrued;
-    s.vpHexValue = st.vpHexValue;
-    s.currentSide = st.currentSide;
-    s.turn = st.turn;
-    return s;
-}
-
-// ---------------------------------------------------------------------------
 // A4 modal completeness -- drive formatAttackResultModal DIRECTLY and prove the
 // +9900 / single-column class can't recur: both column headers present, all
 // four rows present, every numeric cell parses and matches its AttackResult
@@ -184,10 +133,12 @@ inline void assertAttackInvariants(const BattleState& before, const BattleState&
     // place, a retreat only moves), so the two vectors stay index-aligned.
     REQUIRE(before.units.size() == after.units.size());
 
+    CHECK(after.hasValidUnitIndex());
+
     // ---- A3 illegal path: a rejected attack leaves state byte-for-byte equal ----
     if (!result.ok) {
         // [RE combat.cpp:764-768] legality (canAttackHex) is checked BEFORE any mutation.
-        CHECK(snapshot(before) == snapshot(after));
+        CHECK(before == after);
         return;  // the remaining sweep presumes a resolved attack
     }
 

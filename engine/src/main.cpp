@@ -29,6 +29,7 @@
 #include "platform/framebuffer.h"
 #include "platform/sdl_raii.h"
 #include "shell/attack_grind.h"
+#include "shell/battle_restore.h"
 #include "shell/combat_log.h"
 #include "shell/input_util.h"
 #include "shell/music_player.h"
@@ -737,29 +738,8 @@ int main(int argc, char** argv) {
         }
     }
 
-    // --load-save <path>: the SAME headless-load-before-SDL-init posture as
-    // --scenario above, driving LoadSaveShellScreen::doLoad()'s own
-    // resolve-manifest -> loadScenarioSet -> BattleModel(set, state,
-    // hexOrders) sequence directly against a save file instead of a bare
-    // scenario stem. `pendingRestore` (declared here, threaded onto
-    // ctx.pendingRestore below the SAME way pendingBattle threads onto
-    // ctx.pendingBattle) carries the rng/AiPlan/name bundle into the real
-    // windowed session's own BattleScreen construction.
-    //
-    // Deliberately does NOT compose with --screenshot/--grind-unit's own
-    // headless paths (runScreenshotMod/runAttackGrind only ever consume the
-    // BattleModel out of `pendingBattle`, never a restore bundle -- both
-    // already run their own independently-seeded rng regardless of what a
-    // save's own streams held, runAttackGrind's `seed` param and
-    // runScreenshotMode's fixed rngSeed=1 default are both untouched by
-    // this flag) -- so a --load-save + --screenshot/--grind-unit run still
-    // works, it just starts the loaded battle's own PRESENTATION (roster/
-    // map/unit positions/side/night/selection) faithfully while replaying
-    // combat with a fresh stream, same as any other headless diagnostic
-    // run. Threading a restore bundle through runScreenshotMode's own
-    // signature is explicitly out of scope here -- Stage 9 ledger: "the
-    // NEXT param added must land as an options struct... this flag does
-    // NOT go through runScreenshotMode."
+    // Shared UI/CLI validation runs before SDL initialization. Screenshot
+    // and grind diagnostics still use their explicit seeds, not continuation.
     const std::string loadSaveArg = resolveLoadSaveArg(argc, argv);
     std::optional<BattleScreenRestore> pendingRestore;
     if (!loadSaveArg.empty()) {
@@ -782,16 +762,9 @@ int main(int argc, char** argv) {
         }
         try {
             ScenarioSet set = cwg2::loadScenarioSet(paths, manifest);
-            // Same TRAP citation as LoadSaveShellScreen::doLoad(): hexOrders
-            // must be threaded through explicitly, never left at the
-            // constructor's own default {}.
-            BattleModel model(std::move(set), sg->state, sg->hexOrders);
-            model.playerSide = sg->playerSide;
-            model.night = sg->night;
-            model.selectedUnit = sg->selectedUnit;
-            model.aiControlled = sg->aiControlled;
-            pendingBattle = std::move(model);
-            pendingRestore = BattleScreenRestore{sg->rngState, sg->aiRngState, sg->aiPlans, sg->displayName};
+            auto restored = cwg2::restoreBattle(*sg, std::move(set));
+            pendingBattle = std::move(restored.model);
+            pendingRestore = std::move(restored.screen);
         } catch (const std::exception& e) {
             std::fprintf(stderr, "cwg2: %s\n", e.what());
             return 2;

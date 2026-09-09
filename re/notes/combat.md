@@ -2517,35 +2517,24 @@ positions are pinned in av.md's Video section (Stage 7 Task 7); their
 full behavioral characterization beyond that remains this lane's open
 loose end.
 
-## Salvage map — what Task 9's `formula.{h,cpp}` port is actually worth (Stage 6 Task 9b)
+## Combat pipeline reachability
 
-Reconciles Task 9's fully-instruction-verified port against this section's
-own live-reachability findings, so Task 10 doesn't have to re-derive the
-question "is this pinned function live":
+Standalone battles dispatch through the live DRL family in
+`engine/src/rules/combat.cpp` (see the scoped oracle verdict above).
+The original binary also contains these inactive formula families:
 
-| Task 9 function | Combat.c/DRL-twin addr | Live-reachable from `do_the_combat`? | Salvage verdict |
-|---|---|---|---|
-| `applyCasualties` (casualty formula) | `004231c0`/`00493a80` | **NO** — CR 7/0xc never dispatched | RE value only (dead-engine completeness); Task 10 needs `combat_DrlAttackSeverity`+`combat_DrlApplyCasualtySeverity` instead |
-| `fpInfDefendAndCavalry`/`fpInfAttackAndCavalry`/`fpCavDismountedAttack`/`fpInfCharge` | `004c65a0`+/DRL twins | **NO** — CR 6/0xb never dispatched | RE value only; Task 10 needs `FUN_004654d0` (this file's own "Fire estimate" section machinery, reused for the LIVE attack firepower total, not just the panel estimate) instead — NOT yet ported to `rules/`, NOT yet in `formula_test.cpp` |
-| `moraleCheckValue`/`moraleOutcome` | `004c88c0`/`FUN_00469af0` | **NO** — CR 8/9/`combat_DrlCheckMoraleForRetreat` never dispatched | RE value only; Task 10 needs `combat_DrlRoutCheck`/`combat_DrlRetreatCheck` **+ `combat_DrlResolveRetreatOrDestroy` (`00498be0`) as their consumer — RESOLVED, Task 9b follow-up pass below**: it's called once per unit whose outcome code came back nonzero, resolves the retreat hex via `combat_DrlFindRetreatHex`/`combat_DrlFindRetreatHexSearch` (`0048ab80`/`0048a490`, also resolves the "retreat-hex choice" dead end), and escalates to unit destruction (roster `+0xac` outcome code `5`) when no legal hex exists |
-| `surrenderOrDesertionCheck` | `004c9b70`/`0046a490` | **NO** — CR 10/0x23 never dispatched (twin itself reached only via `FUN_004937e0`/`00493940`, themselves CR-dispatch-only) | RE value only; **CONFIRMED subsumed by `combat_DrlResolveRetreatOrDestroy`'s (`00498be0`) own no-legal-retreat-hex branch** (destroys the unit, tallies `g_BattleDestroyedBySide`/`g_BattleSurrenderedBySide` `007d0f90`/`98`, queues surrender/desertion combat clips) — see the Task 9b follow-up pass below |
-| `leaderDeathChanceWounded`/`leaderDeathRoll`/`leaderWoundAmount` | `00423af0`/`00492e90` | **NO** — CR 0x16/0x17 never dispatched | RE value only; **LIVE REPLACEMENT FOUND (Task 9b follow-up pass below)**: `combat_DrlRollLeaderCasualty` (`00462b80`), called from `combat_DrlApplyCasualtySeverity` (`00462a60`) on every casualty-causing hit gated `arrivalHexOrSentinel==0 \|\| ==99999` — a wholly different formula/constant pool, not a twin of these three |
-| `coverForCasualty`/`coverForFirepower` | (own citations) | **NO** (both feed the above, equally unreached) — **a THIRD cover-selection condition exists** (`combat_DrlAttackSeverity`'s own `param_5==0 && param_6==0` gate, this section's own finding — see the "un-widened thread" note below for the exact call-site values, not fully resolved) | RE value only; Task 10 needs a THIRD cover function, not a reuse of either existing one |
-| `effectiveMen`, `myRandomPercent`, `hasSupply` | n/a (shared helpers) | Partially — `effectiveMen`'s shape (health*strength/100) is NOT what any live function reads (they all use `FUN_00475180`'s organizationStrength badge instead, a DIFFERENT quantity); `myRandomPercent` (`combat_MyRandom`) has NO call site in any of the four wrappers or their direct callees found this pass (the live formulas are RNG-free); `hasSupply`'s own `unit.supply==0` test is reused verbatim by `combat_DrlRoutCheck`'s own `unk_0x9c<1` check (shape match, not a literal call) | Mostly superseded; `hasSupply`'s CONCEPT survives, its exact form doesn't need porting as a separate call |
+| Inactive original function family | Original addresses | Live replacement |
+|---|---|---|
+| Casualty formula | `004231c0` / `00493a80` | `combat_DrlAttackSeverity` and `combat_DrlApplyCasualtySeverity` |
+| Infantry/cavalry firepower variants | `004c65a0` and DRL twins | `FUN_004654d0` and its role-specific helpers |
+| Morale formula | `004c88c0` / `00469af0` | `combat_DrlRoutCheck`, `combat_DrlRetreatCheck`, `combat_DrlResolveRetreatOrDestroy` |
+| Surrender/desertion test | `004c9b70` / `0046a490` | `00498be0`'s trapped-unit branch |
+| Leader death formulas | `00423af0` / `00492e90` | `combat_DrlRollLeaderCasualty` (`00462b80`) |
 
-**Bottom line for Task 10**: none of Task 9's firepower/casualty/morale/
-surrender/leader-death math is on the path a real attack order exercises.
-Keep `formula.{h,cpp}` as-is (it is exact, verified, and valuable RE-
-completeness documentation of the DEAD CR-pipeline twin family — the plan's
-own "port literal where clean" principle doesn't require deleting correct,
-cited work just because a deeper pass found it unreachable) but `rules/
-combat.{h,cpp}`'s `CombatResolver` must be built against THIS section's
-`combat_DrlAttackSeverity`/`combat_DrlApplyCasualtySeverity`/
-`combat_DrlRoutCheck`/`combat_DrlRetreatCheck`/`FUN_004654d0` family instead,
-plus `combat_DrlResolveRetreatOrDestroy` (`00498be0`) and
-`combat_DrlRollLeaderCasualty` (`00462b80`) — **both RESOLVED by the "Stage
-6 Task 9b follow-up pass" section directly below**, not open items any
-more.
+The inactive CR-pipeline formulas are not part of the port or its test suite.
+Cover selection follows the live call sites, and effective strength uses
+`00475180`'s organization-strength calculation. Campaign combat dispatch
+has not been independently verified by the standalone BULL1 oracle capture.
 
 ## Stage 6 Task 9b follow-up pass — the two remaining OPEN items, RESOLVED
 

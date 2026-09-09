@@ -24,6 +24,7 @@
 #include "rules/rng.h"
 #include "rules/turn.h"
 #include "shell/save_file.h"
+#include "shell/battle_restore.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
@@ -179,6 +180,18 @@ TEST_CASE("corpus: buildBattleState over every scenario -- no throw, counts, sta
         try {
             const ScenarioSet set = loadScenarioSet(paths, e.manifestPath);
             const BattleState st = buildBattleState(set);
+
+            SaveGame save;
+            save.scenarioStem = e.manifestPath.stem().string();
+            save.displayName = "CORPUS";
+            save.state = st;
+            save.rngState = StdRng(42).serializeState();
+            save.aiRngState = StdRng(43).serializeState();
+            std::string error;
+            const auto parsed = parseSaveText(writeSaveText(save), &error);
+            INFO(error);
+            REQUIRE(parsed);
+            CHECK(restoreBattle(*parsed, set).model.state == st);
 
             size_t expectedPlaced = 0;
             for (const auto& u : set.roster.units)
@@ -502,7 +515,7 @@ TEST_CASE("corpus: BULL1 scripted battle is DETERMINISTIC -- same seed+script ->
     // script on each, and assert the two resulting states are equal. There is
     // not one hardcoded number in this comparison -- the two runs are each
     // other's expected value (spec A5). If any RNG draw, order, or table read
-    // diverged run-to-run, snapshot(a) == snapshot(b) fails. This is what a
+    // diverged run-to-run, a == b fails. This is what a
     // regression harness SHOULD pin: reproducibility, not a frozen magnitude.
     const fs::path root = corpusDataRoot();
     // The exists() guard checks the CWG2DATA level, not just iso/ -- this
@@ -524,7 +537,7 @@ TEST_CASE("corpus: BULL1 scripted battle is DETERMINISTIC -- same seed+script ->
     runBull1Script(a, unitTypes, weapons, tileInfo, terrFx, transFx, set.map, rngA);
     runBull1Script(b, unitTypes, weapons, tileInfo, terrFx, transFx, set.map, rngB);
 
-    CHECK(cwg2::harness::snapshot(a) == cwg2::harness::snapshot(b));  // [INV] determinism: two runs must agree
+    CHECK(a == b);  // [INV] complete state, including occupancy order
 }
 
 TEST_CASE("corpus: BULL1 scripted battle satisfies combat INVARIANTS after every order "
@@ -863,11 +876,12 @@ TEST_CASE("save/load: continuation equality -- restoring rng+state via the REAL 
     // seed, not that the seeds happened to coincide), attacks K+1..N.
     BullGrindFixture restored = f;      // reuse the same gamedata tables/indices
     restored.state = parsed->state;
-    restored.state.rebuildUnitIndex();  // parseSaveText's own plain-push_back contract
     StdRng freshRng(24601);
     REQUIRE(freshRng.deserializeState(parsed->rngState));
     std::vector<GrindSample> continuedRestored;
     for (int i = 0; i < 3; ++i) continuedRestored.push_back(runOneGrindAttack(restored, freshRng));
+
+    CHECK(f.state == restored.state);
 
     // Exact equality -- no band. Decision 5's determinism guarantee is
     // exactly what this proves; a tolerance band here would be the Stage 8
@@ -895,7 +909,6 @@ TEST_CASE("save/load: round-trip fixpoint on a real mid-battle BULL1 state (K=3 
     sg.displayName = "GRINDPT";
     sg.state = f.state;
     sg.rngState = rng.serializeState();
-    sg.hexOrders = f.state.multiOccupantHexOrders();
 
     const std::string text1 = writeSaveText(sg);
     std::string err;

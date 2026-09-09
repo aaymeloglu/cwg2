@@ -11,24 +11,9 @@ namespace {
 
 constexpr int kOffBoard = 99999;  // .UDT field 12 sentinel (udt.md), same as Placement's
 
-// UnitRecord::raw indices buildBattleState reads directly via
-// assets/parse_util.h's rawIntAt (none is yet a typed roster.h column):
-//  - 9/10/11 complete the five-stat cluster (cols 7/8 are already typed as
-//    UnitRecord::u7/u8) -- roster +0x7c/+0x84/+0x88, combat.md "Dyntrace
-//    2026-07-11".
-//  - 14 is the initial supply count (udt.md field 14/`u14`, "record +0x9c").
-//    No consumer was known before this stage's dyntrace named +0x9c as SP;
-//    the field-14-is-the-source connection was inferred here at
-//    implementation time (same offset, matching value range) and
-//    corpus-diff-verified 43/43 exact at spec review (combat.md's Dyntrace
-//    2026-07-11 section, "RESOLVED, Stage 6 Task 5 spec review").
-//  - 26 is the SAME tentative dugInFlags candidate battle/map_renderer.cpp
-//    used to read directly for Stage 5's shovel marker (that file's own
-//    citation, before Task 6: "a plausible, evidence-grounded guess, not a
-//    pinned column"). Task 6 repointed map_renderer.cpp at BattleUnit::dugIn
-//    instead of re-reading raw field 26 itself, so this is now the ONLY
-//    place the column constant is read -- no more rules/->battle/ layering
-//    duplication.
+// Untyped .UDT columns: stats map to roster +0x7c/+0x84/+0x88;
+// supply maps to +0x9c (oracle 43/43 matches, combat.md "Dyntrace
+// 2026-07-11"). Column 26 remains a tentative initial dug-in source.
 constexpr size_t kStat9Field = 9;
 constexpr size_t kStat10Field = 10;
 constexpr size_t kStat11Field = 11;
@@ -50,10 +35,7 @@ BattleUnit makeBattleUnit(const UnitRecord& u, const Roster& roster, int rosterI
     bu.origMen = u.origMen;
     bu.men = u.men;
     bu.dugIn = rawIntAt(u.raw, kDugInFlagsField, 0) != 0;
-    // .UDT col 18 -> roster +0xb0 (roster.h's UnitRecord::formation citation,
-    // pinned Stage 7 Task 2 -- corpus-diff 43/43 against the dyntrace
-    // pristine-turn-1 vector, cross-verified against the loader's own
-    // field-18 write site). Replaces the old always-0 default.
+    // .UDT column 18 -> roster +0xb0; loader and oracle agree (43/43).
     bu.formation = u.formation;
     // fleeing/fired: no build-time source (see battle_state.h's per-field
     // citations) -- left at their false default-member initializers.
@@ -62,12 +44,8 @@ BattleUnit makeBattleUnit(const UnitRecord& u, const Roster& roster, int rosterI
     bu.unitTypeIdx = roster.unitTypeIndex(u);
     bu.arrivalTurn = u.arrivalTurn;
 
-    // Stage 6 Task 10 Commit C: this unit's org's own leader pool, resolved
-    // to `state.leaders` indices (battle_state.h's own citation on why this
-    // is the replacement-candidate source). -1 ids (unresolved org, or an
-    // individual pool entry that doesn't resolve -- e.g. the pool's own
-    // 99999 "none" sentinel entries, org.md's own citation) are skipped, not
-    // pushed as garbage indices.
+    // Resolve the organization's replacement-leader pool; skip unresolved
+    // IDs, including the .ORG 99999 sentinel (org.md).
     const int orgIdx = roster.orgIndex(u);
     if (orgIdx >= 0) {
         for (int leaderId : roster.orgs[size_t(orgIdx)].leaderPool) {
@@ -99,7 +77,7 @@ std::optional<int> BattleState::stateIndexForRoster(int rosterIndex) const {
 
 int BattleState::addUnit(BattleUnit unit) {
     const int idx = static_cast<int>(units.size());
-    unitsByHex_[unit.hexId].push_back(idx);
+    if (occupiesBoard(unit)) unitsByHex_[unit.hexId].push_back(idx);
     units.push_back(std::move(unit));
     return idx;
 }
@@ -107,32 +85,44 @@ int BattleState::addUnit(BattleUnit unit) {
 void BattleState::moveUnit(int unitIdx, int toHexId) {
     BattleUnit& unit = units[size_t(unitIdx)];
     if (unit.hexId == toHexId) return;
-    std::vector<int>& fromList = unitsByHex_[unit.hexId];
-    fromList.erase(std::remove(fromList.begin(), fromList.end(), unitIdx), fromList.end());
+    evictUnit(unitIdx);
     unit.hexId = toHexId;
-    unitsByHex_[toHexId].push_back(unitIdx);
+    if (occupiesBoard(unit)) unitsByHex_[toHexId].push_back(unitIdx);
 }
 
 void BattleState::evictUnit(int unitIdx) {
     const BattleUnit& unit = units[size_t(unitIdx)];
-    std::vector<int>& list = unitsByHex_[unit.hexId];
+    const auto it = unitsByHex_.find(unit.hexId);
+    if (it == unitsByHex_.end()) return;
+    std::vector<int>& list = it->second;
     list.erase(std::remove(list.begin(), list.end(), unitIdx), list.end());
+    if (list.empty()) unitsByHex_.erase(it);
 }
 
 void BattleState::rebuildUnitIndex() {
     unitsByHex_.clear();
-    for (size_t i = 0; i < units.size(); ++i) unitsByHex_[units[i].hexId].push_back(int(i));
+    for (size_t i = 0; i < units.size(); ++i)
+        if (occupiesBoard(units[i])) unitsByHex_[units[i].hexId].push_back(int(i));
+}
+
+bool BattleState::hasValidUnitIndex() const {
+    std::vector<bool> seen(units.size());
+    for (const auto& [hex, occupants] : unitsByHex_) {
+        if (occupants.empty()) return false;
+        for (int idx : occupants) {
+            if (idx < 0 || size_t(idx) >= units.size() || seen[size_t(idx)]) return false;
+            const auto& unit = units[size_t(idx)];
+            if (!occupiesBoard(unit) || unit.hexId != hex) return false;
+            seen[size_t(idx)] = true;
+        }
+    }
+    for (size_t i = 0; i < units.size(); ++i)
+        if (seen[i] != occupiesBoard(units[i])) return false;
+    return true;
 }
 
 bool BattleState::isValidHexOrder(int hexId, const std::vector<int>& order) const {
-    // Same multiset of indices as unitsAt(hexId) currently holds, any
-    // order. Compared as sorted copies rather than std::is_permutation so
-    // a duplicate entry in `order` (e.g. the same index listed twice) is
-    // caught too -- sorted-equal fails on a duplicate the way
-    // is_permutation alone would not if `order` also happened to be
-    // missing a different index (both wrong, but is_permutation only
-    // checks against ONE fixed multiset, this way both sides are
-    // normalized identically).
+    // Exact multiset equality rejects missing, extra and duplicate slots.
     std::vector<int> current = unitsAt(hexId);
     std::sort(current.begin(), current.end());
     std::vector<int> sortedOrder = order;
@@ -142,7 +132,8 @@ bool BattleState::isValidHexOrder(int hexId, const std::vector<int>& order) cons
 
 bool BattleState::applyHexOrder(int hexId, const std::vector<int>& order) {
     if (!isValidHexOrder(hexId, order)) return false;
-    unitsByHex_[hexId] = order;
+    if (order.empty()) unitsByHex_.erase(hexId);
+    else unitsByHex_[hexId] = order;
     return true;
 }
 
@@ -157,40 +148,19 @@ std::vector<std::pair<int, std::vector<int>>> BattleState::multiOccupantHexOrder
 
 BattleState buildBattleState(const ScenarioSet& set) {
     BattleState st;
-    // Seed the opening side from the scenario's `first_player` (.SCF) rather
-    // than defaulting to side 0 -- Antietam and many others open Union
-    // (first_player=1). loader_ReadNscScenario (00405080) seeds
-    // g_CurrentPlayer = first_player at scenario load (loader.md); currentSide
-    // starts EQUAL to firstPlayer so endHalf's alternating flip lands
-    // firstPlayer on every turn's first half. firstPlayer itself is the stable
-    // source of truth the turn/end-condition machinery keys off (battle_state.h).
+    // 00405080 initializes g_CurrentPlayer from .SCF first_player (loader.md).
+    // Keep the opening side stable while currentSide alternates each half.
     st.firstPlayer = set.info.firstPlayer;
     st.currentSide = set.info.firstPlayer;
-    // g_SupplyPoolConfederate/g_SupplyPoolUnion's own INITIAL value (Stage 6
-    // dyntrace 2026-07-12, re/notes/orders.md §9's own "RESOLVED" update):
-    // a pristine-turn-1 read of both globals against BULL1 gave 10000/40000
-    // -- an EXACT match to BULL1.SCF's own `supply=10000,40000` key
-    // (scf.md's already-documented, already-parsed `ScenarioInfo::supply`,
-    // `[Confed, Union]` per that format's own pinned side convention). The
-    // earlier "BOUNDED search, NOT pinned" draft of this citation compared
-    // against gameplay.md's 2105 capture -- that number is the pool MID-
-    // BATTLE (after real play spent it down via bulk resupply), not the
-    // opening value; a red herring, not a contradiction. `set.info.supply`
-    // is corpus-guaranteed 2 elements (scf.md's own corpus test) but this
-    // degrades to 0/0 rather than throwing if a hand-edited scenario ever
-    // ships fewer -- rules/ never throws on malformed-but-plausible input.
+    // Initial pools match .SCF supply in [Confederate, Union] order:
+    // oracle BULL1 10000/40000 (orders.md §9). Missing values leave 0/0.
     if (set.info.supply.size() >= 2) {
         st.supplyPool[0] = set.info.supply[0];
         st.supplyPool[1] = set.info.supply[1];
     }
-    // Stage 6 Task 10: one default LeaderState per .LDR row, same index
-    // space Roster::leaderIndex/BattleUnit::leaderIdx already use.
+    // Leader state shares the .LDR row index space.
     st.leaders.assign(set.roster.leaders.size(), LeaderState{});
-    // Stage 8 W2-D: copy the influence/organization/loyalty triad in from
-    // LeaderRecord (battle_state.h's own LeaderState::u6/u7/u8 citation) --
-    // health/assigned/side stay runtime-only, but the triad is static .LDR
-    // data, copied once here rather than threading the Roster back through
-    // every combat.cpp call site.
+    // Copy the static .LDR influence cluster once for the combat rules.
     for (size_t i = 0; i < set.roster.leaders.size(); ++i) {
         st.leaders[i].u6 = set.roster.leaders[i].u6;
         st.leaders[i].u7 = set.roster.leaders[i].u7;
@@ -208,15 +178,14 @@ BattleState buildBattleState(const ScenarioSet& set) {
                 st.pendingReinforcements.push_back(makeBattleUnit(u, set.roster, int(i)));
             continue;
         }
-        std::vector<int>& occupants = st.unitsByHex_[u.hexId];
-        if (occupants.size() >= 2)
+        const BattleUnit unit = makeBattleUnit(u, set.roster, int(i));
+        if (BattleState::occupiesBoard(unit) && st.unitsAt(u.hexId).size() >= 2)
             throw std::runtime_error(
                 "buildBattleState: hex " + std::to_string(u.hexId) +
                 " holds more than 2 units at scenario start (unit id " + std::to_string(u.id) +
                 " is the third) -- 00405ff0's load-time \"Too many units per hex\" cap "
                 "(orders.md; distinct from the runtime reachability gate)");
-        occupants.push_back(int(st.units.size()));
-        st.units.push_back(makeBattleUnit(u, set.roster, int(i)));
+        st.addUnit(unit);
     }
 
     // Stamp each LeaderState's side (LeaderRecord has no side column) and its

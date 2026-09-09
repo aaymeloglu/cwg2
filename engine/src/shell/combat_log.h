@@ -20,13 +20,8 @@ namespace cwg2 {
 // lookup miss.
 std::string combatLogUnitLabel(const BattleModel& model, int stateIdx);
 
-// Same "never crash on a lookup miss" posture as combatLogUnitLabel above,
-// applied to the CURRENT (post-attack, at log time) stat9 of a
-// BattleState::units index -- 0 when out of range. stat9 is formula.h's own
-// "health" cluster field, [1,99] under normal play (ai_planner.cpp's own
-// citation); logAttack (Stage 8 W2-C) reads it AFTER resolveAttack has
-// already applied the attack's casualties/morale, so this is the
-// post-attack trajectory the owner asked for, not the pre-attack snapshot.
+// Current post-attack stat9 (refreshUnitMorale's output), or 0 for an
+// invalid unit index. Used to compare the morale trajectory with the oracle.
 int combatLogStat9For(const BattleModel& model, int stateIdx);
 
 // One side's turn-end summary, scanned straight from BattleState::units

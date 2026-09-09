@@ -297,29 +297,10 @@ TEST_CASE("corpus: Load drives the real hand-off -- a valid save resolves its sc
     plan.globalStrategy = 1;
     sg.aiPlans[1] = plan;
 
-    // Stage 9 T5 spec review (team-lead, post-88cb358/5be694c): this is the
-    // ONE test in the whole suite that drives the REAL production doLoad()
-    // (load_save_screen.cpp) end to end against a save with a movement-
-    // formed (non-ascending) stack -- the synthetic invariant-B test in
-    // save_file_test.cpp proves the CONCEPT (BattleModel(set, state,
-    // hexOrders) preserves order) but calls that constructor itself, not
-    // doLoad(); this test's own predecessor (before this fix round) used a
-    // fresh buildBattleState() with every unit on its own hex, so mutating
-    // doLoad() to drop the hexOrders argument back to the constructor's own
-    // default {} passed every test in the suite -- the exact trap this
-    // stage's own plan warns about, unprotected at the one real call site.
-    // `unit 0` (slot 0) arrives at `unit 1`'s own hex AFTER unit 1 was
-    // already there -- lived order [1, 0], same technique save_file_test.
-    // cpp's makeFixtureSave()/ai_battle_e2e_test.cpp's hexOrders test both
-    // already use (moveUnit, not executeMove -- a documented raw-teleport
-    // dev bypass, legality irrelevant to this test's own scope).
+    // Exercise the production load path with a movement-formed stack.
     const int targetHex = sg.state.units[1].hexId;
     sg.state.moveUnit(0, targetHex);
     REQUIRE(sg.state.unitsAt(targetHex) == std::vector<int>{1, 0});
-    // buildSaveGame()'s own ledger S9-2 warning, restated here since this
-    // fixture builds a SaveGame by hand rather than through that method:
-    // hexOrders needs its OWN capture -- it is NOT implied by `state` alone.
-    sg.hexOrders = sg.state.multiOccupantHexOrders();
     REQUIRE(writeSaveFile(dir.path() / "SAVEGAME" / "MIDBATL.sav", sg));
 
     // ctx.paths must resolve the REAL corpus scenario dir (BULL1.NSC lives
@@ -346,13 +327,6 @@ TEST_CASE("corpus: Load drives the real hand-off -- a valid save resolves its sc
     CHECK(h.ctx.pendingBattle->night);
     CHECK(h.ctx.pendingBattle->selectedUnit == 0);
     CHECK(h.ctx.pendingBattle->aiControlled == std::array<bool, 2>{false, true});
-    // THE tooth: the movement-formed stack's lived order [1, 0], through
-    // the REAL doLoad() call site (not a test-local BattleModel
-    // construction) -- mutation-verified (manual, per this fix round):
-    // dropping the third argument at doLoad()'s own `std::make_unique<
-    // BattleModel>(std::move(set), sg->state, sg->hexOrders)` call makes
-    // this CHECK fail (order flattens to [0, 1]); reverted after
-    // confirming the failure.
     CHECK(h.ctx.pendingBattle->state.unitsAt(targetHex) == std::vector<int>{1, 0});
 
     REQUIRE(h.ctx.pendingRestore.has_value());
@@ -383,6 +357,40 @@ TEST_CASE("corpus: Load with a corrupt/truncated file notices and stays -- no cr
     CHECK_FALSE(h.rec.lastRequested.has_value());
     CHECK_FALSE(h.ctx.pendingBattle);
     CHECK_FALSE(h.ctx.pendingRestore.has_value());
+}
+
+TEST_CASE("corpus: failed restore preserves an existing pending battle", "[corpus]") {
+    if (!haveCorpus()) SKIP("game data not present");
+    Harness h;
+    TempDir dir("loadsave_invalid_restore");
+    h.ctx.paths = GameDataPaths{corpusRoot()};
+    h.ctx.userSaveDir = dir.path() / "SAVEGAME";
+    const auto set = loadScenarioSet(h.ctx.paths, h.ctx.paths.scenarioDir() / "BULL1.NSC");
+    h.ctx.pendingBattle = std::make_unique<BattleModel>(set);
+    auto* const previous = h.ctx.pendingBattle.get();
+    SaveGame saved;
+    saved.scenarioStem = "BULL1";
+    saved.displayName = "INVALID";
+    saved.state = buildBattleState(set);
+    saved.rngState = StdRng(42).serializeState();
+    saved.aiRngState = StdRng(43).serializeState();
+    for (bool invalidRng : {false, true}) {
+        INFO("invalid RNG: " << invalidRng);
+        SaveGame bad = saved;
+        if (invalidRng) bad.aiRngState = "garbage";
+        else bad.state.units[0].leaderIdx = 999999;
+        REQUIRE(writeSaveFile(h.ctx.userSaveDir / "INVALID.sav", bad));
+        LoadSaveShellScreen screen;
+        screen.enter(h.ctx);
+        screen.handleEvent(h.ctx, rowClick(0));
+        h.rec.noticeShown = false;
+        REQUIRE_NOTHROW(screen.handleEvent(h.ctx, btnClick(kLoadButton)));
+        CHECK(h.rec.noticeShown);
+        CHECK_FALSE(h.rec.lastRequested);
+        CHECK(h.ctx.pendingBattle.get() == previous);
+        CHECK(h.ctx.pendingBattle->state == saved.state);
+        CHECK_FALSE(h.ctx.pendingRestore);
+    }
 }
 
 // --- Delete: gated on a real confirm modal ----------------------------------

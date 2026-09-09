@@ -620,9 +620,7 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // estimate" section): heightDelta between the attacker's and defender's
     // hexes. No per-hex elevation grid exists in gamedata/ yet (combat.md:
     // "no per-hex terrain-HEIGHT source exists in gamedata/ yet") -- defaults
-    // to the flat/no-op reading (heightDelta==0, factor==1.0) rather than
-    // inventing a grid, same posture formula.h's moraleCheckValue takes for
-    // the same missing input.
+    // to the flat/no-op reading (heightDelta==0, factor==1.0).
     const double term4 = 1.0;
 
     // term5 -- FUN_00466590's "defenses this turn" fatigue discount. No
@@ -1329,11 +1327,8 @@ int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTy
 double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                         const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                         const TileInfoTable& tileInfo, const ScenarioMap& map, bool indirectFire) {
-    // Elevation fidelity stub REMAINS (Task 10 polish round note, narrowed to
-    // just this term, Wave 3 fix: the terrain half below is now live --
-    // issue #23): no per-hex height source exists yet in gamedata/ (the SAME
-    // gap formula.h's moraleCheckValue documents), so `indirectFire`'s own
-    // zeroing has nothing to zero (parked with issue #17).
+    // Elevation remains unported: no height grid is loaded. indirectFire's
+    // height suppression therefore has no effect yet (combat.md, issue #17).
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const BattleUnit& opponent = state.units[size_t(opponentIdx)];
     (void)weapons;

@@ -1,6 +1,5 @@
 // Tests for rules/combat.h (Stage 6 Task 10, Commit B): the LIVE combat
 // formula family (combat.md "Live combat formula family", Task 9b) --
-// NOT the dead CR_*-pipeline formula.h ports. Fixed-RNG per function, plus a full-sequence resolveAttack integration test.
 //
 // Split from the original combat_test.cpp (Stage 8 Task 1, ledger 19) by
 // topic -- attackFirePowerTotal/rangedWeaponPowerTerm's own hand-computed formula terms (mounted-scale, return-fire, rear-attack) plus checkRearAttack's log-marking. Pure file-placement move: no assertion or
