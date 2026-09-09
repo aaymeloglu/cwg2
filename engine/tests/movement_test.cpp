@@ -1284,6 +1284,13 @@ TEST_CASE("[corpus] Radford's REAL 18 MP: computeMovePath follows the anchor roa
     // SW, not the S-facing direction this approach needs, matching test
     // (b)'s own citation): six Grass steps at 3 plus the final Grass+Major
     // Road+Tree step at 6 (test (b)'s own corpus-verified figure) = 24.
+    // MUTATION-VERIFY EXEMPTION: this path is off-road on every one of its
+    // 7 steps except the last (6932->6931, which fails its OWN road-digit
+    // check per test (b)'s citation), so the "SUM instead of replacing with
+    // Contig" mutation (mutation-verify #1) does NOT change this total --
+    // it's a by-construction check of the plain seed-summation math, not a
+    // road-mutation detector. The 6931 path/legalMoves checks below (and
+    // test (a)) remain the operative road-mutation guards.
     {
         const int column[] = {6938, 6937, 6936, 6935, 6934, 6933, 6932, 6931};
         int columnTotal = 0;
@@ -1310,21 +1317,29 @@ TEST_CASE("[corpus] Radford's REAL 18 MP: computeMovePath follows the anchor roa
     // [RE orders.md: STATIC PIN corpus check + own re-derivation] 6932 IS
     // reachable too, more cheaply than the full column above, via a HYBRID
     // path: the SAME road for 6 steps to 6832 (cost 12, this test's own
-    // `expected` prefix) then ONE step off the road to 6932 (+3). That last
-    // step costs the plain seed, not a road override: `directionToward
-    // (6832, 6932)` is direction 1 (NE of column 68, an EVEN column), but
+    // `expected` prefix) then ONE step off the road to 6932 (+3). 6832->6932
+    // is direction 1 (NE of column 68, an EVEN column) -- and 6832's OWN
+    // code (2100100) corroborates no road crosses this edge: it opens only
+    // sides 0 and 3 (N/S), not side 1. CORRECTED mechanism (team-lead's
+    // original phrasing read the wrong hex's code -- flagged and agreed):
     // moveCost's road-following reads the DESTINATION's (6932's) own
     // MapHex::roadCode at the side facing the SOURCE -- `directionToward
-    // (6932, 6832)` -- and 6932's roadCode/railCode are BOTH 0 (verified
-    // directly against the corpus below): no side digit is ever nonzero
-    // regardless of direction, so no road/rail id resolves and the seed
-    // (plain Grass, Move=3) stands. 12 + 3 == 15, affordable at 18 MP.
+    // (6932, 6832)`, not `directionToward(6832, 6932)` above -- and 6932's
+    // roadCode/railCode are BOTH 0 outright (asserted directly against the
+    // corpus below): no side digit is ever nonzero regardless of direction,
+    // so no road/rail id resolves and the seed (plain Grass, Move=3)
+    // stands. 12 + 3 == 15, affordable at 18 MP.
     REQUIRE(reached.count(6932) == 1);
     CHECK(reached.at(6932) == 15);
     {
+        CHECK(directionToward(6832, 6932) == 1);  // NE of even column 68, corroborating citation above
+        const MapHex* h6832 = hexAt(set.map, 6832);
+        REQUIRE(h6832 != nullptr);
+        CHECK(h6832->roadCode == 2100100);  // sides 0/3 (N/S) open, not side 1 -- corroborating, not the
+                                            // quantity moveCost itself reads for this step (see above)
         const MapHex* h6932 = hexAt(set.map, 6932);
         REQUIRE(h6932 != nullptr);
-        CHECK(h6932->roadCode == 0);
+        CHECK(h6932->roadCode == 0);  // the ACTUAL quantity moveCost reads (destination's own code) -- 0
         CHECK(h6932->railCode == 0);
     }
 }
