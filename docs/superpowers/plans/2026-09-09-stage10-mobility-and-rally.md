@@ -77,6 +77,36 @@ Binding names (cross-task): `TerrFxRow::contig`; `MapHex::elevGrid/roadCode/rail
 - [ ] **Step 4: Green; grind AFTER + eyeball; BULL1 probe again (expect a larger reachable set along the road corridor — cite `re/oracle/31-move-range-shading.png`).** Mutation: SUM on road steps → (a)/(e) fail; drop climb → (c); drop the upper bound → (d); flip the digit order (side k at 10^k) → (a) fails on 6837.
 - [ ] **Step 5: Full gates; commit** `git add engine/src/rules/movement.h engine/src/rules/movement.cpp engine/src/rules/combat.cpp engine/tests/movement_test.cpp` → `feat(rules): movement-cost model — road-following Contig?, climb penalty, [1,19] gate (Stage 10 T2, #12)`.
 
+### Task 2b: Friendly-stack TRANSIT — the pair gate applies to destinations only (ANDY VETO OPEN)
+
+**Found by Task 2 (2026-09-09):** three Confederate infantry stand ON the
+anchor road (6837/6836/6834, real BULL1.UDT placement), and the port's
+uniform Stack-pair gate (`stackPairAllowed`, applied inside `stepCost` to
+EVERY hex entered) blocks Radford's cavalry from even passing through them,
+so `legalMoves` never reaches 6931 on the untouched turn-1 state. The
+original's flood-fill step function `state_MoveStepLegalCost` (`0045e900`,
+`re/notes/orders.md:183-189`) blocks only at the 2-occupant cap (plus naval
+movers vs any occupant); the pair rule's human-path enforcement site is the
+open thread GH #15 and is a DESTINATION refusal Andy observed in play, not a
+transit rule. The owner's Stage 7 "apply uniformly" ruling never considered
+transit. Proposed: transit through a single friendly occupant is legal
+(terrain cost applies); the pair gate refuses such a hex only as the
+path's ENDPOINT (`legalMoves` omits it; `executeMove` refuses it as a
+destination; `computeMovePath` may route through it); the cap-2 block stays
+on transit and destination alike. Andy may veto at Checkpoint 2 (keep the
+uniform block) — until then Task 2's corpus tooth isolates via eviction.
+
+**Files:** Modify `engine/src/rules/movement.{h,cpp}` (`stepCost` returns a
+transit-vs-endpoint classification or `floodFillMoveRange` tracks an
+`endpointBlocked` set), tests `engine/tests/movement_test.cpp`,
+`engine/tests/corpus_battle_test.cpp` (the eviction in Task 2's tooth
+becomes unnecessary — drop it and assert the road route on the REAL turn-1
+state).
+
+- [ ] **Step 1: Failing tests `[RE 0045e900 / orders.md:183-189]`:** synthetic: cavalry A, friendly infantry B on the only road hex between A and target T: `legalMoves` contains T (via B's hex) but NOT B's hex; `computeMovePath(T)` passes through B's hex; `executeMove(B's hex)` refuses; a cap-2 hex on the way blocks both transit and endpoint; `[corpus]` Radford at 18 MP on the REAL BULL1 turn-1 state reaches 6931 at 16 via the road.
+- [ ] **Step 2: Implement** with ONE classification point (no second copy of the gate logic). AI planner: `legalMoves` semantics unchanged for it (destinations only).
+- [ ] **Step 3: Mutation** — apply the pair gate on transit again → the transit tests fail. Full gates; commit `git add ...` → `fix(rules): friendly-stack transit — the Stack-pair gate refuses destinations, not passage (Stage 10 T2b)`.
+
 ### Task 3: Corpus overrides become teeth; AI-suite sweep
 
 **Files:** Modify `engine/tests/corpus_battle_test.cpp` (`:421-433`, `:453-463`, `:610`, `:680`, `:795`, `:822-828`); any AI test that flips.
