@@ -173,7 +173,7 @@ struct TerrainModContext {
 // Move's own "strictly positive or blocked" gate -- that's movement-specific
 // (a >0 requirement doesn't make sense for a formation-change cost, where 0
 // is a perfectly legal "free to toggle here" reading); callers apply their
-// own field-specific interpretation of `resolved`/`total`.
+// own field-specific interpretation of `resolved`/`total`/`allRowsNonZero`.
 //
 // Stage 10 Task 4: AFTER the tier-2 sum above (and before ANY caller-side
 // gate, e.g. moveCost's own `max(seed, 0)`/[1,19] clamp), applies `hexId`'s

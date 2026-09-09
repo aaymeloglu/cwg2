@@ -25,7 +25,9 @@
 
 using namespace cwg2;
 using cwg2::rules_test::makeSet;
+using cwg2::rules_test::makeTwoRowTerrain;
 using cwg2::rules_test::makeUnit;
+using cwg2::rules_test::TwoRowTerrain;
 
 namespace {
 
@@ -211,46 +213,24 @@ TEST_CASE("moveCost sums the Move cost across EVERY decomposed bit of a multi-bi
     // A hex that's both "Grass" (bit 1 -> id 1) and "Road" (bit 256 -> id 6)
     // -- the original's own accumulation for an unauthored/decomposed combo
     // (re/export/decomp's 004149e0/00414b30 research, movement.cpp's own
-    // citation): SUM each resolved id's own Move value, not pick one.
+    // citation): SUM each resolved id's own Move value, not pick one. The
+    // shared map/tileInfo/transFx pieces that make hexId 1 decompose into
+    // BOTH ids live in `rules_test::makeTwoRowTerrain` (hoisted alongside
+    // orders_test.cpp's identical fixture, Stage 10 Task 5 quality fold) --
+    // only this test's own Move-focused TerrFx rows stay local.
     const SpreadTable unitTypes = makeUnitTypes();
-    ScenarioMap map = makeUniformMap(3, 3);
-    // hex (0,1): base tile 1 (Grass, unchanged) + a Road OVERLAY (tile id 2)
-    // -- effectiveTerrFxMask ORs base+overlay bits exactly like the real
-    // corpus does (mhx.md's list3), giving mask = 1|256.
-    map.hexes[1].list3 = {2, 99999, 99999, 99999};
-
-    TileInfoTable tileInfo;
-    {
-        const std::string tsv =
-            "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
-            "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
-            "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
-            "2\t256\tRoad\t0\t1\t0\t9999999\t99\t1\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
-        tileInfo = parseTileInfo(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TILEINFO.TXT");
-    }
-
-    TerrFxTable terrFx;
-    {
-        const std::string header =
-            kTerrFxHeader +
-            "1\tGrass\t1\t0\tGrass\t0\t3\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n"
-            "6\tRoad\t1\t0\tRoad\t0\t1\t3\t0\t3\t0\t1\t0\t-1\t1\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tRoad\tRoad\r\n";
-        terrFx = parseTerrFx(reinterpret_cast<const uint8_t*>(header.data()), header.size(), "TERRFX.TXT");
-    }
-
-    TransFxTable transFx;
-    {
-        const std::string tsv = kTransFxHeader +
-                                "1\t1\t0\t0\tGrass\t\t\r\n"
-                                "256\t6\t2\t0\tRoad\t\t\r\n";
-        transFx = parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
-    }
+    const std::string terrFxTsv =
+        kTerrFxHeader +
+        "1\tGrass\t1\t0\tGrass\t0\t3\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n"
+        "6\tRoad\t1\t0\tRoad\t0\t1\t3\t0\t3\t0\t1\t0\t-1\t1\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tRoad\tRoad\r\n";
+    const TwoRowTerrain fx = makeTwoRowTerrain(terrFxTsv);
 
     ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/0, 0, 9001, /*movePoints=*/10)}, unitTypes);
     BattleState st = buildBattleState(set);
 
     // hex (0,1) = hexId 1, mask = 1|256, resolves to ids {1,6}, Move 3+1=4.
-    CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*fromHexId=*/0, /*toHexId=*/1) == 4);
+    CHECK(moveCost(st.units[0], unitTypes, fx.map, fx.tileInfo, fx.terrFx, fx.transFx, /*fromHexId=*/0,
+                   /*toHexId=*/1) == 4);
 }
 
 TEST_CASE("moveCost resolves a REAL multi-bit bridge combo DIRECTLY, staying passable despite "

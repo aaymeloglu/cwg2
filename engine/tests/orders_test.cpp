@@ -26,6 +26,8 @@
 
 using namespace cwg2;
 using cwg2::rules_test::makeSet;
+using cwg2::rules_test::makeTwoRowTerrain;
+using cwg2::rules_test::TwoRowTerrain;
 
 namespace {
 
@@ -98,54 +100,27 @@ TerrFxTable makeTerrFx(int form, int digIn, int rest) {
     return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
 }
 
-// Stage 10 Task 5: a two-row terrain fixture for the DigIn/Rest ALL-ROWS-
-// BOOLEAN gate [RE 00414c40 (_DAT_00501fd8/_DAT_00501fdc = 1 after the
-// all-zero default-record seed) + 004149e0 (each folded row zeroes its own
-// column when that row's own value is 0 -- never summed)]. Hex (0,1) =
-// hexId 1 is "Grass" (bit 1, TerrFx id 1) overlaid with an UNAUTHORED Road
-// bit (bit 256, TerrFx id 6) -- same shape as movement_test.cpp's own
-// "moveCost sums the Move cost across EVERY decomposed bit of a multi-bit
-// hex" fixture (no TRANSFX.TXT row for the combined mask 257, so
-// terrainEffectSum's tier-2 fallback decomposes it into BOTH ids), reused
-// here to fold TWO Dig In?/Rest rows instead of one. `digInA/restA` and
-// `digInB/restB` set each row's own two columns independently so a test can
-// pick a mixed (1,0) or uniform (1,1) pair; Move/Form/Attack/etc. are fixed
-// placeholders, not under test here.
-struct TwoRowTerrainFixture {
-    ScenarioMap map;
-    TileInfoTable tileInfo;
-    TerrFxTable terrFx;
-    TransFxTable transFx;
-};
-
-TwoRowTerrainFixture makeTwoRowTerrain(int digInA, int restA, int digInB, int restB) {
-    TwoRowTerrainFixture fx;
-    fx.map = makeUniformMap(3, 3);
-    fx.map.hexes[1].list3 = {2, 99999, 99999, 99999};  // hexId 1: Grass base + Road overlay
-
-    const std::string tileInfoTsv =
-        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
-        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
-        "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
-        "2\t256\tRoad\t0\t1\t0\t9999999\t99\t1\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
-    fx.tileInfo =
-        parseTileInfo(reinterpret_cast<const uint8_t*>(tileInfoTsv.data()), tileInfoTsv.size(), "TILEINFO.TXT");
-
+// Stage 10 Task 5: the two-row [Grass id 1, Road id 6] TerrFx table for the
+// DigIn/Rest ALL-ROWS-BOOLEAN gate tests below [RE 00414c40
+// (_DAT_00501fd8/_DAT_00501fdc = 1 after the all-zero default-record seed)
+// + 004149e0 (each folded row zeroes its own column when that row's own
+// value is 0 -- never summed)]. `digInA/restA` are id 1's own two columns,
+// `digInB/restB` id 6's -- independently set so a test can pick a mixed
+// (1,0) or uniform (1,1) pair; Move/Form/Attack/etc. are fixed placeholders,
+// not under test here. The map/tileInfo/transFx pieces that make this a
+// two-row (tier-2 decomposed) hex are HOISTED (quality fold): identical to
+// movement_test.cpp's own multi-bit fixture, so both now share
+// `rules_test::makeTwoRowTerrain` (rules_test_util.h) rather than each
+// keeping its own copy -- this TSV builder is the one piece that still
+// genuinely differs per caller.
+std::string twoRowTerrFxTsv(int digInA, int restA, int digInB, int restB) {
     auto row = [&](int id, int digIn, int rest, int formation) {
         return std::to_string(id) + "\tT\t1\t" + std::to_string(formation) + "\tT\t0\t1\t3\t0\t3\t" +
                std::to_string(digIn) + "\t" + std::to_string(rest) +
                "\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tT\tT\r\n";
     };
-    const std::string terrFxTsv = kTerrFxHeader + row(1, digInA, restA, 0) + row(1, digInA, restA, 1) +
-                                  row(6, digInB, restB, 0) + row(6, digInB, restB, 1);
-    fx.terrFx = parseTerrFx(reinterpret_cast<const uint8_t*>(terrFxTsv.data()), terrFxTsv.size(), "TERRFX.TXT");
-
-    const std::string transFxTsv = "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n"
-                                   "1\t1\t0\t0\tGrass\t\t\r\n"
-                                   "256\t6\t2\t0\tRoad\t\t\r\n";
-    fx.transFx =
-        parseTransFx(reinterpret_cast<const uint8_t*>(transFxTsv.data()), transFxTsv.size(), "TRANSFX.TXT");
-    return fx;
+    return kTerrFxHeader + row(1, digInA, restA, 0) + row(1, digInA, restA, 1) + row(6, digInB, restB, 0) +
+           row(6, digInB, restB, 1);
 }
 
 // A fully-specified UnitRecord: unitTypeId/weaponId (for the capability
@@ -613,7 +588,7 @@ TEST_CASE("applyDigIn refuses when ONE folded row's Dig In? is 0, even though th
     const SpreadTable weapons = makeWeapons();
     // Row A (id 1) Dig In?=1, row B (id 6) Dig In?=0 -- a sum would read 1
     // (nonzero, wrongly allowed); the original zeroes on ANY zero row.
-    const TwoRowTerrainFixture fx = makeTwoRowTerrain(/*digInA=*/1, /*restA=*/1, /*digInB=*/0, /*restB=*/1);
+    const TwoRowTerrain fx = makeTwoRowTerrain(twoRowTerrFxTsv(1, 1, 0, 1));
 
     ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/1, 9001, 501, /*supply=*/4)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
@@ -629,9 +604,12 @@ TEST_CASE("applyDigIn refuses when ONE folded row's Dig In? is 0, even though th
 }
 
 TEST_CASE("applyDigIn allows dig-in when BOTH folded rows' Dig In? are nonzero") {
+    // [RE 004149e0]: neither row's own Dig In? value is 0, so
+    // `allRowsNonZero` stays true (the seed's own 00414c40-set 1, never
+    // zeroed) -- the complement of the mixed-row refusal test above.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const TwoRowTerrainFixture fx = makeTwoRowTerrain(/*digInA=*/1, /*restA=*/1, /*digInB=*/1, /*restB=*/1);
+    const TwoRowTerrain fx = makeTwoRowTerrain(twoRowTerrFxTsv(1, 1, 1, 1));
 
     ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/1, 9001, 501, /*supply=*/4)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
@@ -646,6 +624,9 @@ TEST_CASE("applyDigIn allows dig-in when BOTH folded rows' Dig In? are nonzero")
 
 TEST_CASE("applyDigIn refuses when the hex's terrain mask doesn't resolve to any TerrFx row "
          "(unresolved, unchanged behavior)") {
+    // [INV] terrainAllRowsNonZero requires `resolved` (movement.h's own
+    // "never invent a value for an unresolved hex" contract) -- unchanged
+    // by this task's rewrite from `gate.total == 0`; regression guard only.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(3, 3);
@@ -784,7 +765,7 @@ TEST_CASE("applyRest refuses when ONE folded row's Rest is 0, even though the OT
     const SpreadTable weapons = makeWeapons();
     // Row A (id 1) Rest=1, row B (id 6) Rest=0 -- a sum would read 1
     // (nonzero, wrongly allowed); the original zeroes on ANY zero row.
-    const TwoRowTerrainFixture fx = makeTwoRowTerrain(/*digInA=*/1, /*restA=*/1, /*digInB=*/1, /*restB=*/0);
+    const TwoRowTerrain fx = makeTwoRowTerrain(twoRowTerrFxTsv(1, 1, 1, 0));
 
     ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/1, 9001, 501, /*supply=*/0)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
@@ -798,9 +779,12 @@ TEST_CASE("applyRest refuses when ONE folded row's Rest is 0, even though the OT
 }
 
 TEST_CASE("applyRest allows resting when BOTH folded rows' Rest are nonzero") {
+    // [RE 004149e0]: neither row's own Rest value is 0, so
+    // `allRowsNonZero` stays true (the seed's own 00414c40-set 1, never
+    // zeroed) -- the complement of the mixed-row refusal test above.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
-    const TwoRowTerrainFixture fx = makeTwoRowTerrain(/*digInA=*/1, /*restA=*/1, /*digInB=*/1, /*restB=*/1);
+    const TwoRowTerrain fx = makeTwoRowTerrain(twoRowTerrFxTsv(1, 1, 1, 1));
 
     ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/1, 9001, 501, /*supply=*/0)}, unitTypes, weapons);
     BattleState st = buildBattleState(set);
@@ -815,6 +799,9 @@ TEST_CASE("applyRest allows resting when BOTH folded rows' Rest are nonzero") {
 
 TEST_CASE("applyRest refuses when the hex's terrain mask doesn't resolve to any TerrFx row "
          "(unresolved, unchanged behavior)") {
+    // [INV] terrainAllRowsNonZero requires `resolved` (movement.h's own
+    // "never invent a value for an unresolved hex" contract) -- unchanged
+    // by this task's rewrite from `gate.total == 0`; regression guard only.
     const SpreadTable unitTypes = makeUnitTypes();
     const SpreadTable weapons = makeWeapons();
     const ScenarioMap map = makeUniformMap(3, 3);

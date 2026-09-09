@@ -564,13 +564,9 @@ OrderResult applyRest(BattleState& state, int unitIdx, const SpreadTable& unitTy
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {false, ""};
     BattleUnit& unit = state.units[size_t(unitIdx)];
 
-    // ALL-ROWS BOOLEAN, not a sum [RE 00414c40: the default record is
-    // all-zero at raw PE file offset 0xebf10, then `_DAT_00501fdc` (Rest)
-    // is set to 1 by the builder; RE 004149e0: each folded row zeroes it
-    // when that row's own Rest value is 0, never adds -- movement.h's own
-    // `TerrainEffectSum::allRowsNonZero` citation]. The `.TMD` overlay
-    // (Stage 10 Task 4) never touches Rest -- `terrainEffectSum`'s own
-    // citation, FUN_00414bc0 writes no such record offset.
+    // Same ALL-ROWS BOOLEAN gate as applyDigIn's own citation above, for
+    // Rest (`_DAT_00501fdc` set to 1 in 00414c40; zeroed by 004149e0's Rest
+    // row test) instead of Dig In?.
     const TerrainEffectSum gate =
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::rest);
     if (!terrainAllRowsNonZero(gate)) return {false, "Cannot rest here"};
