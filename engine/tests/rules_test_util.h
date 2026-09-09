@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "combat_test_util.h"  // makeUniformMap -- shared 3x3 uniform-map builder
 #include "gamedata/game_set.h"
 #include "gamedata/roster.h"
 #include "gamedata/scenario.h"
@@ -166,18 +167,7 @@ struct TwoRowTerrain {
 
 inline TwoRowTerrain makeTwoRowTerrain(const std::string& terrFxTsv) {
     TwoRowTerrain fx;
-    fx.map.info.xsize = 3;
-    fx.map.info.ysize = 3;
-    fx.map.hexes.assign(9, MapHex{});
-    for (int c = 0; c < 3; ++c) {
-        for (int r = 0; r < 3; ++r) {
-            MapHex hex;
-            hex.hexId = c * 100 + r;
-            hex.tileId = 1;
-            hex.list3 = {99999, 99999, 99999, 99999};
-            fx.map.hexes[size_t(c) * 3 + size_t(r)] = hex;
-        }
-    }
+    fx.map = makeUniformMap(3, 3);
     fx.map.hexes[1].list3 = {2, 99999, 99999, 99999};  // hexId 1: Grass base + Road overlay
 
     const std::string tileInfoTsv =

@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <vector>
 
+#include "combat_test_util.h"
 #include "corpus_util.h"
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/game_set.h"
@@ -26,6 +27,7 @@
 using namespace cwg2;
 using cwg2::rules_test::makeSet;
 using cwg2::rules_test::makeTwoRowTerrain;
+using cwg2::rules_test::makeUniformMap;
 using cwg2::rules_test::makeUnit;
 using cwg2::rules_test::TwoRowTerrain;
 
@@ -52,25 +54,6 @@ SpreadTable makeUnitTypes() {
     t.header = {"ID", "MP", "Class"};
     t.rows = {{"9001", "5", "1"}, {"9002", "5", "1"}};
     return t;
-}
-
-// A uniform battlefield: every hex is tile id 1 ("Grass", TerrFx bit 1),
-// cols x rows in size.
-ScenarioMap makeUniformMap(int cols, int rows) {
-    ScenarioMap map;
-    map.info.xsize = cols;
-    map.info.ysize = rows;
-    map.hexes.assign(size_t(cols) * size_t(rows), MapHex{});
-    for (int c = 0; c < cols; ++c) {
-        for (int r = 0; r < rows; ++r) {
-            MapHex hex;
-            hex.hexId = c * 100 + r;
-            hex.tileId = 1;
-            hex.list3 = {99999, 99999, 99999, 99999};
-            map.hexes[size_t(c) * size_t(rows) + size_t(r)] = hex;
-        }
-    }
-    return map;
 }
 
 TileInfoTable makeUniformTileInfo() {
