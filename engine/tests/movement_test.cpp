@@ -1245,29 +1245,61 @@ TEST_CASE("[corpus] Radford's REAL 18 MP: computeMovePath follows the anchor roa
     REQUIRE(st.units[size_t(radford)].mp == 18);  // [INV] Radford's real BULL1.UDT movePoints
 
     // ISOLATION (own re-derivation this pass, own probe, not asserted by the
-    // brief this task started from): BULL1's real turn-1 placement stations
-    // THREE Confederate Infantry units directly ON three of the anchor
-    // road's eight hexes (6837, 6836, 6834). Stage 7 Wave 5's own
-    // uniformly-applied Stack-pair admission gate (movement.h's own
-    // citation on `stackPairAllowed` -- Infantry Stack=1 == Cavalry's own
-    // Stack=1, refused) blocks Radford's cavalry from using the road AT ALL
-    // while they're there: against the untouched real placement, legalMoves
-    // never reaches 6931 (confirmed via a throwaway probe this pass; best
-    // reachable is a costlier detour that stalls one short of 6831 at 19 >
-    // 18). This is a real, already-implemented, OUT-OF-SCOPE-for-Task-2
-    // rule -- not a defect in the cost model under test here -- so it's
-    // isolated the SAME way corpus_battle_test.cpp's own marquee Radford
-    // fixture already isolates its own MP/formation confounds for this
-    // exact same unit: evicting the interference, not disabling or
-    // reinterpreting the gate itself.
+    // brief this task started from, RULED on by the team lead): BULL1's real
+    // turn-1 placement stations THREE Confederate Infantry units directly ON
+    // three of the anchor road's eight hexes (6837, 6836, 6834), and against
+    // the untouched real placement legalMoves never reaches 6931 (confirmed
+    // via a throwaway probe this pass; best reachable stalls one short of
+    // 6831 at 19 > 18). This is a REAL over-blocking bug, not a fidelity
+    // choice: the original's own flood-fill step function
+    // `state_MoveStepLegalCost` (0045e900) blocks a candidate hex ONLY at
+    // the 2-occupant cap (re/notes/orders.md:183-189, "Stacking gate --
+    // enforced INSIDE reachability, not as an error path") -- it has no
+    // occupant-CLASS/Stack-pair read at all, so the original's own flood
+    // freely TRANSITS a single friendly occupant regardless of Stack
+    // compatibility. This port's `stepCost` instead applies
+    // `stackPairAllowed` (movement.h's own "owner-ruled uniform wiring"
+    // citation on `legalMoves`) to EVERY hex entered, transit included --
+    // correct for the DESTINATION a move actually lands on, but wrongly
+    // over-blocking hexes a path only passes THROUGH. That gap is real,
+    // already tracked as its own open thread (GH #15), and deliberately
+    // OUT OF SCOPE here (filed as a follow-up "Task 2b" in the plan, not
+    // implemented by this task) -- evicting the three interfering units
+    // below isolates Task 2's own cost-model claim from GH #15's separate
+    // admission-gate bug, the SAME way corpus_battle_test.cpp's own marquee
+    // Radford fixture already isolates its MP/formation confounds for this
+    // exact same unit.
     for (const int blockingHex : {6837, 6836, 6834}) {
         for (int idx : std::vector<int>(st.unitsAt(blockingHex))) st.evictUnit(idx);
+    }
+
+    // [RE orders.md: STATIC PIN corpus check] The pin's own rejected
+    // alternative isn't "hex 6932 is unreachable" (team-lead correction --
+    // the plan's original wording was imprecise): it's that the STRAIGHT
+    // COLUMN PATH ITSELF, walked start to finish with no road, costs 24 >
+    // 18 and so is never a viable ROUTE to 6931. Verified here step by step
+    // against the real corpus (no road resolves on any of these six
+    // intermediate hexes -- masks == 1, plain Grass -- until the final
+    // 6932->6931 step, which IS a real road hex but whose own exits are N/
+    // SW, not the S-facing direction this approach needs, matching test
+    // (b)'s own citation): six Grass steps at 3 plus the final Grass+Major
+    // Road+Tree step at 6 (test (b)'s own corpus-verified figure) = 24.
+    {
+        const int column[] = {6938, 6937, 6936, 6935, 6934, 6933, 6932, 6931};
+        int columnTotal = 0;
+        for (int i = 0; i + 1 < 8; ++i) {
+            columnTotal += moveCost(st.units[size_t(radford)], unitTypes, set.map, tileInfo, terrFx, transFx,
+                                    column[i], column[i + 1]);
+        }
+        CHECK(columnTotal == 24);
     }
 
     // computeMovePath does NOT include the origin hex (movement.h's own
     // citation: "the origin hex is NOT included -- every entry is a hex
     // actually STEPPED INTO"), so the real anchor's 9-hex-including-start
-    // sequence the pin describes is this 8-entry vector here.
+    // sequence the pin describes is this 8-entry vector here. This IS the
+    // cheapest route to 6931 (Dijkstra), unlike the always-unaffordable
+    // straight column above.
     const std::vector<int> expected = {6837, 6836, 6835, 6834, 6833, 6832, 6831, 6931};
     CHECK(computeMovePath(st, radford, unitTypes, set.map, tileInfo, terrFx, transFx, 6931) == expected);
 
@@ -1275,17 +1307,24 @@ TEST_CASE("[corpus] Radford's REAL 18 MP: computeMovePath follows the anchor roa
     REQUIRE(reached.count(6931) == 1);
     CHECK(reached.at(6931) == 16);
 
-    // CORRECTED (own re-derivation this pass): the brief this task started
-    // from expected "6932 (column route) is NOT in legalMoves", reasoning
-    // from the pin's own "24, all off-road" figure for the PURE straight
-    // column. That figure is real but not the cheapest way to 6932: a
-    // HYBRID path -- the SAME road for 6 steps (cost 12) then ONE plain-
-    // Grass step off the road at the end (+3) -- reaches 6932 at 15, which
-    // IS affordable at 18 MP. This is the cost model correctly finding a
-    // cheaper route the brief's own two-pure-extremes analysis didn't
-    // consider, not a bug -- so 6932 legitimately IS in legalMoves, at 15,
-    // asserted here as the verified fact rather than the brief's original
-    // (incorrect) expectation.
+    // [RE orders.md: STATIC PIN corpus check + own re-derivation] 6932 IS
+    // reachable too, more cheaply than the full column above, via a HYBRID
+    // path: the SAME road for 6 steps to 6832 (cost 12, this test's own
+    // `expected` prefix) then ONE step off the road to 6932 (+3). That last
+    // step costs the plain seed, not a road override: `directionToward
+    // (6832, 6932)` is direction 1 (NE of column 68, an EVEN column), but
+    // moveCost's road-following reads the DESTINATION's (6932's) own
+    // MapHex::roadCode at the side facing the SOURCE -- `directionToward
+    // (6932, 6832)` -- and 6932's roadCode/railCode are BOTH 0 (verified
+    // directly against the corpus below): no side digit is ever nonzero
+    // regardless of direction, so no road/rail id resolves and the seed
+    // (plain Grass, Move=3) stands. 12 + 3 == 15, affordable at 18 MP.
     REQUIRE(reached.count(6932) == 1);
     CHECK(reached.at(6932) == 15);
+    {
+        const MapHex* h6932 = hexAt(set.map, 6932);
+        REQUIRE(h6932 != nullptr);
+        CHECK(h6932->roadCode == 0);
+        CHECK(h6932->railCode == 0);
+    }
 }
