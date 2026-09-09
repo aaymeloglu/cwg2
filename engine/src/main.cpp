@@ -910,10 +910,23 @@ int main(int argc, char** argv) {
                                               IndexedFramebuffer::kWidth * scale,
                                               IndexedFramebuffer::kHeight * scale);
         auto renderer = cwg2::sdl::createRenderer(window.get());
-        // NOTE: no SDL_RenderSetLogicalSize here. A logical size makes SDL remap
-        // MOUSE-event coordinates into 640x480 space, which double-scales the
-        // `e.*.x / scale` mapping below and squashes every click to the top-left,
-        // so the mouse math depends on the renderer having NO logical size.
+        // A 640x480 LOGICAL size: SDL scales the framebuffer texture up to the
+        // drawable AND remaps every mouse EVENT into 640x480 space itself, so
+        // the event loop below uses e.*.x/y as framebuffer coordinates with no
+        // division of its own. This replaces the earlier "divide window points
+        // by `scale`" mapping, which silently broke when Homebrew swapped SDL2
+        // for sdl2-compat (SDL2 API over SDL3, 2026-09): under a HIGHDPI window
+        // that layer reports event coordinates in physical pixels, not window
+        // points (measured: 2x on a Retina display), so every click landed
+        // outside the 640x480 framebuffer and no button responded. Letting the
+        // renderer own the mapping is correct under both SDL2 and the compat
+        // layer. Two consequences elsewhere: SDL_GetMouseState is NOT remapped
+        // (it stays in window points under real SDL2 and in whatever space the
+        // layer chooses), so the wheel and cursor paths below use the last
+        // remapped motion position instead; and playSmk's centeredNative sizes
+        // its clip in logical units now (see ctx.playClip).
+        SDL_RenderSetLogicalSize(renderer.get(), IndexedFramebuffer::kWidth,
+                                 IndexedFramebuffer::kHeight);
         auto texture = cwg2::sdl::createStreamingTexture(
             renderer.get(), IndexedFramebuffer::kWidth, IndexedFramebuffer::kHeight);
         SDL_ShowCursor(SDL_DISABLE);  // the game draws its own sprite cursor
@@ -1002,11 +1015,13 @@ int main(int argc, char** argv) {
         //     simplification, not a fidelity gap this draw-over approach
         //     could close by trying harder.
         //   - centered at native size (smk_player.h's own nativeSize=true),
-        //     scaled by this same `scale` (Wave 4 fix, smk_player.h's own
-        //     `scale` citation -- the clip is native to the 640x480 LOGICAL
-        //     content, which this renderer displays at `scale`x since no SDL
-        //     logical size is set), per-clip click-skip (the SAME pollSkip
-        //     shape IntroScreen uses).
+        //     at scale 1 (smk_player.h's own `scale` citation): the clip is
+        //     native to the 640x480 LOGICAL content, and this renderer now
+        //     carries exactly that logical size, so centeredNative sizes it
+        //     in logical units and SDL does the up-scaling. (Before the
+        //     logical size was restored, `scale` was passed here because the
+        //     renderer's output space was the window itself.) Per-clip
+        //     click-skip (the SAME pollSkip shape IntroScreen uses).
         //   - missing-file defense: resolveSiblingCaseInsensitive (gamedata/
         //     resolve_sibling.h, the SAME resolver videotable_test.cpp's own
         //     corpus test already uses for VIDEO.TXT's mixed-case filenames
@@ -1018,7 +1033,7 @@ int main(int argc, char** argv) {
         //     deliberate, documented divergence, general robustness rather
         //     than bug-for-bug parity). A resolved-but-corrupt file is
         //     playSmk's own {.fileMissing=true} path, handled the same way.
-        ctx.playClip = [&ctx, scale](const std::string& clipFilename) {
+        ctx.playClip = [&ctx](const std::string& clipFilename) {
             std::filesystem::path resolved;
             try {
                 resolved = cwg2::resolveSiblingCaseInsensitive(ctx.paths.videoDir(), clipFilename);
@@ -1034,7 +1049,7 @@ int main(int argc, char** argv) {
             // duplicate that one byte-for-byte).
             auto pollSkip = [&ctx]() -> bool { return cwg2::pollSkipEvents(ctx.quitRequested); };
 
-            cwg2::playSmk(resolved, ctx.renderer, pollSkip, /*nativeSize=*/true, scale);
+            cwg2::playSmk(resolved, ctx.renderer, pollSkip, /*nativeSize=*/true, /*scale=*/1);
 
             if (ctx.music) ctx.music->resume();
         };
@@ -1116,6 +1131,11 @@ int main(int argc, char** argv) {
         uint64_t prevTicks = SDL_GetPerformanceCounter();
         double cycleAccum = 0.0;
 
+        // Last mouse position in 640x480 framebuffer space, taken from the
+        // renderer-remapped events (see the logical-size note at renderer
+        // creation for why SDL_GetMouseState is not used for this).
+        int mouseX = 0, mouseY = 0;
+
         while (!ctx.quitRequested) {
             SDL_Event e;
             while (SDL_PollEvent(&e)) {
@@ -1124,36 +1144,35 @@ int main(int argc, char** argv) {
                         ctx.quitRequested = true;
                         break;
                     case SDL_MOUSEMOTION:
-                        screens.handleEvent(ctx, UiEvent::mouseMove(
-                                                     e.motion.x / scale,
-                                                     e.motion.y / scale));
+                        mouseX = e.motion.x;
+                        mouseY = e.motion.y;
+                        screens.handleEvent(ctx, UiEvent::mouseMove(mouseX, mouseY));
                         break;
                     case SDL_MOUSEBUTTONDOWN: {
-                        UiEvent ev = UiEvent::mouseDown(e.button.x / scale, e.button.y / scale,
+                        mouseX = e.button.x;
+                        mouseY = e.button.y;
+                        UiEvent ev = UiEvent::mouseDown(mouseX, mouseY,
                                                         e.button.button == SDL_BUTTON_RIGHT);
                         ev.isDouble = e.button.clicks >= 2;
                         screens.handleEvent(ctx, ev);
                         break;
                     }
                     case SDL_MOUSEBUTTONUP:
-                        screens.handleEvent(ctx, UiEvent::mouseUp(
-                                                     e.button.x / scale,
-                                                     e.button.y / scale));
+                        mouseX = e.button.x;
+                        mouseY = e.button.y;
+                        screens.handleEvent(ctx, UiEvent::mouseUp(mouseX, mouseY));
                         break;
                     case SDL_MOUSEWHEEL: {
                         // SDL wheel events carry no position of their own, so
-                        // read the live cursor (scale-divided to framebuffer
-                        // coords, as the button/motion paths do) — a list scrolls
+                        // use the last remapped motion position (the button/
+                        // motion paths' own coordinate space) — a list scrolls
                         // only when the wheel is over it. e.wheel.y is +up / -down,
                         // but macOS "natural scrolling" (the default) reports
                         // direction==FLIPPED with an already-inverted y, so undo it
                         // to keep the list tracking the gesture.
                         int wy = e.wheel.y;
                         if (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) wy = -wy;
-                        int mx = 0, my = 0;
-                        SDL_GetMouseState(&mx, &my);
-                        screens.handleEvent(ctx, UiEvent::mouseWheel(
-                                                     mx / scale, my / scale, wy));
+                        screens.handleEvent(ctx, UiEvent::mouseWheel(mouseX, mouseY, wy));
                         break;
                     }
                     case SDL_TEXTINPUT:
@@ -1212,12 +1231,8 @@ int main(int argc, char** argv) {
             screens.applyPending(ctx);
             screens.render(ctx, fb);
 
-            // Cursor drawn LAST, at the (unscaled) SDL mouse position.
-            if (ctx.cursor) {
-                int mx = 0, my = 0;
-                SDL_GetMouseState(&mx, &my);
-                ctx.cursor->draw(fb, mx / scale, my / scale);
-            }
+            // Cursor drawn LAST, at the last remapped mouse position.
+            if (ctx.cursor) ctx.cursor->draw(fb, mouseX, mouseY);
 
             ctx.palette.applyTo(fb);
             fb.toRGBA(rgba);
