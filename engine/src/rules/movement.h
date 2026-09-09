@@ -216,6 +216,18 @@ std::unordered_map<int, int> legalMoves(const BattleState& state, int unitIdx,
 // pattern) -- this is pure hex-grid arithmetic, no map awareness.
 std::array<std::pair<int, int>, 6> hexNeighbors(int col, int row);
 
+// [RE orders.md: STATIC PIN step 3 / FUN_00474650] The direction index d in
+// 0..5 such that hexNeighbors(col(fromHexId), row(fromHexId))[d] ==
+// (col(toHexId), row(toHexId)) -- i.e. the side of `fromHexId` that faces
+// `toHexId`. std::nullopt when `toHexId` isn't one of `fromHexId`'s six
+// neighbors. hexId decoding is the same col*100+row scheme hexAt uses.
+// This is the STATIC PIN's own road-following step: state_ComputeHexMoveCost
+// resolves this direction (its own FUN_00415200) to read the destination
+// hex's roadCode/railCode side-digit at that index. NOT combat.cpp's
+// kOppositeDir -- that's a fixed rotation over an ALREADY-known direction,
+// not a lookup from two hex ids; do not reuse it here.
+std::optional<int> directionToward(int fromHexId, int toHexId);
+
 // Safe hexId -> MapHex lookup (col*100+row encoding, map.cpp's own
 // column-major storage: index = col*ysize+row, matching every other reader
 // in this codebase -- map_renderer.cpp's renderTerrain/renderUnits use the

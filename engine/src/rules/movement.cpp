@@ -63,6 +63,20 @@ std::array<std::pair<int, int>, 6> hexNeighbors(int col, int row) {
             {col - 1, row - 1}}};
 }
 
+// Promoted to movement.h (Stage 10 Task 1) -- see that header's own
+// citation on why this is distinct from combat.cpp's kOppositeDir.
+std::optional<int> directionToward(int fromHexId, int toHexId) {
+    const int fromCol = fromHexId / 100;
+    const int fromRow = fromHexId % 100;
+    const int toCol = toHexId / 100;
+    const int toRow = toHexId % 100;
+    const auto neighbors = hexNeighbors(fromCol, fromRow);
+    for (int d = 0; d < 6; ++d) {
+        if (neighbors[size_t(d)] == std::make_pair(toCol, toRow)) return d;
+    }
+    return std::nullopt;
+}
+
 // See movement.h's own citation for both of these -- public linkage (not in
 // the anonymous namespace below) since combat.cpp (unitStackOf, the
 // defender-slot-ordering use it had first) and turn.cpp (both, the

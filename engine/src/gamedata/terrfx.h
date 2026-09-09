@@ -64,6 +64,19 @@ struct TerrFxRow {
                           // own 1-24 terrain-type id
     int unitClass = 0;    // col 2 "Class"
     int formation = 0;    // col 3 "Formation", 0/1
+    // col 5 "Contig?" [RE TERRFX.TXT:1 header] -- Stage 10 Task 1, the
+    // road-following step cost. re/notes/orders.md "STATIC PIN (Stage 9,
+    // 2026-09-08)" step 4: when a step follows a road/rail (movement.cpp's
+    // own road/rail-id resolution finds a match), the step costs THIS row's
+    // Contig value INSTEAD of the summed terrain Move (e.g. Cavalry mounted:
+    // 2 on Road/Major Road/Sunken Road, 3 on Rail); Contig == 888 (Abatis)
+    // is a flat +2 special case either way; Contig == 0 means "no
+    // road-following override" (the seed Move applies, same as never
+    // resolving a road/rail id). Layout-derived, not inferred: TERRFX.TXT's
+    // dword layout is ID/Class/Formation/Contig?/Move/... (25 dwords, Move
+    // at +0x10 as terrfx.h already established), so dword 3 (this column)
+    // is Contig? by construction.
+    int contig = 0;
     int move = 0;          // col 6 "Move", the movement-cost reading above
     int form = 0;           // col 7 "Form" -- formation-toggle MP cost (Task 8.5)
     // col 8 "Attack" -- per-attack MP cost (Wave 5 Task T): resolved for the
@@ -150,6 +163,24 @@ struct TerrFxRow {
     int defendDamage7 = 0;   // col 25 "O-Defend" -> stat7 damage, defender role (severityClass 3)
     int defendDamage8 = 0;   // col 26 "H-Defend" -> stat8 damage, defender role (severityClass 3)
 };
+
+// TerrFx bitmask constants for the road/rail-id probe order (re/notes/
+// orders.md "STATIC PIN (Stage 9, 2026-09-08)" step 3: probe D's mask in
+// this exact order for a road bit -- 0x100 Road -> 0x200 Major Road ->
+// 0x4000 Sunken Road -> 0x2 City -- then, if none present, the same order
+// over rail: 0x400 Rail -> 0x800 Un-Rail). Verified against the shipped
+// `iso/CWG2DATA/SPREAD/TRANSFX.TXT` bit->Name column directly (Stage 10
+// Task 1): 256="Road", 512="Major road", 16384="Sunken Road", 2="City",
+// 1024="Rail", 2048="Unfinished Rail" (TRANSFX.TXT's own full name for the
+// pin's "Un-Rail" shorthand -- same bit, same terrain, not a mismatch).
+// Distinct from ai_planner.cpp's own local bit constants (that file's
+// heuristics, not to be reused here).
+constexpr uint32_t kTerrFxCityBit = 0x2;
+constexpr uint32_t kTerrFxRoadBit = 0x100;
+constexpr uint32_t kTerrFxMajorRoadBit = 0x200;
+constexpr uint32_t kTerrFxRailBit = 0x400;
+constexpr uint32_t kTerrFxUnRailBit = 0x800;
+constexpr uint32_t kTerrFxSunkenRoadBit = 0x4000;
 
 class TerrFxTable {
 public:

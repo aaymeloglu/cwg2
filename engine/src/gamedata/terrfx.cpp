@@ -33,6 +33,7 @@ TerrFxTable parseTerrFx(const uint8_t* data, size_t size, const std::string& nam
     constexpr size_t kIdCol = 0;
     const int classCol = findColumn(t, "Class");
     const int formationCol = findColumn(t, "Formation");
+    const int contigCol = findColumn(t, "Contig?");  // col 5 (terrfx.h's own citation)
     const int moveCol = findColumn(t, "Move");
     // terrfx.h's own citation: Form/DigIn/Rest are the plain, unqualified
     // columns -- findColumn's exact-name match already excludes their O-/H-
@@ -72,6 +73,7 @@ TerrFxTable parseTerrFx(const uint8_t* data, size_t size, const std::string& nam
         row.id = id;
         row.unitClass = cellIntAt(t, int(r), classCol, 0);
         row.formation = cellIntAt(t, int(r), formationCol, 0);
+        row.contig = cellIntAt(t, int(r), contigCol, 0);
         row.move = cellIntAt(t, int(r), moveCol, 0);
         row.form = cellIntAt(t, int(r), formCol, 0);
         row.attack = cellIntAt(t, int(r), attackCol, 0);

@@ -611,6 +611,39 @@ TEST_CASE("legalMoves: naval exclusivity is preserved under the Stack-pair gate 
     CHECK(reached.count(203) == 0);
 }
 
+// [RE orders.md: STATIC PIN step 3 / FUN_00474650] directionToward(from, to)
+// = the index d in hexNeighbors(col(from), row(from)) whose entry equals
+// (col(to), row(to)), std::nullopt if `to` isn't one of the six neighbors.
+// Derivations below use hexNeighbors' own parity table (rules/movement.cpp:
+// 57-64) directly against the STATIC PIN's own corpus anchor (re/notes/
+// orders.md "STATIC PIN (Stage 9, 2026-09-08)" step 3: "6837's code
+// 2101010 -> sides 0/2/4 = N, SE(=6938), SW(=6738), and 6938's own code has
+// side 5 (NW=6837) while 6738's has side 1 (NE=6837)").
+//
+// 6837 = col 68 (EVEN), row 37. hexNeighbors' even-column branch (movement.
+// cpp:59) returns, in order:
+//   d=0: (68,36)=6836   d=1: (69,37)=6937   d=2: (69,38)=6938
+//   d=3: (68,38)=6838   d=4: (67,38)=6738   d=5: (67,37)=6737
+// -> 6938 is d=2 (matches the pin's "side 2 = SE = 6938"); 6738 is d=4
+// (matches the pin's "side 4 = SW = 6738").
+//
+// 6938 = col 69 (ODD), row 38. hexNeighbors' odd-column branch (movement.
+// cpp:62) returns, in order:
+//   d=0: (69,37)=6937   d=1: (70,37)=7037   d=2: (70,38)=7038
+//   d=3: (69,39)=6939   d=4: (68,38)=6838   d=5: (68,37)=6837
+// -> 6837 is d=5 (matches the pin's "6938's own code has side 5 (NW=6837)"
+// directly).
+//
+// 6931 is not adjacent to 6938 under either branch above (not in the list),
+// so directionToward(6938, 6931) must be nullopt.
+TEST_CASE("directionToward resolves the hexNeighbors index toward an adjacent hex, nullopt "
+          "when not adjacent [RE orders.md STATIC PIN step 3]") {
+    CHECK(directionToward(6938, 6837) == 5);
+    CHECK(directionToward(6837, 6938) == 2);
+    CHECK(directionToward(6837, 6738) == 4);
+    CHECK(directionToward(6938, 6931) == std::nullopt);
+}
+
 TEST_CASE("computeMovePath returns the cheapest hex sequence, empty when unreachable") {
     const SpreadTable unitTypes = makeUnitTypes();
     const ScenarioMap map = makeUniformMap(5, 5);
