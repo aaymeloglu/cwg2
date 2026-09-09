@@ -117,11 +117,33 @@ int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const Scenari
 // resolved terrain id(s) (see terrainEffectSum below): `resolved` false means
 // the hex/unit/class didn't resolve to ANY row (never invent a value in that
 // case -- moveCost's own "never invent a missing row's cost" contract);
-// `total` is only meaningful when `resolved` is true.
+// `total` and `allRowsNonZero` are only meaningful when `resolved` is true.
+//
+// Stage 10 Task 5: `allRowsNonZero` is populated by the SAME per-row walk
+// that builds `total` (no second resolution pass) -- true iff every folded
+// row's own `field` value was nonzero. This is the shape the Dig In?/Rest
+// TERRFX.TXT columns actually need: [RE 00414c40] `state_BuildTerrainEffects`
+// copies an all-zero default record (`DAT_004edb10`, confirmed zero at raw
+// PE file offset 0xebf10) into the seed, then sets `_DAT_00501fd8`
+// (Dig In?, record +0x20) and `_DAT_00501fdc` (Rest, +0x24) to 1 -- i.e. the
+// seed STARTS true; [RE 004149e0] the per-row fold zeroes each of those two
+// fields when THAT row's own value is 0 (`if (in_stack_0000008c == 0)
+// _DAT_00502178 = 0;` for Dig In?, the same shape for Rest) and never adds
+// to either -- an all-rows BOOLEAN, not a sum. Every other field (Morale
+// included, `_DAT_00502190 += in_stack_000000a4` in the same function) IS
+// summed, matching `total` above unchanged.
 struct TerrainEffectSum {
     int total = 0;
     bool resolved = false;
+    bool allRowsNonZero = true;
 };
+
+// The Dig In?/Rest legality predicate (Stage 10 Task 5): see
+// TerrainEffectSum::allRowsNonZero's own citation above for why this is an
+// all-rows boolean rather than `sum.total != 0`. False whenever the hex/
+// unit/class didn't resolve to any row -- never invent a value for an
+// unresolved case (matching every other reader's contract in this file).
+bool terrainAllRowsNonZero(const TerrainEffectSum& sum);
 
 // Stage 10 Task 4: the extra context terrainEffectSum's own [RE 00414bc0]
 // `.TMD` overlay needs beyond what its other parameters already carry. Only

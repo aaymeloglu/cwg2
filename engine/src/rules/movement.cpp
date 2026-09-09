@@ -242,6 +242,12 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
         const TerrFxRow* row = terrFx.find(terrainId, unitClass, unit.formation);
         if (!row) return {};  // never invent a missing row's cost
         out.total += row->*field;
+        // Stage 10 Task 5: `allRowsNonZero` starts true (TerrainEffectSum's
+        // own default) and is cleared by ANY row whose own `field` value is
+        // 0 -- [RE 004149e0]'s zero-if-row-zero shape (see the struct's own
+        // citation). Populated for every field, not just Dig In?/Rest --
+        // cheap, and keeps this the ONE walk over `terrainIds`.
+        if (row->*field == 0) out.allRowsNonZero = false;
     }
     out.resolved = true;
 
@@ -273,6 +279,8 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
     }
     return out;
 }
+
+bool terrainAllRowsNonZero(const TerrainEffectSum& sum) { return sum.resolved && sum.allRowsNonZero; }
 
 namespace {
 

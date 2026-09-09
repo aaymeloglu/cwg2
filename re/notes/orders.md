@@ -1728,11 +1728,45 @@ for one step S→D:
    TERRFX row (id, class `UNITTYPE+0x2c`, formation `unit+0xb0`) via
    `FUN_004149e0`: **Move/Form/Attack/Flee/Prepared/Natural/O-*/H-* all
    `+=`** (the port's SUM is right for those); `Rest` (+0x24) is
-   zeroed if the row's Rest is 0; **`Dig In?` (+0x20) and `Morale` (+0x38)
-   are NEVER folded** (they keep the default record's value — the port's
-   Task 8.5 SUM for DigIn is a small disclosed divergence, see follow-ups).
+   zeroed if the row's Rest is 0; ~~**`Dig In?` (+0x20) and `Morale`
+   (+0x38) are NEVER folded** (they keep the default record's value — the
+   port's Task 8.5 SUM for DigIn is a small disclosed divergence, see
+   follow-ups).~~
+   **CORRECTION (Stage 10, 2026-09-09):** both halves of that sentence
+   were wrong, re-derived directly against `re/export/decomp/00414c40_
+   state_BuildTerrainEffects.c:33-41` and `re/export/decomp/004149e0_
+   FUN_004149e0.c:40-64` this pass. **Morale IS summed**: `004149e0`'s
+   `_DAT_00502190 = _DAT_00502190 + in_stack_000000a4;` (R2 accumulator
+   +0x38 += R1 row +0x38) is right there in the function, just emitted OUT
+   OF ORDER — AFTER the `+0xcc` (`_DAT_005021b8`) store a few lines above
+   it in the decompiler's listing, which is why the original static-pin
+   pass, reading top-to-bottom and stopping once it hit fields it
+   recognized, missed it. A decompiler-hazard lesson: read EVERY store in
+   a function before concluding a field is untouched; emission order is
+   not field order. **`Dig In?` and `Rest` are ALL-ROWS BOOLEANS, not
+   left alone and not summed**: `00414c40:40-41` sets `_DAT_00501fdc = 1;
+   _DAT_00501fd8 = 1;` (Rest, Dig In? — record offsets +0x24/+0x20)
+   immediately AFTER copying the all-zero default record `DAT_004edb10`
+   (confirmed all-zero at raw PE file offset 0xebf10, `gamefiles/WIN95/
+   Cwg2.exe`) into the accumulator — i.e. the seed STARTS true, not
+   "keeps the default record's value" (that value happens to be 0, but
+   the two fields are immediately forced to 1 regardless, so the old
+   reading's premise was backwards). `004149e0:44-46,62-64` then zeroes
+   each field when THAT ROW's own Dig In?/Rest value is 0 (`if
+   (in_stack_0000008c == 0) _DAT_00502178 = 0;` for Dig In?, the same
+   shape for Rest at `in_stack_00000090`/`_DAT_0050217c`) and never adds
+   to either. Net: a hex whose folded rows are e.g. `{1, 0}` refuses
+   (any zero row wins), matching neither "never folded" nor a sum. The
+   port's Task 8.5 SUM was therefore a REAL divergence (not the
+   "disclosed" no-op the old text implied) — closed by Stage 10 Task 5
+   (`terrainAllRowsNonZero`, `engine/src/rules/movement.h`/`.cpp`, gating
+   `applyDigIn`/`applyRest` in `engine/src/rules/orders.cpp`). See
+   Follow-up (a) below, now closed.
    Then the `.TMD` terrain-mod overlay (`FUN_00414bc0`) if `terrModIdx`
-   is valid, then `Move = max(Move, 0)`.
+   is valid, then `Move = max(Move, 0)`. The `.TMD` overlay itself never
+   touches Dig In?/Rest — Stage 10 Task 4's own column-to-field mapping
+   (`docs/formats/tmd.md`) covers exactly which six fields it writes;
+   not duplicated here.
 2. **Legality** `FUN_00415680(col,row, unit, fleeFlag, seed)`: the seed's
    Move (or Flee when fleeing) must be in **[1, 19]**, else blocked; then a
    coast/water 7-digit-pattern rule (per-hex side record `unk_0x6c+0xc`,
@@ -1808,7 +1842,12 @@ path must diverge" inference (it doesn't — the anchor was wrong).
 **The Stage 9 Decision-4 supervised live-breakpoint session is therefore
 unnecessary and is retired unused; no live values were taken.**
 
-**Follow-ups (not #12):** (a) `Dig In?`/`Morale` never folded in the seed
-(port sums DigIn); (b) `FUN_00415680`'s coast-pattern legality and the
-[1,19] range gate; (c) the ZOC full-MP rule; (d) the move-and-attack
+**Follow-ups (not #12):** ~~(a) `Dig In?`/`Morale` never folded in the seed
+(port sums DigIn);~~ **CLOSED by Stage 10 Task 5** (2026-09-09) — see
+Headline 2 step 1's own CORRECTION above: Morale is summed (a
+decompiler-emission-order miss, not an unfolded field), and Dig In?/Rest
+are all-rows booleans, not left alone and not summed; the port's Task 8.5
+SUM was the real divergence, now fixed (`terrainAllRowsNonZero` gates
+`applyDigIn`/`applyRest`). (b) `FUN_00415680`'s coast-pattern legality and
+the [1,19] range gate; (c) the ZOC full-MP rule; (d) the move-and-attack
 approach-step charging asymmetry noted under Headline 1.
