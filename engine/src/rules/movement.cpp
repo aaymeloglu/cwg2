@@ -9,10 +9,21 @@
 
 namespace cwg2 {
 
+namespace {
+
+// hexId -> (col, row), the col*100+row encoding every reader in this
+// codebase shares (map.cpp's own column-major storage). Stage 10 Task 2
+// quality-ledger fold S10-1: this exact `id/100, id%100` pair was hand-
+// rolled independently at THREE sites in this file (hexAt, directionToward,
+// and floodFillMoveRange's per-hex neighbor walk) -- one helper now,
+// matching the project's DRY directive.
+std::pair<int, int> hexColRow(int hexId) { return {hexId / 100, hexId % 100}; }
+
+}  // namespace
+
 // Promoted to movement.h (Stage 7 Task 9) -- see that header's own citation.
 const MapHex* hexAt(const ScenarioMap& map, int hexId) {
-    const int col = hexId / 100;
-    const int row = hexId % 100;
+    const auto [col, row] = hexColRow(hexId);
     if (col < 0 || col >= map.info.xsize || row < 0 || row >= map.info.ysize) return nullptr;
     const size_t idx = size_t(col) * size_t(map.info.ysize) + size_t(row);
     if (idx >= map.hexes.size()) return nullptr;
@@ -66,10 +77,8 @@ std::array<std::pair<int, int>, 6> hexNeighbors(int col, int row) {
 // Promoted to movement.h (Stage 10 Task 1) -- see that header's own
 // citation on why this is distinct from combat.cpp's kOppositeDir.
 std::optional<int> directionToward(int fromHexId, int toHexId) {
-    const int fromCol = fromHexId / 100;
-    const int fromRow = fromHexId % 100;
-    const int toCol = toHexId / 100;
-    const int toRow = toHexId % 100;
+    const auto [fromCol, fromRow] = hexColRow(fromHexId);
+    const auto [toCol, toRow] = hexColRow(toHexId);
     const auto neighbors = hexNeighbors(fromCol, fromRow);
     for (int d = 0; d < 6; ++d) {
         if (neighbors[size_t(d)] == std::make_pair(toCol, toRow)) return d;
@@ -116,7 +125,7 @@ bool isEnemyOccupied(const BattleState& state, int hexId, int side) {
 // kBlockedMoveCost for any blocking case.
 int stepCost(const BattleState& state, const BattleUnit& unit, const SpreadTable& unitTypes,
             const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-            const TransFxTable& transFx, int toHexId) {
+            const TransFxTable& transFx, int fromHexId, int toHexId) {
     if (isEnemyOccupied(state, toHexId, unit.side)) return kBlockedMoveCost;
     const std::vector<int>& occ = state.unitsAt(toHexId);
     if (occ.size() >= 2) return kBlockedMoveCost;
@@ -124,7 +133,7 @@ int stepCost(const BattleState& state, const BattleUnit& unit, const SpreadTable
                                               unitStackOf(state.units[size_t(occ[0])], unitTypes))) {
         return kBlockedMoveCost;
     }
-    return moveCost(unit, unitTypes, map, tileInfo, terrFx, transFx, toHexId);
+    return moveCost(unit, unitTypes, map, tileInfo, terrFx, transFx, fromHexId, toHexId);
 }
 
 // Shared Dijkstra core for legalMoves/computeMovePath: `prev` (optional)
@@ -150,12 +159,11 @@ std::unordered_map<int, int> floodFillMoveRange(const BattleState& state, int un
         const auto it = reached.find(hexId);
         if (it != reached.end() && cost > it->second) continue;  // stale queue entry
 
-        const int col = hexId / 100;
-        const int row = hexId % 100;
+        const auto [col, row] = hexColRow(hexId);
         for (const auto& [ncol, nrow] : hexNeighbors(col, row)) {
             if (ncol < 0 || ncol >= map.info.xsize || nrow < 0 || nrow >= map.info.ysize) continue;
             const int neighborHex = ncol * 100 + nrow;
-            const int c = stepCost(state, unit, unitTypes, map, tileInfo, terrFx, transFx, neighborHex);
+            const int c = stepCost(state, unit, unitTypes, map, tileInfo, terrFx, transFx, hexId, neighborHex);
             if (c >= kBlockedMoveCost) continue;
             const int newCost = cost + c;
             if (newCost > unit.mp) continue;  // can't afford this whole step
@@ -195,37 +203,28 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
     // this loop at all). Only reached for an UNAUTHORED multi-bit
     // combination the original never gave its own TRANSFX.TXT row.
     //
-    // T15 DEFERRED ITEM (spec-review round 2, calibrated read -- grep for
-    // this on the Task 15 "VERIFY/placeholder marker" sweep): re/export/
-    // decomp's 004149e0_FUN_004149e0.c/00414b30_FUN_00414b30.c trace shows
-    // the running-sum pattern (`_DAT_xxx = _DAT_xxx + in_stack_xxx`)
-    // clearly for MOST of the 25-field terrain-effects record, but Move
-    // itself (+0x10) is the ONE field that does NOT follow it in EITHER
-    // accumulator: FUN_004149e0 writes it as `new = fieldA + fieldB` (not
-    // `+=`) where fieldB reads a stack slot outside the 25-field record's
-    // own byte range (a separate context, not re-derivable from this pass's
-    // read); FUN_00414b30 gates it behind a conditional (`class==
-    // formation-match && value!=0 && value!=0x378`) with a flat-+2
-    // fallback -- and 0x378 (888 decimal) suspiciously equals TERRFX.TXT's
-    // own Abatis-row "Contig?" value (888), which would mean even the
-    // FIELD attribution in this read may be imprecise, not just the
-    // combination rule. Net: the evidence LEANS AGAINST simple summation
-    // for Move specifically, even though summation is well-evidenced for
-    // the record's other 24 fields. SUM is this port's interim, chosen as
-    // the best-evidenced reading available without deeper tracing, NOT a
-    // claim of code-exactness (applies equally to the Form/DigIn/Rest
-    // fields Task 8.5 added -- no field-specific evidence contradicts SUM
-    // for those, but none confirms it either; the common single-terrain-id
-    // case, the overwhelming majority of real hexes, is unaffected either
-    // way). Named follow-up for whoever picks this up: (1) a register-level
-    // (not decompiler-text) disassembly pass on FUN_00414b30's
-    // in_stack_0x78/0x378 branch to settle the real Move combination rule;
-    // (2) a Task 15 live-session check: move a unit onto a real
-    // Grass+Stream (or similar unauthored-combo) hex and compare the MP
-    // actually spent against this port's summed value. A single hex with
-    // only one set bit (the overwhelming common case -- plain, unmodified
-    // terrain) is unaffected either way: it reduces to exactly one row,
-    // byte-for-byte the same result any combination rule gives.
+    // RESOLVED (re/notes/orders.md "STATIC PIN (Stage 9, 2026-09-08)",
+    // Headline 2 point 1 -- superseding the "T15 DEFERRED ITEM" specula-
+    // tion this comment carried through Stage 9): the old reading conflated
+    // TWO DIFFERENT functions' accumulators. `FUN_004149e0`/`00414b30`'s
+    // `_DAT_xxx += in_stack_xxx` pattern IS the seed-building step this
+    // loop models (state_BuildTerrainEffects, 00414c40) -- confirmed by the
+    // pin to `+=` Move (and Form/Attack/Flee/Prepared/Natural/O-*/H-*)
+    // exactly like every other field; SUM is CODE-EXACT here, not an
+    // interim guess. The conditional-with-flat-+2 shape this comment
+    // previously attributed to Move's OWN accumulation (the
+    // "class==formation-match && value!=0 && value!=0x378" gate, 0x378 =
+    // 888 = Abatis's Contig? value) is a SEPARATE function entirely: the
+    // pin's own step 4, the per-id ROAD-FOLLOWING loop inside
+    // `state_ComputeHexMoveCost` that runs ONLY when step 3 resolves a
+    // road/rail id and OVERWRITES the seed's Move with that row's Contig?
+    // (movement.h's own moveCost citation, `TerrFxRow::contig`) -- not a
+    // combination rule for THIS function's tier-2 decomposed-mask fallback
+    // at all. Both readings turned out correct once properly attributed:
+    // SUM for the seed (every field, this loop), Contig-override for the
+    // separate road-following step (moveCost, not terrainEffectSum). Un-
+    // changed for the common case either way: a hex with one set bit
+    // reduces to exactly one row, the same result regardless.
     TerrainEffectSum out;
     for (const int terrainId : terrainIds) {
         const TerrFxRow* row = terrFx.find(terrainId, unitClass, unit.formation);
@@ -236,23 +235,111 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
     return out;
 }
 
+namespace {
+
+// [RE orders.md STATIC PIN step 3] Side digit k (0..5) of a 7-digit road/
+// rail code: the LEADING digit (10^6 place) is the road/rail TYPE, never a
+// side; the trailing six digits are the six hex sides, side k at
+// 10^(5-k) of those six. Mirrors corpus_gamedata_test.cpp's own
+// already-corpus-verified `sideDigit` lambda exactly (same variable names),
+// not re-derived independently.
+int roadCodeSideDigit(int code, int side) {
+    static constexpr int kPow10[6] = {1, 10, 100, 1000, 10000, 100000};
+    const int trailing = code % 1000000;
+    return (trailing / kPow10[5 - side]) % 10;
+}
+
+// [RE orders.md STATIC PIN step 3] The first bit of `bits` (probed in
+// order) present in `mask`, resolved to a TERRFX id via `transFx` -- the
+// SAME TransFxTable::find(bit)->index join terrFxIdsForMask's own per-bit
+// decomposition uses. 0 (no id) if `mask` is absent or no probed bit
+// resolves to a positive index.
+int probeTerrFxId(const std::optional<uint32_t>& mask, std::initializer_list<uint32_t> bits,
+                  const TransFxTable& transFx) {
+    if (!mask) return 0;
+    for (uint32_t bit : bits) {
+        if ((*mask & bit) == 0) continue;
+        if (const TransFxRow* row = transFx.find(bit); row && row->index > 0) return row->index;
+    }
+    return 0;
+}
+
+}  // namespace
+
 int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
             const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
-            int toHexId) {
+            int fromHexId, int toHexId) {
     const TerrainEffectSum s =
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, toHexId, &TerrFxRow::move);
     if (!s.resolved) return kBlockedMoveCost;
 
-    // The FINAL total must be STRICTLY positive -- 0045e900/0045c1e0's own
-    // callers gate on `0 < cost`, not `0 <= cost` (spec-review fix round,
-    // corpus-verified: every "Unlimbered" artillery formation row carries
-    // Move==0 even on plain Grass; treating 0 as free would let deployed
-    // artillery move for nothing). Also catches TERRFX.TXT id 13/River's
-    // real Move=-50 outlier (movement.h's own citation) -- both a zero and
-    // a negative total mean "not enterable by ordinary movement" here. This
-    // gate is Move-SPECIFIC (terrainEffectSum's own citation: it doesn't
-    // apply the gate itself, since 0 is a legal reading for Form/DigIn/Rest).
-    return s.total > 0 ? s.total : kBlockedMoveCost;
+    // Pin step 1's own `Move = max(Move, 0)` clamp, then step 2's [1,19]
+    // legality gate (FUN_00415680's Move-range check) -- narrower than the
+    // pre-Stage-10 "> 0 or blocked" reading this function carried through
+    // Stage 9 (movement.h's own citation on both): a seed of 20+ is real
+    // shipped data too and is blocked exactly like a non-positive one.
+    const int seed = std::max(s.total, 0);
+    if (seed < 1 || seed > 19) return kBlockedMoveCost;
+
+    int cost = seed;
+    const MapHex* toHex = hexAt(map, toHexId);
+    const MapHex* fromHex = hexAt(map, fromHexId);
+
+    // Pin steps 3-4: road-following only applies between two hexes
+    // `directionToward` actually finds adjacent (nullopt otherwise -- e.g.
+    // executeMove's very first step, whose `fromHexId` IS the unit's real
+    // origin and so is always adjacent to the first path hex; a caller that
+    // passes an unrelated `fromHexId` simply gets no road term, matching
+    // the original's own D/S-adjacency precondition for FUN_00415200).
+    if (toHex) {
+        if (const std::optional<int> dir = directionToward(toHexId, fromHexId)) {
+            const std::optional<uint32_t> mask = effectiveTerrFxMask(*toHex, tileInfo);
+            int roadId = 0;
+            if (roadCodeSideDigit(toHex->roadCode, *dir) > 0) {
+                roadId = probeTerrFxId(
+                    mask, {kTerrFxRoadBit, kTerrFxMajorRoadBit, kTerrFxSunkenRoadBit, kTerrFxCityBit}, transFx);
+            } else if (roadCodeSideDigit(toHex->railCode, *dir) > 0) {
+                roadId = probeTerrFxId(mask, {kTerrFxRailBit, kTerrFxUnRailBit}, transFx);
+            }
+            if (roadId > 0) {
+                // Same (id, class, formation) lookup terrainEffectSum's own
+                // resolution walk uses. A resolved id with no row here is
+                // "never invent a missing row's cost" (moveCost's
+                // longstanding contract, unchanged) -- treated as no road,
+                // the seed stands.
+                const int classCol = findColumn(unitTypes, "Class");
+                const int unitClass =
+                    unit.unitTypeIdx >= 0 ? cellIntAt(unitTypes, unit.unitTypeIdx, classCol, -1) : -1;
+                if (unitClass >= 0) {
+                    if (const TerrFxRow* row = terrFx.find(roadId, unitClass, unit.formation)) {
+                        // Pin step 4: Contig REPLACES the seed (0 = "no
+                        // override", seed stands; 888/Abatis = flat seed+2
+                        // either way, TerrFxRow::contig's own citation).
+                        if (row->contig == 888)
+                            cost = seed + 2;
+                        else if (row->contig != 0)
+                            cost = row->contig;
+                    }
+                }
+            }
+        }
+    }
+
+    // Pin step 7: climb, applied AFTER any road override (the pin's own
+    // ordering -- "if Move != 0 && D.elev > S.elev"). Descending is free.
+    // Both hexes must resolve; an unresolved fromHex (synthetic-test
+    // placeholder, out-of-bounds) skips the term rather than inventing an
+    // elevation delta.
+    if (cost != 0 && toHex && fromHex && toHex->elevGrid > fromHex->elevGrid) {
+        cost += toHex->elevGrid - fromHex->elevGrid;
+    }
+
+    // The FINAL cost must be STRICTLY positive -- 0045e900/0045c1e0's own
+    // callers gate on `0 < cost`, not `0 <= cost` (movement.h's own
+    // citation): every "Unlimbered" artillery formation row carries Move==0
+    // even on plain Grass, and TERRFX.TXT id 13/River carries Move=-50 for
+    // most classes -- both mean "not enterable by ordinary movement" here.
+    return cost > 0 ? cost : kBlockedMoveCost;
 }
 
 std::unordered_map<int, int> legalMoves(const BattleState& state, int unitIdx,
@@ -337,9 +424,16 @@ OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const Spre
     entry.vpHexValueBefore = state.vpHexValue;
 
     BattleUnit unit = state.units[size_t(unitIdx)];  // working copy; committed via moveUnit at the end
+    int prevHex = unit.hexId;  // the unit's real origin; updated to each stepped-into hex below
     for (const int stepHex : path) {
-        const int cost = moveCost(unit, unitTypes, map, tileInfo, terrFx, transFx, stepHex);
+        const int cost = moveCost(unit, unitTypes, map, tileInfo, terrFx, transFx, prevHex, stepHex);
         unit.mp -= cost;
+        // [RE 0045c1e0_state_ExecuteMoveOrder.c:153-155] the quirk "MP == 1
+        // -> 0" after EVERY step -- not a rounding artifact, the original
+        // writes it unconditionally once per step regardless of the cost
+        // that produced it.
+        if (unit.mp == 1) unit.mp = 0;
+        prevHex = stepHex;
         // state_ExecuteMoveOrder's VP-hex-ownership writer: unconditional,
         // immediate, every stepped-into hex, no message (orders.md "MOVE
         // EXECUTOR").

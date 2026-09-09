@@ -47,50 +47,71 @@ struct OrderResult {
 // both "blocked by stacking" and "blocked by unresolved terrain".
 inline constexpr int kBlockedMoveCost = 99999;
 
-// The MP cost of the CURRENTLY-selected unit stepping ONTO `toHexId`
-// (state_ComputeHexMoveCost operates per DESTINATION hex -- orders.md's "MP
-// cost" section pins the lookup axes as [terrainFxId][unitType.class(+0x2c)]
-// [unit.formation(+0xb0)], no separate per-edge/adjacency term). Resolves
-// `toHexId`'s terrain-fx bitmask via `tileInfo` (gamedata/terrfx.h's
-// effectiveTerrFxMask), resolves it to TERRFX.TXT id(s) via `transFx`
-// (gamedata/terrfx.h's `terrFxIdsForMask` -- CORPUS-PINNED as of the spec-
-// review fix round: TRANSFX.TXT's own column 0 (raw bit value) -> column 1
-// (TERRFX id) IS the original's real join table, not a heuristic; the
-// earlier name-matching table this function used is deleted), and looks up
-// each resolved id's own `terrFx` row (id,class,formation)->Move. A hex
-// whose FULL combined mask matches a TRANSFX row directly (a plain terrain,
-// or one of 52 real bridge/ford combos) uses that ONE row's Move as-is; an
-// unauthored multi-bit combination SUMS every decomposed bit's own Move --
-// the original's own accumulation (re/export/decomp's
-// 004149e0_FUN_004149e0.c/00414b30_FUN_00414b30.c). ROUND-2 CALIBRATION:
-// the evidence for that accumulator trace actually LEANS AGAINST simple
-// summation for Move specifically (it's the one field that doesn't follow
-// the running-`+=` pattern the other 24 fields show in either function) --
-// SUM is this port's best-evidenced interim for the (rare, unauthored-
-// combo-only) fallback path, not a code-exact port; see movement.cpp's own
-// citation for the full trace and the named follow-up items (a register-
-// level disassembly pass, and a Task 15 live-MP-spend cross-check). The
-// unit's own class comes from `unitTypes`' "class" column
-// (spread.md's UNITTYPE +0x2c offset). Returns kBlockedMoveCost -- never
-// throws, never invents a number -- when: the hex doesn't resolve to any
-// tile, no bit of its terrain-fx mask resolves to a TERRFX.TXT id, the
-// unit's type/class doesn't resolve, any resolved id has no table row for
-// this exact (id,class,formation) triple, OR the FINAL summed total is
-// <= 0 (real shipped data: TERRFX.TXT id 13/River carries Move=-50 for
-// most classes, AND every "Unlimbered" artillery formation row carries
-// Move=0 even on plain Grass -- 0045e900/0045c1e0's own callers gate on
-// `0 < cost`, strictly, not `0 <= cost`; movement.cpp's own citation covers
-// both findings, including the real Dijkstra-hang bug the negative case
-// caused running against actual BULL1 data).
+// The MP cost of the CURRENTLY-selected unit stepping from `fromHexId` ONTO
+// `toHexId` -- state_ComputeHexMoveCost(unit, D=toHexId, S=fromHexId), per
+// re/notes/orders.md's "STATIC PIN (Stage 9, 2026-09-08)" (Stage 10 Task 2
+// closes the model; superseding the earlier "sums per-hex Move, no road/
+// climb term" reading this comment carried through Stage 9). Order of
+// operations, matching the pin's own numbered steps exactly:
 //
-// ZOC (state_IsZocHex, orders.md: "exact boolean shape not traced past its
-// call sites this pass") is NOT modeled -- a genuinely unpinned rule this
-// port does not invent a threshold for; flagged here rather than silently
-// applied as "no ZOC exists". A future RE pass should chase 0045d7c0's own
-// boolean shape before this gets added.
+//  1. SEED = terrainEffectSum(..., toHexId, &TerrFxRow::move) (state_Build-
+//     TerrainEffects(unit, D), 00414c40): resolves D's terrain-fx mask,
+//     sums every decomposed id's own Move (the port's pre-Stage-10 model,
+//     now CONFIRMED correct for the seed step -- pin Headline 2 point 1:
+//     "Move/Form/Attack/Flee/... all +=" for every resolved id), then
+//     clamped to `max(seed, 0)`.
+//  2. LEGALITY (pin step 2, `FUN_00415680`'s own Move range check): seed
+//     must be in [1, 19] inclusive, else kBlockedMoveCost -- narrower than
+//     the pre-Stage-10 "> 0" gate (a seed of 20+ is real shipped data too,
+//     e.g. some Unlimbered-formation rows, and is blocked exactly like a
+//     non-positive one). The coast/water 7-digit pattern gate
+//     `FUN_00415680` also runs here in the original (per-hex side record,
+//     digit-split by `FUN_00499de0`, mainly gating naval classes 11/12) --
+//     DISCLOSED, not ported: this port has no naval-movement consumer yet,
+//     and the pattern's own digit semantics were not traced this pass.
+//  3. ROAD-FOLLOWING (pin step 3, `FUN_00415200(D, S)`): `directionToward
+//     (toHexId, fromHexId)` finds the direction FROM D TOWARD S (nullopt if
+//     the two hexes aren't adjacent -- no road-following applies). Read D's
+//     `MapHex::roadCode` 7-digit field at that side (leading digit = road
+//     TYPE, not a side; side k = digit at 10^(5-k) of the trailing six); if
+//     that digit is nonzero, resolve the TERRFX id via the first bit
+//     present in D's `effectiveTerrFxMask` in probe order Road -> Major
+//     Road -> Sunken Road -> City (`kTerrFxRoadBit` etc., gamedata/
+//     terrfx.h); else the same probe over `MapHex::railCode` with Rail ->
+//     Un-Rail; else no road/rail id -- cost stays the seed.
+//  4. CONTIG OVERRIDE (pin step 4): when a road/rail id resolved AND
+//     `terrFx.find(id, class, formation)` has a row, that row's
+//     `TerrFxRow::contig` REPLACES the seed as the step cost (Contig==0
+//     means "no override", the seed applies; Contig==888/Abatis is a flat
+//     seed+2 special case either way). A resolved id with no table row is
+//     treated as "no road" (moveCost's own "never invent a missing row's
+//     cost" contract, unchanged) -- the seed applies.
+//  5. ZOC (pin step 5, `state_IsZocHex`, "exact boolean shape not traced
+//     past its call sites this pass") is NOT modeled -- a genuinely
+//     unpinned rule this port does not invent a threshold for, flagged here
+//     rather than silently applied as "no ZOC exists". A future RE pass
+//     should chase 0045d7c0's own boolean shape before this gets added.
+//  6. Enemy-occupied D is handled by stepCost/legalMoves' own admission
+//     gate (movement.cpp), not here -- this function is pure terrain cost.
+//  7. CLIMB (pin step 7): if the (possibly road-overridden) cost is nonzero
+//     and D's elevation exceeds S's (`MapHex::elevGrid`), add the
+//     difference; descending is free. Requires both `fromHexId` and
+//     `toHexId` to resolve to a real hex -- an unresolved `fromHexId`
+//     (out-of-bounds, a synthetic-test placeholder, etc.) skips the climb
+//     term rather than inventing an elevation delta.
+//
+// The Flee column gets a PARALLEL road-following/Contig treatment in the
+// original (state_ComputeHexMoveCost's `param_4`-gated Flee slot) -- this
+// port has no flee-path consumer yet (findRetreatHex uses ordinary Move),
+// so that branch is DISCLOSED, not ported.
+//
+// Final result: `cost > 0 ? cost : kBlockedMoveCost` -- kBlockedMoveCost
+// semantics are preserved everywhere a prior stage's caller already relied
+// on them (never throws, never invents a number for an unresolved hex/
+// unit/class/row).
 int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
             const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
-            int toHexId);
+            int fromHexId, int toHexId);
 
 // The result of resolving+summing one TerrFxRow field across `hexId`'s
 // resolved terrain id(s) (see terrainEffectSum below): `resolved` false means

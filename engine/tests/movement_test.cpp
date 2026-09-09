@@ -7,12 +7,16 @@
 // (Task 8's own quality-review duty, see that header's citation).
 #include <catch2/catch_test_macros.hpp>
 
+#include <filesystem>
 #include <vector>
 
+#include "corpus_util.h"
+#include "gamedata/gamedata_paths.h"
 #include "gamedata/game_set.h"
 #include "gamedata/map.h"
 #include "gamedata/roster.h"
 #include "gamedata/scenario.h"
+#include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 #include "rules/battle_state.h"
@@ -170,7 +174,7 @@ TEST_CASE("moveCost resolves TileInfo -> TransFx bit -> TerrFxTable row") {
     BattleState st = buildBattleState(set);
     REQUIRE(st.units.size() == 1);
 
-    CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*toHexId=*/1) == 4);
+    CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*fromHexId=*/0, /*toHexId=*/1) == 4);
 }
 
 TEST_CASE("moveCost's formation axis is driven by the unit's SEEDED initial formation "
@@ -199,8 +203,8 @@ TEST_CASE("moveCost's formation axis is driven by the unit's SEEDED initial form
     REQUIRE(st.units[0].formation == 0);  // [RE roster.h: field 18 == 0, march]
     REQUIRE(st.units[1].formation == 1);  // [RE roster.h: field 18 == 1, line]
 
-    CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*toHexId=*/1) == 13);
-    CHECK(moveCost(st.units[1], unitTypes, map, tileInfo, terrFx, transFx, /*toHexId=*/1) == 6);
+    CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*fromHexId=*/0, /*toHexId=*/1) == 13);
+    CHECK(moveCost(st.units[1], unitTypes, map, tileInfo, terrFx, transFx, /*fromHexId=*/2, /*toHexId=*/1) == 6);
 }
 
 TEST_CASE("moveCost sums the Move cost across EVERY decomposed bit of a multi-bit hex") {
@@ -246,7 +250,7 @@ TEST_CASE("moveCost sums the Move cost across EVERY decomposed bit of a multi-bi
     BattleState st = buildBattleState(set);
 
     // hex (0,1) = hexId 1, mask = 1|256, resolves to ids {1,6}, Move 3+1=4.
-    CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*toHexId=*/1) == 4);
+    CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*fromHexId=*/0, /*toHexId=*/1) == 4);
 }
 
 TEST_CASE("moveCost resolves a REAL multi-bit bridge combo DIRECTLY, staying passable despite "
@@ -301,7 +305,7 @@ TEST_CASE("moveCost resolves a REAL multi-bit bridge combo DIRECTLY, staying pas
 
     // mask = 1|64|512 = 577, resolves DIRECTLY to id 22 (Move=3) -- NOT
     // blocked by River's own -50.
-    CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*toHexId=*/1) == 3);
+    CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*fromHexId=*/0, /*toHexId=*/1) == 3);
 }
 
 TEST_CASE("moveCost is blocked when the destination hex's tile id doesn't resolve") {
@@ -314,7 +318,7 @@ TEST_CASE("moveCost is blocked when the destination hex's tile id doesn't resolv
 
     ScenarioSet set = makeSet({makeUnit(1000, 0, 101, 0, 9001)}, unitTypes);
     BattleState st = buildBattleState(set);
-    CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*toHexId=*/0) ==
+    CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*fromHexId=*/101, /*toHexId=*/0) ==
          kBlockedMoveCost);
 }
 
@@ -332,7 +336,7 @@ TEST_CASE("moveCost treats a NEGATIVE summed Move total as impassable, not a lit
 
     ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/0, 0, 9001, /*movePoints=*/10)}, unitTypes);
     BattleState st = buildBattleState(set);
-    CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*toHexId=*/1) ==
+    CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*fromHexId=*/0, /*toHexId=*/1) ==
          kBlockedMoveCost);
 }
 
@@ -350,7 +354,7 @@ TEST_CASE("moveCost is blocked when the summed Move total is exactly ZERO (unlim
 
     ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/0, 0, 9001, /*movePoints=*/10)}, unitTypes);
     BattleState st = buildBattleState(set);
-    CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*toHexId=*/1) ==
+    CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*fromHexId=*/0, /*toHexId=*/1) ==
          kBlockedMoveCost);
 }
 
@@ -382,7 +386,7 @@ TEST_CASE("moveCost is blocked when TerrFxTable has no row for the unit's class"
 
     ScenarioSet set = makeSet({makeUnit(1000, 0, 101, 0, 9001)}, unitTypesClass2);
     BattleState st = buildBattleState(set);
-    CHECK(moveCost(st.units[0], unitTypesClass2, map, tileInfo, terrFx, transFx, /*toHexId=*/1) ==
+    CHECK(moveCost(st.units[0], unitTypesClass2, map, tileInfo, terrFx, transFx, /*fromHexId=*/101, /*toHexId=*/1) ==
          kBlockedMoveCost);
 }
 
@@ -683,7 +687,11 @@ TEST_CASE("executeMove commits atomically: relocates the unit, spends MP, flips 
         executeMove(st, 0, /*toHexId=*/3, unitTypes, map, tileInfo, terrFx, transFx, &undo);
     REQUIRE(r.ok);
     CHECK(st.units[0].hexId == 3);
-    CHECK(st.units[0].mp == 1);  // 3 - (cost1 + cost1) along the 2-hex path
+    // 3 - (cost1 + cost1) == 1, but Stage 10 Task 2's own MP==1->0 quirk
+    // [RE 0045c1e0_state_ExecuteMoveOrder.c:153-155] fires after the SECOND
+    // step (the one that lands mp exactly on 1) -- not a bug, the original
+    // writes this unconditionally once per step.
+    CHECK(st.units[0].mp == 0);
     CHECK(st.unitsAt(202).empty());
     CHECK(st.unitsAt(3) == std::vector<int>{0});
     // Path is (202)->103->3 under the corrected hexNeighbors parity (Stage 7
@@ -959,4 +967,325 @@ TEST_CASE("a non-VP hex flips ownership but awards no points; a negative field-8
         CHECK(st.vpAccrued[0] == -30);
         CHECK(st.vpHexValue[0] == -30);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Stage 10 Task 2: the cost-model rewrite -- road-following Contig?, climb,
+// the [1,19] gate, and the MP==1->0 quirk (re/notes/orders.md "STATIC PIN
+// (Stage 9, 2026-09-08)"). All new tests below are tagged [RE orders.md:
+// STATIC PIN] per this stage's own house rule.
+
+TEST_CASE("[corpus] moveCost follows Radford's real road: 6938->6837 costs the Major Road row's "
+         "Contig (2), not the summed terrain Move [RE orders.md: STATIC PIN steps 3-4]",
+         "[corpus]") {
+    namespace fs = std::filesystem;
+    using cwg2::test::corpusDataRoot;
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
+    const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
+    const TerrFxTable terrFx = loadTerrFx(paths.spreadDir() / "TERRFX.TXT");
+    const TransFxTable transFx = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
+    BattleState st = buildBattleState(set);
+
+    int radford = -1;
+    for (size_t i = 0; i < st.units.size(); ++i)
+        if (st.units[i].hexId == 6938) radford = int(i);
+    REQUIRE(radford >= 0);  // [INV] fixture precondition: Radford (id 1013) is present in BULL1
+
+    // Radford's REAL class (5, Cavalry) and formation (0, march) drive the
+    // (id, class, formation) TerrFxTable lookup -- own re-derivation this
+    // pass, cross-checked against corpus_battle_test.cpp's identical citation.
+    CHECK(moveCost(st.units[size_t(radford)], unitTypes, set.map, tileInfo, terrFx, transFx,
+                  /*fromHexId=*/6938, /*toHexId=*/6837) == 2);
+}
+
+TEST_CASE("[corpus] moveCost sums plain terrain when no road exit faces the step: 6938->6937 costs "
+         "3 (plain Grass); 6932->6931 costs 6 (Grass 3 + Major Road 0 + Tree 3 -- 6931's real road "
+         "exits are N and SW, confirmed NOT S) [RE orders.md: STATIC PIN steps 1/3]",
+         "[corpus]") {
+    namespace fs = std::filesystem;
+    using cwg2::test::corpusDataRoot;
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
+    const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
+    const TerrFxTable terrFx = loadTerrFx(paths.spreadDir() / "TERRFX.TXT");
+    const TransFxTable transFx = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
+    BattleState st = buildBattleState(set);
+
+    int radford = -1;
+    for (size_t i = 0; i < st.units.size(); ++i)
+        if (st.units[i].hexId == 6938) radford = int(i);
+    REQUIRE(radford >= 0);  // [INV]
+    const BattleUnit& u = st.units[size_t(radford)];
+
+    // 6938->6937: dir from 6937 toward 6938 is a real adjacency (directionToward
+    // test's own even/odd derivation), but 6937 carries no road code at all in
+    // the corpus (only the column-69 road hexes 6837.. do) -- the seed (plain
+    // Grass Move) stands.
+    CHECK(moveCost(u, unitTypes, set.map, tileInfo, terrFx, transFx, /*fromHexId=*/6938, /*toHexId=*/6937) == 3);
+
+    // 6932->6931: 6931 IS a road hex, but its road only exits N (side 0) and
+    // SW (side 4) -- verified directly against its own real .MHX roadCode
+    // below -- never S (side 3), which is the direction FROM 6931 TOWARD 6932
+    // (6932 sits one row further down the SAME column). No road-following
+    // applies to this particular step, so the seed (Grass 3 + Major Road's
+    // own Move contribution 0 + Tree 3 = 6, corpus-real TERRFX sum) stands.
+    const MapHex* h6931 = hexAt(set.map, 6931);
+    REQUIRE(h6931 != nullptr);
+    static const int kPow10[6] = {1, 10, 100, 1000, 10000, 100000};
+    auto sideDigit = [&](int code, int side) { return ((code % 1000000) / kPow10[5 - side]) % 10; };
+    CHECK(sideDigit(h6931->roadCode, /*side=*/0) > 0);  // N
+    CHECK(sideDigit(h6931->roadCode, /*side=*/4) > 0);  // SW
+    CHECK(sideDigit(h6931->roadCode, /*side=*/3) == 0); // S -- the direction toward 6932
+    CHECK(moveCost(u, unitTypes, set.map, tileInfo, terrFx, transFx, /*fromHexId=*/6932, /*toHexId=*/6931) == 6);
+}
+
+TEST_CASE("moveCost: climb adds the elevation delta when ascending, free when descending; a road "
+         "step's Contig gets the SAME climb term added on top [RE orders.md: STATIC PIN step 7]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+
+    // Sub-case 1: plain terrain (no road), hex 0 (elev 0) -> hex 1 (elev 2),
+    // a direct hexNeighbors adjacency (makeUniformMap(1,2)'s only two hexes).
+    {
+        ScenarioMap map = makeUniformMap(1, 2);
+        map.hexes[1].elevGrid = 2;
+        const TileInfoTable tileInfo = makeUniformTileInfo();
+        const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/3);
+        const TransFxTable transFx = makeUniformTransFx();
+
+        ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/0, 0, 9001, /*movePoints=*/10)}, unitTypes);
+        BattleState st = buildBattleState(set);
+
+        // Ascending: seed(3) + (2 - 0) == 5.
+        CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*fromHexId=*/0, /*toHexId=*/1) == 5);
+        // Descending: free -- seed(3) alone, no negative climb term.
+        CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*fromHexId=*/1, /*toHexId=*/0) == 3);
+    }
+
+    // Sub-case 2: a road step WITH a climb -- Contig REPLACES the seed first,
+    // then climb adds on top of the (possibly road-overridden) cost, per the
+    // pin's own step ordering (step 7 runs after steps 3-4).
+    {
+        ScenarioMap map = makeUniformMap(1, 2);
+        map.hexes[1].elevGrid = 1;  // hex 1 is 1 higher than hex 0
+        // hex 1's roadCode: directionToward(1, 0) -- hex1=(col0,row1), EVEN
+        // column, hexNeighbors(0,1)'s own index 0 == (0,0) == hex 0
+        // (movement.cpp's own even-column table) -- side 0 must be nonzero.
+        map.hexes[1].roadCode = 2100000;  // leading digit = type (irrelevant here), side 0 = 1
+
+        TileInfoTable tileInfo;
+        {
+            const std::string tsv =
+                "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+                "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+                "1\t256\tRoad\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+            tileInfo = parseTileInfo(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TILEINFO.TXT");
+        }
+        TerrFxTable terrFx;
+        {
+            // id 1 "Road" (bit 256, kTerrFxRoadBit), class1/formation0,
+            // Contig=2 -- the value moveCost's road-following override reads.
+            const std::string tsv = kTerrFxHeader +
+                "1\tRoad\t1\t0\tRoad\t2\t3\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tRoad\tRoad\r\n";
+            terrFx = parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
+        }
+        TransFxTable transFx;
+        {
+            const std::string tsv = kTransFxHeader + "256\t1\t0\t0\tRoad\t\t\r\n";
+            transFx = parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
+        }
+
+        ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/0, 0, 9001, /*movePoints=*/10)}, unitTypes);
+        BattleState st = buildBattleState(set);
+        // Contig(2) + climb(1 - 0) == 3.
+        CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*fromHexId=*/0, /*toHexId=*/1) == 3);
+    }
+}
+
+TEST_CASE("moveCost applies the [1,19] legality gate on the seed -- narrower than the pre-Stage-10 "
+         "'strictly positive' reading [RE orders.md: STATIC PIN step 2]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/0, 0, 9001, /*movePoints=*/30)}, unitTypes);
+    BattleState st = buildBattleState(set);
+
+    {
+        const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/20);  // seed 20 > 19 -- blocked
+        CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*fromHexId=*/0, /*toHexId=*/1) ==
+             kBlockedMoveCost);
+    }
+    {
+        const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/19);  // seed 19 -- the boundary, legal
+        CHECK(moveCost(st.units[0], unitTypes, map, tileInfo, terrFx, transFx, /*fromHexId=*/0, /*toHexId=*/1) == 19);
+    }
+}
+
+namespace {
+
+// Shared road+contig fixture for the contig==0/888 test below: hex 1 (a
+// direct neighbor of hex 0 under makeUniformMap(1,2)'s own even-column
+// table) carries a Road bit (256) with roadCode side 0 nonzero, same
+// derivation as the climb test's own sub-case 2 above. `contig` is the
+// TERRFX row's own Contig? value under test.
+struct RoadContigFixture {
+    ScenarioMap map;
+    TileInfoTable tileInfo;
+    TerrFxTable terrFx;
+    TransFxTable transFx;
+};
+
+RoadContigFixture makeRoadContigFixture(int contig, int move = 3) {
+    RoadContigFixture f;
+    f.map = ScenarioMap{};
+    f.map.info.xsize = 1;
+    f.map.info.ysize = 2;
+    f.map.hexes.assign(2, MapHex{});
+    f.map.hexes[0].hexId = 0;
+    f.map.hexes[0].tileId = 1;
+    f.map.hexes[0].list3 = {99999, 99999, 99999, 99999};
+    f.map.hexes[1].hexId = 1;
+    f.map.hexes[1].tileId = 1;
+    f.map.hexes[1].list3 = {99999, 99999, 99999, 99999};
+    f.map.hexes[1].roadCode = 2100000;  // side 0 nonzero, matching directionToward(1,0)==0
+
+    const std::string tsv =
+        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+        "1\t256\tRoad\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+    f.tileInfo = parseTileInfo(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TILEINFO.TXT");
+
+    const std::string terrFxTsv = kTerrFxHeader + "1\tRoad\t1\t0\tRoad\t" + std::to_string(contig) + "\t" +
+                                  std::to_string(move) +
+                                  "\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tRoad\tRoad\r\n";
+    f.terrFx = parseTerrFx(reinterpret_cast<const uint8_t*>(terrFxTsv.data()), terrFxTsv.size(), "TERRFX.TXT");
+
+    const std::string transFxTsv = kTransFxHeader + "256\t1\t0\t0\tRoad\t\t\r\n";
+    f.transFx = parseTransFx(reinterpret_cast<const uint8_t*>(transFxTsv.data()), transFxTsv.size(), "TRANSFX.TXT");
+    return f;
+}
+
+}  // namespace
+
+TEST_CASE("moveCost: Contig==0 on a road row means 'no override' (the seed stands); Contig==888 "
+         "(Abatis) is a flat seed+2 regardless of the seed's own value [RE orders.md: STATIC PIN "
+         "step 4, TerrFxRow::contig]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+
+    {
+        const RoadContigFixture f = makeRoadContigFixture(/*contig=*/0, /*move=*/3);
+        ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/0, 0, 9001, /*movePoints=*/10)}, unitTypes);
+        BattleState st = buildBattleState(set);
+        CHECK(moveCost(st.units[0], unitTypes, f.map, f.tileInfo, f.terrFx, f.transFx, /*fromHexId=*/0,
+                      /*toHexId=*/1) == 3);
+    }
+    {
+        const RoadContigFixture f = makeRoadContigFixture(/*contig=*/888, /*move=*/3);
+        ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/0, 0, 9001, /*movePoints=*/10)}, unitTypes);
+        BattleState st = buildBattleState(set);
+        CHECK(moveCost(st.units[0], unitTypes, f.map, f.tileInfo, f.terrFx, f.transFx, /*fromHexId=*/0,
+                      /*toHexId=*/1) == 5);
+    }
+}
+
+TEST_CASE("executeMove: the MP==1->0 quirk fires after every step, not a rounding artifact "
+         "[RE 0045c1e0_state_ExecuteMoveOrder.c:153-155]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const ScenarioMap map = makeUniformMap(5, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/3);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/202, 0, 9001, /*movePoints=*/4)}, unitTypes);
+    BattleState st = buildBattleState(set);
+    UndoStack undo;
+
+    // A single 3-cost step: 4 - 3 == 1, which the quirk forces to 0 rather
+    // than leaving a "phantom" 1 MP the unit can never actually spend on
+    // anything (every real per-hex cost in this table is >= 1).
+    const OrderResult r =
+        executeMove(st, 0, /*toHexId=*/302, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+    REQUIRE(r.ok);
+    CHECK(st.units[0].mp == 0);  // NOT 1
+
+    // Undo restores the pre-quirk MP (4) along with position -- the quirk is
+    // an executeMove-time side effect, not baked into moveCost's own return.
+    REQUIRE(undo.undoLast(st));
+    CHECK(st.units[0].mp == 4);
+}
+
+TEST_CASE("[corpus] Radford's REAL 18 MP: computeMovePath follows the anchor road to 6931 at "
+         "exactly cost 16, matching the pin's own 8-step Contig-2 derivation "
+         "[RE orders.md: STATIC PIN corpus check]",
+         "[corpus]") {
+    namespace fs = std::filesystem;
+    using cwg2::test::corpusDataRoot;
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    const SpreadTable unitTypes = loadSpreadTable(paths.spreadDir() / "UNITTYPE.TXT");
+    const TileInfoTable tileInfo = loadTileInfo(paths.spreadDir() / "TILEINFO.TXT");
+    const TerrFxTable terrFx = loadTerrFx(paths.spreadDir() / "TERRFX.TXT");
+    const TransFxTable transFx = loadTransFx(paths.spreadDir() / "TRANSFX.TXT");
+    BattleState st = buildBattleState(set);
+
+    int radford = -1;
+    for (size_t i = 0; i < st.units.size(); ++i)
+        if (st.units[i].hexId == 6938) radford = int(i);
+    REQUIRE(radford >= 0);  // [INV]
+    REQUIRE(st.units[size_t(radford)].mp == 18);  // [INV] Radford's real BULL1.UDT movePoints
+
+    // ISOLATION (own re-derivation this pass, own probe, not asserted by the
+    // brief this task started from): BULL1's real turn-1 placement stations
+    // THREE Confederate Infantry units directly ON three of the anchor
+    // road's eight hexes (6837, 6836, 6834). Stage 7 Wave 5's own
+    // uniformly-applied Stack-pair admission gate (movement.h's own
+    // citation on `stackPairAllowed` -- Infantry Stack=1 == Cavalry's own
+    // Stack=1, refused) blocks Radford's cavalry from using the road AT ALL
+    // while they're there: against the untouched real placement, legalMoves
+    // never reaches 6931 (confirmed via a throwaway probe this pass; best
+    // reachable is a costlier detour that stalls one short of 6831 at 19 >
+    // 18). This is a real, already-implemented, OUT-OF-SCOPE-for-Task-2
+    // rule -- not a defect in the cost model under test here -- so it's
+    // isolated the SAME way corpus_battle_test.cpp's own marquee Radford
+    // fixture already isolates its own MP/formation confounds for this
+    // exact same unit: evicting the interference, not disabling or
+    // reinterpreting the gate itself.
+    for (const int blockingHex : {6837, 6836, 6834}) {
+        for (int idx : std::vector<int>(st.unitsAt(blockingHex))) st.evictUnit(idx);
+    }
+
+    // computeMovePath does NOT include the origin hex (movement.h's own
+    // citation: "the origin hex is NOT included -- every entry is a hex
+    // actually STEPPED INTO"), so the real anchor's 9-hex-including-start
+    // sequence the pin describes is this 8-entry vector here.
+    const std::vector<int> expected = {6837, 6836, 6835, 6834, 6833, 6832, 6831, 6931};
+    CHECK(computeMovePath(st, radford, unitTypes, set.map, tileInfo, terrFx, transFx, 6931) == expected);
+
+    const auto reached = legalMoves(st, radford, unitTypes, set.map, tileInfo, terrFx, transFx);
+    REQUIRE(reached.count(6931) == 1);
+    CHECK(reached.at(6931) == 16);
+
+    // CORRECTED (own re-derivation this pass): the brief this task started
+    // from expected "6932 (column route) is NOT in legalMoves", reasoning
+    // from the pin's own "24, all off-road" figure for the PURE straight
+    // column. That figure is real but not the cheapest way to 6932: a
+    // HYBRID path -- the SAME road for 6 steps (cost 12) then ONE plain-
+    // Grass step off the road at the end (+3) -- reaches 6932 at 15, which
+    // IS affordable at 18 MP. This is the cost model correctly finding a
+    // cheaper route the brief's own two-pure-extremes analysis didn't
+    // consider, not a bug -- so 6932 legitimately IS in legalMoves, at 15,
+    // asserted here as the verified fact rather than the brief's original
+    // (incorrect) expectation.
+    REQUIRE(reached.count(6932) == 1);
+    CHECK(reached.at(6932) == 15);
 }

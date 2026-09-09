@@ -1726,6 +1726,19 @@ std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awa
         frontier.erase(frontier.begin());
         if (item.ring > kMaxRings) continue;
 
+        // Stage 10 Task 2: moveCost now needs the step's ORIGIN hex (the
+        // road-following/climb terms are edge-, not just destination-,
+        // dependent). `item` already IS that origin for every candidate
+        // `nhex` examined below -- this ring walk's own frontier items are
+        // hexes actually stepped FROM (ring 0 = `unit.hexId` itself, a
+        // deeper ring = the same-side-occupied hex whose neighbors are now
+        // being probed, pushed by this loop's own `frontier.push_back`
+        // below) -- so there's no ambiguity to resolve here, unlike a
+        // general path search: `[RE 0048a490]`'s admission gate is called
+        // per CANDIDATE hex with no path history of its own, and this port's
+        // ring-by-ring BFS structure happens to carry the true one-hop FROM
+        // in `item.col`/`item.row` at every ring, not just ring 0.
+        const int fromHex = item.col * 100 + item.row;
         const auto neighbors = hexNeighbors(item.col, item.row);
         // Order the six neighbour directions by AWAY-ness (Stage 6 playtest
         // bug 11): prefer the neighbour whose hex-distance to the attacker
@@ -1755,7 +1768,7 @@ std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awa
             visited.push_back(nhex);
 
             const std::vector<int>& occ = state.unitsAt(nhex);
-            const int cost = moveCost(unit, unitTypes, map, tileInfo, terrFx, transFx, nhex);
+            const int cost = moveCost(unit, unitTypes, map, tileInfo, terrFx, transFx, fromHex, nhex);
             const bool passable = cost < kBlockedMoveCost;
             // RESOLVED (issue #9, Stage 8 Task 4; findRetreatHex's own
             // header citation): `0048a490`'s admission gate (`FUN_004dca30`)
