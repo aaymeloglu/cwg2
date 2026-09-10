@@ -701,7 +701,12 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
             applyRestDigInCap(state, unitIdx);
         }
 
-        if (attemptRally(state, unitIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map)) {
+        // roll=0 -- combat_DrlAttemptRally's own automatic single-roll branch
+        // pushes a literal 0 for calcAttackNumber's rallyRollBonus (combat.h's
+        // own attemptRally citation has the raw-byte push-sequence recovery),
+        // NOT the manual loop's 1..5 -- an automatic per-half-start attempt
+        // gets no roll-count bonus.
+        if (attemptRally(state, unitIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map, /*roll=*/0)) {
             // GH #20's own reset semantics -- the FIRST of two writers of
             // outcomeCode==0 (commitManualRally's own 'Y' path below is the
             // second, Stage 10 Task 11).
@@ -743,12 +748,17 @@ namespace {
 
 // Shared 1-5 roll ladder for BOTH `combat_DrlCalcRallyCost`'s cost estimate
 // AND `combat_DrlAttemptRally`'s manual (`param_2==0`) 5-try loop (orders.h's
-// own `rallyCost` citation has the full DISCLOSED GAP trail): first roll
-// (1-5) whose `attemptRally` clears `FUN_00463a00`'s class threshold wins;
-// exhausting all 5 clamps to `roll=5` (a failure). Reuses the port's
-// existing single-roll `attemptRally` predicate UNCHANGED rather than
-// re-deriving the threshold table a second time here -- this task's own
-// explicit brief.
+// own `rallyCost` citation, combat.h's own `attemptRally`/`calcAttackNumber`
+// citations have the full raw-byte trail, PORTED as of the T11 fix round):
+// first roll (1-5) whose `attemptRally(..., roll)` clears `FUN_00463a00`'s
+// class threshold wins; exhausting all 5 clamps to `roll=5` (a failure).
+// `attemptRally`'s own `roll` argument feeds `calcAttackNumber`'s
+// `rallyRollBonus`, so attackNumber climbs by 0.016 per rung -- a LATER roll
+// genuinely has a better chance than an earlier one, matching the real
+// game's own ladder shape (see combat.h's citation for the raw-byte
+// derivation). Reuses the port's existing single-roll `attemptRally`
+// predicate rather than re-deriving the threshold table a second time here
+// -- this task's own explicit brief.
 struct RallyLadderRoll {
     int rollsUsed = 5;
     bool succeeded = false;
@@ -757,7 +767,7 @@ RallyLadderRoll rallyLadderRoll(const BattleState& state, int unitIdx, const Spr
                                 const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                                 const TileInfoTable& tileInfo, const ScenarioMap& map) {
     for (int roll = 1; roll <= 5; ++roll) {
-        if (attemptRally(state, unitIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map)) return {roll, true};
+        if (attemptRally(state, unitIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map, roll)) return {roll, true};
     }
     return {5, false};
 }

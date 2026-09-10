@@ -7,6 +7,7 @@
 // pre-W3 ~29) -- this file covers each component's own formula in
 // isolation, derived inline rather than replayed against a recorded
 // magnitude.
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <tuple>
@@ -304,7 +305,10 @@ TEST_CASE("attemptRally: the class-keyed threshold table [RE FUN_00463a00] -- a 
           "attackNumber crosses success/failure differently per class bucket") {
     Fixture fx;
     // class 9001 (Infantry, class 1) -> threshold 1.05 (neither the 4/5/6 nor
-    // the artillery-family bucket).
+    // the artillery-family bucket). roll=0 -- the automatic single-roll
+    // variant's own value (combat.h's own attemptRally citation has the
+    // raw-byte push-sequence recovery, Stage 10 T11 fix round), contributing
+    // nothing extra to calcAttackNumber's rallyRollBonus.
     ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
     set.roster.units[0].weaponId = 501;
     set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
@@ -316,28 +320,53 @@ TEST_CASE("attemptRally: the class-keyed threshold table [RE FUN_00463a00] -- a 
     // leaderInfluenceValue's own unassigned-leader reading (0, no leaderIdx
     // resolves here -- this unit has no leader in this minimal fixture).
     st.units[0].stat9 = 99;  // attackNumber = ((99*4.0)*0.2 - 3)*0.02 = 1.524 -- clears 1.05
-    CHECK(attemptRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map));
+    CHECK(attemptRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, /*roll=*/0));
 
     st.units[0].stat9 = 1;  // attackNumber = ((1*4.0)*0.2 - 3)*0.02 = -0.044 -- well under 1.05
-    CHECK_FALSE(attemptRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map));
+    CHECK_FALSE(
+        attemptRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map, /*roll=*/0));
 }
 
 TEST_CASE("attemptRally: the class-keyed threshold table -- a class-5 (Cavalry, threshold 0.95) "
           "unit rallies at an attackNumber that a class-1 (Infantry, threshold 1.05) unit does "
           "NOT, proving the table is genuinely read per-class, not one flat constant") {
     Fixture fx;
-    // stat9=67 -> attackNumber = ((67*4.0)*0.2 - 3)*0.02 = 1.012 -- strictly
-    // between the two thresholds (0.95 < 1.012 < 1.05).
+    // stat9=67, roll=0 -> attackNumber = ((67*4.0)*0.2 - 3)*0.02 = 1.012 --
+    // strictly between the two thresholds (0.95 < 1.012 < 1.05).
     auto rallyAt = [&](int unitTypeId) {
         ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, unitTypeId, 5, 500, 500)}, fx.unitTypes, fx.weapons);
         set.roster.units[0].weaponId = 501;
         set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
         BattleState st = buildBattleState(set);
         st.units[0].stat9 = 67;
-        return attemptRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map);
+        return attemptRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map,
+                            /*roll=*/0);
     };
     CHECK(rallyAt(9005));        // class 5 (Cavalry), threshold 0.95 -- 1.012 clears it
     CHECK_FALSE(rallyAt(9001));  // class 1 (Infantry), threshold 1.05 -- 1.012 does NOT clear it
+}
+
+TEST_CASE("calcAttackNumber: rallyRollBonus is a pure additive term on friendlyCount -- "
+          "attackNumber(r) - attackNumber(0) == r * 0.016 exactly [RE 00464f70 param_5, "
+          "Stage 10 T11 fix round]") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat9 = 50;
+
+    const double base = calcAttackNumber(st, 0, /*opponentIdx=*/0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx,
+                                         fx.tileInfo, fx.map, /*indirectFire=*/true, /*rallyRollBonus=*/0);
+    for (int r = 1; r <= 5; ++r) {
+        const double bonused = calcAttackNumber(st, 0, /*opponentIdx=*/0, fx.unitTypes, fx.weapons, fx.terrFx,
+                                                fx.transFx, fx.tileInfo, fx.map, /*indirectFire=*/true,
+                                                /*rallyRollBonus=*/r);
+        // 4.0 (friendly scale numerator) * 0.2 (FriendlyScale) * 0.02
+        // (FinalScale) = 0.016 per roll -- combat.h's own citation has the
+        // derivation.
+        CHECK(bonused - base == Catch::Approx(r * 0.016).margin(1e-9));
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -468,6 +497,36 @@ TEST_CASE("sweepRoutedUnitsForRally: a routed unit that FAILS the rally threshol
     // Still applies the settle bonus before the (failed) rally roll -- both
     // steps run unconditionally, only the rally itself branches.
     CHECK(st.units[0].stat7 > 50);
+}
+
+TEST_CASE("sweepRoutedUnitsForRally: the automatic attempt passes roll=0 to attemptRally, NOT 1 -- "
+          "a fixture that fails at roll 0 but would wrongly succeed at roll 1, regression guard "
+          "for the raw-byte-confirmed automatic-branch push sequence [RE 00463b40 0x463b6d "
+          "'push 0x0', Stage 10 T11 fix round]") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 500, 500)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    const LeaderRecord commander = rules_test::makeCapNeverBindsLeader();
+    set.roster.units[0].leaderId = commander.id;
+    set.roster = resolveRoster(set.roster.units, {commander}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].outcomeCode = 2;
+    // attackNumber(roll=0) = 1.044 <= 1.05 threshold -> must FAIL (forced
+    // retreat). attackNumber(roll=1) = 1.06 > 1.05 -- if the sweep ever
+    // mistakenly passed roll=1 here (the manual ladder's own first try)
+    // instead of the automatic branch's real roll=0, this unit would
+    // erroneously rally instead.
+    st.units[0].stat9 = 69;
+    st.units[0].stat7 = 50;
+    st.units[0].stat8 = 50;
+
+    FixedRng always(0);
+    const RoutedRallyResult result =
+        sweepRoutedUnitsForRally(st, /*side=*/0, fx.unitTypes, fx.weapons, fx.map, fx.tileInfo, fx.terrFx, fx.transFx,
+                                 always, /*difficulty=*/0, /*timeOfDayBonus=*/0);
+    CHECK(result.rallied == 0);
+    CHECK(result.forcedRetreat == 1);
+    CHECK(st.units[0].outcomeCode == 2);  // still routed -- roll=0 correctly failed
 }
 
 TEST_CASE("sweepRoutedUnitsForRally: the settle bonus is ALSO capped by FUN_00466640 -- "
@@ -739,28 +798,31 @@ TEST_CASE("sweepRoutedUnitsForRally: a non-routed unit (outcomeCode==0) is never
 // men=15 (chosen, per this task's own brief, so strength*rollsUsed/10 is
 // NEVER integral -- e.g. 15*1/10 == 1, not 1.5 -- pinning the signed
 // truncating division on both the positive cost and the negative pool
-// debit). stat9=99 makes attemptRally ALWAYS true (attackNumber 1.524, well
-// past the 1.05 threshold, makeAttritionTerrFx's own terrainTerm=3 fixture);
-// stat9=1 makes it ALWAYS false (attackNumber -0.044) -- both exactly the
-// same fixture values the pre-existing attemptRally tests above use.
+// debit). stat9=99 makes attemptRally ALWAYS true (attackNumber 1.524+ once
+// the roll bonus is added, well past the 1.05 threshold at roll 1 already,
+// makeAttritionTerrFx's own terrainTerm=3 fixture); stat9=1 makes it ALWAYS
+// false even with a roll bonus up to 5 (attackNumber climbs only to 0.036,
+// still well under 1.05) -- both exactly the same fixture values the
+// pre-existing attemptRally tests above use.
 //
-// DETERMINISM FINDING (this task's own required investigation):
-// `calcAttackNumber` draws no RNG anywhere in its formula (stat9, leaderStat,
-// terrain, elevation -- all plain reads/arithmetic off `state`/the static
-// tables) and `attemptRally` doesn't accept a roll/attempt-number input at
-// all, so calling it repeatedly over UNCHANGED state returns the SAME
-// boolean every time. Consequence: the ladder in THIS port only ever
-// resolves on roll 1 (stat9=99 fixtures) or exhausts to roll 5 (stat9=1
-// fixtures) -- a genuine roll of 2, 3, or 4 is UNREACHABLE with the current
-// `attemptRally`/`calcAttackNumber` (see `rallyCost`'s own DISCLOSED GAP
-// citation in orders.h for why: the ORIGINAL's own ladder passes the roll
-// counter into `calcAttackNumber` as an additive term the port's version
-// doesn't model). No `Rng&` threading is needed anywhere in this file's own
-// `planManualRally`/`rallyCost` signatures as a result.
+// DETERMINISM/ROLL-SENSITIVITY (this task's own required investigation,
+// UPDATED per the T11 fix round): `calcAttackNumber` draws no RNG anywhere
+// (stat9, leaderStat, terrain, elevation, and now `rallyRollBonus` -- all
+// plain reads/arithmetic off `state`/the static tables/the caller-supplied
+// roll), so `attemptRally(state, ..., roll)` is a pure function of
+// `(state, roll)`: calling it twice with the SAME roll over unchanged state
+// always agrees, but calling it with a DIFFERENT roll can now genuinely
+// differ (attackNumber climbs by 0.016 per roll, `calcAttackNumber`'s own
+// citation has the derivation) -- a real roll of 2, 3, or 4 is reachable
+// (see the roll=3/roll=5-exact fixtures below), matching the original. No
+// `Rng&` threading is needed anywhere in this file's own
+// `planManualRally`/`rallyCost` signatures -- the formula is still
+// deterministic, just roll-sensitive now.
 // ---------------------------------------------------------------------------
 
-TEST_CASE("rallyCost: strength*rollsUsed/10, signed truncating division -- clears on roll 1 vs "
-          "exhausts to the roll-5 clamp [RE combat_DrlCalcRallyCost 00463aa0]") {
+TEST_CASE("rallyCost: strength*rollsUsed/10, signed truncating division -- clears on roll 1, "
+          "clears on roll 3 (a genuine mid-ladder roll, now reachable post-T11-fix), and exhausts "
+          "to the roll-5 clamp [RE combat_DrlCalcRallyCost 00463aa0]") {
     Fixture fx;
     ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/15, /*origMen=*/15)}, fx.unitTypes,
                               fx.weapons);
@@ -768,11 +830,18 @@ TEST_CASE("rallyCost: strength*rollsUsed/10, signed truncating division -- clear
     set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
     BattleState st = buildBattleState(set);
 
-    st.units[0].stat9 = 99;  // attemptRally always true -> ladder resolves on roll 1
+    st.units[0].stat9 = 99;  // attemptRally already clears at roll 1 -> ladder resolves on roll 1
     CHECK(rallyCost(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map) ==
           1);  // 15*1/10 = 1 (truncated, not rounded to 2)
 
-    st.units[0].stat9 = 1;  // attemptRally always false -> ladder exhausts, clamps to roll 5
+    // stat9=67: attackNumber(1)=1.028, attackNumber(2)=1.044 (both <=1.05),
+    // attackNumber(3)=1.06 (>1.05) -- clears on roll 3 specifically, neither
+    // earlier nor by coincidence at roll 1.
+    st.units[0].stat9 = 67;
+    CHECK(rallyCost(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map) ==
+          4);  // 15*3/10 = 4 (truncated, not rounded to 5)
+
+    st.units[0].stat9 = 1;  // attemptRally never clears even with the roll bonus -> exhausts to 5
     CHECK(rallyCost(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map) ==
           7);  // 15*5/10 = 7 (truncated, not rounded to 8)
 }
@@ -853,15 +922,66 @@ TEST_CASE("planManualRally: both preconditions clear and the real ladder succeed
     CHECK(st == before);  // planManualRally never mutates state
 }
 
-TEST_CASE("planManualRally: the real ladder exhausts to 5 misses when the threshold never clears, "
-          "k=2..4 unreachable in this port -- see this file's own DETERMINISM FINDING above") {
+TEST_CASE("planManualRally: succeeds on a genuine mid-ladder roll 3 -- attackNumber climbs by "
+          "0.016/roll and clears the threshold between rolls 2 and 3, not at roll 1 [RE T11 fix "
+          "round -- rallyRollBonus]") {
     Fixture fx;
     ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/15, 15)}, fx.unitTypes, fx.weapons);
     set.roster.units[0].weaponId = 501;
     set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
     BattleState st = buildBattleState(set);
     st.units[0].outcomeCode = 2;
-    st.units[0].stat9 = 1;    // never clears 1.05
+    st.units[0].stat9 = 67;  // attackNumber(1)=1.028, (2)=1.044, (3)=1.06 -- clears at roll 3
+    st.units[0].historyStat = 0;
+    st.moralePool[0] = 1000;
+    const BattleState before = st;
+
+    const ManualRallyPlan plan =
+        planManualRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map);
+    CHECK(plan.refusal == ManualRallyRefusal::kNone);
+    CHECK(plan.succeeded);
+    CHECK(plan.rollsUsed == 3);
+    CHECK(plan.cost == 4);      // 15*3/10 = 4
+    CHECK(plan.pool == 1000);
+    CHECK(st == before);  // still pure -- no state mutation
+
+    UndoStack undo;
+    commitManualRally(st, 0, plan, &undo);
+    CHECK(st.units[0].historyStat == 12);   // rollsUsed*4 = 3*4
+    CHECK(st.moralePool[0] == 1000 - 4);    // 15*3/-10 = -4 (truncated, not -5)
+    CHECK(st.units[0].outcomeCode == 0);
+}
+
+TEST_CASE("planManualRally: succeeds EXACTLY on roll 5 (never earlier) -- the loop-bound-4 "
+          "mutation-kill fixture: a bound of 4 would wrongly report exhaustion/failure here") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/15, 15)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].outcomeCode = 2;
+    // attackNumber(1)=0.996, (2)=1.012, (3)=1.028, (4)=1.044 (all <=1.05),
+    // (5)=1.06 (>1.05) -- clears ONLY on the fifth and final try.
+    st.units[0].stat9 = 65;
+    st.moralePool[0] = 1000;
+
+    const ManualRallyPlan plan =
+        planManualRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map);
+    CHECK(plan.refusal == ManualRallyRefusal::kNone);
+    CHECK(plan.succeeded);
+    CHECK(plan.rollsUsed == 5);
+    CHECK(plan.cost == 7);  // 15*5/10 = 7 -- same magnitude as an exhausted failure, but succeeded=true
+}
+
+TEST_CASE("planManualRally: the real ladder exhausts to 5 misses when the threshold never clears "
+          "even with the full roll bonus (roll 5's own attackNumber still well under threshold)") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/15, 15)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].outcomeCode = 2;
+    st.units[0].stat9 = 1;    // attackNumber(5) = 0.036, nowhere near 1.05
     st.moralePool[0] = 1000;  // ample -- the affordability gate isn't what's under test here
 
     const ManualRallyPlan plan =

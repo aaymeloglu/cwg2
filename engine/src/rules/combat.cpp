@@ -1354,11 +1354,15 @@ int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTy
 
 double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                         const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                        const TileInfoTable& tileInfo, const ScenarioMap& map, bool indirectFire) {
+                        const TileInfoTable& tileInfo, const ScenarioMap& map, bool indirectFire,
+                        int rallyRollBonus) {
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const BattleUnit& opponent = state.units[size_t(opponentIdx)];
-    // friendlyCount = unit.stat9 + 0 (param_5, always 0 at combat_DrlRetreatCheck's
-    // own call site per combat.md's own pin). BUG FIX (W1-A, issue: attrition
+    // friendlyCount = unit.stat9 + rallyRollBonus (param_5 -- PORTED, Stage
+    // 10 T11 fix round, this file's own header citation has the full
+    // raw-byte recovery: 0 at combat_DrlRetreatCheck's own call site per
+    // combat.md's own pin, but the Rally ladders' own roll counter
+    // elsewhere). BUG FIX (W1-A, issue: attrition
     // never breaks units): `00464f70:30`'s own raw read is
     // `g_UnitDataTable[unitIdx].unk_0x4+0x78` -- an `unk_0x4`-RELATIVE offset,
     // which (per this file's own repeated +0x4 translation, e.g.
@@ -1373,7 +1377,7 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
     // attackNumber the whole time. `stat9` is what actually falls as `men`
     // drops (refreshUnitMorale's own attrition term), letting attackNumber
     // drift downward and eventually cross retreatConstant/routConstant.
-    const double friendlyCount = unit.stat9;
+    const double friendlyCount = unit.stat9 + rallyRollBonus;
     // leaderTable stat (Stage 8 W2-D: real u8 data, own-leader only --
     // combat.h's own leaderInfluenceValue citation has the full trail):
     // unclamped, matching the real formula's own direct arithmetic use.
@@ -1446,7 +1450,7 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
 
 bool attemptRally(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
                   const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
-                  const ScenarioMap& map) {
+                  const ScenarioMap& map, int roll) {
     const int cls = unitClassOf(state.units[size_t(unitIdx)], unitTypes);
     // FUN_00463a00's own class-keyed threshold table (combat.h's own
     // citation): {4,5,6} -> 0.95, the artillery family {7,8,9,10,11,12} ->
@@ -1457,8 +1461,11 @@ bool attemptRally(const BattleState& state, int unitIdx, const SpreadTable& unit
     else if (cls == 7 || cls == 8 || cls == 9 || cls == 10 || cls == 11 || cls == 12)
         threshold = 1.1;
 
+    // indirectFire=true (param_4==7) and rallyRollBonus=roll (param_5) --
+    // PORTED, Stage 10 T11 fix round, this function's own header citation
+    // has the raw-byte push-sequence recovery for both call shapes.
     const double attackNumber = calcAttackNumber(state, unitIdx, /*opponentIdx=*/unitIdx, unitTypes, weapons, terrFx,
-                                                 transFx, tileInfo, map, /*indirectFire=*/false);
+                                                 transFx, tileInfo, map, /*indirectFire=*/true, /*rallyRollBonus=*/roll);
     return attackNumber > threshold;
 }
 

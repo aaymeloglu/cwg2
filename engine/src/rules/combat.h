@@ -894,33 +894,55 @@ int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTy
                       const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
                       const ScenarioMap& map);
 
-// combat_DrlAttemptRally (`00463b40`), single-roll variant (`param_2 != 0`,
-// re/annotations/functions.d/sweep.tsv's own citation): the automatic
-// per-half-start rally attempt `orders::sweepRoutedUnitsForRally` uses, NOT
-// the player-driven 5-attempt loop (`param_2 == 0`, the manual Rally UI
-// action -- GH issue #20, still unported, a separate follow-up). Success
-// iff `calcAttackNumber(...) > threshold`, `threshold` from
-// `FUN_00463a00`'s own class-keyed table (raw-PE-verified immediates): 0.95
-// for class 4/5/6 (HQ/Cavalry/Scout), 1.1 for the artillery family (7/8/9/
-// 10/11/12), 1.05 otherwise.
+// combat_DrlAttemptRally (`00463b40`): BOTH the automatic single-roll
+// variant (`param_2 != 0`, re/annotations/functions.d/sweep.tsv's own
+// citation -- `orders::sweepRoutedUnitsForRally` uses this, passing
+// `roll=0`) AND, as of Stage 10 Task 11's fix round, the player-driven
+// 5-attempt manual loop (`param_2 == 0`, GH issue #20/orders.md's own "1a.
+// Manual Rally" pin -- `orders::rallyCost`/`orders::planManualRally` call
+// this once per rung, `roll=1..5`). Success iff `calcAttackNumber(...) >
+// threshold`, `threshold` from `FUN_00463a00`'s own class-keyed table
+// (raw-PE-verified immediates): 0.95 for class 4/5/6 (HQ/Cavalry/Scout),
+// 1.1 for the artillery family (7/8/9/10/11/12), 1.05 otherwise.
 //
-// `opponentIdx` (disclosed approximation): `00463b40`'s own call to
-// `combat_DrlCalcAttackNumber` has its arguments dropped by the decompiler
-// at this specific site (the same "dropped args" hazard flagged for this
-// whole function family) -- there is no live combat opponent for a routed
-// unit rallying at half-start to derive a real value from, so this passes
-// the unit's OWN index as `calcAttackNumber`'s `opponentIdx`, degrading
-// that formula's terrain term to read the unit's own hex rather than
-// inventing an unverified opponent reference. Stage 10 Task 6 (issue #23
-// elevation half): now that the elevation term is live, this same
-// self-as-opponent substitution makes it contribute exactly 0 BY
-// CONSTRUCTION -- `opponent.hexId == unit.hexId` here, so
-// `opponent.elevGrid - unit.elevGrid` is always `0 - 0` regardless of the
-// unit's real hex height. So this choice still only affects the terrain
-// sub-term, unchanged from the original disclosure.
+// `roll` (PORTED, Stage 10 T11 fix round -- previously a DISCLOSED GAP):
+// objdump of the raw bytes at BOTH call shapes confirms `roll` is pushed as
+// `calcAttackNumber`'s own `rallyRollBonus` (5th arg, `param_5`) AND that
+// `param_4==7` (`indirectFire=true`) is forced at every one of these calls
+// -- Ghidra's decompile drops these two arguments at every
+// `combat_DrlCalcAttackNumber` call site in this function family (the same
+// "dropped args" hazard flagged throughout), so this is Capstone/objdump
+// raw-byte recovery, not a decompiled read:
+//   - Manual loop (`00463bf9`-`0x463c3d`, `ebx` = roll, init 1, `<6` bound):
+//     `463c0c: push ebx` / `463c12: push 0x7` / `463c14: push -0x1` /
+//     `463c1d: push ecx(=unit's own hexId)` / `463c1e: push esi(=unit)` /
+//     `463c1f: call 0x464f70` -- cdecl right-to-left, so the FIRST-pushed
+//     `ebx` (roll) lands as the LAST parameter, `param_5`.
+//   - Automatic single-roll branch (`param_2 != 0`, the code that falls
+//     through when `cmp dword ptr [esp+0xdc],0` / `je 0x463bf9` does NOT
+//     take the manual branch): `463b6d: push 0x0` / `463b72: push 0x7` /
+//     `463b7c: push -0x1` / `463b85: push edx(=unit's own hexId)` /
+//     `463b86: push esi(=unit)` / `463b87: call 0x464f70` -- the SAME shape,
+//     with the roll slot pushed as a literal `0x0`. Confirms
+//     `sweepRoutedUnitsForRally`'s own automatic attempt must pass `roll=0`
+//     (contributing nothing extra to `friendlyCount`), not `roll=1`.
+//   - Cost-ladder call (`combat_DrlCalcRallyCost`, `00463aa0`, orders.h's
+//     own `rallyCost` citation) uses the IDENTICAL push shape with `edi`
+//     (its own roll counter) in the `param_5` slot -- independently
+//     confirms `rallyCost`'s ladder and this manual loop share one formula.
+//
+// `opponentIdx` (disclosed approximation, UNCHANGED by the roll/indirectFire
+// port above): `00463b40`'s own call passes the unit's OWN index as
+// `calcAttackNumber`'s `opponentIdx` (no live combat opponent exists for a
+// routed unit rallying at half-start) -- `opponent.hexId == unit.hexId`
+// makes the elevation term 0 by construction regardless of `indirectFire`,
+// and `indirectFire=true` (forced by the raw bytes above, `param_4==7`)
+// zeroes it a second, independent way -- belt and suspenders, not a
+// contradiction. Terrain still reads the unit's own hex's Morale column
+// (self-as-opponent), unchanged from the original disclosure.
 bool attemptRally(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
                   const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
-                  const ScenarioMap& map);
+                  const ScenarioMap& map, int roll);
 
 // combat_DrlCalcAttackNumber (`FUN_00464f70`): the "how hard is this unit
 // being pressed" scalar `retreatCheck`'s own threshold compares against.
@@ -981,9 +1003,27 @@ bool attemptRally(const BattleState& state, int unitIdx, const SpreadTable& unit
 // 0.02 scale. An unresolvable hex (shouldn't happen for a live battle hex)
 // contributes elevation 0 for that side -- same "never invent a value"
 // convention as the terrain term.
+//
+// `rallyRollBonus` (PORTED, Stage 10 T11 fix round -- `attemptRally`'s own
+// citation above has the full raw-byte recovery): `friendlyCount = unit's
+// own stat9 + rallyRollBonus`, added BEFORE the `*4.0` scale -- raw disasm
+// `00464f70`'s own `param_5`, pushed as the Rally ladders' own roll counter
+// at every `combat_DrlCalcAttackNumber` call site inside
+// `combat_DrlCalcRallyCost`/`combat_DrlAttemptRally` (`0` at the automatic
+// single-roll site, `1..5` at the manual loop/cost-ladder sites) and as a
+// literal `0` (`retreatCheck`/`predictBreakOutcome`'s own call sites,
+// `00463f20:66`/`00464760:45`) everywhere else. Since
+// `attackNumber(roll) = attackNumber(0) + roll * 4.0 * FriendlyScale(0.2) *
+// FinalScale(0.02) = attackNumber(0) + roll * 0.016`, this is what actually
+// makes the Rally ladders' later rolls more likely to clear the class
+// threshold than the first -- the mechanic this term models. Defaults to 0
+// so every pre-existing caller (`retreatCheck`, `predictBreakOutcome`, the
+// direct-call combat_morale_test.cpp fixtures, `--grind-unit`) is
+// byte-identical without updating a call site.
 double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                         const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                        const TileInfoTable& tileInfo, const ScenarioMap& map, bool indirectFire);
+                        const TileInfoTable& tileInfo, const ScenarioMap& map, bool indirectFire,
+                        int rallyRollBonus = 0);
 
 // The three numbers `retreatCheck`'s own attackNumber-vs-threshold band
 // compares (00463f20:1-73's own class/opponent-keyed routMod/retreatMod

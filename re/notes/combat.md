@@ -2472,6 +2472,49 @@ already moved by the time the grind loop's attacks begin) resolve to the
 SAME `elevGrid` (5), so the term is legitimately 0 for this specific pair,
 not a sign the port change had no effect.
 
+**`param_5` — the Rally ladders' own roll-count term, PORTED (Stage 10 T11
+fix round, closes the T11 review's own DISCLOSED GAP).** `friendlyCount =
+unit's own +0x78 stat + param_5` (this section's own pseudocode block above
+already named `param_5` as "a caller-supplied adjustment, 0 at
+combat_DrlRetreatCheck's own call site" — this pass identifies what supplies
+a NONZERO value). Both Rally functions push their own roll counter into this
+slot at every `combat_DrlCalcAttackNumber` call, objdump/Capstone-confirmed
+(Ghidra's decompile drops these arguments at every call site in this family,
+the same hazard already flagged throughout this section):
+
+- `combat_DrlCalcRallyCost` (`00463aa0`, cost-estimate ladder): loop body
+  `463aca: push edi(=roll)` / `463ad0: push 0x7` / `463ad2: push -0x1` /
+  `463adb: push ecx(=unit's own hexId)` / `463adc: push esi(=unit)` /
+  `463add: call 0x464f70` — cdecl right-to-left, so the FIRST-pushed `edi`
+  (the loop's own `roll`, init 1) lands as the LAST parameter, `param_5`.
+- `combat_DrlAttemptRally` (`00463b40`) manual loop (`param_2==0`,
+  `0x463bf9`-`0x463c3d`, `ebx`=roll, init 1, `<6` bound): identical shape,
+  `463c0c: push ebx` / `463c12: push 0x7` / ... / `463c1f: call 0x464f70`.
+- `combat_DrlAttemptRally`'s AUTOMATIC single-roll branch (`param_2 != 0`,
+  the fallthrough when `463b5d: cmp dword ptr [esp+0xdc],0` / `463b65: je
+  0x463bf9` does NOT take the manual branch, i.e. `0x463b6b`-`0x463b87`):
+  the SAME shape but with a literal `463b6d: push 0x0` in the `param_5`
+  slot — confirms the automatic per-half-start attempt
+  (`orders::sweepRoutedUnitsForRally`) contributes NO roll bonus, unlike the
+  manual ladder's `1..5`.
+
+All three call shapes ALSO push a literal `0x7` immediately after the roll
+counter — `param_4==7`, i.e. `indirectFire=true` — meaning every Rally
+formula evaluation (cost estimate, manual attempt, automatic attempt alike)
+runs with the elevation term forced to 0 by the indirect-fire gate, on top
+of (not instead of) the pre-existing self-as-opponent zeroing
+(`opponent.hexId==unit.hexId` already makes the elevation delta 0 by
+construction — the two reasons coincide, not conflict). Net effect:
+`attackNumber(roll) = attackNumber(0) + roll * 4.0 * FriendlyScale(0.2) *
+FinalScale(0.02) = attackNumber(0) + roll * 0.016` for the Rally family
+specifically — the mechanism behind the Rally ladders' own "a later roll is
+more likely to succeed than an earlier one" shape. Ported in
+`rules::calcAttackNumber`'s new trailing `rallyRollBonus` parameter (default
+0, so every pre-existing non-Rally caller is unaffected) and
+`rules::attemptRally`'s now-required `roll` parameter; `rules::rallyCost`/
+`rules::planManualRally` (`orders.cpp`) feed their own `1..5` loop counters
+through it, `orders::sweepRoutedUnitsForRally` feeds a literal `0`.
+
 ### `0048c510` vs `0048aba0`/`0048dee0`/`0048e740` — independently verified (Task 9b)
 
 Per this task's own brief ("four do_the_combat wrappers... not yet

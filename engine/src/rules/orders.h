@@ -472,35 +472,23 @@ inline constexpr const char* kRallySuccessFormat =
 // combat_DrlCalcRallyCost (00463aa0): the cost-ESTIMATE ladder, run
 // independently of the real attempt below (orders.md's own "a separate
 // simulated ladder, not a readback of the real attempt" finding) --
-// `roll=1..5`, first roll whose `attemptRally` (combat.h, reused rather than
-// re-deriving `FUN_00463a00`'s own class threshold table a second time)
-// clears the threshold wins; exhausting all 5 clamps to `roll=5`. Cost =
-// `unit.men[+0xbc] * roll / 10`, a signed TRUNCATING integer division
-// (raw disasm `imul;cdq;idiv` at `0x463b0d-0x463b18` -- C++'s own `/` on two
-// `int`s already truncates toward zero, matching the original bit-for-bit,
-// no extra rounding call needed).
+// `roll=1..5`, first roll whose `attemptRally(..., roll)` (combat.h, reused
+// rather than re-deriving `FUN_00463a00`'s own class threshold table a
+// second time) clears the threshold wins; exhausting all 5 clamps to
+// `roll=5`. Cost = `unit.men[+0xbc] * roll / 10`, a signed TRUNCATING
+// integer division (raw disasm `imul;cdq;idiv` at `0x463b0d-0x463b18` --
+// C++'s own `/` on two `int`s already truncates toward zero, matching the
+// original bit-for-bit, no extra rounding call needed).
 //
-// DISCLOSED GAP (not modeled, found this pass, not invented): the
-// ORIGINAL's own raw call (orders.md's own citation:
-// `combat_DrlCalcAttackNumber(unit, unit.currentHex, -1, 7, roll)`) passes
-// the loop's own `roll` counter into `calcAttackNumber` as a FIFTH argument
-// -- `combat.md`'s own `FUN_00464f70` formula pin identifies this as
-// `param_5`, a caller-supplied adjustment ADDED to `friendlyCount` before
-// the `*4*0.2` scale -- and forces `param_4==7` (indirect-fire mode,
-// zeroing the elevation term). So in the ORIGINAL, `attackNumber` climbs
-// monotonically as `roll` increases, letting a marginal unit clear the
-// threshold on a LATER try even though an earlier one failed. This port's
-// existing `attemptRally` (combat.h) takes no such adjustment and always
-// calls `calcAttackNumber` with `indirectFire=false` -- calling it 5 times
-// over UNCHANGED state therefore returns the SAME boolean every time, so
-// this port's ladder only ever resolves on roll 1 (succeeds) or exhausts to
-// roll 5 (never succeeds); a genuine 2/3/4-roll success is unreachable here.
-// Reusing `attemptRally` unmodified (rather than re-deriving a second,
-// roll-aware copy of the threshold/formula machinery) is this task's own
-// explicit brief; widening `calcAttackNumber` to accept the real
-// roll-indexed adjustment would also change the already-shipped automatic
-// sweep's own `attemptRally` call above, so that widening is left as an
-// open follow-up, not attempted here.
+// PORTED (Stage 10 T11 fix round -- was a DISCLOSED GAP, closed by
+// objdump-verified raw bytes, combat.h's own `attemptRally`/
+// `calcAttackNumber` citations have the full push-sequence recovery): the
+// loop's own `roll` counter now feeds `calcAttackNumber`'s `rallyRollBonus`
+// (`param_5`), and every call here forces `indirectFire=true` (`param_4==
+// 7`) -- both exactly matching this ladder's own raw bytes
+// (`0x463aca-0x463adc`). `attackNumber` now climbs by `0.016` per rung
+// (`combat.h`'s own citation has the derivation), so a genuine roll of 2, 3,
+// or 4 is reachable here, matching the original.
 int rallyCost(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
              const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
              const ScenarioMap& map);
@@ -524,18 +512,18 @@ enum class ManualRallyRefusal {
 // 201's own two `%d`s) and on a resolved (non-refused) plan; left at 0 for
 // `kNotRouted`/`kNotEnoughMp` (their own strings carry no numbers).
 //
-// The real attempt (`combat_DrlAttemptRally`, `param_2==0`) is, per
-// `rallyCost`'s own disclosure above, run through the SAME deterministic
-// `attemptRally` predicate -- so in THIS port the real ladder's own
-// `rollsUsed` is always identical to `rallyCost`'s own estimate roll
-// (`rallyCost`'s DISCLOSED GAP note has the reasoning: `attemptRally`
-// consumes no RNG and nothing about `state` changes between the two calls).
-// The original's own two independent loops are still modeled as two
-// separate calls here (not a single shared roll count) so a future fix to
-// `rallyCost`'s disclosed gap doesn't require re-threading this function's
-// own shape -- "identical by construction in the port unless
-// `calcAttackNumber` becomes roll-sensitive or stochastic," per this task's
-// own brief.
+// The real attempt (`combat_DrlAttemptRally`, `param_2==0`) re-runs the
+// SAME `roll=1..5`/`attemptRally(..., roll)` ladder shape `rallyCost`'s own
+// estimate above does. `attemptRally` is a pure function of `(state, roll)`
+// -- it draws no RNG and nothing about `state` changes between the two
+// back-to-back calls a real click makes -- so in THIS port (matching the
+// ORIGINAL, per `combat_DrlCalcRallyCost`'s own bytes using the identical
+// push shape as the manual loop) the real ladder's own `rollsUsed` is
+// always identical to `rallyCost`'s own estimate roll. The two loops are
+// still modeled as two separate calls here (not a single shared roll
+// count), matching the original's own two independent loops, rather than
+// as an optimization that would obscure this identity as an artifact of
+// the port's own code structure instead of a property of the formula.
 struct ManualRallyPlan {
     ManualRallyRefusal refusal = ManualRallyRefusal::kNone;
     bool succeeded = false;
