@@ -544,24 +544,30 @@ state.moralePool[0]>>2` using the CHARGE's own just-computed cost, per the
 design spec's own Task 6 brief; this note exists so nobody "fixes" the port
 to match a byte-for-byte replay of the original's bug.
 
-**CORRECTION 3 — `combat_DrlCalcChargeReadiness`'s first term is NOT
-`stat7`.** `FUN_00465100` (read whole): `((*(int*)(g_UnitDataTable[unit]
-.unk_0x4+0x70) * 4 + leaderBlock+0x6c) * g_FormulaAttackNumberFriendlyScale
-- abs(elev)*elev) * g_FormulaAttackNumberFinalScale`, `elev =
-elevGrid[targetHex] - elevGrid[fromHex]` (`g_MapHexGrid[..].unk_0x30+8`, the
-Stage 10 T6 elevation pin). The brainstorm's own parenthetical
-`"stat7(roster unk_0x4+0x70 = +0x74)"` conflates two different offsets: the
-shard reads `unk_0x4+0x70` verbatim, and `battlefield.md`'s own independently-
-pinned stat layout (cross-confirmed 4 separate times in `combat.md`/
-`battlefield.md`, e.g. `combat.md:3696` "`+0x78`/`+0x74`/`+0x7c` =
-stat8/stat7/stat9") puts stat7 (Organization) at `+0x74`, ONE SLOT AFTER
-`+0x70`. So this formula's first term reads whatever sits at `+0x70` — by
-the same sequential-stat-slot pattern, most likely **stat6**, a field this
-notes corpus has not otherwise characterized — NOT stat7/Organization.
-Recorded as an open item below rather than guessed at; `leaderBlock+0x6c`
-(the u7 slot, `av.tsv` row `0044aed0`) is unaffected by this correction and
-was not independently re-verified this pass (out of scope — already pinned
-via a different task's own citation).
+**`combat_DrlCalcChargeReadiness`'s first term IS `stat7` (Organization) —
+confirmed, brainstorm's citation correct.** `FUN_00465100` (read whole):
+`((*(int*)(g_UnitDataTable[unit].unk_0x4+0x70) * 4 + leaderBlock+0x6c) *
+g_FormulaAttackNumberFriendlyScale - abs(elev)*elev) *
+g_FormulaAttackNumberFinalScale`, `elev = elevGrid[targetHex] -
+elevGrid[fromHex]` (`g_MapHexGrid[..].unk_0x30+8`, the Stage 10 T6
+elevation pin). `unk_0x4+N` is a POINTER-INDIRECT read (`unk_0x4` is a
+field holding a pointer to the unit's own .UDT sub-record, sitting 4 bytes
+into the outer roster struct), so `unk_0x4+N` lands at ABSOLUTE roster
+offset `N+4` — the exact convention already established by
+`combat_DrlRecomputeUnitMorale` (`00467860`, `combat.tsv`: "store the
+result at `g_UnitDataTable[unitIdx].unk_0x4+0x78` (**absolute roster
++0x7c**, .UDT col 9 stat9)") and by the march-fatigue pair
+`state_DrlApplyMarchOrgFatigue`/`HealthFatigue` (`0045df00`/`0045e100`,
+`state.tsv`: `0045df00` writes `unk_0x4+0x70` and is documented "subtracts
+... from **roster +0x74 (org)**"; `0045e100` writes `unk_0x4+0x74`,
+"roster +0x78 (health)"). So `unk_0x4+0x70` = absolute `+0x74` = **stat7,
+Organization** — exactly what the brainstorm's own parenthetical said. (An
+earlier draft of this pin mis-paired the offsets against `battlefield.md`'s
+row table without applying this same `+4` shift and wrongly flagged this as
+a correction; reverted per spec review, citing the two pre-existing pins
+above as the calibration.) `leaderBlock+0x6c` (the u7 slot, `av.tsv` row
+`0044aed0`) was not independently re-verified this pass (already pinned via
+a different task's own citation).
 
 **Strings** (`re/export-resources/string_3.txt`, block 3 = ids 32-47;
 titles from `string_24.txt`/`string_25.txt`; slot=(addr-0x5e0ab0)/4, id via
@@ -647,11 +653,10 @@ added — Task 5 does not touch clip logic.**
 
 - `chargeReadiness`/`planCharge` per `combat_DrlCheckAttackMoraleAffordable`'s
   control flow above, unchanged from the design spec's own Task 3 brief —
-  every branch this pass re-verified matches. The one open item is the
-  readiness formula's first term (CORRECTION 3): port it reading roster
-  `+0x70` (whatever field the build task's own `roster.h` already exposes at
-  that offset, if any — if none exists yet, this is a NEW field the build
-  task must add, not a re-use of the existing `stat7`/organization getter).
+  every branch this pass re-verified matches, including the readiness
+  formula's first term: it reads `stat7`/Organization (confirmed above),
+  so Task 3 reuses the port's existing `stat7` getter — no new roster
+  field needed.
 - The free-charge path (`an>threshold`, `troopsInHex==0`, or
   `effStr/troopsInHex>6.0`) returns `kNone`/`cost=0`/`needsConfirm=false`
   with the armed flag left SET in the original (§5's own citation) — the
@@ -668,9 +673,9 @@ added — Task 5 does not touch clip logic.**
 - Auto-answer (Task 6): use the CHARGE's own cost, not a port-side replica
   of the `DAT_004fd4cc` staleness bug (see that verdict above).
 - Annotation renames this pass made (functions.d): `00465100` →
-  `combat_DrlCalcChargeReadiness` (probable — SHAPE-derived, the constant
-  identities/roster-offset semantics are not fully closed, see CORRECTION 3);
-  `00465a20` → `combat_DrlUnitFireEstimate` (probable); `00465370` →
+  `combat_DrlCalcChargeReadiness` (probable — SHAPE-derived; the roster
+  first term is `stat7`/Organization, confirmed above); `00465a20` →
+  `combat_DrlUnitFireEstimate` (probable); `00465370` →
   `combat_DrlHexFireEstimateSum` (probable); `004373d0` →
   `ai_DrlShouldCharge` (probable); `004752d0` → `state_ClassifyHexOccupant`
   (probable — returns 0=empty/1=friendly/2=enemy relative to the caller's
@@ -683,9 +688,6 @@ added — Task 5 does not touch clip logic.**
 
 **Unpinned, left for later passes:**
 
-- The readiness formula's `unk_0x4+0x70` field identity (CORRECTION 3) —
-  needs its own cross-reference pass against `roster.h`'s existing u1-u9
-  stat inventory (is it stat6, or a field this corpus hasn't named at all?).
 - `FUN_00466190`/`FUN_00466350` (inside `combat_DrlUnitFireEstimate`) — the
   day-phase multiplier and the per-target fire-capability roll; not opened
   this pass, needed for Task 6's port to be exact rather than approximated.
