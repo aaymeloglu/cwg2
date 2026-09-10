@@ -20,7 +20,6 @@
 #include "battle/hex_geometry.h"
 #include "battle_screen_test_util.h"
 #include "gamedata/game_set.h"
-#include "gamedata/resolve_sibling.h"
 #include "platform/framebuffer.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
@@ -35,12 +34,8 @@ namespace fs = std::filesystem;
 using namespace cwg2;
 using cwg2::test::RecordingScreenManager;
 using cwg2::test::TempDir;
-using cwg2::test::writeMinimalLbm;
-using cwg2::test::writeTextFile;
 using cwg2::test::Harness;
 using cwg2::test::makeBareMap;
-using cwg2::test::makeTestModel;
-using cwg2::test::confedPanel;
 using cwg2::test::clickConfedPanel;
 using cwg2::test::installMenuFont;
 using cwg2::test::readLines;

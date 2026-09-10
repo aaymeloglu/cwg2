@@ -321,34 +321,42 @@ std::optional<BattleScreenInput::RestModalRequest> BattleScreenInput::prepareRes
     return RestModalRequest{model_.state.supplyPool[size_t(unit.side)], ladder};
 }
 
-std::optional<BattleScreenInput::ManualRallyRequest> BattleScreenInput::prepareManualRally() const {
-    // Stage 10 Task 12 fix round (spec review MAJOR): the click targets the
-    // unit the CLICKED PANEL is showing (battle_hud.h's own noteSelection/
-    // lastSelected citation -- "each [panel] persists independently --
-    // selecting an enemy unit fills the right panel and leaves the left
-    // alone"), NOT model_.selectedUnit. model_.selectedUnit is a single
-    // GLOBAL cross-side cursor a right-click on ANY hex moves (handleMapRight
-    // Click), regardless of which panel is later clicked -- resolving from
-    // it let a routed unit's own panel go silently inert the moment the
-    // player right-clicked an enemy to inspect it (repro: select the routed
-    // unit -> right-click an enemy -> click the STILL-routed unit's own
-    // panel -> no gesture, since model_.selectedUnit now names the enemy).
-    // hud_.lastSelected(currentSide) is, by construction, always a
-    // currentSide unit when set (noteSelection is only ever called with a
-    // unit's OWN side, battle_hud.h's own citation) -- the same invariant
-    // the old `unit.side != currentSide` guard used to enforce is now
-    // structural, not a separate check. Bounds-checked the same defensive
-    // way drawUnitPanel() reads this same field (a stale/out-of-range index
-    // degrades to "nothing shown" there, "no gesture" here -- never a
-    // crash).
-    const std::optional<int> shown = hud_.lastSelected(model_.state.currentSide);
+std::optional<int> BattleScreenInput::resolvePanelUnit(int side) const {
+    // Stage 10 Task 12 fix round (spec review MAJOR), shared by
+    // prepareManualRally() and armCharge() (Stage 11 Task 5 fold -- both
+    // used to carry this identical 4-line block): the panel click targets
+    // the unit the CLICKED PANEL is showing (battle_hud.h's own
+    // noteSelection/lastSelected citation -- "each [panel] persists
+    // independently -- selecting an enemy unit fills the right panel and
+    // leaves the left alone"), NOT model_.selectedUnit. model_.selectedUnit
+    // is a single GLOBAL cross-side cursor a right-click on ANY hex moves
+    // (handleMapRightClick), regardless of which panel is later clicked --
+    // resolving from it let a routed unit's own panel go silently inert the
+    // moment the player right-clicked an enemy to inspect it (repro: select
+    // the routed unit -> right-click an enemy -> click the STILL-routed
+    // unit's own panel -> no gesture, since model_.selectedUnit now names
+    // the enemy). hud_.lastSelected(side) is, by construction, always a
+    // `side` unit when set (noteSelection is only ever called with a unit's
+    // OWN side, battle_hud.h's own citation) -- the same invariant an older
+    // `unit.side != side` guard used to enforce is now structural, not a
+    // separate check. Bounds-checked the same defensive way drawUnitPanel()
+    // reads this same field (a stale/out-of-range index degrades to
+    // "nothing shown" there, "no gesture" here -- never a crash).
+    const std::optional<int> shown = hud_.lastSelected(side);
     if (!shown || *shown < 0 || size_t(*shown) >= model_.state.units.size()) return std::nullopt;
+    return shown;
+}
+
+std::optional<BattleScreenInput::ManualRallyRequest> BattleScreenInput::prepareManualRally() const {
+    const std::optional<int> shown = resolvePanelUnit(model_.state.currentSide);
+    if (!shown) return std::nullopt;
     const int unitIdx = *shown;
     const BattleUnit& unit = model_.state.units[size_t(unitIdx)];
-    // input_HandleUnitActionClick's own outcomeCode==2 top-level branch --
-    // a non-routed unit's own-panel click is the HTHCF-toggle gesture
-    // (issue #25, not ported), not a refused Rally attempt. No plan, no
-    // gesture at all.
+    // input_HandleUnitActionClick's own outcomeCode==2 top-level branch: a
+    // routed panel unit is this gesture (Rally); a NON-routed one is the
+    // sibling branch armCharge() answers instead (Stage 11 Task 5) -- this
+    // method only ever resolves the Rally question, so a non-routed unit is
+    // simply "no gesture" here, not a refusal.
     if (!isRouted(unit)) return std::nullopt;
 
     ManualRallyRequest req;
@@ -369,8 +377,8 @@ bool BattleScreenInput::armCharge() {
     // routed; the isRouted() check below is defense-in-depth for a direct
     // caller (e.g. a test), not load-bearing dispatch order.
     const int side = model_.state.currentSide;
-    const std::optional<int> shown = hud_.lastSelected(side);
-    if (!shown || *shown < 0 || size_t(*shown) >= model_.state.units.size()) return false;
+    const std::optional<int> shown = resolvePanelUnit(side);
+    if (!shown) return false;
     const int unitIdx = *shown;
     const BattleUnit& unit = model_.state.units[size_t(unitIdx)];
     if (isRouted(unit)) return false;

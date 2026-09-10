@@ -24,9 +24,7 @@
 
 #include "assets/indexed_image.h"
 #include "battle/battle_model.h"
-#include "battle/hex_geometry.h"
 #include "gamedata/game_set.h"
-#include "gamedata/resolve_sibling.h"
 #include "shell/screens/battle_hud.h"
 #include "shell/screens/battle_screen.h"
 #include "shell_test_util.h"

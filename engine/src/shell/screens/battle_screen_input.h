@@ -342,10 +342,11 @@ public:
     // enemy to inspect it. hud_.lastSelected(currentSide) is, by
     // construction, always a currentSide unit when set, so there is no
     // separate same-side check to make. Validates ROUTED before calling
-    // into rules at all: a non-routed panel unit is a DIFFERENT gesture in
-    // the original (the HTHCF toggle, issue #25, not ported), not a refused
-    // Rally -- nullopt here means "no gesture", matching prepareRestModal's
-    // own nullopt shape for "nothing to open". Once routed, delegates the
+    // into rules at all: a non-routed panel unit is Stage 11 Task 5's own
+    // Charge arm gesture instead (armCharge() answers that branch; this
+    // method only ever resolves the Rally question) -- nullopt here means
+    // "no gesture", matching prepareRestModal's own nullopt shape for
+    // "nothing to open". Once routed, delegates the
     // full precondition+ladder resolution to rules::planManualRally (NO
     // state mutation -- BattleScreen decides whether to show a refusal
     // notice or the confirm modal from the returned plan before anything
@@ -502,6 +503,12 @@ private:
     // anything about Charge, only forwards.
     AttackResult finalizeAttack(int unitIdx, int toHexId, StackTargetChoice choice, bool charge = false,
                                int chargeRolls = 0);
+
+    // Stage 11 Task 5 fold: the shared "which unit is THIS panel showing"
+    // resolution prepareManualRally() and armCharge() both need (own
+    // citation, at the definition) -- nullopt for an unset or stale/
+    // out-of-range lastSelected() index, never a crash.
+    std::optional<int> resolvePanelUnit(int side) const;
 
     // Wave 6 Task A (owner repro: a LIMBERED artillery piece attacking a live
     // 2-stack got the "fish in a barrel" choice modal, and only THEN, after
