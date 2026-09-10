@@ -273,3 +273,9 @@ S10-5. A BattleScreen modal owner has FOUR non-compiler-enforced touch
    (e.g. a small array/vector of the modal slots, or a single "active
    modal" slot + purpose enum) so the four sites become one; and every
    new modal gets a render test. [T12c]
+
+S10-4 CLOSE-OUT RESULT: not reproduced — 3× `ctest -j8` full runs
+   (1173/1173 each) + 20 standalone runs of the Wave 6 Task C shading
+   test all pass. Kept as a note; no issue. Separately, the audit found a
+   PRE-EXISTING (Stage 7) assertion-count drift in ai_battle_e2e_test's
+   4-turn BULL1 case (1525 vs 1528, all passing) → GH #31. [T13 audit]
