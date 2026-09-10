@@ -1571,25 +1571,37 @@ struct AttackResult {
 // aggregate-initializer syntax; every pre-existing call site keeps compiling
 // unchanged via the trailing default `= {}`.
 //
-// `charge`/`chargeRolls`: the melee Charge option (`orders.md` "1b. Charge
-// (Stage 11 Task 2 pin)", `orders::planCharge`'s own citation has the full
-// gate ladder a caller runs BEFORE setting these -- resolveAttack itself
-// only applies the option's OWN two effects once the attack is otherwise
+// `charge`/`chargeRolls`: the melee/rear-attack Charge option (`orders.md`
+// "1b. Charge (Stage 11 Task 2 pin)", `orders::planCharge`'s own citation
+// has the full gate ladder a caller runs BEFORE setting these -- resolveAttack
+// itself only applies the option's OWN effects once the attack is otherwise
 // legal, it does not re-run the affordability/readiness gates). `charge`
 // mirrors `input_HandleAttackClick`'s own `DAT_004f4924` toggle
 // (`00416c10:186-213`, orders.md's own citation); `chargeRolls` is
 // `ChargePlan::rollsUsed` (`payload[8]` in the original's own attack
 // command, `0044d2b0:24-27`/`0044d2b0:29-30`) -- the roll count the
 // affordability ladder cleared on, used here for BOTH the pool debit's own
-// multiplier and the historyStat credit. Applies only when `charge` is true
-// AND the dispatch resolves to melee (`0048aba0`'s own domain) -- a
-// Range>1/Range==1 attacker zeroes the option at wrapper entry in the
-// original (`0048e740:38-39`/`0048dee0:34-35`) and this port matches that:
-// no debit, no historyStat credit, `AttackResult::charged` stays false. See
-// this file's own `secondExchangeFires`/supply-gate/debit call sites for the
+// multiplier and the historyStat credit. Applies when `charge` is true AND
+// the dispatch resolves to melee OR rear-attack (`0048aba0`'s own domain --
+// it forwards a rear attack to `0048c510` with `param_4` still intact,
+// combat.cpp's own charge-debit citation has the trail) -- a Range>1/
+// Range==1 attacker zeroes the option at wrapper entry in the original
+// (`0048e740:38-39`/`0048dee0:34-35`) and this port matches that: no debit,
+// no historyStat credit, `AttackResult::charged` stays false. See this
+// file's own `secondExchangeFires`/supply-gate/debit call sites for the
 // exact placement of each of the option's three effects (the two-supply
-// gate, the pool debit + historyStat credit, and the melee "defender still
-// standing" second-exchange skip).
+// gate, the pool debit + historyStat credit, and the melee/rear-attack
+// "defender still standing" second-exchange skip).
+//
+// `kChargeSupplyMinimum` (Stage 11 Task 4 quality round -- DRY fold): the
+// same `2` both `resolveAttack`'s own two-supply gate and
+// `orders::planCharge`'s own `kNotEnoughSupply` gate compare `supply`
+// against -- a SHARED CONSTANT, not a shared predicate (the two gates have
+// different shapes: `planCharge`'s own ladder evaluates it unconditionally
+// after affordability regardless of dispatch, `resolveAttack`'s own copy is
+// additionally keyed on the attacker's weapon Range<=1).
+inline constexpr int kChargeSupplyMinimum = 2;
+
 struct AttackOptions {
     StackTargetChoice choice = StackTargetChoice::kNone;
     int difficulty = 0;

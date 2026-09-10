@@ -946,8 +946,13 @@ ChargePlan planCharge(const BattleState& state, int unitIdx, int targetHexId, in
     // Step 9' (combat_DrlCanWeAttack, 00491260:83, evaluated AFTER the gate
     // above resolved to kNone): the two-supply rule applies to BOTH the
     // free-charge and confirm paths alike -- overrides whatever the gate
-    // above produced.
-    if (unit.supply < 2) {
+    // above produced. `kChargeSupplyMinimum` (combat.h, Stage 11 T4 quality
+    // round DRY fold) is the SAME constant `resolveAttack`'s own copy of
+    // this gate compares against -- a shared constant, not a shared
+    // predicate (the two gates have different shapes: this one applies
+    // unconditionally, `resolveAttack`'s own copy is additionally keyed on
+    // the attacker's weapon Range<=1).
+    if (unit.supply < kChargeSupplyMinimum) {
         plan.refusal = ChargeRefusal::kNotEnoughSupply;
         plan.needsConfirm = false;
     }

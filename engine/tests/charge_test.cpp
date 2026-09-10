@@ -641,6 +641,27 @@ TEST_CASE("resolveAttack: AttackOptions.charge with a MELEE (Range 0) attacker a
     CHECK(st == before);
 }
 
+TEST_CASE("resolveAttack: AttackOptions.charge with the attacker at EXACTLY supply==2 (the gate's "
+          "own boundary) proceeds -- charged==true, supply ends at 1 (the ordinary flat -1, not an "
+          "extra charge-specific consumption) [RE 00491260:83]") {
+    Fixture fx;
+    ScenarioSet set = makeAttackChargeSet(fx, 97, 200, 200);
+    BattleState st = buildBattleState(set);
+    st.units[1].supply = 2;  // exactly the gate's own minimum -- must NOT refuse
+    st.moralePool[0] = 1000;
+
+    FixedRng rng(32767);
+    AttackOptions opts;
+    opts.charge = true;
+    opts.chargeRolls = 3;
+    const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
+                                         fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+    REQUIRE(r.ok);
+    CHECK(r.charged);
+    CHECK(st.units[1].supply == 1);
+    CHECK(r.supplyCost == 1);
+}
+
 TEST_CASE("resolveAttack: AttackOptions.charge with a Range==1 (kShortNoReturn) attacker at "
           "supply==1 is ALSO rejected kChargeNotEnoughSupplyText -- the gate is keyed on Range<=1, "
           "not on melee dispatch specifically [RE combat_DrlCanWeAttack 00491260:78-84, "

@@ -1323,13 +1323,11 @@ int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTy
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::morale);
     const int terrainMorale = terrainSum.resolved ? terrainSum.total : 0;
 
-    // historyStat term -- LIVE (combat.h's own citation): CR 0x18 (the
-    // attacker-rout-in-melee accumulator, `resolveAttack`'s own citation)
-    // now writes `BattleUnit::historyStat`. Still a PARTIAL port -- the
-    // roster slot has other live writers this port doesn't reach yet
-    // (resolveAttack's own DISCLOSED GAP note) -- but no longer hardcoded.
-    // `004ea1d8` = 0.2, raw-PE verified (double, bytes
-    // `9a 99 99 99 99 99 c9 3f`).
+    // historyStat term -- LIVE (combat.h's own `historyTerm` citation): all
+    // three of the roster slot's known live writers are ported (CR 0x18's
+    // attacker-rout-in-melee accumulator; the manual Rally 'Y'/'B' pair;
+    // and, as of Stage 11 Task 4, the Charge attack option). `004ea1d8` =
+    // 0.2, raw-PE verified (double, bytes `9a 99 99 99 99 99 c9 3f`).
     const int historyTerm = roundHalfAway(unit.historyStat * 0.2);
 
     // Weapon "Morale effect" term (Stage 8 W2-E, corpus-named): WEAPON.TXT
@@ -2114,7 +2112,8 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // it never debits/skips further down, `0048dee0:34-35`'s own
     // unconditional flag clear).
     const int attackerRangeForChargeGate = weaponIntCol(state.units[size_t(attackerIdx)], weapons, "Range", 0);
-    if (opts.charge && attackerRangeForChargeGate <= 1 && state.units[size_t(attackerIdx)].supply < 2) {
+    if (opts.charge && attackerRangeForChargeGate <= 1 &&
+        state.units[size_t(attackerIdx)].supply < kChargeSupplyMinimum) {
         result.reason = kChargeNotEnoughSupplyText;
         return result;
     }
@@ -2374,81 +2373,33 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         }
     }
 
-    // Stage 8 W3 -- melee/rear-attack's own second exchange (`local_14` in
-    // 0048aba0, `local_10` in 0048c510). FIX ROUND (mandatory reconciliation,
-    // team-lead-flagged polarity contradiction between this build task's own
-    // first reading and a notes reviewer's independent read of the SAME
-    // bytes): a direct line-by-line re-read of BOTH gate sites (0048aba0:
-    // 317-340, 0048c510:679-700) shows the earlier "fires only when the
-    // defender's outcome is nonzero" reading was BACKWARDS on the
-    // `g_HthcfMode` conjunct specifically (the outcome conjunct itself was
-    // read correctly, just folded into the wrong overall polarity). The real
-    // gate, raw-disasm-verified this pass:
+    // Melee/rear-attack second exchange (`local_14` in 0048aba0, `local_10`
+    // in 0048c510) [RE 0048aba0:42-43,329; 0048c510:41-42,330]. Both
+    // wrappers set the SAME two flags at entry -- `g_HthcfMode =
+    // (param_4==3); DAT_004f4924 = g_HthcfMode;` -- then gate exchange 2
+    // with the IDENTICAL conjunct: `if ((DAT_00519e48 != 0) || (local_1x ==
+    // 0 && g_HthcfMode == 0)) goto <force local_1x = 2>` (`local_1x` already
+    // 0 unless a hex-capture sub-branch set it to 1; `DAT_00519e48 == 0`
+    // means "defender still standing"). So exchange 2 is SKIPPED only when
+    // the defender stood fast, the hex is still occupied (no capture), AND
+    // `g_HthcfMode != 0` -- an ordinary un-toggled attack always has
+    // `g_HthcfMode == 0`, satisfying the OR's second conjunct on its own, so
+    // exchange 2 fires unconditionally for both wrappers in that case.
     //
-    //   0048aba0 (melee): `if ((DAT_00519e48 != 0) || (local_14 == 0 &&
-    //   g_HthcfMode == 0)) goto <force local_14 = 2>` -- reached only inside
-    //   the `DAT_00519e48 == 0` (defender still standing) branch, with
-    //   `local_14` already 0 unless a hex-capture sub-branch just set it to 1
-    //   (in which case the `local_14 == 0` conjunct is false and the whole
-    //   OR can only still fire via `DAT_00519e48 != 0`, which is false here
-    //   by construction -- local_14 stays 1, itself nonzero, exchange 2
-    //   STILL fires). So exchange 2 (the `if (local_14 != 0)` gate this
-    //   whole block feeds) is SKIPPED only in the single remaining case:
-    //   defender stood fast, hex still occupied (no capture), AND
-    //   `g_HthcfMode != 0` -- the OPPOSITE polarity on that last conjunct
-    //   from this section's own prior text (which said "AND g_HthcfMode==0"
-    //   for the skip condition).
+    // Port rule: `g_HthcfMode` is modeled as `AttackOptions::charge` -- a
+    // charge is the one case where the flag is set, so exchange 2 is
+    // skipped iff the defender also stood fast with the hex still occupied,
+    // for kMelee AND kRearAttack dispatch alike.
     //
-    //   0048c510 (rear-attack): CORRECTED (Stage 11 Task 4 fix round --
-    //   team-lead spec review caught this section's own prior "no
-    //   `g_HthcfMode` conjunct at all" claim as WRONG, re-verified directly
-    //   against the shard this pass). The actual gate, `re/export/decomp/
-    //   0048c510_FUN_0048c510.c:330`: `if ((DAT_00519e48 != 0) || ((local_10
-    //   == 0 && (g_HthcfMode == 0)))) goto LAB_0048d03b;` -- IDENTICAL in
-    //   shape to 0048aba0:329's own gate, `g_HthcfMode` conjunct included.
-    //   (The `local_10==0`/`:683-698` decision the earlier pass cited as
-    //   "the second gate point" is a DIFFERENT, later rout-recheck block --
-    //   unrelated to this one.) So 0048c510 carries the SAME skip mechanism
-    //   as 0048aba0, not "no real gate at all" as previously claimed.
-    //
-    //   `g_HthcfMode` itself (`combat_DrlSetupCombatVariables`'s own
-    //   `g_HthcfMode = DAT_004f4924` assignment, and 0048aba0's own
-    //   `param_4==3` reading of the SAME flag threaded through
-    //   `input_ApplyAttackCommand`'s dispatch -- 0048aba0 forwards a rear
-    //   attack to 0048c510 with `param_4` still intact, this file's own
-    //   charge-debit citation has the trail): traced to `DAT_004f4924`, a
-    //   PLAYER-TOGGLED per-unit UI state (`input_HandleUnitActionClick`
-    //   00417d20:35-41, an action-panel button distinct from the ordinary
-    //   Attack click, gated on a UNITTYPE capability column -- plays its own
-    //   confirm SFX when engaged) that `input_ResetSelectionUiState`
-    //   (0042af20) zeroes on every fresh unit selection. An ORDINARY attack
-    //   (no special toggle engaged) therefore has `g_HthcfMode == 0` at
-    //   attack time -- which BOTH wrappers' own OR-clause (`g_HthcfMode ==
-    //   0`) makes SUFFICIENT to force exchange 2 on ITS OWN, regardless of
-    //   the defender's outcome.
-    //
-    //   MODELED (Stage 11 Task 4, replaces the prior "no UI/BattleUnit field
-    //   for this toggle -- honestly-defaulted-false, both wrappers' gates
-    //   reduce to always-fires" reading): `g_HthcfMode` IS now represented,
-    //   as `AttackOptions::charge` -- every pre-existing caller that never
-    //   sets it keeps the SAME always-false/always-fires behavior this
-    //   section previously hardcoded (no behavior change for an ordinary,
-    //   un-toggled attack; the owner's Hall's Bde oracle reconciliation above
-    //   still holds). A charge (`opts.charge==true`) is the ONE case where
-    //   `g_HthcfMode != 0`, and per BOTH wrappers' own identical polarity
-    //   above that makes the OR-clause's second conjunct false -- exchange 2
-    //   is skipped IFF the defender also stood fast with the hex still
-    //   occupied (the `DAT_00519e48 == 0` branch this whole gate lives
-    //   inside), for MELEE AND REAR-ATTACK dispatch alike (fix round --
-    //   0048c510 is not exempt).
+    // CORRECTED (Stage 11 Task 4 fix round): 0048c510:330 carries the same
+    // conjunct as 0048aba0:329 -- an earlier pass's "0048c510 has no
+    // g_HthcfMode conjunct" claim was wrong.
+    const bool chargeStandFastSkip =
+        opts.charge && result.defenderOutcomeKind == CombatOutcomeKind::kNone && !result.defenderRetreated &&
+        !result.defenderDestroyed && !state.unitsAt(targetHexId).empty();
     const bool secondExchangeFires =
         (result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack) &&
-        // The `(melee||rear)` re-check the skip's own condition would
-        // otherwise need is already guaranteed by the leading conjunct
-        // above (this whole expression short-circuits to false first for
-        // any other dispatch) -- not repeated here.
-        !(opts.charge && result.defenderOutcomeKind == CombatOutcomeKind::kNone && !result.defenderRetreated &&
-          !result.defenderDestroyed && !state.unitsAt(targetHexId).empty());
+        !chargeStandFastSkip;
 
     // Return-fire round: every wrapper EXCEPT the medium-range one
     // (0048dee0, weapon Range==1) per this file's own header citation. Which
@@ -2775,22 +2726,17 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // the write, the original clamps the field to [-20, 15] via
     // `FUN_0048f760` (raw-verified: `< -0x14` -> -20, `> 0xf` -> 15).
     //
-    // DISCLOSED GAP: roster `unk_0xd4+4` also has at least three more live
-    // writers outside the CR 0x18 mechanism entirely -- found by an
-    // address-extent xref on the field, not by grepping for
-    // `combat_DrlDoCombatRule(0x18`: `input_ApplyAttackCommand`
-    // (`0044d2b0:29-30`, attack-command subtype 3 / HTHCF melee, adds
-    // `param_1[8]` directly) and the manual Rally command pair
+    // Roster `unk_0xd4+4` has two OTHER live writers outside the CR 0x18
+    // mechanism, both now ported: `input_ApplyAttackCommand`
+    // (`0044d2b0:29-30`, attack-command subtype 3 / HTHCF, adds
+    // `param_1[8]` directly -- this file's own `AttackOptions::charge`
+    // debit block, just above, ports it as `pricingUnit.historyStat +=
+    // opts.chargeRolls`) and the manual Rally command pair
     // (`input_ApplyRallyCommand`/`'Y'`/`0044c850` and
     // `input_ApplyRallyFailCommand`/`'B'`/`0044ca90`, both add
-    // `param_1[1]*4`). `input_BuildAttackCommand`'s own bulk stack-copy
-    // body doesn't reveal what populates command field 8 (elided/
-    // unexported upstream -- a wall for this task's bounded scope); the
-    // manual 5-attempt Rally UI/command pair is already tracked as
-    // unported separately (GH #20, battle_state.h's own outcomeCode
-    // citation). historyStat is therefore a PARTIAL port (the CR 0x18
-    // term only) -- disclosed, not fabricated, same posture as the weapon
-    // term above before IT was named.
+    // `param_1[1]*4` -- ported as `orders::commitManualRally`). All three
+    // of the roster slot's known live writers are ported; historyStat is no
+    // longer a partial port (combat.h's own `historyTerm` citation).
     if (result.dispatch == CombatDispatch::kMelee && earlyPredictedOutcome == MoraleOutcome::kRout) {
         attacker.historyStat = std::clamp(attacker.historyStat - 3, -20, 15);
     }

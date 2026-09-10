@@ -6,7 +6,6 @@
 
 #include "battle/battle_model.h"
 #include "rules/combat.h"
-#include "rules/orders.h"
 
 namespace cwg2 {
 
