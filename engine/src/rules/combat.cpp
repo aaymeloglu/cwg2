@@ -1205,23 +1205,34 @@ bool selectAndReplaceLeader(BattleState& state, int unitIdx) {
     // unpinned; the HUD renders it with a minimal default (battle_hud.cpp guards
     // leaderIdx past the roster). The new leader parallels no roster.leaders row.
     //
-    // DISCLOSED APPROXIMATION (Stage 9 Task 10 spec review): `minted` leaves
-    // u6/u7/u8 at their own default (0) -- the original's own mint step is
-    // unpinned past health=99 (this section's own citation), so this port
-    // does not invent LDR-column values for a leader that exists nowhere in
-    // the roster. This is INERT for u6 (its sole consumer, refreshUnitMorale's
-    // leaderBlend, clamps to [1,99] at the CALL SITE -- combat.h's own
-    // LeaderInfluenceSlot citation), but NOT for u7: its two consumers
-    // (statDamageSuccessProbability's difficulty-2 arm; orders::
-    // applyRestDigInCap, the rest/dig-in cap) apply no floor of their own
-    // (combat.h's own clamp-asymmetry citation), so a unit under a minted
-    // leader that rests/digs-in/settles gets stat7/stat8 clamped DOWN to 1
-    // -- a real, reachable, disclosed gameplay consequence of this mint's
-    // own u7=0 default, not a bug in the cap itself. Tracking: GH #27.
+    // APPROXIMATION (GH #27 stopgap, Stage 11 T7): triad copied from the
+    // outgoing leader, floored at 1 (the original's builder,
+    // combat_DrlBuildLeaderInfluenceBlock at 0044aed0, clamps every slot to
+    // [1,99]); the live replacement stat source stays unpinned. Prior
+    // behavior minted with u6/u7/u8 left at their own default (0), which was
+    // INERT for u6 (its sole consumer, refreshUnitMorale's leaderBlend,
+    // clamps to [1,99] at the CALL SITE -- combat.h's own LeaderInfluenceSlot
+    // citation) but NOT for u7: its two consumers (statDamageSuccessProbability's
+    // difficulty-2 arm; orders::applyRestDigInCap, the rest/dig-in cap) apply
+    // no floor of their own (combat.h's own clamp-asymmetry citation), so a
+    // unit under a minted leader that rests/digs-in/settles got stat7/stat8
+    // clamped DOWN to 1. Copying the outgoing leader's triad (owner-approved
+    // stopgap, spec Decision 8) removes that consequence without inventing
+    // LDR-column values from nothing; the outgoing leader is still
+    // addressable via unit.leaderIdx here -- Tier C runs before assignLeader
+    // repoints it.
     LeaderState minted;
     minted.health = 99;
     minted.side = unit.side;
     minted.assigned = false;  // assignLeader claims it
+    if (unit.leaderIdx >= 0 && size_t(unit.leaderIdx) < state.leaders.size()) {
+        const LeaderState& outgoing = state.leaders[size_t(unit.leaderIdx)];
+        minted.u6 = std::max(1, outgoing.u6);
+        minted.u7 = std::max(1, outgoing.u7);
+        minted.u8 = std::max(1, outgoing.u8);
+    } else {
+        minted.u6 = minted.u7 = minted.u8 = 1;
+    }
     state.leaders.push_back(minted);
     assignLeader(state, unit, int(state.leaders.size()) - 1);
     return true;

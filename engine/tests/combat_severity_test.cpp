@@ -540,6 +540,14 @@ TEST_CASE("selectAndReplaceLeader Tier C: an exhausted pool + database still rep
     REQUIRE(st.units[0].leaderIdx == 0);
 
     st.leaders[0].health = 30;  // badly-wounded band -> forced replacement
+    // GH #27 stopgap fixture: outgoing triad (0, 41, 53) exercises BOTH
+    // mutation seams in one case -- u6=0 catches a dropped floor (mint
+    // would keep 0 instead of clamping to 1), and u7/u8's distinctive
+    // values catch a "copy from the wrong source" bug (a hardcoded
+    // non-zero default would not reproduce 41/53).
+    st.leaders[0].u6 = 0;
+    st.leaders[0].u7 = 41;
+    st.leaders[0].u8 = 53;
     FixedRng rng(0);
     const LeaderCasualtyOutcome outcome =
         rollLeaderCasualty(st, 0, /*severity=*/0.5, /*rearAttack=*/false, unitTypes, rng);
@@ -551,6 +559,11 @@ TEST_CASE("selectAndReplaceLeader Tier C: an exhausted pool + database still rep
     CHECK(st.leaders[1].side == 0);       // same side as the unit
     CHECK(st.leaders[1].assigned);        // now commands the unit
     CHECK_FALSE(st.leaders[0].assigned);  // the wounded commander is freed
+    // [INV] GH #27 stopgap: triad copied from the outgoing leader, floored
+    // at 1 -- combat.cpp's own selectAndReplaceLeader Tier C citation.
+    CHECK(st.leaders[1].u6 == 1);         // outgoing u6=0, floored to 1
+    CHECK(st.leaders[1].u7 == 41);        // outgoing u7=41, copied as-is
+    CHECK(st.leaders[1].u8 == 53);        // outgoing u8=53, copied as-is
 }
 
 // Wave 6 Task B end-to-end reproduction of the investigator's own side-by-side

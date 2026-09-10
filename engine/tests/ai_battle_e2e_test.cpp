@@ -270,7 +270,11 @@ TEST_CASE("Stage 7 Task 15: BattleScreen builds its own AiTurnDriver only when "
     {
         BattleModel hotseat(makeShortSchedule());
         seedSupply(hotseat.state);
-        BattleScreen s(std::move(hotseat));
+        // GH #31: default-seeded ctor draws std::random_device{}() --
+        // pinned here so this file's runs are reproducible (this test
+        // never runs a half, so the seed cannot affect its one assertion,
+        // but a fixed seed is still cheap insurance against a future edit).
+        BattleScreen s(std::move(hotseat), /*rngSeed=*/101, /*aiRngSeed=*/102);
         s.enter(h.ctx);
         CHECK_FALSE(s.hasAiDriverForTest());
     }
@@ -281,7 +285,9 @@ TEST_CASE("Stage 7 Task 15: BattleScreen builds its own AiTurnDriver only when "
     BattleModel m(makeShortSchedule());
     m.aiControlled = {true, true};
     seedSupply(m.state);
-    BattleScreen s(std::move(m));
+    // GH #31: pinned (this test's assertions are outcome-shape checks that
+    // hold regardless of RNG, but a fixed seed removes any doubt).
+    BattleScreen s(std::move(m), /*rngSeed=*/201, /*aiRngSeed=*/202);
     s.enter(h.ctx);
     REQUIRE(s.hasAiDriverForTest());
 
@@ -390,7 +396,10 @@ TEST_CASE("Stage 7 Task 15: a short vs-AI battle (human plays one side, "
         m.playerSide = 1 - aiSide;
         m.aiControlled[size_t(aiSide)] = true;
         seedSupply(m.state);
-        BattleScreen s(std::move(m));
+        // GH #31: pinned (this test's assertions are a turn-limit graded
+        // outcome that holds regardless of RNG, but a fixed seed removes
+        // any doubt and keeps the whole file reproducible).
+        BattleScreen s(std::move(m), /*rngSeed=*/301, /*aiRngSeed=*/302);
         s.enter(h.ctx);
         REQUIRE(s.hasAiDriverForTest());
 
@@ -430,7 +439,21 @@ TEST_CASE("Stage 7 Task 15: corpus -- BULL1 alternates human-noop and AI "
         m.playerSide = 1 - aiSide;
         m.aiControlled[size_t(aiSide)] = true;
 
-        BattleScreen s(std::move(m));
+        // GH #31 fix: BattleScreen's default ctor draws BOTH RNG seeds from
+        // std::random_device{}() (battle_screen.h's own citation), so
+        // reinforcement arrivals and AI choices varied run to run, and this
+        // loop's per-unit CHECK count follows units.size() (reinforcements
+        // can append units) -- the house determinism gate (assertion-count
+        // comparison) saw 1525 vs 1528 assertions across 5 runs of this
+        // case before this fix (raw, reproduced pre-fix). Pinned seeds make
+        // the whole run byte-for-byte identical; 5 post-fix runs all landed
+        // on 1528 assertions (Stage 11 T7). variantRng_ (battle_screen.cpp's
+        // own citation) is separately random_device-seeded but feeds only
+        // buildCombatPresentation's clip/SFX selection -- a pure function
+        // over CombatPresentationInput that returns PresentationStep data,
+        // never touches BattleState -- so it cannot affect any assertion
+        // here (all of which read BattleState/units/losses/turn).
+        BattleScreen s(std::move(m), /*rngSeed=*/11, /*aiRngSeed=*/23);
         s.enter(ctx);
         REQUIRE(s.hasAiDriverForTest());
 
@@ -486,7 +509,9 @@ TEST_CASE("BattleScreen::buildSaveGame() populates aiPlans from the screen's OWN
     BattleModel m(makeShortSchedule());
     m.aiControlled = {true, false};  // side 0 only -- side 1 never plans in this test
     seedSupply(m.state);
-    BattleScreen s(std::move(m));
+    // GH #31: pinned for reproducibility (this test's assertions check
+    // aiPlans/save-field population, not RNG-dependent outcomes).
+    BattleScreen s(std::move(m), /*rngSeed=*/401, /*aiRngSeed=*/402);
     s.enter(h.ctx);
     REQUIRE(s.hasAiDriverForTest());
 
@@ -523,7 +548,11 @@ TEST_CASE("BattleScreen::buildSaveGame() captures a movement-formed (non-ascendi
           "stack's occupant order via multiOccupantHexOrders()") {
     BattleModel m(makeShortSchedule());
     seedSupply(m.state);
-    BattleScreen s(std::move(m));
+    // GH #31: pinned for reproducibility, though this test never runs a
+    // half or draws any RNG (it manipulates model_ directly), so the seed
+    // is inert here -- kept only to leave no default-seeded construction
+    // in this file.
+    BattleScreen s(std::move(m), /*rngSeed=*/501, /*aiRngSeed=*/502);
 
     BattleModel& model = s.modelForTest();
     REQUIRE(model.state.units.size() >= 2);
