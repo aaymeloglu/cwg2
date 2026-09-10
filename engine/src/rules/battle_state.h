@@ -53,9 +53,22 @@ struct BattleUnit {
     // the opposite slot. Retreat/rout clears the history (00498be0).
     std::array<bool, 6> attackedFromDir{};
 
-    // +0xac: 0 active, 2 routed. Automatic rally clears this on success.
-    // Known port deviation: a completed move also clears it; the original
-    // blocks routed movement. Manual rally remains unported (orders.md §5d).
+    // +0xac: 0 active, 2 routed. Writers, Stage 10 Task 9's own
+    // enumeration: rout resolution -> 2 (the four do_the_combat wrappers'
+    // identically-gated `==2` writes, GH #20's own site list -- ported as
+    // combat.cpp's resolveRetreatOrDestroy, plus the two melee-family
+    // attacker-side duplicate call sites further down that file);
+    // sweepRoutedUnitsForRally's automatic rally success -> 0
+    // (orders.cpp, the ONLY writer of 0 today); the still-unported manual
+    // 'Y' Rally command (Stage 10 Task 11, orders.md §5d) will be a second
+    // writer of 0. state_ResetUnitsForNewTurn never clears this field (#20)
+    // -- a routed unit stays routed across turn boundaries until rallied.
+    // [RE 0045bd70:30] state_ValidateMoveOrder hard-blocks ANY move order
+    // for a routed unit before doing any path work -- ported as
+    // movement.cpp's floodFillMoveRange/executeMove gates (movement.h's own
+    // kRoutedMoveRefusal citation); the port's prior "a completed move also
+    // clears this" compensating deviation is gone now that the real block
+    // is in place.
     int outcomeCode = 0;
     // +0xd8: morale-history input. Only the melee CR 0x18 writer is ported;
     // other command writers remain unresolved (combat.md, "historyStat").

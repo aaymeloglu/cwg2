@@ -214,6 +214,16 @@ FloodFillResult floodFillMoveRange(const BattleState& state, int unitIdx,
                                    std::unordered_map<int, int>* prev) {
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     FloodFillResult result;
+
+    // Stage 10 Task 9, [RE 0045bd70:30]: a routed unit (outcomeCode==2) gets
+    // NO flood-fill run at all -- not even its own origin hex seeded --
+    // matching movement.h's own legalMoves citation on why an EMPTY map
+    // (rather than a single-origin-hex reading the original's own hard
+    // block never produces) is this port's chosen "nothing reachable"
+    // shape. Both legalMoves and computeMovePath (this function's only two
+    // callers) inherit this via the shared core.
+    if (unit.outcomeCode == 2) return result;
+
     result.reached[unit.hexId] = 0;
 
     using QItem = std::pair<int, int>;  // (cost, hexId), min-heap via greater<>
@@ -520,6 +530,15 @@ OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const Spre
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size())
         return {false, ""};
 
+    // [RE 0045bd70:30] state_ValidateMoveOrder's own FIRST check, before any
+    // path work -- defensive re-check here (floodFillMoveRange's own gate
+    // already makes computeMovePath return empty for a routed unit, so the
+    // generic "No path" branch below would ALSO refuse it) matching the
+    // original's own check ORDER and giving the real rejection-modal text
+    // (movement.h's own kRoutedMoveRefusal citation) rather than the
+    // generic empty-path message. `state` is untouched -- no path computed.
+    if (state.units[size_t(unitIdx)].outcomeCode == 2) return {false, kRoutedMoveRefusal};
+
     const std::vector<int> path =
         computeMovePath(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, toHexId);
     if (path.empty()) {
@@ -599,16 +618,15 @@ OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const Spre
     // here un-digs the mover for both. The pre-move value is preserved in
     // `entry.before` above, so an undo restores dug-in along with the position.
     state.units[size_t(unitIdx)].dugIn = false;
-    // BattleUnit::outcomeCode's own citation (battle_state.h): the original
-    // never lets a routed (outcomeCode==2) unit reach here at all --
-    // state_ValidateMoveOrder (0045bd70:30) hard-blocks the move outright,
-    // and the only clear is a separate, unported player Rally action (GH
-    // issue #20). This port has neither the block nor the Rally command, so
-    // a completed move is this port's own compensating signal that the unit
-    // is no longer fleeing -- clearing it here keeps the render pose (which
-    // reads this field) a strict subset of what the original could ever
-    // show: a unit the port lets march is never also drawn routed.
-    state.units[size_t(unitIdx)].outcomeCode = 0;
+    // BattleUnit::outcomeCode is left untouched here (Stage 10 Task 9): the
+    // gate above already guarantees a routed (outcomeCode==2) unit can
+    // never reach this point, so there is nothing to clear -- the prior
+    // "a completed move clears outcomeCode" compensating deviation (GH #20)
+    // is gone now that the original's own hard block is ported. A
+    // RETREATED (outcomeCode==1) unit that completes a move keeps that
+    // value (battle_state.h's own citation: only sweepRoutedUnitsForRally's
+    // automatic rally, and Task 11's still-unported manual Rally, ever
+    // write 0).
 
     if (undo) undo->push(std::move(entry));
     return {true, ""};

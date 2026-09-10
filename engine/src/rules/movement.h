@@ -217,6 +217,28 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
 // keeps using it via that include.
 int unitStackOf(const BattleUnit& u, const SpreadTable& unitTypes);
 
+// [RE 0045bd70:30] state_ValidateMoveOrder's own FIRST check, before any
+// path work at all: `if (*(int*)(g_UnitDataTable[unit].unk_0xa4+8)==2) {
+// FUN_00483e50(0x66,3,0,DAT_005e10ac,DAT_005e0d4c); return 0; }` -- roster
+// +0xac is BattleUnit::outcomeCode (battle_state.h's own citation); a
+// routed unit (==2) is refused a move order outright, unconditionally,
+// before computing a path or checking MP. `DAT_005e0d4c`'s text was pinned
+// via the g_ResourceStringCache slot-index scheme combat.md's "Open/bounded
+// items" #2 citation already established for this SAME modal family
+// (title `DAT_005e10ac` -> slot 0x17f(383) -> resourceId 0x17e(382) ->
+// "NOTICE", `FUN_0041cb10(0x17e,0x17f)` at re/export/decomp/0041a570_
+// FUN_0041a570.c:419): slot = (0x5e0d4c-0x5e0ab0)/4 = 0xa7(167); that
+// file's own line 203, `FUN_0041cb10(0xa7,0xa7)`, shows resourceId==167 too
+// (the sequential resourceId==slot+1 remap breaks into a flat identity
+// somewhere before slot 0xa4, confirmed directly by reading the
+// surrounding calls) -- RT_STRING block `167/16+1== 11`, `string_11.txt`
+// id 167: "Sorry, General. We love our country so much, we are running
+// back to it!" (re/export-resources/string_11.txt). Stage 10 Task 9's own
+// binding rejection-modal text -- movement.h/executeMove's own citation is
+// the sole consumer.
+inline constexpr const char* kRoutedMoveRefusal =
+    "Sorry, General. We love our country so much, we are running back to it!";
+
 // FUN_004dca30's occupancy==1 branch (Stage 7 Wave 5 Task S, [RE
 // FUN_004dca30] + owner ruling -- see `legalMoves`' own citation for the
 // full wiring story, corrected by Stage 10 Task 2b below): whether a unit
@@ -315,6 +337,20 @@ bool stackPairAllowed(int moverStack, int occStack);
 // function ever lets an ORDINARY move step onto/through an enemy-occupied
 // hex (vs. this port's simpler "never") is OPEN, not chased this pass --
 // flagged for whoever traces FUN_00415420.
+// ROUTED UNITS (Stage 10 Task 9, [RE 0045bd70:30]): a routed unit
+// (BattleUnit::outcomeCode==2) gets an EMPTY map -- not even its own origin
+// hex. The original never runs its own flood-fill at all for a routed unit
+// (state_ValidateMoveOrder's hard block above is the FIRST thing it does,
+// before state_ComputeMovePath is ever called), so there is no original
+// "reached set" to match byte-for-byte here; an empty map is this port's
+// own choice for "nothing reachable" (cleanest for the shading overlay,
+// which greys out every hex when the map is empty -- matching a routed
+// unit's own real-game unselectability for movement purposes) rather than
+// inventing a single-origin-hex reading the original never produces. Both
+// `legalMoves` and `computeMovePath` share this gate via their common
+// `floodFillMoveRange` core (movement.cpp) -- so does the AI seat's
+// `closestReachableHexToward` (ai_turn_driver.cpp), which reads this SAME
+// map via `devMoveRangePtr()`, with no separate wiring needed.
 std::unordered_map<int, int> legalMoves(const BattleState& state, int unitIdx,
                                         const SpreadTable& unitTypes, const ScenarioMap& map,
                                         const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
@@ -455,6 +491,19 @@ private:
 // from contexts that don't want undo tracked, e.g. AI-issued orders in a
 // future stage). NO preview/confirm -- immediate commit on success, per
 // gameplay.md §1.
+//
+// ROUTED UNITS (Stage 10 Task 9, [RE 0045bd70:30]): refused with
+// kRoutedMoveRefusal (this header's own citation) BEFORE any path work,
+// defensively re-checked here even though computeMovePath already returns
+// empty for a routed unit via the SAME floodFillMoveRange gate -- matching
+// the original's own check ORDER (the roster +0xac test is
+// state_ValidateMoveOrder's literal first statement, before it ever calls
+// state_ComputeMovePath) rather than relying on the empty-path branch below
+// to produce an equivalent-but-differently-worded rejection. `state` is
+// byte-unchanged on this refusal (no path computed, no MP spent, no undo
+// entry pushed) -- the port's prior "a completed move clears outcomeCode"
+// deviation (GH #20) is gone now that a routed unit can no longer reach the
+// end of this function at all.
 OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const SpreadTable& unitTypes,
                         const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                         const TransFxTable& transFx, UndoStack* undo);

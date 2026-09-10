@@ -787,11 +787,9 @@ TEST_CASE("executeMove clears the moved unit's dug-in state (Stage 6 pass 5 item
     CHECK(st.units[0].dugIn);
 }
 
-TEST_CASE("executeMove clears a routed unit's outcomeCode on a completed move (port deviation, "
-          "issue #13 A1 -- the original has no per-move clear at all, it BLOCKS the move outright "
-          "while outcomeCode==2; this port has neither the block nor the Rally command that clears "
-          "it upstream, so a completed move is this port's own compensating signal that the fleeing "
-          "pose no longer applies -- see battle_state.h's outcomeCode citation and GH issue #20)") {
+TEST_CASE("legalMoves/computeMovePath/executeMove all refuse a routed unit outright, state "
+          "byte-unchanged [RE 0045bd70:30 -- state_ValidateMoveOrder's own FIRST check, before any "
+          "path work, Stage 10 Task 9]") {
     const SpreadTable unitTypes = makeUnitTypes();
     const ScenarioMap map = makeUniformMap(5, 5);
     const TileInfoTable tileInfo = makeUniformTileInfo();
@@ -800,17 +798,53 @@ TEST_CASE("executeMove clears a routed unit's outcomeCode on a completed move (p
 
     ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/202, 0, 9001, /*movePoints=*/3)}, unitTypes);
     BattleState st = buildBattleState(set);
-    st.units[0].outcomeCode = 2;  // routed, showing the fleeing pose
+    st.units[0].outcomeCode = 2;  // routed
     UndoStack undo;
 
-    REQUIRE(executeMove(st, 0, /*toHexId=*/3, unitTypes, map, tileInfo, terrFx, transFx, &undo).ok);
-    CHECK(st.units[0].outcomeCode == 0);
+    // legalMoves: EMPTY, not even the origin hex -- movement.h's own
+    // legalMoves citation on why an empty map is this port's chosen
+    // "nothing reachable" shape (the original never runs its own
+    // flood-fill for a routed unit at all, so there is no "reached set" of
+    // the original's own to match here).
+    const auto reached = legalMoves(st, 0, unitTypes, map, tileInfo, terrFx, transFx);
+    CHECK(reached.empty());
 
-    // And undo restores the routed marker along with the position -- the
-    // same "before" snapshot dugIn's own undo test relies on.
-    REQUIRE(undo.undoLast(st));
-    CHECK(st.units[0].hexId == 202);
-    CHECK(st.units[0].outcomeCode == 2);
+    // computeMovePath: empty, for any destination (including the unit's own
+    // adjacent, ordinarily-reachable neighbor).
+    CHECK(computeMovePath(st, 0, unitTypes, map, tileInfo, terrFx, transFx, /*toHexId=*/302).empty());
+
+    const BattleState before = st;  // full snapshot -- BattleState has a defaulted operator==
+    const OrderResult r = executeMove(st, 0, /*toHexId=*/302, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+    CHECK_FALSE(r.ok);
+    CHECK(r.reason == kRoutedMoveRefusal);
+    CHECK(st == before);         // byte-unchanged: no path computed, no MP spent, no undo pushed
+    CHECK(undo.empty());
+}
+
+TEST_CASE("legalMoves is unaffected by outcomeCode 0 (active) or 1 (retreated) -- only ==2 "
+          "(routed) gates [RE 0045bd70:30; outcomeCode==5/destroyed is already excluded elsewhere "
+          "by men==0 eviction, not by this gate]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const ScenarioMap map = makeUniformMap(5, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    for (const int outcomeCode : {0, 1}) {
+        ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/202, 0, 9001, /*movePoints=*/1)}, unitTypes);
+        BattleState st = buildBattleState(set);
+        st.units[0].outcomeCode = outcomeCode;
+        UndoStack undo;
+
+        const auto reached = legalMoves(st, 0, unitTypes, map, tileInfo, terrFx, transFx);
+        CHECK(reached.size() == 7);  // origin + 6 neighbors, same as the plain uniform-map flood test
+
+        REQUIRE(executeMove(st, 0, /*toHexId=*/302, unitTypes, map, tileInfo, terrFx, transFx, &undo).ok);
+        // A completed move keeps outcomeCode exactly as it was -- Stage 10
+        // Task 9 deletes the port's prior "a completed move clears
+        // outcomeCode" deviation; a RETREATED (1) unit stays retreated.
+        CHECK(st.units[0].outcomeCode == outcomeCode);
+    }
 }
 
 TEST_CASE("executeMove rejects an unreachable destination without mutating state") {

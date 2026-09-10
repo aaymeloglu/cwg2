@@ -4136,18 +4136,22 @@ TEST_CASE("Stage 8 W1-C [INV]: an executed move order writes exactly one MOV lin
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(*s.model().selectedUnit == 0);
     REQUIRE(s.model().state.units[0].hexId == 505);
-    // Stage 8 W1-C wave-1 polish: a routed unit's own outcomeCode (battle_
-    // state.h's citation: "0 = normal, 2 = routed/fleeing render pose"),
-    // stamped here to real 2 -- movement.cpp's executeMove clears this to 0
-    // on the unit's next COMPLETED move (movement.cpp's own citation), so
-    // the move below should show a REAL 2->0 transition, not the vacuous
-    // 0->0 every OTHER fixture in this file (never routed) would produce.
-    s.modelForTest().state.units[0].outcomeCode = 2;
+    // Stage 8 W1-C wave-1 polish, UPDATED (Stage 10 Task 9): battle_state.h's
+    // own outcomeCode citation -- 0 active, 2 routed. A routed (2) unit
+    // can no longer move at all (movement.cpp's own [RE 0045bd70:30] gate
+    // -- Stage 10 Task 9 deleted the port's prior "a completed move clears
+    // outcomeCode" compensating deviation), so this fixture uses 1
+    // (retreated -- a real, nonzero value that still permits an ordinary
+    // move) to exercise the log's outcomeCode field with something other
+    // than the vacuous 0->0 every OTHER fixture in this file would
+    // produce, while correctly showing NO transition (1->1): nothing
+    // writes outcomeCode during a move any more.
+    s.modelForTest().state.units[0].outcomeCode = 1;
 
     const OrderResult r = s.devIssueMove(5, 6);  // (5,5) -> (5,6), cost 1
     REQUIRE(r.ok);
     REQUIRE(s.model().state.units[0].hexId == 506);
-    REQUIRE(s.model().state.units[0].outcomeCode == 0);  // sanity: the clear really happened
+    REQUIRE(s.model().state.units[0].outcomeCode == 1);  // unchanged -- no writer touches this on a move
 
     const std::vector<std::string> lines = readLines(logPath);
     const std::vector<std::string> mov = linesWithPrefix(lines, "MOV|");
@@ -4155,7 +4159,7 @@ TEST_CASE("Stage 8 W1-C [INV]: an executed move order writes exactly one MOV lin
     CHECK(mov[0].find("unit=0(Boone's Sharpshooters)") != std::string::npos);
     CHECK(mov[0].find("from=505 to=506") != std::string::npos);
     CHECK(mov[0].find("mp=" + std::to_string(s.model().state.units[0].mp)) != std::string::npos);
-    CHECK(mov[0].find("outcomeCode=2->0") != std::string::npos);
+    CHECK(mov[0].find("outcomeCode=1->1") != std::string::npos);
 }
 
 TEST_CASE("Stage 8 W1-C [INV]: with --combat-log absent (ctx.combatLog left nullptr, the "
