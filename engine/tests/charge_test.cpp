@@ -620,9 +620,9 @@ TEST_CASE("resolveAttack: AttackOptions{charge=true, chargeRolls=3} debits moral
     CHECK(rCharge.supplyCost == 1);
 }
 
-TEST_CASE("resolveAttack: AttackOptions.charge with the attacker at supply==1 is rejected "
-          "kChargeNotEnoughSupplyText, leaving state untouched [RE combat_DrlCanWeAttack "
-          "00491260:78-84]") {
+TEST_CASE("resolveAttack: AttackOptions.charge with a MELEE (Range 0) attacker at supply==1 is "
+          "rejected kChargeNotEnoughSupplyText, leaving state untouched [RE combat_DrlCanWeAttack "
+          "00491260:78-84, input_HandleAttackClick 00416c10:29-40]") {
     Fixture fx;
     ScenarioSet set = makeAttackChargeSet(fx, 97, 200, 200);
     BattleState st = buildBattleState(set);
@@ -639,6 +639,56 @@ TEST_CASE("resolveAttack: AttackOptions.charge with the attacker at supply==1 is
     REQUIRE_FALSE(r.ok);
     CHECK(r.reason == std::string(kChargeNotEnoughSupplyText));
     CHECK(st == before);
+}
+
+TEST_CASE("resolveAttack: AttackOptions.charge with a Range==1 (kShortNoReturn) attacker at "
+          "supply==1 is ALSO rejected kChargeNotEnoughSupplyText -- the gate is keyed on Range<=1, "
+          "not on melee dispatch specifically [RE combat_DrlCanWeAttack 00491260:78-84, "
+          "input_HandleAttackClick 00416c10:29-40 (Range<=1 dispatches through CanWeAttack too)]") {
+    Fixture fx;
+    ScenarioSet set = makeAttackChargeSet(fx, 97, 200, 200, /*attackerWeaponId=*/502);  // Range 1
+    BattleState st = buildBattleState(set);
+    st.units[1].supply = 1;
+    st.moralePool[0] = 1000;
+    const BattleState before = st;
+
+    FixedRng rng(32767);
+    AttackOptions opts;
+    opts.charge = true;
+    opts.chargeRolls = 3;
+    const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
+                                         fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+    REQUIRE_FALSE(r.ok);
+    CHECK(r.reason == std::string(kChargeNotEnoughSupplyText));
+    CHECK(st == before);
+}
+
+TEST_CASE("resolveAttack: AttackOptions.charge with a RANGED (Range>1) attacker at supply==1 "
+          "PROCEEDS instead of being gated -- 00416c10:29-40's own `range<=1` assertion means a "
+          "Range>1 attacker never reaches combat_DrlCanWeAttack's supply-2 demand at all "
+          "[RE input_HandleAttackClick 00416c10:29-40]") {
+    Fixture fx;
+    ScenarioSet set = makeAttackChargeSet(fx, 97, 200, 200, /*attackerWeaponId=*/505);  // Range 5
+    BattleState st = buildBattleState(set);
+    st.units[1].supply = 1;  // would refuse a Range<=1 attacker -- must NOT refuse this one
+    st.moralePool[0] = 1000;
+
+    FixedRng rng(32767);
+    AttackOptions opts;
+    opts.charge = true;
+    opts.chargeRolls = 3;
+    const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
+                                         fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+    REQUIRE(r.ok);
+    REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
+    // The ordinary flat -1 still applies (CR 0xd) -- only the CHARGE's own
+    // extra demand is skipped for a ranged attacker.
+    CHECK(st.units[1].supply == 0);
+    // And the charge option itself is still ignored on this dispatch (the
+    // ranged-ignored test below has the full rationale) -- reaching combat
+    // at all does not mean the charge silently "worked."
+    CHECK_FALSE(r.charged);
+    CHECK(r.chargeCost == 0);
 }
 
 TEST_CASE("resolveAttack: AttackOptions.charge on a ranged (Range>1) attack is ignored -- no "
@@ -829,9 +879,10 @@ TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange
     CHECK(r.chargeCost == 58);  // 97*3/5, the SAME pricing-quirk arithmetic as the debit test above
 }
 
-TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange for a rear-attack "
-          "dispatch even when the defender stands fast -- 0048c510 carries no HTHCF conjunct at "
-          "all, unlike 0048aba0's own melee gate [RE 0048c510:679-700]") {
+TEST_CASE("resolveAttack: AttackOptions.charge on a rear-attack dispatch ALSO debits/credits AND "
+          "skips the second exchange when the defender stands fast -- 0048c510:330 carries the "
+          "IDENTICAL HTHCF conjunct as 0048aba0:329 (Stage 11 T4 fix round: the prior \"0048c510 "
+          "has no HTHCF conjunct\" reading was WRONG) [RE 0048c510:41-42,330]") {
     Fixture fx;
     auto run = [&](bool charge) {
         ScenarioSet set = makeAttackChargeSet(fx, /*pricingMen=*/97, /*chargerMen=*/2000, /*defenderMen=*/2000);
@@ -857,16 +908,28 @@ TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange
         REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
         REQUIRE_FALSE(r.defenderRetreated);
         REQUIRE_FALSE(r.defenderDestroyed);
-        return std::pair{st.units[2].stat7, st.units[2].stat8};
+        return std::pair{r, st};
     };
 
-    const auto [stat7Charge, stat8Charge] = run(true);
-    const auto [stat7Plain, stat8Plain] = run(false);
-    // Unlike the plain-melee stand-fast test above, the rear dispatch's own
-    // decrement is IDENTICAL with or without charge -- the skip never
-    // engages for kRearAttack.
-    CHECK(stat7Charge == stat7Plain);
-    CHECK(stat8Charge == stat8Plain);
+    const auto [rCharge, stCharge] = run(true);
+    const auto [rPlain, stPlain] = run(false);
+
+    // The debit/credit: 0048aba0 forwards a rear attack to 0048c510 with
+    // `param_4==3` intact, and `input_ApplyAttackCommand` debits BEFORE any
+    // dispatch decision -- charging still applies here, same as melee (this
+    // file's own combat.cpp charge-debit citation).
+    CHECK(rCharge.charged);
+    CHECK(rCharge.chargeCost == 58);  // 97*3/5, the same pricing arithmetic as the melee debit test
+    CHECK_FALSE(rPlain.charged);
+    CHECK(stCharge.moralePool[0] == stPlain.moralePool[0] - 58);
+    CHECK(stCharge.units[0].historyStat == stPlain.units[0].historyStat + 3);
+
+    // The second-exchange skip: like the plain-melee stand-fast test above,
+    // and UNLIKE this test's own prior (wrong) expectation, the rear
+    // dispatch's own decrement is SMALLER with charge than without -- the
+    // skip engages for kRearAttack too.
+    CHECK(stCharge.units[2].stat7 > stPlain.units[2].stat7);
+    CHECK(stCharge.units[2].stat8 > stPlain.units[2].stat8);
 }
 
 // ---------------------------------------------------------------------------
