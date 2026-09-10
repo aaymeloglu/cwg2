@@ -321,6 +321,25 @@ std::optional<BattleScreenInput::RestModalRequest> BattleScreenInput::prepareRes
     return RestModalRequest{model_.state.supplyPool[size_t(unit.side)], ladder};
 }
 
+std::optional<BattleScreenInput::ManualRallyRequest> BattleScreenInput::prepareManualRally() const {
+    if (!model_.selectedUnit) return std::nullopt;
+    const int unitIdx = *model_.selectedUnit;
+    const BattleUnit& unit = model_.state.units[size_t(unitIdx)];
+    if (unit.side != model_.state.currentSide) return std::nullopt;
+    // input_HandleUnitActionClick's own outcomeCode==2 top-level branch --
+    // a non-routed unit's own-panel click is the HTHCF-toggle gesture
+    // (issue #25, not ported), not a refused Rally attempt. No plan, no
+    // gesture at all.
+    if (!isRouted(unit)) return std::nullopt;
+
+    ManualRallyRequest req;
+    req.unitIdx = unitIdx;
+    req.unitName = combatLogUnitLabel(model_, unitIdx);
+    req.plan = planManualRally(model_.state, unitIdx, unitTypes_, weapons_, terrFx_, transFx_, tileInfo_,
+                               model_.set.map);
+    return req;
+}
+
 AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, StackTargetChoice choice) {
     // Stage 9 Task 11: the real Prefs::difficulty + turn-schedule day-phase
     // boost (setPaths/setPrefs's own citation), threaded into resolveAttack's

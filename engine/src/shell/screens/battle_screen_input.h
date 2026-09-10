@@ -239,6 +239,27 @@ public:
     };
     std::optional<RestModalRequest> prepareRestModal() const;
 
+    // Stage 10 Task 12 (orders.md "1a. Manual Rally", battle_hud.h's own
+    // panelClicked citation): the preview half of the unit-panel Rally
+    // click -- PC_UNIT1 -> input_HandleUnitActionClick's own outcomeCode==2
+    // top-level branch. Validates a same-side, ROUTED selection BEFORE
+    // calling into rules at all: a non-routed selection is a DIFFERENT
+    // gesture in the original (the HTHCF toggle, issue #25, not ported), not
+    // a refused Rally -- nullopt here means "no gesture", matching
+    // prepareRestModal's own nullopt shape for "nothing to open". Once
+    // routed, delegates the full precondition+ladder resolution to
+    // rules::planManualRally (NO state mutation -- BattleScreen decides
+    // whether to show a refusal notice or the confirm modal from the
+    // returned plan before anything happens) and stamps the unit's display
+    // name via combat_log.h's combatLogUnitLabel -- the SAME roster-join
+    // accessor logMove/logAttack already use, not a second copy.
+    struct ManualRallyRequest {
+        int unitIdx;
+        std::string unitName;
+        ManualRallyPlan plan;
+    };
+    std::optional<ManualRallyRequest> prepareManualRally() const;
+
     // The message-strip hint for hovering (x,y) on the map, per
     // battlefield.md's verbatim table -- "" for contexts the oracle never
     // captured a string for (e.g. hovering your own single, unstacked unit).

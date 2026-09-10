@@ -116,6 +116,14 @@ void CombatLog::logMove(int turn, int half, int unitIdx, const std::string& unit
               std::to_string(outcomeCodeAfter));
 }
 
+void CombatLog::logRally(int turn, int half, int unitIdx, const std::string& unitLabel, bool succeeded,
+                         int rollsUsed, int cost) {
+    if (!out_.is_open()) return;
+    writeLine("RALLY|" + turnHalfStamp(turn, half) + "|unit=" + std::to_string(unitIdx) + "(" + unitLabel + ")" +
+              "|result=" + (succeeded ? "success" : "fail") + "|rolls=" + std::to_string(rollsUsed) +
+              "|cost=" + std::to_string(cost));
+}
+
 void CombatLog::logTurnTransition(int turn, int half, bool turnAdvanced, const CombatLogSideSummary& side0Summary,
                                   const CombatLogSideSummary& side1Summary) {
     if (!out_.is_open()) return;

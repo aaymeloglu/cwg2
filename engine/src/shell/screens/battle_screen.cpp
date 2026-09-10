@@ -1,6 +1,7 @@
 #include "shell/screens/battle_screen.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <stdexcept>
 
 #include "assets/lbm.h"
@@ -1203,6 +1204,48 @@ void BattleScreen::openStackChoiceModal() {
     stackChoiceModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
 }
 
+void BattleScreen::handleManualRallyClick(AppContext& ctx) {
+    const std::optional<BattleScreenInput::ManualRallyRequest> req = input_.prepareManualRally();
+    if (!req) return;  // no gesture -- not routed / not this side's own selection
+
+    char buf[512];
+    switch (req->plan.refusal) {
+        case ManualRallyRefusal::kNotRouted:
+            return;  // defensive -- prepareManualRally already gates this
+        case ManualRallyRefusal::kNotEnoughMp:
+            // string 199 carries no numbers -- the literal text, verbatim.
+            if (ctx.screens) ctx.screens->showNotice(ctx, kRallyNotEnoughMpText);
+            return;
+        case ManualRallyRefusal::kInsufficientMorale:
+            // format 201's own two %d's: cost, then pool (orders.h's own
+            // citation on the arg order).
+            std::snprintf(buf, sizeof(buf), kRallyInsufficientMoraleFormat, req->plan.cost, req->plan.pool);
+            if (ctx.screens) ctx.screens->showNotice(ctx, buf);
+            return;
+        case ManualRallyRefusal::kNone:
+            break;
+    }
+
+    // Both preconditions cleared -- the real 5-try ladder already ran inside
+    // planManualRally (orders.h's own "attemptRally draws no RNG" citation:
+    // stashing its already-rolled outcome here and applying it on Yes is
+    // exactly equivalent to rolling fresh at that later point). Success
+    // shows format 202 (cost only); failure shows format 204 (unit name,
+    // then cost) -- both titled "Morale Boost Question" (id 387) in the
+    // original, which this port's ConfirmModal has no separate title field
+    // for (every other confirmModal_/stackChoiceModal_ caller in this file
+    // folds its own RE-pinned title the same way: documented here, not
+    // rendered as a second widget element).
+    pendingManualRally_ = *req;
+    if (req->plan.succeeded) {
+        std::snprintf(buf, sizeof(buf), kRallyConfirmSuccessFormat, req->plan.cost);
+    } else {
+        std::snprintf(buf, sizeof(buf), kRallyConfirmFailureFormat, req->unitName.c_str(), req->plan.cost);
+    }
+    rallyModal_ = std::make_unique<ConfirmModal>(buf);
+    rallyModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
+}
+
 void BattleScreen::updateCursor(AppContext& ctx, bool overChrome) const {
     if (!ctx.cursor) return;
     ctx.cursor->setShape(overChrome ? kPlaceholderHandCursorFrame : kPlaceholderSwordCursorFrame);
@@ -1236,6 +1279,11 @@ void BattleScreen::enter(AppContext& ctx) {
     // simply deferred (the bar stays hidden until a font-bearing run anyway).
     menuBar_.setVisible(false);
     confirmModal_.reset();
+    // Stage 10 Task 12: no manual-Rally confirm modal (or its pending
+    // request) survives a fresh enter() -- same "no modal open at battle
+    // start" posture as confirmModal_/resupplyModal_/overlay_ above.
+    rallyModal_.reset();
+    pendingManualRally_.reset();
     showVpLocations_ = true;
     if (ctx.menuFont) menuBar_.layout(*ctx.menuFont);
     for (int cmd : {menu_cmd::kNew, menu_cmd::kExit, menu_cmd::kEndTurn,
@@ -1549,6 +1597,44 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         return;
     }
 
+    // Stage 10 Task 12: the manual-Rally confirm modal (handleManualRallyClick's
+    // own citation) -- same "swallows every event while open" contract. No
+    // on Escape/the left button drops pendingManualRally_ with NO state
+    // change and NO notice (orders.md's own "on modal No, nothing" reading --
+    // the original builds no command at all on a declined confirm). Yes
+    // commits the ALREADY-RESOLVED plan (rules::commitManualRally never
+    // re-rolls) and, on a successful rally, shows the result notice (format
+    // 203, unit name) -- a failed rally shows nothing further (orders.md's
+    // own effects table: 'B' has no result modal, unlike 'Y''s "Out of
+    // Flee").
+    if (rallyModal_) {
+        rallyModal_->handleEvent(ctx, e);
+        if (rallyModal_->dismissed()) {
+            const bool yes = rallyModal_->confirmed();
+            const std::optional<BattleScreenInput::ManualRallyRequest> req = pendingManualRally_;
+            pendingManualRally_.reset();
+            rallyModal_.reset();
+            if (yes && req) {
+                const OrderResult result = commitManualRally(model_.state, req->unitIdx, req->plan, &undo_);
+                if (result.ok) {
+                    hud_.setUndoEnabled(!undo_.empty());  // commitManualRally CLEARS undo_ unconditionally
+                    input_.recomputeMoveRange();          // mp just zeroed
+                    if (combatLog_) {
+                        combatLog_->logRally(model_.state.turn, model_.state.currentSide, req->unitIdx,
+                                             req->unitName, req->plan.succeeded, req->plan.rollsUsed,
+                                             req->plan.cost);
+                    }
+                    if (req->plan.succeeded) {
+                        char buf[512];
+                        std::snprintf(buf, sizeof(buf), kRallySuccessFormat, req->unitName.c_str());
+                        if (ctx.screens) ctx.screens->showNotice(ctx, buf);
+                    }
+                }
+            }
+        }
+        return;
+    }
+
     // Stage 6 Task 14: the menu bar (when visible) sees events before the map.
     // It consumes bar/dropdown clicks and, while a dropdown is open, a
     // click-away that closes it; a wired item's command comes back via
@@ -1748,6 +1834,23 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             input_.issueFormationToggle();
             return;
         }
+        // Stage 10 Task 12: PC_UNIT1 -> input_HandleUnitActionClick (00417d20)
+        // -- a click on the CURRENTLY ACTING side's own unit panel
+        // (battle_hud.h's own panelClicked/panelRect citations: panel 0 is
+        // the LEFT/Confederate panel, panel 1 the RIGHT/Union one, each
+        // independently tracking that SIDE's own last selection -- not
+        // mirrored by turn the way the button strip is). The acting side's
+        // own selected unit (input_.prepareManualRally's own same-side gate)
+        // is always the one shown in ITS OWN panel, so gating on
+        // panelClicked(currentSide) here is what "the unit's own portrait/
+        // status box" (orders.md's own framing) means in hotseat play --
+        // clicking the OTHER side's (read-only) panel is not this gesture.
+        // Order-issuing (mutates moralePool/mp/outcomeCode on Yes), so
+        // gated on !aiTurn like every mutating button above.
+        if (!aiTurn && !e.rightButton && hud_.panelClicked(e, model_.state.currentSide)) {
+            handleManualRallyClick(ctx);
+            return;
+        }
         // Stage 6 Task 13: the Command Tent button opens the tent overlay.
         // Read-only (casualty/objectives reports) -- stays live during an AI
         // half; opening it also sets overlay_, which independently pauses
@@ -1861,13 +1964,14 @@ void BattleScreen::update(AppContext& ctx, double dtSeconds) {
     // driving it themselves (see aiControlsCurrentSide()'s own citation on
     // the sibling fix) -- exactly the reported "I'm still controlling the
     // union". The other gates (overlay_/resupplyModal_/confirmModal_/
-    // stackChoiceModal_) stay absolute: tick() has no logic to wait on any of
-    // those, so a human opening one of them still genuinely pauses the AI,
-    // same as before. stackChoiceModal_ (Wave 5 Task M) never opens for an
-    // AI-controlled side to begin with (resolveOrDeferStackChoice's own
-    // citation), but listed here anyway for the same "swallows every event"
-    // contract every other modal in this list gets.
-    if (overlay_ || resupplyModal_ || confirmModal_ || stackChoiceModal_ || !camera_) return;
+    // stackChoiceModal_/rallyModal_) stay absolute: tick() has no logic to
+    // wait on any of those, so a human opening one of them still genuinely
+    // pauses the AI, same as before. stackChoiceModal_ (Wave 5 Task M) and
+    // rallyModal_ (Stage 10 Task 12) never open for an AI-controlled side to
+    // begin with (resolveOrDeferStackChoice's/handleManualRallyClick's own
+    // !aiTurn gate), but listed here anyway for the same "swallows every
+    // event" contract every other modal in this list gets.
+    if (overlay_ || resupplyModal_ || confirmModal_ || stackChoiceModal_ || rallyModal_ || !camera_) return;
     if (turnModal_ && !aiControlsCurrentSide()) return;
 
     // Stage 6 Task 8: the move-order camera animation, while one is in

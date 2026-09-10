@@ -117,6 +117,17 @@ public:
     // on currentSide, only on each unit's own `side` field.
     void logTurnTransition(int turn, int half, bool turnAdvanced, const CombatLogSideSummary& side0Summary,
                            const CombatLogSideSummary& side1Summary);
+    // One RALLY line for a COMMITTED manual Rally (Stage 10 Task 12,
+    // rules/orders.h's commitManualRally -- both 'Y' and 'B' outcomes log,
+    // matching logMove's own "only executed orders reach here" posture: a
+    // REFUSED plan never reaches BattleScreen's commit call at all, so
+    // there's nothing to log for it). `rollsUsed`/`cost` are
+    // ManualRallyPlan's own fields (payload[1]/the shared strength*rollsUsed/
+    // 10 formula, orders.h's own citation) -- the SAME numbers the confirm
+    // modal and the success notice already showed the player, not
+    // separately recomputed here.
+    void logRally(int turn, int half, int unitIdx, const std::string& unitLabel, bool succeeded, int rollsUsed,
+                 int cost);
 
 private:
     void writeLine(const std::string& line);

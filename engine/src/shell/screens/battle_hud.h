@@ -221,21 +221,31 @@ public:
 
     // --- Bottom-bar geometry, CODE-EXACT (see battle_hud.cpp) ---
     static Rect bottomBarRect();
-    // 0 = left/Confederate, 1 = right/Union. NOT wired to a MouseDown
-    // handler anywhere in this port (Stage 7 Task 6's own STOP-and-report
-    // item): the original's SOUNDFX.TXT Action 4 (Charge) is played by
+    // 0 = left/Confederate, 1 = right/Union. Stage 7 Task 6 left this UNWIRED
+    // (see panelClicked below for the click handler that now fills that gap):
+    // the original's SOUNDFX.TXT Action 4 (Charge) is played by
     // input_HandleUnitActionClick (00417d20), called from PC_UNIT1's own
     // unit-info-panel window (ui_Unit1WndProc 00478500, ui.md's window-class
     // table) -- av.md's caller census names it a "unit-box click ack" with
     // no legality gate and no state change of its own, i.e. a UI click
     // gesture on the SAME persistent panel this rect renders, not an order.
-    // This port draws the panel (drawUnitPanel below) but never gave it a
-    // click handler; adding ONE now, solely to hang a sound off it, would be
-    // inventing a gesture rather than wiring a voice onto behavior that
-    // already exists (the pattern every other SOUNDFX action this task
-    // wires follows). Left unwired and flagged for whoever eventually adds
-    // real unit-panel interactivity.
+    // Adding a handler SOLELY to hang the Charge sound off it would have been
+    // inventing a gesture -- but Stage 10 Task 12 (orders.md "1a. Manual
+    // Rally") gives this exact same click gesture a REAL destination
+    // (input_HandleUnitActionClick's own outcomeCode==2 top-level branch),
+    // resolving the deferral this comment used to flag.
     static Rect panelRect(int side);
+    // True iff this MouseDown lands inside panelRect(side) -- same
+    // buttonClicked()-shaped hit test (left button only), for BattleScreen's
+    // own Stage 10 Task 12 manual-Rally click dispatch (PC_UNIT1 ->
+    // input_HandleUnitActionClick, panelRect's own citation above). Pure
+    // geometry, like buttonClicked: it does not consume the event or read/
+    // write any BattleHud state (the stat-sub-rect toggle inside
+    // handleEvent() above is a SEPARATE, narrower hit test on the same
+    // panel and already handles its own click independently of this one).
+    bool panelClicked(const UiEvent& e, int side) const {
+        return e.type == UiEvent::MouseDown && !e.rightButton && panelRect(side).contains(e.x, e.y);
+    }
     static Rect messageRect();
     // Left-to-right on screen: 0-2 = ButtonBar1 (dig-in/rest/formations),
     // 3-4 = ButtonBar2 (command tent/menu), 5 = the flag plate (no hint,
