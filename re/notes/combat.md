@@ -4613,8 +4613,10 @@ during that one attack's resolution — given the near-universal
 `param_1==0`/unconditional-write finding above, this collapses to "one net
 value per side per resolved attack" for the port's purposes.
 
-**VP double-count DIVERGENCE CHECK — verdict: NOT a double-count, can be
-left for a follow-up.** The port's existing VP accounting
+**VP double-count DIVERGENCE CHECK — verdict: NOT a double-count. PORTED
+(Stage 10 Task 8, closes GH #21, 2026-09-10) — see this file's own
+"`comboMoraleAndVp` VP/pool accrual ported" section below the Task 7 pin
+for the full port shape.** The port's existing VP accounting
 (`rules/movement.cpp`'s Stage 6 Task 12 hex-capture award, `battle_state.h`'s
 `vpAccrued`/`vpOwner`) already mirrors the ORIGINAL's `input_
 ApplyOrgCaptureCommand` (`0044cfa0`) writer — a hex/org-CAPTURE-triggered
@@ -4628,8 +4630,10 @@ adding a currently-missing, real revenue source to the port's existing
 `vpAccrued`, not duplicating the hex-capture one — but it is OUT OF SCOPE
 for W1-B, because the modal row itself never reads the VP globals at all
 (`FUN_00429a10` only reads the two `GlobalMoraleChange` scalars, confirmed
-above). Left as an explicit follow-up backlog item (combat-severity VP
-accrual, not yet ported) rather than bundled into this task.
+above) — left as an explicit follow-up backlog item at the time (combat-
+severity VP accrual), since ported by Task 8 (this file's own section
+below the Task 7 pin has the full port shape and the resolved `param_1`
+finding).
 
 ### Per-side morale pool `g_SideMoralePool` (`004ec19c`/`004ec1a0`) — Stage 10 Task 7 pin (2026-09-09)
 
@@ -4861,6 +4865,48 @@ call site — neither affects this pin's own conclusions (both are already
 excluded/included correctly above on independent evidence), but a future
 pass characterizing either function should re-confirm this section's
 "does/doesn't touch `g_CurrentSaveStem`" verdicts against a fresh read.
+
+### `comboMoraleAndVp` VP/pool accrual ported (Stage 10 Task 8, closes GH #21, 2026-09-10)
+
+The VP half of `00462190` (this file's own "VP double-count DIVERGENCE
+CHECK" above, previously left as an explicit follow-up backlog item since
+it was confirmed NOT a double-count against the port's existing hex-capture
+VP source, `rules/movement.cpp`) is now ported, alongside the per-side
+morale pool this file's own Task 7 pin (immediately above) documents.
+`engine/src/rules/combat.h`'s own `comboMoraleAndVp` citation carries the
+full formula pin; summarized here for this section's own record.
+
+**`param_1`'s meaning, resolved.** The Task 7 pin above left `param_1` at
+the `FUN_00462190` call site inside `0048e740` (the kRangedMutual/
+artillery-duel wrapper) as "a global, `DAT_004f9ef8`, not traced this
+pass." It didn't need a fresh trace — that shard already shows it:
+`0048e740_FUN_0048e740.c:40` initializes `DAT_004f9ef8 = 0` at function
+entry, and `:51` sets it to `1` only when `g_ComboDefenderUnits[0].side ==
+g_ComboAttackerUnit[0].side` — a same-side ("friendly-fire"/mutual
+artillery duel) combo flag, not an opaque unknown. The other 5 of 6 real
+call sites push a literal `0` (`0048aba0`/`0048c510`, both dispatches,
+`0048dee0`'s sole call). Since this port's `resolveAttack` only ever
+targets an enemy-occupied hex (attacker.side != defender.side is an
+invariant of every attack the port models, on every dispatch), `param_1`
+is 0 at every call this port makes on every real path — so the attacker
+gate (`delta<0 || param_1==0`) collapses to unconditionally TRUE for every
+attack the port resolves. The port still implements the general formula
+faithfully (`comboMoraleAndVp`'s own `attackerDefenderSameSide` parameter)
+rather than hardcoding "always open" — the real call site
+(`combat.cpp`'s apply site) passes the literal same-side comparison
+(`attacker.side == primaryDefender.side`), which is always false in
+practice, matching this finding exactly rather than assuming it.
+
+**Port shape.** `MoraleDelta` gained `attackerPoolDelta`/`defenderPoolDelta`
+(raw, unscaled -- `BattleState::moralePool[side] +=`) and `attackerVp`/
+`defenderVp` (`roundHalfAway(delta * 10.0 * 0.01)` -- `vpHexValue[side]`/
+`vpAccrued[side] +=`), computed and zeroed-when-gated INSIDE
+`comboMoraleAndVp` itself so the apply site (`combat.cpp`, where
+`comboMoraleAndVp` is called) is a plain "add these to state" with no
+re-derivation of the gate. `attackerDelta`/`defenderDelta` themselves stay
+completely unchanged (a regression guard, not a new claim) -- gating them
+too would be behaviorally inert given the always-open finding above, so
+the port doesn't re-derive an always-true gate a second time.
 
 ## Wave 5 Task M (2026-07-23) — the combat-choice modal: "fish in a barrel"
 ## (Arm A) / Specialist target picker (Arm B), and a corrected effect table

@@ -1094,9 +1094,20 @@ int moraleRatioSum(const std::vector<CasualtyRatioInput>& units) {
 constexpr double kMoraleRatioDampenFactor = 0.75;
 }  // namespace
 
+namespace {
+// combat_DrlAccumulateComboMoraleAndVp's own VP scale (Stage 10 Task 8,
+// combat.h's own comboMoraleAndVp citation): `delta * 10.0 * 0.01`, both
+// raw-PE-verified (`_DAT_004ea1f8`=10.0 @ `004ea1f8`,
+// `_g_FormulaSeverityCoverScale`=0.01 @ `004ea200`). Folded to one constant
+// here since the two factors are always multiplied together immediately
+// (`00462190.c:167-168`/`:268-269`), never used independently.
+constexpr double kMoraleVpScale = 10.0 * 0.01;
+}  // namespace
+
 MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome, int defenderMen,
                             CombatOutcomeKind defenderOutcome, const CasualtyRatioInput& attackerCasualtyRatio,
-                            const std::vector<CasualtyRatioInput>& defenderCasualtyRatios) {
+                            const std::vector<CasualtyRatioInput>& defenderCasualtyRatios,
+                            bool attackerDefenderSameSide) {
     // Casualty-ratio half (W2-A): each side's OWN ratioSum dampened by 0.75,
     // the OPPONENT's ratioSum added undampened -- `00462190.c:164-165`
     // (attacker write) / `:263-264` (defender write).
@@ -1117,6 +1128,18 @@ MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
     MoraleDelta out;
     out.attackerDelta = defRatioSum - roundHalfAway(atkRatioSum * kMoraleRatioDampenFactor) + attackerClassAdj;
     out.defenderDelta = atkRatioSum - roundHalfAway(defRatioSum * kMoraleRatioDampenFactor) + defenderClassAdj;
+
+    // Pool/VP outputs (Task 8, combat.h's own citation has the full pin):
+    // the defender pair is unconditional; the attacker pair is gated
+    // `attackerDelta<0 || param_1==0` -- `param_1==0` iff the two sides
+    // differ (combat.h's own `DAT_004f9ef8` pin), so the gate reduces to
+    // `attackerDelta<0 || !attackerDefenderSameSide`.
+    out.defenderPoolDelta = out.defenderDelta;
+    out.defenderVp = roundHalfAway(out.defenderDelta * kMoraleVpScale);
+    if (out.attackerDelta < 0 || !attackerDefenderSameSide) {
+        out.attackerPoolDelta = out.attackerDelta;
+        out.attackerVp = roundHalfAway(out.attackerDelta * kMoraleVpScale);
+    }
     return out;
 }
 
@@ -2680,12 +2703,31 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             const BattleUnit& d = state.units[size_t(defIdx)];
             defenderCasualtyRatios.push_back({d.origMen, d.men, defCas});
         }
-        const MoraleDelta morale = comboMoraleAndVp(attacker.men, aggregateAttackerOutcome,
-                                                    state.units[size_t(primaryDefenderIdx)].men,
+        const BattleUnit& primaryDefender = state.units[size_t(primaryDefenderIdx)];
+        // Side index for the pool/VP writes below (Task 7's own raw-disasm
+        // pin, combat.h's own moralePool citation): the attacker's own side
+        // and the FIRST stacked defender's own side (`g_ComboAttackerUnit[0]
+        // .side` / `g_ComboDefenderUnits[0].side`) -- never `state.
+        // currentSide` or any other candidate index. `attackerDefenderSameSide`
+        // feeds `comboMoraleAndVp`'s own attacker gate (its citation has the
+        // `DAT_004f9ef8` pin) -- always false here since an attack only ever
+        // targets an enemy-occupied hex.
+        const MoraleDelta morale = comboMoraleAndVp(attacker.men, aggregateAttackerOutcome, primaryDefender.men,
                                                     result.defenderOutcomeKind, attackerCasualtyRatio,
-                                                    defenderCasualtyRatios);
+                                                    defenderCasualtyRatios,
+                                                    /*attackerDefenderSameSide=*/attacker.side == primaryDefender.side);
         result.attackerMoraleChange = morale.attackerDelta;
         result.defenderMoraleChange = morale.defenderDelta;
+
+        // Pool/VP writes (Task 8, combat.h's own citation): a plain "add
+        // these to state" -- the gate is already resolved inside
+        // comboMoraleAndVp, so no re-derivation here.
+        state.moralePool[size_t(attacker.side)] += morale.attackerPoolDelta;
+        state.vpHexValue[size_t(attacker.side)] += morale.attackerVp;
+        state.vpAccrued[size_t(attacker.side)] += morale.attackerVp;
+        state.moralePool[size_t(primaryDefender.side)] += morale.defenderPoolDelta;
+        state.vpHexValue[size_t(primaryDefender.side)] += morale.defenderVp;
+        state.vpAccrued[size_t(primaryDefender.side)] += morale.defenderVp;
     }
 
     result.ok = true;

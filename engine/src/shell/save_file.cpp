@@ -339,7 +339,14 @@ std::string writeSaveText(const SaveGame& save) {
             << "vpowner=" << vpOwnerCsv << "\n"
             << "victory_pts=" << save.state.vpAccrued[0] << "," << save.state.vpAccrued[1] << "\n"  // [format doc sav.md:23]
             << "vphexvalue=" << save.state.vpHexValue[0] << "," << save.state.vpHexValue[1] << "\n"
-            << "supplypool=" << save.state.supplyPool[0] << "," << save.state.supplyPool[1] << "\n";
+            << "supplypool=" << save.state.supplyPool[0] << "," << save.state.supplyPool[1] << "\n"
+            // Per-side morale pool (battle_state.h's own moralePool citation,
+            // Stage 10 Task 7/8): the SAME `.SAF` `morale=` key the original
+            // round-trips (save_WriteSafState/save_ReadSafState, Task 7's own
+            // pin) -- given its own key name here to avoid colliding with
+            // Scenario::morale's own on-disk key, which this struct doesn't
+            // otherwise touch.
+            << "moralepool=" << save.state.moralePool[0] << "," << save.state.moralePool[1] << "\n";
     }
 
     out << "\n[rng]\n"
@@ -451,6 +458,7 @@ std::optional<SaveGame> parseSaveText(const std::string& text, std::string* err)
             readPairInto(vpSec, "victory_pts", save.state.vpAccrued);
             readPairInto(vpSec, "vphexvalue", save.state.vpHexValue);
             readPairInto(vpSec, "supplypool", save.state.supplyPool);
+            readPairInto(vpSec, "moralepool", save.state.moralePool);
         }
 
         if (hasSection(root, "rng")) {

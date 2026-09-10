@@ -158,6 +158,16 @@ BattleState buildBattleState(const ScenarioSet& set) {
         st.supplyPool[0] = set.info.supply[0];
         st.supplyPool[1] = set.info.supply[1];
     }
+    // Per-side morale pool seed (battle_state.h's own moralePool citation,
+    // Stage 10 Task 7/8 pin): mirrors .SCF/.SAF `morale=[int,int]` in the
+    // same [Confederate, Union] order as supply above. Missing/short values
+    // leave 0/0 -- disclosed, though Task 7's own corpus check found all 213
+    // shipped .SCF files carry `morale=` with exactly 2 fields, so this never
+    // fires on real content.
+    if (set.info.morale.size() >= 2) {
+        st.moralePool[0] = set.info.morale[0];
+        st.moralePool[1] = set.info.morale[1];
+    }
     // Leader state shares the .LDR row index space.
     st.leaders.assign(set.roster.leaders.size(), LeaderState{});
     // Copy the static .LDR influence cluster once for the combat rules.

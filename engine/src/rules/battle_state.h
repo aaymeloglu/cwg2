@@ -107,6 +107,14 @@ struct BattleState {
     std::unordered_map<int, int> vpOwner;
     std::array<int, 2> vpAccrued{}, vpHexValue{};
     std::array<int, 2> supplyPool{}; // .SCF supply; oracle BULL1 10000/40000
+    // Per-side morale pool (g_SideMoralePool, `004ec19c`/`004ec1a0` -- Stage 10
+    // Task 7 pin, re/notes/combat.md): seeded from the .SCF/.SAF `morale=`
+    // key (buildBattleState, below) at scenario load, NEVER reset at any
+    // turn/half boundary (accumulates for the whole battle session), and
+    // written every attack by `comboMoraleAndVp`'s own pool outputs (Stage 10
+    // Task 8, combat.h's own citation). Round-trips through mid-battle
+    // save/load via the SAME `morale=` key (save_file.cpp's `moralepool=`).
+    std::array<int, 2> moralePool{};
     LossTotals losses;
     std::vector<LeaderState> leaders;
 

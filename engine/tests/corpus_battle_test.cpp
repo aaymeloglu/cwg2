@@ -295,6 +295,19 @@ TEST_CASE("corpus: BULL1's supplyPool matches its own .SCF supply key exactly (1
     CHECK(st.supplyPool == std::array<int, 2>{10000, 40000});
 }
 
+TEST_CASE("corpus: BULL1's moralePool matches its own .SCF morale key exactly (14000/4000) -- "
+         "Stage 10 Task 7/8 seed pin (battle_state.h's own moralePool citation)", "[corpus]") {
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    const BattleState st = buildBattleState(set);
+    // BULL1.SCF's own `morale=14000,4000` key, read directly -- the SAME
+    // [Confederate, Union] order the supplyPool sibling test above pins for
+    // `supply=`.
+    CHECK(st.moralePool == std::array<int, 2>{14000, 4000});
+}
+
 // ---------------------------------------------------------------------------
 // Tier 2 of the grounded combat harness (the owner's #340 reshape): a real-
 // BULL1, seeded, multi-order, multi-turn script asserted ONLY against LOGICAL

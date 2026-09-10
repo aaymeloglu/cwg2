@@ -2170,6 +2170,88 @@ TEST_CASE("comboMoraleAndVp: casualty-ratio half (W2-A corrected pin) -- ratioTe
     CHECK(d.defenderDelta == -12);
 }
 
+// ---------------------------------------------------------------------------
+// Stage 10 Task 8 (closes GH #21): the VP/pool outputs of `00462190` --
+// `pool[side] += delta` (raw, unscaled) and `vp[side] += roundHalfAway(delta
+// * 10.0 * 0.01)`, defender unconditional, attacker gated `delta<0 ||
+// param_1==0` (combat.h's own comboMoraleAndVp citation has the full pin,
+// including the `attackerDefenderSameSide` parameter's own `DAT_004f9ef8`
+// derivation). `attackerDelta`/`defenderDelta` themselves are UNCHANGED --
+// every assertion on them here is a regression guard against the existing
+// W1-B/W2-A math, not a new claim.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("comboMoraleAndVp: VP/pool outputs on the cross-term fixture -- pool[side] += the raw, "
+          "unscaled delta; vp[side] += roundHalfAway(delta*10.0*0.01); attacker gate defaults OPEN "
+          "(different sides); a half-away rounding case (6.5->7) pinned on the attacker side "
+          "[RE 00462190.c:167-172 (attacker) / :268-270 (defender); 10.0 @ 004ea1f8, "
+          "g_FormulaSeverityCoverScale=0.01 @ 004ea200]") {
+    // Same fixture as the cross-term math test above: attackerDelta=65,
+    // defenderDelta=-10 (unchanged -- reasserted here as a regression guard).
+    // 65*0.1=6.5 exactly -- roundHalfAway must round AWAY from zero (7, not
+    // the banker's-rounding 6 a round-half-to-even implementation would give).
+    // -10*0.1=-1.0 is exact, no rounding ambiguity on the defender side here.
+    const MoraleDelta d = comboMoraleAndVp(/*attackerMen=*/100, CombatOutcomeKind::kRout,
+                                          /*defenderMen=*/200, CombatOutcomeKind::kSurrenderDestroy,
+                                          CasualtyRatioInput{}, {});
+    CHECK(d.attackerDelta == 65);
+    CHECK(d.defenderDelta == -10);
+    CHECK(d.attackerPoolDelta == 65);
+    CHECK(d.attackerVp == 7);
+    CHECK(d.defenderPoolDelta == -10);
+    CHECK(d.defenderVp == -1);
+    // Mutation guards: dropping the *10.0 scale would leave attackerVp at
+    // roundHalfAway(65*0.01)=1 instead of 7; dropping the *0.01 scale would
+    // leave it at roundHalfAway(650)=650 instead of 7.
+    CHECK(d.attackerVp != 1);
+    CHECK(d.attackerVp != 650);
+}
+
+TEST_CASE("comboMoraleAndVp: attacker gate -- CLOSED (no pool/VP write) when attackerDelta>=0 AND "
+          "the two sides are the SAME (param_1!=0); OPEN when attackerDelta<0 regardless of side "
+          "match; the defender pair is ALWAYS unconditional and pins a defender-side half-away "
+          "rounding case (2.5->3) [RE 00462190.c:165 gate `delta<0 || param_1==0`; combat.h's own "
+          "`DAT_004f9ef8` pin -- param_1!=0 iff the two combo sides match]") {
+    // Reuses the cross-term fixture's own positive attackerDelta=65 --
+    // sameSide=true closes the gate (65>=0 and the OR's other operand is
+    // false), zeroing BOTH attacker pool/VP fields; the defender pair is
+    // untouched by the attacker's own gate.
+    const MoraleDelta closed = comboMoraleAndVp(/*attackerMen=*/100, CombatOutcomeKind::kRout,
+                                               /*defenderMen=*/200, CombatOutcomeKind::kSurrenderDestroy,
+                                               CasualtyRatioInput{}, {}, /*attackerDefenderSameSide=*/true);
+    CHECK(closed.attackerDelta == 65);       // unchanged -- the gate never touches this field
+    CHECK(closed.attackerPoolDelta == 0);
+    CHECK(closed.attackerVp == 0);
+    CHECK(closed.defenderPoolDelta == -10);  // unconditional regardless of the attacker's own gate
+    CHECK(closed.defenderVp == -1);
+
+    // A NEGATIVE attackerDelta reopens the gate even with sameSide=true (the
+    // `delta<0` half of the OR). Casualty-ratio-only fixture (both outcomes
+    // kNone, so the class half contributes 0): attacker ratio
+    // {origMen=100,men=100,thisAttackCas=25} -> lifetimeRatio=0 ->
+    // atkRatioSum=round(0*25)+25=25; empty defender ratios -> defRatioSum=0.
+    // attackerDelta = defRatioSum(0) - round(atkRatioSum*0.75=18.75->19) = -19.
+    // defenderDelta = atkRatioSum(25) - round(defRatioSum*0.75=0) = 25.
+    // 25*0.1=2.5 exactly -- the defender-side half-away case this task's own
+    // spec calls for, pinned unconditionally (no gate on the defender at all).
+    const CasualtyRatioInput attackerRatio{/*origMen=*/100, /*men=*/100, /*thisAttackCasualties=*/25};
+    const MoraleDelta open = comboMoraleAndVp(/*attackerMen=*/0, CombatOutcomeKind::kNone,
+                                             /*defenderMen=*/0, CombatOutcomeKind::kNone, attackerRatio, {},
+                                             /*attackerDefenderSameSide=*/true);
+    CHECK(open.attackerDelta == -19);
+    CHECK(open.defenderDelta == 25);
+    CHECK(open.attackerPoolDelta == -19);  // delta<0 -> written despite sameSide=true
+    CHECK(open.attackerVp == -2);          // roundHalfAway(-19*0.1=-1.9) = -2, away from zero
+    CHECK(open.defenderPoolDelta == 25);
+    CHECK(open.defenderVp == 3);           // roundHalfAway(2.5) = 3, away from zero (not the "6" a
+                                            // round-half-to-even reading of 2.5 would give either)
+
+    // Mutation guard: a gate that only checked `attackerDefenderSameSide`
+    // (dropping the `delta<0` clause) would leave `open.attackerPoolDelta`
+    // at 0 instead of -19.
+    CHECK(open.attackerPoolDelta != 0);
+}
+
 TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are wired from the SAME "
           "resolved outcome kind and post-attack men resolveAttack already tracks -- Stage 8 W1-B, "
           "reusing the F2/hex-parity forced-retreat fixture above (deterministic hex, "
@@ -2248,6 +2330,83 @@ TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are wired fr
     CHECK(expectedAttackerDelta != 0);
     CHECK(expectedAttackerDelta != -expectedDefenderDelta);
     CHECK(defenderCasualties != 0);
+}
+
+TEST_CASE("resolveAttack: comboMoraleAndVp's pool/VP outputs land in state.moralePool/vpAccrued/"
+          "vpHexValue at attacker.side/defender.side respectively -- different sides get DIFFERENT "
+          "slots, the untouched side's slots stay exactly 0 -- Stage 10 Task 8 (closes GH #21), "
+          "reusing the F2/hex-parity forced-retreat fixture above [RE combat.cpp's own apply-site "
+          "citation on comboMoraleAndVp]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(4, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/200, /*origMen=*/200),
+         makeUnit(2000, 1, /*hex*/102, 0, 9002, 5, /*men=*/200, /*origMen=*/200),
+         makeUnit(2001, 1, /*hex*/103, 0, 9002, 5, 200, 200),
+         makeUnit(2002, 1, /*hex*/202, 0, 9002, 5, 200, 200),
+         makeUnit(2003, 1, /*hex*/2, 0, 9002, 5, 200, 200)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 502;  // kShortNoReturn -- same F2 fixture
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[1].supply = 8;
+    // Attacker is side 0, defender side 1 -- both pools/VP totals start at
+    // the buildBattleState default (0/0, no .SCF morale= in this synthetic
+    // fixture) so any nonzero landing anywhere is attributable to this one
+    // attack, not a pre-existing seed.
+    REQUIRE(st.moralePool == std::array<int, 2>{0, 0});
+    REQUIRE(st.vpAccrued == std::array<int, 2>{0, 0});
+    REQUIRE(st.vpHexValue == std::array<int, 2>{0, 0});
+
+    FixedRng rng(32767);
+    const AttackResult r = resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo,
+                                         map, rng, nullptr);
+    REQUIRE(r.ok);
+    REQUIRE(r.defenderRetreated);
+    REQUIRE(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
+
+    // Independently re-derive the SAME expected deltas the sibling wiring
+    // test above derives (identical fixture/RNG -- not calling
+    // comboMoraleAndVp back), then apply the SAME roundHalfAway(delta*0.1)
+    // scale this task's own comboMoraleAndVp citation pins for the VP half.
+    // attacker.side(0) != defender.side(1) here (an attack never targets a
+    // friendly hex), so the attacker gate is open (comboMoraleAndVp's own
+    // `DAT_004f9ef8` pin) and BOTH sides' pool/VP fields are populated.
+    const double defenderHigh = r.defenderOutcomeKind == CombatOutcomeKind::kRout ? 0.3 : 0.2;
+    const double defenderLow = r.defenderOutcomeKind == CombatOutcomeKind::kRout ? 0.15 : 0.1;
+    const int defenderOrigMen = 200;
+    const int defenderCasualties = defenderOrigMen - st.units[1].men;
+    const double defenderLifetimeRatio = double(defenderCasualties) / double(defenderOrigMen);
+    const int defRatioSum = int(std::lround(defenderLifetimeRatio * double(defenderCasualties))) + defenderCasualties;
+    const int expectedAttackerDelta = int(std::lround(double(st.units[1].men) * defenderHigh)) + defRatioSum;
+    const int expectedDefenderDelta =
+        -int(std::lround(double(st.units[1].men) * defenderLow)) - int(std::lround(defRatioSum * 0.75));
+    REQUIRE(r.attackerMoraleChange == expectedAttackerDelta);  // regression guard, matches the sibling test
+    REQUIRE(r.defenderMoraleChange == expectedDefenderDelta);
+    const int expectedAttackerVp = int(std::lround(double(expectedAttackerDelta) * 0.1));
+    const int expectedDefenderVp = int(std::lround(double(expectedDefenderDelta) * 0.1));
+
+    // Attacker (side 0): pool/VP move by the raw delta / its rounded VP.
+    CHECK(st.moralePool[0] == expectedAttackerDelta);
+    CHECK(st.vpAccrued[0] == expectedAttackerVp);
+    CHECK(st.vpHexValue[0] == expectedAttackerVp);
+    // Defender (side 1): a DIFFERENT slot, its own delta/VP -- proves the
+    // side-indexed write isn't collapsing both sides onto one slot.
+    CHECK(st.moralePool[1] == expectedDefenderDelta);
+    CHECK(st.vpAccrued[1] == expectedDefenderVp);
+    CHECK(st.vpHexValue[1] == expectedDefenderVp);
+    // Mutation guard: a side-index swap (writing attacker's delta into slot
+    // 1 or vice versa) would fail the two checks above; this fixture's own
+    // attacker/defender deltas are provably different values (already
+    // asserted `!= -expectedDefenderDelta` and `!= 0` in the sibling test
+    // above), so a swap is not silently invisible here either.
+    CHECK(st.moralePool[0] != st.moralePool[1]);
 }
 
 TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are NONZERO (W2-A) even though "

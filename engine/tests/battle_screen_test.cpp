@@ -4286,6 +4286,20 @@ void clickFileMenuEntry(BattleScreen& s, AppContext& ctx, int cmd, bool showBar 
 }
 }  // namespace
 
+TEST_CASE("buildSaveGame() populates moralePool from the screen's own live state via its whole-copy "
+          "`save.state = model_.state` (Stage 10 Task 8, battle_state.h's own moralePool citation) "
+          "-- no separate field-by-field wiring needed, but a regression that DID special-case the "
+          "copy would break this") {
+    BattleScreen s(makeTestModel());
+    s.modelForTest().state.moralePool = {11, -22};
+    const SaveGame sg = s.buildSaveGame();
+    CHECK(sg.state.moralePool == std::array<int, 2>{11, -22});
+    // Mutation guard: buildSaveGame() building `save.state` field-by-field
+    // instead of whole-copying `model_.state` (battle_screen.cpp's own
+    // buildSaveGame citation) would silently leave this at the default 0/0.
+    CHECK(sg.state.moralePool != std::array<int, 2>{0, 0});
+}
+
 TEST_CASE("Task 4: Save Game with no scenario identity refuses with a notice, never writes") {
     Harness h;
     installMenuFont(h.ctx);

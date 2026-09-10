@@ -611,13 +611,67 @@ struct CasualtyRatioInput {
     int men = 0;                   // roster +0xbc, POST this attack's own casualties
     int thisAttackCasualties = 0;  // applyCasualtySeverity's own roleCasualties accumulation, this unit only
 };
+// combat-severity VP accrual + per-side morale pool (Stage 10 Task 8, closes
+// GH #21) -- the VP half of `00462190` (previously left as an explicit,
+// disclosed follow-up backlog item, re/notes/combat.md's own "VP double-
+// count DIVERGENCE CHECK" -- confirmed NOT a double-count against the
+// port's existing hex-capture VP source, `rules/movement.cpp`, which stays
+// untouched) is now ported alongside the per-side morale pool
+// (`BattleState::moralePool`, the Task 7 pin's own `g_SideMoralePool`).
+//
+// Both halves reuse the SAME per-side `delta` this function already
+// computes (`attackerDelta`/`defenderDelta` above) -- `00462190.c:165-172`
+// (attacker) / `:267-270` (defender): `pool[side] += delta` (raw, unscaled)
+// and `vp[side] += roundHalfAway(delta * 10.0 * 0.01)` (`_DAT_004ea1f8`=10.0
+// @ `004ea1f8`, `_g_FormulaSeverityCoverScale`=0.01 @ `004ea200`, both raw-
+// PE-verified). The DEFENDER write is unconditional; the ATTACKER write is
+// gated `delta<0 || param_1==0` (`:165`, raw bytes `0x46242e`-`0x462432`
+// cross-checked: `add esi,edi` / `js` straight to the write, fall-through
+// `cmp param_1,0 / jne <skip>` -- confirmed correct polarity, no bug).
+//
+// `param_1`'s meaning, resolved (Task 8's own contribution -- the prior
+// pass's "not traced this pass" note undersold what the decompile already
+// shows): 5 of the 6 real call sites push a literal `0`
+// (`0048aba0`/`0048c510`, both dispatches, plus `0048dee0`'s sole call).
+// The 6th, `0048e740` (the kRangedMutual/artillery-duel wrapper), pushes
+// `DAT_004f9ef8` -- NOT an opaque untraced global: that same shard
+// (`0048e740_FUN_0048e740.c:40,51`) shows it initialized to `0` at function
+// entry and set to `1` ONLY when `g_ComboDefenderUnits[0].side ==
+// g_ComboAttackerUnit[0].side` -- i.e. a same-side ("friendly-fire"/mutual
+// artillery duel) combo flag. Since this port's `resolveAttack` only ever
+// targets an enemy-occupied hex (attacker.side != defender.side is an
+// invariant of every attack the port models, on every dispatch), `param_1`
+// is 0 at EVERY call this port makes -- so `delta<0 || param_1==0` collapses
+// to unconditionally TRUE for every real attack. The port models the
+// general formula faithfully (the `attackerDefenderSameSide` parameter
+// below) rather than hardcoding "always open", but the real call site
+// (`resolveAttack`) passes the same-side comparison explicitly, which is
+// always false in practice -- matching the finding above exactly, not a
+// guess.
+//
+// `attackerDelta`/`defenderDelta` themselves stay UNGATED (unchanged --
+// `g_AttackerGlobalMoraleChange += iVar4` is technically also inside the
+// gated block in the original, but since the gate is provably always open
+// for every attack this port resolves, gating it here would be behaviorally
+// inert; leaving it as-is avoids re-deriving the always-true gate a second
+// time for no observable difference -- a regression guard, not a
+// simplification of the original's own shape).
 struct MoraleDelta {
     int attackerDelta = 0;
     int defenderDelta = 0;
+    // Pool/VP outputs (Task 8): zeroed by this function itself when the
+    // attacker gate is closed, so the apply site is a plain "add these to
+    // state" with no re-derivation of the gate (combat.cpp's own apply-site
+    // citation). The defender pair is never gated.
+    int attackerPoolDelta = 0;  // raw, unscaled -- BattleState::moralePool[attacker.side] +=
+    int defenderPoolDelta = 0;  // raw, unscaled -- BattleState::moralePool[defender.side] +=
+    int attackerVp = 0;         // roundHalfAway(attackerPoolDelta * 0.1) -- vpHexValue/vpAccrued[attacker.side] +=
+    int defenderVp = 0;         // roundHalfAway(defenderPoolDelta * 0.1) -- vpHexValue/vpAccrued[defender.side] +=
 };
 MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome, int defenderMen,
                             CombatOutcomeKind defenderOutcome, const CasualtyRatioInput& attackerCasualtyRatio,
-                            const std::vector<CasualtyRatioInput>& defenderCasualtyRatios);
+                            const std::vector<CasualtyRatioInput>& defenderCasualtyRatios,
+                            bool attackerDefenderSameSide = false);
 
 // combat_DrlLeaderHealthBandCheck's own three health bands (combat.md's
 // "Leader replacement" section -- Task 9b's follow-up pass confirms the
@@ -1361,8 +1415,10 @@ struct AttackResult {
     // `g_DefenderGlobalMoraleChange` directly). See `comboMoraleAndVp`'s own
     // citation, above, for the full term table and the DIVERGENCE CHECK
     // against the port's existing VP accounting (verdict: not a
-    // double-count; the VP-side writes are left as a separate, still-unported
-    // follow-up since the modal row itself never reads them). Split into
+    // double-count -- CONFIRMED, Stage 10 Task 8 now ports the VP-side
+    // writes too, applied at the same call site into `BattleState::
+    // vpAccrued`/`vpHexValue`/`moralePool`; `comboMoraleAndVp`'s own citation
+    // has the full pin). Split into
     // per-side fields (mirrors `attackerFirePowerDelta`/`defenderFirePowerDelta`)
     // now that the source is known to be per-side, not one shared scalar --
     // NOT a zero-sum pair (`comboMoraleAndVp`'s own citation has the
