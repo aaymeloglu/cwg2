@@ -399,7 +399,20 @@ called out prominently below, not just in the Unpinned list.**
    verbatim. `0048aba0:329`: `if (DAT_00519e48!=0 || (local_14==0 &&
    g_HthcfMode==0)) goto <force second exchange>` — confirmed verbatim,
    matching combat.md's own corrected polarity (see the CORRECTION note
-   added to combat.md by this pass). `0048e740:38-39`/`0048dee0:34-35` both
+   added to combat.md by this pass). The rear-attack redirect `0048c510`
+   (reached via `combat_DrlCheckRearAttack` from `0048aba0`, so a charge
+   CAN land here) is symmetric, not an exception: `0048c510:41-42`
+   (`DAT_004f4924=(param_4==3); g_HthcfMode=(param_4==3);`) and
+   `0048c510:330` (`if (DAT_00519e48!=0 || (local_10==0 &&
+   g_HthcfMode==0)) goto <force second exchange>`) both confirmed verbatim,
+   byte-identical in shape to `0048aba0`'s own — **CORRECTION (Stage 11 T4
+   spec review, 2026-09-10): combat.md previously stated `0048c510` has no
+   `g_HthcfMode` conjunct at its second-exchange gate; that cited a
+   different, later `local_10` decision (`0048c510:679-691`, a post-skip
+   rout-recheck) by mistake, now fixed in combat.md's own two affected
+   sections.** No practical port change: an ordinary un-toggled attack still
+   has `g_HthcfMode==0`, forcing both wrappers' second exchange to fire
+   unconditionally either way. `0048e740:38-39`/`0048dee0:34-35` both
    zero `g_HthcfMode`/`DAT_004f4924` unconditionally at entry — confirmed,
    a charge is melee-only by construction.
 8. **AI** — see "AI verdict" below; **CORRECTION 2, the brainstorm's second

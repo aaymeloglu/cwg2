@@ -3435,8 +3435,22 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    (Stage 8 W3 fix round) settles that separately, with the OPPOSITE
    practical effect: `0048aba0`'s second exchange is forced to fire
    whenever `g_HthcfMode==0` (an ORDINARY, un-toggled attack) via its own
-   `local_14==0 && g_HthcfMode==0` OR-clause, and `0048c510`'s second
-   exchange has no `g_HthcfMode` conjunct at all and always fires. Since
+   `local_14==0 && g_HthcfMode==0` OR-clause, and ~~`0048c510`'s second
+   exchange has no `g_HthcfMode` conjunct at all and always fires.~~
+   **CORRECTION (Stage 11 T4 spec review, 2026-09-10): `0048c510` DOES carry
+   the identical `g_HthcfMode` conjunct at its own true second-exchange gate
+   (`0048c510:330`, `local_10==0 && g_HthcfMode==0` — byte-identical in
+   shape to `0048aba0:329`; both wrappers also set `DAT_004f4924`/
+   `g_HthcfMode` from `param_4==3` at entry, `0048c510:41-42` mirroring
+   `0048aba0:42-43`). The "no conjunct" reading below mis-cited a DIFFERENT,
+   LATER `local_10` decision (`0048c510:679-691`, a post-skip rout-recheck
+   after the exchange has already run, not the exchange gate itself) — see
+   the "Build task landed" section's own corrected bullet for the full
+   re-read.** The port rule is UNCHANGED by this correction — an ordinary,
+   un-toggled attack still has `g_HthcfMode==0`, which still forces
+   `0048c510`'s second exchange to fire via the SAME OR-clause shape
+   `0048aba0` uses, so `secondExchangeFires` stays unconditional for both
+   wrappers; only the stated RATIONALE for `0048c510` was wrong. Since
    `secondExchangeFires` is ported unconditional for melee/rear (that same
    section's own conclusion), these twelve rows' "HTHCF, non-rear"/"HTHCF,
    REAR" context labels describe the call sites the way this sub-section's
@@ -5626,13 +5640,33 @@ section's own prior text:
      specifically when `g_HthcfMode == 0`, not when it's nonzero. Skip is
      reachable only in the single remaining case: defender stands fast, hex
      still occupied, AND `g_HthcfMode != 0`.
-   - `0048c510` (rear-attack): `if ((DAT_00519e48 != 0) || (local_10 == 0))
+   - ~~`0048c510` (rear-attack): `if ((DAT_00519e48 != 0) || (local_10 == 0))
      goto <force local_10 = 2>` — NO `g_HthcfMode` conjunct at all (matching
      the reviewer's own independent nit that this wrapper's second gate point
      omits it). `local_10 == 0` is true whenever hex-capture hasn't already
      set it to 1, making this OR unconditionally true whenever local_10
      hasn't already gone nonzero — i.e. the rear-attack wrapper's second
-     exchange ALWAYS fires, no real gate at all.
+     exchange ALWAYS fires, no real gate at all.~~ **CORRECTION (Stage 11 T4
+     spec review, 2026-09-10): this cited the WRONG `local_10` site.**
+     `0048c510`'s TRUE second-exchange gate is `0048c510:330`:
+     `if ((DAT_00519e48 != 0) || ((local_10 == 0 && (g_HthcfMode == 0))))
+     goto <force local_10 = 2>` (`local_10=1` set at `:322` on a successful
+     hex-capture move-in, the SAME shape as `0048aba0:317-329`) — it DOES
+     carry the `g_HthcfMode` conjunct, byte-identical to `0048aba0`'s own
+     gate. The `local_10 == 0` (no conjunct) text above was quoting a
+     DIFFERENT, LATER occurrence of the same `local_10`/`DAT_00519e48`
+     pattern (`0048c510:679-691`) — a post-skip rout/relocation recheck
+     that runs AFTER the exchange decision is already resolved, not the
+     exchange gate itself. (`0048aba0` has the exact same later, no-conjunct
+     recheck at its own `local_14`, `0048aba0:672-684` — so the two
+     wrappers are symmetric there too; it was never a real HTHCF-related
+     asymmetry, just a mis-cited line.) Net effect on the port: NONE — an
+     ordinary un-toggled attack still has `g_HthcfMode==0`, which still
+     forces `0048c510`'s real gate to fire via the identical OR-clause
+     `0048aba0` uses, so both wrappers' second exchange still fires
+     unconditionally for this port. Only the "no real gate at all" framing
+     was wrong; the practical conclusion below (`secondExchangeFires`
+     unconditional) was already right for the correct reason.
    - `g_HthcfMode` traces to `DAT_004f4924`
      (`combat_DrlSetupCombatVariables`'s `g_HthcfMode = DAT_004f4924`
      assignment; `0048aba0`'s own `g_HthcfMode = (param_4==3)` reading of the
