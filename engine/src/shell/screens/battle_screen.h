@@ -106,7 +106,9 @@ public:
     // of N"), cached independent of the modal's own lifetime so a test can
     // assert on it before AND after dismiss.
     const std::string& turnModalMessage() const { return turnModalMessage_; }
-    bool turnModalOpen() const { return turnModal_ != nullptr; }
+    // Thin wrapper over the S10-5 fold's single owner (openModal_) -- kept so
+    // no existing test call site needs to change.
+    bool turnModalOpen() const { return openModal_ == ModalKind::kTurn; }
     // The most recently shown reinforcement-arrival modal's text (gameplay.md
     // §6b), cached the same way turnModalMessage_ is -- readable before AND
     // after that modal dismisses. Empty until the first one ever shows.
@@ -292,16 +294,29 @@ public:
     // visibility, dispatch) and the Exit/New confirm modal.
     const MenuBar& menuBar() const { return menuBar_; }
     MenuBar& menuBarForTest() { return menuBar_; }
-    bool confirmModalOpen() const { return confirmModal_ != nullptr; }
-    const ConfirmModal* confirmModal() const { return confirmModal_.get(); }
+    // S10-5 fold: confirmModal_/stackChoiceModal_/rallyModal_ are now ONE
+    // ConfirmModal slot shared by three purposes (openModal_ says which) --
+    // these three accessor PAIRS stay as thin wrappers so no existing test
+    // call site needs to change; each getter returns the shared widget only
+    // when ITS OWN purpose is the one currently open, nullptr otherwise (so
+    // e.g. `confirmModal()` reads nullptr while a stack-choice or rally
+    // dialog is up, exactly as if it were still a separate never-set member).
+    bool confirmModalOpen() const { return openModal_ == ModalKind::kConfirm; }
+    const ConfirmModal* confirmModal() const {
+        return openModal_ == ModalKind::kConfirm ? confirmModal_.get() : nullptr;
+    }
     // Wave 5 Task M test/dev seams, same class as confirmModalOpen()/
     // confirmModal() above.
-    bool stackChoiceModalOpen() const { return stackChoiceModal_ != nullptr; }
-    const ConfirmModal* stackChoiceModal() const { return stackChoiceModal_.get(); }
+    bool stackChoiceModalOpen() const { return openModal_ == ModalKind::kStackChoice; }
+    const ConfirmModal* stackChoiceModal() const {
+        return openModal_ == ModalKind::kStackChoice ? confirmModal_.get() : nullptr;
+    }
     // Stage 10 Task 12 test/dev seams, same class as confirmModalOpen()/
     // confirmModal() above.
-    bool rallyModalOpen() const { return rallyModal_ != nullptr; }
-    const ConfirmModal* rallyModal() const { return rallyModal_.get(); }
+    bool rallyModalOpen() const { return openModal_ == ModalKind::kRally; }
+    const ConfirmModal* rallyModal() const {
+        return openModal_ == ModalKind::kRally ? confirmModal_.get() : nullptr;
+    }
     // Stage 6 Task 13 dev/screenshot seams (same class as devIssueMove/
     // devOpenRestModal): open each overlay headlessly so main.cpp's
     // --tent/--casualty/--endgame can dump it for an oracle eyeball.
@@ -315,7 +330,7 @@ public:
     // Command Tent uses) so main.cpp's --briefing can dump the BriefingScreen
     // text box for a right-margin eyeball; kClose returns straight to battle.
     void devOpenObjectivesReport(AppContext& ctx);
-    bool resupplyModalOpen() const { return resupplyModal_ != nullptr; }
+    bool resupplyModalOpen() const { return openModal_ == ModalKind::kResupply; }
     const ResupplyModal* resupplyModal() const { return resupplyModal_.get(); }
     // Drives the open resupply modal's own tier selection then confirms
     // (Enter) -- the dev CLI has no pixel coordinates to click with.
@@ -540,10 +555,7 @@ private:
     // resupply ladder being open does NOT stop a save/load click from
     // reaching here; this is the one case where the check is load-bearing,
     // not merely defensive.
-    bool anyModalOpen() const {
-        return turnModal_ != nullptr || confirmModal_ != nullptr || stackChoiceModal_ != nullptr ||
-               resupplyModal_ != nullptr || overlay_ != nullptr || rallyModal_ != nullptr;
-    }
+    bool anyModalOpen() const { return openModal_ != ModalKind::kNone || overlay_ != nullptr; }
     // Stage 9 Task 4: model_.set.manifestPath's stem, or nullopt + a shown
     // notice if empty -- a hand-built test/dev fixture ScenarioSet (never
     // routed through loadScenarioSet, game_set.h's own citation) has no
@@ -693,6 +705,53 @@ private:
     // won't) and stashes the resolved request on pendingManualRally_ for
     // handleEvent's own Yes/No branch to commit.
     void handleManualRallyClick(AppContext& ctx);
+
+    // ---- Stage 11 Task 5a: one modal-owner fold (ledger S10-5) -------------
+    // Before this fold, a BattleScreen modal had FOUR non-compiler-enforced
+    // touch points -- its own unique_ptr member, the anyModalOpen()/update()
+    // gate list, a dedicated `if (xModal_) {...}` block in handleEvent, and a
+    // line in render() -- and Stage 10 Task 12 missed the render() one; only
+    // the owner's own playtest caught the frozen screen (QUALITY-LEDGER.md
+    // S10-5). Now there is ONE owner: `openModal_` says WHICH purpose is open
+    // (kTurn/kResupply/kConfirm/kStackChoice/kRally), and the open widget
+    // lives in whichever of the three widget-typed slots its purpose uses
+    // (turnModal_/resupplyModal_/confirmModal_, declared further down,
+    // beside their WoodStyle -- confirmModal_ is shared by kConfirm/
+    // kStackChoice/kRally, which is safe because at most one modal is ever
+    // open at a time: every prior opener already ran only when the others
+    // were structurally unreachable, per handleEvent's own dispatch order).
+    // A new modal now needs exactly ONE new ModalKind case (handleEvent's
+    // switch below, dispatched to a named onXDismissed handler) + one case in
+    // renderOpenModal() -- not four independent sites a future Task 12 could
+    // half-do again.
+    enum class ModalKind { kNone, kTurn, kResupply, kConfirm, kStackChoice, kRally };
+    // Sets the slot AND openModal_ together (and applies the shared
+    // turnModalStyle_/resupplyModalStyle_ styling each caller used to repeat)
+    // so a new modal can never set one without the other. `kind` distinguishes
+    // WHICH confirm-shaped modal openConfirmModal is opening (the ConfirmModal
+    // widget/API is identical across all three purposes; only the dismiss
+    // handling differs).
+    void openTurnModal(std::unique_ptr<NoticeBox> modal);
+    void openResupplyModal(std::unique_ptr<ResupplyModal> modal);
+    void openConfirmModal(ModalKind kind, std::unique_ptr<ConfirmModal> modal);
+    // Resets whichever slot openModal_ currently names (a no-op if kNone) and
+    // sets openModal_ back to kNone -- the single place that must know the
+    // slot<->kind mapping, mirrored by renderOpenModal() below.
+    void closeModal();
+    // render()'s own single call site for whichever slot is open -- the
+    // render-touch-point half of the fold (S10-5's own missed site).
+    void renderOpenModal(AppContext& ctx, IndexedFramebuffer& fb);
+    // The five dismiss handlers below are the exact prior per-modal
+    // `handleEvent` bodies (Stage 6/7/9/10's own per-modal citations, kept at
+    // each definition), only moved into named methods so handleEvent's switch
+    // can dispatch to them by name instead of inlining five separate `if`
+    // blocks.
+    void onTurnModalDismissed();
+    void onConfirmModalDismissed(AppContext& ctx);
+    void onStackChoiceModalDismissed(AppContext& ctx);
+    void onRallyModalDismissed(AppContext& ctx);
+    void onResupplyModalDismissed(AppContext& ctx);
+
     // Sword over the map, hand over HUD chrome -- battlefield.md "Scrolling &
     // cursor". Takes the caller's already-computed hudConsumed (hud_.
     // handleEvent's own bottomBarRect()/minimap-rect containment check,
@@ -953,40 +1012,50 @@ private:
     // diverges from menu.md's default-unchecked so toggling never hides the
     // gameplay-important ownership flags by surprise; flagged for Task 15.
     bool showVpLocations_ = true;
-    // Exit / New confirm modal (menu.md: both gate on FUN_00483e50 before
-    // abandoning the battle). Both show the SAME verbatim prompt (string id 214,
-    // "Do you wish to abort the game in progress?"), but the Yes routing DIVERGES
-    // by which item opened it (confirmModalCommand_): File->New returns to the
-    // MAIN MENU, File->Exit quits the whole application (ctx.quitRequested) --
-    // both oracle-pinned in the T15 live session. Wood-styled via turnModalStyle_
-    // (resolved in enter(); same borrowed-pointer lifetime contract as
-    // turnModal_).
+    // S10-5 fold: ONE ConfirmModal slot shared by three purposes that used to
+    // be three separate members (confirmModal_/stackChoiceModal_/rallyModal_)
+    // -- openModal_ (below) says which is current. Safe because the three
+    // openers already never overlapped (each is reachable only when the
+    // others structurally aren't; see the T5a fold citation on
+    // handleManualRallyClick's declaration above).
+    //  - kConfirm: the Exit/New/Load-Game abandon-battle confirm (menu.md:
+    //    all three gate on FUN_00483e50). Verbatim prompt for all three
+    //    (string id 214, "Do you wish to abort the game in progress?"), but
+    //    the Yes routing DIVERGES by which item opened it
+    //    (confirmModalCommand_): File->New returns to the MAIN MENU,
+    //    File->Exit quits the whole application (ctx.quitRequested),
+    //    File->Load Saved Game opens the Load-mode overlay -- oracle-pinned
+    //    in the T15 live session (New/Exit) and Stage 9 Task 4 (Load).
+    //  - kStackChoice: the combat-choice modal (Arm A/B, Wave 5 Task M,
+    //    openConfirmModal's own kStackChoice call site) --
+    //    input_.pendingStackChoiceAttack() is the single source of truth for
+    //    WHICH dialog/pending attack this answers; this widget only carries
+    //    the two-button UI state.
+    //  - kRally: the manual-Rally confirm modal (Stage 10 Task 12,
+    //    handleManualRallyClick's own citation) -- NOT keyed off
+    //    confirmModalCommand_ (a menu_cmd value, a concept this click has
+    //    nothing to do with); the pending resolved answer
+    //    (BattleScreenInput::ManualRallyRequest, INCLUDING the plan's own
+    //    already-rolled outcome -- rules::attemptRally draws no RNG,
+    //    orders.h's own citation, so stashing it here and applying it later
+    //    on Yes is exactly equivalent to rolling fresh) lives on
+    //    pendingManualRally_; this widget only carries the two-button UI
+    //    state.
+    // All three are wood-styled via turnModalStyle_ (openConfirmModal's own
+    // setStyle call), same borrowed-pointer lifetime contract as turnModal_.
     std::unique_ptr<ConfirmModal> confirmModal_;
-    // Which menu command (menu_cmd::kNew or kExit) opened confirmModal_, so the
-    // Yes branch can route New->menu vs Exit->quit.
+    // Which menu command (menu_cmd::kNew/kExit/kLoadGame) opened confirmModal_
+    // for its kConfirm purpose, so the Yes branch can route New->menu vs
+    // Exit->quit vs LoadGame->overlay. Meaningless while openModal_ is
+    // kStackChoice/kRally (those purposes don't use it).
     int confirmModalCommand_ = 0;
-
-    // Wave 5 Task M: the combat-choice modal (Arm A/B, openStackChoiceModal's
-    // own citation). Wood-styled via turnModalStyle_, same borrowed-pointer
-    // lifetime contract as confirmModal_ above -- input_.pendingStackChoiceAttack()
-    // is the single source of truth for WHICH dialog/pending attack this
-    // answers; this widget only carries the two-button UI state.
-    std::unique_ptr<ConfirmModal> stackChoiceModal_;
-
-    // Stage 10 Task 12: the manual-Rally confirm modal (handleManualRallyClick's
-    // own citation on the modal-owner choice). A THIRD dedicated owner --
-    // NOT confirmModal_/confirmModalCommand_ (an int keyed to menu_cmd
-    // values, a concept this click has nothing to do with) -- mirroring
-    // stackChoiceModal_'s own shape instead: the pending resolved answer
-    // (BattleScreenInput::ManualRallyRequest, INCLUDING the plan's own
-    // already-rolled outcome -- rules::attemptRally draws no RNG,
-    // orders.h's own citation, so stashing it here and applying it later on
-    // Yes is exactly equivalent to rolling fresh) lives on
-    // pendingManualRally_; this widget only carries the two-button UI
-    // state. Wood-styled via turnModalStyle_, same borrowed-pointer
-    // lifetime contract as confirmModal_/stackChoiceModal_ above.
-    std::unique_ptr<ConfirmModal> rallyModal_;
     std::optional<BattleScreenInput::ManualRallyRequest> pendingManualRally_;
+    // The S10-5 fold's own owner: kNone when no modal (of the five kinds
+    // above) is open; otherwise names which purpose the slot above holds.
+    // anyModalOpen(), update()'s tick gate, handleEvent's routing switch, and
+    // renderOpenModal() all read this ONE field instead of five independent
+    // unique_ptr checks.
+    ModalKind openModal_ = ModalKind::kNone;
 };
 
 }  // namespace cwg2
