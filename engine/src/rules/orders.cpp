@@ -335,10 +335,6 @@ void applyRestDigInStatBuff(BattleState& state, int unitIdx, bool digIn, const S
 
 }  // namespace
 
-int unitFullMp(const BattleUnit& unit, const SpreadTable& unitTypes) {
-    return cellIntAt(unitTypes, unit.unitTypeIdx, findColumn(unitTypes, "MP"), unit.mp);
-}
-
 bool unitCanChangeFormation(const BattleUnit& unit, const SpreadTable& unitTypes) {
     const int formChangeCol = findColumn(unitTypes, "Form Change");
     return unit.unitTypeIdx >= 0 && cellIntAt(unitTypes, unit.unitTypeIdx, formChangeCol, 0) != 0;
@@ -640,12 +636,12 @@ IdleAutoRestResult sweepIdleUnitsForAutoRest(BattleState& state, int side, const
                                              const TransFxTable& transFx, SupplyTier tier, Rng& rng, int difficulty,
                                              int timeOfDayBonus) {
     IdleAutoRestResult result;
-    // The SAME "MP" column turn.cpp's own resetUnitsForNewTurn reads --
-    // orders.h's own citation on why this is the real discriminator, not
-    // BattleUnit::movedThisHalf (a coarser, separately-approximated flag
-    // the pre-existing endTurnBulkResupply pass uses). Reads via the shared
-    // `unitFullMp` helper (Stage 10 Task 11 quality fold -- orders.h's own
-    // citation), not a third hand-rolled `findColumn`/`cellIntAt` pair.
+    // The SAME "MP" column turn.cpp's own resetUnitsForNewTurn reads -- why
+    // this is the real discriminator, not BattleUnit::movedThisHalf (a
+    // coarser, separately-approximated flag the pre-existing
+    // endTurnBulkResupply pass uses). Reads via the shared `unitFullMp`
+    // helper (battle_state.h/.cpp, Stage 10 Task 11 quality fold), not a
+    // third hand-rolled `findColumn`/`cellIntAt` pair.
     for (size_t i = 0; i < state.units.size(); ++i) {
         BattleUnit& unit = state.units[i];
         if (unit.side != side) continue;
@@ -822,8 +818,21 @@ ManualRallyPlan planManualRally(const BattleState& state, int unitIdx, const Spr
     return plan;
 }
 
-void commitManualRally(BattleState& state, int unitIdx, const ManualRallyPlan& plan, UndoStack* undo) {
-    if (plan.refusal != ManualRallyRefusal::kNone) return;  // defensive no-op -- see orders.h's own citation
+OrderResult commitManualRally(BattleState& state, int unitIdx, const ManualRallyPlan& plan, UndoStack* undo) {
+    // Defensive no-op -- see orders.h's own citation. Reuses the already-
+    // defined kRally* string for the one refusal it applies to verbatim
+    // (no runtime substitution needed); the other two get a short,
+    // hand-written reason, matching applyFormationToggle/applyDigIn/
+    // applyRest's own existing short-reason convention elsewhere in this
+    // file (`unit.mp` == 0's own literal modal text needs `cost`/`pool`
+    // substituted, which is the SHELL's job with the same `plan` it already
+    // holds -- not duplicated here).
+    switch (plan.refusal) {
+        case ManualRallyRefusal::kNone: break;
+        case ManualRallyRefusal::kNotRouted: return {false, "Rally is not available -- unit is not routed"};
+        case ManualRallyRefusal::kNotEnoughMp: return {false, kRallyNotEnoughMpText};
+        case ManualRallyRefusal::kInsufficientMorale: return {false, "Insufficient Army morale to rally"};
+    }
     BattleUnit& unit = state.units[size_t(unitIdx)];
     // Apply handlers 0044c850('Y')/0044ca90('B') -- orders.md's own effects
     // table, both keyed off the SAME shared `payload[1]` (= `rollsUsed`).
@@ -841,6 +850,7 @@ void commitManualRally(BattleState& state, int unitIdx, const ManualRallyPlan& p
     // builder call sites) -- grouped with Attack/Dig-in/Rest as an undo
     // barrier order (orders.md §4's extended directive).
     if (undo) undo->clear();
+    return {true, ""};
 }
 
 }  // namespace cwg2

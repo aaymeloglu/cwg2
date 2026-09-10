@@ -84,6 +84,21 @@ struct BattleUnit {
 // share rather than re-spelling the magic number.
 inline bool isRouted(const BattleUnit& u) { return u.outcomeCode == 2; }
 
+// Shared "full MP" column reader (Stage 10 Task 11 quality fold; hoisted
+// here from rules/orders.h in the T11 quality-review fix round so a
+// non-orders.cpp caller -- turn.cpp's own resetUnitsForNewTurn -- doesn't
+// need to pull in the whole orders.h surface for one accessor): the SAME
+// UNITTYPE.TXT "MP" column `turn.cpp`'s own `resetUnitsForNewTurn` and
+// `orders.cpp`'s own `sweepIdleUnitsForAutoRest`/manual-Rally precondition A
+// all need -- previously hand-rolled at two call sites (`findColumn
+// (unitTypes, "MP")` + `cellIntAt(..., unit.mp)`, the "untouched this half"
+// fallback), promoted to ONE reader (quality-review DRY fold; re/notes/
+// orders.md's own "1a. Manual Rally" section citation). A missing "MP"
+// column or unresolved type row degrades to the unit's CURRENT `mp` (never
+// invents a number, never throws), matching both prior call sites' own
+// contract.
+int unitFullMp(const BattleUnit& unit, const SpreadTable& unitTypes);
+
 // Original UNITTYPE ID via the authored roster, or -1 if unresolved.
 int unitTypeIdOf(const BattleUnit& unit, const Roster& roster);
 

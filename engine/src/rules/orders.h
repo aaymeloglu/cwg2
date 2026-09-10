@@ -21,20 +21,6 @@ namespace cwg2 {
 // terrainEffectSum, movement.h) and the same supply-pool arithmetic; a
 // fourth order (move) already has its own file and doesn't need to move.
 
-// Shared "full MP" column reader (Stage 10 Task 11 quality fold): the SAME
-// UNITTYPE.TXT "MP" column both `turn.cpp`'s own `resetUnitsForNewTurn` and
-// this file's own `sweepIdleUnitsForAutoRest` already read by hand
-// (`findColumn(unitTypes, "MP")` + `cellIntAt(..., unit.mp)` -- the "degrade
-// to the unit's current mp, never invent a number" fallback both call sites
-// shared byte-for-byte) -- promoted to ONE reader rather than a third
-// hand-rolled copy for `planManualRally`'s own precondition A (re/notes/
-// orders.md's "1a. Manual Rally" section: `unit.movePoints (+0xa0) >=
-// UNITTYPE[unit's type].MP`, RE-notes' own "fullMP" label, NOT a port
-// symbol). A missing "MP" column or unresolved type row degrades to the
-// unit's CURRENT `mp` (never invents a number, never throws) -- unchanged
-// from both prior call sites' own contract.
-int unitFullMp(const BattleUnit& unit, const SpreadTable& unitTypes);
-
 // ---- Formation ----
 
 // state_ApplyFormationChange (0045dc00, orders.md §3b): flips
@@ -552,11 +538,14 @@ ManualRallyPlan planManualRally(const BattleState& state, int unitIdx, const Spr
 // with Attack/Dig-in/Rest as an undo-barrier order, `param_4`'s own
 // always-`1`/never-cleared undoable-bit finding, orders.md §4's extended
 // directive) -- never pushes an entry (Rally, like dig-in/rest, is not
-// itself undoable). A no-op (no state change, `undo` untouched) when
-// `plan.refusal != kNone` -- defensive: a refused plan should never reach
-// here (the shell only commits after a clean `planManualRally` AND a Yes on
-// the confirm modal), but this never lets a caller bug silently apply a
-// bogus 'Y'/'B'.
-void commitManualRally(BattleState& state, int unitIdx, const ManualRallyPlan& plan, UndoStack* undo);
+// itself undoable). Returns `OrderResult` like every sibling apply-function
+// in this file (`applyDigIn`/`applyRest`/`applyFormationToggle`) rather than
+// `void` (Stage 10 T11 quality fix round): a no-op (no state change, `undo`
+// untouched, `{false, <reason>}`) when `plan.refusal != kNone` -- defensive:
+// a refused plan should never reach here (the shell only commits after a
+// clean `planManualRally` AND a Yes on the confirm modal), but this never
+// lets a caller bug silently apply a bogus 'Y'/'B'. `{true, ""}` on a real
+// apply.
+OrderResult commitManualRally(BattleState& state, int unitIdx, const ManualRallyPlan& plan, UndoStack* undo);
 
 }  // namespace cwg2

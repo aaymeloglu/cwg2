@@ -5,7 +5,6 @@
 
 #include "gamedata/turn_schedule.h"
 #include "rules/movement.h"  // unitStackOf/stackPairAllowed -- Stage 7 Wave 5 Task S's own citation below
-#include "rules/orders.h"    // unitFullMp -- Stage 10 Task 11 quality fold, this file's own citation below
 
 namespace cwg2 {
 
@@ -42,8 +41,8 @@ void resetUnitsForNewTurn(BattleState& state, const SpreadTable& unitTypes) {
         // buildBattleState already cached, not a fresh roster-column read.
         // A missing "MP" column (col<0) or unresolved type row degrades to
         // the unit's current mp (never throws, per rules/'s own contract).
-        // Reads via the shared `unitFullMp` helper (Stage 10 Task 11 quality
-        // fold -- orders.h's own citation) rather than a hand-rolled
+        // Reads via the shared `unitFullMp` helper (battle_state.h/.cpp,
+        // Stage 10 Task 11 quality fold) rather than a hand-rolled
         // `findColumn`/`cellIntAt` pair duplicated a second time in this file.
         bu.mp = unitFullMp(bu, unitTypes);
         // orders.md §5b also names a small cluster of other per-turn fields

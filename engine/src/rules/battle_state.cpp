@@ -63,6 +63,10 @@ int unitTypeIdOf(const BattleUnit& unit, const Roster& roster) {
     return roster.units[size_t(unit.rosterIndex)].unitTypeId;
 }
 
+int unitFullMp(const BattleUnit& unit, const SpreadTable& unitTypes) {
+    return cellIntAt(unitTypes, unit.unitTypeIdx, findColumn(unitTypes, "MP"), unit.mp);
+}
+
 const std::vector<int>& BattleState::unitsAt(int hexId) const {
     static const std::vector<int> kEmpty;
     const auto it = unitsByHex_.find(hexId);

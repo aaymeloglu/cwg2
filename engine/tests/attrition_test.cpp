@@ -946,7 +946,8 @@ TEST_CASE("planManualRally: succeeds on a genuine mid-ladder roll 3 -- attackNum
     CHECK(st == before);  // still pure -- no state mutation
 
     UndoStack undo;
-    commitManualRally(st, 0, plan, &undo);
+    const OrderResult r = commitManualRally(st, 0, plan, &undo);
+    CHECK(r.ok);
     CHECK(st.units[0].historyStat == 12);   // rollsUsed*4 = 3*4
     CHECK(st.moralePool[0] == 1000 - 4);    // 15*3/-10 = -4 (truncated, not -5)
     CHECK(st.units[0].outcomeCode == 0);
@@ -1017,7 +1018,8 @@ TEST_CASE("commitManualRally: 'Y' success -- pool debit truncates toward zero on
     undo.push(stale);
     REQUIRE_FALSE(undo.empty());
 
-    commitManualRally(st, 0, plan, &undo);
+    const OrderResult r = commitManualRally(st, 0, plan, &undo);
+    CHECK(r.ok);
     CHECK(st.moralePool[0] == 999);       // 1000 + 15*1/-10 = 1000-1 (truncated, not -2)
     CHECK(st.units[0].historyStat == 4);  // rollsUsed*4
     CHECK(st.units[0].mp == 0);
@@ -1048,7 +1050,8 @@ TEST_CASE("commitManualRally: 'B' failure -- same pool/historyStat/mp mechanics 
     stale.before = st.units[0];
     undo.push(stale);
 
-    commitManualRally(st, 0, plan, &undo);
+    const OrderResult r = commitManualRally(st, 0, plan, &undo);
+    CHECK(r.ok);  // 'B' is a real, successful apply of the failure consequence -- not itself an error
     CHECK(st.moralePool[0] == 993);        // 1000 + 15*5/-10 = 1000-7 (truncated, not -8)
     CHECK(st.units[0].historyStat == 20);  // 5*4
     CHECK(st.units[0].mp == 0);
@@ -1075,7 +1078,49 @@ TEST_CASE("commitManualRally: a refused plan (never committed by a real caller, 
     stale.before = st.units[0];
     undo.push(stale);
 
-    commitManualRally(st, 0, plan, &undo);
+    const OrderResult r = commitManualRally(st, 0, plan, &undo);
+    CHECK_FALSE(r.ok);
+    CHECK(r.reason == "Rally is not available -- unit is not routed");
     CHECK(st == before);
     CHECK_FALSE(undo.empty());  // untouched, not cleared -- commitManualRally never ran the real effects
+}
+
+TEST_CASE("commitManualRally: a kNotEnoughMp-refused plan returns the exact kRallyNotEnoughMpText "
+          "(string 199, no runtime substitution needed) -- no-op, state unchanged") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 15, 15)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].outcomeCode = 2;
+
+    ManualRallyPlan plan;
+    plan.refusal = ManualRallyRefusal::kNotEnoughMp;
+    const BattleState before = st;
+
+    const OrderResult r = commitManualRally(st, 0, plan, nullptr);
+    CHECK_FALSE(r.ok);
+    CHECK(r.reason == kRallyNotEnoughMpText);
+    CHECK(st == before);
+}
+
+TEST_CASE("commitManualRally: a kInsufficientMorale-refused plan returns a short reason -- no-op, "
+          "state unchanged") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 15, 15)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].outcomeCode = 2;
+
+    ManualRallyPlan plan;
+    plan.refusal = ManualRallyRefusal::kInsufficientMorale;
+    plan.cost = 4;
+    plan.pool = 0;
+    const BattleState before = st;
+
+    const OrderResult r = commitManualRally(st, 0, plan, nullptr);
+    CHECK_FALSE(r.ok);
+    CHECK(r.reason == "Insufficient Army morale to rally");
+    CHECK(st == before);
 }
