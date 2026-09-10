@@ -4823,3 +4823,51 @@ TEST_CASE("Stage 10 Task 12 [INV]: a panel click while another modal is already 
     CHECK_FALSE(s.rallyModalOpen());
     REQUIRE(s.resupplyModalOpen());  // the earlier modal is still the one owning input
 }
+
+TEST_CASE("Stage 10 Task 12 [RE 0047b6f0 -- PC_UNIT1, the panel's own unit] (fix round, spec "
+          "review MAJOR): a panel click targets the unit THAT PANEL SHOWS, not the global "
+          "cross-side selection cursor a right-click on an enemy hex moved") {
+    Harness h(kWeaponText, kUnitTypeTextWithMp);
+    BattleScreen s(makeRoutedRallyModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal, auto-selects unit 0
+    REQUIRE(*s.model().selectedUnit == 0);
+    markRoutedForRally(s, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);  // unit 0 (Confederate): routed
+
+    // Inspect the enemy (Task 12's own right-click test above uses the SAME
+    // hex): the global cursor moves to unit 1 (Union), but the Confederate
+    // panel (side 0) still shows unit 0 -- battlefield.md's own "each panel
+    // persists independently" pin.
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 10, 10));
+    REQUIRE(*s.model().selectedUnit == 1);
+    REQUIRE(s.hud().lastSelected(0) == 0);
+
+    clickConfedPanel(s, h.ctx);
+    REQUIRE(s.rallyModalOpen());  // still targets unit 0, NOT the now-selected unit 1
+    char expected[512];
+    std::snprintf(expected, sizeof(expected), kRallyConfirmSuccessFormat, /*cost=*/10);  // 100*1/10
+    CHECK(s.rallyModal()->message() == expected);
+}
+
+TEST_CASE("Stage 10 Task 12 [RE] (fix round, inverse guard): the panel's own displayed unit "
+          "being NOT routed refuses the gesture even while the global selection cursor points "
+          "at a routed unit elsewhere") {
+    Harness h(kWeaponText, kUnitTypeTextWithMp);
+    BattleScreen s(makeRoutedRallyModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.model().state.units[0].outcomeCode == 0);  // the Confederate panel's own unit: active
+
+    // The Union unit is routed -- irrelevant to the CONFEDERATE panel's own
+    // gesture: selecting it only moves the global cursor and fills the
+    // UNION panel (Task 12's own independent-panel pin), never touching
+    // hud().lastSelected(0).
+    s.modelForTest().state.units[1].outcomeCode = 2;
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 10, 10));
+    REQUIRE(*s.model().selectedUnit == 1);
+    REQUIRE(s.model().state.units[*s.model().selectedUnit].outcomeCode == 2);  // global cursor IS routed
+
+    clickConfedPanel(s, h.ctx);  // side 0's own panel still shows unit 0, active
+    CHECK_FALSE(s.rallyModalOpen());
+}

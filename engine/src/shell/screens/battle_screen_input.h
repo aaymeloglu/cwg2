@@ -242,17 +242,26 @@ public:
     // Stage 10 Task 12 (orders.md "1a. Manual Rally", battle_hud.h's own
     // panelClicked citation): the preview half of the unit-panel Rally
     // click -- PC_UNIT1 -> input_HandleUnitActionClick's own outcomeCode==2
-    // top-level branch. Validates a same-side, ROUTED selection BEFORE
-    // calling into rules at all: a non-routed selection is a DIFFERENT
-    // gesture in the original (the HTHCF toggle, issue #25, not ported), not
-    // a refused Rally -- nullopt here means "no gesture", matching
-    // prepareRestModal's own nullopt shape for "nothing to open". Once
-    // routed, delegates the full precondition+ladder resolution to
-    // rules::planManualRally (NO state mutation -- BattleScreen decides
-    // whether to show a refusal notice or the confirm modal from the
-    // returned plan before anything happens) and stamps the unit's display
-    // name via combat_log.h's combatLogUnitLabel -- the SAME roster-join
-    // accessor logMove/logAttack already use, not a second copy.
+    // top-level branch. Targets whatever unit the CLICKED PANEL is showing
+    // (hud_.lastSelected(currentSide) -- battle_hud.h's own noteSelection
+    // citation: each side's panel persists its OWN last selection
+    // independently), NOT model_.selectedUnit -- a fix-round correction
+    // (spec review MAJOR): the latter is a single global cross-side cursor
+    // a right-click on ANY hex moves, so resolving from it let a routed
+    // unit's own panel go inert the moment the player right-clicked an
+    // enemy to inspect it. hud_.lastSelected(currentSide) is, by
+    // construction, always a currentSide unit when set, so there is no
+    // separate same-side check to make. Validates ROUTED before calling
+    // into rules at all: a non-routed panel unit is a DIFFERENT gesture in
+    // the original (the HTHCF toggle, issue #25, not ported), not a refused
+    // Rally -- nullopt here means "no gesture", matching prepareRestModal's
+    // own nullopt shape for "nothing to open". Once routed, delegates the
+    // full precondition+ladder resolution to rules::planManualRally (NO
+    // state mutation -- BattleScreen decides whether to show a refusal
+    // notice or the confirm modal from the returned plan before anything
+    // happens) and stamps the unit's display name via combat_log.h's
+    // combatLogUnitLabel -- the SAME roster-join accessor logMove/logAttack
+    // already use, not a second copy.
     struct ManualRallyRequest {
         int unitIdx;
         std::string unitName;

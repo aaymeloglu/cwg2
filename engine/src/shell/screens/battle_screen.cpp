@@ -1839,12 +1839,14 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         // (battle_hud.h's own panelClicked/panelRect citations: panel 0 is
         // the LEFT/Confederate panel, panel 1 the RIGHT/Union one, each
         // independently tracking that SIDE's own last selection -- not
-        // mirrored by turn the way the button strip is). The acting side's
-        // own selected unit (input_.prepareManualRally's own same-side gate)
-        // is always the one shown in ITS OWN panel, so gating on
+        // mirrored by turn the way the button strip is). gating on
         // panelClicked(currentSide) here is what "the unit's own portrait/
         // status box" (orders.md's own framing) means in hotseat play --
         // clicking the OTHER side's (read-only) panel is not this gesture.
+        // prepareManualRally's own fix-round citation has WHICH unit this
+        // resolves to (the panel's own displayed unit, hud_.lastSelected
+        // (currentSide) -- NOT necessarily model_.selectedUnit, which a
+        // right-click on any hex can move independently of either panel).
         // Order-issuing (mutates moralePool/mp/outcomeCode on Yes), so
         // gated on !aiTurn like every mutating button above.
         if (!aiTurn && !e.rightButton && hud_.panelClicked(e, model_.state.currentSide)) {
