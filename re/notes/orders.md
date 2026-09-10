@@ -313,6 +313,398 @@ treatment, since Rally shares their exact undoable-bit signature.
   "%s still doesn't want to fight..."(204); "Out of Flee"(396) title /
   "To the flag, boys!..."(203).
 
+### 1b. Charge (Stage 11 Task 2 pin)
+
+Full bounded RE pin for the Charge order (GH #25's "HTHCF close-assault
+toggle"), re-verifying every claim in `docs/superpowers/specs/
+2026-09-10-cwg2-stage11-charge-design.md`'s "What is already pinned"
+section against the shards and raw bytes. Same conventions as §1a: every
+number cites its line; raw-PE reads are marked. **Two of the brainstorm's
+claims came back wrong — both are load-bearing for Task 6 (AI) and are
+called out prominently below, not just in the Unpinned list.**
+
+**Flow.**
+
+1. **Arm gesture** — `input_HandleUnitActionClick` (`00417d20:29-41`, the
+   NON-routed branch, entered only once the routed/Rally branch at the top
+   of the function has already been ruled out): `movePoints(+0xa0) > 1` AND
+   `UNITTYPE[type].col12 != 0` (`g_UnitTypeTable+0x58`, 0-indexed column 12,
+   header `Charge?`, `docs/formats/spread.md:46-55`) → panel display flag
+   `(&DAT_005286c8)[panel*3]` (armed by `0047ad20:53` to `1` — compact
+   default — on a fresh panel select; flipped to `2` by `FUN_00478b00`'s
+   toggle, the "Toggle Unit Data" expanded view this port does not have)
+   `==1` → `audio_PlayUnitSfx(unit,4,1)` (SOUNDFX action 4 = Charge) +
+   `DAT_004f4924=1`; `==2` → `DAT_004f4924=0`; either way
+   `SendMessageA(hwnd,0x502,...)` (panel repaint). Read whole and confirmed
+   verbatim against the brainstorm's citation — no correction.
+2. **Cursor/mode affordance** — `input_GetSelectedUnitMode` (`00417bc0`,
+   read whole): routed (`outcomeCode==2`) → mode 1 iff `movePoints >=
+   UNITTYPE.MP` (the Rally cursor, §1a's `fullMP`). Not routed → mode 2
+   (charge cursor) iff `movePoints>=2`, `Charge?`, class∈{1,5} or
+   `formation==1`, `ai_DrlCountEnemiesWithinRange(unit,hex,class==1?2:
+   class==5?4:0)>=1` (only when that radius is nonzero — class-1-formation-1
+   and class-5-formation-1 both skip the enemy-count gate; radius is 0 for
+   neither of those, so in practice the gate always applies for classes
+   1/5), `supply>=2`, and `movePoints > 9` (class 1 formation 0, or class 5)
+   or `> 6` (class 1 formation 1); else mode 0. Confirmed verbatim.
+3. **Attack click** — `input_HandleAttackClick` (`00416c10`, read whole):
+   Range>1 branch (`:31`) never touches the charge flag at all (dispatches
+   straight to `input_BuildAttackCommand`/submit, no `payload[2]` write from
+   `DAT_004f4924`). The melee branch (`:186-`) builds `payload[2]` from
+   THREE cases, not two: `iVar1==1` (a separate move-then-attack sub-flow,
+   unrelated to charge, `payload[2]=1`) → else `DAT_004f4924==0 ?
+   payload[2]=2 : payload[2]=3` (`:186-213`). Confirmed verbatim (the
+   brainstorm's "melee branch: payload[2]=charge?3:2" is right, just
+   incomplete about the sibling `==1` case, which is out of Charge's scope).
+4. **Legality gate** — `combat_DrlCanWeAttack` (`00491260`, read whole):
+   `:66-77`, `DAT_004f4924!=0` → `FUN_00464a70(unit,targetHex,
+   DAT_004f9ed4,1,&roll)` (`DAT_004f9ed4` = the penultimate move-path hex,
+   `:47`); nonzero → clears the flag, becomes the refusal code. `:78-84`:
+   ordinary `supply-1<0` gate (code 3, unconditional, both branches) THEN a
+   SEPARATE `supply-DAT_004f4924-1<0` gate (code 6) — for an ordinary
+   attack (`DAT_004f4924==0`) this duplicates the first gate exactly; for a
+   charge (`=1`) it demands one extra point. Confirmed verbatim, including
+   the "duplicate for ordinary attacks, +1 for charge" shape.
+5. **Affordability** — `FUN_00464a70` (`combat_DrlCheckAttackMoraleAffordable`,
+   00464a70, read whole; **STAGE 10's OWN NAME FOR THIS FUNCTION WAS
+   MISLABELED — see "CORRECTION 1" below**): `threshold = 1.2` (class==5 &&
+   formation==0) else `1.4` (raw doubles, both `.rdata`-immediate, not
+   independently re-verified this pass — same encoding shape as the 3
+   raw-PE-confirmed constants below); `an=combat_DrlCalcAttackNumber(unit,
+   hex,fromHex,4,0)`; `ready=FUN_00465100(unit,hex,fromHex)`
+   (`combat_DrlCalcChargeReadiness`, below); `ready < threshold-0.3` → 7;
+   `an>threshold` → 0 (**free charge** — see CORRECTION note in §5's port
+   rules); `troopsInHex==0` → 0; `effStr/troopsInHex > 6.0` → 0; ladder
+   `roll=1..5` via `combat_DrlCalcAttackNumber(...,4,roll)` until
+   `>threshold`, none clears → 7; `cost = g_UnitDataTable[DAT_005f3168]
+   .strength * roll / 5` (integer division — the unit-zero quirk, below);
+   `pool[side] < cost` → modal `0x66` (title 382, body 36) → 5; `cost>0` →
+   confirm modal `0x70` (title 387, body 37, arg=cost) → IDYES(6):
+   `*rollOut=roll`, return 0; declined → 5; `cost==0` falls through → 7 (the
+   function's own trailing `return 7`, easy to miss — see §5's free-charge
+   note). Every branch confirmed verbatim against the brainstorm; no
+   corrections to the control flow itself.
+6. **Apply** — `input_ApplyAttackCommand` (`0044d2b0`, read whole):
+   `payload[2]==3` (`:23-32`) → `pool[g_CurrentPlayer] +=
+   g_UnitDataTable[DAT_005f3168].strength * payload[8] / -5`;
+   `g_UnitDataTable[DAT_005f3168].unk_0xd4+4 (historyStat) += payload[8]`;
+   `DAT_004f4924=1` (re-armed unconditionally, regardless of the
+   just-applied attack's own outcome — confirmed, no clear-on-attack site
+   anywhere in this function); THEN dispatches to `FUN_0048aba0(unit,
+   currentHex,targetHex,3)` — the SAME melee wrapper `payload[2]==2`
+   (ordinary melee) uses, just with `param_4=3`. Confirmed verbatim.
+7. **Combat** — `combat_DrlSetupCombatVariables` (`00495ea0:195`,
+   `g_HthcfMode = DAT_004f4924`) and `0048aba0:42-43`
+   (`g_HthcfMode=(param_4==3); DAT_004f4924=g_HthcfMode;`) confirmed
+   verbatim. `0048aba0:329`: `if (DAT_00519e48!=0 || (local_14==0 &&
+   g_HthcfMode==0)) goto <force second exchange>` — confirmed verbatim,
+   matching combat.md's own corrected polarity (see the CORRECTION note
+   added to combat.md by this pass). `0048e740:38-39`/`0048dee0:34-35` both
+   zero `g_HthcfMode`/`DAT_004f4924` unconditionally at entry — confirmed,
+   a charge is melee-only by construction.
+8. **AI** — see "AI verdict" below; **CORRECTION 2, the brainstorm's second
+   AI site is dead code.**
+
+**Raw-PE verification (`gamefiles/WIN95/Cwg2.exe`, image base `0x400000`,
+15-line Python section-table reader per the standing convention).**
+
+| VA | section | file offset | value | matches brainstorm? |
+|---|---|---|---|---|
+| `0x4ea1e0` | `.rdata` | `0xe8be0` | `0.3` | yes |
+| `0x4ea2b8` | `.rdata` | `0xe8cb8` | `6.0` | yes |
+| `0x4ea118` | `.rdata` | `0xe8b18` | `4.0` | yes |
+| `0x5f3168` | `.data` | beyond raw size (`0x16400`) | BSS, zero-filled | yes |
+
+`0x5f3168` (`DAT_005f3168`, the roster-index used to price and credit every
+charge) is corpus-EXHAUSTIVELY confirmed BSS-only: a full `objdump -d -M
+intel` of the whole binary finds exactly SIX references to this address in
+the entire `.text` section — `mov edx,[0x5f3168]` at `44d347`/`44d371`
+(inside `input_ApplyAttackCommand`/nearby), `mov ecx,[0x5f3168]` at
+`464be1`, `mov eax,[0x5f3168]` at `4759fa`, and `push 0x5f3168` (address, not
+value) at `49e5a6`/`49ed1f` — the latter two inside `save_ReadSessionBlock`
+(`0049e2d0`) and `save_WriteSessionBlock` (`0049ea60`) respectively, the
+session-block save/load pair that also round-trips the neighboring
+`DAT_005f3170` battle-turn counter. **Zero write instructions anywhere** —
+matches the brainstorm's claim exactly. Since nothing ever initializes it
+away from its BSS zero, `DAT_005f3168` is unconditionally roster slot 0 in
+every real session: the charge is priced and credited off unit 0's own
+`strength`/`historyStat`, never the charging unit's — a genuine original-game
+quirk, not a decompilation artifact, and `0044d2b0:27`'s `historyStat +=
+payload[8]` lands on that same unit 0.
+
+**CORRECTION 1 — the existing `combat_DrlCheckAttackMoraleAffordable`
+annotation (`sweep.tsv`, Stage 10 Task 7) and its cross-referenced
+`g_SideMoralePool` global row (`globals.d/combat.tsv`) mislabel this
+function's `payload[2]==3` sub-type as "surrender"/"compel surrender."
+It is the Charge order, not surrender.** `re/export-resources/string_3.txt`
+ids 36/37 — the exact two strings `00464a70` raises via this gate — read,
+verbatim: id 36 *"You can not talk those boys into chargin' now. Give 'em
+some time to recover, or win some real victories and raise the Army's
+morale."*; id 37 *"They will do it for you, Sir, but you need to put your
+silver tongue to work. (%d Army morale points needed to charge)."* Both
+explicitly name "charge," never "surrender." This pass corrects the
+stale wording in both annotation rows (function-name-adjacent evidence
+text only — the function's own name, `combat_DrlCheckAttackMoraleAffordable`,
+was already accurate and is kept) and updates the two stale `FUN_0047b6f0`
+references the rename below required touching anyway.
+
+**CORRECTION 2 — `ai_DrlExecuteOrder`'s own order-types-6/7 charge block
+(`00475b00:398-430`, the brainstorm's "AI site A") is UNREACHABLE DEAD
+CODE, not a live AI charge site.** Traced the function's own control flow
+top to bottom: `ai_DrlExecuteOrder`'s FIRST live statement
+(`local_40==6||7||9||10`) redirects to `ai_DrlRedirectOrder` and RETURNS,
+before `local_4c=local_40` and the dispatch `switch` are even reached; no
+assignment anywhere in the function's body (grepped every `local_40 =`) sets
+it back to 6 or 7 before that switch. So the switch's own `case 6: case 7:`
+arm, and every downstream `local_4c==6||7` check inside this function
+(`:183`, `:254`, `:399`, `:479`) — INCLUDING the charge-decision block the
+brainstorm cited — can never execute: any order arriving with type 6 or 7
+is intercepted and diverted before local_40/local_4c can hold that value at
+the switch. This is independently corroborated by the port's OWN
+pre-existing RE work, not just this pass's fresh trace: `re/notes/ai.md`
+(Stage 7 Task 12b) already documents "`6`, `7` ... planner-intent
+codes — redirected before the switch, DEAD in-switch" for this exact
+function, and `engine/src/rules/ai_planner.h`'s `AiAction` namespace
+comment independently states "6/7/9/10 are PLANNER-INTENT-but-executor-dead
+codes ... never directly executed — always resolved through
+[ai_DrlRedirectOrder] before submission." `ai_DrlRedirectOrder`
+(`00436230`, read whole) confirms the real destination: for order type 6/7
+it dispatches by unit CLASS to one of `ai_DrlRedirectInfantry67` /
+`ai_DrlRedirectCavalry67` / `ai_DrlRedirectEngineer` /
+`ai_DrlRedirectSpecialist` / `ai_DrlRedirectScout` /
+`ai_DrlRedirectArtillery67`. A corpus-wide grep for every caller of
+`FUN_00464a70`, `FUN_004373d0`, and every reader/writer of `DAT_004f4924`
+finds NONE of these six redirect handlers among them — the charge machinery
+is untouched by any of them. **This means `ai_DrlProcessOrderMessage`
+(`00476e60`) is the ONLY live AI charge site in the whole binary** — see
+"AI verdict" below. (As a secondary, now-moot note: the brainstorm's own
+citation of this dead block also mis-transcribed its comparison — the raw
+bytes are `iVar3*0x96 < iVar1*100` (an INTEGER comparison, `0x96`=150
+decimal, not a `0.96` floating ratio as the design spec's prose has it),
+equivalent to `groupLeaderFireEstimate < unitFireEstimate * 2/3`. Recorded
+for the historical record only; it does not matter which reading is right
+since the block never runs.)
+
+**AI verdict.** `ai_DrlProcessOrderMessage` (`00476e60:266-277`, read in
+context): when `FUN_004752d0(...)==2` (`state_ClassifyHexOccupant`,
+below — the target hex holds an enemy relative to the querying side) AND
+`FUN_004373d0(unit,targetHex)!=0` (`ai_DrlShouldCharge`, below) →
+`DAT_004f4924=1`, THEN `input_HandleAttackClick()` directly — bypassing the
+panel-click gesture entirely (no `0047ad20`/panel-flag involvement, no SFX).
+Confirmed verbatim, and confirmed live: `ai_DrlProcessOrderMessage` is
+reached from `ai_DrlRedirectOrder`'s own live sub-handler paths (e.g.
+`ai_DrlShouldAttackNow!=0` builds an order-type-3 record and calls
+`ai_DrlProcessOrderMessage` directly, `00436230:32-42`) and is the function
+orders.md §2 already dyntrace-verified (Stage 6 Task 4.6) as "**the exact
+same** `FUN_00416c10` human clicks use" for AI attacks generally. `FUN_
+004373d0` (`ai_DrlShouldCharge`, read whole): `supply<4` → 0 (no charge);
+`own=FUN_00465a20(unit)` (`combat_DrlUnitFireEstimate`); `def=
+FUN_00465370(firstHexOccupant)` (`combat_DrlHexFireEstimateSum`); `def<1` →
+1 (charge); class==5&&formation==0 (mounted cavalry) → 1 unconditionally;
+`own/def > 4.0` (`_DAT_004ea118`, raw-PE-confirmed above) → 1; else 0.
+`combat_DrlUnitFireEstimate` (`00465a20`, read whole): `supply==0` → 0;
+`FUN_00466190()` (unopened this pass — a global/day-phase multiplier, same
+family as the boost table combat.md's Stage 8 turn-schedule pin already
+covers) × `FUN_00466350(unit,99999,0,99999, Range>1 ? weaponRangeCol :
+99999)` (unopened, a per-target fire-capability roll) × effective strength
+(`combat_DrlEffectiveStrength`, scaled ×`_DAT_004ea340` if Range>1, further
+×`_DAT_004ea348` if class==5&&formation==1), `combat_DrlRoundToInt`, capped
+at 9999. `combat_DrlHexFireEstimateSum` (`00465370`, read whole): sums
+`combat_DrlUnitFireEstimate` over every occupant of the unit's own current
+hex. Confirmed verbatim (the design spec's Task 6 brief cites this same
+function family as `fireEstimateBaseTerm` — this pass supplies the real
+names).
+
+**Auto-answer verdict, a THIRD finding (a genuine original-game quirk, not
+a brainstorm error since the brainstorm didn't examine this).**
+`FUN_00477660` case `0x70` (`:55-60`, read whole) auto-answers AI-autoplay's
+confirm modal via `DAT_004fd4cc < g_SideMoralePool[0]>>2` (Confederate
+slot, hardcoded — matches the existing `g_SideMoralePool` annotation's own
+citation of this quirk). But `combat_DrlCheckAttackMoraleAffordable`
+(`00464a70`) — the function that raises the Charge confirm modal via THIS
+SAME opcode `0x70` — **never writes `DAT_004fd4cc` anywhere in its own
+body.** A corpus-wide grep for every writer of `DAT_004fd4cc` finds exactly
+three: `combat_DrlAttemptRally` (`00463b40:29,57`, Rally's own cost, the
+value the existing annotation attributes this global to), the
+design-time-only dead branch of `input_HandleUnitBoxClick` (`0047b6f0:81`,
+never reached once `g_ScenarioLoaded!=0`), and `FUN_00427070` (the OLD,
+dead `Combat.c`-engine "check for morale boost" twin of `00464a70` — same
+two modal ids 36/37/382/387, same `_atoi`/`strength*ratio` shape, superseded
+per the Stage 6 dyntrace verdict — its own `:37` DOES write
+`DAT_004fd4cc=iVar4` right before its own `0x70` modal, a write that
+appears to have been dropped when the mechanic was carried over into the
+live `combatrl.c` engine's `00464a70`). **Net effect: under AI auto-play, a
+Charge confirm is auto-answered against whatever `DAT_004fd4cc` last held
+from the most recent Rally cost check (or 0, if none this session) — not
+the charge's own just-computed cost.** Disclosed as a genuine original-game
+quirk; the port's `aiShouldCharge`/auto-answer (Task 6) should NOT
+replicate this staleness (there is no port-side equivalent of
+`DAT_004fd4cc` to accidentally desync) — port `plan.cost <
+state.moralePool[0]>>2` using the CHARGE's own just-computed cost, per the
+design spec's own Task 6 brief; this note exists so nobody "fixes" the port
+to match a byte-for-byte replay of the original's bug.
+
+**CORRECTION 3 — `combat_DrlCalcChargeReadiness`'s first term is NOT
+`stat7`.** `FUN_00465100` (read whole): `((*(int*)(g_UnitDataTable[unit]
+.unk_0x4+0x70) * 4 + leaderBlock+0x6c) * g_FormulaAttackNumberFriendlyScale
+- abs(elev)*elev) * g_FormulaAttackNumberFinalScale`, `elev =
+elevGrid[targetHex] - elevGrid[fromHex]` (`g_MapHexGrid[..].unk_0x30+8`, the
+Stage 10 T6 elevation pin). The brainstorm's own parenthetical
+`"stat7(roster unk_0x4+0x70 = +0x74)"` conflates two different offsets: the
+shard reads `unk_0x4+0x70` verbatim, and `battlefield.md`'s own independently-
+pinned stat layout (cross-confirmed 4 separate times in `combat.md`/
+`battlefield.md`, e.g. `combat.md:3696` "`+0x78`/`+0x74`/`+0x7c` =
+stat8/stat7/stat9") puts stat7 (Organization) at `+0x74`, ONE SLOT AFTER
+`+0x70`. So this formula's first term reads whatever sits at `+0x70` — by
+the same sequential-stat-slot pattern, most likely **stat6**, a field this
+notes corpus has not otherwise characterized — NOT stat7/Organization.
+Recorded as an open item below rather than guessed at; `leaderBlock+0x6c`
+(the u7 slot, `av.tsv` row `0044aed0`) is unaffected by this correction and
+was not independently re-verified this pass (out of scope — already pinned
+via a different task's own citation).
+
+**Strings** (`re/export-resources/string_3.txt`, block 3 = ids 32-47;
+titles from `string_24.txt`/`string_25.txt`; slot=(addr-0x5e0ab0)/4, id via
+`0041a570`'s own `FUN_0041cb10(id,slot)` calls, method per §1a — every slot
+below independently recomputed and matched against the cited line of
+`0041a570`, not copied from the brainstorm):
+
+| slot | addr | id | line | text |
+|---|---|---|---|---|
+| `0x23` | `DAT_005e0b3c` | 36 | `0041a570:71` | "You can not talk those boys into chargin' now. Give 'em some time to recover, or win some real victories and raise the Army's morale." |
+| `0x24` | `DAT_005e0b40` | 37 | `0041a570:72` | "They will do it for you, Sir, but you need to put your silver tongue to work. (%d Army morale points needed to charge)." |
+| `0x26` | `DAT_005e0b48` | 39 | `0041a570:71` (code 7) | "Sir, these lads might have charged for you earlier today, but they are losing heart. Try again when the Army's morale is higher." |
+| `0x27` | `DAT_005e0b4c` | 40 | `0041a570:70` (code 1) | "Sir, there is no chance of attacking that enemy. Time is too short, they are too far away, and the countryside is unforgiving." |
+| `0x28` | `DAT_005e0b50` | 41 | `0041a570:71` (code 2) | "This unit is so beat up, they wouldn't attack a chicken coop." |
+| `0x29` | `DAT_005e0b54` | 42 | `0041a570:72` (code 3) | "What shall we do, stone them? We have no cartridges!" |
+| `0x2b` | `DAT_005e0b5c` | 44 | `0041a570:74` (code 6) | "Sir, cartridges are too low to last through a charge. If we go in in line, we can get off one more good volley." |
+| `0x2c` | `DAT_005e0b60` | 45 | `0041a570:75` (code 9) | "Sir, we cannot engage the enemy in this formation. Form the men up proper, and watch what they can do." (not a Charge-specific refusal — `input_HandleAttackClick`'s own attack-formation auto-fix, `combat.md`'s Dyntrace 2026-07-11 section, usually pre-empts this) |
+| `0x17f` | `DAT_005e10ac` | 382 | `0041a570:` (id/slot pair `0x17e,0x17f`) | "NOTICE" |
+| `0x184` | `DAT_005e10c0` | 387 | `0041a570:` (id/slot pair `0x183,0x184`) | "Morale Boost Question" |
+
+Refusal-code → string mapping (`FUN_00490330`, read whole): 1→40, 2→41,
+3→42, 6→44, 7→39 (default/no-code case, `ai_IsAutoPlayEnabled()==0` only, a
+plain SFX 4 — no string); code 5 = "modal already shown by `00464a70`
+itself," plays no additional string. Confirmed verbatim against the
+brainstorm.
+
+**Mode icon.** `ui_DrawUnitModeIcon` (`0049af00`, read whole) and its sheet
+loader (`004554b0:109-115`, all `0x4a`×`0x19` cuts of `SCRNPART.LBM` via
+`DAT_005815d0`) confirmed verbatim: mode 1 → `dd8`; mode 2,
+`param_2==3` → armed?`dd4`:`dd0`; mode 2, else → armed?`de4`:`de0`; else →
+`de8`. **`param_2==3` resolved**: sole caller is `ui_DrawUnitPanelElements`
+(`0049afd0:104`, `ui_DrawUnitModeIcon(msgId,param_1,...)` where `param_1` is
+this function's own panel-element loop index, called only for `param_1∈
+{3,7}`); a mirroring guard (`:94-96`, `bVar3` true for `param_1==7 &&
+g_CurrentPlayer==0` or `param_1==3 && g_CurrentPlayer==1`) SKIPS the icon
+draw for the "wrong" slot given the current player — so in practice exactly
+one of {3,7} ever actually calls `ui_DrawUnitModeIcon` per render, and it is
+always the one matching `g_CurrentPlayer`. **Practical port rule: draw the
+on/off pair for the CURRENT player's own side; `param_2==3` itself is an
+internal coincidence of the panel-element loop, not something the port
+needs to reproduce structurally.**
+
+Dumped `SCRNPART.LBM` (ILBM/PBM, 640×480, ByteRun1-compressed, 256-color;
+scratch Python reader, session scratchpad only) rows `0x133`-`0x165`, x
+`0`-`0x128`, at 4× scale. Visually: **`de8` (0,0x133)** is bare wood-panel
+background, no sprite — the "no mode" cell, matching its code role
+(`else` fallback with no armed distinction). **`dd0`/`dd4`** (row 1, i.e.
+y=`0x133`) both show the SAME artwork — charging infantry with a
+Confederate battle flag under a bright sky — `dd0` in full bright color,
+`dd4` visibly darker/desaturated (a pressed/"armed" look); **`de0`/`de4`**
+(row 2, y=`0x14d`) are the identical pair with a Union flag instead. This
+resolves the row/column split cleanly: the ROW (y=`0x133` vs `0x14d`)
+selects Confederate-flag vs Union-flag artwork (which, per the `param_2==3`
+mirroring above, always lines up with `g_CurrentPlayer`'s actual side, never
+both at once), and the COLUMN within a row (`dd0` vs `dd4`, `de0` vs `de4`)
+is the bright/dark "off vs armed" pair the code already established.
+**`dd8`/`ddc` resolved**: both cells show the identical art — a brass
+bugle/horn, no side distinction — confirming `dd8` (mode 1, Rally) is a
+single universal icon with no armed toggle drawn, matching
+`ui_DrawUnitModeIcon`'s own mode-1 branch (no `DAT_004f4924` check at all).
+`ddc` is a genuine dead cell: a corpus-wide grep for `DAT_004f2ddc` (the
+loader's own name for this cut) finds ZERO other references anywhere —
+cut from the sheet at load time but never read by any code this corpus
+contains. Left unpinned as to WHY it exists (likely a leftover from an
+earlier, side-differentiated Rally-icon design that was simplified to one
+shared icon); not chased further.
+
+**Clips — already played, no gap.** `av.md`'s own melee/rear-attack clip
+table (already pinned, not amended by this pass) has the Charge clip
+(`attacker, e70, 5`) and handtohand clip (`defender, e70, 9`) firing
+UNCONDITIONALLY on every attack that reaches `0048aba0`/`0048c510` — per
+VIDEO.TXT's own comment, quoted in `av.md`: *"Charge combat: after defender
+and attacker firing, show the defender's handtohand clip for each unit in
+the hex, followed by the attacker's charge clip"* — the original's own
+audio/video engine names ALL melee combat "Charge combat," not just the
+HTHCF-toggled variant. The port's `engine/src/rules/presentation.cpp`
+already emits `VideoAction::kCharge` (`:57`, marked `// unconditional`) and
+`VideoAction::kHandToHand` (`:53`/`:81`) for the melee dispatch, matching.
+**Verdict: no gap keyed on the HTHCF flag specifically exists or should be
+added — Task 5 does not touch clip logic.**
+
+**Port implications (binding values, Task 3-6):**
+
+- `chargeReadiness`/`planCharge` per `combat_DrlCheckAttackMoraleAffordable`'s
+  control flow above, unchanged from the design spec's own Task 3 brief —
+  every branch this pass re-verified matches. The one open item is the
+  readiness formula's first term (CORRECTION 3): port it reading roster
+  `+0x70` (whatever field the build task's own `roster.h` already exposes at
+  that offset, if any — if none exists yet, this is a NEW field the build
+  task must add, not a re-use of the existing `stat7`/organization getter).
+- The free-charge path (`an>threshold`, `troopsInHex==0`, or
+  `effStr/troopsInHex>6.0`) returns `kNone`/`cost=0`/`needsConfirm=false`
+  with the armed flag left SET in the original (§5's own citation) — the
+  design spec's Task 3 brief already has this right; this pass found no
+  code path that clears `DAT_004f4924` on any of these three returns
+  (`00491260`/`00464a70` both read whole, confirmed).
+- AI (Task 6): implement `aiShouldCharge` from `ai_DrlShouldCharge`
+  (`004373d0`) exactly as ported above; do NOT port anything from
+  `ai_DrlExecuteOrder`'s dead `:398-430` block (CORRECTION 2) — there is
+  nothing there to port, it never runs. `combat_DrlUnitFireEstimate`/
+  `combat_DrlHexFireEstimateSum` need `FUN_00466190`/`FUN_00466350`
+  (both unopened this pass) or an honestly-disclosed approximation if the
+  port's existing fire-estimate helpers don't already cover them.
+- Auto-answer (Task 6): use the CHARGE's own cost, not a port-side replica
+  of the `DAT_004fd4cc` staleness bug (see that verdict above).
+- Annotation renames this pass made (functions.d): `00465100` →
+  `combat_DrlCalcChargeReadiness` (probable — SHAPE-derived, the constant
+  identities/roster-offset semantics are not fully closed, see CORRECTION 3);
+  `00465a20` → `combat_DrlUnitFireEstimate` (probable); `00465370` →
+  `combat_DrlHexFireEstimateSum` (probable); `004373d0` →
+  `ai_DrlShouldCharge` (probable); `004752d0` → `state_ClassifyHexOccupant`
+  (probable — returns 0=empty/1=friendly/2=enemy relative to the caller's
+  own side/unit); `0047b6f0` → `input_HandleUnitBoxClick` (probable — the
+  PC_UNIT1 click handler; delegates straight to `input_HandleUnitActionClick`
+  once `g_ScenarioLoaded!=0`, i.e. in every real battle; its own
+  design-time-only body, `DAT_005f4f30`/`DAT_005f4f34`/`FUN_004caab0`, is
+  UNRELATED to Charge and was not re-characterized this pass beyond what the
+  existing `g_SideMoralePool` annotation already says).
+
+**Unpinned, left for later passes:**
+
+- The readiness formula's `unk_0x4+0x70` field identity (CORRECTION 3) —
+  needs its own cross-reference pass against `roster.h`'s existing u1-u9
+  stat inventory (is it stat6, or a field this corpus hasn't named at all?).
+- `FUN_00466190`/`FUN_00466350` (inside `combat_DrlUnitFireEstimate`) — the
+  day-phase multiplier and the per-target fire-capability roll; not opened
+  this pass, needed for Task 6's port to be exact rather than approximated.
+- `ai_DrlRedirectInfantry67`/`ai_DrlRedirectCavalry67`/etc.'s own bodies —
+  confirmed (corpus-wide grep) that NONE of them touch the charge machinery,
+  but their own actual order-emission logic (what DO they do for a
+  Charge?-eligible unit, if not charge?) was not read this pass; possibly
+  relevant to a future AI-quality pass, not blocking Task 6.
+- `DAT_004ffe2c` (the `__adj_fdiv_m32i` alternate-division branch inside both
+  `combat_DrlCheckAttackMoraleAffordable` and `ai_DrlShouldCharge`) — the
+  SAME uncharacterized flag `combat.md`'s open item 4 already flags for the
+  attrition formula; not independently chased here.
+- `0047b6f0`'s own design-time-only body (`FUN_004caab0`, the `DAT_005f4f30`/
+  `DAT_005f4f34` pair) — confirmed dead once `g_ScenarioLoaded!=0` (the
+  existing `g_SideMoralePool` annotation's own reading, re-confirmed this
+  pass) but not otherwise characterized; irrelevant to Charge.
+- The Charge cursor's own bitmap identity (`0xcb2`) — out of scope per the
+  design spec (filed as "the port's cursor is a placeholder pair").
+
 ## 2. Move gesture — click → dispatch chain
 
 Confirms Stage 5's `input_PixelToHex` (`004748d0`)/`input_HitTestUnitsAtPixel`

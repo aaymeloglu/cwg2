@@ -3427,8 +3427,29 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
    elides these functions' own call arguments) for a previously-unread
    SECOND round each of `0048aba0`/`0048c510` run ONLY in HTHCF mode
    (`g_HthcfMode`, set when the order's own subtype is 3 — a rare, still-
-   unmodeled attack-order variant) — this round calls `FUN_00465830`, NOT
-   `FUN_004654d0`, but `00465830_FUN_00465830.c:40-47` carries the
+   unmodeled attack-order variant) — **CORRECTION (Stage 11 Task 2 pin,
+   `orders.md` §1b): "run ONLY in HTHCF mode" describes when this
+   investigation FOUND these twelve call sites (while tracing the
+   HTHCF/subtype-3 variant), not when the second-exchange BLOCK containing
+   them actually fires at runtime.** The "Build task landed" section below
+   (Stage 8 W3 fix round) settles that separately, with the OPPOSITE
+   practical effect: `0048aba0`'s second exchange is forced to fire
+   whenever `g_HthcfMode==0` (an ORDINARY, un-toggled attack) via its own
+   `local_14==0 && g_HthcfMode==0` OR-clause, and `0048c510`'s second
+   exchange has no `g_HthcfMode` conjunct at all and always fires. Since
+   `secondExchangeFires` is ported unconditional for melee/rear (that same
+   section's own conclusion), these twelve rows' "HTHCF, non-rear"/"HTHCF,
+   REAR" context labels describe the call sites the way this sub-section's
+   own read reached them — they do NOT mean the calls are exclusive to a
+   Charge/HTHCF attack. Every ordinary melee/rear attack this port resolves
+   reaches this exact SAME second round of calls too (subtype 3 is one way
+   in, but not the only way the second exchange fires). Now that Stage 11
+   Task 2 has pinned Charge/HTHCF end to end (`orders.md` §1b): subtype 3
+   IS the Charge order (`input_ApplyAttackCommand`'s `payload[2]==3`,
+   `0044d2b0:23-32`), so "a rare, still-unmodeled attack-order variant" is
+   itself now stale — it is modeled, Stage 11. — this round calls
+   `FUN_00465830`, NOT `FUN_004654d0`, but `00465830_FUN_00465830.c:40-47`
+   carries the
    IDENTICAL `param_3`-gated block (own constants, own structure, same
    `_g_FireEstimateElevScale`/`_DAT_004ea350`) — TWELVE real call sites
    (eleven fit the rule with zero exceptions; `0048e740:204` is the one
