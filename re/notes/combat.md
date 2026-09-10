@@ -4692,13 +4692,18 @@ not by any grep or byte scan.
 | `input_ApplyRallyFailCommand` (`0044ca90`) | `:8` | `+=` | `strength * payload[1] / -10` | `g_UnitDataTable[unit].side` |
 | `input_ApplyAttackCommand` (`0044d2b0`) | `:24-26` | `+=` | `strength * payload[8] / -5`, surrender sub-type (`payload[2]==3`) only | `g_CurrentPlayer` |
 | `input_HandleUnitActionClick` (`00417d20`) | `:6-10` | read | compared against `combat_DrlCalcRallyCost` (`00463aa0`) | clicked unit's own `.side` |
-| `FUN_00464a70` | `:55` | read | compared against `strength * rollCount / 5` | acting unit's own `.side` |
+| `combat_DrlCheckAttackMoraleAffordable` (`00464a70`) | `:54-58` (block) / `:59-65` (confirm) | read | `:54` `strength(DAT_005f3168) * rollCount / 5`; `:55` blocks unconditionally if pool short; `:59-65` else confirm-prompts, commits `rollCount` to the out-param on IDYES | attacking unit's own `.side` |
 | `ui_ScenEditApplySettings` (`00470f90`) | `:117-123` | write | `_atoi` of two dialog fields (design-time) | literal (Union field, then Confederate field) |
 | `FUN_00471310` | `:104-108` | write | `_atoi` of two dialog fields (design-time, sibling wizard page) | literal |
 | `ui_ScenEditInitNewScenario` (`00470e70`) | `:47-48` | write | `= 0` (design-time "New Scenario" init) | literal |
 | `ui_ScenEditDlg` (`004706c0`) | `:114-117` | read | `sprintf` display (design-time) | literal |
 | `ai_FormatGameDate` (`004c4860`) | `:47-74` | read | title-bar readout, alongside `g_SupplyPoolConfederate`/`Union` | literal |
-| `FUN_00477660` | `:51-57` | read | `DAT_004fd4cc < pool>>2` (AI-pacing comparison) | literal (Confederate slot only) |
+
+`FUN_00477660` is NOT itself a gameplay reader of this pool (correction
+below) — it is the AI message-answer dispatcher (`FUN_00483e50`'s
+autoplay auto-answer), and its `case 0x70` happens to consult
+`g_SideMoralePool[0]` (Confederate slot, hardcoded) while auto-answering
+`combat_DrlCheckAttackMoraleAffordable`'s own confirm modal.
 
 Plus the BY-ADDRESS hidden accessors (below): `loader_ReadScfMetadata`
 (`00471f80`, write), `save_WriteSafState` (`00408fd0`, read-for-serialize),
@@ -4812,7 +4817,40 @@ ever adds mid-battle save/load, persist this field the same way
 `Scenario`'s other fields already round-trip — no NEW serialization
 concept is needed, this is the same `morale` field already in
 `Scenario::morale`, just mutated in place during a battle rather than only
-read once at load.
+read once at load; (6) **a third live consumer this pass surfaced, NOT
+currently modeled by the port at all** (spec-review fix round,
+2026-09-09): the original gates the ATTACK order's own surrender sub-type
+(payload subtype `3`, selected by `input_HandleAttackClick`'s own
+`DAT_004f4924` toggle) behind an affordability check against this SAME
+pool — see the corrected accessor-table row for `combat_DrlCheckAttackMoraleAffordable` above and
+the GH-issue paragraph immediately below. This is a disclosed gap, not
+Task 8/11 scope unless the coordinator folds it in.
+
+> **Follow-up issue text (paste as-is):** The original CWG2 gates a
+> player-initiated ATTACK order's "surrender" sub-type (attack payload
+> subtype `3`, selected by `input_HandleAttackClick`'s (`00416c10`) own
+> `DAT_004f4924` toggle) behind an affordability check against the
+> per-side morale pool (`g_SideMoralePool`/`004ec19c`, `re/notes/combat.md`'s
+> Stage 10 Task 7 pin) — a mechanic the port does not currently implement
+> at all. The gate is `combat_DrlCheckAttackMoraleAffordable` (`00464a70`, called from `combat_DrlCanWeAttack`,
+> `00491260:72`, itself reached from `input_HandleAttackClick`): it computes
+> `cost = strength(DAT_005f3168) * rollCount / 5` where `rollCount` (1-5)
+> is the smallest roll clearing a `combat_DrlCalcAttackNumber`-based
+> threshold (`combat_DrlCheckAttackMoraleAffordable:44-53`); if `pool[attacker.side] < cost` it
+> BLOCKS the attack unconditionally (`:54-58`, a plain acknowledge-only
+> modal, no player choice); otherwise, when `cost>0`, it raises a Yes/No
+> CONFIRM modal and only commits on the player's confirmation (`:59-65`),
+> writing `rollCount` into the submitted attack command's own `payload[8]`
+> — which `input_ApplyAttackCommand`'s (`0044d2b0:24-26`) surrender-subtype
+> handler then re-debits from the SAME pool as `strength(DAT_005f3168) *
+> payload[8] / -5`. The port's attack-order path
+> (`engine/src/rules/combat.cpp`) has no equivalent cost check, confirm
+> prompt, or debit for this attack sub-type — the "compel surrender" attack
+> option and its morale-pool cost are entirely unmodeled. Needs a new UI
+> confirm flow plus a new attack-order code path, not just a data change;
+> tracking as its own follow-up rather than folding into Task 8 (ports
+> `combat_DrlAccumulateComboMoraleAndVp`) or Task 11 (ports the Rally
+> cost gate/debit), since it's a third, independent consumer of the pool.
 
 **Unpinned, explicitly:** none for this pool's own life-cycle. The one
 open, out-of-scope item is `FUN_004057a0`'s own full characterization
