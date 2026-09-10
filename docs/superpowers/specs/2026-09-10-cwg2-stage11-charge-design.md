@@ -150,8 +150,17 @@ All from `re/export/decomp` shards unless noted; raw-PE reads marked.
   `DAT_00519e48 != 0 || (local_14 == 0 && g_HthcfMode == 0)`; i.e. skipped
   only when the defender stands (outcome 0), the hex stays occupied
   (`local_14 == 0`) AND HTHCF is on (combat.md "Build task landed", the
-  corrected polarity; port `combat.cpp:2347` `secondExchangeFires`). The
-  rear-attack wrapper `0048c510` has no HTHCF conjunct. combat.md's older
+  corrected polarity; port `combat.cpp:2347` `secondExchangeFires`).
+  ~~The rear-attack wrapper `0048c510` has no HTHCF conjunct.~~ **CORRECTION
+  (Task 4 spec review, 2026-09-10, coordinator-verified at the shard):**
+  `0048c510:330` carries the IDENTICAL conjunct (`local_10 == 0 &&
+  g_HthcfMode == 0`; `:41-42` set both flags from `param_4 == 3`); the
+  Stage 8 W3 "no conjunct" reading cited a later, unrelated `local_10`
+  decision (`:683-698`). A charge skips the second exchange on melee AND
+  rear dispatch, the attack-time debit applies to both (it precedes
+  dispatch, `0044d2b0:22-30`), and the two-supply gate is keyed on the
+  attacker's weapon Range <= 1 (only `combat_DrlCanWeAttack` carries it;
+  `00416c10:29-40` routes Range>1 through `FUN_00490430`). combat.md's older
   ":3428 run ONLY in HTHCF mode" table note is the pre-correction reading;
   Task 2 reconciles it with a CORRECTION note.
 - **Clips/voice.** av.md already pins the melee wrappers' Charge clip
@@ -248,7 +257,7 @@ truncating toward zero like the original's `idiv`) and `units[0].historyStat
 += chargeRolls` (the quirk, cited); `secondExchangeFires = melee/rear &&
 !(charge && dispatch==kMelee && primaryDefenderOutcome==kNone && hex still
 occupied)`. `AttackResult` gains `bool charged; int chargeCost;`. Rear
-dispatch: unaffected. Ranged dispatch with `charge` set: ignored (the
+dispatch: ~~unaffected~~ **CORRECTED (T4 review): same skip and debit as melee.** Ranged dispatch with `charge` set: ignored (the
 original clears the flag). Combat log: `CHARGE|` line beside `RALLY|`.
 Tests: the skip fires only on the stand-fast case (three fixtures: stands
 + occupied → skipped; retreated → fires; destroyed/hex emptied → fires);
