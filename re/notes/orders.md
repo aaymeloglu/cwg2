@@ -80,21 +80,25 @@ top-level branch, `av.tsv`'s own row):
    type].MP (g_UnitTypeTable+0x30)`. `UNITTYPE.TXT`'s own header names column
    3 `MP` (`head -1 iso/CWG2DATA/SPREAD/UNITTYPE.TXT`: `ID Description class
    MP Stack ...`, columns 0-indexed, `+0x2c`=col2/`class`, `+0x30`=col3/`MP`,
-   per `docs/formats/spread.md`'s existing offset map) — the port's own
-   established name for this exact field is **`fullMP`**, already used twice
-   elsewhere in this file: the ZOC-allowance threshold (`orders.md:128`,
-   `unitType+0x30`) and, decisively, `ui_SweepIdleUnitsForAutoRest`'s own
-   "untouched this half" discriminator (`orders.md:1049`,
+   per `docs/formats/spread.md`'s existing offset map) — this RE-notes file's
+   own descriptive name for the field is **`fullMP`** (an RE-notes label
+   only, NOT a port symbol — `grep -rn fullMP engine/src` is empty; the
+   port reads this UNITTYPE column BY NAME, `findColumn(unitTypes, "MP")`,
+   at `engine/src/rules/orders.cpp:643` and `engine/src/rules/turn.cpp:23`).
+   `fullMP` is already used twice elsewhere in this file: the ZOC-allowance
+   threshold (`orders.md:376`, `unitType+0x30`) and, decisively,
+   `FUN_004c00b0`'s (the idle-unit auto-rest/resupply sweep) own "untouched
+   this half" discriminator (`orders.md:1297`,
    `movePoints(+0xa0)==UNITTYPE[unitTypeId].fullMP(g_UnitTypeTable+0x30)`
    verbatim), corroborated by a 4th independent reader this pass
    (`state_ComputeHexMoveCost`, `00414e30:183`,
    `*(int*)(...+0x60)*100+0x30+g_UnitTypeTable`) and the corpus's own `MP`
    column distribution (6-21 across all 17 unit types — a plausible base
    move allowance, never fractional/boolean-shaped). Since `movePoints` is
-   only ever reset UP TO `fullMP` (`state_ResetUnitsForNewTurn`) and only
-   decreases afterward, `movePoints>=fullMP` is equivalent in practice to
-   `movePoints==fullMP` — **Rally requires the unit to be fully idle this
-   half** (the SAME discriminator `ui_SweepIdleUnitsForAutoRest` uses),
+   only ever reset UP TO the type's `MP` value (`state_ResetUnitsForNewTurn`)
+   and only decreases afterward, `movePoints>=MP` is equivalent in practice
+   to `movePoints==MP` — **Rally requires the unit to be fully idle this
+   half** (the SAME discriminator `FUN_004c00b0`'s idle sweep uses),
    consistent with Rally ending the unit's MP unconditionally on either
    outcome (step 6). On failure: modal `FUN_00483e50(0x66,3,0,DAT_005e10ac,
    DAT_005e0dcc)` — title id **382** "NOTICE" (`string_24.txt`, Task 9's own
@@ -226,24 +230,40 @@ Neither handler is Combat.c/DRL-side — both are plain `input_Apply*`
 handlers off `input_ProcessCommandQueue`'s switch, confirming Rally is a
 pure input/order-layer mechanic, not a combat-resolution one.
 
-**Roster `+0xe4` (`unk_0xd4+0x10`), identified.** Grepping every
-`unk_0xd4+0x10`/`unk_0xd4[0x10]` site in the corpus (`004975e0`,
-`00497eb0`, `00497760_combat_DrlExecuteRetreatOrSurrender`) shows this is a
-**transient per-resolution retreat-outcome scratch flag**, values
-`0`=unresolved/idle, `1`=a legal retreat hex was found (the unit will be
-moved there), `2`=trapped (no legal retreat hex — falls to the
-surrender/destroy branch, `FUN_00498810`). It is written by
-`FUN_004975e0`/`combat_DrlExecuteRetreatOrSurrender` while resolving a
-routed unit's retreat destination and consumed within the SAME call (its
-sibling dword at `+0xe8`, `unk_0xd4+0x14`, holds the candidate hex/path
-value, `99999` sentinel = none found) — it is scratch space for ONE
-retreat-resolution pass, not persistent per-turn unit state. `'Y'`
-zeroing it is defensive: a unit that just un-routed has no retreat
-resolution in flight, so this scratch flag is reset to its idle baseline
-alongside the outcome code it's bundled with in the same write block. **Not
-a state the port needs to model** — Task 11 has no equivalent "retreat
-destination scratch" concept and doesn't need one; this is IDENTIFIED, not
-disclosed-unpinned.
+**Roster `+0xe4` (`unk_0xd4+0x10`), identified, with a persistence caveat.**
+Grepping every `unk_0xd4+0x10`/`unk_0xd4[0x10]` site in the corpus
+(`004975e0`, `00497eb0`, `00497760_combat_DrlExecuteRetreatOrSurrender`)
+shows this is a **retreat-outcome resolution flag**, values `0`=unresolved/
+idle, `1`=a legal retreat hex was found (the unit will be moved there),
+`2`=trapped (no legal retreat hex — falls to the surrender/destroy branch,
+`FUN_00498810`). It is written by `FUN_004975e0`/
+`combat_DrlExecuteRetreatOrSurrender` while resolving a routed unit's
+retreat destination, and IS consumed within the same call that sets it
+(its sibling dword at `+0xe8`, `unk_0xd4+0x14`, holds the candidate
+hex/path value, `99999` sentinel = none found) — so it behaves as scratch
+space across one completed resolution pass. But `00497760`'s own entry
+check (`:71-108`) re-tests `== 2` from a PRIOR call before doing any new
+work (`if (*flag==2 && (no-path-now || ...)) { ...surrender/destroy... }`,
+`:71-79`), and **the ONLY writer that resets this flag to `0` anywhere in
+the corpus is `input_ApplyRallyCommand`'s (`0044c850`) own `'Y'`-success
+zero-write** — nothing else clears it. So a unit left at `2` (trapped, but
+not yet actually destroyed/surrendered on that same pass, if that's
+reachable) COULD carry the flag across calls/turns rather than it being
+guaranteed same-pass-only scratch; **not disproven this pass, only
+untested**. Either way, `'Y'` zeroing it is defensive: a unit that just
+un-routed has no retreat resolution that should still matter, so this flag
+is reset to its idle baseline alongside the outcome code it's bundled with
+in the same write block. **Not a state the port needs to model** — Task 11
+has no equivalent "retreat destination scratch" concept and doesn't need
+one, regardless of how the cross-call persistence question above resolves;
+this is IDENTIFIED, not disclosed-unpinned.
+
+**NOTE (not part of the binding pin):** both apply handlers (`0044c850`/
+`0044ca90`) carry a SECOND, redundant `movePoints=0` write later in their
+bodies, guarded by `FUN_0044a670(*param_1)==0` (an outcome-code recompute
+call) — harmless (movePoints is already 0 by then from the unconditional
+write above) but worth knowing about if a future pass greps for `movePoints
+=0` sites and finds two per handler.
 
 **MP consequence & undo — confirmed.** Both handlers set `movePoints = 0`
 UNCONDITIONALLY (quoted above; no branch skips it on either outcome) — a
@@ -261,8 +281,12 @@ treatment, since Rally shares their exact undoable-bit signature.
 
 **Port implications for Task 11/12 (binding values):**
 
-- Precondition A: `unit.movePoints >= unitTypes.fullMP` (equivalently, given
-  `movePoints` never exceeds `fullMP`, `unit.movePoints == unitTypes.fullMP`).
+- Precondition A: `unit.movePoints >= unitTypes.cell(typeRow, "MP")` (the
+  port's own `findColumn(unitTypes, "MP")` pattern, `orders.cpp:643`/
+  `turn.cpp:23` — NOT a `fullMP` member; that's this RE-notes file's own
+  descriptive name for the column, not a port symbol). Equivalently, since
+  `movePoints` never exceeds that column's value,
+  `unit.movePoints == unitTypes.cell(typeRow, "MP")`.
 - Precondition B: `g_SideMoralePool[unit.side] >= calcRallyCost(unit)`,
   `calcRallyCost = (strength * rollForCost) / 10` (integer division),
   `rollForCost` from the SAME 1-5 threshold ladder `attemptRally`'s own
