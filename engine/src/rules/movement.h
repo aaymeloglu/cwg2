@@ -217,25 +217,14 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
 // keeps using it via that include.
 int unitStackOf(const BattleUnit& u, const SpreadTable& unitTypes);
 
-// [RE 0045bd70:30] state_ValidateMoveOrder's own FIRST check, before any
-// path work at all: `if (*(int*)(g_UnitDataTable[unit].unk_0xa4+8)==2) {
-// FUN_00483e50(0x66,3,0,DAT_005e10ac,DAT_005e0d4c); return 0; }` -- roster
-// +0xac is BattleUnit::outcomeCode (battle_state.h's own citation); a
-// routed unit (==2) is refused a move order outright, unconditionally,
-// before computing a path or checking MP. `DAT_005e0d4c`'s text was pinned
-// via the g_ResourceStringCache slot-index scheme combat.md's "Open/bounded
-// items" #2 citation already established for this SAME modal family
-// (title `DAT_005e10ac` -> slot 0x17f(383) -> resourceId 0x17e(382) ->
-// "NOTICE", `FUN_0041cb10(0x17e,0x17f)` at re/export/decomp/0041a570_
-// FUN_0041a570.c:419): slot = (0x5e0d4c-0x5e0ab0)/4 = 0xa7(167); that
-// file's own line 203, `FUN_0041cb10(0xa7,0xa7)`, shows resourceId==167 too
-// (the sequential resourceId==slot+1 remap breaks into a flat identity
-// somewhere before slot 0xa4, confirmed directly by reading the
-// surrounding calls) -- RT_STRING block `167/16+1== 11`, `string_11.txt`
-// id 167: "Sorry, General. We love our country so much, we are running
-// back to it!" (re/export-resources/string_11.txt). Stage 10 Task 9's own
-// binding rejection-modal text -- movement.h/executeMove's own citation is
-// the sole consumer.
+// [RE 0045bd70:30] state_ValidateMoveOrder's own first check, before any
+// path work: a routed unit (BattleUnit::outcomeCode==2) is refused a move
+// order outright via FUN_00483e50(0x66,3,0,DAT_005e10ac,DAT_005e0d4c).
+// DAT_005e0d4c is g_ResourceStringCache slot (0x5e0d4c-0x5e0ab0)/4 = 0xa7;
+// re/export/decomp/0041a570_FUN_0041a570.c:203's own loader call,
+// FUN_0041cb10(0xa7,0xa7), gives resourceId 0xa7(167) too -- RT_STRING
+// block 167/16+1=11, string_11.txt id 167 (its own embedded line break
+// collapsed to the literal whitespace already there, per the source file).
 inline constexpr const char* kRoutedMoveRefusal =
     "Sorry, General. We love our country so much, we are running back to it!";
 

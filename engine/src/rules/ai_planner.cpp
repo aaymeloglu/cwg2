@@ -518,7 +518,7 @@ void emitForGroup(const BattleState& state, AiGroup& g, int groupIndex, const Sp
         // input_HandleAttackClick/00416c10 has no +0xac gate, so attacks
         // stay eligible -- or never moves the unit at all: kDigIn/kRest/
         // kNoop).
-        if (state.units[size_t(unitIdx)].outcomeCode == 2 &&
+        if (isRouted(state.units[size_t(unitIdx)]) &&
             (order->action == AiAction::kMoveToCombatLine || order->action == AiAction::kMoveToScoredHex ||
              order->action == AiAction::kMoveAdjacent)) {
             continue;

@@ -77,6 +77,12 @@ struct BattleUnit {
     bool operator==(const BattleUnit&) const = default;
 };
 
+// [RE 0045bd70:30] roster +0xac == 2, GH #20's own reading of BattleUnit::
+// outcomeCode above -- the one predicate every routed-unit call site (the
+// move-block, the AI planner filter, the render facing override) should
+// share rather than re-spelling the magic number.
+inline bool isRouted(const BattleUnit& u) { return u.outcomeCode == 2; }
+
 // Original UNITTYPE ID via the authored roster, or -1 if unresolved.
 int unitTypeIdOf(const BattleUnit& unit, const Roster& roster);
 

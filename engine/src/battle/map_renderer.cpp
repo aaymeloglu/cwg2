@@ -588,7 +588,7 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
         // pose 2 ("fleeing"); facing==3 (a broken-gun pose per unitgfx.md)
         // is dead content in the original (no writer produces it) --
         // document-only, never emitted here.
-        const int facing = bu.outcomeCode == 2 ? 2 : bu.formation;
+        const int facing = isRouted(bu) ? 2 : bu.formation;
         const int sizesGate = cellIntAt(*unitTypes_, typeIdx, sizesGateCol_, 0);
         // classThresholds has no entry for a class no unit in the WHOLE
         // scenario resolved to -- can't happen for THIS unit's own class

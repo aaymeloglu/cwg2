@@ -457,10 +457,7 @@ TEST_CASE("legalMoves: infantry cannot enter a cavalry-occupied friendly hex "
     CHECK(reached.count(201) == 1);   // an ordinary neighbor stays reachable
 }
 
-// Stage 10 Task 2b's own regression guard: a Stack-COMPATIBLE pair must
-// stay a legal ENDPOINT under the transit/endpoint split too, not just a
-// legal hex to pass through -- this test already covers that (an
-// endpoint-only assertion, no transit involved), unchanged by the split.
+// Stage 10 Task 2b regression guard: a Stack-compatible pair stays a legal ENDPOINT, unchanged by the transit/endpoint split.
 TEST_CASE("legalMoves: infantry CAN enter an artillery-occupied friendly hex "
           "(Stack 1 vs 2) [RE FUN_004dca30]") {
     const SpreadTable unitTypes = makeStackUnitTypes();

@@ -222,7 +222,7 @@ FloodFillResult floodFillMoveRange(const BattleState& state, int unitIdx,
     // block never produces) is this port's chosen "nothing reachable"
     // shape. Both legalMoves and computeMovePath (this function's only two
     // callers) inherit this via the shared core.
-    if (unit.outcomeCode == 2) return result;
+    if (isRouted(unit)) return result;
 
     result.reached[unit.hexId] = 0;
 
@@ -250,11 +250,7 @@ FloodFillResult floodFillMoveRange(const BattleState& state, int unitIdx,
                 result.reached[neighborHex] = newCost;
                 if (prev) (*prev)[neighborHex] = hexId;
                 pq.push({newCost, neighborHex});
-                // Gated on THIS branch (the bug-fix citation above): must
-                // not fire on an edge that never actually becomes
-                // `neighborHex`'s recorded cost -- the origin hex's own
-                // cost (seeded at the true minimum, 0) can never be beaten
-                // by a step back into it, so this never mis-fires for it.
+                // Gated on THIS branch, not unconditionally -- see the BUG FIX citation above (~:186).
                 if (ev.admission == StepAdmission::transitOnly) result.transitOnly.insert(neighborHex);
             }
         }
@@ -537,7 +533,7 @@ OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const Spre
     // original's own check ORDER and giving the real rejection-modal text
     // (movement.h's own kRoutedMoveRefusal citation) rather than the
     // generic empty-path message. `state` is untouched -- no path computed.
-    if (state.units[size_t(unitIdx)].outcomeCode == 2) return {false, kRoutedMoveRefusal};
+    if (isRouted(state.units[size_t(unitIdx)])) return {false, kRoutedMoveRefusal};
 
     const std::vector<int> path =
         computeMovePath(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, toHexId);
