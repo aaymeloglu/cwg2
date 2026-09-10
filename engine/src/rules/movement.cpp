@@ -580,8 +580,7 @@ OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const Spre
             if (const MapHex* h = hexAt(map, stepHex)) {
                 if (unit.side >= 0 && size_t(unit.side) < h->list8.size()) {
                     const size_t s = size_t(unit.side);
-                    state.vpAccrued[s] += h->list8[s];
-                    state.vpHexValue[s] += h->list8[s];
+                    awardVp(state, int(s), h->list8[s]);
                 }
             }
         }

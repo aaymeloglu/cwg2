@@ -220,4 +220,9 @@ BattleState buildBattleState(const ScenarioSet& set) {
     return st;
 }
 
+void awardVp(BattleState& state, int side, int n) {
+    state.vpAccrued[size_t(side)] += n;
+    state.vpHexValue[size_t(side)] += n;
+}
+
 }  // namespace cwg2

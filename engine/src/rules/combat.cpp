@@ -1096,12 +1096,13 @@ constexpr double kMoraleRatioDampenFactor = 0.75;
 
 namespace {
 // combat_DrlAccumulateComboMoraleAndVp's own VP scale (Stage 10 Task 8,
-// combat.h's own comboMoraleAndVp citation): `delta * 10.0 * 0.01`, both
-// raw-PE-verified (`_DAT_004ea1f8`=10.0 @ `004ea1f8`,
-// `_g_FormulaSeverityCoverScale`=0.01 @ `004ea200`). Folded to one constant
-// here since the two factors are always multiplied together immediately
-// (`00462190.c:167-168`/`:268-269`), never used independently.
-constexpr double kMoraleVpScale = 10.0 * 0.01;
+// combat.h's own comboMoraleAndVp citation): two SEPARATE raw-PE-verified
+// multiplies, kept as two named constants (not folded into one) to match
+// the original's own two-statement shape (`00462190.c:167-168`, attacker;
+// `:268`, defender's single left-associative expression -- both evaluate
+// identically, `(delta * 10.0) * 0.01`).
+constexpr double kMoraleVpRawScale = 10.0;         // `_DAT_004ea1f8` @ `004ea1f8`
+constexpr double kSeverityCoverScale = 0.01;       // `_g_FormulaSeverityCoverScale` @ `004ea200`
 }  // namespace
 
 MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome, int defenderMen,
@@ -1135,10 +1136,10 @@ MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
     // differ (combat.h's own `DAT_004f9ef8` pin), so the gate reduces to
     // `attackerDelta<0 || !attackerDefenderSameSide`.
     out.defenderPoolDelta = out.defenderDelta;
-    out.defenderVp = roundHalfAway(out.defenderDelta * kMoraleVpScale);
+    out.defenderVp = roundHalfAway((out.defenderDelta * kMoraleVpRawScale) * kSeverityCoverScale);
     if (out.attackerDelta < 0 || !attackerDefenderSameSide) {
         out.attackerPoolDelta = out.attackerDelta;
-        out.attackerVp = roundHalfAway(out.attackerDelta * kMoraleVpScale);
+        out.attackerVp = roundHalfAway((out.attackerDelta * kMoraleVpRawScale) * kSeverityCoverScale);
     }
     return out;
 }
@@ -2721,13 +2722,13 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
 
         // Pool/VP writes (Task 8, combat.h's own citation): a plain "add
         // these to state" -- the gate is already resolved inside
-        // comboMoraleAndVp, so no re-derivation here.
+        // comboMoraleAndVp, so no re-derivation here. awardVp (battle_state.h)
+        // is the SAME vpAccrued/vpHexValue pair-write movement.cpp's own
+        // hex-capture award uses.
         state.moralePool[size_t(attacker.side)] += morale.attackerPoolDelta;
-        state.vpHexValue[size_t(attacker.side)] += morale.attackerVp;
-        state.vpAccrued[size_t(attacker.side)] += morale.attackerVp;
+        awardVp(state, attacker.side, morale.attackerVp);
         state.moralePool[size_t(primaryDefender.side)] += morale.defenderPoolDelta;
-        state.vpHexValue[size_t(primaryDefender.side)] += morale.defenderVp;
-        state.vpAccrued[size_t(primaryDefender.side)] += morale.defenderVp;
+        awardVp(state, primaryDefender.side, morale.defenderVp);
     }
 
     result.ok = true;

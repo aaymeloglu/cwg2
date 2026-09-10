@@ -151,4 +151,13 @@ private:
 // references, and enforces the original load-time two-unit cap (00405ff0).
 BattleState buildBattleState(const ScenarioSet& set);
 
+// The `vpAccrued[side] += n; vpHexValue[side] += n;` pair-write every real
+// VP source in the original applies together (`g_BattleVpBySide`/
+// `g_VpHexValueBySide`, always written in the same step -- state.h's own
+// vpAccrued/vpHexValue citation). Three call sites share this shape:
+// movement.cpp's hex-capture award, combat.cpp's comboMoraleAndVp
+// attacker/defender pool/VP writes (Stage 10 Task 8) -- extracted here so
+// none of them can drift out of sync with the other.
+void awardVp(BattleState& state, int side, int n);
+
 }  // namespace cwg2
