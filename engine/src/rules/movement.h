@@ -91,7 +91,7 @@ inline constexpr int kBlockedMoveCost = 99999;
 //     unpinned rule this port does not invent a threshold for, flagged here
 //     rather than silently applied as "no ZOC exists". A future RE pass
 //     should chase 0045d7c0's own boolean shape before this gets added.
-//  6. Enemy-occupied D is handled by stepCost/legalMoves' own admission
+//  6. Enemy-occupied D is handled by evalStep/legalMoves' own admission
 //     gate (movement.cpp), not here -- this function is pure terrain cost.
 //  7. CLIMB (pin step 7): if the (possibly road-overridden) cost is nonzero
 //     and D's elevation exceeds S's (`MapHex::elevGrid`), add the
@@ -218,35 +218,38 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
 int unitStackOf(const BattleUnit& u, const SpreadTable& unitTypes);
 
 // FUN_004dca30's occupancy==1 branch (Stage 7 Wave 5 Task S, [RE
-// FUN_004dca30] + owner ruling -- see stepCost's own citation for the full
-// wiring story): whether a unit whose UNITTYPE "Stack" value is
-// `moverStack` may enter a hex that already holds exactly ONE FRIENDLY unit
-// whose Stack value is `occStack` (the caller has already separately
-// resolved the occupancy==2 cap and the enemy-occupant/same-unit cases --
-// FUN_004dca30's own earlier branches, both already ported before this
-// predicate runs). The original: occStack==0 -> refuse; moverStack==0 ->
-// refuse; moverStack==occStack -> refuse; else allow. Net, from
-// unitStackOf's own corpus values: infantry+cavalry blocked (1==1),
-// artillery+artillery blocked (2==2), infantry+artillery allowed (1 vs 2),
-// Heavy Artillery/naval never pair with anything (Stack==0 always refuses,
-// on either side of the pair). A negative Stack reading (unitStackOf's own
-// -1 "column/row unresolved" sentinel) never gates -- a fixture/scenario
-// that doesn't model the Stack column isn't evidence the original found the
-// pair incompatible, and the real corpus always resolves.
+// FUN_004dca30] + owner ruling -- see `legalMoves`' own citation for the
+// full wiring story, corrected by Stage 10 Task 2b below): whether a unit
+// whose UNITTYPE "Stack" value is `moverStack` may ENTER (as a move's own
+// DESTINATION -- Task 2b's own correction, see `legalMoves`) a hex that
+// already holds exactly ONE FRIENDLY unit whose Stack value is `occStack`
+// (the caller has already separately resolved the occupancy==2 cap and the
+// enemy-occupant/same-unit cases -- FUN_004dca30's own earlier branches,
+// both already ported before this predicate runs). The original:
+// occStack==0 -> refuse; moverStack==0 -> refuse; moverStack==occStack ->
+// refuse; else allow. Net, from unitStackOf's own corpus values:
+// infantry+cavalry blocked (1==1), artillery+artillery blocked (2==2),
+// infantry+artillery allowed (1 vs 2), Heavy Artillery/naval never pair
+// with anything (Stack==0 always refuses, on either side of the pair). A
+// negative Stack reading (unitStackOf's own -1 "column/row unresolved"
+// sentinel) never gates -- a fixture/scenario that doesn't model the Stack
+// column isn't evidence the original found the pair incompatible, and the
+// real corpus always resolves.
 //
 // NAVAL-CLAUSE CHECK (Task S's own brief asked this be verified before
-// wiring the gate in): orders.md's "Stage 7 Task 1 full re-read" separately
+// wiring the gate in; re-verified unaffected by Task 2b's own transit/
+// endpoint split): orders.md's "Stage 7 Task 1 full re-read" separately
 // documents a DIFFERENT class-conditioned clause in the original
 // (state_MoveStepLegalCost, keyed on the MOVER's own class==0xb/0xc under a
 // mode flag never live for an ordinary move) that blocks naval movers from
-// ANY occupied friendly hex. This port's stepCost never ported that clause
-// -- grepped, confirmed absent -- so there was nothing to fold here; the
-// Stack==0 rule above SUBSUMES its effect for an ordinary move regardless
-// (a naval mover's own Stack is always 0, so `moverStack == 0` alone refuses
-// it against ANY friendly occupant, matching-and-then-some what the
-// unported clause did) and additionally reaches the occupant-is-naval
-// direction the original clause never modeled (occStack==0), which the
-// owner's "apply uniformly" ruling above already sanctions.
+// ANY occupied friendly hex. This port never ported that clause -- grepped,
+// confirmed absent -- so there was nothing to fold here; the Stack==0 rule
+// above SUBSUMES its effect for an ordinary move regardless (a naval
+// mover's own Stack is always 0, so `moverStack == 0` alone refuses it
+// against ANY friendly occupant, matching-and-then-some what the unported
+// clause did) and additionally reaches the occupant-is-naval direction the
+// original clause never modeled (occStack==0), which the owner's own
+// endpoint ruling below already sanctions.
 bool stackPairAllowed(int moverStack, int occStack);
 
 // state_FloodFillMoveRange (0045e520, orders.md §3a): a Dijkstra flood-fill
@@ -255,24 +258,51 @@ bool stackPairAllowed(int moverStack, int occStack);
 // 0, even though the original never "moves" onto it -- callers that need
 // "destinations excluding the origin" filter that out themselves).
 //
-// Step legality per hex entered (orders.md "Stacking gate" + this task's
-// own brief): a hex already at the 2-unit stacking cap (state.unitsAt().
-// size() >= 2, all-friendly since occupants of one hex are always the same
-// side -- map_renderer.cpp's own comment) is blocked. A hex holding exactly
-// ONE friendly occupant is gated further by `stackPairAllowed` above (Stage
-// 7 Wave 5 Task S, [RE FUN_004dca30] + owner ruling): the original wires
-// this predicate only into AI movement, combat displacement, reinforcement
-// arrival, and the editor -- CONFIRMED not reached from the human click-move
-// chain (orders.md's "Stage 7 Task 1 full re-read": state_MoveStepLegalCost,
-// the function this port's stepCost is actually modeled on, has no
-// occupant-class read anywhere, only the class-agnostic cap-2 above). The
-// owner separately play-verified the SHIPPED game refuses these pairings in
-// ordinary play and ruled this port applies the rule UNIFORMLY as the
-// movement-admission gate rather than reproducing the original's narrower,
-// uneven wiring -- a deliberate owner-ruled generalization, not a fidelity
-// claim about state_MoveStepLegalCost's own code. Otherwise the real
-// terrain cost from `moveCost` applies, and a step is only taken if the
-// running total still fits the unit's `mp` budget.
+// STAGE 10 TASK 2b -- TRANSIT vs. ENDPOINT, corrected wiring: a hex already
+// at the 2-unit stacking cap (state.unitsAt().size() >= 2, all-friendly
+// since occupants of one hex are always the same side -- map_renderer.cpp's
+// own comment) is blocked OUTRIGHT, as both transit and endpoint -- this,
+// plus the separate enemy-occupied block below, is the ORIGINAL's own
+// COMPLETE admission gate for reachability (`state_MoveStepLegalCost`
+// 0045e900, orders.md:183-189 "Stacking gate -- enforced INSIDE
+// reachability"; the exhaustive "Stage 7 Task 1 full re-read" found no
+// occupant-CLASS/Stack-pair read anywhere in that function, only this
+// class-agnostic cap-2). A hex holding exactly ONE friendly occupant that
+// `stackPairAllowed` refuses (Stage 7 Wave 5 Task S's own gate, [RE
+// FUN_004dca30] + owner ruling) is a REAL, ENTERABLE hex -- the real
+// terrain cost from `moveCost` still applies, a path may freely TRANSIT it
+// -- but it is EXCLUDED from this function's own returned map: it may never
+// be a move's own DESTINATION. Task S's original framing wired
+// `stackPairAllowed` as a uniform ADMISSION gate (blocking transit too);
+// Andy's 2026-09-09 ruling ("movement should operate like the original")
+// corrects that -- the original's own `FUN_004dca30` pair predicate is
+// wired only into AI movement, combat displacement, reinforcement arrival,
+// and the editor, never into the human click-move reachability flood at
+// all, so a uniform TRANSIT block was never faithful; a uniform ENDPOINT
+// block is the owner's own deliberate generalization of the SHIPPED game's
+// observed "two infantry cannot stack" refusal (play-verified, the actual
+// class-pair gate's own code site remains unfound -- GH #15) onto every
+// destination this port's admission gate can reach, without inventing a
+// transit rule the original never had. A step (of either kind) is only
+// taken if the running total still fits the unit's `mp` budget.
+//
+// PORT DIVERGENCE (disclosed, not chased -- GH #15): the original's own
+// flood marks a transit-only hex REACHED (state_FloodFillMoveRange's own
+// "reached" flag has no endpoint/transit distinction at all), so it would
+// render SHADED reachable in the original, with only the actual CLICK
+// refused by whatever unfound site enforces the class-pair rule. This
+// port's `legalMoves` instead omits a transit-only hex from its own result
+// set outright, so the shading overlay (map_renderer.cpp, keyed off this
+// same map) greys it out along with every other non-destination -- a
+// deliberate simplification (this port has no separate "shaded but
+// unclickable" render state to reproduce the original's finer distinction
+// with), not a fidelity claim about the original's own shading.
+//
+// AI CONSUMER (ai_turn_driver.cpp's `closestReachableHexToward`, via
+// `devMoveRangePtr()`): reads this SAME destinations-only map to pick a
+// candidate hex, so its own candidate set shrinks by exactly the
+// transit-only exclusion above too -- unchanged semantics, no separate
+// wiring for the AI seat.
 //
 // Enemy-occupied hexes: this port hard-blocks them as move destinations
 // (Task 10's own attack gesture handles them instead, per this task's own
@@ -330,12 +360,21 @@ const MapHex* hexAt(const ScenarioMap& map, int hexId);
 // The cheapest hex-by-hex path from the unit's current hex to `toHexId`
 // within its current MP budget (Dijkstra, sharing legalMoves' own flood-
 // fill core so the two can never disagree on reachability). Empty if
-// `toHexId` isn't in `legalMoves`' own result set. `result.back() ==
-// toHexId`; the origin hex is NOT included (every entry is a hex actually
-// STEPPED INTO) -- battle_screen.cpp's own move-animation consumer walks
-// this list one hex per animation tick, recentering the camera on any step
-// that falls outside the viewport (orders.md's "MOVE EXECUTOR" per-step
-// recenter rule).
+// `toHexId` isn't in `legalMoves`' own result set -- which, per that
+// function's own Stage 10 Task 2b citation, now ALSO means empty when
+// `toHexId` is a real, reachable hex that a path may only TRANSIT (a
+// single friendly occupant `stackPairAllowed` refuses): `toHexId` itself
+// is never a legal PATH ENDPOINT, even though a path to some hex beyond it
+// may legitimately step through it (see the corpus route through
+// 6837/6836/6835/6834 to 6931, movement_test.cpp). The caller-side
+// contract this empty return already had (battle_screen_input.cpp's click
+// handler, executeMove below) treats it identically either way: "not a
+// legal destination", no separate error shape needed. Otherwise
+// `result.back() == toHexId`; the origin hex is NOT included (every entry
+// is a hex actually STEPPED INTO) -- battle_screen.cpp's own move-animation
+// consumer walks this list one hex per animation tick, recentering the
+// camera on any step that falls outside the viewport (orders.md's "MOVE
+// EXECUTOR" per-step recenter rule).
 std::vector<int> computeMovePath(const BattleState& state, int unitIdx, const SpreadTable& unitTypes,
                                  const ScenarioMap& map, const TileInfoTable& tileInfo,
                                  const TerrFxTable& terrFx, const TransFxTable& transFx, int toHexId);

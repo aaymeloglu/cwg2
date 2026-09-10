@@ -77,16 +77,18 @@ TerrFxTable makeUniformTerrFx(int cost = 1) {
 }
 
 // Like makeUniformTerrFx, but with a row for EVERY class the Stack-pair gate
-// tests below use as a MOVER (1 Infantry, 7 Artillery, 9 Heavy Artillery, 11
-// Frigate -- moveCost resolves off the MOVER's own class only, never the
-// occupant's, so an occupant-only class like Cavalry(5) doesn't need a row
-// here). makeUniformTerrFx's single class-1 row would silently block every
+// tests below use as a MOVER (1 Infantry, 5 Cavalry -- Stage 10 Task 2b's
+// own transit/endpoint split tests use Cavalry as the mover, matching
+// Radford's real corpus class -- 7 Artillery, 9 Heavy Artillery, 11
+// Frigate). moveCost resolves off the MOVER's own class only, never the
+// occupant's, so an occupant-only class doesn't need a row here.
+// makeUniformTerrFx's single class-1 row would silently block every
 // non-infantry MOVER via moveCost's own "no row for this class" fallback
 // BEFORE the stack-pair gate ever gets a chance to be the thing under test
 // -- this fixture isolates the gate from that confound.
 TerrFxTable makeStackTerrFx(int cost = 1) {
     std::string tsv = kTerrFxHeader;
-    for (int cls : {1, 7, 9, 11}) {
+    for (int cls : {1, 5, 7, 9, 11}) {
         for (int formation : {0, 1}) {
             tsv += "1\tGrass\t" + std::to_string(cls) + "\t" + std::to_string(formation) +
                    "\tGrass\t0\t" + std::to_string(cost) +
@@ -455,6 +457,10 @@ TEST_CASE("legalMoves: infantry cannot enter a cavalry-occupied friendly hex "
     CHECK(reached.count(201) == 1);   // an ordinary neighbor stays reachable
 }
 
+// Stage 10 Task 2b's own regression guard: a Stack-COMPATIBLE pair must
+// stay a legal ENDPOINT under the transit/endpoint split too, not just a
+// legal hex to pass through -- this test already covers that (an
+// endpoint-only assertion, no transit involved), unchanged by the split.
 TEST_CASE("legalMoves: infantry CAN enter an artillery-occupied friendly hex "
           "(Stack 1 vs 2) [RE FUN_004dca30]") {
     const SpreadTable unitTypes = makeStackUnitTypes();
@@ -576,6 +582,102 @@ TEST_CASE("legalMoves: naval exclusivity is preserved under the Stack-pair gate 
 
     const auto reached = legalMoves(st, 0, unitTypes, map, tileInfo, terrFx, transFx);
     CHECK(reached.count(203) == 0);
+}
+
+// ---------------------------------------------------------------------------
+// Stage 10 Task 2b: the Stack-pair gate governs DESTINATIONS only -- a hex a
+// single friendly occupant makes incompatible is a real, TRANSITABLE hex
+// (the original's own transit gate is the class-agnostic cap-2 alone,
+// `state_MoveStepLegalCost` 0045e900, orders.md:183-189), just never a legal
+// move ENDPOINT (Andy's own 2026-09-09 "movement should operate like the
+// original" ruling, movement.h's own `legalMoves`/`stackPairAllowed`
+// citations).
+// ---------------------------------------------------------------------------
+
+TEST_CASE("legalMoves/computeMovePath/executeMove: a Stack-pair-incompatible friendly hex is a "
+          "legal TRANSIT hex but never a legal ENDPOINT -- the mover may step ACROSS it to reach "
+          "a hex beyond, but a move landing directly on it is refused exactly like any other "
+          "unreachable destination [RE 0045e900 / orders.md:183-189, Stage 10 Task 2b]") {
+    const SpreadTable unitTypes = makeStackUnitTypes();
+    const ScenarioMap map = makeUniformMap(5, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeStackTerrFx(/*cost=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    // A: cavalry (Stack 1) at 202. B: friendly infantry (Stack 1) at 203 --
+    // A's only neighbor toward the target, and (this map's own uniform
+    // 1-cost grid geometry) the ONLY hex affordable between A and T within
+    // A's 2 MP: every OTHER 2-step route from 202 lands somewhere other than
+    // 204 (T), so 203 is the sole candidate transit hex, not just the
+    // cheapest one. T: 204, empty, hex-distance 2 from A.
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(1000, 0, /*hexId=*/202, 0, /*unitTypeId=*/1004, /*movePoints=*/2),  // cavalry A
+            makeUnit(1001, 0, /*hexId=*/203, 0, /*unitTypeId=*/1001, /*movePoints=*/2),  // infantry B
+        },
+        unitTypes);
+    BattleState st = buildBattleState(set);
+    UndoStack undo;
+
+    const auto reached = legalMoves(st, 0, unitTypes, map, tileInfo, terrFx, transFx);
+    REQUIRE(reached.count(204) == 1);  // T reachable -- the flood TRANSITS B's hex
+    CHECK(reached.at(204) == 2);
+    CHECK(reached.count(203) == 0);    // B's own hex is NOT a legal endpoint (Stack 1==1)
+
+    const std::vector<int> path = computeMovePath(st, 0, unitTypes, map, tileInfo, terrFx, transFx, 204);
+    REQUIRE(path.size() == 2);
+    CHECK(path[0] == 203);  // the cheapest path STEPS THROUGH B's hex
+    CHECK(path[1] == 204);
+
+    {
+        const BattleState before = st;
+        const OrderResult r = executeMove(st, 0, 204, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+        REQUIRE(r.ok);
+        CHECK(st.units[0].hexId == 204);                    // A ends at T
+        CHECK(st.units[1].hexId == before.units[1].hexId);  // B untouched
+        CHECK(st.units[1].men == before.units[1].men);
+        REQUIRE(undo.undoLast(st));
+        CHECK(st.units[0].hexId == 202);  // back to the clean pre-move state for the block below
+    }
+    {
+        // A move landing DIRECTLY on B's hex is refused -- computeMovePath
+        // returns empty for a transit-only `toHexId` exactly like a
+        // genuinely unreachable one (movement.h's own citation), so
+        // executeMove hits its existing "No path" rejection, no new
+        // refusal shape needed.
+        const BattleState before = st;
+        const OrderResult r = executeMove(st, 0, 203, unitTypes, map, tileInfo, terrFx, transFx, &undo);
+        CHECK_FALSE(r.ok);
+        CHECK(r.reason == "No path");
+        CHECK(st.units[0].hexId == before.units[0].hexId);  // refused -- state untouched
+        CHECK(st.units[1].hexId == before.units[1].hexId);
+    }
+}
+
+TEST_CASE("legalMoves: a hex already at the 2-unit stacking cap blocks BOTH transit and "
+          "endpoint, unlike the Stack-pair gate -- cap-2 IS the original's own transit rule "
+          "[RE 0045e900 / orders.md:183-189] (regression guard, Stage 10 Task 2b)") {
+    const SpreadTable unitTypes = makeStackUnitTypes();
+    const ScenarioMap map = makeUniformMap(5, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeStackTerrFx(/*cost=*/1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet(
+        {
+            makeUnit(1000, 0, /*hexId=*/202, 0, /*unitTypeId=*/1004, /*movePoints=*/2),  // cavalry, mover
+            makeUnit(1001, 0, /*hexId=*/203, 0, /*unitTypeId=*/1001, /*movePoints=*/2),  // stacker 1
+            makeUnit(1002, 0, /*hexId=*/203, 0, /*unitTypeId=*/1006, /*movePoints=*/2),  // stacker 2 -- hex full
+        },
+        unitTypes);
+    BattleState st = buildBattleState(set);
+
+    const auto reached = legalMoves(st, 0, unitTypes, map, tileInfo, terrFx, transFx);
+    CHECK(reached.count(203) == 0);  // full hex -- blocked as both transit and endpoint
+    CHECK(reached.count(204) == 0);  // T unreachable -- 203 was the only route in (sanity: NOT
+                                     // just excluded-as-endpoint-but-still-transitable, like the
+                                     // Stack-pair sibling test above)
+    CHECK(reached.count(201) == 1);  // an ordinary neighbor stays reachable (sanity floor)
 }
 
 // [RE orders.md: STATIC PIN step 3 / FUN_00474650] directionToward(from, to)
@@ -1342,9 +1444,10 @@ TEST_CASE("executeMove: the MP==1->0 quirk fires after every step, not a roundin
     CHECK(st.units[0].mp == 4);
 }
 
-TEST_CASE("[corpus] Radford's REAL 18 MP: computeMovePath follows the anchor road to 6931 at "
-         "exactly cost 16, matching the pin's own 8-step Contig-2 derivation "
-         "[RE orders.md: STATIC PIN corpus check]",
+TEST_CASE("[corpus] Radford's REAL 18 MP, on the UNTOUCHED BULL1 turn-1 placement: "
+         "computeMovePath follows the anchor road to 6931 at exactly cost 16 THROUGH three "
+         "infantry-occupied hexes, none of which is itself a legal endpoint "
+         "[RE orders.md: STATIC PIN corpus check, Stage 10 Task 2b]",
          "[corpus]") {
     namespace fs = std::filesystem;
     using cwg2::test::corpusDataRoot;
@@ -1364,34 +1467,20 @@ TEST_CASE("[corpus] Radford's REAL 18 MP: computeMovePath follows the anchor roa
     REQUIRE(radford >= 0);  // [INV]
     REQUIRE(st.units[size_t(radford)].mp == 18);  // [INV] Radford's real BULL1.UDT movePoints
 
-    // ISOLATION (own re-derivation this pass, own probe, not asserted by the
-    // brief this task started from, RULED on by the team lead): BULL1's real
-    // turn-1 placement stations THREE Confederate Infantry units directly ON
-    // three of the anchor road's eight hexes (6837, 6836, 6834), and against
-    // the untouched real placement legalMoves never reaches 6931 (confirmed
-    // via a throwaway probe this pass; best reachable stalls one short of
-    // 6831 at 19 > 18). This is a REAL over-blocking bug, not a fidelity
-    // choice: the original's own flood-fill step function
-    // `state_MoveStepLegalCost` (0045e900) blocks a candidate hex ONLY at
-    // the 2-occupant cap (re/notes/orders.md:183-189, "Stacking gate --
-    // enforced INSIDE reachability, not as an error path") -- it has no
-    // occupant-CLASS/Stack-pair read at all, so the original's own flood
-    // freely TRANSITS a single friendly occupant regardless of Stack
-    // compatibility. This port's `stepCost` instead applies
-    // `stackPairAllowed` (movement.h's own "owner-ruled uniform wiring"
-    // citation on `legalMoves`) to EVERY hex entered, transit included --
-    // correct for the DESTINATION a move actually lands on, but wrongly
-    // over-blocking hexes a path only passes THROUGH. That gap is real,
-    // already tracked as its own open thread (GH #15), and deliberately
-    // OUT OF SCOPE here (filed as a follow-up "Task 2b" in the plan, not
-    // implemented by this task) -- evicting the three interfering units
-    // below isolates Task 2's own cost-model claim from GH #15's separate
-    // admission-gate bug, the SAME way corpus_battle_test.cpp's own marquee
-    // Radford fixture already isolates its MP/formation confounds for this
-    // exact same unit.
-    for (const int blockingHex : {6837, 6836, 6834}) {
-        for (int idx : std::vector<int>(st.unitsAt(blockingHex))) st.evictUnit(idx);
-    }
+    // STAGE 10 TASK 2b (closes the GH #15 over-blocking gap Task 2's own
+    // sibling test used to isolate via eviction -- see this file's own git
+    // history for the prior "ISOLATION" workaround): BULL1's real turn-1
+    // placement stations THREE Confederate Infantry (Stack 1, same as
+    // Radford's own Cavalry) directly ON three of the anchor road's eight
+    // hexes (6837, 6836, 6834) and one Confederate Artillery (Stack 2) on a
+    // fourth (6835) -- all corpus-verified, own probe this pass. The
+    // infantry hexes now TRANSIT legally (the original's own cap-2-only
+    // transit gate, `state_MoveStepLegalCost` 0045e900) but stay refused as
+    // ENDPOINTS (Andy's own uniform pair ruling, movement.h's own
+    // `legalMoves` citation); the artillery hex was never gated at all
+    // (Stack 1 vs 2 always allowed, `stackPairAllowed`) so it is BOTH a
+    // legal transit hex AND a legal endpoint. No eviction needed anymore --
+    // asserted directly against the real, untouched placement below.
 
     // [RE orders.md: STATIC PIN corpus check] The pin's own rejected
     // alternative isn't "hex 6932 is unreachable" (team-lead correction --
@@ -1433,6 +1522,15 @@ TEST_CASE("[corpus] Radford's REAL 18 MP: computeMovePath follows the anchor roa
     const auto reached = legalMoves(st, radford, unitTypes, set.map, tileInfo, terrFx, transFx);
     REQUIRE(reached.count(6931) == 1);
     CHECK(reached.at(6931) == 16);
+
+    // Stage 10 Task 2b's own centerpiece: the three infantry-occupied road
+    // hexes are real, freely-transited terrain (the path above steps
+    // through all three) but never legal MOVE ENDPOINTS (Stack 1==1,
+    // `stackPairAllowed` refuses the pair) -- excluded from `legalMoves`'
+    // own result set. The artillery-occupied hex (6835, Stack 1 vs 2,
+    // always allowed) stays a legal endpoint like any ordinary hex.
+    for (const int infantryHex : {6837, 6836, 6834}) CHECK(reached.count(infantryHex) == 0);
+    CHECK(reached.count(6835) == 1);
 
     // [RE orders.md: STATIC PIN corpus check + own re-derivation] 6932 IS
     // reachable too, more cheaply than the full column above, via a HYBRID

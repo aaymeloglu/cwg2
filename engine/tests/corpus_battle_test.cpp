@@ -323,49 +323,6 @@ TEST_CASE("corpus: BULL1's supplyPool matches its own .SCF supply key exactly (1
 // above STAYS untouched (a .SCF fact, not a combat output).
 namespace {
 
-// [RE orders.md: STATIC PIN corpus check] BULL1's real turn-1 placement
-// stations three Confederate Infantry units directly ON three hexes of
-// Radford's anchor road (6837, 6836, 6834). The original's own flood-fill
-// step function (`state_MoveStepLegalCost` 0045e900) blocks a candidate hex
-// ONLY at the 2-occupant cap (orders.md:183-189, "Stacking gate -- enforced
-// INSIDE reachability, not as an error path") -- it has no occupant-class/
-// Stack-pair read at all, so the original freely TRANSITS a single friendly
-// occupant. This port's `stepCost` instead applies `stackPairAllowed` to
-// EVERY hex a move enters, transit included -- correct for the destination a
-// move actually lands on, but wrongly over-blocking hexes a path only passes
-// through. That gap is real, already tracked as its own open thread (GH #15,
-// plan Task 2b), and deliberately out of scope here; evicting the three
-// interfering units isolates this file's cost-model fixtures from that
-// separate admission-gate bug -- the same intent as movement_test.cpp's own
-// "[corpus] Radford's REAL 18 MP" test, adapted here for this file's own
-// stricter harness.
-//
-// DEVIATION FROM movement_test.cpp's bare `st.evictUnit(idx)` idiom
-// (own re-derivation this task, flagged for the coordinator): `evictUnit`
-// only drops a unit from the hex-occupancy index -- it does not touch `men`/
-// `hexId`, so `BattleState::occupiesBoard` (battle_state.h) still reports the
-// unit as present. `battle_state.h`'s own doc comment says evictUnit is for
-// "destruction," and every production caller (combat.cpp:1011/1858) zeroes
-// `men` immediately beforehand. A bare `evictUnit` on a still-alive unit
-// leaves `hasValidUnitIndex()` false, which `assertStateInvariants` (this
-// file's `runBull1Script`) checks and movement_test.cpp's narrower moveCost/
-// legalMoves-only test never did -- and on a save/load round-trip,
-// `rebuildUnitIndex` re-derives occupancy from `occupiesBoard` alone, so the
-// "still alive" blocker reappears in the restored copy's index while the
-// live copy's index still lacks it, breaking state equality (Stage 10 Task 3
-// first-pass failures: D1/D2's `hasValidUnitIndex()` CHECK and the save/load
-// continuation-equality test's `f.state == restored.state` CHECK). Zeroing
-// `men` first keeps `occupiesBoard`/the index in sync everywhere, matching
-// the real combat-destruction pairing exactly.
-void evictRoadBlockers(cwg2::BattleState& st) {
-    for (const int blockingHex : {6837, 6836, 6834}) {
-        for (int idx : std::vector<int>(st.unitsAt(blockingHex))) {
-            st.units[size_t(idx)].men = 0;  // [RE combat.cpp:1011/1858] the real men==0 -> evictUnit pairing
-            st.evictUnit(idx);
-        }
-    }
-}
-
 // The scripted order sequence, shared by the determinism test (run twice, the
 // two runs are each other's expected value) and the invariant test (run once,
 // sweeping after every order). Exercises move + attack + change-formation +
@@ -473,10 +430,11 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
     // affordable on the real 18 MP, no override needed (orders.md "Corpus
     // check").
     //
-    // [RE orders.md: STATIC PIN corpus check] evictRoadBlockers (this file's
-    // own helper, above) isolates this move from GH #15's transit-blocking
-    // gap.
-    evictRoadBlockers(st);
+    // Stage 10 Task 2b closed GH #15: the anchor road's three infantry-
+    // occupied hexes (6837/6836/6834) now transit legally (the original's
+    // own cap-2-only transit gate), so the move below resolves directly
+    // against the real, untouched BULL1 turn-1 placement -- no isolation
+    // needed anymore.
     {
         const BattleState beforeMove = st;
         const OrderResult m = executeMove(st, radford, 6931, unitTypes, map, tileInfo, terrFx, transFx, &undo);
@@ -653,11 +611,9 @@ TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender e
     REQUIRE(radford >= 0);  // [INV] fixture precondition
     REQUIRE(boone >= 0);    // [INV]
 
-    // [RE orders.md: STATIC PIN corpus check] evictRoadBlockers isolates the
-    // real 16-MP road move from GH #15's transit-blocking gap, matching
-    // runBull1Script's own citation above -- Radford's real 18 MP affords it
-    // with no override.
-    evictRoadBlockers(st);
+    // Stage 10 Task 2b closed GH #15 -- the real 16-MP road move resolves
+    // directly against the untouched BULL1 placement, matching
+    // runBull1Script's own citation above.
     const OrderResult moveResult =
         executeMove(st, radford, 6931, unitTypes, set.map, tileInfo, terrFx, transFx, &undo);
     REQUIRE(moveResult.ok);  // [INV] the known-legal marquee move (runBull1Script's own citation)
@@ -842,11 +798,9 @@ BullGrindFixture buildBullGrindFixture(const fs::path& root) {
     }
     if (f.radford < 0 || f.boone < 0) return f;  // caller REQUIREs both >= 0
 
-    // [RE orders.md: STATIC PIN corpus check] same evictRoadBlockers isolation
-    // as runBull1Script's own marquee move -- Radford's real 18 MP affords
-    // the 16-MP road route with no override once GH #15's transit-blocking
-    // units are out of the way.
-    evictRoadBlockers(f.state);
+    // Stage 10 Task 2b closed GH #15 -- same real 16-MP road route as
+    // runBull1Script's own marquee move, resolved directly against the
+    // untouched placement.
     executeMove(f.state, f.radford, 6931, f.unitTypes, f.set.map, f.tileInfo, f.terrFx, f.transFx, &f.undo);
     f.state.units[size_t(f.radford)].formation = 1;
 
