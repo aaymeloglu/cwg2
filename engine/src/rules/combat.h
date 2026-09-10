@@ -769,14 +769,16 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
 // weapon-table read in this file) rather than a hardcoded offset.
 //
 // `historyTerm` (Stage 9 Task 9, replaces the prior hardcoded-0/TODO):
-// `BattleUnit::historyStat` (roster `unk_0xd4+4`) is now written by
+// `BattleUnit::historyStat` (roster `unk_0xd4+4`) is written by
 // `resolveAttack`'s own CR 0x18 site (that function's own citation has the
 // full RE trail: the ONLY live dispatch, discriminant, clamp, and CR 0x19's
-// confirmed-dead status). STILL a PARTIAL, honestly-labeled port, same
-// posture the weapon term above used before it was named: the roster slot
-// also has other live writers (attack-command subtype 3, the manual Rally
-// command pair) this port doesn't reach yet -- resolveAttack's own
-// DISCLOSED GAP note has the trail. Not invented, not silently dropped.
+// confirmed-dead status) AND, as of Stage 10 Task 11, by
+// `orders::commitManualRally`'s own 'Y'/'B' pair (`+= rollsUsed*4`,
+// `input_ApplyRallyCommand`/`input_ApplyRallyFailCommand`'s shared effect,
+// orders.md's own citation) -- TWO of the roster slot's three known live
+// writers now ported. STILL a PARTIAL, honestly-labeled port: the
+// attack-command subtype-3 writer remains unreached -- resolveAttack's own
+// DISCLOSED GAP note has that trail. Not invented, not silently dropped.
 //
 // `origMen<=0` is a defensive fixture guard only (never happens for a real
 // unit -- `origMen` is always > 0 in real data): the attrition ratio

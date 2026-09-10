@@ -21,6 +21,20 @@ namespace cwg2 {
 // terrainEffectSum, movement.h) and the same supply-pool arithmetic; a
 // fourth order (move) already has its own file and doesn't need to move.
 
+// Shared "full MP" column reader (Stage 10 Task 11 quality fold): the SAME
+// UNITTYPE.TXT "MP" column both `turn.cpp`'s own `resetUnitsForNewTurn` and
+// this file's own `sweepIdleUnitsForAutoRest` already read by hand
+// (`findColumn(unitTypes, "MP")` + `cellIntAt(..., unit.mp)` -- the "degrade
+// to the unit's current mp, never invent a number" fallback both call sites
+// shared byte-for-byte) -- promoted to ONE reader rather than a third
+// hand-rolled copy for `planManualRally`'s own precondition A (re/notes/
+// orders.md's "1a. Manual Rally" section: `unit.movePoints (+0xa0) >=
+// UNITTYPE[unit's type].MP`, RE-notes' own "fullMP" label, NOT a port
+// symbol). A missing "MP" column or unresolved type row degrades to the
+// unit's CURRENT `mp` (never invents a number, never throws) -- unchanged
+// from both prior call sites' own contract.
+int unitFullMp(const BattleUnit& unit, const SpreadTable& unitTypes);
+
 // ---- Formation ----
 
 // state_ApplyFormationChange (0045dc00, orders.md §3b): flips
@@ -420,5 +434,141 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
                                            const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                                            const TransFxTable& transFx, Rng& rng, int difficulty,
                                            int timeOfDayBonus);
+
+// ---- Manual Rally (Stage 10 Task 11, orders.md "1a. Manual Rally") ----
+//
+// input_HandleUnitActionClick's (00417d20) outcomeCode==2 top-level branch --
+// the player-driven, UI-clicked Rally action on a routed unit, distinct from
+// sweepRoutedUnitsForRally's automatic per-half-start attempt above (which
+// keeps its existing zero-cost, single-roll, no-modal behavior unchanged).
+// Split into a pure `planManualRally` (preconditions + both roll ladders,
+// NO state mutation -- lets the shell show the refusal notice or the
+// confirm modal before anything happens) and a `commitManualRally` (applies
+// the 'Y'/'B' apply-handler effects once the player answers the confirm
+// modal's Yes) -- Task 12's own shell click handler is the intended caller
+// of both, in that order.
+//
+// Five binding UI strings (re/export-resources/string_13.txt ids 199/201/
+// 202/203/204, RE-notes' own citation has the exact modal/title-id pairing
+// Task 12 needs) live here as the ONE place both layers reach for them,
+// following movement.h's own kRoutedMoveRefusal newline-collapse
+// convention: a continuation line that already starts with a space in the
+// raw resource collapses into the same line (the space was already there);
+// a continuation line with NO leading space is a deliberate paragraph break
+// and keeps a literal "\n".
+inline constexpr const char* kRallyNotEnoughMpText =
+    "Sir, you already tried that once.\nThe men just will not do it.";
+inline constexpr const char* kRallyInsufficientMoraleFormat =
+    "%d Army morale points are needed.  You have %d.\nUnable to rally";
+inline constexpr const char* kRallyConfirmSuccessFormat =
+    "You might talk them into reforming, General, but it will take %d Army morale points to do "
+    "it.\nDo you wish to try?";
+inline constexpr const char* kRallyConfirmFailureFormat =
+    "%s still doesn't want to fight.\nYour glib tongue may impress them, however.\nSpend %d Army "
+    "Morale Points to gain 5 morale points?";
+inline constexpr const char* kRallySuccessFormat =
+    "To the flag, boys!\nShow them what you are made of !\n\n%s has rallied and will reform.";
+
+// combat_DrlCalcRallyCost (00463aa0): the cost-ESTIMATE ladder, run
+// independently of the real attempt below (orders.md's own "a separate
+// simulated ladder, not a readback of the real attempt" finding) --
+// `roll=1..5`, first roll whose `attemptRally` (combat.h, reused rather than
+// re-deriving `FUN_00463a00`'s own class threshold table a second time)
+// clears the threshold wins; exhausting all 5 clamps to `roll=5`. Cost =
+// `unit.men[+0xbc] * roll / 10`, a signed TRUNCATING integer division
+// (raw disasm `imul;cdq;idiv` at `0x463b0d-0x463b18` -- C++'s own `/` on two
+// `int`s already truncates toward zero, matching the original bit-for-bit,
+// no extra rounding call needed).
+//
+// DISCLOSED GAP (not modeled, found this pass, not invented): the
+// ORIGINAL's own raw call (orders.md's own citation:
+// `combat_DrlCalcAttackNumber(unit, unit.currentHex, -1, 7, roll)`) passes
+// the loop's own `roll` counter into `calcAttackNumber` as a FIFTH argument
+// -- `combat.md`'s own `FUN_00464f70` formula pin identifies this as
+// `param_5`, a caller-supplied adjustment ADDED to `friendlyCount` before
+// the `*4*0.2` scale -- and forces `param_4==7` (indirect-fire mode,
+// zeroing the elevation term). So in the ORIGINAL, `attackNumber` climbs
+// monotonically as `roll` increases, letting a marginal unit clear the
+// threshold on a LATER try even though an earlier one failed. This port's
+// existing `attemptRally` (combat.h) takes no such adjustment and always
+// calls `calcAttackNumber` with `indirectFire=false` -- calling it 5 times
+// over UNCHANGED state therefore returns the SAME boolean every time, so
+// this port's ladder only ever resolves on roll 1 (succeeds) or exhausts to
+// roll 5 (never succeeds); a genuine 2/3/4-roll success is unreachable here.
+// Reusing `attemptRally` unmodified (rather than re-deriving a second,
+// roll-aware copy of the threshold/formula machinery) is this task's own
+// explicit brief; widening `calcAttackNumber` to accept the real
+// roll-indexed adjustment would also change the already-shipped automatic
+// sweep's own `attemptRally` call above, so that widening is left as an
+// open follow-up, not attempted here.
+int rallyCost(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
+             const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
+             const ScenarioMap& map);
+
+// Why a routed unit's manual Rally click was refused, or `kNone` if it
+// wasn't. Ordered to match `input_HandleUnitActionClick`'s own gate
+// sequence: the outcomeCode==2 entry test, then precondition A (MP), then
+// precondition B (pool).
+enum class ManualRallyRefusal {
+    kNone,
+    kNotRouted,            // outcomeCode != 2 -- this action isn't even offered
+    kNotEnoughMp,          // precondition A: movePoints < UNITTYPE.MP -- string 199
+    kInsufficientMorale,   // precondition B: pool[side] < rallyCost(unit) -- string 201, needs cost/pool
+};
+
+// Pure plan for a manual Rally click -- every precondition AND (when both
+// clear) the real 5-try attempt ladder, with NO state mutation (orders.md's
+// own citation: `combat_DrlAttemptRally(unit, 0)` only ever gets called
+// after BOTH gates pass, so a refused plan never even reaches the real
+// ladder). `cost`/`pool` are populated on `kInsufficientMorale` (string
+// 201's own two `%d`s) and on a resolved (non-refused) plan; left at 0 for
+// `kNotRouted`/`kNotEnoughMp` (their own strings carry no numbers).
+//
+// The real attempt (`combat_DrlAttemptRally`, `param_2==0`) is, per
+// `rallyCost`'s own disclosure above, run through the SAME deterministic
+// `attemptRally` predicate -- so in THIS port the real ladder's own
+// `rollsUsed` is always identical to `rallyCost`'s own estimate roll
+// (`rallyCost`'s DISCLOSED GAP note has the reasoning: `attemptRally`
+// consumes no RNG and nothing about `state` changes between the two calls).
+// The original's own two independent loops are still modeled as two
+// separate calls here (not a single shared roll count) so a future fix to
+// `rallyCost`'s disclosed gap doesn't require re-threading this function's
+// own shape -- "identical by construction in the port unless
+// `calcAttackNumber` becomes roll-sensitive or stochastic," per this task's
+// own brief.
+struct ManualRallyPlan {
+    ManualRallyRefusal refusal = ManualRallyRefusal::kNone;
+    bool succeeded = false;
+    int rollsUsed = 0;
+    int cost = 0;
+    int pool = 0;
+};
+ManualRallyPlan planManualRally(const BattleState& state, int unitIdx, const SpreadTable& unitTypes,
+                                const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                                const TileInfoTable& tileInfo, const ScenarioMap& map);
+
+// Applies an UNREFUSED plan's 'Y' (succeeded) or 'B' (failed) apply-handler
+// effects (`input_ApplyRallyCommand`/`0044c850` resp.
+// `input_ApplyRallyFailCommand`/`0044ca90`, orders.md's own effects table --
+// `plan.rollsUsed` is both handlers' shared `payload[1]`): the side's
+// `moralePool` debited by `unit.men * rollsUsed / -10` (the SAME signed
+// truncating division as the cost estimate, opposite sign), `historyStat +=
+// rollsUsed * 4`, `mp` zeroed UNCONDITIONALLY either way. 'Y' additionally
+// clears `outcomeCode` to 0 (`battle_state.h`'s own citation: the SECOND
+// writer of `outcomeCode==0`, `sweepRoutedUnitsForRally`'s automatic success
+// above being the first) -- 'B' leaves it routed. The roster `+0xe4`
+// retreat-scratch flag 'Y' also zeroes is NOT modeled (orders.md's own "not
+// a state the port needs to model" verdict -- pure scratch space for an
+// in-flight retreat resolution this port has no equivalent concept of).
+// Clears the undo stack unconditionally on either outcome (Rally is grouped
+// with Attack/Dig-in/Rest as an undo-barrier order, `param_4`'s own
+// always-`1`/never-cleared undoable-bit finding, orders.md §4's extended
+// directive) -- never pushes an entry (Rally, like dig-in/rest, is not
+// itself undoable). A no-op (no state change, `undo` untouched) when
+// `plan.refusal != kNone` -- defensive: a refused plan should never reach
+// here (the shell only commits after a clean `planManualRally` AND a Yes on
+// the confirm modal), but this never lets a caller bug silently apply a
+// bogus 'Y'/'B'.
+void commitManualRally(BattleState& state, int unitIdx, const ManualRallyPlan& plan, UndoStack* undo);
 
 }  // namespace cwg2

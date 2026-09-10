@@ -5,6 +5,7 @@
 
 #include "gamedata/turn_schedule.h"
 #include "rules/movement.h"  // unitStackOf/stackPairAllowed -- Stage 7 Wave 5 Task S's own citation below
+#include "rules/orders.h"    // unitFullMp -- Stage 10 Task 11 quality fold, this file's own citation below
 
 namespace cwg2 {
 
@@ -20,7 +21,6 @@ namespace {
 // would let it act twice before its own half starts. Judgment call, flagged
 // rather than silently assumed.
 void resetUnitsForNewTurn(BattleState& state, const SpreadTable& unitTypes) {
-    const int mpCol = findColumn(unitTypes, "MP");
     for (BattleUnit& bu : state.units) {
         if (bu.side != state.currentSide) continue;
         // orders.md §5b: "+0xf0 &= 0xffffd75e -- includes the FIRED flag
@@ -42,7 +42,10 @@ void resetUnitsForNewTurn(BattleState& state, const SpreadTable& unitTypes) {
         // buildBattleState already cached, not a fresh roster-column read.
         // A missing "MP" column (col<0) or unresolved type row degrades to
         // the unit's current mp (never throws, per rules/'s own contract).
-        bu.mp = cellIntAt(unitTypes, bu.unitTypeIdx, mpCol, bu.mp);
+        // Reads via the shared `unitFullMp` helper (Stage 10 Task 11 quality
+        // fold -- orders.h's own citation) rather than a hand-rolled
+        // `findColumn`/`cellIntAt` pair duplicated a second time in this file.
+        bu.mp = unitFullMp(bu, unitTypes);
         // orders.md §5b also names a small cluster of other per-turn fields
         // (+0xcc, +0xa4..+0xa9) this same original function zeroes -- no
         // BattleUnit mirror exists for any of them (battle_state.h only

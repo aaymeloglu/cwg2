@@ -58,10 +58,11 @@ struct BattleUnit {
     // identically-gated `==2` writes, GH #20's own site list -- ported as
     // combat.cpp's resolveRetreatOrDestroy, plus the two melee-family
     // attacker-side duplicate call sites further down that file);
-    // sweepRoutedUnitsForRally's automatic rally success -> 0
-    // (orders.cpp, the ONLY writer of 0 today); the still-unported manual
-    // 'Y' Rally command (Stage 10 Task 11, orders.md §5d) will be a second
-    // writer of 0. state_ResetUnitsForNewTurn never clears this field (#20)
+    // sweepRoutedUnitsForRally's automatic rally success -> 0 (orders.cpp,
+    // the FIRST writer of 0); the manual 'Y' Rally command
+    // (`orders::commitManualRally`, Stage 10 Task 11, orders.md §1a/§5d) is
+    // now the SECOND -- both are ports of the same original apply handler,
+    // `input_ApplyRallyCommand`/`0044c850`. state_ResetUnitsForNewTurn never clears this field (#20)
     // -- a routed unit stays routed across turn boundaries until rallied.
     // [RE 0045bd70:30] state_ValidateMoveOrder hard-blocks ANY move order
     // for a routed unit before doing any path work -- ported as

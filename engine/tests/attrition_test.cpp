@@ -730,3 +730,232 @@ TEST_CASE("sweepRoutedUnitsForRally: a non-routed unit (outcomeCode==0) is never
     CHECK(result.forcedRetreat == 0);
     CHECK(st.units[0].stat7 == 50);  // untouched
 }
+
+// ---------------------------------------------------------------------------
+// planManualRally / commitManualRally / rallyCost -- the manual (player-
+// clicked) Rally action, Stage 10 Task 11, orders.md's "1a. Manual Rally"
+// section. All fixtures below use unitType 9001 (class 1/Infantry, MP=5,
+// threshold 1.05, orders_test.cpp/combat_test_util.h's own shared table) and
+// men=15 (chosen, per this task's own brief, so strength*rollsUsed/10 is
+// NEVER integral -- e.g. 15*1/10 == 1, not 1.5 -- pinning the signed
+// truncating division on both the positive cost and the negative pool
+// debit). stat9=99 makes attemptRally ALWAYS true (attackNumber 1.524, well
+// past the 1.05 threshold, makeAttritionTerrFx's own terrainTerm=3 fixture);
+// stat9=1 makes it ALWAYS false (attackNumber -0.044) -- both exactly the
+// same fixture values the pre-existing attemptRally tests above use.
+//
+// DETERMINISM FINDING (this task's own required investigation):
+// `calcAttackNumber` draws no RNG anywhere in its formula (stat9, leaderStat,
+// terrain, elevation -- all plain reads/arithmetic off `state`/the static
+// tables) and `attemptRally` doesn't accept a roll/attempt-number input at
+// all, so calling it repeatedly over UNCHANGED state returns the SAME
+// boolean every time. Consequence: the ladder in THIS port only ever
+// resolves on roll 1 (stat9=99 fixtures) or exhausts to roll 5 (stat9=1
+// fixtures) -- a genuine roll of 2, 3, or 4 is UNREACHABLE with the current
+// `attemptRally`/`calcAttackNumber` (see `rallyCost`'s own DISCLOSED GAP
+// citation in orders.h for why: the ORIGINAL's own ladder passes the roll
+// counter into `calcAttackNumber` as an additive term the port's version
+// doesn't model). No `Rng&` threading is needed anywhere in this file's own
+// `planManualRally`/`rallyCost` signatures as a result.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("rallyCost: strength*rollsUsed/10, signed truncating division -- clears on roll 1 vs "
+          "exhausts to the roll-5 clamp [RE combat_DrlCalcRallyCost 00463aa0]") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/15, /*origMen=*/15)}, fx.unitTypes,
+                              fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+
+    st.units[0].stat9 = 99;  // attemptRally always true -> ladder resolves on roll 1
+    CHECK(rallyCost(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map) ==
+          1);  // 15*1/10 = 1 (truncated, not rounded to 2)
+
+    st.units[0].stat9 = 1;  // attemptRally always false -> ladder exhausts, clamps to roll 5
+    CHECK(rallyCost(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map) ==
+          7);  // 15*5/10 = 7 (truncated, not rounded to 8)
+}
+
+TEST_CASE("planManualRally: a non-routed unit is refused kNotRouted, state byte-unchanged "
+          "[RE 00417d20's outcomeCode==2 entry gate]") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 15, 15)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].outcomeCode = 0;  // active, not routed
+    const BattleState before = st;
+
+    const ManualRallyPlan plan =
+        planManualRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map);
+    CHECK(plan.refusal == ManualRallyRefusal::kNotRouted);
+    CHECK_FALSE(plan.succeeded);
+    CHECK(st == before);
+}
+
+TEST_CASE("planManualRally: insufficient MP is refused kNotEnoughMp, state byte-unchanged "
+          "[RE 00417d20 precondition A]") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 15, 15)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].outcomeCode = 2;
+    st.units[0].mp = 4;  // unitType 9001's own MP column is 5 -- one short
+    const BattleState before = st;
+
+    const ManualRallyPlan plan =
+        planManualRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map);
+    CHECK(plan.refusal == ManualRallyRefusal::kNotEnoughMp);
+    CHECK(st == before);
+}
+
+TEST_CASE("planManualRally: insufficient pool is refused kInsufficientMorale, carrying cost/pool "
+          "for string 201's two %d's, state byte-unchanged [RE 00417d20 precondition B]") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 15, 15)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].outcomeCode = 2;
+    st.units[0].stat9 = 99;  // clears the threshold on roll 1 -> cost = 15*1/10 = 1
+    st.moralePool[0] = 0;    // pool < cost
+    const BattleState before = st;
+
+    const ManualRallyPlan plan =
+        planManualRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map);
+    CHECK(plan.refusal == ManualRallyRefusal::kInsufficientMorale);
+    CHECK(plan.cost == 1);
+    CHECK(plan.pool == 0);
+    CHECK(st == before);
+}
+
+TEST_CASE("planManualRally: both preconditions clear and the real ladder succeeds on roll 1 -- "
+          "pure, no state mutation [RE combat_DrlAttemptRally 00463b40, param_2==0]") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/15, 15)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].outcomeCode = 2;
+    st.units[0].stat9 = 99;
+    st.moralePool[0] = 1000;
+    const BattleState before = st;
+
+    const ManualRallyPlan plan =
+        planManualRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map);
+    CHECK(plan.refusal == ManualRallyRefusal::kNone);
+    CHECK(plan.succeeded);
+    CHECK(plan.rollsUsed == 1);
+    CHECK(plan.cost == 1);
+    CHECK(plan.pool == 1000);
+    CHECK(st == before);  // planManualRally never mutates state
+}
+
+TEST_CASE("planManualRally: the real ladder exhausts to 5 misses when the threshold never clears, "
+          "k=2..4 unreachable in this port -- see this file's own DETERMINISM FINDING above") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/15, 15)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].outcomeCode = 2;
+    st.units[0].stat9 = 1;    // never clears 1.05
+    st.moralePool[0] = 1000;  // ample -- the affordability gate isn't what's under test here
+
+    const ManualRallyPlan plan =
+        planManualRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map);
+    CHECK(plan.refusal == ManualRallyRefusal::kNone);
+    CHECK_FALSE(plan.succeeded);
+    CHECK(plan.rollsUsed == 5);
+    CHECK(plan.cost == 7);
+}
+
+TEST_CASE("commitManualRally: 'Y' success -- pool debit truncates toward zero on the negative "
+          "quotient (-1, not -2), historyStat, mp=0, outcomeCode cleared, undo cleared "
+          "[RE input_ApplyRallyCommand 0044c850]") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/15, 15)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].outcomeCode = 2;
+    st.units[0].stat9 = 99;
+    st.units[0].historyStat = 0;
+    st.moralePool[0] = 1000;
+
+    const ManualRallyPlan plan =
+        planManualRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map);
+    REQUIRE(plan.succeeded);
+    REQUIRE(plan.rollsUsed == 1);
+
+    UndoStack undo;
+    UndoEntry stale;
+    stale.unitIdx = 0;
+    stale.before = st.units[0];
+    undo.push(stale);
+    REQUIRE_FALSE(undo.empty());
+
+    commitManualRally(st, 0, plan, &undo);
+    CHECK(st.moralePool[0] == 999);       // 1000 + 15*1/-10 = 1000-1 (truncated, not -2)
+    CHECK(st.units[0].historyStat == 4);  // rollsUsed*4
+    CHECK(st.units[0].mp == 0);
+    CHECK(st.units[0].outcomeCode == 0);  // 'Y' -- the second writer of outcomeCode==0
+    CHECK(undo.empty());
+}
+
+TEST_CASE("commitManualRally: 'B' failure -- same pool/historyStat/mp mechanics but outcomeCode "
+          "stays routed, undo still cleared [RE input_ApplyRallyFailCommand 0044ca90]") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/15, 15)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].outcomeCode = 2;
+    st.units[0].stat9 = 1;
+    st.units[0].historyStat = 0;
+    st.moralePool[0] = 1000;
+
+    const ManualRallyPlan plan =
+        planManualRally(st, 0, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx, fx.tileInfo, fx.map);
+    REQUIRE_FALSE(plan.succeeded);
+    REQUIRE(plan.rollsUsed == 5);
+
+    UndoStack undo;
+    UndoEntry stale;
+    stale.unitIdx = 0;
+    stale.before = st.units[0];
+    undo.push(stale);
+
+    commitManualRally(st, 0, plan, &undo);
+    CHECK(st.moralePool[0] == 993);        // 1000 + 15*5/-10 = 1000-7 (truncated, not -8)
+    CHECK(st.units[0].historyStat == 20);  // 5*4
+    CHECK(st.units[0].mp == 0);
+    CHECK(st.units[0].outcomeCode == 2);  // 'B' never clears it -- stays routed
+    CHECK(undo.empty());
+}
+
+TEST_CASE("commitManualRally: a refused plan (never committed by a real caller, defensive-only "
+          "here) is a no-op -- no state change, undo left untouched") {
+    Fixture fx;
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, 15, 15)}, fx.unitTypes, fx.weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].outcomeCode = 0;  // not routed
+
+    ManualRallyPlan plan;
+    plan.refusal = ManualRallyRefusal::kNotRouted;
+    const BattleState before = st;
+
+    UndoStack undo;
+    UndoEntry stale;
+    stale.unitIdx = 0;
+    stale.before = st.units[0];
+    undo.push(stale);
+
+    commitManualRally(st, 0, plan, &undo);
+    CHECK(st == before);
+    CHECK_FALSE(undo.empty());  // untouched, not cleared -- commitManualRally never ran the real effects
+}
