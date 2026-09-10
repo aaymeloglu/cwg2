@@ -116,8 +116,8 @@ Layout per gfx-class = 96 cells = `[side:2][zoom:2] × 24`. Load index base
 | side | `unit.side` (0/1) | selects south vs north sheets |
 | zoom | `g_ZoomHalfFlag` (0/1) | full vs half sheet |
 | state | `(state_CountHexUnitMatches/state_CountPlacementGateMatches == 2)?1:0` (004dce70/004dce10) | 2-way placement/adjacency state (004dce10 keyed on `unit.placementGate`, which Task 2 gap 2 identified as the same field loader_ReadUdtUnits documents as `arrivalTurn`, +0x98) |
-| facing | `(unit.unk_0x9c+0x10==2)?2 : unit.unk_0x9c+0x14` | facing/orientation, range 0..3. Task 2 gap 2: the exact `.UDT` field number for this `+0x9c`-relative pair was not cleanly pinned (see "Task 2 gap resolutions" below). **CORRECTED (Stage 6 Task 2):** `unit.unk_0x9c+0x14` is the FORMATION storage field — `state_ApplyFormationChange` (0045dc00, the "Change Formation (%d)" writer, re/notes/orders.md §3b) writes it as a 2-way 0/1 boolean. This RESOLVES gameplay.md's live-capture tension with this row: the "state" axis above (004dce70, occupancy-keyed) and this "facing" axis (formation-keyed) are TWO INDEPENDENT dimensions of the same cellIndex, not competing readings of one bit — Stage 5 Task 9's `state=(occCount==2)` pin stands unchanged, and gameplay.md's "formation is the live driver of the art swap" observation is ALSO correct, via this separate `facing` axis. Formation only ever writes 0 or 1 here in normal play; the `unk_0x9c+0x10==2` override to facing=2 is a distinct (artillery-limbered?) case, unrelated to the two formation states.
-| subframe | `(state case)?0 : sprite_UnitStrengthTier(unit)` (004d9880) | **strength tier 0/1/2** — low / reduced / full, i.e. tier 0 = FEWEST figures, tier 2 = FULL/most, from unit strength vs `type.(+0x2c)`-derived threshold. **CORRECTED (Stage 6 pass-5 Item 5): the label was previously written "full / reduced / low" — exactly BACKWARDS, and that inverted paraphrase was ported into a real figure-count bug (a defender that took casualties APPEARED to gain soldiers). The tier index RISES WITH strength.** Pinned directly to 004d9880's comparison directions: with `iVar1 = FUN_00475180(unit)` ∝ current `strength` (men, monotone increasing) and `iVar2 = DAT_005073e0[class]/3`, the function returns 0 when `iVar1 <= iVar2` (low), 1 when `iVar2 < iVar1 <= iVar2*2` (reduced), 2 when `iVar1 > iVar2*2` (full). **UNITTYPE.TXT column 2, "class" — pinned Task 2 gap 1** |
+| facing | `(unit.unk_0x9c+0x10==2)?2 : unit.unk_0x9c+0x14` | facing/orientation, range 0..3. Task 2 gap 2: the exact `.UDT` field number for this `+0x9c`-relative pair was not cleanly pinned (see "Task 2 gap resolutions" below). **CORRECTED (Stage 6 Task 2):** `unit.unk_0x9c+0x14` is the FORMATION storage field — `state_ApplyFormationChange` (0045dc00, the "Change Formation (%d)" writer, re/notes/orders.md §3b) writes it as a 2-way 0/1 boolean. This RESOLVES gameplay.md's live-capture tension with this row: the "state" axis above (004dce70, occupancy-keyed) and this "facing" axis (formation-keyed) are TWO INDEPENDENT dimensions of the same cellIndex, not competing readings of one bit — Stage 5 Task 9's `state=(occCount==2)` pin stands unchanged, and gameplay.md's "formation is the live driver of the art swap" observation is ALSO correct, via this separate `facing` axis. Formation only ever writes 0 or 1 here in normal play; the `unk_0x9c+0x10==2` override to facing=2 is ~~a distinct (artillery-limbered?) case, unrelated to the two formation states~~ **CORRECTION (Stage 10 Task 12b):** `unk_0x9c+0x10` here is the SAME absolute address as `unk_0xa4+8` in `sprite_SelectUnitCell` (004d9740:33) — two Ghidra-assigned local names for one read at raw record offset +0xac, not two different fields (a decompiler aliasing artifact, already noted at combat.md:2262/ai.md:1061). It IS `BattleUnit::outcomeCode`, not an artillery-limbered flag: `outcomeCode==2` means ROUTED. `sprite_SelectUnitCell` 004d9740:33-41 forces facing=2 AND subframe/tier=0 TOGETHER, in one atomic branch, and RETURNS EARLY — it never calls `sprite_UnitStrengthTier` for a routed unit at all (see the subframe row immediately below, and the cellIndex note further down).
+| subframe | `(outcomeCode==2)?0 : sprite_UnitStrengthTier(unit)` (004d9880) — **the `outcomeCode==2` test is the SAME atomic branch as the facing row above, not a second independent check**; when it fires, subframe is forced 0 directly and `sprite_UnitStrengthTier`/004d9880 is never called at all (Stage 10 Task 12b) | **strength tier 0/1/2** — low / reduced / full, i.e. tier 0 = FEWEST figures, tier 2 = FULL/most, from unit strength vs `type.(+0x2c)`-derived threshold. **CORRECTED (Stage 6 pass-5 Item 5): the label was previously written "full / reduced / low" — exactly BACKWARDS, and that inverted paraphrase was ported into a real figure-count bug (a defender that took casualties APPEARED to gain soldiers). The tier index RISES WITH strength.** Pinned directly to 004d9880's comparison directions: with `iVar1 = FUN_00475180(unit)` ∝ current `strength` (men, monotone increasing) and `iVar2 = DAT_005073e0[class]/3`, the function returns 0 when `iVar1 <= iVar2` (low), 1 when `iVar2 < iVar1 <= iVar2*2` (reduced), 2 when `iVar1 > iVar2*2` (full). **UNITTYPE.TXT column 2, "class" — pinned Task 2 gap 1** |
 
 **Cell index** (both `sprite_DrawUnit` 004d9180 line 53-55 and
 `sprite_DrawUnitSingle` 0045cc50 line 23-26):
@@ -127,6 +127,24 @@ cell      = &DAT_00507430 + cellIndex*0x28
 ```
 This exactly matches the loader layout: within a (side,zoom) sheet a class owns 24
 cells = `[state:2][facing:4][subframe:3]`.
+
+**Routed-unit pin (Stage 10 Task 12b):** a routed unit (`outcomeCode==2`)
+never reaches this expression with an independently-computed facing and
+subframe — `sprite_SelectUnitCell` (004d9740:33-41) short-circuits both to
+facing=2/subframe=0 in one atomic branch and returns before this cellIndex
+math runs with a live strength tier. This is load-bearing, not cosmetic: the
+corpus (`iso/CWG2DATA/PICS/{NORTH,SOUTH}1.LBM`, every class/side/state
+sampled) shows facing=2/subframe=0 is the ONLY facing-2 column any shipped
+sheet populates with the running/scattering rout pose — subframe=1 is a
+CASUALTY sprite there, and subframe=2 is fully blank (transparent) in every
+sample. The loader's own per-cell gate (`004d8c30_sprite_LoadUnitSprites.c`
+lines 138-142: `group(facing) != 6 || subframe < 1`) confirms this
+structurally — it never extracts a facing==2/subframe>0 cell into
+`g_UnitCells` for any unit class, on either side, so the original engine can
+never select a subframe other than 0 at facing=2 in the first place. A
+renderer that computes a routed unit's subframe from its live strength tier
+(instead of forcing 0) will draw a corpse (tier 1) or nothing (tier 2) for
+any routed unit that hasn't already been ground down to the lowest tier.
 
 So the record fields that pick the sprite: **unit type's gfx-class (UNITTYPE
 `+0x38`)**, **side**, zoom, a placement state bit, **facing (0-3)**, and

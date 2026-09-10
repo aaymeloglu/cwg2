@@ -573,39 +573,56 @@ void MapRenderer::drawOccupant(IndexedFramebuffer& fb, const BattleModel& model,
 
     std::optional<CellRef> mainCell;
     if (figureBranch) {
-        // facing: RESOLVED (issue #13, Stage 8 Task 5 A1/A2 -- was "Stage 6
-        // Task 8.5, PARTIALLY resolved"). `sprite_SelectUnitCell`'s
-        // (004d9740) own cellIndex expression is `(unk_0x9c+0x10==2) ? 2 :
-        // unk_0x9c+0x14` -- a facing-OVERRIDE branch gated ahead of the
-        // formation fallback. `unk_0x9c+0x14` IS `BattleUnit::formation`
-        // (orders.md §3b, unchanged). `unk_0x9c+0x10` -- previously flagged
-        // UNRESOLVED here -- IS `BattleUnit::outcomeCode` (roster +0xac):
-        // `unk_0x9c` is Ghidra's name for the field starting at raw record
-        // offset +0x9c, so +0x10 more lands at the SAME +0xac combat.cpp's
-        // severity call already reads (already cross-documented at
-        // combat.md:2262/ai.md:1061 -- this comment was simply never linked
-        // to those). outcomeCode==2 (routed) forces facing to the literal
-        // pose 2 ("fleeing"); facing==3 (a broken-gun pose per unitgfx.md)
-        // is dead content in the original (no writer produces it) --
-        // document-only, never emitted here.
-        const int facing = isRouted(bu) ? 2 : bu.formation;
-        const int sizesGate = cellIntAt(*unitTypes_, typeIdx, sizesGateCol_, 0);
-        // classThresholds has no entry for a class no unit in the WHOLE
-        // scenario resolved to -- can't happen for THIS unit's own class
-        // (it's a member of the scenario itself, so it fed the same scan),
-        // but the 0 fallback keeps this a graceful "-> tier 0" rather than a
-        // crash if unitClass itself is the -1 "unresolved" sentinel.
-        const auto thresholdIt = classThresholds.find(unitClass);
-        const int classThreshold = thresholdIt != classThresholds.end() ? thresholdIt->second : 0;
-        // organizationStrength (gamedata/roster.h:172) is the SAME
-        // quality-adjusted composite combat.cpp's severity/firepower math
-        // already calls on {stat7, stat8, men} (its own "CURRENT men, not
-        // origMen" citation) -- reused verbatim here (issue #14). BattleUnit
-        // carries stat7/stat8 live (combat.cpp mutates them as morale
-        // refreshes per-attack), so a unit's tier now moves with attrition,
-        // not just casualties to `men` alone.
-        const int strength = organizationStrength(bu.stat7, bu.stat8, bu.men);
-        const int tier = strengthTier(sizesGate, strength, classThreshold);
+        // facing/tier: RESOLVED (issue #13, Stage 8 Task 5 A1/A2; forced
+        // tier0 pin added Stage 10 Task 12b). `sprite_SelectUnitCell`
+        // (004d9740:33-41) has ONE atomic branch for a routed unit: when
+        // `unk_0xa4+8==2` it sets facing=2 AND subframe/tier=0 TOGETHER and
+        // RETURNS EARLY -- it never calls `sprite_UnitStrengthTier` at all
+        // for a routed unit, so a routed unit's live strength tier plays no
+        // part in cell selection. `unk_0xa4+8` IS `BattleUnit::outcomeCode`
+        // (roster +0xac): `unk_0xa4` is Ghidra's name for the field starting
+        // at raw record offset +0xa4, so +8 more lands at the SAME +0xac
+        // combat.cpp's severity call already reads (cross-documented at
+        // combat.md:2262/ai.md:1061). The non-routed path reads
+        // `unk_0x9c+0x14`, which IS `BattleUnit::formation` (orders.md §3b).
+        // facing==3 (a broken-gun pose per unitgfx.md) is dead content in
+        // the original (no writer produces it) -- document-only, never
+        // emitted here.
+        //
+        // The forced tier0 is not cosmetic: every shipped sheet
+        // (NORTH1/SOUTH1.LBM et al, Stage 10 Task 12b recon) populates
+        // facing2/tier0 with the running/scattering rout pose but leaves
+        // facing2/tier1 as a CASUALTY sprite and facing2/tier2 fully BLANK
+        // (loader gate 004d8c30:138-142 never extracts facing==2
+        // subframe>0 pixels for any class, either side) -- so computing the
+        // live tier for a routed unit, as this code used to do, drew a
+        // corpse or literally nothing for any routed unit that hadn't
+        // already been ground down to tier0.
+        int facing;
+        int tier;
+        if (isRouted(bu)) {
+            facing = 2;
+            tier = 0;
+        } else {
+            facing = bu.formation;
+            const int sizesGate = cellIntAt(*unitTypes_, typeIdx, sizesGateCol_, 0);
+            // classThresholds has no entry for a class no unit in the WHOLE
+            // scenario resolved to -- can't happen for THIS unit's own class
+            // (it's a member of the scenario itself, so it fed the same scan),
+            // but the 0 fallback keeps this a graceful "-> tier 0" rather than a
+            // crash if unitClass itself is the -1 "unresolved" sentinel.
+            const auto thresholdIt = classThresholds.find(unitClass);
+            const int classThreshold = thresholdIt != classThresholds.end() ? thresholdIt->second : 0;
+            // organizationStrength (gamedata/roster.h:172) is the SAME
+            // quality-adjusted composite combat.cpp's severity/firepower math
+            // already calls on {stat7, stat8, men} (its own "CURRENT men, not
+            // origMen" citation) -- reused verbatim here (issue #14). BattleUnit
+            // carries stat7/stat8 live (combat.cpp mutates them as morale
+            // refreshes per-attack), so a unit's tier now moves with attrition,
+            // not just casualties to `men` alone.
+            const int strength = organizationStrength(bu.stat7, bu.stat8, bu.men);
+            tier = strengthTier(sizesGate, strength, classThreshold);
+        }
         mainCell = sprites_->cell(gfxId, bu.side, state, facing, tier);
     } else {
         mainCell = mapBits_->counter(bu.side);
