@@ -71,8 +71,11 @@ struct BattleUnit {
     // clears this" compensating deviation is gone now that the real block
     // is in place.
     int outcomeCode = 0;
-    // +0xd8: morale-history input. Only the melee CR 0x18 writer is ported;
-    // other command writers remain unresolved (combat.md, "historyStat").
+    // +0xd8: morale-history input. Three live writers, all ported
+    // (combat.h's own `historyTerm` citation has the full trail): the melee
+    // CR 0x18 site, the manual Rally 'Y'/'B' pair
+    // (`orders::commitManualRally`), and, as of Stage 11 Task 4, the Charge
+    // attack option (`resolveAttack`'s own `AttackOptions::charge` path).
     int historyStat = 0;
 
     bool operator==(const BattleUnit&) const = default;

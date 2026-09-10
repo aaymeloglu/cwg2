@@ -9,12 +9,16 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <fstream>
+
 #include "combat_test_util.h"
 #include "gamedata/roster.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"
 #include "rules/orders.h"
 #include "rules_test_util.h"
+#include "shell/combat_log.h"
 
 using namespace cwg2;
 using namespace cwg2::rules_test;
@@ -61,6 +65,30 @@ ScenarioSet makeChargeSet(Fixture& fx, int chargerMen, int defenderMen) {
                               fx.unitTypes, fx.weapons);
     set.roster.units[0].weaponId = 501;
     set.roster.units[1].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+    return set;
+}
+
+// Three-unit setup for `resolveAttack`'s own `AttackOptions::charge` tests
+// below (Stage 11 Task 4): index 0 is the PRICING-REFERENCE unit (side/
+// position irrelevant to combat -- `resolveAttack` debits/credits THIS
+// unit's own `men`/`historyStat`, never the actual charger, per the
+// original's own never-written `DAT_005f3168` BSS global, `AttackResult::
+// chargeCost`'s own citation), placed off-board at hexId 50 -- never
+// targeted, never adjacent to anything -- the SAME "index 0: pricing ref"
+// placement the multi-unit `planCharge` fixtures above already use. Index 1
+// is the charger/attacker at hexId 0; index 2 is the defender at hexId 1
+// (adjacent -- `makeChargeSet`'s own hex pair, reused). `attackerWeaponId`
+// defaults to 501 (melee, Range 0); the ranged-ignore test below overrides
+// it to reach a non-melee dispatch.
+ScenarioSet makeAttackChargeSet(Fixture& fx, int pricingMen, int chargerMen, int defenderMen,
+                                int attackerWeaponId = 501) {
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/50, 0, 9001, 5, pricingMen, pricingMen),
+                               makeUnit(2000, 0, /*hexId=*/0, 0, 9001, 5, chargerMen, chargerMen),
+                               makeUnit(3000, 1, /*hexId=*/1, 0, 9001, 5, defenderMen, defenderMen)},
+                              fx.unitTypes, fx.weapons);
+    set.roster.units[1].weaponId = attackerWeaponId;
+    set.roster.units[2].weaponId = 501;
     set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
     return set;
 }
@@ -507,4 +535,365 @@ TEST_CASE("[INV] planCharge is pure -- state is byte-identical before/after, and
     CHECK(again.rollsUsed == plan.rollsUsed);
     CHECK(again.cost == plan.cost);
     CHECK(st == before);
+}
+
+// ---------------------------------------------------------------------------
+// resolveAttack -- AttackOptions::charge [RE 0044d2b0:24-32, 00491260:78-84,
+// 0048aba0:317-340, 0048c510:679-700, 0048e740:38-39, 0048dee0:34-35]
+// (Stage 11 Task 4)
+// ---------------------------------------------------------------------------
+
+TEST_CASE("[INV] AttackOptions{} default-constructs to the pre-fold three-parameter defaults -- "
+          "kNone/0/0, plus charge=false/chargeRolls=0") {
+    AttackOptions opts;
+    CHECK(opts.choice == StackTargetChoice::kNone);
+    CHECK(opts.difficulty == 0);
+    CHECK(opts.timeOfDayBonus == 0);
+    CHECK_FALSE(opts.charge);
+    CHECK(opts.chargeRolls == 0);
+}
+
+TEST_CASE("resolveAttack: AttackOptions{charge=true, chargeRolls=3} debits moralePool via units[0] "
+          "(NOT the attacker), credits units[0].historyStat by the roll count, and leaves the "
+          "supply debit at the existing flat -1 (the two-supply rule is a GATE, not an extra "
+          "consumer) [RE 0044d2b0:24-32]") {
+    // A DELTA comparison against a charge=false run at the SAME seed/fixture
+    // (rather than an absolute post-attack `moralePool`/`historyStat`
+    // value): the attack itself already moves `moralePool` via the
+    // PRE-EXISTING `comboMoraleAndVp` mechanism (AttackResult::
+    // attackerMoraleChange/defenderMoraleChange's own citation) and can move
+    // the ATTACKER's own `historyStat` via the PRE-EXISTING CR 0x18 melee
+    // writer -- both unrelated to the charge option. Reusing the SAME
+    // guaranteed-rout defender shape as the "does NOT skip" retreat test
+    // below keeps the underlying combat (casualties, outcome, `comboMorale
+    // AndVp`'s own inputs) byte-identical between the two runs, isolating
+    // the charge's own two side effects to a clean before/after delta.
+    Fixture fx;
+    fx.map = makeUniformMap(6, 6);
+    auto run = [&](bool charge) {
+        ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/500, 0, 9001, 5, 97, 97),      // pricing ref
+                                   makeUnit(2000, 0, /*hexId=*/101, 0, 9001, 5, 2000, 2000),  // charger
+                                   makeUnit(3000, 1, /*hexId=*/102, 0, 9001, 5, 100, 100)},   // defender
+                                  fx.unitTypes, fx.weapons);
+        set.roster.units[1].weaponId = 501;
+        set.roster.units[2].weaponId = 501;
+        set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+        BattleState st = buildBattleState(set);
+        st.units[1].supply = 8;
+        st.units[2].supply = 8;
+        st.moralePool[0] = 1000;
+
+        FixedRng rng(0);
+        AttackOptions opts;
+        opts.charge = charge;
+        opts.chargeRolls = charge ? 3 : 0;
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/102, fx.unitTypes, fx.weapons,
+                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kMelee);
+        return std::pair{r, st};
+    };
+
+    const auto [rCharge, stCharge] = run(true);
+    const auto [rPlain, stPlain] = run(false);
+
+    CHECK(rCharge.charged);
+    // cost = units[0].men * rolls / 5 = 97*3/5 = 291/5 = 58 (truncated).
+    CHECK(rCharge.chargeCost == 58);
+    CHECK_FALSE(rPlain.charged);
+    CHECK(rPlain.chargeCost == 0);
+
+    // pool += men*rolls/-5 = 291/-5 = -58 (C++ integer division truncates
+    // toward zero, matching the original's own `idiv`) -- NOT -59.
+    CHECK(stCharge.moralePool[0] == stPlain.moralePool[0] - 58);
+    // historyStat += rolls (payload[8] itself, unclamped) -- NOT the cost.
+    CHECK(stCharge.units[0].historyStat == stPlain.units[0].historyStat + 3);
+    // The charger's own historyStat is untouched BY THE CHARGE specifically
+    // -- the pricing quirk lands on units[0], never the attacker (whatever
+    // the pre-existing CR 0x18 writer independently does to units[1] is the
+    // SAME in both runs).
+    CHECK(stCharge.units[1].historyStat == stPlain.units[1].historyStat);
+    // Supply: the two-supply GATE demanded >=2 to attempt; consumption
+    // itself stays the existing flat -1 (CR 0xd) either way -- identical
+    // between the two runs, not an extra -1 for the charge.
+    CHECK(stCharge.units[1].supply == stPlain.units[1].supply);
+    CHECK(rCharge.supplyCost == 1);
+}
+
+TEST_CASE("resolveAttack: AttackOptions.charge with the attacker at supply==1 is rejected "
+          "kChargeNotEnoughSupplyText, leaving state untouched [RE combat_DrlCanWeAttack "
+          "00491260:78-84]") {
+    Fixture fx;
+    ScenarioSet set = makeAttackChargeSet(fx, 97, 200, 200);
+    BattleState st = buildBattleState(set);
+    st.units[1].supply = 1;  // one short of the charge's own supply-2 demand
+    st.moralePool[0] = 1000;
+    const BattleState before = st;
+
+    FixedRng rng(32767);
+    AttackOptions opts;
+    opts.charge = true;
+    opts.chargeRolls = 3;
+    const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
+                                         fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+    REQUIRE_FALSE(r.ok);
+    CHECK(r.reason == std::string(kChargeNotEnoughSupplyText));
+    CHECK(st == before);
+}
+
+TEST_CASE("resolveAttack: AttackOptions.charge on a ranged (Range>1) attack is ignored -- no "
+          "debit, no historyStat credit, charged=false [RE 0048e740:38-39]") {
+    // Compared against a charge=false run at the SAME seed rather than an
+    // absolute post-attack value (this attack's own comboMoraleAndVp
+    // mechanism moves `moralePool` regardless of charge, this test's own
+    // debit-test sibling above has the full rationale) -- "ignored" here
+    // means the charge=true and charge=false runs land on the IDENTICAL
+    // pool/historyStat, not that the pool never moves at all.
+    Fixture fx;
+    auto run = [&](bool charge) {
+        ScenarioSet set = makeAttackChargeSet(fx, /*pricingMen=*/97, /*chargerMen=*/200, /*defenderMen=*/200,
+                                              /*attackerWeaponId=*/505);  // Range 5 -- kRangedMutual dispatch
+        BattleState st = buildBattleState(set);
+        st.units[1].supply = 8;
+        st.units[2].supply = 8;
+        st.moralePool[0] = 1000;
+
+        FixedRng rng(32767);
+        AttackOptions opts;
+        opts.charge = charge;
+        opts.chargeRolls = charge ? 3 : 0;
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
+                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kRangedMutual);
+        return std::pair{r, st};
+    };
+
+    const auto [rCharge, stCharge] = run(true);
+    const auto [rPlain, stPlain] = run(false);
+    CHECK_FALSE(rCharge.charged);
+    CHECK(rCharge.chargeCost == 0);
+    CHECK(stCharge.moralePool[0] == stPlain.moralePool[0]);
+    CHECK(stCharge.units[0].historyStat == stPlain.units[0].historyStat);
+}
+
+TEST_CASE("resolveAttack: AttackOptions.charge on a Range==1 (0048dee0's own \"medium\"/"
+          "short-no-return) attack is ALSO ignored, the same as a truly ranged one [RE "
+          "0048dee0:34-35]") {
+    Fixture fx;
+    auto run = [&](bool charge) {
+        ScenarioSet set = makeAttackChargeSet(fx, 97, 200, 200, /*attackerWeaponId=*/502);  // Range 1
+        BattleState st = buildBattleState(set);
+        st.units[1].supply = 8;
+        st.units[2].supply = 8;
+        st.moralePool[0] = 1000;
+
+        FixedRng rng(32767);
+        AttackOptions opts;
+        opts.charge = charge;
+        opts.chargeRolls = charge ? 3 : 0;
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
+                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kShortNoReturn);
+        return std::pair{r, st};
+    };
+
+    const auto [rCharge, stCharge] = run(true);
+    const auto [rPlain, stPlain] = run(false);
+    CHECK_FALSE(rCharge.charged);
+    CHECK(rCharge.chargeCost == 0);
+    CHECK(stCharge.moralePool[0] == stPlain.moralePool[0]);
+    CHECK(stCharge.units[0].historyStat == stPlain.units[0].historyStat);
+}
+
+TEST_CASE("resolveAttack: AttackOptions.charge skips melee's second exchange when the defender "
+          "stands fast with the hex still occupied -- compared against the SAME seed with "
+          "charge=false, the standing defender's own org-stat decrement is smaller (one terrain "
+          "pass instead of two) [RE 0048aba0:317-340]") {
+    Fixture fx;
+    auto run = [&](bool charge) {
+        ScenarioSet set = makeAttackChargeSet(fx, /*pricingMen=*/97, /*chargerMen=*/2000, /*defenderMen=*/2000);
+        BattleState st = buildBattleState(set);
+        st.units[1].supply = 8;
+        st.units[2].supply = 8;
+        st.units[2].stat7 = 90;
+        st.units[2].stat8 = 90;
+        st.units[2].stat10 = 99;
+        st.units[2].stat11 = 99;
+        st.moralePool[0] = 1000;
+
+        FixedRng rng(0);  // 0 < every difficulty-0 stat-damage probability (65) -- every trial succeeds
+        AttackOptions opts;
+        opts.charge = charge;
+        opts.chargeRolls = charge ? 3 : 0;
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
+                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kMelee);
+        REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);  // stood fast -- the skip's own precondition
+        REQUIRE_FALSE(r.defenderRetreated);
+        REQUIRE_FALSE(r.defenderDestroyed);
+        return std::pair{st.units[2].stat7, st.units[2].stat8};
+    };
+
+    const auto [stat7Charge, stat8Charge] = run(true);
+    const auto [stat7Plain, stat8Plain] = run(false);
+    // secondExchangeFires re-applies the SAME terrain decrement a second
+    // time for an ordinary (un-charged) standing defender -- a charged
+    // attack skips that second pass, so it erodes LESS: the charge run's
+    // remaining stats are strictly higher than the same-seed plain run's.
+    CHECK(stat7Charge > stat7Plain);
+    CHECK(stat8Charge > stat8Plain);
+}
+
+TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange when the primary "
+          "defender retreats instead of standing fast -- the skip's own defenderOutcomeKind==kNone "
+          "precondition fails, so the decrement matches charge=false exactly at the SAME seed [RE "
+          "0048aba0:317-340 outcome conjunct]") {
+    Fixture fx;
+    fx.map = makeUniformMap(6, 6);
+    auto run = [&](bool charge) {
+        ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/500, 0, 9001, 5, 97, 97),   // pricing ref, off-board
+                                   makeUnit(2000, 0, /*hexId=*/101, 0, 9001, 5, 2000, 2000),  // charger
+                                   makeUnit(3000, 1, /*hexId=*/102, 0, 9001, 5, 100, 100)},   // defender
+                                  fx.unitTypes, fx.weapons);
+        set.roster.units[1].weaponId = 501;
+        set.roster.units[2].weaponId = 501;
+        set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
+        BattleState st = buildBattleState(set);
+        st.units[1].supply = 8;
+        st.units[2].supply = 8;
+        // All-zero org stats: routCheck's own leaderless breakPoint (30)
+        // escape fails both `stat7>=breakPoint`/`stat8>=breakPoint` checks,
+        // combinedScore stays deeply negative (well under 89), and the
+        // outnumbered-rout ratio (a 2000-man attacker's org strength over
+        // this 100-man defender's own single-occupant hex support) clears
+        // 4.0 -- an unconditional kRout, matching the "guaranteed rout"
+        // idiom this file's siblings already use for an all-zero defender.
+        // hexId 102 has five real open neighbours on a 6x6 board (no
+        // blockers placed) -- not trapped, so the rout resolves as a
+        // legal-hex move, not a destroy.
+        st.moralePool[0] = 1000;
+
+        FixedRng rng(0);
+        AttackOptions opts;
+        opts.charge = charge;
+        opts.chargeRolls = charge ? 3 : 0;
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/102, fx.unitTypes, fx.weapons,
+                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kMelee);
+        REQUIRE(r.defenderRetreated);
+        REQUIRE_FALSE(r.defenderDestroyed);
+        return std::pair{st.units[2].stat7, st.units[2].stat8};
+    };
+
+    const auto [stat7Charge, stat8Charge] = run(true);
+    const auto [stat7Plain, stat8Plain] = run(false);
+    CHECK(stat7Charge == stat7Plain);
+    CHECK(stat8Charge == stat8Plain);
+}
+
+TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange when casualties "
+          "alone destroy the defender outright (the hex empties, no morale check ever runs) [RE "
+          "0048aba0:317-340 outcome conjunct]") {
+    Fixture fx;
+    // Reuses combat_morale_test.cpp's own men=1-vs-men=100000 "casualties "
+    // alone zero the defender" shape (that file's own kSurrenderDestroy "
+    // citation) -- a massively overmatched one-man defender guarantees the
+    // men<=0 short-circuit fires, bypassing routCheck/retreatCheck (and
+    // therefore the skip's own defenderOutcomeKind==kNone precondition)
+    // entirely, regardless of charge.
+    ScenarioSet set = makeAttackChargeSet(fx, /*pricingMen=*/97, /*chargerMen=*/100000, /*defenderMen=*/1);
+    BattleState st = buildBattleState(set);
+    st.units[1].supply = 8;
+    st.moralePool[0] = 1000;
+
+    FixedRng rng(32767);  // max rngTerm -- clamps firepower to its own ceiling, guaranteeing the one-man kill
+    AttackOptions opts;
+    opts.charge = true;
+    opts.chargeRolls = 3;
+    const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
+                                         fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+    REQUIRE(r.ok);
+    REQUIRE(r.dispatch == CombatDispatch::kMelee);
+    CHECK(st.units[2].men == 0);
+    CHECK(r.defenderDestroyed);
+    CHECK(r.defenderOutcomeKind == CombatOutcomeKind::kSurrenderDestroy);
+    CHECK_FALSE(r.defenderRetreated);
+    // The charge option itself still applies (it only gates on melee
+    // dispatch, not on the combat's own outcome) -- the debit/credit are
+    // independent of whether the second-exchange skip could ever engage.
+    CHECK(r.charged);
+    CHECK(r.chargeCost == 58);  // 97*3/5, the SAME pricing-quirk arithmetic as the debit test above
+}
+
+TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange for a rear-attack "
+          "dispatch even when the defender stands fast -- 0048c510 carries no HTHCF conjunct at "
+          "all, unlike 0048aba0's own melee gate [RE 0048c510:679-700]") {
+    Fixture fx;
+    auto run = [&](bool charge) {
+        ScenarioSet set = makeAttackChargeSet(fx, /*pricingMen=*/97, /*chargerMen=*/2000, /*defenderMen=*/2000);
+        BattleState st = buildBattleState(set);
+        st.units[1].supply = 8;
+        st.units[2].supply = 8;
+        st.units[2].stat7 = 90;
+        st.units[2].stat8 = 90;
+        st.units[2].stat10 = 99;
+        st.units[2].stat11 = 99;
+        st.units[2].attackedFromDir.fill(true);  // forces checkRearAttack -> result.rearAttack = true
+        st.moralePool[0] = 1000;
+
+        FixedRng rng(0);
+        AttackOptions opts;
+        opts.charge = charge;
+        opts.chargeRolls = charge ? 3 : 0;
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
+                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+        REQUIRE(r.ok);
+        REQUIRE(r.rearAttack);
+        REQUIRE(r.dispatch == CombatDispatch::kRearAttack);
+        REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);
+        REQUIRE_FALSE(r.defenderRetreated);
+        REQUIRE_FALSE(r.defenderDestroyed);
+        return std::pair{st.units[2].stat7, st.units[2].stat8};
+    };
+
+    const auto [stat7Charge, stat8Charge] = run(true);
+    const auto [stat7Plain, stat8Plain] = run(false);
+    // Unlike the plain-melee stand-fast test above, the rear dispatch's own
+    // decrement is IDENTICAL with or without charge -- the skip never
+    // engages for kRearAttack.
+    CHECK(stat7Charge == stat7Plain);
+    CHECK(stat8Charge == stat8Plain);
+}
+
+// ---------------------------------------------------------------------------
+// CombatLog::logCharge (Stage 11 Task 4 -- the shell wires the real call
+// site in Task 5; this locks in the line shape now, mirroring logRally's
+// own "unit=idx(label)|..." convention, combat_log.h's own citation).
+// ---------------------------------------------------------------------------
+
+TEST_CASE("CombatLog::logCharge writes a CHARGE|<stamp>|unit=<idx>(<label>)|rolls=<n>|cost=<n>"
+          "|pool=<n> line, mirroring logRally's own shape") {
+    TempDir dir("charge_combat_log");
+    const std::filesystem::path logPath = dir / "combat.log";
+    CombatLog log;
+    REQUIRE(log.open(logPath, "# header"));
+
+    log.logCharge(/*turn=*/3, /*half=*/1, /*attackerIdx=*/1, "Radford's Cavalry", /*rolls=*/3, /*cost=*/58,
+                  /*pool=*/942);
+
+    std::ifstream in(logPath);
+    std::vector<std::string> lines;
+    for (std::string line; std::getline(in, line);) lines.push_back(line);
+    const auto it =
+        std::find_if(lines.begin(), lines.end(), [](const std::string& l) { return l.rfind("CHARGE|", 0) == 0; });
+    REQUIRE(it != lines.end());
+    CHECK(it->find("t3h1") != std::string::npos);
+    CHECK(it->find("unit=1(Radford's Cavalry)") != std::string::npos);
+    CHECK(it->find("rolls=3") != std::string::npos);
+    CHECK(it->find("cost=58") != std::string::npos);
+    CHECK(it->find("pool=942") != std::string::npos);
 }

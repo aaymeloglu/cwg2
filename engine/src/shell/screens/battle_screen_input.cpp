@@ -367,9 +367,16 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, StackTa
     // melee-reform formation-fatigue decrement -- was resolveAttack's own
     // literal-0 defaults, combat.h's own resolveAttack citation's disclosed
     // pre-existing gap, now paid off.
-    const AttackResult result =
-        resolveAttack(model_.state, unitIdx, toHexId, unitTypes_, weapons_, terrFx_, transFx_, tileInfo_,
-                      model_.set.map, rng_, &undo_, choice, difficultyForRules(), dayPhaseBonusForRules());
+    // Stage 11 Task 4: `resolveAttack`'s three trailing params folded into
+    // `AttackOptions` -- `charge`/`chargeRolls` stay at their struct
+    // defaults (false/0) here; wiring the Charge option's own UI/confirm
+    // flow into this call site is Task 5, not this one.
+    AttackOptions opts;
+    opts.choice = choice;
+    opts.difficulty = difficultyForRules();
+    opts.timeOfDayBonus = dayPhaseBonusForRules();
+    const AttackResult result = resolveAttack(model_.state, unitIdx, toHexId, unitTypes_, weapons_, terrFx_,
+                                              transFx_, tileInfo_, model_.set.map, rng_, &undo_, opts);
     if (result.ok) {
         hud_.setUndoEnabled(!undo_.empty());  // resolveAttack CLEARS undo_ on success (gameplay.md §5)
         recomputeMoveRange();  // the attacker's MP/fired state changed -- shading follows

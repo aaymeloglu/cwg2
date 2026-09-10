@@ -1006,8 +1006,10 @@ TEST_CASE("resolveAttack: a Specialist attacker vs an [artillery + non-artillery
     const TransFxTable transFx = makeUniformTransFx();
 
     FixedRng rng(32767);
+    AttackOptions opts;
+    opts.choice = StackTargetChoice::kJustArtillery;
     const AttackResult r = resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx,
-                                         transFx, tileInfo, map, rng, nullptr, StackTargetChoice::kJustArtillery);
+                                         transFx, tileInfo, map, rng, nullptr, opts);
 
     REQUIRE(r.ok);
     // Mutation tooth: swapping the collapse back to defenders[0] (the prior,
@@ -1043,8 +1045,10 @@ TEST_CASE("resolveAttack: a Specialist attacker vs an [artillery + non-artillery
     for (const StackTargetChoice choice : {StackTargetChoice::kJustCombat, StackTargetChoice::kNone}) {
         BattleState st2 = st;
         FixedRng rng(32767);
+        AttackOptions opts;
+        opts.choice = choice;
         const AttackResult r = resolveAttack(st2, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx,
-                                             transFx, tileInfo, map, rng, nullptr, choice);
+                                             transFx, tileInfo, map, rng, nullptr, opts);
         REQUIRE(r.ok);
         CHECK(st2.units[1].men == 100);  // the ARTILLERY (roster index 1) is untouched
         CHECK(st2.units[2].men < 100);   // the non-artillery occupant (roster index 2) took casualties

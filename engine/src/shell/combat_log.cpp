@@ -124,6 +124,14 @@ void CombatLog::logRally(int turn, int half, int unitIdx, const std::string& uni
               "|cost=" + std::to_string(cost));
 }
 
+void CombatLog::logCharge(int turn, int half, int attackerIdx, const std::string& attackerLabel, int rolls,
+                          int cost, int pool) {
+    if (!out_.is_open()) return;
+    writeLine("CHARGE|" + turnHalfStamp(turn, half) + "|unit=" + std::to_string(attackerIdx) + "(" +
+              attackerLabel + ")" + "|rolls=" + std::to_string(rolls) + "|cost=" + std::to_string(cost) +
+              "|pool=" + std::to_string(pool));
+}
+
 void CombatLog::logTurnTransition(int turn, int half, bool turnAdvanced, const CombatLogSideSummary& side0Summary,
                                   const CombatLogSideSummary& side1Summary) {
     if (!out_.is_open()) return;

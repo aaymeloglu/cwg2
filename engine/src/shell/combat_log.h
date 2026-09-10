@@ -128,6 +128,20 @@ public:
     // separately recomputed here.
     void logRally(int turn, int half, int unitIdx, const std::string& unitLabel, bool succeeded, int rollsUsed,
                  int cost);
+    // One CHARGE line for a COMMITTED Charge attack option (Stage 11 Task 4,
+    // rules/combat.h's AttackOptions/AttackResult::charged citation --
+    // mirrors logRally's own "only executed orders reach here" posture: a
+    // REFUSED/rejected attack, or a charge silently ignored on a ranged
+    // dispatch, never reaches this call). `rolls`/`cost` are
+    // `AttackOptions::chargeRolls`/`AttackResult::chargeCost` -- the same
+    // roll count and pool-debit magnitude the confirm modal already showed
+    // the player; `pool` is `moralePool[attackerLabel's own side]` AFTER the
+    // debit, so a reader can see the side's remaining balance without
+    // cross-referencing a separate TURN line. The shell calls this in Task 5
+    // (this method + its line shape are added now so the log format is
+    // locked in before the shell wiring lands).
+    void logCharge(int turn, int half, int attackerIdx, const std::string& attackerLabel, int rolls, int cost,
+                   int pool);
 
 private:
     void writeLine(const std::string& line);

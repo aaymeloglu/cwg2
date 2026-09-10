@@ -2065,12 +2065,45 @@ std::vector<int> fixupDefenderSet(const BattleState& state, int attackerIdx, int
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                            const TileInfoTable& tileInfo, const ScenarioMap& map, Rng& rng, UndoStack* undo,
-                           StackTargetChoice choice, int difficulty, int timeOfDayBonus) {
+                           const AttackOptions& opts) {
+    // Same-named locals as the pre-fold three trailing parameters (combat.h's
+    // own AttackOptions citation): every existing reader below keeps working
+    // unchanged off these, rather than a mechanical `opts.` prefix sweep of
+    // the whole function body.
+    const StackTargetChoice choice = opts.choice;
+    const int difficulty = opts.difficulty;
+    const int timeOfDayBonus = opts.timeOfDayBonus;
     AttackResult result;
     const OrderResult legality = canAttackHex(state, attackerIdx, targetHexId, unitTypes, weapons, map);
     if (!legality.ok) {
         result.reason = legality.reason;
         result.beepOnly = legality.beepOnly;
+        return result;
+    }
+
+    // Two-supply gate (Stage 11 Task 4) [RE combat_DrlCanWeAttack
+    // 00491260:78-84]: the original evaluates an ordinary `supply-1<0` gate
+    // (code 3, unconditional -- this port's existing `canAttackHex`/
+    // `attackGates` supply>0 check, just above) THEN a SEPARATE
+    // `supply-DAT_004f4924-1<0` gate (code 6) -- for an ordinary attack
+    // (`DAT_004f4924==0`) this duplicates the first gate exactly (a no-op
+    // here); for a charge (`=1`) it demands one extra point, i.e.
+    // `supply < 2`. A GATE only -- the actual per-attack consumption stays
+    // the existing flat `-1` below (`orders::planCharge`'s own
+    // `kNotEnoughSupply` citation has the same rule for the shell's
+    // pre-confirm plan; this is resolveAttack's own copy, since a caller can
+    // reach this function directly without going through `planCharge`
+    // first). Placed here, in `canAttackHex`'s own supply/fired gate
+    // ordering, before the formation/MP checks below -- matching
+    // `combat_DrlCanWeAttack`'s own gate sequence, which runs this
+    // immediately after the ordinary supply gate. Not gated on dispatch:
+    // `opts.charge` is only ever true for a melee attack in real play (the
+    // UI's own charge toggle is melee-only, orders.md's own flow citation),
+    // so the rare test caller that sets it on a ranged attack sees the SAME
+    // extra-point demand the original's own ungated `combat_DrlCanWeAttack`
+    // site would apply -- a real (if pathological) input, not a fabrication.
+    if (opts.charge && state.units[size_t(attackerIdx)].supply < 2) {
+        result.reason = kChargeNotEnoughSupplyText;
         return result;
     }
 
@@ -2375,18 +2408,29 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     //   (no special toggle engaged) therefore has `g_HthcfMode == 0` at
     //   attack time -- which the melee gate's own OR-clause
     //   (`g_HthcfMode == 0`) makes SUFFICIENT to force exchange 2 on ITS OWN,
-    //   regardless of the defender's outcome. This port has no UI/BattleUnit
-    //   field for this toggle at all (a genuine, disclosed gap, not
-    //   invented) -- treating it as always-false (the honest "no special
-    //   mode engaged" default every ordinary attack this port resolves
-    //   actually has) means BOTH wrappers' own gates reduce to "always
-    //   fires" for this port specifically. This reconciles the owner's own
-    //   oracle exactly: Hall's Bde stood fast (outcome kNone) on attacks 1-4
-    //   of an ordinary, un-toggled attack sequence, and all 4 land in the
-    //   2-exchange branch -- the OUTCOME was never the gate at all; the
-    //   (unmodeled, honestly-defaulted-false) toggle was.
+    //   regardless of the defender's outcome.
+    //
+    //   MODELED (Stage 11 Task 4, replaces the prior "no UI/BattleUnit field
+    //   for this toggle -- honestly-defaulted-false, both wrappers' gates
+    //   reduce to always-fires" reading): `g_HthcfMode` IS now represented,
+    //   as `AttackOptions::charge` -- every pre-existing caller that never
+    //   sets it keeps the SAME always-false/always-fires behavior this
+    //   section previously hardcoded (no behavior change for an ordinary,
+    //   un-toggled attack; the owner's Hall's Bde oracle reconciliation above
+    //   still holds). A charge (`opts.charge==true`) is the ONE case where
+    //   `g_HthcfMode != 0`, and per the melee gate's own polarity above that
+    //   makes the OR-clause's second conjunct false -- exchange 2 is skipped
+    //   IFF the defender also stood fast with the hex still occupied (the
+    //   `DAT_00519e48 == 0` branch this whole gate lives inside). The
+    //   rear-attack wrapper (`0048c510`) has no `g_HthcfMode` conjunct at
+    //   all (confirmed above) -- a charge never skips exchange 2 there,
+    //   `kRearAttack` dispatch keeps the plain `melee || rear` condition
+    //   with no charge-skip term.
     const bool secondExchangeFires =
-        result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack;
+        (result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack) &&
+        !(opts.charge && result.dispatch == CombatDispatch::kMelee &&
+          result.defenderOutcomeKind == CombatOutcomeKind::kNone && !result.defenderRetreated &&
+          !result.defenderDestroyed && !state.unitsAt(targetHexId).empty());
 
     // Return-fire round: every wrapper EXCEPT the medium-range one
     // (0048dee0, weapon Range==1) per this file's own header citation. Which
@@ -2643,6 +2687,38 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     if (attacker.supply > 0) {
         attacker.supply -= 1;
         result.supplyCost = 1;
+    }
+    // Charge pool debit + historyStat credit (Stage 11 Task 4) [RE
+    // 0044d2b0:24-32, input_ApplyAttackCommand's payload[2]==3 case]:
+    // applies ONLY when the charge actually reaches a melee dispatch (a
+    // ranged/short attacker zeroes the option at wrapper entry in the
+    // original, `AttackOptions::charge`'s own citation -- `charged` stays
+    // false, no debit, no credit). Debits `moralePool[attacker.side]` by
+    // `units[0].men * opts.chargeRolls / -5` (integer division, truncating
+    // toward zero -- the SAME unit-zero pricing quirk `orders::planCharge`'s
+    // own citation documents: `units[0]`, NOT the attacker, per the
+    // original's own never-written `DAT_005f3168` BSS global always
+    // resolving to roster slot 0 in a real session) and credits
+    // `units[0].historyStat += opts.chargeRolls` (`payload[8]`, the SAME
+    // roll count, `0044d2b0:29-30` -- unclamped, unlike CR 0x18's own
+    // `[-20,15]` clamp just below). `attacker.side`, not a raw
+    // `g_CurrentPlayer` read: every reachable resolveAttack call is already
+    // gated to the CURRENT side's own units by `canAttackHex`
+    // (`attacker.side != state.currentSide` rejects first), so the two
+    // reads are the same value on every real path. Placed HERE, beside the
+    // supply debit, rather than at the original's earlier "apply handler
+    // runs before FUN_0048aba0" point: the only other `moralePool` writer
+    // this same call can reach is `comboMoraleAndVp` further below
+    // (AttackResult::attackerMoraleChange/defenderMoraleChange's own
+    // citation) -- a SEPARATE `+=` on the same int, and two additions to one
+    // scalar commute, so this placement is behaviorally equivalent to the
+    // original's earlier timing, not just conveniently colocated.
+    if (opts.charge && result.dispatch == CombatDispatch::kMelee) {
+        result.charged = true;
+        BattleUnit& pricingUnit = state.units[0];
+        result.chargeCost = pricingUnit.men * opts.chargeRolls / 5;
+        state.moralePool[size_t(attacker.side)] += pricingUnit.men * opts.chargeRolls / -5;
+        pricingUnit.historyStat += opts.chargeRolls;
     }
     // historyStat accumulator -- CR 0x18 (CR_ATTACKER_UPDATE_HISTORY_STAT,
     // combat_DrlDoCombatRule case 0x18, `00492130:174-188`). Roster

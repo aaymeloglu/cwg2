@@ -772,13 +772,14 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
 // `BattleUnit::historyStat` (roster `unk_0xd4+4`) is written by
 // `resolveAttack`'s own CR 0x18 site (that function's own citation has the
 // full RE trail: the ONLY live dispatch, discriminant, clamp, and CR 0x19's
-// confirmed-dead status) AND, as of Stage 10 Task 11, by
-// `orders::commitManualRally`'s own 'Y'/'B' pair (`+= rollsUsed*4`,
-// `input_ApplyRallyCommand`/`input_ApplyRallyFailCommand`'s shared effect,
-// orders.md's own citation) -- TWO of the roster slot's three known live
-// writers now ported. STILL a PARTIAL, honestly-labeled port: the
-// attack-command subtype-3 writer remains unreached -- resolveAttack's own
-// DISCLOSED GAP note has that trail. Not invented, not silently dropped.
+// confirmed-dead status); by `orders::commitManualRally`'s own 'Y'/'B' pair
+// (`+= rollsUsed*4`, `input_ApplyRallyCommand`/`input_ApplyRallyFailCommand`'s
+// shared effect, orders.md's own citation, Stage 10 Task 11); and, as of
+// Stage 11 Task 4, by `resolveAttack`'s own `AttackOptions::charge` path
+// (`+= opts.chargeRolls` on `units[0]`, `0044d2b0:29-30`'s own attack-command
+// subtype-3/HTHCF writer -- the unit-zero pricing quirk lands here too, per
+// that field's own citation). ALL THREE of the roster slot's known live
+// writers are now ported -- no longer a partial port.
 //
 // `origMen<=0` is a defensive fixture guard only (never happens for a real
 // unit -- `origMen` is always > 0 in real data): the attrition ratio
@@ -1516,8 +1517,22 @@ struct AttackResult {
     // corrected cross-term derivation); both can land positive at once.
     int attackerMoraleChange = 0;
     int defenderMoraleChange = 0;
+    // Stage 11 Task 4: echo of `AttackOptions::charge`, but only ever true
+    // when the charge actually applied its own debit -- a ranged/short
+    // dispatch clears the flag at wrapper entry (`0048e740:38-39`/
+    // `0048dee0:34-35`, `AttackOptions::charge`'s own citation), so a
+    // charge requested against a Range>1/Range==1 attacker leaves this
+    // false with no side effects, matching the original's own unconditional
+    // zero. `chargeCost` is the POSITIVE magnitude debited from
+    // `moralePool[attacker.side]` this attack (`units[0].men * rolls / 5`,
+    // truncating -- the same unit-zero pricing quirk `orders::planCharge`'s
+    // own citation documents; the pool write itself is the NEGATIVE
+    // `units[0].men * rolls / -5`, `0044d2b0:24-27`) -- 0 when `charged` is
+    // false.
+    bool charged = false;
+    int chargeCost = 0;
 };
-// `choice` (Wave 5 Task M): the combat-choice modal's answer, when
+// `opts.choice` (Wave 5 Task M): the combat-choice modal's answer, when
 // stackChoiceRequired flagged one is needed -- kNone otherwise (every
 // pre-existing call site). A trigger firing (Arm A's Range>=2/2-defenders
 // gate inside the per-defender loop below, or Arm B's class==3/2-defenders
@@ -1530,9 +1545,9 @@ struct AttackResult {
 // relying on the kNone fallback (clarity/testability, even though the
 // fallback would produce the identical value) -- see ai_turn_driver.cpp's
 // own citation.
-// `difficulty`/`timeOfDayBonus` (Stage 8 W3, trailing defaults so every
-// pre-existing call site keeps compiling unchanged): thread straight through
-// to the new per-attack org/health decrement package's own
+// `opts.difficulty`/`opts.timeOfDayBonus` (Stage 8 W3, folded into
+// `AttackOptions` Stage 11 Task 4 -- see that struct's own citation): thread
+// straight through to the new per-attack org/health decrement package's own
 // `statDamageSuccessProbability`/`applyTerrainStatDamage`/
 // `applyHotLeadStatDamage` calls below, AND (via this function's own internal
 // `prepareAttackFormation` call) the melee-reform formation-fatigue
@@ -1545,10 +1560,46 @@ struct AttackResult {
 // boost through (setPaths/setPrefs's own citation); the dev grind harness
 // (`shell/attack_grind.cpp`) deliberately keeps the literal-0 defaults --
 // a fixed-condition test tool, not a real player-facing surface.
+//
+// `AttackOptions` (Stage 11 Task 4, folds the prior three trailing
+// parameters -- `choice`/`difficulty`/`timeOfDayBonus`, each kept as a
+// same-named field so every existing reader of those locals inside
+// resolveAttack's own body needed no rename, just an `opts.` prefix -- plus
+// the new `charge`/`chargeRolls` pair): C++17 has no designated
+// initializers, so a caller builds this with named-field assignment (a
+// default-constructed `AttackOptions` then per-field `=`) rather than
+// aggregate-initializer syntax; every pre-existing call site keeps compiling
+// unchanged via the trailing default `= {}`.
+//
+// `charge`/`chargeRolls`: the melee Charge option (`orders.md` "1b. Charge
+// (Stage 11 Task 2 pin)", `orders::planCharge`'s own citation has the full
+// gate ladder a caller runs BEFORE setting these -- resolveAttack itself
+// only applies the option's OWN two effects once the attack is otherwise
+// legal, it does not re-run the affordability/readiness gates). `charge`
+// mirrors `input_HandleAttackClick`'s own `DAT_004f4924` toggle
+// (`00416c10:186-213`, orders.md's own citation); `chargeRolls` is
+// `ChargePlan::rollsUsed` (`payload[8]` in the original's own attack
+// command, `0044d2b0:24-27`/`0044d2b0:29-30`) -- the roll count the
+// affordability ladder cleared on, used here for BOTH the pool debit's own
+// multiplier and the historyStat credit. Applies only when `charge` is true
+// AND the dispatch resolves to melee (`0048aba0`'s own domain) -- a
+// Range>1/Range==1 attacker zeroes the option at wrapper entry in the
+// original (`0048e740:38-39`/`0048dee0:34-35`) and this port matches that:
+// no debit, no historyStat credit, `AttackResult::charged` stays false. See
+// this file's own `secondExchangeFires`/supply-gate/debit call sites for the
+// exact placement of each of the option's three effects (the two-supply
+// gate, the pool debit + historyStat credit, and the melee "defender still
+// standing" second-exchange skip).
+struct AttackOptions {
+    StackTargetChoice choice = StackTargetChoice::kNone;
+    int difficulty = 0;
+    int timeOfDayBonus = 0;
+    bool charge = false;
+    int chargeRolls = 0;
+};
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                            const TileInfoTable& tileInfo, const ScenarioMap& map, Rng& rng, UndoStack* undo,
-                           StackTargetChoice choice = StackTargetChoice::kNone, int difficulty = 0,
-                           int timeOfDayBonus = 0);
+                           const AttackOptions& opts = {});
 
 }  // namespace cwg2
