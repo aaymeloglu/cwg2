@@ -63,6 +63,10 @@ int unitTypeIdOf(const BattleUnit& unit, const Roster& roster) {
     return roster.units[size_t(unit.rosterIndex)].unitTypeId;
 }
 
+int unitFullMp(const BattleUnit& unit, const SpreadTable& unitTypes) {
+    return cellIntAt(unitTypes, unit.unitTypeIdx, findColumn(unitTypes, "MP"), unit.mp);
+}
+
 const std::vector<int>& BattleState::unitsAt(int hexId) const {
     static const std::vector<int> kEmpty;
     const auto it = unitsByHex_.find(hexId);
@@ -158,6 +162,16 @@ BattleState buildBattleState(const ScenarioSet& set) {
         st.supplyPool[0] = set.info.supply[0];
         st.supplyPool[1] = set.info.supply[1];
     }
+    // Per-side morale pool seed (battle_state.h's own moralePool citation,
+    // Stage 10 Task 7/8 pin): mirrors .SCF/.SAF `morale=[int,int]` in the
+    // same [Confederate, Union] order as supply above. Missing/short values
+    // leave 0/0 -- disclosed, though Task 7's own corpus check found all 213
+    // shipped .SCF files carry `morale=` with exactly 2 fields, so this never
+    // fires on real content.
+    if (set.info.morale.size() >= 2) {
+        st.moralePool[0] = set.info.morale[0];
+        st.moralePool[1] = set.info.morale[1];
+    }
     // Leader state shares the .LDR row index space.
     st.leaders.assign(set.roster.leaders.size(), LeaderState{});
     // Copy the static .LDR influence cluster once for the combat rules.
@@ -208,6 +222,11 @@ BattleState buildBattleState(const ScenarioSet& set) {
     stampLeaders(st.units);
     stampLeaders(st.pendingReinforcements);
     return st;
+}
+
+void awardVp(BattleState& state, int side, int n) {
+    state.vpAccrued[size_t(side)] += n;
+    state.vpHexValue[size_t(side)] += n;
 }
 
 }  // namespace cwg2

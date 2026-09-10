@@ -373,12 +373,12 @@ OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHe
 AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int mpRemaining, int unitTypeIdx,
                                            const SpreadTable& unitTypes, const ScenarioMap& map,
                                            const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                           const TransFxTable& transFx) {
+                                           const TransFxTable& transFx, int weaponRange) {
     BattleUnit scratch;
     scratch.formation = formation;
     scratch.unitTypeIdx = unitTypeIdx;
-    const TerrainEffectSum cost =
-        terrainEffectSum(scratch, unitTypes, map, tileInfo, terrFx, transFx, targetHexId, &TerrFxRow::attack);
+    const TerrainEffectSum cost = terrainEffectSum(scratch, unitTypes, map, tileInfo, terrFx, transFx, targetHexId,
+                                                   &TerrFxRow::attack, TerrainModContext{weaponRange});
     // combat.h's own citation: unresolved terrain ALLOWS here (unlike this
     // codebase's other terrainEffectSum-gated cost checks), so a synthetic
     // fixture missing the attacker's class row never soft-locks an attack.
@@ -388,14 +388,15 @@ AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int m
 }
 
 OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int targetHexId,
-                              const SpreadTable& unitTypes, const ScenarioMap& map,
-                              const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                              const TransFxTable& transFx) {
+                              const SpreadTable& unitTypes, const SpreadTable& weapons,
+                              const ScenarioMap& map, const TileInfoTable& tileInfo,
+                              const TerrFxTable& terrFx, const TransFxTable& transFx) {
     if (!attackerIndexValid(state, attackerIdx)) return {false, ""};
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
+    const int weaponRange = weaponIntCol(attacker, weapons, "Range", 0);
     const AttackMpPreview preview = computeAttackMpCostPreview(targetHexId, attacker.formation, attacker.mp,
                                                                 attacker.unitTypeIdx, unitTypes, map, tileInfo,
-                                                                terrFx, transFx);
+                                                                terrFx, transFx, weaponRange);
     return {preview.ok, preview.reason};
 }
 
@@ -437,9 +438,12 @@ OrderResult attackEligibilityFrom(const BattleState& state, int attackerIdx, int
     // formPreview.cost`) -- matching resolveAttack's own live ordering
     // (checkAttackMpCost runs AFTER prepareAttackFormation has already
     // mutated formation/mp, combat.cpp's own citation on that call site).
+    // Stage 10 Task 4: same live weapon-Range read checkAttackMpCost's own
+    // wrapper uses -- this preview must match its real-eligibility twin
+    // exactly for the `.TMD` overlay's Attack-column term.
     const AttackMpPreview mpPreview = computeAttackMpCostPreview(
         targetHexId, formPreview.resultFormation, mpRemainingAtFrom - formPreview.cost, attacker.unitTypeIdx,
-        unitTypes, map, tileInfo, terrFx, transFx);
+        unitTypes, map, tileInfo, terrFx, transFx, weaponIntCol(attacker, weapons, "Range", 0));
     if (!mpPreview.ok) return {false, mpPreview.reason};
 
     return {true, ""};
@@ -1090,9 +1094,21 @@ int moraleRatioSum(const std::vector<CasualtyRatioInput>& units) {
 constexpr double kMoraleRatioDampenFactor = 0.75;
 }  // namespace
 
+namespace {
+// combat_DrlAccumulateComboMoraleAndVp's own VP scale (Stage 10 Task 8,
+// combat.h's own comboMoraleAndVp citation): two SEPARATE raw-PE-verified
+// multiplies, kept as two named constants (not folded into one) to match
+// the original's own two-statement shape (`00462190.c:167-168`, attacker;
+// `:268`, defender's single left-associative expression -- both evaluate
+// identically, `(delta * 10.0) * 0.01`).
+constexpr double kMoraleVpRawScale = 10.0;         // `_DAT_004ea1f8` @ `004ea1f8`
+constexpr double kSeverityCoverScale = 0.01;       // `_g_FormulaSeverityCoverScale` @ `004ea200`
+}  // namespace
+
 MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome, int defenderMen,
                             CombatOutcomeKind defenderOutcome, const CasualtyRatioInput& attackerCasualtyRatio,
-                            const std::vector<CasualtyRatioInput>& defenderCasualtyRatios) {
+                            const std::vector<CasualtyRatioInput>& defenderCasualtyRatios,
+                            bool attackerDefenderSameSide) {
     // Casualty-ratio half (W2-A): each side's OWN ratioSum dampened by 0.75,
     // the OPPONENT's ratioSum added undampened -- `00462190.c:164-165`
     // (attacker write) / `:263-264` (defender write).
@@ -1113,6 +1129,18 @@ MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome,
     MoraleDelta out;
     out.attackerDelta = defRatioSum - roundHalfAway(atkRatioSum * kMoraleRatioDampenFactor) + attackerClassAdj;
     out.defenderDelta = atkRatioSum - roundHalfAway(defRatioSum * kMoraleRatioDampenFactor) + defenderClassAdj;
+
+    // Pool/VP outputs (Task 8, combat.h's own citation has the full pin):
+    // the defender pair is unconditional; the attacker pair is gated
+    // `attackerDelta<0 || param_1==0` -- `param_1==0` iff the two sides
+    // differ (combat.h's own `DAT_004f9ef8` pin), so the gate reduces to
+    // `attackerDelta<0 || !attackerDefenderSameSide`.
+    out.defenderPoolDelta = out.defenderDelta;
+    out.defenderVp = roundHalfAway((out.defenderDelta * kMoraleVpRawScale) * kSeverityCoverScale);
+    if (out.attackerDelta < 0 || !attackerDefenderSameSide) {
+        out.attackerPoolDelta = out.attackerDelta;
+        out.attackerVp = roundHalfAway((out.attackerDelta * kMoraleVpRawScale) * kSeverityCoverScale);
+    }
     return out;
 }
 
@@ -1326,15 +1354,15 @@ int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTy
 
 double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                         const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                        const TileInfoTable& tileInfo, const ScenarioMap& map, bool indirectFire) {
-    // Elevation remains unported: no height grid is loaded. indirectFire's
-    // height suppression therefore has no effect yet (combat.md, issue #17).
+                        const TileInfoTable& tileInfo, const ScenarioMap& map, bool indirectFire,
+                        int rallyRollBonus) {
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const BattleUnit& opponent = state.units[size_t(opponentIdx)];
-    (void)weapons;
-    (void)indirectFire;
-    // friendlyCount = unit.stat9 + 0 (param_5, always 0 at combat_DrlRetreatCheck's
-    // own call site per combat.md's own pin). BUG FIX (W1-A, issue: attrition
+    // friendlyCount = unit.stat9 + rallyRollBonus (param_5 -- PORTED, Stage
+    // 10 T11 fix round, this file's own header citation has the full
+    // raw-byte recovery: 0 at combat_DrlRetreatCheck's own call site per
+    // combat.md's own pin, but the Rally ladders' own roll counter
+    // elsewhere). BUG FIX (W1-A, issue: attrition
     // never breaks units): `00464f70:30`'s own raw read is
     // `g_UnitDataTable[unitIdx].unk_0x4+0x78` -- an `unk_0x4`-RELATIVE offset,
     // which (per this file's own repeated +0x4 translation, e.g.
@@ -1349,7 +1377,7 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
     // attackNumber the whole time. `stat9` is what actually falls as `men`
     // drops (refreshUnitMorale's own attrition term), letting attackNumber
     // drift downward and eventually cross retreatConstant/routConstant.
-    const double friendlyCount = unit.stat9;
+    const double friendlyCount = unit.stat9 + rallyRollBonus;
     // leaderTable stat (Stage 8 W2-D: real u8 data, own-leader only --
     // combat.h's own leaderInfluenceValue citation has the full trail):
     // unclamped, matching the real formula's own direct arithmetic use.
@@ -1383,17 +1411,46 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
     const TerrainEffectSum terrainSum =
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, opponent.hexId, &TerrFxRow::morale);
     const double terrainTerm = terrainSum.resolved ? double(terrainSum.total) : 0.0;
-    // elevationDelta: no per-hex height source exists yet (issue #17, still
-    // parked) -- 0, and indirectFire's own zeroing is therefore already the
-    // no-op case for this term specifically.
-    const double elevationDelta = 0.0;
-    double attackNumber = ((friendlyCount * 4.0 + leaderStat) * 0.2 - terrainTerm - std::abs(elevationDelta)) * 0.02;
+    // elevationDelta (Stage 10 Task 6, issue #23 elevation half; closes the
+    // gap #17 tracked). `00464f70:16-22`'s own raw reads: `param_3` (the
+    // ACTING unit's own hex) resolves into `local_14/local_8`, `param_2`
+    // (the OPPONENT's hex) into `local_10/local_c`; `uVar3 = opponent.+0x38 -
+    // ownHex.+0x38` (SAME hex-record `+0x38` field as `MapHex::elevGrid`,
+    // Task 1's static pin -- `combat_FireEstimateElevationFactor`/
+    // `004664c0`'s own elevGrid[hex] read and the climb-penalty step 7 in
+    // `movement.cpp:379` both confirm this is the same field), zeroed when
+    // `param_4==7` (this port's `indirectFire` flag -- the indirect-fire
+    // mode gets no facing/elevation penalty). An unresolvable hex (should
+    // not happen for a live battle hex, but `hexAt` can return null for a
+    // synthetic/out-of-range fixture) is treated as elevation 0 for that
+    // side, matching every other `terrainEffectSum` caller's "never invent a
+    // value" convention -- DISCLOSED here since this is the one place in
+    // this function that reads `map` directly rather than through
+    // `terrainEffectSum`.
+    const MapHex* ownHex = indirectFire ? nullptr : hexAt(map, unit.hexId);
+    const MapHex* oppHex = indirectFire ? nullptr : hexAt(map, opponent.hexId);
+    double elevationDelta =
+        indirectFire ? 0.0 : double((oppHex ? oppHex->elevGrid : 0) - (ownHex ? ownHex->elevGrid : 0));
+    // `00464f70:23-26`'s own second gate: only when the ACTING unit's own
+    // weapon (`param_1`'s `unk_0x4+100` weapon index, i.e. THIS `unit`, not
+    // `opponent`) has WEAPON.TXT "Range" < 2 does the raw delta get run
+    // through the branchless-abs bit-trick (`(x ^ (x>>31)) - (x>>31)`) and
+    // multiplied back by the UNABSOLUTE `uVar3` -- `abs(x) * x`, a
+    // signed-magnitude SQUARE that preserves the delta's sign, NOT a plain
+    // `abs(x)` (a plain abs would erase the sign the raw bytes keep). Range
+    // >= 2 (this file's existing `weaponIntCol` reader, used everywhere else
+    // in this file for the SAME WEAPON.TXT column) skips this gate entirely
+    // and subtracts the raw signed delta below.
+    if (weaponIntCol(unit, weapons, "Range", 0) < 2) {
+        elevationDelta = std::abs(elevationDelta) * elevationDelta;
+    }
+    double attackNumber = ((friendlyCount * 4.0 + leaderStat) * 0.2 - terrainTerm - elevationDelta) * 0.02;
     return attackNumber;
 }
 
 bool attemptRally(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
                   const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
-                  const ScenarioMap& map) {
+                  const ScenarioMap& map, int roll) {
     const int cls = unitClassOf(state.units[size_t(unitIdx)], unitTypes);
     // FUN_00463a00's own class-keyed threshold table (combat.h's own
     // citation): {4,5,6} -> 0.95, the artillery family {7,8,9,10,11,12} ->
@@ -1404,8 +1461,11 @@ bool attemptRally(const BattleState& state, int unitIdx, const SpreadTable& unit
     else if (cls == 7 || cls == 8 || cls == 9 || cls == 10 || cls == 11 || cls == 12)
         threshold = 1.1;
 
+    // indirectFire=true (param_4==7) and rallyRollBonus=roll (param_5) --
+    // PORTED, Stage 10 T11 fix round, this function's own header citation
+    // has the raw-byte push-sequence recovery for both call shapes.
     const double attackNumber = calcAttackNumber(state, unitIdx, /*opponentIdx=*/unitIdx, unitTypes, weapons, terrFx,
-                                                 transFx, tileInfo, map, /*indirectFire=*/false);
+                                                 transFx, tileInfo, map, /*indirectFire=*/true, /*rallyRollBonus=*/roll);
     return attackNumber > threshold;
 }
 
@@ -1726,6 +1786,19 @@ std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awa
         frontier.erase(frontier.begin());
         if (item.ring > kMaxRings) continue;
 
+        // Stage 10 Task 2: moveCost now needs the step's ORIGIN hex (the
+        // road-following/climb terms are edge-, not just destination-,
+        // dependent). `item` already IS that origin for every candidate
+        // `nhex` examined below -- this ring walk's own frontier items are
+        // hexes actually stepped FROM (ring 0 = `unit.hexId` itself, a
+        // deeper ring = the same-side-occupied hex whose neighbors are now
+        // being probed, pushed by this loop's own `frontier.push_back`
+        // below) -- so there's no ambiguity to resolve here, unlike a
+        // general path search: `[RE 0048a490]`'s admission gate is called
+        // per CANDIDATE hex with no path history of its own, and this port's
+        // ring-by-ring BFS structure happens to carry the true one-hop FROM
+        // in `item.col`/`item.row` at every ring, not just ring 0.
+        const int fromHex = item.col * 100 + item.row;
         const auto neighbors = hexNeighbors(item.col, item.row);
         // Order the six neighbour directions by AWAY-ness (Stage 6 playtest
         // bug 11): prefer the neighbour whose hex-distance to the attacker
@@ -1755,7 +1828,7 @@ std::optional<int> findRetreatHex(const BattleState& state, int unitIdx, int awa
             visited.push_back(nhex);
 
             const std::vector<int>& occ = state.unitsAt(nhex);
-            const int cost = moveCost(unit, unitTypes, map, tileInfo, terrFx, transFx, nhex);
+            const int cost = moveCost(unit, unitTypes, map, tileInfo, terrFx, transFx, fromHex, nhex);
             const bool passable = cost < kBlockedMoveCost;
             // RESOLVED (issue #9, Stage 8 Task 4; findRetreatHex's own
             // header citation): `0048a490`'s admission gate (`FUN_004dca30`)
@@ -1990,7 +2063,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // reform happens, matching prepareAttackFormation's own established
     // behavior.
     const OrderResult mpCheck =
-        checkAttackMpCost(state, attackerIdx, targetHexId, unitTypes, map, tileInfo, terrFx, transFx);
+        checkAttackMpCost(state, attackerIdx, targetHexId, unitTypes, weapons, map, tileInfo, terrFx, transFx);
     if (!mpCheck.ok) {
         result.reason = mpCheck.reason;
         result.beepOnly = mpCheck.beepOnly;
@@ -2638,12 +2711,31 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             const BattleUnit& d = state.units[size_t(defIdx)];
             defenderCasualtyRatios.push_back({d.origMen, d.men, defCas});
         }
-        const MoraleDelta morale = comboMoraleAndVp(attacker.men, aggregateAttackerOutcome,
-                                                    state.units[size_t(primaryDefenderIdx)].men,
+        const BattleUnit& primaryDefender = state.units[size_t(primaryDefenderIdx)];
+        // Side index for the pool/VP writes below (Task 7's own raw-disasm
+        // pin, combat.h's own moralePool citation): the attacker's own side
+        // and the FIRST stacked defender's own side (`g_ComboAttackerUnit[0]
+        // .side` / `g_ComboDefenderUnits[0].side`) -- never `state.
+        // currentSide` or any other candidate index. `attackerDefenderSameSide`
+        // feeds `comboMoraleAndVp`'s own attacker gate (its citation has the
+        // `DAT_004f9ef8` pin) -- always false here since an attack only ever
+        // targets an enemy-occupied hex.
+        const MoraleDelta morale = comboMoraleAndVp(attacker.men, aggregateAttackerOutcome, primaryDefender.men,
                                                     result.defenderOutcomeKind, attackerCasualtyRatio,
-                                                    defenderCasualtyRatios);
+                                                    defenderCasualtyRatios,
+                                                    /*attackerDefenderSameSide=*/attacker.side == primaryDefender.side);
         result.attackerMoraleChange = morale.attackerDelta;
         result.defenderMoraleChange = morale.defenderDelta;
+
+        // Pool/VP writes (Task 8, combat.h's own citation): a plain "add
+        // these to state" -- the gate is already resolved inside
+        // comboMoraleAndVp, so no re-derivation here. awardVp (battle_state.h)
+        // is the SAME vpAccrued/vpHexValue pair-write movement.cpp's own
+        // hex-capture award uses.
+        state.moralePool[size_t(attacker.side)] += morale.attackerPoolDelta;
+        awardVp(state, attacker.side, morale.attackerVp);
+        state.moralePool[size_t(primaryDefender.side)] += morale.defenderPoolDelta;
+        awardVp(state, primaryDefender.side, morale.defenderVp);
     }
 
     result.ok = true;

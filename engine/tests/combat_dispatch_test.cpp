@@ -475,7 +475,7 @@ TEST_CASE("checkAttackMpCost [RE FUN_00491760/FUN_00490430]: a march-formation i
         const ScenarioMap map = makeAttackCostMap(tileId);
 
         REQUIRE(prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
-        const OrderResult r = checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, map, tileInfo, terrFx, transFx);
+        const OrderResult r = checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx);
         CHECK(r.ok == expectOk);
         if (!expectOk) CHECK(r.reason == "Sir, there is no chance of attacking that enemy at this range.");
     }
@@ -502,13 +502,13 @@ TEST_CASE("checkAttackMpCost: a DEPLOYED (formation 1) infantry with 6 MP on Gra
 
     REQUIRE(prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
     CHECK(st.units[0].mp == 6);  // untouched -- no reform happened
-    const OrderResult r = checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, map, tileInfo, terrFx, transFx);
+    const OrderResult r = checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx);
     CHECK_FALSE(r.ok);
 
     // A unit with MP right AT the Attack cost (7) is allowed -- the boundary
     // is inclusive (`cost.total > attacker.mp`, not `>=`).
     st.units[0].mp = 7;
-    CHECK(checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, map, tileInfo, terrFx, transFx).ok);
+    CHECK(checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
 }
 
 TEST_CASE("applyFormationToggle/prepareAttackFormation: River's real Form=-50 sentinel HARD-BLOCKS "
@@ -556,10 +556,10 @@ TEST_CASE("applyFormationToggle/prepareAttackFormation: River's real Form=-50 se
         st.units[0].formation = 1;
 
         REQUIRE(prepareAttackFormation(st, 0, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
-        CHECK(checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, map, tileInfo, terrFx, transFx).ok);
+        CHECK(checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
 
         st.units[0].mp = 2;
-        CHECK_FALSE(checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, map, tileInfo, terrFx, transFx).ok);
+        CHECK_FALSE(checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
     }
 }
 
@@ -587,9 +587,9 @@ TEST_CASE("checkAttackMpCost: a RANGED (Range>1) attacker below the Attack cost 
     CHECK(st.units[0].mp == 6);  // ranged attackers never reform -- untouched
 
     // Grass Attack (formation 1) == 7.
-    CHECK_FALSE(checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, map, tileInfo, terrFx, transFx).ok);
+    CHECK_FALSE(checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
     st.units[0].mp = 7;
-    CHECK(checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, map, tileInfo, terrFx, transFx).ok);
+    CHECK(checkAttackMpCost(st, 0, /*targetHexId=*/1, unitTypes, weapons, map, tileInfo, terrFx, transFx).ok);
 }
 
 // ---------------------------------------------------------------------------
@@ -879,6 +879,35 @@ TEST_CASE("resolveAttack: a legal melee attack reduces the defender's strength, 
     CHECK(st.units[0].movedThisHalf);        // counts as this half's action
     CHECK(undo.empty());                      // attacks clear undo (gameplay.md §5)
     CHECK(r.attackerCasualties == 0);         // Range==1 -- no return-fire round
+}
+
+TEST_CASE("resolveAttack: a routed attacker (outcomeCode==2) can still attack -- "
+          "input_HandleAttackClick/00416c10 has no +0xac gate, unlike state_ValidateMoveOrder's "
+          "own move-order block [RE 00416c10, Stage 10 Task 9 Decision 6]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
+         makeUnit(2000, 1, 1, 0, 9002, 5, /*men=*/100, /*origMen=*/100)},
+        unitTypes, weapons);
+    set.roster.units[0].weaponId = 502;  // Range=1 -- no return-fire round (this port's own reading)
+    set.roster.units[1].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;  // rules_test::makeUnit doesn't author a raw supply field -- defaults to 0
+    st.units[0].outcomeCode = 2;  // routed -- attacks must stay eligible regardless
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    FixedRng rng(32767);  // never wins a leader-death roll (pctWound is always < 100)
+    const AttackResult r =
+        resolveAttack(st, /*attackerIdx=*/0, /*targetHexId=*/1, unitTypes, weapons, terrFx, transFx, tileInfo,
+                     map, rng, nullptr);
+
+    CHECK(r.ok);
+    CHECK(st.units[1].men < 100);  // defender took casualties, exactly like the non-routed fixture above
 }
 
 TEST_CASE("resolveAttack: a Specialist (class 3) attacker resolves against exactly ONE defender "

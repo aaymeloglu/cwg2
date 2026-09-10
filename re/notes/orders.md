@@ -65,6 +65,254 @@ automatic clear. This port implements neither the Rally UI action nor the
 `state_ValidateMoveOrder` (`0045bd70:30`) move-block the outcome code also
 gates — see the new GH deferral issue for that pair.
 
+### 1a. Manual Rally (Stage 10 Task 10 pin)
+
+Full bounded RE pin for `rules::applyManualRally` (Task 11) and the
+unit-panel click (Task 12). Builds on the Task 7 `g_SideMoralePool` pin
+(`combat.md`) and the `'B'`/`'Y'` resolution above; every value below is
+raw-PE-verified, not just Ghidra-decompile-read (Ghidra drops every pushed
+argument at all 3 builder call sites — see "payload[1]" below).
+
+**Flow** (`input_HandleUnitActionClick` `00417d20`, `outcomeCode==2`
+top-level branch, `av.tsv`'s own row):
+
+1. **Precondition A — full MP.** `unit.movePoints (+0xa0) >= UNITTYPE[unit's
+   type].MP (g_UnitTypeTable+0x30)`. `UNITTYPE.TXT`'s own header names column
+   3 `MP` (`head -1 iso/CWG2DATA/SPREAD/UNITTYPE.TXT`: `ID Description class
+   MP Stack ...`, columns 0-indexed, `+0x2c`=col2/`class`, `+0x30`=col3/`MP`,
+   per `docs/formats/spread.md`'s existing offset map) — this RE-notes file's
+   own descriptive name for the field is **`fullMP`** (an RE-notes label
+   only, NOT a port symbol — `grep -rn fullMP engine/src` is empty; the
+   port reads this UNITTYPE column BY NAME, `findColumn(unitTypes, "MP")`,
+   at `engine/src/rules/orders.cpp:643` and `engine/src/rules/turn.cpp:23`).
+   `fullMP` is already used twice elsewhere in this file: the ZOC-allowance
+   threshold (`orders.md:376`, `unitType+0x30`) and, decisively,
+   `FUN_004c00b0`'s (the idle-unit auto-rest/resupply sweep) own "untouched
+   this half" discriminator (`orders.md:1297`,
+   `movePoints(+0xa0)==UNITTYPE[unitTypeId].fullMP(g_UnitTypeTable+0x30)`
+   verbatim), corroborated by a 4th independent reader this pass
+   (`state_ComputeHexMoveCost`, `00414e30:183`,
+   `*(int*)(...+0x60)*100+0x30+g_UnitTypeTable`) and the corpus's own `MP`
+   column distribution (6-21 across all 17 unit types — a plausible base
+   move allowance, never fractional/boolean-shaped). Since `movePoints` is
+   only ever reset UP TO the type's `MP` value (`state_ResetUnitsForNewTurn`)
+   and only decreases afterward, `movePoints>=MP` is equivalent in practice
+   to `movePoints==MP` — **Rally requires the unit to be fully idle this
+   half** (the SAME discriminator `FUN_004c00b0`'s idle sweep uses),
+   consistent with Rally ending the unit's MP unconditionally on either
+   outcome (step 6). On failure: modal `FUN_00483e50(0x66,3,0,DAT_005e10ac,
+   DAT_005e0dcc)` — title id **382** "NOTICE" (`string_24.txt`, Task 9's own
+   citation), text id **199** (`string_13.txt`) **"Sir, you already tried
+   that once.\nThe men just will not do it."** (a reused/generic string, not
+   a dedicated "not enough MP" message — the literal text, not a
+   paraphrase).
+2. **Precondition B — pool affordability.** `g_SideMoralePool[unit.side] >=
+   combat_DrlCalcRallyCost(unit)` (`00463aa0`, formula below). On failure:
+   `_sprintf(&buf, DAT_005e0dd4, cost, pool)` then
+   `FUN_00483e50(0x66,3,0,DAT_005e10fc,&buf)` — title id **402**
+   (`string_26.txt`) **"Morale in camp is too low for that, General."**,
+   format id **201** (`string_13.txt`) **"%d Army morale points are needed.
+   You have %d.\nUnable to rally"** (`%d`#1=cost, `%d`#2=pool — matches the
+   decompiled call's own arg order, `iVar1`=cost then `iVar2`=pool).
+3. Both clear → `combat_DrlAttemptRally(unit, 0)` (`00463b40`, the manual
+   5-attempt path — see below).
+
+**`combat_DrlCalcRallyCost` (`00463aa0`) — full derivation, CONFIRMED this
+pass** (raw disasm `0x463aa0`-`0x463b33`): `roll=1`; loop while
+`combat_DrlCalcAttackNumber(unit, unit.currentHex[+0x8c], -1, 7, roll) <=
+threshold` (`FUN_00463a00(unit)` — the already-pinned per-class table, 0.95
+HQ/Cav/Scout / 1.1 artillery-family / 1.05 else, NOT re-derived here),
+`roll++`, capped at 5 on exhaustion — the identical ladder SHAPE
+`combat_DrlAttemptRally`'s own real-roll loop uses (same
+`combat_DrlCalcAttackNumber`/threshold pairing), but a **separate simulated
+ladder**, not a readback of the real attempt: `combat_DrlCalcRallyCost` is
+called once, up front, purely to estimate a displayable/checkable cost;
+`combat_DrlAttemptRally` then re-rolls its own independent ladder when the
+player actually commits. **The estimate and the real charge can differ** —
+a genuine original-game quirk (not a decompilation artifact), disclosed for
+Task 11 rather than silently reconciled. Cost formula, raw-confirmed
+integer arithmetic: `cost = (strength[+0xbc] * roll) / 10` — `imul
+eax,edi(=roll) ; cdq ; idiv ecx(=0xa)` at `0x463b0d-0x463b18`, a **signed
+truncating integer division**, then `fild`+`combat_DrlRoundToInt` (a no-op
+on an already-integer dividend). This is the exact same `strength*n/10`
+shape `input_ApplyRallyCommand`/`input_ApplyRallyFailCommand` use for their
+own pool debit (`strength*payload[1]/-10`, opposite sign) — confirming
+`payload[1]` and `combat_DrlCalcRallyCost`'s `roll` are the same *kind* of
+quantity (a roll count), even though their concrete values can diverge
+per-attempt as noted above.
+
+**`combat_DrlAttemptRally` (`00463b40`) — the roll loop and both command
+builds.** Two call shapes, distinguished by `param_2`:
+
+- `param_2==0` (the **manual** path, `input_HandleUnitActionClick`'s only
+  caller): `roll=1`; loop up to 5 tries, same
+  `combat_DrlCalcAttackNumber`-vs-`FUN_00463a00`-threshold test as the cost
+  ladder; first try clearing the threshold breaks out with `roll` = that
+  try's ordinal (1-5). **On success** (`roll<=5`): confirm modal
+  `_sprintf(&buf, DAT_005e0dd8, cost)` / `FUN_00483e50(0x70,3,4,
+  DAT_005e10c0,&buf,cost)` — title id **387** (`string_25.txt`) **"Morale
+  Boost Question"**, format id **202** (`string_13.txt`) **"You might talk
+  them into reforming, General, but\n it will take %d Army morale points to
+  do it.\nDo you wish to try?"** (`cost` here is
+  `combat_DrlRoundToInt(strength[+0xbc]*roll*0.1)` — FPU, using the SAME
+  `roll` about to become `payload[1]`, raw double `_DAT_004ea1c8`=**0.1**,
+  file offset `0xe8bc8`, bytes `9a 99 99 99 99 99 b9 3f` — matches the apply
+  handler's own integer `strength*roll/10` in magnitude); on modal Yes
+  (result == `6` — raw double `_DAT_004ea2b8`=**6.0**, file offset
+  `0xe8cb8`, i.e. Win32 `IDYES`) → `input_BuildRallyCommand` (`'Y'`,
+  `0044c3d0`) → `input_SubmitCommand`. **On failure** (`roll` reaches 6,
+  clamped): confirm modal `_sprintf(&buf, DAT_005e0de0, unitName[+0xc],
+  cost)` / `FUN_00483e50(0x70,3,4,DAT_005e10c0,&buf)` — SAME title (387,
+  "Morale Boost Question"), format id **204** (`string_13.txt`) **"%s still
+  doesn't want to fight.\nYour glib tongue may impress them, however.\nSpend
+  %d Army Morale Points to gain 5 morale points?"** (`%s`=unit name pointer
+  `g_UnitDataTable[unit].unk_0x4+0xc`, `%d`=`cost` =
+  `combat_DrlRoundToInt(strength[+0xbc]*5.0*0.1)`, raw double
+  `_DAT_004ea2b0`=**5.0**, file offset `0xe8cb0` — **Ghidra's decompile
+  shows both of these `_sprintf` calls with NO extra arguments at all**;
+  the args are real, pushed in raw bytes, just dropped by the decompiler —
+  recovered via Capstone disassembly of the raw `.text` bytes, not trusted
+  from the pseudocode); on modal Yes → `input_BuildRallyFailCommand`
+  (`'B'`, `0044c430`) → `input_SubmitCommand`.
+- `param_2!=0` (the **automatic** path, sole caller
+  `combat_DrlSweepRoutedUnitsForRally` `00497f60` with `param_2=1`, the
+  per-half-start routed-unit sweep, `sweep.tsv`'s own row): ONE roll, no
+  loop, no modal — on success, straight to `input_BuildRallyCommand`
+  (`'Y'`); on failure, returns 0 with **no fail-command built at all**
+  (`sweepRoutedUnitsForRally` treats a 0 return as "did not rally" and
+  forces `combat_DrlExecuteRetreatOrSurrender` instead — no morale-pool
+  charge, no message, for an automatic attempt that fails).
+
+**`payload[1]`, resolved (raw push recovery at all 3 call sites — Ghidra
+drops every argument to `FUN_0044c3d0`/`FUN_0044c430` at every call site,
+rendering bare `FUN_0044c3d0();`/`FUN_0044c430();`).** cdecl push order at
+each site is `(param_4=1, param_3, param_2=esi, param_1=&destBuffer)`
+(pushed right-to-left, so last-pushed `param_1` reads first). Inside the
+builder (`0044c3d0`/`0044c430`, both identical layout, static staging
+buffer 25 dwords): dword-index 0 = tag byte (`0x59`/`0x42`) + undoable-bit
+flag byte (index0 byte+3); index 1 = `param_2` (unit id); index 2 =
+`GetTickCount()`; index 3 = `param_2` again (unit id, duplicated); index 4
+= `param_3`. `input_ProcessCommandQueue` hands each apply handler
+(`0044c850`/`0044ca90`) a pointer 3 dwords into this record (past the
+tag/flag dword and the unread tick dword) — so `input_ApplyRallyCommand`'s
+`*param_1` is this builder's index-3 unit id (matches `g_UnitDataTable[*
+param_1].side` needing a small valid index) and **`param_1[1]` is this
+builder's index-4, i.e. `param_3`**:
+
+| call site | `param_3` (→ `payload[1]`) | meaning |
+|---|---|---|
+| auto/single-roll `'Y'` (`0x463ba9`-`0x463bba`) | constant `0` | no pool cost/credit for an automatic rally |
+| manual-success `'Y'` (`0x463d9a`-`0x463da3`) | `ebx` = the loop's own success ordinal, 1-5 | the roll count that cleared the threshold |
+| manual-failure `'B'` (`0x463ccb`-`0x463cda`) | constant `5` | fixed, NOT the live loop counter (which reads 6 at exhaustion) |
+
+`param_4` is the constant `1` at all 3 sites — the record's own undoable-bit
+byte (`index0`'s byte+3, orders.md §4's convention) never takes the
+`param_4==0` branch that would clear it to `0`; it stays `2` (non-undoable)
+on every Rally command, in every outcome. **Rally never takes the
+`input_SubmitCommand` undo-snapshot path** — grouped with Attack/Dig-in/Rest
+(never observed clearing the bit), not Move/Formation (which do).
+
+**Apply handlers — effects table** (`0044c850`='Y', `0044ca90`='B', both
+already annotated `av.tsv` rows; this pass resolves their shared
+`payload[1]` per above):
+
+| effect | `'Y'` (success) | `'B'` (failure) |
+|---|---|---|
+| `g_SideMoralePool[unit.side]` | `+= strength[+0xbc]*payload[1]/-10` | same formula |
+| roster `historyStat` (`+0xd8`, `unk_0xd4+4`) | `+= payload[1]*4` | same |
+| `movePoints` (`+0xa0`) | `= 0` unconditionally | `= 0` unconditionally |
+| `outcomeCode` (`+0xac`) | `= 0` (cleared — the ONLY writer of `+0xac==0` in the corpus, `av.tsv`'s own citation) | untouched (stays routed) |
+| roster `+0xe4` (`unk_0xd4+0x10`) | zeroed (`+0xe4..+0xe7` all 4 bytes) | untouched |
+| result modal | id **396** (`string_25.txt`) title **"Out of Flee"** / format id **203** (`string_13.txt`) **"To the flag, boys!\nShow them what you are made of !\n\n%s has rallied and will reform."** (`%s`=unit name, same `unk_0x4+0xc` field) | none |
+| `fired`/`formation` | untouched by either handler (only the fields listed above are written) | untouched |
+
+Neither handler is Combat.c/DRL-side — both are plain `input_Apply*`
+handlers off `input_ProcessCommandQueue`'s switch, confirming Rally is a
+pure input/order-layer mechanic, not a combat-resolution one.
+
+**Roster `+0xe4` (`unk_0xd4+0x10`), identified, with a persistence caveat.**
+Grepping every `unk_0xd4+0x10`/`unk_0xd4[0x10]` site in the corpus
+(`004975e0`, `00497eb0`, `00497760_combat_DrlExecuteRetreatOrSurrender`)
+shows this is a **retreat-outcome resolution flag**, values `0`=unresolved/
+idle, `1`=a legal retreat hex was found (the unit will be moved there),
+`2`=trapped (no legal retreat hex — falls to the surrender/destroy branch,
+`FUN_00498810`). It is written by `FUN_004975e0`/
+`combat_DrlExecuteRetreatOrSurrender` while resolving a routed unit's
+retreat destination, and IS consumed within the same call that sets it
+(its sibling dword at `+0xe8`, `unk_0xd4+0x14`, holds the candidate
+hex/path value, `99999` sentinel = none found) — so it behaves as scratch
+space across one completed resolution pass. But `00497760`'s own entry
+check (`:71-108`) re-tests `== 2` from a PRIOR call before doing any new
+work (`if (*flag==2 && (no-path-now || ...)) { ...surrender/destroy... }`,
+`:71-79`), and **the ONLY writer that resets this flag to `0` anywhere in
+the corpus is `input_ApplyRallyCommand`'s (`0044c850`) own `'Y'`-success
+zero-write** — nothing else clears it. So a unit left at `2` (trapped, but
+not yet actually destroyed/surrendered on that same pass, if that's
+reachable) COULD carry the flag across calls/turns rather than it being
+guaranteed same-pass-only scratch; **not disproven this pass, only
+untested**. Either way, `'Y'` zeroing it is defensive: a unit that just
+un-routed has no retreat resolution that should still matter, so this flag
+is reset to its idle baseline alongside the outcome code it's bundled with
+in the same write block. **Not a state the port needs to model** — Task 11
+has no equivalent "retreat destination scratch" concept and doesn't need
+one, regardless of how the cross-call persistence question above resolves;
+this is IDENTIFIED, not disclosed-unpinned.
+
+**NOTE (not part of the binding pin):** both apply handlers (`0044c850`/
+`0044ca90`) carry a SECOND, redundant `movePoints=0` write later in their
+bodies, guarded by `FUN_0044a670(*param_1)==0` (an outcome-code recompute
+call) — harmless (movePoints is already 0 by then from the unconditional
+write above) but worth knowing about if a future pass greps for `movePoints
+=0` sites and finds two per handler.
+
+**MP consequence & undo — confirmed.** Both handlers set `movePoints = 0`
+UNCONDITIONALLY (quoted above; no branch skips it on either outcome) — a
+Rally attempt, win or lose, always ends the unit's half. Neither handler
+touches `formation` or the FIRED status bit. Per the undoable-bit finding
+above (`param_4` always `1`, byte+3 always `2`), Rally is grouped with
+Attack/Dig-in/Rest — orders.md §4 didn't find an explicit `g_UndoSnapshotPending`-clearing
+write inside any of those three either (four call-site interiors were left
+unread), so the ORIGINAL's exact barrier mechanism for that group is still
+open, not just for Rally. **Port decision** (extending §4's own "Andy"
+directive, not a freshly-observed Rally-specific clear site): treat Rally
+as an undo barrier — clear any pending multi-level undo snapshot when a
+Rally command is applied — matching the port's existing Attack/Dig-in/Rest
+treatment, since Rally shares their exact undoable-bit signature.
+
+**Port implications for Task 11/12 (binding values):**
+
+- Precondition A: `unit.movePoints >= unitTypes.cell(typeRow, "MP")` (the
+  port's own `findColumn(unitTypes, "MP")` pattern, `orders.cpp:643`/
+  `turn.cpp:23` — NOT a `fullMP` member; that's this RE-notes file's own
+  descriptive name for the column, not a port symbol). Equivalently, since
+  `movePoints` never exceeds that column's value,
+  `unit.movePoints == unitTypes.cell(typeRow, "MP")`.
+- Precondition B: `g_SideMoralePool[unit.side] >= calcRallyCost(unit)`,
+  `calcRallyCost = (strength * rollForCost) / 10` (integer division),
+  `rollForCost` from the SAME 1-5 threshold ladder `attemptRally`'s own
+  single-roll already ports (`combat.h`/`combat.cpp`'s `calcAttackNumber`),
+  run as its own independent simulation (disclose the estimate-vs-actual
+  divergence rather than silently reusing one roll for both).
+- The real attempt: reuse the port's existing single-roll `rules::attemptRally`
+  predicate up to 5 times, tracking the successful ordinal (1-5) as
+  `rollCount`.
+- On success: `pool[side] += strength*rollCount/-10`; `historyStat +=
+  rollCount*4`; `movePoints=0`; `outcomeCode=0`.
+- On failure (5 misses): `pool[side] += strength*5/-10`; `historyStat +=
+  5*4`; `movePoints=0`; `outcomeCode` untouched (stays routed).
+- Automatic per-half rally (already ported per GH #20/#21) keeps its
+  existing zero-cost, single-roll, no-modal behavior — `rollCount` passed
+  as `0` there is the original's own value, not a port simplification.
+- Undo: treat Rally as a barrier order (clears pending undo), matching
+  Attack/Dig-in/Rest.
+- Modal strings (5, all resource-string-cache-verified, `slot=(addr-
+  0x5e0ab0)/4`, id via `0041a570_FUN_0041a570.c`'s own `FUN_0041cb10(id,
+  slot)` calls, block `id/16+1`): NOTICE(382)/"already tried"(199); "Morale
+  in camp is too low..."(402) title / "%d Army morale points..."(201);
+  "Morale Boost Question"(387) title / "You might talk them..."(202) and
+  "%s still doesn't want to fight..."(204); "Out of Flee"(396) title /
+  "To the flag, boys!..."(203).
+
 ## 2. Move gesture — click → dispatch chain
 
 Confirms Stage 5's `input_PixelToHex` (`004748d0`)/`input_HitTestUnitsAtPixel`
@@ -1728,11 +1976,45 @@ for one step S→D:
    TERRFX row (id, class `UNITTYPE+0x2c`, formation `unit+0xb0`) via
    `FUN_004149e0`: **Move/Form/Attack/Flee/Prepared/Natural/O-*/H-* all
    `+=`** (the port's SUM is right for those); `Rest` (+0x24) is
-   zeroed if the row's Rest is 0; **`Dig In?` (+0x20) and `Morale` (+0x38)
-   are NEVER folded** (they keep the default record's value — the port's
-   Task 8.5 SUM for DigIn is a small disclosed divergence, see follow-ups).
+   zeroed if the row's Rest is 0; ~~**`Dig In?` (+0x20) and `Morale`
+   (+0x38) are NEVER folded** (they keep the default record's value — the
+   port's Task 8.5 SUM for DigIn is a small disclosed divergence, see
+   follow-ups).~~
+   **CORRECTION (Stage 10, 2026-09-09):** both halves of that sentence
+   were wrong, re-derived directly against `re/export/decomp/00414c40_
+   state_BuildTerrainEffects.c:33-41` and `re/export/decomp/004149e0_
+   FUN_004149e0.c:40-64` this pass. **Morale IS summed**: `004149e0`'s
+   `_DAT_00502190 = _DAT_00502190 + in_stack_000000a4;` (R2 accumulator
+   +0x38 += R1 row +0x38) is right there in the function, just emitted OUT
+   OF ORDER — AFTER the `+0xcc` (`_DAT_005021b8`) store a few lines above
+   it in the decompiler's listing, which is why the original static-pin
+   pass, reading top-to-bottom and stopping once it hit fields it
+   recognized, missed it. A decompiler-hazard lesson: read EVERY store in
+   a function before concluding a field is untouched; emission order is
+   not field order. **`Dig In?` and `Rest` are ALL-ROWS BOOLEANS, not
+   left alone and not summed**: `00414c40:40-41` sets `_DAT_00501fdc = 1;
+   _DAT_00501fd8 = 1;` (Rest, Dig In? — record offsets +0x24/+0x20)
+   immediately AFTER copying the all-zero default record `DAT_004edb10`
+   (confirmed all-zero at raw PE file offset 0xebf10, `gamefiles/WIN95/
+   Cwg2.exe`) into the accumulator — i.e. the seed STARTS true, not
+   "keeps the default record's value" (that value happens to be 0, but
+   the two fields are immediately forced to 1 regardless, so the old
+   reading's premise was backwards). `004149e0:44-46,62-64` then zeroes
+   each field when THAT ROW's own Dig In?/Rest value is 0 (`if
+   (in_stack_0000008c == 0) _DAT_00502178 = 0;` for Dig In?, the same
+   shape for Rest at `in_stack_00000090`/`_DAT_0050217c`) and never adds
+   to either. Net: a hex whose folded rows are e.g. `{1, 0}` refuses
+   (any zero row wins), matching neither "never folded" nor a sum. The
+   port's Task 8.5 SUM was therefore a REAL divergence (not the
+   "disclosed" no-op the old text implied) — closed by Stage 10 Task 5
+   (`terrainAllRowsNonZero`, `engine/src/rules/movement.h`/`.cpp`, gating
+   `applyDigIn`/`applyRest` in `engine/src/rules/orders.cpp`). See
+   Follow-up (a) below, now closed.
    Then the `.TMD` terrain-mod overlay (`FUN_00414bc0`) if `terrModIdx`
-   is valid, then `Move = max(Move, 0)`.
+   is valid, then `Move = max(Move, 0)`. The `.TMD` overlay itself never
+   touches Dig In?/Rest — Stage 10 Task 4's own column-to-field mapping
+   (`docs/formats/tmd.md`) covers exactly which six fields it writes;
+   not duplicated here.
 2. **Legality** `FUN_00415680(col,row, unit, fleeFlag, seed)`: the seed's
    Move (or Flee when fleeing) must be in **[1, 19]**, else blocked; then a
    coast/water 7-digit-pattern rule (per-hex side record `unk_0x6c+0xc`,
@@ -1808,7 +2090,12 @@ path must diverge" inference (it doesn't — the anchor was wrong).
 **The Stage 9 Decision-4 supervised live-breakpoint session is therefore
 unnecessary and is retired unused; no live values were taken.**
 
-**Follow-ups (not #12):** (a) `Dig In?`/`Morale` never folded in the seed
-(port sums DigIn); (b) `FUN_00415680`'s coast-pattern legality and the
-[1,19] range gate; (c) the ZOC full-MP rule; (d) the move-and-attack
+**Follow-ups (not #12):** ~~(a) `Dig In?`/`Morale` never folded in the seed
+(port sums DigIn);~~ **CLOSED by Stage 10 Task 5** (2026-09-09) — see
+Headline 2 step 1's own CORRECTION above: Morale is summed (a
+decompiler-emission-order miss, not an unfolded field), and Dig In?/Rest
+are all-rows booleans, not left alone and not summed; the port's Task 8.5
+SUM was the real divergence, now fixed (`terrainAllRowsNonZero` gates
+`applyDigIn`/`applyRest`). (b) `FUN_00415680`'s coast-pattern legality and
+the [1,19] range gate; (c) the ZOC full-MP rule; (d) the move-and-attack
 approach-step charging asymmetry noted under Headline 1.

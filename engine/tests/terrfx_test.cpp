@@ -165,6 +165,32 @@ TEST_CASE("parseTerrFx reads the Morale column [RE TERRFX.TXT \"Morale\" / "
     // int default".
 }
 
+// [RE TERRFX.TXT:1 header] Hand-written 3-row table exercising the
+// "Contig?" column (header col 5, ID/Name/Class/Formation/Description/
+// Contig?/Move/...) at three real corpus-shaped values: 0 (no
+// road-following applies -- most rows), 2 (Cavalry mounted's own
+// road/rail Contig cost, re/notes/orders.md "STATIC PIN (Stage 9,
+// 2026-09-08)" step 4 citation), and 888 (the Abatis flat-+2 special
+// case, same citation). Round-trips into TerrFxRow::contig -- Stage 10
+// Task 1, previously unparsed.
+static std::string kContigMini =
+    " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
+    "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
+    "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n"
+    "1\tGrass\t1\t0\tInfantry, Column\t0\t3\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tInfantry, Column\r\n"
+    "6\tRoad\t5\t0\tCavalry, Column\t2\t3\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tRoad\tCavalry, Column\r\n"
+    "24\tAbatis\t1\t0\tInfantry, Column\t888\t3\t3\t0\t3\t0\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tAbatis\tInfantry, Column\r\n";
+
+TEST_CASE("[RE TERRFX.TXT:1 header] parseTerrFx reads TerrFxRow::contig from the \"Contig?\" "
+          "column -- 0/2/888 round-trip") {
+    const TerrFxTable t = parseTerrFx(reinterpret_cast<const uint8_t*>(kContigMini.data()),
+                                      kContigMini.size(), "TERRFX.TXT");
+    REQUIRE(t.rows.size() == 3);
+    CHECK(t.rows[0].contig == 0);
+    CHECK(t.rows[1].contig == 2);
+    CHECK(t.rows[2].contig == 888);
+}
+
 TEST_CASE("TerrFxTable::find resolves the (id,class,formation) triple, misses cleanly") {
     const TerrFxTable t =
         parseTerrFx(reinterpret_cast<const uint8_t*>(kMini.data()), kMini.size(), "TERRFX.TXT");

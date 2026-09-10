@@ -298,10 +298,16 @@ OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHe
 // the "Sir, there is no chance of attacking..." modal) -- not a real
 // deduction: a successful attack already zeroes the unit's mp afterward
 // (Stage 7 Task 3's own pin), so nothing is charged here on success.
+//
+// `weapons` (Stage 10 Task 4): resolves the attacker's LIVE weapon Range
+// (`weaponIntCol(attacker, weapons, "Range", 0)`, this file's own established
+// accessor) to feed terrainEffectSum's TerrainModContext -- the `.TMD`
+// overlay's Attack-column term only applies when Range==0 (movement.h's own
+// citation), matching the original's sixth FUN_00414bc0 argument exactly.
 OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int targetHexId,
-                              const SpreadTable& unitTypes, const ScenarioMap& map,
-                              const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                              const TransFxTable& transFx);
+                              const SpreadTable& unitTypes, const SpreadTable& weapons,
+                              const ScenarioMap& map, const TileInfoTable& tileInfo,
+                              const TerrFxTable& terrFx, const TransFxTable& transFx);
 
 // Pure half of checkAttackMpCost (Wave 6 Task C, attack-eligibility
 // centralization): the SAME "Attack" terrainEffectSum resolution
@@ -320,10 +326,14 @@ struct AttackMpPreview {
     bool ok = true;
     std::string reason;
 };
+// `weaponRange` (Stage 10 Task 4, default -1/"unknown" -- see movement.h's
+// own TerrainModContext citation): the attacker's weapon Range, forwarded
+// into terrainEffectSum's `.TMD` overlay so the Attack column's
+// Range-gated term applies exactly like checkAttackMpCost's own live read.
 AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int mpRemaining, int unitTypeIdx,
                                            const SpreadTable& unitTypes, const ScenarioMap& map,
                                            const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                                           const TransFxTable& transFx);
+                                           const TransFxTable& transFx, int weaponRange = -1);
 
 // Wave 6 Task C -- the ONE eligibility predicate the map's attackable
 // shading (battle_screen_input.cpp's recomputeMoveRange) and the click lane
@@ -601,13 +611,67 @@ struct CasualtyRatioInput {
     int men = 0;                   // roster +0xbc, POST this attack's own casualties
     int thisAttackCasualties = 0;  // applyCasualtySeverity's own roleCasualties accumulation, this unit only
 };
+// combat-severity VP accrual + per-side morale pool (Stage 10 Task 8, closes
+// GH #21) -- the VP half of `00462190` (previously left as an explicit,
+// disclosed follow-up backlog item, re/notes/combat.md's own "VP double-
+// count DIVERGENCE CHECK" -- confirmed NOT a double-count against the
+// port's existing hex-capture VP source, `rules/movement.cpp`, which stays
+// untouched) is now ported alongside the per-side morale pool
+// (`BattleState::moralePool`, the Task 7 pin's own `g_SideMoralePool`).
+//
+// Both halves reuse the SAME per-side `delta` this function already
+// computes (`attackerDelta`/`defenderDelta` above) -- `00462190.c:165-172`
+// (attacker) / `:267-270` (defender): `pool[side] += delta` (raw, unscaled)
+// and `vp[side] += roundHalfAway(delta * 10.0 * 0.01)` (`_DAT_004ea1f8`=10.0
+// @ `004ea1f8`, `_g_FormulaSeverityCoverScale`=0.01 @ `004ea200`, both raw-
+// PE-verified). The DEFENDER write is unconditional; the ATTACKER write is
+// gated `delta<0 || param_1==0` (`:165`, raw bytes `0x46242e`-`0x462432`
+// cross-checked: `add esi,edi` / `js` straight to the write, fall-through
+// `cmp param_1,0 / jne <skip>` -- confirmed correct polarity, no bug).
+//
+// `param_1`'s meaning, resolved (Task 8's own contribution -- the prior
+// pass's "not traced this pass" note undersold what the decompile already
+// shows): 5 of the 6 real call sites push a literal `0`
+// (`0048aba0`/`0048c510`, both dispatches, plus `0048dee0`'s sole call).
+// The 6th, `0048e740` (the kRangedMutual/artillery-duel wrapper), pushes
+// `DAT_004f9ef8` -- NOT an opaque untraced global: that same shard
+// (`0048e740_FUN_0048e740.c:40,51`) shows it initialized to `0` at function
+// entry and set to `1` ONLY when `g_ComboDefenderUnits[0].side ==
+// g_ComboAttackerUnit[0].side` -- i.e. a same-side ("friendly-fire"/mutual
+// artillery duel) combo flag. Since this port's `resolveAttack` only ever
+// targets an enemy-occupied hex (attacker.side != defender.side is an
+// invariant of every attack the port models, on every dispatch), `param_1`
+// is 0 at EVERY call this port makes -- so `delta<0 || param_1==0` collapses
+// to unconditionally TRUE for every real attack. The port models the
+// general formula faithfully (the `attackerDefenderSameSide` parameter
+// below) rather than hardcoding "always open", but the real call site
+// (`resolveAttack`) passes the same-side comparison explicitly, which is
+// always false in practice -- matching the finding above exactly, not a
+// guess.
+//
+// `attackerDelta`/`defenderDelta` themselves stay UNGATED (unchanged --
+// `g_AttackerGlobalMoraleChange += iVar4` is technically also inside the
+// gated block in the original, but since the gate is provably always open
+// for every attack this port resolves, gating it here would be behaviorally
+// inert; leaving it as-is avoids re-deriving the always-true gate a second
+// time for no observable difference -- a regression guard, not a
+// simplification of the original's own shape).
 struct MoraleDelta {
     int attackerDelta = 0;
     int defenderDelta = 0;
+    // Pool/VP outputs (Task 8): zeroed by this function itself when the
+    // attacker gate is closed, so the apply site is a plain "add these to
+    // state" with no re-derivation of the gate (combat.cpp's own apply-site
+    // citation). The defender pair is never gated.
+    int attackerPoolDelta = 0;  // raw, unscaled -- BattleState::moralePool[attacker.side] +=
+    int defenderPoolDelta = 0;  // raw, unscaled -- BattleState::moralePool[defender.side] +=
+    int attackerVp = 0;         // roundHalfAway(attackerPoolDelta * 0.1) -- vpHexValue/vpAccrued[attacker.side] +=
+    int defenderVp = 0;         // roundHalfAway(defenderPoolDelta * 0.1) -- vpHexValue/vpAccrued[defender.side] +=
 };
 MoraleDelta comboMoraleAndVp(int attackerMen, CombatOutcomeKind attackerOutcome, int defenderMen,
                             CombatOutcomeKind defenderOutcome, const CasualtyRatioInput& attackerCasualtyRatio,
-                            const std::vector<CasualtyRatioInput>& defenderCasualtyRatios);
+                            const std::vector<CasualtyRatioInput>& defenderCasualtyRatios,
+                            bool attackerDefenderSameSide = false);
 
 // combat_DrlLeaderHealthBandCheck's own three health bands (combat.md's
 // "Leader replacement" section -- Task 9b's follow-up pass confirms the
@@ -705,14 +769,16 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
 // weapon-table read in this file) rather than a hardcoded offset.
 //
 // `historyTerm` (Stage 9 Task 9, replaces the prior hardcoded-0/TODO):
-// `BattleUnit::historyStat` (roster `unk_0xd4+4`) is now written by
+// `BattleUnit::historyStat` (roster `unk_0xd4+4`) is written by
 // `resolveAttack`'s own CR 0x18 site (that function's own citation has the
 // full RE trail: the ONLY live dispatch, discriminant, clamp, and CR 0x19's
-// confirmed-dead status). STILL a PARTIAL, honestly-labeled port, same
-// posture the weapon term above used before it was named: the roster slot
-// also has other live writers (attack-command subtype 3, the manual Rally
-// command pair) this port doesn't reach yet -- resolveAttack's own
-// DISCLOSED GAP note has the trail. Not invented, not silently dropped.
+// confirmed-dead status) AND, as of Stage 10 Task 11, by
+// `orders::commitManualRally`'s own 'Y'/'B' pair (`+= rollsUsed*4`,
+// `input_ApplyRallyCommand`/`input_ApplyRallyFailCommand`'s shared effect,
+// orders.md's own citation) -- TWO of the roster slot's three known live
+// writers now ported. STILL a PARTIAL, honestly-labeled port: the
+// attack-command subtype-3 writer remains unreached -- resolveAttack's own
+// DISCLOSED GAP note has that trail. Not invented, not silently dropped.
 //
 // `origMen<=0` is a defensive fixture guard only (never happens for a real
 // unit -- `origMen` is always > 0 in real data): the attrition ratio
@@ -828,34 +894,62 @@ int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTy
                       const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
                       const ScenarioMap& map);
 
-// combat_DrlAttemptRally (`00463b40`), single-roll variant (`param_2 != 0`,
-// re/annotations/functions.d/sweep.tsv's own citation): the automatic
-// per-half-start rally attempt `orders::sweepRoutedUnitsForRally` uses, NOT
-// the player-driven 5-attempt loop (`param_2 == 0`, the manual Rally UI
-// action -- GH issue #20, still unported, a separate follow-up). Success
-// iff `calcAttackNumber(...) > threshold`, `threshold` from
-// `FUN_00463a00`'s own class-keyed table (raw-PE-verified immediates): 0.95
-// for class 4/5/6 (HQ/Cavalry/Scout), 1.1 for the artillery family (7/8/9/
-// 10/11/12), 1.05 otherwise.
+// combat_DrlAttemptRally (`00463b40`): BOTH the automatic single-roll
+// variant (`param_2 != 0`, re/annotations/functions.d/sweep.tsv's own
+// citation -- `orders::sweepRoutedUnitsForRally` uses this, passing
+// `roll=0`) AND, as of Stage 10 Task 11's fix round, the player-driven
+// 5-attempt manual loop (`param_2 == 0`, GH issue #20/orders.md's own "1a.
+// Manual Rally" pin -- `orders::rallyCost`/`orders::planManualRally` call
+// this once per rung, `roll=1..5`). Success iff `calcAttackNumber(...) >
+// threshold`, `threshold` from `FUN_00463a00`'s own class-keyed table
+// (raw-PE-verified immediates): 0.95 for class 4/5/6 (HQ/Cavalry/Scout),
+// 1.1 for the artillery family (7/8/9/10/11/12), 1.05 otherwise.
 //
-// `opponentIdx` (disclosed approximation): `00463b40`'s own call to
-// `combat_DrlCalcAttackNumber` has its arguments dropped by the decompiler
-// at this specific site (the same "dropped args" hazard flagged for this
-// whole function family) -- there is no live combat opponent for a routed
-// unit rallying at half-start to derive a real value from, so this passes
-// the unit's OWN index as `calcAttackNumber`'s `opponentIdx`, degrading
-// that formula's terrain term to read the unit's own hex rather than
-// inventing an unverified opponent reference (its elevation term is
-// already a hardcoded 0.0 stub project-wide, issue #17, so this choice
-// only affects the terrain sub-term).
+// `roll` (PORTED, Stage 10 T11 fix round -- previously a DISCLOSED GAP):
+// objdump of the raw bytes at BOTH call shapes confirms `roll` is pushed as
+// `calcAttackNumber`'s own `rallyRollBonus` (5th arg, `param_5`) AND that
+// `param_4==7` (`indirectFire=true`) is forced at every one of these calls
+// -- Ghidra's decompile drops these two arguments at every
+// `combat_DrlCalcAttackNumber` call site in this function family (the same
+// "dropped args" hazard flagged throughout), so this is Capstone/objdump
+// raw-byte recovery, not a decompiled read:
+//   - Manual loop (`00463bf9`-`0x463c3d`, `ebx` = roll, init 1, `<6` bound):
+//     `463c0c: push ebx` / `463c12: push 0x7` / `463c14: push -0x1` /
+//     `463c1d: push ecx(=unit's own hexId)` / `463c1e: push esi(=unit)` /
+//     `463c1f: call 0x464f70` -- cdecl right-to-left, so the FIRST-pushed
+//     `ebx` (roll) lands as the LAST parameter, `param_5`.
+//   - Automatic single-roll branch (`param_2 != 0`, the code that falls
+//     through when `cmp dword ptr [esp+0xdc],0` / `je 0x463bf9` does NOT
+//     take the manual branch): `463b6d: push 0x0` / `463b72: push 0x7` /
+//     `463b7c: push -0x1` / `463b85: push edx(=unit's own hexId)` /
+//     `463b86: push esi(=unit)` / `463b87: call 0x464f70` -- the SAME shape,
+//     with the roll slot pushed as a literal `0x0`. Confirms
+//     `sweepRoutedUnitsForRally`'s own automatic attempt must pass `roll=0`
+//     (contributing nothing extra to `friendlyCount`), not `roll=1`.
+//   - Cost-ladder call (`combat_DrlCalcRallyCost`, `00463aa0`, orders.h's
+//     own `rallyCost` citation) uses the IDENTICAL push shape with `edi`
+//     (its own roll counter) in the `param_5` slot -- independently
+//     confirms `rallyCost`'s ladder and this manual loop share one formula.
+//
+// `opponentIdx` (disclosed approximation, UNCHANGED by the roll/indirectFire
+// port above): `00463b40`'s own call passes the unit's OWN index as
+// `calcAttackNumber`'s `opponentIdx` (no live combat opponent exists for a
+// routed unit rallying at half-start) -- `opponent.hexId == unit.hexId`
+// makes the elevation term 0 by construction regardless of `indirectFire`,
+// and `indirectFire=true` (forced by the raw bytes above, `param_4==7`)
+// zeroes it a second, independent way -- belt and suspenders, not a
+// contradiction. Terrain still reads the unit's own hex's Morale column
+// (self-as-opponent), unchanged from the original disclosure.
 bool attemptRally(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
                   const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
-                  const ScenarioMap& map);
+                  const ScenarioMap& map, int roll);
 
 // combat_DrlCalcAttackNumber (`FUN_00464f70`): the "how hard is this unit
 // being pressed" scalar `retreatCheck`'s own threshold compares against.
 // `indirectFire` zeroes the elevation-delta term (the weapon's own
 // "Indirect?" WEAPON.TXT column, per the pinned `param_4==7` gate's shape).
+// `map`'s `MapHex::elevGrid` is now what that term actually reads (Stage 10
+// Task 6, closes issue #23/#17) -- see the elevation-term paragraph below.
 // `transFx`/`tileInfo`/`map` (Wave 3 fix, issue #23 terrain half): needed to
 // resolve the terrain-penalty term below via the SAME `terrainEffectSum`
 // walk `refreshUnitMorale`/`retreatCheck` already use -- every existing
@@ -887,12 +981,49 @@ bool attemptRally(const BattleState& state, int unitIdx, const SpreadTable& unit
 // (combat.md's own citation on `refreshUnitMorale`'s terrainMorale term) --
 // already-ported gamedata, no new RE needed. Unresolved terrain contributes
 // 0 (never invent a value, same convention as every other
-// `terrainEffectSum` caller). The elevation half (`abs(elevationDelta)`)
-// stays a hardcoded 0.0 stub -- no per-hex height source exists yet in
-// gamedata/ (parked with issue #17).
+// `terrainEffectSum` caller).
+//
+// Elevation term (Stage 10 Task 6, closes issue #23's elevation half and
+// issue #17 -- `MapHex::elevGrid`, Task 1's static pin, IS the per-hex
+// height source that was missing): raw disasm `00464f70:16-26`. `uVar3 =
+// opponent.elevGrid - unit's-own.elevGrid` (`local_10/local_c` = opponent
+// via `param_2`, `local_14/local_8` = the unit's own via `param_3` --
+// SAME resolution the terrain term above uses, just the OTHER direction of
+// subtraction), zeroed when `indirectFire` (`param_4==7`). THEN, only if
+// the ACTING unit's own weapon (`param_1`, i.e. `unit`, NOT `opponent`) has
+// WEAPON.TXT "Range" < 2 (this file's own `weaponIntCol` reader, same
+// column every other Range read in this file uses): `uVar3 = abs(uVar3) *
+// uVar3` -- a branchless-abs bit-trick (`(x ^ (x>>31)) - (x>>31)`)
+// multiplied back by the UNABSOLUTE `uVar3`, i.e. `abs(x) * x`, a
+// signed-magnitude SQUARE, NOT a plain `abs(x)` (a plain abs would erase
+// the delta's sign, which the raw bytes visibly keep -- see the port's own
+// mutation-tested unit tests). Weapon Range >= 2 skips this gate and
+// subtracts the RAW signed delta unmodified. Either way the term is then
+// SUBTRACTED in the same bracket as `terrainTerm` above, before the final
+// 0.02 scale. An unresolvable hex (shouldn't happen for a live battle hex)
+// contributes elevation 0 for that side -- same "never invent a value"
+// convention as the terrain term.
+//
+// `rallyRollBonus` (PORTED, Stage 10 T11 fix round -- `attemptRally`'s own
+// citation above has the full raw-byte recovery): `friendlyCount = unit's
+// own stat9 + rallyRollBonus`, added BEFORE the `*4.0` scale -- raw disasm
+// `00464f70`'s own `param_5`, pushed as the Rally ladders' own roll counter
+// at every `combat_DrlCalcAttackNumber` call site inside
+// `combat_DrlCalcRallyCost`/`combat_DrlAttemptRally` (`0` at the automatic
+// single-roll site, `1..5` at the manual loop/cost-ladder sites) and as a
+// literal `0` (`retreatCheck`/`predictBreakOutcome`'s own call sites,
+// `00463f20:66`/`00464760:45`) everywhere else. Since
+// `attackNumber(roll) = attackNumber(0) + roll * 4.0 * FriendlyScale(0.2) *
+// FinalScale(0.02) = attackNumber(0) + roll * 0.016`, this is what actually
+// makes the Rally ladders' later rolls more likely to clear the class
+// threshold than the first -- the mechanic this term models. Defaults to 0
+// so every pre-existing caller (`retreatCheck`, `predictBreakOutcome`, the
+// direct-call combat_morale_test.cpp fixtures, `--grind-unit`) is
+// byte-identical without updating a call site.
 double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                         const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                        const TileInfoTable& tileInfo, const ScenarioMap& map, bool indirectFire);
+                        const TileInfoTable& tileInfo, const ScenarioMap& map, bool indirectFire,
+                        int rallyRollBonus = 0);
 
 // The three numbers `retreatCheck`'s own attackNumber-vs-threshold band
 // compares (00463f20:1-73's own class/opponent-keyed routMod/retreatMod
@@ -1326,8 +1457,10 @@ struct AttackResult {
     // `g_DefenderGlobalMoraleChange` directly). See `comboMoraleAndVp`'s own
     // citation, above, for the full term table and the DIVERGENCE CHECK
     // against the port's existing VP accounting (verdict: not a
-    // double-count; the VP-side writes are left as a separate, still-unported
-    // follow-up since the modal row itself never reads them). Split into
+    // double-count -- CONFIRMED, Stage 10 Task 8 now ports the VP-side
+    // writes too, applied at the same call site into `BattleState::
+    // vpAccrued`/`vpHexValue`/`moralePool`; `comboMoraleAndVp`'s own citation
+    // has the full pin). Split into
     // per-side fields (mirrors `attackerFirePowerDelta`/`defenderFirePowerDelta`)
     // now that the source is known to be per-side, not one shared scalar --
     // NOT a zero-sum pair (`comboMoraleAndVp`'s own citation has the

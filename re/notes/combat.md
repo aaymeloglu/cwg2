@@ -2354,16 +2354,27 @@ concern (Stage 8 W1-A gap 3), not gap 2's; not otherwise chased further here.
 ```
 friendlyCount = unit's own +0x78 stat + param_5 (a caller-supplied adjustment,
                 0 at combat_DrlRetreatCheck's call site)
+elevationDelta = opponent.elevGrid - unit's-own.elevGrid                    // 0 if param_4==7 (indirect fire)
+if weapon Range < 2: elevationDelta = abs(elevationDelta) * elevationDelta  // signed-magnitude SQUARE,
+                                                                              // NOT abs(elevationDelta) alone
+                                                                              // (Range>=2 leaves it a RAW
+                                                                              // signed delta, unmodified)
 attackNumber = ((friendlyCount * 4 + leaderTable stat) * 0.2                // g_FormulaAttackNumberFriendlyScale,
                                                                               // 004ea1d8
                - terrainEffects.+0x38
-               - abs(elevationDelta))                                       // zeroed for indirect/param_4==7
+               - elevationDelta)
               * 0.02                                                        // g_FormulaAttackNumberFinalScale,
                                                                               // 004ea308
 ```
 `elevationDelta` is zeroed when `param_4==7` (indirect fire — no facing/
-elevation penalty for that mode) and folded through a bit-trick abs()
-(`(x ^ (x>>31)) - (x>>31)`) when the attacker's weapon is short-range.
+elevation penalty for that mode). When the attacker's weapon is short-range
+(Range < 2) it is folded through a bit-trick abs() (`(x ^ (x>>31)) -
+(x>>31)`) and then multiplied BACK by the un-absoluted delta — `abs(x) * x`,
+a signed-magnitude square that keeps the delta's original sign, not a plain
+`abs(x)` (Stage 10 Task 6 correction: an earlier prose pass here wrote this
+term as a bare `abs(elevationDelta)`, which is wrong on two counts — it
+drops the sign for Range<2, and it wrongly applies to Range>=2 too, where
+the original applies no abs() at all and subtracts the raw signed delta).
 Both constants raw-PE-verified this task. Feeds `combat_DrlRetreatCheck`'s
 threshold compare above.
 
@@ -2421,10 +2432,88 @@ a genuinely dual-signed use of one TERRFX.TXT column across two distinct
 formulas, confirmed by two independent raw-disasm reads (`00464f70:27-32`
 here, `00467860`'s own citation above), not an inconsistency to "fix".
 Unresolved terrain still contributes 0 (never invent a value, the same
-convention every other `terrainEffectSum` caller uses). `elevationDelta`
-(`abs(elevationDelta)` above) stays a hardcoded `0.0` stub — no per-hex
-height source exists yet in gamedata/ — parked with issue #17, unaffected
-by this pass.
+convention every other `terrainEffectSum` caller uses).
+
+**PORTED (Stage 10 Task 6, closes issue #23's elevation half and issue
+#17).** `elevationDelta` was a hardcoded `0.0` stub through Stage 9 — no
+per-hex height source existed in `gamedata/` yet. `MapHex::elevGrid`
+(Stage 10 Task 1's static pin, the SAME hex-record `+0x38` this section's
+terrain term reads at a DIFFERENT offset within the same record —
+`elevGrid` is field 6 / record offset `+0x30+8`, `TerrFxRow::morale`'s
+accumulator is a wholly separate `+0x38` on the `state_BuildTerrainEffects`
+RESULT struct, not the hex record itself) now supplies it directly:
+`elevationDelta = opponent.elevGrid - unit's-own.elevGrid`, using the SAME
+opponent/own hex resolution the terrain term above already established
+(`param_2`/`local_10,local_c` = opponent, `param_3`/`local_14,local_8` =
+the unit's own) — just subtracted in the OTHER direction (opponent minus
+own, not own minus opponent). Zeroed under `indirectFire` (`param_4==7`),
+matching `attemptRally`'s pre-existing self-as-opponent disclosure
+(`combat.h`'s own citation): passing the unit's own index as `opponentIdx`
+there makes `opponent.hexId == unit.hexId`, so the term is 0 by
+construction, not by the indirect-fire gate.
+
+**Signed-square quirk (raw-disasm-confirmed, not a bug to "fix straight"):**
+the branchless-abs bit-trick at `00464f70:25` (`(x ^ (x>>31)) - (x>>31)`,
+`abs(x)`) is immediately multiplied back by the UN-absoluted `uVar3` on the
+SAME line — `abs(x) * x`, a signed-magnitude square, not a plain `abs(x)`.
+This only fires when the ACTING unit's own weapon (`param_1`, i.e. `unit`
+in the port, read via the pre-existing `weaponIntCol(unit, weapons,
+"Range", 0)`) has WEAPON.TXT "Range" < 2 — Range >= 2 skips the gate
+entirely and subtracts the raw signed delta, unmodified (no abs at all).
+Port: `rules/combat.cpp`'s `calcAttackNumber`, mutation-tested (plain
+`abs()` instead of the signed square, swapped opponent/own operands, and a
+dropped Range gate were each confirmed to break the corresponding new
+`combat_morale_test.cpp` fixture). `re/scripts` corpus grind
+(`--grind-unit 2021 --scenario HARDEE1 --grind-seed 1 --grind-attacks 8`,
+the defender/attacker pair Hall's Bde/Vaughn's Bde) produced a
+byte-identical before/after trace for this task: both units' LIVE battle
+hexes (6855/6856, not their `.UDT` starting hexes 6856/6658 — they had
+already moved by the time the grind loop's attacks begin) resolve to the
+SAME `elevGrid` (5), so the term is legitimately 0 for this specific pair,
+not a sign the port change had no effect.
+
+**`param_5` — the Rally ladders' own roll-count term, PORTED (Stage 10 T11
+fix round, closes the T11 review's own DISCLOSED GAP).** `friendlyCount =
+unit's own +0x78 stat + param_5` (this section's own pseudocode block above
+already named `param_5` as "a caller-supplied adjustment, 0 at
+combat_DrlRetreatCheck's own call site" — this pass identifies what supplies
+a NONZERO value). Both Rally functions push their own roll counter into this
+slot at every `combat_DrlCalcAttackNumber` call, objdump/Capstone-confirmed
+(Ghidra's decompile drops these arguments at every call site in this family,
+the same hazard already flagged throughout this section):
+
+- `combat_DrlCalcRallyCost` (`00463aa0`, cost-estimate ladder): loop body
+  `463aca: push edi(=roll)` / `463ad0: push 0x7` / `463ad2: push -0x1` /
+  `463adb: push ecx(=unit's own hexId)` / `463adc: push esi(=unit)` /
+  `463add: call 0x464f70` — cdecl right-to-left, so the FIRST-pushed `edi`
+  (the loop's own `roll`, init 1) lands as the LAST parameter, `param_5`.
+- `combat_DrlAttemptRally` (`00463b40`) manual loop (`param_2==0`,
+  `0x463bf9`-`0x463c3d`, `ebx`=roll, init 1, `<6` bound): identical shape,
+  `463c0c: push ebx` / `463c12: push 0x7` / ... / `463c1f: call 0x464f70`.
+- `combat_DrlAttemptRally`'s AUTOMATIC single-roll branch (`param_2 != 0`,
+  the fallthrough when `463b5d: cmp dword ptr [esp+0xdc],0` / `463b65: je
+  0x463bf9` does NOT take the manual branch, i.e. `0x463b6b`-`0x463b87`):
+  the SAME shape but with a literal `463b6d: push 0x0` in the `param_5`
+  slot — confirms the automatic per-half-start attempt
+  (`orders::sweepRoutedUnitsForRally`) contributes NO roll bonus, unlike the
+  manual ladder's `1..5`.
+
+All three call shapes ALSO push a literal `0x7` immediately after the roll
+counter — `param_4==7`, i.e. `indirectFire=true` — meaning every Rally
+formula evaluation (cost estimate, manual attempt, automatic attempt alike)
+runs with the elevation term forced to 0 by the indirect-fire gate, on top
+of (not instead of) the pre-existing self-as-opponent zeroing
+(`opponent.hexId==unit.hexId` already makes the elevation delta 0 by
+construction — the two reasons coincide, not conflict). Net effect:
+`attackNumber(roll) = attackNumber(0) + roll * 4.0 * FriendlyScale(0.2) *
+FinalScale(0.02) = attackNumber(0) + roll * 0.016` for the Rally family
+specifically — the mechanism behind the Rally ladders' own "a later roll is
+more likely to succeed than an earlier one" shape. Ported in
+`rules::calcAttackNumber`'s new trailing `rallyRollBonus` parameter (default
+0, so every pre-existing non-Rally caller is unaffected) and
+`rules::attemptRally`'s now-required `roll` parameter; `rules::rallyCost`/
+`rules::planManualRally` (`orders.cpp`) feed their own `1..5` loop counters
+through it, `orders::sweepRoutedUnitsForRally` feeds a literal `0`.
 
 ### `0048c510` vs `0048aba0`/`0048dee0`/`0048e740` — independently verified (Task 9b)
 
@@ -3216,23 +3305,25 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
      own "Radford's 7-hex move" citation exactly (own re-derivation this
      pass) -- strong independent corroboration that the corrected
      `hexNeighbors` table is right.
-   - **Newly surfaced, OPEN, and explicitly OUT OF SCOPE for this fix**: this
-     port's own terrain move-cost model (`moveCost`/`terrainEffectSum`,
-     `rules/movement.cpp`) sums Radford's real 7-hex path to 24 MP, not the
-     dyntrace's real spend of 10 (18->8). This is a hex-topology-INDEPENDENT
-     gap in the terrain Move-field combination rule -- already flagged above
-     this file's own "T15 DEFERRED ITEM" comment
-     (`rules/movement.cpp`'s own citation, the `FUN_004149e0`/`FUN_00414b30`
-     Move-field-is-not-a-plain-sum finding) -- not a parity issue. The
-     corrected `hexNeighbors` gets Radford onto the RIGHT path; it doesn't
-     fix what each step of that path costs. `corpus_battle_test.cpp`'s
-     fixture grants Radford enough MP to complete the real captured move
-     (cited in the test itself) so the topology fix can be exercised against
-     the real captured hex without being blocked by this separate, still-open
-     gap. Named follow-up for whoever picks up the Move-cost item: BULL1's
-     real 6938->6931 path is now a second concrete before/after data point
-     (real spend 10, this port's spend 24) to check a future fix against,
-     alongside the register-level disassembly pass already called for above.
+   - **Newly surfaced at the time, OUT OF SCOPE for this fix round** (this
+     port's own terrain move-cost model summed Radford's real 7-hex path to
+     24 MP, not the dyntrace's apparent spend of 10 (18->8) -- a
+     hex-topology-INDEPENDENT gap in the terrain Move-field combination
+     rule, already flagged above via this file's own "T15 DEFERRED ITEM"
+     comment, the `FUN_004149e0`/`FUN_00414b30` Move-field-is-not-a-plain-sum
+     finding). **RESOLVED (Stage 10 Tasks 2/2b/3, closes #12).** The "10"
+     was never a movement measurement: it came from a TURN-2 dump (one-hex
+     move + a melee Attack charge at 7030, whose Grass/class-5/formation-0
+     Attack column alone accounts for the whole 18-to-8 drop), captured
+     AFTER Radford's real turn-1 approach already happened. The real
+     turn-1 route is the 8-step Major Road 6938->6837->...->6832->6831->6931,
+     each step costing the road row's `Contig?` value (2) = 16 MP -- well
+     inside the real 18, no override needed. The ported `moveCost` (STATIC
+     PIN, `orders.md` 2026-09-08: terrain seed -> `[1,19]` gate ->
+     road-following `Contig?` replaces the seed -> climb penalty) lands
+     Radford at 6931 with `mp == 2` (18-16), matching this real path exactly;
+     `corpus_battle_test.cpp`'s three compensating `mp = 30` top-ups are
+     gone. See GH #12's Stage 10 closure comment for the full derivation.
    **`attackSeverity`'s own `param_5`/`param_6` cover gate -- RESOLVED (Stage 6
    Task 15 Batch C2, see item 3).** The `weaponRangeFlag`/`elevGate`/`coverGate`
    firepower gates above remain open.
@@ -4518,12 +4609,17 @@ vp_attacker = round(attackerDelta * 0.1); vp_defender = round(defenderDelta * 0.
 > READING function's own callees for a signature/call-site argument-count
 > mismatch before trusting the grep.
 
-Both sides also unconditionally bump a still-unnamed side-indexed pair at
-`004ec19c` (`(&DAT_004ec19c)[side] += delta`, raw, unscaled) — confirmed by
-`objdump` to receive the SAME `delta` value with no further transform.
-Nothing in the decompiled corpus reads this pair back; flagged as an
-un-consumed side effect, not pursued further this pass (out of W1-B's
-scope — it doesn't feed the modal).
+Both sides also unconditionally bump a side-indexed pair at `004ec19c`
+(`(&DAT_004ec19c)[side] += delta`, raw, unscaled) — confirmed by `objdump`
+to receive the SAME `delta` value with no further transform. **CORRECTED
+(Stage 10 Task 7, 2026-09-09): this pair is neither unnamed nor
+un-consumed.** Named `g_SideMoralePool`, it is the same per-side pool the
+manual Rally UI gates and debits — see this file's own "Per-side morale
+pool `g_SideMoralePool` (`004ec19c`/`004ec1a0`) — Stage 10 Task 7 pin"
+section below for the full accessor table, its life-cycle, and why the
+prior "unconsumed anywhere traced" verdict was a false negative (every
+consumer reaches it through a route this section's own grep didn't cover
+at the time).
 
 **Write-gate polarity, double-checked against raw bytes per this wave's
 house habit (`0x46242e`-`0x462432`):** `add esi,edi` (esi = the computed
@@ -4562,8 +4658,10 @@ during that one attack's resolution — given the near-universal
 `param_1==0`/unconditional-write finding above, this collapses to "one net
 value per side per resolved attack" for the port's purposes.
 
-**VP double-count DIVERGENCE CHECK — verdict: NOT a double-count, can be
-left for a follow-up.** The port's existing VP accounting
+**VP double-count DIVERGENCE CHECK — verdict: NOT a double-count. PORTED
+(Stage 10 Task 8, closes GH #21, 2026-09-10) — see this file's own
+"`comboMoraleAndVp` VP/pool accrual ported" section below the Task 7 pin
+for the full port shape.** The port's existing VP accounting
 (`rules/movement.cpp`'s Stage 6 Task 12 hex-capture award, `battle_state.h`'s
 `vpAccrued`/`vpOwner`) already mirrors the ORIGINAL's `input_
 ApplyOrgCaptureCommand` (`0044cfa0`) writer — a hex/org-CAPTURE-triggered
@@ -4577,8 +4675,283 @@ adding a currently-missing, real revenue source to the port's existing
 `vpAccrued`, not duplicating the hex-capture one — but it is OUT OF SCOPE
 for W1-B, because the modal row itself never reads the VP globals at all
 (`FUN_00429a10` only reads the two `GlobalMoraleChange` scalars, confirmed
-above). Left as an explicit follow-up backlog item (combat-severity VP
-accrual, not yet ported) rather than bundled into this task.
+above) — left as an explicit follow-up backlog item at the time (combat-
+severity VP accrual), since ported by Task 8 (this file's own section
+below the Task 7 pin has the full port shape and the resolved `param_1`
+finding).
+
+### Per-side morale pool `g_SideMoralePool` (`004ec19c`/`004ec1a0`) — Stage 10 Task 7 pin (2026-09-09)
+
+**Bounded RE pin, notes-only, no source change.** This section pins the
+full life-cycle of the per-side pool `combat_DrlAccumulateComboMoraleAndVp`
+writes into (previous section) and the manual Rally UI gates/debits
+(`re/notes/orders.md` §5d already documents the Rally command handlers
+themselves) — needed before Task 8 (port `combat_DrlAccumulateComboMoraleAndVp`
+as `BattleState::moralePool`) and Task 11 (port the Rally cost gate/debit)
+can proceed.
+
+**Layout.** `004ec19c`/`004ec1a0` (`int[2]`, `[0]`=Confederate, `[1]`=Union)
+is part of the scenario-info struct at base `g_CurrentSaveStem` (`004eb958`)
+— confirmed both by `loader_ReadScfMetadata`'s (`00471f80`) own header-comment
+offset table (`+0x844`/`+0x848`) and independently by address arithmetic
+(`004ec19c - 004eb958 = 0x844`). Contiguous neighbors in the same struct,
+all already-pinned per-side pairs:
+
+| offset | field | address | globals.d lane |
+|---|---|---|---|
+| `+0x830` | `g_ScenFirstPlayer` (int) | `004ec188` | loader.tsv |
+| `+0x838` | `DAT_004ec18c` (supply-tier flag, unnamed) | `004ec18c` | — |
+| `+0x83c`/`+0x840` | `g_SupplyPoolConfederate`/`Union` | `004ec194`/`004ec198` | state.tsv |
+| `+0x844`/`+0x848` | **`g_SideMoralePool[0]`/`[1]` (this pin)** | `004ec19c`/`004ec1a0` | combat.tsv |
+| `+0x84c`/`+0x850` | `g_VpHexValueBySide[0]`/`[1]` | `004ec1a4`/`004ec1a8` | campaign.tsv |
+
+The `.SCF`/`.SAF` INI format mirrors this ordering exactly: `supply`,
+`morale`, `VP` are consecutive `[int,int]` keys (`docs/formats/scf.md`),
+so the in-memory layout is a direct struct-of-the-parsed-fields, not a
+coincidence.
+
+**Address-extent sweep (Step 1).** `grep -rn "DAT_004ec19c\|DAT_004ec1a0\|4ec19c\|4ec1a0" re/export/decomp
+re/annotations re/notes` finds exactly 12 accessor functions (every hit
+classified below). A raw-`.text` scan of the PE (`gamefiles/WIN95/Cwg2.exe`,
+searching for the little-endian immediates `9c c1 4e 00` and `a0 c1 4e 00`
+and mapping each hit VA to its containing function via `re/functions.txt`)
+finds hits in the SAME 12 functions and no others — 15 raw hits for `19c`
+(2 apiece in `00462190`/`00477660`/`004c4860`, 1 apiece in the other 9),
+8 for `1a0` (2 in `004c4860`, 1 apiece in the other 6; functions that only
+ever index `19c` via `(&DAT_004ec19c)[side]` pointer arithmetic never emit
+a literal `1a0` immediate, as expected). **No hidden LITERAL-addressed
+accessor exists.** A genuinely hidden accessor DOES exist, but it is
+BY-ADDRESS (a runtime pointer + a compile-time offset, `param_1+0x844`) —
+see "Initial value / reset" below; neither the symbol grep nor the
+raw-immediate-byte scan can find that class of access by construction,
+since no absolute address is ever encoded at the write site. This is a
+one-line general lesson for future pins of struct-embedded globals: a
+by-address hidden writer is only found by cross-referencing a candidate
+struct base's own field-offset documentation (here, `loader_ReadScfMetadata`'s
+own header comment) against the target's computed offset from that base,
+not by any grep or byte scan.
+
+**Accessor table.**
+
+| Function | VA | Op | Formula | Side index |
+|---|---|---|---|---|
+| `combat_DrlAccumulateComboMoraleAndVp` (`00462190`) | `:168` (write, VA `0x462454`) | `+=` | raw `delta`, unscaled; gated `delta<0 \|\| param_1==0` | first copied **attacker** struct's own `.side` (`iStack_32c`, see below) |
+| `combat_DrlAccumulateComboMoraleAndVp` (`00462190`) | `:265` (write, VA `0x462442`-ish) | `+=` | raw `delta`, unscaled; unconditional | first copied **defender** struct's own `.side` (`iStack_13c`) |
+| `input_ApplyRallyCommand` (`0044c850`) | `:10` | `+=` | `strength * payload[1] / -10` | `g_UnitDataTable[unit].side` |
+| `input_ApplyRallyFailCommand` (`0044ca90`) | `:8` | `+=` | `strength * payload[1] / -10` | `g_UnitDataTable[unit].side` |
+| `input_ApplyAttackCommand` (`0044d2b0`) | `:24-26` | `+=` | `strength * payload[8] / -5`, surrender sub-type (`payload[2]==3`) only | `g_CurrentPlayer` |
+| `input_HandleUnitActionClick` (`00417d20`) | `:6-10` | read | compared against `combat_DrlCalcRallyCost` (`00463aa0`) | clicked unit's own `.side` |
+| `combat_DrlCheckAttackMoraleAffordable` (`00464a70`) | `:54-58` (block) / `:59-65` (confirm) | read | `:54` `strength(DAT_005f3168) * rollCount / 5`; `:55` blocks unconditionally if pool short; `:59-65` else confirm-prompts, commits `rollCount` to the out-param on IDYES | attacking unit's own `.side` |
+| `ui_ScenEditApplySettings` (`00470f90`) | `:117-123` | write | `_atoi` of two dialog fields (design-time) | literal (Union field, then Confederate field) |
+| `FUN_00471310` | `:104-108` | write | `_atoi` of two dialog fields (design-time, sibling wizard page) | literal |
+| `ui_ScenEditInitNewScenario` (`00470e70`) | `:47-48` | write | `= 0` (design-time "New Scenario" init) | literal |
+| `ui_ScenEditDlg` (`004706c0`) | `:114-117` | read | `sprintf` display (design-time) | literal |
+| `ai_FormatGameDate` (`004c4860`) | `:47-74` | read | title-bar readout, alongside `g_SupplyPoolConfederate`/`Union` | literal |
+
+`FUN_00477660` is NOT itself a gameplay reader of this pool (correction
+below) — it is the AI message-answer dispatcher (`FUN_00483e50`'s
+autoplay auto-answer), and its `case 0x70` happens to consult
+`g_SideMoralePool[0]` (Confederate slot, hardcoded) while auto-answering
+`combat_DrlCheckAttackMoraleAffordable`'s own confirm modal.
+
+Plus the BY-ADDRESS hidden accessors (below): `loader_ReadScfMetadata`
+(`00471f80`, write), `save_WriteSafState` (`00408fd0`, read-for-serialize),
+`save_ReadSafState` (`0040a990`, write).
+
+**`00462190`'s side index, resolved from raw disasm (Task 8's own input).**
+Ghidra's `iStack_32c`/`iStack_13c` are struct-copy artifacts, exactly as
+flagged by this file's own decompiler-hazard method note above. Tracing
+the stack frame (`objdump -d -M intel --start-address=0x462190
+--stop-address=0x462700`, tracking `esp`'s cumulative displacement from
+the prologue's `sub esp,0x3f0` + 4 pushes = `0x400`) shows `iStack_32c`
+(`esp+0xd4`, canonical `esp-0x32c`) and `iStack_13c` (`esp+0x2c4`,
+canonical `esp-0x13c`) are never independently assigned by any scalar
+`mov [esp+X],...` anywhere in the function — they are READ-ONLY at their
+one use each (`0x46243c`, `0x46268a`). Both fall inside a `rep movsd`
+struct-copy destination range instead: the FIRST copy loop
+(`0x4621b8`-`0x4621f8`) copies `g_ComboAttackerUnit`-based
+`Cwg2UnitRosterRec` records (source base `00519e38`, count
+`g_ComboAttackerCount`/`00519e7c`, stride `0xf8` = `sizeof
+(Cwg2UnitRosterRec)`) to a destination starting at `esp+0x20` (canonical
+`esp-0x3e0`, matching Ghidra's `local_3e0` declaration exactly);
+`iStack_32c` at canonical `esp-0x32c` is `0xb4` bytes into that FIRST
+copied record — and `re/types.h:141-142` already pins
+`Cwg2UnitRosterRec::side @ +0xb4`. So `iStack_32c` IS
+`g_ComboAttackerUnit[0].side`: the attacker block indexes by the actual
+attacking unit's own side (`g_ComboAttackerCount` is always `1` on the
+modeled path per this file's own `00519e7c` annotation, so this is simply
+"the attacker's side" in the normal case). The SECOND copy loop
+(`0x462203`-`0x462248`) copies `g_ComboDefenderUnits`-based records (source
+base `00519e30`, count `g_ComboDefenderCount`/`00519e78`) to a destination
+starting at `esp+0x210` (canonical `esp-0x1f0`, matching `local_1f0`);
+`iStack_13c` at canonical `esp-0x13c` is `0xb4` bytes into THAT first
+copied record, so it is `g_ComboDefenderUnits[0].side` — the FIRST stacked
+defender's own side, not a per-defender re-derivation. Since every unit
+stacked in one hex necessarily shares that hex's occupying side, using
+defender slot `0` as the side index is safe in practice (all real
+defenders in the loop share the same `.side`), but it is a genuine
+by-address indexing choice a name-only reading could not have confirmed
+without this raw-disasm trace — recorded here for Task 8's port of
+`combat_DrlAccumulateComboMoraleAndVp` as `BattleState::moralePool`: index
+the port's own per-side accumulator by `attacker.side` / `defender.side`
+respectively (which is what a natural port would do anyway), not by
+`g_CurrentPlayer` or any other candidate index — this raw-disasm pass
+forecloses those alternatives.
+
+**Initial value / reset — the hidden by-address writer.** The raw `.data`
+bytes at file offset `0xea59c`/`0xea5a0` (VA `0x4ec19c`/`0x4ec1a0`, inside
+`.data`'s raw-initialized region, not BSS) are `00 00 00 00` — link-time
+zero, like every neighboring field in this struct. **But this pool is
+seeded from the `.SCF`/`.SAF` `morale=[int,int]` INI key at every real
+scenario load**, via a write this pin's Step 1 sweep structurally cannot
+see: `loader_ReadScfMetadata` (`00471f80`) parses the INI file into
+whatever buffer its caller passes as `param_1`, storing the `morale=` key's
+two values at `*(int*)(param_1+0x844)`/`+0x848` (`:292-306` of that
+shard) — no `DAT_004ec19c` symbol appears anywhere in this function or its
+caller's decompile, because the address is computed at runtime from a
+parameter, not baked in as an immediate. Its 4 call sites split into two
+groups: `loader_ReadNscScenario` (`00405080:153`) and `FUN_004057a0`
+(`:129`, same `newscen.c` module span, tentative/uncharacterized —
+structurally a sibling scenario-metadata reader, not individually named
+this pass, out of this task's scope) both call it with `param_1
+=&g_CurrentSaveStem` — i.e. THIS global, confirmed live. `loader_ReloadRosterDatabase`
+(`004aa7d0:291`) and `campaign_StartSelectedGame` (`004d72d0`, its own call
+site shows a decompiler-dropped-argument artifact, `loader_ReadScfMetadata();`
+with an empty printed arg list — same class of hazard as this file's
+`combat_DrlApplyCasualtySeverity` out-param note above, not chased further
+since the surrounding code plainly reuses the same `DAT_004f6178` buffer)
+both pass `DAT_004f6178`, a `FUN_004de010`/`FUN_004df330`-allocated
+scenario-BROWSER buffer (stride `0x8ec`, used throughout `0046f...`/`0044.9...`
+UI code for a scrollable scenario-picker list) — a DIFFERENT memory
+address, so these two call sites do NOT touch `g_SideMoralePool` at all;
+they populate a preview copy for the browse list. `docs/formats/scf.md`'s
+own corpus check (`engine/tests/corpus_gamedata_test.cpp`) confirms all
+213 shipped `.SCF` files carry a `morale=` key with exactly 2 fields, so
+in practice this seed always fires with a real, designer-authored value on
+every real scenario load — the theoretical "key absent, field keeps
+whatever `g_CurrentSaveStem` last held" case (the function only
+NUL-zeroes a handful of OTHER byte/string fields at entry — `:36-51` of
+that shard — never this int pair) cannot occur on the shipped content.
+Neither `state_ResetUnitsForNewTurn` (`004c0970`) nor
+`state_AdvanceTurnCampaign` (`004bf710`) touch this pair (absent from both
+the symbol grep and the raw-byte scan) — the pool is NOT reset per turn or
+per half; it accumulates for the whole battle session once loaded.
+
+**Persistence.** The pool round-trips through the player's mid-battle
+Save/Load Game feature via the SAME `morale=` `.SAF` key.
+`save_WriteSafState` (`00408fd0:483-489`) serializes
+`*(int*)(param_1+0x844)`/`+0x848` — called from `save_WriteGameIniSet`
+(`0040b510:201`) with `param_1=&g_CurrentSaveStem`, so this writes the
+LIVE, possibly Rally/combat-mutated current value, not a load-time
+snapshot. `save_ReadSafState` (`0040a990:270-291`) restores it the same
+way (an inline re-implementation of the same key-match/offset-write shape,
+not a call to `loader_ReadScfMetadata` itself) — called from
+`save_ReadGameIniSet` (`0040bfa0:120`) with the same base. No fields are
+unpinned here: initial value, reset, and persistence are all settled with
+citations, not left as an "unpinnable, recommend load-time reset" case.
+
+**Port implications for Task 8 / Task 11.** `BattleState::moralePool`
+(the port's name for this pair, per the plan's Decision 2) must: (1) be
+seeded from `Scenario::morale[side]` — already parsed and corpus-verified
+by the port's own `engine/src/gamedata/scenario.h:47` (`std::vector<int>
+morale`) — at battle start, matching the original's scenario-load seed;
+(2) NOT be reset at any turn/half boundary; (3) accumulate
+`combat_DrlAccumulateComboMoraleAndVp`'s raw, unscaled delta every attack
+(Task 8), indexed by `attacker.side`/`defender.side` per the raw-disasm
+result above; (4) be debited by the Rally apply/fail handlers' `strength *
+rollCount / -10` (Task 11) and gated by `combat_DrlCalcRallyCost`'s
+(`00463aa0`, named this pass, `probable`; Task 10 owns its full formula
+derivation) cost estimate before allowing a Rally click; (5) if the port
+ever adds mid-battle save/load, persist this field the same way
+`Scenario`'s other fields already round-trip — no NEW serialization
+concept is needed, this is the same `morale` field already in
+`Scenario::morale`, just mutated in place during a battle rather than only
+read once at load; (6) **a third live consumer this pass surfaced, NOT
+currently modeled by the port at all** (spec-review fix round,
+2026-09-09): the original gates the ATTACK order's own surrender sub-type
+(payload subtype `3`, selected by `input_HandleAttackClick`'s own
+`DAT_004f4924` toggle) behind an affordability check against this SAME
+pool — see the corrected accessor-table row for `combat_DrlCheckAttackMoraleAffordable` above and
+the GH-issue paragraph immediately below. This is a disclosed gap, not
+Task 8/11 scope unless the coordinator folds it in.
+
+> **Follow-up issue text (paste as-is):** The original CWG2 gates a
+> player-initiated ATTACK order's "surrender" sub-type (attack payload
+> subtype `3`, selected by `input_HandleAttackClick`'s (`00416c10`) own
+> `DAT_004f4924` toggle) behind an affordability check against the
+> per-side morale pool (`g_SideMoralePool`/`004ec19c`, `re/notes/combat.md`'s
+> Stage 10 Task 7 pin) — a mechanic the port does not currently implement
+> at all. The gate is `combat_DrlCheckAttackMoraleAffordable` (`00464a70`, called from `combat_DrlCanWeAttack`,
+> `00491260:72`, itself reached from `input_HandleAttackClick`): it computes
+> `cost = strength(DAT_005f3168) * rollCount / 5` where `rollCount` (1-5)
+> is the smallest roll clearing a `combat_DrlCalcAttackNumber`-based
+> threshold (`combat_DrlCheckAttackMoraleAffordable:44-53`); if `pool[attacker.side] < cost` it
+> BLOCKS the attack unconditionally (`:54-58`, a plain acknowledge-only
+> modal, no player choice); otherwise, when `cost>0`, it raises a Yes/No
+> CONFIRM modal and only commits on the player's confirmation (`:59-65`),
+> writing `rollCount` into the submitted attack command's own `payload[8]`
+> — which `input_ApplyAttackCommand`'s (`0044d2b0:24-26`) surrender-subtype
+> handler then re-debits from the SAME pool as `strength(DAT_005f3168) *
+> payload[8] / -5`. The port's attack-order path
+> (`engine/src/rules/combat.cpp`) has no equivalent cost check, confirm
+> prompt, or debit for this attack sub-type — the "compel surrender" attack
+> option and its morale-pool cost are entirely unmodeled. Needs a new UI
+> confirm flow plus a new attack-order code path, not just a data change;
+> tracking as its own follow-up rather than folding into Task 8 (ports
+> `combat_DrlAccumulateComboMoraleAndVp`) or Task 11 (ports the Rally
+> cost gate/debit), since it's a third, independent consumer of the pool.
+
+**Unpinned, explicitly:** none for this pool's own life-cycle. The one
+open, out-of-scope item is `FUN_004057a0`'s own full characterization
+(name/role beyond "a `loader_ReadScfMetadata(&g_CurrentSaveStem,...)`
+caller in the `newscen.c` module span") and `campaign_StartSelectedGame`'s
+own decompiler-dropped-argument artifact at its `loader_ReadScfMetadata()`
+call site — neither affects this pin's own conclusions (both are already
+excluded/included correctly above on independent evidence), but a future
+pass characterizing either function should re-confirm this section's
+"does/doesn't touch `g_CurrentSaveStem`" verdicts against a fresh read.
+
+### `comboMoraleAndVp` VP/pool accrual ported (Stage 10 Task 8, closes GH #21, 2026-09-10)
+
+The VP half of `00462190` (this file's own "VP double-count DIVERGENCE
+CHECK" above, previously left as an explicit follow-up backlog item since
+it was confirmed NOT a double-count against the port's existing hex-capture
+VP source, `rules/movement.cpp`) is now ported, alongside the per-side
+morale pool this file's own Task 7 pin (immediately above) documents.
+`engine/src/rules/combat.h`'s own `comboMoraleAndVp` citation carries the
+full formula pin; summarized here for this section's own record.
+
+**`param_1`'s meaning, resolved.** The Task 7 pin above left `param_1` at
+the `FUN_00462190` call site inside `0048e740` (the kRangedMutual/
+artillery-duel wrapper) as "a global, `DAT_004f9ef8`, not traced this
+pass." It didn't need a fresh trace — that shard already shows it:
+`0048e740_FUN_0048e740.c:40` initializes `DAT_004f9ef8 = 0` at function
+entry, and `:51` sets it to `1` only when `g_ComboDefenderUnits[0].side ==
+g_ComboAttackerUnit[0].side` — a same-side ("friendly-fire"/mutual
+artillery duel) combo flag, not an opaque unknown. The other 5 of 6 real
+call sites push a literal `0` (`0048aba0`/`0048c510`, both dispatches,
+`0048dee0`'s sole call). Since this port's `resolveAttack` only ever
+targets an enemy-occupied hex (attacker.side != defender.side is an
+invariant of every attack the port models, on every dispatch), `param_1`
+is 0 at every call this port makes on every real path — so the attacker
+gate (`delta<0 || param_1==0`) collapses to unconditionally TRUE for every
+attack the port resolves. The port still implements the general formula
+faithfully (`comboMoraleAndVp`'s own `attackerDefenderSameSide` parameter)
+rather than hardcoding "always open" — the real call site
+(`combat.cpp`'s apply site) passes the literal same-side comparison
+(`attacker.side == primaryDefender.side`), which is always false in
+practice, matching this finding exactly rather than assuming it.
+
+**Port shape.** `MoraleDelta` gained `attackerPoolDelta`/`defenderPoolDelta`
+(raw, unscaled -- `BattleState::moralePool[side] +=`) and `attackerVp`/
+`defenderVp` (`roundHalfAway(delta * 10.0 * 0.01)` -- `vpHexValue[side]`/
+`vpAccrued[side] +=`), computed and zeroed-when-gated INSIDE
+`comboMoraleAndVp` itself so the apply site (`combat.cpp`, where
+`comboMoraleAndVp` is called) is a plain "add these to state" with no
+re-derivation of the gate. `attackerDelta`/`defenderDelta` themselves stay
+completely unchanged (a regression guard, not a new claim) -- gating them
+too would be behaviorally inert given the always-open finding above, so
+the port doesn't re-derive an always-true gate a second time.
 
 ## Wave 5 Task M (2026-07-23) — the combat-choice modal: "fish in a barrel"
 ## (Arm A) / Specialist target picker (Arm B), and a corrected effect table

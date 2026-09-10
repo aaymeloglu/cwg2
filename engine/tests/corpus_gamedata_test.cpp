@@ -229,6 +229,48 @@ TEST_CASE("corpus: BULL1's own terrain-flags word (MapHex::u2) partitions into V
     CHECK(grass + woods + fort == 4400);
 }
 
+TEST_CASE("[corpus] BULL1's own MapHex::roadCode/railCode 7-digit codes are mutually consistent "
+          "across the three-hex road-following anchor [RE orders.md STATIC PIN step 3]",
+          "[corpus]") {
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const fs::path bull1 = root / "CWG2DATA" / "SCENARIO" / "BULL1.MHX";
+    if (!fs::exists(bull1)) SKIP("no BULL1.MHX at " + bull1.string());
+
+    const std::vector<MapHex> hexes = loadMapHexes(bull1);
+    auto findHex = [&](int hexId) -> const MapHex* {
+        for (const MapHex& h : hexes)
+            if (h.hexId == hexId) return &h;
+        return nullptr;
+    };
+
+    // side k = digit at 10^(5-k) of the six TRAILING digits of the 7-digit
+    // code (the leading digit is the road TYPE, e.g. 2 = Major Road --
+    // re/notes/orders.md's own citation).
+    auto sideDigit = [](int code, int side) -> int {
+        static const int kPow10[6] = {1, 10, 100, 1000, 10000, 100000};
+        const int trailing = code % 1000000;  // drop the leading type digit
+        return (trailing / kPow10[5 - side]) % 10;
+    };
+
+    const MapHex* h6837 = findHex(6837);
+    const MapHex* h6938 = findHex(6938);
+    const MapHex* h6738 = findHex(6738);
+    REQUIRE(h6837 != nullptr);
+    REQUIRE(h6938 != nullptr);
+    REQUIRE(h6738 != nullptr);
+
+    // 6837's road code is EXACTLY 2101010 (leading digit 2 = Major Road),
+    // per the pin's own corpus citation.
+    CHECK(h6837->roadCode == 2101010);
+    // 6938's road code has a nonzero side-5 digit (NW, toward 6837 --
+    // directionToward(6938,6837)==5, movement_test.cpp's own derivation).
+    CHECK(sideDigit(h6938->roadCode, 5) > 0);
+    // 6738's road code has a nonzero side-1 digit (NE, toward 6837 --
+    // directionToward(6738,6837)==1 by the same even/odd parity reasoning).
+    CHECK(sideDigit(h6738->roadCode, 1) > 0);
+}
+
 TEST_CASE("corpus: every TMD and MLB parses", "[corpus]") {
     const fs::path root = corpusDataRoot();
     // The exists() guard checks the CWG2DATA level, not just iso/ -- this

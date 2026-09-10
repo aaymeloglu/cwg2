@@ -19,7 +19,15 @@ struct MapHex {
     int u2 = 0;                // field 2
     std::vector<int> list3;    // field 3 (e.g. 99999,99999,99999,99999,)
     int u4 = 0;                // field 4 (7-digit bitfield-like values)
-    int u5 = 0, u6 = 0, u7 = 0;             // fields 5-7
+    int u5 = 0;
+    // field 6: resolved Stage 6 (Task 4) / renamed Stage 10 Task 1 (re/
+    // notes/orders.md "STATIC PIN (Stage 9, 2026-09-08)" step 3, mhx.md's
+    // own field-6 row). Hex elevation/height; Cwg2.exe 00413d10 case 6
+    // stores it at hex record +0x30+8, read by combat_FireEstimateElevationFactor
+    // (004664c0) as elevGrid[hex] AND by the STATIC PIN's own climb-penalty
+    // step 7 (`D.elev > S.elev` adds the delta to Move).
+    int elevGrid = 0;
+    int u7 = 0;             // field 7
     std::vector<int> list8;                 // field 8
     // field 9: this hex's own .MLB label id (99999 = none). Resolved Stage 5
     // Task 2: loader_ReadMhxHexGrid (00413d10) stores this raw value per hex;
@@ -28,7 +36,22 @@ struct MapHex {
     // position — see docs/formats/mlb.md "Label placement on the map".
     int labelId = 0;
     std::vector<int> list10;                // field 10
-    int u11 = 0, u12 = 0, u13 = 0, u14 = 0, u15 = 0;  // fields 11-15
+    // field 11: renamed Stage 10 Task 1 (re/notes/orders.md "STATIC PIN
+    // (Stage 9, 2026-09-08)" step 3, mhx.md's own field-11 row). The
+    // road/major-road/sunken-road/city 7-digit code: leading digit = road
+    // TYPE (1 Road, 2 Major Road, verified against the BULL1 corpus rows),
+    // the six trailing digits are per-side codes, side k = digit at
+    // 10^(5-k). state_ComputeHexMoveCost's own road-following step
+    // (FUN_00415200) reads this at hex record +0x74.
+    int roadCode = 0;
+    int u12 = 0, u13 = 0;
+    // field 14: renamed Stage 10 Task 1 (same STATIC PIN citation as
+    // roadCode above, mhx.md's own field-14 row). The rail/un-rail 7-digit
+    // code, SAME side-digit decoding as roadCode; read at hex record +0x80
+    // when roadCode's own side digit is 0 (road-following falls back to
+    // rail).
+    int railCode = 0;
+    int u15 = 0;  // field 15
     // field 16: resolved Stage 3 (mhx.md) — row index [0,72) into the
     // scenario's .TMD terrain-modifier table; 99999 = none. Cwg2.exe
     // 00413d10 case 0x10 stores it at hex-record dword 0x25; consumers index
@@ -41,7 +64,11 @@ struct MapHex {
     std::vector<std::string> raw;           // all 21 fields, verbatim
 };
 
-// One .TMD row (5 canonical fields; semantics pending — raw ints kept).
+// One .TMD row (5 canonical fields; column semantics resolved Stage 10 Task
+// 4 -- see docs/formats/tmd.md and rules/movement.h's own TerrainModContext
+// citation for the [RE 00414bc0] overlay that reads `raw` by column index;
+// raw ints kept here rather than named fields since consumers outside
+// rules/movement.cpp have no reason to know the column layout).
 struct TerrainMod {
     std::vector<int> raw;
 };

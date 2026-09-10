@@ -116,6 +116,7 @@ SaveGame makeFixtureSave() {
     sg.state.vpAccrued = {40, 25};
     sg.state.vpHexValue = {40, 25};
     sg.state.supplyPool = {9000, 3800};
+    sg.state.moralePool = {7, -3};  // non-default, exercises a NEGATIVE value too (Task 8)
     sg.state.leaders[0].health = 42;
     sg.state.leaders[1].health = 77;
 
@@ -165,6 +166,13 @@ TEST_CASE("round-trip fixpoint: write(parse(write(sg))) == write(sg) [INV]") {
     CHECK(text1 == text2);  // [INV] the fixpoint tooth
 
     CHECK(*parsed == sg);
+    // Per-side morale pool (Stage 10 Task 8, battle_state.h's own moralePool
+    // citation): its own `moralepool=` key in the `[vp]` section, explicit
+    // text check alongside the struct-equality check above (a NEGATIVE
+    // fixture value, {7,-3}, so a writer that clamped to >=0 would fail here
+    // too).
+    CHECK(text1.find("moralepool=7,-3\n") != std::string::npos);
+    CHECK(parsed->state.moralePool == std::array<int, 2>{7, -3});
 
     REQUIRE(parsed->state.units.size() == 3);
     REQUIRE(parsed->state.pendingReinforcements.size() == 1);

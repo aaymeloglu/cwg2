@@ -451,6 +451,58 @@ TEST_CASE("Attack(0), far from the scenario's last turn, is NOT forced to "
 }
 
 // ---------------------------------------------------------------------
+// Stage 10 Task 9: the rout move-block's AI-planner-side filter. [RE
+// 0045bd70:30] state_ValidateMoveOrder hard-blocks ANY move order for a
+// routed unit; input_HandleAttackClick/00416c10 has no such gate (Decision
+// 6, spec). ai_planner.cpp's emitForGroup drops any MOVE-family order
+// (kMoveToCombatLine/kMoveToScoredHex/kMoveAdjacent) it would otherwise
+// queue for an outcomeCode==2 unit -- attack-family orders stay eligible.
+// ---------------------------------------------------------------------
+
+TEST_CASE("planAiTurn never queues a MOVE order for a routed unit, but a routed unit's own group "
+          "may still be assigned an attack [INV, Stage 10 Task 9]") {
+    // Group 1 (unit 0, org key 1): stat9=90 (the BULL1 corpus anchor other
+    // tests in this file use to escape the closing clamp) keeps its
+    // Attack(0)-assigned group order -> decision 6 -> attackNearbyTargetOr
+    // finds the only enemy on the board (unit 1, at hex 102) via
+    // computeObjectiveHex's own "nearest enemy hex" reading for an
+    // Attack-ordered group -- a genuine ATTACK-family order.
+    // Group 3 (unit 2, org key 3): stat9 defaults to 0, so the closing
+    // clamp (avg stat9 < 50) forces Defend(8) regardless of globalStrategy
+    // -> case 8's moveToScoredHexOr ALWAYS finds a candidate
+    // (findNearbyFriendlyHexes unconditionally includes the unit's own
+    // hex) -- ordinarily a MOVE-family order, which this task's own fix
+    // must suppress since unit 2 is routed.
+    Fixture f = makeFixture(
+        {makeAiUnit(1000, 0, 101, 9001, 501, /*orgNodeId=*/1, /*men=*/50, /*origMen=*/50, /*stat9=*/90),
+         makeAiUnit(2000, 1, 102, 9001, 501, /*orgNodeId=*/2),
+         makeAiUnit(1001, 0, 800, 9001, 501, /*orgNodeId=*/3)},
+        {makeOrg(1, 1), makeOrg(2, 2), makeOrg(3, 3)});
+    f.state.units[0].outcomeCode = 2;  // routed -- attack-eligible group
+    f.state.units[2].outcomeCode = 2;  // routed -- would-be move-only group
+
+    AiPrefs prefs = neutralPrefs();
+    prefs.attackThreshold = -1e9f;  // forces globalStrategy Attack(0) -- this file's own recipe
+    FixedRng rng(50);  // avoids the 20%-hardcoded Rest gate (50>=20) and the strategy-flip roll
+    AiPlan plan = planAiTurn(f.state, f.set.roster, makeUnitTypes(), makeWeapons(), prefs, 48, rng);
+    REQUIRE(plan.globalStrategy == 0);
+
+    bool sawUnit0Attack = false;
+    for (const auto& o : plan.orders) {
+        if (o.action == AiAction::kTerminator) continue;
+        // Unit 2 is routed and (per this fixture's own design above) its
+        // ONLY possible order was MOVE-family -- the fix drops it from the
+        // plan entirely rather than queuing a doomed move.
+        CHECK(o.unitNum != 2);
+        if (o.unitNum == 0) {
+            CHECK(o.action == AiAction::kAttackNearbyTarget);  // routed, but the attack survives
+            sawUnit0Attack = true;
+        }
+    }
+    CHECK(sawUnit0Attack);
+}
+
+// ---------------------------------------------------------------------
 // Cross-turn persistence (fix round): sticky groups, gated order/strategy
 // changes. [RE ai.md fix round: ai_DrlResetGroupTable/ai_DrlFormGroups/
 // ai_AssignGroupOrders' own persistence shape]

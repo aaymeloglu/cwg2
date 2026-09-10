@@ -8,10 +8,13 @@
 #include <string>
 #include <vector>
 
+#include "combat_test_util.h"  // makeUniformMap -- shared 3x3 uniform-map builder
 #include "gamedata/game_set.h"
 #include "gamedata/roster.h"
 #include "gamedata/scenario.h"
 #include "gamedata/spread.h"
+#include "gamedata/terrfx.h"
+#include "gamedata/tileinfo.h"
 
 namespace cwg2::rules_test {
 
@@ -138,6 +141,51 @@ inline UnitRecord makeUnit(int id, int side, int hexId, int arrivalTurn, int uni
     u.origMen = origMen;
     u.formation = formation;
     return u;
+}
+
+// A two-row terrain fixture: hexId 1 (col 0, row 1 of a 3x3 uniform map) is
+// "Grass" (TerrFx id 1, TileInfo bit 1) overlaid with an UNAUTHORED "Road"
+// bit (TerrFx id 6, TileInfo bit 256) -- no TRANSFX.TXT row for the combined
+// mask 257, so terrainEffectSum's/moveCost's own tier-2 fallback decomposes
+// it into BOTH ids rather than resolving one direct combo row. HOISTED
+// (Stage 10 Task 5 quality fold): movement_test.cpp's own "moveCost sums
+// the Move cost across EVERY decomposed bit of a multi-bit hex" fixture and
+// orders_test.cpp's own Stage 10 Task 5 DigIn/Rest all-rows-boolean-gate
+// fixture built byte-identical map/tileInfo/transFx pieces independently --
+// one copy now, matching the project's DRY directive. Only each caller's
+// own TerrFx table (`terrFxTsv` -- e.g. Move-focused vs Dig In?/Rest-
+// focused column values) genuinely differs, so that stays the one
+// caller-supplied piece; pass the caller's own complete TERRFX.TXT text
+// (header + the id-1/id-6 rows, built however that caller's own tests need
+// them -- see either file's own `kTerrFxHeader` citation).
+struct TwoRowTerrain {
+    ScenarioMap map;
+    TileInfoTable tileInfo;
+    TerrFxTable terrFx;
+    TransFxTable transFx;
+};
+
+inline TwoRowTerrain makeTwoRowTerrain(const std::string& terrFxTsv) {
+    TwoRowTerrain fx;
+    fx.map = makeUniformMap(3, 3);
+    fx.map.hexes[1].list3 = {2, 99999, 99999, 99999};  // hexId 1: Grass base + Road overlay
+
+    const std::string tileInfoTsv =
+        "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
+        "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
+        "1\t1\tGrass\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n"
+        "2\t256\tRoad\t0\t1\t0\t9999999\t99\t1\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
+    fx.tileInfo =
+        parseTileInfo(reinterpret_cast<const uint8_t*>(tileInfoTsv.data()), tileInfoTsv.size(), "TILEINFO.TXT");
+
+    fx.terrFx = parseTerrFx(reinterpret_cast<const uint8_t*>(terrFxTsv.data()), terrFxTsv.size(), "TERRFX.TXT");
+
+    const std::string transFxTsv = "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n"
+                                   "1\t1\t0\t0\tGrass\t\t\r\n"
+                                   "256\t6\t2\t0\tRoad\t\t\r\n";
+    fx.transFx =
+        parseTransFx(reinterpret_cast<const uint8_t*>(transFxTsv.data()), transFxTsv.size(), "TRANSFX.TXT");
+    return fx;
 }
 
 }  // namespace cwg2::rules_test

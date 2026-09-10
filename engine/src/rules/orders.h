@@ -421,4 +421,131 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
                                            const TransFxTable& transFx, Rng& rng, int difficulty,
                                            int timeOfDayBonus);
 
+// ---- Manual Rally (Stage 10 Task 11, orders.md "1a. Manual Rally") ----
+//
+// input_HandleUnitActionClick's (00417d20) outcomeCode==2 top-level branch --
+// the player-driven, UI-clicked Rally action on a routed unit, distinct from
+// sweepRoutedUnitsForRally's automatic per-half-start attempt above (which
+// keeps its existing zero-cost, single-roll, no-modal behavior unchanged).
+// Split into a pure `planManualRally` (preconditions + both roll ladders,
+// NO state mutation -- lets the shell show the refusal notice or the
+// confirm modal before anything happens) and a `commitManualRally` (applies
+// the 'Y'/'B' apply-handler effects once the player answers the confirm
+// modal's Yes) -- Task 12's own shell click handler is the intended caller
+// of both, in that order.
+//
+// Five binding UI strings (re/export-resources/string_13.txt ids 199/201/
+// 202/203/204, RE-notes' own citation has the exact modal/title-id pairing
+// Task 12 needs) live here as the ONE place both layers reach for them,
+// following movement.h's own kRoutedMoveRefusal newline-collapse
+// convention: a continuation line that already starts with a space in the
+// raw resource collapses into the same line (the space was already there);
+// a continuation line with NO leading space is a deliberate paragraph break
+// and keeps a literal "\n".
+inline constexpr const char* kRallyNotEnoughMpText =
+    "Sir, you already tried that once.\nThe men just will not do it.";
+inline constexpr const char* kRallyInsufficientMoraleFormat =
+    "%d Army morale points are needed.  You have %d.\nUnable to rally";
+inline constexpr const char* kRallyConfirmSuccessFormat =
+    "You might talk them into reforming, General, but it will take %d Army morale points to do "
+    "it.\nDo you wish to try?";
+inline constexpr const char* kRallyConfirmFailureFormat =
+    "%s still doesn't want to fight.\nYour glib tongue may impress them, however.\nSpend %d Army "
+    "Morale Points to gain 5 morale points?";
+inline constexpr const char* kRallySuccessFormat =
+    "To the flag, boys!\nShow them what you are made of !\n\n%s has rallied and will reform.";
+
+// combat_DrlCalcRallyCost (00463aa0): the cost-ESTIMATE ladder, run
+// independently of the real attempt below (orders.md's own "a separate
+// simulated ladder, not a readback of the real attempt" finding) --
+// `roll=1..5`, first roll whose `attemptRally(..., roll)` (combat.h, reused
+// rather than re-deriving `FUN_00463a00`'s own class threshold table a
+// second time) clears the threshold wins; exhausting all 5 clamps to
+// `roll=5`. Cost = `unit.men[+0xbc] * roll / 10`, a signed TRUNCATING
+// integer division (raw disasm `imul;cdq;idiv` at `0x463b0d-0x463b18` --
+// C++'s own `/` on two `int`s already truncates toward zero, matching the
+// original bit-for-bit, no extra rounding call needed).
+//
+// PORTED (Stage 10 T11 fix round -- was a DISCLOSED GAP, closed by
+// objdump-verified raw bytes, combat.h's own `attemptRally`/
+// `calcAttackNumber` citations have the full push-sequence recovery): the
+// loop's own `roll` counter now feeds `calcAttackNumber`'s `rallyRollBonus`
+// (`param_5`), and every call here forces `indirectFire=true` (`param_4==
+// 7`) -- both exactly matching this ladder's own raw bytes
+// (`0x463aca-0x463adc`). `attackNumber` now climbs by `0.016` per rung
+// (`combat.h`'s own citation has the derivation), so a genuine roll of 2, 3,
+// or 4 is reachable here, matching the original.
+int rallyCost(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
+             const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
+             const ScenarioMap& map);
+
+// Why a routed unit's manual Rally click was refused, or `kNone` if it
+// wasn't. Ordered to match `input_HandleUnitActionClick`'s own gate
+// sequence: the outcomeCode==2 entry test, then precondition A (MP), then
+// precondition B (pool).
+enum class ManualRallyRefusal {
+    kNone,
+    kNotRouted,            // outcomeCode != 2 -- this action isn't even offered
+    kNotEnoughMp,          // precondition A: movePoints < UNITTYPE.MP -- string 199
+    kInsufficientMorale,   // precondition B: pool[side] < rallyCost(unit) -- string 201, needs cost/pool
+};
+
+// Pure plan for a manual Rally click -- every precondition AND (when both
+// clear) the real 5-try attempt ladder, with NO state mutation (orders.md's
+// own citation: `combat_DrlAttemptRally(unit, 0)` only ever gets called
+// after BOTH gates pass, so a refused plan never even reaches the real
+// ladder). `cost`/`pool` are populated on `kInsufficientMorale` (string
+// 201's own two `%d`s) and on a resolved (non-refused) plan; left at 0 for
+// `kNotRouted`/`kNotEnoughMp` (their own strings carry no numbers).
+//
+// The real attempt (`combat_DrlAttemptRally`, `param_2==0`) re-runs the
+// SAME `roll=1..5`/`attemptRally(..., roll)` ladder shape `rallyCost`'s own
+// estimate above does. `attemptRally` is a pure function of `(state, roll)`
+// -- it draws no RNG and nothing about `state` changes between the two
+// back-to-back calls a real click makes -- so in THIS port (matching the
+// ORIGINAL, per `combat_DrlCalcRallyCost`'s own bytes using the identical
+// push shape as the manual loop) the real ladder's own `rollsUsed` is
+// always identical to `rallyCost`'s own estimate roll. The two loops are
+// still modeled as two separate calls here (not a single shared roll
+// count), matching the original's own two independent loops, rather than
+// as an optimization that would obscure this identity as an artifact of
+// the port's own code structure instead of a property of the formula.
+struct ManualRallyPlan {
+    ManualRallyRefusal refusal = ManualRallyRefusal::kNone;
+    bool succeeded = false;
+    int rollsUsed = 0;
+    int cost = 0;
+    int pool = 0;
+};
+ManualRallyPlan planManualRally(const BattleState& state, int unitIdx, const SpreadTable& unitTypes,
+                                const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                                const TileInfoTable& tileInfo, const ScenarioMap& map);
+
+// Applies an UNREFUSED plan's 'Y' (succeeded) or 'B' (failed) apply-handler
+// effects (`input_ApplyRallyCommand`/`0044c850` resp.
+// `input_ApplyRallyFailCommand`/`0044ca90`, orders.md's own effects table --
+// `plan.rollsUsed` is both handlers' shared `payload[1]`): the side's
+// `moralePool` debited by `unit.men * rollsUsed / -10` (the SAME signed
+// truncating division as the cost estimate, opposite sign), `historyStat +=
+// rollsUsed * 4`, `mp` zeroed UNCONDITIONALLY either way. 'Y' additionally
+// clears `outcomeCode` to 0 (`battle_state.h`'s own citation: the SECOND
+// writer of `outcomeCode==0`, `sweepRoutedUnitsForRally`'s automatic success
+// above being the first) -- 'B' leaves it routed. The roster `+0xe4`
+// retreat-scratch flag 'Y' also zeroes is NOT modeled (orders.md's own "not
+// a state the port needs to model" verdict -- pure scratch space for an
+// in-flight retreat resolution this port has no equivalent concept of).
+// Clears the undo stack unconditionally on either outcome (Rally is grouped
+// with Attack/Dig-in/Rest as an undo-barrier order, `param_4`'s own
+// always-`1`/never-cleared undoable-bit finding, orders.md §4's extended
+// directive) -- never pushes an entry (Rally, like dig-in/rest, is not
+// itself undoable). Returns `OrderResult` like every sibling apply-function
+// in this file (`applyDigIn`/`applyRest`/`applyFormationToggle`) rather than
+// `void` (Stage 10 T11 quality fix round): a no-op (no state change, `undo`
+// untouched, `{false, <reason>}`) when `plan.refusal != kNone` -- defensive:
+// a refused plan should never reach here (the shell only commits after a
+// clean `planManualRally` AND a Yes on the confirm modal), but this never
+// lets a caller bug silently apply a bogus 'Y'/'B'. `{true, ""}` on a real
+// apply.
+OrderResult commitManualRally(BattleState& state, int unitIdx, const ManualRallyPlan& plan, UndoStack* undo);
+
 }  // namespace cwg2

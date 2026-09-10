@@ -526,9 +526,16 @@ OrderResult applyDigIn(BattleState& state, int unitIdx, const SpreadTable& unitT
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {false, ""};
     BattleUnit& unit = state.units[size_t(unitIdx)];
 
+    // ALL-ROWS BOOLEAN, not a sum [RE 00414c40: the default record is
+    // all-zero at raw PE file offset 0xebf10, then `_DAT_00501fd8` (Dig In?)
+    // is set to 1 by the builder; RE 004149e0: each folded row zeroes it
+    // when that row's own Dig In? value is 0, never adds -- movement.h's
+    // own `TerrainEffectSum::allRowsNonZero` citation]. The `.TMD` overlay
+    // (Stage 10 Task 4) never touches Dig In? -- `terrainEffectSum`'s own
+    // citation, FUN_00414bc0 writes no such record offset.
     const TerrainEffectSum gate =
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::digIn);
-    if (!gate.resolved || gate.total == 0) return {false, "Cannot dig in here"};
+    if (!terrainAllRowsNonZero(gate)) return {false, "Cannot dig in here"};
 
     // Automatic Full-tier resupply attempt -- orders.h's own citation: not
     // decompiled-confirmed at ui_ApplyDigInEffects's own call site (an
@@ -557,9 +564,12 @@ OrderResult applyRest(BattleState& state, int unitIdx, const SpreadTable& unitTy
     if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {false, ""};
     BattleUnit& unit = state.units[size_t(unitIdx)];
 
+    // Same ALL-ROWS BOOLEAN gate as applyDigIn's own citation above, for
+    // Rest (`_DAT_00501fdc` set to 1 in 00414c40; zeroed by 004149e0's Rest
+    // row test) instead of Dig In?.
     const TerrainEffectSum gate =
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::rest);
-    if (!gate.resolved || gate.total == 0) return {false, "Cannot rest here"};
+    if (!terrainAllRowsNonZero(gate)) return {false, "Cannot rest here"};
 
     const WeaponSupplyInfo weapon = weaponSupplyInfo(unit, weapons);
     const ApplyResupplyResult resupply = applyResupplyToUnit(state, unitIdx, weapon, map, chosenTier);
@@ -626,18 +636,18 @@ IdleAutoRestResult sweepIdleUnitsForAutoRest(BattleState& state, int side, const
                                              const TransFxTable& transFx, SupplyTier tier, Rng& rng, int difficulty,
                                              int timeOfDayBonus) {
     IdleAutoRestResult result;
-    // The SAME "MP" column turn.cpp's own resetUnitsForNewTurn reads --
-    // orders.h's own citation on why this is the real discriminator, not
-    // BattleUnit::movedThisHalf (a coarser, separately-approximated flag
-    // the pre-existing endTurnBulkResupply pass uses).
-    const int mpCol = findColumn(unitTypes, "MP");
+    // The SAME "MP" column turn.cpp's own resetUnitsForNewTurn reads -- why
+    // this is the real discriminator, not BattleUnit::movedThisHalf (a
+    // coarser, separately-approximated flag the pre-existing
+    // endTurnBulkResupply pass uses). Reads via the shared `unitFullMp`
+    // helper (battle_state.h/.cpp, Stage 10 Task 11 quality fold), not a
+    // third hand-rolled `findColumn`/`cellIntAt` pair.
     for (size_t i = 0; i < state.units.size(); ++i) {
         BattleUnit& unit = state.units[i];
         if (unit.side != side) continue;
         if (unit.outcomeCode != 0) continue;              // active only
         if (unit.arrivalTurn != 0) continue;               // already on-board
-        const int fullMp = cellIntAt(unitTypes, unit.unitTypeIdx, mpCol, unit.mp);
-        if (unit.mp != fullMp) continue;                   // untouched this half
+        if (unit.mp != unitFullMp(unit, unitTypes)) continue;  // untouched this half
 
         const OrderResult r = applyRest(state, int(i), unitTypes, map, tileInfo, terrFx, transFx, weapons, tier, rng,
                                         RestDigInStatParams{difficulty, timeOfDayBonus}, nullptr);
@@ -660,7 +670,10 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
     // citation) -- rearAttackEligible=false, the SAME honest reading
     // applyRestDigInStatBuff already uses for a non-combat context.
     for (size_t i = 0; i < state.units.size(); ++i) {
-        if (state.units[i].side != side || state.units[i].outcomeCode != 2) continue;
+        // Stage 10 Task 11 fold: the raw `outcomeCode == 2` compare replaced
+        // by the shared `isRouted` predicate (battle_state.h, Task 9) --
+        // same value, one named spelling instead of a re-typed magic number.
+        if (state.units[i].side != side || !isRouted(state.units[i])) continue;
         const int unitIdx = int(i);
 
         // Settle bonus (combat_DrlApplyRestSettlingHealthRecover/OrgRecover,
@@ -684,8 +697,29 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
             applyRestDigInCap(state, unitIdx);
         }
 
-        if (attemptRally(state, unitIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map)) {
-            state.units[i].outcomeCode = 0;  // GH #20's own reset semantics -- the ONLY writer of outcomeCode==0
+        // roll=0 -- combat_DrlAttemptRally's own automatic single-roll branch
+        // pushes a literal 0 for calcAttackNumber's rallyRollBonus (combat.h's
+        // own attemptRally citation has the raw-byte push-sequence recovery),
+        // NOT the manual loop's 1..5 -- an automatic per-half-start attempt
+        // gets no roll-count bonus.
+        if (attemptRally(state, unitIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map, /*roll=*/0)) {
+            // GH #20's own reset semantics -- the FIRST of two writers of
+            // outcomeCode==0 (commitManualRally's own 'Y' path below is the
+            // second, Stage 10 Task 11).
+            state.units[i].outcomeCode = 0;
+            // MP-zero VERIFIED NOT to apply here, one-line disclosure (Task
+            // 11's own investigation): the real `input_ApplyRallyCommand`
+            // ('Y') handler this automatic success also routes through
+            // (orders.md's own "auto/single-roll 'Y'" payload[1] row)
+            // unconditionally zeroes `movePoints` too -- but THIS caller
+            // (battle_screen.cpp's finishEndTurn) runs `TurnController::
+            // endHalf()` (which already replenishes this same side's `mp` to
+            // full via `resetUnitsForNewTurn`) BEFORE this sweep, not after,
+            // so a freshly-reset `mp` is not "moot" here -- it is left
+            // un-zeroed, a pre-existing divergence from the original this
+            // task's own brief asked to be surfaced, not silently fixed
+            // (out of Task 11's own scope: `applyManualRally`, not this
+            // already-shipped automatic sweep).
             ++result.rallied;
         } else {
             // Forced retreat/surrender -- 00497f60's own real target
@@ -702,6 +736,121 @@ RoutedRallyResult sweepRoutedUnitsForRally(BattleState& state, int side, const S
         }
     }
     return result;
+}
+
+// ---- Manual Rally ----
+
+namespace {
+
+// Shared 1-5 roll ladder for BOTH `combat_DrlCalcRallyCost`'s cost estimate
+// AND `combat_DrlAttemptRally`'s manual (`param_2==0`) 5-try loop (orders.h's
+// own `rallyCost` citation, combat.h's own `attemptRally`/`calcAttackNumber`
+// citations have the full raw-byte trail, PORTED as of the T11 fix round):
+// first roll (1-5) whose `attemptRally(..., roll)` clears `FUN_00463a00`'s
+// class threshold wins; exhausting all 5 clamps to `roll=5` (a failure).
+// `attemptRally`'s own `roll` argument feeds `calcAttackNumber`'s
+// `rallyRollBonus`, so attackNumber climbs by 0.016 per rung -- a LATER roll
+// genuinely has a better chance than an earlier one, matching the real
+// game's own ladder shape (see combat.h's citation for the raw-byte
+// derivation). Reuses the port's existing single-roll `attemptRally`
+// predicate rather than re-deriving the threshold table a second time here
+// -- this task's own explicit brief.
+struct RallyLadderRoll {
+    int rollsUsed = 5;
+    bool succeeded = false;
+};
+RallyLadderRoll rallyLadderRoll(const BattleState& state, int unitIdx, const SpreadTable& unitTypes,
+                                const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                                const TileInfoTable& tileInfo, const ScenarioMap& map) {
+    for (int roll = 1; roll <= 5; ++roll) {
+        if (attemptRally(state, unitIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map, roll)) return {roll, true};
+    }
+    return {5, false};
+}
+
+}  // namespace
+
+int rallyCost(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons,
+             const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
+             const ScenarioMap& map) {
+    const RallyLadderRoll ladder = rallyLadderRoll(state, unitIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+    // `0x463b0d-0x463b18`: `imul eax,edi(=roll) ; cdq ; idiv ecx(=0xa)` -- a
+    // signed truncating integer division; C++'s own `/` on two `int`s already
+    // truncates toward zero, matching the raw bytes bit-for-bit.
+    return state.units[size_t(unitIdx)].men * ladder.rollsUsed / 10;
+}
+
+ManualRallyPlan planManualRally(const BattleState& state, int unitIdx, const SpreadTable& unitTypes,
+                                const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                                const TileInfoTable& tileInfo, const ScenarioMap& map) {
+    ManualRallyPlan plan;
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+
+    // Entry gate: input_HandleUnitActionClick's own outcomeCode==2 top-level
+    // branch -- this action isn't even offered otherwise.
+    if (!isRouted(unit)) {
+        plan.refusal = ManualRallyRefusal::kNotRouted;
+        return plan;
+    }
+    // Precondition A -- full MP (orders.md's own citation: movePoints >=
+    // UNITTYPE.MP, via the shared `unitFullMp` reader). String 199 carries no
+    // numbers, so cost/pool stay at their 0 default.
+    if (unit.mp < unitFullMp(unit, unitTypes)) {
+        plan.refusal = ManualRallyRefusal::kNotEnoughMp;
+        return plan;
+    }
+    // Precondition B -- pool affordability (combat_DrlCalcRallyCost's own
+    // estimate ladder, run and DISCARDED here except for its cost number --
+    // orders.md's own "a separate simulated ladder" finding).
+    plan.cost = rallyCost(state, unitIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+    plan.pool = state.moralePool[size_t(unit.side)];
+    if (plan.pool < plan.cost) {
+        plan.refusal = ManualRallyRefusal::kInsufficientMorale;
+        return plan;
+    }
+    // Both preconditions clear -> the REAL attempt (`combat_DrlAttemptRally`,
+    // `param_2==0`): its own independent 1-5 roll loop, re-run from scratch
+    // per the original's own two-loop shape (`rallyCost`'s own DISCLOSED GAP
+    // note: identical to the estimate above, by construction, in this port).
+    const RallyLadderRoll attempt = rallyLadderRoll(state, unitIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map);
+    plan.succeeded = attempt.succeeded;
+    plan.rollsUsed = attempt.rollsUsed;
+    return plan;
+}
+
+OrderResult commitManualRally(BattleState& state, int unitIdx, const ManualRallyPlan& plan, UndoStack* undo) {
+    // Defensive no-op -- see orders.h's own citation. Reuses the already-
+    // defined kRally* string for the one refusal it applies to verbatim
+    // (no runtime substitution needed); the other two get a short,
+    // hand-written reason, matching applyFormationToggle/applyDigIn/
+    // applyRest's own existing short-reason convention elsewhere in this
+    // file (`unit.mp` == 0's own literal modal text needs `cost`/`pool`
+    // substituted, which is the SHELL's job with the same `plan` it already
+    // holds -- not duplicated here).
+    switch (plan.refusal) {
+        case ManualRallyRefusal::kNone: break;
+        case ManualRallyRefusal::kNotRouted: return {false, "Rally is not available -- unit is not routed"};
+        case ManualRallyRefusal::kNotEnoughMp: return {false, kRallyNotEnoughMpText};
+        case ManualRallyRefusal::kInsufficientMorale: return {false, "Insufficient Army morale to rally"};
+    }
+    BattleUnit& unit = state.units[size_t(unitIdx)];
+    // Apply handlers 0044c850('Y')/0044ca90('B') -- orders.md's own effects
+    // table, both keyed off the SAME shared `payload[1]` (= `rollsUsed`).
+    state.moralePool[size_t(unit.side)] += unit.men * plan.rollsUsed / -10;
+    unit.historyStat += plan.rollsUsed * 4;
+    unit.mp = 0;  // unconditional on either outcome
+    if (plan.succeeded) {
+        // 'Y' -- the SECOND writer of outcomeCode==0 (battle_state.h's own
+        // citation). The roster +0xe4 retreat-scratch flag 'Y' also zeroes is
+        // NOT modeled here (orders.md's own "not a state the port needs to
+        // model" verdict).
+        unit.outcomeCode = 0;
+    }
+    // Rally never takes the undo-snapshot path (param_4 constant 1 at all 3
+    // builder call sites) -- grouped with Attack/Dig-in/Rest as an undo
+    // barrier order (orders.md §4's extended directive).
+    if (undo) undo->clear();
+    return {true, ""};
 }
 
 }  // namespace cwg2

@@ -9,6 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <cstdio>
 #include <fstream>
 #include <string>
 
@@ -106,6 +107,29 @@ const std::string kUnitTypeText =
 // every other test in this file); row 505 is a long-range/artillery weapon
 // (Range=5) used ONLY by that new test.
 const std::string kWeaponText = "ID\tFull Supply\tSupply Cost\tRange\r\n501\t8\t5\t0\r\n505\t8\t5\t5\r\n";
+
+// Stage 10 Task 12: kUnitTypeText plus an "MP" column (rules::unitFullMp's
+// own UNITTYPE.MP reader, battle_state.cpp's own citation). kUnitTypeText
+// above carries NO such column -- every pre-existing test's own movePoints
+// value is authored directly on the UnitRecord, decoupled from UNITTYPE.TXT
+// entirely -- which makes ManualRallyRefusal::kNotEnoughMp UNREACHABLE
+// against it (unitFullMp's own no-such-column fallback reads back unit.mp
+// ITSELF, so `unit.mp < unitFullMp(...)` is always false regardless of
+// movePoints). An ADDITIVE variant, used ONLY by the manual-Rally screen
+// tests below -- mirroring kArtilleryStackWeaponText's own "additive
+// variant, not a shared-fixture edit" precedent above, so no pre-existing
+// test (many of which set movePoints to values other than 5, and some of
+// which run a half transition that would otherwise reset mp via this SAME
+// unitFullMp reader) is affected. Same 4 rows/column order, MP=5 appended
+// throughout -- only 9001 (the type every fixture below actually uses) needs
+// a real value, but keeping every row's column count aligned avoids a
+// ragged table.
+const std::string kUnitTypeTextWithMp =
+    "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\tMP\r\n"
+    "9001\t1\t4\t1\t0\tInfantry\t1\t5\r\n"
+    "9002\t1\t1\t1\t0\tCavalry\t1\t5\r\n"
+    "9003\t1\t7\t2\t0\tArtillery\t1\t5\r\n"
+    "9004\t1\t3\t1\t0\tSpecialist\t1\t5\r\n";
 
 // Wave 5 Task M: kWeaponText plus a "Power" column (both rows 50, matching
 // combat_test.cpp's own hand-computed-vector fixtures) -- the combat-choice
@@ -242,7 +266,12 @@ struct Harness {
     // firepower magnitude -- but the combat-choice modal's own screen-level
     // tests DO (they compare relative casualty magnitudes between two
     // defenders), so those pass kArtilleryStackWeaponText instead.
-    explicit Harness(const std::string& weaponText = kWeaponText) {
+    // `unitTypeText` (Stage 10 Task 12): same default-preserving shape as
+    // `weaponText` -- defaults to kUnitTypeText so every pre-existing call
+    // site (`Harness h;` / `Harness h(someWeaponText);`) is unaffected; the
+    // manual-Rally screen tests pass kUnitTypeTextWithMp instead (this
+    // file's own citation on that constant).
+    explicit Harness(const std::string& weaponText = kWeaponText, const std::string& unitTypeText = kUnitTypeText) {
         fs::create_directories(dir / "PICS");
         fs::create_directories(dir / "SPREAD");
         for (const char* name : {"MAINSCRN.LBM", "NMAINSCR.LBM", "HEX1.LBM", "NHEX1.LBM",
@@ -251,7 +280,7 @@ struct Harness {
                                   "MAPBITS.LBM", "NMAPBITS.LBM", "MODIFIER.LBM", "NMODIFIR.LBM"})
             writeMinimalLbm(dir / "PICS" / name, 70, 60, /*fillIndex=*/5);
         writeTextFile(dir / "SPREAD" / "TILEINFO.TXT", kTileInfoText);
-        writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", kUnitTypeText);
+        writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", unitTypeText);
         writeTextFile(dir / "SPREAD" / "WEAPON.TXT", weaponText);
         writeTextFile(dir / "SPREAD" / "TERRFX.TXT", kTerrFxText);
         writeTextFile(dir / "SPREAD" / "TRANSFX.TXT", kTransFxText);
@@ -4136,18 +4165,22 @@ TEST_CASE("Stage 8 W1-C [INV]: an executed move order writes exactly one MOV lin
     s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
     REQUIRE(*s.model().selectedUnit == 0);
     REQUIRE(s.model().state.units[0].hexId == 505);
-    // Stage 8 W1-C wave-1 polish: a routed unit's own outcomeCode (battle_
-    // state.h's citation: "0 = normal, 2 = routed/fleeing render pose"),
-    // stamped here to real 2 -- movement.cpp's executeMove clears this to 0
-    // on the unit's next COMPLETED move (movement.cpp's own citation), so
-    // the move below should show a REAL 2->0 transition, not the vacuous
-    // 0->0 every OTHER fixture in this file (never routed) would produce.
-    s.modelForTest().state.units[0].outcomeCode = 2;
+    // Stage 8 W1-C wave-1 polish, UPDATED (Stage 10 Task 9): battle_state.h's
+    // own outcomeCode citation -- 0 active, 2 routed. A routed (2) unit
+    // can no longer move at all (movement.cpp's own [RE 0045bd70:30] gate
+    // -- Stage 10 Task 9 deleted the port's prior "a completed move clears
+    // outcomeCode" compensating deviation), so this fixture uses 1
+    // (retreated -- a real, nonzero value that still permits an ordinary
+    // move) to exercise the log's outcomeCode field with something other
+    // than the vacuous 0->0 every OTHER fixture in this file would
+    // produce, while correctly showing NO transition (1->1): nothing
+    // writes outcomeCode during a move any more.
+    s.modelForTest().state.units[0].outcomeCode = 1;
 
     const OrderResult r = s.devIssueMove(5, 6);  // (5,5) -> (5,6), cost 1
     REQUIRE(r.ok);
     REQUIRE(s.model().state.units[0].hexId == 506);
-    REQUIRE(s.model().state.units[0].outcomeCode == 0);  // sanity: the clear really happened
+    REQUIRE(s.model().state.units[0].outcomeCode == 1);  // unchanged -- no writer touches this on a move
 
     const std::vector<std::string> lines = readLines(logPath);
     const std::vector<std::string> mov = linesWithPrefix(lines, "MOV|");
@@ -4155,7 +4188,7 @@ TEST_CASE("Stage 8 W1-C [INV]: an executed move order writes exactly one MOV lin
     CHECK(mov[0].find("unit=0(Boone's Sharpshooters)") != std::string::npos);
     CHECK(mov[0].find("from=505 to=506") != std::string::npos);
     CHECK(mov[0].find("mp=" + std::to_string(s.model().state.units[0].mp)) != std::string::npos);
-    CHECK(mov[0].find("outcomeCode=2->0") != std::string::npos);
+    CHECK(mov[0].find("outcomeCode=1->1") != std::string::npos);
 }
 
 TEST_CASE("Stage 8 W1-C [INV]: with --combat-log absent (ctx.combatLog left nullptr, the "
@@ -4285,6 +4318,20 @@ void clickFileMenuEntry(BattleScreen& s, AppContext& ctx, int cmd, bool showBar 
     s.handleEvent(ctx, clickEntryOf(s.menuBar(), 0, entry));
 }
 }  // namespace
+
+TEST_CASE("buildSaveGame() populates moralePool from the screen's own live state via its whole-copy "
+          "`save.state = model_.state` (Stage 10 Task 8, battle_state.h's own moralePool citation) "
+          "-- no separate field-by-field wiring needed, but a regression that DID special-case the "
+          "copy would break this") {
+    BattleScreen s(makeTestModel());
+    s.modelForTest().state.moralePool = {11, -22};
+    const SaveGame sg = s.buildSaveGame();
+    CHECK(sg.state.moralePool == std::array<int, 2>{11, -22});
+    // Mutation guard: buildSaveGame() building `save.state` field-by-field
+    // instead of whole-copying `model_.state` (battle_screen.cpp's own
+    // buildSaveGame citation) would silently leave this at the default 0/0.
+    CHECK(sg.state.moralePool != std::array<int, 2>{0, 0});
+}
 
 TEST_CASE("Task 4: Save Game with no scenario identity refuses with a notice, never writes") {
     Harness h;
@@ -4499,4 +4546,364 @@ TEST_CASE("Task 4 [INV]: Load Saved Game is refused with a notice while a modal 
     CHECK_FALSE(s.confirmModalOpen());  // never even reaches the abort confirm
     CHECK_FALSE(s.overlayOpen());
     CHECK(s.resupplyModalOpen());
+}
+
+// ---------------------------------------------------------------------------
+// Stage 10 Task 12: the unit-panel click -> manual Rally flow (orders.md "1a.
+// Manual Rally", battle_hud.h's own panelClicked citation, battle_screen_
+// input.h's own prepareManualRally citation). Every fixture below reuses
+// makeTestModel()'s own unit 0 (Confederate, hex 505, unitTypeId 9001, men
+// 100, movePoints 5) via a Harness built with kUnitTypeTextWithMp (this
+// file's own citation: plain kUnitTypeText has no "MP" column, making
+// ManualRallyRefusal::kNotEnoughMp unreachable) -- unitType 9001's own MP
+// column there is 5, so mp==5 reads "full" and mp==4 reads "one short".
+// men=100 (makeSet()'s own default) keeps rallyCost's strength*rollsUsed/10
+// formula non-degenerate: cost 10 at roll 1, cost 50 at the roll-5
+// exhaustion clamp. stat9=99/1 are the SAME "always clears at roll 1"/
+// "never clears" extremes attrition_test.cpp's own planManualRally fixtures
+// use -- kTerrFxText's own Morale column is 0 for unitType 9001's class/
+// formation row, so calcAttackNumber's arithmetic here is exactly
+// ((stat9*4+0)*0.2)*0.02 at roll 1: 1.6 for stat9=99 (comfortably past
+// class 4's own 0.95 threshold), 0.016 for stat9=1 (comfortably short even
+// with the full roll-5 bonus added to friendlyCount).
+
+Rect confedPanel() { return BattleHud::panelRect(0); }
+void clickConfedPanel(BattleScreen& s, AppContext& ctx) {
+    const Rect panel = confedPanel();
+    s.handleEvent(ctx, UiEvent::mouseDown(panel.x + 5, panel.y + 5));
+}
+
+// A fresh model for the fixtures below -- BattleScreen itself is neither
+// copyable nor movable (its own out-of-line destructor, needed for aiDriver_'s
+// forward-declared AiTurnDriver, suppresses the implicit move ctor -- battle_
+// screen.h's own hasAiDriverForTest citation), so this returns the MODEL, not
+// the screen; every call site still constructs `BattleScreen s(...)` in
+// place, matching every other fixture in this file.
+BattleModel makeRoutedRallyModel() {
+    BattleModel m = makeTestModel();
+    m.set.roster.units[0].name = "Radford's Cavalry";
+    return m;
+}
+
+// Selects unit 0 and marks it routed with the given stat9/mp/moralePool[0] --
+// the shared setup every refusal/confirm fixture below applies to an
+// already-entered, already-selected BattleScreen.
+void markRoutedForRally(BattleScreen& s, int stat9, int mp, int moralePool) {
+    s.modelForTest().state.units[0].outcomeCode = 2;  // routed
+    s.modelForTest().state.units[0].stat9 = stat9;
+    s.modelForTest().state.units[0].mp = mp;
+    s.modelForTest().state.moralePool[0] = moralePool;
+}
+
+// Quality fix round: 9 of the fixtures below repeated the SAME 4-line
+// preamble (construct via makeRoutedRallyModel(), enter(), dismiss the
+// opening turn modal with Enter, REQUIRE the auto-select) before calling
+// markRoutedForRally -- folded into one helper. BattleScreen is neither
+// copyable nor movable (makeRoutedRallyModel's own citation), so this still
+// takes `s` by reference rather than returning a ready screen; every call
+// site still constructs `BattleScreen s(makeRoutedRallyModel())` itself,
+// matching every other fixture in this file.
+void enterAndSelectRoutedUnit(BattleScreen& s, AppContext& ctx, int stat9, int mp, int moralePool) {
+    s.enter(ctx);
+    s.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal, auto-selects unit 0
+    REQUIRE(*s.model().selectedUnit == 0);
+    markRoutedForRally(s, stat9, mp, moralePool);
+}
+
+TEST_CASE("Stage 10 Task 12 [RE 0047b6f0 -> 00417d20]: a panel click on a routed, affordable "
+          "own-side unit opens the confirm modal with format 202's cost when the ladder will "
+          "succeed") {
+    Harness h(kWeaponText, kUnitTypeTextWithMp);
+    BattleScreen s(makeRoutedRallyModel());
+    enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
+
+    CHECK_FALSE(s.rallyModalOpen());  // sanity: nothing open before the click
+    clickConfedPanel(s, h.ctx);
+    REQUIRE(s.rallyModalOpen());
+
+    char expected[512];
+    std::snprintf(expected, sizeof(expected), kRallyConfirmSuccessFormat, /*cost=*/10);  // 100*1/10
+    CHECK(s.rallyModal()->message() == expected);
+}
+
+TEST_CASE("Stage 10 Task 12 [RE 00463b40 param_2==0]: a panel click on a routed, affordable "
+          "own-side unit opens the confirm modal with format 204's unit name and cost when the "
+          "ladder will exhaust to failure") {
+    Harness h(kWeaponText, kUnitTypeTextWithMp);
+    BattleScreen s(makeRoutedRallyModel());
+    enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/1, /*mp=*/5, /*moralePool=*/1000);
+
+    clickConfedPanel(s, h.ctx);
+    REQUIRE(s.rallyModalOpen());
+
+    char expected[512];
+    std::snprintf(expected, sizeof(expected), kRallyConfirmFailureFormat, "Radford's Cavalry", /*cost=*/50);
+    CHECK(s.rallyModal()->message() == expected);
+}
+
+TEST_CASE("Stage 10 Task 12 [INV]: Yes on a SUCCEEDING confirm commits 'Y' -- outcomeCode "
+          "cleared, mp zeroed, undo cleared, a Rally combat-log line, and the format-203 result "
+          "notice naming the unit") {
+    Harness h(kWeaponText, kUnitTypeTextWithMp);
+    TempDir logDir("rally_combat_log_success");
+    const fs::path logPath = logDir / "combat.log";
+    CombatLog log;
+    REQUIRE(log.open(logPath, "# header"));
+    RecordingScreenManager rec;
+    h.ctx.combatLog = &log;
+    h.ctx.screens = &rec;
+
+    BattleScreen s(makeRoutedRallyModel());
+    enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
+    clickConfedPanel(s, h.ctx);
+    REQUIRE(s.rallyModalOpen());
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes (ConfirmModal's own Enter==choose(true))
+    CHECK_FALSE(s.rallyModalOpen());
+
+    CHECK(s.model().state.units[0].outcomeCode == 0);  // 'Y' clears it (the SECOND such writer)
+    CHECK(s.model().state.units[0].mp == 0);
+    CHECK(s.model().state.moralePool[0] == 1000 - 10);  // 100*1/-10
+    CHECK(s.undoEmpty());
+
+    const std::vector<std::string> lines = readLines(logPath);
+    const std::vector<std::string> rally = linesWithPrefix(lines, "RALLY|");
+    REQUIRE(rally.size() == 1);
+    CHECK(rally.back().find("unit=0(Radford's Cavalry)") != std::string::npos);
+    CHECK(rally.back().find("result=success") != std::string::npos);
+
+    char expected[512];
+    std::snprintf(expected, sizeof(expected), kRallySuccessFormat, "Radford's Cavalry");
+    CHECK(rec.noticeShown);
+    CHECK(rec.noticeText == expected);
+}
+
+TEST_CASE("Stage 10 Task 12 [INV]: Yes on a FAILING confirm commits 'B' -- outcomeCode stays "
+          "routed, mp zeroed, undo cleared, a Rally combat-log line, and NO result notice") {
+    Harness h(kWeaponText, kUnitTypeTextWithMp);
+    TempDir logDir("rally_combat_log_fail");
+    const fs::path logPath = logDir / "combat.log";
+    CombatLog log;
+    REQUIRE(log.open(logPath, "# header"));
+    RecordingScreenManager rec;
+    h.ctx.combatLog = &log;
+    h.ctx.screens = &rec;
+
+    BattleScreen s(makeRoutedRallyModel());
+    enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/1, /*mp=*/5, /*moralePool=*/1000);
+    clickConfedPanel(s, h.ctx);
+    REQUIRE(s.rallyModalOpen());
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
+    CHECK_FALSE(s.rallyModalOpen());
+
+    CHECK(s.model().state.units[0].outcomeCode == 2);  // 'B' leaves it routed
+    CHECK(s.model().state.units[0].mp == 0);
+    CHECK(s.model().state.moralePool[0] == 1000 - 50);  // 100*5/-10
+
+    const std::vector<std::string> lines = readLines(logPath);
+    const std::vector<std::string> rally = linesWithPrefix(lines, "RALLY|");
+    REQUIRE(rally.size() == 1);
+    CHECK(rally.back().find("result=fail") != std::string::npos);
+    CHECK_FALSE(rec.noticeShown);  // 'B' has no result modal (orders.md's own effects table)
+}
+
+TEST_CASE("Stage 10 Task 12 [INV]: No on the confirm modal leaves state byte-unchanged and logs "
+          "nothing") {
+    Harness h(kWeaponText, kUnitTypeTextWithMp);
+    TempDir logDir("rally_combat_log_no");
+    const fs::path logPath = logDir / "combat.log";
+    CombatLog log;
+    REQUIRE(log.open(logPath, "# header"));
+    h.ctx.combatLog = &log;
+
+    BattleScreen s(makeRoutedRallyModel());
+    enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
+    const BattleState before = s.model().state;
+    clickConfedPanel(s, h.ctx);
+    REQUIRE(s.rallyModalOpen());
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
+    CHECK_FALSE(s.rallyModalOpen());
+    CHECK(s.model().state == before);
+
+    const std::vector<std::string> lines = readLines(logPath);
+    CHECK(linesWithPrefix(lines, "RALLY|").empty());
+}
+
+TEST_CASE("Stage 10 Task 12 [RE]: a panel click on a NON-routed selected unit is no gesture at "
+          "all -- no modal, no notice (the HTHCF toggle, issue #25, is not ported)") {
+    Harness h(kWeaponText, kUnitTypeTextWithMp);
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    BattleScreen s(makeTestModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.model().state.units[0].outcomeCode == 0);  // active, not routed
+
+    clickConfedPanel(s, h.ctx);
+    CHECK_FALSE(s.rallyModalOpen());
+    CHECK_FALSE(rec.noticeShown);
+}
+
+TEST_CASE("Stage 10 Task 12 [RE 00417d20 precondition A]: MP below the unit type's own MP "
+          "column refuses kNotEnoughMp -- notice text is string 199 verbatim, no modal") {
+    Harness h(kWeaponText, kUnitTypeTextWithMp);
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    BattleScreen s(makeRoutedRallyModel());
+    enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/4, /*moralePool=*/1000);
+
+    clickConfedPanel(s, h.ctx);
+    CHECK_FALSE(s.rallyModalOpen());
+    REQUIRE(rec.noticeShown);
+    CHECK(rec.noticeText == kRallyNotEnoughMpText);
+}
+
+TEST_CASE("Stage 10 Task 12 [RE 00417d20 precondition B]: pool below rallyCost refuses "
+          "kInsufficientMorale -- notice text is format 201 with cost then pool, no modal") {
+    Harness h(kWeaponText, kUnitTypeTextWithMp);
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    BattleScreen s(makeRoutedRallyModel());
+    enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/0);
+
+    clickConfedPanel(s, h.ctx);
+    CHECK_FALSE(s.rallyModalOpen());
+    REQUIRE(rec.noticeShown);
+    char expected[512];
+    std::snprintf(expected, sizeof(expected), kRallyInsufficientMoraleFormat, /*cost=*/10, /*pool=*/0);
+    CHECK(rec.noticeText == expected);
+}
+
+TEST_CASE("Stage 10 Task 12 [INV]: an AI-controlled current side's own routed-unit panel click "
+          "is inert -- order-issuing, gated the same as End Turn/Undo/Dig-In/Rest/Formation") {
+    Harness h(kWeaponText, kUnitTypeTextWithMp);
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    BattleModel m = makeTestModel();
+    m.aiControlled[0] = true;  // AI plays Confederate (side 0) -- opens first
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+
+    s.modelForTest().state.units[0].outcomeCode = 2;
+    s.modelForTest().state.units[0].stat9 = 99;
+    s.modelForTest().state.units[0].mp = 5;
+    s.modelForTest().state.moralePool[0] = 1000;
+    // No opening-modal dismiss/auto-select needed -- aiControlsCurrentSide()
+    // gates the click before prepareManualRally's own selection read matters.
+
+    clickConfedPanel(s, h.ctx);
+    CHECK_FALSE(s.rallyModalOpen());
+    CHECK_FALSE(rec.noticeShown);
+}
+
+TEST_CASE("Stage 10 Task 12 [INV]: a panel click while another modal is already open is "
+          "refused by the existing modal guard -- no rallyModal_ opens") {
+    Harness h(kWeaponText, kUnitTypeTextWithMp);
+    installMenuFont(h.ctx);
+    BattleScreen s(makeRoutedRallyModel());
+    enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
+    s.setSupplyPoolForTest(0, 10000);
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // opens resupplyModal_
+    REQUIRE(s.resupplyModalOpen());
+
+    clickConfedPanel(s, h.ctx);
+    CHECK_FALSE(s.rallyModalOpen());
+    REQUIRE(s.resupplyModalOpen());  // the earlier modal is still the one owning input
+}
+
+TEST_CASE("Stage 10 Task 12 [RE 0047b6f0 -- PC_UNIT1, the panel's own unit] (fix round, spec "
+          "review MAJOR): a panel click targets the unit THAT PANEL SHOWS, not the global "
+          "cross-side selection cursor a right-click on an enemy hex moved") {
+    Harness h(kWeaponText, kUnitTypeTextWithMp);
+    BattleScreen s(makeRoutedRallyModel());
+    enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);  // unit 0 (Confederate): routed
+
+    // Inspect the enemy (Task 12's own right-click test above uses the SAME
+    // hex): the global cursor moves to unit 1 (Union), but the Confederate
+    // panel (side 0) still shows unit 0 -- battlefield.md's own "each panel
+    // persists independently" pin.
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 10, 10));
+    REQUIRE(*s.model().selectedUnit == 1);
+    REQUIRE(s.hud().lastSelected(0) == 0);
+
+    clickConfedPanel(s, h.ctx);
+    REQUIRE(s.rallyModalOpen());  // still targets unit 0, NOT the now-selected unit 1
+    char expected[512];
+    std::snprintf(expected, sizeof(expected), kRallyConfirmSuccessFormat, /*cost=*/10);  // 100*1/10
+    CHECK(s.rallyModal()->message() == expected);
+}
+
+TEST_CASE("Stage 10 Task 12 [RE] (fix round, inverse guard): the panel's own displayed unit "
+          "being NOT routed refuses the gesture even while the global selection cursor points "
+          "at a routed unit elsewhere") {
+    Harness h(kWeaponText, kUnitTypeTextWithMp);
+    BattleScreen s(makeRoutedRallyModel());
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+    REQUIRE(s.model().state.units[0].outcomeCode == 0);  // the Confederate panel's own unit: active
+
+    // The Union unit is routed -- irrelevant to the CONFEDERATE panel's own
+    // gesture: selecting it only moves the global cursor and fills the
+    // UNION panel (Task 12's own independent-panel pin), never touching
+    // hud().lastSelected(0).
+    s.modelForTest().state.units[1].outcomeCode = 2;
+    s.handleEvent(h.ctx, rightClickHex(*s.camera(), 10, 10));
+    REQUIRE(*s.model().selectedUnit == 1);
+    REQUIRE(s.model().state.units[*s.model().selectedUnit].outcomeCode == 2);  // global cursor IS routed
+
+    clickConfedPanel(s, h.ctx);  // side 0's own panel still shows unit 0, active
+    CHECK_FALSE(s.rallyModalOpen());
+}
+
+TEST_CASE("Stage 10 Task 12c [INV]: render() draws the open Rally confirm modal -- a modal that "
+          "handles input but is never painted froze the screen on the owner's own playtest") {
+    // Same WoodStyle-frame derivation as Task 13's "renders through WoodStyle"
+    // test far above: rallyModal_ is styled via the SAME turnModalStyle_
+    // instance (prepareManualRally's own "rallyModal_->setStyle(&turnModalStyle_,
+    // ...)" citation) -- resolved against this Harness's synthetic grayscale
+    // MAINSCRN.LBM (writeMinimalLbm's palette[i] = (i,i,i)), WoodStyle::
+    // resolve()'s nearestIndex minimum for its frame_ oracle target
+    // (123,51,15) lands on index 63 (round(mean(123,51,15)) = round(189/3) =
+    // 63). Nothing else in this synthetic corpus draws that index (Task 13's
+    // own citation: terrain fillIndex=5, HUD fallback fill 200, minimap 80,
+    // unit dots 135/149, viewport ink 255, text ink 126) -- so its count is a
+    // precise, non-visual proxy for "the modal panel was actually painted",
+    // not just that some pixel somewhere changed.
+    Harness h(kWeaponText, kUnitTypeTextWithMp);
+    installMenuFont(h.ctx);
+    BattleScreen s(makeRoutedRallyModel());
+    enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
+
+    auto countIndex = [](const IndexedFramebuffer& f, uint8_t idx) {
+        int n = 0;
+        for (int y = 0; y < IndexedFramebuffer::kHeight; ++y)
+            for (int x = 0; x < IndexedFramebuffer::kWidth; ++x)
+                if (f.pixel(x, y) == idx) ++n;
+        return n;
+    };
+
+    IndexedFramebuffer fbBefore;
+    s.render(h.ctx, fbBefore);
+    REQUIRE(countIndex(fbBefore, 63) == 0);  // nothing open yet -- no wood frame anywhere
+
+    clickConfedPanel(s, h.ctx);
+    REQUIRE(s.rallyModalOpen());
+
+    IndexedFramebuffer fbOpen;
+    s.render(h.ctx, fbOpen);
+    // The bug: rallyModal_ was never in render()'s sibling list, so this was
+    // 0 -- an open, input-eating modal the player could never see or answer.
+    CHECK(countIndex(fbOpen, 63) > 100);  // the modal panel's own wood frame, actually painted
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
+    REQUIRE_FALSE(s.rallyModalOpen());
+
+    IndexedFramebuffer fbClosed;
+    s.render(h.ctx, fbClosed);
+    CHECK(countIndex(fbClosed, 63) == 0);  // dismissed -- the wood frame is gone again, back to pre-click
 }

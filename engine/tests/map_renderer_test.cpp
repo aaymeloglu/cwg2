@@ -707,21 +707,33 @@ TEST_CASE("renderUnits: strength-tier figure cell rises WITH strength (full-stre
     REQUIRE(fb.pixel(pLow.x + 5, pLow.y + 5) == 11);    // depleted      -> tier 0 (fewest figures)
 }
 
-TEST_CASE("renderUnits: a routed unit (outcomeCode==2) renders the facing-2 fleeing pose, "
-          "OVERRIDING its own formation [RE issue #13: sprite_SelectUnitCell 004d9740's "
-          "`(unk_0x9c+0x10==2) ? 2 : unk_0x9c+0x14` -- unk_0x9c+0x10 IS BattleUnit::outcomeCode "
-          "(roster +0xac)]") {
-    // Both units share type 2 (3Sizes?=1, Gfx id# 0 -> sheet 0) and equal
-    // `men`, so classStrengthThreshold gives them the SAME tier (2, per the
-    // "single-unit class always draws full strength" reasoning generalized
-    // to two equal siblings) -- isolating facing as the only variable the
-    // drawn column can differ on. Both also get a non-zero formation (1)
-    // post-construction, so the routed unit's facing==2 can only be coming
-    // from the override, never from a formation value that happens to equal
-    // 2 already.
+TEST_CASE("renderUnits: a routed unit (outcomeCode==2) renders the facing-2 TIER-0 fleeing pose, "
+          "OVERRIDING both its own formation AND its live strength tier [RE 004d9740:33-41: the "
+          "`unk_0xa4+8==2` branch forces facing=2 AND subframe/tier=0 together, atomically, and "
+          "RETURNS before ever calling sprite_UnitStrengthTier -- unk_0xa4+8 IS "
+          "BattleUnit::outcomeCode (roster +0xac); see re/notes/unitgfx.md's facing row and Stage "
+          "10 Task 12b recon (blank/casualty art at facing2/tier>0 in every shipped sheet)]") {
+    // Three units, same class/type (2), so classStrengthThreshold is shared:
+    // the two men=90 units set the class threshold to round(90*0.8)=72
+    // (oneThird=24, twoThird=48), giving men=90 -> tier2 and men=40 -> tier1
+    // when NOT routed. unit0 (normal, men=90) is the "what tier2 draws"
+    // control. unit1 (routed, men=90) proves the fix even for a unit that
+    // would be FULL-STRENGTH tier2 if it weren't routed -- pre-fix this drew
+    // col8 (facing2*3+tier2), which every shipped sheet leaves fully blank
+    // (recon Q1), reproducing the reported "routed unit draws nothing" bug.
+    // unit2 (routed, men=40) proves the same forcing at a different live
+    // tier (tier1) -- pre-fix this drew col7 (facing2*3+tier1), which every
+    // shipped sheet populates with a CASUALTY sprite, not a second rout
+    // frame (recon Q1). Both routed units must land on col6
+    // (facing2*3+tier0), the only facing-2 column any shipped sheet ever
+    // populates with the running/scattering rout pose (loader gate
+    // 004d8c30:138-142: facing==2 subframe>0 is never extracted for any
+    // class, either side).
     IndexedImage sheet0 = blankSheet(640, 480);
-    sheet0.pixels[5 * 640 + (5 * 70 + 5)] = 21;  // col=5 (facing1*3+tier2): the NORMAL unit's cell
-    sheet0.pixels[5 * 640 + (8 * 70 + 5)] = 22;  // col=8 (facing2*3+tier2): the ROUTED unit's cell
+    sheet0.pixels[5 * 640 + (5 * 70 + 5)] = 21;  // col=5 (facing1*3+tier2): unit0's cell (control)
+    sheet0.pixels[5 * 640 + (6 * 70 + 5)] = 26;  // col=6 (facing2*3+tier0): the routed pose (expected)
+    sheet0.pixels[5 * 640 + (7 * 70 + 5)] = 27;  // col=7 (facing2*3+tier1): casualty art (must NOT draw)
+    sheet0.pixels[5 * 640 + (8 * 70 + 5)] = 28;  // col=8 (facing2*3+tier2): blank in every sheet (must NOT draw)
     std::vector<IndexedImage> sheets;
     sheets.reserve(8);
     sheets.push_back(std::move(sheet0));
@@ -734,14 +746,17 @@ TEST_CASE("renderUnits: a routed unit (outcomeCode==2) renders the facing-2 flee
     ModifierCells mods = ModifierCells::forTest(blankSheet(70, 60));
 
     ScenarioSet set = makeRosterSet({
-        makeUnit(1, /*side=*/0, 1, 0, /*unitTypeId=*/2, /*men=*/90, /*origMen=*/90),  // normal, checked
-        makeUnit(2, /*side=*/0, 1, 1, /*unitTypeId=*/2, /*men=*/90, /*origMen=*/90),  // routed, checked
+        makeUnit(1, /*side=*/0, 1, 0, /*unitTypeId=*/2, /*men=*/90, /*origMen=*/90),  // normal, tier2 control
+        makeUnit(2, /*side=*/0, 1, 1, /*unitTypeId=*/2, /*men=*/90, /*origMen=*/90),  // routed, full strength
+        makeUnit(3, /*side=*/0, 1, 2, /*unitTypeId=*/2, /*men=*/40, /*origMen=*/40),  // routed, reduced strength
     });
     BattleModel model{std::move(set)};
     model.night = false;
     model.state.units[0].formation = 1;
     model.state.units[1].formation = 1;
-    model.state.units[1].outcomeCode = 2;  // routed
+    model.state.units[1].outcomeCode = 2;  // routed, would be tier2 if not routed
+    model.state.units[2].formation = 1;
+    model.state.units[2].outcomeCode = 2;  // routed, would be tier1 if not routed
 
     Camera cam(3, 3);
     cam.scrollTo(0, 0);
@@ -751,9 +766,11 @@ TEST_CASE("renderUnits: a routed unit (outcomeCode==2) renders the facing-2 flee
     renderer.renderUnits(fb, cam, model);
 
     const ScreenXY pNormal = hexToScreen(cam, 1, 0);
-    const ScreenXY pRouted = hexToScreen(cam, 1, 1);
-    REQUIRE(fb.pixel(pNormal.x + 5, pNormal.y + 5) == 21);  // formation-driven facing, unchanged
-    REQUIRE(fb.pixel(pRouted.x + 5, pRouted.y + 5) == 22);  // override wins despite formation==1 too
+    const ScreenXY pRoutedFull = hexToScreen(cam, 1, 1);
+    const ScreenXY pRoutedReduced = hexToScreen(cam, 1, 2);
+    REQUIRE(fb.pixel(pNormal.x + 5, pNormal.y + 5) == 21);        // formation-driven facing, own tier -- unchanged
+    REQUIRE(fb.pixel(pRoutedFull.x + 5, pRoutedFull.y + 5) == 26);     // forced tier0, NOT its natural tier2 (col8)
+    REQUIRE(fb.pixel(pRoutedReduced.x + 5, pRoutedReduced.y + 5) == 26);  // forced tier0, NOT its natural tier1 (col7)
 }
 
 TEST_CASE("renderUnits: a selected unit with an attached org draws the SAME plain org marker, not a giant selected variant") {

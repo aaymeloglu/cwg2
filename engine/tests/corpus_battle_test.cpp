@@ -295,6 +295,19 @@ TEST_CASE("corpus: BULL1's supplyPool matches its own .SCF supply key exactly (1
     CHECK(st.supplyPool == std::array<int, 2>{10000, 40000});
 }
 
+TEST_CASE("corpus: BULL1's moralePool matches its own .SCF morale key exactly (14000/4000) -- "
+         "Stage 10 Task 7/8 seed pin (battle_state.h's own moralePool citation)", "[corpus]") {
+    const fs::path root = corpusDataRoot();
+    if (!fs::exists(root / "CWG2DATA")) SKIP("game data not present at " + (root / "CWG2DATA").string());
+    const GameDataPaths paths{root / "CWG2DATA"};
+    const ScenarioSet set = loadScenarioSet(paths, paths.scenarioDir() / "BULL1.NSC");
+    const BattleState st = buildBattleState(set);
+    // BULL1.SCF's own `morale=14000,4000` key, read directly -- the SAME
+    // [Confederate, Union] order the supplyPool sibling test above pins for
+    // `supply=`.
+    CHECK(st.moralePool == std::array<int, 2>{14000, 4000});
+}
+
 // ---------------------------------------------------------------------------
 // Tier 2 of the grounded combat harness (the owner's #340 reshape): a real-
 // BULL1, seeded, multi-order, multi-turn script asserted ONLY against LOGICAL
@@ -418,24 +431,29 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
     // combat.md's own "Radford's 7-hex move" citation exactly), so the
     // marquee move can finally target the actual captured hex.
     //
-    // MP override, cited: Radford's real BULL1.UDT movePoints is 18
-    // (matching the dyntrace's own pre-move MP), but this port's OWN
-    // terrain move-cost model sums the real 7-hex path's per-hex Move field
-    // to 24 -- higher than even the real 18, let alone the real captured
-    // spend (18->8, only 10). This is a SEPARATE, already-flagged gap (the
-    // terrain-effects Move-field combination rule, movement.cpp's own "T15
-    // DEFERRED ITEM" citation), not a hex-topology issue -- the corrected
-    // hexNeighbors table gets Radford onto the RIGHT path (7 hexes, straight
-    // down column 69, matching the citation), it just doesn't yet reproduce
-    // the original's exact per-hex MP cost. Granting enough MP here tests
-    // the topology fix against the real captured hex without being blocked
-    // by that separate, unresolved gap.
-    st.units[size_t(radford)].mp = 30;
+    // [RE orders.md: STATIC PIN (Stage 9, 2026-09-08), Headline 1/2] Radford's
+    // real BULL1.UDT movePoints is 18. The 18->8 MP delta an earlier fixture
+    // was chasing was never a movement measurement at all: it's a TURN-2
+    // dump (one-hex move + a melee Attack charge at 7030 -- Grass, class 5/
+    // formation 0, Attack column = 10 -- which alone accounts for the whole
+    // 18-to-8 drop), taken AFTER Radford's real turn-1 approach already
+    // happened; that turn-1 leg is invisible in the dump. The real turn-1
+    // route is the 8-step Major Road 6938->6837->6836->...->6832->6831->6931,
+    // each step costing the road row's Contig? value (2) = 16 <= 18 --
+    // affordable on the real 18 MP, no override needed (orders.md "Corpus
+    // check").
+    //
+    // Stage 10 Task 2b closed GH #15: the anchor road's three infantry-
+    // occupied hexes (6837/6836/6834) now transit legally (the original's
+    // own cap-2-only transit gate), so the move below resolves directly
+    // against the real, untouched BULL1 turn-1 placement -- no isolation
+    // needed anymore.
     {
         const BattleState beforeMove = st;
         const OrderResult m = executeMove(st, radford, 6931, unitTypes, map, tileInfo, terrFx, transFx, &undo);
         REQUIRE(m.ok);                            // [INV] the known-legal marquee move resolves
         REQUIRE(st.units[size_t(radford)].hexId == 6931);  // [INV] a resolved move lands the unit
+        REQUIRE(st.units[size_t(radford)].mp == 2);  // [RE orders.md: STATIC PIN corpus check] 18 - 16
         assertStateInvariants(beforeMove, st);
     }
     {
@@ -453,13 +471,12 @@ void runBull1Script(cwg2::BattleState& st, const cwg2::SpreadTable& unitTypes, c
         // (march), not 1 -- this override stays a deliberate test-fixture
         // choice, not a claim about the scenario's own authored data.
         st.units[size_t(radford)].formation = 1;
-        // Same isolation rationale, extended to the Attack MP cost gate
-        // (Wave 5 Task T, newly ported this pass): the real TERRFX.TXT
-        // Attack cost at 7030 for Radford's class/formation may exceed the
-        // ~6 MP left over from the marquee move's own known-inflated spend
-        // (this block's own citation above) -- topped up here so this block
-        // keeps testing the attack MATH/invariants, not attack affordability
-        // (combat_test.cpp's checkAttackMpCost tests cover that directly).
+        // [RE orders.md: STATIC PIN corpus check] 2 MP remain after the real
+        // 16-MP road move; the melee Attack charge at 7030 (Grass, class 5/
+        // formation 0) is 10 -- unaffordable in the original too, which
+        // attacked on TURN 2 (pin Headline 1); topped up here to test the
+        // attack MATH in isolation (a deliberate fixture, not a claim about
+        // the original's turn structure).
         st.units[size_t(radford)].mp = 30;
         const int supplyBefore = st.units[size_t(radford)].supply;
         const BattleState beforeAtk = st;
@@ -607,7 +624,9 @@ TEST_CASE("corpus: BULL1 seeded grind -- repeated attacks against one defender e
     REQUIRE(radford >= 0);  // [INV] fixture precondition
     REQUIRE(boone >= 0);    // [INV]
 
-    st.units[size_t(radford)].mp = 30;
+    // Stage 10 Task 2b closed GH #15 -- the real 16-MP road move resolves
+    // directly against the untouched BULL1 placement, matching
+    // runBull1Script's own citation above.
     const OrderResult moveResult =
         executeMove(st, radford, 6931, unitTypes, set.map, tileInfo, terrFx, transFx, &undo);
     REQUIRE(moveResult.ok);  // [INV] the known-legal marquee move (runBull1Script's own citation)
@@ -792,7 +811,9 @@ BullGrindFixture buildBullGrindFixture(const fs::path& root) {
     }
     if (f.radford < 0 || f.boone < 0) return f;  // caller REQUIREs both >= 0
 
-    f.state.units[size_t(f.radford)].mp = 30;
+    // Stage 10 Task 2b closed GH #15 -- same real 16-MP road route as
+    // runBull1Script's own marquee move, resolved directly against the
+    // untouched placement.
     executeMove(f.state, f.radford, 6931, f.unitTypes, f.set.map, f.tileInfo, f.terrFx, f.transFx, &f.undo);
     f.state.units[size_t(f.radford)].formation = 1;
 

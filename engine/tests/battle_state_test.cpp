@@ -73,6 +73,28 @@ TEST_CASE("buildBattleState seeds formation from the pinned .UDT column (field 1
     CHECK(st.units[1].formation == 0);  // [RE roster.h: field 18 == 0]
 }
 
+TEST_CASE("buildBattleState seeds moralePool from Scenario::morale[0..1] in [Confederate, Union] "
+          "order -- Stage 10 Task 7/8 pin (battle_state.h's own moralePool citation), mirrors "
+          "supplyPool's own seed shape exactly") {
+    ScenarioSet set = makeSet({makeUnitWithStats(/*id=*/1000, /*side=*/0, /*hexId=*/101, /*arrivalTurn=*/0,
+                                                 /*men=*/50, /*origMen=*/50)});
+    set.info.morale = {800, 500};
+    BattleState st = buildBattleState(set);
+    CHECK(st.moralePool == std::array<int, 2>{800, 500});
+}
+
+TEST_CASE("buildBattleState leaves moralePool at 0/0 when Scenario::morale is missing or short -- "
+          "disclosed, not fabricated (Task 7's own corpus check: never fires on real .SCF content, "
+          "all 213 shipped files carry morale= with exactly 2 fields)") {
+    ScenarioSet emptySet = makeSet({makeUnitWithStats(1000, 0, 101, 0, 50, 50)});
+    REQUIRE(emptySet.info.morale.empty());  // [INV] makeSet's own default -- no morale key set
+    CHECK(buildBattleState(emptySet).moralePool == std::array<int, 2>{0, 0});
+
+    ScenarioSet shortSet = makeSet({makeUnitWithStats(1000, 0, 101, 0, 50, 50)});
+    shortSet.info.morale = {900};  // only one field -- the "short" case
+    CHECK(buildBattleState(shortSet).moralePool == std::array<int, 2>{0, 0});
+}
+
 TEST_CASE("stacking cap: third unit in a hex is rejected at build") {
     ScenarioSet set = makeSet({
         makeUnitWithStats(1000, 0, /*hexId=*/707, 0, 50, 50),

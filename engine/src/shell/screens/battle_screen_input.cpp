@@ -321,6 +321,44 @@ std::optional<BattleScreenInput::RestModalRequest> BattleScreenInput::prepareRes
     return RestModalRequest{model_.state.supplyPool[size_t(unit.side)], ladder};
 }
 
+std::optional<BattleScreenInput::ManualRallyRequest> BattleScreenInput::prepareManualRally() const {
+    // Stage 10 Task 12 fix round (spec review MAJOR): the click targets the
+    // unit the CLICKED PANEL is showing (battle_hud.h's own noteSelection/
+    // lastSelected citation -- "each [panel] persists independently --
+    // selecting an enemy unit fills the right panel and leaves the left
+    // alone"), NOT model_.selectedUnit. model_.selectedUnit is a single
+    // GLOBAL cross-side cursor a right-click on ANY hex moves (handleMapRight
+    // Click), regardless of which panel is later clicked -- resolving from
+    // it let a routed unit's own panel go silently inert the moment the
+    // player right-clicked an enemy to inspect it (repro: select the routed
+    // unit -> right-click an enemy -> click the STILL-routed unit's own
+    // panel -> no gesture, since model_.selectedUnit now names the enemy).
+    // hud_.lastSelected(currentSide) is, by construction, always a
+    // currentSide unit when set (noteSelection is only ever called with a
+    // unit's OWN side, battle_hud.h's own citation) -- the same invariant
+    // the old `unit.side != currentSide` guard used to enforce is now
+    // structural, not a separate check. Bounds-checked the same defensive
+    // way drawUnitPanel() reads this same field (a stale/out-of-range index
+    // degrades to "nothing shown" there, "no gesture" here -- never a
+    // crash).
+    const std::optional<int> shown = hud_.lastSelected(model_.state.currentSide);
+    if (!shown || *shown < 0 || size_t(*shown) >= model_.state.units.size()) return std::nullopt;
+    const int unitIdx = *shown;
+    const BattleUnit& unit = model_.state.units[size_t(unitIdx)];
+    // input_HandleUnitActionClick's own outcomeCode==2 top-level branch --
+    // a non-routed unit's own-panel click is the HTHCF-toggle gesture
+    // (issue #25, not ported), not a refused Rally attempt. No plan, no
+    // gesture at all.
+    if (!isRouted(unit)) return std::nullopt;
+
+    ManualRallyRequest req;
+    req.unitIdx = unitIdx;
+    req.unitName = combatLogUnitLabel(model_, unitIdx);
+    req.plan = planManualRally(model_.state, unitIdx, unitTypes_, weapons_, terrFx_, transFx_, tileInfo_,
+                               model_.set.map);
+    return req;
+}
+
 AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, StackTargetChoice choice) {
     // Stage 9 Task 11: the real Prefs::difficulty + turn-schedule day-phase
     // boost (setPaths/setPrefs's own citation), threaded into resolveAttack's

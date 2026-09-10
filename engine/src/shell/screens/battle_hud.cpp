@@ -332,7 +332,11 @@ constexpr uint8_t kMoraleBarFixedIndex = kInkGold;
 constexpr int kTerrainThumbCellW = 71;
 constexpr int kTerrainThumbCellH = 30;
 constexpr int kTerrainThumbCols = 9;
-constexpr int kTerrainThumbCellCount = 22;
+// [[maybe_unused]] (Stage 10 Task 12 fold, quality review): only reachable
+// inside the assert() below, which NDEBUG (Release) strips entirely --
+// leaving the name/derivation comment above intact rather than inlining the
+// literal 22 at the one call site.
+[[maybe_unused]] constexpr int kTerrainThumbCellCount = 22;
 
 // Round-3 Item 2: the terrain-thumbnail CELL SELECTOR (which of the 22
 // cells a given hex maps to) is NOT present anywhere in the decompiled

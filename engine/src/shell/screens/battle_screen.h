@@ -298,6 +298,10 @@ public:
     // confirmModal() above.
     bool stackChoiceModalOpen() const { return stackChoiceModal_ != nullptr; }
     const ConfirmModal* stackChoiceModal() const { return stackChoiceModal_.get(); }
+    // Stage 10 Task 12 test/dev seams, same class as confirmModalOpen()/
+    // confirmModal() above.
+    bool rallyModalOpen() const { return rallyModal_ != nullptr; }
+    const ConfirmModal* rallyModal() const { return rallyModal_.get(); }
     // Stage 6 Task 13 dev/screenshot seams (same class as devIssueMove/
     // devOpenRestModal): open each overlay headlessly so main.cpp's
     // --tent/--casualty/--endgame can dump it for an oracle eyeball.
@@ -538,7 +542,7 @@ private:
     // not merely defensive.
     bool anyModalOpen() const {
         return turnModal_ != nullptr || confirmModal_ != nullptr || stackChoiceModal_ != nullptr ||
-               resupplyModal_ != nullptr || overlay_ != nullptr;
+               resupplyModal_ != nullptr || overlay_ != nullptr || rallyModal_ != nullptr;
     }
     // Stage 9 Task 4: model_.set.manifestPath's stem, or nullopt + a shown
     // notice if empty -- a hand-built test/dev fixture ScenarioSet (never
@@ -678,6 +682,17 @@ private:
     // sharing the SAME first-button-is-"Just Artillery" shape). Wood-styled
     // via turnModalStyle_, same borrowed-pointer contract as confirmModal_.
     void openStackChoiceModal();
+    // Stage 10 Task 12: the unit-panel click's own dispatch entry point
+    // (PC_UNIT1 -> input_HandleUnitActionClick, battle_hud.h's own
+    // panelClicked citation). input_.prepareManualRally() (no-op nullopt --
+    // not routed/not own-side) is this method's own gate; a resolved plan's
+    // refusal (kNotEnoughMp/kInsufficientMorale) surfaces as a notice
+    // (ctx.screens->showNotice, string 199/format 201) with NO modal opened;
+    // a clean plan (kNone) opens rallyModal_ with the confirm text (format
+    // 202 on a plan that will succeed, 204 -- unit name -- on one that
+    // won't) and stashes the resolved request on pendingManualRally_ for
+    // handleEvent's own Yes/No branch to commit.
+    void handleManualRallyClick(AppContext& ctx);
     // Sword over the map, hand over HUD chrome -- battlefield.md "Scrolling &
     // cursor". Takes the caller's already-computed hudConsumed (hud_.
     // handleEvent's own bottomBarRect()/minimap-rect containment check,
@@ -957,6 +972,21 @@ private:
     // is the single source of truth for WHICH dialog/pending attack this
     // answers; this widget only carries the two-button UI state.
     std::unique_ptr<ConfirmModal> stackChoiceModal_;
+
+    // Stage 10 Task 12: the manual-Rally confirm modal (handleManualRallyClick's
+    // own citation on the modal-owner choice). A THIRD dedicated owner --
+    // NOT confirmModal_/confirmModalCommand_ (an int keyed to menu_cmd
+    // values, a concept this click has nothing to do with) -- mirroring
+    // stackChoiceModal_'s own shape instead: the pending resolved answer
+    // (BattleScreenInput::ManualRallyRequest, INCLUDING the plan's own
+    // already-rolled outcome -- rules::attemptRally draws no RNG,
+    // orders.h's own citation, so stashing it here and applying it later on
+    // Yes is exactly equivalent to rolling fresh) lives on
+    // pendingManualRally_; this widget only carries the two-button UI
+    // state. Wood-styled via turnModalStyle_, same borrowed-pointer
+    // lifetime contract as confirmModal_/stackChoiceModal_ above.
+    std::unique_ptr<ConfirmModal> rallyModal_;
+    std::optional<BattleScreenInput::ManualRallyRequest> pendingManualRally_;
 };
 
 }  // namespace cwg2

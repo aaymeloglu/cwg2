@@ -26,6 +26,8 @@
 
 using namespace cwg2;
 using cwg2::rules_test::makeSet;
+using cwg2::rules_test::makeTwoRowTerrain;
+using cwg2::rules_test::TwoRowTerrain;
 
 namespace {
 
@@ -96,6 +98,29 @@ TerrFxTable makeTerrFx(int form, int digIn, int rest) {
     };
     const std::string tsv = kTerrFxHeader + row(0) + row(1);
     return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
+}
+
+// Stage 10 Task 5: the two-row [Grass id 1, Road id 6] TerrFx table for the
+// DigIn/Rest ALL-ROWS-BOOLEAN gate tests below [RE 00414c40
+// (_DAT_00501fd8/_DAT_00501fdc = 1 after the all-zero default-record seed)
+// + 004149e0 (each folded row zeroes its own column when that row's own
+// value is 0 -- never summed)]. `digInA/restA` are id 1's own two columns,
+// `digInB/restB` id 6's -- independently set so a test can pick a mixed
+// (1,0) or uniform (1,1) pair; Move/Form/Attack/etc. are fixed placeholders,
+// not under test here. The map/tileInfo/transFx pieces that make this a
+// two-row (tier-2 decomposed) hex are HOISTED (quality fold): identical to
+// movement_test.cpp's own multi-bit fixture, so both now share
+// `rules_test::makeTwoRowTerrain` (rules_test_util.h) rather than each
+// keeping its own copy -- this TSV builder is the one piece that still
+// genuinely differs per caller.
+std::string twoRowTerrFxTsv(int digInA, int restA, int digInB, int restB) {
+    auto row = [&](int id, int digIn, int rest, int formation) {
+        return std::to_string(id) + "\tT\t1\t" + std::to_string(formation) + "\tT\t0\t1\t3\t0\t3\t" +
+               std::to_string(digIn) + "\t" + std::to_string(rest) +
+               "\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tT\tT\r\n";
+    };
+    return kTerrFxHeader + row(1, digInA, restA, 0) + row(1, digInA, restA, 1) + row(6, digInB, restB, 0) +
+           row(6, digInB, restB, 1);
 }
 
 // A fully-specified UnitRecord: unitTypeId/weaponId (for the capability
@@ -556,6 +581,71 @@ TEST_CASE("applyDigIn still digs in (entrenchment) even when the pool can't affo
     CHECK(st.supplyPool[0] == 0);
 }
 
+TEST_CASE("applyDigIn refuses when ONE folded row's Dig In? is 0, even though the OTHER folded row's "
+         "is 1 -- ALL-ROWS BOOLEAN, never summed [RE 00414c40 default-record seed + 004149e0 "
+         "zero-if-row-zero]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    // Row A (id 1) Dig In?=1, row B (id 6) Dig In?=0 -- a sum would read 1
+    // (nonzero, wrongly allowed); the original zeroes on ANY zero row.
+    const TwoRowTerrain fx = makeTwoRowTerrain(twoRowTerrFxTsv(1, 1, 0, 1));
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/1, 9001, 501, /*supply=*/4)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.supplyPool[0] = 10000;
+
+    FixedRng rng(99);
+    const OrderResult r = applyDigIn(st, 0, unitTypes, fx.map, fx.tileInfo, fx.terrFx, fx.transFx, weapons, rng,
+                                     RestDigInStatParams{}, nullptr);
+    CHECK_FALSE(r.ok);
+    CHECK_FALSE(st.units[0].dugIn);
+    CHECK(st.units[0].mp == 18);
+    CHECK(st.units[0].supply == 4);
+}
+
+TEST_CASE("applyDigIn allows dig-in when BOTH folded rows' Dig In? are nonzero") {
+    // [RE 004149e0]: neither row's own Dig In? value is 0, so
+    // `allRowsNonZero` stays true (the seed's own 00414c40-set 1, never
+    // zeroed) -- the complement of the mixed-row refusal test above.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const TwoRowTerrain fx = makeTwoRowTerrain(twoRowTerrFxTsv(1, 1, 1, 1));
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/1, 9001, 501, /*supply=*/4)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.supplyPool[0] = 10000;
+
+    FixedRng rng(99);
+    const OrderResult r = applyDigIn(st, 0, unitTypes, fx.map, fx.tileInfo, fx.terrFx, fx.transFx, weapons, rng,
+                                     RestDigInStatParams{}, nullptr);
+    REQUIRE(r.ok);
+    CHECK(st.units[0].dugIn);
+}
+
+TEST_CASE("applyDigIn refuses when the hex's terrain mask doesn't resolve to any TerrFx row "
+         "(unresolved, unchanged behavior)") {
+    // [INV] terrainAllRowsNonZero requires `resolved` (movement.h's own
+    // "never invent a value for an unresolved hex" contract) -- unchanged
+    // by this task's rewrite from `gate.total == 0`; regression guard only.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable emptyTileInfo;  // no row for tileId 1 -> effectiveTerrFxMask is nullopt
+    const TerrFxTable terrFx = makeTerrFx(3, 1, 1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/4)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.supplyPool[0] = 10000;
+
+    FixedRng rng(99);
+    const OrderResult r = applyDigIn(st, 0, unitTypes, map, emptyTileInfo, terrFx, transFx, weapons, rng,
+                                     RestDigInStatParams{}, nullptr);
+    CHECK_FALSE(r.ok);
+    CHECK_FALSE(st.units[0].dugIn);
+    CHECK(st.units[0].mp == 18);
+}
+
 // ---- Rest ----
 
 TEST_CASE("applyRest applies the chosen ladder tier, debits the pool, zeroes MP, clears undo") {
@@ -663,6 +753,68 @@ TEST_CASE("applyRest rejects on terrain where Rest is 0") {
 
     FixedRng rng(99);
     const OrderResult r = applyRest(st, 0, unitTypes, map, tileInfo, terrFx, transFx, weapons,
+                                    SupplyTier::kFull, rng, RestDigInStatParams{}, nullptr);
+    CHECK_FALSE(r.ok);
+    CHECK(st.units[0].mp == 18);
+}
+
+TEST_CASE("applyRest refuses when ONE folded row's Rest is 0, even though the OTHER folded row's is "
+         "1 -- ALL-ROWS BOOLEAN, never summed [RE 00414c40 default-record seed + 004149e0 "
+         "zero-if-row-zero]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    // Row A (id 1) Rest=1, row B (id 6) Rest=0 -- a sum would read 1
+    // (nonzero, wrongly allowed); the original zeroes on ANY zero row.
+    const TwoRowTerrain fx = makeTwoRowTerrain(twoRowTerrFxTsv(1, 1, 1, 0));
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/1, 9001, 501, /*supply=*/0)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.supplyPool[0] = 10000;
+
+    FixedRng rng(99);
+    const OrderResult r = applyRest(st, 0, unitTypes, fx.map, fx.tileInfo, fx.terrFx, fx.transFx, weapons,
+                                    SupplyTier::kFull, rng, RestDigInStatParams{}, nullptr);
+    CHECK_FALSE(r.ok);
+    CHECK(st.units[0].mp == 18);
+}
+
+TEST_CASE("applyRest allows resting when BOTH folded rows' Rest are nonzero") {
+    // [RE 004149e0]: neither row's own Rest value is 0, so
+    // `allRowsNonZero` stays true (the seed's own 00414c40-set 1, never
+    // zeroed) -- the complement of the mixed-row refusal test above.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const TwoRowTerrain fx = makeTwoRowTerrain(twoRowTerrFxTsv(1, 1, 1, 1));
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/1, 9001, 501, /*supply=*/0)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.supplyPool[0] = 10000;
+
+    FixedRng rng(99);
+    const OrderResult r = applyRest(st, 0, unitTypes, fx.map, fx.tileInfo, fx.terrFx, fx.transFx, weapons,
+                                    SupplyTier::kFull, rng, RestDigInStatParams{}, nullptr);
+    REQUIRE(r.ok);
+    CHECK(st.units[0].mp == 0);
+}
+
+TEST_CASE("applyRest refuses when the hex's terrain mask doesn't resolve to any TerrFx row "
+         "(unresolved, unchanged behavior)") {
+    // [INV] terrainAllRowsNonZero requires `resolved` (movement.h's own
+    // "never invent a value for an unresolved hex" contract) -- unchanged
+    // by this task's rewrite from `gate.total == 0`; regression guard only.
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable emptyTileInfo;  // no row for tileId 1 -> effectiveTerrFxMask is nullopt
+    const TerrFxTable terrFx = makeTerrFx(3, 1, 1);
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, 0, 9001, 501, /*supply=*/0)}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.supplyPool[0] = 10000;
+
+    FixedRng rng(99);
+    const OrderResult r = applyRest(st, 0, unitTypes, map, emptyTileInfo, terrFx, transFx, weapons,
                                     SupplyTier::kFull, rng, RestDigInStatParams{}, nullptr);
     CHECK_FALSE(r.ok);
     CHECK(st.units[0].mp == 18);

@@ -49,6 +49,27 @@ col3 `+0x30`, col4 `+0x34`, col5 (`graphic id`) `+0x38`, col6
 col9 `+0x4c` (col skips `+0x48`, unused/reserved), col10 `+0x50`, col11
 `+0x54`, col12 `+0x58`, col13 `+0x5c`, col14 `+0x60`.
 
+**Column 3, `+0x30`, is `MP`** (Stage 10 Task 10 pin, 2026-09-10) — the
+row's own header (`head -1 iso/CWG2DATA/SPREAD/UNITTYPE.TXT`: `ID
+Description class MP Stack Gfx id# Weapon Side Branch Form Change ZOC Spot
+Range Charge? 3Sizes? 4th dude`, 0-indexed, col2=`class`@`+0x2c` col3=`MP`
+@`+0x30`) names it directly; `re/notes/orders.md`'s own descriptive name for
+this field is **`fullMP`** — an RE-notes label only, NOT a port symbol
+(`grep -rn fullMP engine/src` is empty; the port reads this column BY NAME,
+`findColumn(unitTypes, "MP")`, at `engine/src/rules/orders.cpp:643` and
+`engine/src/rules/turn.cpp:23`). `fullMP` was already in use twice in
+`re/notes/orders.md` before this pass (the ZOC-allowance threshold at
+`orders.md:376`, and decisively `FUN_004c00b0`'s — the idle-unit
+auto-rest/resupply sweep — own "MP untouched this half" discriminator at
+`orders.md:1297`, `movePoints(+0xa0)==UNITTYPE[unitTypeId].fullMP
+(g_UnitTypeTable+0x30)` verbatim). Corroborated by a fourth independent
+reader (`state_ComputeHexMoveCost`, `00414e30:183`) and the corpus's own
+`MP` column values (6-21 across all 17 unit types — a plausible base
+move-allowance range, never boolean/fractional-shaped). This is the field
+`input_HandleUnitActionClick`'s Rally-click MP-affordability gate
+(`00417d20`) compares the unit's CURRENT `movePoints` against — see
+`re/notes/orders.md`'s "Manual Rally (Stage 10 Task 10 pin)" section.
+
 ## `SOUNDFX.TXT` semantics — record layout and id→filename rule (Stage 7 Task 5)
 
 Unlike the other 12 files, `SOUNDFX.TXT` is loaded by a dedicated

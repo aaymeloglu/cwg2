@@ -53,9 +53,23 @@ struct BattleUnit {
     // the opposite slot. Retreat/rout clears the history (00498be0).
     std::array<bool, 6> attackedFromDir{};
 
-    // +0xac: 0 active, 2 routed. Automatic rally clears this on success.
-    // Known port deviation: a completed move also clears it; the original
-    // blocks routed movement. Manual rally remains unported (orders.md §5d).
+    // +0xac: 0 active, 2 routed. Writers, Stage 10 Task 9's own
+    // enumeration: rout resolution -> 2 (the four do_the_combat wrappers'
+    // identically-gated `==2` writes, GH #20's own site list -- ported as
+    // combat.cpp's resolveRetreatOrDestroy, plus the two melee-family
+    // attacker-side duplicate call sites further down that file);
+    // sweepRoutedUnitsForRally's automatic rally success -> 0 (orders.cpp,
+    // the FIRST writer of 0); the manual 'Y' Rally command
+    // (`orders::commitManualRally`, Stage 10 Task 11, orders.md §1a/§5d) is
+    // now the SECOND -- both are ports of the same original apply handler,
+    // `input_ApplyRallyCommand`/`0044c850`. state_ResetUnitsForNewTurn never clears this field (#20)
+    // -- a routed unit stays routed across turn boundaries until rallied.
+    // [RE 0045bd70:30] state_ValidateMoveOrder hard-blocks ANY move order
+    // for a routed unit before doing any path work -- ported as
+    // movement.cpp's floodFillMoveRange/executeMove gates (movement.h's own
+    // kRoutedMoveRefusal citation); the port's prior "a completed move also
+    // clears this" compensating deviation is gone now that the real block
+    // is in place.
     int outcomeCode = 0;
     // +0xd8: morale-history input. Only the melee CR 0x18 writer is ported;
     // other command writers remain unresolved (combat.md, "historyStat").
@@ -63,6 +77,27 @@ struct BattleUnit {
 
     bool operator==(const BattleUnit&) const = default;
 };
+
+// [RE 0045bd70:30] roster +0xac == 2, GH #20's own reading of BattleUnit::
+// outcomeCode above -- the one predicate every routed-unit call site (the
+// move-block, the AI planner filter, the render facing override) should
+// share rather than re-spelling the magic number.
+inline bool isRouted(const BattleUnit& u) { return u.outcomeCode == 2; }
+
+// Shared "full MP" column reader (Stage 10 Task 11 quality fold; hoisted
+// here from rules/orders.h in the T11 quality-review fix round so a
+// non-orders.cpp caller -- turn.cpp's own resetUnitsForNewTurn -- doesn't
+// need to pull in the whole orders.h surface for one accessor): the SAME
+// UNITTYPE.TXT "MP" column `turn.cpp`'s own `resetUnitsForNewTurn` and
+// `orders.cpp`'s own `sweepIdleUnitsForAutoRest`/manual-Rally precondition A
+// all need -- previously hand-rolled at two call sites (`findColumn
+// (unitTypes, "MP")` + `cellIntAt(..., unit.mp)`, the "untouched this half"
+// fallback), promoted to ONE reader (quality-review DRY fold; re/notes/
+// orders.md's own "1a. Manual Rally" section citation). A missing "MP"
+// column or unresolved type row degrades to the unit's CURRENT `mp` (never
+// invents a number, never throws), matching both prior call sites' own
+// contract.
+int unitFullMp(const BattleUnit& unit, const SpreadTable& unitTypes);
 
 // Original UNITTYPE ID via the authored roster, or -1 if unresolved.
 int unitTypeIdOf(const BattleUnit& unit, const Roster& roster);
@@ -107,6 +142,14 @@ struct BattleState {
     std::unordered_map<int, int> vpOwner;
     std::array<int, 2> vpAccrued{}, vpHexValue{};
     std::array<int, 2> supplyPool{}; // .SCF supply; oracle BULL1 10000/40000
+    // Per-side morale pool (g_SideMoralePool, `004ec19c`/`004ec1a0` -- Stage 10
+    // Task 7 pin, re/notes/combat.md): seeded from the .SCF/.SAF `morale=`
+    // key (buildBattleState, below) at scenario load, NEVER reset at any
+    // turn/half boundary (accumulates for the whole battle session), and
+    // written every attack by `comboMoraleAndVp`'s own pool outputs (Stage 10
+    // Task 8, combat.h's own citation). Round-trips through mid-battle
+    // save/load via the SAME `morale=` key (save_file.cpp's `moralepool=`).
+    std::array<int, 2> moralePool{};
     LossTotals losses;
     std::vector<LeaderState> leaders;
 
@@ -142,5 +185,14 @@ private:
 // Splits authored units into placed/pending/off-board, resolves runtime
 // references, and enforces the original load-time two-unit cap (00405ff0).
 BattleState buildBattleState(const ScenarioSet& set);
+
+// The `vpAccrued[side] += n; vpHexValue[side] += n;` pair-write every real
+// VP source in the original applies together (`g_BattleVpBySide`/
+// `g_VpHexValueBySide`, always written in the same step -- state.h's own
+// vpAccrued/vpHexValue citation). Three call sites share this shape:
+// movement.cpp's hex-capture award, combat.cpp's comboMoraleAndVp
+// attacker/defender pool/VP writes (Stage 10 Task 8) -- extracted here so
+// none of them can drift out of sync with the other.
+void awardVp(BattleState& state, int side, int n);
 
 }  // namespace cwg2

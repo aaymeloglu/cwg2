@@ -773,6 +773,184 @@ TEST_CASE("calcAttackNumberThresholds [RE] fix round (spec-review correction): t
     CHECK(actual.attackNumber != Catch::Approx(usingUnitOwnHex));
 }
 
+// ---------------------------------------------------------------------------
+// Stage 10 Task 6 (issue #23 elevation half) [RE 00464f70:16-26]: the
+// elevation term calcAttackNumber's own citation carried as a hardcoded 0.0
+// stub since Wave 3. Raw disasm: `uVar3 = opponent.elevGrid - unit's-own
+// .elevGrid` (0 when `param_4==7`, indirectFire); THEN, only if the acting
+// unit's weapon "Range" is < 2, `uVar3 = abs(uVar3) * uVar3` -- a
+// branchless-abs bit-trick (`(x ^ (x>>31)) - (x>>31)`) multiplied back by
+// the UNABSOLUTE `uVar3`, i.e. a signed-magnitude SQUARE, not a plain abs
+// (the abs() only ever surfaces multiplied by its own signed input). The
+// term is then SUBTRACTED in the existing bracket, same place `terrainTerm`
+// already sits. All five fixtures below share one attacker/opponent pair on
+// a 3x3 uniform map (hex 0 = the unit's own hex, hex 1 = the opponent's),
+// differing only in weapon Range and/or the map's `elevGrid` values -- the
+// SAME shared TerrFxRow::morale=3.0 terrain term (makeUniformTerrFx) is
+// present in every computation and cancels out of every delta assertion
+// below, so no fixture needs to zero it.
+namespace {
+SpreadTable makeElevationTestWeapons() {
+    // makeWeapons()'s existing 501 (Range 0)/502 (Range 1) cover the "short
+    // range" (<2) arm; this section's own 503 (Range 2) is the only addition
+    // needed to exercise the ">= 2" arm (Task 6's fixture (a)).
+    SpreadTable t = makeWeapons();
+    t.rows.push_back({"503", "2", "50", "50", "0", "8", "1", "", "", "", "", "", ""});
+    return t;
+}
+
+// hex 0 = the acting unit's own hex, hex 1 = the opponent's (same layout the
+// FIX ROUND test above uses) -- elevGrid defaults to 0 for both on a fresh
+// makeUniformMap(3, 3); ownElev/opponentElev override just those two hexes.
+ScenarioMap makeElevationTestMap(int ownElev, int opponentElev) {
+    ScenarioMap map = makeUniformMap(3, 3);
+    map.hexes[0].elevGrid = ownElev;    // hex 0
+    map.hexes[1].elevGrid = opponentElev;  // hex 1
+    return map;
+}
+
+BattleState makeElevationTestState(const SpreadTable& unitTypes, const SpreadTable& weapons, int weaponId) {
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hex=*/0, 0, 9001), makeUnit(2000, 1, /*hex=*/1, 0, 9002)},
+                              unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = weaponId;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat9 = 60;  // arbitrary, healthy, non-escape-hatch value -- shared by every fixture below
+    return st;
+}
+}  // namespace
+
+TEST_CASE("calcAttackNumber [RE 00464f70:16-26]: weapon Range >= 2 subtracts the RAW signed "
+          "elevation delta (opponent's elevGrid minus the unit's own), no abs applied -- opponent "
+          "higher lowers attackNumber") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeElevationTestWeapons();
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    const BattleState st = makeElevationTestState(unitTypes, weapons, /*weaponId=*/503);  // Range=2
+    const ScenarioMap flatMap = makeElevationTestMap(0, 0);
+    const ScenarioMap elevatedMap = makeElevationTestMap(0, 3);  // opponent 3 higher than own
+
+    const double flat =
+        calcAttackNumber(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, flatMap, /*indirectFire=*/false);
+    const double elevated = calcAttackNumber(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, elevatedMap,
+                                             /*indirectFire=*/false);
+
+    // [RE] delta = 3 - 0 = 3; Range>=2 skips the abs*self gate entirely, so
+    // the raw signed 3 is subtracted, scaled by the final 0.02 -- a drop of
+    // exactly 3*0.02, not 9*0.02 (which the Range<2 gate would give).
+    CHECK(flat - elevated == Catch::Approx(3.0 * 0.02));
+}
+
+TEST_CASE("calcAttackNumber [RE 00464f70:16-26]: weapon Range < 2 squares the elevation delta "
+          "(abs(delta)*delta, signed-magnitude square) before subtracting -- opponent 3 higher than "
+          "the unit's own hex drops attackNumber by (|3|*3)*0.02") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeElevationTestWeapons();
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    const BattleState st = makeElevationTestState(unitTypes, weapons, /*weaponId=*/502);  // Range=1
+    const ScenarioMap flatMap = makeElevationTestMap(0, 0);
+    const ScenarioMap elevatedMap = makeElevationTestMap(0, 3);  // opponent 3 higher than own
+
+    const double flat =
+        calcAttackNumber(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, flatMap, /*indirectFire=*/false);
+    const double elevated = calcAttackNumber(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, elevatedMap,
+                                             /*indirectFire=*/false);
+
+    // [RE] delta = 3 - 0 = 3; Range<2 -> abs(3)*3 = 9, subtracted, scaled by
+    // 0.02 -- a drop of (|3|*3)*0.02 = 0.18, three times steeper than the
+    // Range>=2 case above for the SAME raw delta.
+    CHECK(flat - elevated == Catch::Approx((3.0 * 3.0) * 0.02));
+}
+
+TEST_CASE("calcAttackNumber [RE 00464f70:16-26]: weapon Range < 2's signed square keeps the SIGN of "
+          "the delta -- the unit's own hex 3 higher than the opponent's (delta -3) RAISES "
+          "attackNumber, it does not drop it the same way as delta +3 above") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeElevationTestWeapons();
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    const BattleState st = makeElevationTestState(unitTypes, weapons, /*weaponId=*/502);  // Range=1
+    const ScenarioMap flatMap = makeElevationTestMap(0, 0);
+    const ScenarioMap elevatedMap = makeElevationTestMap(3, 0);  // the unit's OWN hex 3 higher
+
+    const double flat =
+        calcAttackNumber(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, flatMap, /*indirectFire=*/false);
+    const double elevated = calcAttackNumber(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, elevatedMap,
+                                             /*indirectFire=*/false);
+
+    // [RE] delta = opponent(0) - own(3) = -3; abs(-3)*(-3) = 3*-3 = -9,
+    // subtracted -> -(-9) = +9, scaled by 0.02 -- attackNumber RISES by
+    // 0.18 (the signed square preserves sign; a plain abs() would have
+    // given the SAME -0.18 drop as the +3 case above, which this
+    // distinguishes).
+    CHECK(elevated - flat == Catch::Approx((3.0 * 3.0) * 0.02));
+}
+
+TEST_CASE("calcAttackNumber [RE 00464f70:16-19]: indirectFire (param_4==7) zeroes the elevation "
+          "term outright -- a height difference that would otherwise shift attackNumber has NO "
+          "effect once indirectFire is set, regardless of weapon Range") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeElevationTestWeapons();
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    const BattleState st = makeElevationTestState(unitTypes, weapons, /*weaponId=*/502);  // Range=1 (would
+                                                                                          // square a real delta)
+    const ScenarioMap flatMap = makeElevationTestMap(0, 0);
+    const ScenarioMap elevatedMap = makeElevationTestMap(0, 3);  // same height difference as fixture (b)
+
+    const double flatIndirect =
+        calcAttackNumber(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, flatMap, /*indirectFire=*/true);
+    const double elevatedIndirect = calcAttackNumber(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo,
+                                                      elevatedMap, /*indirectFire=*/true);
+
+    // [RE] param_4==7 skips the elevGrid read/subtract entirely (uVar3 stays
+    // 0) -- the elevated and flat maps must agree exactly under indirectFire,
+    // even though fixture (b) above shows this SAME height difference is
+    // NOT a no-op once indirectFire is false.
+    CHECK(elevatedIndirect == Catch::Approx(flatIndirect));
+}
+
+TEST_CASE("attemptRally [INV]: the self-as-opponent call (combat.h's own disclosure: "
+          "attemptRally passes the unit's OWN index as calcAttackNumber's opponentIdx) makes the "
+          "elevation term 0 by construction -- a routed unit on a hill has the same rally "
+          "attackNumber as on flat ground, all else equal, because opponent.elevGrid and the "
+          "unit's own elevGrid are the SAME hex's value either way") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeElevationTestWeapons();
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hex=*/0, 0, 9001)}, unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 502;  // Range=1 -- would square a real, nonzero delta
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].stat9 = 60;
+
+    const ScenarioMap flatMap = makeElevationTestMap(0, 0);
+    ScenarioMap hillMap = makeElevationTestMap(0, 0);
+    hillMap.hexes[0].elevGrid = 7;  // the unit's own (and therefore also its self-as-opponent) hex
+
+    const double onFlat =
+        calcAttackNumber(st, 0, /*opponentIdx=*/0, unitTypes, weapons, terrFx, transFx, tileInfo, flatMap,
+                         /*indirectFire=*/false);
+    const double onHill =
+        calcAttackNumber(st, 0, /*opponentIdx=*/0, unitTypes, weapons, terrFx, transFx, tileInfo, hillMap,
+                         /*indirectFire=*/false);
+
+    CHECK(onHill == Catch::Approx(onFlat));
+}
+
 TEST_CASE("resolveRetreatOrDestroy: BattleUnit::outcomeCode is stamped 2 on a legal-hex kRout, and "
           "NEVER on a plain kRetreat [RE issue #13 A1 pin: 0048aba0:298-303/0048c510:303,613,663/"
           "0048dee0:171/0048e740:363,393 -- every do_the_combat wrapper gates the roster +0xac write on "
@@ -1992,6 +2170,88 @@ TEST_CASE("comboMoraleAndVp: casualty-ratio half (W2-A corrected pin) -- ratioTe
     CHECK(d.defenderDelta == -12);
 }
 
+// ---------------------------------------------------------------------------
+// Stage 10 Task 8 (closes GH #21): the VP/pool outputs of `00462190` --
+// `pool[side] += delta` (raw, unscaled) and `vp[side] += roundHalfAway(delta
+// * 10.0 * 0.01)`, defender unconditional, attacker gated `delta<0 ||
+// param_1==0` (combat.h's own comboMoraleAndVp citation has the full pin,
+// including the `attackerDefenderSameSide` parameter's own `DAT_004f9ef8`
+// derivation). `attackerDelta`/`defenderDelta` themselves are UNCHANGED --
+// every assertion on them here is a regression guard against the existing
+// W1-B/W2-A math, not a new claim.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("comboMoraleAndVp: VP/pool outputs on the cross-term fixture -- pool[side] += the raw, "
+          "unscaled delta; vp[side] += roundHalfAway(delta*10.0*0.01); attacker gate defaults OPEN "
+          "(different sides); a half-away rounding case (6.5->7) pinned on the attacker side "
+          "[RE 00462190.c:167-172 (attacker) / :268-270 (defender); 10.0 @ 004ea1f8, "
+          "g_FormulaSeverityCoverScale=0.01 @ 004ea200]") {
+    // Same fixture as the cross-term math test above: attackerDelta=65,
+    // defenderDelta=-10 (unchanged -- reasserted here as a regression guard).
+    // 65*0.1=6.5 exactly -- roundHalfAway must round AWAY from zero (7, not
+    // the banker's-rounding 6 a round-half-to-even implementation would give).
+    // -10*0.1=-1.0 is exact, no rounding ambiguity on the defender side here.
+    const MoraleDelta d = comboMoraleAndVp(/*attackerMen=*/100, CombatOutcomeKind::kRout,
+                                          /*defenderMen=*/200, CombatOutcomeKind::kSurrenderDestroy,
+                                          CasualtyRatioInput{}, {});
+    CHECK(d.attackerDelta == 65);
+    CHECK(d.defenderDelta == -10);
+    CHECK(d.attackerPoolDelta == 65);
+    CHECK(d.attackerVp == 7);
+    CHECK(d.defenderPoolDelta == -10);
+    CHECK(d.defenderVp == -1);
+    // Mutation guards: dropping the *10.0 scale would leave attackerVp at
+    // roundHalfAway(65*0.01)=1 instead of 7; dropping the *0.01 scale would
+    // leave it at roundHalfAway(650)=650 instead of 7.
+    CHECK(d.attackerVp != 1);
+    CHECK(d.attackerVp != 650);
+}
+
+TEST_CASE("comboMoraleAndVp: attacker gate -- CLOSED (no pool/VP write) when attackerDelta>=0 AND "
+          "the two sides are the SAME (param_1!=0); OPEN when attackerDelta<0 regardless of side "
+          "match; the defender pair is ALWAYS unconditional and pins a defender-side half-away "
+          "rounding case (2.5->3) [RE 00462190.c:165 gate `delta<0 || param_1==0`; combat.h's own "
+          "`DAT_004f9ef8` pin -- param_1!=0 iff the two combo sides match]") {
+    // Reuses the cross-term fixture's own positive attackerDelta=65 --
+    // sameSide=true closes the gate (65>=0 and the OR's other operand is
+    // false), zeroing BOTH attacker pool/VP fields; the defender pair is
+    // untouched by the attacker's own gate.
+    const MoraleDelta closed = comboMoraleAndVp(/*attackerMen=*/100, CombatOutcomeKind::kRout,
+                                               /*defenderMen=*/200, CombatOutcomeKind::kSurrenderDestroy,
+                                               CasualtyRatioInput{}, {}, /*attackerDefenderSameSide=*/true);
+    CHECK(closed.attackerDelta == 65);       // unchanged -- the gate never touches this field
+    CHECK(closed.attackerPoolDelta == 0);
+    CHECK(closed.attackerVp == 0);
+    CHECK(closed.defenderPoolDelta == -10);  // unconditional regardless of the attacker's own gate
+    CHECK(closed.defenderVp == -1);
+
+    // A NEGATIVE attackerDelta reopens the gate even with sameSide=true (the
+    // `delta<0` half of the OR). Casualty-ratio-only fixture (both outcomes
+    // kNone, so the class half contributes 0): attacker ratio
+    // {origMen=100,men=100,thisAttackCas=25} -> lifetimeRatio=0 ->
+    // atkRatioSum=round(0*25)+25=25; empty defender ratios -> defRatioSum=0.
+    // attackerDelta = defRatioSum(0) - round(atkRatioSum*0.75=18.75->19) = -19.
+    // defenderDelta = atkRatioSum(25) - round(defRatioSum*0.75=0) = 25.
+    // 25*0.1=2.5 exactly -- the defender-side half-away case this task's own
+    // spec calls for, pinned unconditionally (no gate on the defender at all).
+    const CasualtyRatioInput attackerRatio{/*origMen=*/100, /*men=*/100, /*thisAttackCasualties=*/25};
+    const MoraleDelta open = comboMoraleAndVp(/*attackerMen=*/0, CombatOutcomeKind::kNone,
+                                             /*defenderMen=*/0, CombatOutcomeKind::kNone, attackerRatio, {},
+                                             /*attackerDefenderSameSide=*/true);
+    CHECK(open.attackerDelta == -19);
+    CHECK(open.defenderDelta == 25);
+    CHECK(open.attackerPoolDelta == -19);  // delta<0 -> written despite sameSide=true
+    CHECK(open.attackerVp == -2);          // roundHalfAway(-19*0.1=-1.9) = -2, away from zero
+    CHECK(open.defenderPoolDelta == 25);
+    CHECK(open.defenderVp == 3);           // roundHalfAway(2.5) = 3, away from zero (not the "6" a
+                                            // round-half-to-even reading of 2.5 would give either)
+
+    // Mutation guard: a gate that only checked `attackerDefenderSameSide`
+    // (dropping the `delta<0` clause) would leave `open.attackerPoolDelta`
+    // at 0 instead of -19.
+    CHECK(open.attackerPoolDelta != 0);
+}
+
 TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are wired from the SAME "
           "resolved outcome kind and post-attack men resolveAttack already tracks -- Stage 8 W1-B, "
           "reusing the F2/hex-parity forced-retreat fixture above (deterministic hex, "
@@ -2070,6 +2330,83 @@ TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are wired fr
     CHECK(expectedAttackerDelta != 0);
     CHECK(expectedAttackerDelta != -expectedDefenderDelta);
     CHECK(defenderCasualties != 0);
+}
+
+TEST_CASE("resolveAttack: comboMoraleAndVp's pool/VP outputs land in state.moralePool/vpAccrued/"
+          "vpHexValue at attacker.side/defender.side respectively -- different sides get DIFFERENT "
+          "slots, the untouched side's slots stay exactly 0 -- Stage 10 Task 8 (closes GH #21), "
+          "reusing the F2/hex-parity forced-retreat fixture above [RE combat.cpp's own apply-site "
+          "citation on comboMoraleAndVp]") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    const ScenarioMap map = makeUniformMap(4, 5);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TerrFxTable terrFx = makeUniformTerrFx();
+    const TransFxTable transFx = makeUniformTransFx();
+
+    ScenarioSet set = makeSet(
+        {makeUnit(1000, 0, /*hex*/101, 0, 9001, 5, /*men=*/200, /*origMen=*/200),
+         makeUnit(2000, 1, /*hex*/102, 0, 9002, 5, /*men=*/200, /*origMen=*/200),
+         makeUnit(2001, 1, /*hex*/103, 0, 9002, 5, 200, 200),
+         makeUnit(2002, 1, /*hex*/202, 0, 9002, 5, 200, 200),
+         makeUnit(2003, 1, /*hex*/2, 0, 9002, 5, 200, 200)},
+        unitTypes, weapons);
+    for (auto& u : set.roster.units) u.weaponId = 502;  // kShortNoReturn -- same F2 fixture
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[1].supply = 8;
+    // Attacker is side 0, defender side 1 -- both pools/VP totals start at
+    // the buildBattleState default (0/0, no .SCF morale= in this synthetic
+    // fixture) so any nonzero landing anywhere is attributable to this one
+    // attack, not a pre-existing seed.
+    REQUIRE(st.moralePool == std::array<int, 2>{0, 0});
+    REQUIRE(st.vpAccrued == std::array<int, 2>{0, 0});
+    REQUIRE(st.vpHexValue == std::array<int, 2>{0, 0});
+
+    FixedRng rng(32767);
+    const AttackResult r = resolveAttack(st, 0, /*targetHex=*/102, unitTypes, weapons, terrFx, transFx, tileInfo,
+                                         map, rng, nullptr);
+    REQUIRE(r.ok);
+    REQUIRE(r.defenderRetreated);
+    REQUIRE(r.attackerOutcomeKind == CombatOutcomeKind::kNone);
+
+    // Independently re-derive the SAME expected deltas the sibling wiring
+    // test above derives (identical fixture/RNG -- not calling
+    // comboMoraleAndVp back), then apply the SAME roundHalfAway(delta*0.1)
+    // scale this task's own comboMoraleAndVp citation pins for the VP half.
+    // attacker.side(0) != defender.side(1) here (an attack never targets a
+    // friendly hex), so the attacker gate is open (comboMoraleAndVp's own
+    // `DAT_004f9ef8` pin) and BOTH sides' pool/VP fields are populated.
+    const double defenderHigh = r.defenderOutcomeKind == CombatOutcomeKind::kRout ? 0.3 : 0.2;
+    const double defenderLow = r.defenderOutcomeKind == CombatOutcomeKind::kRout ? 0.15 : 0.1;
+    const int defenderOrigMen = 200;
+    const int defenderCasualties = defenderOrigMen - st.units[1].men;
+    const double defenderLifetimeRatio = double(defenderCasualties) / double(defenderOrigMen);
+    const int defRatioSum = int(std::lround(defenderLifetimeRatio * double(defenderCasualties))) + defenderCasualties;
+    const int expectedAttackerDelta = int(std::lround(double(st.units[1].men) * defenderHigh)) + defRatioSum;
+    const int expectedDefenderDelta =
+        -int(std::lround(double(st.units[1].men) * defenderLow)) - int(std::lround(defRatioSum * 0.75));
+    REQUIRE(r.attackerMoraleChange == expectedAttackerDelta);  // regression guard, matches the sibling test
+    REQUIRE(r.defenderMoraleChange == expectedDefenderDelta);
+    const int expectedAttackerVp = int(std::lround(double(expectedAttackerDelta) * 0.1));
+    const int expectedDefenderVp = int(std::lround(double(expectedDefenderDelta) * 0.1));
+
+    // Attacker (side 0): pool/VP move by the raw delta / its rounded VP.
+    CHECK(st.moralePool[0] == expectedAttackerDelta);
+    CHECK(st.vpAccrued[0] == expectedAttackerVp);
+    CHECK(st.vpHexValue[0] == expectedAttackerVp);
+    // Defender (side 1): a DIFFERENT slot, its own delta/VP -- proves the
+    // side-indexed write isn't collapsing both sides onto one slot.
+    CHECK(st.moralePool[1] == expectedDefenderDelta);
+    CHECK(st.vpAccrued[1] == expectedDefenderVp);
+    CHECK(st.vpHexValue[1] == expectedDefenderVp);
+    // Mutation guard: a side-index swap (writing attacker's delta into slot
+    // 1 or vice versa) would fail the two checks above; this fixture's own
+    // attacker/defender deltas are provably different values (already
+    // asserted `!= -expectedDefenderDelta` and `!= 0` in the sibling test
+    // above), so a swap is not silently invisible here either.
+    CHECK(st.moralePool[0] != st.moralePool[1]);
 }
 
 TEST_CASE("resolveAttack: attackerMoraleChange/defenderMoraleChange are NONZERO (W2-A) even though "

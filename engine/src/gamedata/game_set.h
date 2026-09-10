@@ -41,11 +41,20 @@ struct Listing {
     std::vector<std::string> problems;
 };
 
-// One scenario's map: the .MPF metadata (mapdesc) plus every .MHX hex row
-// (maphex). loadScenarioSet cross-validates the two — hex count == xsize*ysize.
+// One scenario's map: the .MPF metadata (mapdesc), every .MHX hex row
+// (maphex), and the scenario's own .TMD terrain-modifier table (terrmod).
+// loadScenarioSet cross-validates the first two — hex count ==
+// xsize*ysize; `terrainMods` has no such cross-check here (the port's own
+// `.TMD` parser is row-count-agnostic; the shipped corpus's fixed 72-row
+// shape is enforced by the ORIGINAL engine's reader, not this one --
+// docs/formats/tmd.md's own "Stage 3 cross-check" section). A hand-built
+// test fixture that skips loadScenarioSet leaves this empty, which
+// `rules::terrainEffectSum`'s own overlay treats as "no terrain mod on any
+// hex" -- never a crash (Stage 10 Task 4).
 struct ScenarioMap {
     MapInfo info;
     std::vector<MapHex> hexes;
+    std::vector<TerrainMod> terrainMods;
 };
 
 // A scenario's roster (units/leaders/orgs) plus the resolved cross-references

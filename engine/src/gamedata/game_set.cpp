@@ -182,6 +182,12 @@ ScenarioSet loadScenarioSet(const GameDataPaths& paths,
             " hexes but " + mapdescPath.string() + " gives " +
             std::to_string(set.map.info.xsize) + "x" +
             std::to_string(set.map.info.ysize) + " = " + std::to_string(expected));
+    // Stage 10 Task 4: the scenario's own .TMD terrain-modifier table
+    // (manifest's terrmod= key), consumed by rules::terrainEffectSum's own
+    // [RE 00414bc0] overlay via MapHex::terrModIdx -- was parsed only by
+    // ad-hoc corpus round-trip tests before this task, never actually
+    // plumbed into ScenarioSet.
+    set.map.terrainMods = loadTerrainMods(resolveSiblingCaseInsensitive(dir, set.manifest.terrmod));
 
     std::vector<UnitRecord> units = loadUnits(resolveSiblingCaseInsensitive(dir, set.manifest.unitdata));
     std::vector<LeaderRecord> leaders = loadLeaders(resolveSiblingCaseInsensitive(dir, set.manifest.leader));
