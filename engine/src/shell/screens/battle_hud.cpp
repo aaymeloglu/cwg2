@@ -12,6 +12,8 @@
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
 #include "render/blit.h"
+#include "rules/ai_planner.h"
+#include "rules/combat.h"
 #include "rules/fire_estimate.h"
 #include "shell/screens/select_common.h"
 #include "ui/font_atlas.h"
@@ -39,7 +41,68 @@ int displayedStrength(const BattleUnit& u) {
     return organizationStrength(u.stat7, u.stat8, u.men);
 }
 
+// See battle_hud.h's own citation for the full 00417bc0 ladder this ports.
+UnitPanelMode selectedUnitMode(const BattleState& state, int unitIdx, const SpreadTable& unitTypes) {
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return UnitPanelMode::kNone;
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+
+    if (isRouted(unit))
+        return unit.mp >= unitFullMp(unit, unitTypes) ? UnitPanelMode::kRally : UnitPanelMode::kNone;
+
+    if (unit.mp < 2) return UnitPanelMode::kNone;
+    const int chargeCol = findColumn(unitTypes, "Charge?");
+    if (cellIntAt(unitTypes, unit.unitTypeIdx, chargeCol, 0) == 0) return UnitPanelMode::kNone;
+    const int cls = unitClassOf(unit, unitTypes);
+    if (!(cls == 1 || cls == 5 || unit.formation == 1)) return UnitPanelMode::kNone;
+
+    // The enemy-count radius gate applies ONLY for class 1/5 -- "radius is 0
+    // for neither of those" (the pin's own reading): a unit reaching this
+    // rung via the bare `formation==1` arm (neither class 1 nor 5) has no
+    // radius to fail, so it skips this gate entirely rather than probing
+    // countEnemiesWithinRange with a meaningless radius.
+    if (cls == 1) {
+        if (countEnemiesWithinRange(state, unitIdx, unit.hexId, 2) < 1) return UnitPanelMode::kNone;
+    } else if (cls == 5) {
+        if (countEnemiesWithinRange(state, unitIdx, unit.hexId, 4) < 1) return UnitPanelMode::kNone;
+    }
+
+    if (unit.supply < 2) return UnitPanelMode::kNone;
+
+    // The MP threshold likewise only constrains class 1/5 -- the bare
+    // `formation==1` arm (neither class) has no stated threshold beyond the
+    // `mp>=2` gate already passed above.
+    if (cls == 1) {
+        if (unit.formation == 0 && !(unit.mp > 9)) return UnitPanelMode::kNone;
+        if (unit.formation == 1 && !(unit.mp > 6)) return UnitPanelMode::kNone;
+    } else if (cls == 5) {
+        if (!(unit.mp > 9)) return UnitPanelMode::kNone;
+    }
+
+    return UnitPanelMode::kCharge;
+}
+
 namespace {
+
+// Stage 11 Task 5: the mode/orders icon's own SCRNPART.LBM cells (orders.md
+// "1b. Charge" §2's own pin, sheet_'s coordinate space) -- all 0x4a x 0x19
+// (74x25). `none`/`rally` are SIDE-INDEPENDENT (one variant each, at row
+// 0x133); the Charge on/off pair is the only side-mirrored family (row
+// 0x133 Confederate, row 0x14d Union) -- (0xde,0x14d) is an orphaned
+// duplicate bugle cell, unused. Draws the pair for the panel's OWN side
+// (panel 0 = Confederate, panel 1 = Union).
+Rect modeIconSrcRect(UnitPanelMode mode, bool armed, int side) {
+    constexpr int kCellW = 0x4a, kCellH = 0x19;
+    constexpr int kRowConfed = 0x133, kRowUnion = 0x14d;
+    switch (mode) {
+        case UnitPanelMode::kNone:
+            return {0, kRowConfed, kCellW, kCellH};
+        case UnitPanelMode::kRally:
+            return {0xde, kRowConfed, kCellW, kCellH};
+        case UnitPanelMode::kCharge:
+            return {armed ? 0x94 : 0x4a, side == 1 ? kRowUnion : kRowConfed, kCellW, kCellH};
+    }
+    return {0, kRowConfed, kCellW, kCellH};
+}
 
 // --- Bottom-bar geometry -----------------------------------------------
 // CODE-EXACT, ui_RegisterUiWindows (00440270) case 0x3a0/0x3a1's CreateWindow
@@ -791,8 +854,18 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     const int idx = *lastSelected_[size_t(side)];
     if (idx < 0 || size_t(idx) >= model.state.units.size()) return;
     const BattleUnit& bu = model.state.units[size_t(idx)];
-    const UnitRecord& u = model.set.roster.units[size_t(bu.rosterIndex)];
     const Roster& roster = model.set.roster;
+    // Ledger S7-6 fix (fold at next touch of this site, paid here): bounds-
+    // checked the same way rules::unitTypeIdOf (battle_state.cpp) reads the
+    // identical rosterIndex join -- a stale/out-of-range index degrades to
+    // "no roster record" (only the org-name draw below needs `u`; every
+    // other read in this method comes off `bu`), never a crash. The other
+    // seven sites this ledger row's own census names stay OPEN -- this is
+    // not the full hoist, just the one site this task's own diff touches.
+    const UnitRecord* u =
+        (bu.rosterIndex >= 0 && size_t(bu.rosterIndex) < roster.units.size())
+            ? &roster.units[size_t(bu.rosterIndex)]
+            : nullptr;
 
     const PanelLayout& layout = side == 0 ? kLeftLayout : kRightLayout;
     const Rect panel = panelRect(side);
@@ -816,7 +889,7 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
         if (leaderIdx >= 0 && size_t(leaderIdx) < roster.leaders.size())
             nameFont->drawTextPreserve(fb, panel.x + kLeaderNameX[side], panel.y + kNameY,
                                        roster.leaders[size_t(leaderIdx)].name);
-        const int orgIdx = roster.orgIndex(u);
+        const int orgIdx = u ? roster.orgIndex(*u) : -1;
         if (orgIdx >= 0)
             nameFont->drawTextPreserve(fb, panel.x + kOrgNameX[side], panel.y + kNameY,
                                        roster.orgs[size_t(orgIdx)].name);
@@ -998,10 +1071,21 @@ void BattleHud::drawUnitPanel(AppContext& ctx, IndexedFramebuffer& fb, const Bat
     }
     if (!thumbDrawn) drawFrame(fb, thumbRect.x, thumbRect.y, thumbRect.w, thumbRect.h, kInkGold);
 
-    // Mode/orders icon plate: frame only (art still deferred -- see modeIcon's
-    // own citation, unrelated to Round-3).
+    // Mode/orders icon plate (Stage 11 Task 5, orders.md "1b. Charge" §2's
+    // own input_GetSelectedUnitMode pin): a 4-cell family blitted from
+    // SCRNPART.LBM -- none/charge-off/charge-on/rally-bugle, the charge pair
+    // mirrored per side (selectedUnitMode/modeIconSrcRect's own citations
+    // have the full ladder/cell layout). Frame-only fallback (art still
+    // deferred) when the sheet or the combat tables aren't attached,
+    // matching every other best-effort art degrade in this file.
     const Rect modeIconRect = offsetBy(layout.modeIcon, panel.x, panel.y);
-    drawFrame(fb, modeIconRect.x, modeIconRect.y, modeIconRect.w, modeIconRect.h, kInkGold);
+    if (sheetLoaded_ && unitTypes_) {
+        const UnitPanelMode mode = selectedUnitMode(model.state, idx, *unitTypes_);
+        const Rect src = modeIconSrcRect(mode, chargeArmed_[size_t(side)], side);
+        blitImageRect(fb, sheet_, src.x, src.y, src.w, src.h, modeIconRect.x, modeIconRect.y);
+    } else {
+        drawFrame(fb, modeIconRect.x, modeIconRect.y, modeIconRect.w, modeIconRect.h, kInkGold);
+    }
 }
 
 void BattleHud::drawMinimap(AppContext& ctx, IndexedFramebuffer& fb, const BattleModel& model,

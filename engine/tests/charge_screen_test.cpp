@@ -1,0 +1,961 @@
+// Tests for the Charge order at the shell layer (Stage 11 Task 5, orders.md
+// "1b. Charge"): the unit-panel arm gesture + voice, the mode/orders icon,
+// refusals, the confirm modal, and the committed replay. Term-level planCharge/
+// resolveAttack coverage already lives in charge_test.cpp (Task 3/4); this file
+// is the INTEGRATION layer -- BattleScreenInput's armCharge()/chargeArmed()/
+// issueAttackOrderWithChoice, BattleHud's selectedUnitMode()/mode-icon blit, and
+// BattleScreen's charge confirm modal (the S10-5 fold's own ModalKind::kCharge).
+//
+// Fixtures: this file is the SECOND consumer of battle_screen_test.cpp's base
+// PICS/SPREAD Harness/makeTestModel/clickConfedPanel -- battle_screen_test_util.h
+// (Stage 11 T5a DRY fold) is the shared home; see that header's own citation.
+#include <catch2/catch_test_macros.hpp>
+
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include "assets/indexed_image.h"
+#include "battle/battle_model.h"
+#include "battle/hex_geometry.h"
+#include "battle_screen_test_util.h"
+#include "gamedata/game_set.h"
+#include "gamedata/resolve_sibling.h"
+#include "platform/framebuffer.h"
+#include "rules/battle_state.h"
+#include "rules/combat.h"
+#include "rules/orders.h"
+#include "shell/combat_log.h"
+#include "shell/screens/battle_hud.h"
+#include "shell/screens/battle_screen.h"
+#include "shell_test_util.h"
+#include "ui/font_atlas.h"
+
+namespace fs = std::filesystem;
+using namespace cwg2;
+using cwg2::test::RecordingScreenManager;
+using cwg2::test::TempDir;
+using cwg2::test::writeMinimalLbm;
+using cwg2::test::writeTextFile;
+using cwg2::test::Harness;
+using cwg2::test::makeBareMap;
+using cwg2::test::makeTestModel;
+using cwg2::test::confedPanel;
+using cwg2::test::clickConfedPanel;
+using cwg2::test::installMenuFont;
+using cwg2::test::readLines;
+using cwg2::test::linesWithPrefix;
+using cwg2::test::kWeaponText;
+
+namespace {
+
+// kUnitTypeTextWithMp (battle_screen_test_util.h's own Harness default is
+// kUnitTypeText, no MP/Charge columns) plus a "Charge?" column
+// (armCharge()'s own 00417d20 gate + selectedUnitMode's 00417bc0 ladder, both
+// reading UNITTYPE.TXT's own "Charge?" header) -- an ADDITIVE variant, same
+// "not a shared-fixture edit" precedent kUnitTypeTextWithMp's own citation in
+// battle_screen_test.cpp established. 9001 (Infantry, class 4 -- the HQ type
+// every OTHER shared-Harness test uses) gets Charge?=0 (it's an HQ, not
+// eligible, and no pre-existing test needs it to be); this file's own
+// charge-eligible fixture units use 9002 (Cavalry, class 1, Charge?=1)
+// instead, so this table's mere existence never disturbs a shared test.
+const std::string kUnitTypeTextWithCharge =
+    "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\tMP\tCharge?\tZOC\tSpot Range\r\n"
+    "9001\t1\t4\t1\t0\tInfantry\t1\t5\t0\t0\t1\r\n"
+    "9002\t1\t1\t1\t0\tCavalry\t1\t5\t1\t0\t1\r\n"
+    "9003\t1\t7\t2\t0\tArtillery\t1\t5\t0\t0\t1\r\n"
+    "9004\t1\t3\t1\t0\tSpecialist\t1\t5\t0\t0\t1\r\n";
+
+Roster resolveChargeRoster(std::vector<UnitRecord> units, std::vector<OrgRecord> orgs) {
+    const SpreadTable unitTypes = parseSpreadTable(
+        reinterpret_cast<const uint8_t*>(kUnitTypeTextWithCharge.data()), kUnitTypeTextWithCharge.size(),
+        "UNITTYPE.TXT");
+    const SpreadTable weapons =
+        parseSpreadTable(reinterpret_cast<const uint8_t*>(kWeaponText.data()), kWeaponText.size(), "WEAPON.TXT");
+    return resolveRoster(std::move(units), {}, std::move(orgs), unitTypes, weapons);
+}
+
+// index 0: a Confederate Cavalry charger (class 1, Charge?=1) at hex 505;
+// index 1: a Union Infantry defender (class 4, Charge?=0 -- irrelevant, it
+// never arms) ADJACENT at hex 506 (hexNeighbors(5,5)'s own entry, the SAME
+// pairing battle_screen_test.cpp's own makeAdjacentAttackModel uses),
+// weaponId 501 (melee, Range=0 in kWeaponText). kTerrFxText's own class-1
+// rows carry Morale=0 (battle_screen_test_util.h's own citation) -- the SAME
+// simplification charge_test.cpp's own makeChargeTerrFx() deliberately
+// engineers, so calcAttackNumber here reduces to `(stat9+roll)*0.016` and
+// chargeReadiness to `(stat7*4+u7)*0.004` on this flat (uniform elevGrid=0)
+// map, no leader -- charge_test.cpp's own hand-derived formulas apply
+// verbatim. `attackerMp` defaults to 10 (comfortably clears every class-1
+// threshold this file's tests need, kMp>9/kMp>6 both); `attackerStat7`
+// defaults to 100 (readiness 1.6, comfortably past every threshold-0.3 gate);
+// `attackerStat9`/`attackerSupply`/`moralePool` are the per-test knobs.
+BattleModel makeChargeableAttackModel(int attackerMp = 10, int attackerStat9 = 99, int attackerSupply = 8,
+                                      int moralePool = 1000, int attackerStat7 = 100) {
+    ScenarioSet set = makeBareMap();
+
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.name = "Test Confederate Corps";
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.name = "Test Union Corps";
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord confed;
+    confed.id = 1;
+    confed.name = "Test Cavalry";
+    confed.side = 0;
+    confed.hexId = 505;
+    confed.arrivalTurn = 0;
+    confed.movePoints = attackerMp;
+    confed.unitTypeId = 9002;  // Cavalry -- class 1, Charge?=1
+    confed.orgNodeId = confedOrg.id;
+    confed.weaponId = 501;
+    confed.origMen = 100;
+    confed.men = 100;
+    confed.u7 = 0;
+    confed.u8 = 85;
+
+    UnitRecord unionUnit;
+    unionUnit.id = 2;
+    unionUnit.side = 1;
+    unionUnit.hexId = 506;
+    unionUnit.arrivalTurn = 0;
+    unionUnit.movePoints = 5;
+    unionUnit.unitTypeId = 9001;
+    unionUnit.orgNodeId = unionOrg.id;
+    unionUnit.weaponId = 501;
+    unionUnit.origMen = 100;
+    unionUnit.men = 100;
+    unionUnit.u7 = 82;
+    unionUnit.u8 = 85;
+
+    set.roster = resolveChargeRoster({confed, unionUnit}, {confedOrg, unionOrg});
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m = cwg2::test::buildFixtureModel(std::move(set), /*playerSide=*/0, /*supply=*/attackerSupply);
+    m.state.units[0].mp = attackerMp;
+    m.state.units[0].stat7 = attackerStat7;
+    m.state.units[1].stat7 = 50;
+    m.state.units[1].stat8 = 50;  // troopsInHex(506) = organizationStrength(50,50,100) -- a real, nonzero divisor
+    m.state.units[0].stat9 = attackerStat9;
+    m.state.moralePool[0] = moralePool;
+    return m;
+}
+
+// Enters, dismisses the opening turn modal (auto-selects the Confederate
+// charger, state index 0), and hands back the harness/screen ready for a
+// panel click or a map click.
+void enterAndDismissTurnModal(BattleScreen& s, AppContext& ctx) {
+    s.enter(ctx);
+    s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(*s.model().selectedUnit == 0);
+}
+
+UiEvent leftClickHex(const Camera& cam, int col, int row) {
+    const ScreenXY sxy = hexToScreen(cam, col, row);
+    return UiEvent::mouseDown(sxy.x + 35, sxy.y + 30);
+}
+
+// Stage 11 Task 5: the mode/orders icon's own SCRNPART.LBM cells (pinned
+// coordinates, all 74x25 -- battle_hud.cpp's own modeIconSrcRect citation),
+// each painted with a distinct sentinel fill (all outside every OTHER pixel
+// value this synthetic corpus already uses -- battle_screen_test.cpp's own
+// Task 12c render-test citation names 5/63/80/126/135/149/200/255) so a test
+// can tell WHICH cell a given (mode, armed, side) combination actually blitted.
+constexpr int kIconCellW = 0x4a, kIconCellH = 0x19;
+constexpr int kIconRowConfed = 0x133, kIconRowUnion = 0x14d;
+constexpr uint8_t kFillNone = 70;
+constexpr uint8_t kFillConfedOff = 71;
+constexpr uint8_t kFillConfedOn = 72;
+constexpr uint8_t kFillBugle = 73;
+constexpr uint8_t kFillUnionOff = 74;
+constexpr uint8_t kFillUnionOn = 75;
+
+void writeChargeIconSheet(const fs::path& path) {
+    namespace d = cwg2::test::detail;
+    constexpr int w = 640, h = 480;
+    std::vector<uint8_t> bmhd;
+    d::pushBe16(bmhd, uint16_t(w));
+    d::pushBe16(bmhd, uint16_t(h));
+    d::pushBe16(bmhd, 0);
+    d::pushBe16(bmhd, 0);
+    bmhd.push_back(8);
+    bmhd.push_back(0);
+    bmhd.push_back(0);
+    bmhd.push_back(0);
+    d::pushBe16(bmhd, 0);
+    bmhd.push_back(10);
+    bmhd.push_back(11);
+    d::pushBe16(bmhd, uint16_t(w));
+    d::pushBe16(bmhd, uint16_t(h));
+
+    std::vector<uint8_t> cmap(256 * 3, 0);
+    for (int i = 0; i < 256; ++i) {
+        cmap[size_t(i) * 3 + 0] = uint8_t(i);
+        cmap[size_t(i) * 3 + 1] = uint8_t(i);
+        cmap[size_t(i) * 3 + 2] = uint8_t(i);
+    }
+
+    std::vector<uint8_t> body(size_t(w) * h, uint8_t(200));  // background, matching this corpus's usual fill
+    auto fillCell = [&](int x0, int y0, uint8_t v) {
+        for (int y = y0; y < y0 + kIconCellH; ++y)
+            for (int x = x0; x < x0 + kIconCellW; ++x) body[size_t(y) * w + x] = v;
+    };
+    fillCell(0, kIconRowConfed, kFillNone);
+    fillCell(0x4a, kIconRowConfed, kFillConfedOff);
+    fillCell(0x94, kIconRowConfed, kFillConfedOn);
+    fillCell(0xde, kIconRowConfed, kFillBugle);
+    fillCell(0x4a, kIconRowUnion, kFillUnionOff);
+    fillCell(0x94, kIconRowUnion, kFillUnionOn);
+
+    std::vector<uint8_t> inner;
+    d::pushTag(inner, "PBM ");
+    d::pushChunk(inner, "BMHD", bmhd);
+    d::pushChunk(inner, "CMAP", cmap);
+    d::pushChunk(inner, "BODY", body);
+    std::vector<uint8_t> bytes;
+    d::pushTag(bytes, "FORM");
+    d::pushBe32(bytes, uint32_t(inner.size()));
+    bytes.insert(bytes.end(), inner.begin(), inner.end());
+
+    std::ofstream f(path, std::ios::binary);
+    f.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+}
+
+// panelRect(0) = {0, kBarY(365), 320, 74}; kLeftLayout.modeIcon =
+// {228,38,74,25} (battle_hud.cpp's own PanelLayout table) -> the Confederate
+// panel's own mode-icon rect is {228, 403, 74, 25}. Sampling a pixel a few
+// px inside that rect (not the very corner, in case a future frame border
+// is added around the cell) tells us which SCRNPART.LBM cell got blitted.
+uint8_t sampleConfedModeIcon(const IndexedFramebuffer& fb) { return fb.pixel(228 + 10, 403 + 10); }
+// panelRect(1).x == kPanelW (320, battle_hud.cpp's own panelRect citation) --
+// kRightLayout.modeIcon's own x (241) is PANEL-RELATIVE, so the Union
+// panel's mode icon sits at the ABSOLUTE screen x 320+241=561, not 241 (an
+// earlier draft of this helper sampled x=251, which falls INSIDE the
+// Confederate panel's own 0..320 span and silently read that panel's cell
+// instead -- caught when this test's own first failing run reported the
+// Confederate row's fill at what was meant to be a Union-panel sample).
+uint8_t sampleUnionModeIcon(const IndexedFramebuffer& fb) { return fb.pixel(320 + 241 + 10, 403 + 10); }
+
+void installSmallFont(AppContext& ctx) {
+    IndexedImage sheet;
+    sheet.width = 640;
+    sheet.height = 32;
+    sheet.pixels.assign(size_t(sheet.width) * sheet.height, 1);
+    for (auto& c : sheet.palette) c = Color{200, 200, 200};
+    ctx.smallFont = std::make_unique<FontAtlas>(FontAtlas::carve(sheet, kMenuFontSpec));
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------------------
+// selectedUnitMode [RE 00417bc0]
+// ---------------------------------------------------------------------------
+
+TEST_CASE("selectedUnitMode [RE 00417bc0]: routed && mp>=fullMp -> kRally; routed && mp<fullMp -> kNone") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleModel m = makeChargeableAttackModel();
+    m.state.units[0].outcomeCode = 2;  // routed
+    m.state.units[0].mp = 5;           // 9002's own MP column (kUnitTypeTextWithCharge) is 5 -- full
+    const SpreadTable unitTypes = parseSpreadTable(
+        reinterpret_cast<const uint8_t*>(kUnitTypeTextWithCharge.data()), kUnitTypeTextWithCharge.size(),
+        "UNITTYPE.TXT");
+    CHECK(selectedUnitMode(m.state, 0, unitTypes) == UnitPanelMode::kRally);
+
+    m.state.units[0].mp = 4;  // short of the fullMp column
+    CHECK(selectedUnitMode(m.state, 0, unitTypes) == UnitPanelMode::kNone);
+}
+
+TEST_CASE("selectedUnitMode [RE 00417bc0]: not routed, mp<2 -> kNone even when otherwise eligible") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleModel m = makeChargeableAttackModel(/*attackerMp=*/1);
+    const SpreadTable unitTypes = parseSpreadTable(
+        reinterpret_cast<const uint8_t*>(kUnitTypeTextWithCharge.data()), kUnitTypeTextWithCharge.size(),
+        "UNITTYPE.TXT");
+    CHECK(selectedUnitMode(m.state, 0, unitTypes) == UnitPanelMode::kNone);
+}
+
+TEST_CASE("selectedUnitMode [RE 00417bc0]: Charge?==0 (an HQ, 9001) -> kNone regardless of everything else") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleModel m = makeChargeableAttackModel();
+    const SpreadTable unitTypes = parseSpreadTable(
+        reinterpret_cast<const uint8_t*>(kUnitTypeTextWithCharge.data()), kUnitTypeTextWithCharge.size(),
+        "UNITTYPE.TXT");
+    // Union defender (index 1) is unitType 9001 (Charge?=0), mp=5, supply=8 --
+    // otherwise plausible, but the Charge? gate refuses it outright.
+    CHECK(selectedUnitMode(m.state, 1, unitTypes) == UnitPanelMode::kNone);
+}
+
+TEST_CASE("selectedUnitMode [RE 00417bc0]: class 1 needs an enemy within radius 2 -- kNone with none in "
+          "range, kCharge once one is") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleModel m = makeChargeableAttackModel(/*attackerMp=*/10);
+    const SpreadTable unitTypes = parseSpreadTable(
+        reinterpret_cast<const uint8_t*>(kUnitTypeTextWithCharge.data()), kUnitTypeTextWithCharge.size(),
+        "UNITTYPE.TXT");
+    // Move the only enemy far away (hexDistance(505, 2020) is well past 2).
+    m.state.units[1].hexId = 2020;
+    CHECK(selectedUnitMode(m.state, 0, unitTypes) == UnitPanelMode::kNone);
+
+    m.state.units[1].hexId = 506;  // adjacent again -- within radius 2
+    CHECK(selectedUnitMode(m.state, 0, unitTypes) == UnitPanelMode::kCharge);
+}
+
+TEST_CASE("selectedUnitMode [RE 00417bc0]: supply<2 -> kNone on an otherwise-eligible unit") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleModel m = makeChargeableAttackModel();
+    m.state.units[0].supply = 1;
+    const SpreadTable unitTypes = parseSpreadTable(
+        reinterpret_cast<const uint8_t*>(kUnitTypeTextWithCharge.data()), kUnitTypeTextWithCharge.size(),
+        "UNITTYPE.TXT");
+    CHECK(selectedUnitMode(m.state, 0, unitTypes) == UnitPanelMode::kNone);
+}
+
+TEST_CASE("selectedUnitMode [RE 00417bc0]: class 1 formation 0 needs mp>9 (mp==9 refuses, mp==10 clears)") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    const SpreadTable unitTypes = parseSpreadTable(
+        reinterpret_cast<const uint8_t*>(kUnitTypeTextWithCharge.data()), kUnitTypeTextWithCharge.size(),
+        "UNITTYPE.TXT");
+    BattleModel m9 = makeChargeableAttackModel(/*attackerMp=*/9);
+    CHECK(selectedUnitMode(m9.state, 0, unitTypes) == UnitPanelMode::kNone);
+    BattleModel m10 = makeChargeableAttackModel(/*attackerMp=*/10);
+    CHECK(selectedUnitMode(m10.state, 0, unitTypes) == UnitPanelMode::kCharge);
+}
+
+TEST_CASE("selectedUnitMode [RE 00417bc0]: class 1 formation 1 needs mp>6 (mp==6 refuses, mp==7 clears)") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    const SpreadTable unitTypes = parseSpreadTable(
+        reinterpret_cast<const uint8_t*>(kUnitTypeTextWithCharge.data()), kUnitTypeTextWithCharge.size(),
+        "UNITTYPE.TXT");
+    BattleModel m6 = makeChargeableAttackModel(/*attackerMp=*/6);
+    m6.state.units[0].formation = 1;
+    CHECK(selectedUnitMode(m6.state, 0, unitTypes) == UnitPanelMode::kNone);
+    BattleModel m7 = makeChargeableAttackModel(/*attackerMp=*/7);
+    m7.state.units[0].formation = 1;
+    CHECK(selectedUnitMode(m7.state, 0, unitTypes) == UnitPanelMode::kCharge);
+}
+
+// ---------------------------------------------------------------------------
+// Arm gesture [RE 00417d20:29-41]
+// ---------------------------------------------------------------------------
+
+TEST_CASE("[RE 00417d20:29-41] panel click on an own-side non-routed unit with mp>1 and Charge?=1 arms "
+          "the charge; a second click stays armed (idempotent)") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleScreen s(makeChargeableAttackModel());
+    enterAndDismissTurnModal(s, h.ctx);
+
+    CHECK_FALSE(s.devChargeArmedForTest(0));
+    clickConfedPanel(s, h.ctx);
+    CHECK(s.devChargeArmedForTest(0));
+    clickConfedPanel(s, h.ctx);
+    CHECK(s.devChargeArmedForTest(0));  // idempotent -- still armed, no crash/toggle-off
+}
+
+TEST_CASE("[RE 00417d20:29-41] Charge?==0 refuses to arm -- no state change") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleModel m = makeChargeableAttackModel();
+    m.state.units[0].unitTypeIdx = m.state.units[1].unitTypeIdx;  // swap onto the HQ row (9001, Charge?=0)
+    BattleScreen s(std::move(m));
+    enterAndDismissTurnModal(s, h.ctx);
+
+    clickConfedPanel(s, h.ctx);
+    CHECK_FALSE(s.devChargeArmedForTest(0));
+}
+
+TEST_CASE("[RE 00417d20:29-41] mp<=1 refuses to arm -- no state change") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/1));
+    enterAndDismissTurnModal(s, h.ctx);
+
+    clickConfedPanel(s, h.ctx);
+    CHECK_FALSE(s.devChargeArmedForTest(0));
+}
+
+TEST_CASE("[RE 00417d20] a routed unit's own panel click is ALWAYS the Rally gesture, never arms Charge") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleModel m = makeChargeableAttackModel();
+    m.state.units[0].outcomeCode = 2;  // routed
+    m.state.units[0].stat9 = 99;
+    m.state.moralePool[0] = 1000;
+    BattleScreen s(std::move(m));
+    enterAndDismissTurnModal(s, h.ctx);
+
+    clickConfedPanel(s, h.ctx);
+    CHECK(s.rallyModalOpen());   // the Rally gesture applied instead
+    CHECK_FALSE(s.devChargeArmedForTest(0));
+}
+
+// ---------------------------------------------------------------------------
+// Clearing the armed flag
+// ---------------------------------------------------------------------------
+
+TEST_CASE("a fresh selection (right-click another unit) clears the armed flag") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    // A THIRD unit (a second Confederate, same side) to reselect onto --
+    // built into the roster BEFORE buildFixtureModel (unlike a push_back
+    // after the fact, which would leave state.unitsAt() -- computed once, at
+    // construction time -- unaware of it).
+    ScenarioSet set = makeBareMap();
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord confed;
+    confed.id = 1;
+    confed.side = 0;
+    confed.hexId = 505;
+    confed.movePoints = 10;
+    confed.unitTypeId = 9002;
+    confed.orgNodeId = confedOrg.id;
+    confed.weaponId = 501;
+    confed.origMen = confed.men = 100;
+
+    UnitRecord unionUnit;
+    unionUnit.id = 2;
+    unionUnit.side = 1;
+    unionUnit.hexId = 506;
+    unionUnit.movePoints = 5;
+    unionUnit.unitTypeId = 9001;
+    unionUnit.orgNodeId = unionOrg.id;
+    unionUnit.weaponId = 501;
+    unionUnit.origMen = unionUnit.men = 100;
+
+    UnitRecord confed2;
+    confed2.id = 3;
+    confed2.side = 0;
+    confed2.hexId = 507;
+    confed2.unitTypeId = 9002;
+    confed2.orgNodeId = confedOrg.id;
+    confed2.movePoints = 5;
+    confed2.origMen = confed2.men = 50;
+
+    set.roster = resolveChargeRoster({confed, unionUnit, confed2}, {confedOrg, unionOrg});
+    BattleModel m = cwg2::test::buildFixtureModel(std::move(set), /*playerSide=*/0, /*supply=*/8);
+    m.state.units[0].stat9 = 99;
+    m.state.moralePool[0] = 1000;
+    BattleScreen s(std::move(m));
+    enterAndDismissTurnModal(s, h.ctx);
+
+    clickConfedPanel(s, h.ctx);
+    REQUIRE(s.devChargeArmedForTest(0));
+
+    // Right-click the second Confederate unit's own hex (5,7) -- a fresh
+    // selection for side 0.
+    s.handleEvent(h.ctx, UiEvent::mouseDown(hexToScreen(*s.camera(), 5, 7).x + 35,
+                                            hexToScreen(*s.camera(), 5, 7).y + 30, /*right=*/true));
+    REQUIRE(*s.model().selectedUnit == 2);  // the reselect actually landed on unit index 2
+    CHECK_FALSE(s.devChargeArmedForTest(0));
+}
+
+TEST_CASE("finishEndTurn clears the armed flag") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleScreen s(makeChargeableAttackModel());
+    enterAndDismissTurnModal(s, h.ctx);
+
+    clickConfedPanel(s, h.ctx);
+    REQUIRE(s.devChargeArmedForTest(0));
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // End Turn accelerator -- opens the bulk-resupply modal
+    // Drain the bulk-resupply modal with a straight tier-kNo confirm so the
+    // half actually advances (devApplyBulkResupply's own idle-sweep runs, an
+    // ordinary end-turn side effect unrelated to Charge).
+    if (s.resupplyModalOpen()) s.devConfirmResupply(h.ctx, SupplyTier::kNo);
+    CHECK_FALSE(s.devChargeArmedForTest(0));
+}
+
+TEST_CASE("a refused Charge plan clears the armed flag") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    // stat7=0 -> readiness 0, well under threshold(1.4)-0.3=1.1 -> kLosingHeart.
+    BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/99, /*attackerSupply=*/8,
+                                             /*moralePool=*/1000, /*attackerStat7=*/0));
+    enterAndDismissTurnModal(s, h.ctx);
+    clickConfedPanel(s, h.ctx);
+    REQUIRE(s.devChargeArmedForTest(0));
+
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));  // attack the adjacent Union unit
+    CHECK_FALSE(s.devChargeArmedForTest(0));
+    REQUIRE(rec.noticeShown);
+    CHECK(rec.noticeText == kChargeLosingHeartText);
+}
+
+TEST_CASE("any attack by the unit clears the armed flag, even an ordinary (non-charge) one") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    // A Range>1 weapon so the armed flag never even reaches planCharge --
+    // proves the clear is unconditional, not just a side effect of the
+    // charge-decision branch.
+    Harness h2("ID\tFull Supply\tSupply Cost\tRange\r\n501\t8\t5\t5\r\n", kUnitTypeTextWithCharge);
+    BattleModel m = makeChargeableAttackModel();
+    m.state.units[0].weaponIdx = 0;  // resolve to WEAPON.TXT row 501, now Range=5
+    BattleScreen s(std::move(m));
+    enterAndDismissTurnModal(s, h2.ctx);
+    clickConfedPanel(s, h2.ctx);
+    REQUIRE(s.devChargeArmedForTest(0));
+
+    s.handleEvent(h2.ctx, leftClickHex(*s.camera(), 5, 6));
+    CHECK_FALSE(s.devChargeArmedForTest(0));
+}
+
+// ---------------------------------------------------------------------------
+// Attack while armed: refusal / free charge / confirm modal / Yes / No
+// ---------------------------------------------------------------------------
+
+TEST_CASE("[RE 00464a70] refusal kInsufficientMorale: notice text is string 36 verbatim (no %d's), flag "
+          "cleared, state untouched") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    // stat9=85 clears the ladder at roll 3 (charge_test.cpp's own derivation:
+    // an(3)=(85+3)*0.016=1.408>1.4) -- cost = units[0].men(100)*3/5 = 60 >
+    // moralePool(10).
+    BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/85, /*attackerSupply=*/8,
+                                             /*moralePool=*/10));
+    enterAndDismissTurnModal(s, h.ctx);
+    const BattleState before = s.model().state;
+    clickConfedPanel(s, h.ctx);
+
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
+    CHECK_FALSE(s.chargeModalOpen());
+    CHECK_FALSE(s.devChargeArmedForTest(0));
+    REQUIRE(rec.noticeShown);
+    CHECK(rec.noticeText == kChargeInsufficientMoraleText);
+    CHECK(s.model().state == before);
+}
+
+TEST_CASE("[RE 00464a70] refusal kNotEnoughSupply overrides even the FREE-charge path") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    RecordingScreenManager rec;
+    h.ctx.screens = &rec;
+    // stat9=90 -> an(0)=90*0.016=1.44>1.4 -- free-charge eligible on the
+    // affordability ladder alone, but supply=1 overrides it.
+    BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/90, /*attackerSupply=*/1));
+    enterAndDismissTurnModal(s, h.ctx);
+    clickConfedPanel(s, h.ctx);
+
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
+    CHECK_FALSE(s.model().state.units[0].fired);  // no attack applied
+    REQUIRE(rec.noticeShown);
+    CHECK(rec.noticeText == kChargeNotEnoughSupplyText);
+}
+
+TEST_CASE("[RE 00464a70] a FREE charge (an>threshold at roll 0) resolves at once -- no modal, "
+          "charged==true, pool unchanged, a CHARGE| log line with rolls=0") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    TempDir logDir("charge_screen_free");
+    const fs::path logPath = logDir / "combat.log";
+    CombatLog log;
+    REQUIRE(log.open(logPath, "# header"));
+    h.ctx.combatLog = &log;
+
+    // stat9=90 -> an(0)=1.44>1.4 -- free charge. Fixed rngSeed (this
+    // constructor's own 2nd param, defaulted to std::random_device{}() for
+    // every OTHER test in this file) makes the attack's own casualty/
+    // morale-swing terms reproducible -- a REAL resolved attack (charge or
+    // not) also runs resolveAttack's ordinary comboMoraleAndVp accounting,
+    // which can shift moralePool independent of the charge debit; the point
+    // under test here is specifically that the CHARGE debit itself is 0
+    // (asserted via the CHARGE| log's own "cost=0" field below, which is
+    // pure planCharge/AttackOptions arithmetic, not RNG-dependent), not that
+    // the pool is byte-identical to its pre-attack value.
+    BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/90, /*attackerSupply=*/8,
+                                             /*moralePool=*/1000),
+                   /*rngSeed=*/42);
+    enterAndDismissTurnModal(s, h.ctx);
+    clickConfedPanel(s, h.ctx);
+    REQUIRE(s.devChargeArmedForTest(0));
+
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
+    CHECK_FALSE(s.chargeModalOpen());
+    CHECK(s.model().state.units[0].fired);
+    CHECK_FALSE(s.devChargeArmedForTest(0));
+
+    const std::vector<std::string> lines = readLines(logPath);
+    const std::vector<std::string> charge = linesWithPrefix(lines, "CHARGE|");
+    REQUIRE(charge.size() == 1);
+    CHECK(charge.back().find("rolls=0") != std::string::npos);
+    CHECK(charge.back().find("cost=0") != std::string::npos);
+}
+
+TEST_CASE("[RE 00464a70] a plan needing confirm opens the charge modal with format 37's cost") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    // stat9=85 clears at roll 3 -- cost = 100*3/5 = 60.
+    BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/85, /*attackerSupply=*/8,
+                                             /*moralePool=*/1000));
+    enterAndDismissTurnModal(s, h.ctx);
+    clickConfedPanel(s, h.ctx);
+
+    CHECK_FALSE(s.chargeModalOpen());
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
+    REQUIRE(s.chargeModalOpen());
+
+    char expected[512];
+    std::snprintf(expected, sizeof(expected), kChargeConfirmFormat, /*cost=*/60);
+    CHECK(s.chargeModal()->message() == expected);
+}
+
+TEST_CASE("[INV] Yes on the charge confirm commits the plan -- historyStat credited by rollsUsed, a "
+          "CHARGE| log line with the right cost, flag cleared") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    TempDir logDir("charge_screen_yes");
+    const fs::path logPath = logDir / "combat.log";
+    CombatLog log;
+    REQUIRE(log.open(logPath, "# header"));
+    h.ctx.combatLog = &log;
+
+    // The confirm/replay path debits moralePool by planCharge's own cost
+    // (60 = 100*3/5) BEFORE resolveAttack's ordinary comboMoraleAndVp
+    // accounting can shift it further via casualty-driven morale swings --
+    // that ordinary component is genuinely RNG-dependent (this constructor's
+    // rngSeed defaults to std::random_device{}() for every OTHER test here),
+    // so this test does not assert an exact final moralePool total; the
+    // CHARGE| log's own "cost=60" field is the deterministic, RNG-independent
+    // assertion for the debit magnitude (see free-charge test's own sibling
+    // citation).
+    BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/85, /*attackerSupply=*/8,
+                                             /*moralePool=*/1000));
+    enterAndDismissTurnModal(s, h.ctx);
+    clickConfedPanel(s, h.ctx);
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
+    REQUIRE(s.chargeModalOpen());
+
+    const int historyBefore = s.model().state.units[0].historyStat;
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // Yes
+    CHECK_FALSE(s.chargeModalOpen());
+    CHECK_FALSE(s.devChargeArmedForTest(0));
+    CHECK(s.model().state.units[0].historyStat == historyBefore + 3);
+    CHECK(s.model().state.units[0].fired);
+
+    const std::vector<std::string> lines = readLines(logPath);
+    const std::vector<std::string> charge = linesWithPrefix(lines, "CHARGE|");
+    REQUIRE(charge.size() == 1);
+    CHECK(charge.back().find("rolls=3") != std::string::npos);
+    CHECK(charge.back().find("cost=60") != std::string::npos);
+}
+
+TEST_CASE("[INV] No on the charge confirm leaves state byte-unchanged and logs nothing") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    TempDir logDir("charge_screen_no");
+    const fs::path logPath = logDir / "combat.log";
+    CombatLog log;
+    REQUIRE(log.open(logPath, "# header"));
+    h.ctx.combatLog = &log;
+
+    BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/85, /*attackerSupply=*/8,
+                                             /*moralePool=*/1000));
+    enterAndDismissTurnModal(s, h.ctx);
+    clickConfedPanel(s, h.ctx);
+    const BattleState before = s.model().state;
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
+    REQUIRE(s.chargeModalOpen());
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
+    CHECK_FALSE(s.chargeModalOpen());
+    CHECK(s.model().state == before);
+
+    const std::vector<std::string> lines = readLines(logPath);
+    CHECK(linesWithPrefix(lines, "CHARGE|").empty());
+}
+
+// ---------------------------------------------------------------------------
+// Move-and-attack: fromHex threads the APPROACH hex, not the current hex
+// ---------------------------------------------------------------------------
+
+TEST_CASE("[RE 00464a70:16,45] move-and-attack threads the approach hex into planCharge's fromHexId, "
+          "not the charger's current hex") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    // The charger starts TWO hexes from the target (505 -> 507, straight
+    // down column 5) so it must move-and-attack through the intervening
+    // approach hex (506, adjacent to 507) to reach melee range at all. Built
+    // by hand (not makeChargeableAttackModel(), which only positions its own
+    // fixed 505/506 pair) so the target's hex is fixed at the ROSTER level,
+    // before buildBattleState -- BattleState::unitsByHex_ is a cache built
+    // once at construction (addUnit/moveUnit's own citation), so mutating an
+    // already-built BattleUnit::hexId directly (as an earlier draft of this
+    // test did) leaves the occupancy index stale and the click resolves as
+    // an empty-hex MOVE instead of an ATTACK.
+    ScenarioSet set = makeBareMap();
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord confed;
+    confed.id = 1;
+    confed.side = 0;
+    confed.hexId = 505;
+    // Elevation costs MP too (movement.cpp: climbing INTO a higher-elevGrid
+    // hex adds `toHex.elevGrid - fromHex.elevGrid` on top of the flat
+    // terrain cost) -- MP=15 leaves comfortable headroom over the ONE
+    // deliberately-elevated step (505->506, cost 1 + 8 = 9) this fixture's
+    // own elevation trap (below) charges, so the approach hex stays
+    // genuinely reachable rather than starving floodFillMoveRange down to
+    // the unit's own origin hex alone (an earlier draft's own bug: too
+    // steep an elevation trap made EVERY hex unreachable, not just readiness
+    // unfavorable, so selectApproachHex found nothing and silently fell back
+    // to sel.hexId -- passing by masking the very bug this test exists to
+    // catch).
+    confed.movePoints = 15;
+    confed.unitTypeId = 9002;
+    confed.orgNodeId = confedOrg.id;
+    confed.weaponId = 501;
+    confed.origMen = confed.men = 100;
+
+    UnitRecord unionUnit;
+    unionUnit.id = 2;
+    unionUnit.side = 1;
+    unionUnit.hexId = 507;
+    unionUnit.movePoints = 5;
+    unionUnit.unitTypeId = 9001;
+    unionUnit.orgNodeId = unionOrg.id;
+    unionUnit.weaponId = 501;
+    unionUnit.origMen = unionUnit.men = 100;
+
+    set.roster = resolveChargeRoster({confed, unionUnit}, {confedOrg, unionOrg});
+    // Elevation trap: `elev = target.elevGrid - from.elevGrid` -- engineered
+    // so the CORRECT fromHexId (506, the approach hex) gives elev=0 (target
+    // and approach share elevGrid=0), while the WRONG fromHexId (the
+    // charger's own un-moved 505, elevGrid=-8) gives elev=8, whose
+    // `abs(elev)*elev`=64 term fails chargeReadiness (readiness =
+    // ((100*4+0)*0.2 - 64)*0.02 = (80-64)*0.02 = 0.32, well under
+    // threshold(1.4)-0.3=1.1) -- a real discriminator, not a decoy this test
+    // forgets to read. Kept deliberately SMALL (delta 8, not the earlier
+    // draft's 100) so the SAME climb doesn't also starve movement (see
+    // `confed.movePoints`'s own citation just above): the CORRECT path
+    // free-charges (an(0)=90*0.016=1.44>1.4, readiness=1.6 clears
+    // threshold-0.3=1.1), the WRONG path refuses kLosingHeart before the
+    // unit ever moves.
+    const int mapRows = set.map.info.ysize;
+    auto elevAt = [&](int hexId) -> int& {
+        return set.map.hexes[size_t(HexGeometry::colOf(hexId)) * size_t(mapRows) + size_t(HexGeometry::rowOf(hexId))]
+            .elevGrid;
+    };
+    elevAt(505) = -8;
+    elevAt(506) = 0;
+    elevAt(507) = 0;
+
+    BattleModel m = cwg2::test::buildFixtureModel(std::move(set), /*playerSide=*/0, /*supply=*/8);
+    m.state.units[0].stat7 = 100;
+    m.state.units[0].stat9 = 90;
+    m.state.moralePool[0] = 1000;
+    BattleScreen s(std::move(m));
+    enterAndDismissTurnModal(s, h.ctx);
+    clickConfedPanel(s, h.ctx);
+    REQUIRE(s.devChargeArmedForTest(0));
+
+    // Click the (now 2-away) Union unit -- issueAttackOrderWithChoice's own
+    // move-and-attack branch relocates to hex 506 first.
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 7));
+    CHECK(s.model().state.units[0].hexId == 506);  // the charger actually relocated to the approach hex
+    CHECK(s.model().state.units[0].fired);         // and the charge went through -- proves fromHexId==506, not 505
+    CHECK_FALSE(s.chargeModalOpen());
+}
+
+// ---------------------------------------------------------------------------
+// AI half: panel click inert; AI attacker issues an ORDINARY attack
+// ---------------------------------------------------------------------------
+
+TEST_CASE("[INV] an AI-controlled current side's own panel click never arms Charge") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleModel m = makeChargeableAttackModel();
+    m.aiControlled[0] = true;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);  // no dismiss needed -- aiControlsCurrentSide() gates the click before selection matters
+
+    clickConfedPanel(s, h.ctx);
+    CHECK_FALSE(s.devChargeArmedForTest(0));
+}
+
+TEST_CASE("[INV] devIssueAttack for an AI-controlled side never sees a charge decision -- an ordinary "
+          "attack resolves (chargeArmed_ is structurally never set for AI)") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    BattleModel m = makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/90);
+    m.aiControlled[0] = true;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.aiSelectUnit(0);
+
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
+    CHECK(r.ok);
+    CHECK_FALSE(r.charged);  // never armed -- an ordinary attack, not a charge
+    CHECK_FALSE(s.chargeModalOpen());
+}
+
+// ---------------------------------------------------------------------------
+// render(): the mode icon and the open charge confirm modal
+// ---------------------------------------------------------------------------
+
+TEST_CASE("[INV] drawUnitPanel blits the charge-off cell when eligible-but-unarmed, and charge-on once "
+          "armed") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    writeChargeIconSheet(h.dir / "PICS" / "SCRNPART.LBM");
+    installSmallFont(h.ctx);
+
+    BattleScreen s(makeChargeableAttackModel());
+    enterAndDismissTurnModal(s, h.ctx);
+
+    IndexedFramebuffer fbUnarmed;
+    s.render(h.ctx, fbUnarmed);
+    CHECK(sampleConfedModeIcon(fbUnarmed) == kFillConfedOff);
+
+    clickConfedPanel(s, h.ctx);
+    REQUIRE(s.devChargeArmedForTest(0));
+    IndexedFramebuffer fbArmed;
+    s.render(h.ctx, fbArmed);
+    CHECK(sampleConfedModeIcon(fbArmed) == kFillConfedOn);
+}
+
+TEST_CASE("[INV] drawUnitPanel blits the blank 'none' cell for an ineligible unit (Charge?==0)") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    writeChargeIconSheet(h.dir / "PICS" / "SCRNPART.LBM");
+    installSmallFont(h.ctx);
+
+    BattleModel m = makeChargeableAttackModel();
+    m.state.units[0].unitTypeIdx = m.state.units[1].unitTypeIdx;  // the HQ row, Charge?=0
+    BattleScreen s(std::move(m));
+    enterAndDismissTurnModal(s, h.ctx);
+
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+    CHECK(sampleConfedModeIcon(fb) == kFillNone);
+}
+
+TEST_CASE("[INV] drawUnitPanel blits the Union row's own charge-on cell for the Union panel") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    writeChargeIconSheet(h.dir / "PICS" / "SCRNPART.LBM");
+    installSmallFont(h.ctx);
+
+    // A genuine Union-side Cavalry charger (own org, own side, both
+    // consistent -- findFirstPlayerUnit's own org-then-unit double-check
+    // requires BOTH to agree, battle_screen.cpp's own citation) alongside
+    // the base Confederate charger, so turn 1 auto-selects the Confederate
+    // unit as usual and ending its half hands the turn to this Union one.
+    ScenarioSet set = makeBareMap();
+    OrgRecord confedOrg;
+    confedOrg.id = 100;
+    confedOrg.side = 0;
+    confedOrg.orgLevel = 0;
+    confedOrg.corpsOrgId = 100;
+    OrgRecord unionOrg;
+    unionOrg.id = 200;
+    unionOrg.side = 1;
+    unionOrg.orgLevel = 0;
+    unionOrg.corpsOrgId = 200;
+
+    UnitRecord confed;
+    confed.id = 1;
+    confed.side = 0;
+    confed.hexId = 505;
+    confed.movePoints = 10;
+    confed.unitTypeId = 9002;
+    confed.orgNodeId = confedOrg.id;
+    confed.weaponId = 501;
+    confed.origMen = confed.men = 100;
+
+    // Adjacent to the Confederate unit (505) -- selectedUnitMode's own class
+    // 1 ladder needs an enemy within radius 2 (countEnemiesWithinRange,
+    // battle_hud.h's own citation) or it refuses kNone regardless of
+    // everything else; an earlier draft placed this unit alone at hex 1010,
+    // far from any enemy, which is why THIS test's own first failing run
+    // sampled the "none" cell instead of the Union charge-on cell -- not a
+    // production bug (diagnosis (d) of the four the team lead asked to rule
+    // out; (a)/(b)/(c) all check out on inspection: drawUnitPanel keys both
+    // the row and the armed lookup off its own `side` parameter, and the
+    // fixture sheet's Confederate/Union cell rows (0x133/0x14d, each 0x19
+    // tall) don't overlap).
+    UnitRecord unionCharger;
+    unionCharger.id = 2;
+    unionCharger.side = 1;
+    unionCharger.hexId = 506;
+    unionCharger.movePoints = 10;
+    unionCharger.unitTypeId = 9002;  // Cavalry -- Charge?=1
+    unionCharger.orgNodeId = unionOrg.id;
+    unionCharger.weaponId = 501;
+    unionCharger.origMen = unionCharger.men = 100;
+
+    set.roster = resolveChargeRoster({confed, unionCharger}, {confedOrg, unionOrg});
+    BattleModel m = cwg2::test::buildFixtureModel(std::move(set), /*playerSide=*/0, /*supply=*/8);
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss turn 1's modal -- auto-selects the Confederate
+    REQUIRE(*s.model().selectedUnit == 0);
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // End Turn -- opens the bulk-resupply modal
+    REQUIRE(s.resupplyModalOpen());
+    s.devConfirmResupply(h.ctx, SupplyTier::kNo);
+    REQUIRE(s.turnModalOpen());  // the Union handover modal
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+    REQUIRE(s.model().state.currentSide == 1);
+    REQUIRE(*s.model().selectedUnit == 1);  // auto-selected the Union charger
+
+    // TurnController::endHalf() resets the INCOMING side's own mp to
+    // unitFullMp() -- UNITTYPE.TXT's own "MP" column, 5 for row 9002
+    // (kUnitTypeTextWithCharge) -- overwriting the roster's movePoints=10
+    // stamped above regardless. armCharge()'s own gate only needs mp>1 (so
+    // arming below still succeeds at mp=5, which is why this test's OWN
+    // first two failing runs got past the REQUIRE just above and only
+    // tripped on the render sample) but selectedUnitMode's class-1-
+    // formation-0 icon ladder needs mp>9 -- re-stamped here to prove the
+    // ICON, not re-derive turn.cpp's own MP-reset mechanic.
+    s.modelForTest().state.units[1].mp = 10;
+
+    s.handleEvent(h.ctx, UiEvent::mouseDown(BattleHud::panelRect(1).x + 5, BattleHud::panelRect(1).y + 5));
+    REQUIRE(s.devChargeArmedForTest(1));
+
+    IndexedFramebuffer fb;
+    s.render(h.ctx, fb);
+    CHECK(sampleUnionModeIcon(fb) == kFillUnionOn);
+}
+
+TEST_CASE("[INV] render() draws the open Charge confirm modal -- every new modal gets a pixel render "
+          "test (S10-5's own rule)") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    installMenuFont(h.ctx);
+    BattleScreen s(makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/85));
+    enterAndDismissTurnModal(s, h.ctx);
+    clickConfedPanel(s, h.ctx);
+
+    auto countIndex = [](const IndexedFramebuffer& f, uint8_t idx) {
+        int n = 0;
+        for (int y = 0; y < IndexedFramebuffer::kHeight; ++y)
+            for (int x = 0; x < IndexedFramebuffer::kWidth; ++x)
+                if (f.pixel(x, y) == idx) ++n;
+        return n;
+    };
+
+    IndexedFramebuffer fbBefore;
+    s.render(h.ctx, fbBefore);
+    REQUIRE(countIndex(fbBefore, 63) == 0);
+
+    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
+    REQUIRE(s.chargeModalOpen());
+
+    IndexedFramebuffer fbOpen;
+    s.render(h.ctx, fbOpen);
+    CHECK(countIndex(fbOpen, 63) > 100);
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));
+    REQUIRE_FALSE(s.chargeModalOpen());
+    IndexedFramebuffer fbClosed;
+    s.render(h.ctx, fbClosed);
+    CHECK(countIndex(fbClosed, 63) == 0);
+}

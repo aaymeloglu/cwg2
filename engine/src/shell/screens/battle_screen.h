@@ -18,7 +18,6 @@
 #include "battle/tile_set.h"
 #include "battle/unit_sprites.h"
 #include "gamedata/aiprefs.h"
-#include "gamedata/gamedata_paths.h"
 #include "gamedata/soundfx.h"
 #include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
@@ -35,6 +34,7 @@
 #include "shell/resupply_modal.h"
 #include "shell/save_file.h"  // SaveGame, AiPlan -- buildSaveGame()/BattleScreenRestore (Stage 9 Task 3)
 #include "shell/screen.h"
+#include "shell/screen_manager.h"  // ScreenManager::showNotice -- devIssueAttack's own inline three-way dispatch needs the complete type
 #include "shell/screens/battle_hud.h"
 #include "shell/screens/battle_screen_restore.h"  // BattleScreenRestore (Stage 9 T5: own header now)
 #include "shell/screens/report_screen.h"
@@ -232,8 +232,17 @@ public:
     // (AI never stashes, resolveOrDeferStackChoice's own citation).
     AttackResult devIssueAttack(AppContext& ctx, int toCol, int toRow) {
         const AttackResult result = input_.issueAttackOrder(toCol * 100 + toRow);
+        // Stage 11 Task 5: mirrors handleMapLeftClick's own three-way dispatch
+        // (its own citation) -- structurally unreachable for the AI/dev paths
+        // this seam serves today (chargeArmed_ is only ever set via the human
+        // panel-click gesture), but kept in parity so this seam never diverges
+        // from the real click path if that ever changes.
         if (input_.pendingStackChoiceAttack()) {
             openStackChoiceModal();
+        } else if (input_.pendingChargeAttack()) {
+            openChargeModal();
+        } else if (const auto notice = input_.consumeChargeRefusalNotice()) {
+            if (ctx.screens) ctx.screens->showNotice(ctx, *notice);
         } else {
             presentAttackResult(ctx, result);
         }
@@ -273,6 +282,11 @@ public:
     // seam, not ctx-parameterized like the pair above, so it needs no ctx arg.
     int devDifficultyForRulesForTest() const { return input_.difficultyForRulesForTest(); }
     int devDayPhaseBonusForRulesForTest() const { return input_.dayPhaseBonusForRulesForTest(); }
+    // Stage 11 Task 5 test seam, same class as the pair above: whether
+    // `side`'s Charge arm gesture is currently armed (BattleScreenInput::
+    // chargeArmed(), battle_screen_input.h's own citation) -- charge_screen_
+    // test.cpp's own primary state-assertion hook.
+    bool devChargeArmedForTest(int side) const { return input_.chargeArmed(side); }
     void devOpenRestModal() { openRestModal(); }
     // Selects `hexId`'s first occupant directly (bypassing pixelToHex) --
     // main.cpp's --select dev flag has hex coordinates, not screen pixels,
@@ -283,7 +297,7 @@ public:
         const std::vector<int>& occ = model_.state.unitsAt(hexId);
         if (occ.empty()) return false;
         model_.selectedUnit = occ[0];
-        hud_.noteSelection(model_.state.units[size_t(occ[0])].side, occ[0]);
+        input_.noteSelection(model_.state.units[size_t(occ[0])].side, occ[0]);
         input_.recomputeMoveRange();
         return true;
     }
@@ -316,6 +330,12 @@ public:
     bool rallyModalOpen() const { return openModal_ == ModalKind::kRally; }
     const ConfirmModal* rallyModal() const {
         return openModal_ == ModalKind::kRally ? confirmModal_.get() : nullptr;
+    }
+    // Stage 11 Task 5 test/dev seams, same class as confirmModalOpen()/
+    // confirmModal() above -- the Charge confirm (format 37, plan.cost).
+    bool chargeModalOpen() const { return openModal_ == ModalKind::kCharge; }
+    const ConfirmModal* chargeModal() const {
+        return openModal_ == ModalKind::kCharge ? confirmModal_.get() : nullptr;
     }
     // Stage 6 Task 13 dev/screenshot seams (same class as devIssueMove/
     // devOpenRestModal): open each overlay headlessly so main.cpp's
@@ -371,7 +391,7 @@ public:
         if (stateUnitIdx < 0 || size_t(stateUnitIdx) >= model_.state.units.size()) return false;
         if (model_.state.units[size_t(stateUnitIdx)].men <= 0) return false;
         model_.selectedUnit = stateUnitIdx;
-        hud_.noteSelection(model_.state.units[size_t(stateUnitIdx)].side, stateUnitIdx);
+        input_.noteSelection(model_.state.units[size_t(stateUnitIdx)].side, stateUnitIdx);
         input_.recomputeMoveRange();
         return true;
     }
@@ -704,7 +724,15 @@ private:
     // 202 on a plan that will succeed, 204 -- unit name -- on one that
     // won't) and stashes the resolved request on pendingManualRally_ for
     // handleEvent's own Yes/No branch to commit.
-    void handleManualRallyClick(AppContext& ctx);
+    // Returns false iff `prepareManualRally()` found no gesture at all (not
+    // routed / not this side's own selection) -- Stage 11 Task 5: the panel-
+    // click dispatch (handleEvent) falls through to input_.armCharge() on
+    // false, since a routed unit's own panel click is ALWAYS the Rally
+    // gesture, never the Charge arm gesture (orders.md's own Flow step 1
+    // "the NON-routed branch, entered only once the routed/Rally branch has
+    // already been ruled out"). Every other outcome (a refusal notice or the
+    // confirm modal opening) returns true.
+    bool handleManualRallyClick(AppContext& ctx);
 
     // ---- Stage 11 Task 5a: one modal-owner fold (ledger S10-5) -------------
     // Before this fold, a BattleScreen modal had FOUR non-compiler-enforced
@@ -723,8 +751,10 @@ private:
     // A new modal now needs exactly ONE new ModalKind case (handleEvent's
     // switch below, dispatched to a named onXDismissed handler) + one case in
     // renderOpenModal() -- not four independent sites a future Task 12 could
-    // half-do again.
-    enum class ModalKind { kNone, kTurn, kResupply, kConfirm, kStackChoice, kRally };
+    // half-do again. kCharge (Stage 11 Task 5) is the first modal to go
+    // THROUGH this fold rather than being folded IN by it -- see
+    // openChargeModal()/onChargeModalDismissed() below.
+    enum class ModalKind { kNone, kTurn, kResupply, kConfirm, kStackChoice, kRally, kCharge };
     // Sets the slot AND openModal_ together (and applies the shared
     // turnModalStyle_/resupplyModalStyle_ styling each caller used to repeat)
     // so a new modal can never set one without the other. `kind` distinguishes
@@ -751,6 +781,17 @@ private:
     void onStackChoiceModalDismissed(AppContext& ctx);
     void onRallyModalDismissed(AppContext& ctx);
     void onResupplyModalDismissed(AppContext& ctx);
+    // Stage 11 Task 5: the Charge confirm (orders.md "1b. Charge" §5, string
+    // id 37/title 387) -- opened when input_.pendingChargeAttack() is set
+    // (handleMapLeftClick/onStackChoiceModalDismissed/devIssueAttack's own
+    // three-way dispatch citations), formatted with the plan's own cost
+    // (kChargeConfirmFormat's one %d). onChargeModalDismissed replays via
+    // input_.resolvePendingChargeAttack(yes) -- Yes commits the
+    // ALREADY-RESOLVED plan (rules::planCharge draws no RNG, orders.h's own
+    // citation) and logs a CHARGE| line on success; No leaves state
+    // untouched, matching Rally's own "on modal No, nothing" contract.
+    void openChargeModal();
+    void onChargeModalDismissed(AppContext& ctx);
 
     // Sword over the map, hand over HUD chrome -- battlefield.md "Scrolling &
     // cursor". Takes the caller's already-computed hudConsumed (hud_.

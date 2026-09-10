@@ -43,6 +43,35 @@ namespace cwg2 {
 // reading. This badge DOES reflect Stage 6 battle losses.
 int displayedStrength(const BattleUnit& u);
 
+// Stage 11 Task 5 (orders.md "1b. Charge" §2, `input_GetSelectedUnitMode`
+// 00417bc0): the unit-panel mode/orders icon's own affordance, independent
+// of whether Charge is actually ARMED (BattleScreenInput::chargeArmed() is
+// the separate on/off half of the icon -- this is "is Charge even a legal
+// action for this unit right now"). A free function (not a BattleHud member)
+// -- pure over BattleState/SpreadTable, no BattleHud state needed, matching
+// rules::isRouted/unitClassOf's own free-function shape -- and independently
+// unit-testable without a live BattleHud (charge_screen_test.cpp's own
+// citation). The full 00417bc0 ladder, in the pin's own order:
+//   1. routed (isRouted) -> kRally iff `mp >= unitFullMp(unit)` (the SAME
+//      "fullMP" fullness test manual-Rally's own kNotEnoughMp gate uses),
+//      else kNone (a routed-but-not-yet-full unit shows nothing, not a
+//      half-lit Rally icon).
+//   2. not routed: kNone unless ALL of -- `mp>=2`; UNITTYPE.TXT's own
+//      "Charge?" column != 0; class 1 (Infantry) or class 5 (Cavalry) or
+//      `formation==1` (mounted/line, ANY class); an enemy-count radius gate
+//      that ONLY applies for class 1 (radius 2) or class 5 (radius 4) --
+//      `ai_DrlCountEnemiesWithinRange(unit,hex,radius)>=1` -- any OTHER
+//      class reaching this rung via the bare `formation==1` arm skips the
+//      radius gate entirely (the pin's own "radius is 0 for neither of
+//      those" reading -- no radius to fail); `supply>=2`; and an MP
+//      threshold that only constrains class 1/5 -- `mp>9` (class 1
+//      formation 0, or class 5) or `mp>6` (class 1 formation 1) -- the
+//      bare-`formation==1` arm again has no stated threshold beyond the
+//      `mp>=2` gate already passed.
+//   3. All of the above clear -> kCharge.
+enum class UnitPanelMode { kNone, kRally, kCharge };
+UnitPanelMode selectedUnitMode(const BattleState& state, int unitIdx, const SpreadTable& unitTypes);
+
 // Stage 5 Task 11: the at-start battle HUD -- battlefield.md "Bottom bar" (two
 // independently-persistent unit panels + button strip + message bar) and
 // "Minimap window" (floating, draggable, click-to-recenter). Geometry below is
@@ -349,6 +378,20 @@ public:
         return expandedView_[size_t(side)];
     }
 
+    // Stage 11 Task 5: the shared truth backing the mode/orders icon's ON/OFF
+    // half (drawUnitPanel's own citation) -- BattleScreenInput::armCharge()/
+    // chargeArmed()/clearChargeArmed() are the LOGIC-layer owner; these are
+    // the pushed RENDER-state mirror this HUD reads at paint time, same
+    // "push, don't pull" convention setUndoEnabled() already establishes for
+    // UndoStack's own emptiness. Per side (the arm gesture is scoped to
+    // whichever unit that side's own panel currently shows).
+    void setChargeArmed(int side, bool armed) {
+        if (side == 0 || side == 1) chargeArmed_[size_t(side)] = armed;
+    }
+    bool chargeArmed(int side) const {
+        return (side == 0 || side == 1) && chargeArmed_[size_t(side)];
+    }
+
 private:
     // render()'s three layers, extract-method split (behavior-neutral --
     // quality review flagged render() as a single long function; each
@@ -386,6 +429,8 @@ private:
     IndexedImage terrainSheet_;     // terrain.lbm / nterrain.lbm
 
     std::array<std::optional<int>, 2> lastSelected_{};
+    // See setChargeArmed()'s own citation -- pushed render-state, not truth.
+    std::array<bool, 2> chargeArmed_{};
     // See expandedView()'s own citation. Defaults to false (compact/bars) per
     // side, matching the original's own default (DAT_005286c8/d4 != 2).
     std::array<bool, 2> expandedView_{};

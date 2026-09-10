@@ -259,7 +259,7 @@ void BattleScreen::selectFirstPlayerUnit() {
     // the CURRENT selection -- Task 12's right-click select is the other
     // future caller of noteSelection.
     if (model_.selectedUnit)
-        hud_.noteSelection(model_.state.units[size_t(*model_.selectedUnit)].side, *model_.selectedUnit);
+        input_.noteSelection(model_.state.units[size_t(*model_.selectedUnit)].side, *model_.selectedUnit);
     input_.recomputeMoveRange();  // Stage 6 Task 8: new selection -> new shading
 }
 
@@ -300,6 +300,13 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // on why checkBattleEnd already reads state at this same point).
     const int endingTurn = model_.state.turn;
     const int endingHalf = model_.state.currentSide;
+    // Stage 11 Task 5: a Charge armed during the ending half must not survive
+    // into the next one -- clears BOTH sides (belt-and-suspenders, matching
+    // enter()'s own "clean slate at a turn boundary" posture) rather than
+    // just `endingHalf`, since chargeArmed_ is genuinely per-side state with
+    // no other boundary that resets it.
+    input_.clearChargeArmed(0);
+    input_.clearChargeArmed(1);
     const EndHalfResult result = TurnController::endHalf(model_.state, unitTypes_);
     // Stage 8 W3 -- the routed-unit rally/settle sweep (orders.md §5d,
     // combat_DrlSweepRoutedUnitsForRally 00497f60): runs for the NEW
@@ -1207,7 +1214,8 @@ void BattleScreen::closeModal() {
         case ModalKind::kResupply: resupplyModal_.reset(); break;
         case ModalKind::kConfirm:
         case ModalKind::kStackChoice:
-        case ModalKind::kRally: confirmModal_.reset(); break;
+        case ModalKind::kRally:
+        case ModalKind::kCharge: confirmModal_.reset(); break;
         case ModalKind::kNone: break;
     }
     openModal_ = ModalKind::kNone;
@@ -1224,6 +1232,7 @@ void BattleScreen::renderOpenModal(AppContext& ctx, IndexedFramebuffer& fb) {
         case ModalKind::kConfirm:
         case ModalKind::kStackChoice:
         case ModalKind::kRally:
+        case ModalKind::kCharge:
             if (confirmModal_) confirmModal_->render(ctx, fb);
             break;
         case ModalKind::kNone:
@@ -1287,7 +1296,19 @@ void BattleScreen::onStackChoiceModalDismissed(AppContext& ctx) {
     }
     closeModal();
     const AttackResult r = input_.resolvePendingStackChoiceAttack(choice);
-    presentAttackResult(ctx, r);
+    // Stage 11 Task 5: resolvePendingStackChoiceAttack replays through
+    // issueAttackOrderWithChoice, which can ITSELF now stash a pending Charge
+    // confirm or a refusal notice (the SAME three-way check handleMapLeftClick's
+    // own dispatch needs, its own citation) -- a stack-choice answer and a
+    // charge confirm can chain on the SAME click when a unit is both
+    // stack-choice-eligible and charge-armed.
+    if (input_.pendingChargeAttack()) {
+        openChargeModal();
+    } else if (const auto notice = input_.consumeChargeRefusalNotice()) {
+        if (ctx.screens) ctx.screens->showNotice(ctx, *notice);
+    } else {
+        presentAttackResult(ctx, r);
+    }
 }
 
 void BattleScreen::onRallyModalDismissed(AppContext& ctx) {
@@ -1395,24 +1416,31 @@ void BattleScreen::openStackChoiceModal() {
     }
 }
 
-void BattleScreen::handleManualRallyClick(AppContext& ctx) {
+bool BattleScreen::handleManualRallyClick(AppContext& ctx) {
     const std::optional<BattleScreenInput::ManualRallyRequest> req = input_.prepareManualRally();
-    if (!req) return;  // no gesture -- not routed / not this side's own selection
+    // No gesture at all (not routed / not this side's own selection) --
+    // Stage 11 Task 5: `false` here is what lets the panel-click dispatch
+    // (battle_screen.cpp's own handleEvent) fall through to input_.armCharge()
+    // instead -- a routed unit's own panel click is ALWAYS this gesture
+    // (never the charge arm gesture), matching orders.md's own Flow step 1
+    // citation ("the NON-routed branch, entered only once the routed/Rally
+    // branch has already been ruled out").
+    if (!req) return false;
 
     char buf[512];
     switch (req->plan.refusal) {
         case ManualRallyRefusal::kNotRouted:
-            return;  // defensive -- prepareManualRally already gates this
+            return true;  // defensive -- prepareManualRally already gates this
         case ManualRallyRefusal::kNotEnoughMp:
             // string 199 carries no numbers -- the literal text, verbatim.
             if (ctx.screens) ctx.screens->showNotice(ctx, kRallyNotEnoughMpText);
-            return;
+            return true;
         case ManualRallyRefusal::kInsufficientMorale:
             // format 201's own two %d's: cost, then pool (orders.h's own
             // citation on the arg order).
             std::snprintf(buf, sizeof(buf), kRallyInsufficientMoraleFormat, req->plan.cost, req->plan.pool);
             if (ctx.screens) ctx.screens->showNotice(ctx, buf);
-            return;
+            return true;
         case ManualRallyRefusal::kNone:
             break;
     }
@@ -1434,6 +1462,40 @@ void BattleScreen::handleManualRallyClick(AppContext& ctx) {
         std::snprintf(buf, sizeof(buf), kRallyConfirmFailureFormat, req->unitName.c_str(), req->plan.cost);
     }
     openConfirmModal(ModalKind::kRally, std::make_unique<ConfirmModal>(buf));
+    return true;
+}
+
+void BattleScreen::openChargeModal() {
+    const auto& pending = input_.pendingChargeAttack();
+    if (!pending) return;
+    // format 37 (title 387, "Morale Boost Question" -- the SAME title Rally's
+    // own confirm uses, this port's ConfirmModal has no separate title field
+    // for, handleManualRallyClick's own citation), one %d: plan.cost.
+    char buf[512];
+    std::snprintf(buf, sizeof(buf), kChargeConfirmFormat, pending->plan.cost);
+    openConfirmModal(ModalKind::kCharge, std::make_unique<ConfirmModal>(buf));
+}
+
+void BattleScreen::onChargeModalDismissed(AppContext& ctx) {
+    const bool yes = confirmModal_->confirmed();
+    closeModal();
+    if (!yes) {
+        // orders.md's own "on modal No, nothing" reading (Rally's own
+        // precedent) -- clears pendingChargeAttack_ with NO state change and
+        // NO presentation.
+        input_.resolvePendingChargeAttack(false);
+        return;
+    }
+    // Commits the ALREADY-RESOLVED plan (rules::planCharge draws no RNG,
+    // orders.h's own citation) -- presented through the SAME
+    // presentAttackResult choke point every other attack uses (retreat/
+    // leader-death/casualty-table modals, or the ordinary rejection modal if
+    // the move-and-attack reform turned out unaffordable from the approach
+    // hex, issueAttackOrderExecute's own rollback citation). The CHARGE| log
+    // line itself is written inside finalizeAttack (battle_screen_input.cpp),
+    // not here -- see that method's own citation on why.
+    const AttackResult r = input_.resolvePendingChargeAttack(true);
+    presentAttackResult(ctx, r);
 }
 
 void BattleScreen::updateCursor(AppContext& ctx, bool overChrome) const {
@@ -1743,6 +1805,10 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             confirmModal_->handleEvent(ctx, e);
             if (confirmModal_->dismissed()) onRallyModalDismissed(ctx);
             return;
+        case ModalKind::kCharge:
+            confirmModal_->handleEvent(ctx, e);
+            if (confirmModal_->dismissed()) onChargeModalDismissed(ctx);
+            return;
         case ModalKind::kResupply:
         case ModalKind::kNone:
             break;  // kResupply: handled below, after the menu bar; kNone: nothing open
@@ -1921,9 +1987,14 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         // (currentSide) -- NOT necessarily model_.selectedUnit, which a
         // right-click on any hex can move independently of either panel).
         // Order-issuing (mutates moralePool/mp/outcomeCode on Yes), so
-        // gated on !aiTurn like every mutating button above.
+        // gated on !aiTurn like every mutating button above. Stage 11 Task 5:
+        // a routed unit's own panel click is ALWAYS the Rally gesture, so
+        // that's tried FIRST; handleManualRallyClick returning false (no
+        // gesture -- not routed) means this click instead tries the Charge
+        // arm gesture (armCharge's own 00417d20 gate; a no-op, silent
+        // "nothing armed" if that gate fails too).
         if (!aiTurn && !e.rightButton && hud_.panelClicked(e, model_.state.currentSide)) {
-            handleManualRallyClick(ctx);
+            if (!handleManualRallyClick(ctx)) input_.armCharge();
             return;
         }
         // Stage 6 Task 13: the Command Tent button opens the tent overlay.
@@ -1953,9 +2024,18 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             // openStackChoiceModal() (below) owns opening the right modal;
             // this click is done either way, no presentAttackResult (the
             // "result" it got back is a synthetic ok=false placeholder, not
-            // a real rejection).
+            // a real rejection). Stage 11 Task 5: a Charge needing confirm
+            // stashes the SAME way (pendingChargeAttack()); a REFUSED Charge
+            // plan is a THIRD synthetic-result case -- presented as a notice
+            // (consumeChargeRefusalNotice's own citation on why it can't
+            // travel inside the AttackResult presentAttackResult would
+            // otherwise show as a modal).
             if (input_.pendingStackChoiceAttack()) {
                 openStackChoiceModal();
+            } else if (input_.pendingChargeAttack()) {
+                openChargeModal();
+            } else if (const auto notice = input_.consumeChargeRefusalNotice()) {
+                if (ctx.screens) ctx.screens->showNotice(ctx, *notice);
             } else if (atk) {
                 presentAttackResult(ctx, *atk);
             }

@@ -66,7 +66,7 @@ void BattleScreenInput::handleMapRightClick(int x, int y) {
             nextIdx = (static_cast<size_t>(it - occupants.begin()) + 1) % occupants.size();
     }
     model_.selectedUnit = occupants[nextIdx];
-    hud_.noteSelection(model_.state.units[size_t(*model_.selectedUnit)].side, *model_.selectedUnit);
+    noteSelection(model_.state.units[size_t(*model_.selectedUnit)].side, *model_.selectedUnit);
     recomputeMoveRange();  // Stage 6 Task 8: new selection -> new shading
 }
 
@@ -359,7 +359,51 @@ std::optional<BattleScreenInput::ManualRallyRequest> BattleScreenInput::prepareM
     return req;
 }
 
-AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, StackTargetChoice choice) {
+bool BattleScreenInput::armCharge() {
+    // Stage 11 Task 5 [RE 00417d20:29-41]: the NON-routed branch, entered
+    // only once the routed/Rally branch has already been ruled out --
+    // BattleScreen's own panel-click dispatch tries handleManualRallyClick
+    // FIRST (its own prepareManualRally() already returns nullopt for a
+    // non-routed unit, matching the pin's own top-level branch order), so by
+    // the time this runs the panel's own displayed unit is known not to be
+    // routed; the isRouted() check below is defense-in-depth for a direct
+    // caller (e.g. a test), not load-bearing dispatch order.
+    const int side = model_.state.currentSide;
+    const std::optional<int> shown = hud_.lastSelected(side);
+    if (!shown || *shown < 0 || size_t(*shown) >= model_.state.units.size()) return false;
+    const int unitIdx = *shown;
+    const BattleUnit& unit = model_.state.units[size_t(unitIdx)];
+    if (isRouted(unit)) return false;
+    if (unit.mp <= 1) return false;
+    const int chargeCol = findColumn(unitTypes_, "Charge?");
+    if (cellIntAt(unitTypes_, unit.unitTypeIdx, chargeCol, 0) == 0) return false;
+
+    // Idempotent by construction (set true, not toggled): a second click on
+    // an already-armed unit re-plays the Charge voice and leaves the flag
+    // exactly as armed as before. This port's own simplified reading of the
+    // pin's raw compact/expanded-view (`DAT_005286c8[panel*3]==1/==2`) split
+    // -- this port's panel click has no such split (the "Toggle Unit Data"
+    // expanded view here toggles on a SEPARATE stat-sub-rect click,
+    // battle_hud.h's own expandedView() citation, not the whole-panel click
+    // this gesture answers), so there is no second click-meaning to
+    // reproduce; every panel click on an eligible unit arms it.
+    chargeArmed_[size_t(side)] = true;
+    hud_.setChargeArmed(side, true);  // push the render-state mirror -- see its own citation
+    playUnitVoice(unitIdx, SoundFxAction::kCharge);
+    return true;
+}
+
+AttackResult BattleScreenInput::resolvePendingChargeAttack(bool yes) {
+    if (!pendingChargeAttack_) return {};
+    const PendingChargeAttack pending = *pendingChargeAttack_;
+    pendingChargeAttack_.reset();
+    if (!yes) return {};  // orders.md's own "on modal No, nothing" reading -- no state change, no log
+    return issueAttackOrderExecute(pending.unitIdx, pending.toHexId, pending.choice, /*charge=*/true,
+                                   pending.plan.rollsUsed);
+}
+
+AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, StackTargetChoice choice, bool charge,
+                                               int chargeRolls) {
     // Stage 9 Task 11: the real Prefs::difficulty + turn-schedule day-phase
     // boost (setPaths/setPrefs's own citation), threaded into resolveAttack's
     // own per-attack org/health decrement package AND (transitively, via
@@ -367,14 +411,16 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, StackTa
     // melee-reform formation-fatigue decrement -- was resolveAttack's own
     // literal-0 defaults, combat.h's own resolveAttack citation's disclosed
     // pre-existing gap, now paid off.
-    // Stage 11 Task 4: `resolveAttack`'s three trailing params folded into
-    // `AttackOptions` -- `charge`/`chargeRolls` stay at their struct
-    // defaults (false/0) here; wiring the Charge option's own UI/confirm
-    // flow into this call site is Task 5, not this one.
+    // Stage 11 Task 5: `charge`/`chargeRolls` -- the ALREADY-DECIDED Charge
+    // outcome (issueAttackOrderWithChoice's own citation has the full
+    // decision; this method only forwards it into AttackOptions, same as
+    // `choice` above).
     AttackOptions opts;
     opts.choice = choice;
     opts.difficulty = difficultyForRules();
     opts.timeOfDayBonus = dayPhaseBonusForRules();
+    opts.charge = charge;
+    opts.chargeRolls = chargeRolls;
     const AttackResult result = resolveAttack(model_.state, unitIdx, toHexId, unitTypes_, weapons_, terrFx_,
                                               transFx_, tileInfo_, model_.set.map, rng_, &undo_, opts);
     if (result.ok) {
@@ -401,6 +447,27 @@ AttackResult BattleScreenInput::finalizeAttack(int unitIdx, int toHexId, StackTa
         // weapon-range/class heuristic this port would otherwise need.
         playUnitVoice(unitIdx, SoundFxAction::kAttack);
         playUnitVoice(unitIdx, SoundFxAction::kArtyShellImpact);
+        // Stage 11 Task 5: one CHARGE| line per COMMITTED charge (mirroring
+        // logRally's own "only executed orders reach here" posture,
+        // combat_log.h's own logCharge citation) -- gated on
+        // `result.charged`, NOT the `charge` parameter above, so a charge
+        // requested against a Range>1/short-no-return dispatch (which
+        // resolveAttack silently ignores, AttackOptions::charge's own
+        // citation) never logs. `chargeRolls` is this method's own parameter
+        // -- the ONE place both the free-charge path (issueAttackOrderWithChoice,
+        // rollsUsed=0) and the confirmed-Yes replay (resolvePendingChargeAttack,
+        // rollsUsed=plan.rollsUsed) already have the right value in scope,
+        // rather than trying to recover it from the returned AttackResult
+        // (chargeCost alone doesn't invert to a roll count, the unit-zero
+        // pricing quirk's own citation). `pool` is moralePool[this unit's
+        // side] AFTER resolveAttack's own debit.
+        if (result.charged) {
+            if (combatLog_) {
+                combatLog_->logCharge(model_.state.turn, model_.state.currentSide, unitIdx,
+                                      combatLogUnitLabel(model_, unitIdx), chargeRolls, result.chargeCost,
+                                      model_.state.moralePool[size_t(model_.state.units[size_t(unitIdx)].side)]);
+            }
+        }
     } else {
         // The out-of-range rejection hint (gameplay.md §2's verbatim string, or
         // resolveAttack's own reason when it has one). Set here rather than at each
@@ -520,6 +587,86 @@ AttackResult BattleScreenInput::issueAttackOrder(int toHexId) {
 
 AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHexId, StackTargetChoice choice) {
     const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
+    const int side = sel.side;
+    const int range = weaponIntCol(sel, weapons_, "Range", 0);
+
+    // Stage 11 Task 5 (orders.md "1b. Charge"): the Charge decision -- read
+    // BEFORE clearing, since clearing must still happen even when the flag
+    // was already false or Range>1 rules Charge out entirely ("any attack by
+    // the unit clears" -- a stale arm must never survive an unrelated
+    // attack). `range<=1` mirrors combat.h's own AttackOptions::charge gate
+    // (a Range>1/short-no-return attacker "zeroes the option at wrapper
+    // entry" -- there is no point even asking planCharge for a dispatch that
+    // will ignore the option regardless).
+    const bool wasArmed = chargeArmed(side);
+    clearChargeArmed(side);
+
+    if (wasArmed && range <= 1) {
+        // fromHexId: the SAME move-and-attack approach-hex gate
+        // issueAttackOrderExecute's own citation documents below, computed
+        // HERE too -- planCharge needs to know, BEFORE dispatch, which hex
+        // the charger will actually be standing on (orders.md's own Flow
+        // step 5, `DAT_004f9ed4` "the penultimate move-path hex" citation),
+        // not the unit's CURRENT hex when a move-and-attack applies.
+        const std::vector<int>& occupants = model_.state.unitsAt(toHexId);
+        const bool enemyTarget =
+            !occupants.empty() && model_.state.units[size_t(occupants[0])].side != model_.state.currentSide;
+        std::optional<int> approach;
+        if (enemyTarget && !sel.fired && sel.supply > 0 && !withinWeaponReach(sel.hexId, toHexId, range))
+            approach = selectApproachHex(unitIdx, toHexId, range);
+        const int fromHexId = approach.value_or(sel.hexId);
+
+        const ChargePlan plan = planCharge(model_.state, unitIdx, toHexId, fromHexId, unitTypes_, weapons_, terrFx_,
+                                           transFx_, tileInfo_, model_.set.map);
+        // Refusals present as a NOTICE (BattleScreen's own click dispatch
+        // checks consumeChargeRefusalNotice() before presentAttackResult),
+        // NOT the ordinary out-of-range attack rejection's modal --
+        // mirroring handleManualRallyClick's own refusal presentation, this
+        // struct's own citation on why the text can't travel inside an
+        // AttackResult a caller would otherwise hand straight to
+        // presentAttackResult.
+        switch (plan.refusal) {
+            case ChargeRefusal::kLosingHeart:
+                chargeRefusalNotice_ = kChargeLosingHeartText;
+                return {};
+            case ChargeRefusal::kInsufficientMorale:
+                // string 36 carries no %d's (orders.h's own citation) --
+                // cost/pool are populated on `plan` for a future caller that
+                // wants them, but the text itself is verbatim, not formatted.
+                chargeRefusalNotice_ = kChargeInsufficientMoraleText;
+                return {};
+            case ChargeRefusal::kNotEnoughSupply:
+                chargeRefusalNotice_ = kChargeNotEnoughSupplyText;
+                return {};
+            case ChargeRefusal::kNone:
+                break;
+        }
+        if (!plan.needsConfirm) {
+            // Free charge (an > threshold at roll 0): issue AT ONCE, no modal
+            // -- combat_DrlCheckAttackMoraleAffordable's own "an>threshold"
+            // return still leaves the affordability flag SET, but this
+            // port's own resolveAttack reads needsConfirm==false as exactly
+            // that: proceed as a charge, no pool debit request (rollsUsed=0).
+            return issueAttackOrderExecute(unitIdx, toHexId, choice, /*charge=*/true, /*chargeRolls=*/0);
+        }
+        // Needs a human confirm. Deliberately NOT gated on
+        // model_.aiControlled here (unlike resolveOrDeferStackChoice's own
+        // explicit AI branch): armCharge() only ever sets chargeArmed_ via
+        // BattleScreen's own human panel-click dispatch (gated !aiTurn
+        // there), so `wasArmed` can never be true for an AI-controlled side
+        // to begin with -- an AI attacker always falls through this whole
+        // block with wasArmed==false. Task 6 gives the AI seat its OWN
+        // charge decision; this port does not invent one here.
+        pendingChargeAttack_ = PendingChargeAttack{unitIdx, toHexId, choice, plan};
+        return {};  // synthetic placeholder -- caller checks pendingChargeAttack() first
+    }
+
+    return issueAttackOrderExecute(unitIdx, toHexId, choice, /*charge=*/false, /*chargeRolls=*/0);
+}
+
+AttackResult BattleScreenInput::issueAttackOrderExecute(int unitIdx, int toHexId, StackTargetChoice choice,
+                                                        bool charge, int chargeRolls) {
+    const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
     // MOVE-AND-ATTACK in one click (Stage 6 playtest pass 5 item 2,
     // input_HandleAttackClick 00416c10:103-153). When the target is NOT within
     // weapon reach of the unit's CURRENT hex but the unit can MOVE to a firing
@@ -550,7 +697,7 @@ AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHe
             // animation (moveAnim_), and pushes the move onto undo_.
             const OrderResult moved = issueMoveOrder(*approach);
             if (moved.ok) {
-                const AttackResult atk = finalizeAttack(unitIdx, toHexId, choice);
+                const AttackResult atk = finalizeAttack(unitIdx, toHexId, choice, charge, chargeRolls);
                 if (!atk.ok) {
                     // The reform/attack was unaffordable from the approach hex.
                     // 00416c10 budgets move+form+attack TOGETHER and only commits
@@ -573,7 +720,7 @@ AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHe
 
     // Direct attack (already in reach) OR no reachable firing position: resolve /
     // reject from the current hex (finalizeAttack sets the rejection hint itself).
-    return finalizeAttack(unitIdx, toHexId, choice);
+    return finalizeAttack(unitIdx, toHexId, choice, charge, chargeRolls);
 }
 
 std::optional<AttackResult> BattleScreenInput::handleMapLeftClick(int x, int y) {
