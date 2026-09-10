@@ -263,3 +263,13 @@ S10-4. FLAKE (unconfirmed): T2b's implementer saw battle_screen_test.cpp's
    standalone, on unpatched code too); the spec reviewer could not
    reproduce it in 10 parallel runs. Close-out's determinism sweep runs
    the suite -j8 ×3 and records the outcome. [T2b spec review]
+
+S10-5. A BattleScreen modal owner has FOUR non-compiler-enforced touch
+   points: the unique_ptr member, anyModalOpen()/the tick() gate list,
+   handleEvent routing, and render(). Task 12 added rallyModal_ to three
+   and missed render() — the headless tests assert modal state, never
+   pixels, so two reviews passed it; the owner's playtest caught the
+   frozen screen. FOLD at the next battle_screen touch: one owner list
+   (e.g. a small array/vector of the modal slots, or a single "active
+   modal" slot + purpose enum) so the four sites become one; and every
+   new modal gets a render test. [T12c]

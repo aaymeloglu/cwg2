@@ -4859,3 +4859,51 @@ TEST_CASE("Stage 10 Task 12 [RE] (fix round, inverse guard): the panel's own dis
     clickConfedPanel(s, h.ctx);  // side 0's own panel still shows unit 0, active
     CHECK_FALSE(s.rallyModalOpen());
 }
+
+TEST_CASE("Stage 10 Task 12c [INV]: render() draws the open Rally confirm modal -- a modal that "
+          "handles input but is never painted froze the screen on the owner's own playtest") {
+    // Same WoodStyle-frame derivation as Task 13's "renders through WoodStyle"
+    // test far above: rallyModal_ is styled via the SAME turnModalStyle_
+    // instance (prepareManualRally's own "rallyModal_->setStyle(&turnModalStyle_,
+    // ...)" citation) -- resolved against this Harness's synthetic grayscale
+    // MAINSCRN.LBM (writeMinimalLbm's palette[i] = (i,i,i)), WoodStyle::
+    // resolve()'s nearestIndex minimum for its frame_ oracle target
+    // (123,51,15) lands on index 63 (round(mean(123,51,15)) = round(189/3) =
+    // 63). Nothing else in this synthetic corpus draws that index (Task 13's
+    // own citation: terrain fillIndex=5, HUD fallback fill 200, minimap 80,
+    // unit dots 135/149, viewport ink 255, text ink 126) -- so its count is a
+    // precise, non-visual proxy for "the modal panel was actually painted",
+    // not just that some pixel somewhere changed.
+    Harness h(kWeaponText, kUnitTypeTextWithMp);
+    installMenuFont(h.ctx);
+    BattleScreen s(makeRoutedRallyModel());
+    enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
+
+    auto countIndex = [](const IndexedFramebuffer& f, uint8_t idx) {
+        int n = 0;
+        for (int y = 0; y < IndexedFramebuffer::kHeight; ++y)
+            for (int x = 0; x < IndexedFramebuffer::kWidth; ++x)
+                if (f.pixel(x, y) == idx) ++n;
+        return n;
+    };
+
+    IndexedFramebuffer fbBefore;
+    s.render(h.ctx, fbBefore);
+    REQUIRE(countIndex(fbBefore, 63) == 0);  // nothing open yet -- no wood frame anywhere
+
+    clickConfedPanel(s, h.ctx);
+    REQUIRE(s.rallyModalOpen());
+
+    IndexedFramebuffer fbOpen;
+    s.render(h.ctx, fbOpen);
+    // The bug: rallyModal_ was never in render()'s sibling list, so this was
+    // 0 -- an open, input-eating modal the player could never see or answer.
+    CHECK(countIndex(fbOpen, 63) > 100);  // the modal panel's own wood frame, actually painted
+
+    s.handleEvent(h.ctx, UiEvent::key(UiKey::Escape));  // No
+    REQUIRE_FALSE(s.rallyModalOpen());
+
+    IndexedFramebuffer fbClosed;
+    s.render(h.ctx, fbClosed);
+    CHECK(countIndex(fbClosed, 63) == 0);  // dismissed -- the wood frame is gone again, back to pre-click
+}

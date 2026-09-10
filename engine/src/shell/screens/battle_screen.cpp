@@ -2119,6 +2119,7 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     if (resupplyModal_) resupplyModal_->render(ctx, fb);
     if (confirmModal_) confirmModal_->render(ctx, fb);
     if (stackChoiceModal_) stackChoiceModal_->render(ctx, fb);
+    if (rallyModal_) rallyModal_->render(ctx, fb);
 
     // Stage 6 Task 13: the overlay paints its full-screen backdrop over the
     // battle (drawn last so it covers everything). ScreenManager still draws
