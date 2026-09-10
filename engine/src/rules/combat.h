@@ -944,6 +944,41 @@ bool attemptRally(const BattleState& state, int unitIdx, const SpreadTable& unit
                   const TerrFxTable& terrFx, const TransFxTable& transFx, const TileInfoTable& tileInfo,
                   const ScenarioMap& map, int roll);
 
+// FUN_00465100 (Stage 11 Task 3, orders.md "1b. Charge"): the Charge order's
+// own readiness scalar -- `combat_DrlCheckAttackMoraleAffordable`'s
+// (`00464a70`) `ready < threshold - 0.3` gate reads this BEFORE anything
+// else runs (planCharge, orders.h). Raw disasm:
+//   `util_HexIdToColRow(param_3, ...)` resolves `fromHexId` (param_3, the
+//   ATTACK-FROM hex -- the same convention `calcAttackNumber`'s own new
+//   `ownHexOverride` below now carries) and `util_HexIdToColRow(param_2,
+//   ...)` resolves `targetHexId` (param_2); `uVar2 = target.+0x38 -
+//   from.+0x38` -- the SAME `MapHex::elevGrid` field `calcAttackNumber`'s
+//   own elevation term reads (combat.h's own citation just below has the
+//   full trail), differenced TARGET minus FROM (the opposite direction of
+//   `calcAttackNumber`'s own opponent-minus-own convention -- this formula
+//   has no opponent, just a target hex and a from hex, so there is no
+//   ambiguity to reconcile). `combat_DrlBuildLeaderInfluenceBlock(param_1)`
+//   (the SAME leader-block builder `leaderInfluenceValue` already wraps) +
+//   `0x6c` is the `u7`/`kSeverityBias` slot. The return is
+//   `((stat7*4 + u7) * FriendlyScale - abs(elev)*elev) * FinalScale` --
+//   `stat7` at `unk_0x4+0x70`, which (per this file's own repeated +0x4
+//   roster translation, `retreatCheck`'s own citation) is ABSOLUTE roster
+//   `+0x74` = `BattleUnit::stat7`, NOT a different stat. `abs(elev)*elev` is
+//   the SAME signed-magnitude square `calcAttackNumber`'s own elevation term
+//   uses (branchless-abs bit trick in the disasm), not a plain `abs`.
+//   `FriendlyScale`/`FinalScale` are the SAME 0.2/0.02 constants
+//   `calcAttackNumber` uses (this file's own citation there) -- shared, not
+//   re-literaled. `unitTypes` is accepted for signature parity with every
+//   other formula reader in this pair (`calcAttackNumber`/
+//   `calcAttackNumberThresholds`) even though `FUN_00465100` itself never
+//   joins UNITTYPE.TXT -- the class/formation threshold selection is a
+//   SEPARATE step in `00464a70`, done by the caller (`orders::planCharge`),
+//   not by this formula. An unresolvable hex (shouldn't happen for a live
+//   battle hex) contributes elevation 0 for that side -- same "never invent
+//   a value" convention every other hex reader in this file uses.
+double chargeReadiness(const BattleState& state, int unitIdx, int targetHexId, int fromHexId,
+                       const SpreadTable& unitTypes, const ScenarioMap& map);
+
 // combat_DrlCalcAttackNumber (`FUN_00464f70`): the "how hard is this unit
 // being pressed" scalar `retreatCheck`'s own threshold compares against.
 // `indirectFire` zeroes the elevation-delta term (the weapon's own
@@ -1020,10 +1055,24 @@ bool attemptRally(const BattleState& state, int unitIdx, const SpreadTable& unit
 // so every pre-existing caller (`retreatCheck`, `predictBreakOutcome`, the
 // direct-call combat_morale_test.cpp fixtures, `--grind-unit`) is
 // byte-identical without updating a call site.
+//
+// `ownHexOverride` (Stage 11 Task 3, `orders::planCharge`'s own gate ladder
+// `00464a70` citation): `param_3`, the elevation term's "ACTING unit's own
+// hex" side, is NOT always the unit's LIVE `hexId` in the original -- the
+// Charge affordability call (`00464a70:16,45`) passes the attack-FROM hex
+// (the hex the move-and-attack orchestration will land the unit on BEFORE
+// it fires, which a prospective plan evaluates before any move actually
+// commits), not `g_UnitDataTable[unit].hexId`. `-1` (every pre-existing
+// caller's default) means "use `unit.hexId`", byte-identical to the
+// function's behavior before this parameter existed -- only `planCharge`
+// passes a real override. Affects ONLY the elevation term's own-hex read
+// (`ownHex` below); the terrain term still keys off `opponent.hexId`
+// unconditionally, per that term's own citation above (a DIFFERENT hex read
+// in the ORIGINAL, untouched by this parameter).
 double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                         const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                         const TileInfoTable& tileInfo, const ScenarioMap& map, bool indirectFire,
-                        int rallyRollBonus = 0);
+                        int rallyRollBonus = 0, int ownHexOverride = -1);
 
 // The three numbers `retreatCheck`'s own attackNumber-vs-threshold band
 // compares (00463f20:1-73's own class/opponent-keyed routMod/retreatMod

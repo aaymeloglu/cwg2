@@ -1352,10 +1352,43 @@ int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTy
     return result;
 }
 
+namespace {
+// Shared by `chargeReadiness` and `calcAttackNumber` below -- the SAME
+// `_g_FormulaAttackNumberFriendlyScale`/`_g_FormulaAttackNumberFinalScale`
+// raw globals both `FUN_00465100` and `FUN_00464f70` read (combat.h's own
+// citations on both functions have the full trail). Named once here rather
+// than re-literaled in each formula (Stage 11 Task 3's own brief).
+constexpr double kFormulaAttackNumberFriendlyScale = 0.2;  // g_FormulaAttackNumberFriendlyScale, 004ea1d8
+constexpr double kFormulaAttackNumberFinalScale = 0.02;    // g_FormulaAttackNumberFinalScale, 004ea308
+}  // namespace
+
+double chargeReadiness(const BattleState& state, int unitIdx, int targetHexId, int fromHexId,
+                       const SpreadTable& unitTypes, const ScenarioMap& map) {
+    // Accepted for signature parity with calcAttackNumber/
+    // calcAttackNumberThresholds (combat.h's own citation) -- FUN_00465100
+    // itself never joins UNITTYPE.TXT; the class/formation threshold
+    // selection is planCharge's own separate step (orders.cpp).
+    (void)unitTypes;
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    const MapHex* targetHex = hexAt(map, targetHexId);
+    const MapHex* fromHex = hexAt(map, fromHexId);
+    // Never invent a value -- an unresolvable hex contributes elevation 0
+    // for that side, same convention as calcAttackNumber's own elevation
+    // term just below.
+    const int elev = (targetHex ? targetHex->elevGrid : 0) - (fromHex ? fromHex->elevGrid : 0);
+    const double u7 = leaderInfluenceValue(state, unit, LeaderInfluenceSlot::kSeverityBias);
+    // abs(elev)*elev -- the SAME signed-magnitude square calcAttackNumber's
+    // own elevation term uses (branchless-abs bit trick in the raw disasm),
+    // not a plain abs (which would erase the delta's sign).
+    const double signedSquare = std::abs(elev) * double(elev);
+    return ((double(unit.stat7) * 4.0 + u7) * kFormulaAttackNumberFriendlyScale - signedSquare) *
+           kFormulaAttackNumberFinalScale;
+}
+
 double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                         const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                         const TileInfoTable& tileInfo, const ScenarioMap& map, bool indirectFire,
-                        int rallyRollBonus) {
+                        int rallyRollBonus, int ownHexOverride) {
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const BattleUnit& opponent = state.units[size_t(opponentIdx)];
     // friendlyCount = unit.stat9 + rallyRollBonus (param_5 -- PORTED, Stage
@@ -1427,7 +1460,13 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
     // value" convention -- DISCLOSED here since this is the one place in
     // this function that reads `map` directly rather than through
     // `terrainEffectSum`.
-    const MapHex* ownHex = indirectFire ? nullptr : hexAt(map, unit.hexId);
+    // `ownHexOverride` (Stage 11 Task 3, combat.h's own citation): -1 (every
+    // pre-existing caller) means "use the unit's own LIVE hexId", exactly
+    // the prior behavior; `planCharge` passes the attack-FROM hex instead
+    // (`00464a70:16,45`'s own `param_3`), since a Charge plan evaluates the
+    // elevation term for a hex the unit hasn't actually moved to yet.
+    const int ownHexId = ownHexOverride >= 0 ? ownHexOverride : unit.hexId;
+    const MapHex* ownHex = indirectFire ? nullptr : hexAt(map, ownHexId);
     const MapHex* oppHex = indirectFire ? nullptr : hexAt(map, opponent.hexId);
     double elevationDelta =
         indirectFire ? 0.0 : double((oppHex ? oppHex->elevGrid : 0) - (ownHex ? ownHex->elevGrid : 0));
@@ -1444,7 +1483,9 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
     if (weaponIntCol(unit, weapons, "Range", 0) < 2) {
         elevationDelta = std::abs(elevationDelta) * elevationDelta;
     }
-    double attackNumber = ((friendlyCount * 4.0 + leaderStat) * 0.2 - terrainTerm - elevationDelta) * 0.02;
+    double attackNumber = ((friendlyCount * 4.0 + leaderStat) * kFormulaAttackNumberFriendlyScale - terrainTerm -
+                           elevationDelta) *
+                          kFormulaAttackNumberFinalScale;
     return attackNumber;
 }
 
