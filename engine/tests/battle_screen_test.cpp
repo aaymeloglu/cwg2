@@ -4595,15 +4595,27 @@ void markRoutedForRally(BattleScreen& s, int stat9, int mp, int moralePool) {
     s.modelForTest().state.moralePool[0] = moralePool;
 }
 
+// Quality fix round: 9 of the fixtures below repeated the SAME 4-line
+// preamble (construct via makeRoutedRallyModel(), enter(), dismiss the
+// opening turn modal with Enter, REQUIRE the auto-select) before calling
+// markRoutedForRally -- folded into one helper. BattleScreen is neither
+// copyable nor movable (makeRoutedRallyModel's own citation), so this still
+// takes `s` by reference rather than returning a ready screen; every call
+// site still constructs `BattleScreen s(makeRoutedRallyModel())` itself,
+// matching every other fixture in this file.
+void enterAndSelectRoutedUnit(BattleScreen& s, AppContext& ctx, int stat9, int mp, int moralePool) {
+    s.enter(ctx);
+    s.handleEvent(ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal, auto-selects unit 0
+    REQUIRE(*s.model().selectedUnit == 0);
+    markRoutedForRally(s, stat9, mp, moralePool);
+}
+
 TEST_CASE("Stage 10 Task 12 [RE 0047b6f0 -> 00417d20]: a panel click on a routed, affordable "
           "own-side unit opens the confirm modal with format 202's cost when the ladder will "
           "succeed") {
     Harness h(kWeaponText, kUnitTypeTextWithMp);
     BattleScreen s(makeRoutedRallyModel());
-    s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal, auto-selects unit 0
-    REQUIRE(*s.model().selectedUnit == 0);
-    markRoutedForRally(s, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
+    enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
 
     CHECK_FALSE(s.rallyModalOpen());  // sanity: nothing open before the click
     clickConfedPanel(s, h.ctx);
@@ -4619,10 +4631,7 @@ TEST_CASE("Stage 10 Task 12 [RE 00463b40 param_2==0]: a panel click on a routed,
           "ladder will exhaust to failure") {
     Harness h(kWeaponText, kUnitTypeTextWithMp);
     BattleScreen s(makeRoutedRallyModel());
-    s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal, auto-selects unit 0
-    REQUIRE(*s.model().selectedUnit == 0);
-    markRoutedForRally(s, /*stat9=*/1, /*mp=*/5, /*moralePool=*/1000);
+    enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/1, /*mp=*/5, /*moralePool=*/1000);
 
     clickConfedPanel(s, h.ctx);
     REQUIRE(s.rallyModalOpen());
@@ -4645,10 +4654,7 @@ TEST_CASE("Stage 10 Task 12 [INV]: Yes on a SUCCEEDING confirm commits 'Y' -- ou
     h.ctx.screens = &rec;
 
     BattleScreen s(makeRoutedRallyModel());
-    s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal, auto-selects unit 0
-    REQUIRE(*s.model().selectedUnit == 0);
-    markRoutedForRally(s, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
+    enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
     clickConfedPanel(s, h.ctx);
     REQUIRE(s.rallyModalOpen());
 
@@ -4684,10 +4690,7 @@ TEST_CASE("Stage 10 Task 12 [INV]: Yes on a FAILING confirm commits 'B' -- outco
     h.ctx.screens = &rec;
 
     BattleScreen s(makeRoutedRallyModel());
-    s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal, auto-selects unit 0
-    REQUIRE(*s.model().selectedUnit == 0);
-    markRoutedForRally(s, /*stat9=*/1, /*mp=*/5, /*moralePool=*/1000);
+    enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/1, /*mp=*/5, /*moralePool=*/1000);
     clickConfedPanel(s, h.ctx);
     REQUIRE(s.rallyModalOpen());
 
@@ -4715,10 +4718,7 @@ TEST_CASE("Stage 10 Task 12 [INV]: No on the confirm modal leaves state byte-unc
     h.ctx.combatLog = &log;
 
     BattleScreen s(makeRoutedRallyModel());
-    s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal, auto-selects unit 0
-    REQUIRE(*s.model().selectedUnit == 0);
-    markRoutedForRally(s, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
+    enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
     const BattleState before = s.model().state;
     clickConfedPanel(s, h.ctx);
     REQUIRE(s.rallyModalOpen());
@@ -4753,10 +4753,7 @@ TEST_CASE("Stage 10 Task 12 [RE 00417d20 precondition A]: MP below the unit type
     RecordingScreenManager rec;
     h.ctx.screens = &rec;
     BattleScreen s(makeRoutedRallyModel());
-    s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal, auto-selects unit 0
-    REQUIRE(*s.model().selectedUnit == 0);
-    markRoutedForRally(s, /*stat9=*/99, /*mp=*/4, /*moralePool=*/1000);
+    enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/4, /*moralePool=*/1000);
 
     clickConfedPanel(s, h.ctx);
     CHECK_FALSE(s.rallyModalOpen());
@@ -4770,10 +4767,7 @@ TEST_CASE("Stage 10 Task 12 [RE 00417d20 precondition B]: pool below rallyCost r
     RecordingScreenManager rec;
     h.ctx.screens = &rec;
     BattleScreen s(makeRoutedRallyModel());
-    s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal, auto-selects unit 0
-    REQUIRE(*s.model().selectedUnit == 0);
-    markRoutedForRally(s, /*stat9=*/99, /*mp=*/5, /*moralePool=*/0);
+    enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/0);
 
     clickConfedPanel(s, h.ctx);
     CHECK_FALSE(s.rallyModalOpen());
@@ -4810,10 +4804,7 @@ TEST_CASE("Stage 10 Task 12 [INV]: a panel click while another modal is already 
     Harness h(kWeaponText, kUnitTypeTextWithMp);
     installMenuFont(h.ctx);
     BattleScreen s(makeRoutedRallyModel());
-    s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal, auto-selects unit 0
-    REQUIRE(*s.model().selectedUnit == 0);
-    markRoutedForRally(s, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
+    enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);
     s.setSupplyPoolForTest(0, 10000);
 
     s.handleEvent(h.ctx, UiEvent::key(UiKey::T));  // opens resupplyModal_
@@ -4829,10 +4820,7 @@ TEST_CASE("Stage 10 Task 12 [RE 0047b6f0 -- PC_UNIT1, the panel's own unit] (fix
           "cross-side selection cursor a right-click on an enemy hex moved") {
     Harness h(kWeaponText, kUnitTypeTextWithMp);
     BattleScreen s(makeRoutedRallyModel());
-    s.enter(h.ctx);
-    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));  // dismiss the opening turn modal, auto-selects unit 0
-    REQUIRE(*s.model().selectedUnit == 0);
-    markRoutedForRally(s, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);  // unit 0 (Confederate): routed
+    enterAndSelectRoutedUnit(s, h.ctx, /*stat9=*/99, /*mp=*/5, /*moralePool=*/1000);  // unit 0 (Confederate): routed
 
     // Inspect the enemy (Task 12's own right-click test above uses the SAME
     // hex): the global cursor moves to unit 1 (Union), but the Confederate
