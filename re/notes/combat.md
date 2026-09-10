@@ -3305,23 +3305,25 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
      own "Radford's 7-hex move" citation exactly (own re-derivation this
      pass) -- strong independent corroboration that the corrected
      `hexNeighbors` table is right.
-   - **Newly surfaced, OPEN, and explicitly OUT OF SCOPE for this fix**: this
-     port's own terrain move-cost model (`moveCost`/`terrainEffectSum`,
-     `rules/movement.cpp`) sums Radford's real 7-hex path to 24 MP, not the
-     dyntrace's real spend of 10 (18->8). This is a hex-topology-INDEPENDENT
-     gap in the terrain Move-field combination rule -- already flagged above
-     this file's own "T15 DEFERRED ITEM" comment
-     (`rules/movement.cpp`'s own citation, the `FUN_004149e0`/`FUN_00414b30`
-     Move-field-is-not-a-plain-sum finding) -- not a parity issue. The
-     corrected `hexNeighbors` gets Radford onto the RIGHT path; it doesn't
-     fix what each step of that path costs. `corpus_battle_test.cpp`'s
-     fixture grants Radford enough MP to complete the real captured move
-     (cited in the test itself) so the topology fix can be exercised against
-     the real captured hex without being blocked by this separate, still-open
-     gap. Named follow-up for whoever picks up the Move-cost item: BULL1's
-     real 6938->6931 path is now a second concrete before/after data point
-     (real spend 10, this port's spend 24) to check a future fix against,
-     alongside the register-level disassembly pass already called for above.
+   - **Newly surfaced at the time, OUT OF SCOPE for this fix round** (this
+     port's own terrain move-cost model summed Radford's real 7-hex path to
+     24 MP, not the dyntrace's apparent spend of 10 (18->8) -- a
+     hex-topology-INDEPENDENT gap in the terrain Move-field combination
+     rule, already flagged above via this file's own "T15 DEFERRED ITEM"
+     comment, the `FUN_004149e0`/`FUN_00414b30` Move-field-is-not-a-plain-sum
+     finding). **RESOLVED (Stage 10 Tasks 2/2b/3, closes #12).** The "10"
+     was never a movement measurement: it came from a TURN-2 dump (one-hex
+     move + a melee Attack charge at 7030, whose Grass/class-5/formation-0
+     Attack column alone accounts for the whole 18-to-8 drop), captured
+     AFTER Radford's real turn-1 approach already happened. The real
+     turn-1 route is the 8-step Major Road 6938->6837->...->6832->6831->6931,
+     each step costing the road row's `Contig?` value (2) = 16 MP -- well
+     inside the real 18, no override needed. The ported `moveCost` (STATIC
+     PIN, `orders.md` 2026-09-08: terrain seed -> `[1,19]` gate ->
+     road-following `Contig?` replaces the seed -> climb penalty) lands
+     Radford at 6931 with `mp == 2` (18-16), matching this real path exactly;
+     `corpus_battle_test.cpp`'s three compensating `mp = 30` top-ups are
+     gone. See GH #12's Stage 10 closure comment for the full derivation.
    **`attackSeverity`'s own `param_5`/`param_6` cover gate -- RESOLVED (Stage 6
    Task 15 Batch C2, see item 3).** The `weaponRangeFlag`/`elevGate`/`coverGate`
    firepower gates above remain open.
