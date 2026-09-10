@@ -248,3 +248,18 @@ S10-2. Unit-class resolution now lives twice across the layering seam:
    movement.cpp cannot call the latter. WATCH: if a 3rd home appears, hoist
    ONE accessor into movement.h (the cycle-free shared home, same story as
    `unitStackOf`). [T2 quality]
+
+S10-3. movement.cpp is 618 lines after T2b (was 393 at branch cut). Seams:
+   terrain-sum + road-cost resolution / flood-fill core (evalStep,
+   floodFillMoveRange, legalMoves, computeMovePath) / executeMove. WATCH:
+   split into movement_cost.cpp + movement_flow.cpp at the next growth
+   touch (T9 adds the rout gate — if it pushes past ~700, split then). Also
+   fold at the next touch: the inline transit-only insert comment
+   (~:243-247) → a one-line pointer to the BUG FIX block; the 4-line
+   annotation on the infantry+artillery test (movement_test.cpp:460-463) →
+   one sentence. [T2b quality]
+S10-4. FLAKE (unconfirmed): T2b's implementer saw battle_screen_test.cpp's
+   "Wave 6 Task C" shading test fail under `ctest -j8` (passes -j1 and
+   standalone, on unpatched code too); the spec reviewer could not
+   reproduce it in 10 parallel runs. Close-out's determinism sweep runs
+   the suite -j8 ×3 and records the outcome. [T2b spec review]
