@@ -263,3 +263,5 @@ Run → FAIL (stat9 never changes on being attacked today; only orders.cpp:280 w
    LeaderInfluenceSlot-keyed scheme. [W3 quality]
 13. Item 6 baseline refresh: combat_morale_test.cpp is 2128 lines after
    W3 (was 1746 at the W1 close; watch threshold ~2800-3200). [W3 quality]
+
+Open items now tracked in `docs/superpowers/QUALITY-LEDGER.md` (2026-09-10); this section is history.
