@@ -531,12 +531,11 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // supplyless defender still fires back at reduced effect, it doesn't go
     // silent. Only the forward round hard-zeroes.
     if (attacker.supply == 0 && !isReturnFire) return 0.0;
-    // `defenderIdx` is part of the signature for TWO reasons now:
-    // combat_DrlAttackFirePowerTotal's own real param_2 (FUN_00466220's cover
-    // term reads it too, per that function's own body -- this port's current
-    // terms still don't read it for THAT purpose, no per-hex elevation grid,
-    // term4's own citation), AND (Wave 5 Task R fix round 2) the
-    // param_4-gated block below needs it during a return-fire call: the
+    // `defenderIdx` is read by the return-fire gate below, by the separate
+    // mode-1 cavalry cover selector, and by weapon distance. FUN_00466220's
+    // own main cover term does not read its second unit argument (Stage 12 pin).
+    // The param_4-gated block (Wave 5 Task R fix round 2) also needs it during
+    // a return-fire call: the
     // caller's OWN calling convention (attackFirePowerTotal(state, shooterIdx,
     // attackerIdx, ..., isReturnFire=true), resolveAttack's return-fire call
     // site) puts the ORIGINAL attacking unit's index in the `defenderIdx`
@@ -554,26 +553,26 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // address, confirmed by this task's own callgraph read.
     const double term1 = fireEstimateBaseTerm(attacker);
 
-    // term2 -- FUN_00466220's cover term, the SAME cover*scale+bias shape as
-    // combat_FireEstimateElevationFactor -- CONFIRMED literally the SAME
-    // symbols this task (Ghidra's own symbol table resolves
-    // `g_FireEstimateElevScale`/`g_FireEstimateElevBias` to 004ea1c8/004ea208,
-    // the exact addresses the "Fire estimate" section already pins at
-    // 0.1/1.0 -- not merely analogous, the identical global). Gated on
-    // `rearAttack` (the SAME flag combat_DrlCheckRearAttack produces, per
-    // this function's own FUN_00427900-read citation) and the ATTACKER's own
-    // dugIn state at its own hex.
-    // Hoisted (Task 10 polish round, minor cleanup item): the cavalry-in-
-    // the-open adjustment further below gates on the SAME `preparedCover`
-    // condition and reads the SAME attacker-hex `terrainEffectSum` -- one
-    // computation, reused, rather than the two identical calls this file
-    // used to make (redundant work on every class-5 attack).
-    const bool preparedCover = !rearAttack && attacker.dugIn;
-    const TerrainEffectSum coverSum = terrainEffectSum(
-        attacker, unitTypes, map, tileInfo, terrFx, transFx, attacker.hexId,
-        preparedCover ? &TerrFxRow::coverPrepared : &TerrFxRow::coverNatural);
-    const double coverValue = coverSum.resolved ? coverSum.total : 0;
-    const double term2 = coverValue * 0.1 + 1.0;
+    const int attackerWeaponRange = weaponIntCol(attacker, weapons, "Range", 0);
+    const int attackerClass = unitClassOf(attacker, unitTypes);
+
+    // FUN_00466220, Stage 12 raw-PE pin in re/notes/combat.md: 004ea308 is
+    // 0.02, while 004ea1c8=0.1 belongs to the separate cavalry block below.
+    // Mode 0 always reads the shooter's terrain, selecting Prepared only when
+    // attack-wide rear state is clear and the shooter is dug in. Mode 1 uses
+    // Natural only for Range<1, class!=3; other shots get a factor of 1.
+    // FUN_00465830 passes literal mode 1 to FUN_00466220 (0046585c..60).
+    const bool modeZero = !isReturnFire && context.coverMode == FirePowerCoverMode::kPreparedOrNatural;
+    const bool usePrepared = modeZero && !context.coverRearState && attacker.dugIn;
+    const bool useCoverTerm = modeZero || (attackerWeaponRange < 1 && attackerClass != 3);
+    double coverValue = 0.0;
+    if (useCoverTerm) {
+        const TerrainEffectSum coverSum = terrainEffectSum(
+            attacker, unitTypes, map, tileInfo, terrFx, transFx, attacker.hexId,
+            usePrepared ? &TerrFxRow::coverPrepared : &TerrFxRow::coverNatural);
+        coverValue = coverSum.resolved ? coverSum.total : 0.0;
+    }
+    const double term2 = useCoverTerm ? 1.0 + coverValue * 0.02 : 1.0;
 
     // term3 -- FUN_00466350's weapon-power term, param_3==0 branch
     // (attackFirePowerTotal's own call site always passes 0): short-range
@@ -653,8 +652,6 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // organizationStrength to the mounted-cavalry 0.8 check (00465830:30-33),
     // skipping the block FUN_004654d0 has right before it (004654d0:39-41).
     // Only the mounted-cavalry scale-down applies on the return-fire round.
-    const int attackerWeaponRange = weaponIntCol(attacker, weapons, "Range", 0);
-    const int attackerClass = unitClassOf(attacker, unitTypes);
     if (isReturnFire) {
         if (attackerClass == 5 && attacker.formation == 1) strength = roundHalfAway(strength * 0.8);
     } else {
@@ -674,10 +671,8 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
     // `(rand()%40+80)*0.01` derivation, a decompiler-mangled x87 tail, not a
     // gate-condition question. combat.md's "Task 15 fidelity backlog" item 1
     // is REFRAMED accordingly: the elevGate/always-on question is CLOSED;
-    // coverGate/weaponRangeFlag (param_6/param_4) threading is still open
-    // but confirmed a non-factor for the casualty-magnitude complaint this
-    // fix resolves (checked directly against the real Radford/Boone
-    // reconciliation).
+    // Stage 12 now threads param_6 through FirePowerCoverMode; the other
+    // historic formula gates retain their separate behavior below.
     double firePowerD = strength * term5 * rngTerm * term4 * term2 * term3 * term1;
 
     // The "param_4"-gated scale-down (Wave 5 Task R, FIX ROUND 2 --
@@ -753,19 +748,17 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
         if (attackerClass == 1 || attackerClass == 2) firePowerD *= (1.0 / 3.0);
     }
 
-    // Cavalry-in-the-open cover adjustment (attackerClass==5, dismounted,
-    // coverGate -- this port always evaluates it, an OPEN item per
-    // combat.md's "Task 15 fidelity backlog" item 1, not a confirmed
-    // reading; the real param_6 trigger is equally untraced). All
-    // constants raw-PE-verified this task:
-    // _DAT_004ea2f8=1.2, _DAT_004ea358=50.0 (reused twice), clamped to
-    // [_DAT_004ea330=0.7, _DAT_004ea360=1.3] -- both clamp bounds match the
-    // literal 0.7/1.3 already visible in the decompiled C, corroborating the
-    // address mapping.
-    if (attackerClass == 5 && attacker.formation == 0) {
-        // Reuses `coverValue` (term2's own hoisted computation, above) --
-        // same `preparedCover` gate, same attacker hex, same terrFx call.
-        double local30 = 1.2 - (coverValue * 50.0 - 50.0) * 0.1;
+    // FUN_004654d0's own mode-1 cavalry block (Stage 12 raw-PE pin) reads the
+    // shooter's terrain but selects Prepared with the OPPONENT's dug-in flag.
+    // The HandtoHand family has no such block. Its scale is 004ea1c8=0.1.
+    if (!isReturnFire && !modeZero && attackerClass == 5 && attacker.formation == 0) {
+        const BattleUnit& opponent = state.units[size_t(defenderIdx)];
+        const bool cavalryPrepared = !context.coverRearState && opponent.dugIn;
+        const TerrainEffectSum cavalrySum = terrainEffectSum(
+            attacker, unitTypes, map, tileInfo, terrFx, transFx, attacker.hexId,
+            cavalryPrepared ? &TerrFxRow::coverPrepared : &TerrFxRow::coverNatural);
+        const double cavalryCover = cavalrySum.resolved ? cavalrySum.total : 0.0;
+        double local30 = 1.2 - (cavalryCover * 50.0 - 50.0) * 0.1;
         local30 = std::clamp(local30, 0.7, 1.3);
         firePowerD *= local30;
     }
@@ -872,7 +865,10 @@ int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defender
         firePowerCore(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map,
                      rngTerm, context);
     int firePower = roundHalfAway(firePowerD);
-    firePower = std::clamp(firePower, 0, 0x26ac);
+    // FUN_004654d0/00465830 round first, then cap only values above 9900.
+    // Valid roster data produces nonnegative firepower; no lower clamp is in
+    // the original return tail (Stage 12 pin, re/notes/combat.md).
+    firePower = std::min(firePower, 0x26ac);
     return firePower;
 }
 
@@ -1743,7 +1739,8 @@ MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentId
         return std::clamp(roundHalfAway(firePowerDeterministic(state, shooterIdx, unitIdx, unitTypes, weapons,
                                                                terrFx, transFx, tileInfo, map,
                                                                FirePowerContext{false, false, false,
-                                                                                StackTargetChoice::kNone})),
+                                                                                StackTargetChoice::kNone,
+                                                                                FirePowerCoverMode::kNaturalForMelee})),
                           0, 0x26ac);
     };
     const int fpAttacker = roundedFp(opponentIdx);
@@ -1795,7 +1792,8 @@ MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int
         return std::clamp(roundHalfAway(firePowerDeterministic(state, attackerIdx, targetIdx, unitTypes, weapons,
                                                                terrFx, transFx, tileInfo, map,
                                                                FirePowerContext{false, false, false,
-                                                                                StackTargetChoice::kNone})),
+                                                                                StackTargetChoice::kNone,
+                                                                                FirePowerCoverMode::kNaturalForMelee})),
                           0, 0x26ac);
     };
     const int fpSingle = roundedFp(defenderIdx);
@@ -2182,9 +2180,11 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // while firing (they fire in place from cover and have no reform path -- Range
     // >1). Cleared here, ahead of the per-defender loop, to match the wrappers'
     // entry ordering: a NON-excluded attacker's own forward-round cover term
-    // (firePowerCore's `preparedCover = !rearAttack && attacker.dugIn`) then
-    // correctly sees the cleared flag and fires from Natural, not Prepared, cover,
-    // while an excluded (artillery) attacker retains Prepared cover mid-fire. (A
+    // (firePowerCore's mode-0 selector uses the shooter's dug-in state) then
+    // correctly sees the cleared flag if it uses mode 0; the live forward
+    // mode-1 melee term reads Natural directly (Stage 12 pin),
+    // while an excluded artillery attacker keeps its entrenchment for its
+    // other consumers; mode-1 ranged firepower has no cover term. (A
     // move-and-attack in one click already un-dug the unit via executeMove -- but
     // only a class that CAN move-and-attack, never the Range>1 arty classes, so
     // the two paths never disagree.)
@@ -2300,7 +2300,10 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         if (state.units[size_t(defenderIdx)].men <= 0) continue;
         const int fp =
             attackFirePowerTotal(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo,
-                                 map, rng, FirePowerContext{result.rearAttack, false, twoDefenderStack, choice});
+                                 map, rng,
+                                 FirePowerContext{result.rearAttack, false, twoDefenderStack, choice,
+                                                  FirePowerCoverMode::kNaturalForMelee,
+                                                  result.dispatch == CombatDispatch::kRearAttack});
         // Main/forward round: the defender is the victim -> Prepared cover is
         // eligible (Batch C2; a dug-in defender is protected).
         const double severity = attackSeverity(state, defenderIdx, attackerIdx, fp, unitTypes, weapons, terrFx,
@@ -2497,7 +2500,10 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         const int fp = attackFirePowerTotal(state, shooterIdx, attackerIdx, unitTypes, weapons, terrFx, transFx,
                                             tileInfo, map, rng,
                                             FirePowerContext{false, useReturnFireFormula, false,
-                                                             StackTargetChoice::kNone});
+                                                             StackTargetChoice::kNone,
+                                                             useReturnFireFormula ? FirePowerCoverMode::kNaturalForMelee
+                                                                                  : FirePowerCoverMode::kPreparedOrNatural,
+                                                             result.dispatch == CombatDispatch::kRearAttack});
         // Return-fire round: the attacker is the victim -> param_5=1 forces
         // Natural cover (Batch C2), never Prepared.
         const double severity = attackSeverity(state, attackerIdx, shooterIdx, fp, unitTypes, weapons, terrFx,

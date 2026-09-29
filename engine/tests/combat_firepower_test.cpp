@@ -43,7 +43,8 @@ TEST_CASE("attackFirePowerTotal: hand-computed vector, raw-PE-verified constants
     const TransFxTable transFx = makeUniformTransFx();
 
     // term1 = (stat8=0 + 210.0) * 0.01 = 2.1
-    // term2 = Natural(2) * 0.1 + 1.0 = 1.2 (not rearAttack, attacker not dugIn -> Natural)
+    // term2 = Natural(2) * 0.02 + 1.0 = 1.04 (mode 1, Range 0, class 1;
+    // Stage 12 raw-PE pin 004ea308)
     // term3 = Power(50) * 0.01 = 0.5
     // term4 = term5 = 1.0 (no elevation grid / defense-count tracking)
     // strength = organizationStrength(0,0,100) = round(0.25*0.25*100) = 6
@@ -53,18 +54,18 @@ TEST_CASE("attackFirePowerTotal: hand-computed vector, raw-PE-verified constants
     //   derivation; the decompiled C this port originally trusted was
     //   WRONG). FixedRng(40) ignores the requested [0,39] range and always
     //   returns 40 -> rngTerm = (40+80)*0.01 = 1.20.
-    // firePowerD = 6*1*1.20*1*1.2*0.5*2.1 = 9.072
+    // firePowerD = 6*1*1.20*1*1.04*0.5*2.1 = 7.8624
     // Wave 5 Task R fix round 2 (re-derived from raw disasm -- firePowerCore's
     // own citation): the param_4 formation-gate block applies to a forward
     // (non-return-fire) shot ONLY during a REAR attack (0048c510:90); an
     // ORDINARY forward melee strike (0048aba0:144, this test's own shape --
     // not a rear attack) is param_4=0, no discount at all, regardless of
     // class/formation. class != 5 -> no cavalry-in-open term either.
-    // firePower = round(9.072) = 9
+    // firePower = round(7.8624) = 8
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                         transFx, tileInfo, map, rng, FirePowerContext{});
-    CHECK(fp == 9);
+    CHECK(fp == 8);
 }
 
 TEST_CASE("attackFirePowerTotal: Arm A stack-target-choice split (\"fish in a barrel\") scales fp "
@@ -111,7 +112,7 @@ TEST_CASE("attackFirePowerTotal: Arm A stack-target-choice split (\"fish in a ba
     // WHICH defenderIdx is passed -- every other term is attacker-only) plus
     // the CURRENT defender's own weapon Range, so the pre-gate base fp is
     // IDENTICAL for both defenders:
-    // term1 = (0+210)*0.01 = 2.1; term2 = Natural(2)*0.1+1.0 = 1.2;
+    // term1 = (0+210)*0.01 = 2.1; term2 = 1.0 (mode 1, Range 5);
     // term3 -- RE-DERIVED (Wave 6 Task B [RE FUN_00466350]): all three units
     //   sit at hex 0 (attacker) / hex 1 (both defenders), hexDistance==1,
     //   weapon 505's own Range(5)>1 -> rangedWeaponPowerTerm reads the RAW
@@ -121,37 +122,37 @@ TEST_CASE("attackFirePowerTotal: Arm A stack-target-choice split (\"fish in a ba
     // strength = organizationStrength(0,0,900) = round(0.0625*900) = round(56.25) = 56
     //   -> applyMountedLongRangeScale (Range=5>1): round(56/9) = round(6.222) = 6
     // rngTerm = (40+80)*0.01 = 1.20 (FixedRng(40))
-    // base firePowerD = 6*1.20*1.2*10*2.1 = 181.44 (identical for both defenders)
-    // Just Artillery: defender A (Range>=2) *1.25 = 226.8  -> round 227
-    //                 defender B (Range<2)  *0.25 = 45.36  -> round 45
-    // Both Units:     defender A *0.75 = 136.08 -> round 136
-    //                 defender B *0.75 = 136.08 -> round 136 (SAME as A -- own disasm
+    // base firePowerD = 6*1.20*1.0*10*2.1 = 151.2 (identical for both defenders)
+    // Just Artillery: defender A (Range>=2) *1.25 = 189   -> round 189
+    //                 defender B (Range<2)  *0.25 = 37.8  -> round 38
+    // Both Units:     defender A *0.75 = 113.4 -> round 113
+    //                 defender B *0.75 = 113.4 -> round 113 (SAME as A -- own disasm
     //                   correction: the Range<2 defender is NOT left untouched
     //                   under Both Units, both jump targets converge on the
     //                   SAME 0.75 gate regardless of range, see firePowerCore's
     //                   own citation)
-    // No-split baseline (twoDefenderStack=false): round(181.44) = 181, either defender.
+    // No-split baseline (twoDefenderStack=false): round(151.2) = 151, either defender.
     auto fp = [&](int defenderIdx, bool twoDefenderStack, StackTargetChoice choice) {
         FixedRng rng(40);
         return attackFirePowerTotal(st, /*attackerIdx=*/0, defenderIdx, unitTypes, weapons, terrFx, transFx,
                                     tileInfo, map, rng, FirePowerContext{false, false, twoDefenderStack, choice});
     };
 
-    CHECK(fp(1, false, StackTargetChoice::kNone) == 181);  // baseline, defender A
-    CHECK(fp(2, false, StackTargetChoice::kNone) == 181);  // baseline, defender B
+    CHECK(fp(1, false, StackTargetChoice::kNone) == 151);  // baseline, defender A
+    CHECK(fp(2, false, StackTargetChoice::kNone) == 151);  // baseline, defender B
 
     // Mutation tooth: swapping the 1.25/0.25 pair would make these two equal
-    // (or reversed) instead of 227 vs 45.
-    CHECK(fp(1, true, StackTargetChoice::kJustArtillery) == 227);
-    CHECK(fp(2, true, StackTargetChoice::kJustArtillery) == 45);
+    // (or reversed) instead of 189 vs 38.
+    CHECK(fp(1, true, StackTargetChoice::kJustArtillery) == 189);
+    CHECK(fp(2, true, StackTargetChoice::kJustArtillery) == 38);
 
     // Mutation tooth: inverting the AI default (making kBothUnits behave
-    // like kJustArtillery) would split these into 136/45 or 227/136 instead
-    // of the uniform 136/136 both produce.
-    CHECK(fp(1, true, StackTargetChoice::kBothUnits) == 136);
-    CHECK(fp(2, true, StackTargetChoice::kBothUnits) == 136);
-    CHECK(fp(1, true, StackTargetChoice::kNone) == 136);  // kNone == kBothUnits' own default
-    CHECK(fp(2, true, StackTargetChoice::kNone) == 136);
+    // like kJustArtillery) would split these into 113/38 or 189/113 instead
+    // of the uniform 113/113 both produce.
+    CHECK(fp(1, true, StackTargetChoice::kBothUnits) == 113);
+    CHECK(fp(2, true, StackTargetChoice::kBothUnits) == 113);
+    CHECK(fp(1, true, StackTargetChoice::kNone) == 113);  // kNone == kBothUnits' own default
+    CHECK(fp(2, true, StackTargetChoice::kNone) == 113);
 }
 
 TEST_CASE("attackFirePowerTotal: isReturnFire reads the weapon's \"HandtoHand\" column, NOT "
@@ -179,24 +180,25 @@ TEST_CASE("attackFirePowerTotal: isReturnFire reads the weapon's \"HandtoHand\" 
     const TransFxTable transFx = makeUniformTransFx();
 
     // Shared factors (same fixture shape as the hand-computed vector above):
-    // term1=2.1, term2=1.2 (Natural), term4=term5=1.0, strength=6,
+    // term1=2.1, term2=1.04 (Natural(2)*.02+1, Stage 12 pin),
+    // term4=term5=1.0, strength=6,
     // rngTerm=(roll%40+80)*0.01 -- FixedRng(40) ignores the requested
     // [0,39] range and always returns 40, giving rngTerm=1.20.
     // Forward (isReturnFire=false): Wave 5 Task R fix round 2 -- an ORDINARY
     // forward melee strike (non-rear, 0048aba0:144's own shape) is param_4=0,
     // no discount, regardless of class/formation (see the hand-computed
     // vector test's own citation). term3 = Power(999)*0.01 = 9.99
-    //   firePowerD = 6*1.20*1.2*9.99*2.1 = 181.259... -> round = 181
+    //   firePowerD = 6*1.20*1.04*9.99*2.1 = 157.09248 -> round = 157
     // Return-fire (isReturnFire=true): the param_4 gate DOES apply here --
     // 0048aba0:70/0048c510:173 (the defender's own return shot) is param_4=1
     // UNCONDITIONALLY whenever the OVERALL attacking unit's weapon Range==0
     // (both units here carry weapon 501, Range=0, so this holds) -- class=1/
     // formation=0 -> final *1/3. term3 = HandtoHand(10)*0.01 = 0.1
-    //   firePowerD = 6*1.20*1.2*0.1*2.1 = 1.8144 -> *1/3 = 0.6048 -> round = 1
+    //   firePowerD = 6*1.20*1.04*0.1*2.1 = 1.57248 -> *1/3 = 0.52416 -> round = 1
     FixedRng rngFwd(40);
     const int fpForward = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                                transFx, tileInfo, map, rngFwd, FirePowerContext{});
-    CHECK(fpForward == 181);
+    CHECK(fpForward == 157);
 
     FixedRng rngReturn(40);
     const int fpReturn = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
@@ -355,7 +357,7 @@ TEST_CASE("attackFirePowerTotal: a Range>1 attacker in formation 0 still gets th
     // term2: this shared fixture's TerrFx rows are keyed (terrainId,
     // unitClass, formation) and only define unitClass==1 -- class 7
     // (Artillery) has no row, so terrainEffectSum returns resolved=false and
-    // coverValue defaults to 0 -> term2 = 0*0.1+1.0 = 1.0 (own debug trace,
+    // coverValue defaults to 0 -> term2 = 0*0.02+1.0 = 1.0 (Stage 12 pin,
     // not a claim about real cover for artillery; a fixture-data gap, not a
     // behavior difference this test is about).
     // strength=organizationStrength(0,0,100)=round(6.25)=6; Range=5>1 ->
@@ -458,15 +460,15 @@ TEST_CASE("attackFirePowerTotal: an ORDINARY (non-rear) forward melee strike doe
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
-    // Same shape as the hand-computed vector test: firePowerD = 9.072.
+    // Same shape as the hand-computed vector test: firePowerD = 7.8624.
     // Gate: overallAttackerRange==0 (true) but (isReturnFire=false ||
     // rearAttack=false) is FALSE -- an ORDINARY forward strike is never the
     // defender's return shot and isn't a rear attack -- so the block is
-    // skipped regardless of class/formation. round(9.072) = 9.
+    // skipped regardless of class/formation. round(7.8624) = 8.
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                         transFx, tileInfo, map, rng, FirePowerContext{});
-    CHECK(fp == 9);
+    CHECK(fp == 8);
 }
 
 TEST_CASE("attackFirePowerTotal: a REAR-ATTACK forward melee strike DOES get the param_4 "
@@ -490,8 +492,8 @@ TEST_CASE("attackFirePowerTotal: a REAR-ATTACK forward melee strike DOES get the
 
     // Identical fixture to the ordinary-forward test above, `rearAttack=true`
     // is the ONLY difference -- isolates the rear-attack axis specifically.
-    // firePowerD = 9.072. Gate: overallAttackerRange==0 && (false ||
-    // rearAttack=true) -> TRUE -> class(1) in {1,2} -> *1/3 = 3.024 ->
+    // firePowerD = 7.8624. Gate: overallAttackerRange==0 && (false ||
+    // rearAttack=true) -> TRUE -> class(1) in {1,2} -> *1/3 = 2.6208 ->
     // round = 3. (0048c510 -- the wrapper this represents -- is reached ONLY
     // via 0048aba0's own internal rear-attack redirect, combat.md's own
     // dispatch-key citation, so a rear attack always implies Range==0 here.)
@@ -521,18 +523,18 @@ TEST_CASE("attackFirePowerTotal: the DEFENDER's return shot in a melee (Range==0
     const TerrFxTable terrFx = makeUniformTerrFx();
     const TransFxTable transFx = makeUniformTransFx();
 
-    // firePowerD before the gate = 28.728 (term3 unchanged, HandtoHand==
+    // firePowerD before the gate = 24.8976 (term3 unchanged, HandtoHand==
     // Power==50 for weapon 501). `defenderIdx=1` here plays the ORIGINAL
     // ATTACKER's slot (resolveAttack's own real return-fire calling
     // convention, firePowerCore's own citation) -- its weapon Range==0
     // makes `overallAttackerRange==0`; `isReturnFire=true` alone then
     // satisfies the gate unconditionally, no rearAttack needed. class(1) in
-    // {1,2} -> *1/3 = 9.576 -> round = 10.
+    // {1,2} -> *1/3 = 8.2992 -> round = 8.
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                         transFx, tileInfo, map, rng,
                                         FirePowerContext{false, true, false, StackTargetChoice::kNone});
-    CHECK(fp == 10);
+    CHECK(fp == 8);
 }
 
 TEST_CASE("attackFirePowerTotal: a defender's return shot against a Range>1 (long-range) overall "
@@ -557,18 +559,18 @@ TEST_CASE("attackFirePowerTotal: a defender's return shot against a Range>1 (lon
 
     // Realistic return-fire call: `attackerIdx=1` (the defender, now the
     // shooter), `defenderIdx=0` (the ORIGINAL attacker's slot, resolveAttack's
-    // own calling convention). firePowerD before the gate = 28.728 (same
+    // own calling convention). firePowerD before the gate = 24.8976 (same
     // shape as the melee-return test above -- unit 1's own strength/terms).
     // `overallAttackerRange` reads unit 0's weapon (Range=5) via `defenderIdx`
-    // -> != 0 -> gate FALSE regardless of `isReturnFire` -- round(28.728) =
-    // 29, no discount. Guards the `overallAttackerRange` ternary itself (a
+    // -> != 0 -> gate FALSE regardless of `isReturnFire` -- round(24.8976) =
+    // 25, no discount. Guards the `overallAttackerRange` ternary itself (a
     // return-fire call does NOT automatically enter the block; it depends on
     // the ORIGINAL attacker's Range, not the current firer's).
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/1, /*defenderIdx=*/0, unitTypes, weapons, terrFx,
                                         transFx, tileInfo, map, rng,
                                         FirePowerContext{false, true, false, StackTargetChoice::kNone});
-    CHECK(fp == 29);
+    CHECK(fp == 25);
 }
 
 TEST_CASE("attackFirePowerTotal: a Range>1 (artillery) DEFENDER's return shot in a melee DOES get "
@@ -637,23 +639,23 @@ TEST_CASE("attackFirePowerTotal: a DAMAGED attacker's firepower reads CURRENT me
     const TerrFxTable terrFx = makeUniformTerrFx();  // Prepared=6, Natural=2
     const TransFxTable transFx = makeUniformTransFx();
 
-    // Identical terms to the fresh-unit vector (term1=2.1, term2=1.2,
+    // Identical terms to the fresh-unit vector (term1=2.1, term2=1.04,
     // term3=0.5, term4=term5=1.0; rngTerm=(roll+80)*0.01 -- FixedRng(40)
     // ignores the requested [0,39] range and always returns 40, giving
     // rngTerm=1.20, the SAME as the fresh-unit vector above) -- ONLY the
     // strength input differs:
     //   CURRENT men:  strength = organizationStrength(0,0,50)  = round(0.25*0.25*50)  = round(3.125) = 3
     //   origMen (bug): strength = organizationStrength(0,0,100) = round(0.25*0.25*100) = round(6.25)  = 6
-    // firePowerD = strength*1*1.20*1*1.2*0.5*2.1. This is an ORDINARY forward
+    // firePowerD = strength*1*1.20*1*1.04*0.5*2.1. This is an ORDINARY forward
     // melee strike (non-rear) -- Wave 5 Task R fix round 2 -- so the param_4
     // formation-gate block does NOT apply (see the hand-computed vector
     // test's own citation), no *1/3:
-    //   men:     3 * 1.20*1.2*0.5*2.1 = 4.536 -> round = 5  (correct)
-    //   origMen: 6 * ...                = 9.072 -> round = 9  (the men-vs-origMen bug this test guards)
+    //   men:     3 * 1.20*1.04*0.5*2.1 = 3.9312 -> round = 4 (correct)
+    //   origMen: 6 * ...                = 7.8624 -> round = 8 (the men-vs-origMen bug this test guards)
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
                                         transFx, tileInfo, map, rng, FirePowerContext{});
-    CHECK(fp == 5);
+    CHECK(fp == 4);
 }
 
 TEST_CASE("checkRearAttack: a second attack from the opposite side answers true, and marks the log") {

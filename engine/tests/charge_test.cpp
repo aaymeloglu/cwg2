@@ -906,7 +906,11 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a rear-attack dispatch ALSO de
           "has no HTHCF conjunct\" reading was WRONG) [RE 0048c510:41-42,330]") {
     Fixture fx;
     auto run = [&](bool charge) {
-        ScenarioSet set = makeAttackChargeSet(fx, /*pricingMen=*/97, /*chargerMen=*/2000, /*defenderMen=*/2000);
+        // Stage 12's pinned .02 cover term reduces the rear-shot severity.
+        // 3000 men (org strength 188, versus the old 2000-men strength 125)
+        // keeps the second exchange's stat8 decrement above the integer
+        // rounding threshold while the defender still stands fast.
+        ScenarioSet set = makeAttackChargeSet(fx, /*pricingMen=*/97, /*chargerMen=*/3000, /*defenderMen=*/2000);
         BattleState st = buildBattleState(set);
         st.units[1].supply = 8;
         st.units[2].supply = 8;

@@ -433,14 +433,12 @@ bool checkRearAttack(BattleState& state, int attackerIdx, int targetHexId, const
 // real call sites across the four `do_the_combat` wrappers, Stage 7 Task 9
 // Wave 2's own audit, no exceptions -- so "always consumed" below is a
 // CONFIRMED reading, not a guess (closes that half of combat.md's "Task 15
-// fidelity backlog" item 1). `weaponRangeFlag`/`coverGate` threading stays
-// OPEN (this port evaluates their gated blocks unconditionally) but is
-// confirmed a non-factor for the casualty-magnitude complaint Wave 2's fix
-// round resolved (checked directly against the real Radford/Boone
-// reconciliation). `rearAttack` gates the cover sub-term's own
-// Prepared/Natural selection (the SAME flag `combat_DrlCheckRearAttack`
-// produces, reused here per the pinned call-graph -- NOT `attackSeverity`'s
-// own separate param_5/param_6 gate, a documented THIRD cover condition).
+// fidelity backlog" item 1). Stage 12's raw-PE pin (`re/notes/combat.md`,
+// "firepower cover context") settles the sixth-argument cover mode: mode 0
+// selects Prepared/Natural from attack-wide rear state and the SHOOTER's
+// dug-in flag; mode 1 has a narrower Natural term and a separate cavalry
+// adjustment keyed to the OPPONENT's dug-in flag. This is separate from
+// `attackSeverity`'s own cover gate.
 // `rng` supplies the noise sub-term -- `attackFirePowerTotal`'s own citation
 // has the full derivation; THE decompiler mangled this term's shape
 // entirely (rendered a remainder+FADD+FMUL x87 sequence as a plain integer
@@ -448,17 +446,15 @@ bool checkRearAttack(BattleState& state, int attackerIdx, int targetHexId, const
 // report (Stage 7 Task 9 Wave 2 fix round, item #8) -- always consumed,
 // same confirmed-always-1 elevGate as above.
 //
-// `isReturnFire` (Stage 7 Task 9 Wave 2, Item A): the original does NOT use
-// the SAME firepower function for both rounds of an attack -- the forward
-// round calls `combat_DrlAttackFirePowerTotal` (FUN_004654d0), the
-// return-fire round calls a DIFFERENT, structurally-similar function
-// (FUN_00465830, raw-disasm-verified this pass at both its own real call
-// sites, 0x48b94a and 0x48bbe4) with THREE confirmed divergences: no
+// `isReturnFire` selects the separate HandtoHand formula family
+// (FUN_00465830, raw-disasm-verified at 0x48b94a and 0x48bbe4), which
+// differs from FUN_004654d0 in THREE confirmed ways: no
 // long-range/9 strength discount, the weapon-power term reads "HandtoHand"
 // instead of "Power" (a defender fighting back uses its close-combat rating,
 // not its firing power), and an out-of-supply shooter is scaled by 1/6
-// rather than hard-zeroed. `false` (the default) reproduces FUN_004654d0
-// (forward round); `true` reproduces FUN_00465830 (return-fire round) --
+// rather than hard-zeroed. Ordinary ranged defender shots still use
+// FUN_004654d0, with `isReturnFire=false` and cover mode 0. `true` selects
+// FUN_00465830 for the melee/rear defender HandtoHand shots modeled here --
 // see firePowerCore's own per-divergence citations in combat.cpp.
 //
 // `twoDefenderStack`/`stackChoice` (Wave 5 Task M, Arm A "fish in a
@@ -471,12 +467,18 @@ bool checkRearAttack(BattleState& state, int attackerIdx, int targetHexId, const
 // anywhere in 0048e740's own return-fire block, lines 196-291). See
 // firePowerCore's own citation for the exact multiplier table and the raw
 // disasm this task re-derived it from.
+// Original FUN_004654d0 sixth argument: 0 or 1; FUN_00465830 fixes mode 1.
+enum class FirePowerCoverMode { kPreparedOrNatural, kNaturalForMelee };
+
 struct FirePowerContext {
     bool rearAttack = false;
     // Selects the 00465830 formula family, not every defender shot.
     bool isReturnFire = false;
     bool twoDefenderStack = false;
     StackTargetChoice stackChoice = StackTargetChoice::kNone;
+    FirePowerCoverMode coverMode = FirePowerCoverMode::kNaturalForMelee;
+    // DAT_004ee810 lasts for the whole rear-attack resolution, including return shots.
+    bool coverRearState = false;
 };
 
 int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defenderIdx,
@@ -494,7 +496,7 @@ int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defender
 // plugs in `1.0` in its place -- literally "everything except rngTerm"
 // (excluded from the product), not an expected-value substitute -- and
 // returns the raw, UNROUNDED, UNCLAMPED double (attackFirePowerTotal's own
-// `roundHalfAway`+`[0, 0x26ac]` clamp are that function's own concern, not
+// `roundHalfAway`+upper-only `0x26ac` cap are that function's own concern, not
 // repeated here). Task 11 decides at ITS OWN call site whether its fire
 // estimate wants an expected rngTerm folded back in before rounding/
 // display, or the bare deterministic value as-is -- this seam only

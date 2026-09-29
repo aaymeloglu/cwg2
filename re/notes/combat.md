@@ -6046,3 +6046,25 @@ to `calcAttackNumber`'s positional tail is required. T4's plan currently
 constructs the aggregate context without this state and describes a
 simple `<=` support check; amend both prescriptions for the verified rear
 and NaN behavior. Preserve the two distinct ratio orders and policies.
+
+### Stage 12 T3 implementation checkpoint
+
+The forward-family core now accepts the explicit zero/nonzero cover mode.
+Mode 0 uses Prepared only for a non-rear, dug-in shooter; mode 1 uses
+Natural only for Range < 1 and class != 3. The main cover coefficient is
+`004ea308 = 0.02`, and a failed terrain lookup contributes zero. The
+separate forward-family cavalry block requires mode 1, class 5, formation
+0, and uses the **opponent's** dug-in flag with the attack-wide rear state
+to choose cover from the **shooter's** hex. The HandtoHand family skips
+that block. Live forward shots use mode 1; ordinary ranged defender
+shots use mode 0; HandtoHand shots use fixed mode 1. `coverRearState`
+tracks rear dispatch for both live directions while `rearAttack` retains
+the forward-only effects. The live wrapper rounds and caps only above
+`0x26ac`; the focused boundary uses ordinary nonnegative fixture inputs.
+
+The two existing deterministic morale-ratio call sites are explicitly
+left on mode 1 in this checkpoint. Their direction, aggregate, and rear
+threading are T4 work, so this checkpoint does not close GH #22 or claim
+the predictor escape is repaired. The direct firepower regression values
+shift because the old natural-cover factor `1 + 2*0.1 = 1.2` becomes
+`1 + 2*0.02 = 1.04`; Range > 1 mode-1 shots instead have factor 1.0.
