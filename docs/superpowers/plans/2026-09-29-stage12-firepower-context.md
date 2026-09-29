@@ -603,13 +603,26 @@ done
 - [x] T1 pin, spec review, quality review (integrated `90f7ea2`, `6514ab0`,
   `fa65108`; both reviewers approved the final citation/consistency fixes).
 - [x] T2 context fold, checkpoint A, both reviews (integrated `444935a`).
-- [ ] T3 cover modes/live callers, both reviews.
+- [x] T3 cover modes/live callers, both reviews (integrated `1c96c2d`,
+  `005914e`, `df8691b`).
 - [ ] T4 ratio consumers, both reviews.
 - [ ] T5 integration/Charge evidence, both reviews.
 - [ ] T6 audit, full validation, PR.
 
 ### Evidence recorded during execution
 
+- T3 implementation `561e0c5` and review fixes `9286832`/`78bc642` passed
+  both reviews at final `78bc642`; integrated as `1c96c2d`/`005914e`/`df8691b`.
+  Independent spec validation: 1257/1257, zero skips/warnings, all RE gates
+  and matching grinds. The missing independent shooter-dug-in test cell was
+  added and mutation-checked; a stale artillery comment was corrected.
+  Four planned mutations plus the added shooter-condition mutant failed
+  their targeted tests. HARDEE still retreats on attack 3 (first losses
+  26/54 -> 23/51); BULL1 completes 5 (first defender loss 131 -> 111).
+  The first deltas follow mode-1 cover: melee 1.2 -> 1.04, ranged factor 1.0.
+  Charge's rear fixture now uses 3000 attacker men, preserving all 19
+  existing assertions. `combat.cpp` is 2860 lines; morale tests untouched.
+  T4 is active in `.claude/worktrees/stage12-t4` from `df8691b`.
 - T2 context fold `f6baea7` passed independent spec and quality review and
   was integrated as `444935a`. Implementer and spec reviewer each used fresh,
   isolated builds/dependencies: 12/12 focused and 1247/1247 full tests,
