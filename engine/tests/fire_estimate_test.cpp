@@ -6,14 +6,11 @@
 // shares sub-term functions but not the full composition).
 #include <catch2/catch_test_macros.hpp>
 
-#include <cmath>
 #include <filesystem>
 
 #include "corpus_util.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
-#include "gamedata/roster.h"
-#include "gamedata/scenario.h"
 #include "rules/battle_state.h"
 #include "rules/fire_estimate.h"
 #include "rules_test_util.h"
@@ -355,4 +352,119 @@ TEST_CASE("corpus: BULL1 turn-1 fire estimates against the live-oracle 'ammo' ta
     const int porterIdx = findIdx(2009);
     REQUIRE(porterIdx >= 0);
     CHECK(fireEstimateForOwnUnit(st, porterIdx, unitTypes, weapons) == 41);
+}
+
+// --- unitFireEstimate / hexFireEstimate (Stage 11 Task 6, orders.md "AI
+// verdict") ---------------------------------------------------------------
+//
+// unitFireEstimate's own arithmetic (fire_estimate.cpp):
+//   if supply==0: return 0
+//   base = (stat8+210)*0.01
+//   weaponTerm = Range<=1 ? Power*0.01 : Power (RAW, unscaled)
+//   strength = organizationStrength(stat7, stat8, men)
+//     [round(*1/9) if weaponRange>1]  [round(*0.8) if class==5 && formation==1]
+//   result = round(strength * weaponTerm * base), cap 9999 (no floor)
+//
+// makeUnitTypes()/makeWeapons() (this file's own, above): 9001/9002 class 1
+// (Infantry), 9004 class 5 (Cavalry); weapon 501 Range=0 Power=50, 503
+// Range=5 Power=80.
+
+TEST_CASE("[RE 00465a20] unitFireEstimate: supply==0 gates to 0") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set =
+        makeSet({makeUnit(1000, 0, /*hexId=*/0, 0, 9001, /*movePoints=*/5, /*men=*/100, /*origMen=*/100)},
+               unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 0;
+    st.units[0].stat7 = 100;
+    st.units[0].stat8 = 100;
+    CHECK(unitFireEstimate(st, 0, unitTypes, weapons) == 0);
+}
+
+TEST_CASE("[RE 00465a20/FUN_00466350] unitFireEstimate: Range>1 scales strength by 1/9 and reads "
+         "the weapon's flat Power column RAW/unscaled") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set =
+        makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/90, /*origMen=*/90)}, unitTypes, weapons);
+    set.roster.units[0].weaponId = 503;  // Range=5, Power=80
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[0].stat7 = 100;
+    st.units[0].stat8 = 100;
+
+    // strength = organizationStrength(100,100,90) = 90 (f(100)=1.0 exactly)
+    //   -> applyMountedLongRangeScale: Range>1 -> round(90/9) = 10
+    // weaponTerm = rangedWeaponPowerTerm(unit, weapons, distance=6>Range) = 80 (RAW, no *0.01 --
+    //   the traced FUN_00466350 5th-argument reduction, fire_estimate.cpp's own citation)
+    // base = (100+210)*0.01 = 3.10
+    // result = round(10 * 80 * 3.10) = round(2480.0) = 2480
+    CHECK(unitFireEstimate(st, 0, unitTypes, weapons) == 2480);
+}
+
+TEST_CASE("[RE 00465a20] unitFireEstimate: mounted cavalry (class 5, formation 1) scales strength "
+         "by 0.8") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set =
+        makeSet({makeUnit(1000, 0, 0, 0, 9004, 5, /*men=*/100, /*origMen=*/100)}, unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;  // Range=0, Power=50
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[0].stat7 = 100;
+    st.units[0].stat8 = 100;
+    st.units[0].formation = 1;
+
+    // strength = organizationStrength(100,100,100) = 100 -> class==5 && formation==1 -> round(100*0.8) = 80
+    // weaponTerm = 50 * 0.01 = 0.5 (Range<=1)
+    // base = 3.10
+    // result = round(80 * 0.5 * 3.10) = round(124.0) = 124
+    CHECK(unitFireEstimate(st, 0, unitTypes, weapons) == 124);
+}
+
+TEST_CASE("[RE 00465a20] unitFireEstimate: caps at 9999, no floor") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set =
+        makeSet({makeUnit(1000, 0, 0, 0, 9001, 5, /*men=*/100000, /*origMen=*/100000)}, unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;  // Range=0, Power=50
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    st.units[0].supply = 8;
+    st.units[0].stat7 = 100;
+    st.units[0].stat8 = 100;
+
+    // strength = organizationStrength(100,100,100000) = 100000; weaponTerm = 0.5; base = 3.10
+    // product = 100000 * 0.5 * 3.10 = 155000 -> capped at 9999
+    CHECK(unitFireEstimate(st, 0, unitTypes, weapons) == 9999);
+}
+
+TEST_CASE("[RE 00465370] hexFireEstimate sums unitFireEstimate over every occupant of the hex") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    const SpreadTable weapons = makeWeapons();
+    ScenarioSet set =
+        makeSet({makeUnit(1000, 0, /*hexId=*/303, 0, 9001, 5, /*men=*/100, /*origMen=*/100),
+                makeUnit(1001, 0, /*hexId=*/303, 0, 9001, 5, /*men=*/50, /*origMen=*/50)},
+               unitTypes, weapons);
+    set.roster.units[0].weaponId = 501;
+    set.roster.units[1].weaponId = 501;
+    set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+    BattleState st = buildBattleState(set);
+    for (BattleUnit& u : st.units) {
+        u.supply = 8;
+        u.stat7 = 100;
+        u.stat8 = 100;
+    }
+
+    // unit0: strength=100, weaponTerm=0.5, base=3.10 -> round(155.0) = 155
+    // unit1: strength=organizationStrength(100,100,50)=50 -> round(77.5) = 78 (round-half-away)
+    REQUIRE(unitFireEstimate(st, 0, unitTypes, weapons) == 155);
+    REQUIRE(unitFireEstimate(st, 1, unitTypes, weapons) == 78);
+    CHECK(hexFireEstimate(st, 0, unitTypes, weapons) == 233);
+    CHECK(hexFireEstimate(st, 1, unitTypes, weapons) == 233);  // same hex, same sum regardless of which occupant is passed
 }

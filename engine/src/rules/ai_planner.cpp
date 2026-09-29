@@ -5,8 +5,9 @@
 #include <unordered_set>
 
 #include "gamedata/roster.h"
-#include "rules/combat.h"    // hexDistance, unitClassOf, weaponIntCol, withinWeaponReach
-#include "rules/movement.h"  // hexNeighbors
+#include "rules/combat.h"        // hexDistance, unitClassOf, weaponIntCol, withinWeaponReach
+#include "rules/fire_estimate.h"  // unitFireEstimate/hexFireEstimate -- aiShouldCharge's own two terms
+#include "rules/movement.h"      // hexNeighbors
 
 namespace cwg2 {
 
@@ -540,6 +541,27 @@ int countEnemiesWithinRange(const BattleState& state, int unitIdx, int hexId, in
         if (hexDistance(hexId, u.hexId) <= radius) ++count;
     }
     return count;
+}
+
+bool aiShouldCharge(const BattleState& state, int unitIdx, int targetHexId, const SpreadTable& unitTypes,
+                    const SpreadTable& weapons) {
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    if (unit.supply < 4) return false;
+
+    const int own = unitFireEstimate(state, unitIdx, unitTypes, weapons);  // combat_DrlUnitFireEstimate
+
+    const std::vector<int>& occupants = state.unitsAt(targetHexId);
+    if (occupants.empty()) return false;  // defensive -- see this function's own header citation
+    const int def = hexFireEstimate(state, occupants[0], unitTypes, weapons);  // combat_DrlHexFireEstimateSum
+    if (def < 1) return true;
+
+    // class==5 && formation==0 ("mounted cavalry" per the raw bytes' own
+    // condition -- header's own citation on the formation-value discrepancy
+    // vs applyMountedLongRangeScale's unrelated formation==1 check).
+    if (unitClassOf(unit, unitTypes) == 5 && unit.formation == 0) return true;
+
+    if (double(own) / double(def) > 4.0) return true;  // _DAT_004ea118
+    return false;
 }
 
 bool shouldDigInInstead(const BattleState& state, int unitIdx) {

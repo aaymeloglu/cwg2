@@ -125,4 +125,46 @@ int fireEstimateForEnemyUnit(const BattleState& state, int queriedIdx, int refer
     return int(fireEstimateCore(state, queriedIdx, unitTypes, weapons, fatigueTerm));
 }
 
+int unitFireEstimate(const BattleState& state, int unitIdx, const SpreadTable& unitTypes,
+                     const SpreadTable& weapons) {
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    if (unit.supply == 0) return 0;
+
+    const double base = fireEstimateBaseTerm(unit);  // FUN_00466190
+    const int weaponRange = weaponIntCol(unit, weapons, "Range", 0);
+
+    // FUN_00466350(unit, /*param_2=*/99999, /*param_3=*/0, /*param_4=*/99999,
+    // /*param_5=*/Range<2?99999:weaponRecord+0x5c) -- combat.h's own
+    // rangedWeaponPowerTerm citation has the full FUN_00466350 pin. Traced
+    // (not assumed) that the 5th argument never actually changes this call
+    // site's output: FUN_00466350's own body only ever READS param_5 inside
+    // `if ((param_5==99999) && (param_2!=99999))`, and this call's
+    // param_2 is hardcoded 99999 -- so that condition is FALSE regardless of
+    // param_5's value, every time. With that branch dead, FUN_00466350
+    // reduces to exactly its own `Range<=1 -> Power*0.01` / `Range>1 ->
+    // Power RAW/UNSCALED` shape, independent of param_2/param_4/param_5 --
+    // precisely `rangedWeaponPowerTerm`'s own `distance<=range`/
+    // `distance>range` split with `distance` forced out of range. Calling it
+    // with `distance = weaponRange + 1` (guaranteed > range) reproduces this
+    // exactly: a fully faithful port of this call site, NOT an
+    // approximation, despite the original passing a 5th argument this port's
+    // shared helper doesn't take.
+    const double weaponTerm = rangedWeaponPowerTerm(unit, weapons, weaponRange + 1);
+
+    int strength = organizationStrength(unit.stat7, unit.stat8, unit.men);  // combat_DrlEffectiveStrength
+    const int unitClass = unitClassOf(unit, unitTypes);
+    strength = applyMountedLongRangeScale(strength, weaponRange, unitClass, unit.formation);
+
+    const int result = roundHalfAway(double(strength) * weaponTerm * base);
+    return std::min(result, 9999);  // 00465a20's own upper-only cap -- no floor
+}
+
+int hexFireEstimate(const BattleState& state, int unitIdx, const SpreadTable& unitTypes,
+                    const SpreadTable& weapons) {
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    int total = 0;
+    for (int occupant : state.unitsAt(unit.hexId)) total += unitFireEstimate(state, occupant, unitTypes, weapons);
+    return total;
+}
+
 }  // namespace cwg2

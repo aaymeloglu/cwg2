@@ -31,6 +31,7 @@
 #include "shell/screens/command_tent_screen.h"
 #include "shell/screens/load_save_screen.h"
 #include "shell_test_util.h"
+#include "battle_screen_test_util.h"
 #include "ui/cursor.h"
 #include "ui/font_atlas.h"
 
@@ -42,71 +43,30 @@ using cwg2::test::RecordingScreenManager;
 using cwg2::test::TempDir;
 using cwg2::test::writeMinimalLbm;
 using cwg2::test::writeTextFile;
+// Stage 11 T5a DRY fold: the base PICS/SPREAD fixture text, Harness,
+// makeTestModel, and the panel-click/menu-font/combat-log-line helpers moved
+// to battle_screen_test_util.h once charge_screen_test.cpp became a second
+// consumer (battle_screen_test_util.h's own citation has the full list).
+using cwg2::test::kTileInfoText;
+using cwg2::test::kUnitTypeText;
+using cwg2::test::kWeaponText;
+using cwg2::test::kTerrFxText;
+using cwg2::test::kTransFxText;
+using cwg2::test::kTurnTimeText;
+using cwg2::test::kSoundFxText;
+using cwg2::test::kVideoText;
+using cwg2::test::Harness;
+using cwg2::test::makeBareMap;
+using cwg2::test::resolveTestRoster;
+using cwg2::test::makeSet;
+using cwg2::test::makeTestModel;
+using cwg2::test::confedPanel;
+using cwg2::test::clickConfedPanel;
+using cwg2::test::installMenuFont;
+using cwg2::test::readLines;
+using cwg2::test::linesWithPrefix;
 
 namespace {
-
-// TILEINFO.TXT: one row, id 1 -> page 0, cellX 0, cellY 0 — matching
-// HEX1.LBM's single 70x60 cell (tile_set_test.cpp's kMini row shape).
-const std::string kTileInfoText =
-    "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"
-    "Road pat\tCoast\tStream\tRail\tWall\tFort\tRocky Knoll\r\n"
-    "1\t1\tTest\t0\t0\t0\t9999999\t99\t0\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\t5555555\r\n";
-
-// UNITTYPE.TXT: one data row, id 9001 -> class 4 ("Infantry HQ", the Task 13
-// org-priority scan's top-priority group, findFirstPlayerUnit's own
-// classPriorityGroups()) -- both sides' test units below use it, so the
-// auto-select scan's class-resolution step (roster.unitTypeIndex + this
-// table's "class" column, same lookup MapRenderer's drawOccupant already
-// makes) has something real to match. This SAME text is loaded twice: once
-// on disk (Harness writes it to SPREAD/, BattleScreen::enter() reads it into
-// unitTypes_) and once in-process (makeSet() below parses it directly for
-// resolveRoster) -- they must stay byte-identical, since MapRenderer and
-// findFirstPlayerUnit both index into unitTypes_ using row positions the
-// roster's OWN unitTypeIndex() resolved against this exact table.
-// id 9002 -> class 1 (the LOWEST scan-priority group) is a second row used
-// only by the class-priority-ordering test below. "Description" (Stage 6
-// Task 7's reinforcement-arrival modal text, "<name> (<org>), <type> has
-// arrived.") is a trailing, name-addressed column -- appending it doesn't
-// disturb any existing findColumn("class"/"Stack"/"3Sizes?") lookup.
-// "Form Change" (Stage 6 Task 8.5, applyFormationToggle's own capability
-// gate): both test unit types can change formation (value 1) so the
-// formation-toggle button/hotkey tests below have something to succeed
-// against. Stack (Stage 7 Wave 5 Task S fix round): both rows corrected
-// from a placeholder 0 to 1 -- corpus-verified UNITTYPE.TXT value for an
-// Infantry HQ (9001's own class 4) and any land arm (9002) alike, and the
-// value the new movement stack-pair gate (movement.h) actually needs to be
-// realistic for -- a bare 0 reads as Heavy-Artillery/naval-exclusive
-// (unitStackOf's own corpus citation) and made every friendly-hex move in
-// this file's fixtures illegal by that gate's own "Stack==0 never pairs"
-// rule, not just the intended same-type case. 9003 (Artillery, class 7,
-// Stack 2) is a THIRD row added the same round, used only by the "legal
-// 2-unit stack" move test below, which needs a partner Stack value that
-// differs from a land arm's 1 (1 vs 2 -- the one pairing the gate allows).
-// 9004 (Specialist, class 3, Wave 6 Task A fix round): used only by the
-// Arm-B deliberate-divergence regression test below (stackChoiceRequired's
-// own class==3 gate) -- otherwise identical shape to 9001 so it needs no
-// special-casing anywhere else.
-const std::string kUnitTypeText =
-    "ID\tGfx id#\tclass\tStack\t3Sizes?\tDescription\tForm Change\r\n"
-    "9001\t1\t4\t1\t0\tInfantry\t1\r\n"
-    "9002\t1\t1\t1\t0\tCavalry\t1\r\n"
-    "9003\t1\t7\t2\t0\tArtillery\t1\r\n"
-    "9004\t1\t3\t1\t0\tSpecialist\t1\r\n";
-
-// WEAPON.TXT (Stage 6 Task 8.5): one data row (id 501, "Full Supply"=8,
-// "Supply Cost"=5 -- Boone's Sharpshooters' own real corpus values,
-// rules/orders.h's own citation) so the resupply-ladder button/hotkey tests
-// have a real, nonzero cost to assert against; makeSet()'s test units both
-// reference it via weaponId. BattleScreen::enter() loads this
-// unconditionally (rules::weaponSupplyInfo's own data source) -- same "must
-// ship one, or a missing file throws inside enter()'s try block" reasoning
-// kTerrFxText's own citation already documents for TERRFX.TXT.
-// "Range" column added (Stage 7 Task 9 Wave 2, item C6's own shell-layer
-// regression test below): row 501 stays Range=0 (melee, same effective
-// value the prior "no Range column -> fallback 0" reading already gave
-// every other test in this file); row 505 is a long-range/artillery weapon
-// (Range=5) used ONLY by that new test.
-const std::string kWeaponText = "ID\tFull Supply\tSupply Cost\tRange\r\n501\t8\t5\t0\r\n505\t8\t5\t5\r\n";
 
 // Stage 10 Task 12: kUnitTypeText plus an "MP" column (rules::unitFullMp's
 // own UNITTYPE.MP reader, battle_state.cpp's own citation). kUnitTypeText
@@ -165,33 +125,6 @@ const std::string kArtilleryStackWeaponText =
     "501\t8\t5\t0\t50\t\t\t\t\t\t\r\n"
     "505\t8\t5\t5\t900\t35\t26\t18\t12\t7\t4\r\n";
 
-// TERRFX.TXT (Stage 6 Task 8): BattleScreen::enter() now loads this
-// unconditionally (rules::moveCost/legalMoves' own data source, gamedata/
-// terrfx.h's citation) -- a missing file would throw inside enter()'s try
-// block and leave assetsLoaded_ false, breaking every pre-Task-8 test in
-// this file, so the Harness must ship one. kTileInfoText's sole tile row
-// has "TerrFx ID"=1 (the Grass bit), which terrFxIdsForMask (via
-// kTransFxText below) resolves to TERRFX.TXT id 1 (Grass) -- rows here
-// cover BOTH kUnitTypeText classes (4 and 1) x both formations, move cost 1
-// (a uniform, easy-to-assert cost), Form cost 3 (Task 8.5's formation-
-// toggle button/hotkey tests), Dig In?/Rest both 1 (Task 8.5's dig-in/rest
-// button/hotkey tests -- legal everywhere in this fixture). Class 3 rows
-// (Wave 6 Task A fix round) are byte-identical to class 4's own -- added
-// only so a class-3 (Specialist) attacker's checkAttackMpCost lookup
-// RESOLVES (an unresolved lookup allows the attack unconditionally,
-// combat.cpp's own citation, defeating the Arm-B MP-failure regression
-// test below).
-const std::string kTerrFxText =
-    " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
-    "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
-    "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n"
-    "1\tGrass\t4\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
-    "1\tGrass\t4\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
-    "1\tGrass\t1\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
-    "1\tGrass\t1\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
-    "1\tGrass\t3\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
-    "1\tGrass\t3\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
-
 // Stage 9 Task 11 spec-review fix round: kTerrFxText's own O-digin/H-digin
 // columns are BOTH 0 (see kTerrFxText's own column layout above), so the
 // dig-in stat buff's N is ALWAYS 0 there regardless of P -- no observable
@@ -212,195 +145,6 @@ const std::string kDigInRecoveryTerrFxText =
     "1\tGrass\t1\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t8\t6\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
     "1\tGrass\t3\t0\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t8\t6\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n"
     "1\tGrass\t3\t1\tTest\t0\t1\t3\t0\t3\t1\t1\t0\t-1\t2\t0\t0\t3\t1\t8\t6\t-8\t-8\t0\t0\t8\t14\tGrass\tTest\r\n";
-
-// TRANSFX.TXT (spec-review fix round): the real bitmask->TERRFX-id join
-// BattleScreen::enter() now also loads unconditionally -- bit 1 -> id 1
-// (Grass), matching kTileInfoText's sole tile row and kTerrFxText's id-1
-// rows above.
-const std::string kTransFxText =
-    "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n"
-    "1\t1\t0\t0\tGrass\t\t\"(Base terrain, can accept overlays)\"\r\n";
-
-// TURNTIME.TXT (headerless, docs/formats/scf.md): 3 rows, index 0 = day
-// (col1=0), index 2 = night (col1=1). ftime=0/ltime=1, same calendar day ->
-// daySpan=0 -> turn count (1-0) + 0*3 + 1 = 2.
-const std::string kTurnTimeText = "7:00\t0\r\n10:00\t0\r\n20:00\t1\r\n";
-
-// SOUNDFX.TXT (Stage 7 Task 6): BattleScreen::enter() now also loads this
-// unconditionally (gamedata/soundfx.h's own citation) -- same "must ship
-// one, or a missing file throws inside enter()'s try block" reasoning
-// kTerrFxText's own citation documents. This fixture's actual content is
-// inert for every test in this file: none of them set ctx.sfx, so
-// BattleScreenInput::playUnitVoice/playRow are no-ops regardless of what
-// SoundFxTable::selectVoice would return -- only the FILE'S PRESENCE
-// matters here. One legend row + one real data row (Infantry, both
-// kUnitTypeText formations, Movement) is enough to parse cleanly.
-const std::string kSoundFxText =
-    "Infantry = 9001\t\t\r\n"
-    "9001\t0\t0\tInf_Mv_N.wav\tInfantry, movement mode\r\n"
-    "9001\t1\t0\tInf_Mv_C.wav\tInfantry, combat mode\r\n";
-
-// VIDEO.TXT (Stage 7 Task 9): BattleScreen::enter() now also loads this
-// unconditionally (gamedata/videotable.h's own citation) -- same "must ship
-// one, or a missing file throws inside enter()'s try block" reasoning
-// kSoundFxText's own citation documents. This fixture's content is inert for
-// every test in this file that doesn't set ctx.playClip -- only the FILE'S
-// PRESENCE matters there. Two data rows (Confederate, UNITTYPE wildcard 9 --
-// makeSet()'s own units are class 4/HQ per kUnitTypeText below, not worth
-// coupling this fixture to that exact value -- Attacker-fires, Grass or
-// Woods) give the clip-playback tests below a real, single-clip match on
-// EITHER terrain bucket, so the terrain-bridge test (Stage 7 Task 9 fix
-// round) can prove the Woods row -- not the Grass one -- gets selected.
-const std::string kVideoText =
-    "1\t0\t9\t0\t0\tTest.smk\r\n"
-    "1\t0\t9\t0\t1\tWoods.smk\r\n";
-
-struct Harness {
-    TempDir dir{"battle_screen"};
-    AppContext ctx{};
-
-    // `weaponText` (Wave 5 Task M): defaults to kWeaponText so every
-    // pre-existing call site (`Harness h;`) is unaffected. kWeaponText has
-    // no "Power" column at all (weaponPowerTerm's own fallback reads 0 for
-    // both rows), which is fine for every test that never needs a nonzero
-    // firepower magnitude -- but the combat-choice modal's own screen-level
-    // tests DO (they compare relative casualty magnitudes between two
-    // defenders), so those pass kArtilleryStackWeaponText instead.
-    // `unitTypeText` (Stage 10 Task 12): same default-preserving shape as
-    // `weaponText` -- defaults to kUnitTypeText so every pre-existing call
-    // site (`Harness h;` / `Harness h(someWeaponText);`) is unaffected; the
-    // manual-Rally screen tests pass kUnitTypeTextWithMp instead (this
-    // file's own citation on that constant).
-    explicit Harness(const std::string& weaponText = kWeaponText, const std::string& unitTypeText = kUnitTypeText) {
-        fs::create_directories(dir / "PICS");
-        fs::create_directories(dir / "SPREAD");
-        for (const char* name : {"MAINSCRN.LBM", "NMAINSCR.LBM", "HEX1.LBM", "NHEX1.LBM",
-                                  "SOUTH1.LBM", "SOUTH2.LBM", "SOUTH3.LBM", "SOUTH4.LBM",
-                                  "NORTH1.LBM", "NORTH2.LBM", "NORTH3.LBM", "NORTH4.LBM",
-                                  "MAPBITS.LBM", "NMAPBITS.LBM", "MODIFIER.LBM", "NMODIFIR.LBM"})
-            writeMinimalLbm(dir / "PICS" / name, 70, 60, /*fillIndex=*/5);
-        writeTextFile(dir / "SPREAD" / "TILEINFO.TXT", kTileInfoText);
-        writeTextFile(dir / "SPREAD" / "UNITTYPE.TXT", unitTypeText);
-        writeTextFile(dir / "SPREAD" / "WEAPON.TXT", weaponText);
-        writeTextFile(dir / "SPREAD" / "TERRFX.TXT", kTerrFxText);
-        writeTextFile(dir / "SPREAD" / "TRANSFX.TXT", kTransFxText);
-        writeTextFile(dir / "SPREAD" / "TURNTIME.TXT", kTurnTimeText);
-        writeTextFile(dir / "SPREAD" / "SOUNDFX.TXT", kSoundFxText);
-        writeTextFile(dir / "SPREAD" / "VIDEO.TXT", kVideoText);
-        ctx.paths = GameDataPaths{dir.path()};
-    }
-};
-
-// A 30x30 map (plenty of scroll room — a 3x3 map's whole extent already fits
-// the 640x480 viewport, so Camera's own clamp would pin scrollCol/Row at 0
-// regardless of what the screen asks for), tileId 1 everywhere (resolves to
-// HEX1.LBM's sole cell via kTileInfoText above). No roster yet -- callers
-// resolve their own via resolveTestRoster() below.
-ScenarioSet makeBareMap() {
-    ScenarioSet set;
-    set.info.fullName = "Test Battle";
-    set.info.firstTurn = GameDate{/*month=*/1, /*day=*/1, /*year=*/2000, /*hour=*/0};
-    set.info.lastTurn = GameDate{/*month=*/1, /*day=*/1, /*year=*/2000, /*hour=*/1};
-    set.map.info.xsize = 30;
-    set.map.info.ysize = 30;
-    set.map.hexes.assign(30 * 30, MapHex{});
-    for (MapHex& h : set.map.hexes) {
-        h.tileId = 1;
-        h.terrModIdx = 99999;  // no terrain mod
-        h.labelId = 99999;  // no label
-    }
-    set.labels = buildMapLabels({});
-    return set;
-}
-
-// resolveRoster against kUnitTypeText/kWeaponText -- the SAME text the
-// Harness writes to disk, so a unitTypeId of 9001/9002 resolves to the same
-// row BattleScreen::enter()'s own unitTypes_ resolves it to (see
-// kUnitTypeText's own citation for why the two copies must stay in sync).
-Roster resolveTestRoster(std::vector<UnitRecord> units, std::vector<OrgRecord> orgs) {
-    const SpreadTable unitTypes = parseSpreadTable(
-        reinterpret_cast<const uint8_t*>(kUnitTypeText.data()), kUnitTypeText.size(), "UNITTYPE.TXT");
-    const SpreadTable weapons = parseSpreadTable(
-        reinterpret_cast<const uint8_t*>(kWeaponText.data()), kWeaponText.size(), "WEAPON.TXT");
-    return resolveRoster(std::move(units), {}, std::move(orgs), unitTypes, weapons);
-}
-
-// One unit per side. Task 13: findFirstPlayerUnit() now scans by ORG-table-
-// order + UNITTYPE class priority (battle_screen.cpp), not roster order --
-// each side needs its own Corps-level (orgLevel==0) org, and each unit needs
-// a class-4 unitTypeId, nonzero movePoints, and an orgNodeId resolving to
-// that side's org (corpsOrgId self-inclusive, matching BULL1.ORG's real
-// "Potomac Army" id-1000-corpsOrgId-1000 shape) to be a selectable candidate
-// at all.
-ScenarioSet makeSet() {
-    ScenarioSet set = makeBareMap();
-
-    OrgRecord confedOrg;
-    confedOrg.id = 100;
-    confedOrg.name = "Test Confederate Corps";
-    confedOrg.side = 0;
-    confedOrg.orgLevel = 0;
-    confedOrg.corpsOrgId = 100;
-    OrgRecord unionOrg;
-    unionOrg.id = 200;
-    unionOrg.name = "Test Union Corps";
-    unionOrg.side = 1;
-    unionOrg.orgLevel = 0;
-    unionOrg.corpsOrgId = 200;
-
-    UnitRecord confed;
-    confed.id = 1;
-    confed.side = 0;
-    confed.hexId = 505;  // col 5, row 5
-    confed.arrivalTurn = 0;
-    confed.movePoints = 5;
-    confed.unitTypeId = 9001;
-    confed.orgNodeId = confedOrg.id;
-    confed.weaponId = 501;  // kWeaponText's own row -- resupply-ladder tests
-    // origMen/u7/u8 (Stage 6 Task 8.5): rules::effectiveStrength's own
-    // multiplicands -- a fully-defaulted (0) unit would price every
-    // resupply at cost 0 regardless of deficit, defeating the pool-debit
-    // assertions the new Task 8.5 tests below need. Boone's Sharpshooters'
-    // own real corpus values (orders.h's own citation), same as
-    // orders_test.cpp's fixtures.
-    confed.origMen = 100;
-    // Stage 6 Task 13: living strength (men > 0). BattleScreen::finishEndTurn
-    // now runs TurnController::checkBattleEnd before advancing, so a fixture
-    // whose units have men == 0 would read as "both sides eliminated" and end
-    // the battle on the first half. men == origMen is the natural at-start
-    // strength (buildBattleState copies both straight off the roster).
-    confed.men = 100;
-    confed.u7 = 82;
-    confed.u8 = 85;
-    UnitRecord unionUnit;
-    unionUnit.id = 2;
-    unionUnit.side = 1;
-    unionUnit.hexId = 1010;  // col 10, row 10
-    unionUnit.arrivalTurn = 0;
-    unionUnit.movePoints = 5;
-    unionUnit.unitTypeId = 9001;
-    unionUnit.orgNodeId = unionOrg.id;
-    unionUnit.weaponId = 501;
-    unionUnit.origMen = 100;
-    unionUnit.men = 100;  // living strength -- see confed.men's own citation
-    unionUnit.u7 = 82;
-    unionUnit.u8 = 85;
-
-    set.roster = resolveTestRoster({confed, unionUnit}, {confedOrg, unionOrg});
-    // Kept for ScenarioSet parity with the real loader (game_set.cpp's
-    // loadScenarioSet does the same) -- nothing in the battle-render path
-    // reads set.placement post-Task-6 (MapRenderer/BattleScreen read
-    // BattleState::unitsAt instead); still exercised directly by
-    // roster_resolve_test.cpp.
-    set.placement = buildPlacement(set.roster.units);
-    return set;
-}
-
-BattleModel makeTestModel(int side = 0, bool night = false) {
-    BattleModel m = buildFixtureModel(makeSet(), side);
-    m.night = night;
-    return m;
-}
 
 // makeSet() plus a second Confederate unit sharing the first one's hex (505)
 // -- a 2-stack for Task 12's cycling test. Roster order is [confed0, union,
@@ -3616,18 +3360,6 @@ TEST_CASE("Task 13: reaching the turn limit routes to the endgame report, then t
 // --- Stage 6 Task 14: the battle menu bar ------------------------------------
 
 namespace {
-// A solid-ink menu font so BattleScreen::enter() lays the bar out (its hit-test
-// rects need real text metrics) -- the same synthetic-sheet trick the WoodStyle
-// test above uses.
-void installMenuFont(AppContext& ctx) {
-    IndexedImage sheet;
-    sheet.width = 640;
-    sheet.height = 32;
-    sheet.pixels.assign(size_t(sheet.width) * sheet.height, 1);
-    for (auto& c : sheet.palette) c = Color{200, 200, 200};
-    ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(sheet, kMenuFontSpec));
-}
-
 UiEvent clickMenuButton() {
     const Rect r = BattleHud::buttonRect(BattleHud::kMenuButtonIndex, /*side=*/0);
     return UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2);
@@ -4053,23 +3785,9 @@ TEST_CASE("Wave 6 Task A fix round: a class-3 (Specialist) attacker on a live 2-
 // A dev/diagnostic feature (shell/combat_log.h), not a gameplay change --
 // the owner asked for it after a playtest he couldn't capture evidence from.
 // Reuses this file's own attack/move fixtures (makeAdjacentAttackModel/
-// makeTestModel) rather than inventing new ones; readLines() below is the
-// one small local helper the four tests share.
-
-std::vector<std::string> readLines(const fs::path& path) {
-    std::vector<std::string> lines;
-    std::ifstream in(path);
-    std::string line;
-    while (std::getline(in, line)) lines.push_back(line);
-    return lines;
-}
-
-std::vector<std::string> linesWithPrefix(const std::vector<std::string>& lines, const std::string& prefix) {
-    std::vector<std::string> out;
-    for (const std::string& l : lines)
-        if (l.rfind(prefix, 0) == 0) out.push_back(l);
-    return out;
-}
+// makeTestModel) rather than inventing new ones; readLines()/linesWithPrefix()
+// (battle_screen_test_util.h, moved there once charge_screen_test.cpp became
+// a second consumer) are the two small helpers the four tests below share.
 
 // The SAME "+"-prefix formatting shell/combat_log.h's own signedFieldDiagnostic
 // (the LOG/GRIND-facing formatter, distinct from signedField's bare-positive
@@ -4567,11 +4285,8 @@ TEST_CASE("Task 4 [INV]: Load Saved Game is refused with a notice while a modal 
 // class 4's own 0.95 threshold), 0.016 for stat9=1 (comfortably short even
 // with the full roll-5 bonus added to friendlyCount).
 
-Rect confedPanel() { return BattleHud::panelRect(0); }
-void clickConfedPanel(BattleScreen& s, AppContext& ctx) {
-    const Rect panel = confedPanel();
-    s.handleEvent(ctx, UiEvent::mouseDown(panel.x + 5, panel.y + 5));
-}
+// confedPanel()/clickConfedPanel() moved to battle_screen_test_util.h (Stage
+// 11 T5a DRY fold) once charge_screen_test.cpp became a second consumer.
 
 // A fresh model for the fixtures below -- BattleScreen itself is neither
 // copyable nor movable (its own out-of-line destructor, needed for aiDriver_'s

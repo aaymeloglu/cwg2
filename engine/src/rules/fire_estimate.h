@@ -59,4 +59,32 @@ int fireEstimateForOwnUnit(const BattleState& state, int queriedIdx, const Sprea
 int fireEstimateForEnemyUnit(const BattleState& state, int queriedIdx, int referenceIdx,
                              const SpreadTable& unitTypes, const SpreadTable& weapons);
 
+// combat_DrlUnitFireEstimate (`00465a20`) / combat_DrlHexFireEstimateSum
+// (`00465370`) -- Stage 11 Task 6 (orders.md "AI verdict"): the AI's OWN
+// "how hard would this unit hit" reading, feeding `ai_DrlShouldCharge`'s
+// (`FUN_004373d0`, `rules/ai_planner.h`'s `aiShouldCharge`) own/def ratio.
+// A DIFFERENT function family from `fireEstimateForOwnUnit`/`ForEnemyUnit`
+// above despite sharing every sub-term (`fireEstimateBaseTerm`,
+// `rangedWeaponPowerTerm`, `organizationStrength`,
+// `applyMountedLongRangeScale`) -- no `elevFactor`/no fatigue term at all
+// (00465a20's own callgraph carries neither `004664c0` nor `00466590`), no
+// final `*0.01` scale, no `[0,99]` clamp (capped at 9999 instead). Ported
+// term-by-term off `re/export/decomp/00465a20_FUN_00465a20.c`:
+//   if supply==0: return 0
+//   base = fireEstimateBaseTerm(unit)                    // FUN_00466190
+//   weaponTerm = <see .cpp -- the FUN_00466350 5th-argument trace>
+//   strength = organizationStrength(stat7, stat8, men)    // combat_DrlEffectiveStrength
+//   strength = applyMountedLongRangeScale(strength, weaponRange, class, formation)
+//   result = round(strength * weaponTerm * base), capped at 9999 (no floor)
+int unitFireEstimate(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons);
+
+// `combat_DrlHexFireEstimateSum` (`00465370`): sums `unitFireEstimate` over
+// every occupant of `unitIdx`'s OWN current hex -- the real function takes a
+// UNIT index (re-deriving the hex from ITS `currentHex` field), not a hex id
+// directly, so this port keeps the same parameter shape faithfully.
+// `ai_DrlShouldCharge`'s own call site passes the target hex's FIRST
+// occupant here precisely to re-derive that hex and sum the WHOLE
+// defending stack's fire estimate, not just the one unit's.
+int hexFireEstimate(const BattleState& state, int unitIdx, const SpreadTable& unitTypes, const SpreadTable& weapons);
+
 }  // namespace cwg2

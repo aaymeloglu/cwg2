@@ -303,3 +303,5 @@ on their unset-default branch, not their env-set branch. A plain unset-env
 run never failed, which is why baselines showed 1058/1058. Fixed by
 610dbea (verified: same env-set run now 0 failures). Do not re-investigate
 as unreproduced.
+
+Open items now tracked in `docs/superpowers/QUALITY-LEDGER.md` (2026-09-10); this section is history.

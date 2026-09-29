@@ -5,6 +5,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 #include "battle/battle_model.h"
 #include "battle/camera.h"
@@ -208,6 +209,95 @@ public:
 
     AttackResult issueAttackOrder(int toHexId);
 
+    // ---- Stage 11 Task 5: Charge (orders.md "1b. Charge") -----------------
+    // The arm gesture -- `input_HandleUnitActionClick`'s (`00417d20:29-41`)
+    // NON-routed branch, entered only once handleManualRallyClick's own
+    // routed/Rally branch has already been ruled out (BattleScreen's panel-
+    // click dispatch tries that FIRST, same "arm gesture is the routed
+    // branch's sibling, not its replacement" reading the pin's own Flow
+    // step 1 establishes). Gate: `hud_.lastSelected(currentSide)` names an
+    // own-side unit (same "the panel's OWN displayed unit, not model_.
+    // selectedUnit" framing prepareManualRally's own fix-round citation
+    // documents), `mp > 1`, and UNITTYPE.TXT's own "Charge?" column != 0 for
+    // that unit's type. Idempotent by construction (armed=true set every
+    // time the gate passes, not toggled) -- a second click on an
+    // already-armed unit re-plays the Charge voice and leaves the flag
+    // exactly as armed as before, matching this port's own simplified
+    // reading of the pin's raw `DAT_005286c8[panel*3]==1/==2` compact-vs-
+    // expanded-view split (this port's panel click has no such split -- see
+    // this method's own .cpp citation for the full reasoning). Returns
+    // whether the gesture actually armed anything (false = gate failed, no
+    // state change, no voice) so BattleScreen's panel-click dispatch can
+    // fall through cleanly. Plays SoundFxAction::kCharge (SOUNDFX action 4)
+    // on success via the SAME playUnitVoice lane every other order-issuing
+    // gesture uses.
+    bool armCharge();
+    bool chargeArmed(int side) const {
+        return (side == 0 || side == 1) && chargeArmed_[size_t(side)];
+    }
+    // Drops the armed flag for `side` with NO side effect beyond that (no
+    // voice, no notice) -- used by noteSelection() (a fresh selection
+    // invalidates any earlier arm) and by the attack path (armCharge's own
+    // "any attack by the unit clears" contract, issueAttackOrderWithChoice's
+    // own .cpp citation). Also pushes the cleared state into hud_ (the mode-
+    // icon's own render-state mirror, battle_hud.h's own setChargeArmed
+    // citation) so the icon and the logic-layer truth can never drift.
+    void clearChargeArmed(int side) {
+        if (side == 0 || side == 1) chargeArmed_[size_t(side)] = false;
+        hud_.setChargeArmed(side, false);
+    }
+    // Stage 11 Task 5 fold: the ONE funnel every hud_.noteSelection() call in
+    // this codebase now goes through (this file's own right-click cycle,
+    // and BattleScreen's devSelectHex/aiSelectUnit/selectFirstPlayerUnit) --
+    // clears `side`'s charge-armed flag alongside the note, so a fresh
+    // selection can never leave a stale arm pointed at whatever unit used to
+    // be shown. Public (not the private helper the brief's own first-pass
+    // framing suggested) precisely because 3 of its 4 call sites are on
+    // BattleScreen, not this class.
+    void noteSelection(int side, int unitIdx) {
+        hud_.noteSelection(side, unitIdx);
+        clearChargeArmed(side);
+    }
+
+    // Wave 5 Task M's PendingStackChoiceAttack's own sibling: a Charge that
+    // needs a human confirm (ChargePlan::needsConfirm) stashes here instead
+    // of resolving immediately -- BattleScreen notices pendingChargeAttack()
+    // and opens the charge confirm modal (format 37, plan.cost); Yes replays
+    // via resolvePendingChargeAttack(true) (AttackOptions{charge=true,
+    // chargeRolls=plan.rollsUsed}, the ALREADY-RESOLVED roll count -- planCharge
+    // draws no RNG, so replaying is exactly equivalent to rolling fresh, the
+    // SAME reasoning ManualRallyRequest's own citation documents for Rally).
+    struct PendingChargeAttack {
+        int unitIdx;
+        int toHexId;
+        StackTargetChoice choice;
+        ChargePlan plan;
+    };
+    const std::optional<PendingChargeAttack>& pendingChargeAttack() const { return pendingChargeAttack_; }
+    // A refused Charge plan (kLosingHeart/kInsufficientMorale/
+    // kNotEnoughSupply) is presented as a NOTICE (ctx.screens->showNotice),
+    // not a modal -- mirroring handleManualRallyClick's own refusal
+    // presentation, NOT the ordinary out-of-range attack rejection's modal
+    // (presentAttackResult's own citation) -- so it can't travel inside the
+    // AttackResult a caller would otherwise hand straight to
+    // presentAttackResult. This is the "query before trusting an
+    // empty-looking result" idiom pendingStackChoiceAttack()/
+    // prepareRestModal's own nullopt already establish: a caller checks this
+    // BEFORE presentAttackResult, same three-way branch shape
+    // pendingStackChoiceAttack()/pendingChargeAttack() already need.
+    // Move-out-and-clear on read (like resolvePendingChargeAttack's own
+    // pending_.reset()) so a second, unrelated call never re-shows a stale
+    // notice.
+    std::optional<std::string> consumeChargeRefusalNotice() { return std::exchange(chargeRefusalNotice_, std::nullopt); }
+    // Yes: commits the already-resolved plan (issueAttackOrderExecute with
+    // charge=true, chargeRolls=plan.rollsUsed), bypassing armCharge's own
+    // gate/planCharge's own re-derivation entirely -- the plan was already
+    // computed once, by issueAttackOrderWithChoice, at click time; replaying
+    // it here is a REPLAY, not a fresh decision (orders.md's own "on modal
+    // No, nothing" reading applies symmetrically: No clears the pending
+    // state and returns an empty AttackResult, no state change, no log).
+    AttackResult resolvePendingChargeAttack(bool yes);
+
     // Stage 6 Task 8.5: buttons 1-3 (dig-in/formation) + the F hotkey. No-op
     // (synthetic rejection) unless a unit of the CURRENT side is selected,
     // same gate issueMoveOrder's own citation documents.
@@ -252,10 +342,11 @@ public:
     // enemy to inspect it. hud_.lastSelected(currentSide) is, by
     // construction, always a currentSide unit when set, so there is no
     // separate same-side check to make. Validates ROUTED before calling
-    // into rules at all: a non-routed panel unit is a DIFFERENT gesture in
-    // the original (the HTHCF toggle, issue #25, not ported), not a refused
-    // Rally -- nullopt here means "no gesture", matching prepareRestModal's
-    // own nullopt shape for "nothing to open". Once routed, delegates the
+    // into rules at all: a non-routed panel unit is Stage 11 Task 5's own
+    // Charge arm gesture instead (armCharge() answers that branch; this
+    // method only ever resolves the Rally question) -- nullopt here means
+    // "no gesture", matching prepareRestModal's own nullopt shape for
+    // "nothing to open". Once routed, delegates the
     // full precondition+ladder resolution to rules::planManualRally (NO
     // state mutation -- BattleScreen decides whether to show a refusal
     // notice or the confirm modal from the returned plan before anything
@@ -405,8 +496,19 @@ private:
     // housekeeping after this returns). Returns the raw AttackResult. `choice`
     // (Wave 5 Task M) is always already resolved by the time this runs --
     // resolveOrDeferStackChoice's own citation is where the modal decision
-    // happens, upstream of every finalizeAttack call site.
-    AttackResult finalizeAttack(int unitIdx, int toHexId, StackTargetChoice choice);
+    // happens, upstream of every finalizeAttack call site. `charge`/
+    // `chargeRolls` (Stage 11 Task 5) thread straight into resolveAttack's
+    // own AttackOptions -- see issueAttackOrderExecute's own citation for
+    // where these two are decided; finalizeAttack itself does not decide
+    // anything about Charge, only forwards.
+    AttackResult finalizeAttack(int unitIdx, int toHexId, StackTargetChoice choice, bool charge = false,
+                               int chargeRolls = 0);
+
+    // Stage 11 Task 5 fold: the shared "which unit is THIS panel showing"
+    // resolution prepareManualRally() and armCharge() both need (own
+    // citation, at the definition) -- nullopt for an unset or stale/
+    // out-of-range lastSelected() index, never a crash.
+    std::optional<int> resolvePanelUnit(int side) const;
 
     // Wave 6 Task A (owner repro: a LIMBERED artillery piece attacking a live
     // 2-stack got the "fish in a barrel" choice modal, and only THEN, after
@@ -471,11 +573,32 @@ private:
     std::optional<StackTargetChoice> resolveOrDeferStackChoice(int unitIdx, int toHexId);
 
     // The shared body of issueAttackOrder/resolvePendingStackChoiceAttack --
+    // the Charge decision (armCharge's own gate having already run at click
+    // time; this is planCharge's own gate, orders.md's own citation), then
     // the move-and-attack branch + both finalizeAttack call sites, now
     // parameterized on an ALREADY-RESOLVED `choice` so both the synchronous
     // (no modal needed) and resumed-after-modal paths share one
-    // implementation.
+    // implementation. Reads chargeArmed_[sel.side] directly (unlike `choice`,
+    // which the CALLER already resolved) because a charge decision -- unlike
+    // a stack-choice modal answer -- is made FRESH every call: it depends on
+    // `fromHexId` (current hex, or the move-and-attack approach hex), which
+    // this function is the only place that knows before dispatch.
     AttackResult issueAttackOrderWithChoice(int unitIdx, int toHexId, StackTargetChoice choice);
+    // The actual dispatch (move-and-attack-or-direct) body issueAttackOrder
+    // WithChoice extracts to, parameterized on an ALREADY-DECIDED charge
+    // outcome -- shared by issueAttackOrderWithChoice's own free-charge/
+    // not-applicable fallthrough AND resolvePendingChargeAttack's Yes replay
+    // (which skips the charge DECISION entirely: the plan was already
+    // resolved once, at click time, and orders.md's own "attemptRally draws
+    // no RNG" reasoning makes replaying it here exactly equivalent to
+    // deciding fresh). This is the SAME body issueAttackOrderWithChoice used
+    // to inline directly before this task; splitting it out is what lets the
+    // confirmed-Yes path skip the chargeArmed_/planCharge re-derivation a
+    // second call to issueAttackOrderWithChoice would otherwise repeat (and
+    // could, in principle, re-clear an already-cleared flag or re-roll a
+    // plan whose numbers the confirm modal already showed the player).
+    AttackResult issueAttackOrderExecute(int unitIdx, int toHexId, StackTargetChoice choice, bool charge,
+                                         int chargeRolls);
 
     // The approach hex for a move-and-attack (Stage 6 pass 5 item 2): the
     // cheapest-to-reach hex in moveRange_ that is itself within `weaponRange` of
@@ -485,6 +608,15 @@ private:
     std::optional<int> selectApproachHex(int unitIdx, int targetHexId, int weaponRange) const;
 
     std::optional<PendingStackChoiceAttack> pendingStackChoiceAttack_;
+    // Stage 11 Task 5: armCharge's own truth (chargeArmed()/clearChargeArmed()
+    // above are thin accessors over this) -- per-side since the arm gesture
+    // is scoped to whichever unit hud_.lastSelected(side) currently names for
+    // that side's own panel, mirroring pendingManualRally_'s "per-purpose
+    // payload, not modal-owner state" framing (battle_screen.h's own S10-5
+    // fold citation).
+    std::array<bool, 2> chargeArmed_{};
+    std::optional<PendingChargeAttack> pendingChargeAttack_;
+    std::optional<std::string> chargeRefusalNotice_;
 
     std::optional<std::unordered_map<int, int>> moveRange_;
     std::optional<std::unordered_set<int>> attackRange_;

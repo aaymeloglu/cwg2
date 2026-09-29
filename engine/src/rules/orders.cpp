@@ -853,4 +853,110 @@ OrderResult commitManualRally(BattleState& state, int unitIdx, const ManualRally
     return {true, ""};
 }
 
+// ---- Charge ----
+
+ChargePlan planCharge(const BattleState& state, int unitIdx, int targetHexId, int fromHexId,
+                      const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
+                      const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map) {
+    ChargePlan plan;
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+
+    // Step 1: threshold (00464a70's own class/formation-keyed raw doubles).
+    const double threshold = (unitClassOf(unit, unitTypes) == 5 && unit.formation == 0) ? 1.2 : 1.4;
+
+    // Step 3 (checked FIRST among the comparisons -- orders.h's own citation:
+    // the raw disasm computes 'an' textually before 'ready', but branches on
+    // 'ready' first). Pure hex-based -- no live opponent unit needed, so
+    // this runs regardless of target-hex occupancy.
+    const double readiness = chargeReadiness(state, unitIdx, targetHexId, fromHexId, unitTypes, map);
+    if (readiness < threshold - 0.3) {
+        plan.refusal = ChargeRefusal::kLosingHeart;
+        return plan;
+    }
+
+    // Steps 4-6: the three "no charge needed" free-charge short-circuits.
+    // An empty target hex is folded in here (no opponent to fight) rather
+    // than computing 'an' first -- troopsInHex==0 would force the SAME
+    // free-charge outcome regardless of 'an', and this port's
+    // calcAttackNumber needs a live opponent UNIT for its own terrain/
+    // elevation reads, which an empty hex doesn't have -- an honest
+    // simplification (orders.h's own citation), not a behavior change.
+    const std::vector<int>& occupants = state.unitsAt(targetHexId);
+    bool freeCharge = occupants.empty();
+    if (!freeCharge) {
+        const int opponentIdx = occupants[0];
+        const double an = calcAttackNumber(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, transFx,
+                                           tileInfo, map, /*indirectFire=*/false, /*rallyRollBonus=*/0, fromHexId);
+        const int troopsInHex = sumTroopsInHex(state, targetHexId);
+        if (an > threshold || troopsInHex == 0) {
+            freeCharge = true;
+        } else if (double(effectiveStrength(unit)) / double(troopsInHex) > 6.0) {
+            freeCharge = true;
+        }
+    }
+
+    if (!freeCharge) {
+        // Step 7: the roll ladder -- SAME shape rallyLadderRoll's own 1-5
+        // loop uses above, but against THIS gate's own threshold/opponent
+        // (not attemptRally's class table) and the melee-direct
+        // (indirectFire=false) calcAttackNumber convention.
+        const int opponentIdx = occupants[0];
+        int rollsUsed = 0;
+        for (int roll = 1; roll <= 5; ++roll) {
+            const double an = calcAttackNumber(state, unitIdx, opponentIdx, unitTypes, weapons, terrFx, transFx,
+                                               tileInfo, map, /*indirectFire=*/false, /*rallyRollBonus=*/roll,
+                                               fromHexId);
+            if (an > threshold) {
+                rollsUsed = roll;
+                break;
+            }
+        }
+        if (rollsUsed == 0) {
+            plan.refusal = ChargeRefusal::kLosingHeart;
+            return plan;
+        }
+        // Step 8: the unit-zero pricing quirk -- orders.h's own citation has
+        // the full disclosure (g_UnitDataTable[DAT_005f3168], a
+        // never-written campaign-session BSS global that resolves to roster
+        // unit 0's CURRENT strength in every real session, not the charging
+        // unit's own). `0x463b0d`-style signed truncating division, matching
+        // `rallyCost`'s own `/` convention.
+        const int cost = state.units[0].men * rollsUsed / 5;
+        if (cost == 0) {
+            plan.refusal = ChargeRefusal::kLosingHeart;
+            return plan;
+        }
+        // Step 9: pool affordability.
+        const int pool = state.moralePool[size_t(unit.side)];
+        if (pool < cost) {
+            plan.refusal = ChargeRefusal::kInsufficientMorale;
+            plan.cost = cost;
+            plan.pool = pool;
+            return plan;
+        }
+        plan.needsConfirm = true;
+        plan.rollsUsed = rollsUsed;
+        plan.cost = cost;
+        plan.pool = pool;
+    }
+    // freeCharge: rollsUsed/cost/pool stay at their 0 default, needsConfirm
+    // stays false -- Task 4's own resolveAttack issues this AS a charge
+    // (HTHCF on) at once, no modal, no pool debit.
+
+    // Step 9' (combat_DrlCanWeAttack, 00491260:83, evaluated AFTER the gate
+    // above resolved to kNone): the two-supply rule applies to BOTH the
+    // free-charge and confirm paths alike -- overrides whatever the gate
+    // above produced. `kChargeSupplyMinimum` (combat.h, Stage 11 T4 quality
+    // round DRY fold) is the SAME constant `resolveAttack`'s own copy of
+    // this gate compares against -- a shared constant, not a shared
+    // predicate (the two gates have different shapes: this one applies
+    // unconditionally, `resolveAttack`'s own copy is additionally keyed on
+    // the attacker's weapon Range<=1).
+    if (unit.supply < kChargeSupplyMinimum) {
+        plan.refusal = ChargeRefusal::kNotEnoughSupply;
+        plan.needsConfirm = false;
+    }
+    return plan;
+}
+
 }  // namespace cwg2

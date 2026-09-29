@@ -247,6 +247,33 @@ struct AiPlan {
 // original's own `(unit, hex, radius)` signature.
 int countEnemiesWithinRange(const BattleState& state, int unitIdx, int hexId, int radius);
 
+// ai_DrlShouldCharge (`FUN_004373d0`, Stage 11 Task 6, orders.md "AI
+// verdict"): the AI seat's OWN charge decision, the executor-side analog of
+// the human's `armCharge()` panel gesture -- `ai_DrlProcessOrderMessage`
+// (`00476e60:266-277`) calls this (as `unit`/`targetHexId`) right before an
+// AI melee attack, and sets the charge flag when it returns true. Ported
+// off `re/export/decomp/004373d0_FUN_004373d0.c`, verbatim order:
+//   supply < 4 -> false
+//   own = unitFireEstimate(unit)                          // combat_DrlUnitFireEstimate, 00465a20
+//   def = hexFireEstimate(firstOccupantOfTargetHex)        // combat_DrlHexFireEstimateSum, 00465370
+//   def < 1 -> true
+//   class == 5 && formation == 0 -> true   // "mounted cavalry" per the raw
+//     bytes' own condition -- NOTE this is `formation==0`, the OPPOSITE
+//     value `applyMountedLongRangeScale`'s own class==5 mounted-scale check
+//     uses (`formation==1`, combat.h's own citation). Two independently
+//     byte-verified functions, two different formation values -- not a
+//     port inconsistency to "fix into agreement."
+//   own / def > 4.0 (`_DAT_004ea118`, raw-PE-verified) -> true
+//   else false
+// `targetHexId`'s occupant list is assumed non-empty by construction (the
+// original asserts `unitOccupancy > 0` here -- this function is only ever
+// called once `state_ClassifyHexOccupant` has already confirmed the target
+// hex holds a live enemy, orders.md's own "AI verdict" citation); an empty
+// hex degrades to `false` here defensively rather than asserting, matching
+// this codebase's usual bounds-tolerant convention.
+bool aiShouldCharge(const BattleState& state, int unitIdx, int targetHexId, const SpreadTable& unitTypes,
+                    const SpreadTable& weapons);
+
 // ai_DrlShouldDigInInstead (ai.md "the recurring dig-in-instead gate, cases
 // 2/3/5/7"): `countEnemiesWithinRange(unit, unit.currentHex, 2) != 0` --
 // "an enemy is within 2 hexes." Every "true" branch degrades a unit's order

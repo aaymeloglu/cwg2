@@ -279,3 +279,5 @@ S10-4 CLOSE-OUT RESULT: not reproduced — 3× `ctest -j8` full runs
    test all pass. Kept as a note; no issue. Separately, the audit found a
    PRE-EXISTING (Stage 7) assertion-count drift in ai_battle_e2e_test's
    4-turn BULL1 case (1525 vs 1528, all passing) → GH #31. [T13 audit]
+
+Open items now tracked in `docs/superpowers/QUALITY-LEDGER.md` (2026-09-10); this section is history.

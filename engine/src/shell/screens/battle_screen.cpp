@@ -259,7 +259,7 @@ void BattleScreen::selectFirstPlayerUnit() {
     // the CURRENT selection -- Task 12's right-click select is the other
     // future caller of noteSelection.
     if (model_.selectedUnit)
-        hud_.noteSelection(model_.state.units[size_t(*model_.selectedUnit)].side, *model_.selectedUnit);
+        input_.noteSelection(model_.state.units[size_t(*model_.selectedUnit)].side, *model_.selectedUnit);
     input_.recomputeMoveRange();  // Stage 6 Task 8: new selection -> new shading
 }
 
@@ -278,10 +278,9 @@ void BattleScreen::endTurn(AppContext& ctx) {
     pendingResupply_ = PendingResupply::kBulk;
     const auto ladder =
         aggregateResupplyLadder(model_.state, model_.state.currentSide, model_.set.map, weapons_);
-    resupplyModal_ = std::make_unique<ResupplyModal>(
+    openResupplyModal(std::make_unique<ResupplyModal>(
         model_.state.supplyPool[size_t(model_.state.currentSide)],
-        "Enter amount to resupply all units that did not move this turn", ladder);
-    resupplyModal_->setStyle(&resupplyModalStyle_, resupplyModalStyle_.bodyTextInk());
+        "Enter amount to resupply all units that did not move this turn", ladder));
 }
 
 void BattleScreen::finishEndTurn(AppContext& ctx) {
@@ -301,6 +300,13 @@ void BattleScreen::finishEndTurn(AppContext& ctx) {
     // on why checkBattleEnd already reads state at this same point).
     const int endingTurn = model_.state.turn;
     const int endingHalf = model_.state.currentSide;
+    // Stage 11 Task 5: a Charge armed during the ending half must not survive
+    // into the next one -- clears BOTH sides (belt-and-suspenders, matching
+    // enter()'s own "clean slate at a turn boundary" posture) rather than
+    // just `endingHalf`, since chargeArmed_ is genuinely per-side state with
+    // no other boundary that resets it.
+    input_.clearChargeArmed(0);
+    input_.clearChargeArmed(1);
     const EndHalfResult result = TurnController::endHalf(model_.state, unitTypes_);
     // Stage 8 W3 -- the routed-unit rally/settle sweep (orders.md §5d,
     // combat_DrlSweepRoutedUnitsForRally 00497f60): runs for the NEW
@@ -513,9 +519,8 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
             //    is a separate mid-battle board-exit flow, not this one).
             // Wood-styled like the turn modal.
             confirmModalCommand_ = command;
-            confirmModal_ =
-                std::make_unique<ConfirmModal>("Do you wish to abort the game in progress?");
-            confirmModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
+            openConfirmModal(ModalKind::kConfirm,
+                              std::make_unique<ConfirmModal>("Do you wish to abort the game in progress?"));
             break;
         case menu_cmd::kEndTurn:
             // The SAME end-turn lane the HUD button/Cmd-T accelerator use --
@@ -590,9 +595,8 @@ void BattleScreen::dispatchMenuCommand(AppContext& ctx, int command) {
             // (string id 214) -- the Yes branch (handleEvent's confirmModal_
             // block, above) opens the Load-mode overlay.
             confirmModalCommand_ = command;
-            confirmModal_ =
-                std::make_unique<ConfirmModal>("Do you wish to abort the game in progress?");
-            confirmModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
+            openConfirmModal(ModalKind::kConfirm,
+                              std::make_unique<ConfirmModal>("Do you wish to abort the game in progress?"));
             break;
         default:
             // Not wired: nothing to do (MenuBar shouldn't have dispatched it).
@@ -724,10 +728,7 @@ void BattleScreen::openNextModal() {
     // per its own documented "before AND after dismiss" contract) -- this
     // only needs to catch the arrival-modal case.
     if (msg != turnModalMessage_) arrivalModalMessage_ = msg;
-    turnModal_ = std::make_unique<NoticeBox>(msg);
-    // Task 13 fidelity fix (live-session finding #3): the real modal is
-    // wood-styled, not Win95 plain gray -- see wood_style.h's citation.
-    turnModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
+    openTurnModal(std::make_unique<NoticeBox>(msg));
     // Pass-4 item 3: the terminal modal of a kAttackResult sequence renders as
     // an aligned table. That entry is always the LAST one queued (any retreat /
     // leader-replacement modals precede it), so the queue being empty right
@@ -1176,14 +1177,224 @@ void BattleScreen::recenterCameraIfHexOutsideViewport(int hexId) {
         camera_->scrollTo(col - (Camera::kHalfSpanX / 2), row - (Camera::kHalfSpanY / 2));
 }
 
+// ---- Stage 11 Task 5a: one modal-owner fold (ledger S10-5) ----------------
+// See battle_screen.h's own ModalKind/openModal_ citation (beside
+// handleManualRallyClick's declaration) for the full rationale. The three
+// openers below set the slot AND openModal_ together (and apply each
+// widget's shared style, which every prior call site used to repeat) so a
+// caller can never do one without the other; closeModal() undoes whichever
+// is set; renderOpenModal() is render()'s single call site. The five
+// onXDismissed handlers below that are the exact prior per-modal
+// `handleEvent` bodies, unchanged except for closeModal() replacing each
+// modal's own `.reset()`.
+
+void BattleScreen::openTurnModal(std::unique_ptr<NoticeBox> modal) {
+    turnModal_ = std::move(modal);
+    // Task 13 fidelity fix (live-session finding #3): the real modal is
+    // wood-styled, not Win95 plain gray -- see wood_style.h's citation.
+    turnModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
+    openModal_ = ModalKind::kTurn;
+}
+
+void BattleScreen::openResupplyModal(std::unique_ptr<ResupplyModal> modal) {
+    resupplyModal_ = std::move(modal);
+    resupplyModal_->setStyle(&resupplyModalStyle_, resupplyModalStyle_.bodyTextInk());
+    openModal_ = ModalKind::kResupply;
+}
+
+void BattleScreen::openConfirmModal(ModalKind kind, std::unique_ptr<ConfirmModal> modal) {
+    confirmModal_ = std::move(modal);
+    confirmModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
+    openModal_ = kind;
+}
+
+void BattleScreen::closeModal() {
+    switch (openModal_) {
+        case ModalKind::kTurn: turnModal_.reset(); break;
+        case ModalKind::kResupply: resupplyModal_.reset(); break;
+        case ModalKind::kConfirm:
+        case ModalKind::kStackChoice:
+        case ModalKind::kRally:
+        case ModalKind::kCharge: confirmModal_.reset(); break;
+        case ModalKind::kNone: break;
+    }
+    openModal_ = ModalKind::kNone;
+}
+
+void BattleScreen::renderOpenModal(AppContext& ctx, IndexedFramebuffer& fb) {
+    switch (openModal_) {
+        case ModalKind::kTurn:
+            if (turnModal_) turnModal_->render(ctx, fb);
+            break;
+        case ModalKind::kResupply:
+            if (resupplyModal_) resupplyModal_->render(ctx, fb);
+            break;
+        case ModalKind::kConfirm:
+        case ModalKind::kStackChoice:
+        case ModalKind::kRally:
+        case ModalKind::kCharge:
+            if (confirmModal_) confirmModal_->render(ctx, fb);
+            break;
+        case ModalKind::kNone:
+            break;
+    }
+}
+
+void BattleScreen::onTurnModalDismissed() {
+    // openNextModal() opens modalQueue_'s next message (the ending-side
+    // arrival modal, the handover modal, or the new-side arrival modal --
+    // whichever is left) or, once the queue is drained, runs the
+    // auto-select/camera-center tail. Re-centering on the tail is a no-op
+    // change of scrollTo target on turn 1 (findFirstPlayerUnit hasn't moved
+    // between enter()'s own centering call and this dismiss) and a real
+    // handover re-center on every half after.
+    closeModal();
+    openNextModal();
+}
+
+void BattleScreen::onConfirmModalDismissed(AppContext& ctx) {
+    // Stage 6 Task 14/15: the Exit/New/Load-Game abandon-battle confirm. On
+    // Yes the three items DIVERGE (T15 oracle / Stage 9 Task 4): File->New
+    // returns to the MAIN MENU; File->Exit quits the whole application
+    // (ctx.quitRequested -- the exact lane MainMenuScreen's Quit
+    // button/Escape use); File->Load Saved Game opens the Load-mode overlay
+    // (openLoadShell's own citation on why that's an overlay_, not a phase
+    // transition). No abandon on No/Escape.
+    const bool yes = confirmModal_->confirmed();
+    const int cmd = confirmModalCommand_;
+    closeModal();
+    if (yes) {
+        if (cmd == menu_cmd::kExit) {
+            ctx.quitRequested = true;
+        } else if (cmd == menu_cmd::kNew) {
+            if (ctx.screens) ctx.screens->requestPhase(GamePhase::MainMenu);
+        } else if (cmd == menu_cmd::kLoadGame) {
+            openLoadShell(ctx);
+        }
+    }
+}
+
+void BattleScreen::onStackChoiceModalDismissed(AppContext& ctx) {
+    // Wave 5 Task M: the combat-choice modal (Arm A "fish in a barrel" / Arm
+    // B the Specialist target picker) -- same two-button FORCED-CHOICE idiom
+    // as the kConfirm purpose above (Escape resolves to the LEFT/default
+    // answer, NOT a cancel -- the pinned original dialogs have no cancel
+    // path, own citation on ConfirmModal's Escape/N handling). confirmed()
+    // == true is always the RIGHT button, "Just Artillery" in BOTH dialogs
+    // (openStackChoiceModal's own citation) -- confirmed() alone doesn't say
+    // which ENUM value that means without knowing which dialog is open,
+    // read from input_.pendingStackChoiceAttack() (still set -- only
+    // resolvePendingStackChoiceAttack below clears it).
+    const bool justArtillery = confirmModal_->confirmed();
+    StackTargetChoice choice = StackTargetChoice::kNone;
+    if (const auto& pending = input_.pendingStackChoiceAttack()) {
+        if (pending->which == StackChoiceModal::kFishInBarrel) {
+            choice = justArtillery ? StackTargetChoice::kJustArtillery : StackTargetChoice::kBothUnits;
+        } else {
+            choice = justArtillery ? StackTargetChoice::kJustArtillery : StackTargetChoice::kJustCombat;
+        }
+    }
+    closeModal();
+    const AttackResult r = input_.resolvePendingStackChoiceAttack(choice);
+    // Stage 11 Task 5: resolvePendingStackChoiceAttack replays through
+    // issueAttackOrderWithChoice, which can ITSELF now stash a pending Charge
+    // confirm or a refusal notice (the SAME three-way check handleMapLeftClick's
+    // own dispatch needs, its own citation) -- a stack-choice answer and a
+    // charge confirm can chain on the SAME click when a unit is both
+    // stack-choice-eligible and charge-armed.
+    if (input_.pendingChargeAttack()) {
+        openChargeModal();
+    } else if (const auto notice = input_.consumeChargeRefusalNotice()) {
+        if (ctx.screens) ctx.screens->showNotice(ctx, *notice);
+    } else {
+        presentAttackResult(ctx, r);
+    }
+}
+
+void BattleScreen::onRallyModalDismissed(AppContext& ctx) {
+    // Stage 10 Task 12: the manual-Rally confirm modal
+    // (handleManualRallyClick's own citation). No on Escape/the left button
+    // drops pendingManualRally_ with NO state change and NO notice
+    // (orders.md's own "on modal No, nothing" reading -- the original builds
+    // no command at all on a declined confirm). Yes commits the
+    // ALREADY-RESOLVED plan (rules::commitManualRally never re-rolls) and,
+    // on a successful rally, shows the result notice (format 203, unit
+    // name) -- a failed rally shows nothing further (orders.md's own
+    // effects table: 'B' has no result modal, unlike 'Y''s "Out of Flee").
+    const bool yes = confirmModal_->confirmed();
+    const std::optional<BattleScreenInput::ManualRallyRequest> req = pendingManualRally_;
+    pendingManualRally_.reset();
+    closeModal();
+    if (yes && req) {
+        const OrderResult result = commitManualRally(model_.state, req->unitIdx, req->plan, &undo_);
+        if (result.ok) {
+            hud_.setUndoEnabled(!undo_.empty());  // commitManualRally CLEARS undo_ unconditionally
+            input_.recomputeMoveRange();          // mp just zeroed
+            if (combatLog_) {
+                combatLog_->logRally(model_.state.turn, model_.state.currentSide, req->unitIdx,
+                                     req->unitName, req->plan.succeeded, req->plan.rollsUsed,
+                                     req->plan.cost);
+            }
+            if (req->plan.succeeded) {
+                char buf[512];
+                std::snprintf(buf, sizeof(buf), kRallySuccessFormat, req->unitName.c_str());
+                if (ctx.screens) ctx.screens->showNotice(ctx, buf);
+            }
+        }
+    }
+}
+
+void BattleScreen::onResupplyModalDismissed(AppContext& ctx) {
+    // Stage 6 Task 8.5: the supply-ladder modal (rest order or end-turn bulk
+    // pass, pendingResupply_ says which).
+    const bool confirmed = resupplyModal_->confirmed();
+    const SupplyTier tier = resupplyModal_->selectedTier();
+    const PendingResupply pending = pendingResupply_;
+    closeModal();
+    pendingResupply_ = PendingResupply::kNone;
+    if (confirmed && pending == PendingResupply::kRest && model_.selectedUnit) {
+        const int unitIdx = *model_.selectedUnit;
+        // Task 15 stat buff, Stage 9 Task 11: the real turn-schedule
+        // day-phase boost (dayPhaseBonusForRules -- the full 0/4/2
+        // day/night/dawn-dusk reading, paying off the prior binary-night
+        // approximation) AND the real Prefs::difficulty (difficultyForRules,
+        // battle_screen.h).
+        const RestDigInStatParams stat{difficultyForRules(ctx), dayPhaseBonusForRules(ctx)};
+        const OrderResult r =
+            applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
+                     transFx_, weapons_, tier, rng_, stat, &undo_);
+        if (!r.ok) {
+            input_.rejectHint(r.reason, "");
+        } else {
+            hud_.setUndoEnabled(!undo_.empty());  // applyRest CLEARS undo_ on success
+            input_.recomputeMoveRange();           // MP just zeroed
+            // input_ApplyRestCommand (0044cbf0, av.md): Action 6=Rest.
+            input_.playUnitVoice(unitIdx, SoundFxAction::kRest);
+        }
+    } else if (confirmed && pending == PendingResupply::kBulk) {
+        // Stage 8 W3 fix round (quality review CRITICAL catch): this used to
+        // call endTurnBulkResupply directly, bypassing devApplyBulkResupply's
+        // own idle-unit auto-rest sweep (sweepIdleUnitsForAutoRest) -- only
+        // the AI path (which DOES go through devApplyBulkResupply,
+        // ai_turn_driver.cpp's own citation) got the sweep; a HUMAN end-turn
+        // never did. Routing through the same dev seam both collapses the
+        // duplicated endTurnBulkResupply call pair into one and closes that
+        // hole -- human and AI end-turns now share identical bulk-resupply +
+        // idle-rest-sweep behavior.
+        devApplyBulkResupply(ctx, tier);
+        finishEndTurn(ctx);
+    }
+    // Escape-cancelled: no order applied (rest) / no turn advance (bulk) --
+    // the player genuinely backed out of the action.
+}
+
 void BattleScreen::openRestModal() {
     const std::optional<BattleScreenInput::RestModalRequest> req = input_.prepareRestModal();
     if (!req) return;
 
     pendingResupply_ = PendingResupply::kRest;
-    resupplyModal_ = std::make_unique<ResupplyModal>(req->poolAvailable, "Enter amount to resupply:",
-                                                     req->ladder);
-    resupplyModal_->setStyle(&resupplyModalStyle_, resupplyModalStyle_.bodyTextInk());
+    openResupplyModal(
+        std::make_unique<ResupplyModal>(req->poolAvailable, "Enter amount to resupply:", req->ladder));
 }
 
 void BattleScreen::openStackChoiceModal() {
@@ -1194,34 +1405,42 @@ void BattleScreen::openStackChoiceModal() {
     // string_16 entries 247-250 (button labels, re/export-resources/
     // string_16.txt) -- both verbatim.
     if (pending->which == StackChoiceModal::kFishInBarrel) {
-        stackChoiceModal_ = std::make_unique<ConfirmModal>(
-            "General, should we target the enemy battery?\nOr blast 'em all, like fish in a barrel?",
-            "Both Units", "Just Artillery");
+        openConfirmModal(ModalKind::kStackChoice,
+                          std::make_unique<ConfirmModal>(
+                              "General, should we target the enemy battery?\nOr blast 'em all, like fish in a barrel?",
+                              "Both Units", "Just Artillery"));
     } else {
-        stackChoiceModal_ = std::make_unique<ConfirmModal>("Which unit shall our sharpshooters harass, Sir?",
-                                                            "Just Combat", "Just Artillery");
+        openConfirmModal(ModalKind::kStackChoice,
+                          std::make_unique<ConfirmModal>("Which unit shall our sharpshooters harass, Sir?",
+                                                          "Just Combat", "Just Artillery"));
     }
-    stackChoiceModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
 }
 
-void BattleScreen::handleManualRallyClick(AppContext& ctx) {
+bool BattleScreen::handleManualRallyClick(AppContext& ctx) {
     const std::optional<BattleScreenInput::ManualRallyRequest> req = input_.prepareManualRally();
-    if (!req) return;  // no gesture -- not routed / not this side's own selection
+    // No gesture at all (not routed / not this side's own selection) --
+    // Stage 11 Task 5: `false` here is what lets the panel-click dispatch
+    // (battle_screen.cpp's own handleEvent) fall through to input_.armCharge()
+    // instead -- a routed unit's own panel click is ALWAYS this gesture
+    // (never the charge arm gesture), matching orders.md's own Flow step 1
+    // citation ("the NON-routed branch, entered only once the routed/Rally
+    // branch has already been ruled out").
+    if (!req) return false;
 
     char buf[512];
     switch (req->plan.refusal) {
         case ManualRallyRefusal::kNotRouted:
-            return;  // defensive -- prepareManualRally already gates this
+            return true;  // defensive -- prepareManualRally already gates this
         case ManualRallyRefusal::kNotEnoughMp:
             // string 199 carries no numbers -- the literal text, verbatim.
             if (ctx.screens) ctx.screens->showNotice(ctx, kRallyNotEnoughMpText);
-            return;
+            return true;
         case ManualRallyRefusal::kInsufficientMorale:
             // format 201's own two %d's: cost, then pool (orders.h's own
             // citation on the arg order).
             std::snprintf(buf, sizeof(buf), kRallyInsufficientMoraleFormat, req->plan.cost, req->plan.pool);
             if (ctx.screens) ctx.screens->showNotice(ctx, buf);
-            return;
+            return true;
         case ManualRallyRefusal::kNone:
             break;
     }
@@ -1242,8 +1461,41 @@ void BattleScreen::handleManualRallyClick(AppContext& ctx) {
     } else {
         std::snprintf(buf, sizeof(buf), kRallyConfirmFailureFormat, req->unitName.c_str(), req->plan.cost);
     }
-    rallyModal_ = std::make_unique<ConfirmModal>(buf);
-    rallyModal_->setStyle(&turnModalStyle_, turnModalStyle_.bodyTextInk());
+    openConfirmModal(ModalKind::kRally, std::make_unique<ConfirmModal>(buf));
+    return true;
+}
+
+void BattleScreen::openChargeModal() {
+    const auto& pending = input_.pendingChargeAttack();
+    if (!pending) return;
+    // format 37 (title 387, "Morale Boost Question" -- the SAME title Rally's
+    // own confirm uses, this port's ConfirmModal has no separate title field
+    // for, handleManualRallyClick's own citation), one %d: plan.cost.
+    char buf[512];
+    std::snprintf(buf, sizeof(buf), kChargeConfirmFormat, pending->plan.cost);
+    openConfirmModal(ModalKind::kCharge, std::make_unique<ConfirmModal>(buf));
+}
+
+void BattleScreen::onChargeModalDismissed(AppContext& ctx) {
+    const bool yes = confirmModal_->confirmed();
+    closeModal();
+    if (!yes) {
+        // orders.md's own "on modal No, nothing" reading (Rally's own
+        // precedent) -- clears pendingChargeAttack_ with NO state change and
+        // NO presentation.
+        input_.resolvePendingChargeAttack(false);
+        return;
+    }
+    // Commits the ALREADY-RESOLVED plan (rules::planCharge draws no RNG,
+    // orders.h's own citation) -- presented through the SAME
+    // presentAttackResult choke point every other attack uses (retreat/
+    // leader-death/casualty-table modals, or the ordinary rejection modal if
+    // the move-and-attack reform turned out unaffordable from the approach
+    // hex, issueAttackOrderExecute's own rollback citation). The CHARGE| log
+    // line itself is written inside finalizeAttack (battle_screen_input.cpp),
+    // not here -- see that method's own citation on why.
+    const AttackResult r = input_.resolvePendingChargeAttack(true);
+    presentAttackResult(ctx, r);
 }
 
 void BattleScreen::updateCursor(AppContext& ctx, bool overChrome) const {
@@ -1252,7 +1504,12 @@ void BattleScreen::updateCursor(AppContext& ctx, bool overChrome) const {
 }
 
 void BattleScreen::enter(AppContext& ctx) {
-    turnModal_.reset();
+    // S10-5 fold: ONE call now clears whichever of the five modal purposes
+    // (kTurn/kResupply/kConfirm/kStackChoice/kRally) was left open, replacing
+    // the four separate `.reset()` calls this used to need (turnModal_/
+    // resupplyModal_/confirmModal_/rallyModal_ -- stackChoiceModal_ was never
+    // among them, a gap this fold's single shared slot closes for free).
+    closeModal();
     turnModalMessage_.clear();
     modalQueue_.clear();
     camera_.reset();
@@ -1265,8 +1522,7 @@ void BattleScreen::enter(AppContext& ctx) {
     input_.resetMoveRange();
     moveAnim_.reset();
     hud_.setUndoEnabled(false);
-    // Stage 6 Task 8.5: no resupply modal is open at battle start.
-    resupplyModal_.reset();
+    // Stage 6 Task 8.5: no resupply order is pending at battle start.
     pendingResupply_ = PendingResupply::kNone;
     // Stage 6 Task 13: no overlay open at battle start.
     overlay_.reset();
@@ -1278,11 +1534,10 @@ void BattleScreen::enter(AppContext& ctx) {
     // tick. A default-constructed test ctx has no menuFont -- the layout is
     // simply deferred (the bar stays hidden until a font-bearing run anyway).
     menuBar_.setVisible(false);
-    confirmModal_.reset();
-    // Stage 10 Task 12: no manual-Rally confirm modal (or its pending
-    // request) survives a fresh enter() -- same "no modal open at battle
-    // start" posture as confirmModal_/resupplyModal_/overlay_ above.
-    rallyModal_.reset();
+    // Stage 10 Task 12: no manual-Rally pending request survives a fresh
+    // enter() -- same "no modal open at battle start" posture as
+    // pendingResupply_/overlay_ above (the modal itself is already cleared by
+    // closeModal() at the top of this function).
     pendingManualRally_.reset();
     showVpLocations_ = true;
     if (ctx.menuFont) menuBar_.layout(*ctx.menuFont);
@@ -1522,117 +1777,41 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         return;
     }
 
-    if (turnModal_) {
-        turnModal_->handleEvent(ctx, e);
-        // openNextModal() opens modalQueue_'s next message (the ending-side
-        // arrival modal, the handover modal, or the new-side arrival modal
-        // -- whichever is left) or, once the queue is drained, runs the
-        // auto-select/camera-center tail. Re-centering on the tail is a
-        // no-op change of scrollTo target on turn 1 (findFirstPlayerUnit
-        // hasn't moved between enter()'s own centering call and this
-        // dismiss) and a real handover re-center on every half after.
-        if (turnModal_->dismissed()) {
-            turnModal_.reset();
-            openNextModal();
-        }
-        return;  // the modal swallows every event while open (notice.h)
-    }
-
-    // Stage 6 Task 14/15: the Exit/New confirm modal -- same "swallows every
-    // event while open" contract. On Yes the two items DIVERGE (T15 oracle):
-    // File->New returns to the MAIN MENU; File->Exit quits the whole application
-    // (ctx.quitRequested -- the exact lane MainMenuScreen's Quit button/Escape
-    // use). No abandon on No/Escape.
-    if (confirmModal_) {
-        confirmModal_->handleEvent(ctx, e);
-        if (confirmModal_->dismissed()) {
-            const bool yes = confirmModal_->confirmed();
-            const int cmd = confirmModalCommand_;
-            confirmModal_.reset();
-            if (yes) {
-                if (cmd == menu_cmd::kExit) {
-                    ctx.quitRequested = true;
-                } else if (cmd == menu_cmd::kNew) {
-                    if (ctx.screens) ctx.screens->requestPhase(GamePhase::MainMenu);
-                } else if (cmd == menu_cmd::kLoadGame) {
-                    // Stage 9 Task 4: the SAME abandon-game confirm (menu.md's
-                    // "Load Saved Game... with an abandon-battle confirm"),
-                    // but Yes routes into the Load-mode overlay instead of
-                    // MainMenu/quit -- openLoadShell's own citation on why
-                    // this is an overlay(_) and not a phase transition.
-                    openLoadShell(ctx);
-                }
-            }
-        }
-        return;
-    }
-
-    // Wave 5 Task M: the combat-choice modal (Arm A "fish in a barrel" /
-    // Arm B the Specialist target picker) -- same "swallows every event
-    // while open" contract, same two-button FORCED-CHOICE idiom as
-    // confirmModal_ above (Escape resolves to the LEFT/default answer, NOT
-    // a cancel -- the pinned original dialogs have no cancel path, own
-    // citation on ConfirmModal's Escape/N handling). confirmed()==true is
-    // always the RIGHT button, "Just Artillery" in BOTH dialogs
-    // (openStackChoiceModal's own citation) -- confirmed() alone doesn't say
-    // which ENUM value that means without knowing which dialog is open,
-    // read from input_.pendingStackChoiceAttack() (still set -- only
-    // resolvePendingStackChoiceAttack below clears it).
-    if (stackChoiceModal_) {
-        stackChoiceModal_->handleEvent(ctx, e);
-        if (stackChoiceModal_->dismissed()) {
-            const bool justArtillery = stackChoiceModal_->confirmed();
-            StackTargetChoice choice = StackTargetChoice::kNone;
-            if (const auto& pending = input_.pendingStackChoiceAttack()) {
-                if (pending->which == StackChoiceModal::kFishInBarrel) {
-                    choice = justArtillery ? StackTargetChoice::kJustArtillery : StackTargetChoice::kBothUnits;
-                } else {
-                    choice = justArtillery ? StackTargetChoice::kJustArtillery : StackTargetChoice::kJustCombat;
-                }
-            }
-            stackChoiceModal_.reset();
-            const AttackResult r = input_.resolvePendingStackChoiceAttack(choice);
-            presentAttackResult(ctx, r);
-        }
-        return;
-    }
-
-    // Stage 10 Task 12: the manual-Rally confirm modal (handleManualRallyClick's
-    // own citation) -- same "swallows every event while open" contract. No
-    // on Escape/the left button drops pendingManualRally_ with NO state
-    // change and NO notice (orders.md's own "on modal No, nothing" reading --
-    // the original builds no command at all on a declined confirm). Yes
-    // commits the ALREADY-RESOLVED plan (rules::commitManualRally never
-    // re-rolls) and, on a successful rally, shows the result notice (format
-    // 203, unit name) -- a failed rally shows nothing further (orders.md's
-    // own effects table: 'B' has no result modal, unlike 'Y''s "Out of
-    // Flee").
-    if (rallyModal_) {
-        rallyModal_->handleEvent(ctx, e);
-        if (rallyModal_->dismissed()) {
-            const bool yes = rallyModal_->confirmed();
-            const std::optional<BattleScreenInput::ManualRallyRequest> req = pendingManualRally_;
-            pendingManualRally_.reset();
-            rallyModal_.reset();
-            if (yes && req) {
-                const OrderResult result = commitManualRally(model_.state, req->unitIdx, req->plan, &undo_);
-                if (result.ok) {
-                    hud_.setUndoEnabled(!undo_.empty());  // commitManualRally CLEARS undo_ unconditionally
-                    input_.recomputeMoveRange();          // mp just zeroed
-                    if (combatLog_) {
-                        combatLog_->logRally(model_.state.turn, model_.state.currentSide, req->unitIdx,
-                                             req->unitName, req->plan.succeeded, req->plan.rollsUsed,
-                                             req->plan.cost);
-                    }
-                    if (req->plan.succeeded) {
-                        char buf[512];
-                        std::snprintf(buf, sizeof(buf), kRallySuccessFormat, req->unitName.c_str());
-                        if (ctx.screens) ctx.screens->showNotice(ctx, buf);
-                    }
-                }
-            }
-        }
-        return;
+    // S10-5 fold: ONE switch replaces four of the five per-modal `if` blocks
+    // this used to be (turnModal_/confirmModal_/stackChoiceModal_/
+    // rallyModal_) -- each "swallows every event while open" contract is now
+    // a case dispatching to its own named onXDismissed handler (bodies
+    // unchanged, see their own definitions for the full per-modal citations).
+    // kResupply is deliberately EXCLUDED here and handled separately below,
+    // AFTER the menu bar -- anyModalOpen()'s own citation explains why:
+    // resupplyModal_ alone does NOT structurally block a menu-bar click from
+    // reaching dispatchMenuCommand (unlike the four below, all of which
+    // return before the menu bar is ever consulted); this fold preserves
+    // that load-bearing ordering verbatim rather than folding it away.
+    switch (openModal_) {
+        case ModalKind::kTurn:
+            turnModal_->handleEvent(ctx, e);
+            if (turnModal_->dismissed()) onTurnModalDismissed();
+            return;  // the modal swallows every event while open (notice.h)
+        case ModalKind::kConfirm:
+            confirmModal_->handleEvent(ctx, e);
+            if (confirmModal_->dismissed()) onConfirmModalDismissed(ctx);
+            return;
+        case ModalKind::kStackChoice:
+            confirmModal_->handleEvent(ctx, e);
+            if (confirmModal_->dismissed()) onStackChoiceModalDismissed(ctx);
+            return;
+        case ModalKind::kRally:
+            confirmModal_->handleEvent(ctx, e);
+            if (confirmModal_->dismissed()) onRallyModalDismissed(ctx);
+            return;
+        case ModalKind::kCharge:
+            confirmModal_->handleEvent(ctx, e);
+            if (confirmModal_->dismissed()) onChargeModalDismissed(ctx);
+            return;
+        case ModalKind::kResupply:
+        case ModalKind::kNone:
+            break;  // kResupply: handled below, after the menu bar; kNone: nothing open
     }
 
     // Stage 6 Task 14: the menu bar (when visible) sees events before the map.
@@ -1649,51 +1828,11 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
 
     // Stage 6 Task 8.5: the supply-ladder modal (rest order or end-turn
     // bulk pass, pendingResupply_ says which) -- same "swallows every event
-    // while open" contract as turnModal_ above.
-    if (resupplyModal_) {
+    // while open" contract as the switch above, but checked AFTER the menu
+    // bar (anyModalOpen()'s own citation on why this one case is load-bearing).
+    if (openModal_ == ModalKind::kResupply) {
         resupplyModal_->handleEvent(ctx, e);
-        if (resupplyModal_->dismissed()) {
-            const bool confirmed = resupplyModal_->confirmed();
-            const SupplyTier tier = resupplyModal_->selectedTier();
-            const PendingResupply pending = pendingResupply_;
-            resupplyModal_.reset();
-            pendingResupply_ = PendingResupply::kNone;
-            if (confirmed && pending == PendingResupply::kRest && model_.selectedUnit) {
-                const int unitIdx = *model_.selectedUnit;
-                // Task 15 stat buff, Stage 9 Task 11: the real turn-schedule
-                // day-phase boost (dayPhaseBonusForRules -- the full 0/4/2
-                // day/night/dawn-dusk reading, paying off the prior binary-
-                // night approximation) AND the real Prefs::difficulty
-                // (difficultyForRules, battle_screen.h).
-                const RestDigInStatParams stat{difficultyForRules(ctx), dayPhaseBonusForRules(ctx)};
-                const OrderResult r =
-                    applyRest(model_.state, unitIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
-                             transFx_, weapons_, tier, rng_, stat, &undo_);
-                if (!r.ok) {
-                    input_.rejectHint(r.reason, "");
-                } else {
-                    hud_.setUndoEnabled(!undo_.empty());  // applyRest CLEARS undo_ on success
-                    input_.recomputeMoveRange();           // MP just zeroed
-                    // input_ApplyRestCommand (0044cbf0, av.md): Action 6=Rest.
-                    input_.playUnitVoice(unitIdx, SoundFxAction::kRest);
-                }
-            } else if (confirmed && pending == PendingResupply::kBulk) {
-                // Stage 8 W3 fix round (quality review CRITICAL catch): this
-                // used to call endTurnBulkResupply directly, bypassing
-                // devApplyBulkResupply's own idle-unit auto-rest sweep
-                // (sweepIdleUnitsForAutoRest) -- only the AI path (which DOES
-                // go through devApplyBulkResupply, ai_turn_driver.cpp's own
-                // citation) got the sweep; a HUMAN end-turn never did.
-                // Routing through the same dev seam both collapses the
-                // duplicated endTurnBulkResupply call pair into one and
-                // closes that hole -- human and AI end-turns now share
-                // identical bulk-resupply + idle-rest-sweep behavior.
-                devApplyBulkResupply(ctx, tier);
-                finishEndTurn(ctx);
-            }
-            // Escape-cancelled: no order applied (rest) / no turn advance
-            // (bulk) -- the player genuinely backed out of the action.
-        }
+        if (resupplyModal_->dismissed()) onResupplyModalDismissed(ctx);
         return;
     }
 
@@ -1848,9 +1987,14 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
         // (currentSide) -- NOT necessarily model_.selectedUnit, which a
         // right-click on any hex can move independently of either panel).
         // Order-issuing (mutates moralePool/mp/outcomeCode on Yes), so
-        // gated on !aiTurn like every mutating button above.
+        // gated on !aiTurn like every mutating button above. Stage 11 Task 5:
+        // a routed unit's own panel click is ALWAYS the Rally gesture, so
+        // that's tried FIRST; handleManualRallyClick returning false (no
+        // gesture -- not routed) means this click instead tries the Charge
+        // arm gesture (armCharge's own 00417d20 gate; a no-op, silent
+        // "nothing armed" if that gate fails too).
         if (!aiTurn && !e.rightButton && hud_.panelClicked(e, model_.state.currentSide)) {
-            handleManualRallyClick(ctx);
+            if (!handleManualRallyClick(ctx)) input_.armCharge();
             return;
         }
         // Stage 6 Task 13: the Command Tent button opens the tent overlay.
@@ -1880,9 +2024,18 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             // openStackChoiceModal() (below) owns opening the right modal;
             // this click is done either way, no presentAttackResult (the
             // "result" it got back is a synthetic ok=false placeholder, not
-            // a real rejection).
+            // a real rejection). Stage 11 Task 5: a Charge needing confirm
+            // stashes the SAME way (pendingChargeAttack()); a REFUSED Charge
+            // plan is a THIRD synthetic-result case -- presented as a notice
+            // (consumeChargeRefusalNotice's own citation on why it can't
+            // travel inside the AttackResult presentAttackResult would
+            // otherwise show as a modal).
             if (input_.pendingStackChoiceAttack()) {
                 openStackChoiceModal();
+            } else if (input_.pendingChargeAttack()) {
+                openChargeModal();
+            } else if (const auto notice = input_.consumeChargeRefusalNotice()) {
+                if (ctx.screens) ctx.screens->showNotice(ctx, *notice);
             } else if (atk) {
                 presentAttackResult(ctx, *atk);
             }
@@ -1948,33 +2101,39 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
 
 void BattleScreen::update(AppContext& ctx, double dtSeconds) {
     // Stage 7 Task 15 fix round (owner playtest bug: the AI seat never
-    // engaged through the REAL menu flow): `turnModal_` alone must NOT gate
-    // the AI branch below. beginHalfModalSequence() unconditionally opens
-    // the incoming-side handover modal as turnModal_ -- including for an
+    // engaged through the REAL menu flow): the kTurn purpose alone must NOT
+    // gate the AI branch below. beginHalfModalSequence() unconditionally
+    // opens the incoming-side handover modal as kTurn -- including for an
     // AI-controlled incoming side, where it is supposed to be dismissed
     // SILENTLY by the driver itself (planHalf()'s own
     // dismissIncomingHandoverModal(), ai_turn_driver.h's "MODALS (FIX
     // ROUND)" citation). That dismissal can only run from INSIDE tick(),
     // which is only reached past this gate -- so gating the AI branch on
-    // turnModal_ made tick() unreachable while the ONE modal it exists to
-    // clear was open: a genuine chicken-and-egg deadlock, not merely a
-    // pacing quirk. In real interactive play nothing else ever calls
-    // handleEvent() to break it, so the handover modal sat there exactly
-    // like an ordinary hotseat prompt; a human clicking it through (as
-    // muscle memory from every prior human-vs-human turn) then landed on a
-    // freshly auto-selected enemy unit with no guard stopping them from
-    // driving it themselves (see aiControlsCurrentSide()'s own citation on
-    // the sibling fix) -- exactly the reported "I'm still controlling the
-    // union". The other gates (overlay_/resupplyModal_/confirmModal_/
-    // stackChoiceModal_/rallyModal_) stay absolute: tick() has no logic to
-    // wait on any of those, so a human opening one of them still genuinely
-    // pauses the AI, same as before. stackChoiceModal_ (Wave 5 Task M) and
-    // rallyModal_ (Stage 10 Task 12) never open for an AI-controlled side to
-    // begin with (resolveOrDeferStackChoice's/handleManualRallyClick's own
-    // !aiTurn gate), but listed here anyway for the same "swallows every
-    // event" contract every other modal in this list gets.
-    if (overlay_ || resupplyModal_ || confirmModal_ || stackChoiceModal_ || rallyModal_ || !camera_) return;
-    if (turnModal_ && !aiControlsCurrentSide()) return;
+    // kTurn made tick() unreachable while the ONE modal it exists to clear
+    // was open: a genuine chicken-and-egg deadlock, not merely a pacing
+    // quirk. In real interactive play nothing else ever calls handleEvent()
+    // to break it, so the handover modal sat there exactly like an ordinary
+    // hotseat prompt; a human clicking it through (as muscle memory from
+    // every prior human-vs-human turn) then landed on a freshly
+    // auto-selected enemy unit with no guard stopping them from driving it
+    // themselves (see aiControlsCurrentSide()'s own citation on the sibling
+    // fix) -- exactly the reported "I'm still controlling the union". The
+    // other four purposes (kResupply/kConfirm/kStackChoice/kRally) stay
+    // absolute: tick() has no logic to wait on any of those, so a human
+    // opening one of them still genuinely pauses the AI, same as before.
+    // kStackChoice (Wave 5 Task M) and kRally (Stage 10 Task 12) never open
+    // for an AI-controlled side to begin with
+    // (resolveOrDeferStackChoice's/handleManualRallyClick's own !aiTurn
+    // gate), but listed here anyway (via the `else` branch) for the same
+    // "swallows every event" contract every other modal in this list gets.
+    // S10-5 fold: this used to be a 5-member OR-chain plus a special case
+    // for turnModal_; now it's one openModal_ read.
+    if (overlay_ || !camera_) return;
+    if (openModal_ == ModalKind::kTurn) {
+        if (!aiControlsCurrentSide()) return;
+    } else if (openModal_ != ModalKind::kNone) {
+        return;
+    }
 
     // Stage 6 Task 8: the move-order camera animation, while one is in
     // flight, takes over from edge-scroll for this frame (a player's mouse
@@ -2115,11 +2274,11 @@ void BattleScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     // top of the map/HUD, under the modals below. Needs the live font.
     if (menuBar_.barVisible() && ctx.menuFont) menuBar_.render(fb, ctx.style, *ctx.menuFont);
 
-    if (turnModal_) turnModal_->render(ctx, fb);
-    if (resupplyModal_) resupplyModal_->render(ctx, fb);
-    if (confirmModal_) confirmModal_->render(ctx, fb);
-    if (stackChoiceModal_) stackChoiceModal_->render(ctx, fb);
-    if (rallyModal_) rallyModal_->render(ctx, fb);
+    // S10-5 fold: one call renders whichever of the five modal purposes is
+    // open (renderOpenModal's own switch) instead of five independent
+    // pointer checks -- the render()-touch-point half of the fold (Stage 10
+    // Task 12c's own missed site).
+    renderOpenModal(ctx, fb);
 
     // Stage 6 Task 13: the overlay paints its full-screen backdrop over the
     // battle (drawn last so it covers everything). ScreenManager still draws

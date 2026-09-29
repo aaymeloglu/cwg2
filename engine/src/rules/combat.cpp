@@ -1205,23 +1205,34 @@ bool selectAndReplaceLeader(BattleState& state, int unitIdx) {
     // unpinned; the HUD renders it with a minimal default (battle_hud.cpp guards
     // leaderIdx past the roster). The new leader parallels no roster.leaders row.
     //
-    // DISCLOSED APPROXIMATION (Stage 9 Task 10 spec review): `minted` leaves
-    // u6/u7/u8 at their own default (0) -- the original's own mint step is
-    // unpinned past health=99 (this section's own citation), so this port
-    // does not invent LDR-column values for a leader that exists nowhere in
-    // the roster. This is INERT for u6 (its sole consumer, refreshUnitMorale's
-    // leaderBlend, clamps to [1,99] at the CALL SITE -- combat.h's own
-    // LeaderInfluenceSlot citation), but NOT for u7: its two consumers
-    // (statDamageSuccessProbability's difficulty-2 arm; orders::
-    // applyRestDigInCap, the rest/dig-in cap) apply no floor of their own
-    // (combat.h's own clamp-asymmetry citation), so a unit under a minted
-    // leader that rests/digs-in/settles gets stat7/stat8 clamped DOWN to 1
-    // -- a real, reachable, disclosed gameplay consequence of this mint's
-    // own u7=0 default, not a bug in the cap itself. Tracking: GH #27.
+    // APPROXIMATION (GH #27 stopgap, Stage 11 T7): triad copied from the
+    // outgoing leader, floored at 1 (the original's builder,
+    // combat_DrlBuildLeaderInfluenceBlock at 0044aed0, clamps every slot to
+    // [1,99]); the live replacement stat source stays unpinned. Prior
+    // behavior minted with u6/u7/u8 left at their own default (0), which was
+    // INERT for u6 (its sole consumer, refreshUnitMorale's leaderBlend,
+    // clamps to [1,99] at the CALL SITE -- combat.h's own LeaderInfluenceSlot
+    // citation) but NOT for u7: its two consumers (statDamageSuccessProbability's
+    // difficulty-2 arm; orders::applyRestDigInCap, the rest/dig-in cap) apply
+    // no floor of their own (combat.h's own clamp-asymmetry citation), so a
+    // unit under a minted leader that rests/digs-in/settles got stat7/stat8
+    // clamped DOWN to 1. Copying the outgoing leader's triad (owner-approved
+    // stopgap, spec Decision 8) removes that consequence without inventing
+    // LDR-column values from nothing; the outgoing leader is still
+    // addressable via unit.leaderIdx here -- Tier C runs before assignLeader
+    // repoints it.
     LeaderState minted;
     minted.health = 99;
     minted.side = unit.side;
     minted.assigned = false;  // assignLeader claims it
+    if (unit.leaderIdx >= 0 && size_t(unit.leaderIdx) < state.leaders.size()) {
+        const LeaderState& outgoing = state.leaders[size_t(unit.leaderIdx)];
+        minted.u6 = std::max(1, outgoing.u6);
+        minted.u7 = std::max(1, outgoing.u7);
+        minted.u8 = std::max(1, outgoing.u8);
+    } else {
+        minted.u6 = minted.u7 = minted.u8 = 1;
+    }
     state.leaders.push_back(minted);
     assignLeader(state, unit, int(state.leaders.size()) - 1);
     return true;
@@ -1323,13 +1334,11 @@ int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTy
         terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, unit.hexId, &TerrFxRow::morale);
     const int terrainMorale = terrainSum.resolved ? terrainSum.total : 0;
 
-    // historyStat term -- LIVE (combat.h's own citation): CR 0x18 (the
-    // attacker-rout-in-melee accumulator, `resolveAttack`'s own citation)
-    // now writes `BattleUnit::historyStat`. Still a PARTIAL port -- the
-    // roster slot has other live writers this port doesn't reach yet
-    // (resolveAttack's own DISCLOSED GAP note) -- but no longer hardcoded.
-    // `004ea1d8` = 0.2, raw-PE verified (double, bytes
-    // `9a 99 99 99 99 99 c9 3f`).
+    // historyStat term -- LIVE (combat.h's own `historyTerm` citation): all
+    // three of the roster slot's known live writers are ported (CR 0x18's
+    // attacker-rout-in-melee accumulator; the manual Rally 'Y'/'B' pair;
+    // and, as of Stage 11 Task 4, the Charge attack option). `004ea1d8` =
+    // 0.2, raw-PE verified (double, bytes `9a 99 99 99 99 99 c9 3f`).
     const int historyTerm = roundHalfAway(unit.historyStat * 0.2);
 
     // Weapon "Morale effect" term (Stage 8 W2-E, corpus-named): WEAPON.TXT
@@ -1352,10 +1361,43 @@ int refreshUnitMorale(BattleState& state, int unitIdx, const SpreadTable& unitTy
     return result;
 }
 
+namespace {
+// Shared by `chargeReadiness` and `calcAttackNumber` below -- the SAME
+// `_g_FormulaAttackNumberFriendlyScale`/`_g_FormulaAttackNumberFinalScale`
+// raw globals both `FUN_00465100` and `FUN_00464f70` read (combat.h's own
+// citations on both functions have the full trail). Named once here rather
+// than re-literaled in each formula (Stage 11 Task 3's own brief).
+constexpr double kFormulaAttackNumberFriendlyScale = 0.2;  // g_FormulaAttackNumberFriendlyScale, 004ea1d8
+constexpr double kFormulaAttackNumberFinalScale = 0.02;    // g_FormulaAttackNumberFinalScale, 004ea308
+}  // namespace
+
+double chargeReadiness(const BattleState& state, int unitIdx, int targetHexId, int fromHexId,
+                       const SpreadTable& unitTypes, const ScenarioMap& map) {
+    // Accepted for signature parity with calcAttackNumber/
+    // calcAttackNumberThresholds (combat.h's own citation) -- FUN_00465100
+    // itself never joins UNITTYPE.TXT; the class/formation threshold
+    // selection is planCharge's own separate step (orders.cpp).
+    (void)unitTypes;
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    const MapHex* targetHex = hexAt(map, targetHexId);
+    const MapHex* fromHex = hexAt(map, fromHexId);
+    // Never invent a value -- an unresolvable hex contributes elevation 0
+    // for that side, same convention as calcAttackNumber's own elevation
+    // term just below.
+    const int elev = (targetHex ? targetHex->elevGrid : 0) - (fromHex ? fromHex->elevGrid : 0);
+    const double u7 = leaderInfluenceValue(state, unit, LeaderInfluenceSlot::kSeverityBias);
+    // abs(elev)*elev -- the SAME signed-magnitude square calcAttackNumber's
+    // own elevation term uses (branchless-abs bit trick in the raw disasm),
+    // not a plain abs (which would erase the delta's sign).
+    const double signedSquare = std::abs(elev) * double(elev);
+    return ((double(unit.stat7) * 4.0 + u7) * kFormulaAttackNumberFriendlyScale - signedSquare) *
+           kFormulaAttackNumberFinalScale;
+}
+
 double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                         const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                         const TileInfoTable& tileInfo, const ScenarioMap& map, bool indirectFire,
-                        int rallyRollBonus) {
+                        int rallyRollBonus, int ownHexOverride) {
     const BattleUnit& unit = state.units[size_t(unitIdx)];
     const BattleUnit& opponent = state.units[size_t(opponentIdx)];
     // friendlyCount = unit.stat9 + rallyRollBonus (param_5 -- PORTED, Stage
@@ -1427,7 +1469,13 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
     // value" convention -- DISCLOSED here since this is the one place in
     // this function that reads `map` directly rather than through
     // `terrainEffectSum`.
-    const MapHex* ownHex = indirectFire ? nullptr : hexAt(map, unit.hexId);
+    // `ownHexOverride` (Stage 11 Task 3, combat.h's own citation): -1 (every
+    // pre-existing caller) means "use the unit's own LIVE hexId", exactly
+    // the prior behavior; `planCharge` passes the attack-FROM hex instead
+    // (`00464a70:16,45`'s own `param_3`), since a Charge plan evaluates the
+    // elevation term for a hex the unit hasn't actually moved to yet.
+    const int ownHexId = ownHexOverride >= 0 ? ownHexOverride : unit.hexId;
+    const MapHex* ownHex = indirectFire ? nullptr : hexAt(map, ownHexId);
     const MapHex* oppHex = indirectFire ? nullptr : hexAt(map, opponent.hexId);
     double elevationDelta =
         indirectFire ? 0.0 : double((oppHex ? oppHex->elevGrid : 0) - (ownHex ? ownHex->elevGrid : 0));
@@ -1444,7 +1492,9 @@ double calcAttackNumber(const BattleState& state, int unitIdx, int opponentIdx, 
     if (weaponIntCol(unit, weapons, "Range", 0) < 2) {
         elevationDelta = std::abs(elevationDelta) * elevationDelta;
     }
-    double attackNumber = ((friendlyCount * 4.0 + leaderStat) * 0.2 - terrainTerm - elevationDelta) * 0.02;
+    double attackNumber = ((friendlyCount * 4.0 + leaderStat) * kFormulaAttackNumberFriendlyScale - terrainTerm -
+                           elevationDelta) *
+                          kFormulaAttackNumberFinalScale;
     return attackNumber;
 }
 
@@ -2024,12 +2074,58 @@ std::vector<int> fixupDefenderSet(const BattleState& state, int attackerIdx, int
 AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
                            const TileInfoTable& tileInfo, const ScenarioMap& map, Rng& rng, UndoStack* undo,
-                           StackTargetChoice choice, int difficulty, int timeOfDayBonus) {
+                           const AttackOptions& opts) {
+    // Same-named locals as the pre-fold three trailing parameters (combat.h's
+    // own AttackOptions citation): every existing reader below keeps working
+    // unchanged off these, rather than a mechanical `opts.` prefix sweep of
+    // the whole function body.
+    const StackTargetChoice choice = opts.choice;
+    const int difficulty = opts.difficulty;
+    const int timeOfDayBonus = opts.timeOfDayBonus;
     AttackResult result;
     const OrderResult legality = canAttackHex(state, attackerIdx, targetHexId, unitTypes, weapons, map);
     if (!legality.ok) {
         result.reason = legality.reason;
         result.beepOnly = legality.beepOnly;
+        return result;
+    }
+
+    // Two-supply gate (Stage 11 Task 4, FIX ROUND -- team-lead spec review)
+    // [RE combat_DrlCanWeAttack 00491260:78-84, input_HandleAttackClick
+    // 00416c10:29-40]: the original evaluates an ordinary `supply-1<0` gate
+    // (code 3, unconditional -- this port's existing `canAttackHex`/
+    // `attackGates` supply>0 check, just above) THEN a SEPARATE
+    // `supply-DAT_004f4924-1<0` gate (code 6) -- for an ordinary attack
+    // (`DAT_004f4924==0`) this duplicates the first gate exactly (a no-op
+    // here); for a charge (`=1`) it demands one extra point, i.e.
+    // `supply < 2`. A GATE only -- the actual per-attack consumption stays
+    // the existing flat `-1` below (`orders::planCharge`'s own
+    // `kNotEnoughSupply` citation has the same rule for the shell's
+    // pre-confirm plan; this is resolveAttack's own copy, since a caller can
+    // reach this function directly without going through `planCharge`
+    // first). Placed here, in `canAttackHex`'s own supply/fired gate
+    // ordering, before the formation/MP checks below -- matching
+    // `combat_DrlCanWeAttack`'s own gate sequence, which runs this
+    // immediately after the ordinary supply gate.
+    //
+    // CORRECTED (fix round): `combat_DrlCanWeAttack` is the melee/short-range
+    // legality function -- `input_HandleAttackClick` (`00416c10:29-40`) only
+    // calls it for a Range<=1 attacker (its own `:34` asserts `range <= 1`
+    // before dispatching there); a Range>1 attacker goes through
+    // `FUN_00490430` instead, which never reads `DAT_004f4924` at all. The
+    // prior version of this gate was dispatch-agnostic (fired for ANY
+    // `opts.charge`, including a ranged test caller) -- WRONG, since the
+    // original's own ranged path can't even reach this gate. Read the
+    // attacker's own weapon Range here (the SAME column the dispatch switch
+    // below re-derives, `weaponIntCol`'s own citation) and only apply the
+    // demand when Range<=1 -- matching Range==1's own `kShortNoReturn`
+    // dispatch being gated through `combat_DrlCanWeAttack` too (even though
+    // it never debits/skips further down, `0048dee0:34-35`'s own
+    // unconditional flag clear).
+    const int attackerRangeForChargeGate = weaponIntCol(state.units[size_t(attackerIdx)], weapons, "Range", 0);
+    if (opts.charge && attackerRangeForChargeGate <= 1 &&
+        state.units[size_t(attackerIdx)].supply < kChargeSupplyMinimum) {
+        result.reason = kChargeNotEnoughSupplyText;
         return result;
     }
 
@@ -2288,64 +2384,33 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         }
     }
 
-    // Stage 8 W3 -- melee/rear-attack's own second exchange (`local_14` in
-    // 0048aba0, `local_10` in 0048c510). FIX ROUND (mandatory reconciliation,
-    // team-lead-flagged polarity contradiction between this build task's own
-    // first reading and a notes reviewer's independent read of the SAME
-    // bytes): a direct line-by-line re-read of BOTH gate sites (0048aba0:
-    // 317-340, 0048c510:679-700) shows the earlier "fires only when the
-    // defender's outcome is nonzero" reading was BACKWARDS on the
-    // `g_HthcfMode` conjunct specifically (the outcome conjunct itself was
-    // read correctly, just folded into the wrong overall polarity). The real
-    // gate, raw-disasm-verified this pass:
+    // Melee/rear-attack second exchange (`local_14` in 0048aba0, `local_10`
+    // in 0048c510) [RE 0048aba0:42-43,329; 0048c510:41-42,330]. Both
+    // wrappers set the SAME two flags at entry -- `g_HthcfMode =
+    // (param_4==3); DAT_004f4924 = g_HthcfMode;` -- then gate exchange 2
+    // with the IDENTICAL conjunct: `if ((DAT_00519e48 != 0) || (local_1x ==
+    // 0 && g_HthcfMode == 0)) goto <force local_1x = 2>` (`local_1x` already
+    // 0 unless a hex-capture sub-branch set it to 1; `DAT_00519e48 == 0`
+    // means "defender still standing"). So exchange 2 is SKIPPED only when
+    // the defender stood fast, the hex is still occupied (no capture), AND
+    // `g_HthcfMode != 0` -- an ordinary un-toggled attack always has
+    // `g_HthcfMode == 0`, satisfying the OR's second conjunct on its own, so
+    // exchange 2 fires unconditionally for both wrappers in that case.
     //
-    //   0048aba0 (melee): `if ((DAT_00519e48 != 0) || (local_14 == 0 &&
-    //   g_HthcfMode == 0)) goto <force local_14 = 2>` -- reached only inside
-    //   the `DAT_00519e48 == 0` (defender still standing) branch, with
-    //   `local_14` already 0 unless a hex-capture sub-branch just set it to 1
-    //   (in which case the `local_14 == 0` conjunct is false and the whole
-    //   OR can only still fire via `DAT_00519e48 != 0`, which is false here
-    //   by construction -- local_14 stays 1, itself nonzero, exchange 2
-    //   STILL fires). So exchange 2 (the `if (local_14 != 0)` gate this
-    //   whole block feeds) is SKIPPED only in the single remaining case:
-    //   defender stood fast, hex still occupied (no capture), AND
-    //   `g_HthcfMode != 0` -- the OPPOSITE polarity on that last conjunct
-    //   from this section's own prior text (which said "AND g_HthcfMode==0"
-    //   for the skip condition).
+    // Port rule: `g_HthcfMode` is modeled as `AttackOptions::charge` -- a
+    // charge is the one case where the flag is set, so exchange 2 is
+    // skipped iff the defender also stood fast with the hex still occupied,
+    // for kMelee AND kRearAttack dispatch alike.
     //
-    //   0048c510 (rear-attack): `if ((DAT_00519e48 != 0) || (local_10 == 0))
-    //   goto <force local_10 = 2>` -- NO `g_HthcfMode` conjunct at all
-    //   (confirmed absent by direct read, matching the reviewer's own nit
-    //   that this wrapper's second gate point omits it) -- `local_10 == 0`
-    //   is true exactly whenever hex-capture didn't already set it to 1, so
-    //   this OR is UNCONDITIONALLY true whenever local_10 hasn't already
-    //   become nonzero: local_10 can never remain 0, exchange 2 for the
-    //   rear-attack wrapper ALWAYS fires, no real gate at all.
-    //
-    //   `g_HthcfMode` itself (`combat_DrlSetupCombatVariables`'s own
-    //   `g_HthcfMode = DAT_004f4924` assignment, and 0048aba0's own
-    //   `param_4==3` reading of the SAME flag threaded through
-    //   `input_ApplyAttackCommand`'s dispatch): traced to `DAT_004f4924`, a
-    //   PLAYER-TOGGLED per-unit UI state (`input_HandleUnitActionClick`
-    //   00417d20:35-41, an action-panel button distinct from the ordinary
-    //   Attack click, gated on a UNITTYPE capability column -- plays its own
-    //   confirm SFX when engaged) that `input_ResetSelectionUiState`
-    //   (0042af20) zeroes on every fresh unit selection. An ORDINARY attack
-    //   (no special toggle engaged) therefore has `g_HthcfMode == 0` at
-    //   attack time -- which the melee gate's own OR-clause
-    //   (`g_HthcfMode == 0`) makes SUFFICIENT to force exchange 2 on ITS OWN,
-    //   regardless of the defender's outcome. This port has no UI/BattleUnit
-    //   field for this toggle at all (a genuine, disclosed gap, not
-    //   invented) -- treating it as always-false (the honest "no special
-    //   mode engaged" default every ordinary attack this port resolves
-    //   actually has) means BOTH wrappers' own gates reduce to "always
-    //   fires" for this port specifically. This reconciles the owner's own
-    //   oracle exactly: Hall's Bde stood fast (outcome kNone) on attacks 1-4
-    //   of an ordinary, un-toggled attack sequence, and all 4 land in the
-    //   2-exchange branch -- the OUTCOME was never the gate at all; the
-    //   (unmodeled, honestly-defaulted-false) toggle was.
+    // CORRECTED (Stage 11 Task 4 fix round): 0048c510:330 carries the same
+    // conjunct as 0048aba0:329 -- an earlier pass's "0048c510 has no
+    // g_HthcfMode conjunct" claim was wrong.
+    const bool chargeStandFastSkip =
+        opts.charge && result.defenderOutcomeKind == CombatOutcomeKind::kNone && !result.defenderRetreated &&
+        !result.defenderDestroyed && !state.unitsAt(targetHexId).empty();
     const bool secondExchangeFires =
-        result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack;
+        (result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack) &&
+        !chargeStandFastSkip;
 
     // Return-fire round: every wrapper EXCEPT the medium-range one
     // (0048dee0, weapon Range==1) per this file's own header citation. Which
@@ -2603,6 +2668,52 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         attacker.supply -= 1;
         result.supplyCost = 1;
     }
+    // Charge pool debit + historyStat credit (Stage 11 Task 4, FIX ROUND --
+    // team-lead spec review) [RE 0044d2b0:24-32, input_ApplyAttackCommand's
+    // payload[2]==3 case]: applies when the charge reaches a melee OR
+    // rear-attack dispatch (a ranged/short attacker zeroes the option at
+    // wrapper entry in the original, `AttackOptions::charge`'s own citation
+    // -- `charged` stays false, no debit, no credit).
+    //
+    // CORRECTED (fix round): the prior version gated this on `dispatch ==
+    // kMelee` only, missing `kRearAttack` -- WRONG. `input_ApplyAttackCommand`
+    // debits/credits BEFORE any dispatch decision (`0044d2b0:22-30`, entirely
+    // ahead of its own `FUN_0048aba0(unit, currentHex, targetHex, 3)` tail
+    // call), and `0048aba0` itself forwards a rear attack to `0048c510` with
+    // `param_4==3` still intact (the SAME melee-family "HTHCF" parameter this
+    // port's own `result.rearAttack` bool distinguishes at the PRESENTATION
+    // layer only, via `CombatDispatch::kRearAttack` vs `kMelee` -- the
+    // original's own apply-command debit doesn't care which of the two real
+    // wrappers ends up running). So the debit is a melee-FAMILY effect, not
+    // a melee-dispatch-only one.
+    //
+    // Debits `moralePool[attacker.side]` by `units[0].men * opts.chargeRolls
+    // / -5` (integer division, truncating toward zero -- the SAME unit-zero
+    // pricing quirk `orders::planCharge`'s own citation documents: `units[0]`,
+    // NOT the attacker, per the original's own never-written `DAT_005f3168`
+    // BSS global always resolving to roster slot 0 in a real session) and
+    // credits `units[0].historyStat += opts.chargeRolls` (`payload[8]`, the
+    // SAME roll count, `0044d2b0:29-30` -- unclamped, unlike CR 0x18's own
+    // `[-20,15]` clamp just below). `attacker.side`, not a raw
+    // `g_CurrentPlayer` read: every reachable resolveAttack call is already
+    // gated to the CURRENT side's own units by `canAttackHex`
+    // (`attacker.side != state.currentSide` rejects first), so the two
+    // reads are the same value on every real path. Placed HERE, beside the
+    // supply debit, rather than at the original's earlier "apply handler
+    // runs before FUN_0048aba0" point: the only other `moralePool` writer
+    // this same call can reach is `comboMoraleAndVp` further below
+    // (AttackResult::attackerMoraleChange/defenderMoraleChange's own
+    // citation) -- a SEPARATE `+=` on the same int, and two additions to one
+    // scalar commute, so this placement is behaviorally equivalent to the
+    // original's earlier timing, not just conveniently colocated.
+    if (opts.charge &&
+        (result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack)) {
+        result.charged = true;
+        BattleUnit& pricingUnit = state.units[0];
+        result.chargeCost = pricingUnit.men * opts.chargeRolls / 5;
+        state.moralePool[size_t(attacker.side)] += pricingUnit.men * opts.chargeRolls / -5;
+        pricingUnit.historyStat += opts.chargeRolls;
+    }
     // historyStat accumulator -- CR 0x18 (CR_ATTACKER_UPDATE_HISTORY_STAT,
     // combat_DrlDoCombatRule case 0x18, `00492130:174-188`). Roster
     // `unk_0xd4+4` (BattleUnit::historyStat) += a small lookup-table
@@ -2626,22 +2737,17 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // the write, the original clamps the field to [-20, 15] via
     // `FUN_0048f760` (raw-verified: `< -0x14` -> -20, `> 0xf` -> 15).
     //
-    // DISCLOSED GAP: roster `unk_0xd4+4` also has at least three more live
-    // writers outside the CR 0x18 mechanism entirely -- found by an
-    // address-extent xref on the field, not by grepping for
-    // `combat_DrlDoCombatRule(0x18`: `input_ApplyAttackCommand`
-    // (`0044d2b0:29-30`, attack-command subtype 3 / HTHCF melee, adds
-    // `param_1[8]` directly) and the manual Rally command pair
+    // Roster `unk_0xd4+4` has two OTHER live writers outside the CR 0x18
+    // mechanism, both now ported: `input_ApplyAttackCommand`
+    // (`0044d2b0:29-30`, attack-command subtype 3 / HTHCF, adds
+    // `param_1[8]` directly -- this file's own `AttackOptions::charge`
+    // debit block, just above, ports it as `pricingUnit.historyStat +=
+    // opts.chargeRolls`) and the manual Rally command pair
     // (`input_ApplyRallyCommand`/`'Y'`/`0044c850` and
     // `input_ApplyRallyFailCommand`/`'B'`/`0044ca90`, both add
-    // `param_1[1]*4`). `input_BuildAttackCommand`'s own bulk stack-copy
-    // body doesn't reveal what populates command field 8 (elided/
-    // unexported upstream -- a wall for this task's bounded scope); the
-    // manual 5-attempt Rally UI/command pair is already tracked as
-    // unported separately (GH #20, battle_state.h's own outcomeCode
-    // citation). historyStat is therefore a PARTIAL port (the CR 0x18
-    // term only) -- disclosed, not fabricated, same posture as the weapon
-    // term above before IT was named.
+    // `param_1[1]*4` -- ported as `orders::commitManualRally`). All three
+    // of the roster slot's known live writers are ported; historyStat is no
+    // longer a partial port (combat.h's own `historyTerm` citation).
     if (result.dispatch == CombatDispatch::kMelee && earlyPredictedOutcome == MoraleOutcome::kRout) {
         attacker.historyStat = std::clamp(attacker.historyStat - 3, -20, 15);
     }

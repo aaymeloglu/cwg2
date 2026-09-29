@@ -481,6 +481,8 @@ NEXT task that touches the named file; none blocks a PR on its own.
    Task 14/15 era). Unify the corpusRoot() helpers at Task 16.
    [W8 spec-review incidental + quality confirm]
 
+Open items now tracked in `docs/superpowers/QUALITY-LEDGER.md` (2026-09-10); this section is history.
+
 ## Backlog interactions (do not silently absorb)
 
 Parked items stay parked unless the AI work NEEDS them — flag to Andy before pulling any in: elevation-in-resolution model, WEAPON.TXT range-accuracy array, CR-0x1c per-unit morale, FLEE multi-turn driver (NOTE: if the DRL planner issues flee orders, Task 12 pins what the executor does with them and THAT much gets ported — the autonomous multi-turn driver may finally land here; treat as an expected pull-in, still flag it), half-zoom, art pass, terrain-click readout, "LC for Data" (chase in decomp only if a task touches the click lanes anyway).

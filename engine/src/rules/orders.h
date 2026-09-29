@@ -548,4 +548,127 @@ ManualRallyPlan planManualRally(const BattleState& state, int unitIdx, const Spr
 // apply.
 OrderResult commitManualRally(BattleState& state, int unitIdx, const ManualRallyPlan& plan, UndoStack* undo);
 
+// ---- Charge (Stage 11 Task 3, orders.md "1b. Charge") ----
+//
+// `input_HandleAttackClick`'s (`00416c10`) HTHCF/Charge toggle, gated by
+// `combat_DrlCanWeAttack`'s (`00491260:66-84`) call into
+// `combat_DrlCheckAttackMoraleAffordable` (`00464a70`) -- Approach A (spec's
+// own Decision 2): Charge is an ATTACK OPTION, not a separate committed
+// order, so this file offers the SAME split shape `planManualRally`/
+// `commitManualRally` above do: a pure plan here, with the actual attack
+// (and its pool debit / historyStat credit) left for `resolveAttack`'s own
+// `AttackOptions{charge=true, ...}` path (Task 4, not this one) to apply --
+// `planCharge` itself never mutates `state`.
+//
+// Four binding UI strings (string_3.txt ids 36/37/39/44, re/export-
+// resources/string_3.txt -- Task 2's own pin has the slot-id table), same
+// newline-collapse convention as the kRally* strings above: a continuation
+// line with NO leading space in the raw resource is a deliberate paragraph
+// break (kept as a literal "\n"); none of these four entries' own
+// continuation lines carry a leading space, so each is joined verbatim,
+// line-for-line, with "\n" (id 39's own line 1 keeps its raw trailing
+// space before that "\n" -- verbatim means verbatim, not cleaned up).
+inline constexpr const char* kChargeInsufficientMoraleText =
+    "You can not talk those boys into chargin' now.\nGive 'em some time to recover,\nor win some "
+    "real victories and raise the Army's morale.";
+inline constexpr const char* kChargeConfirmFormat =
+    "They will do it for you, Sir,\nbut you need to put your silver tongue to work.\n(%d Army "
+    "morale points needed to charge).";
+inline constexpr const char* kChargeLosingHeartText =
+    "Sir, these lads might have \ncharged for you earlier today,\nbut they are losing heart.\nTry "
+    "again when the Army's morale is higher.";
+inline constexpr const char* kChargeNotEnoughSupplyText =
+    "Sir, cartridges are too low to last through a charge.\nIf we go in in line,\nwe can get off "
+    "one more good volley.";
+
+// Why a Charge was refused, or `kNone` if it wasn't (including the FREE
+// charge -- see `ChargePlan` below). Not the same ordering-by-gate-sequence
+// convention `ManualRallyRefusal` uses above: `00464a70`'s own ladder isn't
+// a flat precondition list, it has branches that fall all the way through
+// to `kNone` (the free-charge returns) -- see `planCharge`'s own citation
+// for the exact order.
+enum class ChargeRefusal {
+    kNone,
+    kLosingHeart,          // string 39 -- readiness short of threshold-0.3, OR the roll ladder never
+                            // clears, OR cost rounds to 0 (00464a70's own fall-through `return 7`)
+    kInsufficientMorale,   // string 36 -- pool[side] < cost; cost/pool populated
+    kNotEnoughSupply,      // string 44 -- supply < 2 (00491260:83, evaluated AFTER the affordability
+                            // call, on EVERY non-refused outcome including the free charge)
+};
+
+// Pure plan for a melee attack's Charge option -- `00464a70`'s own gate,
+// ported EXACTLY in order (this function's own `.cpp` citation has the raw
+// disasm walk). `rollsUsed`/`cost`/`pool` are 0 on the FREE-charge path
+// (`needsConfirm=false` -- the attack still proceeds AS a charge, HTHCF on,
+// no pool debit: `00464a70`'s own "an > threshold", "troopsInHex == 0", and
+// "effectiveStrength/troopsInHex > 6.0" returns all report success (0) with
+// the affordability flag left SET, not cleared -- Task 4's own
+// `resolveAttack` is what actually reads `needsConfirm==false` as "issue at
+// once, no modal"). A `kNone` result with `needsConfirm=true` is the normal
+// paid-confirm path (`rollsUsed`/`cost`/`pool` all populated).
+struct ChargePlan {
+    ChargeRefusal refusal = ChargeRefusal::kNone;
+    bool needsConfirm = false;
+    int rollsUsed = 0;
+    int cost = 0;
+    int pool = 0;
+};
+
+// `combat_DrlCheckAttackMoraleAffordable` (`00464a70`), `param_4=1` (the
+// human-click shape -- `param_4=0`, the AI's own early-checks-only shape
+// Task 6 needs, is a DIFFERENT caller Task 6 adds, not modeled here). In
+// order:
+//   1. `threshold = (unitClassOf(unit)==5 && unit.formation==0) ? 1.2 :
+//      1.4` (`00464a70`'s own `0x3ff33333`/`0x3ff66666` raw doubles --
+//      class-5-mounted-cavalry gets the LOWER bar).
+//   2. `an = calcAttackNumber(unit, opponent, ..., indirectFire=false,
+//      rallyRollBonus=0, ownHexOverride=fromHexId)` -- direct (`param_4==4`
+//      in the original, NOT the Rally ladder's indirect `==7`); `opponent`
+//      is the target hex's first occupant (`combat_DrlSumTroopsInHex`'s own
+//      "first occupant" framing -- `state.unitsAt(targetHexId)[0]`).
+//   3. `ready = chargeReadiness(unit, targetHexId, fromHexId)`; `ready <
+//      threshold - 0.3` (raw `.rdata` `_DAT_004ea1e0` = 0.3) -> `kLosingHeart`
+//      -- BEFORE any pool check, unconditionally (a pool of 0 does not
+//      change this answer).
+//   4. `an > threshold` -> free charge: `kNone`, `needsConfirm=false`,
+//      `rollsUsed=cost=0` (but STILL subject to step 9 below).
+//   5. `targetHexId` empty (`state.unitsAt(targetHexId).empty()`) -> the
+//      SAME free-charge return as step 4 (no opponent to fight -- a
+//      pathological input this port never actually reaches from a real
+//      melee click, since the target hex is the click's own target, but
+//      ported for fidelity).
+//   6. `effectiveStrength(unit) / sumTroopsInHex(targetHexId) > 6.0`
+//      (`_DAT_004ea2b8`, raw) -> the SAME free-charge return -- float
+//      division in the original, compared here as `double`.
+//   7. Ladder: `for roll=1..5: if calcAttackNumber(..., rallyRollBonus=roll,
+//      ownHexOverride=fromHexId) > threshold: break` (the SAME 0.016/roll
+//      climb `orders::rallyCost`'s own ladder uses, combat.h's own
+//      citation) -- none clears -> `kLosingHeart`.
+//   8. `cost = state.units[0].men * roll / 5` (integer, truncating --
+//      **the unit-zero pricing quirk**, `00464a70:54`/`0044d2b0:26`: the
+//      original prices the charge off `g_UnitDataTable[DAT_005f3168]`, a
+//      campaign-session BSS global (VA `0x5f3168`) that NO instruction in
+//      the binary ever WRITES -- objdump shows only reads (`44d347`,
+//      `44d371`, `464be1`, `4759fa`) and the save-session block's own
+//      matching read/write of that same zero (`49e5a6`/`49ed1f`). In every
+//      real session this resolves to roster unit 0's CURRENT strength, not
+//      the CHARGING unit's -- owner-approved (spec Decision 4: "Looks
+//      right, continue"), ported faithfully rather than "fixed" to
+//      `unit.men`. `cost == 0` -> `kLosingHeart` (`00464a70`'s own
+//      fall-through `return 7` when `0 < iVar2` is false).
+//   9. `pool[unit.side] < cost` -> `kInsufficientMorale` (`cost`/`pool`
+//      populated); else `kNone`, `needsConfirm=true`,
+//      `rollsUsed=roll`, `cost`, `pool`.
+//   9'. (from `combat_DrlCanWeAttack`, `00491260:83`, evaluated AFTER the
+//      affordability call above) `unit.supply < 2` -> `kNotEnoughSupply` --
+//      overrides EVERY non-refused outcome above, including the free
+//      charge (a unit with only one supply point can never charge, paid or
+//      free).
+//
+// Pure (no state mutation) and draws no RNG (`calcAttackNumber` is
+// deterministic, same as `planManualRally`'s own citation).
+ChargePlan planCharge(const BattleState& state, int unitIdx, int targetHexId, int fromHexId,
+                      const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
+                      const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map);
+
 }  // namespace cwg2
