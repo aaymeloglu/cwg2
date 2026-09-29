@@ -99,6 +99,14 @@ to the original zero/nonzero semantics. Use explicit modes at production
 callers rather than inferring the mode from rear attack or from who fires.
 The rear flag and formula-family selector retain their separate meanings.
 
+The T1 pin further distinguishes attack-wide `coverRearState` from the
+existing per-shot `rearAttack` flag. The original CR1 setup clears
+`DAT_004ee810`; the rear wrapper sets it for the entire resolution. Carry
+this transient value through live firepower and both morale consumers.
+Keep the existing per-shot flag for its non-cover effects, so a return shot
+does not accidentally acquire a forward-only multiplier. No persistent
+BattleState field is introduced.
+
 Implement the cover term and the separate cavalry adjustment in the shared
 core according to the verified matrix, including their own constants,
 unit/hex inputs, class/weapon/formation gates, and dug-in ownership. Preserve
@@ -166,6 +174,12 @@ values or add a new global validation layer. Empty aggregate behavior and
 zero-firepower ratios must be tested against the verified original branch
 semantics. Do not silently replace IEEE division with an epsilon or change
 comparison polarity: infinities and NaNs can distinguish branch shapes.
+
+T1 records an upper-only 9900 cap after rounding, rather than an original
+lower clamp at zero, and x87 unordered comparisons that let a `0/0` ratio
+pass the support check. Independently reviewed byte evidence governs these
+cases. Preserve the old clamp during the context-only fold, then implement
+the original cap and comparisons in the fidelity tasks.
 
 No save fields, UI controls, modals, or persistent state are added.
 

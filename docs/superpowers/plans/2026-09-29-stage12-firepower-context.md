@@ -163,7 +163,7 @@ const FirePowerContext& context
 double rngTerm, const FirePowerContext& context
 ```
 
-Task 3 adds `FirePowerCoverMode` and a trailing context member:
+Task 3 adds `FirePowerCoverMode` and two trailing context members:
 
 ```cpp
 enum class FirePowerCoverMode {
@@ -172,6 +172,7 @@ enum class FirePowerCoverMode {
 };
 // Inside FirePowerContext, after stackChoice:
 FirePowerCoverMode coverMode = FirePowerCoverMode::kNaturalForMelee;
+bool coverRearState = false;  // attack-wide DAT_004ee810, distinct from per-shot rearAttack
 ```
 
 Production callers set mode explicitly. The default keeps construction
@@ -181,8 +182,17 @@ fold mechanical, with the formula-family comment preventing role confusion.
 
 Task 4's internal helper is named `hexFirePowerAgainst`; its arguments are
 the existing state, `int shooterHexId`, `int targetIdx`, then the same
-unitTypes/weapons/terrFx/transFx/tileInfo/map inputs. It returns an integer
+unitTypes/weapons/terrFx/transFx/tileInfo/map inputs and `bool coverRearState`.
+It returns an integer
 sum. It is not a new public general-purpose fire-estimate API.
+
+T4 adds a final `bool coverRearState = false` to the public declarations of
+`retreatCheck`, `predictBreakOutcome`, and `resolveMoraleOutcome`; definitions
+receive the same parameter without a default. `resolveMoraleOutcome` forwards
+it to `retreatCheck`. `resolveAttack` supplies
+`result.dispatch == CombatDispatch::kRearAttack` to its predictor and both
+morale calls. Existing standalone callers retain the normal non-rear default.
+No `calcAttackNumber` parameter or persistent state changes are needed.
 
 ## Task 1: Pin the complete affected cover family (notes only)
 
@@ -338,7 +348,8 @@ TEST_CASE("[RE 00466220] cover modes select prepared versus natural for melee",
 
 - [ ] Run `ctest --test-dir engine/build -R 'cover modes' --output-on-failure`.
   Expect the new numerical checks to fail against the old core. Add cases
-  with rear true (mode 0 becomes natural), Range 1 and >1 (mode 1 becomes
+  with `coverRearState=true` while `rearAttack=false` (mode 0 becomes natural
+  without enabling forward-only effects), Range 1 and >1 (mode 1 becomes
   1.0), class 3/Range 0 (mode 1 becomes 1.0), and unresolved terrain.
   For non-class-1 tests author local TERRFX rows; never widen the shared
   class-1-only fixture and invalidate other tests' intentional missing rows.
@@ -352,7 +363,7 @@ TEST_CASE("[RE 00466220] cover modes select prepared versus natural for melee",
 
 ```cpp
 const bool modeZero = context.coverMode == FirePowerCoverMode::kPreparedOrNatural;
-const bool usePrepared = modeZero && !context.rearAttack && attacker.dugIn;
+const bool usePrepared = modeZero && !context.coverRearState && attacker.dugIn;
 const bool useCoverTerm = modeZero || (attackerWeaponRange < 1 && attackerClass != 3);
 const auto coverSum = terrainEffectSum(
     attacker, unitTypes, map, tileInfo, terrFx, transFx, attacker.hexId,
@@ -368,13 +379,21 @@ const double term2 = useCoverTerm ? 1.0 + coverValue * 0.02 : 1.0;
   selector, then apply `clamp(1.2 - (cover*50.0 - 50.0)*0.1, 0.7, 1.3)`.
   Reuse terrain lookups where their keys actually match; do not reuse a value
   chosen using the wrong unit's dug-in flag. T1's rear-source verdict controls
-  mapping to `context.rearAttack`; amend this prescription first if disproven.
+  mapping to `context.coverRearState`; do not substitute the existing
+  per-shot `rearAttack`. T1 traced CR1 reset and the rear-wrapper write.
 - [ ] Wire live forward calls with mode 1; ranged ordinary defender shots
   use mode 0 in the forward formula family; the existing HandtoHand family
   uses fixed mode 1 with no cavalry block. Verify every mapping against T1.
-  Preserve all pre-existing non-cover flags and exchange gates. The two
+  For BOTH firing directions set `coverRearState` from
+  `result.dispatch == CombatDispatch::kRearAttack`; preserve the existing
+  return shot's `rearAttack=false` for unrelated effects. Preserve all
+  pre-existing non-cover flags and exchange gates. The two
   deterministic ratio call sites explicitly keep mode 1 in this commit;
   their aggregate mode/direction correction is T4, not claimed closed here.
+  After rounding the live result, apply the original upper cap with
+  `std::min(firePower, 0x26ac)`, not an invented lower clamp. Document the
+  valid-data behavior and include a focused cap-boundary test; do not alter
+  unrelated input validation to manufacture negative values.
 - [ ] Add a counted RNG test proving one live firepower draw in `[0,39]`:
 
 ```cpp
@@ -441,22 +460,31 @@ CHECK(predictBreakOutcome(state, 0, 1, types, weapons, terrain, trans, tiles, ma
   terrain rows to achieve the exact ratios; document the arithmetic before
   running the implementation. Include positive/zero and zero/zero firepower
   and follow T1's actual x87 branch verdict, not an invented epsilon rule.
+  The pin finds `test ah,0x41` admits unordered comparison results: use
+  `!(ratio1 > 0.5) && !(ratio2 > 0.75)` for the support predicate, so 0/0
+  passes that ratio while positive/0 fails it. Test the other ratio independently
+  so it does not mask this behavior. Independent spec review verifies the
+  byte-derived predicate before implementation.
 - [ ] Introduce the internal helper with this body and the binding signature:
 
 ```cpp
 int total = 0;
 FirePowerContext context;
 context.coverMode = FirePowerCoverMode::kPreparedOrNatural;
+context.coverRearState = coverRearState;
 for (int shooterIdx : state.unitsAt(shooterHexId)) {
     const double fp = firePowerDeterministic(
         state, shooterIdx, targetIdx, unitTypes, weapons,
         terrFx, transFx, tileInfo, map, context);
-    total += std::clamp(roundHalfAway(fp), 0, 0x26ac);
+    total += std::min(roundHalfAway(fp), 0x26ac);
 }
 return total;
 ```
 
-  Retain the direct term's mode 1. In `retreatCheck`, aggregate
+  Retain the direct term's mode 1, set its `coverRearState` from the new
+  parameter, and use the same upper-only cap on its rounded result.
+  Thread that parameter through the three public functions defined in
+  "Binding API names" and into the aggregate helper. In `retreatCheck`, aggregate
   `unit.hexId` against `unitIdx` and keep direct/aggregate. In
   `predictBreakOutcome`, aggregate `defender.hexId` against `attackerIdx`
   and keep aggregate/direct. Preserve the distinct threshold policies and
@@ -578,6 +606,24 @@ done
 - [ ] T4 ratio consumers, both reviews.
 - [ ] T5 integration/Charge evidence, both reviews.
 - [ ] T6 audit, full validation, PR.
+
+### Evidence recorded during execution
+
+- Baseline worker built detached `60d9e25` in
+  `.claude/worktrees/stage12-baseline`, with its own build and dependencies.
+  Full rerun: 1247/1247 passed, no skips, 103.12 seconds; no warnings in
+  configure/build logs. The first run skipped an asset-dependent case;
+  read-only `iso`/`gamefiles` links resolved that before the recorded rerun.
+- Baseline artifacts live under that worktree's
+  `engine/build/stage12-evidence/`: `ctest-complete.log`, `build.log`,
+  `configure.log`, and `grind-HARDEE1-unit2021.stdout.log` /
+  `grind-BULL1-unit1000.stdout.log` with separate stderr logs. HARDEE1
+  retreats at attack 3; BULL1 completes 5 attacks. Both CLI exits were 0.
+- T1 pin `06bd230` passed independent spec review: complete caller matrix,
+  constants, rear lifetime, aggregate direction, upper-only cap, and x87
+  unordered comparisons independently verified. Quality review follows the
+  nonblocking instruction-range citation correction. The T3/T4 prescriptions
+  above include the spec reviewer's confirmed downstream corrections.
 
 ## Plan self-review
 
