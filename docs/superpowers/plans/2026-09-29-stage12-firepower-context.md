@@ -608,9 +608,9 @@ done
 - [x] T4 ratio consumers, both reviews (integrated `63bea15`, `1155b8e`).
 - [x] T5 integration/Charge evidence, both reviews (integrated `533d1ee`;
   reviewed task commit `7b9a40c`).
-- [ ] T6 audit, full validation, PR. The audit and validation worker has
-  completed the required runs; documentation reviews, integration build,
-  and PR remain pending.
+- [x] T6 audit, full validation, final spec/quality reviews, integration
+  build, and [PR #34](https://github.com/aaymeloglu/cwg2/pull/34).
+  Andy squash-merges; the game has not been launched.
 
 ### Evidence recorded during execution
 
@@ -625,8 +625,15 @@ done
   defender F-mode-0 shot and second attacker H shot are not separate port
   calls. The existing melee/rear port return uses H mode 1. The T1 notes
   matrix now states those boundaries; this stage did not expand exchange
-  sequencing. An independent final audit and both documentation reviews
-  remain pending.
+  sequencing. Independent final spec and quality reviewers approved
+  `800f865`, including the separate comment-only `6e23475` rear-state
+  clarification; integrated as `d21e5d6`/`1039d8f`/`037aeaf`.
+- The root integration worker rebuilt `build/cwg2` at `037aeaf` using
+  `cmake --build build -j8`: exit 0, no warnings/errors, discovery guard
+  1264/1264. Repository status was unchanged, preserving the pre-existing
+  untracked `engine/.cache/`. No interactive app launch occurred. The
+  reviewed branch was published in PR #34; subsequent plan bookkeeping
+  changes no code or tests.
 - T6 fresh, isolated network-fetched build: compiler/discovery guard found
   1264 tests and zero warnings. Serial full ctest passed 1264/1264 in
   115.04s, with zero skips. Three serial `[corpus]` runs each passed 89
