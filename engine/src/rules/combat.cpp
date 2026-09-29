@@ -2433,25 +2433,25 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     }
     if (returnFireWrapper && defenderInReach) {
         const int shooterIdx = defenders[0];
-        // Rear-attack is a FORWARD-round-only mechanic -- the return-fire
-        // round passes `false` (no rear effect). RESOLVED by raw-disasm this
-        // pass (Stage 6 Task 15 F2, combat.md backlog item 8): across all
+        // Per-shot `rearAttack` is FORWARD-round-only; return fire passes
+        // false for its non-cover effects. RESOLVED by raw-disasm this pass
+        // (Stage 6 Task 15 F2, combat.md backlog item 8): across all
         // three return-fire wrappers -- 0048aba0 / 0048c510 / 0048e740 --
         // combat_DrlCheckRearAttack (FUN_00463840) is called AT MOST ONCE,
         // and only in the FORWARD per-defender loop (0048c510 never calls it
-        // at all); the rear flag (0048e740's `_DAT_004f9eec` global, 0048aba0's
-        // `iVar5` local) is neither recomputed nor read in the return-fire
+        // at all); that forward-only flag (0048e740's `_DAT_004f9eec`,
+        // 0048aba0's `iVar5`) is neither recomputed nor read in the return-fire
         // section, and none of the callees (severity 00462700, cover-term
         // 00466220, leader-roll 00462b80, apply-casualty 00462a60, firepower
-        // 004654d0) read that flag as a hidden global. The original's rear
+        // 004654d0) read that forward flag as a hidden global. The rear
         // bonus is a forward-round firepower multiplier (0048e740:103 `if
         // (rear) fp *= _DAT_004ea498`); the return-fire round applies no rear
         // multiplier and passes rearAttack=0 to apply-casualty's leader roll
-        // in both rounds (FUN_00462a60 param_6=0). So reusing the attacker's
-        // forward flag here (the pre-F2 behavior) was a real divergence:
-        // matching the original means IGNORING rear on return fire, NOT
-        // recomputing a swapped-direction flag. attackSeverity takes no rear
-        // param; only the firepower cover term and the leader roll do.
+        // in both rounds (FUN_00462a60 param_6=0). Reusing the attacker's
+        // per-shot flag here (pre-F2) was a real divergence. Separately,
+        // the rear wrapper sets attack-wide DAT_004ee810; Stage 12 carries
+        // it as `coverRearState` through return fire. Original F mode 0
+        // reads it; the port's melee/rear return uses H mode 1 and ignores it.
         // Formula selection (Stage 7 Task 9 Wave 2 fix round, reviewer catch):
         // `isReturnFire` (FUN_00465830 semantics -- HandtoHand column, no
         // long-range/9 discount, 1/6-not-hard-zero supply) applies ONLY to
