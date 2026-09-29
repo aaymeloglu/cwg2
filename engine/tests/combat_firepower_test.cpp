@@ -354,12 +354,10 @@ TEST_CASE("attackFirePowerTotal: a Range>1 attacker in formation 0 still gets th
     // the RAW "1" distance column, NOT Power(200)*0.01 -- makeWeapons()'s own
     // citation has the full column table; distance-1 = 24 (RAW, unscaled).
     // term3 = 24.
-    // term2: this shared fixture's TerrFx rows are keyed (terrainId,
-    // unitClass, formation) and only define unitClass==1 -- class 7
-    // (Artillery) has no row, so terrainEffectSum returns resolved=false and
-    // coverValue defaults to 0 -> term2 = 0*0.02+1.0 = 1.0 (Stage 12 pin,
-    // not a claim about real cover for artillery; a fixture-data gap, not a
-    // behavior difference this test is about).
+    // term2 = 1.0: mode 1 with Range=5 skips the cover lookup entirely
+    // (Stage 12 FUN_00466220 pin), regardless of terrain resolution. This
+    // shared fixture has no class-7 TerrFx row, but that does not determine
+    // this test's cover factor.
     // strength=organizationStrength(0,0,100)=round(6.25)=6; Range=5>1 ->
     // mounted scale: round(6/9)=1 (class=7 != 5, no cavalry scale).
     // rngTerm=(40+80)*0.01=1.20 (FixedRng(40)).
