@@ -602,7 +602,7 @@ done
   project-wide Fable requirement retired by Andy on 2026-09-29.
 - [x] T1 pin, spec review, quality review (integrated `90f7ea2`, `6514ab0`,
   `fa65108`; both reviewers approved the final citation/consistency fixes).
-- [ ] T2 context fold, checkpoint A, both reviews.
+- [x] T2 context fold, checkpoint A, both reviews (integrated `444935a`).
 - [ ] T3 cover modes/live callers, both reviews.
 - [ ] T4 ratio consumers, both reviews.
 - [ ] T5 integration/Charge evidence, both reviews.
@@ -610,6 +610,14 @@ done
 
 ### Evidence recorded during execution
 
+- T2 context fold `f6baea7` passed independent spec and quality review and
+  was integrated as `444935a`. Implementer and spec reviewer each used fresh,
+  isolated builds/dependencies: 12/12 focused and 1247/1247 full tests,
+  no skips or compiler warnings. Both seeded grinds' stdout/stderr match
+  the baseline byte-for-byte. RE lint, strict coverage (2403/2403 and 33/33),
+  36 Python tests, and whitespace checks passed. Quality review independently
+  checked the mechanical diff and artifacts. S7-15 is paid; other watches
+  remain unfired. T3 is active in `.claude/worktrees/stage12-t3` from `444935a`.
 - Baseline worker built detached `60d9e25` in
   `.claude/worktrees/stage12-baseline`, with its own build and dependencies.
   Full rerun: 1247/1247 passed, no skips, 103.12 seconds; no warnings in
