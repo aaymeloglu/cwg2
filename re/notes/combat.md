@@ -2290,18 +2290,22 @@ branch" ratio-gate structure above, now fully raw-disasm-derived
 but at/above routConstant retreats, further below routs") was a
 SIMPLIFICATION — the real structure gates retreat/rout behind an ADDITIONAL
 "is this unit actually outmatched" pair of ratio checks, not attackNumber
-alone:
+alone. **Stage 12 qualification:** the firepower calls below can read the
+attack-wide rear state (`DAT_004ee810`) for cover/cavalry, even though they
+have no per-shot rear-bonus argument. The final comparison is written in
+the original x87 strict-greater polarity; unordered `0/0` is treated as
+under-cap on the ordinary division path (full byte pin below):
 
 ```
 if attackNumber >= retreatConstant: return kStandFast
-fpNumerator   = round(clamp(FUN_004654d0(opponent, unit, 0,0,0,1)))      // no RNG/rear/return-fire term
+fpNumerator   = FUN_004654d0(opponent, unit, 0,0,0,1)                   // mode 1; internal round and upper cap
 fpDenominator = sum over occupants o of unit's own hex:
-                  round(clamp(FUN_004654d0(o, unit, 0,0,0,0)))            // FUN_00465420's own body
+                  FUN_004654d0(o, unit, 0,0,0,0)                         // mode 0; each term rounds/caps first
 ratio1 = fpNumerator / fpDenominator                                     // vs _g_FormulaSeverityCap (0.5)
 strengthOpponent = combat_DrlEffectiveStrength(opponent)
 hexSupport       = combat_DrlSumTroopsInHex(unit.currentHex)
 ratio2 = strengthOpponent / hexSupport                                   // vs _g_FormulaSeverityDampenFactor (0.75)
-if ratio1 <= 0.5 and ratio2 <= 0.75: return kStandFast                   // "well-supported" -- ANY band
+if not(ratio1 > 0.5) and not(ratio2 > 0.75): return kStandFast            // includes unordered; ANY band
 if attackNumber < routConstant: return kRout
 return kRetreat
 ```
@@ -4033,10 +4037,14 @@ exactly where the Stage 6 backlog left it.
    rout/retreat" test pair (with a verified mutation tooth) for the port
    proof.
 8. **RESOLVED (Stage 6 Task 15 Batch A F2, 2026-07-12) -- outcome: the
-   original IGNORES rear-attack on the return-fire round; the reuse was a
-   real divergence, now matched by passing `false`.** Raw-disasm read of all
-   three return-fire wrappers (`0048aba0`/`0048c510`/`0048e740`) settled the
-   three-way question (recompute / reuse / ignore) as **ignore**:
+   original does not reuse the forward-only rear firepower multiplier or
+   leader-roll flag on the return-fire round; passing `false` addressed
+   those effects.** This historical fix does not describe the distinct
+   attack-wide cover rear state pinned in Stage 12 below: a rear-wrapper
+   defender return shot still reads `DAT_004ee810=1` through `00427900`.
+   Raw-disasm read of all three return-fire wrappers (`0048aba0`/
+   `0048c510`/`0048e740`) settled the three-way question (recompute /
+   reuse / ignore) for that forward-only rear effect as **ignore**:
    - `combat_DrlCheckRearAttack` (`FUN_00463840`) is called AT MOST ONCE per
      wrapper, and only in the FORWARD per-defender loop. `0048c510` never
      calls it at all; `0048aba0`/`0048e740` call it once each in the forward
@@ -4047,7 +4055,8 @@ exactly where the Stage 6 backlog left it.
    - None of the callees read that flag as a hidden global -- grepped
      `_DAT_004f9eec` in severity (`00462700`), the cover term (`00466220`),
      the leader roll (`00462b80`), apply-casualty (`00462a60`), and firepower
-     (`004654d0`): zero hits in each.
+     (`004654d0`): zero hits in each. `00466220` and F's cavalry block
+     instead call `00427900`, which reads the *separate* `DAT_004ee810`.
    - The original's rear bonus is a FORWARD-round firepower MULTIPLIER
      (`0048e740:103` `if (_DAT_004f9eec != 0) fp *= _DAT_004ea498`), applied
      in the wrapper, not inside any callee. The return-fire round applies no
@@ -4056,7 +4065,9 @@ exactly where the Stage 6 backlog left it.
      to `FUN_00462b80`, is `0` at every wrapper call site).
    Fix landed: `resolveAttack`'s return-fire calls now pass `/*rearAttack=*/
    false` to `attackFirePowerTotal` and `applyCasualtySeverity` instead of
-   reusing `result.rearAttack`. Did NOT move the #339 anchor (that scenario's
+   reusing `result.rearAttack`. The `false` is correct for forward-only
+   effects; Stage 12 requires a separate attack-wide cover rear value,
+   including on return shots. Did NOT move the #339 anchor (that scenario's
    forward attack is not a rear attack, so `result.rearAttack` was already
    false -- the change is a no-op there but corrects the pincer case). NOTE
    (separate, still-open, do NOT conflate): the port's rear model even in the
