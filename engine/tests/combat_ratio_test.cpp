@@ -272,11 +272,18 @@ TEST_CASE("predictBreakOutcome: attackNumber >= retreatConstant(0.9 default) -> 
     st.units[0].stat7 = 10;
     st.units[0].stat8 = 20;
     st.units[0].stat9 = 100;  // attackNumber = (100*4*0.2-3)*0.02 = 1.54 (Wave 3, terrain-inclusive)
+    st.units[0].supply = 8;
+    st.units[1].stat7 = st.units[1].stat8 = 100;
+    st.units[1].supply = 8;
 
     REQUIRE(expectedAttackNumber(100) >= 1.2);
+    // As in the low-stat unsupported fixture, attacker strength is
+    // round(.325*.4*200)=26 and defender strength is 200. The attacker
+    // mode-1 shot rounds to 31, defender mode-0 shot to 322 (Natural=2):
+    // both 322/31 > .5 and 200/26 > .75 defeat support. Without this
+    // early return, attackNumber 1.54 would fall through to kRetreat.
     CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) ==
          MoraleOutcome::kStandFast);
-    // The early return is independent of the directed ratio checks.
 }
 
 TEST_CASE("predictBreakOutcome: strong lone defender defeats support and routs a low-stat attacker") {
@@ -369,14 +376,18 @@ TEST_CASE("predictBreakOutcome: the override constants (routConstant/retreatCons
     st.units[0].stat7 = 10;
     st.units[0].stat8 = 20;
     st.units[0].stat9 = 30;  // attackNumber=0.42 (Wave 3, terrain-inclusive; was 0.48 pre-terrain-fix)
+    st.units[0].supply = 8;
+    st.units[1].stat7 = st.units[1].stat8 = 100;
+    st.units[1].supply = 8;
 
     REQUIRE(expectedAttackNumber(30) < 0.9);   // fails the DEFAULT routConstant band
     REQUIRE(expectedAttackNumber(30) >= 0.2);  // clears the OVERRIDDEN retreatConstant
-    // Mutation guard: reverting the override (leaving routConstant/
-    // retreatConstant at their 0.9/1.2 defaults for this exact fixture)
-    // reproduces the sibling test above's own kRout verdict instead --
-    // proving this assertion is sensitive to the override actually firing,
-    // not a coincidence of the fixture's own numbers.
+    // organizationStrength: attacker round(.325*.4*200)=26; defender 200.
+    // The attacker mode-1 shot is round(26*2.3*.5*1.04)=31. The lone
+    // Specialist's mode-0 shot has no terrain row and is 200*3.1*.5=310.
+    // Thus aggregate/direct=310/31 > .5 and strength support=200/26 > .75:
+    // without the Specialist override, .42 < default routConstant .9 and
+    // the unsupported attacker routs. With it, .42 >= retreatConstant .2.
     CHECK(predictBreakOutcome(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo, map) ==
          MoraleOutcome::kStandFast);
 }
