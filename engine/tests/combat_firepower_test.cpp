@@ -63,7 +63,7 @@ TEST_CASE("attackFirePowerTotal: hand-computed vector, raw-PE-verified constants
     // firePower = round(9.072) = 9
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
-                                        transFx, tileInfo, map, /*rearAttack=*/false, rng);
+                                        transFx, tileInfo, map, rng, FirePowerContext{});
     CHECK(fp == 9);
 }
 
@@ -134,8 +134,7 @@ TEST_CASE("attackFirePowerTotal: Arm A stack-target-choice split (\"fish in a ba
     auto fp = [&](int defenderIdx, bool twoDefenderStack, StackTargetChoice choice) {
         FixedRng rng(40);
         return attackFirePowerTotal(st, /*attackerIdx=*/0, defenderIdx, unitTypes, weapons, terrFx, transFx,
-                                    tileInfo, map, /*rearAttack=*/false, rng, /*isReturnFire=*/false,
-                                    twoDefenderStack, choice);
+                                    tileInfo, map, rng, FirePowerContext{false, false, twoDefenderStack, choice});
     };
 
     CHECK(fp(1, false, StackTargetChoice::kNone) == 181);  // baseline, defender A
@@ -196,14 +195,13 @@ TEST_CASE("attackFirePowerTotal: isReturnFire reads the weapon's \"HandtoHand\" 
     //   firePowerD = 6*1.20*1.2*0.1*2.1 = 1.8144 -> *1/3 = 0.6048 -> round = 1
     FixedRng rngFwd(40);
     const int fpForward = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
-                                               transFx, tileInfo, map, /*rearAttack=*/false, rngFwd,
-                                               /*isReturnFire=*/false);
+                                               transFx, tileInfo, map, rngFwd, FirePowerContext{});
     CHECK(fpForward == 181);
 
     FixedRng rngReturn(40);
     const int fpReturn = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
-                                              transFx, tileInfo, map, /*rearAttack=*/false, rngReturn,
-                                              /*isReturnFire=*/true);
+                                              transFx, tileInfo, map, rngReturn,
+                                              FirePowerContext{false, true, false, StackTargetChoice::kNone});
     CHECK(fpReturn == 1);
 }
 
@@ -254,12 +252,11 @@ TEST_CASE("attackFirePowerTotal: isReturnFire has NO long-range/9 strength disco
     // unit this test never intends to represent "the original attacker".
     FixedRng rngFwd(40);
     const int fpForward = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
-                                               transFx, tileInfo, map, /*rearAttack=*/false, rngFwd,
-                                               /*isReturnFire=*/false);
+                                               transFx, tileInfo, map, rngFwd, FirePowerContext{});
     FixedRng rngReturn(40);
     const int fpReturn = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/0, unitTypes, weapons, terrFx,
-                                              transFx, tileInfo, map, /*rearAttack=*/false, rngReturn,
-                                              /*isReturnFire=*/true);
+                                              transFx, tileInfo, map, rngReturn,
+                                              FirePowerContext{false, true, false, StackTargetChoice::kNone});
     CHECK(fpReturn > fpForward * 8);  // return-fire is roughly 9x forward, not merely "bigger"
 }
 
@@ -288,14 +285,13 @@ TEST_CASE("attackFirePowerTotal: isReturnFire scales an OUT-OF-SUPPLY shooter by
 
     FixedRng rngFwd(40);
     const int fpForward = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
-                                               transFx, tileInfo, map, /*rearAttack=*/false, rngFwd,
-                                               /*isReturnFire=*/false);
+                                               transFx, tileInfo, map, rngFwd, FirePowerContext{});
     CHECK(fpForward == 0);  // forward round hard-zeroes out-of-supply
 
     FixedRng rngReturn(40);
     const int fpReturn = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
-                                              transFx, tileInfo, map, /*rearAttack=*/false, rngReturn,
-                                              /*isReturnFire=*/true);
+                                              transFx, tileInfo, map, rngReturn,
+                                              FirePowerContext{false, true, false, StackTargetChoice::kNone});
     CHECK(fpReturn > 0);  // return-fire round reduces (1/6) but does NOT hard-zero
 }
 
@@ -376,8 +372,7 @@ TEST_CASE("attackFirePowerTotal: a Range>1 attacker in formation 0 still gets th
     // value, not a coincidence of either prior simplification.)
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
-                                        transFx, tileInfo, map, /*rearAttack=*/false, rng,
-                                        /*isReturnFire=*/false);
+                                        transFx, tileInfo, map, rng, FirePowerContext{});
     CHECK(fp == 60);
 }
 
@@ -470,8 +465,7 @@ TEST_CASE("attackFirePowerTotal: an ORDINARY (non-rear) forward melee strike doe
     // skipped regardless of class/formation. round(9.072) = 9.
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
-                                        transFx, tileInfo, map, /*rearAttack=*/false, rng,
-                                        /*isReturnFire=*/false);
+                                        transFx, tileInfo, map, rng, FirePowerContext{});
     CHECK(fp == 9);
 }
 
@@ -503,8 +497,8 @@ TEST_CASE("attackFirePowerTotal: a REAR-ATTACK forward melee strike DOES get the
     // dispatch-key citation, so a rear attack always implies Range==0 here.)
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
-                                        transFx, tileInfo, map, /*rearAttack=*/true, rng,
-                                        /*isReturnFire=*/false);
+                                        transFx, tileInfo, map, rng,
+                                        FirePowerContext{true, false, false, StackTargetChoice::kNone});
     CHECK(fp == 3);
 }
 
@@ -536,8 +530,8 @@ TEST_CASE("attackFirePowerTotal: the DEFENDER's return shot in a melee (Range==0
     // {1,2} -> *1/3 = 9.576 -> round = 10.
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
-                                        transFx, tileInfo, map, /*rearAttack=*/false, rng,
-                                        /*isReturnFire=*/true);
+                                        transFx, tileInfo, map, rng,
+                                        FirePowerContext{false, true, false, StackTargetChoice::kNone});
     CHECK(fp == 10);
 }
 
@@ -572,8 +566,8 @@ TEST_CASE("attackFirePowerTotal: a defender's return shot against a Range>1 (lon
     // the ORIGINAL attacker's Range, not the current firer's).
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/1, /*defenderIdx=*/0, unitTypes, weapons, terrFx,
-                                        transFx, tileInfo, map, /*rearAttack=*/false, rng,
-                                        /*isReturnFire=*/true);
+                                        transFx, tileInfo, map, rng,
+                                        FirePowerContext{false, true, false, StackTargetChoice::kNone});
     CHECK(fp == 29);
 }
 
@@ -611,8 +605,8 @@ TEST_CASE("attackFirePowerTotal: a Range>1 (artillery) DEFENDER's return shot in
     // {1,2} -> the *1/3 sub-branch stays inert here, isolating the *0.1 one.
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/1, /*defenderIdx=*/0, unitTypes, weapons, terrFx,
-                                        transFx, tileInfo, map, /*rearAttack=*/false, rng,
-                                        /*isReturnFire=*/true);
+                                        transFx, tileInfo, map, rng,
+                                        FirePowerContext{false, true, false, StackTargetChoice::kNone});
     CHECK(fp == 3);
 }
 
@@ -658,7 +652,7 @@ TEST_CASE("attackFirePowerTotal: a DAMAGED attacker's firepower reads CURRENT me
     //   origMen: 6 * ...                = 9.072 -> round = 9  (the men-vs-origMen bug this test guards)
     FixedRng rng(40);
     const int fp = attackFirePowerTotal(st, /*attackerIdx=*/0, /*defenderIdx=*/1, unitTypes, weapons, terrFx,
-                                        transFx, tileInfo, map, /*rearAttack=*/false, rng);
+                                        transFx, tileInfo, map, rng, FirePowerContext{});
     CHECK(fp == 5);
 }
 

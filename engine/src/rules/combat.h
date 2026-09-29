@@ -140,9 +140,8 @@ int statDamageSuccessProbability(int difficulty, StatDamageMode mode, bool rearA
 // `n` independent `rng.roll(0,99) < p` trials, direction per `mode`.
 // `kSubtract` floor-clamps the result at 1 (combat.md's own "floor-clamp 1
 // on every write, no exceptions found across any of the 6 stat-writing
-// functions" port-rule); `kAdd` has no ceiling here (the leader/strength cap
-// `FUN_00466640` stays a separate, still-deferred concern, orders.cpp's own
-// TODO -- unchanged by this hoist).
+// functions" port-rule); `kAdd` has no ceiling here. The separate
+// `FUN_00466640` leader/strength cap is ported as `applyRestDigInCap` in orders.cpp.
 int rollStatDamage(int currentValue, int n, int p, StatDamageMode mode, Rng& rng);
 
 // Stage 8 W3 component 1 -- combat_DrlApplyTerrainOrgDamage/HealthDamage
@@ -472,11 +471,18 @@ bool checkRearAttack(BattleState& state, int attackerIdx, int targetHexId, const
 // anywhere in 0048e740's own return-fire block, lines 196-291). See
 // firePowerCore's own citation for the exact multiplier table and the raw
 // disasm this task re-derived it from.
+struct FirePowerContext {
+    bool rearAttack = false;
+    // Selects the 00465830 formula family, not every defender shot.
+    bool isReturnFire = false;
+    bool twoDefenderStack = false;
+    StackTargetChoice stackChoice = StackTargetChoice::kNone;
+};
+
 int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defenderIdx,
                          const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
                          const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
-                         bool rearAttack, Rng& rng, bool isReturnFire = false, bool twoDefenderStack = false,
-                         StackTargetChoice stackChoice = StackTargetChoice::kNone);
+                         Rng& rng, const FirePowerContext& context);
 
 // Deterministic core of attackFirePowerTotal, with the SAME multiplication
 // chain minus the `rngTerm` sub-term (added Task 10 polish round -- team-
@@ -496,7 +502,7 @@ int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defender
 double firePowerDeterministic(const BattleState& state, int attackerIdx, int defenderIdx,
                               const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
                               const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
-                              bool rearAttack);
+                              const FirePowerContext& context);
 
 // combat_DrlAttackSeverity (`00462700`, combat.md's own "Live combat formula
 // family" section): the casualty-severity RATIO (0..0.5) applied to

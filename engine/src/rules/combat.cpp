@@ -515,8 +515,12 @@ namespace {
 // at ITS call site, not baked into this shared core.
 double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx, const SpreadTable& unitTypes,
                      const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                     const TileInfoTable& tileInfo, const ScenarioMap& map, bool rearAttack, double rngTerm,
-                     bool isReturnFire, bool twoDefenderStack, StackTargetChoice stackChoice) {
+                     const TileInfoTable& tileInfo, const ScenarioMap& map, double rngTerm,
+                     const FirePowerContext& context) {
+    const bool rearAttack = context.rearAttack;
+    const bool isReturnFire = context.isReturnFire;
+    const bool twoDefenderStack = context.twoDefenderStack;
+    const StackTargetChoice stackChoice = context.stackChoice;
     const BattleUnit& attacker = state.units[size_t(attackerIdx)];
     // Out-of-supply handling DIFFERS between the two live firepower functions
     // (Stage 7 Task 9 Wave 2, Item A -- read in full this pass):
@@ -828,8 +832,7 @@ double firePowerCore(const BattleState& state, int attackerIdx, int defenderIdx,
 int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defenderIdx,
                          const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
                          const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
-                         bool rearAttack, Rng& rng, bool isReturnFire, bool twoDefenderStack,
-                         StackTargetChoice stackChoice) {
+                         Rng& rng, const FirePowerContext& context) {
     // FIX (Stage 7 Task 9 Wave 2 fix round, item #8 -- THE decompiler-mangled
     // noise term, root cause of the "casualties seem whacked" report):
     // FUN_00466490's decompiled C (`iVar1 = rng_RandCrt(); return iVar1 /
@@ -867,7 +870,7 @@ int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defender
     const double rngTerm = (double(rng.roll(0, 39)) + 80.0) * 0.01;
     const double firePowerD =
         firePowerCore(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map,
-                     rearAttack, rngTerm, isReturnFire, twoDefenderStack, stackChoice);
+                     rngTerm, context);
     int firePower = roundHalfAway(firePowerD);
     firePower = std::clamp(firePower, 0, 0x26ac);
     return firePower;
@@ -876,15 +879,11 @@ int attackFirePowerTotal(const BattleState& state, int attackerIdx, int defender
 double firePowerDeterministic(const BattleState& state, int attackerIdx, int defenderIdx,
                               const SpreadTable& unitTypes, const SpreadTable& weapons, const TerrFxTable& terrFx,
                               const TransFxTable& transFx, const TileInfoTable& tileInfo, const ScenarioMap& map,
-                              bool rearAttack) {
-    // Wave 5 Task M: this preview seam doesn't attempt to model the
-    // stack-target-choice split (no UI-facing choice exists yet at preview
-    // time, same "no per-hex elevation grid, defaults to the no-op reading"
-    // posture term4/term5 above already take for their own unmodeled gaps)
-    // -- always the no-op reading (false/kNone).
+                              const FirePowerContext& context) {
+    // Current deterministic callers use the no-op stack choice (false/kNone);
+    // the context keeps that choice explicit without consuming RNG.
     return firePowerCore(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo, map,
-                         rearAttack, 1.0, /*isReturnFire=*/false, /*twoDefenderStack=*/false,
-                         StackTargetChoice::kNone);
+                         1.0, context);
 }
 
 double attackSeverity(const BattleState& state, int defenderIdx, int attackerIdx, int firePower,
@@ -1743,7 +1742,8 @@ MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentId
     const auto roundedFp = [&](int shooterIdx) {
         return std::clamp(roundHalfAway(firePowerDeterministic(state, shooterIdx, unitIdx, unitTypes, weapons,
                                                                terrFx, transFx, tileInfo, map,
-                                                               /*rearAttack=*/false)),
+                                                               FirePowerContext{false, false, false,
+                                                                                StackTargetChoice::kNone})),
                           0, 0x26ac);
     };
     const int fpAttacker = roundedFp(opponentIdx);
@@ -1794,7 +1794,8 @@ MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int
     const auto roundedFp = [&](int targetIdx) {
         return std::clamp(roundHalfAway(firePowerDeterministic(state, attackerIdx, targetIdx, unitTypes, weapons,
                                                                terrFx, transFx, tileInfo, map,
-                                                               /*rearAttack=*/false)),
+                                                               FirePowerContext{false, false, false,
+                                                                                StackTargetChoice::kNone})),
                           0, 0x26ac);
     };
     const int fpSingle = roundedFp(defenderIdx);
@@ -2299,7 +2300,7 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         if (state.units[size_t(defenderIdx)].men <= 0) continue;
         const int fp =
             attackFirePowerTotal(state, attackerIdx, defenderIdx, unitTypes, weapons, terrFx, transFx, tileInfo,
-                                 map, result.rearAttack, rng, /*isReturnFire=*/false, twoDefenderStack, choice);
+                                 map, rng, FirePowerContext{result.rearAttack, false, twoDefenderStack, choice});
         // Main/forward round: the defender is the victim -> Prepared cover is
         // eligible (Batch C2; a dug-in defender is protected).
         const double severity = attackSeverity(state, defenderIdx, attackerIdx, fp, unitTypes, weapons, terrFx,
@@ -2494,7 +2495,9 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         const bool useReturnFireFormula =
             result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack;
         const int fp = attackFirePowerTotal(state, shooterIdx, attackerIdx, unitTypes, weapons, terrFx, transFx,
-                                            tileInfo, map, /*rearAttack=*/false, rng, useReturnFireFormula);
+                                            tileInfo, map, rng,
+                                            FirePowerContext{false, useReturnFireFormula, false,
+                                                             StackTargetChoice::kNone});
         // Return-fire round: the attacker is the victim -> param_5=1 forces
         // Natural cover (Batch C2), never Prepared.
         const double severity = attackSeverity(state, attackerIdx, shooterIdx, fp, unitTypes, weapons, terrFx,
