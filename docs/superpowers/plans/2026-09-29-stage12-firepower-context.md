@@ -605,12 +605,21 @@ done
 - [x] T2 context fold, checkpoint A, both reviews (integrated `444935a`).
 - [x] T3 cover modes/live callers, both reviews (integrated `1c96c2d`,
   `005914e`, `df8691b`).
-- [ ] T4 ratio consumers, both reviews.
+- [x] T4 ratio consumers, both reviews (integrated `63bea15`, `1155b8e`).
 - [ ] T5 integration/Charge evidence, both reviews.
 - [ ] T6 audit, full validation, PR.
 
 ### Evidence recorded during execution
 
+- T4 final `768ee98` passed both reviews; integrated implementation/fix
+  as `63bea15`/`1155b8e`. Full suite 1261/1261, no skips/warnings; all RE
+  gates pass. Four aggregate mutants were killed. Spec review found two
+  old predictor fixtures masked by the now-faithful support escape;
+  strengthened fixtures now kill removal of their early-return/override
+  gates. Independent review also mutation-checked low-stat/class exclusions.
+  Both grinds remain byte-identical to T3. The morale-test split pays
+  S8-6/S8-13 (2628 -> 2433 lines; focused ratio file 418); `combat.cpp`
+  is 2836 lines. T5 is active from `1155b8e` in its own worktree.
 - T3 implementation `561e0c5` and review fixes `9286832`/`78bc642` passed
   both reviews at final `78bc642`; integrated as `1c96c2d`/`005914e`/`df8691b`.
   Independent spec validation: 1257/1257, zero skips/warnings, all RE gates
