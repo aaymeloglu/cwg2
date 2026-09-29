@@ -1,8 +1,8 @@
 # CWG2 Stage 12 — Firepower Cover Context and Morale Ratios: Design
 
 **Date:** 2026-09-29
-**Status:** Brainstorm scope, architecture, and validation approved by Andy;
-written spec awaiting review.
+**Status:** Brainstorm scope, architecture, validation, and written spec
+approved by Andy on 2026-09-29 (spec approval after commit `16fee55`).
 **Parent spec:** `2026-07-04-cwg2-mac-port-design.md`
 **Previous stage:** Stage 11, PR #33, merged at `60d9e25`; reported baseline
 1247/1247 tests green. This documentation pass has not rerun that suite.
@@ -244,11 +244,11 @@ review followed by quality review, with fixes re-reviewed. Commit per task
 using explicit file adds. Preserve accurate attribution; do not copy Claude
 model/session trailers onto work performed by a different tool or model.
 
-The requested model policy is Fable coordinator and Sonnet subagents. This
-brainstorm/spec was conducted in Codex, whose available agent tool exposes
-neither. This limitation has been disclosed; no substitute model arrangement
-has been approved. Resolve it with Andy before dispatching implementation or
-review agents, or hand the committed spec/plan to the requested environment.
+**Model policy updated by Andy on 2026-09-29:** the project's Fable requirement
+is retired. Codex coordinates and available GPT subagents implement/review;
+all other process rules remain binding. Select available models appropriate
+to each task, with fresh implementers and separate two-stage reviewers.
+Historical Fable/Sonnet prescriptions do not impose a current model lock.
 
 Every subagent brief carries these exact instructions:
 
