@@ -5913,8 +5913,8 @@ counter-battery conditions already recorded above; GH #11 remains deferred.
 
 The raw pushes settle Ghidra's dropped arguments: `48ee1b..48ee24` pushes
 F's arguments 6..1 as `0,1,1,DAT_004f9ee4,A,D`; thus the nested call has
-mode **0**, not an unknown trailing default. `48adc1..48adc4` and
-`48ca89..48ca8c` similarly push `0,1,1,0,A,D`; `48e98b..48e9a3` pushes
+mode **0**, not an unknown trailing default. `48adb1..48adc4` and
+`48ca79..48ca8c` similarly push `0,1,1,0,A,D`; `48e98b..48e9a3` pushes
 `0,1,0,DAT_004f9ee4,A,D`. Every F call above was checked for six pushes,
 and every H call for four. `465514..465517` forwards F's sixth argument
 to `00466220`; `46585c..465860` passes literal 1 from H. H does not have
