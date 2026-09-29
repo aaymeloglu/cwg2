@@ -600,7 +600,8 @@ done
 - [x] Written spec approved after `16fee55`.
 - [x] Model arrangement resolved: Codex coordination and available GPT agents;
   project-wide Fable requirement retired by Andy on 2026-09-29.
-- [ ] T1 pin, spec review, quality review.
+- [x] T1 pin, spec review, quality review (integrated `90f7ea2`, `6514ab0`,
+  `fa65108`; both reviewers approved the final citation/consistency fixes).
 - [ ] T2 context fold, checkpoint A, both reviews.
 - [ ] T3 cover modes/live callers, both reviews.
 - [ ] T4 ratio consumers, both reviews.
@@ -621,9 +622,11 @@ done
   retreats at attack 3; BULL1 completes 5 attacks. Both CLI exits were 0.
 - T1 pin `06bd230` passed independent spec review: complete caller matrix,
   constants, rear lifetime, aggregate direction, upper-only cap, and x87
-  unordered comparisons independently verified. Quality review follows the
-  nonblocking instruction-range citation correction. The T3/T4 prescriptions
-  above include the spec reviewer's confirmed downstream corrections.
+  unordered comparisons independently verified. After the nonblocking
+  instruction-range citation correction, quality review caught two
+  older contradictory passages, corrected in `261ef3f`; spec re-review and
+  quality re-review both approved. Integrated as `90f7ea2`/`6514ab0`/`fa65108`.
+  The T3/T4 prescriptions above include the independently confirmed corrections.
 
 ## Plan self-review
 
