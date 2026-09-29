@@ -110,9 +110,20 @@ TEST_CASE("cavalry cover selector uses opponent dug-in state independently") {
     FirePowerContext context;
     context.coverMode = FirePowerCoverMode::kNaturalForMelee;
     state.units[1].dugIn = true;
-    CHECK(coverFirepower(state, terrain, context) == Catch::Approx(8.5176)); // 6.552 * 1.3
+    CHECK(coverFirepower(state, terrain, context) == Catch::Approx(8.5176));  // 6.552 * 1.3
     state.units[1].dugIn = false;
-    CHECK(coverFirepower(state, terrain, context) == Catch::Approx(4.5864)); // 6.552 * .7
+    CHECK(coverFirepower(state, terrain, context) == Catch::Approx(4.5864));  // 6.552 * .7
+
+    // The main mode-1 cover term is Natural(2): 6 * 2.1 * .5 * 1.04 = 6.552.
+    // Prepared(0) is selected for cavalry by the opponent alone, yielding
+    // clamp(1.2 - (0*50 - 50)*.1, .7, 1.3) = 1.3 even when the SHOOTER is
+    // undug. Natural(2) instead clamps 1.2 - (2*50 - 50)*.1 to .7.
+    state.units[0].dugIn = false;
+    state.units[1].dugIn = true;
+    CHECK(coverFirepower(state, terrain, context) == Catch::Approx(8.5176));  // 6.552 * 1.3
+    state.units[1].dugIn = false;
+    CHECK(coverFirepower(state, terrain, context) == Catch::Approx(4.5864));  // 6.552 * .7
+
     state.units[1].dugIn = true;
     context.coverRearState = true;
     CHECK(coverFirepower(state, terrain, context) == Catch::Approx(4.5864));
