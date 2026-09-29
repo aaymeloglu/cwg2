@@ -20,14 +20,12 @@
 #include "gamedata/gamedata_paths.h"
 #include "gamedata/roster.h"
 #include "gamedata/spread.h"
-#include "rules/movement.h"  // hexNeighbors (unused here directly, kept for parity with ai_turn_test.cpp's fixture shape)
 #include "shell/combat_log.h"
 #include "shell/screens/battle_screen.h"
 #include "shell_test_util.h"
 
 namespace fs = std::filesystem;
 using namespace cwg2;
-using cwg2::harness::assertStateInvariants;
 using cwg2::test::corpusDataRoot;
 using cwg2::test::humanNoopHalf;
 using cwg2::test::linesWithPrefix;

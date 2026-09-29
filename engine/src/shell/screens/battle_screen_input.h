@@ -15,7 +15,6 @@
 #include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
-#include "rules/ai_planner.h"
 #include "rules/combat.h"
 #include "rules/movement.h"
 #include "rules/orders.h"

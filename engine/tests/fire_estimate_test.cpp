@@ -6,14 +6,11 @@
 // shares sub-term functions but not the full composition).
 #include <catch2/catch_test_macros.hpp>
 
-#include <cmath>
 #include <filesystem>
 
 #include "corpus_util.h"
 #include "gamedata/game_set.h"
 #include "gamedata/gamedata_paths.h"
-#include "gamedata/roster.h"
-#include "gamedata/scenario.h"
 #include "rules/battle_state.h"
 #include "rules/fire_estimate.h"
 #include "rules_test_util.h"

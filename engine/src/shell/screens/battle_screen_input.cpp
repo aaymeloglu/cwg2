@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "rules/ai_planner.h"  // aiShouldCharge -- Stage 11 Task 6's own AI charge decision
 #include "rules/battle_state.h"
 #include "shell/combat_log.h"
 #include "shell/sfx_player.h"
