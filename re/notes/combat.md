@@ -3359,7 +3359,8 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
 
    **`weaponRangeFlag` (`param_4`) gate -- RESOLVED (Wave 5 Task R, 2026-07-23),
    supersedes "remain open" above for THIS gate specifically** (`coverGate`/
-   `param_6` is still untouched, still open). Owner playtest: ranged attacks
+   firepower `param_6` was still untouched at this Wave 5 checkpoint; Stage 12
+   T3 later ported its mode semantics). Owner playtest: ranged attacks
    (weapon Range>1, e.g. artillery) produced 0-1 casualties while melee stayed
    healthy. Root cause: `rules/combat.cpp`'s prior gate on this block was
    `attacker.formation == 0` alone (no `param_4`/`isReturnFire` reading at
@@ -5890,14 +5891,14 @@ not approximate decompiler line numbers.
 
 | Call address | Status/context | Family | Shooter | Target | Mode | Rear source | Port counterpart |
 |---|---|---|---|---|---:|---|---|
-| `48adc4` | live melee, first defender return | F | D | A | 0 | R=0 | `resolveAttack` return shot / `attackFirePowerTotal` |
+| `48adc4` | live melee, first defender return | F | D | A | 0 | R=0 | **no separate port call**; existing melee return uses H mode 1 |
 | `48b053` | live melee, first attacker shot | F | A | D | 1 | R=0 | `resolveAttack` forward shot |
-| `48b94a` | live melee, second defender shot | H | D | A | 1 fixed | R=0, unused | `resolveAttack` second exchange, HandtoHand family |
-| `48bbe4` | live melee, second attacker shot | H | A | D | 1 fixed | R=0, unused | `resolveAttack` second exchange, HandtoHand family |
+| `48b94a` | live melee, second defender shot | H | D | A | 1 fixed | R=0, unused | existing melee return uses H; exchange timing differs |
+| `48bbe4` | live melee, second attacker shot | H | A | D | 1 fixed | R=0, unused | **no separate port call** |
 | `48c7cd` | live rear wrapper, first attacker shot | F | A | D | 1 | R=1 | `resolveAttack` forward shot, `kRearAttack` |
-| `48ca8c` | live rear wrapper, first defender return | F | D | A | 0 | R=1 | `resolveAttack` return shot, `kRearAttack` |
-| `48d385` | live rear wrapper, second attacker shot | H | A | D | 1 fixed | R=1, unused | `resolveAttack` second exchange, HandtoHand family |
-| `48d6a5` | live rear wrapper, second defender shot | H | D | A | 1 fixed | R=1, unused | `resolveAttack` second exchange, HandtoHand family |
+| `48ca8c` | live rear wrapper, first defender return | F | D | A | 0 | R=1 | **no separate port call**; existing rear return uses H mode 1 |
+| `48d385` | live rear wrapper, second attacker shot | H | A | D | 1 fixed | R=1, unused | **no separate port call** |
+| `48d6a5` | live rear wrapper, second defender shot | H | D | A | 1 fixed | R=1, unused | existing rear return uses H; exchange timing differs |
 | `48e129` | live Range==1, attacker shot only | F | A | D | 1 | R=0 | `resolveAttack` `kShortNoReturn` forward shot |
 | `48e9a3` | live Range>1, ordinary defender return | F | D | A | 0 | R=0 | `resolveAttack` `kRangedMutual` return shot |
 | `48ea16` | live Range>1, attacker shot | F | A | D | 1 | R=0 | `resolveAttack` `kRangedMutual` forward shot |
@@ -5918,6 +5919,14 @@ its own policy; this stage does not invent a port counterpart. Its presence
 does not turn the two ported ratio functions into a generic policy engine.
 The nested `48ee24` call is inside `0048e740:196-291`, guarded by the
 counter-battery conditions already recorded above; GH #11 remains deferred.
+
+The original melee/rear wrappers have first defender F-mode-0 shots and
+later H-mode-1 exchange calls. The port's existing `resolveAttack` return
+round selects H for melee/rear dispatch and does not model the earlier F shot
+as a separate exchange. The H rows above identify the formula family used
+by that return round, not a one-for-one exchange sequence. Stage 12 wires
+cover through existing port callers; reconstructing the omitted original
+melee exchange sequencing is outside this stage.
 
 The raw pushes settle Ghidra's dropped arguments: `48ee1b..48ee24` pushes
 F's arguments 6..1 as `0,1,1,DAT_004f9ee4,A,D`; thus the nested call has
@@ -6085,3 +6094,17 @@ The focused tests cover exact and adjacent 0.5/0.75 caps, directed stacked
 shooters, per-shot rounding, prepared/natural and cavalry mode differences,
 and zero-firepower cases. The unported `00464330` pre-fire policy remains
 outside this task.
+
+### Stage 12 close-out status
+
+The T5 integration tests exercise live forward mode 1, ordinary ranged
+defender mode 0, existing melee/rear HandtoHand returns, and rear cover
+state through the predictor and morale paths. The first original melee/rear
+F-mode-0 defender shots identified above remain a separate sequencing gap;
+these tests do not claim to add that exchange. The third original aggregate
+consumer `00464330`, nested counter-battery GH #11, and the independent
+firepower elevation/support terms remain deferred. `MapHex::elevGrid` exists
+and is used by `calcAttackNumber`; the distinct firepower elevation factor
+still uses a 1.0 no-op. Earlier Task 10/Wave 5 statements about an untraced
+cover gate describe their historical checkpoints; the Stage 12 T3/T4
+checkpoints above describe the current cover and ratio behavior.

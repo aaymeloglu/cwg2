@@ -556,7 +556,7 @@ Any code fix found here is a separately reviewed batch with its own brief.
   spec and T1 matrix. Check preserved non-cover formulas, multiplication and
   rounding boundaries, mode wiring, direction, zero denominators, Charge
   contracts, no unintended RNG calls, and no weakened unrelated tests.
-- [ ] Run a zero-warning integration build, full ctest, all four RE gates,
+- [x] Run a zero-warning integration build, full ctest, all four RE gates,
   and both grinds. Record actual counts and corpus availability. Run the
   following foreground determinism loop and compare the six summaries:
 
@@ -572,7 +572,7 @@ done
   Any failure stops close-out. Catch summaries must have identical assertion
   and case counts; ctest must have identical discovery/pass/skip counts.
   Byte equality of timings is not expected.
-- [ ] Sweep affected stale explanations (`param_6`, cover coefficient,
+- [x] Sweep affected stale explanations (`param_6`, cover coefficient,
   predictor ratio, deferred cap, missing elevation source), verifying each
   marker against current scope before editing. Remeasure the S11-4 files
   and touched morale tests. Record S7-15's actual fold commit, S8-1 if paid,
@@ -606,11 +606,61 @@ done
 - [x] T3 cover modes/live callers, both reviews (integrated `1c96c2d`,
   `005914e`, `df8691b`).
 - [x] T4 ratio consumers, both reviews (integrated `63bea15`, `1155b8e`).
-- [ ] T5 integration/Charge evidence, both reviews.
-- [ ] T6 audit, full validation, PR.
+- [x] T5 integration/Charge evidence, both reviews (integrated `533d1ee`;
+  reviewed task commit `7b9a40c`).
+- [ ] T6 audit, full validation, PR. The audit and validation worker has
+  completed the required runs; documentation reviews, integration build,
+  and PR remain pending.
 
 ### Evidence recorded during execution
 
+- T6 audit worker reviewed `60d9e25..533d1ee` against the spec and T1
+  matrix. The changed core retains the non-cover multiplication chain,
+  stack-choice factor before the final round, live one-draw RNG term, and
+  deterministic no-draw term; the cover selectors, caller modes, directed
+  per-occupant round/upper-cap, rear state, and x87 unordered ratio gates
+  match the pin. Charge debit, supply, history, and HTHCF assertions remain
+  active; numerical fixture changes retain unrelated checks. The audit
+  surfaced an existing melee/rear exchange limitation: the original first
+  defender F-mode-0 shot and second attacker H shot are not separate port
+  calls. The existing melee/rear port return uses H mode 1. The T1 notes
+  matrix now states those boundaries; this stage did not expand exchange
+  sequencing. An independent final audit and both documentation reviews
+  remain pending.
+- T6 fresh, isolated network-fetched build: compiler/discovery guard found
+  1264 tests and zero warnings. Serial full ctest passed 1264/1264 in
+  115.04s, with zero skips. Three serial `[corpus]` runs each passed 89
+  cases and 1,271,106 assertions, with assets available and no skips.
+  Three foreground `ctest -j8` runs each discovered and passed 1264/1264,
+  zero skips (40.78s, 41.38s, 41.20s). RE lint passed, strict coverage
+  2403/2403 and promoted coverage 33/33, 36 Python tests passed, and
+  `git diff --check` passed. All logs and an index are in this worker's
+  `engine/build/stage12-evidence/` directory.
+- T6 seeded grinds exit 0 and match T3/T4/T5: HARDEE1 retreats at attack 3,
+  first casualties attacker/defender 23/51 versus isolated `60d9e25`
+  baseline 26/54; BULL1 completes 5 attacks, first defender casualties
+  111 versus baseline 131. The first deltas follow T3's pinned mode-1 cover
+  change (melee Natural 1.2 → 1.04; ranged mode 1 factor 1.0); later
+  casualty, organization, and RNG-state values consequently diverge. T4's
+  ratio correction did not change either fixed-seed grind trace.
+- T6 quality sweep: S7-15 paid by `444935a`; S8-6/S8-13 paid by the
+  `63bea15` split with `1155b8e` fixture follow-up (morale 2628 → 2433
+  lines, ratio file 418); S8-1 paid by the `533d1ee` banner. S11-4 now
+  measures battle_screen.cpp 2290, battle_screen_input.cpp 856,
+  battle_hud.cpp 1175, combat.cpp 2836 lines. Only combat.cpp changed
+  this stage; the input-file arm/attack seam remains the clearest eventual
+  split and was not touched. S8-7, S10-2, S11-1, and S11-4 watches remain
+  open because their triggers did not fire. No new quality-ledger row was
+  warranted by the documentation correction.
+- T5 `7b9a40c` passed separate spec and quality reviews and integrated as
+  `533d1ee`. Its independent full suite passed 1264/1264, zero skips and
+  warnings; three corpus runs matched 89 cases/1,271,106 assertions; RE
+  coverage remained 2403/2403 and 33/33, with 36 Python tests. Live
+  integration tests cover ranged mode 1, rear HandtoHand HTHCF and rear
+  cover threading; targeted mutations killed the ranged-mode, rear-HTHCF,
+  and rear-cover regressions. The original `00464330` pre-fire policy,
+  nested counter-battery GH #11, and distinct firepower elevation/support
+  terms remain outside Stage 12.
 - T4 final `768ee98` passed both reviews; integrated implementation/fix
   as `63bea15`/`1155b8e`. Full suite 1261/1261, no skips/warnings; all RE
   gates pass. Four aggregate mutants were killed. Spec review found two
@@ -619,7 +669,7 @@ done
   gates. Independent review also mutation-checked low-stat/class exclusions.
   Both grinds remain byte-identical to T3. The morale-test split pays
   S8-6/S8-13 (2628 -> 2433 lines; focused ratio file 418); `combat.cpp`
-  is 2836 lines. T5 is active from `1155b8e` in its own worktree.
+  is 2836 lines. T5 later integrated as `533d1ee`.
 - T3 implementation `561e0c5` and review fixes `9286832`/`78bc642` passed
   both reviews at final `78bc642`; integrated as `1c96c2d`/`005914e`/`df8691b`.
   Independent spec validation: 1257/1257, zero skips/warnings, all RE gates
