@@ -780,10 +780,30 @@ TEST_CASE("[INV] an AI-controlled current side's own panel click never arms Char
     CHECK_FALSE(s.devChargeArmedForTest(0));
 }
 
-TEST_CASE("[INV] devIssueAttack for an AI-controlled side never sees a charge decision -- an ordinary "
-          "attack resolves (chargeArmed_ is structurally never set for AI)") {
+// Stage 11 Task 6 SUPERSEDES this test's own pre-Task-6 title/claim ("an AI
+// attack is always ordinary") -- the AI seat now has its OWN charge decision
+// (`aiShouldCharge`/`FUN_004373d0`, `ai_planner.h`), independent of the
+// human-only `chargeArmed_` UI gesture this file's OWN sibling test just
+// above still correctly pins as never-activating-for-AI. This fixture's own
+// `kWeaponText` (battle_screen_test_util.h) carries NO "Power" column at all
+// -- `weaponIntCol(...,"Power",0)`'s own fallback -- so BOTH sides'
+// `unitFireEstimate` read 0 regardless of stats, making the defender's own
+// `hexFireEstimate` (`def`) unconditionally `0 < 1`: `aiShouldCharge` returns
+// true here no matter the own/def ratio (ai_planner_test.cpp's own term-level
+// coverage has the ratio/mounted/supply teeth this shell-integration file
+// doesn't re-derive). `attackerStat9=90` is the SAME free-charge derivation
+// this file's own human free-charge test uses (an(0)=90*0.016=1.44>1.4).
+TEST_CASE("[RE 004373d0/00476e60] an AI-controlled attacker now makes its OWN charge decision -- "
+         "charges here (weak defender), but the UI-arm gesture (chargeArmed_) never activates") {
     Harness h(kWeaponText, kUnitTypeTextWithCharge);
-    BattleModel m = makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/90);
+    TempDir logDir("charge_screen_ai_charges");
+    const fs::path logPath = logDir / "combat.log";
+    CombatLog log;
+    REQUIRE(log.open(logPath, "# header"));
+    h.ctx.combatLog = &log;
+
+    BattleModel m = makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/90, /*attackerSupply=*/8,
+                                              /*moralePool=*/1000);
     m.aiControlled[0] = true;
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
@@ -791,8 +811,157 @@ TEST_CASE("[INV] devIssueAttack for an AI-controlled side never sees a charge de
 
     const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
     CHECK(r.ok);
-    CHECK_FALSE(r.charged);  // never armed -- an ordinary attack, not a charge
+    CHECK(r.charged);
+    CHECK_FALSE(s.chargeModalOpen());        // AI never opens a modal, charge or not
+    CHECK_FALSE(s.devChargeArmedForTest(0));  // the UI-arm gesture itself never activates for AI
+
+    const std::vector<std::string> lines = readLines(logPath);
+    CHECK(linesWithPrefix(lines, "CHARGE|").size() == 1);
+}
+
+TEST_CASE("[RE 004373d0] the SAME AI fixture with supply==3 makes an ORDINARY attack instead -- "
+         "aiShouldCharge's own supply<4 gate") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    TempDir logDir("charge_screen_ai_no_charge");
+    const fs::path logPath = logDir / "combat.log";
+    CombatLog log;
+    REQUIRE(log.open(logPath, "# header"));
+    h.ctx.combatLog = &log;
+
+    BattleModel m = makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/90, /*attackerSupply=*/3,
+                                              /*moralePool=*/1000);
+    m.aiControlled[0] = true;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.aiSelectUnit(0);
+
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
+    CHECK(r.ok);
+    CHECK_FALSE(r.charged);
     CHECK_FALSE(s.chargeModalOpen());
+    CHECK_FALSE(s.devChargeArmedForTest(0));
+
+    const std::vector<std::string> lines = readLines(logPath);
+    CHECK(linesWithPrefix(lines, "CHARGE|").empty());
+}
+
+TEST_CASE("[RE 00477660 case 0x70] the AI auto-answer says YES when the charge is affordable -- "
+         "a needs-confirm plan (not the free-charge shortcut) that actually commits [mutation: "
+         "skip the auto-answer entirely]") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+    TempDir logDir("charge_screen_ai_autoyes");
+    const fs::path logPath = logDir / "combat.log";
+    CombatLog log;
+    REQUIRE(log.open(logPath, "# header"));
+    h.ctx.combatLog = &log;
+
+    // stat9=85 clears at roll 3 -> cost = 100*3/5 = 60 (the SAME derivation
+    // this file's own human confirm-modal tests use) -- NOT a free charge,
+    // so the auto-answer actually has to run. moralePool[0]=1000 (this
+    // fixture's attacker IS Confederate/side 0, so this is both "the
+    // attacker's own pool" and "the Confederate slot" at once -- the OTHER
+    // test in this file isolates which one matters) -> 1000>>2=250 > 60 --
+    // affordable, so this should charge. A mutant that always answers "no"
+    // (skips the auto-answer / hardcodes it false) would make this an
+    // ordinary attack instead -- this test's own reason for existing,
+    // distinct from the free-charge tests above which never reach the
+    // auto-answer code path at all.
+    BattleModel m = makeChargeableAttackModel(/*attackerMp=*/10, /*attackerStat9=*/85, /*attackerSupply=*/8,
+                                              /*moralePool=*/1000);
+    m.aiControlled[0] = true;
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.aiSelectUnit(0);
+
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
+    CHECK(r.ok);
+    CHECK(r.charged);
+    CHECK_FALSE(s.chargeModalOpen());
+
+    const std::vector<std::string> lines = readLines(logPath);
+    const std::vector<std::string> charge = linesWithPrefix(lines, "CHARGE|");
+    REQUIRE(charge.size() == 1);
+    CHECK(charge.back().find("rolls=3") != std::string::npos);
+    CHECK(charge.back().find("cost=60") != std::string::npos);
+}
+
+TEST_CASE("[RE 00477660 case 0x70] the AI auto-answer reads moralePool[0] (the Confederate slot) "
+         "even when the attacker is Union -- the original's own disclosed quirk, port-verified "
+         "NOT to read a stale global (orders.md's own 'Auto-answer verdict' pin)") {
+    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+
+    // A hand-built mirror of makeChargeableAttackModel with sides SWAPPED --
+    // idx0 (hex 505, the attacker) is now UNION, idx1 (hex 506, the
+    // defender) is now CONFEDERATE. stat9=85 is the SAME "clears at roll 3"
+    // derivation this file's own confirm-modal tests use (cost = 100*3/5 =
+    // 60), so this attack needs a confirm rather than free-charging or
+    // refusing outright -- the ONLY outcome shape where the auto-answer
+    // logic actually runs.
+    OrgRecord unionOrg;
+    unionOrg.id = 100;
+    unionOrg.side = 1;
+    unionOrg.corpsOrgId = 100;
+    OrgRecord confedOrg;
+    confedOrg.id = 200;
+    confedOrg.side = 0;
+    confedOrg.corpsOrgId = 200;
+
+    UnitRecord unionAttacker;
+    unionAttacker.id = 1;
+    unionAttacker.side = 1;
+    unionAttacker.hexId = 505;
+    unionAttacker.arrivalTurn = 0;
+    unionAttacker.movePoints = 10;
+    unionAttacker.unitTypeId = 9002;  // Cavalry -- class 1, Charge?=1 (kUnitTypeTextWithCharge)
+    unionAttacker.orgNodeId = unionOrg.id;
+    unionAttacker.weaponId = 501;
+    unionAttacker.origMen = 100;
+    unionAttacker.men = 100;
+    unionAttacker.u7 = 0;
+    unionAttacker.u8 = 85;
+
+    UnitRecord confedDefender;
+    confedDefender.id = 2;
+    confedDefender.side = 0;
+    confedDefender.hexId = 506;
+    confedDefender.arrivalTurn = 0;
+    confedDefender.movePoints = 5;
+    confedDefender.unitTypeId = 9001;
+    confedDefender.orgNodeId = confedOrg.id;
+    confedDefender.weaponId = 501;
+    confedDefender.origMen = 100;
+    confedDefender.men = 100;
+    confedDefender.u7 = 82;
+    confedDefender.u8 = 85;
+
+    ScenarioSet set = makeBareMap();
+    set.roster = resolveChargeRoster({unionAttacker, confedDefender}, {unionOrg, confedOrg});
+    set.placement = buildPlacement(set.roster.units);
+    BattleModel m = cwg2::test::buildFixtureModel(std::move(set), /*playerSide=*/1, /*supply=*/8);
+    m.state.currentSide = 1;  // the Union attacker's own half -- issueAttackOrder gates on this
+    m.state.units[0].mp = 10;
+    m.state.units[0].stat7 = 100;
+    m.state.units[0].stat9 = 85;  // clears at roll 3 -> cost = 100*3/5 = 60
+    m.state.units[1].stat7 = 50;
+    m.state.units[1].stat8 = 50;  // troopsInHex(506) nonzero divisor, same convention as makeChargeableAttackModel
+    m.aiControlled[1] = true;     // the attacker's OWN side (Union)
+    // planCharge's own "pool[unit.side] < cost" gate (step 9) reads the
+    // ATTACKER's real side (moralePool[1]) -- ample here so it resolves to
+    // needsConfirm==true rather than refusing outright, which is what puts
+    // the auto-answer decision in play at all.
+    m.state.moralePool[1] = 1000;  // 1000>>2=250 > 60 -- would WRONGLY auto-yes if this slot were read
+    m.state.moralePool[0] = 100;   // 100>>2=25 < 60 -- the CORRECT slot to read -> auto-NO
+
+    BattleScreen s(std::move(m));
+    s.enter(h.ctx);
+    s.aiSelectUnit(0);
+
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
+    CHECK(r.ok);
+    // If the port wrongly read moralePool[side]==moralePool[1]==1000, this
+    // would charge (1000>>2=250 > cost 60). Reading moralePool[0]==100
+    // (100>>2=25 < 60) says no -- an ordinary attack.
+    CHECK_FALSE(r.charged);
 }
 
 // ---------------------------------------------------------------------------

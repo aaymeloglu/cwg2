@@ -609,7 +609,22 @@ AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHe
     const bool wasArmed = chargeArmed(side);
     clearChargeArmed(side);
 
-    if (wasArmed && range <= 1) {
+    // Stage 11 Task 6 (orders.md "AI verdict"): the AI seat's OWN charge
+    // decision -- `ai_DrlShouldCharge`/`FUN_004373d0`, the executor-side
+    // analog of the human's `armCharge()` panel gesture (which can never be
+    // true for an AI-controlled side to begin with -- `wasArmed`'s own
+    // citation above). Melee-only (`range<=1`, same gate `wasArmed` is
+    // already checked against just below -- Charge is melee-only by
+    // construction, `0048e740`/`0048dee0`'s own unconditional
+    // `g_HthcfMode=0` at entry, orders.md's own Flow step 7 citation).
+    // `!wasArmed` is defensive symmetry, not load-bearing (the two are
+    // mutually exclusive by construction: `chargeArmed_` is only ever set
+    // via a human panel click, gated `!aiControlled` at BattleScreen's own
+    // dispatch).
+    const bool aiWantsCharge = !wasArmed && model_.aiControlled[size_t(side)] && range <= 1 &&
+        aiShouldCharge(model_.state, unitIdx, toHexId, unitTypes_, weapons_);
+
+    if ((wasArmed || aiWantsCharge) && range <= 1) {
         // fromHexId: the SAME move-and-attack approach-hex gate
         // issueAttackOrderExecute's own citation documents below, computed
         // HERE too -- planCharge needs to know, BEFORE dispatch, which hex
@@ -626,6 +641,42 @@ AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHe
 
         const ChargePlan plan = planCharge(model_.state, unitIdx, toHexId, fromHexId, unitTypes_, weapons_, terrFx_,
                                            transFx_, tileInfo_, model_.set.map);
+
+        if (aiWantsCharge) {
+            // Stage 11 Task 6: the AI never opens a modal or shows a notice
+            // (same gating pattern ai_turn_driver.cpp/resolveOrDeferStackChoice
+            // already use elsewhere) -- `planCharge` still runs the SAME gate
+            // `00464a70` runs for a human attempt (this port has no separate
+            // `param_4=0` "AI early-checks-only" shape; the pin's own "AI
+            // verdict" section only disclosed `ai_DrlShouldCharge`'s OWN
+            // predicate as AI-specific, not a second copy of the affordability
+            // gate). A refusal here just falls through to an ordinary
+            // (non-charge) attack -- `combat_DrlCanWeAttack`'s own
+            // `00491260:74-76` "a nonzero gate return clears the flag" reading
+            // -- rather than ever being presented.
+            if (plan.refusal != ChargeRefusal::kNone) {
+                return issueAttackOrderExecute(unitIdx, toHexId, choice, /*charge=*/false, /*chargeRolls=*/0);
+            }
+            if (!plan.needsConfirm) {
+                // Free charge -- same "issue at once" reading the human path
+                // uses just below.
+                return issueAttackOrderExecute(unitIdx, toHexId, choice, /*charge=*/true, /*chargeRolls=*/0);
+            }
+            // Auto-answer (orders.md's own "Auto-answer verdict" pin,
+            // `FUN_00477660` case `0x70`): `plan.cost < moralePool[0] >> 2` --
+            // the CONFEDERATE slot, hardcoded, read even for a Union
+            // attacker (the original's own genuine quirk -- `DAT_004fd4cc`'s
+            // own staleness is NOT replicated here, per the pin's own
+            // explicit instruction: this port reads the CURRENT charge's own
+            // just-computed cost, not a stale cross-order global this port
+            // has no equivalent of).
+            const bool autoYes = plan.cost < (model_.state.moralePool[0] >> 2);
+            if (autoYes) {
+                return issueAttackOrderExecute(unitIdx, toHexId, choice, /*charge=*/true, plan.rollsUsed);
+            }
+            return issueAttackOrderExecute(unitIdx, toHexId, choice, /*charge=*/false, /*chargeRolls=*/0);
+        }
+
         // Refusals present as a NOTICE (BattleScreen's own click dispatch
         // checks consumeChargeRefusalNotice() before presentAttackResult),
         // NOT the ordinary out-of-range attack rejection's modal --
@@ -657,14 +708,12 @@ AttackResult BattleScreenInput::issueAttackOrderWithChoice(int unitIdx, int toHe
             // that: proceed as a charge, no pool debit request (rollsUsed=0).
             return issueAttackOrderExecute(unitIdx, toHexId, choice, /*charge=*/true, /*chargeRolls=*/0);
         }
-        // Needs a human confirm. Deliberately NOT gated on
-        // model_.aiControlled here (unlike resolveOrDeferStackChoice's own
-        // explicit AI branch): armCharge() only ever sets chargeArmed_ via
-        // BattleScreen's own human panel-click dispatch (gated !aiTurn
-        // there), so `wasArmed` can never be true for an AI-controlled side
-        // to begin with -- an AI attacker always falls through this whole
-        // block with wasArmed==false. Task 6 gives the AI seat its OWN
-        // charge decision; this port does not invent one here.
+        // Needs a human confirm -- unreachable for an AI attacker (the
+        // `aiWantsCharge` branch above already returned before this point):
+        // `wasArmed` can never be true for an AI-controlled side to begin
+        // with (armCharge() only ever sets chargeArmed_ via BattleScreen's
+        // own human panel-click dispatch, gated !aiTurn there), so reaching
+        // HERE means a human attacker armed the charge.
         pendingChargeAttack_ = PendingChargeAttack{unitIdx, toHexId, choice, plan};
         return {};  // synthetic placeholder -- caller checks pendingChargeAttack() first
     }

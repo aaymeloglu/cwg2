@@ -955,6 +955,90 @@ TEST_CASE("repositionTargetForClass's pinned default returns the unit's own "
     CHECK(repositionTargetForClass(f.state, 0, makeUnitTypes()) == 101);
 }
 
+// --- aiShouldCharge (Stage 11 Task 6, orders.md "AI verdict", `FUN_004373d0`) ---
+//
+// Every fixture below is idx0 (attacker, side 0, hex 101) vs idx1 (defender,
+// side 1, hex 102) -- aiShouldCharge only ever reads `targetHexId`'s own
+// occupants, never adjacency/range, so the two hexes need not be adjacent
+// for this pure-function coverage (the shell layer's own melee-eligibility
+// gate, battle_screen_input.cpp, is what restricts real callers to an
+// adjacent enemy). Both units weapon 501 (melee, Range=0, Power=50 --
+// makeWeapons()'s own table): weaponTerm reduces to a flat `0.5`, and with
+// stat7=stat8=100 (f(100)=1.0 exactly, gamedata/roster.cpp's own
+// organizationStrength) `strength == men` exactly, so
+// `unitFireEstimate == round(men * 0.5 * 3.10) == round(men * 1.55)` for
+// every non-cavalry unit here -- hand-derivable without any rounding
+// surprises except where a fixture deliberately lands on a `.5`/`.75` tie.
+
+TEST_CASE("[RE 004373d0] aiShouldCharge: supply<4 gates to false") {
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9001, 501, 1, /*men=*/100),
+                             makeAiUnit(2000, 1, 102, 9001, 501, 2, /*men=*/100)},
+                            {makeOrg(1, 1), makeOrg(2, 2)});
+    f.state.units[0].supply = 3;
+    f.state.units[0].stat7 = f.state.units[0].stat8 = 100;
+    f.state.units[1].supply = 8;
+    f.state.units[1].stat7 = f.state.units[1].stat8 = 100;
+    CHECK_FALSE(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), makeWeapons()));
+}
+
+TEST_CASE("[RE 004373d0/00465370] aiShouldCharge: a defender fire estimate <1 gates to true "
+         "unconditionally") {
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9001, 501, 1, /*men=*/100),
+                             makeAiUnit(2000, 1, 102, 9001, 501, 2, /*men=*/100)},
+                            {makeOrg(1, 1), makeOrg(2, 2)});
+    f.state.units[0].supply = 8;
+    f.state.units[0].stat7 = f.state.units[0].stat8 = 100;
+    f.state.units[1].supply = 0;  // unitFireEstimate's own supply==0 gate -> def == 0 < 1
+    f.state.units[1].stat7 = f.state.units[1].stat8 = 100;
+    CHECK(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), makeWeapons()));
+}
+
+TEST_CASE("[RE 004373d0] aiShouldCharge: mounted cavalry (class 5, formation 0) gates to true "
+         "regardless of the own/def ratio") {
+    // Deliberately a WEAK attacker (men=10) against a STRONG defender
+    // (men=1000, own/def ~ 0.01, nowhere near >4.0) -- isolates the mounted-
+    // cavalry arm from the ratio arm. NOTE this is `formation==0` -- the
+    // OPPOSITE value `applyMountedLongRangeScale`'s own class==5 mounted-
+    // scale check uses (`formation==1`, combat.h's own citation); see
+    // ai_planner.h's own citation on this raw-bytes discrepancy.
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9005, 501, 1, /*men=*/10),  // 9005 = Cavalry, class 5
+                             makeAiUnit(2000, 1, 102, 9001, 501, 2, /*men=*/1000)},
+                            {makeOrg(1, 1), makeOrg(2, 2)});
+    f.state.units[0].supply = 8;
+    f.state.units[0].stat7 = f.state.units[0].stat8 = 100;
+    f.state.units[0].formation = 0;
+    f.state.units[1].supply = 8;
+    f.state.units[1].stat7 = f.state.units[1].stat8 = 100;
+    CHECK(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), makeWeapons()));
+}
+
+TEST_CASE("[RE 004373d0] aiShouldCharge: own/def ratio > 4.0 gates to true") {
+    // own = round(100*1.55) = 155; def = round(24*1.55) = round(37.2) = 37;
+    // ratio = 155/37 = 4.189... > 4.0.
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9001, 501, 1, /*men=*/100),
+                             makeAiUnit(2000, 1, 102, 9001, 501, 2, /*men=*/24)},
+                            {makeOrg(1, 1), makeOrg(2, 2)});
+    f.state.units[0].supply = 8;
+    f.state.units[0].stat7 = f.state.units[0].stat8 = 100;
+    f.state.units[1].supply = 8;
+    f.state.units[1].stat7 = f.state.units[1].stat8 = 100;
+    CHECK(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), makeWeapons()));
+}
+
+TEST_CASE("[RE 004373d0] aiShouldCharge: own/def ratio just under 4.0 gates to false "
+         "[mutation: > vs >=]") {
+    // own = round(100*1.55) = 155; def = round(25*1.55) = round(38.75) = 39;
+    // ratio = 155/39 = 3.974... < 4.0 -- deliberately close to the boundary.
+    Fixture f = makeFixture({makeAiUnit(1000, 0, 101, 9001, 501, 1, /*men=*/100),
+                             makeAiUnit(2000, 1, 102, 9001, 501, 2, /*men=*/25)},
+                            {makeOrg(1, 1), makeOrg(2, 2)});
+    f.state.units[0].supply = 8;
+    f.state.units[0].stat7 = f.state.units[0].stat8 = 100;
+    f.state.units[1].supply = 8;
+    f.state.units[1].stat7 = f.state.units[1].stat8 = 100;
+    CHECK_FALSE(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), makeWeapons()));
+}
+
 // ---------------------------------------------------------------------
 // Wave 8 Task H: the real per-arm scorers [RE FUN_004369e0/FUN_00436e90/
 // FUN_00436c90/FUN_00436910]. Every score below is HAND-COMPUTED against

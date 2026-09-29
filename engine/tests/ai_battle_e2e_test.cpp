@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <string>
 
+#include "battle_screen_test_util.h"  // readLines/linesWithPrefix -- Stage 11 Task 6's own CHARGE| log assertions
 #include "combat_invariants.h"
 #include "corpus_util.h"
 #include "gamedata/game_set.h"
@@ -20,6 +21,7 @@
 #include "gamedata/roster.h"
 #include "gamedata/spread.h"
 #include "rules/movement.h"  // hexNeighbors (unused here directly, kept for parity with ai_turn_test.cpp's fixture shape)
+#include "shell/combat_log.h"
 #include "shell/screens/battle_screen.h"
 #include "shell_test_util.h"
 
@@ -28,6 +30,8 @@ using namespace cwg2;
 using cwg2::harness::assertStateInvariants;
 using cwg2::test::corpusDataRoot;
 using cwg2::test::humanNoopHalf;
+using cwg2::test::linesWithPrefix;
+using cwg2::test::readLines;
 using cwg2::test::TempDir;
 using cwg2::test::writeMinimalLbm;
 using cwg2::test::writeTextFile;
@@ -254,6 +258,41 @@ ScenarioSet makeClosableSchedule() {
 // citation), but Rest/Dig-In/Move all touch supply too.
 void seedSupply(BattleState& state, int amount = 8) {
     for (BattleUnit& u : state.units) u.supply = amount;
+}
+
+// Stage 11 Task 6 (orders.md "AI verdict") -- unlike makeShortSchedule/
+// makeClosableSchedule above, this fixture places its two units ADJACENT
+// (hex 505/506, hexNeighbors(5,5)'s own entry -- the SAME pairing
+// charge_screen_test.cpp/battle_screen_test.cpp use) so a direct
+// aiSelectUnit+devIssueAttack call (the SAME dev/test seam
+// ai_turn_driver.cpp's own dispatchMoveOrAttack/tryAdjacentAttack call, not
+// a hand-rolled second path) resolves a real melee attack with no move-and-
+// attack machinery in the way -- the deliberately narrow, controllable
+// counterpart to pumpAiHalf's own full-planner runs elsewhere in this file.
+ScenarioSet makeAdjacentChargeScenario() {
+    ScenarioSet set;
+    set.info.fullName = "AI Battle E2E: charge adjacency";
+    set.info.firstTurn = GameDate{1, 1, 2000, 0};
+    set.info.lastTurn = GameDate{1, 1, 2000, 0};  // == firstTurn -> battleTurnCount == 1
+    set.map.info.xsize = 20;
+    set.map.info.ysize = 20;
+    set.map.hexes.assign(20 * 20, MapHex{});
+    for (MapHex& h : set.map.hexes) {
+        h.tileId = 1;
+        h.terrModIdx = 99999;
+        h.labelId = 99999;
+    }
+    set.labels = buildMapLabels({});
+
+    const int attackerHex = 5 * 100 + 5;
+    const int defenderHex = 5 * 100 + 6;
+    std::vector<UnitRecord> units = {
+        makeUnit(1001, /*side=*/0, attackerHex, /*orgNodeId=*/100),
+        makeUnit(2001, /*side=*/1, defenderHex, /*orgNodeId=*/200),
+    };
+    set.roster = resolveTestRoster(units, {makeCorpsOrg(100, 0), makeCorpsOrg(200, 1)});
+    set.placement = buildPlacement(set.roster.units);
+    return set;
 }
 
 }  // namespace
@@ -581,4 +620,72 @@ TEST_CASE("BattleScreen restores both RNG streams and rejects incomplete bundles
         REQUIRE_THROWS_AS(BattleScreen(BattleModel(makeShortSchedule()), 999, 888, &bad),
                           std::runtime_error);
     }
+}
+
+// --- Stage 11 Task 6: the AI's own Charge decision, end to end -----------
+
+TEST_CASE("Stage 11 Task 6: an AI-controlled attacker adjacent to a supply-starved (weak) "
+         "defender charges via the REAL devIssueAttack seam ai_turn_driver.cpp itself uses "
+         "[RE 004373d0/00476e60]") {
+    Harness h;
+    TempDir logDir("ai_battle_e2e_charge");
+    const fs::path logPath = logDir / "combat.log";
+    CombatLog log;
+    REQUIRE(log.open(logPath, "# header"));
+    h.ctx.combatLog = &log;
+
+    BattleModel m(makeAdjacentChargeScenario());
+    m.aiControlled = {true, false};
+    seedSupply(m.state, 8);
+    m.state.units[0].stat7 = 100;
+    // an(0) = stat9*0.016 = 90*0.016 = 1.44 > 1.4 (class 1, non-mounted
+    // threshold) -- the SAME free-charge derivation charge_screen_test.cpp's
+    // own fixtures use (this file's own kTerrFxText also carries Morale=0,
+    // makeAdjacentChargeScenario's own citation confirms the same reduction
+    // applies here).
+    m.state.units[0].stat9 = 90;
+    m.state.units[1].supply = 0;  // aiShouldCharge's own "def<1" arm -- unitFireEstimate(defender)==0
+    m.state.units[1].stat7 = 50;
+    m.state.units[1].stat8 = 50;  // troopsInHex nonzero divisor for planCharge's own free-charge shortcuts
+
+    BattleScreen s(std::move(m), /*rngSeed=*/11, /*aiRngSeed=*/23);
+    s.enter(h.ctx);
+    REQUIRE(s.aiSelectUnit(0));
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
+    CHECK(r.ok);
+    CHECK(r.charged);
+    CHECK_FALSE(s.chargeModalOpen());  // the AI never opens a modal
+
+    const std::vector<std::string> lines = readLines(logPath);
+    CHECK(linesWithPrefix(lines, "CHARGE|").size() == 1);
+}
+
+TEST_CASE("Stage 11 Task 6: the SAME fixture with the attacker's supply at 3 makes an ordinary "
+         "attack instead -- aiShouldCharge's own supply<4 gate [RE 004373d0]") {
+    Harness h;
+    TempDir logDir("ai_battle_e2e_no_charge");
+    const fs::path logPath = logDir / "combat.log";
+    CombatLog log;
+    REQUIRE(log.open(logPath, "# header"));
+    h.ctx.combatLog = &log;
+
+    BattleModel m(makeAdjacentChargeScenario());
+    m.aiControlled = {true, false};
+    seedSupply(m.state, 8);
+    m.state.units[0].supply = 3;  // below aiShouldCharge's own supply>=4 gate
+    m.state.units[0].stat7 = 100;
+    m.state.units[0].stat9 = 90;
+    m.state.units[1].supply = 0;
+    m.state.units[1].stat7 = 50;
+    m.state.units[1].stat8 = 50;
+
+    BattleScreen s(std::move(m), /*rngSeed=*/11, /*aiRngSeed=*/23);
+    s.enter(h.ctx);
+    REQUIRE(s.aiSelectUnit(0));
+    const AttackResult r = s.devIssueAttack(h.ctx, 5, 6);
+    CHECK(r.ok);
+    CHECK_FALSE(r.charged);
+
+    const std::vector<std::string> lines = readLines(logPath);
+    CHECK(linesWithPrefix(lines, "CHARGE|").empty());
 }
