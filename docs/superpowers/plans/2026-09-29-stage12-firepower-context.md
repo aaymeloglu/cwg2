@@ -656,9 +656,10 @@ done
   `533d1ee`. Its independent full suite passed 1264/1264, zero skips and
   warnings; three corpus runs matched 89 cases/1,271,106 assertions; RE
   coverage remained 2403/2403 and 33/33, with 36 Python tests. Live
-  integration tests cover ranged mode 1, rear HandtoHand HTHCF and rear
-  cover threading; targeted mutations killed the ranged-mode, rear-HTHCF,
-  and rear-cover regressions. The original `00464330` pre-fire policy,
+  integration tests cover forward mode 1, ranged defender mode 0, rear
+  HandtoHand HTHCF, and rear cover threading. Targeted mutations killed
+  regressions in the ranged defender mode, rear HTHCF, and rear cover.
+  The original `00464330` pre-fire policy,
   nested counter-battery GH #11, and distinct firepower elevation/support
   terms remain outside Stage 12.
 - T4 final `768ee98` passed both reviews; integrated implementation/fix
