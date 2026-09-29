@@ -2333,17 +2333,14 @@ DrlAttackFirePowerTotal`) once per occupant of the hex passed as its own
 adjustment per FUN_004654d0's own `param_6`-gated block), and sums the
 already-rounded-and-clamped per-occupant results — mechanically identical to
 `combat_DrlSumTroopsInHex`'s own do-while shape, just substituting the
-firepower function for `combat_DrlEffectiveStrength`. Ported as an inline sum
-of `firePowerDeterministic` calls (`retreatCheck`'s own citation) rather than
-a standalone port function. Its three original callers are `FUN_00463f20`,
-`FUN_00464330`, and `FUN_00464760`; the first and third have ported morale
-consumers, while `00464330`'s pre-fire policy remains unported. **Known approximation
-carried forward**: `firePowerDeterministic`/`firePowerCore` has no toggle for
-FUN_004654d0's own `param_6` (the "cavalry-in-the-open cover adjustment" gate,
-already an OPEN item per this file's "Task 15 fidelity backlog" — the port
-always evaluates that block regardless of the caller's real `param_6`), so a
-cavalry occupant's contribution to `fpDenominator` may be slightly off from
-the real `param_6=0` reading; a pre-existing gap, not newly introduced.
+firepower function for `combat_DrlEffectiveStrength`. **Stage 12 T4 update:**
+the shared internal `hexFirePowerAgainst` now implements this operation:
+occupants are shooters against one supplied target, mode 0, rounded and
+upper-capped individually before summation. `FirePowerContext` carries the
+sixth-argument mode and attack-wide rear state, including the cavalry gate.
+Its three original callers are `FUN_00463f20`, `FUN_00464330`, and
+`FUN_00464760`; the first and third have ported morale consumers, while
+`00464330`'s pre-fire policy remains unported.
 
 `FUN_004677a0` (bounded dig, referenced by `combat_DrlRoutCheck`'s own
 high-water-mark checks, NOT `retreatCheck`) was also raw-disassembled this
@@ -6000,10 +5997,10 @@ firing at the checked unit in mode 1, divided by each occupant of that
 unit's hex firing at the unit in mode 0. `00464330` uses the same directed
 operands as `00463f20`. The strength ratios remain, respectively,
 `defenderHexStrength/attackerStrength` in the predictor and
-`opponentStrength/unitHexStrength` in retreat. The port's current
-`predictBreakOutcome` instead sums **attacker** shots at each defender:
-its denominator is one of its numerator's summands, causing the erroneous
-`>=1` diagnosis in `combat.h`. The original has different shooters,
+`opponentStrength/unitHexStrength` in retreat. Before Stage 12 T4, the port's
+`predictBreakOutcome` instead summed **attacker** shots at each defender:
+its denominator was one of its numerator's summands, causing the erroneous
+`>=1` diagnosis formerly in `combat.h`. The original has different shooters,
 targets, and cover modes, so that proof does not apply. This correction
 alone does not promise every supported fixture passes the 0.5 gate.
 
@@ -6068,3 +6065,23 @@ threading are T4 work, so this checkpoint does not close GH #22 or claim
 the predictor escape is repaired. The direct firepower regression values
 shift because the old natural-cover factor `1 + 2*0.1 = 1.2` becomes
 `1 + 2*0.02 = 1.04`; Range > 1 mode-1 shots instead have factor 1.0.
+
+### Stage 12 T4 implementation checkpoint
+
+`retreatCheck` computes its firepower ratio as the opponent's mode-1 shot
+against the checked unit divided by mode-0 shots from each checked-hex
+occupant against that same unit. `predictBreakOutcome` computes defender-hex
+mode-0 shots against the attacker divided by the attacker's mode-1 shot
+against the primary defender. Both direct and aggregate terms round and
+upper-cap each shot at 9900 before division. Both ratio gates use strict
+`!(ratio > cap)`, preserving the x87 unordered acceptance of `0/0`;
+positive/zero fails. The strength ratios and each consumer's threshold
+policy remain distinct. `resolveAttack` forwards rear dispatch into the
+predictor and both morale paths; standalone calls default to non-rear.
+An empty aggregate is unreachable for these valid live-unit calls: the
+predictor's defender and retreat's checked unit each occupy the hex being
+aggregated. The helper still returns zero if given an empty hex.
+The focused tests cover exact and adjacent 0.5/0.75 caps, directed stacked
+shooters, per-shot rounding, prepared/natural and cavalry mode differences,
+and zero-firepower cases. The unported `00464330` pre-fire policy remains
+outside this task.

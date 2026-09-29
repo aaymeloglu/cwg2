@@ -1122,18 +1122,18 @@ int sumTroopsInHex(const BattleState& state, int hexId);
 MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes);
 
 // combat_DrlRetreatCheck (`00463f20`): the fuller class-keyed rout/retreat
-// bias check against calcAttackNumber's own threshold, PLUS (Stage 8 W1-A
-// gap 2) the two "how outmatched is this unit, really" ratio gates below
-// retreatConstant -- both must clear their own caps (0.5/0.75) for a
-// sub-threshold attackNumber to actually retreat/rout the unit; otherwise it
-// stands fast anyway. Needs `transFx`/`tileInfo`/`map` (new params, W1-A) to
+// bias check against calcAttackNumber's own threshold, plus directed
+// firepower and strength support ratios below retreatConstant. When both
+// are no greater than their caps (0.5/0.75), the unit stands fast; either
+// ratio exceeding its cap allows the threshold band to retreat or rout it.
+// Needs `transFx`/`tileInfo`/`map` (new params, W1-A) to
 // compute the ratio gates' own `firePowerDeterministic` term. Class-number
 // legend per combat.md's own corpus-verified table (1=Infantry 2=Engineer
 // 3=Specialist 4=HQ 5=Cavalry 6=Scout 7=Artillery 9/10=Heavy Artillery/
 // Mortar).
 MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentIdx, const SpreadTable& unitTypes,
                            const SpreadTable& weapons, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                           const TileInfoTable& tileInfo, const ScenarioMap& map);
+                           const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState = false);
 
 // combat_DrlPredictBreakOutcome (`00464760`, combat.md's own W1-B fix-round
 // full unpack -- raw-disasm byte-verified end to end after an earlier pass's
@@ -1162,38 +1162,16 @@ MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentId
 // the defender's hex holds exactly one occupant AND attacker.class is NOT
 // IN {2 (Engineer), 3 (Specialist), 4 (HQ), 6 (Scout)}. attackNumber =
 // calcAttackNumber(attacker, defender, ..., indirectFire=false) (param_4=4
-// at the real call site vs retreatCheck's own param_4=3 -- currently a
-// no-op distinction, since neither caller's own terrain/elevation term is
-// wired yet). attackNumber >= retreatConstant -> kStandFast. Otherwise: the
-// SAME "well-supported" ratio pair retreatCheck already computes (ratio1 =
-// [sum of the attacker's own firePowerDeterministic against every occupant
-// of the defender's hex] / [attacker's own firePowerDeterministic against
-// the defender alone], vs g_FormulaSeverityCap 0.5; ratio2 =
-// [combat_DrlSumTroopsInHex(defenderHex)] / [organizationStrength(attacker)],
-// vs g_FormulaSeverityDampenFactor 0.75) -- attackNumber < routConstant AND
-// NOT well-supported -> kRout; well-supported (any band) -> kStandFast;
-// otherwise -> kRetreat. (The original re-checks "attackNumber >=
-// retreatConstant" and the well-supported ratios a second time on its own
-// convergence path -- confirmed dead/redundant by the same raw-disasm pass,
-// not a second real gate; this port doesn't reproduce the redundancy.)
-//
-// INHERITED CONSEQUENCE (pre-existing gap, not newly introduced): ratio1's
-// numerator (the sum over the defender hex) always includes the SAME
-// firePowerDeterministic term the denominator computes for that one
-// defender -- in the original the two differ because `FUN_004654d0`'s own
-// `param_6` (a cavalry-in-the-open cover adjustment) is 1 for the
-// denominator and 0 for each summed term, so they can genuinely diverge.
-// `firePowerDeterministic` has no `param_6` toggle (already an open item,
-// `combat_DrlSumTroopsInHex`'s own citation above), so in THIS port the two
-// terms are computed identically -- ratio1 is therefore always >= 1.0 (a
-// sum that includes its own denominator as one addend can't be smaller),
-// permanently failing the 0.5 cap. Net effect: `wellSupported` can never be
-// true in this port's own predictBreakOutcome, so the ratio2 term and the
-// "well-supported at any band" escape are currently dead weight -- every
-// attackNumber below retreatConstant resolves to kRout (below routConstant)
-// or kRetreat (at/above it), never kStandFast via the ratio path. Ported
-// faithfully anyway (a future param_6 fix restores the real behavior
-// without touching this function again) rather than stripped out.
+// at the real call site vs retreatCheck's own param_4=3 -- see the
+// calcAttackNumber citation for the live terrain/elevation terms).
+// attackNumber >= retreatConstant -> kStandFast. Otherwise, the two ratios
+// use the original directed operands: mode-0 firepower from
+// each defender-hex occupant against the attacker, rounded and capped per
+// occupant, over the attacker's mode-1 firepower against the primary
+// defender; and defender-hex organization strength over attacker strength.
+// Both must be at or below 0.5/0.75 respectively, with unordered 0/0
+// admitted by the original x87 comparison. An under-threshold attack number
+// then stands fast; otherwise the existing rout/retreat band applies.
 //
 // ATTACKER CASUALTY-TIMING NOTE (non-blocking; distinct from the
 // calcAttackNumber stat9-refresh timing note at combat.md:3480-3511): the
@@ -1206,7 +1184,7 @@ MoraleOutcome retreatCheck(const BattleState& state, int unitIdx, int opponentId
 MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int defenderIdx,
                                   const SpreadTable& unitTypes, const SpreadTable& weapons,
                                   const TerrFxTable& terrFx, const TransFxTable& transFx,
-                                  const TileInfoTable& tileInfo, const ScenarioMap& map);
+                                  const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState = false);
 
 // combat_DrlFindRetreatHexSearch (`0048a490`, resolved by combat.md's Task
 // 9b follow-up pass): a small flood-fill for a legal retreat hex -- the 5
@@ -1308,7 +1286,7 @@ struct MoraleOutcomeResult {
 MoraleOutcomeResult resolveMoraleOutcome(BattleState& state, int unitIdx, int opponentIdx, int awayFromHex,
                                          const SpreadTable& unitTypes, const SpreadTable& weapons,
                                          const TerrFxTable& terrFx, const TransFxTable& transFx,
-                                         const TileInfoTable& tileInfo, const ScenarioMap& map);
+                                         const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState = false);
 
 // Top-level: resolves ONE full attack order against every occupant of
 // `targetHexId` (combat.md's "Live per-attack call sequence", steps 1-6).
