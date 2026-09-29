@@ -259,7 +259,7 @@ If an agent idles waiting for a run, inspect its own
 and nudge it with the result. Trust compiler/ctest over clangd.
 
 Launch the interactive app only when Andy says he is ready, using
-`./build/cwg2 --data iso/CWG2DATA` from `engine`. SDL2 is sdl2-compat over
+`./build/cwg2 --data iso/CWG2DATA` from the root integration checkout. SDL2 is sdl2-compat over
 SDL3: use the existing 640x480 logical event coordinates directly, never
 divide by window scale or use `SDL_GetMouseState`. Live clicks use
 `screenX = frame.x + lx*2`, `screenY = frame.y + 31 + ly*2`.
