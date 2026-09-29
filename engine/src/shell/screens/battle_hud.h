@@ -258,11 +258,13 @@ public:
     // table) -- av.md's caller census names it a "unit-box click ack" with
     // no legality gate and no state change of its own, i.e. a UI click
     // gesture on the SAME persistent panel this rect renders, not an order.
-    // Adding a handler SOLELY to hang the Charge sound off it would have been
-    // inventing a gesture -- but Stage 10 Task 12 (orders.md "1a. Manual
-    // Rally") gives this exact same click gesture a REAL destination
-    // (input_HandleUnitActionClick's own outcomeCode==2 top-level branch),
-    // resolving the deferral this comment used to flag.
+    // RESOLVED: Stage 10 Task 12 (orders.md "1a. Manual Rally") gave this
+    // click gesture its Rally destination (input_HandleUnitActionClick's
+    // own outcomeCode==2 top-level branch); Stage 11 Task 5 (orders.md
+    // "1b. Charge") then landed the Charge half of the SAME gesture --
+    // BattleScreenInput::armCharge() plays SoundFxAction::kCharge (Action 4)
+    // on the non-routed branch of this same panel click, so the deferral
+    // this comment used to flag no longer applies to either branch.
     static Rect panelRect(int side);
     // True iff this MouseDown lands inside panelRect(side) -- same
     // buttonClicked()-shaped hit test (left button only), for BattleScreen's
