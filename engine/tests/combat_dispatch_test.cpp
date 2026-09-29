@@ -2,8 +2,9 @@
 // formula family (combat.md "Live combat formula family", Task 9b) --
 //
 // Split from the original combat_test.cpp (Stage 8 Task 1, ledger 19) by
-// topic -- hexDistance/canAttackHex/checkAttackMpCost/attackEligibilityFrom's own pre-fire gating plus resolveAttack's own orchestration and presentation-field dispatch. Pure file-placement move: no assertion or
-// title changes relative to the original.
+// topic -- hexDistance/canAttackHex/checkAttackMpCost/attackEligibilityFrom's
+// own pre-fire gating plus resolveAttack's orchestration and presentation
+// dispatch.
 #include <catch2/catch_test_macros.hpp>
 
 #include "combat_test_util.h"
@@ -785,6 +786,10 @@ TEST_CASE("stackChoiceRequired: Range>=2 attacker + live 2-occupant hex -> kFish
     }
 }
 
+// ---------------------------------------------------------------------------
+// resolveAttack orchestration: live dispatch, exchange, and presentation
+// ---------------------------------------------------------------------------
+
 TEST_CASE("resolveAttack clears the ATTACKER's dug-in state and zeroes its MP "
           "(Stage 6 pass 5 items 3+4)") {
     const SpreadTable unitTypes = makeUnitTypes();
@@ -1110,17 +1115,17 @@ TEST_CASE("resolveAttack: a Specialist attacking a hex holding a DEAD artillery 
 TEST_CASE("resolveAttack: a kRangedMutual return round uses the FORWARD firepower formula "
           "(FUN_004654d0/\"Power\"), NOT the melee-family return-fire formula "
           "(FUN_00465830/\"HandtoHand\") -- Item 1 fix round, reviewer catch [RE: FUN_00465830 "
-          "appears ZERO times in 0048e740's decompiled body -- grepped directly; its OWN "
-          "return-fire round calls FUN_004654d0 at line 204, same as its forward round]") {
+          "appears ZERO times in 0048e740's decompiled body -- grepped directly; its ordinary "
+          "defender return calls FUN_004654d0 at 0048e9a3]") {
     const SpreadTable unitTypes = makeUnitTypes();
-    // Deliberately DIVERGENT Power (999) vs HandtoHand (1) on the DEFENDER's
+    // Deliberately DIVERGENT Power (50) vs HandtoHand (1) on the DEFENDER's
     // weapon so the return-fire round's own firepower obviously differs
     // depending on which column its formula selection actually reads.
     SpreadTable weapons;
     weapons.header = {"ID", "Range", "Power", "HandtoHand", "Indirect?", "Full Supply", "Supply Cost"};
     weapons.rows = {
-        {"505", "5", "50", "50", "0", "8", "1"},    // attacker: Range=5 -> kRangedMutual dispatch
-        {"501", "1", "999", "1", "0", "8", "1"},    // defender/shooter: Range=1 (in reach, no /9 discount)
+        {"505", "5", "0", "0", "0", "8", "1"},   // Range=5 dispatch, minimum forward casualties
+        {"501", "1", "50", "1", "0", "8", "1"},  // defender: Range=1, within return reach
     };
     // makeUnitWithStats -- the DEFENDER needs a high stat7/8/10/11 cluster
     // (not the defaults): FIX (W1-A, calcAttackNumber's stat8->stat9 bug):
@@ -1136,7 +1141,7 @@ TEST_CASE("resolveAttack: a kRangedMutual return round uses the FORWARD firepowe
     // gate this test depends on.
     ScenarioSet set = makeSet(
         {makeUnitWithStats(1000, 0, /*hex=*/0, 0, /*men=*/2000, /*origMen=*/2000),
-         makeUnitWithStats(2000, 1, /*hex=*/1, 0, /*men=*/2000, /*origMen=*/2000, /*stat7=*/99, /*stat8=*/99,
+         makeUnitWithStats(2000, 1, /*hex=*/1, 0, /*men=*/300, /*origMen=*/300, /*stat7=*/99, /*stat8=*/99,
                            /*stat9=*/99, /*stat10=*/99, /*stat11=*/99)},
         unitTypes, weapons);
     set.roster.units[0].unitTypeId = 9001;
@@ -1147,9 +1152,14 @@ TEST_CASE("resolveAttack: a kRangedMutual return round uses the FORWARD firepowe
     BattleState st = buildBattleState(set);
     st.units[0].supply = 8;
     st.units[1].supply = 8;
+    st.units[1].dugIn = true;  // mode-0 return shot selects Prepared, not Natural
     const ScenarioMap map = makeUniformMap(3, 3);
     const TileInfoTable tileInfo = makeUniformTileInfo();
-    const TerrFxTable terrFx = makeUniformTerrFx();
+    TerrFxTable terrFx = makeUniformTerrFx();
+    for (auto& row : terrFx.rows) {
+        row.coverPrepared = 100;
+        row.coverNatural = 2;
+    }
     const TransFxTable transFx = makeUniformTransFx();
 
     FixedRng rng(40);  // rngTerm=1.0; both units' leaderIdx defaults to -1 (no leader roll to confound)
@@ -1159,15 +1169,104 @@ TEST_CASE("resolveAttack: a kRangedMutual return round uses the FORWARD firepowe
 
     REQUIRE(r.ok);
     CHECK(r.dispatch == CombatDispatch::kRangedMutual);
-    // Hand-computed (forward/"Power" selection, term3=9.99): fp~1049,
-    // severity~0.055, attackerCasualties~7 on a 2000-man/strength-260ish
-    // unit. Mutation tooth: the return-fire/"HandtoHand" selection
-    // (term3=0.01) gives fp~1, severity effectively 0, and
+    // The return shooter's forward/"Power" selection (term3=0.5) and
+    // mode-0 Prepared=100 give a 3x cover term. Its HandtoHand selection
+    // (term3=0.01) gives near-zero firepower, and
     // applyCasualtySeverity's own floor-to-1 rule (menKilled==0 &&
     // strength>1 -> 1) is the ONLY thing keeping it above zero -- so
     // reverting the dispatch gate collapses this to exactly 1, not merely
     // "a smaller positive number".
     CHECK(r.attackerCasualties > 3);
+    // The 300-man return shooter keeps both cases below the firepower cap:
+    // Prepared mode 0 yields 20 casualties, while a mode-1 caller gives 8.
+    CHECK(r.attackerCasualties > 12);
+}
+
+namespace {
+TerrFxTable makeIntegrationCoverTerrain(int infantryPrepared, int cavalryPrepared) {
+    const auto row = [](int unitClass, int formation, int prepared) {
+        return "1\tGrass\t" + std::to_string(unitClass) + "\t" + std::to_string(formation) +
+               "\tGrass\t0\t1\t3\t0\t3\t0\t1\t" + std::to_string(prepared) +
+               "\t2\t0\t0\t3\t1\t0\t0\t-8\t-8\t0\t0\t8\t14\tGrass\tGrass\r\n";
+    };
+    const std::string tsv = kTerrFxHeader + row(1, 0, infantryPrepared) + row(1, 1, infantryPrepared) +
+                            row(5, 0, cavalryPrepared) + row(5, 1, cavalryPrepared);
+    return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
+}
+}  // namespace
+
+TEST_CASE("resolveAttack: cavalry melee forward uses the opponent's prepared cover, while rear forward uses natural") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    SpreadTable weapons = makeWeapons();
+    weapons.rows[0][2] = "5";  // keep both cavalry outcomes below the casualty cap
+    weapons.rows[0][3] = "5";
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TransFxTable transFx = makeUniformTransFx();
+    auto fire = [&](bool rear, int cavalryPrepared) {
+        ScenarioSet set = makeSet(
+            {makeUnitWithStats(1000, 0, 0, 0, 2000, 2000, 99, 99, 99, 99, 99),
+             makeUnitWithStats(2000, 1, 1, 0, 2000, 2000, 99, 99, 99, 99, 99)}, unitTypes, weapons);
+        set.roster.units[0].unitTypeId = 9005;  // class-5 mounted cavalry
+        set.roster.units[0].weaponId = 501;    // ordinary melee, Range 0
+        set.roster.units[1].unitTypeId = 9001;
+        set.roster.units[1].weaponId = 501;
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].supply = st.units[1].supply = 8;
+        st.units[1].dugIn = true;  // cavalry selector reads the opponent
+        if (rear) st.units[1].attackedFromDir.fill(true);
+
+        const TerrFxTable terrFx = makeIntegrationCoverTerrain(6, cavalryPrepared);
+        FixedRng rng(40);
+        const AttackResult result = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo,
+                                                  map, rng, nullptr);
+        REQUIRE(result.ok);
+        REQUIRE(result.dispatch == (rear ? CombatDispatch::kRearAttack : CombatDispatch::kMelee));
+        REQUIRE(result.defenderCasualties > 0);
+        return result.defenderCasualties;
+    };
+
+    // Only the cavalry shooter's Prepared column changes; the victim's
+    // severity terrain stays class-1. The forward mode-1 cavalry adjustment
+    // reads that column while the rear wrapper's coverRearState selects
+    // Natural=2 for both shots, even though its per-shot rear flag stays set.
+    CHECK(fire(false, -1) > fire(false, 5));
+    CHECK(fire(true, -1) == fire(true, 5));
+}
+
+TEST_CASE("resolveAttack: melee defender's HandtoHand return uses natural cover even when dug in") {
+    const SpreadTable unitTypes = makeUnitTypes();
+    SpreadTable weapons;
+    weapons.header = {"ID", "Range", "Power", "HandtoHand", "Indirect?", "Full Supply", "Supply Cost"};
+    weapons.rows = {{"501", "0", "0", "0", "0", "8", "1"},
+                    {"506", "0", "0", "20", "0", "8", "1"}};
+    const ScenarioMap map = makeUniformMap(3, 3);
+    const TileInfoTable tileInfo = makeUniformTileInfo();
+    const TransFxTable transFx = makeUniformTransFx();
+    auto fire = [&](int defenderPrepared) {
+        ScenarioSet set = makeSet(
+            {makeUnitWithStats(1000, 0, 0, 0, 2000, 2000, 99, 99, 99, 99, 99),
+             makeUnitWithStats(2000, 1, 1, 0, 300, 300, 99, 99, 99, 99, 99)}, unitTypes, weapons);
+        set.roster.units[0].unitTypeId = 9005;
+        set.roster.units[0].weaponId = 501;
+        set.roster.units[1].unitTypeId = 9001;
+        set.roster.units[1].weaponId = 506;
+        set.roster = resolveRoster(set.roster.units, {}, {}, unitTypes, weapons);
+        BattleState st = buildBattleState(set);
+        st.units[0].supply = st.units[1].supply = 8;
+        st.units[1].dugIn = true;
+        const TerrFxTable terrFx = makeIntegrationCoverTerrain(defenderPrepared, 6);
+        FixedRng rng(40);
+        const AttackResult result = resolveAttack(st, 0, 1, unitTypes, weapons, terrFx, transFx, tileInfo,
+                                                  map, rng, nullptr);
+        REQUIRE(result.ok);
+        REQUIRE(result.dispatch == CombatDispatch::kMelee);
+        REQUIRE(result.defenderCasualties == 1);  // zero Power leaves only the casualty floor
+        return result.attackerCasualties;
+    };
+    CHECK(fire(6) > 1);      // HandtoHand=20, whereas Power=0 would leave only the floor
+    CHECK(fire(6) == fire(100));  // mode 1 reads Natural=2; Prepared does not enter this shot
 }
 
 TEST_CASE("resolveAttack: the return-fire round IGNORES the forward rear-attack flag"

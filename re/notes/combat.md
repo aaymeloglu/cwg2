@@ -2290,18 +2290,22 @@ branch" ratio-gate structure above, now fully raw-disasm-derived
 but at/above routConstant retreats, further below routs") was a
 SIMPLIFICATION — the real structure gates retreat/rout behind an ADDITIONAL
 "is this unit actually outmatched" pair of ratio checks, not attackNumber
-alone:
+alone. **Stage 12 qualification:** the firepower calls below can read the
+attack-wide rear state (`DAT_004ee810`) for cover/cavalry, even though they
+have no per-shot rear-bonus argument. The final comparison is written in
+the original x87 strict-greater polarity; unordered `0/0` is treated as
+under-cap on the ordinary division path (full byte pin below):
 
 ```
 if attackNumber >= retreatConstant: return kStandFast
-fpNumerator   = round(clamp(FUN_004654d0(opponent, unit, 0,0,0,1)))      // no RNG/rear/return-fire term
+fpNumerator   = FUN_004654d0(opponent, unit, 0,0,0,1)                   // mode 1; internal round and upper cap
 fpDenominator = sum over occupants o of unit's own hex:
-                  round(clamp(FUN_004654d0(o, unit, 0,0,0,0)))            // FUN_00465420's own body
+                  FUN_004654d0(o, unit, 0,0,0,0)                         // mode 0; each term rounds/caps first
 ratio1 = fpNumerator / fpDenominator                                     // vs _g_FormulaSeverityCap (0.5)
 strengthOpponent = combat_DrlEffectiveStrength(opponent)
 hexSupport       = combat_DrlSumTroopsInHex(unit.currentHex)
 ratio2 = strengthOpponent / hexSupport                                   // vs _g_FormulaSeverityDampenFactor (0.75)
-if ratio1 <= 0.5 and ratio2 <= 0.75: return kStandFast                   // "well-supported" -- ANY band
+if not(ratio1 > 0.5) and not(ratio2 > 0.75): return kStandFast            // includes unordered; ANY band
 if attackNumber < routConstant: return kRout
 return kRetreat
 ```
@@ -2314,26 +2318,29 @@ exceeding its cap is sufficient to defeat "well-supported" (the rout-band
 branch, `:86-98`, returns `kRout` the moment EITHER ratio fails, without
 requiring both).
 
+**STAGE 12 CORRECTION (2026-09-29):** the account immediately below describes
+the loop shape; this pass corrected its old "only two callers" and
+mode-0-as-"forward-round" shorthand. `00464330` is a third live caller,
+and mode 0 selects the prepared-or-natural cover branch of `00466220`. See "Stage 12:
+firepower cover context (#22)" below for the full caller census, directed
+operands, and rear-state binding.
+
 **`FUN_00465420` (bounded dig, previously unpinned) is now resolved: a pure
 firepower-summation helper**, byte-identical role to `combat_DrlSumTroopsInHex`
 but for firepower instead of org-strength — it calls `FUN_004654d0` (`combat_
 DrlAttackFirePowerTotal`) once per occupant of the hex passed as its own
-`param_2`, always with `param_6=0` (forward-round formula, no cavalry-cover
+`param_2`, always with `param_6=0` (prepared-or-natural selector, no cavalry-cover
 adjustment per FUN_004654d0's own `param_6`-gated block), and sums the
 already-rounded-and-clamped per-occupant results — mechanically identical to
 `combat_DrlSumTroopsInHex`'s own do-while shape, just substituting the
-firepower function for `combat_DrlEffectiveStrength`. Ported as an inline sum
-of `firePowerDeterministic` calls (`retreatCheck`'s own citation) rather than
-a standalone port function, since its only two callers in the whole corpus
-(`FUN_00463f20`/this gate, and the four already-excluded FUN_004654d0 callers
-this file's own "Also confirmed via plain grep" note lists) are both morale-
-threshold estimate helpers, not a general-purpose API. **Known approximation
-carried forward**: `firePowerDeterministic`/`firePowerCore` has no toggle for
-FUN_004654d0's own `param_6` (the "cavalry-in-the-open cover adjustment" gate,
-already an OPEN item per this file's "Task 15 fidelity backlog" — the port
-always evaluates that block regardless of the caller's real `param_6`), so a
-cavalry occupant's contribution to `fpDenominator` may be slightly off from
-the real `param_6=0` reading; a pre-existing gap, not newly introduced.
+firepower function for `combat_DrlEffectiveStrength`. **Stage 12 T4 update:**
+the shared internal `hexFirePowerAgainst` now implements this operation:
+occupants are shooters against one supplied target, mode 0, rounded and
+upper-capped individually before summation. `FirePowerContext` carries the
+sixth-argument mode and attack-wide rear state, including the cavalry gate.
+Its three original callers are `FUN_00463f20`, `FUN_00464330`, and
+`FUN_00464760`; the first and third have ported morale consumers, while
+`00464330`'s pre-fire policy remains unported.
 
 `FUN_004677a0` (bounded dig, referenced by `combat_DrlRoutCheck`'s own
 high-water-mark checks, NOT `retreatCheck`) was also raw-disassembled this
@@ -2864,15 +2871,15 @@ term1 = FUN_00466190(attacker)     // "morale-ish" term: (stat+0x78 + 210.0)*0.0
                                      // branch -- _DAT_004ea368=210.0, raw-PE-verified.
                                      // The autoplay branch sums FOUR stat fields instead,
                                      // not relevant to human hotseat play
-term2 = FUN_00466220(attacker, defender, weaponRangeFlag)   // cover term: cover*0.1+1.0,
-                                     // reads TERRFX Prepared/Natural via the SAME
-                                     // FUN_00427900()==0 && dugInFlags!=0 gate.
+term2 = FUN_00466220(attacker, defender, coverMode)   // STAGE 12 CORRECTION: cover*0.02+1.0,
+                                     // mode 0 reads TERRFX Prepared/Natural via
+                                     // FUN_00427900()==0 && SHOOTER.dugInFlags!=0;
+                                     // mode 1 uses Natural or returns 1.0.
                                      // CONFIRMED (not just shape-similar) to be the
-                                     // IDENTICAL symbols combat_FireEstimateElevationFactor
-                                     // uses: Ghidra's own symbol table resolves
-                                     // `g_FireEstimateElevScale`/`g_FireEstimateElevBias` to
-                                     // 004ea1c8/004ea208, the exact addresses the "Fire
-                                     // estimate" section already pins at 0.1/1.0
+                                     // raw 00466220:4662b7/466308/466326 reads
+                                     // 004ea308 (0.02), not 004ea1c8 (0.1).
+                                     // 004ea208 remains the additive 1.0 bias;
+                                     // 004ea1c8 is still used in OTHER terms.
 term3 = FUN_00466350(attacker, defender, 0, 99999, 99999)   // weapon-power/range-accuracy
                                      // term: short-range weapon -> flat weapon+0x5c*0.01;
                                      // long-range -> a per-distance-band accuracy lookup off
@@ -2980,8 +2987,10 @@ firePower = strength * supportTerm * rngTerm * elevFactor * term2 * term3 * term
 if weaponRangeFlag != 0:
     if weaponRangeClass>1 && attacker.formation==0: firePower *= g_FireEstimateElevScale   // 0.1, confirmed above
     if attackerClass in {1,2} && attacker.formation==0: firePower *= _DAT_004ea350          // 1/3, raw-PE-verified
-if attackerClass==5 && attacker.formation==0 && coverGate != 0:
-    cover = TerrFxRow(attacker's own hex).Prepared or .Natural (same FUN_00427900 gate)
+if attackerClass==5 && attacker.formation==0 && coverMode != 0:
+    cover = TerrFxRow(attacker's own hex).Prepared or .Natural
+            // Prepared iff FUN_00427900()==0 && OPPONENT.dugInFlags!=0;
+            // the main cover term uses SHOOTER.dugInFlags instead.
     term = 1.2 - (cover*50.0 - 50.0)*0.1, clamped to [0.7, 1.3]   // _DAT_004ea2f8=1.2,
                                      // _DAT_004ea358=50.0 (reused twice), g_FireEstimateElevScale
                                      // (0.1, confirmed above); clamp bounds _DAT_004ea330=0.7/
@@ -3350,7 +3359,8 @@ they are Task 15's own oracle-comparison and follow-up-RE punch list.
 
    **`weaponRangeFlag` (`param_4`) gate -- RESOLVED (Wave 5 Task R, 2026-07-23),
    supersedes "remain open" above for THIS gate specifically** (`coverGate`/
-   `param_6` is still untouched, still open). Owner playtest: ranged attacks
+   firepower `param_6` was still untouched at this Wave 5 checkpoint; Stage 12
+   T3 later ported its mode semantics). Owner playtest: ranged attacks
    (weapon Range>1, e.g. artillery) produced 0-1 casualties while melee stayed
    healthy. Root cause: `rules/combat.cpp`'s prior gate on this block was
    `attacker.formation == 0` alone (no `param_4`/`isReturnFire` reading at
@@ -3962,8 +3972,9 @@ touch the routCheck denominator question (port `combat.cpp:1081-1096`,
 exactly where the Stage 6 backlog left it.
 
 6. **Data-source gaps in `attackFirePowerTotal`** (both already cited at
-   their own call sites, consolidated here for Task 15's grep): no per-hex
-   ELEVATION grid exists in `gamedata/` yet (term4 stays the 1.0 no-op --
+   their own call sites, consolidated here for Task 15's grep): the port's
+   firepower term does not yet read the existing `MapHex::elevGrid` field
+   (term4 stays the 1.0 no-op --
    the SAME gap the dead pipeline's `moraleCheckValue` carried before its
    removal in PR #30); no per-attack DEFENSE-COUNT tracking exists in
    `BattleState` yet (term5/supportTerm stays 1.0). The defense-count gap
@@ -4024,10 +4035,14 @@ exactly where the Stage 6 backlog left it.
    rout/retreat" test pair (with a verified mutation tooth) for the port
    proof.
 8. **RESOLVED (Stage 6 Task 15 Batch A F2, 2026-07-12) -- outcome: the
-   original IGNORES rear-attack on the return-fire round; the reuse was a
-   real divergence, now matched by passing `false`.** Raw-disasm read of all
-   three return-fire wrappers (`0048aba0`/`0048c510`/`0048e740`) settled the
-   three-way question (recompute / reuse / ignore) as **ignore**:
+   original does not reuse the forward-only rear firepower multiplier or
+   leader-roll flag on the return-fire round; passing `false` addressed
+   those effects.** This historical fix does not describe the distinct
+   attack-wide cover rear state pinned in Stage 12 below: a rear-wrapper
+   defender return shot still reads `DAT_004ee810=1` through `00427900`.
+   Raw-disasm read of all three return-fire wrappers (`0048aba0`/
+   `0048c510`/`0048e740`) settled the three-way question (recompute /
+   reuse / ignore) for that forward-only rear effect as **ignore**:
    - `combat_DrlCheckRearAttack` (`FUN_00463840`) is called AT MOST ONCE per
      wrapper, and only in the FORWARD per-defender loop. `0048c510` never
      calls it at all; `0048aba0`/`0048e740` call it once each in the forward
@@ -4038,7 +4053,8 @@ exactly where the Stage 6 backlog left it.
    - None of the callees read that flag as a hidden global -- grepped
      `_DAT_004f9eec` in severity (`00462700`), the cover term (`00466220`),
      the leader roll (`00462b80`), apply-casualty (`00462a60`), and firepower
-     (`004654d0`): zero hits in each.
+     (`004654d0`): zero hits in each. `00466220` and F's cavalry block
+     instead call `00427900`, which reads the *separate* `DAT_004ee810`.
    - The original's rear bonus is a FORWARD-round firepower MULTIPLIER
      (`0048e740:103` `if (_DAT_004f9eec != 0) fp *= _DAT_004ea498`), applied
      in the wrapper, not inside any callee. The return-fire round applies no
@@ -4047,7 +4063,9 @@ exactly where the Stage 6 backlog left it.
      to `FUN_00462b80`, is `0` at every wrapper call site).
    Fix landed: `resolveAttack`'s return-fire calls now pass `/*rearAttack=*/
    false` to `attackFirePowerTotal` and `applyCasualtySeverity` instead of
-   reusing `result.rearAttack`. Did NOT move the #339 anchor (that scenario's
+   reusing `result.rearAttack`. The `false` is correct for forward-only
+   effects; Stage 12 requires a separate attack-wide cover rear value,
+   including on return shots. Did NOT move the #339 anchor (that scenario's
    forward attack is not a rear attack, so `result.rearAttack` was already
    false -- the change is a no-op there but corrects the pincer case). NOTE
    (separate, still-open, do NOT conflate): the port's rear model even in the
@@ -5845,3 +5863,248 @@ roster `+0xac` write (`BattleUnit::outcomeCode`, already flagged unported
 "RE trivia" at `combat.cpp`'s own `attacker.mp = 0` citation, the
 `unk_0x9c+0x10`/`+0xac` coincidence note -- same absolute offset, different
 base-pointer arithmetic in the two decompiled functions that reach it).
+
+## Stage 12: firepower cover context (#22)
+
+Pin dated 2026-09-29. This is an **original-game operand and call-site pin**,
+not an implementation claim. Evidence is the complete decompiled bodies of
+`004654d0`, `00465830`, `00466220`, `00465420`, `00464760`, `00463f20`,
+`00427900`, and all four live `0048*` wrappers, checked against their raw
+instructions. An `rg` census over all `re/export/decomp/*.c` also found
+`00464330`: a third, live original aggregate consumer whose *pre-fire
+defender-outcome policy* has no direct port counterpart. It is disclosed
+below, outside this stage's two **ported** morale-ratio consumers.
+
+### Call-site and port matrix
+
+`A` is `g_ComboAttackerUnit`; `D` is the current/first
+`g_ComboDefenderUnits` entry; `U` is the unit being evaluated by a morale
+helper and `O` its opponent. `hex(X)` means each occupant of X's current hex
+is the shooter. F = `004654d0` forward formula; H = `00465830` HandtoHand
+formula. Mode is the sixth argument of F, or H's fixed cover mode 1.
+`R=0/1` is `DAT_004ee810` as read by `00427900` **during the attack**;
+`R` affects F's mode-0 cover selector and its separate mode-1 cavalry
+selector, while H's mode-1 helper does not consult it. Every row marked live
+is reached on an appropriate wrapper path, subject to that wrapper's normal
+survival/exchange/occupancy gates. Addresses are the raw `call` instructions,
+not approximate decompiler line numbers.
+
+| Call address | Status/context | Family | Shooter | Target | Mode | Rear source | Port counterpart |
+|---|---|---|---|---|---:|---|---|
+| `48adc4` | live melee, first defender return | F | D | A | 0 | R=0 | **no separate port call**; existing melee return uses H mode 1 |
+| `48b053` | live melee, first attacker shot | F | A | D | 1 | R=0 | `resolveAttack` forward shot |
+| `48b94a` | live melee, second defender shot | H | D | A | 1 fixed | R=0, unused | existing melee return uses H; exchange timing differs |
+| `48bbe4` | live melee, second attacker shot | H | A | D | 1 fixed | R=0, unused | **no separate port call** |
+| `48c7cd` | live rear wrapper, first attacker shot | F | A | D | 1 | R=1 | `resolveAttack` forward shot, `kRearAttack` |
+| `48ca8c` | live rear wrapper, first defender return | F | D | A | 0 | R=1 | **no separate port call**; existing rear return uses H mode 1 |
+| `48d385` | live rear wrapper, second attacker shot | H | A | D | 1 fixed | R=1, unused | **no separate port call** |
+| `48d6a5` | live rear wrapper, second defender shot | H | D | A | 1 fixed | R=1, unused | existing rear return uses H; exchange timing differs |
+| `48e129` | live Range==1, attacker shot only | F | A | D | 1 | R=0 | `resolveAttack` `kShortNoReturn` forward shot |
+| `48e9a3` | live Range>1, ordinary defender return | F | D | A | 0 | R=0 | `resolveAttack` `kRangedMutual` return shot |
+| `48ea16` | live Range>1, attacker shot | F | A | D | 1 | R=0 | `resolveAttack` `kRangedMutual` forward shot |
+| `48ee24` | live Range>1, nested counter-battery | F | D | A | 0 | R=0 | **deferred GH #11**; no port call |
+| `46490f` | live `00464760` predictor direct | F | A | D | 1 | attack R (0 or 1) | `predictBreakOutcome` direct term |
+| `46549c` via `46492d` | live predictor aggregate | F | hex(D) | A | 0 | attack R (0 or 1) | `hexFirePowerAgainst` in `predictBreakOutcome` |
+| `4641cc` | live `00463f20` retreat direct | F | O | U | 1 | attack R (0 or 1) | `retreatCheck` direct term |
+| `46549c` via `4641ea` | live retreat aggregate | F | hex(U) | U | 0 | attack R (0 or 1) | `hexFirePowerAgainst` in `retreatCheck` |
+| `4645fc` | live `00464330` pre-fire direct | F | O | U | 1 | attack R (0 or 1) | **unported pre-fire policy** |
+| `46549c` via `46461a` | live pre-fire aggregate | F | hex(U) | U | 0 | attack R (0 or 1) | **unported pre-fire policy** |
+
+`00465420` has precisely the three callers listed above (`00463f20`,
+`00464330`, `00464760`). The four wrappers call `00464330` in their
+pre-fire defender loops: `0048aba0:82/430`, `0048c510:67/418`,
+`0048dee0:59`, `0048e740:87` in the exported C. Its direct/aggregate
+direction matches `00463f20`, but its thresholds and Charge conjunct are
+its own policy; this stage does not invent a port counterpart. Its presence
+does not turn the two ported ratio functions into a generic policy engine.
+The nested `48ee24` call is inside `0048e740:196-291`, guarded by the
+counter-battery conditions already recorded above; GH #11 remains deferred.
+
+The original melee/rear wrappers have first defender F-mode-0 shots and
+later H-mode-1 exchange calls. The port's existing `resolveAttack` return
+round selects H for melee/rear dispatch and does not model the earlier F shot
+as a separate exchange. The H rows above identify the formula family used
+by that return round, not a one-for-one exchange sequence. Stage 12 wires
+cover through existing port callers; reconstructing the omitted original
+melee exchange sequencing is outside this stage.
+
+The raw pushes settle Ghidra's dropped arguments: `48ee1b..48ee24` pushes
+F's arguments 6..1 as `0,1,1,DAT_004f9ee4,A,D`; thus the nested call has
+mode **0**, not an unknown trailing default. `48adb1..48adc4` and
+`48ca79..48ca8c` similarly push `0,1,1,0,A,D`; `48e98b..48e9a3` pushes
+`0,1,0,DAT_004f9ee4,A,D`. Every F call above was checked for six pushes,
+and every H call for four. `465514..465517` forwards F's sixth argument
+to `00466220`; `46585c..465860` passes literal 1 from H. H does not have
+F's class-5, formation-0 cavalry adjustment, uses its own strength/supply
+rules, and must not be selected merely because the shooter is a defender.
+
+### Cover operands, rear lifetime, and constants
+
+The PE image base is `0x400000`. Its `.rdata` section has RVA `0xea000`
+and raw file offset `0xe8a00`, derived from the PE section table; each
+constant's file offset is `0xe8a00 + (VA - 0x4ea000)`. Independent 8-byte
+IEEE-754 reads give:
+
+| VA | File offset | Value | Use |
+|---|---:|---:|---|
+| `004ea308` | `0xe8d08` | `0.02` | cover factor at `4662b7/466308/466326` |
+| `004ea208` | `0xe8c08` | `1.0` | cover additive bias |
+| `004ea1c8` | `0xe8bc8` | `0.1` | **separate** cavalry multiplier at `465766` |
+| `004ea2f8` | `0xe8cf8` | `1.2` | cavalry base at `46576c` |
+| `004ea358` | `0xe8d58` | `50.0` | cavalry product/subtraction at `46575a/465760` |
+| `004ea330` | `0xe8d30` | `0.7` | cavalry lower bound |
+| `004ea360` | `0xe8d60` | `1.3` | cavalry upper bound |
+
+`00466220` looks up the **shooter's** own terrain effects. In mode 0 it
+returns `1 + 0.02 * Prepared` iff `DAT_004ee810==0` **and the shooter** has
+nonzero `dugInFlags`; otherwise `1 + 0.02 * Natural`. In mode 1 it returns
+`1 + 0.02 * Natural` only when shooter's weapon Range `<1` and class `!=3`;
+otherwise it returns exactly `1.0`. Its second unit argument is not read by
+this helper. The separate F-only cavalry block runs iff shooter class 5,
+formation 0, and F mode nonzero. It also looks up the **shooter's** terrain
+(`465722`), but chooses Prepared iff rear getter returns 0 and the
+**opponent's** `dugInFlags` are nonzero (`465737..46574f`), then multiplies
+by `clamp(1.2 - (cover*50 - 50)*0.1, 0.7, 1.3)`. Do not reuse the main cover
+value for this selector. The `0.1` remains correct here and in the other
+terms that actually read `004ea1c8`.
+
+`00427900` logs and returns `DAT_004ee810`. Its live writers form an
+attack-wide lifetime: CR 1 in each wrapper invokes `00495ea0` via `00492130`
+and resets it to 0 (`49630b`); the rear wrapper `0048c510` sets it to 1
+immediately afterward (`48c65c`), before every predictor, pre-fire helper,
+return shot, and retreat check. `0048aba0` redirects to that wrapper after
+`combat_DrlCheckRearAttack` and **before** its own setup/predictor calls.
+The normal melee and Range==1/>1 wrappers leave the reset value 0. The
+other direct writers are in the dead Combat.c pipeline:
+`00424950` setup clears (`424b51`) and `00425340` rear-question writes
+(`425370`). A raw `.text` disassembly sweep for literal `[0x4ee810]`
+references found these four direct writes and read sites; no
+per-return-shot clear exists in the wrapper bodies.
+This flag is separate from the wrapper's forward-only rear severity/leader
+bonus state (`DAT_004f9eec` in the ranged wrapper, etc.). A rear-attack
+defender return shot has **R=1** for mode-0 firepower cover even though the
+port correctly suppresses its separate forward-only rear multiplier.
+
+### Directed aggregation and zero denominators
+
+Raw `465420..4654cf` shows `00465420` iterating the supplied hex's
+occupants. At `46549b`, EDX (the occupant) is pushed as F argument 1;
+at `465493`, EBX (the helper's first parameter) is pushed as F argument 2;
+`46546e` pushes the fixed sixth argument 0. Each `004654d0` call rounds its
+own value via `00475250` and caps values **above** `0x26ac` (9900) at
+`4657f8..465809`, then the loop adds that returned integer at `4654ab`.
+There is no separate final aggregate round/cap and no lower-bound clamp
+instruction in F's return tail. The existing port's `[0,9900]` clamp is
+equivalent for ordinary nonnegative valid-data firepower, but it is not a
+literal account of that tail.
+
+At `46490f/46492d`, `00464760` compares **aggregate/direct**: sum of
+each defender-hex occupant firing at the attacker in mode 0, divided by
+the attacker firing at the primary defender in mode 1. At
+`4641cc/4641ea`, `00463f20` compares **direct/aggregate**: opponent
+firing at the checked unit in mode 1, divided by each occupant of that
+unit's hex firing at the unit in mode 0. `00464330` uses the same directed
+operands as `00463f20`. The strength ratios remain, respectively,
+`defenderHexStrength/attackerStrength` in the predictor and
+`opponentStrength/unitHexStrength` in retreat. Before Stage 12 T4, the port's
+`predictBreakOutcome` instead summed **attacker** shots at each defender:
+its denominator was one of its numerator's summands, causing the erroneous
+`>=1` diagnosis formerly in `combat.h`. The original has different shooters,
+targets, and cover modes, so that proof does not apply. This correction
+alone does not promise every supported fixture passes the 0.5 gate.
+
+The normal x87 division path does not guard zero denominators (`fidiv` at
+`46497d/4649fb` in the predictor, `46423e/4642bc` in retreat). A positive
+numerator over zero yields `+Inf`, which is over either finite cap and
+defeats support. Zero over zero yields unordered NaN. After `fcomp`, both
+functions use `fnstsw ax; test ah,0x41` (`464992..464997` and
+`464a10..464a15`; `464253..464258` and `4642d1..4642d6`). The tested
+bits are x87 C0/C3: they are set for less/equal **and for unordered**;
+only a strict greater-than result has neither bit. Thus a NaN ratio
+continues like an under-cap ratio in the original branch, and a second
+under-cap (or unordered) ratio can yield stand-fast. Translating this to
+plain C++ `ratio <= cap` makes 0/0 fail the gate, a real polarity error.
+The `DAT_004ffe2c!=0` division-helper branch is a separate CPU-compatibility
+path; the instructions above establish the ordinary `==0` path.
+
+### Binding for implementation tasks
+
+T3 must represent the cover's attack-wide rear state separately from its
+existing `FirePowerContext::rearAttack` non-cover/forward-shot flag. The
+mode-0 prepared selector and F cavalry selector use the attack-wide state.
+`resolveAttack` can derive it from the already-selected rear dispatch and
+pass it to **both** forward and defender shots; mode-1 H does not use it.
+The predictor is invoked in the port only after `checkRearAttack` selects
+the dispatch, matching the original redirect/setup/set order. T3's planned
+`!context.rearAttack` cover predicate therefore needs a distinct
+`!context.coverRearState` (or equivalently named) predicate; leave
+forward-only multipliers controlled by the existing flag. T3's two direct
+deterministic terms keep mode 1 until T4; their cover-rear input still
+needs the attack-wide value when F's cavalry gate applies.
+
+T4's `hexFirePowerAgainst` must receive that same cover-rear state and use
+mode 0 for every occupant. Thread it from `resolveAttack` to
+`predictBreakOutcome`, and from `resolveAttack` through
+`resolveMoraleOutcome` to `retreatCheck` (including the ranged-mutual
+attacker-side morale call, whose rear state is 0). Standalone callers use
+an explicit non-rear context. No persistent `BattleState` field or change
+to `calcAttackNumber`'s positional tail is required. T4's plan currently
+constructs the aggregate context without this state and describes a
+simple `<=` support check; amend both prescriptions for the verified rear
+and NaN behavior. Preserve the two distinct ratio orders and policies.
+
+### Stage 12 T3 implementation checkpoint
+
+The forward-family core now accepts the explicit zero/nonzero cover mode.
+Mode 0 uses Prepared only for a non-rear, dug-in shooter; mode 1 uses
+Natural only for Range < 1 and class != 3. The main cover coefficient is
+`004ea308 = 0.02`, and a failed terrain lookup contributes zero. The
+separate forward-family cavalry block requires mode 1, class 5, formation
+0, and uses the **opponent's** dug-in flag with the attack-wide rear state
+to choose cover from the **shooter's** hex. The HandtoHand family skips
+that block. Live forward shots use mode 1; ordinary ranged defender
+shots use mode 0; HandtoHand shots use fixed mode 1. `coverRearState`
+tracks rear dispatch for both live directions while `rearAttack` retains
+the forward-only effects. The live wrapper rounds and caps only above
+`0x26ac`; the focused boundary uses ordinary nonnegative fixture inputs.
+
+The two existing deterministic morale-ratio call sites are explicitly
+left on mode 1 in this checkpoint. Their direction, aggregate, and rear
+threading are T4 work, so this checkpoint does not close GH #22 or claim
+the predictor escape is repaired. The direct firepower regression values
+shift because the old natural-cover factor `1 + 2*0.1 = 1.2` becomes
+`1 + 2*0.02 = 1.04`; Range > 1 mode-1 shots instead have factor 1.0.
+
+### Stage 12 T4 implementation checkpoint
+
+`retreatCheck` computes its firepower ratio as the opponent's mode-1 shot
+against the checked unit divided by mode-0 shots from each checked-hex
+occupant against that same unit. `predictBreakOutcome` computes defender-hex
+mode-0 shots against the attacker divided by the attacker's mode-1 shot
+against the primary defender. Both direct and aggregate terms round and
+upper-cap each shot at 9900 before division. Both ratio gates use strict
+`!(ratio > cap)`, preserving the x87 unordered acceptance of `0/0`;
+positive/zero fails. The strength ratios and each consumer's threshold
+policy remain distinct. `resolveAttack` forwards rear dispatch into the
+predictor and both morale paths; standalone calls default to non-rear.
+An empty aggregate is unreachable for these valid live-unit calls: the
+predictor's defender and retreat's checked unit each occupy the hex being
+aggregated. The helper still returns zero if given an empty hex.
+The focused tests cover exact and adjacent 0.5/0.75 caps, directed stacked
+shooters, per-shot rounding, prepared/natural and cavalry mode differences,
+and zero-firepower cases. The unported `00464330` pre-fire policy remains
+outside this task.
+
+### Stage 12 close-out status
+
+The T5 integration tests exercise live forward mode 1, ordinary ranged
+defender mode 0, existing melee/rear HandtoHand returns, and rear cover
+state through the predictor and morale paths. The first original melee/rear
+F-mode-0 defender shots identified above remain a separate sequencing gap;
+these tests do not claim to add that exchange. The third original aggregate
+consumer `00464330`, nested counter-battery GH #11, and the independent
+firepower elevation/support terms remain deferred. `MapHex::elevGrid` exists
+and is used by `calcAttackNumber`; the distinct firepower elevation factor
+still uses a 1.0 no-op. Earlier Task 10/Wave 5 statements about an untraced
+cover gate describe their historical checkpoints; the Stage 12 T3/T4
+checkpoints above describe the current cover and ratio behavior.

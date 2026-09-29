@@ -620,6 +620,48 @@ TEST_CASE("resolveAttack: AttackOptions{charge=true, chargeRolls=3} debits moral
     CHECK(rCharge.supplyCost == 1);
 }
 
+TEST_CASE("resolveAttack: melee and rear Charge debit the pre-attack pool and credit unit-zero history") {
+    Fixture fx;
+    // Zero weapon power leaves each side with the casualty floor of one.
+    // Their equal casualty-ratio terms cancel in comboMoraleAndVp, so this
+    // fixture exposes the Charge debit directly in the post-attack pool.
+    // High organization also keeps the pre-fire break predictor from adding
+    // an unrelated outcome-class morale change.
+    fx.weapons.rows[0][2] = "0";  // Power
+    fx.weapons.rows[0][3] = "0";  // HandtoHand
+    for (const bool rear : {false, true}) {
+        ScenarioSet set = makeAttackChargeSet(fx, /*pricingMen=*/97, /*chargerMen=*/2000, /*defenderMen=*/2000);
+        BattleState st = buildBattleState(set);
+        st.units[1].supply = 8;
+        st.units[2].supply = 8;
+        st.units[1].stat7 = st.units[1].stat8 = 99;
+        st.units[1].stat9 = st.units[1].stat10 = st.units[1].stat11 = 99;
+        st.units[2].stat7 = st.units[2].stat8 = 99;
+        st.units[2].stat10 = st.units[2].stat11 = 99;
+        if (rear) st.units[2].attackedFromDir.fill(true);
+        st.moralePool[0] = 1000;
+
+        constexpr int rollsUsed = 3;
+        const int expectedCost = st.units[0].men * rollsUsed / 5;
+        const int poolBefore = st.moralePool[0];
+        const int historyBefore = st.units[0].historyStat;
+        FixedRng rng(0);
+        AttackOptions opts;
+        opts.charge = true;
+        opts.chargeRolls = rollsUsed;
+        const AttackResult r = resolveAttack(st, 1, 1, fx.unitTypes, fx.weapons, fx.terrFx, fx.transFx,
+                                             fx.tileInfo, fx.map, rng, nullptr, opts);
+        INFO("rear=" << rear);
+        REQUIRE(r.ok);
+        CHECK(r.dispatch == (rear ? CombatDispatch::kRearAttack : CombatDispatch::kMelee));
+        CHECK(r.charged);
+        CHECK(r.chargeCost == expectedCost);
+        CHECK(r.attackerMoraleChange == 0);
+        CHECK(st.moralePool[0] == poolBefore - expectedCost);
+        CHECK(st.units[0].historyStat == historyBefore + rollsUsed);
+    }
+}
+
 TEST_CASE("resolveAttack: AttackOptions.charge with a MELEE (Range 0) attacker at supply==1 is "
           "rejected kChargeNotEnoughSupplyText, leaving state untouched [RE combat_DrlCanWeAttack "
           "00491260:78-84, input_HandleAttackClick 00416c10:29-40]") {
@@ -906,7 +948,11 @@ TEST_CASE("resolveAttack: AttackOptions.charge on a rear-attack dispatch ALSO de
           "has no HTHCF conjunct\" reading was WRONG) [RE 0048c510:41-42,330]") {
     Fixture fx;
     auto run = [&](bool charge) {
-        ScenarioSet set = makeAttackChargeSet(fx, /*pricingMen=*/97, /*chargerMen=*/2000, /*defenderMen=*/2000);
+        // Stage 12's pinned .02 cover term reduces the rear-shot severity.
+        // 3000 men (org strength 188, versus the old 2000-men strength 125)
+        // keeps the second exchange's stat8 decrement above the integer
+        // rounding threshold while the defender still stands fast.
+        ScenarioSet set = makeAttackChargeSet(fx, /*pricingMen=*/97, /*chargerMen=*/3000, /*defenderMen=*/2000);
         BattleState st = buildBattleState(set);
         st.units[1].supply = 8;
         st.units[2].supply = 8;
