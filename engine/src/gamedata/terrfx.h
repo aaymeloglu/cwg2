@@ -40,9 +40,9 @@ namespace cwg2 {
 // resolved value matches TERRFX.TXT's "Attack" column exactly (corpus:
 // Grass/class1/formation1 Attack=7, matching `state_BuildTerrainEffects`'s
 // own formation-1-row read after a march-formation melee attacker's
-// transient reform). Flee's own +0x1c position remains POSITIONALLY
-// INFERRED only, unconfirmed by any consumer, with an unresolved tension
-// noted in spread.md's own TERRFX.TXT row caveat -- confirmed by BULL1's own TERRFX.TXT data: "Dig In?"/
+// transient reform). Flee's +0x1c position is confirmed by Stage 13 T1's
+// raw-byte pin: 0045c1e0 selects that slot when useFlee is set (0045c511).
+// BULL1's TERRFX.TXT data also confirms that "Dig In?"/
 // "Rest" are boolean-shaped (0/1) matching orders.md §3c's own
 // `state_BuildTerrainEffects`'s `+0x20` (dig-in)/`+0x24` (rest) "assert
 // move_cost==1" LEGALITY-GATE framing (not a cost), while "Form" carries

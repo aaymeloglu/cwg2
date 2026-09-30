@@ -328,8 +328,9 @@ AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int m
     // codebase's other terrainEffectSum-gated cost checks), so a synthetic
     // fixture missing the attacker's class row never soft-locks an attack.
     if (!cost.resolved) return {true, ""};
-    if (cost.total > mpRemaining) return {false, "Sir, there is no chance of attacking that enemy at this range."};
-    return {true, ""};
+    if (cost.total > mpRemaining)
+        return {false, "Sir, there is no chance of attacking that enemy at this range.", true, cost.total};
+    return {true, "", true, cost.total};
 }
 
 OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int targetHexId,
@@ -379,15 +380,13 @@ OrderResult attackEligibilityFrom(const BattleState& state, int attackerIdx, int
     if (formPreview.needsReform && !formPreview.ok) return {false, formPreview.reason};
 
     // Attack-MP preview: the reformer's POST-reform formation and POST-reform
-    // MP feed this read (formPreview.resultFormation/`mpRemainingAtFrom -
-    // formPreview.cost`) -- matching resolveAttack's own live ordering
-    // (checkAttackMpCost runs AFTER prepareAttackFormation has already
-    // mutated formation/mp, combat.cpp's own citation on that call site).
+    // MP feed this read, including the formation owner's MP1 collapse.
+    // resolveAttack validates this complete preview before committing reform.
     // Stage 10 Task 4: same live weapon-Range read checkAttackMpCost's own
     // wrapper uses -- this preview must match its real-eligibility twin
     // exactly for the `.TMD` overlay's Attack-column term.
     const AttackMpPreview mpPreview = computeAttackMpCostPreview(
-        targetHexId, formPreview.resultFormation, mpRemainingAtFrom - formPreview.cost, attacker.unitTypeIdx,
+        targetHexId, formPreview.resultFormation, formPreview.resultMp, attacker.unitTypeIdx,
         unitTypes, map, tileInfo, terrFx, transFx, weaponIntCol(attacker, weapons, "Range", 0));
     if (!mpPreview.ok) return {false, mpPreview.reason};
 
@@ -2049,6 +2048,17 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         return result;
     }
 
+    // Complete preflight precedes reform's MP, fatigue and RNG writes. The
+    // same preview serves direct attacks and hypothetical approach candidates.
+    const auto& attackerBeforeReform = state.units[size_t(attackerIdx)];
+    const auto eligibility = attackEligibilityFrom(state, attackerIdx, attackerBeforeReform.hexId,
+        attackerBeforeReform.mp, targetHexId, unitTypes, weapons, map, tileInfo, terrFx, transFx);
+    if (!eligibility.ok) {
+        result.reason = eligibility.reason;
+        result.beepOnly = eligibility.beepOnly;
+        return result;
+    }
+
     // Attack-time auto-formation-change (input_HandleAttackClick 00416c10:128-153,
     // orders.h/prepareAttackFormation citation): the original inserts a
     // formation-change-to-1 ('F') command before the attack ('A') command for a
@@ -2065,24 +2075,6 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
                                                     transFx, &rng, difficulty, timeOfDayBonus);
     if (!prep.ok) {
         result.reason = prep.reason;
-        return result;
-    }
-
-    // Attack MP cost (Wave 5 Task T, combat.h/checkAttackMpCost citation):
-    // ordered AFTER prepareAttackFormation so a melee reformer's formation is
-    // already settled to 1 (matching FUN_00491760's own read AFTER its
-    // transient force-to-1) and BEFORE the undo clear below (an unaffordable
-    // attack rejection leaves the prior move-undo intact -- nothing
-    // committed, same ordering rationale as the reform check above). The
-    // reform's own MP/formation mutation above is NOT rolled back on a
-    // rejection here -- the F-command's own cost is genuinely spent once
-    // reform happens, matching prepareAttackFormation's own established
-    // behavior.
-    const OrderResult mpCheck =
-        checkAttackMpCost(state, attackerIdx, targetHexId, unitTypes, weapons, map, tileInfo, terrFx, transFx);
-    if (!mpCheck.ok) {
-        result.reason = mpCheck.reason;
-        result.beepOnly = mpCheck.beepOnly;
         return result;
     }
 

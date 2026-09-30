@@ -270,9 +270,10 @@ OrderResult canAttackHex(const BattleState& state, int attackerIdx, int targetHe
 // for the ATTACKER's class/CURRENT formation against the TARGET hex (own
 // read of state_BuildTerrainEffects's args at both call sites -- the target
 // hex's terrain, never the attacker's own launch hex, which is Form's job
-// via applyFormationToggle/prepareAttackFormation instead). Call AFTER
-// prepareAttackFormation: for a melee attacker that reforms, formation is
-// already forced to 1 by then (matching FUN_00491760's own transient
+// via applyFormationToggle/prepareAttackFormation instead). This live
+// wrapper reads already-settled formation; resolveAttack instead validates
+// the complete pure preview BEFORE prepareAttackFormation. A melee
+// reformer is already in formation 1 afterward (matching FUN_00491760's transient
 // force-to-1 before its own identical read, so this needs no formation
 // override of its own); ranged/cavalry/already-deployed attackers
 // (prepareAttackFormation's own exemptions) read whatever formation they're
@@ -319,6 +320,8 @@ OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int tar
 struct AttackMpPreview {
     bool ok = true;
     std::string reason;
+    bool resolved = false;
+    int cost = 0; // raw Attack budget, not final MP debit; unresolved stays 0
 };
 // `weaponRange` (Stage 10 Task 4, default -1/"unknown" -- see movement.h's
 // own TerrainModContext citation): the attacker's weapon Range, forwarded
@@ -329,35 +332,16 @@ AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int m
                                            const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                                            const TransFxTable& transFx, int weaponRange = -1);
 
-// Wave 6 Task C -- the ONE eligibility predicate the map's attackable
-// shading (battle_screen_input.cpp's recomputeMoveRange) and the click lane
-// (attackWouldExecute, and transitively resolveAttack's own preamble) now
-// BOTH compose through. Owner-screenshot bug this closes: recomputeMoveRange
-// previously shaded an enemy attackable off REACH alone (withinWeaponReach
-// over the unit's own move-flood), while the click lane's real preamble
-// (canAttackHex + prepareAttackFormation + checkAttackMpCost, resolveAttack's
-// own three-call sequence) ALSO gates on the reform-to-line MP cost, the
-// terrain Attack-MP cost, and the unlimber gate -- an enemy could render
-// UNSHADED (reach-only said "attackable") and then have the click REJECT it
-// (the full three-gate preamble disagreed once MP ran low). Reproduces
-// canAttackHex's own whole-set gates (side/fired/supply/enemy-occupied-
-// target) and unlimber check VERBATIM -- not a second copy that could drift,
-// this IS the only copy left; canAttackHex itself still exists for
-// resolveAttack's own live/mutating call, unchanged, but shares no logic
-// with this beyond calling the same withinWeaponReach. Then withinWeaponReach
-// FROM `fromHexId` (not necessarily the attacker's live hexId -- a
-// hypothetical move-flood destination), then composes
-// computeAttackFormationPreview (orders.h)/computeAttackMpCostPreview (above)
-// in the EXACT order resolveAttack's own preamble runs
-// prepareAttackFormation/checkAttackMpCost (so a melee reformer's post-reform
-// formation and post-reform MP feed the Attack-cost read, same as the live
-// path). `mpRemainingAtFrom` is the caller's own responsibility -- the
-// move-flood's own per-hex cumulative cost for a hypothetical firing
-// position, or simply the attacker's live `mp` for a current-hex query
-// (attackWouldExecute's own use) -- this function performs no movement math
-// of its own. Read-only: takes `state` by const&, mutates nothing, so a
-// caller (attackWouldExecute) no longer needs a throwaway BattleState copy
-// to probe it safely.
+// Complete pure attack eligibility at a hypothetical fromHexId and MP.
+// Shares whole-set gates (side/fired/supply/enemy target/ranged deployment)
+// with canAttackHex, then checks reach, formation preview, and Attack cost.
+// Post-form MP is AttackFormationPreview::resultMp, including the pinned
+// one-MP collapse, rather than raw MP minus Form. Range0 and Range1 both
+// require complete affordability (the latter deliberately improves on the
+// original 00491760's target-Attack-only budget; orders.md Stage 13 T1).
+// resolveAttack calls this BEFORE reform so rejection spends no fatigue/RNG;
+// planAttack uses the same gates with each exact path's actual result MP.
+// No mutation, RNG, or scratch BattleState is needed.
 OrderResult attackEligibilityFrom(const BattleState& state, int attackerIdx, int fromHexId, int mpRemainingAtFrom,
                                   int targetHexId, const SpreadTable& unitTypes, const SpreadTable& weapons,
                                   const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
