@@ -64,6 +64,39 @@ expansion, report the conflict to Andy before coding it. Oracle sessions are
 only for a specific gap that shards, raw binary inspection, and corpus
 evidence cannot settle; state what was tried first. No oracle is requested.
 
+## T1 scope-neutral verified corrections (2026-09-29)
+
+The notes-only raw/corpus pin in orders.md establishes that ordinary approach
+steps are charged: attack M uses executor flags0,0,0; debit suppression0,1,1
+belongs to retreat. UNITTYPE.MP is +0x30, ZOC +0x50, Form Change +0x4c;
+neighbor projection checks first occupant ownership/visibility, then any
+occupant with ZOC and (formation1 or no Form Change). Movement compares the
+destination with roster currentHex +0x8c, not the adjacent source.
+
+Original flood/validation use raw cumulative costs without collapsing MP1;
+execution collapses1→0 after each movement debit. The port keeps raw path
+costs for ranking/reporting and carries actual hypothetical remaining MP for
+eligibility, preventing range/plans that cannot execute. Its fixed command
+origin also remains fixed for above-full-MP cases where the original executor
+has already relocated its live origin. Invalid map neighbors are skipped;
+the original ZOC helper ignores the neighbor function’s invalid return.
+These bounded execution-consistency/safety differences are disclosed.
+
+Formation also subtracts Form then collapses MP1→0. The shared formation
+owner must apply that write for both manual and attack auto-reform, and its
+preview must expose resulting MP. Rejected direct/approach preflight consumes
+no formation fatigue or RNG; success applies the existing fatigue exactly
+once, retaining its current ordering. This explicitly includes the shared
+manual formation caller, with separate regression coverage.
+
+Range1’s original affordability helper early-exits on target Attack alone,
+even though its command lane still charges approach and formation. The
+approved complete-feasibility contract intentionally includes all those
+costs for Range0 and1. Range>1 remains direct only. Original terminal battle
+move-up and the port’s existing final attack MP0 policy stay distinct;
+no combat exchange/order change is authorized by this pin. The plan’s T1
+Verified prescriptions bind exact APIs, step order, fixtures and mutations.
+
 ## Architecture and behavior
 
 ### 1. Behavior-preserving structural checkpoint

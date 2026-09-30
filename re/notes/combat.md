@@ -334,10 +334,14 @@ the dumps corroborate it byte-for-byte, below):
   auto-shifted to formation 1 (line/deployed) before it fires — the original
   never lets infantry attack from march, it silently reforms them. Corroborated
   by `FUN_00491760` (the move-and-attack MP-budget sub-check inside
-  `combat_DrlCanWeAttack`), which force-sets `unk_0x9c[+0x14]=1` for the SAME unit
-  set and charges the `state_BuildTerrainEffects +0x14` (TerrFxRow "Form") cost —
-  so the ONLY formation-driven block is an unaffordable reform (MP short → returns
-  1 → the ordinary "no chance of attacking … at this range" rejection). There is
+  `combat_DrlCanWeAttack`), which, for Range0, temporarily sets `unk_0x9c[+0x14]=1` for that unit
+  set and budgets `state_BuildTerrainEffects +0x14` (TerrFxRow "Form").
+  **Stage13 correction:** Range1 also gets the queued reform but this helper
+  early-returns on Range>0 after target Attack affordability alone. Original
+  budget omits that Range1 Form/approach cost; the port deliberately requires
+  complete feasibility. Actual F subtracts Form and collapses remainder1 to0;
+  planning must use that resulting MP before any live fatigue/RNG. Ordinary
+  approach M is charged, not suppressed (orders.md Stage13 caller matrix). There is
   NO standalone "wrong formation" reject code. Formation-value direction pinned by
   this: formation **1** is DEPLOYED (infantry line, cavalry mounted), **0** MOBILE
   (infantry march, cavalry dismounted) — the auto-change targets 1, and
@@ -483,7 +487,7 @@ sample):
 | `+0x8c` | `.UDT` col 12 hexId | 43/43 (already pinned, udt.md) |
 | `+0x90`/`+0x94` | (col,row) decode of `+0x8c` | 43/43 (already pinned) |
 | `+0x9c` | **supply count (SP)** — NEW pin, upgrades orders.md's "+0x9c gate" | see below |
-| `+0xa0` | current MP | 43/43 vs `.UDT` col 15 (already pinned, udt.md); dynamically confirmed 18→8 after Radford's 7-hex move |
+| `+0xa0` | current MP | 43/43 vs `.UDT` col 15 (already pinned, udt.md); dump delta18→8 spans turn1 pristine to turn2 post-attack; not a seven-hex movement measurement (orders.md Stage13 pin) |
 | `+0xb0` | formation (2-way bool) | already pinned, orders.md §3b; dynamically confirmed — see below |
 | `+0xb4` | side | already pinned |
 | `+0xb8` | **origMen** (static) | **CORRECTED this pass** — see types.h |

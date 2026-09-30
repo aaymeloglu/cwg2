@@ -737,7 +737,7 @@ left unexplored. `main_MainWindowProc` (`0045eae0`) routes by Win32 message,
 `input_HandleMapClick`'s live-play branch (editor mode off) reads the click's
 hex via `input_HitTestUnitsAtPixel`, classifies it with `FUN_004752d0`
 (0/1/2-ish tri-state: empty/attackable/friendly-reselect) gated by
-`FUN_004b79b0` (an alive/selectable predicate reused throughout this lane),
+`FUN_004b79b0` (visibility predicate; Stage 13 correction, not an alive test),
 and on the move branch (`iVar7==1`) calls `state_ValidateMoveOrder`
 (`0045bd70`, §3 below) with sound feedback; on success it builds and submits
 the `'M'` move command. The attack branch calls `FUN_00416c10` (mainclik.c
@@ -780,7 +780,7 @@ via `state_ComputeMovePath` (`0045d600`), walks it hex-by-hex summing
 `state_ComputeHexMoveCost` (`00414e30`, below) against the unit's current MP
 (`unit.unk_0x9c+4`), applies the **ZOC block** (`state_IsZocHex` `0045d7c0`
 tested on BOTH the from-hex and the to-hex, then compared against a
-per-unit-type ZOC-allowance threshold, `unitType+0x30`), and on ANY failure
+full type MP allotment (`UNITTYPE.MP`, `unitType+0x30`)), and on ANY failure
 (no path, ZOC block, insufficient MP, partial-path-only) plays
 `audio_StartSample(4,1)` — **this is the "No, sir" rejection voice**
 (gameplay.md §1's "audio is the active rejection"; visual feedback is purely
@@ -805,8 +805,8 @@ constant. This is the mechanism behind gameplay.md §4's non-constant
 toggle's own cost that varies — the whole terrain-cost TABLE has a formation
 axis**, and ordinary movement through the same terrain differs by formation
 too. The result struct's `+0x10` field is the normal-movement cost, `+0x1c`
-the attack-approach/alternate-mode cost (day/night per Task 1's item 6 open
-question — not chased further this pass). `state_ComputeHexMoveCost` also
+the **Flee** cost, not an attack-approach/night column (Stage 13 raw/corpus
+pin below). Ordinary attack approaches use Move, exactly like ordinary moves. `state_ComputeHexMoveCost` also
 applies the same ZOC test as `state_ValidateMoveOrder`.
 
 ### Move executor — `input_ApplyMoveCommand` (`0044d4e0`) → `state_ExecuteMoveOrder` (`0045c1e0`)
@@ -823,7 +823,7 @@ no message"; full VP-accrual/report semantics are RE-prep C's Task 4), and
 re-centers the camera (`FUN_004b7660`, Stage 5's "CAMERA CENTRING —
 RESOLVED") after EVERY hex step whenever `render_IsHexInViewport` (`00451d30`,
 a viewport-membership test) says the destination hex just fell outside the
-visible viewport (`FUN_004b79b0` alive-check also gates it). **Correction**:
+visible viewport (`FUN_004b79b0` visibility check also gates it). **Correction**:
 this gate is IDENTICAL in both the MP-exhausted branch and the MP-remaining
 continuation branch — it is a per-step "did the unit just leave the
 viewport" check, not an MP-exhaustion-specific event; it reproduces
@@ -994,7 +994,7 @@ paraphrased via this file's own §3 summary — `state_ValidateMoveOrder`
   **The dispatch condition that reaches this function from `input_
   HandleMapClick` was also wrong and is the more significant fix.** Re-
   deriving the `LAB_00416b7a` guard (`004161e0:301-306`) directly: it
-  reads `if (((iVar7!=2) || occupant-alive) && ((iVar7==1) || (weapon-
+  reads `if (((iVar7!=2) || occupant-visible) && ((iVar7==1) || (weapon-
   range-field==0))) return 0; FUN_00416c10();`. Evaluating this for each
   hex-classification value `iVar7` retains from the earlier `FUN_
   004752d0` call: when `iVar7==1` (**FRIENDLY hex**), BOTH conjuncts are
@@ -2361,18 +2361,19 @@ TERRFX **Attack** column at the DEFENDER's hex
 (`combat_MoveUnitUpIntoBattleHex` 0048a330 → `FUN_00415420` 00415420,
 whose returned record's Move slot is `BuildTerrainEffects(unit, hexBeingAttacked).Attack`;
 7030 is plain Grass, class 5/formation 0 Attack = **10**), which alone
-accounts for 18→8 — i.e. the one-hex turn-2 step cost 0 in the dump's
-arithmetic (consistent with the move-and-attack approach step being
-budget-checked by `FUN_00491760` but the visual walk not re-charging —
-worth its own pin when #20/move-and-attack is next touched; NOT a
-movement-cost fact). GH #12's premise ("real spend 10 vs port 24") is
-therefore VOID: there is no captured per-step cost for that path at all.
+accounts for the dump's 18→8 difference by itself. **Stage 13 correction:**
+that arithmetic does not establish a free approach. The live M command passes
+`0,0,0` into the executor, which charges each Move step. The dumps do not
+isolate the starting MP and execution boundaries of that turn-2 command;
+they cannot override the byte-pinned charged path. GH #12's premise ("real
+spend 10 vs port 24") remains VOID: there is no captured per-step cost for
+that turn-1 path at all. See the Stage 13 pin below for the complete chain.
 `corpus_battle_test.cpp`'s two MP overrides are compensating for a number
 that was never real.
 
 **Headline 2 — the model is fully static-derivable (all four open
 questions closed from `re/export/decomp` + corpus, no live values).**
-`state_ComputeHexMoveCost(unit, D=dest hex rec, S=src hex rec, fleeFlag)`,
+`state_ComputeHexMoveCost(unit, D=dest hex rec, S=src hex rec, bypassFlag)`,
 for one step S→D:
 
 1. **Seed** = `state_BuildTerrainEffects(unit, D)` (00414c40): start from
@@ -2457,10 +2458,11 @@ for one step S→D:
    Road, 3 on Rail, vs 3 on Grass); everything else costs the seed.
    ("Overwrite vs accumulate" was a false dichotomy: the accumulator is
    zeroed first, so `R2.Move + X` IS `X`.)
-5. **ZOC** (fleeFlag == 0 only): if both S and D are enemy-ZOC hexes
+5. **ZOC** (fourth argument/bypassFlag == 0 only): if both S and D are enemy-ZOC hexes
    (`state_IsZocHex` twice) and (`unit.MP < UNITTYPE fullMP` or
-   `FUN_00434080(...) > 1`) → Move = 0 (blocked). Unported (movement.h's
-   "no ZOC exists" disclosure stands).
+   `distance(D, unit.currentHex) > 1`) → Move and Flee = 0. The original
+   origin is the unit record +0x8c, not S. Stage 13 pins the complete
+   predicate below; implementation remains pending T4.
 6. **Enemy-occupied D** → Move = 0. `Move < 0 → 0`.
 7. **Climb penalty**: `if Move != 0 && D.elev > S.elev: Move += D.elev −
    S.elev` (`+0x38` = `.MHX` field 6 `elevGrid`, mhx.md). Descending is
@@ -2505,4 +2507,164 @@ are all-rows booleans, not left alone and not summed; the port's Task 8.5
 SUM was the real divergence, now fixed (`terrainAllRowsNonZero` gates
 `applyDigIn`/`applyRest`). (b) `FUN_00415680`'s coast-pattern legality and
 the [1,19] range gate; (c) the ZOC full-MP rule; (d) the move-and-attack
-approach-step charging asymmetry noted under Headline 1.
+approach-step debit. **Stage 13 T1 closes the evidence for (c)/(d) below:**
+approach steps are charged; there is no ordinary free-approach mode.
+
+
+### Stage 13 T1 verified ZOC / approach execution pin (2026-09-29)
+
+This is a notes-only static pin, not an implementation or oracle result.
+Read the complete 13 requested shards, their symbol/address caller census,
+and the adjacent path, formation, retreat and terminal-attack shards. Raw
+`objdump -d --x86-asm-syntax=intel` inspection covers the entire executable,
+including the requested 414e30–415680, 416c10–417000, 44d4e0–44d780 windows
+and full executor/formation/caller ends. Local reproducible artifacts are in
+`/private/tmp/cwg2-stage13-t1-evidence/`: `census.txt`,
+`caller-census.txt`, `raw-callers.txt`, `full.asm`, `pe-mapping.txt`.
+These are read-only derivatives of the original evidence, not committed exports.
+
+**PE mapping independently derived from the section table:** ImageBase
+400000; `.text` VA 401000, virtual length e858b, raw offset 400, raw length
+e8600; `.rdata` VA 4ea000/raw e8a00; `.data` VA 4eb000/raw e9400
+(raw length 16400, virtual length 2f5420). Thus text file offset is
+`VA - 401000 + 400`; do not map zero-filled `.data` virtual tail to file
+bytes. Roster record stride f8: type index +60, weapon index +68, actual
+hex +8c, MP +a0, formation +b0, side +b4. A decompiler expression
+`unk_0x4 + N` means absolute `N+4` (stat7/8/9 = +74/+78/+7c).
+UNITTYPE stride 64: class +2c, MP +30, Form Change +4c, ZOC +50.
+
+**One caller/operand matrix.** `U` is roster pointer; `S/D` are adjacent
+source/destination map records; `O` is U.currentHex; `M` is live or substituted
+MP; `F` is UNITTYPE.MP. “None” under writes means no roster MP write.
+All port counterparts below are prescriptions for T4–T6 unless already present.
+
+| Address / all direct call sites | Operands, read state and order | MP budget / writes | Port counterpart / boundary |
+|---|---|---|---|
+| 45d7c0; calls 4150e6,41510a,45c077,45c099,45c547,45c569 | `(side,hex)`; occupied queried hex first (45d950), then six neighbors (474650→45d860). Side is U+b4; first occupant owns the occupation test. | None | `isZocHex`; all visible, valid-map neighbors only |
+| 45d860; call 45d82c | `(side,col,row)`; occupancy>0, first occupant side != side, first occupant visible; then ANY occupant: ZOC!=0 AND (formation==1 OR FormChange==0). No second-occupant side/visibility retest. | None | Preserve this grouping, not any-enemy-projector aggregation |
+| 4b79b0; 71 raw direct calls listed below | `(unitIdx)`; no-fog byte 5f3dfb==0 immediately true; otherwise visibility record +f4, autoplay/campaign/current-player branches. This is visibility, not an alive test. | None | Approved all-visible model; no persistent FOW |
+| 414e30; calls 4358fd,44a757,45c034,45c505,45ea95,4765fc,4918e1,4980f2,498315,498527 | `(U,D,S,bypass)`; terrain seed and legality, road override, if bypass==0 distance(D,O) and source ZOC then destination ZOC; block if both AND (M<F OR distance>1); enemy D block, negative clamp, climb last | Returns effects Move +10/Flee +1c; no MP write | Pure `moveCost` stays terrain; shared ordinary step gate adds state. Retreat never routed through new ordinary API |
+| 45e520; call 45d5e9 | `(unit,redraw,budget,mode,excludeEnemy)`; origin is unchanged; before 45e900 set U.MP=savedMP−raw cumulative cost; after edge restore savedMP. Enemy terminal edge uses 415420. | Raw cumulative <= budget; **no one-MP collapse in flood** | Range/path retain raw costs but stop expansion at executor-exhausted MP; explicitly differs from original permissive flood |
+| 416c10; calls 4169f9,416be6,47743f | `(target)`; Range>1→490430 direct only; Range<=1→491260 path to enemy and penultimate approach; path length>2→M; then conditional F; then A | Budget before commands, M→F→A writes in that order | One planner for human/AI/highlighting; no second selector |
+| 415420; calls 45ea58,48a404 | `(U,D,S)`; D.Attack; if <1 AND FormChange!=0, read S.Form then copy U and set copied formation=1; reread D.Attack; if still<1 return Move0, else Move=Form+Attack; clamp negative to0 | Terminal path cost, no live MP/form write | Attack/form previews owned above movement; terminal enemy is not an ordinary move destination |
+| 491760; call 4913fb | `(unit,target,pathLength,pathIncludingOriginAndTarget)`; Range>0 early target.Attack budget only; Range0 subtract ordinary approach edges excluding target, optional Form at penultimate/current hex, temporarily formation1, Attack at target, restore formation | Local signed remainder; no live MP substitution/collapse. Range0 optional form: class!=5, formation0, FormChange!=0, positive Form required | Complete feasibility for Range0 **and 1**, using actual post-move/post-form MP; preserve Range>1 no approach |
+| 44c130; calls 416b3f,416ddf,477238,47753c,49771f | `(out,unit,penultimateHex,1,1)` at attack caller. Writes tag M, header byte3=2 when last arg nonzero; payload dwords unit,dest,1 | Metadata does not suppress debit | Planner stores exact route; no replay engine added |
+| 44bd20; calls 44ba18,4c0058,4cffb9,4d2ea0 | case M reseeds from record+8, copies payload three dwords; calls 44d4e0 at44bf8e | No special attack-M mode | Shell keeps current RNG pipeline; planner has no RNG |
+| 44d4e0; call44bf8e | payload unit,dest; clears dug-in; at44d55f pushes `&out,0,0,0,dest,unit` in reverse cdecl order; payload[2] not an executor suppression flag | Calls ordinary executor; post-handler may zero residual MP if44a670 finds nothing payable | Ordinary approach charged |
+| 45c1e0; calls44d55f,44d78b,497d68 | `(unit,dest,skipTail,useFlee,suppress)`; computes path, per edge calls414e30 with **suppress as fourth argument**, selects effects+1c when useFlee; extra ZOC test under suppress==0 | ordinary subtract at45c652; MP==1→0 at45c665–66a. suppress skips affordability/debit but not the final one-MP write | Exact-path preflight then commit; charged approach; preserve separate existing displacement |
+| 48a330; call496d2a (496490 wrapper) | `(unit,from,battleHex)`; pushes U,D=battleHex,S=from into415420 | subtract returned Move from U.MP; 1→0; negative warns and clamps0 | This is terminal battle move-up, **not the preceding ordinary approach**. Port retains existing final attack MP=0 policy/exchange order |
+
+Visibility's complete raw direct-call census (addresses of CALL instructions):
+4168f7,4169ec,416acf,416ba0,417281,417396,4323f7,4325db,44a87d,
+44c8bb,44c96c,44cafc,44cc2f,44cc88,44cdcd,44ce34,44cef7,44d2d0,
+44d519,45c3d4,45c698,45c836,45cc7a,45d3a1,45d8bc,45d9aa,45ddcd,
+49acd4,49af1f,49b04f,49b258,49b518,49b953,49bab0,49baee,49c17a,
+49c1ac,49c319,49c3fc,49c68e,49d1da,49d20f,4b7722,4b785e,4b7fd2,
+4b80a6,4b8347,4b8415,4b8522,4b85f6,4b8897,4b8965,4b8b12,4b8b58,
+4b8c48,4b8c8e,4b8d8f,4b8dd5,4b9012,4b9058,4b9148,4b918e,4b928f,
+4b92d5,4b94a3,4b9790,4b981a,4bff26,4c4d23,4c5243,4d9285.
+The symbol census distinguishes executable calls from comments mentioning an
+address (e.g. 4c0be0 is not itself a raw caller of 416c10).
+
+**Raw discriminators:** executor stack base after prologue is entrySP−628;
+arguments unit/dest/skipTail/useFlee/suppress are at +62c/+630/+634/+638/+63c.
+45c455 overwrites the +630 destination argument slot with the next path hex
+(after its outstanding push); ESI holds the prior path hex. Thus45c547/569
+test actual adjacent source/destination, not the final requested endpoint.
+45c4b7 pushes +63c as the fourth414e30 argument;45c511 selects Flee via+638.
+
+**Cost-function discriminators:** 4150ba loads `[U+8c]`, 4150c2/c3 pushes it and
+`[D]` for distance at4150c4; 4150e4/e5 pushes `[S]`, `[U+b4]`;
+415108/109 pushes `[D]`, `[U+b4]`. 41514b compares `[type+30]` with
+`[U+a0]`, `jg` blocks; 415151 compares distance to2, `jl` allows.
+Thus equality M==F is allowed, M>F also allowed for distance<=1. It is
+not “must equal full MP.” 415158/15d zeros both Move/Flee; enemy check
+41517a follows; 4151bc reads D+38 minus S+38 for climb only if Move>0.
+45d8ab tests first-occupant side before45d8bc visibility; 45d905 reads
++50, 45d90c tests formation1, 45d918 tests +4c==0. No grouping ambiguity.
+
+**Edges:** 474650 writes out-of-map neighbor coordinates before returning
+−1. 45d7c0 ignores that return, and 45d860 does not bounds-check its grid
+index. This original fixed-grid edge/padding read is not a safe logical-map
+contract. The port skips invalid neighbors and returns false for invalid
+queried hexes, with no wrap or phantom projector. Movement45e900 separately
+validates both endpoints with475620 before any cost. This is a disclosed
+bounds-safety boundary, not a claim that original edge memory was empty.
+
+**Hypothetical versus committed state:** 45d600 calls45d5d0→45e520 then
+45d650 extracts predecessors; neither relocates U or collapses remainder1.
+45bd70 subtracts costs into a local remainder (no collapse); its secondary
+ZOC check uses that local spent MP. 491760 likewise subtracts into a local
+budget, changes only live formation temporarily, then restores it. Its Move
+calls therefore still see the original live MP/origin, unlike flood probes.
+The executor reads spent live MP and relocates after each committed step;
+its +8c operand is then the latest actual hex. The bounded port supplies an
+explicit command origin and execution-consistent hypothetical MP to all
+ordinary planning/preflight steps; it does not pretend these original callers
+shared a single state transition. Above-full type MP can expose further
+original flood/executor disagreement; fixed command-origin restriction wins
+in the port. No alternate original path/fallback engine is added.
+
+For initial MP4 and terrain step costs3,1: original flood admits raw total4
+(and MP3 after cost3 is **not** the state: the residual is1); executor pays3,
+collapses1→0, arrives at the first hex, then cannot pay1. Port range returns
+first hex with **raw cost3**, its execution/preflight says **MP0/debit4**,
+and excludes the second endpoint. MP5 with costs3,1 produces2 then0;
+raw total4, debit5. MP1 with cost1 produces0 and is legal absent the ZOC
+full-MP gate. With both endpoints ZOC and F4, initial1 is blocked **before**
+any debit; initial4 with cost3 is allowed then ends0. A rule “one MP always
+gets one step” would contradict the comparison order.
+
+**Formation:** M executes in starting formation; F is enqueued after M when
+class!=5, formation!=1, FormChange!=0; A follows. 45dc00 reads Form at the
+unit's then-current approach hex/pre-change formation, subtracts at45dde9,
+compares remainder1 at45ddfc and writes0 at45de01, applies formation fatigue once, and flips formation. 491760's budget
+instead subtracts raw Form without collapse. Port auto-reform and manual
+formation share applyFormationToggle; T5 explicitly adds the confirmed
+one-MP collapse there and exposes resultMp in the existing preview. Both
+callers change at that boundary, with a manual/automatic fixture each.
+No fatigue or RNG happens on rejected preflight; successful auto-reform
+applies existing fatigue once through its current owner.
+
+**Retreat is not an approach:** 498be0→44d710 sets classes2/4/7/8 formation0,
+then calls45c1e0(unit,dest,0,1,1,&out) at44d78b: Flee selection and
+suppression. 497760 instead passes0,1,0 at497d68: Flee
+selection alone does not imply suppression. 44d4e0 passes0,0,0. Neither
+M header byte3 nor payload[2]==1 changes those literals. No free-approach
+hypothesis survives this chain.
+
+**Independent corpus/layout check:** tab-separated numeric-ID rows in
+`iso/CWG2DATA/SPREAD/{UNITTYPE,TERRFX,WEAPON}.TXT` (section/comment rows
+excluded; weapon IDs legitimately repeat across UnitType): 16 UNITTYPE
+rows; MP range6..21; ZOC/FormChange each0/1. IDs1001 Infantry class1
+MP13 Form1 ZOC1;1002 Engineer class2 MP9 Form1 ZOC0;1003 Specialist
+class3 MP15 Form0 ZOC1;1004 Cavalry class5 MP18 Form1 ZOC1;1008 Heavy
+Artillery class9 MP6 Form0 ZOC1. Other ZOC1 IDs1006/1007 (classes7/8),
+all other IDs ZOC0. Text nonnumeric Description occupies 40 bytes in the
+binary UNITTYPE record, explaining class+2c/MP+30/Form+4c/ZOC+50.
+TERRFX has480 numeric rows, terrain IDs1..24, classes1..12, formations0/1;
+string columns are not dwords: binary numeric layout ID/Class/Formation/
+Contig/Move/Form/Attack/Flee puts Move+10, Form+14, Attack+18, Flee+1c.
+Grass(id1) tuples (Move,Form,Attack,Flee): class1 form0=(3,3,0,3),
+class1 form1=(4,4,7,3), class3 form0=(3,0,8,3), class5 form0=(3,5,10,3),
+class5 form1=(5,6,10,3). WEAPON has182 numeric rows, actual Range set
+{0,1,5,6,7,8,9,10,12,14,15}; Range1 IDs200,201,202,600,601,602,603
+are Specialist weapons. Range0 direct and approach use491760's composite
+budget; Range1 takes the same move/formation command lane but491760's
+Range>0 early exit budgets only target Attack; Range>1 never approaches.
+The approved port intentionally requires complete execution affordability
+for Range1 too; it does not replicate that underbudgeting inconsistency.
+
+**Remaining bounded differences and stale comments:** deterministic lowest
+raw path cost then lowest hex ID among fully feasible candidates replaces
+491260's path-to-target/penultimate selection and its occupancy fallback
+(DAT_4f40f8). All-visible and safe map edges are explicit above. Port attack
+completion still zeroes MP under its existing Stage7 owner ruling; this pin
+does not change exchange ordering or reproduce terminal battle movement.
+T4 must replace movement.h's “ZOC NOT modeled/untraced” paragraphs and
+movement.cpp/equivalent flow's evalStep “param4 attack-approach” comment.
+T5 must correct orders.h/combat.h preview/budget comments for post-form MP;
+terrfx.h’s old “Flee only inferred” comment is also stale (comment-only follow-up,
+no Flee consumer added; brief any applicable header ledger row before editing);
+T6 must replace selectApproachHex duplication and move-then-undo comments.
+No implementation comment was edited by notes-only T1.

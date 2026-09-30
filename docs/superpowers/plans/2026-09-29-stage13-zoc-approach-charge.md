@@ -21,12 +21,23 @@ re-review before any dependent work. Available GPT agents are authorized; the
 former Fable requirement is retired project-wide.
 
 The integration branch is `stage13`, based on merged Stage 12 `ae046b1`.
-1264 passing tests is a reported baseline, not independently rerun during this
-planning task. This plan authors no engine changes and launches no application.
+The independent baseline worker completed ae046b1 with its own fetched
+dependencies: zero compiler warnings, 1264/1264 tests, zero skips; RE coverage
+2403/2403 and promoted33/33, lint clean, 36 Python tests. HARDEE1/unit2021/seed1
+stopped3/8 on defender retreat; BULL1/unit1000/seed1 completed5/5; both exit0
+and empty stderr. Bonham corpus identity verified. Immutable evidence index:
+`/private/tmp/cwg2-stage13-baseline/engine/build/stage13-evidence/INDEX.md`.
+Those runs belong to the independent baseline worker, not notes-only T1. This plan authors no engine changes and launches no application.
+
+T1 author validation: annotation lint passed; strict coverage2403/2403 and
+promoted33/33; Python unittest36/36; git diff --check clean. Own artifacts:
+`/private/tmp/cwg2-stage13-t1-evidence/gates.json`, `corpus-check.log`,
+`fixture-arithmetic.txt`. No C++ build/test run belongs to notes-only T1.
+Independent spec and quality reviews are pending at this author checkpoint.
 
 **T1 is both a notes-only evidence task and a mandatory plan-refinement gate.**
 The raw argument bindings, full-MP source, one-MP interaction, formation timing,
-and actual approach debit have not been independently pinned. T1 must commit
+and actual approach debit are independently pinned in T1’s amendment below. T1 must commit
 complete, pin-specific implementation/test prescriptions to this document and
 scope-neutral corrections to the spec, with separate spec and quality approval.
 T4–T7 are locked until that amendment passes both reviews. Their task contracts
@@ -159,7 +170,7 @@ a bad filter, or unrelated eligibility gates. Preserve red/green/mutation logs.
 |---|---|
 | `re/notes/orders.md` | T1 full chain/MP pin; T8 status and limitations |
 | `re/notes/combat.md` | T1 only if attack move-up/exchange notes contradict evidence; T8 close-out |
-| `re/annotations/functions.d/input.tsv`, `re/annotations/functions.d/combat.tsv` | T1 existing affected function rows only if disproved; inspect ownership before widening annotation scope |
+| `re/annotations/functions.d/state.tsv`, `re/annotations/functions.d/sweep.tsv` | T1 authorized existing 00414e30/0045d7c0/0045d950/0045e900 corrections; accurate av.tsv handler rows unchanged |
 | Approved spec and this plan | T1 reviewed executable amendment; T8 evidence/status |
 | `engine/src/rules/movement.cpp` | T2 retain shared geometry/stack primitives; do not delete existing file |
 | `engine/src/rules/movement_internal.h` | T2 internal shared hex-ID decoding for geometry and flow |
@@ -167,7 +178,7 @@ a bad filter, or unrelated eligibility gates. Preserve red/green/mutation logs.
 | `engine/src/rules/movement_flow.cpp` | T2 extract flow/execution; T4 shared eligibility, flood/path/execution |
 | `engine/src/rules/movement.h` | T4 declarations and corrected ZOC/current-origin/MP documentation |
 | `engine/src/rules/attack_plan.h`, `engine/src/rules/attack_plan.cpp` | T5 one read-only ordinary attack/approach planner above movement |
-| `engine/src/rules/combat.h`, `engine/src/rules/combat.cpp` | T5 minimal existing attack-cost preview/binding changes required by pin; T6/T7 touched guards only if needed |
+| `engine/src/rules/combat.h`, `engine/src/rules/combat.cpp` | T4 unchanged hexDistance hoist; T5 minimal existing attack-cost preview/binding changes required by pin; T6/T7 touched guards only if needed |
 | `engine/src/rules/orders.h`, `engine/src/rules/orders.cpp` | T5 existing formation preview contract only if necessary; T6 Charge preflight/terms and S11-3 fold when touched |
 | `engine/src/shell/screens/battle_screen_input.cpp` | T3 selection/ordinary input remains; T6 highlighting uses shared planner |
 | `engine/src/shell/screens/battle_screen_attack.cpp` | T3 attack extraction; T6 stack-choice/Charge/preflight/execution |
@@ -381,13 +392,456 @@ git add -- engine/src/shell/screens/battle_screen_input.cpp engine/src/shell/scr
 git commit -m 'refactor(shell): split attack orchestration from battle input'
 ```
 
+## Verified prescriptions — T1 binding amendment for T4–T7
+
+Evidence: `re/notes/orders.md`, “Stage 13 T1 verified ZOC / approach execution
+pin.” These prescriptions supersede the earlier pin-pending language. They
+are implementation requirements, not a claim of implemented or tested code.
+T4–T7 stay locked until this amendment passes independent spec then quality
+review. The shared gates above remain mandatory.
+
+### T4: declarations, state transitions, and exact-path execution
+
+Add these public declarations in `movement.h` (normal project namespace and
+existing includes; add `<span>`). None accepts combat types or RNG:
+
+```cpp
+std::optional<int> unitFullMp(const BattleUnit&, const SpreadTable&);
+bool isZocHex(const BattleState&, int side, int hexId,
+              const SpreadTable&, const ScenarioMap&);
+int mpAfterDebit(int mp, int cost); // precondition 0 <= cost <= mp; 1 -> 0
+// Move hexDistance from combat.h/.cpp to movement.h/.cpp with unchanged
+// arithmetic; replace private colOf/rowOf with existing hexColRow decode.
+// Combat clients see the declaration through movement.h.
+int hexDistance(int fromHexId, int toHexId);
+enum class MoveAdmission { blocked, transitOnly, open };
+struct MoveStepContext {
+    int fromHexId = -1;
+    int toHexId = -1;
+    int originalOriginHexId = -1;
+    int remainingMp = 0;
+};
+struct MoveStepPreview {
+    MoveAdmission admission = MoveAdmission::blocked;
+    int terrainCost = kBlockedMoveCost;
+    int resultMp = 0;
+};
+MoveStepPreview evaluateMoveStep(const BattleState&, int unitIdx,
+    const SpreadTable&, const ScenarioMap&, const TileInfoTable&,
+    const TerrFxTable&, const TransFxTable&, const MoveStepContext&);
+struct MovePathPreview {
+    OrderResult result;
+    int originHexId = -1;
+    int destinationHexId = -1;
+    std::vector<int> path; // excludes origin; exact supplied order
+    int terrainCost = 0; // sum of raw Move costs; ranking/budget component
+    int executionDebit = 0; // initial MP - final MP, includes one-MP loss
+    int resultMp = 0;
+};
+MovePathPreview previewMovePath(const BattleState&, int unitIdx,
+    std::span<const int> path, const SpreadTable&, const ScenarioMap&,
+    const TileInfoTable&, const TerrFxTable&, const TransFxTable&);
+OrderResult executeMovePath(BattleState&, int unitIdx, std::span<const int> path,
+    const SpreadTable&, const ScenarioMap&, const TileInfoTable&,
+    const TerrFxTable&, const TransFxTable&, UndoStack*);
+```
+
+`unitFullMp` reads named UNITTYPE `MP`, indexed by `unitTypeIdx`, never live
+MP and never a hardcoded class allotment. Missing column, invalid row/index,
+noninteger or nonpositive allotment returns nullopt. `isZocHex` returns false
+for invalid query/side; skip invalid map neighbors. Invalid first occupant index makes that stack
+non-projecting; skip invalid later occupant indices without changing the
+first-occupant ownership rule. For an occupied queried hex, first occupant enemy means true (no
+projector/type/formation requirement). For each valid neighbor: reject empty;
+reject if first occupant friendly; visibility is true under approved all-visible
+model; scan occupants in stored order for `ZOC!=0 && (formation==1 ||
+FormChange==0)`. Missing projector ZOC column/row does not project; if ZOC is
+nonzero but Form Change is missing, formation1 still projects, otherwise do
+not invent FormChange==0. No second occupant side or visibility filtering.
+
+`evaluateMoveStep` steps, in order:
+
+1. Validate unit index/alive on-board origin and both map endpoints, original
+   origin, nonnegative remaining MP and actual adjacency. Refuse routed ordinary
+   movers; this API is **ordinary movement only**, with no public bypass flag.
+2. Existing admission: enemy destination and cap-two block; one friendly
+   incompatible Stack is transitOnly. Ignore the mover itself when examining
+   its occupied command-origin, which remains in the immutable state index.
+3. Resolve pure terrain/road/climb `moveCost` with an unchanged formation copy.
+   Block unresolved/blocked costs. Keeping climb inside this pure function is
+   equivalent: the subsequent ZOC refusal discards the whole positive result;
+   no climb can revive a blocked step.
+4. If source and destination are ZOC, require resolved fullMP and
+   `remainingMp >= fullMP && hexDistance(to, originalOrigin) <= 1`.
+   Unknown fullMP fails this gate only when both hexes are ZOC. Never turn
+   absent `MP` columns into an unlimited permit in a both-ZOC case.
+5. Require `terrainCost <= remainingMp`. Compute resultMp with mpAfterDebit;
+   return admission, raw terrainCost, actual resultMp. No live state writes.
+
+`mpAfterDebit` is `r=mp-cost; return r==1 ? 0 : r`, without unrelated clamps.
+It is used only after affordability was proven; it does not make cost1
+payable from MP0. Its declaration describes the validated-input precondition.
+
+`floodFillMoveRange`: validate index before dereference; keep origin fixed,
+raw `reached` costs and priority `(rawCost,hexId)`. Carry the actual remaining
+MP with each accepted label (or derive it from startMP−rawCost and normalize
+1 to0, because zero cannot expand). Pass source/current label, fixed origin,
+actual MP to evaluateMoveStep. Do not expand a zero-MP label. Preserve origin
+cost0, transit-only endpoint filtering and existing strictly-cheaper relaxation.
+Do not add one-MP loss to returned raw path costs. `computeMovePath` uses the
+same predecessors and continues excluding origin. A longer route cannot gain
+MP over a cheaper one; no new alternate-path search state is required here.
+
+`previewMovePath`: validate index, routed state, map origin, nonempty path,
+no repeated hex or origin revisit; loop exact supplied adjacent edges through
+shared evaluator with fixed command origin and evolving MP. TransitOnly is
+legal in an interior step, never at final endpoint. Return rejection without
+mutating anything on any failure. Success contains exact path, raw sum, actual
+remainder and actual debit. Empty path is rejected here; the attack planner's
+direct case constructs its no-movement result explicitly.
+
+`executeMovePath`: run preview **before** creating any observable artifact or
+mutating state/VP/undo. On success use that exact path and result MP; retain
+executeMove's existing per-entered-hex VP owner/points bookkeeping, final stack
+relocation, movedThisHalf/dugIn updates and single UndoEntry. No pathfinding
+inside this function. `executeMove` computes one path then delegates. No
+ordinary eligibility calls are inserted into findRetreatHex or
+resolveRetreatOrDestroy: those keep their existing displacement rules and
+pure terrain reader. No Flee column or generic transaction is added.
+
+Original flood sums raw costs and can overpromise across remainder1; executor
+collapses1 after every debit. Port deliberately makes range/path/preflight
+execution-consistent while retaining raw-cost values. Fixed command-origin
+also prevents original executor relocation from loosening a later ZOC gate
+in above-full-MP synthetic states. These are explicit bounded differences.
+T4 additionally permits moving hexDistance from `combat.h/.cpp` with unchanged
+axial arithmetic and movement_internal.h’s existing hexColRow decode;
+brief its matching ledger rows before that edit. There is one definition.
+
+### T5: complete planner API and preview ownership
+
+In `attack_plan.h`, include movement/combat/orders headers above movement's
+boundary; implement in `attack_plan.cpp` in cwg2_rules:
+
+```cpp
+struct AttackPlan {
+    int attackerIdx = -1;
+    int targetHexId = -1;
+    int fromHexId = -1;
+    MovePathPreview movement;
+    bool needsReform = false;
+    int formationCost = 0;
+    int resultFormation = 0;
+    int mpAfterFormation = 0;
+    bool attackCostResolved = false;
+    int attackCost = 0; // raw affordability; NOT port final MP debit
+    int mpAfterAttackBudget = 0;
+    int finalAttackMp = 0; // existing successful attack policy, always zero
+};
+struct AttackPlanResult {
+    OrderResult result;
+    std::optional<AttackPlan> plan; // iff result.ok
+};
+AttackPlanResult planAttack(const BattleState&, int attackerIdx, int targetHexId,
+    const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap&,
+    const TileInfoTable&, const TerrFxTable&, const TransFxTable&);
+bool equivalentAttackPlan(const AttackPlan&, const AttackPlan&);
+```
+
+Extend existing `AttackFormationPreview` with `int resultMp=0`; initialize it
+from supplied mp before exemptions, set it with mpAfterDebit when required
+reform is affordable. Keep its signature/other fields. Add the identical
+collapse immediately after applyFormationToggle's subtraction, before fatigue.
+This **also corrects manual formation changes**, since manual and attack
+reform share that owner; test both. Preserve successful fatigue once, current
+flip order and RNG call order. T5 permits `orders.cpp/.h` for this exact change.
+
+Extend existing `AttackMpPreview` with `bool resolved=false; int cost=0`;
+keep its signature and existing unresolved-terrain allow behavior. Fill both
+from its existing terrainEffectSum owner; no copied Attack formula. A missing
+row records unresolved/0, never a guessed numeric terrain cost. Existing
+resolved negative/zero Attack semantics are retained; planner's
+mpAfterAttackBudget is `mpAfterFormation - attackCost`, no one-MP collapse
+in this **budget** field. Do not implement 415420's terminal battle relocation
+or alter successful combat's final MP0/exchange order in this stage.
+
+`attackEligibilityFrom` must feed formPreview.resultMp into Attack preview,
+not subtract raw Form independently. In `resolveAttack`, after the existing
+ordinary/Charge supply gates and **before prepareAttackFormation**, call the
+same complete attackEligibilityFrom at the current hex/MP and return its
+rejection. Existing post-formation check becomes an invariant check or is
+removed in favor of the validated preview; never leave a normal rejection
+after consuming formation fatigue/RNG. Successful prepareAttackFormation
+still executes once through the existing owner, then existing exchange code.
+This fixes direct as well as approach rejection without a rollback framework.
+
+`planAttack` per-function steps:
+
+1. Validate unit and target map addresses before indexing. Preserve complete
+   attackEligibilityFrom whole-set gate behavior (side, fired, supply, enemy
+   target, ranged deployment). Dead targets are absent from unitsAt. Use
+   weaponIntCol for Range; no third class resolver.
+2. If current hex is within reach, test that direct candidate only (preserves
+   direct behavior, no moving away to rescue an unaffordable direct attack).
+   Direct movement has ok=true, path empty, origin=destination=current hex,
+   raw cost/debit0, resultMp=attacker.mp. Range>1 has no approach fallback.
+3. For out-of-reach Range<=1 enumerate legalMoves, excluding origin and
+   nonadjacent-to-target endpoints. For EACH endpoint get computeMovePath,
+   preview that exact path, then attackEligibilityFrom with actual resultMp.
+   Discard any failure before ranking. Resolve numeric Form and Attack using
+   the same preview owners and post-form MP. Select minimum
+   `(movement.terrainCost, fromHexId)` over **fully feasible** candidates.
+4. Store exact path, every cost/state field above. Repeated calls consume no
+   RNG and do not mutate state. Audit complete chain: movement terrain/geometry/
+   flood/preflight, attack gates, formation preview and terrainEffectSum; none
+   calls RNG or successful mutators. Do not snapshot an unrelated RNG as proof.
+5. `equivalentAttackPlan` compares attacker/target/from, movement origin/dest/
+   ordered path/rawCost/executionDebit/resultMp, needsReform/Form cost/result
+   formation/post-form MP, attack resolved/cost/budget remainder/final MP.
+   Only successful plans are compared; presentation reason text is irrelevant.
+
+Range0 original composite budget and Range1 original target-only budget are
+recorded distinctly in orders.md. Complete Range1 feasibility is intentional
+and already approved. Cheapest feasible endpoint/hex-ID ordering is the port's
+bounded alternative to original path-to-enemy/penultimate and fallback search.
+
+### T4/T5: fully constructed Catch fixtures and literal vectors
+
+New tests remain local to movement_zoc_test.cpp / attack_plan_test.cpp; do not
+change shared fixture defaults. Reuse rules_test::makeUniformMap for a 5×6
+map (column-major `c*6+r`). Build SpreadTable directly with header
+`ID,Class,MP,Stack,Form Change,ZOC,Charge?` and rows:
+`9001,1,4,1,1,0,1`; `9002,1,4,1,1,1,1`;
+`9003,3,4,1,0,1,0`; `9004,5,4,1,1,0,1`.
+Weapons header `ID,Range,Full Supply,Power,HandtoHand`:
+`501,0,8,0,0`; `502,1,8,0,0`; `503,5,8,0,0`.
+TileInfo TSV header `ID<TAB>TerrFx ID<TAB>Description<TAB>Page<TAB>X<TAB>Y<TAB>Overlay`,
+rows `1,1,Grass,0,0,0,0`, `2,2,Other,0,0,0,0`,
+`3,4,Third,0,0,0,0` (tabs, newline; all required named parser columns present). TRANSFX TSV header
+`TerrFX ID<TAB>Index<TAB>Graphic id<TAB>LOS Block?<TAB>Name`, rows
+`1,1,0,0,Grass`; `2,2,0,0,Other`; `4,3,0,0,Third`.
+Use parseTileInfo/parseTransFx/parseTerrFx, not public rows-only table writes
+(the parsers populate private lookup indices). TERRFX TSV uses actual full
+header from movement_test.cpp; emit rows as **29 strings**, default "0",
+with col0 terrain ID,1 name,2 class,3 formation,4 description,5 Contig,
+6 Move,7 Form,8 Attack,9 Flee=3,10 DigIn=1,11 Rest=1,27/28 labels.
+Emit both formations for classes1,3,5 and IDs1,2,3. Base values Move1,
+Form1, Attack2, Contig0; all fatigue/morale/cover fields0. Per-case overrides
+below are applied to TSV fields **before parsing**. A per-hex cost override
+uses tile2 (terrain2), then tile3 (terrain3) for a second distinct tuple;
+hexes sharing a tuple share that tile. Unchanged hexes use tile1. Explicit
+candidate202/203 assignments below take priority. Road fixture adds tile4
+with mask256 and TERRFX ID4. Thus an "at hex" override never changes an
+unrelated same-tile hex accidentally. Block all map tiles by
+tileId999 (unresolved); enable only named corridor/candidate hexes with
+tileId1/2/3. No road/rail/elevation unless stated.
+
+Construct BattleState directly: currentSide0; attacker at101 with
+rosterIndex0, side0, unitTypeIdx0, weaponIdx0, formation1, mp4, men=origMen100,
+stat7=stat8=stat9=stat10=stat11=90, supply8, alive arrivalTurn0, all other
+BattleUnit defaults; addUnit (or rebuildUnitIndex after complete setup).
+Each extra unit copies those safe stats, has a unique rosterIndex, side/type/
+hex/form as specified; defender side1 at target, ZOC0 by default. Snapshot
+BattleState before probes and rejected execution; use UndoStack for moves.
+
+| Named Catch case (tags as above) | Complete overrides and literal assertions |
+|---|---|
+| `ZOC first occupant owns side; any occupant projects` | Open all 5×6 tiles. Query102 side0; neighbor201. Place first occupant type0 side1 form0 (ZOC0), second type1 side1 form1: true. Second form0: false. Second type2 (FormChange0) form0: true. First side0 with second still enemy: false. Query201 itself with first side1/type0: true even no projector. Friendly queried hex without enemy neighboring projectors: false. Store explicit stack order with addUnit, do not rely on sorted type order. |
+| `ZOC boundary has no wrapped neighbor` | Only enemy type1/form1 at400; query0 false; put it at100 query0 true; query−1 and500 false. Full-map fixtures, no fake padded neighbor. |
+| `ZOC full allotment and original origin` | Open101,102,103,201,202. Projector side1/type1/form1 at201 makes101/102 ZOC. F4, context101→102/O101: MP4 cost1 result3 open, MP3 blocked, MP5 result4 open. Move projector to202: context102→103/O101/MP4 blocked (distance2); same context O102 open/result3. With only projector202, context101→102/O101 enters ZOC at MP3/result2; reverse102→101/O102 leaves ZOC at MP3/result2. |
+| `ZOC one MP checks precede debit` | Same both-ZOC101→102, Move3: MP4→0 allowed raw3/debit4; MP1 blocked. Remove projector: MP1 with Move1→0 allowed. F4 boundary tests never hide behind cost>MP. Missing/invalid MP column with both-ZOC rejects; same missing MP and no ZOC allows affordable Move1. |
+| `Range path and exact execution stop at collapsed one` | Corridor101,102,103 only; Move at102=3 (tile2),103=1. MP4: legalMoves[102]==3, no103, path102=={102}; preview raw3/debit4/result0; execute ends102/MP0. Supplied {102,103} rejects with state/undo unchanged. MP5: path{102,103}, raw4/debit5/result0, execute103. Undo restores exact before snapshot including VP. Set103 list8={7,0}, vpOwner[103]=1: successful capture adds7 to both own VP accumulators; rejected MP4 adds0. |
+| `Ordinary ZOC does not gate retreat displacement` | Open101,102,201 only; attacker101 MP3/F4, enemy projector201 type1/form1. Ordinary preview{102} rejects (both ZOC, spent MP). findRetreatHex(state,0,201,...) returns102; resolveRetreatOrDestroy(...,MoraleOutcome::kRetreat,...) moves there with MP3 unchanged and cleared facing history. No other passable empty neighbor; target201 is enemy-blocked. This tests the existing displacement lane, not a new ordinary bypass mode. |
+| `Approach movement formation attack components` | Corridor101→102→103(target); attacker form0 MP6; Move102=1, Form102=2; target Attack in form1=3 and form0=0. Plan from102/path{102}, raw/debit1, moveMP5, Form2, form1/postForm3, Attack3/budget0, finalAttackMp0. MP5 fails because after move4/form2 leaves2<3. Direct target102: MP5, Form at101=2, Attack102 form1=3 gives no path/cost0, postForm3, budget0. Change weaponIdx1 (Range1): same expected outcomes. |
+| `Approach multi-step and cavalry exemption` | Corridor101,102,103,104(target); attacker type3/class5/form0 MP8; Move102=2,Move103=2; Attack104=4. Path{102,103}, raw/debit4, result4; Form0/resultFormation0/postForm4, Attack4/budget0. MP7 fails (3<4). Range5 weaponIdx2 and target104: direct path empty/raw0/debit0, attack4/budget4; move target to405 (distance6), open405 and rebuild occupancy: rejects, never approach. |
+| `Planner rejects post-move and post-form one MP` | Corridor101→102→103(target), form0; Move102=3, Form102=1, Attack103=1. MP4 reaches102 at0 and rejects before reform. Direct adjacent target102 with Form101=3, Attack102=1, MP4: raw form leaves1 but actual result0, so planner and attackEligibilityFrom reject. applyFormationToggle alone on identical start succeeds form1/MP0; prepareAttackFormation alone same. resolveAttack direct rejects BEFORE either mutation/RNG. |
+| `Planner skips cheaper infeasible endpoint` | Open101,102,103,201,202,203,303(target), enemy at303, attacker form0 MP6. All Move1. Set202 tile2/Form4;203 tile3/Form1; target Attack(form1)=2. Cheapest candidate202 raw2 is unaffordable (4−4=0<2); candidate203 raw3 path{102,103,203} is feasible (3−1=2). Assert selected203, raw3/debit3, Form1, Attack2/budget0. |
+| `Planner feasible ties use hex ID` | Previous fixture, change202 Move2/Form1. Both endpoints raw3; select202/path{102,202}; moveMP3, postForm2, Attack2/budget0. Reverse candidate enumeration must not change202. |
+| `Planner terrain road climb prices remain distinct` | Corridor101→102→103(target), cavalry MP10; destination102 mask road only0x100, road code1100000 (direction0 from102 back101), TRANSFX extra256→id4, both-form class5 id4 Move3/Contig2/Form1/Attack2; elev101=0,102=2. Raw Move cost4 (2+2 climb), moveMP6, target Attack2, budget4; no Form. Road code0 makes cost5 (3+2), budget3. Keep target103 Grass Attack2. |
+| `Planner whole-set refusals are pure` | Start feasible approach fixture; separately invalid attacker index, missing target, target side0, target men0+rebuild index, fired=true, supply0, blocked corridor tile999, routed attacker for approach. Each result false/no plan/state unchanged. For ranged weapon5/form0/FormChange1 expect deployed refusal/beepOnly before range. Repeat valid planning three times: same explicit fields and state unchanged. |
+
+No test passes solely because planner and executor agree. All cost/MP/path
+literals above are hand-derived. For formation fatigue use a second copy of
+the direct-form fixture with formFatigue7=2/formFatigue8=1, stats90 and
+FixedRng(0): successful manual and automatic standalone reform each decrement
+stat7 by2/stat8 by1 exactly once under existing owner ordering; rejected
+resolveAttack keeps90/90 and consumes zero draws. Use an actual counting RNG
+passed to the function (existing Rng test pattern), not an unrelated local RNG.
+
+### T6: accepted consent and shell execution
+
+Keep the existing PendingChargeAttack unit/target/choice/ChargePlan fields;
+add `AttackPlan attackPlan; BattleUnit attackerAtRequest;
+std::vector<std::pair<int,BattleUnit>> targetsAtRequest;
+BattleUnit pricingUnitAtRequest; int currentSideAtRequest=0;`.
+The pricing snapshot is state.units[0] (existing quirk); ordered target
+snapshots come from unitsAt(target), including indices. No persistent/save
+fields. Full BattleUnit values intentionally reject stale strength/stats,
+formation/MP, position, supply, facing/history, arrival and type/weapon changes.
+
+Add a private executor declaration (and matching definition/callers):
+`AttackResult executeAttackPlan(const AttackPlan&, StackTargetChoice, bool charge,
+int chargeRolls);`. Replace old issueAttackOrderExecute calls with plans;
+remove selectApproachHex declaration/definition and duplicate highlight loop.
+No new public test seam is needed: buildSaveGame exposes the screen's real RNG
+state, existing model/dev access covers UI assertions.
+
+`issueAttackOrderWithChoice`: compute planAttack once before Charge evaluation;
+reject ordinary infeasibility before any gameplay work. Use plan.fromHexId for
+planCharge. Preserve arm clearing, stack choice order, free/paid and AI policy.
+Free Charge and ordinary/AI paths call executeAttackPlan with the chosen plan.
+Paid human Charge stores the plan and snapshots above, without movement.
+
+`resolvePendingChargeAttack`: move out/reset request as today; No returns
+without gameplay/RNG change. Yes recomputes planAttack and planCharge against
+current state. Require equivalentAttackPlan, exact stored unit/ordered target/
+pricing-unit snapshots, same currentSide and **all five ChargePlan fields**
+(refusal,needsConfirm,rollsUsed,cost,pool). Reject any mismatch as stale using
+existing rejection presentation; require fresh user command, no new modal,
+no silently renewed consent. An equal-cost alternative route is still stale.
+
+`executeAttackPlan`: revalidate plan equivalence immediately, Charge supply
+and current selected terms already checked by caller; no async boundary in
+commit. For nonempty path call executeMovePath with accepted vector directly,
+then create exactly the current move animation/log using that vector and its
+origin/destination. Retain current issueMoveOrder success bookkeeping without
+calling its path-recomputing wrapper. For direct case skip movement entirely.
+Call finalizeAttack once; its resolveAttack preflight cannot reject for
+movement/form/attack affordability after these checks. Remove normal
+move-then-undo rejection compensation. Do not call RNG previews or consume
+formation fatigue before commit. Finalize successful attack retains existing
+VP/undo/log/supply/combat exchange ordering.
+
+### T6/T7: integrated fixtures, purity, and mutation killers
+
+Use the existing charge_screen_test.cpp Harness and makeChargeableAttackModel,
+gameplay seed42 and AI seed43, enterAndDismissTurnModal, clickConfedPanel and leftClickHex. No new
+screen fixture. Base: MP10, stat9=85, supply8, moralePool1000, stat7=100;
+existing unit0 strength100 makes paid Charge rolls3/cost60; free variant
+stat9=90 makes rolls0/cost0. Default direct target506; approach variant moves
+attacker to504 using state.moveUnit before screen construction, defender506;
+its selected adjacent endpoint is505 (raw1), starting formation0 then
+Form3, Attack0. For a forced route, leave only504/505/506 passable locally;
+apply map changes before screen.enter, and rebuild occupancy after bulk edits.
+For forced505 path: postMove9, postForm6, successful finalMP0; verify
+MOVE origin504/destination505 then ATTACK; successful supply7 and dug-in false.
+Target defenders use existing high-stat stand-fast case when asserting final
+position, to prevent unrelated retreat outcome from masking approach effects.
+
+Named `[stage13][charge-integration]` cases:
+
+- `Approach paid consent Yes and No`: forced505, base paid parameters, snapshot
+  before answering. No via Escape preserves complete gameplay and both
+  buildSaveGame().rngState/aiRngState; no MOVE/CHARGE/ATTACK lines or animation.
+  Yes emits selected MOVE, CHARGE rolls3/cost60, ATTACK; Charge pool contribution−60 (pool940 before the separately existing combat
+  morale delta), pricing-unit Charge history contribution+3, supply7,
+  finalMP0, dug-in false and undo cleared. Charge is priced before form fatigue.
+- `Direct and approach free Charge`: stat9=90, both geometries; no confirm;
+  Charge pool contribution0, rolls0/cost0, supply7; approach still emits charged ordinary MOVE.
+- `Stale accepted route is not replaced`: use attacker505/target705; their
+  two common adjacent hexes604 and605 both cost1. Capture chosen604, then
+  block604 in live map while modal is open with605 still feasible at raw1. Reply Yes: reject, no MOVE, snapshot unchanged. Separate
+  sections alter MP10→9, formation0→1, target move506→507, target death+evict,
+  or insert friendly cap-two occupants at the accepted endpoint. Snapshot
+  **after** external mutation; Yes must not add gameplay or RNG changes.
+- `Stale accepted price roll and payer are rejected`: base paid direct and
+  approach; separately unit0.men100→105 (price60→63), stat9=85→86
+  (roll3→2, price40), moralePool1000→999 (still affordable), supply8→1,
+  historyStat+1. Same rejection/purity assertions. For unit-zero quirk with
+  attacker index!=0, construct a local extension of makeChargeableAttackModel: insert a payer
+  at index0/hex0, side0, type9001/class4, men=origMen97, arrival0, using a
+  copied and renamed roster UnitRecord id3; original attacker/defender become
+  indices1/2 and rosterIndex values1/2. Insert that record at the front of
+  model.set.roster.units too, set payer.rosterIndex0, and rebuildUnitIndex.
+  Select the actual attacker via devSelectHex(505) after the opening modal.
+  Leave attacker100/stat9=85, defender506 and all other base fields unchanged.
+  Paid rolls3 means58; changing only payer97→100 invalidates accepted58,
+  while attacker and ordinary plan remain unchanged.
+- `Ordinary shading is not Charge consent`: paid base with pool10; ordinary
+  plan/highlight true, armed click gets insufficient-morale notice, no move.
+  Supply1/free stat90 similarly gets Charge supply refusal; ordinary attack
+  stays feasible. Preserve stack selection before Charge and arm clearing.
+- `AI approach uses the shared plan and policy`: use current AI execution
+  entry (`devIssueAttack`, the driver’s actual seam), class5/form0
+  (aiShouldCharge true), supply8 and stat9=73 (threshold1.2: roll2 gives
+  exactly1.2 and fails strict greater-than, roll3 gives1.216). In a local
+  Harness variant change row9002’s Class1 to5 and append class5 copies of
+  the two existing class1 TERRFX rows before enter; all other values unchanged.
+  Use model.aiControlled[0]=true and the same forced504→505 approach. Paid price60,
+  pool1000 gives autoYes (60<250), pool240 gives autoNo (60<60 false),
+  pool10 refuses then ordinary fallback. No modal, same chosen forced path
+  and one MOVE in each executed case; autoYes Charge pool contribution−60/charged true,
+  autoNo contribution0/charged false, refusal fallback contribution0/charged false.
+  Assert final pool against initial plus independently accounted existing
+  comboMoraleAndVp attackerPoolDelta minus literal60 or0; the combat morale
+  writer remains active, so final pool is not blindly asserted940/240/10.
+  Keep class5 fixture's actual unitTypes row and kWeaponText weapon0; do not
+  mislabel the existing screen fixture's class1 row as actual cavalry.
+
+Use `s.buildSaveGame().rngState` AND `.aiRngState`, i.e. the exercised screen's
+actual streams, plus BattleState equality. Explicitly inspect unitsAt old/new
+hex, formation/MP/dugIn/supply/morale/history, VP owner/accumulators, undoEmpty
+or observable undo result, moveAnimating and log prefixes. For successful
+Charge, assert literal chargeCost60/0 (58 in the nonzero-attacker payer case)
+from returned result or CHARGE log; independently account combat morale/history
+contributions when asserting final pools/history, rather than treating these
+as Charge-only fields. Use current AttackResult/combat-log fields and the
+existing comboMoraleAndVp accounting fixture, with no new screen seam. Pure planner
+has no RNG argument; audit its call graph instead. Successful form fatigue
+is not rolled twice by preflight and commit.
+
+T7 corpus case `Real UNITTYPE projector and Grass approach contract`: existing
+corpus loaders, lookup IDs1001/1002/1003/1004/1008 and assert exact tuples in
+orders.md, WEAPON Range1 IDs200/201/202/600/601/602/603, TERRFX Grass tuples
+(3,3,0), (4,4,7), class3 (3,0,8), class5 (3,5,10). Construct corridor on
+synthetic geometry with real loaded tables and resolved class1 type1001,
+form0, MP13, Range0 weapon101: one Grass approach costs3, leaves10, Form3
+leaves7, Attack7 fits exactly; two Grass approach steps cost6, leave7,
+Form3 leaves4 and Attack7 refuses. Enemy type1002 (ZOC0) keeps this budget
+case independent from ZOC; separate neighbor1001/form1 projects, form0 does
+not;1003/form0 projects. No corpus skips; no asset mutation.
+
+Preserve existing independent normal/rear HTHCF stand-fast fixtures in
+charge_test.cpp: normal makeAttackChargeSet(97,2000,2000), rear
+(97,3000,2000), defender stats90/90/99/99, supply8, FixedRng(0), rear
+attackedFromDir alltrue. Require dispatch normal/rear respectively and
+outcome kNone/no retreat/no destruction; charged versus plain yields strictly
+higher defender stat7 AND stat8, price58, payer history+3. These existing
+inequality assertions discriminate the exchange gate without treating
+combat-output numbers as new evidence. Do not alter exchange formulas.
+
+| Mutant (one at a time) | Named assertion that must kill it |
+|---|---|
+| ZOC `zoc && (form1 || !change)`→`(zoc && form1) || !change` | first-occupant case: give type0 FormChange0 but ZOC0 and expect false |
+| Filter each occupant side instead of first-owned stack | first friendly/second enemy projector case stays false; inverse first enemy ZOC0/second friendly projector stays true under exact grouping |
+| Full-MP `<`→`<=` | F4/M4 step open, result3 |
+| Original-origin distance replaced by adjacent source | context102→103/O101/MP4 must block |
+| Drop MP1 collapse in movement | MP4/Move3 preview result0/debit4 and no second endpoint |
+| Apply collapse before gate as a free-step exemption | both-ZOC MP1/Move1 must reject |
+| Do not debit approach | approach component case movement.resultMp5/executionDebit1 |
+| Omit formation cost or Attack from complete budget | component MP5 case rejects, MP6 exact case accepts |
+| Omit formation MP1 collapse | direct MP4/Form3/Attack1 rejects before RNG; standalone toggle ends0 |
+| Choose cheapest before full feasibility | candidate selected203, not202/rejection |
+| Reverse hex-ID tie | feasible tie selects202 |
+| Recompute route on accepted Yes | stale604→605 case unchanged/noMOVE |
+| Ignore price/roll/pool/payer changes | each stale-terms section unchanged/noCHARGE |
+| Defer validation until after movement/form | failed approach/direct states, actual RNG, VP, undo and logs equal pre-response |
+| Remove normal or rear HTHCF conjunct | corresponding stand-fast charged-versus-plain strict stat7/stat8 assertions |
+
+For every mutant retain file/site, exact semantic edit, tag/test-name filter,
+failed assertion, restored green result. Do not accept an unrelated gate's
+failure as evidence. Required full/RE/grind/repeat commands remain those above.
+
+
 ## Task 4: Implement the verified shared ZOC and movement-step contract
 
 **Files:** `movement.h`, `movement_flow.cpp`, shared primitives in
 `movement.cpp` only if required by T1; `movement_cost.cpp` only for the verified
 cost/gate boundary; create `engine/tests/movement_zoc_test.cpp`; directly
 invalidated cases in `movement_test.cpp`; `engine/CMakeLists.txt`;
-`re/notes/orders.md`. **Ledger index:** S10-2; S10-3 is paid but verify the split
+`re/notes/orders.md`; `combat.h/.cpp` solely for the unchanged hexDistance
+hoist. **Ledger index:** S10-2, S8-7, S11-1, S11-4 for the combat touches;
+S10-3 is paid but verify the split
 is preserved. **Dispatch gate:** T1's complete verified prescriptions and T3
 structural approval must both be present.
 
@@ -453,8 +907,9 @@ Explicitly add any other permitted path actually changed; no blanket staging.
 ## Task 5: One read-only ordinary attack and approach planner
 
 **Files:** create `engine/src/rules/attack_plan.h`, `attack_plan.cpp`, and
-`engine/tests/attack_plan_test.cpp`; `engine/CMakeLists.txt`; minimal preview
-changes in `combat.h/.cpp` or `orders.h/.cpp` only as bound by T1.
+`engine/tests/attack_plan_test.cpp`; `engine/CMakeLists.txt`; minimal preview/preflight
+changes in `combat.h/.cpp` and `orders.h/.cpp` only as bound by T1;
+`engine/src/gamedata/terrfx.h` comment-only correction of stale Flee uncertainty.
 **Ledger index:** S10-2, S11-1, S8-7, S11-4 for combat touches; S11-2/S11-3 for
 orders touches (S11-3 triggers only if `planCharge` itself is touched).
 
@@ -679,11 +1134,11 @@ confirmation and atomic rejection → T6; all validation and named-gate mutation
 → T4–T7; notes, ledger, final separate audits and PR → T8. Every task inherits
 foreground execution, isolated builds/dependencies, preservation and brief rules.
 
-API consistency checked against current headers: `AttackMpPreview` has no cost
-member; `AttackFormationPreview` does; paths exclude origin; `ChargePlan` has
+API consistency: at the task base `AttackMpPreview` has no cost member;
+T5 explicitly adds cost/resolved and extends `AttackFormationPreview` with
+resultMp; paths exclude origin; `ChargePlan` has
 five listed fields; `BattleState` supports equality and `StdRng` serialization is
-available. New pin-sensitive APIs are deliberately a reviewed T1 deliverable,
-not fictitious existing declarations. T4–T7 cannot dispatch before their complete
+available. New APIs above are explicit T4/T5 declarations to implement, not existing declarations. T4–T7 cannot dispatch before their complete
 executable amendment passes both reviews. No constants or free-approach debit
 have been inferred from decompiler uncertainty.
 
