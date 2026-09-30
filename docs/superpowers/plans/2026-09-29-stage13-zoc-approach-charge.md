@@ -692,9 +692,46 @@ remove selectApproachHex declaration/definition and duplicate highlight loop.
 No new public test seam is needed: buildSaveGame exposes the screen's real RNG
 state, existing model/dev access covers UI assertions.
 
-`issueAttackOrderWithChoice`: compute planAttack once before Charge evaluation;
-reject ordinary infeasibility before any gameplay work. Use plan.fromHexId for
-planCharge. Preserve arm clearing, stack choice order, free/paid and AI policy.
+Retain these existing private declarations in `battle_screen_input.h`, updating
+their contracts and matching definitions in T3's `battle_screen_attack.cpp`:
+
+```cpp
+bool attackWouldExecute(int attackerIdx, int targetHexId) const;
+std::optional<StackTargetChoice> resolveOrDeferStackChoice(int unitIdx, int toHexId);
+AttackResult issueAttackOrderWithChoice(int unitIdx, int toHexId, StackTargetChoice choice);
+```
+
+`attackWouldExecute` returns `planAttack(model_.state, attackerIdx, targetHexId,
+unitTypes_, weapons_, model_.set.map, tileInfo_, terrFx_, transFx_).result.ok`.
+Do not dereference the attacker before this validating call. Its header and
+definition must describe complete direct/approach ordinary feasibility; replace
+the obsolete current-hex-only/attackEligibilityFrom-only contract. This pure
+probe runs **before** the existing stack-choice dispatch, not only after it.
+
+`issueAttackOrder` retains its side/selection checks, then calls
+`resolveOrDeferStackChoice`. That function first calls the updated probe;
+infeasibility returns kNone and proceeds to the ordinary rejection path.
+Success consults the existing stackChoiceRequired: a human two-unit Specialist
+target defers with the existing PendingStackChoiceAttack, even when movement
+is needed; AI retains kJustCombat (or kBothUnits for FishInBarrel). No movement,
+formation, Charge evaluation, gameplay mutation or RNG precedes this picker.
+Preserve the existing deliberate suppression of infeasible Specialist pickers.
+Correct resolveOrDeferStackChoice's header: its caller is issueAttackOrder,
+and rejected feasibility is surfaced by issueAttackOrderWithChoice's planner.
+
+`resolvePendingStackChoiceAttack` keeps its existing signature, reset and replay
+through issueAttackOrderWithChoice with the answered choice; no new pending
+fields or modal owner. The picker chooses a defender, not a route/price consent.
+Recompute the complete plan after that asynchronous boundary; if now infeasible,
+reject without movement or RNG and without reopening the picker. Only a later
+paid Charge confirmation stores and binds an accepted route/price as below.
+
+`issueAttackOrderWithChoice`: compute planAttack on each entry, including a
+resumed stack answer, before dereferencing the attacker for Charge evaluation;
+reject ordinary infeasibility before any gameplay work. Preserve the existing
+arm-clearing policy on valid-side attack attempts, including rejection. Use
+plan.fromHexId for planCharge. Update its header to describe this fresh shared
+plan and the already-resolved choice. Preserve free/paid and AI policy.
 Free Charge and ordinary/AI paths call executeAttackPlan with the chosen plan.
 Paid human Charge stores the plan and snapshots above, without movement.
 
@@ -719,6 +756,69 @@ formation fatigue before commit. Finalize successful attack retains existing
 VP/undo/log/supply/combat exchange ordering.
 
 ### T6/T7: integrated fixtures, purity, and mutation killers
+
+In `battle_screen_test.cpp`, add named case `Specialist approach offers choice
+before exact movement` with `[stage13][charge-integration]`, reusing
+makeSpecialistStackTestModel and Harness. Construct fresh sections for BOTH
+Range0 and Range1, and for each of the two answers:
+
+- Pass Harness a local kWeaponText variant whose existing row501 (index0)
+  has Range0 or1 respectively; retain row505/index1 unchanged. Pass a local
+  kUnitTypeTextWithMp variant appending a `ZOC` column with value0 in every row. Row9004
+  remains index3/class3/Stack1/FormChange1/MP5; do not use the misleading
+  class1 row9002 named Cavalry. Existing roster resolution stays valid because
+  IDs and row order are unchanged. Attacker0 has typeIdx3/weaponIdx0; both
+  defenders1/2 have typeIdx0 (9001/class4/Stack1), weaponIdx0. These are the
+  existing fixture's two ordered targets: kJustCombat selects index1 and
+  kJustArtillery index2 even though both synthetic defenders have type9001;
+  fixupDefenderSet's class3 branch selects by ordered slot, not weapon/type.
+- Move attacker0 from505 to504 with state.moveUnit before screen construction;
+  synchronize its roster hex504. Keep both enemies at506 and assert
+  unitsAt(506)=={1,2}. Set attacker formation1, MP5, supply8, men/origMen100,
+  fired=false/outcomeCode0; all three units' stat7/8/9/10/11=90, men100/arrivalTurn0,
+  attackedFromDir allfalse. Both sides human, currentSide0, Charge unarmed.
+  Set every map tile999, then open504/505/506 with tile1 using column-major
+  indices154/155/156 on the existing 30x30 map; keep road/rail/elevation0.
+  Modify only this Harness's TERRFX text before enter: class3/formation1/
+  terrain1 has Move1, Form3, Attack0. Existing class3 row already supplies
+  these costs; keep its other fields and the class4 rows unchanged. ZOC0
+  prevents projector gates; tile1/TRANSFX mask1 resolves Grass terrain1.
+- Construct screen with gameplay seed42 and AI seed43; enter, dismiss opening
+  turn modal, devSelectHex(504), then snapshot BattleState and BOTH actual
+  buildSaveGame RNG strings. Attach an existing CombatLog to h.ctx before
+  enter. Call the planner using locally parsed copies of these exact tables
+  and the screen's state/map: literal from505/path{505}, origin504/dest505,
+  terrainCost1/executionDebit1/resultMp4, needsReform=false, formationCost0,
+  resultFormation1/mpAfterFormation4, Attack resolved=true/cost0/budget4,
+  finalAttackMp0. Distances504→506=2 and505→506=1; form1 avoids reform and
+  deployment refusals. There is only one reachable target-adjacent endpoint.
+- First issue devIssueAttack(ctx,5,6), the existing map-order dispatch seam:
+  require stackChoiceModalOpen(), labels Just Combat/Just Artillery, complete
+  gameplay equality, unchanged actual RNG strings, no move animation, and
+  zero `MOV|`, `ATK|`, `CHARGE|` log lines. This assertion independently kills
+  a current-hex-only probe: at distance2 the old probe skips the picker and
+  executes the feasible approach immediately with its default defender.
+- Answer Escape for kJustCombat or Enter for kJustArtillery (Escape is the
+  existing forced choice's left answer, not cancellation). Require picker
+  closed, exactly one `MOV|` with `from=504 to=505|mp=4`, followed by exactly
+  one `ATK|` with `att=0(` and `def=1(` or `def=2(` respectively; no Charge
+  log. Forced corridor plus the literal planner vector proves exact {505}
+  approach. Assert fired=true/finalMP0/supply7 and undo cleared. Do not assume
+  the final combat position or unchanged other-defender stats: existing
+  break/morale consequences remain active. The log captures movement before
+  any later combat advance, with no new public test seam.
+
+Add `Infeasible Specialist approach suppresses choice` from the same local
+setup for each Range0/1, changing only class3/form1/terrain1 Attack0→5 in
+TERRFX before enter. Movement alone still yields505/raw1/resultMP4, but
+post-form4<Attack5, so planAttack rejects/no plan. Initial click must reject,
+open no stack picker, and leave gameplay, actual RNG, undo, animation and all
+three log prefixes unchanged (ordinary rejection presentation may open).
+This independently kills deleting the pre-modal feasibility gate. Also add
+a section that opens the feasible picker, externally blocks505, snapshots
+after that edit, then answers either button: fresh planning must reject with
+the same no-commit assertions and no reopened picker. This checks the replay
+boundary independently of the initial feasibility probe.
 
 Use the existing charge_screen_test.cpp Harness and makeChargeableAttackModel,
 gameplay seed42 and AI seed43, enterAndDismissTurnModal, clickConfedPanel and leftClickHex. No new
@@ -829,6 +929,9 @@ combat-output numbers as new evidence. Do not alter exchange formulas.
 | Omit formation MP1 collapse | direct MP4/Form3/Attack1 rejects before RNG; standalone toggle ends0 |
 | Choose cheapest before full feasibility | candidate selected203, not202/rejection |
 | Reverse hex-ID tie | feasible tie selects202 |
+| Restore attackWouldExecute's current-hex-only attackEligibilityFrom probe | `Specialist approach offers choice before exact movement`: Range0 AND Range1 first click opens picker, no MOV/ATK and unchanged actual RNG |
+| Remove resolveOrDeferStackChoice's feasibility gate | `Infeasible Specialist approach suppresses choice`: Attack5 against postMove4 opens no picker |
+| Reuse pre-picker feasibility after answer | blocked505-after-picker section rejects without movement/gameplay/RNG change |
 | Recompute route on accepted Yes | stale604→605 case unchanged/noMOVE |
 | Ignore price/roll/pool/payer changes | each stale-terms section unchanged/noCHARGE |
 | Defer validation until after movement/form | failed approach/direct states, actual RNG, VP, undo and logs equal pre-response |
@@ -974,10 +1077,20 @@ Header-owner and roster-join watches below apply if their sites become necessary
   `leftClickHex`, and `UiEvent::key(UiKey::Escape)` patterns in
   `charge_screen_test.cpp`. Do not create `battle_screen_input_test.cpp` or
   duplicate the screen fixture. New cases carry `[stage13][charge-integration]`.
-- [ ] Route `recomputeMoveRange` attack shading, human attack orders, and
+- [ ] In existing `battle_screen_test.cpp`, add the T1-defined Range0/1
+  Specialist stacked-approach picker, both answer, Attack5 refusal, and
+  blocked-after-picker cases using makeSpecialistStackTestModel/Harness.
+  Assert literal budgets, chosen defender indices, pre-move picker purity,
+  actual screen RNG and exact forced-path MOV log independently.
+- [ ] Route `recomputeMoveRange` attack shading, pre-modal attackWouldExecute,
+  human attack orders, and
   existing AI attack execution through T5's planner. Remove the duplicated
   approach selection function and candidate loop. Shading means ordinary
   attack feasibility, not affordability or consent for an armed Charge.
+  Replace the obsolete current-hex-only header/definition comments. Preserve
+  resolveOrDeferStackChoice's existing pending owner/AI answers, and recompute
+  in issueAttackOrderWithChoice after resolvePendingStackChoiceAttack resumes;
+  do not move or evaluate Charge before the human's existing picker resolves.
 - [ ] Evaluate `planCharge` at the selected approach before movement. Retain
   stack-choice-before-Charge order, supply rules, unit-zero pricing/history,
   AI `aiShouldCharge` and auto-answer policy, and transient arm clearing.
@@ -1009,6 +1122,7 @@ Header-owner and roster-join watches below apply if their sites become necessary
   expected animation/log behavior. Use current input/screen seams first; if a
   header test seam is genuinely necessary, pay its actual ledger triggers.
 - [ ] Run tag red/green, full gates and grinds; kill stale-path, stale-price,
+  current-hex-only picker probe, missing picker feasibility/replay preflight,
   missing preflight, and wrong debit mutations. Commit explicit paths and pass
   spec then quality review. The reviewer traces existing AI call sites to the
   same planner rather than accepting a human-only test as AI coverage.
@@ -1040,7 +1154,8 @@ already paid, not a new fold. Do not reopen paid S8-6/S8-13 without a new issue.
 - [ ] Execute and record the named mutation matrix: ZOC projector boolean;
   full-MP comparison; actual-original-origin distance; one-MP transition;
   movement budget; movement debit; formation/attack budget; candidate feasible
-  filter; tie order; stale path; stale Charge price/roll; normal HTHCF; rear
+  filter; tie order; current-hex-only picker probe; missing picker feasibility
+  and post-answer revalidation; stale path; stale Charge price/roll; normal HTHCF; rear
   HTHCF. Each mutation records file/site, one-line semantic change, exact test
   filter, failed named assertion, and restored green result. Rebuild after each
   mutation. A failure at an unrelated gate is not a killed named-gate mutant.
@@ -1091,7 +1206,7 @@ in previously touched files only, with ledger rows briefed first.
 
 ```sh
 wc -l engine/src/rules/movement.cpp engine/src/rules/movement_cost.cpp engine/src/rules/movement_flow.cpp engine/src/rules/combat.cpp engine/src/shell/screens/battle_screen.cpp engine/src/shell/screens/battle_screen_input.cpp engine/src/shell/screens/battle_screen_attack.cpp engine/src/shell/screens/battle_hud.cpp
-rg -n 'selectApproachHex|attackEligibilityFrom|planCharge|issueAttackOrderExecute' engine/src
+rg -n 'selectApproachHex|attackEligibilityFrom|attackWouldExecute|resolveOrDeferStackChoice|planAttack|planCharge|issueAttackOrderExecute' engine/src
 rg -n 'ZOC.*NOT modeled|approach.*free|free.*approach|debit.suppression' engine/src/rules engine/src/shell/screens re/notes/orders.md re/notes/combat.md
 ```
 
