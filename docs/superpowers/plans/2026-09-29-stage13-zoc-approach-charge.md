@@ -817,8 +817,9 @@ three log prefixes unchanged (ordinary rejection presentation may open).
 This independently kills deleting the pre-modal feasibility gate. Also add
 a section that opens the feasible picker, externally blocks505, snapshots
 after that edit, then answers either button: fresh planning must reject with
-the same no-commit assertions and no reopened picker. This checks the replay
-boundary independently of the initial feasibility probe.
+the same no-commit assertions and no reopened picker. This is an end-to-end
+replay safety regression, not proof that an isolated redundant check ran:
+executeAttackPlan revalidation and executeMovePath preflight also reject505.
 
 Use the existing charge_screen_test.cpp Harness and makeChargeableAttackModel,
 gameplay seed42 and AI seed43, enterAndDismissTurnModal, clickConfedPanel and leftClickHex. No new
@@ -931,13 +932,13 @@ combat-output numbers as new evidence. Do not alter exchange formulas.
 | Reverse hex-ID tie | feasible tie selects202 |
 | Restore attackWouldExecute's current-hex-only attackEligibilityFrom probe | `Specialist approach offers choice before exact movement`: Range0 AND Range1 first click opens picker, no MOV/ATK and unchanged actual RNG |
 | Remove resolveOrDeferStackChoice's feasibility gate | `Infeasible Specialist approach suppresses choice`: Attack5 against postMove4 opens no picker |
-| Reuse pre-picker feasibility after answer | blocked505-after-picker section rejects without movement/gameplay/RNG change |
+| Reuse pre-picker feasibility after answer (isolated redundant-check mutation) | Explicit exemption: executeAttackPlan revalidation and executeMovePath preflight still reject blocked505, so no observable defect distinguishes this isolated mutation. Keep the blocked505 replay/purity regression; do not claim it kills this mutant or add instrumentation/test seams. |
 | Recompute route on accepted Yes | stale604→605 case unchanged/noMOVE |
 | Ignore price/roll/pool/payer changes | each stale-terms section unchanged/noCHARGE |
 | Defer validation until after movement/form | failed approach/direct states, actual RNG, VP, undo and logs equal pre-response |
 | Remove normal or rear HTHCF conjunct | corresponding stand-fast charged-versus-plain strict stat7/stat8 assertions |
 
-For every mutant retain file/site, exact semantic edit, tag/test-name filter,
+For every nonexempt mutant retain file/site, exact semantic edit, tag/test-name filter,
 failed assertion, restored green result. Do not accept an unrelated gate's
 failure as evidence. Required full/RE/grind/repeat commands remain those above.
 
@@ -1122,8 +1123,10 @@ Header-owner and roster-join watches below apply if their sites become necessary
   expected animation/log behavior. Use current input/screen seams first; if a
   header test seam is genuinely necessary, pay its actual ledger triggers.
 - [ ] Run tag red/green, full gates and grinds; kill stale-path, stale-price,
-  current-hex-only picker probe, missing picker feasibility/replay preflight,
-  missing preflight, and wrong debit mutations. Commit explicit paths and pass
+  current-hex-only picker probe, missing picker feasibility, authoritative
+  execution-validation and wrong debit mutations from the matrix. Record the
+  isolated post-picker redundant-check exemption; retain its functional replay
+  safety test. Commit explicit paths and pass
   spec then quality review. The reviewer traces existing AI call sites to the
   same planner rather than accepting a human-only test as AI coverage.
 
@@ -1154,11 +1157,13 @@ already paid, not a new fold. Do not reopen paid S8-6/S8-13 without a new issue.
 - [ ] Execute and record the named mutation matrix: ZOC projector boolean;
   full-MP comparison; actual-original-origin distance; one-MP transition;
   movement budget; movement debit; formation/attack budget; candidate feasible
-  filter; tie order; current-hex-only picker probe; missing picker feasibility
-  and post-answer revalidation; stale path; stale Charge price/roll; normal HTHCF; rear
+  filter; tie order; current-hex-only picker probe; missing picker feasibility;
+  authoritative execution-validation; stale path; stale Charge price/roll; normal HTHCF; rear
   HTHCF. Each mutation records file/site, one-line semantic change, exact test
   filter, failed named assertion, and restored green result. Rebuild after each
   mutation. A failure at an unrelated gate is not a killed named-gate mutant.
+  Record the matrix's justified isolated post-picker redundant-check exemption
+  instead of requiring a killed mutant; the blocked505 functional test remains.
 - [ ] Add corpus-backed assertions for T1's data columns and a bounded real
   approach/ZOC scenario using existing corpus loaders. Synthetic tests must
   continue to carry hand-derived expectations; a recorded grind output is not
