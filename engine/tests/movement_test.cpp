@@ -377,6 +377,12 @@ TEST_CASE("legalMoves floods within the unit's MP budget on a uniform map") {
         CHECK(reached.at(hexId) == 1);
     }
     CHECK(reached.count(200) == 0);  // 2 hex-steps away, exceeds mp=1
+    // The cost1 boundary above also stops at zero MP. A cost2 first edge
+    // keeps that expansion guard permissive and isolates affordability.
+    const auto expensive = legalMoves(st, 0, unitTypes, map, tileInfo,
+                                     makeUniformTerrFx(/*cost=*/2), transFx);
+    CHECK(expensive.size() == 1);
+    CHECK(expensive.at(202) == 0);
 }
 
 TEST_CASE("legalMoves excludes an enemy-occupied hex as a move destination") {
@@ -604,12 +610,13 @@ TEST_CASE("legalMoves/computeMovePath/executeMove: a Stack-pair-incompatible fri
     // A: cavalry (Stack 1) at 202. B: friendly infantry (Stack 1) at 203 --
     // A's only neighbor toward the target, and (this map's own uniform
     // 1-cost grid geometry) the ONLY hex affordable between A and T within
-    // A's 2 MP: every OTHER 2-step route from 202 lands somewhere other than
+    // A's 3 MP (two usable steps after the MP1 collapse): every OTHER
+    // 2-step route from 202 lands somewhere other than
     // 204 (T), so 203 is the sole candidate transit hex, not just the
     // cheapest one. T: 204, empty, hex-distance 2 from A.
     ScenarioSet set = makeSet(
         {
-            makeUnit(1000, 0, /*hexId=*/202, 0, /*unitTypeId=*/1004, /*movePoints=*/2),  // cavalry A
+            makeUnit(1000, 0, /*hexId=*/202, 0, /*unitTypeId=*/1004, /*movePoints=*/3),  // cavalry A
             makeUnit(1001, 0, /*hexId=*/203, 0, /*unitTypeId=*/1001, /*movePoints=*/2),  // infantry B
         },
         unitTypes);
@@ -660,9 +667,10 @@ TEST_CASE("legalMoves: a hex already at the 2-unit stacking cap blocks BOTH tran
     const TerrFxTable terrFx = makeStackTerrFx(/*cost=*/1);
     const TransFxTable transFx = makeUniformTransFx();
 
+    // MP3 opens the two-step budget, so the cap itself blocks transit to 204.
     ScenarioSet set = makeSet(
         {
-            makeUnit(1000, 0, /*hexId=*/202, 0, /*unitTypeId=*/1004, /*movePoints=*/2),  // cavalry, mover
+            makeUnit(1000, 0, /*hexId=*/202, 0, /*unitTypeId=*/1004, /*movePoints=*/3),  // cavalry, mover
             makeUnit(1001, 0, /*hexId=*/203, 0, /*unitTypeId=*/1001, /*movePoints=*/2),  // stacker 1
             makeUnit(1002, 0, /*hexId=*/203, 0, /*unitTypeId=*/1006, /*movePoints=*/2),  // stacker 2 -- hex full
         },
@@ -717,7 +725,7 @@ TEST_CASE("computeMovePath returns the cheapest hex sequence, empty when unreach
     const TerrFxTable terrFx = makeUniformTerrFx(/*cost=*/1);
     const TransFxTable transFx = makeUniformTransFx();
 
-    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/202, 0, 9001, /*movePoints=*/2)}, unitTypes);
+    ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/202, 0, 9001, /*movePoints=*/3)}, unitTypes);
     BattleState st = buildBattleState(set);
 
     // Direct neighbor: one-hex path. 302 (col3,row2) is a direct hexNeighbors
@@ -725,7 +733,8 @@ TEST_CASE("computeMovePath returns the cheapest hex sequence, empty when unreach
     // rules/movement.cpp's hexNeighbors).
     CHECK(computeMovePath(st, 0, unitTypes, map, tileInfo, terrFx, transFx, 302) == std::vector<int>{302});
     // Two-step path: (2,2) -[103]-> (1,3) -[3]-> (0,3) -- re-derived via
-    // floodFillMoveRange's own Dijkstra (uniform cost=1, mp=2) against the
+    // floodFillMoveRange's own Dijkstra (uniform cost=1, mp=3; collapse
+    // stops a third step) against the
     // corrected hexNeighbors table; 103 is the unique cost-1 predecessor of
     // 3 within budget.
     CHECK(computeMovePath(st, 0, unitTypes, map, tileInfo, terrFx, transFx, 3) ==

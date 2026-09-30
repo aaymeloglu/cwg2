@@ -334,10 +334,14 @@ the dumps corroborate it byte-for-byte, below):
   auto-shifted to formation 1 (line/deployed) before it fires — the original
   never lets infantry attack from march, it silently reforms them. Corroborated
   by `FUN_00491760` (the move-and-attack MP-budget sub-check inside
-  `combat_DrlCanWeAttack`), which force-sets `unk_0x9c[+0x14]=1` for the SAME unit
-  set and charges the `state_BuildTerrainEffects +0x14` (TerrFxRow "Form") cost —
-  so the ONLY formation-driven block is an unaffordable reform (MP short → returns
-  1 → the ordinary "no chance of attacking … at this range" rejection). There is
+  `combat_DrlCanWeAttack`), which, for Range0, temporarily sets `unk_0x9c[+0x14]=1` for that unit
+  set and budgets `state_BuildTerrainEffects +0x14` (TerrFxRow "Form").
+  **Stage13 correction:** Range1 also gets the queued reform but this helper
+  early-returns on Range>0 after target Attack affordability alone. Original
+  budget omits that Range1 Form/approach cost; the port deliberately requires
+  complete feasibility. Actual F subtracts Form and collapses remainder1 to0;
+  planning must use that resulting MP before any live fatigue/RNG. Ordinary
+  approach M is charged, not suppressed (orders.md Stage13 caller matrix). There is
   NO standalone "wrong formation" reject code. Formation-value direction pinned by
   this: formation **1** is DEPLOYED (infantry line, cavalry mounted), **0** MOBILE
   (infantry march, cavalry dismounted) — the auto-change targets 1, and
@@ -483,7 +487,7 @@ sample):
 | `+0x8c` | `.UDT` col 12 hexId | 43/43 (already pinned, udt.md) |
 | `+0x90`/`+0x94` | (col,row) decode of `+0x8c` | 43/43 (already pinned) |
 | `+0x9c` | **supply count (SP)** — NEW pin, upgrades orders.md's "+0x9c gate" | see below |
-| `+0xa0` | current MP | 43/43 vs `.UDT` col 15 (already pinned, udt.md); dynamically confirmed 18→8 after Radford's 7-hex move |
+| `+0xa0` | current MP | 43/43 vs `.UDT` col 15 (already pinned, udt.md); dump delta18→8 spans turn1 pristine to turn2 post-attack; not a seven-hex movement measurement (orders.md Stage13 pin) |
 | `+0xb0` | formation (2-way bool) | already pinned, orders.md §3b; dynamically confirmed — see below |
 | `+0xb4` | side | already pinned |
 | `+0xb8` | **origMen** (static) | **CORRECTED this pass** — see types.h |
@@ -6108,3 +6112,59 @@ and is used by `calcAttackNumber`; the distinct firepower elevation factor
 still uses a 1.0 no-op. Earlier Task 10/Wave 5 statements about an untraced
 cover gate describe their historical checkpoints; the Stage 12 T3/T4
 checkpoints above describe the current cover and ratio behavior.
+
+
+## Stage 13: approach preflight and Charge price checkpoint
+
+At reviewed code checkpoint `5fb36b8`, the new `planAttack` composes complete
+ordinary eligibility with exact movement previews. Shading, the pre-picker
+probe and human/AI execution share it. Range0/1 approaches select the cheapest
+fully feasible (raw cost, hex ID) endpoint, not the original penultimate-path
+engine. Movement uses all-visible ZOC, a fixed command origin and hypothetical
+MP with the executor's 1→0 collapse, safely skipping invalid map neighbors.
+These bounded differences from original visibility, raw flood budgeting and
+edge reads are detailed in orders.md's Stage 13 caller matrix. Range1 now
+requires the whole move/form/Attack budget rather than `00491760`'s original
+target-Attack-only precheck; Range>1 remains direct only.
+
+Approach movement is charged (`0044d4e0:44d55f` → `0045c1e0`, flags 0,0,0).
+Budgeting is read-only and remains distinct from that debit, from original
+terminal attack move-up (`0048a330` → `00415420`), and from retreat's Flee/
+suppression flags (`0044d710:44d78b`, 0,1,1). The port's final attack MP=0
+policy is unchanged. Manual and automatic reform share the pinned MP1
+collapse; complete attack preflight now precedes reform fatigue/RNG. Rejected
+or declined orders preserve gameplay and actual RNG; stale Charge consent
+rejects before exact-path movement or committed logs/animation.
+
+T6 (`6f47f03`) also fixes price sampling: 100 men/three rolls quotes 60,
+whereas the old post-return-fire reread of 99 men debited 59. Original
+`0044d35e` loads unit-zero absolute roster `+0xbc`, `0044d365` multiplies,
+`0044d36a` divides by −5, `0044d36c` debits and `0044d383` adds history,
+before `0044d3c2` calls `0048aba0`. Quote instructions `00464bf9` and
+`00464c09` read strength and divide by 5. Independent raw evidence:
+`/private/tmp/cwg2-stage13-t6-price-evidence/price-pin.txt`; independently
+rechecked in the T6 spec review's `price-apply-raw.txt` and
+`price-quote-raw.txt`. No oracle was used.
+
+The port captures one local pre-exchange cost and reuses it for the result
+and existing pool write. Accepted 60 survives the casualty; separate payer
+97 still costs 58, free Charge 0. History remains at its existing late write
+because `refreshUnitMorale` reads it during combat. The old claim that late
+strength sampling was timing-equivalent is superseded: neither history
+writes nor strength reads commute across the exchange. Full original timing
+is not reconstructed by this bounded fix.
+
+Both normal `0048aba0` and rear `0048c510` HTHCF guards have independently
+killed mutants at their intended fatigue assertions; the rear conjunct is
+§1b Charge's Stage 11 T4 correction, not an absent guard. This preserves the
+**existing** port exchange. Stage 12 #22 is closed for existing callers only:
+the original first defender forward-family shot and second attacker
+HandtoHand shot remain unmodeled as separate exchanges, and the current
+HandtoHand return has different timing. Original `00464330` pre-fire policy
+remains unported. No Stage 13 test or grind equality claims otherwise.
+
+The implementation plan's close-out records the actual 1297/1297 and
+1,370,575-assertion checkpoint, 61 rebuilt killed mutations, repeated corpus/
+Stage 13 runs and unchanged grind streams. Whole-stage spec/quality audits,
+root play build and final PR/CI checks are still pending at this documentation
+checkpoint; these are T7 code results, not future audit results.

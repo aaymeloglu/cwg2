@@ -269,14 +269,13 @@ void AiTurnDriver::dispatchMoveOrAttack(AppContext& ctx, const AiOrder& order, i
         // it and getting rejected. devAttackRangePtr() -- the SAME
         // move-and-attack-AWARE attackable-enemy-hex set the map's own
         // shading overlay computes (recomputeMoveRange's citation,
-        // battle_screen_input.cpp: "current hex OR any move destination" for
-        // Range<=1 attackers via a per-candidate-hex attackEligibilityFrom
-        // probe, current-position-only for Range>1) -- is the right
+        // battle_screen_input.cpp: shared planAttack for fully feasible
+        // Range<=1 approaches, current-position-only for Range>1) -- is the right
         // predicate here, NOT a bare current-hex/current-MP
         // attackEligibilityFrom probe: this driver's own devIssueAttack call
         // below composes issueAttackOrderWithChoice's move-and-attack path
-        // (battle_screen_input.cpp) for melee orders whose target is out of
-        // CURRENT reach but reachable by moving first -- a naive
+        // (battle_screen_attack.cpp, also using planAttack) for melee orders
+        // whose target is out of CURRENT reach but reachable by moving first -- a naive
         // current-position-only probe would reject those before ever
         // trying, wrongly, which a fix-round regression tooth caught
         // (ai_battle_e2e_test.cpp's own Wave 7 Task K test: an AI group

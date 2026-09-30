@@ -45,7 +45,8 @@ namespace cwg2 {
 //     cost rule. A cost that exceeds the unit's remaining MP rejects the
 //     order (no partial toggle, matching the terrain-cost gate's own
 //     "0 < cost <= mp" shape movement.cpp's flood-fill already applies).
-// On success: formation flips, MP decrements by the resolved cost, the
+// On success: formation flips, MP decrements by the resolved cost and
+// collapses a remainder of 1 to 0 (0045dc00, Stage 13 T1 pin), the
 // move-range shading is left for the CALLER to recompute (orders.md §3b:
 // "recomputes the move range" -- battle_screen.cpp's own
 // recomputeMoveRange(), already wired for every other selection/move
@@ -158,6 +159,7 @@ struct AttackFormationPreview {
     std::string reason;
     int cost = 0;
     int resultFormation = 0;
+    int resultMp = 0; // supplied MP when exempt; mpAfterDebit after affordable reform
 };
 AttackFormationPreview computeAttackFormationPreview(int hexId, int formation, int mp, int unitTypeIdx,
                                                       int weaponIdx, const SpreadTable& unitTypes,

@@ -353,6 +353,7 @@ AttackFormationPreview computeAttackFormationPreview(int hexId, int formation, i
                                                       const TransFxTable& transFx) {
     AttackFormationPreview out;
     out.resultFormation = formation;
+    out.resultMp = mp;
 
     BattleUnit scratch;
     scratch.hexId = hexId;
@@ -386,6 +387,7 @@ AttackFormationPreview computeAttackFormationPreview(int hexId, int formation, i
         return out;
     }
     out.cost = cost.total;
+    out.resultMp = mpAfterDebit(mp, cost.total);
     out.resultFormation = formation == 0 ? 1 : 0;
     return out;
 }
@@ -464,7 +466,7 @@ OrderResult applyFormationToggle(BattleState& state, int unitIdx, const SpreadTa
     entry.before = unit;  // snapshot BEFORE any mutation -- restores formation, mp, AND dugIn on undo
 
     unit.formation = unit.formation == 0 ? 1 : 0;
-    unit.mp -= cost.total;
+    unit.mp = mpAfterDebit(unit.mp, cost.total); // 0045dc00 also collapses remainder 1 to 0
     // A formation change clears dug-in (Stage 6 playtest pass 5 item 4):
     // state_ApplyFormationChange (0045dc00:90) writes `dugInFlags = 0` on the
     // reforming unit -- re-forming breaks entrenchment. Captured in `entry.before`

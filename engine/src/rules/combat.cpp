@@ -44,61 +44,6 @@ bool attackerIndexValid(const BattleState& state, int attackerIdx) {
 
 }  // namespace
 
-// True hex (cube/axial) distance on the staggered col*100+row grid -- the
-// SAME distance metric canAttackHex's own range check, the return-fire reach
-// gate, retreat-hex ordering, and the AI planner/driver's own reach probes
-// all share (this function's own long-standing DRY citation below, unchanged
-// by this fix). Promoted to combat.h (Stage 7 Task 13): the AI planner's own
-// countEnemiesWithinRange/bestAdjacentAttackHex helpers (rules/ai_planner.cpp,
-// ai.md's ai_DrlCountEnemiesWithinRange/ai_DrlBestAdjacentAttackHex) need the
-// identical distance metric, and the project's DRY directive rules out a
-// second copy.
-//
-// REWRITTEN (Wave 5 Task D, investigator pin): the prior formula --
-// `max(|dc|, |dr| + |dc|/2)`, `dc`/`dr` the raw absolute column/row deltas --
-// is NOT a hex distance; it's a "diamond" (Chebyshev-ish) approximation that
-// silently drops information at odd column-delta parities. The original
-// (`FUN_00434080` -> `FUN_00434190` axial conversion -> `FUN_00434150` cube
-// distance, raw-disasm verified, pure integer -- `FUN_00434190`'s own
-// `y' = row + (mapWidth-col)/2` cancels `mapWidth` between the two endpoints,
-// so a from-scratch, map-width-free axial conversion is the correct port,
-// not a re-derivation of that literal formula) reads exactly 1 hex FARTHER
-// than this port's old formula on ~33% of anti-diagonal deltas (never
-// closer) -- e.g. from (63,36) to (56,40)/(70,40)/(66,42) (real board
-// coordinates) the original reads distance 8, the old formula read 7,
-// letting artillery (and every other Range>1 weapon, plus the return-fire
-// reach gate, retreat-hex search, and AI reach probes) fire/reach 1 hex
-// farther than the original on those bearings.
-//
-// The axial conversion below is derived from THIS port's own ALREADY-
-// CORRECTED per-column parity convention -- hexNeighbors' own even/odd-
-// column branch (movement.cpp:57-64) and HexGeometry::absY's identical
-// stagger (hex_geometry.h:62, `kYHalf * (row*2 + ((col&1)^1))`, even columns
-// pushed a half-row lower) -- rather than re-deriving `FUN_00434190`'s own
-// mapWidth-keyed formula (which the pin above already notes is unnecessary:
-// mapWidth cancels between the two endpoints of any distance, so a
-// map-width-free axial conversion keyed on the SAME parity convention this
-// port's own hexNeighbors already established is both simpler and
-// verifiably equivalent). Setting axial `q = col`, `r = row - (col +
-// (col&1))/2` maps EVERY one of hexNeighbors' 6 offset-grid steps, at BOTH
-// column parities, to the SAME 6 axial unit vectors {(0,-1),(1,-1),(1,0),
-// (0,1),(-1,1),(-1,0)} -- confirmed by direct substitution for all 12
-// step/parity combinations (own derivation, not asserted), and cross-checked
-// against combat.cpp's own `kOppositeDir` table above (each vector's index+3
-// mod 6 is its negation, matching `kOppositeDir`'s own rotation). Cube
-// distance is then the standard `max(|dq|, |dr|, |dq+dr|)` (the third term
-// is `|-(dq+dr)|`, the cube coordinate `ds = -dq-dr`'s own magnitude).
-// `combat_test.cpp`'s own "hexDistance(a,b)==1 iff b is a real hexNeighbors(a)
-// member" property test is the permanent mutation guard this class of
-// silent-approximation bug lacked.
-int hexDistance(int fromHexId, int toHexId) {
-    const auto axialR = [](int col, int row) { return row - (col + (col & 1)) / 2; };
-    const int fromCol = colOf(fromHexId), toCol = colOf(toHexId);
-    const int dq = toCol - fromCol;
-    const int dr = axialR(toCol, rowOf(toHexId)) - axialR(fromCol, rowOf(fromHexId));
-    return std::max({std::abs(dq), std::abs(dr), std::abs(dq + dr)});
-}
-
 // Promoted out of the anonymous namespace above (Stage 6 Task 11, combat.h's
 // own citation): fire_estimate.cpp needs these same readings.
 int unitClassOf(const BattleUnit& u, const SpreadTable& unitTypes) {
@@ -383,8 +328,9 @@ AttackMpPreview computeAttackMpCostPreview(int targetHexId, int formation, int m
     // codebase's other terrainEffectSum-gated cost checks), so a synthetic
     // fixture missing the attacker's class row never soft-locks an attack.
     if (!cost.resolved) return {true, ""};
-    if (cost.total > mpRemaining) return {false, "Sir, there is no chance of attacking that enemy at this range."};
-    return {true, ""};
+    if (cost.total > mpRemaining)
+        return {false, "Sir, there is no chance of attacking that enemy at this range.", true, cost.total};
+    return {true, "", true, cost.total};
 }
 
 OrderResult checkAttackMpCost(const BattleState& state, int attackerIdx, int targetHexId,
@@ -434,15 +380,13 @@ OrderResult attackEligibilityFrom(const BattleState& state, int attackerIdx, int
     if (formPreview.needsReform && !formPreview.ok) return {false, formPreview.reason};
 
     // Attack-MP preview: the reformer's POST-reform formation and POST-reform
-    // MP feed this read (formPreview.resultFormation/`mpRemainingAtFrom -
-    // formPreview.cost`) -- matching resolveAttack's own live ordering
-    // (checkAttackMpCost runs AFTER prepareAttackFormation has already
-    // mutated formation/mp, combat.cpp's own citation on that call site).
+    // MP feed this read, including the formation owner's MP1 collapse.
+    // resolveAttack validates this complete preview before committing reform.
     // Stage 10 Task 4: same live weapon-Range read checkAttackMpCost's own
     // wrapper uses -- this preview must match its real-eligibility twin
     // exactly for the `.TMD` overlay's Attack-column term.
     const AttackMpPreview mpPreview = computeAttackMpCostPreview(
-        targetHexId, formPreview.resultFormation, mpRemainingAtFrom - formPreview.cost, attacker.unitTypeIdx,
+        targetHexId, formPreview.resultFormation, formPreview.resultMp, attacker.unitTypeIdx,
         unitTypes, map, tileInfo, terrFx, transFx, weaponIntCol(attacker, weapons, "Range", 0));
     if (!mpPreview.ok) return {false, mpPreview.reason};
 
@@ -2104,6 +2048,17 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         return result;
     }
 
+    // Complete preflight precedes reform's MP, fatigue and RNG writes. The
+    // same preview serves direct attacks and hypothetical approach candidates.
+    const auto& attackerBeforeReform = state.units[size_t(attackerIdx)];
+    const auto eligibility = attackEligibilityFrom(state, attackerIdx, attackerBeforeReform.hexId,
+        attackerBeforeReform.mp, targetHexId, unitTypes, weapons, map, tileInfo, terrFx, transFx);
+    if (!eligibility.ok) {
+        result.reason = eligibility.reason;
+        result.beepOnly = eligibility.beepOnly;
+        return result;
+    }
+
     // Attack-time auto-formation-change (input_HandleAttackClick 00416c10:128-153,
     // orders.h/prepareAttackFormation citation): the original inserts a
     // formation-change-to-1 ('F') command before the attack ('A') command for a
@@ -2120,24 +2075,6 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
                                                     transFx, &rng, difficulty, timeOfDayBonus);
     if (!prep.ok) {
         result.reason = prep.reason;
-        return result;
-    }
-
-    // Attack MP cost (Wave 5 Task T, combat.h/checkAttackMpCost citation):
-    // ordered AFTER prepareAttackFormation so a melee reformer's formation is
-    // already settled to 1 (matching FUN_00491760's own read AFTER its
-    // transient force-to-1) and BEFORE the undo clear below (an unaffordable
-    // attack rejection leaves the prior move-undo intact -- nothing
-    // committed, same ordering rationale as the reform check above). The
-    // reform's own MP/formation mutation above is NOT rolled back on a
-    // rejection here -- the F-command's own cost is genuinely spent once
-    // reform happens, matching prepareAttackFormation's own established
-    // behavior.
-    const OrderResult mpCheck =
-        checkAttackMpCost(state, attackerIdx, targetHexId, unitTypes, weapons, map, tileInfo, terrFx, transFx);
-    if (!mpCheck.ok) {
-        result.reason = mpCheck.reason;
-        result.beepOnly = mpCheck.beepOnly;
         return result;
     }
 
@@ -2187,6 +2124,15 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
         else
             result.dispatch = CombatDispatch::kRangedMutual;
     }
+
+    // Charge price is sampled before casualties: input_ApplyAttackCommand
+    // reads unit-zero +0xbc at 0044d35e, debits at 0044d36c, then calls the
+    // exchange wrapper at 0044d3c2. Movement/reform never change strength.
+    // Keep the existing successful bookkeeping/history timing below, but
+    // do not let return fire (or a defending payer's loss) reprice consent.
+    const int chargeCost = opts.charge &&
+        (result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack)
+        ? state.units[0].men * opts.chargeRolls / 5 : 0;
 
     // Defender-set fixups (slot ordering + Specialist single-defender
     // collapse): extracted to fixupDefenderSet, above (ledger item 16) -- see
@@ -2683,20 +2629,18 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // `g_CurrentPlayer` read: every reachable resolveAttack call is already
     // gated to the CURRENT side's own units by `canAttackHex`
     // (`attacker.side != state.currentSide` rejects first), so the two
-    // reads are the same value on every real path. Placed HERE, beside the
-    // supply debit, rather than at the original's earlier "apply handler
-    // runs before FUN_0048aba0" point: the only other `moralePool` writer
-    // this same call can reach is `comboMoraleAndVp` further below
-    // (AttackResult::attackerMoraleChange/defenderMoraleChange's own
-    // citation) -- a SEPARATE `+=` on the same int, and two additions to one
-    // scalar commute, so this placement is behaviorally equivalent to the
-    // original's earlier timing, not just conveniently colocated.
+    // reads are the same value on every real path. The pre-exchange scalar
+    // above preserves original pricing. Pool/history writes remain here with successful
+    // bookkeeping: moving history earlier would change refreshUnitMorale's
+    // live history input and the established exchange behavior. That timing
+    // limitation is distinct from price sampling; reading strength here is
+    // NOT equivalent once the pricing unit has suffered combat casualties.
     if (opts.charge &&
         (result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack)) {
         result.charged = true;
         BattleUnit& pricingUnit = state.units[0];
-        result.chargeCost = pricingUnit.men * opts.chargeRolls / 5;
-        state.moralePool[size_t(attacker.side)] += pricingUnit.men * opts.chargeRolls / -5;
+        result.chargeCost = chargeCost;
+        state.moralePool[size_t(attacker.side)] -= chargeCost;
         pricingUnit.historyStat += opts.chargeRolls;
     }
     // historyStat accumulator -- CR 0x18 (CR_ATTACKER_UPDATE_HISTORY_STAT,

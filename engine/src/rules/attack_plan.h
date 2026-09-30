@@ -1,0 +1,37 @@
+#pragma once
+
+#include <optional>
+
+#include "rules/combat.h"
+#include "rules/movement.h"
+#include "rules/orders.h"
+
+namespace cwg2 {
+
+struct AttackPlan {
+    int attackerIdx = -1;
+    int targetHexId = -1;
+    int fromHexId = -1;
+    MovePathPreview movement;
+    bool needsReform = false;
+    int formationCost = 0;
+    int resultFormation = 0;
+    int mpAfterFormation = 0;
+    bool attackCostResolved = false;
+    int attackCost = 0; // raw affordability; NOT port final MP debit
+    int mpAfterAttackBudget = 0;
+    int finalAttackMp = 0; // existing successful attack policy, always zero
+};
+struct AttackPlanResult {
+    OrderResult result;
+    std::optional<AttackPlan> plan; // iff result.ok
+};
+// Read-only complete ordinary feasibility. Range <= 1 may approach; direct
+// attacks never move away to rescue an unaffordable current-hex attack.
+AttackPlanResult planAttack(const BattleState&, int attackerIdx, int targetHexId,
+    const SpreadTable& unitTypes, const SpreadTable& weapons, const ScenarioMap&,
+    const TileInfoTable&, const TerrFxTable&, const TransFxTable&);
+// Successful plans only; presentation reason strings are not semantic state.
+bool equivalentAttackPlan(const AttackPlan&, const AttackPlan&);
+
+} // namespace cwg2
