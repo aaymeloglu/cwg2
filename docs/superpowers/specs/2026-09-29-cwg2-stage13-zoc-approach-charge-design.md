@@ -6,8 +6,8 @@ validation, and all-visible ZOC boundary during brainstorming. Andy approved
 the written spec after `8a16576` and requested execution ("Proceed").
 **Parent spec:** `2026-07-04-cwg2-mac-port-design.md`
 **Previous stage:** Stage 12, PR #34, merged at `ae046b1`; reported baseline
-1264/1264 tests green and both CI checks passed. This documentation task has
-not rerun that suite.
+1264/1264 tests green and both CI checks passed. The independent Stage 13
+baseline reran 1264/1264 with zero warnings/skips; see the plan close-out.
 **Integration branch:** `stage13`, cut from fetched `main @ ae046b1`.
 
 ## Goal and approved scope
@@ -148,10 +148,10 @@ affordability breakdown, and independently verified execution-cost
 information. Use existing formation/attack-cost previews and complete
 ordinary attack eligibility. Planning is read-only and consumes no RNG.
 
-The current `selectApproachHex` chooses the cheapest reachable in-range hex,
-breaking ties by hex ID, while highlighting probes full attack eligibility
-at every candidate. That can select an unaffordable attack even when another
-candidate is feasible. The shared planner must consider complete feasibility
+At the pre-stage baseline, `selectApproachHex` chose the cheapest reachable in-range hex,
+breaking ties by hex ID, while highlighting probed full attack eligibility
+at every candidate. That could select an unaffordable attack even when another
+candidate was feasible. The shared planner must consider complete feasibility
 before choosing a candidate. Retain deterministic cost/hex-ID ordering among
 feasible candidates unless the pin establishes a bounded necessary change;
 record any deliberate divergence from the original penultimate-path ordering.
@@ -288,7 +288,8 @@ Commit and review this spec; obtain written-spec approval; then commit the
 detailed plan. Execution independently pins the affected chain, establishes
 the baseline, lands the behavior-preserving structural checkpoint, implements
 the verified rules/planner and integrations, and completes acceptance. This
-is the design sequence, not permission to begin implementation now.
+was the design sequence before Andy approved execution; the completed task
+record and remaining final gates are below.
 
 The main thread coordinates only. Use a fresh implementer per task and
 separate spec-compliance THEN quality review for every code batch, with fixes
@@ -338,3 +339,53 @@ callers only: the first defender forward-family shot and second attacker
 HandtoHand shot are not separately modeled, and the existing HandtoHand
 return has different timing. Stage 13 neither changes that ordering nor
 claims complete original exchange fidelity.
+
+
+## Close-out checkpoint (2026-09-30)
+
+T1–T7 are integrated through `5fb36b8`, with independent spec-compliance
+review followed by quality approval for each task's final author commit.
+The plan's close-out records author/integration mappings, exact review
+reports and local evidence. This documentation checkpoint does not declare
+the later whole-stage audits, root play build, PR or final CI checks complete.
+
+Implemented contracts match the T1 corrections: all-visible first-occupant
+ZOC ownership, valid-map edges, fixed command origin, execution-consistent
+hypothetical MP1 collapse, charged ordinary approaches, shared manual/auto
+formation collapse and complete Range0/1 affordability. One read-only planner
+selects minimum (raw path cost, hex ID) among fully feasible endpoints; direct
+in-reach and Range>1 behavior stay direct. Human/AI/shading/picker consumers
+share it, and stale Charge consent rejects before mutation. Raw budgeting,
+actual movement debit, original terminal attack move-up and displacement
+remain distinct; final attack MP=0 remains unchanged. The original raw flood,
+relocating executor origin, penultimate-path/fallback engine and Range1
+underbudgeting are expressly not reproduced. Full fog of war, original edge
+memory behavior and original melee exchange/`00464330` fidelity remain outside
+scope as stated above.
+
+The T6 local pre-exchange price scalar preserves accepted 60 despite unit-zero
+100→99 casualties (old debit 59). Pool/result reuse occurs at the existing
+bookkeeping site; history stays late because `refreshUnitMorale` reads it.
+This corrects price sampling without claiming original write/exchange timing.
+Raw evidence and exact addresses appear in the T6 amendment and orders.md.
+
+The independent baseline is 1264/1264 at `ae046b1`; final T7 code acceptance
+is 1297/1297 with 1,370,575 assertions. Final/restored builds have zero warnings
+and no corpus/test skips. Three seed1 Stage 13 repeats each pass 33/2943;
+three corpus repeats each pass 90/1,271,186. All 61 distinct rebuilt mutations
+fail their intended assertions and restore green; two temporary mutants alone
+produce unused-local warnings. Invalid attempts remain preserved/excluded,
+and isolated redundant post-picker plan reuse has its approved exemption.
+Both requested grinds repeat three times with all 20 stream comparisons to
+baseline/repeats identical; the direct MP 99/non-Charge harness does not invoke
+the new shell approach/consent path. RE lint, coverage 2403/2403 and 33/33,
+and Python 36/36 pass. No new oracle session was needed.
+
+S10-3 is paid at `f847331`; S11-4's input/attack split is paid at `c750b20`.
+Current lines: movement 205/cost 221/flow 328, input 395/attack 325,
+battle_screen 2286, battle_hud 1175, combat 2780. The latter three size watches
+remain. `planCharge` and S7-6 joins were not touched; S11-3 remains unpaid.
+No owner-header/modal/save-field or third-copy/tail trigger fired; Stage 12's
+S7-15, S8-1 and S8-6/S8-13 payments remain historical, not new Stage 13 work.
+The Task 8 coordinator separately authorized an AI driver comment correction
+to name the shared planner; no runtime tokens or header owner changed.

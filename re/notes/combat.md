@@ -6112,3 +6112,59 @@ and is used by `calcAttackNumber`; the distinct firepower elevation factor
 still uses a 1.0 no-op. Earlier Task 10/Wave 5 statements about an untraced
 cover gate describe their historical checkpoints; the Stage 12 T3/T4
 checkpoints above describe the current cover and ratio behavior.
+
+
+## Stage 13: approach preflight and Charge price checkpoint
+
+At reviewed code checkpoint `5fb36b8`, the new `planAttack` composes complete
+ordinary eligibility with exact movement previews. Shading, the pre-picker
+probe and human/AI execution share it. Range0/1 approaches select the cheapest
+fully feasible (raw cost, hex ID) endpoint, not the original penultimate-path
+engine. Movement uses all-visible ZOC, a fixed command origin and hypothetical
+MP with the executor's 1→0 collapse, safely skipping invalid map neighbors.
+These bounded differences from original visibility, raw flood budgeting and
+edge reads are detailed in orders.md's Stage 13 caller matrix. Range1 now
+requires the whole move/form/Attack budget rather than `00491760`'s original
+target-Attack-only precheck; Range>1 remains direct only.
+
+Approach movement is charged (`0044d4e0:44d55f` → `0045c1e0`, flags 0,0,0).
+Budgeting is read-only and remains distinct from that debit, from original
+terminal attack move-up (`0048a330` → `00415420`), and from retreat's Flee/
+suppression flags (`0044d710:44d78b`, 0,1,1). The port's final attack MP=0
+policy is unchanged. Manual and automatic reform share the pinned MP1
+collapse; complete attack preflight now precedes reform fatigue/RNG. Rejected
+or declined orders preserve gameplay and actual RNG; stale Charge consent
+rejects before exact-path movement or committed logs/animation.
+
+T6 (`6f47f03`) also fixes price sampling: 100 men/three rolls quotes 60,
+whereas the old post-return-fire reread of 99 men debited 59. Original
+`0044d35e` loads unit-zero absolute roster `+0xbc`, `0044d365` multiplies,
+`0044d36a` divides by −5, `0044d36c` debits and `0044d383` adds history,
+before `0044d3c2` calls `0048aba0`. Quote instructions `00464bf9` and
+`00464c09` read strength and divide by 5. Independent raw evidence:
+`/private/tmp/cwg2-stage13-t6-price-evidence/price-pin.txt`; independently
+rechecked in the T6 spec review's `price-apply-raw.txt` and
+`price-quote-raw.txt`. No oracle was used.
+
+The port captures one local pre-exchange cost and reuses it for the result
+and existing pool write. Accepted 60 survives the casualty; separate payer
+97 still costs 58, free Charge 0. History remains at its existing late write
+because `refreshUnitMorale` reads it during combat. The old claim that late
+strength sampling was timing-equivalent is superseded: neither history
+writes nor strength reads commute across the exchange. Full original timing
+is not reconstructed by this bounded fix.
+
+Both normal `0048aba0` and rear `0048c510` HTHCF guards have independently
+killed mutants at their intended fatigue assertions; the rear conjunct is
+§1b Charge's Stage 11 T4 correction, not an absent guard. This preserves the
+**existing** port exchange. Stage 12 #22 is closed for existing callers only:
+the original first defender forward-family shot and second attacker
+HandtoHand shot remain unmodeled as separate exchanges, and the current
+HandtoHand return has different timing. Original `00464330` pre-fire policy
+remains unported. No Stage 13 test or grind equality claims otherwise.
+
+The implementation plan's close-out records the actual 1297/1297 and
+1,370,575-assertion checkpoint, 61 rebuilt killed mutations, repeated corpus/
+Stage 13 runs and unchanged grind streams. Whole-stage spec/quality audits,
+root play build and final PR/CI checks are still pending at this documentation
+checkpoint; these are T7 code results, not future audit results.

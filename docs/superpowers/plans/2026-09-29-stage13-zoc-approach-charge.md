@@ -27,13 +27,15 @@ dependencies: zero compiler warnings, 1264/1264 tests, zero skips; RE coverage
 stopped3/8 on defender retreat; BULL1/unit1000/seed1 completed5/5; both exit0
 and empty stderr. Bonham corpus identity verified. Immutable evidence index:
 `/private/tmp/cwg2-stage13-baseline/engine/build/stage13-evidence/INDEX.md`.
-Those runs belong to the independent baseline worker, not notes-only T1. This plan authors no engine changes and launches no application.
+Those runs belong to the independent baseline worker, not notes-only T1.
+The close-out below records completed implementation and the remaining final gates.
 
 T1 author validation: annotation lint passed; strict coverage2403/2403 and
 promoted33/33; Python unittest36/36; git diff --check clean. Own artifacts:
 `/private/tmp/cwg2-stage13-t1-evidence/gates.json`, `corpus-check.log`,
 `fixture-arithmetic.txt`. No C++ build/test run belongs to notes-only T1.
-Independent spec and quality reviews are pending at this author checkpoint.
+This was the notes-only T1 author checkpoint; final `26c5409` subsequently
+received both reviews and integrated at `9521806` (full mapping below).
 
 **T1 is both a notes-only evidence task and a mandatory plan-refinement gate.**
 The raw argument bindings, full-MP source, one-MP interaction, formation timing,
@@ -229,7 +231,7 @@ Existing contracts to compose, not reimplement:
 and the approved spec. No source changes, new notes hierarchy, build, or oracle.
 **Ledger:** no implementation-file matches for notes/spec/plan alone.
 
-- [ ] Enumerate whole shards and all callers for `0045d7c0`, `0045d860`,
+- [x] Enumerate whole shards and all callers for `0045d7c0`, `0045d860`,
   `004b79b0`, `00414e30`, `0045e520`, `00416c10`, `00415420`, `00491760`,
   `0044c130`, `0044bd20`, `0044d4e0`, `0045c1e0`, and `0048a330`. Start with:
 
@@ -240,33 +242,33 @@ objdump -d --x86-asm-syntax=intel --start-address=0x416c10 --stop-address=0x4170
 objdump -d --x86-asm-syntax=intel --start-address=0x44d4e0 --stop-address=0x44d780 /Users/aaymeloglu/git/cwg2/gamefiles/WIN95/Cwg2.exe
 ```
 
-- [ ] Follow raw instruction ranges through complete function ends and callers
+- [x] Follow raw instruction ranges through complete function ends and callers
   where these starting windows are insufficient. Derive PE virtual-address to
   file-offset mapping from section headers for raw data. Record instruction
   addresses, push/register bindings, comparisons, and stores, rather than
   trusting decompiler parameter names or omitted arguments.
-- [ ] Write one caller/operand matrix in `orders.md`: original address, caller,
+- [x] Write one caller/operand matrix in `orders.md`: original address, caller,
   argument role, read state, branch order, side/occupant source, original-origin
   operand, full-MP source, movement/form/attack affordability components,
   actual MP writes, port counterpart, and visibility/path limitation.
   Independently settle first-occupant side/visibility versus any-occupant
   projector grouping, ZOC `+0x50`, Form Change `+0x4c`, and map-edge behavior.
-- [ ] Trace hypothetical MP subtraction/restoration in flood, path construction,
+- [x] Trace hypothetical MP subtraction/restoration in flood, path construction,
   ordinary executor, attack approach and formation timing. Derive an explicit
   per-step sequence for the `MP == 1` write and distinguish affordability from
   actual debit. Trace attack command creation at `00416de4` through queue case
   M. Explicitly contrast retreat/displacement's `00498be0 → 0044d710 → 0045c1e0` nonzero
   suppression argument with ordinary `0044d4e0 → 0045c1e0` arguments. A
   suppression parameter alone is not proof of free approaches.
-- [ ] Check actual UNITTYPE/TERRFX/WEAPON rows under
+- [x] Check actual UNITTYPE/TERRFX/WEAPON rows under
   `/Users/aaymeloglu/git/cwg2/iso/CWG2DATA` using their real parsers/header
   identities. Record filenames, row IDs, relevant columns, and observed ranges;
   do not confuse absolute roster offsets with the `unk_0x4` member-relative
   decompiler notation. Verify direct and approach Range 0/1/>1 cases.
-- [ ] Replace contradicted STATIC PIN assertions in place and identify every
+- [x] Replace contradicted STATIC PIN assertions in place and identify every
   stale implementation comment for T4/T5/T6 correction. Leave no simultaneous
   current claim that approach debit is both suppressed and ordinary.
-- [ ] Amend this plan's T4–T7 with a self-contained **Verified prescriptions**
+- [x] Amend this plan's T4–T7 with a self-contained **Verified prescriptions**
   section before requesting review. It must contain: exact predicate grouping
   and ordering; full-MP accessor and invalid-input behavior; ordinary/flee
   boundary; original-origin/hypothetical-MP state transition; numeric vectors
@@ -277,14 +279,14 @@ objdump -d --x86-asm-syntax=intel --start-address=0x44d4e0 --stop-address=0x44d7
   explicit exact-path execution API; mutations and their killing assertions.
   Bind every added field/function in all later tasks to those declarations.
   This is a required T1 deliverable, not work delegated to the behavior coder.
-- [ ] If the pin preserves charged approaches, prescribe their verified debit
+- [x] If the pin preserves charged approaches, prescribe their verified debit
   and repair the old free-approach hypothesis. If a different bounded answer is
   proven, prescribe that answer with raw evidence. No default chooses either.
   Scope-neutral changes update spec and plan before coding. Full command-engine,
   alternate-path machinery, or another material expansion goes to Andy; stop
   the affected dependent task. An unresolved factual gap must name all attempted
   shards/bytes/corpus checks before suggesting a narrowly targeted oracle.
-- [ ] Run RE/diff gates, commit exact changed paths, and obtain independent
+- [x] Run RE/diff gates, commit exact changed paths, and obtain independent
   raw-evidence spec review followed by quality review, including the amended
   executable recipes and stale-claim audit. Fixes return through both as needed.
 
@@ -304,19 +306,19 @@ and `engine/src/rules/movement_internal.h`; modify `engine/CMakeLists.txt` and l
 is necessary for a moved primitive. **Ledger index:** S10-2, S10-3, plus any
 matched row from final scope; quote both rows even if S10-2 remains unfired.
 
-- [ ] Create a detached `/private/tmp/cwg2-stage13-baseline` worktree at
+- [x] Create a detached `/private/tmp/cwg2-stage13-baseline` worktree at
   `ae046b1` (use a fresh suffix if occupied). Build/fetch independently,
   supply assets, run full shared gates and both grinds, and record artifacts.
   The baseline worker may run concurrently with T1. Its compiler/ctest evidence
   must complete before the structural checkpoint comparison.
-- [ ] After T1 reviews, create a fresh implementation worktree from the reviewed
+- [x] After T1 reviews, create a fresh implementation worktree from the reviewed
   integration tip. Record symbol boundaries using:
 
 ```sh
 rg -n '^(const MapHex\*|std::|int |bool |TerrainEffectSum |OrderResult |StepEval |FloodFillResult |enum class |struct )' engine/src/rules/movement.cpp
 ```
 
-- [ ] Move whole definitions without arithmetic/branch/comment-contract changes.
+- [x] Move whole definitions without arithmetic/branch/comment-contract changes.
   Keep `hexAt`, `hexNeighbors`, `directionToward`, `unitStackOf`,
   `stackPairAllowed` in `movement.cpp`.
   `movement_cost.cpp` owns `resolveUnitClass`, `terrainEffectSum`,
@@ -342,18 +344,18 @@ inline std::pair<int, int> hexColRow(int hexId) {
 
   Remove only the old helper definition from movement.cpp. Do not introduce a
   second class-resolution home or include `combat.h` in either new file.
-- [ ] Add `src/rules/movement_cost.cpp src/rules/movement_flow.cpp` beside
+- [x] Add `src/rules/movement_cost.cpp src/rules/movement_flow.cpp` beside
   `src/rules/movement.cpp` in `add_library(cwg2_rules ...)`. Resolve moved
   includes/linkage only. Do not fix ZOC, MP==1, or comments asserting unpinned
   behavior in this mechanical commit; those belong to the reviewed behavior task.
-- [ ] Run full gates and both grinds. Require the same tests/results and
+- [x] Run full gates and both grinds. Require the same tests/results and
   byte-identical baseline output. Check the diff with moved-code detection:
 
 ```sh
 git diff --color-moved=plain -- engine/src/rules/movement.cpp engine/src/rules/movement_cost.cpp engine/src/rules/movement_flow.cpp
 ```
 
-- [ ] Record S10-3's payment with this task reference and then actual commit at
+- [x] Record S10-3's payment with this task reference and then actual commit at
   close-out. No mirrored refactor tests are required; the existing suite,
   unchanged algorithm/RNG sites, and grind equality are the checkpoint.
   Commit explicit paths; spec review then quality review must approve.
@@ -369,7 +371,7 @@ git commit -m 'refactor(rules): split movement cost and flow without behavior ch
 `engine/src/shell/screens/battle_screen_attack.cpp`; `engine/CMakeLists.txt`;
 ledger. **Ledger index:** S11-4 (input portion only).
 
-- [ ] Read the reviewed T2 result. Keep selection, panel/voice, range overlay,
+- [x] Read the reviewed T2 result. Keep selection, panel/voice, range overlay,
   ordinary movement/orders, and ordinary mouse/key handling in input.cpp.
   Move attack orchestration definitions together: `resolvePendingChargeAttack`,
   `finalizeAttack`, `selectApproachHex`, `attackWouldExecute`, stack-choice
@@ -377,15 +379,15 @@ ledger. **Ledger index:** S11-4 (input portion only).
   `issueAttackOrderExecute`. Keep `prepareManualRally` and `armCharge` with the
   panel/arming code unless a mechanical shared-helper dependency requires a
   documented adjustment. `handleMapLeftClick` remains the input dispatcher.
-- [ ] Copy only required includes into attack.cpp; retain definitions and public
+- [x] Copy only required includes into attack.cpp; retain definitions and public
   contracts byte-for-byte. Register `src/shell/screens/battle_screen_attack.cpp`
   in `cwg2_shell`. Do not add a new input abstraction, new modal, new planner,
   or changed callback/RNG ordering in this task.
-- [ ] Run shared gates and grinds; require byte-identical T2/baseline output.
+- [x] Run shared gates and grinds; require byte-identical T2/baseline output.
   Independently review moved-code diff and source registration. Keep the old
   file, now smaller; never delete it. Record input split paid in S11-4 while
   preserving its other three file-size watches.
-- [ ] Commit and pass spec then quality review before T4.
+- [x] Commit and pass spec then quality review before T4.
 
 ```sh
 git add -- engine/src/shell/screens/battle_screen_input.cpp engine/src/shell/screens/battle_screen_attack.cpp engine/CMakeLists.txt docs/superpowers/QUALITY-LEDGER.md
@@ -991,24 +993,24 @@ S10-3 is paid but verify the split
 is preserved. **Dispatch gate:** T1's complete verified prescriptions and T3
 structural approval must both be present.
 
-- [ ] Add the exact new types/signatures and complete failing cases committed
+- [x] Add the exact new types/signatures and complete failing cases committed
   by T1. Keep adjacent source, destination, actual original origin, and
   hypothetical remaining MP separate named inputs. One rules-level ZOC
   predicate feeds one ordinary step eligibility operation; no live-state edits
   simulate path steps. No movement translation unit includes `combat.h`.
-- [ ] Cover the predicate matrix independently: occupied queried hex versus
+- [x] Cover the predicate matrix independently: occupied queried hex versus
   neighbor; friendly/enemy; ZOC on/off; Form Change on/off; formation; mixed
   projector stack and first-occupant ownership; corner/edge hexes. The
   all-visible boundary omits persistent fog state, with an explicit citation
   to the original no-fog visibility result.
-- [ ] Cover entering, leaving, traversing; full/spent MP; source/destination
+- [x] Cover entering, leaving, traversing; full/spent MP; source/destination
   ZOC combinations; multi-edge paths; destination distance from original
   origin versus adjacent source; equality/boundary MP and the pinned one-MP
   sequence. Every accepted endpoint must have a legal path and executable
   result; blocked endpoints must reject without position/MP/VP/undo changes.
   Preserve ordinary stack cap/pair transit owner rulings, road/climb costs,
   routed refusal, and retreat/displacement exemptions.
-- [ ] Use the existing helpers with explicit UNITTYPE projector columns in the
+- [x] Use the existing helpers with explicit UNITTYPE projector columns in the
   new local fixture; do not widen global combat fixtures and accidentally
   give every existing enemy a new ZOC. A read-only harness pattern using
   current APIs is:
@@ -1034,12 +1036,12 @@ CHECK(state == before);
 
   T1 supplies full setup and **literal** cost/MP assertions around this pattern;
   agreement alone cannot prove two consumers did not share the same bug.
-- [ ] Run `[stage13][zoc]` red; implement the pinned per-step transitions; rerun
+- [x] Run `[stage13][zoc]` red; implement the pinned per-step transitions; rerun
   green and full gates. Mutate projector grouping, full-MP equality,
   original-origin distance, and one-MP sequencing one at a time. Each must
   fail its named discriminating assertion, with all other eligibility gates
   open. Restore the exact clean candidate after each mutation and rebuild.
-- [ ] Correct the old movement header/flow comments about unmodeled ZOC and
+- [x] Correct the old movement header/flow comments about unmodeled ZOC and
   untraced attack-cost branches using T1 evidence. Record grind deltas. Commit
   exact changed paths, pass spec then quality review, and re-review fixes.
 
@@ -1059,35 +1061,35 @@ changes in `combat.h/.cpp` and `orders.h/.cpp` only as bound by T1;
 **Ledger index:** S10-2, S11-1, S8-7, S11-4 for combat touches; S11-2/S11-3 for
 orders touches (S11-3 triggers only if `planCharge` itself is touched).
 
-- [ ] Add T1's exact planner result/signature and complete red tests. The result
+- [x] Add T1's exact planner result/signature and complete red tests. The result
   must distinguish concrete ordinary rejection from a direct/approach plan,
   and expose selected path/from hex, movement/form/attack affordability, and
   verified actual execution costs/state. Do not label budget as debit.
   Keep its state parameter `const BattleState&`; do not accept an RNG.
-- [ ] Compose `legalMoves`/`computeMovePath`, `attackEligibilityFrom`,
+- [x] Compose `legalMoves`/`computeMovePath`, `attackEligibilityFrom`,
   `computeAttackFormationPreview`, and the existing attack-cost preview in
   verified order. Expose required numeric preview information from its single
   existing owner, not a copied terrain-cost formula. Avoid a third unit-class
   resolver: if the trigger fires, hoist one accessor to the cycle-free movement
   boundary and convert both existing homes.
-- [ ] Preserve direct attack behavior and the Range>1 no-approach boundary.
+- [x] Preserve direct attack behavior and the Range>1 no-approach boundary.
   For Range<=1 approaches, filter candidates by **complete** ordinary attack
   feasibility before choosing lowest path cost then lowest hex ID. Retrieve
   and retain that candidate's exact path. Do not select from a cached shell
   overlay and do not optimize a new original penultimate-path search.
-- [ ] Implement T1's fully constructed vectors for direct, one-step, multi-step;
+- [x] Implement T1's fully constructed vectors for direct, one-step, multi-step;
   terrain/road/climb; formation cost/timing; exact/one-short MP; Range 0/1/>1;
   missing/dead/friendly target; unreachable path; fired/supply gates. Include a
   map with two possible approaches where the cheapest reachable endpoint
   cannot afford the complete attack but another can, and equal-cost feasible
   endpoints with deterministic hex-ID tie ordering. Hand-compute all results.
-- [ ] Prove repeated planning leaves `BattleState` untouched with
+- [x] Prove repeated planning leaves `BattleState` untouched with
   `BattleState::operator==`. Audit the complete planner/helper call chain for
   RNG access, in addition to its RNG-free API. Serializing an unrelated local
   `StdRng` is not evidence of purity. In T6 integration tests, serialize only
   the actual RNG used by the exercised caller. Compare chosen path and budget
   fields with literal T1 expectations. Do not merely compare two consumers.
-- [ ] Run `[stage13][approach]` red/green and full gates. Kill mutations that
+- [x] Run `[stage13][approach]` red/green and full gates. Kill mutations that
   choose before feasibility, omit formation or attack cost, confuse budget
   with execution debit, and reverse the hex-ID tie. Record deliberate bounded
   divergence from original penultimate-path selection. Commit and pass both
@@ -1110,17 +1112,17 @@ if `planCharge` requires a change; focused existing AI tests as needed.
 **Ledger index:** S11-4, S11-2/S11-3 for orders, S10-2 for shared accessor changes.
 Header-owner and roster-join watches below apply if their sites become necessary.
 
-- [ ] Add complete T1-refined red UI cases using the existing `Harness`,
+- [x] Add complete T1-refined red UI cases using the existing `Harness`,
   `makeChargeableAttackModel`, `enterAndDismissTurnModal`, `clickConfedPanel`,
   `leftClickHex`, and `UiEvent::key(UiKey::Escape)` patterns in
   `charge_screen_test.cpp`. Do not create `battle_screen_input_test.cpp` or
   duplicate the screen fixture. New cases carry `[stage13][charge-integration]`.
-- [ ] In existing `battle_screen_test.cpp`, add the T1-defined Range0/1
+- [x] In existing `battle_screen_test.cpp`, add the T1-defined Range0/1
   Specialist stacked-approach picker, both answer, Attack5 refusal, and
   blocked-after-picker cases using makeSpecialistStackTestModel/Harness.
   Assert literal budgets, chosen defender indices, pre-move picker purity,
   actual screen RNG and exact forced-path MOV log independently.
-- [ ] Route `recomputeMoveRange` attack shading, pre-modal attackWouldExecute,
+- [x] Route `recomputeMoveRange` attack shading, pre-modal attackWouldExecute,
   human attack orders, and
   existing AI attack execution through T5's planner. Remove the duplicated
   approach selection function and candidate loop. Shading means ordinary
@@ -1129,40 +1131,40 @@ Header-owner and roster-join watches below apply if their sites become necessary
   resolveOrDeferStackChoice's existing pending owner/AI answers, and recompute
   in issueAttackOrderWithChoice after resolvePendingStackChoiceAttack resumes;
   do not move or evaluate Charge before the human's existing picker resolves.
-- [ ] Evaluate `planCharge` at the selected approach before movement. Retain
+- [x] Evaluate `planCharge` at the selected approach before movement. Retain
   stack-choice-before-Charge order, supply rules, unit-zero pricing/history,
   AI `aiShouldCharge` and auto-answer policy, and transient arm clearing.
   If `planCharge` is touched, hoist its sibling `opponentIdx` declaration once
   (S11-3), and check S11-2 before introducing any new roll loop.
-- [ ] Store the accepted ordinary plan and Charge terms in the pending request
+- [x] Store the accepted ordinary plan and Charge terms in the pending request
   using T1's declared fields. On Yes, recompute ordinary feasibility and Charge
   terms from current state, compare the accepted path/from hex/price/roll and
   relevant state terms, and reject stale consent. Do not silently accept a new
   route or new price even when affordable. An unchanged valid request executes
   the selected exact path through T1's preflight/execution API; do not call a
   fresh candidate selector after consent.
-- [ ] Validate the entire move/formation/attack before the first gameplay
+- [x] Validate the entire move/formation/attack before the first gameplay
   mutation or observable move/log/animation artifact. Remove the current
   move-then-undo compensation as the normal rejection strategy. Keep existing
   `finalizeAttack` combat exchange order and successful attack bookkeeping.
   No generic transaction engine, save field, or new modal is planned.
-- [ ] Test direct and approach free/paid Charge, human Yes/No, supply/refusal,
+- [x] Test direct and approach free/paid Charge, human Yes/No, supply/refusal,
   existing AI Yes/No/fallback behavior, changed MP/formation/target/path,
   changed morale price/pool, and unit-zero pricing/history changes while the
   modal is open. Snapshot immediately before the response after any intentional
   external state change. A stale reply may clear pending UI state, but must not
   change gameplay or RNG beyond that externally prepared snapshot.
-- [ ] Assert complete `BattleState` equality plus explicit stack membership,
+- [x] Assert complete `BattleState` equality plus explicit stack membership,
   position, MP, formation, dug-in, supply, morale pools, history, VP, and undo
   behavior on rejection/decline. Assert no committed MOVE/CHARGE/ATTACK log
   lines or movement animation. On success assert chosen path, pinned costs,
   correct VP captures, stack membership, dug-in clearing, undo clearing and
   expected animation/log behavior. Use current input/screen seams first; if a
   header test seam is genuinely necessary, pay its actual ledger triggers.
-- [ ] Preserve the quoted unit-zero cost through exchange using the verified
+- [x] Preserve the quoted unit-zero cost through exchange using the verified
   local scalar snapshot in combat.cpp; keep existing history write timing.
   Retain the literal60/58/free0 regressions and post-exchange-reread mutant.
-- [ ] Run tag red/green, full gates and grinds; kill stale-path, stale-price,
+- [x] Run tag red/green, full gates and grinds; kill stale-path, stale-price,
   current-hex-only picker probe, missing picker feasibility, authoritative
   execution-validation and wrong debit mutations from the matrix. Record the
   isolated post-picker redundant-check exemption; retain its functional replay
@@ -1184,17 +1186,17 @@ only when a failing named assertion demonstrates a defect; brief their rows
 before edits. **Ledger index:** all matches for actual touched files; S8-1 is
 already paid, not a new fold. Do not reopen paid S8-6/S8-13 without a new issue.
 
-- [ ] Audit old cases whose title names a ZOC/budget/Charge/HTHCF gate. For each
+- [x] Audit old cases whose title names a ZOC/budget/Charge/HTHCF gate. For each
   such case, make other escape/rejection paths permissive and demonstrate that
   removing the named guard changes the asserted observable. Repair masked
   fixtures rather than weakening assertions or changing names to hide lost
   coverage. Apply this to new cases as well.
-- [ ] Preserve both wrapper conjuncts independently: normal `0048aba0` and rear
+- [x] Preserve both wrapper conjuncts independently: normal `0048aba0` and rear
   `0048c510`, using `orders.md` section "1b. Charge", T4 correction. Construct
   fixtures where each guard matters and other morale/retreat paths do not mask
   it. Keep original exchange reconstruction and `00464330` pre-fire policy
   outside this stage; Stage 12's #22 closure covers existing port callers only.
-- [ ] Execute and record the named mutation matrix: ZOC projector boolean;
+- [x] Execute and record the named mutation matrix: ZOC projector boolean;
   full-MP comparison; actual-original-origin distance; one-MP transition;
   movement budget; movement debit; formation/attack budget; candidate feasible
   filter; tie order; current-hex-only picker probe; missing picker feasibility;
@@ -1204,12 +1206,12 @@ already paid, not a new fold. Do not reopen paid S8-6/S8-13 without a new issue.
   mutation. A failure at an unrelated gate is not a killed named-gate mutant.
   Record the matrix's justified isolated post-picker redundant-check exemption
   instead of requiring a killed mutant; the blocked505 functional test remains.
-- [ ] Add corpus-backed assertions for T1's data columns and a bounded real
+- [x] Add corpus-backed assertions for T1's data columns and a bounded real
   approach/ZOC scenario using existing corpus loaders. Synthetic tests must
   continue to carry hand-derived expectations; a recorded grind output is not
   an oracle. Exercise terrain/road/climb and stacked-projector cases without
   changing unrelated shared fixture defaults.
-- [ ] Run full gates. Repeat Stage 13 seeded tests and corpus tests three times
+- [x] Run full gates. Repeat Stage 13 seeded tests and corpus tests three times
   in the foreground; record actual cases/assertions/skips and compare stable
   summaries. Repeat both seeded grinds three times, separately capturing
   stdout/stderr and comparing each repeat byte-for-byte. Compare final outputs
@@ -1224,7 +1226,7 @@ CWG2_DATA=/Users/aaymeloglu/git/cwg2/iso ./engine/build/cwg2_tests '[corpus]' --
 CWG2_DATA=/Users/aaymeloglu/git/cwg2/iso ./engine/build/cwg2_tests '[corpus]' --rng-seed 1
 ```
 
-- [ ] Commit the explicit changed test/source paths with message
+- [x] Commit the explicit changed test/source paths with message
   `test: prove Stage 13 ZOC approach and Charge integration gates`; pass
   spec-compliance review then quality review on the restored clean commit.
   Any production fix returns to its relevant behavioral tests and both reviews.
@@ -1235,15 +1237,15 @@ CWG2_DATA=/Users/aaymeloglu/git/cwg2/iso ./engine/build/cwg2_tests '[corpus]' --
 approved spec, and `docs/superpowers/QUALITY-LEDGER.md`; directly stale comments
 in previously touched files only, with ledger rows briefed first.
 
-- [ ] Record independently confirmed pin results and actual cost behavior;
+- [x] Record independently confirmed pin results and actual cost behavior;
   distinguish budgeting, approach movement, attack move-up, and displacement.
   State the all-visible boundary and deterministic feasible-candidate divergence
   from full original path search. Correct affected comments; do not leave
   historical STATIC PIN speculation labeled current implementation behavior.
-- [ ] Record all task/review/integration commits, baseline/final actual counts,
+- [x] Record all task/review/integration commits, baseline/final actual counts,
   warnings/skips, RE results, mutation assertions, repeat/grind artifact paths,
   and explained output deltas. Do not predict a final test count.
-- [ ] Pay S10-3 and the input/attack portion of S11-4 with actual commits.
+- [x] Pay S10-3 and the input/attack portion of S11-4 with actual commits.
   Re-measure `battle_screen.cpp`, `battle_hud.cpp`, `combat.cpp`, and both new
   split boundaries; retain the remaining S11-4 watches and record the finding.
   S11-3 is paid only if its code was touched and folded. Record unfired
@@ -1257,7 +1259,7 @@ rg -n 'ZOC.*NOT modeled|approach.*free|free.*approach|debit.suppression' engine/
 
   Inspect matches in context; historical quoted hypotheses may remain only if
   clearly superseded. Ensure no second approach selector survives.
-- [ ] Audit every final touched site against the current ledger. If any S7-6
+- [x] Audit every final touched site against the current ledger. If any S7-6
   roster-join site was touched, use one bounds-checked
   `resolveUnitRecord(const BattleUnit&, const Roster&) -> const UnitRecord*`
   or equivalent and convert **all** listed sites, including unchecked renderer,
@@ -1314,3 +1316,191 @@ threads, full fog of war, full path-search/command-engine reproduction, unrelate
 AI depth and naval/coast completion. Original melee/rear exchange ordering and
 `00464330` pre-fire policy remain future fidelity work. Mandatory triggered
 ledger folds still apply; no unrelated implementation expansion is authorized.
+
+
+## Task 8 documentation checkpoint and evidence (2026-09-30)
+
+Code checkpoint: `5fb36b8`, based on independently validated `ae046b1`.
+T1–T7 final candidates each received spec-compliance THEN quality approval;
+fixes were re-reviewed before integration. This records completed work and
+known hashes only. Task 8's later whole-stage spec audit, separate quality
+audit, root play build, push/PR and both actual CI checks remain pending.
+The coordinator/PR will record their exact final head and actual results
+when available; no self-referential documentation commit hash is invented.
+
+### Task and review provenance
+
+The review columns identify the exact approved author head; read-only reviewers
+did not create separate review commits. Paths are local immutable evidence,
+not a claim that these reports are committed repository files.
+
+| Task | Author commits → integration commits | Final reviewed head / outcome |
+|---|---|---|
+| Design/plan | design `1856f17`, launch correction `8a16576`, plan `7a60557` | Andy approved the corrected written design and execution |
+| T1 pin/amendment | `97574cc`→`fbfee6f`; `460f04e`→`41ce426`; `bc8b7e8`→`22e5cb0`; `26c5409`→`9521806` | `26c5409` spec and quality approved after refinements |
+| T2 movement split | `2fd66d8`→`f847331` | `2fd66d8` spec and quality approved |
+| T3 input/attack split | `4b00492`→`c750b20` | `4b00492` spec and quality approved |
+| T4 ZOC/exact movement | `e2bfcde`→`547ce77` | `e2bfcde` spec and quality approved |
+| T5 planner/form preflight | `8cb2c03`→`f29c15a` | `8cb2c03` spec and quality approved |
+| T6 price amendments/integration | spec `3972573`→`8393c70`; plan `fb3eb22`→`2426c89`; code `4e59c40`→`6f47f03` | amended candidate `4e59c40` spec and quality approved |
+| T7 acceptance/repair | `b4419bc`→`89664c0`; `f49cc96`→`5fb36b8` | initial spec found two masked guards and an inaccurate E2E filter claim; repaired `f49cc96` spec re-approved, then quality approved |
+
+Baseline: `/private/tmp/cwg2-stage13-baseline/engine/build/stage13-evidence/INDEX.md`.
+T1 raw/corpus and own gates: `/private/tmp/cwg2-stage13-t1-evidence/`;
+exact final reviews: `/private/tmp/cwg2-stage13-t1-spec-evidence/rereview-26c5409.txt`
+and `/private/tmp/cwg2-stage13-t1-quality-evidence/rereview-26c5409.txt`.
+
+For each N=2,3,4,5,6, implementer and independent spec acceptance indexes are
+`/private/tmp/cwg2-stage13-tN/engine/build/stage13-evidence/INDEX.md` and
+`/private/tmp/cwg2-stage13-tN-spec/engine/build/stage13-evidence/INDEX.md`.
+Quality reports, using their actual names:
+
+- T2: `/private/tmp/cwg2-stage13-t2-quality-evidence/INDEX.md`.
+- T3: `/private/tmp/cwg2-stage13-t3-quality-evidence/REVIEW.txt`.
+- T4: `/private/tmp/cwg2-stage13-t4-quality-evidence/INDEX.md`.
+- T5: `/private/tmp/cwg2-stage13-t5-quality-evidence/REVIEW.txt`.
+- T6: `/private/tmp/cwg2-stage13-t6-quality-evidence/QUALITY-REVIEW.txt`.
+
+T7 implementer: `/private/tmp/cwg2-stage13-t7/engine/build/stage13-evidence/INDEX.md`,
+with `mutation-matrix.md` and `review-fix1/INDEX.md` beside it.
+Spec: `/private/tmp/cwg2-stage13-t7-spec/engine/build/stage13-evidence/INDEX.md`
+and its `review-fix1/INDEX.md` (the latter supersedes the initial findings).
+Quality: `/private/tmp/cwg2-stage13-t7-quality-evidence/QUALITY-REPORT.txt`
+and `audit.json`. Quality independently matched all 283 source-manifest entries
+with candidate Git blobs and implementer/spec/reviewer files. Quality reviews
+T2–T7 used the authorized evidence-audit route; they did not claim an extra
+independent build. Implementer and spec builds fetched their own dependencies.
+The two final whole-stage auditors must still each build/fetch independently.
+
+### Actual acceptance, repeats and output comparison
+
+| Checkpoint | Observed full suite | Focused/corpus evidence |
+|---|---|---|
+| Baseline `ae046b1`; structural T2/T3 | 1264/1264 each | unchanged seeded stdout/stderr at both neutral splits |
+| T4 | 1274/1274 | ZOC 10/367; corpus 89/1,271,106 |
+| T5 | 1286/1286 | approach 12/571; ZOC 10/367; corpus 89/1,271,106 |
+| T6 | 1296/1296 | integration 10/1924; approach 12/571; ZOC 10/367; corpus 89/1,271,106 |
+| Reviewed T7 (`f49cc96` / integrated `5fb36b8`) | **1297/1297, 1,370,575 assertions** | Stage13 seed1 ×3: **33/2943 each**; corpus seed1 ×3: **90/1,271,186 each** |
+
+Case/assertion pairs in the last column are actual observed counts. T7's
+original pre-repair 1,370,570-assertion result is historical; the repaired
+1,370,575 result supersedes it. Both final implementer and independent spec
+full logs contain 1297 passed Catch summaries with that assertion total.
+Final/restored builds have **zero warnings**, and full/corpus tests have
+**zero skips**. Expected missing-audio negative-fixture diagnostics and a
+passing title containing SKIPPED are not skipped tests. All four RE gates
+pass: lint OK, strict 2403/2403, promoted 33/33, Python 36/36; whitespace clean.
+Initial sandbox DNS configure failures and successful own-network retries
+are preserved in each index, not counted as acceptance successes themselves.
+
+The final repeat evidence root is
+`/private/tmp/cwg2-stage13-t7/engine/build/stage13-evidence/review-fix1/final/`:
+`commands.json`, `ctest-LastTest.log`, `stable-summaries.json` and
+`grind-comparisons.json` retain exact commands, exits, summaries and streams.
+Both grinds ran three times with separate stdout/stderr, all six exits 0:
+HARDEE1/unit2021/seed1 requested 8, actual 3/8 on defender retreat;
+BULL1/unit1000/seed1 requested 5, actual 5/5. Corpus row 21 identifies unit 1000
+as Bonham's Bde. All20 comparisons (repeat2/3 to repeat1 and all runs to
+baseline, both streams) are byte-identical. Baseline inputs are
+`ae046b1-HARDEE1-unit2021-seed1.stdout/.stderr` and
+`ae046b1-BULL1-unit1000-seed1.stdout/.stderr` in its evidence directory.
+
+There are zero grind deltas: attack_grind directly invokes resolveAttack with
+MP 99 and Charge false, so it does not exercise shell approach/picker/consent
+or the changed Charge price. Affordable reform in these scenarios does not
+end at MP1; existing combat/displacement and RNG order remain unchanged.
+Equality was observed, not imposed after fidelity changes, and is not an
+oracle for the literal movement/corpus expectations. No oracle session was
+used; complete shards, raw instructions and original tables settled the pin.
+
+### Named mutation evidence and repaired masks
+
+The T7 `mutation-matrix.md` is the complete 61-row index: source/site, semantic
+edit, exact filter/section, failed named assertion, raw failure and restored
+green record. `reviewed-mutation-summary.json` and quality `audit.json`
+bind all 61 distinct semantic mutations to actual object recompilation in
+both builds, mutant build 0/test 42 and restored build 0/test 0, with original
+source SHA256 restored. The corrected supply row replaces its old row;
+it is not a 62nd mutation. Representative named contract rows:
+
+| Contract / exact mutant names | Intended observable |
+|---|---|
+| `projector-grouping`, `projector-each-occupant-side` | boolean projection and first-occupant ownership, including FormChange0/ZOC0 counterexample |
+| `full-mp-equality`, `full-mp-above`, `original-origin` | full 4/above 5 admitted; distant destination from fixed origin blocked |
+| `one-mp-free-step`, `movement-collapse`, `movement-budget` | ZOC checked before debit; no exhausted expansion; MP1/cost2 first-edge refusal |
+| `movement-debit`, `raw-move-debit`, `approach-preview-free`, `shell-approach-debit` | literal movement MP/debit distinct from raw cost; MOV504→505 mp4 |
+| `formation-budget`, `attack-budget`, `attack-budget-collapse` | one-short refusal and raw Attack remainder1 |
+| `formation-preview-collapse`, `formation-commit-collapse` | manual/automatic post-form MP0 |
+| `feasibility-before-selection`, `tie-order` | feasible 203 instead of cheaper infeasible 202; tied feasible 202 and exact path |
+| `current-hex-picker`, `missing-picker-feasibility` | feasible Specialist picker opens; Attack5 refusal does not open it |
+| `authoritative-execution`, `validation-after-move-form` | complete state/actual RNG unchanged before any committed move/form |
+| `stale-route`, `stale-price`, `stale-roll`, `stale-pool`, `stale-payer` | reject changed consent without state/RNG/log effects |
+| `hthcf-normal`, `hthcf-rear` | independent strict charged-vs-plain stat7 AND stat8 after verified stand-fast dispatch |
+| `pre-exchange-price` | accepted 60 remains60 after payer 100→99 casualty, with independently accounted pool delta |
+| `old-stack-transit`, `old-stack-cap`, `old-path-order` | preserved transit/cap and literal ordered path with sufficient MP |
+| `old-charge-outcome` | surviving attacker fatigue exposes removed guard despite routed/dead/clamped defender |
+| `old-ai-supply`, `old-ai-ratio-boundary`, `ai-def-zero`, `hud-charge-column` | isolated supply, exact124/31=4, own0/def0 guard, and Charge? gate |
+
+Old movement MP2 fixtures now use MP3 so transit/cap/path gates remain open
+past the first debit. Normal HTHCF also asserts price58/history+3; both wrappers
+retain their prescribed no-retreat/no-destroy premises. The routed/destroyed
+fixtures inspect surviving attacker stats above the clamp; permissive outcome
+mutants expose 86 vs 82 and 83 vs 76. AI supply has a supply4 positive control;
+ratio asserts literal estimates 124/31. The repaired def<1 fixture uses 0/0,
+so IEEE positive infinity cannot mask removal. The HQ HUD fixture deploys to
+open the independent formation gate and toggles only Charge? for its positive
+control. Names and meaningful outcomes were retained, not weakened.
+
+The original supply filter executed two cases; its E2E clause was unmatched.
+The corrected exact filter in `review-fix1` executes **three** actual cases
+(AI unit, ai_battle_e2e, shell),13 assertions/5 intended failures, then 13/3
+green. No E2E coverage is attributed to the old two-case run. Invalid early
+fast timestamp loops, setup/compile errors and unmatched-filter attempts are
+preserved and excluded; `excluded-attempts.json` and the review-fix1 filter
+audit explain them. Valid runners wait across timestamp granularity and
+verify changed-object compilation, not merely a build exit.
+
+Two temporary mutants generate one unused-local warning each:
+`charge-free-an` leaves `an` unused, and `pre-exchange-price` leaves
+`chargeCost` unused. They compile and fail intended assertions; warnings
+are not counted as kills. Approved/restored source builds remain warning-free.
+The structural T2/T3 checkpoints have an approved no-mirrored-test/no-mutation
+exemption supported by byte-preserving splits and existing full/grind gates.
+The isolated redundant post-picker plan-reuse mutation is also exempt:
+executeAttackPlan and executeMovePath already reject blocked505. Functional
+blocked505 replay/purity remains tested; no fake kill or new test seam is claimed.
+
+### Close-out source, size and ledger audit
+
+The actual stage diff preserves the cost/flow and input/attack split owners.
+Measured final lines: movement 205/cost 221/flow 328; input 395/attack 325;
+battle_screen 2286, battle_hud 1175, combat 2780. S10-3 is PAID at `f847331`,
+S11-4 input/attack portion PAID at `c750b20`. The other three size watches
+remain: HUD has a loose render/input-geometry seam; modal/event/report dispatch
+and combat gates/firepower/morale/exchange still offer no single forcing seam.
+The authoritative ledger records the recheck and exact remaining triggers.
+
+No S7-6 roster-join site changed; battle_screen.cpp has only its modal comment
+change, and AI/HUD mutations restored. BattleScreen's owner header is untouched,
+so S7-2/S7-9/S9-5 did not fire. There is no new modal/save field. S10-2 still
+has two class-resolution homes, S8-7 no third ratio caller, S11-1 no new tail
+parameter and S11-2 no third roll loop. Formation-only orders.cpp edits leave
+planCharge untouched; S11-3 is **unpaid**. Stage 12 already paid S7-15, S8-1
+and S8-6/S8-13; none is proposed again. All other open rows' sites are unchanged.
+
+The required selector/caller and stale-claim scans were inspected in context:
+no second selector or obsolete rollback contract remains in touched code.
+STATIC PIN (c)/(d) now records completed implementation and explicitly
+supersedes the free-approach hypothesis. T8 separately received coordinator
+authorization for ai_turn_driver.cpp's comment only, naming shared planAttack
+and battle_screen_attack.cpp; executable tokens are unchanged, and no ledger
+row matches that file. The owner-header accepted-plan comment remains true
+after fresh validation, so it required no edit or owner-header fold.
+
+Task 8 own evidence: `/private/tmp/cwg2-stage13-t8-evidence/INDEX.md`, including
+required scans, size/ledger mapping, runtime-source preservation proof and
+four foreground RE commands plus whitespace checks. Documentation authoring
+and that comment do not require another code build before the two mandatory
+independent whole-stage auditors. The pending Task8 checklist above remains
+the required audit/root-build/publication workflow; no app was launched and
+no PR/CI result is claimed by this checkpoint.

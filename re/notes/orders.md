@@ -2462,11 +2462,12 @@ for one step S→D:
    (`state_IsZocHex` twice) and (`unit.MP < UNITTYPE fullMP` or
    `distance(D, unit.currentHex) > 1`) → Move and Flee = 0. The original
    origin is the unit record +0x8c, not S. Stage 13 pins the complete
-   predicate below; implementation remains pending T4.
+   predicate below; T4 implements the bounded all-visible rule.
 6. **Enemy-occupied D** → Move = 0. `Move < 0 → 0`.
 7. **Climb penalty**: `if Move != 0 && D.elev > S.elev: Move += D.elev −
    S.elev` (`+0x38` = `.MHX` field 6 `elevGrid`, mhx.md). Descending is
-   free. Unported.
+   free of this increment. The port's `movement_cost.cpp` applies the uphill
+   increment; Stage 13 preserves that terrain-cost owner.
 
 Per-step MP spend (`state_ExecuteMoveOrder` 0045c1e0) is exactly this
 record's Move (Flee when fleeing), with the quirk `MP == 1 → 0` after each
@@ -2507,8 +2508,10 @@ are all-rows booleans, not left alone and not summed; the port's Task 8.5
 SUM was the real divergence, now fixed (`terrainAllRowsNonZero` gates
 `applyDigIn`/`applyRest`). (b) `FUN_00415680`'s coast-pattern legality and
 the [1,19] range gate; (c) the ZOC full-MP rule; (d) the move-and-attack
-approach-step debit. **Stage 13 T1 closes the evidence for (c)/(d) below:**
-approach steps are charged; there is no ordinary free-approach mode.
+approach-step debit. **CLOSED within Stage 13's approved boundary:** T1 pins
+(c)/(d), T4 implements ZOC, and T5/T6 share complete approach planning and
+charged execution. The free-approach hypothesis is superseded. See the T1
+matrix and Stage 13 close-out below for the explicit fidelity limits.
 
 
 ### Stage 13 T1 verified ZOC / approach execution pin (2026-09-29)
@@ -2536,7 +2539,8 @@ UNITTYPE stride 64: class +2c, MP +30, Form Change +4c, ZOC +50.
 **One caller/operand matrix.** `U` is roster pointer; `S/D` are adjacent
 source/destination map records; `O` is U.currentHex; `M` is live or substituted
 MP; `F` is UNITTYPE.MP. “None” under writes means no roster MP write.
-All port counterparts below are prescriptions for T4–T6 unless already present.
+The port-counterpart column records T1's prescriptions, implemented by T4–T6
+as summarized in the close-out below; it is not a list of pending work.
 
 | Address / all direct call sites | Operands, read state and order | MP budget / writes | Port counterpart / boundary |
 |---|---|---|---|
@@ -2620,7 +2624,7 @@ class!=5, formation!=1, FormChange!=0; A follows. 45dc00 reads Form at the
 unit's then-current approach hex/pre-change formation, subtracts at45dde9,
 compares remainder1 at45ddfc and writes0 at45de01, applies formation fatigue once, and flips formation. 491760's budget
 instead subtracts raw Form without collapse. Port auto-reform and manual
-formation share applyFormationToggle; T5 explicitly adds the confirmed
+formation share applyFormationToggle; T5 added the confirmed
 one-MP collapse there and exposes resultMp in the existing preview. Both
 callers change at that boundary, with a manual/automatic fixture each.
 No fatigue or RNG happens on rejected preflight; successful auto-reform
@@ -2655,19 +2659,16 @@ Range>0 early exit budgets only target Attack; Range>1 never approaches.
 The approved port intentionally requires complete execution affordability
 for Range1 too; it does not replicate that underbudgeting inconsistency.
 
-**Remaining bounded differences and stale comments:** deterministic lowest
+**Remaining bounded differences:** deterministic lowest
 raw path cost then lowest hex ID among fully feasible candidates replaces
 491260's path-to-target/penultimate selection and its occupancy fallback
 (DAT_4f40f8). All-visible and safe map edges are explicit above. Port attack
 completion still zeroes MP under its existing Stage7 owner ruling; this pin
 does not change exchange ordering or reproduce terminal battle movement.
-T4 must replace movement.h's “ZOC NOT modeled/untraced” paragraphs and
-movement.cpp/equivalent flow's evalStep “param4 attack-approach” comment.
-T5 must correct orders.h/combat.h preview/budget comments for post-form MP;
-terrfx.h’s old “Flee only inferred” comment is also stale (comment-only follow-up,
-no Flee consumer added; brief any applicable header ledger row before editing);
-T6 must replace selectApproachHex duplication and move-then-undo comments.
-No implementation comment was edited by notes-only T1.
+T4 replaced the old unmodeled-ZOC and ambiguous bypass comments. T5 corrected
+the post-form preview/budget and Flee-column comments; no Flee consumer was
+added. T6 removed selectApproachHex and the move-then-undo rejection lane.
+These were implementation follow-ups to notes-only T1, now completed.
 
 ### Stage 13 T4 movement implementation
 
@@ -2690,8 +2691,8 @@ where original execution's live relocation could loosen a later gate.
 hexes and endpoint admission, before `executeMovePath` writes VP or state.
 Execution uses exactly that route and one undo entry; undo also restores the
 original stored stack order when a mover leaves and returns to a stack.
-Ordinary attack approaches remain charged; approach selection integration
-belongs to the subsequent task.
+Ordinary attack approaches remain charged; T5/T6 subsequently integrated
+the shared approach planner and exact-path executor, described below.
 
 The hand-derived local ZOC tests preserve the T1 29-field parsed terrain
 recipe and explicit unit types. Two older movement fixtures needed MP3 in
@@ -2704,3 +2705,82 @@ headless checkpoints retained byte-identical stdout and stderr against the
 immutable `ae046b1` baseline. They exercise the existing combat/displacement
 lane; the focused movement vectors above, rather than output equality,
 establish the changed ordinary-movement eligibility and debit behavior.
+
+### Stage 13 close-out: implemented contract at `5fb36b8`
+
+T4 (`547ce77`), T5 (`f29c15a`) and T6 (`6f47f03`) implement the independent
+T1 pin above. All-visible ZOC preserves first-occupant ownership and the
+any-occupant projector grouping. Both-ZOC movement needs remaining MP at
+least UNITTYPE.MP and destination distance at most one from the fixed command
+origin. Planning carries actual remaining MP, including each debit's 1→0
+collapse, while raw terrain cost ranks paths. This intentionally differs
+from original raw flood budgeting and the executor's relocating live origin.
+Invalid queried hexes/neighbors are safely rejected/skipped rather than
+reproducing the original unchecked fixed-grid reads (`0045d7c0/0045d860`).
+
+`rules/attack_plan.cpp::planAttack` is the sole approach selector. It previews
+each candidate's exact path and complete ordinary attack eligibility, then
+chooses minimum (raw path cost, hex ID) among feasible candidates. Original
+`00491260` instead uses a path to the enemy, its penultimate hex and fallback
+machinery; that path engine remains outside scope. An already-in-reach attack
+uses its current hex only; Range>1 stays direct only. Range0 and Range1 both
+budget movement, needed formation and target Attack using actual post-move
+and post-form MP. This deliberately improves on `00491760`'s Range1 early
+target-Attack-only check, despite the original M→F→A command lane charging
+the other components too.
+
+The four cost concepts remain separate:
+
+| Concept | Original evidence and current port contract |
+|---|---|
+| Affordability | `00491760` and `00415420` read costs without a live debit. The port exposes raw Attack budget/remainder separately from committed MP. |
+| Ordinary approach movement | `00416c10` → M → `0044d4e0:44d55f` passes executor flags `0,0,0`; `0045c652/0045c665` subtract Move and collapse 1→0. `executeMovePath` charges each accepted step, with total execution debit potentially greater than raw terrain cost. |
+| Terminal attack move-up | `0048a330` → `00415420` charges the terminal battle edge, including its conditional Form term. This is distinct from approach movement. The port retains its existing successful final attack MP=0 policy; no terminal move-up reconstruction is claimed. |
+| Retreat/displacement | `00498be0` → `0044d710:44d78b` passes `0,1,1`; `00497760:497d68` passes `0,1,0`. Flee selection and debit suppression are separate operands. Ordinary approach execution has neither suppression nor a new displacement gate. |
+
+Manual and automatic formation now share `mpAfterDebit` through
+`applyFormationToggle`, including the `0045dde9/0045ddfc/0045de01` collapse.
+Pure preflight rejects before formation fatigue or RNG; successful fatigue
+runs once in the existing order. Shading, the Specialist picker probe,
+human orders and existing AI orders consume the same ordinary planner.
+Charge is evaluated at its chosen approach before movement, after any human
+stack choice. Ordinary shading does not promise Charge affordability or
+consent. Yes revalidates the exact plan, attacker/ordered targets/unit-zero
+payer snapshots and all Charge terms; stale routes or prices require a new
+order. Exact-path preflight precedes movement, VP, undo, animation and logs.
+Rejected/declined orders preserve gameplay and actual RNG; pending UI/arm
+clearing follows its existing owner. No move-then-undo rejection contract or
+second approach selector remains.
+
+### Stage 13 T6: accepted Charge price before casualties
+
+The stand-fast regression exposed a real timing defect: unit zero with 100
+men and three rolls quotes 60; return fire leaves 99, and the old port reread
+then charged 59. Original `0044d35e` reads absolute roster `+0xbc`,
+`0044d365` multiplies by rolls, `0044d36a` divides by −5, `0044d36c` debits
+the pool, and `0044d383` adds unit-zero history, all before `0044d3c2` calls
+`0048aba0`. The quote reads `+0xbc` at `00464bf9` and divides by 5 at
+`00464c09`. Shards `0044d2b0:23–35` and `00464a70:54–63` agree with the
+independent raw pin in
+`/private/tmp/cwg2-stage13-t6-price-evidence/price-pin.txt`; T6 spec review
+independently disassembled both sites. No oracle was needed.
+
+`resolveAttack` now captures the applicable local cost after successful
+preflight and before exchanges, then reuses it at the existing result/pool
+write. Movement and reform do not change men. Accepted 60 remains 60 after
+the casualty; a separate unit-zero payer with 97 men still costs 58, and
+free Charge costs 0. The history credit remains at the port's existing late
+bookkeeping site because `refreshUnitMorale` reads history during combat.
+The old source claim of timing equivalence was false: commuting pool adds
+does not justify sampling strength after casualties or moving history across
+its reader. Price sampling is corrected; full original write/exchange timing
+is not reconstructed.
+
+Both normal `0048aba0` and rear `0048c510` HTHCF conjuncts remain covered
+independently, including §1b's Stage 11 T4 correction. Stage 12 #22 still
+covers existing callers only: the original first defender forward-family
+shot and second attacker HandtoHand shot are not separate port exchanges;
+the existing HandtoHand return has different timing. `00464330` pre-fire
+policy remains unported. See combat.md's Stage 12 matrix and Stage 13
+checkpoint, and the implementation plan's close-out for exact task hashes,
+61 mutation records, test counts and pending full-stage audits.
