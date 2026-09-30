@@ -6,22 +6,17 @@
 #include "platform/framebuffer.h"
 #include "render/blit.h"
 #include "shell/screen_manager.h"
-#include "shell/screens/select_common.h"
 #include "ui/font_atlas.h"
 
 namespace cwg2 {
 
 namespace {
 
-// --- Hotspot rects, MEASURED from capture 43 (43-command-tent.png) ---------
-// Left-to-right across the painted scene, partitioning it into the four
-// captioned regions gameplay.md §4 named. In 640x480 content pixels. The RE
-// pass found no per-hotspot rect table (menu.md's 0x3d5 case registers only the
-// shared done button, id 0x367 -- see the class comment), so these are
-// hand-measured against capture 43 directly. Task 15 refined them: each was
-// re-measured under a 40px game-coordinate grid overlaid on capture 43 and
-// aligned to its figure group. Where they overlap, hitTest's return->
-// objectives->casualty->armory priority resolves the seam.
+// Hotspot rects measured from capture 43 in 640x480 content pixels.
+// The painted tent is original phase 0x3d2; 0x3d5 is the separate cmdmap
+// screen. Keep the port's measured regions: original hover uses a color map
+// (00448e40), not the 0x3d5 done-button registration. Where regions overlap,
+// hitTest's return->objectives->casualty->armory priority resolves the seam.
 //   return     = binocular officer on the chestnut horse (dominant fg-left group)
 //   objectives = the bearded officer on the grey/white horse (center)
 //   casualty   = the Confederate flag + the two mounted officers to its right
@@ -31,12 +26,10 @@ constexpr Rect kObjectivesRect{212, 70, 145, 250};
 constexpr Rect kCasualtyRect{300, 15, 130, 290};
 constexpr Rect kArmoryRect{428, 150, 212, 198};
 
-// The shared 0x3d* "next/done" click area, code-exact: id 0x367 rect
-// (0x24e,0x1b7)-(0x271,0x1c9) -- the ONLY hotspot state_BuildPhaseControls'
-// 0x3d5 case registers (menu.md). Routes to "return to game".
+// Shared 0x3d* next/done area, id 0x367: (590,439)-(625,457).
+// Retained as the port's return shortcut; the separate original 0x3d5
+// registration does not establish the painted tent's hover regions.
 constexpr Rect kDoneRect{590, 439, 35, 18};
-
-constexpr uint8_t kCaptionInk = 224;
 
 }  // namespace
 
@@ -140,11 +133,11 @@ void CommandTentScreen::render(AppContext& ctx, IndexedFramebuffer& fb) {
     else
         fb.clear(0);
 
-    // The hover caption for whatever hotspot the pointer is over
-    // (gameplay.md §4: "hover text names each target").
+    // Original painted tent: phase 0x3d2 message window (197,439),
+    // input_DrawMsgBarText (0042acc0) offset (20,6), menu font, preserve ink.
     if (ctx.menuFont) {
         if (const char* cap = hotspotCaption(hovered_))
-            parchment::drawCentered(fb, *ctx.menuFont, 320, 456, cap, kCaptionInk);
+            ctx.menuFont->drawTextPreserve(fb, 217, 445, cap);
     }
 }
 

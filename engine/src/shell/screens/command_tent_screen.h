@@ -14,19 +14,17 @@ namespace cwg2 {
 enum class TentHotspot { kNone, kReturn, kObjectives, kCasualty, kArmory };
 
 // GamePhase::Battle overlay (owned by BattleScreen, NOT a ScreenManager phase):
-// the mid-battle Command Tent (gameplay.md §4, phase 0x3d5, ui_CommandTentWndProc).
+// the mid-battle Command Tent (gameplay.md §4, phase 0x3d2, ui_CommandTentWndProc).
 // A full-screen painted backdrop with four hover-captioned hotspots that route
 // to the objectives report (the reused pre-battle BriefingScreen), the
 // mid-battle casualty report, the Armory (DEFERRED -> a not-implemented notice,
 // Andy's scope ruling), and back to the battle. Leaves the live BattleState
 // intact underneath -- every route returns to the tent or the battle.
 //
-// Hotspot rects: menu.md's Task 4 pass was a BOUNDED DEAD END on a per-hotspot
-// rect table (state_BuildPhaseControls' 0x3d5 case registers only ONE click
-// area -- the shared bottom-right done button, id 0x367). So the four captioned
-// rects are MEASURED from capture 43 (the Task 10.5 precedent for un-code-pinned
-// rects), flagged for a Task 15 eyeball-refine pass; only doneButtonRect() is
-// code-exact.
+// Hotspot rects are measured from capture 43; the original painted tent
+// uses a color-map hit test (00448e40). The port retains its measured rects
+// and the shared done-button return shortcut; caption rendering follows
+// the independently recovered message-window path (menu.md).
 class CommandTentScreen : public Screen {
 public:
     // `playerSide` (0=Confederate, 1=Union) selects the side-keyed backdrop art.
@@ -51,9 +49,9 @@ public:
     // The verbatim hover caption (gameplay.md §4 / menu.md), nullptr for kNone.
     static const char* hotspotCaption(TentHotspot h);
     // The side-keyed painted backdrop: CCOMMAND.LBM (Confederate) / UCOMMAND.LBM
-    // (Union). NOTE: menu.md cites "cmdmap.lbm" from the decompile, but that
-    // file is NOT in the shipped corpus; the side-keyed [C/U]COMMAND.LBM scenes
-    // are what match capture 43 (Confederate flag) -- flagged, Task 15.
+    // (Union).
+    // ui_CommandTentIdleHandler (004caeb0) loads this painted phase-0x3d2
+    // backdrop; cmdmap.lbm belongs to the separate phase-0x3d5 handler.
     static const char* backdropArtName(int side);
     // The code-exact shared 0x3d* "next/done" button (id 0x367, menu.md).
     static Rect doneButtonRect();
