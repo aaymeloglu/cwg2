@@ -2,8 +2,8 @@
 
 **Date:** 2026-09-29
 **Status:** Andy approved the Medium anchor, approach A, architecture,
-validation, and all-visible ZOC boundary during brainstorming. **Written-spec
-approval is pending.** Do not write the implementation plan until that approval.
+validation, and all-visible ZOC boundary during brainstorming. Andy approved
+the written spec after `8a16576` and requested execution ("Proceed").
 **Parent spec:** `2026-07-04-cwg2-mac-port-design.md`
 **Previous stage:** Stage 12, PR #34, merged at `ae046b1`; reported baseline
 1264/1264 tests green and both CI checks passed. This documentation task has
