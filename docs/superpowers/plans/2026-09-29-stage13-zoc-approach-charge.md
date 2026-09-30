@@ -406,7 +406,7 @@ Add these public declarations in `movement.h` (normal project namespace and
 existing includes; add `<span>`). None accepts combat types or RNG:
 
 ```cpp
-std::optional<int> unitFullMp(const BattleUnit&, const SpreadTable&);
+std::optional<int> configuredUnitFullMp(const BattleUnit&, const SpreadTable&);
 bool isZocHex(const BattleState&, int side, int hexId,
               const SpreadTable&, const ScenarioMap&);
 int mpAfterDebit(int mp, int cost); // precondition 0 <= cost <= mp; 1 -> 0
@@ -446,9 +446,14 @@ OrderResult executeMovePath(BattleState&, int unitIdx, std::span<const int> path
     const TerrFxTable&, const TransFxTable&, UndoStack*);
 ```
 
-`unitFullMp` reads named UNITTYPE `MP`, indexed by `unitTypeIdx`, never live
+`configuredUnitFullMp` reads named UNITTYPE `MP`, indexed by `unitTypeIdx`, never live
 MP and never a hardcoded class allotment. Missing column, invalid row/index,
-noninteger or nonpositive allotment returns nullopt. `isZocHex` returns false
+noninteger or nonpositive allotment returns nullopt. This is a distinct new
+strict movement accessor: retain the existing `int unitFullMp(const BattleUnit&,
+const SpreadTable&)` in battle_state.h/.cpp, including its current-MP fallback,
+unchanged. Do not migrate its existing callers. Shared step evaluation and the
+missing/invalid-MP fixture below use configuredUnitFullMp.
+`isZocHex` returns false
 for invalid query/side; skip invalid map neighbors. Invalid first occupant index makes that stack
 non-projecting; skip invalid later occupant indices without changing the
 first-occupant ownership rule. For an occupied queried hex, first occupant enemy means true (no
@@ -471,7 +476,8 @@ not invent FormChange==0. No second occupant side or visibility filtering.
    Block unresolved/blocked costs. Keeping climb inside this pure function is
    equivalent: the subsequent ZOC refusal discards the whole positive result;
    no climb can revive a blocked step.
-4. If source and destination are ZOC, require resolved fullMP and
+4. If source and destination are ZOC, resolve configuredUnitFullMp and require
+   a resolved fullMP and
    `remainingMp >= fullMP && hexDistance(to, originalOrigin) <= 1`.
    Unknown fullMP fails this gate only when both hexes are ZOC. Never turn
    absent `MP` columns into an unlimited permit in a both-ZOC case.
@@ -653,7 +659,7 @@ BattleState before probes and rejected execution; use UndoStack for moves.
 | `Range path and exact execution stop at collapsed one` | Corridor101,102,103 only; Move at102=3 (tile2),103=1. MP4: legalMoves[102]==3, no103, path102=={102}; preview raw3/debit4/result0; execute ends102/MP0. Supplied {102,103} rejects with state/undo unchanged. MP5: path{102,103}, raw4/debit5/result0, execute103. Undo restores exact before snapshot including VP. Set103 list8={7,0}, vpOwner[103]=1: successful capture adds7 to both own VP accumulators; rejected MP4 adds0. |
 | `Ordinary ZOC does not gate retreat displacement` | Open101,102,201 only; attacker101 MP3/F4, enemy projector201 type1/form1. Ordinary preview{102} rejects (both ZOC, spent MP). findRetreatHex(state,0,201,...) returns102; resolveRetreatOrDestroy(...,MoraleOutcome::kRetreat,...) moves there with MP3 unchanged and cleared facing history. No other passable empty neighbor; target201 is enemy-blocked. This tests the existing displacement lane, not a new ordinary bypass mode. |
 | `Approach movement formation attack components` | Corridor101→102→103(target); attacker form0 MP6; Move102=1, Form102=2; target Attack in form1=3 and form0=0. Plan from102/path{102}, raw/debit1, moveMP5, Form2, form1/postForm3, Attack3/budget0, finalAttackMp0. MP5 fails because after move4/form2 leaves2<3. Direct target102: MP5, Form at101=2, Attack102 form1=3 gives no path/cost0, postForm3, budget0. Change weaponIdx1 (Range1): same expected outcomes. |
-| `Approach multi-step and cavalry exemption` | Corridor101,102,103,104(target); attacker type3/class5/form0 MP8; Move102=2,Move103=2; Attack104=4. Path{102,103}, raw/debit4, result4; Form0/resultFormation0/postForm4, Attack4/budget0. MP7 fails (3<4). Range5 weaponIdx2 and target104: direct path empty/raw0/debit0, attack4/budget4; move target to405 (distance6), open405 and rebuild occupancy: rejects, never approach. |
+| `Approach multi-step and cavalry exemption` | Corridor101,102,103,104(target); attacker type3/class5/form0 MP8; Move102=2,Move103=2; Attack104=4. Path{102,103}, raw/debit4, result4; Form0/resultFormation0/postForm4, Attack4/budget0. MP7 fails (3<4). Independent Range5 sections reset MP8 and set weaponIdx2, formation1 (Form Change remains1, so deployed state is required). Set class5/formation1 Attack104=4: target104 at distance3 succeeds directly with empty path, raw0/debit0, movement.resultMp8, Form0/resultFormation1/postForm8, Attack4/budget4. In a fresh copy of that deployed MP8 setup, move target104→405 (distance6), open405 with class5/formation1 Attack4 and rebuild occupancy: rejects for range, never approaches; state remains unchanged. Formation0 is tested separately by the deployment-refusal case. |
 | `Planner rejects post-move and post-form one MP` | Corridor101→102→103(target), form0; Move102=3, Form102=1, Attack103=1. MP4 reaches102 at0 and rejects before reform. Direct adjacent target102 with Form101=3, Attack102=1, MP4: raw form leaves1 but actual result0, so planner and attackEligibilityFrom reject. applyFormationToggle alone on identical start succeeds form1/MP0; prepareAttackFormation alone same. resolveAttack direct rejects BEFORE either mutation/RNG. |
 | `Planner skips cheaper infeasible endpoint` | Open101,102,103,201,202,203,303(target), enemy at303, attacker form0 MP6. All Move1. Set202 tile2/Form4;203 tile3/Form1; target Attack(form1)=2. Cheapest candidate202 raw2 is unaffordable (4−4=0<2); candidate203 raw3 path{102,103,203} is feasible (3−1=2). Assert selected203, raw3/debit3, Form1, Attack2/budget0. |
 | `Planner feasible ties use hex ID` | Previous fixture, change202 Move2/Form1. Both endpoints raw3; select202/path{102,202}; moveMP3, postForm2, Attack2/budget0. Reverse candidate enumeration must not change202. |

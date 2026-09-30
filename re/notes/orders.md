@@ -93,7 +93,7 @@ top-level branch, `av.tsv`'s own row):
    verbatim), corroborated by a 4th independent reader this pass
    (`state_ComputeHexMoveCost`, `00414e30:183`,
    `*(int*)(...+0x60)*100+0x30+g_UnitTypeTable`) and the corpus's own `MP`
-   column distribution (6-21 across all 17 unit types — a plausible base
+   column distribution (6-21 across all 16 unit types — a plausible base
    move allowance, never fractional/boolean-shaped). Since `movePoints` is
    only ever reset UP TO the type's `MP` value (`state_ResetUnitsForNewTurn`)
    and only decreases afterward, `movePoints>=MP` is equivalent in practice
