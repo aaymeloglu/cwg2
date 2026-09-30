@@ -2668,3 +2668,39 @@ terrfx.h’s old “Flee only inferred” comment is also stale (comment-only fo
 no Flee consumer added; brief any applicable header ledger row before editing);
 T6 must replace selectApproachHex duplication and move-then-undo comments.
 No implementation comment was edited by notes-only T1.
+
+### Stage 13 T4 movement implementation
+
+`movement.cpp` now owns the strict named UNITTYPE.MP accessor, shared axial
+hex distance and all-visible `isZocHex`. `movement_flow.cpp` owns one immutable
+ordinary step evaluator, used by range, predecessor paths and exact-path
+preflight. Both-ZOC steps require remaining MP **at least** configured full
+MP and destination distance at most one from the fixed command origin.
+Entering or leaving ZOC alone does not require a resolved allotment. Enemy
+occupation and cap-two block transit; incompatible friendly pairs remain
+transit-only under the existing owner ruling. Terrain/road/climb resolution
+stays in `movement_cost.cpp`; retreat/displacement keeps that pure reader.
+
+The T1 bounded differences are now implemented: raw costs still rank and
+label paths, but hypothetical MP collapses one to zero after each debit and
+zero cannot expand. The original flood did not perform that collapse. The
+fixed command origin also remains fixed in above-full-MP synthetic cases,
+where original execution's live relocation could loosen a later gate.
+`previewMovePath` validates the entire supplied route, including repeated
+hexes and endpoint admission, before `executeMovePath` writes VP or state.
+Execution uses exactly that route and one undo entry; undo also restores the
+original stored stack order when a mover leaves and returns to a stack.
+Ordinary attack approaches remain charged; approach selection integration
+belongs to the subsequent task.
+
+The hand-derived local ZOC tests preserve the T1 29-field parsed terrain
+recipe and explicit unit types. Two older movement fixtures needed MP3 in
+place of MP2 to retain their named two-step transit/path assertions after
+MP1 collapse; the cap-two sibling received the same correction so its
+passing transit refusal still isolates the cap rather than exhausted MP.
+
+Task 4's HARDEE1/2021/8-attacks/seed1 and BULL1/1000/5-attacks/seed1
+headless checkpoints retained byte-identical stdout and stderr against the
+immutable `ae046b1` baseline. They exercise the existing combat/displacement
+lane; the focused movement vectors above, rather than output equality,
+establish the changed ordinary-movement eligibility and debit behavior.

@@ -29,11 +29,6 @@ namespace cwg2 {
 int hexDirection(int fromCol, int fromRow, int toCol, int toRow);  // -1 if not adjacent
 int oppositeHexDirection(int direction);
 
-// Hex-distance on the staggered col*100+row grid (combat.cpp's own citation:
-// the SAME axial-ish delta canAttackHex's range check and the AI planner's
-// countEnemiesWithinRange/bestAdjacentAttackHex helpers all need).
-int hexDistance(int fromHexId, int toHexId);
-
 // The position-dependent half of canAttackHex's own reach test: whether an
 // attacker whose WEAPON.TXT "Range" value is `weaponRange`, standing on
 // `fromHexId`, has `targetHexId` within weapon reach.

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -47,6 +48,47 @@ struct OrderResult {
 // both "blocked by stacking" and "blocked by unresolved terrain".
 inline constexpr int kBlockedMoveCost = 99999;
 
+// Stage 13 T1 pin, orders.md: UNITTYPE.MP is the configured allotment;
+// unresolved, noninteger or nonpositive values never grant a both-ZOC step.
+std::optional<int> configuredUnitFullMp(const BattleUnit&, const SpreadTable&);
+// 0045d7c0/0045d860: first-occupant ownership, then any qualifying projector.
+// All-visible model (004b79b0's no-fog result); invalid map neighbors skipped.
+bool isZocHex(const BattleState&, int side, int hexId,
+              const SpreadTable&, const ScenarioMap&);
+// Precondition: 0 <= cost <= mp. Executor 0045c1e0 collapses remainder 1 to 0.
+int mpAfterDebit(int mp, int cost);
+// Shared axial distance; unchanged arithmetic hoisted from combat.cpp.
+int hexDistance(int fromHexId, int toHexId);
+
+enum class MoveAdmission { blocked, transitOnly, open };
+struct MoveStepContext {
+    int fromHexId = -1;
+    int toHexId = -1;
+    int originalOriginHexId = -1;
+    int remainingMp = 0;
+};
+struct MoveStepPreview {
+    MoveAdmission admission = MoveAdmission::blocked;
+    int terrainCost = kBlockedMoveCost;
+    int resultMp = 0;
+};
+// Ordinary movement only: immutable state, fixed command origin, actual MP.
+MoveStepPreview evaluateMoveStep(const BattleState&, int unitIdx,
+    const SpreadTable&, const ScenarioMap&, const TileInfoTable&,
+    const TerrFxTable&, const TransFxTable&, const MoveStepContext&);
+struct MovePathPreview {
+    OrderResult result;
+    int originHexId = -1;
+    int destinationHexId = -1;
+    std::vector<int> path; // excludes origin; exact supplied order
+    int terrainCost = 0; // raw cost, excluding collapsed one MP
+    int executionDebit = 0;
+    int resultMp = 0;
+};
+MovePathPreview previewMovePath(const BattleState&, int unitIdx,
+    std::span<const int> path, const SpreadTable&, const ScenarioMap&,
+    const TileInfoTable&, const TerrFxTable&, const TransFxTable&);
+
 // The MP cost of the CURRENTLY-selected unit stepping from `fromHexId` ONTO
 // `toHexId` -- state_ComputeHexMoveCost(unit, D=toHexId, S=fromHexId), per
 // re/notes/orders.md's "STATIC PIN (Stage 9, 2026-09-08)" (Stage 10 Task 2
@@ -86,13 +128,11 @@ inline constexpr int kBlockedMoveCost = 99999;
 //     seed+2 special case either way). A resolved id with no table row is
 //     treated as "no road" (moveCost's own "never invent a missing row's
 //     cost" contract, unchanged) -- the seed applies.
-//  5. ZOC (pin step 5, `state_IsZocHex`, "exact boolean shape not traced
-//     past its call sites this pass") is NOT modeled -- a genuinely
-//     unpinned rule this port does not invent a threshold for, flagged here
-//     rather than silently applied as "no ZOC exists". A future RE pass
-//     should chase 0045d7c0's own boolean shape before this gets added.
-//  6. Enemy-occupied D is handled by evalStep/legalMoves' own admission
-//     gate (movement.cpp), not here -- this function is pure terrain cost.
+//  5. ZOC is enforced by evaluateMoveStep (00414e30; Stage 13 T1 pin):
+//     both endpoints in ZOC require configured full MP and destination
+//     distance <= 1 from the fixed command origin.
+//  6. Enemy occupation is handled by evaluateMoveStep's admission gate;
+//     this function stays pure terrain cost, also used by displacement.
 //  7. CLIMB (pin step 7): if the (possibly road-overridden) cost is nonzero
 //     and D's elevation exceeds S's (`MapHex::elevGrid`), add the
 //     difference; descending is free. Requires both `fromHexId` and
@@ -101,7 +141,7 @@ inline constexpr int kBlockedMoveCost = 99999;
 //     term rather than inventing an elevation delta.
 //
 // The Flee column gets a PARALLEL road-following/Contig treatment in the
-// original (state_ComputeHexMoveCost's `param_4`-gated Flee slot) -- this
+// original (00414e30; executor useFlee selects the Flee slot) -- this
 // port has no flee-path consumer yet (findRetreatHex uses ordinary Move),
 // so that branch is DISCLOSED, not ported.
 //
@@ -315,17 +355,11 @@ bool stackPairAllowed(int moverStack, int occStack);
 // transit-only exclusion above too -- unchanged semantics, no separate
 // wiring for the AI seat.
 //
-// Enemy-occupied hexes: this port hard-blocks them as move destinations
-// (Task 10's own attack gesture handles them instead, per this task's own
-// brief). SOFTENED per spec review: the ORIGINAL doesn't necessarily hard-
-// block them at the ORDINARY-move level -- state_ComputeHexMoveCost's own
-// param_4==0 (non-attack-approach) branch routes through an UNTRACED
-// alternate-cost function, FUN_00415420 (re/export/decomp's
-// 00414e30_state_ComputeHexMoveCost.c line ~167), before the ZOC/enemy
-// checks this port's own citation elsewhere already covers; whether that
-// function ever lets an ORDINARY move step onto/through an enemy-occupied
-// hex (vs. this port's simpler "never") is OPEN, not chased this pass --
-// flagged for whoever traces FUN_00415420.
+// Enemy-occupied hexes are blocked for ordinary movement. Stage 13 T1
+// pins FUN_00415420 as the terminal attack/form cost, not an ordinary-move
+// exception; 00414e30's fourth argument bypasses ZOC for displacement.
+// Range/path use raw costs for ranking but actual post-debit MP for every
+// edge: unlike original flood 0045e520, they stop at collapsed remainder 1.
 // ROUTED UNITS (Stage 10 Task 9, [RE 0045bd70:30]): a routed unit
 // (BattleUnit::outcomeCode==2) gets an EMPTY map -- not even its own origin
 // hex. The original never runs its own flood-fill at all for a routed unit
@@ -416,6 +450,8 @@ std::vector<int> computeMovePath(const BattleState& state, int unitIdx, const Sp
 struct UndoEntry {
     int unitIdx = -1;
     BattleUnit before;
+    // Moving out of a stack and back must restore its stored occupant order.
+    std::vector<int> originOrderBefore;
     // hexId -> the owner it had BEFORE this action (nullopt = unowned
     // before). Replayed in order at undo time.
     std::vector<std::pair<int, std::optional<int>>> vpOwnerBefore;
@@ -493,6 +529,10 @@ private:
 // entry pushed) -- the port's prior "a completed move clears outcomeCode"
 // deviation (GH #20) is gone now that a routed unit can no longer reach the
 // end of this function at all.
+OrderResult executeMovePath(BattleState&, int unitIdx, std::span<const int> path,
+    const SpreadTable&, const ScenarioMap&, const TileInfoTable&,
+    const TerrFxTable&, const TransFxTable&, UndoStack*);
+
 OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const SpreadTable& unitTypes,
                         const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
                         const TransFxTable& transFx, UndoStack* undo);

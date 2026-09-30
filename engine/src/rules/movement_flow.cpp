@@ -9,92 +9,56 @@
 
 namespace cwg2 {
 
+MoveStepPreview evaluateMoveStep(const BattleState& state, int unitIdx,
+    const SpreadTable& unitTypes, const ScenarioMap& map, const TileInfoTable& tileInfo,
+    const TerrFxTable& terrFx, const TransFxTable& transFx, const MoveStepContext& step) {
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return {};
+    const auto& unit = state.units[size_t(unitIdx)];
+    if (!BattleState::occupiesBoard(unit) || !hexAt(map, unit.hexId) ||
+        !hexAt(map, step.fromHexId) || !hexAt(map, step.toHexId) ||
+        !hexAt(map, step.originalOriginHexId) || step.remainingMp < 0 ||
+        !directionToward(step.fromHexId, step.toHexId) || isRouted(unit)) return {};
+
+    // 0045e900 enemy/cap-two transit admission precedes the owner's
+    // destination-only Stack-pair rule. The immutable index still contains
+    // the mover at its command origin; it is not a second occupant.
+    int occupants = 0;
+    int occupantIdx = -1;
+    for (int idx : state.unitsAt(step.toHexId)) {
+        if (idx == unitIdx) continue;
+        if (idx < 0 || size_t(idx) >= state.units.size()) return {};
+        if (state.units[size_t(idx)].side != unit.side) return {};
+        ++occupants;
+        occupantIdx = idx;
+    }
+    if (occupants >= 2) return {};
+    MoveAdmission admission = MoveAdmission::open;
+    if (occupants == 1 && !stackPairAllowed(unitStackOf(unit, unitTypes),
+            unitStackOf(state.units[size_t(occupantIdx)], unitTypes)))
+        admission = MoveAdmission::transitOnly;
+
+    const int cost = moveCost(unit, unitTypes, map, tileInfo, terrFx, transFx,
+                              step.fromHexId, step.toHexId);
+    if (cost <= 0 || cost >= kBlockedMoveCost) return {};
+    // 00414e30: compare destination with roster origin, NOT this edge's
+    // source. Fixed command origin and actual MP intentionally remove the
+    // original flood/executor inconsistencies documented in orders.md T1.
+    if (isZocHex(state, unit.side, step.fromHexId, unitTypes, map) &&
+        isZocHex(state, unit.side, step.toHexId, unitTypes, map)) {
+        const auto fullMp = configuredUnitFullMp(unit, unitTypes);
+        if (!fullMp || step.remainingMp < *fullMp ||
+            hexDistance(step.toHexId, step.originalOriginHexId) > 1) return {};
+    }
+    if (cost > step.remainingMp) return {};
+    return {admission, cost, mpAfterDebit(step.remainingMp, cost)};
+}
+
 namespace {
 
-// state_IsEnemyOccupiedHex-equivalent (0045d950, orders.md "Stacking gate"):
-// true iff `hexId` holds at least one occupant whose side differs from
-// `side`. Occupants of one hex are always the same side (map_renderer.cpp's
-// own comment), so the first occupant speaks for the whole stack.
-bool isEnemyOccupied(const BattleState& state, int hexId, int side) {
-    const std::vector<int>& occ = state.unitsAt(hexId);
-    return !occ.empty() && state.units[size_t(occ[0])].side != side;
-}
-
-// Stage 10 Task 2b -- the classification point this task's own brief asks
-// for: `blocked` is a hex NO move may ever enter, transit or endpoint alike
-// -- exactly the original's own `state_MoveStepLegalCost` (0045e900,
-// orders.md:183-189) admission gate (enemy-occupied, or already at the
-// 2-unit stacking cap), plus `moveCost`'s own kBlockedMoveCost (impassable
-// terrain -- a seed outside [1,19], etc., movement.h's own citation),
-// folded in here so callers have ONE exit test regardless of which rule
-// refused the hex. `transitOnly` is a real, enterable hex (the terrain cost
-// in `cost` applies to stepping across it) that `stackPairAllowed` refuses
-// as a DESTINATION -- Andy's 2026-09-09 ruling, movement.h's own
-// `legalMoves` citation on why this is an ENDPOINT-only refusal, not part
-// of the original's own transit gate. `open` is neither.
-enum class StepAdmission { blocked, transitOnly, open };
-
-struct StepEval {
-    StepAdmission admission = StepAdmission::blocked;
-    int cost = kBlockedMoveCost;  // meaningless (kBlockedMoveCost) when admission == blocked
-};
-
-// One flood-fill EDGE, `fromHexId` -> `toHexId`: occupancy admission first
-// (the original's own COMPLETE transit gate -- enemy-occupied/cap-2 -- runs
-// before the owner-ruled pair check, matching state_MoveStepLegalCost's own
-// occupancy-only shape), then the real terrain cost. SOFTENED per spec
-// review (Task 10 predecessor's own citation, carried forward unchanged):
-// the ORIGINAL doesn't necessarily hard-block an enemy-occupied hex at the
-// ORDINARY-move level -- state_ComputeHexMoveCost's own param_4==0
-// (non-attack-approach) branch routes through an UNTRACED alternate-cost
-// function, FUN_00415420, before the ZOC/enemy checks this hard-block
-// covers; this port's simpler "never" may not be exactly what the original
-// does near an enemy -- flagged for whoever traces FUN_00415420.
-StepEval evalStep(const BattleState& state, const BattleUnit& unit, const SpreadTable& unitTypes,
-                  const ScenarioMap& map, const TileInfoTable& tileInfo, const TerrFxTable& terrFx,
-                  const TransFxTable& transFx, int fromHexId, int toHexId) {
-    if (isEnemyOccupied(state, toHexId, unit.side)) return {};
-    const std::vector<int>& occ = state.unitsAt(toHexId);
-    if (occ.size() >= 2) return {};
-    StepAdmission admission = StepAdmission::open;
-    if (occ.size() == 1 && !stackPairAllowed(unitStackOf(unit, unitTypes),
-                                              unitStackOf(state.units[size_t(occ[0])], unitTypes))) {
-        admission = StepAdmission::transitOnly;
-    }
-    const int cost = moveCost(unit, unitTypes, map, tileInfo, terrFx, transFx, fromHexId, toHexId);
-    if (cost >= kBlockedMoveCost) return {};
-    return {admission, cost};
-}
-
-// Shared Dijkstra core for legalMoves/computeMovePath: `reached` includes
-// every hex affordably reachable within the unit's MP, INCLUDING
-// transit-only hexes (a path may freely step across one -- see `evalStep`'s
-// own citation); `transitOnly` names the subset of `reached` (never the
-// origin) that `evalStep` marked `StepAdmission::transitOnly` --
-// legalMoves excludes these from its own returned map, computeMovePath
-// refuses them as a `toHexId`. `prev` (optional) receives the cheapest-path
-// predecessor of every non-origin reached hex, so computeMovePath can walk
-// it backward from `toHexId` without a second search.
-//
-// BUG FIX (own re-derivation this pass, caught by the AI seat's own "0x72
-// adjacent-retry" test regressing): `transitOnly` membership must be
-// recorded ONLY inside the SAME relaxation branch that actually accepts
-// `neighborHex`'s new cost, never unconditionally on every edge examined --
-// the origin hex is ALWAYS a self-occupied "friendly hex with exactly one
-// occupant" (the mover itself) from the perspective of any neighbor
-// stepping back into it, and `stackPairAllowed(x, x)` refuses a nonzero
-// Stack against itself, so an EARLIER unconditional-insert version of this
-// function classified every unit's own origin hex as `transitOnly` on the
-// first neighbor-of-a-neighbor edge examined back into it (even though
-// that edge never actually improves `reached[origin]`, already seeded at
-// the true-minimum cost 0) -- silently erasing the origin from
-// `legalMoves`' own returned map for every mover with Stack>0. Gating the
-// insert on the relaxation actually firing is also THE reason no
-// re-classification/erase is ever needed on a later, cheaper relaxation of
-// the same hex: `StepAdmission` depends only on `neighborHex`'s own
-// occupancy (mover Stack + occupant Stack), never on which edge/source
-// reached it, so every accepted relaxation of the SAME hex agrees on the
-// SAME classification by construction.
+// Dijkstra ranks raw cost then hex ID, relaxing strictly cheaper paths.
+// Actual MP travels with each label; zero never expands. Transit-only
+// membership is recorded only on accepted relaxation, so the origin's
+// cost-zero label cannot be reclassified by a reverse edge.
 struct FloodFillResult {
     std::unordered_map<int, int> reached;
     std::unordered_set<int> transitOnly;
@@ -105,8 +69,9 @@ FloodFillResult floodFillMoveRange(const BattleState& state, int unitIdx,
                                    const TileInfoTable& tileInfo,
                                    const TerrFxTable& terrFx, const TransFxTable& transFx,
                                    std::unordered_map<int, int>* prev) {
-    const BattleUnit& unit = state.units[size_t(unitIdx)];
     FloodFillResult result;
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return result;
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
 
     // Stage 10 Task 9, [RE 0045bd70:30]: a routed unit (outcomeCode==2) gets
     // NO flood-fill run at all -- not even its own origin hex seeded --
@@ -115,9 +80,11 @@ FloodFillResult floodFillMoveRange(const BattleState& state, int unitIdx,
     // block never produces) is this port's chosen "nothing reachable"
     // shape. Both legalMoves and computeMovePath (this function's only two
     // callers) inherit this via the shared core.
-    if (isRouted(unit)) return result;
+    if (isRouted(unit) || !BattleState::occupiesBoard(unit) ||
+        !hexAt(map, unit.hexId) || unit.mp < 0) return result;
 
     result.reached[unit.hexId] = 0;
+    std::unordered_map<int, int> remainingMp{{unit.hexId, unit.mp}};
 
     using QItem = std::pair<int, int>;  // (cost, hexId), min-heap via greater<>
     std::priority_queue<QItem, std::vector<QItem>, std::greater<QItem>> pq;
@@ -129,22 +96,23 @@ FloodFillResult floodFillMoveRange(const BattleState& state, int unitIdx,
         const auto it = result.reached.find(hexId);
         if (it != result.reached.end() && cost > it->second) continue;  // stale queue entry
 
+        const int mp = remainingMp.at(hexId);
+        if (mp == 0) continue;
         const auto [col, row] = detail::hexColRow(hexId);
         for (const auto& [ncol, nrow] : hexNeighbors(col, row)) {
             if (ncol < 0 || ncol >= map.info.xsize || nrow < 0 || nrow >= map.info.ysize) continue;
             const int neighborHex = ncol * 100 + nrow;
-            const StepEval ev =
-                evalStep(state, unit, unitTypes, map, tileInfo, terrFx, transFx, hexId, neighborHex);
-            if (ev.admission == StepAdmission::blocked) continue;
-            const int newCost = cost + ev.cost;
-            if (newCost > unit.mp) continue;  // can't afford this whole step
+            const auto ev = evaluateMoveStep(state, unitIdx, unitTypes, map, tileInfo, terrFx,
+                                              transFx, {hexId, neighborHex, unit.hexId, mp});
+            if (ev.admission == MoveAdmission::blocked) continue;
+            const int newCost = cost + ev.terrainCost;
             const auto existing = result.reached.find(neighborHex);
             if (existing == result.reached.end() || newCost < existing->second) {
                 result.reached[neighborHex] = newCost;
+                remainingMp[neighborHex] = ev.resultMp;
                 if (prev) (*prev)[neighborHex] = hexId;
                 pq.push({newCost, neighborHex});
-                // Gated on THIS branch, not unconditionally -- see the BUG FIX citation above (~:186).
-                if (ev.admission == StepAdmission::transitOnly) result.transitOnly.insert(neighborHex);
+                if (ev.admission == MoveAdmission::transitOnly) result.transitOnly.insert(neighborHex);
             }
         }
     }
@@ -192,6 +160,43 @@ std::vector<int> computeMovePath(const BattleState& state, int unitIdx, const Sp
     return path;
 }
 
+MovePathPreview previewMovePath(const BattleState& state, int unitIdx,
+    std::span<const int> path, const SpreadTable& unitTypes, const ScenarioMap& map,
+    const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx) {
+    MovePathPreview preview;
+    preview.result = {false, "No path"};
+    if (unitIdx < 0 || size_t(unitIdx) >= state.units.size()) return preview;
+    const auto& unit = state.units[size_t(unitIdx)];
+    if (isRouted(unit)) {
+        preview.result.reason = kRoutedMoveRefusal;
+        return preview;
+    }
+    if (!BattleState::occupiesBoard(unit) || !hexAt(map, unit.hexId) || path.empty()) return preview;
+    std::unordered_set<int> seen{unit.hexId};
+    int from = unit.hexId;
+    int mp = unit.mp;
+    int rawCost = 0;
+    for (size_t i = 0; i < path.size(); ++i) {
+        const int to = path[i];
+        if (!seen.insert(to).second) return preview;
+        const auto step = evaluateMoveStep(state, unitIdx, unitTypes, map, tileInfo,
+                                           terrFx, transFx, {from, to, unit.hexId, mp});
+        if (step.admission == MoveAdmission::blocked ||
+            (i + 1 == path.size() && step.admission == MoveAdmission::transitOnly)) return preview;
+        rawCost += step.terrainCost;
+        mp = step.resultMp;
+        from = to;
+    }
+    preview.result = {true, ""};
+    preview.originHexId = unit.hexId;
+    preview.destinationHexId = path.back();
+    preview.path.assign(path.begin(), path.end());
+    preview.terrainCost = rawCost;
+    preview.resultMp = mp;
+    preview.executionDebit = unit.mp - mp;
+    return preview;
+}
+
 bool UndoStack::undoLast(BattleState& state) {
     if (entries_.empty()) return false;
     UndoEntry entry = std::move(entries_.back());
@@ -204,6 +209,8 @@ bool UndoStack::undoLast(BattleState& state) {
     if (state.units[size_t(entry.unitIdx)].hexId != entry.before.hexId)
         state.moveUnit(entry.unitIdx, entry.before.hexId);
     state.units[size_t(entry.unitIdx)] = entry.before;
+    if (!entry.originOrderBefore.empty())
+        state.applyHexOrder(entry.before.hexId, entry.originOrderBefore);
 
     // Roll back the VP-point award(s) this action made (Task 12) before the
     // vpOwner flips, so a captured-VP-hex move undoes cleanly.
@@ -236,35 +243,26 @@ OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const Spre
 
     const std::vector<int> path =
         computeMovePath(state, unitIdx, unitTypes, map, tileInfo, terrFx, transFx, toHexId);
-    if (path.empty()) {
-        // orders.md "Legality": state_ValidateMoveOrder plays the "No, sir"
-        // rejection voice on ANY failure (no path, insufficient MP,
-        // stacking/enemy block) -- this port's own audio plumbing doesn't
-        // exist yet (Stage 6 Task 8 research: no AppContext SFX field, no
-        // one-shot sound player anywhere in engine/src/ -- MusicPlayer is
-        // loop-only), so the rejection is silent + this reason string for
-        // the message strip, matching this task's own brief ("if
-        // unmappable, comment + silent").
-        return {false, "No path"};
-    }
+    return executeMovePath(state, unitIdx, path, unitTypes, map, tileInfo, terrFx, transFx, undo);
+}
+
+OrderResult executeMovePath(BattleState& state, int unitIdx, std::span<const int> path,
+    const SpreadTable& unitTypes, const ScenarioMap& map, const TileInfoTable& tileInfo,
+    const TerrFxTable& terrFx, const TransFxTable& transFx, UndoStack* undo) {
+    // Preview the entire supplied path before VP, unit, or undo writes. No
+    // path search here: attack preflight can later commit the same route.
+    const auto preview = previewMovePath(state, unitIdx, path, unitTypes, map, tileInfo, terrFx, transFx);
+    if (!preview.result.ok) return preview.result;
 
     UndoEntry entry;
     entry.unitIdx = unitIdx;
     entry.before = state.units[size_t(unitIdx)];
+    entry.originOrderBefore = state.unitsAt(entry.before.hexId);
     entry.vpAccruedBefore = state.vpAccrued;
     entry.vpHexValueBefore = state.vpHexValue;
 
-    BattleUnit unit = state.units[size_t(unitIdx)];  // working copy; committed via moveUnit at the end
-    int prevHex = unit.hexId;  // the unit's real origin; updated to each stepped-into hex below
-    for (const int stepHex : path) {
-        const int cost = moveCost(unit, unitTypes, map, tileInfo, terrFx, transFx, prevHex, stepHex);
-        unit.mp -= cost;
-        // [RE 0045c1e0_state_ExecuteMoveOrder.c:153-155] the quirk "MP == 1
-        // -> 0" after EVERY step -- not a rounding artifact, the original
-        // writes it unconditionally once per step regardless of the cost
-        // that produced it.
-        if (unit.mp == 1) unit.mp = 0;
-        prevHex = stepHex;
+    const BattleUnit& unit = state.units[size_t(unitIdx)];
+    for (const int stepHex : preview.path) {
         // state_ExecuteMoveOrder's VP-hex-ownership writer: unconditional,
         // immediate, every stepped-into hex, no message (orders.md "MOVE
         // EXECUTOR").
@@ -300,8 +298,8 @@ OrderResult executeMove(BattleState& state, int unitIdx, int toHexId, const Spre
         }
     }
 
-    state.units[size_t(unitIdx)].mp = unit.mp;
-    state.moveUnit(unitIdx, toHexId);
+    state.units[size_t(unitIdx)].mp = preview.resultMp;
+    state.moveUnit(unitIdx, preview.destinationHexId);
     // BattleUnit::movedThisHalf's own citation (battle_state.h, Task 8.5):
     // gates the end-turn bulk-resupply pass.
     state.units[size_t(unitIdx)].movedThisHalf = true;
