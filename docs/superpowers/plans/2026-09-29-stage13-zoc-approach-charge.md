@@ -755,6 +755,25 @@ move-then-undo rejection compensation. Do not call RNG previews or consume
 formation fatigue before commit. Finalize successful attack retains existing
 VP/undo/log/supply/combat exchange ordering.
 
+**Task 6 bounded price correction (independent raw pin, spec amendment):**
+`resolveAttack` currently rereads pricing-unit strength after return fire,
+turning the consented100×3/5=60 into99×3/5=59 in the seed42 stand-fast
+fixture. Original `0044d35e/365/36a/36c` reads/multiplies/divides/debits before
+wrapper call `0044d3c2`; history is written at `0044d383`. Quote sites are
+`00464bf9/00464c09`. Add only a local applicable Charge cost snapshot after
+complete rejection preflight and before the exchange, reuse it at the current
+successful pool debit and `AttackResult::chargeCost` assignment, and correct
+the false timing-equivalence comment. Keep existing history timing, supply,
+applicability, HTHCF and exchange behavior; no combat.h/options/signature or
+persistent changes. S11-4 combat size watch, conditional S8-7/S11-1/S10-2
+remain binding; this scalar snapshot triggers none of their folds.
+
+The paid approach and AI autoYes must explicitly observe attacker100→99
+while quote, returned/logged cost and debit remain60; account ordinary combat
+morale separately. Preserve nonzero-attacker payer97 price58, free0 and all
+stale external-term tests. Mutate the debit/result back to the post-exchange
+strength reread and retain its named literal60 failure and restored green.
+
 ### T6/T7: integrated fixtures, purity, and mutation killers
 
 In `battle_screen_test.cpp`, add named case `Specialist approach offers choice
@@ -834,6 +853,15 @@ For forced505 path: postMove9, postForm6, successful finalMP0; verify
 MOVE origin504/destination505 then ATTACK; successful supply7 and dug-in false.
 Target defenders use existing high-stat stand-fast case when asserting final
 position, to prevent unrelated retreat outcome from masking approach effects.
+**Task 6 verified fixture correction (coordinator approved):** the screen's
+9001/class4 defender is HQ: `calcAttackNumberThresholds` gives retreatConstant
+2.15 against a short-range attacker, above the leaderless maximum 1.584.
+High stats alone therefore retreat (or die in the forced corridor), as the
+seed42 diagnostic confirms. Success-position cases use local defender
+`unitTypeIdx1`/roster `unitTypeId9002` (class1), stat7/8=90 and stat9/10/11=99;
+all prescribed strengths, movement, prices and seeds remain unchanged.
+The AI variant below instead appends a local defender-only9005/class1 row,
+index4, since its required9002 row is changed to class5.
 
 Named `[stage13][charge-integration]` cases:
 
@@ -861,6 +889,10 @@ Named `[stage13][charge-integration]` cases:
   indices1/2 and rosterIndex values1/2. Insert that record at the front of
   model.set.roster.units too, set payer.rosterIndex0, and rebuildUnitIndex.
   Select the actual attacker via devSelectHex(505) after the opening modal.
+  Dispatch this case through existing devIssueAttack(ctx,5,6): initial payer
+  selection at hex0 leaves the camera there, and devSelectHex does not pan;
+  the corresponding pixel click506 lands on the HUD. This changes only the
+  test gesture, preserving the actual order-dispatch path.
   Leave attacker100/stat9=85, defender506 and all other base fields unchanged.
   Paid rolls3 means58; changing only payer97→100 invalidates accepted58,
   while attacker and ordinary plan remain unchanged.
@@ -873,7 +905,11 @@ Named `[stage13][charge-integration]` cases:
   (aiShouldCharge true), supply8 and stat9=73 (threshold1.2: roll2 gives
   exactly1.2 and fails strict greater-than, roll3 gives1.216). In a local
   Harness variant change row9002’s Class1 to5 and append class5 copies of
-  the two existing class1 TERRFX rows before enter; all other values unchanged.
+  the two existing class1 TERRFX rows before enter; all other existing rows
+  unchanged. Append defender-only9005/class1 as row index4 (the same fields
+  as9002 except ID, description and Charge?0); set defender typeIdx4 and
+  roster type9005, retaining the existing class1 TERRFX effects. This is the
+  approved stand-fast correction above, not a production table change.
   Use model.aiControlled[0]=true and the same forced504→505 approach. Paid price60,
   pool1000 gives autoYes (60<250), pool240 gives autoNo (60<60 false),
   pool10 refuses then ordinary fallback. No modal, same chosen forced path
@@ -1068,6 +1104,7 @@ Explicitly stage changed preview-owner paths if required by the reviewed pin.
 
 **Files:** `battle_screen_input.cpp`, `battle_screen_attack.cpp`,
 `battle_screen_input.h`, `charge_screen_test.cpp`, `battle_screen_test.cpp`;
+`combat.cpp` only for the verified pre-exchange Charge price snapshot above;
 T1-bound exact-path executor changes in movement flow/header; `orders.cpp`
 if `planCharge` requires a change; focused existing AI tests as needed.
 **Ledger index:** S11-4, S11-2/S11-3 for orders, S10-2 for shared accessor changes.
@@ -1122,6 +1159,9 @@ Header-owner and roster-join watches below apply if their sites become necessary
   correct VP captures, stack membership, dug-in clearing, undo clearing and
   expected animation/log behavior. Use current input/screen seams first; if a
   header test seam is genuinely necessary, pay its actual ledger triggers.
+- [ ] Preserve the quoted unit-zero cost through exchange using the verified
+  local scalar snapshot in combat.cpp; keep existing history write timing.
+  Retain the literal60/58/free0 regressions and post-exchange-reread mutant.
 - [ ] Run tag red/green, full gates and grinds; kill stale-path, stale-price,
   current-hex-only picker probe, missing picker feasibility, authoritative
   execution-validation and wrong debit mutations from the matrix. Record the
@@ -1131,7 +1171,7 @@ Header-owner and roster-join watches below apply if their sites become necessary
   same planner rather than accepting a human-only test as AI coverage.
 
 ```sh
-git add -- engine/src/shell/screens/battle_screen_input.cpp engine/src/shell/screens/battle_screen_attack.cpp engine/src/shell/screens/battle_screen_input.h engine/tests/charge_screen_test.cpp engine/tests/battle_screen_test.cpp
+git add -- engine/src/shell/screens/battle_screen_input.cpp engine/src/shell/screens/battle_screen_attack.cpp engine/src/shell/screens/battle_screen_input.h engine/tests/charge_screen_test.cpp engine/tests/battle_screen_test.cpp engine/src/rules/combat.cpp
 git commit -m 'fix(shell): execute validated approaches and revalidate Charge consent'
 ```
 
