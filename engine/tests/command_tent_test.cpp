@@ -1,7 +1,14 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <array>
+#include <filesystem>
+#include <memory>
 #include <string>
+#include <vector>
 
+#include "assets/lbm.h"
+#include "corpus_util.h"
 #include "shell/screens/command_tent_screen.h"
 #include "shell/screen.h"
 #include "shell_test_util.h"
@@ -14,6 +21,13 @@ namespace {
 UiEvent clickCenter(TentHotspot h) {
     const Rect r = CommandTentScreen::hotspotRect(h);
     return UiEvent::mouseDown(r.x + r.w / 2, r.y + r.h / 2);
+}
+std::vector<uint8_t> tentPixels(const IndexedFramebuffer& fb) {
+    std::vector<uint8_t> pixels;
+    pixels.reserve(640 * 480);
+    for (int y = 0; y < 480; ++y)
+        for (int x = 0; x < 640; ++x) pixels.push_back(fb.pixel(x, y));
+    return pixels;
 }
 }  // namespace
 
@@ -94,4 +108,97 @@ TEST_CASE("the code-exact done button routes to return") {
 TEST_CASE("backdrop art is side-keyed") {
     CHECK(std::string(CommandTentScreen::backdropArtName(0)) == "CCOMMAND.LBM");
     CHECK(std::string(CommandTentScreen::backdropArtName(1)) == "UCOMMAND.LBM");
+}
+
+TEST_CASE("corpus: Command Tent captions use original panel and ink",
+          "[corpus][command-tent]") {
+    const auto root = cwg2::test::corpusDataRoot() / "CWG2DATA";
+    const auto pics = root / "PICS";
+    for (const char* file : {"FONTS.LBM", "CCOMMAND.LBM", "UCOMMAND.LBM"})
+        if (!std::filesystem::exists(pics / file))
+            SKIP("game data not present at " + (pics / file).string());
+    const auto sheet = loadLbm(pics / "FONTS.LBM");
+    struct CaptionPin {
+        TentHotspot hotspot;
+        int lastX;
+        int gold124;
+        int gold126;
+    };
+    // Original window (197,439,252,19) + text offset (20,6).
+    // Bounds/counts independently measured from the real assets, not
+    // production placement constants or an expected drawText call.
+    const std::array<CaptionPin, 4> pins{{
+        {TentHotspot::kReturn, 302, 95, 145},
+        {TentHotspot::kObjectives, 316, 116, 172},
+        {TentHotspot::kCasualty, 307, 103, 160},
+        {TentHotspot::kArmory, 306, 100, 157},
+    }};
+    for (int side : {0, 1}) {
+        CAPTURE(side);
+        const auto art = loadLbm(pics / (side == 0 ? "CCOMMAND.LBM" : "UCOMMAND.LBM"));
+        REQUIRE(art.width == 640);
+        REQUIRE(art.height == 480);
+        AppContext ctx{};
+        ctx.paths = GameDataPaths{root};
+        ctx.menuFont = std::make_unique<FontAtlas>(FontAtlas::carve(sheet, kMenuFontSpec));
+        RecordingScreenManager rec;
+        ctx.screens = &rec;
+        CommandTentScreen screen(side);
+        screen.enter(ctx);
+        REQUIRE_FALSE(rec.noticeShown);
+        IndexedFramebuffer fb;
+        fb.clear(255);
+        screen.render(ctx, fb);
+        const auto baseline = tentPixels(fb);
+        REQUIRE(baseline == art.pixels);
+        CHECK(packRgba(ctx.palette.color(124)) == packRgba(Color{215, 163, 67}));
+        CHECK(packRgba(ctx.palette.color(126)) == packRgba(Color{239, 207, 87}));
+        std::array<std::vector<uint8_t>, 4> cleanCaptions;
+        const auto hover = [&](TentHotspot hotspot) {
+            const Rect r = CommandTentScreen::hotspotRect(hotspot);
+            screen.handleEvent(ctx, UiEvent::mouseMove(r.x + r.w / 2, r.y + r.h / 2));
+        };
+        for (size_t i = 0; i < pins.size(); ++i) {
+            CAPTURE(i);
+            const auto& pin = pins[i];
+            hover(pin.hotspot);
+            screen.render(ctx, fb);
+            auto pixels = tentPixels(fb);
+            int minX = 640, minY = 480, maxX = -1, maxY = -1;
+            std::array<int, 256> counts{};
+            bool insidePanel = true, insideCaption = true;
+            for (int y = 0; y < 480; ++y) {
+                for (int x = 0; x < 640; ++x) {
+                    const size_t pos = size_t(y) * 640 + x;
+                    if (pixels[pos] == baseline[pos]) continue;
+                    ++counts[pixels[pos]];
+                    minX = std::min(minX, x); maxX = std::max(maxX, x);
+                    minY = std::min(minY, y); maxY = std::max(maxY, y);
+                    insidePanel &= x >= 197 && x < 449 && y >= 439 && y < 458;
+                    insideCaption &= x >= 217 && x <= pin.lastX && y >= 445 && y <= 452;
+                }
+            }
+            CHECK(insidePanel);
+            CHECK(insideCaption); // also protects every border/padding pixel
+            CHECK(minX == 217); CHECK(maxX == pin.lastX);
+            CHECK(minY == 445); CHECK(maxY == 452);
+            CHECK(counts[124] == pin.gold124);
+            CHECK(counts[126] == pin.gold126);
+            for (size_t index = 0; index < counts.size(); ++index)
+                if (index != 124 && index != 126) CHECK(counts[index] == 0);
+            cleanCaptions[i] = pixels;
+            screen.handleEvent(ctx, UiEvent::mouseMove(320, 470));
+            screen.render(ctx, fb); // reuse the same framebuffer
+            CHECK(tentPixels(fb) == baseline);
+        }
+        // Longer-to-shorter and other transitions without an intervening clear.
+        for (size_t i : {size_t(1), size_t(0), size_t(2), size_t(3), size_t(0)}) {
+            hover(pins[i].hotspot);
+            screen.render(ctx, fb);
+            CHECK(tentPixels(fb) == cleanCaptions[i]);
+        }
+        screen.handleEvent(ctx, UiEvent::mouseMove(320, 470));
+        screen.render(ctx, fb);
+        CHECK(tentPixels(fb) == baseline);
+    }
 }

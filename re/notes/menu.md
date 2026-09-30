@@ -178,88 +178,36 @@ aside, which ARE handled): none observed — every command id present in menu
 
 ## Command Tent
 
-**Backdrop art: side-keyed `CCOMMAND.LBM` / `UCOMMAND.LBM`** (Confederate /
-Union) — the painted full-screen scene gameplay.md's `43-command-tent.png`
-captured (capture 43 shows the Confederate flag = `CCOMMAND.LBM`). CORRECTED
-Stage 6 Task 13 (state.md's `T15-BACKLOG` reconciliation): the decompile's
-`ui_CommandTentActiveHandler` (`004cac30`) references a `"cmdmap.lbm"` string,
-but NO such file ships in the corpus — that name is most likely the figurine-
-overlay map (`render_BuildCellGrid(8,...)` composite, `ui_DrawCommandTentMap-
-Figurines` `004cb2e0`, below), a SEPARATE asset from the painted backdrop. The
-side-keyed `[C/U]COMMAND.LBM` scenes are what actually match capture 43 and are
-what the port loads (`ui_CommandTentIdleHandler` `004caeb0`'s own side-keyed
-decode is the likely real backdrop loader). `command_tent_screen.cpp` uses
-these; the exact in-binary loader/string for the painted backdrop stays a
-minor open item.
+The painted scene is original phase `0x3d2`, loaded by
+`ui_CommandTentIdleHandler` (`004caeb0`): `CCOMMAND.LBM` for Confederate,
+`UCOMMAND.LBM` for Union. `ui_CommandTentWndProc` (`004cabf0`) selects the
+separate `cmdmap.lbm` handler for phase `0x3d5`. This corrects the earlier
+phase conflation; `cmdmap.lbm` is absent from the shipped corpus.
 
-**Window class: `CommandTentClass`**, `lpfnWndProc = ui_CommandTentWndProc`
-(`004cabf0`, already named pre-Stage-6) — registered once
-(`main_RegisterWindowClasses` `00419de0`) and reused by several `0x3d*`-family
-phases (`ui_RegisterUiWindows` `00440270`'s case list includes `0x3d2` AND
-`0x3d5` both mapping to `CommandTentClass`). `ui_CommandTentWndProc` itself
-just gates on `g_CurrentPhase==0x3d5` and forwards to
-`ui_CommandTentActiveHandler` (`004cac30`, the real tent logic) or
-`ui_CommandTentIdleHandler` (`004caeb0`, other phases sharing the window,
-not traced past that role). **Phase `0x3d5` is the interactive Command Tent
-screen** (not `0x3d2` as an early read of `ui_RegisterUiWindows`'s CreateWindow
-table alone suggested — `0x3d2`'s own `state_BuildPhaseControls` case only
-registers a passive full-screen cursor area, no click regions, and turns out
-to be a phase the Tent's own WM_COMMAND handler can navigate TO, not the tent
-itself).
+`ui_RegisterUiWindows` (`00440270:333–357`) creates the 640×480 painted scene
+and its message window `(197,439,252,19)`. The loader saves that same panel
+rectangle (`004caeb0:121–122`). `input_DrawMsgBarText` (`0042acc0:10–15,42`)
+selects the tent panel and draws `DAT_005f28d4` at message-window offset
+`(20,6)` with color sentinel `-1`. `00484e80:12–17` adds the window origin
+and selects preserve ink: caption origin **(217,445)**, left aligned.
 
-**Size**: full-screen, `{0,0,0x280,0x1e0}` = 640×480 (from
-`ui_RegisterUiWindows`'s `0x3d2`-case CreateWindow record, the same window
-size the tent's own class reuses).
+The raw WIN95 executable's dispatch entry `0x4f24c8` points to `0x448e80`.
+Hover-enter at `0x448f83–0x448f94` reads the caption cache and calls
+`input_DrawMsgBarText`; hover-exit calls `input_ResetMsgBarText` at
+`0x448fd1`. The latter restores the saved panel (`0042ad60:15–19`).
+The original hit test `00448e40` samples a color map; the port's four
+capture-measured rects and existing shared done shortcut remain unchanged.
+The phase-0x3d5 done registration is not evidence for those painted regions.
 
-**WM_CREATE**: decodes `cmdmap.lbm`, then calls `render_BuildCellGrid(8, ...)`
-(`004b4380`) to lay out an 8-cell grid over the "Map of the Battlefield" area
-(strings.txt id 645) that `ui_DrawCommandTentMapFigurines` (`004cb2e0`) reads
-every `WM_PAINT` — a small live-unit-position overview drawn INSIDE the tent
-scene (side/class-keyed figurine icons per on-board unit), not a hotspot
-itself.
-
-**`WM_LBUTTONDOWN` (`0x201`)** — a raw left-click anywhere on the window, not
-a `WM_COMMAND` from a registered click area — gated on `DAT_004fe46c`: either
-`state_ChangePhase(0x3d2)` or falls back to a generic close helper
-(`FUN_004ddd40`). That this is a whole-window mouse message rather than a
-per-area `WM_COMMAND` reinforces the missing hotspot-rect-table finding
-below: the tent's own click handling doesn't obviously discriminate by
-screen position at this level either.
-
-**Four hotspot rects — BOUNDED DEAD END, not located this pass.**
-`state_BuildPhaseControls`'s own `0x3d5` case (`0043d060`) registers only ONE
-click area (id `0x367`, rect `(0x24e,0x1b7)-(0x271,0x1c9)` — the recurring
-bottom-right "next/done" button battlefield.md's Task 10.5 already flagged as
-shared across several `0x3d*` screens), not four distinct hotspots. Neither
-`ui_CommandTentActiveHandler`'s own WM_CREATE nor its paint composite
-(`ui_DrawCommandTentMapFigurines`) contain a visible per-hotspot rect table.
-The four hotspots gameplay.md captured live ("return to game" / "objectives
-report" / "casualty report" / "weapons report", hover-captioned) are
-evidently hit-tested some OTHER way — candidates for whoever picks this up:
-(a) a rect table inside `ui_CommandTentActiveHandler`'s own body this pass
-did not fully unwind (the function was read for its message-switch shape,
-not exhaustively for every literal inside the WM_CREATE/WM_PAINT branches);
-(b) the shared `input_HandleMouseMessage`/`g_MouseCursorAreas` path
-(orders.md's cursor-shape table) with per-hotspot rects registered from a
-DIFFERENT site than `state_BuildPhaseControls`. Until this is resolved, the
-port's Command Tent hotspot rects should come from gameplay.md's own
-`43-command-tent.png` pixel measurement (Stage 5 Task 10.5's own precedent
-for un-code-pinned rects), not from a code source.
-
-**Armory tips-modal gate**: gameplay.md §4 captured `"Welcome to the Armory,
-General."` + `"(Show these tips again next time?)"` on first visit. Not
-traced to a specific preference global this pass — bounded, low priority
-given the Armory itself is DEFERRED (Andy's scope ruling, gameplay.md
-"Scope rulings from this session"). The Command Tent's own hotspot for it
-only needs to route to a not-implemented notice per that ruling, which needs
-no additional RE.
-
-**Hover captions** ("return to game" / "objectives report" / "casualty
-report" / "weapons report"): gameplay.md §4's own live capture is the
-evidence; not independently re-derived from strings.txt this pass (no
-distinct hover-caption string set was searched for — the message-bar hover
-mechanism orders.md documents elsewhere for the battle screen proper is a
-plausible carrier, not confirmed here).
+Both assets have the same wooden panel, with index-zero padding at y=460–479.
+The eight-row menu font's existing lowercase captions use indices 124 and
+126, RGB `(215,163,67)` and `(239,207,87)` in both palettes. Override index
+224 varies by side and is unsuitable here. The port now uses preserve ink
+at the recovered origin and repaints the backdrop to clear hover text.
+The four existing caption strings remain the gameplay.md §4 capture-based
+port strings; this repair does not claim a new original-string audit.
+Armory remains deferred with the visible not-implemented notice; its tips
+modal and weapons UI remain outside this repair.
 
 **Navigation targets** (from gameplay.md §4, code-confirmed only for the
 Objectives Report leg): "objectives report" reuses the pre-battle
