@@ -229,9 +229,10 @@ struct TerrainModContext {
 //   col 0 -> Morale               (+0x38 = _DAT_00502058 += col0)
 //   col 1 -> Move (unconditional) (+0x10 = _DAT_00502030 += col1)
 //   col 1 -> Flee (unconditional) (+0x1c = _DAT_0050203c += col1) -- NOT
-//     ported: TerrFxRow has no `flee` member (terrfx.h's own "positionally
-//     inferred, unconfirmed by any consumer" citation) and this port has no
-//     Flee-column consumer yet -- DISCLOSED, matching moveCost's own
+//     ported: TerrFxRow has no `flee` member and this port has no Flee-column
+//     consumer yet. Stage 13 T1's raw-byte pin confirms +0x1c: 0045c1e0
+//     selects that slot when useFlee is set (0045c511; see terrfx.h).
+//     This unported Flee branch is DISCLOSED, matching moveCost's own
 //     parallel Flee disclosure a few lines up in this header.
 //   col 2 -> Attack, ONLY when `ctx.weaponRange == 0` (+0x18 =
 //     _DAT_00502038 += col2, gated by `in_stack_00000080 == 0` -- the
