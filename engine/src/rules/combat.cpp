@@ -2125,6 +2125,15 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
             result.dispatch = CombatDispatch::kRangedMutual;
     }
 
+    // Charge price is sampled before casualties: input_ApplyAttackCommand
+    // reads unit-zero +0xbc at 0044d35e, debits at 0044d36c, then calls the
+    // exchange wrapper at 0044d3c2. Movement/reform never change strength.
+    // Keep the existing successful bookkeeping/history timing below, but
+    // do not let return fire (or a defending payer's loss) reprice consent.
+    const int chargeCost = opts.charge &&
+        (result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack)
+        ? state.units[0].men * opts.chargeRolls / 5 : 0;
+
     // Defender-set fixups (slot ordering + Specialist single-defender
     // collapse): extracted to fixupDefenderSet, above (ledger item 16) -- see
     // that function's own citation for the full RE trail.
@@ -2620,20 +2629,18 @@ AttackResult resolveAttack(BattleState& state, int attackerIdx, int targetHexId,
     // `g_CurrentPlayer` read: every reachable resolveAttack call is already
     // gated to the CURRENT side's own units by `canAttackHex`
     // (`attacker.side != state.currentSide` rejects first), so the two
-    // reads are the same value on every real path. Placed HERE, beside the
-    // supply debit, rather than at the original's earlier "apply handler
-    // runs before FUN_0048aba0" point: the only other `moralePool` writer
-    // this same call can reach is `comboMoraleAndVp` further below
-    // (AttackResult::attackerMoraleChange/defenderMoraleChange's own
-    // citation) -- a SEPARATE `+=` on the same int, and two additions to one
-    // scalar commute, so this placement is behaviorally equivalent to the
-    // original's earlier timing, not just conveniently colocated.
+    // reads are the same value on every real path. The pre-exchange scalar
+    // above preserves original pricing. Pool/history writes remain here with successful
+    // bookkeeping: moving history earlier would change refreshUnitMorale's
+    // live history input and the established exchange behavior. That timing
+    // limitation is distinct from price sampling; reading strength here is
+    // NOT equivalent once the pricing unit has suffered combat casualties.
     if (opts.charge &&
         (result.dispatch == CombatDispatch::kMelee || result.dispatch == CombatDispatch::kRearAttack)) {
         result.charged = true;
         BattleUnit& pricingUnit = state.units[0];
-        result.chargeCost = pricingUnit.men * opts.chargeRolls / 5;
-        state.moralePool[size_t(attacker.side)] += pricingUnit.men * opts.chargeRolls / -5;
+        result.chargeCost = chargeCost;
+        state.moralePool[size_t(attacker.side)] -= chargeCost;
         pricingUnit.historyStat += opts.chargeRolls;
     }
     // historyStat accumulator -- CR 0x18 (CR_ATTACKER_UPDATE_HISTORY_STAT,

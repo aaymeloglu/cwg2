@@ -1486,14 +1486,10 @@ void BattleScreen::onChargeModalDismissed(AppContext& ctx) {
         input_.resolvePendingChargeAttack(false);
         return;
     }
-    // Commits the ALREADY-RESOLVED plan (rules::planCharge draws no RNG,
-    // orders.h's own citation) -- presented through the SAME
-    // presentAttackResult choke point every other attack uses (retreat/
-    // leader-death/casualty-table modals, or the ordinary rejection modal if
-    // the move-and-attack reform turned out unaffordable from the approach
-    // hex, issueAttackOrderExecute's own rollback citation). The CHARGE| log
-    // line itself is written inside finalizeAttack (battle_screen_input.cpp),
-    // not here -- see that method's own citation on why.
+    // Revalidate the accepted ordinary plan, unit snapshots and Charge
+    // terms before executing its exact approach. Stale consent rejects
+    // without movement or RNG. Success and rejection use the existing
+    // presentation owner; finalizeAttack owns the committed CHARGE log.
     const AttackResult r = input_.resolvePendingChargeAttack(true);
     presentAttackResult(ctx, r);
 }

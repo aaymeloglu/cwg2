@@ -7,6 +7,7 @@
 // synthetic ScenarioSet/roster built directly as C++ structs (map_renderer_
 // test.cpp's pattern) so no .SCF/.MHX/.UDT parsing is needed for the model.
 #include <catch2/catch_test_macros.hpp>
+#include "rules/attack_plan.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -4621,4 +4622,181 @@ TEST_CASE("Stage 10 Task 12c [INV]: render() draws the open Rally confirm modal 
     IndexedFramebuffer fbClosed;
     s.render(h.ctx, fbClosed);
     CHECK(countIndex(fbClosed, 63) == 0);  // dismissed -- the wood frame is gone again, back to pre-click
+}
+
+
+
+namespace {
+std::string specialistApproachWeapons(int range) {
+    std::string text = kWeaponText;
+    text.replace(text.find("501\t8\t5\t0"), 9, "501\t8\t5\t" + std::to_string(range));
+    return text;
+}
+std::string specialistApproachTypes() {
+    std::string text = kUnitTypeTextWithMp;
+    size_t pos = 0;
+    bool header = true;
+    while ((pos = text.find("\r\n", pos)) != std::string::npos) {
+        const std::string col = header ? "\tZOC" : "\t0";
+        text.insert(pos, col); pos += col.size() + 2; header = false;
+    }
+    return text;
+}
+BattleModel specialistApproachModel() {
+    BattleModel m = makeSpecialistStackTestModel();
+    m.state.moveUnit(0, 504);
+    m.set.roster.units[0].hexId = 504;
+    for (auto& u : m.state.units) {
+        u.stat7 = u.stat8 = u.stat9 = u.stat10 = u.stat11 = 90;
+        u.men = u.origMen = 100; u.arrivalTurn = 0;
+        u.attackedFromDir.fill(false);
+    }
+    for (auto& hex : m.set.map.hexes) hex.tileId = 999;
+    for (int idx : {154, 155, 156}) m.set.map.hexes[size_t(idx)].tileId = 1;
+    return m;
+}
+}
+// Stage 13 uses the existing Specialist fixture and the exact local tables
+// loaded by its screen. The forced corridor leaves only one attack endpoint.
+TEST_CASE("Specialist approach offers choice before exact movement", "[stage13][charge-integration]") {
+    for (int range : {0, 1}) {
+        for (bool artillery : {false, true}) {
+            DYNAMIC_SECTION("Range " << range << " answer " << artillery) {
+                Harness h(specialistApproachWeapons(range), specialistApproachTypes());
+                BattleModel m = specialistApproachModel();
+                CombatLog log;
+                const auto logPath = h.dir / "combat.log";
+                REQUIRE(log.open(logPath, "# stage13"));
+                h.ctx.combatLog = &log;
+                BattleScreen screen(std::move(m), 42, 43);
+                screen.enter(h.ctx);
+                screen.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+                REQUIRE(screen.devSelectHex(504));
+                const auto& state = screen.model().state;
+                REQUIRE(state.unitsAt(506) == std::vector<int>{1, 2});
+                const auto planned = planAttack(state, 0, 506,
+                    loadSpreadTable(h.dir / "SPREAD/UNITTYPE.TXT"),
+                    loadSpreadTable(h.dir / "SPREAD/WEAPON.TXT"), screen.model().set.map,
+                    loadTileInfo(h.dir / "SPREAD/TILEINFO.TXT"),
+                    loadTerrFx(h.dir / "SPREAD/TERRFX.TXT"), loadTransFx(h.dir / "SPREAD/TRANSFX.TXT"));
+                REQUIRE(planned.result.ok);
+                const auto& p = *planned.plan;
+                CHECK(p.fromHexId == 505);
+                CHECK(p.movement.path == std::vector<int>{505});
+                CHECK(p.movement.originHexId == 504);
+                CHECK(p.movement.destinationHexId == 505);
+                CHECK(p.movement.terrainCost == 1);
+                CHECK(p.movement.executionDebit == 1);
+                CHECK(p.movement.resultMp == 4);
+                CHECK_FALSE(p.needsReform);
+                CHECK(p.formationCost == 0);
+                CHECK(p.resultFormation == 1);
+                CHECK(p.mpAfterFormation == 4);
+                CHECK(p.attackCostResolved);
+                CHECK(p.attackCost == 0);
+                CHECK(p.mpAfterAttackBudget == 4);
+                CHECK(p.finalAttackMp == 0);
+                const BattleState before = state;
+                const auto saved = screen.buildSaveGame();
+                screen.devIssueAttack(h.ctx, 5, 6);
+                REQUIRE(screen.stackChoiceModalOpen());
+                CHECK(screen.stackChoiceModal()->leftLabel() == "Just Combat");
+                CHECK(screen.stackChoiceModal()->rightLabel() == "Just Artillery");
+                CHECK(state == before);
+                CHECK(screen.buildSaveGame().rngState == saved.rngState);
+                CHECK(screen.buildSaveGame().aiRngState == saved.aiRngState);
+                CHECK_FALSE(screen.moveAnimating());
+                for (const auto* prefix : {"MOV|", "ATK|", "CHARGE|"})
+                    CHECK(linesWithPrefix(readLines(logPath), prefix).empty());
+                screen.handleEvent(h.ctx, UiEvent::key(artillery ? UiKey::Enter : UiKey::Escape));
+                CHECK_FALSE(screen.stackChoiceModalOpen());
+                const auto lines = readLines(logPath);
+                const auto moves = linesWithPrefix(lines, "MOV|");
+                const auto attacks = linesWithPrefix(lines, "ATK|");
+                REQUIRE(moves.size() == 1);
+                REQUIRE(attacks.size() == 1);
+                CHECK(moves[0].find("from=504 to=505|mp=4") != std::string::npos);
+                CHECK(attacks[0].find("att=0(") != std::string::npos);
+                CHECK(attacks[0].find(artillery ? "def=2(" : "def=1(") != std::string::npos);
+                CHECK(std::find(lines.begin(), lines.end(), moves[0]) < std::find(lines.begin(), lines.end(), attacks[0]));
+                CHECK(linesWithPrefix(lines, "CHARGE|").empty());
+                CHECK(state.units[0].fired);
+                CHECK(state.units[0].mp == 0);
+                CHECK(state.units[0].supply == 7);
+                CHECK(screen.undoEmpty());
+            }
+        }
+    }
+}
+
+
+TEST_CASE("Infeasible Specialist approach suppresses choice", "[stage13][charge-integration]") {
+    for (int range : {0, 1}) {
+        for (bool blockAfterPicker : {false, true}) {
+            for (bool artillery : {false, true}) {
+                DYNAMIC_SECTION("Range " << range << " blocked replay " << blockAfterPicker << " answer " << artillery) {
+                    Harness h(specialistApproachWeapons(range), specialistApproachTypes());
+                    if (!blockAfterPicker) {
+                        std::string terrain = cwg2::test::kTerrFxText;
+                        const std::string row = "1\tGrass\t3\t1\tTest\t0\t1\t3\t0";
+                        terrain.replace(terrain.find(row), row.size(), "1\tGrass\t3\t1\tTest\t0\t1\t3\t5");
+                        cwg2::test::writeTextFile(h.dir / "SPREAD/TERRFX.TXT", terrain);
+                    }
+                    CombatLog log;
+                    const auto logPath = h.dir / "combat.log";
+                    REQUIRE(log.open(logPath, "# stage13"));
+                    h.ctx.combatLog = &log;
+                    BattleScreen s(specialistApproachModel(), 42, 43);
+                    s.enter(h.ctx);
+                    s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+                    REQUIRE(s.devSelectHex(504));
+                    if (blockAfterPicker) {
+                        s.devIssueAttack(h.ctx, 5, 6);
+                        REQUIRE(s.stackChoiceModalOpen());
+                        const_cast<BattleModel&>(s.model()).set.map.hexes[155].tileId = 999;
+                    } else {
+                        const auto& m = s.model();
+                        const auto types = loadSpreadTable(h.dir / "SPREAD/UNITTYPE.TXT");
+                        const auto tiles = loadTileInfo(h.dir / "SPREAD/TILEINFO.TXT");
+                        const auto terrain = loadTerrFx(h.dir / "SPREAD/TERRFX.TXT");
+                        const auto trans = loadTransFx(h.dir / "SPREAD/TRANSFX.TXT");
+                        const auto move = previewMovePath(m.state, 0, std::vector<int>{505}, types, m.set.map, tiles, terrain, trans);
+                        REQUIRE(move.result.ok);
+                        CHECK(move.terrainCost == 1);
+                        CHECK(move.resultMp == 4);
+                        const auto planned = planAttack(m.state, 0, 506, types,
+                            loadSpreadTable(h.dir / "SPREAD/WEAPON.TXT"), m.set.map, tiles, terrain, trans);
+                        REQUIRE_FALSE(planned.result.ok);
+                        CHECK_FALSE(planned.plan);
+                    }
+                    // External mutation precedes the response snapshot.
+                    const BattleState before = s.model().state;
+                    const auto saved = s.buildSaveGame();
+                    const bool undoBefore = s.undoEmpty();
+                    if (blockAfterPicker) s.handleEvent(h.ctx, UiEvent::key(artillery ? UiKey::Enter : UiKey::Escape));
+                    else s.devIssueAttack(h.ctx, 5, 6);
+                    CHECK_FALSE(s.stackChoiceModalOpen());
+                    CHECK(s.model().state == before);
+                    CHECK(s.buildSaveGame().rngState == saved.rngState);
+                    CHECK(s.buildSaveGame().aiRngState == saved.aiRngState);
+                    CHECK(s.model().state.unitsAt(504) == std::vector<int>{0});
+                    CHECK(s.model().state.unitsAt(505).empty());
+                    CHECK(s.model().state.unitsAt(506) == std::vector<int>{1, 2});
+                    CHECK(s.model().state.units[0].mp == 5);
+                    CHECK(s.model().state.units[0].formation == 1);
+                    CHECK(s.model().state.units[0].supply == 8);
+                    CHECK(s.model().state.units[0].dugIn == before.units[0].dugIn);
+                    CHECK(s.model().state.units[0].historyStat == before.units[0].historyStat);
+                    CHECK(s.model().state.vpOwner == before.vpOwner);
+                    CHECK(s.model().state.vpAccrued == before.vpAccrued);
+                    CHECK(s.model().state.vpHexValue == before.vpHexValue);
+                    CHECK(s.model().state.moralePool == before.moralePool);
+                    CHECK(s.undoEmpty() == undoBefore);
+                    CHECK_FALSE(s.moveAnimating());
+                    for (const auto* prefix : {"MOV|", "ATK|", "CHARGE|"})
+                        CHECK(linesWithPrefix(readLines(logPath), prefix).empty());
+                }
+            }
+        }
+    }
 }

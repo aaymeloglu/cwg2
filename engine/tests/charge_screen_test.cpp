@@ -10,6 +10,7 @@
 // PICS/SPREAD Harness/makeTestModel/clickConfedPanel -- battle_screen_test_util.h
 // (Stage 11 T5a DRY fold) is the shared home; see that header's own citation.
 #include <catch2/catch_test_macros.hpp>
+#include "rules/attack_plan.h"
 
 #include <fstream>
 #include <string>
@@ -1122,4 +1123,489 @@ TEST_CASE("[INV] render() draws the open Charge confirm modal -- every new modal
     IndexedFramebuffer fbClosed;
     s.render(h.ctx, fbClosed);
     CHECK(countIndex(fbClosed, 63) == 0);
+}
+
+
+namespace {
+// Additional geometry and high-stat stand-fast setup on the existing fixture.
+void forceChargeApproach(BattleModel& m) {
+    m.state.moveUnit(0, 504);
+    m.set.roster.units[0].hexId = 504;
+    for (auto& hex : m.set.map.hexes) hex.tileId = 999;
+    for (int idx : {154, 155, 156}) m.set.map.hexes[size_t(idx)].tileId = 1;
+}
+void standFastChargeDefender(BattleModel& m, bool combatClass = false) {
+    // HQ class4 has retreat threshold2.15 against melee: use the existing
+    // class1 row for success-position assertions (approved recipe correction).
+    if (combatClass) {
+        m.state.units[1].unitTypeIdx = 1;
+        m.set.roster.units[1].unitTypeId = 9002;
+    }
+    auto& d = m.state.units[1];
+    d.stat7 = d.stat8 = 90;
+    d.stat9 = d.stat10 = d.stat11 = 99;
+    m.state.units[0].stat8 = 90;
+    m.state.units[0].stat10 = m.state.units[0].stat11 = 99;
+    m.state.units[0].dugIn = true;
+}
+AttackPlanResult chargeScreenPlan(const Harness& h, const BattleScreen& s, int attacker = 0, int target = 506) {
+    return planAttack(s.model().state, attacker, target,
+        loadSpreadTable(h.dir / "SPREAD/UNITTYPE.TXT"), loadSpreadTable(h.dir / "SPREAD/WEAPON.TXT"),
+        s.model().set.map, loadTileInfo(h.dir / "SPREAD/TILEINFO.TXT"),
+        loadTerrFx(h.dir / "SPREAD/TERRFX.TXT"), loadTransFx(h.dir / "SPREAD/TRANSFX.TXT"));
+}
+void checkChargePurity(const BattleScreen& s, const BattleState& before, const SaveGame& saved,
+                       const fs::path& logPath, bool undoBefore) {
+    const auto& after = s.model().state;
+    CHECK(after == before);
+    CHECK(s.buildSaveGame().rngState == saved.rngState);
+    CHECK(s.buildSaveGame().aiRngState == saved.aiRngState);
+    CHECK(after.moralePool == before.moralePool);
+    CHECK(after.supplyPool == before.supplyPool);
+    CHECK(after.vpAccrued == before.vpAccrued);
+    CHECK(after.vpHexValue == before.vpHexValue);
+    CHECK(after.vpOwner == before.vpOwner);
+    for (size_t i = 0; i < before.units.size(); ++i) {
+        const auto& u = before.units[i];
+        CHECK(after.unitsAt(u.hexId) == before.unitsAt(u.hexId));
+        CHECK(after.units[i].mp == u.mp);
+        CHECK(after.units[i].formation == u.formation);
+        CHECK(after.units[i].dugIn == u.dugIn);
+        CHECK(after.units[i].supply == u.supply);
+        CHECK(after.units[i].historyStat == u.historyStat);
+    }
+    CHECK(s.undoEmpty() == undoBefore);
+    CHECK_FALSE(s.moveAnimating());
+    for (const auto* prefix : {"MOV|", "ATK|", "CHARGE|"})
+        CHECK(linesWithPrefix(readLines(logPath), prefix).empty());
+}
+}
+
+TEST_CASE("Stale accepted price roll and payer are rejected", "[stage13][charge-integration]") {
+    for (bool approach : {false, true}) {
+        for (const std::string mutation : {"price", "roll", "pool", "supply", "history"}) {
+            DYNAMIC_SECTION("approach=" << approach << " " << mutation) {
+                Harness h(kWeaponText, kUnitTypeTextWithCharge);
+                auto m = makeChargeableAttackModel(10, 85, 8, 1000);
+                standFastChargeDefender(m);
+                if (approach) forceChargeApproach(m);
+                CombatLog log;
+                const auto logPath = h.dir / "combat.log";
+                REQUIRE(log.open(logPath, "# stage13"));
+                h.ctx.combatLog = &log;
+                BattleScreen s(std::move(m), 42, 43);
+                enterAndDismissTurnModal(s, h.ctx);
+                clickConfedPanel(s, h.ctx);
+                s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
+                REQUIRE(s.chargeModalOpen());
+                auto& state = const_cast<BattleModel&>(s.model()).state;
+                if (mutation == "price") state.units[0].men = 105;
+                if (mutation == "roll") state.units[0].stat9 = 86;
+                if (mutation == "pool") state.moralePool[0] = 999;
+                if (mutation == "supply") state.units[0].supply = 1;
+                if (mutation == "history") ++state.units[0].historyStat;
+                const auto ordinary = chargeScreenPlan(h, s);
+                REQUIRE(ordinary.result.ok);
+                const auto terms = planCharge(state, 0, 506, ordinary.plan->fromHexId,
+                    loadSpreadTable(h.dir / "SPREAD/UNITTYPE.TXT"),
+                    loadSpreadTable(h.dir / "SPREAD/WEAPON.TXT"),
+                    loadTerrFx(h.dir / "SPREAD/TERRFX.TXT"), loadTransFx(h.dir / "SPREAD/TRANSFX.TXT"),
+                    loadTileInfo(h.dir / "SPREAD/TILEINFO.TXT"), s.model().set.map);
+                if (mutation == "price") { CHECK(terms.cost == 63); CHECK(terms.rollsUsed == 3); }
+                if (mutation == "roll") { CHECK(terms.cost == 40); CHECK(terms.rollsUsed == 2); }
+                if (mutation == "pool") { CHECK(terms.cost == 60); CHECK(terms.pool == 999); }
+                if (mutation == "supply") CHECK(terms.refusal == ChargeRefusal::kNotEnoughSupply);
+                const auto before = state;
+                const auto saved = s.buildSaveGame();
+                const bool undo = s.undoEmpty();
+                s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+                CHECK_FALSE(s.chargeModalOpen());
+                checkChargePurity(s, before, saved, logPath, undo);
+            }
+        }
+    }
+}
+
+
+namespace {
+// These fixtures stand fast. Account the independently owned combat pool/VP
+// contribution using the actual logged casualties, separate from Charge cost.
+void checkChargeSuccess(const BattleScreen& s, const BattleState& before, const fs::path& logPath,
+                        bool approach, bool charged, int rolls, int price, int attacker = 0,
+                        CombatOutcomeKind attackerAggregate = CombatOutcomeKind::kNone) {
+    const auto& state = s.model().state;
+    const int defender = attacker + 1;
+    const auto& a = state.units[size_t(attacker)];
+    const auto& d = state.units[size_t(defender)];
+    const auto lines = readLines(logPath);
+    const auto moves = linesWithPrefix(lines, "MOV|");
+    const auto charges = linesWithPrefix(lines, "CHARGE|");
+    const auto attacks = linesWithPrefix(lines, "ATK|");
+    REQUIRE(attacks.size() == 1);
+    REQUIRE(moves.size() == (approach ? 1 : 0));
+    REQUIRE(charges.size() == (charged ? 1 : 0));
+    if (approach) {
+        CHECK(moves[0].find("from=504 to=505|mp=9") != std::string::npos);
+        CHECK(std::find(lines.begin(), lines.end(), moves[0]) < std::find(lines.begin(), lines.end(), attacks[0]));
+        CHECK(state.unitsAt(504).empty());
+        CHECK(s.moveAnimating());
+    } else CHECK_FALSE(s.moveAnimating());
+    if (charged) {
+        CHECK(charges[0].find("rolls=" + std::to_string(rolls)) != std::string::npos);
+        CHECK(charges[0].find("cost=" + std::to_string(price)) != std::string::npos);
+        CHECK(std::find(lines.begin(), lines.end(), charges[0]) < std::find(lines.begin(), lines.end(), attacks[0]));
+    }
+    INFO(attacks[0]);
+    REQUIRE(attacks[0].find("|out=att:none/def:none") != std::string::npos);
+    const auto cas = attacks[0].find("|cas=att:");
+    REQUIRE(cas != std::string::npos);
+    const int attackerCas = std::stoi(attacks[0].substr(cas + 9));
+    const int defenderCas = std::stoi(attacks[0].substr(attacks[0].find("/def:", cas) + 5));
+    CHECK(a.men == before.units[size_t(attacker)].men - attackerCas);
+    CHECK(d.men == before.units[size_t(defender)].men - defenderCas);
+    const auto morale = comboMoraleAndVp(a.men, attackerAggregate, d.men, CombatOutcomeKind::kNone,
+        {a.origMen, a.men, attackerCas}, {{d.origMen, d.men, defenderCas}});
+    CHECK(state.moralePool[0] == before.moralePool[0] + morale.attackerPoolDelta - price);
+    CHECK(state.moralePool[1] == before.moralePool[1] + morale.defenderPoolDelta);
+    CHECK(state.vpAccrued[0] == before.vpAccrued[0] + morale.attackerVp);
+    CHECK(state.vpAccrued[1] == before.vpAccrued[1] + morale.defenderVp);
+    CHECK(state.vpHexValue[0] == before.vpHexValue[0] + morale.attackerVp);
+    CHECK(state.vpHexValue[1] == before.vpHexValue[1] + morale.defenderVp);
+    // High organization/morale prevents the existing melee rout-history -3
+    // writer in this fixture; its contribution is zero, independent of rolls.
+    CHECK(state.units[0].historyStat == before.units[0].historyStat + rolls);
+    if (attacker != 0) CHECK(a.historyStat == before.units[size_t(attacker)].historyStat);
+    CHECK(a.hexId == 505);
+    CHECK(state.unitsAt(505) == std::vector<int>{attacker});
+    CHECK(state.unitsAt(506) == std::vector<int>{defender});
+    CHECK(a.mp == 0);
+    CHECK(a.fired);
+    CHECK(a.supply == 7);
+    CHECK_FALSE(a.dugIn);
+    auto expectedOwners = before.vpOwner;
+    if (approach) expectedOwners[505] = 0;
+    CHECK(state.vpOwner == expectedOwners);
+    CHECK(state.supplyPool == before.supplyPool);
+    CHECK(s.undoEmpty());
+    CHECK_FALSE(s.chargeModalOpen());
+}
+void checkForcedChargePlan(const AttackPlan& p) {
+    CHECK(p.fromHexId == 505);
+    CHECK(p.movement.path == std::vector<int>{505});
+    CHECK(p.movement.originHexId == 504);
+    CHECK(p.movement.destinationHexId == 505);
+    CHECK(p.movement.terrainCost == 1);
+    CHECK(p.movement.executionDebit == 1);
+    CHECK(p.movement.resultMp == 9);
+    CHECK(p.needsReform);
+    CHECK(p.formationCost == 3);
+    CHECK(p.resultFormation == 1);
+    CHECK(p.mpAfterFormation == 6);
+    CHECK(p.attackCostResolved);
+    CHECK(p.attackCost == 0);
+    CHECK(p.mpAfterAttackBudget == 6);
+    CHECK(p.finalAttackMp == 0);
+}
+}
+
+TEST_CASE("Approach paid consent Yes and No", "[stage13][charge-integration]") {
+    for (bool approach : {false, true}) {
+        for (bool rear : {false, true}) {
+            for (bool yes : {false, true}) {
+                DYNAMIC_SECTION("approach=" << approach << " rear=" << rear << " Yes=" << yes) {
+                    Harness h(kWeaponText, kUnitTypeTextWithCharge);
+                    auto m = makeChargeableAttackModel(10, 85, 8, 1000);
+                    standFastChargeDefender(m, true);
+                    if (approach) forceChargeApproach(m);
+                    if (rear) m.state.units[1].attackedFromDir.fill(true);
+                    CombatLog log;
+                    const auto logPath = h.dir / "combat.log";
+                    REQUIRE(log.open(logPath, "# stage13"));
+                    h.ctx.combatLog = &log;
+                    BattleScreen s(std::move(m), 42, 43);
+                    enterAndDismissTurnModal(s, h.ctx);
+                    REQUIRE(s.devSelectHex(approach ? 504 : 505));
+                    const auto planned = chargeScreenPlan(h, s);
+                    REQUIRE(planned.result.ok);
+                    if (approach) checkForcedChargePlan(*planned.plan);
+                    clickConfedPanel(s, h.ctx);
+                    const auto before = s.model().state;
+                    const auto saved = s.buildSaveGame();
+                    const bool undo = s.undoEmpty();
+                    s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
+                    REQUIRE(s.chargeModalOpen());
+                    CHECK(s.chargeModal()->message().find("60") != std::string::npos);
+                    checkChargePurity(s, before, saved, logPath, undo);
+                    s.handleEvent(h.ctx, UiEvent::key(yes ? UiKey::Enter : UiKey::Escape));
+                    if (yes) {
+                        checkChargeSuccess(s, before, logPath, approach, true, 3, 60);
+                        // Return fire changes pricing-unit strength, but the accepted
+                        // pre-exchange price remains60 in both melee-family wrappers.
+                        CHECK(s.model().state.units[0].men == 99);
+                        const auto attackLog = linesWithPrefix(readLines(logPath), "ATK|");
+                        REQUIRE(attackLog.size() == 1);
+                        CHECK(attackLog[0].find(rear ? "|kind=rearAttack" : "|kind=melee") != std::string::npos);
+                        CHECK(s.buildSaveGame().rngState != saved.rngState);
+                        CHECK(s.buildSaveGame().aiRngState == saved.aiRngState);
+                        CHECK(s.model().state.units[0].formation == 1);
+                    } else checkChargePurity(s, before, saved, logPath, undo);
+                    CHECK_FALSE(s.chargeModalOpen());
+                    CHECK_FALSE(s.devChargeArmedForTest(0));
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("Direct and approach free Charge", "[stage13][charge-integration]") {
+    for (bool approach : {false, true}) {
+        DYNAMIC_SECTION("approach=" << approach) {
+            Harness h(kWeaponText, kUnitTypeTextWithCharge);
+            auto m = makeChargeableAttackModel(10, 90, 8, 1000);
+            standFastChargeDefender(m, true);
+            if (approach) forceChargeApproach(m);
+            CombatLog log;
+            const auto logPath = h.dir / "combat.log";
+            REQUIRE(log.open(logPath, "# stage13"));
+            h.ctx.combatLog = &log;
+            BattleScreen s(std::move(m), 42, 43);
+            enterAndDismissTurnModal(s, h.ctx);
+            if (approach) {
+                const auto plan = chargeScreenPlan(h, s);
+                REQUIRE(plan.result.ok);
+                checkForcedChargePlan(*plan.plan);
+            }
+            clickConfedPanel(s, h.ctx);
+            const auto before = s.model().state;
+            s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
+            checkChargeSuccess(s, before, logPath, approach, true, 0, 0);
+            CHECK(s.model().state.units[0].formation == 1);
+        }
+    }
+}
+
+TEST_CASE("Stale accepted route is not replaced", "[stage13][charge-integration]") {
+    for (const std::string mutation : {"route", "MP", "formation", "target move", "target death", "endpoint cap", "side"}) {
+        DYNAMIC_SECTION(mutation) {
+            Harness h(kWeaponText, kUnitTypeTextWithCharge);
+            auto m = makeChargeableAttackModel(10, 85, 8, 1000);
+            standFastChargeDefender(m);
+            const int target = mutation == "route" ? 705 : 506;
+            if (mutation == "route") {
+                m.state.moveUnit(1, 705);
+                m.set.roster.units[1].hexId = 705;
+            } else forceChargeApproach(m);
+            CombatLog log;
+            const auto logPath = h.dir / "combat.log";
+            REQUIRE(log.open(logPath, "# stage13"));
+            h.ctx.combatLog = &log;
+            BattleScreen s(std::move(m), 42, 43);
+            enterAndDismissTurnModal(s, h.ctx);
+            const auto plan = chargeScreenPlan(h, s, 0, target);
+            REQUIRE(plan.result.ok);
+            CHECK(plan.plan->fromHexId == (mutation == "route" ? 604 : 505));
+            CHECK(plan.plan->movement.terrainCost == 1);
+            clickConfedPanel(s, h.ctx);
+            s.handleEvent(h.ctx, leftClickHex(*s.camera(), target / 100, target % 100));
+            REQUIRE(s.chargeModalOpen());
+            auto& live = const_cast<BattleModel&>(s.model());
+            auto& state = live.state;
+            if (mutation == "route") {
+                live.set.map.hexes[184].tileId = 999;
+                const auto replacement = chargeScreenPlan(h, s, 0, target);
+                REQUIRE(replacement.result.ok);
+                CHECK(replacement.plan->fromHexId == 605);
+                CHECK(replacement.plan->movement.terrainCost == 1);
+            }
+            if (mutation == "MP") state.units[0].mp = 9;
+            if (mutation == "formation") state.units[0].formation = 1;
+            if (mutation == "target move") state.moveUnit(1, 507);
+            if (mutation == "target death") { state.units[1].men = 0; state.rebuildUnitIndex(); }
+            if (mutation == "side") state.currentSide = 1;
+            if (mutation == "endpoint cap") {
+                auto friendUnit = state.units[0];
+                friendUnit.hexId = 505;
+                state.units.push_back(friendUnit);
+                state.units.push_back(friendUnit);
+                state.rebuildUnitIndex();
+            }
+            const auto before = state;
+            const auto saved = s.buildSaveGame();
+            const bool undo = s.undoEmpty();
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+            checkChargePurity(s, before, saved, logPath, undo);
+            CHECK_FALSE(s.chargeModalOpen());
+        }
+    }
+}
+
+TEST_CASE("Nonzero attacker binds unit zero pricing and history", "[stage13][charge-integration]") {
+    for (bool changePayer : {false, true}) {
+        DYNAMIC_SECTION("changed payer=" << changePayer) {
+            Harness h(kWeaponText, kUnitTypeTextWithCharge);
+            auto m = makeChargeableAttackModel(10, 85, 8, 1000);
+            standFastChargeDefender(m, true);
+            auto payerRecord = m.set.roster.units[0];
+            payerRecord.id = 3; payerRecord.name = "Pricing unit"; payerRecord.hexId = 0;
+            payerRecord.unitTypeId = 9001;
+            payerRecord.men = payerRecord.origMen = 97;
+            m.set.roster.units.insert(m.set.roster.units.begin(), payerRecord);
+            auto payer = m.state.units[0];
+            payer.hexId = 0; payer.unitTypeIdx = 0; payer.men = payer.origMen = 97;
+            m.state.units.insert(m.state.units.begin(), payer);
+            for (size_t i = 0; i < m.state.units.size(); ++i) m.state.units[i].rosterIndex = int(i);
+            m.state.rebuildUnitIndex();
+            CombatLog log;
+            const auto logPath = h.dir / "combat.log";
+            REQUIRE(log.open(logPath, "# stage13"));
+            h.ctx.combatLog = &log;
+            BattleScreen s(std::move(m), 42, 43);
+            enterAndDismissTurnModal(s, h.ctx);
+            REQUIRE(s.devSelectHex(505));
+            const auto plan = chargeScreenPlan(h, s, 1);
+            REQUIRE(plan.result.ok);
+            clickConfedPanel(s, h.ctx);
+            REQUIRE(s.devChargeArmedForTest(0));
+            s.devIssueAttack(h.ctx, 5, 6);
+            REQUIRE(s.chargeModalOpen());
+            CHECK(s.chargeModal()->message().find("58") != std::string::npos);
+            if (changePayer) const_cast<BattleModel&>(s.model()).state.units[0].men = 100;
+            const auto before = s.model().state;
+            const auto saved = s.buildSaveGame();
+            const auto newPlan = chargeScreenPlan(h, s, 1);
+            REQUIRE(newPlan.result.ok);
+            CHECK(equivalentAttackPlan(*plan.plan, *newPlan.plan));
+            const bool undo = s.undoEmpty();
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+            if (changePayer) checkChargePurity(s, before, saved, logPath, undo);
+            else checkChargeSuccess(s, before, logPath, false, true, 3, 58, 1);
+        }
+    }
+}
+
+TEST_CASE("Ordinary shading is not Charge consent", "[stage13][charge-integration]") {
+    for (bool supplyRefusal : {false, true}) {
+        DYNAMIC_SECTION("supply refusal=" << supplyRefusal) {
+            Harness h(kWeaponText, kUnitTypeTextWithCharge);
+            RecordingScreenManager manager;
+            h.ctx.screens = &manager;
+            auto m = makeChargeableAttackModel(10, supplyRefusal ? 90 : 85, supplyRefusal ? 1 : 8,
+                                               supplyRefusal ? 1000 : 10);
+            standFastChargeDefender(m);
+            forceChargeApproach(m);
+            CombatLog log;
+            const auto logPath = h.dir / "combat.log";
+            REQUIRE(log.open(logPath, "# stage13"));
+            h.ctx.combatLog = &log;
+            BattleScreen s(std::move(m), 42, 43);
+            enterAndDismissTurnModal(s, h.ctx);
+            REQUIRE(chargeScreenPlan(h, s).result.ok);
+            REQUIRE(s.devAttackRangePtr());
+            CHECK(s.devAttackRangePtr()->count(506) == 1);
+            clickConfedPanel(s, h.ctx);
+            REQUIRE(s.devChargeArmedForTest(0));
+            const auto before = s.model().state;
+            const auto saved = s.buildSaveGame();
+            const bool undo = s.undoEmpty();
+            s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
+            CHECK_FALSE(s.devChargeArmedForTest(0));
+            CHECK_FALSE(s.chargeModalOpen());
+            REQUIRE(manager.noticeShown);
+            CHECK(manager.noticeText == (supplyRefusal ? kChargeNotEnoughSupplyText : kChargeInsufficientMoraleText));
+            checkChargePurity(s, before, saved, logPath, undo);
+        }
+    }
+}
+
+TEST_CASE("AI approach uses the shared plan and policy", "[stage13][charge-integration]") {
+    for (int pool : {1000, 240, 10}) {
+        DYNAMIC_SECTION("pool=" << pool) {
+            std::string types = kUnitTypeTextWithCharge;
+            types.replace(types.find("9002\t1\t1"), 8, "9002\t1\t5");
+            // Keep row9002/index1 as the actual class5 attacker. A local
+            // appended class1 row gives its defender the stand-fast contract.
+            types += "9005\t1\t1\t1\t0\tDefender\t1\t5\t0\t0\t1\r\n";
+            Harness h(kWeaponText, types);
+            std::string terrain = cwg2::test::kTerrFxText;
+            for (int form : {0, 1}) {
+                const auto start = terrain.find("1\tGrass\t1\t" + std::to_string(form));
+                auto row = terrain.substr(start, terrain.find("\r\n", start) + 2 - start);
+                row.replace(8, 1, "5");
+                terrain += row;
+            }
+            cwg2::test::writeTextFile(h.dir / "SPREAD/TERRFX.TXT", terrain);
+            auto m = makeChargeableAttackModel(10, 73, 8, pool);
+            standFastChargeDefender(m);
+            m.state.units[1].unitTypeIdx = 4;
+            m.set.roster.units[1].unitTypeId = 9005;
+            // Resolve the appended authored type too, keeping the roster's
+            // ID lookup consistent with the exact tables the screen loads.
+            m.set.roster = resolveRoster(m.set.roster.units, m.set.roster.leaders, m.set.roster.orgs,
+                loadSpreadTable(h.dir / "SPREAD/UNITTYPE.TXT"), loadSpreadTable(h.dir / "SPREAD/WEAPON.TXT"));
+            forceChargeApproach(m);
+            m.aiControlled[0] = true;
+            CombatLog log;
+            const auto logPath = h.dir / "combat.log";
+            REQUIRE(log.open(logPath, "# stage13"));
+            h.ctx.combatLog = &log;
+            BattleScreen s(std::move(m), 42, 43);
+            s.enter(h.ctx);
+            s.handleEvent(h.ctx, UiEvent::key(UiKey::Enter));
+            REQUIRE(s.devSelectHex(504));
+            const auto planned = chargeScreenPlan(h, s);
+            REQUIRE(planned.result.ok);
+            CHECK(planned.plan->fromHexId == 505);
+            CHECK(planned.plan->movement.path == std::vector<int>{505});
+            CHECK(planned.plan->movement.resultMp == 9);
+            CHECK_FALSE(planned.plan->needsReform);
+            CHECK(planned.plan->mpAfterFormation == 9);
+            const auto before = s.model().state;
+            const auto result = s.devIssueAttack(h.ctx, 5, 6);
+            REQUIRE(result.ok);
+            CHECK(result.charged == (pool == 1000));
+            CHECK(result.chargeCost == (pool == 1000 ? 60 : 0));
+            CHECK(s.model().state.units[0].men == 99);
+            // stat9=73 gives1.168<1.2 but>0.9 with insufficient relative
+            // support, so the existing attacker predictor contributes Retreat
+            // to pool accounting even though the unit stays at505.
+            CHECK_FALSE(s.stackChoiceModalOpen());
+            CHECK_FALSE(s.chargeModalOpen());
+            checkChargeSuccess(s, before, logPath, true, pool == 1000, pool == 1000 ? 3 : 0, pool == 1000 ? 60 : 0, 0, CombatOutcomeKind::kRetreat);
+            CHECK(s.model().state.units[0].formation == 0);
+        }
+    }
+}
+
+
+TEST_CASE("Rejected Charge plans are pure before commit", "[stage13][charge-integration]") {
+    for (bool approach : {false, true}) {
+        DYNAMIC_SECTION("approach=" << approach) {
+            Harness h(kWeaponText, kUnitTypeTextWithCharge);
+            std::string terrain = cwg2::test::kTerrFxText;
+            const std::string row = "1\tGrass\t1\t1\tTest\t0\t1\t3\t0";
+            terrain.replace(terrain.find(row), row.size(), "1\tGrass\t1\t1\tTest\t0\t1\t3\t1");
+            cwg2::test::writeTextFile(h.dir / "SPREAD/TERRFX.TXT", terrain);
+            auto m = makeChargeableAttackModel(approach ? 5 : 4, 85, 8, 1000);
+            standFastChargeDefender(m);
+            if (approach) forceChargeApproach(m);
+            CombatLog log;
+            const auto logPath = h.dir / "combat.log";
+            REQUIRE(log.open(logPath, "# stage13"));
+            h.ctx.combatLog = &log;
+            BattleScreen s(std::move(m), 42, 43);
+            enterAndDismissTurnModal(s, h.ctx);
+            // MP4 minus Form3 collapses1 to0, insufficient for Attack1.
+            // The approach first pays Move1 to arrive at that same budget.
+            REQUIRE_FALSE(chargeScreenPlan(h, s).result.ok);
+            clickConfedPanel(s, h.ctx);
+            REQUIRE(s.devChargeArmedForTest(0));
+            const auto before = s.model().state;
+            const auto saved = s.buildSaveGame();
+            const bool undo = s.undoEmpty();
+            s.handleEvent(h.ctx, leftClickHex(*s.camera(), 5, 6));
+            CHECK_FALSE(s.devChargeArmedForTest(0));
+            CHECK_FALSE(s.chargeModalOpen());
+            checkChargePurity(s, before, saved, logPath, undo);
+        }
+    }
 }

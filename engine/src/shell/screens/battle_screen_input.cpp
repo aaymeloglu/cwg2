@@ -76,101 +76,14 @@ void BattleScreenInput::recomputeMoveRange() {
         const int selIdx = *model_.selectedUnit;
         moveRange_ = legalMoves(model_.state, selIdx, unitTypes_, model_.set.map, tileInfo_, terrFx_,
                                 transFx_);
-        // Stage 6 playtest bug 10 + pass 4: the enemy hexes this unit can
-        // attack THIS TURN, so MapRenderer can leave them UNSHADED (attackable,
-        // not greyed).
-        //
-        // PASS 4 REFINEMENT (owner's rule, authoritative): an enemy is
-        // attackable iff the selected unit can attack it from its CURRENT hex
-        // OR after MOVING to any hex in its move range -- "moved to and
-        // attacked" reachability, not just current-position reach. The prior
-        // reading probed canAttackHex from the unit's live position only, which
-        // greyed every enemy a cavalry could clearly move next to and attack
-        // this turn. Attacking after a move costs NO move points (canAttackHex
-        // and resolveAttack gate on fired/supply, not MP -- attack spends
-        // supply, combat.md CR-0xd; the original allowed Radford's move+attack),
-        // so ANY hex in moveRange_ qualifies as a firing position.
-        //
-        // Reuses withinWeaponReach (the position half of rules::canAttackHex --
-        // canAttackHex itself can't be called for a hypothetical position) over
-        // moveRange_ (which ALWAYS contains the unit's current hex --
-        // floodFillMoveRange seeds reached[unit.hexId]=0 -- so this one set is
-        // exactly "current hex OR any move destination"), and keeps canAttackHex's GLOBAL
-        // (position-independent) gates: a unit that has already fired or is out
-        // of supply can't attack from anywhere -> empty set, matching the
-        // original's attack/LOS flag only being set when the unit can fire.
-        //
-        // DELIBERATE GENERALIZATION (orders.md §3a): the original's §3a un-shade
-        // is the +0x24 attack/LOS flag written ONLY by the artillery/naval
-        // LOS-range setter (FUN_00433150), and it marks that unit's firing FAN
-        // (a range of hexes), NOT enemy-occupied hexes -- for infantry/cavalry
-        // melee the original writes no +0x24, so an adjacent enemy stays SHADED
-        // in the original. This port un-shades every enemy the selected unit
-        // can move-and-attack for ALL classes (melee included), so it un-greys
-        // more than the original for melee. That's an intentional divergence
-        // per the owner's playtest report -- see orders.md §3a's PORT
-        // DIVERGENCE note.
+        // Ordinary feasibility is shared with both human and AI execution.
+        // Charge affordability and consent intentionally do not affect shading.
         std::unordered_set<int> atk;
-        const BattleUnit& sel = model_.state.units[size_t(selIdx)];
-        // Wave 6 Task C (attack-eligibility centralization): the shading now
-        // composes the EXACT SAME predicate the click lane's resolveAttack
-        // preamble does -- rules::attackEligibilityFrom, which chains
-        // canAttackHex's whole-set gates + the unlimber gate + withinWeaponReach
-        // + the reform-to-line MP-cost preview + the terrain Attack-MP-cost
-        // preview, all in the live path's own order (combat.h's own citation
-        // has the full composition). PRIOR STATE (closed by this task): this
-        // loop used to probe reach alone (withinWeaponReach over moveRange_),
-        // so a unit that had moved down below its own reform/attack MP cost
-        // still un-shaded a target the click then rejected -- the owner's
-        // screenshot report. Every candidate firing hex now gets the FULL
-        // eligibility check, not just a reach test, so "un-hatched" and
-        // "the click on it succeeds" are the same predicate, not two.
-        if (!sel.fired && sel.supply > 0) {  // canAttackHex's own whole-set gates -- re-checked per-hex
-                                              // inside attackEligibilityFrom too; kept here only as an
-                                              // outer early-exit so a fired/out-of-supply unit never
-                                              // enters the per-enemy loop below at all.
-            const int selRange = weaponIntCol(sel, weapons_, "Range", 0);
-            // Move-and-attack applies ONLY to Range<=1 units (Stage 7 Task 9
-            // Wave 2, owner bug #6, combat.h/withinWeaponReach's own citation):
-            // Range<=1 dispatches through combat_DrlCanWeAttack (00491260),
-            // which computes a real move-up path before firing -- Range>1
-            // (true long-range/artillery) dispatches through FUN_00490430
-            // instead, which has NO state_ComputeMovePath call at all and
-            // tests reach from the unit's CURRENT hex only. Probing every hex
-            // in moveRange_ for a long-range unit was the actual source of the
-            // owner's "artillery appear to have actual infinite range" report
-            // -- an artillery piece's own move range (many hexes) combined
-            // with its own weapon Range around each of THOSE hexes balloons
-            // the attackable set far beyond the weapon's real standoff cap.
-            const bool canMoveAndAttack = selRange <= 1;
-            for (const BattleUnit& u : model_.state.units) {
-                if (u.side == model_.state.currentSide || u.men <= 0) continue;
-                if (atk.count(u.hexId)) continue;  // one probe per occupied enemy hex
-                bool reachable = false;
-                if (canMoveAndAttack) {
-                    // Origin ∈ moveRange_ always (seeded above), so one loop
-                    // covers "fire from the current hex OR after a move". `cost`
-                    // is the move-flood's own cumulative MP spent reaching `h`
-                    // (movement.h's floodFillMoveRange) -- `sel.mp - cost` is
-                    // exactly the MP left to pay the reform/attack combo from
-                    // there, the SAME "mpRemainingAtFrom" attackEligibilityFrom
-                    // asks for.
-                    for (const auto& [h, cost] : *moveRange_) {
-                        if (attackEligibilityFrom(model_.state, selIdx, h, sel.mp - cost, u.hexId, unitTypes_,
-                                                  weapons_, model_.set.map, tileInfo_, terrFx_, transFx_)
-                                .ok) {
-                            reachable = true;
-                            break;
-                        }
-                    }
-                } else {
-                    // Long-range: current position only, no move-up.
-                    reachable = attackEligibilityFrom(model_.state, selIdx, sel.hexId, sel.mp, u.hexId, unitTypes_,
-                                                       weapons_, model_.set.map, tileInfo_, terrFx_, transFx_)
-                                    .ok;
-                }
-                if (reachable) atk.insert(u.hexId);
-            }
+        for (const BattleUnit& u : model_.state.units) {
+            if (u.side == model_.state.currentSide || u.men <= 0 || atk.count(u.hexId)) continue;
+            if (planAttack(model_.state, selIdx, u.hexId, unitTypes_, weapons_, model_.set.map,
+                           tileInfo_, terrFx_, transFx_).result.ok)
+                atk.insert(u.hexId);
         }
         attackRange_ = std::move(atk);
     } else {
@@ -238,6 +151,13 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId) {
         return result;
     }
 
+    finishMove(unitIdx, path, originHex, outcomeCodeBefore);
+    return result;
+}
+
+void BattleScreenInput::finishMove(int unitIdx, const std::vector<int>& path, int originHex,
+                                   int outcomeCodeBefore) {
+    const BattleUnit& sel = model_.state.units[size_t(unitIdx)];
     hud_.setUndoEnabled(!undo_.empty());
     recomputeMoveRange();  // Stage 6 Task 8: MP just spent -> shading shrinks
     if (!path.empty()) moveAnim_ = MoveAnimation{path, 0, 0.0, unitIdx, originHex};
@@ -260,7 +180,6 @@ OrderResult BattleScreenInput::issueMoveOrder(int toHexId) {
                             combatLogUnitLabel(model_, unitIdx), originHex, sel.hexId, sel.mp,
                             outcomeCodeBefore, sel.outcomeCode);
     }
-    return result;
 }
 
 OrderResult BattleScreenInput::issueFormationToggle() {

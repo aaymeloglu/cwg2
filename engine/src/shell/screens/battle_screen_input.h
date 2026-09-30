@@ -15,7 +15,7 @@
 #include "gamedata/spread.h"
 #include "gamedata/terrfx.h"
 #include "gamedata/tileinfo.h"
-#include "rules/combat.h"
+#include "rules/attack_plan.h"
 #include "rules/movement.h"
 #include "rules/orders.h"
 #include "rules/rng.h"
@@ -259,19 +259,19 @@ public:
         clearChargeArmed(side);
     }
 
-    // Wave 5 Task M's PendingStackChoiceAttack's own sibling: a Charge that
-    // needs a human confirm (ChargePlan::needsConfirm) stashes here instead
-    // of resolving immediately -- BattleScreen notices pendingChargeAttack()
-    // and opens the charge confirm modal (format 37, plan.cost); Yes replays
-    // via resolvePendingChargeAttack(true) (AttackOptions{charge=true,
-    // chargeRolls=plan.rollsUsed}, the ALREADY-RESOLVED roll count -- planCharge
-    // draws no RNG, so replaying is exactly equivalent to rolling fresh, the
-    // SAME reasoning ManualRallyRequest's own citation documents for Rally).
+    // Paid human consent binds the complete route, Charge terms, and unit
+    // values until the response. No remains a pure cancellation; Yes must
+    // validate the accepted request before any movement or formation fatigue.
     struct PendingChargeAttack {
         int unitIdx;
         int toHexId;
         StackTargetChoice choice;
         ChargePlan plan;
+        AttackPlan attackPlan;
+        BattleUnit attackerAtRequest;
+        std::vector<std::pair<int, BattleUnit>> targetsAtRequest;
+        BattleUnit pricingUnitAtRequest;
+        int currentSideAtRequest = 0;
     };
     const std::optional<PendingChargeAttack>& pendingChargeAttack() const { return pendingChargeAttack_; }
     // A refused Charge plan (kLosingHeart/kInsufficientMorale/
@@ -289,13 +289,9 @@ public:
     // pending_.reset()) so a second, unrelated call never re-shows a stale
     // notice.
     std::optional<std::string> consumeChargeRefusalNotice() { return std::exchange(chargeRefusalNotice_, std::nullopt); }
-    // Yes: commits the already-resolved plan (issueAttackOrderExecute with
-    // charge=true, chargeRolls=plan.rollsUsed), bypassing armCharge's own
-    // gate/planCharge's own re-derivation entirely -- the plan was already
-    // computed once, by issueAttackOrderWithChoice, at click time; replaying
-    // it here is a REPLAY, not a fresh decision (orders.md's own "on modal
-    // No, nothing" reading applies symmetrically: No clears the pending
-    // state and returns an empty AttackResult, no state change, no log).
+    // Yes rechecks ordinary feasibility, route equivalence and all Charge
+    // terms/snapshots. Stale consent rejects; a fresh command is required.
+    // No clears pending UI only, without gameplay changes or RNG draws.
     AttackResult resolvePendingChargeAttack(bool yes);
 
     // Stage 6 Task 8.5: buttons 1-3 (dig-in/formation) + the F hotkey. No-op
@@ -489,18 +485,8 @@ private:
         return paths_ ? TurnController::dayPhaseBonus(*paths_, model_.set.info, model_.state) : 0;
     }
 
-    // resolveAttack + its bookkeeping, shared by issueAttackOrder's direct and
-    // move-and-attack paths: on success the undo button + shading refresh; on
-    // rejection the out-of-range map hint (the map hint is neither read nor
-    // invalidated by the move-and-attack rollback, so that branch does its undo
-    // housekeeping after this returns). Returns the raw AttackResult. `choice`
-    // (Wave 5 Task M) is always already resolved by the time this runs --
-    // resolveOrDeferStackChoice's own citation is where the modal decision
-    // happens, upstream of every finalizeAttack call site. `charge`/
-    // `chargeRolls` (Stage 11 Task 5) thread straight into resolveAttack's
-    // own AttackOptions -- see issueAttackOrderExecute's own citation for
-    // where these two are decided; finalizeAttack itself does not decide
-    // anything about Charge, only forwards.
+    // Existing combat, VP, undo, voice and Charge-log owner; called once
+    // after the complete plan and any exact approach movement commit.
     AttackResult finalizeAttack(int unitIdx, int toHexId, StackTargetChoice choice, bool charge = false,
                                int chargeRolls = 0);
 
@@ -510,102 +496,27 @@ private:
     // out-of-range lastSelected() index, never a crash.
     std::optional<int> resolvePanelUnit(int side) const;
 
-    // Wave 6 Task A (owner repro: a LIMBERED artillery piece attacking a live
-    // 2-stack got the "fish in a barrel" choice modal, and only THEN, after
-    // the human answered, was the attack rejected by the unlimber gate) [RE
-    // FUN_00490430:47-63 -- busy/unlimber/MP/range/supply eligibility runs
-    // BEFORE its own :139-144 modal trigger]: whether resolveAttack (this
-    // header's own function, immediately below) would actually EXECUTE this
-    // attack from the attacker's CURRENT hex/MP. Wave 6 Task C (attack-
-    // eligibility centralization): now a thin caller of
-    // rules::attackEligibilityFrom (combat.h) -- the SAME predicate
-    // recomputeMoveRange's own shading overlay probes per candidate firing
-    // hex, here queried at the attacker's live hexId/mp. attackEligibilityFrom
-    // composes the EXACT SAME three-gate sequence (canAttackHex's whole-set
-    // gates + unlimber gate + withinWeaponReach, then
-    // computeAttackFormationPreview/computeAttackMpCostPreview) resolveAttack's
-    // own preamble runs, in the same order -- one shared implementation, not a
-    // second copy that could drift. It is READ-ONLY (touches no BattleUnit
-    // field, unlike the old canAttackHex/prepareAttackFormation/
-    // checkAttackMpCost trio this function used to call directly, where
-    // prepareAttackFormation charges MP and flips formation on a real
-    // BattleState& -- this probe used to run that trio on a throwaway COPY of
-    // model_.state for exactly that reason). No copy is needed anymore:
-    // model_.state itself is never touched, by construction, not by
-    // discipline.
-    //
-    // DELIBERATE ARM-B DIVERGENCE (spec-review catch, Wave 6 Task A fix
-    // round; re/notes/combat.md's own "Wave 6 Task A" section has the full
-    // writeup): Arm A's own source (FUN_00490430) is genuinely gate-order-
-    // faithful -- this probe just reproduces its early-return-before-modal
-    // shape. Arm B's source (combat_DrlCanWeAttack, 00491260:78-98) is NOT:
-    // its own Specialist-picker trigger at :91-98 fires UNCONDITIONALLY on
-    // class==3 && occupancy==2 -- only the "busy"/"no move-path" cases
-    // early-return before it, while an MP-shortfall or move-up-reachability
-    // failure still shows the picker and rejects AFTER the human answers.
-    // This function suppresses the modal uniformly for BOTH arms anyway,
-    // on the owner's own stated principle ("clearly I shouldn't [see the
-    // modal] since no attack is possible") -- a documented port-side
-    // improvement over 00491260's own control flow, not a fidelity claim
-    // about it. Do not "fix" this back into decomp-symmetry with 00491260.
+    // Complete read-only direct/approach ordinary feasibility. Runs before
+    // the stack picker and validates indices before any attacker dereference.
+    // Suppressing infeasible Specialist pickers is the existing deliberate
+    // port improvement over 00491260 (combat.md, Wave 6 Task A).
     bool attackWouldExecute(int attackerIdx, int targetHexId) const;
 
-    // Wave 5 Task M: the SAME trigger the screen must ask a human about
-    // (rules::stackChoiceRequired) resolved to a concrete answer -- kNone
-    // when no modal applies (the overwhelming common case, every
-    // pre-existing attack, OR -- Wave 6 Task A -- an attack that would be
-    // rejected on eligibility grounds before ever reaching the modal, see
-    // attackWouldExecute's own citation), the AI's own pinned constant when
-    // the attacker's side is AI-controlled (model_.aiControlled, no modal),
-    // or nullopt when a HUMAN attacker needs to answer first (this call
-    // stashes pendingStackChoiceAttack_ and the caller must stop --
-    // BattleScreen notices the pending state and opens the modal). Checked
-    // at the TOP of issueAttackOrderWithChoice's own dispatch -- i.e. BEFORE
-    // any move-and-attack repositioning -- matching the original's own
-    // architecture: combat_DrlCanWeAttack (Arm B)/FUN_00490430 (Arm A) both
-    // run as part of the LEGALITY check, upstream of any move-up command
-    // input_HandleAttackClick would otherwise insert. A kNone returned here
-    // because attackWouldExecute failed falls straight through to the
-    // ordinary finalizeAttack/resolveAttack call below, which independently
-    // re-derives and surfaces the SAME rejection reason/beepOnly -- the
-    // rejection presentation is byte-identical to any other illegal target,
-    // never a special case.
+    // Called by issueAttackOrder before movement or Charge evaluation.
+    // Human choice defers; AI keeps its existing constant answer. Infeasible
+    // attacks return kNone and issueAttackOrderWithChoice surfaces the rejection.
     std::optional<StackTargetChoice> resolveOrDeferStackChoice(int unitIdx, int toHexId);
 
-    // The shared body of issueAttackOrder/resolvePendingStackChoiceAttack --
-    // the Charge decision (armCharge's own gate having already run at click
-    // time; this is planCharge's own gate, orders.md's own citation), then
-    // the move-and-attack branch + both finalizeAttack call sites, now
-    // parameterized on an ALREADY-RESOLVED `choice` so both the synchronous
-    // (no modal needed) and resumed-after-modal paths share one
-    // implementation. Reads chargeArmed_[sel.side] directly (unlike `choice`,
-    // which the CALLER already resolved) because a charge decision -- unlike
-    // a stack-choice modal answer -- is made FRESH every call: it depends on
-    // `fromHexId` (current hex, or the move-and-attack approach hex), which
-    // this function is the only place that knows before dispatch.
+    // Plans afresh on every entry, including a resumed stack answer. The
+    // choice identifies a defender; it does not consent to a route or price.
     AttackResult issueAttackOrderWithChoice(int unitIdx, int toHexId, StackTargetChoice choice);
-    // The actual dispatch (move-and-attack-or-direct) body issueAttackOrder
-    // WithChoice extracts to, parameterized on an ALREADY-DECIDED charge
-    // outcome -- shared by issueAttackOrderWithChoice's own free-charge/
-    // not-applicable fallthrough AND resolvePendingChargeAttack's Yes replay
-    // (which skips the charge DECISION entirely: the plan was already
-    // resolved once, at click time, and orders.md's own "attemptRally draws
-    // no RNG" reasoning makes replaying it here exactly equivalent to
-    // deciding fresh). This is the SAME body issueAttackOrderWithChoice used
-    // to inline directly before this task; splitting it out is what lets the
-    // confirmed-Yes path skip the chargeArmed_/planCharge re-derivation a
-    // second call to issueAttackOrderWithChoice would otherwise repeat (and
-    // could, in principle, re-clear an already-cleared flag or re-roll a
-    // plan whose numbers the confirm modal already showed the player).
-    AttackResult issueAttackOrderExecute(int unitIdx, int toHexId, StackTargetChoice choice, bool charge,
-                                         int chargeRolls);
-
-    // The approach hex for a move-and-attack (Stage 6 pass 5 item 2): the
-    // cheapest-to-reach hex in moveRange_ that is itself within `weaponRange` of
-    // `targetHexId` (a firing position the unit can move to this turn). nullopt if
-    // none is reachable. See the .cpp for the flagged divergence from the pin's
-    // exact penultimate-of-path choice (00416c10:106).
-    std::optional<int> selectApproachHex(int unitIdx, int targetHexId, int weaponRange) const;
+    // Revalidates plan equivalence immediately, then executes the accepted
+    // path directly. Caller has checked current Charge terms and supply;
+    // no asynchronous boundary intervenes before commit.
+    AttackResult executeAttackPlan(const AttackPlan&, StackTargetChoice, bool charge, int chargeRolls);
+    AttackResult rejectAttackPlan(const OrderResult& result);
+    // Shared successful-move presentation, in ordinary move ordering.
+    void finishMove(int unitIdx, const std::vector<int>& path, int originHex, int outcomeCodeBefore);
 
     std::optional<PendingStackChoiceAttack> pendingStackChoiceAttack_;
     // Stage 11 Task 5: armCharge's own truth (chargeArmed()/clearChargeArmed()
