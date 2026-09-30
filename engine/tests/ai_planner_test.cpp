@@ -995,7 +995,16 @@ TEST_CASE("[RE 004373d0/00465370] aiShouldCharge: a defender fire estimate <1 ga
     f.state.units[0].stat7 = f.state.units[0].stat8 = 100;
     f.state.units[1].supply = 0;  // unitFireEstimate's own supply==0 gate -> def == 0 < 1
     f.state.units[1].stat7 = f.state.units[1].stat8 = 100;
-    CHECK(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), makeWeapons()));
+    // A positive own estimate divided by zero would still pass the later
+    // ratio gate if def<1 were removed. Power0 makes own0 while supply8,
+    // alive infantry and the occupied target keep the other gates open.
+    auto weapons = makeWeapons();
+    weapons.rows[0][size_t(findColumn(weapons, "Power"))] = "0";
+    REQUIRE(f.state.units[0].men == 100);
+    REQUIRE(f.state.units[1].men == 100);
+    REQUIRE(unitFireEstimate(f.state, 0, makeUnitTypes(), weapons) == 0);
+    REQUIRE(hexFireEstimate(f.state, 1, makeUnitTypes(), weapons) == 0);
+    CHECK(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), weapons));
 }
 
 TEST_CASE("[RE 004373d0] aiShouldCharge: mounted cavalry (class 5, formation 0) gates to true "

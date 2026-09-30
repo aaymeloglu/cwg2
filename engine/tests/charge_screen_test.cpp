@@ -282,9 +282,14 @@ TEST_CASE("selectedUnitMode [RE 00417bc0]: Charge?==0 (an HQ, 9001) -> kNone reg
     const SpreadTable unitTypes = parseSpreadTable(
         reinterpret_cast<const uint8_t*>(kUnitTypeTextWithCharge.data()), kUnitTypeTextWithCharge.size(),
         "UNITTYPE.TXT");
-    // Union defender (index 1) is unitType 9001 (Charge?=0), mp=5, supply=8 --
-    // otherwise plausible, but the Charge? gate refuses it outright.
+    // Deploy the HQ so the independent class/formation gate is open.
+    // At MP5/supply8, Charge?0 must be the only reason it cannot charge.
+    m.state.units[1].formation = 1;
     CHECK(selectedUnitMode(m.state, 1, unitTypes) == UnitPanelMode::kNone);
+    auto enabledTypes = unitTypes;
+    enabledTypes.rows[size_t(m.state.units[1].unitTypeIdx)]
+        [size_t(findColumn(enabledTypes, "Charge?"))] = "1";
+    CHECK(selectedUnitMode(m.state, 1, enabledTypes) == UnitPanelMode::kCharge);
 }
 
 TEST_CASE("selectedUnitMode [RE 00417bc0]: class 1 needs an enemy within radius 2 -- kNone with none in "
