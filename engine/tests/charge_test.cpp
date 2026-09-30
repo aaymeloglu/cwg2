@@ -847,17 +847,22 @@ TEST_CASE("resolveAttack: AttackOptions.charge skips melee's second exchange whe
         REQUIRE(r.defenderOutcomeKind == CombatOutcomeKind::kNone);  // stood fast -- the skip's own precondition
         REQUIRE_FALSE(r.defenderRetreated);
         REQUIRE_FALSE(r.defenderDestroyed);
-        return std::pair{st.units[2].stat7, st.units[2].stat8};
+        return std::pair{r, st};
     };
 
-    const auto [stat7Charge, stat8Charge] = run(true);
-    const auto [stat7Plain, stat8Plain] = run(false);
+    const auto [rCharge, stCharge] = run(true);
+    const auto [rPlain, stPlain] = run(false);
+    CHECK(rCharge.charged);
+    CHECK(rCharge.chargeCost == 58);
+    CHECK_FALSE(rPlain.charged);
+    CHECK(rPlain.chargeCost == 0);
+    CHECK(stCharge.units[0].historyStat == stPlain.units[0].historyStat + 3);
     // secondExchangeFires re-applies the SAME terrain decrement a second
     // time for an ordinary (un-charged) standing defender -- a charged
     // attack skips that second pass, so it erodes LESS: the charge run's
     // remaining stats are strictly higher than the same-seed plain run's.
-    CHECK(stat7Charge > stat7Plain);
-    CHECK(stat8Charge > stat8Plain);
+    CHECK(stCharge.units[2].stat7 > stPlain.units[2].stat7);
+    CHECK(stCharge.units[2].stat8 > stPlain.units[2].stat8);
 }
 
 TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange when the primary "
@@ -866,6 +871,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange
           "0048aba0:317-340 outcome conjunct]") {
     Fixture fx;
     fx.map = makeUniformMap(6, 6);
+    // Keep the surviving attacker above the stat floor, with a nonzero
+    // second-pass terrain effect: defender stats0 would mask a skipped pass.
+    for (auto& row : fx.terrFx.rows) { row.attackDamage7 = 8; row.attackDamage8 = 14; }
     auto run = [&](bool charge) {
         ScenarioSet set = makeSet({makeUnit(1000, 0, /*hexId=*/500, 0, 9001, 5, 97, 97),   // pricing ref, off-board
                                    makeUnit(2000, 0, /*hexId=*/101, 0, 9001, 5, 2000, 2000),  // charger
@@ -876,6 +884,7 @@ TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange
         set.roster = resolveRoster(set.roster.units, {}, {}, fx.unitTypes, fx.weapons);
         BattleState st = buildBattleState(set);
         st.units[1].supply = 8;
+        st.units[1].stat7 = st.units[1].stat8 = 90;
         st.units[2].supply = 8;
         // All-zero org stats: routCheck's own leaderless breakPoint (30)
         // escape fails both `stat7>=breakPoint`/`stat8>=breakPoint` checks,
@@ -899,7 +908,9 @@ TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange
         REQUIRE(r.dispatch == CombatDispatch::kMelee);
         REQUIRE(r.defenderRetreated);
         REQUIRE_FALSE(r.defenderDestroyed);
-        return std::pair{st.units[2].stat7, st.units[2].stat8};
+        REQUIRE(st.units[1].stat7 > 0);
+        REQUIRE(st.units[1].stat8 > 0);
+        return std::pair{st.units[1].stat7, st.units[1].stat8};
     };
 
     const auto [stat7Charge, stat8Charge] = run(true);
@@ -912,34 +923,47 @@ TEST_CASE("resolveAttack: AttackOptions.charge does NOT skip the second exchange
           "alone destroy the defender outright (the hex empties, no morale check ever runs) [RE "
           "0048aba0:317-340 outcome conjunct]") {
     Fixture fx;
-    // Reuses combat_morale_test.cpp's own men=1-vs-men=100000 "casualties "
-    // alone zero the defender" shape (that file's own kSurrenderDestroy "
-    // citation) -- a massively overmatched one-man defender guarantees the
-    // men<=0 short-circuit fires, bypassing routCheck/retreatCheck (and
-    // therefore the skip's own defenderOutcomeKind==kNone precondition)
-    // entirely, regardless of charge.
-    ScenarioSet set = makeAttackChargeSet(fx, /*pricingMen=*/97, /*chargerMen=*/100000, /*defenderMen=*/1);
-    BattleState st = buildBattleState(set);
-    st.units[1].supply = 8;
-    st.moralePool[0] = 1000;
+    // The dead defender cannot expose a missing second pass. Its surviving
+    // attacker can, with nonzero local terrain fatigue and unclamped stats.
+    for (auto& row : fx.terrFx.rows) { row.attackDamage7 = 8; row.attackDamage8 = 14; }
+    const auto run = [&](bool charge) {
+        // Reuses combat_morale_test.cpp's own men=1-vs-men=100000 "casualties "
+        // alone zero the defender" shape (that file's own kSurrenderDestroy "
+        // citation) -- a massively overmatched one-man defender guarantees the
+        // men<=0 short-circuit fires, bypassing routCheck/retreatCheck (and
+        // therefore the skip's own defenderOutcomeKind==kNone precondition)
+        // entirely, regardless of charge.
+        ScenarioSet set = makeAttackChargeSet(fx, /*pricingMen=*/97, /*chargerMen=*/100000, /*defenderMen=*/1);
+        BattleState st = buildBattleState(set);
+        st.units[1].supply = 8;
+        st.units[1].stat7 = st.units[1].stat8 = 90;
+        st.moralePool[0] = 1000;
 
-    FixedRng rng(32767);  // max rngTerm -- clamps firepower to its own ceiling, guaranteeing the one-man kill
-    AttackOptions opts;
-    opts.charge = true;
-    opts.chargeRolls = 3;
-    const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
-                                         fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
-    REQUIRE(r.ok);
-    REQUIRE(r.dispatch == CombatDispatch::kMelee);
-    CHECK(st.units[2].men == 0);
-    CHECK(r.defenderDestroyed);
-    CHECK(r.defenderOutcomeKind == CombatOutcomeKind::kSurrenderDestroy);
-    CHECK_FALSE(r.defenderRetreated);
-    // The charge option itself still applies (it only gates on melee
-    // dispatch, not on the combat's own outcome) -- the debit/credit are
-    // independent of whether the second-exchange skip could ever engage.
-    CHECK(r.charged);
-    CHECK(r.chargeCost == 58);  // 97*3/5, the SAME pricing-quirk arithmetic as the debit test above
+        FixedRng rng(0);  // overwhelming strength still kills; every terrain-fatigue trial succeeds
+        AttackOptions opts;
+        opts.charge = charge;
+        opts.chargeRolls = charge ? 3 : 0;
+        const AttackResult r = resolveAttack(st, /*attackerIdx=*/1, /*targetHexId=*/1, fx.unitTypes, fx.weapons,
+                                             fx.terrFx, fx.transFx, fx.tileInfo, fx.map, rng, nullptr, opts);
+        REQUIRE(r.ok);
+        REQUIRE(r.dispatch == CombatDispatch::kMelee);
+        CHECK(st.units[2].men == 0);
+        CHECK(r.defenderDestroyed);
+        CHECK(r.defenderOutcomeKind == CombatOutcomeKind::kSurrenderDestroy);
+        CHECK_FALSE(r.defenderRetreated);
+        // The charge option itself still applies (it only gates on melee
+        // dispatch, not on the combat's own outcome) -- the debit/credit are
+        // independent of whether the second-exchange skip could ever engage.
+        CHECK(r.charged == charge);
+        CHECK(r.chargeCost == (charge ? 58 : 0));  // 97*3/5, the SAME pricing-quirk arithmetic as the debit test above
+        REQUIRE(st.units[1].stat7 > 0);
+        REQUIRE(st.units[1].stat8 > 0);
+        return std::pair{st.units[1].stat7, st.units[1].stat8};
+    };
+    const auto charged = run(true);
+    const auto plain = run(false);
+    CHECK(charged.first == plain.first);
+    CHECK(charged.second == plain.second);
 }
 
 TEST_CASE("resolveAttack: AttackOptions.charge on a rear-attack dispatch ALSO debits/credits AND "

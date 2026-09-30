@@ -18,6 +18,7 @@
 #include "rules/ai_planner.h"
 #include "rules/battle_state.h"
 #include "rules/combat.h"    // hexDistance
+#include "rules/fire_estimate.h"
 #include "rules/movement.h"  // hexNeighbors
 #include "rules/rng.h"
 #include "rules_test_util.h"
@@ -976,9 +977,13 @@ TEST_CASE("[RE 004373d0] aiShouldCharge: supply<4 gates to false") {
                             {makeOrg(1, 1), makeOrg(2, 2)});
     f.state.units[0].supply = 3;
     f.state.units[0].stat7 = f.state.units[0].stat8 = 100;
-    f.state.units[1].supply = 8;
+    // A starved defender opens the next decision path; equal forces would
+    // still refuse on ratio after deleting the supply guard.
+    f.state.units[1].supply = 0;
     f.state.units[1].stat7 = f.state.units[1].stat8 = 100;
     CHECK_FALSE(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), makeWeapons()));
+    f.state.units[0].supply = 4;
+    CHECK(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), makeWeapons()));
 }
 
 TEST_CASE("[RE 004373d0/00465370] aiShouldCharge: a defender fire estimate <1 gates to true "
@@ -1036,6 +1041,13 @@ TEST_CASE("[RE 004373d0] aiShouldCharge: own/def ratio just under 4.0 gates to f
     f.state.units[0].stat7 = f.state.units[0].stat8 = 100;
     f.state.units[1].supply = 8;
     f.state.units[1].stat7 = f.state.units[1].stat8 = 100;
+    CHECK_FALSE(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), makeWeapons()));
+    // Retain the under-boundary vector, then isolate > from >= at equality.
+    // With stats100 and Power50, round(men * 1.55) gives124 and31.
+    f.state.units[0].men = f.state.units[0].origMen = 80;
+    f.state.units[1].men = f.state.units[1].origMen = 20;
+    REQUIRE(unitFireEstimate(f.state, 0, makeUnitTypes(), makeWeapons()) == 124);
+    REQUIRE(hexFireEstimate(f.state, 1, makeUnitTypes(), makeWeapons()) == 31);
     CHECK_FALSE(aiShouldCharge(f.state, 0, 102, makeUnitTypes(), makeWeapons()));
 }
 

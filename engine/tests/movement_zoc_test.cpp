@@ -111,11 +111,12 @@ TEST_CASE("Range path and exact execution stop at collapsed one", "[stage13][zoc
             const std::vector<int> tooLong{102, 103};
             UndoStack undo;
             CHECK_FALSE(previewMovePath(f.state, 0, tooLong, f.types, f.map, f.tiles, f.terrain, f.trans).result.ok);
-            CHECK_FALSE(executeMovePath(f.state, 0, tooLong, f.types, f.map, f.tiles, f.terrain, f.trans, &undo).ok);
-            CHECK(f.state == before);
+            auto rejected = f.state;
+            CHECK_FALSE(executeMovePath(rejected, 0, tooLong, f.types, f.map, f.tiles, f.terrain, f.trans, &undo).ok);
+            CHECK(rejected == before);
             CHECK(undo.empty());
-            CHECK(f.state.vpAccrued[0] == 0);
-            CHECK(f.state.vpHexValue[0] == 0);
+            CHECK(rejected.vpAccrued[0] == 0);
+            CHECK(rejected.vpHexValue[0] == 0);
         } else {
             CHECK(range.at(103) == 4);
             CHECK(computeMovePath(f.state, 0, f.types, f.map, f.tiles, f.terrain, f.trans, 103) == std::vector<int>{102, 103});
@@ -178,6 +179,9 @@ TEST_CASE("ZOC first occupant owns side; any occupant projects", "[stage13][zoc]
     f.state.units[size_t(second)].unitTypeIdx = 0;
     CHECK_FALSE(isZocHex(f.state, 0, 102, f.types, f.map));
     CHECK(isZocHex(f.state, 0, 201, f.types, f.map)); // enemy occupation needs no ZOC
+    // No-formation-change alone must not project: ZOC remains a conjunct.
+    f.types.rows[0][4] = "0";
+    CHECK_FALSE(isZocHex(f.state, 0, 102, f.types, f.map));
     f.types.header[5] = "Missing ZOC";
     CHECK_FALSE(isZocHex(f.state, 0, 102, f.types, f.map));
     CHECK(isZocHex(f.state, 0, 201, f.types, f.map));

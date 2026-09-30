@@ -377,6 +377,12 @@ TEST_CASE("legalMoves floods within the unit's MP budget on a uniform map") {
         CHECK(reached.at(hexId) == 1);
     }
     CHECK(reached.count(200) == 0);  // 2 hex-steps away, exceeds mp=1
+    // The cost1 boundary above also stops at zero MP. A cost2 first edge
+    // keeps that expansion guard permissive and isolates affordability.
+    const auto expensive = legalMoves(st, 0, unitTypes, map, tileInfo,
+                                     makeUniformTerrFx(/*cost=*/2), transFx);
+    CHECK(expensive.size() == 1);
+    CHECK(expensive.at(202) == 0);
 }
 
 TEST_CASE("legalMoves excludes an enemy-occupied hex as a move destination") {
