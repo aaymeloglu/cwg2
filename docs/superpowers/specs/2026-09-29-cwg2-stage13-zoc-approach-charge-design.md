@@ -188,6 +188,31 @@ Successful execution keeps those effects consistent with the chosen path and
 verified costs. Use focused preflight/execution responsibilities, not a
 speculative generic transaction framework.
 
+### Task 6 verified Charge price timing correction
+
+The integrated stand-fast fixture exposed an existing port defect: accepted
+unit-zero strength100/rolls3 quotes60, but a return-fire casualty reduces unit
+zero to99 before `resolveAttack` rereads its strength and debits59. The original
+apply handler prices before the combat wrapper: raw `0044d35e` reads roster
+unit0 `+0xbc`, `0044d365` multiplies by rolls, `0044d36a` divides by−5,
+`0044d36c` debits the pool and `0044d383` writes history, before `0044d3c2`
+calls `0048aba0`. The quotation similarly reads `+0xbc` at `00464bf9` and
+divides by5 at `00464c09`. An independent read-only Task6 raw-byte pin
+confirmed these sites after the fixture failure; this is a correction needed
+to honor the approved consent price and unit-zero pricing rule.
+
+Capture the applicable unit-zero Charge cost in `resolveAttack` after all
+rejection preflight succeeds and before the exchange. Reuse that scalar at
+the existing successful pool debit/result write. Preserve current Charge
+applicability, exchange order, supply, and the existing history write timing;
+no new public options field, signature, persistent field or generic snapshot
+mechanism is needed. Correct the old comment claiming that a post-casualty
+strength reread is timing-equivalent. Regression must retain quoted and
+committed60 despite the return casualty, free0, nonzero-attacker payer58,
+and unchanged stale-consent rejection. A post-exchange strength-reread mutant
+must fail the named price assertions. This bounded correction does not model
+the original's unported exchange rounds or move history earlier.
+
 No new save field or BattleScreen modal is expected. Any new modal must go
 through the `ModalKind` owner list and receive a pixel render test.
 
