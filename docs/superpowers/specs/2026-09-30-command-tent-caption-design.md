@@ -57,8 +57,10 @@ obsolete override constant and the centered-text include if unused. Keep
 the full backdrop repaint, which clears prior captions. Existing null-font
 handling and asset-load failure behavior continue to apply.
 
-The intended source changes are limited to `command_tent_screen.cpp` and
-`engine/tests/command_tent_test.cpp`. Add a short correction to the Command
+Behavior and test changes are limited to `command_tent_screen.cpp` and
+`engine/tests/command_tent_test.cpp`; directly stale phase/hotspot-evidence
+comments in `command_tent_screen.cpp` and `.h` may also be corrected, without
+changing hit regions, input behavior, or APIs. Add a short correction to the Command
 Tent section of `re/notes/menu.md` for its outdated phase/hover uncertainty,
 using the pins above; do not broaden this into a hotspot reconstruction.
 The quality ledger was read at the base commit: no open row names these
