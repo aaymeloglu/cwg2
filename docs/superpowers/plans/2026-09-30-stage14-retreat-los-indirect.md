@@ -14,7 +14,10 @@
 
 Read `docs/superpowers/specs/2026-09-30-cwg2-stage14-retreat-los-indirect-design.md`
 in full. Andy approved the anchor, size, scope choices and all three design
-sections; the written spec is committed at `214a630` on `stage14-burn-down`
+sections, approved the written spec, and ruled on two plan-drafting findings
+(2026-09-30: `00464e50` applies to indirect empty-hex targets only; the
+`00436e90` elevation term is document-only). The current spec, with the
+plan-drafting corrections folded in, is `4f89e04` on `stage14-burn-down`
 (cut from fetched `main @ c8d0482`). The main thread coordinates only; fresh
 implementers author every task, with separate spec-compliance THEN quality
 review of the exact committed result. Fixes receive re-review before any
@@ -248,7 +251,7 @@ Re-read the ledger at dispatch; the texts below are the trigger column as of
 | S9-5 | `save_file.h` (`SaveGame`), `battle_screen.h` (`BattleScreenRestore`) | "One-line cross-reference comment in either header at next touch, explaining the SaveGame (full disk image) vs BattleScreenRestore (narrowed ctor bundle) split. Also align `corpus_battle_test`'s continuation-equality fixture to set `hexOrders` like its adjacent fixpoint twin does." | T7 (`battle_screen.h` touch) |
 | S10-2 | `movement_cost.cpp` (`resolveUnitClass`), `combat.h` (`unitClassOf`) | "Unit-class resolution lives twice across the layering seam (combat.h includes movement.h, so movement_cost.cpp can't call unitClassOf). If a 3rd home appears, hoist ONE accessor into movement.h (the cycle-free shared home, same story as `unitStackOf`)." | T2 (`retreatAdmits` must reuse `resolveUnitClass`, never a third resolver), T3/T6 (use `unitClassOf`/`weaponIntCol` from `combat.h` only in `.cpp` files) |
 | S10-5 | `battle_screen.{h,cpp}` | "A BattleScreen modal owner has FOUR non-compiler-enforced touch points (the unique_ptr member, the anyModalOpen()/tick() gate list, handleEvent routing, render()) — Task 12 missed render() and only the owner's playtest caught the frozen screen. Folded into one owner (`ModalKind openModal_` + three widget-typed slots …) …" (status PAID; standing rule: a new modal goes THROUGH the fold and gets a pixel render test) | T7 (new `ModalKind::kIndirectFire`) |
-| S11-1 | `combat.{h,cpp}` (`calcAttackNumber`) | "A 3rd trailing defaulted parameter on `calcAttackNumber` (currently `rallyRollBonus = 0`, `ownHexOverride = -1`; 12 params total) folds the tail into a small options struct — same posture as S7-15's `firePowerCore` watch." | T2, T4, T6 (watch; `calcAttackNumber` is not edited; if P-10 requires a mode-4 read, use the existing signature) |
+| S11-1 | `combat.{h,cpp}` (`calcAttackNumber`) | "A 3rd trailing defaulted parameter on `calcAttackNumber` (currently `rallyRollBonus = 0`, `ownHexOverride = -1`; 12 params total) folds the tail into a small options struct — same posture as S7-15's `firePowerCore` watch." | T2, T4, T6 (watch; `calcAttackNumber` is not edited; if P-10 requires a mode-4 read for the empty-hex branch, use the existing signature) |
 | S11-3 | `orders.cpp` (`planCharge`) | "`const int opponentIdx = occupants[0];` is declared twice in sibling scopes (~:876-897); hoist once above both blocks at the next touch of `planCharge`." | None planned (no `orders.cpp` edit); mandatory if touched |
 | S11-4 | `battle_screen.cpp`, `battle_screen_input.cpp`, `battle_hud.cpp`, `combat.cpp` | "None of the four had an existing size watch row before this stage; all four grew from Stage 11's Charge work … `battle_screen.cpp` and `combat.cpp` mix modal/event/order-dispatch and gates/firepower/morale/leader logic respectively closely enough that no clean single seam was identified this pass — recheck at the next stage's close-out audit." (input/attack portion PAID `c750b20`; three watches remain: battle_screen.cpp 2286, battle_hud.cpp 1175, combat.cpp 2780) | T2/T4/T6 (`combat.cpp` growth: new indirect bookkeeping goes in `indirect_fire.cpp`, not `combat.cpp`), T4/T7 (`battle_screen_input.cpp`, `battle_screen.cpp`), T8 re-measure |
 
@@ -287,7 +290,7 @@ than the excerpts above) in every brief.
 | `engine/CMakeLists.txt` | T3 `los.cpp`, T6 `indirect_fire.cpp` in `cwg2_rules`; test registration per task |
 | `docs/superpowers/QUALITY-LEDGER.md` | T8 dispositions, Stage 14 audit, any new rows |
 
-Existing contracts to compose, not reimplement (verified at `214a630`):
+Existing contracts to compose, not reimplement (verified at `214a630`; spec text current at `4f89e04`):
 
 - `OrderResult{bool ok; std::string reason; bool beepOnly;}` (`movement.h:38-42`).
 - `hexAt(const ScenarioMap&, int hexId) -> const MapHex*`, `hexNeighbors(int col, int row) -> std::array<std::pair<int,int>,6>` (index-faithful to `004747e0`, `movement.cpp:123-130`), `hexDistance(int, int)` (`movement.h:61`).
@@ -446,18 +449,15 @@ named P-entry in "Verified prescriptions" below:
 - [ ] **Q10 → P-10 (`00464e50` for an empty hex).** Pin
   `combat_DrlCalcAttackNumber(attacker, emptyHex, attackerHex, 4, 0)` and
   `combat_DrlSumTroopsInHex(emptyHex) == 0`: does an empty hex pass (return
-  1) or fail (code 2, string 41 "This unit is so beat up…")? State the scope:
-  the port has never ported `00464e50` for occupied ranged targets; this
-  stage ports only what the empty-hex indirect path needs unless Andy expands it.
-- [ ] **Q11 → P-11 (`0048e740` LOS arguments and counter-fire).** Pin the
-  dropped second argument of `FUN_00433350(g_ComboAttackerUnit, ?)` at the
-  forward multiplier (most likely the final defender hex) and of
-  `FUN_00433350(*piVar9, ?)` in the return block (most likely the attacker
-  hex). The return block (:200-291) is gated by `DAT_004f9ee4` (counter-battery
-  modal `0x6b`, #11) — map exactly which existing port return-fire branch, if
-  any, corresponds, and state whether the spec's "counter-fire uses the same
-  table" applies to the port's existing return-fire round or must be dropped
-  as #11 scope.
+  1) or fail (code 2, string 41 "This unit is so beat up…")? Scope is fixed
+  by Andy's ruling: the gate applies **only** to indirect empty-hex targets;
+  ordinary ranged attacks are unchanged (T8 files the general-case issue).
+- [ ] **Q11 → P-11 (`0048e740` forward LOS argument).** Pin the dropped
+  second argument of `FUN_00433350(g_ComboAttackerUnit, ?)` at the forward
+  multiplier (most likely the final defender hex). The indirect counter-fire
+  multipliers (:245-260) sit inside the `DAT_004f9ee4` counter-battery block
+  (#11) and are **out of scope** per the spec; record that, and confirm the
+  existing ported forward/return rounds need no change.
 - [ ] **Q12 → P-12 (friendly-fire bookkeeping).** `DAT_004f9ef8` is set at
   :50-52 when the first defender is on the attacker's side. Map each
   suppressed site — `FUN_00467c80` credit at :170 and :310, the attacker
@@ -478,8 +478,9 @@ named P-entry in "Verified prescriptions" below:
   `DAT_004ed22c`, and button table 4 (Yes/No; Yes = 6).
 - [ ] **Q16 → P-16 (`00436e90` elevation term).** `ai_planner.cpp:733`'s
   `kUnpinnedField8` is hex `+0x30+8` = `MapHex::elevGrid` (pinned, mhx.md
-  field 6). Pin the exact term and rule whether porting it is in scope (it
-  changes AI scoring; default: not ported, comment corrected, reported to Andy).
+  field 6). Pin the exact term for the notes. Andy ruled it document-only:
+  T5 corrects the comment to name it as map elevation, no AI scoring change;
+  T8 files the issue.
 - [ ] **Q17 → P-17 (`00475980` placement).** Pin `ai_DrlExecuteOrder`'s
   branch (decomp :195-236) that calls `00475980` and the `00478310` fallback,
   the condition `1 < local_20`, and the port counterpart in
@@ -500,9 +501,9 @@ named P-entry in "Verified prescriptions" below:
   `REPLACED` + complete code-level steps, literal fixture expectations, and the
   discriminating mutation. Bind every field/function used by T2–T7 to the
   declarations in this plan or the replacement. A scope-expanding answer
-  (e.g. P-10 requiring `00464e50` for all ranged attacks, P-11 requiring the
-  counter-battery duel, P-16 porting the elevation term) goes to Andy and
-  stops only the affected task.
+  (anything beyond Andy's rulings on `00464e50`, the elevation term and the
+  #11 counter-fire boundary, or P-8 finding a live `00438030` consumer) goes
+  to Andy and stops only the affected task.
 - [ ] Run the four RE commands and `git diff --check`; save outputs under
   `/private/tmp/cwg2-stage14-t1-evidence/`. Commit exact paths, then obtain
   independent raw-evidence spec review followed by quality review; fixes return
@@ -596,17 +597,19 @@ the corpus, so the LOS block lookup uses `effectiveTerrFxMask` (the port's
 single mask owner); exact-match `TransFxTable::find`; unmatched → no block;
 blank "LOS Block?" → 0.
 
-**P-10 `00464e50` for an empty hex.** Status: provisional. An empty aimed hex
-passes (the spec's reading); no new code-2 gate is added for occupied targets
-this stage.
+**P-10 `00464e50` for an empty hex.** Status: scope ruled by Andy; value
+provisional. The gate applies only to indirect empty-hex targets
+(`indirectTargetEligibility`'s empty branch). Provisional value: an empty
+aimed hex passes. If T1 shows it fails, the empty branch returns code 2 with
+string 41 ("This unit is so beat up, they wouldn't attack a chicken coop.")
+exactly as `00490430:65-68` does, and T1 supplies the literal fixture. No
+code-2 gate is added for occupied or non-indirect ranged targets (T8 issue).
 
-**P-11 multiplier LOS and counter-fire.** Status: provisional. Forward
-multiplier LOS is `losUnitToHex(attacker, finalHex)`. Counter-fire: when the
-port's existing return-fire round fires and the returning shooter's weapon has
-`Indirect? != 0`, multiply that shot by
-`indirectFireMultiplier(true, true, losUnitToHex(defender, attackerHex))`.
-If T1 shows the port's return-fire round does not correspond to `:200-291`,
-this part is REPLACED by "not ported (#11)" and T6 drops it.
+**P-11 forward multiplier LOS.** Status: provisional. Forward multiplier LOS
+is `losUnitToHex(attacker, finalHex)`. Counter-fire multipliers (:245-260) are
+out of scope (#11 counter-battery block, spec boundary); the existing
+forward/return rounds are unchanged and no return-fire context gets a
+multiplier.
 
 **P-12 friendly fire.** Status: provisional. `friendlyFire` = final hex's
 first live occupant is on the attacker's side. Casualties, morale checks and
@@ -628,8 +631,10 @@ on the **final** hex; a human answer replays with the same shot (no re-roll).
 **P-15 string 407.** Status: provisional. Text (four lines, fourth with a
 leading space): `"Our fusillade might spook a few birds,\nSir, but we might better save our shells\nfor an enemy as can shoot back!\n Are you sure you want to attack there?"`.
 
-**P-16 elevation term.** Status: provisional. Not ported; the constant is
-renamed `kElevationTermUnported` with a corrected comment; reported to Andy.
+**P-16 elevation term.** Status: ruled by Andy (document-only). The constant
+keeps value 0, renamed `kElevationTermUnported`, with a comment naming it as
+`MapHex::elevGrid` (mhx.md field 6) read by `00436e90`, not LOS; no scoring
+change; T8 files the issue.
 
 **P-17 `00475980`.** Status: provisional. Before `devIssueAttack` for a
 Range≥2 attacker, `AiTurnDriver::dispatchMoveOrAttack` calls
@@ -1891,8 +1896,9 @@ TEST_CASE("00475980 pre-check measures LOS from roster unit 0's hex", "[stage14]
 
   Replace `kUnpinnedField8` and its `:720-732` comment per P-16 (provisional:
   `constexpr int kElevationTermUnported = 0;` with a comment that the term
-  reads `MapHex::elevGrid` (mhx.md field 6, `00436e90`) and is deliberately
-  not ported this stage). Add to `ai_planner.h`:
+  reads `MapHex::elevGrid` (mhx.md field 6, `00436e90`), is map elevation
+  rather than LOS, and stays unported by Andy's ruling pending the T8 issue;
+  value and scoring unchanged). Add to `ai_planner.h`:
 
 ```cpp
 // FUN_00475980 (ai_DrlExecuteOrder:206 / 00478310:58): a Range >= 2 order's
@@ -1962,7 +1968,7 @@ P-3, P-4, P-10, P-11, P-12, P-15 approved. **Files:** create
 `attackEligibilityFrom`), `engine/src/rules/combat.cpp` (`attackGates`
 :276-294, after the stack multiplier :753-762, `attackSeverity` comment
 :855-857 only, `resolveAttack` legality/eligibility :2005-2060 and the
-forward/return-fire context construction), `engine/CMakeLists.txt`.
+forward-loop context construction), `engine/CMakeLists.txt`.
 **Ledger:** S11-1, S8-7, S11-4 (keep new logic in `indirect_fire.cpp`; the
 `combat.cpp` delta is wiring), S7-15 PAID (adding one `FirePowerContext`
 field is the fold's intended use), S10-2 (no new class resolver).
@@ -2289,7 +2295,7 @@ double indirectFireMultiplier(bool hit, bool spotted, bool los) {
 
 - [ ] **Step 3: Wire `combat.{h,cpp}`.** `combat.h`: `#include
   "rules/indirect_fire.h"`; `FirePowerContext` gains
-  `double indirectFireMultiplier = 1.0;  // 0048e740:136-155, forward/return indirect shots`;
+  `double indirectFireMultiplier = 1.0;  // 0048e740:136-155, forward indirect shots only`;
   `AttackOptions` gains `std::optional<IndirectShot> indirect;`;
   `AttackResult` gains:
 
@@ -2369,11 +2375,8 @@ OrderResult indirectTargetEligibility(const BattleState& state, int attackerIdx,
   `defenderIdx = -1`; (4) otherwise `result.friendlyFire` per P-12; build the
   forward-loop `FirePowerContext` with
   `indirectFireMultiplier = indirectFireMultiplier(shot.hit, true, losUnitToHex(state, attackerIdx, finalHex, map, tileInfo, transFx))`;
-  (5) per P-11, in the existing return-fire round, when the returning
-  shooter's weapon is indirect, set that context's multiplier to
-  `indirectFireMultiplier(true, true, losUnitToHex(state, shooterIdx, attackerHexAtStart, map, tileInfo, transFx))`
-  (drop this step if P-11 is REPLACED); (6) apply each P-12 suppression at its
-  bound site. Correct the `:855-857` comment: `+0x90` = "Indirect?" is now
+  the return-fire context is untouched (counter-fire multipliers are #11, out
+  of scope); (5) apply each P-12 suppression at its bound site. Correct the `:855-857` comment: `+0x90` = "Indirect?" is now
   confirmed by the WEAPON column order (P-9 evidence).
 
 - [ ] **Step 4: Green, mutations, grinds.** Run `[stage14][indirect]`, the
@@ -2385,9 +2388,16 @@ OrderResult indirectTargetEligibility(const BattleState& state, int attackerIdx,
   `scatter draw on n==0` → P-3 case added by T1 if reachable, else exempt;
   `multiplier applied before stack multiplier` → equivalent (commutative),
   recorded; `friendly hex refused` → friendly-fire case;
-  `empty final hex rejected` → empty-hex case. Grinds: attack grinds unchanged
-  unless P-11 applies to an indirect defender in those scenarios (explain);
-  AI grinds unchanged (shell not yet wired). Commit:
+  `empty final hex rejected` → empty-hex case. Scope check (no mutant): `rg -n
+  indirectFireMultiplier engine/src` shows the field set only in the forward
+  loop; the return-fire context is untouched (#11). Grinds: attack
+  grinds byte-identical (no `IndirectShot` is supplied by `resolveAttack`'s
+  direct callers); AI grinds unchanged (shell not yet wired). **RNG
+  consequence (record in the evidence index):** the roll and scatter draws use
+  `BattleScreen::rng_` per the `00466b80` precedent, so from T7 onward the
+  gameplay stream's order changes for indirect attacks only; T6 states this
+  and T7's AI grind comparison attributes every resulting delta to it.
+  Commit:
 
 ```sh
 git add -- engine/src/rules/indirect_fire.h engine/src/rules/indirect_fire.cpp engine/src/rules/combat.h engine/src/rules/combat.cpp engine/tests/indirect_fire_test.cpp engine/CMakeLists.txt
@@ -2689,7 +2699,9 @@ touched files only, with their ledger rows briefed first.
   admission vs movement execution; LOS module; preference-gated human/AI
   execution vs unconditional AI planner LOS; indirect roll/scatter/multipliers;
   CRT-stream draws on the port's single combat stream; Full Visibility
-  boundary; unported `00438030`/`0043ae00`/elevation term/counter-battery #11).
+  boundary; unported `00438030`/`0043ae00`, the document-only elevation term, `00464e50`
+  for non-indirect ranged attacks, counter-battery #11 incl. its counter-fire
+  multipliers).
   Replace historical claims rather than leaving contradictory "OPEN"/"UNPINNED"
   text.
 - [ ] Run and inspect in context:
@@ -2708,13 +2720,19 @@ rg -n 'retreatAdmits|losHexToHex|losUnitToHex|losBetweenSorted|attackRangeMark|r
   sites untouched (or folded completely); S7-22 no fourth loop; S9-2 no save
   field. Add new Stage 14 rows for any quality item reviewers flagged as
   fold-later. Append a "Stage 14 close-out audit" section.
-- [ ] File the new retreat-search issue (spec Lane A) — five-direction
-  recursive search with budget 10, fallback requiring exactly one friendly
-  occupant, rout-wrapper formation collapse — citing `0048a490`/`004dca30`
-  and `/private/tmp/cwg2-hq-retreat-investigation/INDEX.md`:
+- [ ] File three new issues, each body written to a task-owned file:
+  (1) retreat-search differences (spec Lane A) — five-direction recursive
+  search with budget 10, fallback requiring exactly one friendly occupant,
+  rout-wrapper formation collapse — citing `0048a490`/`004dca30` and
+  `/private/tmp/cwg2-hq-retreat-investigation/INDEX.md`; (2) `00464e50` for
+  ordinary ranged attacks (the port applies it only to indirect empty-hex
+  targets); (3) the `00436e90` map-elevation AI scoring term (documented, not
+  ported):
 
 ```sh
-gh issue create --title "Retreat search differs from the original 0048a490 recursion" --body-file /private/tmp/cwg2-stage14-t8-evidence/issue-body.md
+gh issue create --title "Retreat search differs from the original 0048a490 recursion" --body-file /private/tmp/cwg2-stage14-t8-evidence/issue-retreat-search.md
+gh issue create --title "Port 00464e50 ranged-attack worthiness gate for ordinary ranged attacks" --body-file /private/tmp/cwg2-stage14-t8-evidence/issue-00464e50.md
+gh issue create --title "AI ranged hex scoring omits the 00436e90 map-elevation term" --body-file /private/tmp/cwg2-stage14-t8-evidence/issue-00436e90.md
 ```
 
   Do **not** close #37 or #10 directly; the PR body carries `Closes #37` and
@@ -2768,7 +2786,7 @@ indirect exempt, preference plumbing, shading render test) → T4. AI LOS
 Indirect fire (empty-hex targeting with move-first precedence, `00464e50`,
 string 407 modal, code 10 silence, AI auto-Yes, CRT draws including the
 declined-shot quirk, scatter filters and `n==0`, empty/friendly resolution,
-multiplier table, counter-fire, corpus columns, render test) → T1
+multiplier table, corpus columns, render test; counter-fire out of scope as #11) → T1
 P-2/P-3/P-4/P-5/P-10/P-11/P-12/P-14/P-15, T6, T7. Boundaries (Full
 Visibility inert, #11, the retreat-search rewrite, #27/#15/#18/#17/#3,
 melee/rear sequencing, `00464330`) are untouched; mandatory ledger triggers
@@ -2792,14 +2810,14 @@ are used identically in every task. Header layering: `los.h` and
 `indirect_fire.h` include only gamedata/`battle_state.h`/`rng.h`; their
 `.cpp` files may include `combat.h`; `combat.h` includes `indirect_fire.h`.
 
-Known spec discrepancies handed to T1 (scope-neutral corrections or Andy
-rulings): the `00475450` address (P-2); "saves already round-trip the
-preference" (they do not — `Prefs::lineOfFire` lives in `prefs.ini`; no save
-field is needed); "one CRT-stream draw … synced combat stream untouched" (the
-port has one gameplay stream; the draws land on `rng_`, which changes `rng_`
-order for indirect attacks only); counter-fire inside the counter-battery
-block (P-11, #11 overlap); `00464e50` scope (P-10); `00438030` counterpart
-(P-8); the elevation term (P-16); the full firing-fan shading (P-13).
+Spec alignment (`4f89e04`): precedence pinned at `004161e0` `LAB_00416b7a`
+(P-2); Line of Fire lives in `prefs.ini`, no save field; draws on
+`BattleScreen::rng_` per `00466b80` with the grind consequence recorded (T6);
+scatter uses the ported `00475620` on-map test; fish-in-barrel on the final
+hex (P-14); `00464e50` only for indirect empty-hex targets (P-10, Andy);
+elevation term document-only (P-16, Andy); counter-fire multipliers out of
+scope (#11, P-11); `00438030` documented as unported unless T1 finds a live
+consumer (P-8); shading keeps the planner-accepted posture (P-13).
 
 No value above is final until T1's amendment is approved. Placeholders that
 remain by design are T1 deliverables with named questions, addresses and the
