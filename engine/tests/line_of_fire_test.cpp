@@ -62,6 +62,7 @@ TEST_CASE("Line of Fire matrix: preference x direct/indirect x adjacent/ranged",
     }
     CHECK(eligible(lofFixture(/*506 indirect*/ 3, 602, true), true).ok);   // never blocks indirect
     CHECK(eligible(lofFixture(2, 302, true), true).ok);                    // adjacent: distance < 2
+    CHECK(eligible(lofFixture(/*501 melee, Range 0*/ 0, 302, true), true).ok);  // Range 0: guard keeps 0xc off
     CHECK(eligible(lofFixture(2, 602, false), true).ok);                   // clear line
     {
         // Rules default off: callers that omit the flag (headless grind, existing tests) never see 0xc.
