@@ -141,7 +141,9 @@ Dispositions:
 - **S9-2:** no save field. Line of Fire stays in `prefs.ini`; the RNG state
   was already saved.
 - **S11-3/S11-2:** `orders.cpp` is unchanged.
-- **S8-5:** `main.cpp` is unchanged.
+- **S8-5:** `main.cpp` changed only in `beb66bf` (the S7-13 fold);
+  `runScreenshotMode`'s parameters did not change, so S8-5's trigger did
+  not fire.
 - **S9-6:** the `orders_test.cpp` hunks are terrain-word and `ScriptedRng`
   fixtures only; no new cap-binding leader.
 - **S7-3/S7-4:** only a comment in `music_player.h` changed (it now names

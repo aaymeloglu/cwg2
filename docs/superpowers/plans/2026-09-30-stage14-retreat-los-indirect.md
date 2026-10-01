@@ -3756,7 +3756,9 @@ section to amend — not "TBD"s.
 ## Stage 14 close-out (T8) — documentation checkpoint and evidence (2026-10-01)
 
 Code checkpoint: `f70410b` (integrated T7 tip of `stage14-burn-down`), cut
-from `main @ c8d0482`. T1–T7 each received a spec-compliance review, then a
+from `main @ c8d0482`. Close-out commits: T8a `9b31146` (docs + two stale
+`combat.h` comments), T8b `beb66bf` (S7-13 fold) and `56f8f06` (docs);
+final head `56f8f06`. T1–T7 each received a spec-compliance review, then a
 separate quality review, of the exact committed head. Every fix was
 re-reviewed before the next task was dispatched. Execution was strictly
 sequential. History is linear, so author commits are the integration
@@ -3780,6 +3782,8 @@ invented here.
 | T5 AI LOS sites | `9817c6f` → `1cfaef7` (melee comment) → `2b8e29c` (shared TRANSFX fixture) | approved; decision 9 and the other `004369e0` callers still use the existing approximation (pre-existing) |
 | T6 #10 rules | `59a9938` → spec fix `8100ee5` → quality fixes `86229bd` | approved; friendly fire keeps return fire/rout; `attackerMoraleChange` gated; occupied aimed hex keeps the port's pre-existing 0xb message |
 | T7 #10 shell + S7-9 | `7b03096` (S7-9 `BattleScreenTestApi`) → `775e4b9` → spec fix `b4902ce` → quality I1 `2fede07` → quality M1–M5 `f70410b` | approved; P-14 side check: a friendly final hex gets no modal and Just Artillery; `finalizeAttack` takes `AttackOptions` |
+| T8a close-out docs | `9b31146` | notes, plan, spec status, ledger audit; two stale `combat.h` comments |
+| T8b S7-13 fold | `beb66bf` (`makePendingBattleScreen`, `shell/screens/battle_handoff.{h,cpp}`) → docs `56f8f06` | behavior-neutral; S7-13 PAID; whole-stage spec audit: code compliant |
 
 Evidence (untracked, local): T0
 `/private/tmp/cwg2-stage14-baseline/engine/build/stage14-evidence/INDEX.md`;
@@ -3894,7 +3898,10 @@ recompiled-object check, and restored green. Summary by task:
   discriminating assertions, after which they are killed. M15–M17 cover the
   spec fix. Round 4 covers the quality fixes. No equivalence claims.
 
-### T0 vs final grinds (T8 own build at `f70410b`)
+### T0 vs final grinds (T8 own build at `f70410b`; final head `56f8f06`)
+
+The whole-stage spec audit confirmed all seven grind outputs byte-identical
+between `f70410b` and `56f8f06`.
 
 The commands are T0's, verbatim. All seven exit 0, and stderr is empty or
 the echoed `wrote <ppm>` path only. Final outputs are byte-identical to
