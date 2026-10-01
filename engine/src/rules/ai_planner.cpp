@@ -739,8 +739,10 @@ int scoreFriendlyHex(const BattleState& state, int unitIdx, int hexId, const Spr
     // The guard above already proves weapon Range<=1 on this path, so the
     // original's own `local_4<2 ? ...*3 : ...*20` branch always takes its
     // *3 arm here -- the *20 arm is dead code under that guard, not
-    // modeled. The *3 operand itself is the SAME unpinned `unk_0x30+8`
-    // field as the ranged scorer above -- APPROXIMATION: omitted (0).
+    // modeled. The *3 operand itself is the SAME `unk_0x30+8` term as the
+    // ranged scorer's kElevationTermUnported above: the candidate hex's map
+    // elevation (MapHex::elevGrid, as in 00436e90; P-16) -- document-only per
+    // Andy, omitted (0).
     score += coverNatural * 6;
     if (hexHasNeighborStructure(mapCtx, hexId)) score += 100;
     return score;
