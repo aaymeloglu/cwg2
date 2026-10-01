@@ -787,8 +787,10 @@ LeaderCasualtyOutcome rollLeaderCasualty(BattleState& state, int unitIdx, double
 // Stage 11 Task 4, by `resolveAttack`'s own `AttackOptions::charge` path
 // (`+= opts.chargeRolls` on `units[0]`, `0044d2b0:29-30`'s own attack-command
 // subtype-3/HTHCF writer -- the unit-zero pricing quirk lands here too, per
-// that field's own citation). ALL THREE of the roster slot's known live
-// writers are now ported -- no longer a partial port.
+// that field's own citation). Those three writers are ported. Stage 14 T1
+// found a fourth live writer that is NOT ported: `00467c80` -> `00467a60`,
+// an org-blended credit called from every combat wrapper and from
+// move/rest/dig-in/supply (combat.md "Stage 14 T1 pins"; follow-up issue).
 //
 // `origMen<=0` is a defensive fixture guard only (never happens for a real
 // unit -- `origMen` is always > 0 in real data): the attrition ratio
@@ -1200,11 +1202,13 @@ MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int
 // -- see the RESOLVED note below, they are admitted at the same priority),
 // a friendly hex that fails that admission (cap-2 full, or same-Stack
 // incompatible) is a fallback root for one more ring's search (up to a
-// 10-ring budget). The exact 5-direction tie-break order is combat.md's own
-// OPEN item (bounded, "shape-read, not walked branch-by-branch") -- this
-// port iterates `hexNeighbors`' own fixed order, skipping the direction
-// facing `awayFromHex`, a reasonable deterministic default per that same
-// citation. nullopt = no legal hex found within budget (trapped).
+// 10-ring budget). The search itself is the port's own (kept by Stage 14
+// spec Lane A): `hexNeighbors`' order re-sorted farthest-from-`awayFromHex`
+// first (Stage 6 playtest bug 11), skipping the direction facing it on ring
+// 0. It is not the original's five-direction recursive search (budget 10,
+// fallback only through a hex holding exactly one friendly occupant); that
+// difference is a Stage 14 close-out follow-up issue (combat.md "Stage 14
+// close-out"). nullopt = no legal hex found within budget (trapped).
 //
 // RESOLVED (issue #9, Stage 8 Task 4 -- was "KNOWN DISCREPANCY, NOT FIXED
 // THIS TASK", Stage 7 Wave 5 Task S): that task's own raw-disassembly read

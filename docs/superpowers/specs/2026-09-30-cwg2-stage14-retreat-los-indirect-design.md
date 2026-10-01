@@ -9,7 +9,12 @@ Factual corrections from plan drafting are folded in below. **Andy added
 tree-hex terrain values to Stage 14 on 2026-09-30** (Lane D below, from T1's
 finding that the port builds terrain values from the wrong hex word) and
 acknowledged T1's P-17 finding (`00475980` is dead in the original; not
-ported).
+ported). **Execution complete (2026-10-01):** T1–T7 are approved and
+integrated at `f70410b` on `stage14-burn-down`. During execution Andy also
+ruled that off-map LOS line entries read elevation 5 and are non-blocking,
+per the `0049a090` reset (T3). Provenance, deviations, acceptance and grind
+deltas are in the plan's "Stage 14 close-out (T8)" section. The whole-stage
+audits and PR are pending. The approved design text below is unchanged.
 **Parent spec:** `2026-07-04-cwg2-mac-port-design.md`
 **Previous stage:** Stage 13 (PR #35) and the Command Tent caption follow-up
 (PR #36), merged at `main @ c8d0482`; 1298/1298 tests green, both CI checks passed.

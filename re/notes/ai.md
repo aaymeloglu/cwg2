@@ -1634,3 +1634,33 @@ Notes-only pins; raw windows and call-site census in
   with it `00475980`'s unit-0 LOS (`DAT_005f3168`, BSS, never stored: all
   six references are reads or the save-block round trip), is unreachable —
   no port counterpart is added.
+
+## Stage 14 close-out (T8): AI LOS as implemented (2026-10-01)
+
+- **Ported (T5 `9817c6f`, `1cfaef7`, `2b8e29c`).** `00437f10`'s fire-richness
+  LOS sits in `scoreFriendlyHex`'s ranged branch, which edits the existing
+  loop (S7-22: no fourth nearest-enemy loop). `losHexToHex(candidate,
+  enemy)` uses caller order and is applied unconditionally (not tied to the
+  Line of Fire preference). The `00436e90` candidate-elevation term is
+  `kElevationTermUnported = 0` (document-only, owner ruling). The melee
+  scorer's matching `unk_0x30+8` term is named map elevation.
+- **AI attack execution (P-5).** AI attacks go through the shell's attack
+  seam, so they share Line of Fire code 0xc (headless default on), the
+  indirect roll and scatter on the single gameplay stream, and auto-Yes for
+  the consent modal. The AI driver pre-filters targets on the LoF-aware
+  `devAttackRangePtr()`, so it does not hit a reject/retry loop. Grind
+  evidence: T4 dropped or retargeted four direct-fire AI attacks in
+  MALVER2/WASH2 whose LOS is blocked. T7's indirect roll changed MALVER2,
+  WASH2 and 2VICKS5 outcomes.
+- **Not ported.** `00438030` (no live consumer: redirect tree); `0043ae00`
+  (no member sort in `formGroups`); `00475980`/`00478310` (dead in the
+  original, P-17). Another site uses the LOS-aware scorer `004369e0`: for
+  Range > 1 it calls `00436e90` → `00437f10`. Its callers are decision 9's
+  `ai_DrlBestAdjacentAttackHex` (`00436540:15,24`),
+  `ai_AssignDefensiveGroupOrder` (`0043bbb0`, via `00436fc0`/`00437020`),
+  `ai_DrlRedirectArtillery67` (`00438780`, via `00439400`), and
+  `00435210` (via `00435480`), as well as `ai_DrlAssignBestScoredHex`
+  (`00436750`), which the port does mirror. The port's
+  `bestAdjacentAttackHex` (`ai_planner.cpp` ~:573) scores by
+  nearest-enemy distance, so decision 9 has no LOS term. A comment for #17
+  is drafted in the T8 evidence.

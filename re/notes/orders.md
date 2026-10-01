@@ -2428,10 +2428,13 @@ for one step S→D:
    126,475 hexes; and `u2=33281` (Grass|Major Road|Tree) vs port `33280`
    (no TRANSFX row), 30 hexes. The original therefore sums the Grass row
    into every one of those tree hexes' seeds (e.g. class 1 formation 0 Move
-   3+3=6 vs the port's 3). This is a PRE-EXISTING port divergence in every
-   `terrainEffectSum` consumer (movement cost, terrain combat terms) and is
-   NOT changed by Stage 14 (owner decision pending; evidence
-   `/private/tmp/cwg2-stage14-t1-evidence/u2-vs-mask.log`). It does not
+   3+3=6 vs the port's 3). This was a PRE-EXISTING port divergence in every
+   `terrainEffectSum` consumer (movement cost, terrain combat terms);
+   ~~NOT changed by Stage 14 (owner decision pending)~~ **FIXED in Stage 14:
+   Andy added it as Lane D on 2026-09-30, and T2B (`eed7722`, review fold
+   `50c8e0c`) makes every rule read `u2`** — see "Stage 14 T1 fix round:
+   terrain-value decomposition from u2 (Lane D)" and "Stage 14 close-out"
+   below (evidence `/private/tmp/cwg2-stage14-t1-evidence/u2-vs-mask.log`). It does not
    change any retreat-admission (Flee `[1,19]`) outcome on shipped data —
    checked for every class/formation of both shapes. The Stage 14 LOS
    block lookup keys `u2` directly (combat.md "Stage 14 T1 pins", P-9).
@@ -2913,7 +2916,7 @@ normal No_sir rejection and then `00490430`, which returns code 10
 (`formation == 0 && UNITTYPE "Form Change" (+0x4c) != 0`, `00490430:50-53`)
 — silent (`00490330` case 10).
 
-## Stage 14 T1 fix round: terrain-value decomposition from u2 (Lane D) — PINNED
+## Stage 14 T1 fix round: terrain-value decomposition from u2 (Lane D) — PINNED; PORTED (T2B `eed7722`)
 
 Added to Stage 14 by Andy on 2026-09-30 (plan Task 2B, spec "Lane D").
 Evidence: `/private/tmp/cwg2-stage14-t1-evidence/laned-impact.log`
@@ -2933,7 +2936,7 @@ original readers of the terrain word read the same `+0xc`: road-following
 `00437750:27-36`, `00437a70:43`, and LOS `00414750` (combat.md P-9). No
 original rule reads the TILEINFO-derived mask.
 
-**Port divergence.** `terrainEffectSum` (`movement_cost.cpp:34`) and the
+**Port divergence (pre-T2B state, as found by T1; fixed at `eed7722`).** `terrainEffectSum` (`movement_cost.cpp:34`) and the
 `moveCost` road probe (`:173`) read `effectiveTerrFxMask(hex, tileInfo)`;
 `ai_planner.cpp:670` (`hexHasNeighborStructure`) and `:776`
 (`scoreEngineerHex`) likewise. `battle_hud.cpp:1059` (terrain thumbnail) is a
@@ -2968,3 +2971,61 @@ differences). T2 needs no change; it inherits the corrected key.
 **Corrected rule.** Rules read `MapHex::u2`; `effectiveTerrFxMask` stays for
 the HUD thumbnail only. Data is already loaded (`map.cpp:19`); saves do not
 store hexes; rendering uses `tileId`/`list3`. No stop-and-ask condition.
+
+## Stage 14 close-out (T8): retreat admission and Lane D as implemented (2026-10-01)
+
+**Retreat-candidate admission vs movement execution (#37; T2 `3509a5c`,
+tests `548406a`, quality fold `343752a`).** `retreatAdmits`
+(`movement.h` ~:273, `movement_cost.cpp` ~:153) ports `00415680` as the
+live retreat search calls it with flag 1. It sums Flee
+(`TerrFxRow::flee`, TERRFX col 9) through `terrainEffectSum`, adds `.TMD`
+col 1 when `0 <= terrModIdx < 0x48`, and admits only `1 <= Flee <= 19`.
+Move is never read. It then applies the early naval admit (class 11 on
+`u12 == 1111111`), the coast-code count/pair logic and the naval or land
+ladders exactly as pinned above. It reuses `resolveUnitClass` (S10-2) and
+`isNavalClass`. `findRetreatHex` (`combat.cpp` ~:1865) uses it **only for
+candidate admission**. Search order, rings, occupancy and stacking gates,
+and the fallback are unchanged. Movement execution is untouched: ordinary
+`moveCost`, `legalMoves`, ZOC, approach planning, and the retreating
+unit's actual relocation. The original's separate Flee road, Contig and
+slope execution path (`00414e30`/`0045c1e0` with useFlee) has no port
+counterpart, and the port still moves a retreating unit directly. Port
+bounds: a `terrModIdx` outside `map.terrainMods` means no mod; an
+unresolved Flee triple is refused (`00414c40` asserts).
+
+Plan deviation, settled by a coordinator ruling and recorded in the plan
+close-out: the plan's T2 literal expected the naval class 11 to be
+REFUSED on `u12 = 1111111` with a TMD col 1 mod. The raw bytes
+`415712 cmp [UNITTYPE+0x2c], 0xb` … `41573d mov eax,1; ret` admit class
+0xb on all-water **before** the mod read. The test therefore asserts that
+class-11 early admit, and it uses class 12 to exercise "mod → refuse" on
+the naval ladder.
+
+Not ported (Lane A boundary; follow-up issue drafted at T8): the original
+search `0048a490` is a **five-direction recursive search with budget 10**.
+It uses its own direction permutation table, and its fallback recursion
+goes only through a hex holding **exactly one** friendly occupant. The
+port's search is an away-sorted BFS with a global visited set and a
+same-side fallback through any non-empty stack. The original rout wrappers
+also collapse formation before calling the resolver. The `00415680` coast
+guard on ordinary movement (flag 0) also stays unported.
+
+**Lane D (T2B `eed7722`, review fold `50c8e0c`; added by Andy
+2026-09-30).** Every rule now reads the hex terrain word `MapHex::u2`.
+`terrainEffectSum` decomposes `terrFxIdsForMask(u2, transFx)`
+(`movement_cost.cpp:43`). The `moveCost` road probe reads `u2` (`:224`).
+`hexHasNeighborStructure` (`ai_planner.cpp:672`) and `scoreEngineerHex`
+(`:757`) do too. `effectiveTerrFxMask` remains only as the HUD
+terrain-thumbnail proxy (`battle_hud.cpp:1059`). Every tree hex
+(`u2 = 32769`/`33281`) gets back its Grass row, e.g. class 1 formation 0
+Move 3→6. Grinds diverge from the Stage 14 baseline because of it (plan
+close-out table). Retreat admission is unchanged on shipped data (2,530,100
+cases). `TileInfoTable` is now unread by the rules but stays in the
+`terrainEffectSum`/`moveCost`/`retreatAdmits`/`AiMapContext` signatures:
+`(void)tileInfo;`, with a ledger WATCH row to sweep it at the next
+signature touch.
+
+**Empty-hex click precedence (T7).** This is implemented as pinned in
+"Stage 14 T1: empty-hex left-click precedence". `00475450`'s
+leader-level question has no port counterpart for any move order; that
+gap predates Stage 14 and is unchanged.

@@ -523,8 +523,10 @@ exports, corpus files, or evidence.
 
 ## Verified prescriptions — T1 binding amendment for T2–T7
 
-**Status: T1 AMENDED 2026-09-30 (branch `stage14-t1`), pending independent
-spec-compliance then quality review.** Every entry is now `CONFIRMED` or
+**Status: T1 AMENDED 2026-09-30 (branch `stage14-t1`); approved by
+independent spec-compliance then quality review and integrated as `bb91c6c`
+→ `7ae52a7` → `12269ce` (see "Stage 14 close-out (T8)" at the end of this
+file).** Every entry is now `CONFIRMED` or
 `REPLACED`. Evidence of record: `re/notes/orders.md` "Stage 14 T1:
 retreat-candidate admission" and "…empty-hex left-click precedence",
 `re/notes/combat.md` "Stage 14 T1 pins", `re/notes/ai.md` "Stage 14 T1: AI
@@ -3750,3 +3752,212 @@ consumer (P-8); shading keeps the planner-accepted posture (P-13).
 No value above is final until T1's amendment is approved. Placeholders that
 remain by design are T1 deliverables with named questions, addresses and the
 section to amend — not "TBD"s.
+
+## Stage 14 close-out (T8) — documentation checkpoint and evidence (2026-10-01)
+
+Code checkpoint: `f70410b` (integrated T7 tip of `stage14-burn-down`), cut
+from `main @ c8d0482`. T1–T7 each received a spec-compliance review, then a
+separate quality review, of the exact committed head. Every fix was
+re-reviewed before the next task was dispatched. Execution was strictly
+sequential. History is linear, so author commits are the integration
+commits. This checkpoint records completed work and known hashes only. T8's
+later whole-stage spec audit, separate quality audit, root play build,
+issue filing, push/PR and both CI checks are still pending. They will
+record their own heads and results. No documentation commit hash is
+invented here.
+
+### Task and review provenance
+
+| Task | Commits (in order) | Outcome |
+|---|---|---|
+| Design/plan | spec `214a630`; plan `c59a84c`; spec corrections + owner rulings `4f89e04`; plan alignment `713afc9` | Andy approved the anchor, scope, design and written spec; rulings: `00464e50` for indirect empty-hex targets only, `00436e90` elevation term document-only |
+| T0 baseline | none (detached at `c8d0482`) | 1298/1298; seven grinds recorded (four plan grinds + three stronger AI grinds) |
+| T1 pins + amendment | `bb91c6c` → fix round `7ae52a7` → quality fixes `12269ce` | spec then quality approved. Andy added Lane D (Task 2B) and acknowledged dropping the dead `00475980` (P-17) |
+| T2 #37 `retreatAdmits` | `3509a5c` → coverage tests `548406a` → quality fold `343752a` | spec then quality approved |
+| T2B Lane D (`MapHex::u2`) | `eed7722` → quality minors `50c8e0c` | spec then quality approved; tree hexes regain the Grass row, so grinds diverge from T0 (attributed below) |
+| T3 LOS core | `a56748d` → fix round 1 `6fe62a6` | quality I-3 STOP; Andy ruled (Option A, 2026-10-01) that off-map line entries read elevation 5, non-blocking (the `0049a090` reset record); a stale `u2` left by a prior map is not reproduced (port bound); re-review approved |
+| T4 Line of Fire + mark 2 + shading | `449e0ce` → spec fix (M5) `4b05ca8` → quality minors `f8df665` | approved; AI attacks also get 0xc through the shell seam (P-5); headless default on |
+| T5 AI LOS sites | `9817c6f` → `1cfaef7` (melee comment) → `2b8e29c` (shared TRANSFX fixture) | approved; decision 9 and the other `004369e0` callers still use the existing approximation (pre-existing) |
+| T6 #10 rules | `59a9938` → spec fix `8100ee5` → quality fixes `86229bd` | approved; friendly fire keeps return fire/rout; `attackerMoraleChange` gated; occupied aimed hex keeps the port's pre-existing 0xb message |
+| T7 #10 shell + S7-9 | `7b03096` (S7-9 `BattleScreenTestApi`) → `775e4b9` → spec fix `b4902ce` → quality I1 `2fede07` → quality M1–M5 `f70410b` | approved; P-14 side check: a friendly final hex gets no modal and Just Artillery; `finalizeAttack` takes `AttackOptions` |
+
+Evidence (untracked, local): T0
+`/private/tmp/cwg2-stage14-baseline/engine/build/stage14-evidence/INDEX.md`;
+T1 `/private/tmp/cwg2-stage14-t1-evidence/INDEX.md` (reviewers:
+`/private/tmp/cwg2-stage14-t1-spec-evidence/`,
+`/private/tmp/cwg2-stage14-t1-quality-evidence/REVIEW.txt`); for N = 2, 2b,
+3, 4, 5, 6, 7 the implementer index and mutation matrix are under
+`/private/tmp/cwg2-stage14-tN/engine/build/stage14-evidence/`, the spec
+reviewer worktree is `/private/tmp/cwg2-stage14-tN-spec`, and the quality
+report is `/private/tmp/cwg2-stage14-tN-quality-evidence/REVIEW.txt`. T8:
+`/private/tmp/cwg2-stage14-t8-evidence/INDEX.md`.
+
+### Plan deviations folded in (from each task's "Plan deviations")
+
+- **T2.** The naval TMD literal was corrected by coordinator ruling. The
+  plan expected `CHECK_FALSE(retreatAdmits(naval class 11, u12=1111111,
+  TMD col1 +2))`. Raw `415712 cmp [UNITTYPE+0x2c], 0xb; 415730 cmp
+  [hex+0x78], 0x10f447; 41573d mov eax,1; ret` admits class 0xb on
+  all-water **before** the mod read. So (A) class 12 exercises the naval
+  ladder's "mod → refuse" and (B) class 11 asserts the early admit; only
+  (B) kills the "naval early-admit dropped" mutant (M6). Extra includes
+  were added. Coordinator coverage tests (`548406a`): deployed artillery
+  on Grass Move 0/Flee 3 retreats, and the trapped flag follows the real
+  retreat result.
+- **T2B.** The shared `rules_test::hexRef` is reused. The `ai_planner.h`
+  doc now cites `u2`. `scoreEngineerHex` also drops its `tileInfo` early
+  return; this is observable only for a null `tileInfo`, never in
+  production. The rg re-run found extra fixture sites. A fixture-local
+  `setTile`, later the shared `setHexTerrain`/`setHarnessHexTerrain`,
+  replaces repeated writes.
+- **T3.** The shared `hexRef` is reused and includes were added. In fix
+  round 1 the public `losHexDistance` was removed: the endpoint test uses
+  `hexDistance`, and line-entry distances use a file-local `colRowDistance`
+  because a row −1 entry has no `col*100+row` id. Off-map entries follow
+  the Option A ruling.
+- **T4.** `cwg2::test::writeTextFile` is qualified. The roster is resolved
+  locally because `resolveTestRosterWithWeapons` does not exist. Tests add
+  `devSelectHex(505)` (the fixture has no org table) and extra
+  out-of-range-and-blocked and rules-default-off assertions. **M5 is not an
+  equivalent mutant:** the first claim was checked only against the named
+  filter. Range-0 melee reaches adjacent hexes, where `attackRangeMark` is
+  `kNone`. The Range-0 case kills it, and the full suite fails 39/1332
+  under it. Quality fold: `rejectHint(..., beepOnly)` replaces
+  `rejectAttackFeedback`, and `weaponIsIndirect` moved to `combat.h` (T6
+  reuses it).
+- **T5.** No code deviation. `RangedLosFixture` is non-copyable.
+- **T6.** Shared fixtures replace inline tables. A scatter-test literal
+  (301 from 303) was added so the odd-column rule is discriminated. A test
+  was added for the forward-shot multiplier wiring (M17).
+  `weaponIsIndirect` is not redeclared. No empty-hex tail helper was needed.
+  P-11's LOS is read at the final hex; this is observationally identical to
+  the aimed hex. Spec fix: `attackerMoraleChange = attackerPoolDelta`.
+  Quality fixes: an aimed/target mismatch is rejected; `AttackResult`
+  carries `std::optional<IndirectShot>`; `rollIndirectShot` has a bounds
+  guard; the `00464e50` floor is 1.1 or 1.2 by the full predicate; one
+  `ScriptedRng` replaces four test RNGs.
+- **T7.** Seams live on `BattleScreenTestApi`; `devFinishIndirectShot`
+  takes `unitIdx`. Tests use `devSelectHex`/camera scroll, and
+  `makeArtilleryModel` gets gun stat9 85 (stat9 0 fails P-10's 1.1 floor).
+  Results read `r.indirect->…`. The P-14 case answers Escape and drops the
+  aimed/final clause. Extra assertions kill M7/M11. The zero-defender
+  predicate is `ok && indirect && defenderIdx < 0`. Both dismissals share
+  `dispatchAttackOutcome`. Test names avoid commas. Spec fix `b4902ce`:
+  indirect fall-through only for the acting side's battery; a friendly
+  final hex gets no question and Just Artillery (`00490430:138-140`).
+  Quality: `finalizeAttack(unitIdx, toHexId, AttackOptions)` (`2fede07`);
+  left-click goes through `issueAttackOrder`; one `kAttackChangedReason`
+  for stale consent; shared `leftClickHex`/`countIndex` test helpers.
+- **Name drift from "Self-review and scope boundary":** `losHexDistance` no
+  longer exists (T3). `AttackResult::{indirectHit, aimedHexId, finalHexId}`
+  became `AttackResult::indirect` (`std::optional<IndirectShot>`), plus
+  `friendlyFire` (T6 M1). The shell adds `finishIndirect`. Every other
+  listed name exists as written.
+
+### Acceptance numbers
+
+| Checkpoint | Full suite (serial = parallel) | Focused | `[corpus]` |
+|---|---|---|---|
+| T0 `c8d0482` | 1298/1298 | — | — |
+| T2 `343752a` | 1308/1308 | retreat 10 cases / 508 | 94 / 1,273,779 |
+| T2B `50c8e0c` | 1314/1314 | terrain-u2 6 / 21 | 95 / 1,273,787 |
+| T3 `6fe62a6` | 1325/1325 | los 11 / 43,694 | 97 / 1,273,792 (fix round: 97, 0 skips) |
+| T4 `f8df665` | 1332/1332 | line-of-fire 7 / 44 | 97 / 1,273,807 |
+| T5 `2b8e29c` | 1333/1333 | ai-los 1 | 97 / 1,273,807 |
+| T6 `86229bd` | 1344/1344 | indirect 11 / 103 | 98 / 1,273,847 |
+| T7 / final `f70410b` (T8 own build) | **1357/1357** serial (~100 s) and `-j8` (~36 s); Catch 1,417,329 assertions | retreat 10/508, terrain-u2 6/21, los 11/43,694, line-of-fire 7/44, ai-los 1/1, indirect 11/103, indirect-screen 12/257 | **98 / 1,273,847, 0 skips** |
+
+T8's own build fetched its own `_deps` from the network. It is
+warning-free, and the discovery guard reports 1357. All four RE gates pass
+at every checkpoint: lint OK, strict 2403/2403, promoted 33/33, Python
+36/36. `git diff --check` is clean.
+
+### Mutation evidence summary
+
+Every named mutant was run against the full suite (T4's lesson), with a
+recompiled-object check, and restored green. Summary by task:
+
+- T2: 13 mutants (M1–M11, M1b, M8b), all killed.
+- T2B: 5, all killed.
+- T3: 11 in the base round plus the fix-round set; M4 (unit-wrapper sort
+  removed) is the recorded **equivalent** mutant (P-7 reversal symmetry).
+- T4: 10 plus M11. M5 was reclassified from "equivalent" to killed by the
+  Range-0 case. M11 (literal `true` for `indirect` in shading) is
+  equivalent. The rules-default mutant M6, which the grinds miss, is pinned
+  by assertions.
+- T5: M1 killed; M2 (sort) is equivalent per P-7.
+- T6: 20 feature mutants plus 15 quality re-runs (incl. M20 friendly-fire
+  morale and Q-I2 aimed mismatch). M11 (`>=` vs `>` on the 1.1 floor: no
+  integer stat9 gives exactly 1.1) and M14 (commutative product) are
+  recorded equivalents.
+- T7: 17 mutants over rounds 1–4. M7/M11 survived round 1 and gained
+  discriminating assertions, after which they are killed. M15–M17 cover the
+  spec fix. Round 4 covers the quality fixes. No equivalence claims.
+
+### T0 vs final grinds (T8 own build at `f70410b`)
+
+The commands are T0's, verbatim. All seven exit 0, and stderr is empty or
+the echoed `wrote <ppm>` path only. Final outputs are byte-identical to
+T7's last (`qual-*`) outputs. A comment-only rebuild left HARDEE1 and WASH2
+byte-identical again. The per-task chain (`T0 → T2 → T2B → … → T7`, each
+step compared byte-for-byte) shows where each artifact changed. Nothing
+changed at T2, T3, T5 or T6.
+
+| Grind | T0 → final | Changed at | Cause |
+|---|---|---|---|
+| HARDEE1 unit 2021 seed 1 | ran 3/8 → 3/8, defender retreat both; i=3 def stat7 56→54, att stat7 73→74 | T2B | Defender retreats to tree hex 6957 (`u2` 32769): O/H-Defend gain the Grass row (0→4, −2→5). The extra roll draws shift the attacker's stat7 |
+| BULL1 unit 1000 seed 1 | 5/5 → 5/5 (Bonham's Bde); i=2..5 stats/casualties differ | T2B | Attacker teleported to tree hex 6235: O/H-Attack +1 adds a stat-roll draw at i=1, which cascades through the RNG |
+| 3VICKS2 ai1 | log identical (AI issues no orders); ppm differs | T2B (ppm) | Selected HQ's move range loses 18 tree hexes (Move 3→6) |
+| BULL1 ai0 | MOV 9 / ATK 0 both; line 2 Bonham's `mp=10→7` | T2B | Destination 6235 is a tree hex (Move 3→6); Holmes' 7432→7334 is a cascade |
+| MALVER2 ai1 end-turn 1 | MOV 16→16, ATK 15→12; VP side0 −23→−15, side1 34→20 | T2B, T4, T7 | T2B (first divergence line 4): Palmer's mp 10→7. Berry's and Berdan's moves are shortened over trees, so they no longer attack (−2). T4 (P-5 Line of Fire): West's Res Bn → Deshler's has no LOS and is dropped (−1); Kerns' Bn retargets 63 Griffith's → 84 Fulkerson's. T7 (P-5 CRT roll): Hays' HA indirect roll 80 hits, which shifts the stream |
+| WASH2 ai1 end-turn 1 | MOV 22→22, ATK 8→6 | T2B, T4, T7 | T2B (first divergence line 3): rest recovery on tree hex 910 adds draws. T4: Thayer Bn → Alexander's and Wainwright's → McIntosh's have no LOS and are dropped (−2). T7: James' 13" Mortar rolls 98, a miss; scatter `roll(0,5)=3` lands on empty 2208, so the attack has zero defenders (P-3/P-4). Kleiser's no-LOS hit is ×0.7 (P-11) |
+| 2VICKS5 ai0 end-turn 1 | MOV/ATK/CHARGE 15/15/2 both; log line 4 Proger's def cas 14→11 | T7 (log), T2B (ppm) | Proger's Coehorn: no LOS, roll 3 hits, ×0.7 (P-5, P-11). Unit 47's 13" Mortar fish-in-barrel is decided on the final hex (P-14). The ppm range loses tree hexes 4721/4722 |
+
+T3, T5 and T6 were byte-identical to their bases. T5's LOS richness term is
+live on shipped data (probe: MALVER2 changes 12 picks), but no grind
+reaches decision 8/10/0xb. T6's rules have no caller until T7.
+
+### Close-out source, size and ledger audit
+
+The `c8d0482..f70410b` changed hunks were audited.
+`docs/superpowers/QUALITY-LEDGER.md` "Stage 14 close-out audit" has the
+dispositions and new rows: S7-9 PAID `7b03096`. S10-5's rule is satisfied
+(`ModalKind::kIndirectFire` plus a pixel render test). The S9-5 comment
+half is done; the `corpus_battle_test` half is still open. The S11-1/S7-15
+posture holds: `finalizeAttack` was folded to `AttackOptions`
+(`2fede07`). There are five new WATCH rows. S11-4 re-measure:
+`battle_screen.cpp` 2322, `battle_hud.cpp` 1175, `combat.cpp` 2880; the new
+owners are `battle_screen_input.cpp` 423, `battle_screen_attack.cpp` 405,
+`los.cpp` 193 and `indirect_fire.cpp` 54. Header layering holds: `los.h`
+and `indirect_fire.h` never include `combat.h`, and `combat.h` includes
+`indirect_fire.h`.
+
+The T8 stale-claim scan and the symbol scan were inspected in context.
+Two directly stale source comments changed, both in `combat.h` and both
+comment-only:
+- The `findRetreatHex` header claimed an "OPEN item" for the tie-break and
+  a plain `hexNeighbors` order. It now states the away-sorted search and
+  the unported original recursion (follow-up issue).
+- The `historyTerm` citation said "ALL THREE … known live writers are now
+  ported". It now names the fourth, unported writer `00467c80`→`00467a60`
+  that T1 found (follow-up issue).
+
+After the edit: 61 TUs rebuilt warning-free, 1357/1357 serial and parallel,
+corpus 98 / 0 skips, and HARDEE1/WASH2/MALVER2 grinds byte-identical. The remaining scan hits (`report_screen.cpp`,
+`battle_screen.cpp`/`.h` cursor and edge-scroll cadence, the minted-leader
+portrait and the difficulty-2 FPU branch in the notes) are unrelated to
+Stage 14 and are still true. Notes: combat.md, orders.md and ai.md each
+gain a "Stage 14 close-out" section. Stale claims were struck or
+superseded in place: combat.md's retreat tie-break "OPEN item" (two
+places), its "only ever targets an enemy-occupied hex" morale-gate
+invariant, and the Stage 9 `historyStat` writer list (fourth writer
+added); orders.md's "NOT changed by Stage 14 (owner decision pending)"
+Lane D sentence and the Lane D "Port divergence" paragraph, now marked
+pre-T2B.
+
+Follow-up issue bodies, drafted only and not filed:
+`/private/tmp/cwg2-stage14-t8-evidence/issue-retreat-search.md`,
+`issue-00464e50.md`, `issue-00436e90.md`,
+`issue-attack-rejection-feedback.md`, `issue-attack-history-writer.md`,
+and `comment-17.md`, a comment for the existing #17. The PR body is
+drafted at `pr-body.md`, with `NEW-ISSUE-LINKS` placeholders.

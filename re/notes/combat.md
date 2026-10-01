@@ -4306,8 +4306,11 @@ exactly where the Stage 6 backlog left it.
     first empty passable hex in that order; the facing direction is still
     skipped on ring 0 (the original's behaviour), deeper rings still handle a
     sealed ring 0. Reuses the existing `hexDistance` + `hexNeighbors`. The exact
-    5-direction tie-break the original uses is STILL this file's own OPEN item
-    (shape-read, not walked branch-by-branch) -- the away-ordering is a
+    5-direction tie-break the original uses ~~is STILL this file's own OPEN item
+    (shape-read, not walked branch-by-branch)~~ (Stage 14 close-out: the
+    original is a five-direction recursive search with budget 10 — not
+    ported, a deliberate Lane A boundary tracked by the Stage 14 retreat-search
+    follow-up issue; see "Stage 14 close-out" at the end of this file) -- the away-ordering is a
     behaviourally-correct default, not a claim about the original's precise
     selection order. Guard: `combat_test.cpp` "findRetreatHex ... retreats to a
     hex FARTHER from the attacker" (mutation-sensitive). Did NOT move #340
@@ -5003,6 +5006,16 @@ rather than hardcoding "always open" — the real call site
 (`attacker.side == primaryDefender.side`), which is always false in
 practice, matching this finding exactly rather than assuming it.
 
+**SUPERSEDED (Stage 14 #10, T6 `59a9938`/`8100ee5`):** the "only ever
+targets an enemy-occupied hex" invariant above no longer holds. An indirect
+miss can scatter onto a friendly-occupied hex (P-12), so `resolveAttack`
+now passes `AttackResult::friendlyFire` as the same-side flag; on friendly
+fire the attacker pool/VP write survives only for a negative delta, and the
+reported `AttackResult::attackerMoraleChange` is the gated
+`attackerPoolDelta` (`00462190:166-175` gates `g_AttackerGlobalMoraleChange`).
+For every non-friendly attack the gate is still always open. See "Stage 14
+close-out" at the end of this file.
+
 **Port shape.** `MoraleDelta` gained `attackerPoolDelta`/`defenderPoolDelta`
 (raw, unscaled -- `BattleState::moralePool[side] +=`) and `attackerVp`/
 `defenderVp` (`roundHalfAway(delta * 10.0 * 0.01)` -- `vpHexValue[side]`/
@@ -5219,8 +5232,13 @@ function; the Stack-pair compare only runs in the 1-occupant case.
 these were previously conflated in this same section): (1) `0048a490`'s own
 fixed 5-direction permutation table (`local_78`'s hand-built index sets,
 `:19-49`) has an ambiguous exact tie-break shape within the ORIGINAL's own
-algorithm — combat.md's own OPEN item, "bounded, shape-read, not walked
-branch-by-branch," unrelated to this task and NOT resolved here. (2) This
+algorithm — ~~combat.md's own OPEN item, "bounded, shape-read, not walked
+branch-by-branch," unrelated to this task and NOT resolved here~~ (Stage 14
+close-out: no longer an open RE question — the original's five-direction
+recursive search with budget 10 and its exactly-one-friendly fallback are
+recorded as an unported search difference, tracked by the Stage 14
+retreat-search follow-up issue; see "Stage 14 close-out" at the end of this
+file). (2) This
 port's `findRetreatHex` does not implement that permutation table at all; it
 walks `hexNeighbors`' fixed order re-sorted by AWAY-DISTANCE from the
 attacker, a DELIBERATE, playtest-driven divergence from the original's own
@@ -5865,6 +5883,17 @@ touches the manual Rally UI/command pair (GH #20) or traces
 `input_HandleAttackClick`'s attack-subtype-3 field-8 origin should also
 wire that write into `historyStat` at the same time.
 
+**Later status.** Stage 10 T11 ported the `'Y'`/`'B'` write, and Stage 11 T4
+ported the subtype-3 Charge write. Stage 14 T1 then found a **fourth** live
+writer that this list missed: `FUN_00467c80` → `FUN_00467a60`, an
+org-blended credit. It adds per-echelon terms into `unk_0xd4+4` for every
+same-org unit and is keyed on the `DAT_004ec18c` echelon setting. It is
+called from every combat wrapper (`0048aba0`, `0048c510`, `0048dee0`,
+`0048e740`) and from `input_ApplyMoveCommand`/`ApplyRestCommand`/
+`ApplyDigInCommand` and `ui_ConsumeSupplyPool`. It is unported, and a
+follow-up issue is drafted at the Stage 14 close-out. So `historyStat` is
+still a partial port.
+
 **Also NOT ported by this task** (same `0048aba0:594-609` block, deliberately
 out of scope): `g_UnitDataTable[g_ComboAttackerUnit].formation = 0` and the
 roster `+0xac` write (`BattleUnit::outcomeCode`, already flagged unported
@@ -6427,3 +6456,144 @@ See) — confirms `combat.cpp`'s `+0x90 == "Indirect?"` reading. Corpus: 20
 indirect rows (ids 300/301/314/350/351/352/451/470/471/472 and their
 700/800-series twins), all with non-blank cols 0..20; the 121 rows with a
 blank CanSee/Can't See are all non-indirect (strtok collapse is harmless).
+
+## Stage 14 close-out (T8) — implemented behavior and boundaries (2026-10-01)
+
+Records what the port now does. The T1 pins above are the evidence of record.
+Stage commits (all on `stage14-burn-down`, each approved by a spec review and
+then a quality review): T3 LOS core `a56748d`→`6fe62a6`; T4 Line of Fire
+`449e0ce`/`4b05ca8`/`f8df665`; T5 AI LOS `9817c6f`/`1cfaef7`/`2b8e29c`; T6
+indirect rules `59a9938`/`8100ee5`/`86229bd`; T7 indirect shell
+`7b03096`/`775e4b9`/`b4902ce`/`2fede07`/`f70410b`. Retreat admission and
+Lane D are in orders.md "Stage 14 close-out".
+
+**LOS module (`rules/los.{h,cpp}`, pure; no `TileInfoTable`, X-1).**
+`buildLosLine` ports `004337d0` (axial interpolation, rounding `00475250`
+as integer round-half-away, vertex spine pairs, crossing alternatives);
+`losHexToHex` ports `004333f0` + walk `00433440`/`00433750` (endpoints
+under distance 2 are visible, high/low by `MapHex::elevGrid`,
+`B = elev + losBlock`); `losBetweenSorted`/`losUnitToHex` port `00433350`'s
+low-id-first sort, which is observationally neutral (reversal symmetry,
+P-7; its mutation is a recorded equivalent mutant). The block lookup
+`00414750` reads `MapHex::u2` against TRANSFX col 3 "LOS Block?"
+(`TransFxRow::losBlock`), never `effectiveTerrFxMask` (P-9). Off-map line
+entries follow Andy's 2026-10-01 ruling (Option A): they read the
+`0049a090` reset record, elevation 5 and non-blocking, through
+`hexAt(map, col*100+row)`, so pairs stay aligned. Corpus: 0 differences
+from that model over 170,029,030 pairs. **Port bound:** the original can
+also read a stale terrain word that a previously loaded map left in an
+off-map record. The port does not reproduce that. It would change 8,558
+corpus pairs only after a second scenario load in the same original
+session (ledger WATCH row). The `'c'` save-flag early-out, the debug
+visualiser and `00433750`'s unused sixth argument are not ported.
+
+**Line of Fire (human and AI attack execution, preference-gated).**
+`attackEligibilityFrom(..., bool lineOfFire)` rejects with code 0xc
+(`{ok=false, reason="", beepOnly=true}`) only when the flag is on,
+`Range > 1`, and `attackRangeMark` gives `kNone`. The check runs after the
+gates, reach, reform and MP previews, matching the original order (0xd/10/1/
+0xb/3, `00464e50`, 0xc; see the follow-up issue on precedence below). An
+indirect weapon is never blocked. Its no-LOS in-range hex is mark 2
+(`AttackRangeMark::kIndirectBlind`) and is drawn with MAPBITS cell
+(70, 420) (`map_renderer.cpp` `indirectBlindHexes`, P-13). The shell passes
+`lineOfFireForRules()` = `prefs.lineOfFire`. When no prefs are bound (as in
+headless runs) it falls back to `Prefs{}.lineOfFire`, which defaults to on.
+That value reaches `planAttack`, `recomputeMoveRange`'s shading and
+`finalizeAttack`'s `AttackOptions::lineOfFire`. The rules default (`false`)
+is used only by direct rules callers such as `attack_grind`. Feedback is
+No_sir only, through `rejectHint`'s single funnel (`00490330` default
+branch). Because AI attacks go through the same shell seam
+(`00416c10`→`00490430`, P-5), AI ranged attacks are also subject to 0xc.
+Line of Fire is a preference (`prefs.ini`), not a save field.
+
+**AI planner LOS (unconditional).** `scoreFriendlyHex`'s ranged branch, the
+`00437f10` richness loop, counts an in-range enemy only if
+`losHexToHex(candidate, enemy)` (`ai_planner.cpp` ~:702). This uses caller
+order and is not tied to the preference. The candidate-elevation term of
+`00436e90` is map elevation (`MapHex::elevGrid`), not LOS. By owner ruling
+it is document-only (`kElevationTermUnported = 0`); a follow-up issue tracks
+it. Still unported: `00438030` (redirect-tree consumer only), `0043ae00`
+(group member sort; the port has no member sort), and the LOS-aware
+`004369e0` scorer on its other callers (decision 9
+`ai_DrlBestAdjacentAttackHex` `00436540`, `0043bbb0` via `00436fc0`/`00437020`,
+`00438780` via `00439400`, `00435210` via `00435480`). The port's
+`bestAdjacentAttackHex` keeps its nearest-enemy approximation (comment
+drafted for #17). `00475980`/`00478310` are dead in the original (P-17,
+acknowledged by Andy) and are not ported.
+
+**Indirect fire (#10; `rules/indirect_fire.{h,cpp}`; WEAPON `Indirect? != 0`
+via `combat.h` `weaponIsIndirect`).**
+- Targeting: `indirectTargetEligibility` ports `00490430`'s ladder at the
+  aimed hex. An occupied aimed hex delegates to `attackEligibilityFrom` with
+  Line of Fire off. An empty hex passes the gates with `allowEmptyTarget`.
+  An empty hex out of reach is 0xb, No_sir only. The MP preview follows.
+  Then comes `00464e50` (P-10, empty hex only by owner ruling): the
+  `calcAttackNumberAtHex(..., aimedHex)` mode-4 number must exceed 1.1
+  (Range > 1, or class 5 formation 0) or 1.2, otherwise string 41. A
+  friendly-occupied aimed hex is refused.
+- Click path (`004161e0`, P-2): `handleMapLeftClick` first tries a move,
+  silent when the unit is a deployed indirect unit. It falls through to
+  `issueAttackOrder`→`issueIndirectFireOrder` only for the acting side's
+  own battery. A limbered gun whose weapon has Form Change gets code 10 and
+  is silent.
+- Consent: a human empty-hex target opens `ModalKind::kIndirectFire` through
+  the S10-5 modal fold. It shows string 407, an empty title and button
+  table 4 (`kIndirectEmptyHexConfirmText`). The roll runs whatever the
+  answer: No still uses up the draws and returns silently (code 10). The AI
+  answers Yes without a draw (`00477660` case 0x77). A stale consent (the
+  unit or state changed) is rejected without a roll.
+- Roll and scatter: `rollIndirectShot` makes one draw, a hit when
+  `roll(0,99) < (LOS ? CanSee : Can't See)`. On a miss it makes a second
+  draw `roll(0, n-1)` over `indirectScatterCandidates`. Those are the
+  target's `004747e0` neighbours in direction order that pass
+  `originalHexOnMap` (`00475620`), are within weapon Range of the
+  attacker's hex, and are not that hex; occupancy and passability are not
+  checked. `n == 0` cannot happen on shipped maps (P-3).
+- CRT-stream draws: the original draws from `rng_RandCrt`. The port has a
+  single gameplay stream, so these draws land on `BattleScreen::rng_`,
+  following the `00466b80` precedent. The stream order therefore changes
+  for indirect attacks only. The T7 grinds attribute their deltas to this
+  (MALVER2, WASH2, 2VICKS5).
+- Resolution: `resolveAttack` takes `AttackOptions::indirect`, checks
+  legality at the aimed hex, and resolves at `finalHexId`. Fish-in-barrel
+  (`stackChoiceRequired`/`opts.choice`) is decided on the final hex (P-14).
+  When the final hex belongs to the attacker's own side there is no modal
+  and the result is Just Artillery (`00490430:138-140`). The forward
+  multiplier `indirectFireMultiplier(hit, spotted=true, losUnitToHex(
+  attacker, finalHex))` is ×0.3 on a miss and ×1 / ×0.7 for a hit with or
+  without LOS. The unspotted ×0.55 / ×0.4 cases are ported but unreachable
+  (P-11). An empty final hex resolves with zero defenders: no return fire,
+  no report, no Morale/VPs modal, and the attacker-fires clip still plays
+  (P-4, `zeroDefenderShot`). Friendly fire (P-12) sets `friendlyFire`,
+  keeps the ordinary return-fire and rout steps, and gates
+  `attackerMoraleChange` and the pool/VP accrual. `AttackResult::indirect`
+  carries the shot.
+
+**Full Visibility boundary.** Every unit is treated as spotted (`00434300`
+marks all units, roster `+0xf4 = 1`). Turning Full Visibility off
+(spotting `00434300/4500/4610`) is unsupported, and the preference has no
+effect on rules. As a result, the unspotted-enemy modal branch and the
+×0.55/×0.4 multipliers are unreachable.
+
+**Unported, documented (follow-up issues drafted at T8):**
+- Counter-battery duel #11, including its indirect counter-fire multipliers
+  (`0048e740:245-260`) and the second LOS call
+  `00433350(defender, g_ComboAttackerHex)` (`48ef70`), stays out of scope.
+  The forward and return rounds are unchanged.
+- `00464e50` for ordinary (non-indirect) ranged attacks: the original
+  applies it to every ranged attack, but by owner ruling the port applies it
+  only to indirect empty-hex targets. For completeness, when the number
+  fails on a **populated** hex the original does not reject outright. It
+  passes if `00475180(attacker) / 004694d0(target) > 4.0` (`_DAT_004ea230`,
+  raw `464f2a..464f59`), so the T1 "`== 0` FAILS" wording above covers the
+  empty case only.
+- The original's No_sir-only feedback for ranged 0xb, and its rejection
+  precedence 1 (MP) / 0xb (reach) / 3 (supply). The port shows the "no
+  chance … at this range" modal and checks supply, then reach, then MP;
+  this includes the indirect occupied-hex path.
+- The `00467c80`→`00467a60` org-blended `historyStat` writer is unported for
+  every attack. The friendly-fire gates on it, on the `+0xd4` counter and on
+  `g_DefendingUnitNum` therefore have no port counterpart.
+- The original's retreat search (five-direction recursive, budget 10,
+  exactly-one-friendly fallback, rout-wrapper formation collapse); see
+  orders.md "Stage 14 close-out".
