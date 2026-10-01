@@ -143,7 +143,6 @@ const std::string kAiTerrFxHeader =
     " ID\tName\tClass\tFormation\tDescription\tContig?\tMove\tForm\tAttack\tFlee\tDig In?\tRest\t"
     "Prepared\tNatural\tO-Move \tH-Move\tMorale\tO-Form\tH-Form\tO-digin\tH-digin\tO-Rest\tH-Rest\t"
     "O-Attack\tH-Attack\tO-Defend\tH-Defend\tName\tDescription\r\n";
-const std::string kAiTransFxHeader = "TerrFX ID\tIndex\tGraphic id\tLOS Block?\tName\t\tComment\r\n";
 
 // A uniform 9x9 battlefield (cols/rows 0..8, plenty of room for radius-3/
 // radius-10 gathers without going negative), tile id 1 everywhere -- plain
@@ -178,7 +177,7 @@ TileInfoTable makeAiTileInfo() {
 
 TransFxTable makeAiTransFx() {
     const std::string tsv =
-        kAiTransFxHeader + "1\t1\t0\t0\tGrass\t\t\"(Base terrain, can accept overlays)\"\r\n";
+        rules_test::kTransFxHeader + "1\t1\t0\t0\tGrass\t\t\"(Base terrain, can accept overlays)\"\r\n";
     return parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
 }
 
@@ -203,7 +202,7 @@ MapHex* findHex(ScenarioMap& map, int hexId) {
 }
 
 // Stage 14 T5 (00437f10 LOS filter): artillery 9007 / weapon 505 (Range 5) at
-// 101 (side 0), infantry 9001 at 406 (side 1). The TRANSFX copy adds the "Tree"
+// 101 (side 0), infantry 9001 at 406 (side 1). rules_test::treeTransFx() carries the "Tree"
 // key 32768 (LOS 1); `tree` marks 404 -- an intervening hex only on the
 // 402 -> 406 line, never a unit/path/target hex (X-1) -- with u2 = 32768.
 // Non-copyable so `ctx` always points at this object's own tables.
@@ -222,15 +221,9 @@ struct RangedLosFixture {
     ScenarioMap map = makeAiMap(9);
     TileInfoTable tileInfo = makeAiTileInfo();
     TerrFxTable terrFx = makeAiTerrFx(/*cls=*/7, /*move=*/9, /*prepared=*/0, /*natural=*/0, /*morale=*/0);
-    TransFxTable transFx = [] {
-        const std::string tsv = kAiTransFxHeader + "1\t1\t0\t0\tGrass\t\t\"(Base terrain, can accept overlays)\"\r\n" +
-                                "32768\t4\t1\t1\tTree\r\n";
-        return parseTransFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TRANSFX.TXT");
-    }();
+    TransFxTable transFx = rules_test::treeTransFx();
     AiMapContext ctx{&map, &tileInfo, &terrFx, &transFx};
 };
-
-RangedLosFixture makeRangedLosFixture(bool tree) { return RangedLosFixture(tree); }
 
 }  // namespace
 
@@ -1711,9 +1704,8 @@ TEST_CASE("corpus: planAiTurn runs on every shipped scenario's opening state "
 TEST_CASE("Ranged fire richness counts only enemies the candidate hex can see", "[stage14][ai-los]") {
     // Ranged unit (weapon 505, Range 5) at 101; candidate hex 402; enemy at 406
     // (distance 4, vertical line through 403/404/405). Tree (u2 = 32768) at 404 blocks.
-    auto fixture = makeRangedLosFixture(/*tree=*/false);  // local helper: makeAiMap(9) + unit/enemy as above
-    const int clear = scoreFriendlyHex(fixture.state, 0, 402, makeUnitTypes(), makeWeapons(), neutralPrefs(), fixture.ctx);
-    auto blocked = makeRangedLosFixture(/*tree=*/true);
+    const RangedLosFixture visible(/*tree=*/false), blocked(/*tree=*/true);
+    const int clear = scoreFriendlyHex(visible.state, 0, 402, makeUnitTypes(), makeWeapons(), neutralPrefs(), visible.ctx);
     const int dark = scoreFriendlyHex(blocked.state, 0, 402, makeUnitTypes(), makeWeapons(), neutralPrefs(), blocked.ctx);
     CHECK(clear - dark == 50);  // one enemy x (5 * 2 * 5), 00437f10 via 004333f0(candidate, enemy)
 }
