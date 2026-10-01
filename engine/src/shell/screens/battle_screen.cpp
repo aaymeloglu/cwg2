@@ -1476,6 +1476,24 @@ void BattleScreen::openChargeModal() {
     openConfirmModal(ModalKind::kCharge, std::make_unique<ConfirmModal>(buf));
 }
 
+AttackResult BattleScreen::devIssueAttack(AppContext& ctx, int toCol, int toRow) {
+    const AttackResult result = input_.issueAttackOrder(toCol * 100 + toRow);
+    dispatchAttackOutcome(ctx, result);
+    return result;
+}
+
+void BattleScreen::dispatchAttackOutcome(AppContext& ctx, const std::optional<AttackResult>& result) {
+    if (input_.pendingStackChoiceAttack()) {
+        openStackChoiceModal();
+    } else if (input_.pendingChargeAttack()) {
+        openChargeModal();
+    } else if (const auto notice = input_.consumeChargeRefusalNotice()) {
+        if (ctx.screens) ctx.screens->showNotice(ctx, *notice);
+    } else if (result) {
+        presentAttackResult(ctx, *result);
+    }
+}
+
 void BattleScreen::onChargeModalDismissed(AppContext& ctx) {
     const bool yes = confirmModal_->confirmed();
     closeModal();
@@ -2026,15 +2044,7 @@ void BattleScreen::handleEvent(AppContext& ctx, const UiEvent& e) {
             // (consumeChargeRefusalNotice's own citation on why it can't
             // travel inside the AttackResult presentAttackResult would
             // otherwise show as a modal).
-            if (input_.pendingStackChoiceAttack()) {
-                openStackChoiceModal();
-            } else if (input_.pendingChargeAttack()) {
-                openChargeModal();
-            } else if (const auto notice = input_.consumeChargeRefusalNotice()) {
-                if (ctx.screens) ctx.screens->showNotice(ctx, *notice);
-            } else if (atk) {
-                presentAttackResult(ctx, *atk);
-            }
+            dispatchAttackOutcome(ctx, atk);
         }
         return;
     }

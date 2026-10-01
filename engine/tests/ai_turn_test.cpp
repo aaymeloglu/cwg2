@@ -26,6 +26,7 @@
 #include "rules/rng.h"
 #include "shell/screens/ai_turn_driver.h"
 #include "shell/screens/battle_screen.h"
+#include "shell/screens/battle_screen_test_api.h"
 #include "shell_test_util.h"
 
 namespace fs = std::filesystem;
@@ -386,7 +387,7 @@ TEST_CASE("plan-history threading: a side's second half sees its first half's pl
           "[RE ai_planner.h: cross-turn AiPlan persistence -- sticky groups]") {
     Harness h;
     BattleScreen s(makeCombatModel(/*aiSide=*/0));
-    s.setAiSide(1, true);  // both sides AI-controlled -- drive the whole battle through the driver
+    BattleScreenTestApi::setAiSide(s, 1, true);  // both sides AI-controlled -- drive the whole battle through the driver
     s.enter(h.ctx);
     Deps deps(h.ctx.paths);
     AiTurnDriver driver = makeDriver(s, deps);

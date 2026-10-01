@@ -1,0 +1,136 @@
+#pragma once
+
+#include <cstddef>
+#include <string>
+#include <unordered_set>
+
+#include "shell/screens/battle_screen.h"
+
+namespace cwg2 {
+
+// QUALITY-LEDGER S7-9: the TEST-ONLY seam surface of BattleScreen, consolidated
+// out of battle_screen.h's public section. Every member here is called from
+// engine/tests only -- nothing in engine/src may call it. BattleScreen's own
+// public surface keeps the seams that production code drives (AiTurnDriver's
+// order/selection seams, main.cpp's dev-CLI/screenshot seams, attack_grind's
+// devIssueAttack) and the plain read-only observers (model()/hud()/camera()/
+// menuBar()/turnModalOpen()/resupplyModal()). A new test-only seam goes HERE,
+// not into battle_screen.h.
+//
+// All members are static and take the screen explicitly (observers by const&,
+// mutators by &), so a const BattleScreen& helper can still observe -- a
+// friend of BattleScreen, so no private member needs a public wrapper.
+struct BattleScreenTestApi {
+    // ---- model / state authoring -------------------------------------------
+    // Stage 6 Task 8.5: BattleState::supplyPool's own initial value is a
+    // genuinely unpinned RE gap (battle_state.h's own citation: "Task
+    // 7/8.5 initializes this from whatever pin lands... zero here is a
+    // build-time placeholder") -- no scenario data source has landed yet,
+    // so tests seed it explicitly rather than relying on a real loader.
+    static void setSupplyPoolForTest(BattleScreen& s, int side, int amount) {
+        if (side == 0 || side == 1) s.model_.state.supplyPool[size_t(side)] = amount;
+    }
+    // Stage 6 playtest pass 4 (item 5): a mutable model handle so a test can
+    // author a field (e.g. supply/fired) the synthetic roster fixtures don't
+    // set before re-running recomputeMoveRange via devSelectHex.
+    static BattleModel& modelForTest(BattleScreen& s) { return s.model_; }
+    // Which side(s) the computer plays -- a dev/test-only affordance; the REAL
+    // vs-AI entry point is ScenarioSelectScreen's START handler (Task 15),
+    // which sets model_.aiControlled BEFORE the screen is even constructed
+    // (BattleScreen::aiControlled's own citation).
+    static void setAiSide(BattleScreen& s, int side, bool ai) {
+        if (side == 0 || side == 1) s.model_.aiControlled[size_t(side)] = ai;
+    }
+
+    // ---- input-layer observers ---------------------------------------------
+    // P-13 mark 2: the indirect-blind subset of the attack-range shading set.
+    static const std::unordered_set<int>* devIndirectBlindPtr(const BattleScreen& s) {
+        return s.input_.indirectBlindPtr();
+    }
+    // How often a SOUNDFX row has played (e.g. No_sir).
+    static int devRowPlayCount(const BattleScreen& s, size_t rowIndex) {
+        return s.input_.rowPlayCountForTest(rowIndex);
+    }
+    // Stage 9 Task 11: the difficulty/day-phase values difficultyForRules()/
+    // dayPhaseBonusForRules() actually resolve for devIssueRest/
+    // devApplyBulkResupply/finishEndTurn/the rest-modal confirm handler,
+    // without needing a real RNG roll (rng_ is a concrete StdRng, not
+    // FixedRng-injectable) to observe them indirectly.
+    static int devDifficultyForRules(const BattleScreen& s, const AppContext& ctx) {
+        return s.difficultyForRules(ctx);
+    }
+    static int devDayPhaseBonusForRules(const BattleScreen& s, const AppContext& ctx) {
+        return s.dayPhaseBonusForRules(ctx);
+    }
+    // Same seam class, for BattleScreenInput's OWN independent
+    // difficultyForRules()/dayPhaseBonusForRules() (issueDigIn/
+    // finalizeAttack, battle_screen_input.h's own citation) -- a late-bound
+    // seam, not ctx-parameterized like the pair above, so it needs no ctx arg.
+    static int devDifficultyForRulesForTest(const BattleScreen& s) { return s.input_.difficultyForRulesForTest(); }
+    static int devDayPhaseBonusForRulesForTest(const BattleScreen& s) {
+        return s.input_.dayPhaseBonusForRulesForTest();
+    }
+    // Stage 11 Task 5: whether `side`'s Charge arm gesture is currently armed
+    // (BattleScreenInput::chargeArmed(), battle_screen_input.h's own citation)
+    // -- charge_screen_test.cpp's own primary state-assertion hook.
+    static bool devChargeArmedForTest(const BattleScreen& s, int side) { return s.input_.chargeArmed(side); }
+
+    // ---- modal observers (S10-5 fold) --------------------------------------
+    // confirmModal_ is ONE ConfirmModal slot shared by several purposes
+    // (openModal_ says which); each getter returns the shared widget only when
+    // ITS OWN purpose is the one currently open, nullptr otherwise (so e.g.
+    // `confirmModal()` reads nullptr while a stack-choice or rally dialog is
+    // up, exactly as if it were still a separate never-set member).
+    static bool confirmModalOpen(const BattleScreen& s) { return isOpen(s, BattleScreen::ModalKind::kConfirm); }
+    static const ConfirmModal* confirmModal(const BattleScreen& s) {
+        return confirmSlot(s, BattleScreen::ModalKind::kConfirm);
+    }
+    // Wave 5 Task M: the combat-choice (Arm A / Arm B) dialog.
+    static bool stackChoiceModalOpen(const BattleScreen& s) {
+        return isOpen(s, BattleScreen::ModalKind::kStackChoice);
+    }
+    static const ConfirmModal* stackChoiceModal(const BattleScreen& s) {
+        return confirmSlot(s, BattleScreen::ModalKind::kStackChoice);
+    }
+    // Stage 10 Task 12: the manual-Rally confirm.
+    static bool rallyModalOpen(const BattleScreen& s) { return isOpen(s, BattleScreen::ModalKind::kRally); }
+    static const ConfirmModal* rallyModal(const BattleScreen& s) {
+        return confirmSlot(s, BattleScreen::ModalKind::kRally);
+    }
+    // Stage 11 Task 5: the Charge confirm (format 37, plan.cost).
+    static bool chargeModalOpen(const BattleScreen& s) { return isOpen(s, BattleScreen::ModalKind::kCharge); }
+    static const ConfirmModal* chargeModal(const BattleScreen& s) {
+        return confirmSlot(s, BattleScreen::ModalKind::kCharge);
+    }
+    // Drives the open resupply modal's own tier selection then confirms
+    // (Enter) -- a test has no pixel coordinates to click with.
+    static void devConfirmResupply(BattleScreen& s, AppContext& ctx, SupplyTier tier) {
+        if (!s.resupplyModal_) return;
+        s.resupplyModal_->selectTier(tier);
+        s.handleEvent(ctx, UiEvent::key(UiKey::Enter));
+    }
+
+    // ---- shell wiring observers --------------------------------------------
+    // Stage 6 Task 14: the menu bar, mutable.
+    static MenuBar& menuBarForTest(BattleScreen& s) { return s.menuBar_; }
+    // Stage 7 Task 15: whether enter() built this screen's own internally-
+    // owned AiTurnDriver (update()'s own citation) -- asserts the WIRING
+    // exists, independent of the AI-vs-human battle-outcome tests that drive
+    // a separately-constructed AiTurnDriver directly (ai_turn_test.cpp's own
+    // established pattern).
+    static bool hasAiDriverForTest(const BattleScreen& s) { return s.aiDriver_ != nullptr; }
+    // Stage 9 Task 4: the battle's own quick-save target name -- "" until the
+    // first successful Save/Save As write (or, Task 5, a successful Load).
+    // menu_cmd::kSaveGame writes straight to this name when non-empty; empty
+    // routes to Save As instead (spec M1's own "quick-save to current name or
+    // falls into Save As when unnamed").
+    static const std::string& currentSaveNameForTest(const BattleScreen& s) { return s.currentSaveName_; }
+
+private:
+    static bool isOpen(const BattleScreen& s, BattleScreen::ModalKind kind) { return s.openModal_ == kind; }
+    static const ConfirmModal* confirmSlot(const BattleScreen& s, BattleScreen::ModalKind kind) {
+        return s.openModal_ == kind ? s.confirmModal_.get() : nullptr;
+    }
+};
+
+}  // namespace cwg2

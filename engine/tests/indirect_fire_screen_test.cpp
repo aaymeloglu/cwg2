@@ -6,6 +6,7 @@
 #include "rules/battle_state.h"
 #include "shell/prefs.h"
 #include "shell/screens/battle_screen.h"
+#include "shell/screens/battle_screen_test_api.h"
 #include "shell_test_util.h"
 
 using namespace cwg2;
@@ -66,14 +67,14 @@ TEST_CASE("Line of Fire preference gates direct-fire shading and clicks", "[stag
         REQUIRE(s.devAttackRangePtr());
         CHECK(s.devAttackRangePtr()->count(509) == (lineOfFire ? 0u : 1u));
         const BattleState before = s.model().state;
-        const int noSirBefore = s.devRowPlayCount(kSoundFxNoSirRow);
+        const int noSirBefore = BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow);
         const AttackResult r = s.devIssueAttack(h.ctx, 5, 9);
         CHECK(r.ok == !lineOfFire);
         if (lineOfFire) {
             CHECK(s.model().state == before);
             CHECK_FALSE(s.turnModalOpen());      // no "no chance" modal
             CHECK(s.hud().messageText().empty()); // no hint text, No_sir only
-            CHECK(s.devRowPlayCount(kSoundFxNoSirRow) == noSirBefore + 1);  // 00490330 default: audio_PlaySfx(4,1)
+            CHECK(BattleScreenTestApi::devRowPlayCount(s, kSoundFxNoSirRow) == noSirBefore + 1);  // 00490330 default: audio_PlaySfx(4,1)
         }
     }
 }
@@ -89,6 +90,6 @@ TEST_CASE("Line of Fire never blocks an indirect weapon's shading", "[stage14][l
     REQUIRE(s.devSelectHex(505));  // no org table: auto-select finds no unit
     REQUIRE(s.devAttackRangePtr());
     CHECK(s.devAttackRangePtr()->count(509) == 1u);
-    REQUIRE(s.devIndirectBlindPtr());
-    CHECK(s.devIndirectBlindPtr()->count(509) == 1u);
+    REQUIRE(BattleScreenTestApi::devIndirectBlindPtr(s));
+    CHECK(BattleScreenTestApi::devIndirectBlindPtr(s)->count(509) == 1u);
 }

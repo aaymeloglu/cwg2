@@ -45,6 +45,7 @@
 #include "gamedata/spread.h"
 #include "shell/screen_manager.h"
 #include "shell/screens/battle_screen.h"
+#include "shell/screens/battle_screen_test_api.h"
 #include "shell/screens/briefing_screen.h"
 #include "shell/screens/list_skins.h"
 #include "shell/screens/main_menu_screen.h"
@@ -168,7 +169,7 @@ TEST_CASE("Stage 7 Task 15 fix round: the REAL BATTLES menu walk (main menu -> "
     CHECK(battle->model().playerSide == 0);          // Confederate, the flag clicked
     CHECK_FALSE(battle->aiControlled(0));             // the human's own side stays human
     CHECK(battle->aiControlled(1));                   // the UNCHOSEN side (Union) is the AI's
-    CHECK(battle->hasAiDriverForTest());              // aiDriver_ actually got built
+    CHECK(BattleScreenTestApi::hasAiDriverForTest(*battle));              // aiDriver_ actually got built
 }
 
 // --- Section B: the deadlock -- update() ALONE must engage the driver ------
@@ -361,7 +362,7 @@ TEST_CASE("Stage 7 Task 15 fix round: a human map click issuing a move order "
     for (BattleUnit& u : m.state.units) u.supply = 8;
     BattleScreen s(std::move(m));
     s.enter(h.ctx);
-    REQUIRE(s.hasAiDriverForTest());
+    REQUIRE(BattleScreenTestApi::hasAiDriverForTest(s));
     REQUIRE(s.model().state.currentSide == 1);
     REQUIRE(s.aiControlled(1));
 

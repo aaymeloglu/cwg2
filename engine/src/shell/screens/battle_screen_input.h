@@ -427,7 +427,7 @@ public:
     // resolved difficulty/day-phase values issueDigIn/finalizeAttack
     // actually pass to the rules layer (difficultyForRules/
     // dayPhaseBonusForRules, private below), without needing a real RNG roll
-    // to observe them indirectly. Exposed via BattleScreen::
+    // to observe them indirectly. Exposed via BattleScreenTestApi::
     // devDifficultyForRulesForTest/devDayPhaseBonusForRulesForTest.
     int difficultyForRulesForTest() const { return difficultyForRules(); }
     int dayPhaseBonusForRulesForTest() const { return dayPhaseBonusForRules(); }
