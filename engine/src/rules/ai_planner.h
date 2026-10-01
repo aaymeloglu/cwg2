@@ -391,6 +391,11 @@ std::vector<int> findWeakEnemyObjectiveHexes(const BattleState& state, int unitI
 
 // ai_DrlFindNearbyEnemyUnits: up to 20 living enemy-side unit indices within
 // `radius` hexes of `centerHex`.
+// 00438030 (ranged target list) and 0043ae00 (group-ordering count): no port
+// counterpart -- their callers (the ai_DrlRedirect* tree; 004a7460's group member
+// sort) are unported (P-8). 00475980/00478310 are dead in the original: their only
+// call sites sit in ai_DrlExecuteOrder's action 6/7 branch, which its own entry test
+// already diverts to ai_DrlRedirectOrder (P-17, re/notes/ai.md Stage 14 T1).
 std::vector<int> findNearbyEnemyUnits(const BattleState& state, int unitIdx, int centerHex, int radius);
 
 // ---- Wave 8 Task H: the three combinators --------------------------------
