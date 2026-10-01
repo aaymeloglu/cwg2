@@ -247,6 +247,12 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
                                   const TerrFxTable& terrFx, const TransFxTable& transFx, int hexId,
                                   int TerrFxRow::*field, TerrainModContext ctx = {});
 
+// UNITTYPE "Class" 0xb/0xc (Frigate/Gunboat): the naval classes every
+// original naval test reads (00415680 41581c..415830, retreatCheck's
+// 00463f20 reprieve exclusion, ai_DrlGroupHasNavalUnit). Lives here, the
+// cycle-free shared home (combat.h and ai_planner include movement.h).
+constexpr bool isNavalClass(int unitClass) { return unitClass == 0xb || unitClass == 0xc; }
+
 // Retreat-candidate terrain admission, FUN_00415680 called with flag 1 by the
 // live retreat search (0048a490 -> 004dca30). Pure: Flee (+0x1c, plus .TMD
 // col 1) must lie in [1,19]; Move is never read. Then the routine's naval and

@@ -1540,7 +1540,7 @@ MoraleOutcome routCheck(const BattleState& state, int unitIdx, int opponentIdx, 
     // pre-checks above, a naval/fixed unit routs unconditionally, while
     // every OTHER class gets a chance to escape via the ratio.
     const int unitClass = unitClassOf(unit, unitTypes);
-    if (unitClass == 11 || unitClass == 12) return MoraleOutcome::kRout;  // naval/fixed (0xb/0xc): no escape at all
+    if (isNavalClass(unitClass)) return MoraleOutcome::kRout;  // naval/fixed (0xb/0xc): no escape at all
 
     const BattleUnit& opponent = state.units[size_t(opponentIdx)];
     const int strengthOpponent = organizationStrength(opponent.stat7, opponent.stat8, opponent.men);

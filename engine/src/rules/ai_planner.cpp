@@ -136,7 +136,7 @@ void assignPosture(const BattleState& state, AiGroup& g, const SpreadTable& unit
         // ai_DrlGroupMajorityLightUnits: classes {3,5,6} = Specialist/Cavalry/Scout [RE ai.md].
         if (cls == 3 || cls == 5 || cls == 6) ++lightCount;
         // ai_DrlGroupHasNavalUnit: classes {0xb,0xc} = Frigate/Gunboat [RE ai.md].
-        if (cls == 0xb || cls == 0xc) anyNaval = true;
+        if (isNavalClass(cls)) anyNaval = true;
         // ai_DrlGroupMajorityEngineer: class 2 = Engineer [RE ai.md].
         if (cls == 2) ++engineerCount;
     }

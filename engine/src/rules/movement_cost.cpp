@@ -114,69 +114,19 @@ TerrainEffectSum terrainEffectSum(const BattleUnit& unit, const SpreadTable& uni
 bool terrainAllRowsNonZero(const TerrainEffectSum& sum) { return sum.resolved && sum.allRowsNonZero; }
 
 namespace {
-// FUN_00499de0(out, 7, code): seven decimal digits, most significant first.
-std::array<int, 7> coastDigits(int code) {
+
+// FUN_00499de0(out, 7, code): the seven decimal digits of a 7-digit .MHX side
+// code, most significant first. d[0] is the LEADING digit (10^6 place: the
+// road/rail TYPE for roadCode/railCode, the centre for the u12 coast code);
+// d[k + 1] is hex side k (0..5), i.e. side k sits at 10^(5-k) of the trailing
+// six [RE orders.md STATIC PIN step 3; Stage 14 T1 coast-code pin step 4].
+// The side reading mirrors corpus_gamedata_test.cpp's corpus-verified
+// `sideDigit` lambda.
+std::array<int, 7> mhxCodeDigits(int code) {
     static constexpr int kPow10[7] = {1000000, 100000, 10000, 1000, 100, 10, 1};
     std::array<int, 7> d{};
     for (size_t i = 0; i < d.size(); ++i) d[i] = (code / kPow10[i]) % 10;
     return d;
-}
-}  // namespace
-
-bool retreatAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
-                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
-                   int hexId) {
-    const MapHex* hex = hexAt(map, hexId);
-    if (!hex) return false;
-    const TerrainEffectSum flee =
-        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, hexId, &TerrFxRow::flee);
-    if (!flee.resolved || flee.total < 1 || flee.total > 19) return false;  // 004156cd..004156d7
-
-    const int unitClass = resolveUnitClass(unit, unitTypes);
-    constexpr int kAllWaterCode = 1111111;  // 0x10f447, 415730
-    if (unitClass == 11 && hex->u12 == kAllWaterCode) return true;
-
-    const std::array<int, 7> d = coastDigits(hex->u12);
-    const int centre = d[0];
-    const bool binaryCentre = centre == 0 || centre == 1;
-    int water = 0;
-    bool pair = false;
-    for (size_t k = 1; k < d.size(); ++k) {
-        if (d[k] == 1) ++water;
-        if (k > 1 && binaryCentre && d[k] == centre && d[k - 1] == centre) pair = true;
-    }
-    if (!pair && binaryCentre && d[6] == centre && d[1] == centre) pair = true;  // 4157d0..41580c wrap
-
-    const bool mod = hex->terrModIdx != 99999 && hex->terrModIdx >= 0 &&
-                     size_t(hex->terrModIdx) < map.terrainMods.size() &&
-                     map.terrainMods[size_t(hex->terrModIdx)].raw.size() > 1 &&
-                     map.terrainMods[size_t(hex->terrModIdx)].raw[1] > 0;
-    if (unitClass == 11 || unitClass == 12) {
-        if (mod) return false;
-        if (centre == 0 && water < 5 && !pair) return false;
-        if (centre == 1 && water > 2) return true;
-        if (centre == 1 && water > 1 && !pair) return true;
-        return water > 3;
-    }
-    if (mod) return true;
-    if (centre == 1 && water > 1 && !pair) return false;
-    if (centre == 0 && water < 4) return true;
-    if (centre == 0 && water < 5 && !pair) return true;
-    return water < 3;
-}
-
-namespace {
-
-// [RE orders.md STATIC PIN step 3] Side digit k (0..5) of a 7-digit road/
-// rail code: the LEADING digit (10^6 place) is the road/rail TYPE, never a
-// side; the trailing six digits are the six hex sides, side k at
-// 10^(5-k) of those six. Mirrors corpus_gamedata_test.cpp's own
-// already-corpus-verified `sideDigit` lambda exactly (same variable names),
-// not re-derived independently.
-int roadCodeSideDigit(int code, int side) {
-    static constexpr int kPow10[6] = {1, 10, 100, 1000, 10000, 100000};
-    const int trailing = code % 1000000;
-    return (trailing / kPow10[5 - side]) % 10;
 }
 
 // [RE orders.md STATIC PIN step 3] The first bit of `bits` (probed in
@@ -195,6 +145,49 @@ int probeTerrFxId(const std::optional<uint32_t>& mask, std::initializer_list<uin
 }
 
 }  // namespace
+
+bool retreatAdmits(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
+                   const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
+                   int hexId) {
+    const MapHex* hex = hexAt(map, hexId);
+    if (!hex) return false;
+    const TerrainEffectSum flee =
+        terrainEffectSum(unit, unitTypes, map, tileInfo, terrFx, transFx, hexId, &TerrFxRow::flee);
+    if (!flee.resolved || flee.total < 1 || flee.total > 19) return false;  // 004156cd..004156d7
+
+    const int unitClass = resolveUnitClass(unit, unitTypes);
+    constexpr int kAllWaterCode = 1111111;  // 0x10f447, 415730
+    if (unitClass == 11 && hex->u12 == kAllWaterCode) return true;
+
+    const std::array<int, 7> d = mhxCodeDigits(hex->u12);
+    const int centre = d[0];
+    const bool binaryCentre = centre == 0 || centre == 1;
+    int water = 0;
+    bool pair = false;
+    for (size_t k = 1; k < d.size(); ++k) {
+        if (d[k] == 1) ++water;
+        if (k > 1 && binaryCentre && d[k] == centre && d[k - 1] == centre) pair = true;
+    }
+    if (!pair && binaryCentre && d[6] == centre && d[1] == centre) pair = true;  // 4157d0..41580c wrap
+
+    const bool mod = hex->terrModIdx != 99999 && hex->terrModIdx >= 0 &&
+                     size_t(hex->terrModIdx) < map.terrainMods.size() &&
+                     map.terrainMods[size_t(hex->terrModIdx)].raw.size() > 1 &&
+                     map.terrainMods[size_t(hex->terrModIdx)].raw[1] > 0;
+    if (isNavalClass(unitClass)) {
+        if (mod) return false;
+        if (centre == 0 && water < 5 && !pair) return false;
+        if (centre == 1 && water > 2) return true;
+        if (centre == 1 && water > 1 && !pair) return true;
+        return water > 3;
+    }
+    if (mod) return true;
+    if (centre == 1 && water > 1 && !pair) return false;
+    if (centre == 0 && water < 4) return true;
+    if (centre == 0 && water < 5 && !pair) return true;
+    return water < 3;
+}
+
 
 int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const ScenarioMap& map,
             const TileInfoTable& tileInfo, const TerrFxTable& terrFx, const TransFxTable& transFx,
@@ -225,10 +218,10 @@ int moveCost(const BattleUnit& unit, const SpreadTable& unitTypes, const Scenari
         if (const std::optional<int> dir = directionToward(toHexId, fromHexId)) {
             const std::optional<uint32_t> mask = effectiveTerrFxMask(*toHex, tileInfo);
             int roadId = 0;
-            if (roadCodeSideDigit(toHex->roadCode, *dir) > 0) {
+            if (mhxCodeDigits(toHex->roadCode)[size_t(*dir) + 1] > 0) {
                 roadId = probeTerrFxId(
                     mask, {kTerrFxRoadBit, kTerrFxMajorRoadBit, kTerrFxSunkenRoadBit, kTerrFxCityBit}, transFx);
-            } else if (roadCodeSideDigit(toHex->railCode, *dir) > 0) {
+            } else if (mhxCodeDigits(toHex->railCode)[size_t(*dir) + 1] > 0) {
                 roadId = probeTerrFxId(mask, {kTerrFxRailBit, kTerrFxUnRailBit}, transFx);
             }
             if (roadId > 0) {

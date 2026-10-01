@@ -1166,7 +1166,8 @@ MoraleOutcome predictBreakOutcome(const BattleState& state, int attackerIdx, int
                                   const TileInfoTable& tileInfo, const ScenarioMap& map, bool coverRearState = false);
 
 // combat_DrlFindRetreatHexSearch (`0048a490`, resolved by combat.md's Task
-// 9b follow-up pass): a small flood-fill for a legal retreat hex -- the 5
+// 9b follow-up pass). Candidate terrain admission goes through retreatAdmits
+// (movement.h: the Flee rule of 00415680, flag 1; #37). A small flood-fill for a legal retreat hex -- the 5
 // hex directions other than the one facing `awayFromHex`, first legal hex
 // wins immediately (an EMPTY hex or a Stack-COMPATIBLE friendly-occupied hex
 // -- see the RESOLVED note below, they are admitted at the same priority),

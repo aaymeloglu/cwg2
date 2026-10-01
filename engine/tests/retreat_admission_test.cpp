@@ -25,7 +25,8 @@ using namespace cwg2;
 using namespace cwg2::rules_test;
 
 namespace {
-// {id, class, formation, Move, Flee}; every other numeric column 0, Rest 1.
+// {id, class, formation, Move, Flee}; Attack 1 (read only by resolveAttack's MP
+// cost), Rest 1, every other numeric column 0.
 TerrFxTable fleeTerrain(const std::vector<std::array<int, 5>>& rows) {
     std::string tsv = kTerrFxHeader;
     for (const auto& r : rows) {
@@ -45,10 +46,6 @@ TerrFxTable fleeTerrain(const std::vector<std::array<int, 5>>& rows) {
         tsv += "\r\n";
     }
     return parseTerrFx(reinterpret_cast<const uint8_t*>(tsv.data()), tsv.size(), "TERRFX.TXT");
-}
-
-MapHex& hexRef(ScenarioMap& m, int id) {
-    return m.hexes[size_t(id / 100) * size_t(m.info.ysize) + size_t(id % 100)];
 }
 
 SpreadTable typesWithNaval() {
@@ -140,6 +137,15 @@ TEST_CASE("00415680 coast-code and terrain-mod guards, land and naval", "[stage1
         // P-1, raw 415712..41573d: class 0xb on hex+0x78 == 0x10f447 returns 1 BEFORE
         // the mod read (41581c+), so the mod never refuses it (plan literal corrected).
         CHECK(retreatAdmits(naval, types, map, tiles, terrain, trans, 203));
+    }
+    // Naval ladder (class 12: no 415712 early admit), no mod, P-1 / orders.md
+    // Stage 14 T1 step 7 (415843..4158c6): 1111111 = centre 1, water 6 >= 3 -> admit;
+    // 1000000 = centre 1, water 0 -> every admit rung fails -> refuse.
+    for (const auto& [code, admit] : std::vector<std::pair<int, bool>>{{1111111, true}, {1000000, false}}) {
+        INFO("naval class 12 u12=" << code);
+        ScenarioMap map = makeUniformMap(5, 5);
+        hexRef(map, 203).u12 = code;
+        CHECK(retreatAdmits(naval12, types, map, tiles, terrain, trans, 203) == admit);
     }
     for (const auto& [code, admit] : std::vector<std::pair<int, bool>>{{1111111, true}, {0, false}}) {
         INFO("naval u12=" << code);

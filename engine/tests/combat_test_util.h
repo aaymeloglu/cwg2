@@ -92,6 +92,13 @@ inline ScenarioMap makeUniformMap(int cols, int rows) {
     return map;
 }
 
+// Mutable hex by id: col*ysize+row -- rules::hexAt's own positional indexing
+// (movement.cpp), not a search by MapHex::hexId (some fixtures, e.g.
+// makeBareMap, never set that field).
+inline MapHex& hexRef(ScenarioMap& map, int hexId) {
+    return map.hexes[size_t(hexId / 100) * size_t(map.info.ysize) + size_t(hexId % 100)];
+}
+
 inline TileInfoTable makeUniformTileInfo() {
     static std::string kTsv =
         "ID\tTerrFx ID\tDescription\tPage\tX\tY\tPattern\tBasePat\tOverlay\t"

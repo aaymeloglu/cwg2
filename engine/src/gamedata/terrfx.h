@@ -49,10 +49,10 @@ namespace cwg2 {
 // real varying small integers (2-10 range in the corpus) matching the
 // formation-toggle's own observed 13->10->6->0 MP trajectory. The table
 // also carries "O-Move "/"H-Move" (ordered/hidden variants) and further
-// per-action columns (Attack/Flee/Prepared/the O-/H- pairs) that a future
-// task may promote when it needs them -- WHICH of Move/O-Move/H-Move
-// exactly backs state_ComputeHexMoveCost's `+0x10` field is not
-// disassembly-pinned (orders.md: "the result struct's own... column-to-
+// per-action columns (Attack, Flee, Prepared and several O-/H- pairs are
+// now promoted below; the rest stay unread until a task needs them) --
+// WHICH of Move/O-Move/H-Move exactly backs state_ComputeHexMoveCost's
+// `+0x10` field is not disassembly-pinned (orders.md: "the result struct's own... column-to-
 // semantics mapping... is left as an open question -- not chased further
 // this pass"); "Move" (the plain, unqualified column, matching the result
 // field's own "normal" framing) is this port's documented reading -- same
